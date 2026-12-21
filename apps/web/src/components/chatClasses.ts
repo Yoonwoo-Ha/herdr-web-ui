@@ -74,7 +74,7 @@ const CHAT_TOOL_IO_CORE_CLS =
 export function chatToolIoCls(opts?: { unbounded?: boolean; integrated?: boolean; error?: boolean }): string {
   const heightOverflow = opts?.unbounded ? "max-h-none overflow-visible" : "max-h-[calc(var(--row-h)*5)] overflow-auto";
   const frame = opts?.integrated
-    ? "pt-[var(--space-1)] pb-[var(--space-2)] border-0 rounded-none bg-transparent"
+    ? "py-[var(--space-2)] bg-transparent"
     : "py-[var(--space-2)] border-[length:var(--hairline)] border-solid border-border-hairline rounded-md bg-surface-frame-panel shadow-highlight";
   const tone = opts?.error ? "text-status-blocked" : "text-text";
   return `${CHAT_TOOL_IO_CORE_CLS} ${heightOverflow} ${frame} ${tone}`;
@@ -126,7 +126,7 @@ export const WORK_PENDING_HEAD_CLS =
   `work-block-head ${WORK_HEAD_COMMON_CLS} text-sm cursor-default [--work-shimmer-surface:var(--surface-card)]`;
 
 export const WORK_ROW_HEAD_CLS =
-  `work-row-head ${WORK_HEAD_COMMON_CLS} font-mono text-xs cursor-pointer hover:[--work-shimmer-surface:var(--bg-hover)] hover:bg-hover hover:text-text aria-expanded:bg-[color-mix(in_srgb,var(--bg-elevated)_55%,transparent)] aria-expanded:shadow-[var(--surface-highlight)] aria-expanded:text-text`;
+  `work-row-head ${WORK_HEAD_COMMON_CLS} font-mono text-xs cursor-pointer hover:[--work-shimmer-surface:var(--bg-hover)] hover:bg-hover hover:text-text aria-expanded:text-text`;
 
 const WORK_CARET_COMMON_CLS =
   "work-row-caret flex-none inline-flex items-center justify-center w-[var(--fs-sm)] h-[var(--fs-sm)] text-text-dim transition-opacity duration-[var(--dur-fast)] ease-out motion-reduce:transition-none group-aria-expanded/head:opacity-85 group-hover/head:opacity-90 [&_svg]:w-full [&_svg]:h-full";

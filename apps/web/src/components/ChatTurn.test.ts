@@ -862,18 +862,49 @@ describe("turn changed-files summary and patch stats", () => {
     expect(render([text("Working on it.")], { live: true })).not.toContain('data-streaming="true"');
   });
 
-  it("renders non-JSON exec command inputs integrated inside .chat-cmd-shell without double borders", () => {
-    const part: ConversationPart = { kind: "tool", name: "exec", summary: "git status", input: 'text(await tools.exec_command({cmd:"git status"}))', output: "clean" };
-    const memory: ChatRowMemory = { toggles: new Map([["tool:0", true]]), outputs: new Map(), runs: new Map(), dormant: new Map() };
-    const html = render([part], { live: true }, "assistant", {}, memory);
-    expect(html).toContain("chat-cmd-shell");
-    const preMatch = /<pre class="([^"]*)">text\(await tools\.exec_command/.exec(html);
-    expect(preMatch).not.toBeNull();
-    const classes = (preMatch?.[1] ?? "").split(/\s+/);
-    expect(classes).toContain("border-0");
-    expect(classes).toContain("rounded-none");
-    expect(classes).toContain("bg-transparent");
-    expect(classes).not.toContain("border-border");
-    expect(classes).not.toContain("bg-panel");
+  const opened = (part: ConversationPart) => render([part], { live: true }, "assistant", {}, { toggles: new Map([["tool:0", true]]), outputs: new Map(), runs: new Map(), dormant: new Map() });
+  const card = (html: string) => html.slice(html.indexOf("work-step-card"));
+
+  it("opens a step as one card: no part of it draws an edge of its own", () => {
+    const parts: ConversationPart[] = [
+      { kind: "tool", name: "exec", summary: "git status", input: 'text(await tools.exec_command({cmd:"git status"}))', output: "clean" },
+      { kind: "tool", name: "Bash", summary: "bun test", input: JSON.stringify({ command: "bun test" }), output: "1 pass" },
+      { kind: "tool", name: "Edit", summary: "src/a.ts", input: JSON.stringify({ file_path: "src/a.ts", old_string: "a", new_string: "b" }), output: "Updated src/a.ts" },
+      { kind: "tool", name: "Write", summary: "src/b.ts", input: JSON.stringify({ file_path: "src/b.ts", content: "b" }), output: "" },
+      { kind: "tool", name: "apply_patch", summary: "src/c.ts", input: "*** Begin Patch\n*** Update File: src/c.ts\n@@\n-a\n+b\n*** End Patch", output: "Done" },
+    ];
+    for (const part of parts) {
+      const html = opened(part);
+      expect(html.match(/work-step-card/g)).toHaveLength(1);
+      const inner = [...card(html).slice(card(html).indexOf(">")).matchAll(/class="([^"]*)"/g)].map((match) => (match[1] ?? "").split(/\s+/));
+      const edges = inner.filter((names) => names.includes("shadow-highlight") || (names.includes("border") && !names.includes("border-transparent")));
+      expect(edges).toEqual([]);
+    }
+  });
+
+  it("says a command or a file once when its row is open, and still names the row by it", () => {
+    const command = opened({ kind: "tool", name: "Bash", summary: "bun test", input: JSON.stringify({ command: "bun test" }), output: "1 pass" });
+    expect(command).toMatch(/<span class="visually-hidden">bun test<\/span>/);
+    expect(command).toMatch(/<pre class="chat-cmd-line[^"]*">bun test<\/pre>/);
+    expect(command).toMatch(/<span class="work-row-tool[^"]*" aria-hidden="true">Bash<\/span>/);
+    expect(command).toContain('<section class="chat-tool-output relative" aria-label="Output">');
+    const file = opened({ kind: "tool", name: "Edit", summary: "src/a.ts", input: JSON.stringify({ file_path: "src/a.ts", old_string: "a", new_string: "b" }), output: "" });
+    expect(file.match(/<span class="work-row-diffstat/g)).toHaveLength(1);
+    // the card does not say it: the row keeps it in sight
+    const script = opened({ kind: "tool", name: "exec", summary: "git status", input: 'text(await tools.exec_command({cmd:"git status"}))', output: "clean" });
+    expect(script).toMatch(/<span class="work-row-summary[^"]*">git status<\/span>/);
+    const narrated = opened({ kind: "tool", name: "Bash", summary: "Run the tests", input: JSON.stringify({ command: "bun test", description: "Run the tests" }), output: "1 pass" });
+    expect(narrated.match(/Run the tests</g)).toHaveLength(1);
+  });
+
+  it("marks a failed step on its card and names what came back an error", () => {
+    const html = opened({ kind: "tool", name: "Bash", summary: "bun test", input: JSON.stringify({ command: "bun test" }), output: "1 fail", error: true });
+    expect(html).toMatch(/class="work-step-card [^"]* is-error /);
+    expect(html).toContain('aria-label="Error"');
+  });
+
+  it("leaves out the bare mark a patch's first hunk starts with, and keeps the ones between hunks", () => {
+    const html = opened({ kind: "tool", name: "apply_patch", summary: "src/c.ts", input: "*** Begin Patch\n*** Update File: src/c.ts\n@@\n-a\n+b\n@@\n-c\n+d\n*** End Patch", output: "" });
+    expect(html.match(/@@/g)).toHaveLength(1);
   });
 });

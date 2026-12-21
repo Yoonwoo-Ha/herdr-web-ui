@@ -41,13 +41,12 @@ import { useResourceUrl } from "../lib/useResourceUrl.ts";
 import { WorkingMark } from "./WorkingSpark.tsx";
 import { badgeClasses } from "./ui/Badge.tsx";
 import { cn } from "./ui/cn.ts";
-import { frameClasses, framePanelClasses, UiFrame, UiFramePanel } from "./ui/Frame.tsx";
+import { framePanelClasses } from "./ui/Frame.tsx";
 import {
   CHAT_CMD_COPY_CLS,
   CHAT_CMD_LINE_CLS,
   CHAT_CMD_PROMPT_CLS,
   CHAT_CODE_MORE_CLS,
-  CHAT_TOOL_IO_CLS,
   chatToolIoCls,
   WORK_BLOCK_CARET_CLS,
   WORK_BLOCK_HEAD_CLS,
@@ -113,9 +112,12 @@ const DIFF_DEL_CLS = "chat-diff-del bg-[color-mix(in_srgb,var(--status-blocked)_
 const DIFF_HEAD_CLS = "chat-diff-head py-[2px] bg-[color-mix(in_srgb,var(--bg-elevated)_65%,transparent)] text-text-dim font-semibold";
 const DIFF_LINE_CLS = "chat-diff-line block px-[var(--space-3)] min-w-max";
 const DIFF_PRE_CLS = "chat-diff block m-0 py-[var(--space-1)] font-mono text-xs leading-[var(--lh-code)] whitespace-pre overflow-x-auto max-h-[calc(var(--row-h)*6)] overflow-y-auto";
-const EDIT_SCRIPT_PRE_CLS = `chat-tool-io ${DIFF_PRE_CLS} w-full px-0 border-[length:var(--hairline)] border-solid border-border-hairline rounded-md bg-surface-frame-panel shadow-highlight text-text`;
-const DIFF_CARD_CLS = cn("chat-diff-card w-full", frameClasses(undefined, { radius: "lg" }));
-const DIFF_CARD_HEAD_CLS = "chat-diff-card-head flex items-center justify-between gap-[var(--space-2)] px-[var(--space-2)] py-[var(--space-1)]";
+const EDIT_SCRIPT_PRE_CLS = `chat-tool-io ${DIFF_PRE_CLS} w-full px-0 text-text`;
+/** An opened step is one card, and what it holds is told apart by a hairline: no part of it draws a frame of its own. */
+const STEP_CARD_CLS = cn("work-step-card w-full overflow-hidden empty:hidden", framePanelClasses(undefined, { radius: "lg" }));
+const STEP_PARTS_CLS = "divide-y divide-border-hairline";
+const STEP_FILE_CLS = "chat-tool-file-head flex items-center justify-between gap-[var(--space-2)] px-[var(--space-3)] py-[var(--space-2)] [@media(pointer:coarse)]:py-0 [@media(pointer:coarse)]:min-h-[var(--touch-target)]";
+const STEP_IO_CLS = chatToolIoCls({ integrated: true });
 
 function ompEditLineClass(line: string): string | undefined {
   if (line.startsWith("+-") || line.startsWith("-") || /^(CUT|REM)\b/.test(line)) return DIFF_DEL_CLS;
@@ -136,6 +138,11 @@ function ToolFile({ path, suffix }: { path: string; suffix?: string | undefined 
   const shown = toolPathLabel(path, useContext(ToolPathRootContext));
   if (open === null) return <p className="chat-tool-file m-0 text-text-strong font-mono text-xs min-w-0 overflow-hidden text-ellipsis" title={path}><span data-raw-path={path}>{shown}</span>{suffix}</p>;
   return <p className="chat-tool-file m-0 text-text-strong font-mono text-xs min-w-0 overflow-hidden text-ellipsis"><button type="button" className="chat-tool-file-link p-0 border-0 bg-transparent text-inherit text-left underline decoration-dotted underline-offset-[0.2em] wrap-anywhere cursor-pointer select-text [-webkit-touch-callout:default] hover:text-accent hover:decoration-solid [@media(pointer:coarse)]:inline-flex [@media(pointer:coarse)]:items-center [@media(pointer:coarse)]:min-w-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:touch-manipulation" title={t("Open {path}", { path })} data-raw-path={path} onClick={() => open(path)}>{shown}</button>{suffix}</p>;
+}
+
+/** The file a step worked on, at the head of what it did there. */
+function StepFile({ path, suffix, stats }: { path: string; suffix?: string | undefined; stats?: DiffStats | null }) {
+  return <div className={STEP_FILE_CLS}><ToolFile path={path} suffix={suffix} />{stats && (stats.added > 0 || stats.removed > 0) && <DiffStatBadge stats={stats} />}</div>;
 }
 
 const TOOL_ICONS: Record<ToolIconKind, ComponentType<LucideProps>> = {
@@ -193,13 +200,7 @@ function EditDiff({ before, after, path }: { before: string; after: string; path
     return <span key={index} className={style ? `${DIFF_LINE_CLS} ${style}` : DIFF_LINE_CLS}>{prefix}{lines.join("\n" + prefix)}{"\n"}</span>;
   })}</pre>;
   if (path === undefined) return body;
-  return <div className={DIFF_CARD_CLS}>
-    <div className={DIFF_CARD_HEAD_CLS}>
-      <ToolFile path={path} />
-      {(stats.added > 0 || stats.removed > 0) && <DiffStatBadge stats={stats} />}
-    </div>
-    <UiFramePanel className="overflow-hidden">{body}</UiFramePanel>
-  </div>;
+  return <div className={STEP_PARTS_CLS}><StepFile path={path} stats={stats} />{body}</div>;
 }
 
 function PatchView({ patch }: { patch: string }) {
@@ -211,6 +212,8 @@ function PatchView({ patch }: { patch: string }) {
       if (/^\*\*\* (Begin|End) Patch/.test(line)) continue;
       if (out.length === 0) out.push({ file: null, action: "", lines: [], added: 0, removed: 0 });
       const current = out.at(-1)!;
+      // the mark a first hunk starts with, when it names no place: nothing stands before it to part it from
+      if (line.trim() === "@@" && current.lines.length === 0) continue;
       if (line.startsWith("+")) current.added += 1;
       else if (line.startsWith("-")) current.removed += 1;
       current.lines.push(line);
@@ -222,32 +225,50 @@ function PatchView({ patch }: { patch: string }) {
     line.startsWith("@@") || line.startsWith("*** Move to:") ? `${DIFF_LINE_CLS} ${DIFF_HEAD_CLS}`
       : line.startsWith("+") ? `${DIFF_LINE_CLS} ${DIFF_ADD_CLS}`
         : line.startsWith("-") ? `${DIFF_LINE_CLS} ${DIFF_DEL_CLS}` : DIFF_LINE_CLS;
-  return <div className="chat-diff-cards flex flex-col gap-[var(--space-2)] w-full">{sections.map((section, index) => <div key={index} className={DIFF_CARD_CLS}>
-    {section.file !== null && <div className={DIFF_CARD_HEAD_CLS}>
-      <ToolFile path={section.file} suffix={section.action === "Update" ? undefined : ` (${section.action.toLowerCase()})`} />
-      {(section.added > 0 || section.removed > 0) && <DiffStatBadge stats={{ added: section.added, removed: section.removed }} />}
-    </div>}
-    {section.lines.length > 0 && <UiFramePanel className="overflow-hidden"><pre className={DIFF_PRE_CLS}>{section.lines.map((line, at) => <span key={at} className={lineClass(line)}>{line}{"\n"}</span>)}</pre></UiFramePanel>}
+  return <div className={STEP_PARTS_CLS}>{sections.map((section, index) => <div key={index} className={STEP_PARTS_CLS}>
+    {section.file !== null && <StepFile path={section.file} suffix={section.action === "Update" ? undefined : ` (${section.action.toLowerCase()})`} stats={section} />}
+    {section.lines.length > 0 && <pre className={DIFF_PRE_CLS}>{section.lines.map((line, at) => <span key={at} className={lineClass(line)}>{line}{"\n"}</span>)}</pre>}
   </div>)}</div>;
 }
 
-function ToolInputView({ part, integrated = false }: { part: ToolPartType; integrated?: boolean }) {
+function inputFields(input: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(input);
+    return parsed === null || typeof parsed !== "object" || Array.isArray(parsed) ? null : parsed as Record<string, unknown>;
+  } catch { return null; }
+}
+
+const FILE_FIELDS = ["file_path", "path", "Path", "AbsolutePath", "TargetFile"];
+const COMMAND_FIELDS = ["command", "cmd", "CommandLine"];
+const firstText = (fields: Record<string, unknown>, keys: readonly string[]): string | undefined =>
+  keys.map((key) => fields[key]).find((value) => typeof value === "string");
+
+/** Whether the card opens with the very thing its row names, a command or one file: the row need not say it again above it. */
+function cardNames(part: ToolPartType, kind: "command" | "file"): boolean {
+  if (part.edits?.length) return kind === "file" && part.edits.length === 1;
+  if (part.arguments_omitted) return false;
+  if (kind === "file" && patchText(part.input) !== null) return true;
+  const fields = inputFields(part.input);
+  return fields !== null && firstText(fields, kind === "file" ? FILE_FIELDS : COMMAND_FIELDS) !== undefined;
+}
+
+/** What a step was asked, as a part of its card; `said`: what the row above already reads out. */
+function ToolInputView({ part, said }: { part: ToolPartType; said: string | null }) {
   const open = useContext(OpenFileContext);
   const t = useT();
-  if (part.edits?.length) return <div className="chat-diff-cards flex flex-col gap-[var(--space-2)] w-full">{part.edits.map((edit, index) =>
+  if (part.edits?.length) return <div className={STEP_PARTS_CLS}>{part.edits.map((edit, index) =>
     <EditDiff key={index} path={edit.path} before={edit.before} after={edit.after} />
   )}</div>;
-  if (part.arguments_omitted) return <pre className={chatToolIoCls({ integrated })}>{t("Arguments omitted (too large)")}</pre>;
+  if (part.arguments_omitted) return <pre className={STEP_IO_CLS}>{t("Arguments omitted (too large)")}</pre>;
   const after = isTodoTool(part.name) ? parseTodoAnswer(part.output) ?? todoSnapshot(part) : null;
   if (after !== null && after.length > 0) return <TodoList items={after} />;
+  if (part.input.trim() === "") return null;
   const patch = patchText(part.input);
   if (patch !== null) return <PatchView patch={patch} />;
-  let parsed: Record<string, unknown>;
-  try { parsed = JSON.parse(part.input) as Record<string, unknown>; }
-  catch { return <pre className={chatToolIoCls({ integrated })}>{part.input}</pre>; }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return <pre className={chatToolIoCls({ integrated })}>{part.input}</pre>;
+  const parsed = inputFields(part.input);
+  if (parsed === null) return <pre className={STEP_IO_CLS}>{part.input}</pre>;
   const asked = askedQuestions(part.name, parsed);
-  if (asked !== null) return <ol className="chat-ask-questions m-0 pl-[var(--space-5)] text-text wrap-anywhere">{asked.map((question, index) => <li key={index} className="chat-ask-question [&+&]:mt-[var(--space-4)] [&_p]:m-0 [&_p]:whitespace-pre-wrap">
+  if (asked !== null) return <ol className="chat-ask-questions m-0 py-[var(--space-2)] pr-[var(--space-3)] pl-[calc(var(--space-3)+var(--space-5))] text-text wrap-anywhere">{asked.map((question, index) => <li key={index} className="chat-ask-question [&+&]:mt-[var(--space-4)] [&_p]:m-0 [&_p]:whitespace-pre-wrap">
     {question.header !== null && <p className="chat-ask-header text-text-dim text-xs">{question.header}</p>}
     <p className="chat-ask-text font-semibold">{question.question}</p>
     {question.multi && <p className="chat-ask-meta text-text-dim text-xs">{t("More than one could be picked")}</p>}
@@ -258,57 +279,53 @@ function ToolInputView({ part, integrated = false }: { part: ToolPartType; integ
     </li>)}</ol>}
   </li>)}</ol>;
   const spawned = part.name === "task" ? taskCallItems(parsed) : null;
-  if (spawned !== null) return <ol className="chat-task-calls flex flex-col gap-[var(--space-2)] w-full m-0 p-0 list-none">{spawned.map((item, index) => <li key={index} className="chat-task-call">
-    <p className="chat-task-call-head flex flex-wrap items-baseline gap-[var(--space-2)] m-0 mb-[var(--space-1)] text-sm"><span className="chat-task-call-title text-text wrap-anywhere">{item.title}</span>{item.agent !== null && <span className={cn("chat-task-call-agent", badgeClasses("[&.chat-task-call-agent]:font-mono", { tone: "neutral" }))}>{item.agent}</span>}</p>
-    {item.prompt.length > 0 && <pre className={`${CHAT_TOOL_IO_CLS} chat-task-call-prompt whitespace-pre-wrap wrap-anywhere`}>{item.prompt}</pre>}
+  if (spawned !== null) return <ol className={`chat-task-calls ${STEP_PARTS_CLS} m-0 p-0 list-none`}>{spawned.map((item, index) => <li key={index} className="chat-task-call">
+    <p className="chat-task-call-head flex flex-wrap items-baseline gap-[var(--space-2)] m-0 px-[var(--space-3)] pt-[var(--space-2)] pb-[var(--space-1)] text-sm"><span className="chat-task-call-title text-text wrap-anywhere">{item.title}</span>{item.agent !== null && <span className={cn("chat-task-call-agent", badgeClasses("[&.chat-task-call-agent]:font-mono", { tone: "neutral" }))}>{item.agent}</span>}</p>
+    {item.prompt.length > 0 && <pre className={`${STEP_IO_CLS} chat-task-call-prompt`}>{item.prompt}</pre>}
   </li>)}</ol>;
   const str = (key: string): string | undefined => typeof parsed[key] === "string" ? parsed[key] : undefined;
-  const filePath = str("file_path") ?? str("path") ?? str("Path") ?? str("AbsolutePath") ?? str("TargetFile");
-  const command = str("command") ?? str("cmd") ?? str("CommandLine");
+  const filePath = firstText(parsed, FILE_FIELDS);
+  const command = firstText(parsed, COMMAND_FIELDS);
   const commandMeta = str("cwd") ?? str("description") ?? str("toolSummary");
-  if (command !== undefined) return <div className={`chat-cmd-card w-full overflow-hidden ${integrated ? "border-0 rounded-none bg-transparent" : framePanelClasses(undefined, { radius: "lg" })}`}>
-    <div className={`chat-cmd-head flex items-start gap-[var(--space-2)] py-[var(--space-2)] pr-[var(--space-2)] pl-[var(--space-3)] ${integrated ? "bg-transparent" : "bg-[color-mix(in_srgb,var(--bg-elevated)_45%,transparent)]"}`}>
-      <span className={CHAT_CMD_PROMPT_CLS} aria-hidden="true">$</span>
+  if (command !== undefined) return <div className="chat-cmd-head flex items-start gap-[var(--space-2)] py-[var(--space-2)] pr-[var(--space-2)] pl-[var(--space-3)]">
+    <span className={CHAT_CMD_PROMPT_CLS} aria-hidden="true">$</span>
+    <div className="flex-1 min-w-0">
       <pre className={CHAT_CMD_LINE_CLS}>{linkFilePaths(command, open)}</pre>
-      <CommandCopyButton command={command} />
+      {commandMeta !== undefined && commandMeta !== said && <p className="chat-cmd-meta m-0 mt-[var(--space-1)] text-text-dim text-meta wrap-anywhere">{commandMeta}</p>}
     </div>
-    {commandMeta !== undefined && <p className="chat-cmd-meta m-0 px-[var(--space-3)] py-[var(--space-1)] border-t-[length:var(--hairline)] border-t-border-hairline text-text-dim text-meta">{commandMeta}</p>}
+    <CommandCopyButton command={command} />
   </div>;
   const oldString = str("old_string") ?? (str("Replacement") !== undefined ? str("Target") : undefined);
   const newString = str("new_string") ?? (str("Target") !== undefined ? str("Replacement") : undefined);
   if (oldString !== undefined || newString !== undefined) {
-    const stats = toolDiffStats(part);
-    return <div className={DIFF_CARD_CLS}>
-      {filePath !== undefined && <div className={DIFF_CARD_HEAD_CLS}><ToolFile path={filePath} />{stats !== null && <DiffStatBadge stats={stats} />}</div>}
-      <UiFramePanel className="overflow-hidden"><EditDiff before={oldString ?? ""} after={newString ?? ""} /></UiFramePanel>
+    return <div className={STEP_PARTS_CLS}>
+      {filePath !== undefined && <StepFile path={filePath} stats={toolDiffStats(part)} />}
+      <EditDiff before={oldString ?? ""} after={newString ?? ""} />
     </div>;
   }
   if (Array.isArray(parsed["edits"]) && parsed["edits"].every((item) => item !== null && typeof item === "object")) {
     const edits = parsed["edits"] as Array<Record<string, unknown>>;
-    const stats = toolDiffStats(part);
-    return <div className={DIFF_CARD_CLS}>
-      {filePath !== undefined && <div className={DIFF_CARD_HEAD_CLS}><ToolFile path={filePath} />{stats !== null && <DiffStatBadge stats={stats} />}</div>}
-      <UiFramePanel className="overflow-hidden divide-y divide-border-hairline">
-        {edits.map((item, index) =>
-          <EditDiff key={index} before={typeof item["old_string"] === "string" ? item["old_string"] : ""} after={typeof item["new_string"] === "string" ? item["new_string"] : ""} />)}
-      </UiFramePanel>
+    return <div className={STEP_PARTS_CLS}>
+      {filePath !== undefined && <StepFile path={filePath} stats={toolDiffStats(part)} />}
+      {edits.map((item, index) =>
+        <EditDiff key={index} before={typeof item["old_string"] === "string" ? item["old_string"] : ""} after={typeof item["new_string"] === "string" ? item["new_string"] : ""} />)}
     </div>;
   }
   const sendUserFile = sendUserFileCall(parsed);
-  if (sendUserFile !== null) return <div className={CHAT_TOOL_IO_CLS}>
+  if (sendUserFile !== null) return <div className={STEP_IO_CLS}>
     {sendUserFile.caption.length > 0 && <p className="chat-tool-io-meta text-text-dim text-meta">{sendUserFile.caption}</p>}
     {sendUserFile.files.map((file, index) => <ToolFile key={`${index}:${file}`} path={file} />)}
   </div>;
   const editScript = str("input");
   if (editScript !== undefined) return <pre className={EDIT_SCRIPT_PRE_CLS}>{editScript.split("\n").map((line, index) => <span key={index} className={ompEditLineClass(line)}>{line}{"\n"}</span>)}</pre>;
   const content = str("content") ?? (filePath !== undefined ? str("Content") : undefined);
-  if (content !== undefined) return <div className={CHAT_TOOL_IO_CLS}>{filePath !== undefined && <ToolFile path={filePath} />}<pre>{content}</pre></div>;
+  if (content !== undefined) return <div className={STEP_PARTS_CLS}>{filePath !== undefined && <StepFile path={filePath} />}<pre className={STEP_IO_CLS}>{content}</pre></div>;
   if (filePath !== undefined) {
     const startLine = typeof parsed["StartLine"] === "number" ? parsed["StartLine"] : undefined;
     const endLine = typeof parsed["EndLine"] === "number" ? parsed["EndLine"] : undefined;
     const lineSuffix = startLine !== undefined ? (endLine !== undefined ? `:${startLine}-${endLine}` : `:${startLine}`) : undefined;
     const suffix = str("pattern") !== undefined ? ` — /${str("pattern")}/` : lineSuffix;
-    return <div className={CHAT_TOOL_IO_CLS}><ToolFile path={filePath} suffix={suffix} /></div>;
+    return <StepFile path={filePath} suffix={suffix} />;
   }
   for (const [key, toRows] of [["list", phaseRows], ["todos", todoRows], ["plan", planRows], ["tasks", taskRows]] as const) {
     const value = parsed[key];
@@ -317,19 +334,12 @@ function ToolInputView({ part, integrated = false }: { part: ToolPartType; integ
       if (rows.length > 0) return <ChecklistView rows={rows} />;
     }
   }
-  return <pre className={chatToolIoCls({ integrated })}>{part.input}</pre>;
+  return <pre className={STEP_IO_CLS}>{part.input}</pre>;
 }
-
-const TOOL_OUTPUT_SECTION_CLS =
-  "chat-tool-output w-full [&_h4]:m-0 [&_h4]:mb-[var(--space-1)] [&_h4]:text-text-dim [&_h4]:text-meta [&_h4]:font-semibold [&_h4]:uppercase [&_h4]:tracking-[var(--tracking-caps)]";
-const TOOL_OUTPUT_HEAD_CLS =
-  "chat-tool-output-head flex items-center justify-between gap-[var(--space-2)] [&>h4]:m-0";
 
 function RawToolInput({ part }: { part: ToolPartType }) {
   const t = useT();
-  return <UiFrame className="w-full"><section className={TOOL_OUTPUT_SECTION_CLS}><h4 className="px-[var(--space-2)] pt-[var(--space-half)]">{t("Input")}</h4>
-    <UiFramePanel className="overflow-hidden"><pre className={chatToolIoCls({ integrated: true })}>{part.arguments_omitted ? t("Arguments omitted (too large)") : indentedJson(part.input)}</pre></UiFramePanel>
-  </section></UiFrame>;
+  return <section aria-label={t("Input")}><pre className={STEP_IO_CLS}>{part.arguments_omitted ? t("Arguments omitted (too large)") : indentedJson(part.input)}</pre></section>;
 }
 
 function indentedJson(text: string): string {
@@ -432,7 +442,7 @@ function ToolImages({ paneId, part }: { paneId: string; part: ToolPartType }) {
   const machineId = useMachineId();
   const images = workImages([part]);
   if (paneId === "" || images.length === 0) return null;
-  return <ImageGallery images={images.map((image) => toolGalleryImage(machineId, paneId, image, t))} className="chat-tool-images" />;
+  return <div className="px-[var(--space-3)] pb-[var(--space-2)]"><ImageGallery images={images.map((image) => toolGalleryImage(machineId, paneId, image, t))} className="chat-tool-images" /></div>;
 }
 
 function LinePreview({ image, tool, place, anchor }: { image: GalleryImage; tool: string; place: string; anchor: HTMLElement }) {
@@ -536,7 +546,7 @@ function LineImages({ paneId, images, strip = false }: { paneId: string; images:
   </div>;
 }
 
-function ToolOutputText({ stateKey, output, whole, integrated = false }: { stateKey: string; output: string; whole: boolean; integrated?: boolean }) {
+function ToolOutputText({ stateKey, output, whole }: { stateKey: string; output: string; whole: boolean }) {
   const t = useT();
   const openFile = useContext(OpenFileContext);
   const fold = useMemo(() => foldToolOutput(output), [output]);
@@ -564,7 +574,7 @@ function ToolOutputText({ stateKey, output, whole, integrated = false }: { state
   }, [expanded]);
   return <>
     {/* the head of a folded output links its paths as the whole text finds them: a path the fold cuts stays text */}
-    <pre ref={box} tabIndex={-1} className={`${chatToolIoCls({ unbounded: true, integrated })} chat-tool-result${whole ? " is-whole" : ""}`}>{linkFilePaths(output, openFile, folded ? fold.head.length : output.length)}{folded && tail.findable && <span ref={tail.ref} className="chat-tool-result-tail block">{output.slice(fold.head.length)}</span>}</pre>
+    <pre ref={box} tabIndex={-1} className={`${chatToolIoCls({ unbounded: true, integrated: true })} pr-[calc(var(--space-3)+var(--pointer-target))] chat-tool-result${whole ? " is-whole" : ""}`}>{linkFilePaths(output, openFile, folded ? fold.head.length : output.length)}{folded && tail.findable && <span ref={tail.ref} className="chat-tool-result-tail block">{output.slice(fold.head.length)}</span>}</pre>
     {fold !== null && <button ref={more} type="button" className={`${CHAT_CODE_MORE_CLS} chat-tool-result-more`} aria-expanded={expanded}
       onClick={(event) => { folding.current = expanded; revealing.current = !expanded && event.detail === 0; setExpanded(!expanded); }}>
       {expanded ? t("Show less") : fold.lines !== null ? t("Show all {n} lines", { n: fold.lines }) : t("Show all {size} characters", { size: formatTokens(output.length) })}
@@ -581,7 +591,7 @@ function OutputCopyButton({ text }: { text: string }) {
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1500);
   };
-  return <button type="button" className={`${CHAT_CMD_COPY_CLS}${copied ? " is-copied" : ""}`} aria-label={t(copied ? "Copied" : "Copy output")} title={t(copied ? "Copied" : "Copy output")} onClick={() => void copy()}>
+  return <button type="button" className={`${CHAT_CMD_COPY_CLS} absolute top-[var(--space-1)] right-[var(--space-2)]${copied ? " is-copied" : ""}`} aria-label={t(copied ? "Copied" : "Copy output")} title={t(copied ? "Copied" : "Copy output")} onClick={() => void copy()}>
     {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
   </button>;
 }
@@ -596,7 +606,8 @@ function WorkRow({ paneId, part, stateKey, state }: { paneId: string; part: Tool
   const summary = part.arguments_omitted ? t("Arguments omitted (too large)") : todoCallSummary(part) ?? part.summary;
   const { verb, narration } = useMemo(() => workRowLabel({ name: part.name, input: part.input }, summary), [part.name, part.input, summary]);
   const name = toolDisplayName(part.name);
-  const renamed = narration || verb !== null || name !== part.name;
+  const named = narration || verb !== null;
+  const renamed = named || name !== part.name;
   const legacy = useMemo(() => legacyEditText(part.edits), [part.edits]);
   const raw = whole.text ?? part.output;
   const clippedEdit = legacy && raw.endsWith("\n… trimmed") && legacy.startsWith(raw.slice(0, -"\n… trimmed".length));
@@ -611,8 +622,10 @@ function WorkRow({ paneId, part, stateKey, state }: { paneId: string; part: Tool
   const diffStats = useMemo(() => toolDiffStats(part), [part.name, part.input, part.edits]);
   const running = !attempt && part.state === "pending" && !part.error;
   const isPathSummary = !narration && (iconKind === "read" || iconKind === "edit" || iconKind === "write") && !summary.includes(" ");
+  const outputKey = whole.text !== null ? `whole:${part.output_ref ?? ""}` : null;
   const hasOutput = output.length > 0 || (clippedEdit && canLoad);
-  const unifiedCmd = !attempt && iconKind === "run";
+  // opened, the card below starts with the command or the file: the row keeps the words for a screen reader alone
+  const moved = open && !attempt && !narration && verb !== null && (iconKind === "run" ? cardNames(part, "command") : isPathSummary && cardNames(part, "file"));
   const iconTone = part.error ? "text-status-blocked" : running ? "text-status-working" : (TOOL_ICON_TONES[iconKind] ?? "text-text-dim");
   const nameTone = part.error ? "text-status-blocked" : verb !== null ? "text-text-dim" : "text-text";
   const failedCls = cn("work-row-failed", badgeClasses(undefined, { tone: "danger", radius: "sm" }));
@@ -624,21 +637,33 @@ function WorkRow({ paneId, part, stateKey, state }: { paneId: string; part: Tool
         {!narration && (verb !== null ? <span className={`work-row-name is-verb flex-none font-ui text-sm font-medium ${nameTone}`}>{t(verb)}</span> : <span className={`work-row-name flex-none font-medium ${nameTone}`}>{name}</span>)}
         {/* the spaces are for a screen reader: the row is read as words, not "Ranbun test" */}
         {!narration && part.error && verb === null && <>{" "}<span className={failedCls}>{t("failed")}</span></>}
-        {summary.length > 0 && summary !== part.name && <>{" "}<span className="work-row-summary min-w-0 overflow-hidden text-ellipsis whitespace-nowrap group-aria-expanded/head:whitespace-normal group-aria-expanded/head:wrap-anywhere">{isPathSummary ? <SplitPathText text={summary} /> : summary}</span></>}
-        {diffStats !== null && <DiffStatBadge stats={diffStats} />}
+        {summary.length > 0 && summary !== part.name && <>{" "}<span className={moved ? "visually-hidden" : "work-row-summary min-w-0 overflow-hidden text-ellipsis whitespace-nowrap group-aria-expanded/head:whitespace-normal group-aria-expanded/head:wrap-anywhere"}>{isPathSummary ? <SplitPathText text={summary} /> : summary}</span></>}
+        {!moved && diffStats !== null && <DiffStatBadge stats={diffStats} />}
         {/* after a verb, or the agent's own sentence, the word follows it: "Ran pnpm test failed", not "Ran failed pnpm test" */}
         {part.error && (narration || verb !== null) && <>{" "}<span className={failedCls}>{t("failed")}</span></>}
         {stateWord !== null && <>{" "}<span className={state === "error" ? failedCls : cn(`work-row-state is-${state}`, badgeClasses(undefined, { tone: stateTone, radius: "sm" }))}>{stateWord}</span></>}
-        <span className={WORK_ROW_CARET_CLS} aria-hidden="true">{open ? <ChevronDown /> : <ChevronRight />}</span>
+        {/* the tool's own name: the title says it to a screen reader and on hover, an opened row to everyone */}
+        {open && named && <span className="work-row-tool ml-auto max-w-[50%] min-w-0 truncate text-text-dim" aria-hidden="true">{part.name}</span>}
+        <span className={`${WORK_ROW_CARET_CLS}${open && named ? " [&.work-row-caret]:ml-0" : ""}`} aria-hidden="true">{open ? <ChevronDown /> : <ChevronRight />}</span>
       </button>
       {/* opened, the row shows its pictures larger in its detail */}
       {!open && <LineImages paneId={paneId} images={images} />}
     </div>
-    {open && <div className={`work-row-detail${unifiedCmd ? " is-cmd-shell" : ""} flex flex-col gap-[var(--space-2)] mt-[var(--space-1)] mb-[var(--space-2)] ml-[var(--space-3)] pl-[var(--space-3)] border-l-[length:var(--hairline)] border-l-border-hairline-active`}>{(verb !== null || name !== part.name) && <p className="work-row-tool m-0 text-text-dim font-mono text-meta wrap-anywhere">{part.name}</p>}{unifiedCmd ? <UiFrame className={cn("chat-cmd-shell w-full", part.error && "is-error border [border-width:var(--hairline)] border-[color-mix(in_srgb,var(--status-blocked)_55%,transparent)]")}><UiFramePanel className="overflow-hidden"><ToolInputView part={part} integrated /><ToolImages paneId={paneId} part={part} />{hasOutput && <section className={`${TOOL_OUTPUT_SECTION_CLS} is-integrated border-t-[length:var(--hairline)] border-t-border-hairline`}><div className={`${TOOL_OUTPUT_HEAD_CLS} pt-[var(--space-1)] pr-[var(--space-2)] pb-0 pl-[var(--space-3)]`}><h4>{t(part.error ? "Error" : "Output")}</h4>{output.length > 0 && <OutputCopyButton text={output} />}</div>{output.length > 0 && <ToolOutputText key={whole.text !== null ? `whole:${part.output_ref ?? ""}` : "preview"} stateKey={`${stateKey}:${whole.text !== null ? `whole:${part.output_ref ?? ""}` : "output"}`} output={output} whole={whole.text !== null} integrated />}{canLoad && <button type="button" className="btn btn-ghost chat-tool-more mt-[var(--space-1)] text-xs" disabled={whole.state === "loading"} onClick={whole.load}>{t(whole.state === "loading" ? "Loading the whole output…" : whole.state === "failed" ? "Couldn't load the whole output — retry" : "Show the whole output ({size} characters)", { size: formatTokens(part.output_size ?? 0) })}</button>}</section>}</UiFramePanel></UiFrame> : <>{attempt ? <RawToolInput part={part} /> : <ToolInputView part={part} />}<ToolImages paneId={paneId} part={part} />{hasOutput && <UiFrame className="w-full"><section className={TOOL_OUTPUT_SECTION_CLS}><div className={`${TOOL_OUTPUT_HEAD_CLS} px-[var(--space-2)] py-[var(--space-half)]`}><h4>{t(part.error ? "Error" : "Output")}</h4>{output.length > 0 && <OutputCopyButton text={output} />}</div>{/* each whole output folds on its own, whatever the preview or an earlier one was: another element, another key */}
-      {output.length > 0 && <UiFramePanel className="overflow-hidden"><ToolOutputText key={whole.text !== null ? `whole:${part.output_ref ?? ""}` : "preview"} stateKey={`${stateKey}:${whole.text !== null ? `whole:${part.output_ref ?? ""}` : "output"}`} output={output} whole={whole.text !== null} integrated /></UiFramePanel>}
-      {canLoad && <button type="button" className="btn btn-ghost chat-tool-more mt-[var(--space-1)] text-xs" disabled={whole.state === "loading"} onClick={whole.load}>
-        {t(whole.state === "loading" ? "Loading the whole output…" : whole.state === "failed" ? "Couldn't load the whole output — retry" : "Show the whole output ({size} characters)", { size: formatTokens(part.output_size ?? 0) })}
-      </button>}</section></UiFrame>}</>}</div>}
+    {open && <div className="work-row-detail mt-[var(--space-1)] mb-[var(--space-2)] ml-[calc(var(--space-1)+16px+var(--space-2))] [@media(max-width:640px)]:ml-[var(--space-1)]">
+      <div className={`${STEP_CARD_CLS} ${STEP_PARTS_CLS}${part.error ? " is-error [&.is-error]:border-[color-mix(in_srgb,var(--status-blocked)_55%,transparent)]" : ""}`}>
+        {renamed && !named && <p className="work-row-tool m-0 px-[var(--space-3)] py-[var(--space-1)] text-text-dim font-mono text-meta wrap-anywhere">{part.name}</p>}
+        {attempt ? <RawToolInput part={part} /> : <ToolInputView part={part} said={narration ? summary : null} />}
+        <ToolImages paneId={paneId} part={part} />
+        {hasOutput && <section className="chat-tool-output relative" aria-label={t(part.error ? "Error" : "Output")}>
+          {output.length > 0 && <OutputCopyButton text={output} />}
+          {/* each whole output folds on its own, whatever the preview or an earlier one was: another element, another key */}
+          {output.length > 0 && <ToolOutputText key={outputKey ?? "preview"} stateKey={`${stateKey}:${outputKey ?? "output"}`} output={output} whole={whole.text !== null} />}
+          {canLoad && <button type="button" className={`${CHAT_CODE_MORE_CLS} chat-tool-more disabled:opacity-55 disabled:cursor-default`} disabled={whole.state === "loading"} onClick={whole.load}>
+            {t(whole.state === "loading" ? "Loading the whole output…" : whole.state === "failed" ? "Couldn't load the whole output — retry" : "Show the whole output ({size} characters)", { size: formatTokens(part.output_size ?? 0) })}
+          </button>}
+        </section>}
+      </div>
+    </div>}
   </div>;
 }
 

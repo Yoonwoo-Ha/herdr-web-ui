@@ -146,7 +146,7 @@ try {
   assert.equal(await failedRow.locator(".work-row-failed").innerText(), "failed");
   assert.equal(await failedRow.getAttribute("title"), "exec_command · bun test");
   if (await row.getAttribute("aria-expanded") !== "true") await row.click();
-  assert.equal(await log.locator(".work-row-detail > :first-child").innerText(), "exec_command");
+  assert.equal(await row.locator(".work-row-tool").innerText(), "exec_command");
   await log.getByText("git status", { exact: true }).last().waitFor();
   assert.equal(await log.locator(".chat-agent-meta").count(), 1);
   console.log("PASS native user/answer rendering, internal context filtering, settled work folded, tool expansion, duration");
