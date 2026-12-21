@@ -6,7 +6,6 @@ export const SessionHistory = lazyComponent(() => import("./SessionHistory.tsx")
 export const SettingsDialog = lazyComponent(() => import("./SettingsDialog.tsx").then((m) => m.SettingsDialog));
 export const FilesDialog = lazyComponent(() => import("./FilesDialog.tsx").then((m) => m.FilesDialog));
 export const WorkspacePullRequestsDialog = lazyComponent(() => import("./WorkspacePullRequestsDialog.tsx").then((m) => m.WorkspacePullRequestsDialog));
-export const FapWorkspace = lazyComponent(() => import("./FapWorkspace.tsx").then((m) => m.FapWorkspace));
 export const NewSessionDialog = lazyComponent(() => import("./NewSessionDialog.tsx").then((m) => m.NewSessionDialog));
 export const PullRequestsOverviewDialog = lazyComponent(() => import("./PullRequestsOverviewDialog.tsx").then((m) => m.PullRequestsOverviewDialog));
 export const WorktreeRequestDialog = lazyComponent(() => import("./WorktreeDialog.tsx").then((m) => m.WorktreeRequestDialog));
