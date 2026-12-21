@@ -128,6 +128,17 @@ describe("Settings → Runtime on a PC serving herdr TUI", () => {
     expect(switchConfirm()).not.toBeNull();
   });
 
+  it("explains per-device history separately from the scrollback left behind", async () => {
+    if (!MOVE_OFFERED.available) throw new Error("expected the move fixture");
+    await mount(servingHerdr("herdr-core"), CORE, {
+      ...MOVE_OFFERED,
+      plan: { ...MOVE_OFFERED.plan, readiness: { blockers: [], warnings: ["scrollback_not_moved", "pane_history_controls_change"] } },
+    });
+    await act(async () => { coreRowButton().click(); });
+    expect(moveDialog()?.textContent).toContain("each device searches, scrolls and selects");
+    expect(moveDialog()?.textContent).toContain("Scrollback and programs running in shells do not come along");
+  });
+
   it("keeps the herdr-core row from opening the plain switch while the move answer is on its way", async () => {
     let release!: (answer: MovePlanResponse) => void;
     const held = new Promise<MovePlanResponse>((resolve) => { release = resolve; });

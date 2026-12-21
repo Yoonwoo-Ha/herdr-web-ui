@@ -87,7 +87,7 @@ function world(shared: ReturnType<typeof fakeCore>, own: string[] = ["m1"], opti
   mkdirSync(stateDir);
   // moves this server ran: set aside once the runtime went back to herdr
   for (const id of own) writeFileSync(join(stateDir, `runtime-move-0.${id}.json`), JSON.stringify({ id, state: "done", ended: [], left: [] }));
-  const pane = { pane_id: "p1", tab_id: "t1", workspace_id: "w1", cwd: root, agent: options.busy ? "codex" : null, agent_status: options.busy ? "working" : undefined };
+  const pane = { pane_id: "p1", terminal_id: "terminal-1", tab_id: "t1", workspace_id: "w1", cwd: root, agent: options.busy ? "codex" : null, agent_status: options.busy ? "working" : undefined };
   const snapshot = { workspaces: [{ workspace_id: "w1", label: "demo" }], tabs: [{ tab_id: "t1", workspace_id: "w1", label: "1", number: 1 }], layouts: [], agents: [], panes: [pane] } as unknown as SessionSnapshot;
   const built: string[] = [];
   const service = moveService({

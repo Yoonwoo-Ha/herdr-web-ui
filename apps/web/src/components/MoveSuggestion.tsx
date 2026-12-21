@@ -163,7 +163,7 @@ export function MoveSuggestion({ enabled, pc, onStarted }: { enabled: boolean; p
         <div className="update-notice" role="status" data-testid="move-suggestion">
           <span>{here === "import"
             ? t("herdr on this PC has work open. Bring its workspaces, terminals and agents into the app?")
-            : t("herdr-core uses several times less CPU and keys respond faster. Move this PC's terminals and agents to it?")}</span>
+            : t("Use herdr-core for independent scrolling on each device. Review what would move from herdr.")}</span>
           <div className="lan-exposure-actions">
             <button type="button" className="btn" onClick={() => setConfirming(true)}>{here === "import" ? t("Bring in…|move suggestion") : t("Move…|move suggestion")}</button>
             <button type="button" className="btn btn-ghost" onClick={leave}>{t("Not now")}</button>

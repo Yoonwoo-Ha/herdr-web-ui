@@ -4,6 +4,14 @@
  * Register and fixed terms follow ../i18n.ja.ts; a key another feature also uses goes there.
  */
 export const RUNTIME_MOVE_JA: Record<string, string> = {
+  "I agree to start new conversations for the agents marked as starting new.": "新規開始と表示されたエージェントで新しい会話を開始することに同意します。",
+  "Home directory": "ホームディレクトリ",
+  "New shell at home": "ホームに新しいシェル",
+  "Shell only (conversation stays behind)": "シェルのみ（会話は移りません）",
+  "Update Ovis to review this change before moving.": "移行前に変更を確認するには Ovis を更新してください。",
+  "Missing folders will open in your home directory.": "元のフォルダーがない場合はホームで開きます。",
+  "Some earlier conversations cannot reopen automatically. Check the marked shells first.": "自動で再開できない会話があります。該当のシェルを確認してください。",
+  "Agents marked Start new will lose their current context. Continue only if you want a new conversation.": "新規開始のエージェントは現在の会話を引き継げません。新しい会話でよければ続行してください。",
   "Move everything to herdr-core": "herdr-core にすべて移す",
   "Installs herdr-core {version} into ~/.local/bin, then shows what moves before anything does.": "herdr-core {version} を ~/.local/bin にインストールし、何が移るかを先に表示します。",
   "Install and move…": "インストールして移す…",
@@ -11,6 +19,12 @@ export const RUNTIME_MOVE_JA: Record<string, string> = {
   "Move…": "移す…",
   "Waiting…": "待機中…",
   "Moving…": "移動中…",
+  "Some panes are still busy. The move waits until they are done.": "まだ作業中のペインがあります。完了するまで移動を待ちます。",
+  "Some agents need your attention before they can move.": "移動する前に確認が必要なエージェントがあります。",
+  "Scrollback and programs running in shells do not come along.": "過去の出力（スクロールバック）とシェルで動いていたプログラムは移りません。",
+  "On herdr-core, each device searches, scrolls and selects its own copy of the terminal output.": "herdr-core では各端末に読み込んだターミナル出力を個別に検索、スクロール、選択できます。",
+  "herdr plugins are not carried into herdr-core.": "herdr のプラグインは herdr-core に移りません。",
+  "Some agents may show “Status unknown” until they report their state.": "一部のエージェントは状態を報告するまで「状態不明」と表示されます。",
 
   "Continues the same conversation": "同じ会話を続ける",
   "Starts new (no conversation found)": "新しく開始（会話情報なし）",

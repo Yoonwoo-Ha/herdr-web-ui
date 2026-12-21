@@ -7,7 +7,7 @@ import { SettingsProvider } from "../lib/settings.ts";
 import { MoveSuggestion } from "./MoveSuggestion.tsx";
 
 const plan: MovePlan = {
-  workspaces: [],
+  workspaces: [{ workspace_id: "w1", name: "web", tabs: [{ tab_id: "t1", name: "1", root: { pane: "p3" } }] }],
   panes: [
     { pane_id: "p1", cwd: "/w/one", name: null, verdict: { kind: "shell" } },
     { pane_id: "p2", cwd: "/w/one", name: null, verdict: { kind: "shell" } },
@@ -272,7 +272,7 @@ test("a phone's browser on the PC's own page gets the suggestion", async () => {
 });
 
 /** the desktop app's own server: herdr's session on this PC, to bring into the app's own core */
-const importPlan: MovePlan = { ...plan, workspaces: [{ workspace_id: "w1", name: "web", tabs: [{ tab_id: "t1", name: "1", root: { pane: "p1" } }] }] };
+const importPlan: MovePlan = { ...plan, workspaces: [{ workspace_id: "w1", name: "web", tabs: [{ tab_id: "t1", name: "1", root: { pane: "p3" } }] }] };
 const importOffered: MovePlanResponse = { available: true, mode: "import", plan: importPlan, status: { state: "idle" } };
 
 test("the desktop app's own window suggests bringing herdr's work in once, with Bring in… and Not now", async () => {
@@ -324,6 +324,8 @@ test("Move… asks once what moves and what does not, then starts the existing m
   expect(confirm()?.getAttribute("role")).toBe("dialog");
   expect(confirm()?.textContent).toContain("Claude Code");
   expect(answerPosts).toBe(0);
+  expect(button(confirm(), "Move to herdr-core")?.disabled).toBe(true);
+  await act(async () => { confirm()?.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(); });
   await click(button(confirm(), "Move to herdr-core"));
   await until(() => started === 1);
   expect(starts).toEqual([{ revision: "rev-1" }]);
@@ -335,6 +337,7 @@ test("presses on the confirm before its answer send one start, and nothing close
   let release = () => {};
   holdStart = new Promise((resolve) => { release = resolve; });
   await openConfirm();
+  await act(async () => { confirm()?.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(); });
   const go = button(confirm(), "Move to herdr-core");
   await act(async () => { go!.click(); go!.click(); });
   await until(() => starts.length === 1);
@@ -398,9 +401,14 @@ test("Escape closes the confirm from its first focus, starts nothing, marks the 
   expect(doc().activeElement?.textContent).toBe("Next control");
 });
 
-test("with no herdr-core yet, the confirm installs it, reads the plan and starts the move once", async () => {
+test("with no herdr-core yet, the confirm installs it and waits for approval of the actual plan", async () => {
   answers = [installOffered, offered];
   await openConfirm();
+  await click(button(confirm(), "Install and review"));
+  await until(() => confirm()?.textContent?.includes("Claude Code") === true);
+  expect(starts).toEqual([]);
+  expect(button(confirm(), "Move to herdr-core")?.disabled).toBe(true);
+  await act(async () => { confirm()?.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(); });
   await click(button(confirm(), "Move to herdr-core"));
   await until(() => started === 1);
   expect(installs).toBe(1);

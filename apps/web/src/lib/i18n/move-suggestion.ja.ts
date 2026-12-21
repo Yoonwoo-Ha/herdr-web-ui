@@ -3,15 +3,15 @@
  * Register and fixed terms follow ../i18n.ja.ts; a key another feature also uses goes there.
  */
 export const MOVE_SUGGESTION_JA: Record<string, string> = {
-  "herdr-core uses several times less CPU and keys respond faster. Move this PC's terminals and agents to it?": "herdr-core は CPU の使用が数分の一で、キー入力への反応も速くなります。この PC のターミナルとエージェントを移しますか？",
+  "Use herdr-core for independent scrolling on each device. Review what would move from herdr.": "herdr-core なら端末ごとにスクロールできます。herdr から移せる内容を確認してください。",
+  "Review the move in Settings → Runtime.": "設定 → ランタイムで移行を確認してください。",
+  "Install and review": "インストールして確認",
   "Move…|move suggestion": "移す…",
   "herdr-core is installed, but the move is not offered yet. Try it from Settings → Runtime.": "herdr-core はインストールされましたが、まだ移せません。設定 → ランタイムから試してください。",
   "Move to herdr-core?": "herdr-core に移しますか？",
   "Moves": "移るもの",
   "Workspaces, tabs and splits": "ワークスペース、タブ、分割",
   "Your terminals and agents, recreated on herdr-core": "ターミナルとエージェントを herdr-core に作り直します",
-  "Terminals, as new shells in the same folders: {count}": "ターミナル（同じフォルダの新しいシェルとして開きます）: {count} 個",
-  "Agents, closed in herdr and reopened on herdr-core where Ovis can: {names}": "エージェント（herdr で閉じ、できれば herdr-core で開き直します）: {names}",
   "Stays behind": "移らないもの",
   "Scrollback (earlier output)": "スクロールバック（過去の出力）",
   "Programs running in a shell": "シェルで動いているプログラム",
@@ -25,7 +25,6 @@ export const MOVE_SUGGESTION_JA: Record<string, string> = {
   "herdr on this PC has work open. Bring its workspaces, terminals and agents into the app?": "この PC の herdr に開いている作業があります。ワークスペース、ターミナル、エージェントをアプリに取り込みますか？",
   "Bring in…|move suggestion": "取り込む…",
   "Bring herdr's work into the app?": "herdr の作業をアプリに取り込みますか？",
-  "Agents, once you close them in herdr, reopened in the app on the same conversation where Ovis can: {names}": "エージェント（herdr で閉じたあと、できればアプリで同じ会話を開き直します）: {names}",
   "Agents at work and running commands in herdr: the import waits for them.": "herdr で作業中のエージェントと実行中のコマンド：終わるまで待ってから取り込みます。",
   "Close each agent in herdr yourself once it is done: the import then goes on and reopens its conversation in the app.": "エージェントは作業が終わったら herdr で手動で閉じてください。取り込みが続き、アプリで同じ会話を開き直します。",
   "herdr keeps running as it is: its shells stay open there, and nothing switches. Agents you close in herdr for the import stay closed there.": "herdr はそのまま動き続けます。シェルも開いたまま残り、何も切り替わりません。取り込みのために herdr で閉じたエージェントは、herdr では閉じたままです。",

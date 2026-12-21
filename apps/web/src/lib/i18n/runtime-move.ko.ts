@@ -4,6 +4,14 @@
  * Register and fixed terms follow ../i18n.ko.ts; a key another feature also uses goes there.
  */
 export const RUNTIME_MOVE_KO: Record<string, string> = {
+  "I agree to start new conversations for the agents marked as starting new.": "새로 시작한다고 표시된 에이전트는 새 대화로 시작하는 데 동의합니다.",
+  "Home directory": "홈 디렉터리",
+  "New shell at home": "홈에서 새 셸 열기",
+  "Shell only (conversation stays behind)": "셸만 열기 (대화는 옮겨지지 않음)",
+  "Update Ovis to review this change before moving.": "이동 전 변경 사항을 확인하려면 Ovis를 업데이트하세요.",
+  "Missing folders will open in your home directory.": "원래 폴더가 없으면 홈 디렉터리에서 엽니다.",
+  "Some earlier conversations cannot reopen automatically. Check the marked shells first.": "자동으로 다시 열 수 없는 대화가 있습니다. 표시된 셸을 먼저 확인하세요.",
+  "Agents marked Start new will lose their current context. Continue only if you want a new conversation.": "새로 시작하는 에이전트는 기존 대화 맥락을 잃습니다. 새 대화를 원할 때만 계속하세요.",
   "Move everything to herdr-core": "herdr-core로 전부 옮기기",
   "Installs herdr-core {version} into ~/.local/bin, then shows what moves before anything does.": "herdr-core {version}을 ~/.local/bin에 설치한 뒤, 무엇이 옮겨지는지 먼저 보여 줍니다.",
   "Install and move…": "설치하고 옮기기…",
@@ -11,6 +19,12 @@ export const RUNTIME_MOVE_KO: Record<string, string> = {
   "Move…": "옮기기…",
   "Waiting…": "기다리는 중…",
   "Moving…": "옮기는 중…",
+  "Some panes are still busy. The move waits until they are done.": "아직 작업 중인 패널이 있습니다. 작업이 끝날 때까지 옮기지 않습니다.",
+  "Some agents need your attention before they can move.": "옮기기 전에 직접 확인해야 하는 에이전트가 있습니다.",
+  "Scrollback and programs running in shells do not come along.": "이전 출력(스크롤백)과 셸에서 돌던 프로그램은 옮겨지지 않습니다.",
+  "On herdr-core, each device searches, scrolls and selects its own copy of the terminal output.": "herdr-core에서는 각 기기에 불러온 터미널 출력에서 따로 검색하고 스크롤하거나 텍스트를 선택합니다.",
+  "herdr plugins are not carried into herdr-core.": "herdr 플러그인은 herdr-core로 옮겨지지 않습니다.",
+  "Some agents may show “Status unknown” until they report their state.": "일부 에이전트는 상태를 보고할 때까지 ‘상태 알 수 없음’으로 표시될 수 있습니다.",
 
   "Continues the same conversation": "같은 대화로 이어서",
   "Starts new (no conversation found)": "새로 시작 (대화 정보 없음)",

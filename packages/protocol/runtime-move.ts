@@ -28,6 +28,9 @@ export type MoveVerdict =
 
 export interface MovePane {
   pane_id: string;
+  /** Origin identity and a fingerprint of the reported conversation, including during a wait. */
+  terminal_id?: string;
+  conversation?: string | null;
   cwd: string | null;
   /** the name the person gave the pane, else null */
   name: string | null;
@@ -46,11 +49,32 @@ export interface MoveWorkspace {
   tabs: MoveTab[];
 }
 
+/** A migration condition shown before herdr's session is rebuilt on herdr-core. */
+export type MoveReadinessCode =
+  | "active_panes"
+  | "agent_needs_you"
+  | "fresh_start"
+  | "home_folder"
+  | "session_not_reopened"
+  | "scrollback_not_moved"
+  | "pane_history_controls_change"
+  | "herdr_plugins_unavailable"
+  | "agent_status_may_be_less_detailed";
+
+export interface MoveReadiness {
+  /** Conditions that keep the move waiting until the pane changes. */
+  blockers: MoveReadinessCode[];
+  /** Differences the person should know before confirming the move. */
+  warnings: MoveReadinessCode[];
+}
+
 export interface MovePlan {
   workspaces: MoveWorkspace[];
   panes: MovePane[];
   /** no pane is `busy` or `needs_you`: the move can go now */
   ready: boolean;
+  /** explicit migration conditions, absent in plans from older Ovis versions */
+  readiness?: MoveReadiness;
   /** changes whenever anything the plan shows changes: a start names the plan it was shown */
   revision: string;
 }

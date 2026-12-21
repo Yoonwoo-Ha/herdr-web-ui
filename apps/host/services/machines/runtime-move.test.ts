@@ -147,15 +147,45 @@ describe("planMove", () => {
       pane("first", { agent: "claude", agent_status: "idle", agent_session: session("claude", "listed") }),
       pane("second", { agent: "claude", agent_status: "idle", agent_session: session("claude", "listed") }),
     ]), facts);
-    expect(plan.panes.map((entry) => entry.verdict.kind)).toEqual(["resume", "fresh"]);
-    expect(plan.panes[1]!.verdict).toEqual({ kind: "fresh", agent: "claude", session_id: "listed" });
-    expect(plan.ready).toBe(true);
+    expect(plan.panes.map((entry) => entry.verdict.kind)).toEqual(["resume", "needs_you"]);
+    expect(plan.ready).toBe(false);
+  });
+
+  it("holds an unlisted Claude session and fingerprints the terminal even when the pane ID is reused", async () => {
+    const live = pane("claude", { agent: "claude", agent_status: "idle", agent_session: session("claude", "lost") });
+    const first = await planMove(snapshot([live]), facts);
+    expect(first.ready).toBeFalse();
+    expect(first.panes[0]!.verdict.kind).toBe("needs_you");
+    const next = await planMove(snapshot([{ ...live, terminal_id: "replacement" }]), facts);
+    expect(next.revision).not.toBe(first.revision);
   });
 
   it("names a new revision when a pane changes", async () => {
     const before = await planMove(snapshot([pane("a", { agent: "codex", agent_status: "working" })]), facts);
     const after = await planMove(snapshot([pane("a", { agent: "codex", agent_status: "idle" })]), facts);
     expect(after.revision).not.toBe(before.revision);
+  });
+
+  it("reports migration blockers and core differences separately", async () => {
+    const blocked = await planMove(snapshot([
+      pane("shell", { cwd: process.cwd() }),
+      pane("agent", { cwd: process.cwd(), agent: "codex", agent_status: "working" }),
+      pane("needs-you", { cwd: process.cwd(), agent: "copilot", agent_status: "idle" }),
+    ]), facts);
+    expect(blocked.readiness).toEqual({
+      blockers: ["active_panes", "agent_needs_you"],
+      warnings: ["scrollback_not_moved", "pane_history_controls_change", "herdr_plugins_unavailable", "agent_status_may_be_less_detailed"],
+    });
+
+    const commandOnly = await planMove(snapshot([pane("editing", {})]), facts);
+    expect(commandOnly.readiness?.blockers).toEqual(["active_panes"]);
+    expect(commandOnly.readiness?.warnings).not.toContain("agent_status_may_be_less_detailed");
+
+    const shellOnly = await planMove(snapshot([pane("shell", { cwd: process.cwd() })]), facts);
+    expect(shellOnly.readiness).toEqual({
+      blockers: [],
+      warnings: ["scrollback_not_moved", "pane_history_controls_change", "herdr_plugins_unavailable"],
+    });
   });
 });
 
@@ -191,4 +221,11 @@ describe("an idle OmO the move would end", () => {
     expect(Object.fromEntries(plan.panes.map((each) => [each.pane_id, each.verdict.kind]))).toEqual({ found: "resume", none: "fresh", lost: "needs_you", unread: "needs_you" });
     expect(plan.ready).toBe(false);
   });
+});
+
+it.each(["claude", "codex"])("holds %s with no trusted report even when its prompt appears empty", async agent => {
+  const current = pane("p", { agent, agent_status: "idle" });
+  const move = await planMove(snapshot([current]), { ...facts, inputEmpty: async () => true });
+  expect(move.panes[0]?.verdict).toEqual({ kind: "needs_you", agent });
+  expect(move.ready).toBe(false);
 });

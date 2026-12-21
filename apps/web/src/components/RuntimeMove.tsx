@@ -16,7 +16,7 @@ import { useT } from "../lib/i18n.ts";
 import { paneLifetimes } from "../lib/paneLifetime.ts";
 import { moveInProgress, moveModeOf, runningCommands, said, type MoveMode } from "../lib/runtimeMove.ts";
 import { awaitRestart } from "../lib/runtimeSwitch.ts";
-import { MovingView, PlanView, ResultView, WaitingView } from "./RuntimeMoveViews.tsx";
+import { MovingView, PlanView, ResultView, WaitingView, useFreshStartReview } from "./RuntimeMoveViews.tsx";
 import { useEarlierMove } from "./RuntimeMovePrevious.tsx";
 import { UiDialog, UiDialogBody, UiDialogFooter, UiDialogHeader, UiDialogTitle } from "./ui/Dialog.tsx";
 
@@ -233,6 +233,7 @@ function RuntimeMoveDialog({ answer, mode, onAnswer, onClose, onSwitchOnly, onOp
     try { await confirmStopAll(offer.token); } finally { onAnswer(await fetchMovePlan()); }
   });
 
+  const fresh = useFreshStartReview(t, view === "plan" && answer.available ? answer.plan : null, mode);
   if (!answer.available && !ended) return null;
   // with no move offered, only the result is shown, by the journal alone
   const plan = answer.available ? answer.plan : NO_PLAN;
@@ -255,6 +256,7 @@ function RuntimeMoveDialog({ answer, mode, onAnswer, onClose, onSwitchOnly, onOp
       </UiDialogHeader>
       <UiDialogBody>
         {view === "plan" && <PlanView t={t} plan={plan} leadId={`${id}-lead`} />}
+        {fresh.notice}
         {view === "waiting" && <WaitingView t={t} plan={plan} leadId={`${id}-lead`} confirming={confirming ? confirming.panes : null} stopping={stopping} pending={pending} onStop={mode === "import" ? null : (pane, force) => void stop(pane, force)} onOpenPane={onOpenPane} mode={mode} />}
         {view === "moving" && status.state === "moving" && <MovingView t={t} status={status} leadId={`${id}-lead`} mode={mode} />}
         {view === "done" && <p className="runtime-move-lead m-0 mb-3 text-text-strong text-sm" id={`${id}-lead`} role="status">{mode === "import" ? t("herdr's work now runs in the app. herdr keeps its own shells as they were.") : t("Now running on herdr-core. To go back to herdr, switch the runtime again.")}</p>}
@@ -265,7 +267,7 @@ function RuntimeMoveDialog({ answer, mode, onAnswer, onClose, onSwitchOnly, onOp
         {view === "plan" && <>
           {mode === "move" && <button type="button" className="btn btn-ghost runtime-move-switch-only me-auto [@media(max-width:480px)]:basis-full" disabled={pending} onClick={onSwitchOnly}>{t("Switch the view only, without moving")}</button>}
           <button ref={first} type="button" className="btn" disabled={pending} onClick={onClose}>{t("Cancel")}</button>
-          <button type="button" className="btn btn-primary" disabled={pending} onClick={() => void start(plan.revision)}>{mode === "import"
+          <button type="button" className="btn btn-primary" disabled={pending || fresh.pending} onClick={() => void start(plan.revision)}>{mode === "import"
             ? plan.ready ? t("Bring everything in") : t("Bring everything in once all work is done")
             : plan.ready ? t("Move everything") : t("Move everything once all work is done")}</button>
         </>}

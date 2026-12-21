@@ -3,15 +3,15 @@
  * Register and fixed terms follow ../i18n.zh.ts; a key another feature also uses goes there.
  */
 export const MOVE_SUGGESTION_ZH: Record<string, string> = {
-  "herdr-core uses several times less CPU and keys respond faster. Move this PC's terminals and agents to it?": "herdr-core 的 CPU 占用只有几分之一，按键响应也更快。要把这台 PC 的终端和 Agent 迁移过去吗？",
+  "Use herdr-core for independent scrolling on each device. Review what would move from herdr.": "herdr-core 支持各设备独立滚动。查看可以从 herdr 迁移的内容。",
+  "Review the move in Settings → Runtime.": "请在设置 → 运行时中查看迁移计划。",
+  "Install and review": "安装并查看迁移计划",
   "Move…|move suggestion": "迁移…",
   "herdr-core is installed, but the move is not offered yet. Try it from Settings → Runtime.": "herdr-core 已安装，但暂时还不能迁移。请在设置 → 运行时中再试。",
   "Move to herdr-core?": "迁移到 herdr-core？",
   "Moves": "会迁移",
   "Workspaces, tabs and splits": "工作区、标签页和分屏",
   "Your terminals and agents, recreated on herdr-core": "终端和 Agent 会在 herdr-core 上重新创建",
-  "Terminals, as new shells in the same folders: {count}": "终端（在同一文件夹中以新的 Shell 打开）：{count} 个",
-  "Agents, closed in herdr and reopened on herdr-core where Ovis can: {names}": "Agent（在 herdr 中关闭，尽可能在 herdr-core 中重新打开）：{names}",
   "Stays behind": "不会迁移",
   "Scrollback (earlier output)": "滚动记录（之前的终端输出）",
   "Programs running in a shell": "Shell 中运行的程序",
@@ -25,7 +25,6 @@ export const MOVE_SUGGESTION_ZH: Record<string, string> = {
   "herdr on this PC has work open. Bring its workspaces, terminals and agents into the app?": "这台电脑的 herdr 里有打开的工作。要把它的工作区、终端和 Agent 导入应用吗？",
   "Bring in…|move suggestion": "导入…",
   "Bring herdr's work into the app?": "把 herdr 的工作导入应用？",
-  "Agents, once you close them in herdr, reopened in the app on the same conversation where Ovis can: {names}": "Agent（在 herdr 中手动关闭后，尽可能在应用中以同一对话重新打开）：{names}",
   "Agents at work and running commands in herdr: the import waits for them.": "herdr 中正在工作的 Agent 和正在运行的命令：导入会等它们结束。",
   "Close each agent in herdr yourself once it is done: the import then goes on and reopens its conversation in the app.": "Agent 完成后请在 herdr 中手动关闭，导入随后继续，并在应用中重新打开它的对话。",
   "herdr keeps running as it is: its shells stay open there, and nothing switches. Agents you close in herdr for the import stay closed there.": "herdr 保持原样运行：它的 Shell 仍然打开，也不会切换任何东西。为导入而在 herdr 中关闭的 Agent 在 herdr 中保持关闭。",

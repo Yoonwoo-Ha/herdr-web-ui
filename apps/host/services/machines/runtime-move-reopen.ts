@@ -78,7 +78,7 @@ export function copyOnCore(move: string, recorded: string | undefined, agent: st
 /** herdr at one socket: its panes, and a pane's read and an agent's start there, every call naming that socket. */
 export interface HerdrAt {
   panes: () => Promise<readonly PaneInfo[]>;
-  source: Pick<MoveSource, "pane" | "start">;
+  source: Pick<MoveSource, "pane" | "start" | "confirmRestored">;
 }
 
 /** What reopening reads of this server: whose herdr socket it serves, the core's listing, and herdr at a socket. */
@@ -133,7 +133,7 @@ async function freeFor(entry: MoveJournal["ended"][number], panes: readonly Pane
   if (isShellAgentKind(entry.agent)) return false;
   if (entry.session !== null && sessionInUse(entry.agent, entry.session, panes)) return false;
   const now = await herdr.source.pane(entry.pane_id);
-  return now?.agent === null && now.shellInFront === true;
+  return now?.agent === null && now.shellInFront === true && (!entry.terminal || entry.terminal === now.terminal);
 }
 
 /**
@@ -184,6 +184,10 @@ export async function reopenAgents(stateDir: string, port: JournalKey, move: str
     if (!save()) return done.reopened + done.failed + done.unconfirmed === 0 ? "changed" : done;
     try {
       await herdr.source.start(entry.pane_id, entry.argv);
+      if (entry.session !== null && herdr.source.confirmRestored && !await herdr.source.confirmRestored(entry.pane_id, entry.session, entry.agent)) {
+        done.unconfirmed++;
+        continue;
+      }
       entry.reopen = "started";
       done.reopened++;
     } catch (error) {

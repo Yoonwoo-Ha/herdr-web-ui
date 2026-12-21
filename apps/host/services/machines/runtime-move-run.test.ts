@@ -48,7 +48,7 @@ function fakes(options: { turnsBusy?: string; refusesExit?: string; failStart?: 
   let next = 0;
   const made = () => { const id = `P${++next}`; world.core.add(id); return id; };
   const source: MoveSource = {
-    pane: async (id) => world.herdr.get(id) ?? null,
+    pane: async (id) => world.herdr.has(id) ? { ...world.herdr.get(id)!, terminal: `term-${id}` } : null,
     holdsPending: () => false,
     inputEmpty: async () => true,
     sendExit: async (id, _agent, session, command) => {
@@ -130,6 +130,12 @@ describe("runMove", () => {
     expect(world.core.size).toBe(0);
   });
 
+  it("reports an unverified rollback even when the launch itself succeeded", async () => {
+    const { source, destination, options } = fakes({ refuseSwitch: true });
+    const journal = await runMove(stateDir(), PORT, "m1", plan, { ...source, confirmRestored: async () => false }, destination, options);
+    expect(journal.left).toEqual([{ pane_id: "a", agent: "claude", why: "reopen_unconfirmed" }]);
+  });
+
   it("rolls back when the launcher refuses the switch", async () => {
     const { world, source, destination, options } = fakes({ refuseSwitch: true });
     const journal = await runMove(stateDir(), PORT, "m1", plan, source, destination, options);
@@ -175,7 +181,7 @@ describe("runMove, an agent read busy for a moment", () => {
     expect([j2.state, j2.reason]).toEqual(["rolled_back", "plan_changed"]);
   });
 
-  it("allows a fresh pane whose planned session is unchanged, and aborts if its session changes", async () => {
+  it("never closes a fresh pane naming an existing conversation, even with an old plan", async () => {
     const plannedFresh: MovePlan = {
       ...plan,
       panes: plan.panes.map((pane) => pane.pane_id === "c" ? { ...pane, verdict: { kind: "fresh", agent: "codex", session_id: "unlisted" } } : pane),
@@ -183,7 +189,8 @@ describe("runMove, an agent read busy for a moment", () => {
     const same = fakes();
     same.world.herdr.set("c", { agent: "codex", status: "idle", session: "unlisted", shellInFront: false });
     const ok = await runMove(stateDir(), PORT, "m1", plannedFresh, same.source, same.destination, same.options);
-    expect([ok.state, ok.reason]).toEqual(["committed", undefined]);
+    expect([ok.state, ok.reason]).toEqual(["rolled_back", "plan_changed"]);
+    expect(same.world.sessions).toEqual([]);
 
     const changed = fakes();
     changed.world.herdr.set("c", { agent: "codex", status: "idle", session: "other", shellInFront: false });

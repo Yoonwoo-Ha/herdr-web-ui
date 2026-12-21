@@ -1,5 +1,8 @@
 # Moving herdr's session to herdr-core
 
+The current runtime differences and migration warnings are tracked in
+[the runtime capability matrix](runtime-capability-matrix.md).
+
 In Settings > Runtime, the herdr-core row's button reads "Move…" on a PC whose Ovis serves herdr's
 TUI, has herdr-core 0.1.23 or newer, can switch its runtime (Linux and macOS, started by Ovis's launcher) and has no
 Herdr app installed (the app arranges a core in a document Ovis never writes). It opens "Move
@@ -23,14 +26,20 @@ herdr's TUI and its config are not touched. Nothing moves until "Move everything
 | Workspaces, tabs, their order and names | the same, as `herdr.space` / `herdr.tab` / `ovis.*` labels and the `ovis-layout` document ([herdr-core-layout.md](herdr-core-layout.md)) |
 | Splits and their ratios | the same tree, rebuilt from herdr's `split_<n>_<path>` ids |
 | An idle Claude Code whose input box reads empty, its conversation in this PC's stores | ended by Ovis, reopened on that conversation (the commands Earlier sessions uses) |
-| An idle Claude Code whose conversation cannot be told | ended by Ovis, started new in the same folder |
+| Claude Code or Codex with a missing conversation or a process that cannot confirm it | left running for you to check in Terminal |
+| A running agent with a reported conversation Ovis cannot reopen | left running until you resolve it in herdr |
 | An idle Agy or OmO with an empty input box and a verified conversation in this PC's history | reopened on that conversation after the move checks that the new process holds it |
 | A new Agy or OmO with an empty input box and no saved conversation | started fresh in the same folder |
 | An agent the person ended (the pane still names its conversation) | reopened on that conversation; nothing is typed |
 | A shell with nothing running in front | a new shell in the same folder |
 
 Scrollback, programs running in a shell and anything kept only in a process's memory do not move.
-One conversation reopens in one pane only.
+One conversation reopens in one pane only. If the folder is gone, the preview marks the home
+directory. The one-time suggestion and Settings show the same pane plan. When installation
+is needed you can inspect the plan after installing and cancel before anything moves.
+If an agent will start a new conversation, check the acknowledgement in the preview to proceed.
+It clears when the plan changes. For Claude Code and Codex the move also checks the foreground
+process again before sending an exit command.
 
 ## What makes it wait
 
@@ -50,6 +59,10 @@ front of the shell's terminal (`not_local`, such as Ovis and herdr in different 
 
 Agents are never ended from the wait: their row opens the agent's pane, where the person ends it.
 
+If a waiting pane changes to another terminal or conversation, or would start a new conversation,
+Ovis stops and asks you to review the changed plan. A shell or conversation that you closed
+yourself can leave a shell with no conversation to reopen. Check the preview in that case.
+
 ## How it runs
 
 1. Ovis checks the input box and the agent again before sending the exit command. It asks herdr
@@ -58,9 +71,10 @@ Agents are never ended from the wait: their row opens the agent's pane, where th
    10 seconds, the move rolls back.
 2. Everything is built on herdr-core through an adapter of the move's own, on a socket in the state
    folder, while the server still serves herdr. Every terminal it starts carries `ovis.move=<id>`.
-3. The agents start there. Before switching runtimes, Ovis checks that each resumed Agy or
-   OmO process holds the expected conversation in the same store. If it cannot confirm the
-   conversation, it rolls back.
+3. The agents start there. Before switching runtimes Ovis checks the conversation held by the new
+   process. Claude Code needs its live session record, Codex needs a unique open rollout, and
+   Agy and OmO need a confirmed session in the expected store. An unconfirmed resume rolls
+   back. Check Terminal when a recovery launch could not be verified.
 
 herdr is never closed or changed. On any failure before the switch is taken, every terminal labeled
 with the move is ended, then each agent ended in herdr starts again in its own pane on its own

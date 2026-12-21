@@ -3,15 +3,15 @@
  * Register and fixed terms follow ../i18n.ko.ts; a key another feature also uses goes there.
  */
 export const MOVE_SUGGESTION_KO: Record<string, string> = {
-  "herdr-core uses several times less CPU and keys respond faster. Move this PC's terminals and agents to it?": "herdr-core는 CPU를 몇 배 덜 쓰고 키 입력에도 더 빨리 반응해요. 이 PC의 터미널과 에이전트를 옮길까요?",
+  "Use herdr-core for independent scrolling on each device. Review what would move from herdr.": "herdr-core에서는 기기마다 따로 스크롤할 수 있습니다. herdr에서 무엇을 옮길 수 있는지 확인하세요.",
+  "Review the move in Settings → Runtime.": "설정 → 런타임에서 이동 계획을 확인하세요.",
+  "Install and review": "설치하고 이동 계획 확인",
   "Move…|move suggestion": "옮기기…",
   "herdr-core is installed, but the move is not offered yet. Try it from Settings → Runtime.": "herdr-core를 설치했지만 아직 옮길 수 없어요. 설정 → 런타임에서 해 보세요.",
   "Move to herdr-core?": "herdr-core로 옮길까요?",
   "Moves": "옮겨지는 것",
   "Workspaces, tabs and splits": "워크스페이스, 탭, 분할",
   "Your terminals and agents, recreated on herdr-core": "터미널과 에이전트를 herdr-core에 새로 만들어요",
-  "Terminals, as new shells in the same folders: {count}": "터미널, 같은 폴더에서 새 셸로 열림: {count}개",
-  "Agents, closed in herdr and reopened on herdr-core where Ovis can: {names}": "에이전트, herdr에서 닫고 가능하면 herdr-core에서 다시 열림: {names}",
   "Stays behind": "옮겨지지 않는 것",
   "Scrollback (earlier output)": "스크롤백 (이전 출력)",
   "Programs running in a shell": "셸에서 실행 중인 프로그램",
@@ -25,7 +25,6 @@ export const MOVE_SUGGESTION_KO: Record<string, string> = {
   "herdr on this PC has work open. Bring its workspaces, terminals and agents into the app?": "이 PC의 herdr에 열린 작업이 있어요. 워크스페이스, 터미널, 에이전트를 앱으로 가져올까요?",
   "Bring in…|move suggestion": "가져오기…",
   "Bring herdr's work into the app?": "herdr 작업을 앱으로 가져올까요?",
-  "Agents, once you close them in herdr, reopened in the app on the same conversation where Ovis can: {names}": "에이전트, herdr에서 직접 닫으면 가능하면 앱에서 같은 대화로 다시 열림: {names}",
   "Agents at work and running commands in herdr: the import waits for them.": "herdr에서 일하는 중인 에이전트와 실행 중인 명령: 끝날 때까지 기다렸다 가져와요.",
   "Close each agent in herdr yourself once it is done: the import then goes on and reopens its conversation in the app.": "에이전트는 일이 끝나면 herdr에서 직접 닫아 주세요. 그러면 이어서 가져오고 앱에서 같은 대화를 다시 열어요.",
   "herdr keeps running as it is: its shells stay open there, and nothing switches. Agents you close in herdr for the import stay closed there.": "herdr는 그대로 돌아가요. herdr의 셸도 열린 채로 남고, 아무것도 전환되지 않아요. 가져오려고 herdr에서 닫은 에이전트는 herdr에서는 닫힌 채로 남아요.",

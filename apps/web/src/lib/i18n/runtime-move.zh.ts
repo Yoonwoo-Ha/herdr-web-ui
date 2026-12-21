@@ -4,6 +4,14 @@
  * Register and fixed terms follow ../i18n.zh.ts; a key another feature also uses goes there.
  */
 export const RUNTIME_MOVE_ZH: Record<string, string> = {
+  "I agree to start new conversations for the agents marked as starting new.": "我同意为标记为重新开始的智能体开启新对话。",
+  "Home directory": "主目录",
+  "New shell at home": "在主目录新建 Shell",
+  "Shell only (conversation stays behind)": "仅打开 Shell（不迁移对话）",
+  "Update Ovis to review this change before moving.": "请先更新 Ovis 查看此变更。",
+  "Missing folders will open in your home directory.": "原文件夹不存在时将打开主目录。",
+  "Some earlier conversations cannot reopen automatically. Check the marked shells first.": "部分对话无法自动恢复。请先检查标记的 Shell。",
+  "Agents marked Start new will lose their current context. Continue only if you want a new conversation.": "标记为重新开始的 Agent 会失去当前上下文。仅在希望开始新对话时继续。",
   "Move everything to herdr-core": "全部迁移到 herdr-core",
   "Installs herdr-core {version} into ~/.local/bin, then shows what moves before anything does.": "将 herdr-core {version} 安装到 ~/.local/bin,然后先显示将迁移的内容。",
   "Install and move…": "安装并迁移…",
@@ -11,6 +19,12 @@ export const RUNTIME_MOVE_ZH: Record<string, string> = {
   "Move…": "迁移…",
   "Waiting…": "等待中…",
   "Moving…": "迁移中…",
+  "Some panes are still busy. The move waits until they are done.": "仍有窗格正在工作。迁移会等它们完成后再继续。",
+  "Some agents need your attention before they can move.": "有些 Agent 需要你处理后才能迁移。",
+  "Scrollback and programs running in shells do not come along.": "历史输出和 Shell 中运行的程序不会迁移。",
+  "On herdr-core, each device searches, scrolls and selects its own copy of the terminal output.": "在 herdr-core 上，每台设备可独立搜索、滚动和选择已加载的终端输出。",
+  "herdr plugins are not carried into herdr-core.": "herdr 插件不会迁移到 herdr-core。",
+  "Some agents may show “Status unknown” until they report their state.": "部分 Agent 在报告状态前可能显示为“状态未知”。",
 
   "Continues the same conversation": "继续同一对话",
   "Starts new (no conversation found)": "重新开始（无对话信息）",

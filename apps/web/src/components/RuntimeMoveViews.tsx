@@ -1,7 +1,7 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Check } from "lucide-react";
 
-import type { MoveLeft, MovePane, MovePlan, MoveStatus, MoveStopAllOffer, MoveStopping } from "../../../../packages/protocol/runtime-move.ts";
+import type { MoveLeft, MovePane, MovePlan, MoveReadinessCode, MoveStatus, MoveStopAllOffer, MoveStopping } from "../../../../packages/protocol/runtime-move.ts";
 import type { Translate } from "../lib/i18n.ts";
 import { agentName, blockingPanes, moveReasonText, moveStepText, moveWhyText, paneAgent, paneTitle, tabPaneIds, verdictTag, type MoveMode } from "../lib/runtimeMove.ts";
 import { UiBadge, type BadgeTone } from "./ui/Badge.tsx";
@@ -25,13 +25,58 @@ const PANE_CLASS =
 
 const NOTE_CLASS = "runtime-move-note m-0 mt-3 first:mt-0 first:mb-3 text-text-dim text-meta";
 
+function readinessText(t: Translate, code: MoveReadinessCode): string {
+  switch (code) {
+    case "active_panes": return t("Some panes are still busy. The move waits until they are done.");
+    case "agent_needs_you": return t("Some agents need your attention before they can move.");
+    case "scrollback_not_moved": return t("Scrollback and programs running in shells do not come along.");
+    case "pane_history_controls_change": return t("On herdr-core, each device searches, scrolls and selects its own copy of the terminal output.");
+    case "herdr_plugins_unavailable": return t("herdr plugins are not carried into herdr-core.");
+    case "agent_status_may_be_less_detailed": return t("Some agents may show “Status unknown” until they report their state.");
+    case "fresh_start": return t("Agents marked Start new will lose their current context. Continue only if you want a new conversation.");
+    case "session_not_reopened": return t("Some earlier conversations cannot reopen automatically. Check the marked shells first.");
+    case "home_folder": return t("Missing folders will open in your home directory.");
+    default: return t("Update Ovis to review this change before moving.");
+  }
+}
+
+function ReadinessNotice({ t, plan }: { t: Translate; plan: MovePlan }) {
+  const readiness = plan.readiness;
+  if (!readiness) return null;
+  const warnings = readiness.warnings.filter((code) => code !== "scrollback_not_moved");
+  return (
+    <>
+      {readiness.blockers.length > 0 && (
+        <UiFrame className="mb-3 bg-danger-tint text-danger-text" role="alert">
+          <UiFramePanel className="px-[var(--space-3)] py-[var(--space-2)]">
+            <ul className="m-0 p-0 list-disc list-inside text-sm">
+              {readiness.blockers.map((code) => <li key={code}>{readinessText(t, code)}</li>)}
+            </ul>
+          </UiFramePanel>
+        </UiFrame>
+      )}
+      {warnings.length > 0 && (
+        <UiFrame className="mb-3">
+          <UiFramePanel className="px-[var(--space-3)] py-[var(--space-2)]">
+            <ul className="m-0 p-0 list-disc list-inside text-text-dim text-meta">
+              {warnings.map((code) => <li key={code}>{readinessText(t, code)}</li>)}
+            </ul>
+          </UiFramePanel>
+        </UiFrame>
+      )}
+    </>
+  );
+}
+
 function PaneLine({ t, pane, action }: { t: Translate; pane: MovePane; action?: ReactNode }) {
-  const tag = verdictTag(t, pane.verdict);
+  const tag = pane.verdict.kind === "shell" && pane.conversation
+    ? { text: t("Shell only (conversation stays behind)"), tone: "warn" as const }
+    : pane.verdict.kind === "shell" && pane.cwd === null ? { text: t("New shell at home"), tone: "warn" as const } : verdictTag(t, pane.verdict);
   return (
     <>
       <span className="runtime-move-pane-text flex flex-auto flex-col gap-[var(--space-half)] min-w-0 [@media(max-width:480px)]:basis-full">
         <span className="runtime-move-pane-name overflow-hidden text-text-strong text-sm text-ellipsis whitespace-nowrap">{paneTitle(t, pane)}</span>
-        {pane.cwd !== null && <span className="runtime-move-cwd overflow-hidden text-text-dim font-mono text-meta text-ellipsis whitespace-nowrap">{pane.cwd}</span>}
+        <span className="runtime-move-cwd overflow-hidden text-text-dim font-mono text-meta text-ellipsis whitespace-nowrap">{pane.cwd ?? t("Home directory")}</span>
       </span>
       <UiBadge tone={TAG_BADGE_TONE[tag.tone]} radius="sm" className="runtime-move-tag" data-tone={tag.tone}>{tag.text}</UiBadge>
       {action}
@@ -61,10 +106,25 @@ function PaneAction({ t, pane, stopping, pending, onStop, onOpenPane }: WaitActi
   return <button type="button" className="btn" onClick={() => onOpenPane(pane.pane_id)}>{t("Open the agent's pane")}</button>;
 }
 
+/** Consent applies to the displayed revision only, including after an installation or a poll. */
+export function useFreshStartReview(t: Translate, plan: MovePlan | null, mode: MoveMode) {
+  const [accepted, setAccepted] = useState<string | null>(null);
+  const revision = mode === "move" && plan?.panes.some(pane => pane.verdict.kind === "fresh") ? plan.revision : null;
+  if (accepted !== null && revision !== accepted) setAccepted(null);
+  return {
+    pending: revision !== null && accepted !== revision,
+    notice: revision !== null && <label className="flex items-start gap-2 mt-3 text-sm text-text-strong">
+      <input type="checkbox" checked={accepted === revision} onChange={event => setAccepted(event.target.checked ? revision : null)} />
+      {t("I agree to start new conversations for the agents marked as starting new.")}
+    </label>,
+  };
+}
+
 export function PlanView({ t, plan, leadId }: { t: Translate; plan: MovePlan; leadId: string }) {
   const byId = new Map(plan.panes.map((pane) => [pane.pane_id, pane]));
   return (
     <>
+      <ReadinessNotice t={t} plan={plan} />
       <p className={NOTE_CLASS} id={leadId}>{t("Scrollback and programs running in shells do not come along. herdr itself stays as it is.")} {t("Each pane opens a new shell from your login profile: variables set by hand in a pane stay behind.")}</p>
       <ul className="runtime-move-tree m-0 p-0 list-none [&_ul]:m-0 [&_ul]:p-0 [&_ul]:list-none [&>li+li]:mt-3">
         {plan.workspaces.map((workspace) => (

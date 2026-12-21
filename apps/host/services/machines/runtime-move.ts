@@ -5,7 +5,7 @@ import { herdrConfigPath } from "../../../../packages/hc/config-file.ts";
 import { userHome } from "../../../../packages/protocol/user-home.ts";
 import type { PaneInfo, PaneLayoutSnapshot, PaneProcessInfo, SessionSnapshot } from "../../../../packages/protocol/runtime-api.ts";
 import type { HerdrRuntimeFacts, RuntimeName } from "../../../../packages/protocol/machines.ts";
-import type { MoveNode, MovePane, MovePlan, MoveUnavailable, MoveVerdict, MoveWorkspace } from "../../../../packages/protocol/runtime-move.ts";
+import type { MoveNode, MovePane, MovePlan, MoveReadiness, MoveUnavailable, MoveVerdict, MoveWorkspace } from "../../../../packages/protocol/runtime-move.ts";
 import type { SessionHistoryAgent } from "../../../../packages/protocol/session-history.ts";
 import { isSessionHistoryAgent, listSessions, type SessionHistoryOptions } from "../../panes/session-history.ts";
 
@@ -108,22 +108,28 @@ async function verdictOf(pane: PaneInfo, facts: MoveFacts, claimed: Set<string>,
   // the exit is sent as a message: only into an input line read empty, or text typed there would go with it
   if (await facts.inputEmpty(pane.pane_id, agent) !== true) return { kind: "needs_you", agent };
   const session = pane.agent_session;
-  if (session && session.kind === "id" && session.agent === agent && isSessionHistoryAgent(agent) && pane.cwd) {
+  if (session && session.value && session.kind === "id" && session.agent === agent && isSessionHistoryAgent(agent) && pane.cwd) {
     const key = `${agent}\0${session.value}`;
     const argv = claimed.has(key) ? null : await facts.findResume(agent, session.value, pane.cwd);
     if (argv) { claimed.add(key); return { kind: "resume", agent, session_id: session.value, argv, ended: false }; }
   }
   // one bound to a conversation (by herdr, or by Ovis: withAgentSessions) that cannot be reopened is never ended to
   // start afresh: that would lose it, and a rollback could not bring it back either
-  if (REOPEN_OR_STOP.has(agent) && session) return { kind: "needs_you", agent };
-  return session?.value !== undefined ? { kind: "fresh", agent, session_id: session.value } : { kind: "fresh", agent };
+  // Neither Claude nor Codex can prove a never-used start from a missing pane report.
+  if (session || agent === "claude" || agent === "codex") return { kind: "needs_you", agent };
+  return { kind: "fresh", agent };
 }
 
 export async function planMove(snapshot: SessionSnapshot, facts: MoveFacts): Promise<MovePlan> {
   const claimed = new Set<string>();
   const running = new Set(snapshot.panes.filter((pane) => pane.agent && pane.agent_session).map((pane) => `${pane.agent_session!.agent}\0${pane.agent_session!.value}`));
   const panes: MovePane[] = [];
-  for (const pane of snapshot.panes) panes.push({ pane_id: pane.pane_id, cwd: enterable(pane.cwd), name: pane.label ?? null, verdict: await verdictOf(pane, facts, claimed, running) });
+  for (const pane of snapshot.panes) {
+    const session = pane.agent_session;
+    const conversation = session ? Bun.hash(JSON.stringify([session.agent, session.kind, session.value, session.selection])).toString(36) : null;
+    panes.push({ pane_id: pane.pane_id, terminal_id: pane.terminal_id, conversation,
+      cwd: enterable(pane.cwd), name: pane.label ?? null, verdict: await verdictOf(pane, facts, claimed, running) });
+  }
   const workspaces: MoveWorkspace[] = snapshot.workspaces.map((workspace) => ({
     workspace_id: workspace.workspace_id,
     name: workspace.label,
@@ -136,8 +142,23 @@ export async function planMove(snapshot: SessionSnapshot, facts: MoveFacts): Pro
         root: tabTree(snapshot.layouts.find((layout) => layout.tab_id === tab.tab_id), snapshot.panes.filter((pane) => pane.tab_id === tab.tab_id).map((pane) => pane.pane_id)),
       })),
   }));
-  const ready = panes.every((pane) => pane.verdict.kind !== "busy" && pane.verdict.kind !== "needs_you");
-  const shown = { workspaces, panes, ready };
+
+  const readiness: MoveReadiness = {
+    blockers: [
+      ...(panes.some((pane) => pane.verdict.kind === "busy") ? ["active_panes" as const] : []),
+      ...(panes.some((pane) => pane.verdict.kind === "needs_you") ? ["agent_needs_you" as const] : []),
+    ],
+    warnings: [
+      ...(panes.some(pane => pane.verdict.kind === "fresh") ? ["fresh_start" as const] : []),
+      ...(panes.some(pane => pane.cwd === null) ? ["home_folder" as const] : []),
+      ...(panes.some(pane => pane.verdict.kind === "shell" && pane.conversation) ? ["session_not_reopened" as const] : []),
+      "scrollback_not_moved",
+      "pane_history_controls_change",
+      "herdr_plugins_unavailable",
+      ...(panes.some(({ verdict }) => verdict.kind !== "shell" && verdict.agent != null) ? ["agent_status_may_be_less_detailed" as const] : []),
+    ],
+  };
+  const shown = { workspaces, panes, ready: readiness.blockers.length === 0, readiness };
   return { ...shown, revision: Bun.hash(JSON.stringify(shown)).toString(36) };
 }
 

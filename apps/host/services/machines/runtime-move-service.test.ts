@@ -19,7 +19,7 @@ import { moveAgentReaders, sessionAwarePane, withAgentSessions } from "./runtime
 
 const resting = { readActivity: async () => "idle" as const, owner: "holder" };
 
-const plan = (panes: MovePane[]): MovePlan => ({ ready: true, revision: "r", workspaces: [{ workspace_id: "w1", name: "ovis", tabs: [{ tab_id: "t1", name: "1", root: { pane: "a" } }] }], panes });
+const plan = (rows: MovePane[]): MovePlan => ({ ready: true, revision: "r", workspaces: [{ workspace_id: "w1", name: "ovis", tabs: [{ tab_id: "t1", name: "1", root: { pane: "a" } }] }], panes: rows.map(p => ({ terminal_id: p.pane_id, conversation: p.verdict.kind === "shell" ? null : "A", ...p })) });
 const shown = plan([
   { pane_id: "a", cwd: "/a", name: null, verdict: { kind: "busy", reason: "agent_working", agent: "codex", command: null } },
   { pane_id: "b", cwd: "/b", name: null, verdict: { kind: "shell" } },
@@ -28,11 +28,14 @@ const shown = plan([
 it("lets a waiting move go only when what was shown is what moves", () => {
   const done = plan([{ ...shown.panes[0]!, verdict: { kind: "resume", agent: "codex", session_id: "s", argv: ["codex", "resume", "s"], ended: false } }, shown.panes[1]!]);
   expect(sameShape(shown, done)).toBe(true);
+  for (const change of [{ conversation: "B" }, { terminal_id: "replacement" }, { verdict: { kind: "fresh" as const, agent: "codex" } }]) {
+    expect(sameShape(shown, plan([{ ...done.panes[0]!, ...change }, shown.panes[1]!]))).toBe(false);
+  }
   expect(sameShape(shown, plan([{ ...done.panes[0]!, verdict: { kind: "fresh", agent: "claude" } }, shown.panes[1]!]))).toBe(false);
   expect(sameShape(shown, plan([{ ...done.panes[0]!, cwd: "/elsewhere" }, shown.panes[1]!]))).toBe(false);
   expect(sameShape(shown, plan([...done.panes, { pane_id: "c", cwd: "/c", name: null, verdict: { kind: "shell" } }]))).toBe(false);
   const waited = plan([{ pane_id: "a", cwd: "/a", name: null, verdict: { kind: "needs_you", agent: "copilot" } }, shown.panes[1]!]);
-  expect(sameShape(waited, plan([{ ...waited.panes[0]!, verdict: { kind: "shell" } }, shown.panes[1]!]))).toBe(true);
+  expect(sameShape(waited, plan([{ ...waited.panes[0]!, verdict: { kind: "shell" } }, shown.panes[1]!]))).toBe(false);
   expect(sameShape(waited, plan([{ ...waited.panes[0]!, verdict: { kind: "resume", agent: "copilot" as never, session_id: "s", argv: ["copilot"], ended: true } }, shown.panes[1]!]))).toBe(true);
 });
 
@@ -113,9 +116,9 @@ it("types no exit into another conversation than the one the plan showed", async
   expect(await source.sendExit("p1", "claude", "s2", "/exit")).toBe("plan_changed");
   expect(await herdrSource(() => false, async () => true, inline, type, async () => ({ agent: "claude", agent_status: "idle" as const })).sendExit("p1", "claude", "s1", "/exit")).toBe("plan_changed");
   expect(sent).toEqual([]);
-  expect(await source.sendExit("p1", "claude", null, "/exit")).toBe("sent");
+  expect(await source.sendExit("p1", "claude", null, "/exit")).toBe("plan_changed");
   expect(await source.sendExit("p1", "claude", "s1", "/exit")).toBe("sent");
-  expect(sent).toEqual(["p1 /exit", "p1 /exit"]);
+  expect(sent).toEqual(["p1 /exit"]);
 });
 
 it("reads the agent last: one that takes work while its input box is read is not typed into", async () => {
@@ -437,8 +440,47 @@ it("does not send /exit if Agy starts a task while waiting for write admission",
 });
 
 it("keeps the owner of a ready pane while a different pane holds up the move", () => {
-  const snapshot = plan([{ pane_id: "p", cwd: "/w", name: null, verdict: { kind: "fresh", agent: "omo" } }, shown.panes[0]!]);
+  const snapshot = plan([{ pane_id: "p", cwd: "/w", name: null, verdict: { kind: "fresh", agent: "omo" } }, shown.panes[1]!]);
   const original = new Map([["p", "pending:one"]]);
   expect(sameShape(snapshot, snapshot, original, original)).toBe(true);
   expect(sameShape(snapshot, snapshot, original, new Map([["p", "pending:two"]]))).toBe(false);
+});
+
+it.each(["claude", "codex"])("refuses an exit after the verified %s holder changes within a terminal", async agent => {
+  const pane = { pane_id: "p1", terminal_id: "t1", cwd: "/w", agent, agent_status: "idle" as const,
+    agent_session: { agent, kind: "id", source: "herdr", value: "one", selection: "A" } };
+  let holder: number | null = 10;
+  const readers = { ...moveAgentReaders(), runsOmo: async () => false, sessionPid: async () => holder };
+  const owners = new Map<string, string>();
+  await withAgentSessions({ panes: [pane], agents: [] } as never, readers, owners);
+  expect(owners.size).toBe(1);
+  const get = async () => pane as never;
+  let sent = false;
+  const live = () => sessionAwarePane("p1", get, readers);
+  const source = herdrSource(() => false, async () => true, inline, async () => { sent = true; }, live, undefined, owners);
+  holder = 20;
+  expect(await source.sendExit("p1", agent, "one", "/exit", "t1")).toBe("plan_changed");
+  holder = null;
+  expect((await live()).agent_session?.value).toBe("");
+  expect(await source.sendExit("p1", agent, "one", "/exit", "t1")).toBe("plan_changed");
+  expect(sent).toBe(false);
+});
+
+it.each(["claude", "codex"])("reads %s again after PID discovery before an exit", async agent => {
+  const pane = { pane_id: "p1", terminal_id: "t1", cwd: "/w", agent, agent_status: "idle" as const,
+    agent_session: { agent, kind: "id", source: "herdr", value: "one", selection: "A" } };
+  for (const change of [{ agent_status: "working" }, { cwd: "/elsewhere" }, { terminal_id: "t2" },
+    { agent_session: { ...pane.agent_session, selection: "B" } }]) {
+    let looked = false;
+    const readers = { ...moveAgentReaders(), runsOmo: async () => false, sessionPid: async () => { looked = true; return 10; } };
+    const owners = new Map<string, string>();
+    await withAgentSessions({ panes: [pane], agents: [] } as never, readers, owners);
+    looked = false;
+    const get = async () => (looked ? { ...pane, ...change } : pane) as never;
+    let sent = false;
+    const source = herdrSource(() => false, async () => true, inline, async () => { sent = true; },
+      () => sessionAwarePane("p1", get, readers), undefined, owners);
+    expect(await source.sendExit("p1", agent, "one", "/exit", "t1")).toBe("agent_status" in change ? "agent_busy" : "plan_changed");
+    expect(sent).toBe(false);
+  }
 });

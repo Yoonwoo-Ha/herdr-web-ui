@@ -7,7 +7,7 @@ import { omoSessionForPane } from "../../agents/omo/omo.ts";
 import { paneGet, paneRead, sessionSnapshot } from "../../herdr/client.ts";
 import type { AgentTaskStatus } from "../../panes/agent-tasks.ts";
 import { paneRunsOmo } from "../../panes/transcript-paths.ts";
-import { moveStore, resumedAgentPid, sameStore } from "./runtime-move-confirm.ts";
+import { confirmedSessionPid, moveStore, resumedAgentPid, sameStore } from "./runtime-move-confirm.ts";
 
 export interface MoveTrackers {
   taskAgents: Pick<AgentTaskStatus, "verifiedAgyCount">;
@@ -20,6 +20,7 @@ interface Activity {
 }
 
 export interface AgentReaders {
+  sessionPid?: typeof confirmedSessionPid;
   agyStore: (pane: PaneInfo) => Promise<(Activity & { session: string | null }) | null>;
   agyFresh: (pane: PaneInfo) => Promise<string | null>;
   runsOmo: (paneId: string) => Promise<boolean>;
@@ -28,6 +29,7 @@ export interface AgentReaders {
 
 export function moveAgentReaders(trackers?: () => MoveTrackers): AgentReaders {
   return {
+    sessionPid: confirmedSessionPid,
     async agyStore(pane) {
       const store = await readAgyStore(pane);
       if (!store) return null;
@@ -112,10 +114,20 @@ async function bind(pane: PaneInfo, observation: Observation): Promise<ObservedP
     moveOwner: JSON.stringify([pane.terminal_id, pane.cwd, agent, owner]) };
 }
 
+/** A pane report can lag a /resume in the same terminal. Pin both the live PID and selection. */
+async function checkReported(pane: PaneInfo, readers: AgentReaders): Promise<ObservedPane> {
+  const { agent, agent_session: session } = pane;
+  if (!readers.sessionPid || (agent !== "claude" && agent !== "codex") || !session) return pane;
+  const pid = session.agent === agent && session.kind === "id" && session.value
+    ? await readers.sessionPid(agent, pane.pane_id, session.value).catch(() => null) : null;
+  if (!pid) return { ...pane, agent_session: { ...session, value: "" } };
+  return { ...pane, moveOwner: JSON.stringify([pane.terminal_id, pane.cwd, agent, pid, session.selection]) };
+}
+
 export async function withAgentSessions(snapshot: SessionSnapshot, readers = moveAgentReaders(), owners?: Map<string, string>): Promise<SessionSnapshot> {
   const panes = await Promise.all(snapshot.panes.map(async (pane): Promise<ObservedPane> => {
     const omo = await readers.runsOmo(pane.pane_id);
-    if (!omo && pane.agent !== "agy") return pane;
+    if (!omo && pane.agent !== "agy") return checkReported(pane, readers);
     const observation = await inspect(pane, omo, async () => snapshot.panes, readers).catch(() => unread(omo ? "omo" : "agy"));
     return bind(pane, observation);
   }));
@@ -131,7 +143,22 @@ export async function sessionAwarePane(paneId: string, get = paneGet, readers = 
   panes: () => Promise<PaneInfo[]> = async () => (await sessionSnapshot()).panes): Promise<ObservedPane> {
   const omo = await readers.runsOmo(paneId);
   const before = await get(paneId);
-  if (!omo && before.agent !== "agy") return before;
+  if (!omo && before.agent !== "agy") {
+    const checked = await checkReported(before, readers);
+    if (!checked.moveOwner || !before.agent_session) return checked;
+    // Resolving a process can take long enough for another turn to begin. Return the
+    // newest status and use the PID proof only for the exact selection just verified.
+    const now = await get(paneId);
+    const session = now.agent_session;
+    if (now.pane_id !== paneId || before.pane_id !== paneId || now.agent !== before.agent
+      || now.cwd !== before.cwd || now.terminal_id !== before.terminal_id
+      || !session || session.agent !== before.agent_session.agent || session.kind !== before.agent_session.kind
+      || session.value !== before.agent_session.value || session.selection !== before.agent_session.selection
+      || session.source !== before.agent_session.source) {
+      return { ...now, agent_session: { ...before.agent_session, value: "" } };
+    }
+    return { ...now, moveOwner: checked.moveOwner };
+  }
   const observation = await inspect(before, omo, panes, readers).catch(() => unread(omo ? "omo" : "agy"));
   const now = await get(paneId);
   if (now.agent !== before.agent || now.cwd !== before.cwd || now.terminal_id !== before.terminal_id) {

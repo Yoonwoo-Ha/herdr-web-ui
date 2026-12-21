@@ -24,7 +24,7 @@ export interface MoveJournal {
    * written before its start (`claimed`, which stays when the start's answer was lost), then `started` or `failed: …`
    * for a start herdr refused; asked once only (runtime-move-reopen.ts)
    */
-  ended: { pane_id: string; agent: string; argv: string[]; session: string | null; reopen?: "claimed" | "started" | `failed: ${string}` }[];
+  ended: { pane_id: string; terminal?: string; agent: string; argv: string[]; session: string | null; reopen?: "claimed" | "started" | `failed: ${string}` }[];
   /**
    * every agent the move starts on herdr-core, written before its start, one ended in herdr by the person included.
    * `terminal`: the herdr-core terminal it is started in, assigned before the start (an older Ovis wrote none)
@@ -60,7 +60,7 @@ const listOf = (value: unknown, is: (entry: Record<string, unknown>) => boolean)
 function isJournal(value: unknown): value is MoveJournal {
   return isRecord(value) && isText(value["id"]) && value["id"] !== "" && isText(value["state"]) && STATES.has(value["state"])
     && optional(value["reason"], isText) && optional(value["detail"], isText) && optional(value["core"], isText) && optional(value["source"], isText) && optional(value["uncleared"], (flag) => flag === true)
-    && listOf(value["ended"], (entry) => isText(entry["pane_id"]) && isText(entry["agent"]) && Array.isArray(entry["argv"]) && entry["argv"].every(isText)
+    && listOf(value["ended"], (entry) => isText(entry["pane_id"]) && isText(entry["agent"]) && optional(entry["terminal"], isText) && Array.isArray(entry["argv"]) && entry["argv"].every(isText)
       && (entry["session"] === null || isText(entry["session"])) && optional(entry["reopen"], isText))
     && listOf(value["left"], (entry) => isText(entry["pane_id"]) && isText(entry["agent"]) && isText(entry["why"]))
     && optional(value["moved"], (moved) => listOf(moved, (entry) => isText(entry["pane_id"]) && isText(entry["agent"]) && optional(entry["terminal"], isText)));

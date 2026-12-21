@@ -50,7 +50,14 @@ describe.skipIf(!bin)("move of herdr's session to a real herdr-core", () => {
   beforeAll(async () => {
     for (const sub of ["state", "config", "run", "ovis-state", "home", "bin"]) mkdirSync(join(root, sub), { mode: 0o700 });
     // a stand-in agent first on the core's PATH: an agent the move starts there is never a real CLI
-    writeFileSync(join(root, "bin", "claude"), "#!/bin/sh\n[ \"$2\" = refused ] && { sleep 2; exit 1; }\nwhile :; do sleep 60; done\n");
+    // A native session record is required even when the requested ID is on the command line.
+    writeFileSync(join(root, "bin", "claude"), `#!/bin/bash
+export CLAUDE_CONFIG_DIR="${root}/home/.claude"
+mkdir -p "$CLAUDE_CONFIG_DIR/sessions"
+if [ -r /proc/$$/stat ]; then birth=$(awk '{print $22}' /proc/$$/stat); else birth=$(LC_ALL=C TZ=UTC ps -o lstart= -p $$); fi
+printf '{"pid":%s,"procStart":"%s","kind":"interactive","sessionId":"%s"}' "$$" "$birth" "$2" > "$CLAUDE_CONFIG_DIR/sessions/$$.json"
+exec -a claude /bin/bash -c 'if [ "$1" = refused ]; then sleep 2; exit 1; fi; while :; do sleep 60; done' claude "$2"
+`);
     chmodSync(join(root, "bin", "claude"), 0o755);
     // and on the PATH of the login shell the move's panes start from: Debian's /etc/profile sets a PATH of its own
     writeFileSync(join(root, "home", ".profile"), `export PATH="${join(root, "bin")}:$PATH"\n`);
@@ -275,10 +282,10 @@ describe.skipIf(!bin)("move of herdr's session to a real herdr-core", () => {
   }
 
   it("starts a split whose folder is gone in the home folder, and switches once the agent runs its conversation", async () => {
-    const { journal, terminals } = await resumeInSplit("kept-session");
+    const { journal, terminals } = await resumeInSplit("019c95d1-7730-7000-8000-000000001122");
     expect(journal.state).toBe("committed");
     const live = terminals.filter((terminal) => terminal.state === "live");
-    expect(live.map((terminal) => terminal.cwd).sort()).toEqual([join(root, "left-kept-session"), homedir()].sort());
+    expect(live.map((terminal) => terminal.cwd).sort()).toEqual([join(root, "left-019c95d1-7730-7000-8000-000000001122"), homedir()].sort());
     // the resumed agent's pane carries the move's own labels and no other: nothing reads another
     const ovisLabels = (terminal: (typeof live)[number]) => Object.keys(terminal.labels ?? {}).filter((key) => key.startsWith("ovis.")).sort();
     expect(live.map(ovisLabels)).toEqual([ovisLabels(live[0]!), ovisLabels(live[0]!)]);
