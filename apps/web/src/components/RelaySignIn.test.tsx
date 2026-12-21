@@ -66,6 +66,8 @@ describe("the relay tab's Sign in", () => {
   let firstPoll: Promise<void>;
   let settings: string[];
   let startGate: Promise<void>;
+  /** what the answer to a poll waits for, once the poll came */
+  let pollGate: Promise<void>;
   let failStart: boolean;
   let linkPageAvailable: boolean;
   /** the port the PC reports for its own window, null for any other window */
@@ -85,6 +87,7 @@ describe("the relay tab's Sign in", () => {
     polls = [];
     settings = [];
     startGate = Promise.resolve();
+    pollGate = Promise.resolve();
     failStart = false;
     linkPageAvailable = true;
     ownPort = null;
@@ -117,6 +120,7 @@ describe("the relay tab's Sign in", () => {
         if (init?.signal) polls.push(init.signal);
         if (approveOnPoll && userCode !== null) fake.approveOnLinkPage(userCode, "acct_one", "github");
         polled.resolve();
+        await pollGate;
       }
       const answer = await fake.fetch(input, init);
       if (!url.pathname.startsWith("/v1/signin/") || !answer.ok) return answer;
@@ -203,6 +207,31 @@ describe("the relay tab's Sign in", () => {
     const after = [...page.container.querySelectorAll('[aria-live="polite"]')];
     expect(after.map(text)).toContain("Signed in with GitHub");
     expect(after[0]).toBe(before[0]);
+  });
+
+  // Base UI's dialog takes a focus that fell to the page, and takes it again a frame later, over the title's own by then
+  it("moves the focus from the sign-in's link to the sheet's title before the link goes, never dropping it", async () => {
+    approveOnPoll = true;
+    const approval = Promise.withResolvers<void>();
+    pollGate = approval.promise;
+    const finished = Promise.withResolvers<void>();
+    const account = { service: SERVICE, onOpen() {}, onSignedIn: () => finished.resolve() };
+    const sheet = (signedIn: boolean) => (
+      <SettingsProvider><div role="dialog"><h1 className="modal-title" tabIndex={-1}>Add a connection</h1>
+        <RelayTab relay={relay} closesGate={false} signedIn={signedIn} joinBySignIn={false} account={account} phone={false} />
+      </div></SettingsProvider>
+    );
+    const focused = () => page.window.document.activeElement?.textContent;
+    await page.render(sheet(false));
+    await signIn();
+    await act(async () => { await firstPoll; });
+    expect(focused()).toBe("Open the sign-in page");
+    await act(async () => { approval.resolve(); await finished.promise; });
+    // the link is gone and the page has not read the new sign-in yet
+    expect(links()).toEqual([]);
+    expect(focused()).toBe("Add a connection");
+    await page.render(sheet(true));
+    expect(focused()).toBe("Add a connection");
   });
 
   // the owner's sign-out and sign-in on a PC already in the account: nothing is left to add, so the sheet closes (closedBySignIn)

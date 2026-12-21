@@ -20,6 +20,12 @@ import { AccountQr } from "./ConnectPhoneAccountQr.tsx";
 
 const relayOn = (relay: RelayState): boolean => relay.status !== null && relay.status.blocked === null && relay.status.phase !== "off";
 
+/** The sheet's own title, which holds the focus while the tab has no button to give it to. */
+const sheetTitle = (view: HTMLElement): HTMLElement | null => {
+  const dialog = view.closest('[role="dialog"]');
+  return dialog?.querySelector<HTMLElement>("h2") ?? dialog?.querySelector<HTMLElement>(".modal-title") ?? null;
+};
+
 export interface RelayAccount {
   service: string;
   onOpen: () => void;
@@ -187,10 +193,7 @@ export function RelayTab({ relay, closesGate, signedIn, accountId = null, provid
     const view = signInView.current;
     if (!signedIn || signedInProvider === null || view === null || view.closest("[hidden]") !== null) return;
     // the add button comes a moment after the sign-in (it reads the PC first): until then the sheet's own title holds the focus
-    const dialog = view.closest('[role="dialog"]');
-    const next = view.querySelector<HTMLElement>("button:not(:disabled), a[href]")
-      ?? dialog?.querySelector<HTMLElement>("h2") ?? dialog?.querySelector<HTMLElement>(".modal-title");
-    next?.focus();
+    (view.querySelector<HTMLElement>("button:not(:disabled), a[href]") ?? sheetTitle(view))?.focus();
   }, [signedIn, signedInProvider, joinBySignIn]);
   const signInStatus = <p key="sign-in-status" className="visually-hidden" role="status" aria-live="polite">{signedInProvider === null ? null : t("Signed in with {provider}", { provider: PROVIDER_NAMES[signedInProvider] })}</p>;
   const on = relayOn(relay);
@@ -259,6 +262,10 @@ export function RelayTab({ relay, closesGate, signedIn, accountId = null, provid
         )}
         {(otherAccount === null || otherAccount.kind === "sign-in") && (
           <RelaySignIn key={accountId ?? ""} service={account.service} onSignedIn={(session) => {
+            // the focused link or button goes with the next draw. Left to fall to the page, its focus is taken by the
+            // dialog (Base UI's restoreFocus), and again a frame later: over the one the effect above gave by then
+            const view = signInView.current;
+            if (view !== null && view.contains(document.activeElement)) sheetTitle(view)?.focus();
             signedInHere.current = { account: session.account, adds: false };
             setSignedInProvider(session.provider);
             account.onSignedIn(on && pcIn !== null && session.account === pcIn);
