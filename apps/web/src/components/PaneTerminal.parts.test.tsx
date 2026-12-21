@@ -103,6 +103,26 @@ describe("PaneTerminal parts (characterisation)", () => {
     await act(async () => { await Promise.resolve(); });
   };
   const text = (selector: string) => [...page.container.querySelectorAll(selector)].map((node) => node.textContent ?? "");
+  const waitForText = async (selector: string, expected: string): Promise<void> => {
+    if (text(selector).includes(expected)) return;
+    await new Promise<void>((resolve, reject) => {
+      let observer: MutationObserver;
+      const timer = setTimeout(() => {
+        observer.disconnect();
+        reject(new Error(`Timed out waiting for ${expected} in ${selector}`));
+      }, 4_000);
+      const finish = () => {
+        clearTimeout(timer);
+        observer.disconnect();
+        resolve();
+      };
+      observer = new MutationObserver(() => {
+        if (!text(selector).includes(expected)) return;
+        finish();
+      });
+      observer.observe(page.container, { childList: true, subtree: true, characterData: true });
+    });
+  };
 
   it("draws the empty and the restore-error placeholders without a pane", async () => {
     await draw(pane({ paneId: null }));
@@ -164,6 +184,7 @@ describe("PaneTerminal parts (characterisation)", () => {
       await draw(pane({ paneId: "unlabeled-gemini", view: "chat" }));
       const box = page.one<HTMLTextAreaElement>("textarea.composer-text");
       await page.type(box, "/superpowers:");
+      await waitForText(".composer-menu .menu-item-main", "/superpowers:brainstorming");
       expect(text(".composer-menu .menu-item-main")).toEqual(["/superpowers:brainstorming"]);
     } finally { setTransport(before); }
   });

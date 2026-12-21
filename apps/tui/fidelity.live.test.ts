@@ -163,8 +163,11 @@ describe.skipIf(!bin || process.platform === "win32")("terminal fidelity through
     run.type("\x02\x02");
     expect(asText(await pane.received(1))).toBe("\x02");
     await changeView(run, "\x02", "PREFIX");
-    // terminal mode has no bar: the frame that takes the PREFIX bar away shows the host's cursor again
-    await changeView(run, "\x1b", `${CSI}?25h`);
+    // Fence the next key on a complete frame after the prefix bar is gone. The cursor marker can
+    // arrive in the frame that still has PREFIX while Escape is waiting in the input framer.
+    const cancelPrefix = run.output().length;
+    run.type("\x1b");
+    await gridAfter(run, cancelPrefix, 100, 30, (grid) => !grid.includes("PREFIX"));
     run.type("\x02~z");
     expect(asText(await pane.received(2))).toBe("\x02z");
     // Kitty keyboard encoding for Ctrl+Alt+g (5 = Ctrl, 3 = Alt, 7 = both).

@@ -110,6 +110,7 @@ it("waits past a half-written result until the whole file is renamed into place 
 });
 
 // A hosted Windows runner can take more than bun's default 5 s on any native call (#2104).
+// Parsing this whole native-only file with TypeScript can itself exceed Bun's default 5 s on a busy runner.
 it("gives every Windows-only case a budget sized for a busy hosted runner (#2104)", () => {
   const file = parseSourceFile(import.meta.path, readFileSync(import.meta.path, "utf8"));
   const cases: { name: string; budget: number | undefined }[] = [];
@@ -123,7 +124,7 @@ it("gives every Windows-only case a budget sized for a busy hosted runner (#2104
   visit(file);
   expect(cases.length).toBeGreaterThan(10);
   expect(cases.filter(({ budget }) => budget === undefined || budget < 30_000)).toEqual([]);
-});
+}, 30_000);
 
 it.skipIf(!onWindows)("waits when Windows accepts an interactive task without running it, but rejects a failed launcher", async () => {
   const root = mkdtempSync(join(tmpdir(), "ovis-desktop-not-run-"));

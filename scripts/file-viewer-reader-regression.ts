@@ -59,16 +59,19 @@ export async function fileViewerReader(m: FileViewerShared) {
     // the app's own document only: a sandboxed HTML page the viewer frames has no storage to seed
     if (window.top !== window) return;
     if (localStorage.getItem("ovis:settings") === null) localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", chatFontSize: 17, chatFontFamily: "Georgia", fileOpen: "panel", webLinks: "panel" }));
-    const record = window as unknown as { longTasks: number[] };
+    const record = window as unknown as { longTasks: { startTime: number; duration: number }[] };
     record.longTasks = [];
-    new PerformanceObserver((list) => { for (const entry of list.getEntries()) record.longTasks.push(entry.duration); }).observe({ type: "longtask" });
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) record.longTasks.push({ startTime: entry.startTime, duration: entry.duration });
+    }).observe({ type: "longtask" });
   });
   await page.addInitScript(recordHistory);
   const viewerWait = tracedWait(page);
   // a freeze these guard lasts many seconds (the slow Markdown file highlighted on the page's own
   // thread held it past a 10s click); a loaded CI runner stretches the app's ordinary work to just
   // over 1s (1065ms seen on CI), which is no freeze
-  const frozen = async () => (await page.evaluate(() => (window as unknown as { longTasks?: number[] }).longTasks ?? [])).filter((duration) => duration >= 2_000);
+  const frozen = async (since = 0) => (await page.evaluate(() => (window as unknown as { longTasks?: { startTime: number; duration: number }[] }).longTasks ?? []))
+    .filter(({ startTime, duration }) => startTime >= since && duration >= 2_000).map(({ duration }) => duration);
   page.setDefaultTimeout(10_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

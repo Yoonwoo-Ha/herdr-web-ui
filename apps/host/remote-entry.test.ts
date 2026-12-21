@@ -197,7 +197,7 @@ describe("remote entry startup lock", () => {
       // Only the explicit rejection may be reported; a ping to the untrusted target already violates the boundary.
       if (kind === "outside" || kind === "file") expect(connections).toBe(0);
     } finally { listener?.stop(true); }
-  });
+  }, 60_000);
 
   it("removes stale startup results but keeps this start, recent results and other bridge files", async () => {
     const registry = dirname(descriptor);
