@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { mermaidThemeVariables, narrowFlowchart } from "./mermaidTheme.ts";
+import { contrast } from "./colorMath.ts";
+import { mermaidThemeCss, mermaidThemeVariables, narrowFlowchart } from "./mermaidTheme.ts";
 
 const codexDark: Record<string, string> = {
   "--surface-card": "#1f1f1f", "--bg-elevated": "#262626", "--bg": "#181818", "--border-strong": "#404040", "--text": "#ececec",
@@ -31,9 +32,27 @@ describe("Mermaid's theme from the app's palette", () => {
     expect(theme["primaryColor"]).toBe("#f3f3f3");
     expect(theme["primaryTextColor"]).toBe("rgb(10, 20, 30)");
     expect(theme["fontFamily"]).toBe("sans-serif");
-    expect(theme["pie1"]).toBe("#3a83f7");
+    // the accent for a page that has none, as dark as its white words need it
+    expect(theme["pie1"]).toBe("#2871e3");
     const read2 = read({ "--bg-elevated": "#12345", "--surface-card": "rgb(1)", "--bg": "rgba(,,,)", "--text": "rgba(58, 131, 247, 0.16)", "--text-dim": "hsl(210 50% 40% / 0.5)", "--border-strong": "#abcd" });
     expect(mermaidThemeVariables(read2, true)).toMatchObject({ primaryColor: "#262626", background: "#1f1f1f", clusterBkg: "#181818", textColor: "rgba(58, 131, 247, 0.16)", lineColor: "hsl(210 50% 40% / 0.5)", nodeBorder: "#abcd" });
+  });
+
+  it("darkens or lightens a series color its words would not read on, and leaves the others", () => {
+    const pale = { "--accent": "#268bd2", "--syntax-string": "#2f6317", "--syntax-number": "rgb(200, 200, 200)" };
+    const theme = mermaidThemeVariables(read(pale), false);
+    expect(contrast("#268bd2", "#ffffff")).toBeLessThan(4.5);
+    expect(contrast(theme["pie1"] as string, theme["pieSectionTextColor"] as string)).toBeGreaterThanOrEqual(4.5);
+    expect(theme["taskBkgColor"]).toBe(theme["pie1"]!);
+    expect([theme["pie2"], theme["pie3"]]).toEqual(["#2f6317", "rgb(200, 200, 200)"]);
+  });
+
+  it("writes only the theme's own colors into the stylesheet, which the drawing's cache key therefore covers", () => {
+    const theme = mermaidThemeVariables(read({ ...codexDark, "--text-strong": "#fff;} svg{display:none" }), true);
+    const css = mermaidThemeCss(theme);
+    const known = new Set(Object.values(theme).filter((value) => typeof value === "string"));
+    for (const [, value] of css.matchAll(/(?:fill|stroke|color): ([^;!]+?)(?: !important)?;/g)) expect(known.has(value!), value).toBe(true);
+    expect(css).not.toContain("display");
   });
 
   it("draws a flowchart drawn across top-down, and leaves any other diagram as written", () => {

@@ -5,7 +5,7 @@ import { useT } from "../lib/i18n.ts";
 import { nativeModalOver } from "../lib/useFocusTrap.ts";
 import { cn } from "./ui/cn.ts";
 import { UiDialog } from "./ui/Dialog.tsx";
-import { FIT, MAX_ZOOM, MIN_ZOOM, PAN_STEP, readableView, STEP, usePanZoom, zoomAt } from "./usePanZoom.ts";
+import { FIT, MAX_ZOOM, maxZoom, MIN_ZOOM, PAN_STEP, readableView, STEP, usePanZoom, zoomAt } from "./usePanZoom.ts";
 
 const TOP_MIDDLE = { x: 0.5, y: 0 };
 
@@ -23,7 +23,8 @@ export function MermaidLightbox({ svg, src, at = TOP_MIDDLE, onClose }: ({ svg: 
     stage.current = node;
     setStageNode(node);
   }, []);
-  const { view, setView, dragging, onPointerDown, onPointerMove, onPointerUp, onPointerCancel } = usePanZoom(stageNode);
+  const [max, setMax] = useState(MAX_ZOOM);
+  const { view, setView, dragging, onPointerDown, onPointerMove, onPointerUp, onPointerCancel } = usePanZoom(stageNode, max);
 
   const opened = useRef(false);
   useLayoutEffect(() => {
@@ -31,14 +32,16 @@ export function MermaidLightbox({ svg, src, at = TOP_MIDDLE, onClose }: ({ svg: 
     if (!canvas || opened.current) return;
     opened.current = true;
     const [, , width = 0, height = 0] = canvas.querySelector("svg")?.getAttribute("viewBox")?.trim().split(/[\s,]+/).map(Number) ?? [];
-    setView(readableView({ width, height }, { width: canvas.offsetWidth, height: canvas.offsetHeight }, at));
+    const room = { width: canvas.offsetWidth, height: canvas.offsetHeight };
+    setMax(maxZoom({ width, height }, room));
+    setView(readableView({ width, height }, room, at));
   }, [stageNode, at, setView]);
 
   const center = (): { x: number; y: number } => {
     const box = stage.current?.getBoundingClientRect();
     return { x: (box?.width ?? 0) / 2, y: (box?.height ?? 0) / 2 };
   };
-  const zoomBy = (factor: number): void => { const c = center(); setView((v) => zoomAt(v, factor, c.x, c.y)); };
+  const zoomBy = (factor: number): void => { const c = center(); setView((v) => zoomAt(v, factor, c.x, c.y, max)); };
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -63,7 +66,7 @@ export function MermaidLightbox({ svg, src, at = TOP_MIDDLE, onClose }: ({ svg: 
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, []);
+  }, [max]);
 
   const toggle = (event: ReactMouseEvent<HTMLDivElement>): void => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -85,7 +88,7 @@ export function MermaidLightbox({ svg, src, at = TOP_MIDDLE, onClose }: ({ svg: 
       <div className="mermaid-lightbox-bar absolute top-[calc(var(--space-3)+env(safe-area-inset-top,0px))] right-[calc(var(--space-3)+env(safe-area-inset-right,0px))] z-[1] flex items-center gap-[var(--space-1)] p-[var(--space-1)] bg-[var(--card-glass)] [-webkit-backdrop-filter:var(--glass-blur)] [backdrop-filter:var(--glass-blur)] border [border-width:var(--hairline)] border-border-hairline-active bg-clip-padding rounded-lg shadow-menu [@media(display-mode:window-controls-overlay)]:top-[calc(var(--space-3)+env(titlebar-area-y,0px)+env(titlebar-area-height,0px))] [html[data-mac-title-bar]_&]:top-[calc(var(--space-3)+var(--mac-title-bar-h,0px))]">
         <button type="button" className="icon-button" onClick={() => zoomBy(1 / STEP)} disabled={view.scale <= MIN_ZOOM} aria-label={t("Zoom out")}><Minus aria-hidden="true" /></button>
         <span className="mermaid-lightbox-zoom min-w-[4ch] text-center text-text-dim font-mono text-xs tabular-nums" aria-live="off">{Math.round(view.scale * 100)}%</span>
-        <button type="button" className="icon-button" onClick={() => zoomBy(STEP)} disabled={view.scale >= MAX_ZOOM} aria-label={t("Zoom in")}><Plus aria-hidden="true" /></button>
+        <button type="button" className="icon-button" onClick={() => zoomBy(STEP)} disabled={view.scale >= max} aria-label={t("Zoom in")}><Plus aria-hidden="true" /></button>
         <button type="button" className="icon-button" onClick={() => setView(FIT)} aria-label={t("Fit to screen")} title={t("Fit to screen")}><Scan aria-hidden="true" /></button>
         <button ref={close} type="button" className="icon-button" onClick={onClose} aria-label={t("Close")}><X aria-hidden="true" /></button>
       </div>

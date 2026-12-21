@@ -110,6 +110,33 @@ describe("MermaidLightbox UiDialog controls", () => {
     expect(shown().x + 180 * 3).toBeCloseTo(180, 5);
   });
 
+  it("opens and zooms a very tall chart to its own size, past the usual limit", async () => {
+    phone();
+    // fits at 1/30: its words are readable at 30 times that, and the usual limit is 16
+    await page.render(<MermaidLightbox svg='<svg viewBox="0 0 900 21000"><text>a</text></svg>' onClose={() => {}} />);
+    expect(shown().scale).toBeCloseTo(30, 5);
+    const press = async (label: string, times = 1): Promise<void> => {
+      for (let count = 0; count < times; count++) await act(async () => { document.body.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click(); });
+    };
+    await press("Zoom in");
+    expect(shown().scale).toBeGreaterThan(30);
+    await press("Fit to screen");
+    expect(shown()).toEqual({ x: 0, y: 0, scale: 1 });
+    // and back to it by hand: button, key, wheel
+    await press("Zoom in", 15);
+    await act(async () => { window.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "+", bubbles: true, cancelable: true }) as unknown as Event); });
+    expect(shown().scale).toBeGreaterThan(30);
+    await press("Fit to screen");
+    const wheel = new page.window.WheelEvent("wheel", { deltaY: -2400, bubbles: true, cancelable: true });
+    Object.defineProperties(wheel, { clientX: { value: 180 }, clientY: { value: 350 } });
+    await act(async () => { document.body.querySelector(".mermaid-lightbox-stage")!.dispatchEvent(wheel as unknown as Event); });
+    expect(shown().scale).toBeGreaterThan(30);
+    // it still ends, at twice the chart's own size
+    await press("Zoom in", 10);
+    expect(shown().scale).toBe(60);
+    expect(document.body.querySelector<HTMLButtonElement>('button[aria-label="Zoom in"]')!.disabled).toBe(true);
+  });
+
   it("keeps a chart that is readable as it fits", async () => {
     phone();
     await page.render(<MermaidLightbox svg='<svg viewBox="0 0 400 300"><text>a</text></svg>' at={{ x: 0, y: 0 }} onClose={() => {}} />);

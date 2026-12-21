@@ -176,6 +176,7 @@
   "scripts/cliproxy-settings-regression.ts": 10,
   "scripts/chat-quote-selection-end-regression.ts": 10,
   "scripts/chat-list-markers-demo-regression.ts": 10,
+  "scripts/chat-mermaid-contrast-regression.ts": 10,
   "scripts/browser-control-status-layout-regression.ts": 10,
   "scripts/terminal-images-demo-regression.ts": 9,
   "scripts/terminal-selection-cell-bg-regression.ts": 9,

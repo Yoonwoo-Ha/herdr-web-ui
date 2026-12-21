@@ -202,6 +202,7 @@ run_script scripts/sent-waiting-phone-demo-regression.ts
 run_script scripts/chat-request-details-demo-regression.ts
 run_script scripts/chat-mermaid-remount-demo-regression.ts
 run_script scripts/chat-mermaid-label-html-demo-regression.ts
+run_script scripts/chat-mermaid-contrast-regression.ts
 run_script scripts/chat-math-demo-regression.ts
 run_script scripts/composer-fit-part1-demo-regression.ts
 run_script scripts/composer-fit-part2-demo-regression.ts
