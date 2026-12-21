@@ -17,7 +17,7 @@ export type NativeClientOptions = HttpTransportOptions | { readonly transport: O
 export type NativeClient = ReturnType<typeof createNativeClient>;
 
 /** One machine's native resources. Each events() subscriber owns its stream. */
-export function createNativeClient(options: NativeClientOptions, machineId = "local", track?: TrackEventStream, backgroundMode?: "read" | "operate") {
+export function createNativeClient(options: NativeClientOptions, machineId = "local", track?: TrackEventStream) {
   const id = assertValidMachineId(machineId);
   if (typeof options !== "object" || options === null) {
     throw new OvisError({ kind: "usage", code: "invalid_options", message: "Provide a transport or host URL." });
@@ -38,7 +38,7 @@ export function createNativeClient(options: NativeClientOptions, machineId = "lo
       if (!validMachineExec(input)) throw new OvisError({ kind: "usage", code: "invalid_exec", message: "Pass argv, cwd and optional timeoutSeconds (1 to 60)." });
       return sendSessionChange<MachineExecResult>(transport, machinePath(id, EXEC_PATH), input, signal);
     },
-    tasks: createTasksApi(transport, id, backgroundMode),
+    tasks: createTasksApi(transport, id),
     sessions: createSessionsApi(transport, terminals, id, track),
     workspaces: createWorkspacesApi(transport, id),
     browser: createBrowserApi(transport, id),
@@ -58,7 +58,7 @@ export type { MachineExecRequest, MachineExecResult } from "../protocol/machine-
 export type { JobHandle, JobsApi } from "./jobs.ts";
 export type { JobStart, JobResult, JobState, JobStatus } from "../protocol/machine-jobs.ts";
 export type { TasksApi } from "./native-tasks.ts";
-export { taskNeedsAttention, type BackgroundTaskStart, type NativeTask, type NativeTaskState, type TaskAgent, type TaskAssign, type TaskReport, type TaskStart, type WorkerArtifact } from "../protocol/native-task.ts";
+export { taskNeedsAttention, type NativeTask, type NativeTaskState, type TaskAgent, type TaskAssign, type TaskReport, type TaskStart, type WorkerArtifact } from "../protocol/native-task.ts";
 export type { CancelDelegationOptions, DelegateOptions, DelegationsOptions, LiveSession, ModelChangeOptions, SessionHandle, SessionReadOptions, SelfOptions, SpawnSessionOptions, SpawnedSession, SessionsApi } from "./sessions.ts";
 export type { Delegation, DelegationState } from "../protocol/delegation.ts";
 export type { SessionHistoryOptions } from "./session-requests.ts";

@@ -19,7 +19,7 @@ import { join, relative } from "node:path";
  *
  * Only `docs/<path>.md` that starts a path counts. A path right after a letter, digit, `/`, `.`, `-`, `\`, a quote or a
  * backtick is something else: a doc of another project, written with that project in front (`senpi/docs/rpc.md`,
- * `fap/docs/protocol/link.mdx`), a path held in a string, or an example shown as inline code (as scripts/docs.test.ts
+ * `vendor/docs/protocol/link.mdx`), a path held in a string, or an example shown as inline code (as scripts/docs.test.ts
  * shows one). None of those is checked.
  */
 const repo = join(import.meta.dir, "../..");
@@ -115,7 +115,7 @@ describe("doc sections cited by name from code", () => {
     ]);
     expect(problems.every((problem) => problem.includes("Fix: "))).toBe(true);
     // each of these names a missing doc and would fail if the path's start were not checked
-    expect(citationProblems("x.ts", '`docs/gone.md, "Gone"` xdocs/gone.md, "Gone" fap/docs/gone.md, "Gone" \'docs/gone.md, "Gone"\' .docs/gone.md, "Gone"', fake)).toEqual([]);
+    expect(citationProblems("x.ts", '`docs/gone.md, "Gone"` xdocs/gone.md, "Gone" vendor/docs/gone.md, "Gone" \'docs/gone.md, "Gone"\' .docs/gone.md, "Gone"', fake)).toEqual([]);
     // a quote left open, then a line that is no comment, joins nothing
     expect(citationProblems("x.ts", 'docs/gone.md, "Gone\nconst x = "y" docs/gone.md#gone docs/gone.mdx, "Gone" docs/gone.md, ", "', fake)).toEqual([]);
   });

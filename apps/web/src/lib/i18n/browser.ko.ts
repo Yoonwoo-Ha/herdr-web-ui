@@ -46,4 +46,5 @@ export const BROWSER_KO: Record<string, string> = {
   "The agent's page. Click, scroll or type here to take it over.": "에이전트의 페이지입니다. 여기서 클릭, 스크롤, 입력하면 넘겨받습니다.",
   "The agent's browser on {pc}, with a profile of its own: not this browser's cookies or sign-ins": "{pc}의 에이전트 브라우저. 자체 프로필을 쓰며 이 브라우저의 쿠키와 로그인 정보는 쓰지 않습니다",
   "The agent's browser on {pc} shows this site while an agent drives it.": "이 사이트는 에이전트가 조작하는 동안 {pc}의 에이전트 브라우저가 보여 줍니다.",
+  "Starting the agent's browser…": "에이전트 브라우저 시작 중…",
 };

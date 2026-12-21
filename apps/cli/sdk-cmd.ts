@@ -61,22 +61,21 @@ export interface SdkCommandDeps {
  * (PORT, the port a start kept, the default) is sent the environment's token only after it answered as an Ovis, asked as
  * `ovis status` asks it (bridgeHealth) with no token, no proxy and no redirect, and the requests then go to it the same
  * direct way. It is asked before the client is handed out and, while it has not answered so, again before each request
- * and each link (a socket, which waits for that answer): a command starts with Ovis down, and its requests fail until
- * Ovis answers, with host_unverified (a link's call with device_unavailable). A request that fails to reach it, and a link
+ * and each socket: a command starts with Ovis down, and its requests fail until
+ * Ovis answers, with host_unverified. A request that fails to reach it, and a socket
  * to it that closes or fails, has it asked again. A shape check, not a proof: it keeps the token from another program on
  * a port named by mistake, not from one that answers as an Ovis, nor from one that took the port between two requests.
  */
-export async function commandClient(flags: ConnectionFlagInput, deps: SdkCommandDeps, readOnly?: boolean, caller?: HttpTransportOptions["client"]): Promise<OvisClient> {
+export async function commandClient(flags: ConnectionFlagInput, deps: SdkCommandDeps, caller?: HttpTransportOptions["client"]): Promise<OvisClient> {
   const env = deps.env ?? process.env;
   const named = flags.url !== undefined || (env["OVIS_URL"]?.trim() ?? "") !== "";
   const host = named ? undefined : await deps.ownHost?.();
   // the name the host's remote action log records for this command (docs/remote-audit.md)
   const connection = { ...resolveOvisConnection(flags, env, host?.origin), ...(caller === undefined ? {} : { client: caller }) };
-  const mode = readOnly ? { fapMode: "read" as const } : {};
   const desktop = host?.desktop ?? null;
   const given = flags.token !== undefined || flags.tokenEnv !== undefined || flags.deviceToken !== undefined || flags.deviceTokenEnv !== undefined;
   const found = !named && desktop === null && !given && (connection.token !== undefined || connection.deviceToken !== undefined);
-  if (desktop === null && !found) return (deps.createClient ?? createOvisClient)({ ...connection, ...mode });
+  if (desktop === null && !found) return (deps.createClient ?? createOvisClient)(connection);
 
   // built first, so a URL the transport refuses (plaintext off this PC) is refused before anything is asked of it
   const transport = createHttpTransport(connection);
@@ -104,7 +103,7 @@ export async function commandClient(flags: ConnectionFlagInput, deps: SdkCommand
       return asking = asked;
     };
     const lost = () => { verified = false; asking = null; };
-    // answered before the client is handed out, so its first link does not wait; no answer is no failure here: the first
+    // answered before the client is handed out, so its first socket does not wait; no answer is no failure here: the first
     // request asks again, so a command still starts while Ovis is down
     await ask();
     listener = {
@@ -135,7 +134,6 @@ export async function commandClient(flags: ConnectionFlagInput, deps: SdkCommand
     };
   }
   return createOvisClient({
-    ...mode,
     transport: {
       baseUrl: connection.url,
       async fetch(path, init) {
@@ -521,7 +519,7 @@ function coerceFlagValue(
     case "string":
       return raw;
     default: {
-      // Unconstrained JSON value (e.g. `agents.answer_request`'s `answer`): try JSON, else keep string.
+      // Unconstrained JSON value: try JSON, else keep string.
       try {
         return JSON.parse(raw);
       } catch {
@@ -849,7 +847,7 @@ async function handleCall(args: readonly string[], deps: SdkCommandDeps, stdout:
   }
 
   const parsed = parseCallArgs(args);
-  const client = await commandClient(parsed.connectionFlags, deps, parsed.readOnly, { name: "ovis-sdk", tool: parsed.toolName });
+  const client = await commandClient(parsed.connectionFlags, deps, { name: "ovis-sdk", tool: parsed.toolName });
   try {
     const surface = createSurface(client, { readOnly: parsed.readOnly });
     const result = await surface.call(parsed.toolName, parsed.input, deps.signal);

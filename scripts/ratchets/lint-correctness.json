@@ -148,7 +148,6 @@
   "apps/host/relay/session-ws.contract.test.ts": 2,
   "apps/host/relay/test-helpers.ts": 1,
   "apps/host/remote-entry.test.ts": 1,
-  "apps/host/routes/fap-routes.ts": 2,
   "apps/host/routes/machine-own-update.test.ts": 6,
   "apps/host/routes/machine-update.test.ts": 4,
   "apps/host/routes/pane-routes.test.ts": 18,

@@ -26,11 +26,11 @@ describe("the unit and integration file list", () => {
   it("reads the workspace packages", () => {
     const root = mkdtempSync(join(tmpdir(), "ci-test-files-"));
     made.push(root);
-    for (const file of ["packages/fap-link/link.test.ts", "packages/protocol/src/frames.test.tsx", "packages/fap-link/link.ts"]) {
+    for (const file of ["packages/hc/connection.test.ts", "packages/protocol/src/frames.test.tsx", "packages/hc/connection.ts"]) {
       mkdirSync(dirname(join(root, file)), { recursive: true });
       writeFileSync(join(root, file), "");
     }
-    expect(testFiles(root)).toEqual(["packages/fap-link/link.test.ts", "packages/protocol/src/frames.test.tsx"]);
+    expect(testFiles(root)).toEqual(["packages/hc/connection.test.ts", "packages/protocol/src/frames.test.tsx"]);
   });
 
   it("balances measured integration files across shards without mixing in unit tests", () => {

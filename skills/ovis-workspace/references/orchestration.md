@@ -9,11 +9,10 @@ Delegate independent parts of the requested work. Keep integration and verificat
 | A new visible agent, including a second copy of the same harness | `tasks.start` |
 | An existing idle agent with its current permissions | `tasks.assign` with the selected `sessions.list` target |
 | A plain reply in a selected open chat | `sessions.delegate` |
-| An explicit FAP background worker | `tasks.background` after checking `agents.harnesses` |
 | A command on a named PC | `machines.exec` for up to 60 seconds or `jobs.start` for longer work |
 
-For permission choices, reuse and interruption, read `ovis sdk guide agents`. Stay on the
-selected backend. Never work around a blocked agent by starting another copy.
+For permission choices, reuse and interruption, read `ovis sdk guide agents`.
+Never work around a blocked agent by starting another copy.
 
 ## Two independent reviews
 

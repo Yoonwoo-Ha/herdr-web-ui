@@ -26,6 +26,13 @@ The entry PC can also be the selected PC. When a client selects another machine,
 entry host routes requests and sockets to that PC. The host with the pane checks the live
 agent and executes the operation.
 
+[Native task delegation](decisions/0012-native-agent-tasks.md) uses the same terminal and
+conversation checks as Chat. The host opens a visible tab for `tasks.start` or verifies
+the selected worker for `tasks.assign`. Both use the existing delegation queue.
+Ovis records the request key, delivery state and worker report. After a host restart,
+a task with unconfirmed delivery stays unknown until the person checks Terminal.
+The multiplexer keeps the terminal running independently of this journal.
+
 See [How Ovis checks agent status](agent-status.md) for the difference between a reported
 turn, a display badge, an alert and a delivery check.
 
@@ -203,10 +210,3 @@ The [web client](../apps/web/src/lib/liveSessions.ts) tracks the runtime, termin
 reported conversation for each pane. Commands also depend on the working directory.
 During a move, a pushed roster can change the command list immediately. Chat waits for
 a roster read started after the move before it prefetches that pane's conversation.
-
-## Where FAP fits
-
-The native SDK and the web app's session client work without the FAP runtime.
-`client.agents` addresses FAP threads. The optional [FAP adapter](../packages/sdk/fap.ts)
-offers native operations under `ovis_session_*` and delegates standard thread calls to the
-FAP link. A thread ID and a live pane ID have independent lifetimes.

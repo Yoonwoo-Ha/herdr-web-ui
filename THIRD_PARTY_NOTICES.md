@@ -2895,38 +2895,6 @@ published on npm and at the link above.
 
 Copyright 2015 Marco Castelluccio.
 
-## FAP link contract
-
-`packages/fap-link/link.ts` states the Link (`hello`, `call`, `subscribe`, `close`) and its pipe
-frames as the public FAP specification describes them,
-[sisyphuslabs/fap](https://github.com/sisyphuslabs/fap) at revision
-`4a91ea69030fc625cc74df02824c151fed382f0b` (`docs/protocol/link.mdx`, `docs/protocol/events.mdx`, `schema/ops.json` and `schema/events.json`), under the MIT
-license below. The type shapes follow those documents; no code was copied.
-
-```
-MIT License
-
-Copyright (c) 2026 Sisyphus Labs
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
 ## Tailwind CSS
 
 The client's utility CSS is built with [`tailwindcss`](https://github.com/tailwindlabs/tailwindcss)

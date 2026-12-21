@@ -100,4 +100,5 @@ export const SIDEBAR_ZH: Record<string, string> = {
   "Open #{number} on GitHub": "在 GitHub 中打开 #{number}",
   "Pull requests on this worktree": "此工作树上的拉取请求",
   "Back to pull requests": "返回拉取请求列表",
+  "Background agents": "后台代理",
 };

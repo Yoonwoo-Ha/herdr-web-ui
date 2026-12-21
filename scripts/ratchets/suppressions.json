@@ -15,6 +15,5 @@
   "apps/web/src/lib/usePeekReturn.ts": 1,
   "apps/web/src/lib/useSetupGuide.ts": 1,
   "apps/web/src/lib/useTerminalMount.ts": 1,
-  "packages/fap-link/link.test.ts": 11,
   "scripts/app-shell.test.ts": 1
 }

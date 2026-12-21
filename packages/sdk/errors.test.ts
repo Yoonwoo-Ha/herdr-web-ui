@@ -2,7 +2,6 @@ import { describe, expect, it } from "bun:test";
 import {
   OvisError,
   assertKnownKeys,
-  fromFapError,
   fromHttpError,
   isOvisError,
   toOvisError,
@@ -120,83 +119,6 @@ describe("OvisError", () => {
     expect(internal.retryable).toBe(false);
   });
 
-  it("fromFapError maps FAP error codes and strips untrusted messages, hints, and arbitrary nested details", () => {
-    const usage = fromFapError({
-      code: "model_not_found",
-      message: "SENTINEL_FAP_MSG",
-      next_action: "SENTINEL_FAP_HINT",
-      details: { nested: { token: "SENTINEL_FAP_NESTED" } },
-    });
-    expect(usage.kind).toBe("usage");
-    expect(usage.code).toBe("model_not_found");
-    expect(usage.upstream).toBe(true);
-    const serialized = JSON.stringify(usage.toJSON());
-    expect(serialized).not.toContain("SENTINEL_FAP_MSG");
-    expect(serialized).not.toContain("SENTINEL_FAP_HINT");
-    expect(serialized).not.toContain("SENTINEL_FAP_NESTED");
-
-    expect(fromFapError({ code: "scope_denied", message: "Denied" }).kind).toBe("forbidden");
-    expect(fromFapError({ code: "not_found", message: "Missing" }).kind).toBe("not_found");
-    expect(fromFapError({ code: "cursor_stale", message: "Stale" }).kind).toBe("conflict");
-    expect(fromFapError({ code: "writes_held", message: "Held" }).kind).toBe("writes_held");
-    expect(fromFapError({ code: "unsupported", message: "Nope" }).kind).toBe("unsupported");
-
-    const outcomeUnknown = fromFapError({
-      code: "device_unavailable",
-      message: "Lost before reply",
-      details: { reason: "link_lost", link: { phase: "unanswered", route: "socket" } },
-    });
-    expect(outcomeUnknown.kind).toBe("outcome_unknown");
-    expect(outcomeUnknown.retryable).toBe(false);
-
-    // a write the host says may already have run is never offered for a retry (apps/host/services/fap/pipe-link.ts)
-    const mayHaveRun = fromFapError({
-      code: "device_unavailable",
-      message: "The agent host did not answer in time: read the thread before calling again.",
-      details: { reason: "delivery_unknown", prior_effect: true, link: { phase: "unanswered", route: "pipe" } },
-    });
-    expect(mayHaveRun.kind).toBe("outcome_unknown");
-    expect(mayHaveRun.retryable).toBe(false);
-    // the host's prior_effect flag holds whatever reason it comes with
-    const flagged = fromFapError({
-      code: "device_unavailable",
-      message: "x",
-      details: { reason: "host_error", prior_effect: true, link: { phase: "unanswered", route: "pipe" } },
-    });
-    expect(flagged.kind).toBe("outcome_unknown");
-    expect(flagged.retryable).toBe(false);
-    // a call that ran nothing stays safe to send again
-    for (const reason of ["not_sent", "not_dispatched"]) {
-      const ranNothing = fromFapError({ code: "device_unavailable", message: "x", details: { reason, link: { phase: "not_reached", route: "pipe" } } });
-      expect(ranNothing.kind).toBe("unreachable");
-      expect(ranNothing.retryable).toBe(true);
-    }
-
-    const protocolErr = fromFapError({
-      code: "device_unavailable",
-      message: "Malformed frame",
-      details: { reason: "protocol_error", link: { phase: "unanswered", route: "socket" } },
-    });
-    expect(protocolErr.kind).toBe("protocol");
-    expect(protocolErr.retryable).toBe(false);
-
-    const busy = fromFapError({
-      code: "device_unavailable",
-      message: "Busy",
-      details: { reason: "busy" },
-    });
-    expect(busy.kind).toBe("busy");
-    expect(busy.retryable).toBe(true);
-
-    const outdated = fromFapError({
-      code: "device_unavailable",
-      message: "Update app",
-      details: { reason: "app_outdated" },
-    });
-    expect(outdated.kind).toBe("unsupported");
-    expect(outdated.retryable).toBe(false);
-  });
-
   it("toSafeErrorPayload exposes only allowlisted fields and redacts arbitrary upstream errors", () => {
     const httpErr = fromHttpError(403, { error: { code: "forbidden", secret: "SENTINEL_DROP" } });
     expect(toSafeErrorPayload(httpErr)).toEqual({
@@ -217,21 +139,13 @@ describe("OvisError", () => {
     // each of these would pass a spelling check
     const http = fromHttpError(500, { error: { code: "ghp_SENTINEL0123456789abcdef" } });
     expect(http.code).toBe("http_500");
-    const fap = fromFapError({ code: "sk-live-SENTINEL0123456789" as never, message: "x" });
-    expect(fap.code).toBe("fap_error");
     const relayed = new OvisError({ kind: "internal", code: "AKIASENTINEL0123456789", message: "x", upstream: true });
     expect(toSafeErrorPayload(relayed).code).toBe("upstream_error");
-    for (const error of [http, fap, relayed]) expect(JSON.stringify(toSafeErrorPayload(error))).not.toContain("SENTINEL");
-    // a code the FAP wire does not define is a protocol mismatch with a defined kind and message
-    const unknownFap = fromFapError({ code: "brand_new_code" as never, message: "SENTINEL_FAP_TEXT" });
-    expect(unknownFap.kind).toBe("protocol");
-    expect(toSafeErrorPayload(unknownFap)).toMatchObject({ kind: "protocol", code: "fap_error", retryable: false });
-    expect(toSafeErrorPayload(unknownFap).message.length).toBeGreaterThan(0);
+    for (const error of [http, relayed]) expect(JSON.stringify(toSafeErrorPayload(error))).not.toContain("SENTINEL");
     // protocol codes still pass
     expect(fromHttpError(409, { error: { code: "watch_roster_unsupported" } }).code).toBe("watch_roster_unsupported");
     expect(toSafeErrorPayload(fromHttpError(409, { error: { code: "session_target_unsupported" } })))
       .toMatchObject({ code: "session_target_unsupported", kind: "unsupported", retryable: false });
-    expect(toSafeErrorPayload(fromFapError({ code: "cursor_stale", message: "x" })).code).toBe("cursor_stale");
   });
 
   it("toOvisError preserves OvisError and normalizes AbortError", () => {

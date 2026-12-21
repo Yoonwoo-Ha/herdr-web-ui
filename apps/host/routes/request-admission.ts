@@ -21,7 +21,6 @@ import { RUNTIME_MOVE_ROUTE } from "../services/machines/runtime-move.ts";
 import { SESSION_HISTORY_PATH, SESSION_RESUME_PATH } from "./session-history-routes.ts";
 import { STOPPED_SESSIONS_PATH } from "../../../packages/protocol/stopped-sessions.ts";
 import { sameOrigin } from "../services/access/machine-security.ts";
-import { FAP_SOCKET_PATH } from "./fap-routes.ts";
 import { auditActor } from "../services/access/audit-log.ts";
 
 /** Authenticate the transport first, then check the request against that grant before any handler can run. */
@@ -92,7 +91,7 @@ export async function admitRequest(request: Request, headers: Headers, ctx: Serv
     return errorResponse(error);
   }
   const requestShape = { loopback, forwarded, funnel, tailscaleLogin, forwardedFor, serveOnly };
-  const apiPath = pathname === "/ws" || pathname === FAP_SOCKET_PATH || pathname.startsWith("/api/");
+  const apiPath = pathname === "/ws" || pathname.startsWith("/api/");
   const identity = relayPeer === undefined
     ? await identityOf(token === "" && pairedDevice === null && isServeOwnerRequest(requestShape) && apiPath, requestHost,
       // only the shape decideAccess could let in by login: from loopback, one tailnet address, not Funnel

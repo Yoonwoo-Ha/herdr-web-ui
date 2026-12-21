@@ -11,7 +11,7 @@ it("plans two native reviews offline and requires a run ID and an explicit live 
   expect(preview.tasks.map(task => task.backend)).toEqual(["native", "native"]);
   expect(reviewPlan(["--live", preview.runId]).tasks).toEqual(preview.tasks);
   expect(() => reviewPlan(["--live"])).toThrow();
-  expect(() => reviewPlan(["--live", run, "--fap"])).toThrow();
+  expect(() => reviewPlan(["--live", run, "--extra"])).toThrow();
   expect(() => reviewPlan(["not-a-harness"])).toThrow();
   let calls = 0;
   const unexpected = async () => { calls++; return row("unexpected"); };
@@ -19,14 +19,14 @@ it("plans two native reviews offline and requires a run ID and an explicit live 
   expect(calls).toBe(0);
 });
 
-it("pins the selected background driver and keeps keys stable across retries", () => {
-  for (const [agent, surface] of [["codex", "exec"], ["agy", "default"], ["claude", "print"]] as const) {
-    const plan = reviewPlan([agent, "--fap", "--live", run]);
+it("pins the selected native worker and keeps keys stable across retries", () => {
+  for (const agent of ["codex", "agy", "claude"] as const) {
+    const plan = reviewPlan([agent, "--live", run]);
     expect(plan.tasks.map(task => task.key)).toEqual([run + "-host", run + "-web"]);
     expect(plan.tasks[0]?.prompt).toContain("apps/host");
     expect(plan.tasks[1]?.prompt).toContain("apps/web/src");
-    for (const task of plan.tasks) expect(task).toMatchObject({ agent, backend: "fap", permission: "read-only", surface });
-    expect(reviewPlan([agent, "--fap", "--live", run])).toEqual(plan);
+    for (const task of plan.tasks) expect(task).toMatchObject({ agent, backend: "native" });
+    expect(reviewPlan([agent, "--live", run])).toEqual(plan);
   }
 });
 
@@ -76,26 +76,24 @@ it("preserves the key and any known task ID after a lost reply without starting 
 });
 
 it("submits each plan through its chosen SDK route and leaves timed-out workers alone", async () => {
-  for (const flags of [[], ["--fap"]]) {
-    const paths: string[] = [];
-    const client = createOvisClient({ transport: {
-      openSocket() { throw new Error("unexpected interactive session"); },
-      async fetch(path, init) {
-        paths.push(path);
-        if (init?.method === "POST") {
-          if (typeof init.body !== "string") throw new Error("Expected a JSON body");
-          const input = JSON.parse(init.body) as { key: string };
-          return Response.json(row(input.key));
-        }
-        return Response.json({ ...row(new URL(path, "http://host").searchParams.get("id")!), state: "working" });
-      },
-    } });
-    const plan = reviewPlan([...flags, "--live", run]);
-    try {
-      const result = await collectReviews(client.tasks, "caller", plan, () => {});
-      const path = flags.length ? "/api/native-tasks/background" : "/api/native-tasks/start";
-      expect(paths.sort()).toEqual([path, path, ...plan.tasks.map(({ key }) => `/api/native-tasks?id=${key}&wait_ms=60000`)].sort());
-      expect(result.map(item => item.task?.state)).toEqual(["working", "working"]);
-    } finally { await client.close(); }
-  }
+  const paths: string[] = [];
+  const client = createOvisClient({ transport: {
+    openSocket() { throw new Error("unexpected interactive session"); },
+    async fetch(path, init) {
+      paths.push(path);
+      if (init?.method === "POST") {
+        if (typeof init.body !== "string") throw new Error("Expected a JSON body");
+        const input = JSON.parse(init.body) as { key: string };
+        return Response.json(row(input.key));
+      }
+      return Response.json({ ...row(new URL(path, "http://host").searchParams.get("id")!), state: "working" });
+    },
+  } });
+  const plan = reviewPlan(["--live", run]);
+  try {
+    const result = await collectReviews(client.tasks, "caller", plan, () => {});
+    const path = "/api/native-tasks/start";
+    expect(paths.sort()).toEqual([path, path, ...plan.tasks.map(({ key }) => `/api/native-tasks?id=${key}&wait_ms=60000`)].sort());
+    expect(result.map(item => item.task?.state)).toEqual(["working", "working"]);
+  } finally { await client.close(); }
 });

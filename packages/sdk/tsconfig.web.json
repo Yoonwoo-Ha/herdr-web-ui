@@ -23,9 +23,6 @@
   },
   "references": [
     {
-      "path": "../fap-link/tsconfig.web.json"
-    },
-    {
       "path": "../protocol/tsconfig.web.json"
     }
   ],

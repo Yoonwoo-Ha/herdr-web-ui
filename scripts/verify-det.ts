@@ -4,7 +4,7 @@
  * Runs fast, 100% deterministic, zero-live-LLM, zero-browser, zero-VM checks across four pillars:
  *   1. drivers    — Tier-1 harness (Codex, Claude Code, Pi, agy) selection, owner, branch & approval contracts
  *   2. invariants — Host SessionManager, PermissionManager, InputController/TypingLease, pending & approval invariants
- *   3. contracts  — Protocol wire types, SDK surface/sessions, FAP link types & CLI MCP contracts (+ freshness checks)
+ *   3. contracts  — Protocol wire types, SDK surface/sessions and CLI MCP contracts (+ freshness checks)
  *   4. wasm       — Ghostty WASM VT cell, engine pool, zstd, flow-control & renderer logic (no browser)
  *
  * Also supports `--changed [base]` to run only deterministic unit tests transitively impacted by the
@@ -25,7 +25,6 @@ const DEFAULT_MAX_FILE_SECONDS = 3.0;
 const WORKSPACE_PACKAGE_ROOTS: Readonly<Record<string, string>> = {
   "@ovis/account": "packages/account",
   "@ovis/crypto": "packages/crypto",
-  "@ovis/fap-link": "packages/fap-link",
   "@ovis/ghostty-wasm": "packages/ghostty-wasm",
   "@ovis/hc": "packages/hc",
   "@ovis/mux": "packages/mux",
@@ -38,7 +37,7 @@ const PILLAR_MATCHERS: Readonly<Record<DetPillar, RegExp>> = {
     /^apps\/host\/(?:agents\/(?:codex|claude|pi|agy)\/|core\/(?:agy-owner|claude-|pi-branch|codex-)|approvals\/(?:codex|claude|pi|hook-selection|hub))/,
   invariants:
     /^apps\/host\/(?:core\/(?:pending|composer|outcome-delivery|agent-input|session-manager|agent-controller)|services\/access\/|terminal\/(?:input-|typing-lease))/,
-  contracts: /^(?:packages\/(?:protocol|sdk|fap-link)\/|apps\/cli\/mcp-server)/,
+  contracts: /^(?:packages\/(?:protocol|sdk)\/|apps\/cli\/mcp-server)/,
   wasm: /^(?:packages\/ghostty-wasm\/|apps\/web\/src\/lib\/ghostty\/)/,
 };
 

@@ -76,4 +76,7 @@ export const SETUP_KO: Record<string, string> = {
   "Removed: Ovis installs none until you install them again.": "제거됨: 다시 설치할 때까지 Ovis가 설치하지 않습니다.",
   "Update to {version}": "{version} 버전으로 업데이트",
   "Combine connected PCs into one unified view, or pick a single PC. Falls back to this PC while offline.": "연결된 PC들의 사용량을 하나로 합쳐 보거나 특정 PC 한 대만 선택합니다. 오프라인이면 이 PC의 사용량으로 돌아갑니다.",
+  "Read only": "읽기 전용",
+  "Accept edits": "편집 자동 허용",
+  "Full access": "전체 권한",
 };

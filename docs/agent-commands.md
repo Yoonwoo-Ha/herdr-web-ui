@@ -234,7 +234,6 @@ agent's resume arguments and leaves these preferences alone.
 | --- | --- | --- |
 | New native session | `GET /api/agents/models` on the selected PC | A launch ID or a manually entered ID, using the agent's own flags |
 | Running native session | `GET /api/pane/model` | One listed ID and the binding returned with that list |
-| FAP thread | The confirmed harness's `models` and the thread's `config` events | A model or reasoning level through the thread operation the link advertises |
 
 The launch capabilities and flags live in [agentLaunchMode.ts](../apps/web/src/lib/agentLaunchMode.ts).
 A driver can supply a launch list with `models` and a separate live control with `model` in

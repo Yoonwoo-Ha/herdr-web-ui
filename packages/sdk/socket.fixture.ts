@@ -57,11 +57,3 @@ export class FakeSocket implements OvisWebSocketLike {
     this.onclose?.(this.closedWith);
   }
 }
-
-// The full handshake used by the domain and surface fixtures. The expected requests stay in each test.
-export const operateOps = [
-  "harnesses", "models", "thread_list", "thread_create", "thread_read", "thread_send",
-  "thread_interrupt", "thread_retract", "thread_set_model", "thread_set_reasoning",
-  "thread_config_get", "thread_config_set", "thread_rename", "thread_close",
-  "request_answer", "entity_cancel", "sessions",
-];

@@ -8,7 +8,6 @@
   ],
   "leaves": [
     "packages/crypto",
-    "packages/fap-link",
     "packages/ghostty-wasm"
   ],
   "appImports": {
@@ -29,10 +28,6 @@
     }
   },
   "computedImports": {
-    "apps/host/services/fap/native-sdk.ts": {
-      "count": 1,
-      "why": "OVIS_FAP_NATIVE loads the separately installed local SDK from the host account's skill directory. Only sdk.ts, hc.ts and borrow.ts are accepted."
-    },
     "apps/host/windows-launch.ts": {
       "count": 1,
       "why": "`ovis-server windows-launch <launcher>` runs the launcher file the Windows scheduled task names (the compiled binary runs a script only through this entry)"

@@ -1,7 +1,7 @@
 {
   "web": "apps/web/src",
   "host": "apps/host",
-  "shared": ["packages/protocol", "packages/crypto", "packages/mux", "packages/ghostty-wasm", "packages/fap-link", "packages/account", "packages/sdk"],
+  "shared": ["packages/protocol", "packages/crypto", "packages/mux", "packages/ghostty-wasm", "packages/account", "packages/sdk"],
   "site": "apps/web/site",
   "tui": "apps/tui",
   "native": ["apps/mobile", "apps/desktop"],

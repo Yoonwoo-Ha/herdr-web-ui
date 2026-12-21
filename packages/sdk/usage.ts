@@ -9,7 +9,7 @@ export interface UsageQuotasOptions {
   readonly signal?: AbortSignal | undefined;
 }
 
-/** Summary of active and removed Ovis subscription accounts (distinct from per-turn FAP `UsageLine` tokens). */
+/** Summary of active and removed Ovis subscription accounts. */
 export interface UsageAccountSummary {
   readonly id: UsageProviderId;
   readonly key: string;
@@ -27,7 +27,7 @@ export interface UsageAccountsReport {
 }
 
 export interface UsageApi {
-  /** Reads Ovis subscription quota windows (`GET /api/usage`). Distinct from FAP per-turn `UsageLine`. */
+  /** Reads Ovis subscription quota windows (`GET /api/usage`). */
   quotas(options?: UsageQuotasOptions): Promise<UsageReport>;
   /** Lists active and removed subscription accounts known to Ovis (`GET /api/usage`). */
   accounts(options?: UsageQuotasOptions): Promise<UsageAccountsReport>;

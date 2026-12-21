@@ -337,4 +337,5 @@ export const COMPOSER_JA: Record<string, string> = {
   "Paste as text": "テキストとして貼り付け",
   "Attached 1 line ({chars} chars) as {name}.": "1 行（{chars} 文字）を {name} として添付しました。",
   "Approve": "承認",
+  "Reasoning": "推論",
 };

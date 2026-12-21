@@ -8,7 +8,6 @@ import { personCaller } from "./browser-routes.ts";
 import type { MachineRelay } from "../services/machines/machine-relay.ts";
 import { badRequest, jsonResponse, setRequestRoute } from "../platform/http.ts";
 import { sameOrigin } from "../services/access/machine-security.ts";
-import { FAP_SOCKET_PATH, handleFapSocket } from "./fap-routes.ts";
 import { auditConnection } from "../services/access/audit-log.ts";
 import { NO_ROUTE, type RouteAnswer, type RouteRequest } from "./route-request.ts";
 import { paneContext } from "../agents/common/pane-context.ts";
@@ -42,9 +41,9 @@ async function otherMachineFileResponse(
   return jsonResponse({ error: { code: "unsupported", message: "Diffs, git, edits and searches of another machine of herdr-core are not reachable from Ovis yet" } }, 501);
 }
 
-/** Another PC's files, this PC as another server's bridge, its PCs and their links, and the sockets: the terminal's and the agent link's. */
+/** Another PC's files, this PC as another server's bridge, its PCs and their links, and terminal sockets. */
 export function pcRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAnswer> {
-  const { request, url, headers, ctx, target, permissions, access, bridgeAuthorized, ownWindow, profileRoster, engineRefusal, pathname } = route;
+  const { request, url, ctx, target, permissions, access, bridgeAuthorized, ownWindow, profileRoster, engineRefusal, pathname } = route;
   const { options, token, bootId, devices, preferences, herdrSidebar, browserSnapshot, seen } = ctx.services;
   const { sidecar, clientSnapshot, machines } = ctx.services.core;
   if (options.localFiles === false && OTHER_MACHINE_FILES.test(pathname)) {
@@ -106,20 +105,6 @@ export function pcRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAnswer
     })();
   }
   if (target.kind === "socket") return terminalSocket(route, target.id);
-  if (pathname === FAP_SOCKET_PATH) {
-    setRequestRoute(pathname);
-    return handleFapSocket(
-      request,
-      access,
-      (owner, socketReadOnly = false) =>
-        ctx.upgrade(request, { headers, data: connectionData({ relay: owner, ...permissions.socketGrant(socketReadOnly) }) }),
-      {
-        ...(options.fapDisabled !== undefined ? { fapDisabled: options.fapDisabled } : {}),
-        ...(options.localFiles !== undefined ? { localFiles: options.localFiles } : {}),
-        ...(route.actor === null ? {} : { audit: { log: ctx.services.auditLog, actor: route.actor } }),
-      },
-    );
-  }
   return NO_ROUTE;
 }
 

@@ -103,26 +103,6 @@ function strings(value: unknown, seen = new Set<unknown>()): string[] {
 }
 
 describe("starting a control", () => {
-  it("binds a worker view to exactly one live page and rotates its public ID on restart", () => withTempDir("ovis-views-", async dir => {
-    const { panels, controls, panelId, roster } = await setup(dir, pages().open);
-    const first = await controls.start(panelId, "w1:p1");
-    const ref = controls.forTerminal("term-a");
-    expect(ref?.panelId).toBe(panelId);
-    expect(controls.forTerminal("term-b")).toBeNull();
-    expect(JSON.stringify(ref)).not.toContain(first.key);
-    await controls.start(panelId, "w1:p1");
-    expect(controls.forTerminal("term-a")?.controlId).not.toBe(ref?.controlId);
-    const second = await panels.open({ machineId: "local", paneId: "w1:p3", url: "http://localhost:5174/" });
-    const custom = await controls.start(second.id, "w1:p1");
-    expect(controls.forTerminal("term-a")).toBeNull();
-    controls.endByAgent(second.id, custom.key);
-    expect(controls.forTerminal("term-a")?.panelId).toBe(panelId);
-    roster(TWO_TABS.slice(1));
-    expect(controls.forTerminal("term-a")).toBeNull();
-    controls.stop();
-    panels.stop();
-  }));
-
   it("drives one page of its own, on this PC, in a profile of its own, for the agent's pane", () => withTempDir("ovis-control-", async (dir) => {
     const fake = pages();
     const { controls, panelId } = await setup(dir, fake.open);

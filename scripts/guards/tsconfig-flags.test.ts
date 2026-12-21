@@ -98,7 +98,7 @@ describe("the typecheck projects' compiler flags", () => {
   it(`are on in every project, but for what ${RECORD} lists`, () => {
     const projects = reached(repo).filter((file) => !isSolution(repo, file));
     // the read found the projects the build and the two checks name, the leaves' own included
-    for (const project of ["tsconfig.json", "tsconfig.tools.json", "tsconfig.server.json", "packages/fap-link/tsconfig.bun.json"]) expect(projects).toContain(project);
+    for (const project of ["tsconfig.json", "tsconfig.tools.json", "tsconfig.server.json", "packages/protocol/tsconfig.bun.json"]) expect(projects).toContain(project);
     expect(problems(repo, readFileSync(join(repo, RECORD), "utf8"))).toEqual([]);
   });
 

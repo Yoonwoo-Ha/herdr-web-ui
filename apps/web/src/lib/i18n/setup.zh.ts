@@ -76,4 +76,7 @@ export const SETUP_ZH: Record<string, string> = {
   "Removed: Ovis installs none until you install them again.": "已移除：在你重新安装前，Ovis 不会安装。",
   "Update to {version}": "更新到 {version}",
   "Combine connected PCs into one unified view, or pick a single PC. Falls back to this PC while offline.": "将所有已连接 PC 的用量合并为一个统一视图，或只选择其中一台 PC。离线时回退到此 PC。",
+  "Read only": "只读",
+  "Accept edits": "自动接受编辑",
+  "Full access": "完全访问",
 };

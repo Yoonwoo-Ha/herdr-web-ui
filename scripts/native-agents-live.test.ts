@@ -100,7 +100,7 @@ function fixture(root: string, mode = "") {
           if (mode === "unbound_caller") return [];
           if (!sent) return mode === "dirty" ? [task] : [];
           const result: NativeTask = {
-            ...task, agent: worker.agent!, waiting: mode === "waiting", ...(mode === "fap" && { backend: "fap" }),
+            ...task, agent: worker.agent as NativeTask["agent"], waiting: mode === "waiting", ...(mode === "other_backend" && { backend: "external" }),
             ...(mode === "redirected" && { to: "elsewhere" }),
             ...(mode === "failed" && { state: "failed" }),
             report: { outcome: "completed", summary: mode === "wrong_report" ? "wrong" : value, artifacts: [] },
@@ -197,7 +197,7 @@ it("stops on the wrong selection, a failed launch or a replacement without openi
 it("holds unverified targets and approvals even when a simulated result appears valid", () =>
   withTempDir("matrix-hold-", async root => {
     for (const mode of ["wrong_target", "ambiguous", "caller_blocked", "worker_blocked", "waiting", "lost_caller", "unbound_caller", "lost_worker",
-      "lost_send", "wrong_result", "wrong_report", "multiple", "failed", "fap", ...(process.platform === "win32" ? [] : ["link"])]) {
+      "lost_send", "wrong_result", "wrong_report", "multiple", "failed", "other_backend", ...(process.platform === "win32" ? [] : ["link"])]) {
       const { run, rows, events } = fixture(root, mode);
       expect(await run(["--live", ...pair]), mode).toBe(1);
       if (["wrong_target", "ambiguous", "caller_blocked"].includes(mode)) expect(events).not.toContain("send");

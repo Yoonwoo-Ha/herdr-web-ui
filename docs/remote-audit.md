@@ -36,19 +36,13 @@ anywhere.
 - `client` and `tool`: the name a program gave itself, such as `mcp:claude-code` (`ovis mcp` with the MCP client's
   name), `ovis-sdk` (`ovis sdk call`) or what an SDK caller set (`createOvisClient({ client })`), and the tool it was
   running. These are labels a program states about itself: they grant nothing, and only a plain name of up to 64
-  characters is kept. A connection's lines (`ws` frames, `fap` ops) name no tool: one connection serves every tool of
+  characters is kept. A connection's lines name no tool: one connection serves every tool of
   its client, so the one it was opened under says nothing of a later frame.
 - `what`: the action.
   - `<METHOD> <route>`: an HTTP request, by its route. A path no route knows is kept as it was asked.
   - `ws <frame>`: a terminal connection's frame: `input`, `keys` and `insert` when typing starts, then once more after
     each pause of a minute, plus `submit`, `secret`, `take-over` and `pending-action`.
-  - `fap <op>`: an agent link op that changes something, such as `thread_create`, `thread_send`,
-    `request_answer` or `thread_config_set`, which names its `config` and a `value`: a flag, or one of the known
-    options for sandbox, approval and permission modes and reasoning effort (such as `auto_approve` `true` or
-    `sandbox_mode` `danger-full-access`). Any other value is `[redacted]`, since it may be free text. Only the reads (`thread_list`,
-    `thread_read`, `thread_config_get`, `sessions`, `harnesses`, `models`, `fleet`, `devices`) are left out, so an
-    op added later is logged. A call that fails is logged as `failed`.
-  - `GET /ws` and `GET /ws/fap`: a connection opened.
+  - `GET /ws`: a connection opened.
 - `target`: the ids and paths the action named (`pane`, `to_pane`, `tab`, `workspace`, `path`, `cwd`, `pc`, `browser`,
   `thread`, `plugin`, `action`, and `option`: the option an approval chose, by index or id, never text typed with it).
   `command` keeps only the program of a command or an agent's kind (`claude`, `/model`): its name without its folder,
@@ -57,7 +51,7 @@ anywhere.
   mix of letters and digits that is no path) is kept as `[redacted]`, and so is an approval's option id shaped like one.
   A slash command sent in the chat keeps its name only when more follows it (`/model opus` is `/model`); one sent
   alone is `[slash command]`, since a word that is all that was sent may be text typed by mistake.
-- `outcome`: `ok`, `refused` (a 4xx answer) or `failed` (a 5xx answer, or a link call that failed), with the HTTP
+- `outcome`: `ok`, `refused` (a 4xx answer) or `failed` (a 5xx answer, or a connection failure), with the HTTP
   `status`. A frame is `refused` when its connection could only watch as it came, `failed` when its handler failed,
   and otherwise `handled`: the frame's own result (sent to the connection by id) may still be a refusal, such as a pane
   not attached.
@@ -89,6 +83,5 @@ variables, tokens, or any request field outside the target list above.
   terminals, tabs and splits, and sends to agents are routes, so they pass here.
 - **Terminal connections:** the upgrade (`apps/host/routes/machine-routes.ts`) hands the connection its recorder, and
   the frame dispatcher (`apps/host/core/socket.ts`) calls it after each frame's handler.
-- **Agent link:** `/ws/fap` (`apps/host/routes/fap-routes.ts`) wraps its link so each write op is logged.
 - **MCP and SDK:** `createHttpTransport({ client })` sends `x-ovis-client` and `x-ovis-tool`. `ovis mcp` sets them from
   the MCP client's `initialize` and each `tools/call`.

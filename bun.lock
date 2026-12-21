@@ -79,7 +79,6 @@
       "version": "0.0.0",
       "dependencies": {
         "@ovis/crypto": "workspace:*",
-        "@ovis/fap-link": "workspace:*",
         "@ovis/hc": "workspace:*",
         "@ovis/mux": "workspace:*",
         "@ovis/protocol": "workspace:*",
@@ -136,7 +135,6 @@
       "dependencies": {
         "@ovis/account": "workspace:*",
         "@ovis/crypto": "workspace:*",
-        "@ovis/fap-link": "workspace:*",
         "@ovis/ghostty-wasm": "workspace:*",
         "@ovis/mux": "workspace:*",
         "@ovis/protocol": "workspace:*",
@@ -162,10 +160,6 @@
         "@noble/hashes": "2.5.0",
         "base64-js": "1.5.1",
       },
-    },
-    "packages/fap-link": {
-      "name": "@ovis/fap-link",
-      "version": "0.0.0",
     },
     "packages/ghostty-wasm": {
       "name": "@ovis/ghostty-wasm",
@@ -197,7 +191,6 @@
       "name": "@ovis/sdk",
       "version": "0.0.0",
       "dependencies": {
-        "@ovis/fap-link": "workspace:*",
         "@ovis/hc": "workspace:*",
         "@ovis/protocol": "workspace:*",
         "zod": "4.6.7",
@@ -356,8 +349,6 @@
     "@ovis/crypto": ["@ovis/crypto@workspace:packages/crypto"],
 
     "@ovis/desktop": ["@ovis/desktop@workspace:apps/desktop"],
-
-    "@ovis/fap-link": ["@ovis/fap-link@workspace:packages/fap-link"],
 
     "@ovis/ghostty-wasm": ["@ovis/ghostty-wasm@workspace:packages/ghostty-wasm"],
 

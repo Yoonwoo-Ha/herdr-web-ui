@@ -1497,28 +1497,17 @@ describe("ovis sdk and ovis mcp in a terminal of an Ovis", () => {
   });
 
   const LIST_CALL = { name: "workspaces.list", arguments: {} };
-  const AGENTS_CALL = { name: "agents.list", arguments: {} };
-  const FAP_HELLO = { link: 1, wire: 1, vocabularies: [1, 2], ops: ["thread_list"], access: "operate", preset_ceiling: "auto" };
 
   /**
-   * A server on `port` that writes down each request as `who path auth`: an Ovis (the bridge health, the session, and a
-   * FAP link that greets and answers its calls), or another program whose every answer is JSON that says ok.
+   * A server on `port` that writes down each request as `who path auth`: an Ovis (the bridge health and the session), or another program whose every answer is JSON that says ok.
    */
   const hostAt = (who: "ovis" | "stray", port: number, sent: string[]) => serveOffRealPorts({
     hostname: "127.0.0.1", port,
-    fetch(request, server) {
+    fetch(request) {
       const url = new URL(request.url);
       sent.push(`${who} ${url.pathname}${url.search} ${request.headers.get("authorization") ?? "none"}`);
       if (who === "stray") return Response.json({ ok: true });
-      if (url.pathname === "/ws/fap") return server.upgrade(request) ? undefined : new Response(null, { status: 400 });
       return Response.json(url.pathname === "/api/health" ? BRIDGE_HEALTH : EMPTY_SNAPSHOT);
-    },
-    websocket: {
-      message(socket, data) {
-        const frame = JSON.parse(String(data)) as { id?: number; method?: string };
-        if (frame.method === "hello") socket.send(JSON.stringify({ jsonrpc: "2.0", id: frame.id, result: FAP_HELLO }));
-        else if (frame.method === "call") socket.send(JSON.stringify({ jsonrpc: "2.0", id: frame.id, result: { kind: "ok", threads: [] } }));
-      },
     },
   });
 
@@ -1574,49 +1563,6 @@ describe("ovis sdk and ovis mcp in a terminal of an Ovis", () => {
     } finally {
       mcp.child.kill();
       await ovis?.stop(true);
-    }
-  });
-
-  it("opens a found Ovis's link (agents.*) once it answered as an Ovis, for `ovis sdk` and the first call of `ovis mcp`", async () => {
-    const sent: string[] = [];
-    const ovis = hostAt("ovis", 0, sent);
-    const env = { PORT: String(ovis.port), OVIS_TOKEN: "SENTINEL_TOKEN" };
-    let mcp: ReturnType<typeof liveMcp> | undefined;
-    try {
-      const sdk = await run("sdk", env, { args: ["call", "agents.list"] });
-      expect(sdk.exitCode, sdk.err).toBe(0);
-      expect(sent).toEqual(["ovis /api/health?scope=bridge none", "ovis /ws/fap Bearer SENTINEL_TOKEN"]);
-      sent.length = 0;
-      mcp = liveMcp(env);
-      const first = await mcp.call("tools/call", AGENTS_CALL);
-      expect(first.result.isError, JSON.stringify(first)).toBeFalsy();
-      expect(sent).toEqual(["ovis /api/health?scope=bridge none", "ovis /ws/fap Bearer SENTINEL_TOKEN"]);
-      expect(await mcp.end()).toBe(0);
-    } finally {
-      mcp?.child.kill();
-      await ovis.stop(true);
-    }
-  });
-
-  it("asks a found host again after its link ended, so a program that takes the port next gets no token over a link", async () => {
-    const port = quietPort();
-    const sent: string[] = [];
-    let host = hostAt("ovis", port, sent);
-    const mcp = liveMcp({ PORT: String(port), OVIS_TOKEN: "SENTINEL_TOKEN" });
-    try {
-      expect((await mcp.call("tools/call", LIST_CALL)).result.isError).toBeFalsy();
-      expect((await mcp.call("tools/call", AGENTS_CALL)).result.isError).toBeFalsy();
-      await host.stop(true);
-      // answered only after the command saw its link to the stopped Ovis end
-      expect((await mcp.call("tools/call", AGENTS_CALL)).result.isError).toBe(true);
-      sent.length = 0;
-      host = hostAt("stray", port, sent);
-      expect((await mcp.call("tools/call", AGENTS_CALL)).result.isError).toBe(true);
-      expect(sent).toEqual(["stray /api/health?scope=bridge none"]);
-      expect(await mcp.end()).toBe(0);
-    } finally {
-      mcp.child.kill();
-      await host.stop(true);
     }
   });
 

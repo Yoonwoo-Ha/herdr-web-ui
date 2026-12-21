@@ -2,11 +2,9 @@ import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Link } from "../../../../packages/fap-link/link.ts";
 import type { Access } from "./access.ts";
-import { RETRY } from "../fap/ops.ts";
 import { bounded } from "../../../../packages/protocol/time.test-helpers.ts";
-import { AUDIT_FILE, AuditLog, auditActor, auditStatus, auditTail, auditedLink, firstWord, type AuditActor } from "./audit-log.ts";
+import { AUDIT_FILE, AuditLog, auditActor, auditStatus, auditTail, firstWord, type AuditActor } from "./audit-log.ts";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -94,22 +92,6 @@ describe("the remote action log", () => {
     ]);
     const raw = readFileSync(join(dir, AUDIT_FILE), "utf8");
     for (const secret of ["opus-secret", "diary", "hunter2", "Password"]) expect(raw).not.toContain(secret);
-  });
-
-  it("records the agent link's writes by op and thread, never the prompt", async () => {
-    const dir = stateDir();
-    const log = new AuditLog(dir);
-    const answers: Record<string, unknown> = { thread_send: { kind: "ok" }, thread_list: { kind: "ok", threads: [] }, thread_create: { kind: "error", error: { code: "device_unavailable", message: "no" } } };
-    const link = { call: async (op: string) => answers[op] } as unknown as Link;
-    const audited = auditedLink(link, log, phoneActor);
-    await audited.call("thread_send", { thread: "t-1", prompt: "my secret plan" });
-    await audited.call("thread_list", {});
-    await audited.call("thread_create", { harness: "codex", prompt: "another secret" });
-    expect(lines(dir).map(({ what, target, outcome }) => ({ what, target, outcome }))).toEqual([
-      { what: "fap thread_send", target: { thread: "t-1" }, outcome: "ok" },
-      { what: "fap thread_create", target: { command: "codex" }, outcome: "failed" },
-    ]);
-    expect(readFileSync(join(dir, AUDIT_FILE), "utf8")).not.toContain("secret");
   });
 
   it("keeps its size bounded by rotating, and tails across the rotation", () => {
@@ -230,13 +212,12 @@ describe("a terminal connection's frames", () => {
     expect(lines(dir).filter(({ target }) => (target as { pane: string }).pane === "w1:first")).toHaveLength(2);
   });
 
-  it("names no tool for a connection, whose tool is only the one that opened it", async () => {
+  it("names no tool for a connection, whose tool is only the one that opened it", () => {
     const dir = stateDir();
     const log = new AuditLog(dir);
-    const mcp: AuditActor = { who: { via: "local" }, client: "mcp:claude-code", tool: "agents.list" };
+    const mcp: AuditActor = { who: { via: "local" }, client: "mcp:claude-code", tool: "sessions.list" };
     log.frames(mcp)({ type: "take-over", pane_id: "w1:p1" }, false);
-    await auditedLink({ call: async () => ({ kind: "ok" }) } as unknown as Link, log, mcp).call("thread_send", { thread: "t-1" });
-    expect(lines(dir).map(({ client, tool }) => [client, tool])).toEqual([["mcp:claude-code", undefined], ["mcp:claude-code", undefined]]);
+    expect(lines(dir).map(({ client, tool }) => [client, tool])).toEqual([["mcp:claude-code", undefined]]);
   });
 });
 
@@ -291,51 +272,5 @@ describe("a request the log never holds up or changes", () => {
       ["DELETE /api/browser-panels/:id", { browser: "%E0%A4%A" }],
       ["POST /api/nope", undefined],
     ]);
-  });
-});
-
-describe("the agent link", () => {
-  const READ_OPS = ["thread_list", "thread_read", "thread_config_get", "sessions", "harnesses", "models", "fleet", "devices"];
-
-  it("logs every op that changes something, by what it changes and not by whether it may be retried, and no read", async () => {
-    const dir = stateDir();
-    const log = new AuditLog(dir);
-    const link = { call: async () => ({ kind: "ok" }) } as unknown as Link;
-    const audited = auditedLink(link, log, phoneActor);
-    const ops = [...Object.keys(RETRY), "thread_some_future_op"];
-    for (const op of ops) await audited.call(op, { thread: "t-1" });
-    expect(lines(dir).map(({ what }) => what)).toEqual(ops.filter((op) => !READ_OPS.includes(op)).map((op) => `fap ${op}`));
-    expect(lines(dir).map(({ what }) => what)).toContain("fap thread_config_set");
-  });
-
-  it("names a thread config change, its setting and a plain value, and a call that failed", async () => {
-    const dir = stateDir();
-    const log = new AuditLog(dir);
-    const link = { call: async (op: string) => { if (op === "thread_send") throw new Error("pipe closed"); return { kind: "ok" }; } } as unknown as Link;
-    const audited = auditedLink(link, log, phoneActor);
-    await audited.call("thread_config_set", { thread: "t-1", config_id: "auto_approve", value: true });
-    await audited.call("thread_config_set", { thread: "t-1", config_id: "sandbox_mode", value: "danger-full-access" });
-    await audited.call("thread_config_set", { thread: "t-1", config_id: "note", value: "a long free text that is not a plain name" });
-    for (const [config, value] of [["api_key", "ghp_abcdef1234567890abcdef1234567890abcd"], ["aws_secret", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"], ["password", "hunter2"]] as const) {
-      await audited.call("thread_config_set", { thread: "t-1", config_id: config, value });
-    }
-    await audited.call("thread_config_set", { thread: "t-1", config_id: "ghp_abcdef1234567890abcdef1234567890abcd", value: null });
-    await audited.call("request_answer", { thread: "t-1", option_id: "allow_always", comment: "my secret reason" });
-    await audited.call("request_answer", { thread: "t-1", option_id: "ghp_abcdef1234567890abcdef1234567890abcd" });
-    await expect(audited.call("thread_send", { thread: "t-1", prompt: "secret plan" })).rejects.toThrow("pipe closed");
-    expect(lines(dir).map(({ what, target, outcome }) => ({ what, target, outcome }))).toEqual([
-      { what: "fap thread_config_set", target: { thread: "t-1", config: "auto_approve", value: "true" }, outcome: "ok" },
-      { what: "fap thread_config_set", target: { thread: "t-1", config: "sandbox_mode", value: "danger-full-access" }, outcome: "ok" },
-      { what: "fap thread_config_set", target: { thread: "t-1", config: "note", value: "[redacted]" }, outcome: "ok" },
-      { what: "fap thread_config_set", target: { thread: "t-1", config: "api_key", value: "[redacted]" }, outcome: "ok" },
-      { what: "fap thread_config_set", target: { thread: "t-1", config: "aws_secret", value: "[redacted]" }, outcome: "ok" },
-      { what: "fap thread_config_set", target: { thread: "t-1", config: "password", value: "[redacted]" }, outcome: "ok" },
-      { what: "fap thread_config_set", target: { thread: "t-1", config: "[redacted]", value: "null" }, outcome: "ok" },
-      { what: "fap request_answer", target: { thread: "t-1", option: "allow_always" }, outcome: "ok" },
-      { what: "fap request_answer", target: { thread: "t-1", option: "[redacted]" }, outcome: "ok" },
-      { what: "fap thread_send", target: { thread: "t-1" }, outcome: "failed" },
-    ]);
-    const raw = readFileSync(join(dir, AUDIT_FILE), "utf8");
-    for (const secret of ["secret plan", "ghp_", "wJalrXUtnFEMI", "hunter2", "secret reason"]) expect(raw).not.toContain(secret);
   });
 });

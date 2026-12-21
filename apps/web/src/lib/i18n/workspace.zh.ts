@@ -137,4 +137,5 @@ export const WORKSPACE_ZH: Record<string, string> = {
   "Start in worktree →": "在工作树中开始 →",
   "Open PR #{number} in browser": "在浏览器中打开 PR #{number}",
   "Open in browser": "在浏览器中打开",
+  "Directory": "工作目录",
 };

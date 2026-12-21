@@ -57,7 +57,6 @@ import * as joinNotices from "../services/access/join-notices.ts";
 import * as sessionHistory from "./session-history-routes.ts";
 import * as herdrUi from "../herdr-host/herdr-ui.ts";
 import * as ghosttyConfig from "../services/ghostty-config.ts";
-import * as fapRoutes from "./fap-routes.ts";
 import * as pluginRoutes from "./plugin-routes.ts";
 
 /** answers a path of its own alone: the row ends with it */
@@ -129,11 +128,6 @@ beforeAll(() => {
     [sessionHistory, "handleSessionHistoryRequest"], [sessionHistory, "handleSessionResumeRequest"], [staticRoutes, "serveStatic"],
     [machineFiles, "handleMachineFileRequest"],
   ] as const) answering(module, name);
-  // the agent link's socket is upgraded through the callback it is handed: the row shows that upgrade, taken or not
-  spyOn(fapRoutes, "handleFapSocket").mockImplementation(((_request: Request, _access: unknown, upgrade: (owner: unknown) => boolean) => {
-    called("handleFapSocket", []);
-    return upgrade({}) ? undefined : answer();
-  }) as never);
   answering(bridge, "bridgeIdentity", async () => ({ pinned: true }));
   answering(herdrDiscovery, "discoverHerdrSessions", async () => []);
   answering(tailscale, "remoteAccess", async () => ({ pinned: true }));
@@ -230,7 +224,6 @@ const REQUESTS: readonly (readonly [Caller, string, string])[] = [
   ["owner", "GET", "/api/machines/local/unknown"],
   ["owner", "GET", "/ws"],
   ["owner", "GET", "/ws?machine_id=m1"],
-  ["owner", "GET", "/ws/fap"],
   // sign-in, devices, updates, Portal, the account and the relay
   ["owner", "GET", "/api/auth"],
   ["owner", "DELETE", "/api/auth"],
@@ -335,7 +328,6 @@ const REQUESTS: readonly (readonly [Caller, string, string])[] = [
   ["bridge", "GET", "/api/preferences"],
   ["bridge", "GET", "/ws"],
   ["upgraded", "GET", "/ws"],
-  ["upgraded", "GET", "/ws/fap"],
   ["remote-files", "GET", "/api/fs/file"],
   ["remote-files", "GET", "/api/workspace/diff/x"],
   ["remote-files", "GET", "/api/pane/files"],
@@ -382,7 +374,6 @@ const EXPECTED: readonly string[] = [
   "owner GET /api/machines/local/unknown => 400 unmatched timeout(60)",
   "owner GET /ws => 426 /ws upgrade",
   "owner GET /ws?machine_id=m1 => 503 /ws",
-  "owner GET /ws/fap => 299 /ws/fap handleFapSocket upgrade",
   "owner GET /api/auth => 299 /api/auth timeout(60) handleAuthRequest",
   "owner DELETE /api/auth => 299 /api/auth timeout(60) handleAuthRequest",
   "owner GET /api/devices/pending => 299 unmatched timeout(60) handleDeviceRequest",
@@ -481,7 +472,6 @@ const EXPECTED: readonly string[] = [
   "bridge GET /api/preferences => 401 auth-refusal",
   "bridge GET /ws => 426 /ws upgrade",
   "upgraded GET /ws => upgrade /ws upgrade",
-  "upgraded GET /ws/fap => upgrade /ws/fap handleFapSocket upgrade",
   "remote-files GET /api/fs/file => 299 /api/fs/file timeout(60) handleMachineFileRequest",
   "remote-files GET /api/workspace/diff/x => 299 /api/workspace/diff/x timeout(60) handleMachineFileRequest",
   "remote-files GET /api/pane/files => 299 /api/pane/files timeout(60) handleMachineFileRequest",

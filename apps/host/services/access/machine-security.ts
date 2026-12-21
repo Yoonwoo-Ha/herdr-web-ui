@@ -1,4 +1,3 @@
-import { FAP_SOCKET_PATH } from "../fap/ops.ts";
 import type { SshTarget } from "../../../../packages/protocol/machines.ts";
 import { deviceCookieValue, parseCookies, tokenCookie } from "./auth.ts";
 import { validHerdrSocket } from "../../herdr-host/herdr-discovery.ts";
@@ -49,7 +48,7 @@ export function sameOrigin(request: Request): boolean {
     // Reverse proxies commonly terminate HTTPS; do not trust arbitrary forwarded hosts.
     // Traefik uses "wss" for a secure WebSocket upgrade, whose browser Origin is still https.
     const proto = request.headers.get("x-forwarded-proto");
-    const websocket = request.method === "GET" && (expected.pathname === "/ws" || expected.pathname === FAP_SOCKET_PATH)
+    const websocket = request.method === "GET" && expected.pathname === "/ws"
       && request.headers.get("upgrade")?.toLowerCase() === "websocket"
       && request.headers.get("connection")?.split(",").some((part) => part.trim().toLowerCase() === "upgrade");
     if (proto === "https" || (proto === "wss" && websocket)) expected.protocol = "https:";

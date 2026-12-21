@@ -76,4 +76,7 @@ export const SETUP_JA: Record<string, string> = {
   "Removed: Ovis installs none until you install them again.": "削除済み: もう一度インストールするまで Ovis はインストールしません。",
   "Update to {version}": "{version} に更新",
   "Combine connected PCs into one unified view, or pick a single PC. Falls back to this PC while offline.": "接続中の PC の使用量をひとつにまとめて表示するか、特定の 1 台を選びます。オフライン時はこの PC にフォールバックします。",
+  "Read only": "読み取り専用",
+  "Accept edits": "編集を自動で許可",
+  "Full access": "フルアクセス",
 };

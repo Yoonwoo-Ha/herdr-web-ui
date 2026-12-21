@@ -10,7 +10,6 @@
     "@ovis/protocol": "workspace:*",
     "@ovis/crypto": "workspace:*",
     "@ovis/mux": "workspace:*",
-    "@ovis/hc": "workspace:*",
-    "@ovis/fap-link": "workspace:*"
+    "@ovis/hc": "workspace:*"
   }
 }

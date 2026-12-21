@@ -3,9 +3,6 @@ import { FakeSocket } from "./socket.fixture.ts";
 
 // Independent of the SDK registry. The CLI, MCP and SDK must all expose exactly these tools in read-only mode.
 export const EXPECTED_PASSIVE_READ_ONLY_TOOLS = [
-  "agents.harnesses",
-  "agents.list",
-  "agents.read",
   "browser.list",
   "browser.state",
   "files.search_conversation",

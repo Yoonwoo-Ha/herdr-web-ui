@@ -1,9 +1,0 @@
-{
-  "name": "@ovis/fap-link",
-  "version": "0.0.0",
-  "private": true,
-  "type": "module",
-  "license": "MIT",
-  "description": "The four-function Link contract for the out-of-process agent bridge (types only)",
-  "purpose": "The Link types the host and the web client both speak; types only, so the web client loads no runtime from it."
-}

@@ -135,13 +135,13 @@ export async function forwardMachineRequest(manager: Pick<MachineManager, "endpo
   // fresh read would have it ask the account service at once, as often as asked (account/mailbox.ts freshen)
   if (path === "account/status" && target.searchParams.get("reason") !== "disconnect") target.searchParams.delete("fresh");
   let sent: ReadableStream | string | null = ["GET", "HEAD"].includes(request.method) ? null : request.body;
-  // an older PC (0.5.16) still raises `fap-on.` cards (an agent's start on another PC) and takes this PC's own
-  // credential as its owner's: only this PC's owner answers one through here, never a visitor who may drive its panes
+  // Older peers may interpret a named card as an owner-only action. For a visitor,
+  // forward only native prompt IDs (prompt-askings.ts) and command cards (cmd-card.ts).
   if (path === "pane/prompt/answer" && request.method === "POST" && !owner) {
     const text = await request.text();
     let answer: unknown = null;
     try { answer = JSON.parse(text); } catch { /* passed on: that PC answers a body it cannot read */ }
-    if (isJsonObject(answer) && typeof answer.prompt_id === "string" && answer.prompt_id.startsWith("fap-on.")) return fail("owner_only", "Only the owner may answer this card.", 403);
+    if (isJsonObject(answer) && typeof answer.prompt_id === "string" && !/^(?:cmd\.|[0-9a-f]{12}(?:$|[.@]))/.test(answer.prompt_id)) return fail("owner_only", "Only the owner may answer this card.", 403);
     sent = text;
   }
   const untrack = manager.trackTerminal(id, () => abort.abort());

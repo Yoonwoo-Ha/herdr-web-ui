@@ -21,7 +21,6 @@
     "apps/web",
     "packages/account",
     "packages/crypto",
-    "packages/fap-link",
     "packages/ghostty-wasm",
     "packages/hc",
     "packages/mux",

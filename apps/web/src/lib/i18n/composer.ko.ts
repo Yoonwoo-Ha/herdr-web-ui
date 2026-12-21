@@ -337,4 +337,5 @@ export const COMPOSER_KO: Record<string, string> = {
   "Attached 1 line ({chars} chars) as {name}.": "1줄({chars}자)을 {name} 파일로 첨부했습니다.",
   "Paste as text": "텍스트로 붙여넣기",
   "Approve": "승인",
+  "Reasoning": "추론 강도",
 };

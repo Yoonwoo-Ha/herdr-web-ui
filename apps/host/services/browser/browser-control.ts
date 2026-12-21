@@ -46,7 +46,6 @@ export interface BrowserControlsOptions {
 }
 
 interface Control {
-  readonly id: string;
   readonly panelId: string;
   readonly agent: ControlAgent;
   /** an empty profile of its own instead of the agent profile */
@@ -157,7 +156,7 @@ export class BrowserControls {
     }
     const key = this.newKey();
     const control: Control = {
-      id: crypto.randomUUID(), panelId, agent, fresh, keyHash: hash(key), startedAt: this.now(), page: null, holder: "agent", personUntil: 0, lastAction: null,
+      panelId, agent, fresh, keyHash: hash(key), startedAt: this.now(), page: null, holder: "agent", personUntil: 0, lastAction: null,
       lane: Promise.resolve(), turn: 0, inflight: null, ended: false, release: undefined, cdp: new Set(),
     };
     // kept before the first await: a second agent asking meanwhile finds it held
@@ -196,14 +195,6 @@ export class BrowserControls {
     this.changed(panelId);
     const cdp = this.cdp?.url(panelId) ?? null;
     return { control: this.shown(control), key, ...(cdp === null ? {} : { cdp: { url: cdp, header: KEY_HEADER } }) };
-  }
-
-  /** A live panel of this exact terminal. A second page is ambiguous. Never return the control key. */
-  forTerminal(terminalId: string) {
-    const matches = [...this.controls.values()].filter(c => !c.ended && c.page && c.agent.terminal_id === terminalId);
-    const only = matches[0];
-    if (matches.length !== 1 || !only || this.agentLeft(only)) return null;
-    return { panelId: only.panelId, controlId: only.id, paneId: only.agent.pane_id };
   }
 
   private shown(control: Control): BrowserControl {

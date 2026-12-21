@@ -1,8 +1,7 @@
-import type { FapError } from "../fap-link/link.ts";
 import { BROWSER_REFUSALS } from "../protocol/browser-panel.ts";
 import { DELEGATION_REFUSALS } from "../protocol/delegation.ts";
 
-/** Structured error categories shared across HTTP host APIs, FAP agent links, and local hc connections. */
+/** Structured error categories shared across HTTP host APIs and local hc connections. */
 export type OvisErrorKind =
   | "usage"
   | "unauthorized"
@@ -48,18 +47,6 @@ export interface SafeSerializedOvisError {
 }
 
 const SAFE_ERROR_CODE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-const ALLOWED_LINK_PHASES = new Set(["not_reached", "unanswered"]);
-const ALLOWED_LINK_ROUTES = new Set(["socket"]);
-
-/** The FAP wire's error codes (`packages/fap-link/link.ts`): only these pass from an agent link to output. */
-const FAP_ERROR_CODES: ReadonlySet<string> = new Set([
-  "invalid_arguments", "ambiguous_target", "model_not_found", "model_ambiguous", "thinking_level_unsupported",
-  "message_too_large", "scope_denied", "not_found", "alias_taken", "name_conflict", "cursor_stale",
-  "idempotency_conflict", "expected_turn_mismatch", "driver_changed", "already_answered", "closed", "writes_held",
-  "unsupported", "approval_unavailable", "harness_unavailable", "device_unavailable",
-]);
-
-/** Ovis host error codes the SDK reads or its callers act on: any other host code is reported as `http_<status>`. */
 const HOST_ERROR_CODES: ReadonlySet<string> = new Set([
   "writes_held", "unsupported", "unsupported_platform", "timeout", "busy", "rate_limited", "conversation_read_pending",
   "read_only", "owner_only", "drive_only", "outside_pane", "forbidden", "unauthorized", "token_required", "not_found",
@@ -72,7 +59,6 @@ const HOST_ERROR_CODES: ReadonlySet<string> = new Set([
   "no_model_control", "model_in_terminal", "invalid_model_choice", "model_change_failed", "session_history_busy", "session_in_use",
   "invalid_job", "job_target_changed", "job_busy", "job_missing", "job_unavailable", "job_limit", "job_starting", "job_key_reused",
   "artifact_missing", "worker_unconfirmed", "invalid_task", "task_access", "task_missing", "task_limit", "task_busy", "task_key_reused", "task_unavailable",
-  "task_unconfirmed", "borrow_unconfirmed", "fap_access", "fap_host_changed", "fap_host_unverified", "fap_unavailable", "fap_unsupported", "fap_refused", "fap_delivery_unknown",
   "task_reported", "task_target_changed", "invalid_report", "invalid_exec", "exec_unsupported", "outcome_unknown",
   ...Object.keys(BROWSER_REFUSALS),
   ...Object.keys(DELEGATION_REFUSALS).map((code) => `delegation_${code}`),
@@ -194,11 +180,9 @@ export class OvisError extends Error {
  * Never forwards raw upstream HTTP bodies, arbitrary diagnostic fields, or unvalidated upstream text.
  */
 export function toSafeErrorPayload(error: OvisError): SafeSerializedOvisError {
-  // An upstream code reaches output only if the protocol defines it (or it is the SDK's own `http_<status>` or
-  // `fap_error`); a local code is the SDK's own.
   const code = error.upstream
-    ? (/^http_[1-5]\d\d$/.test(error.code) || error.code === "fap_error" || error.code === "internal_error"
-      || FAP_ERROR_CODES.has(error.code) || HOST_ERROR_CODES.has(error.code) ? error.code : "upstream_error")
+    ? (/^http_[1-5]\d\d$/.test(error.code) || error.code === "internal_error"
+      || HOST_ERROR_CODES.has(error.code) ? error.code : "upstream_error")
     : sanitizeCode(error.code, "internal_error");
   const rawStatus = error.details !== undefined ? ownProperty(error.details, "status") : undefined;
   const status = typeof rawStatus === "number" && Number.isInteger(rawStatus) && rawStatus >= 100 && rawStatus <= 599
@@ -293,107 +277,6 @@ export function fromHttpError(status: number, body: unknown, fallbackMessage?: s
     message: fallbackMessage ?? safeHttpErrorMessage(status, kind),
     retryable: defaultRetryable(kind),
     details: { status },
-    upstream: true,
-  });
-}
-
-/** Converts a FAP `FapError` payload into a normalized `OvisError` with allowlisted metadata only. */
-export function fromFapError(error: FapError, fallbackKind?: OvisErrorKind): OvisError {
-  const rawDetails = isPlainRecord(error.details) ? error.details : undefined;
-  const rawReason = rawDetails !== undefined ? ownProperty(rawDetails, "reason") : undefined;
-  const reason = typeof rawReason === "string" && SAFE_ERROR_CODE_RE.test(rawReason) ? rawReason : undefined;
-  const rawLinkInfo = rawDetails !== undefined ? ownProperty(rawDetails, "link") : undefined;
-  const linkInfo = isPlainRecord(rawLinkInfo) ? rawLinkInfo : undefined;
-  const rawPhase = linkInfo !== undefined ? ownProperty(linkInfo, "phase") : undefined;
-  const phase = typeof rawPhase === "string" && ALLOWED_LINK_PHASES.has(rawPhase) ? rawPhase : undefined;
-  const rawRoute = linkInfo !== undefined ? ownProperty(linkInfo, "route") : undefined;
-  const route = typeof rawRoute === "string" && ALLOWED_LINK_ROUTES.has(rawRoute) ? rawRoute : undefined;
-  // the host's word that a write may already have run (`delivery_unknown`, `prior_effect`): never sent again unseen
-  const mayHaveRun = reason === "delivery_unknown" || (rawDetails !== undefined && ownProperty(rawDetails, "prior_effect") === true);
-
-  let kind: OvisErrorKind;
-  let retryable: boolean | undefined;
-
-  switch (error.code) {
-    case "invalid_arguments":
-    case "ambiguous_target":
-    case "model_not_found":
-    case "model_ambiguous":
-    case "thinking_level_unsupported":
-    case "message_too_large":
-      kind = "usage";
-      break;
-    case "scope_denied":
-      kind = "forbidden";
-      break;
-    case "not_found":
-      kind = "not_found";
-      break;
-    case "alias_taken":
-    case "name_conflict":
-    case "cursor_stale":
-    case "idempotency_conflict":
-    case "expected_turn_mismatch":
-    case "driver_changed":
-    case "already_answered":
-    case "closed":
-      kind = "conflict";
-      break;
-    case "writes_held":
-      kind = "writes_held";
-      break;
-    case "unsupported":
-    case "approval_unavailable":
-      kind = "unsupported";
-      break;
-    case "harness_unavailable":
-    case "device_unavailable": {
-      if (reason === "protocol_error") {
-        kind = "protocol";
-        retryable = false;
-      } else if (mayHaveRun || (phase === "unanswered" && (reason === "aborted" || reason === "link_lost"))) {
-        kind = "outcome_unknown";
-        retryable = false;
-      } else if (reason === "busy") {
-        kind = "busy";
-        retryable = true;
-      } else if (reason === "timeout") {
-        kind = "timeout";
-        retryable = true;
-      } else if (reason === "too_large") {
-        kind = "usage";
-        retryable = false;
-      } else if (reason === "app_outdated" || reason === "link_version" || reason === "link_serve_missing" || reason === "not_offered") {
-        kind = "unsupported";
-        retryable = false;
-      } else {
-        kind = fallbackKind ?? "unreachable";
-        retryable = reason !== "not_installed" && reason !== "bad_command" && reason !== "runtime_missing" && reason !== "link_closed";
-      }
-      break;
-    }
-    default:
-      // a code the wire does not define: a protocol mismatch, reported as one
-      kind = "protocol";
-      retryable = false;
-  }
-
-  const safeCode = knownUpstreamCode(error.code, FAP_ERROR_CODES, "fap_error");
-  const safeDetails: Record<string, unknown> = {};
-  if (reason !== undefined) safeDetails["reason"] = reason;
-  if (phase !== undefined || route !== undefined) {
-    safeDetails["link"] = {
-      ...(phase !== undefined ? { phase } : {}),
-      ...(route !== undefined ? { route } : {}),
-    };
-  }
-
-  return new OvisError({
-    kind,
-    code: safeCode,
-    message: safeKindMessage(kind, safeCode),
-    retryable,
-    details: Object.keys(safeDetails).length > 0 ? safeDetails : undefined,
     upstream: true,
   });
 }

@@ -258,7 +258,7 @@ export function createMcpHandler({ caller, ...options }: McpHandlerOptions): Mcp
   // Existing wildcard grants must not gain the ability to answer approvals or run programs on a PC.
   const named = new Set(options.only?.map(pattern => pattern.trim()));
   const implicit = [
-    "sessions.prompt", "sessions.answer", "sessions.spawn", "tasks.assign", "tasks.artifact", "tasks.background", "tasks.interrupt", "tasks.release",
+    "sessions.prompt", "sessions.answer", "sessions.spawn", "tasks.assign", "tasks.artifact",
     "machines.exec", "jobs.start", "jobs.list", "jobs.read", "jobs.wait", "jobs.cancel",
   ].filter(name => !named.has(name));
   const surface = createSurface(options.client, { ...options, exclude: [...(options.exclude ?? []), ...implicit] });
@@ -1022,7 +1022,7 @@ export async function runMcpCommand(
       return runStdio(rpcHandler({ kind: "codex-statusline", footer }), stdio);
     }
     parsed = parseMcpArgs(argv, deps.env);
-    client = await commandClient(parsed.connectionFlags, deps, parsed.filter.readOnly, caller.current);
+    client = await commandClient(parsed.connectionFlags, deps, caller.current);
   } catch (error) {
     const ovisError = toOvisError(error);
     stderr(`${JSON.stringify({ error: toSafeErrorPayload(ovisError) }, null, 2)}\n`);

@@ -13,7 +13,6 @@
  * combined with neither.
  */
 import { remember } from "../../platform/remember.ts";
-import { FAP_SOCKET_PATH } from "../fap/ops.ts";
 import { timingSafeEqual } from "node:crypto";
 import type { AccessRefusal } from "../../../../packages/protocol/access.ts";
 
@@ -115,7 +114,7 @@ export function bearerMatches(request: Request, token: string): boolean {
 
 /** /api/health, /api/auth and /api/devices/pair stay open so a client can discover the gate and pass it. */
 export function requiresAuth(pathname: string): boolean {
-  if (pathname === "/ws" || pathname === FAP_SOCKET_PATH) return true;
+  if (pathname === "/ws") return true;
   if (!pathname.startsWith("/api/")) return false;
   // a rendered page's media address is its own credential, kept to the client that rendered it for a fixed time
   // (file-page.ts): the page has no origin and sends no cookie

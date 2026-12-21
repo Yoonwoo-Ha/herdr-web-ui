@@ -95,8 +95,6 @@ export type ServerOptions = {
   bridgeOnly?: boolean;
   /** false: the panes' files are on another machine (apps/host/machine-entry.ts), so no route reads or makes files on this disk for them */
   localFiles?: boolean;
-  /** true: this server is an hc-only machine proxy (apps/host/machine-entry.ts) and does not expose `/ws/fap` */
-  fapDisabled?: boolean;
   /** with `localFiles: false`, the core that reads that machine's files there (herdr-core/machine-files.ts); without it they are all refused */
   machineFiles?: () => MachineHc;
   herdrProfiles?: () => Promise<HerdrMachineProfile[]>;

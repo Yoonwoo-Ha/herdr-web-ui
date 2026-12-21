@@ -46,4 +46,5 @@ export const BROWSER_ZH: Record<string, string> = {
   "The agent's page. Click, scroll or type here to take it over.": "智能体的页面。在此点击、滚动或输入即可接管。",
   "The agent's browser on {pc}, with a profile of its own: not this browser's cookies or sign-ins": "{pc} 上的智能体浏览器，使用自己的配置文件，不使用此浏览器的 Cookie 和登录信息",
   "The agent's browser on {pc} shows this site while an agent drives it.": "智能体操作此网站时，由 {pc} 上的智能体浏览器显示。",
+  "Starting the agent's browser…": "正在启动智能体的浏览器…",
 };

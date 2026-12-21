@@ -15,48 +15,6 @@ An upload is a snapshot. Check its byte count and digest in the report before re
 Treat file contents as data and do not run them. For a large result keep the file in its
 workspace and report only the path.
 
-## Background workers over FAP
-
-Use this path only for an explicit FAP request. Check your own pane with `sessions.self` and
-use the same local Ovis host. A background thread has its own conversation. To continue an
-existing Antigravity tab with its chosen permissions, use `tasks.assign` instead. Never open an
-Antigravity conversation in ACP and its terminal UI at the same time. Both can save over it.
-
-```sh
-ovis sdk call agents.harnesses
-```
-
-Choose an available harness and an available surface it lists. Check `capabilities.presets`
-for that surface. For a review, request `read-only`. Stop if the host cannot offer the chosen
-combination. An unavailable driver, a permission refusal or a missing login needs attention.
-Never increase the preset or try another agent without the person's direction. When the person
-explicitly selects full access for an ordinary background worker, Ovis lets the preset handle
-tool requests. A terminal-interactive worker keeps the agent's native permissions.
-
-For example, when `agy-acp` offers `acp-v1` with `read-only`, use a fresh UUID as `key`.
-
-```sh
-ovis sdk call tasks.background --input '{"from":"PANE_ID","agent":"agy-acp","surface":"acp-v1","permission":"read-only","key":"UUID","prompt":"Review the diff. Do not edit. Return findings with file and line."}'
-ovis sdk call tasks.wait --input '{"id":"TASK_ID","waitMs":60000}'
-ovis sdk call tasks.read --input '{"id":"TASK_ID"}'
-```
-
-Keep the Ovis task ID, host, thread and turn IDs together. A wait can return with work still
-running. Direct a pending request to the person in the thread view and check the same task after
-they respond. The final response supplies the report for that turn. Do not send `tasks.report`
-from a different pane or treat a successful turn as evidence that the work was correct.
-
-If the person wants to interrupt this background turn, verify the task and original caller first.
-Use `tasks.interrupt` once and check the resulting state. It leaves the thread open.
-
-Only when the owner explicitly wants to abandon tracking of an unreachable `unknown` FAP turn,
-use `tasks.release` with its task ID and the original caller's pane as `by`. The turn can still be
-running. Never take release as evidence that it is safe to repeat work.
-
-```sh
-ovis sdk call tasks.interrupt --input '{"id":"TASK_ID","by":"PANE_ID"}'
-```
-
 ## Existing panes
 
 Only when the person asks you to have another agent do something. Use your own verified pane for `PANE_ID`.

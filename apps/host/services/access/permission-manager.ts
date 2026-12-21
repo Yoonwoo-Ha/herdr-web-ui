@@ -88,14 +88,11 @@ export class PermissionManager {
   }
 
   /** A socket's authority is rechecked by the core on admission, after the upgrade. */
-  socketGrant(readOnly: boolean): SocketGrant {
-    const { untilRefused } = this.source;
-    return { deviceId: this.deviceId, readOnly, ...(untilRefused ? { untilLock: untilRefused } : {}) };
-  }
-
   terminalGrant(bridge: boolean): SocketGrant {
+    const { untilRefused } = this.source;
     return {
-      ...this.socketGrant(this.readOnly),
+      deviceId: this.deviceId, readOnly: this.readOnly,
+      ...(untilRefused ? { untilLock: untilRefused } : {}),
       ...(this.open && !bridge ? { open: true } : {}),
       ...(this.recheckMs === undefined ? {} : { recheckMs: this.recheckMs }),
     };

@@ -1,5 +1,5 @@
 import type { SystemReport } from "../../packages/protocol/system.ts";
-import type { BackgroundTaskStart, TaskAssignRequest } from "../../packages/protocol/protocol.ts";
+import type { TaskAssignRequest } from "../../packages/protocol/protocol.ts";
 import { describe, expect, it, beforeAll, afterAll, afterEach, spyOn } from "bun:test";
 import { DEVICE_COOKIE_CLEARED } from "./services/access/auth.ts";
 import { Database } from "bun:sqlite";
@@ -1401,14 +1401,13 @@ describe("Portal API", () => {
 });
 
 describe("mutation body validation", () => {
-  it("keeps background launches opt-in and refuses caller-supplied programs, cwd and permissions outside the catalog", async () => {
-    const task: BackgroundTaskStart = {
+  it("refuses caller-supplied programs, folders and permissions on native launches", async () => {
+    const task = {
       from: "caller", agent: "agy", key: crypto.randomUUID(), prompt: "Review",
-      backend: "fap", surface: "default", permission: "read-only",
     };
     for (const patch of [{ backend: "native" }, { surface: "" }, { cwd: "/other" }, { args: ["--mode", "auto"] },
-      { permission: undefined }, { permission: "inherit" }, { agent: "other/agy" }, { model: "-x" }, { parentId: "focus" }]) {
-      const response = await fetch(base() + "/api/native-tasks/background", {
+      { permission: "inherit" }, { agent: "other/agy" }, { model: "-x" }, { parentId: "focus" }]) {
+      const response = await fetch(base() + "/api/native-tasks/start", {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...task, ...patch }),
       });
       expect(response.status).toBe(400);
@@ -1420,7 +1419,7 @@ describe("mutation body validation", () => {
     const task: TaskAssignRequest = {
       from: "caller", to: "worker", agent: "agy", key: crypto.randomUUID(), prompt: "Review", target: "selection",
     };
-    for (const body of [{ ...task, target: null }, { ...task, to: task.from }, { ...task, args: ["--mode", "auto"] }]) {
+    for (const body of [{ ...task, target: null }, { ...task, to: task.from }, { ...task, borrow: "full-access" }, { ...task, args: ["--mode", "auto"] }]) {
       const response = await fetch(base() + "/api/native-tasks/assign", {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
       });

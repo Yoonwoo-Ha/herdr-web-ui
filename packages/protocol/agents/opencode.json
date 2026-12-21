@@ -28,7 +28,7 @@
         "only_when": "working"
       },
       "screen_end": null,
-      "note": "A person's OpenCode v2 TUI on its own service (apps/host/panes/opencode-native.ts): the service's turn events are its rank (a) source. Never an agent's child: OpenCode 2.2.2 allows everything but .env reads by default and has no launch flag or environment that pins an asking mode for one launch (OPENCODE_PERMISSION is gone; the shared service owns the configuration), so FAP opens OpenCode over ACP only.",
+      "note": "A person's OpenCode v2 TUI on its own service (apps/host/panes/opencode-native.ts): the service's turn events are its rank (a) source. Never an agent's child: OpenCode 2.2.2 allows everything but .env reads by default and has no launch flag or environment that pins an asking mode for one launch (OPENCODE_PERMISSION is gone; the shared service owns the configuration).",
       "tested": {
         "agent": {
           "from": "2.0.32",

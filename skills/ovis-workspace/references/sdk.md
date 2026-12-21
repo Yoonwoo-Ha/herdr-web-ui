@@ -22,15 +22,14 @@ console.log(me.paneId, me.workspaceId)
 ```
 
 For a visible worker, use `client.tasks.start({ from: me.paneId, agent, key, prompt })`.
-Use `tasks.assign` with the selected `to` and `target` for an existing tab. When the person
-requests FAP, confirm the harness and surface with `client.agents.harnesses()`, then opt in
-on that task. Keep the UUID before submitting the request.
+Use `tasks.assign` with the selected `to` and `target` for an existing tab.
+Save the request key before submitting.
 
 ```ts
 const key = crypto.randomUUID()
 const worker = await client.tasks.start({
-  from: me.paneId, key, backend: "fap", agent: "agy-acp", surface: "acp-v1",
-  permission: "read-only", prompt: "Review this diff without editing. Report findings with file and line.",
+  from: me.paneId, key, agent: "agy",
+  prompt: "Review this diff without editing. Report findings with file and line.",
 })
 const next = await client.tasks.wait(worker.id, { waitMs: 60000 })
 console.log(next.id, next.state, next.waiting, next.report?.outcome)
@@ -52,4 +51,4 @@ if (result.state === "finished") console.log(result.code, result.truncated)
 
 Recover a handle with `pc.jobs.get(jobId)`. Use `result()` for a status and terminal tail,
 `status()` for just the status, or `output()` for the text. Read the machines guide before
-using more than one PC. The native client in `@ovis/sdk/core` supports these jobs without FAP.
+using more than one PC. The native client in `@ovis/sdk/core` supports these jobs.

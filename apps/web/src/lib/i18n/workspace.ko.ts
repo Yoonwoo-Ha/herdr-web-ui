@@ -137,4 +137,5 @@ export const WORKSPACE_KO: Record<string, string> = {
   "Start in worktree →": "워크트리에서 시작 →",
   "Open PR #{number} in browser": "브라우저에서 PR #{number} 열기",
   "Open in browser": "브라우저에서 열기",
+  "Directory": "작업 폴더",
 };

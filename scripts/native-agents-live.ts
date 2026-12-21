@@ -137,7 +137,7 @@ async function runPair(pc: Host, { caller, worker }: Pair, root: string, reuseAg
     const rows = (await pc.tasks.list({ signal })).filter(row => row.from === identity.pane);
     const next = rows[0];
     if (rows.length > 1 || (task && next?.id !== task.id)
-      || (next && (next.agent !== worker || next.backend || (selected && next.to !== selected.pane_id)
+      || (next && (next.agent !== worker || "backend" in next || (selected && next.to !== selected.pane_id)
         || (next.workspaceId && next.workspaceId !== identity.workspace)))) {
       return fail("wrong_worker");
     }

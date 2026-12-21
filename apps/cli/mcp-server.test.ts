@@ -71,7 +71,7 @@ describe("MCP security primitives & arg validation", () => {
     expect(() => parseMcpArgs(["--stdio", "--http", "--port", "0", "--token-env", "MCP_TOKEN"], { MCP_TOKEN: "ok" })).toThrow(/at most one/);
 
     const ok = parseMcpArgs(
-      ["--http", "--port", "0", "--token-env", "MCP_TOKEN", "--read-only", "--only", "agents.*,terminals.read"],
+      ["--http", "--port", "0", "--token-env", "MCP_TOKEN", "--read-only", "--only", "sessions.*,terminals.read"],
       { MCP_TOKEN: "secret-token", OVIS_URL: "http://127.0.0.1:4190" },
     );
     expect(ok.mode).toBe("http");
@@ -79,7 +79,7 @@ describe("MCP security primitives & arg validation", () => {
     expect(ok.port).toBe(0);
     expect(ok.httpToken).toBe("secret-token");
     expect(ok.connection.url).toBe("http://127.0.0.1:4190");
-    expect(ok.filter).toEqual({ readOnly: true, only: ["agents.*", "terminals.read"] });
+    expect(ok.filter).toEqual({ readOnly: true, only: ["sessions.*", "terminals.read"] });
   });
 
   it("takes --flag=value as well as --flag value, and names the first unknown word or misused flag", () => {
@@ -142,18 +142,14 @@ describe("MCP security primitives & arg validation", () => {
     expect(clientCreated).toBe(false);
     expect(stderr).toContain("missing_argument");
 
-    // --read-only passes fapMode: "read" to createClient.
-    let seenClientOpts: OvisClientHttpOptions | undefined;
     async function* emptyStdin(): AsyncGenerator<string> {}
     const roExit = await runMcpCommand(["--stdio", "--read-only"], {
       stdin: emptyStdin(),
-      createClient: (opts) => {
-        seenClientOpts = opts;
+      createClient: () => {
         return makeFakeClient(() => Response.json({}));
       },
     });
     expect(roExit).toBe(0);
-    expect(seenClientOpts?.fapMode).toBe("read");
   });
 
   it("asks the command's own Ovis only where neither --url nor OVIS_URL names a host", async () => {
@@ -217,32 +213,18 @@ describe("MCP JSON-RPC 2.0 handler & surface filtering", () => {
     expect(createMcpHandler({ client, only: ["jobs.start", "jobs.read"], readOnly: true }).tools).toEqual([]);
   });
 
-  it("keeps each background task write behind an exact MCP grant at discovery and call time", async () => {
+  it("rejects remote task access even through an exact tool grant", async () => {
     const calls: string[] = [];
     await using client = makeFakeClient(url => {
       calls.push(new URL(url).pathname);
-      return Response.json({ id: "task", backend: "fap" });
+      return Response.json({ tasks: [] });
     });
-    const start = { from: "A", key: "run", agent: "codex", prompt: "review", surface: "exec", permission: "read-only" };
-    const stop = { id: "task", by: "A" };
-    for (const [name, input] of [["tasks.background", start], ["tasks.interrupt", stop], ["tasks.release", stop]] as const) {
-      const call = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: input } };
-      for (const options of [{ only: ["tasks.*"] }, { only: ["*"] }, { only: [name], readOnly: true }, { only: [name], exclude: ["tasks.*"] }]) {
-        const handler = createMcpHandler({ client, ...options });
-        expect(handler.tools.map(tool => tool.name)).not.toContain(name);
-        expect(await handler.handleMessage(call)).toMatchObject({ result: { isError: true } });
-      }
-      const handler = createMcpHandler({ client, only: [name] });
-      expect(handler.tools.map(tool => tool.name)).toEqual([name]);
-      await handler.handleMessage(call);
-    }
-    const native = createMcpHandler({ client, only: ["tasks.start", "tasks.cancel"] });
-    for (const [name, input] of [["tasks.start", start], ["tasks.cancel", stop]] as const) {
-      expect(await native.handleMessage({
-        jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: { ...input, backend: "fap" } },
-      })).toMatchObject({ result: { isError: true } });
-    }
-    expect(calls).toEqual(["/api/native-tasks/background", "/api/native-tasks/cancel", "/api/native-tasks/release"]);
+    const wildcard = createMcpHandler({ client, only: ["tasks.*"] });
+    const exact = createMcpHandler({ client, only: ["tasks.list"] });
+    const call = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "tasks.list", arguments: { machineId: "mac" } } };
+    expect(await wildcard.handleMessage(call)).toMatchObject({ result: { isError: true } });
+    expect(await exact.handleMessage(call)).toMatchObject({ result: { isError: true } });
+    expect(calls).toEqual([]);
   });
 
   it("handles initialize, notifications/initialized, ping, tools/list, and tools/call", async () => {
@@ -279,7 +261,7 @@ describe("MCP JSON-RPC 2.0 handler & surface filtering", () => {
     const list = (await handler.handleMessage({ jsonrpc: "2.0", id: 2, method: "tools/list" })) as JsonRpcSuccessResponse;
     const listedTools = (list.result as { tools: Array<{ name: string; description: string; inputSchema: unknown }> }).tools;
     expect(listedTools.map((t) => t.name)).toEqual(OVIS_SDK_SURFACE.map((e) => e.name)
-      .filter(name => !["sessions.prompt", "sessions.answer", "machines.exec", "sessions.spawn", "tasks.assign", "tasks.artifact", "tasks.background", "tasks.interrupt", "tasks.release"].includes(name) && !name.startsWith("jobs.")));
+      .filter(name => !["sessions.prompt", "sessions.answer", "machines.exec", "sessions.spawn", "tasks.assign", "tasks.artifact"].includes(name) && !name.startsWith("jobs.")));
     for (const present of HOST_FILE_TOOLS) {
       expect(listedTools.some((t) => t.name === present)).toBe(true);
     }
@@ -316,7 +298,7 @@ describe("MCP JSON-RPC 2.0 handler & surface filtering", () => {
     await client.close();
   });
 
-  it("exposes native session tools separately from FAP and filters them before dispatch", async () => {
+  it("exposes native session tools and filters them before dispatch", async () => {
     const requests: unknown[] = [];
     const changed = { via: "codex", current: { model: "m1", effort: "high" }, models: [], efforts: [], applied: true };
     await using client = makeFakeClient((url, init) => {
@@ -424,12 +406,12 @@ describe("MCP JSON-RPC 2.0 handler & surface filtering", () => {
     expect(hostCalls).toBe(0);
 
     const filteredEntries = filterSurfaceEntries({
-      only: ["agents.*", "terminals.read"],
-      exclude: ["agents.close", "agents.send"],
+      only: ["sessions.*", "terminals.read"],
+      exclude: ["sessions.read", "sessions.send"],
     });
-    expect(filteredEntries.some((e) => e.name === "agents.list")).toBe(true);
+    expect(filteredEntries.some((e) => e.name === "sessions.list")).toBe(true);
     expect(filteredEntries.some((e) => e.name === "terminals.read")).toBe(true);
-    expect(filteredEntries.some((e) => e.name === "agents.close")).toBe(false);
+    expect(filteredEntries.some((e) => e.name === "sessions.read")).toBe(false);
     expect(filteredEntries.some((e) => e.name === "terminals.send")).toBe(false);
     expect(filteredEntries.some((e) => e.name === "machines.list")).toBe(false);
 

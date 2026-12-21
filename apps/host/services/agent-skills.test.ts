@@ -87,7 +87,7 @@ describe("installAgentSkills", () => {
     const files = copies(installed).filter(copy => copy.name === "ovis-workspace");
     expect(files).toHaveLength(3);
     const expected = renderAgentSkill("ovis-workspace", places.version);
-    const previous = expected.replaceAll("tasks.background", "old-action");
+    const previous = expected.replaceAll("tasks.start", "old-action");
     expect(previous).not.toBe(expected);
     const previousHash = createHash("sha256").update(previous).digest("hex");
     for (const { path } of files) {

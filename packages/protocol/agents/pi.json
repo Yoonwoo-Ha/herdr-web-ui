@@ -30,7 +30,7 @@
         "max_chars": 20000,
         "box": "agent"
       },
-      "note": "pi 1.x has no permission modes: it runs every tool unasked, and Ovis's hook holds only shell commands. With neither a pin nor a mode a hook tells, it is no agent's child (FAP open decision 4): a person's TUI only, its transcript read for its pane.",
+      "note": "pi 1.x has no permission modes: it runs every tool unasked, and Ovis's hook holds only shell commands. With neither a pin nor a mode a hook tells, it is no agent's child: a person's TUI only, its transcript read for its pane.",
       "tested": {
         "agent": {
           "from": "1.4.0",

@@ -307,7 +307,7 @@ describe("ovis sdk CLI", () => {
     expect(JSON.parse(captured.body)).toEqual({ pane_id: "w1:p1", text: "ls -la" });
   });
 
-  it("exposes native task and machine commands with typed flags and no FAP connection", async () => {
+  it("exposes native task and machine commands with typed flags", async () => {
     const calls: { path: string; input?: unknown }[] = [];
     const createClient = makeFakeFetchClient((url, init) => {
       const path = new URL(url).pathname + new URL(url).search;
@@ -325,29 +325,6 @@ describe("ovis sdk CLI", () => {
       { path: "/api/native-tasks/assign", input: { ...assign, target: "current" } },
       { path: "/api/native-tasks?id=x&wait_ms=1200" },
       { path: "/api/machines/builder/commands/exec", input: { cwd: "/app", argv: ["git", "status"] } },
-    ]);
-  });
-
-  it("requires the background command, surface and permission and routes FAP interrupts separately", async () => {
-    const calls: { path: string; body: unknown }[] = [];
-    const createClient = makeFakeFetchClient((url, init) => {
-      calls.push({ path: new URL(url).pathname, body: JSON.parse(typeof init?.body === "string" ? init.body : "") });
-      return Response.json({ id: "task", backend: "fap", state: "opening" });
-    });
-    const parentId = crypto.randomUUID();
-    const input = { from: "w:p", agent: "agy-acp", key: "review", prompt: "check", parentId };
-    const flags = ["--input", JSON.stringify(input), "--surface", "acp-v1", "--permission", "read-only"];
-    expect((await runCaptured(["call", "tasks.background", "--input", JSON.stringify(input)], { createClient })).code).not.toBe(0);
-    expect((await runCaptured(["call", "tasks.background", ...flags, "--read-only"], { createClient })).code).not.toBe(0);
-    expect((await runCaptured(["call", "tasks.start", ...flags], { createClient })).code).not.toBe(0);
-    expect((await runCaptured(["call", "tasks.background", ...flags], { createClient })).code).toBe(0);
-    expect((await runCaptured(["call", "tasks.interrupt", "--id", "task", "--by", "w:p"], { createClient })).code).toBe(0);
-    expect((await runCaptured(["call", "tasks.release", "--id", "task", "--by", "w:p", "--read-only"], { createClient })).code).not.toBe(0);
-    expect((await runCaptured(["call", "tasks.release", "--id", "task", "--by", "w:p"], { createClient })).code).toBe(0);
-    expect(calls).toEqual([
-      { path: "/api/native-tasks/background", body: { ...input, backend: "fap", surface: "acp-v1", permission: "read-only" } },
-      { path: "/api/native-tasks/cancel", body: { id: "task", by: "w:p", backend: "fap" } },
-      { path: "/api/native-tasks/release", body: { id: "task", by: "w:p", backend: "fap" } },
     ]);
   });
 
@@ -421,17 +398,15 @@ describe("ovis sdk CLI", () => {
     expect((JSON.parse(badInt.stderr) as { error: { kind: string } }).error.kind).toBe("usage");
   });
 
-  it("enforces --read-only (passing fapMode: read) without calling the host and still closes client", async () => {
+  it("enforces --read-only without calling the host and still closes client", async () => {
     let fetched = 0;
     let closed = 0;
-    let seenOpts: OvisClientHttpOptions | undefined;
     const createClient = makeFakeFetchClient(
       () => {
         fetched++;
         return Response.json({ ok: true });
       },
       () => { closed++; },
-      (opts) => { seenOpts = opts; },
     );
 
     const blocked = await runCaptured(
@@ -441,7 +416,6 @@ describe("ovis sdk CLI", () => {
     expect(blocked.code).toBe(1);
     expect(fetched).toBe(0);
     expect(closed).toBe(1);
-    expect(seenOpts?.fapMode).toBe("read");
     const err = JSON.parse(blocked.stderr) as { error: { kind: string; code: string } };
     expect(err.error.kind).toBe("forbidden");
     expect(err.error.code).toBe("read_only");

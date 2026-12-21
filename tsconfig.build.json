@@ -29,12 +29,6 @@
       "path": "./packages/hc/tsconfig.bun.json"
     },
     {
-      "path": "./packages/fap-link/tsconfig.web.json"
-    },
-    {
-      "path": "./packages/fap-link/tsconfig.bun.json"
-    },
-    {
       "path": "./packages/sdk/tsconfig.web.json"
     },
     {

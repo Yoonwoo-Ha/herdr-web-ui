@@ -11,7 +11,7 @@ export type { MachineExecRequest, MachineExecResult } from "../protocol/machine-
 export type { JobHandle, JobsApi } from "./jobs.ts";
 export type { JobStart, JobResult, JobState, JobStatus } from "../protocol/machine-jobs.ts";
 export type { TasksApi } from "./native-tasks.ts";
-export { taskNeedsAttention, type BackgroundTaskStart, type NativeTask, type NativeTaskState, type TaskAgent, type TaskAssign, type TaskReport, type TaskStart, type WorkerArtifact } from "../protocol/native-task.ts";
+export { taskNeedsAttention, type NativeTask, type NativeTaskState, type TaskAgent, type TaskAssign, type TaskReport, type TaskStart, type WorkerArtifact } from "../protocol/native-task.ts";
 export type {
   LiveSession, ModelChangeOptions, SessionHandle, SessionReadOptions, SelfOptions, SpawnSessionOptions, SpawnedSession, SessionSendOptions, SessionsApi,
   CancelDelegationOptions, DelegateOptions, Delegation, DelegationState, DelegationsOptions,
@@ -23,7 +23,6 @@ export type {
 export {
   OvisError,
   assertKnownKeys,
-  fromFapError,
   fromHttpError,
   isOvisError,
   toOvisError,
@@ -53,59 +52,6 @@ export {
   type OvisWebSocketConstructor,
   type OvisWebSocketLike,
 } from "./transport.ts";
-
-// Re-export FAP client & support
-export {
-  FAP_WIRE,
-  fapSocketPath,
-  type FapLinkMode,
-  type FapAnySocketPath,
-  type FapOperateSocketPath,
-  type FapReadSocketPath,
-  LinkUnavailableError,
-  StreamEndedError,
-  createFapLink,
-  createFapSupport,
-  type CreateFapLinkOptions,
-  type FapLink,
-  type FapLinkOptions,
-  type FapSocketOpen,
-  type FapSupport,
-  type FapSupportConnectOptions,
-  type LinkUnavailable,
-} from "./fap-client.ts";
-
-// Re-export domain APIs & types
-export {
-  createAgentsApi,
-  type AgentsApi,
-  type CancelEntityKind,
-  type CreateThreadOptions,
-  type FapCallOptions,
-  type ListHarnessesOptions,
-  type ListModelsOptions,
-  type ListThreadsOptions,
-  type PermissionPreset,
-  type ReasoningLevel,
-  type ReasoningScope,
-  type SessionsOptions,
-  type ThreadAnswerRequestOptions,
-  type ThreadCloseOptions,
-  type ThreadConfigValue,
-  type ThreadHandle,
-  type ThreadInterruptOptions,
-  type ThreadReadOptions,
-  type ThreadReadView,
-  type ThreadRenameOptions,
-  type ThreadRetractOptions,
-  type ThreadScopeOptions,
-  type ThreadSendDelivery,
-  type ThreadSendOptions,
-  type ThreadSetModelOptions,
-  type ThreadSetReasoningOptions,
-  type ThreadState,
-  type ThreadSubscribeOptions,
-} from "./agents.ts";
 
 export {
   createTerminalsApi,
@@ -211,27 +157,6 @@ export {
   type SurfaceCategory,
 } from "./surface.ts";
 
-// Re-export key FAP & protocol types for convenience
-export type {
-  AccessCeiling,
-  Cursor,
-  Delivered,
-  EntityLine,
-  ErrorCode as FapErrorCode,
-  EventVocabulary,
-  FapError,
-  Hello as FapHello,
-  Json,
-  JsonObject,
-  Link,
-  PresetCeiling,
-  Result as FapResult,
-  StopSignal,
-  SubscribeParams,
-  ThreadEvent,
-  UsageLine,
-} from "../fap-link/link.ts";
-export type { FapSocketPath, SocketHello } from "../fap-link/socket.ts";
 export type { BrowserPanel, BrowserPanelDisplay, BrowserPanelOwner, BrowserRefusal } from "../protocol/browser-panel.ts";
 export type { ActionResult, AgentAction, BrowserControl, ControlAction, ControlCdp, ControlFrame, ControlStarted, ControlState, PageElement, PageRead, PersonInput } from "../protocol/browser-control.ts";
 export type { ConversationSearchResponse } from "../protocol/conversation-search.ts";
@@ -254,6 +179,3 @@ export type { SessionTarget } from "../protocol/live-session.ts";
 export { OvisChannel, type OvisChannelHandlers, type OvisFrameHandler } from "./channel.ts";
 export { keepEventSource, type OvisEventSourceHandlers, STREAM_REOPEN_MS, STREAM_REOPEN_MAX_MS } from "./event-source.ts";
 export type { PanePromptResponse, PromptAnswer } from "../protocol/pane-prompt.ts";
-
-export { createWorkerPlan, type WorkerDestination, type WorkerProgress, type WorkerStep } from "./worker-plan.ts";
-export { chooseWorker, type WorkerChoice } from "./worker-choice.ts";

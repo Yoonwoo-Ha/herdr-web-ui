@@ -190,7 +190,7 @@ export function ModelChoices({ storageKey, agent, choices, current, onPick, onCu
   );
 }
 
-// FAP may send the selected level first. Its position in a list does not indicate its intensity.
+// A provider can list the selected level first, regardless of its intensity.
 const BARS = new Map([
   ["minimal", 1], ["extra-low", 1], ["low", 1], ["medium", 2], ["high", 3],
   ["xhigh", 4], ["max", 4], ["ultra", 4],

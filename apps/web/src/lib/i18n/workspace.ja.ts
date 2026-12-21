@@ -137,4 +137,5 @@ export const WORKSPACE_JA: Record<string, string> = {
   "Start in worktree →": "ワークツリーで開始 →",
   "Open PR #{number} in browser": "ブラウザーで PR #{number} を開く",
   "Open in browser": "ブラウザーで開く",
+  "Directory": "作業フォルダー",
 };

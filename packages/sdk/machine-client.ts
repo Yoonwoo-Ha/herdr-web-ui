@@ -1,9 +1,7 @@
 import { readMachineRoster } from "./roster.ts";
 import type { MachineRoster } from "../protocol/machines.ts";
-import { type AgentsApi, createAgentsApi } from "./agents.ts";
 import { OvisError, assertKnownKeys, toOvisError } from "./errors.ts";
 import { eventScope, type TrackEventStream } from "./events.ts";
-import type { FapLink, FapLinkMode } from "./fap-client.ts";
 import { createNativeClient, type NativeClient } from "./core.ts";
 import { type OvisTransport, assertValidMachineId, requestJson } from "./transport.ts";
 
@@ -41,9 +39,6 @@ export interface FanoutResult<T> {
 }
 
 export interface MachineClient extends NativeClient, AsyncDisposable {
-  readonly id: string;
-  readonly agents: AgentsApi;
-  fapLink(mode?: FapLinkMode): FapLink;
   close(): Promise<void>;
 }
 
@@ -63,26 +58,16 @@ const DEFAULT_FANOUT_CONCURRENCY = 4;
 
 export interface MachineClientFactoryDeps {
   readonly transport: OvisTransport;
-  readonly fapMode?: FapLinkMode;
-  readonly getFapLink: (machineId?: string, mode?: FapLinkMode) => FapLink;
-  readonly closeFapLink: (machineId?: string, mode?: FapLinkMode) => Promise<void>;
   readonly trackEventStream: TrackEventStream;
 }
 
-/** Creates a machine-scoped client view sharing the parent transport and FAP link lifecycle. */
+/** Creates a machine-scoped client view sharing the parent transport and tracking its own streams. */
 export function createMachineClient(id: string, deps: MachineClientFactoryDeps): MachineClient {
   const streams = eventScope(deps.trackEventStream);
-  const native = createNativeClient({ transport: deps.transport }, id, streams.track, deps.fapMode);
-  const scopeId = native.id === "local" ? undefined : native.id;
-  const close = async (): Promise<void> => {
-    await Promise.all([streams.close(), deps.closeFapLink(scopeId)]);
-  };
+  const native = createNativeClient({ transport: deps.transport }, id, streams.track);
+  const close = () => streams.close();
   return {
     ...native,
-    agents: createAgentsApi(() => deps.getFapLink(scopeId)),
-    fapLink(mode?: FapLinkMode): FapLink {
-      return deps.getFapLink(scopeId, mode);
-    },
     close,
     [Symbol.asyncDispose]: close,
   };

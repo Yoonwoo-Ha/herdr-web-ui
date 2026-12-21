@@ -197,13 +197,12 @@ const REMOTE_HC_TIMEOUT_MS = 30_000;
  * (a later change of hc's settings or of HC_SOCKET reaches no other core), and none once `revoked` says so: a run that
  * ended opens nothing again.
  */
-function connectionTo(endpoint: string | null, revoked: () => boolean, connect: (bin: string, env?: Record<string, string | undefined>) => HcTransport = spawnHcConnect, local?: RuntimeAgents["localConnection"]): HcConnection {
+function connectionTo(endpoint: string | null, revoked: () => boolean, connect: (bin: string, env?: Record<string, string | undefined>) => HcTransport = spawnHcConnect): HcConnection {
   const spawn = () => {
     if (revoked()) throw new HcError("closed", "this server no longer serves the core: its line is not opened again");
     return connect(hcBin(), { ...coreStartEnv({ ...(hcEnv() ?? process.env), ...herdrSocketBefore }, terminalEnvironment), ...(endpoint === null ? {} : { HC_SOCKET: endpoint }) });
   };
   const machine = hcMachine();
-  if (!machine && endpoint && local && process.platform !== "win32") return local(spawn, endpoint, revoked);
   return machine === null ? new HcConnection(spawn) : new MachineScopedConnection(spawn, machine.name, machine.id, { timeoutMs: REMOTE_HC_TIMEOUT_MS });
 }
 
@@ -270,7 +269,6 @@ export interface ServedRuntime {
  * called for another machine's terminals.
  */
 export interface RuntimeAgents {
-  localConnection?: (spawn: () => HcTransport, endpoint: string, revoked: () => boolean) => HcConnection;
   adapter: Required<Omit<AdapterOptions, "otherMachine" | "platform" | "processTable" | "terminalEnv" | "codexSession">>;
   codexSession?: (shellHost: string | undefined) => NonNullable<AdapterOptions["codexSession"]>;
   resumeReports: (hc: HcConnection, platform: NodeJS.Platform) => { start(): void; stop(): Promise<void> } | null;
@@ -412,7 +410,7 @@ export async function startRuntime(stateDirGiven: string, agents: RuntimeAgents,
     // saved herdr-core falls back to herdr from; nothing else in this start is
     if (endpoint !== null) heldEndpoint = endpoint.path;
     try {
-      hc = connectionTo(endpoint?.path ?? null, () => revoked, options?.connect, options?.connect ? undefined : agents.localConnection);
+      hc = connectionTo(endpoint?.path ?? null, () => revoked, options?.connect);
       connection = hc;
       const reached_ = hc;
       if (coreRuns) void reading.then((env) => { if (connection === reached_) terminalEnvironment = env; });

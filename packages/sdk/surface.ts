@@ -1,24 +1,12 @@
 import type { z } from "zod";
-import type { BrowserApi } from "./browser.ts";
-import type { Json, JsonObject } from "../fap-link/link.ts";
 import { KEY_HEADER } from "../protocol/browser-control.ts";
 import type { PromptAnswer } from "../protocol/pane-prompt.ts";
 import type { UsageProviderId } from "../protocol/usage.ts";
-import {
-  type AgentsApi,
-  createAgentsApi,
-} from "./agents.ts";
 import { OvisError } from "./errors.ts";
-import type { FapLink, FapLinkMode } from "./fap-client.ts";
-import { type FilesApi, encodeBase64 } from "./files.ts";
+import { encodeBase64 } from "./files.ts";
 import type { MachineClient, MachinesApi } from "./machine-client.ts";
 import type { NativeClient } from "./core.ts";
-import type { TasksApi } from "./native-tasks.ts";
-import type { SessionsApi } from "./sessions.ts";
-import type { TerminalsApi } from "./terminals.ts";
 import type { OvisTransport } from "./transport.ts";
-import type { UsageApi } from "./usage.ts";
-import type { WorkspacesApi } from "./workspaces.ts";
 import {
   OVIS_SDK_SURFACE,
   getSurfaceSchema,
@@ -47,21 +35,11 @@ export interface InvokeSurfaceOptions {
 }
 
 /** Structural client interface accepted by `invokeSurface` (satisfied by `OvisClient`). */
-export interface OvisSurfaceClient {
+export interface OvisSurfaceClient extends Pick<NativeClient,
+  "sessions" | "exec" | "tasks" | "jobs" | "terminals" | "workspaces" | "files" | "usage" | "browser"> {
   readonly transport?: OvisTransport;
-  fapLink?(machineId?: string, mode?: FapLinkMode): FapLink;
   readonly machines: MachinesApi;
   machine(id: string): MachineClient;
-  readonly sessions: SessionsApi;
-  readonly exec: NativeClient["exec"];
-  readonly tasks: TasksApi;
-  readonly jobs: NativeClient["jobs"];
-  readonly agents: AgentsApi;
-  readonly terminals: TerminalsApi;
-  readonly workspaces: WorkspacesApi;
-  readonly files: FilesApi;
-  readonly usage: UsageApi;
-  readonly browser: BrowserApi;
 }
 
 const SURFACE_BY_NAME: ReadonlyMap<string, OvisSurfaceEntry> = new Map(
@@ -101,7 +79,7 @@ export interface SurfaceFilter {
   readonly exclude?: readonly string[];
 }
 
-/** Matches a tool entry against an exact name (`agents.list`), domain wildcard (`agents.*`), or category (`agents`). */
+/** Matches a tool entry against an exact name (`sessions.list`), domain wildcard (`sessions.*`), or category (`sessions`). */
 export function matchesToolPattern(entry: OvisSurfaceEntry, rawPattern: string): boolean {
   const pattern = rawPattern.trim();
   if (pattern.length === 0) return false;
@@ -336,22 +314,7 @@ export async function invokeSurface(
   const machineId = Object.hasOwn(entry.inputSchema.properties, "machineId") && "machineId" in args && Object.hasOwn(args, "machineId")
     ? args.machineId
     : undefined;
-  const scopeId = machineId !== undefined && machineId !== "local" ? machineId : undefined;
-  const target = scopeId !== undefined ? client.machine(scopeId) : client;
-  // A read-only call goes over a read-mode agent link the host restricts; a client that cannot open one is refused,
-  // never served over its ordinary operate link.
-  const agentsTarget = (): AgentsApi => {
-    if (options?.readOnly !== true) return target.agents;
-    if (typeof client.fapLink !== "function") {
-      throw new OvisError({
-        kind: "unsupported",
-        code: "read_link_required",
-        message: "Read-only agent calls need a client that can open a read-mode agent link.",
-      });
-    }
-    return createAgentsApi(() => client.fapLink!(scopeId, "read"));
-  };
-
+  const target = machineId !== undefined && machineId !== "local" ? client.machine(machineId) : client;
   switch (toolName) {
     // machines.*
     case "machines.exec":
@@ -395,7 +358,6 @@ export async function invokeSurface(
       return target.jobs.get(args.id).cancel({ signal });
 
     case "tasks.start":
-    case "tasks.background":
     case "tasks.assign": {
       const task = {
         from: args.from,
@@ -404,24 +366,11 @@ export async function invokeSurface(
         parentId: args.parentId,
         signal,
       };
-      if (toolName === "tasks.background") {
-        return target.tasks.start({
-          ...task,
-          agent: args.agent,
-          backend: "fap",
-          surface: args.surface,
-          permission: args.permission,
-          label: args.label,
-          model: args.model,
-        });
-      }
       if (toolName === "tasks.start") {
         return target.tasks.start({ ...task, agent: args.agent, label: args.label });
       }
-      const borrow = args.borrow;
       return target.tasks.assign({
         ...task,
-        ...(borrow !== undefined ? { borrow } : {}),
         agent: args.agent,
         to: args.to,
         target: args.target,
@@ -434,14 +383,10 @@ export async function invokeSurface(
     case "tasks.wait":
       return target.tasks.wait(args.id, { waitMs: args.waitMs, signal });
     case "tasks.cancel":
-    case "tasks.interrupt":
       return target.tasks.cancel(args.id, {
         by: args.by,
-        ...(toolName === "tasks.interrupt" && { backend: "fap" as const }),
         signal,
       });
-    case "tasks.release":
-      return target.tasks.release(args.id, { by: args.by, signal });
     case "tasks.artifact":
       return target.tasks.artifact(args.id, args.path, { signal });
     case "tasks.report":
@@ -537,174 +482,6 @@ export async function invokeSurface(
         storeKey: args.storeKey,
       });
     }
-
-    // agents.*
-    case "agents.harnesses":
-      return agentsTarget().harnesses({
-        account: args.account,
-        harness: args.harness,
-        refresh: args.refresh,
-        signal,
-      });
-    case "agents.models":
-      return agentsTarget().models({
-        harness: args.harness,
-        refresh: args.refresh,
-        signal,
-      });
-    case "agents.list":
-      return agentsTarget().list({
-        all_scope: args.all_scope,
-        state: args.state,
-        signal,
-      });
-    case "agents.create": {
-      const created = await target.agents.create({
-        harness: args.harness,
-        prompt: args.prompt,
-        // ANY_OBJECT intentionally checks only object-ness; the FAP API types these wire values as JSON.
-        content: args.content as JsonObject[] | undefined,
-        name: args.name,
-        alias: args.alias,
-        cwd: args.cwd,
-        model: args.model,
-        idempotency_key: args.idempotency_key,
-        fork_from: args.fork_from,
-        surface: args.surface,
-        reasoning: args.reasoning,
-        permission_preset: args.permission_preset,
-        skills: args.skills,
-        add_dirs: args.add_dirs,
-        extra_args: args.extra_args,
-        handover: args.handover as Json | undefined,
-        memory: args.memory as Json | undefined,
-        parent: args.parent as Json | undefined,
-        origin: args.origin as JsonObject | undefined,
-        json_schema: args.json_schema as JsonObject | undefined,
-        writes: args.writes,
-        checks: args.checks as JsonObject[] | undefined,
-        requests: args.requests as Json | undefined,
-        config: args.config as JsonObject | undefined,
-        session: args.session,
-        client: args.client as JsonObject | undefined,
-        mcp_servers: args.mcp_servers as JsonObject[] | undefined,
-        system_prompt: args.system_prompt as Json | undefined,
-        sender: args.sender,
-        signal,
-      });
-      return { threadId: created.thread.id, result: created.result };
-    }
-    case "agents.read":
-      return agentsTarget().get(args.threadId).read({
-        all_scope: args.all_scope,
-        cursor: args.cursor,
-        max_bytes: args.max_bytes,
-        wait_ms: args.wait_ms,
-        limit: args.limit,
-        view: args.view,
-        signal,
-      });
-    case "agents.send":
-      return target.agents.get(args.threadId).send({
-        all_scope: args.all_scope,
-        message: args.message,
-        // ANY_OBJECT intentionally checks only object-ness; the FAP API types these wire values as JSON.
-        content: args.content as JsonObject[] | undefined,
-        delivery: args.delivery,
-        expected_turn_id: args.expected_turn_id,
-        summary: args.summary,
-        sender: args.sender,
-        idempotency_key: args.idempotency_key,
-        mcp_values: args.mcp_values as JsonObject[] | undefined,
-        signal,
-      });
-    case "agents.interrupt":
-      return target.agents.get(args.threadId).interrupt({
-        all_scope: args.all_scope,
-        turn_id: args.turn_id,
-        signal,
-      });
-    case "agents.retract":
-      return target.agents.get(args.threadId).retract({
-        turn_id: args.turn_id,
-        all_scope: args.all_scope,
-        idempotency_key: args.idempotency_key,
-        signal,
-      });
-    case "agents.set_model":
-      return target.agents.get(args.threadId).setModel(args.model, {
-        provider: args.provider,
-        all_scope: args.all_scope,
-        idempotency_key: args.idempotency_key,
-        signal,
-      });
-    case "agents.set_reasoning":
-      return target.agents.get(args.threadId).setReasoning(args.level, {
-        scope: args.scope,
-        all_scope: args.all_scope,
-        idempotency_key: args.idempotency_key,
-        signal,
-      });
-    case "agents.config_get":
-      return target.agents.get(args.threadId).getConfig({
-        all_scope: args.all_scope,
-        signal,
-      });
-    case "agents.config_set":
-      return target.agents.get(args.threadId).setConfig(
-        args.config_id,
-        args.value,
-        {
-          all_scope: args.all_scope,
-          signal,
-        },
-      );
-    case "agents.rename":
-      return target.agents.get(args.threadId).rename({
-        name: args.name,
-        alias: args.alias,
-        all_scope: args.all_scope,
-        idempotency_key: args.idempotency_key,
-        signal,
-      });
-    case "agents.close":
-      return target.agents.get(args.threadId).close({
-        all_scope: args.all_scope,
-        force: args.force,
-        graceful: args.graceful,
-        wait_ms: args.wait_ms,
-        signal,
-      });
-    case "agents.answer_request":
-      return target.agents.get(args.threadId).answerRequest(
-        args.requestId,
-        // This argument is deliberately schema-unknown so the surface JSON Schema stays open-ended.
-        args.answer as Json | undefined,
-        {
-          all_scope: args.all_scope,
-          option_id: args.option_id,
-          comment: args.comment,
-          digest: args.digest,
-          signal,
-        },
-      );
-    case "agents.cancel_entity":
-      return target.agents.get(args.threadId).cancelEntity(
-        args.entityId,
-        args.entity,
-        {
-          all_scope: args.all_scope,
-          signal,
-        },
-      );
-    case "agents.sessions":
-      return target.agents.sessions({
-        harness: args.harness,
-        cwd: args.cwd,
-        cursor: args.cursor,
-        surface: args.surface,
-        signal,
-      });
 
     // terminals.*
     case "terminals.list":

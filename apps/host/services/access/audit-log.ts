@@ -12,7 +12,6 @@
 import { remember } from "../../platform/remember.ts";
 import { readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import type { Json, Link, Result } from "../../../../packages/fap-link/link.ts";
 import type { ClientMessage } from "../../../../packages/protocol/protocol.ts";
 import { errorCode, JsonlFile, writePrivateFile } from "../../platform/jsonl-file.ts";
 import type { Access } from "./access.ts";
@@ -176,7 +175,7 @@ function targetOf(fields: Record<string, unknown>, into: Record<string, string>)
 /** Requests that change nothing but the asking client's own bookkeeping, or only where a pane's view is scrolled to. */
 const QUIET = new Set(["/api/telemetry", "/api/connection-diagnostics", "/api/seen", "/api/devices/joins/seen", "/api/usage/peer", "/api/usage/statusline", "/api/pane/scroll"]);
 /** Reads of a file's or a change's contents, logged like an action. */
-const READS = new Set(["/api/fs/file", "/api/fs/text", "/api/workspace/diff/file", "/api/workspace/git/show", "/ws", "/ws/fap"]);
+const READS = new Set(["/api/fs/file", "/api/fs/text", "/api/workspace/diff/file", "/api/workspace/git/show", "/ws"]);
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const BROWSER_PANEL = /^\/api\/browser-panels\/([^/]+)/;
 
@@ -407,63 +406,3 @@ export function auditConnection<D extends object>(data: D, log: AuditLog, actor:
 
 /** What records the frames of the connection whose data this is (core/socket.ts), if another party opened it. */
 export const connectionAudit = (data: object): FrameRecorder | undefined => connectionRecorders.get(data);
-
-/**
- * The agent link's ops that change nothing: every other op, one added upstream later included, is logged. Whether an op
- * may be retried (fap/ops.ts RETRY) says nothing of this: `thread_config_set` is retried like a read, and turns on a
- * thread's auto-approve or takes off its sandbox.
- */
-const FAP_READS: ReadonlySet<string> = new Set(["thread_list", "thread_read", "thread_config_get", "sessions", "harnesses", "models", "fleet", "devices"]);
-
-/**
- * The values a thread's config option is logged with: the options harnesses offer for sandbox, approval and permission
- * modes and reasoning effort, and on/off words. Any other value may be free text a caller sent (a key, a password), and
- * is "[redacted]".
- */
-const CONFIG_VALUES: ReadonlySet<string> = new Set([
-  "read-only", "workspace-write", "danger-full-access", "untrusted", "on-failure", "on-request", "never",
-  "default", "acceptEdits", "plan", "bypassPermissions", "dontAsk", "auto",
-  "none", "minimal", "low", "medium", "high", "xhigh", "max",
-  "on", "off", "enabled", "disabled", "allow", "deny", "ask",
-]);
-const configValue = (value: unknown): string => typeof value === "boolean" || value === null ? String(value)
-  : typeof value === "string" && CONFIG_VALUES.has(value) ? value : "[redacted]";
-
-/** `link` as an agent-link socket of `actor` uses it: each op that changes something is logged by its op and thread. */
-export function auditedLink(link: Link, log: AuditLog, opener: AuditActor): Link {
-  // one link serves every tool of its client: the tool it was opened under names none of the later calls
-  const actor = withoutTool(opener);
-  const record = (op: string, params: Json, outcome: AuditEntry["outcome"]) => {
-    const target: Record<string, string> = {};
-    if (typeof params === "object" && params !== null && !Array.isArray(params)) {
-      const fields = params as Record<string, unknown>;
-      targetOf(fields, target);
-      const harness = typeof fields["harness"] === "string" ? firstWord(fields["harness"]) : undefined;
-      if (harness !== undefined) target["command"] = harness;
-      // a config change names its setting, and its value only where it is a flag or one of the known options
-      const config = fields["config_id"];
-      if (typeof config === "string" && config !== "") {
-        target["config"] = tokenShaped(config) ? "[redacted]" : printable(config).slice(0, 64);
-        if (Object.hasOwn(fields, "value")) target["value"] = configValue(fields["value"]);
-      }
-    }
-    log.write({ ...actor, what: `fap ${op}`, ...(Object.keys(target).length === 0 ? {} : { target }), outcome });
-  };
-  return {
-    hello: () => link.hello(),
-    subscribe: (params) => link.subscribe(params),
-    close: () => link.close(),
-    async call(op: string, params: Json, limits?: Parameters<Link["call"]>[2]): Promise<Result> {
-      if (FAP_READS.has(op)) return link.call(op, params, limits);
-      let result: Result;
-      try {
-        result = await link.call(op, params, limits);
-      } catch (error) {
-        record(op, params, "failed");
-        throw error;
-      }
-      record(op, params, result.kind === "ok" ? "ok" : "failed");
-      return result;
-    },
-  };
-}

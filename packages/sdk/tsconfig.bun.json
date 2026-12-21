@@ -21,9 +21,6 @@
   },
   "references": [
     {
-      "path": "../fap-link/tsconfig.bun.json"
-    },
-    {
       "path": "../hc/tsconfig.bun.json"
     },
     {

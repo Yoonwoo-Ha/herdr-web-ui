@@ -2,19 +2,17 @@ import { isAgentAtRest } from "../../../packages/protocol/agent-status.ts";
 import { createHash } from "node:crypto";
 import {
   ARTIFACT_LIMIT, ARTIFACT_PATH, type WorkerArtifact, TASK_AGENTS, TASK_ARTIFACT_MAX, TASK_PATH, TASK_REPORT_MAX, TASK_WAIT_MS, WORKER_PATH, type WorkerLaunch, type WorkerOpened,
-  validBackgroundTask, validTaskParent, type TaskAgent, type TaskAssignRequest, type TaskReport, type TaskStart,
+  validTaskParent, type TaskAgent, type TaskAssignRequest, type TaskReport, type TaskStart,
 } from "../../../packages/protocol/native-task.ts";
 import { DELEGATION_ENDED } from "../../../packages/protocol/delegation.ts";
 import type { HerdrPane, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { firstMessageFault, hasNoControlCharacters } from "../../../packages/protocol/launch-rules.ts";
 import { agentOf, DelegationRefused, NativeTaskError, pinTarget } from "../core/index.ts";
 import { agyFirstTask } from "../panes/agy-selection.ts";
-import { borrowedAssignment, canBorrow } from "./borrowed-assignment.ts";
 import { parseAgyTrust } from "../dialogs/agy.ts";
 import { paneRead } from "../herdr/client.ts";
 import { badRequest, isJsonObject, jsonResponse, setRequestRoute } from "../platform/http.ts";
 import { NO_ROUTE, stillDrives, type RouteAnswer, type RouteRequest } from "./route-request.ts";
-import { backgroundAccess, backgroundResult, launchBackground } from "./background-tasks.ts";
 
 const text = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 const only = (body: Record<string, unknown>, keys: string[]) => Object.keys(body).every(key => keys.includes(key));
@@ -28,10 +26,8 @@ function startInput(body: Record<string, unknown>, assign: boolean): TaskStart |
     || !text(from) || !text(key) || key.length > 128 || !taskAgent(agent) || !text(prompt)
     || prompt.length > 19_000 || firstMessageFault(prompt, agent)) return null;
   if (assign) {
-    const borrow = body["borrow"];
-    if (borrow !== undefined && (borrow !== "full-access" || agent === "pi")) return null;
-    if (!only(body, ["from", "key", "agent", "prompt", "to", "target", "parentId", "borrow"]) || !text(to) || !text(target) || to === from) return null;
-    return { from, key, agent, prompt, to, target, parentId, ...(borrow && { borrow }) };
+    if (!only(body, ["from", "key", "agent", "prompt", "to", "target", "parentId"]) || !text(to) || !text(target) || to === from) return null;
+    return { from, key, agent, prompt, to, target, parentId };
   }
   if (!only(body, ["from", "key", "agent", "prompt", "label", "parentId"])
     || (label !== undefined && (!text(label) || label.length > 80 || !hasNoControlCharacters(label)))) return null;
@@ -188,11 +184,6 @@ async function handoff(route: RouteRequest, input: TaskStart | TaskAssignRequest
         return;
       }
       const message = input.prompt + "\n\nOvis task " + id + ". Before finishing, use the ovis-workspace skill to report the result with tasks.report. Include relative paths to any artifacts.";
-      if ("target" in input && input.borrow) {
-        leave();
-        await borrowedAssignment(route, input, id, message, source.terminal_id, source.workspace_id, lifetime);
-        return;
-      }
       const made = delegations.delegate({ pane: parent.pane_id, terminal: source.terminal_id, grant: route.permissions.terminalGrant(false) },
         to, message, id, ["native-task", id], { from: agentOf(current, parent.pane_id), to: target.agent, status: worker.agent_status, taskId: id }, target.pin);
       tasks.attach(id, target.pin.binding, made.delegation, message);
@@ -222,7 +213,7 @@ export async function nativeTaskRoutes(route: RouteRequest): Promise<RouteAnswer
   if (pathname === WORKER_PATH) return openOnPc(route);
   if (pathname !== TASK_PATH && !pathname.startsWith(TASK_PATH + "/")) return NO_ROUTE;
   const action = pathname.slice(TASK_PATH.length);
-  if (!["", "/start", "/assign", "/background", "/cancel", "/release", "/report"].includes(action)) return NO_ROUTE;
+  if (!["", "/start", "/assign", "/cancel", "/report"].includes(action)) return NO_ROUTE;
   setRequestRoute(pathname);
   if (route.readOnly || route.bridgeAuthorized || ctx.peer.kind === "channel" || !stillDrives(route)) return denied();
   const { nativeTasks: tasks, delegations, passiveSnapshot } = ctx.services.core;
@@ -232,13 +223,7 @@ export async function nativeTaskRoutes(route: RouteRequest): Promise<RouteAnswer
       const id = url.searchParams.get("id");
       const ms = Number(url.searchParams.get("wait_ms") ?? "0");
       if (!Number.isSafeInteger(ms) || ms < 0 || ms > TASK_WAIT_MS || (ms && !id)) return badRequest("invalid_query", "Pass a task ID and a wait of at most 60000 ms.");
-      if (id === null && url.searchParams.get("borrow") === "1") return answer({ available: canBorrow(route) });
-      if (id === null) return answer({ tasks: tasks.list().filter(item => item.backend !== "fap" || backgroundAccess(route)) });
-      if (tasks.get(id).backend === "fap") {
-        if (!backgroundAccess(route)) return denied();
-        const result = await backgroundResult(route, id, ms, false);
-        return backgroundAccess(route) ? answer(result) : denied();
-      }
+      if (id === null) return answer({ tasks: tasks.list() });
       if (!ms) return answer(tasks.get(id));
       ctx.timeout(request, Math.ceil(ms / 1000) + 5);
       const task = await tasks.wait(id, AbortSignal.any([request.signal, AbortSignal.timeout(ms)]));
@@ -248,40 +233,21 @@ export async function nativeTaskRoutes(route: RouteRequest): Promise<RouteAnswer
     const body: unknown = await request.json().catch(() => null);
     if (!isJsonObject(body)) return badRequest("invalid_task", "Pass a JSON object.");
     if (!stillDrives(route)) return denied();
-    if (action === "/background") {
-      if (!backgroundAccess(route)) return denied();
-      if (!validBackgroundTask(body)) return badRequest("invalid_task", "Choose a background harness, surface and permission with a source pane, key and prompt.");
-      return answer(tasks.start(route.loginOwner ?? "local", body, id => launchBackground(route, body, id)), 202);
-    }
     if (action === "/start" || action === "/assign") {
       const input = startInput(body, action === "/assign");
       if (!input) return badRequest("invalid_task", action === "/assign" ? "Pass from, agent, key, prompt and a different pane with its verified target."
         : "Pass from, agent, key, prompt and an optional tab label.");
-      if ("target" in input && input.borrow && !canBorrow(route)) return denied();
       return answer(tasks.start(route.loginOwner ?? "local", input, id => handoff(route, input, id)), 202);
     }
     const { id, by } = body;
     if (!text(id) || !text(by)) return badRequest("invalid_task", "Pass id and your own pane as by.");
     const task = tasks.get(id);
-    if (task.backend === "fap") {
-      if ((action !== "/cancel" && action !== "/release") || !only(body, ["id", "by", "backend"]) || body["backend"] !== "fap"
-        || task.from !== by || !backgroundAccess(route)) return denied();
-      if (action === "/release") return answer(tasks.releaseBackground(id));
-      const result = await backgroundResult(route, id, 0, true);
-      return backgroundAccess(route) ? answer(result) : denied();
-    }
-    if (action === "/release") return denied();
     if (action === "/cancel") {
       if (!only(body, ["id", "by"]) || by !== task.from) return denied();
-      if (task.surface === "terminal-borrowed" && !backgroundAccess(route)) return denied();
       const cancelledBeforeSend = tasks.opening(id, { state: "cancelled" });
       if (!cancelledBeforeSend && task.delegationId && delegations.get(task.delegationId)) {
         const cancelled = await delegations.cancel(task.delegationId, by, false);
         tasks.observe([cancelled]);
-      }
-      if (task.surface === "terminal-borrowed") {
-        await tasks.awaitReturn(id);
-        if (!backgroundAccess(route)) return denied();
       }
       return answer(tasks.get(id));
     }

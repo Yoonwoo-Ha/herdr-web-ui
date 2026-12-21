@@ -337,4 +337,5 @@ export const COMPOSER_ZH: Record<string, string> = {
   "Paste as text": "改为粘贴文本",
   "Attached 1 line ({chars} chars) as {name}.": "已将 1 行（{chars} 个字符）作为 {name} 附加。",
   "Approve": "批准",
+  "Reasoning": "推理",
 };

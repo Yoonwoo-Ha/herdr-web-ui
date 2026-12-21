@@ -6,7 +6,7 @@ workspace or pane ID means something only on the PC it was read from: never carr
 never fall back to this PC when the other one does not answer. `not_found` from `machines.list` means this
 Ovis does not manage PCs: they are managed on the server it connects through. Tell the person and stop.
 
-Task launches, including `tasks.background`, and delegation writes require a direct connection.
+Task launches and delegation writes require a direct connection.
 When the person asks to coordinate reviewers across two PCs, keep the local review here.
 Use `sessions.spawn` on the other PC for a visible worker. For a tracked task there, the
 coordinator must run in a pane on that PC and use that PC's own Ovis host. Keep its report

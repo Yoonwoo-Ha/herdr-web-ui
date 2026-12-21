@@ -11,7 +11,7 @@ import { PaneWatch, type PaneWatchOptions } from "../terminal/watch.ts";
 import type { TelemetryIngress, TelemetrySurface } from "../../../packages/protocol/telemetry.ts";
 import type { Machine, MachineEvent } from "../../../packages/protocol/machines.ts";
 
-/** Whoever owns a socket in the core's place: it is handed the socket, each message and the close. Another PC's relay is one; an agent link session (services/fap) is another. */
+/** Whoever owns a socket in the core's place: it is handed the socket, each message and the close. Another PC's relay is one. */
 export interface SocketOwner {
   bind(client: ReturnType<typeof relayClient>): void;
   message(raw: string | Buffer): void;

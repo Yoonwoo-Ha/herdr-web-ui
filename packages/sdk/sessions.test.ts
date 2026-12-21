@@ -55,80 +55,42 @@ function httpHost(...answers: Response[]) {
   return { calls, transport };
 }
 
-describe("tracked background tasks", () => {
+describe("native tasks", () => {
   const native = { from: "A", key: "first", agent: "codex", prompt: "Review the diff" } as const;
   const parentId = "12345678-1111-4aaa-80a0-000000000123";
-  const background = { ...native, backend: "fap", agent: "agy-acp", surface: "acp-v1", permission: "read-only", model: "gemini-4-neon-high", parentId } as const;
-  const result = { id: "task", state: "opening", backend: "fap", agent: background.agent, from: native.from, createdAt: 1, updatedAt: 1 } as const;
 
-  it("sends explicit FAP starts by HTTP and preserves native endpoints and task grouping", async () => {
-    const { calls, transport } = httpHost(Response.json(result), Response.json(result), ...Array.from({ length: 3 }, () => Response.json({ id: "native" })));
+  it("preserves native endpoints and task grouping", async () => {
+    const { calls, transport } = httpHost(...Array.from({ length: 3 }, () => Response.json({ id: "native" })));
     const pc = createNativeClient({ transport });
-    const { id } = await pc.tasks.start({ ...background, signal: new AbortController().signal });
-    await pc.tasks.cancel(id, { by: "A", backend: "fap" });
     await pc.tasks.start({ ...native, backend: "native", parentId });
     const target = { machineId: "local", paneId: "B", binding: "selection" };
     await pc.tasks.assign({ ...native, to: "B", target, parentId });
     await pc.tasks.cancel("native", { by: "A" });
     expect(calls).toEqual([
-      { path: "/api/native-tasks/background", body: background, method: "POST" },
-      { path: "/api/native-tasks/cancel", body: { id, by: "A", backend: "fap" }, method: "POST" },
       { path: "/api/native-tasks/start", body: { ...native, parentId }, method: "POST" },
       { path: "/api/native-tasks/assign", body: { ...native, parentId, to: "B", target: "selection" }, method: "POST" },
       { path: "/api/native-tasks/cancel", body: { id: "native", by: "A" }, method: "POST" },
     ]);
   });
 
-  it("cannot broaden a read link into a background write through the task API", async () => {
-    const { calls, transport } = httpHost(Response.json(result));
-    await using sdk = createOvisClient({ transport, fapMode: "read" });
-    for (const pc of [sdk, sdk.machine("local"), sdk.machines.get("local")]) {
-      await expect(pc.tasks.start(background)).rejects.toMatchObject({ code: "read_only" });
-      await expect(pc.tasks.cancel("id", { by: "A", backend: "fap" })).rejects.toMatchObject({ code: "read_only" });
-      await expect(pc.tasks.release("id", { by: "A" })).rejects.toMatchObject({ code: "read_only" });
-    }
-    await expect(sdk.tasks.read("task")).resolves.toEqual(result);
-    expect(calls.map(call => call.method)).toEqual(["GET"]);
-  });
-
-  it("fails closed for a missing FAP route, an invalid backend or a remote machine", async () => {
-    const { calls, transport } = httpHost(Response.json({ error: { code: "not_found" } }, { status: 404 }));
+  it("refuses indirect task access and unknown launch options before calling the host", async () => {
+    const { calls, transport } = httpHost();
     await using sdk = createOvisClient({ transport });
     const remote = sdk.machine("away");
-    await expect(remote.tasks.start(background)).rejects.toMatchObject({ code: "task_remote_unsupported" });
-    await expect(remote.tasks.cancel("id", { by: "A", backend: "fap" })).rejects.toMatchObject({ code: "task_remote_unsupported" });
-    await expect(remote.tasks.release("id", { by: "A" })).rejects.toMatchObject({ code: "task_remote_unsupported" });
+    const target = { machineId: "local", paneId: "B", binding: "selected" };
+    const assign = { ...native, to: "B", target };
+    for (const request of [
+      () => remote.tasks.start(native), () => remote.tasks.assign(assign), () => remote.tasks.list(),
+      () => remote.tasks.read("id"), () => remote.tasks.wait("id"), () => remote.tasks.cancel("id", { by: "A" }),
+      () => remote.tasks.report("id", { by: "B", outcome: "completed", summary: "ok" }),
+    ]) await expect(request()).rejects.toMatchObject({ code: "task_remote_unsupported" });
     for (const invalid of [
       { ...native, backend: "unknown" }, { ...native, parentId: "unverified" },
-      { ...background, surface: "" }, { ...background, permission: undefined }, { ...background, permission: "unspecified" },
-      { ...background, parentId: "bad" }, { ...background, model: "--help" }, { ...background, extra_args: [] },
-    ]) {
-      await expect(sdk.tasks.start(invalid as never)).rejects.toMatchObject({ kind: "usage" });
-    }
-    await expect(sdk.tasks.start(background)).rejects.toMatchObject({ kind: "not_found" });
-    expect(calls.map(call => call.path)).toEqual(["/api/native-tasks/background"]);
-  });
-
-  it("releases an unknown FAP task through one local request and never interrupts its worker", async () => {
-    const released = { ...result, state: "released" } as const;
-    const { calls, transport } = httpHost(Response.json(released));
-    await using sdk = createOvisClient({ transport, fapMode: "operate" });
-    await expect(sdk.tasks.release("task", { by: "" })).rejects.toMatchObject({ kind: "usage" });
-    await expect(sdk.tasks.release("task", { by: "A", backend: "native" } as never)).rejects.toMatchObject({ kind: "usage" });
-    await expect(sdk.tasks.release("task", { by: "A" })).resolves.toEqual(released);
-    expect(calls).toEqual([{ path: "/api/native-tasks/release", body: { id: "task", by: "A", backend: "fap" }, method: "POST" }]);
-  });
-
-  it("distinguishes a pending task from a lost interrupt without retrying either write", async () => {
-    const { calls, transport } = httpHost(
-      Response.json({ error: { code: "task_unconfirmed" } }, { status: 409 }),
-      Response.json({ error: { code: "fap_delivery_unknown" } }, { status: 502 }),
-    );
-    const { tasks } = createNativeClient({ transport });
-    const interrupt = () => tasks.cancel("task", { backend: "fap", by: "A" });
-    await expect(interrupt()).rejects.toMatchObject({ kind: "conflict", code: "task_unconfirmed" });
-    await expect(interrupt()).rejects.toMatchObject({ kind: "outcome_unknown", code: "fap_delivery_unknown" });
-    expect(calls).toHaveLength(2);
+      { ...native, surface: "default" }, { ...native, permission: "read-only" },
+    ]) await expect(sdk.tasks.start(invalid as never)).rejects.toMatchObject({ kind: "usage" });
+    await expect(sdk.tasks.assign({ ...assign, borrow: "full-access" } as never)).rejects.toMatchObject({ kind: "usage" });
+    await expect(sdk.tasks.assign({ ...assign, target: { ...target, machineId: "away" } })).rejects.toMatchObject({ code: "pending_target_changed" });
+    expect(calls).toEqual([]);
   });
 });
 

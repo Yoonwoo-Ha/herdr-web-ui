@@ -46,4 +46,5 @@ export const BROWSER_JA: Record<string, string> = {
   "The agent's page. Click, scroll or type here to take it over.": "エージェントのページです。ここでクリック、スクロール、入力すると引き継ぎます。",
   "The agent's browser on {pc}, with a profile of its own: not this browser's cookies or sign-ins": "{pc} のエージェント用ブラウザ。専用のプロファイルを使い、このブラウザの Cookie やログイン情報は使いません",
   "The agent's browser on {pc} shows this site while an agent drives it.": "このサイトは、エージェントが操作している間 {pc} のエージェント用ブラウザが表示します。",
+  "Starting the agent's browser…": "エージェントのブラウザを起動中…",
 };
