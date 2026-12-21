@@ -1,13 +1,12 @@
 import { randomBytes } from "node:crypto";
-import type { AccountRowSource } from "../../account/account-devices.ts";
-import type { PcAccountState } from "../../account/pc-binding.ts";
 import type { AddRecord } from "../../../../packages/crypto/account-records.ts";
 import { inferDeviceKind, type DeviceKind } from "../../../../packages/protocol/access.ts";
-import type { AccountPairingTurnedAway, DeviceRole } from "../../../../packages/protocol/protocol.ts";
+import type { DeviceRole } from "../../../../packages/protocol/protocol.ts";
 import { hash } from "./device-matching.ts";
 import { CODE_TTL_MS, PAIRING_LINK_MS } from "./device-pairing.ts";
-import { isRelayPublicKey, type StoredDevice } from "./device-registry.ts";
-import type { DeviceMatch, DeviceStoreState, PairingFailurePath, ProvisionalRow, WaitingRows } from "./devices.ts";
+import { isRelayPublicKey, keepsPairingOnUnlist, pairedHere, type StoredDevice } from "./device-registry.ts";
+import type { DeviceStoreCore } from "./device-store-core.ts";
+import type { DeviceMatch, DeviceStoreState, ProvisionalRow, WaitingRows } from "./devices.ts";
 
 const UNCONFIRMED_FIRST_PAIR_LIMIT = 8;
 const LABEL_MAX = 48;
@@ -22,60 +21,18 @@ export function normalizeLabel(value: unknown, fallback: string): string {
   return label || fallback;
 }
 
-/** What the enrollment group asks of the DeviceStore it belongs to: read at each call, so a spy on the store still binds. */
-export interface EnrollmentPorts {
-  /** this PC's account state (DeviceStore.pc), a field the store sets once as it is made */
-  pc(): Pick<PcAccountState, "admit" | "first" | "setOthersEver"> | null;
-  joinedRows(): Pick<AccountRowSource, "removeRows" | "rowsByKey"> | null;
-  /** the admission guard (DeviceStore.admits), asked again in the commit turn */
-  admits(key: string | undefined, options?: { pairingHere?: boolean }): boolean;
-  assertWritable(): void;
-  assertAccountWritable(): void;
-  gated(): boolean;
-  failsClosed(): boolean;
-  accountError(): string | null;
-  account(): string | null;
-  opensAll(): boolean;
-  accountPolicyActive(): boolean;
-  isAccountApprover(id: string): boolean;
-  approverAccount(id: string): string | null;
-  canHoldCode(id: string): boolean;
-  isTombstoned(key: string): boolean;
-  removedByAccount(key: string): boolean;
-  /** a pairing made on this PC lets a key it removed back in: written after the row */
-  clearTombstone(key: string): void;
-  snapshotOnlyMember(row: StoredDevice): boolean;
-  has(id: string): boolean;
-  hasKey(key: string): boolean;
-  canAddAt(id: string, key: string): boolean;
-  knowingRemovals(device: StoredDevice): StoredDevice;
-  /** the origin a row admitted now carries (DeviceStore.admitted): its number is written before the row */
-  admitted(device: StoredDevice, now: number, path: { startedBy?: string | null; digits?: boolean }): StoredDevice;
-  announce(device: StoredDevice, enrolledAt: number, origin: readonly string[]): void;
-  save(devices: StoredDevice[], gateClosedAt?: string | null): void;
-  closeAccountSessions(id: string): void;
-  pruneUnconfirmedFirstPairs(now: number): void;
-  checkPairingCode(code: string, now: number, lan?: boolean): boolean;
-  voidPending(): void;
-  endNoAccountCode(): void;
-  assertRelayPairing(path: PairingFailurePath, now: number): void;
-  noteRelayFailure(path: PairingFailurePath, now: number): void;
-  dropProvisional(waiting: WaitingRows, row: ProvisionalRow, why: AccountPairingTurnedAway["why"]): void;
-}
-
 /**
  * The enrollment group of DeviceStore (G3, P22, T67): the rows a pairing makes, by a code (a cookie, a relay key,
  * a row that waits to link under a code made for a PC in no account) and by an account's verified add, each with its
- * role, account, key and number, written once and then told. The approver and sign-in checks stay with the store (ports).
- * It works on the store's own state object; the store's public methods delegate here.
+ * role, account, key and number, written once and then told. The approver and sign-in checks are the admission group's.
  */
 export class DeviceEnrollment {
-  constructor(private readonly state: Pick<DeviceStoreState, "clock" | "devices" | "gateClosedAt" | "pending" | "unconfirmedFirstPairs">, private readonly ports: EnrollmentPorts) {}
+  constructor(private readonly state: Pick<DeviceStoreState, "clock" | "devices" | "gateClosedAt" | "pending" | "unconfirmedFirstPairs">, private readonly core: DeviceStoreCore) {}
 
   pair(code: string, label: string, role: DeviceRole, now = Date.now(), origin: readonly string[] = [], localCodeOnly = false, kind?: DeviceKind): { token: string; device: DeviceMatch } | null {
-    if (!this.ports.admits(undefined)) return null;
-    this.ports.assertWritable();
-    this.ports.pruneUnconfirmedFirstPairs(now);
+    if (!this.core.admission.admits(undefined)) return null;
+    this.core.assertWritable();
+    this.core.pairing.pruneUnconfirmedFirstPairs(now);
     // a code started through the relay is never redeemed on the LAN listener, nor are its guesses spent there:
     // it would make a credential no relay key or account removal reaches
     if (localCodeOnly && this.state.pending?.remote === true) return null;
@@ -83,16 +40,16 @@ export class DeviceEnrollment {
     // device it is for links itself into an account with the key it paired with (pairProvisional), and a device
     // paired here holds a cookie and no key
     if (this.state.pending?.waiting) return null;
-    if (!this.ports.checkPairingCode(code, now, localCodeOnly)) return null;
+    if (!this.core.pairing.checkPairingCode(code, now, localCodeOnly)) return null;
     // a member's code goes with the member here too (pairRelay)
     const startedBy = this.state.pending?.startedBy ?? null;
-    if (this.state.pending?.memberRequired && (startedBy === null || !this.ports.isAccountApprover(startedBy))) return null;
+    if (this.state.pending?.memberRequired && (startedBy === null || !this.core.admission.isAccountApprover(startedBy))) return null;
     const token = randomBytes(32).toString("hex");
     const created_at = new Date(now).toISOString();
     const device: StoredDevice = { id: randomBytes(8).toString("hex"), label, role, ...(kind === undefined ? {} : { kind }), token_hash: hash(token), created_at,
       last_seen_at: null };
-    if (!this.ports.gated()) {
-      this.ports.voidPending();
+    if (!this.core.gated) {
+      this.core.pairing.voidPending();
       this.state.unconfirmedFirstPairs.push({ device, expires: now + CODE_TTL_MS, origin });
       if (this.state.unconfirmedFirstPairs.length > UNCONFIRMED_FIRST_PAIR_LIMIT) this.state.unconfirmedFirstPairs.shift();
       return { token, device: { id: device.id, label: device.label, role: device.role } };
@@ -104,9 +61,9 @@ export class DeviceEnrollment {
   /** One authorization write precedes every state change and enrollment announcement. */
   enroll(admitting: StoredDevice, now: number, origin: readonly string[], codeSpent = true, path: { startedBy?: string | null; digits?: boolean; pairingHere?: boolean; replaces?: StoredDevice; renews?: readonly StoredDevice[] } = {}): boolean {
     // the final guard, in the commit turn: nothing waits between it and the write
-    if (!this.ports.admits(admitting.relay_public_key, path)) throw new AdmissionRefusedError();
-    const initial = this.ports.knowingRemovals(this.ports.admitted(admitting, now, path));
-    const rows = initial.relay_public_key ? this.ports.joinedRows()?.rowsByKey(initial.relay_public_key) ?? [] : [];
+    if (!this.core.admission.admits(admitting.relay_public_key, path)) throw new AdmissionRefusedError();
+    const initial = this.knowingRemovals(this.core.admission.admitted(admitting, now, path));
+    const rows = initial.relay_public_key ? this.core.joinedRows?.rowsByKey(initial.relay_public_key) ?? [] : [];
     // The list ID is derived from the key and unique on this PC; a pairing may choose a different member ID.
     const joined = rows[0];
     if (joined?.approval && initial.origin?.from !== "pc") throw new AdmissionRefusedError();
@@ -114,30 +71,37 @@ export class DeviceEnrollment {
     const admitted = { ...initial, created_at: at, ...(joined && initial.origin ? { origin: { ...initial.origin, at } } : {}) };
     const device = admitted;
     // A waiting first link enrolls its own binding row. Every other member enrollment consumes T67.
-    if (device.account !== undefined && device.linked_at === undefined) this.ports.pc()?.setOthersEver();
+    if (device.account !== undefined && device.linked_at === undefined) this.core.pc?.setOthersEver();
     const next = path.replaces ? this.state.devices.map(row => row === path.replaces ? device : row) : [...this.state.devices.filter(row => !path.renews?.includes(row)), device];
-    const gate = path.replaces && !this.ports.opensAll() ? this.state.gateClosedAt : this.state.gateClosedAt ?? device.created_at;
-    this.ports.save(next, gate);
+    const gate = path.replaces && !this.core.opensAll() ? this.state.gateClosedAt : this.state.gateClosedAt ?? device.created_at;
+    this.core.save(next, gate);
     this.state.devices = next;
     this.state.gateClosedAt = gate;
     // a PC that fails closed after the write lets the row in no further
-    if (this.ports.failsClosed() || !this.ports.has(device.id)) {
-      if (codeSpent && !this.ports.has(device.id)) this.ports.voidPending();
+    if (this.core.failsClosed || !this.core.has(device.id)) {
+      if (codeSpent && !this.core.has(device.id)) this.core.pairing.voidPending();
       return false;
     }
     // Save the replacement before retiring the list row (restart finishes an interrupted transfer).
     // removeRows detaches the old authority and closes its sessions before persisting the removal.
     // A member-approved row still stands on the snapshot, even when it uses the same deterministic ID.
     // Only an independent local pairing replaces the snapshot credential.
-    if (rows.length && !this.ports.snapshotOnlyMember(device)) this.ports.joinedRows()?.removeRows(rows.map(row => row.id), "promoted", id => this.ports.closeAccountSessions(id));
+    if (rows.length && !this.core.admission.snapshotOnlyMember(device)) this.core.joinedRows?.removeRows(rows.map(row => row.id), "promoted", id => this.core.accountRows.closeAccountSessions(id));
     // A link changes an existing pairing. It neither spends a code nor announces another pairing.
     if (path.replaces) return true;
-    if (codeSpent) this.ports.voidPending();
-    if (device.account !== undefined) this.ports.endNoAccountCode();
+    if (codeSpent) this.core.pairing.voidPending();
+    if (device.account !== undefined) this.core.pairing.endNoAccountCode();
     // A relay enrollment closes the gate immediately, invalidating every first-cookie candidate.
     if (device.relay_public_key !== undefined) this.state.unconfirmedFirstPairs = [];
-    this.ports.announce(device, now, origin);
+    this.core.listeners.announce(device, now, origin);
     return true;
+  }
+
+  /** A pairing of a key on this PC names the account removals it knew (`paired_over`), and stands over them (P13, T23). */
+  private knowingRemovals(device: StoredDevice): StoredDevice {
+    if (device.relay_public_key === undefined || !pairedHere(device)) return device;
+    const marker = this.core.joinedRows?.observedRemoval?.(device.relay_public_key);
+    return marker && keepsPairingOnUnlist(device) ? { ...device, paired_over: [marker] } : device;
   }
 
   /**
@@ -151,14 +115,14 @@ export class DeviceEnrollment {
     // This is not a screen confirmation: it never overrides a lock, an account removal, or a freeze.
     const starter = this.state.pending?.startedBy;
     const pairingHere = this.state.pending?.remote === false || (this.state.pending?.remote === true && this.state.pending.waiting === undefined &&
-      starter != null && !this.ports.accountPolicyActive() && this.ports.canHoldCode(starter) && this.ports.isTombstoned(publicKey));
-    if (!this.ports.admits(publicKey, { pairingHere })) return null;
-    this.ports.assertRelayPairing("code", now);
+      starter != null && !this.core.accountPolicyActive() && this.core.admission.canHoldCode(starter) && this.core.isTombstoned(publicKey));
+    if (!this.core.admission.admits(publicKey, { pairingHere })) return null;
+    this.core.pairing.assertRelayPairing("code", now);
     // a code made for a PC in no account makes no device: the one that pairs with it waits to link
     const waiting = this.state.pending?.waiting;
     if (waiting) return this.pairProvisional(waiting, code, label, publicKey, now, admit, kind);
-    if (!this.ports.checkPairingCode(code, now) || !isRelayPublicKey(publicKey)) {
-      this.ports.noteRelayFailure("code", now);
+    if (!this.core.pairing.checkPairingCode(code, now) || !isRelayPublicKey(publicKey)) {
+      this.core.pairing.noteRelayFailure("code", now);
       return null;
     }
     // a code started through the relay is not a pairing made on this PC (docs/account.md, rule 5)
@@ -167,22 +131,22 @@ export class DeviceEnrollment {
     // a code started through the relay is not a pairing made on this PC; a member's code goes with the member.
     // On a PC in no account such a code may bring back a key this PC revoked itself, as before account linking;
     // never one the account removed
-    const accountless = this.ports.account() === null;
-    const refusedKey = accountless ? this.ports.removedByAccount(publicKey) : this.ports.isTombstoned(publicKey);
-    if ((remote && (this.ports.accountError() !== null || refusedKey)) || (this.state.pending?.memberRequired && (startedBy === null || !this.ports.isAccountApprover(startedBy)))) {
-      this.ports.noteRelayFailure("code", now);
+    const accountless = this.core.account() === null;
+    const refusedKey = accountless ? this.core.removals.removedByAccount(publicKey) : this.core.isTombstoned(publicKey);
+    if ((remote && (this.core.accountError !== null || refusedKey)) || (this.state.pending?.memberRequired && (startedBy === null || !this.core.admission.isAccountApprover(startedBy)))) {
+      this.core.pairing.noteRelayFailure("code", now);
       return null;
     }
     // a device let in by a code started through the relay is its starter's addition, not a pairing made on this PC (removeAccountKey);
     // one that brings back a key this PC revoked itself (on a PC in no account) undoes that revoke, and is the PC's own
     // pairing, so a tombstone that comes back (a sibling dir, a stop before it is cleared) takes it only if newer
-    const undoesRevoke = remote && accountless && this.ports.isTombstoned(publicKey);
+    const undoesRevoke = remote && accountless && this.core.isTombstoned(publicKey);
     if (admit && this.isNewKey(publicKey) && !admit()) return null;
     // the starter's approval stands only while it is still a member of the account it approved for
-    const approvedIn = startedBy !== null && this.state.pending?.approvedIn !== undefined && this.ports.approverAccount(startedBy) === this.state.pending.approvedIn ? this.state.pending.approvedIn : undefined;
+    const approvedIn = startedBy !== null && this.state.pending?.approvedIn !== undefined && this.core.admission.approverAccount(startedBy) === this.state.pending.approvedIn ? this.state.pending.approvedIn : undefined;
     const paired = this.enrollRelay(label, publicKey, now, true, undoesRevoke ? { pairingHere, kind } : { addedBy: startedBy ?? undefined, approvedIn, pairingHere, kind });
     if (paired === null) return null;
-    if (!remote || accountless) this.ports.clearTombstone(publicKey);
+    if (!remote || accountless) this.core.clearTombstone(publicKey);
     return paired;
   }
 
@@ -195,8 +159,8 @@ export class DeviceEnrollment {
    */
   private pairProvisional(waiting: WaitingRows, code: string, label: string, publicKey: string, now: number, admit?: () => boolean, kind?: DeviceKind): { device: DeviceMatch } | null {
     if (waiting.confirmedId !== undefined) return null;
-    if (!this.ports.checkPairingCode(code, now) || !isRelayPublicKey(publicKey)) {
-      this.ports.noteRelayFailure("code", now);
+    if (!this.core.pairing.checkPairingCode(code, now) || !isRelayPublicKey(publicKey)) {
+      this.core.pairing.noteRelayFailure("code", now);
       return null;
     }
     if (waiting.usesLeft === 0) return null;
@@ -208,10 +172,10 @@ export class DeviceEnrollment {
   /** A row in memory that has PAIRING_LINK_MS to link itself into an account. */
   private waitToLink(waiting: WaitingRows, label: string, publicKey: string, _now: number, kind?: DeviceKind): DeviceMatch {
     let id = randomBytes(8).toString("hex");
-    while (this.ports.has(id) || waiting.rows.has(id)) id = randomBytes(8).toString("hex");
+    while (this.core.has(id) || waiting.rows.has(id)) id = randomBytes(8).toString("hex");
     const row: ProvisionalRow = {
       id, label: normalizeLabel(label, "Device"), ...(kind === undefined ? {} : { kind }), key: publicKey, pairedAt: this.state.clock.now(), links: 0,
-      cancel: this.state.clock.setTimeout(() => this.ports.dropProvisional(waiting, row, "link_timeout"), PAIRING_LINK_MS),
+      cancel: this.state.clock.setTimeout(() => this.core.removals.dropProvisional(waiting, row, "link_timeout"), PAIRING_LINK_MS),
     };
     waiting.usesLeft -= 1;
     waiting.rows.set(id, row);
@@ -229,7 +193,7 @@ export class DeviceEnrollment {
    * itself (devices routes, pair/start). It takes a client changed to name another device's key, on a limit a
    * changed PC could skip anyway.
    */
-  private isNewKey(key: string): boolean { return !this.ports.hasKey(key); }
+  private isNewKey(key: string): boolean { return !this.core.hasKey(key); }
 
   private enrollRelay(label: string, publicKey: string, now: number, codeSpent: boolean, { addedBy, approvedIn, digits, pairingHere, role = "drive", kind }: { addedBy?: string | undefined; approvedIn?: string | undefined; digits?: boolean; pairingHere: boolean; role?: DeviceRole; kind?: DeviceKind | undefined }, id = randomBytes(8).toString("hex")): { device: DeviceMatch } | null {
     const device: StoredDevice = {
@@ -249,10 +213,10 @@ export class DeviceEnrollment {
 
   /** An `add` that verified: a new member row, announced like any other enrollment. Never for a tombstoned key. */
   addAccountDevice(entry: { id: string; key: string; label: string; kind?: DeviceKind; role: DeviceRole; account: string; addedBy: string; record?: AddRecord }, now = Date.now()): DeviceMatch {
-    this.ports.assertAccountWritable();
-    if (this.ports.isTombstoned(entry.key)) throw new Error("tombstoned key");
+    this.core.assertAccountWritable();
+    if (this.core.isTombstoned(entry.key)) throw new Error("tombstoned key");
     // an id another row holds would merge two devices' authority; a derived id collides only for the same key
-    if (!this.ports.canAddAt(entry.id, entry.key)) throw new Error("device id in use");
+    if (!this.canAddAt(entry.id, entry.key)) throw new Error("device id in use");
     const label = normalizeLabel(entry.label, "Device");
     const kind = entry.kind ?? inferDeviceKind(label);
     const device: StoredDevice = {
@@ -263,14 +227,20 @@ export class DeviceEnrollment {
     };
     if (!this.enrollApproved(device, entry.record?.signer, now)) throw new AdmissionRefusedError();
     // another key joined the account: the PC has had other devices, for good (T67, H2)
-    if (this.ports.pc() !== null && this.ports.pc()!.first()?.key !== entry.key) this.ports.pc()!.setOthersEver();
+    if (this.core.pc !== null && this.core.pc.first()?.key !== entry.key) this.core.pc.setOthersEver();
     return { id: device.id, label: device.label, role: device.role };
+  }
+
+  /** Only the list row for this very key may transfer its ID to a member. */
+  private canAddAt(id: string, key: string): boolean {
+    const joined = this.core.joinedRows?.row(id);
+    return !this.state.devices.some((row) => row.id === id) && (!joined || joined.key === key);
   }
 
   /** Signed add and member digits have different membership metadata, but transfer the same listing and hold. */
   private enrollApproved(device: StoredDevice, signerKey: string | undefined, now: number): boolean {
-    const listed = device.relay_public_key && this.ports.joinedRows()?.rowsByKey(device.relay_public_key).length;
-    const approved = listed && this.ports.pc() ? { ...device, origin: this.ports.pc()!.admit("remote", "promoted", signerKey ?? null, now) } : device;
+    const listed = device.relay_public_key && this.core.joinedRows?.rowsByKey(device.relay_public_key).length;
+    const approved = listed && this.core.pc ? { ...device, origin: this.core.pc.admit("remote", "promoted", signerKey ?? null, now) } : device;
     return this.enroll(approved, now, [], false);
   }
 }

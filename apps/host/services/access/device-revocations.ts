@@ -1,41 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
-import type { AccountRow, AccountRowSource } from "../../account/account-devices.ts";
-import type { PcAccountState } from "../../account/pc-binding.ts";
 import type { RevokeAllIntent } from "../../account/revoke-all-intent.ts";
-import type { ClearReason } from "../../platform/connection-diagnostics.ts";
-import type { AccountPairingEnd, DeviceRemovedEvent } from "../../../../packages/protocol/protocol.ts";
+import type { DeviceRemovedEvent } from "../../../../packages/protocol/protocol.ts";
 import type { StoredDevice } from "./device-registry.ts";
+import type { DeviceStoreCore } from "./device-store-core.ts";
 import type { DeviceStoreState } from "./devices.ts";
-
-/** What the revoke group asks of the DeviceStore it belongs to: read at each call, so a spy on the store still binds. */
-export interface RevocationPorts {
-  pc(): Pick<PcAccountState, "binding" | "clear" | "refresh" | "nextAdmission" | "raiseGen" | "strict" | "unwritten"> | null;
-  revokeAllPath(): string;
-  joinedRows(): Pick<AccountRowSource, "blocked" | "missing" | "removeRows" | "rows" | "rowsByKey"> | null;
-  seenNodeIds(): string[] | undefined;
-  rawGated(): boolean;
-  failsClosed(): boolean;
-  holdsCode(id: string): boolean;
-  assertWritable(): void;
-  anyRow(id: string): StoredDevice | undefined;
-  stale(device: StoredDevice): boolean;
-  nextStamp(now: number): string;
-  keepOutNodesOf(rows: readonly StoredDevice[]): void;
-  keepOutTailnetNodes(nodes: readonly { readonly id: string; readonly hostname?: string }[]): string[];
-  tombstone(rows: readonly StoredDevice[], now: number): void;
-  drop(gone: readonly StoredDevice[], by: DeviceRemovedEvent["by"]): void;
-  dropWaiting(keys: readonly string[]): boolean;
-  closeAccountSessions(id: string): void;
-  endPairing(match: undefined, why: AccountPairingEnd): boolean;
-  voidPending(why: AccountPairingEnd): void;
-  save(devices: StoredDevice[], gateClosedAt: string | null): void;
-  announceRemoval(device: StoredDevice, by: DeviceRemovedEvent["by"]): void;
-  clearAccountBinding(reason: ClearReason, by: string, expectedBinding?: string): boolean;
-  endAccountRows(reason: ClearReason): void;
-  tellGateClosed(): void;
-  recheckListedSessions(): void;
-  joinedAsStored(row: AccountRow): StoredDevice;
-}
 
 export interface RevokeAllResult {
   readonly removed: string[];
@@ -44,33 +12,33 @@ export interface RevokeAllResult {
 
 /**
  * The revoke group of DeviceStore (P8, S19, T20): a Revoke, a Revoke all and its intent's recovery, the denies that
- * could not be written and the fail-closed state they leave. It works on the store's own state object; the store's
- * public methods delegate here.
+ * could not be written and the fail-closed state they leave.
  */
 export class DeviceRevocations {
-  constructor(private readonly state: DeviceStoreState, private readonly ports: RevocationPorts) {}
+  constructor(private readonly state: DeviceStoreState, private readonly core: DeviceStoreCore) {}
 
-  revoke(id: string, by: DeviceRemovedEvent["by"]): boolean {
-    this.ports.assertWritable();
+  /** `by`: who removed it; nobody named is this PC itself. */
+  revoke(id: string, by: DeviceRemovedEvent["by"] = "pc"): boolean {
+    this.core.assertWritable();
     this.resumeRevokeAll();
-    const target = this.ports.anyRow(id);
+    const target = this.core.anyRow(id);
     if (!target) return false;
     // the nodes its credential came from are kept out before the row goes: a block not written removes nothing
-    this.ports.keepOutNodesOf(this.state.devices.filter((d) => d.id === id || (target.relay_public_key !== undefined && d.relay_public_key === target.relay_public_key)));
-    if (!this.ports.pc()) {
-      this.ports.tombstone([target], Date.now());
+    this.core.keepOutNodesOf(this.state.devices.filter((d) => d.id === id || (target.relay_public_key !== undefined && d.relay_public_key === target.relay_public_key)));
+    if (!this.core.pc) {
+      this.core.tombstone([target], Date.now());
       const key = target.relay_public_key;
-      this.ports.drop(this.state.devices.filter(d => d === target || (key !== undefined && d.relay_public_key === key && this.ports.stale(d))), by);
+      this.core.removals.drop(this.state.devices.filter(d => d === target || (key !== undefined && d.relay_public_key === key && this.core.stale(d))), by);
       return true;
     }
     const key = target.relay_public_key;
     const rows = this.state.devices.filter((d) => d === target || (key !== undefined && d.relay_public_key === key));
-    const denied = this.deny(key === undefined ? [] : [key], () => this.ports.tombstone([target], Date.now()));
-    if (key !== undefined) this.ports.dropWaiting([key]);
-    const joined = key === undefined ? [] : this.ports.joinedRows()?.rowsByKey(key) ?? [];
+    const denied = this.deny(key === undefined ? [] : [key], () => this.core.tombstone([target], Date.now()));
+    if (key !== undefined) this.core.removals.dropWaiting([key]);
+    const joined = key === undefined ? [] : this.core.joinedRows?.rowsByKey(key) ?? [];
     if (denied !== null) {
       this.keepOut(rows);
-      for (const row of joined) this.ports.closeAccountSessions(row.id);
+      for (const row of joined) this.core.accountRows.closeAccountSessions(row.id);
       throw denied;
     }
     this.dropBeforeWrite(rows, by, { ids: joined.map(row => row.id), reason: "revoke", durableDeny: true });
@@ -83,41 +51,41 @@ export class DeviceRevocations {
   }
 
   revokeAll(confirmedBinding?: string): RevokeAllResult {
-    this.ports.assertWritable();
+    this.core.assertWritable();
     // every tailnet node seen so far, and every one a row's credential came from, stays out with them
-    const nodes = new Set([...this.ports.seenNodeIds() ?? [], ...this.state.devices.flatMap((d) => d.tailnet_nodes ?? [])]);
-    this.ports.keepOutTailnetNodes([...nodes].map((id) => ({ id })));
-    this.ports.pc()?.refresh();
+    const nodes = new Set([...this.core.tailnet?.seenIds() ?? [], ...this.state.devices.flatMap((d) => d.tailnet_nodes ?? [])]);
+    this.core.keepOutTailnetNodes([...nodes].map((id) => ({ id })));
+    this.core.pc?.refresh();
     // Before the first credential or binding, there are no admitted rows to recover across files.
     // The registry write itself commits the gate closure; if it fails, pending first-pair cookies and codes survive.
-    if (this.state.revokeAllIntent !== null && (this.ports.rawGated() || this.ports.pc()?.binding() || this.ports.joinedRows()?.rows().length || existsSync(this.ports.revokeAllPath()))) {
+    if (this.state.revokeAllIntent !== null && (this.core.rawGated || this.core.pc?.binding() || this.core.joinedRows?.rows().length || existsSync(this.core.revokeAllPath))) {
       return this.revokeAllInOrder(this.state.revokeAllIntent, confirmedBinding);
     }
-    this.ports.endAccountRows("revoke_all");
-    this.ports.tombstone(this.state.devices, Date.now());
+    this.core.accountRows.endAccountRows("revoke_all");
+    this.core.tombstone(this.state.devices, Date.now());
     const gate = this.state.gateClosedAt ?? this.state.devices[0]?.created_at ?? new Date().toISOString();
-    this.ports.save([], gate);
+    this.core.save([], gate);
     const gone = this.state.devices;
     const revoked = this.state.devices.map((device) => device.id);
     this.state.devices = [];
     this.state.gateClosedAt = gate;
-    this.ports.voidPending("revoked");
+    this.core.pairing.voidPending("revoked");
     this.state.unconfirmedFirstPairs = [];
     // the PC leaves its account with every row (P8, P12); one that could not be written keeps the PC bound, never less
     let unbound: unknown = null;
     let cleared = false;
-    try { cleared = this.ports.clearAccountBinding("revoke_all", "pc", confirmedBinding); }
+    try { cleared = this.core.accountRows.clearAccountBinding("revoke_all", "pc", confirmedBinding); }
     catch (error) {
       // the PC fails closed until its account state is written: Revoke all is not reported done (S19)
       unbound = error;
-      this.ports.pc()?.unwritten(error);
+      this.core.pc?.unwritten(error);
       console.error(`[devices] Revoke all could not clear this PC's account: ${error instanceof Error ? error.message : String(error)}`);
     }
     const listeners = [...this.state.revocations.values()];
     this.state.revocations.clear();
     for (const closes of listeners) for (const close of closes) close();
     for (const listener of [...this.state.revokeAllListeners]) listener();
-    for (const device of gone) this.ports.announceRemoval(device, "pc");
+    for (const device of gone) this.core.removals.announceRemoval(device, "pc");
     if (unbound !== null) throw unbound;
     return { removed: revoked, cleared };
   }
@@ -128,9 +96,9 @@ export class DeviceRevocations {
    */
   deny(keys: readonly string[], write: () => void, { genFirst = false } = {}): Error | null {
     try {
-      if (genFirst) this.ports.pc()?.raiseGen();
+      if (genFirst) this.core.pc?.raiseGen();
       write();
-      if (!genFirst) this.ports.pc()?.raiseGen();
+      if (!genFirst) this.core.pc?.raiseGen();
       // only the deny of the very key that failed ends its closing, and never while a Revoke all is unfinished on disk
       for (const key of keys) this.state.failedDenies.delete(key);
       this.settleDenies();
@@ -145,12 +113,12 @@ export class DeviceRevocations {
 
   /** The PC opens again only when no failed key, no failed row and no unfinished Revoke all is left (P8, S19). */
   settleDenies(): void {
-    if (this.state.failedDenies.size === 0 && this.state.failedRows.size === 0 && !existsSync(this.ports.revokeAllPath())) this.state.denyProblem = null;
+    if (this.state.failedDenies.size === 0 && this.state.failedRows.size === 0 && !existsSync(this.core.revokeAllPath)) this.state.denyProblem = null;
   }
 
   /** A deny that did not land: its rows' sessions end and the rows are out for this run; nothing is written (P8). */
   keepOut(rows: readonly StoredDevice[]): void {
-    if (this.ports.failsClosed()) this.ports.recheckListedSessions();
+    if (this.core.failsClosed) this.core.accountRows.recheckListedSessions();
     for (const device of rows) {
       this.state.failedRows.add(device.id);
       const listeners = this.state.revocations.get(device.id);
@@ -169,12 +137,12 @@ export class DeviceRevocations {
     const gate = this.state.gateClosedAt ?? this.state.devices[0]?.created_at ?? new Date().toISOString();
     this.state.devices = next;
     this.state.gateClosedAt = gate;
-    if (gone.some((d) => this.ports.holdsCode(d.id))) this.ports.endPairing(undefined, "revoked");
-    if (joined?.ids.length) this.ports.joinedRows()?.removeRows(joined.ids, joined.reason, id => this.ports.closeAccountSessions(id), joined.durableDeny);
-    for (const device of gone) this.ports.closeAccountSessions(device.id);
+    if (gone.some((d) => this.state.pending?.holders.has(d.id))) this.core.pairing.endPairing(undefined, "revoked");
+    if (joined?.ids.length) this.core.joinedRows?.removeRows(joined.ids, joined.reason, id => this.core.accountRows.closeAccountSessions(id), joined.durableDeny);
+    for (const device of gone) this.core.accountRows.closeAccountSessions(device.id);
     // the registry write is these rows' own deny when they hold no key (cookie rows): one that fails keeps them out for
     // this run and the PC closed until a write lands (P8, S19); a removal is told once the write is tried (P8 step 5)
-    try { this.ports.save(next, gate); } catch (error) {
+    try { this.core.save(next, gate); } catch (error) {
       for (const device of gone) this.state.failedRows.add(device.id);
       this.state.denyProblem = `A removal could not be written (${error instanceof Error ? error.message : String(error)}): only this PC itself gets in until one is.`;
       throw error;
@@ -182,7 +150,7 @@ export class DeviceRevocations {
     // the removal is on disk: those rows' own failures end, and only now is it told (P8 step 5)
     for (const device of gone) this.state.failedRows.delete(device.id);
     this.settleDenies();
-    for (const device of gone) this.ports.announceRemoval(device, by);
+    for (const device of gone) this.core.removals.announceRemoval(device, by);
   }
 
   /**
@@ -191,19 +159,19 @@ export class DeviceRevocations {
    * after the closing; the file stays, and the next start finishes the work before serving (T20).
    */
   revokeAllInOrder(intent: RevokeAllIntent, confirmedBinding?: string): RevokeAllResult {
-    const unavailable = this.state.waitingForListedRestore || this.ports.joinedRows()?.blocked() || this.ports.joinedRows()?.missing();
+    const unavailable = this.state.waitingForListedRestore || this.core.joinedRows?.blocked() || this.core.joinedRows?.missing();
     if (intent.remainingListedOnly && unavailable && !this.state.devices.length) return { removed: [], cleared: false };
     if (!unavailable) this.resumeRevokeAll();
-    const bindingId = confirmedBinding ?? this.ports.pc()?.binding()?.bind_id ?? null;
-    const now = this.ports.nextStamp(Date.now());
+    const bindingId = confirmedBinding ?? this.core.pc?.binding()?.bind_id ?? null;
+    const now = this.core.loading.nextStamp(Date.now());
     // the file names every row it covers, a pending one's too, so it is finished from itself and never from less (T20)
     const gone = this.revokeAllRows();
-    const gateWasOpen = !this.ports.rawGated();
+    const gateWasOpen = !this.core.rawGated;
     // a registry that will not read, or is missing on a PC in an account, may hold listed rows: count it as some, so
     // the intent outlives it. A PC never bound has none
-    const unknown = this.state.waitingForListedRestore || this.ports.joinedRows()?.blocked() || (this.ports.joinedRows()?.missing() && (this.ports.pc()?.binding() || intent.listed > 0));
-    const listed = unknown ? 1 : this.ports.joinedRows()?.rows().length ?? 0;
-    const admissionCutoff = this.ports.pc()?.nextAdmission() ?? null;
+    const unknown = this.state.waitingForListedRestore || this.core.joinedRows?.blocked() || (this.core.joinedRows?.missing() && (this.core.pc?.binding() || intent.listed > 0));
+    const listed = unknown ? 1 : this.core.joinedRows?.rows().length ?? 0;
+    const admissionCutoff = this.core.pc?.nextAdmission() ?? null;
     const denied = this.deny(gone.flatMap((row) => row.relay_public_key ?? []), () => intent.begin(gone, now, listed, admissionCutoff, bindingId));
     const gate = this.state.gateClosedAt ?? this.state.devices[0]?.created_at ?? now;
     // a file that could not be written holds nothing: the rows stay where the next Revoke all finds them, out of every
@@ -211,31 +179,31 @@ export class DeviceRevocations {
     if (denied !== null) {
       this.keepOut(gone);
       this.state.gateClosedAt = gate;
-      this.ports.voidPending("revoked");
+      this.core.pairing.voidPending("revoked");
       this.state.unconfirmedFirstPairs = [];
-      if (gateWasOpen) this.ports.tellGateClosed();
+      if (gateWasOpen) this.core.listeners.tellGateClosed();
       throw denied;
     }
     this.state.devices = [];
     this.state.gateClosedAt = gate;
-    this.ports.voidPending("revoked");
+    this.core.pairing.voidPending("revoked");
     this.state.unconfirmedFirstPairs = [];
     const listeners = [...this.state.revocations.values()];
     this.state.revocations.clear();
     for (const closes of listeners) for (const close of closes) close();
     for (const listener of [...this.state.revokeAllListeners]) listener();
     // a gate that was open closes here, whatever the writes below do: what the open LAN let in ends (T3)
-    if (gateWasOpen) this.ports.tellGateClosed();
+    if (gateWasOpen) this.core.listeners.tellGateClosed();
     // its intent is on disk: the removals told, then the writes; any that fails leaves the PC closed until a start
     // finishes it (P8, T20)
     let cleared = false;
     try {
-      for (const device of gone) this.ports.announceRemoval(device, "pc");
+      for (const device of gone) this.core.removals.announceRemoval(device, "pc");
       if (unknown) {
         this.state.waitingForListedRestore = true;
-        this.ports.tombstone(gone, Date.parse(now));
-        this.ports.save([], gate);
-        const pc = this.ports.pc();
+        this.core.tombstone(gone, Date.parse(now));
+        this.core.save([], gate);
+        const pc = this.core.pc;
         pc?.refresh();
         if (pc && pc.binding()?.bind_id === intent.bindingId) cleared = pc.clear("revoke_all", "pc");
         intent.awaitListed();
@@ -253,7 +221,7 @@ export class DeviceRevocations {
   resumeRevokeAll(): void {
     const intent = this.state.revokeAllIntent;
     if (intent?.finish(rows => {
-      this.ports.pc()?.raiseGen();
+      this.core.pc?.raiseGen();
       this.completeRevokeAll(intent, rows, this.state.gateClosedAt ?? new Date().toISOString());
     })) this.settleDenies();
   }
@@ -263,26 +231,26 @@ export class DeviceRevocations {
    * covers. One that will not read, or is gone while the intent covered listed rows, keeps the intent (S19, T41).
    */
   completeRevokeAll(intent: RevokeAllIntent, rows: readonly StoredDevice[], gate: string): boolean {
-    this.ports.assertWritable();
-    const blocked = this.ports.joinedRows()?.blocked();
+    this.core.assertWritable();
+    const blocked = this.core.joinedRows?.blocked();
     if (blocked) throw new Error(blocked);
-    if (this.state.waitingForListedRestore || (intent.listed > 0 && this.ports.joinedRows()?.missing())) {
+    if (this.state.waitingForListedRestore || (intent.listed > 0 && this.core.joinedRows?.missing())) {
       this.state.waitingForListedRestore = true;
       throw new Error("account-devices.json is missing while Revoke all covers listed rows: only this PC itself gets in until it is restored.");
     }
-    const joined = this.ports.joinedRows()?.rows().filter(row => intent.covers(row.origin.admit_no)) ?? [];
-    this.ports.tombstone([...rows, ...joined.map((row) => this.ports.joinedAsStored(row))], Date.now());
-    if (joined.length) this.ports.joinedRows()?.removeRows(joined.map(row => row.id), "revoke_all", id => this.ports.closeAccountSessions(id), true);
+    const joined = this.core.joinedRows?.rows().filter(row => intent.covers(row.origin.admit_no)) ?? [];
+    this.core.tombstone([...rows, ...joined.map((row) => this.core.joinedAsStored(row))], Date.now());
+    if (joined.length) this.core.joinedRows?.removeRows(joined.map(row => row.id), "revoke_all", id => this.core.accountRows.closeAccountSessions(id), true);
     if (intent.remainingListedOnly) return false;
-    this.ports.save([], gate);
+    this.core.save([], gate);
     this.state.devices = [];
     this.state.gateClosedAt = gate;
     // the file goes only once the PC has left its account: a binding that cannot be read keeps it (P12)
-    const pc = this.ports.pc();
+    const pc = this.core.pc;
     if (pc?.strict != null) throw new Error(pc.strict);
     let cleared: boolean;
-    try { cleared = intent.bindingId !== null && this.ports.clearAccountBinding("revoke_all", "pc", intent.bindingId); } catch (error) {
-      this.ports.pc()?.unwritten(error, "Revoke all could not clear this PC's account");
+    try { cleared = intent.bindingId !== null && this.core.accountRows.clearAccountBinding("revoke_all", "pc", intent.bindingId); } catch (error) {
+      this.core.pc?.unwritten(error, "Revoke all could not clear this PC's account");
       throw error;
     }
     // every row and key it covered is revoked on disk now: their earlier failures end
@@ -297,7 +265,7 @@ export class DeviceRevocations {
   revokeAllRows(): StoredDevice[] {
     let named: StoredDevice[] = [];
     try {
-      const doc = JSON.parse(readFileSync(this.ports.revokeAllPath(), "utf8")) as { rows?: unknown };
+      const doc = JSON.parse(readFileSync(this.core.revokeAllPath, "utf8")) as { rows?: unknown };
       if (Array.isArray(doc.rows)) named = doc.rows.filter((row): row is StoredDevice => typeof row === "object" && row !== null && typeof (row as { id?: unknown }).id === "string");
     } catch { /* no pending file, or one that names no rows: the rows held now */ }
     return [...named.filter((row) => !this.state.devices.some((d) => d.id === row.id)), ...this.state.devices];

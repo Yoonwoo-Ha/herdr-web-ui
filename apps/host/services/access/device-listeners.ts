@@ -1,38 +1,26 @@
 /**
  * Who a DeviceStore tells (devices.ts): the gate closing to strangers (closeGate, onGateClosed, endWithGate), a durable
- * enrollment (onPaired, announce), and the end of a row's authority (onRevoke). The gate's and the enrollments'
- * listeners live here alone; the revocation listeners stay in the store's state, which the revoke group reads too.
+ * enrollment (onPaired, announce), an account row that may be listed no more (onListedChange), and the end of a row's
+ * authority (onRevoke). The revocation listeners stay in the store's state, which the revoke group reads too; the others
+ * live here alone.
  */
 import { randomBytes } from "node:crypto";
-import type { AccountRowSource } from "../../account/account-devices.ts";
 import type { DevicePairedEvent } from "../../../../packages/protocol/protocol.ts";
 import type { StoredDevice } from "./device-registry.ts";
+import { describe } from "./device-removals.ts";
+import type { DeviceStoreCore } from "./device-store-core.ts";
 import type { DeviceStoreState } from "./device-store-parts.ts";
 
-/** What the listener group asks of the DeviceStore it belongs to: read at each call, as the store's own members were. */
-export interface ListenerPorts {
-  /** the gate as the registry holds it (DeviceStore.rawGated) */
-  rawGated(): boolean;
-  assertWritable(): void;
-  save(devices: StoredDevice[], gateClosedAt?: string | null): void;
-  /**
-   * drops the code pending (DevicePairing.voidPending): its end is told to the pairing-end listeners (onPairingEnded) in
-   * this same turn, before closeGate returns; only the gate listeners are told later (tellGateClosed)
-   */
-  voidPending(): void;
-  joinedRows(): Pick<AccountRowSource, "row"> | null;
-}
-
 /**
- * The listener group of DeviceStore: it holds who hears of the gate closing and of each enrollment, closes the gate,
- * and registers the end of a row's authority on the store's own state object. The store's public methods delegate
- * here, and its other groups reach announce and tellGateClosed through their ports.
+ * The listener group of DeviceStore: it holds who hears of the gate closing, of each enrollment and of a listed change,
+ * closes the gate, and registers the end of a row's authority on the store's own state object.
  */
 export class DeviceListeners {
   private readonly gateListeners = new Set<() => void>();
   private readonly pairings = new Set<(event: DevicePairedEvent, origin: readonly string[]) => void>();
+  private readonly listedChanges = new Set<() => void>();
 
-  constructor(private readonly state: Pick<DeviceStoreState, "devices" | "gateClosedAt" | "pending" | "revocations" | "unconfirmedFirstPairs">, private readonly ports: ListenerPorts) {}
+  constructor(private readonly state: Pick<DeviceStoreState, "devices" | "gateClosedAt" | "pending" | "revocations" | "unconfirmedFirstPairs">, private readonly core: DeviceStoreCore) {}
 
   /**
    * Hears of the gate closing to strangers (`gated` turning true): the first device's cookie came back, or the
@@ -47,7 +35,7 @@ export class DeviceListeners {
 
   /** The end of what the open LAN alone let in: `close` when the gate closes, at once when it is closed already. */
   endWithGate(close: () => void): () => void {
-    if (this.ports.rawGated()) { close(); return () => {}; }
+    if (this.core.rawGated) { close(); return () => {}; }
     return this.onGateClosed(close);
   }
 
@@ -55,12 +43,13 @@ export class DeviceListeners {
   /** Closes the registry's own gate; closing a closed gate does nothing. */
   closeGate(): void {
     // a registry that could not be read is closed already (rawGated): nothing to write, and nothing to throw
-    if (this.ports.rawGated()) return;
-    this.ports.assertWritable();
+    if (this.core.rawGated) return;
+    this.core.assertWritable();
     const gate = new Date().toISOString();
-    this.ports.save(this.state.devices, gate);
+    this.core.save(this.state.devices, gate);
     this.state.gateClosedAt = gate;
-    this.ports.voidPending();
+    // the code's end is told to the pairing-end listeners in this turn, before this returns; only the gate's are told later
+    this.core.pairing.voidPending();
     this.state.unconfirmedFirstPairs = [];
   }
 
@@ -70,7 +59,7 @@ export class DeviceListeners {
    */
   onRevoke(id: string, close: (waiting?: true) => void): () => void {
     // a row that waits to link has sessions too: they end when it goes, as a device's do when it is revoked
-    if (!this.state.devices.some((device) => device.id === id) && this.state.pending?.waiting?.rows.has(id) !== true && (this.ports.joinedRows()?.row(id) ?? null) === null) { close(); return () => {}; }
+    if (!this.state.devices.some((device) => device.id === id) && this.state.pending?.waiting?.rows.has(id) !== true && (this.core.joinedRows?.row(id) ?? null) === null) { close(); return () => {}; }
     const listeners = this.state.revocations.get(id) ?? new Set<(waiting?: true) => void>();
     listeners.add(close);
     this.state.revocations.set(id, listeners);
@@ -87,6 +76,18 @@ export class DeviceListeners {
   onPaired(listener: (event: DevicePairedEvent, origin: readonly string[]) => void): () => void {
     this.pairings.add(listener);
     return () => { this.pairings.delete(listener); };
+  }
+
+  /** Hears that an account row may have stopped being listed: after a write of either file, a refusal, a safety change. */
+  onListedChange(listener: () => void): () => void {
+    this.listedChanges.add(listener);
+    return () => { this.listedChanges.delete(listener); };
+  }
+
+  listedChanged(): void {
+    for (const listener of [...this.listedChanges]) {
+      try { listener(); } catch (error) { console.warn(`[devices] a listed-row listener failed: ${describe(error)}`); }
+    }
   }
 
   /**

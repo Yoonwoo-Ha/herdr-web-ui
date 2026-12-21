@@ -433,6 +433,12 @@ describe("an account's signed removal of a key, with the release flag off", () =
     expect(w.store.removedByAccount(w.keys.KA!)).toBe(true);
   });
 
+  it("tells the removal of the key's rows as this PC's own when the record names nobody", async () => {
+    const w = await plainWorld([{ name: "A", keyOf: "KA", day: 1 }, { name: "B", keyOf: "KB", day: 2 }]);
+    expect(w.store.removeAccountKey(w.keys.KA!, ACCOUNT, { id: RECORD, issuedAt: new Date().toISOString() })).toBe(true);
+    expect(w.log.at(-1)).toBe("removed A by pc key KA disk B");
+  });
+
   it("leaves a pairing made on this PC after the removal was signed and drops only the key's other rows, writing no tombstone", async () => {
     const w = await plainWorld([{ name: "A1", keyOf: "KA", addedBy: "B", day: 1 }, { name: "A2", keyOf: "KA", day: 20 }, { name: "B", keyOf: "KB", day: 3 }]);
     expect(w.store.removeAccountKey(w.keys.KA!, ACCOUNT, { id: RECORD, issuedAt: "2026-10-10T00:00:00.000Z" })).toBe(true);

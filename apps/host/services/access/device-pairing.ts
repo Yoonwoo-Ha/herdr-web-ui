@@ -1,6 +1,7 @@
 import { randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import type { AccountPairing, AccountPairingEnd, AccountPairingState } from "../../../../packages/protocol/protocol.ts";
-import type { DeviceStoreState, PairingCode, PairingFailurePath, ProvisionalRow, WaitingRows } from "./devices.ts";
+import type { DeviceStoreCore } from "./device-store-core.ts";
+import type { DeviceStoreState, PairingCode, PairingFailurePath, ProvisionalRow } from "./devices.ts";
 
 /** How long a pairing code pairs new devices. */
 export const CODE_TTL_MS = 10 * 60_000;
@@ -83,31 +84,16 @@ export class PairingFinishingError extends Error {
   }
 }
 
-/** What the pairing-code group asks of the DeviceStore it belongs to: read at each call, so a spy on the store still binds. */
-export interface PairingPorts {
-  assertWritable(): void;
-  has(id: string): boolean;
-  canHoldCode(id: string): boolean;
-  approverAccount(id: string): string | null;
-  account(): string | null;
-  opensAll(): boolean;
-  /** the row `id` that waits to link goes at this look when its time is over (DeviceStore.provisional); nothing is handed back */
-  dropIfLinkTimeOver(id: string): void;
-  /** a row that waited under a code that ended goes with it: the one reason this group drops a row for */
-  dropProvisional(waiting: WaitingRows, row: ProvisionalRow, why: "code_ended"): void;
-}
-
 /** The fields of the store's state the pairing-code group reads and writes; the rows, the gate and the denies are not among them. */
 export type PairingState = Pick<DeviceStoreState, "pending" | "clock" | "codeIssues" | "codeStarts" | "endedAccountCodes" | "pairingEndedListeners" | "relayFailures" | "unconfirmedFirstPairs">;
 
 /**
  * The pairing-code group of DeviceStore: who may start a code and what it admits, its guesses, its ten minutes on
  * both clocks, the issue and relay failure limits, the codes made for a PC in no account or for one account, and every
- * end of a code with whom it is told to. It works on the store's own state object; the store's public methods
- * delegate here. The rows that wait to link under a code stay with the store (ports).
+ * end of a code with whom it is told to. The rows that wait to link under a code are the linking group's.
  */
 export class DevicePairing {
-  constructor(private readonly state: PairingState, private readonly ports: PairingPorts) {}
+  constructor(private readonly state: PairingState, private readonly core: DeviceStoreCore) {}
 
   /** Hears every end of a code (cancel, expiry, an admission, Revoke all, a relay identity reset), by its id (T71). */
   onPairingEnded(listener: (codeId: string) => void): () => void {
@@ -135,10 +121,10 @@ export class DevicePairing {
    * now, starts nothing (assertHolder), and the code pending stays as it was.
    */
   startPairing(now = Date.now(), from: { remote: boolean; startedBy: string | null; memberRequired: boolean; ownPc?: boolean; open?: boolean; noAccountOnly?: boolean; by?: string | null; account?: string; issuedUnder?: string } = { remote: false, startedBy: null, memberRequired: false, ownPc: true }): PairingCode {
-    this.ports.assertWritable();
+    this.core.assertWritable();
     const { by = null, account, issuedUnder, ...how } = from;
     if (by !== null) this.assertHolder(by);
-    if (how.startedBy !== null && !this.ports.has(how.startedBy)) throw new DeviceGoneError();
+    if (how.startedBy !== null && !this.core.has(how.startedBy)) throw new DeviceGoneError();
     this.pruneUnconfirmedFirstPairs(now);
     this.state.codeIssues = this.state.codeIssues.filter((at) => now - at < PAIRING_WINDOW_MS);
     if (this.state.codeIssues.length >= 10) throw new PairingRateLimitedError(Math.ceil(((this.state.codeIssues[0] ?? now) + PAIRING_WINDOW_MS - now) / 1000));
@@ -149,7 +135,7 @@ export class DevicePairing {
     this.state.pending = {
       code, id: randomBytes(16).toString("hex"), expires: now + CODE_TTL_MS, deadline: this.state.clock.now() + CODE_TTL_MS, attempts: 0, ...how,
       // the account its starter approves the pairing for, judged as the code is made: a starter that joins later approved nothing
-      ...(how.startedBy !== null && this.ports.approverAccount(how.startedBy) !== null ? { approvedIn: this.ports.approverAccount(how.startedBy)! } : {}),
+      ...(how.startedBy !== null && this.core.admission.approverAccount(how.startedBy) !== null ? { approvedIn: this.core.admission.approverAccount(how.startedBy)! } : {}),
       holders: new Set([by, how.startedBy].filter((id): id is string => id !== null)),
       ...(how.noAccountOnly === true ? { waiting: { usesLeft: PAIRING_USES, rows: new Map<string, ProvisionalRow>(), turnedAway: [] } } : {}),
       // no paired device asked for it: a person at this PC did (addAtPcRequired)
@@ -157,7 +143,7 @@ export class DevicePairing {
       ...(how.noAccountOnly === true && account !== undefined ? { named: { account } } : {}),
       ...(how.noAccountOnly === true && issuedUnder !== undefined ? { issuedUnder } : {}),
     };
-    if (this.ports.opensAll()) {
+    if (this.core.opensAll()) {
       // the code ends on the store's own clock when its ten minutes are over, not at the next look (T71)
       const pending = this.state.pending;
       pending.cancelExpiry = this.state.clock.setTimeout(() => {
@@ -185,7 +171,7 @@ export class DevicePairing {
    */
   pairingForNoAccount(by: string | null = null, now = Date.now(), issuedUnder?: string): PairingCode {
     if (by !== null) this.assertHolder(by);
-    if (this.ports.account() !== null) throw new PcInAccountError();
+    if (this.core.account() !== null) throw new PcInAccountError();
     const active = this.activePairing(now);
     const pending = this.state.pending;
     // never a code made for one account: the device that pairs with this one is taken into the account named for the PC
@@ -222,7 +208,7 @@ export class DevicePairing {
       return { ...active, expect_account: account, pairing: { id: pending.id } };
     }
     // a PC in an account says so first (startAccountPairing)
-    if (want !== undefined && want !== "new" && this.ports.account() === null) throw new PairingGoneError();
+    if (want !== undefined && want !== "new" && this.core.account() === null) throw new PairingGoneError();
     return this.startAccountPairing(account, by, now);
   }
 
@@ -234,7 +220,7 @@ export class DevicePairing {
    * names it for a read of its state (accountPairingState). `by` as in startPairing.
    */
   startAccountPairing(account: string, by: string | null = null, now = Date.now()): PairingCode & AccountPairing {
-    if (this.ports.account() !== null) throw new PcInAccountError();
+    if (this.core.account() !== null) throw new PcInAccountError();
     const started = this.startPairing(now, { remote: false, startedBy: null, memberRequired: false, noAccountOnly: true, by, account });
     return { ...started, expect_account: account, pairing: { id: this.state.pending!.id } };
   }
@@ -284,7 +270,7 @@ export class DevicePairing {
    * next would be paired with a PC that has members, with nobody approving and nobody asked.
    */
   endNoAccountCode(): void {
-    if (this.state.pending?.noAccountOnly === true && this.ports.account() !== null) this.endPairing(undefined, "joined");
+    if (this.state.pending?.noAccountOnly === true && this.core.account() !== null) this.endPairing(undefined, "joined");
   }
 
   /**
@@ -303,8 +289,8 @@ export class DevicePairing {
    * watches (DeviceReadOnlyError).
    */
   private assertHolder(id: string): void {
-    if (!this.ports.has(id)) throw new DeviceGoneError();
-    if (!this.ports.canHoldCode(id)) throw new DeviceReadOnlyError();
+    if (!this.core.has(id)) throw new DeviceGoneError();
+    if (!this.core.admission.canHoldCode(id)) throw new DeviceReadOnlyError();
   }
 
   /**
@@ -316,6 +302,18 @@ export class DevicePairing {
   codeOver(pending: { expires: number; deadline: number; over?: true }, now: number): boolean {
     if (now > pending.expires || this.state.clock.now() > pending.deadline) pending.over = true;
     return pending.over === true;
+  }
+
+  /**
+   * The code made for a PC in no account that is alive now (pairingForNoAccount, startAccountPairing): the code pending
+   * and the PC still in no account, within its ten minutes or, past them, while a device that paired with it in time
+   * still waits to link (expirePending; it pairs no new device then). Null for none. What it returns names that code
+   * and no later one, so a link holds it from its arrival to its write (LinkArrival).
+   */
+  pinnedCode(now = Date.now()): object | null {
+    if (this.state.pending?.noAccountOnly === true && this.codeOver(this.state.pending, now)) this.expirePending();
+    const pending = this.state.pending;
+    return pending?.noAccountOnly === true && this.core.account() === null && (!this.codeOver(pending, now) || (pending.waiting?.rows.size ?? 0) > 0) ? pending : null;
   }
 
   /** The id of the code pending (endPairing, accountPairingState); null when none is. */
@@ -351,7 +349,7 @@ export class DevicePairing {
     if (id !== undefined) for (const listener of [...this.state.pairingEndedListeners]) {
       try { listener(id); } catch (error) { console.warn(`[devices] a pairing-end listener failed: ${error instanceof Error ? error.message : String(error)}`); }
     }
-    if (waiting) for (const row of [...waiting.rows.values()]) this.ports.dropProvisional(waiting, row, "code_ended");
+    if (waiting) for (const row of [...waiting.rows.values()]) this.core.removals.dropProvisional(waiting, row, "code_ended");
     if (named && id !== undefined) {
       const joined = why === "joined" ? waiting?.joined : undefined;
       this.state.endedAccountCodes = [...this.state.endedAccountCodes, { state: "ended" as const, id, expect_account: named.account, ended: { why, at: new Date().toISOString() }, ...(joined ? { joined } : {}), turned_away: [...waiting?.turnedAway ?? []] }]
@@ -367,7 +365,7 @@ export class DevicePairing {
   expirePending(): void {
     const waiting = this.state.pending?.waiting;
     // a row whose time is over goes at this look (provisional)
-    if (waiting) for (const id of [...waiting.rows.keys()]) this.ports.dropIfLinkTimeOver(id);
+    if (waiting) for (const id of [...waiting.rows.keys()]) this.core.linking.provisional(id);
     if (this.state.pending !== null && (this.state.pending.waiting?.rows.size ?? 0) === 0) this.voidPending("expired");
   }
 
@@ -381,7 +379,7 @@ export class DevicePairing {
     // the devices that paired with it in time still have their own time to link (expirePending)
     if (this.codeOver(pending, now)) { this.expirePending(); return false; }
     // made for a PC in no account, and the PC is in one: it ended as the PC joined (endNoAccountCode), and pairs nobody
-    if (pending.noAccountOnly === true && this.ports.account() !== null) { this.endPairing(undefined, "joined"); return false; }
+    if (pending.noAccountOnly === true && this.core.account() !== null) { this.endPairing(undefined, "joined"); return false; }
     if (lan) {
       if ((pending.lanAttempts ?? 0) >= CODE_ATTEMPTS) return false;
       if (same(code.replace(/\D/g, ""), pending.code)) return true;
@@ -397,7 +395,7 @@ export class DevicePairing {
   }
 
   assertRelayPairing(path: PairingFailurePath = "code", now = Date.now()): void {
-    this.ports.assertWritable();
+    this.core.assertWritable();
     const { blockedUntil } = this.state.relayFailures[path];
     if (now < blockedUntil) throw new PairingRateLimitedError(Math.ceil((blockedUntil - now) / 1000));
   }
