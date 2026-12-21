@@ -1,12 +1,15 @@
 /**
- * Paid native handoffs on a dedicated test PC. Preflight never contacts a host. A live
- * run stops on the first failure and leaves the disposable workspaces for inspection.
+ * Paid checks of the native task SDK (docs/live-agent-matrix.md). Without --live nothing starts and no host is contacted.
+ * The default is the task matrix (native-matrix.ts). `handoffs` runs the caller-to-worker pairs in this file on a dedicated
+ * test PC: that run stops on the first failure and leaves the disposable workspaces for inspection.
  */
 import { closeSync, constants, fstatSync, mkdtempSync, openSync, readSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isAgentAtRest } from "../packages/protocol/agent-status.ts";
-import { createNativeClient, type LiveSession, type NativeClient, type NativeTask, type SessionHandle } from "../packages/sdk/core.ts";
+import { createNativeClient, type NativeClient, type NativeTask, type SessionHandle } from "../packages/sdk/core.ts";
+import { livePorts } from "./native-matrix-host.ts";
+import { runTaskMatrix, verified } from "./native-matrix.ts";
 import { refuseHeavyHere } from "./no-heavy-here.ts";
 
 const harnesses = ["claude", "codex", "agy"] as const;
@@ -14,7 +17,7 @@ type Agent = typeof harnesses[number];
 type Pair = { caller: Agent; worker: Agent };
 const isAgent = (value: string | undefined): value is Agent => harnesses.some(name => name === value);
 const delay = () => Bun.sleep(750);
-const usage = "bun scripts/native-agents-live.ts [--caller AGENT --worker AGENT] [--reuse-agy] [--live]";
+const usage = "bun scripts/native-agents-live.ts handoffs [--caller AGENT --worker AGENT] [--reuse-agy] [--live]";
 
 function plan(args: readonly string[]) {
   let live = false;
@@ -57,10 +60,6 @@ export interface MatrixPorts {
   connect(url: string): Host;
   createRoot(): string;
   emit(row: object): void;
-}
-
-function verified(row: LiveSession) {
-  return !row.targetRefusal && !!row.terminalId && row.target?.machineId === "local" && row.target.paneId === row.paneId && !!row.target.binding;
 }
 
 /** A symlink, hard link to the challenge or FIFO is not a caller's answer. Bound the read as well. */
@@ -203,11 +202,20 @@ export async function runMatrix(args: readonly string[], url: string | undefined
   } catch { return summary("host_unavailable"); }
 }
 
-if (import.meta.main) {
-  process.exitCode = await runMatrix(process.argv.slice(2), process.env["OVIS_MATRIX_URL"], {
+async function main(args: readonly string[]): Promise<number> {
+  if (args[0] !== "handoffs") {
+    if (args.includes("--live")) refuseHeavyHere("native agent matrix");
+    // the first Ctrl+C ends the current cell, and the run still stops what it started
+    const stop = new AbortController();
+    for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => stop.abort());
+    return runTaskMatrix(args, livePorts, stop.signal);
+  }
+  return runMatrix(args.slice(1), process.env["OVIS_MATRIX_URL"], {
     installed: name => !!Bun.which(name),
-    connect: url => createNativeClient({ url, token: process.env["OVIS_MATRIX_TOKEN"] }),
+    connect: at => createNativeClient({ url: at, token: process.env["OVIS_MATRIX_TOKEN"] }),
     createRoot: () => mkdtempSync(join(tmpdir(), "ovis-matrix-")),
     emit: row => console.log(JSON.stringify(row)),
   });
 }
+
+if (import.meta.main) process.exitCode = await main(process.argv.slice(2));

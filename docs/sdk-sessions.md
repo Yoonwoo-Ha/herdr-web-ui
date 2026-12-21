@@ -543,8 +543,11 @@ The underlying terminal history follows herdr-core's own retention policy.
 command examples and `ovis sdk guide recovery` for a lost response. MCP grants for
 `sessions.spawn`, `tasks.assign`, `tasks.artifact` and each `jobs.*` tool require the exact tool names in `--only`.
 
-[The live matrix](live-agent-matrix.md) supports a single ordered pair or the complete set.
-`bun scripts/native-agents-live.ts` reports local prerequisites without launching agents.
+[The live matrix](live-agent-matrix.md) checks each task operation with each agent on both runtimes.
+`bun scripts/native-agents-live.ts` reports local prerequisites without launching agents. With
+`--live` it starts a disposable host for each runtime and prints one JSON line per cell.
+
+The `handoffs` mode of the same script has one agent delegate to another, for a single ordered pair or the complete set.
 On a disposable test PC with signed-in Claude Code, Codex and Antigravity, set
 `OVIS_MATRIX_URL` to a dedicated loopback Ovis origin with no terminals or tasks.
 Configure its own CLI and skills to use that host. Set `OVIS_MATRIX_TOKEN` only for a host
