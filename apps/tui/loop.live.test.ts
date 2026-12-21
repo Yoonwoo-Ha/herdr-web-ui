@@ -458,8 +458,6 @@ describe.skipIf(!bin || process.platform === "win32")("the screen's entry agains
       press(0, await at("New worktree"));
       await at("create and open");
       run.type("\r");
-      // the sidebar's grouped row itself: the dialog's lower left corner reads └─ too while it closes
-      const grouped = await at("└─ · worktree-", 26);
       type Session = { snapshot: { workspaces: { workspace_id: string; label: string; worktree?: { is_linked_worktree: boolean; repo_name: string; checkout_path: string } | null }[] } };
       // the web's session follows the core's events a moment behind the screen: read it until it has the new workspace
       const linked = async () => ((await (await fetch(`${origin}/api/session`)).json()) as Session).snapshot.workspaces.find((workspace) => workspace.worktree?.is_linked_worktree);
@@ -472,9 +470,28 @@ describe.skipIf(!bin || process.platform === "win32")("the screen's entry agains
       expect(made?.worktree?.repo_name).toBe("repo");
       expect(made?.label.startsWith("worktree-")).toBe(true);
       expect(await git("worktree", "list")).toContain(made!.worktree!.checkout_path);
-      // Delete worktree checkout... on the grouped row: asked first, then removed with its workspace
-      // on its name: the tree's lines are no part of the row's hit, as in herdr's (parity's rc-workspace-worktree presses there too)
-      press(2, { x: grouped.x + 5, y: grouped.y });
+      // The sidebar's grouped row itself: the dialog's lower left corner reads └─ too while it closes.
+      const menuVisible = async (): Promise<boolean> => {
+        const deadline = performance.now() + 300;
+        for (;;) {
+          if ((await gridText(run.output(), 100, 30)).includes("Delete worktree checkout...")) return true;
+          if (performance.now() >= deadline) return false;
+          await Bun.sleep(10);
+        }
+      };
+      const retryBy = performance.now() + 100_000;
+      let opened = false;
+      while (!opened && performance.now() < retryBy) {
+        if (await menuVisible()) { opened = true; break; }
+        // A right press during the create write is refused by design (`busy("context")`). Read
+        // the current row and try again only while the context menu is still absent.
+        const row = await at("└─ · worktree-", 26);
+        if (await menuVisible()) { opened = true; break; }
+        press(2, { x: row.x + 5, y: row.y });
+        opened = await menuVisible();
+      }
+      if (!opened) throw new Error("Delete worktree checkout... did not open after retrying the grouped row");
+      if (!(await menuVisible())) throw new Error("Delete worktree checkout... closed before its selection");
       press(0, await at("Delete worktree checkout..."));
       await at("delete worktree checkout?");
       run.type("\r");

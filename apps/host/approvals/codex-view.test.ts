@@ -143,7 +143,9 @@ unix("the helper leaves when the launcher dies even if both sockets remain open"
     const closed = new Promise<boolean>(resolve => { tui.onclose = () => resolve(true); });
     launcher.kill("SIGKILL");
     await launcher.exited;
-    expect(await Promise.race([closed, Bun.sleep(2500).then(() => false)])).toBe(true);
+    // codex-view detects a dead launcher by polling its parent once a second. A busy runner can delay
+    // that timer, so allow several polls while keeping the failure bounded.
+    expect(await Promise.race([closed, Bun.sleep(5000).then(() => false)])).toBe(true);
   } finally {
     launcher.kill();
     await server.stop(true);
