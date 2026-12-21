@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { spawn } from "node:child_process";
 import { watch } from "node:fs";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { platform, tmpdir, uptime } from "node:os";
 import { basename, delimiter, dirname, join, relative, resolve } from "node:path";
 
@@ -22,6 +22,7 @@ import { processStartSync } from "../../packages/protocol/desktop-process.ts";
 import { testGitEnv } from "../../scripts/test-git.ts";
 import { recordDesktopListener } from "../host/services/desktop-listener.ts";
 import { RENAMED } from "../host/platform/legacy-env.ts";
+import { filterSurfaceEntries } from "../../packages/sdk/index.ts";
 
 const ROOT = join(import.meta.dir, "../..");
 let scratch: string;
@@ -1543,6 +1544,67 @@ describe("ovis sdk and ovis mcp in a terminal of an Ovis", () => {
     return { child, call, end };
   }
 
+  it.skipIf(process.platform === "win32")("exits on one SIGTERM while an MCP named-pipe reader does not read", async () => {
+    const fifo = join(scratch, "mcp-output.fifo");
+    expect(Bun.spawnSync(["mkfifo", fifo]).exitCode).toBe(0);
+    const reader = openSync(fifo, constants.O_RDONLY | constants.O_NONBLOCK);
+    const writer = openSync(fifo, "w");
+    const child = Bun.spawn(["bun", "apps/cli/plugin.ts", "mcp"], {
+      cwd: ROOT,
+      env: launchEnv({ OVIS_URL: "http://127.0.0.1:1" }),
+      stdin: "pipe",
+      stdout: writer,
+      stderr: "ignore",
+      timeout: 30_000,
+      killSignal: "SIGKILL",
+    });
+    closeSync(writer);
+    try {
+      const request = `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })}\n`;
+      await child.stdin.write(request.repeat(20));
+      await child.stdin.flush();
+      const byte = Buffer.alloc(1);
+      let sawOutput = false;
+      const deadline = Date.now() + 30_000;
+      while (!sawOutput && Date.now() < deadline) {
+        try { sawOutput = readSync(reader, byte) === 1; }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== "EAGAIN") throw error; }
+        if (!sawOutput) await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      expect(sawOutput).toBe(true);
+      child.kill("SIGTERM");
+      expect(await child.exited).toBe(0);
+    } finally {
+      closeSync(reader);
+      child.kill();
+    }
+  }, 30_000);
+
+  it.skipIf(process.platform === "win32")("exits on one SIGTERM while MCP starts through a desktop record", async () => {
+    const record = join(scratch, "mcp-desktop.json");
+    const seen: string[] = [];
+    const server = standIn(seen);
+    const desktop = { PORT: String(server.port), OVIS_DESKTOP_COMMAND: "1", OVIS_DESKTOP_COMMAND_RECORD: record };
+    writeSaved(record, { port: Number(server.port), server: { pid: process.pid, ready: true, bun: process.execPath, started: processStartSync(process.pid) } });
+    const withdraw = recordDesktopListener(record, process.pid);
+    try {
+      for (let attempt = 0; attempt < 20; attempt++) {
+        seen.length = 0;
+        const child = Bun.spawn(["bun", "apps/cli/plugin.ts", "mcp"], { cwd: ROOT, env: launchEnv(desktop), stdin: "pipe", stdout: "pipe", stderr: "pipe", timeout: 30_000, killSignal: "SIGKILL" });
+        await child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "workspaces.list", arguments: {} } })}\n`);
+        await child.stdin.flush();
+        const deadline = Date.now() + 30_000;
+        while (seen.length === 0 && Date.now() < deadline) await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(seen.length).toBeGreaterThan(0);
+        child.kill("SIGTERM");
+        expect(await child.exited).toBe(0);
+      }
+    } finally {
+      withdraw();
+      await server.stop(true);
+    }
+  }, 30_000);
+
   it("starts `ovis mcp` with a token while its Ovis is down, and sends that Ovis the token once it answers as one", async () => {
     const port = quietPort();
     const sent: string[] = [];
@@ -2835,5 +2897,41 @@ describe("ovis audit", () => {
     // the reader starts a second late, so the command's writes outrun the pipe: all it printed must still arrive
     const counted = await Bun.$`bun apps/cli/plugin.ts audit --tail 4000 | (sleep 1; wc -c)`.cwd(ROOT).env(launchEnv({ OVIS_STATE_DIR: state, PORT: "1" }) as Record<string, string>).text();
     expect(Number(counted.trim())).toBe(Buffer.byteLength(line) * 4000);
+  });
+
+  it("prints long SDK JSON whole through a full pipe to a reader that starts late", async () => {
+    const expected = Buffer.byteLength(`${JSON.stringify(filterSurfaceEntries(), null, 2)}\n`);
+    const env = launchEnv({ PORT: "1" });
+    const child = Bun.spawn([
+      "bash",
+      "-o",
+      "pipefail",
+      "-c",
+      `(head -c 60000 /dev/zero; bun apps/cli/plugin.ts sdk list --json) | (sleep 1; wc -c)`,
+    ], { cwd: ROOT, env, stdout: "pipe", stderr: "pipe", timeout: 30_000, killSignal: "SIGKILL" });
+    const [out, err, exitCode] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    expect({ exitCode, err, bytes: Number(out.trim()) }).toEqual({ exitCode: 0, err: "", bytes: 60000 + expected });
+    expect(expected).toBeGreaterThan(8192);
+
+    const early = Bun.spawn(["bash", "-o", "pipefail", "-c", "bun apps/cli/plugin.ts sdk list --json | head -n 1"], { cwd: ROOT, env, stdout: "pipe", stderr: "pipe", timeout: 30_000, killSignal: "SIGKILL" });
+    const [earlyOut, earlyErr, earlyCode] = await Promise.all([new Response(early.stdout).text(), new Response(early.stderr).text(), early.exited]);
+    expect({ earlyCode, earlyOut, earlyErr }).toEqual({ earlyCode: 0, earlyOut: "[\n", earlyErr: "" });
+  });
+
+  it.skipIf(process.platform !== "linux")("fails briefly when stdout is a full disk", async () => {
+    const child = Bun.spawn(["bash", "-o", "pipefail", "-c", "bun apps/cli/plugin.ts sdk list --json > /dev/full"], { cwd: ROOT, env: launchEnv({ PORT: "1" }), stdout: "pipe", stderr: "pipe", timeout: 30_000, killSignal: "SIGKILL" });
+    const [out, err, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    expect({ exitCode, out, err }).toEqual({ exitCode: 1, out: "", err: expect.stringContaining("output") });
+  });
+
+  it.skipIf(process.platform !== "linux")("reports a full disk on version without a stack trace", async () => {
+    const child = Bun.spawn(["bash", "-o", "pipefail", "-c", "bun apps/cli/plugin.ts --version > /dev/full"], { cwd: ROOT, env: launchEnv({ PORT: "1" }), stdout: "pipe", stderr: "pipe", timeout: 30_000, killSignal: "SIGKILL" });
+    const [out, err, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    expect({ exitCode, out, err }).toEqual({ exitCode: 1, out: "", err: expect.stringContaining("output") });
+    expect(err).not.toContain("at ");
   });
 });

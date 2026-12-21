@@ -22,6 +22,7 @@ import {
 } from "../../packages/sdk/index.ts";
 import { mcpHelp } from "./sdk-help.ts";
 import { commandClient, resolveOvisConnection, type CliEnv, type ConnectionFlagInput, type SdkCommandDeps } from "./sdk-cmd.ts";
+import { exitAfterOutput } from "./cli-output.ts";
 
 export { mcpHelp };
 
@@ -127,6 +128,7 @@ export interface McpStdioOptions {
   readonly signal?: AbortSignal;
   readonly maxFrameBytes?: number;
   readonly onClose?: () => Promise<void> | void;
+  readonly onSignal?: () => void;
 }
 
 export interface McpStdioHandle {
@@ -152,6 +154,7 @@ export interface ParsedMcpArgs {
 export interface McpCommandDeps extends SdkCommandDeps {
   readonly stdin?: AsyncIterable<Uint8Array | string>;
   readonly onHttpReady?: (server: McpHttpServer) => void;
+  readonly onSignal?: () => void;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -973,7 +976,13 @@ export function parseMcpArgs(argv: readonly string[], env: CliEnv = process.env)
 
 async function runStdio(handler: McpHandler, options: McpStdioOptions): Promise<number> {
   const handle = serveMcpStdio(handler, options);
+  let signalled = false;
+  let signalResolve!: () => void;
+  const signal = new Promise<void>((resolve) => { signalResolve = resolve; });
   const onSignal = (): void => {
+    signalled = true;
+    options.onSignal?.();
+    signalResolve();
     // Iterator return waits for an outstanding read when the parent keeps the pipe open.
     void handle.close();
     if (options.input === undefined) process.stdin.destroy();
@@ -981,12 +990,12 @@ async function runStdio(handler: McpHandler, options: McpStdioOptions): Promise<
   process.on("SIGINT", onSignal);
   process.on("SIGTERM", onSignal);
   try {
-    await handle.done;
+    await Promise.race([handle.done, signal]);
     return 0;
   } finally {
     process.off("SIGINT", onSignal);
     process.off("SIGTERM", onSignal);
-    await handle.close();
+    if (!signalled) await handle.close();
   }
 }
 
@@ -1007,10 +1016,15 @@ export async function runMcpCommand(
     ...(deps.stdin !== undefined ? { input: deps.stdin } : {}),
     output: stdout,
     ...(deps.signal !== undefined ? { signal: deps.signal } : {}),
+    ...(deps.onSignal !== undefined ? { onSignal: deps.onSignal } : {}),
   };
   let parsed: ParsedMcpArgs;
   let client: OvisClient;
   const caller = mcpCaller();
+  let startupSignalled = false;
+  const onStartupSignal = (): void => { startupSignalled = true; deps.onSignal?.(); };
+  process.on("SIGINT", onStartupSignal);
+  process.on("SIGTERM", onStartupSignal);
   // parsing and building the client (a malformed URL among its errors) answer only through the safe output
   try {
     if (argv.includes("--codex-statusline")) {
@@ -1019,14 +1033,25 @@ export async function runMcpCommand(
       }
       // The CLI also loads this module for stop and status before packages are installed.
       const footer = await import("./codex-statusline.ts");
+      process.off("SIGINT", onStartupSignal);
+      process.off("SIGTERM", onStartupSignal);
+      if (startupSignalled) return 0;
       return runStdio(rpcHandler({ kind: "codex-statusline", footer }), stdio);
     }
     parsed = parseMcpArgs(argv, deps.env);
     client = await commandClient(parsed.connectionFlags, deps, caller.current);
   } catch (error) {
+    process.off("SIGINT", onStartupSignal);
+    process.off("SIGTERM", onStartupSignal);
     const ovisError = toOvisError(error);
     stderr(`${JSON.stringify({ error: toSafeErrorPayload(ovisError) }, null, 2)}\n`);
     return ovisError.kind === "usage" ? 2 : 1;
+  }
+  process.off("SIGINT", onStartupSignal);
+  process.off("SIGTERM", onStartupSignal);
+  if (startupSignalled) {
+    await client.close();
+    return 0;
   }
   const handler = createMcpHandler({ client, ...parsed.filter, caller });
 
@@ -1057,8 +1082,8 @@ export async function runMcpCommand(
     const finish = (): void => {
       if (settled) return;
       settled = true;
-      process.off("SIGINT", finish);
-      process.off("SIGTERM", finish);
+      process.off("SIGINT", onSignal);
+      process.off("SIGTERM", onSignal);
       deps.signal?.removeEventListener("abort", finish);
       resolve();
     };
@@ -1066,8 +1091,9 @@ export async function runMcpCommand(
       finish();
       return;
     }
-    process.on("SIGINT", finish);
-    process.on("SIGTERM", finish);
+    const onSignal = (): void => { deps.onSignal?.(); finish(); };
+    process.on("SIGINT", onSignal);
+    process.on("SIGTERM", onSignal);
     deps.signal?.addEventListener("abort", finish, { once: true });
   });
 
@@ -1077,5 +1103,5 @@ export async function runMcpCommand(
 
 if (import.meta.main) {
   const code = await runMcpCommand(process.argv.slice(2));
-  if (code !== 0) process.exit(code);
+  if (code !== 0) await exitAfterOutput(code);
 }

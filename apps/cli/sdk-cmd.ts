@@ -20,6 +20,7 @@ import {
   type OvisWebSocketLike,
 } from "../../packages/sdk/index.ts";
 import { DEFAULT_OVIS_URL, sdkHelp } from "./sdk-help.ts";
+import { exitAfterOutput } from "./cli-output.ts";
 import type { commandServer } from "./plugin-port.ts";
 import sdkGuide from "../../skills/ovis-workspace/references/sdk.md" with { type: "text" };
 import agentsGuide from "../../skills/ovis-workspace/references/agents.md" with { type: "text" };
@@ -918,5 +919,5 @@ export async function runSdkCommand(
 
 if (import.meta.main) {
   const code = await runSdkCommand(process.argv.slice(2));
-  if (code !== 0) process.exit(code);
+  if (code !== 0) await exitAfterOutput(code);
 }
