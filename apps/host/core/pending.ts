@@ -52,6 +52,7 @@ import { isPiProcess, piTranscriptPath, processArgv } from "../agents/pi/pi.ts";
 import { PendingRequestBook } from "../panes/pending-requests.ts";
 import { captureCodexDelivery, CodexDeliveries, type CodexDeliveryAnchor } from "../agents/codex/codex-delivery.ts";
 import { rememberCodexConsumed } from "../agents/codex/codex-consumed.ts";
+import { AgyDeliveries } from "../agents/agy/agy-delivery.ts";
 import { codexOpenRollout, paneCodexHomePlaced } from "../agents/codex/codex.ts";
 import type { OmoStatus } from "../agents/common/line-status.ts";
 import { heldOmoProcess, omoForegroundSession, type OmoForegroundSession } from "../agents/omo/omo.ts";
@@ -287,6 +288,16 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
         }
       }
     }).catch(() => { /* A later native invalidation retries; no failed read confirms input. */ });
+  }
+  const agyTyped = new AgyDeliveries<PendingItem>();
+  /** Agy's ledger shows the input of a Send now its steering window left unconfirmed (#6898): that row alone is settled. */
+  async function reconcileAgyDeliveries(paneId: string): Promise<void> {
+    if (!agyTyped.has(paneId)) return;
+    // only a row still held for its receipt, uncertain, in this pane: a discarded or settled one's receipt claims nothing
+    const held = (item: PendingItem): boolean => pending.get(item.owner, paneId, item.message.id) === item && item.message.state === "uncertain";
+    await serialize(paneId, async () => {
+      for (const item of await agyTyped.reconcile(paneId, held)) pending.confirmRecorded(item, () => true);
+    }).catch(() => { /* A failed read confirms nothing; the next ledger change reads again. */ });
   }
 
   const piTyped = new Map<string, PiTypedReceipt[]>();
@@ -557,6 +568,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
     // transcript confirmation and makes the saved receipt dismissible.
     failPi(paneId, piTyped.get(paneId) ?? []);
     codexTyped.invalidate(paneId);
+    agyTyped.invalidate(paneId);
     if (fault.code === "pane_not_found") {
       for (const message of pending.list(FIRST_MESSAGE_OWNER, paneId)) {
         const item = pending.get(FIRST_MESSAGE_OWNER, paneId, message.id);
@@ -922,7 +934,8 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
       const lease = item.lease ?? pendingLease(by, item.paneId);
       reply = await dispatchPendingText(by, item.paneId, item.message.text, lease, item.identity,
         automatic, arrivedAt, (working, restarting, readMark) => pending.committing(item, working, restarting, readMark), interruptWorkingCodex, item.message.request_id, item.message.agent_only === true, false,
-        { withdrawn: () => withdrawn.has(item), waiting: (waits) => pending.sendingWaitsFor(item, waits ? "omp_starting" : undefined), started: (task) => pendingFrames.tasks.dispatched(item.message.id, task) }, item);
+        { withdrawn: () => withdrawn.has(item), waiting: (waits) => pending.sendingWaitsFor(item, waits ? "omp_starting" : undefined), started: (task) => pendingFrames.tasks.dispatched(item.message.id, task),
+          agyReceipt: (anchor, text) => agyTyped.track(item.paneId, anchor, text, item) }, item);
     } catch (error) {
       reply = { ok: false, ...pendingFault(error, options.herdrFailure) };
     }
@@ -948,6 +961,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
     // by one, a later one would be typed ahead of it if the screen closed between two tries.
     if (automatic && reply.unannounced === true && fault !== undefined) pending.holdPane(item.paneId, fault);
     void reconcileCodexDeliveries(item.paneId);
+    void reconcileAgyDeliveries(item.paneId);
     return result;
   }
   function drainPending(paneId: string): void {
@@ -1385,6 +1399,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
     drainPending(paneId);
     if (piTyped.has(paneId)) void reconcilePiDeliveries(paneId);
     void reconcileCodexDeliveries(paneId);
+    void reconcileAgyDeliveries(paneId);
   }
   function replayPendingOutcome(owner: Client, paneId: string, id: string): boolean {
     const outcome = pending.outcome(owner, paneId, id) ?? pending.outcome(FIRST_MESSAGE_OWNER, paneId, id);
@@ -1396,5 +1411,5 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
   const captureTarget = (paneId: string, typed: boolean, withPi = !typed) => captureSubmittedTarget(paneId, typed, (id) => omo.sessionOf(id), withPi);
   const pendingFrames = createPendingFrames({ messageWriter, captureTarget, options, clients, attachments, serialize, laneBusy, authorizeSocket, submitText, queueHeld, cardWaiting, SUBMIT_DEADLINE_MS, commands, PI_RESUME_LIMIT, pending, hasGrant: id => grants.has(id), elapsed, resumeKey, PI_RESUME_MS, completed, submitting, requestBook, requestFingerprint, pendingLease, pendingContext, pinPiSession, omoUnpinnedFault, typedWhileOmpStarted, dispatchPendingText, authorizePending, replayPendingOutcome, draftConfirmations, drainPending, askFirstMessage, pendingRequests, ompWaits, ompStarts, linesTyped, currentIdentity, behindCodexTurn, pushResumed, prunePi, withdrawn, piTyped, discardPiReceipt, bindLaunched, dispatchPending, takenWithPane, FIRST_MESSAGE_OWNER, isClient, agentRuns, TYPED_WHILE_WAITING, LAUNCH_GONE });
 
-  return { pending, holdPending, holdPendingPane, movePendingPane, drainPending, pendingFrames, queueFirstMessage, askFirstMessage, attached, resumeQueued, closeConnection, stopPending, reconcilePiDeliveries, reconcileCodexDeliveries };
+  return { pending, holdPending, holdPendingPane, movePendingPane, drainPending, pendingFrames, queueFirstMessage, askFirstMessage, attached, resumeQueued, closeConnection, stopPending, reconcilePiDeliveries, reconcileCodexDeliveries, reconcileAgyDeliveries };
 }

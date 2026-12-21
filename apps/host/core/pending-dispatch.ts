@@ -29,7 +29,7 @@ import type { PiReceiptCapacity, PiDeliveryAnchor, PiReceiptReservation } from "
 import type { CodexDeliveries, CodexDeliveryAnchor } from "../agents/codex/codex-delivery.ts";
 import { WINDOWS_CTRL_ENTER } from "../../../packages/protocol/herdr-input.ts";
 import { agySteeringPending, interruptCodexSteering } from "../agents/codex/codex-steering.ts";
-import { agyDeliveryAccepted, agyLogStillAtProbe, captureAgyDelivery, checkAgyDeliveryStart } from "../agents/agy/agy-delivery.ts";
+import { agyDeliveryAccepted, agyLogStillAtProbe, captureAgyDelivery, checkAgyDeliveryStart, type AgyDeliveryAnchor } from "../agents/agy/agy-delivery.ts";
 import { agyVisit } from "../agents/agy/agy-store.ts";
 import { withFinalConfirm } from "./target-guard.ts";
 import { omoRequiresLivePin } from "./omo-target.ts";
@@ -88,7 +88,8 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
   async function dispatchPendingText(owner: Client, paneId: string, text: string, lease: PendingLease, identity: PendingIdentity,
     automatic: boolean, arrivedAt: number, committing: (working: boolean, restarting?: boolean, readMark?: number) => void = () => {}, interruptWorkingCodex = false,
     requestId = 0, agentOnly = false, queue: false | "next-turn" | "native" = false,
-    row: { withdrawn?: () => boolean; waiting?: (waits: boolean) => void; uncertain?: () => void; started?: (task: HarnessTask) => void } = {}, nativeItem?: PendingItem): Promise<SubmitReply> {
+    row: { withdrawn?: () => boolean; waiting?: (waits: boolean) => void; uncertain?: () => void; started?: (task: HarnessTask) => void;
+      agyReceipt?: (anchor: AgyDeliveryAnchor, text: string) => void } = {}, nativeItem?: PendingItem): Promise<SubmitReply> {
     let currentPane: HerdrPane | undefined;
     const writer = messageWriter("pending", owner, paneId, identity, { agentOnly, pane: () => currentPane });
     const writerRefusal = () => writer.kind === "ovis" ? writer.targetGuard?.refusal?.() : undefined;
@@ -575,8 +576,12 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
       // own queue until it is ready (its background work ends). The row stays, never typed again, and says so
       if (steeringOutcome === "queued") {
         watch?.cancel();
+        // agy may record the input only when its tool call ends (#6898): the row is settled once its own record shows
+        if (agyAnchor) row.agyReceipt?.(agyAnchor, closeMention(sent));
         return { ok: false, code: "agy_send_now_queued", message: AGY_SEND_NOW_QUEUED_MESSAGE, keepTurnGate: true };
       }
+      // the record that confirmed it is this send's: no earlier Send now still waiting for its own takes it
+      if (agyAnchor?.matched !== undefined) row.agyReceipt?.(agyAnchor, closeMention(sent));
       noteSubmitted(paneId, sent, command, sentAt);
       if (command) watch?.commit(command, prompt, attached);
       return { ok: true };

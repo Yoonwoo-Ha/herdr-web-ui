@@ -5,12 +5,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import * as stores from "./agy-store.ts";
-import { agyDeliveryAccepted, captureAgyDelivery } from "./agy-delivery.ts";
+import { AgyDeliveries, agyDeliveryAccepted, captureAgyDelivery, checkAgyDeliveryStart } from "./agy-delivery.ts";
 
 const pane = { pane_id: "p", agent: "agy" } as HerdrPane;
 const roots: string[] = [];
 const text = "큐 상태 체크";
-const record = (step_index: number, values: Record<string, unknown> = {}) => `${JSON.stringify({ step_index, type: "USER_INPUT", source: "USER_EXPLICIT", status: "DONE", content: text, ...values })}\n`;
+// agy stamps every step it records, to the second
+/** one stamp for every record of a run, later than any capture in it: a record written twice (once to the ledger, once as
+ * the expectation) must read the same, which a stamp taken at each call did not across a millisecond */
+const STAMPED = new Date(Date.now() + 3_600_000).toISOString();
+const record = (step_index: number, values: Record<string, unknown> = {}) => `${JSON.stringify({ step_index, type: "USER_INPUT", source: "USER_EXPLICIT", status: "DONE", content: text, created_at: STAMPED, ...values })}\n`;
 const envelope = (request: string) => `<USER_REQUEST>\n${request}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nbackground timer active\n</ADDITIONAL_METADATA>`;
 
 afterEach(async () => {
@@ -78,6 +82,51 @@ describe("Agy's native Enter receipt", () => {
     const log = await ledger();
     const anchor = await log.capture();
     await appendFile(log.path, record(1) + record(2, { content: second }));
+    expect(await agyDeliveryAccepted(pane, anchor, text)).toBe(false);
+  });
+
+  // Agy keeps writing its own steps while it works (#6898). Only what can be another client's input rejects the receipt.
+  it("keeps the receipt across agy's own step written before Enter", async () => {
+    const log = await ledger();
+    const anchor = await log.capture();
+    await appendFile(log.path, record(1, { type: "PLANNER_RESPONSE", content: "Checking." }));
+    checkAgyDeliveryStart(anchor);
+    await appendFile(log.path, record(2, { content: envelope(text) }));
+    expect(await agyDeliveryAccepted(pane, anchor, text)).toBe(true);
+  });
+
+  it.each([
+    ["the same input from another client", record(1)],
+    ["an input after agy's own step", record(1, { type: "PLANNER_RESPONSE" }) + record(2, { content: "another request" })],
+    ["a record still being written", record(1, { type: "PLANNER_RESPONSE" }).slice(0, -1)],
+  ])("rejects the receipt at Enter after %s", async (_name, before) => {
+    const log = await ledger();
+    const anchor = await log.capture();
+    await appendFile(log.path, before);
+    checkAgyDeliveryStart(anchor);
+    await appendFile(log.path, `${before.endsWith("\n") ? "" : "\n"}${record(3)}`);
+    expect(await agyDeliveryAccepted(pane, anchor, text)).toBe(false);
+  });
+
+  it.each(["replaced", "truncated", "rewritten"] as const)("rejects the receipt at Enter on a ledger %s before it", async (change) => {
+    const log = await ledger(record(0, { type: "GENERIC", content: "background update" }));
+    const anchor = await log.capture();
+    if (change === "replaced") {
+      await rename(log.path, join(log.root, "old.jsonl"));
+      await writeFile(log.path, log.initial + record(1, { type: "PLANNER_RESPONSE" }));
+    } else if (change === "truncated") await truncate(log.path, 0);
+    else await writeFile(log.path, log.initial.replace("background", "foreground"));
+    checkAgyDeliveryStart(anchor);
+    await appendFile(log.path, record(2));
+    expect(await agyDeliveryAccepted(pane, anchor, text)).toBe(false);
+  });
+
+  it("rejects a step written before Enter that is rewritten into an input after the write guard", async () => {
+    const log = await ledger();
+    const anchor = await log.capture();
+    await appendFile(log.path, record(1, { type: "PLANNER_RESPONSE", content: "Checking." }));
+    checkAgyDeliveryStart(anchor);
+    await writeFile(log.path, log.initial + record(1) + record(2, { type: "PLANNER_RESPONSE", content: "Checking." }));
     expect(await agyDeliveryAccepted(pane, anchor, text)).toBe(false);
   });
 
@@ -258,5 +307,179 @@ describe("Agy's native Enter receipt", () => {
     await rm(log.path);
     expect(spawnSync("mkfifo", [log.path]).status).toBe(0);
     expect(await captureAgyDelivery(pane)).toBeNull();
+  });
+});
+
+// Send now rows agy recorded only after their steering window (#6898): one record confirms one row, in send order.
+describe("Agy sends waiting for their own record", () => {
+  it("confirms identical sends one record each, in the order they were sent", async () => {
+    const log = await ledger();
+    const deliveries = new AgyDeliveries<string>();
+    deliveries.track("p", await log.capture(), text, "first");
+    deliveries.track("p", await log.capture(), text, "second");
+    expect(await deliveries.reconcile("p", () => true)).toEqual([]);
+    await appendFile(log.path, record(1));
+    expect(await deliveries.reconcile("p", () => true)).toEqual(["first"]);
+    expect(await deliveries.reconcile("p", () => true)).toEqual([]);
+    await appendFile(log.path, record(2) + record(3, { type: "PLANNER_RESPONSE", content: "Checking." }));
+    expect(await deliveries.reconcile("p", () => true)).toEqual(["second"]);
+    expect(deliveries.has("p")).toBe(false);
+  });
+
+  it("confirms both when their records land together", async () => {
+    const log = await ledger();
+    const deliveries = new AgyDeliveries<string>();
+    deliveries.track("p", await log.capture(), text, "first");
+    deliveries.track("p", await log.capture(), "next", "second");
+    await appendFile(log.path, record(1) + record(2, { content: "next" }));
+    expect(await deliveries.reconcile("p", () => true)).toEqual(["first", "second"]);
+  });
+
+  it("takes the inputs after a send's own as later ones'", async () => {
+    const log = await ledger();
+    const deliveries = new AgyDeliveries<string>();
+    deliveries.track("p", await log.capture(), text, "sent");
+    await appendFile(log.path, record(1) + record(2, { content: "typed in the terminal afterwards" }));
+    expect(await deliveries.reconcile("p", () => true)).toEqual(["sent"]);
+  });
+
+  it("leaves an earlier send waiting when the record was taken by a later send's steering window", async () => {
+    const log = await ledger();
+    const deliveries = new AgyDeliveries<string>();
+    deliveries.track("p", await log.capture(), text, "waiting");
+    const later = await log.capture();
+    await appendFile(log.path, record(1));
+    expect(await agyDeliveryAccepted(pane, later, text)).toBe(true);
+    deliveries.track("p", later, text, "later");
+    expect(await deliveries.reconcile("p", () => true)).toEqual([]);
+    await appendFile(log.path, record(2));
+    expect(await deliveries.reconcile("p", () => true)).toEqual(["waiting"]);
+  });
+
+  it("drops a send whose first input after its Enter is another one, even when its own follows", async () => {
+    const log = await ledger();
+    const deliveries = new AgyDeliveries<string>();
+    deliveries.track("p", await log.capture(), text, "sent");
+    await appendFile(log.path, record(1, { content: "typed in the terminal" }) + record(2));
+    expect(await deliveries.reconcile("p", () => true)).toEqual([]);
+    expect(deliveries.has("p")).toBe(false);
+  });
+
+  it.each(["replaced", "truncated", "of another visit"] as const)("never confirms a send on a ledger %s", async (change) => {
+    const log = await ledger();
+    const deliveries = new AgyDeliveries<string>();
+    deliveries.track("p", await log.capture(), text, "sent");
+    if (change === "replaced") {
+      await rename(log.path, join(log.root, "old.jsonl"));
+      await writeFile(log.path, log.initial + record(1));
+    } else if (change === "truncated") await truncate(log.path, 0);
+    else {
+      log.visit.mockReturnValue("second");
+      await appendFile(log.path, record(1));
+    }
+    expect(await deliveries.reconcile("p", () => true)).toEqual([]);
+    expect(deliveries.has("p")).toBe(false);
+  });
+
+  it("does not wait on a receipt rejected before Enter", async () => {
+    const log = await ledger();
+    const deliveries = new AgyDeliveries<string>();
+    const anchor = await log.capture();
+    await appendFile(log.path, record(1));
+    checkAgyDeliveryStart(anchor);
+    deliveries.track("p", anchor, text, "sent");
+    expect(deliveries.has("p")).toBe(false);
+  });
+
+  it("takes no input agy stamped before the capture, compared to the second", async () => {
+    const log = await ledger();
+    const earlier = await log.capture();
+    await appendFile(log.path, record(1, { created_at: new Date(Math.floor(earlier.at / 1000) * 1000 - 1).toISOString() }));
+    expect(await agyDeliveryAccepted(pane, earlier, text)).toBe(false);
+    expect(earlier.rejected).toBe(true);
+    const anchor = await log.capture();
+    await appendFile(log.path, record(2, { created_at: new Date(Math.floor(anchor.at / 1000) * 1000).toISOString() }));
+    expect(await agyDeliveryAccepted(pane, anchor, text)).toBe(true);
+  });
+
+  it.each([["no", undefined], ["a malformed", "yesterday"], ["a non-text", 1_800_000_000_000]])("takes no input with %s stamp as proof", async (_name, created_at) => {
+    const log = await ledger();
+    const anchor = await log.capture();
+    await appendFile(log.path, record(1, { created_at }));
+    expect(await agyDeliveryAccepted(pane, anchor, text)).toBe(false);
+    expect(anchor.rejected).toBe(true);
+  });
+
+  it("does not take back a receipt captured before its pane's receipts were dropped", async () => {
+    const log = await ledger();
+    const deliveries = new AgyDeliveries<string>();
+    const anchor = await log.capture();
+    // holdPendingPane while the send's steering window still runs; its timeout then hands the receipt over
+    deliveries.invalidate("p");
+    deliveries.track("p", anchor, text, "late");
+    expect(deliveries.has("p")).toBe(false);
+    await appendFile(log.path, record(1));
+    expect(await deliveries.reconcile("p", () => true)).toEqual([]);
+    // a send captured after the drop is tracked as before
+    const next = await log.capture();
+    deliveries.track("p", next, text, "next");
+    await appendFile(log.path, record(2));
+    expect(await deliveries.reconcile("p", () => true)).toEqual(["next"]);
+  });
+
+  it("drops a receipt whose row is no longer held without claiming its record", async () => {
+    const log = await ledger();
+    const deliveries = new AgyDeliveries<string>();
+    deliveries.track("p", await log.capture(), text, "discarded");
+    deliveries.track("p", await log.capture(), text, "held");
+    await appendFile(log.path, record(1));
+    expect(await deliveries.reconcile("p", (value) => value === "held")).toEqual(["held"]);
+    expect(deliveries.has("p")).toBe(false);
+  });
+
+  it("confirms nothing once the pane ends during the read", async () => {
+    const log = await ledger();
+    const deliveries = new AgyDeliveries<string>();
+    deliveries.track("p", await log.capture(), text, "sent");
+    await appendFile(log.path, record(1));
+    log.resolve.mockImplementationOnce(async () => { deliveries.invalidate("p"); return log.store; });
+    expect(await deliveries.reconcile("p", () => true)).toEqual([]);
+    expect(deliveries.has("p")).toBe(false);
+  });
+
+  it("keeps a receipt through reads that could not be made, at most sixteen of them", async () => {
+    const log = await ledger();
+    const deliveries = new AgyDeliveries<string>();
+    deliveries.track("p", await log.capture(), text, "sent");
+    await appendFile(log.path, record(1));
+    let clock = Date.now();
+    // every read outlasts its 250 ms budget
+    const time = spyOn(Date, "now").mockImplementation(() => (clock += 300));
+    expect(await deliveries.reconcile("p", () => true)).toEqual([]);
+    expect(deliveries.has("p")).toBe(true);
+    time.mockRestore();
+    expect(await deliveries.reconcile("p", () => true)).toEqual(["sent"]);
+    const never = new AgyDeliveries<string>();
+    never.track("p", await log.capture(), text, "late");
+    await appendFile(log.path, record(2));
+    spyOn(Date, "now").mockImplementation(() => (clock += 300));
+    for (let read = 1; read <= 16; read++) await never.reconcile("p", () => true);
+    expect(never.has("p")).toBe(true);
+    await never.reconcile("p", () => true);
+    expect(never.has("p")).toBe(false);
+  });
+
+  it("keeps a later send waiting behind one whose read could not be made", async () => {
+    const log = await ledger();
+    const deliveries = new AgyDeliveries<string>();
+    deliveries.track("p", await log.capture(), text, "first");
+    deliveries.track("p", await log.capture(), text, "second");
+    await appendFile(log.path, record(1));
+    // the first read's lookup outlasts its 250 ms budget: the clock moves past it, and stays there for the next read
+    let late: { mockRestore: () => void } | undefined;
+    log.resolve.mockImplementationOnce(async () => { late = spyOn(Date, "now").mockReturnValue(Date.now() + 1000); return log.store; });
+    expect(await deliveries.reconcile("p", () => true)).toEqual([]);
+    late?.mockRestore();
+    expect(await deliveries.reconcile("p", () => true)).toEqual(["first"]);
   });
 });

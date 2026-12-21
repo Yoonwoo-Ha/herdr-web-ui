@@ -603,7 +603,13 @@ export async function explore(config: Config, limit = 60_000_000): Promise<Resul
       }
       out.push([`Discard ${r.message.id}`, (_w, inst) => { inst.discard(item(inst, r.message.id)); }]);
     }
-    // ---- Native transcript confirms an uncertain row: pending.ts reconcileCodexDeliveries -> PendingInputs.confirmRecorded ----
+    // ---- Native transcript confirms an uncertain row: pending.ts reconcileCodexDeliveries and reconcileAgyDeliveries -> PendingInputs.confirmRecorded ----
+    // One step stands for both callers, each a task of the pane's lane (serialize) that calls confirmRecorded(item, ...)
+    // once its read is over, with no await between: so only while no other task of the lane is under way (free), never
+    // after the pane ended (holdPendingPane drops their receipts, and a read the end overtook confirms nothing: live),
+    // and only for an uncertain row of the pane not on its way (Agy's: the uncertain row the "agy shows no queued row of
+    // it to send now" step leaves). Neither confirms a row that moved, as its receipt went with the old id: offering
+    // that too, this step asks more than the code does.
     if (live && free(w0.pane)) for (const r of inst0.records.values()) {
       if (r.paneId !== w0.pane || r.inFlight || r.message.state !== "uncertain") continue;
       out.push([`${r.message.id}: native transcript confirms it (confirmRecorded)`, (_w, inst) => { inst.confirmRecorded(item(inst, r.message.id), () => true); }]);

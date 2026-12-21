@@ -4,7 +4,7 @@
   "apps/host/agents/codex/codex-steering.ts#SEND_NOW": "f1012be42d7bac2c89ce3cb894c2fa1aa73c5f85a1493d8f1ab1f8a3d08eaca9",
   "apps/host/panes/completion.ts#readSnapshot": "52a00ea2c014fb7fffc8a3d6b37da290db968cb0c2a497adbad6fbcdfabf1b7f",
   "apps/host/core/input.ts#serialize": "7000c423e242d9d389615f3ea9398adb5820c61038a32bf3630c8b590ab38d61",
-  "apps/host/core/pending.ts#gate-calls": "a8195f6bfe2e67fa9973d776f7711aa04a979b6b29f205f643b4e33ca525f6d1",
+  "apps/host/core/pending.ts#gate-calls": "4df31abb38f48a8c40a7b808e9fc0452b208bc173892130c08fab010de9a645a",
   "apps/host/core/pending-dispatch.ts#gate-calls": "eb631dc837b90d94b5aeb7f9feb08433a9dca0f831c43da002edf0a3504970a1",
   "apps/host/core/pending-frames.ts#gate-calls": "1ad299f195fc7a4b3252b9ac09b055df5c0c4d1073cfaa4cf456a4ae874932e4",
   "apps/host/core/status.ts#gate-calls": "fede523572188980daeb88d1d7ce1e8e349fc0090d606aad7aba5df37f77bc7e",

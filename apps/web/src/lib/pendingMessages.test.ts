@@ -542,6 +542,15 @@ describe("pending message ownership", () => {
     reloaded.accept("p", receipt, "late");
     expect(reloaded.read("p")).toEqual([]);
   });
+  it("drops an uncertain Agy Send now row once the bridge settles it from Agy's ledger (#6898)", () => {
+    const store = new PendingMessageStore(() => storage());
+    const row = { ...message("agy", "uncertain", "X"), error: { code: "agy_send_now_queued", message: "Agy did not show this message to send now." } };
+    store.publish("p", [row], [], "live");
+    store.publish("p", [], [{ id: "agy", outcome: "consumed" }], "other");
+    expect(store.read("p").map(({ id }) => id)).toEqual(["agy"]);
+    store.publish("p", [], [{ id: "agy", outcome: "consumed" }], "live");
+    expect(store.read("p")).toEqual([]);
+  });
   it("does not remove a live Pi receipt on a different connection's consumed removal", () => {
     const port = storage(), store = new PendingMessageStore(() => port);
     const receipt = { ...message("pi:one", "uncertain"), error: { code: "pi_transcript_pending", message: "waiting" } };
