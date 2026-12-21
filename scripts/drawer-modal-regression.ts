@@ -656,7 +656,7 @@ try {
   const beforePinch = await inputProbe();
   await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 130, y: 400, id: 1 }, { x: 230, y: 400, id: 2 }] });
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem("ovis:settings") ?? "{}").terminalFontSize > 11);
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem("ovis:settings") ?? "{}").terminalFontSize > 13);
   const afterPinch = await inputProbe();
   assert.equal(afterPinch.wheels, beforePinch.wheels, "pinch still finishes without a wheel");
   assert.equal(afterPinch.claims, beforePinch.claims, "the drawer never owns a pinch");

@@ -122,7 +122,7 @@ export interface Settings {
   lightTheme: ThemeId;
   customThemes: CustomThemes;
   markdownStyle: MarkdownStyle;
-  /** terminal text size in px on this device; null until chosen (11px on narrow/phone screens, 14px on desktop via terminalFontSize) */
+  /** terminal text size in px on this device; null until chosen (13px on narrow/phone screens, 14px on desktop via terminalFontSize) */
   terminalFontSize: number | null;
   /** vertical line-height multiplier for terminal rows on this device (1.0–1.6); null until chosen (1.0× on narrow/phone screens, 1.1× on desktop via terminalLineHeightSetting) and kept in its own key (TERMINAL_LINE_HEIGHT_STORAGE_KEY) */
   terminalLineHeight: number | null;
@@ -269,7 +269,7 @@ export const DIFF_STYLES = ["unified", "split"] as const;
 export type DiffStyle = (typeof DIFF_STYLES)[number];
 
 export const TERMINAL_FONT_DEFAULT_DESKTOP = 14;
-export const TERMINAL_FONT_DEFAULT_MOBILE = 11;
+export const TERMINAL_FONT_DEFAULT_MOBILE = 13;
 export const TERMINAL_LINE_HEIGHT_DEFAULT_DESKTOP = 1.1;
 export const TERMINAL_LINE_HEIGHT_DEFAULT_MOBILE = 1.0;
 

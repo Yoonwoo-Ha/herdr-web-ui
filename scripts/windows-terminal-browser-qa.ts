@@ -66,8 +66,8 @@ try {
       await page.setViewportSize({ width: 390, height: 500 });
       await waitUntil(async () => await host.evaluate((element) => {
         const layer = element.querySelector<HTMLElement>(".ghostty-layer");
-        return layer !== null && Number.parseFloat(getComputedStyle(layer).fontSize) === 11;
-      }), "phone viewport applies compact 11px terminal default");
+        return layer !== null && Number.parseFloat(getComputedStyle(layer).fontSize) === 13;
+      }), "phone viewport applies compact 13px terminal default");
       await waitUntil(async () => await host.evaluate((element) => element.scrollWidth > element.clientWidth), "the native grid at its original width overflows a phone");
       await waitUntil(async () => await host.evaluate((element) => element.scrollTop > 100), "settled short mount follows the native prompt");
       const beforeWheelPan = await host.evaluate((element) => element.scrollTop);

@@ -5,7 +5,8 @@ import { join } from "node:path";
 import type { Browser } from "playwright-core";
 import type { PaneFindResponse } from "../packages/protocol/protocol.ts";
 import { herdrRpc, workspaceClose, workspaceCreate } from "../apps/host/herdr/client.ts";
-import { ensureEvidenceDir, saveEvidence, withBrowserPage } from "./browser-page.ts";
+import { TERMINAL_FONT_DEFAULT_MOBILE } from "../apps/web/src/lib/settings-model.ts";
+import { ensureEvidenceDir, saveEvidence, waitUntil, withBrowserPage } from "./browser-page.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
 import { shownRows } from "./shown-rows.ts";
 
@@ -215,10 +216,29 @@ export async function checkPaneFind(browser: Browser, origin: string): Promise<v
         assert.equal(resizeFrames.length, resizesBeforeUploadFind, "floating FindBar during upload must not trigger a PTY resize");
         assert.deepEqual(latestGeometry, geometryBeforeUploadFind, "floating FindBar during upload must preserve PTY cols/rows");
 
-        // Let the narrow viewport's own resize land first before opening the phone More sheet and floating FindBar.
+        // Let the narrow viewport's own resize and mobile font refit both land before opening FindBar.
         const phoneViewport = resized();
         await page.setViewportSize({ width: 320, height: 844 });
         await phoneViewport;
+        await waitUntil(async () => {
+          if (latestGeometry === null) return false;
+          const expected = await page.evaluate((expectedFont) => {
+            const host = document.querySelector<HTMLElement>(".pane-terminal");
+            const xterm = document.querySelector<HTMLElement>(".pane-terminal .xterm");
+            const layer = document.querySelector<HTMLElement>(".ghostty-layer");
+            if (!host || !xterm || !layer) return null;
+            const layerStyle = getComputedStyle(layer);
+            if (Number.parseFloat(layerStyle.fontSize) !== expectedFont) return null;
+            const cw = Number.parseFloat(layerStyle.getPropertyValue("--ghostty-cw"));
+            const ch = Number.parseFloat(layerStyle.getPropertyValue("--ghostty-ch"));
+            if (!(cw > 0) || !(ch > 0)) return null;
+            const xtermStyle = getComputedStyle(xterm);
+            const innerW = host.clientWidth - Number.parseFloat(xtermStyle.paddingLeft) - Number.parseFloat(xtermStyle.paddingRight);
+            const innerH = host.clientHeight - Number.parseFloat(xtermStyle.paddingTop) - Number.parseFloat(xtermStyle.paddingBottom);
+            return { cols: Math.max(2, Math.floor(innerW / cw)), rows: Math.max(1, Math.floor(innerH / ch)) };
+          }, TERMINAL_FONT_DEFAULT_MOBILE);
+          return expected !== null && expected.cols === latestGeometry.cols && expected.rows === latestGeometry.rows;
+        }, "phone viewport font refit and PTY geometry settle");
         const resizesBeforePhoneFind = resizeFrames.length;
         const geometryBeforePhoneFind = latestGeometry;
         await page.getByRole("button", { name: "More", exact: true }).click();

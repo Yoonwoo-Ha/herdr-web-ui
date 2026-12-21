@@ -417,10 +417,10 @@ function readEnterSends(record: boolean | null): boolean | null {
 // and bare 1.1 into ovis:terminal-line-height before explicit choices were wrapped. Treat those legacy bare
 // defaults as automatic (null) until the user chooses a size or line height explicitly; bare 1.2 is preserved
 // so users who deliberately picked 1.2× after #7222 keep their choice.
-const LEGACY_TERMINAL_FONT_DEFAULTS = new Set([13, TERMINAL_FONT_DEFAULT_DESKTOP]);
+const LEGACY_TERMINAL_FONT_DEFAULTS = new Set([TERMINAL_FONT_DEFAULT_MOBILE, TERMINAL_FONT_DEFAULT_DESKTOP]);
 // Automatic defaults an older still-open tab can mirror into ovis:settings on an unrelated save
-// (v0.5.17 13px, #7183 14px, and the preceding #7261 12px mobile default).
-const STALE_LEGACY_FONT_MIRRORS = new Set([12, 13, TERMINAL_FONT_DEFAULT_DESKTOP]);
+// (v0.5.17 13px, #7183 14px, #7261 12px, and #7276 11px mobile defaults).
+const STALE_LEGACY_FONT_MIRRORS = new Set([11, 12, TERMINAL_FONT_DEFAULT_MOBILE, TERMINAL_FONT_DEFAULT_DESKTOP]);
 
 function readTerminalFontSize(record: number | null): number | null {
   const stored = readStorageJson(TERMINAL_FONT_SIZE_STORAGE_KEY);
@@ -430,7 +430,7 @@ function readTerminalFontSize(record: number | null): number | null {
     const mirror = sanitizeSettings({ terminalFontSize: mirrored }).terminalFontSize;
     if (record !== null && mirror !== null && record !== mirror) {
       // A stale older tab saving an unrelated setting rewrites ovis:settings with its loaded default
-      // (12, 13, or 14). Keep the modern dedicated value (unset or explicit) instead of overwriting it.
+      // (11, 12, 13, or 14). Keep the modern dedicated value (unset or explicit) instead of overwriting it.
       if (STALE_LEGACY_FONT_MIRRORS.has(record)) return clean;
       return record;
     }

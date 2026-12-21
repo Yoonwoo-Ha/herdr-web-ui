@@ -60,7 +60,7 @@ describe("SettingsAppearancePage terminal line height", () => {
     expect(output().textContent).toBe("1.6×");
   });
 
-  it("defaults to 11px and 1.0× on narrow/mobile screens, persists overrides, and resets to mobile defaults", async () => {
+  it("defaults to 13px and 1.0× on narrow/mobile screens, persists overrides, and resets to mobile defaults", async () => {
     page.window.matchMedia = ((query: string) => ({
       matches: query === MOBILE_TERMINAL_QUERY,
       media: query,
@@ -77,21 +77,21 @@ describe("SettingsAppearancePage terminal line height", () => {
     const lineOutput = () => page.one('[role="group"][aria-label="Terminal line height"] output');
     const incLine = () => page.one<HTMLButtonElement>('button[aria-label="Increase terminal line height"]');
 
-    expect(sizeInput().value).toBe("11");
+    expect(sizeInput().value).toBe("13");
     expect(lineOutput().textContent).toBe("1.0×");
     expect(page.container.querySelector('button[aria-label="Restore defaults: Terminal font"]')).toBeNull();
     expect(page.container.querySelector('button[aria-label="Restore defaults: Terminal line height"]')).toBeNull();
 
     await act(async () => incSize().click());
     await act(async () => incLine().click());
-    expect(sizeInput().value).toBe("12");
+    expect(sizeInput().value).toBe("14");
     expect(lineOutput().textContent).toBe("1.05×");
-    expect(loadSettings().terminalFontSize).toBe(12);
+    expect(loadSettings().terminalFontSize).toBe(14);
     expect(loadSettings().terminalLineHeight).toBe(1.05);
 
     await act(async () => page.one<HTMLButtonElement>('button[aria-label="Restore defaults: Terminal font"]').click());
     await act(async () => page.one<HTMLButtonElement>('button[aria-label="Restore defaults: Terminal line height"]').click());
-    expect(sizeInput().value).toBe("11");
+    expect(sizeInput().value).toBe("13");
     expect(lineOutput().textContent).toBe("1.0×");
     expect(loadSettings().terminalFontSize).toBeNull();
     expect(loadSettings().terminalLineHeight).toBeNull();

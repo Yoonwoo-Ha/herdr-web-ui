@@ -396,7 +396,7 @@ describe("settings across tabs", () => {
   it("propagates terminalFontSize choices (including explicit resolved defaults and resets) to already-open tabs", async () => {
     await open();
     expect(settings.terminalFontSize).toBeNull();
-    expect(terminalFontSize(settings, true)).toBe(11);
+    expect(terminalFontSize(settings, true)).toBe(13);
     expect(terminalFontSize(settings, false)).toBe(14);
 
     // Another tab explicitly picks the desktop default (14px): mirrored main value may match,
@@ -409,19 +409,19 @@ describe("settings across tabs", () => {
     expect(terminalFontSize(settings, false)).toBe(14);
     expect(writes).toBe(0);
 
-    // Another tab explicitly picks 11px (mobile default): desktop viewport now resolves 11px too.
-    writeRecord(SETTINGS_STORAGE_KEY, JSON.stringify({ terminalFontSize: 11 }));
-    writeRecord(TERMINAL_FONT_SIZE_STORAGE_KEY, JSON.stringify({ value: 11, mirrored: 11 }));
+    // Another tab explicitly picks 13px (mobile default): desktop viewport now resolves 13px too.
+    writeRecord(SETTINGS_STORAGE_KEY, JSON.stringify({ terminalFontSize: 13 }));
+    writeRecord(TERMINAL_FONT_SIZE_STORAGE_KEY, JSON.stringify({ value: 13, mirrored: 13 }));
     await storage(TERMINAL_FONT_SIZE_STORAGE_KEY);
-    expect(settings.terminalFontSize).toBe(11);
-    expect(terminalFontSize(settings, false)).toBe(11);
+    expect(settings.terminalFontSize).toBe(13);
+    expect(terminalFontSize(settings, false)).toBe(13);
 
     // Another tab resets to automatic (null): viewport-aware defaults resume.
-    writeRecord(SETTINGS_STORAGE_KEY, JSON.stringify({ terminalFontSize: 11 }));
-    writeRecord(TERMINAL_FONT_SIZE_STORAGE_KEY, JSON.stringify({ value: null, mirrored: 11 }));
+    writeRecord(SETTINGS_STORAGE_KEY, JSON.stringify({ terminalFontSize: 13 }));
+    writeRecord(TERMINAL_FONT_SIZE_STORAGE_KEY, JSON.stringify({ value: null, mirrored: 13 }));
     await storage(TERMINAL_FONT_SIZE_STORAGE_KEY);
     expect(settings.terminalFontSize).toBeNull();
-    expect(terminalFontSize(settings, true)).toBe(11);
+    expect(terminalFontSize(settings, true)).toBe(13);
     expect(terminalFontSize(settings, false)).toBe(14);
   });
 
