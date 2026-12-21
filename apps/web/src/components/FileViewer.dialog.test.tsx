@@ -115,6 +115,45 @@ describe("FileViewer and FilesDialog UiDialog & UiMenu behavior", () => {
     expect(closes).toBe(2);
   });
 
+  it("goes round the More menu with the keyboard and gives the focus back to its button", async () => {
+    const info: FileInfo = { path: "/w/guide.md", name: "guide.md", size: 12, modified: "2026-12-01T00:00:00Z", mime: "text/markdown; charset=utf-8", kind: "text" };
+    setTransport({
+      ...nativeTransport,
+      fetch: async (input) => String(input instanceof Request ? input.url : input).includes("/api/fs/stat")
+        ? Response.json(info) : new Response("# Guide\n", { headers: { "content-type": "text/markdown" } }),
+      resourceUrl: async (path) => path,
+    });
+    let closes = 0;
+    await page.render(createElement(SettingsProvider, null, createElement(FileViewer, { path: info.path, paneId: null, keyboardActive: true, onClose: () => { closes += 1; } })));
+    await flush(() => document.querySelector(".file-viewer .file-viewer-size") !== null);
+    const button = document.querySelector<HTMLButtonElement>('.file-viewer button[aria-label="More"]')!;
+    const items = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    const open = async (): Promise<void> => {
+      await act(async () => { button.focus(); button.click(); });
+      await flush(() => items().length > 0 && document.activeElement === items()[0]);
+    };
+    const at = (): number => items().indexOf(document.activeElement as HTMLElement);
+
+    await open();
+    const walked: Array<[string, number]> = [];
+    for (const key of ["ArrowUp", "ArrowDown", "End", "Home", "ArrowDown", "ArrowDown", "ArrowDown"]) {
+      await dispatchKey(key);
+      walked.push([key, at()]);
+    }
+    expect(walked).toEqual([["ArrowUp", 2], ["ArrowDown", 0], ["End", 2], ["Home", 0], ["ArrowDown", 1], ["ArrowDown", 2], ["ArrowDown", 0]]);
+
+    await dispatchKey("Escape");
+    await flush(() => items().length === 0 && document.activeElement === button);
+
+    // the link is followed by the browser; the menu closes behind it
+    await open();
+    const download = items()[2]!;
+    download.addEventListener("click", (event) => event.preventDefault());
+    await act(async () => { download.click(); });
+    await flush(() => items().length === 0 && document.activeElement === button);
+    expect(closes).toBe(0);
+  });
+
   it("mounts FilesDialog in UiDialog and pauses Escape while viewing a nested preview", async () => {
     setTransport({
       ...nativeTransport,

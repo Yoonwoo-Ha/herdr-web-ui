@@ -650,6 +650,37 @@ describe("modals", () => {
   });
 });
 
+describe("Base UI parts", () => {
+  // components/ui/ gives a part the app's look, layer and phone Back, and Base UI its keyboard and focus. A part drawn
+  // around the wrapper grew a focus return of its own (the file viewer's More), which then lost the focus.
+  // Dialogs are judged by "modals" above. The package's root exports every part at once, so it counts as one.
+  const ROOT = "every part (the package's root)";
+  const UI = `${web}/components/ui/`;
+  const DIRECT: Readonly<Record<string, string>> = {
+    [`${web}/components/FileViewer.tsx: menu`]: "More is mounted inside the viewer and starts on its first item",
+    [`${web}/components/RowMenu.tsx: menu`]: "the menu every row shares, a sheet on a phone",
+    [`${web}/components/FirstStartHints.tsx: popover`]: "a hint draws the popover's arrow",
+    [`${web}/components/NewSessionDialog.tsx: tabs`]: "tabs drawn as a segmented control",
+  };
+  const parts = (code: string): string[] => [...stripComments(code).matchAll(/["'\x60]@base-ui\/react(?:\/([\w-]+))?["'\x60]/g)].map((match) => match[1] ?? ROOT);
+  const files = under([web], "**/*.{ts,tsx}").filter((name) => !/\.test\./.test(name));
+  const wrapped = new Set(files.filter((name) => name.startsWith(UI)).flatMap((name) => parts(read(name))).filter((part) => part !== "dialog"));
+  const direct = files.filter((name) => !name.startsWith(UI)).flatMap((name) => parts(read(name)).filter((part) => part === ROOT || wrapped.has(part)).map((part) => `${name}: ${part}`));
+
+  it("are used through components/ui/ where it wraps them", () => {
+    expect([...wrapped].sort()).toEqual(expect.arrayContaining(["menu", "popover", "tabs"]));
+    fail(direct.filter((use) => !(use in DIRECT)), `Use the part from ${UI} (UiMenu, UiPopover, UiTabs …), and give it a prop where it lacks one. DIRECT names, with its reason, a file that needs Base UI's own.`);
+  });
+
+  it("reads a part's own path and the package's root", () => {
+    expect(parts("import { Menu } from \"@base-ui/react/menu\";\nimport { Tabs } from '@base-ui/react';\n// \"@base-ui/react/popover\"")).toEqual(["menu", ROOT]);
+  });
+
+  it("lists no exception that is none any more", () => {
+    fail(Object.keys(DIRECT).filter((use) => !direct.includes(use)), "DIRECT names only files that import a part components/ui/ wraps: take the others out.");
+  });
+});
+
 describe("terminal mount", () => {
   // Only terminal-history panes opt into local history, after the server advertises it.
   it("mounts the Ghostty terminal with local history off by default", () => {

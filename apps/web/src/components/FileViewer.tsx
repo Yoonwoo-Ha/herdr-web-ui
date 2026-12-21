@@ -221,7 +221,6 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
   const pageFrame = useRef<HTMLIFrameElement | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
-  const moreTriggerRef = useRef<HTMLButtonElement>(null);
   usePhoneSheetBack(() => setMoreOpen(false), moreOpen);
   // the popup opens with the focus on its content, not its first button: Space then plays a video or
   // scrolls the text, where on the first button (Show beside the pane) it would press it
@@ -373,6 +372,8 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
     wide.addEventListener("change", onWide);
     return () => wide.removeEventListener("change", onWide);
   }, [moreOpen]);
+  // Base UI starts a menu opened by touch on its popup, not its first item, and learns of a focus put there as it
+  // mounts too late to count its arrow keys from it: both are the menu's own here.
   const focusMorePopup = useCallback((node: HTMLDivElement | null) => {
     if (!node) return;
     node.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true });
@@ -699,12 +700,11 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
           if (!next && details.reason === "escape-key") {
             details.event.stopPropagation();
             details.event.preventDefault();
-            moreTriggerRef.current?.focus({ preventScroll: true });
           }
           setMoreOpen(next);
         }}
       >
-        <UiMenuTrigger ref={moreTriggerRef} className={actionClass} aria-label={t("More")} title={t("More")}>
+        <UiMenuTrigger className={actionClass} aria-label={t("More")} title={t("More")}>
           <Ellipsis aria-hidden="true" />
         </UiMenuTrigger>
         <Menu.Portal container={moreRef}>
@@ -717,29 +717,28 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
           >
             <Menu.Popup
               ref={focusMorePopup}
-              finalFocus={false}
               onKeyDownCapture={moveInMore}
               className="file-viewer-more-menu flex flex-col min-w-0 w-max max-w-[min(88vw,var(--file-panel-min-w))] p-[var(--space-1)] bg-surface-overlay border border-border-hairline-active rounded-md shadow-menu"
               aria-label={t("More")}
             >
               <p className="file-viewer-more-path m-0 py-[var(--space-1)] px-[var(--space-3)] border-b border-border-hairline text-text-dim font-mono text-meta [overflow-wrap:anywhere] whitespace-normal select-text" title={locationTitle}><span dir="ltr">{locationTitle}</span></p>
               {!page && !appWindow && (
-                <Menu.Item nativeButton={false} render={<ExternalLink kind="ovis" referrer href={newTabSrc ?? undefined} />} className={MORE_ITEM_CLASS} onClick={() => { moreTriggerRef.current?.focus({ preventScroll: true }); setMoreOpen(false); }}>
+                <Menu.Item nativeButton={false} render={<ExternalLink kind="ovis" referrer href={newTabSrc ?? undefined} />} className={MORE_ITEM_CLASS}>
                   <ExternalLinkIcon aria-hidden="true" />{t("Open in a new tab")}
                 </Menu.Item>
               )}
               {(page || markdown) && !appWindow && (
-                <Menu.Item nativeButton={false} render={<ExternalLink kind="ovis" referrer href={rawSrc ?? undefined} />} className={MORE_ITEM_CLASS} onClick={() => { moreTriggerRef.current?.focus({ preventScroll: true }); setMoreOpen(false); }}>
+                <Menu.Item nativeButton={false} render={<ExternalLink kind="ovis" referrer href={rawSrc ?? undefined} />} className={MORE_ITEM_CLASS}>
                   <Code aria-hidden="true" />{t("Open raw file")}
                 </Menu.Item>
               )}
-              {!page && appWindow && <CopyLinkButton href={newTabHref} menuItem onDone={() => { moreTriggerRef.current?.focus({ preventScroll: true }); setMoreOpen(false); }} />}
+              {!page && appWindow && <CopyLinkButton href={newTabHref} menuItem onDone={() => setMoreOpen(false)} />}
               {savedHere ? (
-                <Menu.Item render={renderMenuButton} nativeButton disabled={info === null || saveWaits} className={MORE_ITEM_CLASS} onClick={() => { saveHere(); moreTriggerRef.current?.focus({ preventScroll: true }); setMoreOpen(false); }}>
+                <Menu.Item render={renderMenuButton} nativeButton disabled={info === null || saveWaits} className={MORE_ITEM_CLASS} onClick={saveHere}>
                   <Download aria-hidden="true" />{t("Download")}
                 </Menu.Item>
               ) : (
-                <Menu.Item nativeButton={false} render={<a href={downloadHref ?? undefined} download={info?.name ?? true} />} className={MORE_ITEM_CLASS} onClick={() => { moreTriggerRef.current?.focus({ preventScroll: true }); setMoreOpen(false); }}>
+                <Menu.Item nativeButton={false} render={<a href={downloadHref ?? undefined} download={info?.name ?? true} />} className={MORE_ITEM_CLASS}>
                   <Download aria-hidden="true" />{t("Download")}
                 </Menu.Item>
               )}
