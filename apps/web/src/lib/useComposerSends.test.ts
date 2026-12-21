@@ -95,6 +95,35 @@ it("targets native and pending sends to the selected Codex thread and ignores ol
   } finally { observePaneSessions([{ id: "local", snapshot: { panes: [] } }]); }
 });
 
+it.each([false, true])("uses the connected PC's Codex text rules for paths and command examples (codex-text-paths %s)", async supported => {
+  const pane = "codex-paths";
+  const item = { pane_id: pane, terminal_id: "term", agent: "codex", agent_session: { agent: "codex", kind: "id", source: "ovis:codex", value: "thread", selection: "first" } };
+  const target = sessionBinding(item, "runtime")!;
+  observePaneSessions([{ id: "local", snapshot: { herdr_lifetime: "runtime", panes: [item] } }]);
+  const calls: [SubmitDelivery, string | undefined][] = [];
+  const make = (agentStatus: "idle" | "working") => sends(pane, { ok: true }, [], {
+    agent: "codex", agentStatus, codexTarget: target, settings: { autoSendQueued: true },
+    socketRef: { current: { connected: true, codexTextPaths: () => supported } as HerdrSocket },
+    submitComposerMessage: (_text, delivery, _clear, _anyway, _id, _generation, _agentOnly, _hold, _command, selection) => {
+      calls.push([delivery, selection?.expectedTarget]);
+      return Promise.resolve({ ok: true });
+    },
+  });
+  try {
+    const idle = make("idle");
+    for (const text of ["Read /home/me/brief.md", "Explain !pwd", "Compare image.png with this", "plain", "/plan", "/tmp/photo.ico"]) {
+      await idle.composerSend(text);
+    }
+    await make("working").composerSend("Read /home/me/brief.md");
+    const paths = supported ? target : undefined;
+    expect(calls).toEqual([
+      ["immediate", paths], ["immediate", paths], ["immediate", paths],
+      ["immediate", target], ["immediate", target], ["immediate", undefined],
+      [supported ? { queueAgent: "codex" } : "queue", target],
+    ]);
+  } finally { observePaneSessions([{ id: "local", snapshot: { panes: [] } }]); }
+});
+
 it("an offline uncertain display dismissal sends no pending action, submit or draft restore", async () => {
   const connected = false;
   const saved = savedStorage();

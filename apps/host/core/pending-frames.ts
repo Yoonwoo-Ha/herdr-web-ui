@@ -7,6 +7,7 @@ import { countRuntime } from "../runtime/quality.ts";
 import { agyBinding } from "../panes/agy-selection.ts";
 import { InputDraftError, pendingFault, pendingText, submitFraming, WithheldEnterError, type WithheldAction } from "./composer.ts";
 import { type Client, type SocketLike, connectionOf, send } from "./connections.ts";
+import { hostConnection } from "./connection-kinds.ts";
 import { ATTACH_HELD_MESSAGE } from "./terminal-process.ts";
 import type { HerdrPane, PendingMessage, PendingRemoval } from "../../../packages/protocol/protocol.ts";
 import { withCheck } from "../herdr/channel.ts";
@@ -549,10 +550,11 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
             if (queuable && typedDuringStart()) throw new HerdrError(TYPED_WHILE_WAITING.code, TYPED_WHILE_WAITING.message);
           };
           authorize();
-          const standaloneCodexCommand = !arrival.codexServedAtArrival
+          const delegated = hostConnection(client.data);
+          const standaloneCodexCommand = !delegated && !arrival.codexServedAtArrival
             && isStandaloneCodexCommand(current?.pane, current?.pane ? prepareCommandSend(current.pane, framed.text) : undefined);
           const turn = await submitText(message.pane_id, framed.text, framed.payload, arrivedAt, message.typed === true, authorize, {
-            nonPiOnly: true, verified: current?.identity, clearDraft: message.clear_draft, confirmation: draftConfirmations.get(client)?.get(message.pane_id), withheld: withheldAction(),
+            nonPiOnly: true, delegated, verified: current?.identity, clearDraft: message.clear_draft, confirmation: draftConfirmations.get(client)?.get(message.pane_id), withheld: withheldAction(),
             sendAnyway: message.send_anyway === true, agentOnly, sendNow: message.resend_id !== undefined, afterWriteFailure,
             writer: messageWriter("composer", client, message.pane_id, current?.identity, {
               pane: current?.pane, agentOnly,

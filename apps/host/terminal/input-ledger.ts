@@ -1,6 +1,7 @@
 import { InputController } from "./input-controller.ts";
 import { type Admission, type HandOff, decided, handOver } from "../herdr/channel.ts";
 import type { WriteStamp } from "../../../packages/protocol/input-ledger.ts";
+import { isTerminalReply } from "./input-guard.ts";
 import { ownWrite, type Pass, typingLeases, type TypingLeases } from "./typing-lease.ts";
 
 /** The server's own writers, none of them a browser's typing. */
@@ -28,10 +29,22 @@ export interface WriteTargetGuard {
  * sources, with the connection that asked for it when there is one (a composer send from X is X's, but no typing X saw).
  */
 export type Writer =
-  | { readonly kind: "typing"; readonly connection: string }
+  | { readonly kind: "typing"; readonly connection: string; readonly reply?: true }
   | { readonly kind: "ovis"; readonly source: OvisSource; readonly origin?: string; readonly targetGuard?: WriteTargetGuard | undefined };
 
-export const typingOf = (connection: string): Writer => ({ kind: "typing", connection });
+/** A client tag alone cannot make a key a reply. Require a complete report with no surrounding input. */
+function automaticReply(data: string): boolean {
+  if (isTerminalReply(data)) return true;
+  // Cursor position, device attributes, mode, status, kitty keyboard flags and color scheme.
+  if (data.startsWith("\x1b[")) return /^(?:\??\d+;\d+R|>[\d;]+c|\??\d+;[0-4]\$y|0n|\?\d+u|\?997;[12]n)$/u.test(data.slice(2));
+  if (data.startsWith("\x1bP>|") && data.endsWith("\x1b\\")) return /^[ -~]{1,128}$/u.test(data.slice(4, -2));
+  if (!data.startsWith("\x1b]4;") || !(data.endsWith("\x07") || data.endsWith("\x1b\\"))) return false;
+  return /^\d{1,3};rgb:[\da-f]{1,4}\/[\da-f]{1,4}\/[\da-f]{1,4}$/iu.test(data.slice(4, data.endsWith("\x07") ? -1 : -2));
+}
+
+export const typingOf = (connection: string, automatic?: string): Writer =>
+  automatic && automaticReply(automatic)
+    ? { kind: "typing", connection, reply: true } : { kind: "typing", connection };
 export const ovisWriter = (source: OvisSource, origin?: string): Writer => origin === undefined ? { kind: "ovis", source } : { kind: "ovis", source, origin };
 
 /** Writes each pane keeps, for the stamps of frames read after them. */
@@ -51,6 +64,8 @@ export type Read = number | "replay" | "paint";
 interface PaneWrites {
   /** the pane's newest number */
   seq: number;
+  /** Counts input hand-offs once each, excluding verified automatic replies. */
+  input: number;
   writes: { seq: number; writer: Writer }[];
 }
 
@@ -75,7 +90,7 @@ export class InputLedger {
     if (pane === undefined) {
       const start = this.retired.get(paneId) ?? this.retiredFloor;
       this.retired.delete(paneId);
-      pane = { seq: start, writes: [] };
+      pane = { seq: start, input: start, writes: [] };
     }
     this.panes.delete(paneId);
     this.panes.set(paneId, pane);
@@ -100,9 +115,15 @@ export class InputLedger {
 
   /** Bytes `writer` handed to the pane's owner, now. */
   record(paneId: string, writer: Writer): void {
+    const pane = this.recordStamp(paneId, writer);
+    if (writer.kind !== "typing" || !writer.reply) pane.input++;
+  }
+
+  private recordStamp(paneId: string, writer: Writer): PaneWrites {
     const pane = this.pane(paneId);
     pane.writes.push({ seq: ++pane.seq, writer });
     if (pane.writes.length > WRITES_KEPT) pane.writes.shift();
+    return pane;
   }
 
   /**
@@ -116,13 +137,19 @@ export class InputLedger {
     return () => {
       if (ended) return;
       ended = true;
-      this.record(paneId, writer);
+      // Settlement adds another output stamp for the same input.
+      this.recordStamp(paneId, writer);
     };
   }
 
   /** The pane's number now, taken where its output is read (Read). */
   mark(paneId: string): number {
     return this.panes.get(paneId)?.seq ?? this.retired.get(paneId) ?? this.retiredFloor;
+  }
+
+  /** For draft checks only. Output stamps still count every reply. */
+  inputMark(paneId: string): number {
+    return this.panes.get(paneId)?.input ?? this.mark(paneId);
   }
 
   /**

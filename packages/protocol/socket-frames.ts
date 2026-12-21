@@ -291,7 +291,7 @@ export interface ClientConnectionTrace {
  * `task-receipts`: a `task-lookup` is answered (session-turn.ts). Listed only to a connection whose sends the PC can
  * tell from another browser's: a paired device, or one behind a PC that names its browsers.
  */
-export type ServerFeature = typeof ACCOUNT_OPENS_ALL_CAPABILITY | "input-ledger" | "typing-lease" | "submit" | "pending-input" | "pending-hold" | "secret-input" | "input-ready" | "take-over" | "watch" | "conversation-watch" | "ping" | "terminal-insert" | "agent-only" | "session-target" | "pending-target" | "machine-events" | "machine-events-notify" | "terminal-history" | "terminal-modes" | "input-receipt" | "keys-receipt" | "conversation-search" | "conversation-watch-detached" | "prompt-watch" | "secret-prompts-2" | "secret-prompts-3" | "task-receipts" | "withheld-enter";
+export type ServerFeature = typeof ACCOUNT_OPENS_ALL_CAPABILITY | "input-ledger" | "typing-lease" | "submit" | "pending-input" | "pending-hold" | "secret-input" | "input-ready" | "take-over" | "watch" | "conversation-watch" | "ping" | "terminal-insert" | "agent-only" | "session-target" | "codex-text-paths" | "pending-target" | "machine-events" | "machine-events-notify" | "terminal-history" | "terminal-modes" | "input-receipt" | "keys-receipt" | "conversation-search" | "conversation-watch-detached" | "prompt-watch" | "secret-prompts-2" | "secret-prompts-3" | "task-receipts" | "withheld-enter";
 
 /** Where a connection's machine events go on once the PC ends them on its socket (machine-events-ended). */
 export type MachineEventsFallback = "sse" | "poll";

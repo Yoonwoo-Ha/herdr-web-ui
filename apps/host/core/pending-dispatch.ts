@@ -10,13 +10,14 @@ import { claudeWriteTarget, localClaude } from "../agents/claude/claude-selectio
 import { agentDriver } from "../agents/agent-driver.ts";
 import { codexDisagrees, confirmCodexMessage } from "../agents/codex/codex-send.ts";
 import { closeMention, type HarnessTask } from "../agents/common/command-driver.ts";
+import { agyInputEmpty } from "../agents/agy/agy-input.ts";
 import { claudeInputReady, ClaudeDialogRefusal, closeBackslash, freeAgentInput, freeClaudeBox, freeHermesInput, InputDraftError, maskedPrompt, modelSwitchText, ompStartingUntil, pendingFault, refusedFirstWrite, untilOmpReported } from "./composer.ts";
 import { grokEcho, grokQueue, sendGrokQueuedNow } from "./grok-queue.ts";
 import type { Client } from "./connections.ts";
 import type { AgentStatus, HerdrPane } from "../../../packages/protocol/protocol.ts";
 import { withCheck } from "../herdr/channel.ts";
 import { HerdrError, paneRead, type ProcessInfo } from "../herdr/client.ts";
-import { admitted, inputController } from "../terminal/input-ledger.ts";
+import { admitted, inputController, inputLedger } from "../terminal/input-ledger.ts";
 import { bindCommandProcess, noteSubmitted, piRunsCommand, piListsTemplate, prepareCommandSend } from "../panes/command-sends.ts";
 import { CODEX_OWN_SCREEN_MESSAGE } from "../dialogs/codex.ts";
 import { agentPickerWaits } from "../dialogs/registry.ts";
@@ -256,7 +257,12 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
       else await freeAgentInput(paneId, agent, context.identity, identity.requireEmptyCodexEditor ? "queue" : undefined);
       const input = native || (automatic && (agent === "grok" || agent === "agy" || agent === "opencode" || agent === "copilot" || agent === "gemini"))
         ? nativeQueueInput(agent, context, options.openCodeStateDir) : null;
-      if (input === "draft") throw new InputDraftError(null, context.identity, null, AGENT_INPUT_DRAFT_MESSAGE);
+      const firstAgy = identity.agySelection?.startsWith("unwritten:agy:");
+      // Count from before the editor check. Only our paste may reach the pane through
+      // Enter, including while hc is acknowledging the paste's channel close.
+      const beforeAgyPaste = firstAgy ? inputLedger.inputMark(paneId) : undefined;
+      const draft = firstAgy ? await agyInputEmpty(paneId, context.screen) !== true : input === "draft";
+      if (draft) throw new InputDraftError(null, context.identity, null, AGENT_INPUT_DRAFT_MESSAGE);
       if (native && context.working && input === "unknown") return { ok: false, code: "native_queue_unavailable" };
       // OpenCode v2 attaches a skill only through its autocomplete, never from a paste.
       const opencode = await openCodeSkillsToType(context.pane, prepareCommandSend(context.pane, text, context.screen), text, context.screen, options.openCodeStateDir);
@@ -317,9 +323,14 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
         try { authorizePending(owner, paneId, lease); requireSelection(); return refusedPi === undefined; } catch { return false; }
       };
       const target = identity.agySelection;
+      let agyDraft = false;
       const confirmAgy = target === undefined ? undefined : async () => {
         changed = target !== await agySelection(paneId, identity.agyPasted).catch(() => null);
-        return !changed;
+        if (changed) return false;
+        // A false confirmation reaches both transports as cancelled. Retain the
+        // specific refusal only for a failed editor check before the first byte.
+        if (firstAgy && identity.agyPasted === undefined) agyDraft = await agyInputEmpty(paneId) !== true;
+        return !agyDraft;
       };
       let omoChanged = false;
       const confirmFor = (pane?: HerdrPane) => omoRequiresLivePin(identity.agent)
@@ -372,7 +383,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
         prompt = result.prompt;
         command = skillsNotAttached(command, result.missed);
       } else {
-        const pasteTarget = claude ? withFinalConfirm(writer, confirm(false, context.pane)) : { writer, confirm: confirm(false, context.pane) };
+        const pasteTarget = claude || firstAgy ? withFinalConfirm(writer, confirm(false, context.pane)) : { writer, confirm: confirm(false, context.pane) };
         await inputController.sendText(pasteTarget.writer, paneId, `\u001b[200~${closeMention(sent)}\u001b[201~`, { confirm: pasteTarget.confirm, guard: () => allowed() && inTime() && (wrote = true) }).catch((error: unknown) => {
           if (refusedFirstWrite(error)) wrote = false;
           if (error instanceof HerdrError && error.code === "cancelled") {
@@ -381,11 +392,12 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
             if (refusedPi) throw refusedPi;
             const targetRefusal = writerRefusal();
             if (targetRefusal) throw targetRefusal;
+            if (agyDraft) throw new InputDraftError(null, context.identity, null, AGENT_INPUT_DRAFT_MESSAGE);
           }
           throw error;
         });
         wrote = true;
-        if (target?.startsWith("unwritten:agy:")) identity.agyPasted = closeMention(sent);
+        if (firstAgy) identity.agyPasted = closeMention(sent);
       }
       // fixed wait: the TUI takes the paste before its Enter, which arriving with it could read as a newline
       await Bun.sleep(options.submitDelayMs ?? SUBMIT_DELAY_MS);
@@ -460,6 +472,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
         ? inputController.sendText(enterTarget.writer, paneId, WINDOWS_CTRL_ENTER, { confirm: enterTarget.confirm, guard: () => allowed() && !(refused = resumed()) })
         : inputController.sendKeys(enterTarget.writer, paneId, keys, { confirm: enterTarget.confirm, guard: () => {
           if (!allowed() || (refused = resumed())) return false;
+          if (beforeAgyPaste !== undefined && inputLedger.inputMark(paneId) !== beforeAgyPaste + 1) return false;
           if (agyAnchor) checkAgyDeliveryStart(agyAnchor);
           return true;
         } }))

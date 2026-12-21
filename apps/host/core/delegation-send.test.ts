@@ -144,7 +144,7 @@ function realHost(options: { holdTurns?: boolean } = {}) {
   spyOn(codex, "servedStatus").mockImplementation(() => ({ threadId: "thread-1", model: null, context: null }));
   spyOn(codex, "servedSelection").mockImplementation(() => ({ threadId: "thread-1", selection: "thread-1" }));
   spyOn(codex, "servedConnection").mockImplementation(() => ({ selection: () => ({ threadId: "thread-1", selection: "thread-1" }), confirmsSelection: async (s: string) => s === "thread-1" }) as never);
-  spyOn(codex, "servedTurn").mockImplementation(async (id, thread, text, _payload, mayWrite, confirm) => {
+  const turn = spyOn(codex, "servedTurn").mockImplementation(async (id, thread, text, _payload, mayWrite, confirm) => {
     if ((confirm && !await confirm()) || !mayWrite()) return "unsent";
     turns.push(`${id}/${thread}/${text}`);
     const outcome = options.holdTurns ? new Promise<"finished">(() => {}) : Promise.resolve("finished" as const);
@@ -175,7 +175,7 @@ function realHost(options: { holdTurns?: boolean } = {}) {
     newId: () => crypto.randomUUID(), schedule: () => () => {} });
   pendingFrames.tasks.watch((receipt, key) => book.receipt(receipt, key));
   const pin = { binding: sessionBinding(pane as never, "runtime")!, terminal: "terminal-B", agent: "codex", pid: 41001 };
-  const delegate = (grant?: unknown) => book.delegate({ pane: "A", terminal: "terminal-A", grant }, "B", "review", crypto.randomUUID(), null, { from: "claude", to: "codex" }, pin);
+  const delegate = (grant?: unknown, text = "review") => book.delegate({ pane: "A", terminal: "terminal-A", grant }, "B", text, crypto.randomUUID(), null, { from: "claude", to: "codex" }, pin);
   /** another driving device's page, attached to the target, sending as pages do */
   const page = (deviceId: string) => {
     const client = { data: connectionData({ deviceId, readOnly: false, commandBrowser: crypto.randomUUID() }), readyState: 1,
@@ -184,10 +184,50 @@ function realHost(options: { holdTurns?: boolean } = {}) {
     client.data.attached.set("B", { keepSize: true });
     return { submit: (frame: Record<string, unknown>) => pendingFrames.submit(client, { type: "submit", id: 1, pane_id: "B", payload: frame["text"], ...frame } as never) };
   };
-  return { book, turns, gate, delegate, revoked, page };
+  return { book, turns, turn, gate, delegate, revoked, page, pin };
 }
 
 describe("a delegated task through the real send path", () => {
+  it.each([
+    "Read /home/me/work/brief.md and report back.",
+    "/home/me/brief.md contains the task",
+    "Check /status and !pwd in the guide. Compare @file, $HOME and screenshot.png with @example",
+    "/plan is the command to document",
+    "!pwd is the shell example to explain",
+    "$review is the skill to document",
+    "/plan",
+    "/resume",
+    "Review /tmp/draft.png",
+  ])("delivers the task as text to the pinned thread once: %s", async text => {
+    const { book, turns, delegate } = realHost({ holdTurns: true });
+    const made = delegate(undefined, text);
+    await made.sent;
+    expect(book.get(made.delegation.id)?.refused).toBeUndefined();
+    expect(turns).toEqual([`B/thread-1/${text}`]);
+    expect(book.get(made.delegation.id)?.state).toBe("working");
+  });
+
+  it("does not let a page label a Chat command as a delegated prompt", async () => {
+    const { page, turn, pin } = realHost();
+    await page("phone").submit({ text: "/compact", delivery: "immediate", agent_only: true, expected_target: pin.binding, delegated: true });
+    expect(turn).not.toHaveBeenCalled();
+  });
+
+  it("does not paste a prompt after a pinned turn is declined or its reply is lost", async () => {
+    const { book, turns, turn, delegate } = realHost();
+    turn.mockResolvedValueOnce("unsent").mockResolvedValueOnce("unknown");
+    const declined = delegate(undefined, "Read /repo/task.md");
+    await declined.sent;
+    expect(book.get(declined.delegation.id)?.refused).toMatchObject({
+      code: "session_target_unsupported", message: expect.stringContaining("Codex's server"),
+    });
+    const lost = delegate(undefined, "Read /repo/next.md");
+    await lost.sent;
+    expect(book.get(lost.delegation.id)?.state).toBe("unknown");
+    expect(turn).toHaveBeenCalledTimes(2);
+    expect(turns).toEqual([]);
+  });
+
   it("reaches the pinned Codex conversation once, as a page's send would", async () => {
     const { book, turns, delegate } = realHost();
     const made = delegate();

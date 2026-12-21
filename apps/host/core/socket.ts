@@ -13,7 +13,7 @@ import type { Delegation } from "../../../packages/protocol/delegation.ts";
 import { hostConnection } from "./connection-kinds.ts";
 import { connectionAudit } from "../services/access/audit-log.ts";
 
-const SERVER_FEATURES: ServerFeature[] = ["submit", "pending-input", "pending-hold", "secret-input", "input-ready", "take-over", "watch", "conversation-watch", "ping", "terminal-insert", "agent-only", "session-target", "pending-target", "input-receipt", "keys-receipt", "conversation-search", "conversation-watch-detached", "prompt-watch", "secret-prompts-2", "secret-prompts-3", "input-ledger", "withheld-enter"];
+const SERVER_FEATURES: ServerFeature[] = ["submit", "pending-input", "pending-hold", "secret-input", "input-ready", "take-over", "watch", "conversation-watch", "ping", "terminal-insert", "agent-only", "session-target", "codex-text-paths", "pending-target", "input-receipt", "keys-receipt", "conversation-search", "conversation-watch-detached", "prompt-watch", "secret-prompts-2", "secret-prompts-3", "input-ledger", "withheld-enter"];
 
 type Frame<K extends ClientMessage["type"]> = Extract<ClientMessage, { type: K }>;
 

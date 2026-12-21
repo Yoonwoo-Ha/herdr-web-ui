@@ -12,6 +12,27 @@ const FOREIGN = { foreign: true as const };
 const UNKNOWN = { foreign: true as const, unknown: true as const };
 
 describe("InputLedger stamps: someone else's write is known, everything else is unknown", () => {
+  test("only recognized automatic replies leave a draft's mark intact", () => {
+    const ledger = new InputLedger();
+    ledger.record("p", ovisWriter("pending"));
+    const paste = ledger.inputMark("p");
+    const reports = ["\x1b[I", "\x1b[O", "\x1b[?1;2c", "\x1b[10;12R", "\x1b[?2026;2$y", "\x1b[0n",
+      "\x1bP>|ghostty 1.2.0\x1b\\", "\x1b[?3u", "\x1b[?997;1n", "\x1b]4;7;rgb:eeee/eeee/eeee\x07"];
+    for (const reply of reports) {
+      ledger.record("p", typingOf("c", reply));
+      expect(ledger.inputMark("p")).toBe(paste);
+      expect(typingOf("c", reply + "\r")).not.toHaveProperty("reply");
+    }
+    expect(ledger.inputMark("p")).toBe(paste);
+    expect(read(ledger, "p", paste, "d")).toEqual({ through: reports.length + 1, ...FOREIGN });
+    for (const writer of [typingOf("c"), typingOf("c", "text"), typingOf("c", "\x1b[10;12R\r"), typingOf("c", "\x1b[A"),
+      typingOf("c", "\x1b[13u"), typingOf("c", "\x1bP>|name\r\x1b\\"), typingOf("c", "\x1b]4;1;?\x07"), ovisWriter("http")]) {
+      const before = ledger.inputMark("p");
+      ledger.record("p", writer);
+      expect(ledger.inputMark("p")).toBeGreaterThan(before);
+    }
+  });
+
   test("another connection's typing is known foreign; a connection's own typing says nothing", () => {
     const ledger = new InputLedger();
     ledger.record("p", typingOf("c"));
@@ -65,11 +86,13 @@ describe("a held hand-off", () => {
     const ledger = new InputLedger();
     const end = ledger.begin("p", ovisWriter("composer"));
     const handed = read(ledger, "p", 0, "c");
+    expect(ledger.inputMark("p")).toBe(1);
     expect(handed).toEqual({ through: 1, ...FOREIGN });
     // while its owner holds it nothing new is recorded: a read can't tell
     expect(read(ledger, "p", handed.through, "c")).toEqual({ through: 1, ...UNKNOWN });
     end();
     end();
+    expect(ledger.inputMark("p")).toBe(1);
     expect(read(ledger, "p", handed.through, "c")).toEqual({ through: 2, ...FOREIGN });
     expect(read(ledger, "p", 2, "c")).toEqual({ through: 2, ...UNKNOWN });
   });

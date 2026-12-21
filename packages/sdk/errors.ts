@@ -1,5 +1,6 @@
 import { BROWSER_REFUSALS } from "../protocol/browser-panel.ts";
 import { DELEGATION_REFUSALS } from "../protocol/delegation.ts";
+import { CODEX_BUSY_MESSAGE, CODEX_TARGET_REFUSALS } from "../protocol/submit.ts";
 
 /** Structured error categories shared across HTTP host APIs and local hc connections. */
 export type OvisErrorKind =
@@ -108,7 +109,12 @@ function safeHttpErrorMessage(status: number, kind: OvisErrorKind): string {
   }
 }
 
-function safeKindMessage(kind: OvisErrorKind, code?: string): string {
+function safeKindMessage(kind: OvisErrorKind, code?: string, upstream?: string): string {
+  if (code === "agent_not_ready" && upstream === CODEX_BUSY_MESSAGE) return CODEX_BUSY_MESSAGE;
+  if (code === "session_target_unsupported") {
+    const known = Object.values(CODEX_TARGET_REFUSALS).find(reason => upstream === reason);
+    if (known) return known;
+  }
   switch (kind) {
     case "unauthorized":
       return "Authentication required.";
@@ -189,7 +195,7 @@ export function toSafeErrorPayload(error: OvisError): SafeSerializedOvisError {
     ? rawStatus
     : undefined;
   const message = error.upstream
-    ? (status !== undefined ? safeHttpErrorMessage(status, error.kind) : safeKindMessage(error.kind, code))
+    ? (status !== undefined ? safeHttpErrorMessage(status, error.kind) : safeKindMessage(error.kind, code, error.message))
     : error.message;
   const hint = !error.upstream && error.hint !== undefined ? error.hint : undefined;
   return {

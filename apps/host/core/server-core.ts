@@ -16,8 +16,8 @@ import type { UsageService } from "../services/usage/usage.ts";
 import { claudeBoxReads, freeAgentInput, freeClaudeBox } from "./composer.ts";
 import { ovisWriter } from "../terminal/input-ledger.ts";
 import { claudeInputEmpty } from "../agents/claude/claude-input.ts";
-import { isCustomAgyStatusRow } from "../dialogs/agy.ts";
-import { promptBoxEmpty, promptBoxHintOnly } from "../agents/common/start-screen.ts";
+import { agyInputEmpty } from "../agents/agy/agy-input.ts";
+import { promptBoxEmpty } from "../agents/common/start-screen.ts";
 import { type Client, createConnections, type SocketData } from "./connections.ts";
 import { createInputLane } from "./input.ts";
 import { createLeaseFrames } from "./lease-frames.ts";
@@ -212,20 +212,7 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
       if (agent === "omo") {
         try { return promptBoxEmpty((await paneRead({ paneId, source: "detection", format: "text" })).text, "❯"); } catch { return false; }
       }
-      if (agent === "agy") {
-        try {
-          const screen = (await paneRead({ paneId, source: "detection", format: "text" })).text;
-          const empty = promptBoxEmpty(screen, ">", "", isCustomAgyStatusRow);
-          if (empty !== false) return empty;
-          // a fresh Agy shows a grey hint in its box: its colors tell it from typed text. herdr's detection read drops
-          // them even as ansi, the visible screen keeps them (a scrolled view shows no box row of the same text: a draft).
-          // The colors are read last, after the text is read again unchanged: typing the hint's own words between the
-          // two reads leaves the text as it was but takes the grey away, which this last read sees
-          if ((await paneRead({ paneId, source: "detection", format: "text" })).text !== screen) return false;
-          const ansi = (await paneRead({ paneId, source: "visible", format: "ansi" })).text;
-          return promptBoxHintOnly(screen, ansi, ">");
-        } catch { return false; }
-      }
+      if (agent === "agy") return agyInputEmpty(paneId);
       if (agent !== "claude") return null;
       try { return claudeInputEmpty(...await claudeBoxReads(paneId)); } catch { return false; }
     },

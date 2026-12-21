@@ -175,7 +175,20 @@ it("keeps the selected Codex thread through admission and never pastes if the da
   expect(prompted()).toBe(false);
 });
 
-it.each(["hello", "/plan"])("checks the Codex selection when %s leaves for the server", async text => {
+it("tells a targeted send when Codex is busy without typing or changing the running turn", async () => {
+  const session = { agent: "codex", source: "ovis:codex", kind: "id", value: "thread", selection: "first" };
+  pane = { agent: "codex", argv: ["codex"], session, status: "working" };
+  screens.visible = recorded("codex-0.167.0/composer-ultra-empty-100.ansi");
+  const target = sessionBinding({ pane_id: "w:p1", terminal_id: "t1", agent: "codex", agent_session: session }, "runtime")!;
+  using _status = spyOn(codex, "servedStatus").mockReturnValue({ threadId: "thread", model: null, context: null });
+  using _selection = spyOn(codex, "servedSelection").mockReturnValue({ threadId: "thread", selection: "first" });
+  using turn = spyOn(codex, "servedTurn").mockResolvedValue({ turn: "running", over: Promise.resolve(true) });
+  await expect(submit(target, () => "runtime")).rejects.toMatchObject({ code: "agent_not_ready", message: expect.stringContaining("Codex is busy") });
+  expect(turn).toHaveBeenCalledTimes(1);
+  expect(prompted()).toBeFalse();
+});
+
+it.each(["hello", "/plan", "Read /tmp/file and describe !pwd"])("checks the Codex selection when %s leaves for the server", async text => {
   const session = { agent: "codex", source: "ovis:codex", kind: "id", value: "thread", selection: "first" };
   pane = { agent: "codex", argv: ["codex"], session };
   screens.visible = recorded("codex-0.167.0/composer-ultra-empty-100.ansi");
@@ -206,6 +219,24 @@ it.each(["hello", "/plan"])("checks the Codex selection when %s leaves for the s
   await expect(submit(target, () => "runtime", text)).rejects.toMatchObject({ code: "pending_target_changed" });
   expect(writes).toEqual(["thread"]);
   expect(prompted()).toBe(false);
+});
+
+it.each([
+  ["!pwd", "shell command"], ["/compact", "slash command"], ["Read @file", "mention"],
+  ["Use $review", "skill"], ["/tmp/screenshot.png", "image"],
+])("keeps Chat's %s in the Codex terminal and explains why a pinned send cannot type it", async (text, cause) => {
+  const session = { agent: "codex", source: "herdr:codex", kind: "id", value: "thread" };
+  pane = { agent: "codex", argv: ["codex"], session };
+  screens.visible = recorded("codex-0.167.0/composer-ultra-empty-100.ansi");
+  const target = sessionBinding({ pane_id: "w:p1", terminal_id: "t1", agent: "codex", agent_session: session }, "runtime")!;
+  using turn = spyOn(codex, "servedTurn");
+  await expect(submit(target, () => "runtime", text)).rejects.toMatchObject({
+    code: "session_target_unsupported", message: expect.stringContaining(cause),
+  });
+  expect(prompted()).toBeFalse();
+  await submit(undefined, undefined, text);
+  expect(prompted()).toBeTrue();
+  expect(turn).not.toHaveBeenCalled();
 });
 
 it("ends a Codex command on its own server's answer, has the queue wait for a turn it starts, and types only one the server never took", async () => {

@@ -8,6 +8,19 @@ export type SubmitDelivery = NonNullable<SubmitFrame["delivery"]>;
 // The host gives a submit 45s to start and two more 10s RPCs to finish.
 export const SUBMIT_TIMEOUT_MS = 90_000;
 
+/** Fixed explanations the SDK can show without forwarding an arbitrary host message. */
+export const CODEX_BUSY_MESSAGE = "Codex is busy. Wait for the current turn to finish, then send again. Nothing was sent.";
+const needsTerminal = (kind: string) =>
+  `This ${kind} needs the Codex terminal, which cannot verify the selected conversation. Nothing was sent.`;
+export const CODEX_TARGET_REFUSALS = {
+  slash: needsTerminal("slash command"),
+  shell: needsTerminal("shell command"),
+  image: needsTerminal("image attachment"),
+  mention: needsTerminal("file mention"),
+  skill: needsTerminal("skill"),
+  server: "Codex's server could not start a turn in the selected conversation. Terminal input cannot verify that target. Nothing was sent.",
+} as const;
+
 export const NATIVE_QUEUE_KEYS = {
   claude: ["Enter"], agy: ["Enter"], grok: ["Enter"],
   codex: ["Tab"], gemini: ["Tab"], hermes: ["Tab"],
@@ -26,16 +39,33 @@ export function checkQueueEditor(agent: string | null): agent is "copilot" | "om
 }
 
 /** Tab can accept an autocomplete candidate. Slash and shell commands can run immediately. */
-export function canQueueText(agent: string | null, text: string): agent is QueueAgent {
+export function canQueueText(agent: string | null, text: string, codexTextPaths = true): agent is QueueAgent {
   if (!isQueueAgent(agent) || /^\s*[!/]/u.test(text)) return false;
-  if (agent === "codex") return isPlainCodexText(text);
+  if (agent === "codex") return isPlainCodexText(text, codexTextPaths);
   if (agent === "omp" && /^\s*(?:->|=>)/u.test(text)) return false;
   return agent === "claude" || !/(?:^|\s)[@$]/u.test(text);
 }
 
-export function isPlainCodexText(text: string): boolean {
-  return !/(?:^|\s)[!/@$]\S*/u.test(text)
-    && !/\.(?:png|jpe?g|gif|webp|bmp|tiff?|heic|svg)(?![\p{L}\p{N}_])/iu.test(text);
+/**
+ * Codex parses commands at the front. Its slash parser exempts names containing another slash
+ * (chat_composer/slash_input.rs). Mentions and skills can be inline. The TUI probes a pasted path
+ * for an image, so keep possible path endings, including quoted names and paths containing spaces.
+ */
+export function codexTerminalRefusal(text: string): string | null {
+  const value = text.trim();
+  if (value.startsWith("!")) return CODEX_TARGET_REFUSALS.shell;
+  if (/^\/[^/\s]*(?:\s|$)/u.test(value)) return CODEX_TARGET_REFUSALS.slash;
+  if (/\.(?:a?png|jpe?g|jfif|gif|webp|bmp|ico|tiff?|heic|heif|svg)["']?$/iu.test(value)) return CODEX_TARGET_REFUSALS.image;
+  if (/(?:^|\s)@/u.test(value)) return CODEX_TARGET_REFUSALS.mention;
+  if (/(?:^|\s)\$/u.test(value)) return CODEX_TARGET_REFUSALS.skill;
+  return null;
+}
+
+/** A page can pin only forms its connected host will accept on the thread-bound route. */
+export function isPlainCodexText(text: string, codexTextPaths = true): boolean {
+  if (!codexTextPaths && (/(?:^|\s)[!/]/u.test(text)
+    || /\.(?:png|jpe?g|gif|webp|bmp|tiff?|heic|svg)(?![\p{L}\p{N}_])/iu.test(text))) return false;
+  return codexTerminalRefusal(text) === null;
 }
 
 interface SubmitOptions {

@@ -234,6 +234,23 @@ describe("agent-only chat submit", () => {
     }
   });
 
+  it.each([
+    ["agent_not_ready", "Codex is busy. Wait for the current turn to finish, then send again. Nothing was sent."],
+    ["session_target_unsupported", "This file mention needs the Codex terminal, which cannot verify the selected conversation. Nothing was sent."],
+  ] as const)("reports Codex's %s refusal to CLI callers without exposing arbitrary upstream text", async (code, known) => {
+    for (const message of [known, known + " private"]) {
+      const { transport, receive } = fixture();
+      const result = submitAgentMessageNow(transport, undefined, pane, "hi", { target: { machineId: "local", paneId: pane, binding: "first" } });
+      receive({ type: "features", features: [...features, "session-target"] });
+      receive(ready);
+      receive({ ...receipt, ok: false, code, message });
+      const error: unknown = await result.catch((reason: unknown) => reason);
+      if (!isOvisError(error)) throw new Error("Expected a refusal");
+      if (message === known) expect(toSafeErrorPayload(error).message).toBe(known);
+      else expect(toSafeErrorPayload(error).message).not.toContain(known);
+    }
+  });
+
   it("keeps the socket while the host queues an immediate send during startup", async () => {
     const { transport, receive, ws } = fixture();
     const result = submitAgentMessageNow(transport, undefined, pane, "hi");

@@ -167,6 +167,7 @@ export function useComposerSends(deps: ComposerSendsDeps) {
       // a herdr-core server (`terminal-modes`) also shows a pane blocked while it reads a card its agent did not report.
       // Until this connection's features are known that cannot be told apart: a blocked pane is then taken as one
       const listening = socketRef.current;
+      const codexTextPaths = listening.codexTextPaths?.() === true;
       const cardWaits = listening?.featuresListed?.() === true ? listening.typesArrows() : true;
       const settled = composerDelivery(agent, agentStatus, cardWaits);
       const checkEditor = isAgentAtRest(agentStatus) && checkQueueEditor(agent);
@@ -174,7 +175,7 @@ export function useComposerSends(deps: ComposerSendsDeps) {
       if (hold) delivery = "hold";
       else if ((agentStatus === "working" || checkEditor)
         && settings.autoSendQueued && !now && !sendAnyway && clearDraft === undefined
-        && canQueueText(agent, composerMessage(text))) delivery = { queueAgent: agent };
+        && canQueueText(agent, composerMessage(text), codexTextPaths)) delivery = { queueAgent: agent };
       else if (settled === "queue" && agentStatus === "working" && inputAtRest?.() === true) delivery = "immediate";
       else if (settled === "queue" && !settings.autoSendQueued) delivery = "hold";
       // Send anyway answered a box seen at once: an agent that started working since would queue it unchecked.
@@ -194,7 +195,7 @@ export function useComposerSends(deps: ComposerSendsDeps) {
       }
       if (codexTarget !== null) {
         const message = composerMessage(text);
-        if (delivery !== "immediate" || (clearDraft === undefined && !sendAnyway && (isPlainCodexText(message) || /^\/plan\s*$/u.test(message)))) {
+        if (delivery !== "immediate" || (clearDraft === undefined && !sendAnyway && (isPlainCodexText(message, codexTextPaths) || /^\/plan\s*$/u.test(message)))) {
           expectedTarget = codexTarget;
         }
       }

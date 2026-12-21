@@ -878,6 +878,19 @@ it("a late hc viewer sees the whole screen before new output, without replaying 
   expect(pane.close).toHaveBeenCalledTimes(1);
 });
 
+it("counts a viewer's automatic cursor report for output stamps but excludes it from draft changes", async () => {
+  using pane = corePane();
+  await pane.join();
+  const terminal = pane.registry.sight(pane.client, "p");
+  const before = inputLedger.mark("p");
+  const draft = inputLedger.inputMark("p");
+  terminal.write("\x1b[12;24R", true);
+  expect(inputLedger.mark("p")).toBeGreaterThan(before);
+  expect(inputLedger.inputMark("p")).toBe(draft);
+  terminal.write("\x1b[12;24R", false);
+  expect(inputLedger.inputMark("p")).toBeGreaterThan(draft);
+});
+
 it("queries the remaining hc viewer on focus without splitting its escape sequence or stamping a write", async () => {
   using pane = corePane();
   await cutCoreScreen(pane);

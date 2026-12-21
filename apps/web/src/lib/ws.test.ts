@@ -48,6 +48,16 @@ function timedOutOpening() {
   return connection;
 }
 
+it("uses codex-text-paths only while the current bridge advertises it", () => {
+  using client = testClient();
+  const socket = openSocket(client, ["submit", "session-target", "codex-text-paths"]);
+  expect(client.codexTextPaths()).toBe(true);
+  const next = reconnectSocket(client, socket);
+  expect(client.codexTextPaths()).toBe(false);
+  next.receive(snapshot(["submit", "session-target"]));
+  expect(client.codexTextPaths()).toBe(false);
+});
+
 it.each([
   { code: "herdr_error", operation: "session.snapshot" },
   { code: "connect_failed", operation: "session.snapshot" },

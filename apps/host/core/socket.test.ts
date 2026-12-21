@@ -87,7 +87,7 @@ it("tells a new connection its features before its snapshot, which waits on herd
     const client: Client = { data: connectionData({ deviceId: undefined, readOnly: false }), readyState: WebSocket.OPEN, getBufferedAmount: () => 0, send: (raw: string) => { frames.push(JSON.parse(raw)); return raw.length; }, close: () => {} };
     const opened = handler.open!(client);
     expect(frames.map((frame) => frame.type)).toEqual(["features"]);
-    expect(frames[0]!.features).toEqual(expect.arrayContaining(["submit", "pending-input", "terminal-insert", "watch"]));
+    expect(frames[0]!.features).toEqual(expect.arrayContaining(["submit", "pending-input", "terminal-insert", "watch", "codex-text-paths"]));
     expect(frames[0]!.features).not.toContain("terminal-history");
     // herdr's attach never says how the program reads an arrow: the browser names it for herdr to encode
     expect(frames[0]!.features).not.toContain("terminal-modes");

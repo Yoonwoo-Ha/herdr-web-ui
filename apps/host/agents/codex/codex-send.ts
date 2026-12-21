@@ -139,10 +139,8 @@ export const codexCommands = {
 };
 
 /**
- * Whether a chat message may go to Codex as data (its server's turn/start or turn/steer) rather than typed: sent as it
- * was written (`sent`, after the agent's own shaping), and nothing the TUI reads itself: a shell command, a slash
- * command, a mention, a $skill, or a path (a pasted picture, which the TUI attaches), also one named by a picture's
- * file name alone, quoted or relative.
+ * Chat can send unchanged text as a turn when the TUI has no command, mention, skill or picture to
+ * interpret. Delegated Codex prompts always use the server's text input (composer.ts).
  */
 export const codexTakesAsData = (text: string, sent: string): boolean =>
   sent === text && closeMention(sent) === text && isPlainCodexText(text);

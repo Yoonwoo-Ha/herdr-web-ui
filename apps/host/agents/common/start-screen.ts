@@ -1,3 +1,4 @@
+import { screenFromAnsi, type ScreenCell } from "../../../../packages/protocol/input-row.ts";
 import type { ConversationMetadata, ConversationResponse } from "../../../../packages/protocol/protocol.ts";
 
 /**
@@ -319,20 +320,24 @@ function gjcScreen(lines: string[]): Screen {
  * and a missing or cut-off row names none.
  */
 const AGY_EFFORT = new RegExp(`^(?:${EFFORT}|extra-low)$`, "u");
+
+function promptBoxRules(lines: readonly string[]) {
+  let bottom = lines.length - 1;
+  while (bottom >= 0 && !AGY_RULE.test(lines[bottom]!)) bottom--;
+  let top = bottom - 1;
+  while (top >= 0 && !AGY_RULE.test(lines[top]!)) top--;
+  return { top, bottom };
+}
+
 /**
- * Whether the input box at the bottom of an agent's screen (Agy draws `>`, OmO `❯`) holds nothing: the
- * last two full rules bound it, and between them stands the prompt mark alone. Null when no such box ends the screen
- * (a dialog, a scrolled view, a panel), so the caller never takes an unread box for empty.
+ * Whether the input box at the bottom of the screen (Agy draws `>`, OmO `❯`) shows just the prompt
+ * and any expected text. An unreadable box, dialog or scrolled view returns null.
  */
 export function promptBoxEmpty(screen: string, mark: ">" | "❯", expected = "", customStatusRow?: (row: string) => boolean): boolean | null {
   const lines = screen.split("\n");
-  let bottom = lines.length - 1;
-  while (bottom >= 0 && !AGY_RULE.test(lines[bottom]!)) bottom--;
+  const { top, bottom } = promptBoxRules(lines);
   // the status rows under the box: Agy draws one, OmO two or three
-  if (bottom < 0 || lines.slice(bottom + 1).filter((line) => line.trim() !== "").length > 4) return null;
-  let top = bottom - 1;
-  while (top >= 0 && !AGY_RULE.test(lines[top]!)) top--;
-  if (top < 0) return null;
+  if (top < 0 || lines.slice(bottom + 1).filter((line) => line.trim() !== "").length > 4) return null;
   const box = lines.slice(top + 1, bottom).filter((line) => line.trim() !== "");
   if (box.length === 0 || !box[0]!.trimStart().startsWith(mark)) return null;
   if (mark === ">") {
@@ -340,64 +345,40 @@ export function promptBoxEmpty(screen: string, mark: ">" | "❯", expected = "",
     if (!/^\s*\? for shortcuts(?:\s|$)/u.test(tail[0] ?? "") || AGY_TASKS_SUFFIX.test(tail[0]!.replace(AGY_USAGE_SUFFIX, ""))) return null;
     if (tail.length > 1 && (tail.length > 2 || /^\s*esc to cancel/u.test(tail[1]!) || !customStatusRow?.(tail[1]!))) return null;
   }
+  if (mark === ">" && expected && box.length === 2) return box.join("\n").trim() === "> " + expected;
   return box.length === 1 && box[0]!.trim() === (expected ? mark + " " + expected : mark);
 }
 
 /**
- * Whether text drawn after an SGR sequence's parameters (`params`, as in `\x1b[<params>m`) is grey, given whether it
- * was before: 256-color 8 (`38;5;8`), bright black (`90`) or dim (`2`) make it grey; a reset (`0`, none), the default
- * foreground (`39`), normal intensity (`22`) or any other foreground color end it. An extended color is read whole
- * (`38;5;n`, `38;2;r;g;b`, and their background forms `48;…`), so its numbers are never read as codes of their own.
- */
-function greyAfter(params: string, grey: boolean): boolean {
-  const codes = params === "" ? ["0"] : params.split(";");
-  for (let index = 0; index < codes.length; index++) {
-    const code = Number(codes[index]);
-    if (code === 38 || code === 48) {
-      const mode = Number(codes[index + 1]);
-      const colorIndex = mode === 5 ? Number(codes[index + 2]) : null;
-      if (code === 38) grey = colorIndex === 8;
-      index += mode === 5 ? 2 : mode === 2 ? 4 : 1;
-      continue;
-    }
-    if (code === 0 || code === 39 || code === 22 || (code >= 30 && code <= 37) || (code >= 91 && code <= 97)) grey = false;
-    else if (code === 90 || code === 2) grey = true;
-  }
-  return grey;
-}
-
-/**
- * Whether the one row of Agy's input box holds only its grey hint (`Auto mode: … (shift+tab to cycle)`,
- * 256-color 8 after the `> ` mark), as a fresh Agy shows it: typed text is drawn in the default color. `ansi` is the
- * same screen read with its colors; the row is matched by its text.
+ * Require Agy's mode hint to match the muted "for shortcuts" label on one
+ * paint, aligned with the live box and footer. A colorless read,
+ * mixed styles, or a matching row elsewhere in the history proves nothing.
  */
 export function promptBoxHintOnly(screen: string, ansi: string, mark: ">" | "❯"): boolean {
-  const lines = screen.split("\n");
-  let bottom = lines.length - 1;
-  while (bottom >= 0 && !AGY_RULE.test(lines[bottom]!)) bottom--;
-  let top = bottom - 1;
-  while (top >= 0 && !AGY_RULE.test(lines[top]!)) top--;
-  const box = top < 0 ? [] : lines.slice(top + 1, bottom).filter((line) => line.trim() !== "");
-  if (box.length !== 1 || !box[0]!.trimStart().startsWith(mark + " ")) return false;
-  const escape = "\x1b[";
-  const target = box[0]!.trimEnd();
-  for (const line of ansi.split("\n").reverse()) {
-    if (!line.includes(mark)) continue;
-    let plain = "", grey = false, seen = false, typed = false;
-    for (const [i, part] of line.split(escape).entries()) {
-      const sgr = i === 0 ? null : /^([0-9;]*)m/.exec(part);
-      if (i > 0 && !sgr) { typed = true; break; }
-      if (sgr) grey = greyAfter(sgr[1]!, grey);
-      const text = part.slice(sgr?.[0].length ?? 0);
-      const content = plain.includes(mark) ? text : text.slice(text.indexOf(mark) + 1);
-      plain += text;
-      if (!plain.includes(mark) || !content.trim()) continue;
-      if (!grey) typed = true;
-      seen = true;
-    }
-    if (plain.trimEnd() === target) return seen && !typed;
-  }
-  return false;
+  const lines = screen.trimEnd().split(/\r?\n/).map(line => line.trimEnd());
+  const { top, bottom } = promptBoxRules(lines);
+  if (top < 0 || bottom - top < 2 || bottom - top > 3) return false;
+  const live = lines.slice(top);
+  const paint = ansi.split(/\r?\n/);
+  while (paint.length && !Bun.stripANSI(paint.at(-1)!).trim()) paint.pop();
+  const tail = paint.slice(-live.length).join("\n");
+  if (tail.split("\x1b").slice(1).some(part => !/^\[[\d;:]*m/u.test(part))) return false;
+  const { rows } = screenFromAnsi(tail);
+  if (rows.length !== live.length || rows.some((row, i) => row.text !== live[i])) return false;
+
+  const footer = rows.slice(bottom - top + 1).find(row => row.text.trim() !== "");
+  if (!footer || !/^\s*\? for shortcuts(?:\s|$)/u.test(footer.text)) return false;
+  const start = footer.text.indexOf("for shortcuts");
+  const label = footer.cells.slice(start, start + "for shortcuts".length);
+  const muted = label[0];
+  if (!muted || (!muted.fg && !muted.dim)) return false;
+  const matches = (cell: ScreenCell) => !cell.char.trim() || (cell.fg === muted.fg && cell.dim === muted.dim);
+  if (!label.every(matches)) return false;
+  return rows.slice(1, bottom - top).every((row, index) => {
+    const prefix = index === 0 ? row.text.match(/^\s*[>❯] /u)?.[0] : "  ";
+    return !!prefix && (index !== 0 || prefix.trim() === mark) && row.text.startsWith(prefix)
+      && !!row.text.slice(prefix.length).trim() && row.cells.slice(prefix.length).every(matches);
+  });
 }
 
 /** While background tasks run, Agy (1.5.24) ends the status row with `· N task(s) · /tasks` */

@@ -181,9 +181,24 @@ function agyStartedOnNoSession(owner: { pid: number; argv?: string[] | null }): 
   return argv !== null && !argv.slice(1).some((arg) => AGY_SESSION_FLAGS.has(arg) || /^--(?:conversation|remote-agent|prompt|prompt-interactive)=/.test(arg));
 }
 
+/**
+ * Agy 1.6.1 folds a paste above half the terminal height (at most 15 lines), or with a
+ * line longer than 1000 code points. It labels the whole paste, including the first line.
+ * Only the first fold after our guarded paste into an empty editor can stand for that draft.
+ * Keep the same banner, rules, footer and whole-box checks as for visible text.
+ */
+function agyFirstScreen(screen: string, pasted?: string): boolean {
+  if (agyStartScreenUnused(screen, pasted)) return true;
+  if (!pasted || !screen.includes("[Pasted text #1 ")) return false;
+  const lines = pasted.split("\n");
+  if (lines.length > 1 && agyStartScreenUnused(screen, `[Pasted text #1 +${lines.length} lines]`)) return true;
+  return lines.length <= 15 && lines.some(line => Array.from(line).length > 1000)
+    && agyStartScreenUnused(screen, `[Pasted text #1 ${Array.from(pasted).length} chars]`);
+}
+
 export async function agyFreshSession(pane: Pick<HerdrPane, "agent" | "pane_id">, screen: string, pasted?: string): Promise<string | null> {
   // Windows names held locks from a shared, cached scan: an empty answer there proves no absence
-  if (process.platform === "win32" || pane.agent !== "agy" || !agyStartScreenUnused(screen, pasted)) return null;
+  if (process.platform === "win32" || pane.agent !== "agy" || !agyFirstScreen(screen, pasted)) return null;
   try {
     const owner = await agyPaneProcess(pane.pane_id);
     if (!owner || !agyStartedOnNoSession(owner)) return null;

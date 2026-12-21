@@ -724,7 +724,7 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
       write: (data, automatic) => {
         if (fit && (fit.epoch !== epoch || fit.retiring || fit.slot || fit.blocked.has(client))) return false;
         // the connection's typing and its terminal's replies alike, told where each sink takes the bytes
-        const writer = typingOf(client.data.connectionId);
+        const writer = typingOf(client.data.connectionId, automatic ? data : undefined);
         if (lease) return fit?.lease === lease && lease.owner === client && lease.session !== undefined && inputLedger.controller.windowsInput(writer, paneId, lease.session, data);
         if (process instanceof CoreAttachSession) return inputLedger.controller.coreInput(writer, paneId, process, data, automatic);
         // a mirror relays them to herdr through the recorded sendText (terminal-process.ts)
