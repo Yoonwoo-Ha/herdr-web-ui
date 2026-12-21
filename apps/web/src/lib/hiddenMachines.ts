@@ -3,8 +3,9 @@
  * alert to one of its panes still opens that pane.
  */
 
-import { useEffect, useMemo, useRef, useSyncExternalStore, type RefObject } from "react";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
 
+import { createKept } from "./kept.ts";
 import { orderMachines, useMachineOrder } from "./machineOrder.ts";
 
 interface HasId { id: string }
@@ -24,41 +25,22 @@ export function parseHiddenMachines(raw: string | null): string[] {
   return [...new Set(value.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 200))].slice(0, HIDDEN_MACHINES_MAX);
 }
 
-const listeners = new Set<() => void>();
-let cache: { raw: string | null; ids: string[] } = { raw: null, ids: [] };
-let unsaved: string[] | null = null;
+const keptHiddenMachines = createKept(HIDDEN_MACHINES_KEY, parseHiddenMachines);
 
 export function readHiddenMachines(): string[] {
-  if (unsaved !== null) return unsaved;
-  let raw: string | null = null;
-  try { raw = window.localStorage.getItem(HIDDEN_MACHINES_KEY); } catch {}
-  if (raw !== cache.raw) cache = { raw, ids: parseHiddenMachines(raw) };
-  return cache.ids;
+  return keptHiddenMachines.read();
 }
 
 export function setHiddenMachines(ids: readonly string[]): void {
-  try {
-    window.localStorage.setItem(HIDDEN_MACHINES_KEY, JSON.stringify(ids));
-    unsaved = null;
-  } catch {
-    unsaved = [...ids];
-  }
-  for (const listener of listeners) listener();
+  keptHiddenMachines.set([...ids]);
 }
 
 export function subscribeHiddenMachines(listener: () => void): () => void {
-  listeners.add(listener);
-  const onStorage = (event: StorageEvent): void => {
-    if (event.key !== HIDDEN_MACHINES_KEY && event.key !== null) return;
-    unsaved = null;
-    listener();
-  };
-  window.addEventListener("storage", onStorage);
-  return () => { listeners.delete(listener); window.removeEventListener("storage", onStorage); };
+  return keptHiddenMachines.subscribe(listener);
 }
 
 export function useHiddenMachines(): string[] {
-  return useSyncExternalStore(subscribeHiddenMachines, readHiddenMachines, () => []);
+  return keptHiddenMachines.use();
 }
 
 export function useShownMachines<T extends HasId>({ machines, selectedMachineRef, selectTargetRef, picks, restored }: {

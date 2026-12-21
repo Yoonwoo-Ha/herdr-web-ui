@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { InstalledNotes, UpdateNotes, UpdateRequest, UpdateStatus } from "../../../../packages/protocol/update.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { fetchInstalledNotes, fetchUpdateNotes, fetchUpdateStatus, requestUpdate } from "./api.ts";
 import { installedUpdate, notesOffer, notesRetryDelay, notesUnboundDelay, offeredNotes, reloadedPairs, reloadPair, reloadReason, rememberReload } from "./updateNotes.ts";
 import { usePageVisible } from "./visibility.ts";
+import { useServerStatus } from "./useServerStatus.ts";
 import { lazyChunkFailed, onLazyChunkFailure } from "./lazyChunk.ts";
 import { appShell } from "./appShell.ts";
 import { shellMode } from "./shellMode.ts";
@@ -11,19 +12,15 @@ import { shellMode } from "./shellMode.ts";
 declare const __APP_REVISION__: string | null;
 
 export function useUpdates(enabled: boolean) {
-  const [status, setStatus] = useState<UpdateStatus | null>(null);
+  const delay = useMemo(() => (status: UpdateStatus | null) => status === null ? 2_000 : status.phase === "idle" && !status.available ? 30_000 : 2_000, []);
+  const { status, setStatus, mounted, refresh } = useServerStatus({ read: fetchUpdateStatus, delay, enabled });
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [refresh, setRefresh] = useState(0);
-  // the component's own lifetime, not the poll's: a page hidden while the request is on its way
-  // (a phone app sent to the background) stops the poll, and the answer must still land, or
-  // the buttons stay disabled until the next sign-in
-  const mounted = useRef(false);
+  const visible = usePageVisible();
   useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
+    if (!enabled) { setPending(false); setError(null); setErrorCode(null); }
+  }, [enabled, visible]);
   const [chunkFailed, setChunkFailed] = useState(lazyChunkFailed);
   useEffect(() => {
     let asked = 0;
@@ -31,30 +28,11 @@ export function useUpdates(enabled: boolean) {
       setChunkFailed(true);
       if (!enabled || Date.now() - asked < 5000) return;
       asked = Date.now();
-      setRefresh(value => value + 1);
+      refresh();
     });
     setChunkFailed(lazyChunkFailed());
     return stop;
   }, [enabled]);
-  const visible = usePageVisible();
-  useEffect(() => {
-    if (!enabled) { setStatus(null); setPending(false); setError(null); setErrorCode(null); return; }
-    if (!visible) return;
-    let timer: ReturnType<typeof setTimeout>;
-    let stopped = false;
-    async function poll() {
-      let delay = 2000;
-      try {
-        const next = await fetchUpdateStatus();
-        if (!stopped) setStatus((previous) => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
-        if (next.phase === "idle" && !next.available) delay = 30_000;
-      } catch {}
-      if (!stopped) timer = setTimeout(() => void poll(), delay);
-    }
-    void poll();
-    return () => { stopped = true; clearTimeout(timer); };
-  }, [enabled, refresh, visible]);
-
   const [fetched, setFetched] = useState<UpdateNotes | null>(null);
   const offer = enabled ? notesOffer(status) : null;
   const revision = offer === null ? null : status?.latest_revision ?? null;
@@ -120,7 +98,7 @@ export function useUpdates(enabled: boolean) {
       await requestUpdate(next);
       if (mounted.current) {
         setStatus(previous => previous ? { ...previous, phase: "checking", error: null } : previous);
-        setRefresh(value => value + 1);
+        refresh();
       }
     } catch (err) {
       if (mounted.current) {

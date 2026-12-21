@@ -3,7 +3,7 @@
  * server, as with hidden PCs (lib/hiddenMachines.ts): each device keeps its own order.
  */
 
-import { useSyncExternalStore } from "react";
+import { createKept } from "./kept.ts";
 import { serverIdOfPath, shellMode } from "./shellMode.ts";
 
 interface HasId { id: string }
@@ -37,43 +37,23 @@ export function parseMachineOrder(raw: string | null): string[] {
   return [...new Set(value.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 200))].slice(0, MACHINE_ORDER_MAX);
 }
 
-const listeners = new Set<() => void>();
-let cache: { raw: string | null; ids: string[] } = { raw: null, ids: [] };
-let unsaved: string[] | null = null;
+const keptMachineOrder = createKept(machineOrderKey, parseMachineOrder);
 
 export function readMachineOrder(): string[] {
-  if (unsaved !== null) return unsaved;
-  let raw: string | null = null;
-  try { raw = window.localStorage.getItem(machineOrderKey()); } catch {}
-  if (raw !== cache.raw) cache = { raw, ids: parseMachineOrder(raw) };
-  return cache.ids;
+  return keptMachineOrder.read();
 }
 
 export function setMachineOrder(ids: readonly string[]): void {
   const kept = [...new Set(ids)].slice(0, MACHINE_ORDER_MAX);
-  try {
-    window.localStorage.setItem(machineOrderKey(), JSON.stringify(kept));
-    unsaved = null;
-  } catch {
-    // a full or blocked storage keeps the order for this page until it is reloaded
-    unsaved = kept;
-  }
-  for (const listener of listeners) listener();
+  keptMachineOrder.set(kept);
 }
 
 export function subscribeMachineOrder(listener: () => void): () => void {
-  listeners.add(listener);
-  const onStorage = (event: StorageEvent): void => {
-    if (event.key !== machineOrderKey() && event.key !== null) return;
-    unsaved = null;
-    listener();
-  };
-  window.addEventListener("storage", onStorage);
-  return () => { listeners.delete(listener); window.removeEventListener("storage", onStorage); };
+  return keptMachineOrder.subscribe(listener);
 }
 
 export function useMachineOrder(): string[] {
-  return useSyncExternalStore(subscribeMachineOrder, readMachineOrder, () => []);
+  return keptMachineOrder.use();
 }
 
 /**

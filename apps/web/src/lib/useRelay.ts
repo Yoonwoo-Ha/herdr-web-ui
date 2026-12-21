@@ -4,7 +4,7 @@ import { ApiError } from "@ovis/sdk/host";
 import { fetchRelay, requestRelay, requestRelayDirect } from "./api.ts";
 import { t } from "./i18n.ts";
 import { shellMode } from "./shellMode.ts";
-import { usePageVisible } from "./visibility.ts";
+import { useServerStatus } from "./useServerStatus.ts";
 
 /**
  * The hosted shell names itself in its `index.html` (and the desktop app's window on a PC's page, shellMode.ts): a
@@ -76,19 +76,19 @@ function pollDelay(status: RelayStatus): number {
 }
 
 export function useRelay() {
-  const [status, setStatus] = useState<RelayStatus | null>(null);
   /** the last read of the relay's state failed (not a missing route): no state may be on its way */
   const [readFailed, setReadFailed] = useState(false);
   const [unsupported, setUnsupported] = useState(false);
   const [pending, setPending] = useState(false);
-  const [refresh, setRefresh] = useState(0);
-  const mounted = useRef(false);
   const instance = useRef(Symbol("useRelay"));
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
+  const onError = useCallback((error: unknown): boolean => {
+    if (error instanceof ApiError && error.status === 404) { setUnsupported(true); return true; }
+    setReadFailed(true);
+    return false;
   }, []);
-  const visible = usePageVisible();
+  const onSuccess = useCallback(() => setReadFailed(false), []);
+  const delay = useCallback((status: RelayStatus | null): number => status === null ? 15_000 : pollDelay(status), []);
+  const { status, setStatus, mounted, refresh } = useServerStatus({ read: fetchRelay, delay, enabled: !unsupported, clearWhenDisabled: false, onError, onSuccess });
   useEffect(() => {
     if (unsupported || typeof window === "undefined" || typeof window.addEventListener !== "function") return;
     const onChanged = (event: Event): void => {
@@ -97,49 +97,25 @@ export function useRelay() {
       const next = detail.status;
       setStatus((previous) => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
       setReadFailed(false);
-      setRefresh((value) => value + 1);
+      refresh();
     };
     window.addEventListener(RELAY_CHANGED_EVENT, onChanged);
     return () => window.removeEventListener(RELAY_CHANGED_EVENT, onChanged);
   }, [unsupported]);
-  useEffect(() => {
-    if (!visible || unsupported) return;
-    let timer: ReturnType<typeof setTimeout>;
-    let stopped = false;
-    async function poll() {
-      let delay = 15_000;
-      try {
-        const next = await fetchRelay();
-        if (stopped) return;
-        setStatus((previous) => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
-        setReadFailed(false);
-        delay = pollDelay(next);
-      } catch (error) {
-        // the route is missing on an older server; a restart or a dropped answer must not erase the last state
-        if (!stopped && error instanceof ApiError && error.status === 404) { setUnsupported(true); return; }
-        if (!stopped) setReadFailed(true);
-      }
-      if (!stopped) timer = setTimeout(() => void poll(), delay);
-    }
-    void poll();
-    return () => { stopped = true; clearTimeout(timer); };
-  }, [refresh, visible, unsupported]);
-
   const request = useCallback(async (action: "start" | "stop" | "reset-identity" | { direct: boolean }): Promise<RelayStatus> => {
     setPending(true);
     try {
       const next = typeof action === "string" ? await requestRelay(action) : await requestRelayDirect(action.direct);
       if (mounted.current) {
         setStatus(next);
-        setRefresh((value) => value + 1);
+        refresh();
       }
       announceRelayStatus(next, instance.current);
       return next;
     } finally { if (mounted.current) setPending(false); }
   }, []);
   /** Asks for the relay's state again now, without waiting for the poll's next round. */
-  const reread = useCallback(() => setRefresh((value) => value + 1), []);
-  return { status, unsupported, readFailed, pending, request, reread };
+  return { status, unsupported, readFailed, pending, request, reread: refresh };
 }
 
 export type RelayState = ReturnType<typeof useRelay>;

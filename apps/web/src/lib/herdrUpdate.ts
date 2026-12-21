@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { HerdrUpdateStatus } from "../../../../packages/protocol/update.ts";
 import { fetchHerdrUpdate, requestHerdrUpdate } from "./api.ts";
-import { usePageVisible } from "./visibility.ts";
+import { useServerStatus } from "./useServerStatus.ts";
 
 /**
  * herdr itself, updated from Settings: the server runs `herdr update --handoff` on its own PC
@@ -9,33 +9,13 @@ import { usePageVisible } from "./visibility.ts";
  * followed closely, since it replaces the herdr server under the open terminals.
  */
 export function useHerdrUpdate(enabled: boolean) {
-  const [status, setStatus] = useState<HerdrUpdateStatus | null>(null);
+  const delay = useMemo(() => (status: HerdrUpdateStatus | null) => status?.phase === "updating" ? 1_500 : 15_000, []);
+  const { status, setStatus, mounted, refresh } = useServerStatus({ read: fetchHerdrUpdate, delay, enabled });
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [refresh, setRefresh] = useState(0);
-  const mounted = useRef(false);
   useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
-  const visible = usePageVisible();
-  useEffect(() => {
-    if (!enabled) { setStatus(null); setPending(false); setError(null); return; }
-    if (!visible) return;
-    let timer: ReturnType<typeof setTimeout>;
-    let stopped = false;
-    async function poll() {
-      let delay = 15_000;
-      try {
-        const next = await fetchHerdrUpdate();
-        if (!stopped) setStatus((previous) => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
-        if (next.phase === "updating") delay = 1_500;
-      } catch { /* an older server has no such route, and a restart must not erase the last answer */ }
-      if (!stopped) timer = setTimeout(() => void poll(), delay);
-    }
-    void poll();
-    return () => { stopped = true; clearTimeout(timer); };
-  }, [enabled, refresh, visible]);
+    if (!enabled) { setPending(false); setError(null); }
+  }, [enabled]);
 
   const request = useCallback(async () => {
     setPending(true); setError(null);
@@ -43,7 +23,7 @@ export function useHerdrUpdate(enabled: boolean) {
       await requestHerdrUpdate();
       if (mounted.current) {
         setStatus((previous) => previous ? { ...previous, phase: "updating", output: null } : previous);
-        setRefresh((value) => value + 1);
+        refresh();
       }
     } catch (err) {
       if (mounted.current) setError(err instanceof Error ? err.message : String(err));

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, jest, spyOn } from "bun:test";
 import { act, createElement } from "react";
 import type { UpdateStatus } from "../../../../packages/protocol/update.ts";
 import { UpdateNotice } from "../components/UpdateControls.tsx";
@@ -111,5 +111,125 @@ describe("the reload line for a PC that runs another release than this page", ()
       await open("http://localhost/", { kept });
       expect(hook.reload).toBe("incomplete");
     } finally { chunk.mockRestore(); }
+  });
+});
+
+describe("the update status poll lifecycle", () => {
+  let page: Page | null = null;
+  let restore: (() => void) | null = null;
+
+  afterEach(async () => {
+    jest.useRealTimers();
+    try { await page?.close(); } finally { restore?.(); page = null; restore = null; }
+  });
+
+  function mount(read: () => Promise<UpdateStatus>): { getHook: () => ReturnType<typeof useUpdates>; render: Promise<void>; status: ReturnType<typeof spyOn<typeof api, "fetchUpdateStatus">> } {
+    const status = spyOn(api, "fetchUpdateStatus").mockImplementation(read);
+    const notes = spyOn(api, "fetchInstalledNotes").mockReturnValue(new Promise(() => {}));
+    restore = () => { status.mockRestore(); notes.mockRestore(); };
+    const opened = openPage();
+    page = opened;
+    let hook!: ReturnType<typeof useUpdates>;
+    const render = opened.render(createElement(() => { hook = useUpdates(true); return null; }));
+    return { getHook: () => hook, render, status };
+  }
+
+  it("uses the idle delay after a successful status read", async () => {
+    jest.useFakeTimers();
+    const { getHook, render, status } = mount(async () => managedAt(PC_RELEASE));
+    await render;
+    await act(async () => {});
+    expect(status).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(29_999);
+    expect(status).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(1);
+    await act(async () => {});
+    expect(status).toHaveBeenCalledTimes(2);
+    expect(getHook().status).toEqual(managedAt(PC_RELEASE));
+  });
+
+  it("does not start while the page is hidden, then starts on return", async () => {
+    const opened = openPage();
+    page = opened;
+    Object.defineProperty(opened.window.document, "visibilityState", { configurable: true, value: "hidden" });
+    const status = spyOn(api, "fetchUpdateStatus").mockResolvedValue(managedAt(PC_RELEASE));
+    const notes = spyOn(api, "fetchInstalledNotes").mockReturnValue(new Promise(() => {}));
+    restore = () => { status.mockRestore(); notes.mockRestore(); };
+    await opened.render(createElement(() => { useUpdates(true); return null; }));
+    expect(status).not.toHaveBeenCalled();
+    Object.defineProperty(opened.window.document, "visibilityState", { configurable: true, value: "visible" });
+    await act(async () => { opened.window.document.dispatchEvent(new opened.window.Event("visibilitychange")); });
+    expect(status).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a poll answer that arrives after the page becomes hidden", async () => {
+    let answer!: (status: UpdateStatus) => void;
+    const pending = new Promise<UpdateStatus>((resolve) => { answer = resolve; });
+    const opened = openPage();
+    page = opened;
+    const status = spyOn(api, "fetchUpdateStatus").mockReturnValue(pending);
+    const notes = spyOn(api, "fetchInstalledNotes").mockReturnValue(new Promise(() => {}));
+    restore = () => { status.mockRestore(); notes.mockRestore(); };
+    let hook!: ReturnType<typeof useUpdates>;
+    await opened.render(createElement(() => { hook = useUpdates(true); return null; }));
+    expect(status).toHaveBeenCalledTimes(1);
+    Object.defineProperty(opened.window.document, "visibilityState", { configurable: true, value: "hidden" });
+    await act(async () => { opened.window.document.dispatchEvent(new opened.window.Event("visibilitychange")); });
+    await act(async () => { answer(managedAt(PC_RELEASE)); });
+    expect(hook.status).toBeNull();
+  });
+
+  it("does not update after unmounting during an update request", async () => {
+    let answer!: () => void;
+    const pending = new Promise<void>((resolve) => { answer = resolve; });
+    const opened = openPage();
+    page = opened;
+    const status = spyOn(api, "fetchUpdateStatus").mockResolvedValue(managedAt(PC_RELEASE));
+    const notes = spyOn(api, "fetchInstalledNotes").mockReturnValue(new Promise(() => {}));
+    const request = spyOn(api, "requestUpdate").mockReturnValue(pending);
+    restore = () => { status.mockRestore(); notes.mockRestore(); request.mockRestore(); };
+    let hook!: ReturnType<typeof useUpdates>;
+    await opened.render(createElement(() => { hook = useUpdates(true); return null; }));
+    let update!: Promise<void>;
+    await act(async () => { update = hook.request({ command: "check" }); });
+    await opened.close();
+    page = null;
+    await act(async () => { answer(); });
+    await expect(update).resolves.toBeUndefined();
+  });
+});
+
+describe("locked update errors", () => {
+  let page: Page | null = null;
+  let restore: (() => void) | null = null;
+
+  afterEach(async () => {
+    try { await page?.close(); } finally { restore?.(); page = null; restore = null; }
+  });
+
+  it("clears an error when a locked page becomes visible again", async () => {
+    let reject!: (error: Error) => void;
+    const pending = new Promise<void>((_, fail) => { reject = fail; });
+    const request = spyOn(api, "requestUpdate").mockReturnValue(pending);
+    const status = spyOn(api, "fetchUpdateStatus").mockResolvedValue(managedAt(PC_RELEASE));
+    const notes = spyOn(api, "fetchInstalledNotes").mockReturnValue(new Promise(() => {}));
+    restore = () => { request.mockRestore(); status.mockRestore(); notes.mockRestore(); };
+    const opened = openPage();
+    page = opened;
+    let enabled = true;
+    let hook!: ReturnType<typeof useUpdates>;
+    const Probe = () => { hook = useUpdates(enabled); return null; };
+    await opened.render(createElement(Probe));
+    const update = hook.request({ command: "check" });
+    enabled = false;
+    await act(async () => { await opened.render(createElement(Probe)); });
+    await act(async () => { reject(new Error("update failed")); await update; });
+    expect(hook.error).toBe("update failed");
+
+    Object.defineProperty(opened.window.document, "visibilityState", { configurable: true, value: "hidden" });
+    await act(async () => { opened.window.document.dispatchEvent(new opened.window.Event("visibilitychange")); });
+    Object.defineProperty(opened.window.document, "visibilityState", { configurable: true, value: "visible" });
+    await act(async () => { opened.window.document.dispatchEvent(new opened.window.Event("visibilitychange")); });
+    expect(hook.error).toBeNull();
   });
 });
