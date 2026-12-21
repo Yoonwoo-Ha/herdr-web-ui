@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { atDay, COUNTER_SHARES, COUNTS_BUCKETS, COUNTS_INSTALLS, COUNTS_PER_INSTALL, COUNTS_SHOWN, RUNTIME_SHARE, SWITCH_DAYS_BY_VERSION, SWITCHES_BY_AGENT, counterShares, html, QUERIES, table } from "./telemetry-report.ts";
+import { atDay, COUNTER_SHARES, COUNTS_BUCKETS, COUNTS_INSTALLS, COUNTS_PER_INSTALL, COUNTS_SHOWN, RUNTIME_SHARE, RUNTIME_ACTIVITY, RUNTIME_CHANGES, SWITCH_DAYS_BY_VERSION, SWITCHES_BY_AGENT, counterShares, html, QUERIES, table } from "./telemetry-report.ts";
 
 /** scripts/telemetry-report.ts with a stand-in bunx on a private PATH: no wrangler, no D1. */
 const SCRIPT = join(import.meta.dir, "telemetry-report.ts");
@@ -56,6 +56,26 @@ describe("telemetry report queries", () => {
       { day: day(40), installs: 1, prompt_answers: 7, alerts_delivered: 7, alerts_opened: 7 },
       { day: day(1), installs: 1, prompt_answers: 1, alerts_delivered: 0, alerts_opened: 0 },
       { day: day(0), installs: 2, prompt_answers: 7, alerts_delivered: 7, alerts_opened: 3 },
+    ]);
+    db.close();
+  });
+
+  it("compares only reported runtime days and never infers a move across a gap", () => {
+    const db = new Database(":memory:");
+    db.exec(readFileSync(join(import.meta.dir, "../apps/telemetry/schema.sql"), "utf8"));
+    const put = db.prepare("INSERT INTO active (day, install_id, version, os, arch, install_method, harnesses, runtime, usage) VALUES (date('now', ?), ?, '0.5.18', 'linux', 'x64', 'managed', '[]', ?, ?)");
+    const usage = JSON.stringify({ prompt_answers: 2, alerts_delivered: 3, alerts_opened: 1 });
+    for (const [i, runtime] of ["herdr", "herdr-core", "herdr", null, "herdr-core", "herdr"].entries()) {
+      put.run(`-${5 - i} days`, "one", runtime, usage);
+    }
+    put.run("-3 days", "two", "herdr", null);
+    put.run("-1 day", "two", "herdr-core", null);
+    const rows = (title: string) => db.query(QUERIES.find(query => query.title === title)!.sql).all();
+    expect(rows(RUNTIME_ACTIVITY)).toEqual(["herdr", "herdr-core"].map(runtime =>
+      ({ runtime, install_days: 2, answers: 4, delivered: 6, opened: 2 })));
+    expect(rows(RUNTIME_CHANGES)).toEqual([
+      { previous: "herdr", current: "herdr-core", changes: 1, installs: 1 },
+      { previous: "herdr-core", current: "herdr", changes: 1, installs: 1 },
     ]);
     db.close();
   });
@@ -189,10 +209,10 @@ describe.skipIf(process.platform === "win32")("telemetry report", () => {
       ...["Installs per kind of screen, the last 30 days", "Installs per way in, the last 30 days", "Prompt answers and pane alerts per day"].map((title) => QUERIES.find((query) => query.title === title)!.sql),
       "SELECT country, COUNT(*) FROM (SELECT (SELECT country FROM events WHERE install_id = e.install_id AND country IS NOT NULL ORDER BY rowid DESC LIMIT 1) AS country FROM events e GROUP BY install_id) GROUP BY country ORDER BY 2 DESC;",
       "SELECT day, country, COUNT(*) FROM active WHERE day >= date('now', '-27 days') GROUP BY day, country ORDER BY day, country;",
-      QUERIES.find((query) => query.title === RUNTIME_SHARE)!.sql,
+      ...[RUNTIME_SHARE, RUNTIME_ACTIVITY, RUNTIME_CHANGES].map((title) => QUERIES.find((query) => query.title === title)!.sql),
       ...[COUNTS_INSTALLS, COUNTS_BUCKETS, COUNTS_SHOWN, COUNTS_PER_INSTALL, SWITCHES_BY_AGENT, SWITCH_DAYS_BY_VERSION].map((title) => QUERIES.find((query) => query.title === title)!.sql),
     ]);
-    expect(QUERIES).toHaveLength(17);
+    expect(QUERIES).toHaveLength(19);
     // from apps/telemetry/, where wrangler finds wrangler.toml and the database's id
     const telemetry = join(import.meta.dir, "../apps/telemetry");
     expect(new Set(result.dirs)).toEqual(new Set([telemetry]));
@@ -211,7 +231,7 @@ describe.skipIf(process.platform === "win32")("telemetry report", () => {
       "Prompt answers and pane alerts per day",
       "Installs per country (last country seen)",
       "Daily active installs per country, the last 28 days",
-      RUNTIME_SHARE,
+      RUNTIME_SHARE, RUNTIME_ACTIVITY, RUNTIME_CHANGES,
       ...[COUNTS_INSTALLS, COUNTS_BUCKETS, COUNTS_SHOWN, SWITCHES_BY_AGENT, SWITCH_DAYS_BY_VERSION],
       COUNTER_SHARES,
     ]);
@@ -224,7 +244,7 @@ describe.skipIf(process.platform === "win32")("telemetry report", () => {
     const result = await run(false, undefined, ["--html", scratchPage]);
     expect(result.exitCode).toBe(0);
     const page = readFileSync(scratchPage, "utf8");
-    expect([...page.matchAll(/<h2>/g)]).toHaveLength(17);
+    expect([...page.matchAll(/<h2>/g)]).toHaveLength(19);
     expect(page).toContain(`<h2>${COUNTER_SHARES}</h2>`);
   });
 

@@ -151,3 +151,19 @@ counts, the shares and the gate marks.
 ## Toolchain experiments
 
 See [the toolchain measurements](toolchain-benchmark.md) for the separate installer, type guard and TLA-ts checks.
+
+## Runtime quality counts
+
+The [usage report](../scripts/telemetry-report.ts) groups reported answers and delivered or
+opened alerts by runtime over seven finished days. Over the last 28 finished days it also
+counts changes in either direction between consecutive days on the same installation.
+Gaps, days without a runtime and the current day are excluded from the change counts. A change can come from a manual switch. The report
+cannot tell whether a move succeeded or why someone went back.
+
+For a local diagnostic run, start the host with `OVIS_RUNTIME_METRICS=1`. The normal telemetry
+switch, notice and environment opt-outs still apply. This adds a `runtime.quality` line to the
+host log at most once per minute and on shutdown when there is activity. Each counter stops at
+9,999 per interval. The diagnostics contain only the runtime and counts of launch outcomes,
+submit receipts, model requests directed to Terminal, and move commits, rollbacks and errors
+during execution. An accepted submit can be queued. A commit records the handoff before restart.
+Repeated model reads count separately. No new data goes to the telemetry service.

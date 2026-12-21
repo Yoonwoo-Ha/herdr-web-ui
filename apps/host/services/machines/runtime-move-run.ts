@@ -1,3 +1,4 @@
+import { countRuntime } from "../../runtime/quality.ts";
 import { isAgentAtRest } from "../../../../packages/protocol/agent-status.ts";
 import type { MoveNode, MovePane, MovePlan, MoveStatus } from "../../../../packages/protocol/runtime-move.ts";
 import { EXIT_COMMANDS } from "./runtime-move.ts";
@@ -61,7 +62,14 @@ const firstPane = (node: MoveNode): string => "pane" in node ? node.pane : first
 export async function runMove(stateDir: string, port: JournalKey, id: string, plan: MovePlan, source: MoveSource | null, destination: MoveDestination, options: MoveRunOptions): Promise<MoveJournal> {
   const lock = takeJournalLock(stateDir, port);
   if (lock === null) throw new MoveAbort("journal_busy");
-  try { return await runHeldMove(stateDir, port, id, plan, source, destination, options); } finally { lock.release(); }
+  try {
+    const outcome = await runHeldMove(stateDir, port, id, plan, source, destination, options);
+    if (source) countRuntime(outcome.state === "committed" ? "move_committed" : "move_rolled_back");
+    return outcome;
+  } catch (error) {
+    if (source) countRuntime("move_interrupted");
+    throw error;
+  } finally { lock.release(); }
 }
 
 async function runHeldMove(stateDir: string, port: JournalKey, id: string, plan: MovePlan, source: MoveSource | null, destination: MoveDestination, options: MoveRunOptions): Promise<MoveJournal> {
