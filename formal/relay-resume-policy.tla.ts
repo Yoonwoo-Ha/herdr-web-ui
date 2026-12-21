@@ -16,7 +16,7 @@
  * - Temporal (`@eventually`): `suspensionAlwaysTerminates` — under fair attempt steps that eventually
  *   reach the PC or hit window expiry, every suspension terminates in `"proven"` or `"hello"` (no infinite loop!).
  *
- * Bounds: up to 4 attempts per suspension (proves termination within 4 steps when reaching PC).
+ * Bounds: up to 4 attempts per suspension, at most one of which reaches nobody (proves termination within 4 steps).
  *
  * Traceability: `packages/mux/relay-resume-policy.ts`, `packages/mux/relay-resume.ts`
  */
@@ -29,12 +29,14 @@ import {
   type SuspensionUse,
 } from "../packages/mux/relay-resume-policy.ts";
 
-type Outcome = "4011" | "4010" | "direct-open-miss" | "direct-cut-miss" | "relay-miss" | "proven";
+type Outcome = "4011" | "4010" | "direct-open-miss" | "direct-cut-miss" | "relay-miss" | "unreached" | "proven";
 
 let phase: "suspended" | "attempting" | "hello" | "proven" = "suspended";
 let attemptKind: "every" | "direct" = "every";
 let used: SuspensionUse = { misses: 0, recovery: false };
 let attempts = 0;
+/** an attempt that reached nobody is no miss and is made again; once is enough to see what follows it, and keeps the attempts bounded */
+let unreached = false;
 let recoveries = 0;
 let hint: RelayHint = "unknown";
 let keysFlushed = false;
@@ -50,6 +52,17 @@ function buildReport(kind: "every" | "direct", outcome: Outcome): AttemptReport 
   }
   if (outcome === "4010") {
     return { kind, lanes: [{ route: "relay", end: { kind: "refused", code: 4010 } }], pcOnline: true, proven: false };
+  }
+  if (outcome === "unreached") {
+    return {
+      kind,
+      lanes: [
+        { route: "direct", direct: "failed", end: { kind: "closed" } },
+        { route: "relay", end: { kind: "closed" } },
+      ],
+      pcOnline: false,
+      proven: false,
+    };
   }
   if (outcome === "direct-open-miss") {
     return { kind, lanes: [{ route: "direct", direct: "open", end: { kind: "closed" } }], pcOnline: false, proven: false };
@@ -81,6 +94,10 @@ export const stepAttempt = (
     if (outcome === "proven") {
       phase = "proven";
       return;
+    }
+    if (outcome === "unreached") {
+      if (unreached) return;
+      unreached = true;
     }
     last = buildReport(attemptKind, outcome);
   }

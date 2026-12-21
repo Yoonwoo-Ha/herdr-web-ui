@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { SettledCursor } from "./ghostty/settledCursor.ts";
 import { HerdrSocket } from "./ws.ts";
-import { PaneWaitList } from "./paneWaitList.ts";
+import { PaneWaitList, RESUME_HOLD_HINT_MS } from "./paneWaitList.ts";
 import { MachineSession, type MachineMessage, type MachineSessionRegistry } from "./machineSession.ts";
 import { terminalChord, NO_STICKY_MODIFIERS, type StickyModifiers } from "./keys.ts";
 import type { InputDraft } from "./draft.ts";
@@ -30,7 +30,7 @@ import { visibleTerminalInputBounds } from "./terminalViewport.ts";
 import type { PaneSubmitRetention } from "./paneSubmitRetention.ts";
 import type { ShortcutOverrides } from "./shortcutBindings.ts";
 import { takeTypeAhead, type CaughtKey } from "./typeAhead.ts";
-import { RESIZE_SETTLE_MS, IDLE_RELEASE_MS, RESUME_HOLD_HINT_MS, inUse, keepsCoreGrid as keptCoreGrid, connectedSockets, setTerminalTimeout } from "./paneTerminalShared.ts";
+import { RESIZE_SETTLE_MS, IDLE_RELEASE_MS, inUse, keepsCoreGrid as keptCoreGrid, connectedSockets, setTerminalTimeout } from "./paneTerminalShared.ts";
 import { isLayoutResizing, onLayoutResizing } from "./resizeHold.ts";
 import { herdrUiKnown, loadHerdrUi } from "./herdrUi.ts";
 import { GhosttyTerminal, type GhosttyFit } from "./ghostty/terminal.ts";

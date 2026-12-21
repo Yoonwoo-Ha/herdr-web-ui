@@ -10,10 +10,14 @@
  *   earlier of its limit and that deadline), puts them in the held draft. Readiness never sends them.
  * A key typed at a masked prompt never waits: the caller sends it or refuses it at once.
  */
-import { releaseQueuedKeys } from "../../../../packages/mux/relay-resume.ts";
-import { RESUME_HOLD_HINT_MS, RESUME_INPUT_WAIT_MS } from "./paneTerminalShared.ts";
+import { releaseQueuedKeys } from "../../../../packages/mux/relay-resume-policy.ts";
 import { sendInOrder } from "./sendInOrder.ts";
 import type { ResumeNotice } from "./transport.ts";
+
+/** How long keys typed to take an idle pane back wait for its attach before they are held for review instead. */
+export const RESUME_INPUT_WAIT_MS = 5_000;
+/** How long held resume keys wait before showing a subtle holding hint and flagging a slow-resume trace. */
+export const RESUME_HOLD_HINT_MS = 250;
 
 /** The attempt a list waits for: its generation and its deadline on the resume session's clock, which `now` reads. */
 interface AwaitedProof { readonly attempt: number; readonly deadline: number; readonly now: () => number }

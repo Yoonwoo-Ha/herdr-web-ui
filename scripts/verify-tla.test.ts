@@ -10,15 +10,18 @@ import {
   evaluateApiRunResult,
   evaluateRunOutput,
   evaluateTsModelResult,
+  evaluateTsMutantResult,
   loadSuiteExpectations,
+  loadTsMutants,
   parseCfgInvariants,
   parseCliArgs,
   parseWorkerResult,
-  partitionTsModels,
+  partitionTsRuns,
   runTsWorker,
   TLA_SUITES,
   TLA_TOOLS_DIR,
   TLA_TS_MODELS,
+  tsRuns,
   type TsModelWorkerResult,
 } from "./verify-tla.ts";
 
@@ -302,16 +305,57 @@ describe("verify-tla helpers", () => {
     }
   });
 
-  it("partitions .tla.ts models in balanced snake order respecting worker count", () => {
-    const models = ALL_TLA_TS_MODEL_NAMES.map((name) => TLA_TS_MODELS[name]);
-    const single = partitionTsModels(models, 1);
-    expect(single).toHaveLength(1);
-    expect(single[0]!.map((m) => m.name)).toEqual([...ALL_TLA_TS_MODEL_NAMES]);
+  it("lists for every model a mutant whose text occurs once in its target", () => {
+    const mutants = loadTsMutants();
+    expect(Object.keys(mutants).sort()).toEqual(discoverTsModelFiles());
+    for (const [file, entries] of Object.entries(mutants)) {
+      expect(entries.length, file).toBeGreaterThan(0);
+      expect(new Set(entries.map((entry) => entry.name)).size, file).toBe(entries.length);
+      for (const { name, target, before, after, breaks } of entries) {
+        expect(readFileSync(join(repo, target), "utf8").split(before).length - 1, `${file}::${name}`).toBe(1);
+        expect(after, `${file}::${name}`).not.toBe(before);
+        expect(readFileSync(join(repo, file), "utf8"), `${file}::${name}`).toContain(`export const ${breaks} =`);
+      }
+    }
+  });
 
-    const four = partitionTsModels(models, 8, 4);
+  it("accepts a mutant only when the model violates the rule it names", () => {
+    const result: TsModelWorkerResult = {
+      file: "formal/typing-lease.tla.ts::waiter-skips-the-fence",
+      status: "invariant-violation",
+      distinctStates: 121,
+      generatedStates: 300,
+      depth: 5,
+      compileMs: 100,
+      checkMs: 500,
+      notes: [],
+      exportCounts: { called: 10, functions: 10 },
+      violation: { name: "noExclusionViolation", loopStart: null, trace: [] },
+      failure: null,
+    };
+    expect(evaluateTsMutantResult(result, "noExclusionViolation").ok).toBe(true);
+    expect(evaluateTsMutantResult(result, "anotherRule").ok).toBe(false);
+    expect(evaluateTsMutantResult({ ...result, status: "success", violation: null }, "noExclusionViolation").ok).toBe(false);
+    const failed = evaluateTsMutantResult({ ...result, status: "compile-error", violation: null, failure: "no such file" }, "noExclusionViolation");
+    expect(failed.ok).toBe(false);
+    expect(failed.summary).toContain("compile-error: no such file");
+  });
+
+  it("partitions the models and their mutants in balanced snake order respecting worker count", () => {
+    const mutants = loadTsMutants();
+    const runs = tsRuns(ALL_TLA_TS_MODEL_NAMES, mutants);
+    expect(runs.slice(0, ALL_TLA_TS_MODEL_NAMES.length).map((run) => run.name)).toEqual([...ALL_TLA_TS_MODEL_NAMES]);
+    expect(runs.filter((run) => run.breaks !== undefined)).toHaveLength(Object.values(mutants).flat().length);
+    expect(tsRuns(["typing-lease"], mutants).map((run) => run.file)).toEqual([
+      "formal/typing-lease.tla.ts",
+      "formal/typing-lease.tla.ts::waiter-skips-the-fence",
+    ]);
+    expect(partitionTsRuns(runs, 1)).toEqual([runs]);
+
+    const four = partitionTsRuns(runs, 8, 4);
     expect(four).toHaveLength(4);
-    expect(four.flat().map((m) => m.name).sort()).toEqual([...ALL_TLA_TS_MODEL_NAMES].sort());
-    expect(four[0]!.length).toBeLessThanOrEqual(3);
+    expect(four.flat().map((run) => run.name).sort()).toEqual(runs.map((run) => run.name).sort());
+    expect(Math.max(...four.map((shard) => shard.length))).toBeLessThanOrEqual(Math.ceil(runs.length / 4));
   });
 
   it("pins tla-ts in an isolated lockfile outside root node_modules", () => {
@@ -340,7 +384,7 @@ describe("verify-tla helpers", () => {
       [
         "let count = 0;",
         "export const bump = () => { if (count < 2) count += 1; };",
-        "export const ignoredAsync = async () => { count += 1; };",
+        "export function* ignoredGenerator() { count += 1; yield count; }",
         "export const ok = () => count <= 2;",
       ].join("\n"),
     );

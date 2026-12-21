@@ -10,10 +10,6 @@ export const RELEASE_AFTER_MS = 1000;
  * with Settings → Use alongside herdr's own window on (#712): a few seconds of reading the output keep it.
  */
 export const IDLE_RELEASE_MS = 10_000;
-/** How long keys typed to take an idle pane back wait for its attach before they are held for review instead. */
-export const RESUME_INPUT_WAIT_MS = 5_000;
-/** How long held resume keys wait before showing a subtle holding hint and flagging a slow-resume trace. */
-export const RESUME_HOLD_HINT_MS = 250;
 export const VIEW_BUFFER_MAX = 512 * 1024;
 export const VIEW_HOLD_MS = 1000;
 

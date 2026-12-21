@@ -13,9 +13,11 @@
  * 2. TypeScript-native formal models (`formal/*.tla.ts`):
  *    - Executed across a small pool of persistent Node.js workers (`scripts/verify-tla-ts-worker.mjs`)
  *      using `tla`'s programmatic `compile()` + `check()` API so Node's `JS.tla` realm preparation is
- *      amortized across each worker's shard (`tla@0.0.22` rejects Bun's host realm during TypeScript
+ *      amortized across each worker's shard (`tla` rejects Bun's host realm during TypeScript
  *      compilation, and its JS.tla temporal checker is single-threaded per check).
  *    - Fails hard if `tla-ts` skips ANY exported function (`notes.length > 0` or `called < functions`).
+ *    - Every model runs again over its target as `formal/mutants.json` breaks it, one site at a time in memory,
+ *      and must then violate the rule the mutant names: a model that passes over broken code proves nothing.
  */
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -62,7 +64,8 @@ export type TlaTsModelName =
   | "output-deadlines"
   | "herdr-lifetime"
   | "relay-resume-policy"
-  | "mirror-scheduler";
+  | "mirror-scheduler"
+  | "pane-wait-list";
 
 export interface TlaTsModel {
   readonly name: TlaTsModelName;
@@ -96,6 +99,11 @@ export const TLA_TS_MODELS: Readonly<Record<TlaTsModelName, TlaTsModel>> = {
     name: "relay-resume-policy",
     file: "formal/relay-resume-policy.tla.ts",
     target: "packages/mux/relay-resume-policy.ts",
+  },
+  "pane-wait-list": {
+    name: "pane-wait-list",
+    file: "formal/pane-wait-list.tla.ts",
+    target: "apps/web/src/lib/paneWaitList.ts",
   },
   "ws-submit-probe": {
     name: "ws-submit-probe",
@@ -153,6 +161,22 @@ export interface ApiCheckResult {
   readonly generatedStates?: number | undefined;
   readonly distinctStates?: number | undefined;
   readonly depth?: number | undefined;
+}
+
+/** One break of a model's target: `before` occurs once in it and becomes `after`, and the model must violate `breaks`. */
+export interface TsMutant {
+  readonly name: string;
+  readonly target: string;
+  readonly before: string;
+  readonly after: string;
+  readonly breaks: string;
+}
+
+/** One request to a worker: a model as it is, or (`breaks`) over one mutant of its target. */
+export interface TsRun {
+  readonly name: string;
+  readonly file: string;
+  readonly breaks?: string;
 }
 
 export interface TsModelTraceStep {
@@ -370,6 +394,13 @@ export function evaluateTsModelResult(result: TsModelWorkerResult): TsModelEvalu
   };
 }
 
+/** A mutant's run holds when the model violates the one rule the mutant names; a pass, another rule or an error does not. */
+export function evaluateTsMutantResult(result: TsModelWorkerResult, breaks: string): TsModelEvaluation {
+  if (result.violation?.name === breaks) return { ok: true, summary: `PASS (violated ${breaks} as expected)`, detail: null };
+  const got = result.violation?.name ?? result.failure;
+  return { ok: false, summary: `FAIL (expected a violation of ${breaks}, got ${result.status}${got ? `: ${got}` : ""})`, detail: null };
+}
+
 function isTsModelName(value: string): value is TlaTsModelName {
   return Object.hasOwn(TLA_TS_MODELS, value);
 }
@@ -470,10 +501,12 @@ const USAGE = [
   "Usage: bun run verify:tla [--fast | --full | all | composer | pending | ts | <model>...] [--workers <n>] [--engine tla-ts|tlc] [--config <file.cfg>]",
   "",
   "Runs Ovis's TLA+ specifications and TypeScript-native formal/*.tla.ts models.",
-  "  --fast    ComposerLease.tla (13 configs) + all formal/*.tla.ts models",
-  "  --full    ComposerLease.tla + PendingLease.tla (8.9M states) + all formal/*.tla.ts models (default)",
-  "  ts        All formal/*.tla.ts models across persistent Node workers",
+  "  --fast    ComposerLease.tla (13 configs) + all formal/*.tla.ts models and their mutants",
+  "  --full    ComposerLease.tla + PendingLease.tla (8.9M states) + all formal/*.tla.ts models and their mutants (default)",
+  "  ts        All formal/*.tla.ts models and their mutants across persistent Node workers",
   `  <model>   One or more of: ${ALL_TLA_TS_MODEL_NAMES.join(", ")}`,
+  "",
+  "A mutant is one break of a model's target, listed in formal/mutants.json; the model must violate the rule it names.",
 ].join("\n");
 
 /** Lists and classifies every .cfg in a TLA+ suite directory, main config first. */
@@ -501,6 +534,23 @@ export function discoverTsModelFiles(root: string = repo): string[] {
     .filter((name) => name.endsWith(".tla.ts"))
     .sort()
     .map((name) => `${TLA_TS_DIR}/${name}`);
+}
+
+export const TS_MUTANTS_FILE = `${TLA_TS_DIR}/mutants.json`;
+
+/** The mutants of every model, by the model's file. */
+export function loadTsMutants(root: string = repo): Readonly<Record<string, readonly TsMutant[]>> {
+  return JSON.parse(readFileSync(join(root, TS_MUTANTS_FILE), "utf8")) as Record<string, TsMutant[]>;
+}
+
+/** The selected models, heaviest first, and then each one's mutants. */
+export function tsRuns(names: readonly TlaTsModelName[], mutants: Readonly<Record<string, readonly TsMutant[]>>): TsRun[] {
+  const models = names.map((name) => TLA_TS_MODELS[name]);
+  return [
+    ...models.map(({ name, file }) => ({ name, file })),
+    ...models.flatMap(({ name, file }) =>
+      (mutants[file] ?? []).map((mutant) => ({ name: `${name}::${mutant.name}`, file: `${file}::${mutant.name}`, breaks: mutant.breaks }))),
+  ];
 }
 
 export const TLA_TOOLS_DIR = ".claude/tla-tools";
@@ -819,7 +869,7 @@ function resolveNodeBinary(): string {
   const nodeBin = process.env["OVIS_NODE_BIN"] || Bun.which("node");
   if (!nodeBin) {
     throw new Error(
-      "Node.js is required on PATH to compile and check formal/*.tla.ts models (tla@0.0.22 rejects Bun's host realm during TypeScript compilation).",
+      "Node.js is required on PATH to compile and check formal/*.tla.ts models (tla rejects Bun's host realm during TypeScript compilation).",
     );
   }
   return nodeBin;
@@ -867,14 +917,14 @@ export function parseWorkerResult(line: string, expectedFile: string | undefined
 }
 
 async function runTsWorkerShard(
-  models: readonly TlaTsModel[],
+  runs: readonly TsRun[],
   tlaIndexPath: string,
   nodeBin: string,
   workerPath: string,
   activeProcs: Set<Bun.Subprocess<"ignore", "pipe", "pipe">>,
 ): Promise<boolean> {
   const proc = Bun.spawn(
-    [nodeBin, workerPath, "--tla", tlaIndexPath, "--workers", "1", ...models.map((m) => m.file)],
+    [nodeBin, workerPath, "--tla", tlaIndexPath, "--workers", "1", ...runs.map((run) => run.file)],
     { cwd: repo, stdout: "pipe", stderr: "pipe" },
   );
   activeProcs.add(proc);
@@ -890,12 +940,12 @@ async function runTsWorkerShard(
     const handleLine = (line: string): void => {
       const trimmed = line.trim();
       if (!trimmed) return;
-      const model = models[received];
-      const res = parseWorkerResult(trimmed, model?.file);
+      const run = runs[received];
+      const res = parseWorkerResult(trimmed, run?.file);
       received += 1;
-      const evaluation = evaluateTsModelResult(res);
+      const evaluation = run?.breaks === undefined ? evaluateTsModelResult(res) : evaluateTsMutantResult(res, run.breaks);
       const secs = ((res.compileMs + res.checkMs) / 1000).toFixed(2);
-      console.log(`  ${model!.name.padEnd(36)} ${evaluation.summary} [${secs}s]`);
+      console.log(`  ${run!.name.padEnd(56)} ${evaluation.summary} [${secs}s]`);
       if (!evaluation.ok) {
         allOk = false;
         if (evaluation.detail) console.error(`${evaluation.detail}\n`);
@@ -918,8 +968,8 @@ async function runTsWorkerShard(
     if (exitCode !== 0) {
       throw new Error(`verify-tla-ts-worker exited with code ${exitCode}:\n${stderrText}`);
     }
-    if (received !== models.length) {
-      throw new Error(`verify-tla-ts-worker returned ${received} results for ${models.length} files.\n${stderrText}`);
+    if (received !== runs.length) {
+      throw new Error(`verify-tla-ts-worker returned ${received} results for ${runs.length} files.\n${stderrText}`);
     }
     return allOk;
   } finally {
@@ -928,19 +978,15 @@ async function runTsWorkerShard(
   }
 }
 
-/** Partitions selected `.tla.ts` models in snake order across up to `maxPoolSize` persistent Node workers. */
-export function partitionTsModels(
-  models: readonly TlaTsModel[],
-  workers: number,
-  maxPoolSize: number = 4,
-): TlaTsModel[][] {
-  const poolSize = Math.max(1, Math.min(maxPoolSize, workers, models.length));
-  const shards: TlaTsModel[][] = Array.from({ length: poolSize }, () => []);
-  for (let i = 0; i < models.length; i += 1) {
+/** Partitions the runs in snake order across up to `maxPoolSize` persistent Node workers. */
+export function partitionTsRuns(runs: readonly TsRun[], workers: number, maxPoolSize: number = 4): TsRun[][] {
+  const poolSize = Math.max(1, Math.min(maxPoolSize, workers, runs.length));
+  const shards: TsRun[][] = Array.from({ length: poolSize }, () => []);
+  for (let i = 0; i < runs.length; i += 1) {
     const cycle = Math.floor(i / poolSize);
     const offset = i % poolSize;
     const target = cycle % 2 === 0 ? offset : poolSize - 1 - offset;
-    shards[target]!.push(models[i]!);
+    shards[target]!.push(runs[i]!);
   }
   return shards;
 }
@@ -950,10 +996,10 @@ async function runTsModels(
   workers: number,
   tlaIndexPath: string,
 ): Promise<boolean> {
-  const models = modelNames.map((name) => TLA_TS_MODELS[name]);
-  const shards = partitionTsModels(models, workers);
+  const runs = tsRuns(modelNames, loadTsMutants());
+  const shards = partitionTsRuns(runs, workers);
   const label = shards.length === 1 ? "1 persistent Node worker" : `${shards.length} persistent Node workers`;
-  console.log(`\n[ts] formal/*.tla.ts (${models.length} models, ${label})`);
+  console.log(`\n[ts] formal/*.tla.ts (${modelNames.length} models, ${runs.length - modelNames.length} mutants, ${label})`);
   const nodeBin = resolveNodeBinary();
   const workerPath = join(repo, "scripts", "verify-tla-ts-worker.mjs");
   const activeProcs = new Set<Bun.Subprocess<"ignore", "pipe", "pipe">>();

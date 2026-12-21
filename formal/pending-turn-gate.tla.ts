@@ -13,7 +13,7 @@
  * - `noUncertainBypass`: while a blocking uncertain row exists, `next()` returns `null`.
  * - `replacedClearsAll`: after `replaced()`, no row remains listed or offerable.
  *
- * Bounds (bounded for finite-state exploration in tla@0.0.22):
+ * Bounds (bounded for finite-state exploration):
  * - 1 pane (`"p1"`, optionally moved once to `"p2"`), up to 2 enqueued messages, up to 3 post-commit
  *   status events, 1 stale pre-commit baseline check, 1 `awaitTurn`/`turnOver` cycle, 1 `expire`.
  *

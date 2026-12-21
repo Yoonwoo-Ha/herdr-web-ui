@@ -3,6 +3,6 @@
   "private": true,
   "description": "Pinned tla-ts model checker installed in isolation by scripts/verify-tla.ts (kept out of root node_modules so @typescript/typescript6 does not shadow root typescript 7's tsc binary).",
   "dependencies": {
-    "tla": "0.0.22"
+    "tla": "0.0.24"
   }
 }

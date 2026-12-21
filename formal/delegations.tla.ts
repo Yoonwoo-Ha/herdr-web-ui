@@ -7,7 +7,7 @@
  * settlement (sent/refused/unknown), task receipts, cancel (pre-typed abort & post-typed release),
  * and `paneGone` cleanup.
  *
- * Bounds (bounded for finite-state exploration in tla@0.0.22):
+ * Bounds (bounded for finite-state exploration):
  * - 3 terminals (`"t1" | "t2" | "t3"`) with canonical chain order (`t1 -> t2`, `t2 -> t3`) plus
  *   stateless self/2-cycle/3-cycle refusal probes tested across every reachable state (including
  *   after `pane-moved`!), up to 2 lifecycle ops (`finishSend`, `cancelTask`, `deliverReceipt`, `paneGone`).

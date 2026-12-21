@@ -1,7 +1,6 @@
 import { TestClock } from "../../../../packages/protocol/time.test-helpers.ts";
 import { describe, expect, it } from "bun:test";
-import { PaneWaitList, type HoldOutcome } from "./paneWaitList.ts";
-import { RESUME_HOLD_HINT_MS, RESUME_INPUT_WAIT_MS } from "./paneTerminalShared.ts";
+import { PaneWaitList, RESUME_HOLD_HINT_MS, RESUME_INPUT_WAIT_MS, type HoldOutcome } from "./paneWaitList.ts";
 
 interface Item {
   readonly text: string;
