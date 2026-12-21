@@ -2,6 +2,7 @@ import type { SessionSnapshot } from "../../../../packages/protocol/protocol.ts"
 import type { AppActions } from "./actions.ts";
 import { splitPane, zoomPane } from "./api.ts";
 import { zoomMode, type ZoomMode } from "./layoutMap.ts";
+import { optimisticRoster } from "./optimisticRoster.ts";
 import type { LayoutOffer } from "./machineContext.tsx";
 import { selectionStill, type SelectionMark } from "./selectionMark.ts";
 
@@ -19,7 +20,7 @@ export function layoutActions({ selectedPaneId, offer, paneSplits, selection, ro
   /** false for a pane in a tab of its own terminal, which herdr-core does not split (HerdrPane `own_tab`) */
   paneSplits: boolean;
   selection: { readonly current: SelectionMark };
-  roster: { readonly current: Pick<SessionSnapshot, "panes" | "layouts"> | null };
+  roster: { readonly current: Pick<SessionSnapshot, "panes" | "layouts" | "herdr_lifetime"> | null };
   load: () => unknown;
   selectPane: (paneId: string) => void;
   layoutRefused: (what: string, err: unknown) => void;
@@ -37,13 +38,19 @@ export function layoutActions({ selectedPaneId, offer, paneSplits, selection, ro
   return {
     splitPane: !offer.split || !paneSplits ? null : (direction, focus = false) => {
       const asked = selection.current;
-      if (asked.paneId === null) return;
-      void splitPane(asked.paneId, direction, focus, asked.machineId)
+      const from = asked.paneId;
+      if (from === null) return;
+      const lifetime = roster.current?.herdr_lifetime;
+      void splitPane(from, direction, focus, asked.machineId)
         .then((pane) => {
+          const current = selection.current.machineId === asked.machineId && roster.current?.herdr_lifetime === lifetime;
+          if (current && !roster.current?.panes.some((item) => item.pane_id === pane.pane_id)) {
+            optimisticRoster.injectSplit(asked.machineId, from, direction, pane, lifetime);
+          }
           void load();
           // herdr focused the new pane: the app follows, unless another pane or PC was opened
           // while herdr answered (over SSH, say): what the user went to is theirs to keep
-          if (focus && selectionStill(asked, selection.current)) selectPane(pane.pane_id);
+          if (current && focus && selectionStill(asked, selection.current)) selectPane(pane.pane_id);
         })
         .catch((err) => layoutRefused("pane split failed", err));
     },

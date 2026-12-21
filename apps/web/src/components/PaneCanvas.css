@@ -147,6 +147,8 @@
   background: color-mix(in srgb, var(--text-strong) 44%, transparent);
 }
 .pane-divider::after { content: ""; position: absolute; inset: 0; pointer-events: auto; }
+/* A divider's hit target is at its destination. It must not intercept a press on a pane still crossing it. */
+.pane-canvas[data-pane-motion] > .pane-divider::after { pointer-events: none; }
 /* Keep the full grab area across the header. Alongside desktop rows the drag
    surface ends inside the two gutters so it cannot steal a cell's press. */
 @media (min-width: 769px) and (pointer: fine) {

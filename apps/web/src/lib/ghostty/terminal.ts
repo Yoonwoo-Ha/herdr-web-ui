@@ -762,6 +762,9 @@ export class GhosttyTerminal {
       && this.dims.grid.width === dims.grid.width && this.dims.grid.height === dims.grid.height) return;
     this.dims = dims;
     Object.assign(this.screen.style, { width: `${dims.grid.width}px`, height: `${dims.grid.height}px` });
+    // Center only the fraction of a row left over after fitting. A growing pane can be
+    // much taller than the grid it still shows while a split closes.
+    this.element?.style.setProperty("--ghostty-grid-limit", `${dims.grid.height + dims.cell.height}px`);
     this.fitEngine();
   }
 

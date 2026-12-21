@@ -1,13 +1,12 @@
 /**
- * Ref-counted hold while a layout splitter (pane divider, sidebar edge, docked file panel edge)
- * is being dragged. Terminals skip intermediate `fit()` and PTY `SIGWINCH` reflows while active
- * and refit once at the final box when the drag finishes or cancels.
+ * Ref-counted hold during a layout drag or pane transition. Terminals skip intermediate
+ * `fit()` and PTY `SIGWINCH` reflows and refit once at the final box.
  */
-let activeDrags = 0;
+let activeHolds = 0;
 const listeners = new Set<() => void>();
 
 export function isLayoutResizing(): boolean {
-  return activeDrags > 0;
+  return activeHolds > 0;
 }
 
 export function onLayoutResizing(listener: () => void): () => void {
@@ -18,16 +17,16 @@ export function onLayoutResizing(listener: () => void): () => void {
 /** Begins a layout resize hold and returns an idempotent release handle. */
 export function beginLayoutResize(): () => void {
   let released = false;
-  const was = activeDrags > 0;
-  activeDrags += 1;
+  const was = activeHolds > 0;
+  activeHolds += 1;
   if (!was) {
     for (const listener of [...listeners]) listener();
   }
   return () => {
     if (released) return;
     released = true;
-    activeDrags = Math.max(0, activeDrags - 1);
-    if (activeDrags === 0) {
+    activeHolds = Math.max(0, activeHolds - 1);
+    if (activeHolds === 0) {
       for (const listener of [...listeners]) listener();
     }
   };

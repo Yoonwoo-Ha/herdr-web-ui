@@ -4,6 +4,7 @@ import { createElement } from "react";
 import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import { AppLayoutContext, appLayoutOf } from "../lib/machineContext.tsx";
 import { openPage, type Page } from "../lib/page.fixture.ts";
+import { isLayoutResizing } from "../lib/resizeHold.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { BACK_QUERY } from "../lib/sheetHistory.ts";
 import { PaneCanvas } from "./PaneCanvas.tsx";
@@ -61,6 +62,29 @@ describe("pane cards and 3-level surface hierarchy", () => {
 
   afterEach(async () => {
     await page.close();
+  });
+
+  it("retargets a split to the server's rounded cut and releases the grid when the canvas goes", async () => {
+    const draw = (snapshot: SessionSnapshot) => page.render(createElement(SettingsProvider, null,
+      createElement(AppLayoutContext.Provider, { value: TUI }, createElement(PaneCanvas, {
+        snapshot, pane: snapshot.panes[0]!, selectedPaneId: "p1", onSelect() {}, onChanged() {}, renderPane: () => null,
+      }))));
+    await draw(singleSnapshot);
+    expect(isLayoutResizing()).toBe(false);
+    await draw(splitSnapshot);
+    const canvas = page.one(".pane-canvas");
+    expect(canvas.hasAttribute("data-pane-motion")).toBe(true);
+    const rounded = structuredClone(splitSnapshot);
+    const layout = rounded.layouts[0]!;
+    layout.panes[0]!.rect.width = 51;
+    layout.panes[1]!.rect.x = 51;
+    layout.panes[1]!.rect.width = 49;
+    layout.splits[0]!.ratio = 0.51;
+    await draw(rounded);
+    expect(canvas.hasAttribute("data-pane-motion")).toBe(true);
+    expect(isLayoutResizing()).toBe(true);
+    await page.render(null);
+    expect(isLayoutResizing()).toBe(false);
   });
 
   it("insets single and split pane cards by the canvas gutter token", async () => {

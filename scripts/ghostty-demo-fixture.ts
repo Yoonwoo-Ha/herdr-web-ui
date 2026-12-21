@@ -1,6 +1,6 @@
 /** The demo page's terminal fixture for browser scripts: prints into the attached pane, records what the page sends. */
 export interface Frame { type: string; pane_id?: string; data?: string; text?: string; features?: string[] }
-export interface GhosttyFixture { inputs: Frame[]; print(data: string): void; geometry(cols: number, rows: number): void }
+export interface GhosttyFixture { inputs: Frame[]; sizes: Frame[]; print(data: string): void; geometry(cols: number, rows: number): void }
 interface RulerColumns { latin: number; hangul: number; after: number }
 declare global { interface Window { ghosttyFixture: GhosttyFixture; ghosttyRuler?: () => RulerColumns } }
 
@@ -12,7 +12,7 @@ export function installGhosttyFixture(): void {
   let featured = false;
   let waiting: (() => void) | null = null;
   const state: GhosttyFixture = {
-    inputs: [],
+    inputs: [], sizes: [],
     print: (data) => { for (const socket of sockets) if (pane) socket.push({ type: "pty-data", fixture: "ghostty", pane_id: pane, data }); },
     geometry: (cols, rows) => { for (const socket of sockets) if (pane) socket.push({ type: "pane-geometry", pane_id: pane, cols, rows }); },
   };
@@ -41,6 +41,7 @@ export function installGhosttyFixture(): void {
       // the app sends JSON text frames; anything else passes through untouched
       if (typeof raw !== "string") { send(raw); return; }
       const frame = JSON.parse(raw) as Frame;
+      if (frame.type === "attach" || frame.type === "resize") state.sizes.push(frame);
       if (["input", "keys", "submit"].includes(frame.type)) state.inputs.push(frame);
       send(raw);
       if (frame.type === "attach" && frame.pane_id) {

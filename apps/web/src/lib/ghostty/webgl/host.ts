@@ -312,7 +312,11 @@ export class GlHost {
     if (this.composeFrame !== 0 || typeof requestAnimationFrame !== "function") return;
     this.composeFrame = requestAnimationFrame(() => {
       this.composeFrame = 0;
-      if (this.layoutDirty) this.compose();
+      // Pane motion changes the clip and origin without a DOM mutation on each frame.
+      // Sample the animated boxes before paint, including the final frame after the move.
+      const moving = this.container?.hasAttribute("data-pane-motion");
+      if (this.layoutDirty || moving) this.compose();
+      if (moving && !this.dropped && !this.suspended) this.layoutChanged();
     });
   }
 

@@ -16,6 +16,7 @@ import { cachedPaneCells, orderedPaneCells, visitPaneTab } from "../lib/paneTabC
 import { routeMissing } from "@ovis/sdk/host";
 import { besideCells, layoutCells, previewSplitLayout, zoomMode, type PanelCell } from "../lib/layoutMap.ts";
 import { clampDocRatio, DOC_RATIO_STEP, docPanels, MAX_DOC_RATIO, MIN_DOC_RATIO, type DocPanel } from "../lib/docPanels.ts";
+import { paneCardStyle, usePaneMotion } from "../lib/usePaneMotion.ts";
 import { beginLayoutResize } from "../lib/resizeHold.ts";
 import { CRAMPED_QUERY, layoutTopology, paneContextPress, paneFieldTarget, paneInput, SOLO_PANE_QUERY, soloPane, splitPath, splitRatioAt, tabRowHidden } from "../lib/paneCanvas.ts";
 import { RosterPane, useRosterSnapshot, useRosterStore } from "../lib/rosterStore.ts";
@@ -173,20 +174,6 @@ function scheduleSplitWrite(key: string, task: SplitWriteTask): readonly number[
   };
   runNext(task);
   return priorSent;
-}
-
-/** The pane after a split owns the seam, so a 1px gutter never adds a half pixel to a grid's origin. */
-function paneCardStyle(left: number, top: number, width: number, height: number): { left: string; top: string; width: string; height: string } {
-  const gutterLeft = "var(--pane-gutter)";
-  const gutterRight = left + width >= 99.99 ? "var(--pane-gutter)" : "0px";
-  const gutterTop = top <= 0.01 ? "var(--pane-gutter-top, var(--pane-gutter))" : "var(--pane-gutter)";
-  const gutterBottom = top + height >= 99.99 ? "var(--pane-gutter)" : "0px";
-  return {
-    left: `calc(${left}% + ${gutterLeft})`,
-    top: `calc(${top}% + ${gutterTop})`,
-    width: `calc(${width}% - ${gutterLeft} - ${gutterRight})`,
-    height: `calc(${height}% - ${gutterTop} - ${gutterBottom})`,
-  };
 }
 
 export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged, renderPane, renderDocPanel, actionsRef, onOpenInHalf, mirrored = false, onRecoverUnsent, onSearchConversation, onNewTab, onNewTerminal, onMoveToWorkspace, renameRequest = null, closeTabRequest = null, tabsInHeader = false, headInMore = false, watching = false }: Props) {
@@ -355,14 +342,14 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
     window.addEventListener("keydown", onEscape, true);
     return () => window.removeEventListener("keydown", onEscape, true);
   }, [draggingSplit]);
-  const draftScope = JSON.stringify([machineId, snapshot?.herdr_lifetime, presented?.tab_id, watching]);
-  const lastDraftScope = useRef(draftScope);
+  const tabScope = JSON.stringify([machineId, snapshot?.herdr_lifetime, presented?.tab_id, watching]);
+  const lastDraftScope = useRef(tabScope);
   useEffect(() => {
     setMenu(null); setRenaming(null); setRenamingTab(null); setMovingTab(null); setBringing(null); setClosingTab(null); setClosing(null); setError(null);
     // React restarts effects when uncovering the same tab. Preserve only its drafts, never a pending dialog.
-    if (lastDraftScope.current !== draftScope) renameDrafts.current.clear();
-    lastDraftScope.current = draftScope;
-  }, [draftScope]);
+    if (lastDraftScope.current !== tabScope) renameDrafts.current.clear();
+    lastDraftScope.current = tabScope;
+  }, [tabScope]);
   useLayoutEffect(() => {
     if (renameRequest === null || !loneRowHidden || !appLayout.rename || !presented) return;
     const tab = snapshot?.tabs.find((entry) => entry.tab_id === presented.tab_id);
@@ -404,13 +391,11 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
     const tabId = latest.current.tabId;
     const selection = latest.current.selection;
     const made = await api.splitPane(target.pane_id, direction, true);
-    optimisticRoster.injectProvisionalPane(machineId, {
-      workspaceId: target.workspace_id,
-      tabId: target.tab_id,
-      paneId: made.pane_id,
-      cwd: target.cwd ?? null,
-      agent: null,
-    });
+    const current = store.snapshot(machineId);
+    if (current && current.herdr_lifetime !== snapshot?.herdr_lifetime) return;
+    if (!current?.panes.some((item) => item.pane_id === made.pane_id)) {
+      optimisticRoster.injectSplit(machineId, target.pane_id, direction, made, snapshot?.herdr_lifetime);
+    }
     if (alive.current && latest.current.tabId === tabId && latest.current.selection === selection) onSelect(made.pane_id);
   };
   // a close herdr has not yet taken out of the roster, by workspace: until then the roster still counts
@@ -723,6 +708,8 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
     docDragging.current = null;
     setDocDrag(null);
   }, [dragLost]);
+  const tiled = presented && alone === null && !narrow && !draggingSplit && !docDrag && panelCells.length === 0;
+  usePaneMotion(canvas, tiled ? tabScope : null, cells);
   const dividersShown = alone === null && appLayout.arrange && (activeLayout?.splits.length ?? 0) > 0;
   useEffect(() => {
     if (!dividersShown) { cancelDragRef.current(); setActivePreview(null); }

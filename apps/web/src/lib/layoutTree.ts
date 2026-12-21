@@ -1,6 +1,6 @@
 /**
- * The demo's authoritative binary split tree. Every subsequent split, resize, swap and close edits that
- * same tree; reconstructing a grid after each operation would lose its creation hierarchy.
+ * The demo edits one binary split tree. The browser also uses a private copy to project a split
+ * receipt or a close until the next server layout arrives.
  *
  * Measured on herdr 0.9.3 (apps/web/src/layout.rs resize_focused, apps/web/src/app/api/panes.rs
  * handle_pane_resize): the split resized is the nearest one in the direction named, else the
@@ -40,8 +40,12 @@ function build(panes: LayoutPane[], rect: PaneLayoutRect, splits: Map<string, Pa
     const horizontal = direction === "right";
     const firstRect = horizontal ? { ...rect, width: line - rect.x } : { ...rect, height: line - rect.y };
     const secondRect = horizontal ? { ...rect, x: line, width: rect.x + rect.width - line } : { ...rect, y: line, height: rect.y + rect.height - line };
-    const first = build(panes.filter((pane) => end(pane.rect, direction) <= line), firstRect, splits, `${path}0`);
-    const second = build(panes.filter((pane) => start(pane.rect, direction) >= line), secondRect, splits, `${path}1`);
+    const left = panes.filter((pane) => end(pane.rect, direction) <= line);
+    const right = panes.filter((pane) => start(pane.rect, direction) >= line);
+    // If a server's rounded cut crosses a pane, wait for its next layout instead of losing that leaf.
+    if (left.length + right.length !== panes.length || !left.length || !right.length) continue;
+    const first = build(left, firstRect, splits, `${path}0`);
+    const second = build(right, secondRect, splits, `${path}1`);
     if (!first || !second) return null;
     return { direction, ratio: recorded?.ratio ?? (line - start(rect, direction)) / extent, rect, first, second };
   }
