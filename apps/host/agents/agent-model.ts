@@ -6,7 +6,7 @@ import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 import { servedConnection, type Connection } from "../approvals/codex.ts";
 import { paneGet } from "../herdr/client.ts";
 import { codexDisagrees, codexSelectionCurrent } from "./codex/codex-send.ts";
-import { AGENT_CHANGED, ModelChangeFailed, type ModelControl, type MayWrite } from "./common/model-control.ts";
+import { AGENT_CHANGED, ModelChangeFailed, ModelChangeUnconfirmed, type ModelControl, type MayWrite } from "./common/model-control.ts";
 import { bridgeState, piForegroundBridge, type PiForegroundBridge } from "./pi/pi.ts";
 
 /** The pane supplies the write gate and transports that depend on its terminal and transcript. */
@@ -82,6 +82,7 @@ export function codexModel(pane: HerdrPane, host: ModelHost): ModelControl | nul
       read: refresh => connection.modelState(refresh),
       change: async (change) => {
         const answer = await connection.changeSettings(threadId, change, mayWrite);
+        if (answer === "unknown") throw new ModelChangeUnconfirmed(codexWords.unknown);
         if (answer !== "applied") throw new ModelChangeFailed(codexWords[answer]);
       },
     }),

@@ -7,7 +7,7 @@
 import { providerModelState } from "./provider-models.ts";
 import type { ModelChange, PaneModelState } from "../../../packages/protocol/pane-model.ts";
 import { omoControlCall } from "../agents/omo/omo-control.ts";
-import { ModelChangeFailed, selectableModels, type MayWrite, type ModelControl } from "../agents/common/model-control.ts";
+import { ModelChangeFailed, ModelChangeUnconfirmed, selectableModels, type MayWrite, type ModelControl } from "../agents/common/model-control.ts";
 
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -17,7 +17,7 @@ const text = (value: unknown): string | null => typeof value === "string" && val
 async function call(socket: string, request: Json, mayWrite?: MayWrite): Promise<unknown> {
   const answer = await omoControlCall(socket, request, mayWrite);
   if (answer === "unsent") throw new ModelChangeFailed("OmO's control socket could not be reached");
-  if (answer === "unknown") throw new ModelChangeFailed("OmO did not answer; check the terminal");
+  if (answer === "unknown") throw new ModelChangeUnconfirmed("OmO did not answer; check the terminal");
   if (answer["success"] !== true) throw new ModelChangeFailed(text(answer["error"]) ?? "OmO refused the change");
   return answer["data"];
 }

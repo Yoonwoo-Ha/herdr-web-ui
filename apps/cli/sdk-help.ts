@@ -6,26 +6,28 @@ export function sdkHelp(subcommand?: string): string {
   switch (subcommand ?? "") {
     case "list":
       return [
-        "Usage: ovis sdk list [--read-only] [--json]",
+        "Usage: ovis sdk list [--read-only] [--json] [--url <url>]",
         "",
         "List all tools registered in OVIS_SDK_SURFACE.",
         "",
         "Flags:",
         "  --read-only         Show only read-only tools",
         "  --json              Output tool definitions as JSON",
+        "  --url <url>         Accepted as in ovis sdk call. The list is this command's own: no host is asked",
         "  -h, --help          Show this help",
         "",
       ].join("\n");
     case "guide":
-      return "Usage: ovis sdk guide <topic>\n\nTopics: sdk, agents, machines, orchestration, browser, recovery\n";
+      return "Usage: ovis sdk guide <topic>\n\nTopics: sdk, agents, machines, orchestration, worktrees, browser, recovery\n";
     case "describe":
       return [
-        "Usage: ovis sdk describe <toolName> [--json]",
+        "Usage: ovis sdk describe <toolName> [--json] [--url <url>]",
         "",
         "Show a tool's description, read-only flag, and JSON Schema.",
         "",
         "Flags:",
         "  --json         Output the raw surface entry as JSON",
+        "  --url <url>    Accepted as in ovis sdk call. The schema is this command's own: no host is asked",
         "  -h, --help     Show this help",
         "",
       ].join("\n");

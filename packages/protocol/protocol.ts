@@ -460,7 +460,7 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Mach
  *         404 no_model_control for any other pane)
  *  POST   /api/pane/model { pane_id, model } | { pane_id, effort } -> PaneModelChanged (one of the choices the
  *         GET listed, else 400 invalid_model_choice; what the agent reports after it; 409 model_change_failed when
- *         the agent refused it or did not answer)
+ *         the agent refused it or nothing was sent, 409 outcome_unknown when it went and nothing proves it applied)
  *  GET    /api/pane/plan?pane_id=       -> PanePlan (the plan the pane's Claude Code, Codex or OmO session
  *         keeps: its task list or checklist, read from the transcript; null when it keeps none)
  *  GET    /api/pane/files?pane_id=&q=&limit=  -> { files: string[] } (paths relative to the pane

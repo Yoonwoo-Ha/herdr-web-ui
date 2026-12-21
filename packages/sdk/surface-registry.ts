@@ -416,7 +416,7 @@ const SURFACE_SPECS = [
     name: "sessions.set_model",
     category: "sessions",
     access: "write",
-    description: "Select a model offered by sessions.model.",
+    description: "Select a model offered by sessions.model. Claude Code also saves it as the default for new Claude sessions; to avoid that, pass --model in the agent args at launch. outcome_unknown: the change went out unconfirmed, so read sessions.model before trying again.",
     schema: z.strictObject({
       ...SESSION_PANE_FIELDS,
       binding: MODEL_BINDING,
@@ -427,7 +427,7 @@ const SURFACE_SPECS = [
     name: "sessions.set_reasoning",
     category: "sessions",
     access: "write",
-    description: "Select a reasoning effort offered by sessions.model.",
+    description: "Select a reasoning effort offered by sessions.model. Claude Code can also save it as the default for new Claude sessions. outcome_unknown: read sessions.model before trying again.",
     schema: z.strictObject({
       ...SESSION_PANE_FIELDS,
       binding: MODEL_BINDING,

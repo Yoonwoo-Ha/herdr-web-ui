@@ -7,7 +7,7 @@
 import { homedir } from "node:os";
 import type { ModelChange, PaneModelChoice, PaneModelSelection, PaneModelState, PaneModelVia } from "../../../packages/protocol/pane-model.ts";
 import { coreConnection } from "../herdr-core/runtime.ts";
-import { ModelChangeFailed, selectableModels, type CommandRefusal, type ModelControl } from "../agents/common/model-control.ts";
+import { ModelChangeFailed, ModelChangeUnconfirmed, selectableModels, type CommandRefusal, type ModelControl } from "../agents/common/model-control.ts";
 
 /** how long the agent has to report a change back before the picker says it is not confirmed */
 const CONFIRM_MS = 8_000;
@@ -65,6 +65,8 @@ export interface TypedModelSources {
    * null): the card answered and whether that answer was final, or null where no such dialog shows.
    */
   confirm?(label: string, card: string | null): Promise<{ card: string; answered: boolean } | null>;
+  /** the agent's latest refusal of a change as of the last `reported`, by an id of its own, or null: only a new one answers this change */
+  refusal?(): { readonly id: string; readonly text: string } | null;
   readonly confirmMs?: number;
   /** what a pick is answered with where nothing could be read to confirm it against */
   readonly unread: string;
@@ -114,6 +116,11 @@ export function typedModelControl(sources: TypedModelSources): ModelControl {
       if (before === null) throw new ModelChangeFailed(sources.unread);
       if (says(before)) return;
       const refused = await sources.type("model" in change ? `/model ${change.model}` : `/effort ${change.effort}`, change);
+      // the report `type` read last, right before the line went: a refusal the agent wrote until then is none of this change
+      const refusedBefore = sources.refusal?.()?.id;
+      // the line may have gone: one look for the proof, and it is never typed again
+      if (refused?.code === "unconfirmed" && says(await reported(offered))) return;
+      if (refused?.code === "unconfirmed") throw new ModelChangeUnconfirmed(`${agent} may have taken the change; check its terminal`);
       if (refused) throw new ModelChangeFailed(notTyped[refused.code] ?? refused.message);
       const deadline = Date.now() + (sources.confirmMs ?? CONFIRM_MS);
       // the confirmation dialog this pick saw first, and whether it is settled: answered, or gone unanswered (the
@@ -124,6 +131,8 @@ export function typedModelControl(sources: TypedModelSources): ModelControl {
       let asking = false;
       for (;;) {
         if (says(await reported(offered))) return;
+        const refusal = sources.refusal?.();
+        if (refusal && refusal.id !== refusedBefore) throw new ModelChangeFailed(`${agent} refused the change: ${refusal.text}`);
         if (!settled && choice && sources.confirm) {
           const seen = await sources.confirm(choice.choice.label, card);
           settled = seen === null ? card !== null : seen.answered;
@@ -131,7 +140,7 @@ export function typedModelControl(sources: TypedModelSources): ModelControl {
           if (seen !== null) card = seen.card;
           if (seen?.answered) continue; // delivery is not proof that the agent applied the change
         }
-        if (Date.now() >= deadline) throw new ModelChangeFailed(asking
+        if (Date.now() >= deadline) throw new ModelChangeUnconfirmed(asking
           ? `${agent} asks you to confirm the model switch in its terminal`
           : `${agent} did not confirm the change; check its terminal`);
         await Bun.sleep(POLL_MS);

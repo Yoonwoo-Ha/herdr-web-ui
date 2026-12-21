@@ -172,8 +172,24 @@ describe("ovis sdk CLI", () => {
     expect(JSON.parse(extra.stderr).error.code).toBe("unexpected_argument");
   });
 
-  it("serves the six bundled workspace guides without opening a connection or reading a caller's path", async () => {
-    const topics = ["sdk", "agents", "machines", "orchestration", "browser", "recovery"];
+  it("takes the --url of a call on list and describe too, and asks no host for a list built into the command", async () => {
+    const createClient = () => { throw new Error("no client is needed"); };
+    for (const inspect of [["list", "--json"], ["describe", "terminals.read", "--json"]]) {
+      const plain = await runCaptured(inspect, { createClient });
+      for (const url of [["--url", "http://127.0.0.1:4190"], ["--url=http://127.0.0.1:4190"]]) {
+        expect(await runCaptured([...inspect, ...url], { createClient })).toEqual(plain);
+        expect(await runCaptured([inspect[0]!, ...url, ...inspect.slice(1)], { createClient })).toEqual(plain);
+      }
+      for (const [flags, code] of [[["--url"], "missing_argument"], [["--url", "--json"], "missing_argument"], [["--url", " "], "invalid_arguments"], [["--url="], "invalid_arguments"]] as const) {
+        const refused = await runCaptured([...inspect, ...flags], { createClient });
+        expect([refused.code, JSON.parse(refused.stderr).error.code]).toEqual([2, code]);
+      }
+      expect((await runCaptured([inspect[0]!, "--help"])).stdout).toContain("--url <url>");
+    }
+  });
+
+  it("serves the seven bundled workspace guides without opening a connection or reading a caller's path", async () => {
+    const topics = ["sdk", "agents", "machines", "orchestration", "worktrees", "browser", "recovery"];
     const help = await runCaptured(["guide"]);
     for (const topic of topics) {
       expect(help.stdout).toContain(topic);

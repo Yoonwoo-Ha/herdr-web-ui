@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { PiBridgeModelState } from "../../../packages/protocol/pi-ask-bridge.ts";
 import type { PiForegroundBridge } from "../agents/pi/pi.ts";
 import { lockWindowsOwnerOnlyAcl } from "../platform/windows-private-acl.ts";
-import { ModelChangeFailed } from "../agents/common/model-control.ts";
+import { ModelChangeFailed, ModelChangeUnconfirmed } from "../agents/common/model-control.ts";
 import { piModelControl } from "./pi-model.ts";
 
 const roots: string[] = [];
@@ -252,7 +252,7 @@ describe("pi model control", () => {
   it("fails a change no pi answers for", async () => {
     const wrongPid = changing(() => ({ version: 2, pid: 841, ok: true, state: STATE }));
     expect(await failure((await read(piModelControl(pane(), target(wrongPid.socket)))).change({ effort: "high" })))
-      .toEqual(new ModelChangeFailed("pi did not answer the change; check its terminal"));
+      .toEqual(new ModelChangeUnconfirmed("pi did not answer the change; check its terminal"));
     // the line broke after the change went: it may have reached pi
     const arrived = Promise.withResolvers<void>();
     const silent = bridge((request) => {
@@ -264,7 +264,7 @@ describe("pi model control", () => {
     const changed = failure(control.change({ effort: "high" }));
     await arrived.promise;
     servers.splice(0).forEach((server) => server.stop(true));
-    expect(await changed).toEqual(new ModelChangeFailed("pi did not answer the change; check its terminal"));
+    expect(await changed).toEqual(new ModelChangeUnconfirmed("pi did not answer the change; check its terminal"));
   });
 
   it("sends nothing to an extension that stopped listening, and asks its gate for nothing", async () => {

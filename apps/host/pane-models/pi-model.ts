@@ -10,7 +10,7 @@ import { PI_BRIDGE_MODEL_VERSION, type PiBridgeModelChange, type PiBridgeModelEr
 import { providerModelState } from "./provider-models.ts";
 import type { ModelChange } from "../../../packages/protocol/pane-model.ts";
 import { fetchPiBridge, piBridgeConnection, type PiForegroundBridge } from "../agents/pi/pi.ts";
-import { ModelChangeFailed, selectableModels, type MayWrite, type ModelControl } from "../agents/common/model-control.ts";
+import { ModelChangeFailed, ModelChangeUnconfirmed, selectableModels, type MayWrite, type ModelControl } from "../agents/common/model-control.ts";
 
 const READ_MS = 1_000;
 /** pi confirms a model switch after it saved its settings */
@@ -164,10 +164,10 @@ export function piModelControl(
       // pi sets the model before it awaits other extensions' model_select hooks, and answers after them: the read
       // that follows tells whether it took the change
       if (answer === "late") return;
-      if (answer === null) throw new ModelChangeFailed("pi did not answer the change; check its terminal");
+      if (answer === null) throw new ModelChangeUnconfirmed("pi did not answer the change; check its terminal");
       const reply = answer.body;
       if (!isObject(reply) || reply["version"] !== PI_BRIDGE_MODEL_VERSION || reply["pid"] !== pi.pid) {
-        throw new ModelChangeFailed("pi did not answer the change; check its terminal");
+        throw new ModelChangeUnconfirmed("pi did not answer the change; check its terminal");
       }
       if (reply["ok"] === true && answer.status === 200) return;
       const error = reply["error"] as PiBridgeModelError;

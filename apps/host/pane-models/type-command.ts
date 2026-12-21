@@ -5,7 +5,7 @@
  */
 import { isAgentAtRest } from "../../../packages/protocol/agent-status.ts";
 import { MAX_FIRST_MESSAGE_CHARS, hasNoControlCharacters } from "../../../packages/protocol/launch-rules.ts";
-import { HcError } from "../../../packages/hc/connection.ts";
+import { HcError, HcReplyError } from "../../../packages/hc/connection.ts";
 import type { Terminal } from "../../../packages/hc/hc-api.generated.ts";
 import { coreConnection } from "../herdr-core/runtime.ts";
 import { ovisWriter, type Writer, admitted, inputController } from "../terminal/input-ledger.ts";
@@ -55,7 +55,7 @@ export async function getTerminal(pane: string): Promise<Terminal | null> {
 /**
  * Types one line of the agent's own (such as Claude's `/model <id>`) into terminal pane `pane`, only when the pane is
  * still running that agent at an empty, unblocked prompt with no approval card open. Returns null once typed, or a
- * refusal explaining why nothing was typed. The line is recorded in the input ledger as `writer`'s, held while hc may
+ * refusal explaining why nothing was typed (`unconfirmed`: it may have been). The line is recorded in the input ledger as `writer`'s, held while hc may
  * still hold it (it waits for an idle agent).
  */
 export function typeTerminalCommand(pane: string, harness: string, text: string, runs: (terminal: Terminal | null) => Promise<boolean>, writer: Writer = ovisWriter("composer")): Promise<CommandRefusal | null> {
@@ -70,6 +70,9 @@ export function typeTerminalCommand(pane: string, harness: string, text: string,
       return refusal("bad_request", "A terminal command must be one line without control characters.");
     }
     let idle = false;
+    let went = false;
+    let late = null as CommandRefusal | null;
+    let ready: () => Promise<CommandRefusal | undefined>;
     try {
       // every look at the agent the line rests on runs once the write gate admitted it, the admission held until the
       // line went: another connection's typing lease can hold it at the gate, and its holder may type into the box,
@@ -101,21 +104,36 @@ export function typeTerminalCommand(pane: string, harness: string, text: string,
           }
           return refusal("unavailable", "The agent's input box could not be read.");
         }
-        // the checks above take time: the same program, still at its prompt, right before the line
-        const now = await runs(t) ? await getTerminal(pane) : null;
-        if (!now || now.finished_ms != null || now.created_ms !== t.created_ms || program === undefined || now.foreground?.pid !== program) {
-          return refusal("unsupported", "The agent no longer runs in this pane.");
-        }
-        if (!isAgentAtRest(now.status?.state)) {
-          return refusal("busy", "The agent is not at its prompt.");
-        }
-        idle = now.status.state === "idle";
-        return undefined;
+        // the checks above take time, and so does opening the line's connection: this runs after each of them
+        ready = async () => {
+          const [now, empty] = await Promise.all([getTerminal(pane), deps.inputEmpty(pane, harness)]);
+          if (!now || now.finished_ms != null || now.created_ms !== t.created_ms || program === undefined || now.foreground?.pid !== program) {
+            return refusal("unsupported", "The agent no longer runs in this pane.");
+          }
+          if (!isAgentAtRest(now.status?.state)) return refusal("busy", "The agent is not at its prompt.");
+          // a dialog or a draft that came meanwhile takes the line as its own, and the agent's state need not tell
+          if (empty !== true) return refusal("busy", "The agent is not at its own prompt.");
+          // the conversation comes last: an empty box can be another conversation's
+          if (!await runs(now)) return refusal("unsupported", "The agent no longer runs in this pane.");
+          if (deps.heldApprovals(pane).length > 0) return refusal("waiting_human", "A person must answer the agent first.");
+          idle = now.status.state === "idle";
+          return undefined;
+        };
+        return await ready();
       }, async (): Promise<null> => {
-        await inputController.terminalCommand(writer, pane, text, idle);
+        await inputController.terminalCommand(writer, pane, text, idle, async () => {
+          late = await ready() ?? null;
+          if (late) throw new HcError("cancelled", late.message);
+        }, () => {
+          if (deps.heldApprovals(pane).length > 0) throw new HcError("blocked", "the agent is blocked");
+          went = true;
+        });
         return null;
       });
     } catch (error) {
+      if (late) return late;
+      // only the core's own refusal, or a line that never left here, says that nothing was typed
+      if (went && !(error instanceof HcReplyError)) return refusal("unconfirmed", "The core did not confirm the command. Check the agent's terminal.");
       return error instanceof Error && /is blocked/.test(error.message)
         ? refusal("waiting_human", "A person must answer the agent first.")
         : refusal("unavailable", "The command could not be typed. Check the agent's terminal.");

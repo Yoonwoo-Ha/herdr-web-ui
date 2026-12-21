@@ -42,7 +42,7 @@ export function claudeModelList(now?: number, ask?: typeof askClaude): Promise<C
  * `reported`: the model and effort the pane's transcript reports now. `confirm`: answers Claude's confirmation of a
  * switch through its prompt card (prompt.ts confirmClaudeModelSwitch).
  */
-export interface ClaudeModelSources extends Pick<TypedModelSources, "reported" | "type" | "confirm" | "confirmMs"> {
+export interface ClaudeModelSources extends Pick<TypedModelSources, "reported" | "type" | "refusal" | "confirm" | "confirmMs"> {
   /** Claude's list of models (claudeModelList) */
   offered(): Promise<readonly ClaudeModelInfo[] | null>;
 }

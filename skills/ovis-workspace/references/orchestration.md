@@ -7,6 +7,7 @@ Delegate independent parts of the requested work. Keep integration and verificat
 | The person wants | Use |
 | --- | --- |
 | A new visible agent, including a second copy of the same harness | `tasks.start` |
+| A worker that changes code | A worktree of its own: `ovis sdk guide worktrees` |
 | An existing idle agent with its current permissions | `tasks.assign` with the selected `sessions.list` target |
 | A plain reply in a selected open chat | `sessions.delegate` |
 | A command on a named PC | `machines.exec` for up to 60 seconds or `jobs.start` for longer work |
@@ -39,8 +40,9 @@ assumes you are Codex and the project has separate host and web folders.
 
 ## Changes, dependencies and other PCs
 
-Give each file one final editor. If changes overlap, work in separate worktrees or run those
-steps in order. Start dependent work after verifying the prerequisite. Keep IDs for each task
+Give each file one final editor, and each code task its own worktree and pull request:
+`ovis sdk guide worktrees` has the steps, a brief template and a way to watch several workers.
+If changes overlap, run those steps in order. Start dependent work after verifying the prerequisite. Keep IDs for each task
 and PC. A worker authorized to delegate further can set `parentId` to its assigned Ovis task ID.
 The original caller may also group a follow-up under its own task.
 Grouping conveys no control over the parent and does not schedule dependencies.

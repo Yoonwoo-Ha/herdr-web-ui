@@ -52,20 +52,21 @@ person to respond and check the same task ID again.
 2. **Delegate**, under a key of your own for this task (a new UUID, `uuidgen`), which you keep:
 
    ```sh
-   ovis sdk call sessions.delegate --input '{"from":"PANE_ID","to":"TARGET_PANE","target":TARGET,"message":"TASK","key":"KEY"}'
+   ovis sdk call sessions.delegate --input '{"from":"PANE_ID","to":"TARGET_PANE","target":{"machineId":"local","paneId":"TARGET_PANE","binding":"BINDING"},"message":"TASK","key":"KEY"}'
    ```
 
-   `TARGET` is the row's `target` object as listed. Ovis sends the task once and answers when it went: keep the
+   `target` is the row's object as listed, encoded as JSON. Ovis sends the task once and answers when it went: keep the
    answer's `id`. When the answer is not clear (`timeout`, `outcome_unknown`), call again with the same key and
    message: it answers the same task and never sends it twice (for a day after the task ended). For a new agent,
    use `tasks.start` in the workspace skill.
 3. **Follow it**, without quick repeated reads:
 
    ```sh
-   ovis sdk call sessions.delegations --input '{"id":"ID","since":UPDATED_AT,"waitMs":60000}'
+   ovis sdk call sessions.delegations --input '{"id":"ID","since":1766000000000,"waitMs":60000}'
    ```
 
-   It answers once the task changed after the `updated_at` you last saw, or after a minute. `state` goes `sent`,
+   `since` is the `updated_at` you last saw, a number. It answers once the task changed after that, or after a minute.
+   `state` goes `sent`,
    `accepted`, `working`, then `done`, `failed`, `cancelled` or `unknown` (its turn ended: the reply says whether the
    task is done). `waiting: true`: the target asks its person something. Tell the person; never answer, type or press
    keys in that pane yourself.
