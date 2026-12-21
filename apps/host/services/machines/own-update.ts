@@ -4,8 +4,8 @@
  */
 import type { SshConnection } from "./ssh.ts";
 import type { BridgeDescriptor } from "./bridge.ts";
-import type { JobState } from "./machines.ts";
-import { REMOTE_BUNDLE_VERSION, type RemoteOvis, type SetupJob, type SetupStepCode, type SshTarget } from "../../../../packages/protocol/machines.ts";
+import type { JobState, MachineManager } from "./machines.ts";
+import { REMOTE_BUNDLE_VERSION, type RemoteOvis, type SetupStepCode, type SshTarget } from "../../../../packages/protocol/machines.ts";
 import { DESKTOP_APP_UPDATES, REVISION, type UpdateStatus } from "../../../../packages/protocol/update.ts";
 import type { InstallPlan } from "./pc-install.ts";
 import { BRIDGE_ANSWER_MS, bridgeUnreachable, CHANGED_OFFER, MachineActionRequired, newerBundle, OWN_CHECK_RUNNING, OWN_UPDATE_STEPS, setupStepWords } from "./machine-setup.ts";
@@ -14,17 +14,8 @@ import { releaseVersion } from "../../platform/build-version.ts";
 import type { RemoteHost } from "./remote-host.ts";
 import { cancelledWords, cancelOwnUpdate, installIdOf } from "./pc-update.ts";
 
-/** What the PC's own update asks of the manager: its tunnel and timing, and the setup's stages, read each time. */
-export interface OwnUpdateManager {
-  tunnel(ssh: SshConnection, descriptor: BridgeDescriptor): Promise<{ url: string; token: string }>;
-  pause(signal?: AbortSignal): Promise<void>;
-  stage(job: JobState, phase: SetupJob["phase"], step: SetupStepCode | string): void;
-  step(job: JobState, step: SetupStepCode | string): void;
-  showUpdate(job: JobState): void;
-  readonly ownUpdateCheckMs: number;
-  readonly ownUpdateStartMs: number;
-  readonly stopped: boolean;
-}
+/** The MachineManager as the PC's own update uses it: its tunnel and timing, and the setup's stages, each read or called on it when used. */
+export type OwnUpdateManager = Readonly<Pick<MachineManager, "tunnel" | "pause" | "stage" | "step" | "showUpdate" | "ownUpdateCheckMs" | "ownUpdateStartMs" | "stopped">>;
 
 const OWN_UPDATE_MS = 15 * 60_000;
 

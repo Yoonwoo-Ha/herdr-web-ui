@@ -3,11 +3,10 @@
  * it needs installed or updated, start a bridge where none answers, and verify the one it keeps. The manager's state and
  * steps come through PrepareManager, read each time they are used.
  */
-import { BRIDGE_PROTOCOL, type BridgeIdentity, type FoundHerdrSession, type FoundOvis, OWN_UPDATE_OFFER, REMOTE_BUNDLE_VERSION, type RemoteOvis, type SetupJob, type SetupProgress, type SetupStepCode, type SshTarget } from "../../../../packages/protocol/machines.ts";
-import type { JobState, Runtime } from "./machines.ts";
+import { BRIDGE_PROTOCOL, type BridgeIdentity, type FoundHerdrSession, type FoundOvis, OWN_UPDATE_OFFER, REMOTE_BUNDLE_VERSION, type RemoteOvis, type SshTarget } from "../../../../packages/protocol/machines.ts";
+import type { JobState, MachineManager, Runtime } from "./machines.ts";
 import { sshClient, SshConnection } from "./ssh.ts";
 import type { BridgeDescriptor } from "./bridge.ts";
-import type { ownUpdateOffer } from "./own-update.ts";
 import { legacyRegistrations, detectHost, HERDR_INSTALL_CMD, type HostInspection, installLockOwner, type RemoteHost } from "./remote-host.ts";
 import { BRIDGE_UNPINNED, BridgePortTaken, independentBridge, MachineActionRequired, newerBridge, newerBundle, OWN_CHECK_RUNNING, OWN_OVIS_AWAY, OWN_OVIS_GONE, OWN_OVIS_UNANSWERED, UPDATE_BRIDGE } from "./machine-setup.ts";
 import { sameSshSession } from "./herdr-profiles.ts";
@@ -26,25 +25,13 @@ import { WAITING_FOR_WINDOWS_LOGIN } from "../../herdr-host/windows-herdr-start.
 /** what a verified bridge answers: its tunnel's endpoint and what it says of itself */
 type VerifiedBridge = { endpoint: { url: string; token: string }; identity: BridgeIdentity };
 
-/** What a PC's preparation asks of the manager (MachineManager.prepare): its state and steps, each read when used. */
-export interface PrepareManager {
-  readonly stopped: boolean;
-  readonly previewProfile: boolean;
-  readonly sshDir: string;
-  readonly stateDir: string;
+/** The MachineManager as a PC's preparation uses it (MachineManager.prepare): each member read or called on it when used. */
+export type PrepareManager = Readonly<Pick<MachineManager,
+  | "stopped" | "previewProfile" | "sshDir" | "stateDir" | "stage" | "progress" | "wait" | "pause" | "cancelJob"
+  | "verify" | "ownOffer" | "runOwnUpdate" | "mayManageBridge">> & {
   readonly machines: ReadonlyMap<string, Runtime>;
-  stage(job: JobState, phase: SetupJob["phase"], step: SetupStepCode | string): void;
-  verify(ssh: SshConnection, descriptor: BridgeDescriptor, expectedSocket: string, forReplacement?: boolean, discover?: boolean): Promise<VerifiedBridge>;
-  progress(job: JobState, stage: SetupProgress["stage"], done: number, total: number | null): void;
-  ownOffer(ssh: SshConnection, descriptor: BridgeDescriptor, target: SshTarget, signal?: AbortSignal): ReturnType<typeof ownUpdateOffer>;
-  wait(job: JobState): Promise<string>;
-  runOwnUpdate(job: JobState, ssh: SshConnection, host: RemoteHost, descriptor: BridgeDescriptor, expectedSocket: string, offer: RemoteOvis): Promise<BridgeDescriptor>;
-  mayManageBridge(runtime: Runtime): boolean;
-  cancelJob(id: string, timedOut?: boolean, asked?: boolean): void;
-  pause(signal?: AbortSignal): Promise<void>;
-  /** whether this bridge slot of a PC (bridge-pins.ts remotePin) has advertised the protected channel before */
-  bridgePinned(pin: string): boolean;
-}
+  readonly pins: Pick<MachineManager["pins"], "has">;
+};
 
 export const ACCOUNT_ADD_BRIDGE_ONLY = "That PC runs only a bridge this app started, not Ovis of its own. Install Ovis on it, then add it to your account.";
 
@@ -207,7 +194,7 @@ async function detect(c: PrepareContext): Promise<void> {
     // the old folder, only as the fallback, for the sockets this connect is for, each by its own slot's pin
     // (bridge-proof.ts legacyRegistrations)
     const identity = c.runtime.remoteIdentity;
-    c.inspection.descriptors.push(...await legacyRegistrations(c.ssh, c.host, c.inspection.descriptors, [c.inspection.expectedSocket, ...(c.target.own_ovis ? [c.target.own_ovis] : [])], (socket) => c.manager.bridgePinned(remotePin(identity, socket))));
+    c.inspection.descriptors.push(...await legacyRegistrations(c.ssh, c.host, c.inspection.descriptors, [c.inspection.expectedSocket, ...(c.target.own_ovis ? [c.target.own_ovis] : [])], (socket) => c.manager.pins.has(remotePin(identity, socket))));
     // the owner's socket an account add needs is POSIX only (apps/host/account/recovery.ts); a Windows PC adds itself by its number
     if (c.job?.accountAdd && c.host.kind !== "posix") throw new MachineActionRequired(ACCOUNT_ADD_WINDOWS, "setup");
     if (c.job) c.job.defaultSocket = !c.session && !!c.target.herdr_socket && c.inspection.expectedSocket === c.inspection.defaultSocket;
@@ -550,7 +537,7 @@ async function startBridge(c: PrepareContext): Promise<void> {
           if (c.job?.abort.signal.aborted || c.runtime.generation !== c.generation || c.manager.stopped) throw new Error("Setup cancelled");
           const strict = await c.host.descriptors(c.ssh);
           const identity = c.runtime.remoteIdentity;
-          c.descriptor = [...strict, ...await legacyRegistrations(c.ssh, c.host, strict, [c.expectedSocket], (socket) => identity === undefined || c.manager.bridgePinned(remotePin(identity, socket)))]
+          c.descriptor = [...strict, ...await legacyRegistrations(c.ssh, c.host, strict, [c.expectedSocket], (socket) => identity === undefined || c.manager.pins.has(remotePin(identity, socket)))]
             .find((d) => d.socket_path === c.expectedSocket && d.pid !== c.stalePid);
           // A fresh bridge writes ~/.ovis/bridges before the legacy folder; re-read strict once if it raced between the two calls.
           if (c.descriptor?.legacy) {

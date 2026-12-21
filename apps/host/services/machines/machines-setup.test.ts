@@ -1,9 +1,8 @@
 /**
  * Pins MachineManager's setup and install group on a real manager over a temp dir: setup and its run, install and the
- * connect after it, the address lookups before them, the install's card, a job's approve, answer and cancel, the
- * preparation's and the own update's view of the manager, and the bridge's verification. Each decision, refusal and
- * write here is a row a moved or reordered step changes. Only the edges are stand-ins: SSH, the installer's runs and
- * the bridge's HTTP answers.
+ * connect after it, the address lookups before them, the install's card, a job's approve, answer and cancel, and the
+ * bridge's verification. Each decision, refusal and write here is a row a moved or reordered step changes. Only the
+ * edges are stand-ins: SSH, the installer's runs and the bridge's HTTP answers.
  */
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -41,14 +40,11 @@ type Internals = {
   profileState: { allowConnection(id: string, target: SshTarget): void; approve(id: string, target: SshTarget): void };
   reconnect(runtime: Rt): Promise<void>; prepare(runtime: Rt, job?: Job): Promise<void>; observe(runtime: Rt): Promise<void>; persist(): void;
   retryLater(runtime: Rt): void; disconnect(runtime: Rt): void; nextOwn(): void; updateOwn(runtime: Rt, shown?: string): string; emit(event?: MachineEvent): void;
-  stage(job: Job, phase: SetupJob["phase"], step: unknown): void; step(job: Job, step: unknown): void; showUpdate(job: Job): void; wait(job: Job): Promise<string>;
-  progress(job: Job, stage: string, done: number, total: number | null): void; mayManageBridge(runtime: Rt): boolean; pause(signal?: AbortSignal): Promise<void>;
+  stage(job: Job, phase: SetupJob["phase"], step: unknown): void; showUpdate(job: Job): void; wait(job: Job): Promise<string>;
+  mayManageBridge(runtime: Rt): boolean;
   tunnel(ssh: SshConnection, descriptor: BridgeDescriptor): Promise<{ url: string; token: string }>;
-  ownOffer(...args: unknown[]): unknown; runOwnUpdate(...args: unknown[]): unknown;
   installConnect: InstallConnect; showInstall(job: PcInstallJob): void; cancelJob(id: string, timedOut?: boolean, asked?: boolean): void;
   verify(ssh: SshConnection, descriptor: BridgeDescriptor, expectedSocket: string, forReplacement?: boolean, discover?: boolean): Promise<{ endpoint: { url: string; token: string }; identity: unknown }>;
-  prepareManager: Record<string, unknown> & { stopped: boolean; previewProfile: boolean; sshDir: string; stateDir: string; machines: unknown };
-  ownUpdateManager: Record<string, unknown> & { stopped: boolean; ownUpdateCheckMs: number; ownUpdateStartMs: number };
 };
 
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -708,38 +704,6 @@ describe("a job's actions and cancel", () => {
     internals.cancelJob(quiet.id);
     expect(own).not.toHaveBeenCalled();
     expect(trace).toContain("ssh.close me@quiet.invalid");
-  });
-});
-
-describe("the preparation's and the own update's view of the manager", () => {
-  it("reads each value when asked and calls the manager's own members, spied ones included", async () => {
-    const { dir, manager, internals } = fixture({ previewProfile: true, ownUpdate: { checkMs: 11, startMs: 22, pollMs: 1 } });
-    const prepare = internals.prepareManager;
-    const own = internals.ownUpdateManager;
-    expect([prepare.stopped, prepare.previewProfile, prepare.sshDir, prepare.stateDir, prepare.machines]).toEqual([false, true, join(dir, "ssh"), dir, internals.machines]);
-    expect(prepare.machines).toBe(internals.machines);
-    expect([own.stopped, own.ownUpdateCheckMs, own.ownUpdateStartMs]).toEqual([false, 11, 22]);
-    const calls: string[] = [];
-    const record = (name: keyof Internals) => spyOn(internals, name as "pause").mockImplementation(((...args: unknown[]) => { calls.push(`${name}(${args.length})`); return undefined; }) as never);
-    for (const name of ["stage", "verify", "progress", "ownOffer", "wait", "runOwnUpdate", "mayManageBridge", "cancelJob", "pause", "tunnel", "step", "showUpdate"] as const) record(name);
-    const job = {} as Job;
-    (prepare.stage as (...args: unknown[]) => void)(job, "checking", "x");
-    (prepare.verify as (...args: unknown[]) => void)(1, 2, 3, 4, 5);
-    (prepare.progress as (...args: unknown[]) => void)(job, "upload", 1, 2);
-    (prepare.ownOffer as (...args: unknown[]) => void)(1, 2, 3, 4);
-    (prepare.wait as (...args: unknown[]) => void)(job);
-    (prepare.runOwnUpdate as (...args: unknown[]) => void)(1, 2, 3, 4, 5, 6);
-    (prepare.mayManageBridge as (...args: unknown[]) => void)(1);
-    (prepare.cancelJob as (...args: unknown[]) => void)("id", true, false);
-    (prepare.pause as (...args: unknown[]) => void)(undefined);
-    (own.tunnel as (...args: unknown[]) => void)(1, 2);
-    (own.pause as (...args: unknown[]) => void)(undefined);
-    (own.stage as (...args: unknown[]) => void)(job, "checking", "x");
-    (own.step as (...args: unknown[]) => void)(job, "x");
-    (own.showUpdate as (...args: unknown[]) => void)(job);
-    expect(calls).toEqual(["stage(3)", "verify(5)", "progress(4)", "ownOffer(4)", "wait(1)", "runOwnUpdate(6)", "mayManageBridge(1)", "cancelJob(3)", "pause(1)", "tunnel(2)", "pause(1)", "stage(3)", "step(2)", "showUpdate(1)"]);
-    await manager.stop();
-    expect([prepare.stopped, own.stopped]).toEqual([true, true]);
   });
 });
 

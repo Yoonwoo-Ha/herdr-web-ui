@@ -56,8 +56,10 @@ interface Scenario {
   /** what a registered bridge's /api/bridge says of itself */
   identity?: (descriptor: BridgeDescriptor) => Record<string, unknown>;
   updates?: Record<string, unknown>;
-  /** what happens while a step is under way: the job cancelled, or another connect of the PC begun */
-  during?: { step: "host.installBundle" | "fetch /api/bridge"; then: "cancel" | "newer connect" };
+  /** the PC's own Ovis is installing already: its new version registers once its status was read this many times */
+  updatedAfterReads?: number;
+  /** what happens while a step is under way: the job cancelled, another connect of the PC begun, or this server stopping */
+  during?: { step: "host.installBundle" | "fetch /api/bridge" | "pause"; then: "cancel" | "newer connect" | "stop" };
 }
 
 const REV = "a".repeat(40);
@@ -74,6 +76,8 @@ const running = [...checked, "host.alive 4100"];
 const currentBridge = ["ssh.forward 41000", "fetch GET /api/bridge (bridge 4100)"];
 const readOffer = ["ssh.forward 41000", "fetch GET /api/updates (bridge 4100)"];
 const reviewOffer = [...running, ...readOffer, 'stage installing own_update_ask {"target":"0.5.17"}', ...readOffer];
+// its status read once more, with no new version registered yet
+const followed = [...reviewOffer, "host.descriptors", "fetch GET /api/updates (bridge 4100)"];
 const installing = ['stage installing install_bundle {"platform":"linux-x64"}', "host.installBundle linux-x64"];
 const installed = [...installing, "host.installBundle done"];
 const starting = ["stage starting start_bridge", "host.start /usr/local/bin/herdr session=- ", "host.start done", "host.descriptors"];
@@ -169,6 +173,24 @@ const SCENARIOS: Record<string, Scenario & { expected: string[] }> = {
       ...connected(4300),
     ],
   },
+  "the PC's own Ovis is installing its update already": {
+    job: { update: true, auto: true, expectedRevision: REV }, listed: [bridge({ managed_remote: false, bundle_version: olderBundle })], alive: [4100], updates: { ...ownOffer, phase: "building" },
+    updated: bridge({ pid: 4300, port: 43000, token: token(3), managed_remote: false }), updatedAfterReads: 3,
+    expected: [
+      ...followed, "pause", "host.descriptors", "host.alive 4300",
+      "stage starting own_update_connect", "ssh.forward 43000", "fetch GET /api/bridge (bridge 4300)",
+      ...connected(4300),
+    ],
+  },
+  "this server stops while the PC's own update is followed": {
+    job: { update: true, auto: true, expectedRevision: REV }, listed: [bridge({ managed_remote: false, bundle_version: olderBundle })], alive: [4100], updates: { ...ownOffer, phase: "building" },
+    during: { step: "pause", then: "stop" },
+    expected: [...followed, "pause", "this server stops", ...cancelled],
+  },
+  "this server stops while the bundle installs": {
+    job: { auto: true }, listed: [], bundleReady: false, started: newBridge, during: { step: "host.installBundle", then: "stop" },
+    expected: [...checked, ...installing, "this server stops", "host.installBundle done", ...cancelled],
+  },
   "the PC's own Ovis offers another release than the one shown": {
     job: { update: true, auto: true, expectedRevision: "b".repeat(40) }, listed: [bridge({ managed_remote: false, bundle_version: olderBundle })], alive: [4100], updates: ownOffer,
     expected: [
@@ -255,7 +277,7 @@ const asked = (command: string) => command.includes(" remote --stop-pinned ") ? 
  */
 const underWay = async (name: string) => { await Promise.resolve(); steps.push(`${name} done`); };
 
-async function connect(scenario: Scenario): Promise<string[]> {
+async function connect(scenario: Scenario, made: (manager: MachineManager) => void = () => {}): Promise<string[]> {
   const saved: SshTarget = { destination: "fixture", ...scenario.target };
   const target: SshTarget = { ...saved, ...scenario.moveTo };
   const expectedSocket = scenario.target?.own_ovis ?? (target.session ? `${HOME}/.config/herdr/sessions/${target.session}/herdr.sock` : DEFAULT_SOCKET);
@@ -263,6 +285,7 @@ async function connect(scenario: Scenario): Promise<string[]> {
   let registered = [...scenario.listed];
   const register = (descriptor: BridgeDescriptor) => { registered = [...registered.filter((d) => d.pid !== descriptor.pid), descriptor]; alive.add(descriptor.pid); };
   let during = () => {};
+  let statusReads = 0;
   const inspection: HostInspection = {
     platform: scenario.kind === "windows" ? "win32-x64" : "linux-x64", home: HOME, herdrPath: scenario.herdrPath ?? "/usr/local/bin/herdr", expectedSocket, defaultSocket: DEFAULT_SOCKET,
     bundleReady: scenario.bundleReady ?? true, bundleOlder: false, descriptors: registered, runtimeDir: `${HOME}/.local/share/ovis/runtime`, registryDir: `${HOME}/.config/herdr-web-ui/bridges`,
@@ -311,7 +334,10 @@ async function connect(scenario: Scenario): Promise<string[]> {
       if (scenario.updated) register(scenario.updated);
       return Response.json({}, { status: 202 });
     }
-    if (url.pathname === "/api/updates") return Response.json(scenario.updates ?? {});
+    if (url.pathname === "/api/updates") {
+      if (++statusReads === scenario.updatedAfterReads && scenario.updated) register(scenario.updated);
+      return Response.json(scenario.updates ?? {});
+    }
     return new Response(null, { status: 404 });
   };
   const ssh = {
@@ -353,6 +379,7 @@ async function connect(scenario: Scenario): Promise<string[]> {
     prepare(runtime: unknown, job?: unknown): Promise<void>;
     stage(job: unknown, phase: string, step: unknown): void;
     wait(job: unknown): Promise<string>;
+    pause(signal?: AbortSignal): Promise<void>;
   };
   const stage = internals.stage.bind(manager);
   spyOn(internals, "stage").mockImplementation((job: unknown, phase: string, step: unknown) => {
@@ -364,6 +391,9 @@ async function connect(scenario: Scenario): Promise<string[]> {
   });
   // the person approves what the dialog shows when the setup waits for them
   spyOn(internals, "wait").mockImplementation(async () => { steps.push("waits for the person"); await underWay("waits for the person"); return "approved"; });
+  // the wait between two reads of the PC's own update takes no time here
+  spyOn(internals, "pause").mockImplementation(async () => { steps.push("pause"); if (scenario.during?.step === "pause") during(); });
+  made(manager);
   const runtime = internals.runtime({ id: "12345678-1234-1234-1234-123456789abc", name: "fixture", kind: "ssh", enabled: true, state: "connecting", target: saved, snapshot: null, error: null }) as ReturnType<typeof internals.runtime> & { move?: { herdr?: unknown } };
   runtime.ssh = ssh;
   runtime.generation = 1;
@@ -379,6 +409,7 @@ async function connect(scenario: Scenario): Promise<string[]> {
   };
   during = () => {
     if (scenario.during?.then === "cancel") { steps.push("cancelled"); job?.abort.abort(); }
+    else if (scenario.during?.then === "stop") { steps.push("this server stops"); void manager.stop(); }
     else { steps.push("newer connect"); runtime.generation++; }
   };
   try {
@@ -405,4 +436,20 @@ async function connect(scenario: Scenario): Promise<string[]> {
 
 test.each(Object.entries(SCENARIOS))("prepare asks the PC in the same order: %s", async (_name, scenario) => {
   expect(await connect(scenario)).toEqual(scenario.expected);
+});
+
+/** The manager's members a preparation and the PC's own update call: replaced on the manager, each call must still reach the replacement. */
+const MEMBERS = ["stage", "verify", "progress", "ownOffer", "wait", "runOwnUpdate", "mayManageBridge", "tunnel", "pause", "step", "showUpdate"] as const;
+
+test.each<[string, readonly (typeof MEMBERS)[number][]]>([
+  ["setup that waits for the person's approval", ["mayManageBridge", "showUpdate", "stage", "step", "tunnel", "verify", "wait"]],
+  ["update of an older bridge", ["mayManageBridge", "progress", "showUpdate", "stage", "step", "tunnel", "verify"]],
+  ["the PC's own Ovis is installing its update already", ["ownOffer", "pause", "runOwnUpdate", "showUpdate", "stage", "step", "tunnel", "verify"]],
+])("prepare calls the manager's own members: %s", async (name, members) => {
+  let spies: [string, { mock: { calls: unknown[][] } }][] = [];
+  await connect(SCENARIOS[name]!, (manager) => {
+    const internals = manager as unknown as Record<(typeof MEMBERS)[number], (...args: unknown[]) => unknown>;
+    spies = MEMBERS.map((member) => [member, spyOn(internals, member)]);
+  });
+  expect(spies.filter(([, spy]) => spy.mock.calls.length > 0).map(([member]) => member).sort()).toEqual([...members]);
 });
