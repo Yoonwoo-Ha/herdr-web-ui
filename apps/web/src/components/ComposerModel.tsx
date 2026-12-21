@@ -1,12 +1,12 @@
 import { useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, LoaderCircle, RotateCw, TriangleAlert } from "lucide-react";
+import { ChevronDown, LoaderCircle, RotateCw, Terminal, TriangleAlert } from "lucide-react";
 import { listedModels, offersPart, type ModelPart } from "../lib/paneModel.ts";
 import type { usePaneModel } from "../lib/usePaneModel.ts";
 import { ModelPicker } from "./ModelPicker.tsx";
 import { cn } from "./ui/cn.ts";
 import { menuItemClasses } from "./ui/menuClasses.ts";
 import { useT } from "../lib/i18n.ts";
-import { PaneShownContext } from "../lib/paneSubmitContext.ts";
+import { PaneShownContext, PaneTerminalContext } from "../lib/paneSubmitContext.ts";
 
 interface ModelSwitchProps {
   control: ReturnType<typeof usePaneModel>;
@@ -29,6 +29,7 @@ const SPINNER_AFTER_MS = 1_000;
 function ModelButton({ control, children }: ModelSwitchProps) {
   const t = useT();
   const paneShown = useContext(PaneShownContext);
+  const openTerminal = useContext(PaneTerminalContext);
   const anchor = useRef<HTMLButtonElement>(null);
   const [start, setStart] = useState<ModelPart | "search" | null>(null);
   const id = useId();
@@ -109,6 +110,15 @@ function ModelButton({ control, children }: ModelSwitchProps) {
               {trouble.kind === "unread" && <TriangleAlert aria-hidden="true" />}
               {trouble.kind === "unread" ? t("Could not read the agent's models: {reason}", { reason: trouble.reason }) : trouble.reason}
             </p>
+            {trouble.kind === "terminal" && openTerminal && <>
+              {trouble.reason.includes("/model") && <p className="composer-model-note">
+                {t("Enter /model at the agent’s prompt. Opening Terminal won’t type anything.")}
+              </p>}
+              <button type="button" className={menuItemClasses("composer-model-terminal mx-2 mb-2")}
+                onClick={() => { close(); openTerminal(); }}>
+                <Terminal aria-hidden="true" />{t("Open Terminal")}
+              </button>
+            </>}
             {trouble.kind === "unread" && <button type="button" className={menuItemClasses("composer-model-retry mx-2 mb-2")}
               onClick={() => { close(); control.readAgain(); }}>
               <RotateCw aria-hidden="true" />{t("Try again")}

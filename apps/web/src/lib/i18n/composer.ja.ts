@@ -7,6 +7,7 @@
  * Register and fixed terms follow ../i18n.ja.ts; a key another feature also uses goes there.
  */
 export const COMPOSER_JA: Record<string, string> = {
+  "Enter /model at the agent’s prompt. Opening Terminal won’t type anything.": "エージェントのプロンプトで /model を入力してください。ターミナルを開いても自動入力されません。",
   "This draft belongs to another Codex conversation. Switch back or edit it to send it here.": "この下書きは別の Codex の会話で作成されました。元の会話に戻るか、ここで送るには下書きを編集してください。",
   "Deny": "拒否",
   "Next question": "次の質問",

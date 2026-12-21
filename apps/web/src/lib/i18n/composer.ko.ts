@@ -7,6 +7,7 @@
  * Register and fixed terms follow ../i18n.ko.ts; a key another feature also uses goes there.
  */
 export const COMPOSER_KO: Record<string, string> = {
+  "Enter /model at the agent’s prompt. Opening Terminal won’t type anything.": "에이전트 입력창에 /model을 입력하세요. 터미널을 열어도 자동으로 입력되지 않습니다.",
   "This draft belongs to another Codex conversation. Switch back or edit it to send it here.": "다른 Codex 대화에서 작성한 초안입니다. 원래 대화로 돌아가거나 초안을 수정한 뒤 여기에서 보내세요.",
   "Deny": "거부",
   "Next question": "다음 질문",

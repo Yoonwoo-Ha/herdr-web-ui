@@ -8,7 +8,7 @@ import { HerdrSocket } from "../lib/ws.ts";
 import { MachineSession, type MachineMessage } from "../lib/machineSession.ts";
 import { useMachineSessions } from "../lib/machineSessionContext.tsx";
 import { ViewportIntentGate } from "../lib/viewportIntent.ts";
-import { PaneCachedContext, PaneWatchedContext, PanePresentedContext, PaneFollowContext, PaneShownContext, PaneSubmitContext } from "../lib/paneSubmitContext.ts";
+import { PaneCachedContext, PaneWatchedContext, PanePresentedContext, PaneFollowContext, PaneShownContext, PaneTerminalContext, PaneSubmitContext } from "../lib/paneSubmitContext.ts";
 import { NO_MODIFIER_LATCH, NO_STICKY_MODIFIERS, releaseLatched, type ModifierLatch, type StickyModifiers } from "../lib/keys.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { EMPTY_DRAFT, draftIsEmpty, type InputDraft } from "../lib/draft.ts";
@@ -1109,6 +1109,7 @@ export function PaneTerminal({
       />}
       {presented && paneId !== null && chatMounted && <div className="prompt-dock" ref={setPromptDock} aria-live="polite" inert={peek !== null || undefined} />}
       {composerMounted && paneId !== null && (
+        <PaneTerminalContext value={active && shown && !viewOnly && !follow && !held && peek === null ? onOpenTerminal : undefined}>
         <Composer
           key={paneId}
           paneId={paneId}
@@ -1148,6 +1149,7 @@ export function PaneTerminal({
           onUploadImage={uploadImage}
           secretUp={secretUp}
         />
+        </PaneTerminalContext>
       )}
       {/* In the terminal lens the input line and the masked input float over the grid's last rows
           from a slot that keeps one row's height in flow: a line that grows while it is typed, a

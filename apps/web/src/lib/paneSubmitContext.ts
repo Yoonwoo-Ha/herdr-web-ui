@@ -8,6 +8,8 @@ export const PaneCachedContext = createContext(false);
 export const PaneWatchedContext = createContext(false);
 /** false for a split tab's pane a phone keeps hidden behind the one it shows: it must not size the shared pty */
 export const PaneShownContext = createContext(true);
+/** Switch this pane to its terminal without submitting a command. */
+export const PaneTerminalContext = createContext<(() => void) | undefined>(undefined);
 /** true in the split half that is not active while both halves draw one tab: the active half sizes the
  *  pty, and this half draws its screen at that grid instead of taking it (lib/split.ts) */
 export const PaneFollowContext = createContext(false);

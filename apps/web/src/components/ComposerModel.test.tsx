@@ -7,7 +7,7 @@ import * as api from "../lib/api.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { beginSessionMove, observePaneSessions, paneSessionEvents } from "../lib/liveSessions.ts";
 import { MachineContext } from "../lib/machineContext.tsx";
-import { PaneShownContext } from "../lib/paneSubmitContext.ts";
+import { PaneShownContext, PaneTerminalContext } from "../lib/paneSubmitContext.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { ModelSwitch } from "./ComposerModel.tsx";
 import { CHANGE_DEADLINE_MS, usePaneModel } from "../lib/usePaneModel.ts";
@@ -29,6 +29,7 @@ describe("the composer's model switch", () => {
   /** a change is answered once this settles */
   let holds: Promise<void> | null;
   let changes: number;
+  let postAttempts: number;
   let posted: unknown[];
   /** a read fails without saying anything of the pane */
   let breaks: boolean;
@@ -59,6 +60,7 @@ describe("the composer's model switch", () => {
     holds = null;
     readHolds = null;
     changes = 0;
+    postAttempts = 0;
     posted = [];
     breaks = false;
     reads = 0;
@@ -73,6 +75,7 @@ describe("the composer's model switch", () => {
         if (readHolds !== null) return Response.json(asked);
         return breaks ? Response.json({ error: { code: "internal", message: "the server could not ask the agent" } }, { status: 500 }) : Response.json(agent);
       }
+      postAttempts += 1;
       if (!takesChange) return Response.json({ error: noControl }, { status: 404 });
       changes += 1;
       await holds;
@@ -609,6 +612,22 @@ describe("the composer's model switch", () => {
     await until(() => menu() !== null);
     expect([all(".composer-model-note")[0]?.textContent, all(".menu-item").length, pill().classList.contains("is-failed")])
       .toEqual(["omp lists its models only by refreshing its sign-in: pick one in its terminal with /model", 0, false]);
+  });
+
+  it("opens the same terminal on request without sending a model change", async () => {
+    takesChange = false;
+    noControl = { code: "model_in_terminal", message: "pick one in its terminal with /model" };
+    let opened = 0;
+    await page.render(<SettingsProvider><PaneTerminalContext value={() => { opened++; }}>
+      <Pill kind="claude" status="idle" />
+    </PaneTerminalContext></SettingsProvider>);
+    await until(() => switches() === 1);
+    await press(pill());
+    await until(() => menu() !== null);
+    expect(menu()?.textContent).toContain("Enter /model");
+    expect(opened).toBe(0);
+    await press(all(".composer-model-terminal")[0]);
+    expect([opened, postAttempts, menu()]).toEqual([1, 0, null]);
   });
 
   it("reads again as a panel that sent the pick to the agent's terminal opens, and lists what the agent lists by then", async () => {
