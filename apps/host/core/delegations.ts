@@ -33,6 +33,13 @@ export interface DelegationPin {
 /** How the send ended: typing started (`sent`), nothing was or will be typed (`refused`), or the PC cannot tell. */
 export type SendResult = { readonly sent: true } | { readonly refused: { readonly code: string; readonly message: string } } | { readonly unknown: true };
 
+/**
+ * How a task's turn ended, as far as this PC saw it: `finished` (the turn is over), `lost` (it ran, and its end was not
+ * seen), or `undelivered` (nothing proved it running, so its delivery itself is not certain). The host's own reading: a
+ * Delegation does not carry it.
+ */
+export type DelegationEnding = "finished" | "lost" | "undelivered";
+
 export interface Sending {
   /** stop the send where it is: a write not yet made is never made (the send then ends refused) */
   abort(): void;
@@ -84,6 +91,12 @@ interface Entry {
   readonly sent: Promise<void>;
   /** typed with no turn the agent names (Claude, Pi, Agy): the task follows the target's own status instead */
   untracked?: boolean;
+  /** the target went from rest to work since the task was made: its turn may end before its delivery is confirmed */
+  worked?: boolean;
+  /** the target rests while work its turn started still runs: that turn goes on by itself */
+  background?: boolean;
+  /** how a task that is `done` or `unknown` ended */
+  ending?: DelegationEnding;
   /** the cancel on its way: a second cancel answers what this one does */
   cancelling?: Promise<Delegation> | undefined;
 }
@@ -134,6 +147,12 @@ export class DelegationBook {
     const entry = this.entries.get(id);
     return entry && this.shown(entry);
   }
+
+  /** How a listed task that is `done` or `unknown` ended. */
+  ending(id: string): DelegationEnding | undefined { return this.entries.get(id)?.ending; }
+
+  /** Whether the pane asks its person something now: a task handed to it would be refused. */
+  asks(paneId: string): boolean { return this.ports.waiting(paneId); }
 
   /** Whether any task is not over: none, and the routes and the hooks have nothing to look at. */
   open(): boolean {
@@ -263,6 +282,11 @@ export class DelegationBook {
       // typed with no turn named: the task stays open, following the target's status (observe), which may run it already
       own.untracked = true;
       if (isAgentBusy(own.status)) this.update(own, { state: "working" });
+      // a short turn is over before its delivery is confirmed (Agy's waits for its ledger)
+      else if (own.worked) {
+        this.update(own, { state: "working" });
+        this.rested(own);
+      }
       return;
     }
     this.update(own, { state: RECEIPT_STATE[receipt.state], ...(receipt.turn_id === undefined ? {} : { turn_id: receipt.turn_id }) });
@@ -291,11 +315,23 @@ export class DelegationBook {
     for (const entry of this.entries.values()) {
       const { delegation } = entry;
       if (delegation.to !== message.pane_id || DELEGATION_ENDED.has(delegation.state)) continue;
+      if (isAgentBusy(status) && isAgentAtRest(entry.status)) entry.worked = true;
       entry.status = status;
+      entry.background = message.background_wait === true;
       if (entry.untracked && isAgentBusy(status) && delegation.state === "accepted") this.update(entry, { state: "working" });
-      else if (entry.untracked && isAgentAtRest(status) && delegation.state === "working") this.update(entry, { state: "unknown" });
+      else if (this.rested(entry)) continue;
       else if (this.waitingNow(entry) !== entry.waiting) this.update(entry, {});
     }
+  }
+
+  /**
+   * Ends a running task whose agent names no turn once its target rests. That turn is over, and nothing says how: it
+   * stays `unknown`, `finished` only as its ending. A rest on the turn's own background work ends nothing.
+   */
+  private rested(entry: Entry): boolean {
+    if (!entry.untracked || entry.background || entry.delegation.state !== "working" || !isAgentAtRest(entry.status)) return false;
+    this.update(entry, { state: "unknown" }, false, "finished");
+    return true;
   }
 
   /**
@@ -353,10 +389,14 @@ export class DelegationBook {
   }
 
   /** `over`: the change may carry the end over a refusal its receipt told first (sendEnded) */
-  private update(entry: Entry, change: Partial<Pick<Delegation, "state" | "turn_id" | "taken_back" | "refused">>, over = false): void {
+  private update(entry: Entry, change: Partial<Pick<Delegation, "state" | "turn_id" | "taken_back" | "refused">>, over = false, ending?: DelegationEnding): void {
     const ended = DELEGATION_ENDED.has(entry.delegation.state) && !(over && entry.delegation.state === "failed");
     // a task's end is told once: a later receipt of its send changes nothing, as a later report changes no receipt
     const { state, ...rest } = change;
+    if (!ended && (state === "done" || state === "unknown")) {
+      const ran = entry.delegation.state === "working" || entry.delegation.turn_id !== undefined || entry.worked;
+      entry.ending = ending ?? (state === "done" ? "finished" : ran ? "lost" : "undelivered");
+    }
     // later than every change before, of any task: a reader waiting past what it saw (`since`) never misses one
     entry.delegation = { ...entry.delegation, ...rest, ...(state !== undefined && !ended ? { state } : {}), updated_at: this.tick() };
     entry.waiting = this.waitingNow(entry);

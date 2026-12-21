@@ -327,6 +327,70 @@ describe("delegation book", () => {
     expect(book.get(delegation.id)?.state).toBe("unknown");
   });
 
+  it("says how a task ended unknown: its turn over, its turn lost sight of, or its delivery never confirmed", async () => {
+    const { book, make, deliver, status, end } = harness();
+    const finished = make("claude-a", "claude-b", "k1").delegation;
+    await deliver(finished.id, "claude-b");
+    status("claude-b", "working");
+    expect(book.ending(finished.id)).toBeUndefined();
+    status("claude-b", "idle");
+    expect([book.get(finished.id)?.state, book.ending(finished.id)]).toEqual(["unknown", "finished"]);
+    const lost = make("claude-a", "claude-c", "k2").delegation;
+    await deliver(lost.id, "claude-c");
+    status("claude-c", "working");
+    book.paneGone("claude-c");
+    expect([book.get(lost.id)?.state, book.ending(lost.id)]).toEqual(["unknown", "lost"]);
+    const unsent = make("claude-a", "claude-d", "k3").delegation;
+    await end(unsent.id, { unknown: true });
+    expect([book.get(unsent.id)?.state, book.ending(unsent.id)]).toEqual(["unknown", "undelivered"]);
+  });
+
+  it("calls a task lost, not undelivered, once its worker went from rest to work, though no receipt said so yet", async () => {
+    for (const [typed, last] of [[true, "gone"], [false, "gone"], [true, "deadline"], [false, "unsure"]] as const) {
+      const { book, make, status, end, advance } = harness();
+      const { id } = make("claude-a", "claude-c", "k1").delegation;
+      if (typed) await end(id, { sent: true });
+      status("claude-c", "working");
+      if (last === "gone") book.paneGone("claude-c");
+      else if (last === "unsure") await end(id, { unknown: true });
+      else {
+        status("claude-c", "idle");
+        advance(DELEGATION_IDLE_MS + 100);
+      }
+      expect([book.get(id)?.state, book.ending(id)]).toEqual(["unknown", "lost"]);
+    }
+    // an agent whose status was unknown may have been at work before: that shows no start of this task
+    const { book, make, status } = harness();
+    const { id } = make("claude-a", "claude-c", "k1", "claude", "unknown").delegation;
+    status("claude-c", "working");
+    book.paneGone("claude-c");
+    expect(book.ending(id)).toBe("undelivered");
+  });
+
+  it("keeps a turn that rests on its own background work running until that work ends", async () => {
+    const { book, make, deliver, status } = harness();
+    const { delegation } = make("claude-a", "claude-c", "k1");
+    await deliver(delegation.id, "claude-c");
+    status("claude-c", "working");
+    book.observe({ type: "pane-status", pane_id: "claude-c", agent_status: "idle", background_wait: true });
+    expect(book.get(delegation.id)?.state).toBe("working");
+    status("claude-c", "idle");
+    expect([book.get(delegation.id)?.state, book.ending(delegation.id)]).toEqual(["unknown", "finished"]);
+  });
+
+  it("sees a turn that ended before its delivery was confirmed, but not one that ran before the task was made", async () => {
+    const { book, make, deliver, status } = harness();
+    const quick = make("claude-a", "agy-b", "k1", "agy").delegation;
+    status("agy-b", "working");
+    status("agy-b", "done");
+    await deliver(quick.id, "agy-b");
+    expect([book.get(quick.id)?.state, book.ending(quick.id)]).toEqual(["unknown", "finished"]);
+    const queued = make("claude-a", "agy-c", "k2", "agy", "working").delegation;
+    status("agy-c", "done");
+    await deliver(queued.id, "agy-c");
+    expect(book.get(queued.id)?.state).toBe("accepted");
+  });
+
   it("gives a lone task whose receipts came during its send a deadline that ends it for real", async () => {
     for (const kind of ["claude", "codex"] as const) {
       const { book, make, sends, advance, timers, runs } = harness();

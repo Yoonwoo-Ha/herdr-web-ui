@@ -67,9 +67,12 @@ ovis sdk call tasks.cancel --input '{"id":"TASK_ID","by":"YOUR_PANE"}'
   A wait may time out with work still running. Wait again on that ID. Never repeat the prompt through another channel.
 - For `needs_terminal`, `unknown`, or `waiting`, offer the person the worker's Terminal. Do not act on a guessed
   conversation or resolve an approval yourself. A cancelled task can leave the worker running.
-- `task_folder_trust` means Antigravity requested folder trust before receiving the task. Leave the decision
-  to the person. If they choose to use that tab after approval, check its target again and use `tasks.assign`
-  with a new key. Never replay a task whose delivery is uncertain.
+- `opening` with `waiting` means the new tab asks its person something before the task was sent, for example
+  `task_folder_trust` in Antigravity. Leave the decision to the person. After they answer, the same task sends
+  itself once. Follow its ID, pause between reads, and never assign or start it again while it waits. If the wait
+  ends in `needs_terminal`, nothing was sent: check that tab's target again and use `tasks.assign` with a new key.
+- `task_report_missing` means the turn ended with no report: read the worker's conversation. Never replay a task
+  whose delivery is uncertain (`task_delivery_unknown`).
 - As the worker, report once before finishing. Use the assigned task ID and your own pane as `by`.
   Choose `completed`, `failed` or `blocked`. Include checks and results. Leave secrets out of the summary.
   Artifacts are optional paths relative to the checkout. Read `ovis sdk guide agents` to include file data.

@@ -8,10 +8,14 @@ import { createOvisClient } from "../../../packages/sdk/index.ts";
 import { invokeSurface } from "../../../packages/sdk/surface.ts";
 import * as herdr from "../herdr/client.ts";
 import * as claude from "../agents/claude/claude-selection.ts";
+import * as codex from "../agents/codex/codex-processes.ts";
 import * as agy from "../panes/agy-selection.ts";
+import * as starts from "../platform/process-start.ts";
 import { NativeTasks } from "../core/native-tasks.ts";
-import { DelegationBook } from "../core/delegations.ts";
-import { nativeTaskRoutes } from "./native-task-routes.ts";
+import { DelegationBook, type SendResult } from "../core/delegations.ts";
+import * as served from "../runtime/capabilities.ts";
+import { HERDR_CORE } from "../runtime/capabilities.ts";
+import { agentInFront, nativeTaskRoutes } from "./native-task-routes.ts";
 
 afterEach(() => mock.restore());
 
@@ -25,8 +29,17 @@ const harnesses = ["claude", "codex", "agy"] as const;
 type Harness = typeof harnesses[number];
 function host(dir?: string, caller: Harness = "codex", worker: Harness = "codex") {
   const nativeTasks = new NativeTasks(dir);
+  /** each task's whole handoff: once it settled, the host does nothing more to send that task */
+  const handoffs = new Map<string, Promise<void>>();
+  const start = nativeTasks.start.bind(nativeTasks);
+  spyOn(nativeTasks, "start").mockImplementation((owner, request, run) => start(owner, request, id => {
+    const handoff = run(id);
+    handoffs.set(id, handoff.catch(() => {}));
+    return handoff;
+  }));
   const state = { drive: true, readOnly: false, agentStarted: true, replaceWorker: false, session: "first", runtime: "r1", creates: 0, launches: 0, bridge: false,
-    workspace: "w", status: "idle", background: false, failed: false, waiting: false, owner: true, cwd: process.cwd() };
+    /** the process in front of B: its pid, its start, a bound on when it began, and whether the runtime lists it now */
+    pid: 456, start: 1 as number | null, begun: null as number | null, processes: "listed" as "listed" | "shell" | "empty" | "fails", roster: true, sendResult: { sent: true } as SendResult, workspace: "w", status: "idle", background: false, failed: false, waiting: false, owner: true, cwd: process.cwd(), endGrant: () => {} };
   const orders: string[] = [];
   const agents = { launch: async (pane: string, launch: { kind: string }) => {
     expect([pane, launch.kind]).toEqual(["B", worker]);
@@ -49,10 +62,10 @@ function host(dir?: string, caller: Harness = "codex", worker: Harness = "codex"
     waiting: () => state.waiting,
     send(order) {
       orders.push(order.text);
-      return { abort() {}, done: Promise.resolve({ sent: true }), scope: "scope" };
+      return { abort() {}, done: Promise.resolve(state.sendResult), scope: "scope" };
     },
     publish: frame => {
-      nativeTasks.observe(frame.delegations);
+      nativeTasks.observe(frame.delegations, id => delegations.ending(id));
       if (frame.delegations.some(item => item.state === "accepted")) accepted.resolve();
       if (frame.delegations.some(item => item.id === "delegation-2" && item.state === "accepted")) acceptedAgain.resolve();
     },
@@ -63,9 +76,18 @@ function host(dir?: string, caller: Harness = "codex", worker: Harness = "codex"
   } }));
   spyOn(claude, "claudeSelectionCurrent").mockReturnValue(true);
   spyOn(agy, "agySelection").mockImplementation(async () => state.session);
-  spyOn(herdr, "paneProcessInfo").mockImplementation(async id => ({ pane_id: id, shell_pid: 123,
-    foreground_processes: [{ pid: 456, name: worker, argv: [worker] }] }) as never);
-  const passiveSnapshot = async () => ({ herdr_lifetime: state.runtime, workspaces: [{ workspace_id: "w" }], tabs: [], agents: [], panes: ["A", "B"].map(id => ({
+  spyOn(herdr, "paneProcessInfo").mockImplementation(async id => {
+    if (state.processes === "fails") throw new Error("no answer");
+    return { pane_id: id, shell_pid: 123, foreground_processes: state.processes === "empty" ? []
+      : state.processes === "shell" ? [{ pid: 123, name: "bash", argv: ["bash"] }] : [{ pid: state.pid, name: worker, argv: [worker] }] } as never;
+  });
+  spyOn(starts, "processStartIdentity").mockImplementation(() => state.start);
+  spyOn(starts, "processStartUpperBound").mockImplementation(() => state.begun);
+  const passiveSnapshot = async () => {
+    if (!state.roster) throw new Error("no answer");
+    return roster();
+  };
+  const roster = () => ({ herdr_lifetime: state.runtime, workspaces: [{ workspace_id: "w" }, { workspace_id: "other" }], tabs: [], agents: [], panes: ["A", "B"].map(id => ({
     pane_id: id, cwd: state.cwd, terminal_id: id === "B" && state.replaceWorker ? "other" : "terminal-" + id, workspace_id: id === "B" ? state.workspace : "w",
     tab_id: "tab-" + id, agent: id === "A" ? caller : worker, agent_status: id === "B" ? state.status : "idle",
     ...(id === "B" && state.background ? { background_wait: true } : {}),
@@ -80,14 +102,14 @@ function host(dir?: string, caller: Harness = "codex", worker: Harness = "codex"
       const request = new Request(url, init);
       const response = await nativeTaskRoutes({
         request, url, pathname: url.pathname, loginOwner: "token", readOnly: state.readOnly, bridgeAuthorized: state.bridge,
-        permissions: { owner: state.owner, terminalGrant: () => ({ deviceId: "own", readOnly: state.readOnly }) },
+        permissions: { owner: state.owner, streamLifetime: () => (close: () => void) => { state.endGrant = close; return () => {}; }, terminalGrant: () => ({ deviceId: "own", readOnly: state.readOnly }) },
         ctx: { services: { core, options: {}, devices: { canDrive: () => state.drive } }, peer: { kind: "direct" }, timeout() {} },
       } as never);
       if (!(response instanceof Response)) throw new Error("no handler");
       return response;
     },
   } });
-  return { client, state, orders, created, delegations, nativeTasks, accepted: accepted.promise, acceptedAgain: acceptedAgain.promise };
+  return { client, state, orders, created, delegations, nativeTasks, handedOff: (id: string) => handoffs.get(id), accepted: accepted.promise, acceptedAgain: acceptedAgain.promise };
 }
 
 describe("native task lifecycle", () => {
@@ -116,7 +138,7 @@ describe("native task lifecycle", () => {
   it("never sends to a busy, blocked, unverified, moved or replaced worker and never starts a replacement", async () => {
     for (const change of [{ status: "working" }, { status: "blocked" }, { status: "unknown" }, { status: "paused" },
       { status: "done", background: true }, { status: "idle", failed: true }, { waiting: true }, { session: "" },
-      { session: "second" }, { workspace: "other" }, { runtime: "r2" }, { replaceWorker: true }]) {
+      { session: "second" }, { runtime: "r2" }, { replaceWorker: true }]) {
       const { client, state, orders } = host(undefined, "codex", "agy");
       Object.assign(state, change);
       const task = await client.tasks.assign(assignment);
@@ -158,25 +180,361 @@ describe("native task lifecycle", () => {
     expect([state.creates, state.launches, orders.length]).toEqual([0, 0, 2]);
   });
 
-  it("names a folder trust gate and reuses that pane only after the person approves and selects it", async () => {
-    const { client, state, orders, created, accepted } = host(undefined, "codex", "agy");
-    const time = Date.now();
-    const clock = spyOn(Date, "now").mockReturnValue(time);
-    const selection = spyOn(agy, "agySelection").mockImplementation(async () => {
-      clock.mockReturnValue(time + 10_001);
-      return null;
+  /** The host's pause between two looks at a new tab lasts until `look` ends it; `paused` waits for the host to be in one. */
+  function stepLooks() {
+    let pauses = Promise.withResolvers<() => void>();
+    spyOn(Bun, "sleep").mockImplementation(() => {
+      const pause = Promise.withResolvers<void>();
+      pauses.resolve(pause.resolve);
+      return pause.promise;
     });
-    spyOn(herdr, "paneRead").mockResolvedValue({ text: readFileSync(join(import.meta.dir, "../fixtures/agy-1.5.20-trust.txt"), "utf8") } as never);
-    created.resolve();
-    const open = await client.tasks.start({ ...input, agent: "agy" });
-    expect(await client.tasks.wait(open.id, { waitMs: 1000 })).toMatchObject({
-      state: "needs_terminal", to: "B", reason: "task_folder_trust",
-    });
+    const paused = async () => { await pauses.promise; };
+    const look = async () => {
+      const resume = await pauses.promise;
+      pauses = Promise.withResolvers();
+      resume();
+    };
+    return { look, paused };
+  }
+  /** An Agy that stops at its folder trust prompt, until `answer` names the conversation the person let it open. */
+  async function atTrust(dir?: string, before?: (h: ReturnType<typeof host>) => void) {
+    const h = host(dir, "codex", "agy");
+    before?.(h);
+    let selected: string | null = null;
+    spyOn(agy, "agySelection").mockImplementation(async () => selected);
+    const screen = { text: readFileSync(join(import.meta.dir, "../fixtures/agy-1.5.20-trust.txt"), "utf8") };
+    spyOn(herdr, "paneRead").mockImplementation(async () => screen as never);
+    h.state.status = "blocked";
+    const { look, paused } = stepLooks();
+    h.created.resolve();
+    const request = { ...input, agent: "agy" } as const;
+    const task = await h.client.tasks.start(request);
+    const held = await h.client.tasks.wait(task.id, { waitMs: 3000 });
+    await paused();
+    /** the person answers in the terminal, and a conversation is there */
+    const answered = () => {
+      screen.text = "";
+      h.state.status = "idle";
+      selected = "first";
+    };
+    /** the host looks once more, and either waits again or ends its handoff */
+    const looked = async () => {
+      await look();
+      await Promise.race([paused(), h.handedOff(task.id)]);
+      return h.client.tasks.read(task.id);
+    };
+    const answer = async () => {
+      answered();
+      await look();
+      await h.handedOff(task.id);
+    };
+    return { ...h, task, held, request, look, paused, answer, answered, looked };
+  }
+
+  it("tells its caller about a folder trust prompt at once, and sends the same task once after the person answers it", async () => {
+    const { client, state, orders, task, held, request, answer, accepted } = await atTrust();
+    expect(held).toMatchObject({ state: "opening", waiting: true, reason: "task_folder_trust", to: "B" });
     expect(orders).toEqual([]);
-    selection.mockResolvedValue("first");
-    await client.tasks.assign({ ...assignment, key: "after-trust" });
+    await answer();
     await accepted;
+    const sent = await client.tasks.read(task.id);
+    expect(sent).toMatchObject({ id: task.id, state: "accepted", waiting: false });
+    expect(sent.reason).toBeUndefined();
+    expect(await client.tasks.start(request)).toMatchObject({ id: task.id });
     expect([state.creates, state.launches, orders.length]).toEqual([1, 1, 1]);
+    expect(await client.tasks.report(task.id, { by: "B", outcome: "completed", summary: "ok" })).toMatchObject({ report: { summary: "ok" } });
+  });
+
+  it("sends nothing after the prompt when the task was cancelled or the tab is no longer the one it opened", async () => {
+    const changes = { cancelled: {}, runtime: { runtime: "r2" }, terminal: { replaceWorker: true }, workspace: { workspace: "other" },
+      process: { pid: 789 }, reusedPid: { start: 2 }, access: { drive: false }, grant: {} };
+    for (const [name, change] of Object.entries(changes)) {
+      const { client, state, orders, task, answer } = await atTrust();
+      if (name === "cancelled") expect(await client.tasks.cancel(task.id, { by: "A" })).toMatchObject({ state: "cancelled", waiting: false });
+      Object.assign(state, change);
+      if (name === "grant") state.endGrant();
+      await answer();
+      state.drive = true;
+      expect(await client.tasks.read(task.id)).toMatchObject(name === "cancelled" ? { state: "cancelled" }
+        : { state: "needs_terminal", waiting: false, reason: name === "access" || name === "grant" ? "task_access" : "task_target_unconfirmed" });
+      expect(orders).toEqual([]);
+      mock.restore();
+    }
+  });
+
+  it("knows the agent's process before it tells anyone to answer it, so one that quits at once is not waited for", async () => {
+    const { client, state, orders, task, answer } = await atTrust(undefined, h => {
+      const opening = h.nativeTasks.opening.bind(h.nativeTasks);
+      spyOn(h.nativeTasks, "opening").mockImplementation((id, patch) => {
+        const moved = opening(id, patch);
+        if (patch.waiting) h.state.pid = 789;
+        return moved;
+      });
+    });
+    expect(state.pid).toBe(789);
+    await answer();
+    expect(await client.tasks.read(task.id)).toMatchObject({ state: "needs_terminal", reason: "task_target_unconfirmed" });
+    expect(orders).toEqual([]);
+  });
+
+  it("sends nothing while it cannot read which process is in front, and waits on for the one it was told about", async () => {
+    for (const processes of ["fails", "empty"] as const) for (const then of ["same", "replaced", "never read"] as const) {
+      const { state, orders, answered, looked } = await atTrust();
+      const waits = { state: "opening", waiting: true, reason: "task_folder_trust" };
+      // the first agent was quit, and another one with a conversation of its own is there: no read tells them apart
+      state.processes = processes;
+      answered();
+      expect(await looked()).toMatchObject(waits);
+      expect(await looked()).toMatchObject(waits);
+      expect(orders).toEqual([]);
+      if (then === "never read") spyOn(Date, "now").mockReturnValue(Date.now() + 31 * 60_000);
+      else state.processes = "listed";
+      if (then === "replaced") state.pid = 789;
+      const last = await looked();
+      if (then === "same") expect(last).toMatchObject({ state: "accepted", waiting: false });
+      else expect(last).toMatchObject({ state: "needs_terminal", waiting: false, reason: then === "replaced" ? "task_target_unconfirmed" : "task_folder_trust" });
+      expect(orders).toHaveLength(then === "same" ? 1 : 0);
+      mock.restore();
+    }
+  });
+
+  it("sends to a process it could not read when the wait began only once that one is shown to be older than the wait", async () => {
+    for (const begun of ["before", "after", "unknown"] as const) {
+      const { state, orders, held, answered, looked } = await atTrust(undefined, h => { h.state.processes = "empty"; });
+      expect(held).toMatchObject({ waiting: true, reason: "task_folder_trust" });
+      answered();
+      expect(await looked()).toMatchObject({ state: "opening", waiting: true });
+      state.processes = "listed";
+      state.begun = begun === "unknown" ? null : begun === "before" ? held.updatedAt - 1000 : Date.now() + 1000;
+      const read = await looked();
+      if (begun === "before") expect(read).toMatchObject({ state: "accepted", waiting: false });
+      else {
+        expect(read).toMatchObject({ state: "opening", waiting: true });
+        spyOn(Date, "now").mockReturnValue(Date.now() + 31 * 60_000);
+        expect(await looked()).toMatchObject({ state: "needs_terminal", reason: "task_folder_trust" });
+      }
+      expect(orders).toHaveLength(begun === "before" ? 1 : 0);
+      mock.restore();
+    }
+  });
+
+  it("sends nothing to a process whose start it cannot read, since a later one can have the same pid", async () => {
+    for (const [atWait, later] of [[null, null], [null, 1], [1, null]] as const) {
+      const { state, orders, answered, looked } = await atTrust(undefined, h => { h.state.start = atWait; });
+      state.start = later;
+      answered();
+      expect(await looked()).toMatchObject({ state: "opening", waiting: true, reason: "task_folder_trust" });
+      expect(orders).toEqual([]);
+      if (atWait !== null) {
+        // the read works again, and it is the process the wait began on
+        state.start = atWait;
+        expect(await looked()).toMatchObject({ state: "accepted", waiting: false });
+      } else {
+        spyOn(Date, "now").mockReturnValue(Date.now() + 31 * 60_000);
+        expect(await looked()).toMatchObject({ state: "needs_terminal", waiting: false, reason: "task_folder_trust" });
+      }
+      expect(orders).toHaveLength(atWait === null ? 0 : 1);
+      mock.restore();
+    }
+  });
+
+  it("ends the wait at once when the agent had already left the tab as the wait began", async () => {
+    const { orders, looked } = await atTrust(undefined, h => { h.state.processes = "shell"; });
+    expect(await looked()).toMatchObject({ state: "needs_terminal", waiting: false, reason: "task_target_unconfirmed" });
+    expect(orders).toEqual([]);
+  });
+
+  it("keeps the trust prompt as its reason while a read of the tab fails", async () => {
+    const { client, state, orders, task, looked } = await atTrust();
+    const now = Date.now();
+    spyOn(Date, "now").mockReturnValue(now + 60_000);
+    const screen = spyOn(herdr, "paneRead").mockRejectedValueOnce(new Error("no answer"));
+    expect(await looked()).toMatchObject({ state: "opening", waiting: true, reason: "task_folder_trust" });
+    state.roster = false;
+    await looked();
+    state.roster = true;
+    expect(await client.tasks.read(task.id)).toMatchObject({ state: "opening", waiting: true, reason: "task_folder_trust" });
+    // a screen that is read and shows no trust prompt says so
+    screen.mockResolvedValue({ text: "Sign in to continue" } as never);
+    expect(await looked()).toMatchObject({ state: "opening", waiting: true, reason: "task_target_unconfirmed" });
+    expect(orders).toEqual([]);
+  });
+
+  it("reads the agent's process where the runtime names none, or only the pane's shell", async () => {
+    const info = (...foreground_processes: unknown[]) =>
+      spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: "B", shell_pid: 10, foreground_processes } as never);
+    // herdr-core on Linux, with a Codex that keeps other programs from reading it
+    info();
+    const found = spyOn(codex, "codexProcessesOf").mockResolvedValue({ list: [{ pid: 456 }], key: "456" });
+    expect(await agentInFront("B", "codex", undefined, "linux")).toMatchObject({ pid: 456 });
+    expect(await agentInFront("B", "agy", undefined, "linux")).toBeUndefined();
+    found.mockResolvedValue({ list: [], key: "" });
+    expect(await agentInFront("B", "codex", undefined, "linux")).toBeUndefined();
+    // herdr on Windows: the agent is below the shell, and a table that cannot be read says nothing
+    const shell = { pid: 10, name: "powershell.exe", argv: ["powershell.exe"] };
+    info(shell);
+    const row = (pid: number, parent: number, commandLine: string) => ({ pid, parent, path: null, commandLine });
+    const table = [row(10, 1, "powershell.exe"), row(456, 10, "agy.exe"), row(789, 1, "agy.exe")];
+    expect(await agentInFront("B", "agy", undefined, "win32", async () => table)).toMatchObject({ pid: 456 });
+    expect(await agentInFront("B", "agy", 456, "win32", async () => table.slice(0, 1))).toBeNull();
+    for (const unread of [async () => [], async () => { throw new Error("no table"); }]) {
+      expect(await agentInFront("B", "agy", 456, "win32", unread)).toBeUndefined();
+    }
+    expect(await agentInFront("B", "agy", undefined, "linux")).toBeNull();
+  });
+
+  it("waits on for the first status an answered agent reports on herdr-core, however long that takes within the wait", async () => {
+    const { state, orders, answered, looked } = await atTrust(undefined, () => { spyOn(served, "capabilities").mockReturnValue(HERDR_CORE); });
+    answered();
+    state.status = "unknown";
+    expect(await looked()).toMatchObject({ state: "opening", waiting: true });
+    spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+    expect(await looked()).toMatchObject({ state: "opening", waiting: true });
+    expect(orders).toEqual([]);
+    state.status = "idle";
+    expect(await looked()).toMatchObject({ state: "accepted", waiting: false });
+    expect(orders).toHaveLength(1);
+  });
+
+  it("holds the tab for its waiting task, and leaves it to a task another caller handed it meanwhile", async () => {
+    const { client, state, orders, task, answer, delegations } = await atTrust();
+    const other = await client.tasks.assign({ ...assignment, key: "other" });
+    expect(await client.tasks.wait(other.id, { waitMs: 1000 })).toMatchObject({ state: "needs_terminal" });
+    delegations.delegate({ pane: "C", terminal: "terminal-C" }, "B", "Someone else's", "k", null, { from: null, to: "agy" },
+      { binding: "b", terminal: "terminal-B", agent: "agy", pid: state.pid });
+    await answer();
+    expect(await client.tasks.read(task.id)).toMatchObject({ state: "needs_terminal", reason: "task_worker_busy" });
+    expect(orders).toEqual(["Someone else's"]);
+  });
+
+  it("ends a task no one answered for within its bound, and one a host restart interrupted", () => withTempDir("task-trust-", async dir => {
+    const { client, orders, task, look, paused, handedOff, nativeTasks } = await atTrust(dir);
+    const restored = new NativeTasks(dir);
+    expect(restored.get(task.id)).toMatchObject({ state: "unknown", waiting: false, reason: "host_restarted" });
+    restored.stop();
+    const now = Date.now();
+    const clock = spyOn(Date, "now").mockReturnValue(now + 29 * 60_000);
+    await look();
+    await paused();
+    expect(await client.tasks.read(task.id)).toMatchObject({ state: "opening", waiting: true });
+    clock.mockReturnValue(now + 31 * 60_000);
+    await look();
+    await handedOff(task.id);
+    expect(await client.tasks.read(task.id)).toMatchObject({ state: "needs_terminal", waiting: false, reason: "task_folder_trust" });
+    expect(orders).toEqual([]);
+    nativeTasks.stop();
+  }));
+
+  it("goes on by itself after any other question that kept a new worker's conversation unconfirmed", async () => {
+    const { client, state, orders, created, accepted } = host(undefined, "codex", "agy");
+    const selection = spyOn(agy, "agySelection").mockResolvedValue(null);
+    spyOn(herdr, "paneRead").mockResolvedValue({ text: "Sign in to continue" } as never);
+    state.status = "blocked";
+    const { look, paused } = stepLooks();
+    created.resolve();
+    const task = await client.tasks.start({ ...input, agent: "agy" });
+    expect(await client.tasks.wait(task.id, { waitMs: 3000 })).toMatchObject({ state: "opening", waiting: true, reason: "task_target_unconfirmed" });
+    // the conversation is there, and the agent still asks: nothing is typed into its question
+    selection.mockResolvedValue("first");
+    await look();
+    await paused();
+    expect(orders).toEqual([]);
+    state.status = "idle";
+    await look();
+    await accepted;
+    expect(orders).toHaveLength(1);
+    expect(await client.tasks.read(task.id)).toMatchObject({ state: "accepted", waiting: false });
+  });
+
+  it("hands a task to an agent that rests as unknown on herdr without a wait", async () => {
+    const { client, state, orders, created, handedOff } = host();
+    state.status = "unknown";
+    created.resolve();
+    const task = await client.tasks.start(input);
+    await handedOff(task.id);
+    expect(orders).toHaveLength(1);
+  });
+
+  it("lets a confirmed agent on herdr-core report its first status before it hands the task over, for a bounded time", async () => {
+    for (const tells of [true, false]) {
+      spyOn(served, "capabilities").mockReturnValue(HERDR_CORE);
+      const { client, state, orders, created, handedOff } = host(undefined, "codex", "agy");
+      // herdr-core knows no status until the agent reports its first one, and the send path types nothing into such an agent
+      state.status = "unknown";
+      const { look, paused } = stepLooks();
+      created.resolve();
+      const task = await client.tasks.start({ ...input, agent: "agy" });
+      await look();
+      await paused();
+      expect(orders).toEqual([]);
+      const now = Date.now();
+      if (tells) state.status = "idle";
+      else spyOn(Date, "now").mockReturnValue(now + 11_000);
+      await look();
+      await handedOff(task.id);
+      expect(orders).toHaveLength(1);
+      expect(await client.tasks.read(task.id)).toMatchObject({ state: "accepted", waiting: false });
+      mock.restore();
+    }
+  });
+
+  it("tells a finished turn without a report from one still working and from an unknown delivery", async () => {
+    for (const worker of ["agy", "codex"] as const) {
+      const { client, created, accepted, delegations } = host(undefined, "codex", worker);
+      created.resolve();
+      const task = await client.tasks.start({ ...input, agent: worker });
+      await accepted;
+      const receipt = (state: "outcome_unknown" | "started" | "finished") => delegations.receipt({ type: "task-receipt", pane_id: "B",
+        request_id: "delegation", state, ...(worker === "codex" && { turn_id: "turn" }) }, "scope");
+      receipt(worker === "agy" ? "outcome_unknown" : "started");
+      delegations.observe({ type: "pane-status", pane_id: "B", agent_status: "working" });
+      const working = await client.tasks.read(task.id);
+      expect(working.state).toBe("working");
+      expect(working.reason).toBeUndefined();
+      if (worker === "codex") receipt("finished");
+      delegations.observe({ type: "pane-status", pane_id: "B", agent_status: "done" });
+      const finished = await client.tasks.wait(task.id, { waitMs: 1000 });
+      expect(finished).toMatchObject({ state: worker === "agy" ? "unknown" : "done", reason: "task_report_missing" });
+      expect(finished.report).toBeUndefined();
+      const reported = await client.tasks.report(task.id, { by: "B", outcome: "completed", summary: "late" });
+      expect(reported.report?.summary).toBe("late");
+      expect(reported.reason).toBeUndefined();
+      mock.restore();
+    }
+    const { client, state, created } = host();
+    state.sendResult = { unknown: true };
+    created.resolve();
+    const lost = await client.tasks.start(input);
+    expect(await client.tasks.wait(lost.id, { waitMs: 1000 })).toMatchObject({ state: "unknown", reason: "task_delivery_unknown" });
+  });
+
+  it("assigns to a worker in another workspace of this PC, whose own tasks may name it as their parent", async () => {
+    const { client, state, orders, accepted, nativeTasks, delegations } = host(undefined, "codex", "agy");
+    state.workspace = "other";
+    const task = await client.tasks.assign(assignment);
+    await accepted;
+    expect(await client.tasks.read(task.id)).toMatchObject({ state: "accepted", to: "B", workspaceId: "w" });
+    expect(orders).toHaveLength(1);
+    await client.tasks.report(task.id, { by: "B", outcome: "completed", summary: "ok" });
+    const child = (key: string, from: string, workspace: string) => {
+      const row = nativeTasks.start("token", { ...input, key, from }, async () => {});
+      return [nativeTasks.workspace(row.id, workspace, task.id), nativeTasks.get(row.id).reason];
+    };
+    expect(child("c1", "B", "other")).toEqual([true, undefined]);
+    expect(child("c2", "A", "w")).toEqual([true, undefined]);
+    // the parent's own two panes, each in its own workspace, and no other
+    for (const [key, from, workspace] of [["c3", "B", "w"], ["c4", "A", "other"], ["c5", "C", "other"]] as const) {
+      expect(child(key, from, workspace)).toEqual([false, "task_parent_unconfirmed"]);
+    }
+    expect(delegations.list("B")).toHaveLength(1);
+  });
+
+  it("refuses a worker that moved to another workspace while it was checked", async () => {
+    const { client, state, orders } = host(undefined, "codex", "agy");
+    spyOn(agy, "agySelection").mockImplementation(async () => { state.workspace = "other"; return "first"; });
+    const task = await client.tasks.assign(assignment);
+    expect(await client.tasks.wait(task.id, { waitMs: 1000 })).toMatchObject({ state: "needs_terminal", reason: "task_target_unconfirmed" });
+    expect(orders).toEqual([]);
   });
 
   it("requires the original selection and exact first message when Agy creates its ledger", async () => {

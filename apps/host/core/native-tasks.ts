@@ -6,11 +6,17 @@ import { taskNeedsAttention, type NativeTask, type TaskAssignRequest, type TaskR
 import { readJsonOrUndefined } from "../platform/fs-json.ts";
 import { writePrivateState } from "../platform/private-state.ts";
 import { delegatedText } from "./delegation-send.ts";
+import type { DelegationEnding } from "./delegations.ts";
 
 const RETENTION = 24 * 60 * 60_000;
 const MAX_RECORDS = 256;
 const MAX_WAITERS = 64;
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+/** Why a sent task ended with no report. None of them is a result: the caller reads the worker's conversation. */
+const UNREPORTED: Record<DelegationEnding, string> = {
+  finished: "task_report_missing", lost: "task_turn_unknown", undelivered: "task_delivery_unknown",
+};
 
 interface RecordEntry {
   task: NativeTask;
@@ -18,6 +24,8 @@ interface RecordEntry {
   readonly request: string;
   /** The recipient, never an input grant. Keep the actual selection out of persistent storage. */
   targetHash?: string;
+  /** Where the worker's pane is, when that is not the task's own workspace. */
+  workerWorkspaceId?: string;
 }
 
 export class NativeTaskError extends Error {
@@ -178,54 +186,70 @@ export class NativeTasks {
     return task;
   }
 
-  private update(row: RecordEntry, patch: Partial<NativeTask>): NativeTask {
-    row.task = { ...row.task, ...patch, updatedAt: Math.max(this.now(), row.task.updatedAt + 1) };
+  /** A reason belongs to the state it came with: each change names its own, or has none. */
+  private update(row: RecordEntry, patch: Partial<Omit<NativeTask, "reason">>, reason?: string): NativeTask {
+    const { reason: _before, ...task } = row.task;
+    row.task = { ...task, ...patch, ...(reason && { reason }), updatedAt: Math.max(this.now(), row.task.updatedAt + 1) };
     this.changed();
     return row.task;
   }
 
   isOpening(id: string): boolean { return !this.stopped && this.get(id).state === "opening"; }
 
-  /** Parent links only point backwards to an existing task in this workspace. */
-  workspace(id: string, workspaceId: string, parentId: string | undefined): boolean {
+  /** Parent links only point backwards, to a task this pane started or works on, in the workspace that pane had in it. */
+  workspace(id: string, workspaceId: string, parentId: string | undefined, workerWorkspaceId = workspaceId): boolean {
     const row = this.row(id);
     if (!this.isOpening(id)) return false;
     if (parentId) {
-      const parent = this.load().find(entry => entry.task.id === parentId)?.task;
-      if (parent?.workspaceId !== workspaceId || (parent.from !== row.task.from && parent.to !== row.task.from)) {
+      const parent = this.load().find(entry => entry.task.id === parentId);
+      const { from } = row.task;
+      const home = parent?.task.from === from ? parent.task.workspaceId
+        : parent?.task.to === from ? parent.workerWorkspaceId ?? parent.task.workspaceId : undefined;
+      if (home !== workspaceId) {
         this.opening(id, { state: "failed", reason: "task_parent_unconfirmed" });
         return false;
       }
     }
+    if (workerWorkspaceId !== workspaceId) row.workerWorkspaceId = workerWorkspaceId;
     this.update(row, { workspaceId, ...(parentId && { parentId }) });
     return true;
   }
 
-  opening(id: string, patch: Partial<Pick<NativeTask, "state" | "to" | "reason">>): boolean {
+  /** Moves a task not sent yet. What it waited for is over unless the patch names it again. */
+  opening(id: string, patch: Partial<Pick<NativeTask, "state" | "to" | "waiting" | "reason">>): boolean {
     const row = this.row(id);
     if (this.stopped || row.task.state !== "opening") return false;
-    this.update(row, patch);
+    this.update(row, { waiting: false, ...patch }, patch.reason);
     return true;
+  }
+
+  /** Whether the pane is the new tab of a task that waits for its person there: that task goes to it first. */
+  awaits(paneId: string): boolean {
+    return this.load().some(({ task }) => task.to === paneId && task.state === "opening" && !!task.waiting);
   }
 
   attach(id: string, binding: string, delegation: Delegation, message: string): void {
     const row = this.row(id);
     row.targetHash = digest(binding);
     if (row.task.agent === "agy") this.agyRequests.set(row, digest(delegatedText(message)));
-    this.update(row, { delegationId: delegation.id, state: delegation.state });
+    this.update(row, { delegationId: delegation.id, state: delegation.state, waiting: false });
     this.observe([delegation]);
   }
 
-  observe(changes: readonly Delegation[]): void {
+  /** `ending`: how a delegation that is over ended (DelegationBook.ending). */
+  observe(changes: readonly Delegation[], ending?: (id: string) => DelegationEnding | undefined): void {
     if (!this.records?.length) return;
     for (const row of this.records) {
       const task = row.task;
       if (!task.delegationId) continue;
       const d = changes.find(item => item.id === task.delegationId);
-      if (!d || (d.state === task.state && d.from === task.from && d.to === task.to && !!d.waiting === !!task.waiting
-        && d.turn_id === task.turnId && d.refused?.code === task.reason)) continue;
+      if (!d) continue;
+      const over = task.report ? undefined : ending?.(d.id);
+      const reason = d.refused?.code ?? (over && UNREPORTED[over]);
+      if ((d.state === task.state && d.from === task.from && d.to === task.to && !!d.waiting === !!task.waiting
+        && d.turn_id === task.turnId && reason === task.reason)) continue;
       this.update(row, { from: d.from, to: d.to, state: d.state, waiting: !!d.waiting,
-        ...(d.turn_id && { turnId: d.turn_id }), ...(d.refused && { reason: d.refused.code }) });
+        ...(d.turn_id && { turnId: d.turn_id }) }, reason);
     }
   }
 
@@ -265,7 +289,8 @@ export class NativeTasks {
     }
     const original = row.targetHash;
     row.targetHash = digest(binding);
-    const updated = this.update(row, { report });
+    const answered = Object.values(UNREPORTED).some(reason => reason === task.reason);
+    const updated = this.update(row, { report }, answered ? undefined : task.reason);
     try { this.save(); } catch (error) {
       row.task = task;
       if (original) row.targetHash = original;

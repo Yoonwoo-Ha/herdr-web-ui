@@ -117,7 +117,7 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
       close: (client, code, reason) => socketHandlers.close(client as Parameters<typeof socketHandlers.close>[0], code, reason),
       scopeOf: (client, paneId, requestId) => pendingFrames.tasks.keyOf(client, paneId, requestId),
     }, order),
-    publish: (frame) => { nativeTasks.observe(frame.delegations); status.broadcastAll(frame); },
+    publish: (frame) => { nativeTasks.observe(frame.delegations, (id) => delegations.ending(id)); status.broadcastAll(frame); },
     now: () => Date.now(),
     newId: () => crypto.randomUUID(),
     schedule: (at, run) => {

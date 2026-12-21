@@ -42,7 +42,7 @@ assumes you are Codex and the project has separate host and web folders.
 Give each file one final editor. If changes overlap, work in separate worktrees or run those
 steps in order. Start dependent work after verifying the prerequisite. Keep IDs for each task
 and PC. A worker authorized to delegate further can set `parentId` to its assigned Ovis task ID.
-The original caller may also group a follow-up under its own task in the same workspace.
+The original caller may also group a follow-up under its own task.
 Grouping conveys no control over the parent and does not schedule dependencies.
 
 Read `ovis sdk guide machines` to launch a visible reviewer on a named PC or run a build there.
