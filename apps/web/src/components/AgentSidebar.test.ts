@@ -293,6 +293,17 @@ describe("AgentSidebar one-line row titles", () => {
     expect(order(render([machine(rows)]))).toEqual(["w1:p1", "w1:p2"]);
   });
 
+  test("on one line, a core agent with no report stays visible outside the ready count", () => {
+    store({ "ovis:settings": JSON.stringify({ agentOrder: "waiting" }) });
+    const pc = machine([pane("t1"), pane("t2", { agent_status: "unknown" })]);
+    const html = render([{ ...pc, runtime: "herdr-core" }]);
+    expect(html).toContain("+1 ready");
+    const unknown = html.match(/<li\b[^>]*data-pane="t2"[^>]*>/)?.[0];
+    expect(unknown).toBeDefined();
+    expect(unknown).not.toMatch(/\shidden(?:=|\s|>)/);
+    expect(html.indexOf('data-pane="t2"')).toBeLessThan(html.indexOf("+1 ready"));
+  });
+
   test("on one line, Waiting first (the default) folds a resting agent under the \"+N ready\" line after the busy ones; a saved Workspaces order lists it in place", () => {
     const rows = [pane("w1:p1"), pane("w1:p2", { agent_status: "blocked" })];
     const entries = (html: string) => [...html.matchAll(/<li class="(agent-item|agent-background-label agent-resting-label)[^"]*"([^>]*)>/g)]

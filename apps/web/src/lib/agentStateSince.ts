@@ -31,9 +31,10 @@ import { sidebarAgents, type SidebarAgent } from "./sidebarAgents.ts";
 import { copilotBadge, stateSeqs } from "./sidebarOrder.ts";
 import { knownStatus } from "./status.ts";
 
-export type StampState = Exclude<AgentGroup, "done">;
+export type StampState = Exclude<AgentGroup, "done" | "unknown">;
 
-export function stampState(group: AgentGroup): StampState {
+export function stampState(group: AgentGroup): StampState | null {
+  if (group === "unknown") return null;
   return group === "done" ? "idle" : group;
 }
 
@@ -77,7 +78,7 @@ export interface SeenRow {
   owner: Pick<HerdrPane, "terminal_id" | "agent" | "agent_session">;
   /** the pane's terminal (`terminal_id`): herdr gives a pane it moves to another workspace a new ID, and leaves it this */
   terminal: string;
-  /** Unverified reports are grouped with idle rows for sorting only. */
+  /** An unverified report interrupts the previous state and has no start time. */
   state: StampState | null;
   seq: number | undefined;
   finish: number | undefined;
@@ -123,7 +124,7 @@ export function stateLooks(machines: readonly Machine[], status: (machineId: str
           pane: pane.pane_id,
           terminal: pane.terminal_id,
           owner: { terminal_id: pane.terminal_id, agent: pane.agent ?? null, agent_session: pane.agent_session ?? null },
-          state: knownStatus(shown) === "unknown" ? null : stampState(agentGroup(shown)),
+          state: stampState(agentGroup(shown)),
           seq: seqs.get(pane.pane_id),
           finish: pane.finish_id,
           done: knownStatus(pane.agent_status) === "done",
@@ -317,7 +318,7 @@ function sameRows(left: Readonly<Record<string, StateStamp>>, right: Readonly<Re
   });
 }
 
-export function stateSince(stamps: StateStamps, machineId: string, pane: string, terminal: string, state: StampState): number | null {
+export function stateSince(stamps: StateStamps, machineId: string, pane: string, terminal: string, state: StampState | null): number | null {
   const stamp = stamps[machineId]?.rows[pane];
   return stamp !== undefined && stamp.terminal === terminal && stamp.state === state ? stamp.at : null;
 }

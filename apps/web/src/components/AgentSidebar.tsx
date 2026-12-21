@@ -1,4 +1,4 @@
-import { hasOngoingWork, hasStatusMark, isAgentBusy } from "../../../../packages/protocol/agent-status.ts";
+import { hasOngoingWork, isAgentBusy } from "../../../../packages/protocol/agent-status.ts";
 import { machineOnline, machineSessionEnded } from "../lib/relay/pcSession.ts";
 import { memo, type RefObject, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowDownAZ, ArrowDownUp, ArrowDownZA, BellOff, ChevronDown, ChevronRight, Clock, ClockArrowDown, ClockArrowUp, Ellipsis, Hourglass, Layers, Lock, Pin, Rows3, Terminal, X } from "lucide-react";
@@ -67,6 +67,7 @@ const GROUP_INK_CLASS: Record<AgentGroup, string> = {
   working: "text-status-working",
   done: "text-status-done",
   idle: "text-inherit",
+  unknown: "text-text-dim",
 };
 
 interface AgentRowBodyProps {
@@ -234,6 +235,7 @@ function groupLabel(group: AgentGroup, t: (key: string) => string): string {
     case "working": return t("Working");
     case "done": return t("Done");
     case "idle": return t("Ready");
+    case "unknown": return t("Status unknown");
   }
 }
 
@@ -637,14 +639,14 @@ export const AgentSidebar = memo(function AgentSidebar({ machines: rawStructure,
   // as a focused row that moves to a folded state group hands its focus to that group's heading
   const holding = (pointerIn || touchHeld || (focusIn && groups === null && named === null)) && held.current?.readerKey === readerKey;
   const rowKey = (row: AgentRow) => sidebarPinKey(row.machine.id, row.entry.pane.pane_id);
-  // a finish nobody read yet stands with them: the row is what says it, and reading it is what folds it
-  const busy = (row: AgentRow) => hasStatusMark(rowStatus(row));
+  // Keep unanswered status reports and unread finishes visible outside the compact Ready fold.
+  const aboveReady = (row: AgentRow) => knownStatus(rowStatus(row)) !== "idle";
   useEffect(() => {
     if (holding) return;
     // what stands above the resting line is held by family: a helper leaving or ending keeps its agent in place
     const drawn = named?.flatMap((group) => group.rows) ?? groups?.flatMap((group) => group.rows) ?? people;
     const drawnGroups = new Map(groups?.flatMap(({ group, rows: groupRows }) => groupRows.map((row) => [rowKey(row), group] as const)));
-    held.current = { readerKey, order: drawn.map(rowKey), groups: drawnGroups, states: new Map(drawn.map((row) => [rowKey(row), agentGroup(rowStatus(row))])), active: new Set(agentFamilies(people).filter((family) => family.some(busy)).flat().map(rowKey)) };
+    held.current = { readerKey, order: drawn.map(rowKey), groups: drawnGroups, states: new Map(drawn.map((row) => [rowKey(row), agentGroup(rowStatus(row))])), active: new Set(agentFamilies(people).filter((family) => family.some(aboveReady)).flat().map(rowKey)) };
   }, [holding, named, groups, people, readerKey, rowStatus]);
   const heldOrder = holding ? held.current?.order : undefined;
   // a held row's place in the order drawn when the hold began; a row that came during the hold takes the place of its
@@ -934,10 +936,10 @@ export const AgentSidebar = memo(function AgentSidebar({ machines: rawStructure,
   // finish while the list is held keeps its place and shows through the closed fold, as the selected row does: the line
   // counts the rows under it that are still ready, and goes when none is left
   const underLine = !restingFold || named !== null || groups !== null ? null : (() => {
-    const inActive = (row: AgentRow) => holding ? held.current?.active.has(rowKey(row)) === true : busy(row);
+    const inActive = (row: AgentRow) => holding ? held.current?.active.has(rowKey(row)) === true : aboveReady(row);
     const above = new Set(agentFamilies(shownPeople).filter((family) => family.some(inActive)).flat());
     const resting = shownPeople.filter((row) => !above.has(row));
-    return { active: shownPeople.filter((row) => above.has(row)), resting, count: resting.filter((row) => !busy(row)).length };
+    return { active: shownPeople.filter((row) => above.has(row)), resting, count: resting.filter((row) => !aboveReady(row)).length };
   })();
   const restingLine = underLine !== null && underLine.count > 0;
   useLayoutEffect(() => {
@@ -1079,7 +1081,7 @@ export const AgentSidebar = memo(function AgentSidebar({ machines: rawStructure,
             <span>{t("+{n} ready", { n: underLine.count })}</span>
           </button>
         </li>],
-        ...underLine.resting.flatMap((row) => listItems([row], !restingShown && !isSelected(row) && !busy(row)))]
+        ...underLine.resting.flatMap((row) => listItems([row], !restingShown && !isSelected(row) && !aboveReady(row)))]
       : listItems(shownPeople);
   const pinnedItems = split.pinned.map((row) => agentItem(row));
   const backgroundItems = listItems(parts.background, backgroundFolded);

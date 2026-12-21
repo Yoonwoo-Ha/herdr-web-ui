@@ -183,9 +183,37 @@ describe("a herdr-core pane whose agent asks on screen what it did not report", 
     expect((await h.snapshot()).panes[0]).toMatchObject({ agent_status: "blocked", agent_kind: "permission", agent_message: "approve Write" });
   });
 
-  it("leaves classic herdr's statuses, rows and alerts exactly as they were", async () => {
-    serving(false);
+  it.each([true, false])("reports a live approval once and preserves the delivery state (core %s)", async core => {
+    serving(core);
     const h = await started(pane("codex", "working"));
+    const sent = pushHears(h);
+    let drawn = approval;
+    let typed = 0;
+    codexScreen(() => drawn, async () => { typed++; });
+    await h.status.cardTick();
+    await h.status.cardTick();
+    expect((await h.snapshot()).panes[0]?.agent_status).toBe("blocked");
+    expect((await h.status.deliverySnapshot()).panes[0]?.agent_status).toBe("working");
+    expect([sent(), typed]).toEqual([1, 0]);
+    drawn = codexComposer;
+    await h.status.cardTick();
+    await h.status.cardTick();
+    expect((await h.snapshot()).panes[0]?.agent_status).toBe("working");
+    expect([sent(), typed]).toEqual([1, 0]);
+  });
+
+  it.each([true, false])("checks an unrecognized state for a question without inferring rest (core %s)", async core => {
+    serving(core);
+    const h = await started(pane("claude", "unrecognized"), null);
+    screen(question);
+    await h.status.cardTick();
+    expect((await h.snapshot()).panes[0]?.agent_status).toBe("blocked");
+    expect((await h.status.deliverySnapshot()).panes[0]?.agent_status).not.toBe("idle");
+  });
+
+  it("leaves other classic herdr agents to their native detectors", async () => {
+    serving(false);
+    const h = await started(pane("omp", "working"));
     const plain = JSON.stringify(await h.snapshot());
     const alerts = [...h.alerts];
     const shown = screen(question);

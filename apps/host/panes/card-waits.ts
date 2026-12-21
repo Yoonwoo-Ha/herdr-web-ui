@@ -1,7 +1,8 @@
 /**
  * On herdr-core an agent's status is what it reports (OSC 7501), and some ask without saying so: Codex keeps
- * `working` while its question waits, Claude Code reports nothing at its folder-trust prompt. While the server
- * reads such an asking on a terminal's screen (prompt-read.ts `waitingCard`), the terminal waits for its user: blocked,
+ * `working` while its question waits, Claude Code reports nothing at its folder-trust prompt. The server
+ * checks for missed Claude or Codex prompts on herdr too. When a live screen shows such a question
+ * (prompt-read.ts `waitingCard`), the terminal waits for its user: blocked,
  * with the card's kind where the agent's own report gives none. Read, never guessed: only a card a reader returns
  * for that terminal counts, and a terminal no agent runs in is never read. The agent's own `blocked` stands over
  * it, kind and words included. The wait is only what is shown and alerted: what the agent reported stays what the

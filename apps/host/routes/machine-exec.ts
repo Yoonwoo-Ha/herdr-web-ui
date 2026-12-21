@@ -3,7 +3,7 @@ import { EXEC_PATH, validMachineExec, type MachineExecResult } from "../../../pa
 import { JOB_PATH, JOB_WAIT_MS, validStart } from "../../../packages/protocol/machine-jobs.ts";
 import { JobError } from "../core/index.ts";
 import { coreConnection, hcMachine } from "../herdr-core/runtime.ts";
-import { capabilities } from "../runtime/capabilities.ts";
+import { capabilities, supportsJobs } from "../runtime/capabilities.ts";
 import { badRequest, isJsonObject, jsonResponse, setRequestRoute } from "../platform/http.ts";
 import { NO_ROUTE, stillDrives, type RouteAnswer, type RouteRequest } from "./route-request.ts";
 
@@ -68,7 +68,7 @@ async function jobs(route: RouteRequest, body: unknown, current: () => boolean):
     check();
     const hc = coreConnection();
     const hello = await hc.hello();
-    if (!["terminal.run", "terminal.get", "terminal.read", "terminal.kill"].every(key => hello.methods.includes(key))) {
+    if (!supportsJobs(capabilities(), hello.methods)) {
       return failure("exec_unsupported", "This core cannot manage background jobs.", 409);
     }
     check();

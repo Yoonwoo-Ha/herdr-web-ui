@@ -532,11 +532,10 @@ async function uiMainA(s: UiSetup, a: UiDesktopPage) {
       const offlinePage = await offlineContext.newPage();
       offlineEvidence = evidenceDirectory ? await watchBrowserEvidence(offlineContext, offlinePage, "offline-cached-roster") : undefined;
       await offlinePage.goto(`${origin}/?pane=${encodeURIComponent(paneA)}`);
-      const offlineResting = offlinePage.locator(".agents-sidebar .agent-resting-label .agent-background-toggle");
-      if (await offlineResting.getAttribute("aria-expanded") === "false") await offlineResting.click();
-      await offlinePage.locator('.agents-sidebar .agent-resting-label .agent-background-toggle[aria-expanded="true"]').waitFor();
+      // A cached roster has no live reports. Its agents stay visible without a Ready fold.
       const offlineAgent = offlinePage.locator(`.agents-sidebar .agent-item[data-machine="local"][data-pane="${paneB}"] .agent-select`);
       await offlineAgent.waitFor();
+      assert.equal(await offlinePage.locator(".agents-sidebar .agent-resting-label").count(), 0, "offline agents never count as ready");
       assert.equal(await offlineAgent.isDisabled(), true, "a cached offline agent cannot select its pane");
       const offlineWorkspace = offlinePage.locator('.machine-offline').first();
       assert.equal(await offlineWorkspace.evaluate((element) => (element as HTMLElement).inert), true,

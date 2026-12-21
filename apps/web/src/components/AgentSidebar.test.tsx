@@ -931,7 +931,7 @@ describe("AgentSidebar fold memory", () => {
     expect(order()).toEqual(["w1D:p1", "w1F:p1", "w1C:p1", "w1E:p1"]);
   });
 
-  it("keeps a row's own mark where its heading says another state than its own: BG under Working, a state nobody knows under Idle (#3505)", async () => {
+  it("keeps BG marked under Working and gives unreported agents their own open group", async () => {
     stored.set("ovis:agent-groups", "true");
     const machines = roster().map((machine) => ({
       ...machine,
@@ -941,6 +941,8 @@ describe("AgentSidebar fold memory", () => {
             : pane) },
     }));
     await page.render(groupedList(inactive, machines));
+    expect(one('li[data-group="unknown"] button').getAttribute("aria-expanded")).toBe("true");
+    expect(one('li[data-group="unknown"] .agent-group-name').textContent).toBe("Status unknown");
     const drawn: Record<string, { under: string | undefined; said: boolean; own: boolean }> = {};
     let under: string | undefined;
     for (const child of [...one(".agent-list.agent-list-grouped").children]) {
@@ -954,7 +956,7 @@ describe("AgentSidebar fold memory", () => {
       [paneId]: { under: "working", said: true, own: false },
       "w1D:p1": { under: "working", said: false, own: true },
       "w1F:p1": { under: "idle", said: true, own: false },
-      "w1E:p1": { under: "idle", said: false, own: true },
+      "w1E:p1": { under: "unknown", said: true, own: false },
     });
   });
 

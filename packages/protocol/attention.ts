@@ -138,13 +138,15 @@ export type AgentGroupSort = (typeof AGENT_GROUP_SORTS)[number];
 export interface AttentionRow { machine: { id: string }; entry: { pane: Pick<HerdrPane, "pane_id" | "parent_pane_id"> } }
 
 /** Settings → Group agents by state: the groups, in the order the list draws them */
-export const AGENT_GROUPS = ["blocked", "working", "done", "idle"] as const;
+export const AGENT_GROUPS = ["blocked", "working", "done", "unknown", "idle"] as const;
 export type AgentGroup = (typeof AGENT_GROUPS)[number];
 
-/** The group a row's shown state files it under: BG works, a failed turn needs the reader, a finish already read is ready, and a state nobody knows rests. */
+/** Only a confirmed rest belongs in Ready. An agent can be in front before it reports any state. */
 export function agentGroup(status: AgentStatus | undefined): AgentGroup {
   const known = knownStatus(status);
-  return known === "blocked" || known === "done" ? known : known === "failed" ? "blocked" : known === "working" || known === "waiting" ? "working" : "idle";
+  if (known === "failed") return "blocked";
+  if (known === "waiting") return "working";
+  return known;
 }
 
 export interface AgentGroupOptions<R extends AttentionRow> {
