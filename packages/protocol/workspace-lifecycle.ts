@@ -84,7 +84,7 @@ export interface WorktreeOpened {
   /** create with `agent` only: whether herdr reported it ready in the root pane */
   agent_started?: boolean;
   /** whether the requested first_message was queued or sent */
-  first_message?: { state: string; id?: string; reason?: string };
+  first_message?: WorkspaceCreated["first_message"] | { state: string; id?: string; reason?: string };
   /** The worktree's workspace still exists when its requested agent could not start. */
   error?: { code: string; message: string };
 }

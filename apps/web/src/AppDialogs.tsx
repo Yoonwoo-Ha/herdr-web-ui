@@ -197,7 +197,11 @@ export function AppDialogs({
         selectedPaneId={sessionHistory.selectedPaneId}
         recent={recentResumes}
         onClose={closeSessionHistory}
-        onSelectPane={(paneId) => { closeSessionHistory(); selectTarget(sessionHistory.machineId, paneId); }}
+        onSelectPane={(paneId, view) => {
+          closeSessionHistory();
+          selectTarget(sessionHistory.machineId, paneId, view);
+          if (view === "terminal") void load();
+        }}
         onResumed={(opened, session) => {
           closeSessionHistory();
           if (opened.agent_started) {

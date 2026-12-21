@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { Tabs } from "@base-ui/react/tabs";
 import { FolderOpen, GitBranch, X } from "lucide-react";
 
-import type { AgentKind, SlashCommand } from "../../../../packages/protocol/protocol.ts";
+import type { AgentKind, SlashCommand, CreateWorkspaceRequest, WorkspaceCreated, WorktreeOpened } from "../../../../packages/protocol/protocol.ts";
 import type { GitResolveResponse } from "../../../../packages/protocol/pull-request.ts";
 import { MAX_LABEL_CHARS } from "../../../../packages/protocol/labels.ts";
 import { ApiError } from "@ovis/sdk/host";
@@ -411,9 +411,57 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
     box.setSelectionRange(next.caret, next.caret);
   };
 
+  const openCreated = (pane: string): void => {
+    made.current = true;
+    if (!createdStarted && onOpenPane) onOpenPane(pane);
+    else onCreated(pane, createdStarted, createdKept);
+  };
+
+  // A start can time out after the shell already took the line. Inspect that pane before retrying.
+  const unconfirmedLaunch = (request: CreateWorkspaceRequest, result: { pane_id: string; agent_started?: boolean; error?: { message: string } }): boolean => {
+    if (!agentKind || result.agent_started === true) return false;
+    setPending(false);
+    setPendingStep(null);
+    // Keep a pending first message in the launch form. A shell in an unconfirmed pane is no recipient.
+    if (!request.first_message) writeNewSessionDraft(draftKey, null);
+    const why = t("Ovis couldn't confirm that {agent} started. Check the new terminal before trying again.", { agent: agentLabel });
+    setError({ message: request.first_message ? why + " " + t("Your first message is still in this form.") : why, detail: result.error?.message ?? null });
+    setCreatedPaneId(result.pane_id);
+    return true;
+  };
+
+  // Git, PR and folder launches all receive a separate receipt for a queued first message.
+  const finishLaunch = (request: CreateWorkspaceRequest, result: WorkspaceCreated | WorktreeOpened, ahead: ReturnType<typeof catchTypeAhead> | null): void => {
+    setPendingStep(null);
+    if (unconfirmedLaunch(request, result)) return;
+    const outcome = firstMessageOutcome(request, result);
+    if (outcome.kind === "not_queued") {
+      composerDrafts.set(`ovis:composer-draft:${paneStorageId(machineId, result.pane_id)}`, request.first_message!, "replace");
+      writeNewSessionDraft(draftKey, null);
+      setPending(false);
+      setError({
+        message: outcome.error
+          ? t("{agent} started, but its first message was not queued. It is in the new tab's message box: open the tab and send it.", { agent: agentLabel })
+          : t("{agent} started, but this PC's bridge does not take a first message yet. It is in the new tab's message box: open the tab and send it.", { agent: agentLabel }),
+        detail: outcome.error?.message ?? null,
+      });
+      setCreatedPaneId(result.pane_id);
+      setCreatedStarted(true);
+      setCreatedKept(true);
+      return;
+    }
+    if (settings.autoTabNames && agentKind !== "" && result.agent_started) learnTabLabel(machineId, result.pane_id, prompt);
+    const messageWaits = outcome.kind === "queued";
+    writeNewSessionDraft(draftKey, null);
+    setPending(false);
+    ahead?.handTo(machineId, result.pane_id);
+    made.current = true;
+    onCreated(result.pane_id, agentKind !== "" && result.agent_started !== false, messageWaits);
+  };
+
   const startWorkspace = async (directory: string): Promise<void> => {
     if (pending || refreshing || guard.current.busy()) return;
-    if (createdPaneId !== null) { onCreated(createdPaneId, createdStarted, createdKept); return; }
+    if (createdPaneId !== null) return openCreated(createdPaneId);
     if (launch === null) return;
     setPending(true);
     setError(null);
@@ -461,40 +509,10 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
         const next = assignAgentGroup(held, sidebarPinKey(machineId, result.pane_id), picked, kept === undefined ? undefined : (key) => kept.has(key));
         if (next !== null && JSON.stringify(next) !== JSON.stringify(held)) updateSettings({ agentGroupOf: next });
       }
-      if (agentKind && !result.agent_started && result.error?.message) {
-        ahead?.drop();
-        setPending(false);
-        writeNewSessionDraft(draftKey, null);
-        setError({ message: t("The workspace opened, but {agent} did not start. Check that it is installed on the PC, then open it again.", { agent: agentLabel }), detail: result.error.message });
-        setCreatedPaneId(result.pane_id);
-        return;
-      }
       if (!tab && (!agentKind || result.agent_started)) {
         setRecentFolders(recentDirectories.remember(machineId, [directory.trim()], true));
       }
-      const outcome = firstMessageOutcome(request, result);
-      if (outcome.kind === "not_queued") {
-        composerDrafts.set(`ovis:composer-draft:${paneStorageId(machineId, result.pane_id)}`, request.first_message!, "replace");
-        writeNewSessionDraft(draftKey, null);
-        setPending(false);
-        setError({
-          message: outcome.error
-            ? t("{agent} started, but its first message was not queued. It is in the new tab's message box: open the tab and send it.", { agent: agentLabel })
-            : t("{agent} started, but this PC's bridge does not take a first message yet. It is in the new tab's message box: open the tab and send it.", { agent: agentLabel }),
-          detail: outcome.error?.message ?? null,
-        });
-        setCreatedPaneId(result.pane_id);
-        setCreatedStarted(true);
-        setCreatedKept(true);
-        return;
-      }
-      if (settings.autoTabNames && agentKind !== "" && result.agent_started) learnTabLabel(machineId, result.pane_id, prompt);
-      const messageWaits = outcome.kind === "queued";
-      writeNewSessionDraft(draftKey, null);
-      setPending(false);
-      ahead?.handTo(machineId, result.pane_id);
-      made.current = true;
-      onCreated(result.pane_id, agentKind !== "" && result.agent_started !== false, messageWaits);
+      finishLaunch(request, result, ahead);
     } catch (reason: unknown) {
       ahead?.drop();
       setPending(false);
@@ -513,7 +531,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
 
   const startFromGit = async (): Promise<void> => {
     if (pending || refreshing || guard.current.busy()) return;
-    if (createdPaneId !== null) { onCreated(createdPaneId, createdStarted, createdKept); return; }
+    if (createdPaneId !== null) return openCreated(createdPaneId);
     if (launch === null || gitResolved === null || gitResolving) return;
     setPending(true);
     setError(null);
@@ -532,12 +550,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
           cwd: res.existing.cwd,
           label: name.trim() || `${res.repo_name} #${res.number}`,
         });
-        setPending(false);
-        setPendingStep(null);
-        writeNewSessionDraft(draftKey, null);
-        ahead?.handTo(machineId, created.pane_id);
-        made.current = true;
-        onCreated(created.pane_id, agentKind !== "" && created.agent_started !== false, firstMessageOutcome(baseReq, created).kind === "queued");
+        finishLaunch(baseReq, created, ahead);
         return;
       }
 
@@ -551,13 +564,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
           ...(baseReq.agent ? { agent: baseReq.agent } : {}),
           ...(baseReq.first_message ? { first_message: baseReq.first_message, ...(baseReq.first_message_connection ? { first_message_connection: baseReq.first_message_connection } : {}) } : {}),
         });
-        setPending(false);
-        setPendingStep(null);
-        writeNewSessionDraft(draftKey, null);
-        ahead?.handTo(machineId, wt.pane_id);
-        made.current = true;
-        const queued = Boolean(baseReq.first_message && wt.first_message && "id" in wt.first_message);
-        onCreated(wt.pane_id, agentKind !== "" && wt.agent_started !== false, queued);
+        finishLaunch(baseReq, wt, ahead);
         return;
       }
 
@@ -584,13 +591,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
           ...(baseReq.first_message ? { first_message: baseReq.first_message, ...(baseReq.first_message_connection ? { first_message_connection: baseReq.first_message_connection } : {}) } : {}),
         });
         setRecentFolders(recentDirectories.remember(machineId, [targetPath], true));
-        setPending(false);
-        setPendingStep(null);
-        writeNewSessionDraft(draftKey, null);
-        ahead?.handTo(machineId, wt.pane_id);
-        made.current = true;
-        const queued = Boolean(baseReq.first_message && wt.first_message && "id" in wt.first_message);
-        onCreated(wt.pane_id, agentKind !== "" && wt.agent_started !== false, queued);
+        finishLaunch(baseReq, wt, ahead);
         return;
       }
 
@@ -600,12 +601,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
         cwd: targetPath,
       });
       setRecentFolders(recentDirectories.remember(machineId, [targetPath], true));
-      setPending(false);
-      setPendingStep(null);
-      writeNewSessionDraft(draftKey, null);
-      ahead?.handTo(machineId, created.pane_id);
-      made.current = true;
-      onCreated(created.pane_id, agentKind !== "" && created.agent_started !== false, firstMessageOutcome(baseReq, created).kind === "queued");
+      finishLaunch(baseReq, created, ahead);
     } catch (reason: unknown) {
       ahead?.drop();
       setPending(false);
@@ -928,11 +924,11 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
       </UiDialogBody>
       <UiDialogFooter>
         <button type="button" className="btn btn-ghost" disabled={pending} onClick={cancelDialog}>{t("Cancel")}</button>
-        <button type="submit" className="btn btn-primary new-session-submit" disabled={pending || refreshing || (!createdPaneId && launch === null) || (!tab && sourceMode === "git" && (gitResolving || gitResolved === null || gitError !== null))}>
+        <button type="submit" className="btn btn-primary new-session-submit" disabled={pending || refreshing || (createdPaneId === null && (launch === null || (!tab && sourceMode === "git" && (gitResolving || gitResolved === null || gitError !== null))))}>
           {t(pending
             ? "Starting…"
             : createdPaneId !== null
-              ? "Open"
+              ? createdStarted ? "Open" : "Open Terminal"
               : !tab && sourceMode === "git" && gitResolved
                 ? gitResolved.kind === "repo"
                   ? (gitResolved.existing ? "Open workspace" : "Clone & Start")

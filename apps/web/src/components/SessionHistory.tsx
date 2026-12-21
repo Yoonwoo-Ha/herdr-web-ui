@@ -34,13 +34,23 @@ export interface SessionHistoryProps {
   recent?: readonly RecentResume[];
   onClose: () => void;
   /** browser selection only: herdr's focus stays where it is */
-  onSelectPane: (paneId: string) => void;
+  onSelectPane: (paneId: string, view?: "terminal") => void;
   onResumed: (opened: TabCreated, session: { agent: SessionHistoryAgent; id: string; store: string }) => void;
 }
 
 const said = (reason: unknown): string => reason instanceof ApiError ? reason.detail : reason instanceof Error ? reason.message : String(reason);
 
 const NO_RECENT: readonly RecentResume[] = [];
+
+interface ResumeCheck {
+  scope: string;
+  agent: SessionHistoryAgent;
+  row: SessionHistoryRow;
+  pane: string;
+  terminal?: string;
+  closed?: boolean;
+  detail?: string | undefined;
+}
 
 export function SessionHistory({ paused = false, workspace, machineName, panes, agent: firstAgent, sourcePaneId: firstSourcePaneId = null, askingPaneId = firstSourcePaneId, selectedPaneId = null, recent = NO_RECENT, onClose, onSelectPane, onResumed }: SessionHistoryProps) {
   const t = useT();
@@ -53,6 +63,23 @@ export function SessionHistory({ paused = false, workspace, machineName, panes, 
   const [kinds, setKinds] = useState<AgentKind[]>([]);
   const [answer, setAnswer] = useState<SessionHistoryResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const scope = JSON.stringify([machineId, workspace.workspace_id]);
+  const [checks, setChecks] = useState<ResumeCheck[]>([]);
+  // A newly created pane may lag the receipt. Only a previously observed terminal can
+  // disappear from the roster. A reused pane ID never carries the old shortcut.
+  useLayoutEffect(() => {
+    if (!checks.length) return;
+    const next = checks.flatMap((check): ResumeCheck[] => {
+      if (check.scope !== scope) return [check];
+      if (paneShowingRow(panes, workspace.workspace_id, check.agent, check.row)) return [];
+      if (check.closed) return [check];
+      const pane = panes.find(candidate => candidate.pane_id === check.pane && candidate.workspace_id === workspace.workspace_id);
+      if (check.terminal !== undefined && pane?.terminal_id !== check.terminal) return [{ ...check, closed: true }];
+      if (pane && check.terminal === undefined) return [{ ...check, terminal: pane.terminal_id }];
+      return [check];
+    });
+    if (next.length !== checks.length || next.some((item, index) => item !== checks[index])) setChecks(next);
+  }, [checks, panes, scope, workspace.workspace_id]);
   const [busyRetry, setBusyRetry] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -153,13 +180,18 @@ export function SessionHistory({ paused = false, workspace, machineName, panes, 
       started = guard.current.run(() => createTab(request));
     }
     if (started === null) return;
+    setChecks(current => current.filter(check => check.scope !== scope || check.agent !== agent || rowKey(check.row) !== rowKey(row)));
     setPending(rowKey(row));
     setError(null);
     setRelisted(false);
     started.then(
       (opened) => {
         if ("opened" in opened) { setPending(null); onSelectPane(opened.opened); return; }
-        if (opened.agent_started === false && opened.error) { setPending(null); setError(opened.error.message); return; }
+        if (opened.agent_started !== true) {
+          setPending(null);
+          setChecks(current => [...current, { scope, agent, row, pane: opened.pane_id, detail: opened.error?.message }]);
+          return;
+        }
         onResumed(opened, { agent, id: row.id, store });
       },
       (reason: unknown) => failed(row, reason),
@@ -209,6 +241,7 @@ export function SessionHistory({ paused = false, workspace, machineName, panes, 
               <ul ref={list} className="session-list m-0 flex list-none flex-col divide-y divide-border-hairline p-0" aria-label={t("Earlier sessions")} onKeyDown={moveAlongRows}>
                 {rows.map((row) => {
                   const key = rowKey(row);
+                  const check = checks.find(item => item.scope === scope && item.agent === agent && rowKey(item.row) === key);
                   const title = row.title ?? row.firstMessage ?? row.id;
                   const detail = row.title !== null ? row.firstMessage : null;
                   const when = sessionRowTime(row, now, locale, t);
@@ -222,11 +255,16 @@ export function SessionHistory({ paused = false, workspace, machineName, panes, 
                     <li key={key} data-session-id={row.id} className={cn("session-row flex min-h-[var(--row-h)] items-center gap-3 px-3 py-2.5 text-text", pending === key && "is-pending bg-hover")} aria-label={when ? `${title} · ${when.label}` : title}>
                       <span className="session-copy flex min-w-0 flex-auto flex-col gap-1">
                         <span className={cn("session-title line-clamp-2 leading-[var(--lh-base)] text-text-strong [overflow-wrap:anywhere]", row.title === null && row.firstMessage === null ? "session-id font-mono text-meta font-normal" : "text-sm font-medium")}>{title}</span>
+                        {check && <span className="session-error text-status-blocked text-xs" role="alert">{check.closed
+                          ? t("The terminal opened for this session has closed.")
+                          : [t("Ovis couldn't confirm the resume. Check the new terminal before trying again."), check.detail].filter(Boolean).join(" ")}</span>}
                         {detail !== null && <span className="session-detail line-clamp-2 text-meta leading-[var(--lh-base)] text-text-dim [overflow-wrap:anywhere]">{detail}</span>}
                       </span>
                       <span className="session-meta flex flex-none flex-col items-end gap-1">
                         {when && <time className="session-time whitespace-nowrap text-meta tabular-nums text-text-dim" dateTime={row.updatedAt} title={when.title}>{when.label}</time>}
-                        {shown || withheld ? (
+                        {check && !check.closed ? (
+                          <Button className="session-action" disabled={pending !== null || relisting} onClick={() => onSelectPane(check.pane, "terminal")}>{t("Open Terminal")}</Button>
+                        ) : shown || withheld ? (
                           <span className="session-actions flex items-center gap-2 max-[640px]:flex-col max-[640px]:items-end max-[640px]:gap-1">
                             <UiBadge tone="neutral" className="pill">{t("Already open")}</UiBadge>
                             <Button className="session-action" disabled={pending !== null || relisting || shown === undefined} aria-label={t("Open the pane showing {title}", { title })} onClick={() => { if (shown) onSelectPane(shown.pane_id); }}>{t("Open")}</Button>

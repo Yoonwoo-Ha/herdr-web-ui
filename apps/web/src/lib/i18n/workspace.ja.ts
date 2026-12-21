@@ -5,6 +5,8 @@
  * Register and fixed terms follow ../i18n.ja.ts; a key another feature also uses goes there.
  */
 export const WORKSPACE_JA: Record<string, string> = {
+  "The terminal opened for this session has closed.": "このセッション用に開いたターミナルは閉じられました。",
+  "Your first message is still in this form.": "最初のメッセージはこのフォームに残っています。",
   "Open": "開く",
   "Use folder {path}": "フォルダー {path} を使用",
   "{n} more recent folders": "最近のフォルダーをあと {n} 件",
@@ -47,7 +49,8 @@ export const WORKSPACE_JA: Record<string, string> = {
   "Close dialog": "ダイアログを閉じる",
   "Optional workspace label": "ワークスペース名 (任意)",
   "Workspace label; follows the branch until you change it": "変更するまでブランチ名に従います",
-  "The workspace opened, but {agent} did not start. Check that it is installed on the PC, then open it again.": "ワークスペースは開きましたが、{agent} は起動しませんでした。PC にインストールされているか確認してから、もう一度開いてください。",
+  "Ovis couldn't confirm that {agent} started. Check the new terminal before trying again.": "{agent} の起動を確認できませんでした。再試行する前に新しいターミナルを確認してください。",
+  "Ovis couldn't confirm the resume. Check the new terminal before trying again.": "会話の再開を確認できませんでした。再試行する前に新しいターミナルを確認してください。",
   "{agent} started, but its first message was not queued. It is in the new tab's message box: open the tab and send it.": "{agent} は起動しましたが、最初のメッセージはキューに入りませんでした。メッセージは新しいタブの入力欄にあります。タブを開いて送信してください。",
   "{agent} started, but this PC's bridge does not take a first message yet. It is in the new tab's message box: open the tab and send it.": "{agent} は起動しましたが、この PC のブリッジはまだ最初のメッセージを受け付けません。メッセージは新しいタブの入力欄にあります。タブを開いて送信してください。",
   "Starting {agent}… up to 60s": "{agent} を起動しています… 最大 60 秒",

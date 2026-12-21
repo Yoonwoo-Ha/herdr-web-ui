@@ -5,6 +5,8 @@
  * Register and fixed terms follow ../i18n.zh.ts; a key another feature also uses goes there.
  */
 export const WORKSPACE_ZH: Record<string, string> = {
+  "The terminal opened for this session has closed.": "为此会话打开的终端已关闭。",
+  "Your first message is still in this form.": "首条消息仍保留在此表单中。",
   "Open": "打开",
   "Use folder {path}": "使用文件夹 {path}",
   "{n} more recent folders": "另外 {n} 个最近的文件夹",
@@ -47,7 +49,8 @@ export const WORKSPACE_ZH: Record<string, string> = {
   "Close dialog": "关闭对话框",
   "Optional workspace label": "工作区名称（可选）",
   "Workspace label; follows the branch until you change it": "修改之前跟随分支名",
-  "The workspace opened, but {agent} did not start. Check that it is installed on the PC, then open it again.": "工作区已打开，但 {agent} 未能启动。请确认 PC 上已安装它，然后再次打开。",
+  "Ovis couldn't confirm that {agent} started. Check the new terminal before trying again.": "无法确认 {agent} 是否已启动。请先检查新终端，再重试。",
+  "Ovis couldn't confirm the resume. Check the new terminal before trying again.": "无法确认会话是否已恢复。请先检查新终端，再重试。",
   "{agent} started, but its first message was not queued. It is in the new tab's message box: open the tab and send it.": "{agent} 已启动，但第一条消息未能排队。消息在新标签页的输入框中：请打开该标签页并发送。",
   "{agent} started, but this PC's bridge does not take a first message yet. It is in the new tab's message box: open the tab and send it.": "{agent} 已启动，但这台 PC 的桥接尚不接收第一条消息。消息在新标签页的输入框中：请打开该标签页并发送。",
   "Starting {agent}… up to 60s": "正在启动 {agent}… 最多 60 秒",

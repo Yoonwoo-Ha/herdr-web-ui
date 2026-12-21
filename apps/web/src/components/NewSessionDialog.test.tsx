@@ -5,14 +5,21 @@ import { openPage, type Page } from "../lib/page.fixture.ts";
 import { SETTINGS_STORAGE_KEY } from "../lib/themeBoot.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { MachineContext } from "../lib/machineContext.tsx";
+import { composerDrafts } from "../lib/composerDraft.ts";
 import { BACK_QUERY } from "../lib/sheetHistory.ts";
 import { clearNewSessionDrafts, NewSessionDialog } from "./NewSessionDialog.tsx";
 
 describe("NewSessionDialog", () => {
   let page: Page;
   let createdAgent: unknown;
+  let launchFailure: boolean;
+  let rejectPrompt = false;
+  let sentPrompt: string | null;
   let models: () => Promise<Response>;
   let asked: string[];
+  let pullRequest: boolean;
+  let gitResolved: ReturnType<typeof Promise.withResolvers<void>>;
+  let launchedVia: string[];
   const HTMLElementBefore = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
   const ResizeObserverBefore = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
 
@@ -34,7 +41,13 @@ describe("NewSessionDialog", () => {
     });
     clearNewSessionDrafts();
     createdAgent = undefined;
+    launchFailure = false;
+    rejectPrompt = false;
+    sentPrompt = null;
     asked = [];
+    pullRequest = false;
+    gitResolved = Promise.withResolvers<void>();
+    launchedVia = [];
     models = async () => Response.json({ models: [
       { id: "gpt-6", label: "GPT-6" },
       { id: "gpt-6-mini", label: "GPT-6 Mini", efforts: [{ id: "low", label: "low" }] },
@@ -47,14 +60,26 @@ describe("NewSessionDialog", () => {
             asked.push(new URL(url, "http://ovis.test").searchParams.get("agent")!);
             return models();
           }
-          if (url.includes("/agents/commands")) return Response.json({ commands: [] });
+          if (url.includes("/agent/commands")) return Response.json({ commands: [] });
           if (url.includes("/agents/catalog")) return Response.json({ agents: [] });
           if (url.includes("/agents")) return Response.json({ agents: [
             { kind: "codex", label: "Codex" }, { kind: "dsh-tui", label: "DeepSeek Harness" }, { kind: "pi", label: "pi" },
           ] });
-          if (url.includes("/workspace/create") || url.includes("/tab/create")) {
+          if (url.includes("/workspace/git-resolve")) {
+            gitResolved.resolve();
+            return Response.json({
+              kind: pullRequest ? "pr" : "repo", repo: "demo/app", repo_name: "app", suggested_dir: "/work",
+              existing: { workspace_id: "w1", cwd: "/work", label: "app" },
+              ...(pullRequest && { number: 123, branch: "demo-branch", fetch_ref: "pull/123/head" }),
+            });
+          }
+          if (url.includes("/workspace/create") || url.includes("/tab/create") || url.includes("/worktree/create")) {
+            launchedVia.push(url.includes("/worktree/create") ? "worktree" : "workspace");
             if (typeof init?.body !== "string") throw new Error("Expected a JSON launch request");
             createdAgent = JSON.parse(init.body).agent;
+            sentPrompt = JSON.parse(init.body).first_message;
+            if (rejectPrompt) return Response.json({ workspace_id: "w2", pane_id: "p2", agent_started: true, first_message: { error: { code: "first_message_not_queued", message: "No receipt" } } });
+            if (launchFailure) return Response.json({ workspace_id: "w2", pane_id: "p2", agent_started: false, error: { code: "agent_start_failed", message: "Still starting" } });
             return Response.json({ workspace_id: "w2", pane_id: "p2", agent_started: true });
           }
           if (url.includes("/directories")) return Response.json({ path: "/work", home: "/home/dev", entries: [] });
@@ -129,6 +154,78 @@ describe("NewSessionDialog", () => {
     // Pressing Escape when picker is closed closes the dialog
     await dispatchEscape(trigger);
     expect(closed).toBe(1);
+  });
+
+  it.each(["folder", "git", "pr", "ask"])("keeps the first message from a %s launch after queue refusal and opens without resending", async via => {
+    rejectPrompt = true;
+    pullRequest = via === "pr" || via === "ask";
+    const created = mock((_id: string, _started: boolean, _kept?: boolean) => {});
+    const kept = spyOn(composerDrafts, "set");
+    await page.render(<SettingsProvider>
+      <NewSessionDialog open defaultCwd="/work" prefill={{ cwd: "/work", name: null, agent: "pi", gitUrl: pullRequest ? "https://github.com/demo/app/pull/123" : via === "git" ? "https://github.com/demo/app" : null }}
+        onClose={() => {}} onCreated={created} />
+    </SettingsProvider>);
+    if (via !== "folder") {
+      await act(async () => { await gitResolved.promise; });
+      expect(document.body.textContent).toContain("Already on PC");
+      if (via === "ask") await act(async () => {
+        [...document.querySelectorAll("button")].find(b => b.textContent?.includes("Just ask"))!.click();
+      });
+    }
+    await page.type(document.querySelector<HTMLTextAreaElement>("#new-session-prompt")!, "Keep me");
+    const submit = document.querySelector<HTMLButtonElement>(".new-session-submit")!;
+    await act(async () => { submit.click(); });
+    expect(sentPrompt).toBe("Keep me");
+    expect(launchedVia).toEqual([via === "pr" ? "worktree" : "workspace"]);
+    expect(kept.mock.calls.some(([, value]) => value === "Keep me")).toBeTrue();
+    expect(document.querySelector(".new-session-error")?.textContent).toContain("No receipt");
+    expect(created).not.toHaveBeenCalled();
+    sentPrompt = null;
+    await act(async () => { submit.click(); });
+    expect(sentPrompt).toBeNull();
+    expect(created).toHaveBeenCalledWith("p2", true, true);
+  });
+
+  it("retains a pending first message in the launch form when the agent never confirmed", async () => {
+    launchFailure = true;
+    const open = mock((_pane: string) => {});
+    const form = <SettingsProvider>
+      <NewSessionDialog open defaultCwd="/work" prefill={{ cwd: null, name: null, agent: "pi" }}
+        onClose={() => {}} onCreated={() => {}} onOpenPane={open} />
+    </SettingsProvider>;
+    await page.render(form);
+    const field = () => document.querySelector<HTMLTextAreaElement>("#new-session-prompt")!;
+    await page.type(field(), "Still unsent");
+    const start = document.querySelector<HTMLButtonElement>(".new-session-submit")!;
+    await act(async () => { start.click(); });
+    expect(document.querySelector(".new-session-error")?.textContent).toContain("still in this form");
+    await act(async () => { start.click(); });
+    expect(open).toHaveBeenCalledWith("p2");
+    await page.render(null);
+    await page.render(form);
+    expect(field().value).toBe("Still unsent");
+    expect(launchedVia).toEqual(["workspace"]);
+  });
+
+  it.each(["workspace", "tab"])("opens the created %s in Terminal after an unconfirmed launch without starting another", async (kind) => {
+    launchFailure = true;
+    const open = mock((_pane: string) => {});
+    const created = mock(() => {});
+    const tab = kind === "tab" ? { workspaceId: "w1", workspaceLabel: "Test", cwd: "/work", number: 2 } : null;
+    await page.render(<SettingsProvider>
+      <NewSessionDialog open defaultCwd="/work" tab={tab} prefill={{ cwd: null, name: null, agent: "codex" }}
+        onClose={() => {}} onCreated={created} onOpenPane={open} />
+    </SettingsProvider>);
+    const start = document.querySelector<HTMLButtonElement>(".new-session-submit")!;
+    await act(async () => { start.click(); });
+    expect(createdAgent).toMatchObject({ kind: "codex" });
+    expect(start.textContent).toBe("Open Terminal");
+    expect(document.querySelector(".new-session-error")?.textContent).toContain("Still starting");
+    createdAgent = undefined;
+    await act(async () => { start.click(); });
+    expect(createdAgent).toBeUndefined();
+    expect(created).not.toHaveBeenCalled();
+    expect(open).toHaveBeenCalledWith("p2");
   });
 
   it.each(["workspace", "tab"])("starts a %s with the exact selected ID, leaving the saved model alone", async (kind) => {

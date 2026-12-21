@@ -5,6 +5,8 @@
  * Register and fixed terms follow ../i18n.ko.ts; a key another feature also uses goes there.
  */
 export const WORKSPACE_KO: Record<string, string> = {
+  "The terminal opened for this session has closed.": "이 세션을 위해 열었던 터미널이 닫혔습니다.",
+  "Your first message is still in this form.": "첫 메시지는 이 양식에 남아 있습니다.",
   "Open": "열기",
   "Use folder {path}": "{path} 폴더 사용",
   "{n} more recent folders": "최근 폴더 {n}개 더",
@@ -47,7 +49,8 @@ export const WORKSPACE_KO: Record<string, string> = {
   "Close dialog": "창 닫기",
   "Optional workspace label": "워크스페이스 이름 (선택)",
   "Workspace label; follows the branch until you change it": "직접 바꾸기 전까지 브랜치 이름을 따릅니다",
-  "The workspace opened, but {agent} did not start. Check that it is installed on the PC, then open it again.": "워크스페이스는 열렸지만 {agent} 에이전트는 시작되지 않았습니다. PC에 설치되어 있는지 확인한 뒤 다시 여세요.",
+  "Ovis couldn't confirm that {agent} started. Check the new terminal before trying again.": "{agent} 실행 여부를 확인할 수 없습니다. 다시 시도하기 전에 새 터미널을 확인하세요.",
+  "Ovis couldn't confirm the resume. Check the new terminal before trying again.": "이전 대화가 다시 열렸는지 확인할 수 없습니다. 다시 시도하기 전에 새 터미널을 확인하세요.",
   "{agent} started, but its first message was not queued. It is in the new tab's message box: open the tab and send it.": "{agent} 에이전트는 시작되었지만 첫 메시지는 대기열에 넣지 못했습니다. 메시지는 새 탭의 입력창에 있습니다. 탭을 열어 보내세요.",
   "{agent} started, but this PC's bridge does not take a first message yet. It is in the new tab's message box: open the tab and send it.": "{agent} 에이전트는 시작되었지만 이 PC의 브리지는 아직 첫 메시지를 받지 않습니다. 메시지는 새 탭의 입력창에 있습니다. 탭을 열어 보내세요.",
   "Starting {agent}… up to 60s": "{agent} 시작 중… 최대 60초",
