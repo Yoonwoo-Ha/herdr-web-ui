@@ -20,7 +20,7 @@ import { MachineContext } from "../lib/machineContext.tsx";
 import { CHAT_HIGHLIGHT_LIMIT, languageForFence } from "../lib/highlight.ts";
 import { HighlightedCode } from "./HighlightedCode.tsx";
 import { DIAGRAM_CODE_CLS, DiagramCode } from "./DiagramCode.tsx";
-import { isDiagram } from "../lib/diagramGrid.ts";
+import { isDiagram, showsWhole } from "../lib/diagramGrid.ts";
 import { showFoldedBlock, useFindableTail } from "../lib/textFold.ts";
 import { useT } from "../lib/i18n.ts";
 import { useResourceUrlState } from "../lib/useResourceUrl.ts";
@@ -133,6 +133,20 @@ function useMermaidTheme(): { variables: MermaidThemeVariables; key: string } {
   return stable.current;
 }
 
+/** Where in a chart it was tapped, as parts of its width and height: an SVG is centered in a box of another shape. */
+function tappedSpot(event: MouseEvent<HTMLElement>): { x: number; y: number } | true {
+  const svg = event.currentTarget.querySelector("svg");
+  const [, , width = 0, height = 0] = svg?.getAttribute("viewBox")?.trim().split(/[\s,]+/).map(Number) ?? [];
+  const box = svg?.getBoundingClientRect();
+  if (box === undefined || !(box.width > 0 && box.height > 0 && width > 0 && height > 0)) return true;
+  const scale = Math.min(box.width / width, box.height / height);
+  const part = (from: number, size: number, drawn: number): number => Math.min(1, Math.max(0, (from - (size - drawn) / 2) / drawn));
+  return { x: part(event.clientX - box.left, box.width, width * scale), y: part(event.clientY - box.top, box.height, height * scale) };
+}
+
+/** Whether the block is the end of a reply still being written: a chart half written does not draw, and is no failure yet. */
+const ArrivingContext = createContext(false);
+
 function MermaidDiagram({ value: written }: { value: string }) {
   const t = useT();
   const { variables, key: theme } = useMermaidTheme();
@@ -140,7 +154,7 @@ function MermaidDiagram({ value: written }: { value: string }) {
   const value = narrow ? narrowFlowchart(written) : written;
   // a diagram drawn before is drawn at once, so the chat list mounting it again keeps its height
   const [shown, setShown] = useState<{ value: string; theme: string; svg: string | null; failed?: true }>(() => ({ value, theme, svg: drawnMermaid(value, theme) }));
-  const [zoomed, setZoomed] = useState(false);
+  const [zoomed, setZoomed] = useState<{ x: number; y: number } | true | null>(null);
   useEffect(() => {
     // runs again when what is shown changes too: a render for another source that lands late is replaced
     if (shown.value === value && shown.theme === theme && (shown.svg !== null || shown.failed)) return;
@@ -164,11 +178,11 @@ function MermaidDiagram({ value: written }: { value: string }) {
   if (svg === null) return <CodeBlock language="mermaid" value={written} state={failed ? "failed" : "loading"} />;
   return (
     <div className="markdown-mermaid-frame relative mb-[var(--space-3)]">
-      <div className="markdown-mermaid flex justify-center overflow-clip cursor-zoom-in [&_svg]:max-w-full [&_svg]:max-h-[var(--chat-image-max-h,24rem)] [&_svg]:h-auto [&_img]:max-w-full [&_img]:max-h-[var(--chat-image-max-h,24rem)] [&_img]:h-auto" onClick={() => setZoomed(true)} dangerouslySetInnerHTML={{ __html: svg }} />
+      <div className="markdown-mermaid flex justify-center overflow-clip cursor-zoom-in [&_svg]:max-w-full [&_svg]:max-h-[var(--chat-image-max-h,24rem)] [&_svg]:h-auto [&_img]:max-w-full [&_img]:max-h-[var(--chat-image-max-h,24rem)] [&_img]:h-auto" onClick={(event) => setZoomed(tappedSpot(event))} dangerouslySetInnerHTML={{ __html: svg }} />
       <button type="button" className="icon-button markdown-mermaid-zoom absolute top-[var(--space-1)] right-[var(--space-1)]" onClick={() => setZoomed(true)} aria-label={t("Enlarge diagram")} title={t("Enlarge diagram")}>
         <Maximize2 aria-hidden="true" />
       </button>
-      {zoomed && <MermaidLightbox svg={svg} onClose={() => setZoomed(false)} />}
+      {zoomed !== null && <MermaidLightbox svg={svg} at={zoomed === true ? undefined : zoomed} onClose={() => setZoomed(null)} />}
     </div>
   );
 }
@@ -462,11 +476,13 @@ function CodeBlock({ language, value, state }: { language: string; value: string
   const { lang: parsedLang, title: fenceTitle } = parseFenceInfo(language);
   const grammar = languageForFence(parsedLang);
   const plain = PLAIN_FENCE.test(parsedLang);
+  const arriving = useContext(ArrivingContext);
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const block = useRef<HTMLDivElement>(null);
-  const fold = useMemo(() => foldCode(value), [value]);
+  const diagramFence = plain || grammar === null;
+  const fold = useMemo(() => diagramFence && showsWhole(value) ? null : foldCode(value), [value, diagramFence]);
   const folded = fold !== null && !expanded;
   const tail = useFindableTail<HTMLSpanElement>(folded, setExpanded);
   // a user message's image named here is its chip, and the block plain text around it (InlineImages)
@@ -494,7 +510,7 @@ function CodeBlock({ language, value, state }: { language: string; value: string
   const fenceLang = parsedLang || "text";
   const lineCount = value.length === 0 ? 0 : value.replace(/\n$/, "").split("\n").length;
   // a picture an agent drew in a plain block keeps the terminal's grid it was drawn on (lib/diagramGrid.ts)
-  const diagram = (plain || grammar === null) && isDiagram(shown);
+  const diagram = diagramFence && isDiagram(shown);
   return (
     <div className={`markdown-code${wrapped ? " is-wrapped [&_.hl-code]:whitespace-pre-wrap [&_.hl-code]:wrap-anywhere [&_.hl-code_code]:whitespace-pre-wrap [&_.hl-code_code]:wrap-anywhere" : ""} w-full mb-[var(--space-3)] overflow-hidden border-[length:var(--hairline)] border-solid border-border-hairline-active rounded-xl bg-[color-mix(in_srgb,var(--bg-panel)_60%,var(--bg))] bg-clip-padding shadow-[var(--surface-highlight)] [.chat-bubble_&]:bg-panel text-text [&_.hl-note]:select-none [&_.hl-code]:px-[var(--space-4)] [&_.hl-code]:py-[var(--space-3)] [&_.hl-code]:text-sm ${diagram ? DIAGRAM_CODE_CLS : "[&_.hl-code]:leading-[var(--lh-code)] [.chat-compact-text_&_.hl-code]:leading-[var(--lh-base)]"} [.chat-compact-text_&_.hl-code]:text-xs`} ref={block} data-state={state}>
       <div className="markdown-code-header min-h-[calc(var(--control-h)-var(--space-1))] py-[var(--space-1)] pr-[var(--space-2)] pl-[var(--space-3)] flex items-center justify-between gap-[var(--space-2)] border-b-[length:var(--hairline)] border-b-border-hairline bg-[color-mix(in_srgb,var(--bg-elevated)_60%,var(--bg-panel))] text-text-dim font-mono text-meta select-none motion-reduce:transition-none">
@@ -514,6 +530,7 @@ function CodeBlock({ language, value, state }: { language: string; value: string
         </div>
       </div>
       {copyFailed && <p className="markdown-code-error m-0 pt-[var(--space-2)] px-[var(--space-3)] text-danger-text text-xs select-none" role="alert">{t("Couldn't copy. Select the text and copy it manually.")}</p>}
+      {state === "failed" && !arriving && <p className="markdown-code-failed select-none m-0 pt-[var(--space-2)] px-[var(--space-4)] text-text-dim text-xs">{t("This diagram could not be drawn, so its source is shown.")}</p>}
       {images !== null && named.some((piece) => typeof piece !== "string")
         ? <pre className="hl-code"><code>{named.map((piece, index) => typeof piece === "string" ? <Fragment key={index}>{linkFilePaths(piece, plain ? open : null)}</Fragment> : <ImageChip key={index} mention={piece} onOpen={images.open} />)}</code></pre>
         : diagram ? <DiagramCode code={shown} open={plain ? open : null} /> : <HighlightedCode code={shown} language={grammar} limit={CHAT_HIGHLIGHT_LIMIT} open={plain ? open : null} />}
@@ -721,7 +738,7 @@ const SettledMarkdownBlock = memo(function SettledMarkdownBlock({
       : parseCachedMarkdown(source, html, visualizations)),
     [source, html, visualizations, active],
   );
-  return <Blocks blocks={blocks} />;
+  return <ArrivingContext.Provider value={active}><Blocks blocks={blocks} /></ArrivingContext.Provider>;
 });
 
 /**
@@ -780,7 +797,8 @@ export const Markdown = memo(function Markdown({ children, className, html = fal
             />
           ))
         ) : (
-          <Blocks blocks={blocks!} />
+          // not split, so which block is still arriving is not known: none is a failure until the reply ends
+          <ArrivingContext.Provider value={streaming}><Blocks blocks={blocks!} /></ArrivingContext.Provider>
         )}
       </div>
       </TableCellBreaksContext.Provider>

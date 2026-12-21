@@ -1,14 +1,19 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { Minus, Plus, Scan, X } from "lucide-react";
 
 import { useT } from "../lib/i18n.ts";
 import { nativeModalOver } from "../lib/useFocusTrap.ts";
 import { cn } from "./ui/cn.ts";
 import { UiDialog } from "./ui/Dialog.tsx";
-import { FIT, MAX_ZOOM, MIN_ZOOM, PAN_STEP, STEP, usePanZoom, zoomAt } from "./usePanZoom.ts";
+import { FIT, MAX_ZOOM, MIN_ZOOM, PAN_STEP, readableView, STEP, usePanZoom, zoomAt } from "./usePanZoom.ts";
 
-/** `svg` is markup drawn into the page (Mermaid's own sanitized output); `src` is a figure drawn as an image. */
-export function MermaidLightbox({ svg, src, onClose }: ({ svg: string; src?: undefined } | { svg?: undefined; src: string }) & { onClose: () => void }) {
+const TOP_MIDDLE = { x: 0.5, y: 0 };
+
+/**
+ * `svg` is markup drawn into the page (Mermaid's own sanitized output); `src` is a figure drawn as an image. A chart
+ * too large to read as it fits opens at its own size, around `at`, the part of its width and height that was tapped.
+ */
+export function MermaidLightbox({ svg, src, at = TOP_MIDDLE, onClose }: ({ svg: string; src?: undefined } | { svg?: undefined; src: string }) & { at?: { x: number; y: number } | undefined; onClose: () => void }) {
   const t = useT();
   const close = useRef<HTMLButtonElement>(null);
   const surface = useRef<HTMLDivElement>(null);
@@ -19,6 +24,15 @@ export function MermaidLightbox({ svg, src, onClose }: ({ svg: string; src?: und
     setStageNode(node);
   }, []);
   const { view, setView, dragging, onPointerDown, onPointerMove, onPointerUp, onPointerCancel } = usePanZoom(stageNode);
+
+  const opened = useRef(false);
+  useLayoutEffect(() => {
+    const canvas = stageNode?.querySelector<HTMLElement>(".mermaid-lightbox-canvas");
+    if (!canvas || opened.current) return;
+    opened.current = true;
+    const [, , width = 0, height = 0] = canvas.querySelector("svg")?.getAttribute("viewBox")?.trim().split(/[\s,]+/).map(Number) ?? [];
+    setView(readableView({ width, height }, { width: canvas.offsetWidth, height: canvas.offsetHeight }, at));
+  }, [stageNode, at, setView]);
 
   const center = (): { x: number; y: number } => {
     const box = stage.current?.getBoundingClientRect();

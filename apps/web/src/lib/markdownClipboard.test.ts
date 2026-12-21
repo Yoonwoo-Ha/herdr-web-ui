@@ -41,6 +41,7 @@ describe("renderedClipboardPayload", () => {
     expect(html([element("P", [text("Run this")]), element("DIV", [
       element("DIV", [element("SPAN", [text("ts")]), element("BUTTON", [text("Copy")], { class: "icon-button markdown-code-copy" })], { class: "markdown-code-header" }),
       element("P", [text("Couldn't copy. Select the text and copy it manually.")], { class: "markdown-code-error", role: "alert" }),
+      element("P", [text("This diagram could not be drawn, so its source is shown.")], { class: "markdown-code-failed" }),
       element("PRE", [element("CODE", [text(code)])]),
       element("P", [text("Too long to highlight")], { class: "hl-note" }),
       element("BUTTON", [text("Show all 40 lines")], { class: "markdown-code-more" }),

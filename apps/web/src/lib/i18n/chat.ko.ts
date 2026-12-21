@@ -45,6 +45,7 @@ export const CHAT_KO: Record<string, string> = {
   "Message from another session": "다른 세션에서 온 메시지",
   "locked — the token gate is asking again": "잠김 — 토큰 게이트가 다시 물었습니다",
   "Enlarge diagram": "다이어그램 확대",
+  "This diagram could not be drawn, so its source is shown.": "이 다이어그램을 그리지 못해 원문을 보여 줍니다.",
   "Diagram": "다이어그램",
   "Zoom in": "확대",
   "Zoom out": "축소",

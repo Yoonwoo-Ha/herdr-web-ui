@@ -45,6 +45,7 @@ export const CHAT_JA: Record<string, string> = {
   "Message from another session": "別のセッションからのメッセージ",
   "locked — the token gate is asking again": "ロック中 — トークンゲートが再度確認しています",
   "Enlarge diagram": "図を拡大",
+  "This diagram could not be drawn, so its source is shown.": "この図を描画できなかったため、ソースを表示しています。",
   "Diagram": "図",
   "Zoom in": "拡大",
   "Zoom out": "縮小",

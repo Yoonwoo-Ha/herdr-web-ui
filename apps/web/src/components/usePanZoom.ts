@@ -16,6 +16,26 @@ export function zoomAt(view: View, factor: number, px: number, py: number): View
   return { scale, x: px - (px - view.x) * k, y: py - (py - view.y) * k };
 }
 
+/** A chart that fits its canvas at less than this is opened larger: its words, drawn at 14px, would be under 11px. */
+const READABLE_FIT = 0.8;
+
+/**
+ * The view a chart of `width` by `height`, fitted and centered in `canvas`, opens at: all of it where its words can be
+ * read, else at its own size with `spot` (a part of its width and height) in the middle, kept to the chart's edges.
+ */
+export function readableView(chart: { width: number; height: number }, canvas: { width: number; height: number }, spot: Point): View {
+  const fit = Math.min(canvas.width / chart.width, canvas.height / chart.height);
+  if (!(fit > 0) || !Number.isFinite(fit) || fit >= READABLE_FIT) return FIT;
+  const scale = clamp(1 / fit);
+  const along = (room: number, size: number, part: number): number => {
+    const drawn = size * fit * scale;
+    const start = ((room - size * fit) / 2) * scale;
+    const edge = drawn <= room ? (room - drawn) / 2 : Math.min(0, Math.max(room - drawn, room / 2 - part * drawn));
+    return Math.round(edge - start);
+  };
+  return { scale, x: along(canvas.width, chart.width, spot.x), y: along(canvas.height, chart.height, spot.y) };
+}
+
 interface Point { x: number; y: number }
 
 interface PanZoom {

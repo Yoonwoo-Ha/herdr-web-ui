@@ -75,4 +75,44 @@ describe("MermaidLightbox UiDialog controls", () => {
     });
     expect(closed).toBe(1);
   });
+
+  /** A phone's viewer: the canvas is 360 by 700, and a chart in it is drawn as wide or as high as that lets it be. */
+  const phone = (): void => {
+    const sizes = { offsetWidth: 360, offsetHeight: 700 };
+    for (const [name, value] of Object.entries(sizes)) Object.defineProperty(page.window.HTMLElement.prototype, name, { configurable: true, get: () => value });
+  };
+  const shown = () => {
+    const canvas = document.body.querySelector<HTMLElement>(".mermaid-lightbox-canvas")!;
+    const [, x, y, scale] = /translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(canvas.style.transform)!;
+    return { x: Number(x), y: Number(y), scale: Number(scale) };
+  };
+
+  it("opens a chart that fits only with tiny words at its own size, around the spot tapped", async () => {
+    phone();
+    // 900 by 700 fits a 360 wide canvas at 0.4, 280 high and 210 from its top
+    await page.render(<MermaidLightbox svg='<svg viewBox="0 0 900 700"><text>a</text></svg>' at={{ x: 0.5, y: 0.5 }} onClose={() => {}} />);
+    const view = shown();
+    expect(view.scale).toBeCloseTo(2.5, 5);
+    // the chart's middle is the canvas's middle
+    expect(view.x + 180 * view.scale).toBeCloseTo(180, 5);
+    expect(view.y + 350 * view.scale).toBeCloseTo(350, 5);
+    // Fit to screen still shows all of it
+    await act(async () => { document.body.querySelector<HTMLButtonElement>('button[aria-label="Fit to screen"]')!.click(); });
+    expect(shown()).toEqual({ x: 0, y: 0, scale: 1 });
+  });
+
+  it("starts at the chart's top when it was opened by its button, and never past the chart's edge", async () => {
+    phone();
+    await page.render(<MermaidLightbox svg='<svg viewBox="0 0 900 2100"><text>a</text></svg>' onClose={() => {}} />);
+    // fits at 1/3: 300 wide, 30 from the left, the canvas's whole height
+    expect(shown().scale).toBeCloseTo(3, 5);
+    expect(shown().y).toBeCloseTo(0, 5);
+    expect(shown().x + 180 * 3).toBeCloseTo(180, 5);
+  });
+
+  it("keeps a chart that is readable as it fits", async () => {
+    phone();
+    await page.render(<MermaidLightbox svg='<svg viewBox="0 0 400 300"><text>a</text></svg>' at={{ x: 0, y: 0 }} onClose={() => {}} />);
+    expect(shown()).toEqual({ x: 0, y: 0, scale: 1 });
+  });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { DIAGRAM_MAX_LINES, gridLine, isBarChart, isDiagram, wideChar, type GridPiece } from "./diagramGrid.ts";
+import { DIAGRAM_MAX_CHARS, DIAGRAM_MAX_LINES, EDGE_GAPS_MAX_CHARS, edgeGaps, gridLine, isBarChart, isDiagram, wideChar, type GridPiece } from "./diagramGrid.ts";
 
 const cols = (pieces: GridPiece[]): number => pieces.reduce((sum, piece) => sum + (piece.kind === "text" ? Array.from(piece.text).length : piece.cols), 0);
 const text = (pieces: GridPiece[]): string => pieces.map((piece) => piece.text).join("");
@@ -52,5 +52,35 @@ describe("diagram grid", () => {
     expect(isBarChart(["a ███ b ███"])).toBe(false);
     expect(isBarChart(["CPU ▒▒▒▒ 40%"])).toBe(false);
     expect(gridLine("██╗", false)).toEqual([{ kind: "text", text: "██╗" }]);
+  });
+
+  /** A box with one wide cell and many narrow ones, each of the row's edges but the first a space too far. */
+  const manyCells = (wide: number, narrow: number): string[] => [
+    `┌${"─".repeat(wide + 2)}${"┬─".repeat(narrow)}┐`,
+    `│${" ".repeat(wide)}x  ${"│  ".repeat(narrow)}│`,
+    `└${"─".repeat(wide + 2)}${"┴─".repeat(narrow)}┘`,
+  ];
+  const timed = (box: string[]) => {
+    const from = performance.now();
+    const gaps = edgeGaps(box);
+    return { gaps, ms: performance.now() - from };
+  };
+
+  it("sets every edge of a wide row in its column without reading the row again for each", () => {
+    const box = manyCells(1_500, 780);
+    expect(box.join("\n").length).toBeLessThanOrEqual(EDGE_GAPS_MAX_CHARS);
+    const { gaps, ms } = timed(box);
+    expect(gaps.get(1)).toHaveLength(781);
+    expect(gaps.get(1)!.every(({ spaces, cols }) => spaces === 2 && cols === 1)).toBe(true);
+    expect(ms).toBeLessThan(250);
+  });
+
+  it("leaves a box of 20,000 characters as it is drawn, at once", () => {
+    const box = manyCells(3_000, 1_569);
+    expect(box.join("\n").length).toBeGreaterThan(DIAGRAM_MAX_CHARS - 10);
+    expect(isDiagram(box.join("\n"))).toBe(true);
+    const { gaps, ms } = timed(box);
+    expect(gaps.size).toBe(0);
+    expect(ms).toBeLessThan(250);
   });
 });

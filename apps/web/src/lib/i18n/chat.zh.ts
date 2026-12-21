@@ -45,6 +45,7 @@ export const CHAT_ZH: Record<string, string> = {
   "Message from another session": "来自另一个会话的消息",
   "locked — the token gate is asking again": "已锁定 — 令牌门再次要求验证",
   "Enlarge diagram": "放大图表",
+  "This diagram could not be drawn, so its source is shown.": "无法绘制此图表，因此显示其源代码。",
   "Diagram": "图表",
   "Zoom in": "放大",
   "Zoom out": "缩小",
