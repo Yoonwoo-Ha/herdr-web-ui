@@ -465,10 +465,11 @@ describe("daily active message", () => {
   });
 
   test("every supported agent kind is a telemetry harness, or other until the Worker lists it", () => {
-    // the deployed Worker refuses a harness it does not list, so these count as other until a deploy adds them
-    const undeployed = new Set(["letta", "copilot", "dsh-tui", "cmd", "gemini"]);
-    for (const kind of undeployed) expect(harnessOf(kind)).toBe("other");
-    const missing = [...SUPPORTED_AGENT_KINDS].filter((kind) => !undeployed.has(kind) && !(TELEMETRY_HARNESSES as readonly string[]).includes(kind));
+    const named = ["copilot", "kimi", "kiro", "muse", "gemini", "cmd", "dsh-tui"] as const;
+    for (const kind of named) expect(harnessOf(kind)).toBe(kind);
+    for (const kind of ["letta", "prime-agent", "unknown", "dsh", "kimi-code"]) expect(harnessOf(kind)).toBe("other");
+    const removed = new Set(["letta", "prime-agent"]);
+    const missing = [...SUPPORTED_AGENT_KINDS].filter((kind) => !removed.has(kind) && !(TELEMETRY_HARNESSES as readonly string[]).includes(kind));
     if (missing.length > 0) throw new Error(`${missing.join(", ")}: add it to TELEMETRY_HARNESSES and deploy the Worker`);
     expect(missing).toEqual([]);
   });

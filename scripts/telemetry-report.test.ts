@@ -3,6 +3,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { TELEMETRY_HARNESSES } from "../packages/protocol/telemetry.ts";
 import { atDay, COUNTER_SHARES, COUNTS_BUCKETS, COUNTS_INSTALLS, COUNTS_PER_INSTALL, COUNTS_SHOWN, RUNTIME_SHARE, RUNTIME_ACTIVITY, RUNTIME_CHANGES, SWITCH_DAYS_BY_VERSION, SWITCHES_BY_AGENT, counterShares, html, QUERIES, table } from "./telemetry-report.ts";
 
 /** scripts/telemetry-report.ts with a stand-in bunx on a private PATH: no wrangler, no D1. */
@@ -104,6 +105,11 @@ describe("telemetry report queries", () => {
 });
 
 describe("telemetry report: button counts", () => {
+  it("includes every telemetry harness in the agent switch report", () => {
+    const query = QUERIES.find((entry) => entry.title === SWITCHES_BY_AGENT)!.sql;
+    for (const harness of TELEMETRY_HARNESSES) expect(query).toContain(`SELECT '${harness}' AS agent`);
+  });
+
   it("count per width over the last 7 finished days, by kind of agent and by version, from stored rows", () => {
     const db = new Database(":memory:");
     db.exec(readFileSync(join(import.meta.dir, "../apps/telemetry/schema.sql"), "utf8"));

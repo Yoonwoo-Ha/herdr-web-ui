@@ -212,8 +212,8 @@ export type InstallMethod = "plugin" | "managed" | "source";
 /** The terminal runtime the server serves (server/herdr-core/runtime.ts): herdr's TUI server, or herdr-core. */
 export type TelemetryRuntime = "herdr" | "herdr-core";
 
-/** Harness kinds an active message may name: the supported agents (shared/supported-agents.ts) and "other". A literal list, not an import, so the Worker's copy only changes with a deploy. */
-export const TELEMETRY_HARNESSES = ["agy", "claude", "codex", "devin", "gjc", "grok", "hermes", "omo", "omp", "opencode", "other", "pi"] as const;
+/** Harness kinds an active message may name: the agent kinds Ovis labels and "other". A literal list, not an import, so the Worker's copy only changes with a deploy. */
+export const TELEMETRY_HARNESSES = ["agy", "claude", "cmd", "codex", "copilot", "devin", "dsh-tui", "gemini", "gjc", "grok", "hermes", "kimi", "kiro", "muse", "omo", "omp", "opencode", "other", "pi"] as const;
 export type TelemetryHarness = typeof TELEMETRY_HARNESSES[number];
 
 /** The harness a pane's herdr agent counts as: null for no agent, "other" for one not in the list. */

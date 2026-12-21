@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ACTIVE_LATE_DAYS, COUNTS_LATE_DAYS, TELEMETRY_COUNTERS, TELEMETRY_SHOWN, TELEMETRY_THEME_IDS, telemetrySettings, type TelemetrySettings, type TelemetryUsage, type TelemetryWidthCounts } from "../../packages/protocol/telemetry.ts";
+import { ACTIVE_LATE_DAYS, COUNTS_LATE_DAYS, TELEMETRY_COUNTERS, TELEMETRY_SHOWN, TELEMETRY_THEME_IDS, telemetrySettings, type TelemetryHarness, type TelemetrySettings, type TelemetryUsage, type TelemetryWidthCounts } from "../../packages/protocol/telemetry.ts";
 import { handle, readActive, readCounts, readEvent, requestCountry, type Env } from "./worker.ts";
 
 const event = {
@@ -299,6 +299,14 @@ describe("telemetry receiver: active", () => {
     expect(readActive({ ...active, day: "2026-10-06" }, now)?.day).toBe("2026-10-06");
   });
 
+  test("active: readActive accepts the named harnesses while keeping older rows valid", () => {
+    const named = ["cmd", "copilot", "dsh-tui", "gemini", "kimi", "kiro", "muse"] as const;
+    expect(readActive({ ...active, harnesses: [...active.harnesses, ...named].sort() }, now)?.harnesses).toEqual([
+      "agy", "claude", "cmd", "codex", "copilot", "dsh-tui", "gemini", "kimi", "kiro", "muse", "other",
+    ].filter((harness) => active.harnesses.includes(harness) || (named as readonly string[]).includes(harness)) as TelemetryHarness[]);
+    expect(readActive({ ...active, harnesses: ["claude", "codex", "other"] }, now)?.harnesses).toEqual(active.harnesses as TelemetryHarness[]);
+  });
+
   test("active: readActive refuses a day outside the window or not a date", () => {
     const { day: _day, ...noDay } = active;
     for (const body of [{ ...active, day: "2026-10-05" }, { ...active, day: "2026-10-09" }, { ...active, day: "2026-02-30" }, { ...active, day: "2026-10-8" }, noDay]) {
@@ -395,7 +403,7 @@ describe("telemetry receiver: active", () => {
     for (const bad of [
       { ...usage, agents },
       { ...usage, answers: {} },
-      { ...usage, agents: { gemini: { ovis: 0, other: 1, versions: [] } }, answers: {} },
+      { ...usage, agents: { cursor: { ovis: 0, other: 1, versions: [] } }, answers: {} },
       { ...usage, agents: { claude: { ovis: 0, other: 1, versions: ["2.1.330"] } }, answers: {} },
       { ...usage, agents: { claude: { ovis: 0, other: 1, versions: ["2.2", "2.1"] } }, answers: {} },
       { ...usage, agents: { claude: { ovis: 0, other: 1, versions: ["1.0", "1.1", "1.2", "1.3", "1.4"] } }, answers: {} },
