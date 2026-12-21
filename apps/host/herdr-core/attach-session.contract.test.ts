@@ -111,6 +111,8 @@ describe.skipIf(!bin || process.platform === "win32")("a herdr-core attach where
       expect(await client.jobs.list()).toHaveLength(1);
       const active = await client.spawn({ key: crypto.randomUUID(), argv: ["/bin/sleep", "120"], cwd });
       expect(await active.wait({ waitMs: 10 })).toMatchObject({ state: "running" });
+      expect((await client.jobs.waitAll([job.id, active.id], { waitMs: 10 })).map(j => [j.id, j.state]))
+        .toEqual([[job.id, "finished"], [active.id, "running"]]);
       await active.cancel();
       expect(await active.wait({ waitMs: 5000 })).toMatchObject({ state: "finished" });
       expect((await job.result()).code).toBe(7);

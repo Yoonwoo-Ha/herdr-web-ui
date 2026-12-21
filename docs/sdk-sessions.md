@@ -587,6 +587,12 @@ ovis sdk call jobs.wait --input '{"machineId":"builder","id":"JOB_ID","waitMs":6
 ovis sdk call jobs.cancel --input '{"machineId":"builder","id":"JOB_ID"}'
 ```
 
+Use `await builder.jobs.waitAll([buildId, testId], { waitMs: 5000, signal })` to check up to
+eight jobs on the same PC in parallel. Duplicate IDs share a wait. Results stay in input order,
+and a job can still be running at the deadline. A failed request rejects the batch. You can
+check the same IDs again without spawning new jobs. Cancelling a wait leaves the jobs running.
+On a PC without job support, `exec_unsupported` leaves the terminal untouched.
+
 `jobs.list` shows the most recently observed states. After reconnecting, use
 `builder.jobs.get(jobId)` to read status, output, wait or cancel. Each wait lasts up to 60
 seconds. A finished job reports the program's exit status. The output combines both streams
