@@ -105,7 +105,8 @@ function sameDirectCarriers(a?: readonly string[], b?: readonly string[]): boole
   return left.length === right.length && left.every((entry, index) => entry === right[index]);
 }
 
-function savedPairingChanged(previous: RelayDevice | undefined, next: RelayDevice): boolean {
+/** Whether what a saved pairing opens its PC with, or the name it is listed by, is another now. */
+export function savedPairingChanged(previous: RelayDevice | undefined, next: RelayDevice): boolean {
   if (previous === undefined) return next.device_id !== null;
   return previous.device_id !== next.device_id
     || previous.public_spki !== next.public_spki

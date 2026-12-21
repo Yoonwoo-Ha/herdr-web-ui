@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { ACCOUNT_SIGN_OUT_EVENT } from "../../../../../packages/account/service.ts";
 import { ACCOUNT_SESSION_EVENT, indexedAccountStore, watchAccountWrites, type AccountStore } from "../../../../../packages/account/store.ts";
 import { SignedOutError } from "../../../../../packages/account/service-wire.ts";
@@ -8,17 +8,16 @@ import { apiFetch } from "../host.ts";
 import { thisDeviceLabel } from "../phone.ts";
 import { usePageVisible } from "../visibility.ts";
 import { OtherPcs, otherPcServer, type OtherPcCandidate, type OtherPcsDeps } from "../relay/otherPcs.ts";
-import { notifySavedDeviceWrite, SAVED_PCS_CHANGED_EVENT, watchSavedDeviceWrites, type RelayDevice, type ShellDeviceStore } from "../relay/device.ts";
+import { notifySavedDeviceWrite, type RelayDevice, type ShellDeviceStore } from "../relay/device.ts";
 import { offerOf } from "../relay/shellState.ts";
 import { pagePcDeps } from "../relay/pagePcDeps.ts";
 import { pcOpenability } from "../relay/pcOpenability.ts";
 import { PC_RECHECK_MS, pairingTakesOver } from "../relay/pcHub.ts";
 import { pcRemoval, type PcRemoval } from "../relay/removedPcs.ts";
 import type { openRelayTransport } from "../relay/transport.ts";
+import { useSavedPairings } from "../relay/useSavedPairings.ts";
 import { accountDevice, withAccountDevice } from "./accountDevice.ts";
 import type { ListedAccountPc, usePageAccountCheck } from "./useAccountPcs.ts";
-
-export { SAVED_PCS_CHANGED_EVENT };
 
 interface LegacyRelayPcWire {
   readonly id: string;
@@ -299,24 +298,6 @@ export function browserCandidates(
 
 type AccountCheck = ReturnType<typeof usePageAccountCheck>["accountCheck"];
 
-function sameSavedDevices(a: readonly RelayDevice[], b: readonly RelayDevice[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let index = 0; index < a.length; index++) {
-    const left = a[index]!;
-    const right = b[index]!;
-    if (left.server_id !== right.server_id
-      || left.device_id !== right.device_id
-      || left.public_spki !== right.public_spki
-      || left.relay !== right.relay
-      || left.server_public_key !== right.server_public_key
-      || left.name !== right.name) return false;
-    const ld = left.direct ?? [];
-    const rd = right.direct ?? [];
-    if (ld.length !== rd.length || ld.some((carrier, i) => carrier !== rd[i])) return false;
-  }
-  return true;
-}
-
 /**
  * Feeds verified directory candidates and browser-saved pairings (including migrated legacy host relay PCs)
  * directly to `OtherPcs`. Works in both Electron desktop and regular browsers, with or without an account.
@@ -334,38 +315,10 @@ export function useBrowserTrees(
   const store = check?.source.store ?? indexedAccountStore;
   const signInId = check?.pcs.browserSignInId ?? undefined;
   const directory = check?.pcs.directory;
-  const [savedDevices, setSavedDevices] = useState<readonly RelayDevice[]>(NO_SAVED);
+  const savedDevices = useSavedPairings(others !== null);
   const savedRef = useRef(savedDevices);
   savedRef.current = savedDevices;
   useEffect(() => others ? watchAccountWrites() : undefined, [others]);
-  useEffect(() => others ? watchSavedDeviceWrites() : undefined, [others]);
-  useEffect(() => {
-    if (!others) return;
-    let live = true;
-    let seq = 0;
-    const loadSaved = (): void => {
-      const mine = ++seq;
-      void import("../relay/device.ts")
-        .then(({ indexedDeviceStore }) => indexedDeviceStore.list())
-        .then((rows) => {
-          if (!live || mine !== seq) return;
-          const paired = rows.filter((row) => row.device_id !== null);
-          setSavedDevices((prev) => sameSavedDevices(prev, paired) ? prev : paired);
-        })
-        .catch(() => { /* IndexedDB unavailable */ });
-    };
-    const onVisibility = (): void => { if (typeof document === "undefined" || !document.hidden) loadSaved(); };
-    loadSaved();
-    window.addEventListener(SAVED_PCS_CHANGED_EVENT, loadSaved);
-    window.addEventListener("focus", loadSaved);
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      live = false;
-      window.removeEventListener(SAVED_PCS_CHANGED_EVENT, loadSaved);
-      window.removeEventListener("focus", loadSaved);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, [others]);
   // Clearing the rows changes the roster, which itself reruns the effect. An ended listing stays
   // ineligible until the account reader returns a fresh directory for the current sign-in.
   const endedDirectory = useRef<typeof directory>(undefined);
