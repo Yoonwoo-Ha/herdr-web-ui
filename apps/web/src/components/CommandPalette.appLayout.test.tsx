@@ -62,10 +62,10 @@ describe("the command palette on a PC the Herdr app lays out", () => {
     page.window.document.body.append(dialog);
   }
 
-  async function rows(offer: LayoutOffer, selectedPaneId: string, initialQuery: string, actions = actionsOf(offer), shown = snapshot, online = false, watching = false): Promise<string[]> {
+  async function rows(offer: LayoutOffer, selectedPaneId: string, initialQuery: string, actions = actionsOf(offer), shown = snapshot, online = false, watching = false, listedMachines = machines): Promise<string[]> {
     await page.render(null);
     await page.render(createElement(SettingsProvider, null, createElement(AppLayoutContext.Provider, { value: offer },
-      createElement(CommandPalette, { open: true, initialQuery, onClose: () => {}, machines, onSelect: () => {}, snapshot: shown, online, selectedPaneId, view: "chat", actions, watching }))));
+      createElement(CommandPalette, { open: true, initialQuery, onClose: () => {}, machines: listedMachines, onSelect: () => {}, snapshot: shown, online, selectedPaneId, view: "chat", actions, watching }))));
     return listed();
   }
 
@@ -75,15 +75,67 @@ describe("the command palette on a PC the Herdr app lays out", () => {
     expect(await rows(TUI, "p3", ">move tab")).toEqual(["Move tab to w1"]);
   });
 
-  it("keeps the footer's path line when a settings action replaces a pane under the pointer", async () => {
+  it("empties the footer's path, and keeps its line, when a settings action replaces a pane under the pointer", async () => {
+    const located = { ...snapshot, panes: snapshot.panes.map((entry) => ({ ...entry, cwd: "/work/w1" })) };
+    const path = () => oneInDoc(".palette-footer-path").textContent;
+    await rows(TUI, "p1", "w1", undefined, located, false, false, [{ ...machines[0]!, snapshot: located }]);
+    expect(path()).toBe("/work/w1");
     await rows(TUI, "p1", "theme");
-    const path = () => oneInDoc(".palette-footer-path");
-    expect([...path().childNodes]).toEqual([]);
     const first = page.window.document.querySelector('[data-section="settings-pages"] [role="option"]');
     if (!first) throw new Error("No settings option");
     await act(async () => { first.dispatchEvent(new page.window.MouseEvent("mousemove", { bubbles: true })); });
-    expect([...path().childNodes]).toEqual([]);
-    expect([...oneInDoc(".palette-footer-place").childNodes].map((node) => node.nodeType === 3 ? node.textContent : node)).toEqual(["Appearance"]);
+    expect(path()).toBe("");
+  });
+
+  const busy: SessionSnapshot = { ...snapshot, panes: [{ ...pane("p1", "w1", "w1:t1"), agent: "claude", label: "Fix the retry", agent_status: "working" }, { ...pane("p2", "w1", "w1:t1"), agent: "codex", label: "Review" }, { ...pane("p3", "w2", "w2:t1"), agent: "claude", label: "Release" }] };
+  const local = { ...machines[0]!, snapshot: busy };
+  const texts = (selector: string) => [...document.querySelectorAll(selector)].map((node) => node.textContent);
+
+  it("names the workspace in each pane's row, and draws a head only where the panes of another PC start", async () => {
+    await rows(TUI, "p1", "", undefined, busy, false, false, [local]);
+    expect(texts(".palette-pane .palette-row-title")).toEqual(["Fix the retry", "Fix the retry", "Release"]);
+    expect(texts(".palette-pane .palette-row-detail")).toEqual(["w1", "w1 · Review", "w2"]);
+    expect(texts(".palette-section-heading")).toEqual(["Actions"]);
+    expect([...document.querySelectorAll(".palette-section[data-machine]")].map((group) => group.getAttribute("aria-label"))).toEqual(["w1", "w2"]);
+
+    const build = { ...local, id: "build", name: "Build PC" };
+    await rows(TUI, "p1", "", undefined, busy, false, false, [local, build]);
+    expect(texts(".palette-section-heading")).toEqual(["Host", "Build PC", "HostActions"]);
+    await rows(TUI, "p1", "release", undefined, busy, false, false, [local, build]);
+    expect(texts(".palette-pane .palette-row-detail")).toEqual(["Host · w2", "Build PC · w2"]);
+  });
+
+  it("says a state in words only when there is something to tell, and names it for a screen reader either way", async () => {
+    await rows(TUI, "p1", "", undefined, busy, false, false, [local]);
+    const state = (paneId: string) => oneInDoc(`[data-pane="${paneId}"] [data-status]`);
+    expect(state("p1").querySelector(".visually-hidden")).toBeNull();
+    expect(state("p1").textContent).toBe("Working");
+    expect(state("p3").querySelector(".visually-hidden")?.textContent).toBe("Ready");
+    expect(state("p3").getAttribute("aria-label")).toBe("Agent Ready");
+  });
+
+  it("offers only the states some pane is in, keeps the picked one, and the arrows walk what is offered", async () => {
+    await rows(TUI, "p1", "", undefined, busy, false, false, [local]);
+    const offered = () => [...document.querySelectorAll(".palette-filter")].map((chip) => chip.getAttribute("data-status"));
+    const press = (key: string) => act(async () => { document.activeElement!.dispatchEvent(new page.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }) as unknown as Event); });
+    expect(offered()).toEqual(["all", "working", "idle"]);
+    await act(async () => { oneInDoc('.palette-filter[data-status="all"]').focus(); });
+    await press("ArrowLeft");
+    expect(document.activeElement?.getAttribute("data-status")).toBe("idle");
+    await press("b");
+    expect(offered()).toEqual(["all", "blocked", "working", "idle"]);
+    expect(oneInDoc('.palette-filter[aria-checked="true"]').getAttribute("data-status")).toBe("blocked");
+  });
+
+  it("clears the search with one press, back in the field, and Tab skips that button", async () => {
+    await rows(TUI, "p1", "release", undefined, busy, false, false, [local]);
+    const input = oneInDoc<HTMLInputElement>('input[type="search"]');
+    const clear = oneInDoc('[aria-label="Clear search"]');
+    expect(clear.tabIndex).toBe(-1);
+    await act(async () => { clear.click(); });
+    expect(input.value).toBe("");
+    expect(document.activeElement).toBe(input);
+    expect(document.querySelector('[aria-label="Clear search"]')).toBeNull();
   });
 
   it("lists Close pane where App offers it, and not when opened over another dialog, where it would close the pane under it", async () => {

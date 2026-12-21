@@ -513,7 +513,6 @@ const BASE: Record<string, string> = {
   // t3code ports (d)
   "Change PC": "PC 바꾸기",
   "Forget this PC": "이 PC 잊기",
-  "Selected": "선택됨",
   "Unsent text · {destination}": "보내지 않은 글 · {destination}",
   "Text you had not sent before herdr restarted. Copy it and paste it where you need it. Nothing here is sent.": "재시작 전에 보내지 못한 글입니다. 복사해서 필요한 곳에 붙여 넣으세요. 자동으로 보내지 않습니다.",
   "Put in message box adds this text to {destination}. Nothing is sent.": "입력창에 넣기를 누르면 {destination}에 글이 들어갑니다. 보내지는 않습니다.",

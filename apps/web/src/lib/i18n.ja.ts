@@ -515,7 +515,6 @@ const BASE: Record<string, string> = {
   // t3code ports (d)
   "Change PC": "PCを切り替え",
   "Forget this PC": "このPCを削除",
-  "Selected": "選択中",
   "Unsent text · {destination}": "未送信のテキスト · {destination}",
   "Text you had not sent before herdr restarted. Copy it and paste it where you need it. Nothing here is sent.": "再起動前に送信されなかったテキストです。コピーして必要な場所に貼り付けてください。自動では送信されません。",
   "Put in message box adds this text to {destination}. Nothing is sent.": "「入力欄に入れる」を押すと {destination} にテキストが入ります。送信はしません。",

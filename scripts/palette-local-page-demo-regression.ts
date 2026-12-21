@@ -29,6 +29,12 @@ async function run(browser: Browser, origin: string, port: number, width: number
   const search = page.getByRole("dialog", { name: "Command palette" }).getByRole("searchbox", { name: "Search panes and actions", exact: true });
   await search.waitFor();
   await search.fill(">open a page");
+  // the field has no padding at its sides: a focus ring drawn inside its edge lies over the first letter
+  const letter = await search.evaluate((input) => {
+    const style = getComputedStyle(input);
+    return { focused: input.matches(":focus-visible"), starts: parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft), ring: style.outlineStyle === "none" ? 0 : Math.max(0, -parseFloat(style.outlineOffset)) };
+  });
+  assert.ok(letter.focused && letter.ring <= letter.starts, `${tag}: the focus ring leaves the first letter typed whole (${JSON.stringify(letter)})`);
   await page.getByRole("option", { name: "Open a page on this PC…", exact: true }).click();
   assert.equal(await search.inputValue(), "localhost:", `${tag}: the row starts the address and keeps the palette open`);
   await search.pressSequentially(`${port}/#/graph`);

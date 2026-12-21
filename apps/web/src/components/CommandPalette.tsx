@@ -4,10 +4,10 @@ import type { TelemetryAction } from "../../../../packages/protocol/telemetry.ts
 import { moveDestinations } from "../lib/layoutTargets.ts";
 import { useAppLayout, MachineContext, useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type MutableRefObject, type ReactNode } from "react";
-import { ArrowDownAZ, ArrowRightToLine, Bell, Columns2, CopyX, CornerLeftUp, Folder, FolderInput, FolderOpen, FolderSearch, GitBranch, Globe, History, ListFilter, LoaderCircle, Maximize2, MessageSquarePlus, Minimize2, Monitor, PanelLeft, Pencil, Pin, Plus, Puzzle, RefreshCw, RotateCcw, Rows2, Search, Settings, SunMoon, SwitchCamera, TextSearch, X } from "lucide-react";
+import { ArrowDownAZ, ArrowRightToLine, Bell, CircleX, Columns2, CopyX, CornerLeftUp, Folder, FolderInput, FolderOpen, FolderSearch, GitBranch, Globe, History, ListFilter, LoaderCircle, Maximize2, MessageSquarePlus, Minimize2, Monitor, PanelLeft, Pencil, Pin, Plus, Puzzle, RefreshCw, RotateCcw, Rows2, Search, Settings, SunMoon, SwitchCamera, TextSearch, X } from "lucide-react";
 
 import "./CommandPalette.css";
-import { MENU_HEADING_CLS, menuItemClasses } from "./ui/menuClasses.ts";
+import { MENU_ITEM_MAIN_CLS, menuItemClasses } from "./ui/menuClasses.ts";
 
 import type { DirectoryListing, HerdrPane, PluginActions, SessionSnapshot, TabInfo } from "../../../../packages/protocol/protocol.ts";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
@@ -29,7 +29,7 @@ import { displayPaneTitle, StatusBadge } from "./SidebarParts.tsx";
 import { useSettingsPages } from "../lib/settingsPages.ts";
 import { folderName, taskTitle, unsaidLine } from "../lib/paneName.ts";
 import { agentTabName } from "../lib/sidebarAgents.ts";
-import { autoTabLabel, customTabLabel, tabLabel } from "../lib/tabName.ts";
+import { autoTabLabel, customTabLabel } from "../lib/tabName.ts";
 import { shownTabLabels, subscribeTabLabels } from "../lib/tabLabels.ts";
 import { useT } from "../lib/i18n.ts";
 import { useEdgeFades } from "../lib/useEdgeFades.ts";
@@ -99,8 +99,7 @@ interface PaletteSectionView {
   machineName?: string | undefined;
   workspaceId?: string;
   machineId?: string;
-  branch: string | null;
-  placeNamesWorkspace: boolean;
+  branch?: string | null;
   rows: PaletteRow[];
 }
 
@@ -145,7 +144,7 @@ function panePath(pane: HerdrPane): string {
 }
 
 function branchBeside(label: string, branch: string | null | undefined): string | null {
-  if (!branch || branch === label || worktreeLabel(branch) === label) return null;
+  if (!branch || branch === label || worktreeLabel(branch) === label || lastSegment(branch) === label) return null;
   return branch;
 }
 
@@ -157,7 +156,7 @@ function PaletteFilters({ label, onKeyDown, children }: { label: string; onKeyDo
   return (
     <div
       ref={row}
-      className="palette-filters flex flex-none gap-1.5 px-3 py-2 overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden bg-transparent border-b border-border-hairline"
+      className="palette-filters flex flex-none gap-1 px-2 pt-2 pb-1 overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [@media(pointer:coarse)]:py-1.5"
       role="radiogroup"
       aria-label={label}
       onKeyDown={onKeyDown}
@@ -168,6 +167,18 @@ function PaletteFilters({ label, onKeyDown, children }: { label: string; onKeyDo
 }
 
 const KBD_CLS = kbdClasses("kbd min-w-[var(--kbd-h)]");
+const HEADING_CLS = "palette-section-heading flex items-baseline gap-2 px-2 pt-3 pb-1 text-meta font-medium text-text-dim";
+
+/** A row's name with what places it: beside the name on a wide palette, under it on a phone, where names need the width. */
+function RowText({ title, detail }: { title: string; detail?: string | null | undefined }) {
+  if (detail === undefined) return <span className="menu-item-main">{title}</span>;
+  return (
+    <span className={cn(MENU_ITEM_MAIN_CLS, "flex items-baseline gap-2 [@media(max-width:640px)]:flex-col [@media(max-width:640px)]:gap-0.5")}>
+      <span className="palette-row-title flex-[0_1_auto] min-w-0 max-w-full truncate text-text-strong">{title}</span>
+      {detail && <span className="palette-row-detail flex-[1_1_0] min-w-0 max-w-full truncate font-normal text-text-dim text-meta [@media(max-width:640px)]:flex-none">{detail}</span>}
+    </span>
+  );
+}
 
 function ShortcutHint({ shortcutId }: { shortcutId?: ShortcutId | undefined }) {
   const { settings } = useSettings();
@@ -434,6 +445,7 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
     }
     return total;
   }, [machines, statusOf]);
+  const shownFilters = STATUS_FILTERS.filter((status) => status === "all" || status === filter || counts[status] > 0);
   const { actionsOnly, text } = parseQuery(query);
 
   // herdr's Goto picker: a row per pane under its workspace; `>` keeps the actions alone (T3 Code's
@@ -451,15 +463,15 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
           ...(openFiles ? [{ kind: "action" as const, action: { id: "open-folder", label: t("Open in Files"), icon: FolderOpen, run: () => { requestFilesFolder(listing.path, machineId); openFiles(); } } }] : []),
           ...(listing.parent !== null ? [{ kind: "folder" as const, id: "up", label: "..", path: listing.parent, detail: null, icon: CornerLeftUp }] : []),
         ];
-        if (here.length > 0) list.push({ id: "folder-here", heading: folderQueryFor(listing.path, listing.home), machineName, branch: null, placeNamesWorkspace: false, rows: here });
+        if (here.length > 0) list.push({ id: "folder-here", heading: folderQueryFor(listing.path, listing.home), machineName, rows: here });
       }
       const pinned = pinnedFolders(pins, machineId, snapshot?.panes ?? []);
       const pinnedRows = matchFolders(pinned, query, home, FOLDERS_SHOWN).map((path) => jump(path, "pin", Pin));
-      if (pinnedRows.length > 0) list.push({ id: "pinned-folders", heading: t("Pinned folders"), machineName, branch: null, placeNamesWorkspace: false, rows: pinnedRows });
+      if (pinnedRows.length > 0) list.push({ id: "pinned-folders", heading: t("Pinned folders"), machineName, rows: pinnedRows });
       const recentRows = matchFolders(recentFolders.filter((path) => !pinned.includes(path)), query, home, FOLDERS_SHOWN).map((path) => jump(path, "recent", History));
-      if (recentRows.length > 0) list.push({ id: "recent-folders", heading: t("Recent folders"), machineName, branch: null, placeNamesWorkspace: false, rows: recentRows });
+      if (recentRows.length > 0) list.push({ id: "recent-folders", heading: t("Recent folders"), machineName, rows: recentRows });
       const names = listing ? browseEntries(listing.directories, folder.filter) : [];
-      if (listing && names.length > 0) list.push({ id: "folder-list", heading: t("Folders"), machineName, branch: null, placeNamesWorkspace: false, rows: names.map((name) => ({ kind: "folder", id: `dir:${name}`, label: name, path: childPath(listing.path, name), detail: null, icon: Folder })) });
+      if (listing && names.length > 0) list.push({ id: "folder-list", heading: t("Folders"), machineName, rows: names.map((name) => ({ kind: "folder", id: `dir:${name}`, label: name, path: childPath(listing.path, name), detail: null, icon: Folder })) });
       return list;
     }
     const { openLocalPage } = actions;
@@ -467,26 +479,26 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
     if (openLocalPage !== null && page !== null && panelUrl(page, window.location) !== null) {
       const { host, pathname, search, hash } = new URL(page);
       const rest = `${pathname}${search}${hash}`;
-      list.push({ id: "local-page", heading: t("Page on this PC"), branch: null, placeNamesWorkspace: false, rows: [{ kind: "action", action: { id: "open-local-page", label: t("Open {address}", { address: `${host}${rest === "/" ? "" : rest}` }), icon: Globe, run: () => openLocalPage(page) } }] });
+      list.push({ id: "local-page", heading: t("Page on this PC"), rows: [{ kind: "action", action: { id: "open-local-page", label: t("Open {address}", { address: `${host}${rest === "/" ? "" : rest}` }), icon: Globe, run: () => openLocalPage(page) } }] });
     }
     if (!actionsOnly) {
       const panes = rankMachinePanes(text, machines, filter, branches, t, statusOf);
       if (text === "" && filter === "all") {
         const recent = recentTargets(panes, recentPaneIds, selectedPaneId === null ? null : { machineId, paneId: selectedPaneId }, RECENT_SHOWN);
-        if (recent.length > 0) list.push({ id: "recent", heading: t("Recent"), branch: null, placeNamesWorkspace: true, rows: recent.map((entry) => ({ kind: "pane", ...entry })) });
+        if (recent.length > 0) list.push({ id: "recent", heading: t("Recent"), rows: recent.map((entry) => ({ kind: "pane", ...entry })) });
       }
       for (const group of groupMachinePanes(panes, machines, text !== "")) {
         const heading = group.workspace?.label ?? t("Unknown workspace");
-        list.push({ id: group.id, workspaceId: group.workspaceId, machineId: group.machine.id, machineName: multiMachine ? group.machine.name : undefined, heading, branch: branchBeside(heading, branches.get(group.machine.id)?.get(group.workspaceId)?.branch), placeNamesWorkspace: false, rows: group.panes.map((entry) => ({ kind: "pane", ...entry })) });
+        list.push({ id: group.id, workspaceId: group.workspaceId, machineId: group.machine.id, machineName: multiMachine ? group.machine.name : undefined, heading, branch: branchBeside(heading, branches.get(group.machine.id)?.get(group.workspaceId)?.branch), rows: group.panes.map((entry) => ({ kind: "pane", ...entry })) });
       }
     }
     if (actionsOnly || filter === "all") {
       const visible = rankByTitle(text, [...paletteActions, ...(text === "" ? [] : moveActions)].map((action) => ({ item: action, title: action.label, aliases: aliasesByAction[action.id] })));
-      if (visible.length > 0) list.push({ id: "actions", heading: t("Actions"), machineName: multiMachine ? selectedMachineName : undefined, branch: null, placeNamesWorkspace: false, rows: visible.map((action) => ({ kind: "action", action })) });
+      if (visible.length > 0) list.push({ id: "actions", heading: t("Actions"), machineName: multiMachine ? selectedMachineName : undefined, rows: visible.map((action) => ({ kind: "action", action })) });
       const pages = text === "" ? [] : rankByTitle(text, settingsActions.map(({ action, aliases }) => ({ item: action, title: action.label, aliases })));
-      if (pages.length > 0) list.push({ id: "settings-pages", heading: t("Settings"), machineName: multiMachine ? selectedMachineName : undefined, branch: null, placeNamesWorkspace: false, rows: pages.map((action) => ({ kind: "action", action })) });
+      if (pages.length > 0) list.push({ id: "settings-pages", heading: t("Settings"), machineName: multiMachine ? selectedMachineName : undefined, rows: pages.map((action) => ({ kind: "action", action })) });
       const offered = offeredPluginActions(plugins, selectedPaneId !== null, text);
-      if (offered.length > 0) list.push({ id: "plugins", heading: t("Plugin actions"), machineName: multiMachine ? selectedMachineName : undefined, branch: null, placeNamesWorkspace: false, rows: offered.map((item) => ({ kind: "plugin", offered: item })) });
+      if (offered.length > 0) list.push({ id: "plugins", heading: t("Plugin actions"), machineName: multiMachine ? selectedMachineName : undefined, rows: offered.map((item) => ({ kind: "plugin", offered: item })) });
     }
     return list;
   }, [actionsOnly, text, filter, statusOf, machines, multiMachine, selectedMachineName, machineId, branches, recentPaneIds, selectedPaneId, paletteActions, moveActions, aliasesByAction, settingsActions, plugins, t, folder?.directory, folder?.filter, query, browse, home, pins, recentFolders, snapshot, actions]);
@@ -676,8 +688,8 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
   const onChipsKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     event.preventDefault();
-    const at = STATUS_FILTERS.indexOf(filter);
-    const next = STATUS_FILTERS[(at + (event.key === "ArrowRight" ? 1 : -1) + STATUS_FILTERS.length) % STATUS_FILTERS.length]!;
+    const at = shownFilters.indexOf(filter);
+    const next = shownFilters[(at + (event.key === "ArrowRight" ? 1 : -1) + shownFilters.length) % shownFilters.length]!;
     applyFilter(next);
     event.currentTarget.querySelector<HTMLElement>(`[data-status="${next}"]`)?.focus();
   };
@@ -696,22 +708,12 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
     const { tab, all } = tabOf(row);
     return agentTabName(tab, all, t);
   };
-  const placeTabName = ({ machine }: MachinePane, tab: TabInfo, place: number): string => (settings.autoTabNames
-    ? autoTabLabel(tab, machine.snapshot?.panes.filter((pane) => pane.tab_id === tab.tab_id) ?? [], machine.id, firstLines, place) : null)
-    ?? tabLabel(tab, t, place);
   const givenTabName = (row: MachinePane): string | null => {
     const { tab, place } = tabOf(row);
     if (!tab) return null;
     return customTabLabel(tab, place) ?? (settings.autoTabNames ? autoTabLabel(tab, row.machine.snapshot?.panes.filter((pane) => pane.tab_id === tab.tab_id) ?? [], row.machine.id, firstLines, place) : null);
   };
   const activeRow = rows[activeIndex];
-  const activeWorkspace = activeRow?.kind === "pane" ? activeRow.machine.snapshot?.workspaces.find((workspace) => workspace.workspace_id === activeRow.pane.workspace_id) : undefined;
-  const activeTab = activeRow?.kind === "pane" ? tabOf(activeRow) : undefined;
-  const footerPlace = activeRow?.kind === "pane"
-    ? [multiMachine ? activeRow.machine.name : null, activeWorkspace?.label ?? t("Unknown workspace"), activeTab?.tab ? placeTabName(activeRow, activeTab.tab, activeTab.place) : null].filter(Boolean).join(" › ")
-    : activeRow?.kind === "action" ? activeRow.action.label
-    : activeRow?.kind === "folder" ? activeRow.label
-    : activeRow?.offered.action.title ?? "";
   const footerPath = activeRow?.kind === "pane" ? panePath(activeRow.pane) : activeRow?.kind === "folder" ? activeRow.path : "";
   const browseListing = folder !== null && browse.directory === folder.directory ? browse : null;
   const listingFailed = online && browseListing?.error === "failed";
@@ -719,6 +721,16 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
     : browseListing?.error === "invalid" ? t("This folder cannot be opened.")
     : browseListing?.error === "failed" || !online ? t("Folders could not be loaded.")
     : browseListing?.listing ? t("No matching folders") : t("Loading…");
+
+  // a workspace needs no heading of its own: its rows name it, and the group keeps the name for a screen reader.
+  // Heads are for what a row does not say: whose panes follow (several PCs), and where Recent ends
+  const drawnHeading = (at: number): string | null => {
+    const section = sections[at]!;
+    if (section.workspaceId === undefined || text !== "") return null;
+    const before = sections[at - 1];
+    if (multiMachine) return before?.workspaceId !== undefined && before.machineId === section.machineId ? null : section.machineName ?? null;
+    return before?.id === "recent" ? t("All panes") : null;
+  };
 
   const onSurfaceFocus = (event: ReactFocusEvent<HTMLElement>): void => {
     focusedRow.current = (event.target as HTMLElement).closest<HTMLElement>("[role=\"option\"]");
@@ -743,14 +755,16 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
     >
       <div className="contents" data-sheet-stroke={running !== null ? "own" : undefined}>
       {!watching && machines.filter((machine) => machineOnline(machine)).map((machine) => <MachineContext.Provider key={machine.id} value={machine.id}><PaletteBranchReader machine={machine} onChange={onInventory} /></MachineContext.Provider>)}
-      <div className="palette-search flex flex-none items-center gap-2.5 px-3.5 py-2.5 bg-transparent border-b border-border-hairline focus-within:border-b-accent [@media(max-width:640px)]:sticky [@media(max-width:640px)]:top-0 [@media(max-width:640px)]:z-[var(--z-popover)] [@media(max-width:640px)]:bg-surface-overlay [@media(max-width:640px)]:pt-4">
+      <div className="palette-search flex flex-none items-center gap-2 pl-4 pr-2 py-1.5 bg-transparent border-b border-border-hairline [@media(max-width:640px)]:sticky [@media(max-width:640px)]:top-0 [@media(max-width:640px)]:z-[var(--z-popover)] [@media(max-width:640px)]:bg-surface-overlay [@media(max-width:640px)]:pt-4 [&:has(.input:focus-visible)]:border-b-accent">
         <Search className="flex-none w-[var(--icon-size-md)] h-[var(--icon-size-md)] text-text-dim pointer-events-none" aria-hidden="true" />
-        <input ref={inputRef} className="input flex-auto min-w-0 bg-transparent border-0 shadow-none px-0 rounded-sm focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)] [@media(pointer:coarse)]:h-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]" type="search" value={query} placeholder={t("Search panes and actions…")} aria-label={t("Search panes and actions")} aria-controls="palette-results" aria-activedescendant={itemCount ? `palette-item-${activeIndex}` : undefined} onKeyDown={onInputKeyDown} onChange={(event) => { setQuery(event.target.value); setSelection(NO_SELECTION); }} />
-        <Button variant="icon" className="[&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)] [@media(pointer:coarse)]:w-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)]" aria-label={t("Close command palette")} title={t("Close command palette")} onClick={onClose}><X /></Button>
+        <input ref={inputRef} className="input palette-input flex-auto min-w-0 bg-transparent border-0 shadow-none px-0 rounded-none focus-visible:outline-none [@media(pointer:coarse)]:h-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]" type="search" value={query} placeholder={t("Search panes and actions…")} aria-label={t("Search panes and actions")} aria-controls="palette-results" aria-activedescendant={itemCount ? `palette-item-${activeIndex}` : undefined} onKeyDown={onInputKeyDown} onChange={(event) => { setQuery(event.target.value); setSelection(NO_SELECTION); }} />
+        {/* a pointer's shortcut, as the browser's own cross was: a keyboard has its delete key, and Tab goes on to Close */}
+        {query !== "" && <Button variant="icon" size={touch ? "md" : "sm"} className="text-text-dim" tabIndex={-1} aria-label={t("Clear search")} title={t("Clear search")} onClick={() => { setQuery(""); setSelection(NO_SELECTION); inputRef.current?.focus(); }}><CircleX aria-hidden="true" /></Button>}
+        <Button variant="icon" className="[&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)]" aria-label={t("Close command palette")} title={t("Close command palette")} onClick={onClose}>{touch ? <X aria-hidden="true" /> : <UiKbd className={KBD_CLS}>Esc</UiKbd>}</Button>
       </div>
       {!actionsOnly && folder === null && (
         <PaletteFilters label={t("Filter panes by status")} onKeyDown={onChipsKeyDown}>
-          {STATUS_FILTERS.map((status) => {
+          {shownFilters.map((status) => {
             const word = status === "all" ? t("All") : t(STATUS_WORD[status]);
             const key = filterKeyOf(status);
             const hint = key === null ? word : `${word} · ${key}`;
@@ -761,21 +775,20 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
                 role="radio"
                 className={badgeClasses(
                   cn(
-                    "palette-filter h-[calc(var(--control-h)-var(--space-2))] tracking-[var(--tracking-caps)] uppercase transition-[background-color,border-color,color] duration-[var(--dur-fast)] ease-out data-[empty]:border-dashed data-[empty]:border-border data-[empty]:bg-transparent active:bg-hover hover-fine:hover:bg-hover hover-fine:hover:text-text-strong aria-checked:font-[var(--fw-selected)] [@media(pointer:coarse)]:h-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]",
+                    "palette-filter h-[calc(var(--control-h)-var(--space-2))] gap-1.5 px-2.5 transition-[background-color,color] duration-[var(--dur-fast)] ease-out active:bg-hover hover-fine:hover:bg-hover hover-fine:hover:text-text-strong [@media(pointer:coarse)]:h-[var(--control-h)] [@media(pointer:coarse)]:px-3",
                     PALETTE_FILTER_CHECKED[status] ?? PALETTE_FILTER_CHECKED_DEFAULT,
                   ),
-                  { tone: "neutral", interactive: true },
+                  { tone: "outline", interactive: true },
                 )}
                 data-status={status}
                 aria-checked={filter === status}
                 aria-keyshortcuts={key ?? undefined}
                 title={hint}
                 tabIndex={filter === status ? 0 : -1}
-                data-empty={counts[status] === 0 || undefined}
                 onClick={(event) => onChipClick(event, status)}
               >
                 <span className="palette-filter-word">{word}</span>
-                <span className="palette-filter-count font-mono font-normal tabular-nums tracking-normal">{counts[status]}</span>
+                {status !== "all" && <span className="palette-filter-count tabular-nums opacity-75">{counts[status]}</span>}
               </button>
             );
           })}
@@ -783,17 +796,18 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
       )}
       {pluginError !== null && <p className="palette-error flex-none max-h-[calc(var(--app-height,100dvh)*0.25)] m-0 overflow-y-auto overscroll-contain px-3 py-2 [overflow-wrap:anywhere] text-danger-text text-sm whitespace-pre-wrap bg-danger-tint border-b border-border" role="alert">{pluginError}</p>}
       <div ref={resultsRef} className="palette-results flex-auto min-h-0 overflow-y-auto overscroll-contain p-1.5 [&_.menu-item]:w-full [@media(pointer:coarse)]:[&_.menu-item]:min-h-[var(--touch-target)]" id="palette-results" role="listbox">
-        {sections.map((section) => {
+        {sections.map((section, at) => {
           const headingId = `palette-heading-${section.id}`;
-          const fullHeading = [section.machineName, section.heading, section.branch].filter(Boolean).join(" › ");
+          const drawn = drawnHeading(at);
+          const name = section.workspaceId === undefined ? { "aria-labelledby": headingId } : { "aria-label": [section.machineName, section.heading, section.branch].filter(Boolean).join(" › ") };
           return (
-            <div key={section.id} className="palette-section" role="group" aria-labelledby={headingId} data-section={section.workspaceId ?? section.id} data-machine={section.machineId}>
-              <div id={headingId} className={`${MENU_HEADING_CLS} palette-section-heading flex items-baseline gap-2`} title={fullHeading}>
-                {section.machineName && <span className="palette-section-machine flex-[0_1_auto] min-w-0 truncate text-text normal-case tracking-normal after:content-['›'] after:ml-2 after:text-text-dim">{section.machineName}</span>}
-                <span className="palette-section-name flex-[0_1_auto] min-w-0 truncate">{section.heading}</span>
-                {section.branch && <span className="palette-section-branch flex-auto min-w-0 truncate font-mono font-normal tabular-nums tracking-normal normal-case">{section.branch}</span>}
-                <span className="palette-section-count flex-none ml-auto font-mono font-normal tabular-nums tracking-normal normal-case">{section.rows.length}</span>
-              </div>
+            <div key={section.id} className="palette-section" role="group" {...name} data-section={section.workspaceId ?? section.id} data-machine={section.machineId}>
+              {section.workspaceId === undefined ? (
+                <div id={headingId} className={HEADING_CLS}>
+                  {section.machineName && <span className="palette-section-machine flex-[0_1_auto] min-w-0 truncate after:content-['›'] after:ml-2">{section.machineName}</span>}
+                  <span className="palette-section-name flex-[0_1_auto] min-w-0 truncate">{section.heading}</span>
+                </div>
+              ) : drawn !== null && <div className={HEADING_CLS} aria-hidden="true"><span className="min-w-0 truncate">{drawn}</span></div>}
               {section.rows.map((row) => {
                 const index = rowIndex;
                 rowIndex += 1;
@@ -804,7 +818,7 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
                   return (
                     <button key={key} id={`palette-item-${index}`} type="button" role="option" className={menuItemClasses(cn("palette-plugin-action", busy && "is-running [&_svg]:animate-[palette-spin_var(--dur-spin)_steps(8)_infinite] motion-reduce:[&_svg]:animate-none", running !== null && !busy ? "text-text-dim" : "text-text"), { color: "custom" })} title={offered.action.description ?? undefined} aria-selected={activeIndex === index} aria-busy={busy} aria-disabled={running !== null} onFocus={() => select(index)} onMouseMove={() => select(index)} onClick={() => void runPluginAction(offered)}>
                       {busy ? <LoaderCircle aria-hidden="true" /> : <Puzzle aria-hidden="true" />}
-                      <span className="menu-item-main"><span className="palette-row-title flex items-center gap-2 min-w-0 truncate text-text-strong font-medium">{offered.action.title}</span><span className="palette-row-subtitle flex items-center min-w-0 truncate mt-1 text-text-dim text-meta">{busy ? t("Running…") : offered.plugin.name}</span></span>
+                      <RowText title={offered.action.title} detail={busy ? t("Running…") : offered.plugin.name} />
                     </button>
                   );
                 }
@@ -813,13 +827,13 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
                   return (
                     <button key={row.id} id={`palette-item-${index}`} type="button" role="option" className={menuItemClasses("palette-folder [&>svg]:flex-none [&>svg]:text-text-dim")} title={row.path} aria-selected={activeIndex === index} onFocus={() => select(index)} onMouseMove={() => select(index)} onClick={() => browseTo(row.path)}>
                       <Icon aria-hidden="true" />
-                      <span className="menu-item-main"><span className="palette-row-title flex items-center gap-2 min-w-0 truncate text-text-strong font-medium">{row.label}</span>{row.detail !== null && <span className="palette-row-subtitle flex items-center min-w-0 truncate mt-1 text-text-dim text-meta">{row.detail}</span>}</span>
+                      <RowText title={row.label} detail={row.detail} />
                     </button>
                   );
                 }
                 if (row.kind === "action") {
                   const Icon = row.action.icon;
-                  return <button key={row.action.id} id={`palette-item-${index}`} type="button" role="option" className={menuItemClasses()} aria-selected={activeIndex === index} onFocus={() => select(index)} onMouseMove={() => select(index)} onClick={() => runAction(row.action)}><Icon />{row.action.detail === undefined ? <span className="menu-item-main">{row.action.label}</span> : <span className="menu-item-main"><span className="palette-row-title flex items-center gap-2 min-w-0 truncate text-text-strong font-medium">{row.action.label}</span><span className="palette-row-subtitle flex items-center min-w-0 truncate mt-1 text-text-dim text-meta">{row.action.detail}</span></span>}<ShortcutHint shortcutId={row.action.shortcut} /></button>;
+                  return <button key={row.action.id} id={`palette-item-${index}`} type="button" role="option" className={menuItemClasses()} aria-selected={activeIndex === index} onFocus={() => select(index)} onMouseMove={() => select(index)} onClick={() => runAction(row.action)}><Icon /><RowText title={row.action.label} detail={row.action.detail} /><ShortcutHint shortcutId={row.action.shortcut} /></button>;
                 }
                 const { pane } = row;
                 const workspace = row.machine.snapshot?.workspaces.find((item) => item.workspace_id === pane.workspace_id);
@@ -830,16 +844,15 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
                 const branch = branches.get(row.machineId)?.get(pane.workspace_id)?.branch ?? null;
                 const title = named !== null && named !== paneTitle ? named
                   : taskTitle({ paneTitle, labelled: Boolean(pane.label?.trim()), folder, workspace: workspaceLabel });
-                const under = unsaidLine(title, [title !== paneTitle && paneTitle !== folder ? paneTitle : null, ...(section.placeNamesWorkspace
-                  ? [workspaceLabel, branch, folder]
-                  : [named !== null ? "" : tabName(row) ?? "", folder])]);
-                const place = multiMachine && section.placeNamesWorkspace ? `${row.machine.name} › ${under}` : under;
+                const place = unsaidLine(title, [multiMachine && (section.workspaceId === undefined || text !== "") ? row.machine.name : null, workspaceLabel,
+                  title !== paneTitle && paneTitle !== folder ? paneTitle : null, branchBeside(workspaceLabel, branch), named !== null ? null : tabName(row)]);
                 const selected = row.machineId === machineId && pane.pane_id === selectedPaneId;
                 return (
-                  <button key={targetKey(row)} data-machine={row.machineId} data-pane={pane.pane_id} id={`palette-item-${index}`} type="button" role="option" className={menuItemClasses("palette-pane min-h-[var(--row-h)]", { minHeight: "custom" })} aria-selected={activeIndex === index} aria-current={selected ? "true" : undefined} title={title} onFocus={() => select(index)} onMouseMove={() => select(index)} onClick={() => runPane(row)}>
-                    <span className="palette-mark inline-flex flex-none items-center justify-center w-[var(--avatar-size)] h-[var(--avatar-size)] text-text-dim bg-transparent rounded-md"><AgentMark agent={pane.agent ?? "shell"} /></span>
-                    <span className="menu-item-main"><span className="palette-row-title flex items-center gap-2 min-w-0 truncate text-text-strong font-medium"><span className="palette-row-name flex-[0_1_auto] min-w-0 truncate">{title}</span>{selected && <span className="palette-selected flex-none text-accent text-meta font-semibold tracking-[var(--tracking-caps)] uppercase">{t("Selected")}</span>}</span><span className="palette-row-subtitle flex items-center min-w-0 truncate mt-1 text-text-dim text-meta">{place}</span></span>
+                  <button key={targetKey(row)} data-machine={row.machineId} data-pane={pane.pane_id} id={`palette-item-${index}`} type="button" role="option" className={menuItemClasses("palette-pane")} aria-selected={activeIndex === index} aria-current={selected ? "true" : undefined} title={title} onFocus={() => select(index)} onMouseMove={() => select(index)} onClick={() => runPane(row)}>
+                    <span className="palette-mark inline-flex flex-none items-center justify-center w-[var(--icon-size-md)] text-text-dim"><AgentMark agent={pane.agent ?? "shell"} /></span>
+                    <RowText title={title} detail={place} />
                     <StatusBadge status={statusOf(row.machineId, pane)} />
+                    {selected && <span className="palette-selected flex-none font-normal text-text-dim text-meta">{t("Current")}</span>}
                   </button>
                 );
               })}
@@ -865,17 +878,10 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
           </div>
         )}
       </div>
-      <footer className="palette-footer flex flex-none items-center gap-3 min-h-[var(--control-h)] px-3.5 py-2 bg-surface-well border-t border-border-hairline text-text-dim text-meta">
-        <div className="palette-footer-where flex flex-auto flex-col min-w-0" aria-live="polite">
-          {footerPlace && <span className="palette-footer-place truncate text-text font-medium" title={footerPlace}>{footerPlace}</span>}
-          <span className="palette-footer-path truncate min-h-[calc(1em*var(--lh-base))] font-mono text-meta" title={footerPath || undefined}>{footerPath}</span>
-        </div>
-        <div className="palette-footer-keys [@media(min-width:641px)]:flex [@media(max-width:640px)]:hidden flex-none gap-3" aria-hidden="true">
-          <span className="palette-footer-key inline-flex items-center gap-1"><UiKbd className={KBD_CLS}>←</UiKbd><UiKbd className={KBD_CLS}>→</UiKbd>{t("Workspace")}</span>
-          <span className="palette-footer-key inline-flex items-center gap-1"><UiKbd className={KBD_CLS}>&gt;</UiKbd>{t("Actions")}</span>
-          <span className="palette-footer-key inline-flex items-center gap-1"><UiKbd className={KBD_CLS}>a</UiKbd><UiKbd className={KBD_CLS}>b</UiKbd><UiKbd className={KBD_CLS}>w</UiKbd><UiKbd className={KBD_CLS}>i</UiKbd><UiKbd className={KBD_CLS}>d</UiKbd>{t("Status filter")}</span>
-          <span className="palette-footer-key inline-flex items-center gap-1"><UiKbd className={KBD_CLS}>/</UiKbd>{t("Search")}</span>
-        </div>
+      <footer className="palette-footer flex [@media(max-width:640px)]:hidden flex-none items-center gap-4 min-h-[var(--control-h)] pl-4 pr-3 border-t border-border-hairline text-text-dim text-meta">
+        <span className="palette-footer-path flex-auto min-w-0 truncate font-mono" title={footerPath || undefined} aria-live="polite">{footerPath}</span>
+        <span className="palette-footer-key inline-flex flex-none items-center gap-1" aria-hidden="true"><UiKbd className={KBD_CLS}>←</UiKbd><UiKbd className={KBD_CLS}>→</UiKbd>{t("Workspace")}</span>
+        <span className="palette-footer-key inline-flex flex-none items-center gap-1" aria-hidden="true"><UiKbd className={KBD_CLS}>&gt;</UiKbd>{t("Actions")}</span>
       </footer>
       </div>
     </UiDialog>

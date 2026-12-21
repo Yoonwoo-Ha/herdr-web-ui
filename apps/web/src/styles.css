@@ -2284,14 +2284,6 @@ button {
   }
 }
 
-@keyframes badge-breathe {
-  0%,
-  40% { opacity: 1; }
-  50%,
-  90% { opacity: var(--breathe-min-opacity); }
-  100% { opacity: 1; }
-}
-
 /* The card keeps clear of the screen's
    safe-area insets too: a landscape phone puts its notch on the left or right and its home
    indicator below, where a card filling the scrim (Settings) would otherwise reach */

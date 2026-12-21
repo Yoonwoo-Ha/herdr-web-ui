@@ -520,7 +520,6 @@ const BASE: Record<string, string> = {
   // t3code ports (d)
   "Change PC": "切换电脑",
   "Forget this PC": "忘记这台电脑",
-  "Selected": "已选择",
   "Unsent text · {destination}": "未发送的文本 · {destination}",
   "Put in message box adds this text to {destination}. Nothing is sent.": "点击“放入输入框”会将此文本放入 {destination}。不会发送。",
   "Text you had not sent before herdr restarted. Copy it and paste it where you need it. Nothing here is sent.": "这是重启前未发送的文本。复制后粘贴到需要的地方。不会自动发送。",

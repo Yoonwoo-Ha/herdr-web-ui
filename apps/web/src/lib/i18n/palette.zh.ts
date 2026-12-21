@@ -4,14 +4,15 @@
  * Register and fixed terms follow ../i18n.zh.ts; a key another feature also uses goes there.
  */
 export const PALETTE_ZH: Record<string, string> = {
-  "Search": "搜索",
   "Move tab to {workspace}": "将标签页移动到 {workspace}",
   "Enable notifications": "开启通知",
   "Toggle theme": "切换主题",
   "Search panes and actions…": "搜索窗格和命令…",
   "Close command palette": "关闭窗格和命令搜索",
+  "Clear search": "清除搜索",
+  "All panes": "所有窗格",
+  "Current": "当前",
   "Filter panes by status": "按状态筛选窗格",
-  "Status filter": "状态筛选",
   "Workspace": "工作区",
   "Unknown workspace": "未知工作区",
   "Actions": "操作",

@@ -9,12 +9,7 @@
 
 .palette-filters[data-fade-start],
 .palette-filters[data-fade-end] {
-  mask-image:
-    linear-gradient(to right, transparent, currentColor var(--palette-fade-start), currentColor calc(100% - var(--palette-fade-end)), transparent),
-    linear-gradient(currentColor, currentColor);
-  mask-position: 0 0, 0 100%;
-  mask-size: 100% 100%, 100% var(--hairline);
-  mask-repeat: no-repeat;
+  mask-image: linear-gradient(to right, transparent, currentColor var(--palette-fade-start), currentColor calc(100% - var(--palette-fade-end)), transparent);
 }
 
 .palette-filters[data-fade-start] {
@@ -30,6 +25,12 @@
   .palette-filters[data-fade-end] {
     mask-image: none;
   }
+}
+
+.palette-input::-webkit-search-cancel-button,
+.palette-input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 @keyframes palette-spin {

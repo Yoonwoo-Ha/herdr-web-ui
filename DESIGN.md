@@ -304,7 +304,7 @@ Comfortable values are `:root`; the Compact column is the complete `[data-densit
 | `--pointer-target` | `24px` | — | Fine-pointer minimum hit area: a glyph button under `--control-h` (the chat's copy and format buttons, an attachment tile's X) keeps its look and reaches it through an invisible `::before` expander |
 | `--touch-target-header` | `44px` | — | The phone header's controls (`<=768px`) |
 | `--keybar-h` | `48px` | — | Terminal key bar |
-| `--row-h` | `56px` | `44px` | Palette, worktree, device and background-task list rows; chat and composer list height caps |
+| `--row-h` | `56px` | `44px` | Worktree, device and background-task list rows; chat and composer list height caps |
 | `--sheet-row-h` | `48px` | — | Action sheet row height |
 | `--sheet-grip-w` | `36px` | — | Bottom sheet drag handle width |
 | `--sheet-grip-h` | `4px` | — | Bottom sheet drag handle height |
@@ -316,7 +316,7 @@ Comfortable values are `:root`; the Compact column is the complete `[data-densit
 | `--icon-size-md` | `16px` | — | Menu, button and disclosure glyph size |
 | `--icon-size` | `18px` | — | Standard icon |
 | `--mark-size` | `22px` | — | Brand mark |
-| `--avatar-size` | `32px` | `26px` | Command-palette mark box |
+| `--avatar-size` | `32px` | `26px` | Setup check rows; the large glyph of an empty file or browser panel |
 | `--dot-size-sm` | `6px` | — | Compact status dot |
 | `--dot-size` | `7px` | — | Connection dot; the inline status glyph (StatusDot `inline`); twice it is the 14px data glyph |
 | `--thumb-w` | `40px` | — | Miniature preview width |
@@ -414,7 +414,7 @@ The values are the ones in `apps/web/src/styles.css`.
 | Standard | `--dur-base` | `180ms` | Drawer slide; the chat's arrival fade; reserved dialog timing token |
 | Pulse | `--dur-pulse` | `1600ms` | Working and reconnecting dots (trough opacity 0.35; text never pulses) |
 | Spin | `--dur-spin` | `1600ms` | One turn of a stepped spinner (the command palette's busy arc); the step count sets the frame rate |
-| Breathe | `--dur-breathe` | `2000ms` | The working dot of a sidebar row and of its tab, and the status badge's Working dot (`badge-breathe`, down to `--breathe-min-opacity`), in steps; every dot shares the document clock's phase |
+| Breathe | `--dur-breathe` | `2000ms` | The working dot of a sidebar row, of its tab and of a palette row (`sidebar-breathe`, down to `--breathe-min-opacity`), in steps; every dot shares the document clock's phase |
 | Wool | `--dur-wool` | `1800ms` | One billow of the Wool working indicator |
 | Spark | `--dur-spark` | `2400ms` | A fifth of a turn of the Spark working indicator, in sixteen steps |
 | Shimmer | `--dur-shimmer` | `2800ms` | One pass of the band across the working words in 24 steps, then a rest |
