@@ -3,8 +3,10 @@
  * back to whatever opened it. Browsers do not enforce the first for the keyboard, and nothing
  * does the second for us - lifted from ConfirmDialog, which was the one dialog that had both.
  *
- * `useFocusTrap(open)` returns the ref for the dialog surface. Give the surface `tabIndex={-1}`
- * when it can hold the focus itself (a dialog whose controls are all disabled while it works).
+ * A dialog is a `UiDialog` (components/ui/Dialog.tsx), which has both. `useFocusTrap(open)` is for
+ * the few surfaces that cannot be one (conventions.test.ts lists them) and returns the ref for the
+ * surface. Give the surface `tabIndex={-1}` when it can hold the focus itself (a dialog whose
+ * controls are all disabled while it works). Both keep Tab with `useTabTrap`.
  */
 import { useEffect, useLayoutEffect, useRef, type MutableRefObject, type RefObject } from "react";
 import { typeAheadFocused } from "./typeAhead.ts";
@@ -47,10 +49,14 @@ export function inFocusTrap(node: Element): boolean {
 }
 
 function reachable(node: HTMLElement): boolean {
+  if (node.hasAttribute("data-base-ui-focus-guard")) return false;
   if (node.hasAttribute("disabled") || node.getAttribute("aria-hidden") === "true") return false;
-  if (node.tabIndex < 0) return false;
+  // Base UI's non-modal FloatingPortal temporarily sets `tabindex="-1"` and saves the prior value in `data-tabindex`
+  // while focus sits outside the portal (e.g. in `.relay-pairing-prompt`); focusing restores it via `focusin`.
+  const savedTabIndex = node.getAttribute("data-tabindex");
+  if (node.tabIndex < 0 && (savedTabIndex === null || savedTabIndex.startsWith("-"))) return false;
   // a disconnected PC's cached rows are inert: the browser refuses them the focus, so Tab must not stop there
-  if (node.closest("[inert]") !== null) return false;
+  if (node.closest("[inert], fieldset[disabled]") !== null) return false;
   // hidden ancestors and collapsed sections report no box at all
   return node.getClientRects().length > 0;
 }
@@ -61,8 +67,8 @@ export function controlAfter(anchor: Element): HTMLElement | null {
     .find((node) => (anchor.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && reachable(node)) ?? null;
 }
 
-function tabStops(surface: HTMLElement, options: FocusTrapOptions): HTMLElement[] {
-  return [...(options.leadingStops?.() ?? []), ...surface.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(reachable);
+export function tabStops(surface: HTMLElement, leading: readonly HTMLElement[] = []): HTMLElement[] {
+  return [...leading, ...surface.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(reachable);
 }
 
 /**
@@ -72,7 +78,7 @@ function tabStops(surface: HTMLElement, options: FocusTrapOptions): HTMLElement[
  * itself, before its buttons: Tab from the dialog lands on the prompt, never straight on Approve, and so
  * does Shift+Tab, which would reach its last button first (`overlayEntry`).
  */
-export function overlayStops(): HTMLElement[] {
+function overlayStops(): HTMLElement[] {
   const stops: HTMLElement[] = [];
   for (const prompt of document.querySelectorAll<HTMLElement>(".relay-pairing-prompt")) {
     // refused the focus under an inert column, or not drawn: no stop
@@ -82,7 +88,7 @@ export function overlayStops(): HTMLElement[] {
   return stops;
 }
 
-function overlayOf(stop: HTMLElement): HTMLElement | undefined {
+function overlayOf(stop: Element): HTMLElement | undefined {
   return [...document.querySelectorAll<HTMLElement>(".relay-pairing-prompt")].find((prompt) => prompt.contains(stop));
 }
 
@@ -91,7 +97,7 @@ function overlayOf(stop: HTMLElement): HTMLElement | undefined {
  * inside that prompt. From outside it (Shift+Tab from the dialog's first stop, or from the prompt below)
  * the prompt itself is entered first, so two Shift+Tabs and an Enter typed for the dialog never press Approve.
  */
-export function overlayEntry(next: HTMLElement, active: Element | null): HTMLElement {
+function overlayEntry(next: HTMLElement, active: Element | null): HTMLElement {
   const overlay = overlayOf(next);
   return overlay === undefined || overlay === next || (active !== null && overlay.contains(active)) ? next : overlay;
 }
@@ -101,20 +107,6 @@ export function tabTarget(stops: readonly HTMLElement[], active: Element | null,
   return back
     ? (at <= 0 ? stops[stops.length - 1] : stops[at - 1])
     : (at === stops.length - 1 ? stops[0] : stops[at + 1]);
-}
-
-const openTraps: object[] = [];
-
-export function registerFocusTrap(trap: object): () => void {
-  openTraps.push(trap);
-  return () => {
-    const index = openTraps.indexOf(trap);
-    if (index !== -1) openTraps.splice(index, 1);
-  };
-}
-
-export function isTopFocusTrap(trap: object): boolean {
-  return openTraps.at(-1) === trap;
 }
 
 /**
@@ -139,6 +131,50 @@ export function nativeModalOver(surface: HTMLElement | null): boolean {
 export function focusInOtherModal(surface: HTMLElement | null): boolean {
   const focused = document.activeElement?.closest("[aria-modal='true']");
   return focused != null && focused !== surface;
+}
+
+const openTraps: object[] = [];
+
+/**
+ * Keeps Tab in `surface` while `active`, and hands it across a device waiting for approval drawn over it
+ * (`overlayStops`). It owns the key synchronously: Base UI's focus guards move the focus only after the browser did.
+ * With the focus in none of the open surfaces (a terminal took it), the last one opened takes the key.
+ */
+export function useTabTrap(surface: RefObject<HTMLElement | null>, active: boolean, leadingStops?: () => readonly HTMLElement[]): void {
+  const leading = useRef(leadingStops);
+  leading.current = leadingStops;
+  useEffect(() => {
+    if (!active) return;
+    const trap = {};
+    openTraps.push(trap);
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== "Tab" || typeAheadFocused()) return;
+      const holder = document.activeElement;
+      // a surface that hands its keys to another page keeps Tab (components/BrowserControlView.tsx)
+      if (holder?.closest("[data-remote-keys]")) return;
+      const node = surface.current;
+      if (!node || nativeModalOver(node) || focusInOtherModal(node)) return;
+      if (holder === null || !node.contains(holder)) {
+        if (openTraps.at(-1) !== trap) return;
+        if (holder !== null && overlayOf(holder) === undefined && holder.closest('[role="dialog"], [role="alertdialog"], [role="menu"]') !== null) return;
+      }
+      const stop = tabTarget([...tabStops(node, leading.current?.()), ...overlayStops()], holder, event.shiftKey);
+      const next = stop ? overlayEntry(stop, holder) : node;
+      event.preventDefault();
+      next.focus({ preventScroll: true });
+      // several waiting prompts in a short window scroll: the one Tab lands in is brought into view, its
+      // words and number first and then the button on it, so nothing is approved unread
+      const overlay = overlayOf(next);
+      if (!overlay) return;
+      overlay.scrollIntoView({ block: "nearest" });
+      if (next !== overlay) next.scrollIntoView({ block: "nearest" });
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      openTraps.splice(openTraps.indexOf(trap), 1);
+    };
+  }, [active, surface]);
 }
 
 export function useFocusTrap<T extends HTMLElement>(open: boolean, options: FocusTrapOptions = {}): MutableRefObject<T | null> {
@@ -169,8 +205,7 @@ export function useFocusTrap<T extends HTMLElement>(open: boolean, options: Focu
       // control can still refuse focus (disabled, hidden or inside a disabled fieldset).
       const wanted = latest.current.startOnSurface ? node : latest.current.initialFocus?.current;
       wanted?.focus({ preventScroll: true });
-      const own = [...node.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(reachable);
-      if (!node.contains(document.activeElement)) own[0]?.focus({ preventScroll: true });
+      if (!node.contains(document.activeElement)) tabStops(node)[0]?.focus({ preventScroll: true });
       if (!node.contains(document.activeElement)) node.focus({ preventScroll: true });
     }
   }, [open, options.paused]);
@@ -183,36 +218,7 @@ export function useFocusTrap<T extends HTMLElement>(open: boolean, options: Focu
     return () => { heldSurfaces.delete(node); };
   }, [open, options.paused]);
 
-  useEffect(() => {
-    if (!open || options.paused) return;
-    const trap = {};
-    openTraps.push(trap);
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== "Tab" || openTraps.at(-1) !== trap || typeAheadFocused()) return;
-      // a surface that hands its keys to another page keeps Tab (components/BrowserControlView.tsx)
-      if (document.activeElement?.closest("[data-remote-keys]")) return;
-      const node = surface.current;
-      if (!node || nativeModalOver(node)) return;
-      const holder = document.activeElement;
-      if (holder instanceof Element && !node.contains(holder) && holder.closest('[role="dialog"], [role="alertdialog"], [role="menu"]') !== null) return;
-      const stops = [...tabStops(node, latest.current), ...overlayStops()];
-      const stop = tabTarget(stops, document.activeElement, event.shiftKey);
-      const next = stop && overlayEntry(stop, document.activeElement);
-      event.preventDefault();
-      next?.focus({ preventScroll: true });
-      // several waiting prompts in a short window scroll: the one Tab lands in is brought into view, its
-      // words and number first and then the button on it, so nothing is approved unread
-      const overlay = next && overlayOf(next);
-      if (!overlay) return;
-      overlay.scrollIntoView({ block: "nearest" });
-      if (next !== overlay) next.scrollIntoView({ block: "nearest" });
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown, true);
-      openTraps.splice(openTraps.indexOf(trap), 1);
-    };
-  }, [open, options.paused]);
+  useTabTrap(surface, open && !options.paused, options.leadingStops);
 
   return surface;
 }

@@ -324,9 +324,6 @@ describe("settings search landing and copy (#3459)", () => {
         prompt.focus();
       });
 
-      expect(dialog.querySelectorAll("[data-tabindex]").length).toBe(0);
-      expect(closeBtn.tabIndex).toBeGreaterThanOrEqual(0);
-
       // Tab forward through prompt -> Approve -> Deny -> back into SettingsDialog's first stop
       expect(document.activeElement).toBe(prompt);
       await tab(false);

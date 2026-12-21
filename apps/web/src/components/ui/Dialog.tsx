@@ -1,7 +1,6 @@
 import { Dialog } from "@base-ui/react/dialog";
 import {
   useCallback,
-  useEffect,
   useLayoutEffect,
   useRef,
   type ComponentPropsWithRef,
@@ -13,42 +12,20 @@ import {
 
 import { usePhoneSheetBack } from "../../lib/sheetHistory.ts";
 import { useSheetSwipe } from "../../lib/sheets.ts";
-import { typeAheadFocused } from "../../lib/typeAhead.ts";
 import {
   focusInOtherModal,
   holdFocusSurface,
-  isTopFocusTrap,
   nativeModalOver,
-  overlayEntry,
-  overlayStops,
-  registerFocusTrap,
-  tabTarget,
+  tabStops,
+  useTabTrap,
 } from "../../lib/useFocusTrap.ts";
 import { cn } from "./cn.ts";
-
-const FOCUSABLE =
-  "a[href],area[href],button,input,select,textarea,summary,iframe,audio[controls],video[controls],[tabindex],[contenteditable]";
 
 const Z_CLASS = /^(?:[a-z0-9-]+:)*z-/;
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
   if (typeof ref === "function") ref(value);
   else if (ref) (ref as MutableRefObject<T | null>).current = value;
-}
-
-function reachable(node: HTMLElement): boolean {
-  if (node.hasAttribute("data-base-ui-focus-guard")) return false;
-  if (node.hasAttribute("disabled") || node.getAttribute("aria-hidden") === "true") return false;
-  // Base UI's non-modal FloatingPortal temporarily sets `tabindex="-1"` and saves the prior value in `data-tabindex`
-  // while focus sits outside the portal (e.g. in `.relay-pairing-prompt`); focusing restores it via `focusin`.
-  const savedTabIndex = node.getAttribute("data-tabindex");
-  if (node.tabIndex < 0 && (savedTabIndex === null || savedTabIndex.startsWith("-"))) return false;
-  if (node.closest("[inert], fieldset[disabled]") !== null) return false;
-  return node.getClientRects().length > 0;
-}
-
-function dialogStops(surface: HTMLElement): HTMLElement[] {
-  return [...surface.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(reachable);
 }
 
 function isDisabledOrInert(node: HTMLElement): boolean {
@@ -74,6 +51,12 @@ export interface UiDialogProps
   busy?: boolean | undefined;
   /** Pauses dismiss, focus capture and Tab handoff while another dialog covers this one. */
   paused?: boolean | undefined;
+  /** What an Escape does before it closes the dialog; `true` when that took the key (an inner page left, a search emptied). */
+  onEscape?: (() => boolean) | undefined;
+  /** Drawn over a modal that stays open under it: Escape is this dialog's even with the focus still in that one. */
+  overModal?: boolean | undefined;
+  /** Where the dialog is mounted, for one whose place in the document decides what draws over it (default `<body>`). */
+  container?: Dialog.Portal.Props["container"];
   /** Registers a phone Back history entry while open (default `true`). */
   manageBack?: boolean | undefined;
   /** Renders the mobile sheet drag grip when swipe-to-dismiss is active (default `true`). */
@@ -94,6 +77,9 @@ export function UiDialog({
   onClose,
   busy = false,
   paused = false,
+  onEscape,
+  overModal = false,
+  container,
   manageBack = true,
   sheetGrip = true,
   disablePointerDismissal = false,
@@ -196,12 +182,12 @@ export function UiDialog({
       const resolved = wanted("");
       if (resolved === false) return;
       if (resolved === true) {
-        target = dialogStops(node)[0] ?? null;
+        target = tabStops(node)[0] ?? null;
       } else if (resolved instanceof HTMLElement) {
         target = resolved;
       }
     } else if (wanted === undefined || wanted === true) {
-      target = dialogStops(node)[0] ?? null;
+      target = tabStops(node)[0] ?? null;
     } else if ("current" in wanted) {
       target = wanted.current;
     }
@@ -263,51 +249,8 @@ export function UiDialog({
   useSheetSwipe(surface, swipeActive ? onClose : null);
   usePhoneSheetBack(() => (busy || paused ? false : (onClose(), undefined)), open && manageBack);
 
-  // Trap Tab / Shift+Tab synchronously inside this dialog and any visible `.relay-pairing-prompt`
-  // overlay so focus wraps deterministically without relying on Base UI's async FocusGuard or
-  // `aria-hidden` on `#root` (which hides sibling dialogs like SettingsDialog mounted in `#root`).
-  useEffect(() => {
-    if (!open || paused) return;
-    const trap = {};
-    const unregisterTrap = registerFocusTrap(trap);
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== "Tab" || typeAheadFocused()) return;
-      const node = surface.current;
-      if (!node || nativeModalOver(node) || focusInOtherModal(node)) return;
-      const overlays = overlayStops();
-      const holder = document.activeElement;
-      const inSelf = holder instanceof Element && node.contains(holder);
-      const inOverlay =
-        holder instanceof Element && overlays.some((stop) => stop === holder || stop.contains(holder));
-      if (!inSelf && !isTopFocusTrap(trap)) return;
-      if (
-        holder instanceof Element &&
-        !inSelf &&
-        !inOverlay &&
-        holder.closest('[role="dialog"], [role="alertdialog"], [role="menu"]') !== null
-      ) {
-        return;
-      }
-      const stops = [...dialogStops(node), ...overlays];
-      const stop = tabTarget(stops, holder, event.shiftKey);
-      const next = stop && overlayEntry(stop, holder);
-      event.preventDefault();
-      if (!next) {
-        node.focus({ preventScroll: true });
-        return;
-      }
-      next.focus({ preventScroll: true });
-      const prompt = next.closest<HTMLElement>(".relay-pairing-prompt");
-      if (!prompt) return;
-      prompt.scrollIntoView({ block: "nearest" });
-      if (next !== prompt) next.scrollIntoView({ block: "nearest" });
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown, true);
-      unregisterTrap();
-    };
-  }, [open, paused]);
+  // Base UI's own guards would need `aria-hidden` on `#root`, which hides sibling dialogs mounted in it (SettingsDialog).
+  useTabTrap(surface, open && !paused);
 
   const zClass = zIndex && Z_CLASS.test(zIndex) ? zIndex : undefined;
   const zStyle: CSSProperties | undefined = zIndex && !zClass ? { zIndex } : undefined;
@@ -324,7 +267,7 @@ export function UiDialog({
           details.cancel();
           return;
         }
-        if (paused || nativeModalOver(surface.current) || focusInOtherModal(surface.current)) {
+        if (paused || nativeModalOver(surface.current) || (!overModal && focusInOtherModal(surface.current))) {
           details.allowPropagation();
           details.cancel();
           return;
@@ -347,11 +290,15 @@ export function UiDialog({
             return;
           }
           details.event.stopPropagation();
+          if (onEscape?.()) {
+            details.cancel();
+            return;
+          }
         }
         onClose();
       }}
     >
-      <Dialog.Portal>
+      <Dialog.Portal container={container}>
         <Dialog.Viewport
           {...scrimProps}
           ref={scrimRef}

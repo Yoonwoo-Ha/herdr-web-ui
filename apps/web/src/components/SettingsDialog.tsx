@@ -1,5 +1,4 @@
-import { Dialog } from "@base-ui/react/dialog";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, ChevronRight, Search, X, type LucideIcon } from "lucide-react";
 
 import "./SettingsDialog.css";
@@ -7,7 +6,6 @@ import "./AccountMethods.css";
 
 import type { AppActions } from "../lib/actions.ts";
 import { useT } from "../lib/i18n.ts";
-import { focusInOtherModal, nativeModalOver, useFocusTrap } from "../lib/useFocusTrap.ts";
 import { KeyBarSettings } from "./KeyBarSettings.tsx";
 import { onSettingsHistory, recordSettings, settingsEntry, settingsLevels, type SettingsLevel } from "../lib/settingsHistory.ts";
 import { foldSettingsText, SettingsQuery, settingsQueryWords } from "./SettingsControls.tsx";
@@ -31,7 +29,6 @@ import { AboutPage } from "./SettingsAboutPage.tsx";
 import { ThisPcRuntime } from "./SettingsEnvironmentsPage.tsx";
 import { ModelsPage, PermissionsPage, UsagePage } from "./SettingsAgentTopics.tsx";
 import { SETTINGS_PAGES as PAGES, useSettingsPages, type PageGroup, type SettingsPage } from "../lib/settingsPages.ts";
-import { useSheetSwipe } from "../lib/sheets.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { CrashProbe, RegionCrash } from "./AppCrash.tsx";
 import { RenderBoundary } from "./RenderBoundary.tsx";
@@ -39,7 +36,7 @@ import { requestedSettingsPage, requestSettingsPage } from "../lib/paletteSettin
 import { currentSettingsPage } from "../lib/deepLink.ts";
 import { Button } from "./ui/Button.tsx";
 import { cn } from "./ui/cn.ts";
-import { UiDialogHeader } from "./ui/Dialog.tsx";
+import { UiDialog, UiDialogHeader, type UiDialogProps } from "./ui/Dialog.tsx";
 import { UiTabs, UiTabsList, UiTabsPanel, UiTabsTab } from "./ui/Tabs.tsx";
 
 export interface SettingsDialogProps {
@@ -129,87 +126,36 @@ export function SettingsDialog(props: SettingsDialogProps) {
 }
 
 /**
- * Base UI's non-modal FloatingPortal disables tabbability on its descendants on focusout so
- * external Tab order skips the portal. SettingsDialog owns Tab order via useFocusTrap (which
- * cycles between the dialog and external .relay-pairing-prompt overlays), so keep every tab
- * stop inside the portal reachable when focus moves out to an overlay.
+ * Settings' own place in the document, under the dialogs mounted after it (FilesDialog), and its history entries
+ * (lib/settingsHistory.ts) in place of the shared dialog's. A press on the backdrop closes it as the button goes down.
  */
-function useKeepPortalTabStops(): (node: HTMLDivElement | null) => void {
-  const [portal, setPortal] = useState<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (!portal) return;
-    const restore = (): void => {
-      for (const el of portal.querySelectorAll<HTMLElement>("[data-tabindex]")) {
-        const prev = el.dataset["tabindex"];
-        delete el.dataset["tabindex"];
-        if (prev) el.setAttribute("tabindex", prev);
-        else el.removeAttribute("tabindex");
-      }
-    };
-    restore();
-    portal.addEventListener("focusout", restore);
-    return () => { portal.removeEventListener("focusout", restore); };
-  }, [portal]);
-  return setPortal;
+function SettingsSurface({ overPreview, ...props }: Pick<UiDialogProps, "onClose" | "onEscape" | "initialFocus" | "render" | "aria-label" | "className" | "children"> & { overPreview: boolean }) {
+  const [host, setHost] = useState<HTMLDivElement | null>(null);
+  return (
+    <div ref={setHost} className="contents">
+      <UiDialog
+        {...props}
+        container={host}
+        overModal={overPreview}
+        zIndex={overPreview ? "z-[calc(var(--z-modal)+2)]" : undefined}
+        manageBack={false}
+        sheetGrip={false}
+        disablePointerDismissal
+        scrimProps={{ onMouseDown: (event) => { if (event.target === event.currentTarget) props.onClose(); } }}
+        scrimClassName={cn("[@media(max-width:640px)]:items-end [@media(max-width:640px)]:p-0", overPreview && "settings-over-preview")}
+      />
+    </div>
+  );
 }
 
 function SettingsCrash({ onClose, overPreview }: { onClose: () => void; overPreview: boolean }) {
   const t = useT();
   useEffect(() => { recordSettings([{ page: null, keyBar: false }]); }, []);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const [host, setHost] = useState<HTMLDivElement | null>(null);
-  const [mounted, setMounted] = useState(false);
-  const surface = useFocusTrap<HTMLDivElement>(true, { initialFocus: closeRef, paused: !mounted });
-  const setSurface = useCallback((node: HTMLDivElement | null) => {
-    surface.current = node;
-    setMounted(node !== null);
-  }, [surface]);
-  const setPortal = useKeepPortalTabStops();
-  useSheetSwipe(surface, onClose);
   return (
-    <div ref={setHost} className="contents">
-    <Dialog.Root
-      open
-      modal={false}
-      disablePointerDismissal
-      onOpenChange={(nextOpen, details) => {
-        if (nextOpen) return;
-        if (details.reason === "escape-key") {
-          const event = details.event as KeyboardEvent;
-          if (event.isComposing || event.keyCode === 229 || focusInOtherModal(surface.current) || nativeModalOver(surface.current)) {
-            details.cancel();
-            details.allowPropagation();
-            return;
-          }
-          event.stopPropagation();
-        }
-        onClose();
-      }}
-    >
-      <Dialog.Portal container={host} ref={setPortal}>
-        <Dialog.Viewport
-          className={cn(
-            "modal-scrim fixed inset-0 flex items-center justify-center bg-scrim [@media(max-width:640px)]:items-end [@media(max-width:640px)]:p-0",
-            overPreview ? "settings-over-preview z-[calc(var(--z-modal)+2)]" : "z-[var(--z-modal)]",
-          )}
-          onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
-        >
-          <Dialog.Popup
-            ref={setSurface}
-            role="dialog"
-            aria-modal="true"
-            aria-label={t("Settings")}
-            tabIndex={-1}
-            initialFocus={false}
-            finalFocus={false}
-            className="modal flex flex-col overflow-hidden rounded-xl border border-border-hairline-active bg-panel shadow-dialog [@media(max-width:640px)]:rounded-b-none"
-          >
-            <RegionCrash message={t("Settings can't be shown.")} retry={onClose} retryLabel={t("Close")} buttonRef={closeRef} />
-          </Dialog.Popup>
-        </Dialog.Viewport>
-      </Dialog.Portal>
-    </Dialog.Root>
-    </div>
+    <SettingsSurface onClose={onClose} overPreview={overPreview} initialFocus={closeRef} aria-label={t("Settings")} className="[@media(max-width:640px)]:rounded-b-none">
+      <RegionCrash message={t("Settings can't be shown.")} retry={onClose} retryLabel={t("Close")} buttonRef={closeRef} />
+    </SettingsSurface>
   );
 }
 
@@ -395,15 +341,6 @@ function OpenSettingsDialog({ section = null, linkPage = null, linkSection = nul
   const tabsRef = useRef<HTMLDivElement>(null);
   const settingsBodyRef = useRef<HTMLDivElement>(null);
   const settingsScrollRef = useRef(0);
-  const [host, setHost] = useState<HTMLDivElement | null>(null);
-  const [mounted, setMounted] = useState(false);
-  const surface = useFocusTrap<HTMLElement>(true, { initialFocus: backRef, paused: !mounted });
-  const setSurface = useCallback((node: HTMLElement | null) => {
-    surface.current = node;
-    setMounted(node !== null);
-  }, [surface]);
-  const setPortal = useKeepPortalTabStops();
-  useSheetSwipe(surface, onClose);
   const label = (id: SettingsPage): string => t(id === "appearance" ? "Appearance" : id === "chat" ? "Chat" : id === "terminal" ? "Terminal" : id === "alerts" ? "Alerts" : id === "agents" ? "Agents" : id === "shortcuts" ? "Shortcuts" : id === "runtime" ? "Runtime" : id === "environments" ? "PCs & devices" : id === "github" ? "GitHub" : id === "permissions" ? "Permissions" : id === "models" ? "Models" : id === "usage" ? "Usage" : id === "experimental" ? "Experimental" : "About");
   const openPage = (id: SettingsPage): void => { setKeyBarOpen(false); setChosen(id); };
   const [query, setQuery] = useState("");
@@ -482,63 +419,25 @@ function OpenSettingsDialog({ section = null, linkPage = null, linkSection = nul
   const focusable = page ?? pages[0]!.id;
 
   return (
-    <div ref={setHost} className="contents">
-    <Dialog.Root
-      open
-      modal={false}
-      disablePointerDismissal
-      onOpenChange={(nextOpen, details) => {
-        if (nextOpen) return;
-        if (nativeModalOver(surface.current)) {
-          details.cancel();
-          details.allowPropagation();
-          return;
-        }
-        if (details.reason === "escape-key") {
-          const event = details.event as KeyboardEvent;
-          if (event.isComposing || event.keyCode === 229 || event.defaultPrevented || (!overPreview && focusInOtherModal(surface.current))) {
-            details.cancel();
-            details.allowPropagation();
-            return;
-          }
-          event.stopPropagation();
-          if (keyBarOpen) {
-            details.cancel();
-            setKeyBarOpen(false);
-            return;
-          }
-          if (query !== "") {
-            details.cancel();
-            setQuery("");
-            searchRef.current?.focus();
-            return;
-          }
-        }
-        onClose();
+    <SettingsSurface
+      onClose={onClose}
+      onEscape={() => {
+        if (keyBarOpen) setKeyBarOpen(false);
+        else if (query !== "") {
+          setQuery("");
+          searchRef.current?.focus();
+        } else return false;
+        return true;
       }}
+      overPreview={overPreview}
+      initialFocus={() => backRef.current ?? true}
+      render={<section />}
+      aria-label={keyBarOpen ? t("Key bar") : t("Settings")}
+      className={cn(
+        "settings-dialog [&.modal]:grid grid-cols-[15rem_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] [@media(max-width:640px)]:rounded-b-none w-[min(100%,calc(var(--content-w)*1.25))] h-[min(100%,50rem)] [@media(max-width:640px)]:grid-cols-[minmax(0,1fr)] [@media(max-width:640px)]:h-[92%] [&_.icon-button_svg]:w-[var(--icon-size)] [&_.icon-button_svg]:h-[var(--icon-size)] pointer-coarse:[&_.input]:min-h-[var(--touch-target)]",
+        searching && "is-searching [@media(max-width:640px)]:grid-rows-[auto_auto_minmax(0,1fr)]",
+      )}
     >
-      <Dialog.Portal container={host} ref={setPortal}>
-        <Dialog.Viewport
-          className={cn(
-            "modal-scrim fixed inset-0 flex items-center justify-center bg-scrim [@media(max-width:640px)]:items-end [@media(max-width:640px)]:p-0",
-            overPreview ? "settings-over-preview z-[calc(var(--z-modal)+2)]" : "z-[var(--z-modal)]",
-          )}
-          onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
-        >
-          <Dialog.Popup
-            ref={setSurface}
-            render={<section />}
-            role="dialog"
-            aria-modal="true"
-            tabIndex={-1}
-            initialFocus={false}
-            finalFocus={false}
-            aria-label={keyBarOpen ? t("Key bar") : t("Settings")}
-            className={cn(
-              "modal settings-dialog [&.modal]:grid grid-cols-[15rem_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-xl border border-border-hairline-active bg-panel shadow-dialog [@media(max-width:640px)]:rounded-b-none w-[min(100%,calc(var(--content-w)*1.25))] h-[min(100%,50rem)] [@media(max-width:640px)]:grid-cols-[minmax(0,1fr)] [@media(max-width:640px)]:h-[92%] [&_.icon-button_svg]:w-[var(--icon-size)] [&_.icon-button_svg]:h-[var(--icon-size)] pointer-coarse:[&_.input]:min-h-[var(--touch-target)]",
-              searching && "is-searching [@media(max-width:640px)]:grid-rows-[auto_auto_minmax(0,1fr)]",
-            )}
-          >
       <UiTabs
         orientation="vertical"
         value={searching ? null : page}
@@ -649,10 +548,6 @@ function OpenSettingsDialog({ section = null, linkPage = null, linkSection = nul
         settingsScrollRef={settingsScrollRef}
         landing={landing}
       />
-          </Dialog.Popup>
-        </Dialog.Viewport>
-      </Dialog.Portal>
-    </Dialog.Root>
-    </div>
+    </SettingsSurface>
   );
 }

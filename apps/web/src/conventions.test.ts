@@ -576,6 +576,7 @@ describe("surfaces over the app", () => {
   // leaves the app, or goes to the pane before, with it still on the screen.
   const OWN_ENTRY: Readonly<Record<string, string>> = {
     [`${web}/components/RepoDiffViewer.tsx#RepoDiffViewer`]: `${web}/lib/useRepoDiffViewer.ts`,
+    [`${web}/components/SettingsDialog.tsx#SettingsSurface`]: `${web}/lib/settingsHistory.ts`,
     [`${web}/components/WebPanel.tsx#WebPanel`]: `${web}/lib/useWebPanel.ts`,
   };
   const LEFT_ALONE: Readonly<Record<string, string>> = {
@@ -595,7 +596,7 @@ describe("surfaces over the app", () => {
     const open = new Map(surfaces.map(({ id, takesPart }) => [id, takesPart]));
     const stale = [...Object.keys(OWN_ENTRY), ...Object.keys(LEFT_ALONE)].filter((id) => open.get(id) !== false);
     fail(stale, "OWN_ENTRY and LEFT_ALONE name only components that draw a surface and do not call usePhoneSheetBack: take the others out.");
-    const idle = Object.entries(OWN_ENTRY).filter(([, module]) => !/\bhistory\.pushState\(/.test(read(module))).map(([id, module]) => `${id}: ${module}`);
+    const idle = Object.entries(OWN_ENTRY).filter(([, module]) => !/\bhistory\.pushState\(|\bwriteState\("pushState"/.test(read(module))).map(([id, module]) => `${id}: ${module}`);
     fail(idle, "The module OWN_ENTRY names for a surface pushes that surface's history entry (window.history.pushState).");
   });
 
@@ -610,6 +611,42 @@ describe("surfaces over the app", () => {
     expect(takesPartInBack("<UiDialog open onClose={onClose} finalFocus={() => !done.current} manageBack={false}>ok</UiDialog>")).toBe(false);
     expect(takesPartInBack("usePhoneSheetBack(onClose); return <UiDialog open onClose={onClose} manageBack={false}>ok</UiDialog>;")).toBe(true);
     expect(declarations("const menu = <div role=\"menu\" />;\nexport function A() { return menu; }\nfunction b() {}\nexport const C = forwardRef(function C() { return null; });").map(({ name, code }) => [name, SURFACE.test(code)])).toEqual([["(module)", true], ["A", false], ["b", false], ["C", false]]);
+  });
+});
+
+/** A modal drawn by hand: Base UI's dialog used directly, `aria-modal` written on an element, a `<dialog>`, or the hook that traps Tab for one. */
+const HAND_MADE_MODAL = /["'\x60]@base-ui\/react\/dialog["'\x60]|(?<![[\w-])aria-modal=(?!"false")|<dialog\b|\buse(?:Focus|Tab)Trap(?:<[^>(]*>)?\(/;
+
+describe("modals", () => {
+  // UiDialog holds what a modal owes: Tab, Escape and an input method's Escape, the backdrop, the focus on the way in and
+  // out, phone Back and the sheet's swipe. A copy of any of it drifts: the setup guide's Tab could not come back from a
+  // device waiting for approval, which UiDialog's could.
+  const DIALOG = `${web}/components/ui/Dialog.tsx`;
+  const TRAP = `${web}/lib/useFocusTrap.ts`;
+  const NOT_A_DIALOG: Readonly<Record<string, string>> = {
+    [`${web}/App.tsx`]: "the phone's drawer is the sidebar itself, docked on a wide window",
+    [`${web}/lib/headerSessions.ts`]: "the drawer's keyboard: the header's own buttons are its first stops",
+    [`${web}/components/WebPanel.tsx`]: "one element docked and as a popup: moving it would load its page again",
+    [`${web}/components/SetupGuide.tsx`]: "steps aside while a dialog it opened is up, and stays mounted",
+    [`${web}/components/RowMenu.tsx`]: "a menu on a wide window, a sheet on a phone",
+    [`${web}/components/ModelPicker.tsx`]: "a popover on a wide window, a sheet on a phone",
+    [`${web}/components/TerminalSelectOverlay.tsx`]: "covers one pane, not the page",
+    [`${web}/components/MachineDialog.tsx`]: "UiDialog drawn as a <dialog> element",
+  };
+  const handMade = under([web], "**/*.{ts,tsx}").filter((name) => name !== DIALOG && name !== TRAP && !/\.test\./.test(name) && HAND_MADE_MODAL.test(stripComments(read(name))));
+
+  it("are drawn by UiDialog", () => {
+    fail(handMade.filter((file) => !(file in NOT_A_DIALOG)), `Draw a modal with UiDialog (${DIALOG}): it keeps Tab in, takes Escape, gives the focus back, and closes on the backdrop, phone Back and a sheet's swipe. A prop there is better than a second dialog; NOT_A_DIALOG names, with its reason, a surface that cannot be one.`);
+  });
+
+  it("lists no exception that is none any more", () => {
+    fail(Object.keys(NOT_A_DIALOG).filter((file) => !handMade.includes(file)), "NOT_A_DIALOG names only files that draw a modal by hand: take the others out.");
+  });
+
+  it("tells a modal drawn by hand from a selector or a type that names one", () => {
+    const found = (code: string): boolean => HAND_MADE_MODAL.test(stripComments(code));
+    for (const code of ["import { Dialog } from \"@base-ui/react/dialog\";", "<div role=\"dialog\" aria-modal=\"true\">", "<aside aria-modal={open ? true : undefined}>", "<dialog open>", "const ref = useFocusTrap<HTMLDivElement>(open);", "useTabTrap(ref, open);"]) expect([code, found(code)]).toEqual([code, true]);
+    for (const code of ["node.closest('[aria-modal=\"true\"]')", "<div aria-modal=\"false\">", "document.querySelector(\"dialog[open]\")", "import { nativeModalOver } from \"../lib/useFocusTrap.ts\";", "<UiDialog open onClose={onClose}>", "// a useFocusTrap(open) of its own"]) expect([code, found(code)]).toEqual([code, false]);
   });
 });
 
