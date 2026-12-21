@@ -312,24 +312,28 @@ the directly connected PC. For a worker already open, use [tasks.assign](#reuse-
 By default, `tasks.start` accepts `codex`, `claude`, `agy` and `pi`. It opens one ordinary tab in the
 source workspace using the harness defaults. It does not copy another tab's launch choices
 or read a browser's saved permission selection. Once the host can
-confirm the target conversation, it sends the prompt through the normal delegation path.
+confirm the target conversation and the runtime shows the agent ready for a message, it sends the
+prompt through the normal delegation path. Herdr can show a new agent as `unknown` for seconds
+after its prompt is drawn. The task stays `opening` meanwhile.
 A short instruction appended to the prompt tells the worker to report the result.
-If the tab, agent or runtime changes before that, the task ends in `needs_terminal`. Inspect
-the tab in Terminal. The host never retries by sending to an unbound occupant.
+If the tab, agent or runtime changes before that, or the tab shows another conversation than the one
+first confirmed, the task ends in `needs_terminal`. Inspect the tab in Terminal. The host never
+retries by sending to an unbound occupant.
 
 A new agent can stop first at a question only a person may answer, such as folder trust or a
 sign-in. The task then stays `opening` with `waiting: true`, and its `reason` is `task_folder_trust`
 for Antigravity's trust prompt or `task_target_unconfirmed` for anything else that keeps the
-conversation unconfirmed. A wait already open returns at once. Ask the person to answer in that
-tab. The host answers nothing. Once the same process in the same tab shows a verified conversation
-at rest, the host sends the prompt, once, under the same task ID. While it cannot tell which process
-runs there, it sends nothing and keeps waiting. Do not start or assign the task again during the wait:
+conversation unconfirmed, or for a confirmed agent that is not shown ready after 10 seconds.
+A wait already open returns at once. Ask the person to answer in that tab. The host answers nothing.
+Once the same process in the same tab shows a verified conversation at rest, the host sends the
+prompt, once, under the same task ID. While it cannot tell which process runs there, it sends
+nothing and keeps waiting. Do not start or assign the task again during the wait:
 `tasks.assign` to that tab is refused as `task_worker_busy` meanwhile. The host follows the tab for 30 minutes,
 then ends the task in `needs_terminal`. `tasks.cancel` ends it sooner. Neither sends anything, so you can
 then select that tab again and give its verified target a new `tasks.assign` with a new key. The wait also ends
 if the caller loses access (`task_access`), and a host restart ends it as `unknown`.
 
-A new Codex can have a reason of its own. The host gives it after 10 seconds:
+A new Codex whose conversation was never confirmed can have a reason of its own. The host gives it after 10 seconds:
 
 | `reason` | `state` | What to tell the person |
 | --- | --- | --- |
@@ -465,6 +469,7 @@ Select the destination PC and a workspace from that PC. The launch endpoint open
 using native defaults. It accepts neither a prompt nor an existing pane as a destination.
 The SDK sends an optional prompt on the caller's authorized connection after verifying the
 returned selection. This keeps the original access checks on the input path.
+The launch answers once the new agent is shown ready, or 10 seconds after its conversation is confirmed.
 
 ```ts
 const destination = client.machine(machineId)

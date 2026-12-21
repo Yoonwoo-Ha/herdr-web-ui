@@ -37,9 +37,9 @@ function host(dir?: string, caller: Harness = "codex", worker: Harness = "codex"
     handoffs.set(id, handoff.catch(() => {}));
     return handoff;
   }));
-  const state = { drive: true, readOnly: false, agentStarted: true, replaceWorker: false, session: "first", named: true, runtime: "r1", creates: 0, launches: 0, bridge: false,
+  const state = { drive: true, readOnly: false, agentStarted: true, replaceWorker: false, session: "first", selection: "", named: true, runtime: "r1", creates: 0, launches: 0, bridge: false,
     /** the process in front of B: its pid, its start, a bound on when it began, and whether the runtime lists it now */
-    pid: 456, start: 1 as number | null, begun: null as number | null, processes: "listed" as "listed" | "shell" | "empty" | "fails", roster: true, sendResult: { sent: true } as SendResult, workspace: "w", status: "idle", background: false, failed: false, waiting: false, owner: true, cwd: process.cwd(), endGrant: () => {} };
+    pid: 456, start: 1 as number | null, begun: null as number | null, processes: "listed" as "listed" | "shell" | "empty" | "fails", roster: true, shown: true, sendResult: { sent: true } as SendResult, workspace: "w", status: "idle", background: false, failed: false, waiting: false, owner: true, cwd: process.cwd(), endGrant: () => {} };
   const orders: string[] = [];
   const agents = { launch: async (pane: string, launch: { kind: string }) => {
     expect([pane, launch.kind]).toEqual(["B", worker]);
@@ -72,7 +72,7 @@ function host(dir?: string, caller: Harness = "codex", worker: Harness = "codex"
     now: () => Date.now(), newId: () => orders.length ? "delegation-" + (orders.length + 1) : "delegation", schedule: () => () => {},
   });
   spyOn(claude, "selectedClaudePane").mockImplementation(async pane => ({ ...pane, agent_session: {
-    agent: "claude", kind: "id", value: state.session, selection: state.session, source: "ovis:claude",
+    agent: "claude", kind: "id", value: state.session, selection: state.selection || state.session, source: "ovis:claude",
   } }));
   spyOn(claude, "claudeSelectionCurrent").mockReturnValue(true);
   spyOn(agy, "agySelection").mockImplementation(async () => state.session);
@@ -89,10 +89,10 @@ function host(dir?: string, caller: Harness = "codex", worker: Harness = "codex"
   };
   const roster = () => ({ herdr_lifetime: state.runtime, workspaces: [{ workspace_id: "w" }, { workspace_id: "other" }], tabs: [], agents: [], panes: ["A", "B"].map(id => ({
     pane_id: id, cwd: state.cwd, terminal_id: id === "B" && state.replaceWorker ? "other" : "terminal-" + id, workspace_id: id === "B" ? state.workspace : "w",
-    tab_id: "tab-" + id, agent: id === "A" ? caller : worker, agent_status: id === "B" ? state.status : "idle",
+    tab_id: "tab-" + id, agent: id === "A" ? caller : state.shown ? worker : null, agent_status: id === "B" ? state.status : "idle",
     ...(id === "B" && state.background ? { background_wait: true } : {}),
     ...(id === "B" && state.failed ? { turn_failed: true } : {}),
-    agent_session: (id === "A" ? caller : worker) !== "codex" || (id === "B" && !state.named) ? null : { agent: "codex", kind: "id", value: state.session, selection: state.session, source: "ovis:codex" },
+    agent_session: (id === "A" ? caller : worker) !== "codex" || (id === "B" && !state.named) ? null : { agent: "codex", kind: "id", value: state.session, selection: state.selection || state.session, source: "ovis:codex" },
   })) });
   const core = { nativeTasks, sessions, agents, delegations, passiveSnapshot, broadcastAll() {} };
   const client = createOvisClient({ transport: {
@@ -496,36 +496,165 @@ describe("native task lifecycle", () => {
     expect(orders).toHaveLength(1);
   });
 
-  it("hands a task to an agent that rests as unknown on herdr without a wait", async () => {
-    const { client, state, orders, created, handedOff } = host();
-    state.status = "unknown";
-    created.resolve();
-    const task = await client.tasks.start(input);
-    await handedOff(task.id);
+  const screens = {
+    claude: "Claude Code v2.1.354\n" + "─".repeat(40) + "\n❯ \n" + "─".repeat(40) + "\n  ? for shortcuts",
+    codex: "  >_ OpenAI Codex (v0.163.0)\n     /tmp/work\n\n› Ask Codex to do anything\n\n  gpt-6.1-terra medium · Context 100% left\n  ← for agents · ? for shortcuts",
+    agy: "",
+  };
+  /** A new worker whose conversation is known while the runtime has not told its status, its host paused after that first look. */
+  async function starting(worker: Harness, runtime: "herdr" | "herdr-core" = "herdr", drawn = true) {
+    if (runtime === "herdr-core") spyOn(served, "capabilities").mockReturnValue(HERDR_CORE);
+    const h = host(undefined, "codex", worker);
+    spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: drawn ? screens[worker] : "$ " + worker }) as never);
+    h.state.status = "unknown";
+    const { look, paused } = stepLooks();
+    h.created.resolve();
+    const task = await h.client.tasks.start({ ...input, agent: worker });
+    const settled = () => Promise.race([paused(), h.handedOff(task.id)]);
+    await settled();
+    const looked = async () => { await look(); await settled(); return h.client.tasks.read(task.id); };
+    return { ...h, task, looked };
+  }
+
+  for (const worker of harnesses) it(`waits until a new ${worker} is ready before it hands the task over, on both runtimes`, async () => {
+    for (const runtime of ["herdr", "herdr-core"] as const) {
+      const { client, state, orders, task, looked } = await starting(worker, runtime);
+      expect([await client.tasks.read(task.id), orders]).toMatchObject([{ state: "opening" }, []]);
+      const still = await looked();
+      expect([still.state, !!still.waiting, orders.length]).toEqual(["opening", false, 0]);
+      state.status = "idle";
+      expect(await looked()).toMatchObject({ id: task.id, state: "accepted", waiting: false });
+      expect(orders).toHaveLength(1);
+      mock.restore();
+    }
+  });
+
+  it("types nothing into a dialog a new agent shows, or into the shell it left, while it waits for it to be ready", async () => {
+    for (const end of ["dialog", "shell"] as const) {
+      const { state, orders, looked } = await starting("claude");
+      if (end === "dialog") state.status = "blocked";
+      else Object.assign(state, { shown: false, processes: "shell" });
+      if (end === "dialog") expect(await looked()).toMatchObject({ state: "opening", waiting: true, reason: "task_target_unconfirmed" });
+      else {
+        spyOn(Date, "now").mockReturnValue(Date.now() + 11_000);
+        await looked();
+        expect(await looked()).toMatchObject({ state: "needs_terminal", waiting: false });
+      }
+      expect(orders).toEqual([]);
+      mock.restore();
+    }
+  });
+
+  it("goes by the agent's own prompt when no status comes, only where the send does too, and else asks for a look", async () => {
+    // Codex takes a message through its own server, and a Claude Code on herdr-core by its drawn prompt
+    for (const [worker, runtime, drawn, sent] of [["codex", "herdr", true, true], ["codex", "herdr", false, false], ["claude", "herdr-core", true, true],
+      ["claude", "herdr-core", false, false], ["claude", "herdr", true, false], ["agy", "herdr", true, false], ["agy", "herdr-core", true, false]] as const) {
+      const { state, orders, looked } = await starting(worker, runtime, drawn);
+      spyOn(Date, "now").mockReturnValue(Date.now() + 11_000);
+      const late = await looked();
+      expect([worker, runtime, drawn, orders.length]).toEqual([worker, runtime, drawn, sent ? 1 : 0]);
+      if (!sent) {
+        expect(late).toMatchObject({ state: "opening", waiting: true, reason: "task_target_unconfirmed" });
+        state.status = "idle";
+        expect(await looked()).toMatchObject({ state: "accepted", waiting: false });
+        expect(orders).toHaveLength(1);
+      }
+      mock.restore();
+    }
+  });
+
+  it("gives a new Codex it has confirmed none of the reasons of one it never can", async () => {
+    for (const runtime of ["herdr", "herdr-core"] as const) for (const then of ["a message of its person", "a missed read"] as const) {
+      const { state, orders, looked } = await starting("codex", runtime);
+      if (then === "a missed read") state.session = "";
+      else spyOn(herdr, "paneRead").mockResolvedValue({ text: screens.codex.replace("› Ask", "› hello\n\n• Hi.\n\n› Ask") } as never);
+      spyOn(Date, "now").mockReturnValue(Date.now() + 11_000);
+      expect([runtime, then, await looked()]).toMatchObject([runtime, then, { state: "opening", waiting: true, reason: "task_target_unconfirmed" }]);
+      expect(orders).toEqual([]);
+      mock.restore();
+    }
+  });
+
+  for (const worker of harnesses) it(`sends a new ${worker} its task only in the conversation it first confirmed`, async () => {
+    for (const runtime of ["herdr", "herdr-core"] as const) for (const then of ["another", "none, then another", "none, then the same"] as const) {
+      const { state, orders, looked } = await starting(worker, runtime);
+      if (then !== "another") {
+        state.session = "";
+        expect(await looked()).toMatchObject({ state: "opening" });
+      }
+      Object.assign(state, { session: then === "none, then the same" ? "first" : "second", status: "idle" });
+      const read = await looked();
+      if (then === "none, then the same") expect(read).toMatchObject({ state: "accepted" });
+      else expect(read).toMatchObject({ state: "needs_terminal", waiting: false, reason: "task_target_unconfirmed" });
+      expect(orders).toHaveLength(then === "none, then the same" ? 1 : 0);
+      mock.restore();
+    }
+  });
+
+  for (const worker of ["claude", "codex"] as const) it(`knows a new ${worker}'s conversation again when a missed read has it selected anew`, async () => {
+    const { state, orders, looked } = await starting(worker);
+    state.session = "";
+    expect(await looked()).toMatchObject({ state: "opening" });
+    Object.assign(state, { session: "first", selection: "another-look", status: "idle" });
+    expect(await looked()).toMatchObject({ state: "accepted" });
     expect(orders).toHaveLength(1);
   });
 
-  it("lets a confirmed agent on herdr-core report its first status before it hands the task over, for a bounded time", async () => {
+  it("sends nothing after a person's answer when the conversation it had confirmed is no longer the one there", async () => {
+    for (const session of ["first", "second"]) {
+      const { state, orders, looked } = await starting("claude");
+      state.status = "blocked";
+      expect(await looked()).toMatchObject({ state: "opening", waiting: true });
+      Object.assign(state, { session, status: "idle" });
+      expect(await looked()).toMatchObject(session === "first" ? { state: "accepted" } : { state: "needs_terminal", reason: "task_target_unconfirmed" });
+      expect(orders).toHaveLength(session === "first" ? 1 : 0);
+      mock.restore();
+    }
+  });
+
+  it("follows an unused Agy into the file its own conversation gets, and into no other conversation", async () => {
+    for (const same of [true, false]) {
+      const { state, orders, looked } = await starting("agy");
+      const proof = spyOn(agy, "agySameConversation").mockResolvedValue(same);
+      Object.assign(state, { session: "written", status: "idle" });
+      expect(await looked()).toMatchObject(same ? { state: "accepted" } : { state: "needs_terminal", reason: "task_target_unconfirmed" });
+      expect(proof.mock.calls[0]?.slice(1)).toEqual(["r1", expect.stringContaining("first"), expect.stringContaining("written")]);
+      expect(orders).toHaveLength(same ? 1 : 0);
+      mock.restore();
+    }
+  });
+
+  it("returns an opened worker once it is ready, or as it is after a bounded time", async () => {
     for (const tells of [true, false]) {
-      spyOn(served, "capabilities").mockReturnValue(HERDR_CORE);
-      const { client, state, orders, created, handedOff } = host(undefined, "codex", "agy");
-      // herdr-core knows no status until the agent reports its first one, and the send path types nothing into such an agent
+      const { client, state, created } = host(undefined, "codex", "claude");
       state.status = "unknown";
       const { look, paused } = stepLooks();
       created.resolve();
-      const task = await client.tasks.start({ ...input, agent: "agy" });
-      await look();
-      await paused();
-      expect(orders).toEqual([]);
-      const now = Date.now();
+      let opened: unknown;
+      const spawned = client.sessions.spawn({ workspaceId: "w", agent: "claude", label: "Review" }).then(worker => { opened = worker; });
+      await Promise.race([paused(), spawned]);
+      expect(opened).toBeUndefined();
       if (tells) state.status = "idle";
-      else spyOn(Date, "now").mockReturnValue(now + 11_000);
+      else spyOn(Date, "now").mockReturnValue(Date.now() + 11_000);
       await look();
-      await handedOff(task.id);
-      expect(orders).toHaveLength(1);
-      expect(await client.tasks.read(task.id)).toMatchObject({ state: "accepted", waiting: false });
+      await spawned;
+      expect(opened).toMatchObject({ paneId: "B", target: { paneId: "B", binding: expect.any(String) } });
       mock.restore();
     }
+  });
+
+  it("names no target for an opened worker whose conversation changed while it started", async () => {
+    const { client, state, created } = host(undefined, "codex", "claude");
+    state.status = "unknown";
+    const { look, paused } = stepLooks();
+    created.resolve();
+    const spawned = client.sessions.spawn({ workspaceId: "w", agent: "claude", label: "Review", prompt: "Review the diff" });
+    await paused();
+    Object.assign(state, { session: "second", status: "idle" });
+    await look();
+    const opened = await spawned;
+    expect(opened).toMatchObject({ paneId: "B", target: null, reason: "task_target_unconfirmed" });
+    expect(opened.receipt).toBeUndefined();
   });
 
   it("tells a finished turn without a report from one still working and from an unknown delivery", async () => {

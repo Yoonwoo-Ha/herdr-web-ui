@@ -10,7 +10,7 @@ import { forgetTranscriptState } from "../../panes/transcript-state.ts";
 import { holdForLife } from "../../platform/owner-guard.ts";
 import * as presence from "./agy-presence.ts";
 import { agyOwnsPane, agyShown, agyStoreFromLocks, agyVisit, resolveAgyStore } from "./agy-store.ts";
-import { agyBinding, agyFirstTask, agySelection } from "../../panes/agy-selection.ts";
+import { agyBinding, agyFirstTask, agySameConversation, agySelection } from "../../panes/agy-selection.ts";
 
 const pane = {
   pane_id: "left", terminal_id: "left", tab_id: "tab", workspace_id: "ws",
@@ -185,6 +185,52 @@ it.skipIf(process.platform === "win32")("links an empty Agy only to its immediat
       release = holdForLife(lock, "exclusive");
       const next = agyBinding(here, await agySelection(here.pane_id), "r1")!;
       expect((await agyFirstTask(here, "r1", next))?.bindings).not.toContain(empty);
+    } finally { release?.(); screen.mockRestore(); front.mockRestore(); }
+  }));
+
+it.skipIf(process.platform === "win32")("knows an unused Agy's own conversation by its empty catalog and first turn, and no other", () =>
+  withTempDir("agy-same-", async dir => {
+    const own = conversation(dir, 1), other = conversation(dir, 2);
+    mkdirSync(join(dir, "conversations"));
+    const catalog = (session: string) => {
+      const db = new Database(join(dir, "conversations", `${session}.db`));
+      try { db.exec("CREATE TABLE steps(idx INTEGER PRIMARY KEY, status INTEGER)"); } finally { db.close(); }
+    };
+    const turn = (path: string) => { writeFileSync(path, JSON.stringify({ type: "USER_INPUT", step_index: 0, source: "USER_EXPLICIT", status: "DONE", content: "hello" }) + "\n"); };
+    const front = spyOn(herdr, "paneProcessInfo").mockImplementation(async id => ({
+      pane_id: id, foreground_processes: [{ pid: process.pid, name: "agy", argv: ["agy"] }],
+    }));
+    const screen = spyOn(herdr, "paneRead").mockResolvedValue({ text: [
+      "       ▄▀▀▄         Antigravity CLI 1.4.4",
+      " ────────────────────────────────────────", " >", " ────────────────────────────────────────",
+      " ? for shortcuts   Gemini 3.8 Flash · high",
+    ].join("\n") } as never);
+    let release: (() => void) | undefined;
+    const show = (lock: string) => { release?.(); release = holdForLife(lock, "exclusive"); };
+    const at = (id: string) => ({ ...pane, pane_id: id });
+    const bound = async (id: string) => agyBinding(at(id), await agySelection(id), "r1")!;
+    try {
+      const unused = await bound("new"), resumed = await bound("resumed");
+      expect([unused, resumed]).toEqual([expect.stringContaining("unwritten:agy:"), expect.stringContaining("unwritten:agy:")]);
+      catalog(own.session);
+      show(own.lock);
+      const empty = await bound("new");
+      expect(empty).not.toBe(unused);
+      expect(await agySameConversation(at("new"), "r1", unused, empty)).toBe(true);
+      expect(await agySameConversation(at("new"), "r2", unused, empty)).toBe(false);
+      expect(await agySameConversation(at("new"), "r1", resumed, empty)).toBe(false);
+      turn(own.path);
+      const written = await bound("new");
+      expect(written).not.toBe(empty);
+      expect(await agySameConversation(at("new"), "r1", empty, written)).toBe(true);
+      // an unused Agy that shows a conversation with turns can have resumed any
+      expect(await agySameConversation(at("resumed"), "r1", resumed, await bound("resumed"))).toBe(false);
+      catalog(other.session);
+      show(other.lock);
+      const next = await bound("new");
+      expect(await agySameConversation(at("new"), "r1", written, next)).toBe(false);
+      expect(await agySameConversation(at("new"), "r1", empty, next)).toBe(false);
+      expect(await agySameConversation(at("new"), "r1", unused, next)).toBe(false);
     } finally { release?.(); screen.mockRestore(); front.mockRestore(); }
   }));
 
