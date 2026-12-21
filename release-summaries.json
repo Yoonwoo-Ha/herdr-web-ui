@@ -1,4 +1,98 @@
 {
+  "0.5.18": {
+    "en": {
+      "new": [
+        "Open web pages and agent-driven browser panels beside a pane, with instant takeover.",
+        "Pin tabs, close other tabs or tabs to the right, and restore stopped sessions.",
+        "View GitHub pull requests per workspace, import Ghostty configs, and check audit logs.",
+        "Ovis installs and updates its workspace and setup skills automatically for agents.",
+        "Delegate tasks between open panes and track plan limits across all PCs in one popover."
+      ],
+      "improved": [
+        "WebGL2 terminals cut memory growth, warm up CJK glyphs, and stay sharp on all scales.",
+        "Refreshed the UI with unified depth, calmer borders, split motion, and a model picker.",
+        "Chat folds progress updates into work blocks and supports multiline Codex answers.",
+        "The desktop app starts faster with lighter packaging, better diagnostics, and polish.",
+        "Removed the FAP panel surface from the web UI."
+      ],
+      "fixed": [
+        "Mobile terminals default to 13 px text with better Codex scroll and Hangul chords.",
+        "Relay panes reattach cleanly after reconnects without false pairing refusals.",
+        "Agent status stays consistent across panes and PCs without jumping during pauses.",
+        "Chat delivery and session detection are more reliable across supported agents.",
+        "Fixed SSH bridge umask, NixOS discovery, slow update starts, and tab rename submit."
+      ]
+    },
+    "ko": {
+      "new": [
+        "패인 옆에 웹 페이지와 에이전트 브라우저 패널을 열고 바로 제어권을 넘겨받습니다.",
+        "탭 고정, 다른 탭·오른쪽 탭 닫기, 종료된 세션 복원을 지원합니다.",
+        "워크스페이스별 GitHub PR 보기, Ghostty 설정 가져오기, 원격 작업 로그를 추가했습니다.",
+        "Ovis가 코딩 에이전트용 워크스페이스·설정 스킬을 자동으로 설치하고 갱신합니다.",
+        "열린 패인 간 작업 위임과 모든 PC의 구독 사용량 통합 보기를 지원합니다."
+      ],
+      "improved": [
+        "WebGL2 터미널의 메모리 증가를 줄이고 한글·CJK 글리프를 미리 준비합니다.",
+        "통일된 깊이감, 깔끔한 테두리, 패인 분할 애니메이션, 공용 모델 선택기를 적용했습니다.",
+        "Chat에서 진행 상황을 작업 블록으로 접고 Codex 여러 줄 대기 답변을 지원합니다.",
+        "데스크톱 앱 패키징을 줄이고 시작 속도, 시작 실패 진단, macOS 완성도를 높였습니다.",
+        "웹 UI에서 FAP 패널 화면을 제거했습니다."
+      ],
+      "fixed": [
+        "모바일 터미널 기본 글꼴을 13px로 맞추고 Codex 스크롤과 한글 단축키를 개선했습니다.",
+        "릴레이 재연결 후 패인이 매끄럽게 다시 붙으며 일시적 끊김이 거부로 처리되지 않습니다.",
+        "에이전트 상태가 패인·PC 전반에서 일관되게 유지되며 짧은 멈춤에 튀지 않습니다.",
+        "Claude Code, Codex, Antigravity, Hermes, Pi, OmO의 Chat 전송과 감지를 안정화했습니다.",
+        "SSH 브리지 umask, NixOS 도구 탐색, 느린 업데이트 시작, 탭 이름 제출을 수정했습니다."
+      ]
+    },
+    "ja": {
+      "new": [
+        "ペイン横に Web ページやエージェント操作のブラウザーパネルを開き即座に引き継げます。",
+        "タブのピン留め、他タブ・右側タブを閉じる操作、停止セッションの復元に対応しました。",
+        "ワークスペース別の GitHub PR 表示、Ghostty 設定取込、操作ログを追加しました。",
+        "Ovis がコーディングエージェント用スキルを自動でインストール・更新します。",
+        "開いているペイン間のタスク委任と全 PC のプラン使用量まとめ表示に対応しました。"
+      ],
+      "improved": [
+        "WebGL2 ターミナルのメモリ増加を抑え、CJK 文字を事前ウォームアップします。",
+        "統一された奥行き、落ち着いた枠線、分割アニメーション、共通モデル選択に刷新しました。",
+        "Chat で進捗を作業ブロックに折り畳め、Codex の複数行キュー回答に対応しました。",
+        "デスクトップアプリを軽量化し、起動速度、起動診断、macOS の仕上がりを改善しました。",
+        "Web UI から FAP パネルを削除しました。"
+      ],
+      "fixed": [
+        "モバイル端末の標準サイズを 13px に揃え、Codex スクロールとハングル入力を改善しました。",
+        "リレー再接続後にペインが確実に再アタッチされ、一時切断が拒否扱いにならなくなりました。",
+        "ペインや PC 間で状態整合性を保ち、短い待機中に並びが跳ねなくなりました。",
+        "各対応エージェントでの Chat 送信、受信確認、セッション検出を安定化しました。",
+        "SSH ブリッジの umask、NixOS 検出、更新後の遅い起動、タブ名送信を修正しました。"
+      ]
+    },
+    "zh": {
+      "new": [
+        "可在窗格旁打开网页与智能体浏览器面板，并随时一键接管操作。",
+        "支持固定标签页、关闭其他或右侧标签页，以及恢复已停止的会话。",
+        "新增按工作区查看 GitHub PR、导入 Ghostty 配置与查看远程操作日志。",
+        "Ovis 会为编码智能体自动安装并持续更新工作区与配置技能。",
+        "支持在已打开的窗格间委派任务，并在同一弹窗汇总查看所有电脑的订阅额度。"
+      ],
+      "improved": [
+        "WebGL2 终端降低内存增长，预热中日韩字形，并在各缩放比下保持清晰。",
+        "优化界面层次、简洁边框、分屏动画与统一的模型选择器。",
+        "Chat 可将进度更新折叠进工作块，并支持 Codex 多行排队回复。",
+        "桌面应用精简了打包体积，提升了启动速度、故障诊断与 macOS 体验。",
+        "从网页界面移除了 FAP 面板。"
+      ],
+      "fixed": [
+        "移动端终端默认 13px 字体，改进了 Codex 触控滚动、图片粘贴和韩文快捷键。",
+        "中继重连后窗格可顺畅重新附着，临时断连不再误判为拒绝配对。",
+        "智能体状态在各窗格和电脑间保持一致，短暂暂停时列表不再跳动。",
+        "提升了 Claude Code、Codex、Antigravity、Hermes、Pi 和 OmO 的消息与会话稳定性。",
+        "修复了 SSH 桥接 umask、NixOS 工具探测、更新后慢启动和标签重命名提交问题。"
+      ]
+    }
+  },
   "0.5.17": {
     "en": {
       "new": [

@@ -8,7 +8,7 @@ export const LOCAL_MACHINE = "local";
 /** Whether the page reading this roster drives `pc` (not a view-only PC). */
 export const drivenHere = (pc: Pick<Machine, "view_only">): boolean => pc.view_only !== true;
 export const BRIDGE_PROTOCOL = 1;
-export const REMOTE_BUNDLE_VERSION = "61";
+export const REMOTE_BUNDLE_VERSION = "62";
 export interface PaneTarget { machine_id: string; pane_id: string }
 export type MachineState = "connecting" | "connected" | "reconnecting" | "disconnected" | "error";
 export interface SshTarget {
