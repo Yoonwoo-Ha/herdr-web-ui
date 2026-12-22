@@ -1,10 +1,6 @@
 {
   "about": "Advisories bun audit reports that are accepted for now, each with why. The list only shrinks: a new advisory is fixed (bun update, or an override in package.json), not added here; an entry bun audit no longer reports is removed.",
   "accepted": {
-    "GHSA-c6wh-w8c3-cv3g": {
-      "package": "glob",
-      "reason": "only glob@7.2.3, under the desktop app's packaging tool (electron-builder > app-builder-lib > @electron/asar, and electron-winstaller's rimraf); the mobile CLI's glob 14.0.8 is outside the range; no glob pattern of ours reaches it"
-    },
     "GHSA-g3hv-75wg-m249": {
       "package": "minimatch",
       "reason": "only minimatch 10.2.6 and 9.0.9, under the desktop app's packaging tool (electron-builder > app-builder-lib, and @electron/universal); it is not bundled into the app"
