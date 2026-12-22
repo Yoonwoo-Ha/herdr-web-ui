@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, jest, spyOn, test } from "bun:test";
 import { act, createElement } from "react";
 
-import { openPage, type Page } from "../lib/page.fixture.ts";
+import { actUntil, openPage, type Page } from "../lib/page.fixture.ts";
 
 import { parseMarkdown } from "../../../../packages/protocol/markdown.ts";
 import * as markdown from "../../../../packages/protocol/markdown.ts";
@@ -281,7 +281,7 @@ test("a Mermaid block that does not draw says so above its source, but never whi
     await page.render(createElement(SettingsProvider, { children: createElement(Markdown, { key, children: source, streaming }) }));
     // the wait before a render, then the chunk and the render itself
     await act(async () => { jest.advanceTimersByTime(300); });
-    for (let turn = 0; turn < 20 && page.container.querySelector('[data-state="failed"]') === null; turn++) await act(async () => { await Promise.resolve(); });
+    await actUntil(() => page.container.querySelector('[data-state="failed"]') !== null, `${key}: the diagram fails`);
     expect(page.one(".markdown-code").getAttribute("data-state"), key).toBe("failed");
   };
   const source = "```mermaid\nflowchart TD\n  A[host (one)] --> B\n```";

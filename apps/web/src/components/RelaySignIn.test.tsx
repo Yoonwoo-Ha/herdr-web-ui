@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest, mock, spyOn } from "bun:test";
 import { act, useLayoutEffect, type ReactNode } from "react";
-import { openPage, type Page } from "../lib/page.fixture.ts";
+import { actUntil, openPage, type Page } from "../lib/page.fixture.ts";
 
 import { FakeAccountService } from "../../../../packages/mux/account-service-fake.ts";
 import type { AccountMoveRequest, AccountMoveStatus, RelayStatus } from "../../../../packages/protocol/protocol.ts";
@@ -157,6 +157,7 @@ describe("the relay tab's Sign in", () => {
     await act(async () => { gate.resolve(); });
     if (phase === "starting") return;
     if (phase === "failure") {
+      await actUntil(() => page.container.querySelector('[role="alert"]') !== null, "the failed sign-in's alert");
       expect(page.one('[role="alert"]')).toBeDefined();
       expect(page.window.document.activeElement?.textContent).toBe("Sign in to Ovis");
       expect(tab?.closed).toBe(true);
@@ -387,6 +388,7 @@ describe("the relay tab's Sign in on the PC's own window", () => {
     await mount();
     popupBlocked = true;
     await press("Continue with Google");
+    await actUntil(() => links().some((node) => text(node) === "Open the sign-in page"), "the sign-in page's link");
     const link = links().filter((node) => text(node) === "Open the sign-in page")[0]!;
     const back = new URL((await fake.fetch(link.href)).headers.get("location") ?? "");
     const stop = handOverReturn(back.search, () => undefined);

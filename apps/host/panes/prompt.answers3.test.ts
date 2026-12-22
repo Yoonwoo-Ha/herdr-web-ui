@@ -677,7 +677,7 @@ ${["Linux", "macOS", "Other (type your own)"].map((label, index) => `│${cursor
     await withPane("claude", "blocked", "", async (pane) => {
       show(pane, "review");
       press(pane, true);
-      expect(await answer((await card())!.id, { step_index: 0 })).toEqual({ status: 409, code: "prompt_changed" });
+      expect(await answer((await card())!.id, { step_index: 0 }, { answerDeadlineMs: 4_000 })).toEqual({ status: 409, code: "prompt_changed" });
       expect(pane.sent).toEqual(["left"]);
     });
     await withPane("claude", "blocked", states.review!.replace(ANSI_RE, ""), async (pane) => {

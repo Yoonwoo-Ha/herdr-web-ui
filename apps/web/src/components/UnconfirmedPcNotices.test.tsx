@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { act, createElement } from "react";
-import { openPage, type Page } from "../lib/page.fixture.ts";
+import { actUntil, openPage, type Page } from "../lib/page.fixture.ts";
 import { FakeAccountService, PC_NEW_MS, WEB_REDIRECT } from "../../../../packages/mux/account-service-fake.ts";
 import { generateKeyPair } from "../../../../packages/mux/relay-e2ee.ts";
 import { deriveServerId } from "../../../../packages/crypto/relay-server-proof.ts";
@@ -393,6 +393,7 @@ it("PCR-1: with an account service from before, a removal from a sign-in older t
       await press("Remove from my account");
       expect(fake.pcs(ACCOUNT)).toHaveLength(1);
       await press("Sign in again");
+      await actUntil(() => fake.pcs(ACCOUNT).length === 0, "the PC is removed after the fresh sign-in");
       expect(fake.requests.filter((request) => request === `DELETE /v1/pcs/${PC}`)).toHaveLength(2);
       expect(fake.pcs(ACCOUNT)).toEqual([]);
     } finally {

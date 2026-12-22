@@ -20,7 +20,7 @@ import type { AccountListing, AccountPcsSource } from "../lib/account/useAccount
 import { indexedAccountStore, memoryAccountStore, newKey, type AccountSession } from "../../../../packages/account/store.ts";
 import { translate } from "../lib/i18n.ts";
 import { fakeIndexedDB } from "../lib/indexedDB.fake.ts";
-import { openPage, type Page } from "../lib/page.fixture.ts";
+import { actUntil, openPage, type Page } from "../lib/page.fixture.ts";
 import { indexedDeviceStore, type SavedDevice } from "../lib/relay/device.ts";
 import { dropKeptPcFacts } from "../lib/relay/keptPcFacts.ts";
 import { installOtherPcs, otherPcId, OtherPcs, type AccountOtherPc } from "../lib/relay/otherPcs.ts";
@@ -82,15 +82,6 @@ afterEach(async () => {
   }
 });
 
-/** Waits for the page to reach a state, one turn of the promise queue at a time; gives up after a bounded number of turns. */
-async function until(holds: () => boolean, what: string): Promise<void> {
-  for (let turn = 0; turn < 5_000; turn++) {
-    if (holds()) return;
-    await act(async () => { await Promise.resolve(); });
-  }
-  throw new Error(`gave up waiting for ${what}`);
-}
-
 const card = () => page.container.querySelector<HTMLElement>('[data-testid="relay-orbit-map"]');
 const summary = () => card()?.querySelector(".relay-orbit-summary")?.textContent ?? null;
 /** What the drawing says at its foot while nothing is around this PC. */
@@ -118,9 +109,9 @@ const settingsPage = (machines: readonly Machine[], security: SecurityFacts, { b
   </PagePcs></SettingsProvider>
 );
 async function noDevicesRead(): Promise<void> {
-  await until(() => deviceReads.length > 0, "the list to read its devices");
+  await actUntil(() => deviceReads.length > 0, "the list to read its devices");
   await act(async () => { for (const answer of deviceReads.splice(0)) answer([]); });
-  await until(() => page.container.querySelector('.devices-panel > .settings-hint[role="status"]') === null, "the list to have read its devices");
+  await actUntil(() => page.container.querySelector('.devices-panel > .settings-hint[role="status"]') === null, "the list to have read its devices");
 }
 
 function pickNode(node: SVGGElement): Promise<void> {
@@ -153,13 +144,13 @@ it("holds the place of the account row the last read showed while a hosted PC pa
   const local = { ...host, server_id: here };
 
   await page.render(settingsPage([local], gate("closed")));
-  await until(() => reads.length > 0, "the hosted sign-in to be read");
+  await actUntil(() => reads.length > 0, "the hosted sign-in to be read");
   await answer(googleSignIn);
-  await until(() => page.container.querySelector('[data-section="account"] [data-action="manage-account"]') !== null, "the hosted account row");
+  await actUntil(() => page.container.querySelector('[data-section="account"] [data-action="manage-account"]') !== null, "the hosted account row");
   // Settings closed, then opened again: its stored sign-in is read again
   await page.render(<></>);
   await page.render(settingsPage([local], gate("closed")));
-  await until(() => reads.length > 0, "the hosted sign-in to be read again");
+  await actUntil(() => reads.length > 0, "the hosted sign-in to be read again");
 
   // before any answer, the row the last read showed holds its place, hidden and out of reach, and nothing else is drawn there
   expect([heldName(), heldRow()?.getAttribute("aria-hidden"), heldRow()?.hasAttribute("inert")]).toEqual(["Signed in with Google", "true", true]);
@@ -167,7 +158,7 @@ it("holds the place of the account row the last read showed while a hosted PC pa
 
   await answer(undefined);
   // the read found nobody signed in: nothing holds a place any more
-  await until(() => heldRow() === null, "the held row to go once nobody is signed in");
+  await actUntil(() => heldRow() === null, "the held row to go once nobody is signed in");
 });
 
 it("holds the account row's place in the desktop window only while its first read of the stored sign-in is out", async () => {
@@ -185,7 +176,7 @@ it("holds the account row's place in the desktop window only while its first rea
   expect(page.container.querySelector('[data-section="account"]')).toBeNull();
 
   await act(async () => { session.resolve(undefined); });
-  await until(() => heldRow() === null, "the held row to go once the first read finds nobody signed in");
+  await actUntil(() => heldRow() === null, "the held row to go once the first read finds nobody signed in");
 });
 
 it("lists and scrolls to a live roster PC before the Settings account read knows it", async () => {
@@ -241,7 +232,7 @@ it("shows the measured check latency when a roster PC is picked in Settings", as
   await noDevicesRead();
   const node = nodes().find((element) => element.getAttribute("data-orbit-node") === `machine:${den.id}`)!;
   await pickNode(node);
-  await until(() => card()?.querySelector('[data-testid="orbit-inspector"]')?.textContent?.includes("3 ms") === true, "measured latency to appear");
+  await actUntil(() => card()?.querySelector('[data-testid="orbit-inspector"]')?.textContent?.includes("3 ms") === true, "measured latency to appear");
   expect(card()?.querySelector('[data-testid="orbit-inspector"]')?.textContent).toContain("3 ms");
 });
 
@@ -287,7 +278,7 @@ it("marks and scrolls to the Settings row when an Off link PC is picked on the m
   const roster = await hostedRoster({ pairings: Promise.resolve([den]), found: off });
   await page.render(settingsPage(roster, gate("closed")));
   await noDevicesRead();
-  await until(() => pcStates().includes("off"), "the saved PC's row to read Off");
+  await actUntil(() => pcStates().includes("off"), "the saved PC's row to read Off");
   const row = page.container.querySelector<HTMLElement>('.my-pcs [data-pc-state="off"]');
   const node = nodes().find((element) => element.getAttribute("data-orbit-node") === `link:${den.server_id}`);
   if (!row || !node) throw new Error("expected the Off link PC in the list and on the map");
@@ -331,7 +322,7 @@ it("keeps the map while the account's PCs are still being read, then draws them 
   expect({ says: nothing(), nodes: nodes().length, centre: centre() }).toEqual({ says: noDevices(), nodes: 0, centre: host.name });
 
   await act(async () => { listing.resolve({ account: "acct", pcs }); });
-  await until(() => Object.keys(listedPcs()).length === 2, "the account PCs to list");
+  await actUntil(() => Object.keys(listedPcs()).length === 2, "the account PCs to list");
   expect(Object.keys(listedPcs()).sort()).toEqual(["Den", "Lab"]);
   expect(drawnPcs()).toEqual(listedPcs());
   expect(nodes().map((node) => node.querySelector(".relay-orbit-status")?.getAttribute("data-state"))).toEqual(["offline", "offline"]);
@@ -393,19 +384,19 @@ it("Sign out drops account PCs from the desktop list and map before revocation f
     </PagePcs>;
   }
   await page.render(<SettingsProvider><Desktop /></SettingsProvider>);
-  await until(() => Object.keys(drawnPcs()).length === 3 && page.container.querySelector(".account-head-btn[aria-label]") !== null,
+  await actUntil(() => Object.keys(drawnPcs()).length === 3 && page.container.querySelector(".account-head-btn[aria-label]") !== null,
     "the signed-in desktop to draw its tree, account link and code pairing");
   const names = () => ({ list: Object.keys(listedPcs()).sort(), map: Object.keys(drawnPcs()).sort() });
   expect(names()).toEqual({ list: ["Account link", "Account tree", "Code PC"], map: ["Account link", "Account tree", "Code PC"] });
   await act(async () => page.one<HTMLButtonElement>(".account-head-btn[aria-label]").click());
-  await until(() => revoking, "the local sign-out to commit and start service revocation");
+  await actUntil(() => revoking, "the local sign-out to commit and start service revocation");
 
   try {
     // Neither the account service's response nor a replacement roster has arrived.
     expect(names()).toEqual({ list: ["Code PC"], map: ["Code PC"] });
     await page.render(null);
     await page.render(<SettingsProvider><Desktop /></SettingsProvider>);
-    await until(() => JSON.stringify(names()) === JSON.stringify({ list: ["Code PC"], map: ["Code PC"] }),
+    await actUntil(() => JSON.stringify(names()) === JSON.stringify({ list: ["Code PC"], map: ["Code PC"] }),
       "the reloaded page to read the ended sign-in and keep only the code pairing");
   } finally {
     await act(async () => { reply.resolve(new Response(null, { status: 204 })); });
@@ -422,7 +413,7 @@ it("keeps the map on the hosted page of a signed-out browser while its saved pai
   expect([card() !== null, nothing() !== null, nodes().length, centre()]).toEqual([true, true, 0, host.name]);
 
   await act(async () => { pairings.resolve([den]); });
-  await until(() => pcStates().includes("off"), "the saved PC's row to read Off");
+  await actUntil(() => pcStates().includes("off"), "the saved PC's row to read Off");
   expect(Object.keys(listedPcs())).toEqual(["Den"]);
   expect(drawnPcs()).toEqual(listedPcs());
   expect([summary(), nothing()]).toEqual([counted(0, 1), null]);
@@ -444,7 +435,7 @@ it("draws a PC removed here as its row in the list words it, and says nothing of
   page.window.localStorage.setItem("ovis:removed-pcs", JSON.stringify([{ server_id: lab.server_id, account: "acct", why: "here", at: 1 }]));
   await page.render(settingsPage([host], gate("closed"), { browserDrive: true, accountSource }));
   await noDevicesRead();
-  await until(() => pcStates().includes("removed"), "the removed PC to appear");
+  await actUntil(() => pcStates().includes("removed"), "the removed PC to appear");
   expect(pcStates()).toEqual(["removed"]);
   expect(drawnPcs()).toEqual(listedPcs());
   expect([summary(), nothing()]).toEqual(["0 of 1 PC on · 0 devices", null]);
@@ -455,7 +446,7 @@ it("draws a reachable account PC as On even without a sign-in key and keeps the 
   const den: AccountOtherPc = { server_id: deriveServerId(pair.publicKey), server_public_key: exportPublicKey(pair.publicKey), name: "Den", relay: "wss://relay.example", open: false, off: false, reason: "no_key" };
   const devices = await hostedPage({ pairings: Promise.resolve([]), found: answered, account: [den] });
   await act(async () => { devices.set([]); });
-  await until(() => pcStates().includes("on"), "the answering PC's row to read On");
+  await actUntil(() => pcStates().includes("on"), "the answering PC's row to read On");
   expect(pcStates()).toEqual(["on"]);
   expect(listedPcs()).toEqual({ Den: "On" });
   expect(drawnPcs()).toEqual(listedPcs());

@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { InteractivePrompt } from "../../../packages/protocol/protocol.ts";
+import { TestClock } from "../../../packages/protocol/time.test-helpers.ts";
 
 import { formsAnswered, promptWaitEnded } from "./prompt-askings.ts";
 
@@ -126,9 +127,16 @@ export async function card(codexHome?: string, paneId = "p_1"): Promise<Interact
   return ((await (await handlePromptRequest(new Request(url), url, { codexHome }))!.json()) as { prompt: InteractivePrompt | null }).prompt;
 }
 
-export async function answer(promptId: string, choice: { option_index?: number; option_indices?: number[]; custom_text?: string; step_back?: boolean; step_index?: number }, more: { signal?: AbortSignal; codexHome?: string; beforeKey?: () => Promise<void> } = {}): Promise<{ status: number; code?: string | undefined; answerTyped?: boolean | undefined }> {
+/**
+ * Sends an answer whose deadlines never pass on their own. The server refuses an answer it could not check in 1.5 s,
+ * which a busy machine's few reads can take (CI job 157258379239): what the screen shows decides here, not how fast it
+ * was read. So its clock stands still; a move between questions polls on that clock, and gets a minute of the real one
+ * instead, or `answerDeadlineMs` where the test is about a move that never comes.
+ */
+export async function answer(promptId: string, choice: { option_index?: number; option_indices?: number[]; custom_text?: string; step_back?: boolean; step_index?: number }, more: { signal?: AbortSignal; codexHome?: string; beforeKey?: () => Promise<void>; answerDeadlineMs?: number } = {}): Promise<{ status: number; code?: string | undefined; answerTyped?: boolean | undefined }> {
   const url = new URL("http://127.0.0.1/api/pane/prompt/answer");
-  const response = (await handlePromptRequest(new Request(url, { method: "POST", signal: more.signal ?? null, body: JSON.stringify({ pane_id: "p_1", prompt_id: promptId, ...choice }) }), url, { codexHome: more.codexHome, ...(more.beforeKey ? { beforeKey: more.beforeKey } : {}) }))!;
+  const time = choice.step_back !== undefined || choice.step_index !== undefined ? { answerDeadlineMs: more.answerDeadlineMs ?? 60_000 } : { clock: new TestClock() };
+  const response = (await handlePromptRequest(new Request(url, { method: "POST", signal: more.signal ?? null, body: JSON.stringify({ pane_id: "p_1", prompt_id: promptId, ...choice }) }), url, { codexHome: more.codexHome, ...time, ...(more.beforeKey ? { beforeKey: more.beforeKey } : {}) }))!;
   const body = await response.json() as { error?: { code: string; answer_typed?: boolean } };
   return { status: response.status, code: body.error?.code, answerTyped: body.error?.answer_typed };
 }
