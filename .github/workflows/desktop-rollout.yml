@@ -36,6 +36,7 @@ jobs:
       tag: ${{ steps.share.outputs.tag }}
       before: ${{ steps.share.outputs.before }}
       changed: ${{ steps.share.outputs.changed }}
+      release_files: ${{ steps.share.outputs.files }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,6 +64,10 @@ jobs:
           fi
           dir="$RUNNER_TEMP/feeds"
           mkdir "$dir"
+          # read before the feeds are: a feed replaced in between is then not the one attach finds listed here
+          . scripts/release-upload.sh
+          files=$(release_files "$tag") || { echo "::error::could not read $tag's files; run this again." >&2; exit 1; }
+          printf 'files<<EOF_FILES\n%s\nEOF_FILES\n' "$files" >> "$GITHUB_OUTPUT"
           gh release download "$tag" --pattern 'latest*.yml' --dir "$dir"
           # latest.yml first: the upload compares its share before with the release's at that moment
           answer=$(bun apps/desktop/scripts/build.ts stage-feed "${PERCENT:-due}" "$dir/latest.yml" "$dir"/latest-*.yml 2> "$RUNNER_TEMP/shares.txt")
@@ -87,18 +92,64 @@ jobs:
         with:
           name: desktop-rollout-feeds
           path: ${{ runner.temp }}/feeds
+      # the two functions are release-upload.sh in scripts, copied: this job runs no repository code (release-upload.test.ts)
       - name: Replace the release's update feeds
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.plan.outputs.tag }}
           BEFORE: ${{ needs.plan.outputs.before }}
+          RELEASE_FILES: ${{ needs.plan.outputs.release_files }}
         run: |
-          # a feed without a share offers its version to every install
-          now=$(gh release download "$RELEASE_TAG" --pattern latest.yml --output - | sed -nE 's/^[[:space:]]*"?stagingPercentage"?:[[:space:]]*([0-9]+).*/\1/p')
-          if [ "${now:-100}" != "$BEFORE" ]; then
-            echo "::error::$RELEASE_TAG's share is ${now:-100}% now, not the $BEFORE% this run planned from: dispatch a new run." >&2
-            exit 1
-          fi
+          release_files() {
+            gh api "repos/$GH_REPO/releases/tags/$1" --jq '.assets[] | "\(.name) \(.id) \(.size) \(if .state == "uploaded" then .digest // "no-digest" else "unfinished" end)"'
+          }
+          release_upload() {
+            local tag=$1 seen=$2 now file name was is id digest own changed="" todo=() add=()
+            shift 2
+            now=$(release_files "$tag") || { echo "::error::could not read $tag's files, so nothing was uploaded; run this again." >&2; exit 1; }
+            for file in "$@"; do
+              if [ "$file" = -- ]; then todo+=("" --); continue; fi
+              [ -f "$file" ] || { echo "::error::there is no $file to upload, so nothing was uploaded." >&2; exit 1; }
+              name=${file##*/}
+              was=$(awk -v name="$name" '$1 == name' <<<"$seen")
+              is=$(awk -v name="$name" '$1 == name' <<<"$now")
+              read -r _ id _ digest <<<"$is"
+              own=sha256:$(sha256sum <"$file" | cut -d ' ' -f 1)
+              if [ "$digest" = "$own" ]; then
+                echo "$name is on $tag already."
+              elif [ "$is" = "$was" ] || { [ "${GITHUB_RUN_ATTEMPT:-1}" -gt 1 ] && [[ "$digest" =~ ^(unfinished)?$ ]]; }; then
+                todo+=("$id" "$file")
+              else
+                changed+=" [was: ${was:-no $name}; is: ${is:-no $name}]"
+              fi
+            done
+            if [ -n "$changed" ]; then
+              echo "::error::$tag changed after this run checked it, so nothing was uploaded:$changed. Find out what changed it before anything is uploaded again." >&2
+              exit 1
+            fi
+            # never --clobber: gh would delete whatever has the name by then. The id is the file checked above, and GitHub refuses a taken name
+            set -- "${todo[@]}" "" --
+            while [ $# -gt 0 ]; do
+              if [ -n "$1" ]; then
+                gh api --method DELETE "repos/$GH_REPO/releases/assets/$1" && gh release upload "$tag" "$2" || { echo "::error::$tag's ${2##*/} was not replaced; rerun this job to finish." >&2; exit 1; }
+              elif [ "$2" != -- ]; then
+                add+=("$2")
+              elif [ "${#add[@]}" -gt 0 ]; then
+                gh release upload "$tag" "${add[@]}" || { echo "::error::not every file went up to $tag; rerun this job to finish." >&2; exit 1; }
+                add=()
+              fi
+              shift 2
+            done
+          }
           cd "$RUNNER_TEMP/feeds"
-          gh release upload "$RELEASE_TAG" latest*.yml --clobber
+          # an attempt of this job that stopped halfway left this run's own latest.yml, or none: release_upload judges those
+          if gh release download "$RELEASE_TAG" --pattern latest.yml --output "$RUNNER_TEMP/live.yml" && [ -s "$RUNNER_TEMP/live.yml" ] && ! cmp -s "$RUNNER_TEMP/live.yml" latest.yml; then
+            # a feed without a share offers its version to every install
+            now=$(sed -nE 's/^[[:space:]]*"?stagingPercentage"?:[[:space:]]*([0-9]+).*/\1/p' "$RUNNER_TEMP/live.yml")
+            if [ "${now:-100}" != "$BEFORE" ]; then
+              echo "::error::$RELEASE_TAG's share is ${now:-100}% now, not the $BEFORE% this run planned from: dispatch a new run." >&2
+              exit 1
+            fi
+          fi
+          release_upload "$RELEASE_TAG" "$RELEASE_FILES" latest*.yml

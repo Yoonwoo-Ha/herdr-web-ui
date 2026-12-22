@@ -49,6 +49,7 @@ jobs:
     outputs:
       sums: ${{ steps.stage.outputs.sums }}
       docs: ${{ steps.stage.outputs.docs }}
+      release_files: ${{ steps.stage.outputs.files }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,6 +63,7 @@ jobs:
         with:
           name: ovis-pty-sidecar
           path: pty-sidecar
+      # release_files is release-upload.sh's in scripts, copied: the tag's checkout may not have it (release-upload.test.ts)
       - name: Stage the Rust PTY host for the release
         id: stage
         env:
@@ -70,18 +72,24 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
+          release_files() {
+            gh api "repos/$GH_REPO/releases/tags/$1" --jq '.assets[] | "\(.name) \(.id) \(.size) \(if .state == "uploaded" then .digest // "no-digest" else "unfinished" end)"'
+          }
           dir=pty-sidecar stage=pty-sidecar-attach
           version=$(bun -e 'console.log((await Bun.file(process.argv[1]).json()).version)' "$dir/ovis-pty-sidecar.json")
           if [ "v$version" != "$RELEASE_TAG" ]; then
             echo "::error::$RELEASE_TAG's package.json says $version." >&2
             exit 1
           fi
-          if ! assets=$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name'); then
+          # the names, and what attach may replace, from one answer
+          if ! files=$(release_files "$RELEASE_TAG"); then
             echo "::error::could not read $RELEASE_TAG's assets, so nothing was uploaded; run this again." >&2
             exit 1
           fi
-          # a complete set already attached stays: replacing it would let installs see a mix of two builds
-          if grep -qxF -- ovis-pty-sidecar.json <<<"$assets"; then
+          assets=$(cut -d ' ' -f 1 <<<"$files")
+          # a complete set already attached stays: replacing it would let installs see a mix of two builds. The manifest goes up
+          # last, so one whose upload was cut off is a set to finish
+          if grep -qxF -- ovis-pty-sidecar.json <<<"$assets" && ! grep -q '^ovis-pty-sidecar\.json .* unfinished$' <<<"$files"; then
             echo "::error::$RELEASE_TAG already has the Rust PTY host." >&2
             exit 1
           fi
@@ -128,6 +136,7 @@ jobs:
           # the sums of exactly what is attached
           (cd "$stage" && sha256sum -- "${hosts[@]}" "${extras[@]}" >SHA256SUMS)
           # and of every staged file, for attach to check what it downloads against
+          { echo 'files<<EOF_FILES'; echo "$files"; echo EOF_FILES; } >>"$GITHUB_OUTPUT"
           { echo 'sums<<EOF_SUMS'; (cd "$stage" && sha256sum -- *); echo EOF_SUMS; } >>"$GITHUB_OUTPUT"
           # and of the signing documents this decision rests on: the bytes of each one checked, and absent only for one the
           # release did not list (a listed one nothing was checked against stops the repair), for attach to find unchanged
@@ -152,7 +161,7 @@ jobs:
           if-no-files-found: error
   # The one job that can write the release: no checkout and no repository code, only the staged files, checked
   # against prepare's sums, and gh. Installs read the manifest first, so it goes last: until it is there, a release
-  # offers no host, and a run that failed halfway is repaired by running this again (--clobber replaces its binaries).
+  # offers no host, and a run that failed halfway is repaired by running this again, which replaces the binaries prepare found.
   attach:
     needs: prepare
     runs-on: ubuntu-24.04
@@ -164,6 +173,7 @@ jobs:
         with:
           name: ovis-pty-sidecar-attach
           path: pty-sidecar-attach
+      # the two functions are release-upload.sh in scripts, copied: this job runs no repository code (release-upload.test.ts)
       - name: Attach the Rust PTY host to the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -171,8 +181,50 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
           SUMS: ${{ needs.prepare.outputs.sums }}
           RELEASE_DOCS: ${{ needs.prepare.outputs.docs }}
+          RELEASE_FILES: ${{ needs.prepare.outputs.release_files }}
         run: |
           set -euo pipefail
+          release_files() {
+            gh api "repos/$GH_REPO/releases/tags/$1" --jq '.assets[] | "\(.name) \(.id) \(.size) \(if .state == "uploaded" then .digest // "no-digest" else "unfinished" end)"'
+          }
+          release_upload() {
+            local tag=$1 seen=$2 now file name was is id digest own changed="" todo=() add=()
+            shift 2
+            now=$(release_files "$tag") || { echo "::error::could not read $tag's files, so nothing was uploaded; run this again." >&2; exit 1; }
+            for file in "$@"; do
+              if [ "$file" = -- ]; then todo+=("" --); continue; fi
+              [ -f "$file" ] || { echo "::error::there is no $file to upload, so nothing was uploaded." >&2; exit 1; }
+              name=${file##*/}
+              was=$(awk -v name="$name" '$1 == name' <<<"$seen")
+              is=$(awk -v name="$name" '$1 == name' <<<"$now")
+              read -r _ id _ digest <<<"$is"
+              own=sha256:$(sha256sum <"$file" | cut -d ' ' -f 1)
+              if [ "$digest" = "$own" ]; then
+                echo "$name is on $tag already."
+              elif [ "$is" = "$was" ] || { [ "${GITHUB_RUN_ATTEMPT:-1}" -gt 1 ] && [[ "$digest" =~ ^(unfinished)?$ ]]; }; then
+                todo+=("$id" "$file")
+              else
+                changed+=" [was: ${was:-no $name}; is: ${is:-no $name}]"
+              fi
+            done
+            if [ -n "$changed" ]; then
+              echo "::error::$tag changed after this run checked it, so nothing was uploaded:$changed. Find out what changed it before anything is uploaded again." >&2
+              exit 1
+            fi
+            # never --clobber: gh would delete whatever has the name by then. The id is the file checked above, and GitHub refuses a taken name
+            set -- "${todo[@]}" "" --
+            while [ $# -gt 0 ]; do
+              if [ -n "$1" ]; then
+                gh api --method DELETE "repos/$GH_REPO/releases/assets/$1" && gh release upload "$tag" "$2" || { echo "::error::$tag's ${2##*/} was not replaced; rerun this job to finish." >&2; exit 1; }
+              elif [ "$2" != -- ]; then
+                add+=("$2")
+              elif [ "${#add[@]}" -gt 0 ]; then
+                gh release upload "$tag" "${add[@]}" || { echo "::error::not every file went up to $tag; rerun this job to finish." >&2; exit 1; }
+                add=()
+              fi
+              shift 2
+            done
+          }
           cd pty-sidecar-attach
           batch=(ovis-pty-sidecar-{linux-x64,linux-arm64,darwin-universal} ovis-launcher-{linux-x64,linux-arm64,darwin-universal} ovis-launcher-windows-x64.exe SHA256SUMS)
           # read by grep from a here-string, never a pipe: grep -q leaves at its match, the writer dies of SIGPIPE on its
@@ -196,11 +248,12 @@ jobs:
             if [ ! -f "$file" ]; then echo "::error::$file was not staged, so nothing was uploaded." >&2; exit 1; fi
           done
           # the release may have changed since prepare read it
-          if ! assets=$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name'); then
+          if ! files=$(release_files "$RELEASE_TAG"); then
             echo "::error::could not read $RELEASE_TAG's assets, so nothing was uploaded; run this again." >&2
             exit 1
           fi
-          if grep -qxF -- ovis-pty-sidecar.json <<<"$assets"; then
+          assets=$(cut -d ' ' -f 1 <<<"$files")
+          if grep -qxF -- ovis-pty-sidecar.json <<<"$assets" && ! grep -q '^ovis-pty-sidecar\.json .* unfinished$' <<<"$files"; then
             echo "::error::$RELEASE_TAG already has the Rust PTY host." >&2
             exit 1
           fi
@@ -224,6 +277,5 @@ jobs:
           if [ "$documents" -ne 4 ]; then echo "::error::prepare did not name the release's four signing documents, so nothing was uploaded." >&2; exit 1; fi
           upload=()
           for file in "${batch[@]}"; do [ ! -f "$file" ] || upload+=("$file"); done
-          gh release upload "$RELEASE_TAG" "${upload[@]}" --clobber
-          [ ! -f ovis-launcher.json ] || gh release upload "$RELEASE_TAG" ovis-launcher.json --clobber
-          gh release upload "$RELEASE_TAG" ovis-pty-sidecar.json
+          [ ! -f ovis-launcher.json ] || upload+=(-- ovis-launcher.json)
+          release_upload "$RELEASE_TAG" "$RELEASE_FILES" "${upload[@]}" -- ovis-pty-sidecar.json

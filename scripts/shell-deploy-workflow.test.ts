@@ -147,7 +147,7 @@ test("only the attach job may write; it checks nothing out, holds no secret and 
   expect(step.if).toBeUndefined();
   expect(step.env?.EXPECTED_SHA256).toBe(SHA256_OUTPUT);
   expect(step.run).toContain('echo "$EXPECTED_SHA256  dist-shell.tar.gz" | sha256sum --check --strict');
-  expect(step.run).toContain("gh release upload \"$RELEASE_TAG\" dist-shell.tar.gz dist-shell.tar.gz.sha256");
+  expect(step.run).toContain('release_upload "$RELEASE_TAG" "" dist-shell.tar.gz dist-shell.tar.gz.sha256');
   for (const [name, candidate] of Object.entries(loadWorkflow().jobs)) {
     if (name.startsWith("shell-") && name !== "shell-attach") expect(candidate.permissions).toEqual(name === "shell-deploy" ? { contents: "read", attestations: "read" } : { contents: "read" });
   }

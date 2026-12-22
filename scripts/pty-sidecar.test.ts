@@ -275,8 +275,10 @@ describe("pty-sidecar-attach.yml", () => {
       const log = join(dir, "gh.log");
       const assets = join(dir, "assets.txt");
       if (view !== null) writeFileSync(assets, view + "\n");
-      const answer = view === null ? 'echo "HTTP 502: Bad Gateway" >&2; exit 1' : 'cat "' + assets + '"';
-      writeFileSync(join(bin, "gh"), "#!/bin/sh\necho \"$*\" >> \"" + log + "\"\ncase \"$2\" in view) " + answer + " ;; download) cp \"" + docs + "/$5\" \"$7\" ;; upload) exit 0 ;; esac\n", { mode: 0o755 });
+      // release_files' lines (release-upload.sh): the digest is the published file's, if there is one
+      const answer = view === null ? 'echo "HTTP 502: Bad Gateway" >&2; exit 1'
+        : 'while read -r name; do digest=no-digest; [ ! -f "' + docs + '/$name" ] || digest="sha256:$(sha256sum <"' + docs + '/$name" | cut -d " " -f 1)"; echo "$name 1 1 $digest"; done <"' + assets + '"';
+      writeFileSync(join(bin, "gh"), "#!/bin/sh\necho \"$*\" >> \"" + log + "\"\ncase \"$1 $2\" in api*DELETE*|\"api --method\") exit 0 ;; api*) " + answer + " ;; *download) cp \"" + docs + "/$5\" \"$7\" ;; *upload) exit 0 ;; esac\n", { mode: 0o755 });
       const output = join(dir, "output");
       writeFileSync(output, "");
       const env = { PATH: bin + ":" + dirname(process.execPath) + ":" + process.env["PATH"], RELEASE_TAG: "v" + version, GH_REPO: "o/r", GH_TOKEN: "t" };
@@ -287,7 +289,7 @@ describe("pty-sidecar-attach.yml", () => {
       mkdirSync(runner);
       cpSync(join(checkout, "pty-sidecar-attach"), join(runner, "pty-sidecar-attach"), { recursive: true });
       between?.({ staged: join(runner, "pty-sidecar-attach"), assets, docs });
-      const attached = await runScript(ATTACH, runner, { ...env, SUMS: passed["sums"] ?? "", RELEASE_DOCS: passed["docs"] ?? "" });
+      const attached = await runScript(ATTACH, runner, { ...env, SUMS: passed["sums"] ?? "", RELEASE_DOCS: passed["docs"] ?? "", RELEASE_FILES: passed["files"] ?? "" });
       return { code: attached.code, uploads: uploads(log), stderr: attached.output, staged: true };
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }
@@ -412,9 +414,9 @@ describe("pty-sidecar-attach.yml", () => {
     const result = await attach(SERVER + "\n" + COMPANION, "good");
     expect(result.code, result.stderr).toBe(0);
     expect(result.uploads).toHaveLength(3);
-    expect(result.uploads[0]).toMatch(/ovis-pty-sidecar-linux-x64 .*ovis-launcher-windows-x64\.exe .*SHA256SUMS --clobber$/);
+    expect(result.uploads[0]).toMatch(/ovis-pty-sidecar-linux-x64 .*ovis-launcher-windows-x64\.exe .*SHA256SUMS$/);
     expect(result.uploads[0]).not.toContain(".json");
-    expect(result.uploads[1]).toMatch(/ovis-launcher\.json --clobber$/);
+    expect(result.uploads[1]).toMatch(/ovis-launcher\.json$/);
     expect(result.uploads[2]).toMatch(/ovis-pty-sidecar\.json$/);
   });
 
@@ -497,7 +499,8 @@ describe("pty-sidecar-attach.yml", () => {
       const verifier = join(tree.root, "scripts", "server-manifest.ts");
       writeFileSync(verifier, readFileSync(verifier, "utf8").replace(RELEASE_PUBLIC_KEY, key.publicKey));
       spoil?.(docs);
-      return await run(tree.root, docs, readdirSync(docs).join("\n"));
+      // the release to repair lacks the binaries
+      return await run(tree.root, docs, readdirSync(docs).filter((name) => !name.startsWith("ovis-pty-sidecar") && !LAUNCHERS.includes(name)).join("\n"));
     } finally { rmSync(dir, { recursive: true, force: true }); tree.remove(); }
   }
   for (const [tag, commit] of CHECKERS) {
@@ -527,7 +530,7 @@ describe("pty-sidecar-attach.yml", () => {
     const result = await historical(...CHECKERS[1], true);
     expect(result.code, result.stderr).toBe(0);
     expect(result.uploads).toHaveLength(3);
-    expect(result.uploads[0]).toMatch(/ovis-launcher-windows-x64\.exe .*SHA256SUMS --clobber$/);
+    expect(result.uploads[0]).toMatch(/ovis-launcher-windows-x64\.exe .*SHA256SUMS$/);
     expect(result.uploads.join(" ")).not.toContain("keeper");
   });
 

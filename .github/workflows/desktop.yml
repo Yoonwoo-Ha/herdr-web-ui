@@ -213,6 +213,8 @@ jobs:
     if: inputs.tag != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      release_files: ${{ steps.release.outputs.files }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -257,6 +259,19 @@ jobs:
           # installed apps take the release in stages: a share of them first, every one a day later (desktop-rollout.yml)
           bun scripts/build.ts stage-feed start "$out"/latest-linux.yml "$out"/latest-linux-arm64.yml "$out"/latest-mac.yml "$out"/latest.yml
           ls -l "$out"
+      # what attach may replace; the function is release-upload.sh in scripts, copied: the tag's checkout may not have it yet
+      - name: Read the release's files
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          release_files() {
+            gh api "repos/$GH_REPO/releases/tags/$1" --jq '.assets[] | "\(.name) \(.id) \(.size) \(if .state == "uploaded" then .digest // "no-digest" else "unfinished" end)"'
+          }
+          files=$(release_files "$RELEASE_TAG") || { echo "::error::could not read $RELEASE_TAG's files; run this again." >&2; exit 1; }
+          printf 'files<<EOF_FILES\n%s\nEOF_FILES\n' "$files" >> "$GITHUB_OUTPUT"
       # not ovis-desktop-*: a rerun's download would take an earlier attempt's gathered files with the builds
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -275,12 +290,55 @@ jobs:
         with:
           name: desktop-release-files
           path: ${{ runner.temp }}/release
+      # the two functions are release-upload.sh in scripts, copied: this job runs no repository code (release-upload.test.ts)
       - name: Attach the desktop app to the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_FILES: ${{ needs.feed.outputs.release_files }}
         run: |
+          release_files() {
+            gh api "repos/$GH_REPO/releases/tags/$1" --jq '.assets[] | "\(.name) \(.id) \(.size) \(if .state == "uploaded" then .digest // "no-digest" else "unfinished" end)"'
+          }
+          release_upload() {
+            local tag=$1 seen=$2 now file name was is id digest own changed="" todo=() add=()
+            shift 2
+            now=$(release_files "$tag") || { echo "::error::could not read $tag's files, so nothing was uploaded; run this again." >&2; exit 1; }
+            for file in "$@"; do
+              if [ "$file" = -- ]; then todo+=("" --); continue; fi
+              [ -f "$file" ] || { echo "::error::there is no $file to upload, so nothing was uploaded." >&2; exit 1; }
+              name=${file##*/}
+              was=$(awk -v name="$name" '$1 == name' <<<"$seen")
+              is=$(awk -v name="$name" '$1 == name' <<<"$now")
+              read -r _ id _ digest <<<"$is"
+              own=sha256:$(sha256sum <"$file" | cut -d ' ' -f 1)
+              if [ "$digest" = "$own" ]; then
+                echo "$name is on $tag already."
+              elif [ "$is" = "$was" ] || { [ "${GITHUB_RUN_ATTEMPT:-1}" -gt 1 ] && [[ "$digest" =~ ^(unfinished)?$ ]]; }; then
+                todo+=("$id" "$file")
+              else
+                changed+=" [was: ${was:-no $name}; is: ${is:-no $name}]"
+              fi
+            done
+            if [ -n "$changed" ]; then
+              echo "::error::$tag changed after this run checked it, so nothing was uploaded:$changed. Find out what changed it before anything is uploaded again." >&2
+              exit 1
+            fi
+            # never --clobber: gh would delete whatever has the name by then. The id is the file checked above, and GitHub refuses a taken name
+            set -- "${todo[@]}" "" --
+            while [ $# -gt 0 ]; do
+              if [ -n "$1" ]; then
+                gh api --method DELETE "repos/$GH_REPO/releases/assets/$1" && gh release upload "$tag" "$2" || { echo "::error::$tag's ${2##*/} was not replaced; rerun this job to finish." >&2; exit 1; }
+              elif [ "$2" != -- ]; then
+                add+=("$2")
+              elif [ "${#add[@]}" -gt 0 ]; then
+                gh release upload "$tag" "${add[@]}" || { echo "::error::not every file went up to $tag; rerun this job to finish." >&2; exit 1; }
+                add=()
+              fi
+              shift 2
+            done
+          }
           if [ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" != false ]; then
             echo "::error::$RELEASE_TAG is not a published release." >&2
             exit 1
@@ -293,8 +351,9 @@ jobs:
           fi
           # installers first, the feed files last: an app never reads a feed whose files are missing
           cd "$RUNNER_TEMP/release"
-          find . -maxdepth 1 -type f ! -name 'latest*.yml' -print0 | xargs -0 gh release upload "$RELEASE_TAG" --clobber
-          gh release upload "$RELEASE_TAG" latest*.yml --clobber
+          apps=()
+          for file in *; do [[ "$file" == latest*.yml ]] || apps+=("$file"); done
+          release_upload "$RELEASE_TAG" "$RELEASE_FILES" "${apps[@]}" -- latest*.yml
           # mark the release latest once its installers and feeds are attached, if it is the newest vX.Y.Z tag
           tags=$(gh api --paginate "repos/$GH_REPO/tags?per_page=100" --jq '.[].name')
           newest=$(printf '%s\n' "$tags" | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/' | sort -V | tail -n 1)

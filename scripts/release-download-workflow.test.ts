@@ -103,6 +103,7 @@ const otherUses = [
   "desktop-rollout.yml/plan/Work out the release's share",
   "desktop-rollout.yml/attach/Replace the release's update feeds",
   "desktop.yml/attach/Attach the desktop app to the release",
+  "desktop.yml/feed/Read the release's files",
   "ios-testflight.yml/verify/Verify release and download attested shell",
   "ios-testflight.yml/upload/Prepare signing keychain, build number and App Store profiles",
   "ios-testflight.yml/submit/Wait for the build and submit it for review",

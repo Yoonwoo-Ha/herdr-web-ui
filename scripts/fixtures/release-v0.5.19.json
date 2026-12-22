@@ -1,0 +1,143 @@
+{
+  "assets": [
+    {
+      "created_at": "2026-12-22T03:18:40Z",
+      "digest": "sha256:92009ed9cda6cc787cb8c26df5330b330915a2d1d0d45ad40c01c39480a6ef26",
+      "id": 919274717,
+      "name": "dist-shell.tar.gz",
+      "size": 31380782,
+      "state": "uploaded",
+      "updated_at": "2026-12-22T03:18:42Z"
+    },
+    {
+      "created_at": "2026-12-22T03:18:40Z",
+      "digest": "sha256:90ef2649b3ffe78cdfde522f48abf2dc108c09539376f772ab1c4a29b5394406",
+      "id": 919274720,
+      "name": "dist-shell.tar.gz.sha256",
+      "size": 84,
+      "state": "uploaded",
+      "updated_at": "2026-12-22T03:18:40Z"
+    },
+    {
+      "created_at": "2026-12-22T03:39:35Z",
+      "digest": "sha256:20175adadc19cab95cd9ce281a9b6934335bf0e0fb54788d0d08d2543e5f8363",
+      "id": 919355584,
+      "name": "latest-linux-arm64.yml",
+      "size": 707,
+      "state": "uploaded",
+      "updated_at": "2026-12-22T03:39:35Z"
+    },
+    {
+      "created_at": "2026-12-22T03:39:35Z",
+      "digest": "sha256:7366587e8f6946d43b8272d55c97d2f9145c02e6076b10ad6bd1b7c66568a09c",
+      "id": 919355583,
+      "name": "latest-linux.yml",
+      "size": 701,
+      "state": "uploaded",
+      "updated_at": "2026-12-22T03:39:35Z"
+    },
+    {
+      "created_at": "2026-12-22T03:39:35Z",
+      "digest": "sha256:94968cb2768574c63a275104ddd768cc35744c1108087c1ccdf1126e44a179b9",
+      "id": 919355586,
+      "name": "latest-mac.yml",
+      "size": 659,
+      "state": "uploaded",
+      "updated_at": "2026-12-22T03:39:35Z"
+    },
+    {
+      "created_at": "2026-12-22T03:39:35Z",
+      "digest": "sha256:6de2278fb542ddea3bee448476a9ff9a434b1c8d4b2598195652f2178263f768",
+      "id": 919355585,
+      "name": "latest.yml",
+      "size": 477,
+      "state": "uploaded",
+      "updated_at": "2026-12-22T03:39:35Z"
+    },
+    {
+      "created_at": "2026-12-22T03:17:00Z",
+      "digest": "sha256:1c235065b98d60e850bb6178df7e7a42876ee6b5d3618d912294f353d5b9cb07",
+      "id": 919268516,
+      "name": "ovis-pty-sidecar-darwin-universal",
+      "size": 881968,
+      "state": "uploaded",
+      "updated_at": "2026-12-22T03:17:02Z"
+    },
+    {
+      "created_at": "2026-12-22T03:17:01Z",
+      "digest": "sha256:7678f25195860c1ef4193a6e0dea2402bcf9fb01720f55be517523e2ea8b8c91",
+      "id": 919268522,
+      "name": "ovis-pty-sidecar-linux-arm64",
+      "size": 528712,
+      "state": "uploaded",
+      "updated_at": "2026-12-22T03:17:01Z"
+    },
+    {
+      "created_at": "2026-12-22T03:17:01Z",
+      "digest": "sha256:0da025484b78d421a4353dfa2207c73ce8556f48935b082cb6b505a6e7edbe31",
+      "id": 919268536,
+      "name": "ovis-pty-sidecar-linux-x64",
+      "size": 553832,
+      "state": "uploaded",
+      "updated_at": "2026-12-22T03:17:02Z"
+    },
+    {
+      "created_at": "2026-12-22T03:17:01Z",
+      "digest": "sha256:5eaabb5088e7e88897188a901efb639e12a305d226c4b9a79568a21cc858e35d",
+      "id": 919268551,
+      "name": "ovis-pty-sidecar.json",
+      "size": 733,
+      "state": "uploaded",
+      "updated_at": "2026-12-22T03:17:02Z"
+    },
+    {
+      "created_at": "2026-12-22T03:17:09Z",
+      "digest": "sha256:e28a4723920eaa5035063a5b7f83eb4b4f59b2cd891f20c7825b0d7c959d1873",
+      "id": 919269039,
+      "name": "ovis-server.json",
+      "size": 1789,
+      "state": "uploaded",
+      "updated_at": "2026-12-22T03:17:10Z"
+    },
+    {
+      "created_at": "2026-12-22T03:17:09Z",
+      "digest": "sha256:7bc96fd37cc38e64c8bc304e26e7c0441ae26d3d2f29dac6fc225495fa6c5551",
+      "id": 919269038,
+      "name": "ovis-server.json.sig",
+      "size": 89,
+      "state": "uploaded",
+      "updated_at": "2026-12-22T03:17:10Z"
+    },
+    {
+      "created_at": "2026-12-22T03:39:12Z",
+      "digest": "sha256:e343f0117cc300bc848e67b067f3177114af3dc4a1ea136580f533754567483b",
+      "id": 919354331,
+      "name": "Ovis-win-x64.exe",
+      "size": 228184112,
+      "state": "uploaded",
+      "updated_at": "2026-12-22T03:39:26Z"
+    },
+    {
+      "created_at": "2026-12-22T03:39:26Z",
+      "digest": "sha256:c7abf8f3e03171dfb1cf1da974f3a83003ed39d25f2b139639e2f0281b6d4469",
+      "id": 919355076,
+      "name": "Ovis-win-x64.exe.blockmap",
+      "size": 240272,
+      "state": "uploaded",
+      "updated_at": "2026-12-22T03:39:26Z"
+    },
+    {
+      "created_at": "2026-12-22T03:16:59Z",
+      "digest": "sha256:9d33afa4eedc0789aeba121c0324b6d63a15fbcea357dae29b4291515bf3bd70",
+      "id": 919268442,
+      "name": "SHA256SUMS",
+      "size": 663,
+      "state": "uploaded",
+      "updated_at": "2026-12-22T03:17:00Z"
+    }
+  ],
+  "draft": false,
+  "id": 492195768,
+  "prerelease": false,
+  "tag_name": "v0.5.19"
+}
