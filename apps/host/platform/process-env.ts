@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readlinkSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
 /**
@@ -17,6 +17,11 @@ export async function readLinuxEnviron(pid: number): Promise<string[] | null> {
 /** A process's environment as it started, where the system tells it (Linux). */
 export function processEnviron(pid: number): string[] | null {
   try { return readFileSync(`/proc/${pid}/environ`, "utf8").split("\0"); } catch { return null; }
+}
+
+/** The file a process runs (Linux), read without its memory, so also while it sleeps; null once it has exited. */
+export function processExecutable(pid: number): string | null {
+  try { return readlinkSync(`/proc/${pid}/exe`); } catch { return null; }
 }
 
 /** Look up `NAME=value` in a NUL-split environment array; returns null when absent or empty. */

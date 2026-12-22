@@ -1357,6 +1357,59 @@ it.skipIf(process.platform !== "linux")("asks herdr again for a missing argv onc
   }
 });
 
+it.skipIf(process.platform !== "linux")("never takes another Copilot pane listed without its argv to hold no session", async () => {
+  await using own = await logFixture([]);
+  await using peer = await logFixture([]);
+  await using tool = Bun.spawn(["sleep", "60"]);
+  const panes = ["own", "peer"].map((pane_id) => ({ pane_id, agent: "copilot", cwd: own.root })) as unknown as SessionSnapshot["panes"];
+  const environment = spyOn(processEnv, "processEnviron").mockImplementation((pid) => pid === own.pid ? own.environment : peer.environment);
+  type Listed = { pid: number; name: string; argv?: string[] };
+  // an npm install's Copilot is a Node process, which calls itself MainThread: without its argv its name does not tell it
+  const npm: Listed = { pid: peer.pid, name: "MainThread", argv: ["node", "/usr/bin/copilot"] };
+  const unread: Listed = { pid: peer.pid, name: "MainThread" };
+  const child: Listed = { pid: tool.pid, name: "sleep" };
+  let asleep: number[] = [];
+  let answers: (Listed[] | Error)[] = [];
+  let asks = 0;
+  const state = spyOn(processOwner, "processInDeepSleep").mockImplementation((pid) => asleep.includes(pid));
+  const info = spyOn(herdr, "paneProcessInfo").mockImplementation(async (paneId) => {
+    if (paneId === "own") return { pane_id: paneId, foreground_processes: [{ pid: own.pid, name: "copilot", argv: ["copilot"] }] };
+    const answer = answers[Math.min(asks++, answers.length - 1)]!;
+    if (answer instanceof Error) throw answer;
+    return { pane_id: paneId, foreground_processes: answer };
+  });
+  /** The sessions the peer is taken to hold when herdr gives `listed`, one answer after the other, while `sleeping` sleep. */
+  const claims = async (listed: (Listed[] | Error)[], sleeping: number[] = []) => {
+    [answers, asleep, asks] = [listed, sleeping, 0];
+    return [...(await copilotTranscriptPath(panes[0]!, panes)).peerClaims];
+  };
+  try {
+    appendFileSync(own.log, register(session));
+    writeFileSync(join(own.root, "session-state", session, "events.jsonl"), start + prompt("first"));
+    appendFileSync(peer.log, register(other));
+    // asked for again also where its sleep ended before anyone looked
+    expect(await claims([[unread], [npm]])).toEqual([other]);
+    expect(asks).toBe(2);
+    await expect(claims([[unread]], [peer.pid])).rejects.toMatchObject({ diagnostic: "copilot_process_unread" });
+    expect(asks).toBe(2);
+    // a child that sleeps is no Copilot, alone (herdr-core lists only the one in front) or beside one with its argv
+    expect(await claims([[child]], [tool.pid])).toEqual([]);
+    expect(await claims([[npm, child]], [tool.pid])).toEqual([other]);
+    expect(asks).toBe(1);
+    expect(await claims([[unread, child], [npm, child]], [tool.pid])).toEqual([other]);
+    // one the first answer names keeps its claim when a child has the terminal in the second
+    expect(await claims([[{ ...unread, name: "copilot" }], [{ ...child, argv: ["sleep", "60"] }]])).toEqual([other]);
+    // a pane that closed since holds nothing; one that is there but not told of may hold this session
+    expect(await claims([new herdr.HerdrError("pane_not_found", "pane peer not found")])).toEqual([]);
+    await expect(claims([new herdr.HerdrError("timeout", "herdr did not answer")])).rejects.toMatchObject({ diagnostic: "copilot_process_lookup_failed" });
+    appendFileSync(peer.log, register(session));
+    for (const first of [npm, unread]) await expect(claims([[first], [npm]])).rejects.toMatchObject({ diagnostic: "copilot_peer_conflict" });
+  } finally {
+    state.mockRestore(); info.mockRestore(); environment.mockRestore();
+    forgetTranscriptState();
+  }
+});
+
 it.skipIf(process.platform !== "linux")("reads a Copilot pane at the page size the chat asks for", async () => {
   await using own = await logFixture([]);
   const snapshot = { panes: [{ pane_id: "sized", agent: "copilot", cwd: own.root }], agents: [] } as unknown as SessionSnapshot;
