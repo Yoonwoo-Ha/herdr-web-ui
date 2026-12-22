@@ -9,7 +9,7 @@ import { lastSeen } from "../lib/lastSeen.ts";
 import { useSettings } from "../lib/settings.ts";
 import type { UsageCount, UsageGlance, UsageSort } from "../lib/settings-model.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
-import { usePageVisible } from "../lib/visibility.ts";
+import { useNow } from "../lib/liveClock.ts";
 import {
   ALL_USAGE_MACHINES,
   canonicalUsageSourceValue,
@@ -436,7 +436,7 @@ export function UsageMeters({ onLocalLogin, watching = false }: { /** opens a si
     : null;
   const [open, setOpen] = useState(false);
   const [following, setFollowing] = useState<Extract<UsageLoginRequest, { provider: "claude" | "codex" }> | null>(null);
-  const [now, setNow] = useState(() => Date.now());
+  const now = useNow(30_000, settings.showUsage, open);
   const { groups, accounts: shown } = report
     ? visibleUsageAccounts(report.providers, remoteSource ? [] : settings.usageOrder, remoteSource ? [] : settings.usageHidden, settings.usageSort, settings.usageGlance, now)
     : { groups: [], accounts: [] };
@@ -465,14 +465,7 @@ export function UsageMeters({ onLocalLogin, watching = false }: { /** opens a si
   const stripRef = useRef<HTMLButtonElement>(null);
   const [room, setRoom] = useState<{ all: number; folding: number } | null>(null);
 
-  const pageVisible = usePageVisible();
   useEffect(() => { if (!drawn) setOpen(false); }, [drawn]);
-  useEffect(() => {
-    if (!settings.showUsage || !pageVisible) return;
-    setNow(Date.now());
-    const tick = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(tick);
-  }, [settings.showUsage, open, pageVisible]);
 
   // One representative chip per provider group keeps the sidebar footer scannable even with multi-account setups.
   const chipEntries = groups.map((group) => ({ usage: group.accounts[0]!, accountCount: group.accounts.length }));

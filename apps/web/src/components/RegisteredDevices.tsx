@@ -16,7 +16,7 @@ import { AccountServiceError, sameSignIn, SignedOutError } from "../../../../pac
 import { indexedAccountStore, type AccountSession } from "../../../../packages/account/store.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
 import { currentLocale, useT } from "../lib/i18n.ts";
-import { usePageVisible } from "../lib/visibility.ts";
+import { useIntervalRead } from "../lib/useIntervalRead.ts";
 import { availableFrom } from "../lib/account/methodSettling.ts";
 import { signInOfAccount } from "./AccountPcs.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
@@ -50,15 +50,9 @@ export function RegisteredDevices({ account, pcHere, settling, legacy, onSignedO
   // this sign-in ended (this device was removed from the account, or signed out elsewhere): the page says so
   const ended = shown === SIGNED_OUT;
   useEffect(() => { if (ended) signedOut.current?.(); }, [ended]);
-  const visible = usePageVisible();
-  useEffect(() => {
-    if (!visible) return;
-    // read as the list opens and each time the page shows again; a list left open follows the account, so a device
-    // removed from another one leaves it within a minute
-    void read();
-    const timer = setInterval(() => { void read(); }, DEVICES_REREAD_MS);
-    return () => clearInterval(timer);
-  }, [read, visible]);
+  // read as the list opens and each time the page shows again; a list left open follows the account, so a device
+  // removed from another one leaves it within a minute
+  useIntervalRead(read, DEVICES_REREAD_MS, () => {}, devices);
   useEffect(() => {
     const focus = () => { void devices.readAfter(DEVICES_FRESH_MS); };
     window.addEventListener("focus", focus);

@@ -1,4 +1,5 @@
-import { useCallback } from "react";
+import { useCallback, useLayoutEffect, useState } from "react";
+import { usePageVisible } from "./visibility.ts";
 
 type ClockListener = (now: number) => void;
 
@@ -59,4 +60,20 @@ export function useLiveElapsedRef(startMs: number, format: (ms: number) => strin
     write(Date.now());
     return subscribeLiveClock(node.ownerDocument, write);
   }, [startMs, format]);
+}
+
+/**
+ * The time, for a component that draws from it: right as it mounts, then every `everyMs` while `ticking` and the page
+ * shows. It is read again before the next paint when the page shows again and when `again` changes.
+ */
+export function useNow(everyMs: number, ticking = true, again?: unknown): number {
+  const [now, setNow] = useState(() => Date.now());
+  const running = usePageVisible() && ticking;
+  useLayoutEffect(() => {
+    if (!running) return;
+    setNow(Date.now());
+    const tick = window.setInterval(() => setNow(Date.now()), everyMs);
+    return () => window.clearInterval(tick);
+  }, [running, everyMs, again]);
+  return now;
 }

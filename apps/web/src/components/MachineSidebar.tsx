@@ -42,7 +42,7 @@ import { t, useT } from "../lib/i18n.ts";
 import { FoundHerdrChoices } from "./FoundHerdrChoices.tsx";
 import { shownSidebarLists, showsWorkspaceTree } from "../lib/settings.ts";
 import { shallowEqual, useSettingsSelector, useSettingsStore } from "../lib/settingsSelectors.ts";
-import { usePageVisible } from "../lib/visibility.ts";
+import { useNow } from "../lib/liveClock.ts";
 import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
 import { machineErrorText, saysHerdrAway, sshFailure } from "../lib/userError.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
@@ -761,17 +761,10 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
 }
 
 function useStageSeconds(update: MachineUpdate): number {
-  const pageVisible = usePageVisible();
   const key = `${update.job_id}:${update.progress?.stage ?? ""}`;
   const [start, setStart] = useState(() => ({ key, at: Date.now() - (update.progress?.elapsed_ms ?? 0) }));
-  const [now, setNow] = useState(Date.now());
+  const now = useNow(1000);
   useEffect(() => { if (start.key !== key) setStart({ key, at: Date.now() - (update.progress?.elapsed_ms ?? 0) }); }, [key]);
-  useEffect(() => {
-    if (!pageVisible) return;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [pageVisible]);
   return Math.max(0, Math.round((now - start.at) / 1000));
 }
 

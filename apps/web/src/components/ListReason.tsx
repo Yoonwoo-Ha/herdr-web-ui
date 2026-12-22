@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { fetchListReason } from "../lib/api.ts";
 import { useT } from "../lib/i18n.ts";
+import { useIntervalRead } from "../lib/useIntervalRead.ts";
 
 /** How often Settings reads again why this PC lets nobody of its account in. */
 const LIST_REASON_POLL_MS = 15_000;
@@ -14,25 +15,7 @@ const LIST_REASON_POLL_MS = 15_000;
 export function ListReason() {
   const t = useT();
   const [reason, setReason] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    // a read that answers after a newer one was applied is older news
-    let issued = 0;
-    let applied = 0;
-    const read = (): void => {
-      if (document.hidden) return;
-      const seq = ++issued;
-      fetchListReason().then((said) => {
-        if (!live || seq < applied) return;
-        applied = seq;
-        setReason(said);
-      }, () => undefined);
-    };
-    read();
-    const timer = setInterval(read, LIST_REASON_POLL_MS);
-    document.addEventListener("visibilitychange", read);
-    return () => { live = false; clearInterval(timer); document.removeEventListener("visibilitychange", read); };
-  }, []);
+  useIntervalRead(fetchListReason, LIST_REASON_POLL_MS, setReason);
   if (reason === null) return null;
   return (
     <div className="settings-item list-reason" data-testid="list-reason" role="status">

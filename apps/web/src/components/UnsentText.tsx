@@ -12,6 +12,7 @@ import type { Machine } from "../../../../packages/protocol/machines.ts";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { useT } from "../lib/i18n.ts";
+import { useNow } from "../lib/liveClock.ts";
 import { paneLifetimes, type UnsentText } from "../lib/paneLifetime.ts";
 import { useResolvedLanguage } from "../lib/settingsSelectors.ts";
 import { displayPaneTitle } from "./SidebarParts.tsx";
@@ -35,17 +36,12 @@ export function UnsentTextDialog({ machines, target, canRecover, onRecover, onCl
   const items = useSyncExternalStore(paneLifetimes.subscribe, paneLifetimes.unsent);
   const undoable = useSyncExternalStore(paneLifetimes.subscribe, paneLifetimes.undoable);
   const [copied, setCopied] = useState<string | null>(null);
-  const [now, setNow] = useState(() => Date.now());
+  const now = useNow(30_000);
   const liveIds = new Set(items.map((item) => item.id));
   const pendingDiscards = undoable.filter((item) => !liveIds.has(item.id));
   const discardedIds = new Set(pendingDiscards.map((item) => item.id));
   const allItems = [...items, ...pendingDiscards].sort((a, b) => b.at - a.at);
   const firstActiveId = items[0]?.id ?? null;
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   useEffect(() => { if (items.length === 0 && pendingDiscards.length === 0) onClose(); }, [items.length, pendingDiscards.length, onClose]);
 

@@ -8,6 +8,7 @@ import { TerminalCommandRow } from "./TerminalCommandRow.tsx";
 import { SharedSessionRow } from "./SharedSessionRow.tsx";
 import { SettingsBare, SettingsGroup, SettingsQuery, SettingsRow, Toggle } from "./SettingsControls.tsx";
 import { useSettings } from "../lib/settings.ts";
+import { useIntervalRead } from "../lib/useIntervalRead.ts";
 import type { UpdatesModel } from "../lib/updates.ts";
 import { MIN_HC_VERSION, supportedHcVersion } from "../../../../packages/protocol/hc-version.ts";
 import { LOCAL_MACHINE, type HerdrCoreFacts, type HerdrRuntimeFacts, type RuntimeName } from "../../../../packages/protocol/machines.ts";
@@ -64,14 +65,7 @@ export function RuntimeFacts({ title, version, runtime, core, facts: healthFacts
   const [confirming, setConfirming] = useState<RuntimeName | null>(null);
   const restarting = useSyncExternalStore(subscribeRestart, restartState);
   const [bridgeFacts, setBridgeFacts] = useState<HerdrRuntimeFacts | null>(null);
-  useEffect(() => {
-    if (restarting !== null) return;
-    let live = true;
-    const read = () => fetchBridgeHealth().then((health) => { if (live) setBridgeFacts(health.herdr_runtime ?? null); }, () => {});
-    void read();
-    const timer = setInterval(() => void read(), 10_000);
-    return () => { live = false; clearInterval(timer); };
-  }, [restarting, bootId]);
+  useIntervalRead(restarting === null ? fetchBridgeHealth : null, 10_000, (health) => setBridgeFacts(health.herdr_runtime ?? null), bootId);
   const facts = bridgeFacts ?? healthFacts;
   const served = facts?.serving ?? runtime;
   const known = served === runtime ? version : null;

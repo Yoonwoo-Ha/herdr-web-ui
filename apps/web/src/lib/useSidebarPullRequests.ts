@@ -1,7 +1,7 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import type { PullRequestOverviewItem, PullRequestsOverviewResponse } from "../../../../packages/protocol/pull-request.ts";
 import { useMachineApi } from "./machineContext.tsx";
-import { usePageVisible } from "./visibility.ts";
+import { useIntervalRead } from "./useIntervalRead.ts";
 
 const REFRESH_MS = 60_000;
 
@@ -62,46 +62,12 @@ export function useMachinePullRequests(
   workspaceSignature: string,
 ): PullRequestsOverviewResponse | null {
   const { fetchPullRequestsOverview } = useMachineApi();
-  const visible = usePageVisible();
   const [entry, setEntry] = useState<{ machineId: string; data: PullRequestsOverviewResponse } | null>(null);
-  const seqRef = useRef(0);
-
   useEffect(() => {
-    if (!enabled) {
-      setEntry((current) => (current?.machineId === machineId ? null : current));
-      return;
-    }
-    if (!visible) return;
-
-    let active = true;
-    let inFlight: AbortController | null = null;
-
-    const load = () => {
-      inFlight?.abort();
-      const controller = new AbortController();
-      inFlight = controller;
-      const reqSeq = ++seqRef.current;
-      void fetchPullRequestsOverview(false, controller.signal)
-        .then((res) => {
-          if (!active || controller.signal.aborted || reqSeq !== seqRef.current) return;
-          setEntry({ machineId, data: res });
-        })
-        .catch(() => {
-          // Sidebar badge fetch is best-effort; full details show in PullRequestPanel.
-        });
-    };
-
-    load();
-    const timer = window.setInterval(() => {
-      if (visible) load();
-    }, REFRESH_MS);
-
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-      inFlight?.abort();
-    };
-  }, [enabled, visible, machineId, workspaceSignature, fetchPullRequestsOverview]);
+    if (!enabled) setEntry((current) => (current?.machineId === machineId ? null : current));
+  }, [enabled, machineId]);
+  // Sidebar badge fetch is best-effort; full details show in PullRequestPanel.
+  useIntervalRead(enabled ? async (signal) => ({ machineId, data: await fetchPullRequestsOverview(false, signal) }) : null, REFRESH_MS, setEntry, `${machineId}\n${workspaceSignature}`);
 
   return useMemo(() => (entry && entry.machineId === machineId ? entry.data : null), [entry, machineId]);
 }

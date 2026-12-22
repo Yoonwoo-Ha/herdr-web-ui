@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ShieldOff } from "lucide-react";
 
 import { useT } from "../lib/i18n.ts";
+import { useNow } from "../lib/liveClock.ts";
 import { useSettings } from "../lib/settings.ts";
 import { useMachineId } from "../lib/machineContext.tsx";
 import { fetchAgentCatalog } from "../lib/api.ts";
@@ -157,13 +158,7 @@ export function UsagePage({ watching, machines = [] }: { watching: boolean; mach
   const usage = useUsage(settings.showUsage, settings.usageSource);
   const remoteSource = usage.sourceStatus?.kind === "remote";
   const sourceNote = usage.sourceStatus ? usageSourceNote(usage.sourceStatus) : null;
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!settings.showUsage) return;
-    setNow(Date.now());
-    const tick = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(tick);
-  }, [settings.showUsage]);
+  const now = useNow(30_000, settings.showUsage);
   const { groups, accounts: providers } = settings.showUsage && usage.report
     ? visibleUsageAccounts(usage.report.providers, remoteSource ? [] : settings.usageOrder, remoteSource ? [] : settings.usageHidden, settings.usageSort, settings.usageGlance, now)
     : { groups: [], accounts: [] };

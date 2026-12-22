@@ -16,12 +16,14 @@ import { planWaves } from "../lib/plan.ts";
 import { useT } from "../lib/i18n.ts";
 import { modelText } from "../lib/modelName.ts";
 import { useLiveElapsedRef } from "../lib/liveClock.ts";
+import { useServerStatus } from "../lib/useServerStatus.ts";
 import { useVisibleAnimation } from "../lib/visibleAnimation.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { PaneShownContext } from "../lib/paneSubmitContext.ts";
 import type { AgentStatus, OmoRun, OmoRunNode, OmoTask, PlanStep, PlanSummary } from "../../../../packages/protocol/protocol.ts";
 
 const POLL_MS = 3000;
+const pollPause = () => POLL_MS;
 
 function LiveTaskElapsed({ startMs }: { startMs: number }) {
   const ref = useLiveElapsedRef(startMs, formatElapsed);
@@ -97,48 +99,23 @@ export function BackgroundTasks({ paneId, count, omo, subagents = false, plan = 
   useEffect(() => { if (!open) setShowEnded(false); }, [open]);
 
   const tasksShown = count > 0 || backgroundWait || seen || omo;
-  useEffect(() => {
-    if (!open || !tasksShown) return;
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const load = async (): Promise<void> => {
-      try {
-        const next = await fetchPaneOmoActivity(paneId);
-        if (!alive) return;
-        const received = Date.now();
-        setTasks(next.tasks); setRuns(next.runs); setMoreRunning(next.moreRunning); setFailed(false); setOffset(clockOffsetMs(next.serverTime, received));
-      } catch {
-        if (alive) setFailed(true);
-      }
-      if (!alive) return;
-      timer = setTimeout(() => void load(), POLL_MS);
-    };
-    void load();
-    return () => { alive = false; clearTimeout(timer); };
-  }, [open, tasksShown, paneId, fetchPaneOmoActivity]);
+  const readTasks = useCallback(() => fetchPaneOmoActivity(paneId), [fetchPaneOmoActivity, paneId]);
+  const gotTasks = useCallback((next: Awaited<ReturnType<typeof readTasks>>) => {
+    setTasks(next.tasks); setRuns(next.runs); setMoreRunning(next.moreRunning); setFailed(false); setOffset(clockOffsetMs(next.serverTime, Date.now()));
+  }, []);
+  const tasksFailed = useCallback(() => setFailed(true), []);
+  useServerStatus({ read: readTasks, delay: pollPause, enabled: open && tasksShown, onSuccess: gotTasks, onError: tasksFailed });
 
   const [steps, setSteps] = useState<PlanStep[] | null | undefined>(undefined);
   const [planFailed, setPlanFailed] = useState(false);
   const planShown = plan !== null;
-  useEffect(() => {
-    if (!open || !planShown) return;
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    setSteps(undefined);
-    const load = async (): Promise<void> => {
-      try {
-        const next = await fetchPanePlan(paneId);
-        if (!alive) return;
-        const received = Date.now();
-        setSteps(next.steps); setPlanFailed(false); setOffset(clockOffsetMs(next.serverTime, received));
-      } catch {
-        if (alive) setPlanFailed(true);
-      }
-      if (alive) timer = setTimeout(() => void load(), POLL_MS);
-    };
-    void load();
-    return () => { alive = false; clearTimeout(timer); };
-  }, [open, planShown, paneId, fetchPanePlan]);
+  useEffect(() => { if (open && planShown) setSteps(undefined); }, [open, planShown, paneId]);
+  const readPlan = useCallback(() => fetchPanePlan(paneId), [fetchPanePlan, paneId]);
+  const gotPlan = useCallback((next: Awaited<ReturnType<typeof readPlan>>) => {
+    setSteps(next.steps); setPlanFailed(false); setOffset(clockOffsetMs(next.serverTime, Date.now()));
+  }, []);
+  const planReadFailed = useCallback(() => setPlanFailed(true), []);
+  useServerStatus({ read: readPlan, delay: pollPause, enabled: open && planShown, onSuccess: gotPlan, onError: planReadFailed });
 
   const running = tasks?.filter((task) => task.status === "running") ?? [];
   const ended = tasks?.filter((task) => task.status !== "running") ?? [];
