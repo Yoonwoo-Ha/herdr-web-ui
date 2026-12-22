@@ -7,7 +7,7 @@ set -euo pipefail
 IFS= read -r RUNNER_TOKEN || true
 : "${RUNNER_TOKEN:?a registration token is required on stdin}"
 : "${RUNNER_NAME:?RUNNER_NAME is required}"
-RUNNER_LABELS="${RUNNER_LABELS:-self-hosted-ovis}"
+: "${RUNNER_LABELS:?RUNNER_LABELS is required}"
 
 # --disableupdate: a runner older than GitHub's latest release otherwise downloads the update after it
 # is handed a job, and GitHub cancels that job about 3.5 minutes later with no runner and no step.

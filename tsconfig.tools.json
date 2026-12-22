@@ -30,7 +30,6 @@
     "scripts/chat-history-fixture.tsx",
     "scripts/chat-request-details-demo-regression.ts",
     "scripts/check.test.ts",
-    "scripts/ci-runner-route.test.ts",
     "scripts/compressed-assets.test.ts",
     "scripts/core-history-scroll-demo-regression.ts",
     "scripts/docked-file-link-demo-regression.ts",

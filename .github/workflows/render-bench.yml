@@ -1,8 +1,8 @@
 name: Render bench
 # Terminal rendering at 1, 15 and 50 panes, the base revision against this one in the same job
-# (scripts/render-bench-panes). Advisory: no ruleset requires it, and it does not run for the merge queue, whose groups
-# can hold a fork's change and would reach a self-hosted runner here. Making it required means giving it a hosted route
-# for merge_group first. Its verdict job reports whenever the bench runs or is skipped.
+# (scripts/render-bench-panes). Advisory: no ruleset requires it, and it does not run for the merge queue. On GitHub's
+# machines the busier rows are reported inconclusive: baseline.json was recorded on another class of machine. Its verdict
+# job reports whenever the bench runs or is skipped.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -17,13 +17,10 @@ concurrency:
 jobs:
   changes:
     name: Detect renderer changes
-    # light: same-repository runs take a self-hosted Linux runner (CI_LIGHT_LABELS), fork pull requests stay GitHub-hosted
-    # (scripts/light-runner-workflow.test.ts)
-    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(github.ref == 'refs/heads/main' && vars.CI_MAIN_SELF_HOSTED_LABELS || vars.CI_LIGHT_LABELS || vars.CI_SELF_HOSTED_LABELS || '["self-hosted","self-hosted-ovis"]') }}
+    runs-on: ubuntu-24.04
     outputs:
       renderer: ${{ steps.paths.outputs.renderer }}
       base: ${{ steps.paths.outputs.base }}
-      linux: ${{ steps.route.outputs.linux }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,23 +53,11 @@ jobs:
               echo "renderer=false" >> "$GITHUB_OUTPUT"
             fi
           fi
-      - id: route
-        name: Pick the runner
-        env:
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          VM_LABELS: ${{ vars.CI_VM_LABELS }}
-        run: |
-          # the cloud VM runners, the class baseline.json was recorded on; a fork's pull request never leaves the hosted
-          # image (the runners refuse its code too: scripts/self-hosted-runner/job-started.sh), nor does a run where
-          # CI_VM_LABELS is not a self-hosted label list. On the hosted image the busier rows are reported inconclusive
-          vm=$(jq -ce 'if type == "array" and length > 0 and all(.[]; type == "string") and any(.[]; . == "self-hosted") then . else error("no") end' <<<"$VM_LABELS" 2>/dev/null || true)
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then vm=""; fi
-          echo "linux=${vm:-\"ubuntu-24.04\"}" >> "$GITHUB_OUTPUT"
   bench:
     name: Render bench (advisory)
     needs: changes
     if: needs.changes.outputs.renderer == 'true'
-    runs-on: ${{ fromJSON(needs.changes.outputs.linux) }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -117,8 +102,7 @@ jobs:
     name: Render bench verdict
     needs: [changes, bench]
     if: always()
-    # light, as Detect renderer changes
-    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(github.ref == 'refs/heads/main' && vars.CI_MAIN_SELF_HOSTED_LABELS || vars.CI_LIGHT_LABELS || vars.CI_SELF_HOSTED_LABELS || '["self-hosted","self-hosted-ovis"]') }}
+    runs-on: ubuntu-24.04
     steps:
       - name: Pass when the bench passed or had nothing to measure
         env:

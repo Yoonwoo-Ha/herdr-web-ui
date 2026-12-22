@@ -32,9 +32,11 @@ export const CI_JOBS = [
   "Fast checks (1/3)",
   "Fast checks (2/3)",
   "Fast checks (3/3)",
-  "Integration tests (1/3)",
-  "Integration tests (2/3)",
-  "Integration tests (3/3)",
+  "Integration tests (1/5)",
+  "Integration tests (2/5)",
+  "Integration tests (3/5)",
+  "Integration tests (4/5)",
+  "Integration tests (5/5)",
   "Browser regression (ui-regression)",
   "Integration and browser",
   "Hook kill tests (container)",
@@ -42,7 +44,7 @@ export const CI_JOBS = [
 ];
 const SHARD = "${{ strategy.job-total > 1 && format(' {0}/{1}', matrix.shard, strategy.job-total) || '' }}";
 export const CI_MATRIX_JOB = `Browser regression (other scripts${SHARD})`;
-export const CI_SHARD_COUNTS = [3, 6, 9];
+export const CI_BROWSER_SHARDS = 9;
 export const matrixJobs = (count: number): string[] =>
   Array.from({ length: count }, (_, index) => CI_MATRIX_JOB.replace(SHARD, count > 1 ? ` ${index + 1}/${count}` : ""));
 
@@ -189,17 +191,13 @@ export function runProblem(run: Run): Finding | null {
 }
 
 export function namesProblem(names: string[]): string | null {
-  const sorted = [...names].sort();
-  const expected = CI_SHARD_COUNTS.map((count) => [...CI_JOBS, ...matrixJobs(count)].sort());
-  if (expected.some((set) => set.length === sorted.length && set.every((name, index) => name === sorted[index]))) return null;
-  const known = new Set(expected.flat());
-  const missing = CI_JOBS.filter((name) => !names.includes(name));
-  const unexpected = names.filter((name, index) => !known.has(name) || names.indexOf(name) !== index);
-  const sizes = CI_SHARD_COUNTS.map((count) => (count === 1 ? "one job" : `all of 1/${count} to ${count}/${count}`)).join(" nor ");
+  const expected = [...CI_JOBS, ...matrixJobs(CI_BROWSER_SHARDS)];
+  const missing = expected.filter((name) => !names.includes(name));
+  const unexpected = names.filter((name, index) => !expected.includes(name) || names.indexOf(name) !== index);
+  if (missing.length + unexpected.length === 0) return null;
   const parts = [
     ...(missing.length ? [`missing ${missing.map(shown).join(", ")}`] : []),
     ...(unexpected.length ? [`not ci.yml's, or there twice: ${unexpected.map(shown).join(", ")}`] : []),
-    ...(missing.length + unexpected.length ? [] : [`${shown(matrixJobs(1)[0])} is neither ${sizes}`]),
   ];
   return `the jobs are not ci.yml's (${parts.join("; ")})`;
 }

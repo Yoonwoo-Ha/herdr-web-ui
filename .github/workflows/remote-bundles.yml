@@ -59,7 +59,7 @@ jobs:
           - { os: ubuntu-24.04-arm, pty: linux-arm64 }
           - { os: macos-15, pty: darwin-universal }
           - { os: macos-15-intel, pty: darwin-universal }
-    runs-on: ${{ fromJSON(matrix.os == 'macos-15' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.CI_MAC_LABELS || toJSON(matrix.os)) }}
+    runs-on: ${{ matrix.os }}
     env:
       HERDR_BUNDLE_PTY_SIDECAR: ${{ github.workspace }}/pty-sidecar/ovis-pty-sidecar-${{ matrix.pty }}
     steps:
@@ -87,15 +87,12 @@ jobs:
   # A pull request's Linux job also assembles the Windows bundle that smoke-windows starts and runs the SSH checks:
   # what bundle-windows and ssh do for a tag or a manual run, on one hosted runner instead of three. Each part runs
   # whatever became of the others, as it did in a job of its own: the Windows bundle goes up first, and smoke-windows
-  # starts on its upload, not on this job's result. A same-repository pull request's job takes CI_LIGHT_LABELS' runners (the
-  # cloud VMs, say) instead of GitHub's hosted queue; a fork's, any other event's and every job while the variable is unset
-  # stay on ubuntu-24.04. That pull-request form keeps release's artifacts hosted: release never runs for a pull request
-  # (scripts/privileged-jobs-workflow.test.ts). The password flow needs Docker, which those runners lack: ssh-password runs it
-  # GitHub-hosted on this job's Linux bundle, and remote-checks fails the run when it did not pass.
+  # starts on its upload, not on this job's result. The password flow is a job of its own, ssh-password, on this job's
+  # Linux bundle, and remote-checks fails the run when it did not pass.
   bundle-linux:
     if: github.event_name == 'pull_request'
     timeout-minutes: 20
-    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.CI_LIGHT_LABELS || '"ubuntu-24.04"') }}
+    runs-on: ubuntu-24.04
     env:
       HERDR_BUNDLE_PTY_SIDECAR: ${{ github.workspace }}/pty-sidecar/ovis-pty-sidecar-linux-x64
     outputs:
@@ -183,7 +180,7 @@ jobs:
     name: Remote bundle checks
     needs: [bundle-linux, ssh-password, smoke-windows]
     if: "always() && github.event_name == 'pull_request'"
-    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.CI_LIGHT_LABELS || '"ubuntu-24.04"') }}
+    runs-on: ubuntu-24.04
     steps:
       - env:
           RESULTS: ${{ join(needs.*.result, ' ') }}

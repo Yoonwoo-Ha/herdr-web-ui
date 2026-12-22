@@ -1,13 +1,10 @@
 name: Soak
-# A strict run of main's full suites on CI-only VM runners that sit idle, to find flaky tests before they take a pull
-# request out of the merge queue. A timer on the maintainer's PC starts it (scripts/soak-dispatch.ts dispatch) when at
-# least 4 CI-only runners are free (8 while a merge queue run is active) and no queue job waits for one, and cancels it
-# once a queue job has waited a minute; its first job, on a Linux pool runner, asks again
-# (scripts/soak-dispatch.ts admit) and gives the soak half of the free ones (`slots`, the most of its jobs at once), or
-# none, and then the soak's jobs are skipped (a run whose soak jobs never started counts as no run). Every test that fails is recorded (OVIS_SOAK=1, scripts/queue-flakes.ts) and nothing is excused, and
-# .github/workflows/queue-flakes.yml writes each into the flake ledger with its runner and the runner's throttling. It
-# gates nothing: no pull request or ruleset waits for it. The job token reaches the soak jobs' setup as it does every CI
-# job's (setup-ci's pinned Rust PTY host and herdr downloads, and the pinned ffmpeg step); no test step gets it.
+# A strict run of main's full suites, started by hand on main, to find flaky tests before they take a pull request out of
+# the merge queue. Every test that fails is recorded (OVIS_SOAK=1, scripts/queue-flakes.ts) and nothing is excused, and
+# .github/workflows/queue-flakes.yml writes each into the flake ledger with its runner. It gates nothing: no pull request
+# or ruleset waits for it. At most eight of its jobs run at once, which leaves the merge queue its share of GitHub's
+# machines. The job token reaches the soak jobs' setup as it does every CI job's (setup-ci's pinned Rust PTY host and
+# herdr downloads, and the pinned ffmpeg step); no test step gets it.
 on:
   workflow_dispatch:
     inputs:
@@ -25,51 +22,15 @@ concurrency:
   group: soak
   cancel-in-progress: false
 jobs:
-  admit:
-    name: Admit the soak
-    # the Linux runners' common label, never GitHub-hosted (whose few slots the merge queue's own jobs need); its own run is
-    # left out of the count, so a CI-only VM it lands on is not counted as taken, and it ends before the soak's jobs start
-    runs-on: [self-hosted, ovis-linux]
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      actions: read
-    outputs:
-      slots: ${{ steps.admit.outputs.slots }}
-      attempt: ${{ steps.admit.outputs.attempt }}
-    steps:
-      - name: Main only
-        if: github.ref != 'refs/heads/main'
-        run: |
-          echo "::error::A soak runs main only, not $GITHUB_REF"
-          exit 1
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-ci
-        with:
-          cache: none
-      - name: Ask the runners again
-        id: admit
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CI_VM_RUNNERS: ${{ vars.CI_VM_RUNNERS }}
-          REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          set -euo pipefail
-          bun scripts/soak-dispatch.ts admit --repo "$REPO" --run "$RUN_ID" >> "$GITHUB_OUTPUT"
-          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
   soak:
     name: Soak (${{ matrix.part }})
-    needs: admit
-    # admitted for this very attempt: a rerun of failed jobs alone keeps an earlier attempt's admission, and runs nothing
-    if: needs.admit.outputs.slots != '' && needs.admit.outputs.slots != '0' && needs.admit.outputs.attempt == format('{0}', github.run_attempt)
-    runs-on: [self-hosted, ovis-vm-ci]
+    # main only: the flake ledger reads no other branch's soak (scripts/flake-ledger.ts runSightings)
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      max-parallel: ${{ fromJSON(needs.admit.outputs.slots) }}
+      max-parallel: 8
       matrix:
         part: [unit, integration 1/3, integration 2/3, integration 3/3, browser ui, browser 1/6, browser 2/6, browser 3/6, browser 4/6, browser 5/6, browser 6/6, tui seeds 1/2, tui seeds 2/2, zoom card 1/3, zoom card 2/3, zoom card 3/3]
     env:
@@ -96,6 +57,11 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin refs/tags/v0.5.6:refs/tags/v0.5.6 refs/tags/v0.5.7:refs/tags/v0.5.7 refs/tags/v0.5.4:refs/tags/v0.5.4 refs/tags/v0.5.9:refs/tags/v0.5.9
           git fetch --no-tags --depth=1 origin refs/tags/v0.5.16:refs/tags/v0.5.16 refs/tags/v0.5.0:refs/tags/v0.5.0 refs/tags/v0.5.10:refs/tags/v0.5.10
+      - name: Install tmux for the integration tests
+        if: startsWith(matrix.part, 'integration ')
+        run: |
+          bash scripts/ci-drop-microsoft-apt.sh
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends tmux
       - name: Pinned ffmpeg for the relay media run
         if: startsWith(matrix.part, 'browser ')
         env:

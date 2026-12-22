@@ -11,8 +11,6 @@ const SMOKE_WINDOWS = "!cancelled() && (needs.bundle-linux.outputs.windows != ''
 const RELEASE = "!cancelled() && startsWith(github.ref, 'refs/tags/remote-v') && needs.bundle.result == 'success' && needs.smoke-windows.result == 'success' && needs.ssh.result == 'success'";
 const SSH_PASSWORD = "!cancelled() && needs.bundle-linux.outputs.linux != ''";
 const REMOTE_CHECKS = "always() && github.event_name == 'pull_request'";
-// a same-repository pull request's runner: CI_LIGHT_LABELS', else ubuntu-24.04 (scripts/privileged-jobs-workflow.test.ts)
-const LINUX_PULL_REQUEST = "${{ fromJSON(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.CI_LIGHT_LABELS || '\"ubuntu-24.04\"') }}";
 // What each job condition of the workflow means when every job passes; a condition missing here fails the test.
 const CONDITIONS: Record<string, (run: Run) => boolean> = {
   "github.event_name == 'pull_request'": (run) => run.event === "pull_request",
@@ -57,11 +55,11 @@ describe("remote-bundles.yml", () => {
     expect(workflow.on["push"]).toEqual({ tags: ["remote-v*"] });
   });
 
-  it("runs a pull request's checks with the Linux bundle on CI_LIGHT_LABELS' runners, its password flow and the Windows smoke GitHub-hosted", () => {
+  it("runs a pull request's checks with the Linux bundle, its password flow and the Windows smoke", () => {
     const jobs = ran("pull_request", "refs/pull/1/merge");
     expect(Object.keys(jobs).sort()).toEqual(["bundle-linux", "remote-checks", "smoke-windows", "ssh-password"]);
     expect(checks(jobs)).toEqual(EVERY_CHECK);
-    expect(smokedOn(jobs)).toEqual([LINUX_PULL_REQUEST, "windows-latest"].sort());
+    expect(smokedOn(jobs)).toEqual(["ubuntu-24.04", "windows-latest"]);
     expect(sshParts(jobs["bundle-linux"]!)).toEqual(["server", "integration"]);
     // the password flow itself there, not through ci-ssh-checks.sh, whose password part skips where Docker is missing
     expect([sshParts(jobs["ssh-password"]!), checks({ password: jobs["ssh-password"]! })]).toEqual([[], ["scripts/ssh-password-docker.ts"]]);

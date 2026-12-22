@@ -38,7 +38,7 @@ jobs:
           - { os: ubuntu-24.04-arm, pty: linux-arm64 }
           - { os: macos-15, pty: darwin-universal }
           - { os: macos-15-intel, pty: darwin-universal }
-    runs-on: ${{ fromJSON(matrix.os == 'macos-15' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.CI_MAC_LABELS || toJSON(matrix.os)) }}
+    runs-on: ${{ matrix.os }}
     env:
       HERDR_BUNDLE_PTY_SIDECAR: ${{ github.workspace }}/pty-sidecar/ovis-pty-sidecar-${{ matrix.pty }}
     steps:

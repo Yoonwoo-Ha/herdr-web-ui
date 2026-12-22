@@ -41,9 +41,9 @@ const titled = (action: string, title: unknown) => check("pull_request", { actio
 const described = (body: unknown) => check("pull_request", { action: "edited", pull_request: { title: "fix(chat): keep the finished turn finished after Send", body } });
 
 describe.skipIf(process.platform === "win32")("PR title check", () => {
-  it("runs alone in a job that checks out only the rules, fork pull requests hosted, reading the title as data", () => {
+  it("runs alone in a hosted job that checks out only the rules, reading the title as data", () => {
     expect(Object.keys(workflow.jobs)).toEqual(["title"]);
-    expect(workflow.jobs.title!["runs-on"]).toStartWith("${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || ");
+    expect(workflow.jobs.title!["runs-on"]).toBe("ubuntu-24.04");
     expect(steps).toHaveLength(2);
     expect(steps[0]!.uses).toStartWith("actions/checkout@");
     expect(steps[0]!.with).toEqual({ "persist-credentials": false, "sparse-checkout": "scripts/pr-title-check.mjs", "sparse-checkout-cone-mode": false });

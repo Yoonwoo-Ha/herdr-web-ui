@@ -9,7 +9,6 @@
   "apps/host/panes/pending-input-receipts.contract.test.ts": 71,
   "apps/cli/plugin-link.test.ts": 70,
   "apps/host/submit.contract.test.ts": 69,
-  "scripts/ci-runner-route.test.ts": 68,
   "apps/host/services/updates/updater.test.ts": 59,
   "scripts/typecheck.test.ts": 57,
   "apps/host/agents/opencode/opencode-first-message.contract.test.ts": 55,

@@ -17,6 +17,6 @@ See [the launch decision](docs/decisions/0011-terminal-first.md) and [session co
 - This PC is `home-server` on Tailscale. Its "herdr main" test app is
   `https://home-server.tail1e211e.ts.net:17421` (user unit `herdr-web-main.service`).
 - Windows: `ssh winvm`, one run at a time. `winvm reset`, `winvm start` and `winvm release` manage
-  it, and CI's runner `ovis-winvm-runner` holds its lease while it runs.
+  it. It is for tests by hand: CI's Windows jobs run on GitHub's machines.
 - The MacBook Pro (`ssh macbook`, `ssh mymac`) and `home-window` are the owner's own machines and
   are not automated.

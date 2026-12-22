@@ -1,10 +1,9 @@
 name: PR title
 # Quick feedback, not a required check: ci.yml's CI verdict runs the same rules (scripts/pr-title-check.mjs) on the
 # pull request's current title when it decides. This is a workflow of its own because an edited title must be checked
-# again, and an `edited` trigger in ci.yml would cancel and restart every CI job (on the
-# self-hosted PC) whenever a title or description changes. The title and description are read
-# from the event payload as data and never printed, so they cannot run or write workflow
-# commands. Both must be in English: a squash merge makes them the commit's subject and body. A merge queue run is CI verdict's
+# again, and an `edited` trigger in ci.yml would cancel and restart every CI job whenever a title or
+# description changes. The title and description are read from the event payload as data and never printed, so they
+# cannot run or write workflow commands. Both must be in English: a squash merge makes them the commit's subject and body. A merge queue run is CI verdict's
 # to check (the one required check): it has no pull request payload of its own, so this workflow does not run there.
 on:
   pull_request:
@@ -17,8 +16,7 @@ concurrency:
 jobs:
   title:
     name: Pull request title
-    # light: same-repository runs take the self-hosted pool, fork pull requests stay GitHub-hosted (scripts/light-runner-workflow.test.ts)
-    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(github.ref == 'refs/heads/main' && vars.CI_MAIN_SELF_HOSTED_LABELS || vars.CI_LIGHT_LABELS || vars.CI_SELF_HOSTED_LABELS || '["self-hosted","self-hosted-ovis"]') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       # the rules alone, from this revision (a fork's pull request runs its own copy, as of any workflow file)

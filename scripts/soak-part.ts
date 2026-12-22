@@ -9,8 +9,7 @@
  * - "zoom card <k>/3" runs scripts/composer-draft-demo-regression.ts, whose CSS zoom loop can park Chromium's renderer
  *   (about once in 600 to 1,600 runs on a VM), in four copies at once, the load it was seen under, a third of the
  *   ZOOM_ROUNDS rounds each, each round in a folder of its own so that a later round keeps an earlier one's logs.
- * Those two are split so that each part takes about as long as a browser shard (5 minutes on a VM, where whole they took
- * 10 and 15): a merge queue job that waits has the soak cancelled (scripts/soak-dispatch.ts), and short parts finish first.
+ * Those two are split so that each part takes about as long as a browser shard.
  * Output goes straight through, so a record a step prints reaches the job's log even when a later step runs out of time.
  */
 import { mkdtempSync, rmSync } from "node:fs";
@@ -55,10 +54,10 @@ export function stepOf(part: string, ui: string): Step {
   const browser = ["run", "--build", "--", "bun", "scripts/ci-browser-parallel.ts"];
   if (part === "unit") return { command: check("run", "--", "bun", "scripts/ci-tests.ts", "unit"), env: {} };
   let match = /^integration ([1-3])\/3$/.exec(part);
-  if (match) return { command: check("integration"), env: { INTEGRATION_SHARD: `${match[1]}/3`, HERDR_TEST_SHARDS: "4" } };
+  if (match) return { command: check("integration"), env: { INTEGRATION_SHARD: `${match[1]}/3`, HERDR_TEST_SHARDS: "1" } };
   if (part === "browser ui") return { command: check(...browser), env: { BROWSER_SCRIPTS: ui, BROWSER_WORKERS: "2" } };
   match = /^browser ([1-6])\/6$/.exec(part);
-  if (match) return { command: check(...browser), env: { BROWSER_BUILD_SHELL: "1", BROWSER_EXCLUDE: ui, BROWSER_SHARD: `${match[1]}/6`, BROWSER_WORKERS: "3" } };
+  if (match) return { command: check(...browser), env: { BROWSER_BUILD_SHELL: "1", BROWSER_EXCLUDE: ui, BROWSER_SHARD: `${match[1]}/6`, BROWSER_WORKERS: "2" } };
   match = /^tui seeds ([12])\/2$/.exec(part);
   if (match) return { command: check("run", "--", "bun", "scripts/soak-part.ts", "--seeds"), env: { SOAK_SHARD: `${match[1]}/2` } };
   match = /^zoom card ([1-3])\/3$/.exec(part);

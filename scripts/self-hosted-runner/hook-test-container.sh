@@ -10,7 +10,7 @@ image=${1:?$usage}
 src=$(cd "${2:?$usage}" && pwd)
 out=$(cd "${3:?$usage}" && pwd)
 name=ovis-hook-kill-tests
-expected="0 fail;11 pass;"
+expected="0 fail;10 pass;"
 gone() { [ -z "$(docker ps -a --filter "name=^/$name\$" --format '{{.Names}}')" ]; }
 test -d "$src/node_modules" || { echo "STOP: $src has no node_modules: run bun install --frozen-lockfile --ignore-scripts there first"; exit 1; }
 test -z "$(ls -A "$out")" || { echo "STOP: $out is not empty"; exit 1; }

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // ci.yml's CI verdict: the one required check. Its decision step runs here with each needed job's result planted.
-type Step = { id?: string; name?: string; if?: string; uses?: string; run?: string; env?: Record<string, string>; with?: Record<string, string> };
+type Step = { id?: string; name?: string; if?: string; uses?: string; run?: string; env?: Record<string, string>; with?: Record<string, string>; "continue-on-error"?: boolean; "timeout-minutes"?: number };
 type Job = { name?: string; needs?: string[]; if?: string; uses?: string; permissions?: Record<string, string>; outputs?: Record<string, string>; strategy?: { matrix?: { shard?: string[] } }; steps?: Step[] };
 const root = fileURLToPath(new URL("../", import.meta.url));
 const ci = Bun.YAML.parse(readFileSync(`${root}.github/workflows/ci.yml`, "utf8")) as { jobs: Record<string, Job> };
@@ -38,10 +38,8 @@ describe.skipIf(process.platform === "win32")("CI verdict", () => {
       HOOK_RESULT: "${{ needs.hook-kill-tests.result }}",
       COVERED: "${{ needs.changes.outputs.covered }}",
     });
-    // the hook kill tests run in ci.yml itself under the check's old name: on a CI-only VM the route found free, or
-    // GitHub-hosted, and always hosted for a fork (scripts/light-runner-workflow.test.ts)
-    expect([ci.jobs["hook-kill-tests"]!.name, (ci.jobs["hook-kill-tests"] as { "runs-on"?: string })["runs-on"]]).toEqual(["Hook kill tests (container)",
-      "${{ inputs.hosted_only && 'ubuntu-24.04' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.hook || '\"ubuntu-24.04\"') }}"]);
+    // the hook kill tests run in ci.yml itself under the check's old name, always GitHub-hosted
+    expect([ci.jobs["hook-kill-tests"]!.name, (ci.jobs["hook-kill-tests"] as { "runs-on"?: string })["runs-on"]]).toEqual(["Hook kill tests (container)", "ubuntu-24.04"]);
     expect(ci.jobs["windows-install"]!.if).toBe("needs.changes.outputs.code == 'true'");
   });
 
@@ -105,7 +103,10 @@ describe.skipIf(process.platform === "win32")("CI verdict", () => {
   });
 
   it("runs ci-queue-covered.ts only in ci.yml's own run of a push to main, decided before it", () => {
-    const step = ci.jobs["changes"]!.steps!.find((candidate) => candidate.id === "covered")!;
+    const steps = ci.jobs["changes"]!.steps!;
+    const step = steps.find((candidate) => candidate.id === "covered")!;
+    // GitHub's image has no Bun, and without one the step covers nothing: every push to main would run all of CI again
+    expect(steps[steps.indexOf(step) - 1]).toEqual({ if: "steps.ratchet.outputs.base != ''", "continue-on-error": true, "timeout-minutes": 1, uses: "./.github/actions/setup-ci", with: { cache: "none" } });
     const dir = mkdtempSync(join(tmpdir(), "ci-covered-"));
     try {
       // a bun that records each start and always answers a run: only the step's own gate keeps it from counting
@@ -128,21 +129,6 @@ describe.skipIf(process.platform === "win32")("CI verdict", () => {
       expect(readFileSync(join(dir, "ran"), "utf8").trim().split("\n")).toHaveLength(1);
     } finally {
       rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("builds the hook test image only on GitHub's runner, and needs the launcher's Docker API on a self-hosted one", () => {
-    const hook = ci.jobs["hook-kill-tests"]!;
-    const build = hook.steps!.find((step) => step.name === "Build the hook test image (not the runner image)")!;
-    // runner.environment, not env.HOOK_*: a step's condition sees only the workflow's env, never the runner's own
-    expect(build.if).toBe("runner.environment == 'github-hosted'");
-    const runStep = hook.steps!.find((step) => step.name === "Run the hook kill tests in a confined container, its confinement shown first")!;
-    const ran = (env: Record<string, string>) => spawnSync("bash", ["-e", "-c", runStep.run!], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", GITHUB_ENV: "/dev/null", GITHUB_WORKSPACE: "/nonexistent", RUNNER_TEMP: "/nonexistent", ...env } });
-    for (const missing of ["HOOK_DOCKER_HOST", "HOOK_JOB_DIR", "HOOK_IMAGE"]) {
-      const env: Record<string, string> = { RUNNER_ENVIRONMENT: "self-hosted", HOOK_DOCKER_HOST: "unix:///run/x.sock", HOOK_JOB_DIR: "/nonexistent", HOOK_IMAGE: "ovis-hook-test:vm" };
-      delete env[missing];
-      const result = ran(env);
-      expect([missing, result.status, result.stdout.includes("gives no Docker API")]).toEqual([missing, 1, true]);
     }
   });
 

@@ -10,12 +10,6 @@ on:
   # pull request's own run compared, have no base here)
   merge_group:
   workflow_dispatch:
-    inputs:
-      self_hosted_labels:
-        description: 'Runner labels (JSON array containing "self-hosted") for this run; empty uses CI_SELF_HOSTED_LABELS'
-        required: false
-        default: ''
-        type: string
   # hosted_only (pages.yml's validation and the Release's, through release-validate.yml): every job GitHub-hosted and no
   # Actions cache restored, since every job of the caller's run can write the artifacts it publishes
   # (scripts/privileged-jobs-workflow.test.ts).
@@ -31,18 +25,20 @@ permissions:
 concurrency:
   # One group per ref, as oh-my-openagent's CI does. A running push run of main is never cancelled; a newer
   # push cancels the one still waiting and takes its place, so a burst of merges runs main's checks at most
-  # twice instead of once per merge on the self-hosted PC, and the newest run covers the merges in between.
+  # twice instead of once per merge, and the newest run covers the merges in between.
   # Pages deploys only a successful push run of main (a cancelled one's Website run skips building), so a
   # manual run gets a group of its own and never replaces a waiting push run.
   group: validation-${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && '-manual' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+# Jobs run on GitHub's machines. While GitHub is busy a run's Linux tests take our own runners instead (Detect changes'
+# route step, scripts/ci-runner-route.sh), never a fork's pull request's or a merge queue run's
+# (scripts/self-hosted-runner/README.md, scripts/light-runner-workflow.test.ts).
 jobs:
   changes:
     name: Detect changes
-    # light: same-repository runs take the self-hosted pool, fork pull requests stay GitHub-hosted (scripts/light-runner-workflow.test.ts)
-    runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(github.ref == 'refs/heads/main' && vars.CI_MAIN_SELF_HOSTED_LABELS || vars.CI_LIGHT_LABELS || vars.CI_SELF_HOSTED_LABELS || '["self-hosted","self-hosted-ovis"]') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
-    # actions: read lets the route count the self-hosted runners' queued and running jobs
+    # actions: read is for route, ratchet and covered: the live runs' jobs, main's passed runs, and the merge queue run of a commit
     permissions:
       contents: read
       actions: read
@@ -55,13 +51,6 @@ jobs:
       draft: ${{ steps.filter.outputs.draft }}
       server: ${{ steps.filter.outputs.server }}
       linux: ${{ steps.route.outputs.linux }}
-      hosted_shards: ${{ steps.route.outputs.hosted_shards }}
-      fast: ${{ steps.route.outputs.fast }}
-      integration: ${{ steps.route.outputs.integration }}
-      windows: ${{ steps.route.outputs.windows }}
-      rust: ${{ steps.route.outputs.rust }}
-      hc: ${{ steps.route.outputs.hc }}
-      hook: ${{ steps.route.outputs.hook }}
       ratchet_base: ${{ steps.ratchet.outputs.base }}
       pull: ${{ steps.pull.outputs.number }}
       covered: ${{ steps.covered.outputs.run }}
@@ -84,61 +73,14 @@ jobs:
           filter: blob:none
           persist-credentials: false
       - id: route
-        name: Choose the Linux runner
+        name: Choose the Linux runners
         env:
           EVENT_NAME: ${{ github.event_name }}
-          REF: ${{ github.ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           REPOSITORY: ${{ github.repository }}
-          REQUESTED_LABELS: ${{ inputs.self_hosted_labels }}
           HOSTED_ONLY: ${{ inputs.hosted_only }}
-          CONFIGURED_LABELS: ${{ vars.CI_SELF_HOSTED_LABELS }}
-          # moves these Linux jobs of pull requests and pushes only (scripts/ci-runner-route.sh), e.g. to the cloud
-          # VM runners: '["self-hosted","ovis-vm"]'; a workflow that calls ci.yml keeps CI_SELF_HOSTED_LABELS' routing
-          # only in ci.yml's own runs: a workflow that calls ci.yml (relay-deploy on a push to main, say) is named otherwise
-          LINUX_LABELS: ${{ github.workflow == 'CI' && vars.CI_LINUX_SELF_HOSTED_LABELS || '' }}
-          MAIN_LABELS: ${{ vars.CI_MAIN_SELF_HOSTED_LABELS }}
-          # "true" lets a merge queue run's Linux jobs, and with CI_RUST_SELF_HOSTED its Rust PTY host, take a
-          # same-repository pull request's route; unset keeps them GitHub-hosted (scripts/ci-runner-route.sh); in ci.yml's
-          # own runs only
-          QUEUE_SELF_HOSTED: ${{ github.workflow == 'CI' && vars.CI_QUEUE_SELF_HOSTED || '' }}
-          # "true" lets a merge queue run's Native Windows install take winvm while it waits for a job; unset keeps it
-          # GitHub-hosted (scripts/ci-runner-route.sh, ovis-sh/ovis#5998); in ci.yml's own runs only
-          QUEUE_WINVM: ${{ github.workflow == 'CI' && vars.CI_QUEUE_WINVM || '' }}
-          FAST_LABELS: ${{ vars.CI_FAST_SELF_HOSTED_LABELS }}
-          # the fastest machine's own labels for Integration tests while its queue is short (scripts/ci-runner-route.sh)
-          INTEGRATION_LABELS: ${{ vars.CI_INTEGRATION_SELF_HOSTED_LABELS }}
-          # the cloud VM runners, which a same-repository pull request's Linux jobs take while the pool is busy, and when
-          # scripts/self-hosted-runner/rust-heartbeat.sh last saw one online (scripts/ci-runner-route.sh); ci.yml's own runs only
-          VM_LABELS: ${{ github.workflow == 'CI' && vars.CI_VM_LABELS || '' }}
-          VM_SEEN: ${{ vars.CI_VM_RUNNER_SEEN }}
-          # "true" sends the browser jobs and herdr-core live contract to the VM runners first, while few VM jobs run
-          # (scripts/ci-runner-route.sh); unset keeps the rule above; in ci.yml's own runs only
-          VM_FIRST: ${{ github.workflow == 'CI' && vars.CI_VM_FIRST || '' }}
-          # "<epoch> <online> <idle> [<idle CI-only>]" of the VM runners, written with CI_VM_RUNNER_SEEN: how many can take
-          # CI_VM_FIRST's jobs, and how many of those carry CI_VM_CI_LABELS
-          VM_RUNNERS: ${{ vars.CI_VM_RUNNERS }}
-          # the labels of the VMs no lane uses (ovis-vm-ci instead of ovis-vm): a merge queue run's VM jobs first
-          VM_CI_LABELS: ${{ github.workflow == 'CI' && vars.CI_VM_CI_LABELS || '' }}
-          # the last self-hosted tier before GitHub-hosted (the maintainer PC's own label) for the browser jobs CI_VM_FIRST
-          # cannot place and herdr-core live contract (scripts/ci-runner-route.sh); unset keeps them hosted; ci.yml's own runs only
-          OVERFLOW_LABELS: ${{ github.workflow == 'CI' && vars.CI_OVERFLOW_SELF_HOSTED_LABELS || '' }}
-          LINUX_COMMON_LABELS: ${{ github.workflow == 'CI' && vars.CI_LINUX_COMMON_LABELS || '' }}
-          # GitHub's machines first, up to this many hosted jobs at once, then our runners (scripts/ci-runner-route.sh);
-          # the repository variable CI_HOSTED_LIMIT changes it, 0 turns the rule off; ci.yml's own runs only
-          HOSTED_LIMIT: ${{ github.workflow == 'CI' && (vars.CI_HOSTED_LIMIT || '45') || '' }}
-          # the labels this job itself asked for, unset for the pool's own: with a self-hosted RUNNER_ENVIRONMENT, one of the
-          # pool's runners is up, which the script must know when it cannot count the jobs
-          LIGHT_LABELS: ${{ vars.CI_LIGHT_LABELS }}
-          # the CI-only VMs' labels for Hook kill tests while one is free (scripts/ci-runner-route.sh); unset keeps it
-          # GitHub-hosted; ci.yml's own runs only
-          HOOK_LABELS: ${{ github.workflow == 'CI' && vars.CI_HOOK_VM_LABELS || '' }}
-          # winvm's runner, while it waits for a job (scripts/self-hosted-runner/winvm-runner.sh); in ci.yml's own runs only
-          WINVM_READY: ${{ github.workflow == 'CI' && vars.CI_WINVM_READY || '' }}
-          # "true" opts the Rust PTY host job in to the Rust runners; unset keeps it hosted (scripts/ci-runner-route.sh)
-          RUST_SELF_HOSTED: ${{ vars.CI_RUST_SELF_HOSTED }}
-          # when scripts/self-hosted-runner/rust-heartbeat.sh last saw a Rust runner online (epoch seconds)
-          RUST_SEEN: ${{ vars.CI_RUST_RUNNER_SEEN }}
+          HOSTED_LIMIT: ${{ vars.CI_HOSTED_LIMIT || '48' }}
+          RUNNERS_SEEN: ${{ vars.CI_RUNNERS_SEEN }}
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci-runner-route.sh >> "$GITHUB_OUTPUT"
       # A push to main: the latest main commit in this push's history whose CI push run passed (of the last 100), for Fast checks'
@@ -169,6 +111,13 @@ jobs:
             sleep $((try * 5))
           done
           echo "::warning::The Actions API did not list main's passed CI runs."
+      # Bun for the next step, on a push to main alone (base): GitHub's image has none, and without it the push validates in full
+      - if: steps.ratchet.outputs.base != ''
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: ./.github/actions/setup-ci
+        with:
+          cache: none
       # CI's own run of a push to main whose exact commit a merge queue run of this workflow passed: that run was its CI
       # (the queue makes main that very commit), so the heavy jobs do not run again and CI verdict names the run. Any
       # other run, a workflow that calls ci.yml, or an API that does not answer, validates in full. A release still runs
@@ -251,8 +200,7 @@ jobs:
     name: Native Windows install
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    # winvm when its runner waits for a job, else windows-latest; forks always windows-latest (scripts/ci-runner-route.sh)
-    runs-on: ${{ inputs.hosted_only && 'windows-latest' || fromJSON(needs.changes.outputs.windows) }}
+    runs-on: windows-latest
     # the installer's own run (below) adds a few minutes where a pull request changes it
     timeout-minutes: 20
     env:
@@ -329,14 +277,10 @@ jobs:
     name: Native macOS session identity
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.server != 'false'
-    # mac: fork pull requests stay on macos-15
-    runs-on: ${{ inputs.hosted_only && 'macos-15' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'macos-15' || fromJSON(github.workflow == 'CI' && vars.CI_MAC_LABELS || '"macos-15"') }}
+    runs-on: macos-15
     timeout-minutes: 5
     env:
       HERDR_TEST_MODE: unit
-      # claude-store.test.ts skips two session-identity tests when a Claude config dir is exported; a self-hosted
-      # runner's environment must not turn them off
-      CLAUDE_CONFIG_DIR: ''
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -354,20 +298,18 @@ jobs:
         if: needs.changes.outputs.draft != 'true'
       - run: bun ./scripts/ci-parallel-test.ts --workers 4 ./apps/host/agents/claude/claude-store.test.ts ./apps/host/platform/process-start.test.ts ./apps/host/platform/darwin-process.test.ts ./apps/host/herdr-core/core-lock.test.ts ./apps/host/herdr-host/herdr-discovery.test.ts ./apps/host/remote-entry.test.ts ./apps/host/agents/grok/grok.test.ts ./apps/host/agents/omp/omp-images.test.ts ./scripts/install-herdr-core.test.ts ./scripts/install-herdr-service.test.ts
         if: needs.changes.outputs.draft != 'true'
-      # The Mac runner's job-started.sh (scripts/self-hosted-runner/README.md "Mac runner") under macOS's bash and
+      # A runner's job-started.sh (scripts/self-hosted-runner/README.md "Security model") under macOS's bash and
       # jq: the job it allows, alone. Its refusals may kill and run only isolated, never on this host: in the Linux
       # container of the check "Hook kill tests (container)" (ci.yml's hook-kill-tests job), through procps ps.
       - name: Runner job-started hook allows a job on macOS
         if: needs.changes.outputs.draft != 'true'
         run: bun test ./scripts/self-hosted-runner.test.ts -t 'job-started hook runs a job from this repository'
   rust-pty-host:
-    # Builds the host and runs the same checks on it as on Node. Only the self-hosted runners whose image has the
-    # Rust toolchain carry the label it asks for; scripts/ci-runner-route.sh keeps forks hosted and sends it to
-    # GitHub's image, which has Rust too, when those runners are busy or gone.
+    # Builds the host and runs the same checks on it as on Node.
     name: Rust PTY host
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.server != 'false'
-    runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.rust) }}
+    runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.linux) }}
     timeout-minutes: 10
     env:
       HERDR_TEST_MODE: unit
@@ -430,12 +372,7 @@ jobs:
     name: herdr-core live contract
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.server != 'false'
-    # Never the shared self-hosted pool, where it took a slot of every run. The repository variable CI_HC_LIVE_LABELS (a
-    # self-hosted label list) moves it; without it the route's hc: the fastest machines' labels while their queue is
-    # short, else the VM runners while CI_VM_FIRST is "true" and one is free, else GitHub-hosted
-    # (scripts/ci-runner-route.sh). Fork pull requests stay GitHub-hosted whatever either says
-    # (scripts/light-runner-workflow.test.ts)
-    runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(vars.CI_HC_LIVE_LABELS || needs.changes.outputs.hc || '"ubuntu-24.04"') }}
+    runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.linux) }}
     timeout-minutes: 6
     env:
       HERDR_TEST_MODE: unit
@@ -583,7 +520,7 @@ jobs:
     needs: changes
     # not again for a push to main whose commit a merge queue run passed (Detect changes' covered)
     if: needs.changes.outputs.covered == ''
-    runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.fast) }}
+    runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.linux) }}
     # scripts/release-ci-reuse.ts looks up each part by name (CI_JOBS).
     # release-validate.yml's hosted copy is this job step for step, and may read no other matrix or strategy value.
     # Each part says it passed under its own shard's output (passed_1 for 1/3), and CI verdict needs all three, so a part
@@ -679,15 +616,14 @@ jobs:
     name: Integration tests (${{ matrix.shard }}/${{ strategy.job-total }})
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    # the Linux jobs' runners, or CI_INTEGRATION_SELF_HOSTED_LABELS' while their queue is short; forks always hosted (scripts/ci-runner-route.sh)
-    runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.integration) }}
-    # One job running every file took about 10.5 minutes on the pool's runners, its two herdr sessions about 600 s each:
-    # three jobs, each on its own runner, take a third of the files by their seconds in scripts/ci-test-timings.json
-    # (scripts/ci-tests.ts's INTEGRATION_SHARD). scripts/release-ci-reuse.ts looks each part's job up by name (CI_JOBS)
+    runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.linux) }}
+    # Each part takes its share of the files by their seconds in scripts/ci-test-timings.json (scripts/ci-tests.ts's
+    # INTEGRATION_SHARD); in three parts each ran 430 to 500 s on GitHub's machines and decided how long a run took.
+    # scripts/release-ci-reuse.ts looks each part's job up by name (CI_JOBS)
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5]
     # a wait for a slot counts against it
     timeout-minutes: 50
     env:
@@ -750,7 +686,7 @@ jobs:
     name: Browser regression (ui-regression)
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.browser != 'false'
-    runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.linux) }}
+    runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.linux) }}
     # a wait for a slot counts against it
     timeout-minutes: 50
     env:
@@ -815,11 +751,11 @@ jobs:
     name: Browser regression (other scripts${{ strategy.job-total > 1 && format(' {0}/{1}', matrix.shard, strategy.job-total) || '' }})
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.browser != 'false'
-    runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || contains(fromJSON(needs.changes.outputs.hosted_shards || '[]'), matrix.shard) && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.linux) }}
+    runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.linux) }}
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(contains(needs.changes.outputs.linux, 'ovis-vm') && '[1,2,3,4,5,6]' || contains(needs.changes.outputs.linux, 'ovis-linux') && '[1,2,3,4,5,6,7,8,9]' || contains(needs.changes.outputs.linux, 'self-hosted') && '[1,2,3]' || '[1,2,3,4,5,6,7,8,9]') }}
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     # a wait for a slot counts against it
     timeout-minutes: 50
     env:
@@ -915,8 +851,7 @@ jobs:
     name: Integration and browser
     needs: [changes, integration, browser-main, browser-other]
     if: always()
-    # light: same-repository runs take the self-hosted pool, fork pull requests stay GitHub-hosted (scripts/light-runner-workflow.test.ts)
-    runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(github.ref == 'refs/heads/main' && vars.CI_MAIN_SELF_HOSTED_LABELS || vars.CI_LIGHT_LABELS || vars.CI_SELF_HOSTED_LABELS || '["self-hosted","self-hosted-ovis"]') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Check results
@@ -965,16 +900,14 @@ jobs:
   # job-started.sh's refusals and its one signal, tested on every run: the isolated tests of
   # scripts/self-hosted-runner.test.ts (what it refuses, the signal to a proven worker, the block, its end) in one
   # throwaway container built here from scripts/self-hosted-runner/hook-test.Dockerfile, which is not the runner image. On
-  # GitHub's hosted runner, written literally: no repository variable or route moves it. CI verdict needs it.
+  # GitHub's machines, written literally: no repository variable moves it. CI verdict needs it.
   hook-kill-tests:
     # the check's name, as branch protection and the merge tool match it: never renamed
     name: Hook kill tests (container)
     needs: changes
     # not again for a push to main whose commit a merge queue run passed (Detect changes' covered)
     if: needs.changes.outputs.covered == ''
-    # a CI-only VM, whose launcher gives this job a Docker API of its own (scripts/self-hosted-runner/hook-docker-proxy.ts),
-    # when the route found one free for it; GitHub's hosted runner otherwise, and always for a fork's pull request
-    runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.hook || '"ubuntu-24.04"') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
@@ -993,11 +926,7 @@ jobs:
         run: |
           echo "install started $(date -u +%FT%TZ)"
           bun install --frozen-lockfile --ignore-scripts
-      # On a CI-only VM the launcher names its Docker API, the job directory the API binds, and the image it built
-      # from main (HOOK_DOCKER_HOST, HOOK_JOB_DIR, HOOK_IMAGE): this job builds nothing there and its checkout goes into
-      # that directory. On GitHub's runner it builds the image itself, as before.
       - name: Build the hook test image (not the runner image)
-        if: runner.environment == 'github-hosted'
         run: |
           echo "build started $(date -u +%FT%TZ)"
           DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/hook-docker.XXXXXX")
@@ -1006,32 +935,21 @@ jobs:
       - name: Run the hook kill tests in a confined container, its confinement shown first
         run: |
           echo "run started $(date -u +%FT%TZ)"
-          if [ "$RUNNER_ENVIRONMENT" != github-hosted ]; then
-            # a self-hosted runner without the launcher's Docker API for this job is no place for it
-            if [ -z "${HOOK_DOCKER_HOST:-}" ] || [ -z "${HOOK_JOB_DIR:-}" ] || [ -z "${HOOK_IMAGE:-}" ]; then
-              echo "::error::this self-hosted runner gives no Docker API for the hook kill tests (HOOK_DOCKER_HOST, HOOK_JOB_DIR, HOOK_IMAGE)"; exit 1
-            fi
-            cp -a "$GITHUB_WORKSPACE/." "$HOOK_JOB_DIR/src/"
-            echo "HOOK_OUT=$HOOK_JOB_DIR/out" >> "$GITHUB_ENV"
-            DOCKER_HOST=$HOOK_DOCKER_HOST bash scripts/self-hosted-runner/hook-test-container.sh "$HOOK_IMAGE" "$HOOK_JOB_DIR/src" "$HOOK_JOB_DIR/out"
-          else
-            mkdir "$RUNNER_TEMP/hook-test-out"
-            echo "HOOK_OUT=$RUNNER_TEMP/hook-test-out" >> "$GITHUB_ENV"
-            bash scripts/self-hosted-runner/hook-test-container.sh ovis-hook-test:ci "$GITHUB_WORKSPACE" "$RUNNER_TEMP/hook-test-out"
-          fi
+          mkdir "$RUNNER_TEMP/hook-test-out"
+          bash scripts/self-hosted-runner/hook-test-container.sh ovis-hook-test:ci "$GITHUB_WORKSPACE" "$RUNNER_TEMP/hook-test-out"
           echo "run ended $(date -u +%FT%TZ)"
       # independent of the container script: the files the container itself wrote into the output directory (its
       # command's exit status, and the tests' output) must say the tests ran and passed. A script that returned early
       # leaves no such files, and this step fails.
       - name: Check the container's own result
         run: |
-          out=$HOOK_OUT
+          out=$RUNNER_TEMP/hook-test-out
           status=$(cat "$out/status" 2>/dev/null || echo missing)
           if [ "$status" != 0 ]; then echo "::error::the container's command did not end with status 0 (status: $status)"; exit 1; fi
           counts=$( { grep -E '^ *[0-9]+ (pass|skip|fail|todo)$' "$out/log.txt" || true; } | sed -E 's/^ +//' | LC_ALL=C sort | tr '\n' ';')
-          if [ "$counts" != "0 fail;11 pass;" ]; then echo "::error::the tests' summary is '$counts', not '0 fail;11 pass;'"; exit 1; fi
+          if [ "$counts" != "0 fail;10 pass;" ]; then echo "::error::the tests' summary is '$counts', not '0 fail;10 pass;'"; exit 1; fi
           if grep -q 'kill tests skipped' "$out/log.txt"; then echo "::error::the kill tests were skipped"; exit 1; fi
-          echo "the container's own result: status 0, 0 fail;11 pass;"
+          echo "the container's own result: status 0, 0 fail;10 pass;"
   # The one required check: every job the old required checks covered, and the pull request's current title. It fails on
   # a needed job that failed or was cancelled, and on one skipped unless Detect changes skipped it (Native Windows install
   # when no code changed; Integration and browser decides its own skips).
@@ -1039,7 +957,7 @@ jobs:
     name: CI verdict
     needs: [changes, fast, integration-browser, windows-install, hook-kill-tests]
     if: always()
-    runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(github.ref == 'refs/heads/main' && vars.CI_MAIN_SELF_HOSTED_LABELS || vars.CI_LIGHT_LABELS || vars.CI_SELF_HOSTED_LABELS || '["self-hosted","self-hosted-ovis"]') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read

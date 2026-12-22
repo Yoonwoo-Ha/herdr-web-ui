@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Host launcher: keeps N ephemeral runner containers alive, one job per container.
 #
-# Usage: scripts/self-hosted-runner/run.sh [--repo OWNER/NAME] [--count N] [--labels self-hosted-ovis]
-#          [--reserved N] [--reserved-labels self-hosted-ovis-main] [--env-file FILE] [--build] [--once]
+# Usage: scripts/self-hosted-runner/run.sh [--repo OWNER/NAME] [--count N] [--labels ovis-linux]
+#          [--reserved N] [--reserved-labels LABELS] [--env-file FILE] [--build] [--once]
 #          [--cache-dir DIR [--cache-wait SECONDS] | --no-cache] [--build-cache DIR [--build-cache-mb N] [--build-cache-writer LOGIN]]
 #          [--cpuset-cpus LIST] [--cgroup-parent SLICE] [--work-tmpfs SIZE] [--offer-when-room]
 set -euo pipefail
@@ -12,9 +12,10 @@ IMAGE="herdr-ci-runner:local"
 
 REPO=""
 COUNT=1
-LABELS="self-hosted-ovis"
+# the label ci.yml's route asks for (scripts/ci-runner-route.sh)
+LABELS="ovis-linux"
 RESERVED=0
-RESERVED_LABELS="self-hosted-ovis-main"
+RESERVED_LABELS=""
 ENV_FILE=""
 BUILD=0
 ONCE=0
@@ -66,9 +67,8 @@ while [ $# -gt 0 ]; do
 done
 
 case "$COUNT" in ''|*[!0-9]*|0) echo "--count must be a positive integer" >&2; exit 2 ;; esac
-# The first --reserved slots of --count register with --reserved-labels instead of --labels, so jobs
-# that ask for those labels (ci.yml's pushes to main, CI_MAIN_SELF_HOSTED_LABELS) find a runner that
-# pull request jobs never take. They mount the check slots of every other runner: same check.ts slots.
+# The first --reserved slots of --count register with --reserved-labels, where given, instead of --labels, and
+# skip the --offer-when-room gate. They mount the check slots of every other runner: same check.ts slots.
 # at most four digits: a longer number could wrap around in shell arithmetic and pass as a small one
 case "$RESERVED" in ''|*[!0-9]*|?????*) echo "--reserved must be a whole number up to --count" >&2; exit 2 ;; esac
 if [ "$((10#$RESERVED))" -gt "$((10#$COUNT))" ]; then echo "--reserved must not exceed --count" >&2; exit 2; fi
@@ -1105,7 +1105,7 @@ retiring_note() {
 slot_loop() {
   local slot="$1" name token container_status held problem labels="$LABELS"
   name="${PREFIX}${slot}"
-  if [ "$slot" -le "$((10#$RESERVED))" ]; then labels="$RESERVED_LABELS"; fi
+  if [ "$slot" -le "$((10#$RESERVED))" ]; then labels="${RESERVED_LABELS:-$LABELS}"; fi
   delay=30
   while true; do
     # A container of this slot that an earlier launcher started may still run its job: a new one would

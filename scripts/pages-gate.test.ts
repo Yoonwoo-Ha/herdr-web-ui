@@ -236,25 +236,21 @@ describe("Browser lane script lists", () => {
     expect([...all].sort()).toEqual([...serial].sort());
   });
 
-  it("runs each of browser-other's scripts in exactly one of its parts, for every number of parts its matrix gives", () => {
+  it("runs each of browser-other's scripts in exactly one of its parts, and none of its parts is empty", () => {
     const job = ciJob("browser-other");
     const selected = selectBrowserScripts(serial, env(job, "BROWSER_SCRIPTS"), env(job, "BROWSER_EXCLUDE"));
     const timings = JSON.parse(readFileSync(new URL("./ci-browser-timings.json", import.meta.url), "utf8")) as Record<string, number>;
     const imports = new Map<string, FileImports>();
     const needs = new Map(selected.map((script) => [script, buildNeed(script, undefined, imports)]));
     const need = (script: string) => needs.get(script)!;
-    const sizes = [...env(job, "shard")!.matchAll(/'\[([\d,]*)\]'/g)].map((match) => match[1]!.split(",").map(Number));
-    // the self-hosted PC, the VMs, and GitHub's machines like the Linux runners' common pool
-    expect([...new Set(sizes.map((list) => list.length))].sort((a, b) => a - b)).toEqual([3, 6, 9]);
-    for (const list of sizes) {
-      expect(list).toEqual(list.map((_, index) => index + 1));
-      const parts = list.map((part) => partScripts(selected, timings, `${part}/${list.length}`, need));
-      const times = new Map<string, number>();
-      for (const script of parts.flat()) times.set(script, (times.get(script) ?? 0) + 1);
-      expect(selected.filter((script) => times.get(script) !== 1), `${list.length} parts: in no part or in two`).toEqual([]);
-      expect(parts.flat().length).toBe(selected.length);
-      for (const part of parts) expect(part.length).toBeGreaterThan(0);
-    }
+    const list = JSON.parse(env(job, "shard")!) as number[];
+    expect(list).toEqual(list.map((_, index) => index + 1));
+    const parts = list.map((part) => partScripts(selected, timings, `${part}/${list.length}`, need));
+    const times = new Map<string, number>();
+    for (const script of parts.flat()) times.set(script, (times.get(script) ?? 0) + 1);
+    expect(selected.filter((script) => times.get(script) !== 1), "in no part or in two").toEqual([]);
+    expect(parts.flat().length).toBe(selected.length);
+    for (const part of parts) expect(part.length).toBeGreaterThan(0);
   });
 
   it("runs every herdr-backed lane under a shared check slot that it waits for", () => {

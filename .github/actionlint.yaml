@@ -1,6 +1,0 @@
-# The self-hosted runner labels a workflow names in runs-on (scripts/self-hosted-runner/README.md): actionlint
-# knows GitHub's own labels only.
-self-hosted-runner:
-  labels:
-    - ovis-vm-ci
-    - ovis-linux

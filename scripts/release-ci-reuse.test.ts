@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
-  CI_JOBS, CI_MATRIX_JOB, CI_SHARD_COUNTS, CI_WORKFLOW, type Finding, type Get, jobsFinding, jobsPath, main, matrixJobs, namesProblem,
+  CI_BROWSER_SHARDS, CI_JOBS, CI_MATRIX_JOB, CI_WORKFLOW, type Finding, type Get, jobsFinding, jobsPath, main, matrixJobs, namesProblem,
   chainProblem, comparePath, MAX_CHAIN, observe, outputLines, pullsPath, pushRun, queueCovers, queueRunsPath, type Run, reuse, runProblem, runsPath,
 } from "./release-ci-reuse.ts";
 import { coveringRun } from "./ci-queue-covered.ts";
@@ -18,18 +18,17 @@ const commit = { repository: REPO, sha: SHA };
 const ONE_JOB = "Browser regression (other scripts)";
 const split = (names: string[]): string[] => names.flatMap((name) => {
   switch (name) {
-    case ONE_JOB: return [1, 2, 3].map((part) => `${ONE_JOB.slice(0, -1)} ${part}/3)`);
+    case ONE_JOB: return Array.from({ length: CI_BROWSER_SHARDS }, (_, index) => `${ONE_JOB.slice(0, -1)} ${index + 1}/${CI_BROWSER_SHARDS})`);
     case "Fast checks": return ["Fast checks (1/3)", "Fast checks (2/3)", "Fast checks (3/3)"];
-    case "Integration tests": return ["Integration tests (1/3)", "Integration tests (2/3)", "Integration tests (3/3)"];
+    case "Integration tests": return ["Integration tests (1/5)", "Integration tests (2/5)", "Integration tests (3/5)", "Integration tests (4/5)", "Integration tests (5/5)"];
     default: return [name];
   }
 });
-const SELF_HOSTED = split([
+const NAMES = split([
   "Detect changes", "herdr-core live contract", "Browser regression (ui-regression)", "Native macOS session identity",
   ONE_JOB, "Integration tests", "Native Windows install", "Fast checks", "Rust PTY host", "Integration and browser",
   "Hook kill tests (container)", "CI verdict",
 ]);
-const HOSTED = [...SELF_HOSTED.filter((name) => !name.startsWith("Browser regression (other scripts ")), ...[3, 9, 1, 2, 8, 4, 7, 5, 6].map((shard) => `Browser regression (other scripts ${shard}/9)`)];
 
 type Fields = Record<string, unknown>;
 const listedRun = (over: Fields = {}): Fields => ({
@@ -134,113 +133,109 @@ describe("the run's state", () => {
 
 describe("the run's jobs", () => {
   it("says yes when every job of ci.yml passed, on the self-hosted PC or on GitHub's runners", () => {
-    expect(jobsFinding(passed(SELF_HOSTED), completed, commit)).toEqual(yes);
-    expect(jobsFinding(passed(HOSTED), completed, commit)).toEqual(yes);
-    expect(jobsFinding(passed(SELF_HOSTED, { run_attempt: 2 }), { ...completed, attempt: 2 }, commit)).toEqual(yes);
+    expect(jobsFinding(passed(NAMES), completed, commit)).toEqual(yes);
+    expect(jobsFinding(passed(NAMES, { run_attempt: 2 }), { ...completed, attempt: 2 }, commit)).toEqual(yes);
   });
 
   for (const conclusion of ["skipped", "failure", "cancelled", "timed_out", "neutral", null]) {
     it(`refuses a job that ended ${conclusion}`, () => {
       const failed = conclusion === "failure" || conclusion === "timed_out" ? { failed: true as const } : {};
-      for (const name of SELF_HOSTED) {
-        expect(jobsFinding(withJob(SELF_HOSTED, { [name]: { conclusion } }), completed, commit))
+      for (const name of NAMES) {
+        expect(jobsFinding(withJob(NAMES, { [name]: { conclusion } }), completed, commit))
           .toEqual({ answer: "no", why: `${JSON.stringify(name)} ended ${JSON.stringify(conclusion)} in main's run ${RUN}`, ...failed });
       }
     });
   }
 
   it("refuses a run with a job of ci.yml missing, whichever it is", () => {
-    for (const name of SELF_HOSTED) {
-      const finding = jobsFinding(withJob(SELF_HOSTED, { [name]: null }), completed, commit);
+    for (const name of NAMES) {
+      const finding = jobsFinding(withJob(NAMES, { [name]: null }), completed, commit);
       expect(finding.answer).toBe("no");
       expect(why(finding)).toStartWith(`run ${RUN}: the jobs are not ci.yml's (`);
     }
-    expect(why(jobsFinding(withJob(SELF_HOSTED, { "Fast checks (1/3)": null }), completed, commit))).toBe(`run ${RUN}: the jobs are not ci.yml's (missing "Fast checks (1/3)")`);
+    expect(why(jobsFinding(withJob(NAMES, { "Fast checks (1/3)": null }), completed, commit))).toBe(`run ${RUN}: the jobs are not ci.yml's (missing "Fast checks (1/3)")`);
     expect(why(jobsFinding(jobs([]), completed, commit))).toContain(`missing "Detect changes"`);
   });
 
   it("refuses a job ci.yml does not have, and a job listed twice", () => {
-    expect(why(jobsFinding(passed([...SELF_HOSTED, "Deploy"]), completed, commit))).toBe(`run ${RUN}: the jobs are not ci.yml's (not ci.yml's, or there twice: "Deploy")`);
-    expect(why(jobsFinding(passed([...SELF_HOSTED, "Fast checks (1/3)"]), completed, commit))).toBe(`run ${RUN}: the jobs are not ci.yml's (not ci.yml's, or there twice: "Fast checks (1/3)")`);
-    expect(why(jobsFinding(passed(SELF_HOSTED.map((name) => (name === "Fast checks (1/3)" ? "fast checks" : name))), completed, commit)))
+    expect(why(jobsFinding(passed([...NAMES, "Deploy"]), completed, commit))).toBe(`run ${RUN}: the jobs are not ci.yml's (not ci.yml's, or there twice: "Deploy")`);
+    expect(why(jobsFinding(passed([...NAMES, "Fast checks (1/3)"]), completed, commit))).toBe(`run ${RUN}: the jobs are not ci.yml's (not ci.yml's, or there twice: "Fast checks (1/3)")`);
+    expect(why(jobsFinding(passed(NAMES.map((name) => (name === "Fast checks (1/3)" ? "fast checks" : name))), completed, commit)))
       .toBe(`run ${RUN}: the jobs are not ci.yml's (missing "Fast checks (1/3)"; not ci.yml's, or there twice: "fast checks")`);
     // a job of a called workflow is listed under its caller's name
-    expect(jobsFinding(passed(SELF_HOSTED.map((name) => `validate / ${name}`)), completed, commit).answer).toBe("no");
+    expect(jobsFinding(passed(NAMES.map((name) => `validate / ${name}`)), completed, commit).answer).toBe("no");
   });
 
   it("refuses a job of another run, another attempt or another commit", () => {
     for (const over of [{ run_id: RUN + 1 }, { run_id: String(RUN) }, { run_id: undefined }, { run_attempt: 2 }, { run_attempt: undefined }, { head_sha: "b".repeat(40) }, { head_sha: undefined }]) {
-      expect(jobsFinding(withJob(SELF_HOSTED, { "Fast checks (1/3)": over }), completed, commit))
+      expect(jobsFinding(withJob(NAMES, { "Fast checks (1/3)": over }), completed, commit))
         .toEqual({ answer: "no", why: `job "Fast checks (1/3)" is not of attempt 1 of run ${RUN} for this commit` });
     }
-    expect(jobsFinding(passed(SELF_HOSTED), { ...completed, attempt: 2 }, commit).answer).toBe("no");
+    expect(jobsFinding(passed(NAMES), { ...completed, attempt: 2 }, commit).answer).toBe("no");
   });
 
   it("refuses a list of jobs it cannot read, or one GitHub cut short", () => {
     for (const answer of [null, undefined, [], {}, { jobs: [] }, { total_count: 10 }, { total_count: "0", jobs: [] }, { total_count: 0, jobs: {} }]) {
       expect(jobsFinding(answer, completed, commit)).toEqual({ answer: "no", why: `GitHub's list of the jobs of run ${RUN} is not { total_count, jobs }` });
     }
-    expect(jobsFinding({ total_count: 104, jobs: passed(SELF_HOSTED).jobs }, completed, commit)).toEqual({ answer: "no", why: `GitHub listed ${SELF_HOSTED.length} of the 104 jobs of run ${RUN}` });
-    expect(jobsFinding({ total_count: 9, jobs: passed(SELF_HOSTED).jobs }, completed, commit).answer).toBe("no");
+    expect(jobsFinding({ total_count: 104, jobs: passed(NAMES).jobs }, completed, commit)).toEqual({ answer: "no", why: `GitHub listed ${NAMES.length} of the 104 jobs of run ${RUN}` });
+    expect(jobsFinding({ total_count: 9, jobs: passed(NAMES).jobs }, completed, commit).answer).toBe("no");
     for (const entry of [null, "job", { ...listedJob("Fast checks (1/3)"), name: undefined }, { ...listedJob("Fast checks (1/3)"), status: undefined }, { ...listedJob("Fast checks (1/3)"), conclusion: undefined }, { ...listedJob("Fast checks (1/3)"), conclusion: 0 }]) {
-      expect(jobsFinding(jobs([...passed(SELF_HOSTED).jobs.slice(1), entry]), completed, commit)).toEqual({ answer: "no", why: `a job of run ${RUN} has no name, status or conclusion` });
+      expect(jobsFinding(jobs([...passed(NAMES).jobs.slice(1), entry]), completed, commit)).toEqual({ answer: "no", why: `a job of run ${RUN} has no name, status or conclusion` });
     }
   });
 
   it("refuses a completed run with a job that is not", () => {
-    expect(jobsFinding(withJob(SELF_HOSTED, { "Fast checks (1/3)": { status: "in_progress", conclusion: null } }), completed, commit))
+    expect(jobsFinding(withJob(NAMES, { "Fast checks (1/3)": { status: "in_progress", conclusion: null } }), completed, commit))
       .toEqual({ answer: "no", why: `"Fast checks (1/3)" is "in_progress" although run ${RUN} is completed` });
   });
 
   it("waits for a run still going while no job of it has ended without passing", () => {
     const wait: Finding = { answer: "wait", why: `main's run ${RUN} is in_progress and no job of it has failed` };
     expect(jobsFinding(jobs([]), running, commit)).toEqual(wait);
-    expect(jobsFinding(withJob(SELF_HOSTED, { "Fast checks (1/3)": { status: "in_progress", conclusion: null }, "Integration and browser": null }), running, commit)).toEqual(wait);
-    expect(jobsFinding(withJob(SELF_HOSTED, { "Integration tests (1/3)": { status: "queued", conclusion: null } }), running, commit)).toEqual(wait);
-    expect(jobsFinding(passed(SELF_HOSTED), running, commit)).toEqual(wait);
+    expect(jobsFinding(withJob(NAMES, { "Fast checks (1/3)": { status: "in_progress", conclusion: null }, "Integration and browser": null }), running, commit)).toEqual(wait);
+    expect(jobsFinding(withJob(NAMES, { "Integration tests (1/5)": { status: "queued", conclusion: null } }), running, commit)).toEqual(wait);
+    expect(jobsFinding(passed(NAMES), running, commit)).toEqual(wait);
     expect(jobsFinding(jobs([]), { ...running, status: "queued" }, commit)).toEqual({ answer: "wait", why: `main's run ${RUN} is queued and no job of it has failed` });
   });
 
   it("stops waiting at the first job that ends without passing", () => {
     for (const conclusion of ["failure", "cancelled", "skipped"]) {
-      expect(jobsFinding(withJob(SELF_HOSTED, { "Native macOS session identity": { conclusion }, "Integration tests (1/3)": { status: "in_progress", conclusion: null } }), running, commit))
+      expect(jobsFinding(withJob(NAMES, { "Native macOS session identity": { conclusion }, "Integration tests (1/5)": { status: "in_progress", conclusion: null } }), running, commit))
         .toEqual({ answer: "no", why: `"Native macOS session identity" ended "${conclusion}" in main's run ${RUN}`, ...(conclusion === "failure" ? { failed: true as const } : {}) });
     }
   });
 });
 
 describe("job names", () => {
-  const fixed = SELF_HOSTED.filter((name) => !name.startsWith("Browser regression (other scripts "));
+  const fixed = NAMES.filter((name) => !name.startsWith("Browser regression (other scripts "));
   const shards = (...list: string[]) => [...fixed, ...list.map((shard) => `Browser regression (other scripts${shard})`)];
 
   it("lists the names GitHub gives ci.yml's jobs", () => {
-    expect([...CI_JOBS, ...matrixJobs(3)].sort()).toEqual([...SELF_HOSTED].sort());
-    expect([...CI_JOBS, ...matrixJobs(9)].sort()).toEqual([...HOSTED].sort());
+    expect([...CI_JOBS, ...matrixJobs(CI_BROWSER_SHARDS)].sort()).toEqual([...NAMES].sort());
     expect(matrixJobs(1)).toEqual(["Browser regression (other scripts)"]);
     expect(matrixJobs(3)).toEqual([1, 2, 3].map((shard) => `Browser regression (other scripts ${shard}/3)`));
     expect(matrixJobs(4)).toEqual([1, 2, 3, 4].map((shard) => `Browser regression (other scripts ${shard}/4)`));
     for (const required of ["Fast checks (1/3)", "Integration and browser", "Native Windows install"]) expect(CI_JOBS).toContain(required);
   });
 
-  it("takes every part of three, six or nine", () => {
-    expect(namesProblem(shards(" 1/3", " 2/3", " 3/3"))).toBeNull();
-    expect(namesProblem(shards(" 3/3", " 1/3", " 2/3"))).toBeNull();
-    expect(namesProblem(shards(" 1/6", " 2/6", " 3/6", " 4/6", " 5/6", " 6/6"))).toBeNull();
-    expect(namesProblem(shards(...Array.from({ length: 9 }, (_, index) => ` ${index + 1}/9`)))).toBeNull();
-    expect(namesProblem(shards(" 6/6", " 4/6", " 2/6", " 5/6", " 1/6", " 3/6").reverse())).toBeNull();
+  const parts = (count: number): string[] => Array.from({ length: count }, (_, index) => ` ${index + 1}/${count}`);
+
+  it("takes every part of the browser matrix, in any order", () => {
+    expect(namesProblem(shards(...parts(CI_BROWSER_SHARDS)))).toBeNull();
+    expect(namesProblem(shards(...parts(CI_BROWSER_SHARDS)).reverse())).toBeNull();
   });
 
   it("refuses shards that are incomplete, mixed, doubled or of another size", () => {
-    const neither = `the jobs are not ci.yml's ("Browser regression (other scripts)" is neither all of 1/3 to 3/3 nor all of 1/6 to 6/6 nor all of 1/9 to 9/9)`;
-    expect(namesProblem(shards())).toBe(neither);
-    expect(namesProblem(shards(...Array.from({ length: 8 }, (_, index) => ` ${index + 1}/9`)))).toBe(neither);
-    expect(namesProblem(shards(" 1/6", " 2/6", " 3/6", " 4/6", " 5/6"))).toBe(neither);
-    expect(namesProblem(shards(" 2/6", " 3/6", " 4/6", " 5/6", " 6/6"))).toBe(neither);
-    expect(namesProblem(shards(" 1/3", " 2/3"))).toBe(neither);
-    expect(namesProblem(shards(" 1/3", " 2/3", " 3/3", " 1/6", " 2/6", " 3/6", " 4/6", " 5/6", " 6/6"))).toBe(neither);
-    expect(namesProblem(shards(" 3/3", " 1/6"))).toBe(neither);
-    for (const list of [[""], [" 1/4", " 2/4", " 3/4", " 4/4"], ["", " 1/3", " 2/3", " 3/3"], [" 1/3", " 2/3", " 3/3", " 3/3"], [" 1/4", " 2/4", " 3/4", " 4/4", " 4/4"], ["", ""], [" 1/2", " 2/2"], [" 1/4", " 2/4", " 3/4", " 4/4", " 5/4"], [" 1/5", " 2/5", " 3/5", " 4/5", " 5/5"], [" 0/4", " 1/4", " 2/4", " 3/4"], [" 1/1"], ["  1/4", " 2/4", " 3/4", " 4/4"]]) {
-      expect(namesProblem(shards(...list))).toStartWith("the jobs are not ci.yml's (not ci.yml's, or there twice: ");
+    const all = parts(CI_BROWSER_SHARDS);
+    const name = (shard: string): string => JSON.stringify(`Browser regression (other scripts${shard})`);
+    expect(namesProblem(shards())).toBe(`the jobs are not ci.yml's (missing ${all.map(name).join(", ")})`);
+    expect(namesProblem(shards(...all.slice(1)))).toBe(`the jobs are not ci.yml's (missing ${name(all[0]!)})`);
+    expect(namesProblem(shards(...all, all[0]!))).toBe(`the jobs are not ci.yml's (not ci.yml's, or there twice: ${name(all[0]!)})`);
+    expect(namesProblem(shards(...all, ""))).toBe(`the jobs are not ci.yml's (not ci.yml's, or there twice: ${name("")})`);
+    for (const count of [CI_BROWSER_SHARDS - 1, CI_BROWSER_SHARDS + 1]) {
+      expect(namesProblem(shards(...parts(count)))).toStartWith(`the jobs are not ci.yml's (missing ${name(all[0]!)}`);
+      expect(namesProblem(shards(...all, ...parts(count)))).toStartWith("the jobs are not ci.yml's (not ci.yml's, or there twice: ");
     }
   });
 });
@@ -269,11 +264,11 @@ function github(answers: { runs: unknown[]; jobs?: unknown[] }) {
 
 const WAIT = 2_400_000;
 const going = runs(listedRun({ status: "in_progress", conclusion: null }));
-const some = withJob(SELF_HOSTED, { "Integration tests (1/3)": { status: "in_progress", conclusion: null }, "Integration and browser": null });
+const some = withJob(NAMES, { "Integration tests (1/5)": { status: "in_progress", conclusion: null }, "Integration and browser": null });
 
 describe("waiting for main's run", () => {
   it("takes a run that is already green without waiting", async () => {
-    const api = github({ runs: [runs(listedRun())], jobs: [passed(SELF_HOSTED)] });
+    const api = github({ runs: [runs(listedRun())], jobs: [passed(NAMES)] });
     const time = clock();
     expect(await reuse(commit, api.read, WAIT, time)).toEqual({ green: true, run: RUN, why: `main's CI run ${RUN} passed this commit` });
     expect(api.calls).toEqual([runsPath(commit), jobsPath(commit, RUN)]);
@@ -281,7 +276,7 @@ describe("waiting for main's run", () => {
   });
 
   it("waits for a run still going and takes it once it passed", async () => {
-    const api = github({ runs: [runs(listedRun({ status: "queued", conclusion: null })), going, going, runs(listedRun())], jobs: [jobs([]), some, passed(SELF_HOSTED)] });
+    const api = github({ runs: [runs(listedRun({ status: "queued", conclusion: null })), going, going, runs(listedRun())], jobs: [jobs([]), some, passed(NAMES)] });
     const time = clock();
     expect(await reuse(commit, api.read, WAIT, time)).toEqual({ green: true, run: RUN, why: `main's CI run ${RUN} passed this commit` });
     expect(time.slept).toEqual([20_000, 20_000, 20_000]);
@@ -289,7 +284,7 @@ describe("waiting for main's run", () => {
   });
 
   it("runs CI as soon as a job of the run it waits for fails", async () => {
-    const failed = withJob(SELF_HOSTED, { "Browser regression (ui-regression)": { conclusion: "failure" }, "Integration and browser": null });
+    const failed = withJob(NAMES, { "Browser regression (ui-regression)": { conclusion: "failure" }, "Integration and browser": null });
     const api = github({ runs: [going], jobs: [some, some, failed] });
     const time = clock();
     expect(await reuse(commit, api.read, WAIT, time)).toEqual({ green: false, run: null, why: `"Browser regression (ui-regression)" ended "failure" in main's run ${RUN}`, failed: true });
@@ -318,7 +313,7 @@ describe("waiting for main's run", () => {
   });
 
   it("takes a run that passes at the last look", async () => {
-    const api = github({ runs: [going, going, going, runs(listedRun())], jobs: [some, some, some, passed(SELF_HOSTED)] });
+    const api = github({ runs: [going, going, going, runs(listedRun())], jobs: [some, some, some, passed(NAMES)] });
     expect((await reuse(commit, api.read, 50_000, clock())).green).toBe(true);
   });
 
@@ -326,7 +321,7 @@ describe("waiting for main's run", () => {
     const time = clock();
     expect(await reuse(commit, github({ runs: [going], jobs: [some] }).read, 0, time)).toEqual({ green: false, run: null, why: `main's run ${RUN} is in_progress and no job of it has failed, 0 s after this check began` });
     expect(time.slept).toEqual([]);
-    expect((await reuse(commit, github({ runs: [runs(listedRun())], jobs: [passed(SELF_HOSTED)] }).read, 0, clock())).green).toBe(true);
+    expect((await reuse(commit, github({ runs: [runs(listedRun())], jobs: [passed(NAMES)] }).read, 0, clock())).green).toBe(true);
   });
 
   it("does not wait for a run behind another run of main, for none, or for one it may not take", async () => {
@@ -336,7 +331,7 @@ describe("waiting for main's run", () => {
       [runs(listedRun({ status: "in_progress", conclusion: null, run_attempt: 3 })), `main's run ${RUN} is on attempt 3, and only a first or second attempt counts`],
       [runs(listedRun({ status: "in_progress", conclusion: null, event: "workflow_dispatch" })), `run ${RUN}: event is "workflow_dispatch", not push`],
     ] as const) {
-      const api = github({ runs: [answer], jobs: [passed(SELF_HOSTED)] });
+      const api = github({ runs: [answer], jobs: [passed(NAMES)] });
       const time = clock();
       expect(await reuse(commit, api.read, WAIT, time)).toEqual({ green: false, run: null, why: reason });
       expect(api.calls).toEqual([runsPath(commit)]);
@@ -347,12 +342,12 @@ describe("waiting for main's run", () => {
   it("asks again after GitHub fails once or twice", async () => {
     const down = new Error("GitHub answered 502");
     const time = clock();
-    expect((await reuse(commit, github({ runs: [down, runs(listedRun())], jobs: [passed(SELF_HOSTED)] }).read, WAIT, time)).green).toBe(true);
+    expect((await reuse(commit, github({ runs: [down, runs(listedRun())], jobs: [passed(NAMES)] }).read, WAIT, time)).green).toBe(true);
     expect(time.slept).toEqual([5_000]);
     expect(time.logged).toEqual(["GitHub could not be read (GitHub answered 502); asking again"]);
 
     const twice = clock();
-    expect((await reuse(commit, github({ runs: [runs(listedRun())], jobs: [down, down, passed(SELF_HOSTED)] }).read, WAIT, twice)).green).toBe(true);
+    expect((await reuse(commit, github({ runs: [runs(listedRun())], jobs: [down, down, passed(NAMES)] }).read, WAIT, twice)).green).toBe(true);
     expect(twice.slept).toEqual([5_000, 5_000]);
   });
 
@@ -368,7 +363,7 @@ describe("waiting for main's run", () => {
 
   it("counts only failures in a row", async () => {
     const down = new Error("GitHub answered 503");
-    const api = github({ runs: [down, going, down, going, down, going, down, runs(listedRun())], jobs: [some, some, some, passed(SELF_HOSTED)] });
+    const api = github({ runs: [down, going, down, going, down, going, down, runs(listedRun())], jobs: [some, some, some, passed(NAMES)] });
     const time = clock();
     expect((await reuse(commit, api.read, WAIT, time)).green).toBe(true);
     expect(time.slept).toEqual([5_000, 20_000, 5_000, 20_000, 5_000, 20_000, 5_000]);
@@ -407,7 +402,7 @@ const API = "https://api.github.com";
 const RUNS_URL = `${API}${runsPath(commit)}`;
 const JOBS_URL = `${API}${jobsPath(commit, RUN)}`;
 const ok = (body: unknown): [number, string] => [200, JSON.stringify(body)];
-const green = { [RUNS_URL]: [ok(runs(listedRun()))], [JOBS_URL]: [ok(passed(SELF_HOSTED))] };
+const green = { [RUNS_URL]: [ok(runs(listedRun()))], [JOBS_URL]: [ok(passed(NAMES))] };
 const ENV = { GITHUB_REPOSITORY: REPO, GITHUB_SHA: SHA, GH_TOKEN: "t0ken", REVALIDATE: "false", RELEASE_CI_WAIT_SECONDS: "2400" };
 
 describe("the reuse job's environment", () => {
@@ -422,7 +417,7 @@ describe("the reuse job's environment", () => {
   });
 
   it("reads the API the runner names, and without a token when it has none", async () => {
-    const api = http({ [`http://ghe.test/api/v3${runsPath(commit)}`]: [ok(runs(listedRun()))], [`http://ghe.test/api/v3${jobsPath(commit, RUN)}`]: [ok(passed(HOSTED))] });
+    const api = http({ [`http://ghe.test/api/v3${runsPath(commit)}`]: [ok(runs(listedRun()))], [`http://ghe.test/api/v3${jobsPath(commit, RUN)}`]: [ok(passed(NAMES))] });
     expect((await main({ ...ENV, GITHUB_API_URL: "http://ghe.test/api/v3", GH_TOKEN: "" }, { ...clock(), get: api.get })).green).toBe(true);
     expect(api.requests[0]!.headers.authorization).toBeUndefined();
   });
@@ -454,7 +449,7 @@ describe("the reuse job's environment", () => {
       expect(await main(ENV, { ...clock(), get: api.get })).toEqual({ green: false, run: null, why: `GitHub could not be read (${reason}), 3 times in a row` });
       expect(api.requests).toHaveLength(3);
     }
-    const api = http({ [RUNS_URL]: [[502, ""], ok(runs(listedRun()))], [JOBS_URL]: [[200, "{"], ok(passed(SELF_HOSTED))] });
+    const api = http({ [RUNS_URL]: [[502, ""], ok(runs(listedRun()))], [JOBS_URL]: [[200, "{"], ok(passed(NAMES))] });
     expect((await main(ENV, { ...clock(), get: api.get })).green).toBe(true);
   });
 
@@ -552,7 +547,7 @@ describe("the script as the reuse job runs it", () => {
       await server?.stop(true);
     }
   }
-  const answers = (url: URL): Response => Response.json(url.pathname.endsWith("/jobs") ? passed(SELF_HOSTED) : runs(listedRun()));
+  const answers = (url: URL): Response => Response.json(url.pathname.endsWith("/jobs") ? passed(NAMES) : runs(listedRun()));
 
   it("prints the yes and its run for $GITHUB_OUTPUT, and nothing else on stdout", async () => {
     const result = await run({}, answers);
@@ -564,7 +559,7 @@ describe("the script as the reuse job runs it", () => {
   }, 30_000);
 
   it("prints a no, warns that main's run failed and exits 0", async () => {
-    const result = await run({}, (url) => Response.json(url.pathname.endsWith("/jobs") ? passed(SELF_HOSTED) : runs(listedRun({ conclusion: "failure" }))));
+    const result = await run({}, (url) => Response.json(url.pathname.endsWith("/jobs") ? passed(NAMES) : runs(listedRun({ conclusion: "failure" }))));
     expect(result.stdout).toBe("green=false\nrun=\n");
     expect(result.code).toBe(0);
     expect(result.stderr).toBe(`::warning title=Release validation::Running CI in this run: main's run ${RUN} ended "failure".\n`);
@@ -616,8 +611,8 @@ describe("the script as the reuse job runs it", () => {
   it("keeps a name GitHub sent on the one line of its message, where a line of its own could be a workflow command", async () => {
     const forged = "\n::error title=Release validation::forged\r\n::set-output name=green::true";
     const shown = String.raw`\n::error title=Release validation::forged\r\n::set-output name=green::true`;
-    const branch = await run({}, (url) => Response.json(url.pathname.endsWith("/jobs") ? passed(SELF_HOSTED) : runs(listedRun({ head_branch: `main${forged}` }))));
-    const named = await run({}, (url) => Response.json(url.pathname.endsWith("/jobs") ? withJob(SELF_HOSTED, { "Fast checks (1/3)": { name: `Fast checks${forged}`, conclusion: "failure" } }) : runs(listedRun())));
+    const branch = await run({}, (url) => Response.json(url.pathname.endsWith("/jobs") ? passed(NAMES) : runs(listedRun({ head_branch: `main${forged}` }))));
+    const named = await run({}, (url) => Response.json(url.pathname.endsWith("/jobs") ? withJob(NAMES, { "Fast checks (1/3)": { name: `Fast checks${forged}`, conclusion: "failure" } }) : runs(listedRun())));
     for (const [result, level, message] of [
       [branch, "notice", `Running CI in this run: run ${RUN}: head_branch is "main${shown}", not main.`],
       [named, "warning", `Running CI in this run: "Fast checks${shown}" ended "failure" in main's run ${RUN}.`],
@@ -651,7 +646,7 @@ describe("runs of ovis-sh/ovis", () => {
   const all = (names: string[], changed: Record<string, string> = {}): Array<[string, string]> => names.map((name) => [name, changed[name] ?? "success"]);
 
   it("takes a first-attempt green run with the current job names", () => {
-    expect(real(RUN, SHA, "completed", "success", 1, all(SELF_HOSTED))).toEqual(yes);
+    expect(real(RUN, SHA, "completed", "success", 1, all(NAMES))).toEqual(yes);
   });
 
   it("takes a second-attempt green run with the current job names in a different order", () => {
@@ -680,7 +675,7 @@ describe("ci.yml", () => {
   interface CiStep { id?: string; name?: string; if?: string; run?: string; env?: Record<string, string> }
   interface CiJob { name?: string; if?: string; uses?: string; outputs?: Record<string, string>; strategy?: { matrix?: Record<string, Value> }; steps?: CiStep[] }
   const ci = Bun.YAML.parse(readFileSync(join(root, CI_WORKFLOW), "utf8")) as { on: Record<string, unknown>; jobs: Record<string, CiJob> };
-  const UPDATE = "Update CI_JOBS, CI_MATRIX_JOB or CI_SHARD_COUNTS in scripts/release-ci-reuse.ts to ci.yml's jobs, so a Release run can still take main's CI run";
+  const UPDATE = "Update CI_JOBS, CI_MATRIX_JOB or CI_BROWSER_SHARDS in scripts/release-ci-reuse.ts to ci.yml's jobs, so a Release run can still take main's CI run";
 
   it("runs on a push to main", () => {
     expect((ci.on["push"] as { branches?: string[] }).branches).toEqual(["main"]);
@@ -689,7 +684,7 @@ describe("ci.yml", () => {
   it("has exactly the jobs the check requires, under the names its runs list", () => {
     const names = Object.entries(ci.jobs).flatMap(([id, job]) => {
       const matrix = job.strategy?.matrix;
-      // The route-dependent browser matrix is checked separately below.
+      // the browser matrix is checked separately below
       if (matrix === undefined || id === "browser-other") return [job.name ?? id];
       const parts = matrix["shard"];
       if (!Array.isArray(parts)) throw new Error(`Unrecognized CI matrix for ${id}`);
@@ -700,19 +695,10 @@ describe("ci.yml", () => {
     expect(names.sort(), UPDATE).toEqual([...CI_JOBS, CI_MATRIX_JOB].sort());
   });
 
-  it("splits the browser matrix into three, six or nine parts", () => {
+  it("splits the browser matrix into as many parts as the check requires", () => {
     const browser = ci.jobs["browser-other"];
     expect(browser?.name, UPDATE).toBe(CI_MATRIX_JOB);
-    const shard = browser?.strategy?.matrix?.["shard"];
-    if (typeof shard !== "string") throw new Error(UPDATE);
-    const lists = [...shard.matchAll(/'(\[[\d,\s]*\])'/g)].map((match) => JSON.parse(match[1]!) as number[]);
-    for (const list of lists) expect(list).toEqual(Array.from({ length: list.length }, (_, index) => index + 1));
-    const byCount = (a: number, b: number) => a - b;
-    expect([...new Set(lists.map((list) => list.length))].sort(byCount), UPDATE).toEqual([...CI_SHARD_COUNTS].sort(byCount));
-    expect(shard.replace(/'\[[\d,\s]*\]'/g, "'[]'")).toBe("${{ fromJSON(contains(needs.changes.outputs.linux, 'ovis-vm') && '[]' || contains(needs.changes.outputs.linux, 'ovis-linux') && '[]' || contains(needs.changes.outputs.linux, 'self-hosted') && '[]' || '[]') }}");
-    // each label's count, in the expression's order: the VMs six, the Linux runners' common pool nine, the
-    // self-hosted PC three, GitHub's machines nine
-    expect(lists.map((list) => list.length)).toEqual([6, 9, 3, 9]);
+    expect(browser?.strategy?.matrix?.["shard"], UPDATE).toEqual(Array.from({ length: CI_BROWSER_SHARDS }, (_, index) => index + 1));
   });
 
   it("calls no other workflow, whose jobs a run would list under another name", () => {
@@ -730,17 +716,10 @@ describe("ci.yml", () => {
   });
 
   const HOSTED_ONLY_READS = [
-    "${{ inputs.hosted_only && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.fast) }}",
-    "${{ inputs.hosted_only && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.linux) }}",
-    "${{ inputs.hosted_only && 'ubuntu-24.04' || contains(fromJSON(needs.changes.outputs.hosted_shards || '[]'), matrix.shard) && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.linux) }}",
-    "${{ inputs.hosted_only && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.integration) }}",
-    "${{ inputs.hosted_only && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.rust) }}",
-    "${{ inputs.hosted_only && 'windows-latest' || fromJSON(needs.changes.outputs.windows) }}",
     "${{ inputs.hosted_only && 'none' || 'save' }}",
     "${{ inputs.hosted_only && 'none' || 'restore' }}",
     "needs.changes.outputs.draft != 'true' && !inputs.hosted_only",
     "needs.changes.outputs.draft != 'true' && runner.environment != 'self-hosted' && !inputs.hosted_only",
-    "${{ inputs.hosted_only }}",
   ];
 
   it("passes hosted_only: true in a Release run's call, which moves runners and caches only", () => {
@@ -766,23 +745,18 @@ describe("ci.yml", () => {
     expect(reading, "A step that runs for some events only makes main's push run check something else than the Release run's own ci.yml: decide in Detect changes instead, as code and draft are").toEqual([]);
   });
 
-  const LIGHT = "${{ inputs.hosted_only && 'ubuntu-24.04' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(github.ref == 'refs/heads/main' && vars.CI_MAIN_SELF_HOSTED_LABELS || vars.CI_LIGHT_LABELS || vars.CI_SELF_HOSTED_LABELS || '[\"self-hosted\",\"self-hosted-ovis\"]') }}";
+  // the Linux jobs' runners: the event only keeps a fork's pull request on GitHub's machines (scripts/light-runner-workflow.test.ts)
+  const guarded = (labels: string) => `\${{ inputs.hosted_only && 'ubuntu-24.04' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(${labels}) }}`;
   const EVENT_READS: Record<string, string> = {
     "concurrency.group": "validation-${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && '-manual' || '' }}",
     "concurrency.cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
-    "jobs.changes.runs-on": LIGHT,
-    // GitHub-hosted unless CI_HC_LIVE_LABELS or the route's hc moves it; the event only keeps a fork's pull request hosted
-    "jobs.herdr-core-live.runs-on": "${{ inputs.hosted_only && 'ubuntu-24.04' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(vars.CI_HC_LIVE_LABELS || needs.changes.outputs.hc || '\"ubuntu-24.04\"') }}",
-    // GitHub-hosted unless CI_HOOK_VM_LABELS and the route's hook move it; the event only keeps a fork's pull request hosted
-    "jobs.hook-kill-tests.runs-on": "${{ inputs.hosted_only && 'ubuntu-24.04' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.hook || '\"ubuntu-24.04\"') }}",
-    "jobs.integration-browser.runs-on": LIGHT,
-    "jobs.verdict.runs-on": LIGHT,
-    // the pull request CI verdict checks the title of: none for a push to main and for a Release run alike
-    "jobs.changes.steps.pull.env.NUMBER": "${{ github.event.pull_request.number }}",
-    "jobs.macos-session.runs-on": "${{ inputs.hosted_only && 'macos-15' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'macos-15' || fromJSON(github.workflow == 'CI' && vars.CI_MAC_LABELS || '\"macos-15\"') }}",
+    ...Object.fromEntries(["rust-pty-host", "herdr-core-live", "fast", "integration", "browser-main", "browser-other"].map((id) => [`jobs.${id}.runs-on`, guarded("needs.changes.outputs.linux")])),
+    // which machines, never which checks: whatever the route says, the same jobs and parts run
     "jobs.changes.steps.route.env.EVENT_NAME": "${{ github.event_name }}",
     "jobs.changes.steps.route.env.HEAD_REPO": "${{ github.event.pull_request.head.repo.full_name }}",
-    "jobs.changes.steps.route.env.REQUESTED_LABELS": "${{ inputs.self_hosted_labels }}",
+    "jobs.changes.steps.route.env.HOSTED_ONLY": "${{ inputs.hosted_only }}",
+    // the pull request CI verdict checks the title of: none for a push to main and for a Release run alike
+    "jobs.changes.steps.pull.env.NUMBER": "${{ github.event.pull_request.number }}",
     "jobs.changes.steps.filter.env.EVENT_NAME": "${{ github.event_name }}",
     "jobs.changes.steps.filter.env.PR_DRAFT": "${{ github.event.pull_request.draft }}",
     "jobs.changes.steps.filter.env.BASE_SHA": "${{ github.event.pull_request.base.sha }}",
@@ -794,22 +768,6 @@ describe("ci.yml", () => {
     // the last main commit whose CI passed, for a push to main only: a Release run's caller is no push, so it finds none
     "jobs.changes.steps.ratchet.env.EVENT_NAME": "${{ github.event_name }}",
   };
-
-  it("never runs a Release run's own jobs on the self-hosted Mac: CI_MAC_LABELS is read only in ci.yml's own runs and in pull requests", () => {
-    const dir = join(root, ".github/workflows");
-    const reads = readdirSync(dir).filter((name) => name.endsWith(".yml"))
-      .flatMap((name) => readFileSync(join(dir, name), "utf8").split("\n").filter((line) => line.includes("CI_MAC_LABELS") && !line.trimStart().startsWith("#")).map((line) => `${name}: ${line.trim()}`));
-    const pullRequestOnly = "runs-on: ${{ fromJSON(matrix.os == 'macos-15' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.CI_MAC_LABELS || toJSON(matrix.os)) }}";
-    expect([...reads].sort()).toEqual([
-      `ci.yml: runs-on: ${String((ci.jobs["macos-session"] as CiJob & { "runs-on"?: string })["runs-on"])}`,
-      `pty-sidecar.yml: ${pullRequestOnly}`,
-      `remote-bundles-platforms.yml: ${pullRequestOnly}`,
-      `remote-bundles.yml: ${pullRequestOnly}`,
-    ]);
-    const ciRead = reads.find((read) => read.startsWith("ci.yml: "))!;
-    expect(ciRead).toContain("inputs.hosted_only && 'macos-15' || ");
-    expect(ciRead).toContain("fromJSON(github.workflow == 'CI' && vars.CI_MAC_LABELS || '\"macos-15\"')");
-  });
 
   it("reads the event and the run's inputs only where a push run may differ from Release's own", () => {
     const EVENT = /\bgithub\.event\w*|\bgithub\s*\[|\(\s*github\s*\)|\binputs\b/;
@@ -827,7 +785,7 @@ describe("ci.yml", () => {
     for (const [key, value] of Object.entries(ci)) if (key !== "on") scan(value, [key]);
     expect(found, "ci.yml reads the event or the run's inputs somewhere new, or no longer where it did. Main's push run and the Release run's own ci.yml differ exactly there: list the place in EVENT_READS with why a Release run may still take main's run, or decide in Detect changes instead, as code and draft are").toEqual(EVENT_READS);
     for (const [key, value, read] of [
-      ["if", "github.event_name == 'push'", true], ["if", "needs.changes.outputs.draft != 'true'", false], ["if", "inputs.self_hosted_labels != ''", true],
+      ["if", "github.event_name == 'push'", true], ["if", "needs.changes.outputs.draft != 'true'", false], ["if", "inputs.other != ''", true],
       ["run", "echo \"${{ github.event.before }}\"", true], ["run", "# where github.event_name is the caller's event\necho inputs.x", false],
       ["env", "${{ github.event_path }}", true], ["env", "${{ github['event_name'] }}", true], ["env", "${{ toJSON(github) }}", true], ["env", "${{ github.sha }}-${{ github.run_id }}", false],
       ["if", "toJSON(inputs.hosted_only) == 'false'", true],
@@ -1084,7 +1042,7 @@ describe("the merge queue run that stands for main's push run (queueCovers)", ()
   const queueBranch = `gh-readonly-queue/main/pr-6000-${BASE}`;
   const queueRun = (over: Fields = {}) => listedRun({ id: QUEUE, event: "merge_group", head_branch: queueBranch, ...over });
   const queueJobs = (changed: Record<string, Fields | null> = {}) =>
-    withJob(SELF_HOSTED, Object.fromEntries(SELF_HOSTED.map((name) => [name, changed[name] === null ? null : { run_id: QUEUE, ...(changed[name] ?? {}) }])));
+    withJob(NAMES, Object.fromEntries(NAMES.map((name) => [name, changed[name] === null ? null : { run_id: QUEUE, ...(changed[name] ?? {}) }])));
   const pull = (sha: string, number: number, over: Fields = {}) => ({
     number, merged_at: "2026-12-10T20:03:18Z", merge_commit_sha: sha, head: { repo: { full_name: REPO } }, base: { ref: "main", repo: { full_name: REPO } }, ...over,
   });
@@ -1160,7 +1118,7 @@ describe("the merge queue run that stands for main's push run (queueCovers)", ()
       const at = { repository: REPO, sha };
       return {
         [queueRunsPath(at)]: runs(listedRun({ id, event: "merge_group", head_sha: sha, head_branch: `gh-readonly-queue/main/pr-${number}-${parent}` })),
-        [jobsPath(at, id)]: withJob(SELF_HOSTED, Object.fromEntries(SELF_HOSTED.map((name) => [name, changed[name] === null ? null : { run_id: id, head_sha: sha, ...(changed[name] ?? {}) }]))),
+        [jobsPath(at, id)]: withJob(NAMES, Object.fromEntries(NAMES.map((name) => [name, changed[name] === null ? null : { run_id: id, head_sha: sha, ...(changed[name] ?? {}) }]))),
         [comparePath(at, parent, sha)]: { status: "ahead", total_commits: 1, commits: [{ sha }] },
         [pullsPath(at, sha)]: [pull(sha, number)],
       };
@@ -1182,8 +1140,8 @@ describe("the merge queue run that stands for main's push run (queueCovers)", ()
       const m2 = { repository: REPO, sha: M2 };
       for (const over of [
         { [queueRunsPath(m2)]: runs() },
-        { [jobsPath(m2, QUEUE + 2)]: withJob(SELF_HOSTED, Object.fromEntries(SELF_HOSTED.map((name) => [name, { run_id: QUEUE + 2, head_sha: M2, ...(name === "Fast checks (1/3)" ? { conclusion: "skipped" } : {}) }]))) },
-        { [jobsPath(m2, QUEUE + 2)]: withJob(SELF_HOSTED, Object.fromEntries(SELF_HOSTED.map((name) => [name, { run_id: QUEUE + 2, head_sha: M2, ...(name === "Integration tests (2/3)" ? { conclusion: "failure" } : {}) }]))) },
+        { [jobsPath(m2, QUEUE + 2)]: withJob(NAMES, Object.fromEntries(NAMES.map((name) => [name, { run_id: QUEUE + 2, head_sha: M2, ...(name === "Fast checks (1/3)" ? { conclusion: "skipped" } : {}) }]))) },
+        { [jobsPath(m2, QUEUE + 2)]: withJob(NAMES, Object.fromEntries(NAMES.map((name) => [name, { run_id: QUEUE + 2, head_sha: M2, ...(name === "Integration tests (2/5)" ? { conclusion: "failure" } : {}) }]))) },
         { [pullsPath(m2, M2)]: [pull(M2, 5999, { head: { repo: { full_name: "someone/ovis" } } })] },
       ]) expect(await problem(over)).toContain(`main's commit ${M2} has no passed merge queue run of its own`);
     });
@@ -1222,7 +1180,7 @@ describe("the merge queue run that stands for main's push run (queueCovers)", ()
 
   it("is never what a release takes: a push run whose heavy jobs a queue run covered is a no to it", async () => {
     const kept = ["Detect changes", "Integration and browser", "CI verdict"];
-    const coveredPush = withJob(SELF_HOSTED, Object.fromEntries(SELF_HOSTED.filter((name) => !kept.includes(name)).map((name) => [name, { conclusion: "skipped" }])));
+    const coveredPush = withJob(NAMES, Object.fromEntries(NAMES.filter((name) => !kept.includes(name)).map((name) => [name, { conclusion: "skipped" }])));
     const api = github({ ...answers(), [runsPath(commit)]: runs(listedRun()), [jobsPath(commit, RUN)]: coveredPush });
     expect((await observe(commit, api.read)).answer).toBe("no");
     expect(api.calls).not.toContain(queueRunsPath(commit));

@@ -895,9 +895,8 @@ const isPart = (job: SoakJob): boolean => job.name.startsWith("Soak (");
 
 /**
  * Soak runs of main (dispatched, on main) that ran tests in some attempt, each once, with the outcome of the latest
- * attempt that ran them: failure when one of its soak jobs failed, cancelled when none failed but one was cancelled (for
- * a merge queue job, scripts/soak-dispatch.ts). An attempt whose soak jobs all were skipped or never started (refused,
- * or its admission failed) ran nothing, and a run with no other is no run.
+ * attempt that ran them: failure when one of its soak jobs failed, cancelled when none failed but one was cancelled. An
+ * attempt whose soak jobs all were skipped or never started ran nothing, and a run with no other is no run.
  */
 export function ranTests(runs: readonly { readonly id: number; readonly created_at: string; readonly run_attempt?: number; readonly conclusion?: string | null; readonly attempts?: ReadonlyMap<number, string | null> }[], jobs: ReadonlyMap<number, readonly SoakJob[]>): { created_at: string; conclusion: string }[] {
   return runs.flatMap((run) => {

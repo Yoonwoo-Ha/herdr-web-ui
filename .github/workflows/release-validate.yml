@@ -25,8 +25,7 @@ permissions:
 jobs:
   reuse:
     name: Main's CI for this commit
-    # GitHub-hosted whatever the runner variables say: it may wait for main's run, which needs the
-    # self-hosted runners itself, and scripts/ci-runner-route.sh would count a job waiting there as busy
+    # GitHub-hosted whatever ci.yml's route says: it may wait for main's run, which would need the same runners
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     continue-on-error: true
