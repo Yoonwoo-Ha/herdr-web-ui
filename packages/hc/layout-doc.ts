@@ -1,6 +1,8 @@
-import type { PaneLayoutRect, PaneLayoutSplit } from "../protocol/runtime-api.ts";
+import { clampRatio, LAYOUT_AREA, type LayoutNode, leaves, neighbour, type PaneDirection, place, type Placed, prune, resizeLeaf, setRatio, type SplitDirection, splitNode, swapLeaves } from "../protocol/layout-tree.ts";
 import { isRecord } from "./record.ts";
 import { AdapterError } from "./errors.ts";
+
+export { clampRatio, LAYOUT_AREA, type LayoutNode, leaves, neighbour, type PaneDirection, place, type Placed, resizeLeaf, setRatio, type SplitDirection, swapLeaves };
 
 /**
  * Which tab a terminal is in stays in its `herdr.space` and `herdr.tab` labels, so a Herdr app
@@ -13,10 +15,7 @@ import { AdapterError } from "./errors.ts";
 
 export const OVIS_LAYOUT_DOC = "ovis-layout";
 export const OVIS_LAYOUT_SCHEMA = 1;
-export const LAYOUT_AREA: PaneLayoutRect = Object.freeze({ x: 0, y: 0, width: 1000, height: 1000 });
 
-export type SplitDirection = "right" | "down";
-export type LayoutNode = { leaf: string } | { split: SplitDirection; ratio: number; first: LayoutNode; second: LayoutNode };
 /**
  * `passthrough`: the tab's panes whose right press goes to the program that asked for the mouse instead of opening the
  * terminal screen's menu (herdr's "Send right-clicks to pane"); absent when none. The browser reads nothing of it. The
@@ -28,10 +27,6 @@ export interface WorkspaceLayout { id: string; tabs: TabLayout[]; collapsed?: tr
 export interface OvisLayout { schema: typeof OVIS_LAYOUT_SCHEMA; workspaces: WorkspaceLayout[] }
 
 export interface Grouping { id: string; tabs: { id: string; panes: readonly string[] }[] }
-
-const MIN_RATIO = 0.1;
-const MAX_RATIO = 0.9;
-export const clampRatio = (ratio: number): number => Math.min(MAX_RATIO, Math.max(MIN_RATIO, ratio));
 
 function parseNode(value: unknown): LayoutNode | null {
   if (!isRecord(value)) return null;
@@ -64,18 +59,6 @@ export function parseOvisLayout(value: unknown): OvisLayout | null {
 
 export function foreignLayout(value: unknown): boolean {
   return value !== null && value !== undefined && parseOvisLayout(value) === null;
-}
-
-export function leaves(node: LayoutNode): string[] {
-  return "leaf" in node ? (node.leaf ? [node.leaf] : []) : [...leaves(node.first), ...leaves(node.second)];
-}
-
-function prune(node: LayoutNode, keep: (leaf: string) => boolean): LayoutNode | null {
-  if ("leaf" in node) return node.leaf && keep(node.leaf) ? node : null;
-  const first = prune(node.first, keep);
-  const second = prune(node.second, keep);
-  if (!first || !second) return first ?? second;
-  return { ...node, first, second };
 }
 
 export function sideBySide(panes: readonly string[]): LayoutNode {
@@ -118,49 +101,8 @@ export function reconcile(doc: OvisLayout | null, shown: readonly Grouping[]): O
   };
 }
 
-function minimum(node: LayoutNode, axis: SplitDirection): number {
-  if ("leaf" in node) return 1;
-  const first = minimum(node.first, axis);
-  const second = minimum(node.second, axis);
-  return node.split === axis ? first + second : Math.max(first, second);
-}
-
-function sides(node: Extract<LayoutNode, { split: SplitDirection }>, rect: PaneLayoutRect): readonly [PaneLayoutRect, PaneLayoutRect] {
-  const horizontal = node.split === "right";
-  const extent = horizontal ? rect.width : rect.height;
-  const first = Math.max(minimum(node.first, node.split), Math.min(extent - minimum(node.second, node.split), Math.round(extent * node.ratio)));
-  return horizontal
-    ? [{ ...rect, width: first }, { ...rect, x: rect.x + first, width: extent - first }]
-    : [{ ...rect, height: first }, { ...rect, y: rect.y + first, height: extent - first }];
-}
-
-export interface Placed { panes: { pane_id: string; rect: PaneLayoutRect }[]; splits: PaneLayoutSplit[] }
-
-// herdr's stable split path ids: `split_<n>_root`, `split_<n>_01` (0 the first side, 1 the second)
-export function place(root: LayoutNode, area: PaneLayoutRect = LAYOUT_AREA): Placed {
-  const placed: Placed = { panes: [], splits: [] };
-  const walk = (node: LayoutNode, rect: PaneLayoutRect, path: string): void => {
-    if ("leaf" in node) { placed.panes.push({ pane_id: node.leaf, rect }); return; }
-    placed.splits.push({ id: `split_${placed.splits.length}_${path || "root"}`, direction: node.split, ratio: node.ratio, rect });
-    const [first, second] = sides(node, rect);
-    walk(node.first, first, `${path}0`);
-    walk(node.second, second, `${path}1`);
-  };
-  walk(root, area, "");
-  return placed;
-}
-
 /** The pane's leaf turned into a split: the pane first, `made` second, half each (herdr's split). */
 export function splitLeaf(root: LayoutNode, target: string, made: string, direction: SplitDirection): LayoutNode | null {
-  let found = false;
-  const walk = (node: LayoutNode): LayoutNode => {
-    if ("leaf" in node) {
-      if (node.leaf !== target) return node;
-      found = true;
-      return { split: direction, ratio: 0.5, first: node, second: { leaf: made } };
-    }
-    return { ...node, first: walk(node.first), second: walk(node.second) };
-  };
   // Reconciliation already placed the new shell by its labels. On a retry it
   // may have closed or moved to another tab. Never put it back from a stale edit.
   let shared = false;
@@ -170,88 +112,5 @@ export function splitLeaf(root: LayoutNode, target: string, made: string, direct
     return false;
   });
   if (!shared) throw new AdapterError("conflict", `pane ${made} no longer shares a tab with ${target}`);
-  const next = without ? walk(without) : null;
-  return found ? next : null;
-}
-
-export function swapLeaves(root: LayoutNode, a: string, b: string): LayoutNode {
-  const walk = (node: LayoutNode): LayoutNode => {
-    if ("leaf" in node) return node.leaf === a ? { leaf: b } : node.leaf === b ? { leaf: a } : node;
-    return { ...node, first: walk(node.first), second: walk(node.second) };
-  };
-  return walk(root);
-}
-
-/** herdr's `layout.set_split_ratio`: [] the root split, false the first side, true the second; null where no split is. */
-export function setRatio(root: LayoutNode, path: readonly boolean[], ratio: number): LayoutNode | null {
-  if (path.length === 0) return "leaf" in root ? null : { ...root, ratio: clampRatio(ratio) };
-  if ("leaf" in root) return null;
-  const [second, ...rest] = path;
-  const child = setRatio(second ? root.second : root.first, rest, ratio);
-  if (!child) return null;
-  return second ? { ...root, second: child } : { ...root, first: child };
-}
-
-export type PaneDirection = "left" | "right" | "up" | "down";
-const OPPOSITE: Record<PaneDirection, PaneDirection> = { left: "right", right: "left", up: "down", down: "up" };
-
-/**
- * herdr's `pane.resize`, measured on herdr 0.9.3 (apps/web/src/lib/layoutTree.ts does the same for the
- * demo): the split whose cut the pane stands against on that side, else on the other, moves by
- * `amount` of its own extent (capped at 0.5, the ratio held to 0.1..0.9); right and down add to
- * the ratio, left and up take off. null when no border of the pane moves.
- */
-export function resizeLeaf(root: LayoutNode, pane: string, direction: PaneDirection, amount: number): LayoutNode | null {
-  interface Step { path: boolean[]; node: Extract<LayoutNode, { split: SplitDirection }>; second: boolean; child: PaneLayoutRect }
-  const steps: Step[] = [];
-  let paneRect: PaneLayoutRect | null = null;
-  const walk = (node: LayoutNode, rect: PaneLayoutRect, path: boolean[]): boolean => {
-    if ("leaf" in node) { if (node.leaf === pane) paneRect = rect; return node.leaf === pane; }
-    const rects = sides(node, rect);
-    for (const second of [false, true]) {
-      const step: Step = { path, node, second, child: rects[second ? 1 : 0] };
-      steps.push(step);
-      if (walk(second ? node.second : node.first, step.child, [...path, second])) return true;
-      steps.pop();
-    }
-    return false;
-  };
-  if (!walk(root, LAYOUT_AREA, [])) return null;
-  const at = paneRect as PaneLayoutRect | null;
-  if (!at) return null;
-  const cut = (nav: PaneDirection): Step | undefined => {
-    const axis: SplitDirection = nav === "left" || nav === "right" ? "right" : "down";
-    const second = nav === "left" || nav === "up";
-    const horizontal = axis === "right";
-    return [...steps].reverse().find((step) => step.node.split === axis && step.second === second && (second
-      ? (horizontal ? at.x === step.child.x : at.y === step.child.y)
-      : (horizontal ? at.x + at.width === step.child.x + step.child.width : at.y + at.height === step.child.y + step.child.height)));
-  };
-  const step = cut(direction) ?? cut(OPPOSITE[direction]);
-  if (!step) return null;
-  const delta = Math.min(0.5, Math.abs(amount));
-  const ratio = clampRatio(step.node.ratio + (direction === "right" || direction === "down" ? delta : -delta));
-  if (ratio === step.node.ratio) return null;
-  return setRatio(root, step.path, ratio);
-}
-
-export function neighbour(root: LayoutNode, pane: string, direction: PaneDirection): string | null {
-  const { panes } = place(root);
-  const from = panes.find((entry) => entry.pane_id === pane)?.rect;
-  if (!from) return null;
-  const horizontal = direction === "left" || direction === "right";
-  let best: { id: string; overlap: number } | null = null;
-  for (const { pane_id, rect } of panes) {
-    if (pane_id === pane) continue;
-    const touches = direction === "right" ? rect.x === from.x + from.width
-      : direction === "left" ? rect.x + rect.width === from.x
-      : direction === "down" ? rect.y === from.y + from.height
-      : rect.y + rect.height === from.y;
-    if (!touches) continue;
-    const overlap = horizontal
-      ? Math.min(rect.y + rect.height, from.y + from.height) - Math.max(rect.y, from.y)
-      : Math.min(rect.x + rect.width, from.x + from.width) - Math.max(rect.x, from.x);
-    if (overlap > 0 && (!best || overlap > best.overlap)) best = { id: pane_id, overlap };
-  }
-  return best?.id ?? null;
+  return without ? splitNode(without, target, made, direction, 0.5) : null;
 }
