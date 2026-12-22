@@ -1,5 +1,7 @@
 import type { Locator, Page } from "playwright-core";
 
+import { pressWitness } from "./press-witness.ts";
+
 export const pcHeaderOf = (page: Page, pc: string): Locator => page.locator(`section.machine-group[aria-label="PC ${pc}"] .machine-header`);
 
 /**
@@ -15,10 +17,14 @@ export async function openPcMenu(header: Locator, how: "right-click" | "hold" | 
     const box = await header.locator(".machine-name").boundingBox();
     if (box === null) throw new Error("the PC's name is not on screen to hold");
     const point = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+    const told = await pressWitness(page);
     const cdp = await page.context().newCDPSession(page);
     try {
       await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-      await menu.waitFor();
+      await menu.waitFor().catch(async (error: unknown) => {
+        const now = await header.locator(".machine-name").boundingBox({ timeout: 1_000 }).catch(() => null);
+        throw new Error(`The menu did not open for a hold at ${JSON.stringify(point)}; the name is now at ${JSON.stringify(now)}; ${await told()}`, { cause: error });
+      });
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     } finally { await cdp.detach(); }
   } else if (how === "keys") {

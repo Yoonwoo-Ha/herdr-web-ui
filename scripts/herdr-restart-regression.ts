@@ -7,6 +7,7 @@ import type { ServerMessage } from "../packages/protocol/protocol.ts";
 import { FIRST_LOAD_TIMEOUT_MS, withBrowser, withBrowserPage } from "./browser-page.ts";
 import { SOCKET_PATH_MAX } from "./check.ts";
 import { ensureBuiltClient, runClientDir } from "./built-client.ts";
+import { ptyFrameText } from "./pty-frame-text.ts";
 
 // This script stops its herdr, so it must not share even the browser lane's test session.
 await ensureBuiltClient("herdr-restart-regression");
@@ -86,6 +87,9 @@ try {
   await withBrowser(undefined, async (browser) => {
     let initial: Promise<ServerMessage> | undefined;
     let opened!: Promise<BrowserSocket>;
+    // herdr sends a drawn screen in frames cut at any byte: the output line can come split across two. One of 256 bytes or
+    // more comes compressed, as a slow run's do: each socket's reader takes its frames from the first
+    let drawn = "";
     await withBrowserPage(browser, {
       viewport: { width: 1440, height: 900 },
       language: "en",
@@ -102,6 +106,15 @@ try {
           window.addEventListener("blur", () => note("blur"));
           document.addEventListener("visibilitychange", () => note("visibilitychange"));
           note("start");
+        });
+        page.on("websocket", (socket) => {
+          const read = ptyFrameText();
+          socket.on("framereceived", ({ payload }) => {
+            const message: ServerMessage = JSON.parse(String(payload));
+            if (message.type !== "pty-data") return;
+            const text = read(message);
+            if (message.pane_id === pane) drawn += text;
+          });
         });
         page.once("websocket", (socket) => {
           initial = frame(socket, "initial input-ready", (m) => m.type === "input-ready" && m.pane_id === pane && m.ready !== false);
@@ -159,9 +172,8 @@ try {
       }
 
       await page.locator(`[data-layout-pane="${pane}"] .xterm-helper-textarea`).focus();
-      // herdr sends a drawn screen in frames cut at any byte: the output line can come split across two
-      let drawn = "";
-      const output = frame(socket, "fresh command output", (m) => m.type === "pty-data" && m.pane_id === pane && (drawn += m.data).includes("REATTACH-OK"));
+      drawn = "";
+      const output = frame(socket, "fresh command output", () => drawn.includes("REATTACH-OK"));
       // The echoed command does not contain the output sentinel, so only execution satisfies it.
       await page.keyboard.type("printf 'REATTACH-%s\\n' OK");
       await page.keyboard.press("Enter");

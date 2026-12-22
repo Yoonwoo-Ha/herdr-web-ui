@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { readFileSync } from "node:fs";
 import type { Browser, BrowserType, CDPSession, LaunchOptions, Logger, Page } from "playwright-core";
 import { publicAddress } from "./slow-step.ts";
 
@@ -6,10 +7,13 @@ import { publicAddress } from "./slow-step.ts";
 const STILL_MS = 60_000;
 /** A call that failed after this long ran out of time; one the page refuses fails sooner. */
 const RAN_OUT_MS = 3_000;
-const ASK_MS = 2_000;
-const SAMPLE_MS = 1_000;
-/** The whole look's own limit, whatever its parts do. */
-const LOOK_MS = 20_000;
+/**
+ * How long a look waits. `silentMs`: for the page's own thread, whose silence is a finding. `drawMs`: for its next frame.
+ * `askMs`: for what the browser answers whatever the page does. `pauseMs`: for a script the page runs to stop.
+ * `lookMs`: for the whole look, whatever its parts do.
+ */
+export interface LookLimits { readonly silentMs: number; readonly drawMs: number; readonly askMs: number; readonly pauseMs: number; readonly lookMs: number }
+export const LOOK_LIMITS: LookLimits = { silentMs: 2_000, drawMs: 1_000, askMs: 2_000, pauseMs: 1_000, lookMs: 20_000 };
 const CONSOLE_LINES = 10;
 const STACK_FRAMES = 12;
 const TEXT_LIMIT = 300;
@@ -44,7 +48,7 @@ async function debuggerOn(session: CDPSession): Promise<Debugged> {
 }
 
 /** Pauses what the page runs now, names it, and lets the page go on. */
-async function stack({ session, scripts }: Debugged): Promise<string> {
+async function stack({ session, scripts }: Debugged, { askMs, pauseMs }: LookLimits): Promise<string> {
   const paused = new Promise<{ name: string; scriptId: string; line: number; column: number }[]>((resolve) => {
     session.once("Debugger.paused", ({ callFrames }) => {
       resolve(callFrames.map(({ functionName, location }) => ({ name: functionName || "(anonymous)", scriptId: location.scriptId, line: location.lineNumber, column: location.columnNumber ?? 0 })));
@@ -52,14 +56,14 @@ async function stack({ session, scripts }: Debugged): Promise<string> {
   });
   let stopped = false;
   try {
-    await within(ASK_MS, session.send("Debugger.pause"));
-    const all = await within(SAMPLE_MS, paused).then((frames) => { stopped = true; return frames; }, () => []);
+    await within(askMs, session.send("Debugger.pause"));
+    const all = await within(pauseMs, paused).then((frames) => { stopped = true; return frames; }, () => []);
     // what Playwright and this look run in the page has no address
     const frames = all.flatMap((frame) => { const script = scripts.get(frame.scriptId); return script !== undefined && /^https?:/.test(script.url) ? [{ ...frame, script }] : []; });
     const [top] = frames;
     if (top === undefined) return "none ran";
     // the built client's names are short, and its lines long: the code round the place says more
-    const code = await within(ASK_MS, session.send("Debugger.getScriptSource", { scriptId: top.scriptId })).then(({ scriptSource }) => {
+    const code = await within(askMs, session.send("Debugger.getScriptSource", { scriptId: top.scriptId })).then(({ scriptSource }) => {
       const line = top.line - top.script.startLine;
       const column = top.column - (line === 0 ? top.script.startColumn : 0);
       return `; at the top: ${publicText((scriptSource.split("\n")[line] ?? "").slice(Math.max(0, column - 80), column + 80))}`;
@@ -72,12 +76,12 @@ async function stack({ session, scripts }: Debugged): Promise<string> {
 }
 
 /** Whether the page's own thread answers, and whether the page still draws. */
-async function pageState(session: CDPSession): Promise<string> {
+async function pageState(session: CDPSession, drawMs: number): Promise<string> {
   const { result } = await session.send("Runtime.evaluate", {
     returnByValue: true, awaitPromise: true,
     expression: `new Promise((resolve) => {
-      const say = (drew) => resolve([drew ? "answers and draws" : "answers, but drew no frame in 1 s", document.visibilityState, document.readyState, document.hasFocus() ? "focused" : "not focused"].join(", "));
-      const timer = setTimeout(() => say(false), 1000);
+      const say = (drew) => resolve([drew ? "answers and draws" : "answers, but drew no frame in ${drawMs / 1000} s", document.visibilityState, document.readyState, document.hasFocus() ? "focused" : "not focused"].join(", "));
+      const timer = setTimeout(() => say(false), ${drawMs});
       requestAnimationFrame(() => { clearTimeout(timer); say(true); });
     })`,
   });
@@ -86,26 +90,34 @@ async function pageState(session: CDPSession): Promise<string> {
 
 /** Sessions whose debugger was on before the page did anything (`stacks`). */
 const debugged = new WeakMap<Page, Debugged>();
+const debugging = new WeakMap<Page, Promise<void>>();
+/** Turns `page`'s debugger on, once however often it is asked. */
+function debugFromStart(page: Page): Promise<void> {
+  const turning = debugging.get(page) ?? looking.run(true, async () => { debugged.set(page, await debuggerOn(await page.context().newCDPSession(page))); }).catch(() => undefined);
+  debugging.set(page, turning);
+  return turning;
+}
 
 /** Says what one page does; false when its thread did not answer. */
-async function lookAtPage(page: Page, say: (line: string) => void): Promise<boolean> {
+async function lookAtPage(page: Page, say: (line: string) => void, limits: LookLimits): Promise<boolean> {
+  const { silentMs, drawMs, askMs } = limits;
   const address = publicAddress(page.url());
   const told = (line: string): void => { say(`${address}: ${line}`); };
   let answers = false;
-  const opened = await within(ASK_MS, page.context().newCDPSession(page)).catch((error: unknown) => { told(`no session: ${reason(error)}`); return null; });
+  const opened = await within(askMs, page.context().newCDPSession(page)).catch((error: unknown) => { told(`no session: ${reason(error)}`); return null; });
   if (opened !== null) {
     try {
-      told(await within(ASK_MS, pageState(opened)));
+      told(await within(silentMs, pageState(opened, drawMs)));
       answers = true;
-      told(`its script: ${await stack(await within(ASK_MS, debuggerOn(opened)))}`);
+      told(`its script: ${await stack(await within(askMs, debuggerOn(opened)), limits)}`);
     } catch (error) { told(reason(error)); }
     opened.detach().catch(() => undefined);
   }
   const before = debugged.get(page);
   // a debugger turned on now waits for the page's own thread; one that was on stops even a loop that never ends
-  if (!answers) told(before === undefined ? "its script: not known, its debugger was off (OVIS_PAGE_STACKS=1 has it on from the start)" : `its script: ${await stack(before).catch((error: unknown) => `not known (${reason(error)})`)}`);
+  if (!answers) told(before === undefined ? "its script: not known, its debugger was off (OVIS_PAGE_STACKS=1 has it on from the start)" : `its script: ${await stack(before, limits).catch((error: unknown) => `not known (${reason(error)})`)}`);
   // Playwright holds these itself: a page that does not answer still has them
-  const [said, thrown] = await Promise.all([within(ASK_MS, page.consoleMessages()), within(ASK_MS, page.pageErrors())]).catch(() => [[], []]);
+  const [said, thrown] = await Promise.all([within(askMs, page.consoleMessages()), within(askMs, page.pageErrors())]).catch(() => [[], []]);
   // Chromium's own advice on performance is "verbose", and there is much of it
   const lines = said.map((message): [type: string, text: string] => [message.type(), message.text()]).filter(([type]) => type !== "verbose");
   for (const [type, text] of lines.slice(-CONSOLE_LINES)) told(`console ${type}: ${publicText(text)}`);
@@ -113,26 +125,39 @@ async function lookAtPage(page: Page, say: (line: string) => void): Promise<bool
   return answers;
 }
 
-/** The CPU seconds each renderer of the browser has used. */
-async function renderersCpu(browser: Browser): Promise<Map<number, number>> {
-  const session = await within(ASK_MS, browser.newBrowserCDPSession());
+/** CPU seconds a renderer has used, and those its page's thread was ready to run and waited for a processor (Linux; null elsewhere). */
+interface RendererTime { readonly used: number; readonly waited: number | null }
+
+function waitedForCpu(pid: number): number | null {
+  try { return Number(readFileSync(`/proc/${pid}/schedstat`, "utf8").split(" ")[1]) / 1e9; } catch { return null; }
+}
+
+async function renderersCpu(browser: Browser, askMs: number): Promise<Map<number, RendererTime>> {
+  const session = await within(askMs, browser.newBrowserCDPSession());
   try {
-    const { processInfo } = await within(ASK_MS, session.send("SystemInfo.getProcessInfo"));
-    return new Map(processInfo.filter(({ type }) => type === "renderer").map(({ id, cpuTime }) => [id, cpuTime]));
+    const { processInfo } = await within(askMs, session.send("SystemInfo.getProcessInfo"));
+    return new Map(processInfo.filter(({ type }) => type === "renderer").map(({ id, cpuTime }) => [id, { used: cpuTime, waited: waitedForCpu(id) }]));
   } finally { session.detach().catch(() => undefined); }
 }
 
-async function lookAt(browsers: Iterable<Browser>, say: (line: string) => void): Promise<void> {
+/** What the renderer `pid` took since `before`: "0.05 s, and 1.93 s ready but without a processor (4242)". */
+function rendererSaid(pid: number, { used, waited }: RendererTime, before: RendererTime | undefined): string {
+  const without = waited === null ? "" : `, and ${(waited - (before?.waited ?? 0)).toFixed(2)} s ready but without a processor`;
+  return `${(used - (before?.used ?? 0)).toFixed(2)} s${without} (${pid})`;
+}
+
+export async function lookAt(browsers: Iterable<Browser>, say: (line: string) => void, limits: LookLimits = LOOK_LIMITS): Promise<void> {
   await Promise.all([...browsers].map(async (browser) => {
     const pages = browser.contexts().flatMap((context) => context.pages());
     if (pages.length === 0) say("the browser has no page open");
-    const before = await renderersCpu(browser).catch(() => new Map<number, number>());
+    const before = await renderersCpu(browser, limits.askMs).catch(() => new Map<number, RendererTime>());
     const from = performance.now();
-    const answered = await Promise.all(pages.map((page) => lookAtPage(page, say)));
+    const answered = await Promise.all(pages.map((page) => lookAtPage(page, say, limits)));
     if (answered.every(Boolean)) return;
-    // a page that loops used the CPU while it was asked; one that waits inside Chromium (#5946) did not
+    // a page that loops used the CPU while it was asked, or on a busy machine stood in line for it; one that waits inside
+    // Chromium (#5946) did neither
     const seconds = ((performance.now() - from) / 1000).toFixed(1);
-    say(await renderersCpu(browser).then((after) => `the browser: CPU its renderers used in ${seconds} s: ${[...after].map(([pid, time]) => `${(time - (before.get(pid) ?? 0)).toFixed(2)} s (${pid})`).join(", ")}`, (error: unknown) => `the browser: ${reason(error)}`));
+    say(await renderersCpu(browser, limits.askMs).then((after) => `the browser: CPU its renderers used in ${seconds} s: ${[...after].map(([pid, time]) => rendererSaid(pid, time, before.get(pid))).join("; ")}`, (error: unknown) => `the browser: ${reason(error)}`));
   }));
 }
 
@@ -150,8 +175,9 @@ export class StillWatch implements Logger {
   private ranOut: string | null = null;
 
   constructor(
-    private readonly look: (browsers: Iterable<Browser>, say: (line: string) => void) => Promise<void> = lookAt,
+    private readonly look: (browsers: Iterable<Browser>, say: (line: string) => void, limits: LookLimits) => Promise<void> = lookAt,
     private readonly say: (line: string) => void = (line) => { console.error(`STILL ${line}`); },
+    private readonly limits: LookLimits = LOOK_LIMITS,
   ) {}
 
   isEnabled(name: string): boolean { return name === "api" && looking.getStore() === undefined; }
@@ -189,7 +215,7 @@ export class StillWatch implements Logger {
     let open = true;
     const say = (line: string): void => { if (open) this.say(line); };
     say(what);
-    await looking.run(true, () => within(LOOK_MS, this.look(this.browsers, say))).catch((error: unknown) => { say(`the look at the pages: ${reason(error)}`); });
+    await looking.run(true, () => within(this.limits.lookMs, this.look(this.browsers, say, this.limits))).catch((error: unknown) => { say(`the look at the pages: ${reason(error)}`); });
     open = false;
   }
 }
@@ -211,9 +237,12 @@ export function watchLaunches(chromium: BrowserType, { watch = new StillWatch(),
     const newContext = browser.newContext.bind(browser);
     browser.newContext = async (how) => {
       const context = await newContext(how);
-      if (stacks) context.on("page", (page) => { void looking.run(true, async () => {
-        debugged.set(page, await debuggerOn(await context.newCDPSession(page)));
-      }).catch(() => undefined); });
+      if (stacks) {
+        context.on("page", (page) => { void debugFromStart(page); });
+        // the script has the page once its debugger is on: a loop could begin before
+        const newPage = context.newPage.bind(context);
+        context.newPage = async () => { const page = await newPage(); await debugFromStart(page); return page; };
+      }
       const closeContext = context.close.bind(context);
       context.close = async (why) => { await watch.beforeClose(); await closeContext(why); };
       return context;

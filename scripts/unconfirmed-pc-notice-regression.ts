@@ -22,6 +22,7 @@ import { FakeAccountService } from "../packages/mux/account-service-fake.ts";
 import { deriveServerId } from "../packages/crypto/relay-server-proof.ts";
 import { loadLanguage, translate, type Language } from "../apps/web/src/lib/i18n.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
+import { pressWitness } from "./press-witness.ts";
 import { openSettingsPage, pressInSettings, sheetRisen } from "./settings-page.ts";
 
 // the page shows Korean in some runs: its dictionary loads on demand (apps/web/src/lib/i18n.ts)
@@ -145,9 +146,10 @@ try {
 
           // Remove in Manage account ends the closed PC's listing after one confirm
           const again = await openManagePcs(page, language);
+          const told = await pressWitness(page);
           await again.locator(`[data-unconfirmed-pc-row][data-pc-id="${old}"] [data-action='remove-pc']`).click();
           const confirm = page.getByRole("alertdialog");
-          await confirm.waitFor();
+          await confirm.waitFor().catch(async (error: unknown) => { throw new Error(`Remove asked nothing (${where}); ${await told()}`, { cause: error }); });
           await shot(page, name("5-remove-confirm"));
           await confirm.getByRole("button", { name: translate(language, "Remove"), exact: true }).click();
           await again.locator(`[data-unconfirmed-pc-row][data-pc-id="${old}"]`).waitFor({ state: "detached" });

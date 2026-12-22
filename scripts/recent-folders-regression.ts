@@ -10,6 +10,7 @@ import { sessionSnapshot, workspaceClose, workspaceCreate } from "../apps/host/h
 import { passingFolder } from "../apps/web/src/lib/recent-directories.ts";
 import { FIRST_LOAD_TIMEOUT_MS, gotoFirstLoad } from "./browser-page.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
+import { machineEventTold } from "./machine-event-wait.ts";
 import { partUnits } from "./script-parts.ts";
 
 process.env["OVIS_MACHINE_EVENTS_WS"] = "0";
@@ -34,6 +35,11 @@ await withLiveBrowser({ tempPrefix: "herdr-recent-folders-" }, async ({ origin, 
         owned.add(alpha.workspace.workspace_id);
         const beta = await workspaceCreate({ cwd: other, label: "Beta" });
         owned.add(beta.workspace.workspace_id);
+        // a pane the page's first list did not hold was opened since, and its folder goes first: a server that has just
+        // started may still answer with the list it read before these two
+        await machineEventTold(origin, (event) => event.type === "machines" && [alpha, beta].every(({ root_pane }) =>
+          event.machines.some((machine) => machine.id === "local" && machine.snapshot?.panes.some((pane) => pane.pane_id === root_pane.pane_id))),
+          "the server listed both workspaces", 15_000);
         const gate = Promise.withResolvers<void>();
         try {
           let requests = 0;

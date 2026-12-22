@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, jest, mock, spyOn } from "
 import { chromium, type Browser } from "playwright-core";
 import { appContext } from "./app-context.ts";
 import { chromePath } from "./chrome-path.ts";
-import { StillWatch, watchLaunches } from "./still-page.ts";
+import { LOOK_LIMITS, StillWatch, watchLaunches, type LookLimits } from "./still-page.ts";
 
 afterEach(() => { jest.useRealTimers(); mock.restore(); });
 
@@ -66,10 +66,16 @@ describe("a script's calls", () => {
   });
 });
 
+/** What always answers is waited for however busy the machine is; the test's own limit ends one that never does. */
+const PATIENT: LookLimits = { ...LOOK_LIMITS, askMs: 30_000, lookMs: 30_000 };
+/** A page that never answers: its silence takes the usual 2 s, and its loop stops for the debugger when it gets to run. */
+const SILENT: LookLimits = { ...PATIENT, pauseMs: 30_000 };
+const ANSWERS: LookLimits = { ...PATIENT, silentMs: 30_000, drawMs: 30_000 };
+
 /** What the watch says of a page that runs `body` while the script presses a key; `HOST` stands for the page's own server. */
-async function lookDuring(body: string, stacks: boolean): Promise<string> {
+async function lookDuring(body: string, stacks: boolean, limits: LookLimits): Promise<string> {
   const said: string[] = [];
-  const watch = new StillWatch(undefined, (line) => { said.push(line); });
+  const watch = new StillWatch(undefined, (line) => { said.push(line); }, limits);
   const server = Bun.serve({
     port: 0,
     fetch: (request) => new URL(request.url).pathname === "/never" ? new Promise<Response>(() => undefined) : new Response(`<script>function settle() { for (;;); }
@@ -79,7 +85,8 @@ async function lookDuring(body: string, stacks: boolean): Promise<string> {
   // the launches of the other tests of this process stay as they are
   const watched = Object.create(chromium) as typeof chromium;
   watchLaunches(watched, { watch, stacks });
-  const browser = await watched.launch({ executablePath: chromePath(), args: ["--no-sandbox"] });
+  // one renderer, the page's own: one kept from the blank page before it, or for the next, has work of its own to end
+  const browser = await watched.launch({ executablePath: chromePath(), args: ["--no-sandbox", "--renderer-process-limit=1"] });
   try {
     const page = await (await appContext(browser)).newPage();
     await page.goto(`${server.url}app?code=hunter2`);
@@ -88,21 +95,45 @@ async function lookDuring(body: string, stacks: boolean): Promise<string> {
     await running;
     await watch.check(performance.now() + 60_000);
     // the look leaves the script's own call as it found it
-    expect(await Promise.race([press, Bun.sleep(1).then(() => "under way")])).toBe(body.includes("settled") ? "ended" : "under way");
+    if (limits === ANSWERS) expect(await press).toBe("ended");
+    else expect(await Promise.race([press, Bun.sleep(1).then(() => "under way")])).toBe("under way");
   } finally { await browser.close(); await server.stop(true); }
   expect(said.join("\n")).not.toContain("hunter2");
   return said.join("\n").replaceAll(server.url.origin, "HOST");
 }
 
+/**
+ * Whether a renderer wanted the CPU all along the look. Where the system tells what it waited for one (Linux), that counts
+ * with what it used: on a busy machine a loop may get a hundredth of the look. Elsewhere only what it used is known, and a
+ * page that waits stays under 0.10 s of it.
+ */
+function wantsCpu(said: string): boolean {
+  const [, seconds, renderers] = /^the browser: CPU its renderers used in (\d+\.\d) s: (.+)$/m.exec(said) ?? [];
+  if (seconds === undefined || renderers === undefined) throw new Error(`no line of the CPU in:\n${said}`);
+  return renderers.split("; ").map((renderer) => {
+    const [, used, waited] = /^(\d+\.\d\d) s(?:, and (\d+\.\d\d) s ready but without a processor)? \(\d+\)$/.exec(renderer) ?? [];
+    if (used === undefined) throw new Error(`no CPU time in: ${renderer}`);
+    return waited === undefined ? Number(used) >= 0.1 : (Number(used) + Number(waited)) / Number(seconds) > 0.5;
+  }).some(Boolean);
+}
+
 describe("a page a script stands still on", () => {
+  it("is told looping from waiting with and without the system's word on the wait for a processor", () => {
+    const line = (renderers: string): string => `the browser: CPU its renderers used in 2.0 s: ${renderers}`;
+    expect(wantsCpu(line("0.05 s, and 1.93 s ready but without a processor (7); 0.00 s, and 0.03 s ready but without a processor (8)"))).toBe(true);
+    expect(wantsCpu(line("0.07 s, and 0.64 s ready but without a processor (7)"))).toBe(false);
+    expect(wantsCpu(line("0.40 s (7); 0.00 s (8)"))).toBe(true);
+    expect(wantsCpu(line("0.05 s (7); 0.00 s (8)"))).toBe(false);
+    expect(() => wantsCpu("HOST/app: no answer in 2 s")).toThrow("no line of the CPU");
+  });
+
   it("says it loops, and where when its debugger was on from the start", async () => {
-    const [plain, stacks] = await Promise.all([false, true].map((on) => lookDuring("console.log('pressed'); settle();", on)));
-    for (const said of [plain, stacks]) {
-      expect(said).toContain("under way: press for 60 s");
+    const [plain, stacks] = await Promise.all([false, true].map((on) => lookDuring("console.log('pressed'); settle();", on, SILENT)));
+    for (const said of [plain!, stacks!]) {
+      expect(said).toMatch(/under way: press for \d+ s$/m);
       expect(said).toContain("HOST/app: no answer in 2 s");
       expect(said).toContain("HOST/app: console log: the app is up at https://pc.example/link");
-      // a busy machine gives the loop only a part of the 2 s; the page that waits, below, stays under 0.10 s
-      expect(said).toMatch(/the browser: CPU its renderers used in \d+\.\d s: .*\b(0\.[1-9]\d|[1-9]\d*\.\d\d) s \(/);
+      expect(wantsCpu(said)).toBe(true);
     }
     expect(plain).toContain("its script: not known, its debugger was off");
     expect(stacks).toMatch(/its script: settle @ HOST\/app:1:\d+ < \(anonymous\) @ HOST\/app:2:\d+; at the top: function settle\(\) \{ for \(;;\); \}/);
@@ -110,11 +141,11 @@ describe("a page a script stands still on", () => {
 
   it("says it waits without running anything, and that one which answers does", async () => {
     const [parked, settled] = await Promise.all([
-      lookDuring("console.log('pressed'); const ask = new XMLHttpRequest(); ask.open('GET', '/never', false); ask.send();", false),
-      lookDuring("console.log('pressed, settled');", false),
+      lookDuring("console.log('pressed'); const ask = new XMLHttpRequest(); ask.open('GET', '/never', false); ask.send();", false, SILENT),
+      lookDuring("console.log('pressed, settled');", false, ANSWERS),
     ]);
     expect(parked).toContain("HOST/app: no answer in 2 s");
-    expect(parked).toMatch(/the browser: CPU its renderers used in \d+\.\d s: (0\.0\d s \(\d+\)(, |$))+/);
+    expect(wantsCpu(parked)).toBe(false);
     expect(settled).toContain("HOST/app: answers and draws, visible, complete, focused");
     expect(settled).toContain("its script: none ran");
     expect(settled).not.toContain("CPU");
