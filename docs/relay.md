@@ -1061,7 +1061,9 @@ the same network or Tailscale, SSH, and a relay you run yourself need no account
   renewal a minute on a socket and drops any sooner unanswered, so a pass that follows another
   within that minute goes out once it has passed (65 s after the one before), and one that came
   while a control socket was still being let in goes out as soon as that socket is. The file names the
-  account service the pass came from, and a pass from another one (a staging one) is never sent.
+  account service the pass came from, and a pass from another one (a staging one) is never sent. It
+  names the account the pass was asked for under too: a PC that starts in another one (it moved and
+  stopped before the new pass came) asks for a new pass at once, not after the 12 hours.
   While `OVIS_ACCOUNT_SERVICE_URL` cannot be used, the saved pass still holds until it runs out.
 - **Sending it.** In the `x-ovis-relay-pass` header of every socket the PC opens to Ovis's relays,
   never in the address, and never to any other relay (`OVIS_RELAY_URL` naming your own). A pass only

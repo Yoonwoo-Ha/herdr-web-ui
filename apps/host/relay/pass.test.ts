@@ -1,4 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { tempFolders } from "../../../packages/protocol/fs-test-helpers.ts";
 import { signRelayPass } from "../../../packages/protocol/relay-pass.ts";
 import { loadRelayIdentity } from "./identity.ts";
@@ -300,4 +302,30 @@ test("a pass asked for under the account the PC left never replaces the one its 
   expect(made.current()).toBe(moved);
   expect(passes).toEqual([moved]);
   made.stop();
+});
+
+test("a pass kept under another account is asked for anew as the PC starts; one of its own, or of an older Ovis, is not", async () => {
+  let asked = 0;
+  const answer = async () => { asked++; return Response.json({ pass: await k.signed(), expires_in: 172_800, refresh_in: 43_200 }); };
+  const k = await keeper(answer);
+  k.made.start();
+  await k.made.refresh();
+  k.made.stop();
+  const path = join(k.stateDir, "relay", "pass.json");
+  const { account: under, ...older } = JSON.parse(readFileSync(path, "utf8")) as { account?: string };
+  expect(under).toBe("acct_1");
+  /** When a keeper that starts in `account` with this file asks, in ms from now, and whether it has a pass until then. */
+  const starts = (account: string | null, saved: object) => {
+    writeFileSync(path, JSON.stringify(saved));
+    const clock = new TestClock();
+    const made = new RelayPassKeeper({ stateDir: k.stateDir, identity: () => k.identity, account: () => account, service: "https://account.test", fetch: () => new Promise(() => {}), clock, onPass: () => {} });
+    made.start();
+    const at = [...clock.tasks.values()].map((task) => task.at), state = made.state;
+    made.stop();
+    return { at, state };
+  };
+  const kept = { ...older, account: under };
+  expect(starts("acct_2", kept)).toEqual({ at: [0], state: "ok" });
+  for (const [account, saved] of [["acct_1", kept], [null, kept], ["acct_2", older]] as const) expect(starts(account, saved)).toEqual({ at: [43_200_000], state: "ok" });
+  expect(asked).toBe(1);
 });

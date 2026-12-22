@@ -391,6 +391,19 @@ describe("a move into another account", () => {
     expect(store.accountRowsMoving()).toBe(false);
   });
 
+  it.each(["revoke_all", "identity_reset", "unlisted"] as const)("holds the reads for the binding it made alone: one that ends (%s) before the rows were carried ends the hold", async (reason) => {
+    const { store, dir, fail } = await world("service");
+    const at = "2026-12-01T00:00:00.000Z";
+    store.rebindAccount(pcFile(dir).binding!.bind_id, { account: "acct_2", listing_id: "2".repeat(32), at });
+    fail.add("devices.json");
+    expect(() => store.settleMovedRows({ from: ACCOUNT, at })).toThrow();
+    expect(store.accountRowsMoving()).toBe(true);
+    expect(store.clearAccountBinding(reason, "pc")).toBe(true);
+    expect(store.accountRowsMoving()).toBe(false);
+    store.bindByService(ACCOUNT, LISTING);
+    expect(store.accountRowsMoving()).toBe(false);
+  });
+
   it("refuses a move of a binding that no longer stands, writing nothing and marking nothing", async () => {
     const { store, log } = await world("service");
     expect(() => store.rebindAccount("f".repeat(32), { account: "acct_2", listing_id: "2".repeat(32), at: LISTED_AT })).toThrow("the binding to move no longer stands");

@@ -5,11 +5,15 @@ import { join } from "node:path";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { accountDeviceId } from "../../../packages/crypto/account-records.ts";
 import { importPublicKey } from "../../../packages/mux/relay-e2ee.ts";
+import type { FakeAccountService } from "../../../packages/mux/account-service-fake.ts";
+import { parseRelayPass, signRelayPass } from "../../../packages/protocol/relay-pass.ts";
+import { GLOBAL_APP } from "../../../packages/protocol/relay-regions.ts";
 import { createServer } from "../index.ts";
 import { privateStateFs } from "../platform/private-state.ts";
+import { RelayService } from "../relay/service.ts";
 import { bounded, relayConnection } from "../relay/test-helpers.ts";
 import { ACCOUNT_DEVICES_FILE } from "./account-devices.ts";
-import { ask, firstPairingRead, memberRow, pairingPc, phone, setUpFor } from "./pairing.test-helpers.ts";
+import { ask, firstPairingRead, idleSocket, memberRow, pairingPc, phone, setUpFor } from "./pairing.test-helpers.ts";
 import { retryAfterDelayMs, SERVICE_RETRY_MAX_MS } from "./mailbox.ts";
 import { PcAccountState } from "./pc-binding.ts";
 
@@ -18,6 +22,7 @@ const INTO = "acct_after";
 const service = "https://account.test";
 const headers = { "x-herdr-machine": "1" };
 const JOURNAL = "account-move.json";
+const passKey = crypto.subtle.generateKey("Ed25519", false, ["sign"]);
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => { for (const close of cleanups.splice(0).reverse()) await close(); });
 
@@ -34,27 +39,36 @@ async function fixture({ limit = false, sibling = false, relayPass = false } = {
   const member = await memberRow(FROM);
   const leaves: string[] = [];
   const intoPasses: string[] = [];
+  const passes = new Map<string, string>();
+  let madeAt = Math.floor(Date.now() / 1000);
   const faults: Faults = { leave: 0, pass: false, mailbox: false };
   const siblingDir = sibling ? scratch("sibling") : null;
   const down = () => Response.json({ error: { code: "unavailable", message: "Try again later" } }, { status: 503 });
+  const accountFetch = async (request: Request, fake: FakeAccountService): Promise<Response> => {
+    const path = new URL(request.url).pathname;
+    const body = request.method === "POST" ? await request.clone().json().catch(() => null) as { account?: string } | null : null;
+    if (path.endsWith("/leave")) {
+      leaves.push(String(body?.account));
+      if (faults.leave > 0) { faults.leave -= 1; return down(); }
+    }
+    if (body?.account === INTO && path === "/v1/pc/relay-pass" && faults.pass) return typeof faults.pass === "function" ? faults.pass() : down();
+    if (body?.account === INTO && path === "/v1/pc/mailbox" && faults.mailbox) return down();
+    // from the first call on: a relay told once that there are no passes asks again only a minute later
+    fake.relayPassSlots ??= limit ? 0 : 10;
+    const response = await fake.fetch(request);
+    if (path !== "/v1/pc/relay-pass" || !response.ok) return response;
+    // a pass names no account, and two of one second are the same text: here each has a time of its own, to be told apart by
+    const answer = await response.json() as { pass: string };
+    const pass = await signRelayPass((await passKey).privateKey, "face0001", parseRelayPass(answer.pass)!.payload.sid, madeAt++);
+    passes.set(pass, String(body?.account));
+    if (body?.account === INTO) intoPasses.push(pass);
+    return Response.json({ ...answer, pass });
+  };
   const pc = await pairingPc({
     rows: [member.row], server: { accountOpensAll: true, ...(siblingDir === null ? {} : { siblingStateDir: siblingDir }) }, relayPass,
-    accountFetch: async (request, fake) => {
-      const path = new URL(request.url).pathname;
-      const body = request.method === "POST" ? await request.clone().json().catch(() => null) as { account?: string } | null : null;
-      if (path.endsWith("/leave")) {
-        leaves.push(String(body?.account));
-        if (faults.leave > 0) { faults.leave -= 1; return down(); }
-      }
-      if (body?.account === INTO && path === "/v1/pc/relay-pass" && faults.pass) return typeof faults.pass === "function" ? faults.pass() : down();
-      if (body?.account === INTO && path === "/v1/pc/mailbox" && faults.mailbox) return down();
-      const response = await fake.fetch(request);
-      if (body?.account === INTO && path === "/v1/pc/relay-pass" && response.ok) intoPasses.push((await response.clone().json() as { pass: string }).pass);
-      return response;
-    },
+    accountFetch,
   });
   cleanups.push(() => pc.close());
-  pc.account.relayPassSlots = limit ? 0 : 10;
   const { services } = pc.app.context;
   const identity = services.relay.currentIdentity();
   if (!identity) throw new Error("Missing fixture identity");
@@ -82,8 +96,14 @@ async function fixture({ limit = false, sibling = false, relayPass = false } = {
     expect((await admit()).status).toBe(200);
   };
   const journal = () => existsSync(join(pc.stateDir, JOURNAL));
+  /** The account the relay pass this PC keeps on disk was asked for under; null before its first. */
+  const passAccount = (): string | null => {
+    const path = join(pc.stateDir, "relay", "pass.json");
+    return existsSync(path) ? passes.get((JSON.parse(readFileSync(path, "utf8")) as { pass: string }).pass) ?? null : null;
+  };
+  const passFor = (account: string) => onceIn(join(pc.stateDir, "relay"), () => passAccount() === account);
   const pairings = () => pc.stored().map(({ id, relay_public_key, token_hash, role }) => ({ id, relay_public_key, token_hash, role }));
-  return { pc, move, ready, put, admit, send, rows, journal, leaves, intoPasses, faults, original: pairings(), keptRows: pairings, path, token, entry, identity, member, siblingDir };
+  return { pc, accountFetch: (request: Request) => accountFetch(request, pc.account), move, ready, put, admit, send, rows, journal, passAccount, passFor, leaves, intoPasses, faults, original: pairings(), keptRows: pairings, path, token, entry, identity, member, siblingDir };
 }
 
 function reopen(pc: Awaited<ReturnType<typeof pairingPc>>, options: Partial<Parameters<typeof createServer>[0]> = {}) {
@@ -95,17 +115,19 @@ function reopen(pc: Awaited<ReturnType<typeof pairingPc>>, options: Partial<Para
   return app;
 }
 
-/** Resolves once the move journal of `dir` is gone: the move finished, or was dropped, on the server's own. */
-async function journalGone(dir: string): Promise<void> {
-  const path = join(dir, JOURNAL);
+/** Resolves once `holds` does of the files in `dir`. */
+async function onceIn(dir: string, holds: () => boolean): Promise<void> {
   let watcher: FSWatcher | undefined;
   try {
     await bounded(new Promise<void>((resolve) => {
-      watcher = watch(dir, () => { if (!existsSync(path)) resolve(); });
-      if (!existsSync(path)) resolve();
+      watcher = watch(dir, () => { if (holds()) resolve(); });
+      if (holds()) resolve();
     }), 20_000);
   } finally { watcher?.close(); }
 }
+
+/** Resolves once the move journal of `dir` is gone: the move finished, or was dropped, on the server's own. */
+const journalGone = (dir: string): Promise<void> => onceIn(dir, () => !existsSync(join(dir, JOURNAL)));
 
 test("moving a bound PC preserves local rows and leaves its W listing only after the switch", async () => {
   const f = await fixture();
@@ -332,6 +354,186 @@ test("the relay pass asked for before the switch is the one the PC keeps", async
   const kept = JSON.parse(readFileSync(join(f.pc.stateDir, "relay", "pass.json"), "utf8")) as { pass: string };
   expect(f.intoPasses).toHaveLength(1);
   expect(kept.pass).toBe(f.intoPasses[0]!);
+});
+
+test("a move given up after its switch could not be written leaves the PC the relay pass of its own account", async () => {
+  const f = await fixture({ relayPass: true });
+  f.pc.app.context.services.relay.accountChanged();
+  await f.passFor(FROM);
+  const rename = privateStateFs.renameSync;
+  const denied = spyOn(privateStateFs, "renameSync").mockImplementation((from, to) => {
+    if (to === join(f.pc.stateDir, "account-pc.json")) throw Object.assign(new Error("Sharing violation"), { code: "EPERM" });
+    rename(from, to);
+  });
+  try {
+    await f.ready();
+    expect((await f.move()).status).toBe(202);
+    expect(f.intoPasses.length).toBeGreaterThan(0);
+    // the admission was taken: a cancel gives nothing up until the destination drops the PC
+    expect((await f.move("cancel")).body).toEqual({ state: "pending" });
+    expect((await f.send(f.path, "DELETE")).status).toBe(204);
+    expect((await f.move("cancel")).body).toMatchObject({ state: "aborted", account: INTO });
+  } finally { denied.mockRestore(); }
+  expect(f.pc.devices.account()).toBe(FROM);
+  expect(f.passAccount()).toBe(FROM);
+});
+
+/** A move whose PC, `named` for an account, stopped as the switch reached its disk, before the pass did; `runs` starts Ovis on that folder again. */
+async function stoppedAtTheSwitch(named = FROM) {
+  const f = await fixture({ relayPass: true });
+  await setUpFor(f.pc, named);
+  f.pc.app.context.services.relay.accountChanged();
+  await f.passFor(FROM);
+  const rename = privateStateFs.renameSync;
+  let stopped = false;
+  const stop = spyOn(privateStateFs, "renameSync").mockImplementation((from, to) => {
+    if (stopped) throw Object.assign(new Error("The PC stopped"), { code: "EIO" });
+    rename(from, to);
+    stopped = to === join(f.pc.stateDir, "account-pc.json") && PcAccountState.open(f.pc.stateDir).binding()?.account === INTO;
+  });
+  try {
+    await f.ready();
+    expect((await f.move()).status).toBe(202);
+    await f.pc.app.stop();
+  } finally { stop.mockRestore(); }
+  expect(stopped).toBe(true);
+  expect(PcAccountState.open(f.pc.stateDir).binding()?.account).toBe(INTO);
+  expect(f.passAccount()).toBe(FROM);
+  const runs = () => {
+    const relay = new RelayService({ stateDir: f.pc.stateDir, relay: "wss://relay.test", app: GLOBAL_APP, connect: () => idleSocket(),
+      accountService: service, ovisRelays: ["wss://relay.test"], accountFetch: f.accountFetch });
+    cleanups.push(() => relay.shutdown());
+    return reopen(f.pc, { relay });
+  };
+  return { ...f, runs };
+}
+
+test.each([FROM, INTO])("a PC named for %s and stopped right after the switch reached its disk has the destination's relay pass once it runs again", async (named) => {
+  const f = await stoppedAtTheSwitch(named);
+  f.runs();
+  await journalGone(f.pc.stateDir);
+  await f.passFor(INTO);
+});
+
+test("a PC stopped again before its new account's relay pass came asks for it as it next starts", async () => {
+  const f = await stoppedAtTheSwitch();
+  f.faults.pass = true;
+  const again = f.runs();
+  await journalGone(f.pc.stateDir);
+  await again.stop();
+  expect(f.passAccount()).toBe(FROM);
+  f.faults.pass = false;
+  f.runs();
+  await f.passFor(INTO);
+});
+
+test("a cancel that comes once the server finished the move says the PC moved", async () => {
+  const f = await fixture();
+  await f.ready();
+  await journalGone(f.pc.stateDir);
+  expect(await f.move("cancel")).toMatchObject({ status: 200, body: { state: "moved", account: INTO } });
+  expect(f.pc.devices.account()).toBe(INTO);
+});
+
+test("a cancel that waited for an attempt which gave the move up says how it ended", async () => {
+  const f = await fixture();
+  await f.ready();
+  const mailbox = f.pc.app.context.services.accountMailbox;
+  const ask = mailbox.moveRelayPass.bind(mailbox);
+  const asked = Promise.withResolvers<void>(), answers = Promise.withResolvers<void>();
+  using _slow = spyOn(mailbox, "moveRelayPass").mockImplementation(async (...args) => {
+    const answer = await ask(...args);
+    asked.resolve();
+    await answers.promise;
+    return answer;
+  });
+  const polled = f.move();
+  await bounded(asked.promise);
+  expect((await f.send(f.path, "DELETE")).status).toBe(204);
+  const move = f.pc.app.context.services.accountMove!;
+  const cancelled = move.order({ into: INTO, stage: "cancel" });
+  answers.resolve();
+  const ended = { state: "aborted", account: INTO, reason: "listing_changed" } as const;
+  expect((await polled).body).toEqual(ended);
+  expect(await cancelled).toEqual(ended);
+  expect(f.pc.devices.account()).toBe(FROM);
+});
+
+/** Adds the PC, in no account since the destination dropped it (as `hears` finds out), to the account it moved out of again, from its own window. */
+async function addAgain(f: Awaited<ReturnType<typeof fixture>>, hears: () => Promise<unknown> = () => f.pc.app.context.services.accountMailbox.pull()): Promise<void> {
+  expect((await f.send(f.path, "DELETE")).status).toBe(204);
+  await hears();
+  expect(f.pc.devices.account()).toBeNull();
+  await setUpFor(f.pc, FROM);
+  const owner = f.pc.account.issueToken(FROM, { twoStep: true });
+  const proof = (await f.pc.local("/api/account/pc-proof", { method: "POST", headers, body: {} })).body;
+  expect((await f.send(f.path, "PUT", { ...f.entry, ...proof }, owner)).status).toBe(200);
+  expect((await f.send(`${f.path}/admit`, "POST", {}, owner)).status).toBe(200);
+  expect((await f.pc.local("/api/account/one-press", { method: "POST", headers, body: { account: FROM } })).status).toBe(200);
+  expect(f.pc.devices.account()).toBe(FROM);
+}
+
+test("a PC added to its old account again before the move left that one stays in it, with that account's devices", async () => {
+  const f = await fixture();
+  const listed = await phone();
+  const id = accountDeviceId(f.identity.server_id, listed.spki);
+  f.faults.leave = Number.POSITIVE_INFINITY;
+  await f.ready();
+  expect((await f.move()).status).toBe(202);
+  // the server's next ask of the old account comes minutes later while it cannot be reached: here, at the next start
+  f.pc.app.context.services.accountMove!.stop();
+  const asked = f.leaves.length;
+  await addAgain(f);
+  f.pc.account.registerDevice(FROM, listed.spki, "Listed");
+  expect(await f.pc.app.context.services.accountMailbox.readSnapshot()).toMatchObject({ committed: true });
+  expect(f.pc.app.context.services.accountRows?.row(id)?.state).toBe("live");
+  expect(f.journal()).toBe(true);
+  await f.pc.app.stop();
+  f.faults.leave = 0;
+  const app = reopen(f.pc, { accountService: { url: service, fetch: f.accountFetch } });
+  await journalGone(f.pc.stateDir);
+  expect(f.leaves).toHaveLength(asked);
+  expect(await f.rows(FROM)).toHaveLength(1);
+  const { accountMailbox, accountRows, devices } = app.context.services;
+  await accountMailbox.pull();
+  expect(devices.account()).toBe(FROM);
+  // still the account's row, which its removal there ends, and no pairing of this PC's own
+  expect(accountRows?.row(id)?.key).toBe(listed.spki);
+  expect(f.pc.stored().map((row) => row.id)).not.toContain(id);
+});
+
+test("a PC back in its old account before the move carried its rows reads that account again", async () => {
+  const f = await fixture();
+  const { accountMailbox, devices } = f.pc.app.context.services;
+  await f.ready();
+  const rename = privateStateFs.renameSync;
+  const write = spyOn(privateStateFs, "renameSync").mockImplementation((from, to) => {
+    if (to === join(f.pc.stateDir, "devices.json")) throw Object.assign(new Error("Sharing violation"), { code: "EPERM" });
+    rename(from, to);
+  });
+  try {
+    expect((await f.move()).status).toBe(202);
+    expect(devices.account()).toBe(INTO);
+    // no read of the destination while the rows wait: a device that signs in is what asks for the PC's listing there
+    await addAgain(f, () => accountMailbox.confirmsListing(devices.serviceBinding()!));
+  } finally { write.mockRestore(); }
+  await f.move();
+  await journalGone(f.pc.stateDir);
+  const listed = await phone();
+  f.pc.account.registerDevice(FROM, listed.spki, "Listed");
+  expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: true });
+  expect(devices.sessionRow(accountDeviceId(f.identity.server_id, listed.spki))?.key).toBe(listed.spki);
+});
+
+test("a move that finishes ends the notice of one given up before it", async () => {
+  const f = await fixture({ sibling: true });
+  expect((await f.move("prepare")).status).toBe(200);
+  expect((await f.move("cancel")).body).toMatchObject({ state: "aborted", reason: "cancelled" });
+  expect((await f.pc.local("/api/account/move")).body).toMatchObject({ into: null, aborted: { reason: "cancelled" } });
+  await f.ready();
+  await journalGone(f.pc.stateDir);
+  await addAgain(f);
+  expect((await f.pc.local("/api/account/move")).body).toEqual({ into: null });
 });
 
 test("a sibling folder's lock left by a killed process is taken over at start", async () => {

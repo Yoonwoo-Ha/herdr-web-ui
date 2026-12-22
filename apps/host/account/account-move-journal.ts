@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isAccountId } from "../../../packages/crypto/account-records.ts";
 import { isIsoTime } from "../../../packages/crypto/account-records.ts";
@@ -100,6 +100,7 @@ export class MoveJournalFile {
     });
   }
 
+  /** Ends the move, given up for `reason` or, with none, over: then the notice of one given up before it goes too. */
   remove(intent: MoveJournal, mayRemove: () => boolean, reason?: AccountMoveAborted["reason"]): boolean {
     // Unlink the active copy last so a crash during removal can retry.
     return this.lock(() => {
@@ -108,6 +109,8 @@ export class MoveJournalFile {
       // The notice goes to both folders before either journal does: a stop between these writes, then a start from
       // either folder, still finds the move given up
       if (reason !== undefined) for (const path of this.abortPaths) writePrivateState(path, { v: 1, id: intent.id, from: intent.from.account, into: intent.into, reason });
+      // a notice that cannot be deleted holds up no move that is over
+      else for (const path of this.abortPaths) { try { rmSync(path, { force: true }); } catch {} }
       for (const path of [...this.paths].reverse()) {
         const held = readMoveJournal(path);
         if (typeof held === "string") throw new Error("The move journal could not be read");

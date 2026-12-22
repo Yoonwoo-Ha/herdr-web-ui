@@ -10,18 +10,9 @@ import type { RelayIdentity } from "../relay/identity.ts";
 import type { UsedReport } from "../../../packages/protocol/account-snapshot.ts";
 import type { SnapshotPorts } from "./snapshot-read.ts";
 import type { RecordOutcome } from "./records.ts";
+import { AccountServiceRefusal, SERVICE_RETRY_MAX_MS } from "./service-refusal.ts";
 
-/** The account service refused a PC route: its status and error code, when it named one. */
-export class AccountServiceRefusal extends Error {
-  /**
-   * `retryAfter`: the seconds the service asks to wait (its `retry-after`), or null when it names none. `accountGone`: the
-   * account named no longer exists (deleted, or folded into another), which a `not_listed` says apart from a removal.
-   */
-  constructor(readonly status: number, readonly code: string | null, readonly path: string, readonly retryAfter: number | null = null, readonly accountGone = false) {
-    super(`The account service answered ${status} to ${path}`);
-    this.name = "AccountServiceRefusal";
-  }
-}
+export { AccountServiceRefusal, MAILBOX_PULL_MS, SERVICE_RETRY_MAX_MS } from "./service-refusal.ts";
 
 /** A refusal of `path` from the service's JSON problem envelope, including a listed PC's `step2_off` refusal. */
 export async function refusalOf(response: Response, path: string): Promise<AccountServiceRefusal> {
@@ -39,7 +30,6 @@ export async function refusalOf(response: Response, path: string): Promise<Accou
   return new AccountServiceRefusal(response.status, code, path, retryAfter, problem !== null && "account_gone" in problem && problem.account_gone === true);
 }
 
-export const MAILBOX_PULL_MS = 5 * 60_000;
 /** How old an admission may be for the PC to take an account join outside the pairing window. */
 export const ADMISSION_TTL_MS = 10 * 60_000;
 /** The least time between two pulls a join that missed asks for. */
@@ -55,11 +45,6 @@ export const SIGN_IN_IDS_MAX = 128;
 export const VOUCH_READ_GAP_MS = ASKED_PULL_MS;
 /** How long one such read has for its two calls together. */
 export const VOUCH_READ_MS = 5_000;
-/**
- * The longest wait a 429 or 503 of the account service holds this PC's reads back, whatever its `Retry-After` names: one
- * answer never shuts QR adds, sign-ins or the periodic pull (and the removals it brings) for long.
- */
-export const SERVICE_RETRY_MAX_MS = 60_000;
 
 /**
  * The account service's word on a link's key (AccountMailbox.vouch): whether it holds an admission for it, or that it

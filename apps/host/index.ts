@@ -83,7 +83,7 @@ import { mergeLocalRevokes, migrateAccountState } from "./account/legacy-state.t
 import { checkStateFolder, claimStateFolder, heldStateFolderPath, realStateDirectory, refuseStateSettings, type StateFolderHold, StateFolderRefusal, stateFolderEntry, stateFolderRefusal } from "./platform/state-folder.ts";
 import { deviceStoreRows } from "./account/device-store-rows.ts";
 import { mergeAccountState } from "./account/account-merge.ts";
-import { AccountMove } from "./account/account-move.ts";
+import { openAccountMove } from "./account/account-move-open.ts";
 import { openPcAccountSocket } from "./account/recovery-server.ts";
 import { JoinNotices } from "./services/access/join-notices.ts";
 import { Telemetry } from "./services/telemetry.ts";
@@ -382,7 +382,7 @@ export function createServer(
     devices, identity: () => ovisRelay.currentIdentity(),
     service: (() => { try { return accountServiceUrl(options.accountService?.url); } catch (error) { return error instanceof Error ? error : new Error(String(error)); } })(), ...(options.accountService?.fetch ? { fetch: options.accountService.fetch } : {}),
   });
-  const accountMove = pcAccount === null ? null : AccountMove.open({ stateDir, sibling: sibling ?? null, devices, relay: ovisRelay,
+  const accountMove = pcAccount === null ? null : openAccountMove({ stateDir, sibling: sibling ?? null, devices, relay: ovisRelay,
     mailbox: accountMailbox });
   // the machine profile has no open install: from its first answer only the caller on its owner's socket and a device through the relay with its proof get in
   if (options.profile === "machine") devices.closeGate();

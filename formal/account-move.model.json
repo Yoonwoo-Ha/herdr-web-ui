@@ -1,0 +1,65 @@
+{
+  "target": "apps/host/account/account-move.ts",
+  "mutants": [
+    {
+      "name": "a-cancel-gives-up-an-admitted-move",
+      "before": "if ((await this.ports.mailbox.moveListing(identity, intent.into)).admitted) return \"forward\";",
+      "after": "await this.ports.mailbox.moveListing(identity, intent.into);",
+      "breaks": "nothingWrongWasDone"
+    },
+    {
+      "name": "a-cancel-gives-up-a-move-that-ended",
+      "before": "      if (typeof current !== \"string\" && current?.id !== intent.id) return this.ended(intent);\n",
+      "after": "      void current;\n",
+      "breaks": "nothingWrongWasDone"
+    },
+    {
+      "name": "a-cancel-after-the-switch-says-cancelled",
+      "before": "return binding?.account === into ? moved(into) : { state",
+      "after": "return { state",
+      "breaks": "nothingWrongWasDone"
+    },
+    {
+      "name": "the-pass-is-brought-too-late",
+      "before": "      relay.switchWithPass(pass, intent.into, () => {\n        devices.rebindAccount(intent.from.bind_id, { account: intent.into, listing_id: listingId, at: intent.started_at });\n      });\n",
+      "after": "      devices.rebindAccount(intent.from.bind_id, { account: intent.into, listing_id: listingId, at: intent.started_at });\n      relay.switchWithPass(pass, intent.into, () => {});\n",
+      "breaks": "nothingWrongWasDone"
+    },
+    {
+      "name": "the-account-the-pc-is-back-in-is-left",
+      "before": "if (!isBack()) await mailbox.leaveMovedAccount",
+      "after": "await mailbox.leaveMovedAccount",
+      "breaks": "nothingWrongWasDone"
+    },
+    {
+      "name": "the-rows-of-the-account-the-pc-is-back-in-are-carried",
+      "before": "if (!isBack()) devices.settleMovedRows",
+      "after": "devices.settleMovedRows",
+      "breaks": "nothingWrongWasDone"
+    },
+    {
+      "name": "the-journal-goes-before-the-old-account-is-left",
+      "before": "    if (!isBack()) await mailbox.leaveMovedAccount(identity, intent.from.account);\n    this.journal.remove(intent, () => true);\n",
+      "after": "    this.journal.remove(intent, () => true);\n    if (!isBack()) await mailbox.leaveMovedAccount(identity, intent.from.account);\n",
+      "breaks": "nothingWrongWasDone"
+    },
+    {
+      "name": "a-listing-replaced-meanwhile-is-switched-to",
+      "before": "      if (!current.admitted || current.listing !== listing) return this.abort(intent, \"listing_changed\");\n",
+      "after": "      void current;\n",
+      "breaks": "nothingWrongWasDone"
+    },
+    {
+      "name": "a-move-that-waits-is-not-asked-again",
+      "before": "if (this.journal.read() !== null) this.retry(wait);",
+      "after": "void wait;",
+      "breaks": "aMoveGoesOn"
+    },
+    {
+      "name": "a-start-does-not-take-up-the-move",
+      "before": "else if (typeof intent === \"object\" && intent !== null) void this.run(intent);",
+      "after": "",
+      "breaks": "aMoveGoesOn"
+    }
+  ]
+}

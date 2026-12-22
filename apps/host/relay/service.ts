@@ -325,19 +325,23 @@ export class RelayService {
     return true;
   }
 
-  /** The account a pass taken outside the keeper was asked under (adoptPass): the next binding change to it asks for none. */
-  private adopted: string | null = null;
+  /** The pass a PC move brings to the change of binding it makes (switchWithPass). */
+  private brought: { readonly answer: unknown; readonly account: string } | null = null;
 
-  /** A pass a PC move asked for under `account` before switching to it: the keeper keeps it, and the switch asks no second. */
-  adoptPass(answer: unknown, account: string): void {
-    if (this.passKeeper?.adopt(answer)) this.adopted = account;
+  /**
+   * Runs `change`, a PC move's switch to `account`, with the pass it asked for under that account before: the change of
+   * binding takes it and asks no second. A switch that fails leaves the PC the pass of the account it is still in.
+   */
+  switchWithPass(answer: unknown, account: string, change: () => void): void {
+    this.brought = { answer, account };
+    try { change(); } finally { this.brought = null; }
   }
 
   /** The binding changed, so the next pass must name its account even if the last pass still works. */
   accountChanged(): void {
-    const adopted = this.adopted;
-    this.adopted = null;
-    if (adopted === null || adopted !== this.passAccount()) void this.passKeeper?.refresh();
+    const { brought } = this;
+    if (brought !== null && brought.account === this.passAccount() && this.passKeeper?.adopt(brought.answer)) return;
+    void this.passKeeper?.refresh();
   }
 
   /**

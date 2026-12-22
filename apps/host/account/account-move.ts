@@ -1,11 +1,14 @@
-import { randomBytes } from "node:crypto";
+/**
+ * A move of this PC between accounts. This file loads no crypto, file or network code, so that formal/account-move.tla.ts can
+ * run it: account-move-open.ts passes the real ones in.
+ */
 import type { AccountMoveAborted, AccountMoveAnswer, AccountMoveRequest, AccountMoveStatus } from "../../../packages/protocol/protocol.ts";
-import { logAccess } from "../platform/connection-diagnostics.ts";
 import type { DeviceStore } from "../services/access/devices.ts";
 import type { RelayIdentity } from "../relay/identity.ts";
 import type { MoveRelay } from "./relay-port.ts";
-import { AccountServiceRefusal, MAILBOX_PULL_MS, SERVICE_RETRY_MAX_MS, type AccountMailbox } from "./mailbox.ts";
-import { MoveJournalFile, type MoveJournal } from "./account-move-journal.ts";
+import type { AccountMailbox } from "./mailbox.ts";
+import type { MoveJournal, MoveJournalFile } from "./account-move-journal.ts";
+import { AccountServiceRefusal, MAILBOX_PULL_MS, SERVICE_RETRY_MAX_MS } from "./service-refusal.ts";
 
 const pending = { state: "pending" } as const;
 type MoveOutcome = AccountMoveAnswer | { readonly error: { readonly code: string; readonly message: string }; readonly status: number };
@@ -15,13 +18,22 @@ const moved = (account: string): AccountMoveAnswer => ({ state: "moved", account
 /** The first retry of a move that could not advance; each next one waits twice as long, up to a mailbox pull's period. */
 const RETRY_MS = 1_000;
 
-type Ports = {
-  readonly stateDir: string;
-  readonly sibling: string | null;
-  readonly devices: DeviceStore;
+export interface MoveClock {
+  now(): Date;
+  /** Runs `retry` once after `ms`; returns what calls it off. */
+  later(retry: () => void, ms: number): () => void;
+}
+
+export interface MovePorts {
+  readonly journal: Pick<MoveJournalFile, "read" | "aborted" | "begin" | "commit" | "remove">;
+  readonly devices: Pick<DeviceStore, "account" | "accountClears" | "failsClosed" | "rebindAccount" | "revokeAllError" | "settleMovedRows" | "standingAccountBinding">;
   readonly relay: MoveRelay;
-  readonly mailbox: AccountMailbox;
-};
+  readonly mailbox: Pick<AccountMailbox, "admission" | "commitMove" | "complete" | "leaveMovedAccount" | "moveListing" | "moveRelayPass" | "serviceOff">;
+  readonly clock: MoveClock;
+  readonly newId: () => string;
+  /** The binding was switched: said in the access log. */
+  readonly switched: () => void;
+}
 
 /**
  * A move of this PC from its account to another (`/api/account/move`, docs/account.md#pc-api), on the account
@@ -31,16 +43,15 @@ type Ports = {
  * never removes the destination's listing.
  */
 export class AccountMove {
-  private readonly journal: MoveJournalFile;
+  private readonly journal: MovePorts["journal"];
   /** One step at a time: an attempt, and a cancel that must see what the attempt took. */
   private turn: Promise<unknown> = Promise.resolve();
   private attempt: { readonly id: string; readonly result: Promise<MoveOutcome> } | null = null;
-  private timer: ReturnType<typeof setTimeout> | undefined;
+  private cancelRetry: (() => void) | undefined;
   private retries = 0;
   private stopped = false;
 
-  static open(ports: Ports): AccountMove { return new AccountMove(ports); }
-  private constructor(private readonly ports: Ports) { this.journal = new MoveJournalFile(ports.stateDir, ports.sibling); }
+  constructor(private readonly ports: MovePorts) { this.journal = ports.journal; }
 
   status(): AccountMoveStatus {
     const intent = this.journal.read();
@@ -56,8 +67,12 @@ export class AccountMove {
     const held = this.journal.read();
     if (typeof held === "string") return unavailable();
     if (held !== null && held.into !== into) return refuse("move_in_progress", "This PC is already moving to a different account");
-    if (stage === "cancel") return held === null ? { state: "aborted", account: into, reason: "cancelled" } : this.cancel(held);
     const binding = devices.standingAccountBinding();
+    if (stage === "cancel") {
+      if (held !== null) return this.cancel(held);
+      // the server may have finished the move before this cancel came
+      return binding?.account === into ? moved(into) : { state: "aborted", account: into, reason: "cancelled" };
+    }
     const pc = relay.publicFields();
     // an automatic move names the account it saw gone: from any other account (moved meanwhile) it starts nothing
     if (request.from !== undefined && (held?.from.account ?? binding?.account) !== request.from) return refuse("source_changed", "This PC is no longer in the account it was to move out of");
@@ -78,8 +93,8 @@ export class AccountMove {
     if (stage === undefined && ended !== null && ended.answer.account === into && ended.from === binding.account) return ended.answer;
     if (stage !== "prepare") return refuse("move_not_started", "Start moving this PC from its own window first");
     try {
-      const started = this.journal.begin({ v: 1, id: randomBytes(16).toString("hex"), server_id: pc.server_id, from: { account: binding.account, bind_id: binding.bind_id },
-        into, started_at: new Date().toISOString(), ...(request.provider === undefined ? {} : { provider: request.provider }) });
+      const started = this.journal.begin({ v: 1, id: this.ports.newId(), server_id: pc.server_id, from: { account: binding.account, bind_id: binding.bind_id },
+        into, started_at: this.ports.clock.now().toISOString(), ...(request.provider === undefined ? {} : { provider: request.provider }) });
       if (typeof started === "string" || started === null) return unavailable();
       if (started.into !== into) return refuse("move_in_progress", "This PC is already moving to a different account");
       if (started.from.bind_id !== binding.bind_id || started.server_id !== pc.server_id) return this.run(started);
@@ -99,7 +114,12 @@ export class AccountMove {
     else if (typeof intent === "object" && intent !== null) void this.run(intent);
   }
 
-  stop(): void { this.stopped = true; clearTimeout(this.timer); }
+  stop(): void { this.stopped = true; this.callOffRetry(); }
+
+  private callOffRetry(): void {
+    this.cancelRetry?.();
+    this.cancelRetry = undefined;
+  }
 
   private exclusively<T>(work: () => Promise<T>): Promise<T> {
     const next = this.turn.then(work, work);
@@ -109,10 +129,9 @@ export class AccountMove {
 
   private retry(seconds = 0): void {
     if (this.stopped) return;
-    clearTimeout(this.timer);
+    this.callOffRetry();
     const waitMs = Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, SERVICE_RETRY_MAX_MS) : 0;
-    this.timer = setTimeout(() => { this.timer = undefined; this.resume(); }, Math.max(waitMs, Math.min(MAILBOX_PULL_MS, RETRY_MS * 2 ** this.retries++)));
-    this.timer.unref();
+    this.cancelRetry = this.ports.clock.later(() => { this.cancelRetry = undefined; this.resume(); }, Math.max(waitMs, Math.min(MAILBOX_PULL_MS, RETRY_MS * 2 ** this.retries++)));
   }
 
   private failed<T>(error: unknown, result: T): T {
@@ -126,8 +145,7 @@ export class AccountMove {
     if (running?.id === intent.id) {
       return again ? running.result.then(outcome => "state" in outcome && outcome.state === "sign_in" && !this.stopped ? this.run(intent) : outcome) : running.result;
     }
-    clearTimeout(this.timer);
-    this.timer = undefined;
+    this.callOffRetry();
     let wait = 0;
     const result: Promise<MoveOutcome> = this.exclusively(() => this.settle(intent)).catch((error: unknown) => {
       wait = error instanceof AccountServiceRefusal ? error.retryAfter ?? 0 : 0;
@@ -149,14 +167,21 @@ export class AccountMove {
    */
   private cancel(intent: MoveJournal): Promise<MoveOutcome> {
     return this.exclusively(async (): Promise<MoveOutcome | "forward"> => {
+      // what this cancel waited for may have ended the move
+      const current = this.journal.read();
+      if (typeof current !== "string" && current?.id !== intent.id) return this.ended(intent);
       if (this.committed(intent)) return "forward";
       const identity = this.ports.relay.currentIdentity();
       if (identity?.server_id !== intent.server_id) return "forward";
-      try {
-        if ((await this.ports.mailbox.moveListing(identity, intent.into)).admitted) return "forward";
-      } catch (error) { return this.failed(error, pending); }
+      if ((await this.ports.mailbox.moveListing(identity, intent.into)).admitted) return "forward";
       return this.abort(intent, "cancelled");
-    }).then(outcome => outcome === "forward" ? this.run(intent) : outcome);
+    }).catch((error: unknown) => this.failed(error, pending)).then(outcome => outcome === "forward" ? this.run(intent) : outcome);
+  }
+
+  /** How a move whose journal is gone ended: by its switch, or given up. */
+  private ended(intent: MoveJournal): MoveOutcome {
+    return this.committed(intent) ? moved(intent.into)
+      : { state: "aborted", account: intent.into, reason: this.journal.aborted(intent.id)?.answer.reason ?? "cancelled" };
   }
 
   /** The switch happened: this binding's clear says it moved to the destination, whatever stands since. */
@@ -176,8 +201,7 @@ export class AccountMove {
     const current = this.journal.read();
     if (typeof current === "string") return pending;
     // the journal went while this step waited its turn: the move ended, by its switch or by giving up
-    if (current === null || current.id !== intent.id) return this.committed(intent) ? moved(intent.into)
-      : { state: "aborted", account: intent.into, reason: this.journal.aborted(intent.id)?.answer.reason ?? "cancelled" };
+    if (current === null || current.id !== intent.id) return this.ended(intent);
     const ended = this.journal.aborted(intent.id);
     if (ended !== null && !this.committed(intent)) return this.abort(intent, ended.answer.reason);
     const identity = relay.currentIdentity();
@@ -222,14 +246,15 @@ export class AccountMove {
       if (before?.bind_id !== intent.from.bind_id || relay.currentIdentity()?.server_id !== identity.server_id) return "binding_changed";
       if (this.stopped || devices.failsClosed || devices.revokeAllError) return "pending";
       // the pass the destination just issued is the one kept: the switch asks for no second one
-      relay.adoptPass(pass, intent.into);
-      devices.rebindAccount(intent.from.bind_id, { account: intent.into, listing_id: listingId, at: intent.started_at });
+      relay.switchWithPass(pass, intent.into, () => {
+        devices.rebindAccount(intent.from.bind_id, { account: intent.into, listing_id: listingId, at: intent.started_at });
+      });
       devices.settleMovedRows({ from: intent.from.account, at: intent.started_at });
-      logAccess({ event: "account.binding.moved" });
+      this.ports.switched();
       return "switched";
     }));
     if (changed === undefined) {
-      if (this.journal.read() === null) return { state: "aborted", account: intent.into, reason: this.journal.aborted(intent.id)?.answer.reason ?? "cancelled" };
+      if (this.journal.read() === null) return this.ended(intent);
       if (this.committed(intent)) return this.finish(intent, identity);
       if (this.journal.aborted(intent.id) !== null) return this.abort(intent, this.journal.aborted(intent.id)!.answer.reason);
       if (devices.standingAccountBinding()?.bind_id !== intent.from.bind_id) return this.abort(intent, "binding_changed");
@@ -243,17 +268,20 @@ export class AccountMove {
   /**
    * After the switch: the destination's add is completed (its receipt is kept and sent again by the mailbox, whatever
    * it answers), then the old account is left, asked again until it answers 204. Only then does the journal go.
+   * A PC the destination dropped since may have been added to the old account again: its listing and rows there are of
+   * that new add, so it neither leaves nor carries them.
    */
   private async finish(intent: MoveJournal, identity: RelayIdentity): Promise<MoveOutcome> {
     const { relay, mailbox, devices } = this.ports;
-    devices.settleMovedRows({ from: intent.from.account, at: intent.started_at });
+    const isBack = () => devices.standingAccountBinding()?.account === intent.from.account;
+    if (!isBack()) devices.settleMovedRows({ from: intent.from.account, at: intent.started_at });
     const binding = devices.standingAccountBinding();
     if (binding?.account === intent.into) {
       if (relay.savedRelayAccount() !== intent.into) relay.setRelayAccount(intent.into, intent.provider ?? null);
       if (binding.listing_id !== undefined) await mailbox.complete(intent.into, binding.listing_id);
     }
     if (this.stopped || relay.currentIdentity()?.server_id !== identity.server_id) return pending;
-    await mailbox.leaveMovedAccount(identity, intent.from.account);
+    if (!isBack()) await mailbox.leaveMovedAccount(identity, intent.from.account);
     this.journal.remove(intent, () => true);
     return moved(intent.into);
   }

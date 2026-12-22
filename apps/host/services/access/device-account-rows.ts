@@ -61,7 +61,8 @@ export function markBeforeMove(row: StoredDevice, mark: BeforeMove): StoredDevic
  * account's rows on this PC, which GET /api/devices lists.
  */
 export class DeviceAccountRows {
-  private movingRows = false;
+  /** The binding a move made, by id, until the rows of the account it left are carried (rebindAccount). */
+  private movingInto: string | null = null;
   private unbindingSessions: number | null = null;
 
   constructor(private readonly state: Pick<DeviceStoreState, "devices" | "failedDenies" | "failedRows" | "revocations">, private readonly core: DeviceStoreCore) {}
@@ -84,7 +85,8 @@ export class DeviceAccountRows {
   standingAccountBinding(): AccountBinding | null { const pc = this.core.pc; pc?.refresh(); return pc?.binding() ?? null; }
   accountClears(): readonly AccountClear[] { return this.core.pc?.clears() ?? []; }
 
-  accountRowsMoving(): boolean { return this.movingRows; }
+  /** Only while the binding the move made stands: a PC that left it, by any way, has no read of that account to hold back. */
+  accountRowsMoving(): boolean { return this.movingInto !== null && this.core.pc?.binding()?.bind_id === this.movingInto; }
 
   rebindAccount(fromBindId: string, next: Parameters<PcAccountState["rebind"]>[1]): void {
     this.core.assertWritable();
@@ -92,7 +94,7 @@ export class DeviceAccountRows {
     if (pc === null) throw new Error("An account move needs OVIS_ACCOUNT_OPENS_ALL");
     // Until the old rows are saved as local pairings, a target snapshot must not replace their only copy.
     pc.rebind(fromBindId, next);
-    this.movingRows = true;
+    this.movingInto = pc.binding()?.bind_id ?? null;
   }
 
   /** The id of this PC's binding when it stands on the account service's word alone (bindByService), else null. */
@@ -209,7 +211,7 @@ export class DeviceAccountRows {
       this.state.devices = next;
     }
     if (ids.length) this.core.joinedRows?.removeRows(ids, "promoted");
-    this.movingRows = false;
+    this.movingInto = null;
   }
 
   /** Every account-joined row ends: its sessions close first, then it leaves account-devices.json (T44, P8 order). */
