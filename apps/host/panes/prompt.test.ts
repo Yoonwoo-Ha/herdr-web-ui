@@ -3,7 +3,6 @@ import { parseCodexNotes } from "../dialogs/codex.ts";
 
 import { omoEditorRows } from "../dialogs/omo.ts";
 import { mkdtempSync, rmSync } from "node:fs";
-import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { InteractivePrompt } from "../../../packages/protocol/protocol.ts";
@@ -27,6 +26,7 @@ import { parseFallbackPrompt } from "../dialogs/fallback.ts";
 import { ANSI_RE } from "../dialogs/shared.ts";
 
 
+import { listenAsHerdr } from "./prompt-socket.fixture.ts";
 import { labels, omo48PendingFixture, omoExtensionTail, omoPendingFixture, omoTaskRows, withOmoExtensionTail } from "./prompt.fixture.ts";
 
 describe("interactive prompt parsing", () => {
@@ -170,8 +170,9 @@ Claude has written up a plan and is ready to execute. Would you like to proceed?
     expect(labels(approval)).toEqual(["Approve", "Deny"]);
   });
 
-  test("recognizes OMP's clipped legacy single-select footer only with its full menu identity", () => {
-    const screen = (footer = "Enter select · n note · ↑/↓ move · Tab/←/→ · Esc can…", rows = ["❯ ○ Local socket", "  ○ Remote relay", "  ○ Other (type your own)"], suffix = "") => `
+  describe("OMP's legacy single-select footer, clipped by its panel", () => {
+    const HINT = "Enter select · n note · ↑/↓ move";
+    const screen = (footer = `${HINT} · Tab/←/→ · Esc can…`, rows = ["❯ ○ Local socket", "  ○ Remote relay", "  ○ Other (type your own)"], suffix = "") => `
 ╭─ Ask ─────────────────────────────────────────────────╮
 │ Which route should carry the fictional session?       │
 ├───────────────────────────────────────────────────────┤
@@ -180,36 +181,45 @@ ${rows.map((row) => `│ ${row.padEnd(52)}│`).join("\n")}
 │ ${footer.padEnd(52)}│
 ╰───────────────────────────────────────────────────────╯${suffix}
 `;
-    const prompt = parseInteractivePrompt("omp", screen());
-    expect(prompt).toMatchObject({ kind: "question", question: "Which route should carry the fictional session?", custom_option_index: 2 });
-    expect(labels(prompt)).toEqual(["Local socket", "Remote relay"]);
-    expect(answerKeys(prompt!, { option_index: 1 })).toEqual([{ keys: ["down"] }, { keys: ["enter"] }]);
-    for (const clipped of ["c…", "ca…", "can…", "canc…", "cance…"]) {
-      expect(parseInteractivePrompt("omp", screen(`Enter select · n note · ↑/↓ move · Tab/←/→ · Esc ${clipped}`))).not.toBeNull();
-    }
-    expect(parseInteractivePrompt("omp", screen("Enter select · n note · ↑/↓ move · Esc ca…"))).not.toBeNull();
-    expect(parseInteractivePrompt("omp", screen("Enter select · n note · ↑/↓ move · Esc…"))).not.toBeNull();
-    expect(parseInteractivePrompt("omp", screen("Enter select · n note · ↑/↓ move · Tab/←/→…"))).not.toBeNull();
-    expect(parseInteractivePrompt("omp", screen("Enter select · n note · ↑/↓ move · Tab/←/→..."))).not.toBeNull();
 
-    expect(parseInteractivePrompt("omp", screen("Enter select · ↑/↓ move · Tab/←/→ · Esc can…"))).toBeNull();
-    expect(parseInteractivePrompt("omp", screen("Enter select · n note · Tab/←/→ · Esc can…"))).toBeNull();
-    expect(parseInteractivePrompt("omp", screen("Enter select · ↑/↓ move · Tab/←/→…"))).toBeNull();
-    expect(parseInteractivePrompt("omp", screen("Enter select · n note · ↑/↓ move · Tab/←/→"))).toBeNull();
-    expect(parseInteractivePrompt("omp", screen("Enter select · n note · ↑/↓ move · Tab/←/…"))).toBeNull();
-    for (const unmarked of ["c", "ca", "can"]) {
-      expect(parseInteractivePrompt("omp", screen(`Enter select · n note · ↑/↓ move · Tab/←/→ · Esc ${unmarked}`))).toBeNull();
-    }
-    expect(parseInteractivePrompt("omp", screen("Enter select · n note · ↑/↓ move · Esc"))).toBeNull();
-    expect(parseInteractivePrompt("omp", screen("Enter select · n note · ↑/↓ move · Tab/←/→ · Esc cypress…"))).toBeNull();
-    expect(parseInteractivePrompt("omp", screen(undefined, ["❯ ○ Local socket", "  ○ Remote relay"]))).toBeNull();
-    expect(parseInteractivePrompt("omp", screen(undefined, ["❯ ○ Local socket", "❯ ○ Remote relay", "  ○ Other (type your own)"]))).toBeNull();
-    expect(parseInteractivePrompt("omp", screen(undefined, ["❯ ○ Local socket", "  ○ Remote relay", "  Other (type your own)"]))).toBeNull();
-    expect(parseInteractivePrompt("omp", screen(undefined, ["❯ ○ Local socket", " ○ Remote relay", "  ○ Other (type your own)"]))).toBeNull();
-    expect(parseInteractivePrompt("omp", screen(undefined, ["   ❯ ○ Local socket", "     ○ Remote relay", "     ○ Other (type your own)"]))).not.toBeNull();
-    expect(parseInteractivePrompt("omp", screen(undefined, undefined, "\nUnrelated output\n"))).toBeNull();
+    test.each([
+      ["Esc c…", screen(`${HINT} · Tab/←/→ · Esc c…`)],
+      ["Esc ca…", screen(`${HINT} · Tab/←/→ · Esc ca…`)],
+      ["Esc can…", screen(`${HINT} · Tab/←/→ · Esc can…`)],
+      ["Esc canc…", screen(`${HINT} · Tab/←/→ · Esc canc…`)],
+      ["Esc cance…", screen(`${HINT} · Tab/←/→ · Esc cance…`)],
+      ["Esc ca… with no Tab", screen(`${HINT} · Esc ca…`)],
+      ["Esc… with no Tab", screen(`${HINT} · Esc…`)],
+      ["Tab/←/→…", screen(`${HINT} · Tab/←/→…`)],
+      ["Tab/←/→...", screen(`${HINT} · Tab/←/→...`)],
+      ["Esc can…, under rows set further in", screen(undefined, ["   ❯ ○ Local socket", "     ○ Remote relay", "     ○ Other (type your own)"])],
+    ])("reads the menu over a footer that ends at %s", (_end, drawn) => {
+      const prompt = parseInteractivePrompt("omp", drawn);
+      expect(prompt).toMatchObject({ kind: "question", question: "Which route should carry the fictional session?", custom_option_index: 2 });
+      expect(labels(prompt)).toEqual(["Local socket", "Remote relay"]);
+      expect(answerKeys(prompt!, { option_index: 1 })).toEqual([{ keys: ["down"] }, { keys: ["enter"] }]);
+    });
+
+    test.each([
+      ["no note key", screen("Enter select · ↑/↓ move · Tab/←/→ · Esc can…")],
+      ["no note key, cut after Tab", screen("Enter select · ↑/↓ move · Tab/←/→…")],
+      ["no move keys", screen("Enter select · n note · Tab/←/→ · Esc can…")],
+      ["Tab's own keys cut", screen(`${HINT} · Tab/←/…`)],
+      ["an end not marked as cut: Tab/←/→", screen(`${HINT} · Tab/←/→`)],
+      ["an end not marked as cut: Esc", screen(`${HINT} · Esc`)],
+      ["an end not marked as cut: Esc c", screen(`${HINT} · Tab/←/→ · Esc c`)],
+      ["an end not marked as cut: Esc ca", screen(`${HINT} · Tab/←/→ · Esc ca`)],
+      ["an end not marked as cut: Esc can", screen(`${HINT} · Tab/←/→ · Esc can`)],
+      ["another word after Esc", screen(`${HINT} · Tab/←/→ · Esc cypress…`)],
+      ["no typed-answer row", screen(undefined, ["❯ ○ Local socket", "  ○ Remote relay"])],
+      ["a typed-answer row without its mark", screen(undefined, ["❯ ○ Local socket", "  ○ Remote relay", "  Other (type your own)"])],
+      ["two cursors", screen(undefined, ["❯ ○ Local socket", "❯ ○ Remote relay", "  ○ Other (type your own)"])],
+      ["a row out of its column", screen(undefined, ["❯ ○ Local socket", " ○ Remote relay", "  ○ Other (type your own)"])],
+      ["output under the panel", screen(undefined, undefined, "\nUnrelated output\n")],
+    ])("offers no card for %s", (_why, drawn) => {
+      expect(parseInteractivePrompt("omp", drawn)).toBeNull();
+    });
   });
-
 
   test("parses current OMP question hints and keeps descriptions out of the answer rows", () => {
     const screen = `
@@ -3555,34 +3565,17 @@ describe("Claude's suggestion on a prompt poll", () => {
     const root = mkdtempSync(join(tmpdir(), "herdr-prompt-suggestion-"));
     const path = join(root, "herdr.sock");
     const reads: string[] = [];
-    const sockets = new Set<Socket>();
-    const server = createServer((socket) => {
-      sockets.add(socket);
-      socket.on("close", () => sockets.delete(socket));
-      socket.on("error", () => undefined);
-      let input = "";
-      socket.on("data", (chunk) => {
-        input += chunk.toString();
-        if (!input.includes("\n")) return;
-        const request = JSON.parse(input.split("\n")[0]!) as { id: string; method: string; params: { format?: string } };
-        const answer = (result: unknown) => socket.end(`${JSON.stringify({ id: request.id, result })}\n`);
-        if (request.method === "session.snapshot") {
-          return answer({ snapshot: { panes: [{ pane_id: "p_1", agent: "claude", agent_status: status }], layouts: [] } });
-        }
-        if (request.method === "pane.process_info") return answer({ process_info: { pane_id: "p_1", foreground_processes: [] } });
-        if (request.method !== "pane.read") throw new Error(`unexpected fixture RPC: ${request.method}`);
-        reads.push(request.params.format ?? "");
-        if (request.params.format === "text") answer({ read: { text: "Done.\n\n────────\n❯ \n────────\n" } });
-      });
+    const stopHerdr = await listenAsHerdr(path, (request, answer) => {
+      if (request.method === "session.snapshot") {
+        return answer({ snapshot: { panes: [{ pane_id: "p_1", agent: "claude", agent_status: status }], layouts: [] } });
+      }
+      if (request.method === "pane.process_info") return answer({ process_info: { pane_id: "p_1", foreground_processes: [] } });
+      if (request.method !== "pane.read") throw new Error(`unexpected fixture RPC: ${request.method}`);
+      reads.push(request.params.format ?? "");
+      if (request.params.format === "text") answer({ read: { text: "Done.\n\n────────\n❯ \n────────\n" } });
     });
-    await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(path, resolve); });
-    const previous = process.env["HERDR_SOCKET"];
-    process.env["HERDR_SOCKET"] = path;
     try { await run(reads); } finally {
-      if (previous === undefined) delete process.env["HERDR_SOCKET"];
-      else process.env["HERDR_SOCKET"] = previous;
-      for (const socket of sockets) socket.destroy();
-      server.close();
+      stopHerdr();
       rmSync(root, { recursive: true, force: true });
     }
   }
@@ -3625,41 +3618,24 @@ describe("gjc's and omp's suggestion on a prompt poll", () => {
     const root = mkdtempSync(join(tmpdir(), "herdr-prompt-suggestion-"));
     const path = join(root, "herdr.sock");
     const reads: string[] = [];
-    const sockets = new Set<Socket>();
-    const server = createServer((socket) => {
-      sockets.add(socket);
-      socket.on("close", () => sockets.delete(socket));
-      socket.on("error", () => undefined);
-      let input = "";
-      socket.on("data", (chunk) => {
-        input += chunk.toString();
-        if (!input.includes("\n")) return;
-        const request = JSON.parse(input.split("\n")[0]!) as { id: string; method: string; params: { format?: string } };
-        const answer = (result: unknown) => socket.end(`${JSON.stringify({ id: request.id, result })}\n`);
-        const scrollAt = (rows: number | null) => rows === null ? null : { offset_from_bottom: rows, max_offset_from_bottom: 100, viewport_rows: 40 };
-        if (request.method === "session.snapshot") {
-          return answer({ snapshot: { panes: [{ pane_id: "p_1", agent, agent_status: status, scroll: scrollAt(offset) }], layouts: [] } });
-        }
-        if (request.method === "pane.get") {
-          reads.push("scroll");
-          if (after === "stall") return;
-          if (after === "fail") return socket.end(`${JSON.stringify({ id: request.id, error: { code: "herdr_unavailable", message: "no answer" } })}\n`);
-          return answer({ pane: { pane_id: "p_1", agent, agent_status: status, scroll: scrollAt(after) } });
-        }
-        if (request.method !== "pane.read") throw new Error(`unexpected fixture RPC: ${request.method}`);
-        reads.push(request.params.format ?? "");
-        const text = request.params.format === "ansi" ? screen : screen.replace(ANSI_RE, "");
-        answer({ read: { text } });
-      });
+    const stopHerdr = await listenAsHerdr(path, (request, answer, socket) => {
+      const scrollAt = (rows: number | null) => rows === null ? null : { offset_from_bottom: rows, max_offset_from_bottom: 100, viewport_rows: 40 };
+      if (request.method === "session.snapshot") {
+        return answer({ snapshot: { panes: [{ pane_id: "p_1", agent, agent_status: status, scroll: scrollAt(offset) }], layouts: [] } });
+      }
+      if (request.method === "pane.get") {
+        reads.push("scroll");
+        if (after === "stall") return;
+        if (after === "fail") return socket.end(`${JSON.stringify({ id: request.id, error: { code: "herdr_unavailable", message: "no answer" } })}\n`);
+        return answer({ pane: { pane_id: "p_1", agent, agent_status: status, scroll: scrollAt(after) } });
+      }
+      if (request.method !== "pane.read") throw new Error(`unexpected fixture RPC: ${request.method}`);
+      reads.push(request.params.format ?? "");
+      const text = request.params.format === "ansi" ? screen : screen.replace(ANSI_RE, "");
+      answer({ read: { text } });
     });
-    await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(path, resolve); });
-    const previous = process.env["HERDR_SOCKET"];
-    process.env["HERDR_SOCKET"] = path;
     try { await run(reads); } finally {
-      if (previous === undefined) delete process.env["HERDR_SOCKET"];
-      else process.env["HERDR_SOCKET"] = previous;
-      for (const socket of sockets) socket.destroy();
-      server.close();
+      stopHerdr();
       rmSync(root, { recursive: true, force: true });
     }
   }

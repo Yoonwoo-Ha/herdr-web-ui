@@ -1,6 +1,5 @@
 import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { InteractivePrompt, PromptAnswer } from "../../../packages/protocol/protocol.ts";
@@ -8,6 +7,7 @@ import { OpenCodePromptState } from "../agents/opencode/opencode-prompt.ts";
 import type { OmpLookups } from "./prompt-askings.ts";
 import { KeyRefused } from "./prompt-answer-keys.ts";
 import { parseInteractivePrompt, type PromptRequestOptions, shownPromptText } from "./prompt-read.ts";
+import { listenAsHerdr } from "./prompt-socket.fixture.ts";
 import { handlePromptRequest } from "./prompt.ts";
 import { sessionSnapshot } from "../herdr/client.ts";
 import { TestClock } from "../../../packages/protocol/time.test-helpers.ts";
@@ -241,45 +241,27 @@ async function withPane(agent: string, screen: string, run: (pane: Pane) => Prom
   }
   // Session authorization is not under test; the real reader still consumes each call record.
   const resolveTranscript = agent === "omp" ? spyOn(transcriptPaths, "ompTranscriptPath").mockResolvedValue({ path: transcript, blobs: null }) : null;
-  const sockets = new Set<Socket>();
-  const server = createServer((socket) => {
-    sockets.add(socket);
-    socket.on("close", () => sockets.delete(socket));
-    socket.on("error", () => undefined);
-    let input = "";
-    socket.on("data", (chunk) => {
-      input += chunk.toString();
-      if (!input.includes("\n")) return;
-      const request = JSON.parse(input.split("\n")[0]!) as { id: string; method: string; params: { keys?: string[]; text?: string; format?: string } };
-      // a call held with no reply stays open until the teardown destroys its socket
-      const held = pane.onRpc?.(request.method) === "no reply";
-      const answer = (result: unknown) => {
-        if (!held) socket.end(`${JSON.stringify({ id: request.id, result })}\n`);
-      };
-      if (request.method === "session.snapshot") return answer({ snapshot: { panes: [{ pane_id: "p_1", agent: pane.agent, agent_status: "blocked", cwd: pane.cwd ?? (pane.agent === "omp" ? root : undefined), ...(pane.omo ? { agent_session: { agent: "omo", kind: "path", value: pane.omo.path } } : {}) }], layouts: [] } });
-      if (request.method === "pane.read") return answer({ read: { text: pane.agent === "omp" ? request.params.format === "ansi" ? pane.visible ?? pane.screen : pane.screen.replace(ANSI_RE, "") : pane.screen } });
-      if (request.method === "pane.get") return answer({ pane: { pane_id: "p_1", scroll: { offset_from_bottom: 0 } } });
-      if (request.method === "pane.process_info") return answer({ process_info: { foreground_processes: pane.omo ? [{ pid: pane.omo.pid, argv: ["omo"] }] : ["codex", "omp"].includes(pane.agent) ? [{ pid: 2147483647, argv: [`/usr/bin/${pane.foreground ?? pane.agent}`] }] : [] } });
-      if (request.method === "agent.get") return answer({ agent: {} });
-      if (request.method !== "pane.send_keys" && request.method !== "pane.send_text") throw new Error(`unexpected fixture RPC: ${request.method}`);
-      for (const sent of request.params.keys ?? [`text:${request.params.text}`]) {
-        pane.sent.push(sent);
-        pane.onSent?.(sent);
-      }
-      answer({});
-    });
+  const stopHerdr = await listenAsHerdr(path, (request, reply) => {
+    // a call held with no reply stays open until the teardown destroys its socket
+    const held = pane.onRpc?.(request.method) === "no reply";
+    const answer = (result: unknown) => { if (!held) reply(result); };
+    if (request.method === "session.snapshot") return answer({ snapshot: { panes: [{ pane_id: "p_1", agent: pane.agent, agent_status: "blocked", cwd: pane.cwd ?? (pane.agent === "omp" ? root : undefined), ...(pane.omo ? { agent_session: { agent: "omo", kind: "path", value: pane.omo.path } } : {}) }], layouts: [] } });
+    if (request.method === "pane.read") return answer({ read: { text: pane.agent === "omp" ? request.params.format === "ansi" ? pane.visible ?? pane.screen : pane.screen.replace(ANSI_RE, "") : pane.screen } });
+    if (request.method === "pane.get") return answer({ pane: { pane_id: "p_1", scroll: { offset_from_bottom: 0 } } });
+    if (request.method === "pane.process_info") return answer({ process_info: { foreground_processes: pane.omo ? [{ pid: pane.omo.pid, argv: ["omo"] }] : ["codex", "omp"].includes(pane.agent) ? [{ pid: 2147483647, argv: [`/usr/bin/${pane.foreground ?? pane.agent}`] }] : [] } });
+    if (request.method === "agent.get") return answer({ agent: {} });
+    if (request.method !== "pane.send_keys" && request.method !== "pane.send_text") throw new Error(`unexpected fixture RPC: ${request.method}`);
+    for (const sent of request.params.keys ?? [`text:${request.params.text}`]) {
+      pane.sent.push(sent);
+      pane.onSent?.(sent);
+    }
+    answer({});
   });
-  await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(path, resolve); });
-  const previous = process.env["HERDR_SOCKET"];
-  process.env["HERDR_SOCKET"] = path;
   const owner = agent === "agy" ? spyOn(agy, "agySelection").mockResolvedValue("first") : undefined;
   try { await run(pane); } finally {
     owner?.mockRestore();
     resolveTranscript?.mockRestore();
-    if (previous === undefined) delete process.env["HERDR_SOCKET"];
-    else process.env["HERDR_SOCKET"] = previous;
-    for (const socket of sockets) socket.destroy();
-    server.close();
+    stopHerdr();
     rmSync(root, { recursive: true, force: true });
   }
 }

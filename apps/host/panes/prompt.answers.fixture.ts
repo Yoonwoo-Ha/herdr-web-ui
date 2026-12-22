@@ -4,13 +4,13 @@ import * as claudeSessions from "../agents/claude/claude-sessions.ts";
 import { forgetAbsentClaudePanes } from "../agents/claude/claude-selection.ts";
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { InteractivePrompt } from "../../../packages/protocol/protocol.ts";
 
 import { formsAnswered, promptWaitEnded } from "./prompt-askings.ts";
 
+import { listenAsHerdr } from "./prompt-socket.fixture.ts";
 import { handlePromptRequest } from "./prompt.ts";
 
 
@@ -51,86 +51,69 @@ export async function withPane(agent: string, status: string, screen: string, ru
   const path = join(root, "herdr.sock");
   const pane: Pane = { agent, status, screen, sent: [], root };
   const owner = agent === "agy" ? spyOn(agy, "agySelection").mockResolvedValue("first") : undefined;
-  const sockets = new Set<Socket>();
-  const server = createServer((socket) => {
-    sockets.add(socket);
-    socket.on("close", () => sockets.delete(socket));
-    socket.on("error", () => undefined);
-    let input = "";
-    socket.on("data", (chunk) => {
-      input += chunk.toString();
-      if (!input.includes("\n")) return;
-      const request = JSON.parse(input.split("\n")[0]!) as { id: string; method: string; params: { keys?: string[]; text?: string; format?: string; source?: string } };
-      const answer = (result: unknown) => socket.end(`${JSON.stringify({ id: request.id, result })}\n`);
-      if (request.method === "session.snapshot") {
-        const reply = () => answer({ snapshot: { panes: Array.from({ length: 1 + (pane.more ?? 0) }, (_, index) => ({ pane_id: `p_${index + 1}`, agent: pane.agent, agent_status: pane.status, cwd: pane.cwd, ...(index === 0 && pane.grid ? { grid: pane.grid } : {}), ...(pane.omo ? { agent_session: { agent: "omo", kind: "path", value: pane.omo.path } } : {}) })), layouts: [] } });
-        const delay = pane.nextSnapshotDelay;
-        pane.nextSnapshotDelay = undefined;
-        if (delay === undefined) return reply();
-        return void setTimeout(reply, delay);
+  const stopHerdr = await listenAsHerdr(path, (request, answer, socket) => {
+    if (request.method === "session.snapshot") {
+      const reply = () => answer({ snapshot: { panes: Array.from({ length: 1 + (pane.more ?? 0) }, (_, index) => ({ pane_id: `p_${index + 1}`, agent: pane.agent, agent_status: pane.status, cwd: pane.cwd, ...(index === 0 && pane.grid ? { grid: pane.grid } : {}), ...(pane.omo ? { agent_session: { agent: "omo", kind: "path", value: pane.omo.path } } : {}) })), layouts: [] } });
+      const delay = pane.nextSnapshotDelay;
+      pane.nextSnapshotDelay = undefined;
+      if (delay === undefined) return reply();
+      return void setTimeout(reply, delay);
+    }
+    if (request.method === "pane.read") {
+      pane.onRead?.();
+      if (pane.nextReadFails) {
+        pane.nextReadFails = false;
+        return void socket.destroy();
       }
-      if (request.method === "pane.read") {
-        pane.onRead?.();
-        if (pane.nextReadFails) {
-          pane.nextReadFails = false;
-          return void socket.destroy();
-        }
-        const screen = () => request.params.source === "visible" && pane.visibleScreen !== undefined ? pane.visibleScreen : request.params.format === "ansi" ? pane.viewport ?? pane.screen : pane.screen;
-        const gate = pane.holdRead;
-        if (gate) {
-          pane.holdRead = undefined;
-          const text = screen();
-          pane.onReadHeld?.();
-          return void gate.then(() => answer({ read: { text } }));
-        }
-        const once = pane.nextRead;
-        pane.nextRead = undefined;
-        if (once) return void setTimeout(() => answer({ read: { text: once.text } }), once.delay);
-        const reply = () => answer({ read: { text: screen() } });
-        if (pane.readDelay === undefined) return reply();
-        return void setTimeout(reply, pane.readDelay);
+      const screen = () => request.params.source === "visible" && pane.visibleScreen !== undefined ? pane.visibleScreen : request.params.format === "ansi" ? pane.viewport ?? pane.screen : pane.screen;
+      const gate = pane.holdRead;
+      if (gate) {
+        pane.holdRead = undefined;
+        const text = screen();
+        pane.onReadHeld?.();
+        return void gate.then(() => answer({ read: { text } }));
       }
-      if (request.method === "pane.process_info") {
-        pane.onProcessInfo?.();
-        return answer({ process_info: { foreground_processes: pane.omo?.live ? [{ pid: pane.omo.pid, argv: ["omo"] }]
-          : pane.agent === "claude" ? [{ pid: 4321, argv: ["claude"] }]
-          : pane.agent === "omp" ? [pane.ompStopped ? { pid: 4100, argv: ["/bin/bash"] } : { pid: 4242, argv: ["omp"] }]
-          : pane.agent === "pi" ? [pane.piGone ? { pid: 4100, argv: ["/bin/bash"] } : { pid: 4343, argv: ["node", "/usr/local/bin/pi"] }]
-          : pane.agent === "hermes" ? [pane.hermesStopped ? { pid: 4100, argv: ["/bin/zsh"] } : { pid: 4444, argv: pane.hermesArgv ?? ["/usr/local/bin/hermes"] }]
-          : pane.agent === "kiro" ? [{ pid: 4545, argv: ["kiro-cli", "chat"] }]
-          // a Codex pane runs Codex: its rollout is read only while one does
-          : pane.agent === "codex" ? [{ pid: 2147483647, argv: ["/usr/bin/codex"] }] : [] } });
-      }
-      if (request.method === "pane.get") return answer({ pane: { pane_id: "p_1", agent: pane.agent, agent_status: pane.status, ...(pane.grid ? { grid: pane.grid } : {}) } });
-      if (request.method === "agent.get" && pane.agentUnanswered) return;
-      if (request.method === "agent.get") return answer({ agent: pane.rollout ? { agent_session: { kind: "path", value: pane.rollout } } : {} });
-      if (request.method !== "pane.send_keys" && request.method !== "pane.send_text") throw new Error(`unexpected fixture RPC: ${request.method}`);
-      let lost = false;
-      for (const sent of request.params.keys ?? [`text:${request.params.text}`]) {
-        pane.sent.push(sent);
-        pane.onSent?.(sent);
-        lost ||= sent === pane.replyLostOn;
-      }
-      if (lost) return void socket.destroy();
-      const held = pane.holdSend;
-      pane.holdSend = undefined;
-      if (held) return void held.then(() => answer({}));
-      answer({});
-    });
+      const once = pane.nextRead;
+      pane.nextRead = undefined;
+      if (once) return void setTimeout(() => answer({ read: { text: once.text } }), once.delay);
+      const reply = () => answer({ read: { text: screen() } });
+      if (pane.readDelay === undefined) return reply();
+      return void setTimeout(reply, pane.readDelay);
+    }
+    if (request.method === "pane.process_info") {
+      pane.onProcessInfo?.();
+      return answer({ process_info: { foreground_processes: pane.omo?.live ? [{ pid: pane.omo.pid, argv: ["omo"] }]
+        : pane.agent === "claude" ? [{ pid: 4321, argv: ["claude"] }]
+        : pane.agent === "omp" ? [pane.ompStopped ? { pid: 4100, argv: ["/bin/bash"] } : { pid: 4242, argv: ["omp"] }]
+        : pane.agent === "pi" ? [pane.piGone ? { pid: 4100, argv: ["/bin/bash"] } : { pid: 4343, argv: ["node", "/usr/local/bin/pi"] }]
+        : pane.agent === "hermes" ? [pane.hermesStopped ? { pid: 4100, argv: ["/bin/zsh"] } : { pid: 4444, argv: pane.hermesArgv ?? ["/usr/local/bin/hermes"] }]
+        : pane.agent === "kiro" ? [{ pid: 4545, argv: ["kiro-cli", "chat"] }]
+        // a Codex pane runs Codex: its rollout is read only while one does
+        : pane.agent === "codex" ? [{ pid: 2147483647, argv: ["/usr/bin/codex"] }] : [] } });
+    }
+    if (request.method === "pane.get") return answer({ pane: { pane_id: "p_1", agent: pane.agent, agent_status: pane.status, ...(pane.grid ? { grid: pane.grid } : {}) } });
+    if (request.method === "agent.get" && pane.agentUnanswered) return;
+    if (request.method === "agent.get") return answer({ agent: pane.rollout ? { agent_session: { kind: "path", value: pane.rollout } } : {} });
+    if (request.method !== "pane.send_keys" && request.method !== "pane.send_text") throw new Error(`unexpected fixture RPC: ${request.method}`);
+    let lost = false;
+    for (const sent of request.params.keys ?? [`text:${request.params.text}`]) {
+      pane.sent.push(sent);
+      pane.onSent?.(sent);
+      lost ||= sent === pane.replyLostOn;
+    }
+    if (lost) return void socket.destroy();
+    const held = pane.holdSend;
+    pane.holdSend = undefined;
+    if (held) return void held.then(() => answer({}));
+    answer({});
   });
-  await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(path, resolve); });
-  const previous = process.env["HERDR_SOCKET"];
-  process.env["HERDR_SOCKET"] = path;
   formsAnswered.delete("p_1");
   const selection = agent === "claude" ? spyOn(claudeSessions, "claudeForegroundSession").mockResolvedValue(crypto.randomUUID()) : null;
   try { await run(pane); } finally {
     owner?.mockRestore();
     selection?.mockRestore();
     if (selection) forgetAbsentClaudePanes([]);
-    if (previous === undefined) delete process.env["HERDR_SOCKET"];
-    else process.env["HERDR_SOCKET"] = previous;
-    for (const socket of sockets) socket.destroy();
-    server.close();
+    stopHerdr();
     rmSync(root, { recursive: true, force: true });
   }
 }

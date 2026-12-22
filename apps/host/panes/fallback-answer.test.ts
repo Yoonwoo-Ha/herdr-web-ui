@@ -1,10 +1,10 @@
 import { expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { InteractivePrompt } from "../../../packages/protocol/protocol.ts";
 import { agentPickerOwnsScreen, parseFallbackPrompt } from "../dialogs/fallback.ts";
+import { listenAsHerdr } from "./prompt-socket.fixture.ts";
 import { handlePromptRequest } from "./prompt.ts";
 import * as recordCards from "./record-cards.ts";
 import * as agy from "./agy-selection.ts";
@@ -17,38 +17,21 @@ async function withPane(agent: string, status: string, screen: string, run: (pan
   const root = mkdtempSync(join(tmpdir(), "herdr-fallback-answer-"));
   const path = join(root, "herdr.sock");
   const pane: Pane = { agent, screen, sent: [], automatic: [] };
-  const sockets = new Set<Socket>();
-  const server = createServer((socket) => {
-    sockets.add(socket);
-    socket.on("close", () => sockets.delete(socket));
-    socket.on("error", () => undefined);
-    let input = "";
-    socket.on("data", (chunk) => {
-      input += chunk.toString();
-      if (!input.includes("\n")) return;
-      const request = JSON.parse(input.split("\n")[0]!) as { id: string; method: string; params: { keys?: string[]; text?: string; automatic?: boolean } };
-      const answer = (result: unknown) => socket.end(`${JSON.stringify({ id: request.id, result })}\n`);
-      if (request.method === "session.snapshot") return answer({ snapshot: { panes: [{ pane_id: "p_1", agent: pane.agent, agent_status: status }], layouts: [] } });
-      if (request.method === "pane.read") { pane.onRead?.(); return answer({ read: { text: pane.screen } }); }
-      if (request.method === "pane.process_info") return answer({ process_info: { shell_pid: 4100, foreground_process_group_id: pane.front ? 4100 : 4545, foreground_processes: pane.front ? [{ pid: 4100, name: pane.front[0]!.replace(/^-/, ""), argv: pane.front }] : [] } });
-      if (request.method === "pane.get") return answer({ pane: { pane_id: "p_1" } });
-      if (request.method === "agent.get") return answer({ agent: {} });
-      if (request.method !== "pane.send_keys" && request.method !== "pane.send_text") throw new Error(`unexpected fixture RPC: ${request.method}`);
-      pane.sent.push(...(request.params.keys ?? [`text:${request.params.text}`]));
-      pane.automatic.push(request.params.automatic === true);
-      answer({});
-    });
+  const stopHerdr = await listenAsHerdr(path, (request, answer) => {
+    if (request.method === "session.snapshot") return answer({ snapshot: { panes: [{ pane_id: "p_1", agent: pane.agent, agent_status: status }], layouts: [] } });
+    if (request.method === "pane.read") { pane.onRead?.(); return answer({ read: { text: pane.screen } }); }
+    if (request.method === "pane.process_info") return answer({ process_info: { shell_pid: 4100, foreground_process_group_id: pane.front ? 4100 : 4545, foreground_processes: pane.front ? [{ pid: 4100, name: pane.front[0]!.replace(/^-/, ""), argv: pane.front }] : [] } });
+    if (request.method === "pane.get") return answer({ pane: { pane_id: "p_1" } });
+    if (request.method === "agent.get") return answer({ agent: {} });
+    if (request.method !== "pane.send_keys" && request.method !== "pane.send_text") throw new Error(`unexpected fixture RPC: ${request.method}`);
+    pane.sent.push(...(request.params.keys ?? [`text:${request.params.text}`]));
+    pane.automatic.push(request.params.automatic === true);
+    answer({});
   });
-  await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(path, resolve); });
-  const previous = process.env["HERDR_SOCKET"];
-  process.env["HERDR_SOCKET"] = path;
   const owner = agent === "agy" ? spyOn(agy, "agySelection").mockResolvedValue("first") : undefined;
   try { await run(pane); } finally {
     owner?.mockRestore();
-    if (previous === undefined) delete process.env["HERDR_SOCKET"];
-    else process.env["HERDR_SOCKET"] = previous;
-    for (const socket of sockets) socket.destroy();
-    server.close();
+    stopHerdr();
     rmSync(root, { recursive: true, force: true });
   }
 }

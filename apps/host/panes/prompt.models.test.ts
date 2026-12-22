@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HerdrPane, InteractivePrompt } from "../../../packages/protocol/protocol.ts";
@@ -22,7 +21,8 @@ import { parsedByPublicPrompt } from "../dialogs/shared.ts";
 
 import { typingLeases } from "../terminal/typing-lease.ts";
 import { inputLedger } from "../terminal/input-ledger.ts";
-import { CLAUDE_EFFORT_ARROW, CODEX_HEAD, claudeBackgroundApproval, CLAUDE_BACKGROUND_APPROVAL_FOOTER, EARLIER_BRIDGE_CARD_ID, labels, CLAUDE_EFFORT_HINT, CLAUDE_EFFORT_SET, CLAUDE_MODEL_CLOSED, CLAUDE_MODEL_HINT, CLAUDE_MODELS, CLAUDE_ULTRACODE_SET, claudeEffort, claudeFruitQuestion, claudeModelList, CODEX_LEVELS, CODEX_MODELS, CODEX_OPENS, CODEX_PICKS, codexLevels, codexList, codexModels, PI_THINKING_HINT, piThinking } from "./prompt.fixture.ts";
+import { listenAsHerdr } from "./prompt-socket.fixture.ts";
+import { type Choice, CLAUDE_EFFORT_ARROW, CODEX_HEAD, claudeBackgroundApproval, CLAUDE_BACKGROUND_APPROVAL_FOOTER, EARLIER_BRIDGE_CARD_ID, labels, CLAUDE_EFFORT_HINT, CLAUDE_EFFORT_SET, CLAUDE_MODEL_CLOSED, CLAUDE_MODEL_HINT, CLAUDE_MODELS, CLAUDE_ULTRACODE_SET, claudeEffort, claudeFruitQuestion, claudeModelList, CODEX_LEVELS, CODEX_MODELS, CODEX_OPENS, CODEX_PICKS, codexLevels, codexList, codexModels, type KeyPlan, PI_THINKING_HINT, piThinking, press } from "./prompt.fixture.ts";
 
 describe("Claude's plan card on a prompt poll", () => {
   const SCREEN = `
@@ -51,37 +51,20 @@ Claude has written up a plan and is ready to execute. Would you like to proceed?
     const planFile = join(root, "claude", "plans", "mellow-purring-pike.md");
     writeFileSync(transcript, `${JSON.stringify({ type: "user", slug: "mellow-purring-pike" })}\n`);
     writeFileSync(planFile, "# Plan\n\n1. The first step, gone from the pane.\n4. The last step that fits the pane.\n");
-    const sockets = new Set<Socket>();
-    const server = createServer((socket) => {
-      sockets.add(socket);
-      socket.on("close", () => sockets.delete(socket));
-      socket.on("error", () => undefined);
-      let input = "";
-      socket.on("data", (chunk) => {
-        input += chunk.toString();
-        if (!input.includes("\n")) return;
-        const request = JSON.parse(input.split("\n")[0]!) as { id: string; method: string };
-        const answer = (result: unknown) => socket.end(`${JSON.stringify({ id: request.id, result })}\n`);
-        if (request.method === "session.snapshot") {
-          return answer({ snapshot: { panes: [{ pane_id: "p_1", agent: "claude", agent_status: "blocked" }], layouts: [] } });
-        }
-        if (request.method === "pane.send_keys" || request.method === "pane.send_text") {
-          planTyped.push((request as unknown as { params: unknown }).params);
-          return answer({});
-        }
-        if (request.method === "pane.process_info") return answer({ process_info: { pane_id: "p_1", foreground_processes: [] } });
-        if (request.method !== "pane.read") throw new Error(`unexpected fixture RPC: ${request.method}`);
-        answer({ read: { text: SCREEN } });
-      });
+    const stopHerdr = await listenAsHerdr(path, (request, answer) => {
+      if (request.method === "session.snapshot") {
+        return answer({ snapshot: { panes: [{ pane_id: "p_1", agent: "claude", agent_status: "blocked" }], layouts: [] } });
+      }
+      if (request.method === "pane.send_keys" || request.method === "pane.send_text") {
+        planTyped.push(request.params);
+        return answer({});
+      }
+      if (request.method === "pane.process_info") return answer({ process_info: { pane_id: "p_1", foreground_processes: [] } });
+      if (request.method !== "pane.read") throw new Error(`unexpected fixture RPC: ${request.method}`);
+      answer({ read: { text: SCREEN } });
     });
-    await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(path, resolve); });
-    const previous = process.env["HERDR_SOCKET"];
-    process.env["HERDR_SOCKET"] = path;
     try { await run(transcript, planFile); } finally {
-      if (previous === undefined) delete process.env["HERDR_SOCKET"];
-      else process.env["HERDR_SOCKET"] = previous;
-      for (const socket of sockets) socket.destroy();
-      server.close();
+      stopHerdr();
       rmSync(root, { recursive: true, force: true });
     }
   }
@@ -195,94 +178,71 @@ describe("pi's dialogs", () => {
   const MENU_HINT = " ↑↓ navigate  enter select  escape/ctrl+c cancel";
   const select = piScreen(" Allow dangerous command?\n\n → Allow once\n   Always allow\n   Block\n" + MENU_HINT);
 
-  test("reads an extension's select as its options, in pi's own order", () => {
-    const prompt = parseInteractivePrompt("pi", select)!;
-    expect(prompt.kind).toBe("question");
-    expect(prompt.question).toBe("Allow dangerous command?");
-    expect(prompt.options.map((option) => option.label)).toEqual(["Allow once", "Always allow", "Block"]);
-    expect(answerKeys(prompt, { option_index: 1 })).toEqual([{ keys: ["down"] }, { keys: ["enter"] }]);
-    expect(answerKeys(prompt, { option_index: 2 })).toEqual([{ keys: ["down"] }, { keys: ["down"] }, { keys: ["enter"] }]);
-  });
+  // OmO's own drawings are pi's widget with Escape named `esc`; a dialog with a timeout counts down after its title,
+  // or after a confirm's message (senpi asks a confirm as a select titled `${title}\n${message}`)
+  const ESC_HINT = " ↑↓ navigate  enter select  esc/ctrl+c cancel";
+  const initDeep = (seconds: number, title = "Init-deep") => piScreen(` ${title} (${seconds}s)\n\n → Run now\n   Skip this time\n   Never in this project\n   Never anywhere\n${ESC_HINT}`);
+  const confirm = (count: string, message = "All messages will be lost.") => piScreen(` Clear session?\n ${message}${count}\n\n → Yes\n   No\n${ESC_HINT}`);
+  const input = (title: string) => piScreen(` ${title}\n\n>\n enter submit  esc/ctrl+c cancel`);
+  // The wrap as pi 0.87.1 draws it in a pane 46 columns wide: a row three columns in, its rest one.
+  const WRAPPED_HINT = " ↑↓ navigate  enter select  escape/ctrl+c\n cancel\n";
 
-  // As OmO 5.1.40 drew its init-deep advisor: pi's widget, Escape named `esc`, a timeout ticking in the title
-  test("reads OmO's select, which names Escape esc and counts down in its title", () => {
-    const omo = (seconds: number, title = "Init-deep") => piScreen(` ${title} (${seconds}s)\n\n → Run now\n   Skip this time\n   Never in this project\n   Never anywhere\n ↑↓ navigate  enter select  esc/ctrl+c cancel`);
-    const prompt = parseInteractivePrompt("pi", omo(9))!;
-    expect(prompt.fallback).toBeUndefined();
-    expect(prompt.question).toBe("Init-deep (9s)");
-    expect(prompt.options.map((option) => option.label)).toEqual(["Run now", "Skip this time", "Never in this project", "Never anywhere"]);
-    expect(answerKeys(prompt, { option_index: 2 })).toEqual([{ keys: ["down"] }, { keys: ["down"] }, { keys: ["enter"] }]);
-    expect(parseInteractivePrompt("pi", omo(8))!.id).toBe(prompt.id);
-    expect(parseInteractivePrompt("pi", omo(9, "Reindex"))!.id).not.toBe(prompt.id);
-    const input = parseInteractivePrompt("pi", piScreen(" Branch name?\n\n>\n enter submit  esc/ctrl+c cancel"))!;
-    expect(input.custom_option_index).toBe(0);
-  });
-
-  test("reads a confirm as an approval, and declines it by pressing No", () => {
-    const prompt = parseInteractivePrompt("pi", piScreen(" Clear session?\n All messages will be lost.\n\n → Yes\n   No\n" + MENU_HINT))!;
-    expect(prompt.kind).toBe("approval");
-    expect(prompt.title).toBe("Clear session?");
-    expect(prompt.question).toBe("All messages will be lost.");
-    expect(prompt.options.map((option) => option.label)).toEqual(["Yes", "No"]);
+  test.each<[string, string, Partial<InteractivePrompt>, string[], [Choice, KeyPlan][]]>([
+    ["an extension's select, in pi's own order", select,
+      { kind: "question", question: "Allow dangerous command?" }, ["Allow once", "Always allow", "Block"],
+      [[{ option_index: 1 }, press("down", "enter")], [{ option_index: 2 }, press("down", "down", "enter")]]],
+    // OmO 5.1.40's init-deep advisor
+    ["OmO's select, counting down", initDeep(9),
+      { kind: "question", question: "Init-deep (9s)" }, ["Run now", "Skip this time", "Never in this project", "Never anywhere"],
+      [[{ option_index: 2 }, press("down", "down", "enter")]]],
     // measured on pi: pressing "No" answers the confirmation false, where Escape would leave
     // it unanswered, so the card's decline presses the row it shows
-    expect(answerKeys(prompt, { option_index: 1 })).toEqual([{ keys: ["down"] }, { keys: ["enter"] }]);
-  });
-
-  // senpi asks a confirm as a select titled `${title}\n${message}`, so a timeout ticks at the end of the message
-  test("keeps a timed confirm's card through its countdown, which ticks after its message", () => {
-    const confirm = (seconds: number, message = "All messages will be lost.") => piScreen(` Clear session?\n ${message} (${seconds}s)\n\n → Yes\n   No\n ↑↓ navigate  enter select  esc/ctrl+c cancel`);
-    const prompt = parseInteractivePrompt("pi", confirm(9))!;
-    expect(prompt.kind).toBe("approval");
-    expect(prompt.question).toBe("All messages will be lost. (9s)");
-    expect(parseInteractivePrompt("pi", confirm(8))!.id).toBe(prompt.id);
-    expect(parseInteractivePrompt("pi", confirm(9, "Only this tab is cleared."))!.id).not.toBe(prompt.id);
-    // a narrow pane can wrap `(10s)` onto a line of its own where `(9s)` still fits
-    const wrappedCount = piScreen(" Clear session?\n All messages will be lost.\n (10s)\n\n \u2192 Yes\n   No\n \u2191\u2193 navigate  enter select  esc/ctrl+c cancel");
-    expect(parseInteractivePrompt("pi", wrappedCount)!.id).toBe(prompt.id);
-  });
-
-  // senpi's text input counts down in its title
-  test("keeps a timed input's card through its countdown, which ticks after its title", () => {
-    const input = (seconds: number, title = "Branch name?") => piScreen(` ${title} (${seconds}s)\n\n>\n enter submit  esc/ctrl+c cancel`);
-    const prompt = parseInteractivePrompt("pi", input(9))!;
-    expect(prompt.custom_option_index).toBe(0);
-    expect(prompt.question).toBe("Branch name? (9s)");
-    expect(parseInteractivePrompt("pi", input(8))!.id).toBe(prompt.id);
-    expect(parseInteractivePrompt("pi", input(9, "Tag name?"))!.id).not.toBe(prompt.id);
-    // as senpi wraps a title at 46 columns: the count alone on the last line, as the count is
-    const narrow = (seconds: number, grace = 30) => piScreen(` Restart with a grace period of (${grace}s)\n before deploying? (${seconds}s)\n\n>\n enter submit  esc/ctrl+c cancel`);
-    const alone = (seconds: number) => piScreen(` What should the new release branch be named?\n (${seconds}s)\n\n>\n enter submit  esc/ctrl+c cancel`);
-    expect(parseInteractivePrompt("pi", alone(8))!.id).toBe(parseInteractivePrompt("pi", alone(9))!.id);
-    expect(parseInteractivePrompt("pi", narrow(8))!.id).toBe(parseInteractivePrompt("pi", narrow(9))!.id);
-    expect(parseInteractivePrompt("pi", narrow(9, 60))!.id).not.toBe(parseInteractivePrompt("pi", narrow(9))!.id);
-  });
-
-  test("lets the chat type an answer to a dialog that wants text", () => {
-    const prompt = parseInteractivePrompt("pi", piScreen(" Branch name?\n\n>\n enter submit  escape/ctrl+c cancel"))!;
-    expect(prompt.question).toBe("Branch name?");
-    expect(prompt.custom_option_index).toBe(0);
+    ["a confirm, declined by pressing No", piScreen(" Clear session?\n All messages will be lost.\n\n → Yes\n   No\n" + MENU_HINT),
+      { kind: "approval", title: "Clear session?", question: "All messages will be lost." }, ["Yes", "No"],
+      [[{ option_index: 1 }, press("down", "enter")]]],
+    ["a confirm, counting down after its message", confirm(" (9s)"),
+      { kind: "approval", title: "Clear session?", question: "All messages will be lost. (9s)" }, ["Yes", "No"],
+      [[{ option_index: 1 }, press("down", "enter")]]],
     // the `>` line already owns the input: an Enter typed before the answer submits the dialog
     // empty, and the answer is left behind to be typed into pi's own prompt
     // the line is emptied first: text typed into it in the terminal would stay around the answer
-    expect(answerKeys(prompt, { custom_text: "feat/x" })).toEqual([{ keys: ["ctrl+k"] }, { keys: ["ctrl+u"] }, { text: "feat/x" }, { keys: ["enter"] }]);
+    ["a dialog that wants text", piScreen(" Branch name?\n\n>\n enter submit  escape/ctrl+c cancel"),
+      { question: "Branch name?", custom_option_index: 0 }, ["Type your answer"],
+      [[{ custom_text: "feat/x" }, [...press("ctrl+k", "ctrl+u"), { text: "feat/x" }, ...press("enter")]]]],
+    ["OmO's text dialog", input("Branch name?"), { question: "Branch name?", custom_option_index: 0 }, ["Type your answer"], []],
+    ["a text dialog, counting down", input("Branch name? (9s)"), { question: "Branch name? (9s)", custom_option_index: 0 }, ["Type your answer"], []],
+    // one option, so a tap lands on the row it names
+    ["an option a narrow pane wrapped", piScreen(` Where should this change go next?\n\n → Keep it on the staging environment for now\n and wait for review\n   Deploy to production\n   Cancel\n\n${WRAPPED_HINT}`),
+      { question: "Where should this change go next?" }, ["Keep it on the staging environment for now and wait for review", "Deploy to production", "Cancel"],
+      [[{ option_index: 1 }, press("down", "enter")]]],
+    ["a wrapped option away from the cursor", piScreen(` Pick one\n\n → Cancel\n   Keep it on the staging environment for now\n and wait for review\n   Deploy to production\n\n${WRAPPED_HINT}`),
+      { question: "Pick one" }, ["Cancel", "Keep it on the staging environment for now and wait for review", "Deploy to production"],
+      [[{ option_index: 2 }, press("down", "down", "enter")]]],
+    ["a confirm's wrapped message, whole under the dialog's own title", piScreen(` Delete the branch?\n This removes the local branch and its remote\n counterpart for good.\n\n → Yes\n   No\n\n${WRAPPED_HINT}`),
+      { kind: "approval", title: "Delete the branch?", question: "This removes the local branch and its remote counterpart for good." }, ["Yes", "No"], []],
+  ])("reads %s", (_dialog, screen, card, options, picks) => {
+    const prompt = parseInteractivePrompt("pi", screen)!;
+    expect(prompt).toMatchObject(card);
+    expect(prompt.fallback).toBeUndefined();
+    expect(labels(prompt)).toEqual(options);
+    for (const [choice, keys] of picks) expect(answerKeys(prompt, choice)).toEqual(keys);
   });
 
-  // The wrap as pi 0.87.1 draws it in a pane 46 columns wide: a row three columns in, its rest one.
-  test("reads an option a narrow pane wrapped as one option, so a tap lands on the row it names", () => {
-    const narrow = piScreen(" Where should this change go next?\n\n → Keep it on the staging environment for now\n and wait for review\n   Deploy to production\n   Cancel\n\n ↑↓ navigate  enter select  escape/ctrl+c\n cancel\n");
-    const prompt = parseInteractivePrompt("pi", narrow)!;
-    expect(prompt.options.map((option) => option.label)).toEqual(['Keep it on the staging environment for now and wait for review', "Deploy to production", "Cancel"]);
-    expect(answerKeys(prompt, { option_index: 1 })).toEqual([{ keys: ["down"] }, { keys: ["enter"] }]);
-    const second = piScreen(" Pick one\n\n → Cancel\n   Keep it on the staging environment for now\n and wait for review\n   Deploy to production\n\n ↑↓ navigate  enter select  escape/ctrl+c\n cancel\n");
-    expect(parseInteractivePrompt("pi", second)!.options.map((option) => option.label)).toEqual(["Cancel", "Keep it on the staging environment for now and wait for review", "Deploy to production"]);
-  });
-
-  test("reads a confirm's wrapped message whole, under the dialog's own title", () => {
-    const prompt = parseInteractivePrompt("pi", piScreen(" Delete the branch?\n This removes the local branch and its remote\n counterpart for good.\n\n → Yes\n   No\n\n ↑↓ navigate  enter select  escape/ctrl+c\n cancel\n"))!;
-    expect(prompt.kind).toBe("approval");
-    expect(prompt.title).toBe("Delete the branch?");
-    expect(prompt.question).toBe("This removes the local branch and its remote counterpart for good.");
+  // as senpi wraps a title at 46 columns: the count alone on the last line, as the count is
+  const graced = (seconds: number, grace = 30) => input(`Restart with a grace period of (${grace}s)\n before deploying? (${seconds}s)`);
+  const alone = (seconds: number) => input(`What should the new release branch be named?\n (${seconds}s)`);
+  test.each([
+    ["OmO's select", initDeep(9), initDeep(8), initDeep(9, "Reindex")],
+    ["a confirm", confirm(" (9s)"), confirm(" (8s)"), confirm(" (9s)", "Only this tab is cleared.")],
+    // a narrow pane can wrap `(10s)` onto a line of its own where `(9s)` still fits
+    ["a confirm whose count wrapped", confirm(" (9s)"), confirm("\n (10s)"), confirm(" (9s)", "Only this tab is cleared.")],
+    ["a text dialog", input("Branch name? (9s)"), input("Branch name? (8s)"), input("Tag name? (9s)")],
+    ["a wrapped title with the count alone", alone(9), alone(8), input("Branch name? (9s)")],
+    ["a wrapped title with a time of its own", graced(9), graced(8), graced(9, 60)],
+  ])("keeps the card of %s through its countdown, and not for other words", (_dialog, shown, later, other) => {
+    const prompt = parseInteractivePrompt("pi", shown)!;
+    expect(parseInteractivePrompt("pi", later)!.id).toBe(prompt.id);
+    expect(parseInteractivePrompt("pi", other)!.id).not.toBe(prompt.id);
   });
 
   test("offers nothing once the dialog is answered, moved through, or never opened", () => {
@@ -423,44 +383,6 @@ Could not refresh llama.cpp; showing cached models.
 ${MODEL_HINT}
 ────────────────────────────────────────${FOOTER}`;
 
-  test("reads the catalogue, naming the model answering now", () => {
-    const prompt = parseInteractivePrompt("pi", wide)!;
-    expect(prompt.kind).toBe("question");
-    expect(prompt.question).toBe("Select model (currently vllm/Qwen/Qwen3.8-27B [lwsa-platform])");
-    expect(prompt.options.map((option) => option.label)).toEqual([
-      "vllm/Qwen/Qwen3.8-27B [lwsa-platform] · default",
-      "vllm-flash/Qwen3.8-Flash-Next [lwsa-platform]",
-    ]);
-    expect(answerKeys(prompt, { option_index: 1 })).toEqual([{ keys: ["down"] }, { keys: ["enter"] }]);
-    expect(parseInteractivePrompt("pi", `${wide}\nSome later output\nand more`)).toBeNull();
-  });
-
-  test("navigates from where pi drew the cursor, which is the model in use", () => {
-    const moved = wide.replace("→ ✓ vllm/Qwen/Qwen3.8-27B [lwsa-platform] · default\n    vllm-flash/Qwen3.8-Flash-Next [lwsa-platform]",
-      "  ✓ vllm/Qwen/Qwen3.8-27B [lwsa-platform] · default\n→ vllm-flash/Qwen3.8-Flash-Next [lwsa-platform]");
-    const prompt = parseInteractivePrompt("pi", moved)!;
-    expect(prompt.question).toBe("Select model (currently vllm/Qwen/Qwen3.8-27B [lwsa-platform])");
-    expect(answerKeys(prompt, { option_index: 0 })).toEqual([{ keys: ["up"] }, { keys: ["enter"] }]);
-  });
-
-  test("voids a catalogue whose rows run out mid-name rather than offering the ones before it", () => {
-    // a screen redrawn while pi is still writing it ends a row in the middle of its provider
-    // bracket. Stopping there is right, but the rows before it were already collected, and
-    // offering them is a catalogue pi never drew: the reader would count down into a list whose
-    // rest does not exist, and the count the card shows would not be the list pi has.
-    const cut = `────────────────────────────────────────
-
-Only showing models from configured providers. Use /login to add providers.
->
-
-→ ✓ vllm/Qwen/Qwen3.8-27B [lwsa-platform] · default
-    vllm-flash/Qwen3.8-Flash-Next [lwsa-platform]
-    another-model [provider-
-${MODEL_HINT}
-────────────────────────────────────────${FOOTER}`;
-    expect(parseInteractivePrompt("pi", cut)).toBeNull();
-  });
-
   // Captured from pi 0.87.1 running /model in a 46-column pane, the width a phone leaves it:
   // the hint splits across two lines, and so does a model's own name, which drops the provider's
   // bracket — the one mark that tells a row from pi's notes — onto a line of its own at column
@@ -486,35 +408,6 @@ Escape/Ctrl+C to cancel
 0.0%/215k (auto)  vllm-flash/Qwen3.8-Flash-Nex
 `;
 
-  test("reads the catalogue off a phone's pane, joining the rows pi wrapped", () => {
-    const prompt = parseInteractivePrompt("pi", narrow)!;
-    expect(prompt).not.toBeNull();
-    expect(prompt.options.map((option) => option.label)).toEqual([
-      "vllm-flash/Qwen3.8-Flash-Next [lwsa-platform] · default",
-      "vllm/Qwen/Qwen3.8-27B [lwsa-platform]",
-    ]);
-    expect(prompt.question).toBe("Select model (currently vllm-flash/Qwen3.8-Flash-Next [lwsa-platform])");
-    expect(answerKeys(prompt, { option_index: 1 })).toEqual([{ keys: ["down"] }, { keys: ["enter"] }]);
-    // Once the hint is buried, these same keys could act on something else.
-    expect(parseInteractivePrompt("pi", `${narrow}Some later output\nand more\n`)).toBeNull();
-  });
-
-  test("says nothing rather than offer a model that is only half a name", () => {
-    // a bracket cut mid-word is not a provider: joining it back would invent `lwsa- platform`
-    const cut = `────────────────────────
-
->
-
-→ ✓ vllm/Qwen/Qwen3.8-27B [lwsa-
-    vllm-flash/Qwen3.8-Flash-Next
-${MODEL_HINT}
-────────────────────────${FOOTER}`;
-    expect(parseInteractivePrompt("pi", cut)).toBeNull();
-    const one = wide.replace("    vllm-flash/Qwen3.8-Flash-Next [lwsa-platform]\n", "");
-    expect(parseInteractivePrompt("pi", one)).toBeNull();
-    expect(parseInteractivePrompt("pi", wide.replace("→ ✓ vllm/Qwen", "  ✓ vllm/Qwen"))).toBeNull();
-  });
-
   // Captured from pi 0.87.1 running /login in a 46-column pane. `↑↓ navigate` carries no `·`, so
   // pi keeps its footer under this dialog as it does everywhere else, and the hint's own wrap puts
   // it four lines from the bottom — further than a three-line window reaches. A phone leaves pi
@@ -534,17 +427,6 @@ ${MODEL_HINT}
 /tmp/pr
 0.0%/215k (auto)  vllm-flash/Qwen3.8-Flash-Nex
 `;
-
-  test("reads a dialog whose wrapped hint sits over pi's footer", () => {
-    const prompt = parseInteractivePrompt("pi", login)!;
-    expect(prompt).not.toBeNull();
-    expect(prompt.options.map((option) => option.label)).toEqual([
-      "Sign in with an account",
-      "Sign in with an API key",
-    ]);
-    expect(answerKeys(prompt, { option_index: 1 })).toEqual([{ keys: ["down"] }, { keys: ["enter"] }]);
-    expect(parseInteractivePrompt("pi", `${login}Some later output\nand more\n`)).toBeNull();
-  });
 
   // As pi 1.4.0 drew /model in a 68-column pane with a usage extension's `ctx.ui.setStatus`: pi
   // joins every status into a third footer line under the meter, truncated rather than wrapped.
@@ -572,13 +454,53 @@ cancel
 Claude: 5h 12% (4h 4m) · 7d 12% (6d 8h) | Codex: 5h 0% (4h 55m) ·...
 `;
 
-  test("reads the list over an extension's status line in pi's footer", () => {
-    const prompt = parseInteractivePrompt("pi", status)!;
-    expect(prompt).not.toBeNull();
-    expect(prompt.question).toBe("Select model (currently claude-opus-5-5 [pi-claude-cli])");
-    expect(labels(prompt)).toEqual(["claude-opus-5-5 [pi-claude-cli] · default", "gpt-4.1 [openai]", "gpt-4o [openai]"]);
+  test.each<[string, string, string, string[], [Choice, KeyPlan]]>([
+    ["the catalogue, naming the model answering now", wide, "Select model (currently vllm/Qwen/Qwen3.8-27B [lwsa-platform])",
+      ["vllm/Qwen/Qwen3.8-27B [lwsa-platform] · default", "vllm-flash/Qwen3.8-Flash-Next [lwsa-platform]"], [{ option_index: 1 }, press("down", "enter")]],
+    ["the cursor where pi drew it, off the model in use", wide.replace("→ ✓ vllm/", "  ✓ vllm/").replace("    vllm-flash/", "→ vllm-flash/"), "Select model (currently vllm/Qwen/Qwen3.8-27B [lwsa-platform])",
+      ["vllm/Qwen/Qwen3.8-27B [lwsa-platform] · default", "vllm-flash/Qwen3.8-Flash-Next [lwsa-platform]"], [{ option_index: 0 }, press("up", "enter")]],
+    ["the catalogue off a phone's pane, joining the rows pi wrapped", narrow, "Select model (currently vllm-flash/Qwen3.8-Flash-Next [lwsa-platform])",
+      ["vllm-flash/Qwen3.8-Flash-Next [lwsa-platform] · default", "vllm/Qwen/Qwen3.8-27B [lwsa-platform]"], [{ option_index: 1 }, press("down", "enter")]],
+    ["a dialog whose wrapped hint sits over pi's footer", login, "Choose how to sign in.",
+      ["Sign in with an account", "Sign in with an API key"], [{ option_index: 1 }, press("down", "enter")]],
+    ["the list over an extension's status line in pi's footer", status, "Select model (currently claude-opus-5-5 [pi-claude-cli])",
+      ["claude-opus-5-5 [pi-claude-cli] · default", "gpt-4.1 [openai]", "gpt-4o [openai]"], [{ option_index: 2 }, press("down", "down", "enter")]],
+  ])("reads %s", (_list, screen, question, options, [choice, keys]) => {
+    const prompt = parseInteractivePrompt("pi", screen)!;
+    expect(prompt).toMatchObject({ kind: "question", question });
+    expect(labels(prompt)).toEqual(options);
+    expect(answerKeys(prompt, choice)).toEqual(keys);
+  });
+
+  test.each([
+    // Once the hint is buried, the card's keys could act on something else.
+    ["output under the catalogue", `${wide}\nSome later output\nand more`],
+    ["output under a phone's catalogue", `${narrow}Some later output\nand more\n`],
+    ["output under a dialog", `${login}Some later output\nand more\n`],
     // the status line is allowed only under the stats line: output under the footer still buries the list
-    expect(parseInteractivePrompt("pi", `${status}Some later output\nand more\n`)).toBeNull();
+    ["output under an extension's status line", `${status}Some later output\nand more\n`],
+    // a screen redrawn while pi is still writing it ends a row in the middle of its provider
+    // bracket. Stopping there is right, but the rows before it were already collected, and
+    // offering them is a catalogue pi never drew: the reader would count down into a list whose
+    // rest does not exist, and the count the card shows would not be the list pi has.
+    ["rows that run out mid-name", wide.replace("Could not refresh llama.cpp; showing cached models.", "    another-model [provider-")],
+    // a bracket cut mid-word is not a provider: joining it back would invent `lwsa- platform`
+    ["a name cut in its provider", `────────────────────────
+
+>
+
+→ ✓ vllm/Qwen/Qwen3.8-27B [lwsa-
+    vllm-flash/Qwen3.8-Flash-Next
+${MODEL_HINT}
+────────────────────────${FOOTER}`],
+    ["a single model", wide.replace("    vllm-flash/Qwen3.8-Flash-Next [lwsa-platform]\n", "")],
+    ["a list without its cursor", wide.replace("→ ✓ vllm/Qwen", "  ✓ vllm/Qwen")],
+  ])("offers no card for %s", (_why, screen) => {
+    expect(parseInteractivePrompt("pi", screen)).toBeNull();
+  });
+
+  test("takes only pi's own footer for one, and only a status line under it", () => {
+    const prompt = parseInteractivePrompt("pi", status)!;
     expect(parseInteractivePrompt("pi", status.replace(/\n↑52 .*\n/, "\nprogress 50%/100 done\n"))).toBeNull();
     const under = (line: string) => status.replace(/Claude: 5h.*\n$/, `${line}\n`);
     for (const prompt of ["❯ a new message", "› next", "> next", "$ ", "# ", "user@host:~/app$", "user@host ~/app (main)>", "➜  app git:(main)"]) {

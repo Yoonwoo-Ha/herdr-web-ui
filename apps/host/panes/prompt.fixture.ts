@@ -1,9 +1,14 @@
 import { readFileSync } from "node:fs";
 import type { InteractivePrompt } from "../../../packages/protocol/protocol.ts";
+import type { answerKeys } from "./prompt-answer-keys.ts";
 
 export const EARLIER_BRIDGE_CARD_ID = "cb779b7d598a";
 
 export const labels = (prompt: InteractivePrompt | null) => prompt?.options.map((option) => option.label);
+export type Choice = Parameters<typeof answerKeys>[1];
+export type KeyPlan = ReturnType<typeof answerKeys>;
+/** the plan that presses `keys` one after another */
+export const press = (...keys: string[]): KeyPlan => keys.map((key) => ({ keys: [key] }));
 // Real omo-ai 5.1.30 pane.read captures at 120 and 45 columns, with the recorded open calls.
 export const omoPendingFixture = (name: string) => readFileSync(new URL(`../fixtures/omo-pending-5.1.30-${name}`, import.meta.url), "utf8");
 export const omoExtensionTail = omoPendingFixture("extension-tail.txt");

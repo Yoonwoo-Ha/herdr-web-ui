@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
-import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Server, ServerWebSocket } from "bun";
@@ -10,6 +9,7 @@ import { CodexServers } from "../../approvals/codex-servers.ts";
 import { ApprovalHub } from "../../approvals/hub.ts";
 import { codexOwnScreenOpen } from "../../dialogs/codex.ts";
 import { servedAnswers } from "./codex-question.ts";
+import { listenAsHerdr } from "../../panes/prompt-socket.fixture.ts";
 import { handlePromptRequest } from "../../panes/prompt.ts";
 
 /**
@@ -35,41 +35,21 @@ async function herdr(onInput: (input: string, screen: string) => string = (_, sc
   const path = join(root(), "herdr.sock");
   const pane = { sent: [] as string[] };
   let screen = initial;
-  const sockets = new Set<Socket>();
-  const server = createServer((socket) => {
-    sockets.add(socket);
-    socket.on("close", () => sockets.delete(socket));
-    socket.on("error", () => undefined);
-    let input = "";
-    socket.on("data", (chunk) => {
-      input += chunk.toString();
-      if (!input.includes("\n")) return;
-      const request = JSON.parse(input.split("\n")[0]!) as { id: string; method: string; params: { keys?: string[]; text?: string } };
-      const answer = (result: unknown) => socket.end(`${JSON.stringify({ id: request.id, result })}\n`);
-      if (request.method === "session.snapshot") return answer({ snapshot: { panes: [{ pane_id: "p_1", agent: "codex", agent_status: "blocked" }], layouts: [] } });
-      if (request.method === "pane.read") return answer({ read: { text: screen } });
-      if (request.method === "pane.process_info") return answer({ process_info: { foreground_processes: [] } });
-      if (request.method === "pane.get") return answer({ pane: { pane_id: "p_1" } });
-      if (request.method === "agent.get") return answer({ agent: {} });
-      if (request.method === "pane.send_keys" || request.method === "pane.send_text") {
-        for (const key of request.params.keys ?? [`text:${request.params.text}`]) {
-          pane.sent.push(key);
-          screen = onInput(key, screen);
-        }
-        return answer({});
+  cleanups.push(await listenAsHerdr(path, (request, answer, socket) => {
+    if (request.method === "session.snapshot") return answer({ snapshot: { panes: [{ pane_id: "p_1", agent: "codex", agent_status: "blocked" }], layouts: [] } });
+    if (request.method === "pane.read") return answer({ read: { text: screen } });
+    if (request.method === "pane.process_info") return answer({ process_info: { foreground_processes: [] } });
+    if (request.method === "pane.get") return answer({ pane: { pane_id: "p_1" } });
+    if (request.method === "agent.get") return answer({ agent: {} });
+    if (request.method === "pane.send_keys" || request.method === "pane.send_text") {
+      for (const key of request.params.keys ?? [`text:${request.params.text}`]) {
+        pane.sent.push(key);
+        screen = onInput(key, screen);
       }
-      socket.end(`${JSON.stringify({ id: request.id, error: { code: "not_found", message: request.method } })}\n`);
-    });
-  });
-  await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(path, resolve); });
-  const previous = process.env["HERDR_SOCKET"];
-  process.env["HERDR_SOCKET"] = path;
-  cleanups.push(() => {
-    if (previous === undefined) delete process.env["HERDR_SOCKET"];
-    else process.env["HERDR_SOCKET"] = previous;
-    for (const socket of sockets) socket.destroy();
-    server.close();
-  });
+      return answer({});
+    }
+    socket.end(`${JSON.stringify({ id: request.id, error: { code: "not_found", message: request.method } })}\n`);
+  }));
   return pane;
 }
 
