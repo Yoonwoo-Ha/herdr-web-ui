@@ -6,14 +6,19 @@ import { argvOf } from "../../platform/linux-process.ts";
 import type { ProcessRow } from "../../platform/windows-processes.ts";
 import { windowsFileUsers } from "../../platform/windows-restart-manager.ts";
 import { recentProcessTable } from "../common/agent-processes.ts";
-import { windowsCodexCommand } from "./codex-resume-argv.ts";
+import { codexAppServerSocket } from "../../herdr-core/codex-executable.ts";
+import { localCodexCommand } from "../../herdr-core/codex-startup.ts";
+import { windowsCodexArgv } from "./codex-resume-argv.ts";
 import { record, string, questionReply, contentText, withoutMemoryCitations } from "./codex-transcript-parser.ts";
 import { normalizeDisplay, CODEX_TOOL_CALL, saidText, entityForm, stringsIn, parseJson, deepStrings, shownMarkup, decoded } from "./codex-screen-match.ts";
 
 /** A lock Codex takes for a thread it loads to write: `<thread>.lock` in `thread-writer-locks`. */
 export const WRITER_LOCK = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.lock$/i;
 export const HELD_THREAD_LIMIT = 32;
-export interface HeldThread { loadedAt: number; exec: boolean; pid: number; windowsStart?: bigint; unverified?: true }
+/** The flag macOS sets on an open file that took a lock (FHASLOCK, lsof's LCK). Codex gives a lock up by closing the file. */
+const DARWIN_LOCKED = 0x4000;
+/** `controlSocket`: on Windows, the holder was started as the server of its home's own control socket. */
+export interface HeldThread { loadedAt: number; exec: boolean; pid: number; windowsStart?: bigint; controlSocket?: boolean; unverified?: true }
 
 /**
  * Restart Manager lists the processes using any file in a batch without saying which file each uses.
@@ -45,8 +50,10 @@ export async function windowsThreadHolder(home: string, id: string, table: () =>
     const { pid, started } = users[0]!;
     const row = (await table()).find((entry) => entry.pid === pid);
     if (row?.started !== windowsHolderBirth(started)) return null;
-    const command = windowsCodexCommand(row);
-    return command === null ? null : { loadedAt: file.ctimeMs, exec: command === "exec", pid, windowsStart: started };
+    const argv = windowsCodexArgv(row);
+    const command = argv && localCodexCommand(argv);
+    return command === null ? null
+      : { loadedAt: file.ctimeMs, exec: command === "exec", pid, windowsStart: started, controlSocket: codexAppServerSocket(argv!) === "unix://" };
   } catch { return null; }
 }
 
@@ -67,10 +74,11 @@ export function linuxLockKey(file: { dev: bigint; ino: bigint }): string {
  * exec` runs hold it (execRun): exec runs its app server in its own process (exec/src/lib.rs).
  * On Linux a lock counts when the kernel's lock table (/proc/locks) has a write flock on the
  * file's inode by a process that has that very file open; on macOS, a file a process has open
- * there (lsof). Windows can read neither: null, except for an explicit display lookup (`displayPid`),
- * which gets the lock files unverified (windowsThreadLocks).
+ * there (lsof), and for a display lookup (`displayPid`) only one it took the lock of. Windows can read
+ * neither: null, except for a display lookup, which gets the lock files unverified (windowsThreadLocks).
+ * `among`: on macOS, look at these processes only. All of them take lsof about 45 ms, one takes 3.
  */
-export async function heldThreadIds(home: string, displayPid?: number): Promise<Map<string, HeldThread> | null> {
+export async function heldThreadIds(home: string, displayPid?: number, among?: readonly number[]): Promise<Map<string, HeldThread> | null> {
   const windows = process.platform === "win32" && displayPid !== undefined;
   if (process.platform !== "linux" && process.platform !== "darwin" && !windows) return null;
   let folder: string;
@@ -80,7 +88,8 @@ export async function heldThreadIds(home: string, displayPid?: number): Promise<
   const hold = (id: string, loadedAt: number, exec: boolean, pid: string) => held.set(id, { loadedAt, exec: exec && (held.get(id)?.exec ?? true), pid: Number(pid) });
   if (process.platform === "darwin") {
     // no -b here (openRollouts has it): +d must stat the folder, which -b forbids (lsof 4.91)
-    const child = Bun.spawn(["/usr/sbin/lsof", "-nPw", "-Fn", "+d", folder], { stdout: "pipe", stderr: "ignore" });
+    const child = Bun.spawn(["/usr/sbin/lsof", "-nPw", ...(among ? ["-a", "-p", among.join(",")] : []), "+fg", "-FGn", "+d", folder],
+      { stdout: "pipe", stderr: "ignore" });
     let killed = false;
     const timer = setTimeout(() => { killed = true; child.kill(); }, 3000);
     const holders: { id: string; born: number; pid: string }[] = [];
@@ -88,18 +97,25 @@ export async function heldThreadIds(home: string, displayPid?: number): Promise<
       const text = await new Response(child.stdout).text();
       // lsof exits 1 when no process has a file open there; a list cut short leaves a thread out
       if (await child.exited > 1 || killed) return null;
-      let pid = "";
+      let pid = "", locked = false;
       for (const line of text.split("\n")) {
         if (line.startsWith("p")) pid = line.slice(1);
+        if (line.startsWith("f")) locked = false;
+        if (line.startsWith("G")) locked = (Number(line.slice(1).split(";")[0]) & DARWIN_LOCKED) !== 0;
         const id = line.startsWith("n") && nodePath.dirname(line.slice(1)) === folder ? WRITER_LOCK.exec(nodePath.basename(line))?.[1] : undefined;
-        if (id === undefined) continue;
+        // Codex also opens the lock of a thread it only looks at
+        if (id === undefined || displayPid !== undefined && !locked) continue;
         let born = 0;
         try { born = statSync(line.slice(1)).ctimeMs; } catch {}
         holders.push({ id: id.toLowerCase(), born, pid });
       }
     } finally { clearTimeout(timer); }
     const runs = await execRuns(holders.map((holder) => holder.pid));
-    for (const { id, born, pid } of holders) hold(id, born, runs.has(pid), pid);
+    for (const { id, born, pid } of holders) {
+      const other = held.get(id);
+      hold(id, born, runs.has(pid), pid);
+      if (displayPid !== undefined && other && (other.unverified || other.pid !== Number(pid))) held.get(id)!.unverified = true;
+    }
     return held;
   }
   const named = new Map<string, string>();

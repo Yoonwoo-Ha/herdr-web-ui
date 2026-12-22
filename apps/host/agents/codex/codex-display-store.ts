@@ -1,17 +1,19 @@
 import { readdirSync } from "node:fs";
 import { basename, dirname } from "node:path";
+import { processStartIdentity } from "../../platform/process-start.ts";
 import { matchesCodexStatusMarker } from "../../../../packages/protocol/codex-statusline.ts";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { codexHistorySegments, rolloutThread } from "./codex.ts";
 import { daemonListener, type SharedDisplayWriters } from "./codex-display-locks.ts";
 import { cutThreadId, type CodexStatus } from "./codex-display-status.ts";
-import { heldThreadIds, windowsThreadHolder } from "./codex-held-threads.ts";
+import { type HeldThread, heldThreadIds, windowsThreadHolder } from "./codex-held-threads.ts";
+import { heldThrough, holderKey, type Look } from "./codex-held-through.ts";
 import { openCodexStore } from "./codex-home.ts";
 import { interactiveCodexRollout, ROLLOUT_NAME, rolloutHeader, storeRolloutPath } from "./codex-rollout-paths.ts";
 import { asCodexTitle, titledThread } from "./codex-titles.ts";
 import { record, string, UUID } from "./codex-transcript-parser.ts";
 
-export interface LoadedView { path: string; parent: string | null; writer: number; loadedAt: number; statusKey?: string }
+export interface LoadedView { path: string; parent: string | null; writer: number; loadedAt: number; statusKey: string }
 interface ThreadRow { rollout_path: string; thread_source: string | null }
 interface StatusRead { status: CodexStatus; pane: HerdrPane; hint: string | undefined; writers: SharedDisplayWriters | null }
 
@@ -77,95 +79,110 @@ function startShared(db: ReturnType<typeof openCodexStore>["db"], start: string,
     });
 }
 
+interface Holding extends Look {
+  ids: string[]; pids: number[]; main: string; side: string | null; writer: HeldThread;
+  /** the threads the screen names by their start only, and that start */
+  starts: Map<string, string>;
+  requireName: boolean;
+}
+
+/** Who holds the threads the screen names right now, or null when one of them is held by nobody, by two, or by a process that proves nothing. */
+async function holding(home: string, request: string | StatusRead, now: number, displayPid: number | undefined, first?: Holding): Promise<Holding | null> {
+  const held = await heldThreadIds(home, displayPid, first?.pids);
+  if (!held?.size) return null;
+  const ids = [...held.keys()];
+  const status = typeof request === "string" ? null : request.status;
+  const main = typeof request === "string" ? request : statusId(request.status.main, ids, now);
+  if (!main || !UUID.test(main)) return null;
+  const split = status && status.focus !== "single";
+  const side = split ? statusId(status.side, ids, now) : null;
+  if (process.platform === "win32") {
+    for (const id of side ? [main, side] : [main]) {
+      const holder = held.has(id) ? await windowsThreadHolder(home, id) : null;
+      if (holder) held.set(id, holder);
+    }
+  }
+  const root = held.get(main);
+  if (!root || root.exec || root.unverified || split && (!side || main === side)) return null;
+  const lock = held.get(side ?? main);
+  if (!lock || lock.exec || lock.unverified) return null;
+  const born = [root, lock].map(({ pid, windowsStart }) => windowsStart ?? processStartIdentity(pid));
+  if (born[0] == null || born[1] == null) return null;
+  const writers = typeof request === "string" ? null : request.writers;
+  const writer = status?.focus === "side" ? lock : root;
+  if (writers && writer.pid === displayPid) return null;
+  const starts = new Map<string, string>();
+  for (const [id, item] of status ? [[main, status.main], [side, split ? status.side : ""]] as const : []) {
+    const start = cutThreadId(item);
+    if (id && start) starts.set(id, start);
+  }
+  const unlisted = !!writers && !writers.births.has(writer.pid);
+  // any holder of its lock will do for a whole ID: the start of one needs this process, or this home's daemon
+  const daemons = new Map([...starts.keys()].map(id => held.get(id)!).filter(({ pid }) => pid !== displayPid).map(holder => [holder.pid, holder]));
+  if (unlisted) daemons.set(writer.pid, writer);
+  if (daemons.size > 1) return null;
+  const [daemon] = daemons.values();
+  const listener = daemon && await daemonListener(home, daemon);
+  if (listener === null) return null;
+  return {
+    ids, pids: [...new Set([root.pid, lock.pid])], main, side, writer, starts, requireName: !!writers?.requireName || unlisted,
+    key: [status?.focus, main, holderKey(root, born[0]), side, holderKey(lock, born[1]), listener].join(":"),
+  };
+}
+
 /** A side chat is a fork with its own thread ID. Its parent alone cannot identify the selected side. */
 export async function loadedCodexView(home: string, request: string | StatusRead, displayPid?: number): Promise<LoadedView | null> {
+  const now = Date.now();
   try {
-    const held = await heldThreadIds(home, displayPid);
-    if (!held?.size) return null;
-    const ids = [...held.keys()];
-    const now = Date.now();
-    const status = typeof request === "string" ? null : request.status;
-    const main = typeof request === "string" ? request : statusId(request.status.main, ids, now);
-    if (!main || !UUID.test(main)) return null;
-    const split = status && status.focus !== "single";
-    const side = split ? statusId(status.side, ids, now) : null;
-    if (process.platform === "win32") {
-      for (const id of side ? [main, side] : [main]) {
-        const holder = held.has(id) ? await windowsThreadHolder(home, id) : null;
-        if (holder) held.set(id, holder);
-      }
-    }
-    const root = held.get(main);
-    if (!root || root.exec || root.unverified || split && (!side || main === side)) return null;
-    const threadId = side ?? main;
-    const lock = held.get(threadId);
-    if (!lock || lock.exec || lock.unverified) return null;
-    const writers = typeof request === "string" ? null : request.writers;
-    const writer = status?.focus === "side" ? lock : root;
-    if (writers && writer.pid === displayPid) return null;
-    const starts = new Map<string, string>();
-    for (const [id, item] of status ? [[main, status.main], [side, split ? status.side : ""]] as const : []) {
-      const start = cutThreadId(item);
-      if (id && start) starts.set(id, start);
-    }
-    const unlisted = !!writers && !writers.births.has(writer.pid);
-    // any holder of its lock will do for a whole ID: the start of one needs this process, or this home's daemon
-    const daemons = new Set([...starts.keys()].map(id => held.get(id)!.pid).filter(pid => pid !== displayPid));
-    if (unlisted) daemons.add(writer.pid);
-    if (daemons.size > 1) return null;
-    const [daemon] = daemons;
-    const listener = daemon === undefined ? undefined : await daemonListener(home, daemon);
-    if (listener === null) return null;
-    const requireName = writers?.requireName || unlisted;
-    let view: LoadedView;
-    const { db, settled } = openCodexStore(home);
-    try {
-      if (requireName) db.exec("BEGIN");
-      const columns = new Set(db.query<{ name: string }, []>("SELECT name FROM pragma_table_info('threads')").all().map(row => row.name));
-      if (typeof request !== "string" && (request.hint && request.hint !== main || !labelsMatch(db, columns, ids, main, request, requireName))) return null;
-      const lookup = db.query<ThreadRow, [string]>(
-        `SELECT rollout_path, ${columns.has("thread_source") ? "thread_source" : "NULL AS thread_source"} FROM threads
-         WHERE id = ? AND archived = 0 AND agent_role IS NULL AND source IN ('cli','vscode') LIMIT 2`,
-      );
-      const resolve = (id: string) => {
-        const rows = lookup.all(id);
-        if (rows.length !== 1) return null;
-        const row = rows[0]!;
-        const path = storeRolloutPath(row.rollout_path, home);
-        if (!path || rolloutThread(path) !== id) return null;
-        const start = starts.get(id);
-        if (start && startShared(db, start, id, path)) return null;
-        const meta = rolloutHeader(path);
-        if (!meta || meta.id !== id || (row.thread_source != null && row.thread_source !== (meta.thread_source ?? "user"))) return null;
-        return { path, meta };
-      };
-      const found = resolve(threadId);
-      if (!found) return null;
-      const { meta } = found;
-      let path = found.path;
-      let mainPath = found.path;
-      let parent: string | null = null;
-      if (meta.thread_source === "tui_side_chat") {
-        parent = string(meta.forked_from_id);
-        if (!UUID.test(parent) || parent === threadId || record(meta.history_base).thread_id !== parent
-          || !interactiveCodexRollout({ ...meta, thread_source: "user" }, basename(path))) return null;
-        const origin = resolve(parent);
-        if (!origin || !interactiveCodexRollout(origin.meta, basename(origin.path))
-          || codexHistorySegments(path, home).at(-2)?.path !== origin.path) return null;
-        if (status && (!side || main !== parent)) return null;
-        mainPath = origin.path;
-        if (status?.focus === "main") { path = origin.path; parent = null; }
-      } else if (side || !interactiveCodexRollout(meta, basename(path))) return null;
-      settled();
-      if (typeof request === "string") return { path, parent, writer: lock.pid, loadedAt: lock.loadedAt,
-        ...(lock.windowsStart === undefined ? {} : { statusKey: String(lock.windowsStart) }) };
-      const session = request.pane.agent_session;
-      if (session && (session.agent !== "codex" || session.selection !== undefined ||
-        (session.kind === "id" ? session.value !== main : session.kind !== "path" || storeRolloutPath(session.value, home) !== mainPath))) return null;
-      const statusKey = [request.status.focus, main, root.pid, root.windowsStart, root.loadedAt, side, lock.pid, lock.windowsStart, lock.loadedAt, listener].join(":");
-      view = { path, parent, writer: writer.pid, loadedAt: writer.loadedAt, statusKey };
-    } finally { db.close(); }
-    if (daemon !== undefined && await daemonListener(home, daemon) !== listener) return null;
-    return view;
+    return await heldThrough<Holding, LoadedView>(first => holding(home, request, now, displayPid, first), held => storedView(home, request, held));
   } catch { return null; }
+}
+
+function storedView(home: string, request: string | StatusRead, { ids, main, side, writer, starts, requireName, key }: Holding): LoadedView | null {
+  const status = typeof request === "string" ? null : request.status;
+  const threadId = side ?? main;
+  const { db, settled } = openCodexStore(home);
+  try {
+    if (requireName) db.exec("BEGIN");
+    const columns = new Set(db.query<{ name: string }, []>("SELECT name FROM pragma_table_info('threads')").all().map(row => row.name));
+    if (typeof request !== "string" && (request.hint && request.hint !== main || !labelsMatch(db, columns, ids, main, request, requireName))) return null;
+    const lookup = db.query<ThreadRow, [string]>(
+      `SELECT rollout_path, ${columns.has("thread_source") ? "thread_source" : "NULL AS thread_source"} FROM threads
+       WHERE id = ? AND archived = 0 AND agent_role IS NULL AND source IN ('cli','vscode') LIMIT 2`,
+    );
+    const resolve = (id: string) => {
+      const rows = lookup.all(id);
+      if (rows.length !== 1) return null;
+      const row = rows[0]!;
+      const path = storeRolloutPath(row.rollout_path, home);
+      if (!path || rolloutThread(path) !== id) return null;
+      const start = starts.get(id);
+      if (start && startShared(db, start, id, path)) return null;
+      const meta = rolloutHeader(path);
+      if (!meta || meta.id !== id || (row.thread_source != null && row.thread_source !== (meta.thread_source ?? "user"))) return null;
+      return { path, meta };
+    };
+    const found = resolve(threadId);
+    if (!found) return null;
+    const { meta } = found;
+    let path = found.path;
+    let mainPath = found.path;
+    let parent: string | null = null;
+    if (meta.thread_source === "tui_side_chat") {
+      parent = string(meta.forked_from_id);
+      if (!UUID.test(parent) || parent === threadId || record(meta.history_base).thread_id !== parent
+        || !interactiveCodexRollout({ ...meta, thread_source: "user" }, basename(path))) return null;
+      const origin = resolve(parent);
+      if (!origin || !interactiveCodexRollout(origin.meta, basename(origin.path))
+        || codexHistorySegments(path, home).at(-2)?.path !== origin.path) return null;
+      if (status && (!side || main !== parent)) return null;
+      mainPath = origin.path;
+      if (status?.focus === "main") { path = origin.path; parent = null; }
+    } else if (side || !interactiveCodexRollout(meta, basename(path))) return null;
+    settled();
+    const session = typeof request === "string" ? undefined : request.pane.agent_session;
+    if (session && (session.agent !== "codex" || session.selection !== undefined ||
+      (session.kind === "id" ? session.value !== main : session.kind !== "path" || storeRolloutPath(session.value, home) !== mainPath))) return null;
+    return { path, parent, writer: writer.pid, loadedAt: writer.loadedAt, statusKey: key };
+  } finally { db.close(); }
 }

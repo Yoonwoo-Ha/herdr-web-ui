@@ -1,0 +1,35 @@
+{
+  "target": "apps/host/agents/codex/codex-held-through.ts",
+  "mutants": [
+    {
+      "name": "does-not-look-again",
+      "before": "return (await look(first))?.key === first.key ? found : null;",
+      "after": "return found;",
+      "breaks": "answersForTheHolder"
+    },
+    {
+      "name": "any-holder-will-do-after-the-read",
+      "before": "return (await look(first))?.key === first.key ? found : null;",
+      "after": "return (await look(first)) ? found : null;",
+      "breaks": "answersForTheHolder"
+    },
+    {
+      "name": "a-number-is-the-process",
+      "before": "[holder.pid, born, holder.loadedAt]",
+      "after": "[holder.pid, holder.loadedAt]",
+      "breaks": "answersForTheHolder"
+    },
+    {
+      "name": "a-start-is-the-process",
+      "before": "[holder.pid, born, holder.loadedAt]",
+      "after": "[born, holder.loadedAt]",
+      "breaks": "answersForTheHolder"
+    },
+    {
+      "name": "never-the-same-again",
+      "before": "?.key === first.key ?",
+      "after": " === first ?",
+      "breaks": "answersWhenNothingMoves"
+    }
+  ]
+}

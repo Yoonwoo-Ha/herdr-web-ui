@@ -3,12 +3,17 @@ import { codexArgsAt } from "../../herdr-core/codex-executable.ts";
 import { CODEX_MULTI_VALUE_FLAGS, CODEX_SINGLE_VALUE_FLAGS, localCodexCommand, skipCodexOption } from "../../herdr-core/codex-startup.ts";
 import { UUID } from "./codex-transcript-parser.ts";
 
-/** A Windows executable path alone cannot distinguish a TUI from a remote client or batch run. */
-export function windowsCodexCommand(row: ProcessRow) {
+export function windowsCodexArgv(row: ProcessRow): string[] | null {
   const argv = windowsArgv(row.commandLine ?? "");
   if (!argv[0]) return null;
   if (row.path) argv[0] = row.path;
-  return localCodexCommand(argv);
+  return argv;
+}
+
+/** A Windows executable path alone cannot distinguish a TUI from a remote client or batch run. */
+export function windowsCodexCommand(row: ProcessRow) {
+  const argv = windowsCodexArgv(row);
+  return argv && localCodexCommand(argv);
 }
 
 /** A profile, remote server or explicit TUI override can select a different footer. */

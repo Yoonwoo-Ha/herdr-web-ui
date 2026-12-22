@@ -69,7 +69,7 @@ function skillRows(result: unknown): SlashCommand[] | null {
   return rows;
 }
 
-const CONTROL_SOCKET = "app-server-control.sock";
+export const CONTROL_SOCKET = "app-server-control.sock";
 
 /**
  * Where the control socket may be, as the pinned Codex makes it (unix_socket.rs, daemon_directory.rs):

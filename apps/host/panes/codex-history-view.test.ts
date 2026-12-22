@@ -49,7 +49,7 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
   let restore: () => void;
   let changed: boolean;
   let foreground: number;
-  let daemon: (command: "state" | "listen" | "close") => Promise<void>;
+  let daemon: (command: "state" | "listen" | "drop" | "close") => Promise<void>;
   const agents = () => new AgentController({ codexHome: home } as never, { captureLifetime: () => () => true } as never);
   const file = (id: string) => join(home, "sessions", "2026", "12", "15", `rollout-2026-12-15T01-00-00-${id}.jsonl`);
   const turn = (message: string) => [
@@ -69,7 +69,8 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
   });
 
   beforeEach(async () => {
-    home = realpathSync(mkdtempSync(join(tmpdir(), "ovis-view-codex-")));
+    // the daemon's socket is bound in it, and macOS's own temporary folder leaves too little of a socket path's 104 bytes
+    home = realpathSync(mkdtempSync(join(process.platform === "darwin" ? "/tmp" : tmpdir(), "ovis-view-codex-")));
     mkdirSync(join(home, "sessions", "2026", "12", "15"), { recursive: true });
     mkdirSync(join(home, "thread-writer-locks"));
     writeFileSync(file(main), rootText());
@@ -99,6 +100,7 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
           "    listener = socket.socket(socket.AF_UNIX)",
           "    listener.bind(path)",
           "    listener.listen()",
+          "  elif command.strip() == 'drop': locks[0].close()",
           "  else: listener.close()",
           "  print('ready',flush=True)",
         ].join("\n"),
@@ -734,14 +736,14 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
     expect(await display.of(single), "another process holds a second one").toBeNull();
     holders.mockResolvedValue(new Map([[side, held.get(side)!]]));
     expect(await display.of(single), "no held thread starts with it").toBeNull();
-    holders.mockResolvedValue(new Map([...held, [main, { ...held.get(main)!, pid: child.pid + 1 }]]));
+    holders.mockResolvedValue(new Map([...held, [main, { ...held.get(main)!, pid: process.pid }]]));
     expect(await display.of(single), "only another process holds it").toBeNull();
     expect(await display.of(single.replace("a8a4-…", "").replace(main.slice(0, 24) + "…", main)), "a whole ID needs no such proof").toBe(file(main));
-    holders.mockResolvedValue(new Map([...held, [side, { ...held.get(side)!, pid: child.pid + 1 }]]));
+    holders.mockResolvedValue(new Map([...held, [side, { ...held.get(side)!, pid: process.pid }]]));
     expect(await display.of(cutSplit()), "another process holds the side chat").toBeNull();
   });
 
-  it.skipIf(process.platform !== "linux")("takes a cut thread ID from this home's verified daemon only", async () => {
+  it("takes a cut thread ID from this home's verified daemon only", async () => {
     mkdirSync(join(home, "app-server-control"));
     const socket = join(home, "app-server-control", "app-server-control.sock");
     const tui = Bun.spawn(["python3", "-c", "print('ready', flush=True); input()"], { env: { ...process.env, CODEX_HOME: home }, stdin: "pipe", stdout: "pipe" });
@@ -820,6 +822,39 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
       tui.kill();
       await tui.exited;
     }
+  });
+
+  it("refuses a thread whose lock is let go, or taken by another process, once the store was read", async () => {
+    using display = await displayOf();
+    const single = recorded("codex-status-cut-id-0.179.0", { [recordedMain]: main });
+    const whole = single.replace(main.slice(0, 24) + "…", main);
+    const look = locks.heldThreadIds;
+    let next: (() => Promise<unknown>) | undefined;
+    using _held = spyOn(locks, "heldThreadIds").mockImplementation(async (...args) => {
+      const answer = await look(...args), then = next;
+      next = undefined;
+      await then?.();
+      return answer;
+    });
+    const lock = join(home, "thread-writer-locks", main + ".lock");
+    let taker: ReturnType<typeof Bun.spawn> | undefined;
+    const take = async () => {
+      const running = Bun.spawn(["python3", "-c", "import fcntl,sys; f=open(sys.argv[1],'a'); fcntl.flock(f,fcntl.LOCK_EX); print('ready',flush=True); sys.stdin.read()", lock], { stdin: "pipe", stdout: "pipe" });
+      taker = running;
+      expect((await running.stdout.getReader().read()).done).toBe(false);
+    };
+    try {
+      expect(await display.of(whole)).toBe(file(main));
+      expect(await display.of(single)).toBe(file(main));
+      next = () => daemon("drop");
+      expect(await display.of(whole), "let go").toBeNull();
+      expect(await display.of(whole), "still nobody's").toBeNull();
+      await take();
+      expect(await display.of(whole), "a whole ID with another holder").toBe(file(main));
+      expect(await display.of(single), "a cut one with another holder").toBeNull();
+      next = async () => { taker!.kill(); await taker!.exited; await take(); };
+      expect(await display.of(whole), "from one process to another").toBeNull();
+    } finally { taker?.kill(); await taker?.exited; }
   });
 
   it("refuses a cut thread ID that is too short, not at the end, or may be a name or folder", async () => {
