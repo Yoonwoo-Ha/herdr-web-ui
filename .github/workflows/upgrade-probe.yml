@@ -1,21 +1,50 @@
 name: Upgrade probe
 # Installs the oldest release whose compiled server updates itself and lets its own updater and launcher switch it to
 # the server built from this commit (scripts/upgrade-probe.ts), for a pull request that changes the updater, the
-# installer it calls or the release files they check. Release validation runs the same probe (release-validate.yml).
+# installer it calls or the release files they check. The newest release's source install does the same first, on the
+# oldest Bun it runs on (scripts/source-upgrade-probe.ts). Release validation runs both (release-validate.yml).
 # Not a required check.
 on:
   pull_request:
     paths:
       - 'apps/host/services/updates/**'
+      - 'apps/host/herdr-core/runtime-file.ts'
+      - 'apps/host/herdr-core/start-check.ts'
       - 'apps/host/launch-plan.ts'
+      - 'apps/host/managed.ts'
+      - 'apps/host/supervisor.ts'
+      - 'apps/host/platform/adopt-legacy-env.ts'
+      - 'apps/host/platform/build-version.ts'
+      - 'apps/host/platform/bun-update.ts'
+      - 'apps/host/platform/entries.ts'
       - 'apps/host/platform/launcher-channel.ts'
+      - 'apps/host/platform/owner-guard.ts'
+      - 'apps/host/platform/profile-marker.ts'
+      - 'apps/host/platform/semver.ts'
+      - 'apps/host/platform/shown-failure.ts'
+      - 'apps/host/platform/start-refusal.ts'
+      - 'apps/host/platform/state-folder.ts'
+      - 'apps/host/platform/update-state.ts'
       - 'crates/ovis-launcher/**'
+      - 'bun.lock'
+      - 'bunfig.toml'
+      - 'package.json'
+      - 'packages/protocol/bun-requirement.ts'
+      - 'packages/protocol/hc-version.ts'
+      - 'packages/protocol/update.ts'
+      - 'patches/**'
+      - 'scripts/build-cache.ts'
       - 'scripts/build-server.ts'
+      - 'scripts/bun-floor.ts'
+      - 'scripts/declarations.ts'
+      - 'scripts/install-launcher.ts'
       - 'scripts/release-assets.ts'
       - 'scripts/server-artifact.ts'
       - 'scripts/server-install.ts'
       - 'scripts/server-manifest.ts'
       - 'scripts/server-release-files.ts'
+      - 'scripts/source-upgrade-probe.ts'
+      - 'scripts/typecheck.ts'
       - 'scripts/upgrade-probe.ts'
       - '.github/workflows/upgrade-probe.yml'
   workflow_dispatch:
@@ -28,14 +57,19 @@ jobs:
   probe:
     name: Upgrade from the oldest supported release
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # as in release-validate.yml, whose upgrade job runs the same two
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # the newest release and its history: the source probe checks it out
+          fetch-depth: 0
       - uses: ./.github/actions/setup-ci
         with:
           cache: none
       - run: bun install --frozen-lockfile
+      - name: Upgrade the newest release's source install to this commit on its oldest Bun
+        run: bun scripts/source-upgrade-probe.ts
       - name: Upgrade the oldest supported release to this commit
         run: bun scripts/upgrade-probe.ts

@@ -180,11 +180,14 @@ describe("release-validate.yml", () => {
     });
   });
 
-  test("runs the upgrade probe on a GitHub-hosted runner, with no token and no cache", () => {
+  test("runs both upgrade probes on a GitHub-hosted runner, with no token and no cache", () => {
     expect(upgrade["runs-on"]).toBe("ubuntu-24.04");
     expect(upgrade.needs).toBeUndefined();
     expect(upgrade.steps!.find((candidate) => candidate.uses === "./.github/actions/setup-ci")!.with).toEqual({ cache: "none" } as unknown as Record<string, string>);
     expect(upgrade.steps!.at(-1)!.run).toBe("bun scripts/upgrade-probe.ts");
+    // the source install's own, which checks out the release before: it needs the whole history
+    expect(upgrade.steps!.at(-2)!.run).toBe("bun scripts/source-upgrade-probe.ts");
+    expect(upgrade.steps![0]!.with).toMatchObject({ "fetch-depth": 0 });
     expect(JSON.stringify(upgrade)).not.toMatch(/token/i);
   });
 
