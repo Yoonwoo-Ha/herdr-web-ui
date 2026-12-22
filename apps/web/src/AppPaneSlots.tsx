@@ -74,6 +74,7 @@ export interface AppPaneSlotsProps {
   autoSelected: ReturnType<typeof useLinkLanding>["autoSelected"];
   /** The selected pane takes the keyboard although it is an automatic pick: it took the place of a pane that closed with the keyboard in it. */
   takesKeyboard: boolean;
+  noPane: boolean;
   wideScreen: ReturnType<typeof useSidebarLayout>["wideScreen"];
   viewPicks: ReturnType<typeof usePaneLensState>["viewPicks"];
   split: ReturnType<typeof useSplitState>["split"];
@@ -144,7 +145,7 @@ export interface AppPaneSlotsProps {
 /** The pane area: one slot per shown half of a split, each with its tab row, its pane and its terminal. */
 export const AppPaneSlots = memo(function AppPaneSlots({
   apple, terminalFontSize, terminalLineHeight, terminalWheelSpeed, terminalFontFamily, terminalColors, auth, machines, selectedMachineId, selectedMachine, snapshot, viewOnly, selectedPaneId, terminalPeek, setTerminalPeek, endPeek,
-  autoSelected, takesKeyboard, wideScreen, viewPicks, split, lastKeyAtRef, paneDragging, paneAreaRef, tabDrag, paneControls, findRequest, searchRequest, requestSearch, searchable,
+  autoSelected, takesKeyboard, noPane, wideScreen, viewPicks, split, lastKeyAtRef, paneDragging, paneAreaRef, tabDrag, paneControls, findRequest, searchRequest, requestSearch, searchable,
   renameRequest, clearRenameRequest, closeTabRequest, clearCloseTabRequest, paneActionsRef, openFile, docPanels, docLists, fileEditable, setConnected, setConnectedBefore, paneLost, setOutputStopped,
   setReportedBy, handleServerMessage, picks, selectPane, selectedPane, selectedWorkspace, targetHerdr, selectedTitle, tabPanelLabel, terminalAttach, lenses, view,
   pickView, setView, openUnsent, splitOn, others, shownSlots, rects, follows, activateSlot, closeSlot, selectInSlot, dockSide, splitDragOn, paneDragOver, paneDragLeave,
@@ -234,7 +235,7 @@ export const AppPaneSlots = memo(function AppPaneSlots({
             )}
             <main className="terminal-host relative flex-auto min-w-0 min-h-0 overflow-hidden bg-[var(--term-bg)] pt-0 pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] [&.has-composer]:pb-0 [@media(pointer:coarse),(max-width:768px)]:[&.has-key-bar]:pb-0 [:root[data-fold-rail=right]_&]:pr-0 [:root[data-fold-rail=left]_&]:pl-0">
               <div id={slotPanelId} className="terminal-tabpanel contents" role={slotPanelLabel === null ? undefined : "tabpanel"} aria-label={slotPanelLabel ?? undefined}>
-              <PaneCanvas key={machineId} snapshot={slotSnapshot} pane={pane} selectedPaneId={paneId} onSelect={onSelect} onChanged={actions.refresh} actionsRef={active ? paneActionsRef : undefined} watching={viewOnly(machineId)}
+              <PaneCanvas key={machineId} snapshot={slotSnapshot} pane={pane} selectedPaneId={paneId} noPane={active && noPane} onSelect={onSelect} onChanged={actions.refresh} actionsRef={active ? paneActionsRef : undefined} watching={viewOnly(machineId)}
                 mirrored={herdr?.terminal_attach === false || herdr?.terminal_mirror === true}
                 onOpenInHalf={wideScreen ? (id, side) => dockSide({ machineId, paneId: id }, side) : undefined}
                 onRecoverUnsent={(target) => openUnsent({ machineId, pane: target })}

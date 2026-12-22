@@ -57,6 +57,8 @@ interface Props {
   snapshot: SessionSnapshot | null;
   pane: HerdrPane | null;
   selectedPaneId: string | null;
+  /** no pane is selected and none is on its way: the pane shown last does not stay up meanwhile */
+  noPane?: boolean;
   onSelect: (paneId: string, focusInput?: boolean) => void;
   onChanged: () => void;
   renderPane: (pane: HerdrPane | null, active: boolean, split: boolean) => ReactNode;
@@ -180,7 +182,7 @@ function scheduleSplitWrite(key: string, task: SplitWriteTask): readonly number[
   return priorSent;
 }
 
-export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged, renderPane, renderDocPanel, docLists = false, actionsRef, onOpenInHalf, mirrored = false, onRecoverUnsent, onSearchConversation, onNewTab, onNewTerminal, onMoveToWorkspace, renameRequest = null, closeTabRequest = null, tabsInHeader = false, headInMore = false, watching = false }: Props) {
+export function PaneCanvas({ snapshot, pane, selectedPaneId, noPane = false, onSelect, onChanged, renderPane, renderDocPanel, docLists = false, actionsRef, onOpenInHalf, mirrored = false, onRecoverUnsent, onSearchConversation, onNewTab, onNewTerminal, onMoveToWorkspace, renameRequest = null, closeTabRequest = null, tabsInHeader = false, headInMore = false, watching = false }: Props) {
   const t = useT();
   const { update: updateSettings } = useSettingsStore();
   const settings = useSettingsSelector(
@@ -249,7 +251,7 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
   if (pane) previousPane.current = pane;
   const previousTab = previousPane.current?.tab_id;
   const previousLayout = snapshot?.layouts.find((item) => item.tab_id === previousTab);
-  const presented = pane
+  const presented = noPane ? null : pane
     ?? snapshot?.panes.find((item) => item.pane_id === previousPane.current?.pane_id)
     ?? snapshot?.panes.find((item) => item.tab_id === previousTab && item.pane_id === previousLayout?.focused_pane_id)
     ?? snapshot?.panes.find((item) => item.tab_id === previousTab)
