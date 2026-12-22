@@ -50,6 +50,7 @@ export function hostEnv(runtime: Runtime, root: string, port: number, base: Reco
     XDG_CONFIG_HOME: join(root, "config"), XDG_STATE_HOME: join(root, "state"), XDG_RUNTIME_DIR: join(root, "run"),
     // a worker's `ovis sdk` reaches this host, never the one the person uses
     OVIS_URL: `http://127.0.0.1:${port}`,
+    OVIS_TERMINAL_COMMAND_DIR: join(root, "bin"),
     ...(runtime === "herdr" ? { HERDR_SOCKET_PATH: join(root, "run", "herdr.sock") }
       : { HC_SESSION: `matrix${process.pid}`, HC_SOCKET: join(root, "run", "hc.sock") }),
   };

@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { join } from "node:path";
 import { tempFolders } from "../packages/protocol/fs-test-helpers.ts";
 import { OvisError, type LiveSession, type NativeTask, type TaskAgent } from "../packages/sdk/core.ts";
+import { withTerminalCommand } from "../apps/host/herdr-core/terminal-env.ts";
 import { codexOptIns, folderProblem, hostEnv, neverAsks, signInGap, startRuntime } from "./native-matrix-host.ts";
 import { planCells, runTaskMatrix, SCENARIOS, type MatrixClient, type MatrixHost, type Runtime, type TaskMatrixPorts } from "./native-matrix.ts";
 
@@ -379,13 +380,15 @@ it("lets an attended person answer before the cell ends", async () => {
 
 it("gives a disposable host's shells only its own address and sockets, whatever the runner's shell holds", () => {
   const base = { PATH: "/bin", HOME: "/home/me", CODEX_HOME: "/home/me/codex", HERDR_SOCKET: SECRET, HERDR_PANE_ID: SECRET, HC_SOCKET: SECRET, HC_SESSION: SECRET,
-    HC_TERMINAL_ID: SECRET, OVIS_URL: SECRET, OVIS_TOKEN: SECRET, OVIS_STATE_DIR: SECRET, ANTHROPIC_API_KEY: SECRET, CLAUDECODE: SECRET, XDG_RUNTIME_DIR: SECRET };
+    HC_TERMINAL_ID: SECRET, OVIS_URL: SECRET, OVIS_TOKEN: SECRET, OVIS_STATE_DIR: SECRET, OVIS_TERMINAL_COMMAND_DIR: SECRET, ANTHROPIC_API_KEY: SECRET, CLAUDECODE: SECRET, XDG_RUNTIME_DIR: SECRET };
   for (const runtime of ["herdr", "herdr-core"] as const) {
     const env = hostEnv(runtime, "/scratch", 4000, base);
     expect(Object.values(env)).not.toContain(SECRET);
     expect(env).toMatchObject({ HOME: "/home/me", CODEX_HOME: "/home/me/codex", OVIS_URL: "http://127.0.0.1:4000", PATH: "/scratch/bin:/bin" });
     const socket = env[runtime === "herdr" ? "HERDR_SOCKET_PATH" : "HC_SOCKET"];
     expect(socket?.startsWith("/scratch/run/")).toBe(true);
+    // on herdr-core the host itself names the command of each terminal: the scratch one, never the person's installed one
+    expect(withTerminalCommand({}, env)).toMatchObject({ OVIS_CLI: "/scratch/bin/ovis" });
   }
   expect(SCENARIOS).toHaveLength(6);
   // the opt-ins are the host's: a worker's shell gets them from the host's own hook, never from the runner
