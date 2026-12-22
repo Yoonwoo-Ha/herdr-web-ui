@@ -30,7 +30,7 @@
  * look's middle read, and hold for another only when it shows the same box: a tip that a person typed out is not known for
  * theirs without them. Typing in Herdr's own terminal reaches the send only as words on the screen.
  *
- * Traceability: `apps/host/core/claude-redraw.ts`, `apps/host/core/composer.ts` (`claudeInputLook`, `drawn`),
+ * Traceability: `apps/host/core/claude-redraw.ts`, `apps/host/core/claude-live-box.ts` (`claudeInputLook`), `apps/host/core/composer.ts` (`drawn`),
  *   `apps/host/agents/claude/claude-selection.ts` (`claudeWriteTarget`)
  */
 import { type ClaudeBox, claudeCheckSays, type ClaudeInputLook, claudeLookSays, ClaudeRedraw, REDRAW_WAIT_MS } from "../apps/host/core/claude-redraw.ts";

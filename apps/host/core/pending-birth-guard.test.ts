@@ -12,6 +12,7 @@ import * as pi from "../agents/pi/pi.ts";
 import { heldToPiLookup, linearPiFound, piRecord } from "../agents/pi/pi-lookup.fake.ts";
 import * as prompt from "../panes/command-sends.ts";
 import * as processStart from "../platform/process-start.ts";
+import * as claudeLiveBox from "./claude-live-box.ts";
 import * as composer from "./composer.ts";
 import { attachedQueue } from "./pending.fake.ts";
 import { withTempDir } from "../../../packages/protocol/fs-test-helpers.ts";
@@ -39,7 +40,7 @@ async function drain({ after = () => {}, afterPaste = () => {}, mode = "gjc", ta
   // herdr reports the Pi session the lookup names, as the pane below shows it, and the extension proves its branch
   spyOn(pi, "piTranscriptPath").mockImplementation(async (_pane, _dir, options) => heldToPiLookup(options, async () => pane,
     mode === "pi" ? { path, agentDir: null, identity: "1:1", selection: { generation: "g", leaf: "l" } } : null));
-  if (mode === "claude") { spyOn(claude, "claudeForegroundSession").mockResolvedValue("session-a"); spyOn(composer, "freeClaudeBox").mockResolvedValue(undefined as never); }
+  if (mode === "claude") { spyOn(claude, "claudeForegroundSession").mockResolvedValue("session-a"); spyOn(claudeLiveBox, "freeClaudeBox").mockResolvedValue(undefined as never); }
   if (mode === "skill" && !boxCheck) spyOn(composer, "freeAgentInput").mockResolvedValue(undefined);
   if (mode === "skill") { spyOn(prompt, "prepareCommandSend").mockReturnValue({} as never); spyOn(prompt, "bindCommandProcess").mockImplementation(() => {}); spyOn(opencode, "startOpenCodeWatch").mockReturnValue(null); }
   const shown: Pane = { birth: 1_000 as number | null, screen, foreground: [{ pid: 41001, name: "gjc", argv: ["gjc"] }] };

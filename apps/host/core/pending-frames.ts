@@ -5,7 +5,8 @@
  */
 import { countRuntime } from "../runtime/quality.ts";
 import { agyBinding } from "../panes/agy-selection.ts";
-import { claudeNotReady, InputDraftError, pendingFault, pendingText, submitFraming, WithheldEnterError, type WithheldAction } from "./composer.ts";
+import { claudeNotReady, InputDraftError } from "./claude-live-box.ts";
+import { pendingFault, pendingText, submitFraming, WithheldEnterError, type WithheldAction } from "./composer.ts";
 import { type Client, type SocketLike, connectionOf, send } from "./connections.ts";
 import { hostConnection } from "./connection-kinds.ts";
 import { ATTACH_HELD_MESSAGE } from "./terminal-process.ts";

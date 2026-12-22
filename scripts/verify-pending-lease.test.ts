@@ -6,6 +6,7 @@ import {
   CALLER_PATTERNS,
   computePendingLeasePins,
   diffPendingLeasePins,
+  extractClaudeLiveBoxLeaseSlice,
   extractCodexWriteSlice,
   extractComposerLeaseSlice,
   extractConnectionsLeaseSlice,
@@ -104,10 +105,11 @@ describe("verify-pending-lease enforcement", () => {
     const composer = read("apps/host/core/composer.ts");
     expect(extractComposerLeaseSlice(composer.replace("TYPED_LINE_MAX = 200", "TYPED_LINE_MAX = 250")))
       .toBe(extractComposerLeaseSlice(composer));
-    const unguardedEsc = composer.replace('inputController.sendKeys(esc.writer, paneId, ["esc"], { guard: allowed, ',
+    const claudeLiveBox = read("apps/host/core/claude-live-box.ts");
+    const unguardedEsc = claudeLiveBox.replace('inputController.sendKeys(esc.writer, paneId, ["esc"], { guard: allowed, ',
       'inputController.sendKeys(esc.writer, paneId, ["esc"], { ');
-    expect(unguardedEsc).not.toBe(composer);
-    expect(extractComposerLeaseSlice(unguardedEsc)).not.toBe(extractComposerLeaseSlice(composer));
+    expect(unguardedEsc).not.toBe(claudeLiveBox);
+    expect(extractClaudeLiveBoxLeaseSlice(unguardedEsc)).not.toBe(extractClaudeLiveBoxLeaseSlice(claudeLiveBox));
 
     const skillAttach = read("apps/host/agents/opencode/opencode-skill-attach.ts");
     expect(extractSkillAttachLeaseSlice(skillAttach.replace("if (!allowed()) throw new HerdrError", "if (false) throw new HerdrError")))

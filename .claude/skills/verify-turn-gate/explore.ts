@@ -737,7 +737,7 @@ export async function explore(config: Config, limit = 60_000_000): Promise<Resul
           // Includes sendCodexTextAsData losing the target before turn/start.
           add("refused before the paste: held", (w, inst, task) => { inst.settle(item(inst, task.id), F("pending_target_changed"), false, false); end(w, task); });
           add("a prompt is on the screen: put off (observe blocked)", putOff("agent_blocked", "blocked"));
-          // composer.ts refuseClaudeDialog: Claude's record names a dialog (ClaudeDialogRefusal), and its record is read again later
+          // claude-live-box.ts refuseClaudeDialog: Claude's record names a dialog (ClaudeDialogRefusal), and its record is read again later
           if (config.agent === "claude") add("Claude's record names a dialog: put off (observe blocked), its record read again later", (w, inst, task) => {
             const before = inst.current(task.lane);
             putOff("agent_blocked", "blocked")(w, inst, task);

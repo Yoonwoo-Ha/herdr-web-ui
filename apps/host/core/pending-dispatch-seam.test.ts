@@ -11,7 +11,7 @@ import * as processStart from "../platform/process-start.ts";
 import * as served from "../runtime/capabilities.ts";
 import { connectionData } from "./connections.ts";
 import * as composer from "./composer.ts";
-import { claudeInputReady } from "./composer.ts";
+import { claudeInputReady } from "./claude-live-box.ts";
 import { createPendingDelivery } from "./pending.ts";
 
 /**

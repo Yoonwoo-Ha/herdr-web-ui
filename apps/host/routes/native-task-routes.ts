@@ -127,7 +127,7 @@ async function sameRun(paneId: string, agent: TaskAgent, wait: PersonWait): Prom
 
 /**
  * Whether an agent whose status never came shows its own prompt and is sent to by it: a Codex through its own server, and
- * a Claude Code on herdr-core, which some versions leave at unknown (composer.ts claudeInputFault). Any other send of a
+ * a Claude Code on herdr-core, which some versions leave at unknown (claude-live-box.ts claudeInputFault). Any other send of a
  * task is refused until the runtime tells a status.
  */
 async function takesUntold(paneId: string, agent: TaskAgent): Promise<boolean> {

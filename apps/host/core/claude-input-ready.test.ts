@@ -1,7 +1,7 @@
 import { afterAll, expect, mock, test } from "bun:test";
 import { stripVTControlCharacters } from "node:util";
 import * as herdr from "../herdr/client.ts";
-import { claudeInputReady } from "./composer.ts";
+import { claudeInputReady } from "./claude-live-box.ts";
 
 // A working Claude Code redraws its spinner row above the input box between any two reads. The final check before a
 // Chat write's Enter reads the screen more than once: it must compare the box, not the whole screen (#7024). Comparing

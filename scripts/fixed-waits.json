@@ -20,7 +20,7 @@
   "scripts/ui-regression.ts": 8,
   "scripts/ui-workspaces-regression.ts": 4,
   "apps/host/herdr-host/collector.test.ts": 1,
-  "apps/host/core/composer.ts": 5,
+  "apps/host/core/composer.ts": 2,
   "apps/host/core/grok-queue.ts": 2,
   "apps/host/core/input.ts": 1,
   "apps/host/core/pending-dispatch.ts": 2,
@@ -35,5 +35,6 @@
   "apps/host/agents/common/shell-agent.ts": 1,
   "apps/host/services/system-stats.ts": 1,
   "apps/web/src/components/AccountSection.signInAddsPc.test.tsx": 6,
-  "apps/web/src/lib/account/join.ts": 1
+  "apps/web/src/lib/account/join.ts": 1,
+  "apps/host/core/claude-live-box.ts": 2
 }

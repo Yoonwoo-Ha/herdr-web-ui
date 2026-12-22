@@ -1,6 +1,6 @@
 /**
  * Targeted AST pin for `.claude/skills/verify-pending-lease`: hashes only the covered lease,
- * attachment, connection, transport-guard and first-message declarations/call sites across the 18
+ * attachment, connection, transport-guard and first-message declarations/call sites across the 23
  * covered files (`computePendingLeasePins`), with comments stripped and control-flow guards recorded. Unrelated edits in shared
  * files (`server-core.ts`, `agent-controller.ts`, `workspace-routes.ts`, `herdr/client.ts`, `composer.ts`, `socket.ts`,
  * `pending.ts`, `pending-dispatch.ts`, `pending-frames.ts`) leave the pin unchanged, while an unverified pending-lease change fails
@@ -30,7 +30,9 @@ const CONNECTION_FN_DECLS = new Set([
   "connectionData", "connectionOf", "mayType", "authorizeSocket", "admit", "setRole", "end",
 ]);
 
-const COMPOSER_DECLS = new Set(["refusedFirstWrite", "freeClaudeBox"]);
+const COMPOSER_DECLS = new Set(["refusedFirstWrite"]);
+
+const CLAUDE_LIVE_BOX_DECLS = new Set(["freeClaudeBox"]);
 
 const SKILL_ATTACH_DECLS = new Set(["herdrSkillAttachIo", "typeWithSkills"]);
 
@@ -285,6 +287,10 @@ export function extractComposerLeaseSlice(code: string): string {
   return extractNamedDeclarations("apps/host/core/composer.ts", code, COMPOSER_DECLS);
 }
 
+export function extractClaudeLiveBoxLeaseSlice(code: string): string {
+  return extractNamedDeclarations("apps/host/core/claude-live-box.ts", code, CLAUDE_LIVE_BOX_DECLS);
+}
+
 export function extractSkillAttachLeaseSlice(code: string): string {
   return extractNamedDeclarations("apps/host/agents/opencode/opencode-skill-attach.ts", code, SKILL_ATTACH_DECLS);
 }
@@ -354,6 +360,7 @@ export function computePendingLeasePins(readText: (relPath: string) => string = 
     "apps/host/core/connections.ts#lease": sha256(extractConnectionsLeaseSlice(readText("apps/host/core/connections.ts"))),
     "apps/host/approvals/codex.ts#write": sha256(extractCodexWriteSlice(readText("apps/host/approvals/codex.ts"))),
     "apps/host/core/composer.ts#lease": sha256(extractComposerLeaseSlice(readText("apps/host/core/composer.ts"))),
+    "apps/host/core/claude-live-box.ts#lease": sha256(extractClaudeLiveBoxLeaseSlice(readText("apps/host/core/claude-live-box.ts"))),
     "apps/host/agents/opencode/opencode-skill-attach.ts#lease": sha256(extractSkillAttachLeaseSlice(readText("apps/host/agents/opencode/opencode-skill-attach.ts"))),
     "apps/host/core/input.ts#serialize": sha256(extractInputSerializeSlice(readText("apps/host/core/input.ts"))),
   };

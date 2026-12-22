@@ -841,6 +841,7 @@ describe("a sink decides its write only once the write gate admitted it", () => 
     // the card's own read and its id check (a plan's revision included) decide every key-driven answer
     [`${host}/panes/prompt-answer.ts`]: ["readPrompt", "withPlanFile", "verifyDialog", "verifyThenSend", "guardKey", "customEditorReady", "onRow"],
     [`${host}/herdr-core/core-wire-answers.ts`]: ["startShellOf"],
+    [`${host}/core/claude-live-box.ts`]: ["claudeBoxReads", "claudeInputReady", "claudeInputLook", "claudePasteDrawn", "freeClaudeBox"],
     [`${host}/core/composer.ts`]: ["claudeBoxReads", "claudeInputReady", "claudeInputLook", "claudePasteDrawn", "freeClaudeBox", "freeAgentInput", "freeHermesInput", "freeCodexInput"],
     [`${host}/core/pending-dispatch.ts`]: ["pendingContext", "claudeInputReady", "claudePasteDrawn", "freeClaudeBox", "freeAgentInput", "freeHermesInput"],
     [`${host}/core/server-core.ts`]: ["claudeBoxReads", "freeClaudeBox", "freeAgentInput", "inputEmpty"],
