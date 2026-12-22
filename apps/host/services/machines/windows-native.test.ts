@@ -7,6 +7,7 @@
 import { afterEach, expect, it, mock, spyOn } from "bun:test";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import * as nodeFs from "node:fs";
+import { dlopen, FFIType } from "bun:ffi";
 import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -18,9 +19,10 @@ import { claudeProcessSession, processClaudeConfigDir } from "../../agents/claud
 import { agentStartArgs } from "../../agents/claude/claude-settings-file.ts";
 import { Database } from "bun:sqlite";
 
+import { processAlive } from "../../platform/process-start.ts";
 import { directoryKey, sameDirectory } from "../../platform/directory-key.ts";
 import { gjcSessionFile, storeRelative } from "../../agents/common/held-transcript.ts";
-import { descendantArgv, windowsProcessTable } from "../../platform/windows-processes.ts";
+import { descendantArgv, windowsProcessStarted, windowsProcessTable } from "../../platform/windows-processes.ts";
 import { windowsBridgeFiles, windowsHost } from "./remote-host.ts";
 import { bridgeRegistry, descriptorPath, ensureBridgeRegistry, legacyRegistry, registerBridge } from "./bridge.ts";
 import { stopRegisteredBridge } from "./bridge-proof.ts";
@@ -909,3 +911,24 @@ it.skipIf(!onWindows)("runs nothing an argument holds when herdr-core's PowerShe
   // the start lets through each one cmd reads as text, and no other
   expect(letThrough).toEqual(shells.map((shell) => ({ shell, started: passed })));
 }), 120_000);
+
+it.skipIf(!onWindows)("tells a process that ended from a running one while its handle is held, when its start can still be read (#7428)", async () => {
+  const kernel = dlopen(join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "kernel32.dll"), {
+    OpenProcess: { args: [FFIType.u32, FFIType.i32, FFIType.u32], returns: FFIType.i64 },
+    CloseHandle: { args: [FFIType.i64], returns: FFIType.i32 },
+  });
+  const child = Bun.spawn([process.execPath, "-e", "await Bun.stdin.text()"], { stdin: "pipe", stdout: "ignore", stderr: "ignore" });
+  // PROCESS_QUERY_LIMITED_INFORMATION
+  const handle = kernel.symbols.OpenProcess(0x1000, 0, child.pid);
+  try {
+    const started = windowsProcessStarted(child.pid);
+    expect({ held: handle !== 0n, started: typeof started, alive: processAlive(child.pid) }).toEqual({ held: true, started: "number", alive: true });
+    await child.stdin.end();
+    await child.exited;
+    expect({ started: windowsProcessStarted(child.pid), alive: processAlive(child.pid) }).toEqual({ started, alive: false });
+  } finally {
+    child.kill();
+    kernel.symbols.CloseHandle(handle);
+    kernel.close();
+  }
+}, 30_000);

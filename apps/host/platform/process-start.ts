@@ -51,6 +51,21 @@ export function processStartIdentity(pid: number): number | null {
   }
 }
 
+/**
+ * Linux: which process `pid` is and that it has its terminal, equal between two reads only while both hold. null for one
+ * in the background of its terminal (suspended, or another job in front), for one that has ended and is not reaped yet,
+ * which /proc still lists with its start, and where it cannot be read.
+ */
+export function foregroundStamp(pid: number): string | null {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    const fields = stat.slice(stat.lastIndexOf(") ") + 2).split(" ");
+    const state = fields[0], group = fields[2], tty = fields[4], foreground = fields[5], birth = fields[19];
+    if (!birth || state === "Z" || state === "X" || (tty !== "0" && group !== foreground)) return null;
+    return [birth, tty, group, foreground].join("/");
+  } catch { return null; }
+}
+
 /** Whether `pid` names a running process: signal 0 checks without sending anything, and a refusal means it runs. */
 export function processAlive(pid: number): boolean {
   try {

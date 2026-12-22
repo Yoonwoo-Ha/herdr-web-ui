@@ -1,5 +1,6 @@
 import { describe, expect, it, spyOn } from "bun:test";
-import { processStartedAt, processStartedAtAsync, processStartLowerBound, processStartUpperBound, processStartUpperBoundAsync } from "./process-start.ts";
+import { readFileSync } from "node:fs";
+import { foregroundStamp, processStartedAt, processStartedAtAsync, processStartIdentity, processStartLowerBound, processStartUpperBound, processStartUpperBoundAsync } from "./process-start.ts";
 
 describe("process start read without holding the event loop", () => {
   it.skipIf(process.platform !== "linux" && process.platform !== "darwin")("reads the same identity the synchronous read gives, with no child process", async () => {
@@ -18,6 +19,23 @@ describe("process start read without holding the event loop", () => {
       child.kill();
     }
   });
+});
+
+it.skipIf(process.platform !== "linux")("stamps a running process, and not one that ended and is not reaped, whose start /proc still tells", async () => {
+  // the shell becomes a sleep, which never reaps the child it was given
+  const child = Bun.spawn(["bash", "-c", "read -r line & echo $!; exec sleep 30"], { stdin: "pipe", stdout: "pipe" });
+  try {
+    expect(foregroundStamp(child.pid)).not.toBeNull();
+    const { value } = await child.stdout.getReader().read();
+    const zombie = Number(new TextDecoder().decode(value));
+    const deadline = Date.now() + 5_000;
+    while (!readFileSync(`/proc/${zombie}/stat`, "utf8").includes(") Z ")) {
+      expect(Date.now()).toBeLessThan(deadline);
+      await Bun.sleep(10);
+    }
+    expect(processStartIdentity(zombie)).toBeNumber();
+    expect(foregroundStamp(zombie)).toBeNull();
+  } finally { child.kill(); await child.exited; }
 });
 
 describe("process start time", () => {

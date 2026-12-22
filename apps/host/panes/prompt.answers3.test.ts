@@ -9,7 +9,7 @@ import { openOmoAsks } from "../agents/omo/omo-questions.ts";
 
 import { promptWaitEnded } from "./prompt-askings.ts";
 import { answerKeys } from "./prompt-answer-keys.ts";
-import { parseInteractivePrompt, onPromptAnswering } from "./prompt-read.ts";
+import { currentPrompt, parseInteractivePrompt, onPromptAnswering, readPrompt } from "./prompt-read.ts";
 
 import { parseFallbackPrompt } from "../dialogs/fallback.ts";
 
@@ -18,7 +18,7 @@ import { hermesLauncherArgv } from "../fixtures/hermes-installed-launcher.ts";
 
 import { labels, CLAUDE_EFFORT_HINT, CLAUDE_MODEL_CLOSED, CLAUDE_MODEL_HINT, CLAUDE_ULTRACODE_SET, claudeEffort, claudeFruitQuestion, claudeModelList, codexModels, piThinking } from "./prompt.fixture.ts";
 
-import { answer, card, dismiss, expectAnswer, withCard, withPane, heldScreen, twoShared, decoyShared, clippedSharedForm, menu, RESUME, gjcSelector, moving, gjcCustomScreen, openCodeEditorCases, dialog, ALLOW, rows, input, CHECKS, KINDS, ompPicker, pastSettle, type Pane } from "./prompt.answers.fixture.ts";
+import { answer, card, claudesWithNoSession, dismiss, expectAnswer, withCard, withPane, heldScreen, twoShared, decoyShared, clippedSharedForm, menu, RESUME, gjcSelector, moving, gjcCustomScreen, openCodeEditorCases, dialog, ALLOW, rows, input, CHECKS, KINDS, ompPicker, pastSettle, type Pane } from "./prompt.answers.fixture.ts";
 
 describe("an answer and the menu it was made for (3/4)", () => {
   // #2106 review: omp 18.13's approval menu on a terminal without extended key reporting, where Ctrl+J and Ctrl+M arrive
@@ -447,6 +447,7 @@ ${["Linux", "macOS", "Other (type your own)"].map((label, index) => `│${cursor
   test.each([
     ["a tool approval", (at: number) => `● Bash(touch made.txt)\n${"─".repeat(80)}\n Bash command\n   touch made.txt\n   Create the file\n Do you want to proceed?\n${rows(["Yes", "Yes, and always allow access to /tmp/x from this project", "No"], at, true)}\n Esc to cancel · Tab to amend\n`, { option_index: 0 }],
     ["the folder-trust check", (at: number) => ` Accessing workspace:\n\n /tmp/garden\n\n Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source\n project, or work from your team).\n\n${rows(["No, exit", "Yes, I trust this folder"], at, false)}\n\n Enter to confirm · Esc to cancel\n`, { option_index: 1 }],
+    ["the folder-trust check as Claude Code draws it now", (at: number) => `${"─".repeat(60)}\n Trust this folder?\n\n B:\\Claude\\scratch-claude\n\n Files here can run code without asking. Learn more\n\n${rows(["No, exit", "Yes, I trust this folder"], at, false)}\n\n enter to confirm · esc to cancel\n`, { option_index: 1 }],
     ["a plan, with feedback", (at: number, typed = "Tell Claude what to change") => `Ready to code?\n\nHere is Claude's plan:\nAdd a heading to the README file.\n\nClaude has written up a plan and is ready to execute. Would you like to proceed?\n\n${rows(["Yes, auto-accept edits", "Yes, manually approve edits", typed], at, true, "")}\n     shift+tab to approve with this feedback\n`, { custom_text: "Keep the intro" }],
   ] as const)("answers %s only once Claude has closed it, so the read right after gets no card", async (_name, dialog, choice) => {
     await withPane("claude", "blocked", dialog(0), async (pane) => {
@@ -460,6 +461,70 @@ ${["Linux", "macOS", "Other (type your own)"].map((label, index) => `│${cursor
       expect(await answer(before.id, choice)).toEqual({ status: 200, code: undefined });
       const after = await card();
       expect(after === null ? null : { title: after.title, options: after.options.map((option) => option.label), sameId: after.id === before.id }).toBeNull();
+    });
+  });
+
+  const trust = (at: number) => `${"─".repeat(60)}\n Trust this folder?\n\n /tmp/garden\n\n${rows(["No, exit", "Yes, I trust this folder"], at, false)}\n\n enter to confirm · esc to cancel\n`;
+
+  test.each([
+    ["another process", [52, 2]],
+    ["the same pid used again", [51, 2]],
+  ] as [string, [number, number]][])("answers the folder-trust check of a Claude with no session, and not with the card of one that has gone (%s)", async (_name, later) => {
+    await withPane("claude", "blocked", trust(0), async (pane) => {
+      using claude = claudesWithNoSession();
+      claude.runs([51, 1]);
+      const gone = (await card())!;
+      expect((await card())!.id).toBe(gone.id);
+      claude.runs(later);
+      // the first read already shows the new Claude's own card, also to a second device and to a push
+      const shown = (await card())!;
+      expect(shown.id).not.toBe(gone.id);
+      expect((await currentPrompt("p_1", {}))?.prompt.id).toBe(shown.id);
+      await expectAnswer(pane, gone.id, { option_index: 1 }, 409, []);
+      pane.onSent = (sent) => {
+        if (sent === "down") pane.screen = trust(1);
+        if (sent === "enter") dismiss(pane);
+      };
+      await expectAnswer(pane, shown.id, { option_index: 1 }, 200, ["down", "enter"]);
+    });
+  });
+
+  test("pins a Claude with no session only for its folder-trust check, also as Claude Code draws it on Windows", async () => {
+    await withPane("claude", "blocked", trust(0).replaceAll("\n", "\r\n").replace("/tmp/garden", "B:\\Claude\\scratch-claude"), async (pane) => {
+      using claude = claudesWithNoSession();
+      claude.runs([51, 1]);
+      const read = await readPrompt("p_1");
+      expect(read.prompt).toMatchObject({ title: "Trust this folder?", options: [{ label: "No, exit" }, { label: "Yes, I trust this folder" }] });
+      expect(read.claudeTarget?.current()).toBe(true);
+      pane.screen = ` Bash command\n   touch made.txt\n Do you want to proceed?\n${rows(["Yes", "No"], 0, true)}\n Esc to cancel\n`;
+      expect((await readPrompt("p_1")).inputUnverified).toBe(true);
+    });
+  });
+
+  test("sends no key to a Claude that takes the pane while an answer is under way, also once another device has read its card", async () => {
+    await withPane("claude", "blocked", trust(0), async (pane) => {
+      using claude = claudesWithNoSession();
+      claude.runs([51, 1]);
+      const shown = (await card())!;
+      // between the answer's own read and its first key
+      const read = await readPrompt("p_1");
+      expect(read.prompt?.id).toBe(shown.id);
+      claude.runs([52, 2]);
+      expect((await Promise.all([card(), card()])).map((seen) => seen?.id === shown.id)).toEqual([false, false]);
+      expect(await read.claudeTarget!.confirm(async () => true)).toBe(false);
+      expect(read.claudeTarget!.current()).toBe(false);
+      claude.runs([51, 1]);
+      expect((await answer(shown.id, { option_index: 1 }, { beforeKey: async () => { claude.runs([52, 2]); await card(); } })).status).toBe(409);
+      expect(pane.sent).toEqual([]);
+      // and between its first key and the next
+      claude.runs([51, 1]);
+      pane.onSent = (sent) => {
+        if (sent !== "down") return;
+        pane.screen = trust(1);
+        claude.runs([52, 2]);
+      };
+      expect((await answer(shown.id, { option_index: 1 })).status).toBe(409);
+      expect(pane.sent).toEqual(["down"]);
     });
   });
 

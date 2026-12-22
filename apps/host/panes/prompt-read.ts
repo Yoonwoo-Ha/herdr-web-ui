@@ -95,11 +95,13 @@ function claudeInputBoxEndsScreen(screen: string): boolean {
 }
 
 // A live OmO call can own the prompt in a pane herdr labels Claude.
-export function claudeCardTarget(pane: HerdrPane, prompt: InteractivePrompt | null) {
-  return prompt && parsedByPublicPrompt.get(prompt)?.omoQuestion ? undefined : claudePaneTarget(pane);
+function claudeCardTarget(pane: HerdrPane, prompt: InteractivePrompt | null) {
+  const parsed = prompt ? parsedByPublicPrompt.get(prompt) : undefined;
+  // the folder-trust check comes before any session exists: its pane has none to pin (claudePendingTarget)
+  return parsed?.omoQuestion ? undefined : claudePaneTarget(pane, parsed?.responder === "claude-confirm");
 }
 
-export async function readPrompt(paneId: string, codexHome?: string, openCodeStateDir?: string, openCodeState = defaultOpenCodeState, signal?: AbortSignal, settling?: (prompt: InteractivePrompt | null) => boolean): Promise<{ agent: string; status: string; prompt: InteractivePrompt | null; pane: HerdrPane; panes: HerdrPane[]; snapshot: SessionSnapshot; screen?: string | undefined; stale?: boolean; inputUnverified?: true | undefined; agyTarget?: string | undefined }> {
+export async function readPrompt(paneId: string, codexHome?: string, openCodeStateDir?: string, openCodeState = defaultOpenCodeState, signal?: AbortSignal, settling?: (prompt: InteractivePrompt | null) => boolean): Promise<{ agent: string; status: string; prompt: InteractivePrompt | null; pane: HerdrPane; panes: HerdrPane[]; snapshot: SessionSnapshot; screen?: string | undefined; stale?: boolean; inputUnverified?: true | undefined; agyTarget?: string | undefined; claudeTarget?: ReturnType<typeof claudeCardTarget> }> {
   const epoch = promptEpoch, before = openCodeState.checkpoint();
   const snapshot = await openCodeState.snapshot();
   if (epoch !== promptEpoch) throw new HerdrError("pane_not_found", "The terminal server was replaced");
@@ -125,13 +127,14 @@ export async function readPrompt(paneId: string, codexHome?: string, openCodeSta
     return { agent, status, prompt: null, pane, panes, snapshot, stale: true };
   }
   const drawn = fallback ? fallback.prompt : known.prompt;
-  const target = claudeCardTarget(pane, drawn);
-  if (target && drawn && !await target.confirm()) {
+  // the target this read confirms is the one an answer to its card sends every key to (answerPrompt)
+  const claudeTarget = claudeCardTarget(pane, drawn);
+  if (claudeTarget && drawn && !await claudeTarget.confirm()) {
     return { agent, status, prompt: drawn, pane, panes, snapshot, screen: fallback?.screen ?? known.screen,
       inputUnverified: true, stale: epoch !== promptEpoch || pane.agent_session?.selection !== undefined };
   }
   if (epoch !== promptEpoch || !selectionCurrent(pane)) return { agent, status, prompt: null, pane, panes, snapshot, stale: true };
-  const selection = agyTarget ?? pane.agent_session?.selection;
+  const selection = agyTarget ?? claudeTarget?.selection() ?? pane.agent_session?.selection;
   if (claudeRead !== 0) {
     let obsolete = signal?.aborted === true;
     if (!obsolete && claudeRead < (appliedClaudeReads.get(paneId) ?? 0)) {
@@ -150,7 +153,7 @@ export async function readPrompt(paneId: string, codexHome?: string, openCodeSta
   if (!fallback) {
     fallbackLogged.delete(paneId);
     const prompt = settling?.(known.prompt) ? known.prompt : asked(paneId, known.prompt, turns, selection);
-    return { agent, status, prompt, pane, panes, snapshot, screen: known.screen, inputUnverified: known.inputUnverified, agyTarget };
+    return { agent, status, prompt, pane, panes, snapshot, screen: known.screen, inputUnverified: known.inputUnverified, agyTarget, claudeTarget };
   }
   if (!fallback.prompt) {
     fallbackLogged.delete(paneId);
@@ -165,7 +168,7 @@ export async function readPrompt(paneId: string, codexHome?: string, openCodeSta
     fallbackLogged.add(paneId);
     console.warn(`prompt: ${agent} pane ${paneId} is blocked on a screen no reader knows; fallback card (${prompt.options.length} options)`);
   }
-  return { agent, status, prompt, pane, panes, snapshot, screen: fallback.screen, inputUnverified: known.inputUnverified, agyTarget };
+  return { agent, status, prompt, pane, panes, snapshot, screen: fallback.screen, inputUnverified: known.inputUnverified, agyTarget, claudeTarget };
 }
 
 /**

@@ -39,7 +39,7 @@ import { omoPaneSocket } from "./omo-pane-socket.ts";
 import { chatSent, heldCandidates, noteCommandEvidence } from "./command-sends.ts";
 import { answersUnderWay, answerTurns, type Asking, askingAnswered, askingByPublicPrompt, askingEnded, askings, contentId, defaultOpenCodeState, formAnswered, noteAsking, openCodePaneOn, promptAskingId, queueFronts, trustsAnswered } from "./prompt-askings.ts";
 import { answerKeys, beforeKey, dshAsks, DshNotAsking, InvalidAnswer, KeyRefused, logAnswer, MoveLapsed, OmpCallChanged, ompCallStillOpen, PiNotInFront, piOwnsInput, RecordChanged, singleLineInlineEditor, untilAborted } from "./prompt-answer-keys.ts";
-import { answeringListeners, type AnswerWay, approvalDialog, claudeCardTarget, claudeStepStill, closeOpenQuestion, closeQueue, formMovedOn, heldOnly, heldRequestOf, openQueuedQuestion, promptChanged as refusal, queuedQuestionCurrent, type PromptRequestOptions, readFromRecord, readKnownPrompt, readPrompt, sameContent, SETTLE_MS, waitingKindOf, withPlanFile } from "./prompt-read.ts";
+import { answeringListeners, type AnswerWay, approvalDialog, claudeStepStill, closeOpenQuestion, closeQueue, formMovedOn, heldOnly, heldRequestOf, openQueuedQuestion, promptChanged as refusal, queuedQuestionCurrent, type PromptRequestOptions, readFromRecord, readKnownPrompt, readPrompt, sameContent, SETTLE_MS, waitingKindOf, withPlanFile } from "./prompt-read.ts";
 
 export async function answerPrompt(request: Pick<Request, "signal">, body: PromptAnswer, options: PromptRequestOptions): Promise<Response> {
   /** the answer's own text reached a Codex queued question's field (or its write's reply was lost): a refusal from then
@@ -85,8 +85,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
       first.catch(() => undefined);
       const firstRead = await Promise.race([first, until(deadlineAt).then(() => null)]);
       if (!firstRead || now() > deadlineAt) return promptChanged();
-      const { prompt, agent, pane, panes, inputUnverified, agyTarget } = firstRead;
-      const claudeTarget = claudeCardTarget(pane, prompt);
+      const { prompt, agent, pane, panes, inputUnverified, agyTarget, claudeTarget } = firstRead;
       const selected = () => claudeTarget?.current() ?? selectionCurrent(pane);
       if (inputUnverified || !prompt || !selected()) return promptChanged();
       // a plan card's id carries its plan file's revision: the file as it is now must match too. A command approval's

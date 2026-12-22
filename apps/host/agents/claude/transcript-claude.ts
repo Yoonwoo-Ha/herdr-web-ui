@@ -10,6 +10,7 @@ import { coreSocket } from "../../../../packages/hc/core-socket.ts";
 import { coreSocketPath } from "../../herdr-core/runtime.ts";
 import { capabilities } from "../../runtime/capabilities.ts";
 import { processStartedAtAsync } from "../../platform/process-start.ts";
+import type { ProcessRow } from "../../platform/windows-processes.ts";
 import { programName } from "../../../../packages/hc/agent-identity.ts";
 import { ConversationNotStarted, ConversationUnavailable } from "../common/conversation-shared.ts";
 import { userHome } from "../../../../packages/protocol/user-home.ts";
@@ -88,8 +89,9 @@ function reachesOwnCore(client: number): boolean {
  * Elsewhere herdr-core names only the first process of the foreground job, where herdr names them all: the one
  * Claude below it in the job (a launcher's child), or, in a tab running `hc attach <t>`, the Claude of the
  * terminal it shows (#3009). `viewed`: the terminal such a tab shows, which is followed no further.
+ * `table`: the Windows process table to look in, by default the one shared for a few seconds.
  */
-export async function claudeProcesses(paneId: string, known?: KnownProcesses, viewed = false): Promise<{ pid: number; name?: string; argv0?: string; argv?: string[] }[]> {
+export async function claudeProcesses(paneId: string, known?: KnownProcesses, viewed = false, table?: () => Promise<ProcessRow[]>): Promise<{ pid: number; name?: string; argv0?: string; argv?: string[] }[]> {
   let info: KnownProcesses;
   if (known !== undefined) info = known;
   else {
@@ -103,7 +105,7 @@ export async function claudeProcesses(paneId: string, known?: KnownProcesses, vi
   if (viewed && info?.pane_id !== paneId) return [];
   if (front.length > 0) return front;
   const shell = info?.shell_pid;
-  if (process.platform === "win32") return typeof shell === "number" ? (await windowsShellClaude(shell).catch(() => null)) ?? [] : [];
+  if (process.platform === "win32") return typeof shell === "number" ? (await windowsShellClaude(shell, table).catch(() => null)) ?? [] : [];
   const leader = info?.foreground_processes?.[0];
   if (capabilities().foreground !== "leader" || leader === undefined || typeof leader.pid !== "number") return [];
   const word = viewed ? null : hcAttachWord(leader.argv);

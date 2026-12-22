@@ -10,8 +10,13 @@ import * as herdr from "../herdr/client.ts";
 import { claudeQueue } from "../core/claude-queue.fake.ts";
 import { parseInteractivePrompt, readPrompt, withHeldPermission } from "./prompt-read.ts";
 import { answerPrompt } from "./prompt-answer.ts";
+import { claudesWithNoSession } from "./prompt.answers.fixture.ts";
+import { recentProcessTable } from "../agents/common/agent-processes.ts";
+import * as processStart from "../platform/process-start.ts";
+import * as windowsProcesses from "../platform/windows-processes.ts";
 import { claudeTranscriptPath } from "../agents/claude/transcript-claude.ts";
-import { claudeGeneration, claudeObservationEpoch, claudeWriteTarget, foregroundChoice, forgetAbsentClaudePanes, selectedClaudePane } from "../agents/claude/claude-selection.ts";
+import * as claudeSessions from "../agents/claude/claude-sessions.ts";
+import { claudeGeneration, claudeObservationEpoch, claudePendingTarget, claudeWriteTarget, foregroundChoice, forgetAbsentClaudePanes, selectedClaudePane } from "../agents/claude/claude-selection.ts";
 
 const pane = "claude-selection";
 const original = crypto.randomUUID();
@@ -840,5 +845,166 @@ describe.skipIf(process.platform !== "linux")("foreground Claude selection", () 
     const afterSweep = await post;
     expect(afterSweep.agent_session?.value).toBe(original);
     expect(afterSweep.agent_session?.selection).toBeDefined();
+  });
+});
+
+// Claude's folder-trust check comes before it writes its PID record, so no session can be pinned for it: the pane's one
+// Claude process is, and only while it has named no session
+describe("pre-session Claude target", () => {
+  const paneId = "claude-pending";
+
+  it("belongs to the one Claude its first confirm finds, and to no other process, two of them, or a named session", async () => {
+    using claude = claudesWithNoSession(paneId);
+    const found = async (...claudes: [number, number][]) => {
+      claude.runs(...claudes);
+      const target = claudePendingTarget(paneId);
+      expect(target.current()).toBe(false);
+      expect(await target.confirm(async () => true)).toBe(true);
+      expect(target.current()).toBe(true);
+      return target;
+    };
+    const first = await found([4101, 1]);
+    claude.runs([4102, 2]);
+    expect(await first.confirm()).toBe(false);
+    expect(first.current()).toBe(false);
+    // a target that lost its Claude stays lost, and a new one is of the new Claude
+    claude.runs([4101, 1]);
+    expect(await first.confirm()).toBe(false);
+    const second = await found([4102, 2]);
+    expect(second.selection()).not.toBe(first.selection());
+    claude.runs([4102, 2], [4103, 3]);
+    expect(await second.confirm()).toBe(false);
+    const third = await found([4102, 2]);
+    claude.session.mockResolvedValue(crypto.randomUUID());
+    expect(await third.confirm()).toBe(false);
+    expect(third.current()).toBe(false);
+  });
+
+  it("tells a later Claude with the same pid by its start, and takes none whose start is not known", async () => {
+    using claude = claudesWithNoSession(paneId);
+    claude.runs([4101, 1]);
+    const target = claudePendingTarget(paneId);
+    expect(await target.confirm()).toBe(true);
+    claude.runs([4101, 2]);
+    expect(await target.confirm()).toBe(false);
+    if (process.platform === "win32") spyOn(windowsProcesses, "tryWindowsProcessTable").mockResolvedValue(null);
+    else spyOn(processStart, "processStartIdentity").mockReturnValue(null);
+    expect(await claudePendingTarget(paneId).confirm()).toBe(false);
+  });
+
+  it("refuses when another Claude takes the pane during the last dialog read", async () => {
+    using claude = claudesWithNoSession(paneId);
+    claude.runs([4401, 1]);
+    let reads = 0;
+    expect(await claudePendingTarget(paneId).confirm(async () => {
+      if (++reads === 2) claude.runs([4402, 2]);
+      return true;
+    })).toBe(false);
+    expect(reads).toBe(2);
+  });
+
+  it.each([["linux", false], ["win32", false], ["win32", true]] as const)("refuses when its Claude ends while its session record is read, and right after the last look (%s, table by PowerShell: %p)", async (os, cim) => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { ...platform, value: os });
+    try {
+      using claude = claudesWithNoSession(paneId, cim);
+      claude.runs([4501, 1]);
+      const target = claudePendingTarget(paneId);
+      expect(await target.confirm(async () => true)).toBe(true);
+      let looks = 0;
+      claude.session.mockImplementation(async () => {
+        if (++looks === 3) claude.runs([4502, 2]);
+        return null;
+      });
+      expect(await target.confirm(async () => true)).toBe(false);
+      expect(looks).toBe(3);
+      // between a confirm that held and the key itself
+      const next = claudePendingTarget(paneId);
+      expect(await next.confirm(async () => true)).toBe(true);
+      claude.runs([4503, 3]);
+      expect(next.current()).toBe(false);
+      // it ended or was suspended, and the system still tells its start
+      const last = claudePendingTarget(paneId);
+      expect(await last.confirm(async () => true)).toBe(true);
+      claude.leaves();
+      expect(last.current()).toBe(false);
+    } finally { Object.defineProperty(process, "platform", platform); }
+  });
+
+  it.skipIf(process.platform !== "linux")("refuses once the kernel gives the terminal to another foreground group, its Claude still running", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ovis-pending-"));
+    mkdirSync(join(dir, "sessions"));
+    const ready = Promise.withResolvers<void>(), switched = Promise.withResolvers<void>();
+    let output = "";
+    const child = Bun.spawn(["bash", "-c", "set -m; echo ready; read -r line; bash -c 'echo switched; read -r line'; :"], {
+      env: { PATH: process.env["PATH"] ?? "", CLAUDE_CONFIG_DIR: dir },
+      terminal: { cols: 80, rows: 24, data: (_terminal, bytes) => {
+        output += new TextDecoder().decode(bytes);
+        if (output.includes("ready")) ready.resolve();
+        if (output.includes("switched")) switched.resolve();
+      } },
+    });
+    using _front = spyOn(herdr, "paneProcessInfo").mockResolvedValue({
+      pane_id: paneId, foreground_processes: [{ pid: child.pid, name: "claude", argv: ["claude"] }],
+    });
+    try {
+      await ready.promise;
+      const target = claudePendingTarget(paneId);
+      expect(await target.confirm(async () => true)).toBe(true);
+      expect(target.current()).toBe(true);
+      child.terminal!.write("\n");
+      await switched.promise;
+      expect(target.current()).toBe(false);
+      expect(await claudePendingTarget(paneId).confirm()).toBe(false);
+    } finally {
+      child.terminal?.close();
+      child.kill();
+      await child.exited;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("looks in a process table read now on Windows, not in the one the polls share for a few seconds", async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+    try {
+      using claude = claudesWithNoSession(paneId);
+      windowsProcesses.forgetWindowsProcessTable();
+      claude.runs([51, 1]);
+      const target = claudePendingTarget(paneId);
+      expect(await target.confirm()).toBe(true);
+      expect((await recentProcessTable()).map((row) => row.pid)).toEqual([51]);
+      claude.runs([52, 2]);
+      expect(await target.confirm(async () => true)).toBe(false);
+      const next = claudePendingTarget(paneId);
+      expect(await next.confirm(async () => true)).toBe(true);
+      expect(next.selection()).toBe("pending:52@2");
+    } finally { Object.defineProperty(process, "platform", platform); }
+  });
+
+  it("takes no unreadable PID record for a Claude with no session", async () => {
+    const pid = 4_190_002;
+    const dir = mkdtempSync(join(tmpdir(), "ovis-pending-"));
+    // a directory where the record should be: there, and not readable as one
+    mkdirSync(join(dir, "sessions", `${pid}.json`), { recursive: true });
+    const argv = process.platform === "win32" ? "claude.exe" : "claude";
+    claudeSessions.processDirs.set(`${pid}\0${argv}`, { read: { source: { state: "override", dir }, legacy: dir }, at: Date.now() });
+    using claude = claudesWithNoSession(paneId);
+    claude.session.mockRestore();
+    claude.runs([pid, 1]);
+    try {
+      expect(await claudePendingTarget(paneId).confirm()).toBe(false);
+      rmSync(join(dir, "sessions"), { recursive: true });
+      expect(await claudePendingTarget(paneId).confirm()).toBe(true);
+    } finally {
+      claudeSessions.processDirs.delete(`${pid}\0${argv}`);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses when the dialog no longer matches", async () => {
+    using claude = claudesWithNoSession(paneId);
+    claude.runs([4201, 1]);
+    expect(await claudePendingTarget(paneId).confirm(async () => false)).toBe(false);
   });
 });
