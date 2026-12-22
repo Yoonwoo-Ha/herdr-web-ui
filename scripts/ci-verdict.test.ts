@@ -249,16 +249,26 @@ describe.skipIf(process.platform === "win32")("CI verdict", () => {
       await never.server.stop(true);
     }
     // a server that sends its headers and part of a body, then nothing: each try ends at its bound and is asked again, then the check fails
+    // The test ends each bound itself, once that try has its headers. The clock's 200 ms also ran while node started and
+    // this process was busy, and could end a try before the server saw it
+    const bound = `data:text/javascript,${encodeURIComponent(`
+      let end;
+      AbortSignal.timeout = (ms) => { console.log("bound " + ms); const control = new AbortController(); end = () => control.abort(new DOMException("timed out", "TimeoutError")); return control.signal; };
+      const ask = globalThis.fetch;
+      globalThis.fetch = async (...request) => { const answer = await ask(...request); setImmediate(end); return answer; };
+    `)}`;
     let hung = 0;
     const silent = Bun.serve({ port: 0, fetch: () => { hung++; return new Response(new ReadableStream({ start: (stream) => stream.enqueue(new TextEncoder().encode('{"data":')) }), { headers: { "content-type": "application/json" } }); } });
     try {
-      const child = Bun.spawn(["node", `${root}scripts/pr-title-check.mjs`, "--pull", "7"], {
+      const child = Bun.spawn(["node", "--import", bound, `${root}scripts/pr-title-check.mjs`, "--pull", "7"], {
         env: { PATH: process.env.PATH ?? "", GITHUB_GRAPHQL_URL: `http://127.0.0.1:${silent.port}/graphql`, GITHUB_REPOSITORY: "ovis-sh/ovis", PR_TITLE_RETRY_MS: "1", PR_TITLE_TRY_MS: "200" },
         stdout: "pipe", stderr: "pipe",
       });
       expect(await child.exited).toBe(1);
       expect(hung).toBe(4);
-      expect(await new Response(child.stdout).text()).toContain("could not be read (no whole answer)");
+      const out = await new Response(child.stdout).text();
+      expect(out.match(/^bound 200$/gm)).toHaveLength(4);
+      expect(out).toContain("could not be read (no whole answer)");
     } finally {
       await silent.stop(true);
     }

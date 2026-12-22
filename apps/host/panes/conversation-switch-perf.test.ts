@@ -293,7 +293,8 @@ describe("scanPaneCommands, the lists it keeps", () => {
     const home = tempDir("ovis-cmd-");
     const prevHome = process.env["HOME"];
     process.env["HOME"] = home;
-    let now = performance.now();
+    // whole milliseconds: from a time with a fraction, the sums below round, and a list may seem kept a hair past its time
+    let now = Math.ceil(performance.now());
     const cost: { ms: number; during?: () => void } = { ms: 5 };
     using _clock = spyOn(performance, "now").mockImplementation(() => now);
     using scans = spyOn(filePool, "fileTask").mockImplementation((async (task: FileTask, _signal?: AbortSignal, onRun?: () => void) => {

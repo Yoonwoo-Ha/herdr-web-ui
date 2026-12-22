@@ -147,10 +147,17 @@ describe.skipIf(process.platform === "win32")("whether the older helper is gone,
     });
 
     it(`lets it go when it ended and only waits to be reaped, on ${name}`, async () => {
-      // the shell's child ends at once, and the shell becomes a sleep that never reaps it
-      const parent = Bun.spawn(["sh", "-c", "sleep 0 & echo $!; exec sleep 30"], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+      // the shell becomes a cat, which never reaps the child it was given. That child is ended only once the cat has sent
+      // a line back: one that ends while the shell still runs is reaped by the shell.
+      const parent = Bun.spawn(["sh", "-c", "sleep 30 & echo $!; exec cat"], { stdin: "pipe", stdout: "pipe", stderr: "ignore" });
       cleanups.push(async () => { parent.kill(9); await parent.exited; });
-      const pid = Number(new TextDecoder().decode((await parent.stdout.getReader().read()).value));
+      const said = parent.stdout.getReader();
+      const line = async (): Promise<string> => new TextDecoder().decode((await said.read()).value);
+      const pid = Number(await line());
+      await parent.stdin.write("cat\n");
+      await parent.stdin.flush();
+      expect(await line()).toBe("cat\n");
+      process.kill(pid, "SIGKILL");
       const state = (): string => Bun.spawnSync(["ps", "-o", "stat=", "-p", String(pid)]).stdout.toString().trim();
       for (let i = 0; i < 100 && !state().startsWith("Z"); i++) await Bun.sleep(20);
       expect(state()).toStartWith("Z");

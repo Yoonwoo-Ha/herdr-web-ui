@@ -92,11 +92,19 @@ async function spawned(name: string, argv: string[], env: Record<string, string>
 /** `own` execs `program`: the same process, as the system tells it afterwards. */
 async function execs(own: Process, program: string): Promise<Process> {
   const child = children.find(({ pid }) => pid === own.pid)!;
-  await child.stdin.write(`${program}\n`);
+  const shell = program === "bash";
+  // the shell that is to exec is called `bash` as well: only the one after it answers, and by then it has its environment,
+  // which is empty while the exec is under way and which a bash that starts takes apart in place
+  await child.stdin.write(shell ? "bash\necho up\n" : `${program}\n`);
   await child.stdin.flush();
+  if (shell) {
+    const reader = child.stdout.getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe("up\n");
+    reader.releaseLock();
+  }
   const words = () => readFileSync(`/proc/${own.pid}/cmdline`, "utf8").split("\0").slice(0, -1);
   const deadline = Date.now() + 10_000;
-  while (words()[0] !== program) {
+  while (words()[0] !== program || readFileSync(`/proc/${own.pid}/environ`, "utf8") === "") {
     if (Date.now() > deadline) throw new Error(`the OmO did not become ${program}: ${words().join(" ")}`);
     await Bun.sleep(5);
   }
