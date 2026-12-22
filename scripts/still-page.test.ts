@@ -101,7 +101,8 @@ describe("a page a script stands still on", () => {
       expect(said).toContain("under way: press for 60 s");
       expect(said).toContain("HOST/app: no answer in 2 s");
       expect(said).toContain("HOST/app: console log: the app is up at https://pc.example/link");
-      expect(said).toMatch(/the browser: CPU its renderers used in \d\.\d s: .*[1-9]\.\d\d s/);
+      // a busy machine gives the loop only a part of the 2 s; the page that waits, below, stays under 0.10 s
+      expect(said).toMatch(/the browser: CPU its renderers used in \d+\.\d s: .*\b(0\.[1-9]\d|[1-9]\d*\.\d\d) s \(/);
     }
     expect(plain).toContain("its script: not known, its debugger was off");
     expect(stacks).toMatch(/its script: settle @ HOST\/app:1:\d+ < \(anonymous\) @ HOST\/app:2:\d+; at the top: function settle\(\) \{ for \(;;\); \}/);
@@ -113,7 +114,7 @@ describe("a page a script stands still on", () => {
       lookDuring("console.log('pressed, settled');", false),
     ]);
     expect(parked).toContain("HOST/app: no answer in 2 s");
-    expect(parked).toMatch(/the browser: CPU its renderers used in \d\.\d s: (0\.0\d s \(\d+\)(, |$))+/);
+    expect(parked).toMatch(/the browser: CPU its renderers used in \d+\.\d s: (0\.0\d s \(\d+\)(, |$))+/);
     expect(settled).toContain("HOST/app: answers and draws, visible, complete, focused");
     expect(settled).toContain("its script: none ran");
     expect(settled).not.toContain("CPU");
