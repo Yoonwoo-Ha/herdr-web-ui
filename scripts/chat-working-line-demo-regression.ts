@@ -23,7 +23,7 @@ const record = (page: Page, pane: string): Promise<void> => page.evaluate((id) =
     const root = document.querySelector(`.pane-frame[data-layout-pane="${id}"]`);
     const rows = root === null ? [] : [...root.querySelectorAll("[data-chat-row]")].filter(shown);
     const frame: Frame = {
-      loading: root !== null && [...root.querySelectorAll(".chat-inline-state")].some((node) => shown(node) && node.textContent === "Loading conversation…"),
+      loading: root !== null && [...root.querySelectorAll(".chat-loading")].some(shown) && [...root.querySelectorAll('[role="status"]')].some((node) => node.textContent === "Loading conversation…"),
       footer: root === null ? [] : [...root.querySelectorAll(".chat-activity")].filter((node) => shown(node) && node.closest("[data-chat-row]") === null).map((node) => node.textContent ?? ""),
       rows: rows.length,
       lastBlocks: [...rows.at(-1)?.querySelectorAll(".work-block") ?? []].map((block) =>
@@ -100,19 +100,19 @@ await withDemoBrowser({ tempPrefix: "herdr-working-line-demo-", afterTransport: 
   await page.evaluate((id) => { (window as unknown as { holdConversation: string }).holdConversation = id; }, panes.api);
   await record(page, panes.api);
   await page.locator(`.pane-select[data-pane="${panes.api}"], .agent-item[data-pane="${panes.api}"] .agent-select`).first().click();
-  await page.locator(`.pane-frame[data-layout-pane="${panes.api}"] .chat-inline-state`, { hasText: "Loading conversation…" }).waitFor();
+  await page.locator(`.pane-frame[data-layout-pane="${panes.api}"] .chat-loading`).waitFor();
   await painted(page);
   await page.evaluate(() => (window as unknown as { releaseConversation(): void }).releaseConversation());
   await page.locator(`.pane-frame[data-layout-pane="${panes.api}"] [data-chat-row] .work-block.is-live`).first().waitFor();
   await painted(page);
   const switched = await stop(page);
   const loading = switched.filter((frame) => frame.rows === 0);
-  assert.ok(loading.some((frame) => frame.loading), "the slow first read shows Loading conversation…");
+  assert.ok(loading.some((frame) => frame.loading), "the slow first read shows the conversation's shape and tells a screen reader it is loading");
   assert.deepEqual(loading.filter((frame) => frame.footer.length > 0), [], "no Working head stands in for the turn while its rows are read");
   const settled = switched.at(-1)!;
   assert.deepEqual(settled.footer, [], "the running turn's own head says Working, with none under it");
   assert.ok(settled.lastBlocks.some((block) => block.startsWith("live/folded:Working…")), `the running turn's block is folded to one line and working: ${JSON.stringify(settled.lastBlocks)}`);
-  console.log("PASS a working pane's first read shows Loading conversation…, then the running turn's own Working head");
+  console.log("PASS a working pane's first read shows the loading shape, then the running turn's own Working head");
 
   // Claude starts a turn by itself (a background task ended): herdr says working before the
   // transcript has the new turn. The finished turn stays finished; the Working head is the new one's.

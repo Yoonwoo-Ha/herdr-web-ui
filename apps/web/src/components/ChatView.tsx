@@ -82,6 +82,7 @@ import { type ChatState, type ChatRow, type TranscriptRow, EMPTY_STATE, EMPTY_LI
 import { createLiveChatTail, ChatTranscriptRow } from "./ChatTranscriptRow.tsx";
 import { CodexHistoryDialog } from "./CodexHistoryDialog.tsx";
 import { FailureLine, ChatFallback } from "./ChatFallback.tsx";
+import { ChatFirstReadFailure, ChatLoading } from "./ChatFirstRead.tsx";
 import { useShownConversation } from "./useShownConversation.ts";
 import { useConversationReads } from "./useConversationReads.ts";
 import { useOlderTurns } from "./useOlderTurns.ts";
@@ -910,17 +911,26 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
     loaded, sends: sentWaiting, matches: settledSends, tail: state.turns.at(-1),
   });
   const waitWords = useAnnouncedText(!loaded && error === null ? t("Loading conversation…") : waiting ? t("Waiting for the PC…") : null);
+  // no read of this agent's conversation has answered yet (a failed one counts as `loaded`) and nothing of it is on
+  // screen: the read has the whole chat to say how it goes
+  const firstRead = state === EMPTY_STATE && agent !== null && timelineRows.length === 0 && sentWaiting.length === 0;
   const retryRead = useCallback(() => {
-    readPending.end(); setReadPendingWaits(true); setFailures(0); conversationRefresh.refresh();
-  }, [readPending, conversationRefresh]);
+    readPending.end(); setReadPendingWaits(true); setFailures(0);
+    if (!firstRead) { conversationRefresh.refresh(); return; }
+    // the first read starts over: it loads until the one read that is left settles
+    setError(null); setErrorStatus(null); setLoaded(false); conversationRefresh.restart();
+  }, [firstRead, readPending, conversationRefresh]);
+  const loading = firstRead && (error === null ? !loaded : waiting);
   const endedTurn = useMemo(() => lastEndedTurn(state.turns, isAgentAtRest(workStatus)), [state.turns, workStatus]);
   const footer = useMemo(() => <>
-      <p className={waitWords === null ? "visually-hidden" : "chat-inline-state"} role="status">{waitWords}</p>
+      <p className={waitWords === null || (loading && !waiting) ? "visually-hidden" : "chat-inline-state"} role="status">{waitWords}</p>
+      {loading && <ChatLoading />}
       <DelegationCards paneId={paneId} interactive={interactive && !watching} endedTurn={endedTurn} />
       {waitingShown && <SentWaitingList sends={sentWaiting} paneKey={waitKey} agent={agent}
         resting={isAgentAtRest(workStatus)} onOpenTerminal={openTerminal} />}
       {error !== null && !waiting && (errorStatus === 401
         ? <p className="chat-inline-state chat-inline-error" role="alert">{t("locked — the token gate is asking again")}</p>
+        : firstRead ? <ChatFirstReadFailure failure={error} onRetry={retryRead} onOpenTerminal={openTerminal} />
         : <FailureLine action={t("Couldn't load the conversation")} failure={error} onRetry={retryRead} />)}
       {stale && error === null && <p className="chat-inline-state" role="status">{t("Updates paused — waiting for the agent's next activity")}</p>}
       {loaded && error === null && agent === "grok" && state.source !== "conversation" && state.unavailable === undefined && <p className="chat-inline-state" role="status">{t("Grok chat is unavailable. Open Terminal to see activity and tool calls.")}</p>}
@@ -954,7 +964,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
         </div>}
       </dl>}
       {ended && <p className="chat-endcap self-center m-0 text-text-dim text-xs w-full flex items-center gap-[var(--space-2)] before:content-[''] before:flex-1 before:border-t-[length:var(--hairline)] before:border-t-border after:content-[''] after:flex-1 after:border-t-[length:var(--hairline)] after:border-t-border">{t("terminal ended")}</p>}
-  </>, [paneId, waitWords, sentWaiting, state.source, state.unavailable, waitKey, agent, workStatus, openTerminal, error,
+  </>, [paneId, waitWords, firstRead, loading, sentWaiting, state.source, state.unavailable, waitKey, agent, workStatus, openTerminal, error,
     waiting, errorStatus, retryRead, loaded, stale, showActivity, activity, workBlockLive, activityClass,
     activityReserved, answerOnlyLive, showBackgroundWait, showHermesWait, empty, prompt, greeted, blank,
     ended, agentSessionLastSeen, agentSession, state.openCodeSession, interactive, watching, visible, recap, endedTurn, t]);

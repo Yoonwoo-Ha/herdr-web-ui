@@ -10,22 +10,29 @@ import { agentDisplayLabel } from "../lib/compose.ts";
 import { agentName } from "../lib/runtimeMove.ts";
 import { outcomeRows } from "../lib/outcomeChip.ts";
 import type { CommandOutcome, ConversationResponse, ConversationTurn } from "../../../../packages/protocol/protocol.ts";
-import { useT } from "../lib/i18n.ts";
+import { useT, type Translate } from "../lib/i18n.ts";
 import { offersRetry, userFailure, type UserFailure } from "../lib/userError.ts";
+
+export function failureLine(action: string, failure: UserFailure, t: Translate): string {
+  return failure.kind === "slow" ? t("The PC isn't responding") : failure.cause === null ? action : `${action} · ${failure.cause}`;
+}
 
 export function FailureLine({ action, failure, onRetry }: { action: string; failure: UserFailure; onRetry: () => void }) {
   const t = useT();
-  const slow = failure.kind === "slow";
-  const line = slow ? t("The PC isn't responding") : failure.cause === null ? action : `${action} · ${failure.cause}`;
   return <div className="chat-inline-error chat-failure flex flex-wrap items-center gap-x-[var(--space-3)] gap-y-[var(--space-1)] m-0 text-xs" role="alert">
-    <span className="chat-failure-line min-w-0 wrap-anywhere">{line}</span>
+    <span className="chat-failure-line min-w-0 wrap-anywhere">{failureLine(action, failure, t)}</span>
     {offersRetry(failure) && <button type="button" className="btn chat-failure-retry" onClick={onRetry}>{t("Try again")}</button>}
-    {(failure.advice !== null || failure.detail !== null) && <details className="chat-failure-details basis-full text-text-dim [&>p]:mt-[var(--space-1)] [&>p]:mb-0 [&>code]:block [&>code]:mt-[var(--space-1)]">
-      <summary className="relative inline-block cursor-pointer min-w-[var(--pointer-target)] py-[calc((var(--pointer-target)-1lh)/2)] my-[calc((1lh-var(--pointer-target))/2)] [@media(pointer:coarse)]:min-w-[var(--touch-target)] [@media(pointer:coarse)]:py-[calc((var(--touch-target)-1lh)/2)] [@media(pointer:coarse)]:my-[calc((1lh-var(--touch-target))/2)] [@media(pointer:coarse)]:touch-manipulation">{t("Details")}</summary>
-      {failure.advice !== null && <p>{failure.advice}</p>}
-      {failure.detail !== null && <code>{failure.detail}</code>}
-    </details>}
+    {(failure.advice !== null || failure.detail !== null) && <FailureDetails advice={failure.advice} detail={failure.detail} />}
   </div>;
+}
+
+export function FailureDetails({ advice, detail }: { advice: string | null; detail: string | null }) {
+  const t = useT();
+  return <details className="chat-failure-details basis-full text-xs text-text-dim [&>p]:mt-[var(--space-1)] [&>p]:mb-0 [&>code]:block [&>code]:mt-[var(--space-1)]">
+    <summary className="relative inline-block cursor-pointer min-w-[var(--pointer-target)] py-[calc((var(--pointer-target)-1lh)/2)] my-[calc((1lh-var(--pointer-target))/2)] [@media(pointer:coarse)]:min-w-[var(--touch-target)] [@media(pointer:coarse)]:py-[calc((var(--touch-target)-1lh)/2)] [@media(pointer:coarse)]:my-[calc((1lh-var(--touch-target))/2)] [@media(pointer:coarse)]:touch-manipulation">{t("Details")}</summary>
+    {advice !== null && <p>{advice}</p>}
+    {detail !== null && <code>{detail}</code>}
+  </details>;
 }
 
 export const TRANSCRIPT_LINES = 400;

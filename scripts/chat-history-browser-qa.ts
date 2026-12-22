@@ -439,11 +439,11 @@ try {
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     await shows("remote-pc/a", "remote-pc/b");
     assert.equal(await page.getByText("history remote-pc/a", { exact: true }).count(), 1, "late response preserves active chat");
-    assert.equal(await page.locator(".chat-inline-error").count(), 0, "late error belongs to the abandoned pane");
+    assert.equal(await page.locator(".chat-failure").count(), 0, "late error belongs to the abandoned pane");
   }
   failing.add("remote-pc/b");
   await select("b", "remote-pc");
-  await page.locator(".chat-inline-error").waitFor();
+  await page.locator(".chat-first-failure").waitFor();
   assert.equal(await page.getByText("history remote-pc/a", { exact: true }).count(), 0, "unavailable chat cannot show another pane's history");
   assert.ok((await page.evaluate(() => window.qa.commits)).every((turns) => !turns.some((turn) => turn.includes("history remote-pc/a"))), "no commit of the unavailable chat showed another pane's history");
   await select("devin", "local", "devin");
