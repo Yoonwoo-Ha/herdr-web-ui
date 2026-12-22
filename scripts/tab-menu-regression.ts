@@ -711,7 +711,8 @@ async function checkTouchTablet(browser: Browser, origin: string, first: string,
     await menu.waitFor({ state: "detached" });
     const lower = (await paneSplit(second, "down", false)).pane_id;
     try {
-      await screen(page, lower).waitFor();
+      // the terminal shows while its pane still slides open: a button measured then has moved on by the tap
+      await page.locator(`.pane-canvas:not([data-pane-motion]) > ${frameSelector(lower)} .xterm-screen`).waitFor();
       for (const pane of [first, second, lower]) {
         for (const button of await frame(page, pane).locator(".pane-frame-head button").all()) {
           const covered = await button.evaluate((node) => {
