@@ -10,7 +10,7 @@ import * as pendingInput from "./pending-input.ts";
 import { OmoStatus } from "../agents/common/line-status.ts";
 import { omoSessionFolder } from "../agents/omo/omo.ts";
 import * as processEnv from "../platform/process-env.ts";
-import { foregroundChoice } from "../agents/claude/claude-selection.ts";
+import { foregroundChoice, unlessOvertaken } from "../agents/claude/claude-selection.ts";
 import * as piModule from "../agents/pi/pi.ts";
 import { heldToPiLookup, linearPiFound } from "../agents/pi/pi-lookup.fake.ts";
 import * as codexModule from "../agents/codex/codex.ts";
@@ -791,7 +791,8 @@ describe("connection-owned pending input", () => {
     const record = readFileSync(path);
     if (!verified) {
       rmSync(path);
-      expect(await foregroundChoice(f.pane)).toBeNull();
+      // a roster read that saw the record may end during this one
+      expect(await unlessOvertaken(() => foregroundChoice(f.pane))).toBeNull();
     }
     const message = await f.queue(542, "session became known");
     if (!verified) writeFileSync(path, record);

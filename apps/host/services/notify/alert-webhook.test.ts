@@ -15,6 +15,7 @@ function startDestination() {
   let gate: Promise<void> | null = null;
   let statuses: number[] = [];
   let status = 200;
+  let retryAfter: string | null = null;
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -22,7 +23,7 @@ function startDestination() {
       received.push({ path: new URL(request.url).pathname, headers: request.headers, body: await request.text() });
       for (const wake of waiters.splice(0)) wake();
       if (gate) await gate;
-      return new Response("ok", { status: statuses.shift() ?? status });
+      return new Response("ok", { status: statuses.shift() ?? status, headers: retryAfter === null ? {} : { "retry-after": retryAfter } });
     },
   });
   return {
@@ -41,6 +42,7 @@ function startDestination() {
       return release;
     },
     answer(next: number | number[]) { if (Array.isArray(next)) statuses = [...next]; else status = next; },
+    retryAfter(seconds: string) { retryAfter = seconds; },
     stop: () => server.stop(true),
   };
 }
@@ -206,6 +208,138 @@ describe("alert webhook delivery", () => {
     expect(await hook.test()).toEqual({ ok: true });
     expect(hook.view()).toMatchObject({ last_error: null });
     expect(JSON.parse(destination.received[1]!.body)).toEqual({ type: "test", text: "Ovis: alerts reach this destination" });
+  });
+});
+
+describe("alerts of several agents close together", () => {
+  it("posts each agent's alert when they come while another post is still out", async () => {
+    const hook = webhook();
+    hook.save({ preset: "json", url: destination.url() }, undefined);
+    const release = destination.hold();
+    hook.send({ ...alert, title: "agent 1" });
+    await destination.posts(1);
+    hook.send({ ...alert, title: "agent 2 asks", pane_id: "w1:p2" });
+    hook.send({ ...alert, kind: "done", title: "agent 3 finished", body: "work finished", pane_id: "w1:p3" });
+    release();
+    await hook.settled();
+    expect(destination.received.map((post) => JSON.parse(post.body).title)).toEqual(["agent 1", "agent 2 asks", "agent 3 finished"]);
+  });
+
+  it("tries an agent's question again after a failed post, also when another agent's alert came meanwhile", async () => {
+    destination.answer([503, 200, 200]);
+    const hook = webhook([200, 200, 200]);
+    hook.save({ preset: "json", url: destination.url() }, undefined);
+    hook.send({ ...alert, title: "agent 1 asks" });
+    await destination.posts(1);
+    const deadline = Date.now() + 5_000;
+    while (hook.view().last_failure_at === null) { if (Date.now() > deadline) throw new Error("the failed post was not recorded"); await Bun.sleep(5); }
+    hook.send({ ...alert, kind: "done", title: "agent 2 finished", body: "work finished", pane_id: "w1:p2" });
+    await hook.settled();
+    expect(destination.received.slice(1).map((post) => JSON.parse(post.body).title)).toEqual(["agent 2 finished", "agent 1 asks"]);
+  });
+
+  it("posts an alert that comes in the same moment as one that is no longer news", async () => {
+    const hook = webhook();
+    hook.save({ preset: "json", url: destination.url() }, undefined);
+    hook.send({ ...alert, title: "answered", current: () => false });
+    hook.send({ ...alert, title: "agent 2 asks", pane_id: "w1:p2" });
+    await hook.settled();
+    expect(destination.received.map((post) => JSON.parse(post.body).title)).toEqual(["agent 2 asks"]);
+  });
+
+  it("joins what waits for a chat into one message, questions first, each with its own link", async () => {
+    const hook = webhook();
+    hook.save({ preset: "discord", url: destination.url() }, "https://pc.example");
+    const release = destination.hold();
+    hook.send({ ...alert, title: "agent 1" });
+    await destination.posts(1);
+    hook.send({ ...alert, kind: "done", title: "agent 2", body: "work finished", pane_id: "w1:p2" });
+    hook.send({ ...alert, title: "agent 3", pane_id: "w1:p3" });
+    release();
+    await hook.settled();
+    expect(destination.received).toHaveLength(2);
+    expect(JSON.parse(destination.received[1]!.body).content).toBe([
+      "Work PC · agent 3: waiting for your input", "https://pc.example/?pane=w1%3Ap3&view=chat",
+      "Work PC · agent 2: work finished", "https://pc.example/?pane=w1%3Ap2&view=chat",
+    ].join("\n"));
+  });
+
+  it("gives a joined ntfy message each pane's link, the app's own address to open and a question's priority", async () => {
+    const hook = webhook();
+    hook.save({ preset: "ntfy", url: destination.url() }, "https://pc.example");
+    const release = destination.hold();
+    hook.send({ ...alert, title: "agent 1" });
+    await destination.posts(1);
+    hook.send({ ...alert, kind: "done", title: "agent 2", body: "work finished", pane_id: "w1:p2" });
+    hook.send({ ...alert, title: "agent 3", pane_id: "w1:p3" });
+    release();
+    await hook.settled();
+    const joined = destination.received[1]!;
+    expect(joined.body).toBe([
+      "Work PC · agent 3: waiting for your input", "https://pc.example/?pane=w1%3Ap3&view=chat",
+      "Work PC · agent 2: work finished", "https://pc.example/?pane=w1%3Ap2&view=chat",
+    ].join("\n"));
+    expect(joined.headers.get("click")).toBe("https://pc.example/");
+    expect(joined.headers.get("priority")).toBe("high");
+  });
+
+  it("keeps each message within what the services take, and still tells every terminal", async () => {
+    const hook = webhook();
+    hook.save({ preset: "discord", url: destination.url() }, "https://pc.example");
+    const release = destination.hold();
+    hook.send({ ...alert, title: "first" });
+    await destination.posts(1);
+    const names = Array.from({ length: 30 }, (_, index) => `작업 ${index} ${"가".repeat(40)}`);
+    for (const [index, title] of names.entries()) hook.send({ ...alert, title, pane_id: `w2:p${index}` });
+    release();
+    await hook.settled();
+    const messages = destination.received.slice(1).map((post) => JSON.parse(post.body).content as string);
+    expect(messages.length).toBeGreaterThan(1);
+    expect(messages.length).toBeLessThan(10);
+    for (const message of messages) expect(message.length).toBeLessThanOrEqual(2000);
+    for (const name of names) expect(messages.filter((message) => message.includes(`${name}:`))).toHaveLength(1);
+  });
+
+  it.each([429, 503])("waits as long as a service that answers %d asks, then sends what came meanwhile along", async (status) => {
+    destination.answer([status, 200]);
+    destination.retryAfter("0.3");
+    const hook = webhook([1, 1, 1]);
+    hook.save({ preset: "slack", url: destination.url() }, undefined);
+    hook.send({ ...alert, title: "agent 1" });
+    await destination.posts(1);
+    const asked = performance.now();
+    hook.send({ ...alert, title: "agent 2", pane_id: "w1:p2" });
+    await hook.settled();
+    expect(performance.now() - asked).toBeGreaterThan(200);
+    expect(destination.received).toHaveLength(2);
+    expect(JSON.parse(destination.received[1]!.body).text).toContain("agent 1");
+    expect(JSON.parse(destination.received[1]!.body).text).toContain("agent 2");
+  });
+});
+
+describe("alert webhook language", () => {
+  it("writes the alert in the language saved with the destination, as a push does", async () => {
+    const hook = webhook();
+    hook.save({ preset: "ntfy", url: destination.url(), alerts: { input: true, done: "long", language: "ko" } }, undefined);
+    hook.send(alert);
+    await hook.settled();
+    expect(destination.received[0]!.body).toBe("Work PC · codex: 응답 필요");
+  });
+
+  it("writes the link's words and the test message in that language too, and leaves JSON, which programs read, in English", async () => {
+    const hook = webhook();
+    const alerts = { input: true, done: "long" as const, language: "ko" as const };
+    hook.save({ preset: "slack", url: destination.url(), alerts }, "https://pc.example");
+    hook.send(alert);
+    await hook.settled();
+    await hook.test();
+    hook.save({ preset: "json", url: destination.url(), alerts }, "https://pc.example");
+    hook.send(alert);
+    await hook.settled();
+    const [slack, test, json] = destination.received.map((post) => JSON.parse(post.body));
+    expect(slack.text).toBe("Work PC · codex: 응답 필요\n<https://pc.example/?pane=w1%3Ap1&view=chat|Ovis에서 열기>");
+    expect(test.text).toBe("Ovis: 이 대상으로 알림이 옵니다");
+    expect(json).toMatchObject({ body: "waiting for your input", text: "Work PC · codex: waiting for your input" });
   });
 });
 

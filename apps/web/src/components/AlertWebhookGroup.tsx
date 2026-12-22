@@ -5,6 +5,7 @@ import type { AlertPrefs, DoneAlerts } from "../../../../packages/protocol/notif
 import { ApiError } from "@ovis/sdk/host";
 import { fetchAlertWebhook, removeAlertWebhook, saveAlertWebhook, testAlertWebhook } from "../lib/api.ts";
 import { useT } from "../lib/i18n.ts";
+import { useResolvedLanguage } from "../lib/settingsSelectors.ts";
 import { Segmented, SettingsGroup, SettingsRow, SettingsSelect, Toggle } from "./SettingsControls.tsx";
 
 const PRESET_NAMES: Readonly<Record<AlertWebhookPreset, string>> = { ntfy: "ntfy", slack: "Slack", discord: "Discord", telegram: "Telegram", json: "JSON" };
@@ -22,6 +23,8 @@ const URL_PLACEHOLDER: Readonly<Record<Exclude<AlertWebhookPreset, "telegram">, 
  */
 export function AlertWebhookGroup() {
   const t = useT();
+  // the destination's messages come in the language of the page that last saved its alerts
+  const language = useResolvedLanguage();
   const [view, setView] = useState<AlertWebhookView | null>(null);
   const [unreadable, setUnreadable] = useState<string | null>(null);
   const [preset, setPreset] = useState<AlertWebhookPreset | "off">("off");
@@ -69,7 +72,7 @@ export function AlertWebhookGroup() {
   const choose = (patch: Partial<AlertPrefs>) => {
     // one save at a time: a quicker second one could land first and the older choice win
     if (busy) return;
-    const next = { ...alerts, ...patch };
+    const next = { ...alerts, ...patch, language };
     setAlerts(next);
     if (!saved) return;
     const held = view.alerts;
@@ -97,7 +100,7 @@ export function AlertWebhookGroup() {
     try { await testAlertWebhook(); setLine({ text: t("Test sent. Check the destination."), error: false }); }
     finally { show(await fetchAlertWebhook()); }
   });
-  const submit = (event: FormEvent) => { event.preventDefault(); void save({ alerts, ...(linkKnown ? { link } : {}) }, true); };
+  const submit = (event: FormEvent) => { event.preventDefault(); void save({ alerts: { ...alerts, language }, ...(linkKnown ? { link } : {}) }, true); };
 
   if (view === null) {
     if (unreadable === null) return null;

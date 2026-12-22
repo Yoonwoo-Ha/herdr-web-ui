@@ -1,0 +1,47 @@
+{
+  "target": "apps/host/services/notify/alert-webhook-queue.ts",
+  "mutants": [
+    {
+      "name": "one-place-for-all-terminals",
+      "before": "this.waiting = this.waiting.filter((one) => one.alert.key !== alert.key);",
+      "after": "this.waiting = [];",
+      "breaks": "everyAlertIsAccountedFor"
+    },
+    {
+      "name": "a-newer-alert-of-another-terminal-ends-a-retry",
+      "before": "if (this.waiting.some((newer) => newer.alert.key === one.alert.key)) continue;",
+      "after": "if (this.waiting.length > 0) continue;",
+      "breaks": "everyAlertIsAccountedFor"
+    },
+    {
+      "name": "an-older-alert-comes-back-behind-a-newer",
+      "before": "      if (this.waiting.some((newer) => newer.alert.key === one.alert.key)) continue;\n",
+      "after": "",
+      "breaks": "everyAlertIsAccountedFor"
+    },
+    {
+      "name": "what-is-over-is-still-posted",
+      "before": "this.waiting.filter((one) => isNews(one.alert))",
+      "after": "this.waiting.filter((one) => isNews(one.alert) || true)",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "a-question-waits-behind-a-finish",
+      "before": "Number(b.alert.question) - Number(a.alert.question)",
+      "after": "Number(a.alert.question) - Number(b.alert.question)",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "a-question-makes-room-for-a-finish",
+      "before": "Math.max(0, finish)",
+      "after": "0",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "a-retried-alert-counts-as-the-oldest",
+      "before": ".sort((a, b) => a.arrival - b.arrival)",
+      "after": "",
+      "breaks": "nothingWrongWasSeen"
+    }
+  ]
+}

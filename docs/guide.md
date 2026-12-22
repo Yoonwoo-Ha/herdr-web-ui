@@ -536,7 +536,9 @@ To get the same alerts in a chat app, choose a destination under **Settings → 
 to**: an ntfy topic, a Slack or Discord webhook, a Telegram bot, or plain JSON to any URL. It is
 saved on this PC, owner-only, and shown masked afterwards. A message names the PC, the pane and
 what happened, with a link to the pane, never what the agent asked or said; but the pane goes by its
-terminal title, which an agent may take from your task. **Send a test** checks it.
+terminal title, which an agent may take from your task. Alerts of several terminals that come together
+arrive as one message; JSON gets a post for each. The words are in the language of the app that last
+saved the destination's alerts, and in English for JSON. **Send a test** checks it.
 
 ### Using the app
 
