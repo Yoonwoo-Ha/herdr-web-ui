@@ -883,3 +883,6 @@ export function subscribeEvents(
   if (rpcCounts) rpcCounts.set("events.subscribe", (rpcCounts.get("events.subscribe") ?? 0) + 1);
   return subscribeRuntime(socketPath, subscriptions, handlers, nextId);
 }
+
+/** What the status collector (herdr-host/collector.ts) asks of herdr. */
+export const collectorHerdr = { subscribe: subscribeEvents, snapshot: () => sessionSnapshot(), focusFromMove };

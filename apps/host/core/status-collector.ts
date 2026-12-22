@@ -6,6 +6,7 @@
 import type { AgentStatus, CoreStatusTime, HerdrPane, PaneContext, PlanSummary, ServerMessage, SessionSnapshot, TabInfo } from "../../../packages/protocol/protocol.ts";
 import { alertStatus } from "../../../packages/protocol/notify-policy.ts";
 import { holdsTaskTurn } from "../../../packages/protocol/task-agents.ts";
+import { collectorHerdr } from "../herdr/client.ts";
 import type { BackgroundWait } from "../panes/background-wait.ts";
 import type { CardWaits } from "../panes/card-waits.ts";
 import type { startStatusCollector } from "../herdr-host/collector.ts";
@@ -173,7 +174,7 @@ export function statusCollectorArgs(hub: StatusCollectorHub): Parameters<typeof 
       paneMoved?.(from, to);
     },
     onStructureChange: () => broadcastAll({ type: "session-changed" }),
-  }, { snapshot: async () => {
+  }, { ...collectorHerdr, snapshot: async () => {
     const valid = lifetime.capture();
     const current = () => !hub.stopped && valid();
     const checkpoint = openCodeVerificationCheckpoint();

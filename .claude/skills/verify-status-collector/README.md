@@ -78,6 +78,8 @@ first; `apps/host/herdr-host/collector.test.ts` covers that re-read), arbitrary 
 arbitrary sleep lengths, split registration/ACK, unbounded delays/faults, a failed snapshot,
 focus, move, exit, tracking, restarting herdr, connection loss on the lifecycle channel, or
 the downstream push policy. No assumption that a pending event arrives before replay settle.
+`formal/status-collector.tla.ts` drives the same collector through a move and a focus in a short gap
+(`bun run verify:tla status-collector`), under the assumption about order its header names.
 
 Each run's bounds are in `check.ts` `runs`: initial panes (`initial`), status changes (`changes`),
 whether a pane opens or closes (`structure`), status losses or refusals (`faults`) and backstop

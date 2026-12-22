@@ -70,7 +70,9 @@ export type TlaTsModelName =
   | "mirror-scheduler"
   | "pane-wait-list"
   | "card-waits"
-  | "task-receipts";
+  | "task-receipts"
+  | "status-collector"
+  | "hc-connection";
 
 export interface TlaTsModel {
   readonly name: TlaTsModelName;
@@ -148,6 +150,18 @@ export const TLA_TS_MODELS: Readonly<Record<TlaTsModelName, TlaTsModel>> = {
     name: "output-window",
     file: "formal/output-window.tla.ts",
     target: "apps/host/terminal/output-window.ts",
+  },
+  "status-collector": {
+    name: "status-collector",
+    file: "formal/status-collector.tla.ts",
+    target: "apps/host/herdr-host/collector.ts",
+    slow: true,
+  },
+  "hc-connection": {
+    name: "hc-connection",
+    file: "formal/hc-connection.tla.ts",
+    target: "packages/hc/connection.ts",
+    slow: true,
   },
   delegations: {
     name: "delegations",

@@ -1,7 +1,7 @@
 import { isAgentBusy, statusTime } from "../../../packages/protocol/agent-status.ts";
 import { HerdrLifetime } from "./herdr-lifetime.ts";
 import type { AgentStatus, CoreStatusTime, HerdrPane, TabInfo } from "../../../packages/protocol/protocol.ts";
-import { focusFromMove, HerdrError, sessionSnapshot, subscribeEvents, type EventFrame, type Subscription } from "../herdr/client.ts";
+import type { collectorHerdr, EventFrame, HerdrError, Subscription } from "../herdr/client.ts";
 
 /**
  * herdr's subscription surface (verified against protocol 22):
@@ -37,6 +37,10 @@ import { focusFromMove, HerdrError, sessionSnapshot, subscribeEvents, type Event
  *   The snapshot that shows the pane set changed is such evidence too: the connection is
  *   closed on its account, and an event herdr had sent but this side had not read yet goes
  *   with it (traced: the snapshot already showed `unknown`, the event for it never came).
+ *
+ * - Whatever starts or ends in such a gap is told, also when a person came to its pane in the same gap: nothing read here
+ *   says which was first, and they may have gone on to a phone, which moves no focus. A missed finish costs more than a
+ *   spare alert. The same holds for a finish told before the gap and seen in it, whose `idle` goes with the closed stream.
  *
  * - A pane created while this listens has no status subscription until a snapshot shows it: a question it asked or a
  *   finish in that time is the snapshot's first reading, which takes it silently. Its creation frame carries the status
@@ -98,26 +102,42 @@ export interface StatusCollectorHandlers {
   onFocus?: (paneId: string, passing: boolean) => void;
 }
 
-export interface StatusCollectorDeps {
-  subscribe: typeof subscribeEvents;
+/** How the collector reaches herdr: client.ts's `collectorHerdr`, given by the caller so that this file loads no runtime code and formal/status-collector.tla.ts can run it. */
+export interface CollectorHerdr {
+  subscribe: (typeof collectorHerdr)["subscribe"];
   snapshot: () => Promise<{ panes: HerdrPane[]; tabs?: readonly TabInfo[] }>;
+}
+
+export interface StatusCollectorDeps extends CollectorHerdr {
+  /** Whether a focus is one herdr gives only for a moment, while a pane moves. None: every focus is a person's. */
+  focusFromMove: (paneId: string) => boolean;
   reconnectMinMs: number;
   reconnectMaxMs: number;
   backstopMs: number;
   debounceMs: number;
   snapshotRetryMs: number;
   replaySettleMs: number;
+  clock: CollectorClock;
 }
 
-const DEFAULT_DEPS: StatusCollectorDeps = {
-  subscribe: subscribeEvents,
-  snapshot: () => sessionSnapshot(),
+/** The collector's time; `after` and `every` return what cancels them. formal/status-collector.tla.ts gives its own. */
+export interface CollectorClock { now(): number; after(ms: number, run: () => void): () => void; every(ms: number, run: () => void): () => void }
+
+const realClock: CollectorClock = {
+  now: () => Date.now(),
+  after: (ms, run) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer); },
+  every: (ms, run) => { const timer = setInterval(run, ms); return () => clearInterval(timer); },
+};
+
+const DEFAULT_DEPS: Omit<StatusCollectorDeps, keyof CollectorHerdr> = {
+  focusFromMove: () => false,
   reconnectMinMs: RECONNECT_MIN_MS,
   reconnectMaxMs: RECONNECT_MAX_MS,
   backstopMs: BACKSTOP_INTERVAL_MS,
   debounceMs: RECONCILE_DEBOUNCE_MS,
   snapshotRetryMs: SNAPSHOT_RETRY_MS,
   replaySettleMs: REPLAY_SETTLE_MS,
+  clock: realClock,
 };
 
 export interface StatusCollector {
@@ -231,7 +251,7 @@ export function parseStructureFrame(frame: EventFrame): StructureEvent | null {
 
 /** An acknowledgement names no herdr. If the socket changed between the attempt and
  * its answer, close even a healthy connection and reopen rather than guess its peer. */
-function collectorLifetime(connect: typeof subscribeEvents, boundary: HerdrLifetime) {
+function collectorLifetime(connect: CollectorHerdr["subscribe"], boundary: HerdrLifetime) {
   const streams = new Map<() => void, string | null>();
   function current() {
     const now = boundary.observe();
@@ -262,8 +282,8 @@ function collectorLifetime(connect: typeof subscribeEvents, boundary: HerdrLifet
 }
 
 function resilientSubscription(
-  deps: Pick<StatusCollectorDeps, "reconnectMinMs" | "reconnectMaxMs"> & Pick<ReturnType<typeof collectorLifetime>, "subscribe">,
-  subscriptions: Parameters<typeof subscribeEvents>[0],
+  deps: Pick<StatusCollectorDeps, "reconnectMinMs" | "reconnectMaxMs" | "clock"> & Pick<ReturnType<typeof collectorLifetime>, "subscribe">,
+  subscriptions: Parameters<CollectorHerdr["subscribe"]>[0],
   onEvent: (frame: EventFrame) => void,
   onRestart: () => void,
   isStopped: () => boolean,
@@ -272,12 +292,12 @@ function resilientSubscription(
   onLost?: () => void,
 ): { close: () => void } {
   let subscription: Subscription | null = null;
-  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let cancelRetry: (() => void) | null = null;
   let delay = deps.reconnectMinMs;
   let attempted = false;
 
   const open = (): void => {
-    retryTimer = null;
+    cancelRetry = null;
     if (isStopped()) return;
     const retry = attempted;
     attempted = true;
@@ -294,7 +314,7 @@ function resilientSubscription(
         onLive?.(null);
         onLost?.();
         if (isStopped()) return;
-        retryTimer = setTimeout(open, delay);
+        cancelRetry = deps.clock.after(delay, open);
         delay = Math.min(delay * 2, deps.reconnectMaxMs);
       },
     }, onLive);
@@ -303,8 +323,8 @@ function resilientSubscription(
 
   return {
     close() {
-      if (retryTimer !== null) clearTimeout(retryTimer);
-      retryTimer = null;
+      cancelRetry?.();
+      cancelRetry = null;
       const current = subscription;
       subscription = null;
       current?.close();
@@ -313,14 +333,18 @@ function resilientSubscription(
   };
 }
 
+function codeOf(error: Error): string {
+  return error.name === "HerdrError" ? (error as HerdrError).code : "error";
+}
+
 function logSubscriptionError(error: Error): void {
-  const code = error instanceof HerdrError ? error.code : "error";
+  const code = codeOf(error);
   if (code === "connect_failed" || code === "socket_error") return;
   console.error(`herdr events: ${code}: ${error.message}`);
 }
 
-export function startStatusCollector(handlers: StatusCollectorHandlers, overrides: Partial<StatusCollectorDeps> = {}): StatusCollector {
-  const deps: StatusCollectorDeps = { ...DEFAULT_DEPS, ...overrides };
+export function startStatusCollector(handlers: StatusCollectorHandlers, given: CollectorHerdr & Partial<StatusCollectorDeps>): StatusCollector {
+  const deps: StatusCollectorDeps = { ...DEFAULT_DEPS, ...given };
   const ready = Promise.withResolvers<void>();
   const structureStarted = Promise.withResolvers<void>();
   let stopped = false;
@@ -331,9 +355,8 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
   const retired = new Map<string, "closed" | "moved">();
   let reconciling = false;
   let reconcilePending = false;
-  let reconcileTimer: ReturnType<typeof setTimeout> | null = null;
-  let structureTimer: ReturnType<typeof setTimeout> | null = null;
-  let backstopTimer: ReturnType<typeof setInterval> | null = null;
+  let cancelReconcile: (() => void) | null = null;
+  let cancelStructure: (() => void) | null = null;
   let recovering = false;
   let replacementBaseline = false;
   let statusGeneration = 0;
@@ -455,7 +478,7 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
           void reconcile();
         },
         onError: (error) => {
-          const code = error instanceof HerdrError ? error.code : "error";
+          const code = codeOf(error);
           refused = code !== "connect_failed" && code !== "socket_error" && code !== "timeout" && code !== "error";
           logSubscriptionError(error);
         },
@@ -494,7 +517,7 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
     const replay = replayFor;
     replayFor = null;
     const askedAt = statusEvents;
-    const askedTime = Date.now();
+    const askedTime = deps.clock.now();
     try {
       if (identity === null && boundary.known !== null) throw new Error("previously identified herdr is unavailable");
       const snapshot = await deps.snapshot();
@@ -565,7 +588,7 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
       }
       if (replays.length > 0 || leaving) {
         const generation = statusGeneration;
-        await new Promise((resolve) => setTimeout(resolve, deps.replaySettleMs));
+        await new Promise<void>((resolve) => { deps.clock.after(deps.replaySettleMs, resolve); });
         if (stopped) return;
         if (stale()) { reconcilePending = true; return; }
         const still = !recovering && generation === statusGeneration && statusSubscription !== null;
@@ -576,6 +599,13 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
           heard.set(pane.pane_id, { status: pane.agent_status, agent });
           handlers.onStatus(pane.pane_id, pane.agent_status, agent, { before: before.status, agent: before.agent, askedAt: askedTime }, pane.core_status_time);
         }
+      }
+      // A focus since the ask outranks this snapshot, not the change it shows: one asked for after the focus tells it.
+      if (afterGap && snapshot.panes.some(({ pane_id, agent_status }) => (focusedAt.get(pane_id) ?? 0) > askedAt
+        && Math.max(lastEventOf.get(pane_id) ?? 0, actedOn.get(pane_id) ?? 0) <= askedAt
+        && (heard.get(pane_id)?.status ?? agent_status) !== agent_status)) {
+        replayFor = statusGeneration;
+        reconcilePending = true;
       }
       const discovered = handlers.onReconciled?.(snapshot.panes.filter((pane) => !newerThan(pane.pane_id, askedAt)), refreshed || askedBeforeStructure);
       if (refreshed || (discovered && !askedBeforeStructure)) {
@@ -610,11 +640,11 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
         replayFor = null;
         if (statusStarted) resyncFor = statusGeneration;
       }
-      if (!stopped && reconcileTimer === null) {
-        reconcileTimer = setTimeout(() => {
-          reconcileTimer = null;
+      if (!stopped && cancelReconcile === null) {
+        cancelReconcile = deps.clock.after(deps.snapshotRetryMs, () => {
+          cancelReconcile = null;
           void reconcile();
-        }, deps.snapshotRetryMs);
+        });
       }
     } finally {
       reconciling = false;
@@ -628,12 +658,12 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
   function scheduleStructureChange(): void {
     // Separate from snapshot retry timers: an unreachable herdr must not delay
     // the browser's invalidation, and a continuous burst must not starve it.
-    if (stopped || structureTimer !== null) return;
-    structureTimer = setTimeout(() => {
-      structureTimer = null;
+    if (stopped || cancelStructure !== null) return;
+    cancelStructure = deps.clock.after(deps.debounceMs, () => {
+      cancelStructure = null;
       handlers.onStructureChange();
       void reconcile();
-    }, deps.debounceMs);
+    });
   }
 
   const lifecycleSubscription = resilientSubscription(
@@ -642,12 +672,8 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
     (frame) => {
       const paneId = parseFocusFrame(frame);
       if (paneId !== null && onFocus) {
-        const passing = focusFromMove(paneId);
-        if (!passing) {
-          focusedAt.set(paneId, ++statusEvents);
-          const told = heard.get(paneId);
-          if (told !== undefined && !isAgentBusy(told.status)) heard.delete(paneId);
-        }
+        const passing = deps.focusFromMove(paneId);
+        if (!passing) focusedAt.set(paneId, ++statusEvents);
         onFocus(paneId, passing);
         return;
       }
@@ -729,7 +755,7 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
   );
 
   void reconcile();
-  backstopTimer = setInterval(() => void reconcile(), deps.backstopMs);
+  const cancelBackstop = deps.clock.every(deps.backstopMs, () => void reconcile());
 
   return {
     ready: ready.promise,
@@ -744,9 +770,9 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
     stop() {
       stopped = true;
       unbind();
-      if (reconcileTimer !== null) clearTimeout(reconcileTimer);
-      if (structureTimer !== null) clearTimeout(structureTimer);
-      if (backstopTimer !== null) clearInterval(backstopTimer);
+      cancelReconcile?.();
+      cancelStructure?.();
+      cancelBackstop();
       lifecycleSubscription.close();
       closeStatusSubscription();
     },

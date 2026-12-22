@@ -103,8 +103,10 @@ cannot assign those finishes to another conversation.
    Work queued on that address before a move can date the next finish until the destination
    reports. It cannot reopen the old agent or release a message there.
 5. The collector compares observations across a short subscription gap and replays a missed
-   transition once. After an outage of unknown length it resynchronizes silently. Legacy
-   herdr supplies no shared sequence between an event and a snapshot on another connection.
+   transition once, also when a person came to the pane meanwhile: nothing says which was first,
+   and a spare alert costs less than a missed one. After an outage of unknown length it
+   resynchronizes silently. Legacy herdr supplies no shared sequence between an event and a
+   snapshot on another connection.
 6. The browser checks the occupant again before replaying frames held during a
    [roster read](../apps/web/src/lib/rosterLedger.ts) or a
    [paint](../apps/web/src/lib/snapshot.ts). The sidebar keeps working rows in place
