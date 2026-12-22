@@ -48,6 +48,8 @@ export class NativeTasks {
   private readonly temporary = new Map<string, readonly WorkerArtifact[]>();
   /** An Agy that creates its conversation on the first send can prove that turn only on this host run. */
   private readonly agyRequests = new WeakMap<RecordEntry, string>();
+  /** The tasks that opened a tab of their own. Each keeps that tab until it is sent. */
+  private readonly holding = new WeakSet<RecordEntry>();
   private stopped = false;
   private pending = false;
   constructor(stateDir?: string, private readonly now = Date.now) {
@@ -219,13 +221,14 @@ export class NativeTasks {
   opening(id: string, patch: Partial<Pick<NativeTask, "state" | "to" | "waiting" | "reason">>): boolean {
     const row = this.row(id);
     if (this.stopped || row.task.state !== "opening") return false;
+    if (patch.to) this.holding.add(row);
     this.update(row, { waiting: false, ...patch }, patch.reason);
     return true;
   }
 
-  /** Whether the pane is the new tab of a task that waits for its person there: that task goes to it first. */
+  /** Whether the pane is the new tab of a task that is not sent yet: that task goes to it first. */
   awaits(paneId: string): boolean {
-    return this.load().some(({ task }) => task.to === paneId && task.state === "opening" && !!task.waiting);
+    return this.load().some(row => row.task.to === paneId && row.task.state === "opening" && this.holding.has(row));
   }
 
   attach(id: string, binding: string, delegation: Delegation, message: string): void {

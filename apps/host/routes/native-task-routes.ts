@@ -71,6 +71,12 @@ function reportInput(body: Record<string, unknown>): { report: TaskReport; uploa
 const CONFIRM_MS = 10_000;
 const PERSON_WAIT_MS = 30 * 60_000;
 
+/** The time a new worker's tab is followed by. A test passes its own. */
+export interface WorkerClock { now(): number; sleep(ms: number): Promise<void> }
+/** The gap between two looks of openWorker's bounded loop. */
+const pause = (ms: number) => Bun.sleep(ms);
+const HOST_CLOCK: WorkerClock = { now: () => Date.now(), sleep: pause };
+
 /** One run of an agent: its pid, what tells it from a later process with that pid, and a time it had begun by. */
 interface AgentRun { readonly pid: number; readonly start: number | null; readonly begunBy: number | null }
 
@@ -96,8 +102,11 @@ export async function agentInFront(paneId: string, agent: TaskAgent, pid?: numbe
   return { pid: front.pid, start: started ?? processStartIdentity(front.pid), begunBy: started ?? processStartUpperBound(front.pid) };
 }
 
-/** A task's wait for a person: what for, since when, and the agent that ran then. No `run`: it could not be read. */
-interface PersonWait { reason: string; readonly since: number; run: AgentRun | undefined }
+/**
+ * A task's wait for a person: what for, since when, and the agent that ran then. No `reason`: the person did their part,
+ * and the agent they helped is followed until it is at rest. No `run`: it could not be read.
+ */
+interface PersonWait { reason: string | undefined; readonly since: number; run: AgentRun | undefined }
 
 /**
  * Whether the agent in front is still the run `wait` began on. Its task is sent on `true` alone: `false` is another
@@ -130,10 +139,11 @@ async function takesUntold(paneId: string, agent: TaskAgent): Promise<boolean> {
 /**
  * Opens the worker's tab, confirms its conversation and waits until it is ready for a message. A new agent can stop
  * first at a question only its person may answer (folder trust, a sign-in). With `held`, the caller is told so at once
- * and the same tab is followed until the person has answered there, within PERSON_WAIT_MS. Nothing here answers or types.
+ * and the same tab is followed until the person has answered there, within PERSON_WAIT_MS. `held` without a reason says
+ * that nobody is needed any more. Nothing here answers or types.
  */
-async function openWorker(route: RouteRequest, input: WorkerLaunch, lifetime: string, allowed: () => boolean, opened: (id: string) => boolean,
-  held?: (reason: string) => void) {
+export async function openWorker(route: RouteRequest, input: WorkerLaunch, lifetime: string, allowed: () => boolean, opened: (id: string) => boolean,
+  held?: (reason?: string) => void, clock = HOST_CLOCK) {
   const { sessions, agents, broadcastAll, passiveSnapshot, delegations } = route.ctx.services.core;
   const created = await sessions.create({ workspaceId: input.workspaceId, ...(input.label && { label: input.label }) }, allowed);
   const to = created.pane_id;
@@ -146,7 +156,7 @@ async function openWorker(route: RouteRequest, input: WorkerLaunch, lifetime: st
   }
   const terminal = created.terminal_id;
   const unready = (reason: string) => ({ to, terminal, target: undefined, failure: { state: "needs_terminal" as const, reason } });
-  let confirmBy = Date.now() + CONFIRM_MS;
+  let confirmBy = clock.now() + CONFIRM_MS;
   let waiting: PersonWait | undefined;
   /** The conversation first confirmed here. The task goes to that one alone, however long the wait after it. */
   let binding: string | undefined;
@@ -175,8 +185,8 @@ async function openWorker(route: RouteRequest, input: WorkerLaunch, lifetime: st
     const status = pane.agent_status;
     const asking = status === "blocked" || delegations.asks(to);
     const untold = !!target && !asking && !isAgentAtRest(status) && !isAgentBusy(status);
-    tellBy = untold ? tellBy ?? Date.now() + CONFIRM_MS : undefined;
-    const overdue = tellBy !== undefined && Date.now() >= tellBy;
+    tellBy = untold ? tellBy ?? clock.now() + CONFIRM_MS : undefined;
+    const overdue = tellBy !== undefined && clock.now() >= tellBy;
     // with no caller to hold it for, the worker is answered as it is once its time is over
     const ready = !held ? !untold || overdue
       : !asking && (!waiting || (same && !isAgentBusy(status))) && (!untold || (overdue && await takesUntold(to, input.agent)));
@@ -185,7 +195,7 @@ async function openWorker(route: RouteRequest, input: WorkerLaunch, lifetime: st
     const screen = drawn ? await paneRead({ paneId: to, source: "detection", format: "text" }).catch(() => null) : null;
     // a screen that cannot be read still shows what it showed last
     const trust = screen ? !!parseAgyTrust(screen.text) : drawn && waiting?.reason === "task_folder_trust";
-    return { confirmed: !!target && !overdue, asking, trust, refusal: target ? undefined : targetRefusals(roster)[to]?.code };
+    return { confirmed: !!target && !overdue, asking, trust, same, busy: isAgentBusy(status), refusal: target ? undefined : targetRefusals(roster)[to]?.code };
   };
   /** Why this host cannot confirm the new Codex, once its time to name its conversation is over. One confirmed before has no such reason. */
   const codexRefusal = async (known: string | undefined): Promise<string | undefined> => {
@@ -195,12 +205,12 @@ async function openWorker(route: RouteRequest, input: WorkerLaunch, lifetime: st
     return screen ? codexVersionRefusal(screen.text)?.code : undefined;
   };
   for (let delay = 100; allowed(); delay = Math.min(delay * 2, waiting ? 2000 : 1000)) {
-    if (waiting && Date.now() >= waiting.since + PERSON_WAIT_MS) return unready(waiting.reason);
+    if (waiting && clock.now() >= waiting.since + PERSON_WAIT_MS) return unready(waiting.reason ?? "task_target_unconfirmed");
     // one failed read does not end a wait that lasts minutes, nor tell anything new of it
     const seen = await look().catch((error: unknown) => { if (!waiting) throw error; });
     if (seen === "changed" || !allowed()) break;
     if (seen && "target" in seen) return { to, terminal, target: seen.target };
-    const now = Date.now();
+    const now = clock.now();
     // the agent gets its time to start again once its question is gone
     if (held && (seen?.trust || seen?.asking)) confirmBy = now + CONFIRM_MS;
     const late = now + delay >= confirmBy && !seen?.confirmed;
@@ -214,8 +224,15 @@ async function openWorker(route: RouteRequest, input: WorkerLaunch, lifetime: st
       waiting ??= { reason, since: now, run: await agentInFront(to, input.agent) ?? undefined };
       waiting.reason = reason;
       if (reason !== before) held(reason);
+    } else if (waiting && seen?.confirmed && (!seen.same || seen.busy || waiting.reason === CODEX_FIRST_PROMPT)) {
+      // the person did their part, unless nothing tells whether this is still the agent they were asked for
+      const reason = seen.same || (!waiting.reason && now + delay < confirmBy) ? undefined : "task_target_unconfirmed";
+      if (reason !== waiting.reason) held?.(reason);
+      waiting.reason = reason;
+      // one missed read of its conversation or its process from here on calls nobody
+      if (seen.same) confirmBy = now + CONFIRM_MS;
     }
-    await Bun.sleep(delay);
+    await clock.sleep(delay);
   }
   return unready("task_target_unconfirmed");
 }
@@ -298,7 +315,7 @@ async function handoff(route: RouteRequest, input: TaskStart | TaskAssignRequest
         allowed, to => tasks.opening(id, { to }), reason => {
           // a person takes minutes: the wait keeps no other request out
           leave();
-          tasks.opening(id, { waiting: true, reason });
+          tasks.opening(id, reason ? { waiting: true, reason } : {});
         });
     if (opened.failure) {
       tasks.opening(id, { state: opened.failure.state, reason: drives() ? opened.failure.reason : "task_access" });

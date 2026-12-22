@@ -74,8 +74,12 @@ export function targetRefusals(snapshot: SessionSnapshot, platform: NodeJS.Platf
     .map((pane) => [pane.pane_id, refusal]));
 }
 
-/** Why the Codex whose start screen this is can never get a target on herdr-core: its version, as its own header names it. */
-export function codexVersionRefusal(screen: string): TargetRefusal | null {
+/**
+ * Why the Codex whose start screen this is can never get a target on herdr-core: its version, as its own header names it.
+ * On herdr no version is refused: there Codex's own hook names the conversation, not the app server.
+ */
+export function codexVersionRefusal(screen: string, runtime: RuntimeCapabilities = capabilities()): TargetRefusal | null {
+  if (!runtime.launcher) return null;
   const version = parseVersion([...screen.matchAll(/OpenAI Codex \(v([^)\s]+)\)/g)].at(-1)?.[1] ?? "");
   if (version === null || supportsCodexServer(version)) return null;
   return { code: "codex_version_unsupported",

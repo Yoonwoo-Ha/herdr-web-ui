@@ -331,12 +331,15 @@ for Antigravity's trust prompt or `task_target_unconfirmed` for anything else th
 conversation unconfirmed, or for a confirmed agent that is not shown ready after 10 seconds.
 A wait already open returns at once. Ask the person to answer in that tab. The host answers nothing.
 Once the same process in the same tab shows a verified conversation at rest, the host sends the
-prompt, once, under the same task ID. While it cannot tell which process runs there, it sends
-nothing and keeps waiting. Do not start or assign the task again during the wait:
-`tasks.assign` to that tab is refused as `task_worker_busy` meanwhile. The host follows the tab for 30 minutes,
-then ends the task in `needs_terminal`. `tasks.cancel` ends it sooner. Neither sends anything, so you can
-then select that tab again and give its verified target a new `tasks.assign` with a new key. The wait also ends
-if the caller loses access (`task_access`), and a host restart ends it as `unknown`.
+prompt, once, under the same task ID. While that agent works on what the person asked it there,
+`waiting` is `false` and the task has no `reason`: nobody is needed, and the prompt follows when it rests.
+While the host cannot tell which process runs there, it sends nothing, and after 10 seconds it asks
+for the person again with `task_target_unconfirmed`. Do not start
+or assign the task again during the wait: `tasks.assign` to that tab is refused as `task_worker_busy`
+until the prompt is sent. The host follows the tab for 30 minutes, then ends the task in `needs_terminal`.
+`tasks.cancel` ends it sooner. Neither sends anything, so you can then select that tab again and give
+its verified target a new `tasks.assign` with a new key. The wait also ends if the caller
+loses access (`task_access`), and a host restart ends it as `unknown`.
 
 A new Codex whose conversation was never confirmed can have a reason of its own. The host gives it after 10 seconds:
 

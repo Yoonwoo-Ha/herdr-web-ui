@@ -43,12 +43,15 @@ it("names what a Codex without a target needs on each runtime", () => {
 
 it("reads from the start screen whether this Codex is one Ovis can confirm", () => {
   const start = (version: string) => `  >_ OpenAI Codex (v${version})\n     ~/work\n\n› Ask Codex to do anything\n`;
-  expect([codexVersionRefusal(start("0.169.0")), codexVersionRefusal(start("0.179.0")), codexVersionRefusal("› Ask Codex to do anything")]).toEqual([null, null, null]);
+  const refusal = (screen: string, runtime = HERDR_CORE) => codexVersionRefusal(screen, runtime);
+  expect([refusal(start("0.169.0")), refusal(start("0.179.0")), refusal("› Ask Codex to do anything")]).toEqual([null, null, null]);
   for (const version of ["0.163.0", "0.168.0", "0.180.0"]) {
-    expect(codexVersionRefusal(start(version))).toEqual({ code: "codex_version_unsupported", message: expect.stringContaining(version) });
+    expect(refusal(start(version))).toEqual({ code: "codex_version_unsupported", message: expect.stringContaining(version) });
+    // herdr is told the conversation by Codex's own hook, which every version has
+    expect(refusal(start(version), HERDR)).toBeNull();
   }
   // the program in front drew the last header
-  expect(codexVersionRefusal(start("0.163.0") + start("0.179.0"))).toBeNull();
+  expect(refusal(start("0.163.0") + start("0.179.0"))).toBeNull();
 });
 
 it("leaves a machine bridge's panes, which run on another PC, without this PC's reason", () => {

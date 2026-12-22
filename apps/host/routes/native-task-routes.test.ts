@@ -12,7 +12,7 @@ import * as herdr from "../herdr/client.ts";
 import * as claude from "../agents/claude/claude-selection.ts";
 import * as codex from "../agents/codex/codex-processes.ts";
 import * as agy from "../panes/agy-selection.ts";
-import type { AgentLaunch } from "../core/index.ts";
+import { pinTarget, type AgentLaunch } from "../core/index.ts";
 import * as starts from "../platform/process-start.ts";
 import { NativeTasks } from "../core/native-tasks.ts";
 import { DelegationBook, type SendResult } from "../core/delegations.ts";
@@ -115,7 +115,7 @@ function host(dir?: string, caller: Harness = "codex", worker: Harness = "codex"
       return response;
     },
   } });
-  return { client, state, orders, launched, created, delegations, nativeTasks, handedOff: (id: string) => handoffs.get(id), accepted: accepted.promise, acceptedAgain: acceptedAgain.promise };
+  return { client, state, orders, launched, created, delegations, nativeTasks, snapshot: passiveSnapshot as () => Promise<never>, handedOff: (id: string) => handoffs.get(id), accepted: accepted.promise, acceptedAgain: acceptedAgain.promise };
 }
 
 describe("the saved launch mode", () => {
@@ -308,7 +308,8 @@ describe("native task lifecycle", () => {
   it("sends nothing while it cannot read which process is in front, and waits on for the one it was told about", async () => {
     for (const processes of ["fails", "empty"] as const) for (const then of ["same", "replaced", "never read"] as const) {
       const { state, orders, answered, looked } = await atTrust();
-      const waits = { state: "opening", waiting: true, reason: "task_folder_trust" };
+      // the trust was given: what a person is still needed for is another reason
+      const waits = { state: "opening", waiting: true, reason: "task_target_unconfirmed" };
       // the first agent was quit, and another one with a conversation of its own is there: no read tells them apart
       state.processes = processes;
       answered();
@@ -320,7 +321,7 @@ describe("native task lifecycle", () => {
       if (then === "replaced") state.pid = 789;
       const last = await looked();
       if (then === "same") expect(last).toMatchObject({ state: "accepted", waiting: false });
-      else expect(last).toMatchObject({ state: "needs_terminal", waiting: false, reason: then === "replaced" ? "task_target_unconfirmed" : "task_folder_trust" });
+      else expect(last).toMatchObject({ state: "needs_terminal", waiting: false, reason: "task_target_unconfirmed" });
       expect(orders).toHaveLength(then === "same" ? 1 : 0);
       mock.restore();
     }
@@ -339,7 +340,7 @@ describe("native task lifecycle", () => {
       else {
         expect(read).toMatchObject({ state: "opening", waiting: true });
         spyOn(Date, "now").mockReturnValue(Date.now() + 31 * 60_000);
-        expect(await looked()).toMatchObject({ state: "needs_terminal", reason: "task_folder_trust" });
+        expect(await looked()).toMatchObject({ state: "needs_terminal", reason: "task_target_unconfirmed" });
       }
       expect(orders).toHaveLength(begun === "before" ? 1 : 0);
       mock.restore();
@@ -351,7 +352,7 @@ describe("native task lifecycle", () => {
       const { state, orders, answered, looked } = await atTrust(undefined, h => { h.state.start = atWait; });
       state.start = later;
       answered();
-      expect(await looked()).toMatchObject({ state: "opening", waiting: true, reason: "task_folder_trust" });
+      expect(await looked()).toMatchObject({ state: "opening", waiting: true, reason: "task_target_unconfirmed" });
       expect(orders).toEqual([]);
       if (atWait !== null) {
         // the read works again, and it is the process the wait began on
@@ -359,7 +360,7 @@ describe("native task lifecycle", () => {
         expect(await looked()).toMatchObject({ state: "accepted", waiting: false });
       } else {
         spyOn(Date, "now").mockReturnValue(Date.now() + 31 * 60_000);
-        expect(await looked()).toMatchObject({ state: "needs_terminal", waiting: false, reason: "task_folder_trust" });
+        expect(await looked()).toMatchObject({ state: "needs_terminal", waiting: false, reason: "task_target_unconfirmed" });
       }
       expect(orders).toHaveLength(atWait === null ? 0 : 1);
       mock.restore();
@@ -421,6 +422,26 @@ describe("native task lifecycle", () => {
     expect(orders).toEqual([]);
     state.status = "idle";
     expect(await looked()).toMatchObject({ state: "accepted", waiting: false });
+    expect(orders).toHaveLength(1);
+  });
+
+  it("keeps every other task out of its new tab from the start, before a person is asked for anything", async () => {
+    const { client, state, orders, created, accepted, snapshot } = host();
+    state.status = "unknown";
+    const { look, paused } = stepLooks();
+    created.resolve();
+    const task = await client.tasks.start(input);
+    await paused();
+    expect(await client.tasks.read(task.id)).toMatchObject({ state: "opening", to: "B" });
+    expect((await client.tasks.read(task.id)).waiting).toBeFalsy();
+    // the agent is ready before the host looks again
+    state.status = "idle";
+    const binding = (await pinTarget(await snapshot(), "B"))!.pin.binding;
+    const other = await client.tasks.assign({ ...assignment, agent: "codex", key: "other", target: { ...assignment.target, binding } });
+    expect(await client.tasks.wait(other.id, { waitMs: 1000 })).toMatchObject({ state: "needs_terminal", reason: "task_worker_busy" });
+    await look();
+    await accepted;
+    expect(await client.tasks.read(task.id)).toMatchObject({ to: "B", state: "accepted" });
     expect(orders).toHaveLength(1);
   });
 
@@ -506,7 +527,7 @@ describe("native task lifecycle", () => {
   });
 
   it.skipIf(process.platform === "win32")("tells that a new Codex on herdr needs its first prompt from the person, then sends the task itself", async () => {
-    const { client, state, orders, created, accepted } = host();
+    const { client, state, orders, created, accepted, snapshot } = host();
     state.named = false;
     spyOn(herdr, "paneRead").mockResolvedValue({ text: "  >_ OpenAI Codex (v0.179.0)\n\n› Ask Codex to do anything\n" } as never);
     const { look, paused } = stepLooks();
@@ -518,9 +539,20 @@ describe("native task lifecycle", () => {
     await paused();
     clock.mockRestore();
     expect(await client.tasks.read(task.id)).toMatchObject({ state: "opening", waiting: true, reason: "codex_first_prompt" });
-    state.named = true;
+    // that prompt's own turn runs: the task waits for no person, and still keeps every other task out of its tab
+    Object.assign(state, { named: true, status: "working" });
+    await look();
+    await paused();
+    const working = await client.tasks.read(task.id);
+    expect([working.state, working.waiting, working.reason]).toEqual(["opening", false, undefined]);
+    state.status = "idle";
+    const binding = (await pinTarget(await snapshot(), "B"))!.pin.binding;
+    const other = await client.tasks.assign({ ...assignment, agent: "codex", key: "other", target: { ...assignment.target, binding } });
+    expect(await client.tasks.wait(other.id, { waitMs: 1000 })).toMatchObject({ state: "needs_terminal", reason: "task_worker_busy" });
+    expect(orders).toEqual([]);
     await look();
     await accepted;
+    expect(await client.tasks.read(task.id)).toMatchObject({ state: "accepted", waiting: false });
     expect(orders).toHaveLength(1);
   });
 
