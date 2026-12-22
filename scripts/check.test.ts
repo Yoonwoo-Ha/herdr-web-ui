@@ -7,7 +7,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { checkWithActionlintFixture } from "./check-actionlint-fixture.ts";
-import { withBuiltClient, CI_NODE_MAJOR, TEMP_FREE_FILES_MIN, tempFolders, tempShortage, DESK_WAIT_MS, HOST_LIMITS, MAX_LOCK_PORT, MAX_RUNS_LIMIT, acquire, acquireWaiting, takeTicket, ticketDesk, ticketPorts, applyHostLimits, checkoutIdentity, describeGroup, describeHolders, endGroup, holdFile, isolate, isolateParent, lock, lockPort, maxRuns, needsLock, plan, processStart, slotPort, slotsDir, takeoverLock, stopSessions, teardown, waitSeconds, warnNodeVersionMismatch } from "./check.ts";
+import { tlaSinceArgs, withBuiltClient, CI_NODE_MAJOR, TEMP_FREE_FILES_MIN, tempFolders, tempShortage, DESK_WAIT_MS, HOST_LIMITS, MAX_LOCK_PORT, MAX_RUNS_LIMIT, acquire, acquireWaiting, takeTicket, ticketDesk, ticketPorts, applyHostLimits, checkoutIdentity, describeGroup, describeHolders, endGroup, holdFile, isolate, isolateParent, lock, lockPort, maxRuns, needsLock, plan, processStart, slotPort, slotsDir, takeoverLock, stopSessions, teardown, waitSeconds, warnNodeVersionMismatch } from "./check.ts";
 import { sanitizeCommand } from "./check-command.ts";
 
 const made: string[] = [];
@@ -48,6 +48,13 @@ const git = (cwd: string, ...args: string[]): void => {
   const result = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
   if (result.status !== 0) throw new Error(result.stderr || `git ${args.join(" ")} failed`);
 };
+
+it("limits the TLA+ models to a pull request's changes, and only where its base is known", () => {
+  const base = "0123456789abcdef0123456789abcdef01234567";
+  expect(tlaSinceArgs({ GITHUB_EVENT_NAME: "pull_request", RATCHET_BASE: base })).toEqual(["--since", base]);
+  for (const event of ["merge_group", "push", "workflow_dispatch", undefined]) expect(tlaSinceArgs({ GITHUB_EVENT_NAME: event, RATCHET_BASE: base })).toEqual([]);
+  for (const unknown of [undefined, "", "refs/heads/main", base.slice(1)]) expect(tlaSinceArgs({ GITHUB_EVENT_NAME: "pull_request", RATCHET_BASE: unknown })).toEqual([]);
+});
 
 describe("plan", () => {
   it("reads the modes: the fast steps, the lanes, both, concurrent, or one command", () => {

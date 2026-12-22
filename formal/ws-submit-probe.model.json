@@ -1,0 +1,11 @@
+{
+  "target": "apps/web/src/lib/wsSubmit.ts",
+  "mutants": [
+    {
+      "name": "insert-ignores-a-new-lease",
+      "before": "if (ports.inputLease(paneId) !== lease) return { ok: false, code: \"input_not_ready\"",
+      "after": "if (false) return { ok: false, code: \"input_not_ready\"",
+      "breaks": "safetyInvariants"
+    }
+  ]
+}

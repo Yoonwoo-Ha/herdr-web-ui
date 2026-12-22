@@ -117,7 +117,7 @@ const COVERED: Record<string, { why: string; holds: (workflow: Workflow, text: s
 };
 /** Every other workflow: it holds no publishing permission and runs no publishing command. */
 const PUBLISHES_NOTHING = [
-  "ci-flakes.yml", "ci.yml", "codeql.yml", "deps.yml", "desktop-check.yml", "first-run.yml", "from-zero.yml", "growth-snapshot.yml", "image-text.yml",
+  "ci-flakes.yml", "ci.yml", "codeql.yml", "deps.yml", "desktop-check.yml", "first-run.yml", "formal-full.yml", "from-zero.yml", "growth-snapshot.yml", "image-text.yml",
   "metrics.yml", "pr-title.yml", "pty-sidecar.yml", "queue-flakes.yml", "release-validate.yml", "remote-bundles-platforms.yml", "render-bench.yml",
   "size-budgets.yml", "skill.yml", "soak.yml", "upgrade-probe.yml", "windows-install.yml", "windows-terminal-qa.yml",
 ];

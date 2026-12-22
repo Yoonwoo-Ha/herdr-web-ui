@@ -1,0 +1,17 @@
+{
+  "target": "apps/host/panes/pending-input.ts",
+  "mutants": [
+    {
+      "name": "stale-snapshot-ends-the-turn-wait",
+      "before": "if (since === undefined || askedAt > since) this.read(paneId, status, askedAt);\n    else this.statuses.set(paneId, status);",
+      "after": "this.read(paneId, status, askedAt);",
+      "breaks": "queueWaitsForTurnEvidence"
+    },
+    {
+      "name": "queue-ignores-the-turn-gate",
+      "before": "|| this.gates.has(paneId) || this.turns.has(paneId)\n",
+      "after": "|| this.turns.has(paneId)\n",
+      "breaks": "queueWaitsForTurnEvidence"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "target": "apps/host/terminal/output-window.ts",
+  "mutants": [
+    {
+      "name": "resumes-above-the-low-mark",
+      "before": "if (this.pending <= OUTPUT_LOW_BYTES) this.blocked = false;",
+      "after": "if (this.pending < OUTPUT_HIGH_BYTES) this.blocked = false;",
+      "breaks": "noVerdictOrHysteresisViolation"
+    }
+  ]
+}

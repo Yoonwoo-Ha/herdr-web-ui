@@ -1,0 +1,48 @@
+{
+  "target": "apps/host/relay/resume-table.ts",
+  "slow": true,
+  "mutants": [
+    {
+      "name": "a-late-receipt-confirms",
+      "before": "    if (entry.deadline !== undefined && now >= entry.deadline) { this.end(entry, \"deadline\"); return; }\n    if (now >= carrier.cutoff) { this.retireUnconfirmed(entry, carrier); return; }\n    // the client",
+      "after": "    // the client",
+      "breaks": "nothingAfterTheGate"
+    },
+    {
+      "name": "an-accept-moves-the-deadline",
+      "before": "      if (previous.confirmed) this.suspend(entry, now);\n",
+      "after": "      if (!previous.confirmed) entry.deadline = undefined;\n      this.suspend(entry, now);\n",
+      "breaks": "deadlineStands"
+    },
+    {
+      "name": "a-lost-proof-leaves-its-carrier-open",
+      "before": "    // detached already, or the last carrier of a session no longer resumable: its close (carrierClosed) ends that session\n    this.close(carrier, ...this.crypto.retiredClose(error, 4000, \"relay carrier failed\"));\n",
+      "after": "",
+      "breaks": "onlyTheSessionsCarrierIsOpen"
+    },
+    {
+      "name": "a-replaced-carrier-holds-nothing",
+      "before": "      if (previous.confirmed) this.suspend(entry, now);\n",
+      "after": "",
+      "breaks": "heldWithoutAConfirmedCarrier"
+    },
+    {
+      "name": "secrets-outlive-the-session",
+      "before": "    entry.candidates.end();\n    if (closing)",
+      "after": "    if (closing)",
+      "breaks": "secretsEndWithTheSession"
+    },
+    {
+      "name": "the-last-close-ends-nothing",
+      "before": "    if (carrier && !closing) entry.teardown = carrier;\n",
+      "after": "",
+      "breaks": "endIsToldOnce"
+    },
+    {
+      "name": "a-lost-proofs-receipt-is-read",
+      "before": "    if (entry.carrier !== carrier) return;\n    entry.host.receive(data);\n",
+      "after": "    entry.host.receive(data);\n",
+      "breaks": "recordsComeFromTheLiveCarrier"
+    }
+  ]
+}

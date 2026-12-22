@@ -1,30 +1,30 @@
 import { describe, expect, it } from "bun:test";
 import { withTempDir } from "../packages/protocol/fs-test-helpers.ts";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { repo } from "./source-scan.ts";
+import { loadTsModels } from "./verify-tla-models.ts";
 import {
-  ALL_TLA_TS_MODEL_NAMES,
-  FAST_TLA_TS_MODEL_NAMES,
   classifyConfig,
-  discoverTsModelFiles,
   evaluateApiRunResult,
   evaluateRunOutput,
   evaluateTsModelResult,
   evaluateTsMutantResult,
   loadSuiteExpectations,
-  loadTsMutants,
   parseCfgInvariants,
   parseCliArgs,
   parseWorkerResult,
-  partitionTsRuns,
+  resolveNodeBinary,
+  runTsPool,
   runTsWorker,
   TLA_SUITES,
   TLA_TOOLS_DIR,
-  TLA_TS_MODELS,
   tsRuns,
   type TsModelWorkerResult,
 } from "./verify-tla.ts";
+
+const MODELS = loadTsModels();
+const names = (models: readonly { readonly name: string }[]): string[] => models.map(({ name }) => name);
 
 describe("verify-tla helpers", () => {
   it("parses both inline and multiline INVARIANT / INVARIANTS blocks", () => {
@@ -161,7 +161,7 @@ describe("verify-tla helpers", () => {
 
   it("evaluates TypeScript-native .tla.ts results and rejects any skipped export", () => {
     const base: TsModelWorkerResult = {
-      file: "formal/typing-lease.tla.ts",
+      name: "typing-lease",
       status: "success",
       distinctStates: 352,
       generatedStates: 1909,
@@ -172,6 +172,7 @@ describe("verify-tla helpers", () => {
       exportCounts: { called: 10, functions: 10 },
       violation: null,
       failure: null,
+      heapUsed: 1,
     };
     expect(evaluateTsModelResult(base).ok).toBe(true);
     for (const incomplete of [
@@ -179,9 +180,8 @@ describe("verify-tla helpers", () => {
       { exportCounts: { called: 0, functions: 0 } }, { exportCounts: { called: 11, functions: 10 } },
     ]) expect(evaluateTsModelResult({ ...base, ...incomplete }).ok).toBe(false);
     const line = JSON.stringify(base);
-    expect(parseWorkerResult(line, base.file)).toEqual(base);
-    expect(() => parseWorkerResult(line, "formal/output-deadlines.tla.ts")).toThrow(/Unexpected TLA worker result/);
-    expect(() => parseWorkerResult(line, undefined)).toThrow(/end of output/);
+    expect(parseWorkerResult(line, "typing-lease")).toEqual(base);
+    expect(() => parseWorkerResult(line, "output-deadlines")).toThrow(/Unexpected TLA worker result/);
 
     expect(
       evaluateTsModelResult({
@@ -222,17 +222,16 @@ describe("verify-tla helpers", () => {
   it("parses CLI arguments across --fast, --full, ts, model names, and --engine tlc", () => {
     expect(parseCliArgs([], 4)).toEqual({
       suites: ["composer", "pending"],
-      tsModels: ALL_TLA_TS_MODEL_NAMES,
+      tsModels: MODELS,
       full: true,
       engine: "tla-ts",
       workers: 4,
       configFilter: null,
       help: false,
     });
-    expect(ALL_TLA_TS_MODEL_NAMES.filter((name) => !FAST_TLA_TS_MODEL_NAMES.includes(name))).toEqual(["account-list", "add-pc-wait", "relay-resume-table", "relay-resume-adapter", "leftover-bridges", "spare-channels", "status-collector", "hc-connection"]);
     expect(parseCliArgs(["--fast"], 4)).toEqual({
       suites: ["composer"],
-      tsModels: FAST_TLA_TS_MODEL_NAMES,
+      tsModels: MODELS.filter(({ slow }) => !slow),
       full: false,
       engine: "tla-ts",
       workers: 4,
@@ -241,7 +240,7 @@ describe("verify-tla helpers", () => {
     });
     expect(parseCliArgs(["--full"], 4)).toEqual({
       suites: ["composer", "pending"],
-      tsModels: ALL_TLA_TS_MODEL_NAMES,
+      tsModels: MODELS,
       full: true,
       engine: "tla-ts",
       workers: 4,
@@ -250,16 +249,16 @@ describe("verify-tla helpers", () => {
     });
     expect(parseCliArgs(["ts"], 4)).toEqual({
       suites: [],
-      tsModels: ALL_TLA_TS_MODEL_NAMES,
+      tsModels: MODELS,
       full: false,
       engine: "tla-ts",
       workers: 4,
       configFilter: null,
       help: false,
     });
-    expect(parseCliArgs(["typing-lease", "relay-resume-policy"], 4)).toEqual({
+    expect(parseCliArgs(["typing-lease", "relay-resume-policy", "typing-lease"], 4)).toEqual({
       suites: [],
-      tsModels: ["typing-lease", "relay-resume-policy"],
+      tsModels: ["typing-lease", "relay-resume-policy"].map((name) => MODELS.find((model) => model.name === name)!),
       full: false,
       engine: "tla-ts",
       workers: 4,
@@ -284,7 +283,9 @@ describe("verify-tla helpers", () => {
       configFilter: null,
       help: false,
     });
-    expect(parseCliArgs(["card-waits", "--full"], 4)).toMatchObject({ suites: [], tsModels: ["card-waits"], full: true });
+    expect(parseCliArgs(["card-waits", "--full"], 4)).toMatchObject({ suites: [], tsModels: [{ name: "card-waits" }], full: true });
+    expect(parseCliArgs(["--fast", "--since", "abc123"], 4)).toMatchObject({ tsModels: MODELS, full: false, since: "abc123" });
+    expect(() => parseCliArgs(["--fast", "--since"], 4)).toThrow(/--since requires a commit/);
     expect(() => parseCliArgs(["--engine", "tlc", "ts"], 4)).toThrow(/checks \.tla specs only/);
     expect(() => parseCliArgs(["--engine", "bad"], 4)).toThrow(/--engine must be/);
     expect(() => parseCliArgs(["--workers", "0"], 4)).toThrow(/--workers must be/);
@@ -302,36 +303,53 @@ describe("verify-tla helpers", () => {
     expect(pending.filter((e) => e.kind === "violate").length).toBeGreaterThanOrEqual(10);
   });
 
-  it("registers every formal/*.tla.ts model on disk and verifies target source files exist", () => {
-    const onDisk = discoverTsModelFiles();
-    const registered = Object.values(TLA_TS_MODELS)
-      .map((model) => model.file)
-      .sort();
-    expect(onDisk).toEqual(registered);
-    expect(onDisk.length).toBeGreaterThanOrEqual(9);
-    for (const model of Object.values(TLA_TS_MODELS)) {
-      expect(existsSync(join(repo, model.file))).toBe(true);
-      expect(existsSync(join(repo, model.target))).toBe(true);
+  it("finds each model by its two files, and refuses one without its data or a mutant, and data without a model", () => withTempDir("ovis-tla-models-", (root) => {
+    const put = (file: string, text: string): void => writeFileSync(join(root, "formal", file), text);
+    const mutant = { name: "never-counts", before: "+= 1", after: "+= 0", breaks: "counts" };
+    mkdirSync(join(root, "formal"));
+    expect(() => loadTsModels(root)).toThrow("formal/ has no model");
+    for (const file of ["two.tla.ts", "one.tla.ts", "bounds.ts", "tsconfig.json"]) put(file, "");
+    put("one.model.json", JSON.stringify({ target: "app/one.ts", mutants: [mutant] }));
+    expect(() => loadTsModels(root)).toThrow(/^formal\/two\.tla\.ts needs formal\/two\.model\.json .*no such file/);
+    put("two.model.json", '{ "target": "app/two.ts", ');
+    expect(() => loadTsModels(root)).toThrow(/^formal\/two\.tla\.ts needs formal\/two\.model\.json .*JSON/);
+    for (const none of [{}, { mutants: [] }]) {
+      put("two.model.json", JSON.stringify({ target: "app/two.ts", ...none }));
+      expect(() => loadTsModels(root)).toThrow("formal/two.model.json lists no mutant: add a break of app/two.ts");
     }
-  });
+    put("two.model.json", JSON.stringify({ target: "app/two.ts", slow: true, mutants: [mutant] }));
+    const models = loadTsModels(root);
+    expect(models).toEqual([
+      { name: "one", file: "formal/one.tla.ts", data: "formal/one.model.json", target: "app/one.ts", mutants: [mutant] },
+      { name: "two", file: "formal/two.tla.ts", data: "formal/two.model.json", target: "app/two.ts", slow: true, mutants: [mutant] },
+    ]);
+    expect(tsRuns(models)).toEqual([
+      { name: "one", file: "formal/one.tla.ts" },
+      { name: "two", file: "formal/two.tla.ts" },
+      { name: "one::never-counts", file: "formal/one.tla.ts", mutant: { ...mutant, target: "app/one.ts" } },
+      { name: "two::never-counts", file: "formal/two.tla.ts", mutant: { ...mutant, target: "app/two.ts" } },
+    ]);
+    put("three.model.json", "{}");
+    expect(() => loadTsModels(root)).toThrow("formal/three.model.json has no model");
+  }));
 
-  it("lists for every model a mutant whose text occurs once in its target", () => {
-    const mutants = loadTsMutants();
-    expect(Object.keys(mutants).sort()).toEqual(discoverTsModelFiles());
-    for (const [file, entries] of Object.entries(mutants)) {
-      expect(entries.length, file).toBeGreaterThan(0);
-      expect(new Set(entries.map((entry) => entry.name)).size, file).toBe(entries.length);
-      for (const { name, target, before, after, breaks } of entries) {
-        expect(readFileSync(join(repo, target), "utf8").split(before).length - 1, `${file}::${name}`).toBe(1);
-        expect(after, `${file}::${name}`).not.toBe(before);
-        expect(readFileSync(join(repo, file), "utf8"), `${file}::${name}`).toContain(`export const ${breaks} =`);
+  it("lists for every model mutants whose text occurs once in its target, and rules the model has", () => {
+    for (const { data, file, target, mutants } of MODELS) {
+      const written = JSON.parse(readFileSync(join(repo, data), "utf8")) as Record<string, unknown>;
+      expect(Object.keys(written).filter((key) => !["target", "slow", "mutants"].includes(key)), data).toEqual([]);
+      expect([undefined, true], data).toContain(written["slow"] as true | undefined);
+      expect(new Set(names(mutants)).size, data).toBe(mutants.length);
+      for (const { name, before, after, breaks } of mutants) {
+        expect(readFileSync(join(repo, target), "utf8").split(before).length - 1, `${data}: ${name}`).toBe(1);
+        expect(after, `${data}: ${name}`).not.toBe(before);
+        expect(readFileSync(join(repo, file), "utf8"), `${data}: ${name}`).toContain(`export const ${breaks} =`);
       }
     }
   });
 
   it("accepts a mutant only when the model violates the rule it names", () => {
     const result: TsModelWorkerResult = {
-      file: "formal/typing-lease.tla.ts::waiter-skips-the-fence",
+      name: "typing-lease::waiter-skips-the-fence",
       status: "invariant-violation",
       distinctStates: 121,
       generatedStates: 300,
@@ -342,6 +360,7 @@ describe("verify-tla helpers", () => {
       exportCounts: { called: 10, functions: 10 },
       violation: { name: "noExclusionViolation", loopStart: null, trace: [] },
       failure: null,
+      heapUsed: 1,
     };
     expect(evaluateTsMutantResult(result, "noExclusionViolation").ok).toBe(true);
     expect(evaluateTsMutantResult(result, "anotherRule").ok).toBe(false);
@@ -349,25 +368,6 @@ describe("verify-tla helpers", () => {
     const failed = evaluateTsMutantResult({ ...result, status: "compile-error", violation: null, failure: "no such file" }, "noExclusionViolation");
     expect(failed.ok).toBe(false);
     expect(failed.summary).toContain("compile-error: no such file");
-  });
-
-  it("partitions the models and their mutants in balanced snake order respecting worker count", () => {
-    const mutants = loadTsMutants();
-    const runs = tsRuns(ALL_TLA_TS_MODEL_NAMES, mutants);
-    expect(runs.slice(0, ALL_TLA_TS_MODEL_NAMES.length).map((run) => run.name)).toEqual([...ALL_TLA_TS_MODEL_NAMES]);
-    expect(runs.filter((run) => run.breaks !== undefined)).toHaveLength(Object.values(mutants).flat().length);
-    expect(tsRuns(["typing-lease"], mutants).map((run) => run.file)).toEqual([
-      "formal/typing-lease.tla.ts",
-      "formal/typing-lease.tla.ts::waiter-skips-the-fence",
-    ]);
-    expect(() => tsRuns(["typing-lease"], {})).toThrow(/lists no mutant of formal\/typing-lease\.tla\.ts/);
-    expect(() => tsRuns(["typing-lease"], { "formal/typing-lease.tla.ts": [] })).toThrow(/lists no mutant/);
-    expect(partitionTsRuns(runs, 1)).toEqual([runs]);
-
-    const four = partitionTsRuns(runs, 8, 4);
-    expect(four).toHaveLength(4);
-    expect(four.flat().map((run) => run.name).sort()).toEqual(runs.map((run) => run.name).sort());
-    expect(Math.max(...four.map((shard) => shard.length))).toBeLessThanOrEqual(Math.ceil(runs.length / 4));
   });
 
   it("pins tla-ts in an isolated lockfile outside root node_modules", () => {
@@ -380,7 +380,55 @@ describe("verify-tla helpers", () => {
     expect(lock).toContain(`"tla@${version}"`);
   });
 
-  it("catches planted invariant violations and rejects skipped exports in .tla.ts models", () => withTempDir("ovis-tla-negative-", (scratch) => {
+  describe("the pool of workers", () => {
+    /** Runs `runs` in a pool of stand-in workers: `answer` is what one does with the run in `run`, and `log` keeps what they did. */
+    const pool = (runs: readonly string[], size: number, answer: string) => withTempDir("ovis-tla-worker-", async (scratch) => {
+      const [worker, log] = [join(scratch, "worker.mjs"), join(scratch, "log")];
+      writeFileSync(log, "");
+      writeFileSync(worker, `import { appendFileSync, readFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+const log = (text) => appendFileSync(${JSON.stringify(log)}, text + " ");
+const said = () => readFileSync(${JSON.stringify(log)}, "utf8").split(" ");
+const PASS = { status: "success", distinctStates: 1, generatedStates: 1, depth: 1, compileMs: 1, checkMs: 1, notes: [], exportCounts: { functions: 1, called: 1 }, violation: null, failure: null, heapUsed: 1 };
+const tell = (more) => process.stdout.write(JSON.stringify({ name: run.name, ...PASS, ...more }) + "\\n");
+let run;
+log("start");
+for await (const line of createInterface({ input: process.stdin })) {
+  run = JSON.parse(line);
+  log(run.name);
+  ${answer}
+}
+log("end");`);
+      const ok = await runTsPool(runs.map((name) => ({ name, file: `formal/${name}.tla.ts` })), size, [resolveNodeBinary(), worker]);
+      return { ok, log: readFileSync(log, "utf8").trim() };
+    });
+
+    it("gives a free worker the next run while another is still busy", async () => {
+      const { ok, log } = await pool(["long", "a", "b", "c"], 2, `if (run.name === "long") while (!said().includes("c")) await new Promise((r) => setTimeout(r, 5));
+  tell();`);
+      expect(ok).toBe(true);
+      expect(log.split(" ").sort()).toEqual(["a", "b", "c", "end", "end", "long", "start", "start"]);
+    });
+
+    it("goes on in a new worker where one's memory is full", async () => {
+      expect(await pool(["a", "b", "c"], 1, `tell({ heapUsed: run.name === "b" ? 3 * 1024 ** 3 : 1 });`)).toEqual({ ok: true, log: "start a b end start c end" });
+    });
+
+    it("goes on after a run that failed, and then fails", async () => {
+      expect(await pool(["a", "b"], 1, `tell(run.name === "a" ? { status: "deadlock" } : {});`)).toEqual({ ok: false, log: "start a b end" });
+    });
+
+    it("says where a worker ended and why", async () => {
+      await expect(pool(["a", "b"], 1, `if (run.name === "b") { process.stdout.write('{"name":"b'); console.error("out of memory"); process.exit(134); }
+  tell();`)).rejects.toThrow(/exited with code 134 at b:\nout of memory/);
+      await expect(pool(["a"], 1, `tell(); process.exitCode = 3;`)).rejects.toThrow("exited with code 3 at its end");
+      await expect(pool(["a", "b"], 2, `if (run.name === "a") process.exit(5);`)).rejects.toThrow("exited with code 5 at a");
+      await expect(pool(["a", "b"], 1, `tell(); process.exit(6);`)).rejects.toThrow("exited with code 6 at b");
+      await expect(pool(["a"], 1, `tell({ name: "z" });`)).rejects.toThrow("Unexpected TLA worker result for z, expected a");
+    });
+  });
+
+  it("catches planted invariant violations and rejects skipped exports in .tla.ts models", () => withTempDir("ovis-tla-negative-", async (scratch) => {
     const violatedFile = join(scratch, "planted-violation.tla.ts");
     writeFileSync(
       violatedFile,
@@ -401,7 +449,7 @@ describe("verify-tla helpers", () => {
       ].join("\n"),
     );
 
-    const [violatedResult, skippedResult] = runTsWorker([violatedFile, skippedFile], 1);
+    const [violatedResult, skippedResult] = await runTsWorker([violatedFile, skippedFile], 1);
     expect(violatedResult).toBeDefined();
     expect(violatedResult!.status).toBe("invariant-violation");
     expect(violatedResult!.violation?.name).toBe("plantedInvariant");

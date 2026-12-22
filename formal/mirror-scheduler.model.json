@@ -1,0 +1,11 @@
+{
+  "target": "apps/host/terminal/mirror-scheduler.ts",
+  "mutants": [
+    {
+      "name": "finish-forgets-the-queue",
+      "before": "    if (this.queued > 0) this.scheduleDrain();\n",
+      "after": "",
+      "breaks": "allWorkEventuallyDrains"
+    }
+  ]
+}

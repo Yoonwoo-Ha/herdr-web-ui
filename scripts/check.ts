@@ -68,6 +68,16 @@ export function plan(args: readonly string[]): { fast: boolean; lanes: Lane[]; c
 }
 
 /**
+ * What fast mode adds to `verify:tla --fast`: on a pull request, the commit it is compared with (ci.yml's RATCHET_BASE,
+ * its merge commit's first parent), so only the models that read a changed file run. Nothing in the merge queue or
+ * anywhere else: every model runs there.
+ */
+export function tlaSinceArgs(env: Readonly<Record<string, string | undefined>>): string[] {
+  const base = env["RATCHET_BASE"] ?? "";
+  return env["GITHUB_EVENT_NAME"] === "pull_request" && /^[0-9a-f]{40}$/.test(base) ? ["--since", base] : [];
+}
+
+/**
  * The environment of a command or lane that runs once this run has built dist/: its browser scripts serve that build
  * (scripts/built-client.ts) through OVIS_TEST_CLIENT_DIR, which they alone read, so none builds its own. OVIS_ASSETS,
  * where a server is told its install is, stays what it was: a command may start an install of its own.
@@ -792,7 +802,7 @@ export async function main(groupSeams: GroupSeams & {
     specs.push({ name: "generated themes are fresh", command: [bun, "run", "generate:themes", "--check"] });
     specs.push({ name: "typecheck", command: [bun, "run", "typecheck"] });
     specs.push({ name: "lint", command: [bun, "run", "lint"] });
-    specs.push({ name: "tla verification", command: [bun, "run", "verify:tla", "--fast"] });
+    specs.push({ name: "tla verification", command: [bun, "run", "verify:tla", "--fast", ...tlaSinceArgs(process.env)] });
     specs.push({ name: "build", command: [bun, "run", "build"] });
     specs.push({ name: "unit tests", command: [bun, "run", "test:unit"] });
   }
@@ -1233,7 +1243,7 @@ export async function main(groupSeams: GroupSeams & {
         // beside build and the unit tests; any error still fails the run once they end
         const typecheck = run("typecheck", [bun, "run", "typecheck"], { ...plain, OVIS_PC_ROW_RULE: "1" });
         const lint = run("lint", [bun, "run", "lint"], plain);
-        const tla = run("tla verification", [bun, "run", "verify:tla", "--fast"], plain);
+        const tla = run("tla verification", [bun, "run", "verify:tla", "--fast", ...tlaSinceArgs(process.env)], plain);
         code = await build(plain);
         if (todo.fast && code === 0 && !ending) code = await run("unit tests", [bun, "run", "test:unit"], plain);
         const [typecheckCode, lintCode, tlaCode] = await Promise.all([typecheck, lint, tla]);

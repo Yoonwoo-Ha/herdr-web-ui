@@ -1,0 +1,65 @@
+{
+  "target": "apps/host/core/claude-redraw.ts",
+  "mutants": [
+    {
+      "name": "each-check-waits-its-own-second",
+      "before": "    this.left = Math.max(0, until - this.now());\n",
+      "after": "",
+      "breaks": "oneSecondInAll"
+    },
+    {
+      "name": "forgets-the-words-another-paste-replaced",
+      "before": "this.words = this.words === null || this.words === words ? words : false;",
+      "after": "this.words = words;",
+      "breaks": "noForbiddenWrite"
+    },
+    {
+      "name": "takes-a-typed-suggestion-for-claudes-own",
+      "before": "(!typed && words === this.bare)",
+      "after": "words === this.bare",
+      "breaks": "noForbiddenWrite"
+    },
+    {
+      "name": "asks-for-a-dialog-after-the-picture-settled",
+      "before": "  if (reads.some((box) => box ===",
+      "after": "  if (!settled) return \"redrawing\";\n  if (reads.some((box) => box ===",
+      "breaks": "noForbiddenWrite"
+    },
+    {
+      "name": "judges-the-last-read-alone",
+      "before": "  if (reads.some((box) => box ===",
+      "after": "  if (reads.slice(-1).some((box) => box ===",
+      "breaks": "noForbiddenWrite"
+    },
+    {
+      "name": "takes-an-empty-box-for-the-paste",
+      "before": "if (at === \"Enter\") return \"redrawing\";",
+      "after": "if (at === \"Enter\") return reads.at(-1) === \"empty\" ? \"ready\" : \"redrawing\";",
+      "breaks": "noForbiddenWrite"
+    },
+    {
+      "name": "takes-a-missing-box-for-the-paste",
+      "before": "if (at === \"Enter\") return \"redrawing\";",
+      "after": "if (at === \"Enter\") return reads.at(-1) === \"none\" ? \"ready\" : \"redrawing\";",
+      "breaks": "noForbiddenWrite"
+    },
+    {
+      "name": "waits-for-somebodys-command-to-go",
+      "before": "(!over && (box === \"foreign\" || (box === \"folded\" && at === \"paste\")))",
+      "after": "(!over && box === \"folded\" && at === \"paste\")",
+      "breaks": "noForbiddenWrite"
+    },
+    {
+      "name": "waits-for-a-dialog-to-close",
+      "before": "while (look === \"redrawing\") {",
+      "after": "while (look !== \"ready\") {",
+      "breaks": "noForbiddenWrite"
+    },
+    {
+      "name": "writes-after-it-was-called-off",
+      "before": "return look === \"ready\" && still();",
+      "after": "return look === \"ready\";",
+      "breaks": "noForbiddenWrite"
+    }
+  ]
+}

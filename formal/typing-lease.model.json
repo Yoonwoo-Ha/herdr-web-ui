@@ -1,0 +1,11 @@
+{
+  "target": "apps/host/terminal/typing-lease.ts",
+  "mutants": [
+    {
+      "name": "waiter-skips-the-fence",
+      "before": "waiters.push(() => this.past(paneId, writer, go));\n    if (first)",
+      "after": "waiters.push(go);\n    if (first)",
+      "breaks": "noExclusionViolation"
+    }
+  ]
+}

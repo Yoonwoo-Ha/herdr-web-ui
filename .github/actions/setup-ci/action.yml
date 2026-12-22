@@ -77,21 +77,29 @@ runs:
         # setup-node caches by itself when package.json's packageManager names npm: never here
         package-manager-cache: false
     - name: Cache Bun dependencies
+      id: bun-cache
       # On the measured self-hosted connection this archive costs 37–43s to restore,
       # versus 7–20s for a fresh install. Do not pay for restore/save on disposable runners.
       if: runner.environment != 'self-hosted' && inputs.cache == 'save'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .ci-cache/bun
-        key: bun-workspace-v2-${{ runner.environment }}-${{ runner.os }}-${{ runner.arch }}-${{ inputs.bun-version }}-${{ hashFiles('bun.lock', '.claude/tla-tools/bun.lock') }}
+        key: bun-workspace-v2-${{ runner.environment }}-${{ runner.os }}-${{ runner.arch }}-${{ inputs.bun-version }}-tla-${{ hashFiles('bun.lock', '.claude/tla-tools/bun.lock') }}
         restore-keys: |
           bun-workspace-v2-${{ runner.environment }}-${{ runner.os }}-${{ runner.arch }}-${{ inputs.bun-version }}-
+    # A cache is written once per key, by the job that ends first, and few jobs install the model checker by themselves:
+    # without this it stays outside, and each of them asks npm for it (`-tla-` in the key left such caches behind).
+    - name: Have the model checker in a cache this job may write
+      if: runner.environment != 'self-hosted' && inputs.cache == 'save' && steps.bun-cache.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: .claude/tla-tools
+      run: bun install --frozen-lockfile
     - name: Restore Bun dependencies (read-only)
       if: runner.environment != 'self-hosted' && inputs.cache == 'restore'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .ci-cache/bun
-        key: bun-workspace-v2-${{ runner.environment }}-${{ runner.os }}-${{ runner.arch }}-${{ inputs.bun-version }}-${{ hashFiles('bun.lock', '.claude/tla-tools/bun.lock') }}
+        key: bun-workspace-v2-${{ runner.environment }}-${{ runner.os }}-${{ runner.arch }}-${{ inputs.bun-version }}-tla-${{ hashFiles('bun.lock', '.claude/tla-tools/bun.lock') }}
         restore-keys: |
           bun-workspace-v2-${{ runner.environment }}-${{ runner.os }}-${{ runner.arch }}-${{ inputs.bun-version }}-
     - name: Identify the Rust PTY host source trees

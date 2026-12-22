@@ -2,17 +2,18 @@
  * Persistent Node.js worker for TypeScript-native TLA-ts formal models (`formal/*.tla.ts`).
  *
  * `tla`'s `compile()` explicitly requires Node.js (`prepare-fast.js` rejects Bun's host realm),
- * and caches the prepared `JS.tla` runtime in-process. Running every selected `.tla.ts` file inside
- * one Node process amortizes the ~4-5s Node realm preparation across the whole suite.
+ * and caches the prepared `JS.tla` runtime in-process. Checking many `.tla.ts` files inside
+ * one Node process amortizes the ~4-5s Node realm preparation across them.
  *
- * Protocol: emits one JSON line per requested model to stdout. A request is a model's path, or `<path>::<mutant>` for
- * that model over the target as `formal/mutants.json` breaks it. With `--full` a model without a mutant searches its
- * larger bounds (`formal/bounds.ts`). A changed file lives in a temporary folder of its own: no file of the repository is
- * written.
+ * Protocol: each line of stdin is one run (`TsRun` in verify-tla.ts), and each gets one line on stdout
+ * (`TsModelWorkerResult`) before the next is read; the end of stdin ends the worker. A run with a `mutant` checks the model
+ * over its target as the mutant changes it. With `--full` a run without one searches the larger bounds
+ * (`formal/bounds.ts`). A changed file lives in a temporary folder of its own: no file of the repository is written.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 
 // tla's prepare-fast.js reads `Intl.DurationFormat.supportedLocalesOf` and, since 0.0.24, an instance's
@@ -37,7 +38,6 @@ function parseArgs(argv) {
   let tlaIndex = "";
   let workers = 4;
   let full = false;
-  const files = [];
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--tla") {
@@ -46,24 +46,18 @@ function parseArgs(argv) {
       workers = Number(argv[++i] ?? "4");
     } else if (arg === "--full") {
       full = true;
-    } else if (arg) {
-      files.push(arg);
+    } else {
+      throw new Error(`Unknown argument "${arg}"`);
     }
   }
   if (!tlaIndex) throw new Error("--tla <path-to-tla/dist/index.js> is required");
   if (!Number.isInteger(workers) || workers < 1) throw new Error("--workers must be a positive integer");
-  return { tlaIndex, workers, full, files };
+  return { tlaIndex, workers, full };
 }
 
 const RELATIVE_IMPORT = /(?:from|import)\s*\(?\s*"(\.{1,2}\/[^"]+\.ts)"/g;
 
 const LARGER_BOUNDS = { name: "--full", target: "formal/bounds.ts", before: "FULL: boolean = false", after: "FULL: boolean = true" };
-
-function mutantOf(model, name) {
-  const mutant = JSON.parse(readFileSync(resolve("formal/mutants.json"), "utf8"))[model]?.find((entry) => entry.name === name);
-  if (!mutant) throw new Error(`formal/mutants.json names no mutant ${name} of ${model}`);
-  return mutant;
-}
 
 /** Every file of the repository `model` reads, by absolute path, with one site changed in `target`. */
 function changedFiles(model, { name, target: changed, before, after }) {
@@ -116,102 +110,73 @@ function formatTrace(violation, formatValue) {
   });
 }
 
-async function main() {
-  const { tlaIndex, workers, full, files } = parseArgs(process.argv.slice(2));
-  const { compile, check, formatValue } = await import(pathToFileURL(resolve(tlaIndex)).href);
+const NOTHING = { distinctStates: null, generatedStates: null, depth: null, checkMs: 0, notes: [], exportCounts: null, violation: null, failure: null };
 
-  for (const file of files) {
-    const [model, mutant] = file.split("::");
-    const fullPath = resolve(model);
-    const compileStart = performance.now();
-    let root;
-    try {
-      const source = readFileSync(fullPath, "utf8");
-      const change = mutant ? mutantOf(model, mutant) : full && source.includes('"./bounds.ts"') ? LARGER_BOUNDS : undefined;
-      if (change) {
-        const changed = changedFiles(model, change);
-        root = mkdtempSync(join(realpathSync(tmpdir()), "ovis-model-"));
-        writeFiles(root, changed);
-      }
-      const compiled = await compile({ source, fileName: root ? join(root, model) : fullPath });
-      const compileMs = performance.now() - compileStart;
-      const notes = Array.isArray(compiled.notes) ? compiled.notes.map(String) : [];
-      const exportCounts = compiled.exportCounts ?? null;
-      const skipped =
-        notes.length > 0 ||
-        (exportCounts !== null &&
-          typeof exportCounts.called === "number" &&
-          typeof exportCounts.functions === "number" &&
-          exportCounts.called < exportCounts.functions);
-
-      if (skipped) {
-        process.stdout.write(
-          `${JSON.stringify({
-            file,
-            status: "skipped-exports",
-            distinctStates: null,
-            generatedStates: null,
-            depth: null,
-            compileMs,
-            checkMs: 0,
-            notes,
-            exportCounts,
-            violation: null,
-            failure: "One or more exported functions were skipped by tla-ts.",
-          })}\n`,
-        );
-        continue;
-      }
-
-      const checkStart = performance.now();
-      const result = await check({
-        ...compiled,
-        workers,
-        onPrint: () => {},
-      });
-      const checkMs = performance.now() - checkStart;
-
-      process.stdout.write(
-        `${JSON.stringify({
-          file,
-          status: result.status,
-          distinctStates: result.distinctStates ?? null,
-          generatedStates: result.generatedStates ?? null,
-          depth: result.depth ?? null,
-          compileMs,
-          checkMs,
-          notes,
-          exportCounts,
-          violation: result.violation
-            ? {
-                name: result.violation.name ?? null,
-                loopStart: result.violation.loopStart ?? null,
-                trace: formatTrace(result.violation, formatValue),
-              }
-            : null,
-          failure: result.failure ? String(result.failure.message ?? result.failure) : null,
-        })}\n`,
-      );
-    } catch (error) {
-      const compileMs = performance.now() - compileStart;
-      process.stdout.write(
-        `${JSON.stringify({
-          file,
-          status: "compile-error",
-          distinctStates: null,
-          generatedStates: null,
-          depth: null,
-          compileMs,
-          checkMs: 0,
-          notes: [],
-          exportCounts: null,
-          violation: null,
-          failure: error instanceof Error ? error.message : String(error),
-        })}\n`,
-      );
-    } finally {
-      if (root) rmSync(root, { recursive: true, force: true });
+async function checkRun({ file, mutant }, { compile, check, formatValue }, { workers, full }) {
+  const fullPath = resolve(file);
+  const compileStart = performance.now();
+  let root;
+  try {
+    const source = readFileSync(fullPath, "utf8");
+    const change = mutant ?? (full && source.includes('"./bounds.ts"') ? LARGER_BOUNDS : undefined);
+    if (change) {
+      const changed = changedFiles(file, change);
+      root = mkdtempSync(join(realpathSync(tmpdir()), "ovis-model-"));
+      writeFiles(root, changed);
     }
+    const compiled = await compile({ source, fileName: root ? join(root, file) : fullPath });
+    const compileMs = performance.now() - compileStart;
+    const notes = Array.isArray(compiled.notes) ? compiled.notes.map(String) : [];
+    const exportCounts = compiled.exportCounts ?? null;
+    const skipped =
+      notes.length > 0 ||
+      (exportCounts !== null &&
+        typeof exportCounts.called === "number" &&
+        typeof exportCounts.functions === "number" &&
+        exportCounts.called < exportCounts.functions);
+    if (skipped) {
+      return { ...NOTHING, status: "skipped-exports", compileMs, notes, exportCounts, failure: "One or more exported functions were skipped by tla-ts." };
+    }
+
+    const checkStart = performance.now();
+    const result = await check({
+      ...compiled,
+      workers,
+      onPrint: () => {},
+    });
+    return {
+      status: result.status,
+      distinctStates: result.distinctStates ?? null,
+      generatedStates: result.generatedStates ?? null,
+      depth: result.depth ?? null,
+      compileMs,
+      checkMs: performance.now() - checkStart,
+      notes,
+      exportCounts,
+      violation: result.violation
+        ? {
+            name: result.violation.name ?? null,
+            loopStart: result.violation.loopStart ?? null,
+            // a mutant is judged by the rule's name alone, and its trace can be many megabytes
+            trace: mutant ? [] : formatTrace(result.violation, formatValue),
+          }
+        : null,
+      failure: result.failure ? String(result.failure.message ?? result.failure) : null,
+    };
+  } catch (error) {
+    return { ...NOTHING, status: "compile-error", compileMs: performance.now() - compileStart, failure: error instanceof Error ? error.message : String(error) };
+  } finally {
+    if (root) rmSync(root, { recursive: true, force: true });
+  }
+}
+
+async function main() {
+  const { tlaIndex, ...options } = parseArgs(process.argv.slice(2));
+  const tla = await import(pathToFileURL(resolve(tlaIndex)).href);
+  for await (const line of createInterface({ input: process.stdin })) {
+    const run = JSON.parse(line);
+    const result = await checkRun(run, tla, options);
+    process.stdout.write(`${JSON.stringify({ name: run.name, ...result, heapUsed: process.memoryUsage().heapUsed })}\n`);
   }
 }
 

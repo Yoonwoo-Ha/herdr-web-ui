@@ -1,0 +1,36 @@
+{
+  "target": "apps/host/services/machines/leftover-bridges.ts",
+  "slow": true,
+  "mutants": [
+    {
+      "name": "asked-again-is-forgotten",
+      "before": "this.round.again = true; return;",
+      "after": "return;",
+      "breaks": "aGoneOneIsLetGo"
+    },
+    {
+      "name": "ended-connection-is-believed",
+      "before": "      if (!current()) break;\n",
+      "after": "",
+      "breaks": "aRunningOneIsNamed"
+    },
+    {
+      "name": "answer-goes-by-the-pid",
+      "before": "const at = asked.indexOf(bridge);",
+      "after": "const at = asked.findIndex(({ pid }) => pid === bridge.pid);",
+      "breaks": "aRunningOneIsNamed"
+    },
+    {
+      "name": "no-answer-lets-go",
+      "before": ".catch(() => \"runs\" as const)",
+      "after": ".catch(() => \"gone\" as const)",
+      "breaks": "aRunningOneIsNamed"
+    },
+    {
+      "name": "one-started-again-is-dropped",
+      "before": "if (typeof now === \"object\" && ",
+      "after": "if (false && typeof now === \"object\" && ",
+      "breaks": "aRunningOneIsNamed"
+    }
+  ]
+}

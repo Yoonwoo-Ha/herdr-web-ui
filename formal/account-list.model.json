@@ -1,0 +1,72 @@
+{
+  "target": "apps/web/src/lib/account/accountList.ts",
+  "slow": true,
+  "mutants": [
+    {
+      "name": "an-answer-for-an-earlier-sign-in-is-shown",
+      "before": "    else if (!this.host.same(still, out.session)) this.start(still);\n",
+      "after": "",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "a-read-under-way-answers-a-later-call",
+      "before": "serves: this.calls,",
+      "after": "serves: this.calls + 1,",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "a-failed-read-forgets-the-list",
+      "before": "let value = this.shown?.value;",
+      "after": "let value: T | undefined;",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "another-accounts-list-stays",
+      "before": "this.shown.session?.account !== session.account",
+      "after": "this.shown.session === undefined",
+      "breaks": "anotherAccountsListIsGone"
+    },
+    {
+      "name": "a-read-that-lost-its-place-lands",
+      "before": "    if (this.out !== out) return;\n",
+      "after": "",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "two-reads-at-a-time",
+      "before": "(!under.slow || under.serves >= call)",
+      "after": "under.serves >= call",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "an-unreadable-sign-in-takes-the-answer",
+      "before": "landed = this.kept(unread);",
+      "after": "void unread;",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "a-change-of-sign-in-goes-unheard",
+      "before": "    else if (of === undefined || !this.host.same(of, session)) this.start(session);\n",
+      "after": "",
+      "breaks": "anotherAccountsListIsGone"
+    },
+    {
+      "name": "a-sign-out-goes-unheard",
+      "before": "    if (session === undefined) this.signedOut();\n    else if (of",
+      "after": "    if (session === undefined) return;\n    else if (of",
+      "breaks": "anotherAccountsListIsGone"
+    },
+    {
+      "name": "an-overtaken-change-of-sign-in-counts",
+      "before": "    if (change !== this.changes) return;\n",
+      "after": "",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "a-call-that-a-change-overtook-counts",
+      "before": "      if (changes !== this.changes) continue;\n",
+      "after": "",
+      "breaks": "nothingWrongWasSeen"
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "target": "packages/hc/connection.ts",
+  "slow": true,
+  "mutants": [
+    {
+      "name": "a-short-call-ends-the-line-before-hello",
+      "before": "waitingHello && line.pending.size === 1",
+      "after": "waitingHello",
+      "breaks": "aCallThatRunsOutEndsOnlyItself"
+    },
+    {
+      "name": "frames-before-the-reply-are-dropped",
+      "before": "for (const frame of early) this.onFrame(line, frame);",
+      "after": "",
+      "breaks": "everyStreamIsHeardInOrderAndEndsOnce"
+    },
+    {
+      "name": "an-ended-line-leaves-its-calls-waiting",
+      "before": "call.reject(new HcError(kind, message));",
+      "after": "",
+      "breaks": "atRestEveryAskIsSettled"
+    },
+    {
+      "name": "a-late-attach-keeps-its-viewer",
+      "before": "line.transport.write(encodeFrame(channel, FRAME_CLOSE, new Uint8Array(0)));",
+      "after": "",
+      "breaks": "atRestBothSidesHoldTheSameStreams"
+    },
+    {
+      "name": "a-second-close-is-kept",
+      "before": "![...line.pending.values()].some((call) => call.channel)",
+      "after": "false",
+      "breaks": "atRestNothingIsKeptForAStreamThatEnded"
+    }
+  ]
+}

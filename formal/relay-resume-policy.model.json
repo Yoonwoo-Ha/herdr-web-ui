@@ -1,0 +1,11 @@
+{
+  "target": "packages/mux/relay-resume-policy.ts",
+  "mutants": [
+    {
+      "name": "goes-on-after-direct-recovery",
+      "before": "  if (last?.kind === \"direct\") return hello;\n",
+      "after": "",
+      "breaks": "policySafetyHolds"
+    }
+  ]
+}

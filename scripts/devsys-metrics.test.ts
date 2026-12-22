@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import {
-  apiRange, attempts, browserMatrixStats, Budget, classifyRunner, dayShards, dequeueReasons, failuresByJob, fastChecksByRunner, gap, greenToMerged, inWindow, jobDurations,
+  apiRange, attempts, browserMatrixStats, Budget, classifyRunner, dayShards, dequeueReasons, failuresByJob, fastChecksByRunner, FULL_MODELS_WORKFLOW, fullModelsLine, gap, greenToMerged, inWindow, jobDurations,
   mergeStats, options, percentile, renderMarkdown, runDurationStats, sampleEvenly, searchNodes, stableStringify, waitStats, windowOf,
   type Job, type PullRequest, type Report, type Run, type Window,
 } from "./devsys-metrics.ts";
@@ -353,13 +355,24 @@ describe("markdown", () => {
   });
   test("includes browser matrix timings, escapes job names and lists failures most first", () => {
     const md = renderMarkdown({ ...report, throughput: null, ci: {
+      full_models: { created_at: "2026-12-07T03:17:00Z", conclusion: "failure", html_url: "https://example.test/9" },
       merge_queue_run: empty, pull_request_run: empty, jobs: { "a|b": { n: 1, p50_min: 1, p90_min: 1 } }, waits: waitStats([]),
       browser_other: browserMatrixStats([{ run: run({}), items: [shard("1/2", HOSTED), shard("2/2")], total: 2 }]),
       failures: { Lint: 1, "Fast checks": 3 }, fast_checks: fastChecksByRunner([]), runs_in_window: 0, sampled_runs: 0, truncated: false, jobs_read: 0, incomplete: [],
     } });
+    expect(md).toContain("## CI\n\n**The formal models at their larger bounds (formal-full.yml) are red: failure, 2026-12-07T03:17:00Z, https://example.test/9.");
     expect(md).toContain("| merge_group | 2 | 1 | 1 | 20 / 20 | 11 / 11 | 1 / 1 |");
     expect(md).toContain("| a\\|b | 1 | 1 | 1 |");
     expect(md.indexOf("| Fast checks | 3 |")).toBeLessThan(md.indexOf("| Lint | 1 |"));
     expect(md.indexOf("| Lint | 1 |")).toBeGreaterThan(-1);
+  });
+  test("names the formal models' last full search, in bold unless it passed in the window", () => {
+    expect(existsSync(join(import.meta.dir, "../.github/workflows", FULL_MODELS_WORKFLOW))).toBe(true);
+    const since = "2026-12-07T06:17:00Z";
+    const ended = (created_at: string, conclusion: string | null): string => fullModelsLine({ created_at, conclusion, html_url: "https://example.test/9" }, since);
+    expect(ended("2026-12-13T03:17:00Z", "success")).toBe("The formal models at their larger bounds (formal-full.yml) passed: 2026-12-13T03:17:00Z, https://example.test/9.");
+    for (const conclusion of ["failure", "timed_out", "cancelled", null]) expect(ended("2026-12-13T03:17:00Z", conclusion)).toStartWith("**The formal models at their larger bounds (formal-full.yml) are red: ");
+    expect(ended("2026-12-06T03:17:00Z", "success")).toStartWith("**The formal models at their larger bounds (formal-full.yml) have not run since 2026-12-06T03:17:00Z");
+    expect(fullModelsLine(null, since)).toStartWith("**The formal models at their larger bounds (formal-full.yml) have never finished");
   });
 });

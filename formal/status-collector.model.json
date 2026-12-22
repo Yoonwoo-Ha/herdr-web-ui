@@ -1,0 +1,36 @@
+{
+  "target": "apps/host/herdr-host/collector.ts",
+  "slow": true,
+  "mutants": [
+    {
+      "name": "a-moved-pane-is-still-told-under-its-old-id",
+      "before": "if (retired.has(parsed.paneId)) return;",
+      "after": "",
+      "breaks": "nothingWrongWasTold"
+    },
+    {
+      "name": "only-the-first-structure-change-is-followed",
+      "before": "cancelStructure = null;\n      handlers.onStructureChange();",
+      "after": "handlers.onStructureChange();",
+      "breaks": "atRestEveryPaneIsHeard"
+    },
+    {
+      "name": "a-focus-drops-the-finish-in-a-gap",
+      "before": "replayFor = statusGeneration;\n        reconcilePending = true;",
+      "after": "",
+      "breaks": "atRestTheStatusWasTold"
+    },
+    {
+      "name": "a-focus-hides-the-work-begun-after-it",
+      "before": "if (!passing) focusedAt.set(paneId, ++statusEvents);",
+      "after": "if (!passing) {\n          focusedAt.set(paneId, ++statusEvents);\n          if (!isAgentBusy(heard.get(paneId)?.status)) heard.delete(paneId);\n        }",
+      "breaks": "atRestTheStatusWasTold"
+    },
+    {
+      "name": "a-finish-is-replayed-without-the-work-before-it",
+      "before": "{ before: before.status, agent: before.agent, askedAt",
+      "after": "{ before: pane.agent_status, agent: before.agent, askedAt",
+      "breaks": "atRestEveryFinishWasDone"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "target": "apps/host/terminal/output-window.ts",
+  "mutants": [
+    {
+      "name": "only-viewer-gets-the-short-pause",
+      "before": "alone ? OUTPUT_PAUSE_ALONE_MAX_MS : OUTPUT_PAUSE_MAX_MS",
+      "after": "OUTPUT_PAUSE_MAX_MS",
+      "breaks": "honorsPauseAndStallDeadlines"
+    }
+  ]
+}

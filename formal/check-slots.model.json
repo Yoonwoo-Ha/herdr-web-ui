@@ -1,0 +1,11 @@
+{
+  "target": "scripts/check/slot-ports.ts",
+  "mutants": [
+    {
+      "name": "late-slots-overlap-the-tickets",
+      "before": "base + FIRST_SLOTS + 2 + QUEUE_TICKETS + (index - FIRST_SLOTS)",
+      "after": "base + FIRST_SLOTS + QUEUE_TICKETS + (index - FIRST_SLOTS)",
+      "breaks": "portLayoutDisjointAndBounded"
+    }
+  ]
+}

@@ -4,8 +4,8 @@
  *   bun scripts/devsys-metrics.ts [--daily | --weekly] [--days N] [--repo owner/name] [--max-runs 300] [--max-calls 800] [--issue <title>]
  * --daily is the throughput section over one day: merges per hour and the busiest hour, opened vs merged pull requests,
  * the time from the merge queue run's success to the merge, and dequeues by reason. --weekly is the CI section over
- * seven days: merge queue and pull request run times, browser matrices, per-job p50/p90, queue waits, failures by job and
- * Fast checks on self-hosted vs hosted runners. With neither, both sections over seven days; --days (at most MAX_DAYS)
+ * seven days: how the last full search of the formal models ended, merge queue and pull request run times, browser
+ * matrices, per-job p50/p90, queue waits, failures by job and Fast checks on self-hosted vs hosted runners. With neither, both sections over seven days; --days (at most MAX_DAYS)
  * overrides the window, a half-open [since, until) aligned to the second.
  * It only reads: REST GETs and GraphQL queries through `gh api`, one page per call, and stops with an error once
  * --max-calls calls are spent. A read the server caps (a search past 1000 results, a day of runs past 1000, more than 100
@@ -362,7 +362,13 @@ export interface Throughput {
   readonly incomplete: readonly string[];
 }
 
+/** The weekly search of the formal models at their larger bounds: no pull request waits for it, so this report names it. */
+export const FULL_MODELS_WORKFLOW = "formal-full.yml";
+export type FullModelsRun = Pick<Run, "created_at" | "conclusion"> & { readonly html_url: string };
+
 export interface CiSection {
+  /** its last finished run on main */
+  readonly full_models: FullModelsRun | null;
   readonly merge_queue_run: Stats;
   readonly pull_request_run: Stats;
   readonly browser_other: ReturnType<typeof browserMatrixStats>;
@@ -397,6 +403,16 @@ const listed = (counts: Record<string, number>): string =>
 const incompleteLines = (incomplete: readonly string[]): string[] =>
   incomplete.length === 0 ? [] : ["**Incomplete: a capped read, so the numbers it feeds undercount.**", "", ...incomplete.map((entry) => `- ${entry}`), ""];
 
+/** Plain only for a pass inside the window: a failure, and a search that stopped running, stand out. */
+export function fullModelsLine(run: FullModelsRun | null, since: string): string {
+  const what = `The formal models at their larger bounds (${FULL_MODELS_WORKFLOW})`;
+  if (run === null) return `**${what} have never finished a run on main.**`;
+  const last = `${run.created_at}, ${run.html_url}`;
+  if (run.conclusion !== "success") return `**${what} are red: ${fmt(run.conclusion)}, ${last}. Main has an order of events that breaks a rule, or the search no longer fits its time.**`;
+  if (Date.parse(run.created_at) < Date.parse(since)) return `**${what} have not run since ${last}, which passed.**`;
+  return `${what} passed: ${last}.`;
+}
+
 export function renderMarkdown(r: Report): string {
   const days = `${r.window.days} ${r.window.days === 1 ? "day" : "days"}`;
   const lines = [`Window: ${r.window.since} (inclusive) to ${r.window.until} (exclusive), ${days}. API calls: ${r.api_calls} of ${r.api_budget}. Written by \`bun scripts/devsys-metrics.ts\`.`, ""];
@@ -417,6 +433,7 @@ export function renderMarkdown(r: Report): string {
     const c = r.ci;
     lines.push(
       "## CI", "",
+      fullModelsLine(c.full_models, r.window.since), "",
       ...incompleteLines(c.incomplete),
       `Jobs (latest attempt) of ${c.sampled_runs} of ${c.runs_in_window} completed merge_group and pull_request runs of ci.yml${c.truncated ? ", spread evenly over the window" : ""}: ${c.jobs_read} jobs.`, "",
       "| Measure | Value |", "| --- | --- |",
@@ -587,6 +604,8 @@ async function ciSection(get: Get, repo: string, w: Window, maxRuns: number): Pr
   const prRuns = await fetchRuns(get, repo, "pull_request", w);
   const completed = [...queue.runs, ...prRuns.runs].filter((r) => r.status === "completed").sort((a, b) => a.created_at.localeCompare(b.created_at));
   const { sample, truncated } = sampleEvenly(completed, maxRuns);
+  const full = await get<{ workflow_runs: FullModelsRun[] }>([`repos/${repo}/actions/workflows/${FULL_MODELS_WORKFLOW}/runs?branch=main&status=completed&per_page=1`]);
+  const lastFull = full.workflow_runs[0];
   const reads = await pooled(sample, async (run) => ({
     run,
     ...await restPages(get, `repos/${repo}/actions/runs/${run.id}/jobs?filter=latest`,
@@ -595,6 +614,7 @@ async function ciSection(get: Get, repo: string, w: Window, maxRuns: number): Pr
   const jobs = reads.flatMap((read) => read.items);
   const shortRuns = reads.filter((read) => read.items.length < read.total).length;
   return {
+    full_models: lastFull ? { created_at: lastFull.created_at, conclusion: lastFull.conclusion, html_url: lastFull.html_url } : null,
     merge_queue_run: runDurationStats(queue.runs, "merge_group"),
     pull_request_run: runDurationStats(prRuns.runs, "pull_request"),
     browser_other: browserMatrixStats(reads),

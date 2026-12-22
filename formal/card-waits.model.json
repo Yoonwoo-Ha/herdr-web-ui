@@ -1,0 +1,29 @@
+{
+  "target": "apps/host/panes/card-waits.ts",
+  "mutants": [
+    {
+      "name": "an-older-answer-told-late-forgets-the-newer",
+      "before": "[...this.answeredAskings.get(paneId) ?? []].slice(1 - ANSWERS_KEPT)",
+      "after": "this.reading.has(paneId) ? this.answeredAskings.get(paneId) : undefined",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "the-same-words-keep-the-wait",
+      "before": "wait.id === read.id && wait.asking === undefined",
+      "after": "wait.id === read.id",
+      "breaks": "anAnsweredCardKeepsNoOtherWait"
+    },
+    {
+      "name": "an-answer-beside-another-wait-is-lost",
+      "before": "    else this.remember(paneId, asking, lifetime);\n",
+      "after": "    else if (wait === undefined) this.remember(paneId, asking, lifetime);\n",
+      "breaks": "anAnsweredCardKeepsNoOtherWait"
+    },
+    {
+      "name": "read-before-the-answer-ends-the-wait",
+      "before": "(answeredAt !== undefined && readStarted > answeredAt)",
+      "after": "answeredAt !== undefined",
+      "breaks": "nothingWrongWasSeen"
+    }
+  ]
+}

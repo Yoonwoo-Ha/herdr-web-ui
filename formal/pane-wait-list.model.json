@@ -1,0 +1,35 @@
+{
+  "target": "apps/web/src/lib/paneWaitList.ts",
+  "mutants": [
+    {
+      "name": "attach-releases-a-proof-list",
+      "before": "if (this.waiting === null || this.waiting.proof !== undefined) return;",
+      "after": "if (this.waiting === null) return;",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "a-late-attach-still-sends",
+      "before": "this.host.now() - waiting.since > RESUME_INPUT_WAIT_MS",
+      "after": "false",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "a-given-up-attempt-still-sends",
+      "before": "    if (notice.state === \"given-up\") { this.fail(); return; }\n",
+      "after": "",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "held-keys-turn-around",
+      "before": "for (const typed of waiting.items) this.host.retain(",
+      "after": "for (const typed of [...waiting.items].reverse()) this.host.retain(",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "a-held-key-loses-its-pane",
+      "before": "        this.host.retain(waiting.pane, typed, secret);\n      },",
+      "after": "        this.host.retain(\"\", typed, secret);\n      },",
+      "breaks": "nothingWrongWasSeen"
+    }
+  ]
+}

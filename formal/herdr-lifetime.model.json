@@ -1,0 +1,11 @@
+{
+  "target": "apps/host/herdr-host/herdr-lifetime.ts",
+  "mutants": [
+    {
+      "name": "batch-reads-the-daemon-again",
+      "before": "      this.batch = sample.identity;\n",
+      "after": "",
+      "breaks": "noLifetimeViolation"
+    }
+  ]
+}

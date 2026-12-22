@@ -1,0 +1,31 @@
+name: Formal models (full)
+# Every TLA+ spec and TypeScript model at its larger bounds (`verify:tla --full`), once a week and by hand. Pull requests
+# and the merge queue run the smaller ones (`check fast`). Never required, and nothing here reruns itself or opens an
+# issue. A red run means main has an order of events that breaks a rule, or the search no longer fits its time: the next
+# day's "Weekly CI report" (metrics.yml) opens with it, and with a search that has stopped running.
+on:
+  schedule:
+    - cron: '17 3 * * 0'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: formal-full-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  full:
+    name: Formal models at their larger bounds
+    # a fork's copy of this file has the schedule too (1374928133 is this repository's id)
+    if: github.event_name != 'schedule' || github.repository_id == '1374928133'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci
+        with:
+          node: 'true'
+          cache: none
+      - run: bun install --frozen-lockfile
+      - run: bun run verify:tla --full

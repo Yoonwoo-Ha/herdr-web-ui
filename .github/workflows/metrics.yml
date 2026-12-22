@@ -1,8 +1,9 @@
 name: Development metrics
 # Once a day, the merge queue's throughput over the last day (merges per hour, opened vs merged pull requests, the
 # time from a green queue run to the merge, dequeues by reason) in the open issue "Daily throughput"; on Mondays and
-# on a manual run, also the week's CI report (run times, per-job p50/p90, queue waits, failures by job) in
-# "Weekly CI report": scripts/devsys-metrics.ts, which reads runs, jobs and pull requests and writes those two issues only.
+# on a manual run, also the week's CI report (how Sunday's formal-full.yml ended, run times, per-job p50/p90, queue
+# waits, failures by job) in "Weekly CI report": scripts/devsys-metrics.ts, which reads runs, jobs and pull requests and
+# writes those two issues only.
 # `bun scripts/devsys-metrics.ts --daily` or `--weekly` prints the same report locally.
 on:
   schedule:

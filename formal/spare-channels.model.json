@@ -1,0 +1,54 @@
+{
+  "target": "apps/host/services/machines/spare-channels.ts",
+  "slow": true,
+  "mutants": [
+    {
+      "name": "age-is-left-to-the-timer",
+      "before": "if (now - spare.since >= SPARE_MS) this.letGo(spare);",
+      "after": "if (now < spare.since) this.letGo(spare);",
+      "breaks": "noRequestMeetsAQuietClose"
+    },
+    {
+      "name": "a-spare-spoken-on-is-kept",
+      "before": "if (spare.taker) spare.taker.onMessage(data); else this.letGo(spare);",
+      "after": "spare.taker?.onMessage(data);",
+      "breaks": "aChannelCarriesOneRequest"
+    },
+    {
+      "name": "a-taken-spare-stays",
+      "before": "      this.remove(ready);\n",
+      "after": "",
+      "breaks": "aRequestKeepsItsChannel"
+    },
+    {
+      "name": "one-more-is-opened",
+      "before": "this.spares.length < SPARES",
+      "after": "this.spares.length <= SPARES",
+      "breaks": "neverMoreThanTheSpares"
+    },
+    {
+      "name": "one-that-opened-late-is-forgotten",
+      "before": "{ channel.close(); return; }",
+      "after": "return;",
+      "breaks": "neverMoreThanTheSpares"
+    },
+    {
+      "name": "removal-leaves-one-still-opening",
+      "before": "    for (const spare of [...this.spares]) this.letGo(spare);\n",
+      "after": "    for (const spare of [...this.spares]) if (spare.channel) this.letGo(spare);\n",
+      "breaks": "nothingStaysOpenAfterRemoval"
+    },
+    {
+      "name": "opened-again-after-removal",
+      "before": "!this.stopped && ",
+      "after": "",
+      "breaks": "nothingStaysOpenAfterRemoval"
+    },
+    {
+      "name": "the-end-is-not-passed-on",
+      "before": "if (spare.taker) spare.taker.onClose(); else this.letGo(spare);",
+      "after": "this.letGo(spare);",
+      "breaks": "aRequestKeepsItsChannel"
+    }
+  ]
+}

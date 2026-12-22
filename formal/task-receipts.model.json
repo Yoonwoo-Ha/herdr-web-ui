@@ -1,0 +1,35 @@
+{
+  "target": "apps/host/core/task-receipts.ts",
+  "mutants": [
+    {
+      "name": "a-row-on-its-way-is-taken-for-a-waiting-one",
+      "before": "      entry.flying = inFlight;\n",
+      "after": "",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "an-uncertain-row-is-taken-for-one-on-its-way",
+      "before": "entry.flying = inFlight;",
+      "after": "entry.flying = true;",
+      "breaks": "followsWhatStillRuns"
+    },
+    {
+      "name": "an-old-turn-ends-the-new-send",
+      "before": "if (this.entries.get(key) === entry) this.report(key, outcome);",
+      "after": "this.report(key, outcome);",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "a-left-page-ends-the-try",
+      "before": "if (state === \"uncertain\" && !entry.flying)",
+      "after": "if (state === \"uncertain\")",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "an-unsure-try-is-never-told",
+      "before": "    if (entry.unsure) this.report(key, \"outcome_unknown\");\n",
+      "after": "",
+      "breaks": "followsWhatStillRuns"
+    }
+  ]
+}

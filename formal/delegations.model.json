@@ -1,0 +1,11 @@
+{
+  "target": "apps/host/core/delegations.ts",
+  "mutants": [
+    {
+      "name": "loops-are-not-refused",
+      "before": "        workers.push(entry.fromTerminal);\n",
+      "after": "",
+      "breaks": "noCycleAndConsistent"
+    }
+  ]
+}
