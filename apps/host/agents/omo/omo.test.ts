@@ -74,6 +74,10 @@ it("does not take an omo path given to another program for omo", () => {
   }
   for (const program of ["/home/u/.local/bin/claude", "omp"]) expect(isOmoProcess([program])).toBeFalse();
   expect(isOmoProcess(["node", "/home/u/omo-tools/watch.js"])).toBeFalse();
+  for (const script of ["/home/u/app/dist/cli.js", "/home/u/senpi/dist/bundle/cli.js", "/home/u/senpi/cli.js"]) {
+    expect(isOmoProcess(["bun", script])).toBeFalse();
+    expect(isOmoProcess(["bun", script, "--extension", `${OMO_AI}/plugin`])).toBeFalse();
+  }
   for (const path of [`/usr/bin:${executable}`, `/home/u/.local/bin:${OMO_AI}/node_modules/.bin:/usr/bin`]) {
     expect(isOmoProcess(["printf", "%s\\n", path])).toBeFalse();
   }

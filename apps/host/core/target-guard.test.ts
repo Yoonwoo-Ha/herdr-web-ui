@@ -244,7 +244,8 @@ describe("Unified target guard: arrival capture & transport-boundary enforcement
     }));
 
     const writes: string[] = [];
-    spyOn(herdr, "agentPrompt").mockImplementation(async (_target, text, _sock, guard, _hand, confirm) => {
+    const prompted = spyOn(herdr, "agentPrompt").mockResolvedValue(undefined);
+    spyOn(herdr, "paneSendText").mockImplementation(async (_pane, text, _socket, guard, confirm) => {
       // Holder switches from A to B during screen/attach window before write lands.
       liveSession = "session-B";
       if (confirm && !await confirm()) throw new herdr.HerdrError("cancelled", "withheld");
@@ -259,7 +260,9 @@ describe("Unified target guard: arrival capture & transport-boundary enforcement
     });
 
     await submit(1, "message for A only", { agent_only: true });
+    expect(liveSession).toBe("session-B");
     expect(writes).toEqual([]);
+    expect(prompted).not.toHaveBeenCalled();
     expect(result(1)).toMatchObject({ ok: false, code: "pending_target_changed" });
   });
 

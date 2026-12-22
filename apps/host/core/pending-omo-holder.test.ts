@@ -1,4 +1,4 @@
-import { afterEach, expect, it, mock, spyOn } from "bun:test";
+import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -50,7 +50,9 @@ function omoPane(holderPids: number[], foreground: Foreground[]) {
 
   const pane = { pane_id: "p", terminal_id: "p", workspace_id: "w", tab_id: "t", agent: "omo", agent_status: "working", cwd, focused: false, revision: 0 } as HerdrPane;
   const frames: ServerMessage[] = [];
-  const { owner, delivery, settled: settle } = attachedQueue(() => pane, (frame) => frames.push(frame));
+  const submitted: string[] = [];
+  const { owner, delivery, settled: settle } = attachedQueue(() => pane, (frame) => frames.push(frame),
+    { submitText: async (_pane, text) => { submitted.push(text); } });
   const queue = async (text: string, agentOnly = false) => {
     await delivery.pendingFrames.submit(owner, { type: "submit", id: 1, pane_id: "p", text, payload: text, delivery: "queue", ...(agentOnly ? { agent_only: true } : {}) });
     await settle();
@@ -63,7 +65,13 @@ function omoPane(holderPids: number[], foreground: Foreground[]) {
     delivery.drainPending("p");
     await settle();
   };
-  return { state, writes, queue, drain };
+  const now = async (text: string) => {
+    pane.agent_status = "idle";
+    await delivery.pendingFrames.submit(owner, { type: "submit", id: 2, pane_id: "p", text, payload: text, delivery: "immediate", agent_only: true });
+    await settle();
+    return frames.find((frame) => frame.type === "submit-result");
+  };
+  return { state, writes, queue, drain, now, submitted };
 }
 
 it("delivers a queued follow-up to a custom OmO whose SDK child exits at the end of the turn", async () => {
@@ -117,4 +125,30 @@ it("holds back the Enter of an agent-only message when the OmO holding its sessi
   expect(fixture.writes).toEqual(["\u001b[200~> backup.txt\nkeep it\u001b[201~"]);
   expect(enter.mock.calls).toEqual([]);
   expect(item.message).toMatchObject({ state: "uncertain", error: { code: "pasted_not_sent" } });
+});
+
+// herdr 0.9.5 answers agent.prompt with "is no longer the pane foreground process" while that Claude Code runs beside the OmO
+describe("an agent-only message sent at once to an npm OmO with its Claude Code alive", () => {
+  const modules = "/home/u/lib/node_modules/omo-ai";
+  const npm: Foreground = { pid: PID + 1, name: "bun", argv: ["/home/u/.bun/bin/bun", `${modules}/node_modules/@code-yeongyu/senpi/dist/bundle/cli.js`, "--extension", `${modules}/plugin`] };
+  const claude: Foreground = { pid: PID + 2, name: "claude", argv: ["claude", "--output-format", "stream-json", "--input-format", "stream-json"] };
+
+  it("is typed by Ovis's own guarded paste, not herdr's prompt", async () => {
+    const fixture = omoPane([npm.pid], [npm, claude]);
+    expect(await fixture.now("HELLO")).toMatchObject({ ok: true });
+    expect(fixture.writes).toEqual(["\x1b[200~HELLO\x1b[201~"]);
+    expect(client.paneSendKeys).toHaveBeenCalledTimes(1);
+    expect(fixture.submitted).toEqual([]);
+  });
+
+  it.each<[string, number[], Foreground[]]>([
+    ["another program holds the session", [npm.pid], [{ pid: npm.pid, name: "bun", argv: ["bun", "/home/u/senpi/dist/cli.js"] }, claude]],
+    ["no process holds a session", [], [npm, claude]],
+    ["only the Claude Code is left", [npm.pid], [claude]],
+  ])("types nothing when %s", async (_what, holders, foreground) => {
+    const fixture = omoPane(holders, foreground);
+    expect(await fixture.now("HELLO")).toMatchObject({ ok: false });
+    expect(fixture.writes).toEqual([]);
+    expect(fixture.submitted).toEqual([]);
+  });
 });

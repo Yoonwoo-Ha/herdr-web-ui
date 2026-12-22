@@ -31,7 +31,7 @@ import { taskKey, TaskReceipts } from "./task-receipts.ts";
 import type { HarnessTask } from "../agents/common/command-driver.ts";
 import { AGENT_NOT_READY, type PendingContextRead, TARGET_CHANGED, targetChanged, type createPendingTextDispatch } from "./pending-dispatch.ts";
 import { isKnownShellForeground, isStandaloneCodexCommand, verifyAgyArrival, verifyCodexArrival, verifyOmoArrival, windowsShellIdle, type SubmittedTarget } from "./target-guard.ts";
-import { omoSwitchedFrom } from "./omo-target.ts";
+import { hasVerifiedOmoPin, omoRequiresLivePin, omoSwitchedFrom } from "./omo-target.ts";
 import type { MessageWriter, Asked, BrowserLease, FirstMessageOwner, Frame, PI_SESSION_UNKNOWN, PendingItem, PendingLease, PendingOwner, PiTypedReceipt, SubmitReply, createPendingDelivery } from "./pending.ts";
 
 /** What pendingFrames reads of the delivery that made it: the same values and functions, handed over once. */
@@ -526,6 +526,12 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
             const cold = await pinPiSession(submitted, current.identity, current.recognized, current.processes);
             if (waitsForOmp()) return queueForOmp();
             if (cold) throw withCheck(new HerdrError(cold.code, cold.message), "pi-session-unpinned");
+            // Ovis's own guarded paste and Enter, as for a queued message, even for one sent at once
+            const typeGuarded = async (): Promise<void> => {
+              const reply = await dispatchPendingText(client, message.pane_id, framed.text, arrived ?? pendingLease(client, message.pane_id),
+                current.identity, false, arrivedAt, undefined, false, message.id, agentOnly, false, { uncertain: afterWriteFailure, started });
+              if (!reply.ok) throw withCheck(new HerdrError(reply.code ?? TARGET_CHANGED.code, reply.message ?? TARGET_CHANGED.message), reply.check);
+            };
             const targetedAgy = current.identity.agent === "agy" && message.expected_target !== undefined;
             if (targetedAgy || current.identity.agent === "pi" || (current.identity.agent === "opencode" && message.resend_id !== undefined)) {
               current.identity.pendingTarget = message.expected_target ?? message.pending_target;
@@ -537,10 +543,14 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
                 throw targetChanged("expected-target-mismatch");
               }
               if (message.expected_target !== undefined) current.identity.requireProgram = true;
-              // Use the queued writer's independently guarded paste, Enter and receipt even for Send now.
-              const reply = await dispatchPendingText(client, message.pane_id, framed.text, arrived ?? pendingLease(client, message.pane_id),
-                current.identity, false, arrivedAt, undefined, false, message.id, agentOnly, false, { uncertain: afterWriteFailure, started });
-              if (!reply.ok) throw withCheck(new HerdrError(reply.code ?? TARGET_CHANGED.code, reply.message ?? TARGET_CHANGED.message), reply.check);
+              await typeGuarded();
+              return;
+            }
+            // herdr's agent.prompt says an OmO is no longer in front while the Claude Code it runs its turns with is alive
+            // beside it, and an agent-only message has no other way in (composer.ts)
+            if (agentOnly && omoRequiresLivePin(current.identity.agent) && hasVerifiedOmoPin(current.identity)
+              && message.expected_target === undefined && message.clear_draft === undefined && !message.send_anyway && message.withheld === undefined) {
+              await typeGuarded();
               return;
             }
           }
