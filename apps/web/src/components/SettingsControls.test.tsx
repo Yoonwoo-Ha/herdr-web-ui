@@ -308,6 +308,24 @@ describe("a row's sentence, as its hook keeps it (#3275)", () => {
     expect(row().shown).toBe("hover");
   });
 
+  it("takes Escape for a sentence the mouse moved to, and leaves it to Settings when the row came under a mouse that stayed still", async () => {
+    await draw();
+    await mouseEnters();
+    await pointer(target("a"), "pointermove", "mouse");
+    await restEnds();
+    drawn();
+    expect(await escape()).toBe(false);
+    expect(row().shown).toBeNull();
+
+    await pointer(target("a"), "pointerout", "mouse");
+    await mouseEnters();
+    await restEnds();
+    expect(row().shown).toBe("hover");
+    drawn();
+    expect(await escape()).toBe(true);
+    expect(row().shown).toBeNull();
+  });
+
   it("closes a sentence a tap opened on Escape, before Settings, and with a row the search hides", async () => {
     await draw();
     await tapName();

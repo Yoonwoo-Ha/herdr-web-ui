@@ -183,12 +183,19 @@ async function run(browser: Browser, origin: string, port: number, width: number
 
   await page.keyboard.press("ControlOrMeta+Shift+Comma");
   await page.locator(".settings-dialog").waitFor();
+  // the mouse rests on a row with a description, which opens by itself once the palette is gone from over it
+  const help = page.locator(".settings-help");
+  if (!phone) {
+    await page.locator(".settings-dialog .settings-row").filter({ has: page.locator(".settings-label", { hasText: /^Theme$/ }) }).locator(".settings-label").hover();
+    await help.waitFor();
+  }
   await page.keyboard.press("ControlOrMeta+Shift+K");
   await search.fill(`localhost:${port}`);
   await page.getByText("No matching panes or actions", { exact: true }).waitFor();
   assert.equal(await page.getByRole("option", { name: `Open localhost:${port}`, exact: true }).count(), 0, `${tag}: no page row over Settings`);
   await page.keyboard.press("Escape");
   await page.getByRole("dialog", { name: "Command palette" }).waitFor({ state: "detached" });
+  if (!phone) await help.waitFor();
   await page.keyboard.press("Escape");
   await page.locator(".settings-dialog").waitFor({ state: "detached" });
 

@@ -152,13 +152,15 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
 }
 
 /**
- * Whose Escape it is while a row's sentence is shown: the sentence's alone; the sentence's and the text field's it is
- * typed in; or not the sentence's at all, when an IME takes it to drop its composition, when nothing is drawn (its row
- * is outside the page's view), or when a dialog opened over Settings (Files, the palette) has the keyboard.
+ * Whose Escape it is while a row's sentence is shown: the sentence's alone; the sentence's and that of what is under it,
+ * a text field it is typed in, or Settings when the row came under a mouse that stayed still (Settings opened there, or
+ * the palette over it closed), so nobody asked for the sentence; or not the sentence's at all, when an IME takes it to
+ * drop its composition, when nothing is drawn (its row is outside the page's view), or when a dialog opened over
+ * Settings (Files, the palette) has the keyboard.
  */
-function escapeFor(state: { composing: boolean; drawn: boolean; textField: boolean; otherModal: boolean }): "sentence" | "both" | "other" {
+function escapeFor(state: { composing: boolean; drawn: boolean; textField: boolean; still: boolean; otherModal: boolean }): "sentence" | "both" | "other" {
   if (state.composing || !state.drawn || state.otherModal) return "other";
-  return state.textField ? "both" : "sentence";
+  return state.textField || state.still ? "both" : "sentence";
 }
 
 function inPageView(row: Element | null): boolean {
@@ -181,7 +183,7 @@ export function useRowSentence(on: boolean): {
   drawn: RefObject<boolean>;
   opened: boolean;
   forget: () => void;
-  rowEvents: { onPointerEnter?: (event: ReactPointerEvent) => void; onPointerLeave?: () => void; onPointerDown?: (event: ReactPointerEvent) => void; onFocus?: (event: ReactFocusEvent) => void; onBlur?: (event: ReactFocusEvent) => void; onInput?: () => void; onClick?: (event: ReactMouseEvent) => void };
+  rowEvents: { onPointerEnter?: (event: ReactPointerEvent) => void; onPointerMove?: () => void; onPointerLeave?: () => void; onPointerDown?: (event: ReactPointerEvent) => void; onFocus?: (event: ReactFocusEvent) => void; onBlur?: (event: ReactFocusEvent) => void; onInput?: () => void; onClick?: (event: ReactMouseEvent) => void };
 } {
   const row = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState<"hover" | "focus" | null>(null);
@@ -189,6 +191,7 @@ export function useRowSentence(on: boolean): {
   const rest = useRef<number | undefined>(undefined);
   const dismissed = useRef(false);
   const finger = useRef(false);
+  const still = useRef(false);
   const drawn = useRef(false);
   useEffect(() => () => { if (rest.current !== undefined) window.clearTimeout(rest.current); }, []);
   useEffect(() => {
@@ -209,7 +212,7 @@ export function useRowSentence(on: boolean): {
       if (event.key !== "Escape") return;
       const otherModal = focusInOtherModal(row.current?.closest<HTMLElement>("[aria-modal='true']") ?? null);
       // key code 229: the Escape WebKit can still send for a composition after compositionend
-      const whose = escapeFor({ composing: event.isComposing || event.keyCode === 229, drawn: opened ? inPageView(row.current) : drawn.current, textField: inTextField(), otherModal });
+      const whose = escapeFor({ composing: event.isComposing || event.keyCode === 229, drawn: opened ? inPageView(row.current) : drawn.current, textField: inTextField(), still: shown === "hover" && still.current, otherModal });
       if (whose === "other") {
         if (otherModal) setShown(null);
         return;
@@ -224,7 +227,7 @@ export function useRowSentence(on: boolean): {
     };
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
-  }, [closable, opened]);
+  }, [closable, opened, shown]);
   const forget = (): void => {
     if (rest.current !== undefined) window.clearTimeout(rest.current);
     dismissed.current = false;
@@ -244,10 +247,13 @@ export function useRowSentence(on: boolean): {
         if (event.pointerType === "touch" || opened) return;
         window.clearTimeout(rest.current);
         dismissed.current = false;
+        // a mouse that moves onto the row sends its move right after this; a row that came under it sends none
+        still.current = true;
         if (shown !== null) return;
         const asked = sentencesOpened;
         rest.current = window.setTimeout(() => { if (sentencesOpened === asked) setShown("hover"); }, performance.now() - sentenceClosedAt < SENTENCE_FOLLOW_MS ? 0 : SENTENCE_REST_MS);
       },
+      onPointerMove: () => { still.current = false; },
       onPointerLeave: () => {
         window.clearTimeout(rest.current);
         dismissed.current = false;
