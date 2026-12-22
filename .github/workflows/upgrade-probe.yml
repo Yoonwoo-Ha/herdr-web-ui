@@ -8,8 +8,11 @@ on:
   pull_request:
     paths:
       - 'apps/host/services/updates/**'
-      - 'apps/host/herdr-core/runtime-file.ts'
+      - 'apps/host/herdr-core/runtime-*.ts'
+      - '!apps/host/herdr-core/runtime-*.test.ts'
       - 'apps/host/herdr-core/start-check.ts'
+      - 'apps/host/herdr/**'
+      - '!apps/host/herdr/**/*.test*.ts'
       - 'apps/host/launch-plan.ts'
       - 'apps/host/managed.ts'
       - 'apps/host/supervisor.ts'

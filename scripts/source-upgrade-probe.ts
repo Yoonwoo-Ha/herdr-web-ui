@@ -337,8 +337,10 @@ async function probe(bunVersion: string, plan: Plan): Promise<{ verdict: Verdict
     const running = await until("the candidate answers", 60, server, async () => { const now = await status(); return now?.current_revision === candidate.revision ? now : null; });
     const [health, build, page] = await Promise.all([get("/api/health?scope=bridge"), get("/build.json"), get("/")]);
     const built = build?.ok ? await build.json() as { revision?: unknown } : null;
-    if (health?.status !== 200 || built?.revision !== candidate.revision || page?.status !== 200 || !/<html/i.test(await page.text())) {
-      return { verdict: "FAILED", said: `installed, but /api/health answers ${health?.status}, /build.json names ${String(built?.revision)} and / answers ${page?.status}` };
+    // a server that cannot use the PC's herdr-core serves herdr and still answers
+    const runtime = core === null ? undefined : (await health?.json().catch(() => null) as { runtime?: unknown } | null | undefined)?.runtime;
+    if (health?.status !== 200 || (core !== null && runtime !== "herdr-core") || built?.revision !== candidate.revision || page?.status !== 200 || !/<html/i.test(await page.text())) {
+      return { verdict: "FAILED", said: `installed, but /api/health answers ${health?.status}${core === null ? "" : ` on ${String(runtime)}`}, /build.json names ${String(built?.revision)} and / answers ${page?.status}` };
     }
     return { verdict: "INSTALLED", said: `v${running.current_version} (${candidate.revision.slice(0, 12)}) after ${((Date.now() - since) / 1000).toFixed(0)} s, its server and page answer` };
   } catch (error) {

@@ -155,10 +155,13 @@ describe("a command the probe runs", () => {
   });
 });
 
+// The paths end one import away from what runs, with the files that decide which runtime the new version comes up on: a
+// walk over every import reaches most of the server, so nearly every pull request would run the probes. ci.yml tests that
+// rest on each of them, and release-validate.yml runs both probes before a release, whatever changed.
 describe("the pull requests that run the probes", () => {
+  const workflow = parseWorkflow(join(root, ".github/workflows/upgrade-probe.yml"));
   // imported, and yet nothing an update does depends on them
   const LEFT_OUT: Record<string, string> = {
-    "apps/host/herdr/client.ts": "where herdr's socket is: the probes run without herdr",
     "packages/protocol/protocol.ts": "the default port alone: the probes name one",
     "scripts/no-heavy-here.ts": "keeps the probe off a maintainer's own PC",
     "scripts/pc-row-convention.ts": "a check of the source that an update leaves out",
@@ -169,6 +172,16 @@ describe("the pull requests that run the probes", () => {
   it("are the ones that change a file which a probe, what the old updater runs of the new version, or its start imports", () => {
     const runs = ["scripts/source-upgrade-probe.ts", "scripts/upgrade-probe.ts", "scripts/server-install.ts", "scripts/typecheck.ts", "scripts/bun-floor.ts",
       "apps/host/managed.ts", "apps/host/launch-plan.ts", "apps/host/supervisor.ts"];
-    expect(outsidePaths(parseWorkflow(join(root, ".github/workflows/upgrade-probe.yml")), runs)).toEqual(Object.keys(LEFT_OUT));
+    expect(outsidePaths(workflow, runs)).toEqual(Object.keys(LEFT_OUT));
+  });
+
+  it("are also the ones that change what decides the runtime, down to the dial that asks whether herdr listens", () => {
+    const decide = ["apps/host/herdr-core/runtime-choice.ts", "apps/host/herdr-core/runtime-start.ts", "apps/host/herdr/runtime-select.ts"];
+    expect(outsidePaths(workflow, decide).filter((file) => /^apps\/host\/herdr(?:\/|-core\/runtime-)/.test(file))).toEqual([]);
+  });
+
+  it("are not the ones that change a test of those alone", () => {
+    const tests = ["apps/host/herdr/wire.test.ts", "apps/host/herdr/pending-input.test-helpers.ts", "apps/host/herdr-core/runtime-choice.test.ts"];
+    expect(outsidePaths(workflow, tests)).toEqual(expect.arrayContaining(tests));
   });
 });

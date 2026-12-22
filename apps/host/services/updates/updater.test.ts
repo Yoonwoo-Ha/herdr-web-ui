@@ -939,7 +939,8 @@ describe("managed source updates with real Git repositories and builds", () => {
     const record = join(stateDir, "refusal-record.json");
     const port = bridgePort();
     for (const folder of [old, next, personal, silent]) mkdirSync(folder);
-    writeFileSync(join(old, "bridge.ts"), `Bun.serve({ hostname: "127.0.0.1", port: ${port}, fetch: () => Response.json({ ok: true, web_ui: { boot_id: process.env.OVIS_BOOT_ID } }) });`);
+    writeFileSync(join(old, "bridge.ts"), `Bun.serve({ hostname: "127.0.0.1", port: ${port}, fetch: () => Response.json({ ok: true, web_ui: { boot_id: process.env.OVIS_BOOT_ID } }) });
+      process.on("disconnect", () => process.exit(0));`);
     const inUse = `Ovis cannot start: ${stateDir} is in use by the Ovis on 100.64.0.7:7421 (pid 4242).`;
     const refusing = (reason: string) => `
       import { refuseStart } from ${JSON.stringify(join(import.meta.dir, "../../platform/start-refusal.ts"))};
