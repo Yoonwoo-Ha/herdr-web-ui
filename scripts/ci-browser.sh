@@ -183,6 +183,7 @@ run_script scripts/repo-diff-part3-browser-qa.ts
 run_script scripts/repo-diff-part4-browser-qa.ts
 run_script scripts/repo-diff-review-demo-regression.ts
 run_script scripts/diff-find-demo-regression.ts
+run_script scripts/file-editor-colours-demo-regression.ts
 run_script scripts/keyboard-viewport-regression.ts
 run_script scripts/file-viewer-mobile-regression.ts
 run_script scripts/droplet-demo-regression.ts

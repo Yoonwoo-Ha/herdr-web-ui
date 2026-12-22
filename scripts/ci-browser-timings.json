@@ -102,6 +102,7 @@
   "scripts/setup-row-demo-regression.ts": 31,
   "scripts/sidebar-heads-part3-demo-regression.ts": 31,
   "scripts/settings-pages-part4-demo-regression.ts": 30,
+  "scripts/file-editor-colours-demo-regression.ts": 30,
   "scripts/file-viewer-mobile-regression.ts": 29,
   "scripts/sent-waiting-phone-demo-regression.ts": 29,
   "scripts/sidebar-machine-layout-part1-demo-regression.ts": 29,

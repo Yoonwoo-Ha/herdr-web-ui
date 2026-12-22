@@ -1,0 +1,41 @@
+/* The text box (TextFileEditor.tsx) and the colours over it: over, as a selection and the background an input method gives
+   the word it composes would cover text behind the box. The box has no background of its own (the field around it has):
+   with one, a browser scrolls it as a layer, and smooths the text over that layer less sharply. A character must stand
+   at one place in both, so neither takes what only one of them would inherit. */
+.file-editor-type {
+  font-style: normal;
+  font-weight: var(--fw-regular);
+  font-variant-ligatures: normal;
+  font-feature-settings: normal;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-align: start;
+  text-indent: 0;
+  text-transform: none;
+  text-rendering: auto;
+  tab-size: 8;
+}
+
+/* The fill and not `color`: the caret and an input method's underline keep the text's colour. A selection's text has a
+   colour of its own, which the fill does not take away. */
+.file-editor-text[data-coloured] { -webkit-text-fill-color: transparent; }
+.file-editor-text[data-coloured]::selection {
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+.file-editor-colours {
+  position: absolute;
+  overflow: hidden;
+  contain: strict;
+  color: var(--text);
+  pointer-events: none;
+  user-select: none;
+}
+
+/* The system's own colours are the ones asked for: the box shows its text itself. */
+@media (forced-colors: active) {
+  .file-editor-text[data-coloured] { -webkit-text-fill-color: FieldText; }
+  .file-editor-text[data-coloured]::selection { color: HighlightText; -webkit-text-fill-color: HighlightText; }
+  .file-editor-colours { display: none; }
+}

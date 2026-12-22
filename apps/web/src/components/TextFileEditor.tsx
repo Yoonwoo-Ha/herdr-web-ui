@@ -5,6 +5,11 @@ import { ApiError } from "@ovis/sdk/host";
 import { draftKey, draftOf, keepDraft } from "../lib/fileDrafts.ts";
 import { useT } from "../lib/i18n.ts";
 import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
+import { languageForPath } from "../lib/highlight.ts";
+import { EditorColours, useEditorColours } from "./EditorColours.tsx";
+
+// the text box and the colours drawn over it: whatever sets the size or the place of a character is here, for both
+const TYPE_CLS = "file-editor-type p-[var(--space-3)] font-mono text-[length:calc(var(--fs-xs)*var(--file-source-scale,1))] pointer-coarse:text-[length:max(var(--fs-input),calc(var(--fs-xs)*var(--file-source-scale,1)))] leading-[var(--lh-base)] whitespace-pre";
 
 type EditorState =
   | { kind: "opening" }
@@ -63,6 +68,7 @@ export function TextFileEditor({ path, paneId, name, docked = false, takesKeyboa
     keepDraft(key, changed ? { file, draft } : null);
   }, [key, file, draft, changed]);
   const text = useRef<HTMLTextAreaElement>(null);
+  const colours = useEditorColours(draft, file === null ? null : languageForPath(path));
   const opened = file !== null;
   useEffect(() => {
     const now = document.activeElement;
@@ -154,8 +160,11 @@ export function TextFileEditor({ path, paneId, name, docked = false, takesKeyboa
     ? "file-editor flex-auto self-stretch min-w-0 min-h-[min(60dvh,28rem)] flex flex-col gap-[var(--space-2)] px-[var(--space-3)]"
     : "file-editor flex-auto self-stretch min-w-0 min-h-[min(60dvh,28rem)] flex flex-col gap-[var(--space-2)]"}>
     {bar}
-    {file !== null && <textarea ref={text} className="file-editor-text flex-auto min-h-0 w-full m-0 p-[var(--space-3)] border border-border-hairline rounded-md bg-input text-text font-mono text-[length:calc(var(--fs-xs)*var(--file-source-scale,1))] pointer-coarse:text-[length:max(var(--fs-input),calc(var(--fs-xs)*var(--file-source-scale,1)))] leading-[var(--lh-base)] whitespace-pre resize-none" value={draft} onChange={(event) => setDraft(event.target.value)}
-      readOnly={state.kind === "saving" || state.kind === "confirming"} aria-label={t("Text of {name}", { name })}
-      spellCheck={false} autoCapitalize="off" autoCorrect="off" />}
+    {file !== null && <div className="file-editor-field relative flex-auto min-h-0 flex flex-col rounded-md bg-input">
+      <textarea ref={text} className={`file-editor-text ${TYPE_CLS} flex-auto min-h-0 w-full m-0 border border-border-hairline rounded-md bg-transparent text-text resize-none`} value={draft} onChange={(event) => setDraft(event.target.value)}
+        readOnly={state.kind === "saving" || state.kind === "confirming"} aria-label={t("Text of {name}", { name })} data-coloured={colours === null ? undefined : ""}
+        spellCheck={false} autoCapitalize="off" autoCorrect="off" />
+      {colours !== null && <EditorColours className={TYPE_CLS} text={draft} colours={colours} field={text} />}
+    </div>}
   </div>;
 }

@@ -70,9 +70,14 @@ export function highlightKnown(source: string, language: string): Highlighted | 
   return cached === undefined ? null : highlightedFrom(source, cached);
 }
 
+/** The runs alone, remembered nowhere: a text being edited is another one with every key. */
+export function highlightRunsOffThread(source: string, language: string): OffThreadJob<Runs> {
+  return (highlightsInMore(language) ? moreQueue : queue)({ source, language });
+}
+
 export function highlightOffThread(source: string, language: string): OffThreadJob<Lines> {
   const more = highlightsInMore(language);
-  const job = (more ? moreQueue : queue)({ source, language });
+  const job = highlightRunsOffThread(source, language);
   let dropped = false;
   return {
     cancel: () => {
