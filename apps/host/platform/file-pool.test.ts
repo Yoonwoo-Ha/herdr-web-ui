@@ -3,7 +3,7 @@ import { closeSync, constants as fsConstants, fstatSync, mkdirSync, mkdtempSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { commandScansSettled, scanPaneCommands, setCommandsWait, setUnclaimedLimits, type CommandsOperation } from "../panes/commands.ts";
+import { commandScansSettled, scanPaneCommands, setCommandsCacheTtl, setCommandsWait, setUnclaimedLimits, type CommandsOperation } from "../panes/commands.ts";
 import { FileBusyError, filePoolSize, fileTask, fileThreadsClosed, holdFilePool, setFilePoolOptions } from "./file-pool.ts";
 import { closeWindowsHandle } from "./held-open.ts";
 import type { FileTask } from "../services/files/file-tasks.ts";
@@ -279,6 +279,7 @@ describe("file threads", () => {
   it("counts a request's wait from when it began, and drops a scan still waiting for a thread once nobody waits for it (#2254)", async () => {
     setUp({ workers: 1, waiting: 1, deadlineMs: 30_000 });
     setCommandsWait(30_000);
+    setCommandsCacheTtl(0); // no stamp first: the scan waits for a thread at once
     try {
       const hold = gate();
       const busy = fileTask(held({ op: "info", path: file }, hold.buffer));
@@ -288,7 +289,7 @@ describe("file threads", () => {
       hold.release();
       expect(await busy).toMatchObject({ size: 5 });
       expect(await next).toMatchObject({ size: 5 });
-    } finally { setCommandsWait(); }
+    } finally { setCommandsWait(); setCommandsCacheTtl(); }
   });
 
   it("keeps a bounded number of unclaimed scan answers, the oldest dropped first (#2254)", async () => {
@@ -306,6 +307,7 @@ describe("file threads", () => {
       await expect(scan).rejects.toBeInstanceOf(FileBusyError);
       await commandScansSettled();
     };
+    setCommandsCacheTtl(0); // no stamp first: a thread has the scan before its request leaves
     try {
       setUnclaimedLimits({ entries: 2 });
       for (const folder of ["one", "two", "three"]) {

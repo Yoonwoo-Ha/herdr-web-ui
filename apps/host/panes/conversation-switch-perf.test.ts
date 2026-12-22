@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import * as fsp from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -9,7 +10,7 @@ import * as filePool from "../platform/file-pool.ts";
 import { claudeProjectDir } from "../agents/claude/claude-store.ts";
 import { paneConversation } from "./conversation.ts";
 import { ConversationMonitor } from "./conversation-monitor.ts";
-import { clearCommandsCache, scanPaneCommands, setCommandsCacheTtl } from "./commands.ts";
+import { clearCommandsCache, scanPaneCommands, setCommandsCacheTtl, setCommandsWait } from "./commands.ts";
 import { forgetPaneTranscriptState, forgetTranscriptState } from "./transcript-state.ts";
 
 const tempRoots: string[] = [];
@@ -326,6 +327,81 @@ describe("scanPaneCommands cache", () => {
       expect(taskSpy.mock.calls.length).toBe(callsBeforeBeta + 1);
     } finally {
       taskSpy.mockRestore();
+      if (prevHome === undefined) delete process.env["HOME"]; else process.env["HOME"] = prevHome;
+    }
+  });
+
+  it("keeps no list that misses a skill added right after the scan read its folder (#6861)", async () => {
+    const root = tempDir("ovis-cmd-stamp-");
+    const home = join(root, "home");
+    const project = join(root, "project");
+    const skill = (name: string) => {
+      mkdirSync(join(project, ".claude", "skills", name), { recursive: true });
+      writeFileSync(join(project, ".claude", "skills", name, "SKILL.md"), `---\nname: ${name}\ndescription: A skill\n---\n`);
+    };
+    skill("alpha");
+    const prevHome = process.env["HOME"];
+    process.env["HOME"] = home;
+    const scanTask = filePool.fileTask;
+    let scan: Promise<unknown> | undefined;
+    let scanned = false;
+    using _scan = spyOn(filePool, "fileTask").mockImplementation(((...args: Parameters<typeof scanTask>) => {
+      const read = scanTask(...args);
+      if (scan !== undefined) return read;
+      const added = read.then((commands) => { skill("beta"); scanned = true; return commands; });
+      scan = added;
+      return added;
+    }) as typeof scanTask);
+    // a disk slow to answer: a folder asked about while the scan reads answers only after it, as on a busy machine
+    const stat = fsp.stat;
+    let asking = 0;
+    let askedSince = 0;
+    using _stat = spyOn(fsp, "stat").mockImplementation((async (...args: Parameters<typeof stat>) => {
+      asking += 1;
+      if (scanned) askedSince += 1;
+      try { await Promise.resolve(); await scan; return await stat(...args); }
+      finally { asking -= 1; }
+    }) as typeof stat);
+    try {
+      expect((await scanPaneCommands("claude", project)).map((command) => command.name)).not.toContain("beta");
+      // the folders were stamped again after the first scan: it has decided whether its list is kept
+      const deadline = Date.now() + 5_000;
+      while ((askedSince === 0 || asking > 0) && Date.now() < deadline) await Bun.sleep(5);
+      expect([askedSince > 0, asking]).toEqual([true, 0]);
+      expect((await scanPaneCommands("claude", project)).map((command) => command.name)).toContain("beta");
+    } finally {
+      if (prevHome === undefined) delete process.env["HOME"]; else process.env["HOME"] = prevHome;
+    }
+  });
+
+  it("lists the commands though a folder's stat never answers, and keeps no list read without a stamp", async () => {
+    const root = tempDir("ovis-cmd-dead-");
+    const home = join(root, "home");
+    const project = join(root, "project");
+    const skill = (name: string) => {
+      mkdirSync(join(project, ".claude", "skills", name), { recursive: true });
+      writeFileSync(join(project, ".claude", "skills", name, "SKILL.md"), `---\nname: ${name}\ndescription: A skill\n---\n`);
+    };
+    skill("alpha");
+    const prevHome = process.env["HOME"];
+    process.env["HOME"] = home;
+    const taskSpy = spyOn(filePool, "fileTask");
+    const statSpy = spyOn(fsp, "stat").mockImplementation((() => new Promise(() => {})) as typeof fsp.stat);
+    const names = async () => (await scanPaneCommands("claude", project)).map((command) => command.name);
+    try {
+      // this request leaves while its folders are stamped, so it starts no scan when that wait ends, before the next one's
+      setCommandsWait(20, 60);
+      await expect(scanPaneCommands("claude", project)).rejects.toBeInstanceOf(filePool.FileBusyError);
+      setCommandsWait(undefined, 120);
+      expect(await names()).toContain("alpha");
+      expect(taskSpy.mock.calls.length).toBe(1);
+      statSpy.mockRestore();
+      skill("beta");
+      expect(await names()).toContain("beta");
+    } finally {
+      statSpy.mockRestore();
+      taskSpy.mockRestore();
+      setCommandsWait();
       if (prevHome === undefined) delete process.env["HOME"]; else process.env["HOME"] = prevHome;
     }
   });

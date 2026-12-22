@@ -28,13 +28,17 @@ export function cachedPaneCommands(pane: HerdrPane): { agent: string | null; com
 export const COMMANDS_WAIT_MS = 45_000;
 export const UNCLAIMED_SCAN_MS = 35_000;
 export const COMMANDS_CACHE_TTL_MS = 15_000;
+/** How long a scan waits for the stamp of its folders before it starts without one. */
+const COMMANDS_STAMP_WAIT_MS = 2_000;
 const COMMANDS_CACHE_MAX = 64;
 const COMMANDS_WATCH_MAX = 64;
 let waitMs = COMMANDS_WAIT_MS;
+let stampWaitMs = COMMANDS_STAMP_WAIT_MS;
 let cacheTtlMs = COMMANDS_CACHE_TTL_MS;
 
-export function setCommandsWait(ms = COMMANDS_WAIT_MS): void {
+export function setCommandsWait(ms = COMMANDS_WAIT_MS, stampMs = COMMANDS_STAMP_WAIT_MS): void {
   waitMs = ms;
+  stampWaitMs = stampMs;
 }
 
 export function setCommandsCacheTtl(ms = COMMANDS_CACHE_TTL_MS): void {
@@ -232,9 +236,10 @@ export type CommandsOperation = FileOperation<"commands", { readonly agent: stri
  * same scan made meanwhile (the menu asks again after a failed read) waits for it rather than
  * starting another, and if it finishes after everyone waiting gave up, the next request for it
  * takes that answer (within `UNCLAIMED_SCAN_MS`), so a scan slower than one request's wait still
- * answers. A scan still waiting for a thread when its last request leaves is dropped, so it holds
- * no waiting place. An answer a request received is not kept: the next request scans again, and
- * sees a skill added since. An agent with no scan answers at once, without a thread.
+ * answers. A scan still waiting for a thread, or for its folders' stamp, when its last request leaves
+ * is dropped, so it holds no waiting place. An answer a request received is not kept: the next
+ * request scans again, and sees a skill added since. An agent with no scan answers at once, without
+ * a thread.
  */
 export function scanPaneCommands(agent: string | null | undefined, cwd: string | null | undefined, process: ProcessRoots = {}, version?: string | null, signal?: AbortSignal, began = performance.now()): Promise<SlashCommand[]> {
   if (!agent || !agentDriver(agent).source) return Promise.resolve([]);
@@ -281,23 +286,39 @@ export function scanPaneCommands(agent: string | null | undefined, cwd: string |
   return runCommandScan(key, task, signal, began);
 }
 
+/** The stamp of `paths`, or null when they cannot be stamped within `stampWaitMs`. */
+async function stampInTime(paths: readonly string[]): Promise<string | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((done) => { timer = setTimeout(() => done(null), stampWaitMs); });
+  try { return await Promise.race([stampPaths(paths), late]); }
+  catch { return null; }
+  finally { clearTimeout(timer); }
+}
+
 function runCommandScan(key: string, task: CommandsOperation["request"], signal: AbortSignal | undefined, began: number): Promise<SlashCommand[]> {
   let scan = scans.get(key);
   if (scan === undefined) {
     const abort = new AbortController();
     const started: Scan = { result: Promise.resolve([]), waiters: 0, running: false, abort };
     const watchBase = cacheTtlMs > 0 ? baseWatchPaths(task.agent, task.cwd, task.home, task.roots, task.serverEnv) : null;
-    const beforeStamp = watchBase !== null ? stampPaths(watchBase).catch(() => null) : null;
-    started.result = fileTask(task, abort.signal, () => { started.running = true; });
+    const beforeStamp = watchBase !== null ? stampInTime(watchBase) : null;
+    const scanned = () => fileTask(task, abort.signal, () => { started.running = true; });
+    // The scan starts only once the folders are stamped: a skill added after the scan read its folder and before a stamp
+    // taken beside it would be in both stamps, and the list without it kept as current for the cache's whole time.
+    // A folder that never answers must not hold up the scan: it then starts without a stamp, and its list is not kept.
+    started.result = beforeStamp === null ? scanned() : beforeStamp.then(() => {
+      if (abort.signal.aborted) throw new FileBusyError("the request was cancelled");
+      return scanned();
+    });
     started.result.then((commands) => {
       if (scans.get(key) === started) scans.delete(key);
       if (started.waiters === 0) {
         keepUnclaimed(key, commands);
       } else if (watchBase !== null && beforeStamp !== null && cacheTtlMs > 0) {
-        void Promise.all([beforeStamp, stampPaths(watchBase)]).then(async ([before, afterBase]) => {
-          if (before === null || before !== afterBase) return;
+        void beforeStamp.then(async (before) => {
+          if (before === null || before !== await stampPaths(watchBase)) return;
           const allPaths = fullWatchPaths(watchBase, commands);
-          const fullStamp = allPaths.length === watchBase.length ? afterBase : await stampPaths(allPaths);
+          const fullStamp = allPaths.length === watchBase.length ? before : await stampPaths(allPaths);
           storeCommandCache(key, { commands, expiresAt: Date.now() + cacheTtlMs, paths: allPaths, stamp: fullStamp });
         }).catch(() => {});
       }

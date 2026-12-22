@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { closeSync, constants as fsConstants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { commandScansSettled, scanPaneCommands, setCommandsWait } from "../panes/commands.ts";
+import { commandScansSettled, scanPaneCommands, setCommandsCacheTtl, setCommandsWait } from "../panes/commands.ts";
 import { paneCommands } from "../panes/command-catalog.ts";
 import { FileBusyError, filePoolSize, setFilePoolOptions } from "../platform/file-pool.ts";
 import { HerdrError } from "../herdr/client.ts";
@@ -452,6 +452,7 @@ it("scans a pane's skill folders off the server's thread, so a read that stalls 
 it("answers 503 past a request's wait, and lets the request asked again wait for the same scan (#2254)", async () => {
   setFilePoolOptions();
   setCommandsWait(200);
+  setCommandsCacheTtl(0); // no stamp first: a thread has the scan before its request leaves
   try {
     await stalledClaudePane("w:slow", 10_000, async ({ saying, release, ask }) => {
       const first = ask();
@@ -468,6 +469,7 @@ it("answers 503 past a request's wait, and lets the request asked again wait for
     });
   } finally {
     setCommandsWait();
+    setCommandsCacheTtl();
     setFilePoolOptions();
   }
 }, 30_000);
@@ -475,6 +477,7 @@ it("answers 503 past a request's wait, and lets the request asked again wait for
 it("hands a scan that finished after its request gave up to the next request once, then scans again (#2254)", async () => {
   setFilePoolOptions();
   setCommandsWait(200);
+  setCommandsCacheTtl(0); // no stamp first: a thread has the scan before its request leaves
   try {
     await stalledClaudePane("w:late", 10_000, async ({ saying, release, ask }) => {
       const first = ask();
@@ -495,6 +498,7 @@ it("hands a scan that finished after its request gave up to the next request onc
     });
   } finally {
     setCommandsWait();
+    setCommandsCacheTtl();
     setFilePoolOptions();
   }
 }, 30_000);
