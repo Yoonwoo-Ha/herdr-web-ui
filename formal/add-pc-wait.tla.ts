@@ -11,7 +11,8 @@
  *   - the PC is asked to take an add only for the account signed in, only for a wait nobody stopped and that still runs, by
  *     a screen still open, and never beside another such question of the same screen, unless that one outlasted its deadline;
  *   - the PC is listed again under the same conditions, and by one of a tab's screens at a time;
- *   - "added" is said only of a PC in the account that waited, while that account is signed in, and "declined" only once the listing was taken away;
+ *   - "added" and "not finished yet" are said only for the account signed in then, "added" only of a PC in it, and
+ *     "declined" only once the listing was taken away;
  *   - a wait that was stopped is never shown again.
  * - `aWaitGoesOnAndEnds`: an open screen that waits has its end, its polls and its checks ahead of it, and its next listing ahead
  *   or under way; one that says "Not finished yet" has its polls (`anUnfinishedAddIsAskedAbout`).
@@ -20,14 +21,12 @@
  * Bounds (`BOUNDS`): each variant crosses what can fall between one another, and leaves the rest still. One screen: a poll
  * and a listing while the sign-in changes twice (`signs`); a check and a listing while a device adds or declines
  * (`devices`); two polls, or two listings, that fail or outlast their deadline (`polling`, `listing`); the thirty minutes
- * over among a poll and a check (`ending`) or a listing (`lapsing`); an add that is not finished yet (`settling`); a screen closed and opened again
- * while it polls (`reload`) or lists (`relisting`). Two screens: of one tab, listing (`copies`) or polling (`twins`), and of two (`tabs`). The clock stands still until the wait's end, and a
- * timer may fire at any moment before it, in any order: more orders than a real clock has.
+ * over among a poll and a check (`ending`) or a listing (`lapsing`); an add that is not finished yet (`settling`); a
+ * screen closed and opened again while it polls (`reload`) or lists (`relisting`). Two screens: of one tab, listing
+ * (`copies`) or polling (`twins`), and of two (`tabs`). The clock stands still until the wait's end, and a timer may
+ * fire at any moment before it, in any order: more orders than a real clock has.
  * The world changes only while a request is under way (`changes`): the class sees it through answers alone, so a change
  * before a timer fires is the same as one right after.
- * KNOWN, kept as it was before there was a class: a screen opened after the add reads the sign-in, then asks which PC
- * answers, and does not read the sign-in again; and one that said "Not finished yet" says "Added" without reading it. A
- * sign-in that changes right there gets the earlier account's "Added" (both are cases of AddThisPc.wait.test.tsx).
  * Left out: the presses (AddThisPc.tsx), the hidden page, a sign-in that just finished, listing IDs, and another PC
  * answering at the address (AddThisPc.wait.test.tsx and AccountSection.addThisPc.test.tsx have these). `list` stands for
  * `listThisPc`, which asks `running` and the stored sign-in right before it writes. An answer says what is so as it
@@ -35,7 +34,7 @@
  *
  * Traceability: `apps/web/src/lib/account/addPcWait.ts`
  */
-import { AddPcWait, AddPcWaitOver, AddPcWaitToken, type AddPcState, type AddPcWaitHost, type AddPcWaiting } from "../apps/web/src/lib/account/addPcWait.ts";
+import { AddPcWait, AddPcWaitOver, AddPcWaitToken, type AddPcWaitHost, type AddPcWaiting } from "../apps/web/src/lib/account/addPcWait.ts";
 
 type Account = "a" | "b";
 type Wide = "signs" | "devices" | "polling" | "listing" | "ending" | "lapsing" | "settling" | "copies" | "twins" | "tabs" | "reload" | "relisting";
@@ -65,7 +64,7 @@ const LIST_DEADLINE_MS = 60_000;
 interface Tab { kept: AddPcWaiting | null; readonly ears: ((kept: AddPcWaiting | null) => void)[]; stopped: boolean }
 interface Request { readonly what: "take" | "list" | "listed" | "membership" | "watching" | "sign-in" | "answers" | "find"; readonly settle: () => void; readonly fail: () => void; outlasted: boolean }
 interface Timer { readonly run: () => void; readonly ms: number; readonly every: boolean }
-interface Screen { readonly wait: AddPcWait; readonly tab: Tab; readonly requests: Request[]; readonly timers: Timer[]; readonly ends: (() => void)[]; open: boolean; shown: AddPcState["kind"]; signedInAs: Account | null }
+interface Screen { readonly wait: AddPcWait; readonly tab: Tab; readonly requests: Request[]; readonly timers: Timer[]; readonly ends: (() => void)[]; open: boolean }
 
 let wide: Wide | null = null;
 let stored: Account | null = "a";
@@ -112,7 +111,7 @@ function openScreen(tab: Tab, mark: AddPcWaiting | null): void {
     membership: () => asks("membership", () => ({ account: pcIn, enrolling })),
     watching: () => asks("watching", () => false),
     refused: () => false,
-    signedInAs: () => asks("sign-in", () => { screen.signedInAs = stored; return stored ?? undefined; }),
+    signedInAs: () => asks("sign-in", () => stored ?? undefined),
     answers: () => asks("answers", () => true),
     take: () => {
       acts(screen, "an add taken");
@@ -155,16 +154,14 @@ function openScreen(tab: Tab, mark: AddPcWaiting | null): void {
     pollMs: POLL_MS,
   };
   const wait = new AddPcWait(host);
-  const screen: Screen = { wait, tab, requests, timers, open: true, ends: [], shown: "hidden", signedInAs: null };
+  const screen: Screen = { wait, tab, requests, timers, open: true, ends: [] };
   screens.push(screen);
   wait.watch(() => {
     const shown = wait.get();
     if (shown.kind === "waiting" && tab.stopped) violation ??= "a wait shown after it was stopped";
     // "Not finished yet" is asked about again (`anUnfinishedAddIsAskedAbout`): an account the PC left meanwhile is put right then
     if (shown.kind === "done" && !shown.enrolling && shown.account !== pcIn) violation ??= "a PC said to be added to an account it is not in";
-    // KNOWN: a screen that waited says it for the account signed in; one opened since, for the account it read before it asked which PC answers
-    if (shown.kind === "done" && screen.shown !== "done" && shown.account !== (screen.shown === "waiting" ? stored : screen.signedInAs)) violation ??= "a PC said to be added to an account that is not signed in";
-    screen.shown = shown.kind;
+    if (shown.kind === "done" && shown.account !== stored) violation ??= "a PC said to be added to an account that is not signed in";
     if (shown.kind === "declined" && row) violation ??= "a listing nobody took away said to be declined";
     if (shown.kind === "expired" && clock < UNTIL) violation ??= "a wait ended before its time";
   });

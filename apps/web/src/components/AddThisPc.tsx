@@ -96,6 +96,8 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
   useEffect(() => wait.open({ opensAll: () => supportsOnePress(), listed: () => listed(), signedIn: (fresh) => afterSignIn(fresh) }), [wait]);
   useEffect(() => wait.resume(() => signedInHere?.() ?? null), [wait, signedInHere]);
   const attempt = useRef(0);
+  /** The pressed listing under way: another press does nothing until it is over, or for `ADDING_MS` when it never answers. */
+  const pressing = useRef<{ readonly attempt: number; readonly until: number } | null>(null);
   /**
    * What ends the attempt under way when its screen goes, for one that shows no button meanwhile (a listing no
    * press began, the relay button's start): it is dropped, and the window it opened for nobody is closed.
@@ -112,13 +114,18 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
    * - No two-step or other refusal -> honest error with QR recovery (never a dead numeric-approval wait).
    */
   const add = (as: string | null = null, chosenName?: string, allowSignInAgain = true): void => {
+    if (as === null && pressing.current?.attempt === attempt.current && Date.now() < pressing.current.until) return;
     const mine = ++attempt.current;
+    pressing.current = as === null ? { attempt: mine, until: Date.now() + ADDING_MS } : null;
     const current = (): boolean => attempt.current === mine;
     if (as !== null) setState({ kind: "adding" });
     let writing = false;
     const drop = as === null ? null : (): void => { if (current()) attempt.current++; };
     dropped.current = drop;
-    const over = (): void => { if (dropped.current === drop) dropped.current = null; };
+    const over = (): void => {
+      if (dropped.current === drop) dropped.current = null;
+      if (pressing.current?.attempt === mine) pressing.current = null;
+    };
     const listing = (async (): Promise<AddPcState | null> => {
       const { account: joined, enrolling } = await thisPcMembership();
       if (!current()) return null;

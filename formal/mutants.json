@@ -610,38 +610,10 @@
   ],
   "formal/add-pc-wait.tla.ts": [
     {
-      "name": "the-poll-asks-for-an-add-under-another-sign-in",
+      "name": "an-enrollment-ends-whoever-is-signed-in",
       "target": "apps/web/src/lib/account/addPcWait.ts",
-      "before": "validForBind = samePc && signedIn;",
-      "after": "validForBind = samePc;",
-      "breaks": "nothingWrongWasDone"
-    },
-    {
-      "name": "the-poll-asks-for-an-add-after-a-stop",
-      "target": "apps/web/src/lib/account/addPcWait.ts",
-      "before": "if (validForBind && !withdrawn() && !expired()) {",
-      "after": "if (validForBind && !expired()) {",
-      "breaks": "nothingWrongWasDone"
-    },
-    {
-      "name": "a-poll-past-its-deadline-goes-on",
-      "target": "apps/web/src/lib/account/addPcWait.ts",
-      "before": "this.host.later(() => { late = true; over.reject",
-      "after": "this.host.later(() => { over.reject",
-      "breaks": "nothingWrongWasDone"
-    },
-    {
-      "name": "a-poll-beside-another",
-      "target": "apps/web/src/lib/account/addPcWait.ts",
-      "before": "if (expired() || host.hidden() || asking) return;\n      asking = true;\n      this.bounded(ANSWER_MS, async (late)",
-      "after": "if (expired() || host.hidden()) return;\n      asking = true;\n      this.bounded(ANSWER_MS, async (late)",
-      "breaks": "nothingWrongWasDone"
-    },
-    {
-      "name": "a-stopped-wait-is-listed-again",
-      "target": "apps/web/src/lib/account/addPcWait.ts",
-      "before": "running: (): boolean => live && !withdrawn(),",
-      "after": "running: (): boolean => live,",
+      "before": "return account === settling ? await this.joinedAs(account, enrolling) :",
+      "after": "return account === settling ? { kind: \"done\", account, enrolling } :",
       "breaks": "nothingWrongWasDone"
     },
     {
@@ -652,10 +624,24 @@
       "breaks": "nothingWrongWasDone"
     },
     {
-      "name": "another-accounts-pc-is-said-to-be-added",
+      "name": "a-poll-past-its-deadline-goes-on",
       "target": "apps/web/src/lib/account/addPcWait.ts",
-      "before": "return await this.host.signedInAs() === account ?",
-      "after": "return await this.host.signedInAs() !== undefined ?",
+      "before": "this.host.later(() => { late = true; over.reject",
+      "after": "this.host.later(() => { over.reject",
+      "breaks": "nothingWrongWasDone"
+    },
+    {
+      "name": "an-unfinished-add-is-asked-about-only-as-the-page-shows",
+      "target": "apps/web/src/lib/account/addPcWait.ts",
+      "before": "const cancels = [host.every(ask, host.pollMs), host.turned(ask)];",
+      "after": "const cancels = [host.turned(ask)];",
+      "breaks": "anUnfinishedAddIsAskedAbout"
+    },
+    {
+      "name": "a-reloaded-screen-reads-the-sign-in-before-the-pc",
+      "target": "apps/web/src/lib/account/addPcWait.ts",
+      "before": "await this.bounded(ANSWER_MS, () => host.answers(kept.serverId)) && await signedInAs() === account;",
+      "after": "await signedInAs() === account && await this.bounded(ANSWER_MS, () => host.answers(kept.serverId));",
       "breaks": "nothingWrongWasDone"
     },
     {
@@ -666,11 +652,39 @@
       "breaks": "nothingWrongWasDone"
     },
     {
-      "name": "a-wait-has-no-end",
+      "name": "a-stopped-wait-is-listed-again",
       "target": "apps/web/src/lib/account/addPcWait.ts",
-      "before": "host.later(expired, Math.max(0, until - host.now())),",
-      "after": "",
-      "breaks": "aWaitGoesOnAndEnds"
+      "before": "running: (): boolean => live && !withdrawn(),",
+      "after": "running: (): boolean => live,",
+      "breaks": "nothingWrongWasDone"
+    },
+    {
+      "name": "a-poll-beside-another",
+      "target": "apps/web/src/lib/account/addPcWait.ts",
+      "before": "if (expired() || host.hidden() || asking) return;\n      asking = true;\n      this.bounded(ANSWER_MS, async (late)",
+      "after": "if (expired() || host.hidden()) return;\n      asking = true;\n      this.bounded(ANSWER_MS, async (late)",
+      "breaks": "nothingWrongWasDone"
+    },
+    {
+      "name": "the-poll-asks-for-an-add-after-a-stop",
+      "target": "apps/web/src/lib/account/addPcWait.ts",
+      "before": "if (validForBind && !withdrawn() && !expired()) {",
+      "after": "if (validForBind && !expired()) {",
+      "breaks": "nothingWrongWasDone"
+    },
+    {
+      "name": "the-poll-asks-for-an-add-under-another-sign-in",
+      "target": "apps/web/src/lib/account/addPcWait.ts",
+      "before": "validForBind = samePc && signedIn;",
+      "after": "validForBind = samePc;",
+      "breaks": "nothingWrongWasDone"
+    },
+    {
+      "name": "another-accounts-pc-is-said-to-be-added",
+      "target": "apps/web/src/lib/account/addPcWait.ts",
+      "before": "return await this.host.signedInAs() === account ?",
+      "after": "return await this.host.signedInAs() !== undefined ?",
+      "breaks": "nothingWrongWasDone"
     },
     {
       "name": "a-listing-that-failed-is-never-tried-again",
@@ -687,18 +701,18 @@
       "breaks": "nothingRunsForNobody"
     },
     {
+      "name": "a-wait-has-no-end",
+      "target": "apps/web/src/lib/account/addPcWait.ts",
+      "before": "host.later(expired, Math.max(0, until - host.now())),",
+      "after": "",
+      "breaks": "aWaitGoesOnAndEnds"
+    },
+    {
       "name": "a-wait-left-keeps-its-polls",
       "target": "apps/web/src/lib/account/addPcWait.ts",
       "before": "for (const cancel of cancels) cancel();\n      relisting?.();",
       "after": "relisting?.();",
       "breaks": "nothingRunsForNobody"
-    },
-    {
-      "name": "an-unfinished-add-is-asked-about-only-as-the-page-shows",
-      "target": "apps/web/src/lib/account/addPcWait.ts",
-      "before": "const cancels = [host.every(ask, host.pollMs), host.turned(ask)];",
-      "after": "const cancels = [host.turned(ask)];",
-      "breaks": "anUnfinishedAddIsAskedAbout"
     }
   ]
 }

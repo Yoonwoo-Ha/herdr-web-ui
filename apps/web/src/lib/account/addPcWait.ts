@@ -270,17 +270,17 @@ export class AddPcWait {
           else this.show({ kind: "offer" });
           return;
         }
-        const now = await signedInAs();
-        if (!live) return;
         if (account !== null) {
-          // a device added this PC while the tab that waited for it was reloading: said only under the sign-in that waited, still
-          // stored, and only of the PC that waited (this address may answer for another PC of the account now)
-          const added = kept.account === account && now === account && await this.bounded(ANSWER_MS, () => host.answers(kept.serverId));
+          // a device added this PC while the tab that waited for it was reloading: said only of the PC that waited (this address
+          // may answer for another PC of the account now), and only under the sign-in that waited, read last as it may change meanwhile
+          const added = kept.account === account && await this.bounded(ANSWER_MS, () => host.answers(kept.serverId)) && await signedInAs() === account;
           if (!live) return;
           if (host.kept()?.token === kept.token) host.keep(null);
           if (added) this.show({ kind: "done", account, enrolling });
           return;
         }
+        const now = await signedInAs();
+        if (!live) return;
         const running = this.running(host.kept());
         if (running === null) { this.show({ kind: "offer" }); return; }
         // only the account the press was made under goes on waiting: another sign-in, or none, starts from the offer
@@ -495,7 +495,7 @@ export class AddPcWait {
     };
   }
 
-  /** The PC is in the account, but the device that added it has not finished its enrollment: asked until it has. */
+  /** The PC is in the account, but the device that added it has not finished its enrollment: asked until it has, or that account is not the one signed in to. */
   private settle(settling: string): () => void {
     const { host } = this;
     let live = true;
@@ -504,11 +504,13 @@ export class AddPcWait {
     const ask = (): void => {
       if (host.hidden() || asking) return;
       asking = true;
-      this.bounded(ANSWER_MS, host.membership).then(({ account, enrolling }) => {
-        if (!live) return;
+      this.bounded(ANSWER_MS, async (): Promise<AddPcState> => {
+        const { account, enrolling } = await host.membership();
         // its first member left before enrolling it: the PC is in no account again
-        if (account !== settling) this.show(account === null ? { kind: "offer" } : { kind: "hidden" });
-        else if (!enrolling) this.show({ kind: "done", account, enrolling: false });
+        if (account === null) return { kind: "offer" };
+        return account === settling ? await this.joinedAs(account, enrolling) : { kind: "hidden" };
+      }).then((next) => {
+        if (live && !(next.kind === "done" && next.enrolling)) this.show(next);
       }, warned("Ovis: this PC's account could not be read")).finally(() => { asking = false; });
     };
     const cancels = [host.every(ask, host.pollMs), host.turned(ask)];

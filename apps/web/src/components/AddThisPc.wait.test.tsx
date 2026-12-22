@@ -369,27 +369,28 @@ describe.each([["drawn", drawn], ["alone", alone]] as const)("the wait of Add th
       expect(marker()).toBeNull();
     });
 
-    // the next two hold what the screen does today, not what it should do: neither reads the sign-in again before it says "Added"
-    test("as a kept wait's PC says which it is: it still says Added, for the account that left", async () => {
+    test.each([null, OTHER])("as a kept wait's PC says which it is: nothing is said of it, and the wait is over (stored then: %s)", async (now) => {
       keepAddPcWaiting(wait());
       pc.account = ACCOUNT;
       const late = hold("health");
       const screen = await open();
-      signedIn = OTHER;
+      signedIn = now;
       await late();
-      expect(screen.shows()).toBe("added");
+      expect(screen.shows()).toBe("hidden");
+      expect(marker()).toBeNull();
     });
 
-    test("while the enrollment goes on: it still says Added once that ends", async () => {
+    test.each([[null, false], [OTHER, false], [OTHER, true]])("while the enrollment goes on: nothing is said of it any more (stored then: %s, still going on: %s)", async (now, enrolling) => {
       const screen = await waits();
       pc.account = ACCOUNT;
       pc.enrolling = true;
       await advance(3 * SECOND);
       expect(screen.shows()).toBe("settling");
-      signedIn = OTHER;
-      pc.enrolling = false;
+      signedIn = now;
+      pc.enrolling = enrolling;
       await advance(3 * SECOND);
-      expect(screen.shows()).toBe("added");
+      expect(screen.shows()).toBe("hidden");
+      expect(jest.getTimerCount()).toBe(0);
     });
   });
 
