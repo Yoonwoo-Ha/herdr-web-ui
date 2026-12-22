@@ -148,6 +148,49 @@ describe("claudeProcessSession", () => {
     expect(await claudeProcessSession(home, -1)).toBeNull();
   });
 
+  // Claude writes its record in place: it empties the file, then writes it
+  describe.skipIf(!NATIVE)("with a record that Claude is just writing", () => {
+    /** The first `length` characters are there; `write` makes it whole, each time of another size. `opened`: before what was opened is read. */
+    function writing(length: number) {
+      const home = nativeRecord();
+      const path = join(home, ".claude", "sessions", `${process.pid}.json`);
+      const whole = readFileSync(path, "utf8");
+      writeFileSync(path, whole.slice(0, length));
+      const guards: (() => boolean)[] = [];
+      return {
+        write: () => writeFileSync(path, whole + " ".repeat(guards.length)),
+        read: (opened?: (reads: number) => void) => claudeSessions.claudeProcessRecord(home, process.pid, undefined, undefined, undefined, undefined, undefined,
+          (unchanged) => {
+            const reads = guards.push(unchanged);
+            opened?.(reads);
+          }),
+        vouched: () => guards.map((unchanged) => unchanged()),
+      };
+    }
+
+    it.each([["empty", 0], ["cut off", 40]] as const)("reads it again when it was %s, and vouches for the last read alone", async (_what, length) => {
+      const { read, write, vouched } = writing(length);
+      using _pause = spyOn(Bun, "sleep").mockImplementationOnce(async () => write());
+      expect((await read())?.sessionId).toBe(SESSION);
+      expect(vouched()).toEqual([false, true]);
+    });
+
+    it("reads it again when it was empty as it was opened and whole as it was read", async () => {
+      const { read, write, vouched } = writing(0);
+      expect((await read((reads) => { if (reads === 1) write(); }))?.sessionId).toBe(SESSION);
+      expect(vouched()).toEqual([false, true]);
+    });
+
+    it("reads it three times at most: cut off each time it names nobody, and written each time nothing vouches for it", async () => {
+      const torn = writing(40);
+      expect(await torn.read()).toBeNull();
+      expect(torn.vouched()).toHaveLength(3);
+      const busy = writing(0);
+      expect((await busy.read(busy.write))?.sessionId).toBe(SESSION);
+      expect(busy.vouched()).toEqual([false, false, false]);
+    });
+  });
+
   it.skipIf(!NATIVE)("does not wait on a FIFO or follow a link in the record's place", async () => {
     const home = nativeRecord();
     const path = join(home, ".claude", "sessions", `${process.pid}.json`);
