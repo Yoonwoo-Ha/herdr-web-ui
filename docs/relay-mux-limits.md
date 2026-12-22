@@ -28,6 +28,8 @@ supported routing overhead. The scheduler still chooses four interactive frames
 per bulk turn, round-robins within each class, and rechecks after every frame.
 Control gets at most eight consecutive turns when ordinary work is eligible.
 RECEIVED bypasses flight credit and is coalesced, preventing receipt deadlock.
+SESSION_ERROR, the last frame of a session, bypasses it too: a peer that acknowledged nothing yet is
+still told why the session ended.
 
 ## Why these values
 

@@ -931,7 +931,8 @@ export class MuxEngine {
         if (this.fatal) {
           const error = this.fatal;
           const entry = this.entry({ type: FrameType.SESSION_ERROR, flags: 0, stream_id: 0, payload: { code: error.code, message: error.message, ...(error.hold === undefined ? {} : { hold: error.hold }) } }, "control");
-          if (this.fits(entry)) await this.options.send(entry.bytes);
+          // the last frame, so it waits for no flight, as RECEIVED never does: no receipt is read any more that could make room
+          await this.options.send(entry.bytes);
           this.shutdown(error);
           return;
         }

@@ -1553,6 +1553,64 @@ describe("carrier loss never resends", () => {
   });
 });
 
+describe("a failure is said to a peer that acknowledged nothing yet", () => {
+  const ping = (value: bigint) => frame({ type: FrameType.PING, flags: 0, stream_id: 0, payload: value });
+  const errorsSaid = (e: ReturnType<typeof endpoint>) => e.sent.flatMap((f) => f.type === FrameType.SESSION_ERROR ? [f.payload.code] : []);
+  /** An engine whose PONGs fill the control flight: no receipt for them came. */
+  async function unacknowledged(role: "client" | "server", overrides: Partial<MuxOptions> = {}) {
+    const e = endpoint(role, overrides);
+    for (let i = 0n; e.engine.stats.controlQueuedBytes === 0; i++) {
+      e.engine.receive(ping(i));
+      await e.engine.flush();
+    }
+    return e;
+  }
+  for (const role of ["client", "server"] as const) {
+    it(`sends SESSION_ERROR last, then closes, with its control flight full: ${role}`, async () => {
+      const e = await unacknowledged(role);
+      e.engine.fail("auth_revoked", "auth_revoked");
+      await e.engine.flush();
+      expect(errorsSaid(e)).toEqual(["auth_revoked"]);
+      expect(e.sent.at(-1)?.type).toBe(FrameType.SESSION_ERROR);
+      expect(e.closes).toEqual([4000]);
+      expect(e.errors.map((error) => error.code)).toEqual(["auth_revoked"]);
+      expect(e.engine.stats).toMatchObject({ controlFlightBytes: 0, controlQueuedBytes: 0, metadataBytes: 0, reservedBytes: 0, accountedBytes: 0 });
+    });
+  }
+  it("says it after the frame under way, when the session fails during that write", async () => {
+    const receipt = { begun: deferred<void>(), done: deferred<void>() };
+    const error = { begun: deferred<void>(), done: deferred<void>() };
+    let waits = false;
+    const e = await unacknowledged("server", {
+      send: (bytes) => {
+        const write = decodeFrame(bytes).type === FrameType.SESSION_ERROR ? error : receipt;
+        if (!waits) return Promise.resolve();
+        write.begun.resolve();
+        return write.done.promise;
+      },
+    });
+    waits = true;
+    e.engine.receive(ping(1n)); // owes a receipt, which no flight holds back
+    await receipt.begun.promise;
+    e.engine.fail("auth_revoked", "auth_revoked");
+    receipt.done.resolve();
+    await error.begun.promise;
+    expect(e.closes).toEqual([]);
+    error.done.resolve();
+    await e.engine.flush();
+    expect(e.closes).toEqual([4000]);
+  });
+  it("tells a peer that asks without end why the session ended", async () => {
+    const e = endpoint("server");
+    for (let i = 0n; e.engine.active; i++) {
+      e.engine.receive(ping(i));
+      await e.engine.flush();
+    }
+    expect(e.errors.map(({ code, message }) => [code, message])).toEqual([["resource_exhausted", "Control queue exhausted"]]);
+    expect(errorsSaid(e)).toEqual(["resource_exhausted"]);
+  });
+});
+
 describe("S2-25 a held refusal reaches the app with its hold state (S25)", () => {
   it("S25: the server's held failure arrives as the client's error, hold and all", async () => {
     const mux = pair();

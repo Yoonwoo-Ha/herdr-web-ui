@@ -1,0 +1,60 @@
+{
+  "target": "packages/mux/relay-mux-engine.ts",
+  "slow": true,
+  "mutants": [
+    {
+      "name": "an-error-waits-for-room-in-the-flight",
+      "before": "          await this.options.send(entry.bytes);\n          this.shutdown(error);",
+      "after": "          if (this.fits(entry)) await this.options.send(entry.bytes);\n          this.shutdown(error);",
+      "breaks": "aFailureIsSaid"
+    },
+    {
+      "name": "a-failure-as-a-frame-goes-wakes-nobody",
+      "before": "      if (this.state === \"failing\") this.kick();\n",
+      "after": "",
+      "breaks": "aFailureIsSaid"
+    },
+    {
+      "name": "a-failure-sets-no-deadline",
+      "before": "    this.timer(() => this.shutdown(this.fatal ?? new MuxProtocolError(code, message, hold)), 5000);\n",
+      "after": "",
+      "breaks": "aFailureIsSaid"
+    },
+    {
+      "name": "a-retired-stream-keeps-its-reservation",
+      "before": "    this.reserved -= stream.reservation;\n",
+      "after": "",
+      "breaks": "theBooksBalance"
+    },
+    {
+      "name": "a-dropped-queue-still-counts",
+      "before": "      this.releaseEntry(entry);\n      entry.failed?.(error);",
+      "after": "      entry.failed?.(error);",
+      "breaks": "theBooksBalance"
+    },
+    {
+      "name": "a-closed-session-keeps-its-flight",
+      "before": "    this.ordinaryFlight = this.bulkFlight = this.controlFlight = 0;\n",
+      "after": "",
+      "breaks": "theBooksBalance"
+    },
+    {
+      "name": "data-goes-past-the-credit",
+      "before": "      if (blocked) {",
+      "after": "      if (blocked && stream.sendWindow === 0) {",
+      "breaks": "creditIsKept"
+    },
+    {
+      "name": "data-past-the-credit-is-taken",
+      "before": "      check(next - stream.granted <= BigInt(stream.receiveWindow), \"DATA exceeds granted credit\", \"flow_control_error\");\n",
+      "after": "",
+      "breaks": "creditIsKept"
+    },
+    {
+      "name": "a-credit-that-went-is-not-given",
+      "before": "() => { stream.granted = consumed; }",
+      "after": "() => {}",
+      "breaks": "creditIsKept"
+    }
+  ]
+}

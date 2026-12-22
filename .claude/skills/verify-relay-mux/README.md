@@ -117,7 +117,8 @@ the runaway step guard is a harness error, never a success. This is not general 
 unbounded traffic, loss, arbitrary send-promise delays, or interleavings *inside* a JS task.
 It does not cover setup races, reauthentication, reordered frames, untrusted peers, reconnection
 other than the one resume above, large-message negotiation or WS rejection. Those are outside the
-modeled inputs.
+modeled inputs. `formal/relay-mux-ending.tla.ts` checks how one engine ends: a failure, writes that settle late or
+never, and a peer that oversteps its credit.
 
 ## Broken runs and counterexamples
 

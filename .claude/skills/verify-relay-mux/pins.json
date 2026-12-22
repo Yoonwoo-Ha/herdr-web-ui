@@ -2,7 +2,7 @@
   "packages/mux/relay-mux.ts#v1": "4fa485a78ce2cb4e5f46e5a6019849a397595e4938874767b598f53069d67455",
   "packages/mux/relay-mux-engine.ts#policy": "a8ef78abe836c956a39de9066467022d49913e3dc4f4381b09b8b0ba22d02248",
   "packages/mux/relay-mux-engine.ts#selection": "fdfdaea0fbaf759859db7dc607251e0e31b7e6b0f9e5758972ada59c183801fd",
-  "packages/mux/relay-mux-engine.ts#wire": "97698467aee6fa6833112189c3568e1216cf09075bc7d5dbc0bf8fc8d449804f",
+  "packages/mux/relay-mux-engine.ts#wire": "0a93b4c514a985121af2814ca525494abbc3dd8b9ae4292af8233b44984629e0",
   "packages/mux/relay-mux-engine.ts#retirement": "0ece0f0fb8c73654bb7f8e5c9c1375f0d9d7162727dc74b1aeafc454a04ea964",
   "packages/mux/relay-mux-engine.ts#body": "a87a4d8e911229a127170b96e71f4eb71f6dd150955b481716a8e8855112a23a",
   "packages/mux/relay-mux-engine.ts#socket": "782d5c6fe0b6ed4dfd4e576f372c5885d6d2b9b27e3bcaa8668c5e18965150db",
