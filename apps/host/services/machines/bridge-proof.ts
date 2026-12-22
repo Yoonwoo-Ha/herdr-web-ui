@@ -99,7 +99,7 @@ export async function provenTunnel(ssh: SshConnection, descriptor: BridgeDescrip
     // a channel that did not open in time says so as the deadline it met (its cause)
     throw new Error(bridgeUnreachable(descriptor, (error as Error).cause ?? error), { cause: error });
   }
-  const adapter = bridgeAdapter(port, channel.bridge_key, descriptor.token, BRIDGE_ANSWER_MS);
+  const adapter = bridgeAdapter(port, channel.bridge_key, descriptor.token, BRIDGE_ANSWER_MS, { spares: true });
   ssh.whenClosed(() => adapter.stop());
   return { url: `http://127.0.0.1:${adapter.port}`, token: adapter.secret, transport: "channel" };
 }

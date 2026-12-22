@@ -15,6 +15,7 @@ import type { Socket } from "bun";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { openClientSecureChannel, openDaemonSecureChannel } from "../../../../packages/mux/relay-e2ee.ts";
 import { exportPublicKey, generateKeyPair, type KeyPair, type SecureChannel, type Transport } from "../../../../packages/crypto/vendor/paseo-e2ee/e2ee.ts";
+import { type ChannelHandlers, SpareChannels } from "./spare-channels.ts";
 
 /** the plaintext one record carries: under the relay carrier's record cap (packages/mux/relay-e2ee.ts MAX_CARRIER_BINARY_BYTES) */
 const RECORD_BYTES = 16_000;
@@ -366,7 +367,7 @@ interface ClientSide { transport?: FramedTransport; onTransportMessage?: (data: 
  * once the handshake with that key is done. `onMessage` takes what the bridge sends, `onClose` the end.
  */
 export function openBridgeChannel(port: number, bridgeKey: string, signal: AbortSignal,
-  handlers: { onMessage?: (data: string | ArrayBuffer) => void; onClose?: () => void } = {}): Promise<SecureChannel> {
+  handlers: Partial<ChannelHandlers> = {}): Promise<SecureChannel> {
   const { promise, resolve, reject } = Promise.withResolvers<SecureChannel>();
   let opened = false;
   let outer: Socket<ClientSide> | undefined;
@@ -519,10 +520,15 @@ export function release(side: Held): Uint8Array[] {
  * The app's own way into the channel: a listener on 127.0.0.1 this process binds itself (so no other program can have taken
  * its port), each connection to it carried through a channel of its own to the bridge behind `forwardPort`. A connection
  * whose first request does not carry `secret`, this adapter's own, is refused before any channel opens: another program
- * here can neither use the bridge through it nor learn the bridge's `token`, which only the adapter holds.
+ * here can neither use the bridge through it nor learn the bridge's `token`, which only the adapter holds. With `spares`,
+ * channels are kept open for the requests to come (spare-channels.ts).
  */
-export function bridgeAdapter(forwardPort: number, bridgeKey: string, token: string, openMs: number): { port: number; secret: string; stop(): void } {
+export function bridgeAdapter(forwardPort: number, bridgeKey: string, token: string, openMs: number, options: { spares?: boolean } = {}): { port: number; secret: string; stop(): void } {
   const secret = randomBytes(32).toString("hex");
+  const spares = options.spares ? new SpareChannels<SecureChannel>((handlers) => {
+    const abandoned = new AbortController();
+    return { channel: openBridgeChannel(forwardPort, bridgeKey, abandoned.signal, handlers), cancel: () => abandoned.abort() };
+  }) : null;
   const listener = Bun.listen<AdapterSide>({
     hostname: "127.0.0.1", port: 0,
     socket: {
@@ -576,23 +582,28 @@ export function bridgeAdapter(forwardPort: number, bridgeKey: string, token: str
             }
           }
         };
-        void openBridgeChannel(forwardPort, bridgeKey, AbortSignal.timeout(openMs), {
+        const handlers: ChannelHandlers = {
           onMessage: answered,
           // the bridge ended before what it sent could be judged: that is handed on as it came
           onClose: () => { if (answerHead) { const held = release(answerHead); answerHead = null; if (held.length) pipe?.fromChannel(Buffer.concat(held)); } pipe?.close(); },
-        }).then((channel) => {
+        };
+        const carry = (channel: SecureChannel) => {
           if (side.closed) { channel.close(); return; }
           pipe = new ChannelPipe(channel, local as Socket<unknown>, transports.get(channel)!);
           side.pipe = pipe;
           const held = release(side);
           for (const bytes of held) if (bytes.length) pipe.fromPeer(bytes);
           local.resume();
-        }, () => { release(side); local.end(); });
+        };
+        // at once: nothing can end the spare between its taking and the request's first bytes
+        const spare = spares?.take(handlers);
+        if (spare) carry(spare);
+        else void openBridgeChannel(forwardPort, bridgeKey, AbortSignal.timeout(openMs), handlers).then(carry, () => { release(side); local.end(); });
       },
       drain(local) { local.data.pipe?.toPeer.drain(); },
       close(local) { local.data.closed = true; release(local.data); local.data.pipe?.peerEnded(); },
       error(local) { local.data.closed = true; release(local.data); local.data.pipe?.peerEnded(); },
     },
   });
-  return { port: listener.port, secret, stop: () => listener.stop(true) };
+  return { port: listener.port, secret, stop: () => { spares?.stop(); listener.stop(true); } };
 }

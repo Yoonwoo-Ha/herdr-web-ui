@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import type { Socket } from "bun";
+import { afterEach, describe, expect, it, setSystemTime } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { authenticatedWebSocket } from "../../platform/remote-websocket.ts";
 import type { BridgeDescriptor } from "./bridge.ts";
@@ -201,6 +202,126 @@ async function answeredThrough(answer: (bridge: { write(text: string): void; end
 /** the connection and keep-alive lines of each answer head in `text`, by its status line */
 const connectionLines = (text: string) => text.split("\r\n\r\n").filter((part) => part.startsWith("HTTP/"))
   .map((head) => { const [status, ...lines] = head.split("\r\n"); return [status, lines.filter((line) => /^(connection|keep-alive):/i.test(line))]; });
+
+describe("the adapter's spare channels", () => {
+  afterEach(() => { setSystemTime(); });
+
+  /** ssh's forward with a hand on it: `hold` keeps every connection made after it from being carried, `lose` ends the ones there at the PC alone */
+  function handledForward(target: number) {
+    interface Side { remote?: Socket<unknown>; held: Uint8Array[]; greeted: boolean; lost: boolean }
+    const open = new Set<Socket<Side>>();
+    let gate = Promise.withResolvers<void>();
+    gate.resolve();
+    let taken = 0, greeted = 0;
+    const listener = kept(Bun.listen<Side>({ hostname: "127.0.0.1", port: 0, socket: {
+      open(local) {
+        taken += 1;
+        open.add(local);
+        const side: Side = local.data = { held: [], greeted: false, lost: false };
+        const end = () => { if (!side.lost) local.end(); };
+        void gate.promise.then(() => open.has(local) ? Bun.connect<unknown>({ hostname: "127.0.0.1", port: target, socket: {
+          open(remote) { side.remote = remote; for (const chunk of side.held.splice(0)) remote.write(chunk); },
+          data(_remote, chunk) { if (!side.greeted) { side.greeted = true; greeted += 1; } local.write(chunk); },
+          close: end, error: end,
+        } }) : undefined).catch(end);
+      },
+      data(local, chunk) { const { remote, held, lost } = local.data; if (remote) { if (!lost) remote.write(chunk); } else held.push(new Uint8Array(chunk)); },
+      close(local) { open.delete(local); local.data.remote?.end(); },
+      error(local) { open.delete(local); local.data.remote?.end(); },
+    } }));
+    return {
+      port: listener.port, taken: () => taken, greeted: () => greeted, open: () => open.size,
+      hold: () => { gate = Promise.withResolvers<void>(); return gate.resolve; },
+      lose: () => { for (const { data } of open) { data.lost = true; data.remote?.terminate(); } },
+    };
+  }
+  async function until(done: () => boolean, what: string): Promise<void> {
+    for (const deadline = Date.now() + 5_000; !done(); await Bun.sleep(5)) if (Date.now() > deadline) throw new Error(`${what} never came`);
+  }
+  /** an adapter that keeps spares, on a forward to a bridge of its own; its openings have a minute, so nothing here ends by that */
+  function sparing(heard: string[] = [], channelPort?: number, key = newBridgeKey()) {
+    const forward = handledForward(channelPort ?? (() => { const channel = serveBridgeChannel(key.keyPair, httpBridge(heard).port!); stops.push(() => channel.stop()); return channel.port; })());
+    const adapter = bridgeAdapter(forward.port, key.publicKey, TOKEN, 60_000, { spares: true });
+    stops.push(() => adapter.stop());
+    const ask = (path = "/x", secret = adapter.secret) => fetch(`http://127.0.0.1:${adapter.port}${path}`, { headers: { authorization: `Bearer ${secret}` } });
+    /** one request, and the two spares it leaves are open */
+    const begun = async () => {
+      expect((await ask("/first")).status).toBe(200);
+      await until(() => forward.greeted() === 3, "two spares");
+    };
+    return { forward, adapter, ask, begun };
+  }
+
+  it("carries a request and a WebSocket on channels opened before them, while the PC opens no other", async () => {
+    const { forward, adapter, ask, begun } = sparing();
+    await begun();
+    forward.hold();
+    expect(await (await ask()).json()).toEqual({ ok: true });
+    const ws = authenticatedWebSocket(`ws://127.0.0.1:${adapter.port}/ws`, adapter.secret);
+    const echo = new Promise<string>((resolve, reject) => { ws.onmessage = (message) => resolve(String(message.data)); ws.onerror = () => reject(new Error("socket failed")); });
+    ws.onopen = () => ws.send("on a spare");
+    expect(await echo).toBe("on a spare");
+    ws.close();
+  });
+
+  it("opens none for a caller it refuses", async () => {
+    const { forward, ask } = sparing();
+    expect((await ask("/x", "0".repeat(64))).status).toBe(401);
+    expect(forward.taken()).toBe(0);
+  });
+
+  // the bridge's server closed them meanwhile, and a PC that wakes sends before that news reaches it and before any timer
+  it("opens a new channel for the first request after this PC slept", async () => {
+    const heard: string[] = [];
+    const { forward, ask, begun } = sparing(heard);
+    await begun();
+    forward.lose();
+    setSystemTime(new Date(Date.now() + 30_000));
+    expect((await ask("/awake")).status).toBe(200);
+    expect(heard.filter((line) => line.includes("/awake"))).toHaveLength(1);
+  });
+
+  it("sends a request once when its channel ends without an answer", async () => {
+    const read: string[] = [];
+    const http = kept(Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data(socket, chunk) {
+      const path = Buffer.from(chunk).toString("latin1").split(" ")[1]!;
+      read.push(path);
+      if (path === "/lost") socket.terminate();
+      else socket.end("HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n");
+    } } }));
+    const key = newBridgeKey();
+    const channel = serveBridgeChannel(key.keyPair, http.port);
+    stops.push(() => channel.stop());
+    const { ask, begun } = sparing([], channel.port, key);
+    await begun();
+    expect(await ask("/lost").then(({ status }) => status, () => "failed")).toBe("failed");
+    expect((await ask("/next")).status).toBe(200);
+    expect(read).toEqual(["/first", "/lost", "/next"]);
+  });
+
+  it("leaves no channel open once it stops, ready or still opening", async () => {
+    const { forward, adapter, ask, begun } = sparing();
+    await begun();
+    const letOn = forward.hold();
+    // it takes one of the two, and the one opened in its place gets no further than the forward
+    expect((await ask()).status).toBe(200);
+    await until(() => forward.taken() === 4 && forward.open() === 2, "one ready and one opening");
+    adapter.stop();
+    await until(() => forward.open() === 0, "the end of both");
+    letOn();
+    expect(forward.taken()).toBe(4);
+  });
+
+  it("keeps two PCs' channels apart", async () => {
+    const heard: [string[], string[]] = [[], []];
+    const [one, other] = [sparing(heard[0]), sparing(heard[1])];
+    await Promise.all([one.begun(), other.begun()]);
+    const answers = await Promise.all(["/1", "/2", "/3"].flatMap((path) => [one.ask(`/one${path}`), other.ask(`/other${path}`)]));
+    expect(answers.map(({ status }) => status)).toEqual([200, 200, 200, 200, 200, 200]);
+    const paths = heard.map((lines) => lines.map((line) => line.split(" ")[1]!).sort());
+    expect(paths).toEqual([["/first", "/one/1", "/one/2", "/one/3"], ["/first", "/other/1", "/other/2", "/other/3"]]);
+  });
+});
 
 describe("the answer the adapter hands its caller", () => {
   const FINAL = "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok";

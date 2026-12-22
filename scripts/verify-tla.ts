@@ -76,6 +76,7 @@ export type TlaTsModelName =
   | "hc-connection"
   | "account-list"
   | "leftover-bridges"
+  | "spare-channels"
   | "add-pc-wait";
 
 export interface TlaTsModel {
@@ -136,6 +137,12 @@ export const TLA_TS_MODELS: Readonly<Record<TlaTsModelName, TlaTsModel>> = {
     name: "leftover-bridges",
     file: "formal/leftover-bridges.tla.ts",
     target: "apps/host/services/machines/leftover-bridges.ts",
+    slow: true,
+  },
+  "spare-channels": {
+    name: "spare-channels",
+    file: "formal/spare-channels.tla.ts",
+    target: "apps/host/services/machines/spare-channels.ts",
     slow: true,
   },
   "relay-resume-attempt": {
