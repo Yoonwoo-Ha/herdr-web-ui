@@ -195,6 +195,16 @@ export async function windowsShellIdle(
     .every((entry) => CONSOLE_HOSTS.has(windowsProgram(entry.argv[0] ?? "")));
 }
 
+/**
+ * herdr can go on naming an agent that has exited (one its hooks reported, for as long as nothing else reports), and what
+ * is in front then is the pane's shell, with nothing below it on Windows: a chat message typed there would run as a command.
+ * `recognized`: the agent's own program is in front. Any other program, such as a wrapper of the agent's, is no shell.
+ */
+export async function agentLeftItsShell(identity: Pick<PendingIdentity, "agent" | "processPid">, recognized: boolean, processes: ProcessInfo | undefined): Promise<boolean> {
+  return identity.agent !== null && !recognized && isKnownShellForeground(processes, identity.processPid)
+    && await windowsShellIdle(identity.processPid, processes);
+}
+
 export interface TargetWriterDeps {
   readonly currentLifetime?: (() => string | undefined) | undefined;
   readonly omoSessionOf: (paneId: string) => { sessionId: string } | null | undefined;

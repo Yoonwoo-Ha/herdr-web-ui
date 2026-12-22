@@ -30,7 +30,7 @@ import { RECEIPT_RESUME_ID } from "../../../packages/protocol/receipt-resume.ts"
 import { taskKey, TaskReceipts } from "./task-receipts.ts";
 import type { HarnessTask } from "../agents/common/command-driver.ts";
 import { AGENT_NOT_READY, type PendingContextRead, TARGET_CHANGED, targetChanged, type createPendingTextDispatch } from "./pending-dispatch.ts";
-import { isKnownShellForeground, isStandaloneCodexCommand, verifyAgyArrival, verifyCodexArrival, verifyOmoArrival, windowsShellIdle, type SubmittedTarget } from "./target-guard.ts";
+import { agentLeftItsShell, isKnownShellForeground, isStandaloneCodexCommand, verifyAgyArrival, verifyCodexArrival, verifyOmoArrival, windowsShellIdle, type SubmittedTarget } from "./target-guard.ts";
 import { hasVerifiedOmoPin, omoRequiresLivePin, omoSwitchedFrom } from "./omo-target.ts";
 import type { MessageWriter, Asked, BrowserLease, FirstMessageOwner, Frame, PI_SESSION_UNKNOWN, PendingItem, PendingLease, PendingOwner, PiTypedReceipt, SubmitReply, createPendingDelivery } from "./pending.ts";
 
@@ -360,8 +360,9 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
             }
             const noPiSession = await pinPiSession(submitted, context.identity, context.agentInFront, context.processes);
             const initialHold = noPiSession ?? omoUnpinnedFault(context.identity) ?? (omoSwitchedFrom(arrival.omoDisplayedSession, context.identity) ? TARGET_CHANGED : undefined);
+            const shellAlone = await agentLeftItsShell(context.identity, context.agentInFront, context.processes);
             if (Date.now() - arrivedAt > (options.submitDeadlineMs ?? SUBMIT_DEADLINE_MS)) throw new HerdrError("submit_timeout", "This pending message waited too long; nothing was typed");
-            if (agentOnly && !context.agentInFront) throw new HerdrError(AGENT_NOT_READY.code, AGENT_NOT_READY.message);
+            if (shellAlone || (agentOnly && !context.agentInFront)) throw new HerdrError(AGENT_NOT_READY.code, AGENT_NOT_READY.message);
             const held = queueHeld(message.pane_id, false);
             const cardBlocked = context.cardBlocked || cardWaiting(message.pane_id);
             const native = agent !== undefined && canQueueText(agent, text) && (agent !== "claude" || localClaude(agent));
@@ -520,6 +521,7 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
             verifyOmoArrival(arrival, current.identity);
             const omoFault = omoUnpinnedFault(current.identity);
             if (omoFault) throw new HerdrError(omoFault.code, omoFault.message);
+            if (await agentLeftItsShell(current.identity, current.recognized, current.processes)) throw new HerdrError(AGENT_NOT_READY.code, AGENT_NOT_READY.message);
           }
           sendingAt = new Date().toISOString();
           if (current) {

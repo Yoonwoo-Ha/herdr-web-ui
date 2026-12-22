@@ -1370,16 +1370,17 @@ describe("Unified target guard: arrival capture & transport-boundary enforcement
 
   it("#7039: still refuses a Windows pane herdr labels pi when no OmO session was verified for its terminal", () => onWindowsPiLabel(async (pane, writes, _hooks, windows) => {
     const sessionA = { sessionId: "session-A", cwd: "C:\\work" };
-    windows.rows = [WINDOWS_SHELL_ROW];
     const cases = [
       // no OmO tracked there: the send was checked against the shell, and herdr labels the pane pi when it is written to
-      { snapshot: { ...pane, agent: null }, session: null },
-      // an OmO was tracked in another terminal than the one in the pane now
-      { snapshot: { ...pane, agent: "omo", terminal_id: "t0" }, session: sessionA },
+      { snapshot: { ...pane, agent: null }, session: null, rows: [WINDOWS_SHELL_ROW] },
+      // an OmO was tracked in another terminal than the one in the pane now, where a Pi runs: with nothing below the shell
+      // the send is refused before it comes to the writer (agentLeftItsShell)
+      { snapshot: { ...pane, agent: "omo", terminal_id: "t0" }, session: sessionA, rows: [WINDOWS_SHELL_ROW, WINDOWS_PI_ROW] },
       // an OmO tracked with no session its writer could check again before the write
-      { snapshot: { ...pane, agent: "omo" }, session: null },
+      { snapshot: { ...pane, agent: "omo" }, session: null, rows: [WINDOWS_SHELL_ROW, WINDOWS_PI_ROW] },
     ];
-    for (const [index, { snapshot, session }] of cases.entries()) {
+    for (const [index, { snapshot, session, rows }] of cases.entries()) {
+      windows.rows = rows;
       const { submit, result } = makeDelivery({
         clientSnapshot: async () => ({ panes: [snapshot] }),
         submitText: submission({ attach: true, clearWait: 0, clearPoll: 1 }),
