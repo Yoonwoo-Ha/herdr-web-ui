@@ -394,7 +394,7 @@ describe("delegation book", () => {
   it("gives a lone task whose receipts came during its send a deadline that ends it for real", async () => {
     for (const kind of ["claude", "codex"] as const) {
       const { book, make, sends, advance, timers, runs } = harness();
-      const receipts = new TaskReceipts(new Set(), () => undefined, () => 0, 600_000, 1024, () => {});
+      const receipts = new TaskReceipts(new Set(), () => undefined, () => 0, 600_000, 1024, () => {}, () => {});
       receipts.watch((receipt, key) => book.receipt(receipt, key));
       const { delegation, sent } = make("claude-a", `${kind}-b`, "k1", kind);
       receipts.begin(delegation.id, `${kind}-b`, delegation.id);

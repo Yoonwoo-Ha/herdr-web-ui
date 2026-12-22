@@ -1,7 +1,7 @@
 import type { PendingMessage, PendingRemoval } from "../../../packages/protocol/protocol.ts";
 import type { TaskOutcome, TaskReceipt } from "../../../packages/protocol/session-turn.ts";
 import type { HarnessTask } from "../agents/common/command-driver.ts";
-import { send, type Client } from "./connections.ts";
+import type { Client } from "./connections.ts";
 
 interface Entry {
   receipt: TaskReceipt;
@@ -40,6 +40,7 @@ export class TaskReceipts {
     private readonly limit: number,
     /** a receipt changed: its send's replay window starts again */
     private readonly changed: (key: string) => void,
+    private readonly tell: (client: Client, receipt: TaskReceipt) => void,
   ) {}
 
   /**
@@ -91,7 +92,7 @@ export class TaskReceipts {
     for (const client of this.clients) {
       if (!entry.viewers.has(client)) continue;
       const scope = this.scope(client, receipt.pane_id);
-      if (scope !== undefined && taskKey(scope, receipt.pane_id, receipt.request_id) === key) send(client, receipt);
+      if (scope !== undefined && taskKey(scope, receipt.pane_id, receipt.request_id) === key) this.tell(client, receipt);
     }
   }
 
@@ -116,16 +117,21 @@ export class TaskReceipts {
     this.entries.set(key, { receipt: { type: "task-receipt", pane_id, request_id, state: "sent" }, parked: false, at: this.elapsed() });
   }
 
-  /** The PC typed the message, or keeps it as the queue row `row` (`parked`: held from the start). */
-  accepted(key: string, row?: string, parked = false): void {
+  /**
+   * The PC typed the message, or keeps it as the queue row `row`. That row may be on its way before its send is answered
+   * (`inFlight`), or, for a message the page sent again, have been left uncertain by a try that is over.
+   */
+  accepted(key: string, row?: Pick<PendingMessage, "id" | "state">, inFlight = false): void {
     const entry = this.entries.get(key);
     if (entry?.receipt.state !== "sent") return;
     if (row !== undefined) {
-      entry.row = row;
-      entry.parked = parked;
-      this.rows.set(row, key);
+      entry.row = row.id;
+      entry.parked = row.state === "held";
+      entry.flying = inFlight;
+      this.rows.set(row.id, key);
     }
     this.set(key, entry, { ...entry.receipt, state: "accepted", accepted_at: Date.now() });
+    if (row !== undefined) this.listed(key, entry, row.state);
   }
 
   /** The message went with no turn the agent names (typed into the terminal): the PC does not see how it ends. */
@@ -189,15 +195,18 @@ export class TaskReceipts {
       const key = this.rows.get(id);
       const entry = key === undefined ? undefined : this.entries.get(key);
       if (key === undefined || entry === undefined) continue;
-      if (state === "uncertain" && !entry.flying) { this.report(key, "outcome_unknown"); continue; }
-      entry.unsure = state === "uncertain";
-      entry.flying = state === "sending" || entry.unsure;
-      if (entry.parked !== (state === "held")) {
-        entry.parked = state === "held";
-        entry.at = this.elapsed();
-        this.changed(key);
-      }
+      this.listed(key, entry, state);
     }
+  }
+
+  private listed(key: string, entry: Entry, state: PendingMessage["state"]): void {
+    if (state === "uncertain" && !entry.flying) { this.report(key, "outcome_unknown"); return; }
+    entry.unsure = state === "uncertain";
+    entry.flying = state === "sending" || entry.unsure;
+    if (entry.parked === (state === "held")) return;
+    entry.parked = state === "held";
+    entry.at = this.elapsed();
+    this.changed(key);
   }
 
   /** Answers a task-lookup, and tells this connection each later state of that send. A send it does not know is unknown. */
@@ -206,6 +215,6 @@ export class TaskReceipts {
     const scope = this.scope(client, pane_id);
     const entry = scope === undefined ? undefined : this.entries.get(taskKey(scope, pane_id, request_id));
     if (entry) (entry.viewers ??= new WeakSet()).add(client);
-    send(client, entry?.receipt ?? { type: "task-receipt", pane_id, request_id, state: "outcome_unknown" });
+    this.tell(client, entry?.receipt ?? { type: "task-receipt", pane_id, request_id, state: "outcome_unknown" });
   }
 }

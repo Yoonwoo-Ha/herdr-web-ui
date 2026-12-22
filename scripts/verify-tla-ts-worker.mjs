@@ -6,7 +6,8 @@
  * one Node process amortizes the ~4-5s Node realm preparation across the whole suite.
  *
  * Protocol: emits one JSON line per requested model to stdout. A request is a model's path, or `<path>::<mutant>` for
- * that model over the target as `formal/mutants.json` breaks it. The mutant lives in memory: no source file is written.
+ * that model over the target as `formal/mutants.json` breaks it. With `--full` a model without a mutant searches its
+ * larger bounds (`formal/bounds.ts`). Both changes live in memory: no source file is written.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -33,6 +34,7 @@ if (typeof Intl.DurationFormat === "undefined") {
 function parseArgs(argv) {
   let tlaIndex = "";
   let workers = 4;
+  let full = false;
   const files = [];
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -40,24 +42,32 @@ function parseArgs(argv) {
       tlaIndex = argv[++i] ?? "";
     } else if (arg === "--workers") {
       workers = Number(argv[++i] ?? "4");
+    } else if (arg === "--full") {
+      full = true;
     } else if (arg) {
       files.push(arg);
     }
   }
   if (!tlaIndex) throw new Error("--tla <path-to-tla/dist/index.js> is required");
   if (!Number.isInteger(workers) || workers < 1) throw new Error("--workers must be a positive integer");
-  return { tlaIndex, workers, files };
+  return { tlaIndex, workers, full, files };
 }
 
 const RELATIVE_IMPORT = /(?:from|import)\s*\(?\s*"(\.{1,2}\/[^"]+\.ts)"/g;
 
-/**
- * Every file `model` reads, by absolute path, with the mutant's one site changed in its target: once `compile` is given
- * a file's text it reads nothing from disk, so the imports and the compiler options go along.
- */
-function mutantFiles(model, name) {
+const LARGER_BOUNDS = { name: "--full", target: "formal/bounds.ts", before: "FULL: boolean = false", after: "FULL: boolean = true" };
+
+function mutantOf(model, name) {
   const mutant = JSON.parse(readFileSync(resolve("formal/mutants.json"), "utf8"))[model]?.find((entry) => entry.name === name);
   if (!mutant) throw new Error(`formal/mutants.json names no mutant ${name} of ${model}`);
+  return mutant;
+}
+
+/**
+ * Every file `model` reads, by absolute path, with one site changed in `target`: once `compile` is given a file's text it
+ * reads nothing from disk, so the imports and the compiler options go along.
+ */
+function changedFiles(model, { name, target: changed, before, after }) {
   const files = new Map(["formal/tsconfig.json", "tsconfig.json"].map((config) => [resolve(config), readFileSync(resolve(config), "utf8")]));
   const queue = [resolve(model)];
   for (const path of queue) {
@@ -67,10 +77,10 @@ function mutantFiles(model, name) {
     files.set(path, text);
     for (const [, specifier] of text.matchAll(RELATIVE_IMPORT)) queue.push(resolve(dirname(path), specifier));
   }
-  const target = resolve(mutant.target);
-  const parts = files.get(target)?.split(mutant.before) ?? [];
-  if (parts.length !== 2) throw new Error(`mutant ${name}: its text must occur once in ${mutant.target}, which ${model} must import`);
-  return files.set(target, parts.join(mutant.after));
+  const target = resolve(changed);
+  const parts = files.get(target)?.split(before) ?? [];
+  if (parts.length !== 2) throw new Error(`${name}: its text must occur once in ${changed}, which ${model} must import`);
+  return files.set(target, parts.join(after));
 }
 
 function formatTrace(violation, formatValue) {
@@ -94,7 +104,7 @@ function formatTrace(violation, formatValue) {
 }
 
 async function main() {
-  const { tlaIndex, workers, files } = parseArgs(process.argv.slice(2));
+  const { tlaIndex, workers, full, files } = parseArgs(process.argv.slice(2));
   const { compile, check, formatValue } = await import(pathToFileURL(resolve(tlaIndex)).href);
 
   for (const file of files) {
@@ -103,7 +113,8 @@ async function main() {
     const compileStart = performance.now();
     try {
       const source = readFileSync(fullPath, "utf8");
-      const compiled = await compile({ source, fileName: fullPath, ...(mutant ? { files: mutantFiles(model, mutant) } : {}) });
+      const change = mutant ? mutantOf(model, mutant) : full && source.includes('"./bounds.ts"') ? LARGER_BOUNDS : undefined;
+      const compiled = await compile({ source, fileName: fullPath, ...(change ? { files: changedFiles(model, change) } : {}) });
       const compileMs = performance.now() - compileStart;
       const notes = Array.isArray(compiled.notes) ? compiled.notes.map(String) : [];
       const exportCounts = compiled.exportCounts ?? null;

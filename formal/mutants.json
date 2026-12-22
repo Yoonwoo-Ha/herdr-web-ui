@@ -153,7 +153,7 @@
       "target": "apps/host/panes/card-waits.ts",
       "before": "    else this.remember(paneId, asking, lifetime);\n",
       "after": "    else if (wait === undefined) this.remember(paneId, asking, lifetime);\n",
-      "breaks": "nothingWrongWasSeen"
+      "breaks": "anAnsweredCardKeepsNoOtherWait"
     },
     {
       "name": "read-before-the-answer-ends-the-wait",
@@ -161,6 +161,43 @@
       "before": "(answeredAt !== undefined && readStarted > answeredAt)",
       "after": "answeredAt !== undefined",
       "breaks": "nothingWrongWasSeen"
+    }
+  ],
+  "formal/task-receipts.tla.ts": [
+    {
+      "name": "a-row-on-its-way-is-taken-for-a-waiting-one",
+      "target": "apps/host/core/task-receipts.ts",
+      "before": "      entry.flying = inFlight;\n",
+      "after": "",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "an-uncertain-row-is-taken-for-one-on-its-way",
+      "target": "apps/host/core/task-receipts.ts",
+      "before": "entry.flying = inFlight;",
+      "after": "entry.flying = true;",
+      "breaks": "followsWhatStillRuns"
+    },
+    {
+      "name": "an-old-turn-ends-the-new-send",
+      "target": "apps/host/core/task-receipts.ts",
+      "before": "if (this.entries.get(key) === entry) this.report(key, outcome);",
+      "after": "this.report(key, outcome);",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "a-left-page-ends-the-try",
+      "target": "apps/host/core/task-receipts.ts",
+      "before": "if (state === \"uncertain\" && !entry.flying)",
+      "after": "if (state === \"uncertain\")",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "an-unsure-try-is-never-told",
+      "target": "apps/host/core/task-receipts.ts",
+      "before": "    if (entry.unsure) this.report(key, \"outcome_unknown\");\n",
+      "after": "",
+      "breaks": "followsWhatStillRuns"
     }
   ]
 }

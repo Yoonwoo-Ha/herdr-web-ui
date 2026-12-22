@@ -16,10 +16,10 @@
  * - `anUnansweredCardIsWaitedOn`: once a read returned the card on screen, the pane waits.
  * - `aGoneCardIsLetGo`: once two reads in a row found no card, or one that may end the wait as above, the pane waits no
  *   longer.
- * - `anAnsweredCardKeepsNoOtherWait`: a read that finds a card already answered leaves no wait on another one.
+ * - `anAnsweredCardKeepsNoOtherWait`: a read that finds a card already answered leaves no wait that was not answered.
  *
- * Bounds: 1 pane, 2 askings in the same or other words, 1 answer each, 2 reads, 1 read caught mid-repaint. Left out: a
- * change of agent, failed reads, panes with a tracker of their own, and several panes read at once.
+ * Bounds: 1 pane, 2 askings in the same words, 1 answer each, 2 reads, 1 read caught mid-repaint. With `--full` also other
+ * words and a third read. Left out: a change of agent, failed reads, panes with a tracker of their own, and several panes read at once.
  *
  * Known weakness, kept out of the search: a read begun after an answer that catches a repaint (no card) drops what is
  * kept of that answer. If the answered card is drawn again for the next read, it alerts once more, and that wait ends
@@ -29,8 +29,10 @@
  */
 import { CardWaits, type CardRead, type Roster } from "../apps/host/panes/card-waits.ts";
 import type { HerdrPane } from "../packages/protocol/protocol.ts";
+import { FULL } from "./bounds.ts";
 
 const PANE = "p1";
+const READS = FULL ? 3 : 2;
 const pane = { pane_id: PANE, agent: "claude" } as HerdrPane;
 
 /** The asking drawn on screen (0: none). An answered one stays drawn until `cardTornDown`. */
@@ -82,7 +84,7 @@ const cards = new CardWaits(
 const roster: Roster = { all: () => [pane], pane: () => pane, lifetime: () => 0 };
 
 /** Nothing after the last read is seen by a rule. */
-const over = (): boolean => ticks >= 2 && !ticking;
+const over = (): boolean => ticks >= READS && !ticking;
 
 /** An asking off the screen that no read under way saw and no answer goes to never comes back: what it did is let go. */
 function settleGone(): void {
@@ -94,7 +96,7 @@ function settleGone(): void {
 }
 
 export const asks = (otherWords: boolean): void => {
-  if (over() || shown !== 0 || asked >= 2 || (asked === 0 && otherWords)) return;
+  if (over() || shown !== 0 || asked >= 2 || (otherWords && (asked === 0 || !FULL))) return;
   asked += 1;
   shown = asked;
   secondInOtherWords = otherWords;
@@ -103,7 +105,7 @@ export const asks = (otherWords: boolean): void => {
 };
 
 export const startTick = (): void => {
-  if (ticking || ticks >= 2) return;
+  if (ticking || ticks >= READS) return;
   ticks += 1;
   ticking = true;
   returned = 0;
@@ -165,4 +167,4 @@ export const nothingWrongWasSeen = (): boolean => violation === null;
 export const tellsWhatItKeeps = (): boolean => told === cards.waiting(PANE);
 export const anUnansweredCardIsWaitedOn = (): boolean => ticking || returned === 0 || returned !== shown || delivered[shown] === true || cards.waiting(PANE);
 export const aGoneCardIsLetGo = (): boolean => ticking || shown !== 0 || !(emptyReads >= 2 || emptyAfterAnswer) || !cards.waiting(PANE);
-export const anAnsweredCardKeepsNoOtherWait = (): boolean => ticking || !returnedAnswered || !cards.waiting(PANE) || cards.askingOf(PANE) === `asking:${String(returned)}`;
+export const anAnsweredCardKeepsNoOtherWait = (): boolean => ticking || !returnedAnswered || !cards.waiting(PANE) || waitAnswered;

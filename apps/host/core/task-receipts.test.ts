@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test";
 import type { PendingMessage } from "../../../packages/protocol/protocol.ts";
 import type { TaskOutcome, TaskReceipt } from "../../../packages/protocol/session-turn.ts";
-import { connectionData, type Client } from "./connections.ts";
+import { connectionData, send, type Client } from "./connections.ts";
 import { taskKey, TaskReceipts } from "./task-receipts.ts";
 
 const KEEP_MS = 600_000;
@@ -9,7 +9,7 @@ const KEEP_MS = 600_000;
 function receipts(limit = 8) {
   let now = 0;
   const clients = new Set<Client>(), scopes = new Map<Client, string>(), told = new Map<Client, TaskReceipt[]>();
-  const tasks = new TaskReceipts(clients, (client) => scopes.get(client), () => now, KEEP_MS, limit, () => {});
+  const tasks = new TaskReceipts(clients, (client) => scopes.get(client), () => now, KEEP_MS, limit, () => {}, send);
   const page = (scope: string): Client => {
     const frames: TaskReceipt[] = [];
     const client = { data: connectionData({ deviceId: "device", readOnly: false }), getBufferedAmount: () => 0,
@@ -78,7 +78,7 @@ it("ends a queued send as its row does: cancelled when discarded before it went,
   const sender = page("browser");
   for (const id of ["a", "b", "c", "d"]) {
     tasks.begin(key(id), "p", id);
-    tasks.accepted(key(id), `row-${id}`);
+    tasks.accepted(key(id), row(`row-${id}`, "queued"));
   }
   tasks.queue([row("row-b", "queued"), row("row-c", "queued"), row("row-d", "queued")], [{ id: "row-a", outcome: "discarded" }]);
   expect(asked(sender, "a")).toMatchObject({ state: "cancelled", accepted_at: expect.any(Number) });
@@ -102,7 +102,7 @@ it("keeps the turn of a row whose page left while it was on its way, and calls a
   const sender = page("browser");
   for (const id of ["a", "b", "c"]) {
     tasks.begin(key(id), "p", id);
-    tasks.accepted(key(id), `row-${id}`);
+    tasks.accepted(key(id), row(`row-${id}`, "queued"));
   }
   tasks.queue([row("row-a", "sending"), row("row-b", "queued"), row("row-c", "queued")]);
   tasks.queue([row("row-a", "uncertain"), row("row-b", "queued"), row("row-c", "queued")]);
@@ -133,9 +133,9 @@ it("keeps a send while the PC works on it, and forgets an ended or held one once
   tasks.begin(key("running"), "p", "running");
   tasks.started(key("running"), turn("turn-1").task);
   tasks.begin(key("queued"), "p", "queued");
-  tasks.accepted(key("queued"), "row-q");
+  tasks.accepted(key("queued"), row("row-q", "queued"));
   tasks.begin(key("held"), "p", "held");
-  tasks.accepted(key("held"), "row-h", true);
+  tasks.accepted(key("held"), row("row-h", "held"));
   expect(["running", "queued", "held"].map((id) => tasks.active(key(id)))).toEqual([true, true, false]);
   pass(KEEP_MS);
   expect(["running", "queued", "held"].map((id) => asked(sender, id).state)).toEqual(["started", "accepted", "outcome_unknown"]);
@@ -152,4 +152,31 @@ it("keeps a send while the PC works on it, and forgets an ended or held one once
   expect(["running", "queued", "refused"].map((id) => asked(sender, id).state)).toEqual(["started", "accepted", "outcome_unknown"]);
   tasks.begin(key("last"), "p", "last");
   expect(["running", "queued", "next"].map((id) => asked(sender, id).state)).toEqual(["outcome_unknown", "accepted", "sent"]);
+});
+
+it("follows a row that was on its way before its send was answered to the turn it becomes, though its page left", async () => {
+  for (const listed of ["sending", "uncertain"] as const) {
+    const { tasks, page, states } = receipts();
+    const sender = page("browser"), codex = turn("turn-1");
+    tasks.begin(key("a"), "p", "a");
+    tasks.lookup(sender, "p", "a");
+    tasks.queue([row("row-a", listed)]);
+    tasks.accepted(key("a"), row("row-a", listed), true);
+    tasks.queue([row("row-a", "uncertain")]);
+    tasks.dispatched("row-a", codex.task);
+    tasks.settled("row-a");
+    codex.end("finished");
+    await codex.task.outcome;
+    expect(states(sender)).toEqual(["sent", "accepted", "started", "finished"]);
+  }
+});
+
+it("ends a send asked for again under a row whose try is over and left it uncertain", async () => {
+  const { tasks, page, states } = receipts();
+  const sender = page("browser");
+  tasks.begin(key("again"), "p", "again");
+  tasks.lookup(sender, "p", "again");
+  tasks.accepted(key("again"), row("row-a", "uncertain"), false);
+  expect(states(sender)).toEqual(["sent", "accepted", "outcome_unknown"]);
+  expect(tasks.active(key("again"))).toBe(false);
 });

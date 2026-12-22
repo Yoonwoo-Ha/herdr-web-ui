@@ -15,16 +15,19 @@
  * - `holdsArePaired` and `hintOnlyWhileHolding`: each hold told is ended once, and the hint never outlives it.
  * - `timersBelongToTheList`: no timer is left once nothing waits.
  *
- * Bounds: 2 panes (`"p1"` first, one switch), 2 keys of printable text, 2 lists, 2 relay attempts, 1 gate change.
+ * Bounds: 2 panes (`"p1"` first, one switch), 2 keys of printable text, 2 lists, 2 relay attempts, 1 gate change. Without
+ * `--full` only the first list may wait for an attach, and two lists share 1 key.
  * Left out: chords and control keys, masked prompts, and the user's Send or Discard of a held draft.
  *
  * Traceability: `apps/web/src/lib/paneWaitList.ts`, `apps/web/src/lib/useTerminalMount.ts`
  */
 import { PaneWaitList } from "../apps/web/src/lib/paneWaitList.ts";
+import { FULL } from "./bounds.ts";
 
 type Pane = "p1" | "p2";
 interface Key { readonly n: number; readonly pane: Pane }
 
+const LISTS_AND_KEYS = FULL ? 4 : 3;
 const LIMIT_MS = 5_000;
 const PROOF_MS = 1_000;
 
@@ -111,7 +114,7 @@ function settle(): void {
 }
 
 export const takeBack = (): void => {
-  if (lists >= 2) return;
+  if (lists >= (FULL ? 2 : 1)) return;
   lists += 1;
   list.start(current);
   startedAt = clock;
@@ -120,7 +123,7 @@ export const takeBack = (): void => {
 };
 
 export const provisional = (): void => {
-  if (lists >= 2 || held[current]) return;
+  if (lists >= 2 || lists + keys.length >= LISTS_AND_KEYS || held[current]) return;
   lists += 1;
   attempt += 1;
   const deadline = clock + PROOF_MS;
@@ -131,7 +134,7 @@ export const provisional = (): void => {
 };
 
 export const type = (): void => {
-  if (keys.length >= 2) return;
+  if (keys.length >= 2 || lists + keys.length >= LISTS_AND_KEYS) return;
   const key: Key = { n: keys.length + 1, pane: current };
   keys.push({ pane: current, waiting: true });
   if (held[current]) { hold(current, key); return; }
