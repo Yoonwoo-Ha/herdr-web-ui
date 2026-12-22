@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import * as fs from "node:fs";
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { paneCommands } from "./command-catalog.ts";
-import { walkSkills } from "../skills/walk.ts";
+import { createWalkBudget, walkSkills } from "../skills/walk.ts";
 import { AGENT_SOURCES } from "../skills/index.ts";
 import type { AgentCommandSource } from "../skills/index.ts";
 import type { SlashCommand } from "../../../packages/protocol/protocol.ts";
@@ -601,7 +602,22 @@ describe.skipIf(process.platform === "win32")("Command Code discovery stays boun
       cwd = join(cwd, `p${depth}`);
       mkdirSync(cwd, { recursive: true });
     }
-    expect(cmdInChild(temp("cmd-home-"), cwd).exitCode).toBe(0);
+    // counted, not timed: a loaded machine takes longer over the whole budget than any deadline worth having
+    const budget = createWalkBudget();
+    const list = fs.readdirSync;
+    using visits = spyOn(fs, "realpathSync");
+    // past the budget a folder lists nothing, so a walk that lost its bound still ends, and fails the count
+    using lists = spyOn(fs, "readdirSync").mockImplementation(((...args: Parameters<typeof list>) => {
+      if (visits.mock.calls.length > budget.folders) throw new Error("a folder past the budget");
+      return list(...args);
+    }) as typeof list);
+    using looks = spyOn(fs, "statSync");
+    const names = AGENT_SOURCES.cmd!.discover({ home: temp("cmd-home-"), cwd, repoRoot: null, env: null, roots: {} }).map((row) => row.name);
+    expect(names).toContain("skill:agent-browser");
+    expect(lists.mock.calls.length).toBeGreaterThan(0);
+    // every folder the walk came to, a link back to an ancestor too: the tree holds far more of them than the budget
+    expect(visits.mock.calls.length).toBe(budget.folders);
+    expect(looks.mock.calls.length).toBeLessThanOrEqual(budget.entries);
   });
 
   it("reads custom commands whose header is never closed in bounded time", () => {

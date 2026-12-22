@@ -284,6 +284,15 @@ function launchRunner(options: RunnerOptions) {
     stderr: stderrText,
     until,
     ended: () => Promise.race([exited, Bun.sleep(LOADED_BOUND_MS).then(() => "still running" as const)]),
+    /** How it ended, however long a loaded machine takes over its many small steps: hung is one that called and said nothing new for 10 s. */
+    endedOrHung: async () => {
+      for (let seen = ""; ;) {
+        const code = await Promise.race([exited, Bun.sleep(10_000).then(() => "hung" as const)]);
+        const now = calls() + stderrText();
+        if (code !== "hung" || now === seen) return code;
+        seen = now;
+      }
+    },
     async [Symbol.asyncDispose]() {
       // the whole group: its slot loops outlive a SIGKILL of the launcher alone (no EXIT trap runs) and would
       // poll the fixtures deleted below
@@ -1439,27 +1448,21 @@ describe.skipIf(process.platform === "win32")("self-hosted runner launcher", () 
     }
   }, HUNG_RUN_MS);
 
-  it("leaves a slot's network it would make again that a container is on, and starts no runner in its slot", () => {
+  it("leaves a slot's network it would make again that a container is on, and starts no runner in its slot", async () => {
     for (const network of ["1 192.168.0.0/20", "1 10.213.0.0/24", "1"]) {
-      const { tempDir, args, env, logPath } = prepareRunner({ network });
-      try {
-        const result = spawnSync("bash", args, { encoding: "utf8", timeout: 10_000, env });
-        expect(result.error).toBeUndefined();
-        expect(result.status).toBe(1);
-        expect(result.stderr).toMatch(/\[herdr-ci-\S+-1\] .*herdr-ci-\S+-1-net \(\S.*; retrying in 30s/);
-        const calls = readFileSync(logPath, "utf8");
-        expect(calls).not.toContain("docker network create");
-        // the launcher's stop alone asks docker to remove it, and docker keeps it while a container is on it
-        expect(changesBeforeStop(calls)).toEqual([]);
-        expect(calls).toMatch(/^docker network rm herdr-ci-\S+-1-net$/m);
-        expect(readdirSync(tempDir).filter((file) => file.includes(".network-rm-"))).toEqual([]);
-        expect(calls).not.toContain("registration-token");
-        expect(calls.split("\n").filter((call) => runnerRun.test(call))).toEqual([]);
-      } finally {
-        rmSync(tempDir, { recursive: true, force: true });
-      }
+      await using launched = launchRunner({ network });
+      expect(await launched.endedOrHung()).toBe(1);
+      expect(launched.stderr()).toMatch(/\[herdr-ci-\S+-1\] .*herdr-ci-\S+-1-net \(\S.*; retrying in 30s/);
+      const calls = launched.calls();
+      expect(calls).not.toContain("docker network create");
+      // the launcher's stop alone asks docker to remove it, and docker keeps it while a container is on it
+      expect(changesBeforeStop(calls)).toEqual([]);
+      expect(calls).toMatch(/^docker network rm herdr-ci-\S+-1-net$/m);
+      expect(readdirSync(launched.tempDir).filter((file) => file.includes(".network-rm-"))).toEqual([]);
+      expect(calls).not.toContain("registration-token");
+      expect(calls.split("\n").filter((call) => runnerRun.test(call))).toEqual([]);
     }
-  });
+  }, HUNG_RUN_MS);
 
   it("refuses a block for the runner networks outside 10.0.0.0/8 and 172.16.0.0/16, or that is no network address, before starting anything", () => {
     for (const block of ["192.168.100.0/24", "192.168.0.0/16", "8.8.0.0/16", "100.64.0.0/16", "172.17.0.0/16", "172.30.0.0/24", "172.16.0.0/12", "10.213.0.1/16", "10.213.0.0/28", "10.213.0.0", "010.213.0.0/16"]) {

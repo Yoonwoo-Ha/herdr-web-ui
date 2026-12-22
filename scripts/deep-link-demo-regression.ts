@@ -267,8 +267,14 @@ await withDemoBrowser({ tempPrefix: "herdr-deep-link-demo-", afterTransport: DEM
       await page.locator('.agents-sidebar .agent-select[aria-current="true"]').waitFor();
       await waitQuery(page, "machine", null);
       assert.deepEqual(errors, []);
-      await page.goto(`${url}?pane=${encodeURIComponent(INFRA)}`);
-      await waitSelected(page, INFRA);
+      // The entries are made before the roster is in, while the app writes no address: on a page still settling it wrote
+      // its own over the entry just made (CI), and the Back or Forward this waits for had no such entry to land on.
+      const openHeld = async (): Promise<void> => {
+        await page.evaluate(() => sessionStorage.setItem("hold-roster", "1"));
+        await page.goto(`${url}?pane=${encodeURIComponent(INFRA)}`);
+        await page.waitForFunction(() => typeof (window as unknown as { __releaseRoster?: unknown }).__releaseRoster === "function" && document.querySelector(".sidebar-shell") !== null);
+      };
+      await openHeld();
       await page.evaluate(() => {
         history.pushState(null, "", "?");
         history.pushState(null, "", "?new=workspace&agent=codex");
@@ -282,8 +288,7 @@ await withDemoBrowser({ tempPrefix: "herdr-deep-link-demo-", afterTransport: DEM
       await page.locator('.agents-sidebar .agent-select[aria-current="true"]').waitFor();
       assert.equal(await page.getByRole("dialog", { name: /New workspace/ }).count(), 0, "an entry left before the roster arrived does not open its creation dialog");
       for (const machine of ["local", "removed"]) for (const forward of [false, true]) {
-        await page.goto(`${url}?pane=${encodeURIComponent(INFRA)}`);
-        await waitSelected(page, INFRA);
+        await openHeld();
         const here = await page.evaluate(() => location.search);
         await page.evaluate(({ here, machine, forward }) => {
           history.pushState(null, "", `?machine=${machine}&new=workspace&agent=codex&name=Held`);

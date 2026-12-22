@@ -140,6 +140,12 @@ const reach = async (page: Page, selector: string): Promise<{ hit: string | null
 
 const setPrompt = (page: Page, prompt: unknown): Promise<void> => page.evaluate((next) => { (window as unknown as { formPrompt: unknown }).formPrompt = next; }, prompt);
 const setPanePrompt = (page: Page, pane: string, prompt: unknown): Promise<void> => page.evaluate(([at, next]) => { (window as unknown as { panePrompts: Record<string, unknown> }).panePrompts[at as string] = next; }, [pane, prompt] as const);
+/** Every answer from here on is on its way until letAnswersBack: a delay could run out before a slow page has shown what comes first. */
+const holdAnswers = (page: Page): Promise<void> => page.evaluate(() => {
+  const gate = Promise.withResolvers<void>();
+  Object.assign(window, { formAnswerGate: gate.promise, formLetAnswersBack: gate.resolve });
+});
+const letAnswersBack = (page: Page): Promise<void> => page.evaluate(() => { (window as unknown as { formLetAnswersBack: () => void }).formLetAnswersBack(); });
 const returned = async (page: Page, count: number): Promise<void> => {
   await page.waitForFunction((n) => (window as unknown as { formReturned: number }).formReturned >= n, count, { timeout: 15_000 });
   await page.waitForTimeout(300);
@@ -187,8 +193,7 @@ const form = `<script>(() => {
   window.panePrompts = {};
   window.formAnswers = [];
   window.formNext = null;
-  window.formDelay = 0;
-  window.formAnswerGate = null;
+  window.formAnswerGate = Promise.resolve();
   window.formReturned = 0;
   window.formReadFails = false;
   window.formFailedReads = 0;
@@ -223,10 +228,14 @@ const form = `<script>(() => {
         // window.formNext: the form's next question, on screen once the answer is back, as the server waits for it
         const next = answer.pane_id === web ? window.formNext : null;
         window.formNext = null;
-        if (next === null) { if (answer.pane_id === web) window.formPrompt = null; else delete window.panePrompts[answer.pane_id]; }
-        // window.formDelay: the answer takes that long to come back, as send_keys and the re-read do
-        const gate = window.formAnswerGate ?? new Promise((done) => setTimeout(done, window.formDelay || 0));
-        return gate.then(() => { if (next !== null) window.formPrompt = next; window.formReturned += 1; return json({ ok: true }); });
+        // window.formAnswerGate: the answer is on its way until it opens (holdAnswers), as send_keys and the re-read are.
+        // The answered question stays on screen until then, unless the test put another there: the card reads the screen
+        // every 2 s, and a question gone before its answer is back would take the busy card with it
+        return window.formAnswerGate.then(() => {
+          if (promptOf(answer.pane_id) === prompt) { if (answer.pane_id === web) window.formPrompt = next; else delete window.panePrompts[answer.pane_id]; }
+          window.formReturned += 1;
+          return json({ ok: true });
+        });
       }
     }
     return demo(input, init);
@@ -650,19 +659,14 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
   if (part.next()) {
     const { page, errors, close } = await open({ width: 1440, height: 900, prompt: FORM });
     try {
-      await page.evaluate(() => {
-        const formAnswerGate = new Promise<void>((resolve) => {
-          window.addEventListener("qa-release-form-answer", () => resolve(), { once: true });
-        });
-        Object.assign(window, { formAnswerGate });
-      });
+      await holdAnswers(page);
       await page.locator(".prompt-card").getByRole("button", { name: /^1\. In memory/ }).click();
       await page.locator(".prompt-card-options[aria-busy=true]").waitFor();
       const elsewhere = page.locator(".app-header button:not([disabled]):visible").first();
       await elsewhere.focus();
       assert.equal(await elsewhere.evaluate((node) => document.activeElement === node), true);
       assert.equal(await page.locator(".prompt-card-options").getAttribute("aria-busy"), "true", "the answer is still on its way");
-      await page.evaluate(() => { window.dispatchEvent(new Event("qa-release-form-answer")); });
+      await letAnswersBack(page);
       await page.locator(".prompt-card").getByText(FORM.question).waitFor({ state: "detached" });
       assert.equal((await answersOf(page)).length, 1);
       assert.equal(await elsewhere.evaluate((node) => document.activeElement === node), true, "focus stays where the user put it while the answer was on its way");
@@ -811,7 +815,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
   if (part.next()) {
     const { page, errors, close } = await open({ width: 1440, height: 900, prompt: FORM });
     try {
-      await page.evaluate(() => { (window as unknown as { formDelay: number }).formDelay = 3500; });
+      await holdAnswers(page);
       await page.locator(".prompt-card").getByRole("button", { name: /^1\. In memory/ }).click();
       await page.locator(".prompt-card-options[aria-busy=true]").waitFor();
       await setPrompt(page, NEXT);
@@ -821,6 +825,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
       await watchCards(page);
       const second = page.locator(".prompt-card").getByRole("button", { name: /^2\. Redis/ });
       await second.focus();
+      await letAnswersBack(page);
       await returned(page, 1);
       assert.equal(await page.locator(".prompt-card").getByText(NEXT.question).count(), 1, "the prompt on screen is still there");
       assert.equal(await cardsRemoved(page), 0, "and was never taken away");
@@ -831,6 +836,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
       await page.locator(".prompt-card").getByText(NEXT.question).waitFor({ state: "detached" });
       await setPrompt(page, FORM);
       await page.locator(".prompt-card").getByText(FORM.title).waitFor();
+      await holdAnswers(page);
       await page.locator(".prompt-card").getByRole("button", { name: /^1\. In memory/ }).click();
       await page.locator(".prompt-card-options[aria-busy=true]").waitFor();
       await setPrompt(page, NEXT);
@@ -838,10 +844,10 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
       await page.locator(".composer-text").fill("3");
       await page.locator(".composer-text").press("Enter");
       await page.locator(".prompt-card-confirm").waitFor();
+      await letAnswersBack(page);
       await returned(page, 2);
       assert.equal(await page.locator(".prompt-card-option.is-typed .prompt-card-option-label").textContent(), "Postgres", "the typed pick of the prompt on screen still waits for Confirm");
       assert.equal((await answersOf(page)).length, 2, "and was not sent");
-      await page.evaluate(() => { (window as unknown as { formDelay: number }).formDelay = 0; });
       await page.locator(".prompt-card-confirm").getByRole("button", { name: "Confirm" }).click();
       await page.locator(".prompt-card").getByText(NEXT.question).waitFor({ state: "detached" });
       assert.deepEqual((await answersOf(page)).at(-1), { pane_id: panes.web, prompt_id: "demo-next", option_index: 2 });
@@ -877,14 +883,16 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
     const { page, errors, close } = await open({ width: 1440, height: 900, prompt: FORM });
     try {
       await page.evaluate((next) => {
-        const at = window as unknown as { formDelay: number; formNext: unknown; dockEmptied: number };
-        at.formDelay = 300;
+        const at = window as unknown as { formNext: unknown; dockEmptied: number };
         at.formNext = next;
         at.dockEmptied = 0;
         const dock = document.querySelector(".prompt-dock")!;
         new MutationObserver(() => { if (dock.querySelector(".prompt-card") === null) at.dockEmptied += 1; }).observe(dock, { childList: true, subtree: true });
       }, NEXT);
+      await holdAnswers(page);
       await page.locator(".prompt-card").getByRole("button", { name: /^1\. In memory/ }).click();
+      await page.locator(".prompt-card-options[aria-busy=true]").waitFor();
+      await letAnswersBack(page);
       await page.locator(".prompt-card").getByText(NEXT.question).waitFor();
       assert.equal(await page.evaluate(() => (window as unknown as { dockEmptied: number }).dockEmptied), 0, "the card never left the dock");
       assert.equal(await page.locator(".prompt-card-options").getAttribute("aria-busy"), "false", "the next question can be answered");
@@ -915,7 +923,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
 
       await setPrompt(page, PLAN);
       await page.waitForFunction(() => (window as unknown as { cardsRemoved: number }).cardsRemoved === 2, undefined, { timeout: 15_000 });
-      await page.evaluate(() => { (window as unknown as { formDelay: number }).formDelay = 3500; });
+      await holdAnswers(page);
       await page.locator(".prompt-card").getByRole("button", { name: /^1\. In memory/ }).click();
       await page.locator(".prompt-card-options[aria-busy=true]").waitFor();
       await setPrompt(page, AGAIN);
@@ -927,13 +935,13 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
       await watchCards(page);
       const second = page.locator(".prompt-card").getByRole("button", { name: /^2\. Redis/ });
       await second.focus();
+      await letAnswersBack(page);
       await returned(page, 1);
       assert.equal(await page.locator(".prompt-card").count(), 1, "the second asking is still on screen");
       assert.equal(await cardsRemoved(page), 0, "and was never taken away");
       assert.equal(await second.evaluate((node) => document.activeElement === node), true, "with the focus where it was, not in the message box");
       assert.equal(await page.locator(".prompt-card-option.is-typed .prompt-card-option-label").textContent(), "Postgres", "and its own typed pick still waiting for Confirm");
       assert.deepEqual(await answersOf(page), [{ pane_id: panes.web, prompt_id: "demo-plan", option_index: 0 }], "only the first asking was answered");
-      await page.evaluate(() => { (window as unknown as { formDelay: number }).formDelay = 0; });
       await page.locator(".prompt-card-confirm").getByRole("button", { name: "Confirm" }).click();
       await page.locator(".prompt-card").getByText(PLAN.question).waitFor({ state: "detached" });
       assert.deepEqual((await answersOf(page)).at(-1), { pane_id: panes.web, prompt_id: "demo-plan-asked-again", option_index: 2 }, "Confirm answers the second asking under its own id");
@@ -946,7 +954,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
     const { page, errors, close } = await open({ width: 1440, height: 900, prompt: FORM });
     try {
       await setPanePrompt(page, panes.hermes, OTHER);
-      await page.evaluate(() => { (window as unknown as { formDelay: number }).formDelay = 3500; });
+      await holdAnswers(page);
       await page.locator(".prompt-card").getByRole("button", { name: /^1\. In memory/ }).click();
       await page.locator(".prompt-card-options[aria-busy=true]").waitFor();
       await select(page, panes.hermes);
@@ -957,6 +965,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
       await page.locator(".prompt-card-confirm").waitFor();
       await watchCards(page);
       assert.equal(await page.evaluate(() => (window as unknown as { formReturned: number }).formReturned), 0, "the first pane's answer is still on its way");
+      await letAnswersBack(page);
       await returned(page, 1);
       assert.equal(await page.locator(".prompt-card").getByText(OTHER.question).count(), 1, "the other pane's prompt is still there");
       assert.equal(await cardsRemoved(page), 0, "and was never taken away");
@@ -964,7 +973,6 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
       assert.equal(await page.evaluate(() => document.activeElement?.className.split(" ")[0]), "composer-text", "the focus is where the user was typing");
       assert.deepEqual(await answersOf(page), [{ pane_id: panes.web, prompt_id: "demo-form", option_index: 0 }], "only the first pane's prompt was answered");
       assert.equal(await page.evaluate((pane) => (window as unknown as { panePrompts: Record<string, { id: string } | undefined> }).panePrompts[pane]?.id, panes.hermes), "demo-other", "the other pane's prompt is still open");
-      await page.evaluate(() => { (window as unknown as { formDelay: number }).formDelay = 0; });
       await page.locator(".prompt-card-confirm").getByRole("button", { name: "Confirm" }).click();
       await page.locator(".prompt-card").getByText(OTHER.question).waitFor({ state: "detached" });
       assert.deepEqual((await answersOf(page)).at(-1), { pane_id: panes.hermes, prompt_id: "demo-other", option_index: 1 });
@@ -1026,13 +1034,13 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
       await gone();
       assert.equal(await active(), "composer-text", "Enter in the card's field hands the focus to the message box");
       await ask();
-      await page.evaluate(() => { (window as unknown as { formDelay: number }).formDelay = 400; });
+      await holdAnswers(page);
       await option.focus();
       await page.keyboard.press("Enter");
       await page.locator(".prompt-card-options[aria-busy=true]").waitFor();
+      await letAnswersBack(page);
       await gone();
       assert.equal(await active(), "composer-text", "and after an answer that took a moment");
-      await page.evaluate(() => { (window as unknown as { formDelay: number }).formDelay = 0; });
       await ask();
       await option.click();
       await gone();
