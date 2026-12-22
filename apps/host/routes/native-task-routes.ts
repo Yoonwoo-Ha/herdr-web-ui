@@ -139,7 +139,7 @@ async function openWorker(route: RouteRequest, input: WorkerLaunch, lifetime: st
   const to = created.pane_id;
   broadcastAll({ type: "session-changed" });
   if (!opened(to) || !allowed()) throw new NativeTaskError("task_interrupted", "Check the new tab.");
-  const launched = await agents.launch(to, { kind: input.agent }, undefined, undefined, allowed);
+  const launched = await agents.launch(to, agents.asSaved({ kind: input.agent }), undefined, undefined, allowed);
   broadcastAll({ type: "session-changed" });
   if (!launched.agent_started) {
     return { to, terminal: created.terminal_id, failure: { state: "failed" as const, reason: launched.error.code } };

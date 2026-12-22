@@ -66,7 +66,7 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
 }) {
   const sidecar = typeof options.sidecar === "function" ? options.sidecar() : options.sidecar ?? (options.terminalAttach === undefined ? sidecarAvailable() : options.terminalAttach !== false);
   const sessions = new SessionManager(options.herdrIdentity);
-  const agents = new AgentController(options, sessions, shellAgents);
+  const agents = new AgentController(options, sessions, shellAgents, () => preferences.get().settings);
   const { terminalAttach, terminalAttachKnown } = sessions.attachSupport(options.terminalAttach, sidecar);
   const retryFor = options.attachRetryForMs ?? ATTACH_RETRY_FOR_MS;
   const heldRetry = options.attachHeldRetryMs ?? ATTACH_HELD_RETRY_MS;

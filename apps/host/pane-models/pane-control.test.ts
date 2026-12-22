@@ -383,6 +383,21 @@ describe("a pane's model controls, as each agent offers them (today's paths, kep
     expect(sent).toEqual(["/model m2"]);
   });
 
+  it("names the refusal Claude recorded for a line whose answer was lost, and none that stood before it", async () => {
+    for (const [answers, code] of [[true, "model_change_failed"], [false, "outcome_unknown"]] as const) {
+      const paneId = freshPane();
+      panes({ [paneId]: showing("s1", "claude") });
+      let turns = [refusedAt("2026-12-22T00:00:00Z")];
+      claudeTerminal(() => UNUSED, () => {
+        if (answers) turns = [...turns, refusedAt("2026-12-22T00:00:09Z")];
+        throw new HcError("timeout", "hc terminal.send timed out");
+      });
+      spy(conversation, "paneConversation", async () => ({ metadata: { model: "m1", reasoning_effort: null }, history_id: "first", source: "claude-transcript", turns, cursor: null, version: "1" }));
+      const binding = (await json(await route(paneId))).body["binding"];
+      expect(await json(await route(paneId, { binding, model: "m2" }))).toMatchObject({ status: 409, body: { error: { code } } });
+    }
+  });
+
   const refusedAt = (ts: string) => ({ role: "user" as const, ts, parts: [{ kind: "notice" as const, text: "API error: 400 · model not changed", source: "local-command" as const }] });
 
   it("takes no other session's first history, nor the refusal recorded in it, for the answer to a fresh Claude's change", async () => {

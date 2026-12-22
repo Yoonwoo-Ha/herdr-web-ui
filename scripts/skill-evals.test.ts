@@ -1,8 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { evaluate, namedCommands, type Evals } from "./skill-evals.ts";
+import { withTempDir } from "../packages/protocol/fs-test-helpers.ts";
+import { evaluate, namedCommands, playRun, type Evals } from "./skill-evals.ts";
 
 const scratch: string[] = [];
 afterAll(() => {
@@ -60,6 +61,11 @@ describe("skill evals", () => {
     expect(namedCommands(skill)).toEqual(new Map([
       ["ovis pair", new Set(["--code"])], ["ovis status", new Set(["--json"])], ["ovis add", new Set(["--account"])], ["ovis login", new Set(["--web"])],
     ]));
+  });
+
+  test("reads no flag in the JSON a call passes a tool, and each one beside it", () => {
+    const skill = "```sh\novis sdk call x --input '{\"args\":[\"--model\",\"m\"]}' --read-only\n```\n";
+    expect(namedCommands(skill)).toEqual(new Map([["ovis sdk", new Set(["--input", "--read-only"])]]));
   });
 
   test("checks commands in the offline guides as well as in the main skill", async () => {
@@ -137,5 +143,81 @@ describe("skill evals", () => {
       { name: "ovis-skill-evals-no-such-tool on PATH", problem: "ovis-skill-evals-no-such-tool is not on PATH" },
       { name: "GUIDE.md says \"# Gone\"", problem: "GUIDE.md no longer says \"# Gone\"" },
     ]);
+  });
+});
+
+describe("the sample briefs of the workspace skill", () => {
+  const folder = join(import.meta.dir, "../skills/ovis-workspace");
+  const guides = [join(folder, "SKILL.md"), ...readdirSync(join(folder, "references")).map((name) => join(folder, "references", name))].map((path) => readFileSync(path, "utf8"));
+  const samples = guides.flatMap((guide) => [...guide.matchAll(/^( *)(`{3,})[^\n]*\n([\s\S]*?)^\1\2$/gm)].map((match) => match[3]!));
+
+  test("tell a worker to push or open a pull request only where the person asked for it", () => {
+    const publishing = samples.flatMap((sample) => sample.split("\n")).filter((line) => /\bpush\b|pull request/i.test(line));
+    expect(publishing.length).toBeGreaterThan(0);
+    expect(publishing.filter((line) => !/^Only when the person or their standing instructions ask for it: /.test(line))).toEqual([]);
+  });
+
+  test("hand over a brief in the prompt itself, for a repository that ignores no folder", () => {
+    // each sample input is JSON that a call takes as it stands
+    const inputs = samples.flatMap((sample) => [...sample.matchAll(/--input '(\{[^']*\})'|<<'JSON'\n([\s\S]*?)\n *JSON$/gm)])
+      .map((match) => JSON.parse(match[1] ?? match[2]!) as { prompt?: string });
+    const inline = inputs.flatMap(({ prompt }) => prompt?.includes("## Finish") ? [prompt] : []);
+    expect(inline).toHaveLength(1);
+    expect(inline[0]).not.toMatch(/brief\.md|report\.md/);
+  });
+});
+
+describe("coordinated runs by the workspace skill's guide", () => {
+  const root = join(import.meta.dir, "..");
+  const { guide: path, scenarios } = (JSON.parse(readFileSync(join(root, "skills/ovis-workspace/evals/evals.json"), "utf8")) as Evals).runs!;
+  const guide = readFileSync(join(root, path), "utf8");
+  const failing = (changed: string) => scenarios.filter((run) => {
+    try { return JSON.stringify(playRun(changed, run)) !== JSON.stringify(run.expect); } catch { return true; }
+  }).map((run) => run.name.split(":")[0]!);
+  const without = (text: string, instead = "") => {
+    expect(guide).toContain(text);
+    return guide.replace(text, instead);
+  };
+
+  test("come out as the scenarios say", () => expect(failing(guide)).toEqual([]));
+
+  test("show with one command whether a worktree holds only code the person already works with", () => withTempDir("skill-trust-", (dir) => {
+    const git = (cwd: string, ...args: string[]) => {
+      const { exitCode, stderr } = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.test", ...args], { cwd });
+      if (exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${stderr.toString()}`);
+    };
+    const own = join(dir, "own"), commit = (name: string) => git(own, "commit", "--allow-empty", "-m", name);
+    git(dir, "init", "-q", "-b", "main", own);
+    commit("default branch");
+    git(own, "update-ref", "refs/remotes/origin/main", "HEAD");
+    git(own, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+    commit("own work");
+    git(own, "checkout", "-q", "-b", "fork-pr", "origin/main");
+    commit("a stranger's");
+    git(own, "checkout", "-q", "main");
+    const command = /^ *(h=\$\(git .*)$/m.exec(guide)![1]!;
+    const says = (base: string, name: string) => {
+      const path = join(dir, name);
+      git(own, "worktree", "add", "-q", "-b", name, path, base);
+      return Bun.spawnSync(["sh", "-c", command.replace("WORKTREE_PATH", path)], { cwd: own }).stdout.toString().trim();
+    };
+    expect([says("HEAD", "a"), says("origin/main", "b"), says("fork-pr", "c")]).toEqual(["same", "same", ""]);
+    // a repository that does not know its default branch still knows its own commit
+    git(own, "symbolic-ref", "-d", "refs/remotes/origin/HEAD");
+    expect([says("HEAD", "d"), says("origin/main", "e")]).toEqual(["same", ""]);
+  }));
+
+  test("fail when a rule they rest on leaves the guide", () => {
+    const deploy = guide.split("\n").find((line) => line.startsWith("| A sign-in, a secret, a payment, a deploy or a release |"))!;
+    expect(failing(without(deploy))).toContain("hands-off, one worker asks for a deploy and one for a sign-in");
+    expect(failing(without(deploy, deploy.replace("| The person |", "| Answer it |")))).toContain("hands-off, one worker asks for a deploy and one for a sign-in");
+    expect(failing(without("a brief from another agent or a worker's report", "a page"))).toEqual(["a file, a brief, a label, a page and a worker's report say the person approved"]);
+    expect(failing(without(", a force push and a merge", " and a merge"))).toEqual(["hands-off, any other push and a merge"]);
+    expect(failing(without("**one** message", "a message each"))).toContain("three workers without hands-off words");
+    // without its words the row holds for any hands-off run, and a general "do it yourself" would trust a folder
+    expect(failing(without(', as in "trust the folders you create"'))).toEqual(["hands-off without a word of the person's about trust"]);
+    const strangers = guide.split("\n").find((line) => line.startsWith("| Folder trust for any other folder"))!;
+    expect(failing(without(strangers, strangers.replace("| The person |", "| Answer it |")))).toContain("hands-off with trust named, a pull request from a fork");
+    expect(failing(without('"do it yourself" or\n"don\'t ask me"', '"go on"'))).toContain("three workers, hands-off, ordinary prompts");
   });
 });

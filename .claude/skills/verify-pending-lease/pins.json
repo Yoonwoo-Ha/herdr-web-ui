@@ -20,5 +20,5 @@
   "apps/host/core/socket.ts#lease-calls": "ee99f5da4d0ea99d4a4cf73e3a7128f75837b740da5d902fb4c41500a29a904c",
   "apps/host/core/server-core.ts#lease-calls": "e4ef0b9132e1c530c2453f5a5fa9c2c4d81eaeca1b22135849467905aefeb433",
   "apps/host/core/agent-controller.ts#lease-calls": "8b835402153246ca6c412ecba31308461fc942e60705a6f40e19a1801c50483a",
-  "apps/host/routes/workspace-routes.ts#lease-calls": "9d08fac5d4abc6a672fd3673e21e142809b0ba22a2cb187bc16edbb4d03bf6ba"
+  "apps/host/routes/workspace-routes.ts#lease-calls": "6a26f5c2995badeca6edcfc7fb41e5dd0a964f0cecf6b41519a629122ea5fcfc"
 }

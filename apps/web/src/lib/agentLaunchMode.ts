@@ -1,50 +1,13 @@
-import { hasNoControlCharacters, CLAUDE_EFFORTS, CLAUDE_ULTRACODE_SETTINGS, CODEX_EFFORTS, DSH_EFFORTS, MODEL_NAME } from "../../../../packages/protocol/launch-rules.ts";
+import {
+  agentPermissionArgs, hasNoControlCharacters, launchModeArgs, AGENT_PERMISSIONS, CLAUDE_EFFORTS, CLAUDE_LAUNCH_MODES, CLAUDE_ULTRACODE_SETTINGS, CODEX_EFFORTS,
+  CODEX_LAUNCH_MODES, DSH_EFFORTS, MODEL_NAME, PERMISSION_ON,
+  type AgentPermission, type ClaudeLaunchMode, type CodexLaunchMode,
+} from "../../../../packages/protocol/launch-rules.ts";
 import type { Translate } from "./i18n.ts";
 
-export { CLAUDE_EFFORTS, CODEX_EFFORTS };
+export { AGENT_PERMISSIONS, CLAUDE_EFFORTS, CLAUDE_LAUNCH_MODES, CODEX_EFFORTS, CODEX_LAUNCH_MODES, PERMISSION_ON };
+export type { AgentPermission, ClaudeLaunchMode, CodexLaunchMode };
 
-/** Claude Code's `--permission-mode` choices; "default" leaves the flag out */
-export const CLAUDE_LAUNCH_MODES = ["default", "acceptEdits", "auto", "plan", "dontAsk", "bypassPermissions"] as const;
-export type ClaudeLaunchMode = (typeof CLAUDE_LAUNCH_MODES)[number];
-
-/** Codex's `/approvals` presets, each a sandbox and an approval policy; "default" leaves both out */
-export const CODEX_LAUNCH_MODES = ["default", "readOnly", "auto", "fullAccess"] as const;
-export type CodexLaunchMode = (typeof CODEX_LAUNCH_MODES)[number];
-
-const CODEX_ARGS: Record<Exclude<CodexLaunchMode, "default">, string[]> = {
-  readOnly: ["--sandbox", "read-only", "--ask-for-approval", "on-request"],
-  auto: ["--sandbox", "workspace-write", "--ask-for-approval", "on-request"],
-  fullAccess: ["--sandbox", "danger-full-access", "--ask-for-approval", "never"],
-};
-
-/**
- * The permission flag each other agent's own command line takes, read from its `--help` in an isolated HOME on
- * 2026-11-29 (the version beside each). `switch`: one setting that skips asking; `modes`: the values of one flag, with
- * the one that skips asking (Settings → Permissions' "Skip confirmations for every agent"). Kiro takes its flag on
- * `chat` only (the top level refuses it), and herdr types `kiro-cli` for the kind kiro (apps/host/herdr-core/core-wire-parts.ts),
- * so its words lead the launch. Ovis only adds these to the command line; no agent's own settings file is written.
- */
-export type AgentPermission =
-  | { readonly kind: "switch"; readonly args: readonly string[] }
-  | { readonly kind: "modes"; readonly flag: string; readonly modes: readonly string[]; readonly skip: string };
-export const AGENT_PERMISSIONS: Readonly<Record<string, AgentPermission>> = {
-  copilot: { kind: "switch", args: ["--allow-all"] }, // 1.0.109
-  opencode: { kind: "switch", args: ["--auto"] }, // 2.2.2
-  devin: { kind: "modes", flag: "--permission-mode", modes: ["auto", "accept-edits", "smart", "dangerous"], skip: "dangerous" }, // 3000.12.43
-  grok: { kind: "modes", flag: "--permission-mode", modes: ["default", "acceptEdits", "auto", "dontAsk", "bypassPermissions", "plan"], skip: "bypassPermissions" }, // 1.0.92
-  agy: { kind: "switch", args: ["--dangerously-skip-permissions"] }, // 1.5.20
-  kiro: { kind: "switch", args: ["chat", "--trust-all-tools"] }, // 3.6.2
-  omp: { kind: "modes", flag: "--approval-mode", modes: ["always-ask", "always-ask-cached", "write", "yolo"], skip: "yolo" }, // 18.14.0
-  omo: { kind: "modes", flag: "--permission-preset", modes: ["ask", "read-only", "auto", "accept-edits", "workspace", "full-access"], skip: "full-access" }, // 5.1.86
-  cmd: { kind: "modes", flag: "--permission-mode", modes: ["default", "plan", "accept-edits", "dont-ask", "yolo"], skip: "yolo" }, // 1.88.2
-  muse: { kind: "modes", flag: "--approval-mode", modes: ["untrusted", "on-request", "never"], skip: "never" }, // 1.4.25
-  droid: { kind: "modes", flag: "--auto", modes: ["low", "medium", "high"], skip: "high" }, // 1.9.0
-  gemini: { kind: "modes", flag: "--approval-mode", modes: ["default", "auto_edit", "yolo", "plan"], skip: "yolo" }, // 0.71.1
-  qwen: { kind: "modes", flag: "--approval-mode", modes: ["plan", "default", "auto-edit", "auto", "yolo"], skip: "yolo" }, // 0.28.4
-  kimi: { kind: "switch", args: ["--auto"] }, // 2.8.1: Never Ask mode
-};
-/** a switch that is on */
-export const PERMISSION_ON = "on";
 /** each agent's choice by its kind; an agent absent adds no flag, as before */
 export type AgentPermissions = Readonly<Record<string, string>>;
 
@@ -73,17 +36,10 @@ export function skipPermission(permission: AgentPermission): string {
   return permission.kind === "switch" ? PERMISSION_ON : permission.skip;
 }
 
-function permissionArgs(kind: string, value: string | undefined): readonly string[] {
-  const permission = Object.hasOwn(AGENT_PERMISSIONS, kind) ? AGENT_PERMISSIONS[kind]! : null;
-  if (permission === null || value === undefined) return [];
-  if (permission.kind === "switch") return value === PERMISSION_ON ? permission.args : [];
-  return permission.modes.includes(value) ? [permission.flag, value] : [];
-}
-
 /** a stored choice kept only where AGENT_PERMISSIONS takes it: anything else would start an agent on a flag nobody chose */
 export function sanitizeAgentPermissions(value: unknown): AgentPermissions {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
-  return Object.fromEntries(Object.entries(value).filter(([kind, choice]) => typeof choice === "string" && permissionArgs(kind, choice).length > 0));
+  return Object.fromEntries(Object.entries(value).filter(([kind, choice]) => agentPermissionArgs(kind, choice).length > 0));
 }
 
 export interface LaunchModes {
@@ -260,9 +216,7 @@ export function modelDraftAfterSync(kind: string, draft: string, model: string):
 }
 
 export function launchArgs(kind: string, modes: LaunchModes, choices: LaunchChoices = {}): string[] | undefined {
-  const args: string[] = [...permissionArgs(kind, modes.agentPermissions[kind])];
-  if (kind === "claude" && modes.claudeLaunchMode !== "default") args.push("--permission-mode", modes.claudeLaunchMode);
-  if (kind === "codex" && modes.codexLaunchMode !== "default") args.push(...CODEX_ARGS[modes.codexLaunchMode]);
+  const args: string[] = [...launchModeArgs(kind, modes)];
   const can = launchCapabilities(kind);
   const { model, effort } = validSelection(kind, choices.model ?? "", choices.effort ?? "");
   if (model) args.push("--model", model);

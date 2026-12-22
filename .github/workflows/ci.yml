@@ -493,6 +493,7 @@ jobs:
           # one file per line, longest first: a new live test file is added by adding its line. Every test file that reads
           # OVIS_TEST_HC_BIN is named in this job, or it skips in CI without a word (the hc-live-files guard test)
           files=(
+            ./apps/host/routes/saved-launch-mode.contract.test.ts
             ./apps/tui/testing/with-core-signals.live.test.ts
             ./apps/tui/testing/with-core-live.contract.test.ts
             ./apps/desktop/linux/before-remove.live.test.ts

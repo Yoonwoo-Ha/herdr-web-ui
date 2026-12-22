@@ -279,7 +279,7 @@ carry are left out of the network events it hears (a script it runs in the page 
 shows), it sends no file, opens no other page and keeps the page's 1280x800 view, and while the person holds the page
 its input, navigations and scripts fail with `browser_control_paused`. The connection closes when the control ends.
 
-The [ovis-workspace skill](../skills/ovis-workspace/SKILL.md#drive-a-page) walks an agent through it, refusals included.
+The ovis-workspace skill's [browser guide](../skills/ovis-workspace/references/browser.md) walks an agent through it, refusals included.
 Ovis installs that skill for the agents on its PC and keeps it current with the running version
 ([Keeping the skill at hand](agent-setup.md#keeping-the-skill-at-hand), `ovis skill status`).
 
@@ -309,10 +309,15 @@ key to the same host using the same identity. A different request with that key 
 `tasks.list()` and `tasks.read(id)` recover past tasks. Both the source pane and the new tab run on
 the directly connected PC. For a worker already open, use [tasks.assign](#reuse-a-worker-with-its-current-permissions).
 
-By default, `tasks.start` accepts `codex`, `claude`, `agy` and `pi`. It opens one ordinary tab in the
-source workspace using the harness defaults. It does not copy another tab's launch choices
-or read a browser's saved permission selection. Once the host can
-confirm the target conversation and the runtime shows the agent ready for a message, it sends the
+By default, `tasks.start` accepts `codex`, `claude`, `agy` and `pi`. It opens one ordinary tab in the source
+workspace. It does not copy another tab's launch choices. The agent starts in the mode saved for it in this PC's
+**Settings → Permissions**. The same holds for `sessions.spawn` and for an `agent` in `workspaces.create`,
+`workspaces.create_tab` and `workspaces.worktrees_create`, with or without `args` for the model, effort, folders,
+conversation or prompt. Any other option in `args`, such as a permission mode or a list of allowed tools, is the
+call's own choice: the agent then starts exactly as `args` say, without the saved mode. The saved mode is the one
+shared between this PC's browsers: with none saved, the agent starts at its own default.
+
+Once the host can confirm the target conversation and the runtime shows the agent ready for a message, it sends the
 prompt through the normal delegation path. Herdr can show a new agent as `unknown` for seconds
 after its prompt is drawn. The task stays `opening` meanwhile.
 A short instruction appended to the prompt tells the worker to report the result.
@@ -346,7 +351,8 @@ Nothing was sent in any of these. An agent without this limit, such as Claude Co
 
 Each wait returns on a question, report or end state, or after at most 60 seconds. A timeout
 returns the latest state. Use `taskNeedsAttention` from `@ovis/sdk/core` to decide when to stop
-waiting. A question needs the person. While `waiting` is true every wait returns at once, so pause
+waiting. A question needs the person, or a coordinator they told to run without them. Folder trust needs the person
+unless they also named trust (`ovis sdk guide orchestration`). While `waiting` is true every wait returns at once, so pause
 between reads. A task released with `tasks.cancel(id, { by: own.paneId })`
 can still be running. Cancellation never closes a tab.
 
@@ -466,7 +472,7 @@ entry PC. It returns only an explicitly published upload with a matching digest.
 ## Open a worker on another PC
 
 Select the destination PC and a workspace from that PC. The launch endpoint opens a new tab
-using native defaults. It accepts neither a prompt nor an existing pane as a destination.
+in the permission mode saved on that PC. It accepts neither a prompt nor an existing pane as a destination.
 The SDK sends an optional prompt on the caller's authorized connection after verifying the
 returned selection. This keeps the original access checks on the input path.
 The launch answers once the new agent is shown ready, or 10 seconds after its conversation is confirmed.

@@ -243,7 +243,7 @@ const SURFACE_SPECS = [
   {
     ...TASK_WRITE,
     name: "tasks.start",
-    description: "Open a new tab using native agent defaults and delegate once its conversation is verified. To keep an existing tab's permissions, use tasks.assign. Reuse the same key on a lost response. Follow the ID with tasks.wait.",
+    description: "Open a new tab in the mode the person saved for that agent and delegate once its conversation is verified. To keep an existing tab's permissions, use tasks.assign. Reuse the same key on a lost response. Follow the ID with tasks.wait.",
     schema: z.strictObject({
       ...TASK_FIELDS,
       label: TASK_LABEL,
@@ -252,7 +252,7 @@ const SURFACE_SPECS = [
   {
     ...TASK_WRITE,
     name: "tasks.assign",
-    description: "Reuse the person's chosen idle agent with its current permissions. For each new assignment verify the workspace, terminal and intended conversation using sessions.list. A first agy turn can change the binding. If unsure, stop. Use the verified row's paneId as to and copy its full target. Follow the ID with tasks.wait.",
+    description: "Reuse an idle agent the person chose, or your own worker, with its current permissions. For each new assignment verify the workspace, terminal and intended conversation using sessions.list. A first agy turn can change the binding. If unsure, stop. Use the verified row's paneId as to and copy its full target. Follow the ID with tasks.wait.",
     schema: z.strictObject({
       ...TASK_FIELDS,
       to: NON_EMPTY.meta({ description: "The selected worker pane ID." }),
@@ -416,7 +416,7 @@ const SURFACE_SPECS = [
     name: "sessions.set_model",
     category: "sessions",
     access: "write",
-    description: "Select a model offered by sessions.model. Claude Code also saves it as the default for new Claude sessions; to avoid that, pass --model in the agent args at launch. outcome_unknown: the change went out unconfirmed, so read sessions.model before trying again.",
+    description: "Select a model offered by sessions.model. Claude Code and Antigravity also save it as the default for new sessions; to avoid that, pass --model in the agent args at launch. outcome_unknown: the change went out unconfirmed, so read sessions.model before trying again.",
     schema: z.strictObject({
       ...SESSION_PANE_FIELDS,
       binding: MODEL_BINDING,
@@ -427,7 +427,7 @@ const SURFACE_SPECS = [
     name: "sessions.set_reasoning",
     category: "sessions",
     access: "write",
-    description: "Select a reasoning effort offered by sessions.model. Claude Code can also save it as the default for new Claude sessions. outcome_unknown: read sessions.model before trying again.",
+    description: "Select a reasoning effort offered by sessions.model. Claude Code and Antigravity can also save it as the default for new sessions. outcome_unknown: read sessions.model before trying again.",
     schema: z.strictObject({
       ...SESSION_PANE_FIELDS,
       binding: MODEL_BINDING,
