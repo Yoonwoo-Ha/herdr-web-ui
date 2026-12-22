@@ -396,23 +396,31 @@ A task can end without a report. Its `reason` says what the host saw:
 None of these is a result. Read the worker's conversation, and never resend a prompt whose delivery
 is unknown. A worker can still report after its turn ended, which clears the reason.
 
-The host looks whether a worker's process still runs each time its pane is not at work, and every ten seconds from then on.
-Once that process has ended, the person has 30 seconds to start the agent again in that tab. The same conversation in a new
-process keeps the task. It then waits at its prompt, which ends nothing: the task goes on with the next turn there, or reads
-`task_turn_unknown` after ten minutes without one. The report of a new process can be refused (`task_target_changed`): its
-result is then in its reply. For Antigravity the host cannot tell which conversation a new process shows. One started there
-is not called gone, but its turns do not end the task: it reads `task_turn_unknown` ten minutes after the old process ended,
-or at the end of a turn that runs longer. A worker on another PC, or one whose process the host cannot read, is never called
-gone.
+The host looks whether a worker's process still runs each time its pane is not at work, and every ten seconds from then
+on. Once that process has ended, the person has 30 seconds to start the agent again in that tab. The same conversation
+in a new process keeps the task. It then waits at its prompt, which ends nothing: the task goes on with the next turn
+there, or reads `task_turn_unknown` after ten minutes without one. The host takes the report of a new process of Claude
+Code or Codex, and of Antigravity unless the task was the first prompt of its conversation. It refuses that of a new Pi
+process (`task_target_changed`): its result is then in its reply. For Antigravity the host cannot tell which
+conversation a new process shows. One started there is not called gone, but its turns do not end the task: it reads
+`task_turn_unknown` ten minutes after the old process ended, or at the end of a turn that runs longer. A worker on
+another PC, or one whose process the host cannot read, is never called gone.
 
 The report can say `completed`, `blocked` or `failed`. It accompanies the turn state, even
 when the agent cannot prove the turn ended. It is a claim to verify. Ovis checks the
 worker's conversation again and treats `by` as a cooperative caller identifier. It never
 opens or uploads reported paths. Review files with the existing workspace-scoped file tools.
 
+Only the conversation that got the task can report it, in the terminal it was sent to. That still holds after the Ovis host
+restarted or the tab moved to another tab or workspace, also where the worker names its pane by the ID it had before. Ovis
+knows it by the session ID of Claude Code and Codex, by the session file and branch of Pi, and by Antigravity's own
+conversation file. Another conversation or agent in that pane is refused, and so is every worker after Herdr or
+herdr-core itself was replaced by a new server. The refusal says what the worker does with its result. A task that was sent
+by an older Ovis can still be refused after a restart or a move.
+
 The host keeps up to 256 task records. Finished tasks expire 24 hours after their last update.
-The private journal in the host state folder stores request digests, pane IDs, state and
-worker reports. Keep credentials out of reports. After a host restart, unfinished native work
+The private journal in the host state folder stores digests of requests and of the workers' conversations, pane IDs, state
+and worker reports. Keep credentials out of reports. After a host restart, unfinished native work
 is `unknown` with `host_restarted`. Check Terminal before taking another action. Recovery does not start workers.
 
 ### Reuse a worker with its current permissions

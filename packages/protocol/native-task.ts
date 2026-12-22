@@ -86,6 +86,17 @@ export const TASK_PATH = "/api/native-tasks";
 export const TASK_REPORT_MAX = 4096;
 export const TASK_ARTIFACT_MAX = 16;
 
+/**
+ * Why a report is refused, in words its worker can act on. The SDK shows these as they are, and no other text of a host.
+ * `conversation` and `closed` come as `task_target_changed`, the others as `task_access`.
+ */
+export const TASK_REPORT_REFUSALS = {
+  conversation: "Ovis cannot prove that this pane shows the conversation that got this task. Do not report again: put the result in your reply, where whoever sent the task can read it.",
+  closed: "Ovis takes no report of this task now: it was cancelled or never sent, or its prompt is still on its way. Try once more in a few seconds. If it is refused again, put the result in your reply.",
+  pane: "`by` is not the pane that got this task. Pass your own pane ID. If you did, put the result in your reply, where whoever sent the task can read it.",
+  unseen: "Ovis cannot see now which conversation this pane shows. Try once more in a few seconds. If it is refused again, put the result in your reply.",
+} as const;
+
 export function taskNeedsAttention(task: NativeTask): boolean {
   return !!task.report || !!task.waiting || !["opening", "sent", "accepted", "working"].includes(task.state);
 }

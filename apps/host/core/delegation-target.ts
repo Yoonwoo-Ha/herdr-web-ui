@@ -8,11 +8,13 @@ import { sidebarAgents } from "../../../packages/protocol/agent-roster.ts";
 import { sessionBinding } from "../../../packages/protocol/live-session.ts";
 import type { SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { agentProcessInFront, processesInFront } from "../panes/agent-process.ts";
+import { agyLedger } from "../panes/agy-selection.ts";
 import { exitedUnreaped } from "../platform/process-owner.ts";
 import { processAlive, processStartIdentity, processStartUpperBound } from "../platform/process-start.ts";
 import { windowsProcessStarted, windowsProcessTable } from "../platform/windows-processes.ts";
 import type { DelegationPin } from "./delegations.ts";
 import { confirmedTargets } from "./session-targets.ts";
+import { conversationIn, placeOf, type SeenWorker } from "./task-worker.ts";
 
 /**
  * The agents whose plain Chat text takes a session target (pending-frames.ts matchesTarget, the Pi branch). OpenCode's
@@ -50,6 +52,15 @@ export async function pinTarget(snapshot: SessionSnapshot, paneId: string): Prom
   if (!binding) return null;
   const run = await agentInFront(paneId, pane.agent);
   return { pin: { binding, terminal: pane.terminal_id, agent: pane.agent, pid: run?.pid ?? null, start: run?.start ?? null }, agent, status: pane.agent_status };
+}
+
+/** The agents whose binding does not name their conversation: it is the ledger their process holds. */
+const LEDGERS: ReadonlyMap<string, (paneId: string, binding: string) => string | null> = new Map([["agy", (paneId, binding) => agyLedger(paneId, binding)]]);
+
+/** What a native task knows its worker by (task-worker.ts). It waits for nothing, so it tells of the conversation just pinned. */
+export function seenWorker({ agent, pin: { binding, terminal, pid, start } }: PinnedTarget, paneId: string, lifetime: string): SeenWorker {
+  return { binding, place: placeOf(lifetime, terminal), conversation: LEDGERS.get(agent)?.(paneId, binding) ?? conversationIn(binding),
+    run: pid === null || start === null ? null : `${pid}@${start}` };
 }
 
 /**

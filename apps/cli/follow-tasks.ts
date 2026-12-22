@@ -274,7 +274,7 @@ class Follow {
     }
     if (told?.kind !== "restart") {
       return { kind: "news", told: { kind: "restart", at: null, card: null },
-        text: `Ovis restarted while ${nameOf(task)} was open. Its worker is not stopped by that, but its report can be refused now: its result is then in its reply.\nNext: do not send it again. The command below follows it by its pane.` };
+        text: `Ovis restarted while ${nameOf(task)} was open. Its worker is not stopped by that, and can still report. If that report is refused, its result is in its reply.\nNext: do not send it again. The command below follows it by its pane.` };
     }
     const row = roster.find(({ paneId }) => paneId === task.to);
     const status = row?.agent !== task.agent ? "gone" : row.displayStatus ?? row.status;

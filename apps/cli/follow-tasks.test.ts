@@ -239,6 +239,7 @@ describe("ovis sdk follow", () => {
       at(50_000, () => { state.up = true; tasks.set(A, { ...tasks.get(A)!, state: "unknown", reason: "host_restarted" }); });
       const told = await follow(A);
       expect(told.out).toContain("Ovis restarted while Task");
+      expect(told.out).toContain("can still report");
       expect(told.out).toContain("do not send it again");
       expect(told.next).toEqual([`${A}:r`]);
       expect(state.connects).toBeGreaterThan(5);

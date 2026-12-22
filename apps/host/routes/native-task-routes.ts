@@ -2,18 +2,18 @@ import { isAgentAtRest, isAgentBusy } from "../../../packages/protocol/agent-sta
 import { createHash } from "node:crypto";
 import {
   ARTIFACT_LIMIT, ARTIFACT_PATH, type WorkerArtifact, TASK_AGENTS, TASK_ARTIFACT_MAX, TASK_PATH, TASK_REPORT_MAX, TASK_WAIT_MS, WORKER_PATH, type WorkerLaunch, type WorkerOpened,
-  validTaskParent, type TaskAgent, type TaskAssignRequest, type TaskReport, type TaskStart,
+  TASK_REPORT_REFUSALS, validTaskParent, type TaskAgent, type TaskAssignRequest, type TaskReport, type TaskStart,
 } from "../../../packages/protocol/native-task.ts";
 import { DELEGATION_ENDED } from "../../../packages/protocol/delegation.ts";
 import { sameBoundSession } from "../../../packages/protocol/live-session.ts";
 import type { HerdrPane, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { firstMessageFault, hasNoControlCharacters } from "../../../packages/protocol/launch-rules.ts";
-import { agentInFront, agentOf, type AgentRun, CODEX_FIRST_PROMPT, codexVersionRefusal, DelegationRefused, NativeTaskError, pinTarget, targetRefusals } from "../core/index.ts";
+import { agentInFront, agentOf, type AgentRun, CODEX_FIRST_PROMPT, codexVersionRefusal, DelegationRefused, NativeTaskError, pinTarget, seenWorker, targetRefusals } from "../core/index.ts";
 import { agyFirstTask, agySameConversation } from "../panes/agy-selection.ts";
 import { claudeInputBoxContent } from "../agents/claude/claude-input.ts";
 import { codexStartScreenUnused } from "../agents/common/start-screen.ts";
 import { parseAgyTrust } from "../dialogs/agy.ts";
-import { paneRead } from "../herdr/client.ts";
+import { paneGet, paneRead } from "../herdr/client.ts";
 import { badRequest, isJsonObject, jsonResponse, setRequestRoute } from "../platform/http.ts";
 import { capabilities } from "../runtime/capabilities.ts";
 import { NO_ROUTE, stillDrives, type RouteAnswer, type RouteRequest } from "./route-request.ts";
@@ -293,6 +293,7 @@ async function handoff(route: RouteRequest, input: TaskStart | TaskAssignRequest
       return;
     }
     const { target, to, terminal } = opened;
+    const seen = seenWorker(target, to, snapshot.herdr_lifetime);
     const current = await passiveSnapshot();
     const parent = current.panes.find(row => row.terminal_id === source.terminal_id);
     const worker = current.panes.find(row => row.pane_id === to && row.terminal_id === terminal);
@@ -307,7 +308,7 @@ async function handoff(route: RouteRequest, input: TaskStart | TaskAssignRequest
       const message = input.prompt + "\n\nOvis task " + id + ". Before finishing, use the ovis-workspace skill to report the result with tasks.report. Include relative paths to any artifacts.";
       const made = delegations.delegate({ pane: parent.pane_id, terminal: source.terminal_id, grant: route.permissions.terminalGrant(false) },
         to, message, id, ["native-task", id], { from: agentOf(current, parent.pane_id), to: target.agent, status: worker.agent_status, taskId: id }, target.pin);
-      tasks.attach(id, target.pin.binding, made.delegation, message);
+      tasks.attach(id, seen, made.delegation, message);
       return;
     }
     tasks.opening(id, { state: "needs_terminal", reason: "task_target_unconfirmed" });
@@ -347,6 +348,12 @@ export async function nativeTaskRoutes(route: RouteRequest): Promise<RouteAnswer
       const id = url.searchParams.get("id");
       const ms = Number(url.searchParams.get("wait_ms") ?? "0");
       if (!Number.isSafeInteger(ms) || ms < 0 || ms > TASK_WAIT_MS || (ms && !id)) return badRequest("invalid_query", "Pass a task ID and a wait of at most 60000 ms.");
+      const adrift = tasks.adrift(delegationId => !!delegations.get(delegationId), id ?? undefined);
+      if (adrift.length) {
+        const roster = await passiveSnapshot().catch(() => null);
+        if (!stillDrives(route)) return denied();
+        if (roster?.herdr_lifetime) tasks.locate(adrift, roster.herdr_lifetime, roster.panes);
+      }
       if (id === null) return answer({ tasks: tasks.list() });
       if (!ms) return answer(tasks.get(id));
       ctx.timeout(request, Math.ceil(ms / 1000) + 5);
@@ -377,15 +384,19 @@ export async function nativeTaskRoutes(route: RouteRequest): Promise<RouteAnswer
     }
     const report = reportInput(body);
     if (!report) return badRequest("invalid_report", "Pass an outcome, short summary and optional relative artifact paths.");
-    if (by !== task.to) return denied();
     const snapshot = await passiveSnapshot();
-    const target = await pinTarget(snapshot, by);
-    if (!target || !stillDrives(route)) return denied();
-    const pane = snapshot.panes.find(row => row.pane_id === by);
-    const first = pane?.agent === "agy" && snapshot.herdr_lifetime && tasks.needsFirstRequest(id, target.pin.binding)
-      ? await agyFirstTask(pane, snapshot.herdr_lifetime, target.pin.binding).catch(() => null) : null;
+    const { herdr_lifetime: lifetime, panes } = snapshot;
+    const shown = (paneId: string | undefined) => panes.find(row => row.pane_id === paneId);
+    // a worker names the ID its pane had as it started, and Herdr says which pane that is since a move
+    const pane = shown(by) ?? shown((await paneGet(by).catch(() => null))?.pane_id);
+    if (!pane) throw new NativeTaskError("task_access", TASK_REPORT_REFUSALS.pane, 403);
+    const target = await pinTarget(snapshot, pane.pane_id);
     if (!stillDrives(route)) return denied();
-    return answer(tasks.report(id, by, target.pin.binding, report.report, report.uploads, first));
+    if (!target || !lifetime) throw new NativeTaskError("task_access", TASK_REPORT_REFUSALS.unseen, 403);
+    const worker = seenWorker(target, pane.pane_id, lifetime);
+    const first = pane.agent === "agy" && tasks.needsFirstRequest(id, worker) ? await agyFirstTask(pane, lifetime, worker.binding).catch(() => null) : null;
+    if (!stillDrives(route)) return denied();
+    return answer(tasks.report(id, pane.pane_id, worker, report.report, report.uploads, first));
   } catch (error) {
     if (error instanceof NativeTaskError || error instanceof DelegationRefused) {
       return answer({ error: { code: error.code, message: error.message } }, error.status);

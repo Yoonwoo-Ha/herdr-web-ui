@@ -93,7 +93,12 @@ export function agyVisit(paneId: string): string | undefined {
   return visits.get(paneId)?.id;
 }
 
-/** Only for checking the first task's report. Never use an old visit to send input. */
+/** The store this visit was made for, as it was last read. */
+export function agyVisitStore(paneId: string): AgyStore | null {
+  return visits.get(paneId)?.store ?? null;
+}
+
+/** Only for knowing a new Agy's first conversation as its own. Never use an old visit to send input. */
 export function agyOpeningVisit(paneId: string): string | undefined {
   return visits.get(paneId)?.emptyVisit;
 }

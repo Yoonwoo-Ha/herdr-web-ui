@@ -7,6 +7,7 @@ import {
   toOvisError,
   toSafeErrorPayload,
 } from "./errors.ts";
+import { TASK_REPORT_REFUSALS } from "../protocol/native-task.ts";
 
 describe("OvisError", () => {
   it("sets structured fields, default retryability, and JSON serialization", () => {
@@ -54,6 +55,15 @@ describe("OvisError", () => {
       expect(error.message).toContain("extra");
       expect(error.message).toContain("a, b");
       expect(error.retryable).toBe(false);
+    }
+  });
+
+  it("shows why a report was refused in the protocol's own words, and nothing a host adds to them", () => {
+    for (const text of Object.values(TASK_REPORT_REFUSALS)) {
+      const refused = fromHttpError(409, { error: { code: "task_target_changed", message: text } });
+      expect([refused.message, toSafeErrorPayload(refused).message]).toEqual([text, text]);
+      const more = fromHttpError(409, { error: { code: "task_target_changed", message: `${text} SENTINEL` } });
+      expect(JSON.stringify([more.message, toSafeErrorPayload(more)])).not.toContain("SENTINEL");
     }
   });
 

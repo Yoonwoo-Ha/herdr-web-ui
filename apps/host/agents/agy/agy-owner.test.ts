@@ -10,7 +10,7 @@ import { forgetTranscriptState } from "../../panes/transcript-state.ts";
 import { holdForLife } from "../../platform/owner-guard.ts";
 import * as presence from "./agy-presence.ts";
 import { agyOwnsPane, agyShown, agyStoreFromLocks, agyVisit, resolveAgyStore } from "./agy-store.ts";
-import { agyBinding, agyFirstTask, agySameConversation, agySelection } from "../../panes/agy-selection.ts";
+import { agyBinding, agyFirstTask, agyLedger, agySameConversation, agySelection } from "../../panes/agy-selection.ts";
 
 const pane = {
   pane_id: "left", terminal_id: "left", tab_id: "tab", workspace_id: "ws",
@@ -146,16 +146,18 @@ it.skipIf(process.platform === "win32")("pins the empty catalog before agy's fir
       try { db.exec("INSERT INTO steps VALUES (0, 3)"); } finally { db.close(); }
       expect(await agySelection("left")).toBeNull();
       writeFileSync(path, JSON.stringify({ type: "USER_INPUT", step_index: 0, source: "USER_EXPLICIT", status: "DONE", content: "review" }) + "\n");
+      const empty = agyBinding(pane, next, "runtime")!;
+      expect(agyLedger("left", empty)).toBe(path);
       const written = await agySelection("left");
       expect(written).not.toBe(next);
-      const proof = await agyFirstTask(pane, "runtime", agyBinding(pane, written, "runtime")!);
-      expect(proof?.request).toBe("review");
-      expect(proof?.bindings).toContain(agyBinding(pane, next, "runtime"));
-      expect(proof?.bindings).not.toContain(agyBinding(pane, first, "runtime"));
+      const now = agyBinding(pane, written, "runtime")!;
+      expect(agyLedger("left", now)).toBe(path);
+      expect(await agyFirstTask(pane, "runtime", now)).toBe("review");
+      expect(await agyFirstTask(pane, "runtime", empty)).toBeNull();
     } finally { release(); front.mockRestore(); }
   }));
 
-it.skipIf(process.platform === "win32")("links an empty Agy only to its immediately following first request, losing proof on a switch", () =>
+it.skipIf(process.platform === "win32")("names no conversation for an unused Agy, then the ledger it made, the same in each visit, and its first request", () =>
   withTempDir("agy-empty-task-", async dir => {
     const { lock, path } = conversation(dir, 1);
     const here = { ...pane, pane_id: "empty-worker" };
@@ -175,16 +177,16 @@ it.skipIf(process.platform === "win32")("links an empty Agy only to its immediat
       writeFileSync(path, ["review", "unrelated"].map((content, step_index) =>
         JSON.stringify({ type: "USER_INPUT", step_index, source: "USER_EXPLICIT", status: "DONE", content }) + "\n").join(""));
       const written = agyBinding(here, await agySelection(here.pane_id), "r1")!;
-      const first = await agyFirstTask(here, "r1", written);
-      expect(first?.request).toBe("review");
-      expect(first?.bindings).toContain(empty);
+      expect(await agyFirstTask(here, "r1", written)).toBe("review");
       expect(await agyFirstTask(here, "r2", written)).toBeNull();
+      expect([agyLedger(here.pane_id, empty!), agyLedger(here.pane_id, written)]).toEqual([null, path]);
       release();
       release = undefined;
       await resolveAgyStore(here);
       release = holdForLife(lock, "exclusive");
       const next = agyBinding(here, await agySelection(here.pane_id), "r1")!;
-      expect((await agyFirstTask(here, "r1", next))?.bindings).not.toContain(empty);
+      expect(next).not.toBe(written);
+      expect([agyLedger(here.pane_id, written), agyLedger(here.pane_id, next)]).toEqual([null, path]);
     } finally { release?.(); screen.mockRestore(); front.mockRestore(); }
   }));
 

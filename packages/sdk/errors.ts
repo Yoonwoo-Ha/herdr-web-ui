@@ -1,5 +1,6 @@
 import { BROWSER_REFUSALS } from "../protocol/browser-panel.ts";
 import { DELEGATION_REFUSALS } from "../protocol/delegation.ts";
+import { TASK_REPORT_REFUSALS } from "../protocol/native-task.ts";
 import { CODEX_BUSY_MESSAGE, CODEX_TARGET_REFUSALS } from "../protocol/submit.ts";
 
 /** Structured error categories shared across HTTP host APIs and local hc connections. */
@@ -79,7 +80,12 @@ function ownProperty(obj: Readonly<Record<string, unknown>>, key: string): unkno
   return Object.hasOwn(obj, key) ? obj[key] : undefined;
 }
 
-function safeHttpErrorMessage(status: number, kind: OvisErrorKind): string {
+/** The protocol's own sentence where `upstream` is exactly that: any other text of a host stays out. */
+const taskRefusal = (upstream: unknown): string | undefined => Object.values(TASK_REPORT_REFUSALS).find(text => text === upstream);
+
+function safeHttpErrorMessage(status: number, kind: OvisErrorKind, upstream?: unknown): string {
+  const known = taskRefusal(upstream);
+  if (known) return known;
   switch (kind) {
     case "unauthorized":
       return `Authentication required (HTTP ${status}).`;
@@ -196,7 +202,7 @@ export function toSafeErrorPayload(error: OvisError): SafeSerializedOvisError {
     ? rawStatus
     : undefined;
   const message = error.upstream
-    ? (status !== undefined ? safeHttpErrorMessage(status, error.kind) : safeKindMessage(error.kind, code, error.message))
+    ? (status !== undefined ? safeHttpErrorMessage(status, error.kind, error.message) : safeKindMessage(error.kind, code, error.message))
     : error.message;
   const hint = !error.upstream && error.hint !== undefined ? error.hint : undefined;
   return {
@@ -241,11 +247,13 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 /** Converts an HTTP error response status and parsed body into a normalized `OvisError` without forwarding raw upstream text or diagnostic fields. */
 export function fromHttpError(status: number, body: unknown, fallbackMessage?: string): OvisError {
   let code = `http_${status}`;
+  let upstream: unknown;
 
   if (isPlainRecord(body)) {
     const rawError = ownProperty(body, "error");
     const inner = isPlainRecord(rawError) ? rawError : body;
     code = knownUpstreamCode(ownProperty(inner, "code"), HOST_ERROR_CODES, code);
+    upstream = ownProperty(inner, "message");
   }
 
   let kind: OvisErrorKind;
@@ -281,7 +289,7 @@ export function fromHttpError(status: number, body: unknown, fallbackMessage?: s
   return new OvisError({
     kind,
     code,
-    message: fallbackMessage ?? safeHttpErrorMessage(status, kind),
+    message: fallbackMessage ?? safeHttpErrorMessage(status, kind, upstream),
     retryable: defaultRetryable(kind),
     details: { status },
     upstream: true,

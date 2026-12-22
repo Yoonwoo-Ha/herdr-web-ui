@@ -1,0 +1,53 @@
+{
+  "target": "apps/host/core/task-worker.ts",
+  "mutants": [
+    {
+      "name": "what-ovis-made-up-names-the-conversation",
+      "before": "[\"claude\", value => [value]]",
+      "after": "[\"claude\", (value, selection) => [value, selection]]",
+      "breaks": "itsReportIsTaken"
+    },
+    {
+      "name": "every-branch-of-a-pi-file-is-the-worker",
+      "before": "[\"pi\", (value, selection) => [value, selection]]",
+      "after": "[\"pi\", value => [value]]",
+      "breaks": "onlyItsConversation"
+    },
+    {
+      "name": "another-agent-has-the-same-conversation",
+      "before": "JSON.stringify([agent, kind, ...names])",
+      "after": "JSON.stringify(names)",
+      "breaks": "onlyItsConversation"
+    },
+    {
+      "name": "the-conversation-may-report-from-any-terminal",
+      "before": "JSON.stringify([lifetime, terminal])",
+      "after": "JSON.stringify([lifetime])",
+      "breaks": "onlyItsConversation"
+    },
+    {
+      "name": "a-terminal-of-the-next-runtime-is-the-same",
+      "before": "JSON.stringify([lifetime, terminal])",
+      "after": "JSON.stringify([terminal])",
+      "breaks": "onlyItsConversation"
+    },
+    {
+      "name": "any-ledger-a-new-antigravity-writes-is-the-worker",
+      "before": "kept.openingHash === hash([place, run, first])",
+      "after": "kept.openingHash !== undefined",
+      "breaks": "onlyItsConversation"
+    },
+    {
+      "name": "the-task-that-opened-a-conversation-is-forgotten",
+      "before": "conversation === null && run !== null && sent !== undefined",
+      "after": "false",
+      "breaks": "itsReportIsTaken"
+    },
+    {
+      "name": "the-record-of-an-older-ovis-counts-for-nothing",
+      "before": "  if (kept.targetHash === hash(binding)) return true;\n",
+      "after": "",
+      "breaks": "anOlderOvisTakesNoOther"
+    }
+  ]
+}

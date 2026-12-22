@@ -5,7 +5,7 @@ export { SessionManager } from "./session-manager.ts";
 export { askRoster, askTarget, type AskTarget } from "./ask-target.ts";
 export { AskError } from "./asks.ts";
 export { DelegationRefused, type DelegationBook } from "./delegations.ts";
-export { agentInFront, agentOf, type AgentRun, pinTarget } from "./delegation-target.ts";
+export { agentInFront, agentOf, type AgentRun, pinTarget, seenWorker } from "./delegation-target.ts";
 export { NativeTaskError } from "./native-tasks.ts";
 export { JobError } from "./machine-jobs.ts";
 export { type CollieCall, CollieExists } from "./collies.ts";

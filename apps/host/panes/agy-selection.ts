@@ -5,7 +5,7 @@ import { paneRead } from "../herdr/client.ts";
 import { writtenSessions } from "./transcript-state.ts";
 import { FileBusyError } from "../platform/file-pool.ts";
 import { agyCatalogOffThread, agyDatabasePath, AgyUnavailable } from "../agents/agy/agy.ts";
-import { agyFreshSession, agyOpeningVisit, agyVisit, resolveAgyStore, sameAgyStore, type AgyStore } from "../agents/agy/agy-store.ts";
+import { agyFreshSession, agyOpeningVisit, agyVisit, agyVisitStore, resolveAgyStore, sameAgyStore, type AgyStore } from "../agents/agy/agy-store.ts";
 import { agyFirstRequest } from "../agents/agy/agy-delivery.ts";
 
 /** An opaque send guard. A stale transcript or a runtime's last session report is insufficient. */
@@ -45,16 +45,30 @@ export async function agySameConversation(pane: HerdrPane, lifetime: string, bef
   return agyBinding(pane, used ? catalog : unused, lifetime) === before;
 }
 
-/** A first report must prove both the original empty selection and its exact task in the new ledger. */
-export async function agyFirstTask(pane: HerdrPane, lifetime: string, binding: string) {
+/**
+ * The ledger of the conversation `binding` selected, also one Agy has not written yet. Unlike the visit in that binding
+ * it is Agy's own, so another run of Ovis reads the same. Null for an Agy with no conversation, and once a later look saw another.
+ */
+export function agyLedger(paneId: string, binding: string): string | null {
+  const store = agyVisitStore(paneId);
+  if (!store) return null;
+  const [, , , , selection] = JSON.parse(binding) as string[];
+  const selected = [store.path, agyDatabasePath(store.path)].some(path => {
+    const file = lstatSync(path, { throwIfNoEntry: false, bigint: true });
+    return file && fileSelection(agyVisit(paneId), store, path, file) === selection;
+  });
+  return selected ? store.path : null;
+}
+
+/** The first request in the ledger `binding` selected: what an Agy that had no conversation was sent, if it was sent that. */
+export async function agyFirstTask(pane: HerdrPane, lifetime: string, binding: string): Promise<string | null> {
   const id = pane.pane_id;
   const store = await resolveAgyStore(pane);
   const visit = agyVisit(id);
   if (!store?.ledgerIdentity || !visit) return null;
   const request = await agyFirstRequest(store);
   if (!request || agyBinding(pane, await agySelection(id), lifetime) !== binding || agyVisit(id) !== visit) return null;
-  const { unused, catalog } = agyOrigins(id, store, visit);
-  return { request, bindings: [unused, catalog].map(selection => agyBinding(pane, selection, lifetime)) };
+  return request;
 }
 
 /** Private generation for pane writes and card IDs. Not a session-addressable transport. */

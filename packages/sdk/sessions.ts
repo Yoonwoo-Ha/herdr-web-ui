@@ -11,7 +11,7 @@ import type { PaneModelChange, PaneModelChanged, PaneModelState } from "../proto
 import type { HerdrPane, SessionSnapshot } from "../protocol/protocol.ts";
 import type { SlashCommand } from "../protocol/slash-commands.ts";
 import { openSessionEvents, type OvisEventsOptions, type SessionEventStream, type TrackEventStream } from "./events.ts";
-import { assertKnownKeys, OvisError } from "./errors.ts";
+import { assertKnownKeys, OvisError, toOvisError } from "./errors.ts";
 import { createSessionHistoryApi, type SessionHistoryApi } from "./session-history.ts";
 import { submitAgentMessageNow, type SessionSendOptions, type TerminalHandle, type TerminalsApi, type TerminalSendResult } from "./terminals.ts";
 import { conversationUrl, PAGE_KEYS, paneCommands, paneModel, readConversation, updatePaneModel, type ConversationPage } from "./session-requests.ts";
@@ -244,8 +244,18 @@ export function createSessionsApi(transport: OvisTransport, terminals: Terminals
         || (terminalId !== undefined && !filled(terminalId)) || (paneId !== undefined && !filled(paneId))) {
         throw new OvisError({ kind: "usage", code: "invalid_self", message: "Supply the local terminal or pane ID and its current working directory." });
       }
-      const matches = (await terminals.list({ passive: true, signal })).filter(pane =>
-        (terminalId === undefined || terminalId === pane.terminal_id) && (paneId === undefined || paneId === pane.pane_id));
+      const panes = await terminals.list({ passive: true, signal });
+      const named = (id: string | undefined) => panes.filter(pane =>
+        (terminalId === undefined || terminalId === pane.terminal_id) && (id === undefined || id === pane.pane_id));
+      let matches = named(paneId);
+      // Herdr gives a moved pane a new ID, its programs keep the old one, and Herdr answers for that with the pane as it is now
+      if (paneId !== undefined && !panes.some(pane => pane.pane_id === paneId)) {
+        const read = await terminals.get(paneId).read({ source: "visible", lines: 1, signal }).catch((error: unknown) => {
+          if (toOvisError(error).kind !== "not_found") throw error;
+          return null;
+        });
+        if (read) matches = named(read.pane_id);
+      }
       const own = matches.length === 1 ? matches[0] : undefined;
       const dir = own?.foreground_cwd || own?.cwd;
       if (!own || !dir || (dir !== cwd && dir !== physicalCwd)) {

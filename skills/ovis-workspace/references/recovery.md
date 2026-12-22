@@ -7,7 +7,7 @@ Recover your own work without asking. A missing answer can mean that the action 
 | A call lost its reply | Look up the original task or job by its ID on the same PC. Without an ID, send the exact same request with the same key, parent and identity, within the journal's 24 hours. |
 | `ovis sdk follow` was cut off, or its output was lost | Run the same command again. It keeps nothing, and reads the tasks as they are now. |
 | `jobs.wait` timed out | The work still runs. Wait again on the same ID. |
-| Ovis restarted (`host_restarted`) | Its workers run on. `ovis sdk follow` with the same IDs follows them by their panes. A report can be refused then: read the worker's reply. |
+| Ovis restarted (`host_restarted`) | Its workers run on. `ovis sdk follow` with the same IDs follows them by their panes. They can still report. If a report is refused, read the worker's reply. |
 | A task reads any other `unknown` | It may have been sent. Read the worker's conversation. If your prompt is a turn there, follow it to its end. If it is still in the input box, see [below](#a-prompt-left-in-the-box). Never send it to a second worker. |
 | A worker's agent ended in the middle of the work (`task_worker_gone`) | Read what it left in its folder first. Start a new agent there with that state in its brief. |
 | `tasks.cancel` or a closed view | The worker may still run. Check before you take over its files. |

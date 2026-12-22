@@ -2,11 +2,12 @@ import { createHash } from "node:crypto";
 import { readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DELEGATION_ENDED, type Delegation } from "../../../packages/protocol/delegation.ts";
-import { taskNeedsAttention, type NativeTask, type TaskAssignRequest, type TaskReport, type TaskStart, type WorkerArtifact } from "../../../packages/protocol/native-task.ts";
+import { TASK_REPORT_REFUSALS, taskNeedsAttention, type NativeTask, type TaskAssignRequest, type TaskReport, type TaskStart, type WorkerArtifact } from "../../../packages/protocol/native-task.ts";
 import { readJsonOrUndefined } from "../platform/fs-json.ts";
 import { writePrivateState } from "../platform/private-state.ts";
 import { delegatedText } from "./delegation-send.ts";
 import type { DelegationEnding } from "./delegations.ts";
+import { isRecipient, placeOf, recipientOf, type Recipient, type SeenWorker } from "./task-worker.ts";
 
 const RETENTION = 24 * 60 * 60_000;
 const MAX_RECORDS = 256;
@@ -18,12 +19,10 @@ const UNREPORTED: Record<DelegationEnding, string> = {
   finished: "task_report_missing", lost: "task_turn_unknown", undelivered: "task_delivery_unknown", gone: "task_worker_gone",
 };
 
-interface RecordEntry {
+interface RecordEntry extends Recipient {
   task: NativeTask;
   readonly key: string;
   readonly request: string;
-  /** The recipient, never an input grant. Keep the actual selection out of persistent storage. */
-  targetHash?: string;
   /** Where the worker's pane is, when that is not the task's own workspace. */
   workerWorkspaceId?: string;
 }
@@ -32,6 +31,7 @@ export class NativeTaskError extends Error {
   constructor(readonly code: string, message: string, readonly status = 409) { super(message); }
 }
 
+const REPORTABLE: ReadonlySet<NativeTask["state"]> = new Set(["accepted", "working", "done", "unknown"]);
 const live = (task: NativeTask) => task.state !== "needs_terminal" && (task.state === "opening" || !DELEGATION_ENDED.has(task.state));
 
 /**
@@ -46,8 +46,6 @@ export class NativeTasks {
   private readonly waiters = new Set<() => void>();
   private readonly file: string | undefined;
   private readonly temporary = new Map<string, readonly WorkerArtifact[]>();
-  /** An Agy that creates its conversation on the first send can prove that turn only on this host run. */
-  private readonly agyRequests = new WeakMap<RecordEntry, string>();
   /** The tasks that opened a tab of their own. Each keeps that tab until it is sent. */
   private readonly holding = new WeakSet<RecordEntry>();
   private stopped = false;
@@ -231,10 +229,9 @@ export class NativeTasks {
     return this.load().some(row => row.task.to === paneId && row.task.state === "opening" && this.holding.has(row));
   }
 
-  attach(id: string, binding: string, delegation: Delegation, message: string): void {
+  attach(id: string, worker: SeenWorker, delegation: Delegation, message: string): void {
     const row = this.row(id);
-    row.targetHash = digest(binding);
-    if (row.task.agent === "agy") this.agyRequests.set(row, digest(delegatedText(message)));
+    Object.assign(row, recipientOf(worker, digest, delegatedText(message)));
     this.update(row, { delegationId: delegation.id, state: delegation.state, waiting: false });
     this.observe([delegation]);
   }
@@ -256,6 +253,21 @@ export class NativeTasks {
     }
   }
 
+  /** The tasks that wait for a report with no delegation in this run of Ovis: nothing tells when the pane of one moves. */
+  adrift(followed: (delegationId: string) => boolean, id?: string): string[] {
+    return this.load().flatMap(({ task, placeHash }) => (id === undefined || task.id === id) && placeHash !== undefined && !task.report
+      && REPORTABLE.has(task.state) && !(task.delegationId && followed(task.delegationId)) ? [task.id] : []);
+  }
+
+  /** Finds the panes of these tasks' workers by their terminals. One that was given a worker's old ID since is not its. */
+  locate(ids: readonly string[], lifetime: string, panes: readonly { readonly pane_id: string; readonly terminal_id?: string | null }[]): void {
+    const at = new Map(panes.map(({ pane_id, terminal_id }) => [terminal_id ? digest(placeOf(lifetime, terminal_id)) : undefined, pane_id]));
+    for (const row of this.load()) {
+      const to = ids.includes(row.task.id) && row.placeHash ? at.get(row.placeHash) : undefined;
+      if (to && to !== row.task.to) this.update(row, { to }, row.task.reason);
+    }
+  }
+
   artifact(id: string, path: string): WorkerArtifact {
     const entry = this.get(id).report?.uploads?.find(item => item.path === path);
     if (entry) {
@@ -268,39 +280,40 @@ export class NativeTasks {
     throw new NativeTaskError("artifact_missing", "The worker did not publish this artifact or it is unavailable.", 404);
   }
 
-  needsFirstRequest(id: string, binding: string): boolean {
+  /** Whether only the first request of the conversation `worker` shows can tell that it got the task. */
+  needsFirstRequest(id: string, worker: SeenWorker): boolean {
     const row = this.row(id);
-    return this.agyRequests.has(row) && row.targetHash !== digest(binding);
+    return row.openingHash !== undefined && !isRecipient(row, worker, digest);
   }
 
-  report(id: string, by: string, binding: string, report: TaskReport, uploads: readonly WorkerArtifact[] = [],
-    first?: { request: string; bindings: (string | null)[] } | null): NativeTask {
+  /** `by`: the pane `worker` was seen in. It can have another ID than the task names: a move gives it one on Herdr. */
+  report(id: string, by: string, worker: SeenWorker, report: TaskReport, uploads: readonly WorkerArtifact[] = [], first: string | null = null): NativeTask {
     const row = this.row(id);
     const task = row.task;
-    const matches = row.targetHash === digest(binding) || (first && this.agyRequests.get(row) === digest(first.request)
-      && first.bindings.some(original => original && digest(original) === row.targetHash));
-    if (task.to !== by || !matches || !["accepted", "working", "done", "unknown"].includes(task.state)) {
-      throw new NativeTaskError("task_target_changed", "Only the originally selected conversation can report this task.");
+    if (!isRecipient(row, worker, digest, first)) {
+      if (by !== task.to && row.placeHash !== digest(worker.place)) throw new NativeTaskError("task_access", TASK_REPORT_REFUSALS.pane, 403);
+      throw new NativeTaskError("task_target_changed", TASK_REPORT_REFUSALS.conversation);
     }
+    if (!REPORTABLE.has(task.state)) throw new NativeTaskError("task_target_changed", TASK_REPORT_REFUSALS.closed);
     if (task.report) {
       if (digest(task.report) !== digest(report)) throw new NativeTaskError("task_reported", "The task already has a report.");
-      return task;
+      return by === task.to ? task : this.update(row, { to: by }, task.reason);
     }
     if (uploads.length) {
       if (this.file) writePrivateState(this.artifactPath(id), uploads);
       else this.temporary.set(id, uploads);
     }
-    const original = row.targetHash;
-    row.targetHash = digest(binding);
+    const before = { ...row };
+    // as its conversation is named now, also for an older Ovis: an Agy had none when it was sent the task
+    if (worker.conversation !== null) delete row.openingHash;
+    Object.assign(row, recipientOf(worker, digest));
     const answered = Object.values(UNREPORTED).some(reason => reason === task.reason);
-    const updated = this.update(row, { report }, answered ? undefined : task.reason);
+    const updated = this.update(row, { report, to: by }, answered ? undefined : task.reason);
     try { this.save(); } catch (error) {
-      row.task = task;
-      if (original) row.targetHash = original;
+      Object.assign(row, before);
       if (uploads.length) this.discardArtifacts(id);
       throw error;
     }
-    this.agyRequests.delete(row);
     return updated;
   }
 }
