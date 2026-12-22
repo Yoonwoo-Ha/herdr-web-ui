@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import type { Browser, Locator } from "playwright-core";
+import type { Locator } from "playwright-core";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
-import { appContext } from "./app-context.ts";
-import { withDemoBrowser } from "./demo-browser.ts";
+import { withDemoBrowser, type DemoBrowserSession } from "./demo-browser.ts";
 
 // A message sent from Chat shows as a dim waiting copy until the agent's transcript records it. Past
 // WAITING_HINT_MS (5 s, apps/web/src/lib/sentWaiting.ts) the copy gains its clock; on a touch screen that clock
@@ -37,21 +36,19 @@ const override = `<script>(() => {
   };
 })();</script>`;
 
-async function check(browser: Browser, origin: string, width: number): Promise<void> {
+async function check(demo: DemoBrowserSession, width: number): Promise<void> {
   const phone = width <= 480;
-  const context = await appContext(browser, phone
-    ? { viewport: { width, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
-    : { viewport: { width, height: 900 } });
-  try {
-    await context.addInitScript(([settings, pane]) => {
-      localStorage.setItem("ovis:settings", settings!);
-      localStorage.setItem(`ovis:view:${pane}`, "chat");
-    }, [JSON.stringify({ language: "en", alertsOn: false }), PANE]);
-    const page = await context.newPage();
-    const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(`${origin}/herdr-web-ui/demo/app/?pane=${encodeURIComponent(PANE)}`);
-    await page.locator(".conn-live").waitFor({ state: "attached" });
+  const logs = await demo.openPage({
+    url: `${demo.baseUrl}?pane=${encodeURIComponent(PANE)}`,
+    width,
+    phone,
+    ...(phone ? { contextOptions: { deviceScaleFactor: 3 } } : {}),
+    settings: { language: "en", alertsOn: false },
+    storage: { [`ovis:view:${PANE}`]: "chat" },
+    waitForLive: true,
+    waitForLiveState: "attached",
+    checkErrors: true,
+  }, async ({ page }) => {
     const scope = page.locator(`[data-layout-pane=${JSON.stringify(PANE)}].is-current`);
     await scope.locator(".terminal-stack.is-chat").waitFor();
     const recorded = scope.locator(".chat-turn-user:not(.chat-turn-waiting)", { hasText: RECORDED });
@@ -71,6 +68,7 @@ async function check(browser: Browser, origin: string, width: number): Promise<v
     const short = await send(SENT);
     const long = await send(LONG);
     const real = await height(recorded);
+    const lines: string[] = [];
     for (const [name, { waiting, fresh }] of [["short", short], ["long", long]] as const) {
       const clock = waiting.locator(".chat-sent-late");
       // the clock comes when the copy is WAITING_HINT_MS old: waited for as it appears, within a bound
@@ -87,13 +85,14 @@ async function check(browser: Browser, origin: string, width: number): Promise<v
       assert.ok(Math.abs(late - fresh) < 0.5, `${width}px ${name}: the waiting copy keeps its height when its clock comes (${fresh} -> ${late})`);
       assert.ok(shown, `${width}px ${name}: the clock is drawn inside the waiting copy's row, clear of its bubble`);
       if (phone && name === "short") assert.ok(Math.abs(late - real) < 0.5, `${width}px: the waiting copy is as tall as the recorded message it becomes (${late} vs ${real})`);
-      console.log(`PASS ${width}px ${name}: waiting copy ${fresh.toFixed(1)} -> ${late.toFixed(1)}px with its clock; recorded message ${real.toFixed(1)}px`);
+      lines.push(`PASS ${width}px ${name}: waiting copy ${fresh.toFixed(1)} -> ${late.toFixed(1)}px with its clock; recorded message ${real.toFixed(1)}px`);
     }
     if (evidence !== null) await page.screenshot({ path: join(evidence, `sent-waiting-${width}.png`) });
-    assert.deepEqual(errors, []);
-  } finally { await context.close(); }
+    return lines;
+  });
+  for (const line of logs) console.log(line);
 }
 
-await withDemoBrowser({ tempPrefix: "herdr-sent-waiting-demo-", afterTransport: `\n    ${override}` }, async ({ browser, origin }) => {
-  for (const width of [320, 390, 1440]) await check(browser, origin, width);
+await withDemoBrowser({ tempPrefix: "herdr-sent-waiting-demo-", afterTransport: `\n    ${override}` }, async (demo) => {
+  for (const width of [320, 390, 1440]) await check(demo, width);
 });

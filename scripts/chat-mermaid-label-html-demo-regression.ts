@@ -47,19 +47,19 @@ const override = `<script>(() => {
   };
 })();</script>`;
 
-await withDemoBrowser({ tempPrefix: "herdr-chat-mermaid-label-html-demo-", afterTransport: `\n    ${override}` }, async ({ newContext, origin }) => {
-  const context = await newContext({ viewport: { width: 1280, height: 900 } });
-  try {
-    const probed: string[] = [];
-    context.on("request", (request) => { if (request.url().includes(PROBE)) probed.push(request.url()); });
-    await context.addInitScript(([settings, pane]) => {
-      localStorage.setItem("ovis:settings", settings!);
-      localStorage.setItem(`ovis:view:${pane}`, "chat");
-    }, [JSON.stringify({ language: "en", alertsOn: false, theme: "dark", palette: "codex", darkTheme: "codex", lightTheme: "codex" }), PANE]);
-    const page = await context.newPage();
-    const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(`${origin}/herdr-web-ui/demo/app/?pane=${encodeURIComponent(PANE)}`);
+await withDemoBrowser({ tempPrefix: "herdr-chat-mermaid-label-html-demo-", afterTransport: `\n    ${override}` }, async ({ openPage, baseUrl }) => {
+  const probed: string[] = [];
+  await openPage({
+    url: `${baseUrl}?pane=${encodeURIComponent(PANE)}`,
+    width: 1280,
+    height: 900,
+    settings: { language: "en", alertsOn: false, theme: "dark", palette: "codex", darkTheme: "codex", lightTheme: "codex" },
+    storage: { [`ovis:view:${PANE}`]: "chat" },
+    beforeGoto: async (_page, context) => {
+      context.on("request", (request) => { if (request.url().includes(PROBE)) probed.push(request.url()); });
+    },
+    checkErrors: true,
+  }, async ({ page }) => {
     const scope = page.locator(`[data-layout-pane=${JSON.stringify(PANE)}].is-current`);
     await scope.getByText("Diagrams done.", { exact: false }).waitFor();
     await appFaces(page);
@@ -82,7 +82,6 @@ await withDemoBrowser({ tempPrefix: "herdr-chat-mermaid-label-html-demo-", after
     assert.ok(await plain.locator("br").count() > 0, "a line break survives");
     assert.equal(await plain.locator('a[href="https://example.com"][rel="noopener"]').count(), 1, "a link survives, with noopener");
     if (evidence !== null) await page.screenshot({ path: join(evidence, "chat-mermaid-label-html.png") });
-    assert.deepEqual(errors, []);
-    console.log(`PASS ${DIAGRAMS.length} diagrams: no control or media from a label, no fetch, an init directive cannot undo it, bold/br/link kept`);
-  } finally { await context.close(); }
+  });
+  console.log(`PASS ${DIAGRAMS.length} diagrams: no control or media from a label, no fetch, an init directive cannot undo it, bold/br/link kept`);
 });

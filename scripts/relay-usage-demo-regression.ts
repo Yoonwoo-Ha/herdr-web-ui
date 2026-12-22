@@ -16,16 +16,13 @@ const CASES = [
   { name: "a phone", width: 390, height: 844, phone: true },
 ] as const;
 
-await withDemoBrowser({ tempPrefix: "ovis-relay-usage-demo-" }, async ({ newContext, baseUrl }) => {
+await withDemoBrowser({ tempPrefix: "ovis-relay-usage-demo-" }, async ({ openPage, baseUrl }) => {
   for (const { name, width, height, phone } of CASES) {
     for (const used of [true, false]) {
-      const context = await newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone });
-      try {
-        await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" })));
-        const page = await context.newPage();
-        const errors: string[] = [];
-        page.on("pageerror", (error) => errors.push(error.message));
-        await page.goto(`${baseUrl}?settings=devices${used ? "&demo_relay=on" : ""}`);
+      await openPage({
+        url: `${baseUrl}?settings=devices${used ? "&demo_relay=on" : ""}`,
+        width, height, phone, settings: { language: "en" }, checkErrors: true,
+      }, async ({ page }) => {
         await page.locator(".settings-dialog").waitFor();
         await sheetRisen(page);
         await openSettingsFolds(page);
@@ -49,11 +46,8 @@ await withDemoBrowser({ tempPrefix: "ovis-relay-usage-demo-" }, async ({ newCont
           assert.equal(await group.locator(".relay-usage-pc").count(), 0, `${name}: a PC that passed nothing through the relay draws no table`);
           assert.equal(await drawn(), "none", `${name}: the group takes no place while no PC has sums`);
         }
-        assert.deepEqual(errors, []);
-        console.log(`PASS ${width}px ${name}, ${used ? "relay used: the PC's sums are drawn inside their card" : "relay never used: nothing is drawn"}`);
-      } finally {
-        await context.close();
-      }
+      });
+      console.log(`PASS ${width}px ${name}, ${used ? "relay used: the PC's sums are drawn inside their card" : "relay never used: nothing is drawn"}`);
     }
   }
 });

@@ -37,7 +37,7 @@ export interface DemoBrowserSession {
   readonly baseUrl: string;
   readonly port: number;
   readonly evidence: string | null;
-  openPage<T>(options: BrowserPageOptions, run: (session: BrowserPageSession) => Promise<T>): Promise<T>;
+  readonly openPage: <T>(options: BrowserPageOptions, run: (session: BrowserPageSession) => Promise<T>) => Promise<T>;
 }
 
 export function demoIndexWithTransport(html: string, { beforeTransport = "", afterTransport = "" }: Pick<DemoBrowserOptions, "beforeTransport" | "afterTransport">): string {

@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Browser, Page } from "playwright-core";
+import type { Page } from "playwright-core";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
 import { readThemeFile } from "../apps/web/src/lib/customThemes.ts";
 import { deriveTheme } from "../apps/web/src/lib/themeDerive.ts";
-import { appContext } from "./app-context.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
 
 // All files and HTTP traffic stay in this disposable, loopback-only app; no herdr session is opened.
@@ -29,22 +28,6 @@ const stored = (page: Page): Promise<{ list: { themes: { name: string }[]; dark:
   inMain: "customThemes" in JSON.parse(localStorage.getItem("ovis:settings") ?? "{}"),
 }));
 
-const address = (): string => `${origin}/herdr-web-ui/demo/app/?pane=${encodeURIComponent(panes.web)}&settings=appearance`;
-
-async function open(browser: Browser, width: number, scheme: Scheme): Promise<{ page: Page; errors: string[]; close: () => Promise<void> }> {
-  const phone = width <= 480;
-  const context = await appContext(browser, { viewport: { width, height: phone ? 844 : 900 }, hasTouch: phone, isMobile: phone, colorScheme: scheme });
-  await context.addInitScript(() => {
-    if (localStorage.getItem("ovis:settings") === null) localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: "system" }));
-  });
-  const page = await context.newPage();
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto(address());
-  await page.locator(".conn-live").waitFor({ state: "attached" });
-  return { page, errors, close: () => context.close() };
-}
-
 async function waitDrawn<Arg>(page: Page, predicate: (arg: Arg) => unknown, arg?: Arg, step?: string): Promise<void> {
   try { await page.waitForFunction(predicate, arg as Arg); }
   catch (error) {
@@ -56,14 +39,22 @@ async function waitDrawn<Arg>(page: Page, predicate: (arg: Arg) => unknown, arg?
   }
 }
 
-let origin = "";
-await withDemoBrowser({ tempPrefix: "herdr-theme-file-demo-" }, async ({ browser, origin: served }) => {
-  origin = served;
+await withDemoBrowser({ tempPrefix: "herdr-theme-file-demo-" }, async ({ openPage, baseUrl }) => {
+  const address = `${baseUrl}?pane=${encodeURIComponent(panes.web)}&settings=appearance`;
   for (const width of [390, 1440]) {
     for (const scheme of ["dark", "light"] as const) {
-      const { page, errors, close } = await open(browser, width, scheme);
-      try {
-        const where = `${width}px ${scheme}`;
+      const where = `${width}px ${scheme}`;
+      await openPage({
+        url: address,
+        width,
+        phone: width <= 480,
+        contextOptions: { colorScheme: scheme },
+        settings: { language: "en", theme: "system" },
+        preserveSettings: true,
+        waitForLive: true,
+        waitForLiveState: "attached",
+        checkErrors: true,
+      }, async ({ page }) => {
         const other: Scheme = scheme === "dark" ? "light" : "dark";
         const dialog = page.locator(".settings-dialog");
         const picker = dialog.locator('input[type="file"]');
@@ -107,7 +98,7 @@ await withDemoBrowser({ tempPrefix: "herdr-theme-file-demo-" }, async ({ browser
         if (evidence) await page.screenshot({ path: join(evidence, `theme-file-imported-${width}-${scheme}.png`) });
 
         await page.route("**/*.js", (route) => route.request().url().includes("theme-bootstrap") ? route.continue() : route.abort());
-        await page.goto(address(), { waitUntil: "domcontentloaded" });
+        await page.goto(address, { waitUntil: "domcontentloaded" });
         await waitDrawn(page, () => document.documentElement.dataset["palette"] !== undefined);
         assert.equal(await palette(page), "custom", `${where}: the boot script draws the imported theme`);
         assert.equal(await inline(page, "--bg"), want.bg, `${where}: in its own colours, before the app has run`);
@@ -132,7 +123,7 @@ await withDemoBrowser({ tempPrefix: "herdr-theme-file-demo-" }, async ({ browser
             }
           };
         });
-        await page.goto(address());
+        await page.goto(address);
         await page.locator(".conn-live").waitFor({ state: "attached" });
         await dialog.getByRole("button", { name: "Import", exact: true }).waitFor();
         assert.equal(await palette(page), "custom", `${where}: the app goes on drawing it`);
@@ -199,9 +190,8 @@ await withDemoBrowser({ tempPrefix: "herdr-theme-file-demo-" }, async ({ browser
         await waitDrawn(page, () => localStorage.getItem("ovis:custom-theme-rows") === null);
         assert.deepEqual(await stored(page), { list: { themes: [], dark: null, light: null }, rows: [], inMain: false });
         assert.equal(await dialog.locator('[data-theme-card][aria-checked="true"]').count(), 1, `${where}: a built-in card is checked again`);
-        assert.deepEqual(errors, []);
-        console.log(`PASS ${where}: a theme file is imported, drawn, kept for the first frame, picked like a built-in theme and removed`);
-      } finally { await close(); }
+      });
+      console.log(`PASS ${where}: a theme file is imported, drawn, kept for the first frame, picked like a built-in theme and removed`);
     }
   }
 });

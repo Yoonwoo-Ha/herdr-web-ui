@@ -47,19 +47,20 @@ const serve = (app: string) => Bun.serve({
   },
 });
 
-await withDemoBrowser({ tempPrefix: "opencode-prompt-browser-", serve, afterTransport: transport }, async ({ newContext, baseUrl }) => {
+await withDemoBrowser({ tempPrefix: "opencode-prompt-browser-", serve, afterTransport: transport }, async ({ openPage, baseUrl }) => {
   if (shots) mkdirSync(shots, { recursive: true });
+  const url = `${baseUrl}?pane=${encodeURIComponent(panes.web)}`;
   if (!process.env.OPENCODE_FOLLOWUP) for (const width of [390, 1440]) for (const theme of ["light", "dark"]) for (const navigation of ["back", "chip"]) {
     const language = width === 390 ? (theme === "light" ? "ko" : "ja") : (theme === "light" ? "zh" : "en");
-    const context = await newContext({
-      viewport: { width, height: 900 }, isMobile: width === 390, hasTouch: width === 390, deviceScaleFactor: width === 390 ? 3 : 1,
-    });
-    try {
-      await context.addInitScript((settings) => localStorage.setItem("ovis:settings", JSON.stringify(settings)), { language, theme });
-      const page = await context.newPage();
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-      await page.goto(`${baseUrl}?pane=${encodeURIComponent(panes.web)}`);
+    await openPage({
+      url,
+      width,
+      height: 900,
+      phone: width === 390,
+      contextOptions: { deviceScaleFactor: width === 390 ? 3 : 1 },
+      settings: { language, theme },
+      checkErrors: true,
+    }, async ({ page, errors }) => {
       await page.locator(".prompt-card").waitFor();
       await appFaces(page);
       await page.locator('.prompt-card input[type="checkbox"]').first().check();
@@ -95,16 +96,19 @@ await withDemoBrowser({ tempPrefix: "opencode-prompt-browser-", serve, afterTran
       await page.locator(".prompt-card-error").waitFor();
       assert.equal(await page.locator(".prompt-card-error").textContent(), translations[language]?.[unconfirmedKey] ?? unconfirmedKey, "show the shipped translation rather than the server's detail");
       if (shots) await page.screenshot({ path: join(shots, `${width}-${theme}-${navigation}-${language}-unconfirmed.png`) });
-      console.log(`PASS ${width} ${theme} ${navigation} ${language}: drafts, combined answers and localized delivery advice`);
-    } finally { await context.close(); }
+    });
+    console.log(`PASS ${width} ${theme} ${navigation} ${language}: drafts, combined answers and localized delivery advice`);
   }
   for (const width of [390, 1440]) for (const theme of ["light", "dark"]) {
     const language = "ko";
-    const context = await newContext({ viewport: { width, height: 900 }, isMobile: width === 390, hasTouch: width === 390 });
-    try {
-      await context.addInitScript((settings) => localStorage.setItem("ovis:settings", JSON.stringify(settings)), { language, theme });
-      const page = await context.newPage();
-      await page.goto(`${baseUrl}?pane=${encodeURIComponent(panes.web)}`);
+    await openPage({
+      url,
+      width,
+      height: 900,
+      phone: width === 390,
+      settings: { language, theme },
+      checkErrors: true,
+    }, async ({ page }) => {
       await page.locator(".prompt-card").waitFor();
       await appFaces(page);
       if (process.env.OPENCODE_FOLLOWUP !== "optional") {
@@ -139,7 +143,7 @@ await withDemoBrowser({ tempPrefix: "opencode-prompt-browser-", serve, afterTran
           await page.locator(".prompt-card").waitFor({ state: "hidden" });
         }
       }
-      console.log(`PASS followups ${width} ${theme}: ${process.env.OPENCODE_FOLLOWUP ?? "composer and optional questions"}`);
-    } finally { await context.close(); }
+    });
+    console.log(`PASS followups ${width} ${theme}: ${process.env.OPENCODE_FOLLOWUP ?? "composer and optional questions"}`);
   }
 });

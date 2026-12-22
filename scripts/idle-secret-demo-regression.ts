@@ -8,7 +8,6 @@
  */
 import assert from "node:assert/strict";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
-import { gotoFirstLoad } from "./browser-page.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
 import { shownRows } from "./shown-rows.ts";
 
@@ -47,21 +46,25 @@ const RECORDER = `<script>(() => {
   window.WebSocket = Recorded;
 })();</script>`;
 
-await withDemoBrowser({ tempPrefix: "ovis-idle-secret-", prefix: "/", afterTransport: RECORDER }, async ({ newContext, baseUrl }) => {
+await withDemoBrowser({ tempPrefix: "ovis-idle-secret-", prefix: "/", afterTransport: RECORDER }, async ({ openPage, baseUrl }) => {
   for (const ending of ["held attach", "connection lost"] as const) {
-    const context = await newContext({ viewport: { width: 1000, height: 700 } });
-    try {
-      await context.addInitScript((pane) => {
-        localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", defaultView: "terminal", releasePaneAway: true }));
-        localStorage.setItem(`ovis:view:${pane}`, "terminal");
-        Object.defineProperty(document, "hasFocus", { configurable: true, value: () => true });
-      }, PANE);
-      const page = await context.newPage();
-      page.setDefaultTimeout(10_000);
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-      await page.clock.install();
-      await gotoFirstLoad(page, `${baseUrl}?pane=${encodeURIComponent(PANE)}&view=terminal`, { waitFor: ".conn-live", state: "attached" });
+    await openPage({
+      url: `${baseUrl}?pane=${encodeURIComponent(PANE)}&view=terminal`,
+      width: 1000,
+      height: 700,
+      settings: { language: "en", defaultView: "terminal", releasePaneAway: true },
+      storage: { [`ovis:view:${PANE}`]: "terminal" },
+      timeoutMs: 10_000,
+      beforeGoto: async (page, context) => {
+        await context.addInitScript(() => {
+          Object.defineProperty(document, "hasFocus", { configurable: true, value: () => true });
+        });
+        await page.clock.install();
+      },
+      waitForLive: true,
+      waitForLiveState: "attached",
+      checkErrors: true,
+    }, async ({ page }) => {
       await page.locator(shownRows(".pane-frame.is-current")).waitFor();
       await page.waitForFunction((pane) => window.idleQa.sent.some((frame) => frame.type === "attach" && frame.pane_id === pane), PANE);
       const sentOf = (type: string): Promise<number> => page.evaluate((kind) => window.idleQa.sent.filter((frame) => frame.type === kind).length, type);
@@ -110,8 +113,7 @@ await withDemoBrowser({ tempPrefix: "ovis-idle-secret-", prefix: "/", afterTrans
       assert.deepEqual(await page.evaluate((from) => window.idleQa.sent.slice(from).filter((frame) => frame.type === "input" || frame.type === "keys" || frame.type === "secret").map((frame) => frame.type), typedFrom), [],
         `${ending}: no key of the password went out`);
       await holdParsed(false);
-      assert.deepEqual(errors, []);
-      console.log(`PASS ${ending}: a password typed at a masked prompt on an idle tab, while its frame's callback is pending, is never held or stored`);
-    } finally { await context.close(); }
+    });
+    console.log(`PASS ${ending}: a password typed at a masked prompt on an idle tab, while its frame's callback is pending, is never held or stored`);
   }
 });

@@ -36,14 +36,13 @@ function installEarlyKeysFixture(): void {
   window.WebSocket = Recorded as unknown as typeof WebSocket;
 }
 
-await withDemoBrowser({ tempPrefix: "ovis-early-keys-demo-", afterTransport: `\n<script>(${installEarlyKeysFixture.toString()})()</script>` }, async ({ newContext, baseUrl: url }) => {
-  const context = await newContext({ viewport: { width: 1280, height: 900 }, colorScheme: "dark" });
-  try {
-    await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: "dark", defaultView: "terminal", terminalInputMode: "direct", alertsOn: false })));
-    const page = await context.newPage();
-    const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(url);
+await withDemoBrowser({ tempPrefix: "ovis-early-keys-demo-", afterTransport: `\n<script>(${installEarlyKeysFixture.toString()})()</script>` }, async ({ openPage, baseUrl: url }) => {
+  await openPage({
+    width: 1280,
+    height: 900,
+    theme: "dark",
+    settings: { language: "en", defaultView: "terminal", terminalInputMode: "direct", alertsOn: false },
+  }, async ({ page, errors }) => {
     const pane = await page.evaluate(async () => {
       const roster = await (await fetch("/api/machines")).json() as { machines: Array<{ id: string; snapshot?: { panes: Array<{ pane_id: string; agent?: string | null }> } }> };
       return roster.machines.find((machine) => machine.id === "local")?.snapshot?.panes.find((pane) => !pane.agent)?.pane_id ?? null;
@@ -85,6 +84,6 @@ await withDemoBrowser({ tempPrefix: "ovis-early-keys-demo-", afterTransport: `\n
     await page.waitForFunction((pane) => window.earlyKeys.sent.some((sent) => sent.type === "input" && sent.pane_id === pane), pane, { timeout: 10_000 });
     assert.deepEqual(await typedOf(pane), ["\x1b"], "nothing typed before input-ready is sent by itself; the key typed after it is");
     assert.deepEqual(errors, [], "no browser errors");
-    console.log("PASS keys typed before the terminal took input are held or told, and never sent by themselves");
-  } finally { await context.close(); }
+  });
+  console.log("PASS keys typed before the terminal took input are held or told, and never sent by themselves");
 });

@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import type { Browser } from "playwright-core";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
 import { searchPattern, searchTurns } from "../packages/protocol/conversation-search.ts";
 import type { ConversationTurn } from "../packages/protocol/protocol.ts";
 import { appFaces } from "./app-faces.ts";
-import { appContext } from "./app-context.ts";
-import { withDemoBrowser } from "./demo-browser.ts";
+import { withDemoBrowser, type DemoBrowserSession } from "./demo-browser.ts";
 import { openMoreGroup } from "./header-more.ts";
 
 // All files and HTTP traffic stay in this disposable, loopback-only app and no herdr session is opened.
@@ -46,25 +44,26 @@ const override = `<script>(() => {
   };
 })();</script>`;
 
-async function check(browser: Browser, origin: string, width: number, theme: "light" | "dark", storedOff: boolean): Promise<void> {
+async function check(demo: DemoBrowserSession, width: number, theme: "light" | "dark", storedOff: boolean): Promise<void> {
   const phone = width <= 480;
-  const context = await appContext(browser, phone
-    ? { viewport: { width, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, colorScheme: theme }
-    : { viewport: { width, height: 900 }, colorScheme: theme });
   const name = `${width}px ${theme}${storedOff ? " with the old switch stored off" : ""}`;
-  try {
-    // the demo's other agents finish turns now and then: their in-app alerts stay off over the transcript
-    await context.addInitScript(([settings, pane, stored]) => {
-      localStorage.setItem("ovis:settings", settings!);
-      localStorage.setItem("ovis:phone-tabs", JSON.stringify("header"));
-      localStorage.setItem(`ovis:view:${pane}`, "chat");
-      if (stored === "true") localStorage.setItem("ovis:chat-request-details", "false");
-    }, [JSON.stringify({ language: "en", alertsOn: false, theme }), PANE, String(storedOff)]);
-    const page = await context.newPage();
-    const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(`${origin}/herdr-web-ui/demo/app/?pane=${encodeURIComponent(PANE)}`);
-    await page.locator(".conn-live").waitFor({ state: "attached" });
+  // the demo's other agents finish turns now and then: their in-app alerts stay off over the transcript
+  await demo.openPage({
+    url: `${demo.baseUrl}?pane=${encodeURIComponent(PANE)}`,
+    width,
+    phone,
+    theme,
+    ...(phone ? { contextOptions: { deviceScaleFactor: 3 } } : {}),
+    settings: { language: "en", alertsOn: false },
+    storage: {
+      "ovis:phone-tabs": JSON.stringify("header"),
+      [`ovis:view:${PANE}`]: "chat",
+      ...(storedOff ? { "ovis:chat-request-details": "false" } : {}),
+    },
+    waitForLive: true,
+    waitForLiveState: "attached",
+    checkErrors: true,
+  }, async ({ page }) => {
     const scope = page.locator(`[data-layout-pane=${JSON.stringify(PANE)}].is-current`);
     await scope.locator(".terminal-stack.is-chat").waitFor();
     await scope.getByText("the fix awaits the payment event", { exact: false }).waitFor();
@@ -107,19 +106,18 @@ async function check(browser: Browser, origin: string, width: number, theme: "li
       assert.match(compact, /Conversation compacted · 762k tokens before · 493k tokens saved/, `${name}: the compaction card names its recorded counts`);
     }
     assert.ok(await scope.getByText("the fix awaits the payment event", { exact: false }).isVisible(), `${name}: the answer stays drawn`);
-    assert.deepEqual(errors, []);
     if (evidence !== null) {
       await scope.locator(".chat-compact").first().scrollIntoViewIfNeeded();
       await page.screenshot({ path: join(evidence, `chat-request-details-${storedOff ? "stored-off" : "on"}-${width}-${theme}.png`) });
     }
-    console.log(`PASS ${name}`);
-  } finally { await context.close(); }
+  });
+  console.log(`PASS ${name}`);
 }
 
-await withDemoBrowser({ tempPrefix: "herdr-chat-request-details-demo-", afterTransport: `\n    ${override}` }, async ({ browser, origin }) => {
+await withDemoBrowser({ tempPrefix: "herdr-chat-request-details-demo-", afterTransport: `\n    ${override}` }, async (demo) => {
   for (const width of [390, 1280]) {
     for (const theme of ["light", "dark"] as const) {
-      for (const storedOff of [false, true]) await check(browser, origin, width, theme, storedOff);
+      for (const storedOff of [false, true]) await check(demo, width, theme, storedOff);
     }
   }
 });

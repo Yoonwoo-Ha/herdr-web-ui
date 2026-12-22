@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { Page } from "playwright-core";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
-import { gotoFirstLoad, waitForFirstLoad } from "./browser-page.ts";
+import { waitForFirstLoad } from "./browser-page.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
 import { appFaces } from "./app-faces.ts";
 import { installClock } from "./app-context.ts";
@@ -75,15 +75,19 @@ const state = (page: Page) => page.evaluate(() => {
   return { inputs, offsets, reads, offset };
 });
 
-await withDemoBrowser({ tempPrefix: "herdr-mirror-scroll-demo-", afterTransport: `\n<script>(${installMirrorFixture.toString()})()</script>` }, async ({ newContext, baseUrl }) => {
+await withDemoBrowser({ tempPrefix: "herdr-mirror-scroll-demo-", afterTransport: `\n<script>(${installMirrorFixture.toString()})()</script>` }, async ({ openPage, baseUrl }) => {
   for (const kind of ["native", "pi", "other"] as const) {
     const pane = kind === "pi" ? panes.cli : kind === "native" ? panes.shell : panes.web;
-    const context = await newContext({ viewport: { width: 1280, height: 1200 }, hasTouch: true });
-    try {
-      await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", defaultView: "terminal", terminalInputMode: "direct", terminalWheelSpeed: 2, alertsOn: false })));
-      const page = await context.newPage();
-      if (kind === "native") await installClock(page);
-      page.setDefaultTimeout(10000);
+    await openPage({
+      url: `${baseUrl}?pane=${encodeURIComponent(pane)}&view=terminal&history=${kind}`,
+      width: 1280,
+      height: 1200,
+      contextOptions: { hasTouch: true },
+      settings: { language: "en", defaultView: "terminal", terminalInputMode: "direct", terminalWheelSpeed: 2, alertsOn: false },
+      timeoutMs: 10000,
+      beforeGoto: kind === "native" ? async (page) => { await installClock(page); } : undefined,
+      checkErrors: true,
+    }, async ({ context, page }) => {
       const waitForStep = async (step: string, action: () => Promise<unknown>): Promise<void> => {
         try { await action(); }
         catch (cause) {
@@ -131,9 +135,6 @@ await withDemoBrowser({ tempPrefix: "herdr-mirror-scroll-demo-", afterTransport:
           throw error;
         }
       };
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-      await gotoFirstLoad(page, `${baseUrl}?pane=${encodeURIComponent(pane)}&view=terminal&history=${kind}`);
       await waitForStep("connection live", () => waitForFirstLoad(page));
       await waitForStep("app fonts loaded", () => appFaces(page));
       await waitForStep("initial scroll metrics read", () => page.waitForFunction(() => (window as FixtureWindow).mirrorFixture.reads > 0));
@@ -386,8 +387,7 @@ await withDemoBrowser({ tempPrefix: "herdr-mirror-scroll-demo-", afterTransport:
       const observed = await state(page);
       assert.deepEqual(observed.inputs, beforeObserve.inputs, "observe wheel cannot send input");
       assert.deepEqual(observed.offsets, beforeObserve.offsets, "observe wheel cannot scroll the shared pane");
-      assert.deepEqual(errors, []);
-      console.log(`PASS mirror scroll: ${kind}, desktop wheel, phone touch, observe gate`);
-    } finally { await context.close(); }
+    });
+    console.log(`PASS mirror scroll: ${kind}, desktop wheel, phone touch, observe gate`);
   }
 });

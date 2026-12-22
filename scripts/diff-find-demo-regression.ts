@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import type { Browser, Page } from "playwright-core";
-import { appContext, installClock } from "./app-context.ts";
-import { withDemoBrowser } from "./demo-browser.ts";
+import type { Page } from "playwright-core";
+import { installClock } from "./app-context.ts";
+import { withDemoBrowser, type DemoBrowserSession } from "./demo-browser.ts";
 
 const evidence = process.env.UI_EVIDENCE_DIR;
 const HINT = { en: "Searches this loaded patch, including context. Content outside the patch is not searched.", ko: "불러온 이 패치를 문맥까지 포함해\u00a0검색합니다. 패치 밖의 내용은 검색하지\u00a0않습니다." } as const;
@@ -70,20 +70,21 @@ async function rows(page: Page): Promise<void> {
   await page.waitForFunction(() => (document.querySelector(".repo-diff diffs-container")?.shadowRoot?.querySelectorAll("[data-line]").length ?? 0) > 0);
 }
 
-async function check(browser: Browser, origin: string, width: 390 | 1440, theme: "light" | "dark", language: Language): Promise<void> {
+async function check(demo: DemoBrowserSession, width: 390 | 1440, theme: "light" | "dark", language: Language): Promise<void> {
   const phone = width === 390;
   const name = `${width}-${theme}${language === "ko" ? "-ko" : ""}`;
   const label = `${width}px ${theme} ${language}`;
-  const context = await appContext(browser, { viewport: { width, height: phone ? 844 : 900 }, deviceScaleFactor: phone ? 3 : 1, isMobile: phone, hasTouch: phone, colorScheme: theme, locale: language === "ko" ? "ko-KR" : "en-US" });
-  try {
-    await context.addInitScript((theme) => { if (localStorage.getItem("ovis:settings") === null) localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme })); }, theme);
-    const page = await context.newPage();
-    page.setDefaultTimeout(20_000);
-    const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    page.on("console", (message) => { if (message.type() === "error") errors.push(`console: ${message.text()}`); });
-    await installClock(page);
-    await page.goto(origin);
+  await demo.openPage({
+    width,
+    phone,
+    theme,
+    contextOptions: { deviceScaleFactor: phone ? 3 : 1, locale: language === "ko" ? "ko-KR" : "en-US" },
+    settings: { language: "en" },
+    preserveSettings: true,
+    timeoutMs: 20_000,
+    consoleErrors: true,
+    beforeGoto: async (page) => { await installClock(page); },
+  }, async ({ page, errors }) => {
     await pastDemoTurn(page);
     await openDiff(page, phone, "src/money.ts");
     if (language === "ko") {
@@ -236,10 +237,8 @@ async function check(browser: Browser, origin: string, width: 390 | 1440, theme:
       await shot(page, name, "disabled");
     }
     assert.deepEqual(errors, [], `${label}: no errors`);
-    console.log(`PASS ${label}: find counts, steps, wraps, rings and paints the match, explains its scope${language === "en" ? ", takes text literally, closes before the viewer and stays off without a patch" : ""}`);
-  } finally {
-    await context.close();
-  }
+  });
+  console.log(`PASS ${label}: find counts, steps, wraps, rings and paints the match, explains its scope${language === "en" ? ", takes text literally, closes before the viewer and stays off without a patch" : ""}`);
 }
 
 /**
@@ -249,30 +248,32 @@ async function check(browser: Browser, origin: string, width: 390 | 1440, theme:
  * in for Safari here: the platform and its touch points are the ones iPadOS reports, and the size is what
  * Safari would read; its zoom itself is not exercised.
  */
-async function checkIpad(browser: Browser, origin: string, width: 1180 | 820, uiFontSize: number | null): Promise<void> {
+async function checkIpad(demo: DemoBrowserSession, width: 1180 | 820, uiFontSize: number | null): Promise<void> {
   const label = `iPad ${width}px${uiFontSize === null ? "" : ` at a ${uiFontSize}px interface`}`;
-  const context = await appContext(browser, { viewport: { width, height: width === 1180 ? 820 : 1180 }, deviceScaleFactor: 2, hasTouch: true });
-  try {
-    await context.addInitScript((uiFontSize) => {
-      Object.defineProperty(Navigator.prototype, "platform", { configurable: true, get: () => "MacIntel" });
-      Object.defineProperty(Navigator.prototype, "maxTouchPoints", { configurable: true, get: () => 5 });
-      if (localStorage.getItem("ovis:settings") === null) localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: "dark", ...(uiFontSize === null ? {} : { uiFontSize }) }));
-    }, uiFontSize);
-    const page = await context.newPage();
-    page.setDefaultTimeout(20_000);
-    const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    page.on("console", (message) => { if (message.type() === "error") errors.push(`console: ${message.text()}`); });
-    await installClock(page);
-    await page.goto(origin);
+  const rest = uiFontSize === null ? "14px" : `${uiFontSize}px`;
+  const armed = uiFontSize === null ? "16px" : `${uiFontSize}px`;
+  await demo.openPage({
+    width,
+    height: width === 1180 ? 820 : 1180,
+    contextOptions: { deviceScaleFactor: 2, hasTouch: true },
+    settings: { language: "en", theme: "dark", ...(uiFontSize === null ? {} : { uiFontSize }) },
+    preserveSettings: true,
+    timeoutMs: 20_000,
+    consoleErrors: true,
+    beforeGoto: async (page, context) => {
+      await context.addInitScript(() => {
+        Object.defineProperty(Navigator.prototype, "platform", { configurable: true, get: () => "MacIntel" });
+        Object.defineProperty(Navigator.prototype, "maxTouchPoints", { configurable: true, get: () => 5 });
+      });
+      await installClock(page);
+    },
+  }, async ({ page, errors }) => {
     await pastDemoTurn(page);
     await openDiff(page, false, "src/money.ts");
     await rows(page);
     const query = page.locator(".repo-diff-find input");
     const size = () => query.evaluate((input) => getComputedStyle(input).fontSize);
-    const rest = uiFontSize === null ? "14px" : `${uiFontSize}px`;
     assert.equal(await page.evaluate(() => getComputedStyle(document.body).fontSize), rest, `${label}: the interface's body size`);
-    const armed = uiFontSize === null ? "16px" : `${uiFontSize}px`;
     await page.locator(".repo-diff-group .repo-diff-action").first().tap();
     await query.waitFor();
     assert.equal(await query.evaluate((input) => input === document.activeElement), true, `${label}: Find gives the query the focus`);
@@ -284,10 +285,8 @@ async function checkIpad(browser: Browser, origin: string, width: 1180 | 820, ui
     assert.equal(await query.evaluate((input) => input === document.activeElement), true, `${label}: a tap gives the query the focus`);
     assert.equal(await size(), armed, `${label}: the query a tap focuses`);
     assert.deepEqual(errors, [], `${label}: no errors`);
-    console.log(`PASS ${label}: the focused Find in diff query is ${armed}, ${rest} at rest`);
-  } finally {
-    await context.close();
-  }
+  });
+  console.log(`PASS ${label}: the focused Find in diff query is ${armed}, ${rest} at rest`);
 }
 
 const serve = (app: string) => Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
@@ -301,10 +300,10 @@ const serve = (app: string) => Bun.serve({ hostname: "127.0.0.1", port: 0, async
   return await body.exists() ? new Response(body) : new Response("not found", { status: 404 });
 } });
 
-await withDemoBrowser({ tempPrefix: "herdr-diff-find-demo-", serve }, async ({ browser, baseUrl: origin }) => {
+await withDemoBrowser({ tempPrefix: "herdr-diff-find-demo-", serve }, async (demo) => {
   for (const [width, theme, language] of [[1440, "dark", "en"], [1440, "light", "en"], [390, "dark", "en"], [390, "light", "en"], [390, "light", "ko"], [390, "dark", "ko"]] as const) {
-    await check(browser, origin, width, theme, language);
+    await check(demo, width, theme, language);
   }
-  for (const [width, uiFontSize] of [[1180, null], [820, null], [1180, 20]] as const) await checkIpad(browser, origin, width, uiFontSize);
+  for (const [width, uiFontSize] of [[1180, null], [820, null], [1180, 20]] as const) await checkIpad(demo, width, uiFontSize);
   console.log("diff find: demo OK (count, steps, wrap, ring and paint, scope hint, literal text, Escape order, no patch, no requests, Korean, the iPad's field size)");
 });

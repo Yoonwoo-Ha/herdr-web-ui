@@ -7,7 +7,6 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
-import { gotoFirstLoad } from "./browser-page.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
 import { partUnits } from "./script-parts.ts";
 import { openSettingsPage } from "./settings-page.ts";
@@ -45,29 +44,36 @@ const pcListLayout = (page: Page) => page.evaluate(() => {
   };
 });
 
-await withDemoBrowser({ tempPrefix: "ovis-sidebar-split-", prefix: "/" }, async ({ newContext, baseUrl }) => {
+await withDemoBrowser({ tempPrefix: "ovis-sidebar-split-", prefix: "/" }, async ({ openPage }) => {
   const part = partUnits();
   for (const width of [1280, 390]) for (const mode of ["light", "dark"] as const) for (const grouped of part.own([false, true])) {
     const phone = width === 390;
     const label = `${width}/${mode}/${grouped ? "agents-first" : "pcs-first"}`;
     const key = grouped ? "ovis:sidebar-split-agents-first" : "ovis:sidebar-split";
-    const context = await newContext({ viewport: { width, height: 844 }, colorScheme: mode, hasTouch: phone, isMobile: phone, deviceScaleFactor: 1 });
-    try {
-      await context.addInitScript(({ mode, grouped }) => {
-        if (localStorage.getItem("split-fixture-initialized") !== "1") {
-          localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: mode, palette: "codex", defaultView: "chat" }));
-          localStorage.setItem("ovis:agents-collapsed", "0");
-          localStorage.setItem("ovis:agent-groups", String(grouped));
-          localStorage.setItem("split-fixture-initialized", "1");
-        }
-      }, { mode, grouped });
-      // The demo finishes its opening turn 4.5 s after each load, and with no split Agents is as tall as its rows:
-      // hold the turn, or a slow run's Enter after the reload restores a default other than the one measured at the start.
-      await context.addInitScript(() => Reflect.set(window, "__ovisDemoHoldTurn", true));
-      const page = await context.newPage();
-      page.setDefaultTimeout(10_000);
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+    await openPage({
+      width,
+      height: 844,
+      phone,
+      theme: mode,
+      contextOptions: { deviceScaleFactor: 1 },
+      settings: { language: "en", palette: "codex", defaultView: "chat" },
+      preserveSettings: true,
+      timeoutMs: 10_000,
+      beforeGoto: async (_page, context) => {
+        await context.addInitScript((grouped) => {
+          if (localStorage.getItem("split-fixture-initialized") !== "1") {
+            localStorage.setItem("ovis:agents-collapsed", "0");
+            localStorage.setItem("ovis:agent-groups", String(grouped));
+            localStorage.setItem("split-fixture-initialized", "1");
+          }
+        }, grouped);
+        // The demo finishes its opening turn 4.5 s after each load, and with no split Agents is as tall as its rows:
+        // hold the turn, or a slow run's Enter after the reload restores a default other than the one measured at the start.
+        await context.addInitScript(() => Reflect.set(window, "__ovisDemoHoldTurn", true));
+      },
+      waitForLive: true,
+      waitForLiveState: "attached",
+    }, async ({ context, page, errors }) => {
       const open = async () => {
         await page.locator(".conn-live").waitFor({ state: "attached" });
         if (phone && await page.locator(".sidebar.is-open").count() === 0) await page.getByRole("button", { name: "Open workspace list", exact: true }).click();
@@ -76,7 +82,6 @@ await withDemoBrowser({ tempPrefix: "ovis-sidebar-split-", prefix: "/" }, async 
         await page.locator(".sidebar-split").waitFor();
         await page.evaluate(() => document.fonts.ready);
       };
-      await gotoFirstLoad(page, `${baseUrl}`, { waitFor: ".conn-live", state: "attached" });
       await open();
       const line = page.getByRole("separator", { name: "Resize PCs and Agents", exact: true });
       const original = await metrics(page);
@@ -238,7 +243,7 @@ await withDemoBrowser({ tempPrefix: "ovis-sidebar-split-", prefix: "/" }, async 
       assert.ok(clamped.top.height < 2000, `${label} a short window clamps a tall saved height`);
       assert.equal(await page.evaluate((key) => localStorage.getItem(key), key), "2000", `${label} clamping does not discard the saved allocation`);
       assert.deepEqual(errors, [], `${label} no browser errors`);
-      console.log(`PASS ${label}: default, drag, persistence, scroll, keys, folds, reset, touch and short window`);
-    } finally { await context.close(); }
+    });
+    console.log(`PASS ${label}: default, drag, persistence, scroll, keys, folds, reset, touch and short window`);
   }
 });

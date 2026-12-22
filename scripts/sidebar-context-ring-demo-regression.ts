@@ -44,22 +44,21 @@ const patch = `(() => {
 const row = (page: Page, pane: string) => page.locator(`.agent-list .agent-item[data-pane="${pane}"]`);
 const ring = (page: Page, pane: string) => row(page, pane).locator(".context-count");
 
-await withDemoBrowser({ tempPrefix: "herdr-sidebar-context-", prefix: "/", afterTransport: '<script src="./sidebar-context.js"></script>' }, async ({ app, newContext, baseUrl }) => {
+await withDemoBrowser({ tempPrefix: "herdr-sidebar-context-", prefix: "/", afterTransport: '<script src="./sidebar-context.js"></script>' }, async ({ app, openPage, baseUrl }) => {
   writeFileSync(join(app, "sidebar-context.js"), patch);
   for (const phone of [false, true]) for (const theme of ["dark", "light"] as const) {
     const label = `${phone ? "phone" : "desktop"} ${theme}`;
-    const context = await newContext(phone
-      ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: theme }
-      : { viewport: { width: 1280, height: 900 }, colorScheme: theme });
-    try {
-      await context.addInitScript((value) => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: value })), theme);
+    const url = `${baseUrl}?pane=${encodeURIComponent(panes.shell)}`;
+    await openPage({
+      url,
+      phone,
+      theme,
+      settings: { language: "en" },
       // the demo's opening turn would finish the api agent on its own timer, and a resting agent folds under +N resting
-      await context.addInitScript(() => Reflect.set(window, "__ovisDemoHoldTurn", true));
-      const page = await context.newPage();
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-      const open = async () => {
-        await page.goto(`${baseUrl}?pane=${encodeURIComponent(panes.shell)}`);
+      beforeGoto: async (_page, context) => { await context.addInitScript(() => Reflect.set(window, "__ovisDemoHoldTurn", true)); },
+      checkErrors: true,
+    }, async ({ page }) => {
+      const reveal = async () => {
         if (phone) {
           await page.getByRole("button", { name: "Open workspace list", exact: true }).click();
           const toggle = page.locator(".agent-section-toggle");
@@ -68,12 +67,13 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-context-", prefix: "/", after
         await row(page, panes.api).waitFor();
       };
 
-      await open();
+      await reveal();
       assert.equal(await page.locator(".agent-list .context-count").count(), 0, "off by default, no row draws a ring");
       const heightOff = (await row(page, panes.api).boundingBox())!.height;
 
       await page.evaluate(() => localStorage.setItem("ovis:sidebar-context", "true"));
-      await open();
+      await page.goto(url);
+      await reveal();
       await ring(page, panes.api).waitFor();
       assert.equal(await ring(page, panes.api).getAttribute("aria-label"), "Context 40% left · 120k of 200k tokens", "the composer's words");
       assert.equal(await ring(page, panes.api).getAttribute("title"), "Context 40% left · 120k of 200k tokens", "and its tooltip");
@@ -129,8 +129,7 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-context-", prefix: "/", after
       assert.equal((await ring(page, panes.api).textContent())?.trim(), "5%");
       await page.evaluate((pane) => (window as unknown as { __context: { report(paneId: string, context: object | null): void } }).__context.report(pane, null), panes.api);
       await page.waitForFunction((pane) => document.querySelector(`.agent-list .agent-item[data-pane="${pane}"] .context-count`) === null, panes.api);
-      assert.deepEqual(errors, []);
-      console.log(`PASS ${label}: the ring is off by default; on, it draws the composer's words and threshold where a window is known, keeps the row's height and follows the roster`);
-    } finally { await context.close(); }
+    });
+    console.log(`PASS ${label}: the ring is off by default; on, it draws the composer's words and threshold where a window is known, keeps the row's height and follows the roster`);
   }
 });

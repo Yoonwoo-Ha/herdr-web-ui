@@ -16,29 +16,30 @@ const INSTALLED = ["Claude Code", "Codex", "Oh My Pi", "pi", "Hermes"];
 const ADD_ROW = "Add another agent…";
 const settled = (page: Page) => page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined))).then(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))));
 
-await withDemoBrowser({ tempPrefix: "ovis-agent-entry-" }, async ({ newContext, baseUrl }) => {
+await withDemoBrowser({ tempPrefix: "ovis-agent-entry-" }, async ({ openPage, baseUrl }) => {
   const root = `${baseUrl}?pane=${encodeURIComponent(panes.api)}`;
+  const base = `${root}&demo_devices=empty`;
   const part = partUnits();
   for (const width of [1280, 390] as const) {
     for (const theme of part.own(["dark", "light"] as const)) {
       const at = `${width}-${theme}`;
-      const context = await newContext(width === 390
-        ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3, colorScheme: theme }
-        : { viewport: { width: 1280, height: 800 }, colorScheme: theme });
-      await context.addInitScript((value) => { localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: value, palette: "codex", darkTheme: "codex", lightTheme: "codex" })); }, theme);
-      const page = await context.newPage();
-      page.setDefaultTimeout(10_000);
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-      const shot = async (name: string): Promise<void> => {
-        if (!evidence) return;
-        await settled(page);
-        await page.screenshot({ path: join(evidence, `${name}-${at}.png`) });
-      };
-      const press = (locator: ReturnType<Page["locator"]>) => width === 390 ? locator.tap() : locator.click();
-      try {
-        const base = `${root}&demo_devices=empty`;
-        await page.goto(`${base}&new=workspace`);
+      const phone = width === 390;
+      await openPage({
+        url: `${base}&new=workspace`,
+        width,
+        height: phone ? 844 : 800,
+        phone,
+        theme,
+        ...(phone ? { contextOptions: { deviceScaleFactor: 3 } } : {}),
+        settings: { language: "en", palette: "codex", darkTheme: "codex", lightTheme: "codex" },
+        timeoutMs: 10_000,
+      }, async ({ page, errors }) => {
+        const shot = async (name: string): Promise<void> => {
+          if (!evidence) return;
+          await settled(page);
+          await page.screenshot({ path: join(evidence, `${name}-${at}.png`) });
+        };
+        const press = (locator: ReturnType<Page["locator"]>) => phone ? locator.tap() : locator.click();
         const dialog = page.getByRole("dialog", { name: /^New workspace · / });
         await dialog.waitFor();
         await press(dialog.locator(".agent-picker-trigger"));
@@ -178,12 +179,10 @@ await withDemoBrowser({ tempPrefix: "ovis-agent-entry-" }, async ({ newContext, 
         await body.locator(".agents-item").first().waitFor();
         assert.equal(await body.locator(".setup-tile-install").count(), 0, `a watching device gets no Install ${at}`);
         assert.equal(await body.getByRole("button", { name: "Setup guide", exact: true }).count(), 0, `a watching device gets no Setup guide ${at}`);
-        console.log(`PASS a watching device lists the agents but gets no ${ADD_ROW}, Install or Setup guide (${at})`);
 
         assert.deepEqual(errors, [], `no page errors ${at}`);
-      } finally {
-        await context.close();
-      }
+      });
+      console.log(`PASS a watching device lists the agents but gets no ${ADD_ROW}, Install or Setup guide (${at})`);
     }
   }
 });

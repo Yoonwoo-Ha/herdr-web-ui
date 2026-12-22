@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
-import { gotoFirstLoad } from "./browser-page.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
 import { appFaces } from "./app-faces.ts";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
@@ -57,7 +56,7 @@ async function restoreAndCatchConnected(page: Page): Promise<LineFacts> {
   }));
 }
 
-async function tabletChip(page: Page, width: number): Promise<void> {
+async function tabletChip(page: Page, width: number): Promise<string> {
   await page.locator(".app-header.has-tab-row").waitFor();
   assert.equal(await page.locator(".status-bar").count(), 0, `${width}: a touch screen draws no status bar`);
   const composer = page.getByRole("textbox", { name: "Message", exact: true });
@@ -72,10 +71,10 @@ async function tabletChip(page: Page, width: number): Promise<void> {
   await page.evaluate(() => { window.herdrDemoRestoreConnection(); window.dispatchEvent(new Event("online")); });
   await page.locator(".conn-live").waitFor({ state: "attached" });
   assert.equal(await composer.inputValue(), DRAFT, `${width}: the return sends nothing: the draft waits for the user`);
-  console.log(`PASS ${width}: a tablet's chip says reconnecting in words, the draft kept`);
+  return `PASS ${width}: a tablet's chip says reconnecting in words, the draft kept`;
 }
 
-async function desktopStatusBar(page: Page, width: number): Promise<void> {
+async function desktopStatusBar(page: Page, width: number): Promise<string> {
   const conn = page.locator(".status-bar .status-bar-conn");
   await conn.waitFor();
   await appFaces(page);
@@ -108,26 +107,29 @@ async function desktopStatusBar(page: Page, width: number): Promise<void> {
   await page.locator(".conn-live").waitFor({ state: "attached" });
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
   assert.equal(await conn.getAttribute("data-state"), "live", `${width}: a pane switch on a connected PC says nothing`);
-  console.log(`PASS ${width}: Reconnecting… then Connected in the status bar, the draft kept`);
+  return `PASS ${width}: Reconnecting… then Connected in the status bar, the draft kept`;
 }
 
-await withDemoBrowser({ tempPrefix: "ovis-reconnect-header-demo-" }, async ({ newContext, baseUrl }) => {
+await withDemoBrowser({ tempPrefix: "ovis-reconnect-header-demo-" }, async ({ openPage, baseUrl }) => {
   for (const width of [390, 412, 800, 1280]) {
     const phone = width < 769;
     const tablet = width === 800;
-    const context = await newContext({ viewport: { width, height: phone ? 844 : 900 }, isMobile: phone, hasTouch: phone || tablet, colorScheme: "dark" });
-    try {
-      await context.addInitScript(`window.lineFacts = ${measureLine.toString()};`);
-      await context.addInitScript(() => {
-        localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: "dark", darkTheme: "codex", defaultView: "chat", alertsOn: false }));
-      });
-      const page = await context.newPage();
-      page.setDefaultTimeout(15000);
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-      await gotoFirstLoad(page, `${baseUrl}?pane=${encodeURIComponent(panes.hermes)}&view=chat&demo_connection=switch`, { waitFor: ".conn-live", state: "attached" });
-      if (tablet) { await tabletChip(page, width); assert.deepEqual(errors, []); continue; }
-      if (!phone) { await desktopStatusBar(page, width); assert.deepEqual(errors, []); continue; }
+    const pass = await openPage({
+      url: `${baseUrl}?pane=${encodeURIComponent(panes.hermes)}&view=chat&demo_connection=switch`,
+      width,
+      height: phone ? 844 : 900,
+      phone,
+      ...(tablet ? { contextOptions: { hasTouch: true } } : {}),
+      theme: "dark",
+      settings: { language: "en", darkTheme: "codex", defaultView: "chat", alertsOn: false },
+      timeoutMs: 15000,
+      beforeGoto: async (_page, context) => { await context.addInitScript(`window.lineFacts = ${measureLine.toString()};`); },
+      waitForLive: true,
+      waitForLiveState: "attached",
+      checkErrors: true,
+    }, async ({ page }) => {
+      if (tablet) return tabletChip(page, width);
+      if (!phone) return desktopStatusBar(page, width);
       await page.locator(".context-title-text").waitFor();
       await appFaces(page);
       await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
@@ -167,8 +169,8 @@ await withDemoBrowser({ tempPrefix: "ovis-reconnect-header-demo-" }, async ({ ne
       assert.equal(await page.locator(".context-sub:not(.context-session)").innerText(), crumb, `${width}: then the crumb comes back`);
       assert.equal(await composer.inputValue(), DRAFT + MORE, `${width}: the return sends nothing: the draft waits for the user`);
       assert.equal(await page.locator(".chat-turn-user", { hasText: DRAFT }).count(), 0, `${width}: and no message was sent`);
-      assert.deepEqual(errors, []);
-      console.log(`PASS ${width}: Reconnecting… then Connected in the header's title area, the draft kept`);
-    } finally { await context.close(); }
+      return `PASS ${width}: Reconnecting… then Connected in the header's title area, the draft kept`;
+    });
+    console.log(pass);
   }
 });

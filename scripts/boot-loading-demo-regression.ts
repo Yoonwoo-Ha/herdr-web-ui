@@ -41,29 +41,30 @@ const serve = (app: string) => Bun.serve({ hostname: "127.0.0.1", port: 0, async
   return (await body.exists()) ? new Response(body, { headers: { ...csp, "content-type": body.type } }) : new Response("not found", { status: 404, headers: csp });
 } });
 
-await withDemoBrowser({ tempPrefix: "herdr-boot-loading-", serve }, async ({ newContext, baseUrl: url }) => {
+await withDemoBrowser({ tempPrefix: "herdr-boot-loading-", serve }, async ({ openPage, baseUrl: url }) => {
   for (const item of CASES) {
-    const context = await newContext({ ...item.context, reducedMotion: item.reducedMotion ? "reduce" : "no-preference" });
-    try {
-      await context.addInitScript((settings) => {
-        localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", ...settings }));
-        const seen = { violations: [] as string[] };
-        (window as unknown as { __seen: typeof seen }).__seen = seen;
-        document.addEventListener("securitypolicyviolation", (event) => seen.violations.push(`${event.violatedDirective} ${event.blockedURI}`));
-      }, item.settings ?? {});
-      const page = await context.newPage();
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-      let release = (): void => undefined;
-      const gate = new Promise<void>((resolve) => { release = resolve; });
-      await page.route((address) => /\/assets\/index-[\w-]+\.js$/.test(address.pathname), async (route) => { await gate; await route.continue(); });
-      const heldFonts: string[] = [];
-      let held = true;
-      page.on("request", (request) => { if (held && request.resourceType() === "font") heldFonts.push(request.url()); });
-      const terminal = item.name === "desktop";
-      const assets: string[] = [];
-      if (terminal) page.on("request", (request) => { assets.push(new URL(request.url()).pathname); });
-      await page.goto(terminal ? `${url}?pane=${encodeURIComponent(panes.api)}&view=terminal` : url, { waitUntil: "commit" });
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const heldFonts: string[] = [];
+    let held = true;
+    const terminal = item.name === "desktop";
+    const assets: string[] = [];
+    await openPage({
+      url: terminal ? `${url}?pane=${encodeURIComponent(panes.api)}&view=terminal` : url,
+      waitUntil: "commit",
+      contextOptions: { ...item.context, reducedMotion: item.reducedMotion ? "reduce" : "no-preference" },
+      settings: { language: "en", ...(item.settings ?? {}) },
+      beforeGoto: async (page, context) => {
+        await context.addInitScript(() => {
+          const seen = { violations: [] as string[] };
+          (window as unknown as { __seen: typeof seen }).__seen = seen;
+          document.addEventListener("securitypolicyviolation", (event) => seen.violations.push(`${event.violatedDirective} ${event.blockedURI}`));
+        });
+        await page.route((address) => /\/assets\/index-[\w-]+\.js$/.test(address.pathname), async (route) => { await gate; await route.continue(); });
+        page.on("request", (request) => { if (held && request.resourceType() === "font") heldFonts.push(request.url()); });
+        if (terminal) page.on("request", (request) => { assets.push(new URL(request.url()).pathname); });
+      },
+    }, async ({ page, errors }) => {
 
       const status = page.locator("#root > [role='status']");
       await status.waitFor({ state: "attached", timeout: 10_000 }).catch(() => {
@@ -165,19 +166,19 @@ await withDemoBrowser({ tempPrefix: "herdr-boot-loading-", serve }, async ({ new
       const seen = await page.evaluate(() => (window as unknown as { __seen: { violations: string[] } }).__seen);
       assert.deepEqual(seen.violations, [], `${item.name}: no CSP violation`);
       assert.deepEqual(errors, [], `${item.name}: no page error`);
-      console.log(`PASS ${item.name}: a loading status while the app's script is held, gone once the app draws`);
-    } finally {
-      await context.close();
-    }
+    });
+    console.log(`PASS ${item.name}: a loading status while the app's script is held, gone once the app draws`);
   }
 
-  const context = await newContext({ viewport: { width: 1440, height: 900 } });
-  try {
-    await context.addInitScript((pane) => localStorage.setItem(`ovis:view:${pane}`, "terminal"), panes.api);
-    const page = await context.newPage();
-    let blocked = false;
-    await page.route(CHAT_VIEW, (route) => { blocked = true; return route.abort(); });
-    await page.goto(`${url}?pane=${encodeURIComponent(panes.api)}`);
+  let blocked = false;
+  await openPage({
+    url: `${url}?pane=${encodeURIComponent(panes.api)}`,
+    width: 1440,
+    height: 900,
+    storage: { [`ovis:view:${panes.api}`]: "terminal" },
+    beforeGoto: async (page) => { await page.route(CHAT_VIEW, (route) => { blocked = true; return route.abort(); }); },
+    checkErrors: true,
+  }, async ({ page }) => {
     const terminal = page.locator(".pane-frame.is-current .ghostty-row").first();
     await terminal.waitFor();
     assert.equal(blocked, false, "restoring a desktop terminal does not download Chat");
@@ -189,10 +190,8 @@ await withDemoBrowser({ tempPrefix: "herdr-boot-loading-", serve }, async ({ new
     await page.locator(".update-notice").filter({ hasText: "Save unsent drafts" }).getByRole("button", { name: "Reload app" }).waitFor();
     await fallback.getByRole("button", { name: "Open Terminal" }).click();
     await terminal.waitFor();
-    console.log("PASS a failed Chat download leaves Terminal available");
-  } finally {
-    await context.close();
-  }
+  });
+  console.log("PASS a failed Chat download leaves Terminal available");
 });
 assert.notEqual(rings.get("phone, saved light theme"), rings.get("phone"), "the ring takes the saved theme's colors, not the OS scheme's");
 console.log(`boot loading: ${CASES.length} cases`);

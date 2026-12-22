@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import type { Browser, Locator, Page } from "playwright-core";
+import type { Locator, Page } from "playwright-core";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
 import { appFaces } from "./app-faces.ts";
-import { appContext } from "./app-context.ts";
-import { withDemoBrowser } from "./demo-browser.ts";
+import { withDemoBrowser, type DemoBrowserSession } from "./demo-browser.ts";
 
 // A list's markers sit outside its items, in the list's indent, and are drawn in the Chat font: in
 // a monospace face each digit and the ". " after it take a whole cell, so "1. " outgrew the old
@@ -106,22 +105,20 @@ const override = `<script>(() => {
   };
 })();</script>`;
 
-async function check(browser: Browser, origin: string, width: number, testCase: (typeof CASES)[number]): Promise<void> {
+async function check(demo: DemoBrowserSession, width: number, testCase: (typeof CASES)[number]): Promise<void> {
   const phone = width <= 480;
-  const context = await appContext(browser, phone
-    ? { viewport: { width, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
-    : { viewport: { width, height: 900 } });
-  try {
-    // the demo's other agents finish turns now and then: their in-app alerts stay off over the transcript
-    await context.addInitScript(([settings, pane]) => {
-      localStorage.setItem("ovis:settings", settings!);
-      localStorage.setItem(`ovis:view:${pane}`, "chat");
-    }, [JSON.stringify({ language: "en", alertsOn: false, ...testCase.settings }), PANE]);
-    const page = await context.newPage();
-    const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(`${origin}/herdr-web-ui/demo/app/?pane=${encodeURIComponent(PANE)}`);
-    await page.locator(".conn-live").waitFor({ state: "attached" });
+  // the demo's other agents finish turns now and then: their in-app alerts stay off over the transcript
+  const summary = await demo.openPage({
+    url: `${demo.baseUrl}?pane=${encodeURIComponent(PANE)}`,
+    width,
+    phone,
+    ...(phone ? { contextOptions: { deviceScaleFactor: 3 } } : {}),
+    settings: { language: "en", alertsOn: false, ...testCase.settings },
+    storage: { [`ovis:view:${PANE}`]: "chat" },
+    waitForLive: true,
+    waitForLiveState: "attached",
+    checkErrors: true,
+  }, async ({ page }) => {
     const scope = page.locator(`[data-layout-pane=${JSON.stringify(PANE)}].is-current`);
     await scope.locator(".terminal-stack.is-chat").waitFor();
     await scope.getByText("a hundred", { exact: true }).waitFor();
@@ -144,18 +141,18 @@ async function check(browser: Browser, origin: string, width: number, testCase: 
       const bulletIndents = [...new Set(found.filter((marker) => !/\d/.test(marker.text)).map((marker) => marker.indent))];
       assert.deepEqual(bulletIndents, [20], `${width}px: in the default face a bullet list keeps its 20px indent`);
     }
-    assert.deepEqual(errors, []);
     if (evidence !== null) {
       await scope.locator(".markdown-list").first().scrollIntoViewIfNeeded();
       await page.screenshot({ path: join(evidence, `chat-list-markers-${testCase.name}-${width}.png`) });
     }
     const widest = found.reduce((most, marker) => marker.occupied > most.occupied ? marker : most);
-    console.log(`PASS ${width}px ${testCase.name}: ${found.length} markers fit their indents (widest "${widest.text.trim()}" ${widest.occupied.toFixed(1)}px including gap in ${widest.indent.toFixed(1)}px)`);
-  } finally { await context.close(); }
+    return `PASS ${width}px ${testCase.name}: ${found.length} markers fit their indents (widest "${widest.text.trim()}" ${widest.occupied.toFixed(1)}px including gap in ${widest.indent.toFixed(1)}px)`;
+  });
+  console.log(summary);
 }
 
-await withDemoBrowser({ tempPrefix: "herdr-chat-list-markers-demo-", afterTransport: `\n    ${override}` }, async ({ browser, origin }) => {
+await withDemoBrowser({ tempPrefix: "herdr-chat-list-markers-demo-", afterTransport: `\n    ${override}` }, async (demo) => {
   for (const width of [390, 1440]) {
-    for (const testCase of CASES) await check(browser, origin, width, testCase);
+    for (const testCase of CASES) await check(demo, width, testCase);
   }
 });

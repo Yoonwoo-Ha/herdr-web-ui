@@ -6,10 +6,9 @@
  */
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import type { Browser, Locator, Page } from "playwright-core";
+import type { Locator, Page } from "playwright-core";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
-import { appContext } from "./app-context.ts";
-import { withDemoBrowser } from "./demo-browser.ts";
+import { withDemoBrowser, type DemoBrowserSession } from "./demo-browser.ts";
 import { openMoreGroup } from "./header-more.ts";
 
 type Insets = { top: number; right: number; bottom: number; left: number };
@@ -21,32 +20,34 @@ const LANDSCAPE: Screen = { label: "landscape", width: 844, height: 390, insets:
 
 const evidence = process.env["UI_EVIDENCE_DIR"];
 
-async function open(browser: Browser, origin: string, screen: Screen, run: (page: Page) => Promise<void>, keyboard = false, pane = panes.api): Promise<void> {
-  const context = await appContext(browser, { viewport: { width: screen.width, height: screen.height }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
-  try {
-    await context.addInitScript(() => { localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" })); localStorage.setItem("ovis:phone-tabs", JSON.stringify("header")); });
-    // an iPhone's keyboard: the visual viewport shrinks under a layout viewport that stays (lib/viewport.ts)
-    if (keyboard) await context.addInitScript(() => {
-      const viewport = window.visualViewport!;
-      let height: number | null = null;
-      Object.defineProperty(viewport, "height", { get: () => height ?? window.innerHeight });
-      (window as Window & { raiseKeyboard?: (value: number) => void }).raiseKeyboard = (value) => {
-        height = value;
-        viewport.dispatchEvent(new Event("resize"));
-      };
-    });
-    const page = await context.newPage();
-    const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    const { top, right, bottom, left } = screen.insets;
-    // Chromium has no phone insets of its own: CDP emulates them
-    const cdp = await context.newCDPSession(page);
-    await cdp.send("Emulation.setSafeAreaInsetsOverride" as never, { insets: { top, topMax: top, right, rightMax: right, bottom, bottomMax: bottom, left, leftMax: left } } as never);
-    await page.goto(`${origin}/?pane=${encodeURIComponent(pane)}`);
-    await page.locator(".conn-live").waitFor();
-    await run(page);
-    assert.deepEqual(errors, [], `${screen.label}: no page errors`);
-  } finally { await context.close(); }
+async function open(demo: DemoBrowserSession, screen: Screen, run: (page: Page) => Promise<void>, keyboard = false, pane = panes.api): Promise<void> {
+  await demo.openPage({
+    url: `${demo.baseUrl}?pane=${encodeURIComponent(pane)}`,
+    width: screen.width,
+    height: screen.height,
+    phone: true,
+    contextOptions: { deviceScaleFactor: 2 },
+    settings: { language: "en" },
+    storage: { "ovis:phone-tabs": JSON.stringify("header") },
+    beforeGoto: async (page, context) => {
+      // an iPhone's keyboard: the visual viewport shrinks under a layout viewport that stays (lib/viewport.ts)
+      if (keyboard) await context.addInitScript(() => {
+        const viewport = window.visualViewport!;
+        let height: number | null = null;
+        Object.defineProperty(viewport, "height", { get: () => height ?? window.innerHeight });
+        (window as Window & { raiseKeyboard?: (value: number) => void }).raiseKeyboard = (value) => {
+          height = value;
+          viewport.dispatchEvent(new Event("resize"));
+        };
+      });
+      const { top, right, bottom, left } = screen.insets;
+      // Chromium has no phone insets of its own: CDP emulates them
+      const cdp = await context.newCDPSession(page);
+      await cdp.send("Emulation.setSafeAreaInsetsOverride" as never, { insets: { top, topMax: top, right, rightMax: right, bottom, bottomMax: bottom, left, leftMax: left } } as never);
+    },
+    waitForLive: true,
+    checkErrors: screen.label,
+  }, ({ page }) => run(page));
 }
 
 async function outside(page: Page, surface: string, insets: Insets): Promise<string[]> {
@@ -123,8 +124,8 @@ async function close(page: Page, surface: string): Promise<void> {
   await page.locator(surface).waitFor({ state: "detached" });
 }
 
-await withDemoBrowser({ tempPrefix: "ovis-safe-area-demo-", prefix: "/" }, async ({ browser, origin }) => {
-  await open(browser, origin, UPRIGHT, async (page) => {
+await withDemoBrowser({ tempPrefix: "ovis-safe-area-demo-", prefix: "/" }, async (demo) => {
+  await open(demo, UPRIGHT, async (page) => {
     const label = UPRIGHT.label;
     await headerMore(page, "Search panes and actions");
     clear(await outside(page, ".palette-scrim", UPRIGHT.insets), `${label}: the search sheet clears the Dynamic Island`);
@@ -155,7 +156,7 @@ await withDemoBrowser({ tempPrefix: "ovis-safe-area-demo-", prefix: "/" }, async
     await keep(page, "upright-settings");
   });
 
-  await open(browser, origin, SHORT, async (page) => {
+  await open(demo, SHORT, async (page) => {
     for (const [name, surface, show] of [
       ["search", ".command-palette", () => headerMore(page, "Search panes and actions")],
       ["More", ".row-sheet", () => headerMore(page)],
@@ -174,7 +175,7 @@ await withDemoBrowser({ tempPrefix: "ovis-safe-area-demo-", prefix: "/" }, async
     }
   });
 
-  await open(browser, origin, UPRIGHT, async (page) => {
+  await open(demo, UPRIGHT, async (page) => {
     const label = "iPhone keyboard";
     const raise = async (field: Locator): Promise<void> => {
       await field.focus();
@@ -204,7 +205,7 @@ await withDemoBrowser({ tempPrefix: "ovis-safe-area-demo-", prefix: "/" }, async
 
   // the web pane's agent waits on its question for good: closing its tab always asks first. The api pane's turn ends
   // 4.5 s after load (apps/web/site/demo/transport.ts), and an idle tab among others closes without a confirmation
-  await open(browser, origin, LANDSCAPE, async (page) => {
+  await open(demo, LANDSCAPE, async (page) => {
     const label = LANDSCAPE.label;
     await page.locator(".sidebar").getByRole("button", { name: /^Settings/ }).first().click();
     clear(await outside(page, ".settings-dialog", LANDSCAPE.insets), `${label}: Settings clears the notch on either side and the home indicator`);

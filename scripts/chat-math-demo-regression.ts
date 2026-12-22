@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import type { Browser } from "playwright-core";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
 import { appFaces } from "./app-faces.ts";
-import { appContext } from "./app-context.ts";
-import { withDemoBrowser } from "./demo-browser.ts";
+import { withDemoBrowser, type DemoBrowserSession } from "./demo-browser.ts";
 
 // All files and HTTP traffic stay in this disposable, loopback-only app and no herdr session is opened.
 const evidence = process.env["UI_EVIDENCE_DIR"] || null;
@@ -47,22 +45,20 @@ const override = `<script>(() => {
   };
 })();</script>`;
 
-async function check(browser: Browser, origin: string, width: number, theme: "dark" | "light"): Promise<void> {
+async function check(demo: DemoBrowserSession, width: number, theme: "dark" | "light"): Promise<void> {
   const phone = width <= 480;
-  const context = await appContext(browser, phone
-    ? { viewport: { width, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
-    : { viewport: { width, height: 900 } });
-  try {
-    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin });
-    await context.addInitScript(([settings, pane]) => {
-      localStorage.setItem("ovis:settings", settings!);
-      localStorage.setItem(`ovis:view:${pane}`, "chat");
-    }, [JSON.stringify({ language: "en", alertsOn: false, theme, palette: "codex", darkTheme: "codex", lightTheme: "codex" }), PANE]);
-    const page = await context.newPage();
-    const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(`${origin}/herdr-web-ui/demo/app/?pane=${encodeURIComponent(PANE)}`);
-    await page.locator(".conn-live").waitFor({ state: "attached" });
+  await demo.openPage({
+    url: `${demo.baseUrl}?pane=${encodeURIComponent(PANE)}`,
+    width,
+    phone,
+    ...(phone ? { contextOptions: { deviceScaleFactor: 3 } } : {}),
+    settings: { language: "en", alertsOn: false, theme, palette: "codex", darkTheme: "codex", lightTheme: "codex" },
+    storage: { [`ovis:view:${PANE}`]: "chat" },
+    beforeGoto: async (_page, context) => { await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: demo.origin }); },
+    waitForLive: true,
+    waitForLiveState: "attached",
+    checkErrors: true,
+  }, async ({ page }) => {
     const scope = page.locator(`[data-layout-pane=${JSON.stringify(PANE)}].is-current`);
     await scope.locator(".terminal-stack.is-chat").waitFor();
     await scope.getByText("Done.", { exact: true }).waitFor();
@@ -93,13 +89,12 @@ async function check(browser: Browser, origin: string, width: number, theme: "da
     await reply.getByRole("button", { name: "Copy as markdown", exact: true }).click();
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     assert.equal(copied, REPLY, `${width} ${theme}: MD copy keeps the source`);
-    assert.deepEqual(errors, []);
-    console.log(`PASS ${width}px ${theme}: 3 inline and 3 display formulas in the text color, prices as text, MD copy is the source`);
-  } finally { await context.close(); }
+  });
+  console.log(`PASS ${width}px ${theme}: 3 inline and 3 display formulas in the text color, prices as text, MD copy is the source`);
 }
 
-await withDemoBrowser({ tempPrefix: "herdr-chat-math-demo-", afterTransport: `\n    ${override}` }, async ({ browser, origin }) => {
+await withDemoBrowser({ tempPrefix: "herdr-chat-math-demo-", afterTransport: `\n    ${override}` }, async (demo) => {
   for (const width of [1280, 390]) {
-    for (const theme of ["dark", "light"] as const) await check(browser, origin, width, theme);
+    for (const theme of ["dark", "light"] as const) await check(demo, width, theme);
   }
 });

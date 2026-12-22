@@ -68,18 +68,16 @@ const patch = `(() => {
 const row = (page: Page, id: string) => page.locator(`.workspace-group[data-workspace="${id}"]`);
 const height = (page: Page, id: string) => row(page, id).locator(":scope > .workspace-header").evaluate((header) => header.getBoundingClientRect().height);
 
-await withDemoBrowser({ tempPrefix: "herdr-sidebar-branch-line-", prefix: "/", afterTransport: '<script src="./sidebar-branch-line.js"></script>' }, async ({ app, newContext, baseUrl }) => {
+await withDemoBrowser({ tempPrefix: "herdr-sidebar-branch-line-", prefix: "/", afterTransport: '<script src="./sidebar-branch-line.js"></script>' }, async ({ app, openPage, baseUrl }) => {
   writeFileSync(join(app, "sidebar-branch-line.js"), patch);
   for (const phone of [false, true]) for (const theme of ["dark", "light"] as const) {
-    const context = await newContext(phone
-      ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: theme }
-      : { viewport: { width: 1280, height: 900 }, colorScheme: theme });
-    try {
-      await context.addInitScript((value) => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: value })), theme);
-      const page = await context.newPage();
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-      await page.goto(`${baseUrl}?pane=${encodeURIComponent(panes.api)}`);
+    await openPage({
+      url: `${baseUrl}?pane=${encodeURIComponent(panes.api)}`,
+      phone,
+      theme,
+      settings: { language: "en" },
+      checkErrors: true,
+    }, async ({ page }) => {
       if (phone) await page.getByRole("button", { name: "Open workspace list", exact: true }).click();
       const branchOf = (id: string) => row(page, id).locator(":scope > .workspace-header .workspace-branch-tail");
       const shown = async (id: string) => {
@@ -180,17 +178,18 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-branch-line-", prefix: "/", a
         mkdirSync(evidence, { recursive: true });
         await page.locator(".machine-workspaces").first().screenshot({ path: join(evidence, `branch-line-${phone ? "phone" : "desktop"}-${theme}.png`) });
       }
-      assert.deepEqual(errors, []);
-      console.log(`PASS ${phone ? "phone" : "desktop"} ${theme}: every row is one line, a non-default branch dim right after its name, the state at its end with the ⋯ just before it under a pointer`);
-    } finally { await context.close(); }
+    });
+    console.log(`PASS ${phone ? "phone" : "desktop"} ${theme}: every row is one line, a non-default branch dim right after its name, the state at its end with the ⋯ just before it under a pointer`);
   }
-  const context = await newContext({ viewport: { width: 1280, height: 900 } });
-  try {
-    await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", sidebarRows: "two" })));
-    const page = await context.newPage();
-    await page.goto(`${baseUrl}?pane=${encodeURIComponent(panes.api)}`);
+  await openPage({
+    url: `${baseUrl}?pane=${encodeURIComponent(panes.api)}`,
+    width: 1280,
+    height: 900,
+    settings: { language: "en", sidebarRows: "two" },
+    checkErrors: true,
+  }, async ({ page }) => {
     await page.locator(".workspace-copy.is-two-line").first().waitFor();
     assert.equal(await page.locator(".workspace-branch-tail").count(), 0, "Two lines keeps its own task rows");
-    console.log("PASS Two lines keeps its task rows and draws no branch at the row's end");
-  } finally { await context.close(); }
+  });
+  console.log("PASS Two lines keeps its task rows and draws no branch at the row's end");
 });

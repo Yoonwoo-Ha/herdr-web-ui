@@ -87,7 +87,7 @@ const plan = `<script>(() => {
   };
 })();</script>`;
 
-await withDemoBrowser({ tempPrefix: "herdr-chat-selection-turn-end-", beforeTransport: `${gates}\n    `, afterTransport: `\n    ${plan}` }, async ({ newContext, baseUrl }) => {
+await withDemoBrowser({ tempPrefix: "herdr-chat-selection-turn-end-", beforeTransport: `${gates}\n    `, afterTransport: `\n    ${plan}` }, async ({ openPage, baseUrl }) => {
   const url = `${baseUrl}?pane=${encodeURIComponent(PANE)}`;
   const shapes = [
     { name: "desktop-1280-press", width: 1280, height: 800, mobile: false, partway: false, words: LATER, last: false, still: false },
@@ -101,18 +101,20 @@ await withDemoBrowser({ tempPrefix: "herdr-chat-selection-turn-end-", beforeTran
   ] as const;
   for (const shape of shapes) {
     const label = shape.name;
-    const context = await newContext({ viewport: { width: shape.width, height: shape.height }, reducedMotion: shape.still ? "reduce" : "no-preference", hasTouch: shape.mobile, isMobile: shape.mobile });
-    try {
-      await context.addInitScript(([id, last]) => {
-        localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: "dark", palette: "codex" }));
-        localStorage.setItem(`ovis:view:${id}`, "chat");
-        (window as unknown as { endingTurnLast: boolean }).endingTurnLast = last;
-      }, [PANE, shape.last] as const);
-      const page = await context.newPage();
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-      page.setDefaultTimeout(WAIT.timeout);
-      await page.goto(url);
+    await openPage({
+      url,
+      width: shape.width,
+      height: shape.height,
+      phone: shape.mobile,
+      contextOptions: { reducedMotion: shape.still ? "reduce" : "no-preference" },
+      settings: { language: "en", theme: "dark", palette: "codex" },
+      storage: { [`ovis:view:${PANE}`]: "chat" },
+      timeoutMs: WAIT.timeout,
+      beforeGoto: async (_page, context) => {
+        await context.addInitScript((last) => { (window as unknown as { endingTurnLast: boolean }).endingTurnLast = last; }, shape.last);
+      },
+      checkErrors: label,
+    }, async ({ page }) => {
       await page.getByText(shape.words, { exact: false }).waitFor(WAIT);
       await page.locator(shape.last ? ".work-block.is-live" : ".chat-virtual-footer:has-text('Working')").waitFor(WAIT);
       await frames(page);
@@ -149,24 +151,21 @@ await withDemoBrowser({ tempPrefix: "herdr-chat-selection-turn-end-", beforeTran
         return { gap: Math.round(node.scrollHeight - node.clientHeight - node.scrollTop), room: document.querySelector<HTMLElement>(".chat-transcript-virtual")!.style.minHeight };
       });
       assert.deepEqual(end, { gap: 0, room }, `${label}: back at the end once the selection is gone, with the list's own min-height`);
-      assert.deepEqual(errors, [], `${label}: no page errors`);
-      console.log(`PASS ${label}`);
-    } finally {
-      await context.close();
-    }
+    });
+    console.log(`PASS ${label}`);
   }
 
   for (const [step, steps, grown, down] of [[30, 3, 0, 0], [1, 90, 0, 0], [1, 20, 150, 0], [1, 100, 300, 200], [151, 1, 300, 150]] as const) {
     const label = `desktop-1280-reader-away-${step}px${grown ? `-grown-${grown}` : ""}${down ? `-down-${down}` : ""}`;
-    const context = await newContext({ viewport: { width: 1280, height: 800 } });
-    try {
-      await context.addInitScript((id) => {
-        localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: "dark", palette: "codex" }));
-        localStorage.setItem(`ovis:view:${id}`, "chat");
-      }, PANE);
-      const page = await context.newPage();
-      page.setDefaultTimeout(WAIT.timeout);
-      await page.goto(url);
+    await openPage({
+      url,
+      width: 1280,
+      height: 800,
+      settings: { language: "en", theme: "dark", palette: "codex" },
+      storage: { [`ovis:view:${PANE}`]: "chat" },
+      timeoutMs: WAIT.timeout,
+      checkErrors: label,
+    }, async ({ page }) => {
       await page.getByText(LATER, { exact: false }).waitFor(WAIT);
       await frames(page);
       await wordsBox(page, LATER);
@@ -210,9 +209,7 @@ await withDemoBrowser({ tempPrefix: "herdr-chat-selection-turn-end-", beforeTran
       await frames(page);
       await frames(page);
       assert.equal(await gap(), grown - down + step * steps, `${label}: still away from the end once the selection is gone`);
-      console.log(`PASS ${label}`);
-    } finally {
-      await context.close();
-    }
+    });
+    console.log(`PASS ${label}`);
   }
 });

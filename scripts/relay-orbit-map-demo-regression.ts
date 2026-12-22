@@ -68,15 +68,12 @@ async function check(page: Page, surface: Locator, where: string, phone: boolean
   assert.deepEqual(await focusOf(node(0)), ring, `${where}: a node the keyboard reaches draws the ring the map's button draws`);
 }
 
-await withDemoBrowser({ tempPrefix: "ovis-relay-orbit-map-demo-" }, async ({ newContext, baseUrl }) => {
+await withDemoBrowser({ tempPrefix: "ovis-relay-orbit-map-demo-" }, async ({ openPage, baseUrl }) => {
   for (const { name, width, height, phone } of CASES) {
-    const context = await newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone });
-    try {
-      await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" })));
-      const page = await context.newPage();
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-      await page.goto(`${baseUrl}?settings=devices&demo_devices=list`);
+    await openPage({
+      url: `${baseUrl}?settings=devices&demo_devices=list`,
+      width, height, phone, settings: { language: "en" }, checkErrors: true,
+    }, async ({ page }) => {
       await page.locator(".settings-dialog").waitFor();
       await sheetRisen(page);
 
@@ -87,10 +84,7 @@ await withDemoBrowser({ tempPrefix: "ovis-relay-orbit-map-demo-" }, async ({ new
       await check(page, over, "over the app", phone, 1);
       await page.keyboard.press("Escape");
       await over.waitFor({ state: "detached" });
-      assert.deepEqual(errors, []);
-      console.log(`PASS ${width}px ${name}: a node a press picked draws no ring, and one the keyboard reaches draws the app's, on the page and over the app`);
-    } finally {
-      await context.close();
-    }
+    });
+    console.log(`PASS ${width}px ${name}: a node a press picked draws no ring, and one the keyboard reaches draws the app's, on the page and over the app`);
   }
 });

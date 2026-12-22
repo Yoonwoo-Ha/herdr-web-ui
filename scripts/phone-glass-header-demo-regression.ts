@@ -39,28 +39,29 @@ const serve = (app: string) => Bun.serve({ hostname: "127.0.0.1", port: 0, async
   return new Response(body);
 } });
 
-await withDemoBrowser({ tempPrefix: "ovis-glass-header-demo-", serve, afterTransport: `\n<script>(${recordSockets.toString()})()</script>` }, async ({ newContext, baseUrl }) => {
-  const context = await newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  try {
-    await context.addInitScript(() => {
-      localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" }));
-  localStorage.setItem("ovis:phone-tabs", JSON.stringify("header"));
-      const viewport = window.visualViewport!;
-      let height = 795;
-      Object.defineProperty(viewport, "height", { get: () => height });
-      (window as Window & { glassViewport?: (value: number) => void }).glassViewport = (value) => {
-        height = value;
-        viewport.dispatchEvent(new Event("resize"));
-      };
-    });
-    // the running session below is the Claude pane's turn: it stays at work, or on a slow runner the
-    // demo ends it (4.5s in) before the header is read
-    await context.addInitScript(() => Reflect.set(window, "__ovisDemoHoldTurn", true));
-    const page = await context.newPage();
-    const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(`${baseUrl}?pane=${encodeURIComponent(panes.api)}`);
-    await page.locator(".conn-live").waitFor();
+await withDemoBrowser({ tempPrefix: "ovis-glass-header-demo-", serve, afterTransport: `\n<script>(${recordSockets.toString()})()</script>` }, async ({ openPage, baseUrl }) => {
+  await openPage({
+    url: `${baseUrl}?pane=${encodeURIComponent(panes.api)}`,
+    phone: true,
+    settings: { language: "en" },
+    storage: { "ovis:phone-tabs": JSON.stringify("header") },
+    beforeGoto: async (_page, context) => {
+      await context.addInitScript(() => {
+        const viewport = window.visualViewport!;
+        let height = 795;
+        Object.defineProperty(viewport, "height", { get: () => height });
+        (window as Window & { glassViewport?: (value: number) => void }).glassViewport = (value) => {
+          height = value;
+          viewport.dispatchEvent(new Event("resize"));
+        };
+      });
+      // the running session below is the Claude pane's turn: it stays at work, or on a slow runner the
+      // demo ends it (4.5s in) before the header is read
+      await context.addInitScript(() => Reflect.set(window, "__ovisDemoHoldTurn", true));
+    },
+    waitForLive: true,
+    checkErrors: true,
+  }, async ({ page }) => {
     const closed = await page.evaluate(async (id) => {
       const { snapshot } = await (await fetch("/api/session")).json() as { snapshot: { panes: { pane_id: string; tab_id: string; workspace_id: string }[]; tabs: { tab_id: string; workspace_id: string }[] } };
       const own = snapshot.panes.find((pane) => pane.pane_id === id)!;
@@ -196,8 +197,7 @@ await withDemoBrowser({ tempPrefix: "ovis-glass-header-demo-", serve, afterTrans
     await page.locator(".app-header .header-tabs-sheet").click();
     await sheet.getByText("Duo tab", { exact: true }).waitFor();
     await closeMenu(page);
-    assert.deepEqual(errors, []);
-  } finally { await context.close(); }
+  });
 });
 console.log("PASS phone glass header: with no tab row the header's More menu carries the pane's and the tab's actions, and no banner starts under the header");
 

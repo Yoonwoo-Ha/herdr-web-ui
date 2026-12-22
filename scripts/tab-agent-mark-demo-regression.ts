@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import type { Browser } from "playwright-core";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
-import { appContext } from "./app-context.ts";
 import { appFaces } from "./app-faces.ts";
-import { withDemoBrowser } from "./demo-browser.ts";
+import { withDemoBrowser, type DemoBrowserSession } from "./demo-browser.ts";
 
 // On the
 // unmodified app over the demo's fixture transport, at a desktop's width and a touch tablet's
@@ -19,15 +17,17 @@ const CASES = [
 
 interface TabMark { name: string; agent: boolean; markOffset: number; boxHeight: number; logoHeight: number }
 
-async function check(browser: Browser, baseUrl: string, evidence: string | null, testCase: (typeof CASES)[number]): Promise<void> {
-  const context = await appContext(browser, { viewport: { width: testCase.width, height: 900 }, hasTouch: testCase.touch });
-  try {
-    await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", alertsOn: false })));
-    const page = await context.newPage();
-    const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(`${baseUrl}?pane=${encodeURIComponent(PANE)}`);
-    await page.locator(".conn-live").waitFor({ state: "attached" });
+async function check(demo: DemoBrowserSession, testCase: (typeof CASES)[number]): Promise<void> {
+  const count = await demo.openPage({
+    url: `${demo.baseUrl}?pane=${encodeURIComponent(PANE)}`,
+    width: testCase.width,
+    height: 900,
+    contextOptions: { hasTouch: testCase.touch },
+    settings: { language: "en", alertsOn: false },
+    waitForLive: true,
+    waitForLiveState: "attached",
+    checkErrors: true,
+  }, async ({ page }) => {
     await page.locator(".header-tabs .tab-strip-agent .agent-mark svg").first().waitFor();
     if (testCase.shell) await page.locator(".header-tabs .tab-strip-agent.is-shell svg").first().waitFor();
     await appFaces(page);
@@ -52,15 +52,15 @@ async function check(browser: Browser, baseUrl: string, evidence: string | null,
     assert.deepEqual(offCentre, [], `${testCase.name} ${testCase.width}px: every tab's mark is centred on its tab`);
     const tallBoxes = marks.filter((mark) => mark.agent && Math.abs(mark.boxHeight - mark.logoHeight) > 0.5);
     assert.deepEqual(tallBoxes, [], `${testCase.name} ${testCase.width}px: an agent's mark box is as tall as its logo, no line box around it`);
-    assert.deepEqual(errors, []);
-    if (evidence !== null) {
+    if (demo.evidence !== null) {
       const row = (await page.locator(".header-tabs").boundingBox())!;
-      await page.screenshot({ path: join(evidence, `tab-agent-mark-${testCase.name}.png`), clip: { x: row.x, y: row.y, width: Math.min(row.width, 600), height: row.height } });
+      await page.screenshot({ path: join(demo.evidence, `tab-agent-mark-${testCase.name}.png`), clip: { x: row.x, y: row.y, width: Math.min(row.width, 600), height: row.height } });
     }
-    console.log(`PASS ${testCase.width}px ${testCase.name}: ${marks.length} tab marks centred on their tabs`);
-  } finally { await context.close(); }
+    return marks.length;
+  });
+  console.log(`PASS ${testCase.width}px ${testCase.name}: ${count} tab marks centred on their tabs`);
 }
 
-await withDemoBrowser({ tempPrefix: "herdr-tab-agent-mark-demo-" }, async ({ browser, baseUrl, evidence }) => {
-  for (const testCase of CASES) await check(browser, baseUrl, evidence, testCase);
+await withDemoBrowser({ tempPrefix: "herdr-tab-agent-mark-demo-" }, async (demo) => {
+  for (const testCase of CASES) await check(demo, testCase);
 });

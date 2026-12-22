@@ -94,24 +94,23 @@ const gates = `<script>(() => {
   };
 })();</script>`;
 
-await withDemoBrowser({ tempPrefix: "herdr-quote-end-demo-", afterTransport: `\n    ${gates}` }, async ({ newContext, baseUrl }) => {
+await withDemoBrowser({ tempPrefix: "herdr-quote-end-demo-", afterTransport: `\n    ${gates}` }, async ({ openPage, baseUrl }) => {
   const shapes = [
     { name: "desktop-1280", width: 1280, height: 800, mobile: false },
     { name: "phone-390", width: 390, height: 844, mobile: true },
   ] as const;
   for (const [agent, pane] of [["claude", panes.api], ["codex", panes.web]] as const) for (const shape of shapes) {
     const label = `${agent}-${shape.name}`;
-    const context = await newContext({ viewport: { width: shape.width, height: shape.height }, hasTouch: shape.mobile, isMobile: shape.mobile });
-    try {
-      await context.addInitScript((id) => {
-        localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: "dark", palette: "codex" }));
-        localStorage.setItem(`ovis:view:${id}`, "chat");
-      }, pane);
-      const page = await context.newPage();
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-      page.setDefaultTimeout(WAIT.timeout);
-      await page.goto(`${baseUrl}?pane=${encodeURIComponent(pane)}`);
+    const refused = await openPage({
+      url: `${baseUrl}?pane=${encodeURIComponent(pane)}`,
+      width: shape.width,
+      height: shape.height,
+      phone: shape.mobile,
+      settings: { language: "en", theme: "dark", palette: "codex" },
+      storage: { [`ovis:view:${pane}`]: "chat" },
+      timeoutMs: WAIT.timeout,
+      checkErrors: label,
+    }, async ({ page }) => {
       await page.locator(".chat-turn-agent > .markdown").last().waitFor({ state: "attached", ...WAIT });
       await page.locator(".chat-frame[data-pane-content]").waitFor({ state: "attached", ...WAIT });
       await appFaces(page);
@@ -158,10 +157,8 @@ await withDemoBrowser({ tempPrefix: "herdr-quote-end-demo-", afterTransport: `\n
         assert.equal(await page.locator(".selection-offer").count(), 0, `${label}: nothing offered for a selection ${from === "user" ? "from the user's message" : from === "reply" ? "from the reply before" : "into a work block"}`);
         await page.evaluate(() => getSelection()?.removeAllRanges());
       }
-      assert.deepEqual(errors, [], `${label}: no page errors`);
-      console.log(`PASS ${label} (${refused} refused selections)`);
-    } finally {
-      await context.close();
-    }
+      return refused;
+    });
+    console.log(`PASS ${label} (${refused} refused selections)`);
   }
 });

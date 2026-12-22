@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import type { Browser, Page } from "playwright-core";
+import type { Page } from "playwright-core";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
 import { appFaces } from "./app-faces.ts";
-import { appContext } from "./app-context.ts";
-import { withDemoBrowser } from "./demo-browser.ts";
+import { withDemoBrowser, type DemoBrowserSession } from "./demo-browser.ts";
 
 // A Mermaid diagram the virtualized chat mounts again (scrolled away and back) comes back drawn at
 // its height at once, not as its code for the time a new render takes, and the diagrams share one
@@ -60,42 +59,44 @@ async function scrollTo(page: Page, end: "top" | "bottom"): Promise<void> {
   }, { selector: SCROLLER, end });
 }
 
-async function check(browser: Browser, origin: string, width: number, theme: "dark" | "light"): Promise<void> {
+async function check(demo: DemoBrowserSession, width: number, theme: "dark" | "light"): Promise<void> {
   const phone = width <= 480;
   const label = `${width} ${theme}`;
-  const context = await appContext(browser, phone
-    ? { viewport: { width, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
-    : { viewport: { width, height: 900 } });
-  try {
-    await context.addInitScript(([settings, pane]) => {
-      localStorage.setItem("ovis:settings", settings!);
-      localStorage.setItem(`ovis:view:${pane}`, "chat");
-      // counts the observers watching <html>'s theme that are live
-      const counts = { live: 0, made: 0 };
-      (window as unknown as Watched).__themeObservers = counts;
-      const Native = window.MutationObserver;
-      window.MutationObserver = class extends Native {
-        #theme = false;
-        override observe(target: Node, options?: MutationObserverInit): void {
-          if (!this.#theme && target === document.documentElement && options?.attributeFilter?.includes("data-theme")) {
-            this.#theme = true;
-            counts.live += 1;
-            counts.made += 1;
+  await demo.openPage({
+    url: `${demo.baseUrl}?pane=${encodeURIComponent(PANE)}`,
+    width,
+    phone,
+    ...(phone ? { contextOptions: { deviceScaleFactor: 3 } } : {}),
+    settings: { language: "en", alertsOn: false, theme, palette: "codex", darkTheme: "codex", lightTheme: "codex" },
+    storage: { [`ovis:view:${PANE}`]: "chat" },
+    beforeGoto: async (_page, context) => {
+      await context.addInitScript(() => {
+        // counts the observers watching <html>'s theme that are live
+        const counts = { live: 0, made: 0 };
+        (window as unknown as Watched).__themeObservers = counts;
+        const Native = window.MutationObserver;
+        window.MutationObserver = class extends Native {
+          #theme = false;
+          override observe(target: Node, options?: MutationObserverInit): void {
+            if (!this.#theme && target === document.documentElement && options?.attributeFilter?.includes("data-theme")) {
+              this.#theme = true;
+              counts.live += 1;
+              counts.made += 1;
+            }
+            super.observe(target, options);
           }
-          super.observe(target, options);
-        }
-        override disconnect(): void {
-          if (this.#theme) counts.live -= 1;
-          this.#theme = false;
-          super.disconnect();
-        }
-      };
-    }, [JSON.stringify({ language: "en", alertsOn: false, theme, palette: "codex", darkTheme: "codex", lightTheme: "codex" }), PANE]);
-    const page = await context.newPage();
-    const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(`${origin}/herdr-web-ui/demo/app/?pane=${encodeURIComponent(PANE)}`);
-    await page.locator(".conn-live").waitFor({ state: "attached" });
+          override disconnect(): void {
+            if (this.#theme) counts.live -= 1;
+            this.#theme = false;
+            super.disconnect();
+          }
+        };
+      });
+    },
+    waitForLive: true,
+    waitForLiveState: "attached",
+    checkErrors: true,
+  }, async ({ page }) => {
     const scope = page.locator(`[data-layout-pane=${JSON.stringify(PANE)}].is-current`);
     await scope.locator(".terminal-stack.is-chat").waitFor();
     await scope.getByText("Filler row 59.", { exact: false }).waitFor();
@@ -153,11 +154,10 @@ async function check(browser: Browser, origin: string, width: number, theme: "da
     const switched = await raised();
     assert.notEqual(switched, initial, "switching themes changes the node fill");
     await drawnIn(`fill:${switched}`);
-    assert.deepEqual(errors, []);
-    console.log(`PASS ${label}: ${DIAGRAMS.length} diagrams on one theme observer, back in view drawn at once at the same height, redrawn on a theme switch`);
-  } finally { await context.close(); }
+  });
+  console.log(`PASS ${label}: ${DIAGRAMS.length} diagrams on one theme observer, back in view drawn at once at the same height, redrawn on a theme switch`);
 }
 
-await withDemoBrowser({ tempPrefix: "herdr-chat-mermaid-remount-demo-", afterTransport: `\n    ${override}` }, async ({ browser, origin }) => {
-  for (const [width, theme] of [[1280, "dark"], [1280, "light"], [390, "light"]] as const) await check(browser, origin, width, theme);
+await withDemoBrowser({ tempPrefix: "herdr-chat-mermaid-remount-demo-", afterTransport: `\n    ${override}` }, async (demo) => {
+  for (const [width, theme] of [[1280, "dark"], [1280, "light"], [390, "light"]] as const) await check(demo, width, theme);
 });
