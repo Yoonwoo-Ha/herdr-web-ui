@@ -1,18 +1,23 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { act, createElement, type ComponentProps } from "react";
-import { openPage, type Page } from "../lib/page.fixture.ts";
+import { act, createElement, useSyncExternalStore, type ComponentProps } from "react";
+import { actUntil, openPage, type Page } from "../lib/page.fixture.ts";
 
 import type { ConversationResponse } from "../../../../packages/protocol/protocol.ts";
+import { paneStorageId } from "../../../../packages/protocol/machines.ts";
+import { paneLifetimes } from "../lib/paneLifetime.ts";
+import { pendingMessages } from "../lib/pendingMessages.ts";
 import { currentWaitingSends, forgetWaitingSends, WAITING_STUCK_MS, rememberWaitingSend, waitingKey } from "../lib/sentWaiting.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { ChatView } from "./ChatView.tsx";
 
 let page: Page;
 let answer: ConversationResponse | Promise<ConversationResponse>;
+/** What the page before `answer` holds, by the cursor that asks for it. */
+let earlier: Record<string, ConversationResponse>;
 let fetchSpy: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
 
 beforeEach(() => {
-  page = openPage();
+  page = openPage(); earlier = {};
   // happy-dom cannot parse CSS.escape() output inside these JSON-key attribute selectors.
   const select = page.window.HTMLElement.prototype.querySelector;
   Object.defineProperty(page.window.HTMLElement.prototype, "querySelector", { configurable: true, value(this: HTMLElement, selector: string) {
@@ -29,8 +34,11 @@ beforeEach(() => {
     MutationObserver: page.window.MutationObserver,
   };
   page.setGlobals(values);
-  fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: RequestInfo | URL) =>
-    (typeof input === "string" ? input : input instanceof URL ? input.href : input.url).includes("pane/conversation?") ? Response.json(await answer) : Response.json({ commands: [], prompt: null }), { preconnect: globalThis.fetch.preconnect }));
+  fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: RequestInfo | URL) => {
+    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "http://localhost/");
+    if (!url.pathname.endsWith("pane/conversation")) return Response.json({ commands: [], prompt: null });
+    return Response.json(earlier[url.searchParams.get("before") ?? ""] ?? await answer);
+  }, { preconnect: globalThis.fetch.preconnect }));
 });
 
 async function within(signal: Promise<void>, ms: number, what: string): Promise<void> {
@@ -77,6 +85,80 @@ test("a send with pasted tabs leaves no waiting copy once Pi's transcript record
     expect(currentWaitingSends(key)).toEqual([]);
     expect(page.container.querySelectorAll(".chat-sent-waiting-list")).toHaveLength(0);
   } finally { act(() => { forgetWaitingSends(key); }); }
+});
+
+/** ChatView with its pane's rows, as PaneTerminal gives them to it. */
+const WithRows = ({ paneId, onMetadata }: { paneId: string; onMetadata: () => void }) => createElement(ChatView, {
+  paneId, refreshKey: 0, connected: true, ended: false, agent: "claude", agentStatus: "idle", onMetadata,
+  pendingRows: useSyncExternalStore(pendingMessages.subscribe, () => pendingMessages.read(paneStorageId("local", paneId))),
+});
+/** That chat, once its conversation is read. */
+async function chatWithRows(paneId: string): Promise<void> {
+  const applied = Promise.withResolvers<void>();
+  await page.render(createElement(SettingsProvider, null, createElement(WithRows, { paneId, onMetadata: () => { applied.resolve(); } })));
+  await act(async () => { await within(applied.promise, 5_000, "the conversation read"); });
+}
+const LONG = ["please deploy the fix to the staging machine", "then tell me which of the checks were slow"] as const;
+
+test("messages whose connection ends after the chat showed them leave no \"Not confirmed\" row", async () => {
+  const paneId = "rows-after-turns", owner = paneStorageId("local", paneId), went = Date.now() - 5_000;
+  answer = { source: "claude-transcript", activity: "idle", turns: LONG.map((text, at) => ({ role: "user", ts: new Date(went + 400 + at).toISOString(), parts: [{ kind: "text", text }] })) };
+  const stamp = new Date(went).toISOString();
+  pendingMessages.publish(owner, LONG.map((text, at) => ({ id: `went-${at}`, request_id: at, text, state: "sending", created_at: stamp, sending_at: stamp })), [], "first");
+  try {
+    await chatWithRows(paneId);
+    expect(pendingMessages.read(owner)).toMatchObject([{ state: "sending" }, { state: "sending" }]);
+    act(() => { pendingMessages.suspend(owner, "first"); });
+    expect(pendingMessages.read(owner)).toEqual([]);
+  } finally { act(() => { for (const { id } of pendingMessages.read(owner)) pendingMessages.removeCopy(owner, id); }); }
+});
+
+/** One message not confirmed in `rowPane`, and a chat of `paneId` that has it on the page before its newest turns. */
+async function chatWithEarlier(paneId: string, rowPane = paneId): Promise<() => string[]> {
+  const went = Date.now() - 60_000, stamp = new Date(went).toISOString(), owner = paneStorageId("local", rowPane);
+  const turns = (text: string, at: number): ConversationResponse["turns"] => [{ role: "user", ts: new Date(went + at).toISOString(), parts: [{ kind: "text", text }] }];
+  answer = { source: "claude-transcript", history_id: "one", activity: "idle", cursor: "c1", turns: turns("and what came of it?", 30_000) };
+  earlier = { c1: { source: "claude-transcript", history_id: "one", activity: "idle", cursor: null, turns: turns(LONG[0], 400) } };
+  pendingMessages.publish(owner, [{ id: "went", request_id: 1, text: LONG[0], state: "sending", created_at: stamp, sending_at: stamp }], [], "first");
+  pendingMessages.suspend(owner, "first");
+  await chatWithRows(paneId);
+  return () => pendingMessages.read(owner).map(({ id, state }) => `${id}:${state}`);
+}
+const pressEarlier = async (): Promise<void> => {
+  await act(async () => { page.one<HTMLButtonElement>(".chat-older").click(); });
+  await actUntil(() => page.container.querySelector(".chat-older") === null);
+};
+
+test("a \"Not confirmed\" row goes once \"Earlier messages\" shows its message", async () => {
+  const paneId = "row-earlier", left = await chatWithEarlier(paneId);
+  try {
+    expect(left()).toEqual(["went:uncertain"]);
+    await pressEarlier();
+    expect(left()).toEqual([]);
+  } finally { act(() => { pendingMessages.removeCopy(paneStorageId("local", paneId), "went"); }); }
+});
+
+test("a chat given another pane keeps that pane's row, though the pane before showed the same words", async () => {
+  const left = await chatWithEarlier("row-pane-before", "row-pane-after");
+  try {
+    await pressEarlier();
+    answer = { source: "claude-transcript", history_id: "two", activity: "idle", turns: [] };
+    await chatWithRows("row-pane-after");
+    expect(left()).toEqual(["went:uncertain"]);
+  } finally { act(() => { pendingMessages.removeCopy(paneStorageId("local", "row-pane-after"), "went"); }); }
+});
+
+test("a chat of a pane without rows reads their storage once and tells nobody", async () => {
+  const paneId = "no-rows", stored = spyOn(paneLifetimes.paneStorage, "getItem"), told = { times: 0 };
+  const off = pendingMessages.subscribe(() => { told.times++; });
+  answer = { source: "claude-transcript", activity: "idle", turns: [{ role: "user", ts: new Date().toISOString(), parts: [{ kind: "text", text: LONG[0] }] }] };
+  try {
+    await chatWithRows(paneId);
+    // each of these settles the chat again
+    for (let send = 0; send < 3; send++) act(() => { rememberWaitingSend(waitingKey("local", paneId), `${LONG[1]} ${send}`); });
+    expect(stored.mock.calls.filter(([key]) => key === `ovis:pending:${paneStorageId("local", paneId)}`)).toHaveLength(1);
+    expect(told.times).toBe(0);
+  } finally { off(); stored.mockRestore(); act(() => { forgetWaitingSends(waitingKey("local", paneId)); }); }
 });
 
 const backgroundLine = "Waiting for background tasks…";

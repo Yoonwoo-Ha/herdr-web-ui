@@ -8,8 +8,18 @@ import { paneLifetimes, paneStateKey, type PaneLifetimes } from "./paneLifetime.
  * `heldByRequest`: its sender held it on purpose (`delivery: "hold"`: Alt+Enter, or a follow-up with automatic sending off). The
  * bridge never sends such a message by itself, so its saved copy stays held, with Send now, through a lost connection, a reload
  * and a restart of the server; it needs no receipt and takes no `heldUntil`.
+ * `untypedAt`: the last `sending_at` the row lost by being held or sent again (`untyped`), saved for the other tabs.
  */
-export interface PendingMessageView extends PendingMessage { serverOwned: boolean; resendInFlight?: true; resendGeneration?: number | undefined; heldUntil?: number; heldBy?: string; heldByRequest?: true }
+export interface PendingMessageView extends PendingMessage { serverOwned: boolean; resendInFlight?: true; resendGeneration?: number | undefined; heldUntil?: number; heldBy?: string; heldByRequest?: true; untypedAt?: string }
+/**
+ * A row that is held, or sent again, has no `sending_at` until the PC names a new one: the time it has goes, and none
+ * up to `until` comes back from a copy another tab kept.
+ */
+const untyped = (message: PendingMessageView, until = message.sending_at): PendingMessageView => {
+  const { sending_at, untypedAt = "", ...rest } = message, last = until !== undefined && until > untypedAt ? until : untypedAt;
+  if (last === untypedAt && (sending_at === undefined || sending_at > last)) return message;
+  return { ...rest, untypedAt: last, ...(sending_at !== undefined && sending_at > last ? { sending_at } : {}) };
+};
 const requestedHold = (message: PendingMessage): boolean => message.state === "held" && message.error === undefined;
 type StoragePort = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 export type Removal = PendingRemoval | { id: string; outcome: "held"; resumed: true; until: number };
@@ -137,7 +147,7 @@ export class PendingMessageStore {
       const ids = new Set<string>();
       return data.messages.flatMap((item: unknown) => {
         if (!item || typeof item !== "object") return [];
-        const message = item as PendingMessage & { resendInFlight?: unknown; resendGeneration?: unknown; heldByRequest?: unknown };
+        const message = item as PendingMessage & { resendInFlight?: unknown; resendGeneration?: unknown; heldByRequest?: unknown; untypedAt?: unknown };
         if (typeof message.id !== "string" || !message.id || ids.has(message.id) || typeof message.text !== "string" || typeof message.created_at !== "string"
           || !Number.isSafeInteger(message.request_id) || !["queued", "sending", "held", "uncertain"].includes(message.state)) return [];
         ids.add(message.id);
@@ -151,6 +161,8 @@ export class PendingMessageStore {
           ...(typeof message.resendGeneration === "number" && Number.isSafeInteger(message.resendGeneration) && message.resendGeneration >= 0 ? { resendGeneration: message.resendGeneration } : {}),
           ...(message.resendInFlight === true ? { resendInFlight: true as const } : {}), ...(restoredError ? { error: restoredError } : {}),
           ...(typeof message.pending_target === "string" ? { pending_target: message.pending_target } : {}),
+          ...(typeof message.sending_at === "string" ? { sending_at: message.sending_at } : {}),
+          ...(typeof message.untypedAt === "string" ? { untypedAt: message.untypedAt } : {}),
           ...(message.agent_only === true ? { agent_only: true as const } : {}), serverOwned: false }];
       });
     } catch { return []; }
@@ -167,8 +179,7 @@ export class PendingMessageStore {
     if (receipt === undefined || !freshReceipt(at) || !this.canHoldResumed(owner, message)) return message;
     // a later receipt that ends sooner (a first frame that came late) shortens the proof, never lengthens it
     if (message.state === "held") return message.heldUntil !== undefined && at < message.heldUntil ? { ...message, heldUntil: at, heldBy: receipt.scope } : message;
-    const { sending_at: _, ...rest } = message;
-    return { ...rest, state: "held", heldUntil: at, heldBy: receipt.scope };
+    return { ...message, state: "held", heldUntil: at, heldBy: receipt.scope };
   }
   private rememberDismissed(owner: string, raw: string | null): boolean {
     const refused = (): false => { this.unsaved.add(owner); return false; };
@@ -196,7 +207,7 @@ export class PendingMessageStore {
     this.saved.set(owner, raw);
     this.rows.set(owner, messages);
     if (messages.some((message, at) => message !== restored[at])) this.write(owner, messages);
-    return messages;
+    return this.rows.get(owner)!;
   }
   refresh(owner: string): void {
     try {
@@ -217,6 +228,7 @@ export class PendingMessageStore {
       // A tab still on a bundle that predates the mark saves the list without it (it drops fields it does not know),
       // so a requested hold it refused once would read here as a hold of the bridge's own.
       const mine = new Map((this.rows.get(owner) ?? []).filter((message) => message.heldByRequest === true).map((message) => [message.id, message.text]));
+      const untypedAt = new Map((this.rows.get(owner) ?? []).map((message) => [message.id, message.untypedAt]));
       const next = loaded.map((loadedMessage) => {
         const message = loadedMessage.heldByRequest !== true && mine.get(loadedMessage.id) === loadedMessage.text
           ? { ...loadedMessage, heldByRequest: true as const,
@@ -226,11 +238,11 @@ export class PendingMessageStore {
         const kept = proven.get(message.id);
         return kept?.text === message.text && ["uncertain", "held"].includes(String(savedStates.get(message.id))) && !message.resendInFlight && message.error?.code === kept.error
           ? { ...message, state: "held" as const, heldUntil: kept.until, ...(kept.by !== undefined ? { heldBy: kept.by } : {}) } : this.applyHeldResumed(owner, message);
-      });
+      }).map((message) => untyped(message, proven.has(message.id) && !message.resendInFlight ? message.sending_at : untypedAt.get(message.id) ?? ""));
       const heldAgain = next.some((message, at) => message !== loaded[at]);
       // Another tab cannot alter or discard a live connection's authoritative rows.
-      for (const own of this.read(owner).filter((message) => !this.hidden(owner, message) && (this.unsaved.has(owner) || message.serverOwned || this.isBusy(owner, message.id)))) {
-        const at = next.findIndex((message) => message.id === own.id);
+      for (const live of this.read(owner).filter((message) => !this.hidden(owner, message) && (this.unsaved.has(owner) || message.serverOwned || this.isBusy(owner, message.id)))) {
+        const at = next.findIndex((message) => message.id === live.id), own = untyped(live, next[at]?.untypedAt ?? "");
         if (at < 0) next.push(own);
         else if ((next[at]!.resendGeneration ?? 0) > (own.resendGeneration ?? 0)) {
           const { resendInFlight: _, ...previous } = own;
@@ -248,7 +260,7 @@ export class PendingMessageStore {
   }
   private write(owner: string, messages: PendingMessageView[]): boolean {
     let saved = false;
-    messages = messages.filter((message) => !this.hidden(owner, message));
+    messages = messages.filter((message) => !this.hidden(owner, message)).map((message) => message.state === "held" ? untyped(message) : message);
     this.rows.set(owner, messages);
     try {
       const dismissed = [...(this.dismissed.get(owner) ?? [])];
@@ -303,14 +315,16 @@ export class PendingMessageStore {
       && !piReceipt(message) && freshReceipt(receipt?.until);
     const prior = previous.find((item) => item.id === message.id)?.heldUntil;
     const priorBy = previous.find((item) => item.id === message.id)?.heldBy;
-    const view: PendingMessageView = { ...message, serverOwned: scope !== null,
+    const untypedAt = previous.find((item) => item.id === message.id)?.untypedAt;
+    const view = untyped({ ...message, serverOwned: scope !== null,
+      ...(untypedAt !== undefined ? { untypedAt } : {}),
       ...(heldByRequest ? { heldByRequest: true as const } : {}),
       ...(resendInFlight ? { resendInFlight } : {}),
       ...(resendGeneration !== undefined ? { resendGeneration } : {}),
       state: resendInFlight ? "uncertain" : heldByReceipt ? "held"
         : scope === null && (message.state === "queued" || message.state === "sending"
-          || message.state === "held" && this.discarded.get(owner)?.has(message.id) === true) ? "uncertain" : message.state };
-    if (heldByReceipt) { delete view.sending_at; view.heldUntil = receipt!.until; view.heldBy = receipt!.scope; this.heldResumed.get(owner)?.delete(message.id); }
+          || message.state === "held" && this.discarded.get(owner)?.has(message.id) === true) ? "uncertain" : message.state }, "");
+    if (heldByReceipt) { view.heldUntil = receipt!.until; view.heldBy = receipt!.scope; this.heldResumed.get(owner)?.delete(message.id); }
     // a late held answer for a copy this page holds on a receipt keeps that proof this page's alone
     // (and once its proof has ended, the copy is uncertain)
     // a held answer with no connection left to prove it holds only on a live receipt: otherwise it is uncertain
@@ -527,7 +541,7 @@ export class PendingMessageStore {
     this.refresh(owner);
     this.heldResumed.get(owner)?.delete(id);
     this.unconfirmed.add(`${owner}\0${id}`);
-    this.write(owner, this.read(owner));
+    this.write(owner, this.read(owner).map((message) => message.id === id ? untyped(message) : message));
     if (!this.unsaved.has(owner)) return true;
     try { return !this.restored(this.storage().getItem(PREFIX + owner), true).some((message) => message.id === id && message.state === "held"); } catch { return false; }
   }

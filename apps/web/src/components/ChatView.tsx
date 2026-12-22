@@ -64,10 +64,11 @@ const PENDING_BUBBLE_SHRINK_MS = 150;
 import type { TypedAnswer } from "../lib/promptAnswer.ts";
 import { screenWordsToShow } from "../lib/promptText.ts";
 import { paneLifetimes } from "../lib/paneLifetime.ts";
+import type { PendingMessageView } from "../lib/pendingMessages.ts";
 import { heldCardTextFor, setCardText } from "../lib/cardText.ts";
 import { composerDraftKey, composerDrafts } from "../lib/composerDraft.ts";
 import type { ConversationSearchMatch } from "../../../../packages/protocol/conversation-search.ts";
-import type { AgentStatus, CommandOutcome, ConversationMetadata, ConversationResponse, ConversationTurn, InteractivePrompt, PendingMessage } from "../../../../packages/protocol/protocol.ts";
+import type { AgentStatus, CommandOutcome, ConversationMetadata, ConversationResponse, ConversationTurn, InteractivePrompt } from "../../../../packages/protocol/protocol.ts";
 import { chatIsBlank, type ChatRead } from "../lib/greeting.ts";
 import { useT } from "../lib/i18n.ts";
 import { type UserFailure } from "../lib/userError.ts";
@@ -133,7 +134,7 @@ export interface ChatViewProps {
   onTerminalOutput?: (listener: (() => void) | null) => void;
   sentKey?: number;
   unsentKey?: number;
-  pendingRows?: readonly Pick<PendingMessage, "id" | "state">[];
+  pendingRows?: readonly PendingMessageView[];
   localSend?: { key: number; navigationGeneration: number };
   navigation?: { current: number };
   connected: boolean;
@@ -179,7 +180,7 @@ export interface ChatViewProps {
   onCloseSearch?: (() => void) | null;
 }
 
-const NO_ROWS: readonly Pick<PendingMessage, "id" | "state">[] = [];
+const NO_ROWS: readonly PendingMessageView[] = [];
 
 
 export const ChatView = memo(function ChatView({ paneId, presentationKey, finishEpoch, finishId, active = true, visible: paneVisible = true, pageScroll, refreshKey, invalidationKey = 0, onConversationWatch, onConversationDelta, conversationPushes = false, onTerminalOutput, sentKey = 0, unsentKey = 0, pendingRows = NO_ROWS, localSend, navigation, connected, ended, agent, recap = null, agentStatus, backgroundWait = false, backgroundWaitLine = false, agentSession = null, agentSessionLastSeen = false, onMetadata, onRead, greeted = false, onPrompt, onSuggestion, onRestored, promptRefreshKey = 0, approvalReflowRevision = 0, approvalReflowPromptId, refreshingApproval = false, onApprovalReflowRead, pendingAnswer = null, onPendingAnswerDone, promptDock = null, onPromptAnswered, title = null, onOpenTerminal, covered = false, interactive = false, watching = false, quotable = false, cwd = null, promptContext = null, onCloseSearch, onAnswerMayRemain }: ChatViewProps) {
@@ -902,7 +903,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   // the sends the last settling matched to their turns, for the send timings below
   const settledSends = useRef<ReturnType<typeof settleWaitingSends>>(undefined);
   useSendTimings({
-    active, away, connected, covered, scroller, sentWaiting, settledSends, state, timelineRows, turnsRead, visible,
+    active, away, connected, covered, machineId, paneId, pendingRows, scroller, sentWaiting, settledSends, state, timelineRows, turns, turnsRead, visible,
     waitKey
   });
   const showHermesWait = useHermesReplyWait({

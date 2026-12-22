@@ -2,6 +2,7 @@ import type { Machine } from "../../../../packages/protocol/machines.ts";
 import type { ConversationResponse, ConversationTurn } from "../../../../packages/protocol/protocol.ts";
 import { composerMessage } from "./compose.ts";
 import { paneLifetimes } from "./paneLifetime.ts";
+import type { PendingMessageView } from "./pendingMessages.ts";
 import type { timingPaint } from "./deviceTimings.ts";
 
 export interface WaitingBaseline {
@@ -57,6 +58,8 @@ const PRIVATE_USE = /[\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]
 const agySaid = (text: string): string => said(text.replace(PRIVATE_USE, ""));
 /** Every agent's reading at once: Pi's tabs and Agy's dropped icons. */
 const widestSaid = (text: string): string => piSaid(text.replace(PRIVATE_USE, ""));
+
+const saidIn = (source: ConversationResponse["source"] | undefined): (text: string) => string => source === "pi-transcript" ? piSaid : source === "agy-transcript" ? agySaid : said;
 
 const becomesTurn = (text: string): boolean => !/^\s*[/!]/u.test(text);
 
@@ -342,7 +345,7 @@ export function settleWaitingSends(key: string, turns: readonly Turn[], now = Da
   const settled = new Set<WaitingSend>();
   let matched: Map<WaitingSend, Turn> | undefined;
   const order = [...pane.sends.filter((send) => send.unanswered !== true), ...pane.sends.filter((send) => send.unanswered === true)];
-  const words = source === "pi-transcript" ? piSaid : source === "agy-transcript" ? agySaid : said;
+  const words = saidIn(source);
   for (const send of order) {
     const match = candidates.find((candidate) => !pane.claimed.has(candidate.key) && turnMatches(send, candidate.turn, candidate.key, candidate.answeredAt, candidate.last, words));
     if (!match) continue;
@@ -355,6 +358,24 @@ export function settleWaitingSends(key: string, turns: readonly Turn[], now = Da
   stored();
   announce();
   return matched;
+}
+
+/** Shorter words ("yes", "go on") are often sent twice, so the turn that shows them may be another message's. */
+const ROW_WORDS = 30;
+
+/**
+ * The first copy this page alone keeps as "Not confirmed" whose words the chat shows, written since the PC began to type it
+ * (`sending_at`, the PC's own clock). None whose words another row or waiting send of the pane has too.
+ */
+export function shownRow(key: string, rows: readonly PendingMessageView[], turns: readonly Turn[], source?: ConversationResponse["source"]): string | undefined {
+  const words = saidIn(source), rowSaid = (row: PendingMessageView): string => words(composerMessage(row.text));
+  return rows.find((row) => {
+    if (row.serverOwned || row.state !== "uncertain" || row.sending_at === undefined) return false;
+    const text = rowSaid(row), from = Date.parse(row.sending_at);
+    return Array.from(text).length >= ROW_WORDS && !rows.some((other) => other !== row && rowSaid(other) === text)
+      && ![...currentWaitingSends(key), ...(restoredSends.get(key) ?? []).map(({ send }) => send)].some((send) => words(send.text) === text)
+      && turns.some((turn) => turn.role === "user" && turnTime(turn) >= from && turnSaid(turn.parts, words) === text);
+  })?.id;
 }
 
 export function forgetWaitingSends(key: string): void {
