@@ -9,7 +9,8 @@ import { AGENT_INPUT_DRAFT_MESSAGE, CLAUDE_FOLDED_DRAFT_MESSAGE, FALLBACK_ENTER_
 import { withCheck } from "../herdr/channel.ts";
 import { HerdrError, paneProcessInfo, paneRead, paneScrollInfo, type ProcessInfo, faultOf, type HerdrFailureView } from "../herdr/client.ts";
 import { claudeGeneration, claudeWriteTarget, localClaude, selectedPane as paneGet } from "../agents/claude/claude-selection.ts";
-import { ovisWriter, type Writer, admitted, inputController } from "../terminal/input-ledger.ts";
+import { ovisWriter, type Writer, admitted, inputController, inputLedger } from "../terminal/input-ledger.ts";
+import { PasteWatch } from "./paste-watch.ts";
 import { mirrorInput } from "../terminal/mirror-input.ts";
 import { closeMention, type HarnessTask } from "../agents/common/command-driver.ts";
 import { servedSelection, servesCommands } from "../approvals/codex.ts";
@@ -31,7 +32,7 @@ import { omoHoldsNow } from "../agents/omo/omo.ts";
 import { isPiProcess } from "../agents/pi/pi.ts";
 import { processAgent } from "../../../packages/hc/agent-identity.ts";
 import { processEnviron } from "../platform/process-env.ts";
-import { CLAUDE_CLEAR_INPUT_KEYS, claudeBoxRows, claudeClearableDraft, claudeDraftRows, claudeFoldedPasteMatches, claudeWrappedPasteMatches, claudeInputBoxContent, claudeInputDraft, isClaudeHeld, foldedPlaceholder, claudeInputEmpty, claudeRestoredDraft, claudeRewindOpen, claudeSendAnywayBox, claudeSendAnywayMatches, historyEndShowsLive, sameAnsiBottom, samePlainBottom, viewportShowsLive } from "../agents/claude/claude-input.ts";
+import { CLAUDE_CLEAR_INPUT_KEYS, claudeBoxRows, claudeClearableDraft, claudeDraftRows, claudeFoldedPasteMatches, claudePasteEndMatches, claudePasteMatches, claudeInputBoxContent, claudeInputDraft, isClaudeHeld, foldedPlaceholder, claudeInputEmpty, claudeRestoredDraft, claudeRewindOpen, claudeSendAnywayBox, claudeSendAnywayMatches, historyEndShowsLive, sameAnsiBottom, samePlainBottom, viewportShowsLive } from "../agents/claude/claude-input.ts";
 import { hermesInputDraft } from "../agents/hermes/hermes-input.ts";
 import { bindCommandProcess, heldCandidate, lastChatSubmitted, noteCommandEvidence, noteSubmitted, prepareCommandSend } from "../panes/command-sends.ts";
 import { codexQuestionsCollapsed, parseInteractivePrompt } from "../panes/prompt-read.ts";
@@ -541,8 +542,11 @@ async function claudeInputFault(pane: HerdrPane): Promise<HerdrError | undefined
   return new HerdrError("agent_not_ready", "Wait for Claude to finish starting before sending.");
 }
 
-/** `withheld`: the paste must still be there, as Send it and Take it back require; an empty box is not ready for them */
-type ClaudeInput = { restored: string } | { box: string } | { clear: string } | { pasted: string; over?: string | null | undefined; withheld?: true };
+/**
+ * `withheld`: the paste must still be there, as Send it and Take it back require; an empty box is not ready for them.
+ * `watch`: vouches for the rows a scrolled box does not show; without it such a box is never taken for the paste
+ */
+type ClaudeInput = { restored: string } | { box: string } | { clear: string } | { pasted: string; over?: string | null | undefined; withheld?: true; watch?: PasteWatch };
 
 /** Whitespace that ends a paste is cut from the row that shows it: hc's text read drops it at the row's end. */
 const rowEndTrimmed = (pasted: string): string | undefined => {
@@ -574,11 +578,11 @@ export async function claudeInputReady(paneId: string, cols: number | undefined,
   if (!draft) return !expected || (!("withheld" in expected && expected.withheld) && (claudeInputBoxContent(screen) ?? "❯") === "❯");
   if (!expected) return false;
   if (claudeRestoredDraft(screen, colors, expected.pasted, true) !== null) return true;
-  // A later draft can have the same visible wrap or folded placeholder.
+  // A later draft can have the same visible wrap, last rows or folded placeholder.
   // Never use those as evidence to clear it or accept a withheld Enter.
   if (expected.withheld) return false;
-  return claudeFoldedPasteMatches(screen, expected.pasted)
-    || (colors !== null && claudeWrappedPasteMatches(screen, expected.pasted));
+  return claudeFoldedPasteMatches(screen, expected.pasted) || (colors !== null
+    && (claudePasteMatches(screen, expected.pasted) || (claudePasteEndMatches(screen, expected.pasted) && expected.watch?.vouches() === true)));
 }
 
 /** The chat's own last message, which Claude put back folded into one paste placeholder, by Claude's own records (#3563). */
@@ -1190,7 +1194,8 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
           inTime();
           bindCommandProcess(paneId, command, seen, pane);
           const paste = `\u001b[200~${message}\u001b[201~`;
-          const pasteTarget = withFinalConfirm(activeWriter, () => confirm(over ? { box: over } : undefined));
+          const watch = new PasteWatch(() => inputLedger.inputMark(paneId));
+          const pasteTarget = withFinalConfirm(activeWriter, () => { watch.start(); return confirm(over ? { box: over } : undefined); });
           const delivery = inputController.sendText(pasteTarget.writer, paneId, paste, { confirm: pasteTarget.confirm, guard: () => allowed(inTime) }).catch((error: unknown) => {
             if (error instanceof HerdrError && error.code === "cancelled" && refused === undefined) {
               refused = writerRefusal() ?? withCheck(new HerdrError("pending_target_changed", "Check Claude's conversation in the terminal."), "claude-paste-cancelled");
@@ -1200,8 +1205,8 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
           await settlePaste(delivery);
           writeStarted = true;
           const sentAt = Date.now();
-          const enterTarget = withFinalConfirm(activeWriter, () => confirm({ pasted: message, over }));
-          try { await inputController.sendKeys(enterTarget.writer, paneId, ["Enter"], { confirm: enterTarget.confirm, guard: allowed }); }
+          const enterTarget = withFinalConfirm(activeWriter, () => confirm({ pasted: message, over, watch }));
+          try { await inputController.sendKeys(enterTarget.writer, paneId, ["Enter"], { confirm: enterTarget.confirm, guard: () => allowed() && watch.stillVouches() }); }
           catch { throw identity ? new WithheldEnterError(identity, message) : new HerdrError("submit_partial", FALLBACK_ENTER_WITHHELD_MESSAGE); }
           noteSubmitted(paneId, sent, recorded(command), sentAt);
           return;

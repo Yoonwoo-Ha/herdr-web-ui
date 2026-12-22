@@ -2193,7 +2193,7 @@ ${footer}
     const narrow = "─".repeat(20);
     const box = (...rows: string[]) => [narrow, ...rows, narrow, "  ? for shortcuts"].join("\n");
     expect(claudeSendAnywayMatches(box("! echo 1234567890", "  chat"), "! echo 1234567890", " chat")).toBe(true);
-    expect(claudeSendAnywayMatches(box("! echo 1234567890abc", "  def"), "! echo 1234567890", "abcdef")).toBe(true);
+    expect(claudeSendAnywayMatches(box("! echo", "  1234567890abcdef"), "! echo 1234567890", "abcdef")).toBe(true);
     expect(claudeSendAnywayMatches(box("! echo foo", "  bar"), "! echo foo", " bar")).toBe(false);
     expect(claudeSendAnywayMatches(box("! echo foo bar "), "! echo foo", " bar")).toBe(false);
     expect(claudeSendAnywayMatches(box("! something else"), "! echo foo", " bar")).toBe(false);

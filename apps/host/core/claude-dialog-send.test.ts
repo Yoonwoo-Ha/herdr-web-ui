@@ -7,9 +7,10 @@ import { sessionBinding } from "../../../packages/protocol/live-session.ts";
 import { foregroundChoice, forgetAbsentClaudePanes, selectedPane } from "../agents/claude/claude-selection.ts";
 import { HerdrError } from "../herdr/client.ts";
 import * as served from "../runtime/capabilities.ts";
-import { ovisWriter } from "../terminal/input-ledger.ts";
+import { inputController, inputLedger, ovisWriter, typingOf } from "../terminal/input-ledger.ts";
 import { createSubmitText, freeClaudeBox, InputDraftError, WithheldEnterError } from "./composer.ts";
-import { attachedQueue } from "./pending.fake.ts";
+import { attachedFacts, attachedQueue } from "./pending.fake.ts";
+import recordedPastes from "../fixtures/claude-paste-rows.json";
 
 /**
  * A Chat send to a Claude Code pane whose terminal shows a dialog no reader makes out, in its input box's place: herdr
@@ -548,6 +549,95 @@ it.skipIf(!linux).each(["matching", "wrong-lines", "extra-words"] as const)(
     expect(typed().map(call => call.method)).toEqual(mode === "matching" ? ["pane.send_text", "pane.send_keys"] : ["pane.send_text"]);
   },
 );
+
+const longPaste = (scrolled: boolean) => recordedPastes.find(paste => paste.scrolled === scrolled)!;
+const pasteBox = (width: number, rows: readonly string[]) => ["─".repeat(width), ...rows, "─".repeat(width)].join("\n");
+
+it.skipIf(!linux).each([
+  ["whole", false, false], ["whole, then edited", false, true], ["scrolled", true, false], ["scrolled, then edited", true, true],
+] as const)("presses Enter on a long paste Claude shows %s only when it is that paste (#6966)", async (_, scrolled, edited) => {
+  const { width, sent, rows } = longPaste(scrolled);
+  record("idle");
+  await foregroundChoice("w:p1");
+  screen = pasteBox(width, ["❯ "]);
+  onCall = call => {
+    if (call.method === "pane.send_text") screen = pasteBox(width, edited ? [...rows.slice(0, -1), `${rows.at(-1)}x`] : rows);
+  };
+  const send = submit()("w:p1", sent, sent, Date.now());
+  if (edited) await expect(send).rejects.toMatchObject({ code: "submit_partial" });
+  else await send;
+  expect(typed().map(call => call.method)).toEqual(edited ? ["pane.send_text"] : ["pane.send_text", "pane.send_keys"]);
+});
+
+/**
+ * Sends a long paste from Chat or from the queue, on a clock that stands still but for `late` ms once the paste went.
+ * `meanwhile` runs at each screen read, told whether the paste went and which read it is since then (or since the start).
+ */
+async function sendLong(way: "at once" | "from the queue", scrolled: boolean, meanwhile: (pasted: boolean, read: number) => void = () => {}, late = 0) {
+  const { width, sent, rows } = longPaste(scrolled);
+  const start = Date.now();
+  record("idle");
+  await foregroundChoice("w:p1");
+  screen = pasteBox(width, ["❯ "]);
+  calls.length = 0;
+  const reads = { before: 0, after: 0 };
+  let pasted = false;
+  using _clock = spyOn(Date, "now").mockImplementation(() => start + (pasted ? late : 0));
+  onCall = call => {
+    if (call.method === "pane.send_text") { pasted = true; screen = pasteBox(width, rows); }
+    if (call.method === "pane.read") meanwhile(pasted, pasted ? ++reads.after : ++reads.before);
+  };
+  if (way === "at once") await submit()("w:p1", sent, sent, Date.now()).catch((error: unknown) => { expect(error).toMatchObject({ code: "submit_partial" }); });
+  else {
+    const pane = { pane_id: "w:p1", terminal_id: "w:p1", workspace_id: "w", tab_id: "w:t1", agent: "claude", agent_status: "idle", cwd: root, focused: false, revision: 0 } as HerdrPane;
+    const { owner, delivery, settled } = attachedQueue(() => pane, () => {}, { paneId: "w:p1", submitText: async () => { throw new Error("not from the queue"); }, deadline: 20_000, facts: attachedFacts(width) });
+    await delivery.pendingFrames.submit(owner, { type: "submit", id: 1, pane_id: "w:p1", text: sent, payload: sent, delivery: "queue" });
+    await settled();
+  }
+  onCall = () => {};
+  return { reads, typed: typed().map(call => call.method) };
+}
+const PASTE_ONLY = ["pane.send_text"];
+const PASTE_AND_ENTER = ["pane.send_text", "pane.send_keys"];
+const typedElsewhere = (reply?: string) => inputLedger.record("w:p1", typingOf("someone", reply));
+
+for (const way of ["at once", "from the queue"] as const) {
+  // Ctrl+A, a letter and Ctrl+E change a row that is not on screen and leave the end as it was
+  it.skipIf(!linux).each(["during the last look at the empty box", "right after the paste", "during the last look before the Enter"] as const)(
+    `holds a scrolled paste sent ${way} when something else was typed %s, as its first rows are not on screen (#6966)`, async moment => {
+      const clean = await sendLong(way, true);
+      expect(clean.typed).toEqual(PASTE_AND_ENTER);
+      const [after, at] = moment === "during the last look at the empty box" ? [false, clean.reads.before] : [true, moment === "right after the paste" ? 1 : clean.reads.after];
+      expect((await sendLong(way, true, (pasted, read) => { if (pasted === after && read === at) typedElsewhere(); })).typed).toEqual(PASTE_ONLY);
+    });
+
+  it.skipIf(!linux)(`holds a scrolled paste sent ${way} when something else was typed right before its Enter's own write (#6966)`, async () => {
+    const sendKeys = inputController.sendKeys.bind(inputController);
+    using _keys = spyOn(inputController, "sendKeys").mockImplementation((writer, pane, keys, options) =>
+      sendKeys(writer, pane, keys, { ...options, guard: () => { typedElsewhere(); return options!.guard!(); } }));
+    expect((await sendLong(way, true)).typed).toEqual(PASTE_ONLY);
+    expect((await sendLong(way, false)).typed).toEqual(PASTE_AND_ENTER);
+  });
+
+  it.skipIf(!linux)(`vouches for the hidden rows of a paste sent ${way} for two seconds, and a whole box needs no one to (#6966)`, async () => {
+    expect((await sendLong(way, true, undefined, 2_000)).typed).toEqual(PASTE_AND_ENTER);
+    expect((await sendLong(way, true, undefined, 2_001)).typed).toEqual(PASTE_ONLY);
+    expect((await sendLong(way, false, undefined, 2_001)).typed).toEqual(PASTE_AND_ENTER);
+  });
+
+  it.skipIf(!linux)(`still sends a scrolled paste ${way} after the terminal's own reply, and a whole one whatever was typed (#6966)`, async () => {
+    expect((await sendLong(way, true, (pasted, read) => { if (pasted && read === 1) typedElsewhere("\x1b[10;12R"); })).typed).toEqual(PASTE_AND_ENTER);
+    expect((await sendLong(way, false, (pasted, read) => { if (pasted && read === 1) typedElsewhere(); })).typed).toEqual(PASTE_AND_ENTER);
+  });
+}
+
+it.skipIf(!linux).each(["send", "take_back"] as const)("%s leaves a scrolled paste to Terminal, as its first rows are not on screen (#6966)", async action => {
+  const { width, sent, rows } = longPaste(true);
+  const again = await withheldPaste(sent, "❯ hello extra");
+  screen = pasteBox(width, rows);
+  await expect(submit()("w:p1", sent, sent, Date.now(), false, undefined, again(action))).rejects.toMatchObject({ code: "input_changed" });
+  expect(typed()).toEqual([]);
+});
 
 it.skipIf(!linux).each(["wrapped", "edited"] as const)(
   "allows display wrapping on Send anyway while refusing edits (%s)", async mode => {

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { stripVTControlCharacters } from "node:util";
-import { claudeRestoredDraft, claudeSendAnywayMatches, claudeWrappedPasteMatches } from "./claude-input.ts";
+import recorded from "../../fixtures/claude-paste-rows.json";
+import { claudePasteEndMatches, claudePasteMatches, claudeRestoredDraft, claudeSendAnywayMatches } from "./claude-input.ts";
 
 // Claude Code 2.1.351 as herdr reads it: typed rows start `❯` and a no-break space, continuation rows two spaces, and
 // no row reaches past two columns inside the rule. herdr's text read drops the spaces that end a row.
@@ -12,8 +13,197 @@ const plain = (ansi: string) => stripVTControlCharacters(ansi);
 const typed = (first: string, ...more: string[]) => colored(`❯ ${first}`, ...more.map((row) => row === "" ? "" : `  ${row}`));
 const restoredForWrite = (screen: string, sent: string) => claudeRestoredDraft(plain(screen), screen, sent, true);
 
+const boxOf = (width: number, rows: readonly string[], label = "") => {
+  const rule = "─".repeat(width);
+  return [label === "" ? rule : `${"─".repeat(width - label.length - 3)} ${label} ─`, ...rows, rule, "  ? for shortcuts"].join("\n");
+};
+const held = (screen: string, sent: string) => !claudePasteMatches(screen, sent) && !claudePasteEndMatches(screen, sent);
+
+/**
+ * Claude's rows for `text`, by wrap-ansi's `{ hard: true, trim: false }` algorithm written out here, so that the widths no
+ * recording covers are not laid out by the code under test. The recordings below pin it to the real thing.
+ */
+function claudeDraws(text: string, width: number): string[] {
+  const columns = width - 4;
+  const rows: string[] = [];
+  for (const line of text.replace(/\t/g, "    ").normalize("NFC").split("\n")) {
+    let row = "";
+    let used = 0;
+    let wrapped = false;
+    const end = () => {
+      const shown = (wrapped ? row.trimStart() : row).trimEnd();
+      rows.push(rows.length === 0 ? `❯\u00a0${shown}` : shown === "" ? "" : `  ${shown}`);
+      row = "";
+      used = 0;
+      wrapped = true;
+    };
+    for (const [index, word] of line.split(" ").entries()) {
+      if (index > 0) {
+        if (used >= columns) end();
+        row += " ";
+        used++;
+      }
+      const size = Bun.stringWidth(word);
+      if (size <= columns) {
+        if (used + size > columns) end();
+        row += word;
+        used += size;
+        continue;
+      }
+      // a word longer than a row starts on this one unless that costs a row more
+      if (Math.floor((size - 1) / columns) < 1 + Math.floor((size - (columns - used) - 1) / columns)) end();
+      for (const { segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(word)) {
+        if (used + Bun.stringWidth(segment) > columns) end();
+        row += segment;
+        used += Bun.stringWidth(segment);
+      }
+    }
+    end();
+  }
+  return rows;
+}
+
+/** The same numbers on every run (mulberry32). */
+function randomFrom(seed: number): (below: number) => number {
+  let state = seed;
+  return (below) => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) % below;
+  };
+}
+
+const letters = (random: (below: number) => number, count: number, from: number, range: number): string =>
+  Array.from({ length: count }, () => String.fromCodePoint(from + random(range))).join("");
+const WORDS: Record<string, (random: (below: number) => number) => string> = {
+  english: (random) => letters(random, 1 + random(11), 0x61, 26),
+  "words longer than a row": (random) => letters(random, random(6) === 0 ? 40 + random(260) : 1 + random(9), 0x61, 26),
+  korean: (random) => letters(random, 1 + random(7), 0xac00, 11_172),
+  japanese: (random) => random(3) === 0 ? letters(random, 1 + random(8), 0x61, 26) : letters(random, 2 + random(50), 0x3042, 82),
+  emoji: (random) => random(2) === 0 ? ["😀", "🚀", "👩\u200d💻", "👍🏽", "🇰🇷"][random(5)]!.repeat(1 + random(3)) : letters(random, 1 + random(9), 0x61, 26),
+};
+function message(random: (below: number) => number, word: (random: (below: number) => number) => string, spaces: number): string {
+  const length = 60 + random(640);
+  let text = word(random);
+  while (text.length < length) text += " ".repeat(1 + random(spaces)) + word(random);
+  return text;
+}
+
+describe("a long message in Claude's box (#6966)", () => {
+  test("is read back from every recorded box", () => {
+    expect(recorded.length).toBeGreaterThan(20);
+    for (const { version, width, scrolled, sent, rows } of recorded) {
+      const live = boxOf(width, rows);
+      expect({ version, width, sent: !held(live, sent) }).toEqual({ version, width, sent: true });
+      const drawn = claudeDraws(sent, width);
+      const trimmed = rows.map((row) => row.trimEnd());
+      expect(scrolled ? drawn.slice(-rows.length) : drawn).toEqual(trimmed);
+    }
+  });
+
+  test.each(Object.keys(WORDS))("passes at every width from 40 to 250 columns, and an edit at a wrap does not: %s", (kind) => {
+    const random = randomFrom(kind.length);
+    let wraps = 0;
+    for (let width = 40; width <= 250; width++) {
+      for (const spaces of [1, 3]) {
+        const words = message(random, WORDS[kind]!, spaces);
+        const cut = words.indexOf(" ", random(words.lastIndexOf(" ")));
+        // some of several lines, one of them ending in spaces or indented
+        const sent = random(3) === 0 ? `${words.slice(0, cut)}${["\n", "  \n", "\n  ", "\n\n"][random(4)]}${words.slice(cut)}` : words;
+        const rows = claudeDraws(sent, width);
+        for (const label of ["", "my-session"]) {
+          if (held(boxOf(width, rows, label), sent)) throw new Error(`held at ${width} columns: ${JSON.stringify(sent)}`);
+        }
+        if (rows.length < 2) continue;
+        const at = random(rows.length - 1);
+        const [above, below] = [rows[at]!, rows[at + 1]!];
+        if (above.trim().length < 3 || below.trim() === "") continue;
+        wraps++;
+        const edits = [
+          [`${above}x`, below], [above.slice(0, -1), below], [above, `  x${below.slice(2)}`], [above, `  ${below.slice(3)}`],
+          [`${above.slice(0, -1)}\u00a7`, below], [above, `   ${below.slice(2)}`], [above, "", below], [`${above} ${below.trim()}`],
+        ];
+        for (const edit of edits) {
+          const changed = [...rows.slice(0, at), ...edit, ...rows.slice(at + 2)];
+          if (!held(boxOf(width, changed), sent)) throw new Error(`edit passed at ${width} columns: ${JSON.stringify({ sent, above, below, edit })}`);
+        }
+      }
+    }
+    expect(wraps).toBeGreaterThan(200);
+  });
+
+  test("takes a tab as the four spaces Claude shows, and an accent typed as two characters as one", () => {
+    expect(held(boxOf(40, ["❯ a    b caf\u00e9"]), "a\tb cafe\u0301")).toBe(false);
+    expect(held(boxOf(40, ["❯ a   b caf\u00e9"]), "a\tb cafe\u0301")).toBe(true);
+  });
+
+  test("lets a break only hidden spaces account for press the first Enter, and nothing later", () => {
+    const strict = (screen: string, sent: string) => claudeRestoredDraft(screen, screen, sent, true) !== null;
+    const full = `${"x".repeat(17)} ${"y".repeat(18)}`;
+    const box = (...rows: string[]) => boxOf(40, rows.map((row, index) => `${index === 0 ? "❯" : " "} ${row}`));
+    for (const [rows, sent] of [
+      // the space after the full row takes a column of the next one: `next` would have fit after the 31 drawn
+      [[full, "z".repeat(31), "next"], `${full} ${"z".repeat(31)} next`],
+      [["x".repeat(30), "yyyyyyyyy"], `${"x".repeat(30)}  yyyyyyyyy`],
+      [["one", "two"], "one  \ntwo"],
+    ] as const) expect([held(box(...rows), sent), strict(box(...rows), sent)]).toEqual([false, false]);
+    for (const [rows, sent] of [
+      [["x".repeat(30), "yyyyyyyyy"], `${"x".repeat(30)} yyyyyyyyy`],
+      [[full, "next"], `${full} next`],
+      [["one", "two"], "one\ntwo"],
+    ] as const) expect([held(box(...rows), sent), strict(box(...rows), sent)]).toEqual([false, true]);
+  });
+
+  test("lays the text out after the pill of a connected editor", () => {
+    const pill = "[⧉ 3 lines selected]";
+    const sent = "one two three four five six seven eight";
+    expect(claudeDraws(`${pill} ${sent}`, 40)).toEqual([`❯\u00a0${pill} one two three`, "  four five six seven eight"]);
+    expect(held(boxOf(40, claudeDraws(`${pill} ${sent}`, 40)), sent)).toBe(false);
+    expect(held(boxOf(40, [`❯\u00a0${pill} one two`, "  three four five six seven eight"]), sent)).toBe(true);
+  });
+
+  test("passes a Send anyway paste after any draft, at every width", () => {
+    const random = randomFrom(3563);
+    for (let width = 40; width <= 250; width++) {
+      const text = message(random, WORDS[width % 2 ? "english" : "korean"]!, 1);
+      let cut = 1 + random(text.length - 1);
+      while (text[cut - 1] === " ") cut++;
+      const [draft, pasted] = [text.slice(0, cut), text.slice(cut)];
+      const over = claudeDraws(draft, width).join("\n");
+      const rows = claudeDraws(text, width);
+      if (!claudeSendAnywayMatches(boxOf(width, rows), over, pasted)) throw new Error(`held at ${width} columns: ${JSON.stringify({ draft, pasted })}`);
+      expect(claudeSendAnywayMatches(boxOf(width, [...rows.slice(0, -1), `${rows.at(-1)}x`]), over, pasted)).toBe(false);
+      expect(claudeSendAnywayMatches(boxOf(width, [`${rows[0]!.slice(0, 2)}x${rows[0]!.slice(3)}`, ...rows.slice(1)]), over, `${pasted}`)).toBe(rows[0]![2] === "x");
+    }
+  });
+
+  test("reads the end of a paste in a scrolled box, and nothing else there", () => {
+    const sent = message(randomFrom(1), WORDS["english"]!, 1);
+    const rows = claudeDraws(sent, 45);
+    const end = rows.slice(-7);
+    const ends = (shown: readonly string[], text = sent) => claudePasteEndMatches(boxOf(45, shown), text);
+    expect(rows.length).toBeGreaterThan(8);
+    expect(ends(end)).toBe(true);
+    // the end alone is never the whole paste, and a whole box is never only an end
+    expect(claudePasteMatches(boxOf(45, end), sent)).toBe(false);
+    expect(ends(rows)).toBe(false);
+    // a `❯` says that nothing is above it: the start was deleted
+    expect(ends([`❯ ${end[0]!.slice(2)}`, ...end.slice(1)])).toBe(false);
+    // typed after it, taken from it, changed in it, scrolled up from its end, or too little of it
+    expect(ends([...end.slice(0, -1), `${end.at(-1)}x`])).toBe(false);
+    expect(ends([...end.slice(0, -1), end.at(-1)!.slice(0, -1)])).toBe(false);
+    expect(ends([...end.slice(0, 3), end[3]!.replace(/\w/, "§"), ...end.slice(4)])).toBe(false);
+    expect(ends(rows.slice(-8, -1))).toBe(false);
+    expect(ends(rows.slice(-2))).toBe(false);
+    // never what clears the box or answers a withheld Enter
+    expect(claudeRestoredDraft(boxOf(45, end), boxOf(45, end), sent, true)).toBeNull();
+  });
+});
+
 describe("the pasted text read back from Claude's box", () => {
   test("matches Claude 2.1.330's narrow paste only at the exact column breaks", () => {
+    const narrow = claudePasteMatches;
     const rule = "─".repeat(41);
     const first = "meets the edge" + " x".repeat(11);
     const second = "x ".repeat(18) + "x";
@@ -21,15 +211,15 @@ describe("the pasted text read back from Claude's box", () => {
     const last = "x x x x x x";
     const sent = [first, second, third, last].join(" ");
     const live = [rule, "❯ " + first, "  " + second, "  " + third, "  " + last, rule, "  ⏸ manual mode on"].join("\n");
-    expect(claudeWrappedPasteMatches(live, sent)).toBe(true);
-    expect(claudeWrappedPasteMatches(live, sent.replace("edge ", "edge  "))).toBe(false);
-    expect(claudeWrappedPasteMatches(live, sent.replace("edge ", "edge\n"))).toBe(false);
-    expect(claudeWrappedPasteMatches(live, sent + "x")).toBe(false);
-    expect(claudeWrappedPasteMatches(live.replace("edge", "edit"), sent)).toBe(false);
-    expect(claudeWrappedPasteMatches(live.replace("  " + last + "\n", "   " + last + "\n"), sent)).toBe(false);
-    expect(claudeWrappedPasteMatches(live.replace("  " + third + "\n", "  " + third.slice(2) + "\n"), sent)).toBe(false);
-    expect(claudeWrappedPasteMatches(live.replaceAll(rule, rule + "─"), sent)).toBe(false);
-    expect(claudeWrappedPasteMatches(live.slice(rule.length + 1), sent)).toBe(false);
+    expect(narrow(live, sent)).toBe(true);
+    expect(narrow(live, sent.replace("edge ", "edge  "))).toBe(false);
+    expect(narrow(live, sent.replace("edge ", "edge\n"))).toBe(false);
+    expect(narrow(live, sent + "x")).toBe(false);
+    expect(narrow(live.replace("edge", "edit"), sent)).toBe(false);
+    expect(narrow(live.replace("  " + last + "\n", "   " + last + "\n"), sent)).toBe(false);
+    expect(narrow(live.replace("  " + third + "\n", "  " + third.slice(2) + "\n"), sent)).toBe(false);
+    expect(narrow(live.replaceAll(rule, rule + "─"), sent)).toBe(false);
+    expect(narrow(live.slice(rule.length + 1), sent)).toBe(false);
   });
 
   test("wraps a word at Claude's right margin, two columns inside the rule", () => {
@@ -95,8 +285,13 @@ describe("the pasted text read back from Claude's box", () => {
     expect(claudeSendAnywayMatches(box("! echo one two three four", "  six"), "! echo one two three four", " six")).toBe(true);
     expect(claudeSendAnywayMatches(box("! echo one two three four", "  six"), "! echo one two three four", " six ")).toBe(true);
     expect(claudeSendAnywayMatches(box("! echo one", "  six"), "! echo one", " six")).toBe(false);
-    expect(claudeSendAnywayMatches(box(`! echo ${"가".repeat(10)}`, "  가"), `! echo ${"가".repeat(10)}`, "가")).toBe(true);
-    expect(claudeSendAnywayMatches(box(`! echo ${"가".repeat(10)}`, "  🏳️‍🌈"), `! echo ${"가".repeat(10)}`, "🏳️‍🌈")).toBe(true);
+    // recorded on 2.1.330 and 2.1.354: a word the paste makes too long for its row goes to the next one whole
+    const hangul = "가".repeat(10);
+    for (const more of ["가", "🏳️‍🌈"]) {
+      expect(claudeSendAnywayMatches(box("! echo", `  ${hangul}${more}`), `! echo ${hangul}`, more)).toBe(true);
+      expect(claudeSendAnywayMatches(box(`! echo ${hangul}`, `  ${more}`), `! echo ${hangul}`, more)).toBe(false);
+    }
+    expect(claudeSendAnywayMatches(box(`! echo ${hangul}b`), `! echo ${hangul}`, "b")).toBe(true);
     expect(claudeSendAnywayMatches(box(`! echo ${"가".repeat(10)}`, "  b"), `! echo ${"가".repeat(10)}`, "b")).toBe(false);
   });
 });
