@@ -369,8 +369,43 @@ describe("pty-sidecar-attach.yml", () => {
     expect([since.staged, since.code, since.uploads]).toEqual([true, 1, []]);
   });
 
+  /** Each `| grep` of `script` told to be quiet, in any of grep's spellings and on whichever line it stands; `||` is no pipe. */
+  const quietPipes = (script: string): string[] =>
+    [...script.replace(/^\s*#.*\n/gm, "").replace(/\\\n/g, " ").matchAll(/(?<!\|)\|&?\s*[ef]?grep\b([^|;&\n]*)/g)]
+      .filter((pipe) => /\s(?:-[a-zA-Z]*q[a-zA-Z]*|--quiet|--silent)(?=\s|$)/.test(pipe[1]!.split(/\s--(?=\s|$)/)[0]!)).map((pipe) => pipe[0]);
   it("never pipes into grep -q, which takes a match for a miss when it leaves before the writer", () => {
-    expect((STAGE + ATTACH).match(/.*\|\s*grep -\w*q.*/g)).toBeNull();
+    expect(quietPipes(STAGE + "\n" + ATTACH)).toEqual([]);
+  });
+
+  it.each([
+    ["one word of options", "list | grep -qx name"],
+    ["an option of its own", "list | grep -xF -q -- name"],
+    ["the long option", "list | grep --quiet name"],
+    ["the other long option", "list | grep -x --silent name"],
+    ["the next line, after the pipe", "list |\n  grep -q name"],
+    ["the next line, after a comment", "list |\n  # the name alone\n  grep -q name"],
+    ["the next line, before the pipe", "list \\\n  | grep -q name"],
+    ["the option last", "list | grep name -q"],
+    ["options on two lines", "list | grep -x \\\n  -q name"],
+    ["the errors too", "list |& grep -q name"],
+  ])("sees a pipe into a quiet grep written with %s", (_, script) => {
+    expect(quietPipes(script)).toHaveLength(1);
+  });
+
+  it.each([
+    ["a here-string", 'grep -qxF -- name <<<"$list"'],
+    ["an or", 'test -f name || grep -q name <<<"$list"'],
+    ["a grep that reads to the end", "list | grep -xF -- name"],
+    ["a pattern that looks like the option", "list | grep -x -- -q"],
+  ])("takes %s for no such pipe", (_, script) => {
+    expect(quietPipes(script)).toEqual([]);
+  });
+
+  // a dot in a pattern is any character: each of these names is another file than the one it looks like
+  it.each([["ovis-pty-sidecar-json"], ["ovis-server-json"]])("takes a listed name for the host's or the signed manifest's only when it is exactly that, unlike %s", async (listed) => {
+    const result = await attach(listed);
+    expect([result.staged, result.code], result.stderr).toEqual([true, 0]);
+    expect(result.uploads).toHaveLength(2);
   });
 
   it("attaches the launchers, Windows' included, only to a release with their own signed companion", async () => {
