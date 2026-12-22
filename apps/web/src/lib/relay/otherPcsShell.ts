@@ -15,7 +15,7 @@ import type { ProbeTarget } from "./pcStatus.ts";
 import { askRefusingPcVersion } from "./pcVersion.ts";
 import { forgetOfflineFinding, keepFinding } from "./keptPcFacts.ts";
 import { markPcRemoved } from "./removedPcs.ts";
-import { failureOf, forgetsDevice, offerOf, type AccountView } from "./shellState.ts";
+import { accountKeyFailure, failureOf, forgetsDevice, offerOf, type AccountView } from "./shellState.ts";
 import { openRelayTransport } from "./transport.ts";
 
 /**
@@ -74,11 +74,11 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account, ope
       const offer = { v: 1 as const, server_id: serverId, server_public_key: accountWay.server_public_key, relay: accountWay.relay, ...(accountWay.name ? { name: accountWay.name } : {}) };
       let opened: Awaited<ReturnType<typeof open>>;
       try {
-        opened = await open(offer, { store: withAccountDevice(indexedDeviceStore, accountDevice(offer, accountWay.key.key)), accountOpensAll: true, label, signal, onAssigned: onAssigned(offer), onFatal: fatal, ...direct });
+        opened = await open(offer, { store: withAccountDevice(indexedDeviceStore, accountDevice(offer, accountWay.key.key)), accountOpensAll: true, label, signal, onAssigned: onAssigned(offer), onFatal: (error) => { fatal(accountKeyFailure(error, true)); }, ...direct });
       } catch (error) {
         if (paired !== undefined && pairingTakesOver(error)) return byPairing("saved_fallback");
         await askRefusingPcVersion(error, offer, open, signal);
-        throw error;
+        throw accountKeyFailure(error, false);
       }
       countOpen("account_key");
       if (!signal.aborted) forgetOfflineFinding(serverId);

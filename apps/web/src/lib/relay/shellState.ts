@@ -189,6 +189,23 @@ export function offerChangedOf(error: unknown, offer: RelayOffer): Extract<Relay
   return error instanceof SecurityOfferChangedError ? { kind: "offer-changed", name: offer.name ?? null, server_id: offer.server_id, path: error.path } : null;
 }
 
+/** The PC did not know the account key an open was made with: it has not added this device yet. No pairing ended with it. */
+export class AccountKeyUnknownError extends Error {
+  constructor(refusal: Error) {
+    super(refusal.message, { cause: refusal });
+    this.name = "AccountKeyUnknownError";
+  }
+}
+
+/**
+ * How an open made with the account key failed, for a list that opens some PCs by it and some by a pairing saved here
+ * (OtherPcs), whose word for the same refusal differs. `opened`: the PC had let the key in, so one it no longer knows was removed.
+ */
+export function accountKeyFailure<E>(error: E, opened: boolean): E | AccountKeyUnknownError {
+  const unknown = error instanceof MuxProtocolError && (error.code === "not_listed" || error.code === "admission" || (!opened && error.code === "auth_failed"));
+  return unknown ? new AccountKeyUnknownError(error) : error;
+}
+
 /** `code`: the attempt carried a pairing code; `paired`: it signed with a key the PC had admitted before. */
 export function failureOf(error: unknown, attempt: { code: boolean; paired: boolean; approvalPending?: boolean },
   appVersion: string = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : ""): RelayFailure {
@@ -207,6 +224,7 @@ export function failureOf(error: unknown, attempt: { code: boolean; paired: bool
   if (error instanceof RelayRefusedError) return "relay-refused";
   if (error instanceof RelayUnreachableError) return "relay-unreachable";
   if (error instanceof RelayAdmissionTimeoutError) return "pc-unresponsive";
+  if (error instanceof AccountKeyUnknownError) return "not-added-yet";
   if (error instanceof AccountOpenUnsupportedError) {
     const takes = takesAccountOpen(serverOf(error)?.version);
     return takes === null ? "account-refused" : takes ? "not-in-account" : "pc-older";

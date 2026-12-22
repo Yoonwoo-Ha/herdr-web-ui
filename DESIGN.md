@@ -391,7 +391,7 @@ palette above.
 
 Component behaviour lives in `apps/web/src/components/` and its tests.
 
-- A PC that is off or could not be reached is checked again with **Check again** on every surface; **Try again** is for other actions.
+- A PC that is off or could not be reached is checked again with **Check again** on every surface; **Try again** is for other actions. A PC's page that could not reach the relay or the account service also tries once by itself each time the network comes back.
 - The file viewer's Page view runs no script in an HTML file until the person presses **Run scripts**, for that file while the viewer stays open. A page whose scripts run can still reach other hosts by WebRTC (and by `preconnect` in WebKit), move its frame to another port of the app's host name and take the keyboard focus, so the press is the person's decision about that file.
 - A rendered page's files are read only from a descriptor proven to lie in the page's folder (`openAuthorized` in `apps/host/services/files/file-page.ts`). A race stays open to this server's own user on macOS and to anyone who may write a folder on the way on Windows; other platforms authorize nothing.
 

@@ -1,6 +1,6 @@
 import { seedOpenCaches } from "./openCaches.fixture.ts";
 import { newKey } from "../../../../../packages/account/store.ts";
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, jest } from "bun:test";
 import { act, createElement, useEffect } from "react";
 import type { Machine } from "../../../../../packages/protocol/machines.ts";
 import type { MyPc } from "../account/myPcs.ts";
@@ -206,6 +206,37 @@ describe("the account's PCs the sidebar lists (shellOtherPcs, pcOpenability)", (
       expect(await keptAfterRefusal(row, await saved(null))).toEqual([]);
       // this device's own pairing: the PC revoked it
       expect(await keptAfterRefusal(pairedOnly, await saved("paired"))).toEqual([[row.server_id, null, "revoked"]]);
+    });
+
+    it.each([
+      ["auth_failed", "account", false, "not-added-yet"],
+      ["not_listed", "account", false, "not-added-yet"],
+      ["admission", "account", false, "not-added-yet"],
+      ["auth_revoked", "account", false, "revoked"],
+      // the PC had let the key in, and knows it no more
+      ["auth_failed", "account", true, "revoked"],
+      ["not_listed", "account", true, "not-added-yet"],
+      ["auth_failed", "pairing", false, "revoked"],
+    ] as const)("says of a PC that answered %s to its %s (opened before: %p) that it is %s", async (code, way, opened, said) => {
+      const device = await saved(way === "pairing" ? "paired" : null);
+      await indexedDeviceStore.update(device.server_id, () => device);
+      const refusal = new MuxProtocolError(code, "");
+      const account = { ...signedIn(null), openKey: { account: "acct", sign_in_id: "s1", no: 1, key: await newKey() },
+        state: { kind: "signed-in" as const, provider: "github" as const, pcs: [way === "pairing" ? pairedOnly : row], error: null } };
+      let turnedAway: (() => void) | undefined;
+      const pcs = shellOtherPcs({ label: "test", account, open: async (_offer, options) => {
+        if (!opened) throw refusal;
+        turnedAway = () => { options?.onFatal?.(refusal); };
+        return { route: "relay", close() {}, fetch: () => new Promise(() => undefined) } as unknown as Awaited<ReturnType<NonNullable<Parameters<typeof shellOtherPcs>[0]["open"]>>>;
+      } });
+      jest.useFakeTimers();
+      try {
+        await pcs.readAccount();
+        pcs.setCandidates([{ server_id: row.server_id, name: "Desk", relay: "wss://relay.example" }]);
+        pcs.setInUse(otherPcId(row.server_id));
+        for (let turn = 0; turn < 400 && pcs.failure(row.server_id) === undefined; turn++) { jest.advanceTimersByTime(100); turnedAway?.(); await indexedDeviceStore.get(row.server_id); }
+        expect(pcs.failure(row.server_id)).toBe(said);
+      } finally { pcs.dispose(); jest.useRealTimers(); }
     });
 
     it("lists the same sidebar rows and opens them the same way after clearing browser storage", async () => {

@@ -68,9 +68,13 @@ export class RelayUnreachableError extends Error {
 
 /**
  * The relay's closes that turn a client away (apps/relay/core.ts CLOSE): TRY_AGAIN (busy: too many clients for the PC) and
- * POLICY. Only before the relay assigns a socket are they read as its refusal; a close after it is read as any other.
+ * POLICY. Only before the relay assigns a socket are they read as its refusal; a close after it is read as any other,
+ * but for a full room (roomFull).
  */
 const RELAY_REFUSALS: ReadonlySet<number> = new Set([1008, 1013]);
+/** The relay's close for a PC with too many clients, whenever it comes; its other 1013 closes say the PC did not answer. */
+const roomFull = (event: { readonly code: number; readonly reason: string }): boolean =>
+  event.code === 1013 && (event.reason === RELAY_PENDING_FULL || event.reason === RELAY_CLIENTS_FULL);
 
 /** The relay reached and turned this device away before assigning it (busy, or a policy): nothing is known of the PC. */
 export class RelayRefusedError extends RelayUnreachableError {
@@ -682,8 +686,7 @@ export async function openRelayChannel(offer: RelayOffer, options: RelayChannelO
       // a 1013 close after assigned, before the PC has ever answered, for a full room (pending eviction or MAX_CLIENTS on
       // the PC's first frame) is still the relay turning this device away: said before transport.onclose so the secure
       // channel does not report a plain lost socket and suppress fallback.
-      const full = event.reason === RELAY_PENDING_FULL || event.reason === RELAY_CLIENTS_FULL;
-      if (event.code === 1013 && full && direct === undefined && phase !== "assigned" && !heardPc) stop(new RelayRefusedError(event.code));
+      if (roomFull(event) && direct === undefined && phase !== "assigned" && !heardPc) stop(new RelayRefusedError(event.code));
       // The relay can end its wait before our timer fires. Its explicit absence is still the answer, not an AUTH error.
       if (event.code === 1013 && relayReportedAbsent && !heardPc) stop(new RelayPcOfflineError());
       if (phase === "assigned" && direct === undefined && RELAY_REFUSALS.has(event.code)) options.onRelayHeard?.(undefined);
@@ -987,7 +990,7 @@ export async function probeDirect(offer: RelayOffer, direct: string, socketFor: 
  * What a probe of the PC found: it `answered` (the Noise handshake to its pinned key completed, `ms`
  * from the carrier's `assigned` frame, so one round trip to the PC and back), the carrier assigned the
  * connection and no PC answered in time (`silent`: offline, for a relay), the relay turned this device away
- * (`refused`: a close of RELAY_REFUSALS before it assigned the connection), or the carrier failed with nothing said (`unreachable`: no assignment,
+ * (`refused`: a close of RELAY_REFUSALS before it assigned the connection, or a full room's after it), or the carrier failed with nothing said (`unreachable`: no assignment,
  * an error or a dropped socket; a relay's HTTP 429 before the upgrade looks the same to a browser).
  * `offlineGraceMs` (relays only): once the relay's `assigned` says no PC is connected (`pc_online: false`), the probe
  * waits only this long more for one before it is `silent`; a relay that says nothing of the PC gets the full `ms`.
@@ -1040,7 +1043,7 @@ export function probePc(offer: RelayOffer, via: { readonly direct: string } | { 
     let assigned = false;
     socket.onerror = () => settle(unreachable);
     socket.onclose = (event) => {
-      if ("relay" in via && !assigned && RELAY_REFUSALS.has(event.code)) settle({ kind: "refused" });
+      if ("relay" in via && (assigned ? roomFull(event) : RELAY_REFUSALS.has(event.code))) settle({ kind: "refused" });
       else if (event.code === 1006) settle(unreachable);
       else failed();
     };

@@ -33,6 +33,8 @@ export { ADMISSION_WAIT_MS, LINK_RETRY_MAX_MS } from "./enrollOwned.ts";
 export { FRESH_KEY_WAIT_MS } from "./accountRefresh.ts";
 
 const DIRECTORY_REFRESH_MS = 60_000;
+/** A read of the account's PCs that got no answer ends as a failed one: a page waits less (ACCOUNT_READ_WAIT_MS), and its Try again asks anew only once this one ended. */
+const DIRECTORY_READ_MS = 20_000;
 /**
  * `consent`: whose account the pairing was confirmed for. `signal`: the pairing in front of the person was cancelled.
  * From then on the enrollment sends nothing more to the PC or the account service and writes nothing: every step
@@ -145,7 +147,7 @@ export function createAccountController(mount: RelayShellMount, view: {
   // property of `state` reads or writes the variable here at the moment the read uses it
   const refreshPorts: RefreshPorts = {
     store: { list: () => store.list() }, enabled: accountService !== null,
-    session: () => account.session(), listPcs: (session) => account.forSignIn(session).listPcs(),
+    session: () => account.session(), listPcs: (session) => account.forSignIn(session).listPcs(AbortSignal.timeout(DIRECTORY_READ_MS)),
     signInKey: () => accountStore.get("signin_key"), accountKey: () => accountStore.key(),
     sendQueuedAdds: (signedIn) => sendQueuedAdds({ service: account, store: accountStore, account: signedIn }),
     view: { active: () => view.active(), outdated: () => view.outdated() }, changed, cancelRegistration,

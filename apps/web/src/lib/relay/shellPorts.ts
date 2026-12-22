@@ -6,7 +6,7 @@ import type { nativeDirectSocket, nativeDirectTailnet } from "./directSocket.ts"
 import type { RelayDevice, SavedDevice, ShellDeviceStore } from "./device.ts";
 import type { createPcSweep } from "./pcSweepOpen.ts";
 import type { PcFinding, ProbeTarget } from "./pcStatus.ts";
-import type { Attempt, RelayShellMount, RelayShellState, ShellEntry } from "./shellState.ts";
+import type { AccountView, Attempt, RelayShellMount, RelayShellState, ShellEntry } from "./shellState.ts";
 import type { openRelayTransport, RelayTransport } from "./transport.ts";
 import type { createUpdateFlow } from "./updateFlow.ts";
 
@@ -49,6 +49,12 @@ export interface ShellPorts {
   readonly frontUp: () => boolean;
   readonly launchStays: () => boolean;
   readonly keepSaved: () => void;
+  /** the account as a page draws it, a read that did not answer in time said (shell.tsx) */
+  readonly accountDrawn: () => AccountView | null;
+  /** this PC's page with no way in left: the sign-in, or what the account lists */
+  readonly noWayIn: () => void;
+  /** an attempt begins (NetworkRetry) */
+  readonly began: () => void;
   readonly accountProbeTargets: () => readonly ProbeTarget[];
   readonly registerPending: (serverId: string) => void;
   readonly codeLapsed: (offer: RelayOffer) => boolean;
@@ -71,6 +77,8 @@ export interface ShellPorts {
   readonly entries: number;
   readonly shown: RelayShellState | null;
   // the shell's variables a part writes
+  /** the account did not answer the last wait for it: pages go on with what they have until a read lands */
+  accountUnanswered: boolean;
   entry: ShellEntry;
   left: boolean;
   last: Attempt | null;
@@ -87,7 +95,8 @@ export interface ShellPorts {
   accountLaunch: boolean;
   accountTried: boolean;
   launchCard: RelayShellState | null;
-  launchSaved: readonly string[];
+  /** the PCs the launch asked, saved here or the account's: what `noneOnline` speaks of (saidOff) */
+  launchAsked: readonly string[];
   noneOnline: boolean;
   waitingPc: boolean;
   waitingPcName: string | null;

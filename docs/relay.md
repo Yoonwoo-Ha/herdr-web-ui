@@ -272,7 +272,8 @@ forwarding headers, and signing in with the token answers 403 `device_key_requir
 relay can't start or stop the relay, show its QR code or reset its identity (403 `local_required`). A pairing
 code admits whoever holds it. On a PC linked to an account, only a paired phone that is linked to that
 account, with drive access, may start one through the relay; any other, a phone that came in by its
-account sign-in alone included, gets 403 `account_required` (`read_only` for a watch device). On a PC in no account, any paired relay device that can type
+account sign-in alone included, gets 403 `account_required` (`read_only` for a watch device), and its
+page offers no code. On a PC in no account, any paired relay device that can type
 may still start one under Devices, as before.
 
 **Who controls the relay.** Start, stop, pairing offers and identity reset require drive access
@@ -970,7 +971,7 @@ What the app on the phone shows when a connection doesn't come up, for the commo
 
 | Screen | When |
 | --- | --- |
-| Could not reach this machine | no answer from the relay within 10 seconds, or the connection to it failed (the words say the relay); or the PC answered but admission didn't finish within 10 seconds (the words say so) |
+| Could not reach this machine | no answer from the relay within 10 seconds, or the connection to it failed (the words say the relay); or the PC answered but admission didn't finish within 10 seconds (the words say so). A page that could not reach the relay tries again once by itself when the network comes back |
 | Machine offline | the relay answered, but the PC didn't within 15 seconds (25 on a reconnect): its Ovis is stopped or not connected to the relay |
 | That pairing code no longer works | the code was wrong, spent or expired |
 | This device was removed from … | the device was revoked; the phone has deleted its key |

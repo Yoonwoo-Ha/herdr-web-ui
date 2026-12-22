@@ -1,5 +1,6 @@
 import { AccountOpenUnsupportedError, RelayPcOfflineError, serverOf } from "../../../../../packages/mux/relay-channel.ts";
 import { MuxProtocolError } from "../../../../../packages/mux/relay-mux.ts";
+import { SignedOutError } from "../../../../../packages/account/service-wire.ts";
 import { nextOpenStep, openRefusalOf } from "../account/openPc.ts";
 import { keepFinding } from "./keptPcFacts.ts";
 import { ServerIdentityChangedError } from "./device.ts";
@@ -27,6 +28,8 @@ const HOLD_RETRY_MAX_MS = 30_000;
 export function createShellFailure(p: ShellPorts) {
   const { navigate } = p;
   const accountOpenAgain = async (attempt: Attempt, tries: number): Promise<void> => {
+    // the attempt begins with this read, not with the open after it (NetworkRetry)
+    p.began();
     const serverId = attempt.offer.server_id, name = attempt.offer.name ?? null;
     p.show({ kind: "connecting", name }, attempt);
     const read = await readAccountWithin();
@@ -34,6 +37,29 @@ export function createShellFailure(p: ShellPorts) {
     const again = read ? accountWayNow(serverId) : null;
     if (again === null) { p.show({ kind: "failed", failure: read ? "not-added-yet" : "account-unreachable", name, detail: null, server_id: serverId }, attempt); return; }
     await p.connect({ ...again, unseenTries: tries });
+  };
+  /**
+   * The sign-in the attempt was made with is no longer this browser's (another tab signed out, or in again): the PC opens
+   * with the sign-in of now, by the pairing it would have fallen back to, or its page says what is missing. A sign-in that
+   * reads the same as the attempt's is not tried again: the account did not answer, and the attempt would end here as before.
+   */
+  const signInReplaced = async (attempt: Attempt): Promise<void> => {
+    const serverId = attempt.offer.server_id, name = attempt.offer.name ?? null;
+    p.show({ kind: "connecting", name }, attempt);
+    const read = await readAccountWithin();
+    if (p.last !== attempt) return;
+    if (!read) p.accountUnanswered = true;
+    const now = accountWayNow(serverId);
+    if (now !== null && now.accountOpen?.sign_in_id !== attempt.accountOpen?.sign_in_id) {
+      await p.connect({ ...now, ...(attempt.pairingAfter === undefined ? {} : { pairingAfter: attempt.pairingAfter }) });
+    } else if (attempt.pairingAfter !== undefined) {
+      await p.connect({ ...attempt.pairingAfter, fellBack: true });
+    } else if (p.entry.serverId === serverId && p.entry.offer === null) {
+      p.last = null; p.opening = null;
+      p.noWayIn();
+    } else {
+      p.show({ kind: "failed", failure: read ? "not-added-yet" : "account-unreachable", name, detail: null, server_id: serverId }, attempt);
+    }
   };
   /** The PC does not take the account's sign-in at all: why, once its version is known (askRefusingPcVersion). */
   const accountRefused = async (error: AccountOpenUnsupportedError, attempt: Attempt): Promise<void> => {
@@ -50,6 +76,7 @@ export function createShellFailure(p: ShellPorts) {
   const failed = async (error: unknown, attempt: Attempt): Promise<void> => {
     if (p.last !== attempt) return;
     const blocked = offerChangedOf(error, attempt.offer); if (blocked !== null) { p.show(blocked, attempt); return; }
+    if (error instanceof SignedOutError && attempt.accountOpen !== undefined && attempt.pairingRefused === undefined) { await signInReplaced(attempt); return; }
     // change 8: a PC that turns the account key down (an old PC, or a refusal at sign-in) opens by the pairing saved here instead, once
     if (attempt.pairingAfter !== undefined && pairingTakesOver(error)) {
       await p.connect({ ...attempt.pairingAfter, fellBack: true });
@@ -223,10 +250,11 @@ export function createShellFailure(p: ShellPorts) {
     if (p.last === attempt) void p.connect({ offer: offerOf(older), code: false, paired: true, accountEnrollment: attempt.accountEnrollment === true, ...(attempt.signIn ? { signIn: attempt.signIn } : {}) });
     return "restored";
   };
-  const readAccountWithin = async (): Promise<boolean> => {
+  /** Whether the account answered while a page waits for it (ACCOUNT_READ_WAIT_MS); `reading`: the read waited for. */
+  const readAccountWithin = async (reading: Promise<unknown> = p.account.reread()): Promise<boolean> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), ACCOUNT_READ_WAIT_MS); });
-    try { return await Promise.race([p.account.reread().then(() => true, () => false), late]); } finally { clearTimeout(timer); }
+    try { return await Promise.race([reading.then(() => true, () => false), late]); } finally { clearTimeout(timer); }
   };
   const accountAfterRefusal = async (serverId: string): Promise<Attempt | null> => {
     if (!p.account.enabled || !await readAccountWithin()) return null;

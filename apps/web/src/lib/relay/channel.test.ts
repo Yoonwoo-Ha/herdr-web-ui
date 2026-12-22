@@ -20,7 +20,7 @@ import { ACCOUNT_OPENS_ALL_FEATURE } from "../../../../../packages/mux/relay-mux
 import { ADMISSION_MS, ASSIGNMENT_MS, openRelayChannel, PC_ANSWER_MS, RelayAdmissionTimeoutError, RelayNewSessionsRefusedError, RelayPcOfflineError, RelayRefusedError, RelayUnreachableError } from "./channel.ts";
 import { probePc, serverOf } from "../../../../../packages/mux/relay-channel.ts";
 import { isFatalRelayError } from "./transport.ts";
-import { RELAY_NEW_SESSIONS_CLOSE, RELAY_NEW_SESSIONS_REFUSED, RELAY_PENDING_FULL } from "../../../../../packages/protocol/relay-pass.ts";
+import { RELAY_CLIENTS_FULL, RELAY_NEW_SESSIONS_CLOSE, RELAY_NEW_SESSIONS_REFUSED, RELAY_PENDING_FULL } from "../../../../../packages/protocol/relay-pass.ts";
 import type { RelaySocket } from "./channel.ts";
 import { failureOf } from "./shellState.ts";
 import { base64url, getDevice } from "./device.ts";
@@ -315,16 +315,20 @@ it("tells a probe's PC that never came from a relay that turned this device away
     return (await found).kind;
   };
   const assigned = (socket: SilentSocket): void => socket.deliver(JSON.stringify({ type: "assigned", connection_id: "ef".repeat(16) }));
-  const closed = (socket: SilentSocket, code: number): void => socket.onclose?.(new CloseEvent("close", { code }));
+  const closed = (socket: SilentSocket, code: number, reason = ""): void => socket.onclose?.(new CloseEvent("close", { code, reason }));
   expect({
     nobody: await probed(assigned),
     pcGone: await probed((socket) => { assigned(socket); closed(socket, 1012); }),
+    // the relay's own 1013 for a PC that is away, or that did not answer it in time: still the PC's absence
+    notConnected: await probed((socket) => { assigned(socket); closed(socket, 1013, "the server is not connected"); }),
+    roomFull: await probed((socket) => { assigned(socket); closed(socket, 1013, RELAY_CLIENTS_FULL); }),
+    pushedOut: await probed((socket) => { assigned(socket); closed(socket, 1013, RELAY_PENDING_FULL); }),
     busyBefore: await probed((socket) => closed(socket, 1013)),
     policy: await probed((socket) => closed(socket, 1008)),
     dropped: await probed((socket) => { assigned(socket); closed(socket, 1006); }),
     failed: await probed((socket) => { assigned(socket); socket.onerror?.(new Event("error")); }),
     unassigned: await probed((socket) => closed(socket, 1011)),
-  }).toEqual({ nobody: "silent", pcGone: "silent", busyBefore: "refused", policy: "refused", dropped: "unreachable", failed: "unreachable", unassigned: "unreachable" });
+  }).toEqual({ nobody: "silent", pcGone: "silent", notConnected: "silent", roomFull: "refused", pushedOut: "refused", busyBefore: "refused", policy: "refused", dropped: "unreachable", failed: "unreachable", unassigned: "unreachable" });
 });
 
 it("ends a relay probe within its offline grace once the relay says no PC is connected, and only then", async () => {

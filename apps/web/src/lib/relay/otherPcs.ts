@@ -391,11 +391,13 @@ export class OtherPcs {
 
   /** The PCs this device may list as trees: the front page's off ones stay its links, as do ones that failed to open. */
   setCandidates(candidates: readonly OtherPcCandidate[]): void {
-    const sameSaved = (a: OtherPcCandidate["saved"], b: OtherPcCandidate["saved"]): boolean => {
+    const sameSaved = (a: OtherPcCandidate["saved"], b: OtherPcCandidate["saved"], open: boolean): boolean => {
       if (a === undefined && b === undefined) return true;
       if (a === undefined || b === undefined) return false;
+      // an open under way or done here may write the relay it came through into its own pairing (relay-channel.ts): the
+      // same pairing still, whose open is not cut and made again. With nothing open, a new address is worth a new try
       return a.deviceId === b.deviceId && a.publicSpki === b.publicSpki
-        && a.serverPublicKey === b.serverPublicKey && a.relay === b.relay;
+        && a.serverPublicKey === b.serverPublicKey && (open || a.relay === b.relay);
     };
     // Never carry a browser's transport, retry or cached terminal roster across sign-ins, unlisting,
     // or removal/replacement of a saved pairing (including a saved fallback beneath an account candidate).
@@ -407,7 +409,7 @@ export class OtherPcs {
         : next?.browser?.signInId === prior.browser.signInId && next.browser.account === prior.browser.account
           && next.browser.serverPublicKey === prior.browser.serverPublicKey && next.relay === prior.relay;
       const id = otherPcId(prior.server_id);
-      const savedSame = sameSaved(prior.saved, next?.saved);
+      const savedSame = sameSaved(prior.saved, next?.saved, this.connections.has(id));
       const liveAccountWithoutSaved = prior.saved === undefined && this.connections.get(id)?.transport !== undefined;
       if (browserSame && (savedSame || liveAccountWithoutSaved)) continue;
       this.lastSelf.delete(id);

@@ -1,0 +1,29 @@
+{
+  "target": "apps/web/src/lib/relay/shellNetworkRetry.ts",
+  "mutants": [
+    {
+      "name": "a-failure-drawn-after-the-return-gets-no-try",
+      "before": "online(): void { this.back = true; this.step(); }",
+      "after": "online(): void { this.back = true; this.step(); this.back = false; }",
+      "breaks": "noFailureOutlivesItsNetwork"
+    },
+    {
+      "name": "a-return-is-never-used-up",
+      "before": "    this.back = false;\n    this.ports.retry();",
+      "after": "    this.ports.retry();\n    this.back = true;",
+      "breaks": "oneTryForEachReturn"
+    },
+    {
+      "name": "a-hidden-page-tries",
+      "before": "!this.ports.shown() || ",
+      "after": "",
+      "breaks": "noTryUnseen"
+    },
+    {
+      "name": "an-attempt-under-way-is-cut",
+      "before": " || !this.ports.failed()) return;",
+      "after": ") return;",
+      "breaks": "noTryCutsAnother"
+    }
+  ]
+}

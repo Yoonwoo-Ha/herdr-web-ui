@@ -570,3 +570,19 @@ it("keeps a browser tree in place through a failed open and retry", async () => 
     expect(pcs.failure("pc1")).toBeUndefined();
   } finally { pcs.dispose(); }
 });
+
+it("keeps the session of a saved PC whose open wrote the relay it came through into its pairing, and tries a new relay with none open", async () => {
+  const list = silentSessions();
+  const saved = (relay: string): OtherPcCandidate => ({ server_id: "pc1", name: "Desk", relay, saved: { deviceId: "row", publicSpki: "key", serverPublicKey: "server", relay } });
+  const id = otherPcId("pc1");
+  try {
+    list.pcs.setCandidates([saved("wss://relay.ovis.sh")]);
+    list.pcs.setInUse(id);
+    await list.attached(0);
+    list.pcs.setCandidates([saved("wss://relay-eu.ovis.sh")]);
+    expect({ opened: list.sessions.length, closed: list.sessions[0]!.closed }).toEqual({ opened: 1, closed: 0 });
+    // another pairing of the same PC is not that: its session is a new one
+    list.pcs.setCandidates([{ ...saved("wss://relay-eu.ovis.sh"), saved: { ...saved("wss://relay-eu.ovis.sh").saved!, deviceId: "another-row" } }]);
+    expect({ opened: list.sessions.length, closed: list.sessions[0]!.closed }).toEqual({ opened: 2, closed: 1 });
+  } finally { list.pcs.dispose(); }
+});

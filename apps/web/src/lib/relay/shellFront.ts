@@ -41,6 +41,33 @@ function launchOrder(devices: readonly RelayDevice[], opens: boolean, last: stri
  */
 export function createShellFront(p: ShellPorts) {
   const { navigate, replace } = p;
+  /**
+   * The launch's turn for the account's PCs, once its read landed: one this device may open by itself (accountOpenablePcs)
+   * goes as a saved one does, on its own page. True where the front page is not the launch's to draw any more.
+   */
+  const launchAccount = async (devices: readonly RelayDevice[]): Promise<boolean> => {
+    const view = p.account.state;
+    if (view?.kind === "signed-in") p.accountTried = true;
+    p.accountLaunch = false; p.launchCard = null;
+    const opensOwner = p.account.signedInAs?.account ?? null;
+    const opens = opensOwner === null ? [] : lastFirst(accountTargets(devices, p.launchResumed ? launchTried() : []), p.lastPc).slice(0, LAUNCH_PCS)
+      .map((target): LaunchTarget => ({ server_id: target.server_id, target, source: "directory", owner: opensOwner, openable: true }));
+    if (opens.length > 0) {
+      const loaded = p.entries, asking: RelayShellState = { kind: "connecting", name: opens[0]?.target.name ?? null };
+      p.launchAsked = [...p.launchAsked, ...opens.map((item) => item.server_id)];
+      p.show(asking);
+      const found = await reachable(opens);
+      if (p.entries !== loaded || p.shown !== asking) return true;
+      const chosen = found === null ? undefined : opens.find((item) => item.server_id === found);
+      if (chosen !== undefined && directoryRowEligible(chosen) && !p.launchStays()) { await leaveFor(chosen.server_id); return true; }
+      if (found === null && p.account.signedInAs?.account === opensOwner) p.noneOnline = true;
+    }
+    if (view?.kind === "signed-in" && !p.launchStays()) {
+      p.waitingPc = true;
+      p.waitingPcName = (view.pcs ?? []).find((row) => !row.paired)?.name ?? null;
+    }
+    return false;
+  };
   const showFront = async (): Promise<void> => {
     const before = p.shown;
     const [devices] = await Promise.all([p.store.list(), p.lastRead]);
@@ -50,7 +77,7 @@ export function createShellFront(p: ShellPorts) {
     if (order !== null || (p.signedInNow && !p.accountTried && !p.left && !p.launchStays() && p.entries === 0)) p.accountLaunch = true;
     if (order !== null && order.length > 0) {
       p.launched = true;
-      p.launchSaved = order.map(pc => pc.server_id);
+      p.launchAsked = order.map(pc => pc.server_id);
       const loaded = p.entries, asking: RelayShellState = { kind: "connecting", name: order[0]?.name ?? null };
       p.show(asking);
       const pc = await reachable(order.map((device): LaunchTarget => ({ server_id: device.server_id, target: device, source: "saved" })));
@@ -64,38 +91,25 @@ export function createShellFront(p: ShellPorts) {
     if (p.accountLaunch) {
       const view = p.account.state;
       const unread = p.account.enabled && (!p.accountRead || view?.kind === "signing-in" || (view?.kind === "signed-in" && view.pcs === null && view.error === null));
-      if (unread && p.launchCard === null) {
+      // the account did not answer in time: the front page says so, and the launch goes on once the read lands
+      const late = unread && p.accountUnanswered;
+      if (unread && !late && p.launchCard === null) {
         p.launchCard = { kind: "connecting", name: null };
-        p.show(p.launchCard);
+        const card = p.launchCard;
+        p.show(card);
+        // an account service that never answers holds no launch: the front page then says it did not
+        setTimeout(() => { if (p.shown === card && !p.left) { p.accountUnanswered = true; void showFront(); } }, ACCOUNT_READ_WAIT_MS);
         return;
       }
-      if (unread && p.shown === p.launchCard) return;
-      if (view?.kind === "signed-in") p.accountTried = true;
-      p.accountLaunch = false; p.launchCard = null;
-      // an account PC this device may open by itself (accountOpenablePcs) goes as a saved one does, on its own page
-      const opensOwner = p.account.signedInAs?.account ?? null;
-      const opens = opensOwner === null ? [] : lastFirst(accountTargets(devices, p.launchResumed ? launchTried() : []), p.lastPc).slice(0, LAUNCH_PCS)
-        .map((target): LaunchTarget => ({ server_id: target.server_id, target, source: "directory", owner: opensOwner, openable: true }));
-      if (opens.length > 0) {
-        const loaded = p.entries, asking: RelayShellState = { kind: "connecting", name: opens[0]?.target.name ?? null };
-        p.show(asking);
-        const found = await reachable(opens);
-        if (p.entries !== loaded || p.shown !== asking) return;
-        const chosen = found === null ? undefined : opens.find((item) => item.server_id === found);
-        if (chosen !== undefined && directoryRowEligible(chosen) && !p.launchStays()) { await leaveFor(chosen.server_id); return; }
-        if (found === null && p.account.signedInAs?.account === opensOwner) p.noneOnline = true;
-      }
-      if (view?.kind === "signed-in" && !p.launchStays()) {
-        p.waitingPc = true;
-        p.waitingPcName = (view.pcs ?? []).find((row) => !row.paired)?.name ?? null;
-      }
+      if (unread && !late && p.shown === p.launchCard) return;
+      if (!late && await launchAccount(devices)) return;
     }
     const view = p.account.state;
     p.waitingPc = p.waitingPc && devices.length === 0 && view?.kind === "signed-in" && (view.pcs ?? []).some((row) => !row.paired);
     if (window.location.pathname === "/" && !window.location.hash && (devices.length > 0 || view?.kind === "signed-in")) {
       window.history.replaceState(window.history.state, "", PC_LIST_URL);
     }
-    p.show({ ...(devices.length ? { kind: "list", devices } : { kind: "empty", ...(p.waitingPc ? { waitPc: true as const, ...(p.waitingPcName === null ? {} : { offPc: p.waitingPcName }) } : {}) }), account: p.account.state, ...(p.noneOnline ? { noneOnline: true as const } : {}) });
+    p.show({ ...(devices.length ? { kind: "list", devices } : { kind: "empty", ...(p.waitingPc ? { waitPc: true as const, ...(p.waitingPcName === null ? {} : { offPc: p.waitingPcName }) } : {}) }), account: p.accountDrawn(), ...(p.noneOnline ? { noneOnline: true as const } : {}) });
     const targets = [...devices, ...p.accountProbeTargets()];
     if (targets.length > 0) {
       if (!p.checked) {

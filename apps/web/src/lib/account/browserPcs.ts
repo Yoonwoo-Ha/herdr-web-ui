@@ -9,7 +9,7 @@ import { thisDeviceLabel } from "../phone.ts";
 import { usePageVisible } from "../visibility.ts";
 import { OtherPcs, otherPcServer, type OtherPcCandidate, type OtherPcsDeps } from "../relay/otherPcs.ts";
 import { notifySavedDeviceWrite, type RelayDevice, type ShellDeviceStore } from "../relay/device.ts";
-import { offerOf } from "../relay/shellState.ts";
+import { accountKeyFailure, offerOf } from "../relay/shellState.ts";
 import { pagePcDeps } from "../relay/pagePcDeps.ts";
 import { askRefusingPcVersion } from "../relay/pcVersion.ts";
 import { pcOpenability } from "../relay/pcOpenability.ts";
@@ -224,12 +224,12 @@ export function browserPcOpen(store: AccountStore = indexedAccountStore, open?: 
         accountOpensAll: true,
         label: thisDeviceLabel(),
         signal,
-        onFatal: fatal,
+        onFatal: (error) => { fatal(accountKeyFailure(error, true)); },
       });
     } catch (error) {
       if (!signal.aborted && pc.saved !== undefined && pairingTakesOver(error)) return openSaved();
       await askRefusingPcVersion(error, offer, connect, signal);
-      throw error;
+      throw accountKeyFailure(error, false);
     }
   };
 }

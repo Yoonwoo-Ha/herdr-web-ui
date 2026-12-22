@@ -19,6 +19,7 @@ import { useIntervalRead } from "../lib/useIntervalRead.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { inRelayShell, type RelayState } from "../lib/useRelay.ts";
+import type { PairedDevice } from "../../../../packages/protocol/access.ts";
 import type { PortalStatus, RemoteAccess } from "../../../../packages/protocol/protocol.ts";
 import { CommandToCopy } from "./CommandToCopy.tsx";
 import { RelayTab, type RelayAccount } from "./ConnectPhoneRelayTab.tsx";
@@ -518,6 +519,15 @@ function AddressPcForm({ id, initial, onConnectMachine }: { id: string; initial:
       {failure !== null && <p className="settings-hint" role="alert">{failure}</p>}
     </form>
   );
+}
+
+/**
+ * Whether a PC lets the device that asks through the relay start a pairing code: one in an account takes it only from a
+ * device paired there and linked to that account (`own`, its row there), never from one that account's list let in, as a
+ * phone that signed in is (device-requests.ts). A row not known yet counts as yes, and the PC then answers.
+ */
+export function startsCodes(own: Pick<PairedDevice, "through_account" | "account"> | undefined, pcAccount: string | null): boolean {
+  return own === undefined || (own.through_account !== true && (pcAccount === null || own.account === pcAccount));
 }
 
 /** What pairing a device without signing in can offer on this page; `any` is false when it offers nothing. */
