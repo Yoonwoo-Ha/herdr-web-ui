@@ -518,7 +518,8 @@ it, and the identity reset is refused.
    `1008` and `replaced by a newer control socket`. Consecutive replacements within a minute
    of each sync use their own increasing delay on that relay. A network loss, a different
    close or a connection that lasted a minute clears the streak. From the second consecutive
-   replacement, the PC waits for a pong before opening a warm socket. Clients arriving
+   replacement, the PC waits for a pong before opening a warm socket, and until it dials again its relay status says that
+   another Ovis uses this PC's relay identity. Clients arriving
    earlier get a data socket on demand. A wall-clock vs
    monotonic-clock wake detector ([`packages/mux/relay-wake.ts`](../packages/mux/relay-wake.ts)) watches for OS
    sleep/wake jumps. On wake the PC gives an open, proven control socket 3 seconds to answer a
@@ -988,6 +989,8 @@ What the app on the phone shows when a connection doesn't come up, for the commo
 | … has a new identity | the PC's key isn't the one the phone paired with, or the saved key isn't the one the PC's `server_id` is worked out from |
 | This link is not …'s | the link's key isn't the one its `server_id` is worked out from: refused before any connection every time it's opened, Forget or not, with only **Back**; nothing is saved or removed |
 | This phone forgot … | **Forget this PC** on the new-identity screen removed the saved key; it pairs with nothing, so pairing again needs a new QR code from the PC itself. Forget never makes a forged link pairable: opened again, it is refused again |
+| … is not ready to connect | the words say which: the PC's account service did not answer it (`account_unreachable`); the PC has to be added to the account again (`account_readd_required`); or every connection the PC takes at once is open, 8 at the relay (`1013`, `too many clients for this server`) or 8 signed-in sessions on the PC (`resource_exhausted`), and one has to close (when an Ovis relay is the full one, the page asks the other Ovis relay too, and says that the PC is off if it is not there). For the first two a PC's own page does not end here: it keeps waiting and trying, with the reason under **Waiting for …** |
+| Your Ovis account did not answer | this device asked the account service itself and got no answer within 8 seconds |
 | … is not in your account yet | the PC refused the account's sign-in, and its version (0.5.9 or later) takes one: so it is in no account. The phone app offers its scanner |
 | … did not accept your account | the PC refused the account's sign-in and told no version, so whether it is too old or in no account isn't known; the words say so |
 | Update needed | the PC speaks another relay protocol or mux version, or is too old for the account's sign-in. The words name the PC when it runs the older Ovis, and neither side when the versions don't tell |

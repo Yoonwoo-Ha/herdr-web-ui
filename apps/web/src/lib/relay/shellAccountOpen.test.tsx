@@ -519,7 +519,7 @@ it("Try again after a retry's account read did not answer reads the account agai
   await run.settled(() => run.current().state.kind === "connecting" && !waitingForTheRead(run));
   jest.advanceTimersByTime(ACCOUNT_READ_WAIT_MS);
   await run.settled(() => run.current().state.kind === "failed");
-  expect(run.current().state).toMatchObject({ kind: "failed", failure: "account-unreachable" });
+  expect(run.current().state).toMatchObject({ kind: "failed", failure: "account-silent" });
   // meanwhile this device signed in again: Try again reads the account and signs in with that sign-in's key
   const held = await run.accountStore.get("signin_key");
   if (held === undefined) throw new TypeError("Missing the sign-in's key");
@@ -881,11 +881,11 @@ const refused = (code: string, hold?: HoldState) =>
   Object.assign(new MuxProtocolError("protocol_error", "PC refused"), { code, ...(hold === undefined ? {} : { hold }) });
 
 it.each([
-  ["account_unreachable", undefined],
-  ["account_readd_required", undefined],
-  ["internal_error", undefined],
-  ["held", { reason: "frozen", block: "b".repeat(64) }],
-] as const)("legacy account refusal: %s waits and retries with the same key", async (code, hold) => {
+  ["account_unreachable", undefined, "The Ovis account service did not answer Desk. This page keeps trying."],
+  ["account_readd_required", undefined, "Add Desk to your account again: on Desk, open Settings → Account."],
+  ["internal_error", undefined, null],
+  ["held", { reason: "frozen", block: "b".repeat(64) }, null],
+] as const)("account refusal: %s waits, says why where the PC said it, and retries with the same key", async (code, hold, why) => {
   let attempts = 0;
   const run = await accountPc({ open: async (offer) => {
     if (++attempts === 1) throw refused(code, hold);
@@ -899,10 +899,15 @@ it.each([
   expect(run.current().state).toMatchObject({ kind: "connecting", waiting: true });
   const screen = renderToStaticMarkup(createElement(SettingsProvider, null, createElement(RelayShell, run.current())));
   expect(screen).toContain("Waiting for Desk…");
-  expect(screen).not.toMatch(/Not me|Approve|was removed|Add Desk to your account again/);
+  expect(screen).not.toMatch(/Not me|Approve|was removed/);
+  if (why === null) expect(screen).not.toMatch(/account service|to your account again/);
+  else expect(screen).toContain(why);
   jest.advanceTimersByTime(999);
   expect(attempts).toBe(1);
   jest.advanceTimersByTime(1);
+  // the reason stays on screen while the page tries again: it does not blink out with every try
+  const trying = renderToStaticMarkup(createElement(SettingsProvider, null, createElement(RelayShell, run.current())));
+  if (why !== null) expect([run.current().state.kind, trying.includes(why)]).toEqual(["connecting", true]);
   await run.appOpened;
   expect({ attempts, navigations: run.navigations, key: await run.accountStore.get("signin_key") }).toEqual({ attempts: 2, navigations: [], key });
 });
@@ -1245,7 +1250,7 @@ it("says the account did not answer when the record of PCs this account opened c
   const get = run.accountStore.get.bind(run.accountStore);
   run.accountStore.get = async (name) => { if (name === "admitted_pcs") throw new DOMException("The store is gone", "UnknownError"); return get(name); };
   await run.openPage();
-  expect(run.current().state).toMatchObject({ kind: "failed", failure: "account-unreachable", server_id: run.serverId });
+  expect(run.current().state).toMatchObject({ kind: "failed", failure: "account-silent", server_id: run.serverId });
   expect({ attempts, apps: run.apps(), navigations: run.navigations }).toEqual({ attempts: [true], apps: 0, navigations: [] });
 });
 
@@ -1491,7 +1496,7 @@ describe("a PC's page that failed for want of a network", () => {
     jest.advanceTimersByTime(ACCOUNT_READ_WAIT_MS);
     await run.settled(() => shows(run) === "failed");
     await Promise.resolve();
-    expect(run.current().state).toMatchObject({ kind: "failed", failure: "account-unreachable" });
+    expect(run.current().state).toMatchObject({ kind: "failed", failure: "account-silent" });
     // a return after the attempt began still gets its one try
     window.dispatchEvent(new Event("online"));
     expect(shows(run)).toBe("connecting");

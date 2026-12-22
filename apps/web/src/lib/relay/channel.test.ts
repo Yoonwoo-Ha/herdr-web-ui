@@ -290,17 +290,19 @@ it("calls a relay that never assigns the connection unreachable, after ASSIGNMEN
 });
 
 it("calls a relay that turned this device away before assigning it (TRY_AGAIN, POLICY) a refusal, and a socket that failed saying nothing unreachable", async () => {
-  const failure = async (code: number) => {
+  const failure = async (code: number, reason = "") => {
     const socket = new SilentSocket();
     const created = Promise.withResolvers<void>();
     const offer = { v: 1 as const, server_id: "12".repeat(16), server_public_key: exportPublicKey(generateKeyPair().publicKey), relay: "wss://relay.example" };
     const outcome = settled(openRelayChannel(offer, { store: new MemoryDeviceStore(), socket: () => { created.resolve(); return socket; } }));
     await created.promise;
-    socket.onclose?.(new CloseEvent("close", { code, reason: "too many clients for this server" }));
+    socket.onclose?.(new CloseEvent("close", { code, reason }));
     await flush();
     return failureOf(outcome.get()?.error, { code: false, paired: true });
   };
   expect([await failure(1013), await failure(1008), await failure(1006), await failure(1011)]).toEqual(["relay-refused", "relay-refused", "relay-unreachable", "relay-unreachable"]);
+  // all the PC's places at the relay are taken: waiting ends nothing, closing a window does. Its queue of sign-ins empties by itself.
+  expect([await failure(1013, RELAY_CLIENTS_FULL), await failure(1013, RELAY_PENDING_FULL), await failure(1008, RELAY_CLIENTS_FULL)]).toEqual(["pc-full", "relay-refused", "relay-refused"]);
 });
 
 it("tells a probe's PC that never came from a relay that turned this device away before assigning it and from a carrier that failed saying nothing", async () => {
@@ -490,6 +492,7 @@ it("names the relay's refusal of a new device (4403), on a code and on compared 
   expect(evicted).toBeInstanceOf(RelayRefusedError);
   expect(failureOf(evicted, { code: false, paired: true })).toBe("relay-refused");
   expect(isFatalRelayError(evicted)).toBe(false);
+  expect(failureOf(await run(1013, RELAY_CLIENTS_FULL), { code: false, paired: true })).toBe("pc-full");
   // The relay's own wait for the PC ending (1013 too) is not a refusal: the PC did not answer, as when the app's wait ends.
   const unanswered = await run(1013, "the server did not answer in time");
   expect(unanswered).toBeInstanceOf(MuxProtocolError);

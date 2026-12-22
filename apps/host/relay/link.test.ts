@@ -6,7 +6,7 @@ import { bounded, deferred, relayFixture, relayPhone, TestClock } from "./test-h
 import { serverChallenge } from "../../../packages/crypto/relay-server-proof.ts";
 import { importPublicKey } from "../../../packages/mux/relay-e2ee.ts";
 import type { Transport } from "../../../packages/mux/relay-e2ee.ts";
-import { RELAY_PASS_CLOSE, signRelayPass, SERVER_PROOF_CLOSE, SERVER_PROOF_REQUIRED } from "../../../packages/protocol/relay-pass.ts";
+import { RELAY_IDENTITY_SHARED, RELAY_PASS_CLOSE, signRelayPass, SERVER_PROOF_CLOSE, SERVER_PROOF_REQUIRED } from "../../../packages/protocol/relay-pass.ts";
 
 const fixtures: ReturnType<typeof relayFixture>[] = [];
 const stops: (() => Promise<unknown>)[] = [];
@@ -110,9 +110,10 @@ function controlRetries() {
   const controls: WebSocket[] = [];
   const warm: WebSocket[] = [];
   const data: string[] = [];
+  const said: (string | null)[] = [];
   const link = new RelayLink({
     relay: "wss://relay.example", identity, services: fixture.app.context.services, port: fixture.app.port,
-    clock, random: () => 0.5, onState: () => {},
+    clock, random: () => 0.5, onState: (phase, error, code) => { if (phase === "error") said.push(code === "relay_unreachable" ? error : `${code}`); },
     connect: (url) => {
       const query = new URL(url).searchParams;
       const socket = { send() {}, close() { socket.onclose?.(new CloseEvent("close", { code: 1000 })); } } as unknown as WebSocket;
@@ -133,7 +134,7 @@ function controlRetries() {
     return socket;
   };
   link.start();
-  return { clock, controls, warm, data, receive, sync, link, identity };
+  return { clock, controls, warm, data, said, receive, sync, link, identity };
 }
 
 const replacement = { code: 1008, reason: "replaced by a newer control socket" };
@@ -175,6 +176,15 @@ it("backs off when the same PC repeatedly takes over, and restores fast retries 
   expect(warm).toHaveLength(4);
   await link.stop();
   expect(clock.tasks.size).toBe(0);
+});
+
+// one takeover is what a restart of this PC's own Ovis looks like; a second in a row is another Ovis holding its identity
+it("says that another Ovis has this PC's relay identity from the second takeover in a row, and no longer once the streak ends", () => {
+  const { clock, said, sync } = controlRetries();
+  const lose = (event: CloseEventInit) => { sync().onclose?.(new CloseEvent("close", event)); clock.advance(5_000); };
+  for (const event of [replacement, replacement, replacement, { code: 1006 }, replacement]) lose(event);
+  const lost = "Relay connection lost; reconnecting.";
+  expect(said).toEqual([lost, RELAY_IDENTITY_SHARED, RELAY_IDENTITY_SHARED, lost, lost]);
 });
 
 it("network loss, a different policy refusal and a restart all break a takeover streak", () => {

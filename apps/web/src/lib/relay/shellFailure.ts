@@ -6,7 +6,7 @@ import { keepFinding } from "./keptPcFacts.ts";
 import { ServerIdentityChangedError } from "./device.ts";
 import { holdWaitMs } from "./joinHold.ts";
 import { markPcRemoved } from "./removedPcs.ts";
-import { failureOf, forgetsDevice, keyMismatch, offerChangedOf, offerOf, type Attempt } from "./shellState.ts";
+import { failureOf, forgetsDevice, keyMismatch, notReadyReasonOf, offerChangedOf, offerOf, type Attempt } from "./shellState.ts";
 import { ADMISSION_WAIT_MS } from "./accountController.ts";
 import { askRefusingPcVersion } from "./pcVersion.ts";
 import { issueLaunch } from "./shellRoute.ts";
@@ -35,7 +35,7 @@ export function createShellFailure(p: ShellPorts) {
     const read = await readAccountWithin();
     if (p.last !== attempt) return;
     const again = read ? accountWayNow(serverId) : null;
-    if (again === null) { p.show({ kind: "failed", failure: read ? "not-added-yet" : "account-unreachable", name, detail: null, server_id: serverId }, attempt); return; }
+    if (again === null) { p.show({ kind: "failed", failure: read ? "not-added-yet" : "account-silent", name, detail: null, server_id: serverId }, attempt); return; }
     await p.connect({ ...again, unseenTries: tries });
   };
   /**
@@ -58,7 +58,7 @@ export function createShellFailure(p: ShellPorts) {
       p.last = null; p.opening = null;
       p.noWayIn();
     } else {
-      p.show({ kind: "failed", failure: read ? "not-added-yet" : "account-unreachable", name, detail: null, server_id: serverId }, attempt);
+      p.show({ kind: "failed", failure: read ? "not-added-yet" : "account-silent", name, detail: null, server_id: serverId }, attempt);
     }
   };
   /** The PC does not take the account's sign-in at all: why, once its version is known (askRefusingPcVersion). */
@@ -114,7 +114,7 @@ export function createShellFailure(p: ShellPorts) {
       try {
         seen = (await p.decisions.get("admitted_pcs"))?.[attempt.accountOpen.account]?.includes(p.endpointOf(attempt.offer)) === true;
       } catch {
-        if (p.last === attempt) p.show({ kind: "failed", failure: "account-unreachable", name: attempt.offer.name ?? null, detail: null, server_id: attempt.offer.server_id }, attempt);
+        if (p.last === attempt) p.show({ kind: "failed", failure: "account-silent", name: attempt.offer.name ?? null, detail: null, server_id: attempt.offer.server_id }, attempt);
         return;
       }
     }
@@ -135,11 +135,12 @@ export function createShellFailure(p: ShellPorts) {
           }, attempt);
           return;
         case "wait": {
-          p.show({ kind: "connecting", name: attempt.offer.name ?? null, waiting: true, ...(step.hold === undefined ? {} : { hold: step.hold }) }, attempt);
+          const notReady = notReadyReasonOf(error);
+          p.show({ kind: "connecting", name: attempt.offer.name ?? null, waiting: true, ...(step.hold === undefined ? {} : { hold: step.hold }), ...(notReady ? { notReady } : {}) }, attempt);
           const remainingMs = holdWaitMs(step.hold, Date.now()) ?? 0;
           const retryMs = attempt.holdRetryMs ?? HOLD_RETRY_MIN_MS;
           p.holdTimer = setTimeout(() => {
-            if (p.last === attempt) void p.connect({ ...attempt, holdRetryMs: Math.min(HOLD_RETRY_MAX_MS, retryMs * 2) });
+            if (p.last === attempt) void p.connect({ ...attempt, notReady, holdRetryMs: Math.min(HOLD_RETRY_MAX_MS, retryMs * 2) });
           }, remainingMs > 0 ? Math.min(remainingMs, retryMs) : retryMs);
           return;
         }

@@ -9,6 +9,7 @@ import { useT } from "../lib/i18n.ts";
 import { callNative, hasNativePlugin } from "../lib/nativeApp.ts";
 import { failureText, announcePairingCode, PAIRING_CODE_EVENT, QR_CODE_ENDED_CHANNEL, tellOtherWindowsQrCodeEnded, type AnnouncedCode, type RelayState } from "../lib/useRelay.ts";
 import type { DirectFirewall, RelayStatus } from "../../../../packages/protocol/protocol.ts";
+import { RELAY_IDENTITY_SHARED } from "../../../../packages/protocol/relay-pass.ts";
 import { decodeOffer } from "../../../../packages/mux/relay-offer.ts";
 import { QrReveal, ShareLink } from "./PhonePanel.tsx";
 import { KeyId } from "./KeyId.tsx";
@@ -19,6 +20,7 @@ import { SettingsRow, Toggle } from "./SettingsControls.tsx";
 export function statusText(t: ReturnType<typeof useT>, status: RelayStatus): string {
   if (status.blocked === "serve_only") return t("Blocked: OVIS_TAILSCALE_SERVE_ONLY says tailscale serve is the only way in. Unset it on this PC and restart the app.");
   if (status.blocked === "identity_unreadable") return t("Blocked: this PC's relay identity cannot be read. Reset it under More settings in PCs & devices to use the relay again.");
+  if (status.phase === "error" && status.error === RELAY_IDENTITY_SHARED) return t("Another Ovis uses this PC's relay identity, so the two keep disconnecting each other. On the copy, reset it under More settings in PCs & devices.");
   const pass = status.pass;
   if (pass?.refused && status.phase === "error" && pass.state !== "ok") return pass.state === "not_listed"
     ? t("Add this PC to your Ovis account to use the Ovis relay, or connect over the same Wi-Fi or Tailscale.")

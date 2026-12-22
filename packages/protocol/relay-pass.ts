@@ -47,6 +47,11 @@ export const RELAY_CLIENTS_FULL = "too many clients for this server";
 export const RELAY_PENDING_FULL = "too many clients waiting for this server";
 /** A proven PC took over its own control connection. Other 1008 closes do not imply a takeover. */
 export const RELAY_CONTROL_REPLACED = "replaced by a newer control socket";
+/**
+ * RelayStatus.error while another Ovis keeps taking this PC's place at the relay with the same identity (a copied state
+ * folder or disk). Its error_code stays relay_unreachable; the page says it in the person's language (RelayPanel statusText).
+ */
+export const RELAY_IDENTITY_SHARED = "Another Ovis uses this PC's relay identity, so the two keep disconnecting each other. Reset the relay identity on the copy.";
 
 const PREFIX = "ovp1.";
 const SIGNING_PREFIX = "ovis-relay-pass/1.";

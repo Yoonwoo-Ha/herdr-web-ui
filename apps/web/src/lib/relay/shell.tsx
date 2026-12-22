@@ -481,7 +481,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     if (shown?.kind === "app-outdated") { void reload(); return; }
     if (last === null || !(shown?.kind === "failed" || shown?.kind === "outdated" || shown?.kind === "offer-changed")) return;
     updates.cancel(); transport?.close(); transport = null; clearPcRefusal(last.offer.server_id);
-    if (shown.kind === "failed" && (shown.failure === "not-added-yet" || shown.failure === "account-unreachable") && last.accountOpen !== undefined) { void accountOpenAgain(last, 0); return; }
+    if (shown.kind === "failed" && (shown.failure === "not-added-yet" || shown.failure === "account-silent") && last.accountOpen !== undefined) { void accountOpenAgain(last, 0); return; }
     void connect({ ...last });
   };
   const cancel = (): void => {

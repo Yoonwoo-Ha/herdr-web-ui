@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { translate } from "../lib/i18n.ts";
-import { relayFailureText } from "./relayFailureText.ts";
+import { reachFailure, relayFailureText } from "./relayFailureText.ts";
 
 describe.each(["en", "ko", "ja", "zh"] as const)("a PC that could not be opened (%s)", (language) => {
   const t = (key: string, vars?: Record<string, string | number>) => translate(language, key, vars);
@@ -61,6 +61,22 @@ describe.each(["en", "ko", "ja", "zh"] as const)("a PC whose Ovis and this app d
   it("tells no one to update a PC that is in no account, or whose reason is not known", () => {
     const words = { en: /update|newer|older/i, ko: /업데이트|버전/, ja: /更新|バージョン/, zh: /更新|版本/ }[language];
     for (const failure of ["not-in-account", "account-refused"] as const) expect(Object.values(said(failure)).join(" ")).not.toMatch(words);
+  });
+});
+
+// each says what is wrong and what the person can do: the title alone ("not ready to connect") said neither
+describe.each(["en", "ko", "ja", "zh"] as const)("a PC that is reached and takes no connection now (%s)", (language) => {
+  const t = (key: string, vars?: Record<string, string | number>) => translate(language, key, vars);
+  it.each([
+    ["account-unreachable", "{name} is not ready to connect", "The Ovis account service did not answer {name}. Try again in a moment."],
+    ["account-readd", "{name} is not ready to connect", "Add {name} to your account again: on {name}, open Settings → Account."],
+    ["account-silent", "Your Ovis account did not answer", "Check this device's connection, then try again."],
+    ["pc-full", "{name} is not ready to connect", "{name} has too many open connections. Close Ovis in a window or on a device you do not use, then try again."],
+  ] as const)("%s", (failure, title, copy) => {
+    expect(relayFailureText(t, failure, "pc-a")).toEqual({ title: t(title, { name: "pc-a" }), copy: t(copy, { name: "pc-a" }), detail: null, retry: true });
+    expect(reachFailure(failure)).toBe(false);
+    if (language === "en") expect(t(copy, { name: "pc-a" })).toBe(copy.replaceAll("{name}", "pc-a"));
+    else for (const text of [title, copy]) expect([text, t(text, { name: "pc-a" })]).not.toEqual([text, translate("en", text, { name: "pc-a" })]);
   });
 });
 

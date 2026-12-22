@@ -9,7 +9,7 @@ import { appBuild } from "../services/updates/app-revision.ts";
 import { MIN_SUPPORTED_CLIENT_VERSION } from "./client-floor.ts";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { answerServerChallenge } from "../../../packages/crypto/relay-server-proof.ts";
-import { RELAY_CONTROL_REPLACED, RELAY_PASS_CLOSE, RELAY_PASS_HEADER, parseRelayPass, relayPassAdmitsNewSessions, PERMANENT_SERVER_PROOF_REFUSALS, SERVER_PROOF_CLOSE } from "../../../packages/protocol/relay-pass.ts";
+import { RELAY_CONTROL_REPLACED, RELAY_IDENTITY_SHARED, RELAY_PASS_CLOSE, RELAY_PASS_HEADER, parseRelayPass, relayPassAdmitsNewSessions, PERMANENT_SERVER_PROOF_REFUSALS, SERVER_PROOF_CLOSE } from "../../../packages/protocol/relay-pass.ts";
 import { SignedInSessions } from "./admissions.ts";
 import type { ResumeTable } from "./resume.ts";
 import type { RelayErrorCode, RelayTraffic } from "../../../packages/protocol/protocol.ts";
@@ -390,7 +390,8 @@ export class RelayLink {
 
   private retry(replaced = false): void {
     if (this.stopped) return;
-    this.options.onState("error", "Relay connection lost; reconnecting.", "relay_unreachable");
+    // one takeover is what a restart of this PC's own Ovis looks like; a second in a row is another holder of its identity
+    this.options.onState("error", replaced && this.replacements > 0 ? RELAY_IDENTITY_SHARED : "Relay connection lost; reconnecting.", "relay_unreachable");
     if (this.stopped) return; // whoever hears it may stop this link
     this.replacements = replaced ? Math.min(this.replacements + 1, 30) : 0;
     const step = this.replacements || Math.min(++this.attempts, 30);

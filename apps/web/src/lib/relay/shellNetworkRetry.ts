@@ -11,7 +11,7 @@ export interface NetworkRetryPorts {
 
 /** The failures a device with no network lands on: the relay, or the account service, was not reached from here. */
 export function failedByNetwork(state: RelayShellState | null): boolean {
-  return state?.kind === "failed" && !state.pairing && (state.failure === "relay-unreachable" || state.failure === "account-unreachable");
+  return state?.kind === "failed" && !state.pairing && (state.failure === "relay-unreachable" || state.failure === "account-silent");
 }
 
 /**

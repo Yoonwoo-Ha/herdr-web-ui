@@ -72,7 +72,8 @@ export function createShellConnect(p: ShellPorts) {
     p.ownOffline = null;
     const controller = new AbortController();
     p.opening = controller;
-    p.show({ kind: "connecting", name: attempt.offer.name ?? null, ...(attempt.paired && attempt.fresh !== true ? {} : { pairing: true as const }) }, attempt);
+    p.show({ kind: "connecting", name: attempt.offer.name ?? null, ...(attempt.paired && attempt.fresh !== true ? {} : { pairing: true as const }), ...(attempt.notReady ? { notReady: attempt.notReady } : {}) }, attempt);
+    attempt.notReady = undefined;
     let opened: RelayTransport;
     try {
       // a saved pairing signs in with the row its record names: that row is the one this attempt may forget or promote

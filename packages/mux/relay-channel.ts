@@ -76,10 +76,15 @@ const RELAY_REFUSALS: ReadonlySet<number> = new Set([1008, 1013]);
 const roomFull = (event: { readonly code: number; readonly reason: string }): boolean =>
   event.code === 1013 && (event.reason === RELAY_PENDING_FULL || event.reason === RELAY_CLIENTS_FULL);
 
-/** The relay reached and turned this device away before assigning it (busy, or a policy): nothing is known of the PC. */
+/**
+ * The relay reached and turned this device away before assigning it (busy, or a policy): nothing is known of the PC, but
+ * for `pcFull`, when every connection the PC may have at the relay is open: one of them has to close.
+ */
 export class RelayRefusedError extends RelayUnreachableError {
-  constructor(closeCode: number) {
+  readonly pcFull: boolean;
+  constructor(closeCode: number, reason = "") {
     super(closeCode);
+    this.pcFull = closeCode === 1013 && reason === RELAY_CLIENTS_FULL;
     this.message = `The relay turned this device away (${closeCode})`;
     this.name = "RelayRefusedError";
   }
@@ -686,13 +691,13 @@ export async function openRelayChannel(offer: RelayOffer, options: RelayChannelO
       // a 1013 close after assigned, before the PC has ever answered, for a full room (pending eviction or MAX_CLIENTS on
       // the PC's first frame) is still the relay turning this device away: said before transport.onclose so the secure
       // channel does not report a plain lost socket and suppress fallback.
-      if (roomFull(event) && direct === undefined && phase !== "assigned" && !heardPc) stop(new RelayRefusedError(event.code));
+      if (roomFull(event) && direct === undefined && phase !== "assigned" && !heardPc) stop(new RelayRefusedError(event.code, event.reason));
       // The relay can end its wait before our timer fires. Its explicit absence is still the answer, not an AUTH error.
       if (event.code === 1013 && relayReportedAbsent && !heardPc) stop(new RelayPcOfflineError());
       if (phase === "assigned" && direct === undefined && RELAY_REFUSALS.has(event.code)) options.onRelayHeard?.(undefined);
       transport.onclose?.(event.code, event.reason);
       stop(phase !== "assigned" ? new MuxProtocolError("internal_error", "Relay socket closed")
-        : direct === undefined && RELAY_REFUSALS.has(event.code) ? new RelayRefusedError(event.code) : new RelayUnreachableError(event.code), 4000, firstSocket);
+        : direct === undefined && RELAY_REFUSALS.has(event.code) ? new RelayRefusedError(event.code, event.reason) : new RelayUnreachableError(event.code), 4000, firstSocket);
     };
     socket.onerror = () => {
       if (firstStale()) return;
