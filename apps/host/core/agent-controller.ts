@@ -121,7 +121,9 @@ export class AgentController {
     const pathEnv = process.env["PATH"] ?? "";
     const agents = await Promise.all([...kinds].map(async (kind) => ({
       kind, label: AGENT_LABELS[kind] ?? kind,
-      ...(!remote && { installed: shellStarted.has(kind) || Bun.which(kind, { PATH: pathEnv }) !== null || await check(kind) }),
+      ...(!remote && { installed: shellStarted.has(kind) || Bun.which(kind, { PATH: pathEnv }) !== null || await check(kind)
+        // only herdr-core starts an agent by its file; herdr types the name
+        || (capabilities().launcher && (agentDriver(kind).launch.file?.installed() ?? null) !== null) }),
     })));
     return agents.sort((left, right) => left.label.localeCompare(right.label) || left.kind.localeCompare(right.kind));
   }

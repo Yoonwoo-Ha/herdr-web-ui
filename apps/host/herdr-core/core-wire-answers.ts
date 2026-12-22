@@ -671,7 +671,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       const program = params["program"];
       if (program !== undefined && (typeof program !== "string" || !isAbsolute(program) || /[\u0000-\u001f\u007f]/.test(program))) throw new AdapterError("invalid_params", "program must be an absolute path");
       // the agent's own file in place of its name, run with its args: one only an alias of the user's shell names, which
-      // the quoted name below would not expand to (agent-launch.ts)
+      // the quoted name below would not expand to (agent-launch.ts), or one not on the PATH (claude-program.ts)
       const agentProgram = params["agent_program"];
       if (agentProgram !== undefined && (typeof agentProgram !== "string" || !isAbsolute(agentProgram) || /[\u0000-\u001f\u007f]/.test(agentProgram))) throw new AdapterError("invalid_params", "agent_program must be an absolute path");
       const run = program ?? agentProgram ?? command;
@@ -700,7 +700,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
         if ([own[0], frontArgv[0]].some((program) => /(?:^|\/)-?fish$/u.test(program ?? "")) && args.some((arg) => arg.includes("\\"))) throw new AdapterError("invalid_params", "fish would read a backslash in an argument differently");
         // Command Code's program is the agent itself; the Codex launcher already carries its args.
         const agentArgs = program === undefined || kind === "cmd" ? args : [];
-        line = startLine(shell, run, agentArgs);
+        line = startLine(shell, program ?? command, agentArgs, program === undefined ? agentProgram : undefined);
         // and a plain shell in front now: a program it runs, or one it `exec`ed (same pid, `exec bash -c …` too), would take the line
         if (!ready.pid || front?.pid !== ready.pid || startShellOf(frontArgv, on) === null) throw new AdapterError("agent_pane_busy", `pane ${paneId} has no idle shell in front`);
         // on Windows the shell is in front whatever it runs before hc 0.1.21, and hc samples what is in front only twice a

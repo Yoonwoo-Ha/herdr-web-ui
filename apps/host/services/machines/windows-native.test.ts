@@ -29,6 +29,7 @@ import { stopRegisteredBridge } from "./bridge-proof.ts";
 import { registryUnsafe } from "./machine-setup.ts";
 import type { SshConnection } from "./ssh.ts";
 import { psQuote } from "../../platform/powershell.ts";
+import { startLine } from "../../herdr-core/core-wire-parts.ts";
 import { powershellNativeArgs, shellCommandLine } from "../../platform/shell-quote.ts";
 import { REMOTE_BUNDLE_VERSION } from "../../../../packages/protocol/machines.ts";
 import { isAgyProcessName } from "../../agents/agy/agy-store.ts";
@@ -862,6 +863,29 @@ it.skipIf(!onWindows)("gives Claude Code a settings file whose path an npm insta
     expect(runs[1]![1]).not.toBe(json);
   } finally { rmSync(root, { recursive: true, force: true }); }
 }, 30_000);
+
+it.skipIf(!onWindows)("starts the claude a PowerShell profile adds to the PATH, and the native file only where there is none", () => withTempDir("ovis-claude-file-", async (rawFolder) => {
+  const root = realpathSync(rawFolder);
+  const profileBin = join(root, "profile bin");
+  const file = join(root, "O'Neil", "claude.cmd");
+  for (const [path, says] of [[join(profileBin, "claude.cmd"), "name"], [file, "file"]] as const) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `@echo ${says} %*\r\n`);
+  }
+  const system = join(process.env["SystemRoot"] ?? "C:\\Windows", "System32");
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !["path", "psmodulepath"].includes(name.toLowerCase())));
+  const run = async (shell: "powershell" | "pwsh", profile: string) => {
+    const line = startLine(shell, "claude", ["--model", "a b"], file).trimEnd();
+    const child = Bun.spawn([Bun.which(shell)!, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Buffer.from(`${profile}\n${line}`, "utf16le").toString("base64")],
+      { cwd: root, stdout: "pipe", stderr: "pipe", env: { ...env, Path: system } });
+    const [stdout, stderr] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    return stdout.trim() || stderr;
+  };
+  for (const shell of ["powershell", ...(Bun.which("pwsh") ? ["pwsh"] as const : [])] as const) {
+    expect({ shell, ran: await run(shell, `$env:Path += ';' + ${psQuote(profileBin)}`) }).toEqual({ shell, ran: 'name --model "a b"' });
+    expect({ shell, ran: await run(shell, "") }).toEqual({ shell, ran: 'file --model "a b"' });
+  }
+}), 120_000);
 
 it.skipIf(!onWindows)("runs nothing an argument holds when herdr-core's PowerShell start reaches a .cmd agent, and passes what it lets through intact (#3084, #3092)", () => withTempDir("ovis-cmd-agent-", async (rawFolder) => {
   const root = realpathSync(rawFolder);

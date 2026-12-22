@@ -4,6 +4,7 @@
  * held prompts, and where each pane of the latest read of the core is (PanePlaces).
  */
 import { cmdQuote, plainPosixShell, powershellNativeArgs, shellCommandLine } from "../platform/shell-quote.ts";
+import { psQuote } from "../platform/powershell.ts";
 import { PAINT_END } from "./attach-session.ts";
 import { HcError, HcReplyError } from "../../../packages/hc/connection.ts";
 import { isRecord } from "../../../packages/hc/record.ts";
@@ -89,12 +90,23 @@ export function startShellOf(argv: readonly string[], platform: NodeJS.Platform)
  * PowerShell or cmd line goes alone, in PowerShell as a call (`& 'claude' …`), as a bare quoted
  * name is a string there, and in cmd with the name unquoted: a `.cmd` shim found on the PATH under
  * a quoted name reads the current folder as its own (`%~dp0`, live-verified), and the name is only
- * letters, digits and `-`. An argument the shell would not pass unchanged is refused.
+ * letters, digits and `-`. A file named by its path is quoted in cmd too, as a home folder may hold a space
+ * (`C:\Users\Jane Doe`). A command or argument the shell would not pass unchanged is refused.
+ *
+ * `file`: the agent's own file, run in place of `command`. A PowerShell looks for `command` itself first, as its
+ * profile can put one on the PATH that no look from outside finds, and runs the file where it has none.
  */
-export function startLine(shell: StartShell, command: string, args: readonly string[]): string {
-  if (shell === "posix") return `\u0015${shellCommandLine("posix", command, args)}\r`;
+export function startLine(shell: StartShell, command: string, args: readonly string[], file?: string): string {
+  if (shell === "posix") return `\u0015${shellCommandLine("posix", file ?? command, args)}\r`;
   try {
-    return `${shell === "cmd" ? [command, ...args.map(cmdQuote)].join(" ") : shellCommandLine("powershell", command, powershellNativeArgs(shell, args))}\r`;
+    if (shell === "cmd") {
+      const run = file ?? command;
+      return `${[/[\\/]/.test(run) ? cmdQuote(run) : run, ...args.map(cmdQuote)].join(" ")}\r`;
+    }
+    const given = powershellNativeArgs(shell, args);
+    if (file === undefined) return `${shellCommandLine("powershell", command, given)}\r`;
+    const name = psQuote(command);
+    return `${["&", `$(if (Get-Command ${name} -ErrorAction Ignore) { ${name} } else { ${psQuote(file)} })`, ...given.map(psQuote)].join(" ")}\r`;
   } catch (error) {
     throw new AdapterError("invalid_params", error instanceof Error ? error.message : String(error));
   }

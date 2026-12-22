@@ -1,4 +1,5 @@
 import { isAgentAtRest } from "../../../../packages/protocol/agent-status.ts";
+import { agentDriver } from "../../agents/agent-driver.ts";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
@@ -289,10 +290,12 @@ export async function coreDestination(stateDir: string, id: string, core: string
       const resume = session ? await beginPersonResume(kind, session, () => sessionSnapshot(socket)) : null;
       if (resume && "error" in resume) throw new HerdrError(resume.error.code, resume.error.message);
       try {
+        // the PATH asked is the destination core's, not that of the core this server is on
+        const native = await agentDriver(kind).launch.file?.toStart({ core: hc }) ?? null;
         for (const deadline = Date.now() + 10_000; ;) {
           const names = (await sessionSnapshot(socket)).agents.map((agent) => agent.name);
           try {
-            await inputController.startAgent(ovisWriter("agent"), { name: freeAgentName(kind, names), kind, paneId, args: plain, timeoutMs: 60_000 }, socket);
+            await inputController.startAgent(ovisWriter("agent"), { name: freeAgentName(kind, names), kind, paneId, args: plain, timeoutMs: 60_000, ...(native !== null && { agentProgram: native }) }, socket);
             return;
           } catch (error) {
             if (!(error instanceof HerdrError && error.code === "agent_pane_busy" && Date.now() < deadline)) {

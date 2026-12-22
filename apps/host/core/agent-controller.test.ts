@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { typingLeases } from "../terminal/typing-lease.ts";
 import * as herdr from "../herdr/client.ts";
+import * as claudeProgram from "../agents/claude/claude-program.ts";
 import * as launcher from "../panes/agent-launch.ts";
+import * as served from "../runtime/capabilities.ts";
 import { launchedAgents } from "../panes/launched-agents.ts";
 import { AgentController } from "./agent-controller.ts";
 import { SessionManager } from "./session-manager.ts";
@@ -172,4 +174,17 @@ it("parallelizes and deduplicates has(kind) calls in available()", async () => {
     which.mockRestore();
     manifests.mockRestore();
   }
+});
+
+it("counts a Claude Code only its native installer's file has as installed where the runtime starts it by that file", async () => {
+  const agents = new AgentController({}, new SessionManager(() => "one"));
+  using _manifests = spyOn(herdr, "agentManifests").mockResolvedValue({ manifests: [{ agent: "claude" }] } as unknown as Awaited<ReturnType<typeof herdr.agentManifests>>);
+  using _which = spyOn(Bun, "which").mockReturnValue(null);
+  using _file = spyOn(claudeProgram, "nativeClaude").mockReturnValue("/home/me/.local/bin/claude");
+  using runtime = spyOn(served, "capabilities");
+  const installed = async () => (await agents.available(async () => false)).find((entry) => entry.kind === "claude")?.installed;
+  runtime.mockReturnValue(served.HERDR_CORE);
+  expect(await installed()).toBe(true);
+  runtime.mockReturnValue(served.HERDR);
+  expect(await installed()).toBe(false);
 });

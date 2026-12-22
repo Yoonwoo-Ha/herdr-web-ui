@@ -9,6 +9,7 @@ import * as runtime from "../herdr-core/runtime.ts";
 import * as served from "../runtime/capabilities.ts";
 import * as shellAgent from "../agents/shell-agents.ts";
 import { dshEffortArgs } from "../agents/dsh/dsh-launch.ts";
+import { forgetClaudePath } from "../agents/claude/claude-program.ts";
 import { agentLaunch, readAgentAliases, useApprovalHub } from "./agent-launch.ts";
 import { ApprovalHub, type ApprovalAdapter } from "../approvals/hub.ts";
 import { cmdApprovals } from "../approvals/cmd.ts";
@@ -124,6 +125,45 @@ describe("agentLaunch", () => {
       await launch("claude", [], { platform: "linux", settingsDir: settingsDir() });
     } finally { connection.mockRestore(); local.mockRestore(); runtimeHere.mockRestore(); }
     expect(labelled).toEqual([]);
+  });
+
+  it("starts a Claude Code by its native install's file when herdr-core's PATH lacks `claude`, and by name when it has it", async () => {
+    const home = dirname(settingsDir());
+    mkdirSync(join(home, ".local", "bin"), { recursive: true });
+    writeFileSync(join(home, ".local", "bin", "claude.exe"), "", { mode: 0o755 });
+    const asked: unknown[] = [];
+    let code = 1;
+    const core = { call: async (method: string, params: unknown) => { asked.push([method, params]); return method === "machine.exec" ? { code, timed_out: false, stdout: "" } : {}; } };
+    const runtimeHere = spyOn(served, "capabilities").mockReturnValue(served.HERDR_CORE);
+    const local = spyOn(runtime, "hcMachine").mockReturnValue(null);
+    const connection = spyOn(runtime, "coreConnection").mockReturnValue(core as unknown as ReturnType<typeof runtime.coreConnection>);
+    const start = spyOn(herdr, "agentStart").mockImplementation(async (params) => { starts.push(params); return {}; });
+    try {
+      forgetClaudePath();
+      await agentLaunch(PANE, { kind: "claude", name: "c1" }, undefined, undefined, { platform: "win32", home });
+      expect(starts[0]!.agentProgram).toBe(join(home, ".local", "bin", "claude.exe"));
+      starts.length = 0;
+      code = 0;
+      forgetClaudePath();
+      await agentLaunch(PANE, { kind: "claude", name: "c2" }, undefined, undefined, { platform: "win32", home });
+      expect(starts[0]!.agentProgram).toBeUndefined();
+      // Linux and macOS start the name: only the pane's own shell knows every folder it looks in
+      starts.length = 0;
+      code = 1;
+      forgetClaudePath();
+      writeFileSync(join(home, ".local", "bin", "claude"), "", { mode: 0o755 });
+      asked.length = 0;
+      await agentLaunch(PANE, { kind: "claude", name: "c4" }, undefined, undefined, { platform: "linux", home });
+      expect(starts[0]!.agentProgram).toBeUndefined();
+      expect(asked.filter((call) => (call as unknown[])[0] === "machine.exec")).toEqual([]);
+      // another machine of the core: its PATH and home are not this PC's
+      starts.length = 0;
+      code = 1;
+      forgetClaudePath();
+      local.mockReturnValue({ name: "lab", id: "lab-id" });
+      await agentLaunch(PANE, { kind: "claude", name: "c3" }, undefined, undefined, { platform: "win32", home });
+      expect(starts[0]!.agentProgram).toBeUndefined();
+    } finally { forgetClaudePath(); start.mockRestore(); connection.mockRestore(); local.mockRestore(); runtimeHere.mockRestore(); }
   });
 
   it("hands --mod only to the cmd executable probed, not a workspace PATH override", async () => {

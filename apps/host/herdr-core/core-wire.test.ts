@@ -2602,6 +2602,20 @@ describe("herdr-core adapter, agents on Windows", () => {
     }
   });
 
+  it("quotes the agent's own file in cmd's line, as a home folder may hold a space", async () => {
+    const program = process.platform === "win32" ? "C:\\Users\\Jane Doe\\.local\\bin\\claude.exe" : "/home/Jane Doe/.local/bin/claude";
+    const { socket, typed } = await windows(["cmd.exe"], (line) => line ? [...idle, claude] : idle, "C:\\WINDOWS\\system32\\cmd.exe");
+    await agentStart({ name: "claude-1", kind: "claude", paneId: "t1", args: ["--model", "m"], agentProgram: program }, socket);
+    expect(typed()).toBe(`"${program}" "--model" "m"\r`);
+  });
+
+  it("starts a name PowerShell itself finds before the agent's own file, as its profile can add to the PATH", async () => {
+    const program = process.platform === "win32" ? "C:\\Users\\O'Neil\\.local\\bin\\claude.exe" : "/home/O'Neil/.local/bin/claude";
+    const { socket, typed } = await windows(HC_SHELL, (line) => line ? [...idle, claude] : idle);
+    await agentStart({ name: "claude-1", kind: "claude", paneId: "t1", args: ["--model", "m"], agentProgram: program }, socket);
+    expect(typed()).toBe(`& $(if (Get-Command 'claude' -ErrorAction Ignore) { 'claude' } else { '${program.replace("'", "''")}' }) '--model' 'm'\r`);
+  });
+
   it("holds what is typed behind the start line while it reads the table, and not while the start waits for its agent", async () => {
     const reading = Promise.withResolvers<void>();
     const read = Promise.withResolvers<void>();

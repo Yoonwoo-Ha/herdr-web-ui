@@ -19,6 +19,7 @@ import { cliProbe, codexProbe, type ModelProbe } from "./agent-model-probe.ts";
 import { codexModel, socketModel, type ModelHost } from "./agent-model.ts";
 import { pageReaders, streamReaders, type StreamReader } from "./agent-transcript.ts";
 import { parseClaudeSuggestion } from "./claude/claude-input.ts";
+import { claudeProgram, nativeClaude } from "./claude/claude-program.ts";
 import { agentStartArgs } from "./claude/claude-settings-file.ts";
 import { codexCommands, codexTakesAsData, sendCodexTextAsData } from "./codex/codex-send.ts";
 import { versionReader, type VersionReader } from "./common/agent-version.ts";
@@ -38,6 +39,7 @@ import { openCodeCommand, sendOpenCodeCommand, type OpenCodeCommandContext } fro
 type Launcher = { program: string; abandon(): void };
 interface ShellLaunch {
   readonly shell: true;
+  readonly file?: undefined;
   readonly windows: boolean;
   readonly process: (argv: readonly string[]) => boolean;
   readonly foreground?: (entry: PaneProcessInfoProcess) => boolean;
@@ -48,6 +50,11 @@ interface NativeLaunch {
   readonly shell?: false;
   readonly projectSettings?: true;
   readonly args?: typeof agentStartArgs;
+  /**
+   * The agent's own file, for one its installer may leave off the PATH: `installed` where it is on this PC, `toStart` what
+   * to start in place of the name, null to start the name. Only herdr-core starts an agent by its file; herdr types the name.
+   */
+  readonly file?: { installed(): string | null; toStart: typeof claudeProgram };
   readonly program?: (servers: CodexServers, paneId: string, args: string[] | undefined, version: string | null) => Launcher | undefined;
 }
 
@@ -108,7 +115,7 @@ const drivers = {
     approval: { ...claudeApprovals, selection: claudeHookSelection, generation: claudeGeneration },
     prompt: dialogs("claude", { suggestion: parseClaudeSuggestion }),
     stream: streamReaders.claude, resume: sessionResume("claude", "-r"),
-    model: (_pane, host) => host.claude(), typedModel: true, backslashContinuesLine: true, launch: { projectSettings: true, args: agentStartArgs },
+    model: (_pane, host) => host.claude(), typedModel: true, backslashContinuesLine: true, launch: { projectSettings: true, args: agentStartArgs, file: { installed: () => nativeClaude(), toStart: claudeProgram } },
     terminalModelReason: (canType) => canType
       ? "Ovis could not read Claude Code's models: pick one in its terminal with /model"
       : "Ovis types /model for Claude Code only on herdr-core: pick one in its terminal",

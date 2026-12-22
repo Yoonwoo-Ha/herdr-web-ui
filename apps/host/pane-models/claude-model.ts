@@ -14,6 +14,7 @@
  */
 import { claudeModelName, claudeModelRequest, initializeModels, type ClaudeModelInfo } from "../agents/claude/claude-models.ts";
 import type { ModelControl } from "../agents/common/model-control.ts";
+import { claudeProgram } from "../agents/claude/claude-program.ts";
 import { askCli, keptList, typedModelControl, type TypedChoice, type TypedModelSources } from "./typed-model.ts";
 
 /** The choices of Claude's list, each by the id the transcript reports, with its levels. */
@@ -28,7 +29,7 @@ export function claudeChoices(listed: readonly ClaudeModelInfo[]): Map<string, T
 }
 
 async function askClaude(): Promise<ClaudeModelInfo[] | null> {
-  const answer = await askCli([...claudeModelRequest.args], claudeModelRequest.input);
+  const answer = await askCli([await claudeProgram() ?? "claude", ...claudeModelRequest.args.slice(1)], claudeModelRequest.input);
   return answer === null ? null : initializeModels(answer);
 }
 
