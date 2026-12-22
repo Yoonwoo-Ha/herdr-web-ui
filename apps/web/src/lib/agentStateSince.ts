@@ -22,7 +22,7 @@
  * background work puts on a row at rest (`background_wait`, apps/host/panes/background-wait.ts). A hold
  * that began and ended wholly out of sight leaves a kept stamp of that rest standing.
  */
-import { continuedStatusSession, differentStatusOwner, statusTime } from "../../../../packages/protocol/agent-status.ts";
+import { continuedStatusSession, differentStatusOwner, ownsItsStatus, statusTime } from "../../../../packages/protocol/agent-status.ts";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import type { AgentStatus, HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { agentGroup, type AgentGroup } from "./agentRoster.ts";
@@ -41,7 +41,7 @@ export function stampState(group: AgentGroup): StampState | null {
 /** A core report dates only the state it describes, not a wait or another status inferred by Ovis. */
 export function reportedSince(pane: HerdrPane, group: AgentGroup): number | null {
   const raw = pane.core_status_time;
-  if (!raw || pane.background_wait || knownStatus(pane.agent_status) === "unknown" || (pane.agent && OWN_STATE_AGENTS.has(pane.agent))) return null;
+  if (!raw || pane.background_wait || knownStatus(pane.agent_status) === "unknown" || ownsItsStatus(pane.agent)) return null;
   const time = statusTime(raw.state, raw.status_ms);
   if (!time) return null;
   const state = stampState(group);
@@ -101,14 +101,6 @@ export interface PcSeen { lifetime: string | null; epoch: string | null; at: num
 export type LastLook = ReadonlyMap<string, PcSeen>;
 export interface SeenStamps { stamps: StateStamps; last: LastLook }
 
-/**
- * The agents whose state Ovis reads from their own session files in place of herdr's: the names the server's trackers
- * report under (apps/host/agents/omo/omo-status.ts for OmO, and apps/host/agents/gjc/gjc-status.ts and apps/host/agents/letta/letta-status.ts, built on it). herdr
- * goes on calling such a pane what it took it for, so its counter stands still while the agent works, waits and
- * rests.
- */
-const OWN_STATE_AGENTS: ReadonlySet<string> = new Set(["omo", "gjc", "letta"]);
-
 export function stateLooks(machines: readonly Machine[], status: (machineId: string, pane: SidebarAgent["pane"]) => AgentStatus | undefined): PcLook[] {
   return machines.map((machine): PcLook => {
     if (machine.state !== "connected" || machine.snapshot === null) return { id: machine.id, lifetime: null, epoch: null, rows: null };
@@ -129,7 +121,7 @@ export function stateLooks(machines: readonly Machine[], status: (machineId: str
           finish: pane.finish_id,
           done: knownStatus(pane.agent_status) === "done",
           wait: pane.background_wait === true,
-          own: OWN_STATE_AGENTS.has(pane.agent ?? "") || (badge !== undefined && badge === shown),
+          own: ownsItsStatus(pane.agent) || (badge !== undefined && badge === shown),
         };
       }),
     };

@@ -33,7 +33,7 @@ import type { collectorHerdr, EventFrame, HerdrError, Subscription } from "../he
  *   may differ from the last event for reasons that are no change (herdr reads a finish
  *   nobody saw as `done` here and `idle` there), or be ahead of an event still on its way,
  *   and what was missed over an outage of unknown length (`events_lost`, a herdr that could
- *   not be reached) is corrected without alerts (`onResync`).
+ *   not be reached) is corrected without a replay (`onResync`): web push tells a question found then, and no finish.
  *   The snapshot that shows the pane set changed is such evidence too: the connection is
  *   closed on its account, and an event herdr had sent but this side had not read yet goes
  *   with it (traced: the snapshot already showed `unknown`, the event for it never came).

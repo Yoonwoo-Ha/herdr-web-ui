@@ -79,7 +79,8 @@ it("does not move a queued finish into a roster showing the terminal already blo
   handlers.onPaneMoved(pane.pane_id, moved.pane_id, "done");
 
   await h.status.push.settled();
-  expect(device.received).toHaveLength(0);
+  // the question nobody had heard of is told, and the finish before it is not
+  expect(device.received.map(({ payload }) => ({ id: payload.pane_id, body: payload.body }))).toEqual([{ id: moved.pane_id, body: bodies.blocked }]);
 });
 
 it("does not cancel a tracked agent's question when the move describes its provider", async () => {

@@ -66,6 +66,8 @@ export interface Runtime {
   move?: { herdr?: Machine["herdr"]; snapshot?: SessionSnapshot; snapshotServer?: string | undefined; ownOvisAt?: SshTarget | null } | undefined;
   finishes: FinishEpochLedger;
   failures: RemoteFailures;
+  /** the connection (`generation`) web push last had a roster of that no status frame raced */
+  alertsRead?: number;
   /** the older bridges left running on that PC (Machine.leftover_bridge names the first) */
   leftovers: LeftoverBridges<LeftoverBridge, SshConnection>;
   /** when, by `now`, that PC was last asked about them */

@@ -269,7 +269,7 @@ describe("push delivery", () => {
 
   it("measures the first change after a restart against the seeded baseline", async () => {
     const push = subscribed();
-    await push.onStatus("w1:p9", "blocked");
+    await push.onStatus("w1:p9", "done");
     expect(fake.received).toHaveLength(0);
     push.seed([pane("w1:p1", "working", "claude")]);
     await push.onStatus("w1:p1", "done");
@@ -1545,16 +1545,20 @@ describe("push resync after lost status events", () => {
     expect(fake.received.map((r) => r.payload.title)).toEqual(["new"]);
   });
 
-  it("takes a clean pane's snapshot status as its baseline and announces nothing", async () => {
+  // It announced nothing before: a person whose agent asked while events were lost was never told, and the agent waited
+  // for them until they looked. A finish says little by then, so it stays silent.
+  it("tells a question the snapshot shows, once, and takes a finish as the pane's baseline", async () => {
     const push = subscribed();
-    push.seed([pane("w1:p1", "working", "claude")]);
-    push.resync([pane("w1:p1", "blocked", "claude")], new Set());
+    push.seed([pane("w1:p1", "working", "claude"), pane("w1:p2", "working", "codex")]);
+    push.resync([pane("w1:p1", "blocked", "claude"), pane("w1:p2", "done", "codex")], new Set());
     await push.settled();
-    expect(fake.received).toHaveLength(0);
+    expect(fake.received.map((r) => r.payload)).toMatchObject([{ pane_id: "w1:p1", kind: "input" }]);
     await push.onStatus("w1:p1", "blocked");
-    expect(fake.received).toHaveLength(0);
+    push.resync([pane("w1:p1", "blocked", "claude"), pane("w1:p2", "done", "codex")], new Set());
+    await push.settled();
+    expect(fake.received).toHaveLength(1);
     await push.onStatus("w1:p1", "done");
-    expect(fake.received.map((r) => r.payload.body)).toHaveLength(1);
+    expect(fake.received.map((r) => r.payload.pane_id)).toEqual(["w1:p1", "w1:p1"]);
   });
 
   it("calls off an alert still waiting for a pane that is at rest by the snapshot", async () => {
@@ -1886,7 +1890,7 @@ describe("answer buttons on a question's alert (#2916)", () => {
       };
       const push = createPushService({ loopbackHttp: true, stateDir, timing: { short, long: short, longTurn: 0 },
         lookupPane: () => read({ title: "the old one" }, { title: "the new one" }), lookupPrompt: () => read(onScreen(former), onScreen(own)),
-        webhook: { prefs: () => ({ input: true, done: "always" }), wants: () => true, generation: () => 0, send: ({ title }) => { hooks.push(title); } } });
+        webhook: { prefs: () => ({ input: true, done: "always" }), wants: () => true, generation: () => 0, destination: () => "hook", send: ({ title }) => { hooks.push(title); } } });
       push.subscribe(fake.subscription);
       push.seed([pane("w1:p1", "working", "the old one")]);
       await push.onStatus("w1:p1", "blocked");

@@ -4113,6 +4113,8 @@ describe("web push", () => {
     expect(pushed!.payload.tag).toBe(`herdr-pane-${paneId}`);
     expect(pushed!.urgency).toBe("high");
     expect(pushed!.vapidValid).toBe(true);
+    // answered: a server that starts after this one would tell of a question that still waits
+    await herdrRpc("pane.report_agent", { pane_id: paneId, source: "manual", agent: "claude", state: "working" });
   }, 40_000);
 
   it("does not alert for a question answered while a connected page is in use, then alerts once it is not (#751)", async () => {

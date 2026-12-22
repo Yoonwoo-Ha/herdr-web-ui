@@ -563,6 +563,77 @@ describe("web push alerts reach the webhook", () => {
     expect(destination.received.map((post) => post.path)).toEqual(["/b"]);
   });
 
+  /** One run of the server on the state folder: the pane is listed as `status`, and what is on its way arrives. */
+  async function serve(status: AgentStatus, id = "w1:p1") {
+    const hook = webhook();
+    const push = createPushService({ stateDir, timing: { short: 0, long: 0, longTurn: 0 }, webhook: hook });
+    push.seed([pane(id, status)], undefined, undefined, undefined, { unheard: true });
+    const quiet = async (): Promise<void> => { await push.settled(); await hook.settled(); };
+    await quiet();
+    return { hook, push, quiet };
+  }
+
+  it("tells a question that did not arrive after a restart, and one that did never again", async () => {
+    webhook().save({ preset: "json", url: destination.url() }, undefined);
+    destination.answer(400);
+    const { push, quiet } = await serve("working");
+    await push.onStatus("w1:p1", "blocked");
+    await quiet();
+    expect(destination.received).toHaveLength(1);
+    destination.answer(200);
+    await serve("blocked");
+    expect(destination.received).toHaveLength(2);
+    await serve("blocked");
+    expect(destination.received).toHaveLength(2);
+  });
+
+  it("knows of each question in one message that it arrived", async () => {
+    const hook = webhook();
+    hook.save({ preset: "discord", url: destination.url() }, undefined);
+    const push = createPushService({ stateDir, timing: { short: 0, long: 0, longTurn: 0 }, webhook: hook });
+    push.seed(["w1:p1", "w1:p2", "w1:p3"].map((id) => pane(id, "working")));
+    const answer = destination.hold();
+    await push.onStatus("w1:p1", "blocked");
+    await destination.posts(1);
+    for (const id of ["w1:p2", "w1:p3"]) await push.onStatus(id, "blocked");
+    await push.settled();
+    const owed = () => (JSON.parse(readFileSync(join(stateDir, "push-questions.json"), "utf8")) as { owed: string[] }[]).map((question) => question.owed.length);
+    expect(owed()).toEqual([1, 1, 1]);
+    answer();
+    await hook.settled();
+    expect(destination.received).toHaveLength(2);
+    expect(owed()).toEqual([0, 0, 0]);
+  });
+
+  it("knows that a question arrived whose pane moved while it was on its way", async () => {
+    webhook().save({ preset: "json", url: destination.url() }, undefined);
+    const { push, quiet } = await serve("working");
+    const answer = destination.hold();
+    await push.onStatus("w1:p1", "blocked");
+    await destination.posts(1);
+    push.moved("w1:p1", "w2:p1", "blocked");
+    answer();
+    await quiet();
+    await serve("blocked", "w2:p1");
+    expect(destination.received).toHaveLength(1);
+  });
+
+  it("does not tell a destination set after the question arose, after a restart either", async () => {
+    webhook().save({ preset: "json", url: destination.url("/a") }, undefined);
+    destination.answer(400);
+    const { hook, push, quiet } = await serve("working");
+    await push.onStatus("w1:p1", "blocked");
+    await quiet();
+    destination.answer(200);
+    hook.save({ preset: "json", url: destination.url("/b") }, undefined);
+    const after = await serve("blocked");
+    expect(destination.received.map((post) => post.path)).toEqual(["/a"]);
+    await after.push.onStatus("w1:p1", "working");
+    await after.push.onStatus("w1:p1", "blocked");
+    await after.quiet();
+    expect(destination.received.map((post) => post.path)).toEqual(["/a", "/b"]);
+  });
+
   it.each([
     ["the terminal ended", async (push: ReturnType<typeof createPushService>) => { await push.onEnded("w1:p1"); }],
     ["it went working and blocked again", async (push: ReturnType<typeof createPushService>, holdNext: () => Promise<void>) => {
@@ -584,7 +655,7 @@ describe("web push alerts reach the webhook", () => {
       if (inUse) windowChecked.resolve();
       return inUse;
     }, muted: () => mutedNow,
-      webhook: { prefs: hook.prefs, wants: hook.wants, generation: hook.generation, send: (sent) => { hook.send(sent); release(); } } });
+      webhook: { prefs: hook.prefs, wants: hook.wants, generation: hook.generation, destination: () => hook.destination(), send: (sent) => { hook.send(sent); release(); } } });
     push.seed([pane("w1:p1", "working")]);
     const answer = destination.hold();
     await push.onStatus("w1:p1", "blocked");
@@ -605,7 +676,7 @@ describe("web push alerts reach the webhook", () => {
     const held = new Promise<void>((resolve) => { release = resolve; });
     const hook = createAlertWebhook({ stateDir, loopbackHttp: true, retryDelays: [1] });
     hook.save({ preset: "json", url: destination.url() }, undefined);
-    const push = createPushService({ stateDir, timing: { short: 0, long: 0, longTurn: 0 }, webhook: { prefs: hook.prefs, wants: hook.wants, generation: hook.generation, send: (sent) => { hook.send(sent); release(); } } });
+    const push = createPushService({ stateDir, timing: { short: 0, long: 0, longTurn: 0 }, webhook: { prefs: hook.prefs, wants: hook.wants, generation: hook.generation, destination: () => hook.destination(), send: (sent) => { hook.send(sent); release(); } } });
     push.seed([pane("w1:p1", "working")]);
     await push.onStatus("w1:p1", "blocked");
     await held;

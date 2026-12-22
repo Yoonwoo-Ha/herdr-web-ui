@@ -24,6 +24,8 @@
  *   both, so a subscription its push service retired can still say why alerts stopped (#1039).
  *   Bounded like the retired list, and expired (`DELIVERY_TTL_MS`) on every read and write; an explicit unsubscribe or
  *   the device's revocation removes it together with the endpoint's retired mark.
+ * - push-questions.json: the questions panes wait on, and which devices (by endpoint hash) are still to hear of each
+ *   (question-book.ts).
  *
  * Requests are built by web-push's generateRequestDetails (RFC 8291 aes128gcm + RFC
  * 8292 VAPID) and sent with fetch; its sendNotification path goes through node:https
@@ -38,6 +40,10 @@
  * prompt and ~60 s after a reply before it notifies). A question waits `short`; a finish
  * waits `long`, and only one after a turn that worked `longTurn` or more is worth it,
  * unless the device asked for every finish (which then waits `short`).
+ *
+ * A question is told once to each device, also when nobody listened as it was asked: Ovis was down, a remote PC's link
+ * was lost, herdr's events had a gap. The next roster shows the pane waiting, and the book says whether that question
+ * is known. A finish found that way stays silent: by then it says little, and the sidebar shows it.
  *
  * A window of the app in use (`inUse`: a connected page that is visible and has focus)
  * holds back alerts when they would go out (#751). If a question or finish is still
@@ -84,6 +90,7 @@ import { cleanLine, isDivider, parsedByPublicPrompt } from "../../dialogs/shared
 import { isLoopbackHost } from "../access/access.ts";
 import type { AlertClock } from "./alert-run.ts";
 import type { AlertWebhook } from "./alert-webhook.ts";
+import type { QuestionMark } from "./question-book.ts";
 import { privateStateRefusal } from "../../platform/private-state.ts";
 
 /** A blocked agent is still blocked when the phone gets signal back; a newer push for the pane replaces it anyway. */
@@ -96,7 +103,14 @@ const ACTION_LABEL_MAX = 24;
 
 /** What a roster gives `seed` beside its panes: whether a refresh raced the observer, and the windows (tabs) they are in. */
 export interface SeedOptions {
+  /** no event raced this roster: it tells a question, its end, and a pane that went, where no event did */
   reconcileDeferrals?: boolean;
+  /** a change may have gone unheard before this roster: a pane that still waits may ask something else by now, which its mark tells */
+  unheard?: boolean;
+  /** panes heard of since this roster was read: it says nothing of what they ask */
+  newer?: ReadonlySet<string>;
+  /** what tells one question of a waiting pane from the next (question-book.ts questionMarks) */
+  marks?: ReadonlyMap<string, QuestionMark> | undefined;
   tabs?: readonly Pick<TabInfo, "tab_id" | "workspace_id" | "label" | "number">[];
   /** each pane's reported status before card-wait overlay, used to measure long-turn alert timing */
   reported?: ReadonlyMap<string, AgentStatus>;
@@ -222,7 +236,10 @@ export interface PushService {
    * the windows those panes are in, whose own names the alerts add (packages/protocol/notify-policy.ts).
    */
   seed(panes: readonly HerdrPane[], machineId?: string, machineName?: string, serverId?: string, options?: SeedOptions): void;
-  resync(panes: readonly HerdrPane[], newer: ReadonlySet<string>, machineId?: string, reported?: ReadonlyMap<string, AgentStatus>): void;
+  /** The panes after a time herdr's events were lost: a question asked meanwhile is told, any other change is taken silently. */
+  resync(panes: readonly HerdrPane[], newer: ReadonlySet<string>, machineId?: string, reported?: ReadonlyMap<string, AgentStatus>, marks?: ReadonlyMap<string, QuestionMark>): void;
+  /** This PC's questions known only by the card they were read from, which no roster shows: whether they still wait is for a read of the screen to say. */
+  cardsLeft(): readonly { pane: string; card: string; terminal: string | undefined }[];
   /**
    * A status the pane already had, where nothing was heard of it yet: nothing is announced, and the change after it (a
    * card's wait, apps/host/panes/card-waits.ts) is news rather than a first sighting.
@@ -266,6 +283,8 @@ export interface PushServiceOptions {
   localLifetime?: () => () => boolean;
   lookupPane?: (paneId: string) => Promise<{ title: string; agent_kind?: string } | undefined>;
   lookupPrompt?: (paneId: string, signal: AbortSignal) => Promise<{ prompt: InteractivePrompt; screen?: string } | null>;
+  /** the content id of the card this PC's pane waits on, where its question was read from one */
+  cardOf?: (paneId: string) => string | undefined;
   /** whether a subscription's device may answer a prompt (not one paired to watch only): only it gets the buttons */
   canAnswer?: (deviceId: string | null | undefined) => boolean;
   localName?: string;
@@ -280,7 +299,7 @@ export interface PushServiceOptions {
   /** accept plain-http loopback endpoints: only for the tests' fake push service (push.fake.ts) */
   loopbackHttp?: boolean;
   onAlertDelivered?: () => void;
-  webhook?: Pick<AlertWebhook, "prefs" | "wants" | "generation" | "send">;
+  webhook?: Pick<AlertWebhook, "prefs" | "wants" | "generation" | "destination" | "send">;
 }
 
 /** readJson for the key pair and the subscriptions: one another account could write is refused, and no key is made in its place */

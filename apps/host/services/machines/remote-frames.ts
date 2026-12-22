@@ -71,15 +71,17 @@ export function remoteSnapshot(value: unknown): SessionSnapshot | null {
 
 /**
  * A frame from another PC's status socket, as far as this server acts on it: a JSON object with a type, and a
- * snapshot, pane-status or pane-exited frame with what this server reads of it. null for anything else, which this
- * server leaves unread: a status frame that names no pane would otherwise drop every finish this PC holds.
+ * snapshot, pane-status, pane-exited or pane-moved frame with what this server reads of it. null for anything else,
+ * which this server leaves unread: a status frame that names no pane would otherwise drop every finish this PC holds.
  */
 export function remoteFrame(raw: string): ServerMessage | null {
   let value: unknown;
   try { value = JSON.parse(raw); } catch { return null; }
   if (!isRecord(value) || typeof value["type"] !== "string") return null;
+  const { from, to } = value;
   if (value["type"] === "snapshot" && remoteSnapshot(value["snapshot"]) === null) return null;
   if (value["type"] === "pane-status" && !isPaneStatusMessage(value)) return null;
   if (value["type"] === "pane-exited" && typeof value["pane_id"] !== "string") return null;
+  if (value["type"] === "pane-moved" && (typeof from !== "string" || typeof to !== "string")) return null;
   return value as unknown as ServerMessage;
 }

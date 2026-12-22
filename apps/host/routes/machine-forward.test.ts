@@ -15,7 +15,7 @@ const headers = { origin, "x-herdr-machine": "1", "x-herdr-update": "1", "conten
 
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), "ovis-machine-forward-"));
-  const manager = new MachineManager(dir, {} as PushService, {} as CompletionTracker, async () => { throw new Error("local fixture offline"); });
+  const manager = new MachineManager(dir, { seed() {} } as unknown as PushService, {} as CompletionTracker, async () => { throw new Error("local fixture offline"); });
   type Runtime = { machine: Machine; ssh?: SshConnection };
   const internals = manager as unknown as { machines: Map<string, Runtime>; runtime(machine: Machine): Runtime };
   const target = { destination: "fixture-pc" };

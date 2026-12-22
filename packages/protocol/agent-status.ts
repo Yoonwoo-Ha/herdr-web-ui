@@ -86,6 +86,15 @@ export function continuedStatusSession(before: SessionReport, report: SessionRep
   return report;
 }
 
+/**
+ * The agents whose status Ovis reads from their own session files in place of the runtime's: the names the server's
+ * trackers report under (apps/host/agents/omo/omo-status.ts for OmO, and apps/host/agents/gjc/gjc-status.ts and
+ * apps/host/agents/letta/letta-status.ts, built on it). The runtime goes on calling such a pane what it took it for, so
+ * its counter stands still while the agent works, waits and rests.
+ */
+const OWN_STATUS: Readonly<Record<string, true>> = { omo: true, gjc: true, letta: true };
+export const ownsItsStatus = (agent: string | null | undefined): boolean => agent != null && Object.hasOwn(OWN_STATUS, agent);
+
 type StatusOwner = Pick<PaneInfo, "terminal_id" | "agent" | "agent_session">;
 
 /** Call only after matching the PC, runtime and pane. Missing detail is not a handoff. */

@@ -1,0 +1,60 @@
+{
+  "target": "apps/host/services/notify/question-book.ts",
+  "slow": true,
+  "mutants": [
+    {
+      "name": "what-was-told-is-not-kept",
+      "before": "if (question?.owed.includes(who)) this.put(pane, { ...question, owed: question.owed.filter((other) => other !== who) });",
+      "after": "if (question === undefined) this.write();",
+      "breaks": "nothingWrongWasTold"
+    },
+    {
+      "name": "another-question-after-a-gap-is-taken-for-the-first",
+      "before": "if (this.doubted.delete(pane) && !sameQuestion(question, facts)) return \"new\";",
+      "after": "this.doubted.delete(pane);",
+      "breaks": "nothingWrongWasTold"
+    },
+    {
+      "name": "a-question-found-by-a-roster-is-its-baseline",
+      "before": "if (!question) return asked ? null : \"new\";",
+      "after": "if (!question) return null;",
+      "breaks": "everyWaitingQuestionWasTold"
+    },
+    {
+      "name": "a-question-known-before-the-restart-is-told-to-all",
+      "before": "return asked ? null : { owed: question.owed };",
+      "after": "return asked ? null : \"new\";",
+      "breaks": "nothingWrongWasTold"
+    },
+    {
+      "name": "an-answered-question-stays",
+      "before": "if (this.questions.delete(pane)) this.write();",
+      "after": "if (this.questions.has(pane)) this.write();",
+      "breaks": "theBookHoldsWhatWaits"
+    },
+    {
+      "name": "a-move-nobody-heard-of-is-not-followed",
+      "before": "if (question.terminal === terminal && gone(other)) { this.moved(other, pane); this.doubted.add(pane); return; }",
+      "after": "if (question.terminal === terminal && !gone(other)) { this.moved(other, pane); this.doubted.add(pane); return; }",
+      "breaks": "nothingWrongWasTold"
+    },
+    {
+      "name": "a-later-roster-dates-the-question-anew",
+      "before": "question.mark && question.mark.run === facts.mark?.run ? question.mark : facts.mark ?? question.mark",
+      "after": "facts.mark ?? question.mark",
+      "breaks": "nothingWrongWasTold"
+    },
+    {
+      "name": "a-question-followed-to-a-new-id-is-the-same",
+      "before": "this.moved(other, pane); this.doubted.add(pane); return;",
+      "after": "this.moved(other, pane); return;",
+      "breaks": "everyWaitingQuestionWasTold"
+    },
+    {
+      "name": "a-read-at-rest-leaves-a-stale-question",
+      "before": "if (asked && !news) return null;",
+      "after": "if (asked === false || (asked && !news)) return null;",
+      "breaks": "theBookHoldsWhatWaits"
+    }
+  ]
+}

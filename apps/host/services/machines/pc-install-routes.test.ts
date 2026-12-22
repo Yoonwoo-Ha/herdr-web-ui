@@ -38,7 +38,7 @@ function fixture() {
     });
   };
   SshConnection.prototype.close = function (this: SshConnection) { (this as unknown as { refuse?: () => void }).refuse?.(); };
-  const manager = new MachineManager(dir, {} as PushService, {} as CompletionTracker, async () => { throw new Error("isolated local offline"); });
+  const manager = new MachineManager(dir, { seed: () => {} } as unknown as PushService, {} as CompletionTracker, async () => { throw new Error("isolated local offline"); });
   const resolve = spyOn(sshAddresses, "resolve").mockImplementation(async (target) => literalAddress(target));
   forgetSshAddresses();
   cleanups.push(() => { resolve.mockRestore(); forgetSshAddresses(); });

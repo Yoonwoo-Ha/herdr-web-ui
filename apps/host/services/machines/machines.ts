@@ -10,6 +10,7 @@ import { basename, join } from "node:path";
 import { LOCAL_MACHINE, pcServerId, type AccountAddTarget, type HerdrIdentity, type RemoteOvis, type Machine, type SetupStepCode, type MachineEvent, type MachineSettings, type PcInstallJob, type PcInstallRequest, type PcUpdateAll, type PcUpdateOffer, type SetupAction, type SetupJob, type SetupProgress, type SetupRequest, type SshTarget } from "../../../../packages/protocol/machines.ts";
 import type { ServerMessage, SessionSnapshot, HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import type { PushService } from "../notify/push-payload.ts";
+import { questionMarks } from "../notify/question-book.ts";
 import { alertStatus } from "../../../../packages/protocol/notify-policy.ts";
 import type { BridgeDescriptor } from "./bridge.ts";
 import { HerdrError, sessionSnapshot } from "../../herdr/client.ts";
@@ -813,7 +814,7 @@ export class MachineManager {
       let message = remoteFrame(String(event.data));
       if (message === null) return;
       if (message.type === "pane-status" && (runtime.finishes.stale(message.finish_epoch) || predatesFinish(runtime.machine.snapshot, message))) return;
-      if (["snapshot", "pane-status", "pane-exited"].includes(message.type)) runtime.snapshotRevision++;
+      if (["snapshot", "pane-status", "pane-exited", "pane-moved"].includes(message.type)) runtime.snapshotRevision++;
       if (message.type === "snapshot") {
         const snapshot = message.snapshot;
         const admitted = this.admitRemote(runtime, snapshot);
@@ -822,7 +823,7 @@ export class MachineManager {
           runtime.machine.snapshot = snapshot;
           runtime.failures.seed(snapshot);
           runtime.finishes.hold(snapshot.finish_epoch, snapshot.order_epoch);
-          this.push.seed(forAlerts(snapshot.panes), runtime.machine.id, runtime.machine.name, pcServerId(runtime.machine), { tabs: snapshot.tabs });
+          this.tellAlerts(runtime, snapshot, false);
           this.emit();
         }
       }
@@ -841,6 +842,8 @@ export class MachineManager {
         runtime.failures.forget(message.pane_id);
         void this.push.onEnded(message.pane_id, runtime.machine.id).catch(() => {});
       }
+      // no status comes with a move: what the pane asks, or finished, goes on under its new ID
+      if (message.type === "pane-moved") this.push.moved(message.from, message.to, "unknown", runtime.machine.id);
       if (message.type === "terminals-lost") void this.push.onTerminalsLost(runtime.machine.id).catch(() => {});
       this.emit({ type: "machine-message", machine_id: runtime.machine.id, message });
       // a status frame is shown as it comes (above): behind an hc machine's stream of them (its core may be across a
@@ -1028,8 +1031,20 @@ export class MachineManager {
     runtime.failures.seed(snapshot);
     if (settled) runtime.finishes.settle(snapshot); else runtime.finishes.hold(snapshot.finish_epoch, server);
     this.saveSoon();
-    // A refresh that did not race the observer can recover status changes it missed while disconnected.
-    this.push.seed(forAlerts(snapshot.panes), runtime.machine.id, runtime.machine.name, pcServerId(runtime.machine), { reconcileDeferrals: settled, tabs: snapshot.tabs });
+    this.tellAlerts(runtime, snapshot, settled);
+  }
+  /**
+   * A PC's roster for web push. A refresh that did not race the observer (`settled`) can recover what was missed while
+   * disconnected: a question asked or answered then, a pane that closed. Any other one may be older than a frame, so
+   * what its panes ask waits for the next.
+   */
+  private tellAlerts(runtime: Runtime, snapshot: SessionSnapshot, settled: boolean): void {
+    this.push.seed(forAlerts(snapshot.panes), runtime.machine.id, runtime.machine.name, pcServerId(runtime.machine), {
+      reconcileDeferrals: settled, tabs: snapshot.tabs,
+      ...(settled ? { unheard: runtime.alertsRead !== runtime.generation, marks: questionMarks(snapshot, snapshot.herdr_lifetime) }
+        : { newer: new Set(snapshot.panes.map((pane) => pane.pane_id)) }),
+    });
+    if (settled) runtime.alertsRead = runtime.generation;
   }
   private proved(runtime: Runtime, boot: string): void {
     runtime.machine.source_boot_id = boot;
@@ -1104,6 +1119,8 @@ export class MachineManager {
     if (runtime.machine.kind === "address") removeAddressPcToken(this.addressTokenPath(id));
     this.machines.delete(id); this.agentChanges.forget(id); this.persist();
     for (const suffix of ["", ".pub"]) try { unlinkSync(join(this.sshDir, id + suffix)); } catch {}
+    // nobody is to be told of its panes any more, nor by the next run of this server
+    this.push.seed([], id, undefined, undefined, { reconcileDeferrals: true });
     this.emit();
   }
   private addressTokenPath(id: string): string { return join(this.stateDir, "address-pcs", `${id}.json`); }

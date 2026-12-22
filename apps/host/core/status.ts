@@ -1,6 +1,6 @@
 import type { SshCandidatesOptions } from "../services/machines/ssh-candidates.ts";
 import { createAlertWebhook } from "../services/notify/alert-webhook.ts";
-import { isAgentAtRest, isAgentBusy, knownStatus } from "../../../packages/protocol/agent-status.ts";
+import { isAgentAtRest, isAgentBusy } from "../../../packages/protocol/agent-status.ts";
 import { statusViews, type StatusDetails } from "./status-views.ts";
 import { StatusFailures } from "./status-failures.ts";
 import { StatusRoster } from "./status-roster.ts";
@@ -24,7 +24,7 @@ import { CompletionTracker } from "../panes/completion.ts";
 import { CopilotActivity } from "../panes/copilot-activity.ts";
 import { listHcMachines, startMachineBridge } from "../herdr-core/machine-bridge.ts";
 import { coreConnection, hcMachine } from "../herdr-core/runtime.ts";
-import { capabilities, checksPromptCards } from "../runtime/capabilities.ts";
+import { capabilities, checksPromptCards, readsPromptCards } from "../runtime/capabilities.ts";
 import { cardPace } from "./card-pace.ts";
 import { StatusVerification } from "./status-verification.ts";
 import type { SessionManager } from "./session-manager.ts";
@@ -158,6 +158,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     inUse: () => present.size > 0,
     muted: (machineId, paneId) => paneAlertsMuted(preferences.get().muted_panes, machineId, paneId),
     localLifetime: () => lifetime.capture(),
+    cardOf: (paneId) => cards.cardOf(paneId),
     lookupPane: async (paneId) => {
       const pane: Pick<HerdrPane, "agent_kind"> & Parameters<typeof pushPaneTitle>[0] = await paneGet(paneId);
       // or what the card it waits on asks, where the agent itself did not say (apps/host/panes/card-waits.ts)
@@ -240,15 +241,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     (pane, panes) => waitingCard(pane, panes, { codexHome: options.codexHome, openCodeStateDir: options.openCodeStateDir, openCodeState: cardOpenCode, ompLookups: cardOmp }),
     (paneId, waiting) => { if (current()) cardChanged(paneId, waiting); },
   ), next => { cards = next; });
-  /**
-   * Classic herdr already detects most prompts. Supplement just Claude and Codex using detection text from the running
-   * program, independent of a viewer's scroll position.
-   */
-  const cardsReadOn = (pane: HerdrPane): boolean => {
-    if (!checksPromptCards(capabilities(), pane.agent)) return false;
-    const status = knownStatus(pane.agent_status);
-    return status === "working" || status === "unknown";
-  };
+  const cardsReadOn = (pane: HerdrPane): boolean => readsPromptCards(capabilities(), pane);
   const alert = (paneId: string, status: AgentStatus): void => {
     const reported = failures.display(paneId, status);
     push.onStatus(paneId, cards.alerted(paneId, reported), "local", reported).catch(logPushError);

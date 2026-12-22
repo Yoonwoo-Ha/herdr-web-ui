@@ -14,8 +14,8 @@
  * terminal stuck in it. A terminal whose agent is gone (it exited at its card), or whose status a tracker of its own
  * tells from now on (`owned`), ends its wait at once, and a terminal forgotten while its screen is read, or waits to
  * be (closed, or its agent gone), drops that read. The same card redrawn is the same wait. Another card in its
- * place is the next wait: the first one ends and that one begins, alerted as any other. Nothing is kept across a
- * restart of the server: a card still shown then is waited on, and alerted, once more.
+ * place is the next wait: the first one ends and that one begins, alerted as any other. No wait is kept across a
+ * restart of the server. A question alerted for before it is `restore`d as a carried one (below).
  *
  * A read and a wait are one agent's (`Asker`): the screen read for Codex says nothing of the Claude Code that runs in
  * the terminal once the read comes back. So each pane is asked for anew (`Roster`) right before its read starts and
@@ -189,6 +189,16 @@ export class CardWaits {
     this.forget(paneId);
     this.carried.set(paneId, { id: wait.id, status, empty: wait.empty, failed: wait.failed });
     return true;
+  }
+
+  /** The content id of the question the pane waits on, or of the one carried there. */
+  cardOf(paneId: string): string | undefined {
+    return this.waits.get(paneId)?.id ?? this.carried.get(paneId)?.id;
+  }
+
+  /** A question the server's last run told web push of, by its card, under the `status` the pane reports now: carried until a read tells whether it is still asked. */
+  restore(paneId: string, id: string, status: AgentStatus): void {
+    if (!this.waits.has(paneId)) this.carried.set(paneId, { id, status, empty: 0, failed: 0 });
   }
 
   /** The pane's address goes: the status its agent reports, where a question was carried there, for push to hear in its place. */

@@ -17,6 +17,7 @@
  *
  * The words are in the language saved with the destination, but JSON's stay English for the programs that match them.
  */
+import { createHash } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
@@ -65,6 +66,8 @@ export interface WebhookAlert {
   current?: () => boolean;
   /** the destination's `generation()` when the alert arose: a destination set since is not told it */
   generation?: number;
+  /** the destination took it */
+  delivered?: () => void;
 }
 
 export type WebhookResult = { ok: true } | { ok: false; error: string; retry: boolean; retryAfterMs?: number };
@@ -73,6 +76,8 @@ export interface AlertWebhook {
   prefs(): AlertPrefs | null;
   wants(kind: AlertKind): boolean;
   generation(): number;
+  /** names the destination after a restart too, without telling it; null where none is set */
+  destination(): string | null;
   send(alert: WebhookAlert): void;
   test(): Promise<WebhookResult | null>;
   view(): AlertWebhookView;
@@ -284,6 +289,7 @@ export function createAlertWebhook(options: AlertWebhookOptions): AlertWebhook {
           (some) => target !== null && fitsOneMessage(target, some));
         if (target === null || alerts.length === 0) continue;
         const result = await post(target, alerts);
+        if (result.ok) for (const alert of alerts) alert.delivered?.();
         if (at !== generation) continue;
         record(result);
         if (result.ok) { failures = 0; queue.sent(); continue; }
@@ -339,6 +345,10 @@ export function createAlertWebhook(options: AlertWebhookOptions): AlertWebhook {
       return prefs !== undefined && alertKindAllowed(prefs, kind);
     },
     generation: () => generation,
+    destination() {
+      const target = current();
+      return target && createHash("sha256").update(JSON.stringify([target.preset, target.secret, target.chat_id ?? null])).digest("hex");
+    },
     send(alert) {
       if (current() === null || alert.generation !== undefined && alert.generation !== generation) return;
       const dropped = queue.add({ ...alert, key: paneStorageId(alert.machine_id ?? "local", alert.pane_id ?? ""), question: isQuestion(alert) });
