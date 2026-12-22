@@ -5,7 +5,7 @@ import { agentGet, paneProcessInfo, snapshotProcessInfo, type ProcessInfo } from
 import { darwinProcess } from "../../platform/darwin-process.ts";
 import { processEnviron } from "../../platform/process-env.ts";
 import { claudeTranscriptFile, hintedClaudeSource, jobClaude, processClaudeProjectName, windowsShellClaude } from "./claude-store.ts";
-import { AmbiguousClaudeStore, claudeAttachSession, claudeProcessSession, defaultClaudeConfigDir, isClaudeProcess, processClaudeConfigDir } from "./claude-sessions.ts";
+import { AmbiguousClaudeStore, claudeAttachSession, claudeMovedSession, claudeProcessRecord, defaultClaudeConfigDir, isClaudeProcess, processClaudeConfigDir } from "./claude-sessions.ts";
 import { coreSocket } from "../../../../packages/hc/core-socket.ts";
 import { coreSocketPath } from "../../herdr-core/runtime.ts";
 import { capabilities } from "../../runtime/capabilities.ts";
@@ -157,9 +157,19 @@ async function transcriptSource(paneId: string, known?: KnownProcesses, onProces
   if (only) onProcess?.(only.pid, attach !== null);
   // the session the process's own PID record names, also beside the hook's: a /branch can leave the hook's behind (#2020);
   const reported = typeof session === "string" && SESSION_ID.test(session);
-  const live = attach === null && only
-    ? await (reported ? claudeProcessSession(home, only.pid, configDir).catch(() => null) : claudeProcessSession(home, only.pid, configDir))
+  const record = attach === null && only
+    ? await (reported ? claudeProcessRecord(home, only.pid, configDir).catch(() => null) : claudeProcessRecord(home, only.pid, configDir))
     : null;
+  if (only && record !== null && record.parkedJobId !== null) {
+    const moved = await claudeMovedSession(configDir, only.pid, record);
+    // the pane shows another job than the one its conversation went on in: neither is this pane's to show
+    if (moved?.shown.shows === "another") throw new ConversationUnavailable("no_session_id");
+    const at = moved?.session ?? record.sessionId;
+    // until the job's first message its transcript is not written, and the one it goes on from holds everything
+    const before = moved?.begun === true ? record.sessionId : null;
+    return { home, session: at, live: at, before, configDir, projectName, pid: only.pid, foreground: moved?.shown.shows === "job" ? at : null };
+  }
+  const live = record?.sessionId ?? null;
   if (attach !== null) {
     // only the job's state names what the attach shows: a session an earlier Claude in this pane
     // reported through the hook can still be herdr's, and a job with none (a shell command) keeps the terminal
@@ -167,24 +177,26 @@ async function transcriptSource(paneId: string, known?: KnownProcesses, onProces
   } else if (!reported) {
     session = live;
   }
-  return { home, session, live, configDir, projectName, pid: only?.pid, foreground: attach === null ? live : attach.session };
+  return { home, session, live, before: null, configDir, projectName, pid: only?.pid, foreground: attach === null ? live : attach.session };
 }
 
 /**
  * Claude's transcript: Herdr's hook, or a unique live Claude's native PID record, in the config dir
  * of the pane's Claude process (a launcher can give each environment its own CLAUDE_CONFIG_DIR). A
  * `claude attach <id|name>` keeps no PID record: only the state of the job it opened, found as Claude
- * finds it, names the session it shows, never the hook's.
+ * finds it, names the session it shows, never the hook's. A Claude whose conversation moved to a background job stays on
+ * the old session in both: the one the job is in is shown (claudeMovedSession).
  */
 export async function claudeTranscriptPath(paneId: string, cwds: readonly (string | null | undefined)[], onProcess?: (pid: number, attach: boolean) => void, known?: KnownProcesses, proofs?: Map<string, string>, pane?: HerdrPane): Promise<string> {
   const observe = observeClaude(paneId);
-  const { home, session, live, configDir, projectName, pid, foreground } = await transcriptSource(paneId, known, onProcess, pane).catch(error => {
+  const { home, session, live, before, configDir, projectName, pid, foreground } = await transcriptSource(paneId, known, onProcess, pane).catch(error => {
     observe(undefined, null);
     throw error;
   });
   observe(pid, foreground);
   if (typeof session !== "string" || !SESSION_ID.test(session)) throw new ConversationUnavailable("no_session_id");
-  const path = await claudeTranscriptFile(home, session, cwds, configDir, { selected: live }, proofs, projectName);
+  const path = await claudeTranscriptFile(home, session, cwds, configDir, { selected: live }, proofs, projectName)
+    ?? (before === null ? null : await claudeTranscriptFile(home, before, cwds, configDir, { selected: before }, proofs, projectName));
   // Claude writes the file with its first message: until then the session it reports holds nothing
   if (!path) throw new ConversationNotStarted(live ?? session, "claude-transcript");
   return path;

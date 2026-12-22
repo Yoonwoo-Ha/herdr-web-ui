@@ -1,0 +1,59 @@
+{
+  "target": "apps/host/agents/claude/claude-shown-job.ts",
+  "mutants": [
+    {
+      "name": "trusts-a-terminal-that-attached-just-now",
+      "before": " || terminals.quietFor < ATTACH_SETTLE_MS",
+      "after": "",
+      "breaks": "onlyTheOneItWasWrittenFor"
+    },
+    {
+      "name": "forgets-the-terminal-may-leave-before-the-write",
+      "before": "unchanged: () => terminals.unchanged() && worker.unchanged()",
+      "after": "unchanged: () => worker.unchanged()",
+      "breaks": "onlyTheOneItWasWrittenFor"
+    },
+    {
+      "name": "asks-for-no-other-terminal",
+      "before": "terminals.others > 0 || ",
+      "after": "",
+      "breaks": "onlyTheOneItWasWrittenFor"
+    },
+    {
+      "name": "trusts-a-worker-that-started-just-now",
+      "before": "worker.age < WORKER_SETTLE_MS || ",
+      "after": "",
+      "breaks": "onlyTheOneItWasWrittenFor"
+    },
+    {
+      "name": "asks-for-no-other-watched-job",
+      "before": " || workers.some((one) => one !== worker && !one.unwatched)",
+      "after": "",
+      "breaks": "onlyTheOneItWasWrittenFor"
+    },
+    {
+      "name": "takes-an-unwatched-job-for-the-one-shown",
+      "before": "  if (worker.unwatched) return { shows: \"another\" };\n",
+      "after": "",
+      "breaks": "onlyTheOneItWasWrittenFor"
+    },
+    {
+      "name": "forgets-the-worker-may-be-killed-before-the-write",
+      "before": " && worker.runs() };",
+      "after": " };",
+      "breaks": "onlyTheOneItWasWrittenFor"
+    },
+    {
+      "name": "takes-the-session-the-job-began-with",
+      "before": "? shown.worker.sessionId",
+      "after": "? first ?? shown.worker.sessionId",
+      "breaks": "onlyTheOneItWasWrittenFor"
+    },
+    {
+      "name": "goes-back-where-the-pane-does-not-show-the-job",
+      "before": "await files.state() ?? first;",
+      "after": "null;",
+      "breaks": "staysWithItsConversation"
+    }
+  ]
+}

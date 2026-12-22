@@ -9,7 +9,8 @@ import { darwinProcess, procArgsEnvironment } from "../../platform/darwin-proces
 import { claudeRestoredPaste, claudeSessionTempDir, claudeStoreOf, claudeProjectDir, claudeTranscriptFile, claudeRecordOnlyIn, forgetClaudeSessions, herdrLaunchSource, hintedClaudeSource, paneClaudeSource, processClaudeSource, processLaunchSource, windowsShellClaude } from "./claude-store.ts";
 import * as claudeStore from "./claude-store.ts";
 import { claudeAttachArgs } from "./claude-argv.ts";
-import { AmbiguousClaudeStore, claudeAttachedJob, claudeAttachSession, claudeForegroundSession, claudeJobSession, claudeProcessSession, claudeStoreKey, configDirInPsLine, isClaudeProcess, processClaudeConfigDir } from "./claude-sessions.ts";
+import { AmbiguousClaudeStore, claudeAttachedJob, claudeAttachSession, claudeForegroundSession, claudeJobSession, claudeProcessSession, claudeStoreKey, configDirInPsLine, isClaudeProcess, processClaudeConfigDir, runningProcess } from "./claude-sessions.ts";
+import { WallClock } from "./claude-shown-job.ts";
 import * as claudeSessions from "./claude-sessions.ts";
 import { ConversationReadPending } from "../common/conversation-shared.ts";
 import { procStartTime } from "../../platform/darwin-process.ts";
@@ -2157,7 +2158,66 @@ describe("claudeRestoredPaste (#3563)", () => {
     const home = store(sentPrompt);
     expect(await claudeRestoredPaste([{ ...claude[0]!, name: "bash" }], "❯ [Pasted text #2 +2 lines]", SENT, home)).toBe(false);
     expect(await claudeRestoredPaste([...claude, ...claude], "❯ [Pasted text #2 +2 lines]", SENT, home)).toBe(false);
+    // one whose conversation moved to a background job shows that job's input box, not this session's (#6943)
+    const record = join(home, ".claude", "sessions", `${claude[0]!.pid}.json`);
+    writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, "utf8")) as object, parkedJobId: "aaaa1111" }));
+    expect(await claudeRestoredPaste(claude, "❯ [Pasted text #2 +2 lines]", SENT, home)).toBe(false);
     rmSync(join(home, ".claude", "sessions"), { recursive: true });
     expect(await claudeRestoredPaste(claude, "❯ [Pasted text #2 +2 lines]", SENT, home)).toBe(false);
   });
+});
+
+describe("the process of an attached terminal or a job's worker", () => {
+  it("is the one of the recorded start on Windows, asked anew for the write, and not known where Windows does not tell", async () => {
+    const started = 1_700_000_000_000;
+    const fileTime = String(BigInt(started + 11_644_473_600_000) * 10_000n);
+    let told: number | undefined = started;
+    const runs = await runningProcess(process.pid, fileTime, "win32", () => told);
+    expect(runs?.()).toBe(true);
+    told = undefined;
+    expect(runs?.()).toBe(false);
+    await expect(runningProcess(process.pid, fileTime, "win32", () => told)).rejects.toThrow("does not tell");
+    told = started + 5000;
+    expect(runs?.()).toBe(false);
+    expect(await runningProcess(process.pid, fileTime, "win32", () => told)).toBeNull();
+    expect(await runningProcess(5_999_999, fileTime, "win32", () => started)).toBeNull();
+  });
+
+  it.skipIf(process.platform !== "linux")("is gone once it ended, although its parent has not taken notice", async () => {
+    const parent = Bun.spawn(["bash", "-c", "sleep 0.3 & echo $!; exec sleep 30"], { stdout: "pipe" });
+    try {
+      const pid = Number(new TextDecoder().decode((await parent.stdout.getReader().read()).value));
+      const stat = () => { const text = readFileSync(`/proc/${pid}/stat`, "utf8"); return text.slice(text.lastIndexOf(") ") + 2).split(" "); };
+      const start = stat()[19]!;
+      const runs = (await runningProcess(pid, start))!;
+      expect(runs()).toBe(true);
+      const deadline = Date.now() + 4000;
+      while (stat()[0] !== "Z" && Date.now() < deadline) await Bun.sleep(10);
+      expect(stat()[0]).toBe("Z");
+      expect(runs()).toBe(false);
+      expect(await runningProcess(pid, start)).toBeNull();
+    } finally { parent.kill(); await parent.exited; }
+  });
+});
+
+it("tells how long ago a moment was no further back than the wall clock was last set", () => {
+  let wall = 1_000_000, steady = 5;
+  const clock = new WallClock(() => wall, () => steady);
+  const pass = (ms: number) => { wall += ms; steady += ms; };
+  expect(clock.since(wall - 60_000)).toBe(60_000);
+  const changed = wall;
+  pass(10);
+  wall += 3_600_000;
+  expect(clock.since(changed)).toBe(0);
+  pass(400);
+  expect(clock.since(changed)).toBe(400);
+  // two clocks that only drift apart
+  wall += 40;
+  pass(700);
+  expect(clock.since(changed)).toBe(1100);
+  pass(36_000_000);
+  wall += 20_000;
+  expect(clock.since(changed)).toBe(36_001_100);
+  wall -= 7_200_000;
+  expect(clock.since(changed)).toBe(0);
 });

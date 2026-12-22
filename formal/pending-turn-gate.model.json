@@ -12,6 +12,24 @@
       "before": "|| this.gates.has(paneId) || this.turns.has(paneId)\n",
       "after": "|| this.turns.has(paneId)\n",
       "breaks": "queueWaitsForTurnEvidence"
+    },
+    {
+      "name": "a-refused-message-goes-again-by-itself",
+      "before": "item.message.state = uncertain ? \"uncertain\" : retryWhenReady ? \"queued\" : \"held\";",
+      "after": "item.message.state = uncertain ? \"uncertain\" : \"queued\";",
+      "breaks": "queueWaitsForTurnEvidence"
+    },
+    {
+      "name": "a-refused-message-leaves-the-list",
+      "before": "if (!fault) {\n      this.finish(item, \"sent\");",
+      "after": "if (!fault || !uncertain) {\n      this.finish(item, \"sent\");",
+      "breaks": "neverLostNorSentTwice"
+    },
+    {
+      "name": "a-sent-message-stays-in-the-list",
+      "before": "if (!fault) {\n      this.finish(item, \"sent\");",
+      "after": "if (!fault) {\n      item.message.state = \"queued\";",
+      "breaks": "neverLostNorSentTwice"
     }
   ]
 }

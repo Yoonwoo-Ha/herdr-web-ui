@@ -12,6 +12,8 @@
  *   in-flight, blocking uncertain row, or awaited server turn exists.
  * - `noUncertainBypass`: while a blocking uncertain row exists, `next()` returns `null`.
  * - `replacedClearsAll`: after `replaced()`, no row remains listed or offerable.
+ * - `neverLostNorSentTwice`: a message is listed until it was sent, and offered no more once it was. One refused because
+ *   the pane shows another conversation (Claude moved its own to a background job, #6943) is held, and goes by a Send alone.
  *
  * Bounds (bounded for finite-state exploration):
  * - 1 pane (`"p1"`, optionally moved once to `"p2"`), up to 2 enqueued messages, up to 3 post-commit
@@ -37,6 +39,9 @@ let toldWait: object | null = null;
 let statusPhase: "open" | "need-work" | "need-ready" | "restart-ready" | "restart-work" = "open";
 let commitTime = 0;
 let hasBlockingUncertain = false;
+let refusedOnce = false;
+/** the messages that reached the terminal, by the rows that left the list for it */
+const sent: string[] = [];
 let violationMsg: string | null = null;
 
 const pending = new PendingInputs<string, string>(
@@ -49,7 +54,8 @@ const pending = new PendingInputs<string, string>(
 const baseIdentity: PendingIdentity = { agent: "codex", terminalId: "t1", session: null };
 
 export const enqueue = (held: boolean): void => {
-  if (replaced || enqueued >= 2 || hasBlockingUncertain) return;
+  // what follows a refused message follows any held one
+  if (replaced || enqueued >= 2 || hasBlockingUncertain || refusedOnce) return;
   // Second message is always queued so a live follower exercises turn-gate blocking behind the first
   if (enqueued === 1 && held) return;
   enqueued += 1;
@@ -77,8 +83,19 @@ export const drainAndCommit = (uncertainOutcome: boolean): void => {
     hasBlockingUncertain = true;
   } else {
     pending.settle(next);
+    sent.push(next.message.id);
   }
   statusPhase = "need-work";
+};
+
+/** The pane's conversation is not the one the message was written for: nothing was typed. */
+export const refuseBeforePaste = (): void => {
+  if (replaced || refusedOnce || commits >= 1 || enqueued > 1) return;
+  const next = pending.next(pane);
+  if (next === null || !pending.claim(next, true)) return;
+  refusedOnce = true;
+  pending.settle(next, { code: "pending_target_changed", message: "changed" }, false);
+  if (pending.next(pane) !== null) violationMsg = "a refused message was offered again by itself";
 };
 
 export const sendNowRestart = (): void => {
@@ -93,6 +110,7 @@ export const sendNowRestart = (): void => {
   // Codex Send now Escape restart: must see ready -> working -> ready before next queued turn
   pending.committing(rec, false, true);
   pending.settle(rec);
+  sent.push(rec.message.id);
   statusPhase = "restart-ready";
 };
 
@@ -186,3 +204,9 @@ export const noUncertainBypass = (): boolean => !hasBlockingUncertain || pending
 
 export const replacedClearsAll = (): boolean =>
   !replaced || (pending.list("a", "p1").length === 0 && pending.list("a", "p2").length === 0 && pending.next(pane) === null);
+
+export const neverLostNorSentTwice = (): boolean => {
+  if (replaced) return true;
+  const listed = pending.list("a", pane).map((m) => m.id);
+  return sent.length + listed.length === enqueued && new Set([...sent, ...listed]).size === enqueued;
+};

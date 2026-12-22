@@ -65,7 +65,7 @@ export function claudeQueue(paneId: string, lane: Promise<void>, beforeWrite?: (
     laneBusy: () => busy, serialize, lastTyped: new Map(), submitText: async (...[, , , , , , submission]) => { writes.push("immediate"); bound.push(submission?.submittedClaude); }, authorizeSocket: () => {},
     clientSnapshot: async (): Promise<SessionSnapshot> => ({ panes: [await selectedClaudePane(row)], agents: [], layouts: [],
       tabs: [], workspaces: [], protocol: 1, version: "test" }),
-    omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 1_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
+    omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
   });
   return {
     occupy: (until: Promise<void>) => {

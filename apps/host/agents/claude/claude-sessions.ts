@@ -1,7 +1,8 @@
 /**
  * The session a pane's one Claude process runs (claudeForegroundSession): the store its environment or its
- * PID record names (processClaudeConfigDir), that record's session (claudeProcessSession), and for a
- * `claude attach` client the session of the job it opened (claudeAttachSession).
+ * PID record names (processClaudeConfigDir), that record's session (claudeProcessSession), for a
+ * `claude attach` client the session of the job it opened (claudeAttachSession), and for one whose
+ * conversation moved to a background job that job's session (claudeMovedSession).
  */
 
 import { constants, type Dirent, lstatSync } from "node:fs";
@@ -11,11 +12,13 @@ import { directoryKey, withoutVerbatimPrefix } from "../../platform/directory-ke
 import { darwinProcess } from "../../platform/darwin-process.ts";
 import { type Held, heldWalkable, openHeldDirectory } from "../../platform/held-open.ts";
 import { recentProcessTable } from "../common/agent-processes.ts";
-import { processAlive, processStartUpperBoundAsync } from "../../platform/process-start.ts";
+import { exitedUnreaped } from "../../platform/process-owner.ts";
+import { processAlive, processStartIdentity, processStartUpperBoundAsync } from "../../platform/process-start.ts";
 import { psEnvironmentLine } from "../../platform/process-env.ts";
-import type { ProcessRow } from "../../platform/windows-processes.ts";
+import { type ProcessRow, windowsProcessStarted } from "../../platform/windows-processes.ts";
 import { userHome } from "../../../../packages/protocol/user-home.ts";
 import { claudeAttachArgs, isClaudeCliScript, isNodeExecutable, JOB_ID, type ClaudeAttach } from "./claude-argv.ts";
+import { type AttachedTerminals, type ClaudeMoved, type JobWorker, movedConversation, WallClock } from "./claude-shown-job.ts";
 
 export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -407,6 +410,49 @@ export async function claudeProcessSession(
 }
 
 /**
+ * Whether the process a record names, by its exact start, still runs. Rejects where the system says no process has that pid.
+ */
+async function sameStart(pid: number, procStart: string, platform: string, table: () => Promise<ProcessRow[]>): Promise<boolean> {
+  if (platform === "linux") {
+    if (!/^\d+$/.test(procStart)) return false;
+    const processStat = await readFile(`/proc/${pid}/stat`, "utf8");
+    return processStat.slice(processStat.lastIndexOf(") ") + 2).split(" ")[19] === procStart;
+  }
+  if (platform === "win32") {
+    const started = fileTimeMs(procStart);
+    return started !== null && (await table()).find((row) => row.pid === pid)?.started === started;
+  }
+  return await darwinProcessStart(pid) === procStart.replace(/\s+/g, " ").trim();
+}
+
+interface ProcessRecord {
+  sessionId: string;
+  waitingFor: string | null;
+  jobId: string | null;
+  /** the background job this Claude's conversation moved to, which it says until it takes up another session (claudeMovedSession) */
+  parkedJobId: string | null;
+}
+
+/** The fields of a PID record of `pid`, null for any other text; whether that process still runs is sameStart's to say. */
+function processRecord(text: string, pid: number, kind: "interactive" | "bg"): ProcessRecord & { procStart: string; startedAt: number | null; unwatched: boolean } | null {
+  const record: unknown = JSON.parse(text);
+  if (record === null || typeof record !== "object" ||
+    !("pid" in record) || record.pid !== pid ||
+    !("kind" in record) || record.kind !== kind ||
+    !("sessionId" in record) || typeof record.sessionId !== "string" || !SESSION_ID.test(record.sessionId) ||
+    !("procStart" in record) || typeof record.procStart !== "string") return null;
+  return {
+    sessionId: record.sessionId,
+    waitingFor: "status" in record && record.status === "waiting" && "waitingFor" in record && typeof record.waitingFor === "string" ? record.waitingFor : null,
+    jobId: "jobId" in record && typeof record.jobId === "string" ? record.jobId : null,
+    parkedJobId: "parkedJobId" in record && typeof record.parkedJobId === "string" ? record.parkedJobId : null,
+    procStart: record.procStart,
+    startedAt: "startedAt" in record && typeof record.startedAt === "number" ? record.startedAt : null,
+    unwatched: "unwatched" in record && record.unwatched === true,
+  };
+}
+
+/**
  * What a Claude process's PID record says of it (claudeProcessSession): its session, and what it waits on, where it
  * says so. Claude Code 2.1.330 writes `status` (idle, busy or waiting) and, while waiting, `waitingFor`: `permission
  * prompt` for an approval, `input needed` for a question, `dialog open` for any other dialog (its rewind list, `/model`,
@@ -421,7 +467,7 @@ export async function claudeProcessRecord(
   unreadable: "none" | "throw" = "none",
   kind: "interactive" | "bg" = "interactive",
   capture?: RecordGuard,
-): Promise<{ sessionId: string; waitingFor: string | null; jobId: string | null } | null> {
+): Promise<ProcessRecord | null> {
   if ((platform !== "linux" && platform !== "darwin" && platform !== "win32") || !Number.isSafeInteger(pid) || pid <= 0) return null;
   try {
     const path = join(configDir, "sessions", `${pid}.json`);
@@ -433,24 +479,10 @@ export async function claudeProcessRecord(
       throw error;
     }
     if (text === null) return null;
-    const record: unknown = JSON.parse(text);
-    if (record === null || typeof record !== "object" ||
-      !("pid" in record) || record.pid !== pid ||
-      !("kind" in record) || record.kind !== kind ||
-      !("sessionId" in record) || typeof record.sessionId !== "string" ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(record.sessionId) ||
-      !("procStart" in record) || typeof record.procStart !== "string") return null;
-    if (platform === "linux") {
-      if (!/^\d+$/.test(record.procStart)) return null;
-      const processStat = await readFile(`/proc/${pid}/stat`, "utf8");
-      const fields = processStat.slice(processStat.lastIndexOf(") ") + 2).split(" ");
-      if (fields[19] !== record.procStart) return null;
-    } else if (platform === "win32") {
-      const started = fileTimeMs(record.procStart);
-      if (started === null || (await table()).find((row) => row.pid === pid)?.started !== started) return null;
-    } else if (await darwinProcessStart(pid) !== record.procStart.replace(/\s+/g, " ").trim()) return null;
-    const waiting = "status" in record && record.status === "waiting" && "waitingFor" in record && typeof record.waitingFor === "string" ? record.waitingFor : null;
-    return { sessionId: record.sessionId, waitingFor: waiting, jobId: "jobId" in record && typeof record.jobId === "string" ? record.jobId : null };
+    const record = processRecord(text, pid, kind);
+    if (record === null || !await sameStart(pid, record.procStart, platform, table)) return null;
+    const { sessionId, waitingFor, jobId, parkedJobId } = record;
+    return { sessionId, waitingFor, jobId, parkedJobId };
   } catch (error) {
     if (error instanceof UnreadableClaudeRecord) throw error;
     // A closed process, absent/older native store or a torn write gives no identity.
@@ -700,12 +732,188 @@ export async function attachClientJob(
   return { job: await claudeAttachedJob(configDir, pid, attach) };
 }
 
+/** Files of `folder` named `<...>.json`, none where there is no such folder. */
+async function jsonFiles(folder: string): Promise<string[]> {
+  try { return (await readdir(folder)).filter((name) => name.endsWith(".json")); } catch (error) { if (absent(error)) return []; throw error; }
+}
+
+/** A small file's text with the check that it is still the file read; null for one gone since its folder was listed. */
+async function guardedFile(path: string): Promise<{ text: string | null; unchanged: () => boolean } | null> {
+  let unchanged = () => false;
+  try { return { text: await readSmallFile(path, 16 * 1024, (check) => { unchanged = check; }), unchanged: () => unchanged() }; } catch (error) { if (absent(error)) return null; throw error; }
+}
+
+/**
+ * The very process a journal or a worker's record names, by its exact start: a look at whether it still runs that waits
+ * for nothing, for the write itself. Null once it is gone, or its pid is another's. Rejects where that cannot be told.
+ */
+export async function runningProcess(
+  pid: number, procStart: string, platform: string = process.platform, windowsStarted: (pid: number) => number | undefined = windowsProcessStarted,
+): Promise<(() => boolean) | null> {
+  if (!processAlive(pid)) return null;
+  if (platform === "win32") {
+    // read now, as the table is a few seconds old; and processAlive too, as Windows still tells the start of a process that ended
+    const started = fileTimeMs(procStart), now = windowsStarted(pid);
+    if (started === null || now === undefined) throw new Error("Windows does not tell which process has this pid");
+    return now === started ? () => processAlive(pid) && windowsStarted(pid) === started : null;
+  }
+  const started = processStartIdentity(pid);
+  const same = await sameStart(pid, procStart, platform, recentProcessTable).catch((error) => {
+    if (absent(error) || (error as { code?: unknown }).code === "ESRCH") return false;
+    throw error;
+  });
+  if (!same) return null;
+  if (started === null) throw new Error("the system does not tell when this process started");
+  const runs = () => processStartIdentity(pid) === started && !exitedUnreaped(pid);
+  return runs() ? runs : null;
+}
+
+const wallClock = new WallClock();
+
+/**
+ * The terminals attached to a job now, by the journal each keeps: one that comes or leaves changes the folder's own time,
+ * and Claude writes a journal two or three times within 10 ms of the terminal's coming, never after (measured on 2.1.345
+ * and 2.1.355). Rejects on a journal that cannot be read, which may be another terminal's, and where there is no such folder.
+ */
+async function attachedTerminals(configDir: string, pid: number): Promise<AttachedTerminals> {
+  const folder = join(configDir, "daemon", "attach-journal");
+  const read: (() => boolean)[] = [];
+  const journals = await Promise.all((await jsonFiles(folder)).map(async (name): Promise<number | null> => {
+    const file = await guardedFile(join(folder, name));
+    if (file === null) return null;
+    read.push(file.unchanged);
+    const journal = JSON.parse(file.text ?? "") as { pid?: unknown; procStart?: unknown } | null;
+    if (typeof journal?.pid !== "number" || typeof journal.procStart !== "string") throw new Error("an attach journal names no process");
+    return await runningProcess(journal.pid, journal.procStart) === null ? null : journal.pid;
+  }));
+  // after the journals: a terminal that left while they were listed has then changed it just now
+  const { mtimeNs, mtimeMs } = await lstat(folder, { bigint: true });
+  return {
+    own: journals.includes(pid),
+    others: journals.filter((one) => one !== null && one !== pid).length,
+    quietFor: wallClock.since(Number(mtimeMs)),
+    unchanged: () => { try { return lstatSync(folder, { bigint: true }).mtimeNs === mtimeNs && read.every((same) => same()); } catch { return false; } },
+  };
+}
+
+/** The live background workers that run `job` or are watched. Rejects on a live process's record that cannot be read: it may be such a one. */
+async function jobWorkers(configDir: string, job: string): Promise<JobWorker[]> {
+  const folder = join(configDir, "sessions");
+  const workers = await Promise.all((await jsonFiles(folder)).map(async (name): Promise<JobWorker | null> => {
+    const pid = Number(name.slice(0, -5));
+    if (!Number.isSafeInteger(pid) || pid <= 0) return null;
+    try {
+      const file = await guardedFile(join(folder, name));
+      if (file === null) return null;
+      const record = processRecord(file.text ?? "", pid, "bg");
+      if (record === null || (record.unwatched && record.jobId !== job)) return null;
+      const runs = await runningProcess(pid, record.procStart);
+      if (runs === null) return null;
+      const { jobId, sessionId, waitingFor, unwatched, startedAt } = record;
+      return { job: jobId, sessionId, waitingFor, unwatched, age: startedAt === null ? 0 : wallClock.since(startedAt), unchanged: file.unchanged, runs };
+    } catch (error) {
+      if (!processAlive(pid)) return null;
+      throw error;
+    }
+  }));
+  return workers.filter((one) => one !== null);
+}
+
+/**
+ * What a transcript was found to say of its moving to a job: the session that job began with, for good, as Claude never
+ * takes such a record back; or nothing, in that file up to `searched`.
+ */
+const moves = new Map<string, { first: string } | { file: string; searched: number }>();
+
+/** How much of an old transcript's end is searched for its move, after which a Claude that resumed it may have written on. */
+const MOVED_SEARCH_BYTES = 4 * 1024 * 1024;
+/** How far a later look goes back into what was searched: that may have ended in the middle of the record. */
+const MOVED_OVERLAP_BYTES = 64 * 1024;
+
+/** The session job `job` began with, by the last record in this transcript that says `session` continues in that job. */
+async function moveIn(path: string, session: string, job: string): Promise<string | null> {
+  const key = `${path}\0${job}`;
+  const known = moves.get(key);
+  if (known !== undefined && "first" in known) return known.first;
+  const file = await openClaudeFile(path);
+  if (file === null) return null;
+  try {
+    const info = await file.stat({ bigint: true });
+    const id = `${info.dev}:${info.ino}`, size = Number(info.size);
+    const searched = known?.file === id && known.searched <= size ? known.searched : 0;
+    if (known !== undefined && searched === size) return null;
+    const start = Math.max(0, size - MOVED_SEARCH_BYTES, searched - MOVED_OVERLAP_BYTES);
+    const bytes = Buffer.alloc(size - start);
+    const { bytesRead } = await file.read(bytes, 0, bytes.length, start);
+    const end = bytes.subarray(0, bytesRead);
+    if (moves.size >= 256) moves.clear();
+    // no message holds these bytes: its text has every quote escaped
+    const named = `"continuedInSessionId":"${job}-`;
+    for (let at = end.lastIndexOf(named); at >= 0; at = at === 0 ? -1 : end.lastIndexOf(named, at - 1)) {
+      const next = continuedIn(end.subarray(end.lastIndexOf(10, at) + 1, end.indexOf(10, at) + 1 || end.length).toString("utf8"), session);
+      if (next === null) continue;
+      moves.set(key, { first: next });
+      return next;
+    }
+    if (bytesRead === bytes.length) moves.set(key, { file: id, searched: size });
+    return null;
+  } finally { await file.close(); }
+}
+
+/** The session a transcript's line says `session` continues in, null for any other line. */
+function continuedIn(line: string, session: string): string | null {
+  try {
+    const entry = JSON.parse(line) as { type?: unknown; sessionId?: unknown; continuedInSessionId?: unknown } | null;
+    return entry?.type === "continued-in" && entry.sessionId === session && typeof entry.continuedInSessionId === "string" && SESSION_ID.test(entry.continuedInSessionId)
+      ? entry.continuedInSessionId : null;
+  } catch { return null; }
+}
+
+/**
+ * The session `job` began with, where a transcript of `session` says it continues in that job (MoveFiles.link). Not only
+ * as its last word: another terminal, or the job itself, can resume the old conversation, and go on in it or move it to
+ * another job, while this Claude stays with its own.
+ */
+async function continuedInJob(configDir: string, session: string, job: string): Promise<{ first: string } | "empty" | "other"> {
+  const projects = join(configDir, "projects");
+  const folders = await readdir(projects).catch((error) => { if (absent(error)) return []; throw error; });
+  const paths = (await Promise.all(folders.map(async (folder) => {
+    const path = join(projects, folder, `${session}.jsonl`);
+    try { await lstat(path); return path; } catch (error) { if (absent(error)) return null; throw error; }
+  }))).filter((path) => path !== null);
+  for (const path of paths) {
+    const first = await moveIn(path, session, job);
+    if (first !== null) return { first };
+  }
+  return paths.length === 0 ? "empty" : "other";
+}
+
+/**
+ * Where the conversation of a Claude goes on whose PID record says it moved to a background job (`parkedJobId`, #6943).
+ * `←` does that, not compaction: the process stays in the pane and its record stays on `session`, while the job writes a
+ * transcript of its own. Proven by the record of the very process and by the old transcript, which says that it continues
+ * in that job; null where it does not say so (movedConversation). However often the person leaves the job and opens it
+ * again, /clear or /branch in it included, it stays that job (2.1.345 to 2.1.355). The job's live worker names the session
+ * it is in, else the job's state does. Whether the pane shows the job is another matter (shownJob).
+ */
+export async function claudeMovedSession(configDir: string, pid: number, record: { sessionId: string; parkedJobId: string | null }): Promise<ClaudeMoved | null> {
+  const job = record.parkedJobId;
+  if (job === null || !JOB_ID.test(job)) return null;
+  return await movedConversation(job, {
+    link: () => continuedInJob(configDir, record.sessionId, job).catch(() => "other" as const),
+    terminals: () => attachedTerminals(configDir, pid).catch(() => null),
+    workers: () => jobWorkers(configDir, job).catch(() => null),
+    state: () => claudeJobSession(configDir, job),
+  });
+}
+
 /**
  * The session a pane's one Claude process names in its own PID record, which Claude rewrites when
  * /clear or /resume switches it to another session in the same process, or, for a `claude attach`
- * client, the session of the job it opened (claudeAttachSession); null when the pane has no single
- * Claude process or neither can be trusted (claudeProcessSession). With `strict`, a record that cannot be
- * opened, two stores that claim the process, and an attach client throw instead. A strict null still does not
+ * client, the session of the job it opened (claudeAttachSession), or, for one whose conversation moved to a
+ * background job, that job's while the pane is proven to show it (claudeMovedSession); null when the pane has no
+ * single Claude process or none can be trusted (claudeProcessSession). With `strict`, a record that cannot be
+ * opened, two stores that claim the process, an attach client and a moved conversation throw instead. A strict null still does not
  * prove there is no record: a torn or oversized one, a store that is not there yet or not known (on Windows only
  * the record names it), or a failed Windows process table read returns null too.
  */
@@ -725,7 +933,17 @@ export async function claudeForegroundSession(
     if (attach !== null && strict) throw new Error("a claude attach client's session is its job's");
     // the state's own time says nothing of the client, which can open another job
     if (attach !== null) return attach.job === null ? null : await claudeJobSession(dir, attach.job, capture && ((unchanged) => capture(unchanged, Infinity)));
-    return (await claudeProcessRecord(home, only.pid, dir, process.platform, recentProcessTable, strict ? "throw" : "none", "interactive", capture))?.sessionId ?? null;
+    let own = () => true;
+    const record = await claudeProcessRecord(home, only.pid, dir, process.platform, recentProcessTable, strict ? "throw" : "none", "interactive",
+      (unchanged, at) => { own = unchanged; capture?.(unchanged, at); });
+    if (record === null || record.parkedJobId === null) return record?.sessionId ?? null;
+    if (strict) throw new Error("a conversation that moved to a background job is that job's");
+    const moved = await claudeMovedSession(dir, only.pid, record);
+    if (moved?.shown.shows !== "job") return null;
+    const { unchanged } = moved.shown;
+    // nor does any file's time say when the pane opened this job
+    capture?.(() => own() && unchanged(), Infinity);
+    return moved.session;
   } catch (error) {
     if (strict) throw error;
     // two stores claim the process, or one cannot be read: no session to pin

@@ -27,7 +27,7 @@ import { userHome } from "../../../../packages/protocol/user-home.ts";
 import { claudeAttachArgs, isClaudeCliScript, isNodeExecutable } from "./claude-argv.ts";
 import { transcriptContinuation } from "./claude-transcript-owner.ts";
 import { ConversationReadPending, ConversationUnavailable } from "../common/conversation-shared.ts";
-import { absent, AmbiguousClaudeStore, attachClientJob, attachedJobs, claudeProcessRecord, claudeProcessSession, claudeStoreKey, defaultClaudeConfigDir, environSource, isClaudeExecutable, isClaudeProcess, knownClaudeStores, MAX_JOB_STATE_BYTES, openClaudeFile, overrideSource, ownedClaudeFile, processClaudeConfigDir, processDirs, processRead, readSmallFile, recordState, SESSION_ID, type ClaudeSource, type SourceRead } from "./claude-sessions.ts";
+import { absent, AmbiguousClaudeStore, attachClientJob, attachedJobs, claudeMovedSession, claudeProcessRecord, claudeStoreKey, defaultClaudeConfigDir, environSource, isClaudeExecutable, isClaudeProcess, knownClaudeStores, MAX_JOB_STATE_BYTES, openClaudeFile, overrideSource, ownedClaudeFile, processClaudeConfigDir, processDirs, processRead, readSmallFile, recordState, SESSION_ID, type ClaudeSource, type SourceRead } from "./claude-sessions.ts";
 
 const MAX_PROJECT_NAME = 200;
 
@@ -533,8 +533,10 @@ export async function claudeRestoredPaste(
   const only = claude[0]!;
   try {
     const dir = await processClaudeConfigDir(only.pid, only.argv ?? [only.argv0 ?? only.name ?? ""], home) || defaultClaudeConfigDir(home);
-    const session = await claudeProcessSession(home, only.pid, dir);
-    if (session === null) return false;
+    const record = await claudeProcessRecord(home, only.pid, dir);
+    // a conversation that moved to a background job has its input box drawn by that job, whose pastes this record does not tell
+    if (record === null || record.parkedJobId !== null) return false;
+    const session = record.sessionId;
     const lines = (await readClaudeFileTail(join(dir, "history.jsonl"), HISTORY_TAIL_BYTES)).split("\n");
     let last: Record<string, unknown> | undefined;
     // the first line of the tail may be cut: it is never read as a prompt
@@ -576,7 +578,8 @@ export async function claudeRestoredPaste(
  * What the pane's one Claude process says in its PID record it waits on in its terminal (claudeProcessRecord), or null:
  * none said, no single Claude process, or a record that cannot be trusted. A `claude attach` client keeps no record: the
  * background worker that runs its job does, with `kind: "bg"` and that job's `jobId` (Claude Code 2.1.330 writes them, and
- * matches a job's worker by them); only one live worker of the job counts.
+ * matches a job's worker by them); only one live worker of the job counts. So does the worker of a job the conversation
+ * moved to, while the pane is proven to show it (claudeMovedSession).
  */
 export async function claudeForegroundWaiting(
   processes: readonly { pid: number; name?: string | null; argv0?: string | null; argv?: readonly string[] | null }[],
@@ -589,7 +592,12 @@ export async function claudeForegroundWaiting(
     const dir = await processClaudeConfigDir(only.pid, only.argv ?? [only.argv0 ?? only.name ?? ""], home) || defaultClaudeConfigDir(home);
     // as claudeForegroundSession tells them: `attach` behind options in a background session's own Claude is no client
     const attach = await attachClientJob(dir, only.pid, only.argv);
-    if (attach === null) return (await claudeProcessRecord(home, only.pid, dir))?.waitingFor ?? null;
+    if (attach === null) {
+      const record = await claudeProcessRecord(home, only.pid, dir);
+      if (record === null || record.parkedJobId === null) return record?.waitingFor ?? null;
+      const shown = (await claudeMovedSession(dir, only.pid, record))?.shown;
+      return shown?.shows === "job" ? shown.worker.waitingFor : null;
+    }
     if (attach.job === null) return null;
     const pids = (await readdir(join(dir, "sessions"))).flatMap((name) => /^[1-9]\d*\.json$/.test(name) ? [Number(name.slice(0, -5))] : []);
     const records = await Promise.all(pids.map((pid) => claudeProcessRecord(home, pid, dir, process.platform, recentProcessTable, "none", "bg")));
