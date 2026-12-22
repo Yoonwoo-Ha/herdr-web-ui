@@ -37,7 +37,7 @@ export const bunNeed = ({ ovis, floor, have }: BunRefusal): string => `Ovis ${ov
 export const bunRefusalText = (refusal: BunRefusal): string =>
   `${bunNeed(refusal)} Run \`${refusal.update}\` on the PC${refusal.update === "brew upgrade bun" ? " and restart Ovis there" : ""}, then press Update and restart.`;
 
-const REFUSAL = /Ovis (\S+) needs Bun (\S+) or newer; this PC has (\S+)\. Run `(bun upgrade|brew upgrade bun)`/;
+const REFUSAL = /Ovis ([\w.+-]+) needs Bun ([\w.+-]+) or newer; this PC has ([\w.+-]+)\. Run `(bun upgrade|brew upgrade bun)`/;
 
 /** The refusal in an update's error, whatever stands around it (an older updater puts the command it ran in front). */
 export function readBunRefusal(error: string): BunRefusal | null {

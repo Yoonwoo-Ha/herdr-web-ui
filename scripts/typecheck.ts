@@ -1,13 +1,26 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { typecheckAnswer } from "./bun-floor.ts";
+import { isReleaseFolder } from "../apps/host/platform/update-state.ts";
+import { DEFAULT_PORT } from "../packages/protocol/protocol.ts";
+import { REFUSED, typecheckAnswer } from "./bun-floor.ts";
 import { BUN_CHECK, DECLARATION_BUILD, TYPECHECK_PROJECTS } from "./declarations.ts";
 import { pcRowOffenders } from "./pc-row-convention.ts";
 
 export {};
 
 const checkout = join(import.meta.dir, "..");
-const answer = typecheckAnswer({ root: checkout, manifest: readFileSync(join(checkout, "package.json"), "utf8"), have: Bun.version, asked: process.env["OVIS_PC_ROW_RULE"] === "1" });
+const asked = process.env["OVIS_PC_ROW_RULE"] === "1";
+const answer = typecheckAnswer({ root: checkout, manifest: readFileSync(join(checkout, "package.json"), "utf8"), have: Bun.version, asked });
+// The one step of an update in which the updater of the version before runs this version's code, while that version still
+// serves, and shows what it says when it stops: so what this version's server would refuse to start for is said here
+if (answer?.code !== REFUSED && !asked && isReleaseFolder(checkout)) {
+  const { coreTooOld } = await import("../apps/host/herdr-core/start-check.ts");
+  const refusal = await coreTooOld({ stateDir: join(checkout, "../../.."), port: Number(process.env["PORT"] || DEFAULT_PORT) });
+  if (refusal !== null) {
+    console.error(refusal);
+    process.exit(REFUSED);
+  }
+}
 if (answer !== null) {
   (answer.code === 0 ? console.log : console.error)(answer.line);
   process.exit(answer.code);

@@ -2,6 +2,7 @@ import { Suspense, useContext, useEffect, useState } from "react";
 import { Download, FlaskConical, Info, X } from "lucide-react";
 import { CHECKOUT_CHANGED_REASON, DESKTOP_APP_UPDATES, SUMMARY_GROUPS, type SummaryGroup, type UpdateChannel, type UpdateNotes, type UpdateStatus } from "../../../../packages/protocol/update.ts";
 import { BUN_GONE, readBunRefusal } from "../../../../packages/protocol/bun-requirement.ts";
+import { readHcRefusal } from "../../../../packages/protocol/hc-version.ts";
 import { useHerdrUpdate } from "../lib/herdrUpdate.ts";
 import { runningAppVersion, runningHerdrVersion, staleClientVersion, versionLabel } from "../lib/runningVersion.ts";
 import { useResolvedLanguage } from "../lib/settingsSelectors.ts";
@@ -39,6 +40,8 @@ export function blockedReasonWords(reason: string, t: Translate): string {
 function updateNeeds(error: string | null | undefined, t: Translate): string | null {
   if (!error) return null;
   if (error === BUN_GONE) return t("Bun was replaced on this PC after Ovis started. Restart Ovis there, then press Update and restart.");
+  const core = readHcRefusal(error);
+  if (core !== null) return t("Ovis needs herdr-core {version} or newer. Run `{command}` on the PC, then press Update and restart.", { version: core, command: "herdr-core update" });
   const bun = readBunRefusal(error);
   if (bun === null) return null;
   const values = { version: bun.ovis, floor: bun.floor, have: bun.have, command: bun.update };

@@ -23,7 +23,7 @@ export interface TypecheckRun {
 }
 
 /** `bun run` adds no `error: script "typecheck" exited with code 1` line of its own after this one: the sentence stays the last. */
-const REFUSED = 2;
+export const REFUSED = 2;
 
 /**
  * Null where the type check runs; else what it says instead, and its exit code. It is Bun's own `bun check`, which came

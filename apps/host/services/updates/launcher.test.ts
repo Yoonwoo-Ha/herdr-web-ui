@@ -13,7 +13,8 @@ type Seen = { what: string; boot?: string; pid?: number; cwd?: string; notice?: 
 
 // A server as the launcher sees one: it talks through the real channel (apps/host/platform/launcher-channel.ts), answers
 // /api/health with its boot id, and logs what happens to it. One that finds `fail-once` (removed) or `fail-always`
-// in its folder exits at once, as a release that cannot start does; one that finds `crash-soon` answers, and exits
+// in its folder exits at once, as a release that cannot start does; one that finds `refuses` tells the
+// launcher what is in it as its reason first, as a server that refuses to start does; one that finds `crash-soon` answers, and exits
 // once accepted, as a release that passes its health check and then falls over does; one that finds `never-answers`
 // runs but answers its health check with 503, as a release still starting on a busy host does.
 const SERVER = `
@@ -25,6 +26,10 @@ if (existsSync("fail-once") || existsSync("fail-always")) {
   rmSync("fail-once", { force: true });
   say("start-failed");
   process.exit(4);
+}
+if (existsSync("refuses")) {
+  await new Promise((sent) => process.send({ type: "start-refused", reason: readFileSync("refuses", "utf8") }, undefined, undefined, sent));
+  process.exit(1);
 }
 process.on("message", (message) => {
   say("message:" + message.type);
@@ -241,10 +246,23 @@ describe.skipIf(LAUNCHER === null)("ovis-launcher", () => {
     await send(run, { type: "activate", release: { directory: bad, revision: REVISION } });
     const restored = await acceptedAfter(run, first.boot!);
     expect(restored.cwd).toBe(run.source);
-    expect(restored.notice).toContain("Previous version restored.");
+    expect(restored.notice).toBe("The new bridge failed its startup health check. Ovis's console or log on the PC says why. Previous version restored.");
     expect(seen(run).some((event) => event.what === "start-failed" && event.cwd === bad)).toBe(true);
     expect(JSON.parse(readFileSync(join(run.state, "failed.json"), "utf8"))).toEqual({ revision: REVISION });
     expect(existsSync(join(run.state, "current.json"))).toBe(false);
+  }, LIMIT_MS * 2);
+
+  it("tells the restored server the new one's own reason where it refused to start", async () => {
+    const run = await launch();
+    const first = await accepted(run);
+    const bad = join(run.state, "release-refuses");
+    mkdirSync(bad);
+    // a NUL in the environment would keep the server from before from starting at all
+    writeFileSync(join(bad, "refuses"), "Ovis needs herdr-core 0.1.23 or newer.\0 Update herdr-core.");
+    await send(run, { type: "activate", release: { directory: bad, revision: REVISION } });
+    const restored = await acceptedAfter(run, first.boot!);
+    expect(restored.cwd).toBe(run.source);
+    expect(restored.notice).toBe("Ovis needs herdr-core 0.1.23 or newer.  Update herdr-core. Previous version restored.");
   }, LIMIT_MS * 2);
 
   it("rolls back an update it cannot record, as the supervisor did when its commit failed", async () => {
@@ -330,6 +348,27 @@ describe.skipIf(LAUNCHER === null)("ovis-launcher", () => {
     await until(() => seen(run).find((event) => event.what === "start" && event.cwd === first.cwd && event.boot !== first.boot), "the release it ran, started again", LIMIT_MS * 2);
     expect(readlinkSync(join(home, "bin"))).toBe(join("releases", "a"));
   }, LIMIT_MS * 4);
+
+  // the notice reaches every admitted device (launcher-updates.ts), so the link's path stays in the launcher's own log
+  it.skipIf(process.platform === "win32")("takes back an update whose link another install changed meanwhile, and names no path of the PC for it", async () => {
+    const run = await launch({ binary: true });
+    const home = join(run.dir, "home");
+    const first = await accepted(run);
+    const next = binaryRelease(home, "b");
+    // the update answers only once the other install has been: what is read then is no longer what the update started from
+    writeFileSync(join(next, "never-answers"), "");
+    await send(run, { type: "activate", release: { directory: next, revision: REVISION } });
+    await until(() => seen(run).find((event) => event.what === "start" && event.cwd === next), "the update's server");
+    binaryRelease(home, "c");
+    rmSync(join(home, "bin"));
+    symlinkSync(join("releases", "c"), join(home, "bin"));
+    rmSync(join(next, "never-answers"));
+    const restored = await acceptedAfter(run, first.boot!);
+    expect(restored.cwd).toBe(first.cwd);
+    expect(restored.notice).toBe("Another install changed this Ovis while the update started. Previous version restored.");
+    run.launcher.kill("SIGTERM");
+    expect(await new Response(run.launcher.stderr).text()).toContain(join(home, "bin"));
+  }, LIMIT_MS * 2);
 
   it.skipIf(process.platform === "win32")("stops at once on SIGTERM while its launch plan is held up", async () => {
     const run = await launch({ env: { TEST_SLOW_PLAN: "1" } });

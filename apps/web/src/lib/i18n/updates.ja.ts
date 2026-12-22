@@ -50,6 +50,7 @@ export const UPDATES_JA: Record<string, string> = {
   "Restart to Update": "再起動してアップデート",
   "Starting the update…": "更新を開始しています…",
   "The update could not be installed.": "更新をインストールできませんでした。",
+  "Ovis needs herdr-core {version} or newer. Run `{command}` on the PC, then press Update and restart.": "Ovis には herdr-core {version} 以降が必要です。PC で `{command}` を実行してから「更新して再起動」を押してください。",
   "Ovis {version} needs Bun {floor} or newer; this PC has {have}. Run `{command}` on the PC, then press Update and restart.": "Ovis {version} には Bun {floor} 以降が必要ですが、この PC の Bun は {have} です。PC で `{command}` を実行してから「更新して再起動」を押してください。",
   "Ovis {version} needs Bun {floor} or newer; this PC has {have}. Run `{command}` on the PC and restart Ovis there, then press Update and restart.": "Ovis {version} には Bun {floor} 以降が必要ですが、この PC の Bun は {have} です。PC で `{command}` を実行して Ovis を再起動してから「更新して再起動」を押してください。",
   "Bun was replaced on this PC after Ovis started. Restart Ovis there, then press Update and restart.": "Ovis の起動後にこの PC の Bun が置き換えられました。PC で Ovis を再起動してから「更新して再起動」を押してください。",

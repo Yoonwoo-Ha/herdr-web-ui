@@ -2,6 +2,7 @@ import { describe, expect, it, spyOn } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { HC_UPDATE_FIRST, HC_UPDATE_REQUIRED, MIN_HC_VERSION } from "../../../../packages/protocol/hc-version.ts";
 import { DESKTOP_APP_UPDATES, type InstalledNotes, type UpdateNotes, type UpdateStatus } from "../../../../packages/protocol/update.ts";
 import * as desktopUpdate from "../lib/desktopUpdate.ts";
 import { SettingsProvider } from "../lib/settings.ts";
@@ -90,6 +91,17 @@ describe("an update the PC's Bun is too old for", () => {
       expect(html).toContain(sentence);
       expect(html).not.toContain("typecheck.ts");
     }
+  });
+
+  it.each([
+    ["en", "Ovis needs herdr-core 0.1.23 or newer. Run `herdr-core update` on the PC, then press Update and restart."],
+    ["ko", "Ovis에는 herdr-core 0.1.23 이상이 필요합니다. PC에서 `herdr-core update`를 실행한 뒤"],
+    ["ja", "Ovis には herdr-core 0.1.23 以降が必要です。PC で `herdr-core update` を実行してから"],
+    ["zh", "Ovis 需要 herdr-core 0.1.23 或更高版本。请在 PC 上运行 `herdr-core update`，"],
+  ] as const)("says the PC's herdr-core is too old, whichever way the update learned it, in %s", (language, words) => {
+    const before = `/home/u/.bun/bin/bun --bun run failed: $ bun scripts/typecheck.ts\n${HC_UPDATE_FIRST}`;
+    const atStart = `${HC_UPDATE_REQUIRED} Previous version restored.`;
+    for (const error of [before, atStart]) for (const html of shown(language, error.replaceAll(MIN_HC_VERSION, "0.1.23"))) expect(html).toContain(words);
   });
 
   it("wraps on the line, where any other failure is one line and a Details button", () => {

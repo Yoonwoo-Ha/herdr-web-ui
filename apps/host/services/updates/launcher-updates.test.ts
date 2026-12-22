@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { updateStateDir } from "../../platform/update-state.ts";
+import { launcherNotice } from "./launcher-updates.ts";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -70,3 +71,22 @@ it("runs the checkout's updater when the launcher kept the saved release, and ke
     clearTimeout(timer);
   }
 }, 30_000);
+
+// every admitted device reads the notice (UpdateStatus.error), and a launcher is replaced later than its server is
+it("shows an earlier launcher's notice only where it names nothing of the PC, and a later one's as it is", () => {
+  const shown = (notice: string, protocol?: string) => launcherNotice({ OVIS_UPDATE_NOTICE: notice, OVIS_LAUNCHER_PROTOCOL: protocol });
+  const failed = "The new bridge failed its startup health check. Previous version restored.";
+  const stopped = "The update stopped 3 times within 5 minutes of starting. Previous version restored.";
+  const linked = "/home/somebody/.local/share/ovis/bin was changed by another install while the update started. Previous version restored.";
+  const kept = "The update could not be started. Ovis's console or log on the PC says why. Previous version restored.";
+  for (const protocol of [undefined, "1", "2"]) {
+    expect(shown(failed, protocol)).toBe(failed);
+    expect(shown(stopped, protocol)).toBe(stopped);
+    expect(shown(linked, protocol)).toBe(kept);
+    expect(shown(`${stopped} What records it could not be put back (/home/somebody: denied), so the next start may run the update again.`, protocol)).toBe(kept);
+  }
+  const current = "Another install changed this Ovis while the update started. Previous version restored.";
+  expect(shown(current, "3")).toBe(current);
+  expect(launcherNotice({ OVIS_UPDATE_NOTICE: "", OVIS_LAUNCHER_PROTOCOL: "3" })).toBeUndefined();
+  expect(launcherNotice({})).toBeUndefined();
+});

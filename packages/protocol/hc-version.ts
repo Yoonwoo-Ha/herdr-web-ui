@@ -21,3 +21,12 @@ export function supportedHcVersion(version: unknown): boolean {
 
 /** A version refusal leaves the running core and its terminals alone. */
 export const HC_UPDATE_REQUIRED = `Ovis needs herdr-core ${MIN_HC_VERSION} or newer. Update herdr-core and restart it when it is safe to interrupt its terminals.`;
+
+/** What an update says before it installs a version this PC's herdr-core is too old for. `herdr-core update` keeps the terminals running. */
+export const hcUpdateFirst = (minimum: string): string => `Ovis needs herdr-core ${minimum} or newer. Run \`herdr-core update\` on the PC, then press Update and restart.`;
+export const HC_UPDATE_FIRST = hcUpdateFirst(MIN_HC_VERSION);
+
+/** The herdr-core version an update's error asks for (either sentence above, of any Ovis version), or null for any other error. */
+export function readHcRefusal(error: string): string | null {
+  return /Ovis needs herdr-core (\d+\.\d+\.\d+) or newer\./.exec(error)?.[1] ?? null;
+}

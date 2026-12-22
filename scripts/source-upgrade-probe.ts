@@ -4,7 +4,7 @@
  * as a PC may have, must find, build and switch to this commit through its own updater. scripts/upgrade-probe.ts is the
  * compiled server's.
  *
- *   bun scripts/source-upgrade-probe.ts [--from <X.Y.Z>] [--bun <X.Y.Z>]... [--candidate <commit>] [--hc <herdr-core>]
+ *   bun scripts/source-upgrade-probe.ts [--from <X.Y.Z>] [--bun <X.Y.Z>]... [--candidate <commit>] [--hc <herdr-core>] [--launcher]
  *
  * The updater that installs a release is always the one of the version before, on the Bun that PC has. So a release that
  * needs a newer Bun than that updater can cope with leaves everybody on the old version (#7313, #7383: 0.5.18). Per Bun
@@ -15,20 +15,23 @@
  *   FAILED     anything else, with the text the app shows
  *
  * --from: the newest release before the candidate. --bun: the oldest Bun that release says it runs on (engines.bun in
- * its package.json, 1.4.0 for the ones that named none); repeat it to run several side by side. --hc runs both servers on
- * that herdr-core, with a session of its own, in place of the default runtime with no herdr.
+ * its package.json, 1.4.0 for the ones that named none); repeat it to run several side by side. --hc: a PC with that
+ * herdr-core in ~/.local/bin and no herdr, which no setting names: both servers must find it and choose it by themselves,
+ * with a core of the probe's own. Without it both serve herdr, with none on the PC. --launcher: the release runs under
+ * its own Rust launcher (crates/ovis-launcher, built here with cargo), whose server runs the updater, in place of managed.ts.
  *
  * Every Bun comes from its GitHub release into a folder of its own and is checked against that release's
  * SHASUMS256.txt. HOME, the state folder and `origin` (a local bare repository) are the probe's own. Exit 0 with no
  * FAILED, 1 with one, 2 when the probe itself could not run. Linux and macOS.
  */
 import { type ChildProcess, spawn } from "node:child_process";
-import { chmodSync, closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { compareVersions } from "../apps/host/services/updates/release-notes.ts";
 import { bunFloor, bunRefusalText, readBunRefusal } from "../packages/protocol/bun-requirement.ts";
+import { HC_UPDATE_FIRST } from "../packages/protocol/hc-version.ts";
 import { latestTag, type UpdateStatus } from "../packages/protocol/update.ts";
 import { refuseHeavyHere } from "./no-heavy-here.ts";
 import { sha256 } from "./release-assets.ts";
@@ -46,8 +49,8 @@ export type Verdict = "INSTALLED" | "TOLD" | "FAILED";
 /** What a failed install comes to: TOLD only where the text ends in the sentence, with at most the command that said it in front. */
 export function verdictOf(error: string): Verdict {
   const refusal = readBunRefusal(error);
-  if (refusal === null) return "FAILED";
-  const sentence = bunRefusalText(refusal);
+  if (refusal === null && !error.endsWith(HC_UPDATE_FIRST)) return "FAILED";
+  const sentence = refusal === null ? HC_UPDATE_FIRST : bunRefusalText(refusal);
   const before = error.slice(0, -sentence.length);
   return error.endsWith(sentence) && (before === "" || /^\S+ --bun run failed: \$ bun scripts\/typecheck\.ts\s+$/.test(before)) ? "TOLD" : "FAILED";
 }
@@ -123,7 +126,16 @@ async function stop(server: ChildProcess): Promise<void> {
   if (!await Promise.race([exited, Bun.sleep(15_000).then(() => false)])) process.kill(-server.pid!, "SIGKILL");
 }
 
-interface Plan { work: string; upstream: string; from: string; candidate: { version: string; revision: string }; hc: string | undefined }
+/** The Rust launcher of the release `tag`, built from its own sources. */
+async function buildLauncher(upstream: string, tag: string, into: string): Promise<string> {
+  mkdirSync(into);
+  await git("--git-dir", upstream, "archive", "--output", join(into, "source.tar"), tag, "crates/ovis-launcher");
+  await run(["tar", "-xf", "source.tar"], into);
+  await run(["cargo", "build", "--locked", "--quiet", "--target-dir", join(into, "target")], join(into, "crates", "ovis-launcher"));
+  return join(into, "target", "debug", "ovis-launcher");
+}
+
+interface Plan { work: string; upstream: string; from: string; candidate: { version: string; revision: string }; hc: string | undefined; launcher: string | null }
 
 async function probe(bunVersion: string, plan: Plan): Promise<{ verdict: Verdict; said: string }> {
   const { upstream, candidate, from } = plan;
@@ -133,9 +145,10 @@ async function probe(bunVersion: string, plan: Plan): Promise<{ verdict: Verdict
   for (const dir of [home, temp, ...["state", "config", "run"].map((name) => join(work, name))]) mkdirSync(dir, { recursive: true, mode: 0o700 });
   const say = (line: string) => console.log(`[${bunVersion}] ${line}`);
   const bun = await installBun(bunVersion, join(work, "bun"));
-  // nothing of this process's but the PATH: no CI variable, no proxy of a test, no Ovis or herdr setting
+  // nothing of this process's but the PATH: no CI variable, no proxy of a test, no Ovis or herdr setting. A herdr on that
+  // PATH would keep the PC on herdr, so a PC with herdr-core alone has the system's
   const env: Record<string, string> = {
-    PATH: `${dirname(bun)}:${process.env["PATH"] ?? "/usr/bin:/bin"}`, HOME: home, LANG: "C.UTF-8", TMPDIR: temp,
+    PATH: `${dirname(bun)}:${(plan.hc === undefined ? process.env["PATH"] : undefined) ?? "/usr/bin:/bin"}`, HOME: home, LANG: "C.UTF-8", TMPDIR: temp,
     XDG_CONFIG_HOME: join(work, "config"), XDG_STATE_HOME: join(work, "state"), XDG_RUNTIME_DIR: join(work, "run"), GIT_CONFIG_NOSYSTEM: "1",
   };
   await run(["git", "clone", "--quiet", "--branch", "main", upstream, checkout], work, env);
@@ -143,12 +156,21 @@ async function probe(bunVersion: string, plan: Plan): Promise<{ verdict: Verdict
   // as `bun run start` leaves it, without the page: nobody opens the old one here
   await run([bun, "install", "--frozen-lockfile"], checkout, env);
   const port = freePort(), log = join(work, "server.log"), at = `http://127.0.0.1:${port}`;
-  const core = plan.hc === undefined ? null : { bin: plan.hc, env: isolatedHcEnv(work, { PATH: "/usr/bin:/bin", SHELL: "/bin/sh", HC_SESSION: `p${port}` }) };
+  let core: { bin: string; env: Record<string, string> } | null = null;
+  if (plan.hc !== undefined) {
+    let bin = home;
+    for (const name of [".local", "bin"]) mkdirSync(bin = join(bin, name), { mode: 0o700 });
+    bin = join(bin, "herdr-core");
+    copyFileSync(plan.hc, bin);
+    chmodSync(bin, 0o755);
+    core = { bin, env: isolatedHcEnv(work, { PATH: env["PATH"]!, SHELL: "/bin/sh", HC_SESSION: `p${port}` }) };
+  }
   const output = openSync(log, "a");
-  const server = spawn(bun, ["run", "apps/host/managed.ts"], {
+  const [command, ...args] = plan.launcher === null ? [bun, "run", "apps/host/managed.ts"] : [plan.launcher, bun, "apps/host/launch-plan.ts"];
+  const server = spawn(command!, args, {
     cwd: checkout, detached: true, stdio: ["ignore", output, output],
-    env: { ...env, HOST: "127.0.0.1", PORT: String(port), OVIS_STATE_DIR: state, OVIS_TOKEN: TOKEN, OVIS_AUTO_UPDATE: "0", HERDR_SOCKET: join(work, "no-herdr.sock"),
-      ...(core === null ? { OVIS_RUNTIME: "herdr" } : { OVIS_RUNTIME: "herdr-core", OVIS_HC_BIN: core.bin, OVIS_HC_ENV: JSON.stringify(core.env) }) },
+    env: { ...env, HOST: "127.0.0.1", PORT: String(port), OVIS_STATE_DIR: state, OVIS_TOKEN: TOKEN, OVIS_AUTO_UPDATE: "0",
+      ...(core === null ? { OVIS_RUNTIME: "herdr", HERDR_SOCKET: join(work, "no-herdr.sock") } : core.env) },
   });
   closeSync(output);
   const pids: number[] = [];
@@ -167,7 +189,11 @@ async function probe(bunVersion: string, plan: Plan): Promise<{ verdict: Verdict
   };
   try {
     await until(`v${from} answers`, 60, server, async () => (await status())?.managed === true ? true : null);
-    if (core !== null) pids.push(...await corePids(core.bin, core.env));
+    if (core !== null) {
+      const health = await (await get("/api/health?scope=bridge"))?.json() as { runtime?: unknown } | undefined;
+      if (health?.runtime !== "herdr-core") throw new Error(`v${from} serves ${String(health?.runtime)} on a PC with herdr-core alone`);
+      pids.push(...await corePids(core.bin, core.env));
+    }
     say(`v${from} runs${core === null ? "" : " on herdr-core"}; its updater looks for v${candidate.version}`);
     await until("the check is taken", 30, server, () => ask("check"));
     await until(`v${candidate.version} is on offer`, 60, server, async () => {
@@ -185,8 +211,8 @@ async function probe(bunVersion: string, plan: Plan): Promise<{ verdict: Verdict
       return now?.current_revision === candidate.revision && now.phase === "idle" ? now : null;
     });
     if (ended.phase === "error") return { verdict: verdictOf(ended.error!), said: ended.error! };
-    // the old supervisor hands over to the candidate's own, which starts its bridge once more
-    await until("the candidate's supervisor takes over", 90, server, async () => {
+    // the old supervisor hands over to the candidate's own, which starts its bridge once more; the Rust launcher stays
+    if (plan.launcher === null) await until("the candidate's supervisor takes over", 90, server, async () => {
       return /handing over to the new supervisor[\s\S]*^Managed updates:/m.test(readFileSync(log, "utf8")) ? true : null;
     });
     const running = await until("the candidate answers", 60, server, async () => { const now = await status(); return now?.current_revision === candidate.revision ? now : null; });
@@ -207,7 +233,7 @@ async function probe(bunVersion: string, plan: Plan): Promise<{ verdict: Verdict
 async function main(argv: string[]): Promise<number> {
   refuseHeavyHere("the source upgrade probe");
   const { values } = parseArgs({ args: argv, strict: true, allowPositionals: false,
-    options: { from: { type: "string" }, bun: { type: "string", multiple: true }, candidate: { type: "string" }, hc: { type: "string" } } });
+    options: { from: { type: "string" }, bun: { type: "string", multiple: true }, candidate: { type: "string" }, hc: { type: "string" }, launcher: { type: "boolean", default: false } } });
   const revision = await git("rev-parse", `${values.candidate ?? "HEAD"}^{commit}`);
   const from = values.from?.replace(/^v/, "") ?? latestTag((await git("tag", "--merged", `${revision}^`, "--list", "v*")).split("\n"), "stable")?.slice(1);
   if (from === undefined) throw new Error("No release tag is an ancestor of the candidate: fetch the whole history with its tags");
@@ -222,8 +248,9 @@ async function main(argv: string[]): Promise<number> {
     await git("init", "--quiet", "--bare", "--initial-branch=main", upstream);
     writeFileSync(join(upstream, "objects", "info", "alternates"), `${resolve(root, await git("rev-parse", "--git-common-dir"), "objects")}\n`);
     for (const [ref, commit] of [["refs/heads/main", revision], [`refs/tags/v${from}`, old], [`refs/tags/v${version}`, revision]] as const) await git("--git-dir", upstream, "update-ref", ref, commit);
-    console.log(`v${from} -> v${version} (${revision.slice(0, 12)}) on Bun ${buns.join(", ")}${values.hc ? `, on ${values.hc}` : ""}`);
-    const results = await Promise.all(buns.map(async (bun) => ({ bun, ...await probe(bun, { work, upstream, from, candidate: { version, revision }, hc: values.hc }) })));
+    console.log(`v${from} -> v${version} (${revision.slice(0, 12)}) on Bun ${buns.join(", ")}${values.hc ? `, on ${values.hc}` : ""}${values.launcher ? ", under its Rust launcher" : ""}`);
+    const launcher = values.launcher ? await buildLauncher(upstream, `v${from}`, join(work, "launcher")) : null;
+    const results = await Promise.all(buns.map(async (bun) => ({ bun, ...await probe(bun, { work, upstream, from, candidate: { version, revision }, hc: values.hc, launcher }) })));
     for (const { bun, verdict, said } of results) console.log(`${verdict}  Bun ${bun}: ${said}`);
     return results.some(({ verdict }) => verdict === "FAILED") ? 1 : 0;
   } finally {

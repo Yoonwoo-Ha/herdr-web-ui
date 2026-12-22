@@ -2,8 +2,10 @@ import { spawn } from "node:child_process";
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { CHECKOUT_CHANGED_REASON, latestTag, noInstalledNotes, readUpdateChannel, tagVersion, type UpdateChannel, noUpdateNotes, unmanagedUpdateStatus, type InstalledNotes, type UpdateCommand, type UpdateNotes, type UpdateStatus } from "../../../../packages/protocol/update.ts";
-import { BUN_GONE, bunRefusalText } from "../../../../packages/protocol/bun-requirement.ts";
+import { BUN_GONE, bunRefusalText, readBunRefusal } from "../../../../packages/protocol/bun-requirement.ts";
+import { hcUpdateFirst, readHcRefusal } from "../../../../packages/protocol/hc-version.ts";
 import { bunRefusal } from "../../platform/bun-update.ts";
+import { ShownFailure, stoppedAt } from "../../platform/shown-failure.ts";
 import { compareVersions, releaseNotes, releaseSummaries, SUMMARIES_FILE } from "./release-notes.ts";
 import { isReleaseFolder, releaseIn, sameDir } from "../../platform/update-state.ts";
 import { builtVersion, packageVersion, releaseVersion } from "../../platform/build-version.ts";
@@ -200,6 +202,8 @@ export class Updater {
   release: Release | null = null;
   notes: UpdateNotes = noUpdateNotes();
   installed: InstalledNotes = noInstalledNotes();
+  /** What the last failure said in full, for the console alone (whoever publishes the status logs it): status.error is read by every device. */
+  failureDetail: string | null = null;
   private busy = false;
   private installing: AbortController | null = null;
   private fetching: AbortController | null = null;
@@ -438,7 +442,7 @@ export class Updater {
     if (await test()) return true;
     if (await this.git("rev-parse", "--is-shallow-repository") !== "true") return false;
     if (!byUser && Date.now() < this.unshallowRetryAt) {
-      throw new Error(`The checkout's history is not fully fetched; the unshallow fetch failed and the next attempt is at ${new Date(this.unshallowRetryAt).toISOString()}.`);
+      throw new ShownFailure(`The checkout's history is not fully fetched; the unshallow fetch failed and the next attempt is at ${new Date(this.unshallowRetryAt).toISOString()}.`);
     }
     try { await this.fetchInto(() => this.unshallowFetch(UNSHALLOW_TIMEOUT_MS)); }
     catch (error) {
@@ -511,11 +515,23 @@ export class Updater {
     return refusal === null ? null : bunRefusalText(refusal);
   }
 
+  /** What the app says of a failure: its own words, what the release's type check step (scripts/typecheck.ts) says this PC is missing, or the step it ended. */
+  private shown(error: unknown, full: string): string {
+    if (error instanceof ShownFailure) return error.shown;
+    const { step } = this.status;
+    // said anew from what is read out of it: the command and its other output stay behind
+    const bun = step === "typecheck" ? readBunRefusal(full) : null;
+    if (bun !== null) return bunRefusalText(bun);
+    const core = step === "typecheck" ? readHcRefusal(full) : null;
+    return core === null ? stoppedAt(step) : hcUpdateFirst(core);
+  }
+
   /** `expectedRevision`: the release a manual install was offered; the install goes ahead only
    * while the check it starts with still offers exactly that one. */
   async request(command: UpdateCommand, byUser = false, expectedRevision?: string, installId?: string): Promise<void> {
     if (this.busy || !this.status.managed || this.controller.signal.aborted) return;
     this.busy = true;
+    this.failureDetail = null;
     // the id of the install this run is (its request's): what a cancel must name
     this.runId = command === "install" ? installId ?? null : null;
     let stage: string | null = null;
@@ -583,7 +599,7 @@ export class Updater {
         const reason = await this.sourceBlock();
         if (reason) {
           this.patch({ blocked_reason: reason, available: false });
-          throw new Error(reason);
+          throw new ShownFailure(reason);
         }
         signal.throwIfAborted();
         this.installing = null;
@@ -626,7 +642,8 @@ export class Updater {
           writeFileSync(join(this.options.stateDir, "failed.json"), JSON.stringify({ revision: attempted }), { mode: 0o600 });
         } catch { }
       }
-      this.patch({ phase: "error", step: null, error: error instanceof Error ? error.message : String(error), ...(checked ? {} : { available: false }) });
+      this.failureDetail = error instanceof Error ? error.message : String(error);
+      this.patch({ phase: "error", step: null, error: this.shown(error, this.failureDetail), ...(checked ? {} : { available: false }) });
     } finally {
       if (stage) rmSync(stage, { recursive: true, force: true });
       this.installing = null;

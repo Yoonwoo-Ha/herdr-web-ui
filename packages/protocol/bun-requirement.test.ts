@@ -25,5 +25,7 @@ describe("the sentence for a PC whose Bun is too old", () => {
       expect(readBunRefusal(`/opt/bun --bun run failed: $ bun scripts/typecheck.ts\n${bunRefusalText(refusal)}`)).toEqual(refusal);
     }
     expect(readBunRefusal("bun run build failed: 1")).toBeNull();
+    // what is read is said again to every device (updater.ts): a version, never a path
+    expect(readBunRefusal("Ovis 0.5.19 needs Bun 1.5 or newer; this PC has /home/somebody/bun. Run `bun upgrade` on the PC")).toBeNull();
   });
 });

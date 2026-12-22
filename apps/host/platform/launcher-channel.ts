@@ -47,9 +47,11 @@ if (LAUNCHED_BY_RUST) {
     // stop never ends, must not run on with nothing to restart or stop it
     setTimeout(() => process.exit(1), LAUNCHER_GONE_EXIT_MS).unref();
   });
-  process.send = (message: unknown): boolean => {
-    if (gone) return false;
-    socket.write(`${JSON.stringify(message)}\n`);
+  // the callback Node takes last says the line left: a server that ends next waits for it (start-refusal.ts)
+  process.send = (message: unknown, ...rest: unknown[]): boolean => {
+    const done = rest.find((given) => typeof given === "function") as ((error: Error | null) => void) | undefined;
+    if (gone) { done?.(new Error("the launcher is gone")); return false; }
+    socket.write(`${JSON.stringify(message)}\n`, (error) => done?.(error ?? null));
     return true;
   };
 }

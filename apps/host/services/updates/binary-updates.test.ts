@@ -71,7 +71,9 @@ describe.skipIf(process.platform === "win32")("an installed binary's updates", (
     // a manifest that is there and fails its signature is no release to offer, and says so
     const other = generateKeyPair();
     release(releases, "1.2.5", other.privateKeyPem, client(commit(3)));
-    await expect(updates.ships("1.2.5", signal)).rejects.toThrow("cannot be trusted");
+    // what is wrong with it is the console's; the app says that it is not to be trusted
+    await expect(updates.ships("1.2.5", signal)).rejects.toMatchObject({ message: expect.stringContaining("The release v1.2.5 cannot be trusted: "),
+      shown: "The release v1.2.5 cannot be trusted. Ovis's console or log on the PC says why." });
   });
 
   it("downloads an update beside the release that runs, leaving bin to the launcher", async () => {

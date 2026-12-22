@@ -40,6 +40,10 @@ Invariants:
   health check is replaced by the previous build.
   When both the candidate and the previous build fail to start (herdr unavailable, for example), the
   failure stays in the supervisor log and needs normal service recovery.
+- Every admitted device reads why an update failed (`UpdateStatus.error`), a watch-only one included. It holds
+  only sentences written for it (`apps/host/platform/shown-failure.ts`, `SHOWN_REFUSALS` in
+  `apps/host/platform/start-refusal.ts`), which name no path, address or other server. Any other error stays
+  in full on the PC's console, and the app says which step failed and where to look.
 - Only the launcher (`apps/host/managed.ts`) runs from the source checkout, so a launcher change needs a
   restart from an updated checkout (plugin reinstall or `git pull`).
 

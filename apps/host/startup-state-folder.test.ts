@@ -1,6 +1,9 @@
 import { afterEach, expect, it } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { createServer } from "node:net";
 import { join } from "node:path";
+import { HC_UPDATE_REQUIRED } from "../../packages/protocol/hc-version.ts";
 import { saveRuntime } from "./herdr-core/runtime-file.ts";
 import { launcherPaths } from "./services/updates/launcher-bin.ts";
 
@@ -38,10 +41,11 @@ function pc() {
 
 /**
  * The real server, run until it exits or says it listens: whether it refused to start. One that listens is stopped by its
- * own handle there, or, with `stay`, left running until the test ends.
+ * own handle there, or, with `stay`, left running until the test ends. `told`: what it says to the launcher that started it.
  */
-async function serve(env: Record<string, string>, { stay = false, preload = "" } = {}): Promise<{ code: number | null; listened: boolean; stderr: string }> {
-  const server = Bun.spawn([process.execPath, ...(preload ? ["--preload", preload] : []), join(import.meta.dir, "index.ts")], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 60_000 });
+async function serve(env: Record<string, string>, { stay = false, preload = "", told }: { stay?: boolean; preload?: string; told?: unknown[] } = {}): Promise<{ code: number | null; listened: boolean; stderr: string }> {
+  const server = Bun.spawn([process.execPath, ...(preload ? ["--preload", preload] : []), join(import.meta.dir, "index.ts")], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 60_000,
+    ...(told ? { ipc: (message: unknown) => { told.push(message); } } : {}) });
   started.push({ kill: async () => { server.kill(); await server.exited; } });
   const stderr = new Response(server.stderr).text();
   let said = "";
@@ -206,6 +210,33 @@ it.skipIf(process.platform === "win32")("exits, writing nothing, when herdr is c
   const run = await serve(env);
   expect({ code: run.code, listened: run.listened, entries: readdirSync(state) }).toEqual({ code: 1, listened: false, entries: [] });
   expect(run.stderr).toContain("Another Ovis owns this state directory");
+}, 90_000);
+
+// the launcher shows it in the app, where every admitted device reads it (supervisor.ts, crates/ovis-launcher)
+it.skipIf(process.platform === "win32")("tells the launcher that started it only a reason that names no path and no other server, and its console every one", async () => {
+  const { dir, bin, port, env, state } = pc();
+  mkdirSync(state, { mode: 0o700 });
+  savedCore(state, port);
+  writeFileSync(join(bin, "hc"), `#!/bin/sh\n[ "$1" = --version ] && echo 'hc 0.1.17'\n`, { mode: 0o700 });
+  const outdated: unknown[] = [];
+  const run = await serve(env, { told: outdated });
+  expect({ code: run.code, listened: run.listened, told: outdated }).toEqual({ code: 1, listened: false, told: [{ type: "start-refused", reason: HC_UPDATE_REQUIRED }] });
+  expect(run.stderr).toContain(`Ovis cannot start: ${HC_UPDATE_REQUIRED}\n`);
+  const other = createServer().listen(port, "127.0.0.1");
+  try {
+    await once(other, "listening");
+    const taken: unknown[] = [];
+    const refused = await serve({ ...env, OVIS_RUNTIME: "herdr" }, { told: taken });
+    expect(refused.stderr).toContain(`Ovis cannot listen on 127.0.0.1:${port}: the port is in use.`);
+    expect(taken).toEqual([]);
+  } finally { other.close(); }
+  const linked = join(dir, "linked");
+  symlinkSync(state, linked);
+  const folder: unknown[] = [];
+  const refused = await serve({ ...env, OVIS_STATE_DIR: linked, OVIS_RUNTIME: "herdr-core" }, { told: folder });
+  expect(refused.listened).toBe(false);
+  expect(refused.stderr).toContain(`the state directory is a link: ${linked}`);
+  expect(folder).toEqual([]);
 }, 90_000);
 
 /**

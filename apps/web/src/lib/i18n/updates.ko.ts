@@ -50,6 +50,7 @@ export const UPDATES_KO: Record<string, string> = {
   "Restart to Update": "다시 시작해서 업데이트",
   "Starting the update…": "업데이트를 시작하는 중…",
   "The update could not be installed.": "업데이트를 설치하지 못했습니다.",
+  "Ovis needs herdr-core {version} or newer. Run `{command}` on the PC, then press Update and restart.": "Ovis에는 herdr-core {version} 이상이 필요합니다. PC에서 `{command}`를 실행한 뒤 '업데이트하고 다시 시작'을 누르세요.",
   "Ovis {version} needs Bun {floor} or newer; this PC has {have}. Run `{command}` on the PC, then press Update and restart.": "Ovis {version}에는 Bun {floor} 이상이 필요한데 이 PC의 Bun은 {have}입니다. PC에서 `{command}`를 실행한 뒤 '업데이트하고 다시 시작'을 누르세요.",
   "Ovis {version} needs Bun {floor} or newer; this PC has {have}. Run `{command}` on the PC and restart Ovis there, then press Update and restart.": "Ovis {version}에는 Bun {floor} 이상이 필요한데 이 PC의 Bun은 {have}입니다. PC에서 `{command}`를 실행하고 Ovis를 다시 시작한 뒤 '업데이트하고 다시 시작'을 누르세요.",
   "Bun was replaced on this PC after Ovis started. Restart Ovis there, then press Update and restart.": "Ovis가 시작된 뒤 이 PC의 Bun이 바뀌었습니다. PC에서 Ovis를 다시 시작한 뒤 '업데이트하고 다시 시작'을 누르세요.",

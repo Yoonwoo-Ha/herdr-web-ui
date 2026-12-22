@@ -13,6 +13,7 @@ import { basename, dirname, join } from "node:path";
 import { latestTag, REVISION } from "../../../../packages/protocol/update.ts";
 import { stampedRevision } from "../../platform/build-version.ts";
 import { COMPILED, ROOT } from "../../platform/entries.ts";
+import { ShownFailure, WHERE_TO_LOOK } from "../../platform/shown-failure.ts";
 import { manifestVersion, runCommand, type BinaryUpdates } from "./updater.ts";
 
 /** where install.sh lists the releases (its latest_release) */
@@ -81,7 +82,7 @@ export function binaryUpdates(options: BinaryUpdateOptions): BinaryUpdates {
       const signature = await download(`${at}/${SIGNATURE}`, 1024, SIGNATURE, fetchWith(signal));
       if (!signature) return false;
       const checked = checkManifest(Buffer.from(manifest), new TextDecoder().decode(signature), options.publicKey ?? RELEASE_PUBLIC_KEY, { version });
-      if (typeof checked === "string") throw new Error(`The release v${version} cannot be trusted: ${checked}`);
+      if (typeof checked === "string") throw new ShownFailure(`The release v${version} cannot be trusted: ${checked}`, `The release v${version} cannot be trusted. ${WHERE_TO_LOOK}`);
       return platform in checked.assets;
     },
     async stage(version, revision, signal) {
@@ -91,7 +92,7 @@ export function binaryUpdates(options: BinaryUpdateOptions): BinaryUpdates {
       // the manifest names the binaries' sources, not their commit: the client built with them does
       if (stampedRevision(result.release) !== revision) {
         if (result.installed) rmSync(result.release, { recursive: true, force: true });
-        throw new Error(`The downloaded v${version} was not built from the commit its tag names (${revision.slice(0, 12)}), so it was not installed.`);
+        throw new ShownFailure(`The downloaded v${version} was not built from the commit its tag names (${revision.slice(0, 12)}), so it was not installed.`);
       }
       return { directory: result.release, fresh: result.installed };
     },
