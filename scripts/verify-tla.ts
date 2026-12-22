@@ -64,6 +64,9 @@ export type TlaTsModelName =
   | "output-deadlines"
   | "herdr-lifetime"
   | "relay-resume-policy"
+  | "relay-resume-adapter"
+  | "relay-resume-attempt"
+  | "relay-resume-table"
   | "mirror-scheduler"
   | "pane-wait-list"
   | "card-waits"
@@ -73,10 +76,24 @@ export interface TlaTsModel {
   readonly name: TlaTsModelName;
   readonly file: string;
   readonly target: string;
+  /** Its search takes more than about 15 s: `--fast` leaves it and its mutants out. */
+  readonly slow?: true;
 }
 
 /** Registered formal models, ordered heaviest-first so snake partitioning balances Node worker shards. */
 export const TLA_TS_MODELS: Readonly<Record<TlaTsModelName, TlaTsModel>> = {
+  "relay-resume-table": {
+    name: "relay-resume-table",
+    file: "formal/relay-resume-table.tla.ts",
+    target: "apps/host/relay/resume-table.ts",
+    slow: true,
+  },
+  "relay-resume-adapter": {
+    name: "relay-resume-adapter",
+    file: "formal/relay-resume-adapter.tla.ts",
+    target: "packages/mux/relay-resume.ts",
+    slow: true,
+  },
   "pending-turn-gate": {
     name: "pending-turn-gate",
     file: "formal/pending-turn-gate.tla.ts",
@@ -91,6 +108,11 @@ export const TLA_TS_MODELS: Readonly<Record<TlaTsModelName, TlaTsModel>> = {
     name: "card-waits",
     file: "formal/card-waits.tla.ts",
     target: "apps/host/panes/card-waits.ts",
+  },
+  "relay-resume-attempt": {
+    name: "relay-resume-attempt",
+    file: "formal/relay-resume-attempt.tla.ts",
+    target: "packages/mux/relay-resume.ts",
   },
   "typing-lease": {
     name: "typing-lease",
@@ -145,6 +167,7 @@ export const TLA_TS_MODELS: Readonly<Record<TlaTsModelName, TlaTsModel>> = {
 };
 
 export const ALL_TLA_TS_MODEL_NAMES: readonly TlaTsModelName[] = Object.keys(TLA_TS_MODELS) as TlaTsModelName[];
+export const FAST_TLA_TS_MODEL_NAMES: readonly TlaTsModelName[] = ALL_TLA_TS_MODEL_NAMES.filter((name) => !TLA_TS_MODELS[name].slow);
 
 export type ConfigExpectation =
   | { readonly kind: "pass"; readonly cfg: string }
@@ -444,7 +467,7 @@ export function parseCliArgs(
       explicitSelection = true;
       explicitTs = true;
       suites.push("composer");
-      tsModels.push(...ALL_TLA_TS_MODEL_NAMES);
+      tsModels.push(...FAST_TLA_TS_MODEL_NAMES);
       continue;
     }
     if (arg === "--full") {
@@ -521,7 +544,8 @@ const USAGE = [
   "Usage: bun run verify:tla [--fast | --full | all | composer | pending | ts | <model>...] [--workers <n>] [--engine tla-ts|tlc] [--config <file.cfg>]",
   "",
   "Runs Ovis's TLA+ specifications and TypeScript-native formal/*.tla.ts models.",
-  "  --fast    ComposerLease.tla (13 configs) + all formal/*.tla.ts models at their smaller bounds and their mutants",
+  "  --fast    ComposerLease.tla (13 configs) + the formal/*.tla.ts models under about 15 s, at their smaller bounds, and",
+  "            their mutants",
   "  --full    ComposerLease.tla + PendingLease.tla (8.9M states) + all formal/*.tla.ts models at their larger bounds and",
   "            their mutants (default). With `ts` or a model named, the larger bounds of just those",
   "  ts        All formal/*.tla.ts models and their mutants across persistent Node workers",

@@ -7,10 +7,12 @@
  *
  * Protocol: emits one JSON line per requested model to stdout. A request is a model's path, or `<path>::<mutant>` for
  * that model over the target as `formal/mutants.json` breaks it. With `--full` a model without a mutant searches its
- * larger bounds (`formal/bounds.ts`). Both changes live in memory: no source file is written.
+ * larger bounds (`formal/bounds.ts`). A changed file lives in a temporary folder of its own: no file of the repository is
+ * written.
  */
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 // tla's prepare-fast.js reads `Intl.DurationFormat.supportedLocalesOf` and, since 0.0.24, an instance's
@@ -63,12 +65,9 @@ function mutantOf(model, name) {
   return mutant;
 }
 
-/**
- * Every file `model` reads, by absolute path, with one site changed in `target`: once `compile` is given a file's text it
- * reads nothing from disk, so the imports and the compiler options go along.
- */
+/** Every file of the repository `model` reads, by absolute path, with one site changed in `target`. */
 function changedFiles(model, { name, target: changed, before, after }) {
-  const files = new Map(["formal/tsconfig.json", "tsconfig.json"].map((config) => [resolve(config), readFileSync(resolve(config), "utf8")]));
+  const files = new Map(["formal/tsconfig.json", "tsconfig.json", "package.json"].map((config) => [resolve(config), readFileSync(resolve(config), "utf8")]));
   const queue = [resolve(model)];
   for (const path of queue) {
     // a comment can name a file that is not there; `compile` reports an import that is
@@ -81,6 +80,20 @@ function changedFiles(model, { name, target: changed, before, after }) {
   const parts = files.get(target)?.split(before) ?? [];
   if (parts.length !== 2) throw new Error(`${name}: its text must occur once in ${changed}, which ${model} must import`);
   return files.set(target, parts.join(after));
+}
+
+/**
+ * The changed model's files in `root`, laid out like the repository, with its packages linked. `compile` can take files in
+ * memory, but it then finds a package by its `exports` alone, and no file named without its extension.
+ */
+function writeFiles(root, files) {
+  for (const [path, text] of files) {
+    const copy = join(root, relative(process.cwd(), path));
+    mkdirSync(dirname(copy), { recursive: true });
+    writeFileSync(copy, text);
+  }
+  // Windows lets anyone make a junction, and a directory symlink only with a right of its own
+  symlinkSync(resolve("node_modules"), join(root, "node_modules"), process.platform === "win32" ? "junction" : "dir");
 }
 
 function formatTrace(violation, formatValue) {
@@ -111,10 +124,16 @@ async function main() {
     const [model, mutant] = file.split("::");
     const fullPath = resolve(model);
     const compileStart = performance.now();
+    let root;
     try {
       const source = readFileSync(fullPath, "utf8");
       const change = mutant ? mutantOf(model, mutant) : full && source.includes('"./bounds.ts"') ? LARGER_BOUNDS : undefined;
-      const compiled = await compile({ source, fileName: fullPath, ...(change ? { files: changedFiles(model, change) } : {}) });
+      if (change) {
+        const changed = changedFiles(model, change);
+        root = mkdtempSync(join(realpathSync(tmpdir()), "ovis-model-"));
+        writeFiles(root, changed);
+      }
+      const compiled = await compile({ source, fileName: root ? join(root, model) : fullPath });
       const compileMs = performance.now() - compileStart;
       const notes = Array.isArray(compiled.notes) ? compiled.notes.map(String) : [];
       const exportCounts = compiled.exportCounts ?? null;
@@ -190,6 +209,8 @@ async function main() {
           failure: error instanceof Error ? error.message : String(error),
         })}\n`,
       );
+    } finally {
+      if (root) rmSync(root, { recursive: true, force: true });
     }
   }
 }

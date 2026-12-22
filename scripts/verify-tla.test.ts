@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { repo } from "./source-scan.ts";
 import {
   ALL_TLA_TS_MODEL_NAMES,
+  FAST_TLA_TS_MODEL_NAMES,
   classifyConfig,
   discoverTsModelFiles,
   evaluateApiRunResult,
@@ -228,9 +229,10 @@ describe("verify-tla helpers", () => {
       configFilter: null,
       help: false,
     });
+    expect(ALL_TLA_TS_MODEL_NAMES.filter((name) => !FAST_TLA_TS_MODEL_NAMES.includes(name))).toEqual(["relay-resume-table", "relay-resume-adapter"]);
     expect(parseCliArgs(["--fast"], 4)).toEqual({
       suites: ["composer"],
-      tsModels: ALL_TLA_TS_MODEL_NAMES,
+      tsModels: FAST_TLA_TS_MODEL_NAMES,
       full: false,
       engine: "tla-ts",
       workers: 4,

@@ -163,6 +163,152 @@
       "breaks": "nothingWrongWasSeen"
     }
   ],
+  "formal/relay-resume-adapter.tla.ts": [
+    {
+      "name": "a-copy-goes-before-its-receipt",
+      "target": "packages/mux/relay-resume.ts",
+      "before": "this.copies[0].n <= acknowledged",
+      "after": "this.copies[0].n <= acknowledged + 1n",
+      "breaks": "peerReadsEachFrameOnce"
+    },
+    {
+      "name": "a-late-failure-parks-the-pump",
+      "target": "packages/mux/relay-resume.ts",
+      "before": "      if (this.carrier && this.carrier !== carrier) return;\n",
+      "after": "",
+      "breaks": "pumpWaitsForAWrite"
+    },
+    {
+      "name": "a-held-frame-is-numbered",
+      "target": "packages/mux/relay-resume.ts",
+      "before": "    if (!this.carrier && this.keeping) return this.park()",
+      "after": "    if (!this.carrier && this.keeping && bytes[1] === FrameType.RECEIVED) return this.park()",
+      "breaks": "heldFramesHaveNoNumber"
+    },
+    {
+      "name": "a-waiting-receipt-is-sent",
+      "target": "packages/mux/relay-resume.ts",
+      "before": "bytes[1] === FrameType.RECEIVED ? undefined : this.submit(bytes)",
+      "after": "this.submit(bytes)",
+      "breaks": "waitingReceiptIsDropped"
+    },
+    {
+      "name": "an-old-replay-ends-the-live-carrier",
+      "target": "packages/mux/relay-resume.ts",
+      "before": ".catch(() => { if (this.carrier === carrier) this.lost(); });",
+      "after": ".catch(() => { this.lost(); });",
+      "breaks": "oldWritesEndNothing"
+    },
+    {
+      "name": "a-lost-replay-starts-the-clock",
+      "target": "packages/mux/relay-resume.ts",
+      "before": "      if (this.carrier !== carrier) return false;\n",
+      "after": "",
+      "breaks": "clockStopsWhileHeld"
+    }
+  ],
+  "formal/relay-resume-attempt.tla.ts": [
+    {
+      "name": "an-empty-attempt-waits-for-its-deadline",
+      "target": "packages/mux/relay-resume.ts",
+      "before": "      this.reserved--;\n      this.laneEnded();",
+      "after": "      this.reserved--;\n      if (this.lanes.length > 0) this.laneEnded();",
+      "breaks": "attemptNeverWaitsForNothing"
+    },
+    {
+      "name": "a-lost-provisional-lane-is-not-heard",
+      "target": "packages/mux/relay-resume.ts",
+      "before": "    if (provisional) this.attempt.over();\n",
+      "after": "",
+      "breaks": "attemptNeverWaitsForNothing"
+    },
+    {
+      "name": "losers-keep-their-sockets",
+      "target": "packages/mux/relay-resume.ts",
+      "before": "    for (const other of closing) other.closeSocket();\n",
+      "after": "",
+      "breaks": "losersAreClosed"
+    },
+    {
+      "name": "a-late-answer-is-taken",
+      "target": "packages/mux/relay-resume.ts",
+      "before": "    if (!this.attempt.before()) {\n      this.attempt.over();\n      return { kind: \"ignored\" };\n    }\n",
+      "after": "",
+      "breaks": "nothingAfterTheDeadline"
+    },
+    {
+      "name": "a-proof-leaves-the-observer",
+      "target": "packages/mux/relay-resume.ts",
+      "before": "if (this.taken?.lane !== lane || !this.success) lane.detach();",
+      "after": "if (!this.success) lane.detach();",
+      "breaks": "endedAttemptHoldsNoSocket"
+    },
+    {
+      "name": "unproven-keys-stay",
+      "target": "packages/mux/relay-resume.ts",
+      "before": "    if (this.taken && !this.success) this.taken.keys.wipe();\n",
+      "after": "",
+      "breaks": "unprovenKeysAreWiped"
+    },
+    {
+      "name": "a-proof-leaves-the-session-held",
+      "target": "packages/mux/relay-resume.ts",
+      "before": "    this.session.proven();\n",
+      "after": "",
+      "breaks": "liveOnlyByProof"
+    }
+  ],
+  "formal/relay-resume-table.tla.ts": [
+    {
+      "name": "a-late-receipt-confirms",
+      "target": "apps/host/relay/resume-table.ts",
+      "before": "    if (entry.deadline !== undefined && now >= entry.deadline) { this.end(entry, \"deadline\"); return; }\n    if (now >= carrier.cutoff) { this.retireUnconfirmed(entry, carrier); return; }\n    // the client",
+      "after": "    // the client",
+      "breaks": "nothingAfterTheGate"
+    },
+    {
+      "name": "an-accept-moves-the-deadline",
+      "target": "apps/host/relay/resume-table.ts",
+      "before": "      if (previous.confirmed) this.suspend(entry, now);\n",
+      "after": "      if (!previous.confirmed) entry.deadline = undefined;\n      this.suspend(entry, now);\n",
+      "breaks": "deadlineStands"
+    },
+    {
+      "name": "a-lost-proof-leaves-its-carrier-open",
+      "target": "apps/host/relay/resume-table.ts",
+      "before": "    // detached already, or the last carrier of a session no longer resumable: its close (carrierClosed) ends that session\n    this.close(carrier, ...this.crypto.retiredClose(error, 4000, \"relay carrier failed\"));\n",
+      "after": "",
+      "breaks": "onlyTheSessionsCarrierIsOpen"
+    },
+    {
+      "name": "a-replaced-carrier-holds-nothing",
+      "target": "apps/host/relay/resume-table.ts",
+      "before": "      if (previous.confirmed) this.suspend(entry, now);\n",
+      "after": "",
+      "breaks": "heldWithoutAConfirmedCarrier"
+    },
+    {
+      "name": "secrets-outlive-the-session",
+      "target": "apps/host/relay/resume-table.ts",
+      "before": "    entry.candidates.end();\n    if (closing)",
+      "after": "    if (closing)",
+      "breaks": "secretsEndWithTheSession"
+    },
+    {
+      "name": "the-last-close-ends-nothing",
+      "target": "apps/host/relay/resume-table.ts",
+      "before": "    if (carrier && !closing) entry.teardown = carrier;\n",
+      "after": "",
+      "breaks": "endIsToldOnce"
+    },
+    {
+      "name": "a-lost-proofs-receipt-is-read",
+      "target": "apps/host/relay/resume-table.ts",
+      "before": "    if (entry.carrier !== carrier) return;\n    entry.host.receive(data);\n",
+      "after": "    entry.host.receive(data);\n",
+      "breaks": "recordsComeFromTheLiveCarrier"
+    }
+  ],
   "formal/task-receipts.tla.ts": [
     {
       "name": "a-row-on-its-way-is-taken-for-a-waiting-one",

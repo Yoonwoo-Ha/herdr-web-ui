@@ -48,7 +48,7 @@ through `inbound`, and then `creditReceipt`, before the engine. The steps the sc
   carrier.
 * `receive receipt` at the PC: `grantReplay` with the client's `submitted`, the proof written, then
   `acknowledge` and `resume` with the client's count; only when `resume` installed the carrier is the
-  receipt handed on like any record (session.ts `confirm`, resume.ts `record`).
+  receipt handed on like any record (session.ts `confirm`, resume-table.ts `record`).
 * `receive proof` at the client: `grantReplay` with the PC's `submitted`, `acknowledge`, the proof counted,
   `resume` with the PC's count, then the proof reaches the engine (relay-channel.ts `adopt`).
 
@@ -57,7 +57,9 @@ receipt only while the adapter has one. The finish check also finds a close dead
 to the adapter's 10 s grace. The attempt rules, deadlines, lanes, keys and refusals of the resume
 handshake are not modelled: they are E-02's tests. Neither are the terminal paths (who retires a
 carrier, the order of wipe and close, a session that did not select resume), a second cut, nor a cut
-during the resume.
+during the resume. `formal/relay-resume-adapter.tla.ts`, `relay-resume-table.tla.ts` and
+`relay-resume-attempt.tla.ts` check those, each on one end alone, but not a session that did not select
+resume, nor the order of wipe and close.
 
 Apart from `pressure`, wire cost is the encoded length + 24 bytes. Neither the real frame sizes,
 engine windows nor flight constants are shrunk. Cost is charged even to tiny counted frames;

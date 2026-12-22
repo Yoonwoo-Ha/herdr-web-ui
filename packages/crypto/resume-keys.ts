@@ -649,7 +649,7 @@ function refused(code: ResumeRefusalCode, ended = false): ResumeAcceptance {
 }
 
 export type ResumeTake =
-  | { kind: "resumed"; keys: ResumeTrafficKeys }
+  | { kind: "resumed"; keys: ResumeTrafficKeys; answer: ResumeAnswer }
   | { kind: "refused"; reason: "malformed" | "generation" | "tag" | "counts" | "ended" | "superseded" };
 
 /** The client's resume secret of one session, and its attempts. */
@@ -738,7 +738,7 @@ export class ResumeClient {
       }
       held.wipe();
       this.held = next;
-      return { kind: "resumed", keys: new ResumeTrafficKeys(MINT, keys.c2h, keys.h2c) };
+      return { kind: "resumed", keys: new ResumeTrafficKeys(MINT, keys.c2h, keys.h2c), answer };
     } catch (error) {
       this.end();
       throw error;

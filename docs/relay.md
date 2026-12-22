@@ -1276,7 +1276,7 @@ plugin; a browser stays on the relay.
 | [`apps/host/relay/suites.ts`](../apps/host/relay/suites.ts) | the suites the PC accepts, and `OVIS_RELAY_SUITE2` |
 | [`packages/crypto/resume-keys.ts`](../packages/crypto/resume-keys.ts) | resume secrets, keys and the ratchet |
 | [`packages/mux/relay-resume.ts`](../packages/mux/relay-resume.ts) | resume on both ends: the frame buffer, the counts, the parked engine and the phone's attempts |
-| [`apps/host/relay/resume.ts`](../apps/host/relay/resume.ts) | the PC's resume table: candidates, the window's deadline and the gate |
+| [`apps/host/relay/resume-table.ts`](../apps/host/relay/resume-table.ts) | the PC's resume table: candidates, the window's deadline and the gate; [`resume.ts`](../apps/host/relay/resume.ts) gives it the real cryptography |
 | [`apps/web/src/lib/relay/`](../apps/web/src/lib/relay) | the hosted app: channel, device key, transport, file loading and screens |
 | [`apps/web/public/sw.js`](../apps/web/public/sw.js) | the service worker; in the hosted app it also answers file addresses through the relay |
 | [`scripts/shell-build.ts`](../scripts/shell-build.ts) | the hosted app's build (`bun run build:shell`, into `dist-shell/`) |

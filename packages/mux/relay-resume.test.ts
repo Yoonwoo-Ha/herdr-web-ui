@@ -1,5 +1,5 @@
 import { describe, expect, it, spyOn } from "bun:test";
-import { TestClock } from "../protocol/time.test-helpers.ts";
+import { bounded, deferred, TestClock } from "../protocol/time.test-helpers.ts";
 import type { MuxClock } from "./relay-mux-engine.ts";
 import { MUX_FLIGHT, MuxEngine } from "./relay-mux-engine.ts";
 import { decodeFrame, encodeFrame, FrameType } from "./relay-mux.ts";
@@ -117,6 +117,21 @@ describe("the resume adapter", () => {
     expect(adapter.kept).toBe(2);
   });
 
+  it("lets the engine go on when a write to the lost carrier fails only after the next one took the session: its frame went again in the replay", async () => {
+    const adapter = new ResumeAdapter(new TestClock(), true);
+    adapter.bind(engine().engine, { send: () => write.promise });
+    const write = deferred<void>();
+    const sent = adapter.send(ping(1));
+    adapter.suspend();
+    const next = carrier();
+    adapter.resume(next, 0n);
+    expect(next.sent.map(pingOf)).toEqual([1n]);
+    write.reject(new Error("the old carrier's write failed"));
+    await bounded(sent, 1_000, "the send whose frame the replay carried");
+    await bounded(adapter.send(ping(2)), 1_000, "the engine's next send");
+    expect(next.sent.map(pingOf)).toEqual([1n, 2n]);
+  });
+
   it("drops a copy once the peer acknowledged it, never when its send returned", async () => {
     const adapter = new ResumeAdapter(new TestClock(), true);
     const { engine: bound, stub } = engine();
@@ -179,6 +194,39 @@ describe("a lane's assignment", () => {
     const report = await attempt.report;
     expect(request).not.toBeNull();
     expect(report.lanes[0]?.direct).toBe("open");
+  });
+});
+
+describe("an attempt's reservations", () => {
+  function attempt(clock: TestClock, kind: "every" | "direct") {
+    const adapter = new ResumeAdapter(clock, true);
+    adapter.bind(engine().engine, carrier());
+    const session = new ClientResume(ResumeClient.fromHandshake(new Uint8Array(32).fill(7), new Uint8Array(32).fill(9)), adapter, clock, 60_000);
+    expect(session.lose()).toBe(true);
+    return session.attempt(clock.now(), kind)!;
+  }
+
+  it("ends the attempt when the last reservation is let go and no lane was ever opened: nothing is left to wait for", async () => {
+    const direct = attempt(new TestClock(), "direct");
+    const first = direct.reserve();
+    const second = direct.reserve();
+    first();
+    expect(direct.phase).toBe("open");
+    second();
+    // the clock never moves, so only the release can have ended it
+    expect(direct.phase).toBe("over");
+    expect(await bounded(direct.report, 5_000, "the report of an attempt with nothing left")).toEqual({ kind: "direct", lanes: [], pcOnline: false, proven: false });
+  });
+
+  it("stays open while a lane that registered under a reservation still runs", () => {
+    const every = attempt(new TestClock(), "every");
+    const release = every.reserve();
+    const lane = every.lane("relay")!;
+    release();
+    release();
+    expect(every.phase).toBe("open");
+    lane.closed();
+    expect(every.phase).toBe("over");
   });
 });
 

@@ -10,5 +10,5 @@
   "packages/mux/relay-mux-engine.ts#resume": "189b252bd68d31e77f6159ee41be162f6f06dfdea1ad0a935efaedc2adf0f227",
   "packages/mux/relay-mux-engine.ts#stream": "d868bb2de02b7accc9de36aa356071dbac9a504f912bf03c12bf1aaf6619310e",
   "packages/mux/relay-mux-engine.ts#fields": "e9f3a62c6e04b5da8d9dacb37480254f80bd8d5618e7de2c14c174dc1119e35e",
-  "packages/mux/relay-resume.ts#adapter": "39bac26c9561c605ddd91aaedafb6220c3a4998229b5109d7a4222c0c608a212"
+  "packages/mux/relay-resume.ts#adapter": "65635b9f4e3792fa7951e9b97a96cada2d8defd4fa62758b91678e5fb21d0462"
 }
