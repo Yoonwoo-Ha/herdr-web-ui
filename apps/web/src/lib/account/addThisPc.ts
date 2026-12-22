@@ -8,12 +8,14 @@ import { accountLabel, type AccountOs } from "../../../../../packages/protocol/a
 import { importPublicKey } from "../../../../../packages/mux/relay-e2ee.ts";
 import type { RelayOffer } from "../../../../../packages/mux/relay-offer.ts";
 import { ApiError } from "@ovis/sdk/host";
-import { fetchHealth, fetchRelay } from "../api.ts";
+import { fetchBridgeHealth, fetchHealth, fetchRelay } from "../api.ts";
 import { apiFetch } from "../host.ts";
 import { tailedName } from "../pcNames.ts";
 import { deviceOs, isLoopbackHost } from "../phone.ts";
 import { serverIdOfPath } from "../shellMode.ts";
-import { pcAccountStatus } from "./join.ts";
+import { ADDED_POLL_MS } from "../useRelay.ts";
+import { AddPcWaitOver, AddPcWaitToken, RELIST_MS, type AddPcWaitHost, type AddPcWaiting } from "./addPcWait.ts";
+import { AccountPcError, pcAccountStatus } from "./join.ts";
 import { noteAct } from "./seenPcs.ts";
 import { ownPcProof } from "../../../../../packages/account/pcProof.ts";
 import type { AccountService } from "../../../../../packages/account/service.ts";
@@ -80,9 +82,6 @@ async function readThisPcRelay(): Promise<RelayOffer> {
   };
 }
 
-/** Identity token for a waiting Add-this-PC session shared across mounted copies in the same tab. */
-export class AddPcWaitToken {}
-
 /**
  * The system this browser runs, sent with a listing this page makes: where the listing asks to join (a sign-in code's), the
  * account's devices show it on its card, as the link page shows the one its sign-in named. On the PC's own window, the PC's.
@@ -92,36 +91,29 @@ function listingOs(): { readonly os?: AccountOs } {
   return os === null ? {} : { os };
 }
 
+/** A POST to this PC's own API. */
+const post = (path: string, body: object): Promise<Response> =>
+  apiFetch(path, { method: "POST", headers: { "content-type": "application/json", "x-herdr-machine": "1" }, body: JSON.stringify(body) });
+
 /** A POST of `{}` to this PC's own API, as ownPcProof asks it: the answer's JSON, or a rejection naming the refusal. */
 async function postToThisPc(path: string): Promise<unknown> {
-  const answer = await apiFetch(path, { method: "POST", headers: { "content-type": "application/json", "x-herdr-machine": "1" }, body: "{}" });
+  const answer = await post(path, {});
   if (!answer.ok) throw new Error(`${path} answered ${answer.status}`);
   return await answer.json();
 }
 
-const WAITING_KEY = "ovis-add-pc-waiting";
+/** Tells this PC the account it asks its relay pass under (docs/relay.md, "Relay pass"); an older PC has no such route (404). */
+const nameRelayAccount = (account: string, provider: AccountSession["provider"]): Promise<Response> => post("/api/account/relay-account", { account, provider });
 
-/**
- * A waiting Add this PC screen, as its tab keeps it for a reload. It is one PC's wait under one account:
- * a tab that now shows another PC, or is signed in to another account, never resumes it.
- */
-export interface AddPcWaiting {
-  readonly name: string;
-  readonly until: number;
-  readonly serverId: string;
-  readonly account: string;
-  readonly listedAt: number;
-  readonly waitMinutes?: number;
-  readonly listed?: true;
-  readonly listingId?: string;
-  readonly token: AddPcWaitToken;
-}
+const WAITING_KEY = "ovis-add-pc-waiting";
 
 const waitingInTab = new WeakMap<Storage, AddPcWaiting>();
 
 function tabStorage(): Storage | null {
   try { return typeof window === "undefined" ? null : window.sessionStorage ?? null; } catch { return null; }
 }
+
+export const pageHidden = (): boolean => typeof document !== "undefined" && document.hidden === true;
 
 export function pagePc(): string | null {
   try { return typeof location === "undefined" ? null : serverIdOfPath(location.pathname ?? ""); } catch { return null; }
@@ -196,13 +188,6 @@ export interface ListedPc {
   readonly listingId?: string;
   /** Epoch ms timestamp of a still-fresh invitation observed during a no-write periodic relist. */
   readonly invitedAt?: number;
-}
-
-export class AddPcWaitOver extends Error {
-  constructor(readonly why: "pc" | "sign-in" | "ended" | "declined") {
-    super(`The wait to add this PC is over: ${why}`);
-    this.name = "AddPcWaitOver";
-  }
 }
 
 export interface ListedFor {
@@ -361,12 +346,12 @@ export async function listThisPc(service: AccountService, options: { relistMs: n
       if (own) void noteAct(session.account, Array.from(importPublicKey(offer.server_public_key), (byte) => byte.toString(16).padStart(2, "0")).join(""), "window").catch(() => undefined);
     } catch { /* nothing is kept of this add */ }
   }
-  // the account this PC now asks its relay pass under (docs/relay.md, "Relay pass"); an older PC has no such route
+  // the account this PC now asks its relay pass under
   // (not for a wait or an attempt that ended while the entry was written: nobody waits for this PC under it)
   if (session && runs()) {
     // never in the way of pairing, so not awaited: a failing or hanging setup never holds the pairing wait, and the
     // relay status says when this PC has no pass (404: an Ovis from before relay passes)
-    void apiFetch("/api/account/relay-account", { method: "POST", headers: { "content-type": "application/json", "x-herdr-machine": "1" }, body: JSON.stringify({ account: session.account, provider: session.provider }) }).then(
+    void nameRelayAccount(session.account, session.provider).then(
       (named) => { if (!named.ok && named.status !== 404) console.warn("Ovis: this PC did not take the account for its relay pass", named.status); },
       (error: unknown) => console.warn("Ovis: this PC did not take the account for its relay pass", error instanceof Error ? error.name : error),
     );
@@ -400,12 +385,11 @@ export async function addInOnePress(service: AccountService, serverId: string, a
   // another tab signed in to another account while the service answered: this PC is named for nobody
   const still = await service.session();
   if (still === undefined || !sameSignIn(still, session) || !running()) return "refused";
-  const post = (path: string) => apiFetch(path, { method: "POST", headers: { "content-type": "application/json", "x-herdr-machine": "1" }, body: JSON.stringify({ account }) });
   try {
     if (!running()) return "refused";
-    const named = await apiFetch("/api/account/relay-account", { method: "POST", headers: { "content-type": "application/json", "x-herdr-machine": "1" }, body: JSON.stringify({ account, provider: session.provider }) });
+    const named = await nameRelayAccount(account, session.provider);
     if (!named.ok || !running()) return "refused";
-    const pressed = await post("/api/account/one-press");
+    const pressed = await post("/api/account/one-press", { account });
     if (!pressed.ok) console.warn("Ovis: this PC did not join in one press", pressed.status);
     return pressed.ok ? "added" : "refused";
   } catch (error) {
@@ -422,11 +406,7 @@ export type OnePress = "added" | "await-device" | "sign-in-again" | "no-two-step
  */
 export async function takeOnePress(account: string): Promise<"added" | "none" | "expired" | "in-account" | "unavailable"> {
   try {
-    const answer = await apiFetch("/api/account/one-press", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-herdr-machine": "1" },
-      body: JSON.stringify({ account }),
-    });
+    const answer = await post("/api/account/one-press", { account });
     if (answer.ok) return "added";
     if (answer.status === 404) return "none";
     if (answer.status === 409) {
@@ -509,3 +489,28 @@ export async function listOfferedPc(service: AccountService, offer: RelayOffer, 
   const label = labelTaken(name, offer.server_id, listing) ? tailedName(name.slice(0, 41), offer.server_id.slice(0, 4)) : name;
   await directory.putPc(offer.server_id, { label, public_key: publicKey, relay: offer.relay, ...listingOs() }, undefined, undefined, { prove: true });
 }
+
+/** What a wait to add this PC asks of the PC, of the account `service` is signed in to, and of the page. */
+export const addPcWaitHost = (service: () => AccountService): AddPcWaitHost => ({
+  membership: thisPcMembership,
+  watching: async () => (await fetchBridgeHealth()).auth?.role === "watch",
+  refused: (error) => error instanceof AccountPcError && error.status === 403,
+  signedInAs: async () => (await service().session())?.account,
+  answers: pcAnswers,
+  take: takeOnePress,
+  find: (serverId, account, listingId) => findListingInAccount(service(), serverId, account, listingId),
+  list: (name, wait) => listThisPc(service(), { relistMs: RELIST_MS, for: wait, name }),
+  pagePc,
+  kept: readAddPcWaiting,
+  keep: keepAddPcWaiting,
+  hear: onAddPcWaiting,
+  hidden: pageHidden,
+  turned: (turned) => {
+    document.addEventListener("visibilitychange", turned);
+    return () => document.removeEventListener("visibilitychange", turned);
+  },
+  now: Date.now,
+  later: (run, ms) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer); },
+  every: (run, ms) => { const timer = setInterval(run, ms); return () => clearInterval(timer); },
+  pollMs: ADDED_POLL_MS,
+});

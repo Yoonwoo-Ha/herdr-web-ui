@@ -12,7 +12,8 @@ import type { AccountSession } from "../../../../packages/account/store.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { nativeTransport, setTransport } from "../lib/transport.ts";
 import { ADDED_POLL_MS } from "../lib/useRelay.ts";
-import { ADDING_MS, AddThisPc, ANSWER_MS, REOPEN_MS, SIGNED_IN_RETRY_MS, WAITING_MS } from "./AddThisPc.tsx";
+import { ANSWER_MS, REOPEN_MS, SIGNED_IN_RETRY_MS, WAITING_MS } from "../lib/account/addPcWait.ts";
+import { ADDING_MS, AddThisPc } from "./AddThisPc.tsx";
 import type { SignInAgain } from "./useSignInAgainHere.ts";
 
 const at = Date.parse("2026-11-10T03:00:00Z");
