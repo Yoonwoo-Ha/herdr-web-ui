@@ -9,7 +9,7 @@ import { openPage, type Page } from "../lib/page.fixture.ts";
 import type { RelayDevice, RelayDeviceStore } from "../lib/relay/device.ts";
 import type { AccountOtherPc } from "../lib/relay/otherPcs.ts";
 import type { PcFinding, ProbeTarget } from "../lib/relay/pcStatus.ts";
-import { createPcSweep } from "../lib/relay/pcSweep.ts";
+import { createPcSweep } from "../lib/relay/pcSweepOpen.ts";
 import { keyIdOf } from "../lib/relay/shellState.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { ACCOUNT_WAIT_MS, ShellPcs, useShellPcs, type ShellPcsDeps } from "./ShellPcs.tsx";

@@ -10,7 +10,7 @@ import { nativeTransport } from "../transport.ts";
 import { OtherPcs, otherPcId } from "./otherPcs.ts";
 import type { PcFinding, ProbeTarget } from "./pcStatus.ts";
 import { sweepLocks } from "./pcSweepLocks.fixture.ts";
-import { createPcSweep } from "./pcSweep.ts";
+import { createPcSweep } from "./pcSweepOpen.ts";
 import type { RelayFailure } from "./shellState.ts";
 
 function target(name: string) {

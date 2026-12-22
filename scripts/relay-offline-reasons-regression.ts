@@ -35,7 +35,7 @@ import { FakeAccountService } from "../packages/mux/account-service-fake.ts";
 import { importPublicKey } from "../packages/mux/relay-e2ee.ts";
 import { decodeOffer, type RelayOffer } from "../packages/mux/relay-offer.ts";
 import { loadLanguage, translate, type Language } from "../apps/web/src/lib/i18n.ts";
-import { CHECK_GAP_MS } from "../apps/web/src/lib/relay/pcSweep.ts";
+import { CHECK_GAP_MS } from "../apps/web/src/lib/relay/pcSweepOpen.ts";
 import { saveEvidence } from "./browser-page.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
 import { fulfillFromPages, loadPagesSite, type PagesSite } from "./pages-static.ts";

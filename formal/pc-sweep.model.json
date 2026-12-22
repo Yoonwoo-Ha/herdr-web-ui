@@ -1,0 +1,71 @@
+{
+  "target": "apps/web/src/lib/relay/pcSweep.ts",
+  "mutants": [
+    {
+      "name": "an-older-check-is-joined",
+      "before": "const newest = latest.get(serverId);\n    if (newest !== undefined && canJoin",
+      "after": "const newest = queue.find((entry) => entry.device.server_id === serverId) ?? running.get(serverId);\n    if (newest !== undefined && canJoin",
+      "breaks": "nothingWrongWasDone"
+    },
+    {
+      "name": "a-check-the-page-cut-is-joined",
+      "before": " && !entry.ticket?.signal.aborted && extraStillLive(entry)\n",
+      "after": " && extraStillLive(entry)\n",
+      "breaks": "nothingWrongWasDone"
+    },
+    {
+      "name": "a-newer-check-is-not-told-of-the-press",
+      "before": "return canJoin(newer) ? join(newer) : newer.finalSettled.promise;",
+      "after": "return newer.finalSettled.promise;",
+      "breaks": "aPressWaitsForNothingButASeat"
+    },
+    {
+      "name": "a-press-waits-for-the-one-before-it",
+      "before": "        if (press) drain();\n",
+      "after": "",
+      "breaks": "aPressWaitsForNothingButASeat"
+    },
+    {
+      "name": "a-press-waits-for-the-accounting",
+      "before": "          if (next.pressed) drain();\n",
+      "after": "",
+      "breaks": "aPressWaitsForNothingButASeat"
+    },
+    {
+      "name": "a-check-that-takes-over-loses-the-press",
+      "before": "    if (prev.pressed) press(next);\n",
+      "after": "",
+      "breaks": "aPressWaitsForNothingButASeat"
+    },
+    {
+      "name": "a-check-nobody-pressed-goes-first",
+      "before": "queue.splice(entry.pressed ? 0 : firstAuto < 0 ? queue.length : firstAuto, 0, entry);",
+      "after": "queue.splice(entry.pressed ? 0 : Math.min(0, firstAuto), 0, entry);",
+      "breaks": "aPressWaitsForNothingButASeat"
+    },
+    {
+      "name": "a-check-of-a-forgotten-pairing-opens",
+      "before": "const live = () => startsNow() && latest.get(entry.device.server_id) === entry && extraStillLive(entry);",
+      "after": "const live = () => startsNow();",
+      "breaks": "nothingWrongWasDone"
+    },
+    {
+      "name": "an-answer-of-a-pc-that-is-gone-is-kept",
+      "before": "    if (latest.get(entry.device.server_id) !== entry) { settleEntry(entry, true); return; }\n    if (!extraStillLive(entry)) { dropStaleExtra(entry); return; }\n    const serverId",
+      "after": "    const serverId",
+      "breaks": "nothingWrongWasDone"
+    },
+    {
+      "name": "a-check-that-was-refused-leaves-its-row-checking",
+      "before": "{ pcStatus.delete(entry.device.server_id); statusOrigin.delete(entry.device.server_id); }",
+      "after": "{ statusOrigin.delete(entry.device.server_id); }",
+      "breaks": "everyCheckEnds"
+    },
+    {
+      "name": "a-stopped-sweep-leaves-its-waiters",
+      "before": "    for (const entry of [...pendingEntries]) settleEntry(entry);\n",
+      "after": "",
+      "breaks": "everyCheckEnds"
+    }
+  ]
+}

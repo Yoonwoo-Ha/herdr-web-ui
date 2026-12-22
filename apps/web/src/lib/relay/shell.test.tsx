@@ -3,7 +3,7 @@ import { createShellTestPage } from "./shell.fixture.ts";
 import { SERVICE, deviceStore as pairedDevices, shellMount, shellProps, signedInStore, until } from "./shellMount.fixture.ts";
 import { sweepLocks } from "./pcSweepLocks.fixture.ts";
 import { CHECK_PCS, recentStarts } from "./pcSweepBudget.ts";
-import { createPcSweep } from "./pcSweep.ts";
+import { createPcSweep } from "./pcSweepOpen.ts";
 import { seedOpenCaches } from "./openCaches.fixture.ts";
 import { dropKeptPcFacts, forgetOpenFailure, keepFinding, keepOpenFailure, keptFinding, keptOpenFailure } from "./keptPcFacts.ts";
 import { issueLaunch, shellRoute, setShellRoute } from "./shellRoute.ts";

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, jest, setSystemTime } from "bun:test";
-import { createPcSweep as startPcSweep } from "./pcSweep.ts";
+import { createPcSweep as startPcSweep } from "./pcSweepOpen.ts";
 import type { RelayDevice, RelayDeviceStore } from "./device.ts";
 import type { PcFinding as Found, ProbeTarget } from "./pcStatus.ts";
 import { checkPc } from "./pcStatus.ts";

@@ -9,7 +9,7 @@ import { accountRowFacts, pcRow, sameMachine, type PcRow } from "../lib/relay/pc
 import { pcOpenOrder } from "../lib/relay/pcHub.ts";
 import type { PcStatus, ProbeTarget } from "../lib/relay/pcStatus.ts";
 import type { RelayDeviceStore, ShellDeviceStore } from "../lib/relay/device.ts";
-import type { createPcSweep as createPcSweepType } from "../lib/relay/pcSweep.ts";
+import type { createPcSweep as createPcSweepType } from "../lib/relay/pcSweepOpen.ts";
 import type { PcOpenReason } from "../lib/relay/pcPick.ts";
 import type { RelayFailure } from "../lib/relay/shellState.ts";
 import { removedPairingPcs, useRemovals } from "../lib/relay/removedPcs.ts";
@@ -45,7 +45,7 @@ export interface ShellPcsDeps {
 }
 
 const loadDeps = async (): Promise<ShellPcsDeps> => {
-  const [{ indexedDeviceStore }, { createPcSweep }, { keyIdOf }] = await Promise.all([import("../lib/relay/device.ts"), import("../lib/relay/pcSweep.ts"), import("../lib/relay/shellState.ts")]);
+  const [{ indexedDeviceStore }, { createPcSweep }, { keyIdOf }] = await Promise.all([import("../lib/relay/device.ts"), import("../lib/relay/pcSweepOpen.ts"), import("../lib/relay/shellState.ts")]);
   return { store: indexedDeviceStore, createPcSweep, keyIdOf };
 };
 

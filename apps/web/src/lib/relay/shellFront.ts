@@ -5,7 +5,7 @@ import type { RelayDevice } from "./device.ts";
 import type { RelayShellState } from "./shellState.ts";
 import type { RelayTransport } from "./transport.ts";
 import { PC_LIST_URL, firstTabVisit, markTabVisited, issueLaunch, setShellRoute, shellRoute } from "./shellRoute.ts";
-import { CHECK_GAP_MS } from "./pcSweep.ts";
+import { CHECK_GAP_MS } from "./pcSweepOpen.ts";
 import type { ProbeTarget } from "./pcStatus.ts";
 import { ACCOUNT_READ_WAIT_MS } from "./pcHub.ts";
 import { accountOpenablePcs, lastFirst, openablePcs, pcOpenability } from "./pcPick.ts";

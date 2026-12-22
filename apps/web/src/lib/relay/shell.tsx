@@ -32,7 +32,7 @@ import { createAccountController } from "./accountController.ts";
 import { pairingSubject, endPairingSubject, prepareHandoff, takeHandoff, type PairingHandoff } from "./pairingHandoff.ts";
 import { PC_LIST_URL, firstTabVisit, markTabVisited, takeLaunch, goToShell, reloadOnForeignTraversal, setShellRoute, shellRoute } from "./shellRoute.ts";
 import { keepShellAccount } from "../account/hostedSignIn.ts";
-import { createPcSweep } from "./pcSweep.ts";
+import { createPcSweep } from "./pcSweepOpen.ts";
 import type { PcFinding, ProbeTarget } from "./pcStatus.ts";
 import { accountLaunchOff } from "./pcOpenability.ts";
 import { ACCOUNT_READ_WAIT_MS } from "./pcHub.ts";
