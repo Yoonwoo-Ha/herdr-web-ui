@@ -12,7 +12,7 @@ import type { RelayIdentity } from "../relay/identity.ts";
 import { TestClock } from "../../../packages/protocol/time.test-helpers.ts";
 import type { DeviceStore } from "../services/access/devices.ts";
 import { AccountMailbox, AccountServiceRefusal, LISTING_CONFIRMED_MS } from "./mailbox.ts";
-import type { NamedListing, SnapshotReadPorts } from "./mailbox-snapshot.ts";
+import type { NamedListing } from "./mailbox-snapshot.ts";
 
 const ACCOUNT = "acct_1";
 const OTHER_ACCOUNT = "acct_2";
@@ -29,7 +29,6 @@ type Scope = { readonly account: string; readonly listing_id: string };
 /** The mailbox's own calls the listing check reaches: every service call goes through proved. */
 interface Internals {
   proved(identity: RelayIdentity, path: string, body: Record<string, unknown>, gone?: boolean, completion?: Scope): Promise<Reply>;
-  snapshotReadPorts(): SnapshotReadPorts;
   askListingNamed(): Promise<NamedListing | undefined>;
 }
 
@@ -122,7 +121,7 @@ function pc(over: { service?: string | null; link?: string | null; listing?: str
     mailboxSays: (answer: Answer) => { answers["/v1/pc/mailbox"] = answer; },
     completes: (answer: Answer) => { answers["/v1/pc/complete"] = answer; },
     hold: () => { holding = true; },
-    ports: () => internals.snapshotReadPorts(),
+    ports: () => mailbox.listing,
     askNamed: () => internals.askListingNamed(),
   };
 }

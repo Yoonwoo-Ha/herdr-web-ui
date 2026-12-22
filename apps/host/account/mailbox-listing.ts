@@ -2,52 +2,21 @@
  * The mailbox's check of this PC's listing in its account: whether the account still holds the listing this PC was
  * admitted in (askServiceListing, which pins or clears the PC's account binding on the service's word), and how long a
  * yes stands and which of the checks under way it came from (ListingChecks). The mailbox owns its service calls, its
- * completion receipt and its stop, and hands each over as a port that is looked up where it is used.
+ * completion receipt and its stop: each is looked up on it where it is used.
  */
 import type { RelayIdentity } from "../relay/identity.ts";
 import type { DeviceStore } from "../services/access/devices.ts";
+import type { AccountMailbox } from "./mailbox.ts";
 import type { ListingVerdict, NamedListing } from "./mailbox-snapshot.ts";
 import { completed, LISTING_CONFIRMED_MS, listingChanged, type CompletionScope } from "./mailbox-parts.ts";
 import { UNPINNED_CLEAR } from "./pc-binding.ts";
 
-/** The PC's device store as the record of yeses reads it: the binding, account and listing a yes is for, and the clock. */
-export type ListingKeyDevices = Pick<DeviceStore, "account" | "serviceBinding" | "linkBinding" | "serviceListing" | "waitClock">;
-
-/** Those members of `store`, and no other, each bound to that one store. */
-export function listingKeyDevices(store: DeviceStore): ListingKeyDevices {
-  return {
-    account: () => store.account(),
-    serviceBinding: () => store.serviceBinding(),
-    linkBinding: () => store.linkBinding(),
-    serviceListing: () => store.serviceListing(),
-    waitClock: () => store.waitClock(),
+/** What the listing check uses of its mailbox: the state it reads, and the mailbox's own service calls. Of the device store: these reads, and two writes (pin the listing, clear the binding). */
+type ListingMailbox = Readonly<Pick<AccountMailbox, "stopped" | "completion" | "page" | "confirmCompletion" | "askListing">> & {
+  readonly options: Pick<AccountMailbox["options"], "identity"> & {
+    readonly devices: Pick<DeviceStore, "account" | "serviceBinding" | "linkBinding" | "serviceListing" | "waitClock" | "pinServiceListing" | "clearAccountBinding">;
   };
-}
-
-/** The PC's device store as an ask uses it: these reads, and its two writes (pin the listing, clear the binding). */
-export type AskListingDevices = Pick<DeviceStore, "account" | "serviceBinding" | "linkBinding" | "serviceListing" | "pinServiceListing" | "clearAccountBinding">;
-
-/** Those members of `store`, and no other, each bound to that one store. */
-export function askListingDevices(store: DeviceStore): AskListingDevices {
-  return {
-    account: () => store.account(),
-    serviceBinding: () => store.serviceBinding(),
-    linkBinding: () => store.linkBinding(),
-    serviceListing: () => store.serviceListing(),
-    pinServiceListing: (binding, listing) => store.pinServiceListing(binding, listing),
-    clearAccountBinding: (reason, by) => store.clearAccountBinding(reason, by),
-  };
-}
-
-/** What the record of yeses needs of its mailbox, each looked up where it is used. */
-export interface ListingChecksPorts {
-  /** The mailbox's device store as it is at this call. */
-  devices(): ListingKeyDevices;
-  identity(): RelayIdentity | undefined;
-  stopped(): boolean;
-  /** The mailbox's ask of the account service for `binding`'s listing (askServiceListing). */
-  ask(binding: string): Promise<ListingVerdict>;
-}
+};
 
 /**
  * The yes that stands for this PC's listing, and the checks that asked for one: every check and every mailbox read that
@@ -60,7 +29,7 @@ export class ListingChecks {
   private listingChecks = 0;
   private listingCheck: { readonly key: string; readonly verdict: Promise<ListingVerdict> } | null = null;
 
-  constructor(private readonly ports: ListingChecksPorts) {}
+  constructor(private readonly mailbox: ListingMailbox) {}
 
   /** The next place in the count, for a mailbox read that names the listing (a pull's drain, or askListingNamed). */
   nextSeq(): number { return ++this.listingChecks; }
@@ -93,10 +62,10 @@ export class ListingChecks {
   checkListing(binding: string): Promise<ListingVerdict> {
     const key = this.listingKey(binding);
     if (key === null) return Promise.resolve("refused");
-    const at = this.ports.devices().waitClock().now();
+    const at = this.mailbox.options.devices.waitClock().now();
     const wallAt = Date.now();
     const seq = ++this.listingChecks;
-    const verdict = this.ports.ask(binding).then((answer) => {
+    const verdict = this.mailbox.askListing(binding).then((answer) => {
       const kept = this.listingConfirmed;
       if (answer !== "confirmed") {
         // a later check that brought no yes ends an earlier yes for the same listing, also one still on its way
@@ -129,11 +98,11 @@ export class ListingChecks {
   }
 
   private listingKey(binding: string): string | null {
-    const devices = this.ports.devices();
+    const devices = this.mailbox.options.devices;
     const account = devices.account();
     let identity: RelayIdentity | undefined;
-    try { identity = this.ports.identity(); } catch { return null; }
-    if (this.ports.stopped() || !identity || account === null || (devices.serviceBinding() ?? devices.linkBinding()) !== binding) return null;
+    try { identity = this.mailbox.options.identity(); } catch { return null; }
+    if (this.mailbox.stopped || !identity || account === null || (devices.serviceBinding() ?? devices.linkBinding()) !== binding) return null;
     return [binding, account, identity.server_id, devices.serviceListing() ?? ""].join("\0");
   }
 
@@ -141,44 +110,30 @@ export class ListingChecks {
   private listingStands(key: string): boolean {
     const kept = this.listingConfirmed;
     if (kept === null || kept.key !== key) return false;
-    const age = this.ports.devices().waitClock().now() - kept.at;
+    const age = this.mailbox.options.devices.waitClock().now() - kept.at;
     const wallAge = Date.now() - kept.wallAt;
     return age >= 0 && age < LISTING_CONFIRMED_MS && wallAge >= 0 && wallAge < LISTING_CONFIRMED_MS;
   }
 }
 
-/** What one ask needs of its mailbox: the state it reads and the mailbox's own service calls, each looked up where it is used. */
-export interface AskListingPorts {
-  /** The mailbox's device store as it is at this call. */
-  devices(): AskListingDevices;
-  identity(): RelayIdentity | undefined;
-  stopped(): boolean;
-  /** The completion receipt this PC kept from its bind, as it is now. */
-  completion(): CompletionScope | null;
-  /** The mailbox call a pull makes, acknowledging nothing: the listing it names and whether that stands on an admission. */
-  mailboxListing(identity: RelayIdentity, account: string): Promise<{ readonly listing: string | null | undefined; readonly admitted: boolean | undefined }>;
-  /** POST /v1/pc/complete for `scope`, with a proof scoped to it. */
-  confirmCompletion(identity: RelayIdentity, scope: CompletionScope): Promise<Record<string, unknown> | null>;
-}
-
-export async function askServiceListing(ports: AskListingPorts, binding: string): Promise<ListingVerdict> {
-  const devices = ports.devices();
+export async function askServiceListing(mailbox: ListingMailbox, binding: string): Promise<ListingVerdict> {
+  const devices = mailbox.options.devices;
   const account = devices.account();
   let identity: RelayIdentity | undefined;
-  try { identity = ports.identity(); } catch { return "refused"; }
-  if (!identity || account === null || ports.stopped()) return "refused";
+  try { identity = mailbox.options.identity(); } catch { return "refused"; }
+  if (!identity || account === null || mailbox.stopped) return "refused";
   const serverId = identity.server_id;
   const listing = devices.serviceListing();
   const linked = devices.linkBinding() === binding;
-  const bound = () => !ports.stopped() && devices.account() === account && (linked ? devices.linkBinding() : devices.serviceBinding()) === binding
-    && ports.identity()?.server_id === serverId;
+  const bound = () => !mailbox.stopped && devices.account() === account && (linked ? devices.linkBinding() : devices.serviceBinding()) === binding
+    && mailbox.options.identity()?.server_id === serverId;
   if (!bound()) return "refused";
   // every answer is for the listing it asked about: one that a pin or a clear replaced meanwhile decides nothing
   const current = () => bound() && devices.serviceListing() === listing;
   try {
     if (linked) {
       // This mailbox response names the listing of the PC proving its identity. It is not a device-list read.
-      const named = (await ports.mailboxListing(identity, account)).listing;
+      const named = (await mailbox.page(identity, account, null)).listing;
       if (!current()) return "refused";
       if (named === undefined) return "unreachable";
       if (named === null || (listing !== undefined && named !== listing)) return "refused";
@@ -186,10 +141,10 @@ export async function askServiceListing(ports: AskListingPorts, binding: string)
       return bound() && devices.serviceListing() === named ? "confirmed" : "refused";
     }
     if (listing !== undefined) {
-      const answer = await listingCompleted(ports, identity, { account, listing_id: listing });
+      const answer = await listingCompleted(mailbox, identity, { account, listing_id: listing });
       return answer === "changed" || !current() ? "refused" : answer;
     }
-    const pinned = await pinOldBinding(ports, identity, binding, account, current);
+    const pinned = await pinOldBinding(mailbox, identity, binding, account, current);
     if (pinned === "confirmed") return bound() && devices.serviceListing() !== undefined ? "confirmed" : "refused";
     // the service did not say, or what it pinned is not confirmed yet: nothing is decided, and the binding stays
     if (pinned === "unreachable") return bound() ? "unreachable" : "refused";
@@ -199,8 +154,8 @@ export async function askServiceListing(ports: AskListingPorts, binding: string)
   } catch { return bound() ? "unreachable" : "refused"; }
 }
 
-async function listingCompleted(ports: AskListingPorts, identity: RelayIdentity, scope: CompletionScope): Promise<"confirmed" | "changed" | "unreachable"> {
-  try { return completed(await ports.confirmCompletion(identity, scope)) ? "confirmed" : "unreachable"; }
+async function listingCompleted(mailbox: ListingMailbox, identity: RelayIdentity, scope: CompletionScope): Promise<"confirmed" | "changed" | "unreachable"> {
+  try { return completed(await mailbox.confirmCompletion(identity, scope)) ? "confirmed" : "unreachable"; }
   catch (error) { return listingChanged(error) ? "changed" : "unreachable"; }
 }
 
@@ -216,21 +171,21 @@ async function listingCompleted(ports: AskListingPorts, identity: RelayIdentity,
  * none. `unreachable`: it did not say (no answer, a malformed one, or a service from before the field), which is
  * never a no. What becomes of the binding is the caller's.
  */
-async function pinOldBinding(ports: AskListingPorts, identity: RelayIdentity, binding: string, account: string, current: () => boolean): Promise<"confirmed" | "unreachable" | "unpinnable"> {
-  const receipt = ports.completion();
+async function pinOldBinding(mailbox: ListingMailbox, identity: RelayIdentity, binding: string, account: string, current: () => boolean): Promise<"confirmed" | "unreachable" | "unpinnable"> {
+  const receipt = mailbox.completion;
   if (receipt !== null && receipt.account === account) {
-    const kept = await listingCompleted(ports, identity, receipt);
-    if (kept === "confirmed" && current()) ports.devices().pinServiceListing(binding, receipt.listing_id);
+    const kept = await listingCompleted(mailbox, identity, receipt);
+    if (kept === "confirmed" && current()) mailbox.options.devices.pinServiceListing(binding, receipt.listing_id);
     return kept === "changed" ? "unpinnable" : kept;
   }
   // asked as a pull asks, acknowledging nothing: an answer a pull would reject says nothing
-  const said = await ports.mailboxListing(identity, account).catch(() => null);
+  const said = await mailbox.page(identity, account, null).catch(() => null);
   if (said === null || said.admitted === undefined || said.listing === undefined || (said.listing === null && said.admitted)) return "unreachable";
   if (said.listing === null || !said.admitted) return "unpinnable";
   // the answer is for the binding and account it was asked for
   if (!current()) return "unreachable";
-  ports.devices().pinServiceListing(binding, said.listing);
+  mailbox.options.devices.pinServiceListing(binding, said.listing);
   // pinned from here on: a listing that changed since the answer is refused as any pinned one's, by the caller
-  const now = await listingCompleted(ports, identity, { account, listing_id: said.listing });
+  const now = await listingCompleted(mailbox, identity, { account, listing_id: said.listing });
   return now === "changed" ? "unpinnable" : now;
 }
