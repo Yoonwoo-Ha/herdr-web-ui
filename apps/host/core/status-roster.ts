@@ -56,7 +56,8 @@ export class StatusRoster {
   private generation = 0;
 
   constructor(
-    private readonly onChange: (id: string, kind: OccupantChange) => void,
+    /** `pane`: the row that shows the change, at the status told since its read began, if any */
+    private readonly onChange: (id: string, kind: OccupantChange, pane?: HerdrPane) => void,
     private readonly restoredChange: (pane: HerdrPane) => "terminal" | "session" | null,
   ) {}
 
@@ -194,7 +195,8 @@ export class StatusRoster {
         continue;
       }
       const change = this.change(pane);
-      if (change) this.onChange(id, change);
+      const told = before?.event && before.event.read > read ? before.event.report : undefined;
+      if (change) this.onChange(id, change, told ? { ...pane, agent_status: told.status } : pane);
       const reported = pane.agent && pane.agent_session?.agent === pane.agent ? pane.agent_session : undefined;
       // Keep the last selection across a less specific report of the same ID.
       const kept = !change && before?.agent === pane.agent ? before?.session : undefined;

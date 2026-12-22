@@ -249,17 +249,22 @@ export class CompletionTracker {
     });
   }
 
-  /** A verified selection changed in place. Keep the pane in the read that learned it. */
-  newSession(paneId: string): void {
-    this.worked.delete(paneId);
+  /**
+   * A verified selection changed in place. Keep the pane in the read that learned it. `working`: the newest word on the
+   * pane says it works, so this turn is the new selection's and its end is a finish.
+   */
+  newSession(paneId: string, working = false): void {
     this.finished.delete(paneId);
     this.failedRest.delete(paneId);
-    this.reported.delete(paneId);
-    // An event received before the handoff was attributed to the previous
-    // occupant. Let each pending read project the new pane's own observation.
-    // A close remains conclusive, and changes for other panes still apply.
-    for (const { changes } of this.pending.values()) {
-      if (changes.get(paneId) !== null) changes.delete(paneId);
+    if (!working) {
+      this.worked.delete(paneId);
+      this.reported.delete(paneId);
+      // An event received before the handoff was attributed to the previous
+      // occupant. Let each pending read project the new pane's own observation.
+      // A close remains conclusive, and changes for other panes still apply.
+      for (const { changes } of this.pending.values()) {
+        if (changes.get(paneId) !== null) changes.delete(paneId);
+      }
     }
     this.save();
   }

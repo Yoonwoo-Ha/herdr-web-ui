@@ -246,12 +246,19 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
   let settling: string | null = null;
   let copilotActivity: CopilotActivity = lifetime.store(() => new CopilotActivity(), next => { copilotActivity = next; }, old => old.stop());
   const turns = lifetime.register(new TurnHistory(), history => history.reset());
-  const roster = lifetime.register(new StatusRoster((id, change) => {
+  /** Codex finishes whose alert waits for a look at how the turn ended (reportStatus): what tells one at once */
+  const codexTells = lifetime.map<string, () => void>();
+  const roster = lifetime.register(new StatusRoster((id, change, pane) => {
     if (change !== "session") launchedAgents.left(id, roster.agent(id));
     copilotActivity.forget(id);
-    // An unanswered card or delayed alert belongs to its previous selection.
+    // An unanswered card belongs to its previous selection. A finish told before
+    // this read may be either conversation's, and a missed alert costs more than a spare one.
     // An absence alone may be a move whose new ID has yet to be announced.
-    if (change === "session" || change === "terminal" || (change === "agent" && cards.waiting(id))) push.closed(id);
+    if (change === "session" && pane) {
+      codexTells.get(id)?.();
+      codexTells.delete(id);
+      push.newConversation(pane);
+    } else if (change === "terminal" || (change === "agent" && cards.waiting(id))) push.closed(id);
     cards.forget(id);
     turns.forget(id);
     plans.forget(id, change === "absent" ? "retired" : "handoff");
@@ -265,7 +272,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     // Legacy herdr may temporarily name a wrapper's provider during a turn.
     // A different terminal or a new selection of the same agent is conclusive.
     if (change === "session" || change === "terminal") {
-      completions.newSession(id);
+      completions.newSession(id, change === "session" && pane?.agent_status === "working");
       finishes.ended(id);
       waits.forget(id);
       forgetGjcWait(id);
@@ -891,6 +898,9 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     };
     if (!stopped && agent === "codex" && codexTurnOver(status) && !ownStatus.wraps(paneId) && codex.turnOf(paneId) !== undefined) {
       const turn = codex.turnOf(paneId);
+      const stands = () => codex.turnOf(paneId) === turn && completions.current(paneId) === status;
+      const tellNow = (): void => { if (stands()) alert(paneId, alertStatus(status, waitingOn(paneId))); };
+      codexTells.set(paneId, tellNow);
       let timer: ReturnType<typeof setTimeout> | undefined;
       void Promise.race([codex.rest(paneId), new Promise<void>((resolve) => {
         timer = setTimeout(() => { if (timer !== undefined) codexLookTimers.delete(timer); resolve(); }, CODEX_LOOK_MS);
@@ -898,7 +908,8 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
       })])
         .then(() => {
           if (timer !== undefined) { clearTimeout(timer); codexLookTimers.delete(timer); }
-          if (current() && codex.turnOf(paneId) === turn && completions.current(paneId) === status) tell();
+          if (codexTells.get(paneId) === tellNow) codexTells.delete(paneId);
+          if (current() && stands()) tell();
         });
     } else tell();
     if (claudeFailedNow && status === "idle") failures.announceRest(paneId);
