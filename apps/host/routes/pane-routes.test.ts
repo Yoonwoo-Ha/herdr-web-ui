@@ -15,6 +15,7 @@ import { findLastIndex } from "../dialogs/shared.ts";
 import * as directories from "../services/files/directories.ts";
 import { AgentController, SessionManager } from "../core/index.ts";
 import { handlePaneRequest } from "./pane-routes.ts";
+import { handleSessionHistoryRequest } from "./session-history-routes.ts";
 import { createServer } from "../index.ts";
 import { resolveAgent } from "../agents/common/pane-context.ts";
 import { paneAgentOf, versionSourceOf } from "../panes/pane-agent.ts";
@@ -1448,3 +1449,26 @@ it("does not trip the omp start guard for empty HTTP /api/pane/input or /api/pan
     expect(typed).toContain("keys:w:omp-empty:Enter");
   });
 });
+
+// Letta Code and Prime Agent have no Chat: their panes are used in Terminal, as any agent nothing reads is
+for (const runtime of [HERDR, HERDR_CORE]) for (const agent of ["letta", "prime-agent"]) {
+  it(`answers for a ${agent} pane as for an agent without Chat on ${runtime.runtime}`, async () => {
+    const pane = `w:${crypto.randomUUID()}`;
+    panes[pane] = { agent, status: "idle", process: [{ pid: 2147483645, argv: [agent], cwd: root }] };
+    const ask = async (path: string) => {
+      const url = new URL(`http://x${path}?pane_id=${pane}`);
+      const response = (await handlePaneRequest(new Request(url), url, url.pathname, {}, agents))!;
+      return { status: response.status, body: await response.json() };
+    };
+    using _warn = spyOn(console, "warn").mockImplementation(() => {});
+    using _screen = spyOn(herdr, "paneRead").mockResolvedValue({ text: "Tutor is ready\n\n> \n" } as never);
+    serveRuntime(runtime);
+    try {
+      expect(await ask("/api/pane/conversation")).toEqual({ status: 200, body: { source: "scrollback", turns: [], unavailable: "no_reader" } });
+      expect(await ask("/api/pane/commands")).toEqual({ status: 200, body: { commands: [] } });
+      const history = new URL(`http://x/api/sessions/history?workspace_id=w&pane_id=${pane}&agent=${agent}`);
+      const refused = await handleSessionHistoryRequest(new Request(history), history, { readOnly: false, agents });
+      expect([refused.status, (await refused.json() as { error: { code: string } }).error.code]).toEqual([400, "invalid_agent"]);
+    } finally { serveRuntime(null); }
+  });
+}

@@ -46,7 +46,7 @@ it("keeps ordinary commands typed on other agents and skips discovery where no s
     if (agent !== "opencode" && agent !== "codex") expect(route(agent, "/plan"), agent).toBeNull();
     if (agent !== "opencode" && agent !== "pi" && agent !== "omo") expect(route(agent, "/efforts high"), agent).toBeNull();
   }
-  for (const agent of ["custom", "constructor", "__proto__", "toString", "dsh-tui", null, undefined]) {
+  for (const agent of ["custom", "constructor", "__proto__", "toString", "dsh-tui", "letta", "prime-agent", null, undefined]) {
     expect(builtinCommands(agent)).toEqual([]);
     expect(await scanPaneCommands(agent, null, {}, null, AbortSignal.abort())).toEqual([]);
     if (agent) expect(route(agent, "/review")).toBeNull();
@@ -156,10 +156,10 @@ it("uses one transcript reader for history and live output, and only the agent's
 it("exposes only implemented operations and keeps unsupported sends off native channels", () => {
   for (const name of SUPPORTED_AGENT_KINDS) {
     const driver = agentDriver(name);
-    expect(Boolean(driver.stream) !== Boolean(driver.page), name).toBe(true);
+    expect([driver.stream, driver.page].filter(Boolean).length, name).toBe(name === "letta" ? 0 : 1);
     expect(Boolean(driver.model), name).toBe(["claude", "codex", "pi", "omo", "agy"].includes(name));
   }
-  for (const name of ["constructor", "__proto__", "toString", "other"]) {
+  for (const name of ["constructor", "__proto__", "toString", "other", "letta", "prime-agent"]) {
     expect(agentDriver(name).resume).toBeUndefined();
     expect(agentDriver(name).model).toBeUndefined();
     expect(agentDriver(name).text).toBeUndefined();
@@ -195,10 +195,10 @@ it.skipIf(process.platform === "win32")("locates only the installed agent's decl
   const locate = async (name: string, binary: string) => { binaries.push(name, binary); return null; };
   using machine = spyOn(runtime, "hcMachine").mockReturnValue(null);
   expect(await probeAgentModels("codex", locate)).toBe("not_installed");
-  expect(await probeAgentModels("prime-agent", locate)).toBe("not_installed");
-  expect(await probeAgentModels("opencode", locate)).toBeNull();
+  expect(await probeAgentModels("grok", locate)).toBe("not_installed");
+  for (const kind of ["opencode", "letta", "prime-agent"]) expect(await probeAgentModels(kind, locate)).toBeNull();
   expect(await probeAgentModels("constructor", locate)).toBeNull();
-  expect(binaries).toEqual(["codex", "codex", "prime-agent", "prime-agent"]);
+  expect(binaries).toEqual(["codex", "codex", "grok", "grok"]);
   machine.mockReturnValue({ name: "remote", id: "other" });
   expect(await probeAgentModels("codex", locate)).toBeNull();
   expect(binaries).toHaveLength(4);

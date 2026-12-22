@@ -6,7 +6,7 @@ import { closeWindowsHandle } from "./held-open.ts";
 /** The names shared with the worker; request and result shapes belong to the producers. */
 export type FileOpName =
   | "info" | "named" | "within" | "describe" | "walk" | "documents" | "agy-catalog" | "grok-history" | "record-tail"
-  | "agy-pending" | "hermes-pending" | "letta-output" | "claude-tasks" | "commands" | "render" | "open" | "text-read"
+  | "agy-pending" | "hermes-pending" | "claude-tasks" | "commands" | "render" | "open" | "text-read"
   | "stat-verified" | "open-verified" | "read-win-handle";
 
 export type FileOperation<Name extends FileOpName, Fields extends object, Result> = {
@@ -44,8 +44,8 @@ export const FILE_TASK_DEADLINE_MS = 3_000;
 /**
  * A task of many calls rather than one: a page rendered with its own files (work for the processor
  * too), a folder walked for a name (up to its 5,000 entries, each a call to a disk that may be
- * slow), a Claude task list scanned from its agent session's history, an Agy catalog copied (up to
- * 256 MiB), or a Letta transcript scanned for one call's output (up to 256 MiB). It may take longer.
+ * slow), a Claude task list scanned from its agent session's history, or an Agy catalog copied (up
+ * to 256 MiB). It may take longer.
  */
 export const FILE_LONG_TASK_DEADLINE_MS = 15_000;
 /**
@@ -170,7 +170,7 @@ function runTask(task: PoolTask, signal?: AbortSignal, onRun?: () => void): Prom
   else if (task.op === "describe") task = { ...task, opened: openedCell() };
   return new Promise((done, fail) => {
     const isLongOpen = task.op === "open-verified" && "render" in task && (task as { render?: boolean }).render === true;
-    const deadline = task.op === "commands" ? options.scanDeadlineMs : isLongOpen || task.op === "render" || task.op === "walk" || task.op === "documents" || task.op === "claude-tasks" || task.op === "agy-catalog" || task.op === "grok-history" || task.op === "agy-pending" || task.op === "hermes-pending" || task.op === "letta-output" || task.op === "text-read" ? options.longDeadlineMs : options.deadlineMs;
+    const deadline = task.op === "commands" ? options.scanDeadlineMs : isLongOpen || task.op === "render" || task.op === "walk" || task.op === "documents" || task.op === "claude-tasks" || task.op === "agy-catalog" || task.op === "grok-history" || task.op === "agy-pending" || task.op === "hermes-pending" || task.op === "text-read" ? options.longDeadlineMs : options.deadlineMs;
     const pending: Pending = { task, done, fail, settled: false, timer: setTimeout(() => expire(pending, "the file system did not answer in time"), deadline), ...(onRun ? { onRun } : {}) };
     if (signal !== undefined) {
       const cancel = () => expire(pending, "the request was cancelled");
@@ -184,13 +184,12 @@ function runTask(task: PoolTask, signal?: AbortSignal, onRun?: () => void): Prom
   });
 }
 
-const BACKGROUND_OPS: ReadonlySet<FileOpName> = new Set(["commands", "claude-tasks", "documents", "letta-output"]);
+const BACKGROUND_OPS: ReadonlySet<FileOpName> = new Set(["commands", "claude-tasks", "documents"]);
 
 function mayRun(task: PoolTask): boolean {
   if (!BACKGROUND_OPS.has(task.op)) return true;
   let background = 0;
   let documents = 0;
-  let letta = 0;
   let scanning = 0;
   let taskScanning = 0;
   for (const thread of threads) {
@@ -198,7 +197,6 @@ function mayRun(task: PoolTask): boolean {
     if (op === undefined || !BACKGROUND_OPS.has(op)) continue;
     background += 1;
     if (op === "documents") documents += 1;
-    else if (op === "letta-output") letta += 1;
     else if (op === "commands" || op === "claude-tasks") {
       scanning += 1;
       if (op === "claude-tasks") taskScanning += 1;
@@ -208,7 +206,6 @@ function mayRun(task: PoolTask): boolean {
   // has multiple threads, so simultaneous background scans, listings and transcript reads cannot starve them.
   if (options.workers >= 2 && background >= options.workers - 1) return false;
   if (task.op === "documents") return documents === 0;
-  if (task.op === "letta-output") return letta === 0;
   return scanning < options.scans && (task.op !== "claude-tasks" || taskScanning < options.taskScans);
 }
 

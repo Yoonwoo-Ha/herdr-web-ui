@@ -4,7 +4,6 @@ import type { TranscriptEntry } from "../agents/claude/claude-transcript.ts";
 import { claudeImages, isClaudeStopEntry, isCommandEntry, senpiPrompt, withoutPictureBytes } from "../agents/claude/claude-transcript.ts";
 import { copilotPromptOpens, copilotRootRecord } from "../agents/copilot/copilot.ts";
 import { musePrompt } from "../agents/muse/muse.ts";
-import { lettaPrompt } from "../agents/letta/letta.ts";
 import { kimiPrompt } from "../agents/kimi/kimi.ts";
 import { cleanGeminiPrompt } from "../agents/gemini/transcript.ts";
 
@@ -88,7 +87,6 @@ const TURN_MARK: Record<StreamSource, Buffer> = {
   "agy-transcript": Buffer.from('"USER_INPUT"'),
   "kimi-transcript": Buffer.from('"context.append_message"'),
   "muse-transcript": Buffer.from('"payload_type":"runtime.user_intent.accepted"'),
-  "letta-transcript": Buffer.from('"kind":"user"'),
   "codex-transcript": Buffer.from('"task_started"'),
   "claude-transcript": Buffer.from('"user"'),
   "omp-transcript": Buffer.from('"user"'),
@@ -114,7 +112,6 @@ export function opensTurn(source: StreamSource, line: string, blobs: string | nu
   if (source === "copilot-transcript") return entry.type === "user.message" && copilotRootRecord(entry) && copilotPromptOpens(entry.data);
   if (source === "codex-transcript") return entry.type === "event_msg" && entry.payload?.type === "task_started";
   if (source === "muse-transcript") return musePrompt(entry as Record<string, unknown>) !== null;
-  if (source === "letta-transcript") return lettaPrompt(entry as Record<string, unknown>) !== null;
   if (source === "kimi-transcript") return kimiPrompt(entry) !== null;
   if (source === "gemini-transcript") {
     const raw = entry as { type?: unknown; content?: unknown; displayContent?: unknown };

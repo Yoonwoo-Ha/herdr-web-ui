@@ -1,5 +1,6 @@
 /**
- * Which Letta Code conversation a pane shows. These facts must agree, or Chat uses Terminal:
+ * Which Letta Code conversation a pane shows, for its status (letta-status.ts). These facts must agree, or none is
+ * told and the status comes from the terminal alone:
  * - herdr's report from its Letta integration (`herdr integration install letta`), when there is one:
  *   `herdr:letta`,
  *   the conversation id, or `default:<agent id>` for an agent's default conversation. herdr 0.9.5
@@ -11,10 +12,10 @@
  *   process wrote it, so it speaks for the pane's process only when it is older than that process:
  *   a letta that opens the conversation the record names writes nothing (`setLocalLastSession`
  *   skips an equal session), and any later write (a `/new` or `/resume`, its own start on another
- *   conversation, or another letta, even one gone since) leaves Chat on Terminal until letta starts again.
+ *   conversation, or another letta, even one gone since) leaves it unbound until letta starts again.
  * - The pane's one letta process: its own environment for where Letta keeps its files
  *   (`LETTA_CONFIG_DIR`, `LETTA_TRANSCRIPT_ROOT`, `HOME`), read from the process on Linux and macOS
- *   (Windows has no such read, and uses Terminal), and the folder it started in (lettaInStartFolder),
+ *   (Windows has no such read, so no pane is bound there), and the folder it started in (lettaInStartFolder),
  *   whose record is the only one read, while the process is still there.
  * The transcript must then be a regular file at exactly the path Letta derives from the two ids.
  *
@@ -26,7 +27,7 @@
 import { accessSync, closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, realpathSync } from "node:fs";
 import { type FileHandle, lstat, open, realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, normalize } from "node:path";
-import type { ConversationMetadata, HerdrPane } from "../../../../packages/protocol/protocol.ts";
+import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { darwinProcess } from "../../platform/darwin-process.ts";
 import { paneProcessInfo, type ProcessInfo } from "../../herdr/client.ts";
 import { processStartIdentity, processStartLowerBound, processStartUpperBound } from "../../platform/process-start.ts";
@@ -276,7 +277,7 @@ export const peerClaimDeadline = { ms: 5_000 };
 /**
  * Whether another Letta pane's folder record names the same conversation: a Letta there resumed it
  * too, and which pane shows it cannot be told. Its record is read as it stands, written whenever:
- * an old one only costs this pane its chat, never shows it another's.
+ * an old one only costs this pane its own status, never gives it another's.
  */
 async function claimedElsewhere(pane: HerdrPane, panes: readonly HerdrPane[], owner: LettaProcess, bound: { agent: string; conversation: string }): Promise<boolean> {
   const own = await realpath(owner.cwd).catch(() => null);
@@ -518,41 +519,6 @@ export function lettaLocalOwner(store: string, agent: string, conversation: stri
     return parsed !== null && typeof parsed === "object" && (parsed as Record<string, unknown>)["id"] === conversation
       && (parsed as Record<string, unknown>)["agent_id"] === agent;
   } catch { return false; }
-}
-
-const recordAt = (path: string): Record<string, unknown> | null => {
-  const text = readBounded(path, SETTINGS_BYTES);
-  if (text === null) return null;
-  try {
-    const parsed: unknown = JSON.parse(text);
-    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
-  } catch { return null; }
-};
-const fields = (value: unknown): Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-const word = (value: unknown): string | null => typeof value === "string" && value.trim() !== "" ? value.trim() : null;
-
-/**
- * The model and reasoning effort Letta runs a local conversation with, as its local backend resolves
- * them for a turn: the conversation's own `model` (what `/model` sets in it), else its agent's, and the
- * conversation's `model_settings` over the agent's, whose effort Letta reads (reasoningForSettings) as
- * `reasoning.reasoning_effort`, else `effort` (what it writes for Anthropic and Bedrock), else
- * `reasoning_effort`. Letta's transcript names neither, and `/model` writes no turn. Null for a cloud
- * conversation, whose settings live on the server, and for records that do not read as Letta writes
- * them, name another agent, or (a local conversation's) another conversation.
- */
-export function lettaLocalSettings(store: string, agent: string, conversation: string): ConversationMetadata | null {
-  const key = conversation === "default" ? `default:${agent}` : conversation.startsWith("local-conv-") ? `conversation:${conversation}` : null;
-  if (key === null) return null;
-  const own = recordAt(join(store, "conversations", Buffer.from(key).toString("base64url"), "conversation.json"));
-  const base = recordAt(join(store, "agents", `${Buffer.from(agent).toString("base64url")}.json`));
-  if (own === null || base === null || own["agent_id"] !== agent || base["id"] !== agent) return null;
-  if (conversation !== "default" && own["id"] !== conversation) return null;
-  const settings = { ...fields(base["model_settings"]), ...fields(own["model_settings"]) };
-  return {
-    model: word(own["model"]) ?? word(base["model"]),
-    reasoning_effort: word(fields(settings["reasoning"])["reasoning_effort"] ?? settings["effort"] ?? settings["reasoning_effort"]),
-  };
 }
 
 /**

@@ -14,7 +14,6 @@ import { parseGrokTranscript, GrokUnavailable } from "./grok/grok.ts";
 import { hermesConversationPage } from "./hermes/hermes.ts";
 import { parseKimiTranscript } from "./kimi/kimi.ts";
 import { kiroConversation, type KiroTranscript } from "./kiro/kiro.ts";
-import { LettaUnavailable, parseLettaTranscript } from "./letta/letta.ts";
 import { parseGeminiTranscript } from "./gemini/index.ts";
 import { museSession, MuseUnavailable, parseMuseTranscript } from "./muse/muse.ts";
 import { ompBlobStore } from "./omp/omp.ts";
@@ -78,12 +77,6 @@ export const streamReaders = {
   muse: { parse(text, { path }) {
     try { return parseMuseTranscript(text, museSession(path)); } catch (error) {
       if (error instanceof MuseUnavailable) throw new ConversationUnavailable("transcript_missing");
-      throw error;
-    }
-  } },
-  letta: { parse(text) {
-    try { return parseLettaTranscript(text); } catch (error) {
-      if (error instanceof LettaUnavailable) throw new ConversationUnavailable("transcript_missing");
       throw error;
     }
   } },

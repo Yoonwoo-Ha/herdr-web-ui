@@ -1393,7 +1393,7 @@ describe("mutation body validation", () => {
       from: "caller", agent: "agy", key: crypto.randomUUID(), prompt: "Review",
     };
     for (const patch of [{ backend: "native" }, { surface: "" }, { cwd: "/other" }, { args: ["--mode", "auto"] },
-      { permission: "inherit" }, { agent: "other/agy" }, { model: "-x" }, { parentId: "focus" }]) {
+      { permission: "inherit" }, { agent: "other/agy" }, { agent: "letta" }, { agent: "prime-agent" }, { model: "-x" }, { parentId: "focus" }]) {
       const response = await fetch(base() + "/api/native-tasks/start", {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...task, ...patch }),
       });

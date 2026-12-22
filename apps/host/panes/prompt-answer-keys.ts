@@ -9,7 +9,6 @@ import { OmoAskReader, ompAsksAfter } from "../agents/common/omo-ask.ts";
 import { ompOpenCall } from "../agents/omp/omp-ask.ts";
 import { piAskActivity } from "../agents/pi/pi-ask-bridge.ts";
 import { type AnswerStep, KEY, type ParsedPrompt, keySteps, navigationKeys, parsedByPublicPrompt } from "../dialogs/shared.ts";
-import { LETTA_SEARCH_MAX } from "../dialogs/letta.ts";
 import { isHermesInstalledLauncher } from "../../../packages/hc/agent-identity.ts";
 import type { RecordOutcome } from "./record-cards.ts";
 
@@ -50,14 +49,6 @@ export function answerKeys(prompt: InteractivePrompt, answer: Pick<PromptAnswer,
       if (lines.some((line) => /\s$/.test(line))) throw new InvalidAnswer("A line of the answer ends in spaces Codex does not show; remove them and send again.");
       // a later line drawn like the menu's own row (a number and a dot) could not be told from it
       if (lines.slice(1).some((line) => CODEX_MENU_ROW_LIKE.test(line))) throw new InvalidAnswer("A later line of the answer reads like one of the question's options; send it from the terminal.");
-    }
-    // Letta's model search takes each character as a key: a control one is a command there (Enter picks, Esc closes
-    // the picker), and one past U+FFFF (or half of one) is not the one unit a key of Letta's search holds (dialogs/letta.ts)
-    if (parsed.responder === "letta-model" && /[\u0000-\u001f\u007f-\u009f\u{d800}-\u{dfff}\u{10000}-\u{10ffff}]/u.test(answer.custom_text)) {
-      throw new InvalidAnswer("A model search must be one line of plain characters.");
-    }
-    if (parsed.responder === "letta-model" && answer.custom_text.trim().length > LETTA_SEARCH_MAX) {
-      throw new InvalidAnswer(`A model search holds at most ${LETTA_SEARCH_MAX} characters.`);
     }
     if (parsed.claudeAsk && parsed.multi_select && parsed.checkedOptionIndices.some(index => index !== parsed.customMenuIndex)) {
       throw new InvalidAnswer("Clear the checked options in the terminal before sending only a write-in answer.");

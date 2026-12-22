@@ -17,7 +17,6 @@ import { type AnswerStep, KEY, type ParsedPrompt, parsedByPublicPrompt } from ".
 import { executeInteractionPlan } from "../dialogs/interaction-plan.ts";
 import { copilotQuestion, copilotQuestionCommand } from "../dialogs/copilot-question.ts";
 import { liveScreen, parsePrompt, promptTailIsActive } from "../dialogs/live.ts";
-import { lettaPick, lettaSearchShown } from "../dialogs/letta.ts";
 import { agyCustomEditorMatches, agySameQuestion, parseAgyQuestion } from "../dialogs/agy.ts";
 import { codexAsyncAnswerMatches, codexAsyncFieldColumn, parseCodexNotes } from "../dialogs/codex.ts";
 import { dshFreeTextRow, dshTypedText } from "../dialogs/dsh.ts";
@@ -744,9 +743,9 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
             case "codex-queued-question": case "copilot-question": case "devin-trust": case "dsh-question":
             case "fallback-keys": case "fallback-menu": case "hermes-approval": case "hermes-help":
             case "hermes-input": case "hermes-profile": case "hermes-question": case "hermes-reload-skills":
-            case "hermes-status": case "hermes-version": case "kiro-approval": case "letta-effort":
-            case "letta-model": case "omo-model": case "omo-pending": case "omo-question": case "omo-review":
-            case "omo-typing": case "omp-approval": case "omp-form": case "omp-handoff": case "omp-model":
+            case "hermes-status": case "hermes-version": case "kiro-approval": case "omo-model":
+            case "omo-pending": case "omo-question": case "omo-review": case "omo-typing": case "omp-approval":
+            case "omp-form": case "omp-handoff": case "omp-model":
             case "omp-question": case "omp-submit": case "opencode-permission": case "opencode-question":
             case "opencode-v1-question": case "pi-ask-submit": case "pi-ask-user": case "pi-confirm": case "pi-input":
             case "pi-model": case "pi-question": case "pi-questionnaire-submit": case "pi-thinking":
@@ -819,14 +818,13 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
             }
           };
           const guardUntil = agent === "pi" ? null : now() + SETTLE_MS;
-          const lettaTyping = committed && responder === "letta-model" && body.custom_text !== undefined;
           const claudeDown = responder === "claude-question" && parsed.multi_select && step.keys?.[0] === KEY.down;
           const editorPaste = committed && !customTyped && step.text !== undefined
             && ((responder === "fallback-gjc-menu" && parsed.gjcCall !== undefined) || (responder === "agy-question" && agyWriteInOpened));
           const codexNotesPaste = committed && responder === "codex-question" && step.text !== undefined;
           const typedEditor = customTyped && step.keys?.length === 1 && (step.keys[0] === KEY.enter || claudeDown) ? editorAnswer : undefined;
           const ompEnter = responder === "omp-form" && step.keys?.[0] === KEY.enter;
-          if (claudeTarget || parsed.claudeAsk || !committed || responder === "copilot-question" || responder === "omp-form" || togglesInPlace() || lettaTyping || typedEditor || editorPaste || codexNotesPaste) {
+          if (claudeTarget || parsed.claudeAsk || !committed || responder === "copilot-question" || responder === "omp-form" || togglesInPlace() || typedEditor || editorPaste || codexNotesPaste) {
             const onCursor = !!claudeTarget || !move && (step.keys?.every((key) => key === KEY.enter || key === KEY.space) ?? false);
             const { written } = await verifyThenSend(look, guardUntil, readUntil,
               (shown, screen, settled) => {
@@ -866,7 +864,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
                   const other = settled.customMenuIndex === null ? null : settled.ompFormChoices?.shown.other;
                   return other ? other.ticked === customTyped && other.text === (ompDraft ?? "") : !customTyped;
                 }
-                return lettaTyping ? lettaSearchShown(shown, parsed, lettaSearch) : sameQuestion(shown, screen, onCursor, settled);
+                return sameQuestion(shown, screen, onCursor, settled);
               }, (shown, confirm, screen) => ({ written: write(shown, confirm, screen) }),
               ompEnter && customTyped ? "omp-form-draft" : typedEditor || editorPaste || codexNotesPaste ? "editor"
                 : interaction !== undefined || responder === "pi-question" || responder === "pi-confirm" || responder.startsWith("fallback"));
@@ -882,7 +880,6 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
           if (more) await Bun.sleep(30);
         };
         let customTyped = false;
-        let lettaSearch = parsed.lettaSearch ?? "";
         const customEditorReady = async (draft: string): Promise<boolean> => {
           const deadline = Date.now() + SETTLE_MS;
           if (singleLineInlineEditor(responder)) {
@@ -908,21 +905,6 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
                 // letters that come this fast read as a paste to Codex: an Enter within 120ms of the last is a line break in it
                 await Bun.sleep(200);
                 return asks() && !request.signal.aborted;
-              }
-              await Bun.sleep(50);
-            }
-            return false;
-          }
-          if (responder === "letta-model") {
-            // Letta's picker, its search as the keys so far left it (the line drops trailing spaces): a closed
-            // picker would hand the next key to Letta's input
-            while (asks() && !request.signal.aborted && Date.now() < deadline) {
-              const reading = readKnownPrompt(body.pane_id, pane, agent, options.codexHome, panes, options.openCodeStateDir);
-              reading.catch(() => undefined);
-              const read = await Promise.race([reading, Bun.sleep(Math.max(0, deadline - Date.now())).then(() => null)]);
-              const shown = read?.prompt ? parsedByPublicPrompt.get(read.prompt) : null;
-              if (read && !read.inputUnverified && lettaSearchShown(shown, parsed, draft)) {
-                return asks() && !request.signal.aborted && Date.now() < deadline;
               }
               await Bun.sleep(50);
             }
@@ -999,7 +981,6 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
             // the paste can show a moment after its write: wait, bounded, for the editor to hold it before the fresh check of
             // the Enter (gjc's menu, agy and Codex redraw late; pi's readers look once)
             if (editorAnswer && customTyped && (responder === "dsh-question" || codexTyped || checkBeforeText) && !(await customEditorReady(editorAnswer.text))) return promptChanged();
-            if (responder === "letta-model" && body.custom_text !== undefined && committed && !(await customEditorReady(lettaSearch))) return promptChanged();
             // GJC's selector can close under the answer: its composer must not take the moves.
             if (move && walked && (list || reader?.reread === "each-move" || responder === "fallback-gjc-menu") && !(await onRow())) return promptChanged();
             if (!move && (!committed || togglesInPlace())) {
@@ -1023,9 +1004,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
             if (key.text !== undefined) {
               customTyped = true;
               if (responder === "omp-form") ompDraft = /^\u001b\[200~([\s\S]*)\u001b\[201~$/u.exec(key.text)?.[1];
-              lettaSearch += key.text;
             }
-            for (const pressed of key.keys ?? []) if (pressed === KEY.backspace) lettaSearch = lettaSearch.slice(0, -1);
             if (move) {
               moved = true;
               walked = true;
@@ -1057,11 +1036,6 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
           else askingEnded(body.pane_id);
         }
         const answeredCard = parsedByPublicPrompt.get(target);
-        if (committed && (answeredCard?.responder === "letta-model" || answeredCard?.responder === "letta-effort") && body.option_index !== undefined
-          && answeredCard.optionSteps?.[body.option_index]?.at(-1)?.keys?.[0] === KEY.enter) {
-          const asking = askings.get(body.pane_id);
-          if (asking) asking.picked = lettaPick(answeredCard);
-        }
         if (committed && parsedByPublicPrompt.get(target)?.responder === "claude-held") heldCandidates.delete(body.pane_id);
         if (committed && (answeredCard?.responder === "agy-trust" || answeredCard?.responder === "devin-trust")) {
           trustsAnswered.set(body.pane_id, { content: answeredCard.id, at: Date.now() });

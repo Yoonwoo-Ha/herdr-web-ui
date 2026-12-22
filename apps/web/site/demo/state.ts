@@ -363,7 +363,7 @@ export function conversationDelta(paneId: string, frame: Omit<Extract<ServerMess
   for (const socket of sockets) socket.push({ type: "conversation-delta", pane_id: paneId, ...frame });
 }
 
-export const DELTA_STREAM_AGENTS = new Set(["codex", "gemini", "opencode", "gjc", "copilot", "agy", "kimi", "kiro", "qwen", "prime-agent"]);
+export const DELTA_STREAM_AGENTS = new Set(["codex", "gemini", "opencode", "gjc", "copilot", "agy", "kimi", "kiro", "qwen"]);
 
 export function demoAnswerText(agent: string, userText: string): string {
   const base = `This is the demo, so nothing ran. In the real app that message went to ${agent} in this pane, and its answer would be written here as it arrives, with its commands and edits folded above it.`;

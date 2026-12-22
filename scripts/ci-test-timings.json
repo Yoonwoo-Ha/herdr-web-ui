@@ -312,7 +312,7 @@
   "apps/host/input-membership.contract.test.ts": 1,
   "apps/host/ipv6-loopback.contract.test.ts": 1,
   "apps/host/services/access/lan-https.test.ts": 1,
-  "apps/host/agents/letta/letta.test.ts": 1,
+  "apps/host/agents/letta/letta-store.test.ts": 1,
   "apps/host/services/machines/machine-events.contract.test.ts": 1,
   "apps/host/services/machines/machine-herdr-choice.test.ts": 1,
   "apps/host/machine-owner-guard.test.ts": 1,

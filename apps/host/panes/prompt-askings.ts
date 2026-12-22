@@ -3,7 +3,6 @@ import type { InteractivePrompt } from "../../../packages/protocol/protocol.ts";
 import type { OmoAsks } from "../agents/common/omo-ask.ts";
 import { opencodeSessionId } from "../agents/opencode/opencode.ts";
 import { type ParsedPrompt, parsedByPublicPrompt } from "../dialogs/shared.ts";
-import { lettaPick } from "../dialogs/letta.ts";
 import type { QueueFront } from "../agents/codex/codex-queue.ts";
 import { OpenCodePromptState } from "../agents/opencode/opencode-prompt.ts";
 import { chatSent, heldCandidates, hookHeard } from "./command-sends.ts";
@@ -26,15 +25,13 @@ export const queueFronts = new Map<string, QueueFront & { rollout: string }>();
  * answer tapped for the first asking (or a typed pick left waiting for Confirm) would go to the second.
  */
 /**
- * `picked`: a Letta picker answered with its Enter (a model, a level), by what it says: Letta redraws a moment after
- * the key, and until a read shows anything else that drawing is the asking just answered, never a new one.
  * `answered`: the waiting card this asking just answered (its raw content id, optional call ids, and when), cleared on
  * any read that finds none or another asking, on `promptWaitEnded`, or after `FORM_SETTLE_MS`: lets a periodic
  * `waitingCard` read that sees the answered card still tearing down recognize the same asking (`n`) without keeping
  * `content` open to a duplicate POST /api/pane/prompt/answer.
  */
 interface AnsweredAsking { readonly content: string; readonly altContent?: string; readonly call?: string; readonly gjcCall?: string; readonly at: number }
-export interface Asking { content: string | null; n: number; queued: boolean; call?: string; gjcCall?: string; picked?: string | undefined; answered?: AnsweredAsking | undefined }
+export interface Asking { content: string | null; n: number; queued: boolean; call?: string; gjcCall?: string; answered?: AnsweredAsking | undefined }
 export const askings = new Map<string, Asking>();
 export const askingByPublicPrompt = new WeakMap<InteractivePrompt, Asking>();
 export let askingCount = 0, promptEpoch = 0;
@@ -54,9 +51,7 @@ export const answerTurns = new Map<string, number>();
 export function asked(paneId: string, prompt: InteractivePrompt | null, turns: number, selection?: string): InteractivePrompt | null {
   let asking = askings.get(paneId);
   const parsed = prompt === null ? undefined : parsedByPublicPrompt.get(prompt);
-  if (prompt !== null && asking?.picked !== undefined && asking.picked === lettaPick(parsed)) return null;
   if (!answersUnderWay.has(paneId) && (answerTurns.get(paneId) ?? 0) === turns) {
-    if (asking) asking.picked = undefined;
     if (prompt === null) {
       if (asking) { asking.content = null; asking.answered = undefined; }
       return null;

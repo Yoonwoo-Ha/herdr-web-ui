@@ -14,10 +14,9 @@ import { readers as hermes } from "./hermes.ts";
 import { readers as opencode } from "./opencode.ts";
 import { readers as agy } from "./agy.ts";
 import { readers as cmd } from "./cmd.ts";
-import { readers as letta } from "./letta.ts";
 import { readers as dsh } from "./dsh.ts";
 import { readers as kiro } from "./kiro.ts";
 import { readers as devin } from "./devin.ts";
 import { readers as fallback } from "./fallback.ts";
 
-export const readers: readonly DialogReader[] = [...claude, ...claudeScrolled, ...codex, ...copilot, ...omp, ...ompForm, ...omo, ...pi, ...piQuestionnaire, ...piAsk, ...piAskUser, ...hermes, ...opencode, ...agy, ...cmd, ...letta, ...dsh, ...kiro, ...devin, ...fallback];
+export const readers: readonly DialogReader[] = [...claude, ...claudeScrolled, ...codex, ...copilot, ...omp, ...ompForm, ...omo, ...pi, ...piQuestionnaire, ...piAsk, ...piAskUser, ...hermes, ...opencode, ...agy, ...cmd, ...dsh, ...kiro, ...devin, ...fallback];

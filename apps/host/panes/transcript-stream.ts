@@ -587,7 +587,7 @@ export function applyHistoryBoundary(path: string, stream: TranscriptStream, sou
 }
 
 export function* applyHistoryBoundarySteps(path: string, stream: TranscriptStream, source: RecognizedConversation["source"], apart: boolean, fresh = false): Steps<void> {
-  if (source === "codex-transcript" || source === "grok-transcript" || source === "agy-transcript" || source === "muse-transcript" || source === "letta-transcript") return;
+  if (source === "codex-transcript" || source === "grok-transcript" || source === "agy-transcript" || source === "muse-transcript") return;
   const previous = clearScans.get(path);
   const previousScanned = previous?.scanned;
   let scan = fresh ? undefined : previous;

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { InteractivePrompt } from "../../../packages/protocol/protocol.ts";
 import { agentPickerOwnsScreen, parseFallbackPrompt } from "../dialogs/fallback.ts";
+import { registry } from "../dialogs/registry.ts";
 import { listenAsHerdr } from "./prompt-socket.fixture.ts";
 import { handlePromptRequest } from "./prompt.ts";
 import * as recordCards from "./record-cards.ts";
@@ -505,6 +506,54 @@ test.each([
     expect(await answer(prompt.id, { option_index: labels(prompt).indexOf(refusal) })).toEqual({ status: 200, code: undefined });
     expect(pane.sent).toEqual(keys);
   });
+});
+
+// Letta 0.34.23 cuts a longer command's preview and says so: no card asks to run a command no one sees whole
+test.each(["long-a1", "multi-a1", "phone-a1"])("leaves Letta's recorded approval of a command it cut (%s) to the terminal", async (name) => {
+  await withPane("letta", "blocked", recordedTurn("letta", name), async () => { expect(await card()).toBeNull(); });
+});
+
+const LETTA_REFUSAL = "No, and tell Letta Code what to do differently";
+
+// the numbers and words of an approval's options change: no "don't ask again" row for some commands, and a reason
+// typed on the last row stands in place of its words
+test.each([
+  ["two options", (screen: string) => screen.replace(/\n {2}2\. Yes, and don't ask again[^\n]*/u, "").replace(`  3. ${LETTA_REFUSAL}`, `  2. ${LETTA_REFUSAL}`)],
+  ["a typed reason", (screen: string) => screen.replace("❯ 1. Yes", "  1. Yes").replace(`  3. ${LETTA_REFUSAL}`, "❯ 3. list one folder only█").replace("Enter to select · Esc to cancel", "Enter to submit · Esc to clear")],
+  ["colours", (screen: string) => screen.replace("Run this command?", "\u001b[0m\u001b[1m\u001b[38;2;140;140;249mRun this command?\u001b[0m").replace("… output clipped", "\u001b[0m\u001b[2m… output clipped\u001b[0m")
+    .replace(`  3. ${LETTA_REFUSAL}`, `\u001b[0m  3.\u001b[0m \u001b[2m${LETTA_REFUSAL}\u001b[0m`)],
+  ["its preview kept in the transcript", (screen: string) => screen.replace("\n\n❯ 1. Yes", "\n\n\n❯ 1. Yes")],
+  ["the heading repeated in the agent's own description", (screen: string) => screen.replace("  HLD approval letta-long-a1", "  Run this command?")],
+])("leaves an open Letta approval of a command it cut to the terminal, drawn with %s", async (_drawn, redraw) => {
+  const recorded = recordedTurn("letta", "long-a1");
+  const screen = redraw(recorded);
+  expect(screen).not.toBe(recorded);
+  expect(registry.waits("letta", screen)).toBe(true);
+  await withPane("letta", "blocked", screen, async () => { expect(await card()).toBeNull(); });
+});
+
+// the agent's own description can draw what looks like a later prompt: a rule a narrowed pane wraps onto the first
+// column, or one a carriage return puts there
+const wrapAt = (screen: string, cols: number): string => screen.split("\n").flatMap((line) => line.match(new RegExp(`.{1,${cols}}`, "gu")) ?? [""]).join("\n");
+const lettaDescribed = (name: string, description: string): string => recordedTurn("letta", name).replace(`  HLD approval letta-${name}`, () => description);
+const rule = (cols: number): string => "─".repeat(cols);
+test.each([
+  ["a wrapped rule on a phone", lettaDescribed("phone-a1", `  ${rule(45)}\n${rule(15)}\n  Check`).replace(/(Esc to cancel)[^]*$/u, "$1\n")],
+  ["a rule wrapped by a narrowed pane", wrapAt(lettaDescribed("long-a1", `  ${rule(60)}\n  Check status`), 47)],
+  ["a rule wrapped by a narrowed pane, over a cut of lines", wrapAt(lettaDescribed("multi-a1", `  ${rule(60)}\n  Check status`), 47)],
+  ["a rule at the first column", lettaDescribed("long-a1", `${rule(10)}\n  HLD approval letta-long-a1`)],
+  ["a rule at the first column over an input row", lettaDescribed("long-a1", `${rule(10)}\n> note`)],
+  ["a whole input box", lettaDescribed("long-a1", `${rule(120)}\n› done\n${rule(120)}`)],
+  ["a second approval's heading", lettaDescribed("long-a1", `${rule(120)}\nRun this command?\n\n  $ ls`)],
+])("leaves an open Letta approval of a command it cut to the terminal when its description draws %s", async (_drawn, screen) => {
+  expect(screen).toMatch(/^ {2}… (?:output clipped|\+3 more lines)$/mu);
+  expect(registry.waits("letta", screen)).toBe(true);
+  await withPane("letta", "blocked", screen, async () => { expect(await card()).toBeNull(); });
+});
+
+test("leaves a later Letta approval to the terminal too while an old cut one is in view", async () => {
+  const screen = `${recordedTurn("letta", "long-a1")}\n${recordedTurn("letta", "short-d")}`;
+  await withPane("letta", "blocked", screen, async () => { expect(await card()).toBeNull(); });
 });
 
 // Grok's refusal is read off the permission panel that ends the screen only: a Grok question drawn like one (its own

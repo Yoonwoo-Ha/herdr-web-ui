@@ -238,8 +238,6 @@ export const COMPOSER_KO: Record<string, string> = {
   "Type your answer": "답 입력",
   "Type your own answer": "직접 답 입력",
   "Search models": "모델 검색",
-  "Show the {tab} tab": "{tab} 탭 보기",
-  "{question}. {count} more models in this tab: search, or show another tab.": "{question}. 이 탭에 모델이 {count}개 더 있어요. 검색하거나 다른 탭을 보세요.",
   "Yes (y)": "예 (y)",
   "No (n)": "아니요 (n)",
   "Save the typed answer": "입력한 답 저장",

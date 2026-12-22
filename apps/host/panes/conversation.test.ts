@@ -250,7 +250,7 @@ describe("pane process roots", () => {
     expect(await paneProcessRoots("omo-held-fixture", "claude")).toMatchObject({ pid: 301, omo: { held: false } });
   });
 
-  for (const agent of ["claude", "codex", "omp", "gjc", "pi", "opencode", "devin", "grok", "hermes", "agy", "letta"]) {
+  for (const agent of ["claude", "codex", "omp", "gjc", "pi", "opencode", "devin", "grok", "hermes", "agy"]) {
     it(`reads ${agent}'s environment from its foreground executable`, async () => {
       using rpc = spyOn(herdr, "paneProcessInfo").mockResolvedValue({
         pane_id: "process-fixture",

@@ -135,11 +135,11 @@ describe("mounted", () => {
   test("says a send unanswered a minute on, once read at rest, never while it works, and lets it go on Dismiss", async () => {
     const key = waitingKey("local", "unanswered-mounted");
     function Chat({ resting }: { resting: boolean }) {
-      return createElement(SentWaitingList, { sends: useWaitingSends("local", "unanswered-mounted", true), paneKey: key, resting, agent: "letta" });
+      return createElement(SentWaitingList, { sends: useWaitingSends("local", "unanswered-mounted", true), paneKey: key, resting, agent: "kiro" });
     }
     try {
       settleWaitingSends(key, [], at - 1, true);
-      rememberWaitingSend(key, "the turn letta failed", at);
+      rememberWaitingSend(key, "the turn kiro failed", at);
       await mount(createElement(Chat, { resting: false }));
       act(() => { jest.advanceTimersByTime(WAITING_SEND_MS); });
       observeWaitingClock(key, new Date().toISOString(), 0, Date.now());

@@ -15,7 +15,6 @@ const order: Record<string, readonly string[]> = {
   codex: ["codex-menu", "codex-question", "codex-async-question", "codex-approval", "codex-model"],
   copilot: ["copilot-question"],
   kiro: ["kiro-approval"],
-  letta: ["letta-model", "letta-effort"],
   hermes: ["hermes-question", "hermes-input", "hermes-approval", "hermes-status", "hermes-version", "hermes-profile", "hermes-reload-skills", "hermes-help"],
   omo: ["omo-model", "pi-question", "pi-confirm", "pi-input", ...omoPrompts],
   omp: ["omp-question", "omp-submit", "omp-form", "omp-approval", "omp-model", "omp-handoff"],
@@ -32,7 +31,7 @@ test("registers every reader once, in each agent's order with the fallbacks last
   for (const [agent, ids] of Object.entries(order)) {
     expect(readersFor(agent).map((reader) => reader.id), agent).toEqual([...ids, ...fallback]);
   }
-  for (const agent of ["gjc", "grok", "unknown"]) {
+  for (const agent of ["gjc", "grok", "letta", "prime-agent", "unknown"]) {
     expect(readersFor(agent).map((reader) => reader.id), agent).toEqual(fallback);
   }
 });
@@ -44,13 +43,13 @@ test("only the designated dialogs reread the screen or navigate a list", () => {
   expect(matching((r) => r.reread !== "none")).toEqual([
     "agy-trust", "claude-confirm", "claude-effort", "claude-goal", "claude-model",
     "cmd-question", "codex-model", "copilot-question", "devin-trust", "dsh-question",
-    "fallback-gjc-menu", "letta-effort", "letta-model", "omo-model", "omo-question",
+    "fallback-gjc-menu", "omo-model", "omo-question",
     "omp-handoff", "omp-model", "opencode-permission", "opencode-question", "pi-ask-question",
     "pi-ask-submit", "pi-ask-user", "pi-model", "pi-questionnaire-question", "pi-questionnaire-submit",
     "pi-thinking",
   ]);
   expect(matching((r) => r.list !== "none")).toEqual([
-    "claude-effort", "claude-model", "codex-model", "letta-model",
+    "claude-effort", "claude-model", "codex-model",
   ]);
   expect(matching((r) => r.reread === "each-move")).toEqual(["copilot-question", "omp-model", "pi-questionnaire-question", "pi-questionnaire-submit"]);
   expect(matching((r) => r.list === "slider")).toEqual(["claude-effort"]);

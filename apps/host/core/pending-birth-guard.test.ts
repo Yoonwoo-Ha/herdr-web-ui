@@ -129,7 +129,7 @@ async function drain({ after = () => {}, afterPaste = () => {}, mode = "gjc", ta
 let told: ServerMessage[] = [];
 const listed = (): Array<[string, string | undefined, string | undefined]> => told.flatMap((frame) => frame.type === "pending-messages" ? [frame.messages] : []).at(-1)
   ?.map((message) => [message.state, message.error?.code, message.error?.message]) ?? [];
-type Mode = "gjc" | "claude" | "pi" | "codex" | "codex-queued" | "codex-first" | "devin-queued" | "kiro-queued" | "skill" | "missing";
+type Mode = "gjc" | "claude" | "pi" | "codex" | "codex-queued" | "codex-first" | "devin-queued" | "kiro-queued" | "letta" | "skill" | "missing";
 interface Pane { birth: number | null; screen: string; foreground: Array<{ pid: number; name: string; argv: string[] }>; onProcessRead?: () => void; onScreenRead?: () => void }
 
 it("holds a queued message rather than pasting it over text typed in GJC's box (composer.ts freeAgentInput)", async () => {
@@ -359,6 +359,24 @@ it("types no queued message into Kiro's tool approval when the turn ends with it
 it.each([["V2", KIRO_APPROVAL], ["V3 (2.32)", KIRO_V3_APPROVAL], ["V3 (3.6.2)", KIRO_V3_6_APPROVAL], ["V3 (3.6.2 rule-focused)", KIRO_V3_6_RULE_FOCUSED]])("types no queued message into Kiro's %s tool approval that comes up during the last checks before the paste", async (_version, approval) => {
   expect(await drain({ mode: "kiro-queued", screen: KIRO_COMPOSER, after: (pane) => { pane.screen = approval; } })).toEqual([]);
   expect(listed()).toEqual(HELD_FOR_PICKER);
+});
+
+// Letta leaves an answered approval in the transcript of a short pane, and nothing Ovis sends can scroll it away: the
+// screen alone must not hold a message for a Letta at rest for good. An approval still open is reported blocked or, for a
+// moment before, working
+const LETTA_BOX = `${"─".repeat(47)}\n› \n${"─".repeat(47)}\n                 Letta Code · deepseek-v4.1-flash\n`;
+const LETTA_APPROVAL = (JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/record-cards/letta.json"), "utf8")) as { turns: { turn: string; screen: string }[] }).turns
+  .find((recorded) => recorded.turn === "phone-a1")!.screen;
+const LETTA_ANSWERED = `${LETTA_APPROVAL.slice(0, LETTA_APPROVAL.indexOf("❯ 1. Yes"))}\n• Done.\n\n${LETTA_BOX}`;
+
+it("sends a queued message to a Letta at rest under an old approval whose command it cut", async () => {
+  expect(LETTA_ANSWERED).toContain("… output clipped");
+  expect(await drain({ mode: "letta", screen: LETTA_BOX, beforeDrain: (pane) => { pane.screen = LETTA_ANSWERED; } })).toEqual(["paste", "Enter"]);
+});
+
+it.each(["blocked", "working"])("types no queued message into Letta's open approval of a command it cut while Letta reads %s", async (herdrStatus) => {
+  expect(await drain({ mode: "letta", screen: LETTA_BOX, herdrStatus, beforeDrain: (pane) => { pane.screen = LETTA_APPROVAL; } })).toEqual([]);
+  expect(listed()).toEqual([["queued", undefined, undefined]]);
 });
 
 it("still checks the process a queued Codex message was for after that screen read: another one at its PID gets nothing", async () => {

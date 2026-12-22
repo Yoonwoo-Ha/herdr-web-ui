@@ -1,7 +1,7 @@
 import type { DialogReader } from "./registry.ts";
 import { type InteractivePrompt } from "../../../packages/protocol/protocol.ts";
 import { createHash } from "node:crypto";
-import { type AnswerStep, type CardWords, KEY, type MenuRow, NUMBERED_OPTION_RE, type NumberedRow, type ParsedPrompt, SELECTED_RE, cleanLine, englishOf, findLastIndex, finishPrompt, isDivider, keySteps, navigationKeys, normalizeText, own, parseNumberedRows, publicPrompt, sequentialRows, parsedByPublicPrompt } from "./shared.ts";
+import { type AnswerStep, type CardWords, KEY, type MenuRow, NUMBERED_OPTION_RE, type NumberedRow, type ParsedPrompt, SELECTED_RE, cleanLine, englishOf, findLastIndex, finishPrompt, isDivider, keySteps, navigationKeys, normalizeText, own, parseNumberedRows, plainLines, publicPrompt, sequentialRows, parsedByPublicPrompt } from "./shared.ts";
 
 const ASKED_RE = /\?\s*(?:[([][^)\]]*[)\]])?\s*$/;
 
@@ -18,6 +18,20 @@ const ESCAPE_REFUSAL_ROW_RE: Readonly<Record<string, RegExp>> = {
   copilot: /^No, and tell Copilot what to do differently\b/,
   letta: /^No, and tell Letta Code what to do differently$/,
 };
+
+/**
+ * Letta's approval ends a longer command's preview "… output clipped" or "… +3 more lines" (0.34.23): a card would ask
+ * to run a command no one sees whole, so the terminal answers it. The approval's heading and a cut row anywhere on the
+ * screen are enough: the agent's own text can draw whatever would tell an open approval from an old one. An old one
+ * still in view therefore leaves the next prompt to the terminal too.
+ */
+const LETTA_APPROVAL_RE = /^Run this command\?$/u;
+const LETTA_CUT_RE = /^… (?:output clipped|\+\d+ more lines?)$/u;
+
+export function lettaCommandCut(screen: string): boolean {
+  const rows = plainLines(screen).map(cleanLine);
+  return rows.some((row) => LETTA_APPROVAL_RE.test(row)) && rows.some((row) => LETTA_CUT_RE.test(row));
+}
 
 /**
  * Grok's permission panel row that refuses, its number the key that picks it (Grok 1.0.92): "┃  4 (○) No, reject (type

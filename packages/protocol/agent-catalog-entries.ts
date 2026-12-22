@@ -312,7 +312,7 @@ export const CATALOG_ENTRIES: readonly AgentCatalogEntry[] = [
     sources: [source("https://docs.letta.com/platform/cli"), source("https://github.com/letta-ai/letta-code")],
     detect: { binaries: ["letta"], version_args: ["--version"], install_dirs: { macos: ["~/.local/bin"], linux: ["~/.local/bin"] } },
     sign_in: { provider: null, command: null, in_agent: "/login (Letta Cloud, optional); /connect for model keys", api_keys: [], required: false },
-    after_install: ["Start Letta once before `herdr integration install letta`: the integration needs ~/.letta."],
+    after_install: [],
     min_version: null,
   },
   {

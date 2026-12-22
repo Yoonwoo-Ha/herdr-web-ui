@@ -53,7 +53,7 @@ function devinModels(output: string): AgentModelChoice[] {
 }
 
 /**
- * pi's `--list-models` table, which OmO and prime-agent print too: a model is `<provider>/<model>`, the form their
+ * pi's `--list-models` table, which OmO prints too: a model is `<provider>/<model>`, the form their
  * `--model` takes exactly (a bare name is matched fuzzily).
  */
 function providerTableModels(output: string): AgentModelChoice[] {
@@ -87,10 +87,8 @@ export const cliModelLists = {
   "cmd": { args: ["cmd", "--list-models"], parse: commandCodeModels },
   "devin": { args: ["devin", "models", "list", "--format", "json"], parse: devinModels },
   "omp": { args: ["omp", "models", "--json", "--no-extensions"], parse: (output) => jsonChoices(record(json(output))?.["models"], "selector", "name") },
-  "letta": { args: ["letta", "model", "list"], parse: (output) => jsonChoices(json(output), "handle", "label") },
   "claude": { ...claudeModelRequest, parse: claudeLaunchModels },
   "agy": { args: ["agy", "models"], parse: agyModels },
   "pi": { args: ["pi", "--list-models"], parse: providerTableModels },
   "omo": { args: ["omo", "--list-models"], parse: providerTableModels },
-  "prime-agent": { args: ["prime-agent", "model", "list"], parse: providerTableModels },
 } satisfies Record<string, CliModelList>;

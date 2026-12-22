@@ -10,7 +10,6 @@ import type { ClaudeTasksOperation } from "../../agents/claude/claude-task-scan.
 import { paneCommands } from "../../panes/command-catalog.ts";
 import type { CommandsOperation } from "../../panes/commands.ts";
 import type { RecordTailOperation } from "../../panes/record-cards.ts";
-import { type LettaOutputOperation, lettaToolOutputIn } from "../../agents/letta/letta.ts";
 import type { FileOpName } from "../../platform/file-pool.ts";
 import { readWindowsRawHandle, type Held } from "../../platform/held-open.ts";
 import {
@@ -44,11 +43,10 @@ import { FileSafetyError, openVerifiedAbsolute, openVerifiedPath, serializeRefus
 import type { EditableText } from "../../../../packages/protocol/files.ts";
 
 const CLAUDE_TASKS_READ_MS = 10_000;
-const LETTA_OUTPUT_READ_MS = 10_000;
 
 type Operations =
   | InfoOperation | NamedOperation | WithinOperation | DescribeOperation | WalkOperation | DocumentsOperation
-  | AgyCatalogOperation | GrokHistoryOperation | RecordTailOperation | AgyPendingOperation | HermesPendingOperation | LettaOutputOperation
+  | AgyCatalogOperation | GrokHistoryOperation | RecordTailOperation | AgyPendingOperation | HermesPendingOperation
   | ClaudeTasksOperation | CommandsOperation | RenderOperation | OpenOperation | TextReadOperation
   | VerifiedStatOperation | VerifiedOpenOperation | ReadWinHandleOperation;
 
@@ -85,7 +83,6 @@ const handlers: FileTaskHandlers = {
   "record-tail": (task) => recordTail(task.path),
   "agy-pending": (task) => agyPendingSteps(task.path),
   "hermes-pending": (task) => hermesPendingMessages(task.path, task.session),
-  "letta-output": (task) => lettaToolOutputIn(task.path, task.ref, task.file, task.max, task.budgetMs ?? LETTA_OUTPUT_READ_MS),
   "claude-tasks": (task) => wholeClaudeSubagents(task.path, task.live, Date.now(), task.since, Date.now() + CLAUDE_TASKS_READ_MS, Date.now, task.history ?? null),
   "commands": (task) => paneCommands(task.agent, task.cwd, task.home, task.roots, task.version, task.serverEnv),
   "render": (task) => render(task.path, task.media, task.within ?? null, task),

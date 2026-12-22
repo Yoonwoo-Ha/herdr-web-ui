@@ -46,12 +46,9 @@ export function menuPickerInteraction(parse: (screen: string) => ParsedPrompt | 
   );
 }
 
-/** Picker interaction driven by `parsed.optionSteps`, verifying a label function under the cursor. */
-export function stepsPickerInteraction(
-  parse: (screen: string) => ParsedPrompt | null,
-  label: (shown: ParsedPrompt, cursor: number, toggles: number) => string | undefined = (shown, cursor) => shown.menuLabels[cursor],
-): (parsed: ParsedPrompt) => InteractionPlan {
-  return (parsed) => pickerPlan(parsed, parse, parsed.optionSteps ?? [], label);
+/** Picker interaction driven by `parsed.optionSteps`, verifying the menu label under the cursor. */
+export function stepsPickerInteraction(parse: (screen: string) => ParsedPrompt | null): (parsed: ParsedPrompt) => InteractionPlan {
+  return (parsed) => pickerPlan(parsed, parse, parsed.optionSteps ?? [], (shown, cursor) => shown.menuLabels[cursor]);
 }
 
 export async function executeInteractionPlan(

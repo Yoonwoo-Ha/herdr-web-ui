@@ -91,13 +91,13 @@ export interface AgentDriver {
 
 export const HOST_SHELL_KINDS = [...SHELL_AGENT_KINDS, "gemini"] as const;
 type ShellKind = (typeof HOST_SHELL_KINDS)[number];
-type DriverKind = "prime-agent" | CommandAgent | ShellKind | keyof typeof streamReaders | Exclude<keyof typeof pageReaders, "dsh">;
+type DriverKind = CommandAgent | ShellKind | keyof typeof streamReaders | Exclude<keyof typeof pageReaders, "dsh">;
 type Registration = Omit<AgentDriver, "source" | "readVersion" | "launch"> & { launch?: NativeLaunch | ShellLaunch };
 type Registry = {
   [K in DriverKind]: Registration
     & (K extends ShellKind ? { launch: ShellLaunch } : { launch?: NativeLaunch })
     & (K extends SessionHistoryAgent ? { resume: ReturnType<typeof sessionResume> } : { resume?: never })
-    & (K extends keyof typeof streamReaders | "prime-agent" ? { stream: StreamReader } : { stream?: never })
+    & (K extends keyof typeof streamReaders ? { stream: StreamReader } : { stream?: never })
     & (K extends keyof typeof pageReaders ? { page: (typeof pageReaders)[K] } : {});
 };
 
@@ -172,9 +172,7 @@ const drivers = {
       ? "Ovis could not read Antigravity's models or its status row: pick one in its terminal with /model"
       : "Ovis types /model for Antigravity only on herdr-core: pick one in its terminal",
   },
-  letta: { models: cliProbe("letta"), prompt: ownDialogs("letta"), stream: streamReaders.letta },
   kiro: { prompt: ownDialogs("kiro", recordedApproval("kiro")), page: pageReaders.kiro },
-  "prime-agent": { models: cliProbe("prime-agent"), stream: streamReaders.pi },
   kimi: { stream: streamReaders.kimi },
   gemini: { launch: { shell: true, windows: true, process: isGeminiProcess }, stream: streamReaders.gemini },
   muse: { stream: streamReaders.muse },

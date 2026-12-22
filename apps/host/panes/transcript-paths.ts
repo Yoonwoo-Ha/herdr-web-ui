@@ -26,14 +26,12 @@ import { opencodeDatabasePath, opencodeSessionId } from "../agents/opencode/open
 import { PI_NPM_ENTRY, piTranscriptPath, unwrittenSession } from "../agents/pi/pi.ts";
 import type { PiBranchSelection } from "../../../packages/protocol/pi-ask-bridge.ts";
 import { cmdTranscriptPath } from "../agents/cmd/cmd.ts";
-import { primeTranscriptPath } from "../agents/prime/prime.ts";
 import { defaultDevinDbPath } from "../agents/devin/devin.ts";
 import { resolveGrokSession } from "../agents/grok/grok-store.ts";
 import { AgyUnavailable, agyCatalogOffThread } from "../agents/agy/agy.ts";
 import { resolveAgyStore, sameAgyStore, type AgyStore } from "../agents/agy/agy-store.ts";
 import { MuseLogUnreadable, resolveMuseSession } from "../agents/muse/muse-store.ts";
 import { programName } from "../../../packages/hc/agent-identity.ts";
-import { resolveLettaTranscript } from "../agents/letta/letta-store.ts";
 import { kimiTranscriptForPane } from "../agents/kimi/kimi.ts";
 import { copilotApiTranscript, copilotExplicitResume, copilotHandoffSession, copilotTerminalOwner, copilotTranscriptFile, copilotUnwrittenSession, readCopilotProcessSession } from "../agents/copilot/copilot-store.ts";
 import { collapseCopilotLauncher, copilotSelectionUnchanged, readCopilotForeground } from "../agents/copilot/copilot-foreground.ts";
@@ -188,7 +186,7 @@ export async function paneProcessRoots(paneId: string, agent: string | null | un
     ...(typeof candidate.name === "string" ? { name: candidate.name } : {}),
     cwd: typeof candidate.cwd === "string" ? candidate.cwd : "",
   }));
-  const matched = agent && ["claude", "codex", "omp", "gjc", "pi", "opencode", "devin", "grok", "hermes", "agy", "copilot", "letta"].includes(agent)
+  const matched = agent && ["claude", "codex", "omp", "gjc", "pi", "opencode", "devin", "grok", "hermes", "agy", "copilot"].includes(agent)
     ? agentProcesses(foreground, agent)[0] ?? null : null;
   let chosen: { process: (typeof foreground)[number]; identity: NonNullable<ReturnType<typeof omoProcessIdentity>> } | null = null;
   for (const process of foreground) {
@@ -529,7 +527,7 @@ export type ResolvedTranscript =
     gjcFile?: string;
     omoFile?: string;
     claudeFile?: string;
-    codexFile?: string; kimiOwner?: string; letta?: { store: string; agent: string; conversation: string } } & (
+    codexFile?: string; kimiOwner?: string } & (
     | { source: Exclude<StreamSource, "copilot-transcript" | "grok-transcript"> }
     | { source: "grok-transcript"; grokDatabase?: string }
     | ({ source: "copilot-transcript" } & CopilotTranscriptBinding)
@@ -591,7 +589,7 @@ export async function resolveTranscript(pane: HerdrPane, cwd: string, codexHome?
     }
     else if (await paneCodexProcess(paneId, processInfo ?? null) !== null) agent = "codex";
   }
-  if ((agent === "muse" || agent === "letta" || agent === "dsh" || agent === "dsh-tui" || agent === "kiro" || agent === "gemini") && known === undefined) known = (await paneProcessInfo(paneId).catch(() => undefined)) ?? null;
+  if ((agent === "muse" || agent === "dsh" || agent === "dsh-tui" || agent === "kiro" || agent === "gemini") && known === undefined) known = (await paneProcessInfo(paneId).catch(() => undefined)) ?? null;
   if (await paneRunsOmo(paneId, known)) {
     const found = await omoTranscriptPath(paneId, cwd, panes);
     return { source: "omo-transcript", path: found.path, ...(found.identity === undefined ? {} : { omoFile: found.identity }) };
@@ -615,11 +613,6 @@ export async function resolveTranscript(pane: HerdrPane, cwd: string, codexHome?
       });
       if (path === null) throw new ConversationUnavailable("no_session_path");
       return { source: "muse-transcript", path };
-    }
-    if (agent === "letta" && pane.agent === "letta") {
-      const found = await resolveLettaTranscript(pane, panes ?? [pane], known);
-      if (found === null) throw new ConversationUnavailable("no_session_path");
-      return { source: "letta-transcript", path: found.path, letta: { store: found.store, agent: found.agent, conversation: found.conversation } };
     }
     if (agent === "agy") {
       const found = await resolveAgyStore(pane);
@@ -680,12 +673,6 @@ export async function resolveTranscript(pane: HerdrPane, cwd: string, codexHome?
       if (found === null) throw new ConversationUnavailable("no_session_path");
       if ("unwritten" in found) throw new ConversationNotStarted(found.unwritten.id, "cmd-transcript", found.unwritten.path);
       return { source: "cmd-transcript", path: found.path };
-    }
-    if (agent === "prime-agent") {
-      const found = await primeTranscriptPath(paneId, known === undefined ? {} : { processes: known?.foreground_processes ?? [] });
-      if (found === null) throw new ConversationUnavailable("no_session_path");
-      // Prime Agent writes pi's session format
-      return { source: "pi-transcript", path: found.path, piAgentDir: found.agentDir, piFile: found.identity };
     }
     if (agent === "opencode") {
       const session = opencodeSessionId(pane);

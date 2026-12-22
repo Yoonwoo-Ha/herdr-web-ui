@@ -3,7 +3,6 @@ import { lstatSync } from "node:fs";
 import { copilotHistoryIdentity } from "./transcript-stream.ts";
 import { paneTranscript, type NativeTranscript } from "./transcript-paths.ts";
 import { ConversationUnavailable } from "../agents/common/conversation-shared.ts";
-import { lettaMessagesPath } from "../agents/letta/letta-store.ts";
 import { grokHeldTranscript } from "../agents/grok/grok-store.ts";
 import { paneProcessInfo, sessionSnapshot } from "../herdr/client.ts";
 import { readKiroV3MessagesTail } from "../agents/kiro/kiro.ts";
@@ -14,7 +13,6 @@ import { SnapshotUnavailable } from "../platform/sqlite-snapshot.ts";
 import { type AgentRecord, type RecordRequest, commandCut, withRecord } from "../dialogs/record.ts";
 import { parsedByPublicPrompt, publicPrompt } from "../dialogs/shared.ts";
 import { gjcRecord } from "../dialogs/gjc-record.ts";
-import { lettaRecord } from "../dialogs/letta-record.ts";
 import { grokRecord } from "../dialogs/grok-record.ts";
 import { copilotAskRecord, copilotRecord } from "../dialogs/copilot-record.ts";
 import { museRecord } from "../dialogs/muse-record.ts";
@@ -77,8 +75,6 @@ const RECORDS: Readonly<Record<string, RecordSource>> = {
     // a binding that cannot say its generation still stands (a hook or a held session) gives no card: its answers could never go
     return call && found.foregroundUnchanged?.() === true && unchanged() ? { ...call, unchanged, stillForeground, foregroundUnchanged: found.foregroundUnchanged } : null;
   } },
-  // the local backend's messages, which Letta appends to as the turn goes; its transcript waits for the turn's end
-  letta: sessionFile(lettaRecord, (found) => found.source === "letta-transcript" && found.letta ? lettaMessagesPath(found.letta.store, found.letta.agent, found.letta.conversation) : null),
   grok: { record: grokRecord, read: async (paneId) => { const path = await grokSessionFile(paneId); return path === null ? undefined : within(path, grokRecord.pending(await tail(path))); } },
   // the conversation database, read from a private copy on a file thread (agy.ts)
   agy: { record: agyRecord, read: async (paneId) => {
@@ -150,7 +146,7 @@ const LOOK_MS = 100;
 /**
  * Whether request `id`, which the record held when its card's key went, is closed now, looked at for at most a second:
  * "closed" when the record is read and holds no request or another one, "open" when it still holds that one by then (a
- * key that did not take, or an agent that leaves a refused request open in its record, as Letta does), "unread" when
+ * key that did not take, or an agent that leaves a refused request open in its record), "unread" when
  * no record could be read. None of them is a reason to send anything again.
  */
 export async function recordSettled(paneId: string, agent: string, id: string, settleMs = SETTLE_MS, read = readRecord): Promise<RecordOutcome> {

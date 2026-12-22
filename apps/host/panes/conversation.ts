@@ -55,9 +55,7 @@ import { grokProjection, grokToolOutput } from "../agents/grok/grok.ts";
 import { AGY_CATALOG_BYTES, agyDatabasePath, agyToolOutput } from "../agents/agy/agy.ts";
 import { agyFreshSession, resolveAgyStore, sameAgyStore } from "../agents/agy/agy-store.ts";
 import { museToolOutput } from "../agents/muse/muse.ts";
-import { lettaToolOutputOffThread } from "../agents/letta/letta.ts";
 import { geminiToolOutput } from "../agents/gemini/index.ts";
-import { lettaLocalSettings } from "../agents/letta/letta-store.ts";
 import { kimiToolOutput } from "../agents/kimi/kimi.ts";
 import { windowsTableWatermark } from "../platform/windows-processes.ts";
 import { piBranchRecords } from "../agents/pi/pi-tree.ts";
@@ -77,7 +75,7 @@ import { userHome } from "../../../packages/protocol/user-home.ts";
 import { codexOutputText } from "../agents/codex/codex-transcript-parser.ts";
 import { writtenSessions, copilotBindings, PANE_READS_MAX, rememberPaneRead, rememberPaneSession, rememberClaudePreviewTarget, rememberCodexPreviewTarget, rememberPaneDevin, noteBinding, rebound, forgets, forgottenSince } from "./transcript-state.ts";
 import { withKnownClaudePane } from "../agents/claude/transcript-claude.ts";
-import { copilotHistoryIdentity, RevisionUnchecked, authorizedFile, pageFile, readSettled, transcriptStream, readStream, windowStart, readAuthorized } from "./transcript-stream.ts";
+import { copilotHistoryIdentity, RevisionUnchecked, pageFile, readSettled, transcriptStream, readStream, windowStart, readAuthorized } from "./transcript-stream.ts";
 import { copilotTranscriptPath, type ResolvedTranscript, type NativeTranscript, resolveTranscript, paneTranscript } from "./transcript-paths.ts";
 import { IMAGE_SEARCH_WINDOW, linesWithSteps, NOT_A_RECORD, UNREAD, recordShapeSteps, scanStringSteps } from "./transcript-images.ts";
 import { transcriptPage, agyTranscriptPage } from "./transcript-pages.ts";
@@ -501,7 +499,7 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
       throw new ConversationUnavailable("no_session_id");
     }
   }
-  const identity = resolved.source === "agy-transcript" || resolved.source === "copilot-transcript" || resolved.source === "letta-transcript" || resolved.source === "kimi-transcript" ? resolved.path
+  const identity = resolved.source === "agy-transcript" || resolved.source === "copilot-transcript" || resolved.source === "kimi-transcript" ? resolved.path
     : resolved.source === "claude-transcript" ? nodePath.basename(resolved.path, ".jsonl")
     : resolved.source === "pi-transcript" || resolved.source === "cmd-transcript" || resolved.source === "omp-transcript" ? realpathSync(resolved.path) : null;
   const status = snapshot.panes.find((pane) => pane.pane_id === paneId)?.agent_status;
@@ -577,17 +575,6 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
       version: answerVersion(answer.version, model),
     };
   }
-  if (resolved.source === "letta-transcript" && resolved.letta) {
-    // Letta's transcript names no model, and /model writes no turn: its local store holds the
-    // setting (lettaLocalSettings).
-    const { store, agent, conversation } = resolved.letta;
-    const settings = lettaLocalSettings(store, agent, conversation);
-    if (settings !== null && (settings.model !== null || settings.reasoning_effort !== null)) return {
-      ...answer,
-      metadata: { ...answer.metadata, ...settings },
-      version: answerVersion(answer.version, `${settings.model}\0${settings.reasoning_effort}`),
-    };
-  }
   if (resolved.source === "grok-transcript") {
     try { return { ...answer, activity: grokProjection(resolved.path, await statAsync(resolved.path)).activity }; }
     catch { throw new ConversationUnavailable("transcript_missing"); }
@@ -656,7 +643,7 @@ export async function toolOutput(paneId: string, ref: string, codexHome?: string
       nativeRef = ref.slice(prefix.length);
       if (!nativeRef.includes("@")) return null;
     }
-    return transcript.source === "agy-transcript" || transcript.source === "letta-transcript" ? null
+    return transcript.source === "agy-transcript" ? null
       : transcriptToolOutput(transcript.source, transcript.path, nativeRef, transcript.codexHome ?? codexHome, transcript.piSelection?.leaf);
   };
   let output: string | null;
@@ -676,18 +663,6 @@ export async function toolOutput(paneId: string, ref: string, codexHome?: string
     output = settled.value;
   } else if (resolved.source === "pi-transcript" || resolved.source === "cmd-transcript" || resolved.source === "codex-transcript") {
     output = readAuthorized(resolved.path, lookup);
-  } else if (resolved.source === "letta-transcript") {
-    // scanned on a file thread, which reads only the file the path names as the lookup begins: one long line
-    // took this thread, which answers every other request and terminal, for seconds (#3326).
-    const authorized = TOOL_REF.test(ref) ? authorizedFile(resolved.path) : null;
-    output = authorized === null ? null : await lettaToolOutputOffThread(resolved.path, ref, authorized, TOOL_OUTPUT_MAX);
-    if (output !== null) {
-      if (rebound(paneId, transcript)) return null;
-      let fresh: NativeTranscript;
-      try { fresh = await paneTranscript(paneId, codexHome, undefined, undefined, opencodeDb, hermesHome, grokHome, museData); }
-      catch (error) { if (error instanceof ConversationUnavailable) return null; throw error; }
-      if (fresh.source !== transcript.source || fresh.path !== transcript.path || rebound(paneId, transcript)) return null;
-    }
   } else output = resolved.source === "agy-transcript" ? await agyToolOutput(resolved.path, ref) : lookup();
   if (resolved.source === "kimi-transcript" && output !== null) {
     if (rebound(paneId, transcript)) return null;
@@ -707,7 +682,7 @@ export async function toolOutput(paneId: string, ref: string, codexHome?: string
   return live() ? output : null;
 }
 
-export function transcriptToolOutput(source: Exclude<StreamSource, "agy-transcript" | "letta-transcript">, path: string, ref: string, codexHome?: string, piLeaf?: string): string | null {
+export function transcriptToolOutput(source: Exclude<StreamSource, "agy-transcript">, path: string, ref: string, codexHome?: string, piLeaf?: string): string | null {
   if (!TOOL_REF.test(ref) && !(source === "copilot-transcript" && /^[A-Za-z0-9_:.-]{1,128}@[0-9a-z]+@[0-9a-z]+@[0-9a-f]{32}$/.test(ref))) return null;
   if (source === "codex-transcript") {
     let segments: ReturnType<typeof codexHistorySegments>;

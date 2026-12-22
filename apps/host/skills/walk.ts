@@ -31,8 +31,6 @@ export interface WalkRules {
   readonly ignoreFiles: boolean;
   readonly requireDescription: boolean;
   readonly skipNames?: ((name: string) => boolean) | undefined;
-  /** Look on below a folder whose SKILL.md was loaded, for skills nested in it (Letta's discovery does). */
-  readonly belowSkills?: boolean;
   readonly uniqueFolders?: boolean;
   readonly budget?: WalkBudget;
 }
@@ -266,7 +264,7 @@ export function* walkSkillSteps(root: string, rules: WalkRules): Generator<Walke
             const skill = load(declared);
             if (rules.requireDescription && skill && typeof skill.fields.name === "string" && skill.fields.name) visited?.add(canonical);
             yield skill;
-            if (!rules.belowSkills) return;
+            return;
           }
         } catch {}
       }

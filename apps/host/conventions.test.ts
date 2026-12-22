@@ -281,7 +281,6 @@ describe("herdr socket", () => {
     [`${host}/herdr/legacy/socket.ts`]: "the one client of herdr's socket, behind client.ts's wrappers: one connection per call, plus subscribeEvents",
     [`${host}/account/recovery.ts`]: "ovis recover's own private recovery socket in this PC's state folder, not herdr's",
     [SOCKET_TRANSPORT]: "herdr-core's socket, not herdr's: a line that never starts a core, for a client that must not",
-    [`${host}/agents/prime/prime.ts`]: "Prime Agent's daemon socket, not herdr's: one read-only `list` per connection, named by the kernel as the pane's TUI's peer",
   };
   const NET_CONNECT_ALLOWED: Record<string, string> = {
     [`${host}/ssh-askpass.ts`]: "the SSH askpass helper's own private socket, not herdr's",

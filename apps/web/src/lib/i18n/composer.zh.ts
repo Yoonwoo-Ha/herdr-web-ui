@@ -238,8 +238,6 @@ export const COMPOSER_ZH: Record<string, string> = {
   "Type your answer": "输入你的回答",
   "Type your own answer": "输入你自己的回答",
   "Search models": "搜索模型",
-  "Show the {tab} tab": "显示 {tab} 标签页",
-  "{question}. {count} more models in this tab: search, or show another tab.": "{question}。此标签页还有 {count} 个模型：请搜索或切换到其他标签页。",
   "Yes (y)": "是 (y)",
   "No (n)": "否 (n)",
   "Save the typed answer": "保存已输入的回答",

@@ -2,28 +2,19 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
-import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { paneConversation, toolOutput } from "../../panes/conversation.ts";
-import { forgetTranscriptState } from "../../panes/transcript-state.ts";
-import { paneTranscript } from "../../panes/transcript-paths.ts";
-import { transcriptPage } from "../../panes/transcript-pages.ts";
-import { ConversationUnavailable } from "../common/conversation-shared.ts";
-import { FileBusyError, fileTask, setFilePoolOptions } from "../../platform/file-pool.ts";
-import { runFileTask, type FileTask } from "../../services/files/file-tasks.ts";
 import * as herdr from "../../herdr/client.ts";
-import * as letta from "./letta.ts";
-import { LettaScanCut, LettaUnavailable, lettaToolOutput, parseLettaTranscript } from "./letta.ts";
 import * as lettaStore from "./letta-store.ts";
-import { isLettaProcess, type LettaProcess, lettaBinding, paneLettaProcess, lettaInStartFolder, lettaLocalOwner, lettaLocalSettings, lettaRecordOwned, lettaOpenedSessions, lettaSessionOf, lettaTranscriptFor, lettaTranscriptHeld, lettaTranscriptPath, parseEnviron, resolveLettaTranscript } from "./letta-store.ts";
-import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
+import { isLettaProcess, type LettaProcess, lettaBinding, paneLettaProcess, lettaInStartFolder, lettaLocalOwner, lettaRecordOwned, lettaOpenedSessions, lettaSessionOf, lettaTranscriptFor, lettaTranscriptHeld, lettaTranscriptPath, parseEnviron, resolveLettaTranscript } from "./letta-store.ts";
+import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 
 // Recorded from letta-code 0.34.27 in an isolated herdr session (local backend, herdr's Letta
-// integration installed): two turns in the default conversation, then `/new` and two more.
+// integration installed), after two turns in the default conversation, `/new` and two more.
 const fixture = (name: string): string => readFileSync(join(import.meta.dir, "../../fixtures/letta", name), "utf8");
-const defaultLog = fixture("transcript-default-0.34.27.jsonl");
-const newLog = fixture("transcript-conversation-0.34.27.jsonl");
+// what a transcript says is never read here: only where it is, and when it was written
+const newLog = `${JSON.stringify({ kind: "user", text: "hello" })}\n`;
 const settingsAfterNew = fixture("settings.local-0.34.27.json");
 const localConversation = fixture("local-conversation-0.34.27.json");
 const AGENT = "agent-local-97f4bceb-2f0d-4a16-8b9f-abb2f3d4a72c";
@@ -34,293 +25,8 @@ const pane = (id: string, value: string | null, cwd: string): HerdrPane => ({
 } as HerdrPane);
 
 let root: string;
-const restores: { mockRestore(): void }[] = [];
 beforeEach(() => { root = mkdtempSync(join(tmpdir(), "letta-")); });
-afterEach(() => {
-  for (const spy of restores.splice(0)) spy.mockRestore();
-  setFilePoolOptions();
-  rmSync(root, { recursive: true, force: true });
-  forgetTranscriptState();
-});
-
-/** One tool call's line, as Letta 0.34.27 writes it. */
-const call = (id: string, resultText: string): string => `${JSON.stringify({ kind: "tool_call", name: "Bash", argsText: "{}", resultText, resultOk: true, captured_at: "2026-10-29T01:00:00.000Z", source_line_id: id })}\n`;
-
-const lettaPane = (path: string) => {
-  const target = pane("w1:p1", "local-conv-1", root);
-  const found = (at: string) => ({ path: at, session: "local-conv-1", agent: AGENT, conversation: "local-conv-1", store: join(root, "lc-local-backend"), startedAt: Date.now() });
-  const resolution = spyOn(lettaStore, "resolveLettaTranscript").mockResolvedValue(found(path));
-  restores.push(resolution,
-    spyOn(herdr, "sessionSnapshot").mockResolvedValue({ panes: [target], agents: [], workspaces: [], tabs: [], layouts: [], version: "fixture", protocol: 22 } as never),
-    spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: target.pane_id, foreground_processes: [] } as never),
-    spyOn(herdr, "herdrRpc").mockImplementation(async () => ({}) as never));
-  return {
-    id: target.pane_id, resolution, found,
-    rebind: (at: string, after = 0) => {
-      for (let kept = 0; kept < after; kept += 1) resolution.mockResolvedValueOnce(found(path));
-      resolution.mockResolvedValue(found(at));
-    },
-  };
-};
-
-describe("Letta transcript", () => {
-  test("reads the prompts, tool calls with their results and answers Letta 0.34.27 recorded", () => {
-    const turns = parseLettaTranscript(defaultLog);
-    expect(turns.map((turn) => turn.role)).toEqual(["user", "assistant", "user", "assistant"]);
-    expect(turns[0]).toEqual({ role: "user", ts: "2026-10-29T01:53:05.293Z", parts: [{ kind: "text", text: "Use your shell tool to run: echo fixture-ok && ls. Then reply in one short sentence." }] });
-    const [bash, answer] = turns[1]!.parts;
-    expect(bash).toMatchObject({ kind: "tool", name: "Bash", input: '{"command":"echo fixture-ok && ls","description":"Run test command to check fixture and list files"}', output: "fixture-ok\n" });
-    expect(bash).not.toHaveProperty("error");
-    expect(answer).toEqual({ kind: "text", text: "I have successfully run the command and verified the environment." });
-    expect(turns[3]!.parts[0]).toMatchObject({ kind: "tool", name: "Read", output: "1\talpha\n2\tbeta\n3\t" });
-    expect(turns[3]!.end_ts).toBe("2026-10-29T01:55:05.021Z");
-  });
-
-  test("a call Letta recorded as failed is marked so", () => {
-    const turns = parseLettaTranscript(newLog);
-    expect(turns.map((turn) => turn.role)).toEqual(["user", "assistant", "user", "assistant"]);
-    expect(turns[3]!.parts[0]).toMatchObject({ kind: "tool", name: "Bash", error: true, output: "Exit code: 1\ncat: missing-file.txt: No such file or directory\n" });
-  });
-
-  test("reasoning and errors keep their own kinds", () => {
-    const line = (entry: object): string => `${JSON.stringify({ captured_at: "2026-10-29T01:00:00.000Z", source_line_id: "x", ...entry })}\n`;
-    const turns = parseLettaTranscript(line({ kind: "user", text: "hi" }) + line({ kind: "reasoning", text: "thinking" }) + line({ kind: "error", text: "rate limited" }));
-    expect(turns[1]!.parts).toEqual([{ kind: "thinking", text: "thinking" }, { kind: "notice", text: "rate limited", source: "error" }]);
-  });
-
-  test("a transcript in a shape the reader does not know is refused, so the pane uses Terminal", () => {
-    expect(() => parseLettaTranscript(`${JSON.stringify({ kind: "summary", text: "x", captured_at: "t" })}\n`)).toThrow(LettaUnavailable);
-    expect(() => parseLettaTranscript(`{"kind":"user"\n${defaultLog}`)).toThrow(LettaUnavailable);
-    // the last line can be one Letta is still writing
-    expect(parseLettaTranscript(`${defaultLog}{"kind":"user","te`)).toHaveLength(4);
-    const path = join(root, "transcript.jsonl");
-    writeFileSync(path, `${defaultLog}${JSON.stringify({ kind: "tool_call", name: 3, captured_at: "t" })}\n`);
-    expect(() => transcriptPage("letta-transcript", path)).toThrow(ConversationUnavailable);
-  });
-
-  test("pages at prompts and follows appends as a cold read does", () => {
-    const path = join(root, "transcript.jsonl");
-    writeFileSync(path, defaultLog);
-    const first = transcriptPage("letta-transcript", path);
-    expect(first.turns).toHaveLength(4);
-    expect(first.metadata).toEqual({ model: null, reasoning_effort: null });
-    appendFileSync(path, newLog);
-    const live = transcriptPage("letta-transcript", path);
-    expect(live.turns).toHaveLength(8);
-    expect(live.history_id).toBe(first.history_id);
-    forgetTranscriptState();
-    expect(transcriptPage("letta-transcript", path).turns).toEqual(live.turns);
-  });
-
-  test("the whole output of a call is read by the ref its part carries", async () => {
-    const path = join(root, "transcript.jsonl");
-    const long = "y".repeat(200_000);
-    writeFileSync(path, `${JSON.stringify({ kind: "user", text: "go", captured_at: "2026-10-29T01:00:00.000Z", source_line_id: "user-1" })}\n${call("Bash-1-1", long)}`);
-    const tool = transcriptPage("letta-transcript", path).turns[1]!.parts[0]!;
-    expect(tool).toMatchObject({ kind: "tool", output_ref: "Bash-1-1", output_size: long.length });
-    expect(lettaToolOutput(path, "Bash-1-1")).toBe(long);
-    expect(lettaToolOutput(path, "Bash-9-9")).toBeNull();
-    expect(() => lettaToolOutput(path, "Bash-1-1", Date.now() - 1)).toThrow(LettaScanCut);
-    expect(lettaToolOutput(path, "Bash-1-1", Date.now() + 60_000)).toBe(long);
-    // a link put where the transcript was is not followed
-    const link = join(root, "linked.jsonl");
-    symlinkSync(path, link);
-    expect(lettaToolOutput(link, "Bash-1-1")).toBeNull();
-    const own = lettaPane(path);
-    expect(await toolOutput(own.id, "Bash-1-1")).toBe(long);
-    expect(await toolOutput(own.id, "Bash-9-9")).toBeNull();
-    const foreign = `cp0123456789abcdef.Bash-1-1@1@2@${"0".repeat(32)}`;
-    appendFileSync(path, call(foreign, "never offered"));
-    expect(lettaToolOutput(path, foreign)).toBe("never offered");
-    expect(await toolOutput(own.id, foreign)).toBeNull();
-  });
-
-  test("scans the transcript on a file thread, never on the server's, however long a line it holds (#3326)", async () => {
-    const path = join(root, "transcript.jsonl");
-    writeFileSync(path, `${call("Bash-0-0", "x".repeat(6 * 1024 * 1024))}${call("Bash-1-1", "the call's output")}`);
-    const own = lettaPane(path);
-    let opened = 0;
-    const { openSync } = fs;
-    restores.push(spyOn(fs, "openSync").mockImplementation(((...args: Parameters<typeof fs.openSync>) => {
-      if (args[0] === path) opened += 1;
-      return openSync(...args);
-    }) as typeof fs.openSync));
-    expect(await toolOutput(own.id, "Bash-1-1")).toBe("the call's output");
-    expect(await toolOutput(own.id, "Bash-0-0")).toBe(`${"x".repeat(2_000_000)}\n… trimmed`);
-    expect(opened).toBe(0);
-  });
-
-  test("a line of many reads is joined once, not copied again at each read (#3326)", () => {
-    const path = join(root, "transcript.jsonl");
-    const big = "x".repeat(8 * 1024 * 1024);
-    writeFileSync(path, `${call("Bash-0-0", big)}${call("Bash-1-1", "after the long line")}`);
-    let joined = 0;
-    const { concat } = Buffer;
-    restores.push(spyOn(Buffer, "concat").mockImplementation(((list: readonly Uint8Array[], length?: number) => {
-      for (const piece of list) joined += piece.length;
-      return concat.call(Buffer, list, length);
-    }) as typeof Buffer.concat));
-    expect(lettaToolOutput(path, "Bash-1-1")).toBe("after the long line");
-    // each byte of the long line once: joining what was read so far again at every read copied 44 MiB here
-    expect(joined).toBeLessThan(2 * fs.statSync(path).size);
-    expect(lettaToolOutput(path, "Bash-0-0")).toBe(big);
-    // a last line Letta is still writing is not a call yet
-    writeFileSync(path, `${call("Bash-0-0", big)}${call("Bash-1-1", "unfinished").trimEnd()}`);
-    expect(lettaToolOutput(path, "Bash-1-1")).toBeNull();
-    expect(lettaToolOutput(path, "Bash-0-0")).toBe(big);
-  });
-
-  test("tells a scan cut by its time limit apart from one that read the transcript to its end", () => {
-    const path = join(root, "transcript.jsonl");
-    writeFileSync(path, `${call("Bash-0-0", "x".repeat(1024 * 1024))}${call("Bash-1-1", "past the first read")}`);
-    let ticks = 0;
-    using _clock = spyOn(Date, "now").mockImplementation(() => ticks++);
-    expect(() => lettaToolOutput(path, "Bash-1-1", 1)).toThrow(LettaScanCut);
-    ticks = 0;
-    expect(() => lettaToolOutput(path, "Bash-9-9", 1)).toThrow(LettaScanCut);
-    ticks = 0;
-    expect(lettaToolOutput(path, "Bash-1-1", 100)).toBe("past the first read");
-    ticks = 0;
-    expect(lettaToolOutput(path, "Bash-9-9", 100)).toBeNull();
-    writeFileSync(path, call("Bash-1-1", "the only line"));
-    ticks = 0;
-    expect(lettaToolOutput(path, "Bash-9-9", 1)).toBeNull();
-  });
-
-  test("a file thread reads only the file the lookup authorized, and cuts the output to the cap there", async () => {
-    const path = join(root, "transcript.jsonl");
-    const other = join(root, "other.jsonl");
-    const long = "y".repeat(10_000);
-    writeFileSync(path, call("Bash-1-1", long));
-    writeFileSync(other, call("Bash-1-1", "another conversation's output"));
-    const authorized = fs.statSync(path);
-    expect(await letta.lettaToolOutputOffThread(path, "Bash-1-1", authorized, 20_000)).toBe(long);
-    expect(await letta.lettaToolOutputOffThread(path, "Bash-1-1", authorized, 100)).toBe(`${"y".repeat(100)}\n… trimmed`);
-    expect(await letta.lettaToolOutputOffThread(path, "Bash-9-9", authorized, 100)).toBeNull();
-    // the path names another file than the one authorized: its thread reads none of it
-    expect(await letta.lettaToolOutputOffThread(path, "Bash-1-1", fs.statSync(other), 20_000)).toBeNull();
-    expect(await letta.lettaToolOutputOffThread(other, "Bash-1-1", fs.statSync(other, { bigint: true }), 20_000)).toBe("another conversation's output");
-  });
-
-  test("serves no tool output from another transcript that a folder swap puts at the path around the lookup's open", async () => {
-    const folder = join(root, "own");
-    const elsewhere = join(root, "elsewhere");
-    const away = join(root, "away");
-    mkdirSync(folder);
-    mkdirSync(elsewhere);
-    const path = join(folder, "transcript.jsonl");
-    writeFileSync(path, call("Bash-1-1", "the pane's own output"));
-    writeFileSync(join(elsewhere, "transcript.jsonl"), call("Bash-1-1", "FOREIGN SECRET OUTPUT"));
-    const own = lettaPane(path);
-    setFilePoolOptions({ inline: runFileTask });
-    expect(await toolOutput(own.id, "Bash-1-1")).toBe("the pane's own output");
-    // the path names the pane's own transcript when the lookup begins; its open meets the other folder
-    let swaps = 0;
-    const real = fs.openSync;
-    restores.push(spyOn(fs, "openSync").mockImplementation(((...args: Parameters<typeof fs.openSync>) => {
-      if (args[0] !== path) return real(...args);
-      swaps++;
-      renameSync(folder, away);
-      renameSync(elsewhere, folder);
-      try { return real(...args); }
-      finally {
-        renameSync(folder, elsewhere);
-        renameSync(away, folder);
-      }
-    }) as typeof fs.openSync));
-    expect(await toolOutput(own.id, "Bash-1-1")).toBeNull();
-    expect(swaps).toBeGreaterThan(0);
-  });
-
-  test("answers no tool output for a pane bound to another conversation while its transcript was scanned", async () => {
-    const path = join(root, "transcript.jsonl");
-    const other = join(root, "other.jsonl");
-    writeFileSync(path, call("Bash-1-1", "the old conversation"));
-    writeFileSync(other, call("Bash-2-2", "the new conversation"));
-    const own = lettaPane(path);
-    expect(await toolOutput(own.id, "Bash-1-1")).toBe("the old conversation");
-    own.rebind(other, 1);
-    expect(await toolOutput(own.id, "Bash-1-1")).toBeNull();
-  });
-
-  test("refuses at once a pane another read saw bound to another conversation while its transcript was scanned", async () => {
-    const path = join(root, "transcript.jsonl");
-    const other = join(root, "other.jsonl");
-    writeFileSync(path, call("Bash-1-1", "the old conversation"));
-    writeFileSync(other, call("Bash-2-2", "the new conversation"));
-    const own = lettaPane(path);
-    const scan = letta.lettaToolOutputOffThread;
-    let release!: () => void;
-    const hold = new Promise<void>((resolve) => { release = resolve; });
-    let scanning!: () => void;
-    const began = new Promise<void>((resolve) => { scanning = resolve; });
-    restores.push(spyOn(letta, "lettaToolOutputOffThread").mockImplementation(async (...args: Parameters<typeof scan>) => {
-      scanning();
-      await hold;
-      return scan(...args);
-    }));
-    const output = toolOutput(own.id, "Bash-1-1");
-    await began;
-    own.rebind(other);
-    expect((await paneTranscript(own.id)).path).toBe(other);
-    const resolved = own.resolution.mock.calls.length;
-    release();
-    expect(await output).toBeNull();
-    expect(own.resolution.mock.calls.length).toBe(resolved);
-  });
-
-  test("refuses a pane another read saw bound to another conversation while it was resolved for the last time", async () => {
-    const path = join(root, "transcript.jsonl");
-    const other = join(root, "other.jsonl");
-    writeFileSync(path, call("Bash-1-1", "the old conversation"));
-    writeFileSync(other, call("Bash-2-2", "the new conversation"));
-    const own = lettaPane(path);
-    const last = Promise.withResolvers<ReturnType<typeof own.found>>();
-    let resolving!: () => void;
-    const began = new Promise<void>((resolve) => { resolving = resolve; });
-    own.resolution.mockResolvedValueOnce(own.found(path)).mockImplementationOnce(() => { resolving(); return last.promise; });
-    const output = toolOutput(own.id, "Bash-1-1");
-    await began;
-    own.rebind(other);
-    expect((await paneTranscript(own.id)).path).toBe(other);
-    last.resolve(own.found(path));
-    expect(await output).toBeNull();
-    own.rebind(path);
-    expect(await toolOutput(own.id, "Bash-1-1")).toBe("the old conversation");
-  });
-
-  test("answers busy, not missing, when no file thread is free to scan the transcript", async () => {
-    const path = join(root, "transcript.jsonl");
-    writeFileSync(path, call("Bash-1-1", "the call's output"));
-    const own = lettaPane(path);
-    setFilePoolOptions({ workers: 0, waiting: 0 });
-    await expect(toolOutput(own.id, "Bash-1-1")).rejects.toBeInstanceOf(FileBusyError);
-    setFilePoolOptions();
-    expect(await toolOutput(own.id, "Bash-1-1")).toBe("the call's output");
-  });
-
-  test("answers busy, not missing, when the scan ran out of time before the end of the transcript", async () => {
-    const path = join(root, "transcript.jsonl");
-    writeFileSync(path, call("Bash-1-1", "the call's output"));
-    const own = lettaPane(path);
-    const { dev, ino } = fs.statSync(path);
-    expect(await fileTask({ op: "letta-output", path, ref: "Bash-1-1", file: { dev, ino }, max: 100, budgetMs: 0 })).toEqual({ cut: true });
-    setFilePoolOptions({ inline: (task: FileTask) => runFileTask(task.op === "letta-output" ? { ...task, budgetMs: 0 } : task) });
-    await expect(toolOutput(own.id, "Bash-1-1")).rejects.toBeInstanceOf(FileBusyError);
-    await expect(toolOutput(own.id, "Bash-9-9")).rejects.toBeInstanceOf(FileBusyError);
-    setFilePoolOptions();
-    expect(await toolOutput(own.id, "Bash-1-1")).toBe("the call's output");
-    expect(await toolOutput(own.id, "Bash-9-9")).toBeNull();
-  });
-
-  test("a field the reader does not know falls back, and a ref the output route refuses is not offered", () => {
-    const entry = (fields: object): string => `${JSON.stringify({ kind: "tool_call", name: "Bash", argsText: "{}", captured_at: "2026-10-29T01:00:00.000Z", ...fields })}\n`;
-    expect(() => parseLettaTranscript(entry({ result: { text: "must not drop" } }))).toThrow(LettaUnavailable);
-    const [part] = parseLettaTranscript(entry({ resultText: "z".repeat(10_000), source_line_id: "x".repeat(154) }))[0]!.parts;
-    expect(part).toMatchObject({ kind: "tool" });
-    expect(part).not.toHaveProperty("output_ref");
-  });
-});
+afterEach(() => { rmSync(root, { recursive: true, force: true }); });
 
 describe("Letta conversation binding", () => {
   const opened = lettaOpenedSessions(settingsAfterNew)!;
@@ -989,50 +695,7 @@ describe("Letta conversation binding", () => {
     expect(lettaLocalOwner(store, AGENT, "default")).toBe(true);
   });
 
-  test("a local conversation's model and effort are its own, else its agent's, as Letta runs the turn", () => {
-    const store = join(root, "store");
-    const record = (key: string, body: unknown): void => {
-      const folder = join(store, "conversations", Buffer.from(key).toString("base64url"));
-      mkdirSync(folder, { recursive: true });
-      writeFileSync(join(folder, "conversation.json"), JSON.stringify(body));
-    };
-    // the shapes letta-code 0.34.31's local backend writes: an agent record, and a conversation
-    // whose `model` / `model_settings` are set only once `/model` changes them in that conversation
-    mkdirSync(join(store, "agents"), { recursive: true });
-    writeFileSync(join(store, "agents", `${Buffer.from(AGENT).toString("base64url")}.json`), JSON.stringify({
-      id: AGENT, name: "Protos", model: "claude-mimosa/claude-opus-5-5",
-      model_settings: { provider_type: "claude-mimosa", reasoning: { reasoning_effort: "high" }, context_window_limit: 1000000 },
-    }));
-    expect(lettaLocalSettings(store, AGENT, "local-conv-1")).toBeNull();
-
-    record("conversation:local-conv-1", JSON.parse(localConversation));
-    expect(lettaLocalSettings(store, AGENT, "local-conv-1")).toEqual({ model: "claude-mimosa/claude-opus-5-5", reasoning_effort: "high" });
-    record("conversation:local-conv-1", { ...JSON.parse(localConversation), model: "claude-ing/claude-sonnet-5-5",
-      model_settings: { provider_type: "claude-ing", reasoning: { reasoning_effort: "medium" }, reasoning_effort: "medium" } });
-    expect(lettaLocalSettings(store, AGENT, "local-conv-1")).toEqual({ model: "claude-ing/claude-sonnet-5-5", reasoning_effort: "medium" });
-    record("conversation:local-conv-1", { ...JSON.parse(localConversation), model_settings: { reasoning: { reasoning_effort: "low" } } });
-    expect(lettaLocalSettings(store, AGENT, "local-conv-1")).toEqual({ model: "claude-mimosa/claude-opus-5-5", reasoning_effort: "low" });
-    // Letta reads the nested effort first (reasoningForSettings): a top-level one beside it changes nothing
-    record("conversation:local-conv-1", { ...JSON.parse(localConversation), model_settings: { reasoning_effort: "low" } });
-    expect(lettaLocalSettings(store, AGENT, "local-conv-1")).toEqual({ model: "claude-mimosa/claude-opus-5-5", reasoning_effort: "high" });
-    // the default conversation is keyed with its agent
-    record(`default:${AGENT}`, { id: "default", agent_id: AGENT });
-    expect(lettaLocalSettings(store, AGENT, "default")).toEqual({ model: "claude-mimosa/claude-opus-5-5", reasoning_effort: "high" });
-
-    // a cloud conversation's settings are on the server; a record of another agent or a broken one names nothing
-    expect(lettaLocalSettings(store, AGENT, "conv-0d9d5c5e-3c3a-4a51-9d0c-1f5f2c1b7a11")).toBeNull();
-    expect(lettaLocalSettings(store, "agent-local-b", "local-conv-1")).toBeNull();
-    writeFileSync(join(store, "conversations", Buffer.from("conversation:local-conv-1").toString("base64url"), "conversation.json"), "{");
-    expect(lettaLocalSettings(store, AGENT, "local-conv-1")).toBeNull();
-  });
-
   const store = () => join(root, "store");
-  const agentRecord = (body: unknown): string => {
-    mkdirSync(join(store(), "agents"), { recursive: true });
-    const path = join(store(), "agents", `${Buffer.from(AGENT).toString("base64url")}.json`);
-    if (body !== null) writeFileSync(path, JSON.stringify(body));
-    return path;
-  };
   const conversationRecord = (key: string, body: unknown): string => {
     const folder = join(store(), "conversations", Buffer.from(key).toString("base64url"));
     mkdirSync(folder, { recursive: true });
@@ -1040,93 +703,38 @@ describe("Letta conversation binding", () => {
     return join(folder, "conversation.json");
   };
 
-  test("an Anthropic or Bedrock agent's effort is read from `effort`, where Letta writes it, before `reasoning_effort`", () => {
-    // buildModelSettings in letta-code 0.34.23 for an anthropic/ handle
-    agentRecord({ id: AGENT, model: "anthropic/claude-sonnet-4-5", model_settings: { provider_type: "anthropic", effort: "high" } });
-    conversationRecord("conversation:local-conv-1", JSON.parse(localConversation));
-    expect(lettaLocalSettings(store(), AGENT, "local-conv-1")).toEqual({ model: "anthropic/claude-sonnet-4-5", reasoning_effort: "high" });
-    conversationRecord("conversation:local-conv-1", { ...JSON.parse(localConversation), model_settings: { reasoning_effort: "low" } });
-    expect(lettaLocalSettings(store(), AGENT, "local-conv-1")).toEqual({ model: "anthropic/claude-sonnet-4-5", reasoning_effort: "high" });
-  });
-
-  test("a local conversation's settings come only from the record whose own id it is", () => {
-    agentRecord({ id: AGENT, model: "base-model" });
-    conversationRecord("conversation:local-conv-1", { ...JSON.parse(localConversation), id: "local-conv-9", model: "other" });
-    expect(lettaLocalSettings(store(), AGENT, "local-conv-1")).toBeNull();
-    conversationRecord("conversation:local-conv-1", { ...JSON.parse(localConversation), model: "own" });
-    expect(lettaLocalSettings(store(), AGENT, "local-conv-1")).toEqual({ model: "own", reasoning_effort: null });
-  });
-
   test("a store record reached through a link is not read", () => {
-    writeFileSync(join(root, "outside.json"), JSON.stringify({ id: AGENT, model: "from-outside" }));
-    symlinkSync(join(root, "outside.json"), agentRecord(null));
     const own = conversationRecord("conversation:local-conv-1", JSON.parse(localConversation));
-    expect(lettaLocalSettings(store(), AGENT, "local-conv-1")).toBeNull();
-    rmSync(agentRecord(null));
-    agentRecord({ id: AGENT, model: "base-model" });
-    // the default conversation's record linked to another conversation's
-    symlinkSync(own, conversationRecord(`default:${AGENT}`, null));
-    expect(lettaLocalSettings(store(), AGENT, "default")).toBeNull();
+    expect(lettaLocalOwner(store(), AGENT, "local-conv-1")).toBe(true);
     writeFileSync(join(root, "conversation.json"), localConversation);
     rmSync(own);
     symlinkSync(join(root, "conversation.json"), own);
     expect(lettaLocalOwner(store(), AGENT, "local-conv-1")).toBe(false);
-    expect(lettaLocalSettings(store(), AGENT, "local-conv-1")).toBeNull();
   });
 
   test.skipIf(process.platform === "win32")("a FIFO where Letta keeps a record is not waited on", () => {
     const own = conversationRecord("conversation:local-conv-1", JSON.parse(localConversation));
-    const base = agentRecord(null);
-    // a FIFO with no writer blocks a plain open: the reads run in a child, so a hang fails this test, not the run
+    // a FIFO with no writer blocks a plain open: the read runs in a child, so a hang fails this test, not the run
     const probe = (): unknown => {
       const module = JSON.stringify(join(import.meta.dir, "letta-store.ts"));
-      const child = spawnSync(process.execPath, ["-e", `import { lettaLocalOwner, lettaLocalSettings } from ${module};
-        console.log(JSON.stringify([lettaLocalOwner(${JSON.stringify(store())}, ${JSON.stringify(AGENT)}, "local-conv-1"), lettaLocalSettings(${JSON.stringify(store())}, ${JSON.stringify(AGENT)}, "local-conv-1")]));`],
+      const child = spawnSync(process.execPath, ["-e", `import { lettaLocalOwner } from ${module};
+        console.log(JSON.stringify(lettaLocalOwner(${JSON.stringify(store())}, ${JSON.stringify(AGENT)}, "local-conv-1")));`],
       { encoding: "utf8", timeout: 5000 });
       expect(child.signal).toBeNull();
       return JSON.parse(child.stdout);
     };
-    expect(spawnSync("mkfifo", [base]).status).toBe(0);
-    expect(probe()).toEqual([true, null]);
+    expect(probe()).toBe(true);
     rmSync(own);
     expect(spawnSync("mkfifo", [own]).status).toBe(0);
-    expect(probe()).toEqual([false, null]);
+    expect(probe()).toBe(false);
   }, 15_000);
-
-  test("a Letta pane's chat shows the store's model and effort, and its ETag follows them with no append", async () => {
-    const path = join(root, "transcript.jsonl");
-    writeFileSync(path, newLog);
-    agentRecord({ id: AGENT, model: "anthropic/claude-sonnet-4-5", model_settings: { provider_type: "anthropic", effort: "high" } });
-    const own = conversationRecord("conversation:local-conv-1", JSON.parse(localConversation));
-    const target = pane("w1:p1", "local-conv-1", root);
-    using _resolution = spyOn(lettaStore, "resolveLettaTranscript").mockResolvedValue({ path, session: "local-conv-1", agent: AGENT, conversation: "local-conv-1", store: store(), startedAt: Date.now() });
-    using _snapshot = spyOn(herdr, "sessionSnapshot").mockResolvedValue({ panes: [target], agents: [], workspaces: [], tabs: [], layouts: [], version: "fixture", protocol: 22 } as never);
-    using _info = spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: target.pane_id, foreground_processes: [] } as never);
-    using _rpc = spyOn(herdr, "herdrRpc").mockImplementation(async () => ({}) as never);
-    const cached = transcriptPage("letta-transcript", path);
-    const first = await paneConversation(target.pane_id);
-    expect(first.metadata).toMatchObject({ model: "anthropic/claude-sonnet-4-5", reasoning_effort: "high" });
-    expect((await paneConversation(target.pane_id)).version).toBe(first.version);
-    // /model in the conversation writes its record, not the transcript
-    conversationRecord("conversation:local-conv-1", { ...JSON.parse(localConversation), model: "anthropic/claude-opus-4-5", model_settings: { effort: "low" } });
-    const second = await paneConversation(target.pane_id);
-    expect(second.metadata).toMatchObject({ model: "anthropic/claude-opus-4-5", reasoning_effort: "low" });
-    expect(second.version).not.toBe(first.version);
-    expect(first.metadata).toMatchObject({ model: "anthropic/claude-sonnet-4-5", reasoning_effort: "high" });
-    expect(cached.metadata).toMatchObject({ model: null, reasoning_effort: null });
-    expect(transcriptPage("letta-transcript", path)).toEqual(cached);
-    writeFileSync(own, "{");
-    const third = await paneConversation(target.pane_id);
-    expect(third.metadata).toMatchObject({ model: null, reasoning_effort: null });
-    expect(new Set([first.version, second.version, third.version]).size).toBe(3);
-  });
 
   test("only a regular file at the path Letta derives is read, never one reached through a link", () => {
     const transcripts = join(root, "transcripts");
     const path = lettaTranscriptPath(transcripts, AGENT, "local-conv-1");
     expect(lettaTranscriptHeld(path, transcripts)).toBe(false);
     mkdirSync(join(path, ".."), { recursive: true });
-    writeFileSync(join(root, "other.jsonl"), defaultLog);
+    writeFileSync(join(root, "other.jsonl"), newLog);
     symlinkSync(join(root, "other.jsonl"), path);
     expect(lettaTranscriptHeld(path, transcripts)).toBe(false);
     rmSync(path);
@@ -1260,7 +868,7 @@ describe("Letta conversation binding", () => {
     } finally { await letta.stop(); }
   });
 
-  test("a bound pane reads the transcript its letta process keeps; without one, or unbound, it uses Terminal", async () => {
+  test("a pane is bound to the conversation its running letta process keeps; without a transcript, or unbound, to none", async () => {
     const project = join(root, "proj");
     mkdirSync(join(project, ".letta"), { recursive: true });
     writeFileSync(join(project, ".letta", "settings.local.json"), settingsAfterNew);
@@ -1280,42 +888,39 @@ describe("Letta conversation binding", () => {
       pane_id: "w1:p1", foreground_processes: [{ pid: foreground, argv: lettaArgv, cwd: project }],
     }) as never);
     const rpc = spyOn(herdr, "herdrRpc").mockImplementation(async () => ({}) as never);
-    const resolve = (target: HerdrPane) => paneTranscript(target.pane_id, undefined, { panes: [target] } as SessionSnapshot);
+    const resolve = (target: HerdrPane) => resolveLettaTranscript(target, [target]);
     try {
       const bound = pane("w1:p1", "local-conv-1", project);
       const path = lettaTranscriptPath(join(config, "transcripts"), AGENT, "local-conv-1");
-      await expect(resolve(bound)).rejects.toThrow("no_session_path");
+      expect(await resolve(bound)).toBeNull();
       mkdirSync(join(path, ".."), { recursive: true });
       writeFileSync(path, newLog);
-      await expect(resolve(bound)).rejects.toThrow("no_session_path");
+      expect(await resolve(bound)).toBeNull();
       const record = join(config, "lc-local-backend", "conversations", Buffer.from("conversation:local-conv-1").toString("base64url"));
       mkdirSync(record, { recursive: true });
       writeFileSync(join(record, "conversation.json"), localConversation);
-      expect(await resolve(bound)).toEqual({ source: "letta-transcript", path,
-        letta: { store: join(config, "lc-local-backend"), agent: AGENT, conversation: "local-conv-1" } });
-      await expect(resolve(pane("w1:p1", `default:${AGENT}`, project))).rejects.toThrow("no_session_path");
+      expect(await resolve(bound)).toMatchObject({ path, store: join(config, "lc-local-backend"), agent: AGENT, conversation: "local-conv-1" });
+      expect(await resolve(pane("w1:p1", `default:${AGENT}`, project))).toBeNull();
       // no report at all (herdr-core, or herdr without its Letta integration): Letta's record alone, once the
       // process has written its transcript provably after it started (the unit test above covers a write inside the start's uncertainty)
       utimesSync(path, (Date.now() + 2_000) / 1000, (Date.now() + 2_000) / 1000);
-      expect(await resolve(pane("w1:p1", null, project))).toEqual({ source: "letta-transcript", path,
-        letta: { store: join(config, "lc-local-backend"), agent: AGENT, conversation: "local-conv-1" } });
+      expect(await resolve(pane("w1:p1", null, project))).toMatchObject({ path, store: join(config, "lc-local-backend"), agent: AGENT, conversation: "local-conv-1" });
       // another pane running Letta in the folder writes the same record
       foreground = movedIn.pid;
-      await expect(resolve(bound)).rejects.toThrow("no_session_path");
+      expect(await resolve(bound)).toBeNull();
       foreground = child.pid;
-      expect(await resolve(bound)).toEqual({ source: "letta-transcript", path,
-        letta: { store: join(config, "lc-local-backend"), agent: AGENT, conversation: "local-conv-1" } });
+      expect(await resolve(bound)).toMatchObject({ path, store: join(config, "lc-local-backend"), agent: AGENT, conversation: "local-conv-1" });
       const away = join(root, "away");
       mkdirSync(away);
       const sync: string[] = [];
       const { realpathSync } = fs;
       const resolving = spyOn(fs, "realpathSync").mockImplementation(((path: fs.PathLike, ...rest: [never]) => { sync.push(String(path)); return realpathSync(path, ...rest); }) as typeof fs.realpathSync);
       try {
-        expect(await paneTranscript(bound.pane_id, undefined, { panes: [bound, pane("w3:p1", "conv-x", away)] } as SessionSnapshot)).toMatchObject({ path });
+        expect(await resolveLettaTranscript(bound, [bound, pane("w3:p1", "conv-x", away)])).toMatchObject({ path });
       } finally { resolving.mockRestore(); }
       expect(sync.filter((at) => at.startsWith(away))).toEqual([]);
       const peer = pane("w2:p1", "default:agent-local-b", project);
-      await expect(paneTranscript(bound.pane_id, undefined, { panes: [bound, peer] } as SessionSnapshot)).rejects.toThrow("no_session_path");
+      expect(await resolveLettaTranscript(bound, [bound, peer])).toBeNull();
     } finally {
       info.mockRestore();
       rpc.mockRestore();

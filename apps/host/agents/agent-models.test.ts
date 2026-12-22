@@ -41,7 +41,6 @@ it.each([
   ["cmd", "Available models · 1 model\n team/model  200k\nPass the full id, including the provider.", "team/model", "team/model"],
   ["devin", '{"families":[{"models":[{"model_uid":"two","label":"Two"}]}]}', "two", "Two"],
   ["omp", '{"models":[{"selector":"p/m","name":"Model"}]}', "p/m", "Model"],
-  ["letta", '[{"handle":"p/m","label":"Model"}]', "p/m", "Model"],
   ["agy", "gemini-4-neon-high\tGemini 4 Neon (High)\n", "gemini-4-neon-high", "Gemini 4 Neon (High)"],
 ] as const)("reads %s launch IDs without treating labels as launch arguments", (agent, output, id, label) => {
   const { parse } = cliModelLists[agent];
@@ -49,7 +48,7 @@ it.each([
   expect(parse("Please sign in first")).toEqual([]);
 });
 
-it.each(["pi", "omo", "prime-agent"] as const)("keeps provider and nested model IDs from the %s table", (agent) => {
+it.each(["pi", "omo"] as const)("keeps provider and nested model IDs from the %s table", (agent) => {
   const { parse } = cliModelLists[agent];
   const output = "provider   model   context\nteam    org/large:7b   8k\n\nignored extra text\n";
   expect(parse(output)).toEqual([{ id: "team/org/large:7b", label: "team/org/large:7b" }]);

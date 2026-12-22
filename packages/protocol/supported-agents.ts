@@ -1,5 +1,6 @@
 /**
- * herdr's manifests name more; any of those still runs from a pane's shell.
+ * The agents a picker starts. herdr's manifests name more; any of those still runs from a pane's shell.
+ * Letta Code is the one here without Chat: nothing reads its conversation, so its pane is used in Terminal.
  *
  * Its own file: the browser imports the value, and packages/protocol/protocol.ts reads `process.env` as it loads.
  */

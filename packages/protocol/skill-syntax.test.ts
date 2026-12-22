@@ -4,9 +4,10 @@ import { DEFAULT_SKILL_SYNTAX, SKILL_SYNTAX, skillSyntax } from "./skill-syntax.
 import { SUPPORTED_AGENT_KINDS } from "./supported-agents.ts";
 
 describe("skillSyntax", () => {
-  it("has an explicit row for every supported agent", () => {
-    expect(Object.keys(SKILL_SYNTAX).sort()).toEqual([...SUPPORTED_AGENT_KINDS].sort());
-    for (const agent of SUPPORTED_AGENT_KINDS) {
+  it("has an explicit row for every supported agent with a chat", () => {
+    const chats = [...SUPPORTED_AGENT_KINDS].filter((agent) => agent !== "letta");
+    expect(Object.keys(SKILL_SYNTAX).sort()).toEqual(chats.sort());
+    for (const agent of chats) {
       expect(SKILL_SYNTAX[agent]).toBe(skillSyntax(agent));
     }
   });

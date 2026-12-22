@@ -905,7 +905,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
         || (waits && prompt !== null && waitingKindOf(prompt) !== undefined && !registry.waits(current.agent ?? "", screen)));
     if (own !== null && !waitingCard) throw own;
     if (current.agent && pane.agent_status !== "blocked" && !waitingCard && agentPickerWaits(current.agent, screen)) throw agentPickerRefusal();
-    if (current.agent && ((!waitingCard && (waits || registry.waits(current.agent, screen))) || (pane.agent_status === "blocked" && !collapsed))) {
+    if (current.agent && ((!waitingCard && (waits || registry.waits(current.agent, screen, isAgentAtRest(pane.agent_status)))) || (pane.agent_status === "blocked" && !collapsed))) {
       throw new HerdrError("agent_blocked", "The agent is waiting for an answer in the terminal");
     }
     if (current.agent && pane.agent_status !== "working" && !isAgentAtRest(pane.agent_status) && !collapsed && !waitingCard) {

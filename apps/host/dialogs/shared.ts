@@ -113,8 +113,6 @@ type Responder =
   | "claude-model"
   | "claude-effort"
   | "codex-model"
-  | "letta-model"
-  | "letta-effort"
   | "omo-question"
   | "omo-review"
   | "omo-typing"
@@ -231,9 +229,6 @@ export type ParsedPrompt = InteractivePrompt & {
   copilotAsk?: RecordRequest;
   /** A Codex request bound to this card. A paged question can only be answered on the same live selection, never by keys. */
   servedAsk?: { key: string; pageSelection?: string | undefined };
-  lettaSearch?: string;
-  lettaTab?: string;
-  lettaTabs?: string[];
   menuLabels: string[];
   selectedIndex: number;
   checkedOptionIndices: number[];

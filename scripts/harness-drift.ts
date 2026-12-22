@@ -3,13 +3,12 @@
  * on: an approval hook's (each adapter's `supports`, apps/host/agents/agent-driver.ts) or Codex's own server's
  * (supportsCodexServer). Outside them Ovis adds nothing and falls back to reading the agent's terminal without a word
  * (and pi, which asks nothing itself, runs commands without the approval dialog the hook adds), so a new release
- * (Codex 0.172) turns cards and turn ends back into screen reading on the day it ships. Prime Agent's link is its daemon's
- * protocol, which its pane's chat depends on (apps/host/agents/prime/prime.ts).
+ * (Codex 0.172) turns cards and turn ends back into screen reading on the day it ships.
  *
  *   bun scripts/harness-drift.ts
  *
- * Reads each CLI's latest version from the npm registry (Prime Agent's from its GitHub releases), nothing else, and prints a Markdown table of every CLI whose
- * latest release Ovis does not read as data, or whose version could not be read. Exits 1 when the table has a row.
+ * Reads each CLI's latest version from the npm registry, nothing else, and prints a Markdown table of every CLI whose latest
+ * release Ovis does not read as data, or whose version could not be read. Exits 1 when the table has a row.
  */
 import { driverApprovals } from "../apps/host/agents/agent-driver.ts";
 import { supportsCodexServer } from "../apps/host/approvals/codex-server-wire.ts";
@@ -20,7 +19,7 @@ export interface Harness {
   readonly kind: string;
   /** Ovis's link to it, which a release outside the window runs without */
   readonly link: string;
-  /** where its releases are published: an npm package, or `github:<owner>/<repo>` for one released only on GitHub */
+  /** the npm package its releases are published as */
   readonly npm: string;
   readonly supports: (version: string) => boolean;
 }
@@ -45,9 +44,6 @@ function releasesOf(kind: string): string {
 export const HARNESSES: readonly Harness[] = [
   ...driverApprovals.map((adapter) => ({ kind: adapter.kind, link: "Ovis's hook", npm: releasesOf(adapter.kind), supports: (version: string) => adapter.supports(version) })),
   { kind: "codex", link: "its own server", npm: releasesOf("codex"), supports: supportsCodexServer },
-  // measured on 0.10.5: the daemon's `list` and direct worker link that prove which session a pane's chat shows; a
-  // release past 0.10 may change either
-  { kind: "prime-agent", link: "its daemon's protocol", npm: "github:PrimeIntellect-ai/prime-agent", supports: (version) => version.startsWith("0.10.") },
 ];
 
 /** A CLI's latest release, or why it could not be read. */
@@ -81,16 +77,13 @@ export function driftTable(rows: readonly Drift[]): string {
 }
 
 export async function latestOf(npm: string): Promise<Latest> {
-  const github = npm.startsWith("github:") ? npm.slice("github:".length) : null;
-  const source = github === null ? "npm" : "GitHub";
   try {
-    const response = await fetch(github === null ? `https://registry.npmjs.org/${npm}/latest` : `https://api.github.com/repos/${github}/releases/latest`, { signal: AbortSignal.timeout(15_000) });
-    if (!response.ok) return { error: `${source} answered ${response.status}` };
-    const answer = await response.json() as { version?: unknown; tag_name?: unknown };
-    const version = github === null ? answer.version : answer.tag_name;
+    const response = await fetch(`https://registry.npmjs.org/${npm}/latest`, { signal: AbortSignal.timeout(15_000) });
+    if (!response.ok) return { error: `npm answered ${response.status}` };
+    const { version } = await response.json() as { version?: unknown };
     // as the server reads an agent's --version: its first dotted number, a pre-release suffix left out
     const numeric = typeof version === "string" ? parseVersion(version) : null;
-    return numeric === null ? { error: `${source} named no version (${JSON.stringify(version)})` } : { version: numeric };
+    return numeric === null ? { error: `npm named no version (${JSON.stringify(version)})` } : { version: numeric };
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
   }

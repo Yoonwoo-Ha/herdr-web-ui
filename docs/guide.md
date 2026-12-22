@@ -213,12 +213,10 @@ The chat view reads the agent's own session files wherever it knows where they a
 | **Hermes** | Native SQLite session store | — use Terminal |
 | **Muse Code** | **Linux untested with real Muse.** Native session log on macOS and Linux; Windows uses Terminal | — use Terminal |
 | **Antigravity (agy)** | **Experimental; macOS untested.** Native ledger; Windows uses terminal text | — use Terminal |
-| **Letta Code** | **Experimental; Linux and macOS.** Read-only native transcript, once herdr's Letta integration is installed (`herdr integration install letta`). See [Letta Code](#letta-code) below | ✓ the `/model` list and the reasoning level it then shows |
 | **DeepSeek Harness** (`dsh-tui`) | **Linux.** Native session log. Install it from **Settings → Agents** or the setup guide (`npm install -g @deepseek-ai/dsh @deepseek-harness-tui/dsh-tui`; its first start needs pnpm), and start it from **New workspace**, **New tab with agent…** or **New worktree**. macOS uses Terminal; Windows is not offered | — use Terminal |
 | **GitHub Copilot CLI** | Linux native transcript: run `herdr integration install copilot` before starting the pane, and resume the session in the CLI (`/resume`) if Chat cannot verify it. macOS and Windows use Terminal | ✓ named options of single-choice questions; use Terminal for **Other** and approvals |
 | **Kimi Code** | **Experimental; tested on Linux and Windows, expected on macOS.** Native wire log of the pane's own Kimi process | — use Terminal |
-| **Prime Agent** | **Linux.** Native session file, once Prime Agent reports the pane to herdr (a pane that only ran `prime-agent attach` stays in Terminal). While its agents view is open, or on macOS and Windows, Chat uses Terminal | — Prime Agent asks nothing; use Terminal for its menus |
-| **Anything else** | The terminal's text | — use Terminal |
+| **Anything else**, Letta Code and Prime Agent included | The terminal's text | — use Terminal |
 
 While Claude Code writes a reply, Chat can preview the lines visible in its terminal.
 Line breaks and formatting may change when Claude saves the original Markdown.
@@ -278,25 +276,6 @@ by the message box lists background tasks (subagents, background commands, monit
 with a count while some run, led by the pane's plan (Claude Code's `TaskCreate` / `TaskUpdate`, or
 Codex's `update_plan`) and its done count (`2/5`). A turn that ends while such work still runs reads
 **Background**, not Done, and the finish is alerted once, when that work's turn ends.
-
-### Letta Code
-
-Letta Code's chat reads the transcript the pane's own `letta` process keeps, once herdr's Letta
-integration is installed (`herdr integration install letta`, experimental; start `letta` once
-before installing it, since it needs `~/.letta`). It shows a conversation only while herdr, Letta's
-own record in the project folder and the running `letta` agree on it. After `/new` or `/resume`, a
-start on another conversation, a move to another folder, or a second `letta` in the same folder,
-Chat uses the terminal's text until `letta` starts again on that conversation; in the home folder
-it always does.
-
-Letta writes a turn only when it ends, so a turn appears once it is done, and a cancelled one
-never does. While it runs, Chat shows **Working…** and the Terminal shows the turn as it happens.
-With Letta's local backend, the composer shows the model and reasoning effort the conversation
-runs with. Choose **Letta Code** in **New workspace**, **New tab with agent…** or **New worktree**
-where `letta` is installed, or run `letta` in a herdr pane's **Terminal**.
-
-In rare cases after a folder move by Letta's own tools, Chat can show the conversation the pane
-left ([#2314](https://github.com/ovis-sh/ovis/issues/2314)): check the Terminal when Chat looks behind.
 
 ## Features
 

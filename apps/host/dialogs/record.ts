@@ -190,8 +190,8 @@ export class OpenRequests {
 }
 
 /**
- * The shell call a session file of pi's shape (`{"type":"message","message":{…}}` lines, as gjc and Letta's local
- * backend write them) holds open: an assistant's `toolCall` to a tool named in `tools` with no `toolResult` for its
+ * The shell call a session file of pi's shape (`{"type":"message","message":{…}}` lines, as gjc writes
+ * them) holds open: an assistant's `toolCall` to a tool named in `tools` with no `toolResult` for its
  * id after it, and no other call open beside it. Calls are issued before they are approved, so this is a pending
  * approval only while the screen shows the dialog for it (withRecord).
  */
