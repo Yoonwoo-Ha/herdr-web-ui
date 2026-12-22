@@ -88,6 +88,21 @@ export function encodeKey(name: string, modes: KeyboardModes): string | null {
   return legacyText(key);
 }
 
+/**
+ * `encodeKey`'s bytes for a chord Ovis presses by itself, where hc 0.1.23 writes the same ones (measured for every key
+ * Pi can be given, in each mode of `modes`): in kitty's mode a chord of a text or control key as `CSI code ; m u`, in
+ * legacy mode Alt or Ctrl alone with either. On Windows too: ConPTY hands on both, though it asks for key records. null
+ * leaves the key to hc: terminals write the rest unlike each other (cursor and function keys, Shift on a letter), or its
+ * legacy code is Enter's, Tab's or Esc's own (Ctrl+Enter, Ctrl+I).
+ */
+export function encodeChord(name: string, modes: KeyboardModes): string | null {
+  const bytes = encodeKey(name, modes), key = parseKey(name);
+  if (bytes === null || key === null) return null;
+  if ((modes.kittyFlags & KITTY_DISAMBIGUATE) !== 0) return bytes.startsWith("\x1b[") && bytes.endsWith("u") && !bytes.includes(":") ? bytes : null;
+  const typed = ONE_CHARACTER.test(key.name) || Object.hasOwn(CONTROL, key.name);
+  return typed && (key.mods === ALT || key.mods === CTRL) && !["\r", "\t", "\x1b"].includes(bytes) ? bytes : null;
+}
+
 const letter = (char: string): boolean => /^[a-z]$/.test(char);
 
 /** A text or control key with kitty's disambiguate flag: Esc and every Ctrl or Alt chord as `CSI code ; m u`. */

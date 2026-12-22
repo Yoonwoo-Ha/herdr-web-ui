@@ -19,12 +19,13 @@ import type { Client } from "./connections.ts";
 import type { AgentStatus, HerdrPane } from "../../../packages/protocol/protocol.ts";
 import { withCheck } from "../herdr/channel.ts";
 import { HerdrError, paneRead, type ProcessInfo } from "../herdr/client.ts";
+import { capabilities } from "../runtime/capabilities.ts";
 import { admitted, inputController, inputLedger } from "../terminal/input-ledger.ts";
 import { bindCommandProcess, noteSubmitted, piRunsCommand, piListsTemplate, prepareCommandSend } from "../panes/command-sends.ts";
 import { CODEX_OWN_SCREEN_MESSAGE } from "../dialogs/codex.ts";
 import { agentPickerWaits } from "../dialogs/registry.ts";
 import type { PendingInputs, PendingIdentity } from "../panes/pending-input.ts";
-import { copilotAfterPaste, nativeQueueInput } from "./native-queue.ts";
+import { copilotAfterPaste, nativeQueueInput, queueBoxEmpty, queueBoxHolds } from "./native-queue.ts";
 import { piFollowUpKey } from "../agents/pi/pi-keys.ts";
 import { isQueueAgent, NATIVE_QUEUE_KEYS } from "../../../packages/protocol/submit.ts";
 import { AGENT_INPUT_DRAFT_MESSAGE, NO_AGENT_MESSAGE, PASTED_NOT_SENT_MESSAGE } from "../../../packages/protocol/submit-outcome.ts";
@@ -86,6 +87,9 @@ export type PendingTextDispatch = {
   preparePiReceipt: (paneId: string, identity: PendingIdentity) => Promise<PiDeliveryAnchor | null | undefined>;
   recordPiTyped: (owner: Client, paneId: string, requestId: number, text: string, identity: PendingIdentity, anchor: PiDeliveryAnchor | null | undefined, reservation?: PiReceiptReservation<Client> | null, template?: boolean, receiptKey?: string) => void;
 };
+
+/** How long one send may look at the agent's box before its queue key, all looks together: the pane waits meanwhile. */
+const QUEUE_BOX_MS = 2_000;
 
 export function createPendingTextDispatch({ messageWriter, options, lastTyped, queueHeld, cardWaiting, SUBMIT_DEADLINE_MS, SUBMIT_DELAY_MS, TYPED_SETTLE_MS, pending, pendingContext, authorizePending, sameStart, stillInFront, noMaskedPrompt, confirmOmo, waitForOmp, typedSinceStart, forgetOmpStart, waitForClaudeDialog, codexTyped, prepareCodexReceipt, behindCodexTurn, piCapacity, reservePiReceipt, piReceiptText, preparePiReceipt, recordPiTyped }: PendingTextDispatch) {
   async function dispatchPendingText(owner: Client, paneId: string, text: string, lease: PendingLease, identity: PendingIdentity,
@@ -465,8 +469,12 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
       const steering = !automatic && working;
       committing(steering, false, enterMark);
       // Claude Code queues what Enter commits during a turn; Ctrl+Enter sends it now (#737). herdr
-      // encodes the key as the pane asked, and as a plain CR for a program that asked for nothing. On a native Windows
-      // pane Claude asks for nothing, and herdr's key name carries no key record: the record of the real key goes as text.
+      // encodes the key as the pane asked, and as a plain CR for a program that asked for nothing. On Herdr 1's native
+      // Windows pane (`lease.windows`, never herdr-core's) Claude asks for nothing, and herdr's key name carries no key
+      // record: the record of the real key goes as text.
+      // On herdr-core, Windows too, a key goes `direct`, as the bytes of the mode its program asked for: hc holds one by
+      // name until nobody has typed for 3 s, our paste included, and then presses it on whatever the box holds, long
+      // after the check below.
       const sentAt = Date.now();
       // the connection to herdr is awaited, and a task may fire meanwhile: the hold is read once more once connected,
       // right before the key's own write. A key refused there was not sent, and its paste is not confirmed. Not seen: a
@@ -474,19 +482,50 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
       // after the task fires), or that fires while herdr hands the key to the pane
       let refused = false;
       const steeringClaude = steering && beforeEnter.identity.agent === "claude" && !native;
-      const keys = native && working && input !== "enter" ? (agent === "pi" ? [piFollowUpKey(lease.windows === true, { agentDir: identity.piSession?.agentDir })] : [...NATIVE_QUEUE_KEYS[agent]]) : [steeringClaude ? "ctrl+enter" : "Enter"];
+      const direct = capabilities().attach === "hc";
+      const queueKey = native && working && input !== "enter";
+      const keys = queueKey ? (agent === "pi" ? [piFollowUpKey(lease.windows === true, { agentDir: identity.piSession?.agentDir })] : [...NATIVE_QUEUE_KEYS[agent]]) : [steeringClaude ? "ctrl+enter" : "Enter"];
+      // Another client can type into the box, or a card come up over it, until this key goes; on herdr-core its attach
+      // takes time as well. The last look before the key is for our paste alone in the box, of Pi, omp, OpenCode and
+      // Copilot. A box that was not read as empty before the paste (a style queueBoxes does not know) has no such look, and
+      // Codex, Gemini, Hermes, Agy and Grok have none: what is typed there goes with our message, as it always did.
+      // Nor is it seen in the moment between this look and the write, and while hc holds a key sent by name.
+      const readsBox = queueKey && queueBoxEmpty(agent, context.screen);
+      let boxMark: number | undefined;
+      let boxChanged = false;
+      let boxLeft = QUEUE_BOX_MS;
+      const boxHolds = async (): Promise<boolean> => {
+        const deadline = performance.now() + boxLeft;
+        while (performance.now() < deadline) {
+          boxMark = inputLedger.inputMark(paneId);
+          // a read that fails, or that its limit ends, says nothing of the box
+          const screen = await paneRead({ paneId, source: "detection", format: "text", timeoutMs: Math.ceil(deadline - performance.now()) }).then((read) => read.text, () => null);
+          boxLeft = deadline - performance.now();
+          if (boxLeft <= 0) break;
+          if (screen !== null && queueBoxHolds(agent, screen, closeMention(sent))) return true;
+          // the agent may not have drawn the paste yet
+          await Bun.sleep(Math.min(50, boxLeft));
+        }
+        boxChanged = true;
+        return false;
+      };
+      const pasteConfirm = confirm(beforeEnter.pane);
+      const enterConfirm = readsBox ? async () => (pasteConfirm === undefined || await pasteConfirm()) && await boxHolds() : pasteConfirm;
       const drawn = claude && claudePasteDrawn(claude, redraw, paneId, lease.cols, closeMention(sent), () => allowed() && inputLedger.inputMark(paneId) === typedBefore, claudePaste);
-      const enterTarget = drawn ? withFinalConfirm(writer, drawn.confirm, drawn.ask) : { writer, confirm: confirm(beforeEnter.pane) };
+      const enterTarget = drawn ? withFinalConfirm(writer, drawn.confirm, drawn.ask) : { writer, confirm: enterConfirm };
       await (steeringClaude && lease.windows === true
         ? inputController.sendText(enterTarget.writer, paneId, WINDOWS_CTRL_ENTER, { confirm: enterTarget.confirm, guard: () => allowed() && !(refused = resumed()) && claudePaste.stillVouches() })
-        : inputController.sendKeys(enterTarget.writer, paneId, keys, { confirm: enterTarget.confirm, guard: () => {
+        : inputController.sendKeys(enterTarget.writer, paneId, keys, { direct, confirm: enterTarget.confirm, guard: () => {
           if (!allowed() || (refused = resumed()) || !claudePaste.stillVouches()) return false;
           if (beforeAgyPaste !== undefined && inputLedger.inputMark(paneId) !== beforeAgyPaste + 1) return false;
           if (agyAnchor) checkAgyDeliveryStart(agyAnchor);
-          return true;
+          // typed through this server after that look
+          if (boxMark !== undefined && inputLedger.inputMark(paneId) !== boxMark) boxChanged = true;
+          return !boxChanged;
         } }))
         .catch((error: unknown) => {
           if (refused) refuseResumed();
+          if (boxChanged) enterRefused(new HerdrError("pending_wait", "The agent's input changed before its queue key; check it in the terminal"));
           if (refusedPi) enterRefused(refusedPi);
           if (omoChanged || identity.piConflict) enterRefused(targetChanged("omo-or-pi-conflict"));
           const targetRefusal = writerRefusal();

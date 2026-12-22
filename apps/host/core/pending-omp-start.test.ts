@@ -1,4 +1,5 @@
 import { serialLane } from "./pending.fake.ts";
+import { holdingCore } from "./holding-core.fake.ts";
 import { afterEach, expect, it, mock, spyOn } from "bun:test";
 import * as herdr from "../herdr/client.ts";
 import * as pi from "../agents/pi/pi.ts";
@@ -223,6 +224,34 @@ it.each([
   await d.delivery.pendingFrames.submit(d.owner as never, { type: "submit", id: 1, pane_id: "p", text: "first words", payload: "first words",
     delivery: "queue", queue_agent: "omp", agent_only: true });
   expect(d.typed()).toEqual([PASTE, key]);
+});
+
+it("queues inside omp on herdr-core right after the last check, not when hc lets go of a named key", async () => {
+  const d = omp({ reported: true });
+  d.pane["agent_status"] = "working";
+  const box = (text: string) => ({ text: `Running…\n π > model > 0% ▶────\n╰─ ${text}` }) as Awaited<ReturnType<typeof herdr.paneRead>>;
+  const read = spyOn(herdr, "paneRead").mockResolvedValue(box(""));
+  using core = holdingCore("omp", { pasted: () => { read.mockResolvedValue(box("first words")); } });
+  await d.delivery.pendingFrames.submit(d.owner as never, { type: "submit", id: 1, pane_id: "p", text: "first words", payload: "first words",
+    delivery: "queue", queue_agent: "omp", agent_only: true });
+  expect(d.result("submit-result", 1)).toMatchObject({ ok: true });
+  expect(core.input).toEqual(['"\\u001b[113;5u" on the paste']);
+});
+
+it.each([
+  ["another client typed into its box", "╰─ first words, no"],
+  // omp's approval cards take ctrl+q too
+  ["a card came up over its box", " Allow tool: bash\n Command: ls\n ❯ Approve\n   Deny"],
+])("sends omp no queue key once %s, while the key's attach opens on herdr-core", async (_, after) => {
+  const d = omp({ reported: true });
+  d.pane["agent_status"] = "working";
+  const box = (text: string) => ({ text: `Running…\n π > model > 0% ▶────\n${text}` }) as Awaited<ReturnType<typeof herdr.paneRead>>;
+  const read = spyOn(herdr, "paneRead").mockResolvedValue(box("╰─"));
+  using core = holdingCore("omp", { pasted: () => { read.mockResolvedValue(box("╰─ first words")); }, painted: () => { read.mockResolvedValue(box(after)); } });
+  await d.delivery.pendingFrames.submit(d.owner as never, { type: "submit", id: 1, pane_id: "p", text: "first words", payload: "first words",
+    delivery: "queue", queue_agent: "omp", agent_only: true });
+  expect(core.input).toEqual([]);
+  expect(d.result("submit-result", 1)).toMatchObject({ ok: false, code: "pasted_not_sent" });
 });
 
 it("queues a queue request whose omp is at work by its report, and types it at that turn's end", async () => {

@@ -687,6 +687,89 @@ describe("herdr-core adapter", () => {
     expect(order).toEqual(["terminal.keys", "terminal.attach", "terminal.keys"]);
   });
 
+  /** hc's first paint for a program that asked for kitty's keys or none, and the same two in Windows' ConPTY */
+  const KITTY = "\u001b[=5;1u\u001b[?9001l", NO_MODE = "\u001b[=0;1u\u001b[?9001l", CONPTY_KITTY = "\u001b[=5;1u\u001b[?9001h", CONPTY = "\u001b[=0;1u\u001b[?9001h";
+  /** `t1` with that first paint of an attach; null: none comes. */
+  const paintedPane = async (paint: string | null, painted?: (core: FakeCore) => void) => {
+    const steps: string[] = [];
+    const made = await setup([terminal("t1")], {
+      "terminal.attach": () => {
+        const core = made.cores.at(-1)!, channel = core.channel();
+        if (paint !== null) setTimeout(() => { steps.push("paint"); painted?.(core); core.data(channel, paint); }, 0);
+        return { channel, terminal: terminal("t1") };
+      },
+      "terminal.keys": ({ keys }) => { steps.push(`by name: ${(keys as string[]).join(" ")}`); return { turn: 0 }; },
+    });
+    // through the ledger, as Ovis types: the sender's check runs before the call, at the write gate and once attached
+    const press = (keys: string[], attached: (core: FakeCore) => boolean | Promise<boolean> = () => true) => {
+      let checks = 0;
+      return paneSendKeys("t1", keys, made.socket, undefined, async () => {
+        steps.push("check");
+        return ++checks < 3 || attached(made.cores[0]!);
+      }, undefined, inputLedger.handOff("t1", ovisWriter("pending")), true);
+    };
+    const typed = () => made.cores[0]!.typed.map((write) => write.text);
+    // hc's answer comes behind whatever it sent before
+    const arrived = () => made.hc.call("terminal.list", {});
+    return { steps, press, typed, arrived, cores: made.cores };
+  };
+
+  it.each([
+    ["kitty's mode", KITTY, ["alt+enter"], "\u001b[13;3u"],
+    ["no mode", NO_MODE, ["ctrl+q"], "\u0011"],
+    ["OpenCode's two keys, in one write", KITTY, ["ctrl+x", "Enter"], "\u001b[120;5u\r"],
+    // read there as Ctrl+Q and Ctrl+Enter; a key record loses the Ctrl of the second for a program that reads text
+    ["Windows, no mode asked", CONPTY, ["ctrl+q"], "\u0011"],
+    ["Windows, kitty's mode asked", CONPTY_KITTY, ["ctrl+enter"], "\u001b[13;5u"],
+  ])("types direct keys as the bytes the program reads, after hc's paint said its mode and right after the last check (%s)", async (_, paint, keys, bytes) => {
+    const { steps, press, typed } = await paintedPane(paint);
+    await press(keys);
+    expect(steps).toEqual(["check", "check", "paint", "check"]);
+    expect(typed()).toEqual([bytes]);
+  });
+
+  it.each([
+    ["Ctrl+Enter has no code without a keyboard mode", NO_MODE, ["ctrl+enter"]],
+    ["kitty's report of every key as an escape code", "\u001b[=15;1u\u001b[?9001l", ["ctrl+q"]],
+    ["modifyOtherKeys alone", "\u001b[=0;1u\u001b[>4;2m\u001b[?9001l", ["ctrl+q"]],
+    ["Ctrl+Enter on Windows, no mode asked", CONPTY, ["ctrl+enter"]],
+    ["no paint within a second", null, ["ctrl+q"]],
+  ])("leaves direct keys without sure bytes to hc, checked there (%s)", async (_, paint, keys) => {
+    const { steps, press, typed } = await paintedPane(paint);
+    await press(keys);
+    expect(steps.slice(-2)).toEqual(["check", `by name: ${keys.join(" ")}`]);
+    expect(typed()).toEqual([]);
+  });
+
+  it("leaves a direct key to hc only once hc let go of the attach that gave it no bytes", async () => {
+    const { steps, press, typed, arrived, cores } = await paintedPane(NO_MODE, (core) => { core.answerClose = false; });
+    const pressed = press(["ctrl+enter"]);
+    const deadline = Date.now() + 2_000;
+    while (!cores[0]?.closed.length) { if (Date.now() > deadline) throw new Error("the attach was not closed"); await Bun.sleep(1); }
+    await arrived();
+    expect(steps.at(-1)).toBe("paint");
+    cores[0]!.answerClose = true;
+    cores[0]!.closeChannel(1);
+    await pressed;
+    expect(steps.slice(-2)).toEqual(["check", "by name: ctrl+enter"]);
+    expect(typed()).toEqual([]);
+  });
+
+  it("types direct keys in the mode the program has once the last check is done", async () => {
+    const { press, typed, arrived } = await paintedPane(KITTY);
+    await press(["ctrl+q"], async (core) => { core.data(1, "\u001b[=0;1u"); await arrived(); return true; });
+    expect(typed()).toEqual(["\u0011"]);
+  });
+
+  it("presses no direct key, by bytes or by name, once the last check refuses it or its stream ended", async () => {
+    const refused = await paintedPane(KITTY);
+    expect(await failure(refused.press(["ctrl+q"], () => false))).toBe("cancelled");
+    expect([refused.steps, refused.typed()]).toEqual([["check", "check", "paint", "check"], []]);
+    const ended = await paintedPane(KITTY);
+    expect(await failure(ended.press(["ctrl+q"], async (core) => { core.closeChannel(1); await ended.arrived(); return true; }))).not.toBeNull();
+    expect([ended.steps, ended.typed()]).toEqual([["check", "check", "paint", "check"], []]);
+  });
+
   it("refuses what only the Herdr app does, and a pane hc does not have, in herdr's codes", async () => {
     const { socket } = await setup([terminal("t1")]);
     expect(await failure(herdrRpc("pane.split", { target_pane_id: "t1", direction: "right" }, socket))).toBe("unsupported");

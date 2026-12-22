@@ -640,6 +640,57 @@ for (const way of ["at once", "from the queue"] as const) {
   });
 }
 
+/**
+ * Send now of a long paste into Claude's turn, on a clock that stands still but for `late` ms after the paste and for what
+ * the runtime holds. Like hc 0.1.23, "herdr-core" keeps a key sent by name until nobody has typed into the terminal for 3 s,
+ * our paste included, unless it is asked for `direct` (herdr-core/core-wire.test.ts has the bytes). `other`: another client adds an `x` to the box this many ms after the paste.
+ */
+async function steerLong(runtime: "herdr" | "herdr-core", scrolled: boolean, { late = 0, other = Infinity } = {}) {
+  const { width, sent, rows } = longPaste(scrolled);
+  using _capabilities = spyOn(served, "capabilities").mockReturnValue(runtime === "herdr" ? served.HERDR : served.HERDR_CORE);
+  record("busy");
+  status = "working";
+  await foregroundChoice("w:p1");
+  screen = pasteBox(width, ["❯ "]);
+  calls.length = 0;
+  const start = Date.now(), input: string[] = [];
+  let now = 0;
+  using _clock = spyOn(Date, "now").mockImplementation(() => start + now);
+  const pass = (ms: number) => { now += ms; if (now >= other) screen = pasteBox(width, [...rows.slice(0, -1), `${rows.at(-1)}x`]); };
+  onCall = call => {
+    if (call.method !== "pane.send_text" && call.method !== "pane.send_keys") return;
+    const typing = String(call.params["text"] ?? call.params["keys"]);
+    if (typing.startsWith("\x1b[200~")) { screen = pasteBox(width, rows); input.push("paste"); pass(late); return; }
+    const direct = call.params["direct"] === true ? " direct" : "";
+    if (runtime === "herdr-core" && call.method === "pane.send_keys" && !direct) pass(3_000);
+    input.push(`${typing}${direct} on ${screen === pasteBox(width, rows) ? "the paste" : "a changed box"}`);
+  };
+  const pane = { pane_id: "w:p1", terminal_id: "w:p1", workspace_id: "w", tab_id: "w:t1", agent: "claude", agent_status: "working", cwd: root, focused: false, revision: 0 } as HerdrPane;
+  const results: ServerMessage[] = [];
+  const { owner, delivery, settled } = attachedQueue(() => pane, frame => { if (frame.type === "pending-result") results.push(frame); }, { paneId: "w:p1", submitText: async () => { throw new Error("not from the queue"); }, deadline: 20_000, facts: attachedFacts(width) });
+  await delivery.pendingFrames.submit(owner, { type: "submit", id: 1, pane_id: "w:p1", text: sent, payload: sent, delivery: "hold" });
+  const [held] = delivery.pending.list(owner, "w:p1");
+  await delivery.pendingFrames["pending-action"](owner, { type: "pending-action", id: 2, pane_id: "w:p1", pending_id: held!.id, action: "steer", resend_generation: 0 });
+  await settled();
+  onCall = () => {};
+  return { result: results.at(-1), input };
+}
+const STEERED = { result: { ok: true }, input: ["paste", "ctrl+enter direct on the paste"] };
+const HELD_BACK = { result: { ok: false, code: "submit_changed" }, input: ["paste"] };
+
+it.skipIf(!linux).each([["whole", false], ["scrolled", true]] as const)("sends a long message now into Claude's turn, its box %s: herdr presses Ctrl+Enter by name, herdr-core is asked for it at once", async (_, scrolled) => {
+  expect(await steerLong("herdr", scrolled)).toMatchObject({ result: { ok: true }, input: ["paste", "ctrl+enter on the paste"] });
+  // another client types a second after the paste: the key is long gone by then
+  expect(await steerLong("herdr-core", scrolled, { other: 1_000 })).toMatchObject(STEERED);
+});
+
+it.skipIf(!linux)("steers Claude on herdr-core under the rules of a plain Enter: a changed box is held, hidden rows are vouched for two seconds", async () => {
+  for (const scrolled of [false, true]) expect(await steerLong("herdr-core", scrolled, { late: 100, other: 100 })).toMatchObject(HELD_BACK);
+  expect(await steerLong("herdr-core", true, { late: 2_000 })).toMatchObject(STEERED);
+  expect(await steerLong("herdr-core", true, { late: 2_001 })).toMatchObject(HELD_BACK);
+  expect(await steerLong("herdr-core", false, { late: 2_001 })).toMatchObject(STEERED);
+});
+
 it.skipIf(!linux).each(["send", "take_back"] as const)("%s leaves a scrolled paste to Terminal, as its first rows are not on screen (#6966)", async action => {
   const { width, sent, rows } = longPaste(true);
   const again = await withheldPaste(sent, "❯ hello extra");

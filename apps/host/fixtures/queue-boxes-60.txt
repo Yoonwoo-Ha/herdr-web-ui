@@ -1,0 +1,270 @@
+## pi 1.4.0: short
+ Changelog: https://pi.dev/changelog
+────────────────────────────────────────────────────────────
+
+
+ begin
+
+
+ tick tick tick tick tick tick tick tick tick
+
+── ⠏ Working ───────────────────────────────────────────────
+hello queue
+────────────────────────────────────────────────────────────
+/var/tmp/ok4-box
+1.1%/128k (auto)                                      fake-1
+## pi 1.4.0: wrapped
+ tick tick tick tick tick tick tick tick tick
+
+ Follow-up: hello queue
+ ↳ Alt+Up to edit all queued messages
+
+── ⠹ Working ───────────────────────────────────────────────
+word0 word1 double  space 한글 단어 word4 word5 word6
+double  space word8 word9 한글 단어 word11 double  space
+word13 word14 word15 word16 한글 단어 word18 word19 word20
+word21 double  space word23 한글 단어 word25 word26
+double  space word28 word29
+────────────────────────────────────────────────────────────
+/var/tmp/ok4-box
+1.1%/128k (auto)                                      fake-1
+## pi 1.4.0: five lines
+
+ Follow-up: hello queue
+ Follow-up: word0 word1 double  space 한글 단어 word4 wo...
+ ↳ Alt+Up to edit all queued messages
+
+── ⠴ Working ───────────────────────────────────────────────
+first
+  indented
+
+- item one
+- item two
+────────────────────────────────────────────────────────────
+/var/tmp/ok4-box
+1.1%/128k (auto)                                      fake-1
+## pi 1.4.0: twenty lines
+ tick tick tick tick tick tick tick tick tick tick tick
+ tick tick tick tick tick tick tick tick tick tick tick
+ tick tick tick tick tick tick tick tick
+
+ Follow-up: hello queue
+ Follow-up: word0 word1 double  space 한글 단어 word4 wo...
+ Follow-up: first
+ ↳ Alt+Up to edit all queued messages
+
+── ⠇ Working ───────────────────────────────────────────────
+[paste #1 +20 lines]
+────────────────────────────────────────────────────────────
+/var/tmp/ok4-box
+1.1%/128k (auto)                                      fake-1
+## pi 1.4.0: one long line
+ tick tick tick tick tick tick tick tick tick tick tick
+ tick tick tick tick tick tick tick tick
+
+ Follow-up: hello queue
+ Follow-up: word0 word1 double  space 한글 단어 word4 wo...
+ Follow-up: first
+ Follow-up: row number 1
+ ↳ Alt+Up to edit all queued messages
+
+── ⠙ Working ───────────────────────────────────────────────
+[paste #1 1237 chars]
+────────────────────────────────────────────────────────────
+/var/tmp/ok4-box
+1.1%/128k (auto)                                      fake-1
+## pi 1.4.0: nine wide lines
+ Follow-up: word0 word1 double  space 한글 단어 word4 wo...
+ ↳ Alt+Up to edit all queued messages
+
+── ⠸ Working ─────────── ↑ 11 more ─────────────────────────
+double  space word8
+6: word0 word1 double  space 한글 단어 word4 word5 word6
+double  space word8
+7: word0 word1 double  space 한글 단어 word4 word5 word6
+double  space word8
+8: word0 word1 double  space 한글 단어 word4 word5 word6
+double  space word8
+────────────────────────────────────────────────────────────
+/var/tmp/ok4-box
+1.1%/128k (auto)                                      fake-1
+## omp 18.14.0: short
+────────────────────────────────────────────────────────────
+ Update Available
+ New version 19.8.9 is available. Run: omp update
+────────────────────────────────────────────────────────────
+
+
+ begin
+
+
+ tick tick tick tick tick tick tick tick tick
+
+  ⎋ Working…
+ ⠸ 3s > ⬢ fake-1 > 🗑 ok4-box ▶──6%───────────────╎─┃───128K─
+╰─ hello queue
+## omp 18.14.0: wrapped
+ tick tick tick tick tick tick tick tick tick tick tick
+ tick tick tick tick tick tick tick tick tick
+
+ After yield · 1
+   1. hello queue
+   └ Alt+↑ to edit
+
+  ⎋ Working…
+ ⠴ 8s > ⬢ fake-1 > 🗑 ok4-box ▶──6%───────────────╎─┃───128K─
+╰─ word0 word1 double  space 한글 단어 word4 word5 word6
+   double  space word8 word9 한글 단어 word11 double  space
+   word13 word14 word15 word16 한글 단어 word18 word19
+   word20 word21 double  space word23 한글 단어 word25
+   word26 double  space word28 word29
+## omp 18.14.0: five lines
+ tick tick tick tick tick tick tick tick
+
+ After yield · 2
+   1. hello queue
+   2. word0 word1 double  space 한글 단어 word4 word5 word…
+   └ Alt+↑ to edit
+
+  ⎋ Working…
+ ⠇ 12s > ⬢ fake-1 > 🗑 ok4-box ▶─6%───────────────╎─┃───128K─
+╰─ first
+     indented
+
+   - item one
+   - item two
+## omp 18.14.0: twenty lines
+   1. hello queue
+   2. word0 word1 double  space 한글 단어 word4 word5 word…
+   3. first ↵   indented ↵  ↵ - item one ↵ - item two
+   └ Alt+↑ to edit
+
+  ⎋ Working…
+╭── 📄 #1 ───╮
+│row number 1│
+│row number 2│
+│row number 3│
+│row number 4│
+╰ +20 lines ─╯
+ ⠙ 16s > ⬢ fake-1 > 🗑 ok4-box ▶─6%───────────────╎─┃───128K─
+╰─ 📄 #1
+## omp 18.14.0: one long line
+   2. word0 word1 double  space 한글 단어 word4 word5 word…
+   3. first ↵   indented ↵  ↵ - item one ↵ - item two
+   4. row number 1 ↵ row number 2 ↵ row number 3 ↵ row num…
+   └ Alt+↑ to edit
+
+ ⠋ Retrying (1/10) in 466ms… (⎋ to cancel)
+╭── 📄 #1 ───╮
+│word0 word1…│
+│            │
+│            │
+│            │
+╰ 1237 chars ╯
+ ⠼ 20s > ⬢ fake-1 > 🗑 ok4-box ▶─6%───────────────╎─┃───128K─
+╰─ 📄 #1
+## omp 18.14.0: nine wide lines
+
+  ⎋ Working…
+ ⠧ 25s > ⬢ fake-1 > 🗑 ok4-box ▶─6%───────────────╎─┃───128K─
+╰─ double  space word8
+   4: word0 word1 double  space 한글 단어 word4 word5 word6
+   double  space word8
+   5: word0 word1 double  space 한글 단어 word4 word5 word6
+   double  space word8
+   6: word0 word1 double  space 한글 단어 word4 word5 word6
+   double  space word8
+   7: word0 word1 double  space 한글 단어 word4 word5 word6
+   double  space word8
+   8: word0 word1 double  space 한글 단어 word4 word5 word6
+   double  space word8
+## opencode 2.2.2: short
+
+
+
+
+
+
+
+
+  ┃
+  ┃  hello queue
+  ┃
+  ┃  Build · Claude Haiku 4.5 (latest) Anthropic
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+   ⬝⬝⬝⬝⬝⬝⬝⬝esc ...rrupt  shift+tab agents  ctrl+p commands
+## opencode 2.2.2: wrapped
+
+
+
+
+  ┃
+  ┃  1 queued · hello queue
+  ┃
+
+  ┃
+  ┃  [Pasted ~1 lines]
+  ┃
+  ┃  Build · Claude Haiku 4.5 (latest) Anthropic
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+   ⬝⬝⬝⬝⬝⬝⬝⬝esc ...rrupt  shift+tab agents  ctrl+p commands
+## opencode 2.2.2: five lines
+
+
+
+
+  ┃
+  ┃  2 queued · hello queue
+  ┃
+
+  ┃
+  ┃  [Pasted ~5 lines]
+  ┃
+  ┃  Build · Claude Haiku 4.5 (latest) Anthropic
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+   ⬝⬝⬝⬝⬝⬝⬝⬝esc ...rrupt  shift+tab agents  ctrl+p commands
+## opencode 2.2.2: twenty lines
+     tick tick tick tick tick tick tick tick tick tick
+     tick
+
+
+  ┃
+  ┃  3 queued · hello queue
+  ┃
+
+  ┃
+  ┃  [Pasted ~20 lines]
+  ┃
+  ┃  Build · Claude Haiku 4.5 (latest) Anthropic
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+   ⬝⬝⬝⬝⬝⬝⬝⬝esc ...rrupt  shift+tab agents  ctrl+p commands
+## opencode 2.2.2: one long line
+     tick tick tick tick tick tick tick tick tick tick
+     tick tick tick tick tick tick tick tick tick tick
+     tick
+
+  ┃
+  ┃  4 queued · hello queue
+  ┃
+
+  ┃
+  ┃  [Pasted ~1 lines]
+  ┃
+  ┃  Build · Claude Haiku 4.5 (latest) Anthropic
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+   ⬝⬝⬝⬝⬝⬝⬝⬝esc ...rrupt  shift+tab agents  ctrl+p commands
+## opencode 2.2.2: nine wide lines
+     tick tick tick tick tick tick tick tick tick tick
+     tick tick tick tick tick tick tick tick tick tick
+     tick tick
+
+  ┃
+  ┃  5 queued · hello queue
+  ┃
+
+  ┃
+  ┃  [Pasted ~9 lines]
+  ┃
+  ┃  Build · Claude Haiku 4.5 (latest) Anthropic
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+   ⬝⬝⬝⬝⬝⬝⬝⬝esc ...rrupt  shift+tab agents  ctrl+p commands

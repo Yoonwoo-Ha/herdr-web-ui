@@ -61,6 +61,12 @@ describe("KeyModeTracker", () => {
     expect(fed("\x1b[=0;1u\x1b[0m\x1b[?9001h")).toBeNull();
     expect(fed("\x1b[=0;1u\x1b[0m\x1b[?9001h", "\x1b[?9001l")?.kittyFlags).toBe(0);
     expect(fed(paint(0), "\x1b[?9001h")).toBeNull();
+    // told apart: what the program asked for beside it, as hc paints Claude Code 2.1.354 on Windows
+    const tracker = new KeyModeTracker();
+    tracker.feed("\x1b[=5;1u\x1b[>4;2m");
+    expect(tracker.asked).toBeNull();
+    tracker.feed("\x1b[?9001h\x1b[<u\x1b[>5u");
+    expect([tracker.keyboard, tracker.asked]).toEqual([null, { applicationCursor: false, kittyFlags: 5, modifyOtherKeys: 2 }]);
   });
 
   it("reads a sequence that hc's frames split anywhere", () => {

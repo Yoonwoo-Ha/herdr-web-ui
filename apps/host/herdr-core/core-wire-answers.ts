@@ -7,6 +7,8 @@ import { linuxCodexStartup } from "./codex-startup.ts";
 import { descendantProcesses, windowsProcessTable } from "../platform/windows-processes.ts";
 import { jobProcessesBelow, linuxForegroundJob } from "../platform/foreground-job.ts";
 import { PAINT_END } from "./attach-session.ts";
+import { encodeChord, type KeyboardModes } from "./key-encoding.ts";
+import { KeyModeTracker } from "./key-modes.ts";
 import { type HcConnection, HcError, HcReplyError } from "../../../packages/hc/connection.ts";
 import { foreignLayout, OVIS_LAYOUT_DOC, type PaneDirection } from "../../../packages/hc/layout-doc.ts";
 import { AGENT_LABELS, isCmdProcess, isHermesInstalledLauncher, SHELL_AGENT_KINDS } from "../../../packages/hc/agent-identity.ts";
@@ -291,9 +293,13 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
    * terminal has (a viewer that typed sets the size, so it must set this one), answered once hc
    * took the close that follows them, so what the caller does next comes after the bytes. `hand` is admitted at the
    * pane's write gate first, in the pane's turn, and held until the bytes went (no lease is granted meanwhile), then told
-   * where the channel takes them, once the attach opened.
+   * where the channel takes them, once the attach opened. `bytes` that depend on the program's keyboard modes wait for
+   * hc's first paint, which says them, before the last checks. False: the modes gave none, nothing was typed, and the attach
+   * is over.
    */
-  const type = async (paneId: string, bytes: string, hand: HandOff, automatic: boolean, beforeWrite?: () => void): Promise<void> => {
+  const type = async (paneId: string, bytes: string | ((modes: KeyboardModes) => string | null), hand: HandOff, automatic: boolean, beforeWrite?: () => void): Promise<boolean> => {
+    const modes = new KeyModeTracker(), decoder = new TextDecoder(), painted = Promise.withResolvers<void>();
+    const encoded = () => typeof bytes === "string" ? bytes : modes.asked && bytes(modes.asked);
     const admission = await hand.admit();
     let lost = false;
     let handed = false;
@@ -301,23 +307,43 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
     let lineLost = false;
     // the stream is over (hc's CLOSE, which can come with its answer to the attach, or the line went): no byte goes
     let ended = false;
+    const stillOpen = () => { if (ended) throw new HcError("closed", `hc ended the attach of ${paneId} before it took any typing`); };
     try {
       const record = await terminal(paneId);
       const { result, channel } = await hc.open("terminal.attach", { terminal: paneId, cols: record.cols, rows: record.rows }, {
-        onData: () => {},
-        onClose: (reason) => { ended = true; if (reason?.["reason"] === "connection_lost") lineLost = true; },
+        onData: (payload) => {
+          if (typeof bytes === "string") return;
+          modes.feed(decoder.decode(payload, { stream: true }));
+          if (modes.painted) painted.resolve();
+        },
+        onClose: (reason) => { ended = true; if (reason?.["reason"] === "connection_lost") lineLost = true; painted.resolve(); },
       }, undefined, beforeWrite);
-      if (ended) throw new HcError("closed", `hc ended the attach of ${paneId} before it took any typing`);
+      stillOpen();
+      // no bytes for the program's modes: nothing was or will be typed here, and the caller goes another way
+      const withoutBytes = async (): Promise<false> => {
+        // only once hc let go of this viewer, or, silent on the CLOSE for the connection's timeout, lost the line with it
+        await channel.close();
+        return false;
+      };
       try {
+        if (typeof bytes !== "string") {
+          const timer = setTimeout(painted.resolve, PAINT_MS);
+          await painted.promise;
+          clearTimeout(timer);
+          stillOpen();
+          if (encoded() === null) return await withoutBytes();
+        }
         if (hand.confirmWrite) {
           await hand.confirmWrite();
-          if (ended) throw new HcError("closed", `hc ended the attach of ${paneId} before it took any typing`);
+          stillOpen();
         }
+        const text = encoded();
+        if (text === null) return await withoutBytes();
         beforeWrite?.();
         // resized since it was looked up: type at the size it has now
         const now = result.terminal;
         if (now && (now.cols !== record.cols || now.rows !== record.rows)) channel.resize(now.cols, now.rows);
-        handOverAs(admission, () => automatic ? channel.writeAutomatic(bytes) : channel.write(bytes));
+        handOverAs(admission, () => automatic ? channel.writeAutomatic(text) : channel.write(text));
         handed = true;
       } finally {
         // With no handoff, a silent CLOSE must not replace a known refusal with a timeout.
@@ -325,6 +351,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
         else void channel.close().catch(() => {});
       }
       if (lineLost) throw new HcError("closed", `the line to hc ended before it took the typing into ${paneId}`);
+      return true;
     } catch (error) {
       // the bytes went and the line was lost before hc took the close behind them: they may still be typed
       lost = handed && lostAtHc(error);
@@ -806,6 +833,15 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       const paneId = paneIdOf(params);
       const keys = Array.isArray(params["keys"]) ? params["keys"].filter((key): key is string => typeof key === "string") : [];
       await inTurn(paneId, async () => {
+        // `direct`: the keys go now, on what the caller has just checked. hc would hold a named one until nobody has typed
+        // for ~3 s, a paste right before it included, and then press it on whatever is there. Without sure bytes: by name
+        if (params["direct"] === true && keys.some((key) => keyBytes(key) === null)) {
+          const bytes = (modes: KeyboardModes) => {
+            const each = keys.map((key) => keyBytes(key) ?? encodeChord(key, modes));
+            return each.includes(null) ? null : each.join("");
+          };
+          if (await type(paneId, bytes, hand, params["automatic"] === true, beforeWrite)) return;
+        }
         // in order: a run of printable characters typed at once, a run of named keys and chords
         // through hc, which encodes them for the program's current keyboard modes
         let typed = "";

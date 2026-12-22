@@ -1,6 +1,6 @@
 import { isAgentAtRest } from "../../../packages/protocol/agent-status.ts";
 import { inputRowState, screenFromAnsi } from "../../../packages/protocol/input-row.ts";
-import { openCodeEditor } from "../../../packages/protocol/opencode-input.ts";
+import { openCodeBounds, openCodeEditor } from "../../../packages/protocol/opencode-input.ts";
 import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 import { checkQueueEditor, type QueueAgent } from "../../../packages/protocol/submit.ts";
 import { openCodeFlagVersion, openCodeInstalledVersion } from "../agents/opencode/opencode-service.ts";
@@ -105,4 +105,97 @@ export function nativeQueueInput(agent: QueueAgent, context: PendingContextRead,
       return v2 && opencodeSessionOnScreen(pane) !== null && /\besc interrupt\b/u.test(last) ? "ready" : "unknown";
     }
   }
+}
+
+/** An agent's own input box on a live screen: its text rows, and whether the box can hold more than these last rows. */
+type DrawnBox = { rows: string[]; cut: boolean };
+
+/** Pi's box: a rule, or its working row, over the text (with the rows out of sight counted in it), and a rule under it. */
+const PI_BOX_TOP = /^(?:── [\u2800-\u28ff] .+ ─+|─{10,}|─+ ↑ \d+ more ─+)$/u;
+const PI_BOX_CUT = / ↑ \d+ more ─+$/u;
+const OMP_BOX_TOP = /^ ?(?:π|[\u2800-\u28ff] \S+) > .+▶/u;
+const OMP_EMPTY_HINT = /^\s*⇧⇥ to change thinking effort$/u;
+/** omp, OpenCode and Copilot show the end of a tall box with no sign of the rows above it; a lower box shows all its text. */
+const TALL_BOX_ROWS = 4;
+
+/**
+ * The box of each agent that queues with a key of its own, in the style it draws by default (recorded: Pi 1.4.0, omp
+ * 18.14.0, OpenCode 2.2.2; Copilot 1.0.127). None: another style, or something drawn over the box or under it. Several:
+ * a row of the text can look like the box's own edge, so every such row counts as one.
+ */
+const QUEUE_BOXES: Readonly<Record<string, (rows: string[]) => DrawnBox[]>> = {
+  pi: (rows) => {
+    const lower = findLastIndex(rows, line => rule.test(line));
+    if (rows.length - lower > 4) return [];
+    return rows.slice(0, Math.max(lower, 0)).flatMap((line, top) => PI_BOX_TOP.test(line) ? [{ rows: rows.slice(top + 1, lower), cut: PI_BOX_CUT.test(line) }] : []);
+  },
+  omp: (rows) => {
+    const prompt = findLastIndex(rows, line => /^╰─(?: |$)/u.test(line));
+    if (prompt < 1 || !OMP_BOX_TOP.test(rows[prompt - 1]!)) return [];
+    const text = [rows[prompt]!.slice(2), ...rows.slice(prompt + 1)];
+    return [{ rows: text.length === 1 && OMP_EMPTY_HINT.test(text[0]!) ? [] : text, cut: text.length >= TALL_BOX_ROWS }];
+  },
+  opencode: (rows) => {
+    const box = openCodeBounds(rows);
+    // under the box is one row, its status
+    if (!box || rows.length - box.end > 2) return [];
+    const text = rows.slice(box.start, box.end - 2).map(row => row.replace(/^\s*┃/u, ""));
+    return [{ rows: text, cut: text.filter(row => row !== "").length >= TALL_BOX_ROWS }];
+  },
+  copilot: (rows) => {
+    const lower = rows.length - 2;
+    if (!rule.test(rows[lower] ?? "")) return [];
+    return rows.slice(0, lower).flatMap((line, top) => rule.test(line) && rows[top + 1]!.trimStart().startsWith("❯")
+      ? [{ rows: [rows[top + 1]!.trimStart().slice(1), ...rows.slice(top + 2, lower)], cut: lower - top > TALL_BOX_ROWS }] : []);
+  },
+};
+
+const queueBoxes = (agent: string | null, screen: string): DrawnBox[] =>
+  (agent !== null && Object.hasOwn(QUEUE_BOXES, agent) ? QUEUE_BOXES[agent] : undefined)?.(screen.trimEnd().split(/\r?\n/u).map(line => line.trimEnd())) ?? [];
+
+const rowCount = (text: string): number => text.split("\n").length;
+const lineFeeds = (text: string): string => text.replace(/\r\n?/gu, "\n");
+/** What an agent keeps of a pasted text; `tab` is what a tab becomes. */
+const typedPart = (text: string, tab: string): string => lineFeeds(text).replace(/\t/gu, tab).replace(/[^\n\P{Cc}\x7f-\x9f]/gu, "");
+/**
+ * The sign each agent draws for a paste too long to show, were the paste `sent`. The number in the sign has to be the
+ * agent's own count of our text: another client's paste of another length is not ours. omp alone has a sign without a count,
+ * its icon and `#1` (18.14.0 draws that one; the other is in its text): a paste put in the place of ours is not seen there,
+ * nor is one of our own length in the others. Read from the code of Pi 1.4.0, omp 18.14.0, OpenCode 2.2.2 and Copilot
+ * 1.0.109, and checked against what they draw.
+ */
+const PASTE_SIGNS: Readonly<Record<string, (sent: string) => RegExp>> = {
+  pi: (sent) => {
+    const kept = typedPart(sent, "    "), lines = rowCount(kept);
+    return new RegExp(`^\\[paste #\\d+ ${lines > 10 ? `\\+${lines} lines` : `${kept.length} chars`}\\]$`, "u");
+  },
+  omp: (sent) => {
+    const kept = typedPart(sent.normalize("NFC"), "   "), lines = rowCount(kept);
+    return new RegExp(`^(?:(?:📄|[\\ue000-\\uf8ff]|[\\u{f0000}-\\u{ffffd}]) ?#\\d+|\\[Paste #\\d+, ${lines > 10 ? `\\+${lines} lines` : `${kept.length} chars`}\\])$`, "u");
+  },
+  opencode: (sent) => new RegExp(`^\\[Pasted ~${rowCount(lineFeeds(sent).trim())} lines\\]$`, "u"),
+  copilot: (sent) => {
+    const kept = typedPart(sent.replace(/[\u0085\u2028\u2029]/gu, "\n"), "    ").replace(/[\x7f-\x9f]/gu, "");
+    // over 20 KB it goes to a file, and the sign has its size
+    return new RegExp(`^\\[(?:Paste #\\d+ - ${rowCount(kept.replace(/\n$/u, ""))} lines|Saved pasted content to workspace \\(${(Buffer.byteLength(kept) / 1024).toFixed(1).replace(".", "\\.")} KB\\) id=\\d+)\\]$`, "u");
+  },
+};
+/** A sign's rows as one line, without what only changes how a character looks. */
+const signOf = (rows: string[]): string => rows.join(" ").replace(/[\ufe0e\ufe0f]/gu, "").replace(/\s+/gu, " ").trim();
+/** Compared without blanks: where an agent breaks its rows and what it draws for a tab are its own. */
+const inkOf = (text: string): string => text.normalize("NFC").replace(/[\s\p{Cc}\p{Cf}\ufe0e\ufe0f]/gu, "");
+
+export const queueBoxEmpty = (agent: string | null, screen: string): boolean =>
+  queueBoxes(agent, screen).some(({ rows }) => inkOf(rows.join("")) === "");
+
+/**
+ * Whether the box holds `sent`, our paste, and nothing else. Of a box taller than its room only the last rows show: a
+ * change above them is not seen, one at its end is.
+ */
+export function queueBoxHolds(agent: string | null, screen: string, sent: string): boolean {
+  const ours = inkOf(sent);
+  return queueBoxes(agent, screen).some(({ rows, cut }) => {
+    const shown = inkOf(rows.join(""));
+    return shown === ours || PASTE_SIGNS[agent!]!(sent).test(signOf(rows)) || (cut && shown !== "" && ours.endsWith(shown));
+  });
 }

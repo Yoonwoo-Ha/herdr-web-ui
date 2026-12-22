@@ -11,8 +11,7 @@ export const PASTE_VOUCHED_MS = 2_000;
  * `handOffs` counts what this host handed to the pane (InputLedger.inputMark): every write of Ovis, whoever asked for it,
  * and not a terminal's own replies. Keys typed in another client of the pane (herdr's own window, `hc attach`, a second
  * Ovis) are not in it: neither runtime tells of them, and a row changed out of sight leaves the same screen. Only the time
- * limit covers those, and not for the Ctrl+Enter that steers a working Claude on herdr-core: hc takes that key at once, but
- * presses it only after nobody has typed for 3 s, our own paste included.
+ * limit covers those.
  */
 export class PasteWatch {
   private readonly handOffs: () => number;

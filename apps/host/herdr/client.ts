@@ -604,9 +604,12 @@ export async function agentPrompt(target: string, text: string, socketPath?: str
   await herdrRpc("agent.prompt", { target, text }, socketPath, PROMPT_TIMEOUT_MS, guard, confirm, handOff);
 }
 
-/** Presses `keys` in the pane; `automatic` as paneSendText's. */
-export async function paneSendKeys(paneId: string, keys: string[], socketPath?: string, guard?: () => boolean, confirm?: () => Promise<boolean>, automatic?: boolean, handOff?: HandOff): Promise<void> {
-  await herdrRpc("pane.send_keys", automatic ? { pane_id: paneId, keys, automatic } : { pane_id: paneId, keys }, socketPath, undefined, guard, confirm, handOff);
+/**
+ * Presses `keys` in the pane; `automatic` as paneSendText's. `direct`, for herdr-core alone: right after `confirm` and
+ * `guard`, as the bytes the program reads, where hc holds a key by name until nobody has typed for ~3 s.
+ */
+export async function paneSendKeys(paneId: string, keys: string[], socketPath?: string, guard?: () => boolean, confirm?: () => Promise<boolean>, automatic?: boolean, handOff?: HandOff, direct?: boolean): Promise<void> {
+  await herdrRpc("pane.send_keys", automatic || direct ? { pane_id: paneId, keys, ...(automatic && { automatic }), ...(direct && { direct }) } : { pane_id: paneId, keys }, socketPath, undefined, guard, confirm, handOff);
 }
 
 export async function paneClose(paneId: string, socketPath?: string, guard?: () => boolean): Promise<void> {

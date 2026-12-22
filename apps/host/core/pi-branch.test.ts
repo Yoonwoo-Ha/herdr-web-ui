@@ -15,7 +15,9 @@ import * as agy from "../panes/agy-selection.ts";
 import { readOmoSnapshot } from "../agents/gjc/gjc-status.ts";
 import { noteReportsAnswered } from "../herdr/report-clock.ts";
 import * as receipts from "../agents/pi/pi-delivery.ts";
+import { inputLedger, ovisWriter } from "../terminal/input-ledger.ts";
 import { piHandoff } from "./pi-handoff.fake.ts";
+import { holdingCore, PAINTS } from "./holding-core.fake.ts";
 import * as client from "../herdr/client.ts";
 import { createPiAskBridge } from "../integrations/pi-ask.ts";
 import { ConversationUnavailable, paneConversation, toolOutput } from "../panes/conversation.ts";
@@ -173,17 +175,94 @@ function writer(writes: string[], clientSnapshot: () => Promise<SessionSnapshot>
   return { delivery, owner, frames, serialize, clients, page, block: (gate: Promise<void>) => { tail = gate; } };
 }
 
+const piBox = (text: string) => ({ text: `── ⠙ Working ${"─".repeat(60)}\n${text}\n${"─".repeat(60)}\n/tmp\n1.0% / 128k` }) as Awaited<ReturnType<typeof client.paneRead>>;
+
 unix("queues inside Pi with Alt+Enter on a pinned working branch", async () => {
   const f = await fixture();
   const writes: string[] = [];
   const { delivery, owner } = writer(writes, f.snapshot);
-  const line = "─".repeat(60);
-  spyOn(client, "paneRead").mockResolvedValue({ text: `── ⠙ Working ${line}\n\n${line}\n/tmp\n1.0% / 128k` } as Awaited<ReturnType<typeof client.paneRead>>);
-  spyOn(client, "paneSendText").mockImplementation(async (_id, text) => { writes.push(text); });
+  const read = spyOn(client, "paneRead").mockResolvedValue(piBox(""));
+  spyOn(client, "paneSendText").mockImplementation(async (_id, text) => { writes.push(text); read.mockResolvedValue(piBox("later")); });
   spyOn(client, "paneSendKeys").mockImplementation(async (_id, keys) => { writes.push(...keys); });
   await delivery.pendingFrames.submit(owner, { type: "submit", id: 1, pane_id: "p", text: "later", payload: "later",
     delivery: "queue", queue_agent: "pi", agent_only: true });
   expect(writes).toEqual(["\u001b[200~later\u001b[201~", piFollowUpKey(false, { agentDir: f.root })]);
+});
+
+unix.each([
+  ["Pi's own key", null, PAINTS.kittyEvents, '"\\u001b[13;3u" on the paste'],
+  ["a key the user bound", "shift+enter", PAINTS.kittyEvents, '"\\u001b[13;2u" on the paste'],
+  ["Pi's own key, no keyboard mode asked", null, PAINTS.legacy, '"\\u001b\\r" on the paste'],
+  // no code of its own without a keyboard mode: a plain Enter would send the text into the turn
+  ["a key without sure bytes", "ctrl+enter", PAINTS.legacy, "ctrl+enter by name on a changed box"],
+] as const)("queues inside Pi on herdr-core right after the last check (%s)", async (_, bound, paint, reached) => {
+  const f = await fixture();
+  if (bound !== null) writeFileSync(join(f.root, "keybindings.json"), JSON.stringify({ "app.message.followUp": bound }));
+  const { delivery, owner, frames } = writer([], f.snapshot);
+  const read = spyOn(client, "paneRead").mockResolvedValue(piBox(""));
+  using core = holdingCore(f.path, { paint, pasted: () => { read.mockResolvedValue(piBox("later")); } });
+  await delivery.pendingFrames.submit(owner, { type: "submit", id: 1, pane_id: "p", text: "later", payload: "later",
+    delivery: "queue", queue_agent: "pi", agent_only: true });
+  expect(frames.find((frame) => frame.type === "submit-result")).toMatchObject({ ok: true });
+  expect(core.input).toEqual([reached]);
+});
+
+unix.each([
+  ["types into its box", "later, no"],
+  ["empties its box", ""],
+])("sends Pi no queue key once another client %s, while the key's attach opens on herdr-core", async (_, box) => {
+  const f = await fixture();
+  const { delivery, owner, frames } = writer([], f.snapshot);
+  const read = spyOn(client, "paneRead").mockResolvedValue(piBox(""));
+  using core = holdingCore(f.path, { pasted: () => { read.mockResolvedValue(piBox("later")); }, painted: () => { read.mockResolvedValue(piBox(box)); } });
+  await delivery.pendingFrames.submit(owner, { type: "submit", id: 1, pane_id: "p", text: "later", payload: "later",
+    delivery: "queue", queue_agent: "pi", agent_only: true });
+  expect(core.input).toEqual([]);
+  expect(frames.find((frame) => frame.type === "submit-result")).toMatchObject({ ok: false, code: "pasted_not_sent" });
+});
+
+unix.each([
+  ["our paste alone", "[paste #1 +20 lines]", true],
+  ["another long paste in its place", "[paste #2 +31 lines]", false],
+  ["another long paste behind it", "[paste #1 +20 lines] [paste #2 +31 lines]", false],
+])("reads Pi's sign for a long message before its queue key on herdr-core: %s", async (_, box, sent) => {
+  const f = await fixture();
+  const { delivery, owner, frames } = writer([], f.snapshot);
+  const text = Array.from({ length: 20 }, (_, row) => `row number ${row + 1}`).join("\n");
+  const read = spyOn(client, "paneRead").mockResolvedValue(piBox(""));
+  using core = holdingCore(f.path, { pasted: () => { read.mockResolvedValue(piBox("[paste #1 +20 lines]")); }, painted: () => { read.mockResolvedValue(piBox(box)); } });
+  await delivery.pendingFrames.submit(owner, { type: "submit", id: 1, pane_id: "p", text, payload: text,
+    delivery: "queue", queue_agent: "pi", agent_only: true });
+  expect(core.input).toHaveLength(sent ? 1 : 0);
+  expect(frames.find((frame) => frame.type === "submit-result")).toMatchObject(sent ? { ok: true } : { ok: false, code: "pasted_not_sent" });
+});
+
+unix("sends Pi no queue key once something was typed through this server after the last look at its box", async () => {
+  const f = await fixture();
+  const { delivery, owner, frames } = writer([], f.snapshot);
+  const read = spyOn(client, "paneRead").mockResolvedValue(piBox(""));
+  using core = holdingCore(f.path, { pasted: () => { read.mockResolvedValue(piBox("later")); },
+    painted: () => { read.mockImplementation(async () => { inputLedger.record("p", ovisWriter("http")); return piBox("later"); }); } });
+  await delivery.pendingFrames.submit(owner, { type: "submit", id: 1, pane_id: "p", text: "later", payload: "later",
+    delivery: "queue", queue_agent: "pi", agent_only: true });
+  expect(core.input).toEqual([]);
+  expect(frames.find((frame) => frame.type === "submit-result")).toMatchObject({ ok: false, code: "pasted_not_sent" });
+});
+
+unix("sends Pi no queue key on Herdr 1 once another client typed after our paste", async () => {
+  const f = await fixture();
+  const writes: string[] = [];
+  const { delivery, owner, frames } = writer(writes, f.snapshot);
+  const read = spyOn(client, "paneRead").mockResolvedValue(piBox(""));
+  spyOn(client, "paneSendText").mockImplementation(async (_id, text) => { writes.push(text); read.mockResolvedValue(piBox("later, no")); });
+  spyOn(client, "paneSendKeys").mockImplementation(async (_id, keys, _socket, _guard, confirm) => {
+    if (await confirm?.() === false) throw new client.HerdrError("cancelled", "the write was withdrawn");
+    writes.push(...keys);
+  });
+  await delivery.pendingFrames.submit(owner, { type: "submit", id: 1, pane_id: "p", text: "later", payload: "later",
+    delivery: "queue", queue_agent: "pi", agent_only: true });
+  expect(writes).toEqual(["\u001b[200~later\u001b[201~"]);
+  expect(frames.find((frame) => frame.type === "submit-result")).toMatchObject({ ok: false, code: "pasted_not_sent" });
 });
 
 const routes = ["immediate", "queue", "working", "steer"] as const;

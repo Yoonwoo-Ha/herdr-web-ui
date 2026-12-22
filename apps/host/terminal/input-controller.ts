@@ -6,7 +6,7 @@ import { coreConnection } from "../herdr-core/runtime.ts";
 import type { WindowsControl } from "./windows-control.ts";
 import type { InputLedger, Writer } from "./input-ledger.ts";
 
-interface SendOptions { guard?: (() => boolean) | undefined; confirm?: (() => Promise<boolean>) | undefined; automatic?: boolean | undefined }
+interface SendOptions { guard?: (() => boolean) | undefined; confirm?: (() => Promise<boolean>) | undefined; automatic?: boolean | undefined; direct?: boolean | undefined }
 
 function guardWrite(writer: Writer, guard?: SendOptions["guard"]): SendOptions["guard"] {
   const stillCurrent = writer.kind === "ovis" ? writer.targetGuard?.stillCurrent : undefined;
@@ -41,7 +41,7 @@ export class InputController {
   }
 
   sendKeys(writer: Writer, paneId: string, keys: string[], options: SendOptions = {}): Promise<void> {
-    return paneSendKeys(paneId, keys, undefined, guardWrite(writer, options.guard), confirmWrite(writer, options.confirm), options.automatic, this.ledger.handOff(paneId, writer));
+    return paneSendKeys(paneId, keys, undefined, guardWrite(writer, options.guard), confirmWrite(writer, options.confirm), options.automatic, this.ledger.handOff(paneId, writer), ...(options.direct ? [true] as const : []));
   }
 
   promptAgent(writer: Writer, paneId: string, text: string, guard?: () => boolean, confirm?: () => Promise<boolean>): Promise<void> {

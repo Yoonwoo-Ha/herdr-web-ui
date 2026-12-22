@@ -55,9 +55,14 @@ export class KeyModeTracker {
    * program reads Windows key records, or after a kitty pop past the entries this stream showed.
    */
   get keyboard(): KeyboardModes | null {
+    return this.win32Input ? null : this.asked;
+  }
+
+  /** `keyboard`, told in win32-input-mode too: what the program itself asked for, where ConPTY asks for key records */
+  get asked(): KeyboardModes | null {
     const stack = this.stack();
     const kittyFlags = stack.entries.at(-1) ?? (stack.unknownBelow ? null : 0);
-    if (!this.paintEnded || this.win32Input || kittyFlags === null) return null;
+    if (!this.paintEnded || kittyFlags === null) return null;
     return { applicationCursor: this.cursorKeys, kittyFlags, modifyOtherKeys: this.modifyOtherKeys };
   }
 

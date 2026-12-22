@@ -12,7 +12,8 @@ export interface HerdrMethods {
   "agent.get": { params: AgentTarget; result: { type?: "agent_info"; agent: AgentInfo } };
   /** `automatic`: herdr-core's alone (client.ts paneSendText); herdr ignores it. */
   "pane.send_text": { params: PaneSendTextParams & { automatic?: boolean }; result: { type?: "ok" } };
-  "pane.send_keys": { params: PaneSendKeysParams & { automatic?: boolean }; result: { type?: "ok" } };
+  /** `direct`: herdr-core's alone (client.ts paneSendKeys), never sent to herdr. */
+  "pane.send_keys": { params: PaneSendKeysParams & { automatic?: boolean; direct?: boolean }; result: { type?: "ok" } };
 }
 
 export type HerdrMethod = keyof HerdrMethods;

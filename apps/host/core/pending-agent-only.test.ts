@@ -1,4 +1,4 @@
-import { afterEach, expect, it, mock, spyOn } from "bun:test";
+import { afterEach, expect, it, mock, type Mock, spyOn } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
@@ -16,6 +16,7 @@ import { createPendingDelivery } from "./pending.ts";
 import { WithheldEnterError } from "./composer.ts";
 import { GROK_QUEUED_MESSAGE, GROK_SEND_UNCONFIRMED_MESSAGE, grokQueuedBehindMessage } from "../../../packages/protocol/submit-outcome.ts";
 import { grokScreen } from "./grok-screen.fake.ts";
+import { holdingCore } from "./holding-core.fake.ts";
 
 afterEach(() => mock.restore());
 
@@ -193,6 +194,69 @@ it.each(["working", "idle"] as const)("queues a Copilot follow-up when its compo
   expect(d.writes).toEqual([nativePaste, "ctrl+q"]);
 });
 
+it("queues inside Copilot on herdr-core right after the last check, not when hc lets go of a named key", async () => {
+  const d = delivery({ pid: 41001, name: "copilot" }, "working", undefined, "copilot");
+  d.screen(copilotPrompt(""));
+  using core = holdingCore("copilot", { pasted: () => d.screen(copilotPrompt("follow up")) });
+  await d.submit(1, "queue", "follow up", { queue_agent: "copilot" });
+  expect(d.result("submit-result", 1)).toMatchObject({ ok: true });
+  expect(core.input).toEqual(['"\\u001b[113;5u" on the paste']);
+});
+
+it("sends Copilot no queue key once another client typed into its box, while the key's attach opens on herdr-core", async () => {
+  const d = delivery({ pid: 41001, name: "copilot" }, "working", undefined, "copilot");
+  d.screen(copilotPrompt(""));
+  using core = holdingCore("copilot", { pasted: () => d.screen(copilotPrompt("follow up")), painted: () => d.screen(copilotPrompt("follow up, no")) });
+  await d.submit(1, "queue", "follow up", { queue_agent: "copilot" });
+  expect(core.input).toEqual([]);
+  expect(d.result("submit-result", 1)).toMatchObject({ ok: false, code: "pasted_not_sent" });
+});
+
+/** The reads that look at the box before a queue key are the ones with a limit; `look` answers them, and says how long it took. */
+function boxLooks(look: (limit: number, shown: Awaited<ReturnType<typeof herdr.paneRead>>) => { took: number; answer: Awaited<ReturnType<typeof herdr.paneRead>> | null }) {
+  const answers = (herdr.paneRead as unknown as Mock<typeof herdr.paneRead>).getMockImplementation()!;
+  const clock = performance.now.bind(performance);
+  const looks = { count: 0, ms: 0 };
+  spyOn(performance, "now").mockImplementation(() => clock() + looks.ms);
+  spyOn(herdr, "paneRead").mockImplementation(async (options) => {
+    const shown = await answers(options);
+    if (options.timeoutMs === undefined) return shown;
+    const { took, answer } = look(options.timeoutMs, shown);
+    looks.count++;
+    looks.ms += took;
+    if (answer === null) throw new herdr.HerdrError("timeout", "herdr pane.read timed out");
+    return answer;
+  });
+  return looks;
+}
+
+it("gives up on Copilot's box after two seconds when its reads stop answering, and lets go of the pane", async () => {
+  const d = delivery({ pid: 41001, name: "copilot" }, "working", undefined, "copilot");
+  d.screen(copilotPrompt(""));
+  let silent = false;
+  using core = holdingCore("copilot", { pasted: () => d.screen(copilotPrompt("follow up")), painted: () => { silent = true; } });
+  // a read nobody answers ends at its own limit, and never without one
+  const looks = boxLooks((limit, shown) => silent ? { took: limit, answer: null } : { took: 0, answer: shown });
+  await d.submit(1, "queue", "follow up", { queue_agent: "copilot" });
+  expect(looks.ms).toBeGreaterThan(1_000);
+  expect(looks.ms).toBeLessThanOrEqual(2_000);
+  expect(core.input).toEqual([]);
+  expect(d.result("submit-result", 1)).toMatchObject({ ok: false, code: "pasted_not_sent" });
+  await herdr.paneSendKeys("p", ["F2"]);
+  expect(core.input).toHaveLength(1);
+});
+
+it("has two seconds for all looks at Copilot's box before one queue key, not for each", async () => {
+  const d = delivery({ pid: 41001, name: "copilot" }, "working", undefined, "copilot");
+  d.screen(copilotPrompt(""));
+  using core = holdingCore("copilot", { pasted: () => d.screen(copilotPrompt("follow up")) });
+  const looks = boxLooks((_, shown) => ({ took: 900, answer: shown }));
+  await d.submit(1, "queue", "follow up", { queue_agent: "copilot" });
+  expect(looks.count).toBeGreaterThan(1);
+  expect(core.input).toEqual([]);
+  expect(d.result("submit-result", 1)).toMatchObject({ ok: false, code: "pasted_not_sent" });
+});
+
 it("waits for Copilot to draw the paste without typing it twice", async () => {
   const d = delivery({ pid: 41001, name: "copilot" }, "idle", undefined, "copilot");
   d.screen(copilotPrompt(""));
@@ -303,11 +367,29 @@ it.each(["current", "last seen", "missing", "changed", "no target"])("only queue
   if (scenario !== "current") expect(d.result("submit-result", 1)).toMatchObject({ ok: false, code: "pending_target_changed" });
 });
 
+const openCodeBox = (text: string) => readFileSync(join(import.meta.dir, "../fixtures/opencode-session-2.2.2.txt"), "utf8")
+  .replace("  ┃\n  ┃\n  ┃\n  ┃  Build", `  ┃\n  ┃  ${text}\n  ┃\n  ┃  Build`);
+
+it("queues inside OpenCode on herdr-core with both keys in one write, right after the last check", async () => {
+  const d = openCodeDelivery();
+  using core = holdingCore("opencode", { pasted: () => d.screen(openCodeBox("follow up")) });
+  await d.submit(1, "queue", "follow up", { queue_agent: "opencode", pending_target: d.target });
+  expect(d.result("submit-result", 1)).toMatchObject({ ok: true });
+  expect(core.input).toEqual(['"\\u001b[120;5u\\r" on the paste']);
+});
+
+it("sends OpenCode no queue key once another client typed into its box, while the key's attach opens on herdr-core", async () => {
+  const d = openCodeDelivery();
+  using core = holdingCore("opencode", { pasted: () => d.screen(openCodeBox("follow up")), painted: () => d.screen(openCodeBox("follow up, no")) });
+  await d.submit(1, "queue", "follow up", { queue_agent: "opencode", pending_target: d.target });
+  expect(core.input).toEqual([]);
+  expect(d.result("submit-result", 1)).toMatchObject({ ok: false });
+});
+
 it.each(["working", "idle"])("retains the entire queued OpenCode follow-up over a draft when the host sees %s", async status => {
   const d = openCodeDelivery();
-  const plain = readFileSync(join(import.meta.dir, "../fixtures/opencode-session-2.2.2.txt"), "utf8");
-  const draft = plain.replace("  ┃\n  ┃\n  ┃\n  ┃  Build", "  ┃\n  ┃  leftover draft\n  ┃\n  ┃  Build");
-  expect(draft).not.toBe(plain);
+  const draft = openCodeBox("leftover draft");
+  expect(draft).toContain("leftover draft");
   // A working frame still in the browser can request the native queue after
   // the host has seen the turn finish. In either case the draft stays intact.
   if (status === "idle") d.idle();
@@ -320,7 +402,7 @@ it.each(["working", "idle"])("retains the entire queued OpenCode follow-up over 
   await d.settled();
   expect(d.writes).toEqual([]);
   expect(queueOf(d.frames)).toMatchObject([{ text: "follow up", state: "held", error: { code: "input_draft" } }]);
-  d.screen(plain.replace("esc interrupt", ""));
+  d.screen(openCodeBox("").replace("esc interrupt", ""));
   d.setStatus("idle");
   await d.settled();
   expect(d.writes).toEqual([]);

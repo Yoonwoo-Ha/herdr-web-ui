@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HC_METHODS } from "../../../scripts/hc-types.ts";
 import { corePids, stopTestCores } from "../../../scripts/test-hc.ts";
-import { herdrRpc, paneMoveBeside, paneMoveToNewTab, paneRead, paneSendText, ping, sessionSnapshot, tabRename, workspaceClose, workspaceCreate, workspaceRename } from "../herdr/client.ts";
+import { herdrRpc, paneMoveBeside, paneMoveToNewTab, paneRead, paneSendKeys, paneSendText, ping, sessionSnapshot, tabRename, workspaceClose, workspaceCreate, workspaceRename } from "../herdr/client.ts";
 import { startCoreWire } from "./core-wire.ts";
 import { CoreAttachSession, PAINT_END } from "./attach-session.ts";
+import { encodeChord } from "./key-encoding.ts";
+import { KeyModeTracker } from "./key-modes.ts";
 import { HcConnection } from "../../../packages/hc/connection.ts";
 import { spawnHcConnect } from "./hc-connect.ts";
 import { listHcMachines } from "./machine-bridge.ts";
@@ -372,6 +374,46 @@ describe.skipIf(!bin)("hc client against a real hc", () => {
       // a typed key holds a send for up to a minute (hc's draft_wait) until Enter, Ctrl+C or Ctrl+U; an answer's never
       await hc.call("terminal.send", { terminal: record.address, text: "after-answer" }, WAIT_MS, AbortSignal.timeout(WAIT_MS));
       await hc.call("terminal.kill", { terminal: record.address });
+    } finally {
+      await adapter.stop();
+    }
+  }, TEST_MS);
+
+  it("types a direct chord at once after a paste, as the bytes hc itself writes for it in each keyboard mode", async () => {
+    const socket = join(dir, "herdr-chord.sock");
+    const adapter = startCoreWire(hc, socket);
+    const program = "process.stdin.setRawMode(true); process.stdin.on('data', (b) => process.stdout.write(`<${b.toString('hex')}>`)); process.stdout.write(process.argv.at(-1) + 'ready')";
+    const keys = ["alt+enter", "ctrl+q", "ctrl+x", "ctrl+enter", "shift+enter", "alt+q", "alt+up"];
+    try {
+      await Promise.all(["", "\u001b[>1u", "\u001b[>5u", "\u001b[>7u", "\u001b[>1u\u001b[>4;2m"].map(async (mode) => {
+        const { address } = await hc.call("terminal.run", { argv: [process.execPath, "-e", program, mode] });
+        const tracker = new KeyModeTracker();
+        let screen = "";
+        const watch = await hc.open("terminal.attach", { terminal: address, cols: 80, rows: 24, observe: true }, {
+          onData: (payload) => { const text = new TextDecoder("latin1").decode(payload); tracker.feed(text); screen += text; wake(); },
+          onClose: () => {},
+        });
+        const next = async (press: () => Promise<unknown>) => {
+          screen = "";
+          await press();
+          await until("the program's bytes", () => screen.includes(">"));
+          return Buffer.from(/<([0-9a-f]+)>/.exec(screen)![1]!, "hex").toString("latin1");
+        };
+        await until("the program", () => screen.includes("ready") && tracker.keyboard !== null);
+        for (const key of keys) {
+          const ours = encodeChord(key, tracker.keyboard!);
+          const hcs = await next(() => hc.call("terminal.keys", { terminal: address, keys: [key] }));
+          if (ours !== null) expect({ mode, key, bytes: ours }).toEqual({ mode, key, bytes: hcs });
+        }
+        const direct = encodeChord("alt+enter", tracker.keyboard!)!;
+        await next(() => paneSendText(address, "paste", socket));
+        const pressed = Date.now();
+        expect(await next(() => paneSendKeys(address, ["alt+enter"], socket, undefined, undefined, undefined, undefined, true))).toBe(direct);
+        // by name hc would hold it for 3 s
+        expect(Date.now() - pressed).toBeLessThan(2_000);
+        await watch.channel.close();
+        await hc.call("terminal.kill", { terminal: address });
+      }));
     } finally {
       await adapter.stop();
     }
