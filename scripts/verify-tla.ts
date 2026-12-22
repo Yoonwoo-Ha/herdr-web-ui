@@ -73,7 +73,8 @@ export type TlaTsModelName =
   | "card-waits"
   | "task-receipts"
   | "status-collector"
-  | "hc-connection";
+  | "hc-connection"
+  | "account-list";
 
 export interface TlaTsModel {
   readonly name: TlaTsModelName;
@@ -85,6 +86,12 @@ export interface TlaTsModel {
 
 /** Registered formal models, ordered heaviest-first so snake partitioning balances Node worker shards. */
 export const TLA_TS_MODELS: Readonly<Record<TlaTsModelName, TlaTsModel>> = {
+  "account-list": {
+    name: "account-list",
+    file: "formal/account-list.tla.ts",
+    target: "apps/web/src/lib/account/accountList.ts",
+    slow: true,
+  },
   "relay-resume-table": {
     name: "relay-resume-table",
     file: "formal/relay-resume-table.tla.ts",

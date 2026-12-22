@@ -804,7 +804,7 @@ describe("Connect a phone on a phone", () => {
   function Tailscale({ machines, onAddPc }: { machines: readonly Machine[]; onAddPc: (preset?: AddPcPreset) => void }) {
     return <TailscaleTab found={useFoundPcs(machines)} onAddPc={onAddPc} />;
   }
-  function Reachable({ machines, accountPcs, onAddPc }: { machines: readonly Machine[]; accountPcs: ReadonlySet<string>; onAddPc: (preset?: AddPcPreset) => void }) {
+  function Reachable({ machines, accountPcs, onAddPc }: { machines: readonly Machine[]; accountPcs: ReadonlySet<string> | null; onAddPc: (preset?: AddPcPreset) => void }) {
     return <ReachablePcList found={useFoundPcs(machines)} accountPcs={accountPcs} onAddPc={onAddPc} />;
   }
   function Ssh({ machines, onAddPc, onConnectMachine }: { machines: readonly Machine[]; onAddPc: (preset?: AddPcPreset) => void; onConnectMachine: (machine: Machine) => void }) {
@@ -866,6 +866,11 @@ describe("Connect a phone on a phone", () => {
     await page.render(null);
     await mount(<Tailscale machines={[ssh("macbook")]} onAddPc={() => undefined} />);
     expect(all<HTMLButtonElement>('[aria-label="Connect macbookpro"]')).toHaveLength(0);
+  });
+
+  it("offers no Add for a saved PC while the account's PCs are not known, and offers it for one no account could name", async () => {
+    await mount(<Reachable machines={[ssh("winvm.tail.ts.net", { server_id: "srv_winvm" })]} accountPcs={null} onAddPc={() => undefined} />);
+    expect(["winvm", "nuc12"].map((name) => one<HTMLButtonElement>(`[aria-label="Add ${name}"]`).disabled)).toEqual([true, false]);
   });
 
   it("lists in the relay tab the Tailscale PCs and ssh config hosts as one list, each with its way: Add opens Add PC for that host", async () => {

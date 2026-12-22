@@ -168,7 +168,9 @@ function signedInAccount(options: { readonly fresh?: boolean; readonly signIn?: 
   spies.push(block);
   if (options.signIn !== null) keepShellAccount({ ...SHELL, freshSignIn: async (...args) => { signInsAgain.push(args); return options.signIn ? await options.signIn(args[0]) : { ...SIGNED_IN, sign_in_id: "fresh" }; } });
   else keepShellAccount(SHELL);
-  return { signInsAgain, block };
+  /** another account's sign-in is stored, with a key of its own */
+  const replaced = () => { me = { session: { ...SIGNED_IN, account: "other", sign_in_id: "o" }, key: { ...keyOf("o", 5, "k-me"), account: "other" } }; };
+  return { signInsAgain, block, replaced };
 }
 const signers = (block: ReturnType<typeof signedInAccount>["block"]) => block.mock.calls.map(([, account, row, key]) => [account, row.key, row.no, key.no]);
 const confirmButton = () => [...dialog()!.querySelectorAll("button")].at(-1)!;
@@ -202,6 +204,18 @@ it("removes it at once with a sign-in already made just now, as after the hosted
     await act(async () => { confirmButton().click(); });
     expect([signInsAgain.length, signers(block)]).toEqual([0, [["acct", "k-old", 2, 5]]]);
     expect(dialog()).toBeNull();
+  } finally { keepShellAccount(null); }
+});
+
+it("signs nothing for another account that took the place of the one whose list showed the device", async () => {
+  const { block, replaced } = signedInAccount({ fresh: true });
+  try {
+    await openWithAccount();
+    await press("Remove Ovis Desktop (Windows)");
+    replaced();
+    await act(async () => { confirmButton().click(); });
+    expect(signers(block)).toEqual([]);
+    expect(dialog()!.querySelector('[role="alert"]')!.textContent).toBe("Ovis Desktop (Windows) could not be removed. Try again.");
   } finally { keepShellAccount(null); }
 });
 

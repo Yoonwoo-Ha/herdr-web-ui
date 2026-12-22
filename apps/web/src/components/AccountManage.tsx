@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { accountLabel } from "../../../../packages/protocol/account-asker.ts";
 import type { PairedDevice } from "../../../../packages/protocol/protocol.ts";
 import { removeFromAccount } from "../lib/account/leave.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT, accountSilentSince } from "../lib/account/myPcs.ts";
-import { accountNow, AccountService } from "../../../../packages/account/service.ts";
+import { accountNow, AccountService, indexedAccountService } from "../../../../packages/account/service.ts";
+import { accountLists, useAccountList } from "../lib/account/accountLists.ts";
 import { sameSignIn, type DirectoryPc } from "../../../../packages/account/service-wire.ts";
 import { indexedAccountStore, type AccountSession } from "../../../../packages/account/store.ts";
 import { fetchDevices } from "../lib/api.ts";
@@ -170,12 +171,16 @@ function AccountDevices({ account, pcHere, settling, onLeave, onSignedOut }: { r
 
 function AccountPcs({ account, watching, settling }: { readonly account: string; readonly watching: boolean; readonly settling: boolean }) {
   const t = useT();
-  const service = useMemo(() => new AccountService({ store: indexedAccountStore }), []);
-  const [pcs, setPcs] = useState<readonly DirectoryPc[] | "failed" | null>(null);
-  const [asked, setAsked] = useState<{ readonly pc: DirectoryPc; readonly name: string } | null>(null);
+  const service = indexedAccountService;
+  const lists = accountLists(service);
+  const listed = useAccountList(lists.pcs, account);
   // PCL-1: the PCs a sign-in code listed that no one added, for an app's own sign-in (a device code's removes none):
   // their card may be closed on this device, and this row still removes one
-  const [unconfirmed, setUnconfirmed] = useState<readonly DirectoryPc[]>([]);
+  const waiting = useAccountList(lists.waiting, account);
+  // drawn once both were read; a PC just added may be in both until the second is read again
+  const pcs = listed === null || waiting === null ? null : listed.value ?? "failed";
+  const unconfirmed = Array.isArray(pcs) ? (waiting?.value ?? []).filter((pc) => !pcs.some(({ server_id }) => server_id === pc.server_id)) : [];
+  const [asked, setAsked] = useState<{ readonly pc: DirectoryPc; readonly name: string } | null>(null);
   // the PCs whose Remove was confirmed on such a row, kept from the press (a Sign in again finishes it later, after
   // reads that may no longer list the PC as waiting)
   const listingRemovals = useRef(new Set<string>());
@@ -186,30 +191,12 @@ function AccountPcs({ account, watching, settling }: { readonly account: string;
     if (inRelayShell()) await (await loadSavedPcs()).forgetSavedPc(serverId).catch(() => undefined);
     window.dispatchEvent(new Event(ACCOUNT_PCS_CHANGED_EVENT));
   });
-  // Reads overlap: only the newest one draws, so an older answer, or an older failure, never takes the place of a newer one
-  const reads = useRef(0);
-  const read = useCallback(async () => {
-    const mine = ++reads.current;
-    let shown: readonly DirectoryPc[];
-    let waiting: readonly DirectoryPc[];
-    try {
-      const [listed, asking] = await Promise.all([service.listPcs(), service.ownSignIn().then((own) => own ? service.listUnconfirmedPcs() : []).catch((error: unknown) => {
-        console.warn("Ovis: the account's unconfirmed PCs could not be read", error instanceof Error ? error.name : error);
-        return [];
-      })]);
-      shown = listed;
-      waiting = asking;
-    } catch { if (mine === reads.current) setPcs("failed"); return; }
-    if (mine !== reads.current) return;
-    setPcs(shown);
-    setUnconfirmed(waiting);
-  }, [service]);
   useEffect(() => {
-    void read();
-    const changed = () => { void read(); };
-    window.addEventListener(ACCOUNT_PCS_CHANGED_EVENT, changed);
-    return () => { window.removeEventListener(ACCOUNT_PCS_CHANGED_EVENT, changed); };
-  }, [read]);
+    const read = () => { void lists.pcs.read(); void lists.waiting.read(); };
+    read();
+    window.addEventListener(ACCOUNT_PCS_CHANGED_EVENT, read);
+    return () => { window.removeEventListener(ACCOUNT_PCS_CHANGED_EVENT, read); };
+  }, [lists]);
   const now = accountNow();
   // two PCs of one name are told apart by the start of their relay IDs (lib/pcNames.ts), in their rows and in Remove's confirm
   const tails = nameTails((Array.isArray(pcs) ? [...pcs, ...unconfirmed] : []).map((pc) => ({ key: pc.server_id, name: accountLabel(pc.label), serverId: pc.server_id })));

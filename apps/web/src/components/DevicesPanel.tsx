@@ -14,7 +14,8 @@ import { desktopAccount } from "../lib/account/desktop.ts";
 import { shellAccountActions } from "../lib/account/hostedSignIn.ts";
 import { availableFrom } from "../lib/account/methodSettling.ts";
 import type { RegisteredDevice } from "../../../../packages/account/registeredDevices.ts";
-import { accountRowOf, refreshConnectedPcs, removableInAccount, revocableHere, unlistedAccountKeys, useAccountDevices } from "../lib/account/removeDevice.ts";
+import { accountRowOf, refreshConnectedPcs, removableInAccount, revocableHere, unlistedAccountKeys } from "../lib/account/removeDevice.ts";
+import { useAccountDevices } from "../lib/account/accountLists.ts";
 import { AccountServiceError } from "../../../../packages/account/service-wire.ts";
 import { methodName } from "../lib/portalAuth.ts";
 import { DEVICES_CHANGED_EVENT, PAIRING_CODE_EVENT } from "../lib/useRelay.ts";
@@ -308,8 +309,10 @@ export function DevicesPanel({ accountList, onDevicePaired, auth, onPaired, onRe
    * (the panel went) removes nothing more: "cancelled"; "left": the page left to sign in.
    */
   const removeFromAccount = async (row: RegisteredDevice, failed: Error, signal: AbortSignal): Promise<"blocked" | "left" | "cancelled"> => {
+    // the account's list went meanwhile, with its sign-in: this row is no one's to remove from here any more
+    if (account === null) throw failed;
     let outcome: BlockOutcome;
-    try { outcome = await blockInAccount(row, { signInAgain: signInToRemove, signal, blocked: setSignInLink }); }
+    try { outcome = await blockInAccount(account.session.account, row, { signInAgain: signInToRemove, signal, blocked: setSignInLink }); }
     catch (error) {
       if (error instanceof AccountServiceError) {
         if (error.code === "reauth_required" || error.code === "session_not_fresh") throw new Error(t("To remove it from your account, sign in again in Settings → Account → Manage account → My devices."));

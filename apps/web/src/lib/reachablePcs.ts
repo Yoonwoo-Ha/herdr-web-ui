@@ -64,13 +64,14 @@ export function reachablePcs(found: readonly SshCandidate[]): ReachablePc[] {
  *   by its relay ID through the relay. With the account's PCs given, a PC this app has at that address whose relay ID
  *   is known and not the account's is offered Add again (an add over SSH that stopped short of the account), on that
  *   same PC (savedAt).
+ * - `unknown`: only the account's PCs, not known now, can tell which of these it is.
  */
-export type ReachableState = "in-account" | "added" | "open";
+export type ReachableState = "in-account" | "added" | "open" | "unknown";
 
 export interface ReachableFacts {
   readonly machines: readonly Machine[];
-  /** the relay IDs of the account's PCs: given only where the row adds a PC to the account */
-  readonly accountPcs?: ReadonlySet<string>;
+  /** the relay IDs of the account's PCs, null while they are not known: given only where the row adds a PC to the account */
+  readonly accountPcs?: ReadonlySet<string> | null;
 }
 
 /** This app's PC at one of the row's addresses as Add would add it (port 22, no herdr session named), if any. */
@@ -81,7 +82,8 @@ export function savedAt(row: ReachablePc, machines: readonly Machine[]): Machine
 export function reachableState(row: ReachablePc, { machines, accountPcs }: ReachableFacts): ReachableState {
   const at = savedAt(row, machines);
   const id = typeof at?.server_id === "string" ? at.server_id : undefined;
-  if (accountPcs !== undefined && id !== undefined && accountPcs.has(id)) return "in-account";
+  if (accountPcs === null && id !== undefined) return "unknown";
+  if (accountPcs && id !== undefined && accountPcs.has(id)) return "in-account";
   if (at !== undefined && (accountPcs === undefined || at.server_id === undefined)) return "added";
   if (accountPcs !== undefined && id !== undefined && machines.some((machine) => machine !== at && machine.kind !== "local" && (machine.relay?.server_id ?? machine.server_id) === id)) return "added";
   return "open";

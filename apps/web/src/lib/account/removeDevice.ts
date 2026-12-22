@@ -2,8 +2,6 @@
  * Removing another device of the account from the account itself, so every PC of the account lets it go: from My devices
  * (RegisteredDevices.tsx) and from a PC's own device list, where a row the account let in is the same device.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
-
 import { newRecordId, signSafetyRecord } from "../../../../../packages/crypto/account-records.ts";
 import { drivenHere, LOCAL_MACHINE, machinePath } from "../../../../../packages/protocol/machines.ts";
 import type { PairedDevice } from "../../../../../packages/protocol/protocol.ts";
@@ -15,7 +13,7 @@ import { indexedAccountService, type AccountService } from "../../../../../packa
 import { AccountServiceError } from "../../../../../packages/account/service-wire.ts";
 import { indexedAccountStore, type AccountSession, type AccountStore, type SignInKey } from "../../../../../packages/account/store.ts";
 
-/** The account's devices as this sign-in reads them, and the place in the account's order of the key it signs with. */
+/** The account's devices as this sign-in read them, and the place in the account's order of the key it signs with. */
 export interface AccountDevices {
   readonly session: AccountSession;
   readonly rows: readonly RegisteredDevice[];
@@ -93,39 +91,4 @@ export async function refreshConnectedPcs(): Promise<void> {
   const pull = (id: string) => apiFetch(machinePath(id, DISCONNECT_STATUS), { signal, cache: "no-store" });
   await Promise.allSettled([pull(LOCAL_MACHINE), fetchMachines(signal).then((machines) =>
     Promise.allSettled(machines.filter((pc) => pc.id !== LOCAL_MACHINE && pc.state === "connected" && drivenHere(pc)).map((pc) => pull(pc.id))))]);
-}
-
-/** This browser's sign-in and its account's devices, read now; null when signed out or from before device management. */
-async function readSignedInDevices(): Promise<AccountDevices | null> {
-  const session = await indexedAccountService.session();
-  const read = session === undefined ? "legacy" : await readAccountDevices(session);
-  return read === "legacy" ? null : read;
-}
-
-/**
- * The account's devices for this browser's sign-in, read when `on` and again on `reread` and when the window comes back
- * after half a minute; null while signed out, before the first read, or when the account cannot be read. `settled`: the
- * read under way, if one is, has landed: a removal asked about before the first read ends would otherwise be told this
- * page manages no account (staging QA: a phone's dialog opened 180 ms before it).
- */
-export function useAccountDevices(on: boolean, load: () => Promise<AccountDevices | null> = readSignedInDevices, account?: string): { readonly devices: AccountDevices | null; readonly reread: () => void; readonly settled: () => Promise<void> } {
-  const [devices, setDevices] = useState<AccountDevices | null>(null);
-  const reads = useRef(0);
-  const lastRead = useRef(0);
-  const pending = useRef<Promise<void>>(Promise.resolve());
-  const read = useCallback(() => {
-    const mine = ++reads.current;
-    lastRead.current = Date.now();
-    const landing = load().then((read) => { if (reads.current === mine) setDevices(read); }, () => { if (reads.current === mine) setDevices(null); });
-    pending.current = landing;
-    return landing;
-  }, [load]);
-  useEffect(() => {
-    if (!on) return;
-    void read();
-    const focus = () => { if (Date.now() - lastRead.current >= 30_000) void read(); };
-    window.addEventListener("focus", focus);
-    return () => { reads.current++; window.removeEventListener("focus", focus); };
-  }, [on, read, account]);
-  return { devices: on && (account === undefined || devices?.session.account === account) ? devices : null, reread: () => { void read(); }, settled: () => pending.current };
 }

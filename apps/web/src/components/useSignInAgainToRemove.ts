@@ -39,16 +39,16 @@ export function useSignInAgainToRemove(): SignInAgainToRemove | undefined {
   };
 }
 
-/** How a removal from the account ended: "signed-out" when this device's sign-in or its key is not there to sign with. */
+/** How a removal from the account ended: "signed-out" when this device's sign-in to it, or its key, is not there to sign with. */
 export type BlockOutcome = "blocked" | "left" | "cancelled" | "signed-out" | "sign-in-failed";
 
 /**
- * Removes `row` from the account with this device's sign-in as it is stored now (never one a dialog read before a sign-in
+ * Removes `row` from `account`, the one whose list showed it, with this device's sign-in as it is stored now (never one a dialog read before a sign-in
  * again). When the account wants a fresh sign-in of this device's own first (a device registered before it, or a sign-in
  * that has grown old), it signs in again once with `signInAgain` and removes it with that sign-in. Any other refusal throws.
  * Nothing is removed once `signal` is aborted.
  */
-export async function blockInAccount(row: Pick<RegisteredDevice, "key" | "no">, options: {
+export async function blockInAccount(account: string, row: Pick<RegisteredDevice, "key" | "no">, options: {
   readonly signInAgain: SignInAgainToRemove | undefined; readonly signal: AbortSignal; readonly blocked: (link: string) => void;
 }): Promise<BlockOutcome> {
   const { signInAgain, signal, blocked } = options;
@@ -56,10 +56,10 @@ export async function blockInAccount(row: Pick<RegisteredDevice, "key" | "no">, 
     if (signal.aborted) return "cancelled";
     const session = await indexedAccountService.session();
     const key = await indexedAccountStore.get("signin_key");
-    if (session === undefined || !key || key.account !== session.account || key.sign_in_id !== session.sign_in_id || key.no === null) return "signed-out";
+    if (session?.account !== account || !key || key.account !== account || key.sign_in_id !== session.sign_in_id || key.no === null) return "signed-out";
     if (signal.aborted) return "cancelled";
     try {
-      await blockAccountDevice(indexedAccountService.forSignIn(session), session.account, row, key);
+      await blockAccountDevice(indexedAccountService.forSignIn(session), account, row, key);
       return "blocked";
     } catch (error) {
       const wantsSignIn = error instanceof AccountServiceError && (error.code === "reauth_required" || error.code === "session_not_fresh");

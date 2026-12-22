@@ -212,14 +212,14 @@ describe("signing in on a PC's own page", () => {
     expect(document.body.querySelector('[data-testid="account-method-settling"]')).toBeNull();
   });
 
-  it("shows the ways in of the latest read when an earlier one answers last", async () => {
+  it("shows the ways in as they are now when two reads were asked for and the first answers late", async () => {
     fake.addedByEmail(ACCOUNT, "github");
     await signedInWith("github");
     await until(() => chips().length === 1);
     const identities = AccountService.prototype.identities;
     const first = Promise.withResolvers<void>();
     const reads: Promise<unknown>[] = [];
-    // the first read's answer, made before the second read's, comes back after it
+    // the first read's answer was made before the second way in was added, and comes back late
     spyOn(AccountService.prototype, "identities").mockImplementation(function (this: AccountService) {
       const answer = identities.call(this);
       const read = reads.length === 0 ? answer.then(async (list) => { await first.promise; return list; }) : answer;
@@ -230,9 +230,9 @@ describe("signing in on a PC's own page", () => {
     await until(() => reads.length === 1);
     fake.addedByEmail(ACCOUNT, "google");
     await act(async () => { page.window.dispatchEvent(new page.window.Event("focus")); });
-    await until(() => chips().length === 2);
     first.resolve();
-    await act(async () => { await reads[0]; });
+    await until(() => chips().length === 2);
+    expect(reads.length).toBe(2);
     expect(chips()).toEqual(["github", "google"]);
   });
 

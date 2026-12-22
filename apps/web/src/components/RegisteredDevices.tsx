@@ -8,7 +8,9 @@ import { accountDeviceDay, type RegisteredDevice } from "../../../../packages/ac
 import { registeredDeviceLastUse, registeredDeviceName } from "../lib/account/deviceWords.ts";
 import { usePageLinksRead } from "../lib/relay/pcLinksReach.ts";
 import type { PairedDevice } from "../../../../packages/protocol/protocol.ts";
-import { readAccountDevices, refreshConnectedPcs, removableInAccount, type AccountDevices } from "../lib/account/removeDevice.ts";
+import { SIGNED_OUT } from "../lib/account/accountList.ts";
+import { accountLists, DEVICES_FRESH_MS, useAccountList } from "../lib/account/accountLists.ts";
+import { refreshConnectedPcs, removableInAccount } from "../lib/account/removeDevice.ts";
 import { indexedAccountService } from "../../../../packages/account/service.ts";
 import { AccountServiceError, sameSignIn, SignedOutError } from "../../../../packages/account/service-wire.ts";
 import { indexedAccountStore, type AccountSession } from "../../../../packages/account/store.ts";
@@ -20,8 +22,6 @@ import { signInOfAccount } from "./AccountPcs.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { UiFrame, UiFramePanel } from "./ui/Frame.tsx";
 import { blockInAccount, useSignInAgainToRemove } from "./useSignInAgainToRemove.ts";
-
-type List = "loading" | "failed" | "legacy" | AccountDevices;
 
 /** How often My devices, while shown in a visible window, reads the account's devices again, as the PC lists do (#5511). */
 export const DEVICES_REREAD_MS = 60_000;
@@ -36,32 +36,20 @@ export function RegisteredDevices({ account, pcHere, settling, legacy, onSignedO
 }) {
   const t = useT();
   const { deviceDays } = usePageLinksRead();
-  const [list, setList] = useState<List>("loading");
+  const devices = accountLists().devices;
+  const shown = useAccountList(devices, account);
+  // a read that failed keeps the list read last, and an open Remove with it
+  const list = shown === null ? "loading" : shown.value ?? "failed";
   const [asked, setAsked] = useState<{ row: RegisteredDevice; session: AccountSession } | null>(null);
   const [link, setLink] = useState<string | null>(null);
-  const reads = useRef(0);
-  const lastRead = useRef(0);
   const signInToRemove = useSignInAgainToRemove();
   const shell = shellAccountActions();
   const signedOut = useRef(onSignedOut);
   signedOut.current = onSignedOut;
-  const read = useCallback(async () => {
-    const mine = ++reads.current;
-    lastRead.current = Date.now();
-    try {
-      const session = await signInOfAccount(indexedAccountService, account);
-      const result = await readAccountDevices(session);
-      if (reads.current === mine) setList(result);
-    } catch (error) {
-      if (reads.current !== mine) return;
-      // this sign-in ended (this device was removed from the account, or signed out elsewhere): the page says so
-      // rather than keep a list it can no longer read
-      if (error instanceof SignedOutError && signedOut.current) signedOut.current();
-      // a re-read that failed (no network a moment, the service down) keeps the list it read last, and an open Remove
-      // with it; the next read tries again
-      else setList((current) => typeof current === "object" ? current : "failed");
-    }
-  }, [account]);
+  const read = useCallback(() => devices.read(), [devices]);
+  // this sign-in ended (this device was removed from the account, or signed out elsewhere): the page says so
+  const ended = shown === SIGNED_OUT;
+  useEffect(() => { if (ended) signedOut.current?.(); }, [ended]);
   const visible = usePageVisible();
   useEffect(() => {
     if (!visible) return;
@@ -72,10 +60,10 @@ export function RegisteredDevices({ account, pcHere, settling, legacy, onSignedO
     return () => clearInterval(timer);
   }, [read, visible]);
   useEffect(() => {
-    const focus = () => { if (Date.now() - lastRead.current >= 30_000) void read(); };
+    const focus = () => { void devices.readAfter(DEVICES_FRESH_MS); };
     window.addEventListener("focus", focus);
-    return () => { reads.current++; window.removeEventListener("focus", focus); };
-  }, [read]);
+    return () => window.removeEventListener("focus", focus);
+  }, [devices]);
   const attempt = useRef<AbortController | null>(null);
   useEffect(() => () => attempt.current?.abort(), []);
   if (list === "legacy" || (pcHere && list === "failed")) return <>{legacy}</>;
@@ -108,7 +96,7 @@ export function RegisteredDevices({ account, pcHere, settling, legacy, onSignedO
         if (pcHere) void refreshConnectedPcs();
         if (onSignedOut) onSignedOut(); else await read();
       } else {
-        const outcome = await blockInAccount(row, { signInAgain: signInToRemove, signal: controller.signal, blocked: setLink }).finally(() => setLink(null));
+        const outcome = await blockInAccount(account, row, { signInAgain: signInToRemove, signal: controller.signal, blocked: setLink }).finally(() => setLink(null));
         // the list went meanwhile: the account's removal stands, and nothing more is started for it
         if (outcome === "cancelled" || controller.signal.aborted) return;
         if (outcome === "left") { setAsked(null); return; }

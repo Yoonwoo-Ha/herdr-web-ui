@@ -167,10 +167,11 @@ it("the page's account check lists the PCs again with each of those reads, and a
   });
 });
 
-it("the unconfirmed PCs' cards read the sign-in on a sign-out, and only in front as the PCs change, on focus and as the page is seen", async () => {
+// on focus the list checks whose it is, and the cards ask for it again
+it("the unconfirmed PCs' cards read the sign-in as it is written, on a sign-out and on every focus, and only in front as the PCs change and as the page is seen", async () => {
   expect(await heard(notices)).toEqual({
-    "the sign-in was written": 0, "signed out": 1, "the account's PCs changed": 1,
-    "focus alone": 1, "seen again alone": 1, "back from another window": 1, "back from another tab": 2, "all of them while hidden": 1,
+    "the sign-in was written": 1, "signed out": 1, "the account's PCs changed": 1,
+    "focus alone": 2, "seen again alone": 1, "back from another window": 2, "back from another tab": 3, "all of them while hidden": 3,
   });
 });
 

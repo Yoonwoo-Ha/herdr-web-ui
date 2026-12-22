@@ -229,7 +229,7 @@ describe("verify-tla helpers", () => {
       configFilter: null,
       help: false,
     });
-    expect(ALL_TLA_TS_MODEL_NAMES.filter((name) => !FAST_TLA_TS_MODEL_NAMES.includes(name))).toEqual(["relay-resume-table", "relay-resume-adapter", "status-collector", "hc-connection"]);
+    expect(ALL_TLA_TS_MODEL_NAMES.filter((name) => !FAST_TLA_TS_MODEL_NAMES.includes(name))).toEqual(["account-list", "relay-resume-table", "relay-resume-adapter", "status-collector", "hc-connection"]);
     expect(parseCliArgs(["--fast"], 4)).toEqual({
       suites: ["composer"],
       tsModels: FAST_TLA_TS_MODEL_NAMES,
