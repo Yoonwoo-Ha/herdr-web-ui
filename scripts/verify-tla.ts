@@ -65,7 +65,8 @@ export type TlaTsModelName =
   | "herdr-lifetime"
   | "relay-resume-policy"
   | "mirror-scheduler"
-  | "pane-wait-list";
+  | "pane-wait-list"
+  | "card-waits";
 
 export interface TlaTsModel {
   readonly name: TlaTsModelName;
@@ -75,40 +76,45 @@ export interface TlaTsModel {
 
 /** Registered formal models, ordered heaviest-first so snake partitioning balances Node worker shards. */
 export const TLA_TS_MODELS: Readonly<Record<TlaTsModelName, TlaTsModel>> = {
-  "typing-lease": {
-    name: "typing-lease",
-    file: "formal/typing-lease.tla.ts",
-    target: "apps/host/terminal/typing-lease.ts",
-  },
   "pending-turn-gate": {
     name: "pending-turn-gate",
     file: "formal/pending-turn-gate.tla.ts",
     target: "apps/host/panes/pending-input.ts",
-  },
-  "check-slots": {
-    name: "check-slots",
-    file: "formal/check-slots.tla.ts",
-    target: "scripts/check/slot-ports.ts",
-  },
-  "mirror-scheduler": {
-    name: "mirror-scheduler",
-    file: "formal/mirror-scheduler.tla.ts",
-    target: "apps/host/terminal/mirror-scheduler.ts",
-  },
-  "relay-resume-policy": {
-    name: "relay-resume-policy",
-    file: "formal/relay-resume-policy.tla.ts",
-    target: "packages/mux/relay-resume-policy.ts",
   },
   "pane-wait-list": {
     name: "pane-wait-list",
     file: "formal/pane-wait-list.tla.ts",
     target: "apps/web/src/lib/paneWaitList.ts",
   },
+  "card-waits": {
+    name: "card-waits",
+    file: "formal/card-waits.tla.ts",
+    target: "apps/host/panes/card-waits.ts",
+  },
+  "typing-lease": {
+    name: "typing-lease",
+    file: "formal/typing-lease.tla.ts",
+    target: "apps/host/terminal/typing-lease.ts",
+  },
+  "mirror-scheduler": {
+    name: "mirror-scheduler",
+    file: "formal/mirror-scheduler.tla.ts",
+    target: "apps/host/terminal/mirror-scheduler.ts",
+  },
+  "check-slots": {
+    name: "check-slots",
+    file: "formal/check-slots.tla.ts",
+    target: "scripts/check/slot-ports.ts",
+  },
   "ws-submit-probe": {
     name: "ws-submit-probe",
     file: "formal/ws-submit-probe.tla.ts",
     target: "apps/web/src/lib/wsSubmit.ts",
+  },
+  "relay-resume-policy": {
+    name: "relay-resume-policy",
+    file: "formal/relay-resume-policy.tla.ts",
+    target: "packages/mux/relay-resume-policy.ts",
   },
   "output-window": {
     name: "output-window",
@@ -120,15 +126,15 @@ export const TLA_TS_MODELS: Readonly<Record<TlaTsModelName, TlaTsModel>> = {
     file: "formal/delegations.tla.ts",
     target: "apps/host/core/delegations.ts",
   },
-  "output-deadlines": {
-    name: "output-deadlines",
-    file: "formal/output-deadlines.tla.ts",
-    target: "apps/host/terminal/output-window.ts",
-  },
   "herdr-lifetime": {
     name: "herdr-lifetime",
     file: "formal/herdr-lifetime.tla.ts",
     target: "apps/host/herdr-host/herdr-lifetime.ts",
+  },
+  "output-deadlines": {
+    name: "output-deadlines",
+    file: "formal/output-deadlines.tla.ts",
+    target: "apps/host/terminal/output-window.ts",
   },
 };
 
@@ -543,13 +549,16 @@ export function loadTsMutants(root: string = repo): Readonly<Record<string, read
   return JSON.parse(readFileSync(join(root, TS_MUTANTS_FILE), "utf8")) as Record<string, TsMutant[]>;
 }
 
-/** The selected models, heaviest first, and then each one's mutants. */
+/** The selected models, heaviest first, and then each one's mutants. A model without one would prove nothing, so it is refused. */
 export function tsRuns(names: readonly TlaTsModelName[], mutants: Readonly<Record<string, readonly TsMutant[]>>): TsRun[] {
   const models = names.map((name) => TLA_TS_MODELS[name]);
   return [
     ...models.map(({ name, file }) => ({ name, file })),
-    ...models.flatMap(({ name, file }) =>
-      (mutants[file] ?? []).map((mutant) => ({ name: `${name}::${mutant.name}`, file: `${file}::${mutant.name}`, breaks: mutant.breaks }))),
+    ...models.flatMap(({ name, file }) => {
+      const own = mutants[file] ?? [];
+      if (own.length === 0) throw new Error(`${TS_MUTANTS_FILE} lists no mutant of ${file}: add a break that the model must catch.`);
+      return own.map((mutant) => ({ name: `${name}::${mutant.name}`, file: `${file}::${mutant.name}`, breaks: mutant.breaks }));
+    }),
   ];
 }
 

@@ -110,6 +110,57 @@
       "before": "this.host.now() - waiting.since > RESUME_INPUT_WAIT_MS",
       "after": "false",
       "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "a-given-up-attempt-still-sends",
+      "target": "apps/web/src/lib/paneWaitList.ts",
+      "before": "    if (notice.state === \"given-up\") { this.fail(); return; }\n",
+      "after": "",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "held-keys-turn-around",
+      "target": "apps/web/src/lib/paneWaitList.ts",
+      "before": "for (const typed of waiting.items) this.host.retain(",
+      "after": "for (const typed of [...waiting.items].reverse()) this.host.retain(",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "a-held-key-loses-its-pane",
+      "target": "apps/web/src/lib/paneWaitList.ts",
+      "before": "        this.host.retain(waiting.pane, typed, secret);\n      },",
+      "after": "        this.host.retain(\"\", typed, secret);\n      },",
+      "breaks": "nothingWrongWasSeen"
+    }
+  ],
+  "formal/card-waits.tla.ts": [
+    {
+      "name": "an-older-answer-told-late-forgets-the-newer",
+      "target": "apps/host/panes/card-waits.ts",
+      "before": "[...this.answeredAskings.get(paneId) ?? []].slice(1 - ANSWERS_KEPT)",
+      "after": "this.reading.has(paneId) ? this.answeredAskings.get(paneId) : undefined",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "the-same-words-keep-the-wait",
+      "target": "apps/host/panes/card-waits.ts",
+      "before": "wait.id === read.id && wait.asking === undefined",
+      "after": "wait.id === read.id",
+      "breaks": "anAnsweredCardKeepsNoOtherWait"
+    },
+    {
+      "name": "an-answer-beside-another-wait-is-lost",
+      "target": "apps/host/panes/card-waits.ts",
+      "before": "    else this.remember(paneId, asking, lifetime);\n",
+      "after": "    else if (wait === undefined) this.remember(paneId, asking, lifetime);\n",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "read-before-the-answer-ends-the-wait",
+      "target": "apps/host/panes/card-waits.ts",
+      "before": "(answeredAt !== undefined && readStarted > answeredAt)",
+      "after": "answeredAt !== undefined",
+      "breaks": "nothingWrongWasSeen"
     }
   ]
 }

@@ -54,15 +54,9 @@ function buildReport(kind: "every" | "direct", outcome: Outcome): AttemptReport 
     return { kind, lanes: [{ route: "relay", end: { kind: "refused", code: 4010 } }], pcOnline: true, proven: false };
   }
   if (outcome === "unreached") {
-    return {
-      kind,
-      lanes: [
-        { route: "direct", direct: "failed", end: { kind: "closed" } },
-        { route: "relay", end: { kind: "closed" } },
-      ],
-      pcOnline: false,
-      proven: false,
-    };
+    const direct = { route: "direct", direct: "failed", end: { kind: "closed" } } as const;
+    // the recovery attempt runs the direct lanes alone
+    return { kind, lanes: kind === "direct" ? [direct] : [direct, { route: "relay", end: { kind: "closed" } }], pcOnline: false, proven: false };
   }
   if (outcome === "direct-open-miss") {
     return { kind, lanes: [{ route: "direct", direct: "open", end: { kind: "closed" } }], pcOnline: false, proven: false };

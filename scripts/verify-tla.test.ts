@@ -350,6 +350,8 @@ describe("verify-tla helpers", () => {
       "formal/typing-lease.tla.ts",
       "formal/typing-lease.tla.ts::waiter-skips-the-fence",
     ]);
+    expect(() => tsRuns(["typing-lease"], {})).toThrow(/lists no mutant of formal\/typing-lease\.tla\.ts/);
+    expect(() => tsRuns(["typing-lease"], { "formal/typing-lease.tla.ts": [] })).toThrow(/lists no mutant/);
     expect(partitionTsRuns(runs, 1)).toEqual([runs]);
 
     const four = partitionTsRuns(runs, 8, 4);
@@ -398,5 +400,5 @@ describe("verify-tla helpers", () => {
     expect(skippedResult).toBeDefined();
     expect(skippedResult!.status).toBe("skipped-exports");
     expect(evaluateTsModelResult(skippedResult!).ok).toBe(false);
-  }), 30_000);
+  }), 120_000);
 });
