@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { act } from "react";
 
 import type { MovePlanResponse } from "../../../../packages/protocol/runtime-move.ts";
-import { button, buttons, dialog, EMPTY_PLAN as plan, openMovePage, until, type MovePage } from "./RuntimeMove.fixture.ts";
+import { actUntil } from "../lib/page.fixture.ts";
+import { button, buttons, dialog, EMPTY_PLAN as plan, openMovePage, type MovePage } from "./RuntimeMove.fixture.ts";
 
 const left = [
   { pane_id: "a", agent: "codex", why: "running_on_herdr_core" },
@@ -47,7 +48,7 @@ test("shows an interrupted move's confirmed, unchecked and unconfirmed agents an
   expect(heading).toBe("Ovis began reopening these in herdr and could not confirm it. Check each one's herdr pane before you start it yourself:");
 
   await act(async () => { button("Reopen 1 agent in herdr")!.click(); });
-  await until(() => posted.length === 1);
+  await actUntil(() => posted.length === 1);
   expect(posted).toEqual([{ move: "m1", panes: ["b"] }]);
 });
 

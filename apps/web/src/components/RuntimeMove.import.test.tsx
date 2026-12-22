@@ -2,8 +2,9 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { act } from "react";
 
 import type { MovePlan, MovePlanResponse } from "../../../../packages/protocol/runtime-move.ts";
+import { actUntil } from "../lib/page.fixture.ts";
 import { restartState } from "../lib/runtimeSwitch.ts";
-import { button, dialog, openMovePage, text, until, type MovePage } from "./RuntimeMove.fixture.ts";
+import { button, dialog, openMovePage, text, type MovePage } from "./RuntimeMove.fixture.ts";
 
 const plan: MovePlan = {
   workspaces: [{ workspace_id: "w1", name: "web", tabs: [{ tab_id: "t1", name: "1", root: { split: "right", ratio: 0.5, first: { pane: "p1" }, second: { pane: "p2" } } }] }],
@@ -83,7 +84,7 @@ test("returns from a finished import to a fresh plan only after its terminals ha
   const freshPlan = dialog()?.querySelector<HTMLButtonElement>("footer .btn-primary");
   expect(freshPlan?.textContent).toBe("Bring in…");
   await act(async () => { freshPlan!.click(); });
-  await until(() => dialog()?.dataset["view"] === "plan");
+  await actUntil(() => dialog()?.dataset["view"] === "plan");
   expect(button("Bring everything in once all work is done")).not.toBeNull();
 });
 
@@ -100,7 +101,7 @@ test("keeps the completed import on screen if its refreshed plan no longer offer
   poll();
   answer = { available: true, mode: "import", plan, status: { state: "done" } };
   await act(async () => { freshPlan!.click(); });
-  await until(() => dialog()?.querySelector("footer .btn-primary") === null);
+  await actUntil(() => dialog()?.querySelector("footer .btn-primary") === null);
   await act(async () => { delayed.resolve(previous); });
   expect(dialog()?.dataset["view"]).toBe("done");
   expect(dialog()?.querySelector("footer .btn-primary")).toBeNull();

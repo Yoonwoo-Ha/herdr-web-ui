@@ -1,8 +1,8 @@
-import { expect, spyOn } from "bun:test";
+import { spyOn } from "bun:test";
 import { act, createElement, type ComponentProps } from "react";
 
 import type { MovePlan, MovePlanResponse } from "../../../../packages/protocol/runtime-move.ts";
-import { openPage } from "../lib/page.fixture.ts";
+import { actUntil, openPage } from "../lib/page.fixture.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { RuntimeFacts } from "./SettingsAboutPage.tsx";
 
@@ -46,9 +46,9 @@ export function openMovePage({ answer, rows = ON_HERDR, respond }: MovePageOptio
     /** Renders the rows and opens the dialog with the row's button `label`. */
     async open(label: string): Promise<void> {
       await render();
-      await until(() => button(label) !== null);
+      await actUntil(() => button(label) !== null);
       await act(async () => { button(label)!.click(); });
-      await until(() => dialog() !== null);
+      await actUntil(() => dialog() !== null);
     },
     async close(): Promise<void> {
       try { await page.close(); } finally {
@@ -60,11 +60,6 @@ export function openMovePage({ answer, rows = ON_HERDR, respond }: MovePageOptio
 }
 export type MovePage = ReturnType<typeof openMovePage>;
 
-/** Lets the answers the page asked for arrive, a bounded number of turns, until `shown` holds. */
-export async function until(shown: () => boolean): Promise<void> {
-  for (let turn = 0; turn < 100 && !shown(); turn++) await act(async () => { await Promise.resolve(); });
-  expect(shown()).toBe(true);
-}
 export const buttons = () => [...document.body.querySelectorAll<HTMLButtonElement>("button")];
 export const button = (label: string) => buttons().find((element) => element.textContent === label) ?? null;
 export const dialog = () => document.body.querySelector<HTMLElement>(".runtime-move[role=dialog]");

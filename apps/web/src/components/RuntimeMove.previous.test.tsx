@@ -2,8 +2,9 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { act } from "react";
 
 import type { MovePlanResponse } from "../../../../packages/protocol/runtime-move.ts";
+import { actUntil } from "../lib/page.fixture.ts";
 import { SettingsProvider } from "../lib/settings.ts";
-import { EMPTY_PLAN as plan, openMovePage, until, type MovePage } from "./RuntimeMove.fixture.ts";
+import { EMPTY_PLAN as plan, openMovePage, type MovePage } from "./RuntimeMove.fixture.ts";
 
 const withRunning: MovePlanResponse = { available: true, plan, status: { state: "idle" }, previous: { checked: true, shells: 0, running: [{ command: "sleep", cwd: "/w/one" }], others: 0 } };
 const nothingLeft: MovePlanResponse = { available: true, plan, status: { state: "idle" } };
@@ -42,13 +43,13 @@ const EARLIER = "An earlier move left one terminal running on herdr-core";
 test("reads the plan again while the herdr-core row lists an earlier move's terminals, and offers the move once nothing is left, without a remount", async () => {
   answers = [withRunning, nothingLeft];
   await move.render();
-  await until(() => text().includes(EARLIER));
+  await actUntil(() => text().includes(EARLIER));
   expect(moveButton()?.disabled).toBe(true);
   // the row has no End for a program it leaves alone: only reading the plan again can show it is gone
   const poll = polls.find((entry) => entry.ms === 2000);
   expect(poll).toBeDefined();
   await act(async () => { poll!.run(); });
-  await until(() => moveButton()?.disabled === false);
+  await actUntil(() => moveButton()?.disabled === false);
   expect(text()).not.toContain("An earlier move left");
   // gone from the page, it reads no more
   await move.page.render(<SettingsProvider>{null}</SettingsProvider>);
@@ -58,7 +59,7 @@ test("reads the plan again while the herdr-core row lists an earlier move's term
 test("lays the row's condition out below its head, the whole row wide, never in a column beside its actions", async () => {
   answers = [withRunning];
   await move.render();
-  await until(() => text().includes(EARLIER));
+  await actUntil(() => text().includes(EARLIER));
   const row = coreRow()!;
   const lead = row.querySelector(".runtime-move-previous-lead")!;
   const condition = lead.closest(".settings-row-condition");
@@ -71,11 +72,11 @@ test("lays the row's condition out below its head, the whole row wide, never in 
 test("keeps the move held while the plan read again still lists an earlier move's terminals", async () => {
   answers = [withRunning];
   await move.render();
-  await until(() => text().includes(EARLIER));
+  await actUntil(() => text().includes(EARLIER));
   const poll = polls.find((entry) => entry.ms === 2000);
   expect(poll).toBeDefined();
   await act(async () => { poll!.run(); });
-  await until(() => reads >= 2);
+  await actUntil(() => reads >= 2);
   expect(text()).toContain(EARLIER);
   expect(moveButton()?.disabled).toBe(true);
 });
