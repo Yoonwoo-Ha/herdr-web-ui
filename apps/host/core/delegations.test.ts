@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { DELEGATION_ENDED, DELEGATION_KEY_KEEP_MS, type DelegationsFrame } from "../../../packages/protocol/delegation.ts";
 import type { TaskReceipt } from "../../../packages/protocol/session-turn.ts";
 import {
-  DELEGATION_IDLE_MS, DELEGATION_KEEP_MS, DELEGATION_LIMIT, DELEGATION_REQUESTS, DELEGATION_WAITERS, DelegationBook, DelegationRefused,
+  DELEGATION_IDLE_MS, DELEGATION_KEEP_MS, DELEGATION_LIMIT, DELEGATION_REQUESTS, DELEGATION_WAITERS, DelegationBook, DelegationRefused, WORKER_GONE_MS,
   type DelegationPin, type DelegationPorts, type DelegationSource, type SendResult,
 } from "./delegations.ts";
 import { TaskReceipts } from "./task-receipts.ts";
@@ -17,7 +17,11 @@ function harness() {
   const sends: FakeSend[] = [];
   const frames: DelegationsFrame[] = [];
   const timers: { at: number; run: () => void; live: boolean }[] = [];
-  const env = { now: 1_000, waiting: new Set<string>() };
+  const env = { now: 1_000, waiting: new Set<string>(),
+    /** the processes that ended, and the ones this PC cannot look at */
+    dead: new Set<number>(), hidden: new Set<number>(),
+    /** who has a terminal once its worker's process ended: nobody of that conversation unless named here */
+    next: new Map<string, DelegationPin | undefined>() };
   let ids = 0;
   const ports: DelegationPorts = {
     waiting: (pane) => env.waiting.has(pane),
@@ -31,10 +35,12 @@ function harness() {
     publish: (frame) => { frames.push(frame); },
     now: () => env.now,
     newId: () => `00000000-0000-4000-8000-${String(++ids).padStart(12, "0")}`,
+    running: ({ pid, start }) => pid === null || start === null || env.hidden.has(pid) ? undefined : !env.dead.has(pid),
+    successor: async ({ terminal }) => env.next.has(terminal) ? env.next.get(terminal) : null,
     schedule: (at, run) => { const timer = { at, run, live: true }; timers.push(timer); return () => { timer.live = false; }; },
   };
   const book = new DelegationBook(ports);
-  const pin = (to: string, agent = "codex"): DelegationPin => ({ binding: `binding-${to}`, terminal: `term-${to}`, agent, pid: 42 });
+  const pin = (to: string, agent = "codex"): DelegationPin => ({ binding: `binding-${to}`, terminal: `term-${to}`, agent, pid: 42, start: 1 });
   /** the delegating pane `from`, whose terminal is `term-<from>` unless named */
   const source = (from: string, terminal = `term-${from}`): DelegationSource => ({ pane: from, terminal });
   const make = (from: string | DelegationSource, to: string, key: string, agent = to.startsWith("claude") ? "claude" : "codex", status = "idle", target = pin(to, agent)) =>
@@ -43,7 +49,8 @@ function harness() {
     book.receipt({ type: "task-receipt", pane_id: pane, request_id: id, state, ...extra }, scope);
   /** the pane runs a task delegated to it that is not over */
   const runs = (pane: string) => book.list().some((task) => task.to === pane && !DELEGATION_ENDED.has(task.state));
-  const status = (pane: string, agent_status: "working" | "blocked" | "idle" | "done") => book.observe({ type: "pane-status", pane_id: pane, agent_status });
+  const status = (pane: string, agent_status: "working" | "blocked" | "idle" | "done" | "unknown", background = false) =>
+    book.observe({ type: "pane-status", pane_id: pane, agent_status, ...(background && { background_wait: true as const }) });
   const end = async (id: string, result: SendResult) => {
     sends.find((send) => send.order.id === id)!.end(result);
     await Promise.resolve(); await Promise.resolve();
@@ -59,7 +66,24 @@ function harness() {
     env.now += ms;
     for (const timer of [...timers]) if (timer.live && timer.at <= env.now) { timer.live = false; timer.run(); }
   };
-  return { book, sends, frames, timers, env, source, pin, make, receipt, status, end, deliver, advance, runs };
+  /** time passes as it does on a host: every timer due on the way runs, and what it asked is answered before the next */
+  const pass = async (ms: number) => {
+    const answered = async () => { for (let turn = 0; turn < 6; turn++) await Promise.resolve(); };
+    await answered();
+    for (const until = env.now + ms; env.now < until; await answered()) {
+      advance(Math.max(1, Math.min(until, ...timers.filter((timer) => timer.live).map((timer) => timer.at)) - env.now));
+    }
+  };
+  /** a task at work in `to`, whose worker is process 42, as told by a send its agent names no turn for */
+  const working = async (to: string, agent: string, target = pin(to, agent)) => {
+    const { id } = make("claude-a", to, `at-${to}`, agent, "idle", target).delegation;
+    await deliver(id, to);
+    status(to, "working");
+    expect(book.get(id)?.state).toBe("working");
+    return id;
+  };
+  const state = (id: string) => [book.get(id)?.state, book.ending(id)];
+  return { book, sends, frames, timers, env, source, pin, make, receipt, status, end, deliver, advance, runs, pass, working, state };
 }
 
 const refusal = (run: () => unknown): string | undefined => {
@@ -85,7 +109,7 @@ describe("delegation book", () => {
     expect(again.replayed).toBe(true);
     expect(again.delegation.id).toBe(first.delegation.id);
     expect(refusal(() => book.delegate(source("claude-a"), "codex-b", "other", "k1", ["to", "codex-b", null, "other"], { from: null, to: "codex" },
-      { binding: "x", terminal: "t", agent: "codex", pid: null }))).toBe("key_reused");
+      { binding: "x", terminal: "t", agent: "codex", pid: null, start: null }))).toBe("key_reused");
     expect(sends.map((send) => [send.order.paneId, send.order.binding])).toEqual([["codex-b", "binding-codex-b"]]);
   });
 
@@ -447,6 +471,179 @@ describe("delegation book", () => {
     stop.abort();
     await Promise.all(readers);
     expect(book.changed(new AbortController().signal)).not.toBe(false);
+  });
+
+  describe("a worker whose process ended", () => {
+    it("ends the task of an agent killed in its open pane, as herdr-core tells it: the pane reads unknown, and nothing else comes", async () => {
+      const { env, status, pass, working, state } = harness();
+      const id = await working("claude-b", "claude");
+      env.dead.add(42);
+      status("claude-b", "unknown");
+      await pass(WORKER_GONE_MS + 15_000);
+      expect(state(id)).toEqual(["unknown", "gone"]);
+    });
+
+    it("ends the task of an Agy killed on Herdr 1 while it rested on its own background command", async () => {
+      const { env, status, pass, working, state } = harness();
+      const id = await working("agy-b", "agy");
+      status("agy-b", "done", true);
+      await pass(60_000);
+      expect(state(id)).toEqual(["working", undefined]);
+      // no frame tells the kill: the rest it had is the last thing Herdr said
+      env.dead.add(42);
+      await pass(WORKER_GONE_MS + 15_000);
+      expect(state(id)).toEqual(["unknown", "gone"]);
+    });
+
+    it("claims no finished turn for a Claude killed on Herdr 1, whose pane reads done first", async () => {
+      const { env, status, pass, working, state } = harness();
+      const id = await working("claude-b", "claude");
+      env.dead.add(42);
+      status("claude-b", "done");
+      expect(state(id)).toEqual(["working", undefined]);
+      status("claude-b", "unknown");
+      await pass(WORKER_GONE_MS + 15_000);
+      expect(state(id)).toEqual(["unknown", "gone"]);
+    });
+
+    it("ends a task a turn is named for, and one whose turn never began", async () => {
+      const { book, env, make, deliver, end, status, pass, state } = harness();
+      const turn = make("claude-a", "codex-b", "k1").delegation.id;
+      await deliver(turn, "codex-b", "turn-1");
+      const typed = make("claude-a", "claude-c", "k2").delegation.id;
+      await end(typed, { sent: true });
+      expect([book.get(turn)?.state, book.get(typed)?.state]).toEqual(["working", "accepted"]);
+      env.dead.add(42);
+      for (const pane of ["codex-b", "claude-c"]) status(pane, "unknown");
+      await pass(WORKER_GONE_MS + 15_000);
+      expect([state(turn), state(typed)]).toEqual([["unknown", "gone"], ["unknown", "gone"]]);
+    });
+
+    it("sees one that ends after its pane read unknown, as a stopped job's does", async () => {
+      const { env, status, pass, working, state } = harness();
+      const id = await working("claude-b", "claude");
+      status("claude-b", "unknown");
+      await pass(5 * 60_000);
+      expect(state(id)).toEqual(["working", undefined]);
+      env.dead.add(42);
+      await pass(WORKER_GONE_MS + 25_000);
+      expect(state(id)).toEqual(["unknown", "gone"]);
+    });
+
+    it("leaves a worker that only moved alone, whatever its new pane reads", async () => {
+      const { book, status, pass, working, state } = harness();
+      const id = await working("claude-b", "claude");
+      book.observe({ type: "pane-moved", from: "claude-b", to: "claude-b2" });
+      status("claude-b2", "unknown");
+      await pass(5 * 60_000);
+      expect(state(id)).toEqual(["working", undefined]);
+    });
+
+    it("follows a worker its person started again in the same conversation, and ends its task by the next turn", async () => {
+      for (const late of [false, true]) {
+        const { book, env, status, pass, working, state, pin } = harness();
+        const id = await working("claude-b", "claude");
+        env.dead.add(42);
+        status("claude-b", "unknown");
+        await pass(WORKER_GONE_MS - 15_000);
+        // the agent starts: its conversation is not confirmed yet, however long that takes
+        env.next.set("term-claude-b", undefined);
+        if (late) await pass(3 * 60_000);
+        env.next.set("term-claude-b", { ...pin("claude-b", "claude"), pid: 43 });
+        status("claude-b", "idle");
+        // at its prompt: that rest is no turn's end
+        await pass(4 * 60_000);
+        expect(state(id)).toEqual(["working", undefined]);
+        status("claude-b", "working");
+        await pass(60 * 60_000);
+        expect(state(id)).toEqual(["working", undefined]);
+        status("claude-b", "done");
+        expect(state(id)).toEqual(["unknown", "finished"]);
+        expect(book.open()).toBe(false);
+      }
+    });
+
+    it("takes no turn of an Agy started again for its worker's: nothing tells which conversation that one shows", async () => {
+      for (const minutes of [2, 30]) {
+        const { env, status, pass, working, state } = harness();
+        const id = await working("agy-b", "agy");
+        env.dead.add(42);
+        env.next.set("term-agy-b", undefined);
+        status("agy-b", "idle");
+        await pass(60_000);
+        status("agy-b", "working");
+        await pass(minutes * 60_000);
+        expect(state(id)).toEqual(["working", undefined]);
+        status("agy-b", "done");
+        await pass(Math.max(0, DELEGATION_IDLE_MS - (minutes + 1) * 60_000 - 1_000));
+        // a turn that is over within ten minutes ends nothing by itself
+        expect(state(id)).toEqual(minutes < 10 ? ["working", undefined] : ["unknown", "lost"]);
+        await pass(2_000);
+        expect(state(id)).toEqual(["unknown", "lost"]);
+      }
+    });
+
+    it("ends the task when the worker its person started again ends too", async () => {
+      const { env, status, pass, working, state, pin } = harness();
+      const id = await working("claude-b", "claude");
+      env.dead.add(42);
+      env.next.set("term-claude-b", { ...pin("claude-b", "claude"), pid: 43 });
+      status("claude-b", "working");
+      await pass(20 * 60_000);
+      status("claude-b", "idle");
+      expect(state(id)).toEqual(["working", undefined]);
+      await pass(1_000);
+      env.next.delete("term-claude-b");
+      env.dead.add(43);
+      status("claude-b", "unknown");
+      await pass(WORKER_GONE_MS - 5_000);
+      expect(state(id)).toEqual(["working", undefined]);
+      await pass(20_000);
+      expect(state(id)).toEqual(["unknown", "gone"]);
+    });
+
+    it("calls the turn lost, not its worker gone, when the one started again never works on", async () => {
+      const { env, status, pass, working, state, pin } = harness();
+      const id = await working("claude-b", "claude");
+      await pass(60 * 60_000);
+      env.dead.add(42);
+      env.next.set("term-claude-b", { ...pin("claude-b", "claude"), pid: 43 });
+      status("claude-b", "unknown");
+      status("claude-b", "idle");
+      await pass(DELEGATION_IDLE_MS - 1_000);
+      expect(state(id)).toEqual(["working", undefined]);
+      await pass(2_000);
+      expect(state(id)).toEqual(["unknown", "lost"]);
+    });
+
+    it("never calls a worker gone that it cannot look at: none named, on another PC, or hidden from this one", async () => {
+      for (const hidden of [false, true]) {
+        const { env, status, pass, working, state, pin } = harness();
+        if (hidden) env.hidden.add(42);
+        env.dead.add(42);
+        const id = await working("claude-b", "claude", hidden ? undefined : { ...pin("claude-b", "claude"), pid: null, start: null });
+        status("claude-b", "unknown");
+        await pass(60 * 60_000);
+        expect(state(id)).toEqual(["working", undefined]);
+        // as before: its rest is the turn's end
+        status("claude-b", "idle");
+        expect(state(id)).toEqual(["unknown", "finished"]);
+      }
+    });
+
+    it("looks at no worker while its pane is at work, nor at any once its task is over", async () => {
+      const { env, status, pass, working, state, timers } = harness();
+      const id = await working("claude-b", "claude");
+      const armed = timers.length;
+      await pass(60 * 60_000);
+      expect(timers).toHaveLength(armed);
+      status("claude-b", "idle");
+      expect(state(id)).toEqual(["unknown", "finished"]);
+      env.dead.add(42);
+      await pass(60_000);
+      expect(state(id)).toEqual(["unknown", "finished"]);
+      expect(timers.filter((timer) => timer.live)).toHaveLength(1);
+    });
   });
 
   it("does nothing at all while no task is delegated: no sends, no frames, no timer", () => {

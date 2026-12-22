@@ -35,6 +35,10 @@ const next = await client.tasks.wait(worker.id, { waitMs: 60000 })
 console.log(next.id, next.state, next.waiting, next.report?.outcome)
 ```
 
+In a program the host ends one `wait` after a minute at most. It answers at once while the task has a prompt or a report, so
+deal with that first, and call it again only while the task runs without one. The request itself has no limit: pass a `signal`
+if a host that stops answering must not hold your program. In a shell, `ovis sdk follow ID...` does all of that for your tasks.
+
 Read `ovis sdk guide orchestration` for parallel reviews. For two independent scopes,
 submit both before waiting and keep each task's ID, key and outcome separate.
 

@@ -13,8 +13,10 @@ assignments as the work needs. Either keeps its conversation, model and permissi
 
    ```sh
    ovis sdk call tasks.assign --input '{"from":"PANE_ID","to":"TARGET_PANE","agent":"agy","target":{"machineId":"local","paneId":"TARGET_PANE","binding":"BINDING"},"key":"UUID","prompt":"Review the diff without editing."}'
-   ovis sdk call tasks.wait --input '{"id":"TASK_ID","waitMs":60000}'
+   ovis sdk follow TASK_ID
    ```
+
+   The workspace skill says how to run the second one.
 
 3. Read the row again for each new assignment. After a lost answer send the identical request with the original key.
 

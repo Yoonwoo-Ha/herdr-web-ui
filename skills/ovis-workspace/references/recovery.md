@@ -5,9 +5,11 @@ Recover your own work without asking. A missing answer can mean that the action 
 | What happened | What to do |
 | --- | --- |
 | A call lost its reply | Look up the original task or job by its ID on the same PC. Without an ID, send the exact same request with the same key, parent and identity, within the journal's 24 hours. |
-| `tasks.wait` or `jobs.wait` timed out | The work still runs. Wait again on the same ID. |
-| A task reads `unknown` | It may have been sent, or the host restarted. Read the worker's conversation. If your prompt is a turn there, follow it to its end. If it is still in the input box, see [below](#a-prompt-left-in-the-box). Never send it to a second worker. |
-| A worker's agent ended in the middle of the work | Read what it left in its folder first. Start a new agent there with that state in its brief. |
+| `ovis sdk follow` was cut off, or its output was lost | Run the same command again. It keeps nothing, and reads the tasks as they are now. |
+| `jobs.wait` timed out | The work still runs. Wait again on the same ID. |
+| Ovis restarted (`host_restarted`) | Its workers run on. `ovis sdk follow` with the same IDs follows them by their panes. A report can be refused then: read the worker's reply. |
+| A task reads any other `unknown` | It may have been sent. Read the worker's conversation. If your prompt is a turn there, follow it to its end. If it is still in the input box, see [below](#a-prompt-left-in-the-box). Never send it to a second worker. |
+| A worker's agent ended in the middle of the work (`task_worker_gone`) | Read what it left in its folder first. Start a new agent there with that state in its brief. |
 | `tasks.cancel` or a closed view | The worker may still run. Check before you take over its files. |
 | A delegated session was cancelled after it was sent | It is released and still works. Read its conversation before you do the same work. |
 | A job on a restarted core, or a terminal you cannot verify | Leave it, and put it in the person's message. |

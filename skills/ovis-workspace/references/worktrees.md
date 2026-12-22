@@ -101,19 +101,17 @@ target, find out why it changed first. With the same one, assign once more under
 
 ## Watch them all
 
-`tasks.wait` follows one task for up to a minute. Run one wait for each open task, side by side, at most eight at a time:
+One command waits for all of them, and returns when one needs you:
 
 ```sh
-out=$(mktemp -d)
-for id in TASK_1 TASK_2 TASK_3; do ovis sdk call tasks.wait --input "{\"id\":\"$id\",\"waitMs\":50000}" >"$out/$id.json" 2>&1 & done
-wait; printf '%s\n' "$out"
+ovis sdk follow TASK_1 TASK_2 TASK_3
 ```
 
-Read each file, and wait again only on tasks that still run. The workspace skill says what each state means. A task with a
-report, an end or an open prompt answers at once: take it out of the loop until that is settled, or the loop spins.
+Do what it says, then run the command it printed for the rest. `ovis sdk guide orchestration` has how to run it: in the
+background in Claude Code, and again with the same IDs where a shell tool cut it off.
 
-For work sent with `sessions.delegate`, use `sessions.delegations` with `id`, `since` and `waitMs` the same way. That
-worker has no task ID to report to, so its prompt asks for the report file only, or for the report in its reply.
+Work sent with `sessions.delegate` has no task ID: wait for it with `sessions.delegations`, `id`, `since` and `waitMs`. That
+worker cannot report, so its prompt asks for the report file only, or for the report in its reply.
 
 ## Review and merge
 

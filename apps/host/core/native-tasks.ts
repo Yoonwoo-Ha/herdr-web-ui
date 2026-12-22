@@ -15,7 +15,7 @@ const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(va
 
 /** Why a sent task ended with no report. None of them is a result: the caller reads the worker's conversation. */
 const UNREPORTED: Record<DelegationEnding, string> = {
-  finished: "task_report_missing", lost: "task_turn_unknown", undelivered: "task_delivery_unknown",
+  finished: "task_report_missing", lost: "task_turn_unknown", undelivered: "task_delivery_unknown", gone: "task_worker_gone",
 };
 
 interface RecordEntry {

@@ -12,13 +12,14 @@ import * as herdr from "../herdr/client.ts";
 import * as claude from "../agents/claude/claude-selection.ts";
 import * as codex from "../agents/codex/codex-processes.ts";
 import * as agy from "../panes/agy-selection.ts";
-import { pinTarget, type AgentLaunch } from "../core/index.ts";
+import { agentInFront, pinTarget, type AgentLaunch } from "../core/index.ts";
 import * as starts from "../platform/process-start.ts";
 import { NativeTasks } from "../core/native-tasks.ts";
-import { DelegationBook, type SendResult } from "../core/delegations.ts";
+import { DelegationBook, WORKER_GONE_MS, type SendResult } from "../core/delegations.ts";
+import { successorOf, workerRuns } from "../core/delegation-target.ts";
 import * as served from "../runtime/capabilities.ts";
 import { HERDR_CORE } from "../runtime/capabilities.ts";
-import { agentInFront, nativeTaskRoutes } from "./native-task-routes.ts";
+import { nativeTaskRoutes } from "./native-task-routes.ts";
 
 afterEach(() => mock.restore());
 
@@ -76,6 +77,7 @@ function host(dir?: string, caller: Harness = "codex", worker: Harness = "codex"
       if (frame.delegations.some(item => item.id === "delegation-2" && item.state === "accepted")) acceptedAgain.resolve();
     },
     now: () => Date.now(), newId: () => orders.length ? "delegation-" + (orders.length + 1) : "delegation", schedule: () => () => {},
+    running: workerRuns, successor: async pin => successorOf(await passiveSnapshot() as never, pin),
   });
   spyOn(claude, "selectedClaudePane").mockImplementation(async pane => ({ ...pane, agent_session: {
     agent: "claude", kind: "id", value: state.session, selection: state.selection || state.session, source: "ovis:claude",
@@ -88,6 +90,7 @@ function host(dir?: string, caller: Harness = "codex", worker: Harness = "codex"
       : state.processes === "shell" ? [{ pid: 123, name: "bash", argv: ["bash"] }] : [{ pid: state.pid, name: worker, argv: [worker] }] } as never;
   });
   spyOn(starts, "processStartIdentity").mockImplementation(() => state.start);
+  spyOn(starts, "processAlive").mockImplementation(pid => state.processes === "listed" && pid === state.pid);
   spyOn(starts, "processStartUpperBound").mockImplementation(() => state.begun);
   const passiveSnapshot = async () => {
     if (!state.roster) throw new Error("no answer");
@@ -450,7 +453,7 @@ describe("native task lifecycle", () => {
     const other = await client.tasks.assign({ ...assignment, key: "other" });
     expect(await client.tasks.wait(other.id, { waitMs: 1000 })).toMatchObject({ state: "needs_terminal" });
     delegations.delegate({ pane: "C", terminal: "terminal-C" }, "B", "Someone else's", "k", null, { from: null, to: "agy" },
-      { binding: "b", terminal: "terminal-B", agent: "agy", pid: state.pid });
+      { binding: "b", terminal: "terminal-B", agent: "agy", pid: state.pid, start: state.start });
     await answer();
     expect(await client.tasks.read(task.id)).toMatchObject({ state: "needs_terminal", reason: "task_worker_busy" });
     expect(orders).toEqual(["Someone else's"]);
@@ -745,6 +748,82 @@ describe("native task lifecycle", () => {
     created.resolve();
     const lost = await client.tasks.start(input);
     expect(await client.tasks.wait(lost.id, { waitMs: 1000 })).toMatchObject({ state: "unknown", reason: "task_delivery_unknown" });
+  });
+
+  describe("a worker whose process ended in its open pane", () => {
+    async function killed(worker: Harness) {
+      const made = host(undefined, "codex", worker);
+      const { client, state, created, accepted, delegations } = made;
+      created.resolve();
+      const task = await client.tasks.start({ ...input, agent: worker });
+      await accepted;
+      delegations.receipt({ type: "task-receipt", pane_id: "B", request_id: "delegation",
+        ...(worker === "codex" ? { state: "started" as const, turn_id: "turn" } : { state: "outcome_unknown" as const }) }, "scope");
+      const status = (agent_status: string) => { state.status = agent_status; delegations.observe({ type: "pane-status", pane_id: "B", agent_status }); };
+      status("working");
+      const from = Date.now();
+      const clock = spyOn(Date, "now");
+      /** `ms` after the kill the pane is read again, and what the host asked about it is answered */
+      const later = async (ms: number, agent_status: string) => {
+        clock.mockReturnValue(from + ms);
+        status(agent_status);
+        for (let turn = 0; turn < 50; turn++) await Promise.resolve();
+        return client.tasks.read(task.id);
+      };
+      state.processes = "shell";
+      state.shown = false;
+      return { ...made, task, later, back: (pid: number) => Object.assign(state, { processes: "listed", shown: true, pid, start: pid }) };
+    }
+
+    it.each(harnesses)("ends the task of a %s with a reason of its own, which an accepted report clears", async worker => {
+      const { client, state, task, later, back } = await killed(worker);
+      expect(await later(0, "unknown")).toMatchObject({ state: "working" });
+      expect(await later(WORKER_GONE_MS - 1_000, "unknown")).toMatchObject({ state: "working" });
+      const ended = await later(WORKER_GONE_MS, "unknown");
+      expect(ended).toMatchObject({ state: "unknown", reason: "task_worker_gone" });
+      expect(ended.report).toBeUndefined();
+      // one from a new process is refused where its binding changed with it: this one reads as before
+      back(state.pid + 1);
+      const reported = await client.tasks.report(task.id, { by: "B", outcome: "completed", summary: "late" });
+      expect(reported.report?.summary).toBe("late");
+      expect(reported.reason).toBeUndefined();
+    });
+
+    it.each(harnesses)("keeps the task of a %s its person started again in time", async worker => {
+      const { state, later, back } = await killed(worker);
+      await later(0, "unknown");
+      back(state.pid + 1);
+      for (const ms of [6_000, WORKER_GONE_MS, 5 * 60_000]) expect(await later(ms, "idle")).toMatchObject({ state: "working" });
+      expect((await later(6 * 60_000, "working")).reason).toBeUndefined();
+    });
+
+    it("ends it when another conversation, or another agent, has the pane now", async () => {
+      for (const taken of ["conversation", "agent"]) {
+        const { state, later, back } = await killed("claude");
+        await later(0, "unknown");
+        if (taken === "conversation") {
+          back(state.pid + 1);
+          state.session = "second";
+        } else spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: "B", shell_pid: 123, foreground_processes: [{ pid: 9, name: "codex", argv: ["codex"] }] } as never);
+        expect(await later(WORKER_GONE_MS, "idle")).toMatchObject({ state: "unknown", reason: "task_worker_gone" });
+        mock.restore();
+      }
+    });
+
+    it("keeps it while its pane cannot be read, or the agent there has not named its conversation yet", async () => {
+      for (const unread of ["roster", "processes", "conversation"]) {
+        const { state, later, back } = await killed("codex");
+        await later(0, "unknown");
+        if (unread === "roster") state.roster = false;
+        else if (unread === "processes") state.processes = "fails";
+        else {
+          back(state.pid + 1);
+          state.named = false;
+        }
+        expect(await later(5 * 60_000, "idle")).toMatchObject({ state: "working" });
+        mock.restore();
+      }
+    });
   });
 
   it("assigns to a worker in another workspace of this PC, whose own tasks may name it as their parent", async () => {

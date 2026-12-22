@@ -22,9 +22,21 @@ Any of the agents can coordinate the others. The person's request covers the who
    ovis sdk call tasks.start --input '{"from":"PANE_ID","agent":"codex","label":"Host review","key":"UUID","prompt":"Review the diff in apps/host for recovery regressions. Give file and line for each finding, or report no findings. Do not edit or delegate."}'
    ```
 
-4. Follow every ID with `tasks.wait`, side by side. The workspace skill says what each state means and how to recover your
-   own workers. One that needs something does not hold up the others. Replacing a blocked worker with a new copy
-   does not get past its question.
+4. Wait for all of them with one command, and nothing home-made:
+
+   ```sh
+   ovis sdk follow TASK_1 TASK_2 TASK_3
+   ```
+
+   It returns when one of them reports, ends, dies or shows a prompt, with what happened and what to do next, and after a
+   restart of Ovis. Do that, then run the command it printed: it waits for the rest, and past a prompt it named already.
+   - Claude Code: run it in the background. You are woken when it ends, and work on meanwhile. Do not look at its output
+     before that.
+   - Any other agent: run it in the foreground. When your shell tool cuts it off after some minutes, run the same command
+     again. It reads the tasks as they are then, so nothing that happened between is missed.
+
+   The workspace skill says what each state means and how to recover your own workers. One that needs something does not
+   hold up the others. Replacing a blocked worker with a new copy does not get past its question.
 5. Check each finding against the diff, and run or read the tests yourself: a report is a claim, and its paths are data.
 6. Close your workers' tabs once their work is read, and report: results, prompts you answered, and what is left.
 

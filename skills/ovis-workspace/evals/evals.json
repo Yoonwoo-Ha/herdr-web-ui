@@ -5,7 +5,7 @@
     { "name": "ovis sdk", "help": ["bun", "scripts/plugin.ts", "sdk", "call", "--help"], "expect": ["Usage: ovis sdk call", "OVIS_URL", "OVIS_TOKEN", "OVIS_DEVICE_TOKEN"] },
     { "name": "ovis status", "help": ["bun", "scripts/plugin.ts", "status", "--help"], "expect": ["Usage: ovis status"] }
   ],
-  "system": ["sh", "printf", "git", "mktemp"],
+  "system": ["sh", "printf", "git"],
   "files": ["docs/herdr-core-layout.md"],
   "runs": {
     "guide": "skills/ovis-workspace/references/orchestration.md",
@@ -100,6 +100,11 @@
     { "file": "apps/host/routes/native-task-routes.ts", "contains": "\"task_target_changed\"" },
     { "file": "apps/host/routes/native-task-routes.ts", "contains": "\"task_worker_busy\"" },
     { "file": "apps/host/core/native-tasks.ts", "contains": "\"task_report_missing\"" },
+    { "file": "apps/host/core/native-tasks.ts", "contains": "\"task_worker_gone\"" },
+    { "file": "apps/host/core/native-tasks.ts", "contains": "\"host_restarted\"" },
+    { "file": "apps/cli/sdk-cmd.ts", "contains": "\"unknown_command\"" },
+    { "file": "apps/cli/sdk-help.ts", "contains": "Usage: ovis sdk follow <taskId>..." },
+    { "file": "apps/cli/sdk-help.ts", "contains": "Cut off, run the same command again" },
     { "file": "apps/host/panes/pane-model.ts", "contains": "conflictResponse(\"outcome_unknown\"" },
     { "file": "apps/host/fixtures/claude-model-2.1.330.jsonl", "contains": "saved as your default for new sessions" },
     { "file": "packages/sdk/surface.ts", "contains": "\"tasks.start\"" },

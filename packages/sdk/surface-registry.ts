@@ -243,7 +243,7 @@ const SURFACE_SPECS = [
   {
     ...TASK_WRITE,
     name: "tasks.start",
-    description: "Open a new tab in the mode the person saved for that agent and delegate once its conversation is verified. To keep an existing tab's permissions, use tasks.assign. Reuse the same key on a lost response. Follow the ID with tasks.wait.",
+    description: "Open a new tab in the mode the person saved for that agent and delegate once its conversation is verified. To keep an existing tab's permissions, use tasks.assign. Reuse the same key on a lost response. Then wait with the shell command `ovis sdk follow ID...`, or tasks.wait.",
     schema: z.strictObject({
       ...TASK_FIELDS,
       label: TASK_LABEL,
@@ -252,7 +252,7 @@ const SURFACE_SPECS = [
   {
     ...TASK_WRITE,
     name: "tasks.assign",
-    description: "Reuse an idle agent the person chose, or your own worker, with its current permissions. For each new assignment verify the workspace, terminal and intended conversation using sessions.list. A first agy turn can change the binding. If unsure, stop. Use the verified row's paneId as to and copy its full target. Follow the ID with tasks.wait.",
+    description: "Reuse an idle agent the person chose, or your own worker, with its current permissions. For each new assignment verify the workspace, terminal and intended conversation using sessions.list. A first agy turn can change the binding. If unsure, stop. Use the verified row's paneId as to and copy its full target. Then wait with the shell command `ovis sdk follow ID...`, or tasks.wait.",
     schema: z.strictObject({
       ...TASK_FIELDS,
       to: NON_EMPTY.meta({ description: "The selected worker pane ID." }),
@@ -274,7 +274,7 @@ const SURFACE_SPECS = [
   {
     ...TASK_READ,
     name: "tasks.wait",
-    description: "Wait for a worker report, a request for help or an end state. Returns current state on timeout.",
+    description: "Wait up to a minute for a worker report, a request for help or an end state. Returns current state on timeout. In a shell, `ovis sdk follow ID...` waits for several tasks without a limit.",
     schema: z.strictObject({
       id: TASK_ID,
       waitMs: z.int().min(0).max(TASK_WAIT_MS).optional(),

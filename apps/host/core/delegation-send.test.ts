@@ -172,9 +172,9 @@ function realHost(options: { holdTurns?: boolean } = {}) {
     scopeOf: (client, paneId, requestId) => pendingFrames.tasks.keyOf(client, paneId, requestId),
   };
   const book = new DelegationBook({ waiting: () => false, send: (task) => sendDelegatedTask(hooks, task), publish: () => {}, now: () => Date.now(),
-    newId: () => crypto.randomUUID(), schedule: () => () => {} });
+    newId: () => crypto.randomUUID(), running: () => undefined, successor: async () => undefined, schedule: () => () => {} });
   pendingFrames.tasks.watch((receipt, key) => book.receipt(receipt, key));
-  const pin = { binding: sessionBinding(pane as never, "runtime")!, terminal: "terminal-B", agent: "codex", pid: 41001 };
+  const pin = { binding: sessionBinding(pane as never, "runtime")!, terminal: "terminal-B", agent: "codex", pid: 41001, start: null };
   const delegate = (grant?: unknown, text = "review") => book.delegate({ pane: "A", terminal: "terminal-A", grant }, "B", text, crypto.randomUUID(), null, { from: "claude", to: "codex" }, pin);
   /** another driving device's page, attached to the target, sending as pages do */
   const page = (deviceId: string) => {

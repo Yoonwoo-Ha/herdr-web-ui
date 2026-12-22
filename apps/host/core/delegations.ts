@@ -28,6 +28,8 @@ export interface DelegationPin {
   readonly agent: string;
   /** the agent's process in front of the pane then, when the host saw one */
   readonly pid: number | null;
+  /** when that process started, which tells it from a later one with its number. `null`: it cannot be looked at */
+  readonly start: number | null;
 }
 
 /** How the send ended: typing started (`sent`), nothing was or will be typed (`refused`), or the PC cannot tell. */
@@ -35,10 +37,10 @@ export type SendResult = { readonly sent: true } | { readonly refused: { readonl
 
 /**
  * How a task's turn ended, as far as this PC saw it: `finished` (the turn is over), `lost` (it ran, and its end was not
- * seen), or `undelivered` (nothing proved it running, so its delivery itself is not certain). The host's own reading: a
- * Delegation does not carry it.
+ * seen), `undelivered` (nothing proved it running, so its delivery itself is not certain), or `gone` (its worker's process
+ * ended in the open pane, and nobody took the conversation up there). The host's own reading: a Delegation does not carry it.
  */
-export type DelegationEnding = "finished" | "lost" | "undelivered";
+export type DelegationEnding = "finished" | "lost" | "undelivered" | "gone";
 
 export interface Sending {
   /** stop the send where it is: a write not yet made is never made (the send then ends refused) */
@@ -59,6 +61,13 @@ export interface DelegationPorts {
   publish(frame: DelegationsFrame): void;
   now(): number;
   newId(): string;
+  /** Whether the very process `pin` names still runs. `undefined`: this PC cannot tell, which never ends a task. */
+  running(pin: DelegationPin): boolean | undefined;
+  /**
+   * Who has the pinned terminal once that process ended: the same conversation in a new process (its pin), or nobody of
+   * it (`null`). `undefined` proves neither: an agent there has not named its conversation yet, or the pane cannot be read.
+   */
+  successor(pin: DelegationPin): Promise<DelegationPin | null | undefined>;
   /** runs `run` at `at` (the host's clock); the returned function cancels it */
   schedule(at: number, run: () => void): () => void;
 }
@@ -95,6 +104,16 @@ interface Entry {
   worked?: boolean;
   /** the target rests while work its turn started still runs: that turn goes on by itself */
   background?: boolean;
+  /** the target as last confirmed: a worker its person started again in the same conversation is a new process */
+  pin: DelegationPin;
+  /** since when `pin`'s process is known to have ended */
+  gone?: number | undefined;
+  /** since when a new process has the conversation and has not worked in it: its rest is no turn's end */
+  restarted?: number | undefined;
+  /** when the worker's process is looked at next */
+  lookAt?: number;
+  /** a question to `successor` is on its way */
+  asking?: boolean;
   /** how a task that is `done` or `unknown` ended */
   ending?: DelegationEnding;
   /** the cancel on its way: a second cancel answers what this one does */
@@ -119,6 +138,9 @@ export const DELEGATION_LIMIT = 64;
 /** How long a task may stay without a change before the PC calls its end unknown: accepted and not run, or running. */
 export const DELEGATION_IDLE_MS = 10 * 60_000;
 export const DELEGATION_RUN_MS = 2 * 60 * 60_000;
+/** How often the process of a worker that is not at work is looked at, and how long its person has to start it again. */
+export const WORKER_LOOK_MS = 10_000;
+export const WORKER_GONE_MS = 30_000;
 /** Readers waiting for a change at once: one more is answered with what is there now. */
 export const DELEGATION_WAITERS = 64;
 /** Keys remembered at most; past it the oldest ended task's key goes first. */
@@ -224,7 +246,7 @@ export class DelegationBook {
     const sent = sending.done.then((result) => this.sendEnded(entry, result), () => this.sendEnded(entry, { unknown: true }));
     const slot = slotOf(source, key);
     const hash = JSON.stringify(request);
-    entry = { delegation, hash, slot, fromTerminal: source.terminal, toTerminal: pin.terminal, scope: sending.scope,
+    entry = { delegation, hash, slot, fromTerminal: source.terminal, toTerminal: pin.terminal, scope: sending.scope, pin,
       status: roster.status ?? "unknown", waiting: false, sending, sent };
     this.entries.set(delegation.id, entry);
     this.keys.delete(slot);
@@ -312,24 +334,68 @@ export class DelegationBook {
     if (message.type === "pane-exited") return this.paneGone(message.pane_id);
     if (message.type !== "pane-status" || this.entries.size === 0) return;
     const status = message.agent_status;
+    let looked = false;
     for (const entry of this.entries.values()) {
       const { delegation } = entry;
       if (delegation.to !== message.pane_id || DELEGATION_ENDED.has(delegation.state)) continue;
       if (isAgentBusy(status) && isAgentAtRest(entry.status)) entry.worked = true;
       entry.status = status;
       entry.background = message.background_wait === true;
+      if (isAgentBusy(status)) entry.restarted = undefined;
+      if (this.watched(entry)) { this.look(entry); looked = true; }
       if (entry.untracked && isAgentBusy(status) && delegation.state === "accepted") this.update(entry, { state: "working" });
       else if (this.rested(entry)) continue;
       else if (this.waitingNow(entry) !== entry.waiting) this.update(entry, {});
     }
+    if (looked) this.prune();
+  }
+
+  /**
+   * Whether the worker's process has to be looked at: its pane is not at work, so no turn on its screen explains the
+   * wait. A send on its way has its own end first. A process already known to have ended is followed in any state.
+   */
+  private watched(entry: Entry): boolean {
+    const { pid, start } = entry.pin;
+    return !entry.sending && pid !== null && start !== null && (entry.gone !== undefined || !isAgentBusy(entry.status));
+  }
+
+  /**
+   * Looks whether the worker still runs. Once its process ended, its person has WORKER_GONE_MS to start the agent again:
+   * the same conversation in a new process takes the task over, and a task nobody took over ends there. While neither is
+   * proven the task goes on, to its own deadline.
+   */
+  private look(entry: Entry): void {
+    const now = this.ports.now();
+    entry.lookAt = now + WORKER_LOOK_MS;
+    if (entry.gone === undefined) {
+      if (this.ports.running(entry.pin) !== false) return;
+      entry.gone = now;
+    }
+    if (entry.asking) return;
+    entry.asking = true;
+    const { pin } = entry;
+    void this.ports.successor(pin).catch(() => undefined).then((next) => {
+      entry.asking = false;
+      if (this.entries.get(entry.delegation.id) !== entry || DELEGATION_ENDED.has(entry.delegation.state) || entry.gone === undefined) return;
+      if (next) {
+        // the turn it was given ended with its process: from here the task follows what the conversation does next
+        entry.pin = next;
+        entry.gone = undefined;
+        entry.untracked = true;
+        entry.restarted = isAgentBusy(entry.status) ? undefined : this.ports.now();
+        this.prune();
+      } else if (next === null && this.ports.now() - entry.gone >= WORKER_GONE_MS) this.update(entry, { state: "unknown" }, false, "gone");
+    });
   }
 
   /**
    * Ends a running task whose agent names no turn once its target rests. That turn is over, and nothing says how: it
-   * stays `unknown`, `finished` only as its ending. A rest on the turn's own background work ends nothing.
+   * stays `unknown`, `finished` only as its ending. A rest on the turn's own background work ends nothing, nor does that
+   * of a worker whose process ended: Herdr 1 reads a killed Claude done before it reads its pane unknown.
    */
   private rested(entry: Entry): boolean {
     if (!entry.untracked || entry.background || entry.delegation.state !== "working" || !isAgentAtRest(entry.status)) return false;
+    if (entry.gone !== undefined || entry.restarted !== undefined || this.ports.running(entry.pin) === false) return false;
     this.update(entry, { state: "unknown" }, false, "finished");
     return true;
   }
@@ -437,11 +503,19 @@ export class DelegationBook {
       }
       // the send has its own deadline (its port); a task left accepted, or running, past its own ends unknown
       if (entry.sending) continue;
-      const deadline = updated_at + (state === "working" ? DELEGATION_RUN_MS : DELEGATION_IDLE_MS);
+      // a turn that ended with its process runs no more, unless a new one is at work: it waits as a task not begun does
+      const cut = isAgentBusy(entry.status) ? undefined : entry.gone ?? entry.restarted;
+      const deadline = cut !== undefined ? Math.max(updated_at, cut) + DELEGATION_IDLE_MS
+        : updated_at + (state === "working" ? DELEGATION_RUN_MS : DELEGATION_IDLE_MS);
       if (deadline <= now) {
         this.update(entry, { state: "unknown" });
         next = Math.min(next, entry.delegation.updated_at + DELEGATION_KEEP_MS);
-      } else next = Math.min(next, deadline);
+        continue;
+      }
+      next = Math.min(next, deadline);
+      if (!this.watched(entry)) continue;
+      if ((entry.lookAt ?? now) <= now) this.look(entry);
+      next = Math.min(next, entry.lookAt!);
     }
     // a remembered key goes once its day is over, or when too many are kept (the oldest first); no timer waits for it
     for (const [slot, record] of this.keys) {

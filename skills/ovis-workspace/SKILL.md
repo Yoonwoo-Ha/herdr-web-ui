@@ -49,7 +49,7 @@ task. After a lost answer send the identical request with the same key: it never
 
 ```sh
 ovis sdk call tasks.start --input '{"from":"YOUR_PANE","agent":"codex","key":"UUID","prompt":"Review the diff. Do not edit.","label":"Review"}'
-ovis sdk call tasks.wait --input '{"id":"TASK_ID","waitMs":60000}'
+ovis sdk follow TASK_ID ANOTHER_TASK_ID
 ovis sdk call tasks.read --input '{"id":"TASK_ID"}'
 ovis sdk call tasks.list
 ovis sdk call tasks.cancel --input '{"id":"TASK_ID","by":"YOUR_PANE"}'
@@ -58,14 +58,23 @@ ovis sdk call tasks.cancel --input '{"id":"TASK_ID","by":"YOUR_PANE"}'
 `tasks.start` opens a tab in your workspace. For a tab that is open already, in any workspace of this PC, use
 `tasks.assign` (`ovis sdk guide agents`). A cancelled task can leave its worker running.
 
+**Wait with `ovis sdk follow` and every open ID in one command.** It returns when one of them reports, ends, dies or shows
+a prompt, says what to do next, and prints the command for the next wait. It has no limit of its own. In Claude Code run it
+in the background: you are woken when it ends, and can go on meanwhile. Any other agent runs it in the foreground, and when
+its shell tool cuts it off, runs the same command again: nothing is missed. Build no loop of your own from `tasks.read` or
+`tasks.wait`. Only where the installed `ovis` is older and does not know the command (`unknown_command`), call `tasks.wait`
+on each ID instead, again after each minute.
+
 | The task reads | What to do |
 | --- | --- |
-| Still `accepted` or `working`, or the wait timed out | Wait again on the same ID. |
+| Still `accepted` or `working` | It runs. Go on waiting with `ovis sdk follow`. |
 | A `reason` that starts with `codex_` | Ovis cannot confirm that Codex, and nothing was sent. `codex_target_off`: the Ovis host needs `OVIS_CODEX_SHELL=1`. `codex_version_unsupported`: another Codex version is needed. `codex_first_prompt`: the person sends Codex a first message in that tab, with Herdr's Codex integration installed (`herdr integration install codex`). Tell them which, and offer another agent. |
-| `waiting: true` | The worker shows a prompt: `ovis sdk guide orchestration`. A new worker (`opening`) gets its task by itself once that is answered: do not start or assign it again. Every wait answers at once meanwhile, so pause between reads. |
+| `waiting: true` | The worker shows a prompt: `ovis sdk guide orchestration`. A new worker (`opening`) gets its task by itself once that is answered: do not start or assign it again. The command `ovis sdk follow` printed waits past the prompt it named. |
 | `needs_terminal` | Nothing was sent. For your own worker, read `sessions.prompt`: a prompt goes by the same guide. Without one, wait until `sessions.list` shows it idle with a `target`, then use `tasks.assign` with a new key. |
 | `failed` before it started (`agent_start_failed`) | Close that tab and start once more with a new key. After a second failure, leave it for the person. |
 | `task_report_missing` | The turn ended without a report, which is no result. Read the worker's conversation. |
+| `task_worker_gone` | The worker's process ended in its open tab, and nobody started it again. Read what it left: `ovis sdk guide recovery`. |
+| `host_restarted` | Ovis restarted, and the worker may run on. `ovis sdk follow` follows it by its pane. Do not send it again. |
 | Any other `unknown` | It may have been sent: `ovis sdk guide recovery`. Do not send it again. |
 | A `report` | A claim. Check it against the work. |
 

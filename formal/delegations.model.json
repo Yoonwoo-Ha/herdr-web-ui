@@ -6,6 +6,42 @@
       "before": "        workers.push(entry.fromTerminal);\n",
       "after": "",
       "breaks": "noCycleAndConsistent"
+    },
+    {
+      "name": "a-dead-workers-rest-is-a-finished-turn",
+      "before": "entry.gone !== undefined || entry.restarted !== undefined || this.ports.running(entry.pin) === false",
+      "after": "entry.restarted !== undefined",
+      "breaks": "endsForWhatHappened"
+    },
+    {
+      "name": "a-worker-started-again-finishes-by-resting",
+      "before": "entry.gone !== undefined || entry.restarted !== undefined || this.ports.running",
+      "after": "entry.gone !== undefined || this.ports.running",
+      "breaks": "endsForWhatHappened"
+    },
+    {
+      "name": "a-worker-is-gone-at-once",
+      "before": "this.ports.now() - entry.gone >= WORKER_GONE_MS",
+      "after": "this.ports.now() - entry.gone >= 0",
+      "breaks": "endsForWhatHappened"
+    },
+    {
+      "name": "an-agent-that-is-starting-is-nobody",
+      "before": "} else if (next === null && ",
+      "after": "} else if (",
+      "breaks": "endsForWhatHappened"
+    },
+    {
+      "name": "a-worker-nobody-can-look-at-is-gone",
+      "before": "if (this.ports.running(entry.pin) !== false) return;",
+      "after": "if (this.ports.running(entry.pin) === true) return;",
+      "breaks": "endsForWhatHappened"
+    },
+    {
+      "name": "a-worker-is-looked-at-only-as-its-pane-changes",
+      "before": "      next = Math.min(next, entry.lookAt!);\n",
+      "after": "",
+      "breaks": "aGoneWorkerIsHeardOf"
     }
   ]
 }

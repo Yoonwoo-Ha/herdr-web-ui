@@ -33,6 +33,7 @@ import { ATTACH_HELD_RETRY_MS, ATTACH_HOLD_MS, ATTACH_RELOOKUP_FOR_MS, ATTACH_RE
 import { createTerminalRegistry } from "./terminals.ts";
 import { onConversationDelta } from "../agents/common/conversation-delta.ts";
 import { DelegationBook } from "./delegations.ts";
+import { successorOf, workerRuns } from "./delegation-target.ts";
 import { NativeTasks } from "./native-tasks.ts";
 import { MachineJobs } from "./machine-jobs.ts";
 import { sendDelegatedTask } from "./delegation-send.ts";
@@ -121,6 +122,8 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
     publish: (frame) => { nativeTasks.observe(frame.delegations, (id) => delegations.ending(id)); status.broadcastAll(frame); },
     now: () => Date.now(),
     newId: () => crypto.randomUUID(),
+    running: workerRuns,
+    successor: async (pin) => successorOf(await passiveSnapshot(), pin),
     schedule: (at, run) => {
       const timer = setTimeout(run, Math.max(0, at - Date.now()));
       timer.unref();

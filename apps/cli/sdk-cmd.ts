@@ -21,6 +21,7 @@ import {
 } from "../../packages/sdk/index.ts";
 import { DEFAULT_OVIS_URL, sdkHelp } from "./sdk-help.ts";
 import { exitAfterOutput } from "./cli-output.ts";
+import { followTasks, parseFollowed, type Followed } from "./follow-tasks.ts";
 import type { commandServer } from "./plugin-port.ts";
 import sdkGuide from "../../skills/ovis-workspace/references/sdk.md" with { type: "text" };
 import agentsGuide from "../../skills/ovis-workspace/references/agents.md" with { type: "text" };
@@ -868,6 +869,43 @@ async function handleCall(args: readonly string[], deps: SdkCommandDeps, stdout:
   }
 }
 
+const CONNECTION_FLAGS = new Map<string, keyof ConnectionFlagInput>([
+  ["--url", "url"], ["--token", "token"], ["--token-env", "tokenEnv"], ["--device-token", "deviceToken"], ["--device-token-env", "deviceTokenEnv"],
+]);
+
+async function handleFollow(args: readonly string[], deps: SdkCommandDeps, stdout: (text: string) => void, stderr: (text: string) => void): Promise<number> {
+  if (args.length === 0 || args.includes("-h") || args.includes("--help")) {
+    stdout(sdkHelp("follow"));
+    return 0;
+  }
+  const tasks: Followed[] = [];
+  const flags: Partial<Record<keyof ConnectionFlagInput, string>> = {};
+  let timeoutMs: number | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const { name, inlineValue } = splitFlagToken(args[i]!);
+    if (!name.startsWith("-")) {
+      tasks.push(parseFollowed(args[i]!));
+      continue;
+    }
+    const connection = CONNECTION_FLAGS.get(name);
+    if (!connection && name !== "--timeout") {
+      throw new OvisError({ kind: "usage", code: "unknown_option", message: `Unknown flag "${name}" for ovis sdk follow.`, hint: "Run `ovis sdk follow --help` for usage." });
+    }
+    const { value, nextIndex } = readFlagValue(args, i, name, inlineValue);
+    i = nextIndex;
+    if (connection) flags[connection] = value;
+    else {
+      timeoutMs = Number(value) * 1000;
+      if (value.trim() === "" || !Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "--timeout takes a number of seconds above 0." });
+    }
+  }
+  if (tasks.length === 0) throw new OvisError({ kind: "usage", code: "missing_argument", message: "ovis sdk follow requires at least one task ID." });
+  // a flag that names no host or a token that is not there is this command's fault, not a host that is away
+  resolveOvisConnection(flags, deps.env ?? process.env);
+  return followTasks({ tasks, connect: () => commandClient(flags, deps, { name: "ovis-sdk", tool: "tasks.wait" }), stdout, stderr,
+    timeoutMs, flags: Object.keys(flags).length > 0 || timeoutMs !== undefined, signal: deps.signal });
+}
+
 /** Executes `ovis sdk <subcommand> [args...]` and returns the process exit code. */
 export async function runSdkCommand(
   argv: readonly string[],
@@ -903,12 +941,14 @@ export async function runSdkCommand(
         return handleInspect(subcommand, rest, stdout);
       case "call":
         return await handleCall(rest, deps, stdout);
+      case "follow":
+        return await handleFollow(rest, deps, stdout, stderr);
       default:
         throw new OvisError({
           kind: "usage",
           code: "unknown_command",
           message: `Unknown ovis sdk command "${subcommand}".`,
-          hint: "Valid commands: list, guide, describe, call. Run `ovis sdk --help` for usage.",
+          hint: "Valid commands: list, guide, describe, call, follow. Run `ovis sdk --help` for usage.",
           details: { subcommand },
         });
     }

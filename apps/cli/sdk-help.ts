@@ -49,6 +49,23 @@ export function sdkHelp(subcommand?: string): string {
         "  -h, --help               Show this help",
         "",
       ].join("\n");
+    case "follow":
+      return [
+        "Usage: ovis sdk follow <taskId>... [flags]",
+        "",
+        "Wait for tasks you handed out with tasks.start or tasks.assign. Returns when one of them reports, ends, dies or",
+        "shows a prompt that was not named yet, or when Ovis restarted, with what happened to each and what to do next.",
+        "It has no time limit of its own. Cut off, run the same command again: it reads the tasks as they are now, so",
+        "nothing is missed. To wait again after it returned, run the command it printed: an ID there carries a mark",
+        "(ID:mark) of what you were told, so an open prompt does not end the next wait at once.",
+        "",
+        "Flags:",
+        "  --timeout <seconds>      Return after this long with nothing new",
+        "  --url, --token, --token-env, --device-token, --device-token-env",
+        "                           As in ovis sdk call",
+        "  -h, --help               Show this help",
+        "",
+      ].join("\n");
     default:
       return [
         "Usage: ovis sdk <command> [arguments]",
@@ -61,6 +78,7 @@ export function sdkHelp(subcommand?: string): string {
         "  guide <topic>                             Read an offline agent guide",
         "  describe <toolName> [--json]              Show tool metadata and JSON Schema",
         "  call <toolName> [--input <json> | --k v]  Invoke a tool and print JSON result",
+        "  follow <taskId>...                        Wait until one of your tasks needs you",
         "",
         "Environment:",
         `  OVIS_URL           Target Ovis host URL (default: the Ovis the ovis command belongs to, else ${DEFAULT_OVIS_URL})`,

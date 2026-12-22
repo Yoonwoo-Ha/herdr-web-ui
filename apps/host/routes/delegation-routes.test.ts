@@ -46,7 +46,7 @@ function host() {
       arrived = Promise.withResolvers<void>();
       return { abort: () => done.resolve({ refused: { code: "read_only", message: "aborted" } }), done: done.promise, scope: order.id };
     },
-    publish: () => {}, now: () => Date.now(), newId: () => crypto.randomUUID(), schedule: () => () => {},
+    publish: () => {}, now: () => Date.now(), newId: () => crypto.randomUUID(), running: () => undefined, successor: async () => undefined, schedule: () => () => {},
   });
   const core = { delegations: book, passiveSnapshot: async () => snapshot() };
   const devices = { canDrive: () => state.drives, gated: false };
@@ -180,7 +180,7 @@ describe("delegation routes", () => {
 
   it("cancels nothing for a caller whose access ended while its request body was on its way", async () => {
     const { ask, book, state } = host();
-    const { delegation } = book.delegate({ pane: "A", terminal: "term-A" }, "B", "review", "k1", null, { from: "claude", to: "codex" }, { binding: "x", terminal: "term-B", agent: "codex", pid: null });
+    const { delegation } = book.delegate({ pane: "A", terminal: "term-A" }, "B", "review", "k1", null, { from: "claude", to: "codex" }, { binding: "x", terminal: "term-B", agent: "codex", pid: null, start: null });
     const body = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
     const stream = new ReadableStream<Uint8Array>({ start: (controller) => body.resolve(controller) });
     const pending = ask(DELEGATION_CANCEL_PATH, stream, "sdk");
@@ -234,7 +234,7 @@ describe("delegation routes", () => {
 
   it("lets the delegator or a person cancel a task, and no other pane", async () => {
     const { ask, book } = host();
-    const { delegation } = book.delegate({ pane: "A", terminal: "term-A" }, "B", "review", "k1", null, { from: "claude", to: "codex" }, { binding: "x", terminal: "term-B", agent: "codex", pid: null });
+    const { delegation } = book.delegate({ pane: "A", terminal: "term-A" }, "B", "review", "k1", null, { from: "claude", to: "codex" }, { binding: "x", terminal: "term-B", agent: "codex", pid: null, start: null });
     expect(await ask(DELEGATION_CANCEL_PATH, { id: delegation.id })).toMatchObject({ status: 403, code: "delegation_not_delegator" });
     expect(await ask(DELEGATION_CANCEL_PATH, { id: delegation.id, by: "S" })).toMatchObject({ status: 403, code: "delegation_not_delegator" });
     expect(book.get(delegation.id)?.state).toBe("sent");
@@ -263,7 +263,7 @@ describe("delegations on another PC", () => {
 
   it("refuses to make or cancel a task another PC passed on with this PC's credential, and still answers its reads", async () => {
     const { ask, book, state, sends } = host();
-    const { delegation } = book.delegate({ pane: "A", terminal: "term-A" }, "B", "review", "k0", null, { from: "claude", to: "codex" }, { binding: "x", terminal: "term-B", agent: "codex", pid: null });
+    const { delegation } = book.delegate({ pane: "A", terminal: "term-A" }, "B", "review", "k0", null, { from: "claude", to: "codex" }, { binding: "x", terminal: "term-B", agent: "codex", pid: null, start: null });
     state.throughPc = true;
     expect(await ask(DELEGATE_PATH, { from: "A", to: "B", message: "review", key: "k1" })).toMatchObject({ status: 409, code: "delegation_remote_unsupported" });
     expect(await ask(DELEGATION_CANCEL_PATH, { id: delegation.id, by: "A" })).toMatchObject({ status: 409, code: "delegation_remote_unsupported" });
