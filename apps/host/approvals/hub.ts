@@ -293,6 +293,10 @@ const publicOf = (entry: Pending): HeldApproval => ({
 
 const subjectOf = (entry: Pending): string => entry.subject ?? entry.command;
 
+/** Whether the dialog may be this request's: one of its kind, not showing another command whole. */
+const mayShow = ({ command, kind }: ApprovalDialog, entry: Pending): boolean =>
+  entry.dialog === kind && (command === null || shows(command, subjectOf(entry)));
+
 /**
  * Where the hub listens: the socket in its folder, or on Windows, where a socket is not offered here, a named pipe of a
  * name no other hub has. That name is new each run, so a restarted server is never at an earlier run's.
@@ -317,6 +321,8 @@ export class ApprovalHub {
   private hookOrder = 0;
   private readonly launches = new Map<string, Launch>();
   private readonly pending = new Map<string, Pending[]>();
+  /** the answers being checked (deliver): `doubted` once a request their dialog may show left, as the dialog may have been that one's */
+  private readonly checks = new Set<{ readonly paneId: string; readonly dialog: ApprovalDialog; doubted: boolean }>();
   /** each pane's agent's permission mode, as its hook last told */
   private readonly modes = new Map<string, ToldMode>();
   /** each pane's agent's session, as its hook last told, with the launch whose hook told it */
@@ -829,6 +835,7 @@ export class ApprovalHub {
         const left = (this.pending.get(paneId) ?? []).filter((other) => other !== entry);
         if (left.length) this.pending.set(paneId, left);
         else this.pending.delete(paneId);
+        for (const check of this.checks) if (check.paneId === paneId && mayShow(check.dialog, entry)) check.doubted = true;
         reply(decision, answered);
         this.options.onSettled?.(paneId);
         return true;
@@ -890,9 +897,8 @@ export class ApprovalHub {
    */
   private open(paneId: string, dialog: ApprovalDialog | null): Pending[] {
     if (dialog === null) return [];
-    const { command, kind } = dialog;
-    const open = this.currentRequests(paneId).filter((entry) => entry.dialog === kind && (command === null || shows(command, subjectOf(entry))));
-    return command === null && open.length > 1 && open.some((entry) => entry.pinned) ? [] : open;
+    const open = this.currentRequests(paneId).filter((entry) => mayShow(dialog, entry));
+    return dialog.command === null && open.length > 1 && open.some((entry) => entry.pinned) ? [] : open;
   }
 
   /**
@@ -942,16 +948,23 @@ export class ApprovalHub {
       && open.every((entry) => entry.command === latest.command && subjectOf(entry) === subjectOf(latest) && entry.description === latest.description);
   }
 
-  /** Keep the request cancellable by stop, timeout or a new card while verification waits. */
+  /**
+   * Keep the request cancellable by stop, timeout or a new card while verification waits. Where `confirm` looks at the
+   * screen again, a request the dialog does not show may come or go meanwhile. One it may show refuses the answer: `bound`
+   * finds it while it is held, `doubted` once it left. With no such look any change refuses it: the dialog may be gone.
+   */
   private deliver(paneId: string, held: Pending, dialog: ApprovalDialog, response: ApprovalDecision | QuestionAnswer,
     confirm?: () => Promise<boolean>): boolean | Promise<boolean> {
     const send = () => typeof response === "string" ? held.settle(response) : held.settle("allow", response);
     if (!held.verify && !confirm) return send();
     const launch = held.launch;
     const requests = this.pending.get(paneId);
+    const check = { paneId, dialog, doubted: false };
+    this.checks.add(check);
     const verify = async () => (!held.verify || await held.verify()) && (!confirm || await confirm());
     return verify().catch(() => false).then(verified => {
-      if (verified && this.pending.get(paneId) === requests
+      this.checks.delete(check);
+      if (verified && !check.doubted && (confirm || this.pending.get(paneId) === requests)
         && (!held.verify || (launch?.selection && launch.adapter.generation?.(paneId) === launch.selection.key))
         && this.bound(paneId, dialog, idOf(held)) === held
         && (!held.question || this.onlyOpen(paneId, dialog, idOf(held)))) {

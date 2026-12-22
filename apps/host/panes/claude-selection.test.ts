@@ -8,7 +8,7 @@ import type { ApprovalHub } from "../approvals/hub.ts";
 import * as pi from "../agents/pi/pi.ts";
 import * as herdr from "../herdr/client.ts";
 import { claudeQueue } from "../core/claude-queue.fake.ts";
-import { parseInteractivePrompt, readPrompt, withHeldPermission } from "./prompt-read.ts";
+import { approvalDialog, parseInteractivePrompt, readPrompt, withHeldPermission } from "./prompt-read.ts";
 import { answerPrompt } from "./prompt-answer.ts";
 import { claudesWithNoSession } from "./prompt.answers.fixture.ts";
 import { recentProcessTable } from "../agents/common/agent-processes.ts";
@@ -1161,6 +1161,129 @@ describe.skipIf(process.platform !== "linux")("foreground Claude selection", () 
       approvals.settle(pane, current.id, null);
       expect(await reply).toBe("{}");
     }
+  });
+
+  const askOther = (send: ReturnType<typeof launch>["send"]) => send({ session_id: original, permission_mode: "default",
+    hook_event_name: "PermissionRequest", tool_name: "Bash", tool_input: { command: "echo other" } });
+
+  it.each(["arrives", "leaves", "arrives and leaves"].flatMap(change => [[change, "looked at again"], [change, "not looked at"]] as const))(
+    "gives an answer to its request when another one, not in its dialog, %s meanwhile, unless the screen is %s", async (change, screen) => {
+    const { approvals, held, second, ask, send } = launch();
+    const looked = screen === "looked at again";
+    const first = ask(original);
+    await held;
+    let reply: ReturnType<typeof askOther> | undefined;
+    if (change === "leaves") {
+      reply = askOther(send);
+      await second;
+    }
+    const card = approvals.shown(pane, { command });
+    if (card?.command !== command) throw new Error("Missing first approval");
+    const read = await pauseRead(pane);
+    const answer = approvals.answer(pane, { command }, card.id, "allow", looked ? async () => true : undefined);
+    await read.started;
+    if (change !== "leaves") {
+      reply = askOther(send);
+      await second;
+    }
+    const beside = approvals.held(pane).find(request => request.command === "echo other")!;
+    if (change !== "arrives") approvals.settle(pane, beside.id, null);
+    read.release();
+    expect(await answer).toBe(looked);
+    const told = JSON.parse(await first ?? "null") as { hookSpecificOutput?: { decision: { behavior: string } } };
+    expect(told.hookSpecificOutput?.decision.behavior).toBe(looked ? "allow" : undefined);
+    // the other request got none of it
+    if (change === "arrives") {
+      expect(approvals.held(pane).map(({ id }) => id)).toEqual([beside.id]);
+      approvals.settle(pane, beside.id, null);
+    }
+    expect(await reply).toBe("{}");
+  });
+
+  // a card's answer looks at the screen again only where this PC runs the Claude (claudePaneTarget)
+  it.each(["this PC", "another PC"])("answers a card while another request arrives only where its route looks at the screen again (%s)", async where => {
+    const prior = process.env["OVIS_HC_MACHINE"];
+    if (where === "another PC") process.env["OVIS_HC_MACHINE"] = "lab";
+    try {
+      const { approvals, held, second, ask, send } = launch();
+      const first = ask(original);
+      await held;
+      // the dashed rules show the command whole
+      const writes = await screenPermission(pane, { initial: ["─".repeat(80), " Bash command", " Say it", "╌".repeat(80), ` ${command}`, "╌".repeat(80),
+        " Do you want to proceed?", " ❯ 1. Yes", "   2. No", "", " Esc to cancel · Tab to amend"].join("\n") });
+      const { prompt } = await readPrompt(pane);
+      expect(approvalDialog(prompt)).toEqual({ command });
+      const card = withHeldPermission(pane, prompt, approvals);
+      if (!card?.id.includes(".")) throw new Error("Expected a hook-bound card");
+      const answer = approvals.answer.bind(approvals);
+      let reply: ReturnType<typeof askOther> | undefined;
+      spyOn(approvals, "answer").mockImplementation(async (...args) => {
+        expect(args[4] !== undefined).toBe(where === "this PC");
+        const read = await pauseRead(pane);
+        const given = answer(...args);
+        await read.started;
+        reply = askOther(send);
+        await second;
+        read.release();
+        return await given;
+      });
+      const response = await answerPrompt({ signal: new AbortController().signal },
+        { pane_id: pane, prompt_id: card.id, option_index: 0 }, { approvals });
+      expect(response.status).toBe(where === "this PC" ? 200 : 409);
+      expect(await first).toContain(where === "this PC" ? "allow" : "{}");
+      expect(writes).toEqual([]);
+      expect(approvals.held(pane).map(request => request.command)).toEqual(["echo other"]);
+      approvals.stop();
+      expect(await reply).toBe("{}");
+    } finally {
+      if (prior === undefined) delete process.env["OVIS_HC_MACHINE"];
+      else process.env["OVIS_HC_MACHINE"] = prior;
+    }
+  });
+
+  it.each(["same words", "same words, asked meanwhile", "clipped"])("gives no decision when a request its dialog may show leaves while the answer is checked (%s)", async kind => {
+    const { approvals, held, second, ask, send } = launch();
+    const meanwhile = kind === "same words, asked meanwhile";
+    const one = kind === "clipped" ? askOther(send) : ask(original);
+    await held;
+    let other: ReturnType<typeof ask> | undefined;
+    if (!meanwhile) {
+      other = ask(original);
+      await second;
+    }
+    const dialog = { command: kind === "clipped" ? null : command };
+    const card = approvals.shown(pane, dialog);
+    if (!card) throw new Error("Missing approval");
+    const read = await pauseRead(pane);
+    const answer = approvals.answer(pane, dialog, card.id, "allow", async () => true);
+    await read.started;
+    if (meanwhile) {
+      other = ask(original);
+      await second;
+    }
+    const leaves = approvals.held(pane).find(request => request.id !== card.id);
+    if (!leaves) throw new Error("Missing the other approval");
+    approvals.settle(pane, leaves.id, null);
+    read.release();
+    expect(await answer).toBe(false);
+    expect([await one, await other]).toEqual(["{}", "{}"]);
+  });
+
+  it.each(["answered twice", "withdrawn"])("gives at most one decision, and none to a request that is gone (%s while its answer is checked)", async state => {
+    const { approvals, held, ask } = launch();
+    const reply = ask(original);
+    await held;
+    const card = approvals.shown(pane, { command });
+    if (!card) throw new Error("Missing approval");
+    const read = await pauseRead(pane);
+    const allow = approvals.answer(pane, { command }, card.id, "allow");
+    await read.started;
+    const deny = state === "answered twice" ? approvals.answer(pane, { command }, card.id, "deny") : approvals.settle(pane, card.id, null) && false;
+    read.release();
+    const given = await Promise.all([allow, deny]);
+    expect(given.filter(Boolean)).toHaveLength(state === "answered twice" ? 1 : 0);
+    const told = JSON.parse(await reply ?? "null") as { hookSpecificOutput?: { decision: { behavior: string } } };
+    expect(told.hookSpecificOutput?.decision.behavior).toBe(given[0] ? "allow" : given[1] ? "deny" : undefined);
   });
 
   it.each(["branch from a third session", "selected vs displayed branch"])("%s", async scenario => {
