@@ -86,8 +86,13 @@ export function codexDisplayStatus(screen: string, columns: ReturnType<typeof co
   return { focus: columns.focus, main, side };
 }
 
+/** Null, or an error, when the file is there but tells nothing: it may name another provider. */
 function statusSettings(home: string) {
-  const fd = openBound(join(home, "config.toml"));
+  let fd: number;
+  try { fd = openBound(join(home, "config.toml")); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw error;
+  }
   try {
     const stat = fstatSync(fd);
     if (!stat.isFile() || stat.size > 256 * 1024) return null;
@@ -110,10 +115,14 @@ export function statusConfigured(home: string, args: readonly string[], status: 
     if (!/^\s*tui\.status_line\s*=/.test(option) || override !== undefined) return false;
     override = record(record(Bun.TOML.parse(option)).tui).status_line;
   }
-  const tui = override === undefined ? statusSettings(home) : { status_line: override };
-  if (!tui) return false;
+  const file = statusSettings(home);
+  if (!file) return false;
+  // Codex merges its overrides key by key: the file's provider still writes the line
+  const tui = override === undefined ? file : { ...file, status_line: override };
   if (TOKEN.test(status.main)) return record(tui.status_line_provider).tool === "ovis_statusline";
-  return !tui.status_line_provider && Array.isArray(tui.status_line) && tui.status_line.includes("thread-id");
+  // Codex 0.171 added the setting; /statusline saves its own line as "default" and an MCP server's as a table.
+  const builtin = tui.status_line_provider === undefined || tui.status_line_provider === "default";
+  return builtin && Array.isArray(tui.status_line) && tui.status_line.includes("thread-id");
 }
 
 /** Only a complete, plain question and answer can contradict a settled page by text.
