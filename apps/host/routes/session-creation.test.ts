@@ -9,7 +9,7 @@ import * as launcher from "../panes/agent-launch.ts";
 import { handleWorkspaceRequest } from "./workspace-routes.ts";
 import { CollieBook } from "../core/collies.ts";
 
-const noCollies = new CollieBook({ rows: [], save() {} }, { roster: () => { throw new Error("No Collie is called"); }, front: async () => undefined, gone: () => false });
+const noCollies = new CollieBook({ rows: [], save() {} }, { roster: () => { throw new Error("No Collie is called"); }, front: async () => undefined, launched: async () => null, gone: () => false });
 
 function fixture() {
   let runtime = "first";
@@ -51,7 +51,7 @@ function collieFixture(later: number) {
   const agents = new AgentController({}, sessions);
   let front = 1;
   const roster = { workspaces: [{ workspace_id: "w" }], panes: [{ pane_id: "p", terminal_id: "t", workspace_id: "w", agent: "agy" }] } as unknown as SessionSnapshot;
-  const collies = new CollieBook({ rows: [], save() {} }, { roster: async () => roster, front: async () => ({ pids: [front], launched: front }), gone: () => false });
+  const collies = new CollieBook({ rows: [], save() {} }, { roster: async () => roster, front: async () => ({ pids: [front], agent: front, job: null }), launched: async () => ({ roster, pane: roster.panes[0]!, pid: front }), gone: () => false });
   const path = "/api/tab/create";
   const url = new URL(path, "http://test.invalid");
   const body = { workspace_id: "w", agent: { kind: "agy" }, first_message: "hello", collie: true };

@@ -100,3 +100,20 @@ without the person, or at the end. For each item give the tab, what it asks and 
 wait for folder trust together, so that the person presses once in each, and leave their tasks waiting. They answer a prompt
 in its tab. If they tell you to answer it, that covers the prompts they named; the rest of the run is hands-off only when
 they say that too.
+
+## A card for the person, as a project's Collie
+
+A person can call one agent of a project as its Collie, the one that coordinates the project for them. If that is you, ask
+what only they can decide on a card in your Chat, which they answer with one press:
+
+```sh
+ovis sdk call asks.create --input '{"from":"YOUR_PANE","key":"UUID","question":"Merge the parser fix?","why":"All tests pass. It changes the file format.","choices":[{"label":"Merge it"},{"label":"Not yet"}]}'
+```
+
+Put the answer you recommend first. Then end your turn, with your waits on the workers left in the background: the answer
+comes as your next message. Two cards can wait at once. `asks.withdraw` closes one that no longer matters or that the person
+answered in words.
+
+It works with Claude Code. Nobody has tested it with Antigravity or Pi, and Codex is refused (`ask_agent_unsupported`). So is
+an agent nobody called as a Collie (`ask_collie_only`), and a conversation Ovis cannot verify (`ask_target_required`). After a
+refusal ask in your reply.

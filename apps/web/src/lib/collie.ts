@@ -4,6 +4,7 @@
  * knows which pane it is (apps/host/core/collies.ts) and says so on its snapshot; this device shows it with the switch in
  * Settings → Experimental on, which is off until chosen.
  */
+import { ASK_AGENTS } from "../../../../packages/protocol/ask.ts";
 import { TASK_AGENTS } from "../../../../packages/protocol/native-task.ts";
 import type { SessionSnapshot, WorkspaceInfo } from "../../../../packages/protocol/protocol.ts";
 import type { Translate } from "./i18n.ts";
@@ -12,6 +13,13 @@ import { useSettingsSelector } from "./settingsSelectors.ts";
 
 /** The agents that can hand work to another one, as they can be handed it. */
 export const canBeCollie = (agent: string | null | undefined): boolean => TASK_AGENTS.some((kind) => kind === agent);
+
+/** Why an agent asks in its replies and not with question cards, for the dialog. */
+export function cardsNote(agent: string, label: string, t: Translate): string {
+  const cards = ASK_AGENTS[agent];
+  if (cards === undefined || cards === "work") return "";
+  return cards === "refused" ? t("Question cards do not work with {agent} yet: it asks you in its replies.", { agent: label }) : t("Nobody has tested question cards with {agent} yet: it asks you in its replies.", { agent: label });
+}
 
 const NONE: readonly string[] = [];
 type Switch = Pick<Settings, "collie">;
@@ -46,7 +54,10 @@ export function collieOffer(settings: Switch, workspace: WorkspaceInfo, snapshot
 }
 
 /** What the agent is told, as an ordinary first message: the person reads it in Chat before their own words. */
-export function collieMessage(words: string, t: Translate): string {
-  const role = `${t("You are the Collie of this project. Split the work, hand each part to an agent in its own worktree or tab, and check what comes back. Ask me only what I have to decide.")} ${t("Ask me before you delete anything that loses work, deploy or spend money.")}`;
+export function collieMessage(words: string, agent: string, t: Translate): string {
+  const role = `${t("You are the Collie of this project. Split the work, hand each part to an agent in its own worktree or tab, and check what comes back. Ask me only what I have to decide.")} ${t("Ask me before you delete anything that loses work, deploy or spend money.")}${ASK_AGENTS[agent] === "work" ? ` ${t("When you ask me, use an Ovis question card, not your own question tool. ovis sdk guide orchestration says how.")}` : ""}`;
   return words.trim() === "" ? role : `${role}\n\n${words.trim()}`;
 }
+
+/** The most that goes before the person's words: a draft keeps when another agent is picked. */
+export const collieLead = (t: Translate): number => Math.max(...TASK_AGENTS.map((agent) => collieMessage("x", agent, t).length)) - 1;

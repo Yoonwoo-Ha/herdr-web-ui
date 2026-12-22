@@ -1,7 +1,10 @@
 import { describe, expect, it } from "bun:test";
+import { MAX_FIRST_MESSAGE_CHARS } from "../../../../packages/protocol/launch-rules.ts";
+import { TASK_AGENTS } from "../../../../packages/protocol/native-task.ts";
 import type { SessionSnapshot, WorkspaceInfo } from "../../../../packages/protocol/protocol.ts";
 import { adjacentTabPane, numberedTabPane } from "./adjacentTarget.ts";
-import { collieMessage, collieOffer, collieTabs, shownCollies } from "./collie.ts";
+import { cardsNote, collieLead, collieMessage, collieOffer, collieTabs, shownCollies } from "./collie.ts";
+import type { Translate } from "./i18n.ts";
 import { PaneLenses } from "./paneLens.ts";
 import { tabsToBulkClose } from "./tabBulkClose.ts";
 import { groupTabBoundary, herdrTabBoundary, movedTabOrder } from "./tabOrder.ts";
@@ -129,7 +132,23 @@ describe("the view a Collie's pane opens in", () => {
 });
 
 it("tells the agent what a Collie does before the person's own words, and to ask before what cannot be taken back", () => {
-  const t = (text: string) => text;
-  expect(collieMessage("", t as Parameters<typeof collieMessage>[1])).toMatch(/^You are the Collie of this project\..*Ask me before you delete anything that loses work, deploy or spend money\.$/);
-  expect(collieMessage("  Fix the login \n", t as Parameters<typeof collieMessage>[1])).toEndWith("spend money.\n\nFix the login");
+  const told = (words: string, agent = "codex") => collieMessage(words, agent, ((text: string) => text) as Translate);
+  expect(told("")).toMatch(/^You are the Collie of this project\..*Ask me before you delete anything that loses work, deploy or spend money\.$/);
+  expect(told("  Fix the login \n")).toEndWith("spend money.\n\nFix the login");
+  // only an agent whose question cards work is told of them
+  expect(told("Fix the login", "claude")).toMatch(/spend money\. When you ask me, use an Ovis question card, .*\n\nFix the login$/);
+  for (const agent of ["codex", "agy", "pi"]) expect(told("Fix the login", agent)).not.toContain("card");
+});
+
+it("leaves room for what goes before the longest words, whichever agent is picked after they were typed", () => {
+  const plain = ((text: string) => text) as Translate;
+  const words = "x".repeat(MAX_FIRST_MESSAGE_CHARS - collieLead(plain));
+  expect(Math.max(...TASK_AGENTS.map((agent) => collieMessage(words, agent, plain).length))).toBe(MAX_FIRST_MESSAGE_CHARS);
+});
+
+it("says which agents ask without cards: Codex cannot, and the others are not tested", () => {
+  const note = (agent: string) => cardsNote(agent, agent, (text) => text);
+  expect(["", "claude"].map(note)).toEqual(["", ""]);
+  expect(note("codex")).toStartWith("Question cards do not work with");
+  for (const agent of ["agy", "pi"]) expect(note(agent)).toStartWith("Nobody has tested question cards with");
 });

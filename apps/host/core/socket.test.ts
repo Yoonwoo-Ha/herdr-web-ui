@@ -1,5 +1,6 @@
 import { expect, it, spyOn } from "bun:test";
 import { resolve } from "node:path";
+import type { Ask } from "../../../packages/protocol/ask.ts";
 import type { SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { OUTPUT_HARD_BYTES } from "../terminal/output-window.ts";
 import { MachineRelay } from "../services/machines/machine-relay.ts";
@@ -333,4 +334,25 @@ it("words an error frame's message by the server's view of failed herdr calls, k
     view: [{ code: "snapshot_failed", message: view().message }, { code: "command_failed", message: view().message }],
     none: [{ code: "snapshot_failed", message: "a fault of the bridge's own" }, { code: "command_failed", message: "a fault of the bridge's own" }],
   });
+});
+
+it("tells a device that may answer a whole question, any other its words and state, and nobody anything while there is none", async () => {
+  const ask: Ask = { id: "a1", rev: 2, from: "p1", agent: "claude", state: "delivered", question: "Merge it?", why: "Customer X waits for it.",
+    choices: [{ label: "Merge it" }, { label: "Not yet" }], choice: 0, answeredBy: "Phone", createdAt: 1, updatedAt: 2 };
+  const told = async (access: { readOnly?: boolean; bridge?: boolean; managedReceipts?: boolean }, asks: () => readonly Ask[]) => {
+    const handler = createSocket({
+      clients: new Set(), present: new Set(), stopped: () => false, admit: () => true, setRole() {}, watchable: () => true, terminalHistory: () => false, terminalModes: () => false, watchPane() {}, unwatchPane() {},
+      end() {}, holdPending() {}, attachments: new Map(), asks,
+      clientSnapshot: async () => ({}) as SessionSnapshot, herdrLifetime: () => undefined, browserSnapshot: (snapshot) => snapshot, countVisit() {}, drainOutput() {}, frames: {} as never,
+    });
+    const sent: { type: string; asks?: unknown[] }[] = [];
+    await handler.open!({ data: connectionData({ deviceId: "d", readOnly: false, ...access }), readyState: WebSocket.OPEN, getBufferedAmount: () => 0,
+      send: (raw: string) => { sent.push(JSON.parse(raw)); return raw.length; }, close: () => {} } as Client);
+    return sent.find(({ type }) => type === "asks")?.asks;
+  };
+  expect(await told({}, () => [ask])).toEqual([ask]);
+  const { id, rev, from, agent, state, question, createdAt, updatedAt } = ask;
+  const watched = [{ id, rev, from, agent, state, question, choices: [], createdAt, updatedAt }];
+  for (const access of [{ readOnly: true }, { bridge: true }, { managedReceipts: true }]) expect(await told(access, () => [ask])).toEqual(watched);
+  expect(await told({}, () => [])).toBeUndefined();
 });

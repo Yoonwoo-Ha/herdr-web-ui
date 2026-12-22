@@ -23,6 +23,7 @@ const REFUSES_RETIRED = `${host}/routes/request-admission.ts`;
 /** What each handler of a whole prefix compares with the words after it. */
 const BY_WORD: Readonly<Record<string, { under: string; subject: RegExp }>> = {
   [`${host}/routes/machine-api.ts`]: { under: "machines", subject: /^(?:parts\[\d\]!?|path|route\.path)$/ },
+  [`${host}/routes/ask-routes.ts`]: { under: "asks", subject: /^action$/ },
   [`${host}/routes/native-task-routes.ts`]: { under: "native-tasks", subject: /^action$/ },
   [`${host}/routes/browser-routes.ts`]: { under: "browser-panels", subject: /^rest\[\d\]!?$/ },
   [`${host}/services/access/portal.ts`]: { under: "portal", subject: /^action$/ },

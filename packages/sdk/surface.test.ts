@@ -19,7 +19,7 @@ describe("OVIS_SDK_SURFACE and invokeSurface", () => {
     expect(new Set(names).size).toBe(names.length);
 
     const categories = new Set(OVIS_SDK_SURFACE.map((e) => e.category));
-    expect(categories).toEqual(new Set(["machines", "jobs", "tasks", "sessions", "terminals", "workspaces", "files", "usage", "browser"]));
+    expect(categories).toEqual(new Set(["machines", "jobs", "asks", "tasks", "sessions", "terminals", "workspaces", "files", "usage", "browser"]));
 
     for (const entry of OVIS_SDK_SURFACE) {
       expect(entry.description.length).toBeGreaterThan(0);

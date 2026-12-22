@@ -9,6 +9,7 @@ import { type Client, connectionOf, presenceOf, relayClient, send, drainMachineE
 import { type AttachmentView, validGeometry } from "./terminals.ts";
 import type { TelemetryIngress, TelemetrySurface } from "../../../packages/protocol/telemetry.ts";
 import { knownMachineActions } from "../../../packages/protocol/machines.ts";
+import { watchedAsk, type Ask, type AsksFrame } from "../../../packages/protocol/ask.ts";
 import type { Delegation } from "../../../packages/protocol/delegation.ts";
 import { hostConnection } from "./connection-kinds.ts";
 import { connectionAudit } from "../services/access/audit-log.ts";
@@ -47,10 +48,17 @@ function watchablePane(paneId: unknown): paneId is string {
   return typeof paneId === "string" && paneId.length <= 256 && paneId.trim() !== "" && !paneId.trim().startsWith("-") && !/[\u0000-\u001f\u007f]/.test(paneId);
 }
 
-export function createSocket({ typingLease = () => false, clients, present, stopped, admit, setRole, watchable, terminalHistory, terminalModes, watchPane, unwatchPane, end, holdPending, attachments, clientSnapshot, herdrLifetime, browserSnapshot, countVisit, drainOutput, frames, herdrFailure, chatLeft, delegations = () => [], accountEnabled = accountOpensAll(process.env[OVIS_ACCOUNT_OPENS_ALL]), rosterNotify = () => process.env["OVIS_MACHINE_EVENTS_NOTIFY"] !== "0" }: {
+/** The questions as one connection may see them: a device that only watches, or another PC, cannot answer. */
+export function asksFrame({ data }: Client, asks: readonly Ask[]): AsksFrame {
+  return { type: "asks", asks: data.readOnly || data.bridge || data.managedReceipts ? asks.map(watchedAsk) : asks };
+}
+
+export function createSocket({ typingLease = () => false, clients, present, stopped, admit, setRole, watchable, terminalHistory, terminalModes, watchPane, unwatchPane, end, holdPending, attachments, clientSnapshot, herdrLifetime, browserSnapshot, countVisit, drainOutput, frames, herdrFailure, chatLeft, delegations = () => [], asks = () => [], accountEnabled = accountOpensAll(process.env[OVIS_ACCOUNT_OPENS_ALL]), rosterNotify = () => process.env["OVIS_MACHINE_EVENTS_NOTIFY"] !== "0" }: {
   chatLeft?: (() => void) | undefined;
   /** the delegated tasks a page is told when it connects, after its snapshot; none, nothing is sent */
   delegations?: () => readonly Delegation[];
+  /** the questions a project's Collie asked its person, told the same way (ask.ts) */
+  asks?: () => readonly Ask[];
   /** whether this server grants typing leases (`typing-lease`): only while it is the one Ovis on its runtime (lease-frames.ts) */
   typingLease?: () => boolean;
   herdrFailure?: HerdrFailureView | undefined;
@@ -194,6 +202,8 @@ export function createSocket({ typingLease = () => false, clients, present, stop
         send(client, { type: "snapshot", snapshot: client.data.bridge ? read : browserSnapshot(read), features: featuresOf(client), connection: client.data.connectionId });
         const tasks = delegations();
         if (tasks.length > 0) send(client, { type: "delegations", delegations: tasks });
+        const asked = asks();
+        if (asked.length > 0) send(client, asksFrame(client, asked));
       } catch (error) {
         const fault = faultOf(error, "snapshot_failed", herdrFailure);
         send(client, { type: "error", operation: "session.snapshot", code: fault.code, message: fault.message });

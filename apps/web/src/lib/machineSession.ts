@@ -1,4 +1,5 @@
 import type { PendingMessage, ServerMessage } from "../../../../packages/protocol/protocol.ts";
+import type { Ask } from "../../../../packages/protocol/ask.ts";
 import type { Delegation } from "../../../../packages/protocol/delegation.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
 import { afterSend, afterSettled, greetingMemory, rememberGreeting } from "./greeting.ts";
@@ -42,6 +43,8 @@ export class MachineSession {
   private role: RoleAck | null = null;
   /** the PC's delegated tasks as it last told them (packages/protocol/delegation.ts): each connection tells them anew */
   private tasks: readonly Delegation[] = [];
+  /** the questions its Collies ask their person, told the same way (packages/protocol/ask.ts) */
+  private asked: readonly Ask[] = [];
   private readonly handlers = new Set<Handler>();
   private readonly offMessage: () => void;
   private readonly offDisconnect: () => void;
@@ -63,8 +66,10 @@ export class MachineSession {
         this.noteClock(message.server_time);
         // a connection's first frame: the PC tells its tasks after the snapshot, and none when it keeps none
         this.tasks = [];
+        this.asked = [];
       }
       if (message.type === "delegations") this.tasks = message.delegations;
+      if (message.type === "asks") this.asked = message.asks;
       if (message.type === "pending-messages") this.noteClock(message.server_time);
       if (message.type === "snapshot") paneLifetimes.observe([{ id: this.machineId, snapshot: message.snapshot }]);
       const told = message.type === "snapshot" || (message.type === "features" && this.knownHerdr(message.herdr_lifetime));
@@ -129,6 +134,7 @@ export class MachineSession {
   get connection(): string | null { return this.currentConnection; }
   get epoch(): number { return this.currentEpoch; }
   get delegations(): readonly Delegation[] { return this.tasks; }
+  get asks(): readonly Ask[] { return this.asked; }
 
   private disconnected(): void {
     if (this.currentScope !== null) this.store.suspendScope(this.currentScope);

@@ -254,8 +254,24 @@ describe("the Collie on this device", () => {
       expect(body).toMatchObject({ workspace_id: "app", cwd: "/work", label: "Collie", collie: true });
       const told = JSON.stringify(body);
       expect(told).toContain("You are the Collie of this project.");
-      expect(told).toContain("Ask me before you delete anything that loses work, deploy or spend money.\\n\\nFix the login");
+      expect(told).toMatch(/Ask me before you delete anything that loses work, deploy or spend money\. When you ask me, use an Ovis question card, [^"]*\\n\\nFix the login/);
       expect(created).toEqual([["new", true, true]]);
+    });
+
+    it("says of an agent without question cards that it asks in its replies, and tells it of none", async () => {
+      turnOn();
+      const hint = () => page.window.document.querySelector("#new-session-prompt-hint")?.textContent;
+      await dialog(true, "claude");
+      await until(() => agent().textContent?.includes("Claude Code") === true, "the PC's agents");
+      expect(hint()).toBe("Say what you want done. The agent is told first what a Collie does.");
+      await page.render(null);
+      await dialog(true, "codex");
+      await until(() => agent().textContent?.includes("Codex") === true, "the PC's agents");
+      expect(hint()).toBe("Say what you want done. The agent is told first what a Collie does. Question cards do not work with Codex yet: it asks you in its replies.");
+      await press();
+      await until(() => sent.length > 0, "the new tab");
+      expect(JSON.stringify(sent[0])).toContain("You are the Collie of this project.");
+      expect(JSON.stringify(sent[0])).not.toContain("card");
     });
 
     it("offers the agents that can hand work on, and no shell", async () => {
@@ -295,7 +311,7 @@ describe("the Collie on this device", () => {
         return maxLength;
       };
       const words = "x".repeat(await room(true));
-      expect(collieMessage(words, t)).toHaveLength(MAX_FIRST_MESSAGE_CHARS);
+      expect(collieMessage(words, "claude", t)).toHaveLength(MAX_FIRST_MESSAGE_CHARS);
       expect(await room(false)).toBe(MAX_FIRST_MESSAGE_CHARS);
     });
 

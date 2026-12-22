@@ -7,7 +7,9 @@ import * as coreRuntime from "../herdr-core/runtime.ts";
 import * as herdr from "../herdr/client.ts";
 import { createServer } from "../index.ts";
 import { collieFile } from "./collie-file.ts";
-import { CollieBook, type Front } from "./collies.ts";
+import { CollieBook, type Front, namingCollies } from "./collies.ts";
+import * as launching from "./launched-agent.ts";
+import { launchedAgent } from "./launched-agent.ts";
 
 interface Tab { pane: string; terminal: string; workspace: string; pid: number | null; agent?: string }
 
@@ -17,6 +19,8 @@ let tabs: Tab[];
 let repos: Record<string, { repo_key: string; is_linked_worktree: boolean }>;
 /** the runtime does not say what runs in front */
 let silent: boolean;
+/** what stands in front at the first reads, before the agent does */
+let before: (Front | undefined)[];
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "ovis-collies-"));
@@ -24,6 +28,7 @@ beforeEach(() => {
   tabs = [];
   repos = {};
   silent = false;
+  before = [];
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -32,16 +37,18 @@ const roster = (): SessionSnapshot => ({
   panes: tabs.map((tab) => ({ pane_id: tab.pane, terminal_id: tab.terminal, workspace_id: tab.workspace, agent: tab.pid === null ? null : tab.agent ?? "claude" })),
 }) as unknown as SessionSnapshot;
 
-/** An Ovis server on this PC: another one from the same folder is what a restart starts. */
 const runtime = {
   roster: async () => roster(),
   front: async (pane: Pick<HerdrPane, "pane_id">): Promise<Front | undefined> => {
+    if (before.length > 0) return before.shift();
     const pid = tabs.find((tab) => tab.pane === pane.pane_id)?.pid ?? null;
-    return silent ? undefined : { pids: pid === null ? [] : [pid, pid + 1000], launched: pid };
+    return silent ? undefined : { pids: pid === null ? [] : [pid, pid + 1000], agent: pid, job: null };
   },
   gone: (pid: number) => !tabs.some((tab) => tab.pid === pid),
 };
-const server = (stateDir: string | undefined = dir) => new CollieBook(collieFile(stateDir), runtime);
+const bookOf = (stateDir: string | undefined, said: typeof runtime = runtime) => new CollieBook(collieFile(stateDir), { ...said, launched: (paneId) => launchedAgent(said, paneId, 4, 1) });
+/** An Ovis server on this PC: another one from the same folder is what a restart starts. */
+const server = () => bookOf(dir);
 
 let made = 0;
 /** as the route does it: the project is held until the agent has started, or has not */
@@ -120,7 +127,7 @@ it("is one of each project where the first worktree appears in the middle of a c
   const repo = { w1: { repo_key: "/r/.git", is_linked_worktree: false }, w2: { repo_key: "/r/.git", is_linked_worktree: true } };
   // the next read of the roster is the last one from before the worktree
   let read = (): SessionSnapshot => roster();
-  const book = new CollieBook(collieFile(undefined), { ...runtime, roster: async () => read() });
+  const book = bookOf(undefined, { ...runtime, roster: async () => read() });
   await start(book, "w1");
   read = () => { const before = roster(); repos = repo; return before; };
   await expect(start(book, "w1")).rejects.toMatchObject({ code: "collie_exists" });
@@ -129,7 +136,7 @@ it("is one of each project where the first worktree appears in the middle of a c
   // called in the repository while it had none, and in the worktree as that agent is still starting
   repos = {};
   tabs = [];
-  const other = new CollieBook(collieFile(undefined), runtime);
+  const other = bookOf(undefined);
   const starting = await other.call("w1");
   repos = repo;
   await expect(start(other, "w2")).rejects.toMatchObject({ code: "collie_exists" });
@@ -154,6 +161,25 @@ it("keeps no agent whose process it could not read, so another one in its termin
   last().pid = 7;
   expect(await shown(book)).toEqual([]);
   await start(book, "w1");
+  expect(await shown(book)).toEqual([last().pane]);
+});
+
+it("waits for its agent to stand in front, and takes no helper of the shell's startup file for it", async () => {
+  const book = server();
+  before = [undefined, { pids: [900], agent: null, job: 900 }, { pids: [900, 901], agent: null, job: 901 }];
+  await start(book, "w1");
+  expect(before).toEqual([]);
+  expect(await shown(book)).toEqual([last().pane]);
+  expect(await shown(server())).toEqual([last().pane]);
+});
+
+it("takes the job of a launcher that names no agent once none came", async () => {
+  const book = server();
+  const launcher: Front = { pids: [20], agent: null, job: 20 };
+  before = Array.from({ length: 5 }, () => launcher);
+  await start(book, "w1");
+  // four reads: the snapshot below is the fifth
+  expect(before).toEqual([launcher]);
   expect(await shown(book)).toEqual([last().pane]);
 });
 
@@ -203,7 +229,7 @@ it("keeps the file a newer Ovis wrote, and a copy of one that cannot be read", a
 });
 
 it("keeps them in memory without a state folder", async () => {
-  const book = new CollieBook(collieFile(undefined), { roster: async () => roster(), front: async () => ({ pids: [1], launched: 1 }), gone: () => false });
+  const book = new CollieBook(collieFile(undefined), { roster: async () => roster(), front: async () => ({ pids: [1], agent: 1, job: null }), launched: async (paneId) => ({ roster: roster(), pane: roster().panes.find(({ pane_id }) => pane_id === paneId)!, pid: 1 }), gone: () => false });
   await start(book, "w1");
   expect(await shown(book)).toEqual([last().pane]);
 });
@@ -212,6 +238,8 @@ it("is not offered or called by the server of another machine of the core, whose
   // no pane: a unit run has no herdr, and the server would ask for a listed one's status again and again, without a pause
   const listed = spyOn(herdr, "sessionSnapshot").mockResolvedValue({ ...roster(), protocol: 22, version: "test", layouts: [], agents: [], tabs: [] } as never);
   const machine = spyOn(coreRuntime, "hcMachine");
+  // the agent of this call is never started, so there is none to wait for
+  const launched = spyOn(launching, "launchedAgent").mockResolvedValue(null);
   /** what the server says it can do, and what a call of a Collie gets */
   const asked = async (served: ReturnType<typeof coreRuntime.hcMachine>) => {
     machine.mockReturnValue(served);
@@ -231,6 +259,14 @@ it("is not offered or called by the server of another machine of the core, whose
     expect(await asked(null)).toEqual({ collies: [], status: 200, refused: undefined, started: 1 });
   } finally {
     machine.mockRestore();
+    launched.mockRestore();
     listed.mockRestore();
   }
+});
+
+it("sends no roster of a runtime that was replaced while its Collies were looked for", async () => {
+  let runtime = "old";
+  const read = async () => ({ ...roster(), herdr_lifetime: runtime });
+  const marked = async (snapshot: SessionSnapshot) => { runtime = "new"; return { ...snapshot, collies: [] }; };
+  expect((await namingCollies({ marked }, read, () => runtime)()).herdr_lifetime).toBe("new");
 });

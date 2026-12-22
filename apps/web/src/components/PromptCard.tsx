@@ -18,8 +18,10 @@ import { cn } from "./ui/cn.ts";
 import { frameClasses, framePanelClasses } from "./ui/Frame.tsx";
 import { kbdClasses } from "./ui/Kbd.tsx";
 
-const PROMPT_HINT_CLASS = "prompt-card-hint flex-none m-0 px-[var(--space-2)] text-text-dim text-meta leading-[var(--lh-base)]";
-const PROMPT_OPTION_BASE =
+// the question an agent asked through Ovis (AskCards) is drawn as this card is
+export const PROMPT_HEADER_CLASS = "prompt-card-header flex-none flex items-center gap-[var(--space-2)] px-[var(--space-2)] [&>h2]:m-0 [&>h2]:inline-flex [&>h2]:items-center [&>h2]:gap-[var(--space-2)] [&>h2]:text-text-strong [&>h2]:text-sm [&>h2]:font-semibold [&>h2]:[overflow-wrap:anywhere] [&>h2]:before:content-[''] [&>h2]:before:flex-none [&>h2]:before:w-[var(--dot-size)] [&>h2]:before:h-[var(--dot-size)] [&>h2]:before:rounded-pill [&>h2]:before:bg-accent";
+export const PROMPT_HINT_CLASS = "prompt-card-hint flex-none m-0 px-[var(--space-2)] text-text-dim text-meta leading-[var(--lh-base)]";
+export const PROMPT_OPTION_BASE =
   "prompt-card-option group w-full min-h-[var(--control-h)] flex items-baseline gap-[var(--space-2)] px-[var(--space-3)] py-[var(--space-2)] border-0 rounded-none bg-clip-padding text-sm leading-[var(--lh-base)] text-left [overflow-wrap:anywhere] touch-manipulation transition-[background-color,color] duration-[var(--dur-fast)] ease-out motion-reduce:transition-none focus-visible:bg-hover focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)] [@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:text-lg";
 
 function scopeCue(t: Translate, scope: ApprovalScope): string {
@@ -210,7 +212,7 @@ export function PromptCard({ paneId, prompt, onPromptChanged, onTextChange, init
       }}
     >
       {context && <p id={contextId} className="visually-hidden">{context}</p>}
-      <header className="prompt-card-header flex-none flex items-center gap-[var(--space-2)] px-[var(--space-2)] [&>h2]:m-0 [&>h2]:inline-flex [&>h2]:items-center [&>h2]:gap-[var(--space-2)] [&>h2]:text-text-strong [&>h2]:text-sm [&>h2]:font-semibold [&>h2]:[overflow-wrap:anywhere] [&>h2]:before:content-[''] [&>h2]:before:flex-none [&>h2]:before:w-[var(--dot-size)] [&>h2]:before:h-[var(--dot-size)] [&>h2]:before:rounded-pill [&>h2]:before:bg-accent">
+      <header className={PROMPT_HEADER_CLASS}>
         {prompt.can_step_back && (
           <button
             type="button"

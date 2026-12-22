@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 import { OPENCODE_LAST_SEEN_SOURCE } from "./opencode-session.ts";
-import { agentSessionKey, sameAgentSession, sameBoundSession, samePaneSession, sessionBinding } from "./live-session.ts";
+import { agentSessionKey, boundConversation, sameAgentSession, sameBoundSession, samePaneSession, sessionBinding } from "./live-session.ts";
 
 const session = { agent: "claude", kind: "id", source: "herdr:claude", value: "s" };
 const pane = { terminal_id: "term", pane_id: "p", agent: "claude", agent_session: session };
@@ -72,4 +72,16 @@ it("knows a Claude or Codex session again under a new selection, and no other se
   expect(sameBoundSession(bound("claude", "one", "a"), bound("codex", "one", "a"))).toBe(false);
   expect(sameBoundSession(bound("pi", "one", "a"), bound("pi", "one", "b"))).toBe(false);
   for (const odd of ["", "null", "[]", "no json"]) expect(sameBoundSession(odd, odd)).toBe(false);
+});
+
+it("names the same conversation across a moved pane, a new host's selection and another reporter, and no other one", () => {
+  const bound = (agent: string, value: string, selection: string, paneId = "p", terminal = "term") => boundConversation(sessionBinding({ pane_id: paneId, terminal_id: terminal, agent,
+    agent_session: { agent, kind: "id", source: `ovis:${agent}`, value, selection } }, "original")!);
+  const asked = bound("claude", "talk-1", "one");
+  expect(bound("claude", "talk-1", "two", "moved")).toBe(asked);
+  for (const other of [bound("claude", "talk-2", "one"), bound("codex", "talk-1", "one"), bound("claude", "talk-1", "one", "p", "other")]) expect(other).not.toBe(asked);
+  expect(boundConversation(sessionBinding({ ...pane, agent: "codex", agent_session: { agent: "codex", kind: "id", source: "herdr:codex", value: "thread" } }, "original")!))
+    .toBe(bound("codex", "thread", "thread"));
+  // one Pi file holds every branch
+  expect(bound("pi", "file", "branch-1")).not.toBe(bound("pi", "file", "branch-2"));
 });

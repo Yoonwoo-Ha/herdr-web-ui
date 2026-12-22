@@ -5,6 +5,7 @@ import type { LeaseClientFrame, LeaseServerFrame } from "./typing-lease.ts";
 import type { MachineAction, MachineEvent } from "./machines.ts";
 import type { CoreStatusTime, PaneContext, PlanSummary, SessionSnapshot } from "./protocol.ts";
 import type { TaskReceipt } from "./session-turn.ts";
+import type { AsksFrame } from "./ask.ts";
 import type { DelegationsFrame } from "./delegation.ts";
 import type { AgentStatus } from "./runtime-api.ts";
 
@@ -405,6 +406,8 @@ export type ServerMessage =
   | { type: "session-changed" }
   /** every delegated task the PC keeps, whole, after each change (delegation.ts); never sent while there is none */
   | DelegationsFrame
+  /** every question a project's Collie asked its person, whole, after each change (ask.ts); never sent while there is none */
+  | AsksFrame
   /**
    * The browser panels this PC's own Ovis keeps changed (browser-panel.ts): a window that shows them through another
    * Ovis, one this PC is paired with, reads them again there. It says nothing of what changed. Older PCs never send it;

@@ -36,7 +36,7 @@ export interface InvokeSurfaceOptions {
 
 /** Structural client interface accepted by `invokeSurface` (satisfied by `OvisClient`). */
 export interface OvisSurfaceClient extends Pick<NativeClient,
-  "sessions" | "exec" | "tasks" | "jobs" | "terminals" | "workspaces" | "files" | "usage" | "browser"> {
+  "sessions" | "exec" | "asks" | "tasks" | "jobs" | "terminals" | "workspaces" | "files" | "usage" | "browser"> {
   readonly transport?: OvisTransport;
   readonly machines: MachinesApi;
   machine(id: string): MachineClient;
@@ -356,6 +356,13 @@ export async function invokeSurface(
       return target.jobs.get(args.id).wait({ waitMs: args.waitMs, signal });
     case "jobs.cancel":
       return target.jobs.get(args.id).cancel({ signal });
+
+    case "asks.create":
+      return target.asks.create({ from: args.from, key: args.key, question: args.question, why: args.why, choices: args.choices, signal });
+    case "asks.list":
+      return target.asks.list({ id: args.id, from: args.from, signal });
+    case "asks.withdraw":
+      return target.asks.withdraw(args.id, { by: args.by, signal });
 
     case "tasks.start":
     case "tasks.assign": {

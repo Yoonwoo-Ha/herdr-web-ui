@@ -25,7 +25,7 @@ async function body(request: Pick<Request, "json">): Promise<Record<string, unkn
 
 const text = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 /** an agent's or a script's SDK call (it says so itself, kept by a PC's proxy), never a person's page or the relay */
-const fromSdk = ({ request, ctx }: RouteRequest): boolean => ctx.peer.kind !== "relay" && fromSdkCaller(request.headers);
+export const fromSdk = ({ request, ctx }: RouteRequest): boolean => ctx.peer.kind !== "relay" && fromSdkCaller(request.headers);
 /** a request another PC passed on with this PC's credential: its asker's device does not come along */
 const throughAnotherPc = ({ bridgeAuthorized, ctx }: RouteRequest): boolean => bridgeAuthorized || ctx.peer.kind === "channel";
 

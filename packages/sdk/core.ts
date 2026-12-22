@@ -1,5 +1,6 @@
 import { EXEC_PATH, validMachineExec, type MachineExecRequest, type MachineExecResult } from "../protocol/machine-exec.ts";
 import { machinePath } from "../protocol/machines.ts";
+import { createAsksApi } from "./asks.ts";
 import { createBrowserApi } from "./browser.ts";
 import { assertKnownKeys, OvisError } from "./errors.ts";
 import { openOvisEvents, type OvisEventsOptions, type TrackEventStream } from "./events.ts";
@@ -39,6 +40,7 @@ export function createNativeClient(options: NativeClientOptions, machineId = "lo
       return sendSessionChange<MachineExecResult>(transport, machinePath(id, EXEC_PATH), input, signal);
     },
     tasks: createTasksApi(transport, id),
+    asks: createAsksApi(transport, id),
     sessions: createSessionsApi(transport, terminals, id, track),
     workspaces: createWorkspacesApi(transport, id),
     browser: createBrowserApi(transport, id),
@@ -57,6 +59,8 @@ export type { OvisEvent, OvisEventStream, OvisEventsOptions, SessionEvent, Sessi
 export type { MachineExecRequest, MachineExecResult } from "../protocol/machine-exec.ts";
 export type { JobHandle, JobsApi } from "./jobs.ts";
 export type { JobStart, JobResult, JobState, JobStatus } from "../protocol/machine-jobs.ts";
+export type { AsksApi } from "./asks.ts";
+export type { Ask, AskChoice, AskState } from "../protocol/ask.ts";
 export type { TasksApi } from "./native-tasks.ts";
 export { taskNeedsAttention, type NativeTask, type NativeTaskState, type TaskAgent, type TaskAssign, type TaskReport, type TaskStart, type WorkerArtifact } from "../protocol/native-task.ts";
 export type { CancelDelegationOptions, DelegateOptions, DelegationsOptions, LiveSession, ModelChangeOptions, SessionHandle, SessionReadOptions, SelfOptions, SpawnSessionOptions, SpawnedSession, SessionsApi } from "./sessions.ts";

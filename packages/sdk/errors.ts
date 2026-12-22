@@ -61,6 +61,7 @@ const HOST_ERROR_CODES: ReadonlySet<string> = new Set([
   "invalid_job", "job_target_changed", "job_busy", "job_missing", "job_unavailable", "job_limit", "job_starting", "job_key_reused",
   "artifact_missing", "worker_unconfirmed", "invalid_task", "task_access", "task_missing", "task_limit", "task_busy", "task_key_reused", "task_unavailable",
   "task_reported", "task_target_changed", "invalid_report", "invalid_exec", "exec_unsupported", "outcome_unknown",
+  "invalid_ask", "ask_access", "ask_target_required", "ask_limit", "ask_full", "ask_key_reused", "ask_missing", "ask_changed", "ask_person_only", "ask_collie_only", "ask_agent_unsupported", "ask_unavailable",
   ...Object.keys(BROWSER_REFUSALS),
   ...Object.keys(DELEGATION_REFUSALS).map((code) => `delegation_${code}`),
 ]);

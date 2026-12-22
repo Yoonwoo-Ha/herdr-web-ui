@@ -691,6 +691,38 @@ the host checks the caller's access again (a device revoked or made watch only m
 `delegation_access`) and that the delegating pane is still open (`delegation_closed`). The host keeps tasks in memory,
 and runs nothing while there is none.
 
+## Ask the person, as a project's Collie
+
+An agent a person called as their project's Collie can ask them a question that they answer with one press, on a card in
+its Chat. Ask, then end the turn: the answer comes as the next message.
+
+```ts
+const ask = await pc.asks.create({
+    from: own.paneId, key: crypto.randomUUID(),
+    question: "Merge the parser fix?", why: "All tests pass. It changes the file format.",
+    choices: [{ label: "Merge it" }, { label: "Not yet" }],
+})
+await pc.asks.list({ from: own.paneId })
+await pc.asks.withdraw(ask.id, { by: own.paneId })
+```
+
+`choices` holds two or three, the recommended one first. Two questions of one conversation can wait at once, for seven days.
+
+| Agent | Question cards |
+| --- | --- |
+| Claude Code | Work, on Herdr 1 and herdr-core |
+| Antigravity, Pi | Accepted. Nobody has tested them yet |
+| Codex | Refused (`ask_agent_unsupported`): it asks in its reply |
+| Any agent that is not a Collie | Refused (`ask_collie_only`): it asks in its reply |
+
+The answer goes only to the conversation that asked. When the terminal shows another one by then, nothing is typed, and
+the card offers the person to send it there. `state` says how it went: `open`, `sending`, `delivered`, `undelivered` (nothing
+was typed; the person can send it again), `unknown` (it may have arrived, and is never sent again), `withdrawn` or `expired`.
+A question outlives a restart of the host; an ended one stays listed for a day. Its text is kept in the state folder.
+
+Only a person's page answers, and only on the PC the Collie runs on: a machine-scoped client is refused
+(`ask_remote_unsupported`), and a device that only watches sees the question without its reason and its answers.
+
 ## Connect another tool
 
 `ovis mcp --stdio --only 'sessions.*'` exposes session tools except the two prompt tools.

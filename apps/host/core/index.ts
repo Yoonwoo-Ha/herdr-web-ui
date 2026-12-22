@@ -2,6 +2,8 @@ export { connectionData, type SocketData, type SocketOwner } from "./connections
 export { createCore } from "./server-core.ts";
 export { AgentController, FirstMessageInterrupted, type AgentLaunch, type AgentStores, type PaneInput } from "./agent-controller.ts";
 export { SessionManager } from "./session-manager.ts";
+export { askRoster, askTarget, type AskTarget } from "./ask-target.ts";
+export { AskError } from "./asks.ts";
 export { DelegationRefused, type DelegationBook } from "./delegations.ts";
 export { agentInFront, agentOf, type AgentRun, pinTarget } from "./delegation-target.ts";
 export { NativeTaskError } from "./native-tasks.ts";

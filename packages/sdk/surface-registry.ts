@@ -1,11 +1,12 @@
 import { z } from "zod";
+import { ASK_CHOICES_MAX, ASK_LABEL_MAX, ASK_QUESTION_MAX, ASK_WHY_MAX } from "../protocol/ask.ts";
 import { JOB_WAIT_MS } from "../protocol/machine-jobs.ts";
 import { EXEC_MAX_SECONDS } from "../protocol/machine-exec.ts";
 import { TASK_AGENTS, TASK_ARTIFACT_MAX, TASK_REPORT_MAX, TASK_WAIT_MS } from "../protocol/native-task.ts";
 import { SESSION_HISTORY_AGENTS } from "../protocol/session-history.ts";
 import { DEFAULT_MAX_FILE_READ_BYTES } from "./files.ts";
 
-export type SurfaceCategory = "machines" | "jobs" | "tasks" | "sessions" | "terminals" | "workspaces" | "files" | "usage" | "browser";
+export type SurfaceCategory = "machines" | "jobs" | "asks" | "tasks" | "sessions" | "terminals" | "workspaces" | "files" | "usage" | "browser";
 export type SurfaceAccess = "read" | "write";
 
 export interface JsonSchemaObject {
@@ -237,6 +238,36 @@ const SURFACE_SPECS = [
     access: "write",
     description: "Stop only the original job terminal on the selected PC. Check the returned state.",
     schema: JOB_BY_ID,
+  },
+
+  // asks.*
+  {
+    category: "asks",
+    access: "write",
+    name: "asks.create",
+    description: "As the agent the person called as this project's Collie: ask them one question they answer with a press on a card in your Chat. Any other agent is refused (ask_collie_only) and asks in its reply. Works with Claude Code; Codex is refused (ask_agent_unsupported); not tested with Antigravity and Pi. Put the recommended answer first. Then end your turn: the answer arrives as your next message. No alert calls them to it, and a press goes at once and cannot be taken back. Never put a secret in it. Reuse the same key on a lost response.",
+    schema: z.strictObject({
+      from: TASK_PANE,
+      key: z.string().min(1).max(128),
+      question: z.string().min(1).max(ASK_QUESTION_MAX),
+      why: z.string().min(1).max(ASK_WHY_MAX).optional().meta({ description: "One line: why it matters." }),
+      choices: z.array(z.strictObject({ label: z.string().min(1).max(ASK_LABEL_MAX) })).min(2).max(ASK_CHOICES_MAX),
+    }),
+  },
+  {
+    category: "asks",
+    access: "read",
+    readOnly: false,
+    name: "asks.list",
+    description: "List recent questions to the person on this PC with their answers. After a restart, find yours by your own pane.",
+    schema: z.strictObject({ id: NON_EMPTY.optional(), from: NON_EMPTY.optional() }),
+  },
+  {
+    category: "asks",
+    access: "write",
+    name: "asks.withdraw",
+    description: "Close your own question when the person answered it in words or it no longer matters.",
+    schema: z.strictObject({ id: NON_EMPTY, by: TASK_PANE }),
   },
 
   // tasks.*

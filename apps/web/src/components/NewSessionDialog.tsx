@@ -24,7 +24,7 @@ import {
 import { segmentedClasses } from "./ui/segmented.ts";
 import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { useAgentSkills } from "../lib/useAgentSkills.ts";
-import { canBeCollie, collieMessage } from "../lib/collie.ts";
+import { canBeCollie, cardsNote, collieLead, collieMessage } from "../lib/collie.ts";
 import { useT } from "../lib/i18n.ts";
 import { latestRead, READ_AGAIN_MS, READ_AGAIN_TIMES, readAgainUntil } from "../lib/latestRead.ts";
 import { loadSettings, useSettings } from "../lib/settings.ts";
@@ -171,7 +171,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
   const offered = (kinds: AgentKind[]): AgentKind[] => collie ? kinds.filter(({ kind }) => canBeCollie(kind)) : kinds;
   const agents = offered(everyAgent);
   // what a Collie does goes before the person's words, in the one message the PC takes
-  const promptRoom = MAX_COMPOSER_CHARS - (collie ? collieMessage("x", t).length - 1 : 0);
+  const promptRoom = MAX_COMPOSER_CHARS - (collie ? collieLead(t) : 0);
   const agentLaunch = useLaunchAgent(() => prefill?.agent ?? rememberedAgent(), settings, open && !watching);
   const agentKind = agentLaunch.kind;
   const [cwd, setCwd] = useState(defaultCwd ?? "");
@@ -368,7 +368,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
   const pendingLabel = pendingStep ?? (selectedAgent ? t("Starting {agent}… up to 60s", { agent: selectedAgent.label }) : t("Starting shell…"));
   const fieldsDisabled = pending || refreshing || createdPaneId !== null;
   const can = launchCapabilities(agentKind);
-  const launched = dialogLaunch({ agent: agentKind, ...agentLaunch.selection, ultracode, prompt: agentKind === "" ? "" : collie ? collieMessage(prompt, t) : prompt }, modes);
+  const launched = dialogLaunch({ agent: agentKind, ...agentLaunch.selection, ultracode, prompt: agentKind === "" ? "" : collie ? collieMessage(prompt, agentKind, t) : prompt }, modes);
   const launch = "fault" in launched || agentLaunch.checkingEffort || (collie && !canBeCollie(agentKind)) ? null : launched;
   const pickerHints = Object.fromEntries(agents.flatMap((agent) => {
     const takes = launchCapabilities(agent.kind);
@@ -633,7 +633,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
     setCwdError(null);
   };
 
-  const promptHint = collie ? t("Say what you want done. The agent is told first what a Collie does.") : launch?.prompt?.via === "positional" || (prompt.trim() === "" && can.positionalPrompt)
+  const promptHint = collie ? `${t("Say what you want done. The agent is told first what a Collie does.")} ${cardsNote(agentKind, agentLabel, t)}`.trim() : launch?.prompt?.via === "positional" || (prompt.trim() === "" && can.positionalPrompt)
     ? t("Sent to {agent} as it starts.", { agent: agentLabel })
     : t("Queued for {agent}'s first turn: sent once it is ready, shown as a pending message until then.", { agent: agentLabel });
 

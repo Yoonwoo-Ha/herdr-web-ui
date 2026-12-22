@@ -2,8 +2,11 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { act, createElement, useSyncExternalStore, type ComponentProps } from "react";
 import { actUntil, openPage, type Page } from "../lib/page.fixture.ts";
 
+import { askAnswerText, type Ask } from "../../../../packages/protocol/ask.ts";
 import type { ConversationResponse } from "../../../../packages/protocol/protocol.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
+import type { MachineMessage, MachineSessionRegistry } from "../lib/machineSession.ts";
+import { MachineSessionsProvider } from "../lib/machineSessionContext.tsx";
 import { paneLifetimes } from "../lib/paneLifetime.ts";
 import { pendingMessages } from "../lib/pendingMessages.ts";
 import { currentWaitingSends, forgetWaitingSends, WAITING_STUCK_MS, rememberWaitingSend, waitingKey } from "../lib/sentWaiting.ts";
@@ -146,6 +149,28 @@ test("a chat given another pane keeps that pane's row, though the pane before sh
     await chatWithRows("row-pane-after");
     expect(left()).toEqual(["went:uncertain"]);
   } finally { act(() => { pendingMessages.removeCopy(paneStorageId("local", "row-pane-after"), "went"); }); }
+});
+
+test("the line of an answer to a Collie goes once \"Earlier messages\" shows its message", async () => {
+  const paneId = "ask-earlier", handlers = new Set<(message: MachineMessage) => void>();
+  const ask: Ask = { id: "6f0c7a52-8d0e-4f7e-9b5a-111111111111", rev: 1, from: paneId, agent: "claude", state: "open", question: "Merge the worker list?", choices: [{ label: "Merge it" }, { label: "Not yet" }], createdAt: 1, updatedAt: 1 };
+  const session = { asks: [ask], delegations: [], on(handler: (message: MachineMessage) => void) { handlers.add(handler); return () => { handlers.delete(handler); }; } };
+  const turns = (text: string): ConversationResponse["turns"] => [{ role: "user", ts: new Date().toISOString(), parts: [{ kind: "text", text }] }];
+  answer = { source: "claude-transcript", history_id: "one", activity: "idle", cursor: "c1", turns: turns("and what came of it?") };
+  earlier = { c1: { source: "claude-transcript", history_id: "one", activity: "idle", cursor: null, turns: turns(askAnswerText(ask, "Merge it")) } };
+  page.window.localStorage.setItem("ovis:collie", "true");
+  const applied = Promise.withResolvers<void>();
+  await page.render(createElement(SettingsProvider, null, createElement(MachineSessionsProvider, {
+    machineIds: ["local"], sessions: { peek: () => session, get: () => session, retainMachines() {}, closeAll() {} } as unknown as MachineSessionRegistry,
+    children: createElement(WithRows, { paneId, onMetadata: () => { applied.resolve(); } }),
+  })));
+  await act(async () => { await within(applied.promise, 5_000, "the conversation read"); });
+  expect(page.container.querySelectorAll(".chat-ask")).toHaveLength(1);
+  const waiting = () => page.container.querySelectorAll(".chat-virtual-footer .chat-ask-answer").length;
+  await act(async () => { session.asks = [{ ...ask, state: "delivered", rev: 3, choice: 0 }]; for (const handler of handlers) handler({ type: "asks", asks: session.asks }); });
+  expect(waiting()).toBe(1);
+  await pressEarlier();
+  expect(waiting()).toBe(0);
 });
 
 test("a chat of a pane without rows reads their storage once and tells nobody", async () => {

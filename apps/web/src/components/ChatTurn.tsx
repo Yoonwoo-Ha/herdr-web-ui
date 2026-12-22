@@ -30,6 +30,7 @@ import {
 } from "./chatClasses.ts";
 
 import { AnimatedHeight } from "./AnimatedHeight.tsx";
+import { AskAnswerLine, AsksOnContext } from "./AskCards.tsx";
 import { linkFilePaths } from "./FilePathLink.tsx";
 import { AgentMark } from "./AgentMark.tsx";
 import { InlineImagesContext, Markdown, type InlineImages } from "./Markdown.tsx";
@@ -49,6 +50,7 @@ import { formatElapsed, taskResultMarkdown } from "../lib/omoTasks.ts";
 import { extractCommandExitCode, summarizeTaskBatch, workLogPreview } from "../lib/taskResultSummary.ts";
 import { shouldFoldUserMessage } from "../lib/userMessageFold.ts";
 import { outcomeChip, outcomeCommand, outcomeLabel, outcomeNote, outcomePath, outcomeResultText, type OutcomeState } from "../lib/outcomeChip.ts";
+import { askAnswerOf } from "../../../../packages/protocol/ask.ts";
 import type { CommandOutcome, ConversationPart, ConversationTurn, OmoTaskResult } from "../../../../packages/protocol/protocol.ts";
 import { TurnTime } from "./TurnTime.tsx";
 import { currentLocale, useT } from "../lib/i18n.ts";
@@ -644,6 +646,7 @@ function TurnFilesSummary({ parts }: { parts: readonly ConversationPart[] }) {
 
 export const Turn = memo(function Turn({ paneId, agent = null, turn, rowKey, live, waiting, showThinking, expandThinking = false, foldWork = false, foldUpdates = false, requestDetails = false, skills = null, userSkills = null, outcome = null, outcomeActions = null, arrived = false }: TurnProps) {
   const t = useT();
+  const asksOn = useContext(AsksOnContext);
   const memory = useContext(ChatRowMemoryContext);
   // What the reader has seen stays still: a row that was there when the chat opened, and one the
   // list took off the page as it scrolled away and draws again on the way back. What such a row
@@ -698,6 +701,11 @@ export const Turn = memo(function Turn({ paneId, agent = null, turn, rowKey, liv
   }
   if (turn.role === "user") {
     const text = userText(turn);
+    // an answer pressed on a card (AskCards): nobody typed it, and its closing words are for the agent
+    const pressed = asksOn ? askAnswerOf(text) : null;
+    if (pressed !== null) return <article className={CHAT_TURN_CLS} {...metaTap}>
+      <AskAnswerLine label={pressed.label} question={pressed.question}>{time}</AskAnswerLine>
+    </article>;
     // a teammate's delivery is recorded as a user prompt, but nobody typed it here
     const teammateParts = teammateMessageParts(text);
     if (teammateParts !== null) return <section className={`${CHAT_TURN_CLS} chat-teammate-messages flex flex-col gap-[var(--space-half)] min-w-0 ${CHAT_FRESH_FADE_CLS}`} data-fresh={arriving ? "true" : undefined} aria-label={t("Claude teammate messages")} {...metaTap}>

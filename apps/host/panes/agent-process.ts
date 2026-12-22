@@ -36,10 +36,12 @@ export async function processesInFront(paneId: string, agent: string | null | un
 }
 
 /**
- * The process a confirmed launch just put in front of the pane: the agent's own program, else the job it runs in (a
- * launcher of the person's own, which agentProcessInFront cannot name). Later on, another program can be that job.
+ * What a confirmed launch put in front of the pane: the agent's own program, and the job there, which is a launcher of the
+ * person's own that agentProcessInFront cannot name, or, until the agent stands there, a helper of the shell's startup file.
  */
-export function launchedInFront(info: ProcessInfo, agent: string | null | undefined): ForegroundProcess | null {
+export function launchedInFront(info: ProcessInfo, agent: string | null | undefined): { agent: number | null; job: number | null } {
   const jobs = (info.foreground_processes ?? []).filter(({ pid }) => pid !== info.shell_pid);
-  return agentProcessInFront(info, agent) ?? jobs.find(({ pid }) => pid === info.foreground_process_group_id) ?? jobs[0] ?? null;
+  const group = info.foreground_process_group_id;
+  const job = jobs.find(({ pid }) => pid === group) ?? (group != null && group === info.shell_pid ? undefined : jobs[0]);
+  return { agent: agentProcessInFront(info, agent)?.pid ?? null, job: job?.pid ?? null };
 }

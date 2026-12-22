@@ -1,0 +1,54 @@
+{
+  "target": "apps/host/core/asks.ts",
+  "slow": true,
+  "mutants": [
+    {
+      "name": "a-restart-offers-the-answer-again",
+      "before": "{ state: \"unknown\", reason: \"host_restarted\" }",
+      "after": "{ state: \"undelivered\", reason: \"host_restarted\" }",
+      "breaks": "typedAtMostOnce"
+    },
+    {
+      "name": "a-lost-answer-is-offered-again",
+      "before": "reason: result.refused.code } : { state: \"unknown\"",
+      "after": "reason: result.refused.code } : { state: \"undelivered\"",
+      "breaks": "typedAtMostOnce"
+    },
+    {
+      "name": "goes-where-the-terminal-is-now",
+      "before": "const other = shown === undefined ? row.found : this.ports.digest(shown);",
+      "after": "const other = now && this.ports.digest(now.conversation);",
+      "breaks": "typedOnlyWherePicked"
+    },
+    {
+      "name": "a-host-side-end-is-not-written",
+      "before": "    try { this.save(); } catch { console.warn(\"Could not record a change to a question\"); }\n",
+      "after": "",
+      "breaks": "endedStaysEnded"
+    },
+    {
+      "name": "a-refused-answer-is-left-in-a-closed-terminal",
+      "before": "      if (askWaits(row.ask)) void this.settle();\n",
+      "after": "",
+      "breaks": "noneHangs"
+    },
+    {
+      "name": "a-press-does-not-look-for-the-terminal",
+      "before": "      void this.settle();\n      throw",
+      "after": "      throw",
+      "breaks": "noneHangs"
+    },
+    {
+      "name": "one-roster-closes",
+      "before": "if (paneId === undefined) suspects.push(row);",
+      "after": "if (paneId === undefined) this.follow(row, { state: \"withdrawn\", reason: \"terminal_ended\" });",
+      "breaks": "onlyAnEndCloses"
+    },
+    {
+      "name": "an-expiry-is-not-told",
+      "before": "if (changed) this.record();",
+      "after": "if (changed) this.save();",
+      "breaks": "thePageIsTold"
+    }
+  ]
+}

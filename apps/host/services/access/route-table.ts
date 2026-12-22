@@ -63,6 +63,12 @@ export const ROUTES = {
   "agents/models": { pc: "api", wait: "short", local: true, watcher: "refused-at-admission" },
   "alerts/webhook": { pc: null, local: false, watcher: "passes" },
   "alerts/webhook/test": { pc: null, local: false, watcher: "passes" },
+  // a Collie's questions: another PC's are answered on that PC itself (ask-routes.ts)
+  "asks": { pc: null, local: false, watcher: "refused" },
+  "asks/answer": { pc: null, local: false, watcher: "passes" },
+  "asks/create": { pc: null, local: false, watcher: "passes" },
+  "asks/send": { pc: null, local: false, watcher: "passes" },
+  "asks/withdraw": { pc: null, local: false, watcher: "passes" },
   "audit": { pc: null, local: false, watcher: "passes" },
   "auth": { pc: null, local: false, watcher: "passes" },
   "bridge": { pc: null, local: false, watcher: "passes" },
