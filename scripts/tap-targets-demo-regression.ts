@@ -192,14 +192,13 @@ function assertFloor(areas: Area[], where: string, floor: number): string[] {
 async function floors(browser: Browser, server: { port: number }): Promise<string[]> {
   const failures: string[] = [];
   const base = `http://127.0.0.1:${server.port}/herdr-web-ui/demo/app/`;
-  const open = async (width: number, height: number, phone: boolean, settings: Record<string, unknown>, filesPanel: boolean) => {
+  const open = async (width: number, height: number, phone: boolean, settings: Record<string, unknown>) => {
     const context = await appContext(browser, { viewport: { width, height }, isMobile: phone, hasTouch: phone, deviceScaleFactor: phone ? 3 : 1, colorScheme: "dark" });
-    await context.addInitScript(([settings, panel]) => {
+    await context.addInitScript((settings) => {
       if (localStorage.getItem("ovis:settings") !== null) return;
       localStorage.setItem("ovis:settings", settings);
-      if (panel) localStorage.setItem("ovis:files-panel", "true");
       localStorage.setItem("ovis:phone-tabs", JSON.stringify("header"));
-    }, [JSON.stringify({ language: "en", theme: "dark", darkTheme: "codex", defaultView: "chat", alertsOn: false, ...settings }), filesPanel] as const);
+    }, JSON.stringify({ language: "en", theme: "dark", darkTheme: "codex", defaultView: "chat", alertsOn: false, ...settings }));
     const page = await context.newPage();
     page.setDefaultTimeout(15_000);
     const errors: string[] = [];
@@ -210,7 +209,7 @@ async function floors(browser: Browser, server: { port: number }): Promise<strin
   };
 
   {
-    const { context, page, errors } = await open(360, 780, true, {}, false);
+    const { context, page, errors } = await open(360, 780, true, {});
     try {
       await page.locator(".header-more-button").tap();
       await page.locator(".row-sheet .row-sheet-cancel").waitFor();
@@ -237,17 +236,17 @@ async function floors(browser: Browser, server: { port: number }): Promise<strin
     } finally { await context.close(); }
   }
   for (const density of ["comfortable", "compact"] as const) {
-    const { context, page, errors } = await open(1280, 900, false, { density, fileOpen: "panel" }, true);
+    const { context, page, errors } = await open(1280, 900, false, { density });
     const label = density === "compact" ? "1280 compact" : "1280";
     try {
       await page.goto(`${base}?pane=${encodeURIComponent(panes.api)}&view=chat&file=README.md`);
-      await page.locator("aside.file-panel .file-viewer-toolbar .file-viewer-modes > button").first().waitFor();
+      await page.locator(".doc-panel .file-viewer-toolbar .file-viewer-modes > button").first().waitFor();
       await settle(page);
-      await capture(page, label, "docked-file");
+      await capture(page, label, "file-tab");
       failures.push(...assertFloor(await measure(page, [
-        { name: "the docked file's Preview", selector: "aside.file-panel .file-viewer-toolbar .file-viewer-modes > button:first-child" },
-        { name: "the docked file's Source", selector: "aside.file-panel .file-viewer-toolbar .file-viewer-modes > button:nth-child(2)" },
-      ], false), `${label} docked file`, POINTER));
+        { name: "the file tab's Preview", selector: ".doc-panel .file-viewer-toolbar .file-viewer-modes > button:first-child" },
+        { name: "the file tab's Source", selector: ".doc-panel .file-viewer-toolbar .file-viewer-modes > button:nth-child(2)" },
+      ], false), `${label} file tab`, POINTER));
       if (density === "compact") {
         await page.keyboard.press("ControlOrMeta+Shift+Comma");
         await page.locator(".settings-dialog .settings-body:not([hidden]) .settings-reset").first().waitFor();
@@ -369,5 +368,5 @@ await withDemoBrowser({ tempPrefix: "ovis-tap-targets-demo-", afterTransport: DE
   failures.push(...await floors(browser, server));
   failures.push(...await rail(browser, server));
   assert.deepEqual(failures, [], `hit areas:\n${failures.join("\n")}`);
-  console.log("PASS tap targets: every control takes a finger's 44x44 on a phone, wholly its own, and only its drawn box under a mouse; a sheet's Cancel, the Rename pane and Settings search fields take 44 on a short phone, Restore defaults and a docked file's modes 24 under a mouse; the collapsed sidebar's rail takes 44x44 a button on a tablet in both densities, and its drawn boxes under a mouse");
+  console.log("PASS tap targets: every control takes a finger's 44x44 on a phone, wholly its own, and only its drawn box under a mouse; a sheet's Cancel, the Rename pane and Settings search fields take 44 on a short phone, Restore defaults and a file tab's modes 24 under a mouse; the collapsed sidebar's rail takes 44x44 a button on a tablet in both densities, and its drawn boxes under a mouse");
 });

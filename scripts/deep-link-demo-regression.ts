@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import type { Browser, Page } from "playwright-core";
+import type { Browser, Locator, Page } from "playwright-core";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
 import { appContext } from "./app-context.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
 import { DEMO_FILE_PREVIEW_SCRIPT } from "./demo-file-preview.ts";
+import { closeDocuments } from "./doc-panel.ts";
 import { openMoreGroup } from "./header-more.ts";
 import { partUnits } from "./script-parts.ts";
 
@@ -17,18 +18,23 @@ const selected = (page: Page) => page.locator('.agents-sidebar .agent-select[ari
 const waitSelected = (page: Page, pane: string) => page.waitForFunction((id) => document.querySelector('.agents-sidebar .agent-select[aria-current="true"]')?.closest(".agent-item")?.getAttribute("data-pane") === id, pane, { timeout: 10_000 });
 const waitQuery = (page: Page, name: string, value: string | null) => page.waitForFunction(([key, want]) => new URLSearchParams(window.location.search).get(key) === want, [name, value] as const, { timeout: 10_000 });
 
-async function openPane(page: Page, pane: string): Promise<void> {
+/** `covered`: under a popup, whose backdrop takes a pointer's press. */
+async function openPane(page: Page, pane: string, covered = false): Promise<void> {
+  const press = (target: Locator): Promise<void> => covered ? target.dispatchEvent("click") : target.click();
   const resting = page.locator(".agents-sidebar .agent-resting-label .agent-background-toggle");
   await resting.waitFor();
-  if (await resting.getAttribute("aria-expanded") === "false") await resting.click();
-  await page.locator(`.agents-sidebar .agent-item[data-pane="${pane}"] .agent-select`).click();
+  if (await resting.getAttribute("aria-expanded") === "false") await press(resting);
+  await press(page.locator(`.agents-sidebar .agent-item[data-pane="${pane}"] .agent-select`));
   await waitQuery(page, "pane", pane);
 }
 
-async function withPage(browser: Browser, search: string, run: (page: Page) => Promise<void>, settings: Record<string, unknown> = {}): Promise<void> {
+async function withPage(browser: Browser, search: string, run: (page: Page) => Promise<void>, settings: Record<string, unknown> = {}, fileOpen: "split" | "popup" = "split"): Promise<void> {
   const context = await appContext(browser, { viewport: { width: 1280, height: 860 } });
   try {
-    await context.addInitScript((extra) => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", fileOpen: "panel", ...extra })), settings);
+    await context.addInitScript(([extra, fileOpen]) => {
+      localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", ...extra }));
+      localStorage.setItem("ovis:file-open", JSON.stringify(fileOpen));
+    }, [settings, fileOpen] as const);
     const page = await context.newPage();
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
@@ -144,19 +150,19 @@ await withDemoBrowser({ tempPrefix: "herdr-deep-link-demo-", afterTransport: DEM
     assert.equal(await page.evaluate(() => history.length), length, "the jump and Forward kept every entry");
   });
   if (own) await withPage(browser, `?ws=${wsOf(INFRA)}&pane=${encodeURIComponent(INFRA)}&file=README.md`, async (page) => {
-    const panel = page.locator("aside.file-panel");
-    await panel.locator(".file-viewer").waitFor();
+    const popup = page.locator(".modal.file-viewer");
+    await popup.waitFor();
     await waitQuery(page, "file", "README.md");
-    await openPane(page, DOCS);
-    await panel.waitFor({ state: "detached" });
+    await openPane(page, DOCS, true);
+    await popup.waitFor({ state: "detached" });
     await page.goBack();
     await waitSelected(page, INFRA);
-    await panel.locator(".file-viewer").waitFor();
+    await popup.waitFor();
     await page.goForward();
     await waitSelected(page, DOCS);
     await waitQuery(page, "pane", DOCS);
-    await panel.waitFor({ state: "detached" });
-  }, { reopenFileOnReturn: true });
+    await popup.waitFor({ state: "detached" });
+  }, { reopenFileOnReturn: true }, "popup");
   if (own) console.log("PASS a jump back from Settings and Forward off a kept file's entry land on the entry's pane");
 
   // An alert tapped over Settings closes it to show its pane (#3971). Settings steps back off its history entry as it
@@ -370,27 +376,40 @@ await withDemoBrowser({ tempPrefix: "herdr-deep-link-demo-", afterTransport: DEM
 
   own = part.next();
   if (own) await withPage(browser, `?ws=${wsOf(INFRA)}&pane=${encodeURIComponent(INFRA)}&file=README.md`, async (page) => {
-    await page.locator("aside.file-panel .file-viewer").waitFor();
-    assert.equal(await page.locator(".modal.file-viewer, .file-viewer-scrim").count(), 0, "a wide window docks the file, no dialog");
-    await waitQuery(page, "file", "README.md");
-    await page.locator("aside.file-panel").getByRole("button", { name: "Close file", exact: true }).focus();
-    await page.keyboard.press("Escape");
-    await page.locator("aside.file-panel").waitFor({ state: "detached" });
+    const beside = page.locator(`.doc-panel[data-doc-panel="${INFRA}"]`);
+    await beside.locator(".file-viewer").waitFor();
+    assert.equal(await page.locator(".modal.file-viewer, .file-viewer-scrim").count(), 0, "a wide window shows the file beside its pane, no dialog");
     await waitQuery(page, "file", null);
     await waitQuery(page, "pane", INFRA);
+    await page.reload();
+    await beside.locator(".file-viewer").waitFor();
+    assert.deepEqual(await beside.getByRole("tab").allTextContents(), ["README.md"], "a reload keeps the one tab");
+    await closeDocuments(beside);
+    await page.reload();
+    await waitSelected(page, INFRA);
+    assert.equal(await beside.count(), 0, "a closed file does not come back with a reload");
   });
   if (own) await withPage(browser, `?ws=${wsOf(INFRA)}&pane=${encodeURIComponent(INFRA)}&file=README.md`, async (page) => {
-    await page.locator("aside.file-panel .file-viewer").waitFor();
+    const popup = page.locator(".modal.file-viewer");
+    await popup.waitFor();
+    await waitQuery(page, "file", "README.md");
+    await page.keyboard.press("Escape");
+    await popup.waitFor({ state: "detached" });
+    await waitQuery(page, "file", null);
+    await waitQuery(page, "pane", INFRA);
+  }, {}, "popup");
+  if (own) await withPage(browser, `?ws=${wsOf(INFRA)}&pane=${encodeURIComponent(INFRA)}&file=README.md`, async (page) => {
+    await page.locator(".modal.file-viewer").waitFor();
     await page.reload();
-    await page.locator("aside.file-panel .file-viewer").waitFor();
+    await page.locator(".modal.file-viewer").waitFor();
     await page.goBack();
-    await page.locator("aside.file-panel").waitFor({ state: "detached" });
+    await page.locator(".modal.file-viewer").waitFor({ state: "detached" });
     for (const deadline = Date.now() + 1_500; Date.now() < deadline;) {
       assert.equal(await page.locator(".file-viewer").count(), 0, "the linked file does not open again after Back closed it");
       await page.waitForTimeout(100);
     }
-  });
-  if (own) console.log("PASS a link to a file opens it beside its pane, and closing the viewer takes it off the address");
+  }, {}, "popup");
+  if (own) console.log("PASS a link to a file opens it beside its pane and leaves the address to the pane; as a popup it is on the address until it closes");
 
   own = part.next();
   if (own) await withPage(browser, `?ws=${wsOf(DOCS)}&pane=${encodeURIComponent(DOCS)}`, async (page) => {

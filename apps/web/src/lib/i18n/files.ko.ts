@@ -1,11 +1,11 @@
 /**
  * Korean for the keys only the files files use:
  * components/Visualization.tsx, components/FileViewer.tsx, components/PdfView.tsx, components/FilesDialog.tsx, components/FileReader.tsx,
- * components/TextFileView.tsx, components/TextFileEditor.tsx, components/FilePathLink.tsx, components/FilePanelResizer.tsx,
+ * components/TextFileView.tsx, components/TextFileEditor.tsx, components/FilePathLink.tsx,
  * components/HighlightedCode.tsx, components/RepoDiffViewer.tsx, components/RepoChanges.tsx,
  * components/RepoDiff.tsx, lib/repoDiff.ts, lib/diffLineNotes.ts, components/WebPanel.tsx,
  * components/PullRequestPanel.tsx, lib/pullRequest.ts, components/MarkdownOutline.tsx, components/DocPanel.tsx,
- * components/PanelFiles.tsx, lib/usePanelFiles.ts.
+ * components/PanelFiles.tsx, components/PanelListView.tsx, lib/usePanelFiles.ts.
  * Register and fixed terms follow ../i18n.ko.ts; a key another feature also uses goes there.
  */
 export const FILES_KO: Record<string, string> = {
@@ -20,9 +20,7 @@ export const FILES_KO: Record<string, string> = {
   "Update the Ovis app to download files.": "파일을 다운로드하려면 Ovis 앱을 업데이트하세요.",
   "Open preview": "미리보기 열기",
   "Show source": "소스 보기",
-  "Resize file panel": "파일 패널 너비 조절",
   "Show beside the pane": "창 옆에 표시",
-  "Show as a popup": "팝업으로 표시",
   "Close files": "파일 닫기",
   "Showing the first {shown} of {total}.": "전체 {total} 중 처음 {shown}만 보입니다.",
   "Open raw file": "원본 파일 열기",
@@ -32,10 +30,12 @@ export const FILES_KO: Record<string, string> = {
   "No readable file at this path.": "이 경로에 읽을 수 있는 파일이 없습니다.",
   "No file at this path. It may have been moved or deleted.": "이 경로에 파일이 없습니다. 옮겨졌거나 삭제됐을 수 있습니다.",
   "Close {name}": "{name} 닫기",
-  "Close documents": "문서 닫기",
+  "Close all": "모두 닫기",
+  "List options": "목록 옵션",
   "Documents beside {name}": "{name} 옆 문서",
   "Scripts in this page are off.": "이 페이지의 스크립트는 꺼져 있습니다.",
   "Run scripts": "스크립트 실행",
+  "Stop scripts": "스크립트 중지",
   "This page took the keyboard, so its scripts are off again.": "이 페이지가 키보드 입력을 가져가서 스크립트를 다시 껐습니다.",
   "The file could not be opened.": "파일을 열 수 없습니다.",
   "Download it or open the raw file.": "파일을 내려받거나 원본 파일로 열어 보세요.",
@@ -196,7 +196,6 @@ export const FILES_KO: Record<string, string> = {
   "File text size": "파일 글자 크기",
   "Decrease file text size": "파일 글자 작게",
   "Increase file text size": "파일 글자 크게",
-  "Files beside the pane": "창 옆에 파일 목록",
   "Outline": "목차",
   "Edit file": "파일 수정",
   "Unsaved changes": "저장하지 않은 변경 사항",
@@ -230,7 +229,6 @@ export const FILES_KO: Record<string, string> = {
   "Unified": "한 열",
   "Split": "나란히",
   "The text size of a file you open, in its preview and its source. It follows the chat font size until you set one here.": "열어 본 파일의 글자 크기입니다(미리보기와 소스 모두). 여기서 정하기 전까지는 채팅 글자 크기를 따릅니다.",
-  "On a wide window, Browse files opens as a panel to the right of the pane and not as a popup. With Open files on Beside the pane, a file opened from the list takes its place, and closing the file brings the list back.": "넓은 창에서 파일 찾아보기를 팝업 대신 패널 오른쪽에 엽니다. 파일 열기가 '패널 옆에'이면 목록에서 연 파일이 그 자리에 보이고, 파일을 닫으면 목록이 돌아옵니다.",
   "Close page": "페이지 닫기",
   "Page {page} of {pages}": "{page}/{pages}쪽",
   "Go to page {page}": "{page}쪽으로 이동",

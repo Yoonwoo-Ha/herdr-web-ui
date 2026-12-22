@@ -599,7 +599,9 @@ export async function relayMediaQa(tree: RelayServerTree): Promise<void> {
         // later (its Suspense fallback throttle), on a timer a paused clock never runs: this page needs no frozen time
         await page.clock.resume();
         await navigate(page, `${origin}/s/${first.id}/?${new URLSearchParams({ pane: first.pane, file: join(first.dir, "page.html") })}`);
-        const copy = page.getByRole("button", { name: "Copy link", exact: true });
+        // the file is a tab beside its pane, whose actions are in the menu of its bar
+        await page.locator(".file-viewer-pane").getByRole("button", { name: "More", exact: true }).click();
+        const copy = page.getByRole("menuitem", { name: "Copy link", exact: true });
         await copy.waitFor();
         const copied = page.evaluate(async () => {
           const copied = () => (window as Window & { copiedLink?: string }).copiedLink;

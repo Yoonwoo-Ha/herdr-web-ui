@@ -6,7 +6,7 @@ import { RenderBoundary } from "./RenderBoundary.tsx";
 import { UiDialog } from "./ui/Dialog.tsx";
 
 /** `pane`: a tab of a pane's document panel (components/DocPanel.tsx), which fills the tab and is no layer over the app. */
-export type LazySurfaceMode = "docked" | "modal" | "page" | "sheet" | "pane";
+export type LazySurfaceMode = "modal" | "page" | "sheet" | "pane";
 
 /** Escape closes the surface while its chunk loads or after it failed, as the surface itself would once drawn. */
 function useEscapeClose(onClose: (() => void) | undefined): void {
@@ -68,7 +68,6 @@ function LazyLoadError({ mode, label, hidden, onClose }: FallbackProps) {
     </div>
   );
 
-  if (mode === "docked") return <aside className="file-panel relative flex flex-col w-[var(--file-panel-shown-w,min(42vw,var(--dialog-w)))] flex-[0_0_var(--file-panel-shown-w,min(42vw,var(--dialog-w)))] min-w-0 min-h-0 border-l border-border bg-surface-canvas @container/file-panel">{card}</aside>;
   if (mode === "page") return <main className="file-reader h-full flex flex-col min-w-0">{card}</main>;
   if (mode === "pane") return <div className="doc-panel-fallback flex-auto min-w-0 min-h-0 overflow-auto">{card}</div>;
   return <ModalFallback mode={mode} label={label ?? message} onClose={onClose}>{card}</ModalFallback>;
@@ -80,13 +79,6 @@ function LazyLoading({ mode, label, hidden, onClose }: FallbackProps) {
   useEscapeClose((mode === "modal" || mode === "sheet") && !hidden ? onClose : undefined);
   if (hidden) return null;
   const noteClass = "file-viewer-note mt-[var(--space-3)] mx-0 mb-0 text-text-dim text-sm pointer-coarse:text-dense-row text-center";
-  if (mode === "docked") {
-    return (
-      <aside className="file-panel relative flex flex-col w-[var(--file-panel-shown-w,min(42vw,var(--dialog-w)))] flex-[0_0_var(--file-panel-shown-w,min(42vw,var(--dialog-w)))] min-w-0 min-h-0 border-l border-border bg-surface-canvas @container/file-panel" role="status" aria-busy="true">
-        <p className={`${noteClass} px-[var(--space-3)]`}>{t("Opening…")}</p>
-      </aside>
-    );
-  }
   if (mode === "page") {
     return (
       <main className="file-reader h-full flex flex-col min-w-0">
@@ -110,7 +102,7 @@ function LazyLoading({ mode, label, hidden, onClose }: FallbackProps) {
 
 /**
  * Local error boundary + Suspense boundary for optional lazy-loaded surfaces so a failed chunk
- * download offers Close/Reload without crashing sibling panes, and docked/page surfaces hold
+ * download offers Close/Reload without crashing sibling panes, and page surfaces hold
  * accessible loading state and layout geometry while the chunk arrives.
  */
 export function LazySurface({ resetKey = null, children, ...fallback }: FallbackProps & {
@@ -131,15 +123,13 @@ export function LazySurface({ resetKey = null, children, ...fallback }: Fallback
  * (preventing a closing sheet's popstate from dismissing Files before its chunk mounts) and clears
  * any unconsumed "Open in Files" path when closed before mount.
  */
-export function LazyFilesHost({ docked, covered, viewing, onClose, resetKey, children }: {
-  docked: boolean;
-  covered: boolean;
+export function LazyFilesHost({ viewing, onClose, resetKey, children }: {
   viewing: boolean;
   onClose: () => void;
   resetKey?: unknown;
   children?: ReactNode;
 }) {
-  usePhoneSheetBack(onClose, !viewing && !docked, false, true);
+  usePhoneSheetBack(onClose, !viewing, false, true);
   // StrictMode's dev replay runs this cleanup and the setup again at once: only a host still gone a task later closed
   const mounted = useRef(false);
   useEffect(() => {
@@ -150,7 +140,7 @@ export function LazyFilesHost({ docked, covered, viewing, onClose, resetKey, chi
     };
   }, []);
   return (
-    <LazySurface mode={docked ? "docked" : "modal"} hidden={docked && covered} onClose={onClose} resetKey={resetKey}>
+    <LazySurface mode="modal" onClose={onClose} resetKey={resetKey}>
       {children}
     </LazySurface>
   );

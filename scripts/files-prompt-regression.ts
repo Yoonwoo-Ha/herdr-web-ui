@@ -270,7 +270,7 @@ await withLiveBrowser({
     const paneA = created.root_pane.pane_id;
     const paneB = (await tabCreate({ workspaceId: created.workspace.workspace_id, cwd: cwdB })).root_pane.pane_id;
     const panes = [paneA, paneB];
-    const storage = Object.fromEntries(panes.map((id) => [`ovis:view:${id}`, "chat"]));
+    const storage = { ...Object.fromEntries(panes.map((id) => [`ovis:view:${id}`, "chat"])), "ovis:file-open": JSON.stringify("popup") };
     for (const [label, viewport, phone] of [["desktop", { width: 1280, height: 800 }, false], ["phone", { width: 390, height: 844 }, true]] as const) {
       await openPage({
         viewport,

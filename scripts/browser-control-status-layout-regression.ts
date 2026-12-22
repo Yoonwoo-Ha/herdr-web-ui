@@ -1,8 +1,7 @@
 /**
  * The row over a page an agent drives (BrowserControlView: who holds the page, what was last done to it, and the
- * button that hands it back) in a real browser, in the three places the app draws it: the window's own panel at 320
- * and 560 px, a tab of a pane's document panel from 160 to 720 px, and a phone's popup at 320, 360 and 390 px (touch),
- * in every language (scripts/browser-control-status-layout-fixture.tsx).
+ * button that hands it back) in a real browser, in the two places the app draws it: a tab of a pane's document panel
+ * from 160 to 720 px, and a phone's popup at 320, 360 and 390 px (touch), in every language (scripts/browser-control-status-layout-fixture.tsx).
  *
  * - no part of the row leaves it, the row does not leave its panel, and no two parts are drawn over each other;
  * - the sentence that says who holds the page is never cut, and breaks only once it has the row's whole width;
@@ -62,7 +61,7 @@ const read = (page: Page): Promise<Case[]> => page.evaluate((): Case[] => {
     return { box: box(element.getBoundingClientRect()), natural, cut, lines };
   };
   return [...document.querySelectorAll<HTMLElement>("[data-case]")].map((shown) => {
-    const frame = shown.querySelector<HTMLElement>(".web-panel-popup") ?? shown.querySelector<HTMLElement>(".file-panel") ?? shown;
+    const frame = shown.querySelector<HTMLElement>(".web-panel-popup") ?? shown;
     const status = shown.querySelector<HTMLElement>(".browser-control-status")!;
     status.scrollIntoView({ block: "center" });
     const style = getComputedStyle(status);
@@ -134,7 +133,7 @@ await withViteFixtureBrowser({ tempPrefix: "ovis-browser-control-status-", fixtu
         await settled(page);
         await fixture.shot(page, `browser-control-status-panels-${language}-${theme}.png`, { animations: "disabled", fullPage: true });
         const shown = await read(page);
-        assert.equal(shown.length, 21, `${where}: the page holds each panel`);
+        assert.equal(shown.length, 15, `${where}: the page holds each panel`);
         for (const one of shown) check(where, one);
       });
       // one phone's popup, shown at each width and in each state in turn: the state is the address's, after `#`

@@ -7,10 +7,11 @@ import { usePageFocusGuard } from "./usePageFocusGuard.ts";
 let page: Page;
 let grabs = 0;
 let shield = false;
+let asked = true;
 
 function Guard() {
   const ref = useRef<HTMLIFrameElement>(null);
-  shield = usePageFocusGuard(ref, true, () => { grabs += 1; }).shield;
+  shield = usePageFocusGuard(ref, true, () => { grabs += 1; }, asked).shield;
   return [
     createElement("input", { key: "field" }),
     createElement("button", { key: "other" }, "Other control"),
@@ -22,6 +23,7 @@ beforeEach(async () => {
   page = openPage();
   Object.defineProperty(page.window.document, "hasFocus", { configurable: true, value: () => true });
   grabs = 0;
+  asked = true;
   jest.useFakeTimers();
   await page.render(createElement(Guard));
   await focusField();
@@ -86,4 +88,19 @@ test("a Tab from the preceding control lets the page take focus only once", asyn
   await focusField();
   await intoPage();
   expect(grabs).toBe(1);
+});
+
+test.each([[true, 0], [false, 1]] as const)("a page whose scripts start (asked for just now: %p) while the terminal has the focus", async (by, taken) => {
+  await page.render(null);
+  await page.render(createElement("input", { key: "before" }));
+  const terminal = page.window.document.createElement("textarea");
+  page.window.document.body.append(terminal);
+  terminal.focus();
+  asked = by;
+  await page.render(createElement(Guard));
+  expect(shield).toBe(!by);
+  await intoPage();
+  expect(grabs).toBe(taken);
+  if (!by) expect(document.activeElement).toBe(terminal as unknown as Element);
+  terminal.remove();
 });

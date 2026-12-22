@@ -81,6 +81,7 @@ async function check(demo: DemoBrowserSession, width: 390 | 1440, theme: "light"
     contextOptions: { deviceScaleFactor: phone ? 3 : 1, locale: language === "ko" ? "ko-KR" : "en-US" },
     settings: { language: "en" },
     preserveSettings: true,
+    storage: { "ovis:file-open": JSON.stringify("popup") },
     timeoutMs: 20_000,
     consoleErrors: true,
     beforeGoto: async (page) => { await installClock(page); },
@@ -258,6 +259,7 @@ async function checkIpad(demo: DemoBrowserSession, width: 1180 | 820, uiFontSize
     contextOptions: { deviceScaleFactor: 2, hasTouch: true },
     settings: { language: "en", theme: "dark", ...(uiFontSize === null ? {} : { uiFontSize }) },
     preserveSettings: true,
+    storage: { "ovis:file-open": JSON.stringify("popup") },
     timeoutMs: 20_000,
     consoleErrors: true,
     beforeGoto: async (page, context) => {

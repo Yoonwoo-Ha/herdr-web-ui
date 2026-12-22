@@ -1,7 +1,7 @@
 /* PR #6697 perf invariants: contain: strict ONLY on .pane-canvas, non-backdrop .pane-frame-body,
    and .pane-frame.is-hidden. NEVER add transform/opacity<1/filter/isolation/contain to .pane-frame. */
 .pane-canvas {
-  --panel-list-w: calc(272px * var(--ui-scale));
+  --panel-list-w: calc(320px * var(--ui-scale));
   position: relative;
   isolation: isolate;
   contain: strict;
@@ -212,8 +212,11 @@
   overflow: clip;
 }
 .doc-panel.is-hidden { visibility: hidden; pointer-events: none; }
+/* a page or a PDF under the pointer would keep the moves of an edge being dragged over it (lib/resizeHold.ts) */
+:root[data-layout-resizing] iframe { pointer-events: none; }
 
-.doc-panel-head {
+.doc-panel-head,
+.doc-panel-list-head {
   flex: none;
   display: flex;
   align-items: center;
@@ -226,35 +229,46 @@
   font-size: var(--fs-meta);
 }
 
-/* the list that stands open in the panel (lib/panelLists.ts): a column left of the document, over it where the panel is too narrow for both, and all of the panel while no document is open */
+.doc-panel-list-head { height: auto; padding-block: var(--space-1); }
+
+/* the list that stands open in the panel (lib/panelLists.ts): all of the panel while no document is open, and over the document otherwise, clear of the document's own bar */
 .doc-panel-body { position: relative; flex: 1 1 0; display: flex; min-width: 0; min-height: 0; }
 .doc-panel-list-column {
-  flex: 0 0 calc(var(--panel-list-w) * 0.8);
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
   background: var(--surface-card);
-  border-inline-end: var(--hairline) solid var(--border-hairline);
 }
-.doc-panel-list-column.is-alone { flex: 1 1 0; border-inline-end: 0; }
-.doc-panel-list-column.is-over { position: absolute; inset-block: 0; inset-inline-start: 0; z-index: var(--z-header); width: min(calc(var(--panel-list-w) * 0.85), 90%); box-shadow: var(--shadow-card); }
+.doc-panel-list-column.is-alone { flex: 1 1 0; }
+.doc-panel-list-column.is-over {
+  --panel-list-top: calc(var(--control-h) + var(--space-1));
+  position: absolute;
+  inset-block-start: var(--panel-list-top);
+  inset-inline-end: var(--space-2);
+  z-index: var(--z-header);
+  width: min(var(--panel-list-w), calc(100% - 2 * var(--space-2)));
+  height: min(calc(560px * var(--ui-scale)), calc(100% - var(--panel-list-top) - var(--space-2)));
+  border: var(--hairline) solid var(--border-hairline-active);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-menu);
+  overflow: clip;
+}
+.doc-panel-list-view { flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.doc-panel-list-view.is-scrolled { display: block; padding: var(--space-2); overflow-y: auto; overscroll-behavior: contain; }
 .doc-panel-content { flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.doc-panel-list-column[hidden], .doc-panel-content[hidden], .doc-panel-list[hidden] { display: none; }
-.doc-panel-title { flex: 1 1 0; min-width: 0; padding-inline-start: var(--space-half); color: var(--text-strong); font-weight: var(--fw-selected); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-panel-list-column[hidden], .doc-panel-list-view[hidden], .doc-panel-content[hidden], .doc-panel-head[hidden] { display: none; }
 
-.doc-panel-item { display: flex; align-items: center; min-width: 0; height: calc(var(--pane-bar-h) - var(--space-1)); border-radius: var(--radius-sm); }
-.doc-panel-item.is-active { color: var(--text-strong); }
-.doc-panel-item.is-tabbed { flex: 0 1 auto; min-width: calc(var(--pointer-target) * 3); max-width: var(--tab-max-w); padding-inline-end: var(--space-half); }
+.doc-panel-item { flex: 0 1 auto; display: flex; align-items: center; min-width: calc(var(--pointer-target) * 3); max-width: var(--tab-max-w); height: calc(var(--pane-bar-h) - var(--space-1)); padding-inline-end: var(--space-half); border-radius: var(--radius-sm); }
 /* the tab in front keeps its name, up to the row's own width, while the others give way down to their least width and the row then scrolls */
-.doc-panel-item.is-tabbed.is-active { flex-shrink: 0; max-width: min(var(--tab-max-w), 100%); background: var(--tab-open-bg); box-shadow: inset 0 0 0 var(--hairline) var(--tab-open-border); }
+.doc-panel-item.is-active { flex-shrink: 0; color: var(--text-strong); max-width: min(var(--tab-max-w), 100%); background: var(--tab-open-bg); box-shadow: inset 0 0 0 var(--hairline) var(--tab-open-border); }
 
 .doc-panel-glyph { flex: none; width: var(--icon-size-sm); height: var(--icon-size-sm); }
 /* the end padding is room for the lean of an italic name's last letter, which the clip would cut */
 .doc-panel-name { min-width: 0; padding-inline-end: var(--space-half); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (hover: hover) {
-  .doc-panel-item.is-tabbed:not(.is-active):hover { background: var(--tab-hover-bg); color: var(--text); }
+  .doc-panel-item:not(.is-active):hover { background: var(--tab-hover-bg); color: var(--text); }
 }
 /* A tab's close shows with the tab in front, under the pointer or with the keyboard in the tab: a row of crosses would crowd the names. */
 @media (hover: hover) and (pointer: fine) {

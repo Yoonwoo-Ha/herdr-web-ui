@@ -49,6 +49,7 @@ await withDemoBrowser({ tempPrefix: "ovis-alignment-", prefix: "/" }, async ({ b
       });
       try {
         await context.addInitScript((theme) => {
+          localStorage.setItem("ovis:file-open", JSON.stringify("popup"));
           localStorage.setItem("ovis:settings", JSON.stringify({
             language: "en", theme, showUsage: true, usageCount: "left", sidebarRows: "two", statusIndicators: "dots",
           }));

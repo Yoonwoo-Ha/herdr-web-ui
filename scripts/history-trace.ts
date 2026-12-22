@@ -2,9 +2,9 @@ import type { Page } from "playwright-core";
 
 /**
  * An init script that keeps what the app's history did, for a wait that fails (tracedWait): the last steps, each with
- * the time and where history stood, beside the window's resizes and the file panel's dock query
- * (apps/web/src/lib/panelWidth.ts). While a traced step runs it also notes each change of the panel up: a web page
- * docked or a popup, and a file docked, a popup or a lazy popup (LazySurface), loading, failed or showing its body. Every
+ * the time and where history stood, beside the window's resizes and the width a pane's panel takes
+ * (DOC_PANEL_QUERY, apps/web/src/lib/panelWidth.ts). While a traced step runs it also notes each change of the popup up: a web
+ * page, a file or a lazy popup (LazySurface), loading, failed or showing its body, with what stands beside a pane then. Every
  * wrapper passes its arguments and result through untouched (traverseTo's options carry the app's own marker,
  * apps/web/src/lib/historyNavigation.ts), and a recording or an install that fails is dropped, never thrown into the app
  * or reported as a page error.
@@ -26,13 +26,13 @@ export function recordHistory(): void {
       } catch { /* the trace never changes what the app's call did */ }
     };
     const panelState = (): string => {
-      const web = document.querySelector(".web-panel") !== null ? "web docked" : document.querySelector(".web-panel-popup") !== null ? "web popup" : "no web";
-      const docked = document.querySelector("aside.file-panel:not(.files-panel)");
+      const web = document.querySelector(".doc-panel:not(.is-hidden) .web-panel") !== null ? "web beside" : document.querySelector(".web-panel-popup") !== null ? "web popup" : "no web";
+      const beside = document.querySelector(".doc-panel:not(.is-hidden) [role=tabpanel]:not([hidden]) .file-viewer:not(.web-panel)");
       const popup = document.querySelector("section.modal.file-viewer:not(.web-panel-popup)");
       const fallback = [...document.querySelectorAll(".modal-scrim > .modal:not(.file-viewer)")].find((modal) => modal.querySelector(".error-state, [role=status]") !== null);
-      const file = docked ?? popup ?? fallback ?? null;
+      const file = popup ?? fallback ?? beside ?? null;
       if (file === null) return `${web}, no file`;
-      const where = docked !== null ? "file docked" : popup !== null ? "file popup" : "lazy popup";
+      const where = popup !== null ? "file popup" : fallback !== undefined ? "lazy popup" : "file beside";
       const body = file.querySelector(".file-viewer-body");
       const content = body === null ? [] : [...body.children].filter((element) => !element.matches("p[role=status]"));
       // a PDF waiting on its address draws a bare note with no role to tell it by (FileViewer's pdf case), only its words
@@ -57,7 +57,7 @@ export function recordHistory(): void {
       for (const parent of parents) {
         watch.observe(parent, { childList: true });
         for (const panel of parent.children) {
-          if (panel.matches("aside.file-panel, .web-panel, .modal-scrim")) watch.observe(panel, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-busy", "aria-label", "class", "role"] });
+          if (panel.matches(".modal-scrim")) watch.observe(panel, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-busy", "aria-label", "class", "role"] });
         }
       }
     };
@@ -119,8 +119,8 @@ export function recordHistory(): void {
     }
     window.addEventListener("popstate", (event) => safely(() => `popstate [${keys(event.state)}]`), true);
     window.addEventListener("resize", () => safely(() => `resize ${innerWidth}`), true);
-    const dock = matchMedia("(min-width: 980px)");
-    dock.addEventListener("change", () => safely(() => `dock ${dock.matches}`));
+    const wide = matchMedia("(min-width: 980px)");
+    wide.addEventListener("change", () => safely(() => `wide ${wide.matches}`));
   } catch { /* a recorder that cannot install leaves the app as it is */ }
 }
 
@@ -138,7 +138,7 @@ async function bounded<T>(read: Promise<T>, otherwise: T): Promise<T> {
 
 /**
  * A wait that says, when it fails, what the page held then and what its history and panels did on the way
- * (recordHistory): the window's width and dock query, the panel up and its state, the file it names and shows, its note,
+ * (recordHistory): the window's width and whether a pane's panel has room in it, the panel up and its state, the file it names and shows, its note,
  * the entry history stands on and the app's own fields in it. The panels are watched from before the step's action to its
  * end, and a passing step waits on nothing but that start. The failure itself is thrown as it came, whatever the
  * diagnostic does.
@@ -160,11 +160,11 @@ export const tracedWait = (page: Page) => async (step: string, act: () => Promis
         const navigation = (window as unknown as { navigation?: { currentEntry?: { key: string; index: number } | null } }).navigation;
         const entry = (history.state ?? {}) as Record<string, unknown>;
         const panel = (window as unknown as { historyPanelState?: () => string }).historyPanelState?.() ?? "no panel reader";
-        const note = document.querySelector("aside.file-panel:not(.files-panel) .file-viewer-note, .modal .file-viewer-note, .error-state .error-message")?.textContent?.slice(0, 80) ?? null;
+        const note = document.querySelector(".modal .file-viewer-note, .doc-panel:not(.is-hidden) .file-viewer-note, .error-state .error-message")?.textContent?.slice(0, 80) ?? null;
         return [...(window as unknown as { historyTrace?: string[] }).historyTrace ?? ["no trace recorded"],
-          `now ${Math.round(performance.now())} width ${innerWidth} dock ${matchMedia("(min-width: 980px)").matches} panel ${panel} note ${JSON.stringify(note)}`,
+          `now ${Math.round(performance.now())} width ${innerWidth} wide ${matchMedia("(min-width: 980px)").matches} panel ${panel} note ${JSON.stringify(note)}`,
           `entry key ${navigation?.currentEntry?.key} index ${navigation?.currentEntry?.index} state [${Object.keys(entry).join(",")}]`,
-          `app's entry fields: file-preview ${JSON.stringify(entry["ovis:file-preview"] ?? null)} web-panel ${JSON.stringify(entry["ovis:web-panel"] ?? null)} web-panel-docked ${JSON.stringify(entry["ovis:web-panel-docked"] ?? null)} sheet ${JSON.stringify(entry["ovis:sheet"] ?? null)}`,
+          `app's entry fields: file-preview ${JSON.stringify(entry["ovis:file-preview"] ?? null)} web-panel ${JSON.stringify(entry["ovis:web-panel"] ?? null)} sheet ${JSON.stringify(entry["ovis:sheet"] ?? null)}`,
           `focus ${document.activeElement?.tagName}.${document.activeElement?.className}`];
       }), ["no page state: the page did not answer within 2 s"]);
       console.error(`${step} failed; page:\n${state.join("\n")}`);

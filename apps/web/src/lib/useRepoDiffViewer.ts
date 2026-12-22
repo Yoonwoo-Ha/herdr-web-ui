@@ -37,10 +37,5 @@ export function useRepoDiffViewer() {
     } else setViewing(null);
   }, []);
 
-  const releaseDiff = useCallback(() => {
-    window.history.replaceState(diffTargetState(window.history.state, null), "");
-    setViewing(null);
-  }, []);
-
-  return { viewing, openDiff, closeDiff, releaseDiff };
+  return { viewing, openDiff, closeDiff };
 }

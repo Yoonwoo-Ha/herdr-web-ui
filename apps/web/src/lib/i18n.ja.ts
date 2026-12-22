@@ -376,7 +376,6 @@ const BASE: Record<string, string> = {
   "Pairing code": "ペアリングコード",
   "Needs HTTPS or localhost.": "HTTPS または localhost が必要です。",
 
-  "Drag to resize · double-click to reset": "ドラッグでサイズ変更 · ダブルクリックでリセット",
   "Failed": "失敗",
   "Send now": "今すぐ送信",
 

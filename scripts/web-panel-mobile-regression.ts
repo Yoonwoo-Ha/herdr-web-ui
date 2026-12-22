@@ -21,8 +21,6 @@ writeFileSync(entry, `
   import { shouldOpenWebPage, WebPanelContext } from ${JSON.stringify(join(repo, "apps", "web", "src", "lib", "webPanel.ts"))};
   import { SettingsProvider, useSettings } from ${JSON.stringify(join(repo, "apps", "web", "src", "lib", "settings.ts"))};
   import { useWebPanel } from ${JSON.stringify(join(repo, "apps", "web", "src", "lib", "useWebPanel.ts"))};
-  import { FILE_PANEL_DOCK_QUERY } from ${JSON.stringify(join(repo, "apps", "web", "src", "lib", "panelWidth.ts"))};
-  import { useMediaQuery } from ${JSON.stringify(join(repo, "apps", "web", "src", "lib", "useMediaQuery.ts"))};
 
   function WebLink({ href, label }) {
     const openWebPage = React.useContext(WebPanelContext);
@@ -34,8 +32,7 @@ writeFileSync(entry, `
 
   function Demo() {
     const { settings } = useSettings();
-    const docked = useMediaQuery(FILE_PANEL_DOCK_QUERY);
-    const panels = useWebPanel({ settings, filePanelAvailable: docked });
+    const panels = useWebPanel(settings.webLinks);
     const report = new URLSearchParams(location.search).get("report") ?? "";
     return React.createElement(MachineContext.Provider, { value: "local" },
       React.createElement(WebPanelContext.Provider, { value: panels.openWebPage },
@@ -44,7 +41,7 @@ writeFileSync(entry, `
           React.createElement(WebLink, { href: report, label: "same-host report" }),
           React.createElement(WebLink, { href: "https://external.example/report", label: "external page" }),
           React.createElement("button", { id: "unsafe", onClick: () => { (window as any).__unsafeOpened = panels.openWebPage("javascript:alert(1)", false, "local"); } }, "Try unsafe URL")),
-        panels.webPage === null ? null : React.createElement(WebPanel, { key: panels.webPage, url: panels.webPage, docked, onClose: panels.closeWebPage })));
+        panels.webPage === null ? null : React.createElement(WebPanel, { key: panels.webPage, url: panels.webPage, onClose: panels.closeWebPage })));
   }
   createRoot(document.getElementById("root")!).render(React.createElement(SettingsProvider, null, React.createElement(Demo)));
 `);
@@ -167,78 +164,38 @@ try {
       url: appUrl, width: 1280, height: 800, language: "en", settings: { webLinks: "panel" },
       timeoutMs: 10_000, checkErrors: "desktop fixture has no page errors",
     }, async ({ context: desktop, page }) => {
+      // where no pane is in front (scripts/web-panel-split-regression.ts has the page beside one) a wide window shows the popup too
       await page.evaluate(() => history.pushState({ conversation: "kept" }, "", "#conversation"));
-      await page.getByRole("link", { name: "same-host report" }).click();
-      await page.locator(".web-panel").waitFor();
-      assert.equal(await page.getByRole("dialog").count(), 0, "desktop still uses the docked panel");
-      assert.equal(await page.evaluate(() => Object.hasOwn(window.history.state ?? {}, "ovis:web-panel")), false, "desktop panel does not add a popup history entry");
-      assert.equal(await page.locator("#conversation-state").innerText(), "Conversation remains open", "desktop panel leaves the conversation in place");
       const conversationUrl = page.url();
-      await page.setViewportSize({ width: 393, height: 800 });
-      await page.getByRole("dialog").waitFor();
+      const popup = page.getByRole("dialog");
+      // armed before the click: the popup's frame is attached before its report commits, later on a busy machine
+      const framed = page.waitForEvent("framenavigated", { predicate: (navigated) => navigated !== page.mainFrame() && navigated.url() === reportUrl });
+      framed.catch(() => undefined);
+      await page.getByRole("link", { name: "same-host report" }).click();
+      await popup.waitFor();
       await page.waitForFunction(() => history.state?.["ovis:web-panel"] !== undefined);
-      await page.goBack();
-      await page.getByRole("dialog").waitFor({ state: "detached" });
-      assert.equal(page.url(), conversationUrl, "Back after shrinking closes only the report");
-      assert.equal(await page.evaluate(() => history.state?.conversation), "kept", "the existing conversation state is preserved");
-      assert.equal(await page.locator("#conversation-state").count(), 1, "the conversation survives shrinking and Back");
-
-      await page.getByRole("link", { name: "same-host report" }).click();
-      await page.getByRole("dialog").waitFor();
-      await page.setViewportSize({ width: 1280, height: 800 });
-      await page.locator(".web-panel").waitFor();
-      await page.waitForFunction(() => history.state?.["ovis:web-panel"] === undefined);
-      await page.goBack();
-      await page.locator(".web-panel").waitFor({ state: "detached" });
-      assert.equal(page.url(), conversationUrl, "Back after widening preserves the conversation entry");
-      assert.equal(await page.evaluate(() => history.state?.conversation), "kept", "Back after widening consumes only the report's entry");
-      await page.getByRole("link", { name: "same-host report" }).click();
-      await page.locator(".web-panel").waitFor();
-      await page.setViewportSize({ width: 393, height: 800 });
-      await page.getByRole("dialog").waitFor();
-      await page.waitForFunction(() => history.state?.["ovis:web-panel"] !== undefined);
-      await page.goBack();
-      await page.getByRole("dialog").waitFor({ state: "detached" });
-      assert.equal(page.url(), conversationUrl, "a second shrink adds a working modal entry");
-      await page.setViewportSize({ width: 1280, height: 800 });
-      // armed before the click: the panel's frame is attached before its report commits, later on a busy machine
-      const docked = page.waitForEvent("framenavigated", { predicate: (navigated) => navigated !== page.mainFrame() && navigated.url() === reportUrl });
-      docked.catch(() => undefined);
-      await page.getByRole("link", { name: "same-host report" }).click();
-      await page.locator(".web-panel").waitFor();
-      const frame = await docked;
-      assert.equal(frame.parentFrame(), page.mainFrame(), "docked report frame is loaded");
+      const frame = await framed;
       await frame.getByRole("link", { name: "Details" }).click();
       await frame.waitForURL(`${reportUrl}#details`);
-      for (let i = 0; i < 3; i++) {
-        await page.setViewportSize({ width: 900, height: 800 });
-        await page.locator(".web-panel-popup").waitFor();
-        await page.waitForFunction(() => history.state?.["ovis:web-panel"] !== undefined);
-        assert.equal(frame.url(), `${reportUrl}#details`, "shrinking keeps the same frame and its navigation");
-        await page.setViewportSize({ width: 1280, height: 800 });
-        await page.locator(".web-panel").waitFor();
-        await page.waitForFunction(() => history.state?.["ovis:web-panel-docked"] === true);
-        assert.equal(frame.url(), `${reportUrl}#details`, "widening keeps the same frame and its navigation");
+      const entries = await page.evaluate(() => history.length);
+      for (const width of [393, 1280, 900, 1280]) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.evaluate(() => new Promise<void>((resolve) => { requestAnimationFrame(() => requestAnimationFrame(() => resolve())); }));
+        assert.equal(await popup.count(), 1, `the popup stays one at ${width}px`);
+        assert.equal(frame.url(), `${reportUrl}#details`, `${width}px keeps the same frame and its navigation`);
       }
+      assert.equal(await page.evaluate(() => history.length), entries, "a window's width adds no entry");
       await page.getByRole("button", { name: "Close page" }).click();
-      await page.locator(".web-panel").waitFor({ state: "detached" });
-      await page.waitForFunction(() => history.state?.["ovis:web-panel-docked"] === undefined);
-
-      const repeat = await desktop.newPage();
-      await repeat.goto(appUrl);
-      await repeat.evaluate(() => history.pushState({ conversation: "repeat" }, "", "#repeat"));
-      await repeat.getByRole("link", { name: "same-host report" }).click();
-      for (let i = 0; i < 3; i++) {
-        await repeat.setViewportSize({ width: 900, height: 800 });
-        await repeat.waitForFunction(() => history.state?.["ovis:web-panel"] !== undefined);
-        await repeat.setViewportSize({ width: 1280, height: 800 });
-        await repeat.waitForFunction(() => history.state?.["ovis:web-panel-docked"] === true);
-      }
-      await repeat.getByRole("button", { name: "Close page" }).click();
-      await repeat.waitForFunction(() => history.state?.conversation === "repeat" && history.state?.["ovis:web-panel-docked"] === undefined);
-      await repeat.goBack();
-      assert.notEqual(new URL(repeat.url()).hash, "#repeat", "one Back after closing leaves the conversation without accumulated report entries");
-      await repeat.close();
+      await popup.waitFor({ state: "detached" });
+      await page.waitForFunction(() => history.state?.conversation === "kept" && history.state?.["ovis:web-panel"] === undefined);
+      assert.equal(page.url(), conversationUrl, "Close page goes back to the conversation, past the frame's own entry");
+      await page.getByRole("link", { name: "same-host report" }).click();
+      await popup.waitFor();
+      await page.goBack();
+      await popup.waitFor({ state: "detached" });
+      assert.equal(page.url(), conversationUrl, "Back closes only the report");
+      assert.equal(await page.evaluate(() => history.state?.conversation), "kept", "the existing conversation state is preserved");
+      assert.equal(await page.locator("#conversation-state").innerText(), "Conversation remains open", "the conversation survives the popup");
 
       const reportLink = page.getByRole("link", { name: "same-host report" });
       // Browser-native modifier openings have no page opener; observe the context's new page.
@@ -248,10 +205,10 @@ try {
         const popup = await popupPromise;
         await popup.waitForURL(reportUrl);
         await popup.getByRole("heading", { name: "Report ready" }).waitFor();
-        assert.equal(await page.locator(".web-panel").count(), 0, `desktop ${label} does not open the docked panel`);
+        assert.equal(await page.getByRole("dialog").count(), 0, `desktop ${label} opens no popup`);
         await popup.close();
       }
-      console.log("PASS desktop: docked panel, close behavior, and modifier-click boundaries remain");
+      console.log("PASS desktop: the popup keeps its frame and one entry at any width, closes back to the conversation, and leaves modifier-clicks to the browser");
     });
   });
 } finally {

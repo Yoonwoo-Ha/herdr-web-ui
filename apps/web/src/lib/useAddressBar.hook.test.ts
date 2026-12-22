@@ -430,6 +430,17 @@ it("holds nothing once the dispatch is over, though the handler never heard the 
   expect(writes).toEqual([`replaceState 0 ${P2}&sidebar=hidden`]);
 });
 
+it("leaves a file opened over another pane than its own up while that pane is shown, and names it in no address", async () => {
+  await mount([P2]);
+  const preview: Preview = { path: "/r/a.md", paneId: "p3", machineId: "local", over: { machineId: "local", paneId: "p2" } };
+  place.viewing = preview;
+  await act(async () => { draw(); });
+  expect(place.viewing).toBe(preview);
+  expect(addresses()).toEqual([P2]);
+  await act(async () => { place.paneId = "p1"; draw(); });
+  expect(place.viewing).toBeNull();
+});
+
 it("Back onto a place with no pane shows nothing", async () => {
   place = { ...place, paneId: "p1" };
   await mount(["", P1]);

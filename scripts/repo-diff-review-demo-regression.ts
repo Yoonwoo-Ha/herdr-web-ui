@@ -16,6 +16,7 @@ await withDemoBrowser({ tempPrefix: "ovis-diff-review-" }, async ({ baseUrl, new
       reducedMotion: "reduce",
     });
     try {
+      await context.addInitScript(() => localStorage.setItem("ovis:file-open", JSON.stringify("popup")));
       const page = await context.newPage();
       await page.goto(`${baseUrl}?pane=w1H%3Ap1&view=chat`);
       if (phone) {

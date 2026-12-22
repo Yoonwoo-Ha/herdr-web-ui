@@ -379,7 +379,6 @@ const BASE: Record<string, string> = {
   "Needs HTTPS or localhost.": "需要 HTTPS 或 localhost。",
 
 
-  "Drag to resize · double-click to reset": "拖动以调整大小 · 双击重置",
   "Failed": "失败",
   "Send now": "立即发送",
 

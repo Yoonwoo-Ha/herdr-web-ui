@@ -2,7 +2,6 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { MachineContext } from "./lib/machineContext.tsx";
 import { availableTarget, loadRecentTargets, rememberTarget, RECENT_KEY } from "./lib/machinePalette.ts";
 import { usePhoneSheetBack } from "./lib/sheetHistory.ts";
-import { openPresentation } from "./lib/filePresentation.ts";
 import { liveGroupKeys } from "./lib/namedAgentGroups.ts";
 import { ownWindowHere } from "./lib/account/addThisPc.ts";
 import { noteBlock, noteBlockWord } from "./lib/diffLineNotes.ts";
@@ -21,7 +20,6 @@ import type { WorkspacePrSelection } from "./lib/useSidebarPullRequests.ts";
 import { FileViewer, RepoDiffViewer } from "./components/lazyViewers.ts";
 import { useT } from "./lib/i18n.ts";
 import { optimisticRoster } from "./lib/optimisticRoster.ts";
-import type { useSettings } from "./lib/settings.ts";
 import type { useHiddenMachines } from "./lib/hiddenMachines.ts";
 import type { useAccessState } from "./lib/useAccess.ts";
 import type { useMachinesRef, useRosterLoader, useRosterState } from "./lib/useMachineRoster.ts";
@@ -30,7 +28,6 @@ import type { useMachineDialog } from "./lib/useMachineDialog.ts";
 import type { useNewSessionMachine, useNewSessionState, useSessionHistoryList } from "./lib/useNewSessionDialog.ts";
 import type { useLocalHealth } from "./lib/useLocalHealth.ts";
 import type { useUpdates } from "./lib/updates.ts";
-import type { useSidebarLayout } from "./lib/useSidebarLayout.ts";
 import type { useCommandPalette } from "./lib/useCommandPalette.ts";
 import type { usePaneObserving } from "./lib/paneObserving.ts";
 import type { useSettingsDialog } from "./lib/useSettingsDialog.ts";
@@ -41,7 +38,6 @@ import type { useUnsentRecovery } from "./lib/useUnsentRecovery.ts";
 import type { AppActions } from "./lib/actions.ts";
 
 export interface AppDialogsProps {
-  settings: ReturnType<typeof useSettings>["settings"];
   hiddenMachines: ReturnType<typeof useHiddenMachines>;
   auth: ReturnType<typeof useAccessState>["auth"];
   security: ReturnType<typeof useAccessState>["security"];
@@ -64,25 +60,19 @@ export interface AppDialogsProps {
   updates: ReturnType<typeof useUpdates>;
   selectedPaneId: ReturnType<typeof useSelectionState>["selectedPaneId"];
   terminalPeek: ReturnType<typeof useSelectionState>["terminalPeek"];
-  filePanelAvailable: ReturnType<typeof useSidebarLayout>["filePanelAvailable"];
   paletteOpen: ReturnType<typeof useCommandPalette>["paletteOpen"];
   paletteQuery: ReturnType<typeof useCommandPalette>["paletteQuery"];
   setPaletteOpen: ReturnType<typeof useCommandPalette>["setPaletteOpen"];
-  filesOpen: ReturnType<typeof useFilePanels>["filesOpen"];
   setFilesOpen: ReturnType<typeof useFilePanels>["setFilesOpen"];
-  filesDocked: ReturnType<typeof useFilePanels>["filesDocked"];
   viewing: ReturnType<typeof useFilePanels>["viewing"];
-  openFile: ReturnType<typeof useFilePanels>["openFile"];
+  openFromPopup: ReturnType<typeof useFilePanels>["openFromPopup"];
+  openFilePopup: ReturnType<typeof useFilePanels>["openFilePopup"];
   closeFile: ReturnType<typeof useFilePanels>["closeFile"];
   diffViewing: ReturnType<typeof useFilePanels>["diffViewing"];
   closeDiff: ReturnType<typeof useFilePanels>["closeDiff"];
-  releaseDiff: ReturnType<typeof useFilePanels>["releaseDiff"];
-  presentation: ReturnType<typeof useFilePanels>["presentation"];
-  fileDocked: ReturnType<typeof useFilePanels>["fileDocked"];
   webPage: ReturnType<typeof useFilePanels>["webPage"];
-  openDiffFile: ReturnType<typeof useFilePanels>["openDiffFile"];
   reportFileKind: ReturnType<typeof useFilePanels>["reportFileKind"];
-  toggleFilePresentation: ReturnType<typeof useFilePanels>["toggleFilePresentation"];
+  showFileBeside: ReturnType<typeof useFilePanels>["showFileBeside"];
   diffPaneObserving: ReturnType<typeof usePaneObserving>;
   settingsOpen: ReturnType<typeof useSettingsDialog>["settingsOpen"];
   settingsLinkPage: ReturnType<typeof useSettingsDialog>["settingsLinkPage"];
@@ -122,7 +112,7 @@ export interface AppDialogsProps {
   recentResumes: ReturnType<typeof useSessionHistoryList>["recentResumes"];
   rememberResume: ReturnType<typeof useSessionHistoryList>["rememberResume"];
   sessionHistoryWorkspace: ReturnType<typeof useSessionHistoryList>["sessionHistoryWorkspace"];
-  filesDialog: (docked: boolean) => ReactNode;
+  filesDialog: ReactNode;
   prOverviewOpen: boolean;
   onClosePrOverview: () => void;
   workspacePrDialog: WorkspacePrSelection | null;
@@ -133,10 +123,10 @@ export interface AppDialogsProps {
 
 /** The dialogs over the app (new workspace, history, PCs, settings, files, diffs, the palette): App opens and closes them. */
 export function AppDialogs({
-  settings, hiddenMachines, auth, security, readBridgeHealth, machineSessions, machines, selectedMachineId, selectedMachine, snapshot, machinesRef, updateRemote,
+  hiddenMachines, auth, security, readBridgeHealth, machineSessions, machines, selectedMachineId, selectedMachine, snapshot, machinesRef, updateRemote,
   machineDialog, addPcPreset, closeMachineDialog, newSessionMachineId, viewOnly, health, shownHealth, readLocalHealth, updates, selectedPaneId, terminalPeek,
-  filePanelAvailable, paletteOpen, paletteQuery, setPaletteOpen, filesOpen, setFilesOpen, filesDocked, viewing, openFile, closeFile, diffViewing, closeDiff, releaseDiff,
-  presentation, fileDocked, webPage, openDiffFile, reportFileKind, toggleFilePresentation, diffPaneObserving, settingsOpen, settingsLinkPage, settingsLinkSection,
+  paletteOpen, paletteQuery, setPaletteOpen, setFilesOpen, viewing, openFromPopup, openFilePopup, closeFile, diffViewing, closeDiff,
+  webPage, reportFileKind, showFileBeside, diffPaneObserving, settingsOpen, settingsLinkPage, settingsLinkSection,
   settingsSection, closeSettings, onSettingsPage, newSessionOpen, newPrefill, setNewFields, newSessionPending, newTab, sessionHistory, worktreeFor, setWorktreeFor,
   settingsSaveError, settingsSavePaused, settingsSaveRetrying, retrySettingsSave, fileEditable, load, afterTabCreate, enableNotifications, selectTarget, selectTargetRef, selectedPane,
   picturesByDefault, view, pickView, unsentFor, closeUnsent, recover, actions, sidebarMachines, closeNewSession, closeSessionHistory, recentResumes, rememberResume,
@@ -219,31 +209,18 @@ export function AppDialogs({
         setFilesOpen(false);
         selectTargetRef.current(machineId, paneId);
       }} />
-      {settingsOpen && <LazySurface mode="modal" onClose={closeSettings} resetKey={settingsOpen}><SettingsDialog opensAll={() => ownWindowHere(health?.auth) && machineSessions.peek("local")?.socket?.accountOpensAll() === true} withdrawn={() => machineSessions.peek("local")?.socket?.accountReleaseWithdrawn() === true} machines={machines} auth={auth} picturesByDefault={picturesByDefault} herdrVersion={shownHealth?.herdr?.version ?? null} herdrRuntime={shownHealth?.herdr ? shownHealth.herdr.runtime ?? "herdr" : null} herdrCore={shownHealth?.herdr_core ?? null} herdrRuntimeFacts={shownHealth?.herdr_runtime ?? null} herdrRestoreScreen={shownHealth?.herdr?.restore_screen === true} bootId={shownHealth?.web_ui?.boot_id ?? null} onServerRestarted={() => { void readLocalHealth(); void readBridgeHealth(); void load(); }} security={security} open={settingsOpen} section={settingsSection} linkPage={settingsLinkPage} linkSection={settingsLinkSection} onPage={onSettingsPage} onClose={closeSettings} onUsageLogin={(paneId) => { closeSettings(); selectTarget("local", paneId, "terminal"); void load(); }} onOpenPane={(machineId, paneId) => { closeSettings(); selectTarget(machineId, paneId, "terminal"); void load(); }} actions={actions} updates={updates} onEnableNotifications={enableNotifications} saveError={settingsSaveError} savePaused={settingsSavePaused} saveRetrying={settingsSaveRetrying} onRetrySave={retrySettingsSave} overPreview={(viewing !== null && !fileDocked) || diffViewing !== null || (webPage !== null && !filePanelAvailable)} /></LazySurface>}
-      {filesOpen && !filesDocked && filesDialog(false)}
+      {settingsOpen && <LazySurface mode="modal" onClose={closeSettings} resetKey={settingsOpen}><SettingsDialog opensAll={() => ownWindowHere(health?.auth) && machineSessions.peek("local")?.socket?.accountOpensAll() === true} withdrawn={() => machineSessions.peek("local")?.socket?.accountReleaseWithdrawn() === true} machines={machines} auth={auth} picturesByDefault={picturesByDefault} herdrVersion={shownHealth?.herdr?.version ?? null} herdrRuntime={shownHealth?.herdr ? shownHealth.herdr.runtime ?? "herdr" : null} herdrCore={shownHealth?.herdr_core ?? null} herdrRuntimeFacts={shownHealth?.herdr_runtime ?? null} herdrRestoreScreen={shownHealth?.herdr?.restore_screen === true} bootId={shownHealth?.web_ui?.boot_id ?? null} onServerRestarted={() => { void readLocalHealth(); void readBridgeHealth(); void load(); }} security={security} open={settingsOpen} section={settingsSection} linkPage={settingsLinkPage} linkSection={settingsLinkSection} onPage={onSettingsPage} onClose={closeSettings} onUsageLogin={(paneId) => { closeSettings(); selectTarget("local", paneId, "terminal"); void load(); }} onOpenPane={(machineId, paneId) => { closeSettings(); selectTarget(machineId, paneId, "terminal"); void load(); }} actions={actions} updates={updates} onEnableNotifications={enableNotifications} saveError={settingsSaveError} savePaused={settingsSavePaused} saveRetrying={settingsSaveRetrying} onRetrySave={retrySettingsSave} overPreview={viewing !== null || diffViewing !== null || webPage !== null} /></LazySurface>}
+      {filesDialog}
       {diffViewing !== null && <MachineContext.Provider value={diffViewing.machineId}><LazySurface mode="modal" onClose={closeDiff} resetKey={`${diffViewing.scope}:${diffViewing.path}`}>
-        <RepoDiffViewer key={`${diffViewing.scope}:${diffViewing.path}`} target={diffViewing} onClose={closeDiff} onOpenFile={(path) => void (async () => {
-          try {
-            if (await openDiffFile({ path, paneId: diffViewing.paneId, machineId: diffViewing.machineId })) { if (!filesDocked) setFilesOpen(false); return; }
-          } catch {
-            // A rejected traversal does not tell us which entry is current: keep Files and the diff.
-            return;
-          }
-          const docked = filePanelAvailable && openPresentation(path, settings.fileOpen) === "panel";
-          if (docked) {
-            if (!filesDocked) setFilesOpen(false);
-            releaseDiff();
-          }
-          openFile({ path, paneId: diffViewing.paneId, machineId: diffViewing.machineId }, docked);
-        })()} keyboardActive={!settingsOpen && (viewing === null || fileDocked)} note={(() => {
+        <RepoDiffViewer key={`${diffViewing.scope}:${diffViewing.path}`} target={diffViewing} onClose={closeDiff} onOpenFile={(path) => openFilePopup({ path, paneId: diffViewing.paneId, machineId: diffViewing.machineId })} keyboardActive={!settingsOpen && viewing === null} note={(() => {
           // only the diff's own pane on its own PC takes its notes, never the one selected now
           const machine = machines.find((item) => item.id === diffViewing.machineId);
           const block = noteBlock({ paneId: diffViewing.paneId, pane: machine?.snapshot?.panes.find((pane) => pane.pane_id === diffViewing.paneId), terminal: undefined, watching: auth?.role === "watch", observing: diffPaneObserving === "watching", mounted: diffPaneObserving !== "unknown", reachable: machine?.state === "connected" });
           return { machine: machine?.name ?? diffViewing.machineId, blocked: block === null ? null : noteBlockWord(t, block) };
         })()} />
       </LazySurface></MachineContext.Provider>}
-      {viewing !== null && !fileDocked && <MachineContext.Provider value={viewing.machineId}><LazySurface mode="modal" onClose={closeFile} resetKey={fileViewerKey(viewing)}>
-        <FileViewer key={fileViewerKey(viewing)} path={viewing.path} paneId={viewing.paneId} onClose={closeFile} onOpen={(path) => openFile({ ...viewing, path, presentation })} onKind={reportFileKind} onTogglePresentation={toggleFilePresentation} keyboardActive={!settingsOpen} editable={fileEditable} />
+      {viewing !== null && <MachineContext.Provider value={viewing.machineId}><LazySurface mode="modal" onClose={closeFile} resetKey={fileViewerKey(viewing)}>
+        <FileViewer key={fileViewerKey(viewing)} path={viewing.path} paneId={viewing.paneId} onClose={closeFile} onOpen={openFromPopup} onKind={reportFileKind} onShowBeside={showFileBeside} keyboardActive={!settingsOpen} editable={fileEditable} />
       </LazySurface></MachineContext.Provider>}
       {worktreeFor && <LazySurface mode="sheet" onClose={() => setWorktreeFor(null)} resetKey={worktreeFor}><WorktreeRequestDialog request={worktreeFor} onClose={() => setWorktreeFor(null)} onOpenPane={(paneId) => { setWorktreeFor(null); selectTarget(worktreeFor.machineId, paneId); }} onOpened={(opened) => {
         const machineId = worktreeFor.machineId;

@@ -133,6 +133,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       const workspace = await workspaceCreate({ cwd: folder, label: "Private Plans" });
       const pane = workspace.root_pane.pane_id;
       const { context, page } = await open({ width: 1440, height: 900 });
+      await context.addInitScript(() => localStorage.setItem("ovis:file-open", JSON.stringify("popup")));
       const from = hostRequests.length;
       try {
         await pairFrom(page, await serverOffer());

@@ -3,6 +3,8 @@
  * `fit()` and PTY `SIGWINCH` reflows and refit once at the final box.
  */
 let activeHolds = 0;
+/** While it is on the root, no page or PDF takes the pointer (PaneCanvas.css): it would end a drag that crosses it. */
+const HELD = "data-layout-resizing";
 const listeners = new Set<() => void>();
 
 export function isLayoutResizing(): boolean {
@@ -20,6 +22,7 @@ export function beginLayoutResize(): () => void {
   const was = activeHolds > 0;
   activeHolds += 1;
   if (!was) {
+    globalThis.document?.documentElement.setAttribute(HELD, "");
     for (const listener of [...listeners]) listener();
   }
   return () => {
@@ -27,6 +30,7 @@ export function beginLayoutResize(): () => void {
     released = true;
     activeHolds = Math.max(0, activeHolds - 1);
     if (activeHolds === 0) {
+      globalThis.document?.documentElement.removeAttribute(HELD);
       for (const listener of [...listeners]) listener();
     }
   };

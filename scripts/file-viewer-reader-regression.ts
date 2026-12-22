@@ -9,6 +9,7 @@ import { chromium } from "playwright-core";
 import { createServer } from "../apps/host/index.ts";
 import { workspaceCreate, herdrRpc } from "../apps/host/herdr/client.ts";
 import { openSettingsPage } from "./settings-page.ts";
+import { closeDocuments } from "./doc-panel.ts";
 import { drawsNoDroplet } from "./draws-no-droplet.ts";
 import { sheetEntryLeft, sheetsSettled } from "./sheets-settled.ts";
 import { chromePath } from "./chrome-path.ts";
@@ -58,7 +59,10 @@ export async function fileViewerReader(m: FileViewerShared) {
   await page.addInitScript(() => {
     // the app's own document only: a sandboxed HTML page the viewer frames has no storage to seed
     if (window.top !== window) return;
-    if (localStorage.getItem("ovis:settings") === null) localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", chatFontSize: 17, chatFontFamily: "Georgia", fileOpen: "panel", webLinks: "panel" }));
+    if (localStorage.getItem("ovis:settings") === null) {
+      localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", chatFontSize: 17, chatFontFamily: "Georgia", webLinks: "panel" }));
+      localStorage.setItem("ovis:file-open", JSON.stringify("popup"));
+    }
     const record = window as unknown as { longTasks: { startTime: number; duration: number }[] };
     record.longTasks = [];
     new PerformanceObserver((list) => {
@@ -76,12 +80,23 @@ export async function fileViewerReader(m: FileViewerShared) {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const videoLink = page.getByRole("button", { name: "demo video", exact: true });
-  const preview = page.getByRole("dialog", { name: "preview.webm", exact: true }).or(page.getByRole("complementary", { name: "preview.webm", exact: true }));
+  const preview = page.getByRole("dialog", { name: "preview.webm", exact: true });
   const notesLink = page.getByRole("button", { name: "notes", exact: true });
-  const panel = page.locator("aside.file-panel");
+  const textPopup = page.getByRole("dialog", { name: "notes.txt", exact: true });
+  /** the panel of the pane in front, and what closes it */
+  const panel = page.locator(".doc-panel:not(.is-hidden)");
+  const closePanel = (): Promise<void> => closeDocuments(panel);
+  /** Settings > Chat > Open files, read on a load; `null` leaves the default */
+  const setFileOpen = async (fileOpen: "popup" | null): Promise<void> => {
+    await page.evaluate((fileOpen) => {
+      if (fileOpen === null) localStorage.removeItem("ovis:file-open");
+      else localStorage.setItem("ovis:file-open", JSON.stringify(fileOpen));
+    }, fileOpen);
+    await reloadFollowingEnd(page);
+  };
   const contentsLink = page.getByRole("button", { name: "contents page", exact: true });
   const filesDialog = page.getByRole("dialog", { name: "Files", exact: true });
-  const reader = { browser, preview, filesDialog, panel, page, notesLink, videoLink, pane, sidePane, origin, errors, viewerWait,
+  const reader = { browser, preview, filesDialog, textPopup, panel, closePanel, setFileOpen, page, notesLink, videoLink, pane, sidePane, origin, errors, viewerWait,
     frozen, context, contentsLink };
   if (!m.units.firstVisit) return reader;
   await page.goto(`${origin}/api/health`);
@@ -384,120 +399,80 @@ export async function fileViewerReader(m: FileViewerShared) {
   await preview.waitFor({ state: "hidden" });
   console.log("PASS the command palette opens above Settings over a preview; Escape closes the palette, then Settings, then X the file");
 
-  const textPopup = page.getByRole("dialog", { name: "notes.txt", exact: true });
-  const setFileOpen = async (fileOpen: string | null) => {
-    await page.evaluate((fileOpen) => {
-      const { fileOpen: _, ...settings } = JSON.parse(localStorage.getItem("ovis:settings") ?? "{}") as Record<string, unknown>;
-      localStorage.setItem("ovis:settings", JSON.stringify(fileOpen === null ? settings : { ...settings, fileOpen }));
-    }, fileOpen);
-    await reloadFollowingEnd(page);
-  };
   await setFileOpen(null);
-  await activateWithPaneDiagnostic(page, notesLink, "notes", pane);
-  await textPopup.getByText("File preview history regression", { exact: true }).waitFor();
-  assert.equal(await panel.count(), 0, "text starts in the popup at 1280px by default");
-  await textPopup.getByRole("button", { name: "Close file", exact: true }).click();
-  await textPopup.waitFor({ state: "detached" });
-  await setFileOpen("panel");
-  console.log("PASS by default a text file opens in the popup on a wide window");
-  const beforePlacement = await page.evaluate(() => history.state);
+  const onPane = await page.evaluate(() => ({ state: history.state as unknown, length: history.length }));
   // setFileOpen reloaded the page: its follow to the end can take the link from under a pointer
+  await activateWithPaneDiagnostic(page, notesLink, "notes", pane);
+  await panel.getByText("File preview history regression", { exact: true }).waitFor();
   await activateWithPaneDiagnostic(page, videoLink, "demo video", pane);
-  await page.locator(".modal.file-viewer video").waitFor();
-  assert.equal(await panel.count(), 0, "video starts in the popup at 1280px");
-  const videoHistoryLength = await page.evaluate(() => history.length);
-  await preview.getByRole("button", { name: "Show beside the pane", exact: true }).click();
   await panel.locator("video").waitFor();
-  assert.equal(await page.evaluate(() => history.length), videoHistoryLength, "moving a video adds no entry");
-  if (process.env.UI_EVIDENCE_DIR) await page.screenshot({ path: join(process.env.UI_EVIDENCE_DIR, "video-moved-to-panel-1280.png") });
-  await panel.getByRole("button", { name: "Close file", exact: true }).click();
-  await panel.waitFor({ state: "detached" });
-  assert.deepEqual(await page.evaluate(() => history.state), beforePlacement, "one Close consumes the moved video's entry");
-  await notesLink.press("Enter");
-  await panel.getByText("File preview history regression", { exact: true }).waitFor();
-  const textHistoryLength = await page.evaluate(() => history.length);
-  await panel.getByRole("button", { name: "Show as a popup", exact: true }).click();
-  await textPopup.waitFor();
-  assert.equal(await panel.count(), 0, "moving text removes its panel");
-  await page.reload();
-  await textPopup.getByText("File preview history regression", { exact: true }).waitFor();
-  assert.equal(await panel.count(), 0, "reload keeps the explicit popup choice");
-  if (process.env.UI_EVIDENCE_DIR) await page.screenshot({ path: join(process.env.UI_EVIDENCE_DIR, "text-moved-to-popup-1280.png") });
-  await page.goBack();
-  await textPopup.waitFor({ state: "detached" });
-  assert.deepEqual(await page.evaluate(() => history.state), beforePlacement, "one Back consumes the moved text entry");
-  await page.goForward();
-  await textPopup.waitFor();
-  await textPopup.getByRole("button", { name: "Show beside the pane", exact: true }).click();
-  await panel.getByText("File preview history regression", { exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => history.length), textHistoryLength, "reload, Forward and moves add no entry");
-  await panel.getByRole("button", { name: "Close file", exact: true }).click();
-  await panel.waitFor({ state: "detached" });
-  console.log("PASS video defaults to popup, text defaults to panel, both move, reload and Forward keep the choice, and Close/Back consume one entry");
-
-  const panelWidth = () => panel.evaluate((element) => element.getBoundingClientRect().width);
-  await notesLink.press("Enter");
-  await panel.getByText("File preview history regression", { exact: true }).waitFor();
-  assert.equal(await page.locator(".modal-scrim, .file-viewer-scrim, .modal.file-viewer, [aria-modal='true']").count(), 0, "a docked file has no scrim and no dialog");
-  const paneBox = await page.locator(".app-body > .pane-column").boundingBox();
-  const panelBox = await panel.boundingBox();
-  assert.ok(paneBox && panelBox && paneBox.x + paneBox.width <= panelBox.x + 1, `the pane ends where the panel starts: ${JSON.stringify({ paneBox, panelBox })}`);
-  if (process.env.UI_EVIDENCE_DIR) await page.screenshot({ path: join(process.env.UI_EVIDENCE_DIR, "file-panel-docked-1280.png") });
+  assert.deepEqual(await panel.getByRole("tab").allTextContents(), ["notes.txt", "preview.webm"], "each file is a tab beside the pane");
+  assert.equal(await page.locator(".modal-scrim, .file-viewer-scrim, .modal.file-viewer, [aria-modal='true']").count(), 0, "a file beside its pane has no scrim and no dialog");
+  assert.deepEqual(await page.evaluate(() => ({ state: history.state as unknown, length: history.length })), onPane, "and no history entry");
+  if (process.env.UI_EVIDENCE_DIR) await page.screenshot({ path: join(process.env.UI_EVIDENCE_DIR, "files-beside-pane-1280.png") });
   // a click on the pane lands in it (Playwright refuses a click a layer would take), and the panel stays
   await composer.click();
   assert.equal(await composer.evaluate((input) => document.activeElement === input), true, "the pane beside the panel takes a click");
   assert.equal(await panel.count(), 1, "a click in the pane leaves the panel open");
   assert.equal(await composer.inputValue(), "Keep my mobile draft");
-  await panel.locator(".file-panel-resizer").focus();
-  await page.keyboard.press("Escape");
-  await panel.waitFor({ state: "detached" });
-  assert.equal(await page.evaluate(() => history.state?.["ovis:file-preview"]), undefined, "Escape in the panel consumes the preview entry");
-  // A history traversal removes the panel and restores focus: detachment alone is not the
-  // focus signal. Keep the focus assertion, but wait for the state it actually checks.
-  await page.waitForFunction((link) => document.activeElement === link, await notesLink.elementHandle());
-  assert.equal(await notesLink.evaluate((link) => document.activeElement === link), true, "Escape in the panel returns the focus to the link that opened the file");
-  await notesLink.press("Enter");
+  await closePanel();
+  console.log("PASS by default a text file and a video open as tabs beside the pane on a wide window: no scrim, no history entry, and the pane takes clicks");
+
+  await setFileOpen("popup");
+  const noPreview = () => page.waitForFunction(() => history.state?.["ovis:file-preview"] === undefined);
+  const beforePlacement = await page.evaluate(() => history.state);
+  await activateWithPaneDiagnostic(page, videoLink, "demo video", pane);
+  await page.locator(".modal.file-viewer video").waitFor();
+  assert.equal(await panel.count(), 0, "with Open files at a popup a video opens in one");
+  await preview.getByRole("button", { name: "Show beside the pane", exact: true }).click();
+  await panel.locator("video").waitFor();
+  await preview.waitFor({ state: "detached" });
+  await noPreview();
+  assert.deepEqual(await page.evaluate(() => history.state), beforePlacement, "moving the video beside the pane consumes the popup's entry");
+  if (process.env.UI_EVIDENCE_DIR) await page.screenshot({ path: join(process.env.UI_EVIDENCE_DIR, "video-moved-beside-pane-1280.png") });
+  await closePanel();
+  await activateWithPaneDiagnostic(page, notesLink, "notes", pane);
+  await textPopup.getByText("File preview history regression", { exact: true }).waitFor();
+  assert.equal(await panel.count(), 0, "text opens in the popup too");
+  await page.reload();
+  await textPopup.getByText("File preview history regression", { exact: true }).waitFor();
+  assert.equal(await panel.count(), 0, "a reload keeps the popup");
+  if (process.env.UI_EVIDENCE_DIR) await page.screenshot({ path: join(process.env.UI_EVIDENCE_DIR, "text-popup-1280.png") });
+  await page.goBack();
+  await textPopup.waitFor({ state: "detached" });
+  assert.deepEqual(await page.evaluate(() => history.state), beforePlacement, "one Back consumes the popup's entry");
+  await page.goForward();
+  await textPopup.waitFor();
+  await textPopup.getByRole("button", { name: "Show beside the pane", exact: true }).click();
   await panel.getByText("File preview history regression", { exact: true }).waitFor();
-  const before = await panelWidth();
-  const grip = await panel.locator(".file-panel-resizer").boundingBox();
-  assert.ok(grip, "the panel's edge is laid out");
-  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(grip.x + grip.width / 2 - 100, grip.y + grip.height / 2, { steps: 5 });
-  await page.mouse.up();
-  const stored = Number(await (await page.waitForFunction(() => localStorage.getItem("ovis:file-panel-width"))).jsonValue());
-  assert.ok(Math.abs(stored - (before + 100)) <= 2, `dragging the edge 100px widens the panel 100px: ${before} -> ${stored}`);
-  await page.waitForFunction((want) => Math.abs((document.querySelector("aside.file-panel")?.getBoundingClientRect().width ?? 0) - want) <= 1, stored);
-  await reloadFollowingEnd(page);
-  await panel.getByText("File preview history regression", { exact: true }).waitFor();
-  assert.ok(Math.abs(await panelWidth() - stored) <= 1, `a reload keeps the dragged width: ${await panelWidth()} vs ${stored}`);
-  await panel.locator(".file-panel-resizer").dblclick();
-  await page.waitForFunction(() => localStorage.getItem("ovis:file-panel-width") === null);
-  await page.waitForFunction((want) => Math.abs((document.querySelector("aside.file-panel")?.getBoundingClientRect().width ?? 0) - want) <= 1, before);
-  await panel.getByRole("button", { name: "Close file", exact: true }).click();
-  await panel.waitFor({ state: "detached" });
-  assert.equal(await page.evaluate(() => history.state?.["ovis:file-preview"]), undefined, "Close file consumes the preview entry");
-  console.log("PASS from 980px a file is a panel beside the pane: no scrim, the pane takes clicks, its edge drags and keeps its width, Escape inside and Close file close it");
+  await textPopup.waitFor({ state: "detached" });
+  await noPreview();
+  assert.deepEqual(await page.evaluate(() => history.state), beforePlacement, "a popup Forward brought back moves as well");
+  await closePanel();
+  console.log("PASS with Open files at a popup text and video open in one, a reload and Forward keep it, and Show beside the pane or one Back consumes its entry");
+
   // a page the reader navigates inside its frame (a click on its table of contents; a script setting
   // location.hash once the page has loaded does the same) puts an entry of its own above the
-  // preview's in the session history: Close file and Escape must still close the panel and consume
-  // the preview's entry, not step the frame back and leave the panel there (#1203)
+  // preview's in the session history: Close file and Escape must still close the popup and consume
+  // the preview's entry, not step the frame back and leave the popup there (#1203)
+  const contentsPopup = page.getByRole("dialog", { name: "toc.html", exact: true });
   for (const close of ["Close file", "Escape"]) {
     await activateInTranscript(page, contentsLink);
     const framed = page.frameLocator(".file-viewer-page");
-    await panel.getByRole("button", { name: "Run scripts", exact: true }).click();
+    await contentsPopup.getByRole("button", { name: "Run scripts", exact: true }).click();
     await framed.getByText("contents ran", { exact: true }).waitFor();
     const opened = await page.evaluate(() => history.length);
-    // the frame's own navigation is under test, not where the panel lays the frame out: a pointer
-    // aimed at the link while the panel settles can miss it, and no entry is made
+    // the frame's own navigation is under test, not where the popup lays the frame out: a pointer
+    // aimed at the link while the popup settles can miss it, and no entry is made
     await framed.locator("#toc").dispatchEvent("click");
     await page.waitForFunction((length) => history.length === length + 1, opened);
-    if (close === "Escape") { await panel.locator(".file-panel-resizer").focus(); await page.keyboard.press("Escape"); }
-    else await panel.getByRole("button", { name: "Close file", exact: true }).click();
-    await panel.waitFor({ state: "detached" });
+    const closeButton = contentsPopup.getByRole("button", { name: "Close file", exact: true });
+    if (close === "Escape") { await closeButton.focus(); await page.keyboard.press("Escape"); }
+    else await closeButton.click();
+    await contentsPopup.waitFor({ state: "detached" });
     assert.equal(await page.evaluate(() => history.state?.["ovis:file-preview"]), undefined, `${close} consumes the preview entry under a page the reader navigated inside its frame`);
   }
-  console.log("PASS from 980px a page the reader navigated inside its frame still closes on Close file and Escape, consuming the preview's entry");
+  console.log("PASS on a wide window a page the reader navigated inside its frame still closes on Close file and Escape, consuming the preview's entry");
   await openFiles(page);
   await filesDialog.getByRole("button", { name: /preview\.webm/ }).click();
   await page.locator(".modal.file-viewer video").waitFor();

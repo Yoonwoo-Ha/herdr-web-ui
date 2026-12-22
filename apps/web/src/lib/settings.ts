@@ -54,7 +54,7 @@ export function showsWorkspaceTree(settings: Pick<Settings, "sidebarListSwitch" 
  * Settings field in the projection makes a new field require an explicit collection decision. */
 type TelemetrySourceSettings = Omit<Settings,
   "keyBarExtras" | "keyBarItems" | "keyBarCustomItems" | "keyBarOwnKeys" | "keyBarRevision" | "keyBarCustomStyle" | "shortcutOverrides" | "herdrPrefixKeys" | "terminalFontFamily" | "chatFontFamily" | "uiFontFamily"
-  | "quickReplies" | "showPullRequests" | "agentLocks" | "lockedAgents" | "pinnedTabs" | "opencodeParentEnds" | "ompHeldFiles" | "restoreReplacedServer" | "restoreLostScreen" | "agentNamedGroups" | "agentGroupNames" | "agentGroupOf" | "usageSort" | "usageSource" | "usageOrder" | "usageHidden" | "fileOpen" | "filesPanel" | "webLinks" | "reuseExternalLinkTab" | "claudeLaunchMode" | "codexLaunchMode"
+  | "quickReplies" | "showPullRequests" | "agentLocks" | "lockedAgents" | "pinnedTabs" | "opencodeParentEnds" | "ompHeldFiles" | "restoreReplacedServer" | "restoreLostScreen" | "agentNamedGroups" | "agentGroupNames" | "agentGroupOf" | "usageSort" | "usageSource" | "usageOrder" | "usageHidden" | "fileOpen" | "webLinks" | "reuseExternalLinkTab" | "claudeLaunchMode" | "codexLaunchMode"
   | "claudeLaunchModel" | "claudeLaunchEffort" | "codexLaunchModel" | "codexLaunchEffort"
   | "piApprovals" | "agentPermissions" | "agentModels"
   | "followHerdrFocus" | "sidebarPeek" | "sidebarBackgroundWorkspaces" | "codexDrag" | "composerArtifacts" | "composerPasteSend" | "composerAttachLongPaste" | "composerBtw" | "terminalMirrorWrap" | "terminalDisplayMode" | "sidebarFilter" | "sidebarContext" | "sidebarAgentTree" | "sidebarHideAgentsList" | "sidebarListSwitch" | "sidebarLists" | "foldHelpers" | "pcLoad"
@@ -171,7 +171,7 @@ export const SETTING_SCOPE = {
   keepScreenOn: "device", alertsOn: "device", alertInput: "device", alertDone: "device", alertSound: "device",
   paletteLight: "device", paletteDark: "device", statusIndicators: "device", workingStyle: "device",
   voiceInput: "device", voiceLanguage: "device", voiceEngine: "device", voicePolishChat: "device", voicePolishTerminal: "device",
-  wrapCode: "device", editTextFiles: "device", reopenFileOnReturn: "device", diffStyle: "device", fileOpen: "device", filesPanel: "device", webLinks: "device", reuseExternalLinkTab: "device",
+  wrapCode: "device", editTextFiles: "device", reopenFileOnReturn: "device", diffStyle: "device", fileOpen: "device", webLinks: "device", reuseExternalLinkTab: "device",
   claudeLaunchMode: "shared", codexLaunchMode: "shared",
   claudeLaunchModel: "shared", claudeLaunchEffort: "shared", codexLaunchModel: "shared", codexLaunchEffort: "shared",
   piApprovals: "shared",
@@ -305,7 +305,8 @@ export const KEY_BAR_HAPTICS_STORAGE_KEY = "ovis:key-bar-haptics";
 export const KEY_BAR_CUSTOM_STYLE_STORAGE_KEY = "ovis:key-bar-custom-style";
 export const TERMINAL_SECRET_FIELD_STORAGE_KEY = "ovis:terminal-password-field";
 export const REUSE_EXTERNAL_LINK_TAB_STORAGE_KEY = "ovis:reuse-external-link-tab";
-export const FILES_PANEL_STORAGE_KEY = "ovis:files-panel";
+/** A new key: ovis:settings held the old default ("popup") on every device that saved any setting, which no choice can be told from, so it is not read there. */
+export const FILE_OPEN_STORAGE_KEY = "ovis:file-open";
 export const COMPOSER_PASTE_SEND_STORAGE_KEY = "ovis:composer-paste-send";
 const COMPOSER_ATTACH_LONG_PASTE_STORAGE_KEY = "ovis:composer-attach-long-paste";
 export const COMPOSER_BTW_STORAGE_KEY = "ovis:composer-btw";
@@ -470,7 +471,7 @@ const SEPARATE_STORAGE_KEYS: readonly (readonly [keyof Settings, string])[] = [
   ["foldWork", FOLD_WORK_STORAGE_KEY],
   ["foldUpdates", FOLD_UPDATES_STORAGE_KEY],
   ["reuseExternalLinkTab", REUSE_EXTERNAL_LINK_TAB_STORAGE_KEY],
-  ["filesPanel", FILES_PANEL_STORAGE_KEY],
+  ["fileOpen", FILE_OPEN_STORAGE_KEY],
   ["composerPasteSend", COMPOSER_PASTE_SEND_STORAGE_KEY],
   ["composerAttachLongPaste", COMPOSER_ATTACH_LONG_PASTE_STORAGE_KEY],
   ["composerBtw", COMPOSER_BTW_STORAGE_KEY],
@@ -554,7 +555,8 @@ export function loadSettings(): Settings {
   const barInMain = typeof main === "object" && main !== null && (Array.isArray((main as Record<string, unknown>)["keyBarItems"]) || Array.isArray((main as Record<string, unknown>)["keyBarExtras"]));
   const merged = stored.themes === null ? settings : sanitizeSettings({ ...settings, ...stored.themes });
   const voiceLanguage = readStorageJson(VOICE_LANGUAGE_STORAGE_KEY);
-  const { agentGroups, agentGroupSort, agentSort, usageSort, usageSource, phoneTabs, workingStyle, keyBarCustomStyle, voiceEngine, sidebarLists, terminalScrollbackMb, predictiveEcho, terminalDisplayMode } = sanitizeSettings({
+  const { agentGroups, agentGroupSort, agentSort, usageSort, usageSource, phoneTabs, workingStyle, keyBarCustomStyle, voiceEngine, sidebarLists, terminalScrollbackMb, predictiveEcho, terminalDisplayMode, fileOpen } = sanitizeSettings({
+    fileOpen: readStorageJson(FILE_OPEN_STORAGE_KEY),
     agentGroups: readStorageJson(AGENT_GROUPS_STORAGE_KEY),
     agentSort: readStorageJson(AGENT_SORT_STORAGE_KEY),
     usageSort: readStorageJson(USAGE_SORT_STORAGE_KEY) ?? merged.usageSort,
@@ -590,13 +592,13 @@ export function loadSettings(): Settings {
     usageSort,
     usageSource,
     sidebarLists,
+    fileOpen,
     ...readFileFont(),
     composerArtifacts: readBool(COMPOSER_ARTIFACTS_STORAGE_KEY, DEFAULT_SETTINGS.composerArtifacts),
     expandThinking: readBool(EXPAND_THINKING_STORAGE_KEY, DEFAULT_SETTINGS.expandThinking),
     foldWork: readBool(FOLD_WORK_STORAGE_KEY, DEFAULT_SETTINGS.foldWork),
     foldUpdates: readBool(FOLD_UPDATES_STORAGE_KEY, DEFAULT_SETTINGS.foldUpdates),
     reuseExternalLinkTab: readBool(REUSE_EXTERNAL_LINK_TAB_STORAGE_KEY, DEFAULT_SETTINGS.reuseExternalLinkTab),
-    filesPanel: readBool(FILES_PANEL_STORAGE_KEY, DEFAULT_SETTINGS.filesPanel),
     composerPasteSend: readBool(COMPOSER_PASTE_SEND_STORAGE_KEY, DEFAULT_SETTINGS.composerPasteSend),
     composerAttachLongPaste: readBool(COMPOSER_ATTACH_LONG_PASTE_STORAGE_KEY, DEFAULT_SETTINGS.composerAttachLongPaste),
     composerBtw: readBool(COMPOSER_BTW_STORAGE_KEY, DEFAULT_SETTINGS.composerBtw),

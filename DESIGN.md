@@ -333,7 +333,7 @@ Comfortable values are `:root`; the Compact column is the complete `[data-densit
 | `--dialog-w-xl` | `1400px` | — | Extra-wide split diff modal width |
 | `--dialog-max-h` | `720px` | — | Modal dialog max height |
 | `--outline-w` | `240px` | — | Markdown outline column width |
-| `--file-panel-min-w` | `320px` | — | Docked file panel minimum width |
+| `--file-panel-min-w` | `320px` | — | Widest a file's More menu and its outline drawer get |
 | `--qr-size` | `132px` | — | Pairing QR code box |
 | `--btn-submit-min-w` | `88px` | — | Modal primary submit button minimum width (stable across idle/pending) |
 | `--content-w` | `820px` | — | Settings and dialog content |

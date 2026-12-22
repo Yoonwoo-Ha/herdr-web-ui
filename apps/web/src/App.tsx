@@ -2,7 +2,7 @@ import { RosterContext, useRosterMachines, useRosterOptionalPane } from "./lib/r
 import { cn } from "./components/ui/cn.ts";
 import { PagePcs } from "./components/PagePcs.tsx";
 import { Activity, type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Bell, CircleHelp, FolderOpen, GitPullRequest, Link, PanelsTopLeft, Search, TextSearch } from "lucide-react";
+import { Bell, CircleHelp, FileDiff, FolderOpen, GitPullRequest, Link, PanelsTopLeft, Search, TextSearch } from "lucide-react";
 
 import type { HerdrPane, PaneDirection } from "../../../packages/protocol/protocol.ts";
 import { authenticate, fetchAgentKinds, movePaneBeside, shareSeen, swapPaneWith } from "./lib/api.ts";
@@ -48,7 +48,6 @@ import { SidebarRail } from "./components/SidebarRail.tsx";
 import { BackgroundAgentAnnouncer } from "./components/BackgroundAgentAnnouncer.tsx";
 import { type PanePresence, SidebarActivityProvider, useSidebarActivityState } from "./lib/sidebarActivity.tsx";
 import { useAgentStateStamping } from "./lib/useAgentStateSince.ts";
-import { FilePanelResizer } from "./components/FilePanelResizer.tsx";
 import { type RowMenuItem } from "./components/RowMenu.tsx";
 import { headerCrumb, showsChat } from "./lib/headerCrumb.ts";
 import { type Machine, LOCAL_MACHINE, paneStorageId } from "../../../packages/protocol/machines.ts";
@@ -114,7 +113,7 @@ import { useNewSessionMachine, useNewSessionState, useSessionHistoryList } from 
 import { useCommandPalette } from "./lib/useCommandPalette.ts";
 import { useRenameRequest } from "./lib/useRenameRequest.ts";
 import { useSearchRequest } from "./lib/useSearchRequest.ts";
-import { fileViewerKey, useFilePanels } from "./lib/useFilePanels.ts";
+import { useFilePanels } from "./lib/useFilePanels.ts";
 import { usePaneCoverage } from "./lib/usePaneCoverage.ts";
 import { useT } from "./lib/i18n.ts";
 import { useConnectionChip, useServerMessageHandler } from "./lib/useConnectionChip.ts";
@@ -148,7 +147,6 @@ import { useAddressBar } from "./lib/useAddressBar.ts";
 import { sessionMenuLines, sizeWords, useSessionStats, workedWords } from "./lib/sessionStats.ts";
 import { LazyFilesHost, LazySurface } from "./components/LazySurface.tsx";
 import { FilesDialog, SettingsDialog, SetupGuide } from "./components/lazySurfaces.ts";
-import { FileViewer } from "./components/lazyViewers.ts";
 
 import { AppHeader, AppStarting } from "./AppHeader.tsx";
 import { AppPaneSlots } from "./AppPaneSlots.tsx";
@@ -242,7 +240,7 @@ export function App() {
   const { selectedPaneId, setSelectedPaneId, notificationViewTarget, setNotificationViewTarget, terminalPeek, setTerminalPeek, endPeek, pendingLink, linkLanded, setLinkLanded, rosterSeq, linkSince, selectionSince, rosterTick, setRosterTick, linkTick, setLinkTick } = useSelectionState({ initialLink });
   const { otherRecheck, otherRosterTick, setOtherRosterTick } = useSplitRecheck();
   const { rosterIn, pendingFile, selectionHint, setHeaderNote, note, autoSelected, setAutoSelected } = useLinkLanding({ initialLink, otherRecheck, setOtherRosterTick, pendingLink, rosterSeq, setRosterTick, linkLanded, t });
-  const { drawerOpen, setDrawerOpen, drawerOpenRef, toggleDrawerByButton, secondTapOfOpening, wideScreen, sidebarCollapsed, setSidebarCollapsed, sidebarWidth, setSidebarWidth, filePanelAvailable, filePanelWidth, setFilePanelWidth, sidebarFilterRequest, openSidebarFilter } = useSidebarLayout({ initialLink });
+  const { drawerOpen, setDrawerOpen, drawerOpenRef, toggleDrawerByButton, secondTapOfOpening, wideScreen, sidebarCollapsed, setSidebarCollapsed, sidebarWidth, setSidebarWidth, filePanelAvailable, sidebarFilterRequest, openSidebarFilter } = useSidebarLayout({ initialLink });
   const { peeking: sidebarPeeking, sidebarRef: peekSidebarRef, toggleRef: peekToggleRef, toggleHandlers: peekToggleHandlers, sidebarHandlers: peekSidebarHandlers } = useSidebarPeek(settings.sidebarPeek && wideScreen && sidebarCollapsed);
   const { selectionRef, movingPanes } = useSelectionMark({ selectedMachineId, selectedPaneId });
   const { lens, setLens, viewPicks, setViewPicks } = usePaneLensState();
@@ -267,7 +265,7 @@ export function App() {
     const tabId = roster?.panes.find((pane) => pane.pane_id === paneId)?.tab_id;
     return roster?.layouts.find((layout) => layout.tab_id === tabId)?.zoomed === true;
   }, [machinesRef]);
-  const { filesOpen, setFilesOpen, filesDocked, filesCovered, revealFiles, filesTab, filesAsked, listsOn, viewing, openFile, openPaneFile, closeFile, leaveFile, restoreFile, fileFromPop, forgetLeftFiles, diffViewing, openDiff, closeDiff, releaseDiff, presentation, fileDocked, webPage, closeWebPage, openWebPage, showWebPage, placeBrowserPanel, openDiffFile, reportFileKind, toggleFilePresentation, viewFile, canReopenPanel, reopenClosedPanel } = useFilePanels({ settings, filePanelAvailable, selectedPaneId, selectedMachineId, findPane, paneZoomed });
+  const { filesOpen, setFilesOpen, revealFiles, filesTab, filesAsked, listsOn, viewing, openFile, openFilePopup, openFromPopup, closeFile, leaveFile, restoreFile, fileFromPop, forgetLeftFiles, diffViewing, openDiff, closeDiff, webPage, closeWebPage, openWebPage, placeBrowserPanel, reportFileKind, showFileBeside, viewFile, canReopenPanel, reopenClosedPanel } = useFilePanels({ settings, filePanelAvailable, selectedPaneId, selectedMachineId, findPane, paneZoomed });
   useSyncExternalStore(panelLists.subscribe, panelLists.snapshot, panelLists.snapshot);
   // a diff's line notes go to its own pane: none while this window only watches that pane
   const diffPaneObserving = usePaneObserving(diffViewing?.paneId ? paneStorageId(diffViewing.machineId, diffViewing.paneId) : null);
@@ -469,10 +467,10 @@ export function App() {
   }, [contentKey, contentReady, dialogCover, drawerOpen, selectedMachineId, selectedPaneId]);
   const panePresence = useCallback((): PanePresence => !(locked === false && linkLanded && pendingFile.current === null && pendingCreate.current === null
     && !drawerOpen && !settingsOpen && !newSessionOpen
-    && !(filesOpen && !filesDocked) && !machineDialog && !paletteOpen && !diffViewing && !(viewing && !fileDocked)
+    && !filesOpen && !machineDialog && !paletteOpen && !diffViewing && !viewing
     && !dialogCover && !paneCovered()) ? "covered"
     : contentReady && paneContentPresented(contentKey) ? "front" : "loading",
-  [locked, linkLanded, drawerOpen, settingsOpen, newSessionOpen, filesOpen, filesDocked, machineDialog, paletteOpen, diffViewing, viewing, fileDocked, dialogCover, contentReady, contentKey]);
+  [locked, linkLanded, drawerOpen, settingsOpen, newSessionOpen, filesOpen, machineDialog, paletteOpen, diffViewing, viewing, dialogCover, contentReady, contentKey]);
   const agentOf = (machineId: string, paneId: string) => machines.find((machine) => machine.id === machineId)?.snapshot?.panes.find((pane) => pane.pane_id === paneId)?.agent;
   const { pickView, setView } = usePaneViewPicks({ setViewPicks, setNotificationViewTarget, setTerminalPeek, setLens, setAutoSelected, selectedPaneId, selectedMachineId, view, agentOf });
   const { unsentFor, openUnsent, closeUnsent, recover } = useUnsentRecovery({ selectedMachineId, selectedPaneId, setView, pickView });
@@ -592,6 +590,17 @@ export function App() {
   const foldPane = isSheetWidth && paneGroup.length > 1;
   const groupItems = openGroupItems(moreGroup?.kind ?? null, isSheetWidth, findGroup, paneGroup);
   useGroupClosedWhenEmpty(moreMenu, groupItems.length === 0);
+  // the Files button opens the pane's own list beside it; where no panel can stand there (a zoomed tab) it opens Files
+  const listPane = listsOn && selectedPane !== null && !paneZoomed(selectedMachineId, selectedPane.pane_id) ? selectedPane : null;
+  const listOpen = listPane !== null && panelLists.of(selectedMachineId, listPane) !== null;
+  const toggleFiles = (): void => {
+    if (listPane !== null) {
+      if (!listOpen) actions.counted?.("files", "button");
+      panelLists.show(selectedMachineId, listPane, listOpen ? null : "files");
+      if (listOpen) requestAnimationFrame(() => focusPaneInput(document, listPane.pane_id));
+    } else { actions.counted?.("files", "button"); revealFiles(); }
+  };
+  const openChanges = (): void => { if (listPane !== null) panelLists.show(selectedMachineId, listPane, "changes"); else revealFiles("changes"); };
   const moreItems = ({ waiting, openNext }: SessionSummary): RowMenuItem[] => [
     // a phone's way to another PC (relay step 1): the hosted app's Add a PC, or the phone app's own screens
     // on a phone only, as the approved flow draws it: a desktop adds a PC from Settings → Devices and PCs
@@ -600,7 +609,8 @@ export function App() {
     { id: "palette", label: t("Search panes and actions"), icon: Search, ...(paletteKeys ? { hint: paletteKeys } : {}), run: () => openPalette() },
     ...(foldFind && more ? [{ id: "find-group", label: t("Find…"), icon: TextSearch, run: () => openMoreGroup("find", more.anchor) }] : findInTerminal),
     ...(selectedPane && !wideScreen ? [{ id: "files", label: t("Browse files"), icon: FolderOpen, run: moreFilesRun(actions.counted, () => setFilesOpen(true)) }] : []),
-    ...(!wideScreen && settings.showPullRequests && selectedMachine?.state === "connected" ? [{ id: "pull-requests", label: t("Pull requests"), icon: GitPullRequest, run: () => setPrOverviewOpen(true) }] : []),
+    ...(selectedPane && wideScreen ? [{ id: "changes", label: t("Changes"), icon: FileDiff, run: openChanges }] : []),
+    ...(settings.showPullRequests && selectedMachine?.state === "connected" ? [{ id: "pull-requests", label: t("Pull requests"), icon: GitPullRequest, run: () => setPrOverviewOpen(true) }] : []),
     { id: "copy-link", label: t("Copy link"), icon: Link, run: () => void copyText(window.location.href).then((ok) => { if (ok) setHeaderNote("copied"); }) },
     { id: "alerts", label: t("Alerts"), hint: bell.state, checked: bell.on, title: bell.title, icon: Bell, run: () => void bell.run() },
     ...paneMoreItems.filter((item) => !(foldFind && item.id === "search-conversation") && (!foldPane || item.id.startsWith("pane:")))
@@ -747,22 +757,10 @@ export function App() {
   }
   if (locked) return <AccessGate reason={lockReason} initialCode={pairCode} consumePairCode={consumePairCode} pairingUnconfirmed={pairingUnconfirmed} onPaired={onPaired} onUnlocked={unlock} />;
 
-  const filesBeside = filesOpen && filesDocked && selectedPane !== null && !filesCovered;
-  // Open files > In a split: the folder button opens the pane's own list beside it; a zoomed tab draws no panel, so there it opens Files
-  const listPane = listsOn && selectedPane !== null && !paneZoomed(selectedMachineId, selectedPane.pane_id) ? selectedPane : null;
-  const listOpen = listPane !== null && panelLists.of(selectedMachineId, listPane) !== null;
-  const toggleFiles = (): void => {
-    if (listPane !== null) {
-      if (!listOpen) actions.counted?.("files", "button");
-      panelLists.show(selectedMachineId, listPane, listOpen ? null : "files");
-      if (listOpen) requestAnimationFrame(() => focusPaneInput(document, listPane.pane_id));
-    } else if (filesBeside) setFilesOpen(false);
-    else { actions.counted?.("files", "button"); revealFiles(); }
-  };
-  const filesDialog = (docked: boolean): ReactNode => selectedPane && (
-    <LazyFilesHost docked={docked} covered={filesCovered} viewing={(viewing !== null && !fileDocked) || diffViewing !== null} onClose={() => setFilesOpen(false)} resetKey={`${selectedMachineId}:${selectedPane.pane_id}:${docked}`}>
-      <FilesDialog key={filesTab} first={filesTab} asked={filesAsked} phoneBackOwned pullRequestTab={settings.showPullRequests} docked={docked} covered={docked && filesCovered} panelStart={docked ? <FilePanelResizer width={filePanelWidth} onResize={setFilePanelWidth} /> : undefined}
-        start={selectedPane.foreground_cwd ?? selectedPane.cwd ?? ""} paneId={selectedPane.pane_id} viewing={(viewing !== null && !fileDocked) || diffViewing !== null} onOpenFile={viewFile}
+  const filesDialog = filesOpen && selectedPane && (
+    <LazyFilesHost viewing={viewing !== null || diffViewing !== null} onClose={() => setFilesOpen(false)} resetKey={`${selectedMachineId}:${selectedPane.pane_id}`}>
+      <FilesDialog key={filesTab} first={filesTab} asked={filesAsked} phoneBackOwned pullRequestTab={settings.showPullRequests}
+        start={selectedPane.foreground_cwd ?? selectedPane.cwd ?? ""} paneId={selectedPane.pane_id} viewing={viewing !== null || diffViewing !== null} onOpenFile={viewFile}
         onOpenDiff={(comparison, file) => openDiff({ machineId: selectedMachineId, paneId: selectedPane.pane_id, directory: selectedPane.foreground_cwd ?? selectedPane.cwd ?? null, ...comparison, path: file.path, oldPath: file.old_path })}
         onBrowseFolders={(path) => actions.openPalette(folderQueryFor(path, null))}
         onReopenPanel={actions.reopenPanel}
@@ -777,10 +775,7 @@ export function App() {
     <RosterActivity listed={machines} shown={sidebarMachines} selectedMachineId={selectedMachineId} selectedPaneId={selectedPaneId}
       presentedPaneId={presentedPaneId} panePresence={panePresence}
       onOpen={onRosterOpen}>
-    <MachineSessionsProvider sessions={machineSessions} machineIds={machineIds}><MachineContext.Provider value={selectedMachineId}><AppLayoutContext.Provider value={appLayout}><div className={cn("app [--file-panel-shown-w:min(max(320px,min(var(--file-panel-user-w,min(42vw,560px)),60vw)),calc(100vw-var(--sidebar-shown-w)-320px))] flex flex-col h-[var(--app-height,100dvh)]", sidebarCollapsed ? "sidebar-collapsed [--sidebar-shown-w:0px]" : "[--sidebar-shown-w:min(var(--sidebar-user-w,var(--sidebar-w)),50vw)]", glassHeader && "has-glass-header [@media(max-width:768px)]:[--header-over:calc(var(--header-h)+env(safe-area-inset-top,0px))] [:root[data-fold-cover][data-fold-rail]_&]:[--header-over:0px]")} style={sidebarWidth === null && filePanelWidth === null ? undefined : {
-      ...(sidebarWidth === null ? {} : { "--sidebar-user-w": `${sidebarWidth}px` }),
-      ...(filePanelWidth === null ? {} : { "--file-panel-user-w": `${filePanelWidth}px` }),
-    } as CSSProperties}>
+    <MachineSessionsProvider sessions={machineSessions} machineIds={machineIds}><MachineContext.Provider value={selectedMachineId}><AppLayoutContext.Provider value={appLayout}><div className={cn("app flex flex-col h-[var(--app-height,100dvh)]", sidebarCollapsed ? "sidebar-collapsed [--sidebar-shown-w:0px]" : "[--sidebar-shown-w:min(var(--sidebar-user-w,var(--sidebar-w)),50vw)]", glassHeader && "has-glass-header [@media(max-width:768px)]:[--header-over:calc(var(--header-h)+env(safe-area-inset-top,0px))] [:root[data-fold-cover][data-fold-rail]_&]:[--header-over:0px]")} style={sidebarWidth === null ? undefined : { "--sidebar-user-w": `${sidebarWidth}px` } as CSSProperties}>
       {selectedPane !== null && !guideShown && <h1 className="visually-hidden"><SessionSummaryContext.Consumer>{({ title }) => title}</SessionSummaryContext.Consumer></h1>}
       <AppHeader
         settings={settings} resolvedTheme={resolvedTheme} auth={auth} selectedMachineId={selectedMachineId} selectedMachine={selectedMachine} snapshot={snapshot}
@@ -797,8 +792,7 @@ export function App() {
         toggleMore={toggleMore} closeMore={closeMore} moreGroup={moreGroup} closeMoreGroup={closeMoreGroup} groupItems={groupItems}
         moreItems={moreItems} chatShown={chatShown} preloadFiles={preloadFiles} phoneTabRow={phoneTabRow} workspaceTabCount={workspaceTabCount}
         stripInHeader={stripInHeader} statusBarShown={statusBarShown} showWaiting={showWaiting} moreBase={moreBase}
-        moreCrumbGoal={moreCrumbGoal} filesBeside={listPane !== null ? listOpen : filesDocked ? filesBeside : undefined} toggleFiles={toggleFiles} onOpenChanges={listsOn ? () => revealFiles("changes") : undefined}
-        onOpenPullRequests={settings.showPullRequests && selectedMachine?.state === "connected" ? () => setPrOverviewOpen(true) : undefined} />
+        moreCrumbGoal={moreCrumbGoal} filesBeside={listPane !== null ? listOpen : undefined} toggleFiles={toggleFiles} />
 
       <PanePressContext.Provider value={pressPane}>
       <PaneOpenContext.Provider value={onRosterOpen}>
@@ -859,7 +853,7 @@ export function App() {
           setTerminalPeek={setTerminalPeek} endPeek={endPeek} autoSelected={autoSelected} takesKeyboard={takesKeyboard} noPane={noPane} wideScreen={wideScreen} viewPicks={viewPicks} split={split}
           lastKeyAtRef={lastKeyAtRef} paneDragging={paneDragging} paneAreaRef={paneAreaRef} tabDrag={tabDrag} paneControls={paneControls} findRequest={findRequest}
           searchRequest={searchRequest} requestSearch={requestSearch} searchable={searchable} renameRequest={renameRequest} clearRenameRequest={clearRenameRequest}
-          closeTabRequest={closeTabRequest} clearCloseTabRequest={clearCloseTabRequest} paneActionsRef={paneActionsRef} openFile={openPaneFile} docPanels={filePanelAvailable} docLists={listsOn} fileEditable={fileEditable} setConnected={setConnected}
+          closeTabRequest={closeTabRequest} clearCloseTabRequest={clearCloseTabRequest} paneActionsRef={paneActionsRef} openFile={openFile} openDiff={openDiff} showPullRequests={settings.showPullRequests} docPanels={filePanelAvailable} docLists={listsOn} fileEditable={fileEditable} setConnected={setConnected}
           setConnectedBefore={setConnectedBefore} paneLost={paneLost} setOutputStopped={setOutputStopped} setReportedBy={setReportedBy}
           handleServerMessage={handleServerMessage} picks={picks} selectPane={selectPane} selectedPane={selectedPane} selectedWorkspace={selectedWorkspace}
           targetHerdr={targetHerdr} selectedTitle={selectedTitle} tabPanelLabel={tabPanelLabel} terminalAttach={terminalAttach} lenses={lenses} view={view}
@@ -901,26 +895,21 @@ export function App() {
         </WebPanelContext.Provider>
         </OpenFileContext.Provider>
         </StoppedSessionsContext.Provider>
-        {viewing !== null && fileDocked && <MachineContext.Provider value={viewing.machineId}><LazySurface mode="docked" onClose={closeFile} resetKey={fileViewerKey(viewing)}>
-          <FileViewer key={fileViewerKey(viewing)} docked panelStart={<FilePanelResizer width={filePanelWidth} onResize={setFilePanelWidth} />} path={viewing.path} paneId={viewing.paneId} onClose={closeFile} onOpen={(path) => openFile({ ...viewing, path, presentation })} onKind={reportFileKind} onTogglePresentation={toggleFilePresentation} keyboardActive={!settingsOpen} editable={fileEditable} />
-        </LazySurface></MachineContext.Provider>}
-        {filesOpen && filesDocked && filesDialog(true)}
-        <BrowserPanelSlot page={webPage} hidden={viewing !== null && fileDocked} docked={filePanelAvailable} covered={webDialogCover} watching={auth?.role === "watch"} live={connected}
-          machines={machines} machineId={selectedMachineId} pane={selectedPane} open={showWebPage} close={closeWebPage} place={placeBrowserPanel}
-          panelStart={filePanelAvailable ? <FilePanelResizer width={filePanelWidth} onResize={setFilePanelWidth} /> : undefined} />
+        <BrowserPanelSlot page={webPage} covered={webDialogCover} watching={auth?.role === "watch"} live={connected}
+          machines={machines} machineId={selectedMachineId} pane={selectedPane} close={closeWebPage} place={placeBrowserPanel} />
       </div>
       </PaneOpenContext.Provider>
       </PanePressContext.Provider>
 
       <AppDialogs
-        settings={settings} hiddenMachines={hiddenMachines} auth={auth} security={security} readBridgeHealth={readBridgeHealth} machineSessions={machineSessions}
+        hiddenMachines={hiddenMachines} auth={auth} security={security} readBridgeHealth={readBridgeHealth} machineSessions={machineSessions}
         machines={machines} selectedMachineId={selectedMachineId} selectedMachine={selectedMachine} snapshot={snapshot} machinesRef={machinesRef}
         updateRemote={updateRemote} machineDialog={machineDialog} addPcPreset={addPcPreset} closeMachineDialog={closeMachineDialog}
         newSessionMachineId={newSessionMachineId} viewOnly={viewOnly} health={health} shownHealth={shownHealth} readLocalHealth={readLocalHealth} updates={updates}
-        selectedPaneId={selectedPaneId} terminalPeek={terminalPeek} filePanelAvailable={filePanelAvailable} paletteOpen={paletteOpen} paletteQuery={paletteQuery}
-        setPaletteOpen={setPaletteOpen} filesOpen={filesOpen} setFilesOpen={setFilesOpen} filesDocked={filesDocked} viewing={viewing} openFile={openFile}
-        closeFile={closeFile} diffViewing={diffViewing} closeDiff={closeDiff} releaseDiff={releaseDiff} presentation={presentation} fileDocked={fileDocked}
-        webPage={webPage} openDiffFile={openDiffFile} reportFileKind={reportFileKind} toggleFilePresentation={toggleFilePresentation}
+        selectedPaneId={selectedPaneId} terminalPeek={terminalPeek} paletteOpen={paletteOpen} paletteQuery={paletteQuery}
+        setPaletteOpen={setPaletteOpen} setFilesOpen={setFilesOpen} viewing={viewing} openFromPopup={openFromPopup}
+        closeFile={closeFile} diffViewing={diffViewing} closeDiff={closeDiff}
+        webPage={webPage} openFilePopup={openFilePopup} reportFileKind={reportFileKind} showFileBeside={showFileBeside}
         diffPaneObserving={diffPaneObserving} settingsOpen={settingsOpen} settingsLinkPage={settingsLinkPage} settingsLinkSection={settingsLinkSection}
         settingsSection={settingsSection} closeSettings={closeSettings} onSettingsPage={onSettingsPage} newSessionOpen={newSessionOpen} newPrefill={newPrefill}
         setNewFields={setNewFields} newSessionPending={newSessionPending} newTab={newTab} sessionHistory={sessionHistory} worktreeFor={worktreeFor}

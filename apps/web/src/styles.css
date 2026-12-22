@@ -1909,7 +1909,6 @@ button {
    render the same viewport and safe-area sizing without mounting App.tsx. */
 .app {
   --sidebar-shown-w: min(var(--sidebar-user-w, var(--sidebar-w)), 50vw);
-  --file-panel-shown-w: min(max(320px, min(var(--file-panel-user-w, min(42vw, 560px)), 60vw)), calc(100vw - var(--sidebar-shown-w) - 320px));
   display: flex;
   flex-direction: column;
   height: 100%;

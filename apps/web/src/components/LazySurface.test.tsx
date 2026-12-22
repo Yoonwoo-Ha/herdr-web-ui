@@ -86,21 +86,6 @@ describe("LazySurface", () => {
     }
   });
 
-  test("a docked LazySurface preserves .file-panel placeholder geometry while the chunk is pending", async () => {
-    let resolveLoad!: (c: () => null) => void;
-    const Pending = lazyComponent(() => new Promise<() => null>((resolve) => { resolveLoad = resolve; }));
-    await page.render(createElement(SettingsProvider, null,
-      createElement(LazySurface, { mode: "docked", onClose: () => {} }, createElement(Pending)),
-    ));
-    const placeholder = page.container.querySelector("aside.file-panel");
-    expect(placeholder).not.toBeNull();
-    expect(placeholder?.getAttribute("role")).toBe("status");
-    expect(placeholder?.getAttribute("aria-busy")).toBe("true");
-    await act(async () => { resolveLoad(() => null); });
-    await waitUntil(() => page.container.querySelector("aside.file-panel") === null, "docked placeholder to clear");
-    expect(page.container.querySelector("aside.file-panel")).toBeNull();
-  });
-
   test("Escape while a modal surface's chunk is still loading closes it, so it does not open once the chunk comes", async () => {
     const Pending = lazyComponent(() => new Promise<() => null>(() => {}));
     let closed = 0;
@@ -199,7 +184,7 @@ describe("LazySurface", () => {
     const Pending = lazyComponent(() => new Promise<() => null>(() => {}));
     requestFilesFolder("/srv/project", "pc-a");
     await page.render(createElement(StrictMode, null, createElement(SettingsProvider, null,
-      createElement(LazyFilesHost, { docked: true, covered: false, viewing: false, onClose: () => {} }, createElement(Pending)),
+      createElement(LazyFilesHost, { viewing: false, onClose: () => {} }, createElement(Pending)),
     )));
     await act(async () => {});
     expect(takeFilesFolder("pc-a")).toBe("/srv/project");
@@ -222,7 +207,7 @@ describe("LazySurface", () => {
     const Pending = lazyComponent(() => new Promise<() => null>(() => {}));
     requestFilesFolder("/srv/project", "pc-a");
     await page.render(createElement(SettingsProvider, null,
-      createElement(LazyFilesHost, { docked: true, covered: false, viewing: false, onClose: () => {} }, createElement(Pending)),
+      createElement(LazyFilesHost, { viewing: false, onClose: () => {} }, createElement(Pending)),
     ));
     await page.render(null);
     await act(async () => {});

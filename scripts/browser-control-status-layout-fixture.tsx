@@ -1,8 +1,8 @@
 /**
- * The page an agent drives (components/BrowserControlView.tsx) in the three places the app draws it
- * (components/WebPanel.tsx), for scripts/browser-control-status-layout-regression.ts: the window's own panel, a tab of
- * a pane's document panel, each at the widths a split can leave it, and with `?popup` a narrow window's popup, in the
- * state its address names after `#`. Each is shown while the agent holds the page after opening a long address,
+ * The page an agent drives (components/BrowserControlView.tsx) in the two places the app draws it
+ * (components/WebPanel.tsx), for scripts/browser-control-status-layout-regression.ts: a tab of a pane's document panel,
+ * at the widths a split can leave it, and with `?popup` a narrow window's popup, in the state its address names after
+ * `#`. Each is shown while the agent holds the page after opening a long address,
  * while the person holds it, and right after the control started, when nothing was done yet.
  */
 import React, { useEffect, useState } from "react";
@@ -44,31 +44,24 @@ const state = (held: Held): ControlState => ({
 const FACTS: PanelFacts = { address: "example.com/reports/2026/quarterly-review", pc: "This PC", forwarded: false, site: true, agent: true, tab: { name: "shell", workspace: "ovis" } };
 const TAB = { reloads: 0 };
 
-function Panel({ held, docked }: { held: Held; docked: boolean }) {
-  return <WebPanel url={ADDRESS} frame={null} docked={docked} onClose={noop}
+function Panel({ held }: { held: Held }) {
+  return <WebPanel url={ADDRESS} frame={null} onClose={noop}
     details={(className, modal) => <BrowserPanelDetails facts={FACTS} className={className} modal={modal} />}
     notice={<BrowserControlView state={state(held)} onInput={noop} onHandBack={noop} />} />;
 }
 
 const HELD: readonly Held[] = ["agent", "person", "started"];
-/** the window's own panel: its least width, and the one it opens at on a wide window */
-const DOCKED = [320, 560] as const;
 /** a tab of a pane's panel: as narrow as a split leaves it, up to a wide one */
 const TABBED = [160, 240, 320, 480, 720] as const;
 
 function List() {
   return (
     <main className="flex flex-col items-start gap-[var(--space-4)] bg-bg p-[var(--space-4)]">
-      {DOCKED.flatMap((width) => HELD.map((held) => (
-        <div key={`docked-${width}-${held}`} data-case={`docked-${width}-${held}`} className="flex" style={{ "--file-panel-shown-w": `${width}px` } as React.CSSProperties}>
-          <Panel held={held} docked />
-        </div>
-      )))}
       {TABBED.flatMap((width) => HELD.map((held) => (
         // the frame PaneCanvas gives a pane's panel, in the flow here; the view inside it is DocPanel's
         <section key={`tab-${width}-${held}`} data-case={`tab-${width}-${held}`} className="doc-panel" style={{ position: "relative", width }}>
           <div className="doc-panel-view flex-auto min-w-0 min-h-0 flex flex-col">
-            <WebPanelTabContext.Provider value={TAB}><Panel held={held} docked /></WebPanelTabContext.Provider>
+            <WebPanelTabContext.Provider value={TAB}><Panel held={held} /></WebPanelTabContext.Provider>
           </div>
         </section>
       )))}
@@ -85,7 +78,7 @@ function Popup() {
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
-  return <div data-case={`popup-${held}`}><Panel held={held} docked={false} /></div>;
+  return <div data-case={`popup-${held}`}><Panel held={held} /></div>;
 }
 
 const popup = new URLSearchParams(window.location.search).has("popup");

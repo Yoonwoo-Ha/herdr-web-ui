@@ -68,17 +68,18 @@ await withViteFixtureBrowser({
   const open = (
     width: number,
     height: number,
-    { outline, theme = "dark", docked = false }: { outline: boolean; theme?: "dark" | "light"; docked?: boolean },
+    { outline, theme = "dark", pane = false }: { outline: boolean; theme?: "dark" | "light"; pane?: boolean },
     run: (page: Page) => Promise<void>,
   ) => openPage({
-    url: `${origin}/${docked ? "?docked" : ""}`,
+    url: `${origin}/${pane ? "?pane" : ""}`,
     width, height, phone: width < 600, language: "en", theme,
     storage: { "ovis:markdown-outline": JSON.stringify(outline) },
     timeoutMs: 10_000, checkErrors: true,
   }, async ({ page }) => {
     await page.locator(".file-viewer-markdown > h3").nth(ENTRIES - 1).waitFor();
     await page.locator(".markdown-mermaid svg").waitFor();
-    await page.locator(".image-slot.is-failed").waitFor();
+    // in the narrower tab the image starts too far down to be fetched before it is scrolled near
+    if (!pane) await page.locator(".image-slot.is-failed").waitFor();
     await sheetsSettled(page);
     await run(page);
   });
@@ -263,18 +264,23 @@ await withViteFixtureBrowser({
     console.log("PASS narrow: a stroke begun on a table, a code block, a diagram or a failed image scrolls the document");
   });
 
-  await open(1280, 800, { outline: true, docked: true }, async (page) => {
-    const toggle = page.locator(".file-viewer-toolbar").getByRole("button", { name: "Outline", exact: true });
-    await toggle.click();
-    await page.locator(".file-panel .markdown-outline.is-drawer").waitFor();
+  await open(1280, 800, { outline: true, pane: true }, async (page) => {
+    const toggle = async (): Promise<void> => {
+      await page.locator(".file-viewer-toolbar").getByRole("button", { name: "More", exact: true }).click();
+      await page.getByRole("menuitemcheckbox", { name: "Outline", exact: true }).click();
+    };
+    await toggle();
+    await page.locator(".doc-panel .markdown-outline.is-drawer").waitFor();
     await markedAt(page, 0);
-    await shot(page, "outline-docked-1280-dark.png");
+    await shot(page, "outline-beside-pane-1280-dark.png");
     const paneInput = page.getByRole("textbox", { name: "Pane input" });
     await paneInput.focus();
     await page.keyboard.press("Escape");
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Pane input", "the focus stays in the pane");
-    assert.equal(await page.locator(".file-panel .markdown-outline.is-drawer").count(), 1, "the drawer did not take the pane's Escape");
-    console.log("PASS docked: the toolbar's Outline button opens a drawer over the panel; the pane beside it keeps its Escape");
+    assert.equal(await page.locator(".doc-panel .markdown-outline.is-drawer").count(), 1, "the drawer did not take the pane's Escape");
+    await toggle();
+    await page.locator(".doc-panel .markdown-outline").waitFor({ state: "detached" });
+    console.log("PASS beside a pane: Outline in the file's menu opens a drawer over the panel and closes it; the pane beside it keeps its Escape");
   });
   console.log("markdown outline: browser OK");
 });

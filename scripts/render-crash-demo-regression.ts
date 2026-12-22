@@ -14,7 +14,7 @@ async function open(browser: Browser, search: string, { phone = false, clipboard
   const context = await appContext(browser, phone
     ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }
     : { viewport: { width: 1280, height: 800 } });
-  await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", fileOpen: "panel" })));
+  await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" })));
   // a plain-HTTP LAN address: no clipboard API, and the old copy command refused too
   if (clipboardRefused) await context.addInitScript(() => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
@@ -145,7 +145,7 @@ await withDemoBrowser({ tempPrefix: "herdr-render-crash-demo-", afterTransport: 
 
   {
     const { page, close } = await open(browser, `${pane}&file=README.md&crash=settings`);
-    await page.locator("aside.file-panel .file-viewer").waitFor();
+    await page.locator(".doc-panel .file-viewer").waitFor();
     await page.keyboard.press("ControlOrMeta+Shift+Comma");
     const dialog = page.getByRole("dialog", { name: "Settings" });
     await dialog.getByRole("alert").filter({ hasText: "Settings can't be shown." }).waitFor();
@@ -156,7 +156,7 @@ await withDemoBrowser({ tempPrefix: "herdr-render-crash-demo-", afterTransport: 
     assert.equal(onTop, true, "the notice is drawn over the file preview");
     await closeButton.click();
     await dialog.waitFor({ state: "detached" });
-    await page.locator("aside.file-panel .file-viewer").waitFor();
+    await page.locator(".doc-panel .file-viewer").waitFor();
     await close();
   }
 

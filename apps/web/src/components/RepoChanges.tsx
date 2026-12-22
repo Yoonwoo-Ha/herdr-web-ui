@@ -24,6 +24,8 @@ export interface RepoChangesProps {
   paneId: string;
   directory: string;
   onOpenDiff: (comparison: RepoComparison, file: RepoDiffFile) => void;
+  /** false while it is kept behind something else: it reads nothing then, and reads again as it comes back */
+  shown?: boolean;
 }
 
 type Load = { status: "pending" } | { status: "failed"; error: unknown } | { status: "ready"; listing: RepoDiffFileList };
@@ -61,7 +63,7 @@ const ROW_INTERACTION_CLASS = "min-h-[var(--control-h)] [@media(pointer:coarse)]
  * and counts, each opened as its diff, under the folders they sit in (lib/changeTree.ts): every
  * folder starts open, and what the reader folds stays folded across refreshes and comparisons.
  */
-export function RepoChanges({ paneId, directory, onOpenDiff }: RepoChangesProps) {
+export function RepoChanges({ paneId, directory, onOpenDiff, shown: inView = true }: RepoChangesProps) {
   const t = useT();
   const locale = useLocale();
   const machineId = useMachineId();
@@ -114,7 +116,7 @@ export function RepoChanges({ paneId, directory, onOpenDiff }: RepoChangesProps)
     );
   }, [fetchRepoDiffFiles, paneId, directory]);
 
-  useEffect(() => { if (asked !== null) read(asked); }, [asked, read]);
+  useEffect(() => { if (asked !== null && inView) read(asked); }, [asked, read, inView]);
 
   const openPicker = (open: boolean): void => {
     setPickerOpen(open);
@@ -250,15 +252,15 @@ export function RepoChanges({ paneId, directory, onOpenDiff }: RepoChangesProps)
   const hasMetaStrip = repository !== null || hasIdentity || hasReview;
 
   return (
-    <div className={frameClasses("repo-changes flex-auto min-h-0 overflow-hidden")} role="group" aria-label={t("Changes")} aria-busy={load.status === "pending" && !awaitingBase}>
-      <div className="repo-changes-bar flex items-center justify-between gap-[var(--space-2)] px-[var(--space-1)] py-[var(--space-half)] [@media(max-width:480px)]:flex-wrap">
-        <div className={segmentedClasses("repo-changes-scopes [@media(max-width:480px)]:flex-[1_1_100%] [@media(max-width:480px)]:[&>button]:flex-auto [@media(max-width:480px)]:[&>button]:px-2")} role="group" aria-label={t("Compare")}>
+    <div className={frameClasses("repo-changes @container/repo-changes flex-auto min-h-0 overflow-hidden")} role="group" aria-label={t("Changes")} aria-busy={load.status === "pending" && !awaitingBase}>
+      <div className="repo-changes-bar flex items-center justify-between gap-[var(--space-2)] px-[var(--space-1)] py-[var(--space-half)] [@container_repo-changes_(max-width:480px)]:flex-wrap">
+        <div className={segmentedClasses("repo-changes-scopes [@container_repo-changes_(max-width:480px)]:flex-[1_1_100%] [@container_repo-changes_(max-width:480px)]:[&>button]:flex-auto [@container_repo-changes_(max-width:480px)]:[&>button]:px-2")} role="group" aria-label={t("Compare")}>
           <button type="button" aria-pressed={scope === "workspace"} onClick={() => choose("workspace")}>{t("Working tree")}</button>
           <button type="button" aria-pressed={scope === "staged"} onClick={() => choose("staged")}>{t("Staged")}</button>
           <button type="button" aria-pressed={scope === "commit"} onClick={() => choose("commit")}>{t("Commits")}</button>
           <button type="button" aria-pressed={scope === "branch"} onClick={() => choose("branch")}>{t("Branch")}</button>
         </div>
-        <div className="repo-changes-tools flex-none flex items-center gap-[var(--space-1)] [@media(max-width:480px)]:ml-auto">
+        <div className="repo-changes-tools flex-none flex items-center gap-[var(--space-1)] [@container_repo-changes_(max-width:480px)]:ml-auto">
           <Button
             variant="icon"
             className="repo-changes-filter-tests aria-pressed:text-accent aria-pressed:bg-accent-tint [@media(pointer:coarse)]:w-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)]"
@@ -279,7 +281,7 @@ export function RepoChanges({ paneId, directory, onOpenDiff }: RepoChangesProps)
         </div>
       </div>
       {scope === "commit" && (
-        <form className="repo-changes-commits grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] [@media(max-width:480px)]:grid-cols-[minmax(0,1fr)] gap-[var(--space-2)] items-end px-[var(--space-1)] pb-[var(--space-1)]" onSubmit={compare}>
+        <form className="repo-changes-commits grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] [@container_repo-changes_(max-width:480px)]:grid-cols-[minmax(0,1fr)] gap-[var(--space-2)] items-end px-[var(--space-1)] pb-[var(--space-1)]" onSubmit={compare}>
           <label className="field">
             <span className="field-label">{t("From commit")}</span>
             <input className="input font-mono" value={base} onChange={(event) => setBase(event.target.value)} placeholder="HEAD~1" autoComplete="off" spellCheck={false} required />

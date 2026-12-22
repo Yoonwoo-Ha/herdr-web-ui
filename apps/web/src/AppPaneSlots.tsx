@@ -47,8 +47,6 @@ import type { useUnsentRecovery } from "./lib/useUnsentRecovery.ts";
 import type { useTabSheet } from "./lib/useTabSheet.ts";
 
 const KEY_FOCUS_MS = 1000;
-/** A page that stands in a pane's own panel is its tab's already: only the window's own place opens one (lib/useBrowserPanel.ts). */
-const opensNothing = (): boolean => false;
 
 function SlotSessions({ slot, machineIds, children }: { slot: SplitSlot; machineIds: readonly string[]; children: ReactNode }) {
   return slot !== "a" ? <MachineSessionsProvider machineIds={machineIds}>{children}</MachineSessionsProvider> : <>{children}</>;
@@ -92,7 +90,9 @@ export interface AppPaneSlotsProps {
   closeTabRequest: ReturnType<typeof useRenameRequest>["renameRequest"];
   clearCloseTabRequest: ReturnType<typeof useRenameRequest>["clearRenameRequest"];
   paneActionsRef: RefObject<PaneActions | null>;
-  openFile: ReturnType<typeof useFilePanels>["openPaneFile"];
+  openFile: ReturnType<typeof useFilePanels>["openFile"];
+  openDiff: ReturnType<typeof useFilePanels>["openDiff"];
+  showPullRequests: ReturnType<typeof useSettings>["settings"]["showPullRequests"];
   /** the window has room for a document panel beside a pane (lib/docPanels.ts) */
   docPanels: boolean;
   /** a list may stand open in it (lib/panelLists.ts) */
@@ -146,7 +146,7 @@ export interface AppPaneSlotsProps {
 export const AppPaneSlots = memo(function AppPaneSlots({
   apple, terminalFontSize, terminalLineHeight, terminalWheelSpeed, terminalFontFamily, terminalColors, auth, machines, selectedMachineId, selectedMachine, snapshot, viewOnly, selectedPaneId, terminalPeek, setTerminalPeek, endPeek,
   autoSelected, takesKeyboard, noPane, wideScreen, viewPicks, split, lastKeyAtRef, paneDragging, paneAreaRef, tabDrag, paneControls, findRequest, searchRequest, requestSearch, searchable,
-  renameRequest, clearRenameRequest, closeTabRequest, clearCloseTabRequest, paneActionsRef, openFile, docPanels, docLists, fileEditable, setConnected, setConnectedBefore, paneLost, setOutputStopped,
+  renameRequest, clearRenameRequest, closeTabRequest, clearCloseTabRequest, paneActionsRef, openFile, openDiff, showPullRequests, docPanels, docLists, fileEditable, setConnected, setConnectedBefore, paneLost, setOutputStopped,
   setReportedBy, handleServerMessage, picks, selectPane, selectedPane, selectedWorkspace, targetHerdr, selectedTitle, tabPanelLabel, terminalAttach, lenses, view,
   pickView, setView, openUnsent, splitOn, others, shownSlots, rects, follows, activateSlot, closeSlot, selectInSlot, dockSide, splitDragOn, paneDragOver, paneDragLeave,
   paneDrop, dividers, resizeDivider, gridPreview, actions, tabsInHeader, tabSheet, closeTabSheet, classicStripInHeader, paneHeadInMore, paneSplit
@@ -247,13 +247,14 @@ export const AppPaneSlots = memo(function AppPaneSlots({
                 renameRequest={active && pane && renameRequest?.machineId === machineId && renameRequest.paneId === pane.pane_id ? renameRequest : null}
                 closeTabRequest={active && pane && closeTabRequest?.machineId === machineId && closeTabRequest.paneId === pane.pane_id ? closeTabRequest : null}
                 docLists={docLists} renderDocPanel={docPanels ? (owner, panel, shown, list) => <DocPanel pane={owner} panel={panel} list={list} shown={shown} editable={fileEditable} watching={auth?.role === "watch"} reachable={machine?.state === "connected"} machineName={machine?.name ?? machineId}
-                  onOpenFile={(path, text = false) => openFile({ path, paneId: owner.pane_id, machineId, ...(text ? { presentation: "split" as const } : {}) })} onPopup={(path) => openFile({ path, paneId: owner.pane_id, machineId, presentation: "popup" })}
+                  onOpenFile={(path, listed = false) => openFile({ path, paneId: owner.pane_id, machineId, ...(listed ? { presentation: "split" as const } : {}) })} onPopup={(path) => openFile({ path, paneId: owner.pane_id, machineId, presentation: "popup" })}
+                  onOpenDiff={(comparison, file) => openDiff({ machineId, paneId: owner.pane_id, directory: owner.foreground_cwd ?? owner.cwd ?? null, ...comparison, path: file.path, oldPath: file.old_path })} pullRequests={showPullRequests}
                   renderPage={(doc, close, inView) => {
                     // the page as this window frames it; an address it cannot frame has no page to show, and its tab says so.
                     // Its connection is its own PC's, as the roster says: the header's chip speaks for the terminal in front alone
                     const page = doc.panelId === undefined ? pageFor(doc.url, machineId, window.location, true) : keptPage(doc.url, machineId, window.location);
-                    return page === null ? null : <BrowserPanelSlot placed panelId={doc.panelId} page={page} hidden={false} docked covered={false} watching={auth?.role === "watch"} live={machine?.state === "connected"}
-                      machines={machines} machineId={machineId} pane={owner} open={opensNothing} close={close} inView={inView} />;
+                    return page === null ? null : <BrowserPanelSlot placed panelId={doc.panelId} page={page} watching={auth?.role === "watch"} live={machine?.state === "connected"}
+                      machines={machines} machineId={machineId} pane={owner} close={close} inView={inView} />;
                   }} /> : undefined}
                 renderPane={(item, itemActive, herdrSplit) => <PaneOpenFile paneId={item?.pane_id ?? null} machineId={machineId} open={openFile}>
                   <PaneTerminal

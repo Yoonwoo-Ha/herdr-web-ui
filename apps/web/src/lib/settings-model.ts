@@ -242,7 +242,6 @@ export interface Settings {
   reopenFileOnReturn: boolean;
   diffStyle: DiffStyle;
   fileOpen: FileOpenTarget;
-  filesPanel: boolean;
   webLinks: WebLinkTarget;
   reuseExternalLinkTab: boolean;
   /** the mode a Claude Code started from the new workspace, tab and worktree dialogs runs in (lib/agentLaunchMode.ts); default adds no flag */
@@ -388,8 +387,7 @@ export const DEFAULT_SETTINGS: Settings = {
   editTextFiles: false,
   reopenFileOnReturn: false,
   diffStyle: "unified",
-  fileOpen: "popup",
-  filesPanel: false,
+  fileOpen: "split",
   webLinks: "tab",
   reuseExternalLinkTab: false,
   claudeLaunchMode: "default",

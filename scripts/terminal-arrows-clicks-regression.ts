@@ -97,7 +97,7 @@ await withLiveBrowser({
       await openPage({
         viewport: { width: 1280, height: 800 },
         language: "en",
-        storage: { [`ovis:view:${pane}`]: "terminal" },
+        storage: { [`ovis:view:${pane}`]: "terminal", "ovis:file-open": JSON.stringify("popup") },
         url: `${targetOrigin}/?pane=${encodeURIComponent(pane)}`,
         checkErrors: name,
         beforeGoto: async (page) => {

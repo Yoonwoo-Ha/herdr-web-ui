@@ -374,7 +374,6 @@ const BASE: Record<string, string> = {
   "Pairing code": "페어링 코드",
   "Needs HTTPS or localhost.": "HTTPS 또는 localhost가 필요합니다.",
 
-  "Drag to resize · double-click to reset": "끌어서 크기 조절 · 두 번 클릭하면 초기화",
   "Failed": "실패",
   "Send now": "지금 보내기",
 

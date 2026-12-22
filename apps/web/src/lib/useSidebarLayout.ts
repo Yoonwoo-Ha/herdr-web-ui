@@ -1,7 +1,7 @@
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import type { AppLink } from "./deepLink.ts";
 import { cancelDrawerSwipeSettle, watchDrawerSwipe } from "./edgeSwipe.ts";
-import { FILE_PANEL_DOCK_QUERY, filePanel, sidebar, storedWidth } from "./panelWidth.ts";
+import { DOC_PANEL_QUERY, sidebar, storedWidth } from "./panelWidth.ts";
 import { useMediaQuery } from "./useMediaQuery.ts";
 
 export const SECOND_TAP_MS = 400;
@@ -35,13 +35,12 @@ export function useSidebarLayout({ initialLink }: SidebarLayoutParams) {
   useEffect(() => { if (!drawerOpen) drawerOpenedAt.current = null; }, [drawerOpen]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => initialLink?.sidebar === "hidden");
   const [sidebarWidth, setSidebarWidth] = useState(() => storedWidth(sidebar));
-  const filePanelAvailable = useMediaQuery(FILE_PANEL_DOCK_QUERY);
-  const [filePanelWidth, setFilePanelWidth] = useState(() => storedWidth(filePanel));
+  const filePanelAvailable = useMediaQuery(DOC_PANEL_QUERY);
   const [sidebarFilterRequest, setSidebarFilterRequest] = useState(0);
   const openSidebarFilter = useCallback(() => {
     if (window.matchMedia("(max-width: 768px)").matches) setDrawerOpen(true);
     else setSidebarCollapsed(false);
     setSidebarFilterRequest((count) => count + 1);
   }, []);
-  return { drawerOpen, setDrawerOpen, drawerOpenRef, toggleDrawerByButton, secondTapOfOpening, wideScreen, sidebarCollapsed, setSidebarCollapsed, sidebarWidth, setSidebarWidth, filePanelAvailable, filePanelWidth, setFilePanelWidth, sidebarFilterRequest, openSidebarFilter };
+  return { drawerOpen, setDrawerOpen, drawerOpenRef, toggleDrawerByButton, secondTapOfOpening, wideScreen, sidebarCollapsed, setSidebarCollapsed, sidebarWidth, setSidebarWidth, filePanelAvailable, sidebarFilterRequest, openSidebarFilter };
 }

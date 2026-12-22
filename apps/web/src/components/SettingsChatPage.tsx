@@ -8,14 +8,13 @@ import { enterSendsOn, useSettings, forgetPaneViews } from "../lib/settings.ts";
 import { CHAT_WIDTHS, DEFAULT_SETTINGS, DICTATION_LANGUAGES, VOICE_BUTTONS, VOICE_ENGINES, type DictationLanguage, type VoiceButton } from "../lib/settings-model.ts";
 import { QUICK_REPLIES_MAX, QUICK_REPLY_MAX_CHARS } from "../lib/settings-sanitize.ts";
 import { useLocale, useT } from "../lib/i18n.ts";
-import { FilesPanelRow } from "./FilesPanelRow.tsx";
 import { LinkBrowserRow } from "./LinkBrowserRow.tsx";
 import { SETTINGS_CHIP_CLASS, SettingsBare, Segmented, SettingsFold, SettingsGroup, SettingsRow, SettingsSelect, Toggle, useTouchPhone } from "./SettingsControls.tsx";
 import { fetchVoiceStatus, saveVoiceConfig } from "../lib/api.ts";
 import type { VoiceStatus } from "../../../../packages/protocol/voice.ts";
 import { dictationLocale, VOICE_CONFIG_EVENT } from "../lib/voice.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
-import { FILE_PANEL_DOCK_QUERY } from "../lib/panelWidth.ts";
+import { DOC_PANEL_QUERY } from "../lib/panelWidth.ts";
 
 function WrapPreview({ wrap }: { wrap: boolean }) {
   return (
@@ -36,7 +35,7 @@ export function ChatPage() {
   const { settings, update } = useSettings();
   const t = useT();
   const touch = useMediaQuery("(pointer: coarse)");
-  const filePanelAvailable = useMediaQuery(FILE_PANEL_DOCK_QUERY);
+  const filePanelAvailable = useMediaQuery(DOC_PANEL_QUERY);
   const phone = useTouchPhone();
   const chip = (Icon: LucideIcon, label: string, on: boolean, change: (on: boolean) => void) => <button type="button" className={SETTINGS_CHIP_CLASS} aria-pressed={on} onClick={() => change(!on)}><Icon aria-hidden="true" />{label}</button>;
   return (
@@ -120,10 +119,10 @@ export function ChatPage() {
       </SettingsGroup>
 
       <SettingsGroup title={t("Files")} section="file-viewer">
-        {filePanelAvailable && <SettingsRow icon={PanelRight} label={t("Open files")} description={t("Where a file opens when you press its name in the chat, the terminal or Files; the viewer's header button then moves an open file. Beside the pane and In a split are for text and code on a wide window: pictures, PDFs and folders always open in a popup. In a split keeps each file you open as a tab beside the pane until you close it; changes opened from Files go there too, and the folder button at the top right opens the list of files there.")} wide reset={["fileOpen"]}>
-          <Segmented label={t("Open files")} value={settings.fileOpen} onChange={(fileOpen) => update({ fileOpen })} options={FILE_OPEN_TARGETS.map((fileOpen) => ({ value: fileOpen, label: fileOpen === "panel" ? t("Beside the pane") : fileOpen === "split" ? t("In a split") : t("In a popup") }))} />
+        {filePanelAvailable && <SettingsRow icon={PanelRight} label={t("Open files")} description={t("Where a file opens when you press its name in the chat, the terminal or Files. Beside the pane keeps each file you open, pictures, PDFs and videos too, as a tab next to its pane until you close it. Changes opened from Files go there too, and the Files button at the top right opens the lists of files, changes and the pull request there. A folder opens in a popup.")} wide reset={["fileOpen"]}>
+          <Segmented label={t("Open files")} value={settings.fileOpen} onChange={(fileOpen) => update({ fileOpen })} options={FILE_OPEN_TARGETS.map((fileOpen) => ({ value: fileOpen, label: fileOpen === "split" ? t("Beside the pane") : t("In a popup") }))} />
         </SettingsRow>}
-        <SettingsRow icon={Globe} label={t("Web links")} description={t(filePanelAvailable ? "Where a web address opens when you click it; Shift-click opens it the other way. Only a page the pane's PC serves on its own localhost, such as a dev server, opens beside the pane: any other site opens in a new tab. The page is kept for its pane's tab until you close it; with Open files set to In a split it stands in that tab, beside its pane. A page of an SSH PC shows only in a window on the PC that runs Ovis, through a port Ovis forwards: the port closes once no tab keeps a page on it." : "Where a web address opens when you press it; Shift-click opens it the other way. Only a page the pane's PC serves on its own localhost, such as a dev server, opens in the app: any other site opens in a new tab. The page is kept for its pane's tab until you close it. A page of an SSH PC shows only in a window on the PC that runs Ovis, through a port Ovis forwards: the port closes once no tab keeps a page on it.")} wide reset={["webLinks"]}>
+        <SettingsRow icon={Globe} label={t("Web links")} description={t(filePanelAvailable ? "Where a web address opens when you click it; Shift-click opens it the other way. Only a page the pane's PC serves on its own localhost, such as a dev server, opens beside the pane: any other site opens in a new tab. The page is kept for its pane's tab until you close it. A page of an SSH PC shows only in a window on the PC that runs Ovis, through a port Ovis forwards: the port closes once no tab keeps a page on it." : "Where a web address opens when you press it; Shift-click opens it the other way. Only a page the pane's PC serves on its own localhost, such as a dev server, opens in the app: any other site opens in a new tab. The page is kept for its pane's tab until you close it. A page of an SSH PC shows only in a window on the PC that runs Ovis, through a port Ovis forwards: the port closes once no tab keeps a page on it.")} wide reset={["webLinks"]}>
           <Segmented label={t("Web links")} value={settings.webLinks} onChange={(webLinks) => update({ webLinks })} options={WEB_LINK_TARGETS.map((webLinks) => ({ value: webLinks, label: webLinks === "panel" ? t(filePanelAvailable ? "Beside the pane" : "In the app") : t("In a new tab") }))} />
         </SettingsRow>
         <LinkBrowserRow />
@@ -131,7 +130,7 @@ export function ChatPage() {
 
       <VoiceMain />
 
-      <SettingsFold kind="more" keys={["autoSendQueued", "wrapCode", "editTextFiles", "reopenFileOnReturn", "filesPanel", "reuseExternalLinkTab", ...(settings.voiceInput === "off" ? [] : ["voiceLanguage", "voiceEngine", "voicePolishChat", "voicePolishTerminal"] as const)]}>
+      <SettingsFold kind="more" keys={["autoSendQueued", "wrapCode", "editTextFiles", "reopenFileOnReturn", "reuseExternalLinkTab", ...(settings.voiceInput === "off" ? [] : ["voiceLanguage", "voiceEngine", "voicePolishChat", "voicePolishTerminal"] as const)]}>
         <SettingsGroup title={t("Composer")} section="composer-more">
           <SettingsRow icon={Send} label={t("Send queued messages automatically")} description={t("On every device, follow-ups go to the agent's own queue when available. Otherwise, Ovis waits for the turn to end and can still send after you disconnect. Turn this off to wait for Send now.")} reset={["autoSendQueued"]}>
             <Toggle label={t("Send queued messages automatically")} checked={settings.autoSendQueued} onChange={(autoSendQueued) => update({ autoSendQueued })} />
@@ -144,10 +143,9 @@ export function ChatPage() {
           <SettingsRow icon={FilePen} label={t("Edit text files")} description={t("Adds Edit to the file viewer for a text file in the pane's folder. Saving asks first, and refuses if the file changed after you opened it.")} reset={["editTextFiles"]}>
             <Toggle label={t("Edit text files")} checked={settings.editTextFiles} onChange={(editTextFiles) => update({ editTextFiles })} />
           </SettingsRow>
-          <SettingsRow icon={FileClock} label={t("Reopen files on return")} description={t("A file left open when you switch to another tab shows again when you come back to that tab. When off, the tab comes back without it.")} reset={["reopenFileOnReturn"]}>
+          <SettingsRow icon={FileClock} label={t("Reopen files on return")} description={t("A file left open in a popup when you switch to another tab shows again when you come back to that tab. When off, the tab comes back without it. A file beside its pane always stays with its tab.")} reset={["reopenFileOnReturn"]}>
             <Toggle label={t("Reopen files on return")} checked={settings.reopenFileOnReturn} onChange={(reopenFileOnReturn) => update({ reopenFileOnReturn })} />
           </SettingsRow>
-          <FilesPanelRow />
           {canReuseExternalLinkTab() && <SettingsRow icon={ExternalLinkIcon} label={t("Reuse tab for external links")} description={t("Links that open outside Ovis reuse one browser tab and do not open a new one each time.")} reset={["reuseExternalLinkTab"]}
             condition={<span className="settings-condition">{t("The site in that tab can see and navigate this Ovis tab.")}</span>}>
             <Toggle label={t("Reuse tab for external links")} checked={settings.reuseExternalLinkTab} onChange={(reuseExternalLinkTab) => update({ reuseExternalLinkTab })} />

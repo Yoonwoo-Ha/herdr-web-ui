@@ -10,7 +10,6 @@ import { moveDestinations } from "../lib/layoutTargets.ts";
 import { useAppLayout, useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { PANE_DRAG_TYPE, paneDragData, type SplitSide } from "../lib/split.ts";
 import { PaneSubmitRetention } from "../lib/paneSubmitRetention.ts";
-import { keepPressedButtonClick } from "../lib/pressedButton.ts";
 import { PaneCachedContext, PanePresentedContext, PaneShownContext, PaneSubmitContext, PaneWatchedContext } from "../lib/paneSubmitContext.ts";
 import { cachedPaneCells, orderedPaneCells, visitPaneTab } from "../lib/paneTabCache.ts";
 import { routeMissing } from "@ovis/sdk/host";
@@ -68,7 +67,7 @@ interface Props {
    * `panel` is null while the panel holds a list and no document.
    */
   renderDocPanel?: ((pane: HerdrPane, panel: DocPanel | null, shown: boolean, list: PanelList | null) => ReactNode) | undefined;
-  /** a list may stand open in a pane's panel (lib/panelLists.ts): Settings > Chat > Open files > In a split */
+  /** a list may stand open in a pane's panel (lib/panelLists.ts): Settings > Chat > Open files > Beside the pane */
   docLists?: boolean;
   actionsRef?: MutableRefObject<PaneActions | null> | undefined;
   onOpenInHalf?: ((paneId: string, side: SplitSide) => void) | undefined;
@@ -383,7 +382,6 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, noPane = false, onS
       previousFocus: document.activeElement instanceof HTMLElement ? document.activeElement : null });
   };
   const touchPress = useRef(false);
-  const pressedButton = useRef<AbortController | null>(null);
   const context = (event: MouseEvent<HTMLElement>, target: HerdrPane): void => {
     const pointer = (event.nativeEvent as Partial<globalThis.PointerEvent>).pointerType;
     // Android Chrome ends a dragged text selection with a second contextmenu typed "mouse" and no
@@ -786,10 +784,7 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, noPane = false, onS
         onKeyDownCapture={() => { touchPress.current = false; }}
         onPointerDownCapture={(event) => {
           touchPress.current = event.pointerType === "touch" || event.pointerType === "pen";
-          if (event.button === 0 && !paneContextPress(event, apple) && !active) {
-            onSelect(item.pane_id, false);
-            keepPressedButtonClick(event, pressedButton);
-          }
+          if (event.button === 0 && !paneContextPress(event, apple) && !active) onSelect(item.pane_id, false);
           const element = event.target instanceof Element ? event.target : null;
           const titleOrFrame = element?.closest(".pane-frame-head") || element === event.currentTarget;
           if (event.button === 0 && !paneContextPress(event, apple) && !coarse && titleOrFrame && !element?.closest("button")) {

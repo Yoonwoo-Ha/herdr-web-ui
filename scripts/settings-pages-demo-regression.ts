@@ -792,21 +792,23 @@ try {
           console.log("PASS a window that changes width with Settings open keeps Back to the steps it shows");
 
           const infra = panes.omp;
+          // a popup has a history entry of its own, which a file beside its pane has not
+          await page.evaluate(() => localStorage.setItem("ovis:file-open", JSON.stringify("popup")));
           await page.goto(`${url}?ws=${infra.split(":")[0]}&pane=${encodeURIComponent(infra)}&file=README.md&settings=about`);
           await dialogOf(page).getByRole("tabpanel", { name: "About", exact: true }).waitFor();
-          await page.locator("aside.file-panel .file-viewer").waitFor();
+          await page.locator(".modal.file-viewer").waitFor();
           await historyHolds(page, "a link to a file and Settings", () => (history.state as Record<string, unknown> | null)?.["ovis:file-preview"] !== undefined);
           await page.reload();
           await page.locator(".conn-live").waitFor({ state: "attached" });
-          await page.locator("aside.file-panel .file-viewer").waitFor();
+          await page.locator(".modal.file-viewer").waitFor();
           await historyHolds(page, "the reload on a preview over Settings", () => {
             const address = new URLSearchParams(window.location.search);
             return address.get("file") === "README.md" && !address.has("settings") && (history.state as Record<string, unknown> | null)?.["ovis:settings"] === undefined;
           });
           assert.equal(await page.locator(".settings-dialog").count(), 0, "a reload on a preview over Settings closes Settings");
-          assert.equal(await page.locator("aside.file-panel .file-viewer").count(), 1, "a reload on a preview over Settings keeps the file open");
+          assert.equal(await page.locator(".modal.file-viewer").count(), 1, "a reload on a preview over Settings keeps the file open");
           await page.goBack();
-          await page.locator("aside.file-panel .file-viewer").waitFor({ state: "detached" });
+          await page.locator(".modal.file-viewer").waitFor({ state: "detached" });
           await historyHolds(page, "Back from the reloaded preview", () => (history.state as Record<string, unknown> | null)?.["ovis:settings"] === undefined);
           assert.equal(await page.locator(".settings-dialog").count(), 0, "Back from the reloaded preview does not reopen Settings");
           assert.deepEqual(errors, []);

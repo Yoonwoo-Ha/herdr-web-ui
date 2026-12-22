@@ -1,7 +1,7 @@
 /**
  * The documents a pane shows beside it, inside its tab's layout: files, repository diffs and pages the pane's PC
  * serves on its localhost, as the tabs of one panel that stands right of the pane (Settings > Chat > Open files >
- * In a split). The panel is this browser's own, as the pane's lens is: it is kept under the pane's ID behind the
+ * Beside the pane). The panel is this browser's own, as the pane's lens is: it is kept under the pane's ID behind the
  * herdr fence (lib/paneLifetime.ts), so it comes back after a reload or a reconnect and goes with the herdr that gave
  * the ID out. It holds no terminal and starts none: closing it, or its pane closing, ends nothing in the other.
  *

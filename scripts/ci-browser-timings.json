@@ -162,7 +162,7 @@
   "scripts/sidebar-spacing-demo-regression.ts": 13,
   "scripts/sidebar-machine-removal-demo-regression.ts": 13,
   "scripts/prompt-card-timing-demo-regression.ts": 13,
-  "scripts/docked-file-link-demo-regression.ts": 12,
+  "scripts/file-link-other-pane-demo-regression.ts": 12,
   "scripts/account-device-list-regression.ts": 12,
   "scripts/repo-diff-review-demo-regression.ts": 12,
   "scripts/chat-mermaid-remount-demo-regression.ts": 12,

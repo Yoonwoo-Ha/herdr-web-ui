@@ -115,6 +115,7 @@ async function setup(browser: Browser, origin: string, phone: boolean, theme: "d
   await context.addInitScript(([id, scheme, language]) => {
     if (localStorage.getItem("ovis:settings") === null) localStorage.setItem("ovis:settings", JSON.stringify({ language, theme: scheme, palette: "codex" }));
     localStorage.setItem(`ovis:view:${id}`, "chat");
+    localStorage.setItem("ovis:file-open", JSON.stringify("popup"));
   }, [pane, theme, language] as const);
   const page = await context.newPage();
   page.setDefaultTimeout(WAIT.timeout);

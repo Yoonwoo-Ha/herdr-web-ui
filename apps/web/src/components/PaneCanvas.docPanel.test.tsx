@@ -222,8 +222,10 @@ describe("a pane's document panel in its tab's layout", () => {
     expect(isLayoutResizing()).toBe(false);
     await press("pointerdown");
     expect(isLayoutResizing()).toBe(true);
+    expect(document.documentElement.hasAttribute("data-layout-resizing")).toBe(true);
     await act(async () => { docPanels.close("local", P1); });
     expect(isLayoutResizing()).toBe(false);
+    expect(document.documentElement.hasAttribute("data-layout-resizing")).toBe(false);
 
     await open(P1, "docs/guide.md");
     await press("pointerdown");

@@ -1,11 +1,11 @@
 /**
  * Simplified Chinese for the keys only the files files use:
  * components/Visualization.tsx, components/FileViewer.tsx, components/PdfView.tsx, components/FilesDialog.tsx, components/FileReader.tsx,
- * components/TextFileView.tsx, components/TextFileEditor.tsx, components/FilePathLink.tsx, components/FilePanelResizer.tsx,
+ * components/TextFileView.tsx, components/TextFileEditor.tsx, components/FilePathLink.tsx,
  * components/HighlightedCode.tsx, components/RepoDiffViewer.tsx, components/RepoChanges.tsx,
  * components/RepoDiff.tsx, lib/repoDiff.ts, lib/diffLineNotes.ts, components/WebPanel.tsx,
  * components/PullRequestPanel.tsx, lib/pullRequest.ts, components/MarkdownOutline.tsx, components/DocPanel.tsx,
- * components/PanelFiles.tsx, lib/usePanelFiles.ts.
+ * components/PanelFiles.tsx, components/PanelListView.tsx, lib/usePanelFiles.ts.
  * Register and fixed terms follow ../i18n.zh.ts; a key another feature also uses goes there.
  */
 export const FILES_ZH: Record<string, string> = {
@@ -20,9 +20,7 @@ export const FILES_ZH: Record<string, string> = {
   "Update the Ovis app to download files.": "请更新 Ovis 应用以下载文件。",
   "Open preview": "打开预览",
   "Show source": "显示源代码",
-  "Resize file panel": "调整文件面板宽度",
   "Show beside the pane": "在窗格旁显示",
-  "Show as a popup": "以弹窗显示",
   "Close files": "关闭文件",
   "Showing the first {shown} of {total}.": "显示 {total} 项中的前 {shown} 项。",
   "Open raw file": "打开原始文件",
@@ -32,10 +30,12 @@ export const FILES_ZH: Record<string, string> = {
   "No readable file at this path.": "此路径下没有可读取的文件。",
   "No file at this path. It may have been moved or deleted.": "此路径下没有文件，可能已被移动或删除。",
   "Close {name}": "关闭 {name}",
-  "Close documents": "关闭文档",
+  "Close all": "全部关闭",
+  "List options": "列表选项",
   "Documents beside {name}": "{name} 旁的文档",
   "Scripts in this page are off.": "此页面的脚本已关闭。",
   "Run scripts": "运行脚本",
+  "Stop scripts": "停止脚本",
   "This page took the keyboard, so its scripts are off again.": "此页面抢占了键盘输入，脚本已再次关闭。",
   "The file could not be opened.": "无法打开该文件。",
   "Download it or open the raw file.": "请尝试下载或打开原始文件。",
@@ -196,7 +196,6 @@ export const FILES_ZH: Record<string, string> = {
   "File text size": "文件字号",
   "Decrease file text size": "减小文件字号",
   "Increase file text size": "增大文件字号",
-  "Files beside the pane": "在窗格旁显示文件",
   "Outline": "大纲",
   "Edit file": "编辑文件",
   "Unsaved changes": "未保存的更改",
@@ -230,7 +229,6 @@ export const FILES_ZH: Record<string, string> = {
   "Unified": "单栏",
   "Split": "并排",
   "The text size of a file you open, in its preview and its source. It follows the chat font size until you set one here.": "所打开文件的字号，预览和源码都适用。在这里设置之前，跟随聊天的字号。",
-  "On a wide window, Browse files opens as a panel to the right of the pane and not as a popup. With Open files on Beside the pane, a file opened from the list takes its place, and closing the file brings the list back.": "在宽窗口中，“浏览文件”会作为窗格右侧的面板打开，而不是弹窗。当“打开文件”设为“在窗格旁”时，从列表打开的文件会显示在这个位置，关闭文件后列表恢复显示。",
   "Close page": "关闭页面",
   "Page {page} of {pages}": "第 {page}/{pages} 页",
   "Go to page {page}": "转到第 {page} 页",

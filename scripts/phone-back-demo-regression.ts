@@ -23,13 +23,17 @@ const TABLET: Screen = { label: "a tablet", width: 1180, height: 820 };
 const evidence = process.env["UI_EVIDENCE_DIR"];
 const keep = async (page: Page, name: string): Promise<void> => { if (evidence) await page.screenshot({ path: join(evidence, `phone-back-${name}.png`) }); };
 
-async function open(browser: Browser, origin: string, screen: Screen, run: (page: Page, entries: Entry[]) => Promise<void>, settings: Record<string, string> = {}, navigationApi = true, pane = panes.api): Promise<void> {
+async function open(browser: Browser, origin: string, screen: Screen, run: (page: Page, entries: Entry[]) => Promise<void>, settings: Record<string, string> = {}, navigationApi = true, pane = panes.api, fileOpen: "split" | "popup" = "split"): Promise<void> {
   const context = await appContext(browser, { viewport: { width: screen.width, height: screen.height }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   const entries: Entry[] = [];
   try {
     if (!navigationApi) await context.addInitScript(() => { delete (window as unknown as { navigation?: unknown }).navigation; });
     // the blank page the app is reached from, and left for, has no storage
-    await context.addInitScript((saved) => { if (location.protocol !== "about:") localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", ...saved })); }, settings);
+    await context.addInitScript(([saved, fileOpen]) => {
+      if (location.protocol === "about:") return;
+      localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", ...saved }));
+      localStorage.setItem("ovis:file-open", JSON.stringify(fileOpen));
+    }, [settings, fileOpen] as const);
     await context.exposeBinding("entryAdded", (_source, entry: Entry) => { entries.push(entry); });
     await context.addInitScript(() => {
       let taps = 0;
@@ -366,7 +370,7 @@ await withDemoBrowser({ tempPrefix: "ovis-phone-back-demo-", prefix: "/" }, asyn
       await back(page);
       await files.waitFor({ state: "detached" });
       await stillHere(page, origin, shown, "Files on a tablet");
-    });
+    }, {}, true, panes.api, "popup");
 
     await open(browser, origin, TABLET, async (page) => {
       const shown = await paneShown(page);
@@ -379,7 +383,7 @@ await withDemoBrowser({ tempPrefix: "ovis-phone-back-demo-", prefix: "/" }, asyn
       await search.pressSequentially(`${pages.port}/report`);
       await page.getByRole("option", { name: `Open localhost:${pages.port}/report`, exact: true }).waitFor();
       await search.press("Enter");
-      const report = page.locator(".file-panel.web-panel");
+      const report = page.locator(".doc-panel .web-panel");
       await page.frameLocator(".web-panel-page").getByRole("heading", { name: "Report" }).waitFor();
       await palette.waitFor({ state: "detached" });
       await page.waitForFunction(() => (history.state as Record<string, unknown> | null)?.["ovis:sheet"] === undefined);

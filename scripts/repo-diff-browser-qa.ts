@@ -1377,7 +1377,11 @@ try {
       return await body.exists() ? new Response(body) : new Response("not found", { status: 404 });
     } });
     const context = await appContext(browser, { viewport: { width: 1440, height: 900 } });
-    await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: "dark" })));
+    await context.addInitScript(() => {
+      localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: "dark" }));
+      // Files over the app: it is what lists the changes and draws their diffs here
+      localStorage.setItem("ovis:file-open", JSON.stringify("popup"));
+    });
     const page = await context.newPage();
     page.setDefaultTimeout(20_000);
     const missing: string[] = [];

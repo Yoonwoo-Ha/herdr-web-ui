@@ -60,10 +60,10 @@ describe("a pane's document panel", () => {
         const name = path.split("/").at(-1) ?? "";
         if (url.pathname === "/api/fs/stat") {
           stats.push(path);
-          if (gone.has(name)) return Response.json({ error: { code: "not_found", message: "no readable file at that path" } }, { status: 404 });
+          if (gone.has(name) || name.startsWith("folder")) return Response.json({ error: { code: "not_found", message: "no readable file at that path" } }, { status: 404 });
           if (refused.has(name)) return Response.json({ error: { code: "open_refused", message: "Target could not be opened safely." } }, { status: 403 });
           const picture = name.startsWith("picture");
-          return Response.json({ path: `/w/${path.replace(/^\/w\//, "")}`, name, size: 20, modified: "2026-12-01T00:00:00Z", mime: picture ? "image/png" : "text/markdown; charset=utf-8", kind: picture ? "image" : "text" });
+          return Response.json({ path: `/w/${path.replace(/^\/w\//, "")}`, name, size: 20, modified: "2026-12-01T00:00:00Z", mime: picture ? "image/png" : name.endsWith(".html") ? "text/html" : "text/markdown; charset=utf-8", kind: picture ? "image" : "text" });
         }
         if (url.pathname === "/api/workspace/diff/file") {
           diffs += 1;
@@ -74,6 +74,7 @@ describe("a pane's document panel", () => {
             patch: null, unavailable: "binary", truncated: false, limits: { max_patch_bytes: 1_048_576, context_lines: 3 },
           });
         }
+        if (url.pathname === "/api/workspace/directories" && name.startsWith("folder")) return Response.json({ path, parent: null, home: "/home/a", directories: [], files: [], truncated: false });
         if (url.pathname === "/api/fs/text") return Response.json({ path, text: `# ${name}\n`, revision: "1", line_endings: "lf", size: 20, modified: "2026-12-01T00:00:00Z" });
         if (url.pathname === "/api/fs/file") return new Response(`# ${name}\n\nBody of ${name}. See [the next page](./next.md).\n`, { headers: { "content-type": "text/markdown" } });
         return Response.json({ error: { code: "not_found", message: "no such thing" } }, { status: 404 });
@@ -122,19 +123,39 @@ describe("a pane's document panel", () => {
     return doc.kind === "web" ? undefined : doc.path;
   };
 
-  it("draws a tab for each document, with a close of its own once there are several", async () => {
+  const options = (): HTMLElement[] => [...page.window.document.querySelectorAll('[role^="menuitem"]')] as unknown as HTMLElement[];
+  /** the menu of what is in front, and what is pressed in it */
+  const choose = async (label: string): Promise<void> => {
+    await act(async () => { page.one<HTMLButtonElement>('[role="tabpanel"]:not([hidden]) button[aria-label="More"], .doc-panel-head button[aria-label="More"]').click(); });
+    await flush(() => options().some((item) => item.textContent === label));
+    await act(async () => { options().find((item) => item.textContent === label)!.click(); });
+  };
+
+  it("draws a tab for each document, each with a close of its own, and closes them all from the document's menu", async () => {
     await open("docs/a.md");
     await draw();
     expect(tabs()).toEqual(["a.md"]);
-    expect(button("Close a.md")).toBeNull();
-    expect(button("Close documents")).not.toBeNull();
+    expect(button("Close a.md")).not.toBeNull();
 
     await open("docs/b.md");
     expect(tabs()).toEqual(["a.md", "b.md"]);
     await act(async () => { button("Close b.md")!.click(); });
     expect(tabs()).toEqual(["a.md"]);
-    await act(async () => { button("Close documents")!.click(); });
+    await open("docs/c.md");
+    await choose("Close all");
     expect(page.container.querySelector(".doc-panel")).toBeNull();
+    expect(docPanels.of("local", P1)).toBeNull();
+  });
+
+  it("keeps Reload file and Close all, and nothing to open or save, in the menu of a file that is gone", async () => {
+    gone.add("a.md");
+    await open("docs/a.md");
+    await draw();
+    await flush(() => page.container.querySelector(".file-viewer-gone") !== null);
+    await act(async () => { page.one<HTMLButtonElement>('button[aria-label="More"]').click(); });
+    await flush(() => options().length > 0);
+    expect(options().map((item) => item.textContent)).toEqual(["Reload file", "Close all"]);
+    await act(async () => { options()[1]!.click(); });
     expect(docPanels.of("local", P1)).toBeNull();
   });
 
@@ -157,21 +178,24 @@ describe("a pane's document panel", () => {
   });
 
   describe("with text typed in a file's editor", () => {
-    const field = () => page.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Text of a.md"]');
-    const typeInto = async (text: string): Promise<void> => {
+    const field = () => page.container.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Text of a."]');
+    const typeInto = async (text: string, name = "a.md"): Promise<void> => {
       editable = true;
       page.window.localStorage.setItem("ovis:settings", JSON.stringify({ editTextFiles: true }));
-      await open("docs/a.md");
+      await open(`docs/${name}`);
       await draw();
-      await flush(() => button("Edit file") !== null && pathOf(0) === "/w/docs/a.md");
-      await act(async () => { button("Edit file")!.click(); });
+      await flush(() => pathOf(0) === `/w/docs/${name}`);
+      if (name.endsWith(".html")) await act(async () => { word("Source")!.click(); });
+      await choose("Edit file");
       await flush(() => field() !== null);
+      expect(page.window.document.activeElement as unknown).toBe(field());
       await act(async () => {
         Object.getOwnPropertyDescriptor(page.window.HTMLTextAreaElement.prototype, "value")!.set!.call(field(), text);
         field()!.dispatchEvent(new page.window.Event("input", { bubbles: true }) as unknown as Event);
       });
       expect(field()!.value).toBe(text);
     };
+    const word = (text: string) => [...page.container.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === text);
     const cancel = () => act(async () => { [...page.container.querySelectorAll<HTMLButtonElement>(".file-editor button")].find((item) => item.textContent === "Cancel")!.click(); });
 
     it("keeps the tab and the text through a ninth file, and lets it go once the text is given up", async () => {
@@ -194,13 +218,24 @@ describe("a pane's document panel", () => {
       expect(field()!.value).toBe("mine");
       await cancel();
     });
+
+    it.each(["a.md", "a.html"])("shows the text again when the closed tab of %s is opened again by its short path", async (name) => {
+      await typeInto("mine", name);
+      expect(word("Page")).toBeUndefined();
+      await act(async () => { button(`Close ${name}`)!.click(); });
+      await open(`docs/${name}`);
+      await flush(() => pathOf(0) === `/w/docs/${name}`);
+      await settle();
+      expect(field()?.value).toBe("mine");
+      await cancel();
+    });
   });
 
   it("reads the file in front again on Reload", async () => {
     await open("docs/a.md");
     await draw();
     await flush(() => shownBody().includes("Body of a.md.") && pathOf(0) === "/w/docs/a.md");
-    await act(async () => { button("Reload file")!.click(); });
+    await choose("Reload file");
     await flush(() => stats.length === 2);
     expect(stats).toEqual(["docs/a.md", "/w/docs/a.md"]);
   });
@@ -244,22 +279,22 @@ describe("a pane's document panel", () => {
     await flush(() => state() === "forbidden");
   });
 
-  it("hands a file that is no text after all to a popup, and closes its tab", async () => {
+  it("keeps a picture in a tab of its own, drawn as a picture", async () => {
     await open("docs/a.md");
-    await open("docs/picture.md");
+    await open("docs/picture.png");
     await draw();
-    await flush(() => popups.length > 0);
-    expect(popups).toEqual(["docs/picture.md"]);
-    expect(tabs()).toEqual(["a.md"]);
+    await flush(() => page.container.querySelector("img.file-viewer-media") !== null);
+    expect(tabs()).toEqual(["a.md", "picture.png"]);
+    expect(popups).toEqual([]);
   });
 
-  it("hands a file that is no text to a popup and leaves the tab of the text file before it", async () => {
+  it("hands a folder named like a file to a popup and leaves the tab of the file before it", async () => {
     await act(async () => { docPanels.open("local", P1, { kind: "file", path: "docs/a.md" }); });
     await draw();
     await flush(() => shownBody().includes("Body of a.md."));
-    await act(async () => { docPanels.open("local", P1, { kind: "file", path: "docs/picture.md" }); });
+    await act(async () => { docPanels.open("local", P1, { kind: "file", path: "/w/docs/folder.md" }); });
     await flush(() => popups.length > 0);
-    expect(popups).toEqual(["docs/picture.md"]);
+    expect(popups).toEqual(["/w/docs/folder.md"]);
     expect(tabs()).toEqual(["a.md"]);
   });
 
@@ -287,7 +322,7 @@ describe("a pane's document panel", () => {
     await settle();
     expect(tabs()).toEqual(["logo.png"]);
     expect(diffs).toBe(1);
-    await act(async () => { button("Refresh changes")!.click(); });
+    await choose("Refresh changes");
     await flush(() => diffs === 2);
   });
 
@@ -332,14 +367,13 @@ describe("a pane's document panel", () => {
     await draw();
     await flush(() => shownBody().includes("Body of a.md."));
     expect(pages).toEqual([]);
-    expect(button("Reload page")).toBeNull();
+    expect(page.container.querySelector('.doc-panel-head button[aria-label="More"]')).toBeNull();
 
     await act(async () => { page.container.querySelectorAll<HTMLElement>('[role="tab"]')[0]!.click(); });
     expect(pages).toEqual([PAGE]);
-    expect(button("Reload file")).toBeNull();
     const reloads = () => page.one<HTMLElement>("button.page-probe").dataset["reloads"];
     expect(reloads()).toBe("0");
-    await act(async () => { button("Reload page")!.click(); });
+    await choose("Reload page");
     expect(reloads()).toBe("1");
     expect(stats).toEqual(["docs/a.md"]);
   });

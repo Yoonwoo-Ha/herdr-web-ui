@@ -19,11 +19,13 @@ export interface TextFileEditorProps {
   paneId: string;
   name: string;
   docked?: boolean;
+  /** The person asked for it from a menu that is gone: the text takes the keyboard once it is there, unless something else has it. */
+  takesKeyboard?: boolean;
   onDone: (saved: boolean) => void;
   onChanged: (changed: boolean) => void;
 }
 
-export function TextFileEditor({ path, paneId, name, docked = false, onDone, onChanged }: TextFileEditorProps) {
+export function TextFileEditor({ path, paneId, name, docked = false, takesKeyboard = false, onDone, onChanged }: TextFileEditorProps) {
   const t = useT();
   const { fetchEditableText, saveEditableText } = useMachineApi();
   const key = draftKey(useMachineId(), path);
@@ -60,6 +62,14 @@ export function TextFileEditor({ path, paneId, name, docked = false, onDone, onC
     if (file === null) return;
     keepDraft(key, changed ? { file, draft } : null);
   }, [key, file, draft, changed]);
+  const text = useRef<HTMLTextAreaElement>(null);
+  const opened = file !== null;
+  useEffect(() => {
+    const now = document.activeElement;
+    if (!opened || !takesKeyboard || window.matchMedia("(pointer: coarse)").matches || (now !== null && now !== document.body && now.closest(".file-viewer-more-menu") === null)) return;
+    text.current?.focus({ preventScroll: true });
+    text.current?.setSelectionRange(0, 0);
+  }, [opened, takesKeyboard]);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -144,7 +154,7 @@ export function TextFileEditor({ path, paneId, name, docked = false, onDone, onC
     ? "file-editor flex-auto self-stretch min-w-0 min-h-[min(60dvh,28rem)] flex flex-col gap-[var(--space-2)] px-[var(--space-3)]"
     : "file-editor flex-auto self-stretch min-w-0 min-h-[min(60dvh,28rem)] flex flex-col gap-[var(--space-2)]"}>
     {bar}
-    {file !== null && <textarea className="file-editor-text flex-auto min-h-0 w-full m-0 p-[var(--space-3)] border border-border-hairline rounded-md bg-input text-text font-mono text-[length:calc(var(--fs-xs)*var(--file-source-scale,1))] pointer-coarse:text-[length:max(var(--fs-input),calc(var(--fs-xs)*var(--file-source-scale,1)))] leading-[var(--lh-base)] whitespace-pre resize-none" value={draft} onChange={(event) => setDraft(event.target.value)}
+    {file !== null && <textarea ref={text} className="file-editor-text flex-auto min-h-0 w-full m-0 p-[var(--space-3)] border border-border-hairline rounded-md bg-input text-text font-mono text-[length:calc(var(--fs-xs)*var(--file-source-scale,1))] pointer-coarse:text-[length:max(var(--fs-input),calc(var(--fs-xs)*var(--file-source-scale,1)))] leading-[var(--lh-base)] whitespace-pre resize-none" value={draft} onChange={(event) => setDraft(event.target.value)}
       readOnly={state.kind === "saving" || state.kind === "confirming"} aria-label={t("Text of {name}", { name })}
       spellCheck={false} autoCapitalize="off" autoCorrect="off" />}
   </div>;

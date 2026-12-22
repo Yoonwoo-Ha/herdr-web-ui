@@ -222,16 +222,3 @@ export function useFocusTrap<T extends HTMLElement>(open: boolean, options: Focu
 
   return surface;
 }
-
-export function useFocusReturn(shown: boolean): void {
-  useLayoutEffect(() => {
-    if (!shown) return;
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    return () => {
-      // after the surface left the DOM: a focus it held is the body's now
-      const active = document.activeElement;
-      if (active !== null && active !== document.body) return;
-      if (opener?.isConnected && !nativeModalOver(null)) opener.focus({ preventScroll: true });
-    };
-  }, [shown]);
-}

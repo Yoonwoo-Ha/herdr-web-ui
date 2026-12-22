@@ -10,6 +10,7 @@ import type { Page, WebSocketRoute } from "playwright-core";
 import { tabCreate } from "../apps/host/herdr/client.ts";
 import { BROWSER_PANELS_PATH, type BrowserPanel, type BrowserPanelList, type BrowserPanelOpened } from "../packages/protocol/browser-panel.ts";
 import type { MachineRoster } from "../packages/protocol/machines.ts";
+import { closeDocuments } from "./doc-panel.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
 
 const DEV_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Dev server</title></head>
@@ -51,6 +52,8 @@ await withLiveBrowser({ tempPrefix: "ovis-web-panel-kept-" }, async (live) => {
   const pc = (await (await fetch(`${live.origin}/api/machines`)).json() as MachineRoster).machines.find((machine) => machine.id === "local")!.name;
   const tab = (page: Page, tabId: string) => page.locator(`.tab-strip [role="tab"][data-tab-id="${tabId}"]`);
   const heading = (page: Page) => page.frameLocator(".web-panel-page").getByRole("heading", { name: "Dev server", exact: true });
+  /** the panel of the pane in front, where a wide window draws the page */
+  const docs = (page: Page) => page.locator(".doc-panel:not(.is-hidden)");
   const facts = (page: Page) => page.getByRole("region", { name: "About this page", exact: true });
   const fromPalette = async (page: Page): Promise<void> => {
     await page.keyboard.press("ControlOrMeta+Shift+K");
@@ -78,7 +81,7 @@ await withLiveBrowser({ tempPrefix: "ovis-web-panel-kept-" }, async (live) => {
     assert.deepEqual(held.owners.map((owner) => [owner.tab_id, owner.pane_id]), [[pane.tab_id, pane.pane_id]], "the tab of the pane it was opened from holds it");
     assert.deepEqual(await kept(), [held]);
     assert.equal(await page.locator(".web-panel-page").getAttribute("src"), framed);
-    assert.equal(await page.getByRole("dialog").count(), 0, "a wide window docks the page beside the pane");
+    assert.equal(await page.getByRole("dialog").count(), 0, "a wide window draws the page beside the pane");
     console.log("PASS a page opened from a pane is kept by the server as the panel of that pane's tab");
 
     await page.getByRole("button", { name: "About this page", exact: true }).click();
@@ -109,7 +112,7 @@ await withLiveBrowser({ tempPrefix: "ovis-web-panel-kept-" }, async (live) => {
     console.log("PASS the same page stays through a dropped connection");
 
     await tab(page, other.tab.tab_id).click();
-    await page.locator(".web-panel").waitFor({ state: "detached" });
+    await docs(page).waitFor({ state: "detached" });
     assert.deepEqual(await kept(), [held], "its own tab still holds it");
     await tab(page, pane.tab_id).click();
     await heading(page).waitFor();
@@ -136,7 +139,7 @@ await withLiveBrowser({ tempPrefix: "ovis-web-panel-kept-" }, async (live) => {
     const { changes } = anew;
     await anew.read;
     await drawn(page);
-    assert.equal(await page.locator(".web-panel").count(), 0, "a window in front of another tab shows none");
+    assert.equal(await docs(page).count(), 0, "a window in front of another tab shows none");
     await tab(page, pane.tab_id).click();
     await heading(page).waitFor();
     assert.equal(await page.locator(".web-panel-page").getAttribute("src"), framed);
@@ -144,8 +147,7 @@ await withLiveBrowser({ tempPrefix: "ovis-web-panel-kept-" }, async (live) => {
     console.log("PASS a window opened anew shows the panel its tab already has");
 
     const closed = answered(page, "DELETE");
-    await page.getByRole("button", { name: "Close page", exact: true }).click();
-    await page.locator(".web-panel").waitFor({ state: "detached" });
+    await closeDocuments(docs(page));
     assert.equal((await closed).status(), 200);
     assert.deepEqual(await kept(), [], "its last owner closed it: the server keeps nothing");
     assert.deepEqual(await ask("GET", `${BROWSER_PANELS_PATH}/${closedId}`), { status: 404, code: "browser_panel_closed" });
@@ -161,8 +163,7 @@ await withLiveBrowser({ tempPrefix: "ovis-web-panel-kept-" }, async (live) => {
       await heading(page).waitFor();
       await opened;
       const ended = answered(page, "DELETE");
-      await page.getByRole("button", { name: "Close page", exact: true }).click();
-      await page.locator(".web-panel").waitFor({ state: "detached" });
+      await closeDocuments(docs(page));
       await ended;
     }
     assert.deepEqual(await kept(), []);
@@ -172,7 +173,7 @@ await withLiveBrowser({ tempPrefix: "ovis-web-panel-kept-" }, async (live) => {
     await page.locator(".conn-live").waitFor();
     await read;
     await drawn(page);
-    assert.equal(await page.locator(".web-panel").count(), 0, "a closed page does not come back");
+    assert.equal(await docs(page).count(), 0, "a closed page does not come back");
     console.log("PASS ten opens and closes leave no panel and no frame");
   });
 

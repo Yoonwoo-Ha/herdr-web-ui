@@ -102,4 +102,5 @@ export const SIDEBAR_ZH: Record<string, string> = {
   "Back to pull requests": "返回拉取请求列表",
   "Background agents": "后台代理",
   "Selected": "已选择",
+  "Drag to resize · double-click to reset": "拖动以调整大小 · 双击重置",
 };

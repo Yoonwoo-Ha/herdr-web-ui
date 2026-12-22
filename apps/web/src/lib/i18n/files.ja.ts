@@ -1,11 +1,11 @@
 /**
  * Japanese for the keys only the files files use:
  * components/Visualization.tsx, components/FileViewer.tsx, components/PdfView.tsx, components/FilesDialog.tsx, components/FileReader.tsx,
- * components/TextFileView.tsx, components/TextFileEditor.tsx, components/FilePathLink.tsx, components/FilePanelResizer.tsx,
+ * components/TextFileView.tsx, components/TextFileEditor.tsx, components/FilePathLink.tsx,
  * components/HighlightedCode.tsx, components/RepoDiffViewer.tsx, components/RepoChanges.tsx,
  * components/RepoDiff.tsx, lib/repoDiff.ts, lib/diffLineNotes.ts, components/WebPanel.tsx,
  * components/PullRequestPanel.tsx, lib/pullRequest.ts, components/MarkdownOutline.tsx, components/DocPanel.tsx,
- * components/PanelFiles.tsx, lib/usePanelFiles.ts.
+ * components/PanelFiles.tsx, components/PanelListView.tsx, lib/usePanelFiles.ts.
  * Register and fixed terms follow ../i18n.ja.ts; a key another feature also uses goes there.
  */
 export const FILES_JA: Record<string, string> = {
@@ -20,9 +20,7 @@ export const FILES_JA: Record<string, string> = {
   "Update the Ovis app to download files.": "ファイルをダウンロードするには Ovis アプリを更新してください。",
   "Open preview": "プレビューを開く",
   "Show source": "ソースを表示",
-  "Resize file panel": "ファイルパネルの幅を変更",
   "Show beside the pane": "ペインの横に表示",
-  "Show as a popup": "ポップアップで表示",
   "Close files": "ファイルを閉じる",
   "Showing the first {shown} of {total}.": "{total} 件中、最初の {shown} 件を表示しています。",
   "Open raw file": "元のファイルを開く",
@@ -32,10 +30,12 @@ export const FILES_JA: Record<string, string> = {
   "No readable file at this path.": "このパスに読み取り可能なファイルはありません。",
   "No file at this path. It may have been moved or deleted.": "このパスにファイルがありません。移動または削除された可能性があります。",
   "Close {name}": "{name} を閉じる",
-  "Close documents": "ドキュメントを閉じる",
+  "Close all": "すべて閉じる",
+  "List options": "一覧のオプション",
   "Documents beside {name}": "{name} の横のドキュメント",
   "Scripts in this page are off.": "このページのスクリプトはオフです。",
   "Run scripts": "スクリプトを実行",
+  "Stop scripts": "スクリプトを停止",
   "This page took the keyboard, so its scripts are off again.": "このページがキーボード入力を奪ったため、スクリプトを再びオフにしました。",
   "The file could not be opened.": "ファイルを開けませんでした。",
   "Download it or open the raw file.": "ダウンロードするか、元のファイルで開いてください。",
@@ -196,7 +196,6 @@ export const FILES_JA: Record<string, string> = {
   "File text size": "ファイルの文字サイズ",
   "Decrease file text size": "ファイルの文字を小さく",
   "Increase file text size": "ファイルの文字を大きく",
-  "Files beside the pane": "ペインの横にファイル一覧",
   "Outline": "目次",
   "Edit file": "ファイルを編集",
   "Unsaved changes": "未保存の変更",
@@ -230,7 +229,6 @@ export const FILES_JA: Record<string, string> = {
   "Unified": "1列",
   "Split": "並べて表示",
   "The text size of a file you open, in its preview and its source. It follows the chat font size until you set one here.": "開いたファイルの文字サイズで、プレビューにもソースにも適用されます。ここで決めるまではチャットの文字サイズに合わせます。",
-  "On a wide window, Browse files opens as a panel to the right of the pane and not as a popup. With Open files on Beside the pane, a file opened from the list takes its place, and closing the file brings the list back.": "広いウィンドウでは、「ファイルを参照」がポップアップではなくペインの右側のパネルとして開きます。「ファイルを開く」が「ペインの横」のときは、一覧から開いたファイルがその場所に表示され、ファイルを閉じると一覧に戻ります。",
   "Close page": "ページを閉じる",
   "Page {page} of {pages}": "{page}/{pages} ページ",
   "Go to page {page}": "{page} ページへ移動",

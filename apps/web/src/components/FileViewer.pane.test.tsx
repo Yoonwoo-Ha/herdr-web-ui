@@ -29,6 +29,7 @@ describe("the file viewer as a tab of a pane's document panel", () => {
         if (url.pathname === "/api/fs/stat") {
           stats.push(url.searchParams.get("path") ?? "");
           if (refusedWith === null && url.searchParams.get("path")?.endsWith("picture.md")) return Response.json({ ...INFO, path: "/w/docs/picture.md", name: "picture.md", mime: "image/png", kind: "image" });
+          if (refusedWith === null && url.searchParams.get("path") === "demo.mp4") return Response.json({ ...INFO, path: "/w/demo.mp4", name: "demo.mp4", mime: "video/mp4", kind: "video" });
           return refusedWith === null ? Response.json(INFO) : Response.json({ error: { code: refusedWith === 404 ? "not_found" : "open_refused", message: "refused" } }, { status: refusedWith });
         }
         if (url.pathname === "/api/fs/file") return new Response("# Guide\n\nBody of the guide.\n", { headers: { "content-type": "text/markdown" } });
@@ -54,8 +55,8 @@ describe("the file viewer as a tab of a pane's document panel", () => {
   const located: string[] = [];
   const failures: string[] = [];
   const kinds: string[] = [];
-  const draw = (path: string, revision = 0) => page.render(createElement(SettingsProvider, null, createElement(FileViewer, {
-    pane: true, path, paneId: "p1", revision, onClose: () => {}, onLocated: (found: string) => { located.push(found); }, onFailure: (failure: string) => { failures.push(failure); },
+  const draw = (path: string, revision = 0, keyboardActive = true) => page.render(createElement(SettingsProvider, null, createElement(FileViewer, {
+    pane: true, path, paneId: "p1", revision, keyboardActive, onClose: () => {}, onLocated: (found: string) => { located.push(found); }, onFailure: (failure: string) => { failures.push(failure); },
     onKind: (kind: string) => { kinds.push(`${path}: ${kind}`); },
   })));
   const gone = () => page.container.querySelector<HTMLElement>(".file-viewer-gone");
@@ -67,7 +68,7 @@ describe("the file viewer as a tab of a pane's document panel", () => {
     expect(viewer.querySelector(".file-viewer-toolbar .file-viewer-actions")).not.toBeNull();
     expect(viewer.querySelector(".file-viewer-header")).toBeNull();
     expect(viewer.querySelector('[aria-label="Close file"]')).toBeNull();
-    expect(page.container.querySelector("aside.file-panel, [role=dialog]")).toBeNull();
+    expect(page.container.querySelector("[role=dialog]")).toBeNull();
     expect(viewer.textContent).toContain("Body of the guide.");
   });
 
@@ -101,7 +102,19 @@ describe("the file viewer as a tab of a pane's document panel", () => {
     await flush(() => kinds.length === 1);
     await draw("docs/picture.md");
     await flush(() => kinds.length === 2);
-    expect(kinds).toEqual(["docs/guide.md: panel", "docs/picture.md: popup"]);
+    expect(kinds).toEqual(["docs/guide.md: text", "docs/picture.md: file"]);
+  });
+
+  it("pauses a video when its tab goes behind another, and plays nothing on by itself when it is back", async () => {
+    const calls: string[] = [];
+    Object.assign(page.window.HTMLMediaElement.prototype, { pause() { calls.push("pause"); }, play() { calls.push("play"); return Promise.resolve(); } });
+    await draw("demo.mp4");
+    await flush(() => page.container.querySelector("video") !== null);
+    expect(calls).toEqual([]);
+    await draw("demo.mp4", 0, false);
+    expect(calls).toEqual(["pause"]);
+    await draw("demo.mp4", 0, true);
+    expect(calls).toEqual(["pause"]);
   });
 
   it("says a file that is no longer there is gone, with the path it was looked for at, and reads it again on Try again", async () => {
@@ -111,7 +124,7 @@ describe("the file viewer as a tab of a pane's document panel", () => {
     expect(gone()!.getAttribute("role")).toBe("alert");
     expect(gone()!.dataset["failure"]).toBe("missing");
     expect(gone()!.querySelector(".file-viewer-gone-path")!.textContent).toBe("/w/docs/guide.md");
-    expect(page.container.querySelector(".file-viewer-toolbar")).toBeNull();
+    expect([...page.container.querySelectorAll(".file-viewer-toolbar button")].map((button) => button.getAttribute("aria-label"))).toEqual(["More"]);
 
     refusedWith = null;
     await act(async () => { gone()!.querySelector("button")!.click(); });

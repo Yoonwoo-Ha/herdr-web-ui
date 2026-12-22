@@ -245,8 +245,8 @@ it("treats the failed-suggestions popup as coverage even without a listbox role"
   expect(await covered('<div class="menu composer-menu"><div class="composer-menu-group"><p class="chat-inline-error">Failed</p></div></div>')).toBe(true);
 });
 
-it("leaves a docked file panel and a plain inline listbox uncovered", async () => {
-  expect(await covered('<aside class="file-panel"><section class="file-viewer file-viewer-docked"></section></aside><div role="listbox"></div>')).toBe(false);
+it("leaves a file beside the pane and a plain inline listbox uncovered", async () => {
+  expect(await covered('<section class="file-viewer file-viewer-pane"></section><div role="listbox"></div>')).toBe(false);
 });
 
 it("ignores retained hidden covers without ignoring another presented dialog", () => {

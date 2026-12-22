@@ -6,7 +6,8 @@
  * gives the keys back.
  *
  * So the person puts the focus in the page, and nothing else does:
- * - by asking for its scripts (the press that started them), until the focus is in the app again;
+ * - by asking for its scripts (the press that started them), until the focus is in the app again. Scripts that started
+ *   by themselves (`asked` false: remembered from an earlier press) are no such press;
  * - by a press on the page. A press inside the frame would not be seen here, so while `shield` is set the
  *   viewer lets the frame take no pointer and takes the press itself (`enter`). That press only puts the
  *   focus in the page; the next one is the page's;
@@ -15,20 +16,24 @@
  * A frame that has the focus otherwise took it: `onGrab` must take its scripts away at once (the viewer draws the
  * page without them again), and the focus goes back to where it was.
  */
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 const TAB_REACH_MS = 150;
 
-export function usePageFocusGuard(frame: RefObject<HTMLIFrameElement | null>, active: boolean, onGrab: () => void): { shield: boolean; enter: () => void } {
+export function usePageFocusGuard(frame: RefObject<HTMLIFrameElement | null>, active: boolean, onGrab: () => void, asked = true): { shield: boolean; enter: () => void } {
   // the person asked for the scripts with a press: the page may take the focus until the app has it again
   const [inside, setInside] = useState(true);
   const state = useRef({ inside: true, tabAt: -Infinity, last: null as HTMLElement | null });
   const grabbed = useRef(onGrab);
   grabbed.current = onGrab;
+  const pressed = useRef(asked);
+  pressed.current = asked;
   const put = useCallback((value: boolean): void => { state.current.inside = value; setInside(value); }, []);
-  useEffect(() => {
+  // before the frame's page can run: a focus it took unseen would be nobody's to give back
+  useLayoutEffect(() => {
     if (!active) return;
-    put(true);
+    put(pressed.current);
+    if (document.activeElement instanceof HTMLElement && document.activeElement !== frame.current) state.current.last = document.activeElement;
     state.current.tabAt = -Infinity;
     const focused = (event: FocusEvent): void => {
       if (!(event.target instanceof HTMLElement) || event.target === frame.current) return;

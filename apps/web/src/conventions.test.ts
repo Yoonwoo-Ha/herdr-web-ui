@@ -626,7 +626,7 @@ describe("modals", () => {
   const NOT_A_DIALOG: Readonly<Record<string, string>> = {
     [`${web}/App.tsx`]: "the phone's drawer is the sidebar itself, docked on a wide window",
     [`${web}/lib/headerSessions.ts`]: "the drawer's keyboard: the header's own buttons are its first stops",
-    [`${web}/components/WebPanel.tsx`]: "one element docked and as a popup: moving it would load its page again",
+    [`${web}/components/WebPanel.tsx`]: "its Escape is the page's own where an agent drives it, and it steps aside for Settings with its page kept",
     [`${web}/components/SetupGuide.tsx`]: "steps aside while a dialog it opened is up, and stays mounted",
     [`${web}/components/RowMenu.tsx`]: "a menu on a wide window, a sheet on a phone",
     [`${web}/components/ModelPicker.tsx`]: "a popover on a wide window, a sheet on a phone",

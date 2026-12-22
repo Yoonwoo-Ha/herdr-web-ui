@@ -369,6 +369,7 @@ async function demoContext(browser: Browser, width: number, theme: string, langu
     : { viewport: { width: 1440, height: 900 }, permissions: ["clipboard-read", "clipboard-write"] });
   await context.addInitScript(([settings, ids]) => {
     localStorage.setItem("ovis:settings", settings);
+    localStorage.setItem("ovis:file-open", JSON.stringify("popup"));
     for (const id of ids) localStorage.setItem(`ovis:view:${id}`, "chat");
   }, [settingsOf(theme, language), Object.keys(CWD)] as const);
   return context;

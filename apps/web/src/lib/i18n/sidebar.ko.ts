@@ -102,4 +102,5 @@ export const SIDEBAR_KO: Record<string, string> = {
   "Back to pull requests": "풀 리퀘스트 목록으로 돌아가기",
   "Background agents": "백그라운드 에이전트",
   "Selected": "선택됨",
+  "Drag to resize · double-click to reset": "끌어서 크기 조절 · 두 번 클릭하면 초기화",
 };

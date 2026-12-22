@@ -102,4 +102,5 @@ export const SIDEBAR_JA: Record<string, string> = {
   "Back to pull requests": "プルリクエスト一覧に戻る",
   "Background agents": "バックグラウンドのエージェント",
   "Selected": "選択中",
+  "Drag to resize · double-click to reset": "ドラッグでサイズ変更 · ダブルクリックでリセット",
 };
