@@ -1,12 +1,13 @@
-import { basename } from "node:path";
+import { readdirSync } from "node:fs";
+import { basename, dirname } from "node:path";
 import { matchesCodexStatusMarker } from "../../../../packages/protocol/codex-statusline.ts";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { codexHistorySegments, rolloutThread } from "./codex.ts";
 import { daemonListener, type SharedDisplayWriters } from "./codex-display-locks.ts";
-import type { CodexStatus } from "./codex-display-status.ts";
+import { cutThreadId, type CodexStatus } from "./codex-display-status.ts";
 import { heldThreadIds, windowsThreadHolder } from "./codex-held-threads.ts";
 import { openCodexStore } from "./codex-home.ts";
-import { interactiveCodexRollout, rolloutHeader, storeRolloutPath } from "./codex-rollout-paths.ts";
+import { interactiveCodexRollout, ROLLOUT_NAME, rolloutHeader, storeRolloutPath } from "./codex-rollout-paths.ts";
 import { asCodexTitle, titledThread } from "./codex-titles.ts";
 import { record, string, UUID } from "./codex-transcript-parser.ts";
 
@@ -18,9 +19,10 @@ const LABEL_BATCH_SIZE = 32;
 
 function statusId(item: string, ids: string[], now: number): string | null {
   if (UUID.test(item)) return item;
+  const cut = cutThreadId(item);
   let match: string | null = null;
   for (const id of ids) {
-    if (!matchesCodexStatusMarker(item, id, now)) continue;
+    if (cut ? !id.startsWith(cut) : !matchesCodexStatusMarker(item, id, now)) continue;
     if (match !== null) return null;
     match = id;
   }
@@ -28,15 +30,15 @@ function statusId(item: string, ids: string[], now: number): string | null {
 }
 
 /** A status item can be an ordinary folder or title even if it looks exactly like an ID. */
-function labelsMatch(db: ReturnType<typeof openCodexStore>["db"], columns: Set<string>, ids: string[], request: StatusRead, requireName: boolean) {
+function labelsMatch(db: ReturnType<typeof openCodexStore>["db"], columns: Set<string>, ids: string[], main: string, request: StatusRead, requireName: boolean) {
   const { pane, status } = request;
   const title = pane.terminal_title?.trimEnd();
   if (requireName) {
-    if (status.focus !== "single" || !UUID.test(status.main) || !pane.foreground_cwd
+    if (status.focus !== "single" || !UUID.test(status.main) && !cutThreadId(status.main) || !pane.foreground_cwd
       || pane.foreground_cwd !== pane.cwd || !title) return false;
     for (const item of title.split(" | ")) {
       const id = titledThread(item);
-      if (id && !status.main.startsWith(id)) return false;
+      if (id && !main.startsWith(id)) return false;
     }
   }
   const workingTitle = pane.agent_status === "working" ? title?.replace(/^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] /, "") : undefined;
@@ -45,7 +47,7 @@ function labelsMatch(db: ReturnType<typeof openCodexStore>["db"], columns: Set<s
   const conflicts = (value: unknown) => typeof value === "string"
     && (inTitle(value) || inTitle(asCodexTitle(value)) || inTitle(asCodexTitle(value, true)));
   let matched = false;
-  const items = status.focus === "single" ? [status.main] : [status.main, status.side];
+  const items = (status.focus === "single" ? [status.main] : [status.main, status.side]).map(item => cutThreadId(item) ?? item);
   const mentions = (value: unknown) => typeof value === "string" && items.some(item => value.toLowerCase().includes(item));
   if (mentions(pane.cwd) || mentions(pane.foreground_cwd)) return false;
   const labels = ["cwd", "name", "title"].filter(column => columns.has(column));
@@ -57,13 +59,22 @@ function labelsMatch(db: ReturnType<typeof openCodexStore>["db"], columns: Set<s
       const label = record(row);
       if (labels.some(key => mentions(label[key]))) return false;
       if (!requireName || label.cwd !== pane.foreground_cwd) continue;
-      if (label.id === status.main) {
+      if (label.id === main) {
         if (matched || !inTitle(label.name)) return false;
         matched = true;
       } else if (conflicts(label.name) || conflicts(label.title)) return false;
     }
   }
   return !requireName || matched;
+}
+
+/** Whether a thread the store knows, or a transcript made the same day, shares this start with the thread. */
+function startShared(db: ReturnType<typeof openCodexStore>["db"], start: string, id: string, path: string): boolean {
+  return db.query("SELECT 1 FROM threads WHERE substr(lower(id), 1, ?) = ? AND lower(id) != ? LIMIT 1").get(start.length, start, id) !== null
+    || readdirSync(dirname(path)).some(name => {
+      const other = ROLLOUT_NAME.exec(name)?.[1]?.toLowerCase();
+      return other !== undefined && other !== id && other.startsWith(start);
+    });
 }
 
 /** A side chat is a fork with its own thread ID. Its parent alone cannot identify the selected side. */
@@ -92,15 +103,26 @@ export async function loadedCodexView(home: string, request: string | StatusRead
     const writers = typeof request === "string" ? null : request.writers;
     const writer = status?.focus === "side" ? lock : root;
     if (writers && writer.pid === displayPid) return null;
-    const listener = writers && !writers.births.has(writer.pid) ? await daemonListener(home, writer.pid) : undefined;
+    const starts = new Map<string, string>();
+    for (const [id, item] of status ? [[main, status.main], [side, split ? status.side : ""]] as const : []) {
+      const start = cutThreadId(item);
+      if (id && start) starts.set(id, start);
+    }
+    const unlisted = !!writers && !writers.births.has(writer.pid);
+    // any holder of its lock will do for a whole ID: the start of one needs this process, or this home's daemon
+    const daemons = new Set([...starts.keys()].map(id => held.get(id)!.pid).filter(pid => pid !== displayPid));
+    if (unlisted) daemons.add(writer.pid);
+    if (daemons.size > 1) return null;
+    const [daemon] = daemons;
+    const listener = daemon === undefined ? undefined : await daemonListener(home, daemon);
     if (listener === null) return null;
-    const requireName = writers?.requireName || listener !== undefined;
+    const requireName = writers?.requireName || unlisted;
     let view: LoadedView;
     const { db, settled } = openCodexStore(home);
     try {
       if (requireName) db.exec("BEGIN");
       const columns = new Set(db.query<{ name: string }, []>("SELECT name FROM pragma_table_info('threads')").all().map(row => row.name));
-      if (typeof request !== "string" && (request.hint && request.hint !== main || !labelsMatch(db, columns, ids, request, requireName))) return null;
+      if (typeof request !== "string" && (request.hint && request.hint !== main || !labelsMatch(db, columns, ids, main, request, requireName))) return null;
       const lookup = db.query<ThreadRow, [string]>(
         `SELECT rollout_path, ${columns.has("thread_source") ? "thread_source" : "NULL AS thread_source"} FROM threads
          WHERE id = ? AND archived = 0 AND agent_role IS NULL AND source IN ('cli','vscode') LIMIT 2`,
@@ -111,6 +133,8 @@ export async function loadedCodexView(home: string, request: string | StatusRead
         const row = rows[0]!;
         const path = storeRolloutPath(row.rollout_path, home);
         if (!path || rolloutThread(path) !== id) return null;
+        const start = starts.get(id);
+        if (start && startShared(db, start, id, path)) return null;
         const meta = rolloutHeader(path);
         if (!meta || meta.id !== id || (row.thread_source != null && row.thread_source !== (meta.thread_source ?? "user"))) return null;
         return { path, meta };
@@ -141,7 +165,7 @@ export async function loadedCodexView(home: string, request: string | StatusRead
       const statusKey = [request.status.focus, main, root.pid, root.windowsStart, root.loadedAt, side, lock.pid, lock.windowsStart, lock.loadedAt, listener].join(":");
       view = { path, parent, writer: writer.pid, loadedAt: writer.loadedAt, statusKey };
     } finally { db.close(); }
-    if (listener && await daemonListener(home, writer.pid) !== listener) return null;
+    if (daemon !== undefined && await daemonListener(home, daemon) !== listener) return null;
     return view;
   } catch { return null; }
 }

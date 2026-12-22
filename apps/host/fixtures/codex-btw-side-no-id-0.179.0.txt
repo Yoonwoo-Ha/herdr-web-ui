@@ -1,0 +1,24 @@
+                                                                               │ What is n… ×                     +  ›
+  >_ OpenAI Codex (v0.179.0)                                                   │
+     ~/.cache/btw7432/work                                                     │› What is nine times nine?
+                                                                               │
+                                                                               │
+› What is six times seven?                                                     │• ok
+                                                                               │
+                                                                               │  Worked for <1s • 13:32
+• ok                                                                           │
+                                                                               │
+  Worked for <1s • 13:32                                                       │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │› Ask a follow-up question
+›                                                                              │
+                                                                               │  stub default · ~/.cache/btw7432/work ·
+  stub default · ~/.cache/btw7432/work                                         │  Agent
+                                                                               │  ← for agents · ? for shortcuts    ⚠ 1

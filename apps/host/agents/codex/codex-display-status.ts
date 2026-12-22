@@ -23,13 +23,22 @@ const GOAL_STATE = [
   /∞ Persistent(?: \((?:\d+h )?(?:\d+m )?\d+s\))?|∞ Sleeping/.source,
 ].join("|");
 const GOAL_WARNING = /⚠ (?:1 warning|(?:[2-9]|[1-9]\d+) warnings) · f2 to view/.source;
-const SHORTCUTS = new RegExp(
+export const SHORTCUTS = new RegExp(
   /^← for agents(?: · (?:\? for shortcuts|esc to interrupt))?(?: · \^\/ for side)?/.source +
   `(?:\\s+⚠ .*|\\s{2,}(?:${GOAL_STATE})(?: · ${GOAL_WARNING})?)?$`,
 );
 const TOKEN = /^ov#[0-9a-f]{20}$/;
 const POSSIBLE = /ov#|[0-9a-f]{8}-[0-9a-f]{4}-/i;
 const WARNING = /^ {3,}⚠ (?:1 warning|(?:[2-9]|[1-9]\d+) warnings) · f2 to view$/;
+
+/** Codex ends a status line that needs more rows than it has with "…", at times inside the thread ID. The first two
+ * groups of an ID are only the time it was made, so a usable start reaches through the third, which adds random bits. */
+const CUT_ID_LENGTH = 18;
+export function cutThreadId(item: string): string | null {
+  const start = /^(.*?) ?…$/.exec(item)?.[1]?.toLowerCase();
+  return start !== undefined && start.length >= CUT_ID_LENGTH && UUID.test(start + "00000000-0000-0000-0000-000000000000".slice(start.length))
+    ? start : null;
+}
 
 /** Codex reserves the last column. A new row must continue an ID or carry
  * status items, and its first word must not have fit on the preceding row. */
@@ -73,6 +82,7 @@ function statusItem(screen: string, shortcuts: boolean, split: boolean, cols?: n
   if (possible.length !== 1) return null;
   const item = possible[0]!;
   if (draft && (!MODEL_ROW.test(items[0] + " ·") || items[1] !== item || !UUID.test(item))) return null;
+  if (item === items.at(-1) && cutThreadId(item)) return item;
   return UUID.test(item) ? item.toLowerCase() : TOKEN.test(item) ? item : null;
 }
 

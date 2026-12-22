@@ -1,0 +1,41 @@
+                                                                               │ Side chat ×                         +
+  >_ OpenAI Codex (v0.171.0)                                                   │
+     ~/.cache/btw7432/work                                                     │
+                                                                               │
+                                                                               │
+› What is six times seven?                                                     │
+                                                                               │
+                                                                               │
+• ok                                                                           │
+                                                                               │
+  Worked for <1s • 13:29                                                       │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │› Ask a follow-up question
+›                                                                              │
+                                                                               │  stub default · ~/.cache/btw7432/work ·
+  stub default · ~/.cache/btw7432/work · What is six times seven? · 01a29c02-  │  What is six times seven? · 01a29c02-
+  ae53-7831-b776-4d181446ea95                                                  │  dfbe-74a0-85db-849c77942193 · Agent
+                                                                               │  ← for agents · ? for shortcuts
