@@ -34,12 +34,16 @@ case "$p" in
   *) exit 1 ;;
 esac
 if [ -f "$FAKE_GH/refuse-$f" ]; then echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi
+if [ -f "$FAKE_GH/down-$f" ]; then echo "gh: Service Unavailable (HTTP 503)" >&2; exit 1; fi
 if [ -f "$FAKE_GH/fail-$f" ]; then rm "$FAKE_GH/fail-$f"; cat "$FAKE_GH/$f.json"; echo "gh: Server Error (HTTP 502)" >&2; exit 1; fi
 # no newest-runs page written: GitHub's lists hold every live run
 if [ "$f" = recent ] && [ ! -f "$FAKE_GH/recent.json" ]; then echo '{"workflow_runs":[]}'; exit 0; fi
 cat "$FAKE_GH/$f.json"
 `);
 chmodSync(join(bin, "gh"), 0o755);
+// the pauses between tries are noted, not waited for
+writeFileSync(join(bin, "sleep"), '#!/bin/sh\necho "$1" >> "$FAKE_GH/slept"\n');
+chmodSync(join(bin, "sleep"), 0o755);
 
 type Job = { status: string; labels: string[]; name?: string; created_at?: string; started_at?: string };
 const ovis = ["self-hosted", "self-hosted-ovis"];
@@ -1308,6 +1312,163 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
     });
   });
 
+  describe("GitHub's machines first (HOSTED_LIMIT)", () => {
+    const common = ["self-hosted", "ovis-linux"];
+    const ubuntu = "ubuntu-24.04";
+    const pull = {
+      EVENT_NAME: "pull_request", HEAD_REPO: repo, GITHUB_RUN_ID: "500", HOSTED_LIMIT: "45", LINUX_COMMON_LABELS: JSON.stringify(common),
+      INTEGRATION_LABELS: '["self-hosted","self-hosted-ovis-p620"]', FAST_LABELS: '["self-hosted","self-hosted-ovis-p620"]',
+      RUST_SELF_HOSTED: "true", RUST_SEEN: String(Math.floor(Date.now() / 1000)),
+    };
+    const queue = { ...pull, EVENT_NAME: "merge_group", HEAD_REPO: "", QUEUE_SELF_HOSTED: "true" };
+    const github = { linux: ubuntu, fast: ubuntu, rust: ubuntu, integration: ubuntu, hc: ubuntu, hook: ubuntu, windows: "windows-latest" };
+    const ours = { ...github, linux: common, fast: common, rust: ["self-hosted", "self-hosted-ovis-rust"], integration: common, hc: common };
+    const detecting = (labels = [ubuntu]): Job[] => [{ ...running(1, labels, 10)[0]!, name: "Detect changes" }];
+
+    it("keeps every job of a run on GitHub's machines while they fit under the limit, and else takes ours", () => {
+      for (const event of [pull, queue]) {
+        expect(allOutputs({ ...event, FAKE_GH: actions({}) }, "21 with this run's, limit 45")).toEqual(github);
+        expect(allOutputs({ ...event, FAKE_GH: actions({ in_progress: { 1: running(20, [ubuntu]) }, queued: { 2: waiting(4, 30, [ubuntu]) } }) })).toEqual(github);
+        expect(allOutputs({ ...event, FAKE_GH: actions({ in_progress: { 1: running(20, [ubuntu]) }, queued: { 2: waiting(5, 30, [ubuntu]) } }) }, "over the limit 45")).toEqual(ours);
+      }
+    }, 30_000);
+
+    it("counts GitHub's Windows and macOS machines, and nothing that holds none of them", () => {
+      const held = [...running(20, [ubuntu]), ...running(2, ["windows-latest"]), ...waiting(3, 30, ["macos-15"])];
+      const free: Job[] = [
+        ...running(12, common), ...waiting(3, 30, common), ...running(4, [ubuntu], 7 * 3600), ...waiting(4, 90_000, [ubuntu]),
+        ...running(4, [ubuntu]).map((job) => ({ ...job, status: "completed" })), ...running(4, []),
+      ];
+      expect(allOutputs({ ...pull, FAKE_GH: actions({ in_progress: { 1: [...held, ...free] } }) })).toEqual(ours);
+      expect(allOutputs({ ...pull, FAKE_GH: actions({ in_progress: { 1: [...held.slice(1), ...free] } }) })).toEqual(github);
+    });
+
+    it("counts a hosted job until GitHub's own six hours, and one of our runners' for an hour as before", () => {
+      const full = (minutes: number, updatedAgo = 30) => actions({ in_progress: { 1: [...running(24, [ubuntu]), ...running(1, ["macos-15"], minutes * 60)] } }, updatedAgo);
+      expect(allOutputs({ ...pull, FAKE_GH: full(75) }, "46 hosted jobs with this run's")).toEqual(ours);
+      expect(allOutputs({ ...pull, FAKE_GH: full(355) }, "46 hosted jobs with this run's")).toEqual(ours);
+      expect(allOutputs({ ...pull, FAKE_GH: full(7 * 60) }, "45 with this run's")).toEqual(github);
+      // a run is updated when its jobs are made, not when they start: a day in the queue and then six hours
+      expect(allOutputs({ ...pull, FAKE_GH: full(75, 29 * 3600) }, "46 hosted jobs with this run's")).toEqual(ours);
+      expect(allOutputs({ ...pull, FAKE_GH: full(75, 31 * 3600) }, "21 with this run's")).toEqual(github);
+      const own = { ...pull, LINUX_COMMON_LABELS: "", INTEGRATION_LABELS: "", FAST_LABELS: "" };
+      const pool = (minutes: number) => actions({ in_progress: { 1: running(60, [ubuntu]), 2: running(1, ovis, minutes * 60) }, queued: { 3: waiting(1, 90) } });
+      expect(allOutputs({ ...own, FAKE_GH: pool(59) }, "1 running").linux).toEqual(ovis);
+      expect(allOutputs({ ...own, FAKE_GH: pool(75) }, "no self-hosted job is running").linux).toBe(ubuntu);
+    });
+
+    it("counts the jobs an earlier run is about to queue, so runs that start together do not all fit", () => {
+      expect(allOutputs({ ...pull, FAKE_GH: actions({ in_progress: { 498: detecting(), 500: detecting() } }) }, "1 earlier runs")).toEqual(github);
+      expect(allOutputs({ ...pull, FAKE_GH: actions({ in_progress: { 498: detecting(common), 499: detecting(common), 500: detecting() } }) }, "2 earlier runs")).toEqual(ours);
+      // a later run counts this one, not the other way round
+      expect(allOutputs({ ...pull, FAKE_GH: actions({ in_progress: { 500: detecting(), 501: detecting(), 502: detecting(), 503: detecting() } }) })).toEqual(github);
+      const done = [...detecting().map((job) => ({ ...job, status: "completed" })), ...running(1, common)];
+      expect(allOutputs({ ...pull, FAKE_GH: actions({ in_progress: { 497: done, 498: done, 499: done } }) })).toEqual(github);
+    });
+
+    it("stays on GitHub's machines over the limit once eight jobs wait for ours too", () => {
+      const full = (count: number) => actions({ in_progress: { 1: running(50, [ubuntu]) }, queued: { 2: waiting(count, 20, common) } });
+      expect(allOutputs({ ...pull, FAKE_GH: full(8) }, "8 jobs wait for our runners too")).toEqual(github);
+      expect(allOutputs({ ...pull, FAKE_GH: full(7) })).toEqual(ours);
+    });
+
+    it("reserves a whole run for one whose jobs are not made yet, so three runs in their first seconds do not all fit", () => {
+      const together = () => actions({ in_progress: { 498: [], 499: [] }, queued: { 500: [] } });
+      expect(allOutputs({ ...pull, GITHUB_RUN_ID: "498", FAKE_GH: together() }, "21 with this run's, limit 45")).toEqual(github);
+      expect(allOutputs({ ...pull, GITHUB_RUN_ID: "499", FAKE_GH: together() }, "42 with this run's, limit 45")).toEqual(github);
+      expect(allOutputs({ ...pull, GITHUB_RUN_ID: "500", FAKE_GH: together() }, "63 hosted jobs with this run's", "over the limit 45")).toEqual(ours);
+    });
+
+    it("reserves a whole run for one whose Detect changes just ended, or whose answer is cut, older or not", () => {
+      const ended = detecting().map((job) => ({ ...job, status: "completed" }));
+      expect(allOutputs({ ...pull, FAKE_GH: actions({ in_progress: { 499: ended } }) }, "42 with this run's")).toEqual(github);
+      expect(allOutputs({ ...pull, FAKE_GH: actions({ in_progress: { 499: ended, 501: ended } }) }, "63 hosted jobs with this run's")).toEqual(ours);
+      const cut = (listed: Job[], total_count: number) => {
+        const state = actions({ in_progress: { 1: running(4, [ubuntu]), 501: [] } });
+        writeFileSync(join(state, "jobs-501.json"), JSON.stringify({ total_count, jobs: listed }));
+        return state;
+      };
+      expect(allOutputs({ ...pull, FAKE_GH: cut(running(3, [ubuntu]), 3) }, "28 with this run's")).toEqual(github);
+      expect(allOutputs({ ...pull, FAKE_GH: cut(running(3, [ubuntu]), 21) }, "46 hosted jobs with this run's")).toEqual(ours);
+      expect(allOutputs({ ...pull, FAKE_GH: cut([], 21) }, "46 hosted jobs with this run's")).toEqual(ours);
+    });
+
+    it("is off without a limit", () => {
+      for (const HOSTED_LIMIT of ["", "0", "forty", "-1"]) expect(allOutputs({ ...pull, HOSTED_LIMIT, FAKE_GH: actions({}) })).toEqual(ours);
+      // and reads no more jobs than the old rules need
+      const state = actions({ queued: { 1: waiting(1, 300), 2: waiting(1, 30) } });
+      expect(allOutputs({ ...pull, HOSTED_LIMIT: "0", LINUX_COMMON_LABELS: "", RUST_SELF_HOSTED: "", INTEGRATION_LABELS: "", FAST_LABELS: "", FAKE_GH: state })).toEqual(github);
+      expect(readFileSync(join(state, "calls"), "utf8")).not.toContain("/runs/2/jobs");
+    });
+
+    describe("when the jobs cannot be counted", () => {
+      const now = Math.floor(Date.now() / 1000);
+      const bare = { LINUX_COMMON_LABELS: "", RUNNER_ENVIRONMENT: "github-hosted", RUST_SEEN: "" };
+      const pool = { ...github, linux: ovis, fast: ovis, integration: ovis, hc: ovis };
+      const unread = (how: "refuse" | "down", what = "jobs-1") => {
+        const state = actions({ in_progress: { 1: running(2, [ubuntu]) } });
+        writeFileSync(join(state, `${how}-${what}`), "");
+        return state;
+      };
+
+      it("takes our runners, with or without CI_LINUX_COMMON_LABELS, and never reads it as room on GitHub's machines", () => {
+        for (const event of [pull, queue]) {
+          for (const FAKE_GH of [unread("refuse"), unread("down"), unread("down", "in_progress"), unread("down", "recent")]) {
+            expect(allOutputs({ ...event, FAKE_GH }, "::warning::")).toEqual({ ...ours, rust: ubuntu });
+            // this step runs on one of them, or their heartbeat is fresh
+            expect(allOutputs({ ...event, ...bare, RUNNER_ENVIRONMENT: "self-hosted", FAKE_GH }, "::warning::", "unknown")).toEqual(pool);
+            expect(allOutputs({ ...event, ...bare, RUST_SEEN: String(now - 60), FAKE_GH }, "::warning::", "unknown")).toEqual(pool);
+          }
+        }
+      }, 30_000);
+
+      it("takes GitHub's only when none of ours is known to be up: a job without a runner would wait for a day", () => {
+        for (const seen of ["", "soon", String(now - 400), String(now + 400)]) {
+          expect(allOutputs({ ...pull, ...bare, RUST_SEEN: seen, FAKE_GH: unread("refuse") }, "none of ours is known to be up")).toEqual(github);
+        }
+        // a step on a runner with other labels says nothing of the pool's
+        const light = { ...bare, RUNNER_ENVIRONMENT: "self-hosted", FAKE_GH: unread("refuse") };
+        expect(allOutputs({ ...pull, ...light, LIGHT_LABELS: '["self-hosted","ovis-vm-ci"]' })).toEqual(github);
+        expect(allOutputs({ ...pull, ...light, LIGHT_LABELS: JSON.stringify(ovis) })).toEqual(pool);
+        // a fork's never comes here, and without a limit the old rule stays
+        expect(allOutputs({ ...pull, ...light, HEAD_REPO: "someone/fork" })).toEqual(github);
+        expect(allOutputs({ ...pull, ...light, HOSTED_LIMIT: "" })).toEqual(github);
+      }, 30_000);
+
+      it("asks three times with a pause between, then stops", () => {
+        const down = unread("down");
+        allOutputs({ ...pull, FAKE_GH: down });
+        expect(readFileSync(join(down, "calls"), "utf8").match(/runs\/1\/jobs/g)).toHaveLength(3);
+        expect(readFileSync(join(down, "slept"), "utf8")).toBe("2\n4\n");
+        const once = unread("down", "none");
+        writeFileSync(join(once, "fail-jobs-1"), "");
+        expect(allOutputs({ ...pull, FAKE_GH: once }, "23 with this run's")).toEqual(github);
+        expect(readFileSync(join(once, "slept"), "utf8")).toBe("2\n");
+      });
+    });
+
+    it("never sends a fork's pull request to our runners, and leaves main's pushes and a queue that is not opted in alone", () => {
+      const over = actions({ in_progress: { 1: running(60, [ubuntu]) } });
+      for (const FAKE_GH of [over, actions({})]) {
+        expect(allOutputs({ ...pull, HEAD_REPO: "someone/fork", FAKE_GH })).toEqual(github);
+        expect(allOutputs({ ...queue, QUEUE_SELF_HOSTED: "", FAKE_GH })).toEqual(github);
+        expect(allOutputs({ ...pull, EVENT_NAME: "push", REF: "refs/heads/main", MAIN_LABELS: JSON.stringify(common), FAKE_GH }).linux).toEqual(common);
+        expect(allOutputs({ ...pull, CONFIGURED_LABELS: '"ubuntu-24.04"', FAKE_GH })).toEqual(github);
+      }
+    });
+
+    it("gets the limit from ci.yml: 45, or CI_HOSTED_LIMIT, in ci.yml's own runs only", () => {
+      const ci = Bun.YAML.parse(readFileSync(fileURLToPath(new URL("../.github/workflows/ci.yml", import.meta.url)), "utf8")) as { jobs: Record<string, { steps: { id?: string; env?: Record<string, string> }[] }> };
+      const expression = ci.jobs["changes"]!.steps.find(({ id }) => id === "route")!.env!["HOSTED_LIMIT"]!;
+      expect(ci.jobs["changes"]!.steps.find(({ id }) => id === "route")!.env!["LIGHT_LABELS"]).toBe("${{ vars.CI_LIGHT_LABELS }}");
+      const limit = (workflow: string, vars: Record<string, string>) => evaluateValue(expression, { github: { workflow }, vars });
+      expect(limit("CI", {})).toBe("45");
+      expect(limit("CI", { CI_HOSTED_LIMIT: "0" })).toBe("0");
+      expect(limit("CI", { CI_HOSTED_LIMIT: "55" })).toBe("55");
+      expect(limit("Relay deploy", { CI_HOSTED_LIMIT: "55" })).toBe("");
+    });
+  });
+
   describe("Browser regression (other scripts)'s parts", () => {
     type CiJob = { "runs-on"?: string; outputs?: Record<string, string>; strategy?: { matrix?: { shard?: string } } };
     const ci = Bun.YAML.parse(readFileSync(fileURLToPath(new URL("../.github/workflows/ci.yml", import.meta.url)), "utf8")) as { jobs: Record<string, CiJob> };
@@ -1324,6 +1485,7 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
       expect(`\${{ fromJSON(${branches.map(({ label, parts }) => `contains(needs.changes.outputs.linux, '${label}') && '${parts}' || `).join("")}'${otherwise}') }}`).toBe(shard);
     });
 
+    const nine = [1, 2, 3, 4, 5, 6, 7, 8, 9];
     const common = ["self-hosted", "ovis-linux"];
     const sameRepo = { EVENT_NAME: "pull_request", HEAD_REPO: repo, LINUX_COMMON_LABELS: JSON.stringify(common) };
     const ubuntu = "ubuntu-24.04";
@@ -1365,7 +1527,7 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
 
     it("preserves explicit routes, hosted-only calls, forks and preferred VMs during congestion", () => {
       const busy = { ...sameRepo, FAKE_GH: actions({ queued: { 1: waiting(20, 180, common) } }) };
-      const hosted = { fast: ubuntu, integration: ubuntu, main: ubuntu, browser: Array(4).fill(ubuntu) };
+      const hosted = { fast: ubuntu, integration: ubuntu, main: ubuntu, browser: Array(9).fill(ubuntu) };
       expect(split({ ...busy, HEAD_REPO: "someone/fork" })).toEqual(hosted);
       expect(split({ ...busy, HOSTED_ONLY: "true" })).toEqual(hosted);
       expect(split({ ...busy, EVENT_NAME: "merge_group", QUEUE_SELF_HOSTED: "false" })).toEqual(hosted);
@@ -1377,27 +1539,27 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
         .toEqual({ fast: common, integration: common, main: vm, browser: Array(6).fill(vm) });
     });
 
-    it("are the four hosted shards for a fork pull request, whatever the variables say", () => {
+    it("are the nine hosted parts for a fork pull request, whatever the variables say", () => {
       const vm = '["self-hosted","ovis-vm"]';
       for (const env of [
         { EVENT_NAME: "pull_request", HEAD_REPO: "someone/fork" },
         { EVENT_NAME: "pull_request", HEAD_REPO: "someone/fork", CONFIGURED_LABELS: labels, REQUESTED_LABELS: labels, LINUX_LABELS: vm, FAST_LABELS: vm },
         { EVENT_NAME: "pull_request_target", HEAD_REPO: "someone/fork", CONFIGURED_LABELS: labels },
       ]) {
-        expect(parts(env)).toEqual([1, 2, 3, 4]);
+        expect(parts(env)).toEqual(nine);
       }
     });
 
-    it("are three on the self-hosted PC, four hosted, six on the VM runners and nine on the Linux runners' common pool", () => {
+    it("are three on the self-hosted PC, six on the VM runners, and nine on GitHub's machines and the Linux runners' common pool", () => {
       expect(parts({ EVENT_NAME: "pull_request", HEAD_REPO: repo, FAKE_GH: actions({}) })).toEqual([1, 2, 3]);
       expect(parts({ EVENT_NAME: "push", REF: "refs/heads/main", MAIN_LABELS: '["self-hosted","self-hosted-ovis-main"]' })).toEqual([1, 2, 3]);
-      expect(parts({ EVENT_NAME: "pull_request", HEAD_REPO: repo, FAKE_GH: actions({ queued: { 1: waiting(1, 300) } }) })).toEqual([1, 2, 3, 4]);
+      expect(parts({ EVENT_NAME: "pull_request", HEAD_REPO: repo, FAKE_GH: actions({ queued: { 1: waiting(1, 300) } }) })).toEqual(nine);
       expect(parts({ EVENT_NAME: "push", REF: "refs/heads/topic", LINUX_LABELS: '["self-hosted","ovis-vm"]' })).toEqual([1, 2, 3, 4, 5, 6]);
       const vmSeen = String(Math.floor(Date.now() / 1000));
       const busy = actions({ in_progress: { 1: running(6) } });
       expect(parts({ EVENT_NAME: "pull_request", HEAD_REPO: repo, VM_LABELS: '["self-hosted","ovis-vm"]', VM_SEEN: vmSeen, FAKE_GH: busy })).toEqual([1, 2, 3, 4, 5, 6]);
-      expect(parts({ EVENT_NAME: "push", REF: "refs/heads/main", MAIN_LABELS: '["self-hosted","self-hosted-ovis-main"]', HOSTED_ONLY: "true" })).toEqual([1, 2, 3, 4]);
-      expect(parts({ EVENT_NAME: "pull_request", HEAD_REPO: repo, VM_FIRST: "true", VM_LABELS: '["self-hosted","ovis-vm"]', LINUX_COMMON_LABELS: '["self-hosted","ovis-linux"]', FAKE_GH: actions({ queued: { 1: waiting(1, 300) } }) })).toEqual(Array.from({ length: 9 }, (_, index) => index + 1));
+      expect(parts({ EVENT_NAME: "push", REF: "refs/heads/main", MAIN_LABELS: '["self-hosted","self-hosted-ovis-main"]', HOSTED_ONLY: "true" })).toEqual(nine);
+      expect(parts({ EVENT_NAME: "pull_request", HEAD_REPO: repo, VM_FIRST: "true", VM_LABELS: '["self-hosted","ovis-vm"]', LINUX_COMMON_LABELS: '["self-hosted","ovis-linux"]', FAKE_GH: actions({ queued: { 1: waiting(1, 300) } }) })).toEqual(nine);
     });
   });
 });

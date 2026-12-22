@@ -124,6 +124,12 @@ jobs:
           # cannot place and herdr-core live contract (scripts/ci-runner-route.sh); unset keeps them hosted; ci.yml's own runs only
           OVERFLOW_LABELS: ${{ github.workflow == 'CI' && vars.CI_OVERFLOW_SELF_HOSTED_LABELS || '' }}
           LINUX_COMMON_LABELS: ${{ github.workflow == 'CI' && vars.CI_LINUX_COMMON_LABELS || '' }}
+          # GitHub's machines first, up to this many hosted jobs at once, then our runners (scripts/ci-runner-route.sh);
+          # the repository variable CI_HOSTED_LIMIT changes it, 0 turns the rule off; ci.yml's own runs only
+          HOSTED_LIMIT: ${{ github.workflow == 'CI' && (vars.CI_HOSTED_LIMIT || '45') || '' }}
+          # the labels this job itself asked for, unset for the pool's own: with a self-hosted RUNNER_ENVIRONMENT, one of the
+          # pool's runners is up, which the script must know when it cannot count the jobs
+          LIGHT_LABELS: ${{ vars.CI_LIGHT_LABELS }}
           # the CI-only VMs' labels for Hook kill tests while one is free (scripts/ci-runner-route.sh); unset keeps it
           # GitHub-hosted; ci.yml's own runs only
           HOOK_LABELS: ${{ github.workflow == 'CI' && vars.CI_HOOK_VM_LABELS || '' }}
@@ -812,7 +818,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(contains(needs.changes.outputs.linux, 'ovis-vm') && '[1,2,3,4,5,6]' || contains(needs.changes.outputs.linux, 'ovis-linux') && '[1,2,3,4,5,6,7,8,9]' || contains(needs.changes.outputs.linux, 'self-hosted') && '[1,2,3]' || '[1,2,3,4]') }}
+        shard: ${{ fromJSON(contains(needs.changes.outputs.linux, 'ovis-vm') && '[1,2,3,4,5,6]' || contains(needs.changes.outputs.linux, 'ovis-linux') && '[1,2,3,4,5,6,7,8,9]' || contains(needs.changes.outputs.linux, 'self-hosted') && '[1,2,3]' || '[1,2,3,4,5,6,7,8,9]') }}
     # a wait for a slot counts against it
     timeout-minutes: 50
     env:
