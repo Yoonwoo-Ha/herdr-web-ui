@@ -30,6 +30,7 @@ import { basename, dirname, isAbsolute, join, normalize } from "node:path";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { darwinProcess } from "../../platform/darwin-process.ts";
 import { paneProcessInfo, type ProcessInfo } from "../../herdr/client.ts";
+import { argvOf } from "../../platform/linux-process.ts";
 import { processStartIdentity, processStartLowerBound, processStartUpperBound } from "../../platform/process-start.ts";
 
 /** Letta's ids: `conv-<uuid>`, `local-conv-<n>`, `agent-<uuid>`, `agent-local-<uuid>`, and `default`. */
@@ -161,16 +162,6 @@ export function isLettaProcess(argv: readonly string[]): boolean {
  */
 export interface LettaProcess { pid: number; cwd: string; startedAt: number; startedBy: number | null; identity: number; env: Env; argv: readonly string[]; verified?: boolean }
 
-/** A process's live command line, where the system tells it (Linux's /proc); null otherwise. */
-function liveArgv(pid: number): string[] | null {
-  if (process.platform !== "linux") return null;
-  try {
-    const words = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
-    if (words.at(-1) === "") words.pop();
-    return words;
-  } catch { return null; }
-}
-
 const moved = new Set<string>();
 
 /**
@@ -201,7 +192,7 @@ export async function paneLettaProcess(paneId: string, known?: ProcessInfo | nul
   if (typeof cwd !== "string" || !isAbsolute(cwd)) return null;
   // herdr named the process a moment ago: the pid now may be another one's. Its live command line must be
   // the reported one, and its start the same before and after its start and environment are read
-  const live = liveArgv(pid);
+  const live = argvOf(pid);
   if (live !== null && (live.length !== argv.length || live.some((word, at) => word !== argv[at]))) return null;
   const identity = processStartIdentity(pid);
   const startedAt = processStartLowerBound(pid);

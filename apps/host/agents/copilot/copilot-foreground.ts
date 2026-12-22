@@ -4,6 +4,7 @@ import { open } from "node:fs/promises";
 import { createConnection, type Socket } from "node:net";
 import { randomUUID } from "node:crypto";
 import { programName } from "../../../../packages/hc/agent-identity.ts";
+import { argvWords, childrenOf, statWords } from "../../platform/linux-process.ts";
 import { readProcessBirth } from "../../platform/process-owner.ts";
 
 type Diagnostic = "unsupported_platform" | "process_unproved" | "not_opted_in" | "endpoint_unproved"
@@ -80,11 +81,7 @@ function ours(pid: number): string {
   return birth.birth.value;
 }
 
-async function commandLine(pid: number): Promise<string[]> {
-  const argv = (await boundedFile(`/proc/${pid}/cmdline`, MAX_MESSAGE)).split("\0");
-  if (argv.at(-1) === "") argv.pop();
-  return argv;
-}
+const commandLine = async (pid: number): Promise<string[]> => argvWords(await boundedFile(`/proc/${pid}/cmdline`, MAX_MESSAGE));
 
 async function listening(pid: number): Promise<TcpEntry[]> {
   const inodes = socketInodes(pid);
@@ -100,12 +97,9 @@ function programArgs(argv: readonly string[]): readonly string[] | null {
   return argv.slice(1);
 }
 
-/** A Linux process's parent and process group, from the fields after its command name in /proc/<pid>/stat. */
+/** A Linux process's parent and process group; throws when its stat line cannot be read. */
 function family(pid: number): { parent: number; group: number } | null {
-  const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-  const end = stat.lastIndexOf(") ");
-  if (end < 0) return null;
-  const fields = stat.slice(end + 2).split(" ");
+  const fields = statWords(readFileSync(`/proc/${pid}/stat`, "utf8")) ?? [];
   const parent = Number(fields[1]);
   const group = Number(fields[2]);
   return Number.isSafeInteger(parent) && Number.isSafeInteger(group) ? { parent, group } : null;
@@ -123,15 +117,9 @@ async function launchedRuntime(pid: number, argv: readonly string[]): Promise<{ 
   if (!LAUNCHER_RUNTIMES.has(programName(argv[0] ?? "")) || !argv[1] || argv[1].startsWith("-")) return null;
   const own = argv.slice(2);
   if (own.length === 0) return null;
-  const children = readdirSync(`/proc/${pid}/task`).flatMap((task) => {
-    // a thread that ended meanwhile is skipped: npm's launcher starts its child from its main thread, which outlives it
-    try { return readFileSync(`/proc/${pid}/task/${task}/children`, "utf8").trim().split(/\s+/).filter(Boolean); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw error;
-    }
-  });
-  const child = Number(children[0]);
+  // a thread that ended meanwhile is skipped: npm's launcher starts its child from its main thread, which outlives it
+  const children = childrenOf(pid, "skip");
+  const child = children[0] ?? 0;
   if (children.length !== 1 || !Number.isSafeInteger(child) || child < 1) return null;
   // the birth first: the checks below then hold for this very process, not one that took its pid meanwhile
   const birth = ours(child);

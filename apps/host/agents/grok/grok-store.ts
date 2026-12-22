@@ -1,8 +1,9 @@
-import { closeSync, fstatSync, openSync, opendirSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, statSync } from "node:fs";
+import { closeSync, fstatSync, openSync, opendirSync, readFileSync, readlinkSync, readSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { darwinProcess } from "../../platform/darwin-process.ts";
 import { paneProcessInfo } from "../../herdr/client.ts";
+import { childrenOf, statOf } from "../../platform/linux-process.ts";
 import { processStartIdentity } from "../../platform/process-start.ts";
 
 const SESSION = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
@@ -232,29 +233,9 @@ function linuxGrokExecutable(pid: number): boolean {
   } catch { return false; }
 }
 
-/** Direct children of every thread of a Linux process (/proc/<pid>/task/<tid>/children). */
-function linuxThreadChildren(pid: number): number[] | null {
-  const tasks = readdirSync(`/proc/${pid}/task`);
-  if (tasks.length > MAX_LISTED_FILES) return null;
-  const children = new Set<number>();
-  for (const task of tasks) {
-    const list = readFileSync(`/proc/${pid}/task/${task}/children`, "utf8");
-    for (const word of list.split(/\s+/)) {
-      if (word === "") continue;
-      const child = Number(word);
-      if (Number.isSafeInteger(child) && child > 0) children.add(child);
-    }
-  }
-  return [...children];
-}
-
-/** Retry once when a thread exits while reading /proc/<pid>/task, as apps/host/platform/foreground-job.ts does. */
+/** Direct children of a Linux process, each once; null when they cannot be read. */
 function linuxChildren(pid: number): number[] | null {
-  try { return linuxThreadChildren(pid); }
-  catch {
-    try { return linuxThreadChildren(pid); }
-    catch { return null; }
-  }
+  try { return [...new Set(childrenOf(pid, "reread", MAX_LISTED_FILES))]; } catch { return null; }
 }
 
 /**
@@ -296,15 +277,10 @@ const PGRP_FIELD = 2;
 const START_FIELD = 19;
 
 function linuxStatNumber(pid: number, field: number): number | null {
-  try {
-    const text = readFileSync(`/proc/${pid}/stat`, "utf8");
-    const close = text.lastIndexOf(") ");
-    if (close < 0) return null;
-    const raw = text.slice(close + 2).split(" ")[field];
-    if (raw === undefined || !/^\d+$/.test(raw)) return null;
-    const value = Number(raw);
-    return Number.isSafeInteger(value) ? value : null;
-  } catch { return null; }
+  const raw = statOf(pid)?.[field];
+  if (raw === undefined || !/^\d+$/.test(raw)) return null;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) ? value : null;
 }
 
 /** Field 22 (starttime, clock ticks) of /proc/<pid>/stat, matching Grok's active_sessions.json `pid_start`. */

@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { linuxForegroundJob } from "./foreground-job.ts";
+import { jobProcessesBelow, linuxForegroundJob } from "./foreground-job.ts";
 
 function fixture(parent = 10) {
   const stat = (name: string, parentId: number, group: number, born: number) =>
@@ -40,4 +40,21 @@ it.each(["other tty", "other session", "background", "pid reused", "shell change
     }
     return read(path);
   })).toBeNull();
+});
+
+it("keeps the empty arguments of the foreground leader", () => {
+  const { files, read } = fixture();
+  files.set("/proc/12/cmdline", "codex\0\0--remote\0\0");
+  expect(linuxForegroundJob(10, read)?.argv).toEqual(["codex", "", "--remote", ""]);
+});
+
+it.skipIf(process.platform !== "linux")("keeps the empty arguments of a process below the leader", async () => {
+  const shell = Bun.spawn(["/bin/bash", "-c", `/bin/sh -c 'echo; read -r _' '' x '' <&0 & wait`], { stdin: "pipe", stdout: "pipe" });
+  try {
+    await shell.stdout.getReader().read();
+    expect((await jobProcessesBelow(shell.pid))?.map((entry) => entry.argv)).toEqual([["/bin/sh", "-c", "echo; read -r _", "", "x", ""]]);
+  } finally {
+    await shell.stdin.end();
+    await shell.exited;
+  }
 });

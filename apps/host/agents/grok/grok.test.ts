@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import * as fs from "node:fs";
-import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ConversationReadPending, HistoryChanged, transcriptToolOutput } from "../../panes/conversation.ts";
@@ -837,6 +837,42 @@ describe("exact store lookup", () => {
       } finally { await detached.stop(); }
     },
   );
+
+  test.skipIf(process.platform !== "linux")("reads a launcher's children once more when a thread ended meanwhile, counts a child once, and stops at too many threads", async () => {
+    const executable = join(realpathSync(root), "grok");
+    copyFileSync("/bin/sleep", executable);
+    // the launcher's name puts ") " into its stat line, before the process group
+    const launcher = spawn("/bin/bash", ["-c", `printf 'n) S 1 1 (x' > /proc/$$/comm; "$0" 60 & echo $!; read -r _; kill $!`, executable], { stdio: ["pipe", "pipe", "inherit"] });
+    const { readdirSync } = fs;
+    /** The owner while each list of the launcher's threads names the next of `extra` too. */
+    const owner = (extra: string[][] = []) => {
+      using _threads = spyOn(fs, "readdirSync").mockImplementation(((path: string, ...rest: []) =>
+        path === `/proc/${launcher.pid}/task` ? [...readdirSync(path), ...extra.shift() ?? []] : readdirSync(path, ...rest)) as never);
+      return grokOwnerPid({ foreground_processes: [{ pid: launcher.pid!, argv: ["node", "/home/user/.local/bin/grok"] }] }, "linux");
+    };
+    try {
+      const child = Number(String((await once(launcher.stdout!, "data"))[0]));
+      const deadline = Date.now() + 10_000;
+      while (readlinkSync(`/proc/${child}/exe`) !== executable) {
+        if (Date.now() > deadline) throw new Error("the launcher's child never became the grok executable");
+        await Bun.sleep(5);
+      }
+      const ended = ["999999999"];
+      expect(owner()).toBe(child);
+      const again = [ended], twice = [ended, ended];
+      expect(owner(again)).toBe(child);
+      expect(owner(twice)).toBeNull();
+      expect([again, twice]).toEqual([[], []]);
+      expect(owner([[String(launcher.pid)]])).toBe(child);
+      const many = Array<string>(4096).fill(String(launcher.pid));
+      // the next list would be short enough: too many is an answer, not a list to read again
+      expect(owner([many])).toBeNull();
+    } finally {
+      const exited = once(launcher, "exit");
+      launcher.stdin!.end();
+      await exited;
+    }
+  });
 });
 
 describe("macOS held-file evidence", () => {

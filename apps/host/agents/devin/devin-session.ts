@@ -1,6 +1,7 @@
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { statWords } from "../../platform/linux-process.ts";
 import { ConversationUnavailable } from "../common/conversation-shared.ts";
 
 export function isDevinProcess(argv: readonly string[]): boolean {
@@ -59,10 +60,7 @@ export function devinLockProof(pid: number, dbPath: string, proc: DevinProc = lo
     const processInfo = (id: number) => {
       const base = `/proc/${id}`;
       if (proc.stat(base).uid !== proc.uid) throw unavailable();
-      const raw = proc.read(`${base}/stat`);
-      const end = raw.lastIndexOf(") ");
-      if (end < 0) throw unavailable();
-      const fields = raw.slice(end + 2).trim().split(/\s+/);
+      const fields = statWords(proc.read(`${base}/stat`)) ?? [];
       if (!/^\d+$/.test(fields[1] ?? "") || !/^\d+$/.test(fields[19] ?? "")) throw unavailable();
       const argv = proc.read(`${base}/cmdline`).split("\0").filter(Boolean);
       const exe = proc.stat(`${base}/exe`);

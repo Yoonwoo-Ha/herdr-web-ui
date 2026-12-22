@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 
 import {
   defaultPiSessionDir, fetchPiBridge, ownSocket, piExtensionCommands, piForegroundBridge, piPaneAgentDirs, piTranscriptInStore, piTranscriptPath,
-  piUnwrittenHeaderId, unwrittenSession, windowsPanePiProcesses,
+  piUnwrittenHeaderId, processArgv, unwrittenSession, windowsPanePiProcesses,
 } from "./pi.ts";
 import { piAskActivity } from "./pi-ask-bridge.ts";
 import { resolvePiRuns } from "./pi-subagents.ts";
@@ -575,6 +575,18 @@ it.skipIf(process.platform !== "linux")("recovers Pi argv and process HOME from 
     child.kill();
     await child.exited;
   }
+});
+
+it.skipIf(process.platform !== "linux")("leaves empty arguments out of a live Pi's command line, and knows none of a process that is gone", async () => {
+  const child = Bun.spawn(["/bin/sh", "-c", "echo; read -r _", "", "--model", "", "x", ""], { argv0: "pi", stdin: "pipe", stdout: "pipe" });
+  try {
+    await child.stdout.getReader().read();
+    expect(processArgv(child.pid)).toEqual(["pi", "-c", "echo; read -r _", "--model", "x"]);
+  } finally {
+    await child.stdin.end();
+    await child.exited;
+  }
+  expect(processArgv(child.pid)).toBeNull();
 });
 
 it("keeps a custom Pi profile scoped to its current process and canonical store", async () => {

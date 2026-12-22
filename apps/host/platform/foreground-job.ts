@@ -9,6 +9,7 @@
 import { readFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { darwinArgv, darwinProcessGroup } from "./darwin-process.ts";
+import { argvWords } from "./linux-process.ts";
 
 export interface JobProcess { pid: number; name: string; argv: string[] }
 
@@ -42,8 +43,7 @@ export function linuxForegroundJob(shell: number, read = readProc): (JobProcess 
     const matches = (job: typeof child) => job.state !== "Z" && job.parent === child.parent && job.group === pid && job.front === pid
       && job.session === shell && job.tty === owner.tty && job.birth >= owner.birth && job.birth === child.birth && job.name === child.name;
     if (!matches(child)) return null;
-    const argv = read(`/proc/${pid}/cmdline`).split("\0");
-    if (argv.at(-1) === "") argv.pop();
+    const argv = argvWords(read(`/proc/${pid}/cmdline`));
     const after = stat(pid);
     if (!argv[0] || !matches(after) || !ownsTty(pid === shell ? after : stat(shell))) return null;
     return { pid, name: child.name, argv, identity: `${shell}:${owner.birth}/${pid}:${child.birth}` };
@@ -82,8 +82,7 @@ async function linuxBelow(pid: number): Promise<JobProcess[]> {
         seen.add(child);
         const stat = await linuxStat(child).catch(() => null);
         if (stat === null || stat.group !== group) continue;
-        const argv = (await readFile(`/proc/${child}/cmdline`, "utf8").catch(() => "")).split("\0");
-        if (argv.at(-1) === "") argv.pop();
+        const argv = argvWords(await readFile(`/proc/${child}/cmdline`, "utf8").catch(() => ""));
         found.push({ pid: child, name: stat.name, argv });
         next.push(child);
       }

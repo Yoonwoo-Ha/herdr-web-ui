@@ -2673,6 +2673,40 @@ it.skipIf(process.platform !== "linux")("collapses a classic-herdr npm launcher 
   }
 }, 20_000);
 
+it.skipIf(process.platform !== "linux")("reads the npm launcher's one child past a thread that ended, never past another failure or a child listed twice (#5443)", async () => {
+  const own = await launcherFixture({ session, uiServer: false });
+  const task = `/proc/${own.launcherPid}/task`;
+  const { readdirSync } = fs;
+  const { readdir } = fsp;
+  const collapsed = async (thread: string) => {
+    let seen = 0;
+    const more = (path: unknown, listed: unknown) => path === task ? (seen++, [...listed as string[], thread]) : listed;
+    using _sync = spyOn(fs, "readdirSync").mockImplementation(((path: string, ...rest: []) => more(path, readdirSync(path, ...rest))) as never);
+    using _later = spyOn(fsp, "readdir").mockImplementation((async (path: string, ...rest: []) => more(path, await readdir(path, ...rest))) as never);
+    const left = await copilotForeground.collapseCopilotLauncher([own.launcherEntry, own.childEntry])
+      .then((entries) => entries.map((entry) => entry.pid), (error: NodeJS.ErrnoException) => error.code);
+    expect(seen).toBeGreaterThan(0);
+    return left;
+  };
+  try {
+    expect(await collapsed("999999999")).toEqual([own.launcherPid]);
+    expect(await collapsed(`${own.launcherPid}/stat`)).toBe("ENOTDIR");
+    expect(await collapsed(String(own.launcherPid))).toEqual([own.launcherPid, own.childPid]);
+  } finally { await own.close(); }
+}, 20_000);
+
+it.skipIf(process.platform !== "linux")("counts an empty argument between a Copilot npm launcher and its child (#5443)", async () => {
+  const given = await launcherFixture({ session, uiServer: false, args: ["--ui-server", "", ""] });
+  const added = await launcherFixture({ session, uiServer: false, appendChildArgs: [""] });
+  try {
+    expect(await copilotForeground.collapseCopilotLauncher([given.launcherEntry, given.childEntry])).toEqual([given.launcherEntry]);
+    expect(await copilotForeground.collapseCopilotLauncher([added.launcherEntry, added.childEntry])).toHaveLength(2);
+  } finally {
+    await given.close();
+    await added.close();
+  }
+}, 20_000);
+
 it.skipIf(process.platform !== "linux")("never collapses non-matching two-process Copilot sets (uid, pgid, args, sibling, unrelated, handoff) (#5443)", async () => {
   const own = await launcherFixture({ session, processing: true });
   const mismatchedUid = await launcherFixture({ session, processing: true });

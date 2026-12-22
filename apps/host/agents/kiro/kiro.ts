@@ -5,6 +5,7 @@ import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import type { ConversationPart, ConversationTurn } from "../../../../packages/protocol/protocol.ts";
 import { ConversationUnavailable, paginateTurns, TRANSCRIPT_WINDOW_BYTES, type ConversationPage, type RecognizedConversation } from "../common/conversation-shared.ts";
 import { ompProcessMemory } from "../common/process-memory.ts";
+import { argvWords, childrenOf, statOf } from "../../platform/linux-process.ts";
 import { processStartedAt, processStartUpperBound } from "../../platform/process-start.ts";
 import { trimOutput } from "../common/tool-output.ts";
 
@@ -67,27 +68,7 @@ export function isKiroV3AcpProcess(argv: readonly unknown[]): boolean {
     && words.includes("--transport=stdio");
 }
 
-async function children(pid: number): Promise<number[]> {
-  const found: number[] = [];
-  for (const task of await readdir(`/proc/${pid}/task`)) {
-    const text = await readFile(`/proc/${pid}/task/${task}/children`, "utf8").catch((error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") return "";
-      throw error;
-    });
-    for (const word of text.split(" ")) if (/^\d+$/.test(word)) found.push(Number(word));
-  }
-  return found;
-}
-
-async function commandLine(pid: number): Promise<string[]> {
-  const words = (await readFile(`/proc/${pid}/cmdline`, "utf8")).split("\0");
-  if (words.at(-1) === "") words.pop();
-  return words;
-}
-
-async function parentOf(pid: number): Promise<number> {
-  return Number((await readFile(`/proc/${pid}/stat`, "utf8")).split(") ").pop()!.split(" ")[1]);
-}
+const commandLine = async (pid: number): Promise<string[]> => argvWords(await readFile(`/proc/${pid}/cmdline`, "utf8"));
 
 /** A lock as Kiro wrote it, read from the opened entry itself: a link, a FIFO or a grown file is no lock. */
 async function readLock(sessions: string, id: string): Promise<{ pid: number; opened: number } | null> {
@@ -144,7 +125,7 @@ export async function resolveKiroTranscript(info: Processes | null | undefined):
     }
     const acp: { pid: number; parent: number; start: number; startedBy: number }[] = [];
     for (const front of fronts) {
-      for (const child of await children(front.pid)) {
+      for (const child of childrenOf(front.pid, "skip")) {
         const argv = await commandLine(child).catch(() => []);
         if (!isKiroAcpProcess(argv)) continue;
         const start = processStartedAt(child);
@@ -171,7 +152,7 @@ export async function resolveKiroTranscript(info: Processes | null | undefined):
     if (transcript === null || transcript.session !== id) return unavailable();
     // nothing changed while it was read: the same processes, and the lock not moved to another session
     const same = ours(await readLock(sessions, id))
-      && processStartedAt(server.pid) === server.start && isKiroAcpProcess(await commandLine(server.pid)) && await parentOf(server.pid) === server.parent
+      && processStartedAt(server.pid) === server.start && isKiroAcpProcess(await commandLine(server.pid)) && Number(statOf(server.pid)?.[1]) === server.parent
       && fronts.every((front) => processStartedAt(front.pid) === front.start);
     return same ? transcript : unavailable();
   } catch (error) {
@@ -269,7 +250,7 @@ export async function readKiroV3MessagesTail(info: Processes | null | undefined)
     }
     const acp: { pid: number; parent: number; start: number; startedBy: number }[] = [];
     for (const front of fronts) {
-      for (const child of await children(front.pid)) {
+      for (const child of childrenOf(front.pid, "skip")) {
         const argv = await commandLine(child).catch(() => []);
         if (!isKiroV3AcpProcess(argv)) continue;
         const start = processStartedAt(child);
@@ -297,7 +278,7 @@ export async function readKiroV3MessagesTail(info: Processes | null | undefined)
     const text = await readAuthorizedV3Tail(messages.path, messages.identity);
     if (text === null) return null;
     const same = ours(await readV3Lease(leasesDir, id))
-      && processStartedAt(server.pid) === server.start && isKiroV3AcpProcess(await commandLine(server.pid)) && await parentOf(server.pid) === server.parent
+      && processStartedAt(server.pid) === server.start && isKiroV3AcpProcess(await commandLine(server.pid)) && Number(statOf(server.pid)?.[1]) === server.parent
       && fronts.every((front) => processStartedAt(front.pid) === front.start);
     return same ? { path: messages.path, identity: messages.identity, text } : null;
   } catch { return null; }

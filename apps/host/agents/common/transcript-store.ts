@@ -1,19 +1,10 @@
-import { constants, closeSync, fstatSync, lstatSync, openSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { constants, closeSync, fstatSync, lstatSync, openSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 
 /** Whether `path` lies strictly inside `root` (or equals `root` when `allowEqual` is true). */
 export function isPathInside(root: string, path: string, allowEqual = false): boolean {
   const child = relative(root, path);
   return (allowEqual ? true : child !== "") && child !== ".." && !child.startsWith(`..${sep}`) && !isAbsolute(child);
-}
-
-/** Fields of Linux `/proc/<pid>/stat` after `(comm)`, or null when unreadable. */
-export function readProcStatFields(pid: number): string[] | null {
-  try {
-    const text = readFileSync(`/proc/${pid}/stat`, "utf8");
-    const close = text.lastIndexOf(") ");
-    return close < 0 ? null : text.slice(close + 2).split(" ");
-  } catch { return null; }
 }
 
 /** All values passed to `--name value` or `--name=value` in `argv` before `--`. */

@@ -1,9 +1,10 @@
 import { constants, closeSync, fstatSync, lstatSync, openSync, opendirSync, readlinkSync, readSync, realpathSync, statSync, type BigIntStats } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { createHash, randomUUID, type Hash } from "node:crypto";
+import { statOf } from "../../platform/linux-process.ts";
 import { readProcessBirth } from "../../platform/process-owner.ts";
 import { checkBound, type COPILOT_STORE_DIAGNOSTICS } from "../common/conversation-shared.ts";
-import { flagValues, isPathInside, readProcStatFields } from "../common/transcript-store.ts";
+import { flagValues, isPathInside } from "../common/transcript-store.ts";
 
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEADER_BYTES = 64 * 1024;
@@ -627,7 +628,7 @@ interface HandoffProcess { pid: number; argv: readonly string[] }
 interface LinuxGroup { parent: number; group: number; session: number; terminal: number; foreground: number; birth: number }
 
 function linuxGroup(pid: number): LinuxGroup | null {
-  const fields = readProcStatFields(pid);
+  const fields = statOf(pid);
   if (!fields) return null;
   const [parent, group, session, terminal, foreground, birth] = [1, 2, 3, 4, 5, 19].map((index) => Number(fields[index]));
   return [parent, group, session, terminal, foreground, birth].every(Number.isSafeInteger)
