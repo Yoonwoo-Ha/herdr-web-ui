@@ -13,8 +13,11 @@ import { grokQueue } from "./grok-queue.ts";
 import type { PendingContextRead } from "./pending-dispatch.ts";
 
 const rule = /^─{10,}$/u;
-const COPILOT_BUSY = /\bWorking +ctrl\+c interrupt\b/iu;
-const COPILOT_IDLE = /\bInteractive\b.*\/ commands/u;
+/** Copilot's row under its box in a turn: a pulse, the work in words of its own or the model's (cut in a narrow pane), and the key that ends it. */
+const COPILOT_BUSY = /(?:^\s*|· )[◎◉●○] (?:\S.* )?ctrl\+c interrupt\b/u;
+const COPILOT_PULSE = /(?:^\s*|· )[◎◉●○] /u;
+const COPILOT_IDLE = /^\s*(?:← open sidebar · )?(?:Interactive|Plan|Autopilot(?: \(limited\))?)(?: ·| {2,}|$)|\bInteractive\b.*\/ commands/u;
+const COPILOT_SHELL = /^\s*(?:← open sidebar · )?Shell(?: ·| {2,}|$)/u;
 const AGY_STATUS = /^(?:esc to cancel|\? for shortcuts|Press up to edit queued messages)\b/iu;
 
 function promptBetweenRules(rows: string[], mark: "❯" | ">"): string | null {
@@ -25,15 +28,40 @@ function promptBetweenRules(rows: string[], mark: "❯" | ">"): string | null {
   return rows.slice(top + 1, bottom).join("\n").trim().slice(1).trim();
 }
 
-/** herdr can report idle while Copilot 1.0.127 offers to enqueue the pasted message. */
+/**
+ * The rows of Copilot's box right over the last row. It draws a frame with a bar where it knows the terminal's background
+ * colour, and two rules with a `❯` elsewhere (recorded: 1.0.109); search fields and forms have the same frames, so what
+ * box it is, only the row under it says.
+ */
+function copilotBox(rows: string[]): string[] | null {
+  const bottom = rows.length - 2;
+  if (!/^╹▀{10,}$/u.test(rows[bottom] ?? "")) {
+    const text = promptBetweenRules(rows, "❯");
+    return text === null ? null : text.split("\n");
+  }
+  const top = findLastIndex(rows, (line, i) => i < bottom && !line.startsWith("┃"));
+  return top >= 0 && top < bottom - 1 && /^╻▄{10,}$/u.test(rows[top]!) ? rows.slice(top + 1, bottom).map(line => line.slice(1)) : null;
+}
+
+/**
+ * What the row under Copilot's box says. Its mode stands before the pulse of a turn too, so the pulse is asked first.
+ * `shell`: what stands in the box runs as a command. A narrow pane drops the mode in a turn: there only the hint in an
+ * empty box, or its `!` between the rules, tells, and a shell opened right before our paste is not seen.
+ */
+function copilotFooter(row: string): "shell" | "working" | "idle" | null {
+  if (COPILOT_SHELL.test(row)) return "shell";
+  if (COPILOT_PULSE.test(row)) return COPILOT_BUSY.test(row) ? "working" : null;
+  return COPILOT_IDLE.test(row) ? "idle" : null;
+}
+
+/** herdr can report idle while Copilot offers to enqueue the pasted message. */
 export function copilotAfterPaste(screen: string): "idle" | "working" | "waiting" | null {
   const rows = screen.trimEnd().split(/\r?\n/u).map(line => line.trimEnd());
-  const footer = rows.at(-1) ?? "";
-  if (COPILOT_IDLE.test(footer)) return "idle";
-  if (!COPILOT_BUSY.test(footer)) return null;
-  const text = promptBetweenRules(rows, "❯");
+  const state = copilotFooter(rows.at(-1) ?? "");
+  if (state !== "working") return state === "idle" ? "idle" : null;
+  const text = copilotBox(rows)?.join("").trim();
   if (text === "") return "waiting";
-  return text && /\bctrl\+(?:enter|q) enqueue\b/iu.test(footer) ? "working" : null;
+  return text && /\bctrl\+(?:enter|q) enqueue\b/iu.test(rows.at(-1)!) ? "working" : null;
 }
 
 export function queuePane(pane: HerdrPane, agent: string | null, screen: string): HerdrPane {
@@ -89,11 +117,14 @@ export function nativeQueueInput(agent: QueueAgent, context: PendingContextRead,
       const state = inputRowState("grok", screenFromAnsi(screen));
       return state === "ready" || state === "draft" ? state : "unknown";
     }
-    case "copilot":
+    case "copilot": {
+      const state = copilotFooter(last);
+      if (state === "shell") return "draft";
+      const text = state === null ? undefined : copilotBox(rows)?.join("").trim();
+      return text === undefined ? "unknown" : text ? "draft" : "ready";
+    }
     case "agy": {
-      const known = agent === "copilot" ? COPILOT_BUSY.test(last) || COPILOT_IDLE.test(last) : AGY_STATUS.test(last);
-      if (!known) return "unknown";
-      const text = promptBetweenRules(rows, agent === "copilot" ? "❯" : ">");
+      const text = AGY_STATUS.test(last) ? promptBetweenRules(rows, ">") : null;
       return text === null ? "unknown" : text ? "draft" : "ready";
     }
     case "opencode": {
@@ -120,8 +151,8 @@ const TALL_BOX_ROWS = 4;
 
 /**
  * The box of each agent that queues with a key of its own, in the style it draws by default (recorded: Pi 1.4.0, omp
- * 18.14.0, OpenCode 2.2.2; Copilot 1.0.127). None: another style, or something drawn over the box or under it. Several:
- * a row of the text can look like the box's own edge, so every such row counts as one.
+ * 18.14.0, OpenCode 2.2.2, Copilot 1.0.109 in both frames). None: another style, or something drawn over the box or under
+ * it. Several: a row of the text can look like the box's own edge, so every such row counts as one.
  */
 const QUEUE_BOXES: Readonly<Record<string, (rows: string[]) => DrawnBox[]>> = {
   pi: (rows) => {
@@ -144,7 +175,10 @@ const QUEUE_BOXES: Readonly<Record<string, (rows: string[]) => DrawnBox[]>> = {
   },
   copilot: (rows) => {
     const lower = rows.length - 2;
-    if (!rule.test(rows[lower] ?? "")) return [];
+    if (!rule.test(rows[lower] ?? "")) {
+      const text = copilotBox(rows);
+      return text === null ? [] : [{ rows: text, cut: text.length >= TALL_BOX_ROWS }];
+    }
     return rows.slice(0, lower).flatMap((line, top) => rule.test(line) && rows[top + 1]!.trimStart().startsWith("❯")
       ? [{ rows: [rows[top + 1]!.trimStart().slice(1), ...rows.slice(top + 2, lower)], cut: lower - top > TALL_BOX_ROWS }] : []);
   },

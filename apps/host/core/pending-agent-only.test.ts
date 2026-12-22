@@ -248,6 +248,33 @@ it.each(["working", "idle"] as const)("queues a Copilot follow-up when its compo
   expect(d.writes).toEqual([nativePaste, "ctrl+q"]);
 });
 
+// the frame Copilot 1.0.109 draws where it knows the terminal's background colour
+const copilotFrame = (text: string, footer = `◉ Working · 5.3 KiB ctrl+c interrupt${text ? " · ctrl+enter enqueue" : ""}`) =>
+  [`╻${"▄".repeat(79)}`, `┃ ${text}`.trimEnd(), `╹${"▀".repeat(79)}`, ` ${footer}     gpt-4o`].join("\n");
+
+it.each(["working", "idle"] as const)("queues a follow-up in Copilot's other frame, whatever herdr says (%s)", async status => {
+  const d = delivery({ pid: 41001, name: "copilot" }, status, copilotFrame("follow up"), "copilot");
+  d.screen(copilotFrame(""));
+  await d.submit(1, "queue", "follow up", { queue_agent: "copilot" });
+  expect(d.result("submit-result", 1)).toMatchObject({ ok: true });
+  expect(d.writes).toEqual([nativePaste, "ctrl+q"]);
+});
+
+it.each(["Shell · Manual Approval · ◉ Working · 25 B ctrl+c interrupt", "◉ Working · 25 B ctrl+c interrupt"])("types nothing into Copilot's box while it takes a shell command (%s)", async footer => {
+  const d = delivery({ pid: 41001, name: "copilot" }, "working", copilotFrame("follow up"), "copilot");
+  d.screen(copilotFrame("Execute shell command", footer));
+  await d.submit(1, "queue", "follow up", { queue_agent: "copilot" });
+  expect(d.writes).toEqual([]);
+});
+
+it("sends no queue key once Copilot's box turned to a shell command after the paste", async () => {
+  const d = delivery({ pid: 41001, name: "copilot" }, "working", copilotFrame("follow up", "Shell · Manual Approval · ◉ Working · 25 B ctrl+c interrupt · ctrl+enter enqueue"), "copilot");
+  d.screen(copilotFrame(""));
+  await d.submit(1, "queue", "follow up", { queue_agent: "copilot" });
+  expect(d.writes).toEqual([nativePaste]);
+  expect(d.result("submit-result", 1)).toMatchObject({ ok: false, code: "pasted_not_sent" });
+});
+
 it("queues inside Copilot on herdr-core right after the last check, not when hc lets go of a named key", async () => {
   const d = delivery({ pid: 41001, name: "copilot" }, "working", undefined, "copilot");
   d.screen(copilotPrompt(""));

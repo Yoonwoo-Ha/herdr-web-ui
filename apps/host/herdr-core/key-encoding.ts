@@ -11,6 +11,7 @@ export interface KeyboardModes {
 }
 
 const KITTY_DISAMBIGUATE = 1;
+const KITTY_EVENT_TYPES = 2;
 const KITTY_ALTERNATE_KEYS = 4;
 /** disambiguate, event types (a press reads as before) and alternate keys: every flag past these is left to hc */
 const KITTY_ENCODED = 0b111;
@@ -88,16 +89,25 @@ export function encodeKey(name: string, modes: KeyboardModes): string | null {
   return legacyText(key);
 }
 
+const ARROWS = new Set(["up", "down", "left", "right"]);
+
 /**
- * `encodeKey`'s bytes for a chord Ovis presses by itself, where hc 0.1.23 writes the same ones (measured for every key
- * Pi can be given, in each mode of `modes`): in kitty's mode a chord of a text or control key as `CSI code ; m u`, in
- * legacy mode Alt or Ctrl alone with either. On Windows too: ConPTY hands on both, though it asks for key records. null
- * leaves the key to hc: terminals write the rest unlike each other (cursor and function keys, Shift on a letter), or its
- * legacy code is Enter's, Tab's or Esc's own (Ctrl+Enter, Ctrl+I).
+ * `encodeKey`'s bytes for a key Ovis presses by itself, where hc 0.1.23 writes the same ones (measured for every key
+ * Pi can be given and a card's keys, in each mode of `modes`): Esc, Space, an arrow, in kitty's mode a chord of a text or
+ * control key as `CSI code ; m u`, in legacy mode Alt or Ctrl alone with either. Measured on Linux, and the chords on
+ * Windows too, where ConPTY hands on both forms, though it asks for key records.
+ * null leaves the key to hc: terminals write the rest unlike each other (function keys, a chord of an arrow, Shift on a
+ * letter), or its legacy code is Enter's, Tab's or Esc's own (Ctrl+Enter, Ctrl+I).
  */
 export function encodeChord(name: string, modes: KeyboardModes): string | null {
   const bytes = encodeKey(name, modes), key = parseKey(name);
   if (bytes === null || key === null) return null;
+  // hc writes kitty's codes for any of its flags
+  if (modes.kittyFlags !== 0 && (modes.kittyFlags & KITTY_DISAMBIGUATE) === 0) return null;
+  if (key.mods === 0 && (key.name === "esc" || key.name === "space")) return bytes;
+  // in kitty's mode hc names an arrow's press (`CSI 1;1:1 A`) where the program asked for event types, and keeps the
+  // CSI form with DECCKM on
+  if (key.mods === 0 && ARROWS.has(key.name)) return (modes.kittyFlags & KITTY_EVENT_TYPES) !== 0 || (modes.kittyFlags !== 0 && modes.applicationCursor) ? null : bytes;
   if ((modes.kittyFlags & KITTY_DISAMBIGUATE) !== 0) return bytes.startsWith("\x1b[") && bytes.endsWith("u") && !bytes.includes(":") ? bytes : null;
   const typed = ONE_CHARACTER.test(key.name) || Object.hasOwn(CONTROL, key.name);
   return typed && (key.mods === ALT || key.mods === CTRL) && !["\r", "\t", "\x1b"].includes(bytes) ? bytes : null;

@@ -384,9 +384,9 @@ describe.skipIf(!bin)("hc client against a real hc", () => {
     const socket = join(dir, "herdr-chord.sock");
     const adapter = startCoreWire(hc, socket);
     const program = "process.stdin.setRawMode(true); process.stdin.on('data', (b) => process.stdout.write(`<${b.toString('hex')}>`)); process.stdout.write(process.argv.at(-1) + 'ready')";
-    const keys = ["alt+enter", "ctrl+q", "ctrl+x", "ctrl+enter", "shift+enter", "alt+q", "alt+up"];
+    const keys = ["alt+enter", "ctrl+q", "ctrl+x", "ctrl+enter", "shift+enter", "alt+q", "alt+up", "alt+m", "esc", "space", "up", "down", "left", "right"];
     try {
-      await Promise.all(["", "\u001b[>1u", "\u001b[>5u", "\u001b[>7u", "\u001b[>1u\u001b[>4;2m"].map(async (mode) => {
+      await Promise.all(["", "\u001b[>1u", "\u001b[>5u", "\u001b[>7u", "\u001b[>1u\u001b[>4;2m", "\u001b[?1h", "\u001b[>1u\u001b[?1h"].map(async (mode) => {
         const { address } = await hc.call("terminal.run", { argv: [process.execPath, "-e", program, mode] });
         const tracker = new KeyModeTracker();
         let screen = "";

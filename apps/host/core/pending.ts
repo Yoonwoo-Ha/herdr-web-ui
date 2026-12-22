@@ -29,7 +29,7 @@ import type { AttachmentView, TerminalSighting } from "./terminals.ts";
 import type { AgentStatus, ClientMessage, HerdrPane, PendingMessage, PendingRemoval, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import type { Writer } from "../terminal/input-ledger.ts";
 import { typingGuards } from "../terminal/input-guard.ts";
-import { claudeGeneration, foregroundChoice, localClaude } from "../agents/claude/claude-selection.ts";
+import { claudeGeneration, foregroundChoice, localClaude, unlessOvertaken } from "../agents/claude/claude-selection.ts";
 import { claudeForegroundSession, isClaudeProcess } from "../agents/claude/claude-sessions.ts";
 import { HerdrError, type HerdrFailureView, paneGet, paneProcessInfo, paneRead, type ProcessInfo } from "../herdr/client.ts";
 import { withCheck } from "../herdr/channel.ts";
@@ -699,7 +699,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
         else if (firstOmo.state !== "held" || omoLive.state !== "held" || firstOmo.sessionId !== omoLive.sessionId) omoChanged = true;
       }
       const processBirth = pid === null ? null : await processStartedAtAsync(pid);
-      const choice = localClaude(base.agent) ? await foregroundChoice(paneId, info ?? null) : null;
+      const choice = localClaude(base.agent) ? await unlessOvertaken((again) => foregroundChoice(paneId, again ? undefined : info ?? null)) : null;
       const claudeSession = localClaude(base.agent) ? choice?.value ?? null
         : base.agent === "claude" ? await claudeForegroundSession(info?.foreground_processes ?? []) : null;
       const after = await readForeground(paneId, base.agent ?? kind);
@@ -784,7 +784,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
     if (pid == null && session === null && !checkOmo && !agentOnly && !needsMatch) return;
     let foreground = await inFront();
     if (session !== null) {
-      const live = localClaude(pinned?.agent) ? (await foregroundChoice(paneId))?.value : await claudeForegroundSession(foreground);
+      const live = localClaude(pinned?.agent) ? (await unlessOvertaken(() => foregroundChoice(paneId)))?.value : await claudeForegroundSession(foreground);
       if (live !== session) throw targetChanged("claude-foreground-stamp");
       foreground = await inFront();
     }

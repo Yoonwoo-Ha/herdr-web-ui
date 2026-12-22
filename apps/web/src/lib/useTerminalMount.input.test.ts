@@ -807,6 +807,19 @@ describe("useTerminalMount input controllers", () => {
       expect((await enter).text).toBe("\x1b\r");
     });
 
+    it.each([
+      ["claude", "\x1b[13;5u"],
+      [null, "\x1b[13;28;10;1;8;1_\x1b[13;28;10;0;8;1_"],
+    ])("Ctrl+Enter on Herdr 1's Windows control session goes in the form its program reads (%s)", async (agent, bytes) => {
+      const { term, ws } = await mountTerminal({ deps: { agentRef: { current: agent } } });
+      await act(async () => { ws.receive({ type: "pane-geometry", pane_id: PANE, cols: 120, rows: 30, fixed: false, windows_fit: true }); });
+      const enter = sentFrame(ws, (frame) => frame.type === "input");
+      const key = new KeyboardEvent("keydown", { key: "Enter", code: "Enter", ctrlKey: true, bubbles: true, cancelable: true });
+      Object.defineProperty(key, "keyCode", { value: 13 });
+      term.textarea!.dispatchEvent(key);
+      expect((await enter).text).toBe(bytes);
+    });
+
     it("typing the pane cannot take is held in the draft, and what follows joins it", async () => {
       let draft: InputDraft = EMPTY_DRAFT;
       const draftHeldForRef = { current: null as string | null };

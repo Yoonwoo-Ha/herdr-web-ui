@@ -6,7 +6,7 @@ import type { AgentStatus, SessionSnapshot } from "../../../packages/protocol/pr
 import type { AgentTaskStatus } from "../panes/agent-tasks.ts";
 import type { AgyStatus } from "../agents/agy/agy-status.ts";
 import type { StatusRoster } from "./status-roster.ts";
-import { claudeObservationEpoch, forgetAbsentClaudePanes, selectedClaudePane } from "../agents/claude/claude-selection.ts";
+import { claudeObservationEpoch, currentClaudePane, forgetAbsentClaudePanes } from "../agents/claude/claude-selection.ts";
 import type { ClaudeSubagentStatus } from "../agents/claude/claude-subagent-status.ts";
 import type { ClaudeTurnEnds } from "../agents/claude/claude-turn-ends.ts";
 import type { CodexTurnEnds } from "../agents/codex/codex-turn-ends.ts";
@@ -16,7 +16,7 @@ import type { HerdrLifetime } from "../herdr-host/herdr-lifetime.ts";
 import type { OpencodeSubagentStatus } from "../agents/opencode/opencode-subagents.ts";
 import { readOmoSnapshot } from "../agents/gjc/gjc-status.ts";
 import { lettaTitleStatus } from "../agents/letta/letta-status.ts";
-import { HerdrError, sessionSnapshot, snapshotProcessInfo } from "../herdr/client.ts";
+import { HerdrError, sessionSnapshot } from "../herdr/client.ts";
 import { noteReportsAnswered } from "../herdr/report-clock.ts";
 import { launchedAgents } from "../panes/launched-agents.ts";
 import type { OmoRest, OmoStatus } from "../agents/omo/omo-status.ts";
@@ -55,7 +55,7 @@ async function readRuntime(hub: RawSnapshotHub, current: () => boolean, read: nu
     for (const pane of snapshot.panes) if (hub.letta.runs(pane.pane_id) && (pane.agent !== "letta" || pane.agent_status !== "unknown")) hub.letta.ended(pane.pane_id);
     const hasClaude = snapshot.panes.some((pane) => pane.agent === "claude");
     const [claudePanes] = await Promise.all([
-      hasClaude ? Promise.all(snapshot.panes.map((pane) => selectedClaudePane(pane, snapshotProcessInfo(pane)))) : Promise.resolve(null),
+      hasClaude ? Promise.all(snapshot.panes.map(currentClaudePane)) : Promise.resolve(null),
       hub.gjc.refresh(snapshot.panes),
       hub.letta.refresh(snapshot.panes),
     ]);

@@ -167,16 +167,20 @@ describe("modifyOtherKeysLevel", () => {
 
 describe("ctrlEnterSequence", () => {
   it("keeps xterm.js's CR until the program asks for modifyOtherKeys", () => {
-    expect(ctrlEnterSequence(0)).toBeNull();
-    expect(ctrlEnterSequence(1)).toBe("\u001b[27;5;13~");
-    expect(ctrlEnterSequence(2)).toBe("\u001b[27;5;13~");
+    expect(ctrlEnterSequence(0, false, "claude")).toBeNull();
+    expect(ctrlEnterSequence(1, false, "claude")).toBe("\u001b[27;5;13~");
+    expect(ctrlEnterSequence(2, false, null)).toBe("\u001b[27;5;13~");
   });
 
   it("types a Windows control session's Ctrl+Enter as the console key record herdr writes for the real key", () => {
     // VK_RETURN 13, scan code 28, the LF Ctrl+Enter types (10), LEFT_CTRL_PRESSED (8): press, then release
-    expect(ctrlEnterSequence(0, true)).toBe("\u001b[13;28;10;1;8;1_\u001b[13;28;10;0;8;1_");
-    expect(ctrlEnterSequence(2, true)).toBe("\u001b[27;5;13~");
-    expect(ctrlEnterSequence(0, false)).toBeNull();
+    for (const agent of [null, "codex"]) expect(ctrlEnterSequence(0, true, agent)).toBe("\u001b[13;28;10;1;8;1_\u001b[13;28;10;0;8;1_");
+    expect(ctrlEnterSequence(2, true, null)).toBe("\u001b[27;5;13~");
+  });
+
+  it("types it for Claude Code in the form Claude reads there: the record is a line break to it", () => {
+    expect(ctrlEnterSequence(0, true, "claude")).toBe("\u001b[13;5u");
+    expect(ctrlEnterSequence(2, true, "claude")).toBe("\u001b[27;5;13~");
   });
 });
 

@@ -35,6 +35,7 @@ import { agySelection } from "./agy-selection.ts";
 import { selectionCurrent } from "./selection-current.ts";
 import { answerOmoPending } from "../agents/omo/omo-answer.ts";
 import { answerTime } from "./answer-time.ts";
+import { capabilities } from "../runtime/capabilities.ts";
 import { omoPaneSocket } from "./omo-pane-socket.ts";
 import { chatSent, heldCandidates, noteCommandEvidence } from "./command-sends.ts";
 import { answersUnderWay, answerTurns, type Asking, askingAnswered, askingByPublicPrompt, askingEnded, askings, contentId, defaultOpenCodeState, formAnswered, noteAsking, openCodePaneOn, promptAskingId, queueFronts, trustsAnswered } from "./prompt-askings.ts";
@@ -172,7 +173,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
         return write(shown, screen);
       };
       const verifyThenSend = async <T>(look: AbortSignal, guardUntil: number | null, readUntil: number,
-        same: SameDialog, write: (shown: ParsedPrompt | null, confirm?: () => Promise<boolean>, screen?: string | null) => T,
+        same: SameDialog, write: (shown: ParsedPrompt | null, confirm?: () => Promise<boolean>, screen?: string | null, again?: () => Promise<boolean>) => T,
         screenOnly: ScreenCheck = false): Promise<T> => {
         const guarding = guardKey(body.pane_id, agent, look);
         guarding.catch(() => undefined);
@@ -185,7 +186,9 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
           const open = await Promise.race([checking, until(readUntil).then(() => false)]);
           if (!open || now() > readUntil) throw new KeyRefused();
         }
-        if (!claudeTarget && !parsedPrompt?.claudeAsk) return verifyDialog(readUntil, same, screenOnly, (shown, screen) => write(shown, undefined, screen));
+        // the same look once more, for a write that takes time to reach the pane
+        const again = () => verifyDialog(now() + SETTLE_MS, same, screenOnly, () => !request.signal.aborted).catch(() => false);
+        if (!claudeTarget && !parsedPrompt?.claudeAsk) return verifyDialog(readUntil, same, screenOnly, (shown, screen) => write(shown, undefined, screen, again));
         const confirm = async () => {
           if (look.aborted || request.signal.aborted) return false;
           if (parsedPrompt?.responder === "claude-plan"
@@ -752,10 +755,14 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
               return false;
           }
         };
+        // hc holds a key sent by name until nobody has typed for 3 s, and then presses it on whatever is there; the attach
+        // a `direct` one goes on takes time as well. The agent can show its next approval meanwhile, so an approval's key
+        // goes `direct`, after another look at its card once that attach is open. A generic card may be one (Copilot's are)
+        const direct = capabilities().attach === "hc" && (parsed.kind === "approval" || parsed.kind === "plan" || parsed.fallback === true);
         const sendStep = async (step: AnswerStep, move: boolean, more: boolean): Promise<void> => {
           const readUntil = now() + SETTLE_MS;
           const look = agent === "pi" ? deadline : lapsesIn(SETTLE_MS);
-          const write = async (expected?: ParsedPrompt | null, confirmDialog?: () => Promise<boolean>, verifiedScreen?: string | null): Promise<void> => {
+          const write = async (expected?: ParsedPrompt | null, confirmDialog?: () => Promise<boolean>, verifiedScreen?: string | null, again?: () => Promise<boolean>): Promise<void> => {
             const first = !move && !committed;
             if (!move) committed = true;
             // asked again right before herdr writes: a question known to have ended since the last read takes no committing
@@ -788,7 +795,10 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
               const live = await queuedQuestionCurrent(body.pane_id, queued, { menu: parsed, cursor, draft: typedEditor?.text });
               if (!live) queueOpened = false;
               return live;
-            } : agyTarget === undefined ? undefined : async () => {
+            } : agyTarget === undefined ? direct && again ? async () => {
+              confirmationRefused = !await again() || !asked();
+              return !confirmationRefused;
+            } : undefined : async () => {
               const signal = AbortSignal.any([look, deadline]);
               // Even within one conversation the question (or its cursor) may change while connecting.
               confirmationRefused = !asked() || agyTarget !== await untilAborted(agySelection(body.pane_id), signal)
@@ -799,7 +809,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
             };
             try {
               // the card's own keys: no draft of the person's for herdr-core to hold their next chat message for (#5518)
-              if (step.keys) await inputController.sendKeys(CARD, body.pane_id, step.keys, { guard, confirm, automatic: true });
+              if (step.keys) await inputController.sendKeys(CARD, body.pane_id, step.keys, { guard, confirm, automatic: true, direct });
               else if (step.text !== undefined) {
                 await inputController.sendText(CARD, body.pane_id, step.text, { guard, confirm, automatic: true });
                 if (responder === "codex-async-question") answerTyped = true;
@@ -812,7 +822,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
               // herdr was never reached, or the write was cancelled, so nothing was pressed: the card is still to be answered
               if (first && error instanceof HerdrError && (error.code === "connect_failed" || error.code === "cancelled")) committed = false;
               // the question ended while the write was on its way: nothing was pressed, and the card has changed
-              if (guard && error instanceof HerdrError && error.code === "cancelled" && (confirmationRefused || !asked())) throw new KeyRefused();
+              if (error instanceof HerdrError && error.code === "cancelled" && (confirmationRefused || (guard && !asked()))) throw new KeyRefused();
               throw error;
             }
           };
@@ -864,7 +874,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
                   return other ? other.ticked === customTyped && other.text === (ompDraft ?? "") : !customTyped;
                 }
                 return sameQuestion(shown, screen, onCursor, settled);
-              }, (shown, confirm, screen) => ({ written: write(shown, confirm, screen) }),
+              }, (shown, confirm, screen, again) => ({ written: write(shown, confirm, screen, again) }),
               ompEnter && customTyped ? "omp-form-draft" : typedEditor || editorPaste || codexNotesPaste ? "editor"
                 : interaction !== undefined || responder === "pi-question" || responder === "pi-confirm" || responder.startsWith("fallback"));
             await written;

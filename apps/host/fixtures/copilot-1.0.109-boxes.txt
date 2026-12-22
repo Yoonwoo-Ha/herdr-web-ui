@@ -1,0 +1,514 @@
+## rail 100: at rest
+
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ ← open sidebar · Interactive · Manual Approval · / commands              claude-haiku-4-5 · Medium
+## rail 100: a draft at rest
+
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃ a draft
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ Interactive · Manual Approval · @ files/sessions · # issues              claude-haiku-4-5 · Medium
+## rail 100: in the turn
+                                                                                                   ┃
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ ◉ Working · 5.3 KiB ctrl+c interrupt                                              claude-haiku-4-5
+## rail 100: our paste in the turn
+                                                                                                   ┃
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃ follow up
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ ◉ Working · 5.3 KiB ctrl+c interrupt · ctrl+enter enqueue                         claude-haiku-4-5
+## rail 100: a wrapped paste in the turn
+ └ follow up
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃ word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14
+┃ word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27
+┃ word28 word29
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ ○ Working · 9.4 KiB ctrl+c interrupt · ctrl+enter enqueue                         claude-haiku-4-5
+## rail 100: queued in the turn
+ └ follow up
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ ◉ Working · 5.3 KiB ctrl+c interrupt                                              claude-haiku-4-5
+## rail 100: plan at rest
+
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ ← open sidebar · Plan · Manual Approval · / commands · tab next tab      claude-haiku-4-5 · Medium
+## rail 100: plan, in the turn
+
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ Plan · Manual Approval · ◉ Working · 15 B ctrl+c interrupt               claude-haiku-4-5 · Medium
+## rail 100: plan, our paste in the turn
+
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃ follow up
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ Plan · Manual Approval · ◉ Working · 25 B ctrl+c interrupt · ctrl+enter enqueue   claude-haiku-4-5
+## rail 100: shell at rest
+
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃ Execute shell command
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ ← open sidebar · Shell · Manual Approval · / comm… · esc exit shell mode claude-haiku-4-5 · Medium
+## rail 100: shell, a command at rest
+
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃ ls
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ Shell · Manual Approval                                                  claude-haiku-4-5 · Medium
+## rail 100: shell, in the turn
+
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃ Execute shell command
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ Shell · Manual Approval · ◉ Working · 25 B ctrl+c interrupt                       claude-haiku-4-5
+## rail 100: shell, a command in the turn
+
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃ ls
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ Shell · Manual Approval · ● Working · 30 B ctrl+c interrupt · ctrl+enter enqueue  claude-haiku-4-5
+## rail 60: at rest
+
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ Interactive · Manual Approval    claude-haiku-4-5 · Medium
+## rail 60: a draft at rest
+
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃ a draft
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ Interactive · Manual Approval    claude-haiku-4-5 · Medium
+## rail 60: in the turn
+                                                           ┃
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ ◎ Working · 6.2 KiB ctrl+c interrupt
+## rail 60: our paste in the turn
+                                                           ┃
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃ follow up
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ ◎ Working · 6.2 KiB ctrl+c interrupt · ctrl+enter enqueue
+## rail 60: a wrapped paste in the turn
+ └ follow up
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃ word0 word1 word2 word3 word4 word5 word6 word7 word8
+┃ word9 word10 word11 word12 word13 word14 word15 word16
+┃ word17 word18 word19 word20 word21 word22 word23 word24
+┃ word25 word26 word27 word28 word29
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ ◎ Working · 8.5 KiB ctrl+c interrupt · ctrl+enter enqueue
+## rail 60: queued in the turn
+ └ follow up
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ ◎ Working · 8.5 KiB ctrl+c interrupt
+## rail 60: plan at rest
+
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ Plan · Manual Approval · / comm… claude-haiku-4-5 · Medium
+## rail 60: plan, in the turn
+
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ ◉ Working · 15 B ctrl+c interrupt
+## rail 60: plan, our paste in the turn
+
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃ follow up
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ ◉ Working · 25 B ctrl+c interrupt · ctrl+enter enqueue
+## rail 44: at rest
+                                           ┃
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ Interactive           claude-haiku-4-5 · …
+## rail 44: a draft at rest
+                                           ┃
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃ a draft
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ Interactive           claude-haiku-4-5 · …
+## rail 44: in the turn
+                                           ┃
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ ○ Working · 5.0 KiB ctrl+c interrupt
+## rail 44: our paste in the turn
+                                           ┃
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃ follow up
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ ○ Wo ctrl+c interrupt · ctrl+enter enqueue
+## rail 44: a wrapped paste in the turn
+ └ follow up
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃ word22 word23 word24 word25 word26
+┃ word27 word28 word29 word30 word31
+┃ word32 word33 word34 word35 word36
+┃ word37 word38 word39 word40 word41
+┃ word42 word43 word44 word45 word46
+┃ word47 word48 word49 word50 word51
+┃ word52 word53 word54 word55 word56
+┃ word57 word58 word59
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ ◉ Wo ctrl+c interrupt · ctrl+enter enqueue
+## rail 44: queued in the turn
+ └ follow up
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ ◉ Working · 8.8 KiB ctrl+c interrupt
+## rail 44: plan at rest
+                                           ┃
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ Plan                  claude-haiku-4-5 · …
+## rail 44: plan, in the turn
+                                           ┃
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ ◉ Working · 15 B ctrl+c interrupt
+## rail 44: plan, our paste in the turn
+                                           ┃
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃ follow up
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ ◉ Wo ctrl+c interrupt · ctrl+enter enqueue
+## rail 44: shell at rest
+                                           ┃
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃ Execute shell command
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ Shell                 claude-haiku-4-5 · …
+## rail 44: shell, a command at rest
+                                           ┃
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃ ls
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ Shell                 claude-haiku-4-5 · …
+## rail 44: shell, in the turn
+                                           ┃
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃ Execute shell command
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ ◉ Working · 25 B ctrl+c interrupt
+## rail 100: a slow model
+ └ follow up
+ /workspace
+╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+┃
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ ◎ Waiting for model response · 17s ctrl+c interrupt                               claude-haiku-4-5
+## rules 100: at rest
+
+ /workspace
+────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ← open sidebar · Interactive · Manual Approval · / commands              claude-haiku-4-5 · Medium
+## rules 100: a draft at rest
+
+ /workspace
+────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ a draft
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ Interactive · Manual Approval · @ files/sessions · # issues              claude-haiku-4-5 · Medium
+## rules 100: in the turn
+                                                                                                   ┃
+ /workspace
+────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ◎ Working · 4.7 KiB ctrl+c interrupt                                              claude-haiku-4-5
+## rules 100: our paste in the turn
+                                                                                                   ┃
+ /workspace
+────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ follow up
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ◎ Working · 4.7 KiB ctrl+c interrupt · ctrl+enter enqueue                         claude-haiku-4-5
+## rules 100: a wrapped paste in the turn
+ └ follow up
+ /workspace
+────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14
+  word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27
+  word28 word29
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ◎ Working · 8.5 KiB ctrl+c interrupt · ctrl+enter enqueue                         claude-haiku-4-5
+## rules 100: queued in the turn
+ └ follow up
+ /workspace
+────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ◎ Working · 8.5 KiB ctrl+c interrupt                                              claude-haiku-4-5
+## rules 100: plan at rest
+
+ /workspace
+────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ← open sidebar · Plan · Manual Approval · / commands · tab next tab      claude-haiku-4-5 · Medium
+## rules 100: plan, in the turn
+
+ /workspace
+────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ Plan · Manual Approval · ◉ Working · 15 B ctrl+c interrupt               claude-haiku-4-5 · Medium
+## rules 100: plan, our paste in the turn
+
+ /workspace
+────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ follow up
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ Plan · Manual Approval · ◉ Working · 25 B ctrl+c interrupt · ctrl+enter enqueue   claude-haiku-4-5
+## rules 100: shell at rest
+
+ /workspace
+────────────────────────────────────────────────────────────────────────────────────────────────────
+! Execute shell command
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ← open sidebar · Shell · Manual Approval · / comm… · esc exit shell mode claude-haiku-4-5 · Medium
+## rules 100: shell, a command at rest
+
+ /workspace
+────────────────────────────────────────────────────────────────────────────────────────────────────
+! ls
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ Shell · Manual Approval                                                  claude-haiku-4-5 · Medium
+## rules 100: shell, in the turn
+
+ /workspace
+────────────────────────────────────────────────────────────────────────────────────────────────────
+! Execute shell command
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ Shell · Manual Approval · ◉ Working · 25 B ctrl+c interrupt                       claude-haiku-4-5
+## rules 100: shell, a command in the turn
+
+ /workspace
+────────────────────────────────────────────────────────────────────────────────────────────────────
+! ls
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ Shell · Manual Approval · ◉ Working · 30 B ctrl+c interrupt · ctrl+enter enqueue  claude-haiku-4-5
+## rules 60: at rest
+
+ /workspace
+────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────
+ Interactive · Manual Approval    claude-haiku-4-5 · Medium
+## rules 60: a draft at rest
+
+ /workspace
+────────────────────────────────────────────────────────────
+❯ a draft
+────────────────────────────────────────────────────────────
+ Interactive · Manual Approval    claude-haiku-4-5 · Medium
+## rules 60: in the turn
+                                                           ┃
+ /workspace
+────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────
+ ○ Working · 6.2 KiB ctrl+c interrupt
+## rules 60: our paste in the turn
+                                                           ┃
+ /workspace
+────────────────────────────────────────────────────────────
+❯ follow up
+────────────────────────────────────────────────────────────
+ ◉ Working · 6.4 KiB ctrl+c interrupt · ctrl+enter enqueue
+## rules 60: a wrapped paste in the turn
+ └ follow up
+ /workspace
+────────────────────────────────────────────────────────────
+❯ word0 word1 word2 word3 word4 word5 word6 word7 word8
+  word9 word10 word11 word12 word13 word14 word15 word16
+  word17 word18 word19 word20 word21 word22 word23
+  word24 word25 word26 word27 word28 word29
+────────────────────────────────────────────────────────────
+ ◉ Working · 6.4 KiB ctrl+c interrupt · ctrl+enter enqueue
+## rules 60: queued in the turn
+ └ follow up
+ /workspace
+────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────
+ ◉ Working · 6.4 KiB ctrl+c interrupt
+## rules 60: plan at rest
+
+ /workspace
+────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────
+ Plan · Manual Approval · / comm… claude-haiku-4-5 · Medium
+## rules 60: plan, in the turn
+
+ /workspace
+────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────
+ ◉ Working · 15 B ctrl+c interrupt
+## rules 60: plan, our paste in the turn
+
+ /workspace
+────────────────────────────────────────────────────────────
+❯ follow up
+────────────────────────────────────────────────────────────
+ ◉ Working · 25 B ctrl+c interrupt · ctrl+enter enqueue
+## rules 44: at rest
+                                           ┃
+ /workspace
+────────────────────────────────────────────
+❯
+────────────────────────────────────────────
+ Interactive           claude-haiku-4-5 · …
+## rules 44: a draft at rest
+                                           ┃
+ /workspace
+────────────────────────────────────────────
+❯ a draft
+────────────────────────────────────────────
+ Interactive           claude-haiku-4-5 · …
+## rules 44: in the turn
+                                           ┃
+ /workspace
+────────────────────────────────────────────
+❯
+────────────────────────────────────────────
+ ◎ Working · 4.1 KiB ctrl+c interrupt
+## rules 44: our paste in the turn
+                                           ┃
+ /workspace
+────────────────────────────────────────────
+❯ follow up
+────────────────────────────────────────────
+ ◎ Wo ctrl+c interrupt · ctrl+enter enqueue
+## rules 44: a wrapped paste in the turn
+ └ follow up
+ /workspace
+────────────────────────────────────────────
+❯ word22 word23 word24 word25 word26
+  word27 word28 word29 word30 word31
+  word32 word33 word34 word35 word36
+  word37 word38 word39 word40 word41
+  word42 word43 word44 word45 word46
+  word47 word48 word49 word50 word51
+  word52 word53 word54 word55 word56
+  word57 word58 word59
+────────────────────────────────────────────
+ ◉ Wo ctrl+c interrupt · ctrl+enter enqueue
+## rules 44: queued in the turn
+ └ follow up
+ /workspace
+────────────────────────────────────────────
+❯
+────────────────────────────────────────────
+ ◉ Working · 7.9 KiB ctrl+c interrupt
+## rules 44: plan at rest
+                                           ┃
+ /workspace
+────────────────────────────────────────────
+❯
+────────────────────────────────────────────
+ Plan                  claude-haiku-4-5 · …
+## rules 44: plan, in the turn
+                                           ┃
+ /workspace
+────────────────────────────────────────────
+❯
+────────────────────────────────────────────
+ ◉ Working · 15 B ctrl+c interrupt
+## rules 44: plan, our paste in the turn
+                                           ┃
+ /workspace
+────────────────────────────────────────────
+❯ follow up
+────────────────────────────────────────────
+ ● Wo ctrl+c interrupt · ctrl+enter enqueue
+## rules 44: shell at rest
+                                           ┃
+ /workspace
+────────────────────────────────────────────
+! Execute shell command
+────────────────────────────────────────────
+ Shell                 claude-haiku-4-5 · …
+## rules 44: shell, a command at rest
+                                           ┃
+ /workspace
+────────────────────────────────────────────
+! ls
+────────────────────────────────────────────
+ Shell                 claude-haiku-4-5 · …
+## rules 44: shell, in the turn
+                                           ┃
+ /workspace
+────────────────────────────────────────────
+! Execute shell command
+────────────────────────────────────────────
+ ◉ Working · 25 B ctrl+c interrupt
+## rules 100: a slow model
+ └ follow up
+ /workspace
+────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ◉ Waiting for model response · 17s ctrl+c interrupt                               claude-haiku-4-5

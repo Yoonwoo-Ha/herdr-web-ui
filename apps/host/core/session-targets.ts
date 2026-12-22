@@ -8,7 +8,7 @@
  */
 import { OVIS_CLAUDE_SOURCE, sessionBinding, type TargetRefusal } from "../../../packages/protocol/live-session.ts";
 import type { SessionSnapshot } from "../../../packages/protocol/protocol.ts";
-import { claudeSelectionCurrent, selectedClaudePane } from "../agents/claude/claude-selection.ts";
+import { claudeSelectionCurrent, currentClaudePane } from "../agents/claude/claude-selection.ts";
 import { piBinding, piTarget } from "./pi-target.ts";
 import { agyBinding, agySelection } from "../panes/agy-selection.ts";
 import { parseVersion } from "../../../packages/protocol/agent-catalog.ts";
@@ -26,7 +26,7 @@ export async function confirmedTargets(snapshot: SessionSnapshot): Promise<Recor
     if (pane.agent === "agy") return local ? { pane, agy: await agySelection(pane.pane_id).catch(() => null) } : null;
     if (pane.agent === "pi") return local ? { pane, pi: (await piTarget(pane.pane_id)).seen } : null;
     // the reported session is dropped first: only this host's own look at the process in front names one here
-    if (pane.agent === "claude") return { pane, claude: await selectedClaudePane({ ...pane, agent_session: null }).catch(() => null) };
+    if (pane.agent === "claude") return { pane, claude: await currentClaudePane({ ...pane, agent_session: null }).catch(() => null) };
     return null;
   }));
   const targets: [string, string][] = [];

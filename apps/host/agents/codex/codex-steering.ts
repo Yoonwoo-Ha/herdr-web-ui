@@ -88,6 +88,11 @@ const SEND_NOW: Record<string, { pending: (screen: string, text: string) => bool
   agy: { pending: agySteeringPending, key: "alt+m", restart: false },
 };
 
+/** Whether `screen` still shows `text` waiting in `agent`'s queue under an empty input box: what its Send now key is for. */
+export function sendNowPending(agent: string | null, screen: string, text: string): boolean {
+  return agent !== null && Object.hasOwn(SEND_NOW, agent) && SEND_NOW[agent]!.pending(screen, text);
+}
+
 /**
  * Enter can leave steering pending until a tool boundary. Only Send now may send it at once, and only for `text`.
  * `queued`: agy still works and no queued row of the message was seen to press alt+m for; Enter went in, so no resend.

@@ -249,6 +249,33 @@ unix("sends Pi no queue key once something was typed through this server after t
   expect(frames.find((frame) => frame.type === "submit-result")).toMatchObject({ ok: false, code: "pasted_not_sent" });
 });
 
+// hc names no process of another machine's terminal and reports no Pi session, so no session is proven there and every way
+// into that Pi ends before the paste. If one is opened, Pi's queue key must be the one of that machine's platform:
+// piFollowUpKey reads this machine's, and Pi takes Ctrl+Q on Windows, Alt+Enter elsewhere.
+unix.each([["a Windows PC", "C:\\src"], ["a Linux PC", "/home/me/src"]])("types nothing into Pi on another machine of herdr-core, where its queue key would be a guess (%s)", async (_, cwd) => {
+  const root = mkdtempSync(join(tmpdir(), "pb-"));
+  cleanup.push(async () => { rmSync(root, { recursive: true, force: true }); });
+  const pane: HerdrPane = { pane_id: "p", terminal_id: "p", tab_id: "t", workspace_id: "w", focused: true, revision: 1, agent: "pi", cwd, agent_status: "working", agent_session: null };
+  spyOn(client, "sessionSnapshot").mockImplementation(async () => ({ panes: [{ ...pane }], agents: [{ ...pane }] }) as unknown as SessionSnapshot);
+  spyOn(client, "agentGet").mockImplementation(async () => ({ ...pane }) as never);
+  spyOn(client, "paneGet").mockImplementation(async () => ({ ...pane }));
+  spyOn(client, "paneProcessInfo").mockResolvedValue({ pane_id: "p", other_machine: true, shell_pid: null, foreground_processes: [] });
+  const { delivery, owner, frames } = writer([], async () => ({ panes: [{ ...pane }], agents: [{ ...pane }] }) as unknown as SessionSnapshot);
+  const read = spyOn(client, "paneRead").mockResolvedValue(piBox(""));
+  let pastes = 0;
+  using core = holdingCore(join(root, "core"), { pasted: () => { pastes++; read.mockResolvedValue(piBox("later")); } });
+  const submit = { type: "submit", pane_id: "p", text: "later", payload: "later" } as const;
+  await delivery.pendingFrames.submit(owner, { ...submit, id: 1, delivery: "queue", queue_agent: "pi", agent_only: true });
+  await delivery.pendingFrames.submit(owner, { ...submit, id: 2, delivery: "queue", queue_agent: "pi" });
+  await delivery.pendingFrames.submit(owner, { ...submit, id: 3, delivery: "immediate" });
+  await delivery.pendingFrames.submit(owner, { ...submit, id: 4, delivery: "hold" });
+  for (const row of delivery.pending.list(owner, "p")) await delivery.pendingFrames["pending-action"](owner, { type: "pending-action", id: 5, pane_id: "p", pending_id: row.id, action: "steer" });
+  expect(frames.flatMap((frame) => frame.type === "submit-result" || frame.type === "pending-result" ? [[frame.id, frame.ok ? "kept" : frame.code]] : []))
+    .toEqual([[1, "agent_not_ready"], [2, "invalid_delivery"], [3, "input_not_ready"], [4, "kept"], [5, "input_not_ready"]]);
+  expect(pastes).toBe(0);
+  expect(core.input).toEqual([]);
+});
+
 unix("sends Pi no queue key on Herdr 1 once another client typed after our paste", async () => {
   const f = await fixture();
   const writes: string[] = [];

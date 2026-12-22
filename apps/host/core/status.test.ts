@@ -3,7 +3,6 @@ import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, it, jest, setSystemTime, spyOn } from "bun:test";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { WINDOWS_CTRL_ENTER } from "../../../packages/protocol/herdr-input.ts";
 import type { AgentStatus, HerdrPane } from "../../../packages/protocol/protocol.ts";
 import { foregroundChoice, forgetAbsentClaudePanes } from "../agents/claude/claude-selection.ts";
 import * as claudeSessions from "../agents/claude/claude-sessions.ts";
@@ -2169,12 +2168,13 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
       expect(asked).toEqual([false, true]);
     });
 
-    it.each([false, true])("uses the native steering key if Claude starts working during the paste (Windows %p)", async (windows) => {
+    // Claude Code reads the console's key record of Ctrl+Enter as a line break, and leaves the message in its box
+    it.each([false, true])("steers with the Ctrl+Enter that Claude reads if it starts working during the paste (Windows %p)", async (windows) => {
       const { h, writes, steps, submit, flush, results, on } = await delivering("a stand-in", windows);
       on.paste = () => { delete on.paste; h.next(); h.herdrSays({ ...h.pane, agent_status: "working" }); };
       await submit(17, "steer");
       await flush();
-      expect(writes).toEqual(["paste \u001b[200~steer\u001b[201~", windows ? `paste ${WINDOWS_CTRL_ENTER}` : "keys ctrl+enter"]);
+      expect(writes).toEqual(["paste \u001b[200~steer\u001b[201~", windows ? "paste \u001b[13;5u" : "keys ctrl+enter"]);
       if (windows) expect(steps).not.toContain("keys");
       expect(results()).toMatchObject([{ id: 17, ok: true }]);
     });
@@ -2196,7 +2196,7 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
       expect(results()).toMatchObject([{ id: 19, ok: true }]);
     });
 
-    it("commits a queued message on a native Windows pane with Enter, as anywhere: only a steer needs the key record", async () => {
+    it("commits a queued message on a native Windows pane with Enter, as anywhere: only a steer needs bytes of its own", async () => {
       const d = await delivering("a stand-in", true);
       const { writes, submit, flush, results } = d;
       await submit(18, "queued");

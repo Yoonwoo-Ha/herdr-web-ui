@@ -1,5 +1,8 @@
 import { expect, it, spyOn } from "bun:test";
 import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
+import * as claudeSessions from "../agents/claude/claude-sessions.ts";
+import { foregroundChoice } from "../agents/claude/claude-selection.ts";
+import * as herdr from "../herdr/client.ts";
 import { PendingInputs } from "../panes/pending-input.ts";
 import { claude, collectorSnapshot, handlers, useStatusFixtures } from "./status.fake.ts";
 
@@ -76,6 +79,21 @@ it("learns nothing from a read a pane closed under, nor goes on with a read the 
   await answerStopped();
   // the read under way when the hub stopped returns herdr's answer as it is: no tracker is refreshed for it, nothing learned
   expect({ steps: trace.length, refreshes: refreshes.mock.calls.length }).toEqual(before);
+});
+
+// one roster serves every pane's checks: a send into Pi was refused as "Claude selection changed"
+it("gives the roster of every pane when another read of one Claude overtakes the roster's own", async () => {
+  const { h } = traced();
+  h.herdrSays(pane("w1:p1", "claude", "idle"), pane("w1:p2", "pi", "idle"));
+  spyOn(herdr, "paneProcessInfo").mockImplementation(async (paneId) => ({ pane_id: paneId, shell_pid: 1, foreground_processes: [{ pid: 41001, name: "claude", argv: ["claude"] }] }));
+  const reached = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  spyOn(claudeSessions, "claudeForegroundSession").mockResolvedValue("B")
+    .mockImplementationOnce(async () => { reached.resolve(); await release.promise; return "A"; });
+  const roster = h.status.clientSnapshot();
+  await reached.promise;
+  expect((await foregroundChoice("w1:p1"))?.value).toBe("B");
+  release.resolve();
+  expect((await roster).panes.map((read) => [read.pane_id, read.agent_session?.value])).toEqual([["w1:p1", "B"], ["w1:p2", undefined]]);
 });
 
 it("answers each collector event with the queue's gate, at the snapshot's own time, before its drain, in the order the events came", async () => {

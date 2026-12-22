@@ -1,13 +1,13 @@
 import { OVIS_CLAUDE_SOURCE } from "../../../../packages/protocol/live-session.ts";
 import type { AgentSessionInfo, PaneInfo } from "../../../../packages/protocol/runtime-api.ts";
-import { paneGet, snapshotProcessInfo, type ProcessInfo } from "../../herdr/client.ts";
-import { claudeGeneration, observeClaude } from "./claude-generation.ts";
+import { paneGet, paneProcessInfo, snapshotProcessInfo, type ProcessInfo } from "../../herdr/client.ts";
+import { claudeGeneration, observeClaude, unlessOvertaken } from "./claude-generation.ts";
 import { claudeForegroundSession } from "./claude-sessions.ts";
 import { claudeProcesses } from "./transcript-claude.ts";
 import { foregroundStamp, processAlive, processStartIdentity } from "../../platform/process-start.ts";
 import { freshWindowsProcessTableEntry, tryWindowsProcessTable, windowsProcessStarted, windowsTableWatermark } from "../../platform/windows-processes.ts";
 
-export { claudeGeneration, claudeObservationEpoch, forgetAbsentClaudePanes } from "./claude-generation.ts";
+export { claudeGeneration, claudeObservationEpoch, forgetAbsentClaudePanes, unlessOvertaken } from "./claude-generation.ts";
 
 /** Hooks and runtime reads share one generation. A late read cannot undo a newer observed switch. */
 export async function foregroundChoice(paneId: string, known?: ProcessInfo | null, capture?: (unchanged: () => boolean) => void) {
@@ -18,8 +18,13 @@ export async function foregroundChoice(paneId: string, known?: ProcessInfo | nul
   return observe(only?.pid, value);
 }
 
-export async function selectedPane(paneId: string): Promise<PaneInfo> {
-  return selectedClaudePane(await paneGet(paneId));
+export function selectedPane(paneId: string): Promise<PaneInfo> {
+  return unlessOvertaken(async () => selectedClaudePane(await paneGet(paneId)));
+}
+
+/** `selectedClaudePane` of a pane as a snapshot told it; read again (unlessOvertaken), the process in front is the one of now. */
+export function currentClaudePane(pane: PaneInfo): Promise<PaneInfo> {
+  return unlessOvertaken(async (again) => selectedClaudePane(pane, again ? await paneProcessInfo(pane.pane_id).then((info) => info ?? null, () => null) : undefined));
 }
 
 export function claudeSelectionCurrent(pane: Pick<PaneInfo, "pane_id" | "agent_session">): boolean {

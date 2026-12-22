@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "bun:test";
-import { queueBoxEmpty, queueBoxHolds } from "./native-queue.ts";
+import { copilotAfterPaste, nativeQueueInput, queueBoxEmpty, queueBoxHolds, queuePane } from "./native-queue.ts";
+import type { PendingContextRead } from "./pending-dispatch.ts";
 
 // The live rows of Pi 1.4.0, omp 18.14.0 and OpenCode 2.2.2 during a turn at 60 columns, half a second after the paste
 // of each text below (recorded from the real programs on herdr-core 0.1.23, 2026-12-22).
@@ -118,5 +119,57 @@ describe("the box of an agent that queues with a key of its own", () => {
   it("reads no box in a style it does not know, nor of another agent", () => {
     expect(queueBoxEmpty("omp", " π > model > /tmp ▶────\n❯ ")).toBe(false);
     expect(queueBoxEmpty("gemini", " >   Type your message or @path/to/file")).toBe(false);
+  });
+});
+
+// Copilot 1.0.109 draws its box in one of two frames, by what it knows of the terminal; a signed-out Copilot on a
+// stand-in for the model, at three widths
+const copilotScreens = readFileSync(join(import.meta.dir, "../fixtures/copilot-1.0.109-boxes.txt"), "utf8").split(/^## /m).slice(1).map((section) => {
+  const head = section.slice(0, section.indexOf("\n"));
+  return { head, frame: head.split(" ")[0]!, state: head.slice(head.indexOf(": ") + 2), screen: section.slice(head.length + 1).trimEnd() };
+});
+/** What is read of each state: before a paste, after one, and whether a turn runs whatever herdr says. */
+const COPILOT_READS: Record<string, [ReturnType<typeof nativeQueueInput>, ReturnType<typeof copilotAfterPaste>, boolean]> = {
+  "at rest": ["ready", "idle", false], "plan at rest": ["ready", "idle", false], "a draft at rest": ["draft", "idle", false],
+  "in the turn": ["ready", "waiting", true], "plan, in the turn": ["ready", "waiting", true], "queued in the turn": ["ready", "waiting", true], "a slow model": ["ready", "waiting", true],
+  "our paste in the turn": ["draft", "working", true], "plan, our paste in the turn": ["draft", "working", true], "a wrapped paste in the turn": ["draft", "working", true],
+  // what stands in that box runs as a command
+  "shell at rest": ["draft", null, false], "shell, a command at rest": ["draft", null, false], "shell, in the turn": ["draft", null, true], "shell, a command in the turn": ["draft", null, true],
+};
+
+describe("Copilot's box, in both of its frames", () => {
+  const read = (screen: string) => nativeQueueInput("copilot", { screen, pane: {}, identity: {} } as unknown as PendingContextRead);
+  const works = (screen: string) => queuePane({ agent_status: "idle" } as Parameters<typeof queuePane>[0], "copilot", screen).agent_status === "working";
+
+  it.each(copilotScreens.map((entry) => [entry.head, entry] as const))("is read with its footer (%s)", (_, { frame, head, state, screen }) => {
+    // too narrow for the mode in the footer: the box itself tells of the shell, by its hint or its `!`
+    const narrow = state === "shell, in the turn" && !head.includes(" 100");
+    const expected = narrow ? [frame === "rail" ? "draft" : "unknown", null, true] : COPILOT_READS[state]!;
+    expect([read(screen), copilotAfterPaste(screen), works(screen)]).toEqual(expected as never);
+  });
+
+  it.each(copilotScreens.filter(({ state }) => /our paste|wrapped/.test(state)).map((entry) => [entry.head, entry] as const))("holds our paste and nothing else (%s)", (_, { screen, state }) => {
+    const sent = state.includes("wrapped") ? Array.from({ length: screen.includes("word59") ? 60 : 30 }, (__, i) => `word${i}`).join(" ") : "follow up";
+    expect(queueBoxHolds("copilot", screen, sent)).toBe(true);
+    expect(queueBoxHolds("copilot", typedInto(screen, sent, "x"), sent)).toBe(false);
+    expect(queueBoxEmpty("copilot", screen)).toBe(false);
+  });
+
+  it.each(copilotScreens.filter(({ state }) => state === "in the turn").map((entry) => [entry.head, entry] as const))("is empty in a turn, unless something covers it (%s)", (_, { screen }) => {
+    expect(queueBoxEmpty("copilot", screen)).toBe(true);
+    const card = `${screen}\n\n Do you want to run this command?\n ❯ 1. Yes\n   2. No\n\n ↑/↓ to navigate · enter to select`;
+    expect([read(card), copilotAfterPaste(card), queueBoxEmpty("copilot", card)]).toEqual(["unknown", null, false]);
+  });
+
+  it.each(["", "Plan · Manual Approval · "])("is left alone while a turn is being cancelled, when no key ends it any more (%p)", (mode) => {
+    const rail = copilotScreens.find(({ head }) => head === "rail 60: in the turn")!.screen;
+    const cancelling = rail.replace(/[^\n]+$/u, ` ${mode}◎ Cancelling`);
+    expect([read(cancelling), copilotAfterPaste(cancelling)]).toEqual(["unknown", null]);
+  });
+
+  it("is not taken for the frame of a search field or a form, nor for one whose top is out of sight", () => {
+    const rail = copilotScreens.find(({ head }) => head === "rail 60: in the turn")!.screen;
+    expect(read(rail.replace(/[^\n]+$/u, " enter continue · esc back"))).toBe("unknown");
+    expect(read(rail.replace(/^╻▄+$/mu, "┃ a row"))).toBe("unknown");
   });
 });

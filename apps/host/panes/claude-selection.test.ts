@@ -16,7 +16,7 @@ import * as processStart from "../platform/process-start.ts";
 import * as windowsProcesses from "../platform/windows-processes.ts";
 import { claudeTranscriptPath } from "../agents/claude/transcript-claude.ts";
 import * as claudeSessions from "../agents/claude/claude-sessions.ts";
-import { claudeGeneration, claudeObservationEpoch, claudePendingTarget, claudeWriteTarget, foregroundChoice, forgetAbsentClaudePanes, selectedClaudePane } from "../agents/claude/claude-selection.ts";
+import { claudeGeneration, claudeObservationEpoch, claudePendingTarget, claudeWriteTarget, currentClaudePane, foregroundChoice, forgetAbsentClaudePanes, selectedClaudePane, selectedPane } from "../agents/claude/claude-selection.ts";
 
 const pane = "claude-selection";
 const original = crypto.randomUUID();
@@ -768,6 +768,25 @@ describe.skipIf(process.platform !== "linux")("foreground Claude selection", () 
     read.release();
     await expect(stale).rejects.toMatchObject({ code: "cancelled" });
     expect(claudeGeneration(pane)).toBe(state === "cleared" ? undefined : newer?.selection);
+  });
+
+  it("does not repeat a read of the pane that failed for another reason", async () => {
+    const reads = spyOn(herdr, "paneGet").mockRejectedValue(new herdr.HerdrError("pane_not_found", "gone"));
+    await expect(selectedPane(pane)).rejects.toMatchObject({ code: "pane_not_found" });
+    expect(reads).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for the process in front again when another read overtakes one that rests on a snapshot's processes", async () => {
+    spyOn(herdr, "snapshotProcessInfo").mockReturnValue({ pane_id: pane, foreground_processes: [{ pid: process.pid, name: "claude", argv: ["claude"] }] });
+    const overtaken = () => spyOn(claudeSessions, "claudeForegroundSession").mockImplementationOnce(async () => {
+      expect((await foregroundChoice(pane))?.value).toBe(original);
+      return null;
+    });
+    const raw = await herdr.agentGet(pane);
+    overtaken();
+    await expect(selectedClaudePane(raw)).rejects.toMatchObject({ code: "cancelled", check: "claude-read-overtaken" });
+    overtaken();
+    expect((await currentClaudePane(raw)).agent_session).toMatchObject({ value: original, selection: claudeGeneration(pane) });
   });
 
   it.each(["switched", "returned", "unreadable", "unchanged"])("rechecks the record before returning a decision: %s", async state => {

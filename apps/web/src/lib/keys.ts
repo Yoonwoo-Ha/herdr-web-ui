@@ -1,4 +1,4 @@
-import { WINDOWS_CTRL_ENTER } from "../../../../packages/protocol/herdr-input.ts";
+import { CLAUDE_CTRL_ENTER, WINDOWS_CTRL_ENTER } from "../../../../packages/protocol/herdr-input.ts";
 
 export type KeyBarKey =
   | "Escape" | "Tab" | "Enter" | "BackTab" | "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight"
@@ -214,12 +214,18 @@ export function altOtherKeySequence(event: Pick<KeyboardEvent, "key" | "shiftKey
   return `\u001b[27;${event.shiftKey ? 4 : 3};${code}~`;
 }
 
+/** The form of Ctrl+Enter an agent reads on herdr's Windows control session, where it is not the console's key record. */
+const WINDOWS_CTRL_ENTER_OF: Readonly<Record<string, string>> = { claude: CLAUDE_CTRL_ENTER };
+
 /**
  * Ctrl+Enter under modifyOtherKeys, as xterm encodes it; null keeps xterm.js's own CR. A pane on herdr's
- * Windows control session (`windows`) takes the console key record herdr writes for the real key instead.
+ * Windows control session (`windows`) takes the console key record herdr writes for the real key instead,
+ * and Claude Code, which reads that record as a line break, the sequence it does read.
  */
-export function ctrlEnterSequence(modifyOtherKeys: number, windows = false): string | null {
-  return modifyOtherKeys > 0 ? "\u001b[27;5;13~" : windows ? WINDOWS_CTRL_ENTER : null;
+export function ctrlEnterSequence(modifyOtherKeys: number, windows: boolean, agent: string | null): string | null {
+  if (modifyOtherKeys > 0) return "\u001b[27;5;13~";
+  if (!windows) return null;
+  return (agent !== null && Object.hasOwn(WINDOWS_CTRL_ENTER_OF, agent) ? WINDOWS_CTRL_ENTER_OF[agent] : undefined) ?? WINDOWS_CTRL_ENTER;
 }
 
 /**
@@ -228,7 +234,7 @@ export function ctrlEnterSequence(modifyOtherKeys: number, windows = false): str
  * modifyOtherKeys; herdr holds the pty and encodes `ctrl+enter` in the program's own mode:
  * CSI 27;5;13~ after `CSI > 4;2 m` (Claude Code's "send now"), CR otherwise (herdr 0.9.3).
  * Never for a pane on herdr's Windows control session (`windows`): herdr's name carries no key record there, so a program
- * that asked for no keyboard protocol gets the CR, and ctrlEnterSequence types the real key's record instead.
+ * that asked for no keyboard protocol gets the CR; ctrlEnterSequence types the key instead.
  */
 export function mirroredCtrlEnterKey(mirrored: boolean, modifyOtherKeys: number, windows = false): string | null {
   return mirrored && !windows && modifyOtherKeys === 0 ? "ctrl+enter" : null;

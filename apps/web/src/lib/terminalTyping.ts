@@ -647,7 +647,7 @@ export function createTyping(m: TerminalMount) {
       else if (event.ctrlKey && !event.shiftKey) {
         const windows = paneRef.current !== null && socket.offersWindowsFit(paneRef.current);
         const chord = mirroredCtrlEnterKey(fixedGridRef.current, modifyOtherKeysRef.current, windows);
-        const input = chord !== null ? "\r" : ctrlEnterSequence(modifyOtherKeysRef.current, windows);
+        const input = chord !== null ? "\r" : ctrlEnterSequence(modifyOtherKeysRef.current, windows, m.deps.agentRef.current);
         if (input !== null) enterAs = { input, key: chord };
       }
     });
