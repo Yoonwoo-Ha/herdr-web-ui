@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::fs::{self, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{Shutdown, TcpListener, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::{exit, Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -350,7 +350,13 @@ fn accept_channel(
         loop {
             let mut line = String::new();
             match (&mut reader).take(LINE_LIMIT).read_line(&mut line) {
-                Ok(0) | Err(_) => break,
+                Ok(0) => {
+                    // read to the end: a server that refused to start waits for this before it ends, since on Windows
+                    // its end throws away what was not read by then (apps/host/platform/start-refusal.ts)
+                    let _ = reader.get_ref().shutdown(Shutdown::Write);
+                    break;
+                }
+                Err(_) => break,
                 Ok(_) => {
                     if let Ok(value) = serde_json::from_str::<Value>(&line) {
                         if events.send(Event::Message(generation, value)).is_err() {
@@ -1277,6 +1283,34 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_channel_read_to_its_end_is_closed() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut server = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (sender, events) = mpsc::channel();
+        let closed = Arc::new(AtomicBool::new(false));
+        let reading =
+            thread::spawn(move || accept_channel(7, listener, "t".into(), closed, sender));
+        server
+            .write_all(b"{\"type\":\"hello\",\"token\":\"t\"}\n{\"type\":\"start-refused\",\"reason\":\"No.\"}\n")
+            .unwrap();
+        server.shutdown(Shutdown::Write).unwrap();
+        server
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        // the end, and no timeout
+        assert_eq!(server.read(&mut [0; 1]).unwrap(), 0);
+        reading.join().unwrap();
+        // the launcher still holds the connection it writes to
+        let Ok(Event::Connected(7, _writing)) = events.recv() else {
+            panic!("not connected");
+        };
+        let Ok(Event::Message(7, told)) = events.recv() else {
+            panic!("no message");
+        };
+        assert_eq!(start_refusal(&told).as_deref(), Some("No."));
+    }
 
     #[test]
     fn plan_is_the_last_line() {

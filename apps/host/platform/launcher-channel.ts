@@ -19,8 +19,8 @@ let endChannel: (() => Promise<void>) | undefined;
 /**
  * For a server that ends after what it just said (start-refusal.ts): ends this side of the channel, and is done when the
  * launcher has closed its own. On Windows a process that ends resets its connections, and what the launcher had not
- * read by then is lost. A launcher may never close its side, so the caller waits only so long. Done at once under
- * any other launcher.
+ * read by then is lost. A launcher of 0.5.19 or before never closes its side, so the caller waits only so long. Done at
+ * once under any other launcher.
  */
 export const readByLauncher = (): Promise<void> => endChannel?.() ?? Promise.resolve();
 

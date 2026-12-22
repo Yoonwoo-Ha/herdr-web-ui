@@ -3,7 +3,7 @@ import { withTempDir } from "../packages/protocol/fs-test-helpers.ts";
 import { createHash } from "node:crypto";
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { architectures, assetFile, crateTree, expectedArchitectures, install, OVIS_LAUNCHER, TREE_RELEASE, type Manifest } from "./pty-sidecar.ts";
 
 import { parseWorkflow, runScript } from "./shell-workflow-rules.ts";
@@ -534,5 +534,26 @@ describe("architectures", () => {
     expect(architectures(file(fat)).sort()).toEqual(expectedArchitectures(["aarch64-apple-darwin", "x86_64-apple-darwin"]));
     expect(expectedArchitectures(["x86_64-unknown-linux-musl"])).toEqual(["elf-x86_64"]);
     expect(architectures(file(Buffer.from("#!/bin/sh\n")))).toEqual(["unknown"]);
+  });
+});
+
+describe("the launcher's test on Windows", () => {
+  const root = join(import.meta.dir, "..");
+  const test = "apps/host/services/updates/launcher.test.ts";
+  const workflow = parseWorkflow(join(root, ".github/workflows/pty-sidecar.yml"));
+
+  it("runs before a merge for a pull request that changes the launcher, the test or a file of Ovis the test runs", () => {
+    const paths = (workflow.on as { pull_request: { paths: string[] } }).pull_request.paths.map((pattern) => new Bun.Glob(pattern));
+    // imported by the test, or by the server it writes: join(import.meta.dir, "<file>")
+    const runs = [...readFileSync(join(root, test), "utf8").matchAll(/(?:from |import\.meta\.dir, )"(\.{1,2}\/[^"]+\.ts)"/g)].map((found) => posix.join(posix.dirname(test), found[1]!));
+    expect(runs).toContain("apps/host/platform/launcher-channel.ts");
+    expect([test, "crates/ovis-launcher/src/main.rs", "crates/ovis-launcher/Cargo.lock", ...runs].filter((file) => !paths.some((path) => path.match(file)))).toEqual([]);
+  });
+
+  it("is a step of the Windows build", () => {
+    const job = workflow.jobs["build-windows"]!;
+    expect(job["runs-on"]).toStartWith("windows-");
+    expect(job.if).toBeUndefined();
+    expect((job.steps ?? []).filter((step) => step.run?.includes(test)).map((step) => step.if)).toEqual(["hashFiles('crates/ovis-launcher/Cargo.toml') != ''"]);
   });
 });

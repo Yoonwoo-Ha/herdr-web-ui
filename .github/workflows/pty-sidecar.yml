@@ -9,6 +9,12 @@ on:
       - 'crates/pty-sidecar/**'
       - 'scripts/pty-sidecar.ts'
       - 'apps/host/pty/**'
+      # the launcher, and what its test runs beside it: no other job runs that test on Windows before a merge
+      - 'crates/ovis-launcher/**'
+      - 'apps/host/platform/launcher-channel.ts'
+      - 'apps/host/platform/start-refusal.ts'
+      - 'apps/host/services/updates/launcher-bin.ts'
+      - 'apps/host/services/updates/launcher.test.ts'
       - '.github/workflows/pty-sidecar.yml'
   workflow_call:
     inputs:
