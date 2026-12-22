@@ -8,7 +8,7 @@ const CHIMED_BEFORE_MS = 400;
 const CHANNEL = "ovis:alert-turns";
 
 export interface AlertTurnMessage {
-  type: "claim" | "playing" | "chimed" | "withdraw";
+  type: "claim" | "playing" | "chimed" | "heard" | "withdraw";
   tab: string;
   key: string;
   kind: AlertSoundKind;
@@ -54,13 +54,9 @@ export class AlertTurns {
         // While this tab waits on the pane's next alert, though, a chime is that alert's, or
         // ignoring it would let this tab's rescue chime it a second time.
         if (this.played.has(message.key) && !this.pending.has(message.key)) return [];
-        this.chimed.set(message.key, now);
-        this.claims.delete(message.key);
-        this.announced.delete(message.key);
-        // Cancel the actual pending turn, not just its short-lived lookback. A suspended
-        // tab may not get its timer back until long after the lookback has expired.
-        this.pending.delete(message.key);
-        return [];
+        return this.settle(message.key, now);
+      case "heard":
+        return this.settle(message.key, now);
       case "withdraw": {
         this.claims.get(message.key)?.delete(message.tab);
         this.announced.delete(message.key);
@@ -69,6 +65,16 @@ export class AlertTurns {
         return this.tick(now);
       }
     }
+  }
+
+  private settle(key: string, now: number): Play[] {
+    this.chimed.set(key, now);
+    this.claims.delete(key);
+    this.announced.delete(key);
+    // Cancel the actual pending turn, not just its short-lived lookback. A suspended
+    // tab may not get its timer back until long after the lookback has expired.
+    this.pending.delete(key);
+    return [];
   }
 
   tick(now: number): Play[] {
@@ -86,6 +92,11 @@ export class AlertTurns {
       plays.push({ type: "play", key, kind: pending.kind });
     }
     return plays;
+  }
+
+  /** The alert was taken in at this tab without a chime (its pane is being read here): no other tab chimes it either. */
+  heard(key: string, kind: AlertSoundKind): AlertTurnMessage {
+    return { type: "heard", tab: this.tab, key, kind };
   }
 
   announce(key: string, kind: AlertSoundKind): AlertTurnMessage {
@@ -145,7 +156,7 @@ export class AlertTurns {
 
 function isMessage(value: unknown): value is AlertTurnMessage {
   if (!value || typeof value !== "object") return false;
-  return "type" in value && typeof value.type === "string" && ["claim", "playing", "chimed", "withdraw"].includes(value.type)
+  return "type" in value && typeof value.type === "string" && ["claim", "playing", "chimed", "heard", "withdraw"].includes(value.type)
     && "tab" in value && typeof value.tab === "string"
     && "key" in value && typeof value.key === "string"
     && "kind" in value && (value.kind === "blocked" || value.kind === "done");
@@ -153,7 +164,10 @@ function isMessage(value: unknown): value is AlertTurnMessage {
 
 /** Browser wiring. No Web Locks or secure-context-only UUID API: LAN HTTP works too. */
 export function createAlertTurnPlayer(options: {
-  play: (kind: AlertSoundKind, key: string) => boolean | Promise<boolean>;
+  /** `waiting`: false once another tab settled the alert while its sound was queued here */
+  play: (kind: AlertSoundKind, key: string, waiting: () => boolean) => boolean | Promise<boolean>;
+  /** asks each queued sound again whether it is still wanted */
+  silence?: () => void;
   channel?: BroadcastChannel | null;
 }) {
   const turns = new AlertTurns([...crypto.getRandomValues(new Uint32Array(4))].join("-"));
@@ -180,7 +194,7 @@ export function createAlertTurnPlayer(options: {
         playing.delete(key);
         send(turns.finish(key, played, performance.now()));
       };
-      const result = options.play(kind, key);
+      const result = options.play(kind, key, () => playing.get(key) === attempt);
       if (typeof result === "boolean") finish(result);
       else void result.then(finish);
     }
@@ -192,7 +206,8 @@ export function createAlertTurnPlayer(options: {
       const plays = turns.receive(event.data, performance.now());
       // Only a chime that settled the alert ends this tab's attempt. An ignored late duplicate
       // leaves it, or its result could never clear the pending alert and the pane went silent.
-      if (event.data.type === "chimed" && !turns.has(event.data.key)) playing.delete(event.data.key);
+      if ((event.data.type === "chimed" || event.data.type === "heard") && !turns.has(event.data.key)) playing.delete(event.data.key);
+      if (event.data.type === "heard") options.silence?.();
       run(plays);
     };
   };
@@ -216,9 +231,12 @@ export function createAlertTurnPlayer(options: {
   return {
     chime(key: string, kind: AlertSoundKind) {
       if (!active) return;
-      if (!channel) { void options.play(kind, key); return; }
+      if (!channel) { void options.play(kind, key, () => true); return; }
       send(turns.start(key, kind, performance.now()));
       schedule();
+    },
+    heard(key: string, kind: AlertSoundKind) {
+      if (active) send([turns.heard(key, kind)]);
     },
     dispose() {
       hide();

@@ -92,7 +92,7 @@ function desktopApp({ refuses = false } = {}) {
 }
 
 const machine = (status: string, extra: Partial<HerdrPane> = {}): Machine => ({
-  id: "local", name: "Desk", snapshot: { workspaces: [], tabs: [], panes: [{ pane_id: "w1:p1", workspace_id: "w1", tab_id: "w1:t1", agent: "claude", agent_status: status, terminal_title: "build", ...extra }] },
+  id: "local", name: "Desk", state: "connected", snapshot: { workspaces: [], tabs: [], panes: [{ pane_id: "w1:p1", workspace_id: "w1", tab_id: "w1:t1", agent: "claude", agent_status: status, terminal_title: "build", ...extra }] },
 } as unknown as Machine);
 const status = (agent_status: string, extra: object = {}) => ({ type: "pane-status", pane_id: "w1:p1", agent_status, ...extra }) as unknown as Extract<ServerMessage, { type: "pane-status" }>;
 const exited = { type: "pane-exited", pane_id: "w1:p1" } as unknown as Extract<ServerMessage, { type: "pane-exited" }>;
@@ -111,22 +111,24 @@ const pass = async (ms: number) => { jest.advanceTimersByTime(ms); await settle(
 const shown = () => tray.map(({ body, data }) => `${data.kind}: ${body}`);
 
 const ref = <T,>(current: T) => ({ current });
-const alertParams = (prefs: AlertPrefs, turnStart = new Map<string, number>()) => ({
-  settings: { alertSound: false } as Settings, selectionRef: ref({ machineId: null, paneId: null } as never), drawerOpenRef: ref(false), splitRef: ref(null), splitShownRef: ref(false),
-  machinesRef: ref<Machine[]>([]), alertsRef: ref(prefs), alertsOnRef: ref(true), pushOnRef: ref(false), statusRef: ref(new Map()), turnStartRef: ref(turnStart), lastTurnRef: ref(new Map()), alertSoundRef: ref(false),
+const alertParams = (prefs: AlertPrefs, turnStart = new Map<string, number>(), { alertSound = false, open = null }: { alertSound?: boolean; open?: string | null } = {}) => ({
+  settings: { alertSound } as Settings, selectionRef: ref({ machineId: open === null ? null : "local", paneId: open } as never), drawerOpenRef: ref(false), splitRef: ref(null), splitShownRef: ref(false),
+  machinesRef: ref<Machine[]>([]), alertsRef: ref(prefs), alertsOnRef: ref(true), pushOnRef: ref(false), statusRef: ref(new Map()), turnStartRef: ref(turnStart), lastTurnRef: ref(new Map()), alertSoundRef: ref(alertSound),
 });
 
-async function signals(prefs: AlertPrefs = DEFAULT_ALERTS, beside: ReactNode = null) {
+async function signals(prefs: AlertPrefs = DEFAULT_ALERTS, { beside = null, ...now }: { beside?: ReactNode; alertSound?: boolean; open?: string | null } = {}) {
   let api!: ReturnType<typeof useAlertSignals>;
   const opened: NotificationTarget[] = [];
   const turnStart = new Map<string, number>();
-  const params = alertParams(prefs, turnStart);
+  const params = alertParams(prefs, turnStart, now);
   function Probe() { api = useAlertSignals({ ...params, locked: false }); return null; }
   await page.render(createElement(Fragment, null, createElement(Probe), beside));
   const target = { current: (to: NotificationTarget) => { opened.push(to); } };
   return {
     opened,
     roster: (...machines: Machine[]) => api.onRoster(machines),
+    reconnected: () => api.onRosterOpened(),
+    moved: (from: string, to: string) => api.onAlertPaneMoved("local", from, to),
     status: (at: Machine, message: ReturnType<typeof status>) => api.onPaneStatus(at, message, target),
     exit: (at: Machine) => api.onPaneExited(at, exited, target),
     /** the pane's turn began `ms` ago */
@@ -334,12 +336,146 @@ describe("one rule for the card, the sound and the page's own notification", () 
   });
 });
 
+describe("an alert shown while no page was open", () => {
+  const up = (kind: string, paneId = "w1:p1", machineId = "local") => put(kind, { tag: paneNotificationTag(paneId, machineId), data: { pane_id: paneId, machine_id: machineId, alert_id: `${paneId} ${kind}`, kind } });
+  const titles = () => tray.map(({ title }) => title);
+  const empty = { ...machine("idle"), snapshot: { workspaces: [], tabs: [], panes: [] } } as unknown as Machine;
+
+  for (const [kind, over, holds] of [["input", "working", "blocked"], ["permission", "idle", "blocked"], ["done", "working", "idle"], ["done", "blocked", "done"]] as const) {
+    it(`closes ${kind} on the first roster where the pane is ${over}, and keeps it where the pane is ${holds}`, async () => {
+      windowIs("front");
+      up(kind);
+      const kept = await signals();
+      kept.roster(machine(holds));
+      await settle();
+      expect(titles()).toEqual([kind]);
+      kept.reconnected();
+      kept.roster(machine(over));
+      await settle();
+      expect(titles()).toEqual([]);
+    });
+  }
+
+  it("keeps an error while the pane rests on it", async () => {
+    windowIs("front");
+    up("error");
+    const api = await signals();
+    api.roster(machine("idle", { turn_failed: true }));
+    await settle();
+    expect(titles()).toEqual(["error"]);
+    api.reconnected();
+    api.roster(machine("idle"));
+    await settle();
+    expect(titles()).toEqual([]);
+  });
+
+  it("closes a closed pane's, but not the news that its terminal ended", async () => {
+    windowIs("front");
+    const api = await signals();
+    api.roster(machine("blocked"));
+    await settle();
+    up("input");
+    up("ended", "w1:p2");
+    put("all terminals stopped", { tag: "herdr-pc-terminals-lost", data: { machine_id: "local" } });
+    api.roster(empty);
+    await settle();
+    expect(titles()).toEqual(["ended", "all terminals stopped"]);
+  });
+
+  it("leaves a PC alone that is away, and goes through its alerts once it is back", async () => {
+    windowIs("front");
+    up("input", "w1:p1", "pc-2");
+    const remote = (state: string) => ({ ...machine("idle"), id: "pc-2", state }) as unknown as Machine;
+    const api = await signals();
+    api.roster(machine("idle"), remote("connecting"));
+    await settle();
+    expect(titles()).toEqual(["input"]);
+    api.roster(machine("idle"), remote("connected"));
+    await settle();
+    expect(titles()).toEqual([]);
+  });
+
+  it("keeps the question of a pane that herdr moved under a new ID while it waits", async () => {
+    windowIs("front");
+    const api = await signals();
+    api.roster(machine("blocked"));
+    up("input");
+    api.moved("w1:p1", "w2:p1");
+    api.roster(machine("blocked", { pane_id: "w2:p1" }));
+    await settle();
+    expect(titles()).toEqual(["input"]);
+    api.reconnected();
+    api.roster(machine("working", { pane_id: "w2:p1" }));
+    await settle();
+    expect(titles()).toEqual([]);
+  });
+
+  it("keeps a question asked after the roster it is measured by", async () => {
+    windowIs("front");
+    const api = await signals();
+    api.roster(machine("working"));
+    api.status(machine("working"), status("blocked"));
+    up("input");
+    await settle();
+    expect(titles()).toEqual(["input"]);
+  });
+
+  it("closes a finish by a status told after the roster, also one that says again what this page took the pane for", async () => {
+    windowIs("front");
+    const api = await signals();
+    api.roster(machine("working"));
+    await settle();
+    up("done");
+    api.reconnected();
+    // the roster runs ahead of the finish's event, and the agent works on before the alerts are listed
+    api.roster(machine("done"));
+    api.status(machine("done"), status("working"));
+    await settle();
+    expect(titles()).toEqual([]);
+  });
+
+  it("closes them in the desktop app too, whose worker never lists any", async () => {
+    windowIs("away");
+    desktopApp();
+    const api = await signals();
+    api.roster(machine("working"));
+    api.status(machine("working", { agent_kind: "question" }), status("blocked"));
+    await settle();
+    expect(tray).toHaveLength(1);
+    api.roster(empty);
+    await settle();
+    expect(tray).toEqual([]);
+  });
+});
+
+describe("the alert sound with two windows of Ovis", () => {
+  const messages: unknown[] = [];
+  class Channel { onmessage = null; postMessage(message: unknown) { messages.push(message); } close() {} }
+  async function reading(state: "front" | "covered") {
+    windowIs(state);
+    messages.length = 0;
+    page.setGlobals({ BroadcastChannel: Channel });
+    const api = await signals(DEFAULT_ALERTS, { alertSound: true, open: "w1:p1" });
+    api.roster(machine("working"));
+    api.status(machine("working"), status("blocked"));
+    return messages.map((message) => (message as { type: string }).type);
+  }
+
+  it("tells the other window that the question is being read in this one", async () => {
+    expect(await reading("front")).toEqual(["heard"]);
+  });
+
+  it("leaves the other window its sound while this one is covered", async () => {
+    expect(await reading("covered")).toEqual([]);
+  });
+});
+
 describe("an alert that is over", () => {
   it("takes an error's card away once the pane works again, and leaves another pane's", async () => {
     windowIs("front");
     page.setGlobals({ ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } });
     const failed = { turn_failed: true } as const;
-    const api = await signals({ ...DEFAULT_ALERTS, error: true }, createElement(SettingsProvider, null, createElement(Droplet, { onOpen: () => {} })));
+    const api = await signals({ ...DEFAULT_ALERTS, error: true }, { beside: createElement(SettingsProvider, null, createElement(Droplet, { onOpen: () => {} })) });
     const card = () => page.window.document.querySelector(".droplet")?.getAttribute("data-phase");
     api.roster(machine("working"));
     await act(async () => { api.status(machine("idle", failed), status("idle", failed)); });
@@ -377,22 +513,24 @@ describe("alerts through the page's roster feed", () => {
   const laptop = (...panes: Machine[]): Machine => ({ ...machine("idle"), name: "Laptop", state: "connected", snapshot: { workspaces: [], tabs: [], panes: panes.flatMap(({ snapshot }) => snapshot?.panes ?? []) } } as unknown as Machine);
   afterEach(() => { installOtherPcs(null); });
 
-  async function feed(prefs: AlertPrefs = DEFAULT_ALERTS) {
+  async function feed(prefs: AlertPrefs = DEFAULT_ALERTS, { desktop = true } = {}) {
     windowIs("away");
-    desktopApp();
+    if (desktop) desktopApp();
     // the feed's batches run on the test's clock
     Object.assign(page.window, { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout });
     let pc!: OtherPcEvents;
     const pcs = new OtherPcs({
-      open: async () => ({ close: noop, fetch: async () => Response.json({}) }) as unknown as OtherPcTransport,
+      open: async () => ({ route: "relay", close: noop, fetch: async () => Response.json({}) }) as unknown as OtherPcTransport,
       events: (_id, _transport, events) => { pc = events; return noop; },
       hidden: () => false, onVisibility: () => noop, setTimeout: () => noop, storage: null, foldKey: (id) => id,
     });
     pcs.setCandidates([{ server_id: "pc2", name: "Laptop", relay: "https://relay.example" }]);
     installOtherPcs(pcs);
     const heard = new Set<(message: ServerMessage) => void>();
+    const lost = new Set<() => void>();
     const socket = {
-      machineEventsAvailable: true, machineEventsNotify: false, outputStopped: false, connect: noop, setMachineEvents: noop, onDisconnect: () => noop,
+      machineEventsAvailable: true, machineEventsNotify: false, outputStopped: false, connect: noop, setMachineEvents: noop,
+      onDisconnect(listener: () => void) { lost.add(listener); return () => { lost.delete(listener); }; },
       on(listener: (message: ServerMessage) => void) { heard.add(listener); return () => { heard.delete(listener); }; },
     };
     const machineSessions = { get: () => ({ socket }), closeAll: noop } as unknown as MachineSessionRegistry;
@@ -423,14 +561,17 @@ describe("alerts through the page's roster feed", () => {
     }
     await page.render(createElement(Probe));
     await act(async () => { pcs.setFolded(laptopId, false); });
+    await act(async () => { pc.live(true); });
     const local = (message: object) => act(async () => { for (const listener of [...heard]) listener(message as ServerMessage); });
     return {
       roster: (row: Machine) => local({ type: "machine-event", event: { type: "machines", machines: [{ ...row, state: "connected" }] } }),
       status: (word: string) => local({ type: "machine-event", event: { type: "machine-message", machine_id: "local", message: status(word) } }),
       tell: (message: object) => local({ type: "machine-event", event: { type: "machine-message", machine_id: "local", message } }),
       lock: () => act(async () => { lock(true); }),
+      reconnect: () => act(async () => { for (const listener of [...lost]) listener(); }),
       laptop: {
         roster: (...panes: Machine[]) => act(async () => { pc.machines([laptop(...panes)]); }),
+        reconnect: () => act(async () => { pc.live(false); pc.live(true); }),
         status: (word: string) => act(async () => { pc.message({ type: "machine-message", machine_id: "local", message: status(word) }); }),
       },
       pass: (ms: number) => act(async () => { jest.advanceTimersByTime(ms); }),
@@ -522,4 +663,36 @@ describe("alerts through the page's roster feed", () => {
     await api.pass(1_600);
     expect(shown()).toEqual(["input: waiting for your input"]);
   });
+
+  it("closes nothing by a row the page kept because the PC's roster could not be read", async () => {
+    const api = await feed(DEFAULT_ALERTS, { desktop: false });
+    await api.roster(machine("working"));
+    // asked while this page was away: its row still says that the agent works
+    put("Desk · build", { tag: paneNotificationTag("w1:p1", "local"), body: "waiting for your input", data: { pane_id: "w1:p1", machine_id: "local", alert_id: "a", kind: "input" } });
+    await api.reconnect();
+    const unreadable = machine("blocked");
+    await api.roster({ ...unreadable, snapshot: { ...unreadable.snapshot, agent_refs: [{ pane_id: "no such pane" }] } } as unknown as Machine);
+    await settle();
+    expect(tray).toHaveLength(1);
+    await api.roster(machine("working"));
+    await settle();
+    expect(tray).toEqual([]);
+  });
+
+  for (const [what, panes] of [["closed", []], ["answered", [machine("working")]]] as const) {
+    it(`takes back the question of another PC's pane ${what} while its session was away, by that PC's own roster`, async () => {
+      const api = await feed();
+      await api.laptop.roster(machine("working"));
+      await api.roster(machine("idle"));
+      await api.laptop.status("blocked");
+      await api.pass(1_600);
+      expect(shown()).toEqual(["input: waiting for your input"]);
+      await api.laptop.roster(machine("blocked"));
+      expect(tray).toHaveLength(1);
+      await api.laptop.reconnect();
+      expect(tray).toHaveLength(1);
+      await api.laptop.roster(...panes);
+      expect(tray).toEqual([]);
+    });
+  }
 });

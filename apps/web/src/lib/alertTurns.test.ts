@@ -34,6 +34,30 @@ describe("alert turns with a local clock", () => {
     expect(tab.tick(350)).toEqual([]);
   });
 
+  it("drops an alert whose pane is being read in another tab, whichever of the two hears of it first", () => {
+    const reader = new AlertTurns("a");
+    const early = new AlertTurns("b");
+    early.start(key, "blocked", 0);
+    early.receive(reader.heard(key, "blocked"), 20);
+    expect(early.tick(5_000)).toEqual([]);
+    const late = new AlertTurns("c");
+    late.receive(reader.heard(key, "blocked"), 0);
+    expect(late.start(key, "blocked", 20)).toEqual([]);
+    expect(late.tick(5_000)).toEqual([]);
+    // the pane's next question is its own
+    expect(late.start(key, "blocked", 6_000)).toHaveLength(1);
+  });
+
+  it("drops the pane's next question read in another tab, right after it chimed the first one itself", () => {
+    const tab = new AlertTurns("b");
+    tab.start(key, "blocked", 0);
+    expect(tab.tick(150)).toEqual([play]);
+    tab.finish(key, true, 150);
+    tab.receive(new AlertTurns("a").heard(key, "blocked"), 800);
+    expect(tab.start(key, "blocked", 820)).toEqual([]);
+    expect(tab.tick(5_000)).toEqual([]);
+  });
+
   it("rescues a question when the winning tab never chimes", () => {
     const tab = new AlertTurns("b");
     tab.start(key, "blocked", 0);
@@ -248,6 +272,29 @@ describe("alert turns with a local clock", () => {
     expect(heard).toEqual(["blocked"]);
     player.dispose();
   });
+  it("takes back a sound still queued once another tab reads its alert", () => {
+    jest.useFakeTimers();
+    const channel = { onmessage: null as ((event: MessageEvent<unknown>) => void) | null, postMessage() {}, close() {} };
+    const queued: (() => boolean)[] = [];
+    let silenced = 0;
+    const player = createAlertTurnPlayer({
+      channel: channel as unknown as BroadcastChannel,
+      play: (_kind, _key, waiting) => { queued.push(waiting); return new Promise(() => {}); },
+      silence: () => { silenced += 1; },
+    });
+    try {
+      for (const pane of [key, "another-pane"]) player.chime(pane, "blocked");
+      jest.advanceTimersByTime(150);
+      expect(queued.map((waiting) => waiting())).toEqual([true, true]);
+      channel.onmessage?.({ data: new AlertTurns("b").heard(key, "blocked") } as MessageEvent<unknown>);
+      expect(queued.map((waiting) => waiting())).toEqual([false, true]);
+      expect(silenced).toBe(1);
+    } finally {
+      player.dispose();
+      jest.useRealTimers();
+    }
+  });
+
   it("still tells the pane's next question after a peer's chime came while its own was queued", async () => {
     jest.useFakeTimers();
     const channel = { onmessage: null as ((event: MessageEvent<unknown>) => void) | null, postMessage() {}, close() {} };

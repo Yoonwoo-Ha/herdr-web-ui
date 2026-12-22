@@ -241,16 +241,30 @@ export async function checkAlertSound(browser: Browser, origin: string): Promise
       assert.equal(delta, 2, "exactly one chime across two tabs for the same alert");
       console.log("PASS two open tabs chime once for a shared alert");
 
-      await report(otherPane, "working");
-      await Promise.all(tabs.map((tab) => seen(otherPane, "working", tab)));
-      const frontBefore = await counts();
-      assert.equal(await page.evaluate(() => document.visibilityState), "visible");
-      await report(otherPane, "blocked");
-      await Promise.all(tabs.map((tab) => seen(otherPane, "blocked", tab)));
+      // A pane open in the window in use is being read there: no tab chimes for it. While that window is only visible
+      // (another program's is in use), nobody reads it, and the other tab tells its question. Every page here has the
+      // focus as Playwright shows it, so the second half takes it from the first tab.
+      const askInFront = async () => {
+        await Promise.all(tabs.map(quiet));
+        await report(otherPane, "working");
+        await Promise.all(tabs.map((tab) => seen(otherPane, "working", tab)));
+        const before = await counts();
+        assert.equal(await page.evaluate(() => document.visibilityState), "visible");
+        await report(otherPane, "blocked");
+        await Promise.all(tabs.map((tab) => seen(otherPane, "blocked", tab)));
+        return before;
+      };
+      const readBefore = await askInFront();
+      await noSecondChime(readBefore);
+      assert.deepEqual(await counts(), readBefore, "no tab chimes for a question read in tab A");
+      console.log("PASS no tab chimes for a question in front of the tab in use");
+
+      await page.evaluate(() => { document.hasFocus = () => false; });
+      const frontBefore = await askInFront();
       await second.waitForFunction((count) => (window as unknown as { chimes: number[] }).chimes.length >= count + 2, frontBefore[1]!);
       await noSecondChime(frontBefore);
-      assert.deepEqual(await counts(), [frontBefore[0], frontBefore[1]! + 2], "tab B tells a question in front of tab A");
-      console.log("PASS the other tab tells a question in front of the first tab");
+      assert.deepEqual(await counts(), [frontBefore[0], frontBefore[1]! + 2], "tab B tells a question in front of tab A, which is not in use");
+      console.log("PASS the other tab tells a question in front of a first tab not in use");
 
       await Promise.all(tabs.map(quiet));
       await report(thirdPane, "working");

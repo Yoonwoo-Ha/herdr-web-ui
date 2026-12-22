@@ -1,3 +1,4 @@
+import { isAgentBusy } from "../../../../packages/protocol/agent-status.ts";
 import type { AgentStatus } from "../../../../packages/protocol/protocol.ts";
 import { alertBodyIn, blockedAlertKind, ENDED_NOTIFICATION_BODY, ERROR_NOTIFICATION_BODY, paneNotificationTag, pcNotificationTag, PERMISSION_NOTIFICATION_BODY, statusNotificationBody, TERMINALS_LOST_NOTIFICATION_BODY, type AlertKind } from "../../../../packages/protocol/notify-policy.ts";
 import { currentLanguage } from "./i18n.ts";
@@ -134,6 +135,46 @@ export async function dismissPaneNotifications(paneId: string, machineId: string
 }
 
 /**
+ * Whether what an alert told is over, now that its pane has `status` (undefined: the pane is gone). A terminal that
+ * ended has no pane any more: that alert is news, not something waiting, and stays.
+ */
+export function alertIsOver(kind: AlertKind | undefined, status: AgentStatus | undefined): boolean {
+  if (kind === "ended") return false;
+  if (status === undefined) return true;
+  if (kind === "done") return isAgentBusy(status);
+  if (kind === "error") return status !== "failed";
+  return kind !== undefined && status !== "blocked";
+}
+
+/**
+ * Closes each pane's alert up on this device that `over` says is over, asked once the worker has listed them. As in
+ * dismissPaneNotifications, the worker's are listed again: an old handle can close the alert that took its tag meanwhile.
+ */
+export async function closeAlerts(over: (alert: { machineId: string; paneId: string; kind: AlertKind | undefined }) => boolean): Promise<void> {
+  const isOver = (alert: Notification): boolean => {
+    const data = alert.data as { pane_id?: string | null; machine_id?: string; kind?: AlertKind } | null;
+    return data?.pane_id ? over({ machineId: data.machine_id ?? "local", paneId: data.pane_id, kind: data.kind }) : false;
+  };
+  for (const alert of openPageNotifications.keys()) {
+    if (!isOver(alert)) continue;
+    openPageNotifications.delete(alert);
+    alert.close();
+  }
+  try {
+    const registration = await alertWorker();
+    if (!registration?.getNotifications) return;
+    const ended = new Set((await registration.getNotifications()).filter(isOver).map(alertIdOf));
+    ended.delete(undefined);
+    if (ended.size === 0) return;
+    for (const alert of await registration.getNotifications()) {
+      if (ended.has(alertIdOf(alert)) && isOver(alert)) alert.close();
+    }
+  } catch {
+    // If listing is unavailable, leave the worker's alerts alone.
+  }
+}
+
+/**
  * Shown through the service worker when there is one: Android Chrome has no
  * `new Notification()`, and the worker's notificationclick (apps/web/public/sw.js) selects the
  * pane. The constructor is for a page without a worker, and for the desktop app (`alertWorker`).
@@ -168,13 +209,12 @@ async function show(paneId: string | null, title: string, notice: { body: string
       }
       return;
     }
-    if (desktop) {
-      delete options.tag;
-      for (const [alert, shownAs] of openPageNotifications) {
-        if (shownAs !== tag) continue;
-        openPageNotifications.delete(alert);
-        alert.close();
-      }
+    if (desktop) delete options.tag;
+    for (const [alert, shownAs] of openPageNotifications) {
+      if (shownAs !== tag) continue;
+      openPageNotifications.delete(alert);
+      // elsewhere the tag takes its place, and the old handle could close the new alert
+      if (desktop) alert.close();
     }
     const notification = new globalThis.Notification(title, options);
     openPageNotifications.set(notification, tag);

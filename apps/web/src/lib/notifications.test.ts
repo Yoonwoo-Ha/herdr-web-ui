@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import type { AgentStatus } from "../../../../packages/protocol/protocol.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
 import { alertKindAllowed, parseAlerts } from "../../../../packages/protocol/notify-policy.ts";
-import { alertPcAllowed, alertStatus, alertsAllow, dismissedAlertStatus, dismissPaneNotifications, paneAlertsMuted, shouldNotifyStatus, showPaneEndedNotification, showPaneStatusNotification } from "./notifications.ts";
+import { alertPcAllowed, alertStatus, alertsAllow, closeAlerts, dismissedAlertStatus, dismissPaneNotifications, paneAlertsMuted, shouldNotifyStatus, showPaneEndedNotification, showPaneStatusNotification } from "./notifications.ts";
 
 describe("alertStatus", () => {
   it("takes a pane at rest that waits on its turn's background work for working, and leaves the rest as they are", () => {
@@ -200,6 +200,65 @@ describe("tab alerts shown through the worker", () => {
     await dismissPaneNotifications("w1:p1", "local", "blocked");
 
     expect(centre.alertIds()).toEqual(["new-input"]);
+  });
+
+  for (const kind of ["ended", "input"]) {
+    it(`leaves a new alert (${kind}) that replaced an old one while those that are over are listed`, async () => {
+      const pane = { pane_id: "w1:p1", machine_id: "local" };
+      const tag = "herdr-pane-w1:p1";
+      let first = true;
+      const centre = notificationCentre({ replaceByTag: true, afterList: () => {
+        if (!first) return;
+        first = false;
+        centre.add(tag, { ...pane, alert_id: "new", kind });
+      } });
+      centre.add(tag, { ...pane, alert_id: "old", kind: "input" });
+
+      await closeAlerts((alert) => alert.kind === "input");
+
+      expect(centre.alertIds()).toEqual(["new"]);
+    });
+  }
+
+  describe("in a browser without the worker, where an old handle closes what its tag shows now", () => {
+    let up: Map<string, string>;
+    function browserWithoutWorker(): void {
+      up = new Map();
+      hiddenTabWithWorker();
+      Object.defineProperty(globalThis, "navigator", { configurable: true, value: { serviceWorker: { getRegistration: async () => undefined } } });
+      class ByTag extends EventTarget {
+        static permission = "granted";
+        readonly data: unknown;
+        private readonly tag: string;
+        constructor(_title: string, options: { tag: string; body: string; data: unknown }) {
+          super();
+          this.data = options.data;
+          this.tag = options.tag;
+          up.set(options.tag, options.body);
+        }
+        close(): void { up.delete(this.tag); }
+      }
+      (globalThis as { Notification?: unknown }).Notification = ByTag;
+    }
+    afterEach(() => closeAlerts(() => true));
+
+    it("closes an alert once: the pane's next one stays", async () => {
+      browserWithoutWorker();
+      await showPaneStatusNotification("w1:p1", "Mac · codex", "blocked");
+      await closeAlerts(({ kind }) => kind === "input");
+      expect(up.size).toBe(0);
+      await showPaneStatusNotification("w1:p1", "Mac · codex", "done");
+      await closeAlerts(({ kind }) => kind === "input");
+      expect([...up.values()]).toEqual(["work finished"]);
+    });
+
+    it("keeps the news that a terminal ended, shown in place of its question", async () => {
+      browserWithoutWorker();
+      await showPaneStatusNotification("w1:p1", "Mac · codex", "blocked");
+      await showPaneEndedNotification("w1:p1", "Mac · codex");
+      await closeAlerts(({ kind }) => kind === "input");
+      expect(up.size).toBe(1);
+    });
   });
 });
 
