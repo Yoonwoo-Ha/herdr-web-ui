@@ -20,6 +20,8 @@ interface Props {
   /** a background task's title while Agy works with background work running: Agy holds what is queued until it is ready */
   agyBackground?: string | null;
   blocked: boolean;
+  /** Chat cannot send to this conversation: a message that waits is only copied or discarded */
+  readOnly?: boolean;
   inert?: boolean;
   unsaved: boolean;
   isBusy: (id: string) => boolean;
@@ -52,7 +54,7 @@ export function pendingStatus(message: Pick<PendingMessageView, "state" | "error
 }
 
 /** Pending text is separate from the transcript; Send now acts on its ID, never on its text. */
-export function PendingMessages({ messages, active = true, connected, agent, agyBackground = null, blocked, inert = false, unsaved, isBusy, onSendNow, onEdit, onDiscard }: Props) {
+export function PendingMessages({ messages, active = true, connected, agent, agyBackground = null, blocked, readOnly = false, inert = false, unsaved, isBusy, onSendNow, onEdit, onDiscard }: Props) {
   const t = useT();
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -71,18 +73,18 @@ export function PendingMessages({ messages, active = true, connected, agent, agy
       const busy = isBusy(message.id) || message.state === "sending";
       const uncertain = message.state === "uncertain";
       const sent = message.error?.code === "pi_transcript_pending" || message.error?.code === "transcript_unconfirmed" || message.error?.code === "pi_transcript_target_changed";
-      const status = pendingStatus(message, busy, t, agyBackground);
+      const status = readOnly && !uncertain && !sent && !busy ? null : pendingStatus(message, busy, t, agyBackground);
       return <li key={message.id} className="pending-message flex flex-col items-end mt-[var(--space-2)] first:mt-0" data-state={message.state}>
         <div className={`pending-message-bubble ${CHAT_BUBBLE_BASE_CLS} block min-h-[var(--control-h)] text-text-strong whitespace-pre-wrap text-start cursor-text select-text`} aria-busy={busy || undefined}>{message.text}</div>
         <div className="pending-message-meta flex items-center justify-end gap-[var(--space-1)] max-w-full">
-          <span className={PENDING_NOTE_CLASS} role="status">{status}</span>
-          {!uncertain && !sent && message.error?.code !== "first_message_unverified" && <button type="button" className={PENDING_SEND_CLASS}
+          {status !== null && <span className={PENDING_NOTE_CLASS} role="status">{status}</span>}
+          {!readOnly && !uncertain && !sent && message.error?.code !== "first_message_unverified" && <button type="button" className={PENDING_SEND_CLASS}
             aria-label={`${t("Send now")}: ${message.text}`} aria-busy={busy || undefined} title={t("Send now")}
             disabled={!connected || blocked || busy} onClick={(event) => {
               const target = event.currentTarget, keyboard = event.detail === 0, stack = target.closest(".terminal-stack"), owner = stack?.getAttribute("data-pane-owner") ?? null;
               void onSendNow(message.id).finally(() => restoreFocus(keyboard, target, stack, owner));
             }}><ArrowUp aria-hidden="true" /><span>{t("Send now")}</span></button>}
-          {!uncertain && !sent && message.serverOwned && <button type="button" className={PENDING_ACTION_CLASS}
+          {!readOnly && !uncertain && !sent && message.serverOwned && <button type="button" className={PENDING_ACTION_CLASS}
             aria-label={`${t("Edit queued message")}: ${message.text}`} title={t("Edit queued message")}
             disabled={busy || message.resendInFlight || message.serverOwned && !connected} onClick={(event) => {
               const target = event.currentTarget, stack = target.closest(".terminal-stack"), owner = stack?.getAttribute("data-pane-owner");
@@ -91,7 +93,7 @@ export function PendingMessages({ messages, active = true, connected, agent, agy
                   stack.querySelector<HTMLTextAreaElement>(".composer-text")?.focus({ preventScroll: true });
               });
             }}><Pencil aria-hidden="true" /></button>}
-          {(uncertain || sent) && <button type="button" className={PENDING_ACTION_CLASS} aria-label={copied === message.id ? t("Copied") : t("Copy message")}
+          {(readOnly || uncertain || sent) && <button type="button" className={PENDING_ACTION_CLASS} aria-label={copied === message.id ? t("Copied") : t("Copy message")}
             title={t("Copy message")} onClick={(event) => {
               const text = event.currentTarget.closest(".pending-message")?.querySelector<HTMLElement>(".pending-message-bubble");
               void copyText(message.text, text).then((ok) => { if (ok) setCopied(message.id); });

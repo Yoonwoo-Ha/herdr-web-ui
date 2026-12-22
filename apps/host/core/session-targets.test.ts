@@ -31,6 +31,19 @@ it("names why a Codex pane on Windows has no target, and names nothing where a t
   }
 });
 
+it("names an Antigravity pane on Windows as one that takes no target, whatever was reported for it, and nowhere else", () => {
+  delete process.env["OVIS_HC_MACHINE"];
+  const agy = { ...snapshot, panes: [pane("agy", "agy"), pane("told", "agy", { agent: "agy", kind: "id", value: "session", source: "herdr:antigravity_cli" }), pane("pi", "pi")] } as unknown as SessionSnapshot;
+  for (const runtime of [HERDR, HERDR_CORE]) {
+    const refusals = targetRefusals(agy, "win32", runtime, "1");
+    expect(Object.keys(refusals)).toEqual(["agy", "told"]);
+    expect(refusals["told"]).toEqual({ code: "platform_unsupported", message: expect.stringContaining("Antigravity") });
+    for (const platform of ["linux", "darwin"] as const) expect(targetRefusals(agy, platform, runtime, "1")).toEqual({});
+  }
+  process.env["OVIS_HC_MACHINE"] = "other";
+  expect(targetRefusals(agy, "win32")).toEqual({});
+});
+
 it("names what a Codex without a target needs on each runtime", () => {
   delete process.env["OVIS_HC_MACHINE"];
   const off = targetRefusals(snapshot, "linux", HERDR_CORE, "0");

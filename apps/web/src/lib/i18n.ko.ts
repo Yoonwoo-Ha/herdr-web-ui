@@ -198,6 +198,8 @@ const BASE: Record<string, string> = {
   "soon": "준비 중",
   "Terminal": "터미널",
   "Open Terminal": "터미널 열기",
+  "This PC can't send to the selected conversation. Your draft stayed here. Use the terminal.": "이 PC에서 선택한 대화로 보낼 수 없습니다. 초안은 남아 있습니다. 터미널을 사용하세요.",
+  "Read only": "읽기 전용",
   "herdr {version} · protocol {protocol}": "herdr {version} · 프로토콜 {protocol}",
   "herdr-core {version} · protocol {protocol}": "herdr-core {version} · 프로토콜 {protocol}",
   "live": "연결됨",

@@ -199,6 +199,14 @@ it("verifies an Antigravity side question in its pane lane and keeps the guard u
   expect(transcript).toHaveBeenCalledTimes(2);
 });
 
+it("types no side question into an Antigravity whose conversation is known only for reading", async () => {
+  const agents = new AgentController({}, new SessionManager(() => "one"));
+  using _transcript = spyOn(agents, "transcript").mockResolvedValue({ source: "agy-transcript", path: "history", agy: { root: "root", path: "history", session: "s", pid: 42, started: "now", readOnly: true } });
+  using prompt = spyOn(herdr, "agentPrompt").mockResolvedValue(undefined);
+  await expect(agents.askAgy("p", "/btw hello", "s", async (_pane, work) => work(), new AbortController().signal)).rejects.toMatchObject({ code: "pending_target_changed" });
+  expect(prompt).not.toHaveBeenCalled();
+});
+
 it("parallelizes and deduplicates has(kind) calls in available()", async () => {
   const agents = new AgentController({}, new SessionManager(() => "one"));
   const manifests = spyOn(herdr, "agentManifests").mockResolvedValue({

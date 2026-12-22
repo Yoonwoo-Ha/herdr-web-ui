@@ -30,6 +30,7 @@ import type { useLocalHealth } from "./lib/useLocalHealth.ts";
 import type { useUpdates } from "./lib/updates.ts";
 import type { useCommandPalette } from "./lib/useCommandPalette.ts";
 import type { usePaneObserving } from "./lib/paneObserving.ts";
+import { useChatReadOnly } from "./lib/chatReadOnly.ts";
 import type { useSettingsDialog } from "./lib/useSettingsDialog.ts";
 import type { usePreferencesSync } from "./lib/preferencesSync.ts";
 import type { useNotificationSwitch } from "./lib/useNotifications.ts";
@@ -137,6 +138,10 @@ export function AppDialogs({
   useEffect(() => { if (!paletteOpen) paletteCanCloseRef.current = () => true; }, [paletteOpen]);
   usePhoneSheetBack(() => (paletteCanCloseRef.current() ? (setPaletteOpen(false), undefined) : false), paletteOpen);
 
+  const diffMachine = machines.find((item) => item.id === diffViewing?.machineId);
+  const diffPane = diffMachine?.snapshot?.panes.find((pane) => pane.pane_id === diffViewing?.paneId);
+  const diffReadOnly = useChatReadOnly(diffViewing?.machineId ?? "local", diffPane?.pane_id ?? null, diffPane?.agent ?? null, diffMachine?.state === "connected");
+
   const recentMachineIds = JSON.stringify(sidebarMachines.map((machine) => machine.id));
   const selectedAvailable = selectedPaneId !== null && availableTarget(sidebarMachines, { machineId: selectedMachineId, paneId: selectedPaneId }) !== null;
   useEffect(() => {
@@ -214,9 +219,8 @@ export function AppDialogs({
       {diffViewing !== null && <MachineContext.Provider value={diffViewing.machineId}><LazySurface mode="modal" onClose={closeDiff} resetKey={`${diffViewing.scope}:${diffViewing.path}`}>
         <RepoDiffViewer key={`${diffViewing.scope}:${diffViewing.path}`} target={diffViewing} onClose={closeDiff} onOpenFile={(path) => openFilePopup({ path, paneId: diffViewing.paneId, machineId: diffViewing.machineId })} keyboardActive={!settingsOpen && viewing === null} note={(() => {
           // only the diff's own pane on its own PC takes its notes, never the one selected now
-          const machine = machines.find((item) => item.id === diffViewing.machineId);
-          const block = noteBlock({ paneId: diffViewing.paneId, pane: machine?.snapshot?.panes.find((pane) => pane.pane_id === diffViewing.paneId), terminal: undefined, watching: auth?.role === "watch", observing: diffPaneObserving === "watching", mounted: diffPaneObserving !== "unknown", reachable: machine?.state === "connected" });
-          return { machine: machine?.name ?? diffViewing.machineId, blocked: block === null ? null : noteBlockWord(t, block) };
+          const block = noteBlock({ paneId: diffViewing.paneId, pane: diffPane, terminal: undefined, watching: auth?.role === "watch", observing: diffPaneObserving === "watching", mounted: diffPaneObserving !== "unknown", reachable: diffMachine?.state === "connected", readOnly: diffReadOnly });
+          return { machine: diffMachine?.name ?? diffViewing.machineId, blocked: block === null ? null : noteBlockWord(t, block) };
         })()} />
       </LazySurface></MachineContext.Provider>}
       {viewing !== null && <MachineContext.Provider value={viewing.machineId}><LazySurface mode="modal" onClose={closeFile} resetKey={fileViewerKey(viewing)}>

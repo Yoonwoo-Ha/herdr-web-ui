@@ -46,6 +46,12 @@ const WINDOWS_CODEX: TargetRefusal = {
   message: "Ovis cannot confirm on Windows which conversation this Codex terminal shows, so it offers no target for it. Check the conversation in Terminal before sending.",
 };
 
+/** Chat shows this conversation and cannot send to it: what agy-windows-reading.ts proves is enough to read, never to type. */
+const READ_ONLY_ON_WINDOWS: ReadonlyMap<string | null | undefined, TargetRefusal> = new Map([["agy", {
+  code: "platform_unsupported",
+  message: "Ovis can only read an Antigravity conversation on Windows: it cannot confirm which one this terminal takes input for, so it offers no target for it. Send from Terminal.",
+}]]);
+
 const CODEX_OFF: TargetRefusal = {
   code: "codex_target_off",
   message: `Ovis on herdr-core confirms a Codex conversation only when its host runs with OVIS_CODEX_SHELL=1 and Codex is ${CODEX_SERVER_RANGE}. Set it, restart Ovis and open Codex in a new tab. Until then use Terminal.`,
@@ -59,19 +65,22 @@ const CODEX_UNNAMED: TargetRefusal = {
 };
 
 /**
- * Why a local Codex pane has no target, by pane ID. On herdr-core a Codex conversation is confirmed only through the private
- * app server its shell launches it on (codex-servers.ts), which the host must opt in to and which needs a POSIX shell, a Unix
- * socket and a folder only this account owns: none of these exists on Windows. Herdr is told it by its own Codex hook.
+ * Why a local Codex pane has no target, and on Windows an Antigravity pane, by pane ID. On herdr-core a Codex
+ * conversation is confirmed only through the private app server its shell launches it on (codex-servers.ts), which the
+ * host must opt in to and which needs a POSIX shell, a Unix socket and a folder only this account owns: none of these
+ * exists on Windows. Herdr is told it by its own Codex hook.
  */
 export function targetRefusals(snapshot: SessionSnapshot, platform: NodeJS.Platform = process.platform,
   runtime: RuntimeCapabilities = capabilities(), optedIn = process.env["OVIS_CODEX_SHELL"]): Record<string, TargetRefusal> {
   // a machine bridge's panes run on the other PC, whose platform and settings are not this one's
   if (process.env["OVIS_HC_MACHINE"]) return {};
   const refusal = platform === "win32" ? WINDOWS_CODEX : runtime.runtime === "herdr" ? CODEX_UNNAMED : optedIn === "1" ? null : CODEX_OFF;
-  if (refusal === null) return {};
-  return Object.fromEntries(snapshot.panes
-    .filter((pane) => pane.agent === "codex" && sessionBinding(pane, snapshot.herdr_lifetime) === null)
-    .map((pane) => [pane.pane_id, refusal]));
+  return Object.fromEntries(snapshot.panes.flatMap((pane): [string, TargetRefusal][] => {
+    // whatever session was reported for it: only this host's own look makes an Antigravity target (confirmedTargets)
+    const readOnly = platform === "win32" ? READ_ONLY_ON_WINDOWS.get(pane.agent) : undefined;
+    if (readOnly) return [[pane.pane_id, readOnly]];
+    return refusal !== null && pane.agent === "codex" && sessionBinding(pane, snapshot.herdr_lifetime) === null ? [[pane.pane_id, refusal]] : [];
+  }));
 }
 
 /**

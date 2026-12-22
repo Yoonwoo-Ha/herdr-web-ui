@@ -26,6 +26,7 @@ import { useT } from "../lib/i18n.ts";
 import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { focusPaneInput } from "../lib/paneCanvas.ts";
 import { usePaneObserving } from "../lib/paneObserving.ts";
+import { useChatReadOnly } from "../lib/chatReadOnly.ts";
 import { panelLists, type PanelList } from "../lib/panelLists.ts";
 import type { RepoComparison, RepoDiffTarget } from "../lib/repoDiff.ts";
 import { pageLabel, shownAddress } from "../lib/webPanel.ts";
@@ -138,6 +139,7 @@ function DiffTab({ pane, doc, shown, watching, reachable, machineName, revision,
   const t = useT();
   const machineId = useMachineId();
   const observing = usePaneObserving(paneStorageId(machineId, pane.pane_id));
+  const readOnly = useChatReadOnly(machineId, pane.pane_id, pane.agent ?? null, reachable);
   const { directory, scope, base, head, path, oldPath } = doc;
   const root = doc.comparison?.repository_root, headOid = doc.comparison?.head_oid, baseOid = doc.comparison?.base_oid, mergeBase = doc.comparison?.merge_base_oid;
   // by what the document says, not by the object: a record read again from storage (another window wrote one) is a
@@ -146,7 +148,7 @@ function DiffTab({ pane, doc, shown, watching, reachable, machineName, revision,
     machineId, paneId: pane.pane_id, directory, scope, base, head, path, oldPath,
     comparison: root === undefined || headOid === undefined || baseOid === undefined || mergeBase === undefined ? null : { repository_root: root, head_oid: headOid, base_oid: baseOid, merge_base_oid: mergeBase },
   }), [machineId, pane.pane_id, directory, scope, base, head, path, oldPath, root, headOid, baseOid, mergeBase]);
-  const block = noteBlock({ paneId: pane.pane_id, pane: doc.origin === undefined ? pane : undefined, terminal: doc.terminal, watching, observing: observing === "watching", mounted: observing !== "unknown", reachable });
+  const block = noteBlock({ paneId: pane.pane_id, pane: doc.origin === undefined ? pane : undefined, terminal: doc.terminal, watching, observing: observing === "watching", mounted: observing !== "unknown", reachable, readOnly });
   return <RepoDiffViewer pane target={target} onClose={onClose} onOpenFile={onOpenFile} keyboardActive={shown} revision={revision}
     note={{ machine: machineName, blocked: block === null ? null : noteBlockWord(t, block), origin: doc.origin }} />;
 }

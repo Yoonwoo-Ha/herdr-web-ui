@@ -202,6 +202,8 @@ const BASE: Record<string, string> = {
   "soon": "即将",
   "Terminal": "终端",
   "Open Terminal": "打开终端",
+  "This PC can't send to the selected conversation. Your draft stayed here. Use the terminal.": "这台电脑无法向所选的对话发送消息。草稿已保留。请使用终端。",
+  "Read only": "只读",
   "herdr {version} · protocol {protocol}": "herdr {version} · 协议 {protocol}",
   "herdr-core {version} · protocol {protocol}": "herdr-core {version} · 协议 {protocol}",
   "live": "已连接",

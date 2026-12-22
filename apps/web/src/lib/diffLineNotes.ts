@@ -84,7 +84,7 @@ export function noteOverflows(waiting: readonly ReplyComment[], draft: string, q
   return messageWithComments([...next, { id: "", quote, comment: note.trim() }], draft).length > MAX_COMPOSER_CHARS;
 }
 
-export type NoteBlock = "no-pane" | "pc-offline" | "pane-gone" | "watching" | "pane-not-open" | "observing" | "no-agent";
+export type NoteBlock = "no-pane" | "pc-offline" | "pane-gone" | "watching" | "pane-not-open" | "observing" | "no-agent" | "read-only";
 
 /**
  * Why the diff's own pane cannot take a note, or null when it can. Only that pane ever does: never
@@ -92,7 +92,7 @@ export type NoteBlock = "no-pane" | "pc-offline" | "pane-gone" | "watching" | "p
  * that was kept: a diff in a pane's document panel (lib/docPanels.ts) may stand beside another pane by now, and a
  * pane that does not show that terminal is not the diff's own, whatever its ID.
  */
-export function noteBlock({ paneId, pane, terminal, watching, observing = false, mounted = true, reachable = true }: { paneId: string | null; reachable?: boolean; mounted?: boolean; pane: { terminal_id?: string | undefined; agent?: string | null | undefined; agent_status: AgentStatus } | undefined; terminal: string | undefined; watching: boolean; observing?: boolean }): NoteBlock | null {
+export function noteBlock({ paneId, pane, terminal, watching, observing = false, mounted = true, reachable = true, readOnly = false }: { paneId: string | null; reachable?: boolean; mounted?: boolean; readOnly?: boolean; pane: { terminal_id?: string | undefined; agent?: string | null | undefined; agent_status: AgentStatus } | undefined; terminal: string | undefined; watching: boolean; observing?: boolean }): NoteBlock | null {
   if (paneId === null) return "no-pane";
   if (!reachable) return "pc-offline";
   if (pane === undefined || (terminal !== undefined && pane.terminal_id !== terminal)) return "pane-gone";
@@ -101,6 +101,8 @@ export function noteBlock({ paneId, pane, terminal, watching, observing = false,
   if (!mounted) return "pane-not-open";
   if (observing) return "observing";
   if (pane.agent === null || pane.agent === undefined || pane.agent === "") return "no-agent";
+  // no message box takes the note there (chatReadOnly.ts)
+  if (readOnly) return "read-only";
   return null;
 }
 
@@ -113,5 +115,6 @@ export function noteBlockWord(t: Translate, block: NoteBlock): string {
     case "pane-not-open": return t("Open the pane this diff came from first, so this window knows it can type there.");
     case "observing": return t("This window only watches the pane while another one types in it. Click the pane to type, then add the note.");
     case "no-agent": return t("No agent is running in the pane this diff came from.");
+    case "read-only": return t("This PC can't send to the selected conversation. Your draft stayed here. Use the terminal.");
   }
 }

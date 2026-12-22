@@ -200,6 +200,8 @@ const BASE: Record<string, string> = {
   "soon": "近日",
   "Terminal": "ターミナル",
   "Open Terminal": "ターミナルを開く",
+  "This PC can't send to the selected conversation. Your draft stayed here. Use the terminal.": "この PC から選択した会話に送信できません。下書きは残っています。ターミナルを使ってください。",
+  "Read only": "読み取り専用",
   "herdr {version} · protocol {protocol}": "herdr {version} · プロトコル {protocol}",
   "herdr-core {version} · protocol {protocol}": "herdr-core {version} · プロトコル {protocol}",
   "live": "接続中",

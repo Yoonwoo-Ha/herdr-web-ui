@@ -869,6 +869,8 @@ export async function handleSideQuestionRequest(request: Request, pathname: stri
     const [{ pane, cwd }, transcript] = await Promise.all([sources.pane(paneId), sources.transcript(paneId)]);
     if (transcript === null) return jsonResponse({ error: { code: "side_question_no_conversation", message: "This pane has no saved conversation to ask about yet." } }, 409);
     if (transcript.source === "agy-transcript" && "agy" in transcript && transcript.agy) {
+      // `/btw` is typed into the terminal, which a conversation known only for reading does not allow
+      if (transcript.agy.readOnly) throw unsupported();
       return jsonResponse(await askAgy(paneId, pane, transcript.agy, question, cwd, request.signal, { terminal: sources.terminal, locate, runner, ...(sources.agyPollMs ? { pollMs: sources.agyPollMs } : {}) }) satisfies SideQuestionAnswer);
     }
     const scratchRoot = sources.scratchRoot ?? tmpdir();

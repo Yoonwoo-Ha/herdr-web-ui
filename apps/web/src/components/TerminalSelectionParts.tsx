@@ -26,9 +26,11 @@ export interface TerminalSelectionRowProps {
   selectionSheetGeneration: RefObject<number>;
   noteClipboard: (note: string) => void;
   setNativeSelectText: (text: string | null) => void;
+  /** the selection may go into the message: false where Chat has no message box (chatReadOnly) */
+  quotes: boolean;
 }
 
-export function TerminalSelectionRow({ paneId, machineId, title, selectionQuote, touchHandles, paste, paneRef, chatViewRef, termRef, cancelTouchRef, captureNativeSelectTextRef, selectionSheetGeneration, noteClipboard, setNativeSelectText }: TerminalSelectionRowProps) {
+export function TerminalSelectionRow({ quotes, paneId, machineId, title, selectionQuote, touchHandles, paste, paneRef, chatViewRef, termRef, cancelTouchRef, captureNativeSelectTextRef, selectionSheetGeneration, noteClipboard, setNativeSelectText }: TerminalSelectionRowProps) {
   const t = useT();
   const menu = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -63,7 +65,7 @@ export function TerminalSelectionRow({ paneId, machineId, title, selectionQuote,
     <div ref={menu} className={touchHandles ? "terminal-selection-menu" : "terminal-banner-row"}
       role={touchHandles ? "group" : undefined} aria-label={touchHandles ? t("Select text") : undefined}
       onMouseDown={(event) => event.preventDefault()}>
-      <button type="button" className="terminal-banner terminal-banner-action terminal-quote"
+      {quotes && <button type="button" className="terminal-banner terminal-banner-action terminal-quote"
         onClick={() => {
           if (selectionQuote.action === "copy") {
             const host = termRef.current?.element?.parentElement;
@@ -85,7 +87,7 @@ export function TerminalSelectionRow({ paneId, machineId, title, selectionQuote,
           noteClipboard(t("Added to the message draft"));
         }}>
         {selectionQuote.action === "copy" ? <><ClipboardCheck aria-hidden="true" />{t("Copy")}</> : <><Quote aria-hidden="true" />{t("Quote in message")}</>}
-      </button>
+      </button>}
       {touchHandles && paste && (
         <button type="button" className="terminal-banner terminal-banner-action terminal-quote"
           aria-label={t("Paste")} aria-description={paste.target}

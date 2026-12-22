@@ -305,7 +305,7 @@ export class AgentController {
     return serialize(paneId, () => admitted<void>(paneId, writer, async () => {
       if (!allowed()) throw new HerdrError("cancelled", "The side question is no longer current");
       const now = await this.transcript(paneId).catch(() => null);
-      if (now?.source !== "agy-transcript" || !("agy" in now) || now.agy?.session !== session) {
+      if (now?.source !== "agy-transcript" || !("agy" in now) || now.agy?.readOnly || now.agy?.session !== session) {
         throw withCheck(new HerdrError("pending_target_changed", "The pane no longer runs that Antigravity conversation"), "agy-conversation-changed");
       }
       return undefined;

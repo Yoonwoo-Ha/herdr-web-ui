@@ -195,7 +195,7 @@ export async function openWorker(route: RouteRequest, input: WorkerLaunch, lifet
     const screen = drawn ? await paneRead({ paneId: to, source: "detection", format: "text" }).catch(() => null) : null;
     // a screen that cannot be read still shows what it showed last
     const trust = screen ? !!parseAgyTrust(screen.text) : drawn && waiting?.reason === "task_folder_trust";
-    return { confirmed: !!target && !overdue, asking, trust, same, busy: isAgentBusy(status), refusal: target ? undefined : targetRefusals(roster)[to]?.code };
+    return { confirmed: !!target && !overdue, asking, trust, same, busy: isAgentBusy(status), refusal: target || drawn ? undefined : targetRefusals(roster)[to]?.code };
   };
   /** Why this host cannot confirm the new Codex, once its time to name its conversation is over. One confirmed before has no such reason. */
   const codexRefusal = async (known: string | undefined): Promise<string | undefined> => {

@@ -16,6 +16,8 @@ export interface HeldQueueProps {
   queueOwner: string;
   queued: readonly HeldMessage[];
   inert: boolean;
+  /** Chat cannot send to this conversation: what was held stays to be read, copied and discarded */
+  readOnly: boolean;
   readyForQueue: boolean;
   heldFold: boolean;
   heldHidden: boolean;
@@ -36,7 +38,7 @@ export interface HeldQueueProps {
 }
 
 /** The chat lens's held messages, each edited, sent now or discarded on its own. */
-export function HeldQueue({ queueOwner, queued, inert, readyForQueue, heldFold, heldHidden, heldToggle, setHeldToggle, setHeldOpened, heldListRef, connected, held, secretActive, heldByOpenQueue, queueSending, setQueueSending, sendingRef, queueError, setQueueError, sendComposerText }: HeldQueueProps) {
+export function HeldQueue({ queueOwner, queued, inert, readOnly, readyForQueue, heldFold, heldHidden, heldToggle, setHeldToggle, setHeldOpened, heldListRef, connected, held, secretActive, heldByOpenQueue, queueSending, setQueueSending, sendingRef, queueError, setQueueError, sendComposerText }: HeldQueueProps) {
   const t = useT();
   const queueStore = messageQueues;
   return (
@@ -54,8 +56,8 @@ export function HeldQueue({ queueOwner, queued, inert, readyForQueue, heldFold, 
             const caption = <>
               <span className={cn("composer-queue-mark inline-flex flex-none [&_svg]:w-[1em] [&_svg]:h-[1em]", readyForQueue && "text-accent")} aria-hidden="true"><Clock /></span>
               <span className="composer-queue-caption">
-                {t(readyForQueue ? "Held message — review and send" : "Held until the agent is ready")}
-                <> · {queued.length === 1 ? t("{n} message", { n: 1 }) : t("{n} messages", { n: queued.length })}</>
+                {!readOnly && <>{t(readyForQueue ? "Held message — review and send" : "Held until the agent is ready")} · </>}
+                <>{queued.length === 1 ? t("{n} message", { n: 1 }) : t("{n} messages", { n: queued.length })}</>
               </span>
             </>;
             return <div className={`composer-queue-heading flex-none flex items-center gap-[var(--space-1)] px-[var(--space-2)] py-[var(--space-1)] text-meta ${readyForQueue ? "text-text" : "text-text-dim"}`}>
@@ -82,11 +84,12 @@ export function HeldQueue({ queueOwner, queued, inert, readyForQueue, heldFold, 
               aria-label={t("Queued message {n}", { n: index + 1 })}
               maxLength={MAX_COMPOSER_CHARS}
               disabled={queueStore.isSending(message.id)}
+              readOnly={readOnly}
               spellCheck autoCapitalize="sentences" autoCorrect="on"
               onChange={(event) => { queueStore.edit(queueOwner, message.id, event.target.value); }}
             />
             <div className="composer-queue-actions flex gap-[var(--space-1-5)]">
-              <button type="button" className={cn("btn composer-queue-send h-[var(--bar-control-h)] min-h-[var(--bar-control-h)] [@media(max-width:480px)]:min-h-[var(--touch-target)] px-[var(--space-2-5)] text-meta", readyForQueue && "btn-primary")}
+              {!readOnly && <button type="button" className={cn("btn composer-queue-send h-[var(--bar-control-h)] min-h-[var(--bar-control-h)] [@media(max-width:480px)]:min-h-[var(--touch-target)] px-[var(--space-2-5)] text-meta", readyForQueue && "btn-primary")}
                 disabled={!connected || held || secretActive || queueSending !== null || queued.some((item) => queueStore.isSending(item.id)) || heldByOpenQueue || message.text.trim().length === 0}
                 title={heldByOpenQueue ? t("Codex has a question open in the terminal: answer it above first") : undefined}
                 onClick={() => {
@@ -101,7 +104,7 @@ export function HeldQueue({ queueOwner, queued, inert, readyForQueue, heldFold, 
                     })
                     .catch(() => setQueueError({ owner, id: message.id, text: t("Not confirmed. Check the terminal before sending again.") }))
                     .finally(() => { queueStore.endSend(owner, message.id); sendingRef.current = false; setQueueSending(null); });
-                }}>{t("Send now")}</button>
+                }}>{t("Send now")}</button>}
               <button type="button" className="btn btn-ghost composer-queue-discard h-[var(--bar-control-h)] min-h-[var(--bar-control-h)] px-[var(--space-2-5)] text-text-dim text-meta [@media(max-width:480px)]:inline-grid [@media(max-width:480px)]:place-items-center [@media(max-width:480px)]:w-[var(--touch-target)] [@media(max-width:480px)]:min-h-[var(--touch-target)] [@media(max-width:480px)]:px-0 [&_svg]:hidden [@media(max-width:480px)]:[&_svg]:block [@media(max-width:480px)]:[&_svg]:w-[var(--fs-lg)] [@media(max-width:480px)]:[&_svg]:h-[var(--fs-lg)]" disabled={queueStore.isSending(message.id)}
                 onClick={() => { queueStore.remove(queueOwner, message.id); }}>
                 <span className="composer-queue-discard-text [@media(max-width:480px)]:absolute [@media(max-width:480px)]:w-px [@media(max-width:480px)]:h-px [@media(max-width:480px)]:overflow-hidden [@media(max-width:480px)]:[clip-path:inset(50%)] [@media(max-width:480px)]:whitespace-nowrap">{t("Discard")}</span><X aria-hidden="true" />

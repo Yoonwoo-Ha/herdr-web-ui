@@ -10,7 +10,11 @@ import { recentProcessTable } from "../common/agent-processes.ts";
 import { descendantProcesses, type ProcessRow } from "../../platform/windows-processes.ts";
 import { agyStartScreenUnused } from "../common/start-screen.ts";
 
-export interface AgyStore { root: string; session: string; path: string; pid: number; started: string; ledgerIdentity?: string | null | undefined }
+export interface AgyStore {
+  root: string; session: string; path: string; pid: number; started: string; ledgerIdentity?: string | null | undefined;
+  /** set only on what Windows allows to be read (AgyReading), so that never passes for a store input is bound to */
+  readOnly?: never;
+}
 
 /** Only paths held by the selected process are candidates; directory contents aren't evidence. */
 export function agyStoreFromLocks(paths: readonly string[]): Pick<AgyStore, "root" | "session" | "path" | "ledgerIdentity"> | null {
@@ -238,7 +242,7 @@ export async function agyShown(pane: Pick<HerdrPane, "agent" | "pane_id">): Prom
   } catch { return undefined; }
 }
 
-export function sameAgyStore(a: AgyStore, b: AgyStore | null): boolean {
+export function sameAgyStore(a: Omit<AgyStore, "readOnly">, b: Omit<AgyStore, "readOnly"> | null): boolean {
   return b !== null && a.pid === b.pid && a.started === b.started && a.path === b.path
     && a.ledgerIdentity === b.ledgerIdentity;
 }
