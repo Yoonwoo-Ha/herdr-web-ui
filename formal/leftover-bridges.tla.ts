@@ -25,7 +25,7 @@
  */
 import { LeftoverBridges } from "../apps/host/services/machines/leftover-bridges.ts";
 
-interface Bridge { readonly name: 0 | 1; readonly pid: number }
+interface Bridge { readonly name: 0 | 1; readonly pid: number; readonly birth: { readonly value: string } }
 interface Link { readonly nr: number }
 interface Question { readonly link: number; readonly about: 0 | 1; read: "runs" | "gone" | "back" | null; readonly settle: (now: "runs" | "gone" | Bridge) => void; readonly fail: (error: Error) => void }
 
@@ -84,7 +84,7 @@ export const firstIsFound = (): void => {
   if (life[0] !== "none") return;
   life[0] = "runs";
   known[0] = true;
-  bridges.found({ name: 0, pid: 1 });
+  bridges.found({ name: 0, pid: 1, birth: { value: "0" } });
 };
 
 export const secondIsFound = (samePid: boolean): void => {
@@ -95,7 +95,7 @@ export const secondIsFound = (samePid: boolean): void => {
   } else if (samePid) return;
   life[1] = "runs";
   known[1] = true;
-  bridges.found({ name: 1, pid: secondPid });
+  bridges.found({ name: 1, pid: secondPid, birth: { value: "1" } });
 };
 
 export const firstIsStartedAgain = (samePid: boolean): void => {
@@ -133,7 +133,7 @@ export const answers = (at: 0 | 1, how: "read" | "no answer" | "about another PC
   else if (how === "about another PC" || question.read === null) question.settle("gone");
   else if (question.read === "back") {
     known[1] = true;
-    question.settle({ name: 1, pid: secondPid });
+    question.settle({ name: 1, pid: secondPid, birth: { value: "1" } });
   } else question.settle(question.read);
 };
 

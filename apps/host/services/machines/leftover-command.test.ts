@@ -235,6 +235,10 @@ describe.skipIf(process.platform === "win32")("whether the older helper is gone,
     const back = registered(5000, { platform: "win32", value: "1734000050000" });
     const body = `BODY C:\\x.json ${Buffer.from(JSON.stringify(back)).toString("base64")}`;
     expect(await now(whole("was none", body, "is 5000 win32 R 1734000050000"), cim)).toEqual(leftoverBridge(back, "windows"));
+    // one whose registration has no birth takes the one read there, so a later process at its pid is told from it
+    const seen = await now(whole("was none", `BODY C:\\x.json ${Buffer.from(JSON.stringify({ ...back, birth: undefined })).toString("base64")}`, "is 5000 win32 R 1734000050000"), cim) as LeftoverBridge;
+    expect([seen.pid, seen.birth?.value, seen.command]).toEqual([5000, "1734000050000", null]);
+    expect(await leftoverNow(windows(whole("was win32 R 1734000090000", "absent")), seen)).toBe("gone");
     expect(await now(whole("was none", body, "is 5000 none"), cim)).toBe("gone");
     expect(await now(whole("was none", body), cim)).toBe("runs");
     expect(asks[0]).toContain("At 4321 'was'");

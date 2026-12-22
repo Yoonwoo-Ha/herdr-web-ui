@@ -281,7 +281,9 @@ export async function leftoverNow(ssh: SshConnection, bridge: LeftoverBridge): P
   // an entry with no birth left by the bridge that is gone, its pid now another process's
   if (!back.birth && back.pid === bridge.pid) return "gone";
   const is = toldOf(back.pid, back.birth, line(`is ${back.pid}`));
-  return is.state === "runs" ? back : is.state === "gone" ? "gone" : "runs";
+  if (is.state !== "runs") return is.state === "gone" ? "gone" : "runs";
+  back.birth ??= is.birth;
+  return back;
 }
 
 /**

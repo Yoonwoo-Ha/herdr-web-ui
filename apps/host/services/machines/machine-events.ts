@@ -8,6 +8,8 @@ import { decidedRowTokens, reportedTokenValues, snapshotWithoutHiddenTokens, wit
 
 export interface MachineEventDocument {
   manager: Pick<MachineManager, "subscribe" | "list">;
+  /** whose page it is: only an owner's that may act has a PC asked anything (MachineManager.rosterShown) */
+  viewer?: { readonly owner?: boolean; readonly readOnly?: boolean } | undefined;
   preferences?: { get(): SharedPreferences; subscribe(listener: (preferences: SharedPreferences) => void): () => void } | undefined;
   herdrSidebar?: { get(): AgentRowTokens | null; subscribe(listener: (agents: AgentRowTokens | null) => void): () => void } | undefined;
   seen?: { list(): SeenFinish[]; subscribe(listener: (finish: SeenFinish) => void): () => void } | undefined;
@@ -18,7 +20,7 @@ export interface MachineEventDocument {
 }
 
 /** Initial documents and subsequent invalidations use exactly the same redaction on either transport. */
-export function subscribeMachineEvents({ manager, preferences, herdrSidebar, seen, browserPanels, pairings }: MachineEventDocument, send: (event: MachineEvent) => void): () => void {
+export function subscribeMachineEvents({ manager, viewer, preferences, herdrSidebar, seen, browserPanels, pairings }: MachineEventDocument, send: (event: MachineEvent) => void): () => void {
   const stops: Array<() => void> = [];
   let active = true;
   let lastRoster: string | null = null;
@@ -53,7 +55,7 @@ export function subscribeMachineEvents({ manager, preferences, herdrSidebar, see
       tell(event.type === "machine-message" && event.message.type === "snapshot"
         ? { ...event, message: { ...event.message, snapshot: snapshotWithoutHiddenTokens(rows, event.message.snapshot) } }
         : event);
-    }));
+    }, { asks: viewer?.owner === true && viewer.readOnly === false }));
     const sendPreferences = (shared: SharedPreferences) => tell({ type: "preferences", preferences: shared });
     if (preferences) {
       stops.push(preferences.subscribe(sendPreferences));

@@ -7,7 +7,7 @@
  *
  * The turns of a check are verified by formal/leftover-bridges.tla.ts.
  */
-export class LeftoverBridges<Bridge extends { readonly pid: number }, Link extends object> {
+export class LeftoverBridges<Bridge extends { readonly pid: number; readonly birth: { readonly value: string } | null }, Link extends object> {
   private left: Bridge[] = [];
   private round: { readonly link: Link; again: boolean } | undefined;
 
@@ -44,8 +44,9 @@ export class LeftoverBridges<Bridge extends { readonly pid: number }, Link exten
       if (!current()) break;
       const kept = this.left.filter((bridge) => { const at = asked.indexOf(bridge); return at < 0 || said[at] === "runs"; });
       if (kept.length === this.left.length) continue;
-      // one that came back, unless it was found by other means since
-      for (const now of said) if (typeof now === "object" && !kept.some(({ pid }) => pid === now.pid)) kept.push(now);
+      // one that came back, unless it was found by other means since, or is one asked about here: its own answer let it go
+      const askedAbout = (now: Bridge): boolean => now.birth !== null && asked.some(({ pid, birth }) => pid === now.pid && birth?.value === now.birth!.value);
+      for (const now of said) if (typeof now === "object" && !kept.some(({ pid }) => pid === now.pid) && !askedAbout(now)) kept.push(now);
       this.left = kept;
       this.changed();
     }

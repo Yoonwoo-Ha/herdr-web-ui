@@ -154,7 +154,7 @@ async function terminalSocket(route: RouteRequest, machineId: string | null): Pr
   const events = useMachineEvents ? eventSubscription(route, true) : undefined;
   if (events?.issuedKey) headers.append("set-cookie", streamCookie(events.issuedKey, isSecureRequest(request)));
   const machineEvents = machines && events ? {
-    manager: machines, preferences, herdrSidebar, seen, browserPanels: ctx.services.browserPanels ?? undefined, pairings: events.pairings,
+    manager: machines, viewer: permissions, preferences, herdrSidebar, seen, browserPanels: ctx.services.browserPanels ?? undefined, pairings: events.pairings,
   } : undefined;
   const managedReceipts = options.bridgeOnly === true && ctx.peer.kind !== "relay" && bearerMatches(request, token);
   const upgraded = ctx.upgrade(request, { headers, data: auditConnection(connectionData({

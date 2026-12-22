@@ -124,6 +124,8 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
       const wire = rosterWire(url.searchParams);
       const shown = () => withoutHiddenTokens(herdrSidebar?.get() ?? null, manager.list()).map((machine) => wireMachine(machine, { ...wire, compact: false }));
       if (asked.length === 0) {
+        // it can have a PC asked over SSH, which neither a watcher nor a guest causes
+        if (owner && !readOnly) manager.rosterShown();
         if (!wire.compact) return jsonResponse({ machines: shown() } satisfies MachineRoster);
         return jsonResponse({ machines: shown().map((machine) => wireMachine(machine, wire)) } satisfies { machines: WireMachine[] });
       }
@@ -223,7 +225,7 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
           };
           const wire = rosterWire(url.searchParams);
           // `browser-panels` only to a stream that asked for it (browser_panels=1): an older client would not know it
-          stop = subscribeMachineEvents({ manager, preferences, herdrSidebar, seen, browserPanels: wire.browserPanels ? browserPanels : undefined, pairings },
+          stop = subscribeMachineEvents({ manager, viewer: { owner, readOnly }, preferences, herdrSidebar, seen, browserPanels: wire.browserPanels ? browserPanels : undefined, pairings },
             (event) => send(`data: ${JSON.stringify(wireMachineEvent(event, wire))}\n\n`));
           if (closed) { stop(); return; }
           // Named SSE event so EventSource clients can observe liveness via addEventListener("heartbeat")

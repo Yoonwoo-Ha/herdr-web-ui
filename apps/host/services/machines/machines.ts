@@ -46,7 +46,7 @@ import { addressBootId, addressOrigin, AddressPcError, AddressPcRefused, checkAd
 import { predatesFinish, snapshotAfterStatus } from "../../../../packages/protocol/pane-status.ts";
 import { RemoteFailures } from "./remote-failures.ts";
 import { deleteLegacyRelayPc, readLegacyRelayPcs, readLegacyRelayPcsSnapshot, type LegacyRelayPc, type LegacyRelayPcsSnapshot } from "./legacy-relay-pcs.ts";
-import { DEFAULT_SETTINGS, DEMANDED_RETRY_INTERVAL_MS, forAlerts, HC_MACHINE_MANAGED, type JobState, MOVE_OFFER_MS, olderOrderRead, OWN_CHECK_WAIT_MS, OWN_UPDATE_POLL_MS, OWN_UPDATE_START_MS, OWN_UPDATES_AT_ONCE, type Runtime, savedOrigin, SETUP_JOBS_AT_ONCE, SOURCE_CHECK_INTERVAL_MS, type SourceCheck, type SourceProof, type StoredMachine, TERMINAL, waitsOnApproval } from "./machines-parts.ts";
+import { DEFAULT_SETTINGS, DEMANDED_RETRY_INTERVAL_MS, forAlerts, HC_MACHINE_MANAGED, type JobState, LEFTOVER_ASK_MS, MOVE_OFFER_MS, olderOrderRead, OWN_CHECK_WAIT_MS, OWN_UPDATE_POLL_MS, OWN_UPDATE_START_MS, OWN_UPDATES_AT_ONCE, type Runtime, savedOrigin, SETUP_JOBS_AT_ONCE, SOURCE_CHECK_INTERVAL_MS, type SourceCheck, type SourceProof, type StoredMachine, TERMINAL, waitsOnApproval } from "./machines-parts.ts";
 
 export { AccountAddError, accountAddTarget, actionStep, DEMANDED_RETRY_INTERVAL_MS, type JobState, olderOrderRead, OWN_UPDATE_START_MS, OWN_UPDATES_AT_ONCE, PcUpdateRefused, type Runtime, SOURCE_CHECK_INTERVAL_MS, type SourceProof } from "./machines-parts.ts";
 export { AgentNews, bridgeAgentNews } from "./agent-news.ts";
@@ -396,12 +396,17 @@ export class MachineManager {
     return false;
   }
 
-  subscribe(listener: (event: MachineEvent) => void, { internal = false } = {}): () => void {
+  subscribe(listener: (event: MachineEvent) => void, { internal = false, asks = false } = {}): () => void {
     this.listeners.set(listener, internal ? "internal" : "roster");
     listener({ type: "machines", machines: this.list() });
-    // a page opened, or came back: what its rows say still runs is looked at again
-    if (!internal) for (const runtime of this.machines.values()) this.checkLeftovers(runtime);
+    if (asks) this.rosterShown();
     return () => this.listeners.delete(listener);
+  }
+  /** A page of an owner that may act opened, came back or polls: what the PCs' rows say still runs is looked at again, each PC at most once in LEFTOVER_ASK_MS. */
+  rosterShown(): void {
+    for (const runtime of this.machines.values()) {
+      if (runtime.leftoversAskedAt === undefined || this.now() - runtime.leftoversAskedAt >= LEFTOVER_ASK_MS) this.checkLeftovers(runtime);
+    }
   }
   /** @internal */ emit(event?: MachineEvent): void {
     if (this.stopped) return;
@@ -550,6 +555,7 @@ export class MachineManager {
   checkLeftovers(runtime: Runtime): void {
     const { ssh, generation } = runtime;
     if (!ssh || runtime.move || runtime.machine.state !== "connected" || this.stopped) return;
+    if (runtime.leftovers.shown()) runtime.leftoversAskedAt = this.now();
     void runtime.leftovers.check(ssh, () => ssh.connected() && generation === runtime.generation && !this.stopped);
   }
   private showInstall(job: PcInstallJob): void { this.setups.showInstall(job); }

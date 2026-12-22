@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRIDGE_PROTOCOL, type Machine, REMOTE_BUNDLE_VERSION } from "../../../../packages/protocol/machines.ts";
+import { BRIDGE_PROTOCOL, type Machine, type MachineRoster, REMOTE_BUNDLE_VERSION } from "../../../../packages/protocol/machines.ts";
 import { CompletionTracker } from "../../panes/completion.ts";
 import { MIN_HC_VERSION } from "../../../../packages/protocol/hc-version.ts";
 import type { PushService } from "../notify/push-payload.ts";
@@ -11,6 +11,8 @@ import { bridgeTransport, channelReady, leftoverStopCommand } from "./bridge-pro
 import { BRIDGE_CHANNEL_GONE, BRIDGE_LEGACY_CHANNEL, registryUnsafe } from "./machine-setup.ts";
 import { registryLine, channelInFront, fixtureChannel, tcpForward } from "./machine-tunnel.fixture.ts";
 import { MachineManager } from "./machines.ts";
+import { LEFTOVER_ASK_MS } from "./machines-parts.ts";
+import { handleMachineRequest } from "../../routes/machine-api.ts";
 import { legacyRegistrations, posixHost, type RemoteHost } from "./remote-host.ts";
 import { SshConnection } from "./ssh.ts";
 
@@ -506,6 +508,8 @@ describe("the protected channel's fallback for bridges too old for it", () => {
       await until(made, () => ["failed", "connected"].includes(made.job(job.id)?.phase ?? ""));
       expect(made.job(job.id)?.error ?? null).toBeNull();
       const id = job.machine_id;
+      const minutes = { count: 0 }, real = made.now, clock = spyOn(made, "now").mockImplementation(() => real() + minutes.count * LEFTOVER_ASK_MS);
+      cleanups.push(() => clock.mockRestore());
       const row = () => pc(made.list(), id)!;
       const asked = async (count: number) => {
         const deadline = Date.now() + 5_000;
@@ -522,10 +526,10 @@ describe("the protected channel's fallback for bridges too old for it", () => {
       };
       await answered(1);
       expect(row().leftover_bridge).toEqual({ command: leftoverStopCommand(older, "posix") });
-      /** a page opens, and closes again */
-      const page = () => { made.subscribe(() => {})(); };
+      /** an owner's page opens, a minute after what came before it, and closes again */
+      const page = () => { minutes.count += 1; made.subscribe(() => {}, { asks: true })(); };
       const reconnect = async () => { made.patch(id, { enabled: false }); made.patch(id, { enabled: true }); await until(made, (all) => pc(all, id)?.state === "connected"); };
-      return { fixture, made, id, said, row, asked, answered, page, reconnect, older };
+      return { fixture, made, id, said, row, asked, answered, page, reconnect, older, minutes };
     }
 
     for (const runtime of [undefined, "herdr-core"] as const) {
@@ -542,6 +546,54 @@ describe("the protected channel's fallback for bridges too old for it", () => {
         await answered(3);
       });
     }
+
+    it("goes for an owner's page that only polls the PCs, each PC asked at most once a minute for it, with no answer held up", async () => {
+      const { fixture, made, id, said, row, asked, answered, minutes } = await besideOlder("polled");
+      const poll = async (as: { owner?: boolean; readOnly?: boolean } = { owner: true }, query = "") => {
+        const response = await handleMachineRequest(new Request(`http://localhost/api/machines${query}`), made, as);
+        return (await response.json() as MachineRoster).machines.find((machine) => machine.id === id)!.leftover_bridge;
+      };
+      expect([await poll(), await poll()]).toEqual([row().leftover_bridge, row().leftover_bridge]);
+      await answered(1);
+      const late = Promise.withResolvers<string>();
+      said.now = late.promise;
+      minutes.count = 1;
+      // a device that watches, the owner's too, and a guest have no PC asked, however long ago it was
+      for (const as of [{ owner: true, readOnly: true }, { owner: false, readOnly: true }, { owner: false }, {}]) {
+        for (const query of ["", "?compact_agents=1"]) expect(await poll(as, query)).toBeDefined();
+      }
+      await answered(1);
+      // the answer comes while the PC has given none
+      expect(await poll()).toBeDefined();
+      await asked(2);
+      expect(await poll()).toBeDefined();
+      late.resolve("none");
+      await answered(2);
+      expect(await poll()).toBeUndefined();
+      // nothing left to ask about
+      minutes.count = 2;
+      expect(await poll()).toBeUndefined();
+      expect(fixture.leftoverAsked).toHaveLength(2);
+    });
+
+    it("is asked about once for an owner's ten pages, and not for a watcher or a guest that reconnects ten times", async () => {
+      const { made, answered, minutes, row, reconnect } = await besideOlder("streamed");
+      minutes.count = 1;
+      const stream = async (as: { owner?: boolean; readOnly?: boolean }) => {
+        const page = new AbortController();
+        const response = await handleMachineRequest(new Request("http://localhost/api/machines/events", { signal: page.signal }), made, as);
+        const read = await response.body!.getReader().read();
+        expect(new TextDecoder().decode(read.value)).toContain("leftover_bridge");
+        page.abort();
+      };
+      for (const as of [{ owner: true, readOnly: true }, { owner: false, readOnly: true }, { owner: false }, {}]) for (let i = 0; i < 10; i++) await stream(as);
+      await answered(1);
+      for (let i = 0; i < 10; i++) await stream({ owner: true });
+      await answered(2);
+      // the PC that connects again is asked at once
+      await reconnect(); await answered(3);
+      expect(row().leftover_bridge).toBeDefined();
+    });
 
     it("goes when the PC connects again and the process is gone, and stays while it runs", async () => {
       const { made, id, said, row, answered, reconnect } = await besideOlder("reconnects");
