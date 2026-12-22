@@ -7,6 +7,7 @@
 import { makeLineReader } from "./line-reader.ts";
 import type { HcConnection } from "./connection.ts";
 import type { HcEvent } from "./core-model.ts";
+import type { Terminal } from "./hc-api.generated.ts";
 import { isRecord } from "./record.ts";
 
 /** A status or layout notification must fit in 4 MiB, even across hc frames. */
@@ -48,4 +49,14 @@ export function openEventStream(hc: Pick<HcConnection, "open">, on: EventStreamH
     on.event({ type: params["type"], ...(typeof params["terminal"] === "string" ? { terminal: params["terminal"] } : {}), ...(typeof params["machine"] === "string" ? { machine: params["machine"] } : {}), ...(isRecord(params["data"]) ? { data: params["data"] } : {}) }, typeof params["seq"] === "number" ? params["seq"] : null);
   }, () => on.tooLong());
   return hc.open("events.subscribe", {}, { onData: read, onClose: () => on.resync() });
+}
+
+/**
+ * The terminals hc holds at this moment, finished ones and its other machines' included: the snapshot its event stream
+ * opens with, which no other machine is asked for. The stream is closed at once, and none of its events is read.
+ */
+export async function heldTerminals(hc: Pick<HcConnection, "open">): Promise<Terminal[]> {
+  const { result, channel } = await hc.open("events.subscribe", {}, { onData: () => {}, onClose: () => {} });
+  void channel.close();
+  return result.terminals;
 }

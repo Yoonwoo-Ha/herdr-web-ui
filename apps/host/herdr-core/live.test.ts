@@ -15,6 +15,7 @@ import { listHcMachines } from "./machine-bridge.ts";
 import { MachineScopedConnection } from "./machine-scope.ts";
 import { startShellAgent } from "../agents/shell-agents.ts";
 import { shellCommandLine } from "../platform/shell-quote.ts";
+import { ownTerminals } from "../../../packages/hc/own-terminals.ts";
 import { buildSnapshot } from "../../../packages/hc/snapshot.ts";
 import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 
@@ -553,5 +554,31 @@ describe.skipIf(!bin)("another machine of a real hc's core", () => {
       return read.text.includes("lab-42") ? read.text : null;
     });
     expect(text).toContain("lab-42");
+  }, TEST_MS);
+
+  it("reads this PC's own terminals as hc lists them, while that machine does not answer", async () => {
+    const own = new HcConnection(() => spawnHcConnect(bin!, envs[0]!));
+    try {
+      const { terminals, machines } = await own.call("terminal.list", {});
+      expect(machines.map((machine) => machine.name)).toEqual(["lab"]);
+      // the list named a machine: from here on the read asks this core alone
+      const read = ownTerminals(own);
+      await read();
+      const byAddress = (records: { address: string }[]) => records.toSorted((left, right) => left.address.localeCompare(right.address));
+      expect(byAddress((await read()).terminals)).toEqual(byAddress(terminals.filter((entry) => !entry.address.includes("/"))));
+      const labPids = pids[1]!;
+      for (const pid of labPids) process.kill(pid, "SIGSTOP");
+      try {
+        const listed = own.call("terminal.list", {}).then(() => "list");
+        const made = await own.call("terminal.run", { argv: ["bash"] });
+        const seen = read().then((answer) => answer.terminals.map((entry) => entry.address));
+        expect(await Promise.race([listed, seen])).toContain(made.address);
+        await listed;
+      } finally {
+        for (const pid of labPids) process.kill(pid, "SIGCONT");
+      }
+    } finally {
+      own.close();
+    }
   }, TEST_MS);
 });

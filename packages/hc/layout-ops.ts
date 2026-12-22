@@ -29,6 +29,9 @@ export function layoutCalls(hello: { methods: readonly string[] }): boolean {
   return hello.methods.includes("doc.set");
 }
 
+/** One read of a core's live terminals, answered as `terminal.list` answers it. */
+export type TerminalRead = () => Promise<{ terminals: Terminal[] }>;
+
 /** What an edit makes of Ovis's layout: the layout to write, or null and why nothing changes (null where no answer says why). */
 export interface Edited { layout: OvisLayout | null; reason: string | null }
 
@@ -39,14 +42,14 @@ export interface Edited { layout: OvisLayout | null; reason: string | null }
  * arranges the core, where hc cannot write a document (its hello names no `doc.set`), and where a
  * newer Ovis wrote it in a schema this one does not know. Answers whether it wrote, with what the
  * last edit made said besides. It needs only the core's line: a caller that edits the document and
- * starts no shell needs no store.
+ * starts no shell needs no store. `terminals` reads the live terminals; unset, `terminal.list`.
  */
-export async function editLayout<T extends Edited>(hc: Pick<HcConnection, "call" | "hello">, change: (layout: OvisLayout) => T, maxRetries = 1): Promise<Omit<T, "layout"> & { changed: boolean }> {
+export async function editLayout<T extends Edited>(hc: Pick<HcConnection, "call" | "hello">, change: (layout: OvisLayout) => T, maxRetries = 1, terminals: TerminalRead = () => hc.call("terminal.list", {})): Promise<Omit<T, "layout"> & { changed: boolean }> {
   if (!layoutCalls(await hc.hello())) throw new AdapterError("unsupported", "this herdr-core keeps no documents Ovis can write");
   for (let attempt = 0; ; attempt++) {
     // the document before the terminals: a list read after it holds every terminal a writer of that version had
     const doc = await hc.call("doc.get", { name: OVIS_LAYOUT_DOC });
-    const [list, app] = await Promise.all([hc.call("terminal.list", {}), hc.call("doc.get", { name: LAYOUT_DOC })]);
+    const [list, app] = await Promise.all([terminals(), hc.call("doc.get", { name: LAYOUT_DOC })]);
     if (!ownsLayout(app.value)) throw new AdapterError("unsupported", "the Herdr app arranges this core's workspaces, tabs and panes");
     if (foreignLayout(doc.value)) throw new AdapterError("unsupported", "a newer Ovis keeps this core's layout");
     const { layout, ...made } = change(keptLayout(list.terminals, doc.value));
@@ -277,6 +280,8 @@ export interface ReadOptions {
   all?: boolean;
   /** the terminals as the caller shows them; unset, as listed */
   shown?: (terminals: Terminal[]) => HcTerminal[];
+  /** how the live terminals are read; unset, or with `all`, `terminal.list` */
+  terminals?: TerminalRead | undefined;
 }
 
 /** How long a `server.status` logout-warning check is reused on the same hc connection. */
@@ -325,7 +330,7 @@ export async function readCore(hc: Pick<HcConnection, "call" | "hello">, read: R
     return pending;
   };
   const [list, app, ovis, hello, warning] = await Promise.all([
-    hc.call("terminal.list", read.all ? { all: true } : {}),
+    read.terminals && !read.all ? read.terminals() : hc.call("terminal.list", read.all ? { all: true } : {}),
     hc.call("doc.get", { name: LAYOUT_DOC }),
     hc.call("doc.get", { name: OVIS_LAYOUT_DOC }),
     helloAnswer,
@@ -348,6 +353,8 @@ export interface LayoutStoreOptions {
   terminalEnv?: (() => Promise<Record<string, string>>) | undefined;
   /** where a split or a new tab starts in place of the folder it would use; unset, that folder */
   startFolder?: (folder: string | undefined) => string | undefined;
+  /** how the live terminals are read for an edit or a split; unset, `terminal.list` */
+  terminals?: TerminalRead | undefined;
 }
 
 /** How a new shell starts: in `cwd`, with `env` over the store's, carrying `labels` besides its place. */
@@ -481,7 +488,7 @@ export class LayoutStore {
 
   /** One change to Ovis's layout document (`editLayout`). */
   edit<T extends Edited>(change: (layout: OvisLayout) => T): Promise<Omit<T, "layout"> & { changed: boolean }> {
-    return editLayout(this.hc, change);
+    return editLayout(this.hc, change, 1, this.options.terminals);
   }
 
   /**
@@ -557,7 +564,7 @@ export class LayoutStore {
     // Ovis's document before the terminals (same invariant as editLayout): a list read after it holds every terminal a writer of that version had.
     const doc = await this.hc.call("doc.get", { name: OVIS_LAYOUT_DOC });
     const [list, app] = await Promise.all([
-      this.hc.call("terminal.list", {}),
+      this.options.terminals ? this.options.terminals() : this.hc.call("terminal.list", {}),
       this.hc.call("doc.get", { name: LAYOUT_DOC }),
     ]);
     if (!ownsLayout(app.value)) throw new AdapterError("unsupported", "the Herdr app arranges this core's workspaces, tabs and panes");
@@ -585,7 +592,7 @@ export class LayoutStore {
           await this.hc.call("doc.set", { name: OVIS_LAYOUT_DOC, value: layout, version: doc.version });
         } catch (error) {
           if (error instanceof HcError && error.kind === "conflict") {
-            await editLayout(this.hc, splitEdit(paneId, madeId, direction), 0);
+            await editLayout(this.hc, splitEdit(paneId, madeId, direction), 0, this.options.terminals);
           } else {
             throw error;
           }

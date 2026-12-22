@@ -3735,6 +3735,91 @@ describe("reads of the core at once", () => {
   });
 });
 
+describe("this PC's core with other machines added to it", () => {
+  const LAB = { name: "lab", id: "lab-id", host: "lab", state: "connected", target: "lab", version: "0.1.23" };
+  const inTab = (address: string, extra: Partial<HcTerminal> = {}) => terminal(address, { labels: { "herdr.space": "S", "herdr.tab": "T" }, ...extra });
+
+  /** A core whose `terminal.list` has asked `lab` too, and whose `events.subscribe` answers with what it holds, as hc's do. */
+  async function linked(held: HcTerminal[], extra: Record<string, Handler> = {}) {
+    const ends: string[] = [];
+    const docs = new Map<string, { value: unknown; version: number }>();
+    const { socket, cores } = await setup(held, {
+      "doc.get": ({ name }) => docs.get(String(name)) ?? { value: null, version: 0 },
+      "doc.set": ({ name, value, version }) => { docs.set(String(name), { value, version: Number(version) + 1 }); return { version: Number(version) + 1 }; },
+      "terminal.list": () => ({ terminals: held.filter((entry) => entry.state === "live"), machines: [LAB], hidden_finished: 0 }),
+      "events.subscribe": () => ({ channel: cores.at(-1)!.channel(), seq: 1, terminals: [...held] }),
+      "terminal.run": ({ labels, cwd }) => { const made = terminal(`t${held.length + 1}`, { labels: labels as Record<string, string>, cwd: String(cwd) }); held.push(made); return made; },
+      "terminal.kill": ({ terminal: id }) => { ends.push(`kill ${String(id)}`); return {}; },
+      "terminal.rm": ({ terminal: id }) => { ends.push(`rm ${String(id)}`); held.splice(held.findIndex((entry) => entry.address === id), 1); return {}; },
+      ...extra,
+    });
+    const asked = (method: string) => cores.flatMap((core) => core.calls).filter((call) => call.method === method).length;
+    return { socket, cores, ends, asked };
+  }
+
+  it("waits for them once, then reads the terminals this core holds now", async () => {
+    const held = [inTab("t1"), inTab("t2"), terminal("t8", { state: "finished" }), terminal("lab/t1")];
+    const { socket, cores, asked } = await linked(held);
+    const shown = async () => (await sessionSnapshot(socket)).panes.map((pane) => [pane.pane_id, pane.revision]);
+    expect(await shown()).toEqual([["t1", 0], ["t2", 0]]);
+    held[0] = inTab("t1", { turn: 4 });
+    held.push(inTab("t3"));
+    expect(await shown()).toEqual([["t1", 4], ["t2", 0], ["t3", 0]]);
+    held.splice(1, 1);
+    expect(await shown()).toEqual([["t1", 4], ["t3", 0]]);
+    expect(asked("terminal.list")).toBe(1);
+    // each stream was opened for its answer alone
+    expect(asked("events.subscribe")).toBe(2);
+    expect(cores[0]!.closed).toHaveLength(2);
+  });
+
+  it("ends a terminal another client started in a tab before hc told of it, when that tab closes", async () => {
+    const held = [inTab("t1"), terminal("t2", { labels: { "herdr.space": "S", "herdr.tab": "U" } })];
+    const { socket, ends, asked } = await linked(held);
+    await recordEvents(socket, [{ type: "layout.updated" }]);
+    await sessionSnapshot(socket);
+    await sessionSnapshot(socket);
+    held.push(inTab("t3"));
+    await tabClose("T", socket);
+    expect(ends.toSorted()).toEqual(["kill t1", "kill t3", "rm t1", "rm t3"]);
+    expect(asked("terminal.list")).toBe(1);
+  });
+
+  it("splits a pane and moves its divider without asking them again", async () => {
+    const { socket, asked } = await linked([inTab("t1")]);
+    await sessionSnapshot(socket);
+    const made = await herdrRpc<{ pane: HerdrPane }>("pane.split", { target_pane_id: "t1", direction: "right" }, socket);
+    expect(made.pane).toMatchObject({ pane_id: "t2", tab_id: "T" });
+    await herdrRpc("layout.set_split_ratio", { tab_id: "T", path: [], ratio: 0.3 }, socket);
+    expect((await sessionSnapshot(socket)).layouts[0]!.panes.map((pane) => pane.pane_id)).toEqual(["t1", "t2"]);
+    expect(asked("terminal.list")).toBe(1);
+  });
+
+  it("fails a read whose line to hc ends under it, and reads on the next line without waiting for them again", async () => {
+    let drop = false;
+    const held = [inTab("t1")];
+    const { socket, cores, asked } = await linked(held, {
+      "events.subscribe": () => {
+        if (drop) cores.at(-1)!.kill();
+        return { channel: cores.at(-1)!.channel(), seq: 1, terminals: [...held] };
+      },
+    });
+    await sessionSnapshot(socket);
+    drop = true;
+    expect(await failure(sessionSnapshot(socket))).toBe("connect_failed");
+    drop = false;
+    expect((await sessionSnapshot(socket)).panes.map((pane) => pane.pane_id)).toEqual(["t1"]);
+    expect([cores.length, asked("terminal.list")]).toEqual([2, 1]);
+  });
+
+  it("still lists for one of those machines shown as its own PC, whose terminals this core only mirrors", async () => {
+    const { socket, cores } = await setup([terminal("lab/t1"), terminal("t5")], { "terminal.list": () => ({ terminals: [terminal("lab/t1"), terminal("t5")], machines: [LAB], hidden_finished: 0 }) }, undefined, "lab");
+    for (let read = 0; read < 2; read++) expect((await sessionSnapshot(socket)).panes.map((pane) => pane.pane_id)).toEqual(["t1"]);
+    const methods = cores[0]!.calls.map((call) => call.method);
+    expect([methods.filter((method) => method === "terminal.list").length, methods.includes("events.subscribe")]).toEqual([2, false]);
+  });
+});
+
 describe("a pane's screen read", () => {
   const block = (id: string, address: string) => ({ type: "block", id, content: { terminal: address } });
   const tab = (id: string, ...addresses: string[]) => ({ id, name: "", root: { type: "row", id: `${id}r`, children: addresses.map((address) => block(`${id}${address}`, address)) } });
