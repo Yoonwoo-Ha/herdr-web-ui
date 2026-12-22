@@ -849,7 +849,7 @@ export function createServer(
   core.start();
 
   // Safe single-line terminal command typing (e.g. Claude Code /model & /effort switches) on local herdr-core.
-  if (capabilities().attach === "hc" && process.platform !== "win32" && hcMachine() === null) {
+  if (capabilities().attach === "hc" && hcMachine() === null) {
     useTerminalCommandDeps({
       heldApprovals: (pane) => approvals.held(pane),
       freeInput: (pane, kind, sent, deadline, mayType) => core.freeAgentInput(pane, kind, sent, deadline, mayType),

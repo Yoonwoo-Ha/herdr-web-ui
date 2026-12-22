@@ -77,7 +77,7 @@ export interface AgentDriver {
   readonly model?: (pane: HerdrPane, host: ModelHost) => ModelControl | null | Promise<ModelControl | null>;
   /**
    * `model` types the agent's own command into its terminal (pane-models/typed-model.ts), so a host that types no
-   * commands has no such control (type-command.ts canTypeTerminalCommand: a local herdr-core, not on Windows).
+   * commands has no such control (type-command.ts canTypeTerminalCommand: a local herdr-core).
    */
   readonly typedModel?: true;
   readonly terminalModelReason?: (canType: boolean) => string;
