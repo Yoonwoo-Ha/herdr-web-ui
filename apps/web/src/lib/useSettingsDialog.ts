@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppLink } from "./deepLink.ts";
 import { keyboardTypingField } from "./keyboard.ts";
 import { requestSettingsPage } from "./paletteSettings.ts";
@@ -58,22 +58,12 @@ export function useSettingsDialog(initialLink: AppLink | null) {
     return () => { document.removeEventListener("input", typed, true); fields.clear(); };
   }, [settingsOpen]);
   const holdsTypedText = (): boolean => [...typedFields.current].some((field) => field.isConnected && field.value !== "");
-  // Settings closes one commit after the landing selects its pane, as when the user closes it over a pane that
-  // changed beneath. Closed in the same commit, the address bar pushes the pane's entry while Settings still
-  // steps back off its own, and that step lands as a Back to the pane before (lib/useAddressBar.ts).
-  const [closeDue, setCloseDue] = useState(false);
-  useLayoutEffect(() => {
-    if (!closeDue) return;
-    setCloseDue(false);
-    // asked again: typing may have come in between the landing and this commit
-    if (!holdsTypedText()) closeSettings();
-  }, [closeDue, closeSettings]);
   /**
    * A link or a tapped alert shows its pane (lib/useSelection.ts), so Settings over it closes as Escape closes it.
    * Not while a field still holds text typed into it: unlike the choices, which are saved as they are made, that would be lost.
    */
   const closeSettingsForLanding = (): void => {
-    if (settingsOpen && !holdsTypedText()) setCloseDue(true);
+    if (settingsOpen && !holdsTypedText()) closeSettings();
   };
 
   return {

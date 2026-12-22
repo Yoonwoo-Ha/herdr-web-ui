@@ -491,3 +491,182 @@ it("leaves the New workspace dialog's entry as it was once it closes before the 
   expect(writes).toEqual([]);
   expect(addresses()).toEqual([dialog]);
 });
+
+for (const [name, settle] of [
+  ["picked before that step lands", async (land: () => Promise<void>, pick: () => Promise<void>) => { await pick(); await land(); }],
+  ["picked before a step that lands after its second", async (land: () => Promise<void>, pick: () => Promise<void>) => { await pick(); await act(async () => { jest.advanceTimersByTime(1500); }); await land(); }],
+] as const) it(`keeps the pane shown as Settings steps back over a place left with no pane yet, ${name}`, async () => {
+  await withSettings(async ({ settings, land }) => {
+    place.paneId = "p1";
+    await mount([P2, P1]);
+    await act(async () => { settings.recordSettings([{ page: null, keyBar: false }, { page: "environments", keyBar: false }]); place.settings = "environments"; draw(); });
+    // the PC shown is hidden and Settings closed at once: another place, its pane still to be picked
+    await act(async () => { settings.recordSettings([]); place.settings = null; place.paneId = null; draw(); });
+    await settle(land, () => act(async () => { place.paneId = "p2"; draw(); }));
+
+    expect(asked).toEqual([]);
+    expect(addresses().slice(0, index + 1)).toEqual([P2, P2]);
+  });
+});
+
+it("follows the person's Back made while Settings steps back, and moves with an entry of their own once a step that never lands is given up", async () => {
+  await withSettings(async ({ settings, land }) => {
+    place.paneId = "p2";
+    await mount([P1, P2]);
+    await act(async () => { settings.recordSettings([{ page: "chat", keyBar: false }]); place.settings = "chat"; draw(); });
+    await act(async () => { settings.recordSettings([]); place.settings = null; draw(); });
+    await land();
+    expect([asked, index]).toEqual([[], 1]);
+    await act(async () => { window.history.go(-1); });
+    await land();
+    expect([asked, index]).toEqual([["p1"], 0]);
+  });
+  await withSettings(async ({ settings }) => {
+    place.paneId = "p1";
+    await mount([P1]);
+    await act(async () => { settings.recordSettings([{ page: "chat", keyBar: false }]); place.settings = "chat"; draw(); });
+    await act(async () => { settings.recordSettings([]); place.settings = null; draw(); });
+    await act(async () => { jest.advanceTimersByTime(1000); });
+    writes = [];
+    await act(async () => { place.paneId = "p2"; draw(); });
+    expect(writes).toEqual([`pushState 2 ${P2}`]);
+  });
+});
+
+it("steps back again when Settings is opened anew after a step that never landed", async () => {
+  await withSettings(async ({ settings, land }) => {
+    place.paneId = "p1";
+    await mount([P1]);
+    await closeOntoP2(settings, 1);
+    await act(async () => { jest.advanceTimersByTime(1000); });
+    await closeOntoP2(settings, 1);
+    expect(settings.settingsStepPending()).toBe(true);
+    await land();
+    expect([index, addresses().slice(0, 2), settings.settingsEntry(window.history.state), asked]).toEqual([1, [P1, P2], null, []]);
+  });
+});
+
+it("steps back again as Settings, opened again before the wait for a step that never landed was over, closes", async () => {
+  await withSettings(async ({ settings, land, drop }) => {
+    place.paneId = "p1";
+    await mount([P1]);
+    await closeOntoP2(settings, 1);
+    drop();
+    await act(async () => { settings.recordSettings([{ page: "chat", keyBar: false }]); place.settings = "chat"; draw(); });
+    await act(async () => { jest.advanceTimersByTime(1000); });
+    await act(async () => { settings.recordSettings([]); place.settings = null; draw(); });
+    expect(settings.settingsStepPending()).toBe(true);
+    await land();
+    expect([index, addresses()[0], settings.settingsEntry(window.history.state), asked]).toEqual([0, P2, null, []]);
+  });
+});
+
+for (const waited of [0, 1000]) it(`follows a jump past the entry Settings was opened over, ${waited} ms into its step back, and leaves the entry it lands on alone`, async () => {
+  const P0 = "?ws=w1-api&pane=p0&view=chat", listed = roster();
+  await withSettings(async ({ settings, jump }) => {
+    place.snapshot = { ...listed, panes: [...listed.panes, { ...listed.panes[0]!, pane_id: "p0" }] };
+    place.paneId = "p1";
+    await mount([P0, P1]);
+    await closeOntoP2(settings, 1);
+    await act(async () => { jest.advanceTimersByTime(waited); });
+    await act(async () => { jump(0); });
+    expect([index, place.paneId, addresses()[0]]).toEqual([0, "p0", P0]);
+  });
+});
+
+/** Settings opened over the place shown (its list too where `levels` is 2, as on a phone) and closed as p2 is picked. */
+async function closeOntoP2(settings: typeof settingsHistory, levels: number): Promise<void> {
+  await act(async () => { settings.recordSettings([{ page: null, keyBar: false }, { page: "chat", keyBar: false }].slice(2 - levels)); place.settings = "chat"; draw(); });
+  await act(async () => { settings.recordSettings([]); place.settings = null; place.paneId = "p2"; draw(); });
+}
+
+for (const levels of [1, 2]) it(`leaves an entry of the place shown alone where a step over ${levels} of Settings' entries never lands: Back returns to it, and past Settings to the one before`, async () => {
+  await withSettings(async ({ settings, land }) => {
+    place.paneId = "p1";
+    await mount([P1]);
+    await closeOntoP2(settings, levels);
+    await act(async () => { jest.advanceTimersByTime(1000); });
+    expect([index, addresses()[index], settings.settingsEntry(window.history.state)]).toEqual([levels, P2, null]);
+
+    const opened: unknown[] = [];
+    settings.onSettingsHistory((entry) => { if (entry !== null) opened.push(entry); });
+    await act(async () => { place.paneId = "p1"; draw(); });
+    await act(async () => { window.history.go(-1); });
+    await land();
+    expect([asked, place.paneId, addresses()[index]]).toEqual([["p2"], "p2", P2]);
+    await act(async () => { window.history.go(-1); });
+    await land();
+    if (levels === 2) await land();
+    expect([asked, index, opened]).toEqual([["p2", "p1"], 0, []]);
+  });
+});
+
+for (const keyed of [true, false]) for (const [name, end, at] of [
+  ["another write takes Settings off its entry and it never lands", (settings: typeof settingsHistory) => { window.history.replaceState(settings.outsideSettings(window.history.state), ""); }, 1],
+  ["another write takes Settings off its entry and it lands", (settings: typeof settingsHistory, landing: () => void) => { window.history.replaceState(settings.outsideSettings(window.history.state), ""); landing(); }, 0],
+  ["it lands with no popstate", () => { index = 0; }, 0],
+  ["it lands with no popstate and Settings reads the history again", (settings: typeof settingsHistory) => { index = 0; settings.recordSettings([]); }, 0],
+] as const) it(`says the place shown once the wait for Settings' step ends because ${name}, ${keyed ? "with" : "without"} the entries' keys`, async () => {
+  if (keyed) Object.defineProperty(window, "navigation", { configurable: true, value: { get currentEntry() { return { key: String(index), index }; }, entries: () => [] } });
+  await withSettings(async ({ settings, landing }) => {
+    place.paneId = "p1";
+    await mount([P1]);
+    await closeOntoP2(settings, 1);
+    await act(async () => { end(settings, landing); });
+    await act(async () => { jest.advanceTimersByTime(1000); });
+    expect([index, addresses()[index], settings.settingsStepPending(), asked]).toEqual([at, P2, false, []]);
+  });
+});
+
+it("holds the place until the last of two steps in a row lands", async () => {
+  await withSettings(async ({ settings, landing }) => {
+    place.paneId = "p1";
+    await mount([P1]);
+    await act(async () => { settings.recordSettings([{ page: null, keyBar: false }, { page: "chat", keyBar: false }]); place.settings = "chat"; draw(); });
+    await act(async () => { settings.recordSettings([{ page: null, keyBar: false }]); });
+    await act(async () => { settings.recordSettings([]); place.settings = null; place.paneId = "p2"; draw(); });
+    await act(async () => { landing(); landing(); });
+    expect([index, addresses().slice(0, index + 1), asked]).toEqual([0, [P2], []]);
+  });
+});
+
+it("makes no second entry of the pane whose entry the history had strayed onto, when Settings closes onto that pane", async () => {
+  Object.defineProperty(window, "navigation", { configurable: true, value: { get currentEntry() { return { key: String(index), index }; }, entries: () => [] } });
+  let made: ((over: string | undefined) => void) | undefined;
+  await mock.module("./sheetHistory.ts", () => ({ ...loaded.sheet, sheetSteppedOff: () => sheetStep, onHistoryEntryMade: (listener: typeof made) => { made = listener; return () => {}; } }));
+  try {
+    await withSettings(async ({ settings, land }) => {
+      await mount([P1, P2]);
+      sheetStep = true;
+      await act(async () => { window.history.go(-1); });
+      await land();
+      sheetStep = false;
+      await act(async () => { settings.recordSettings([{ page: "chat", keyBar: false }]); made?.("0"); place.settings = "chat"; draw(); });
+      await act(async () => { settings.recordSettings([]); place.settings = null; place.paneId = "p1"; place.sidebarCollapsed = true; draw(); });
+      await land();
+      expect([index, addresses()[0]]).toEqual([0, `${P1}&sidebar=hidden`]);
+    });
+  } finally {
+    await mock.module("./sheetHistory.ts", () => ({ ...loaded.sheet, sheetSteppedOff: () => sheetStep }));
+  }
+});
+
+/** Settings' history on this test's own window, a step landing only when `land` says so: on the entry it named as it was asked, as the browser does. */
+async function withSettings(run: (at: { settings: typeof settingsHistory; land: () => Promise<void>; landing: () => void; drop: () => void; jump: (to: number) => void }) => Promise<void>): Promise<void> {
+  const history = window.history, land = history.go.bind(history);
+  let target: number | null = null;
+  history.go = (steps = 0) => { target = index + steps; };
+  const modulePath = `./settingsHistory.ts?address-bar-step=${crypto.randomUUID()}`;
+  entries = [{ state: null, url: new URL("http://localhost:7317/") }];
+  index = 0;
+  const settings: typeof settingsHistory = await import(modulePath);
+  await mock.module("./settingsHistory.ts", () => settings);
+  jest.useFakeTimers();
+  const landing = (): void => { const to = target; target = null; if (to !== null) land(to - index); };
+  try { await run({ settings, landing, drop: () => { target = null; }, jump: (to) => { target = null; land(to - index); }, land: () => act(async () => { landing(); }) }); }
+  finally {
+    jest.useRealTimers();
+    history.go = land;
+    await mock.module("./settingsHistory.ts", () => ({ ...loaded.settings, settingsSteppedOff: () => false }));
+  }
+}
