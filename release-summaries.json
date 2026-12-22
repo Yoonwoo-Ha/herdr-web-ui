@@ -1,4 +1,126 @@
 {
+  "0.5.19": {
+    "en": {
+      "new": [
+        "On a phone, Read a copy lets you search and select a terminal's recent text.",
+        "On herdr-core, search all the terminal history your screen has loaded.",
+        "When a model must be picked in the agent itself, open its terminal from the model list.",
+        "An agent can give a task to an agent in another workspace on the same PC.",
+        "Tell an agent to run its workers without you, and it answers their ordinary prompts.",
+        "Off by default: Settings > Chat > Open files > In a split lists files beside a pane."
+      ],
+      "improved": [
+        "An opened step in Chat is one card, and nothing is said twice.",
+        "Search panes and actions shows each pane on one line, so it is easier to read.",
+        "A chat that is loading shows its shape. If it cannot load, you can try again there.",
+        "Several delegated tasks take one line above the message box and show who needs you.",
+        "Tapping a Mermaid chart in Chat opens it large enough to read.",
+        "Agents started by another agent use the permission you saved in Settings.",
+        "Sidebar lists show their scrollbar only when you use them, and rows keep their width.",
+        "Chat no longer reads Letta Code or Prime Agent. Their terminals work as before."
+      ],
+      "fixed": [
+        "PCs with Bun 1.4 can update again. If Bun or herdr-core is too old, the app tells you.",
+        "Words in Mermaid charts are readable in every theme, and text boxes close straight.",
+        "A first message that could not be sent stays in the new tab's message box.",
+        "A question you already answered no longer alerts you again.",
+        "Moving to herdr-core checks that each conversation is still the same one.",
+        "A task for a new agent waits until the agent is ready, or says what is missing.",
+        "On Windows, Chat can switch Claude Code's model and show pictures from an agent.",
+        "Adding a Windows PC over SSH from a Mac no longer fails on one oversized command."
+      ]
+    },
+    "ko": {
+      "new": [
+        "휴대폰에서 '사본 읽기'로 터미널의 최근 내용을 검색하고 선택할 수 있습니다.",
+        "herdr-core에서 화면에 불러온 터미널 기록 전체를 검색할 수 있습니다.",
+        "에이전트에서 직접 모델을 골라야 할 때 모델 목록에서 바로 터미널을 열 수 있습니다.",
+        "에이전트가 같은 PC의 다른 워크스페이스에 있는 에이전트에게 작업을 맡길 수 있습니다.",
+        "에이전트에게 알아서 진행하라고 하면, 맡긴 작업에서 나오는 일반적인 질문에 대신 답합니다.",
+        "설정 > 채팅 > 파일 열기에서 '분할해서'를 고르면 패널 옆에 파일 목록이 열립니다(기본값은 꺼짐)."
+      ],
+      "improved": [
+        "Chat에서 펼친 단계를 카드 하나로 보여 주고 같은 내용을 반복하지 않습니다.",
+        "패널과 명령 검색에서 패널을 한 줄씩 보여 주어 읽기 쉽습니다.",
+        "대화를 불러오는 동안 대화 모양을 보여 주고, 실패하면 그 자리에서 다시 시도할 수 있습니다.",
+        "맡긴 작업이 여러 개면 입력창 위에 한 줄로 모으고, 답이 필요한 에이전트를 알려 줍니다.",
+        "Chat에서 Mermaid 차트를 누르면 읽을 수 있는 크기로 열립니다.",
+        "다른 에이전트가 시작한 에이전트도 설정에 저장한 권한을 그대로 사용합니다.",
+        "사이드바 목록의 스크롤바는 사용할 때만 보이고, 줄 너비는 그대로 유지됩니다.",
+        "Chat에서 더 이상 Letta Code와 Prime Agent의 대화를 보여 주지 않습니다. 터미널은 그대로 쓸 수 있습니다."
+      ],
+      "fixed": [
+        "Bun 1.4를 쓰는 PC도 다시 업데이트할 수 있습니다. Bun이나 herdr-core가 너무 오래됐으면 앱이 알려 줍니다.",
+        "모든 테마에서 Mermaid 차트의 글자가 잘 보이고, 글자로 그린 상자의 선이 반듯합니다.",
+        "보내지 못한 첫 메시지가 새 탭의 입력창에 그대로 남습니다.",
+        "이미 답한 질문의 알림이 다시 뜨지 않습니다.",
+        "herdr-core로 옮길 때 각 대화가 그대로인지 확인합니다.",
+        "새 에이전트에게 맡긴 작업은 준비될 때까지 기다리거나, 무엇이 빠졌는지 알려 줍니다.",
+        "Windows에서도 Chat으로 Claude Code의 모델을 바꾸고 에이전트가 보여 주는 이미지를 볼 수 있습니다.",
+        "Mac에서 SSH로 Windows PC를 추가할 때 너무 긴 명령 때문에 실패하지 않습니다."
+      ]
+    },
+    "ja": {
+      "new": [
+        "スマートフォンの「コピーを読む」で、ターミナルの最近の内容を検索して選択できます。",
+        "herdr-core では、画面に読み込んだターミナル履歴をすべて検索できます。",
+        "エージェント側でモデルを選ぶ必要があるとき、モデル一覧からターミナルを開けます。",
+        "エージェントが、同じ PC の別のワークスペースにいるエージェントにタスクを任せられます。",
+        "エージェントに「任せる」と伝えると、依頼先からの通常の確認に代わりに答えます。",
+        "設定 > チャット > ファイルを開く で「分割して」を選ぶと、ペインの横にファイル一覧が開きます（初期設定はオフ）。"
+      ],
+      "improved": [
+        "Chat で開いたステップを 1 枚のカードにまとめ、同じ内容を繰り返しません。",
+        "ペインとコマンドの検索で、ペインを 1 行ずつ表示し、読みやすくしました。",
+        "会話の読み込み中はその形を表示し、失敗したときはその場で再試行できます。",
+        "依頼したタスクが複数あるときは入力欄の上に 1 行でまとめ、対応が必要な相手を示します。",
+        "Chat で Mermaid の図をタップすると、読める大きさで開きます。",
+        "別のエージェントが起動したエージェントも、設定に保存した権限を使います。",
+        "サイドバーの一覧のスクロールバーは使うときだけ表示され、行の幅は変わりません。",
+        "Chat は Letta Code と Prime Agent の会話を表示しなくなりました。ターミナルはこれまでどおり使えます。"
+      ],
+      "fixed": [
+        "Bun 1.4 の PC も再び更新できます。Bun や herdr-core が古すぎるときはアプリが知らせます。",
+        "どのテーマでも Mermaid の図の文字が読め、文字で描いた枠の線がそろいます。",
+        "送れなかった最初のメッセージは、新しいタブの入力欄に残ります。",
+        "回答済みの質問の通知が再び出ることはなくなりました。",
+        "herdr-core への移行時に、それぞれの会話が同じままか確認します。",
+        "新しいエージェントへのタスクは、準備ができるまで待つか、足りないものを知らせます。",
+        "Windows でも、Chat から Claude Code のモデルを切り替え、エージェントが示す画像を表示できます。",
+        "Mac から SSH で Windows PC を追加するとき、長すぎるコマンドが原因で失敗しなくなりました。"
+      ]
+    },
+    "zh": {
+      "new": [
+        "在手机上，可通过“阅读副本”搜索和选择终端最近的内容。",
+        "在 herdr-core 上，可搜索当前画面已加载的全部终端历史。",
+        "需要在智能体中选择模型时，可从模型列表直接打开它的终端。",
+        "智能体可将任务交给同一台电脑上其他工作区的智能体。",
+        "告诉智能体自行处理后，它会代您回答所委托任务中的普通询问。",
+        "在“设置 > 聊天 > 打开文件”中选择“在拆分中”，即可在窗格旁列出文件（默认关闭）。"
+      ],
+      "improved": [
+        "Chat 中展开的步骤显示为一张卡片，不再重复相同内容。",
+        "搜索窗格和命令时，每个窗格只占一行，更易阅读。",
+        "对话加载时会显示大致轮廓；加载失败时可就地重试。",
+        "有多个委托任务时，输入框上方只占一行，并指出谁需要您处理。",
+        "在 Chat 中点按 Mermaid 图表，会以清晰可读的大小打开。",
+        "由其他智能体启动的智能体，也会使用您在设置中保存的权限。",
+        "侧边栏列表的滚动条仅在使用时显示，各行宽度保持不变。",
+        "Chat 不再显示 Letta Code 和 Prime Agent 的对话，它们的终端照常可用。"
+      ],
+      "fixed": [
+        "使用 Bun 1.4 的电脑可以再次更新。Bun 或 herdr-core 版本过旧时，应用会告诉您。",
+        "Mermaid 图表中的文字在所有主题下都清晰可读，字符绘制的方框也会对齐。",
+        "未能发送的第一条消息会保留在新标签页的输入框中。",
+        "已经回答的问题不会再次发出提醒。",
+        "迁移到 herdr-core 时，会确认每个对话仍是原来的对话。",
+        "交给新智能体的任务会等它准备好再发送，或说明缺少什么。",
+        "在 Windows 上，也可在 Chat 中切换 Claude Code 的模型，并查看智能体展示的图片。",
+        "从 Mac 通过 SSH 添加 Windows 电脑时，不再因命令过长而失败。"
+      ]
+    }
+  },
   "0.5.18": {
     "en": {
       "new": [
