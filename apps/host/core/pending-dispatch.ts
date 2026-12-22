@@ -349,7 +349,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
         }
         : undefined;
       const redraw = new ClaudeRedraw();
-      const claudePaste = new PasteWatch(() => inputLedger.inputMark(paneId));
+      const claudePaste = new PasteWatch(() => inputLedger.inputMark(paneId), lease.size);
       const confirm = (pane?: HerdrPane) => confirmCodex ?? confirmPi ?? confirmAgy ?? confirmFor(pane);
       // asked by the first write too, as herdr's connection opens: one that opened past the deadline types nothing.
       // Once something is typed, the rest of the message and its Enter go.

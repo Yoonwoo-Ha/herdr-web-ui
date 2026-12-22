@@ -10,7 +10,7 @@ import { withCheck } from "../herdr/channel.ts";
 import { HerdrError, paneProcessInfo, paneRead, paneScrollInfo, type ProcessInfo, faultOf, type HerdrFailureView } from "../herdr/client.ts";
 import { claudeGeneration, claudeWriteTarget, localClaude, selectedPane as paneGet } from "../agents/claude/claude-selection.ts";
 import { ovisWriter, type Writer, admitted, inputController, inputLedger } from "../terminal/input-ledger.ts";
-import { PasteWatch } from "./paste-watch.ts";
+import { paneSize, PasteWatch } from "./paste-watch.ts";
 import { mirrorInput } from "../terminal/mirror-input.ts";
 import { closeMention, type HarnessTask } from "../agents/common/command-driver.ts";
 import { servedSelection, servesCommands } from "../approvals/codex.ts";
@@ -31,7 +31,7 @@ import { isOmpProcess, ompLoadsIntegration } from "../agents/omp/omp.ts";
 import { omoHoldsNow } from "../agents/omo/omo.ts";
 import { OMO_PANE_LABELS, otherAgentProgram, otherReaderBeside } from "./omo-target.ts";
 import { processEnviron } from "../platform/process-env.ts";
-import { CLAUDE_CLEAR_INPUT_KEYS, claudeBoxRows, claudeClearableDraft, claudeDraftRows, claudeReaderPast, claudeReaderPrompt, claudeInputBoxContent, claudeInputDraft, foldedPlaceholder, claudeInputEmpty, claudeRestoredDraft, claudeRewindOpen, claudeSendAnywayBox, historyEndShowsLive, sameAnsiBottom, samePlainBottom, viewportShowsLive } from "../agents/claude/claude-input.ts";
+import { CLAUDE_CLEAR_INPUT_KEYS, claudeBoxRows, claudeClearableDraft, claudeDraftRows, claudeReaderPast, claudeReaderPrompt, claudeInputBoxContent, claudeInputDraft, foldedPlaceholder, claudeInputEmpty, claudePasteCut, claudeRestoredDraft, claudeRewindOpen, claudeSendAnywayBox, historyEndShowsLive, sameAnsiBottom, samePlainBottom, viewportShowsLive } from "../agents/claude/claude-input.ts";
 import { hermesInputDraft } from "../agents/hermes/hermes-input.ts";
 import { bindCommandProcess, heldCandidate, lastChatSubmitted, noteCommandEvidence, noteSubmitted, prepareCommandSend } from "../panes/command-sends.ts";
 import { codexQuestionsCollapsed, parseInteractivePrompt } from "../panes/prompt-read.ts";
@@ -45,7 +45,7 @@ import { herdrSkillAttachIo, type SkillAttachIo, typeWithSkills } from "../agent
 import { userHome } from "../../../packages/protocol/user-home.ts";
 import { claudeForegroundWaiting } from "../agents/claude/claude-store.ts";
 import { type GrokBeforeSend, grokEcho, grokQueue, sendGrokQueuedNow } from "./grok-queue.ts";
-import { claudeBox, claudeBoxHolds, claudeBoxWords, type ClaudeInput } from "./claude-box.ts";
+import { claudeBox, claudeBoxHolds, claudeBoxWords, claudeTallRead, type ClaudeInput } from "./claude-box.ts";
 import { type ClaudeBox, claudeCheckSays, type ClaudeInputLook, claudeLookSays, ClaudeRedraw } from "./claude-redraw.ts";
 import { withFinalConfirm } from "./target-guard.ts";
 import { drawsColour, inputRowState, POWERLINE_WORKING_RULE, readsTypedDraft, screenFromAnsi, typedDraft } from "../../../packages/protocol/input-row.ts";
@@ -591,17 +591,19 @@ async function claudeInputLook(paneId: string, cols: number | undefined, expecte
     if (redraw && error instanceof ClaudeBoxMovedError) return [null, null];
     throw error;
   });
+  const own = expected && "pasted" in expected && !expected.over ? expected : undefined;
+  const tall = live !== null && own?.watch ? await claudeTallRead(paneId, live, own.pasted, own.watch) : undefined;
   const screen = await claudePlainRead(paneId, reads);
   // the colours were read with `live`, and say nothing about a read that shows another box
   const asLive = (read: string): boolean => live !== null && samePlainBottom(live, read, claudeBoxRows(read));
   const prompt = claudeReaderPrompt(screen);
   const settled = asLive(screen) && claudeBoxWords(screen) !== "" && (!needsBox
-    || (((expected ? prompt !== null : prompt === "❯") || await claudeBoxLive(paneId, screen)) && await claudePlainRead(paneId, reads) === screen));
+    || (((expected ? prompt !== null : prompt === "❯") || !!tall || await claudeBoxLive(paneId, screen)) && await claudePlainRead(paneId, reads) === screen));
 
   const pasted = expected && "pasted" in expected ? expected.pasted : undefined;
   const shown = reads.map((read) => {
     const its = asLive(read) ? colors : null;
-    const words = claudeBoxWords(read, redraw?.past);
+    const words = (own && claudePasteCut(read, own.pasted)?.words) ?? claudeBoxWords(read, redraw?.past);
     // a prompt without a box is read without its colours
     const unknown = its === null && (claudeInputDraft(read, null) || (words !== "❯" && claudeReaderPrompt(read) !== null));
     return { words, typed: unknown ? null : claudeInputDraft(read, its), box: maskedPrompt(read, cols) ? "waits" as const : claudeBox(read, its, pasted) };
@@ -614,7 +616,7 @@ async function claudeInputLook(paneId: string, cols: number | undefined, expecte
     reads: shown.map(({ box }) => box),
     settled,
     typed: last.typed,
-    holds: expected !== undefined && claudeBoxHolds(screen, colors, expected, redraw),
+    holds: expected !== undefined && claudeBoxHolds(screen, colors, expected, redraw, tall),
     again: redraw?.waited === true,
   });
   if (redraw && !expected && says === "ready") {
@@ -677,7 +679,7 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
   currentLifetime?: () => string | undefined;
   options: { submitDeadlineMs?: number; submitDelayMs?: number; submitWait?: ((ms: number) => Promise<void>) | undefined; ompReportPollMs?: number; ompStartupMs?: number; omoEvidenceMs?: number; openCodeStateDir?: string };
   lastTyped: Map<string, number>;
-  attachments: ReadonlyMap<string, { cols: number }>;
+  attachments: ReadonlyMap<string, { cols: number; rows: number }>;
   terminalAttach: () => Promise<boolean>;
   SUBMIT_DEADLINE_MS: number;
   TYPED_SETTLE_MS: number;
@@ -1278,7 +1280,7 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
           inTime();
           bindCommandProcess(paneId, command, seen, pane);
           const paste = `\u001b[200~${message}\u001b[201~`;
-          const watch = new PasteWatch(() => inputLedger.inputMark(paneId));
+          const watch = new PasteWatch(() => inputLedger.inputMark(paneId), () => paneSize(attachments.get(paneId)));
           const pasteTarget = withFinalConfirm(activeWriter, () => { watch.start(); return confirm(over ? { box: over } : undefined); }, drawn(0, inTime));
           const delivery = inputController.sendText(pasteTarget.writer, paneId, paste, { confirm: pasteTarget.confirm, guard: () => allowed(inTime) }).catch((error: unknown) => {
             if (error instanceof HerdrError && error.code === "cancelled" && refused === undefined) {

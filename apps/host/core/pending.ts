@@ -58,6 +58,7 @@ import type { OmoStatus } from "../agents/common/line-status.ts";
 import { heldOmoProcess, omoForegroundSession, type OmoForegroundSession } from "../agents/omo/omo.ts";
 import { AGENT_NOT_READY, CodexOwnScreenRefusal, createPendingTextDispatch, type PendingContextRead, TARGET_CHANGED, targetChanged } from "./pending-dispatch.ts";
 import { createPendingFrames } from "./pending-frames.ts";
+import { paneSize } from "./paste-watch.ts";
 import { hasVerifiedOmoPin, omoRequiresLivePin, omoSwitchedFrom, omoUnpinned, otherReaderBeside, ownsOmoPin } from "./omo-target.ts";
 import type { DeviceStore } from "../services/access/devices.ts";
 import { boxOnScreen } from "../dialogs/own-box.ts";
@@ -69,6 +70,8 @@ export type Frame<T extends ClientMessage["type"]> = Extract<ClientMessage, { ty
 type DeliveryChecks = {
   current: (() => boolean) | undefined;
   cols: () => number | undefined;
+  /** The pane's size as this host set it, whoever views it (PasteWatch). */
+  size: () => string | undefined;
   windows?: boolean | undefined;
   receiptKey: string | undefined;
 };
@@ -523,7 +526,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
     let authority = authorities.get(paneId);
     if (!authority) { authority = {}; authorities.set(paneId, authority); }
     const lease = { sighting, authority, current: captureLifetime?.(), receiptKey: resumeKey(owner, paneId),
-      cols: () => sighting.facts().cols, windows: sighting.windows };
+      cols: () => sighting.facts().cols, size: () => paneSize(attachments.get(paneId)), windows: sighting.windows };
     authorizePending(owner, paneId, lease);
     return lease;
   }
@@ -1246,7 +1249,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
     try { authorizeAttachment(client, paneId, lease); } catch { return false; }
     // A native terminal can resize the pane after the browser disconnects.
     const grant: PendingLease = { row: item, source: client, current: lease.current, receiptKey: lease.receiptKey,
-      cols: () => undefined };
+      cols: () => undefined, size: lease.size };
     item.lease = grant;
     item.identity.requireProgram = true;
     const release = watchGrant(client, () => {

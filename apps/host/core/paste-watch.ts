@@ -16,12 +16,16 @@ export const PASTE_VOUCHED_MS = 2_000;
 export class PasteWatch {
   private readonly handOffs: () => number;
   private readonly now: () => number;
+  private readonly size: () => string | undefined;
   private before = NaN;
   private since = NaN;
+  private sized: { as: string | undefined } | null = null;
   private relied = false;
 
-  constructor(handOffs: () => number, now: () => number = () => Date.now()) {
+  /** `size`: the pane's, as this host set it; undefined where it set none. */
+  constructor(handOffs: () => number, size: () => string | undefined = () => undefined, now: () => number = () => Date.now()) {
     this.handOffs = handOffs;
+    this.size = size;
     this.now = now;
   }
 
@@ -29,6 +33,11 @@ export class PasteWatch {
   start(): void {
     this.before = this.handOffs();
     this.since = this.now();
+  }
+
+  /** Right before a read of the rows above the screen: a pane that gets another size after it is drawn anew, and they with it. */
+  rowsRead(): void {
+    this.sized = { as: this.size() };
   }
 
   /** At the look before the Enter, when hidden rows rest on it. */
@@ -43,6 +52,10 @@ export class PasteWatch {
   }
 
   private untouched(): boolean {
-    return this.handOffs() === this.before + 1 && this.now() - this.since <= PASTE_VOUCHED_MS;
+    return this.handOffs() === this.before + 1 && this.now() - this.since <= PASTE_VOUCHED_MS
+      && (this.sized === null || this.sized.as === this.size());
   }
 }
+
+/** What PasteWatch compares of a pane's terminal, from the size this host gave it. */
+export const paneSize = (terminal: { readonly cols: number; readonly rows: number } | undefined): string | undefined => terminal && `${terminal.cols}x${terminal.rows}`;

@@ -31,7 +31,7 @@ export function attachedFacts(cols = 120) {
 }
 
 type Delivery = Parameters<typeof createPendingDelivery>[0];
-type AttachedOptions = Partial<Pick<Delivery, "options" | "queueHeld" | "cardWaiting" | "submitText" | "omo" | "clientSnapshot" | "laneBusy">> & {
+type AttachedOptions = Partial<Pick<Delivery, "options" | "attachments" | "authorizeSocket" | "queueHeld" | "cardWaiting" | "submitText" | "omo" | "clientSnapshot" | "laneBusy">> & {
   paneId?: string;
   deadline?: number;
   facts?: ReturnType<typeof attachedFacts>;

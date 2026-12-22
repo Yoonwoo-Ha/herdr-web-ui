@@ -1,5 +1,6 @@
-import { claudeClearableDraft, claudeDraftRows, claudeFoldedPasteMatches, claudeInputBoxContent, claudeInputDraft, claudePasteEndMatches, claudePasteMatches, claudeReaderPasteMatches, claudeReaderPrompt, claudeRestoredDraft, claudeSendAnywayMatches, foldedPlaceholder, isClaudeHeld } from "../agents/claude/claude-input.ts";
+import { claudeClearableDraft, claudeDraftRows, claudeFoldedPasteMatches, claudeInputBoxContent, claudeInputDraft, claudePasteCut, claudePasteEndMatches, claudePasteMatches, claudeReaderPasteMatches, claudeReaderPrompt, claudeRestoredDraft, claudeSendAnywayMatches, claudeTallScreen, foldedPlaceholder, isClaudeHeld } from "../agents/claude/claude-input.ts";
 import { registry } from "../dialogs/registry.ts";
+import { paneRead } from "../herdr/client.ts";
 import { parseInteractivePrompt } from "../panes/prompt-read.ts";
 import type { ClaudeBox, ClaudeRedraw } from "./claude-redraw.ts";
 import type { PasteWatch } from "./paste-watch.ts";
@@ -14,8 +15,22 @@ export type ClaudeInput = { restored: string } | { box: string } | { clear: stri
 export const claudeBoxWords = (screen: string, past?: readonly string[]): string | null =>
   claudeInputBoxContent(screen) ?? (claudeInputDraft(screen, null) ? "clipped" : claudeReaderPrompt(screen, past));
 
-/** Whether the box holds exactly what `expected` names: the message this write is about, or the box the person saw. */
-export function claudeBoxHolds(screen: string, colors: string | null, expected: ClaudeInput, redraw?: ClaudeRedraw): boolean {
+/**
+ * Our own paste in a box that reaches above a low pane, whole: `live` under the terminal's stored rows, or null when they do
+ * not fit it. Undefined, and nothing read, while the box is on the screen or its rows there are not the message's.
+ */
+export async function claudeTallRead(paneId: string, live: string, pasted: string, watch: PasteWatch): Promise<string | null | undefined> {
+  const cut = claudePasteCut(live, pasted);
+  if (cut === null) return undefined;
+  watch.rowsRead();
+  return paneRead({ paneId, source: "recent", format: "text", lines: cut.lines }).then(({ text }) => claudeTallScreen(live, text), () => null);
+}
+
+/**
+ * Whether the box holds exactly what `expected` names: the message this write is about, or the box the person saw. `tall`,
+ * where our own paste reaches above a low pane: the screen under the terminal's stored rows, or null when they do not fit.
+ */
+export function claudeBoxHolds(screen: string, colors: string | null, expected: ClaudeInput, redraw?: ClaudeRedraw, tall?: string | null): boolean {
   if (!claudeInputDraft(screen, colors) && claudeReaderPrompt(screen) === null) return false;
   if ("clear" in expected) return claudeClearableDraft(screen, colors) === expected.clear;
   if ("restored" in expected) return colors !== null && claudeDraftRows(screen) === expected.restored;
@@ -25,6 +40,13 @@ export function claudeBoxHolds(screen: string, colors: string | null, expected: 
   // A later draft can have the same visible wrap, last rows or folded placeholder.
   // Never use those as evidence to clear it or accept a withheld Enter.
   if (expected.withheld) return false;
+  // Claude does not draw a row again once it has left the screen: a letter changed there leaves every read as it was. Typed
+  // through Ovis, it ends this (PasteWatch). Typed elsewhere, within PASTE_VOUCHED_MS of the look at the empty box, it goes
+  // with the message: that is accepted here, as neither runtime tells of it.
+  if (tall !== undefined) {
+    return tall !== null && colors !== null && redraw?.intoBox === true && claudePasteMatches(tall, expected.pasted)
+      && redraw.only(claudeBoxWords(tall)) && expected.watch?.vouches() === true;
+  }
   if (claudeReaderPasteMatches(screen, expected.pasted, redraw?.past)) return true;
   if (redraw && !redraw.only(claudeBoxWords(screen, redraw.past))) return false;
   return claudeFoldedPasteMatches(screen, expected.pasted, redraw?.past) || (colors !== null

@@ -128,12 +128,20 @@ const isRule = (line: string): boolean => SOLID_RULE_RE.test(line.trim()) || BOX
 
 const boxRowText = (line: string) => Bun.stripANSI(line);
 
+interface ClaudeBoxRows { plain: string[]; raw: string[]; width: number }
+
 /**
  * Claude Code's input box: the rows between the screen's last two rules (a named session labels
  * its rule). "clipped" when only the bottom rule is on screen, as under a draft taller than the
  * pane; null when the screen has no rule at all.
  */
-function claudeInputBox(screen: string): { plain: string[]; raw: string[]; width: number } | "clipped" | null {
+function claudeInputBox(screen: string): ClaudeBoxRows | "clipped" | null {
+  const box = claudeBoxParts(screen);
+  return box?.cut ? "clipped" : box;
+}
+
+/** claudeInputBox with the rows of a clipped one too: `cut`, those from the edge of the screen down. */
+function claudeBoxParts(screen: string): ClaudeBoxRows & { cut: boolean } | null {
   const raw = screen.split("\n").map((line) => line.replace(/\r$/, ""));
   const plain = raw.map(line => boxRowText(line).trimEnd());
   let end = plain.length - 1;
@@ -143,8 +151,7 @@ function claudeInputBox(screen: string): { plain: string[]; raw: string[]; width
   const boxRule = (line: string): boolean => isRule(line) && !/^\s/.test(line) && displayWidth(line.trim()) >= width;
   let start = end - 1;
   while (start >= 0 && !boxRule(plain[start]!)) start--;
-  if (start < 0) return "clipped";
-  return { plain: plain.slice(start + 1, end), raw: raw.slice(start + 1, end), width };
+  return { plain: plain.slice(start + 1, end), raw: raw.slice(start + 1, end), width, cut: start < 0 };
 }
 
 const CLAUDE_TIP_ROW_RE = /^Try "[^"]+"$/;
@@ -500,6 +507,33 @@ export function claudePasteEndMatches(live: string, pasted: string): boolean {
   const rows = unindented(drawnRows(box));
   const laid = claudeLayout(pasted.trimEnd(), box.width).rows;
   return rows !== null && rows.length < laid.length && drawnAs(rows, { rows: laid.slice(-rows.length), full: false });
+}
+
+/**
+ * For a clipped box whose rows on screen are the last ones of `pasted`: `lines`, how many of the terminal's rows hold the
+ * whole of it, and `words`, what it then holds. Null for any other screen. Claude's classic display never scrolls its box: it
+ * draws every row, and the first of them leave a low pane at the top. Never enough by itself, as claudePasteEndMatches.
+ */
+export function claudePasteCut(live: string, pasted: string): { lines: number; words: string } | null {
+  const box = claudeBoxParts(live);
+  if (!box?.cut) return null;
+  const laid = claudeLayout(pasted.trimEnd(), box.width).rows;
+  const drawn = drawnRows(box);
+  // only the rule itself may have left
+  const rows = unindented([drawn[0]?.replace(/^❯ ?/, "  ") ?? "", ...drawn.slice(1)]);
+  while (rows?.at(-1)?.trim() === "") rows.pop();
+  if (!rows?.length || !drawnAs(rows, { rows: laid.slice(-rows.length), full: false })) return null;
+  return { lines: live.split("\n").length + laid.length + 2, words: `❯ ${laid.join("\n")}` };
+}
+
+/**
+ * The screen `live` under the rows that left it at the top, from a read of the terminal's stored rows, which end in the
+ * screen. Null when `stored` does not: Claude has drawn between the two reads, or the pane has another size since.
+ */
+export function claudeTallScreen(live: string, stored: string): string | null {
+  const screen = screenLines(live).split("\n"), rows = screenLines(stored).split("\n");
+  const above = rows.slice(0, -screen.length);
+  return rows.slice(above.length).join("\n") === screen.join("\n") ? [...above, live].join("\n") : null;
 }
 
 /**

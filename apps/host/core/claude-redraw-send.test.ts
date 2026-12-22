@@ -4,17 +4,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HerdrPane, ServerMessage } from "../../../packages/protocol/protocol.ts";
 import { sessionBinding } from "../../../packages/protocol/live-session.ts";
+import { claudePasteMatches, claudeTallScreen } from "../agents/claude/claude-input.ts";
 import { foregroundChoice, forgetAbsentClaudePanes, selectedPane } from "../agents/claude/claude-selection.ts";
 import type { HandOff } from "../herdr/channel.ts";
 import { HerdrError } from "../herdr/client.ts";
 import { serveWire } from "../herdr/wire.ts";
 import * as served from "../runtime/capabilities.ts";
 import { inputLedger, ovisWriter, typingOf, type Writer } from "../terminal/input-ledger.ts";
-import { REDRAW_POLL_MS } from "./claude-redraw.ts";
+import { ClaudeRedraw, REDRAW_POLL_MS } from "./claude-redraw.ts";
+import { PASTE_VOUCHED_MS, PasteWatch } from "./paste-watch.ts";
+import { claudeBox, claudeBoxHolds, claudeBoxWords } from "./claude-box.ts";
 import { createSubmitText } from "./composer.ts";
 import { attachedQueue } from "./pending.fake.ts";
 import type { PendingIdentity } from "../panes/pending-input.ts";
 import recordedPastes from "../fixtures/claude-paste-rows.json";
+import lowPanes from "../fixtures/claude-low-pane.json";
 
 /**
  * A Chat send whose screen reads fall into one of Claude Code's own redraws. The coloured read and the plain reads of one
@@ -32,7 +36,8 @@ const TEXT = "Read the file brief.md in this folder and tell me what it says";
 const FIRST_ROW = "Read the file brief.md in this folder and tell me what it";
 const LONG = "first line\nsecond line\nthird line";
 
-interface Screen { plain: string; ansi: string }
+/** `stored`: the rows the terminal keeps, ending in the screen; as `ansi` where a test says nothing of them. */
+interface Screen { plain: string; ansi: string; stored?: string }
 const drawn = (box: string, coloured = box, footer = FOOTER): Screen => ({
   plain: ["● Ready", "", RULE, box, RULE, footer].join("\n"),
   ansi: ["● Ready", "", RULE, coloured, RULE, footer].join("\n"),
@@ -106,6 +111,8 @@ let shown: () => Screen;
 /** Runs as each call comes, before it is answered. */
 let onCall: (method: string, params: Record<string, unknown>) => void;
 let writes: string[];
+/** How often the rows above the screen were read between the paste and the Enter, and its colours, which each look reads once. */
+let reads: { stored: number; coloured: number };
 /** What the runtime says Claude does, and where its viewport is. */
 let status: string;
 let scroll: { offset_from_bottom: number; max_offset_from_bottom: number; viewport_rows: number } | undefined;
@@ -127,7 +134,12 @@ function answer(method: string, params: Record<string, unknown>): unknown {
   if (method === "pane.process_info") {
     return { process_info: { pane_id: PANE, shell_pid: 1, foreground_processes: [{ pid: claude.pid, argv: ["/usr/bin/claude"], cwd: root }] } };
   }
-  if (method === "pane.read") return { read: { text: params["format"] === "ansi" ? shown().ansi : shown().plain } };
+  if (method === "pane.read") {
+    const now = shown();
+    if (writes.length === 1 && params["source"] === "recent") reads.stored++;
+    if (writes.length === 1 && params["source"] === "visible") reads.coloured++;
+    return { read: { text: params["source"] === "recent" && now.stored !== undefined ? now.stored : params["format"] === "ansi" ? now.ansi : now.plain } };
+  }
   if (method === "pane.send_text") writes.push("paste");
   if (method === "pane.send_keys") writes.push(String(params["keys"]));
   return {};
@@ -193,6 +205,7 @@ describe.each(runtimes)("on %s", (name, serve) => {
     shown = () => EMPTY;
     onCall = () => {};
     writes = [];
+    reads = { stored: 0, coloured: 0 };
     status = "idle";
     scroll = undefined;
     socketBefore = process.env["HERDR_SOCKET"];
@@ -212,10 +225,10 @@ describe.each(runtimes)("on %s", (name, serve) => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  const send = async (text = TEXT, { writer, authorize, runtime, verified }: { writer?: Writer; authorize?: () => void; runtime?: () => string; verified?: PendingIdentity } = {}): Promise<string> => {
+  const send = async (text = TEXT, { writer, authorize, runtime, verified, attachments = new Map() }: { writer?: Writer; authorize?: () => void; runtime?: () => string; verified?: PendingIdentity; attachments?: Map<string, { cols: number; rows: number }> } = {}): Promise<string> => {
     const submit = createSubmitText({
       ...(runtime && { currentLifetime: runtime }),
-      options: { submitDelayMs: 0 }, lastTyped: new Map(), attachments: new Map(), terminalAttach: async () => false,
+      options: { submitDelayMs: 0 }, lastTyped: new Map(), attachments, terminalAttach: async () => false,
       SUBMIT_DEADLINE_MS: 20_000, TYPED_SETTLE_MS: 0, DRAFT_CLEAR_WAIT_MS: 0, DRAFT_CLEAR_POLL_MS: 0, SUBMIT_DELAY_MS: 0,
     });
     const target = runtime && sessionBinding(await selectedPane(PANE), runtime());
@@ -319,12 +332,12 @@ describe.each(runtimes)("on %s", (name, serve) => {
   /** The queue holds the pane for a turn Claude began by itself, and what the page was told. */
   let held: boolean;
   let told: ServerMessage[];
-  const queue = async (): Promise<string> => {
+  const queue = async (text = TEXT, hooks: Parameters<typeof attachedQueue>[2] = {}): Promise<string> => {
     held = false;
     const frames: ServerMessage[] = told = [];
     const pane = () => ({ pane_id: PANE, terminal_id: PANE, workspace_id: "w", tab_id: "w:t1", agent: "claude", agent_status: status, cwd: root, focused: false, revision: 0 }) as HerdrPane;
-    const { owner, delivery, settled } = attachedQueue(pane, (frame) => frames.push(frame), { paneId: PANE, deadline: 20_000, queueHeld: () => held });
-    await delivery.pendingFrames.submit(owner, { type: "submit", id: 1, pane_id: PANE, text: TEXT, payload: TEXT, delivery: "queue" });
+    const { owner, delivery, settled } = attachedQueue(pane, (frame) => frames.push(frame), { paneId: PANE, deadline: 20_000, queueHeld: () => held, ...hooks });
+    await delivery.pendingFrames.submit(owner, { type: "submit", id: 1, pane_id: PANE, text, payload: text, delivery: "queue" });
     await settled();
     const result = frames.find((frame) => frame.type === "submit-result");
     return result?.ok ? "sent" : String(result?.code);
@@ -625,6 +638,197 @@ describe.each(runtimes)("on %s", (name, serve) => {
     during("Enter", [redraw ? { plain: box().plain, ansi: `● a row that wraps\n${box(" ").ansi}` } : box(result === "sent" ? "" : "x"), box(result === "sent" ? "" : "x")]);
     expect(await send(sent)).toBe(result);
     expect(writes).toEqual(result === "sent" ? ["paste", "Enter"] : ["paste"]);
+  });
+
+  // Claude's classic display draws every row of its box, and in a low pane the first of them leave the screen: on a phone
+  // with its keyboard open. What each read gave of a real one, on both runtimes
+  describe("with a message whose first rows left a low pane at the top", () => {
+    const recorded = (kind: string) => lowPanes.find((pane) => pane.runtime === name && pane.kind === kind)!;
+    const { sent, before, after } = recorded("whole");
+    beforeEach(() => { scroll = recorded("whole").scroll ?? undefined; });
+    /** The pane before the paste, then `looks` in turn as `during` counts them, and the message drawn once the Enter went. */
+    const low = (looks: readonly (Screen | (() => Screen))[], first: Screen = before) => {
+      const taken = during("Enter", looks);
+      const then = shown;
+      shown = () => writes.length === 0 ? first : then();
+      return taken;
+    };
+    /** `after` with its stored rows changed. */
+    const stored = (change: (rows: string[]) => string[]): Screen => ({ ...after, stored: change(after.stored.split("\n")).join("\n") });
+    const promptOf = (rows: string[]) => rows.findIndex((row) => row.startsWith("❯"));
+    const withheld = async (result: string | Promise<string>) => {
+      expect(await result).toBe("submit_partial");
+      expect(writes).toEqual(["paste"]);
+    };
+
+    describe.each(name === "herdr-core" ? ["idle", "unknown"] : ["idle"])("and the status %s", (now) => {
+      beforeEach(() => { status = now; });
+
+      it.each(["whole", "shrunk"])("presses Enter once the rows above the screen show the rest of it: %s", async (kind) => {
+        const pane = recorded(kind);
+        low([pane.after], pane.before);
+        expect(await send(pane.sent)).toBe("sent");
+        expect(writes).toEqual(["paste", "Enter"]);
+      });
+    });
+
+    it("presses the Enter of a queued message too", async () => {
+      low([after]);
+      expect(await queue(sent)).toBe("sent");
+      expect(writes).toEqual(["paste", "Enter"]);
+    });
+
+    it("reads the stored rows once a look, and only while the first rows are out of sight", async () => {
+      low([after]);
+      expect(await send(sent)).toBe("sent");
+      expect(reads.stored).toBeGreaterThan(0);
+      expect(reads.stored).toBe(reads.coloured);
+      for (const [box, result] of [[PASTED, "sent"], [TALL, "submit_partial"]] as const) {
+        reads = { stored: 0, coloured: 0 };
+        writes.length = 0;
+        during("Enter", [box]);
+        expect(await send()).toBe(result);
+        expect(reads.stored).toBe(0);
+        expect(reads.coloured).toBeGreaterThan(0);
+      }
+    });
+
+    it("presses Enter too when only the box's top line left the screen", async () => {
+      const rows = after.stored.split("\n").map((row) => row.trimEnd());
+      const plain = rows.slice(promptOf(rows)).join("\n");
+      low([{ ...after, plain, ansi: plain }]);
+      expect(await send(sent)).toBe("sent");
+      expect(reads.stored).toBeGreaterThan(0);
+    });
+
+    // only the Enter right after our own paste
+    it.each([["the Enter after our paste", {}, true], ["Send it or Take it back", { withheld: true }, false], ["Send anyway", { over: "❯ a draft" }, false]] as const)("says whether the message is there for %s", (_what, more, holds) => {
+      const redraw = new ClaudeRedraw();
+      let handOffs = 0;
+      const watch = new PasteWatch(() => handOffs);
+      watch.start();
+      redraw.untyped("❯");
+      handOffs++;
+      const tall = claudeTallScreen(after.plain, after.stored);
+      redraw.shows(claudeBoxWords(tall!), true);
+      expect(claudeBoxHolds(after.plain, after.ansi, { pasted: sent, watch, ...more }, redraw, tall)).toBe(holds);
+    });
+
+    // 1. the box was read as empty right before the paste
+    it("leaves it without Enter when no box was on the screen before the paste", async () => {
+      low([after], NO_BOX);
+      await withheld(send(sent));
+    });
+
+    // 2. the screen shows the message's last rows down to the box's bottom line, and nothing that waits for a person
+    it.each<[string, (rows: string[]) => string[]]>([
+      ["a row that is not the box's", (rows) => ["● Ready", ...rows.slice(1)]],
+      ["another word", (rows) => [rows[0]!.replace(/\w/, "X"), ...rows.slice(1)]],
+      ["one more word at the end", (rows) => rows.map((row, at) => rows[at + 1]?.startsWith("──") ? `${row.trimEnd()} now` : row)],
+      ["no bottom line", (rows) => rows.map((row) => row.startsWith("──") ? "" : row)],
+    ])("leaves it without Enter while the screen shows %s", async (_what, change) => {
+      const plain = change(after.plain.split("\n")).join("\n");
+      low([{ plain, ansi: plain, stored: after.stored.replace(after.plain.trimEnd(), plain.trimEnd()) }]);
+      await withheld(send(sent));
+    });
+
+    it.each(WAITING)("leaves it without Enter at %s, though the rows above still show the box", async (_what, opened, waitingFor) => {
+      low([() => { if (waitingFor) record("waiting", { waitingFor }); return { ...opened, stored: `${after.stored.trimEnd()}\n${opened.plain}` }; }, after]);
+      await withheld(send(sent));
+    });
+
+    // Claude's record does not say yet that it waits, and the rows left of the card on the screen do not either
+    it.each([
+      ["a review of answers", "claude-ask-2.1.340-tabs-review-120.ansi", 11],
+      ["a question", "claude-question-words-2.1.311-40.txt", 8],
+    ] as const)("leaves it without Enter at %s whose first rows left the pane, though the message is the rows left", async (_what, name, height) => {
+      const rows = Bun.stripANSI(readFileSync(join(import.meta.dir, "../fixtures", name), "utf8")).replace(/\r/g, "").trimEnd().split("\n");
+      const left = rows.slice(-height), plain = left.join("\n");
+      const message = left.slice(0, left.findLastIndex((row) => /^─{8,}/.test(row))).map((row) => row.replace(/^(❯ | {2})/, "")).join("\n").trimEnd();
+      expect(claudeBox(plain, null, message)).not.toBe("waits");
+      low([{ plain, ansi: plain, stored: rows.join("\n") }]);
+      await withheld(send(message));
+      expect(reads.stored).toBeGreaterThan(0);
+    });
+
+    it("leaves it without Enter while the colours are not the screen's", async () => {
+      scroll = undefined;
+      low([{ ...after, ansi: `● a row that wraps\n${after.plain}` }]);
+      await withheld(send(sent));
+    });
+
+    // 3. with the rows above it, the whole box holds exactly the message
+    it.each<[string, () => Screen, string]>([
+      ["words in front of it", () => recorded("words before").after, recorded("words before").sent],
+      ["another first letter", () => stored((rows) => rows.map((row, at) => at === promptOf(rows) ? row.replace(/^❯\s./, "❯ X") : row)), sent],
+      ["a space less", () => stored((rows) => rows.map((row, at) => at === promptOf(rows) + 1 ? row.replace(/(\S) (?=\S)/, "$1") : row)), sent],
+      ["a row missing", () => stored((rows) => rows.toSpliced(promptOf(rows) + 1, 1)), sent],
+      ["a row more", () => stored((rows) => rows.toSpliced(promptOf(rows) + 1, 0, rows[promptOf(rows) + 1]!)), sent],
+      ["no `❯`", () => stored((rows) => rows.map((row, at) => at === promptOf(rows) ? row.replace("❯", " ") : row)), sent],
+      ["no top line", () => stored((rows) => rows.toSpliced(promptOf(rows) - 1, 1)), sent],
+      ["nothing: the terminal keeps no rows", () => ({ ...after, stored: after.plain }), sent],
+    ])("leaves it without Enter while the rows above show %s", async (_what, look, text) => {
+      low([look()]);
+      await withheld(send(text));
+    });
+
+    // 4. the stored rows end in the very screen
+    it("looks again while Claude draws between the two reads, and leaves it without Enter when they never fit", async () => {
+      const gap = stored((rows) => rows.slice(0, -4));
+      const looks = low([gap, gap, after]);
+      expect(await send(sent)).toBe("sent");
+      expect(looks.taken()).toBeGreaterThan(3);
+      writes.length = 0;
+      low([gap]);
+      await withheld(send(sent));
+    });
+
+    it("leaves it without Enter while the stored rows end in another screen, whatever stands above that", async () => {
+      low([stored((rows) => rows.map((row, at) => rows[at + 1]?.startsWith("──") && at > promptOf(rows) ? `${row.trimEnd()} now` : row))]);
+      await withheld(send(sent));
+    });
+
+    // 5. nothing else was typed through Ovis since the look at the empty box, which is at most two seconds old
+    it("leaves it without Enter once somebody typed through Ovis, though every read shows the message", async () => {
+      low([() => { inputLedger.record(PANE, typingOf("browser")); return after; }]);
+      await withheld(send(sent));
+    });
+
+    it("leaves it without Enter two seconds after the look at the empty box", async () => {
+      const now = Date.now.bind(Date);
+      let late = 0;
+      using _clock = spyOn(Date, "now").mockImplementation(() => now() + late);
+      low([() => { late = PASTE_VOUCHED_MS; return after; }]);
+      await withheld(send(sent));
+    });
+
+    it("leaves it without Enter after other words were seen in its place", async () => {
+      low([drawn("❯ my own"), after]);
+      await withheld(send(sent));
+    });
+
+    // typed outside Ovis, only the two seconds stand against it: no read tells of it
+    it("does not see a letter changed above the screen after it was drawn", () => {
+      const { sent: whole, after: edited } = recorded("hidden edit");
+      expect(claudePasteMatches(claudeTallScreen(edited.plain, edited.stored)!, whole)).toBe(true);
+    });
+
+    describe.each(["at once", "queued"])("%s, in a pane that gets another size", (how) => {
+      it.each([["before the stored rows are read", true], ["after they were read, until they are read anew", true], ["after the last look", false]])("%s", async (when, sends) => {
+        const attachments = new Map([[PANE, { cols: 45, rows: 34 }]]);
+        const shrink = () => { attachments.set(PANE, { cols: 45, rows: attachments.get(PANE)!.rows - 1 }); };
+        let due = true;
+        const once = () => { if (due) { due = false; shrink(); } };
+        const looks = low([when.startsWith("before") ? () => { once(); return after; } : when.startsWith("after they")
+          ? { get plain() { if (reads.stored > 0) once(); return after.plain; }, ansi: after.ansi, stored: after.stored } : after]);
+        // the write's own guard asks this right before the key, after the last look
+        const authorize = () => { if (when.endsWith("last look") && reads.stored > 0) shrink(); };
+        if (how === "queued") expect(await queue(sent, { attachments, authorizeSocket: authorize })).toBe(sends ? "sent" : "submit_changed");
+        else expect(await send(sent, { attachments, authorize })).toBe(sends ? "sent" : "submit_partial");
+        expect(writes).toEqual(sends ? ["paste", "Enter"] : ["paste"]);
+        expect(looks.taken()).toBeGreaterThan(when.startsWith("after they") ? 2 : 1);
+      });
+    });
   });
 
   it.each([

@@ -76,6 +76,8 @@ export class ClaudeRedraw {
   waited = false;
   /** What stood above the empty prompt before the paste, of a Claude that draws for a screen reader (claudeReaderPast). */
   past: readonly string[] | undefined;
+  /** The paste went into a box, seen whole and with nothing typed in it, and not to a Claude whose box was not on the screen. */
+  intoBox = false;
   private left = REDRAW_WAIT_MS;
   private bare = EMPTY_BOX;
   /** The words the box showed since the paste: null for none, false for more than one kind. */
@@ -85,6 +87,7 @@ export class ClaudeRedraw {
 
   /** The box as the paste found it, with nothing typed in it: empty, or Claude's own tip. */
   untyped(box: string | null): void {
+    this.intoBox = box !== null;
     if (box !== null) this.bare = compact(box);
   }
 
