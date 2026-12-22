@@ -59,6 +59,7 @@ function fakeBrowser(): { browser: Browser; calls: RecordedCall[]; clockInstalls
           for (const fn of listeners.get("page") ?? []) fn(page);
           return page;
         },
+        pages: () => [],
         async close() {},
       } as unknown as BrowserContext;
       return context;

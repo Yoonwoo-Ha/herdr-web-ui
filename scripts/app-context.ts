@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { Browser, BrowserContext, BrowserContextOptions, Page } from "playwright-core";
+import { closeSaid } from "./slow-step.ts";
 
 /**
  * What every browser script's context starts from, so two scripts differ only where one says so:
@@ -42,6 +43,8 @@ const TEST_RENDERER = process.env["OVIS_TEST_RENDERER"];
  */
 export async function appContext(browser: Browser, overrides: BrowserContextOptions = {}, { testRenderer = true } = {}): Promise<BrowserContext> {
   const context = await browser.newContext({ ...APP_CONTEXT, ...overrides });
+  const close = context.close.bind(context);
+  context.close = (options) => closeSaid(context, () => close(options));
   if (testRenderer && (TEST_RENDERER === "webgl2" || TEST_RENDERER === "dom")) {
     await context.addInitScript((choice) => {
       localStorage.setItem("ovis:renderer", JSON.stringify(choice));

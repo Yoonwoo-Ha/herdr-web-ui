@@ -30,6 +30,7 @@ import { appContext } from "./app-context.ts";
 import { gotoFirstLoad } from "./browser-page.ts";
 import { routeDrained } from "./drained-route.ts";
 import { openSettingsPage } from "./settings-page.ts";
+import { slowStep } from "./slow-step.ts";
 import { runClientDir } from "./built-client.ts";
 
 export interface RelayFixture {
@@ -73,9 +74,9 @@ export function startRelayFixture(options: { serveOnly?: boolean } = {}): RelayF
       assert.ok(devices.linkAccountKey(paired.device.id, key, key, account), "and linked itself to the account");
     },
     async stop() {
-      await service.shutdown();
-      await server.stop();
-      await relay.stop();
+      await slowStep("the relay fixture's PC link", () => service.shutdown());
+      await slowStep("the relay fixture's server", () => server.stop());
+      await slowStep("the relay fixture's relay", () => relay.stop());
       rmSync(stateDir, { recursive: true, force: true });
     },
   };
