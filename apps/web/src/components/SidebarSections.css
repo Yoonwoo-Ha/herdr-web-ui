@@ -23,11 +23,43 @@
 .machine-list[data-fade-bottom],
 .agent-list-contents[data-fade-bottom] { --fade-bottom: var(--space-4); }
 
+/* Desktop pointer: reserve a stable thin gutter so rows never shift with overflow or reveal,
+   hide the bar at rest, and paint it with --scrollbar-thumb on pointer hover, active drag,
+   or keyboard focus inside the list. Overlay scrollbars (macOS) take 0 px for stable gutters,
+   and coarse-pointer devices (phones) stay untouched. */
+@media (hover: hover) and (pointer: fine) {
+  .machine-list,
+  .agent-list-contents {
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (forced-colors: none) {
+  :where(.machine-list, .agent-list-contents) {
+    scrollbar-color: transparent transparent;
+  }
+
+  :where(.sidebar:hover, .sidebar-shell:hover) :where(.machine-list, .agent-list-contents),
+  :where(.machine-list, .agent-list-contents):where(:hover, :active, :focus-visible, :has(:focus-visible)) {
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+}
+
+/* High contrast and forced colors always keep a visible scrollbar. */
+@media (prefers-contrast: more) {
+  .machine-list,
+  .agent-list-contents {
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+}
+
 /* Forced colors paint every edge in full: there a fade would only take contrast from the words it covers. */
 @media (forced-colors: active) {
   .machine-list,
   .agent-list-contents {
     -webkit-mask-image: none;
     mask-image: none;
+    scrollbar-color: auto;
   }
 }

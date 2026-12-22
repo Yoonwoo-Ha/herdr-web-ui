@@ -162,4 +162,51 @@ describe("edge resizers", () => {
     act(() => { handle.dispatchEvent(pointer("pointerup", 3, 300)); });
     expect(isLayoutResizing()).toBe(false);
   });
+
+  it("yields to a thin overflowing list scrollbar and keeps the grip when a stable gutter has no overflow", async () => {
+    await page.render(<SettingsProvider><div className="app"><aside className="sidebar">
+      <div className="machine-list" />
+      <SidebarResizer width={320} onResize={() => {}} />
+    </aside></div></SettingsProvider>);
+    const handle = page.one<HTMLDivElement>(".sidebar-resizer");
+    const list = page.one<HTMLDivElement>(".machine-list");
+    handle.getBoundingClientRect = () => new DOMRect(304, 0, 24, 800);
+    list.getBoundingClientRect = () => new DOMRect(0, 40, 319, 500);
+    let scrollHeight = 900;
+    Object.defineProperties(list, {
+      offsetWidth: { configurable: true, get: () => 319 },
+      clientWidth: { configurable: true, get: () => 309 },
+      clientLeft: { configurable: true, get: () => 0 },
+      clientHeight: { configurable: true, get: () => 500 },
+      scrollHeight: { configurable: true, get: () => scrollHeight },
+    });
+    const doc = page.window.document as unknown as Document;
+    const prevElementsFromPoint = Object.getOwnPropertyDescriptor(doc, "elementsFromPoint");
+    Object.defineProperty(doc, "elementsFromPoint", {
+      configurable: true,
+      value: (x: number, y: number) => (y >= 40 && y < 540 && x >= 0 && x < 319 ? [handle, list] : [handle]),
+    });
+    const moveMouse = (clientX: number, clientY: number) => act(() => {
+      page.window.dispatchEvent(new page.window.PointerEvent("pointermove", {
+        bubbles: true, pointerType: "mouse", clientX, clientY, buttons: 0,
+      }));
+    });
+    try {
+      // Over the 10 px thin scrollbar [309, 319): grip yields so the scrollbar can be dragged.
+      moveMouse(314, 120);
+      expect(handle.classList.contains("is-yielding")).toBe(true);
+
+      // Over the resize strip beside the scrollbar [319, 328): grip stays active.
+      moveMouse(322, 120);
+      expect(handle.classList.contains("is-yielding")).toBe(false);
+
+      // Over the 10 px stable gutter when the list does not overflow: grip stays active.
+      scrollHeight = 500;
+      moveMouse(314, 120);
+      expect(handle.classList.contains("is-yielding")).toBe(false);
+    } finally {
+      if (prevElementsFromPoint) Object.defineProperty(doc, "elementsFromPoint", prevElementsFromPoint);
+      else Reflect.deleteProperty(doc, "elementsFromPoint");
+    }
+  });
 });

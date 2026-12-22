@@ -146,7 +146,7 @@ async function expectFades(page: Page, list: string, at: number | null, want: { 
   }
 }
 
-await withDemoBrowser({ tempPrefix: "ovis-sidebar-heads-", prefix: "/", afterTransport: '<script src="./two-pcs.js"></script>' }, async ({ app, browser, baseUrl }) => {
+await withDemoBrowser({ tempPrefix: "ovis-sidebar-heads-", prefix: "/", afterTransport: '<script src="./two-pcs.js"></script>', ignoreDefaultArgs: ["--hide-scrollbars"] }, async ({ app, browser, baseUrl }) => {
   writeFileSync(join(app, "two-pcs.js"), TWO_PCS);
   let hybridBrowser: Awaited<ReturnType<typeof chromium.launch>> | null = null;
   try {
@@ -315,6 +315,15 @@ await withDemoBrowser({ tempPrefix: "ovis-sidebar-heads-", prefix: "/", afterTra
         if (await agentsToggle.getAttribute("aria-expanded") !== "true") await agentsToggle.click();
         assert.ok((await fades(page, ".agent-list-contents")).max <= 1, `${label}: the demo's agents fit their list`);
         await expectFades(page, ".agent-list-contents", null, { top: false, bottom: false }, `${label}: an Agents list that holds all its rows fades neither edge`);
+        if (width <= 768) {
+          for (const list of [".machine-list", ".agent-list-contents"]) {
+            const bar = await page.locator(list).evaluate((element) => {
+              const style = getComputedStyle(element);
+              return { width: style.scrollbarWidth, gutter: style.scrollbarGutter };
+            });
+            assert.deepEqual(bar, { width: "auto", gutter: "auto" }, `${label}: phone ${list} keeps native scrollbars`);
+          }
+        }
       });
       await check("a disconnected PC's menu keeps New workspace, off", { width, mode, twoPcs: true, workOffline: true }, async (page, label) => {
         const phone = width <= 768;
@@ -385,11 +394,148 @@ await withDemoBrowser({ tempPrefix: "ovis-sidebar-heads-", prefix: "/", afterTra
       assert.equal(await page.locator(".row-menu").count(), 1, `${label}: the menu is a popover at this width`);
       assert.equal((await menuItems(page))[0], "new", `${label}: the menu starts with New workspace`);
     });
+    for (const mode of ["light", "dark"] as const) await check("sidebar lists keep a quiet stable scrollbar that drags under the resize grip", { width: 1280, mode, twoPcs: true, height: 640 }, async (page, label) => {
+      const agentsToggle = page.locator(".agent-section-toggle");
+      if (await agentsToggle.getAttribute("aria-expanded") !== "true") await agentsToggle.click();
+      const resting = page.locator(".agent-resting-label button");
+      if (await resting.getAttribute("aria-expanded") !== "true") await resting.click();
+      await page.waitForFunction(() => {
+        const pcs = document.querySelector<HTMLElement>(".machine-list");
+        const agents = document.querySelector<HTMLElement>(".agent-list-contents");
+        return pcs !== null && agents !== null && pcs.scrollHeight > pcs.clientHeight + 20 && agents.scrollHeight > agents.clientHeight + 20;
+      });
+
+      const readBar = (selector: string) => page.locator(selector).evaluate((element: HTMLElement) => {
+        const style = getComputedStyle(element);
+        const border = parseFloat(style.borderRightWidth) || 0;
+        const box = element.getBoundingClientRect();
+        return {
+          scrollbarWidth: style.scrollbarWidth,
+          scrollbarGutter: style.scrollbarGutter,
+          scrollbarColor: style.scrollbarColor,
+          bar: element.offsetWidth - element.clientWidth - element.clientLeft - border,
+          overflow: element.scrollHeight - element.clientHeight,
+          top: box.top,
+          right: box.right - border,
+        };
+      });
+      const rowWidths = () => page.evaluate(() => ({
+        workspace: document.querySelector<HTMLElement>(".machine-list .workspace-header")!.getBoundingClientRect().width,
+        agent: document.querySelector<HTMLElement>(".agent-list-contents .agent-item")!.getBoundingClientRect().width,
+      }));
+      const isTransparentThumb = (color: string) => color.startsWith("rgba(0, 0, 0, 0)");
+
+      // At rest: pointer outside the sidebar and no keyboard focus inside -> thin stable gutter, invisible thumb
+      await page.mouse.move(900, 400);
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+      await settled(page);
+      for (const list of [".machine-list", ".agent-list-contents"]) {
+        const rest = await readBar(list);
+        assert.equal(rest.scrollbarWidth, "thin", `${label}: ${list} uses a thin scrollbar`);
+        assert.equal(rest.scrollbarGutter, "stable", `${label}: ${list} reserves a stable scrollbar gutter`);
+        assert.ok(isTransparentThumb(rest.scrollbarColor), `${label}: ${list} hides its scrollbar at rest (${rest.scrollbarColor})`);
+        assert.ok(rest.bar > 0 && rest.bar < 15, `${label}: ${list} thin bar is narrower than the 15 px classic bar (${rest.bar}px)`);
+      }
+      const overflowWidths = await rowWidths();
+
+      // Pointer over the sidebar: thin thumb appears for both lists and rows do not shift
+      const listBox = (await page.locator(".machine-list").boundingBox())!;
+      await page.mouse.move(listBox.x + listBox.width / 2, listBox.y + 60, { steps: 4 });
+      await settled(page);
+      for (const list of [".machine-list", ".agent-list-contents"]) {
+        const hovered = await readBar(list);
+        assert.ok(!isTransparentThumb(hovered.scrollbarColor), `${label}: ${list} shows its scrollbar while the pointer is over the sidebar (${hovered.scrollbarColor})`);
+      }
+      const hoveredWidths = await rowWidths();
+      assert.ok(Math.abs(hoveredWidths.workspace - overflowWidths.workspace) <= 0.5, `${label}: hovering keeps workspace row width (${overflowWidths.workspace} -> ${hoveredWidths.workspace})`);
+      assert.ok(Math.abs(hoveredWidths.agent - overflowWidths.agent) <= 0.5, `${label}: hovering keeps agent row width (${overflowWidths.agent} -> ${hoveredWidths.agent})`);
+
+      // Keyboard focus inside the list reveals the scrollbar while the pointer rests outside
+      await page.mouse.move(900, 400);
+      await page.locator(".machine-list .workspace-select").first().focus();
+      await page.keyboard.press("ArrowDown");
+      await settled(page);
+      const focused = await readBar(".machine-list");
+      assert.ok(!isTransparentThumb(focused.scrollbarColor), `${label}: keyboard focus inside .machine-list shows its scrollbar (${focused.scrollbarColor})`);
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+      await settled(page);
+      assert.ok(isTransparentThumb((await readBar(".machine-list")).scrollbarColor), `${label}: blurring keyboard focus hides the scrollbar again`);
+
+      // High contrast (prefers-contrast: more) always keeps a visible scrollbar even at rest
+      await page.emulateMedia({ contrast: "more" });
+      await settled(page);
+      for (const list of [".machine-list", ".agent-list-contents"]) {
+        const high = await readBar(list);
+        assert.ok(!isTransparentThumb(high.scrollbarColor), `${label}: prefers-contrast: more keeps ${list} scrollbar visible at rest (${high.scrollbarColor})`);
+      }
+      await page.emulateMedia({ contrast: "no-preference" });
+      await settled(page);
+
+      // Dragging the thin scrollbar under the resize grip scrolls the list without resizing; the strip beside it still resizes
+      const startList = await readBar(".machine-list");
+      const startSidebar = await page.evaluate(() => {
+        const grip = document.querySelector<HTMLElement>(".sidebar-resizer")!.getBoundingClientRect();
+        return {
+          width: Math.round(document.querySelector<HTMLElement>(".sidebar")!.getBoundingClientRect().width),
+          gripLeft: grip.left,
+          gripRight: grip.right,
+        };
+      });
+      const barX = startList.right - startList.bar / 2;
+      const barY = startList.top + startList.bar + 16;
+      const HIT = (x: number, y: number) => page.evaluate(([px, py]) => {
+        const element = document.elementFromPoint(px!, py!);
+        return element?.closest(".sidebar-resizer") ? "grip" : element?.closest(".machine-list") ? "list" : String(element?.className ?? "nothing");
+      }, [x, y]);
+      await page.mouse.move(barX - 40, barY);
+      await page.mouse.move(barX, barY, { steps: 4 });
+      await page.waitForFunction(([px, py]) => document.elementFromPoint(px!, py!)?.closest(".machine-list") !== null, [barX, barY], { timeout: 5_000 });
+      await page.mouse.down();
+      await page.mouse.move(barX, barY + 80, { steps: 6 });
+      await page.mouse.up();
+      await page.waitForFunction(() => document.querySelector<HTMLElement>(".machine-list")!.scrollTop > 0, undefined, { timeout: 5_000 });
+      const afterDragWidth = await page.evaluate(() => Math.round(document.querySelector<HTMLElement>(".sidebar")!.getBoundingClientRect().width));
+      assert.equal(afterDragWidth, startSidebar.width, `${label}: dragging the thin scrollbar leaves sidebar width at ${startSidebar.width}px`);
+
+      const stripX = startList.right + (startSidebar.gripRight - startList.right) / 2;
+      await page.mouse.move(stripX, barY, { steps: 3 });
+      await page.waitForFunction(([px, py]) => document.elementFromPoint(px!, py!)?.closest(".sidebar-resizer") !== null, [stripX, barY], { timeout: 5_000 });
+      assert.equal(await HIT(stripX, barY), "grip", `${label}: the strip beside the thin scrollbar still hits the resize grip`);
+      await page.mouse.down();
+      await page.mouse.move(stripX + 30, barY, { steps: 3 });
+      await page.mouse.up();
+      await page.waitForFunction((was) => Math.round(document.querySelector<HTMLElement>(".sidebar")!.getBoundingClientRect().width) !== was, startSidebar.width, { timeout: 5_000 });
+      const resizedWidth = await page.evaluate(() => Math.round(document.querySelector<HTMLElement>(".sidebar")!.getBoundingClientRect().width));
+      assert.equal(resizedWidth, startSidebar.width + 30, `${label}: dragging the strip beside the thin scrollbar resizes the sidebar`);
+
+      // Reset sidebar width, then grow viewport and fold Work PC + resting agents so neither list overflows: row width must not change
+      await page.locator(".sidebar-resizer").dblclick({ force: true });
+      await page.waitForFunction((want) => Math.round(document.querySelector<HTMLElement>(".sidebar")!.getBoundingClientRect().width) === want, startSidebar.width, { timeout: 5_000 });
+      await page.locator(".machine-list").evaluate((element) => { element.scrollTop = 0; });
+      await page.getByRole("button", { name: "Collapse Work PC", exact: true }).click();
+      await resting.click();
+      await page.setViewportSize({ width: 1280, height: 1200 });
+      await page.waitForFunction(() => {
+        const pcs = document.querySelector<HTMLElement>(".machine-list")!;
+        const agents = document.querySelector<HTMLElement>(".agent-list-contents")!;
+        return pcs.scrollHeight <= pcs.clientHeight + 1 && agents.scrollHeight <= agents.clientHeight + 1;
+      });
+      await settled(page);
+      const fitWidths = await rowWidths();
+      assert.ok(Math.abs(fitWidths.workspace - overflowWidths.workspace) <= 0.5, `${label}: workspace row width stays identical without overflow (${overflowWidths.workspace} -> ${fitWidths.workspace})`);
+      assert.ok(Math.abs(fitWidths.agent - overflowWidths.agent) <= 0.5, `${label}: agent row width stays identical without overflow (${overflowWidths.agent} -> ${fitWidths.agent})`);
+    });
     await check("forced colors fade no edge", { width: 1280, mode: "dark", twoPcs: true, height: 640, forcedColors: true }, async (page, label) => {
+      await page.mouse.move(900, 400);
       await page.locator(".machine-list").evaluate((element) => { element.scrollTop = (element.scrollHeight - element.clientHeight) / 2; });
       await page.waitForFunction(() => document.querySelector(".machine-list")!.scrollTop > 0);
       for (const list of [".machine-list", ".agent-list-contents"]) {
-        assert.equal(await page.locator(list).evaluate((element) => getComputedStyle(element).maskImage), "none", `${label}: ${list} has no mask`);
+        const styles = await page.locator(list).evaluate((element) => {
+          const style = getComputedStyle(element);
+          return { maskImage: style.maskImage, scrollbarColor: style.scrollbarColor };
+        });
+        assert.equal(styles.maskImage, "none", `${label}: ${list} has no mask`);
+        assert.ok(!styles.scrollbarColor.startsWith("rgba(0, 0, 0, 0)"), `${label}: ${list} keeps a visible scrollbar in forced colors (${styles.scrollbarColor})`);
       }
     });
   } finally { await (hybridBrowser as Awaited<ReturnType<typeof chromium.launch>> | null)?.close(); }
