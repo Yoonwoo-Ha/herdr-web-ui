@@ -199,6 +199,8 @@ export interface PushService {
   gone(panes: readonly HerdrPane[], newer: ReadonlySet<string>, machineId?: string): void;
   /** a pane closed with no exit of its own: its alerts are called off, silently (an exit's alert is `onEnded`'s) */
   closed(paneId: string, machineId?: string): void;
+  /** whether the pane asks and no alert for it is still to go out */
+  toldQuestion(paneId: string, machineId?: string): boolean;
   /**
    * Another conversation runs in the pane, as this row of it says. What the former one asked is called off. If the pane
    * asks now, a question not sent yet is alerted for anew, so that what it says is read from here on. A finish still goes

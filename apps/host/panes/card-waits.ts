@@ -30,6 +30,13 @@
  * down starts no spurious wait or alert, and so is each of several, in whatever order their answers are told. A form
  * answered field by field is one wait throughout, whatever its last field's card is; a later asking in the same words has
  * a distinct asking identity and is never suppressed or ended by an earlier answer.
+ *
+ * A wait ends at once when another conversation is read in its pane, as the card may be the former one's. It may also be
+ * the new one's: the question is found on the screen before the roster names who runs there. So a question already
+ * alerted for is `carried`: neither shown nor answered as a wait, but still the last thing web push heard of the pane
+ * (`alerted`), until a read under the new conversation tells. The same card is then a wait again, with no second alert.
+ * Another card, none at two reads in a row, or another status reported since ends it (told as a wait's end), and what the
+ * pane asks after that is alerted for. A question is not carried once it was answered from a card or a turn began under it.
  */
 import { agentSessionKey } from "../../../packages/protocol/live-session.ts";
 import type { AgentStatus, HerdrPane, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
@@ -48,7 +55,9 @@ const ANSWERS_KEPT = 8;
 
 /** the agent a read or a wait is for: its name, and its session where the pane says one */
 interface Asker { readonly agent: string; readonly session: string | undefined }
-interface Wait { readonly kind: WaitingKind; readonly id: string; asking: string | undefined; readonly generation: number; readonly lifetime: number; asker: Asker; empty: number; failed: number }
+interface Wait { readonly kind: WaitingKind; readonly id: string; asking: string | undefined; readonly generation: number; readonly lifetime: number; asker: Asker; empty: number; failed: number; status: AgentStatus; turned: boolean }
+/** a question alerted for under the pane's former conversation, by its card's id and the status the pane reported at the switch */
+interface Carried { readonly id: string; readonly status: AgentStatus; empty: number; failed: number }
 /** the answer to an asking, delivered before a wait for it existed: the pane's lifetime and the read count at delivery */
 interface AnsweredAsking { readonly lifetime: number; readonly atRead: number }
 /** one pane picked for a read: whose it was, and under which count of its agents, as the tick began */
@@ -80,21 +89,30 @@ export class CardWaits {
    * are told in any order: an answer whose form had yet to move on comes after the next card's
    */
   private readonly answeredAskings = new Map<string, Map<string, AnsweredAsking>>();
-  /** panes picked for a read under way or still queued, that still count: forgetting a pane drops its read (ticks never overlap: the caller runs one at a time) */
-  private readonly reading = new Set<string>();
+  /**
+   * panes picked for a read under way or still queued, that still count, with the last status each reported: forgetting a
+   * pane drops its read (ticks never overlap: the caller runs one at a time)
+   */
+  private readonly reading = new Map<string, AgentStatus>();
+  private readonly carried = new Map<string, Carried>();
   private generations = 0;
   /** monotonic count of reads begun, so a read begun before `answer()` never ends an answered wait on a pre-answer repaint */
   private reads = 0;
 
   constructor(
     private readonly read: (pane: HerdrPane, panes: HerdrPane[]) => Promise<CardRead>,
-    /** a wait began (true) or ended (false) */
+    /** a wait began (true), or it or a carried question ended (false) */
     private readonly changed: (paneId: string, waiting: boolean) => void,
     private readonly sidebar?: (snapshot: SessionSnapshot) => SessionSnapshot,
   ) {}
 
   waiting(paneId: string): boolean {
     return this.waits.has(paneId);
+  }
+
+  /** Waiting, or its question is carried: what it asks is not known to be over. */
+  asks(paneId: string): boolean {
+    return this.waits.has(paneId) || this.carried.has(paneId);
   }
 
   kindOf(paneId: string): WaitingKind | undefined {
@@ -158,6 +176,62 @@ export class CardWaits {
     this.answered.delete(paneId);
     this.answeredAskings.delete(paneId);
     this.reading.delete(paneId);
+    this.carried.delete(paneId);
+  }
+
+  /**
+   * Another conversation runs in the pane, which reports `status`, and the question it waits on was alerted for: forgets
+   * the pane but for that question. False where the wait itself shows that a card found next is another asking.
+   */
+  carry(paneId: string, status: AgentStatus): boolean {
+    const wait = this.waits.get(paneId);
+    if (!wait || wait.turned || this.answered.has(paneId)) return false;
+    this.forget(paneId);
+    this.carried.set(paneId, { id: wait.id, status, empty: wait.empty, failed: wait.failed });
+    return true;
+  }
+
+  /** The pane's address goes: the status its agent reports, where a question was carried there, for push to hear in its place. */
+  uncarry(paneId: string): AgentStatus | undefined {
+    const status = this.carried.get(paneId)?.status;
+    this.carried.delete(paneId);
+    return status;
+  }
+
+  /**
+   * The agent reported `status`. Work after anything else is another turn, whose question is its own: a read begun
+   * before it may have seen the last turn's, and is dropped. So is one that may still show a carried question that ended.
+   */
+  reported(paneId: string, status: AgentStatus): void {
+    const read = this.reading.get(paneId);
+    if (read !== undefined && read !== "working" && status === "working") this.reading.delete(paneId);
+    else if (read !== undefined) this.reading.set(paneId, status);
+    const wait = this.waits.get(paneId);
+    if (wait) {
+      if (status === "working" && wait.status !== "working") wait.turned = true;
+      wait.status = status;
+    }
+    const carried = this.carried.get(paneId);
+    if (carried && carried.status !== status) {
+      this.reading.delete(paneId);
+      this.drop(paneId);
+    }
+  }
+
+  private drop(paneId: string): void {
+    if (this.carried.delete(paneId)) this.changed(paneId, false);
+  }
+
+  /** What a read under the new conversation says of the question carried into it. */
+  private settleCarried(paneId: string, read: CardRead): void {
+    const carried = this.carried.get(paneId);
+    if (!carried) return;
+    if (read === undefined && ++carried.failed < FAILED_READS_END) return;
+    if (read === null && ++carried.empty < EMPTY_READS_END) return;
+    // answered from its alert since the switch, it is only still drawn
+    const answered = read?.asking !== undefined && this.answeredAskings.get(paneId)?.has(read.asking);
+    if (read?.id === carried.id && !answered) this.carried.delete(paneId);
+    else this.drop(paneId);
   }
 
   /**
@@ -171,12 +245,15 @@ export class CardWaits {
     const panes = roster.all();
     const listed = new Set(panes.map((pane) => pane.pane_id));
     for (const paneId of [...this.waits.keys()]) if (!listed.has(paneId)) this.forget(paneId);
+    for (const paneId of [...this.carried.keys()]) if (!listed.has(paneId)) this.forget(paneId);
     for (const paneId of [...this.answeredAskings.keys()]) if (!listed.has(paneId)) this.answeredAskings.delete(paneId);
     for (const pane of panes) {
       this.letGo(pane.pane_id, ({ lifetime }) => askerOf(pane) === null || owned(pane.pane_id) || lifetime !== roster.lifetime(pane.pane_id));
+      const asker = askerOf(pane);
+      // no read of its screen will tell
+      if (asker === null || owned(pane.pane_id) || !reads(pane)) this.drop(pane.pane_id);
       const wait = this.waits.get(pane.pane_id);
       if (!wait) continue;
-      const asker = askerOf(pane);
       if (asker === null || owned(pane.pane_id) || !sameAsker(wait.asker, asker) || wait.lifetime !== roster.lifetime(pane.pane_id)) this.end(pane.pane_id);
       else if (wait.asker.session === undefined) wait.asker = asker;
     }
@@ -185,7 +262,7 @@ export class CardWaits {
       return asker !== null && !owned(pane.pane_id) && (only === undefined || only.has(pane.pane_id)) && (this.waits.has(pane.pane_id) || reads(pane))
         ? [{ pane, asker, lifetime: roster.lifetime(pane.pane_id) }] : [];
     });
-    for (const { pane } of candidates) this.reading.add(pane.pane_id);
+    for (const { pane } of candidates) this.reading.set(pane.pane_id, pane.agent_status);
     /** the pane is still this read's: not forgotten since it was picked, in the same lifetime, and the same agent's with no tracker of its own as it is now */
     const still = ({ pane, asker, lifetime }: Picked): boolean => {
       const current = roster.pane(pane.pane_id);
@@ -205,9 +282,10 @@ export class CardWaits {
     }
   }
 
-  private settle({ pane: { pane_id: paneId }, asker, lifetime }: Picked, read: CardRead, readStarted: number): void {
+  private settle({ pane: { pane_id: paneId, agent_status: begun }, asker, lifetime }: Picked, read: CardRead, readStarted: number): void {
     const wait = this.waits.get(paneId);
     this.letGo(paneId, (answer) => answer.lifetime !== lifetime);
+    this.settleCarried(paneId, read);
     if (read === undefined) {
       if (wait && ++wait.failed >= FAILED_READS_END) this.end(paneId);
       return;
@@ -242,7 +320,7 @@ export class CardWaits {
     // another card where one was waited on (its answer brought the next asking before a read found the screen
     // without a card): that wait is over, an answer to it with it, and this card's begins
     if (wait) this.end(paneId);
-    this.waits.set(paneId, { kind: read.kind, id: read.id, asking: read.asking, generation: ++this.generations, lifetime, asker, empty: 0, failed: 0 });
+    this.waits.set(paneId, { kind: read.kind, id: read.id, asking: read.asking, generation: ++this.generations, lifetime, asker, empty: 0, failed: 0, status: this.reading.get(paneId) ?? begun, turned: false });
     this.changed(paneId, true);
   }
 
@@ -255,6 +333,11 @@ export class CardWaits {
   /** What a status shows as while its pane waits on a card: blocked, unless the agent said so itself. */
   status(paneId: string, reported: AgentStatus): AgentStatus {
     return this.waits.has(paneId) && reported !== "blocked" ? "blocked" : reported;
+  }
+
+  /** What web push hears of a status: blocked too while the pane's question is carried, so that it is not news again. */
+  alerted(paneId: string, reported: AgentStatus): AgentStatus {
+    return this.carried.has(paneId) ? "blocked" : this.status(paneId, reported);
   }
 
   /** A snapshot with each waiting pane blocked, its card's kind where the agent's own report gives none. */

@@ -84,7 +84,7 @@ export function statusCollectorArgs(hub: StatusCollectorHub): Parameters<typeof 
       for (const pane of projected) if (pane.agent === "claude" || pane.agent === "opencode" || holdsTaskTurn(pane.agent)) hub.waits.seed(pane.pane_id, pane.agent_status);
       const reported = projected.map((pane) => ({ ...pane, agent_status: alertStatus(pane.agent_status, waitingOn(pane.pane_id)) }));
       const reportedByPane = new Map(reported.map((pane) => [pane.pane_id, pane.agent_status]));
-      const alerted = reported.map((pane) => ({ ...pane, agent_status: hub.cards.status(pane.pane_id, pane.agent_status) }));
+      const alerted = reported.map((pane) => ({ ...pane, agent_status: hub.cards.alerted(pane.pane_id, pane.agent_status) }));
       // web push alone hears a new pane's first reading as a change from its creation; everything else takes the
       // snapshot as for any pane, the queue below included
       for (const pane of alerted) {
@@ -135,7 +135,7 @@ export function statusCollectorArgs(hub: StatusCollectorHub): Parameters<typeof 
       }
       for (const pane of panes) if (!newer.has(pane.pane_id) && (pane.agent === "claude" || pane.agent === "opencode" || holdsTaskTurn(pane.agent))) hub.waits.status(pane.pane_id, settled(pane));
       const reportedByPane = new Map(panes.map((pane) => [pane.pane_id, alertStatus(settled(pane), waitingOn(pane.pane_id))]));
-      push.resync(panes.map((pane) => ({ ...pane, agent_status: hub.cards.status(pane.pane_id, reportedByPane.get(pane.pane_id)!) })), newer, "local", reportedByPane);
+      push.resync(panes.map((pane) => ({ ...pane, agent_status: hub.cards.alerted(pane.pane_id, reportedByPane.get(pane.pane_id)!) })), newer, "local", reportedByPane);
     },
     onPaneEnded: (paneId) => {
       paneGone(paneId);

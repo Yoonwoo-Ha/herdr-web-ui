@@ -820,6 +820,12 @@ export function createPushService(options: PushServiceOptions): PushService {
       forget(paneStorageId(machineId, paneId));
     },
 
+    toldQuestion(paneId, machineId = "local") {
+      const key = paneStorageId(machineId, paneId);
+      const question = currentQuestion(key);
+      return lastStatus.get(key) === "blocked" && (question === undefined || question.sent === true);
+    },
+
     newConversation({ terminal_title: _title, terminal_title_stripped: _stripped, ...pane }, machineId = "local") {
       const key = paneStorageId(machineId, pane.pane_id);
       const question = currentQuestion(key);

@@ -1,0 +1,53 @@
+{
+  "target": "apps/host/panes/card-waits.ts",
+  "mutants": [
+    {
+      "name": "a-read-begun-before-the-finish-brings-the-question-back",
+      "before": "      this.reading.delete(paneId);\n      this.drop(paneId);\n",
+      "after": "      this.drop(paneId);\n",
+      "breaks": "oneAlertPerAsking"
+    },
+    {
+      "name": "a-wait-forgets-a-rest-told-during-its-read",
+      "before": "this.reading.get(paneId) ?? begun",
+      "after": "begun",
+      "breaks": "aQuestionFoundIsAlertedFor"
+    },
+    {
+      "name": "a-read-of-the-last-turn-counts",
+      "before": "if (read !== undefined && read !== \"working\" && status === \"working\") this.reading.delete(paneId);\n    else if",
+      "after": "if",
+      "breaks": "aQuestionFoundIsAlertedFor"
+    },
+    {
+      "name": "the-carried-question-is-news-again",
+      "before": "if (read?.id === carried.id && !answered)",
+      "after": "if (read?.id !== carried.id && !answered)",
+      "breaks": "oneAlertPerAsking"
+    },
+    {
+      "name": "a-repaint-ends-the-carried-question",
+      "before": "read === null && ++carried.empty < EMPTY_READS_END",
+      "after": "read === null && ++carried.empty < EMPTY_READS_END - 1",
+      "breaks": "oneAlertPerAsking"
+    },
+    {
+      "name": "a-turn-begun-before-the-switch-is-read-carries",
+      "before": "!wait || wait.turned || ",
+      "after": "!wait || ",
+      "breaks": "aQuestionFoundIsAlertedFor"
+    },
+    {
+      "name": "a-finish-after-the-switch-is-not-heard",
+      "before": "if (carried && carried.status !== status) {",
+      "after": "if (carried && carried.status !== status && status === \"blocked\") {",
+      "breaks": "aFinishIsHeard"
+    },
+    {
+      "name": "push-does-not-hear-of-it",
+      "before": "return this.carried.has(paneId) ? \"blocked\" : this.status(paneId, reported);",
+      "after": "return this.status(paneId, reported);",
+      "breaks": "pushKnowsWhatIsAsked"
+    }
+  ]
+}

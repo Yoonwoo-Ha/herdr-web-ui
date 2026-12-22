@@ -413,6 +413,26 @@ describe("a wait on a card", () => {
     expect(told).toEqual([["t1", true], ["t1", false]]);
   });
 
+  it.each([
+    ["the card it finds was answered after the switch", [{ ...card("question"), asking: "asking:2" }], true],
+    ["ten in a row say nothing", Array.from({ length: 10 }, () => undefined), false],
+  ] as [string, CardRead[], boolean][])("ends a question carried into another conversation, shown as no wait, once %s", async (_how, reads, answered) => {
+    let lifetime = 0;
+    const { cards, told } = waits([card("question"), ...reads]);
+    const roster = listed(() => [pane("codex")], () => lifetime);
+    await cards.tick(roster, all);
+    expect(cards.carry("t1", "working")).toBe(true);
+    lifetime = 1;
+    expect([cards.waiting("t1"), cards.status("t1", "working"), cards.alerted("t1", "working")]).toEqual([false, "working", "blocked"]);
+    if (answered) cards.answer("t1", undefined, "asking:2", lifetime);
+    for (const _ of reads) {
+      expect(told).toEqual([["t1", true]]);
+      await cards.tick(roster, all);
+    }
+    expect(told).toEqual([["t1", true], ["t1", false]]);
+    expect(cards.alerted("t1", "working")).toBe("working");
+  });
+
   it("still knows the newer answer when an older one is told after it, of the same agent or the one before", async () => {
     for (const olderLifetime of [1, 0]) {
       const { cards, told } = waits([{ kind: "question", id: "q2", asking: "asking:2" }]);
