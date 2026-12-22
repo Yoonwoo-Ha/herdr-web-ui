@@ -22,10 +22,8 @@ export const ATTACH_STREAM_COALESCE_MS = 8;
 export class AttachBatch {
   private held: string[] = [];
   private bytes = 0;
-  /** the number the newest held chunk was read at; null: none of them came from a PTY read */
-  private heldRead: number | null = null;
-  /** some of what is held is PTY output read while the first paint lasted */
-  private heldPaint = false;
+  /** the read source of the newest held chunk; null: none of them came from a PTY read */
+  private heldRead: Read | null = null;
   private state: "holding" | "streaming" | "closed" = "holding";
   private deadline: ReturnType<typeof setTimeout> | undefined;
   /** runs while live output is gathered: a chunk that comes while it runs waits for it */
@@ -90,8 +88,7 @@ export class AttachBatch {
   private hold(data: string, read: number | null): void {
     this.held.push(data);
     if (read === null) return;
-    this.heldRead = read;
-    if (this.state === "holding") this.heldPaint = true;
+    this.heldRead = this.state === "holding" ? { kind: "paint", at: read } : read;
   }
 
   /** passes on what is held, and everything after it as it comes (hc's first paint ended, or the attach did) */
@@ -109,7 +106,6 @@ export class AttachBatch {
     this.gathering = undefined;
     this.held = [];
     this.heldRead = null;
-    this.heldPaint = false;
     this.bytes = 0;
   }
 
@@ -126,10 +122,9 @@ export class AttachBatch {
   flush(): void {
     if (this.held.length === 0) return;
     const data = this.held.join("");
-    const read: Read | null = this.heldPaint ? "paint" : this.heldRead;
+    const read = this.heldRead;
     this.held = [];
     this.heldRead = null;
-    this.heldPaint = false;
     this.bytes = 0;
     this.forward(data, read);
   }

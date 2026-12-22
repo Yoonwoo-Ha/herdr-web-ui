@@ -79,4 +79,14 @@ describe("AttachBatch live output", () => {
     expect(sent).toEqual([row, "끝"]);
     batch.cancel();
   });
+
+  it("carries the read-time mark on a flushed first paint so later writes are not swallowed", () => {
+    jest.useFakeTimers();
+    const sent: Array<{ data: string; read: Read | null }> = [];
+    const batch = new AttachBatch((data, read) => sent.push({ data, read }));
+    batch.push("history", 0);
+    batch.end();
+    expect(sent).toEqual([{ data: "history", read: { kind: "paint", at: 0 } }]);
+    batch.cancel();
+  });
 });

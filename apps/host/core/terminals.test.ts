@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, jest, mock, setSystemTime, spyOn } from "bun:test";
 import { crossingMs, OUTPUT_HARD_BYTES, OUTPUT_HIGH_BYTES, OUTPUT_JOIN_BYTES_PER_SECOND, OUTPUT_PAUSE_MAX_MS, OUTPUT_STALL_MS, OutputWindow, ReplayBuffer, wireBytes } from "../terminal/output-window.ts";
-import { connectionData, send } from "./connections.ts";
+import { connectionData, send, type Client } from "./connections.ts";
 import { codexResumeHint } from "../agents/codex/codex-resume-hint.ts";
 import { createInputLane } from "./input.ts";
 import type { PaneAttachment } from "./terminal-process.ts";
@@ -16,7 +16,8 @@ import { HERDR_CORE, serveRuntime } from "../runtime/capabilities.ts";
 import type { ServerMessage } from "../../../packages/protocol/protocol.ts";
 import { LIMITS_V1 } from "../../../packages/mux/relay-mux.ts";
 import { TERMINAL_ZSTD, TERMINAL_ZSTD_MIN_BYTES, zstdStream } from "../../../packages/protocol/terminal-zstd.ts";
-import { inputLedger, ovisWriter } from "../terminal/input-ledger.ts";
+import { inputLedger, ovisWriter, typingOf } from "../terminal/input-ledger.ts";
+import { MIRROR_ACTIVE_MS } from "../terminal/mirror.ts";
 import { LEASE_MARGIN_MS, LEASE_TTL_MS, typingLeases } from "../terminal/typing-lease.ts";
 import type { LeaseServerFrame } from "../../../packages/protocol/typing-lease.ts";
 
@@ -568,16 +569,32 @@ async function resizableAttach() {
     close() {},
   };
   jest.useFakeTimers();
+  const clients = new Set<Client>([client]);
   const registry = createTerminalRegistry({
-    options: {}, clients: new Set([client]), stopped: () => false,
+    options: {}, clients, stopped: () => false,
     terminalAttach: async () => true, holdFor: terminalProcess.ATTACH_HOLD_MS, heldRetry: 60_000, retryFor: 0, relookupFor: 5_000,
     holdPending() {}, holdPendingPane() {}, attached() {}, inputReady() {}, end(_client, reason) { ended.push(reason); },
   });
   await registry.terminalFrames.attach(client, { type: "attach", pane_id: "p", cols: 80, rows: 24, flow_control: "ack" });
   const attach = attempts[0] ?? coreAttaches[0];
   if (!attach) throw new Error("no attach was started");
+  const viewer = () => {
+    const seen: ServerMessage[] = [];
+    const peer: Client = {
+      data: connectionData({ deviceId: undefined, readOnly: false }), readyState: WebSocket.OPEN, getBufferedAmount: () => 0,
+      send(raw: string) {
+        const frame = JSON.parse(raw) as ServerMessage;
+        seen.push(frame);
+        if (frame.type === "pty-data" && frame.flow) registry.terminalFrames["pty-ack"](peer, { type: "pty-ack", pane_id: "p", stream_id: frame.flow.stream_id, offset: frame.flow.offset });
+        return raw.length;
+      },
+      close() {},
+    };
+    clients.add(peer);
+    return { client: peer, frames: seen };
+  };
   return {
-    attach, pty: attempts[0], core: coreAttaches[0], ended, writes,
+    attach, pty: attempts[0], core: coreAttaches[0], ended, writes, registry, client, frames, viewer,
     ready: (): boolean => frames.some((frame) => frame.type === "input-ready" && frame.ready !== false),
     painted: (): string => frames.flatMap((frame) => frame.type === "pty-data" ? [frame.data] : []).join(""),
     sent: (): string[] => frames.flatMap((frame) => frame.type === "pty-data" ? [frame.data] : []),
@@ -1228,6 +1245,51 @@ it("stamps each chunk with the ledger's number at its PTY read, also one the bat
   expect(stamps(own)).toEqual([["older", { through: echo!.writes!.through, foreign: true, unknown: true }], ["k", { through: echo!.writes!.through + 1, foreign: true, unknown: true }]]);
 });
 
+it("keeps a herdr first paint tail held past another viewer's write at its read-time mark so the echo still reads as known foreign", async () => {
+  await using pane = await resizableAttach();
+  const before = inputLedger.mark("p");
+  // herdr's screen ends in \x1b[?25h; guard holds the trailing "h" for ATTACH_HOLD_MS while waiting for a possible "herdr: " refusal
+  pane.attach.onData(herdrScreen(80, 24, "ready>", true));
+  expect(pane.ready()).toBe(true);
+  const d = pane.viewer();
+  await pane.registry.terminalFrames.attach(d.client, { type: "attach", pane_id: "p", cols: 80, rows: 24, flow_control: "ack" });
+  const mark = coreOutput(d.frames).length;
+
+  expect(pane.registry.sight(pane.client, "p").write("a", false)).toBe(true);
+  // The refusal-guard timer flushes the held "h" from the first paint before the echo of "a" arrives.
+  jest.advanceTimersByTime(terminalProcess.ATTACH_HOLD_MS);
+  pane.attach.onData("<a>");
+
+  const after = coreOutput(d.frames).slice(mark);
+  expect(after.map((frame) => [frame.data, frame.paint ?? false, frame.writes])).toEqual([
+    ["h", true, { through: before, foreign: true, unknown: true }],
+    ["<a>", false, { through: before + 1, foreign: true }],
+  ]);
+});
+
+it("keeps a herdr-core first paint held in AttachBatch past another viewer's write at its read-time mark so the echo still reads as known foreign", async () => {
+  using pane = corePane();
+  await pane.join();
+  const d = pane.viewer();
+  await pane.join(d);
+  const before = inputLedger.mark("p");
+  // First paint chunk arrives while AttachBatch is still holding until PAINT_END / ATTACH_BATCH_MAX_MS.
+  pane.data("ready>");
+  const mark = coreOutput(d.frames).length;
+
+  expect(pane.registry.sight(pane.client, "p").write("a", false)).toBe(true);
+  // First paint flushes after the write, before the echo of "a" arrives.
+  jest.advanceTimersByTime(ATTACH_BATCH_MAX_MS);
+  pane.data("<a>");
+  jest.advanceTimersByTime(ATTACH_STREAM_COALESCE_MS);
+
+  const after = coreOutput(d.frames).slice(mark);
+  expect(after.map((frame) => [frame.data.endsWith("ready>") ? "paint" : frame.data, frame.paint ?? false, frame.writes])).toEqual([
+    ["paint", true, { through: before, foreign: true, unknown: true }],
+    ["<a>", false, { through: before + 1, foreign: true }],
+  ]);
+});
+
 it("compresses a stream only for a viewer that offered zstd, keeps echo-sized output plain, and counts the payload in its offsets", async () => {
   using pane = corePane();
   await pane.join(pane.client, TERMINAL_ZSTD);
@@ -1760,6 +1822,86 @@ it("does not poll pane.read when a mirrored attach is abandoned before viewers j
     expect(reads).toBeGreaterThan(readsWhilePaused);
   } finally {
     snapshotGate.resolve();
+    registry.closeAttachments();
+    registry.conversations.stop();
+    jest.useRealTimers();
+  }
+});
+
+it("keeps an unscreened mirror viewer's first live frame at its read-time mark so a concurrent write's echo still reads as known foreign", async () => {
+  mock.restore();
+  jest.useFakeTimers();
+  const paneId = "m-unscreened";
+  let reads = 0;
+  const firstRead = Promise.withResolvers<void>();
+  spyOn(herdr, "sessionSnapshot").mockImplementation(async () => ({
+    workspaces: [],
+    tabs: [],
+    panes: [{ pane_id: paneId, workspace_id: "w1", tab_id: "t1", terminal_id: "term-m-unscreened", grid: { cols: 80, rows: 24 }, revision: 1 }],
+    agents: [],
+    layouts: [],
+  }) as unknown as Awaited<ReturnType<typeof herdr.sessionSnapshot>>);
+  spyOn(herdr, "paneRead").mockImplementation(async () => {
+    const step = ++reads;
+    if (step === 1) {
+      await firstRead.promise;
+      return { pane_id: paneId, workspace_id: "w1", tab_id: "t1", source: "visible", format: "ansi", text: "mirror-before", revision: step, truncated: false };
+    }
+    return { pane_id: paneId, workspace_id: "w1", tab_id: "t1", source: "visible", format: "ansi", text: "mirror-after-<a>", revision: step, truncated: false };
+  });
+
+  const makeClient = () => {
+    const frames: ServerMessage[] = [];
+    const client = {
+      data: connectionData({ deviceId: undefined, readOnly: false }),
+      readyState: WebSocket.OPEN,
+      getBufferedAmount: () => 0,
+      send: (raw: string) => { frames.push(JSON.parse(raw)); return raw.length; },
+      close() {},
+    };
+    return { client, frames };
+  };
+
+  const viewer = makeClient();
+  const other = makeClient();
+  const clients = new Set([viewer.client, other.client]);
+  const registry = createTerminalRegistry({
+    options: {}, clients, stopped: () => false, terminalAttach: async () => false,
+    holdFor: 0, heldRetry: 0, retryFor: 0, relookupFor: 0,
+    holdPending() {}, holdPendingPane() {}, attached() {}, inputReady() {}, end() {},
+  });
+
+  const flush = async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  };
+
+  try {
+    const before = inputLedger.mark(paneId);
+    await registry.terminalFrames.attach(viewer.client, { type: "attach", pane_id: paneId, cols: 80, rows: 24, flow_control: "ack" });
+    await flush();
+    expect(reads).toBe(1);
+
+    // Another viewer writes while the unscreened viewer's first live read is still in flight.
+    inputLedger.record(paneId, typingOf(other.client.data.connectionId));
+    firstRead.resolve();
+    await flush();
+
+    // The next mirror read picks up the echo of that write.
+    jest.advanceTimersByTime(MIRROR_ACTIVE_MS);
+    await flush();
+    expect(reads).toBeGreaterThanOrEqual(2);
+
+    const output = coreOutput(viewer.frames);
+    expect(output.map((frame) => [
+      frame.data.includes("mirror-before") ? "before" : frame.data.includes("mirror-after-<a>") ? "after" : frame.data,
+      frame.replay ?? false,
+      frame.writes,
+    ])).toEqual([
+      ["before", true, { through: before, foreign: true, unknown: true }],
+      ["after", false, { through: before + 1, foreign: true }],
+    ]);
+  } finally {
+    firstRead.resolve();
     registry.closeAttachments();
     registry.conversations.stop();
     jest.useRealTimers();

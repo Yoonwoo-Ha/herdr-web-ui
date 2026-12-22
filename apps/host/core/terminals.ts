@@ -186,7 +186,8 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
   function sendOutput(client: Client, paneId: string, data: string, read: Read | null, precomputedWire?: number): void {
     const window = client.data.output.get(paneId);
     const claim = client.data.attached.get(paneId);
-    const replay = read === "replay";
+    const replay = typeof read === "object" && read !== null && read.kind === "replay";
+    const paint = typeof read === "object" && read !== null && read.kind === "paint";
     const writes = read === null ? undefined : inputLedger.stamp(paneId, claim?.writesThrough ?? 0, read, client.data.connectionId);
     if (claim && writes) claim.writesThrough = writes.through;
     const bytes = Buffer.byteLength(data);
@@ -203,7 +204,7 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
         `{"type":"pty-data","pane_id":${JSON.stringify(paneId)},"data":${encodedData},"flow":{"stream_id":${JSON.stringify(window.id)},"offset":${offset}}`,
       ];
       if (replay) parts.push(`,"replay":true`);
-      if (read === "paint") parts.push(`,"paint":true`);
+      if (paint) parts.push(`,"paint":true`);
       if (writes) parts.push(`,"writes":${JSON.stringify(writes)}`);
       parts.push("}");
       sendEncoded(client, parts.join(""));
@@ -213,7 +214,7 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
       type: "pty-data", pane_id: paneId, data: zstd === undefined ? data : "", ...(zstd === undefined ? {} : { zstd }),
       ...(window ? { flow: { stream_id: window.id, offset: window.write(bytes, zstd === undefined ? (precomputedWire ?? wireBytes(data)) : zstd.length) } } : {}),
       ...(replay ? { replay: true as const } : {}),
-      ...(read === "paint" ? { paint: true as const } : {}),
+      ...(paint ? { paint: true as const } : {}),
       ...(writes ? { writes } : {}),
     });
   }
@@ -231,7 +232,10 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
     let painting = true;
     const forward = (data: string, read: Read | null) => {
       if (!current()) return;
-      sendOutput(client, paneId, data, painting && read !== null ? "replay" : read);
+      const stamped: Read | null = painting && read !== null
+        ? { kind: "replay", at: typeof read === "number" ? read : read.at }
+        : read;
+      sendOutput(client, paneId, data, stamped);
       reconcileOutput(paneId);
     };
     const batch = new AttachBatch(forward);
@@ -454,7 +458,8 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
           onFrame: (data, grid, full) => {
             if (!valid()) return;
             // a whole screen repainted draws what any writer left
-            const read: Read = full ? "paint" : inputLedger.mark(pane);
+            const at = inputLedger.mark(pane);
+            const read: Read = full ? { kind: "paint", at } : at;
             const first = !lease.granted;
             lease.granted = true;
             delete fit.slot;
@@ -474,7 +479,7 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
             }
             a.replay.append(data);
             for (const member of a.clients) {
-              if (!fit.passiveMirrors.has(member)) sendOutput(member, pane, data, a.unscreened.delete(member) ? "replay" : read);
+              if (!fit.passiveMirrors.has(member)) sendOutput(member, pane, data, a.unscreened.delete(member) ? { kind: "replay", at } : read);
             }
             reconcileOutput(pane);
             if (first && valid()) {
@@ -842,7 +847,7 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
           const window = client.data.output.get(message.pane_id);
           const wire = window ? wireBytes(replay) : undefined;
           window?.join(replay, ahead, Date.now(), client.getBufferedAmount() - ahead, wire);
-          sendOutput(client, message.pane_id, replay, "replay", wire);
+          sendOutput(client, message.pane_id, replay, { kind: "replay", at: inputLedger.mark(message.pane_id) }, wire);
           if (attachment.kind !== "mirror" && attachment.ready && !attachment.held && attachment.replay.truncated) requestRepaint(message.pane_id);
         } else if (attachment.kind === "mirror") attachment.unscreened.add(client);
       }

@@ -55,11 +55,12 @@ export const PANES_KEPT = 1024;
 const RETIRED_KEPT = 8 * PANES_KEPT;
 
 /**
- * Where a frame's output came from: the pane's number at the PTY read it came in (`mark`), `replay` for a screen
- * replayed to a joining viewer, or `paint` for a first or recovery paint (the terminal's history). The last two hold
- * writes this ledger never saw.
+ * Where a frame's output came from: the pane's number at the PTY read it came in (`mark`), or a `replay` (a screen
+ * replayed to a joining viewer) or `paint` (a first or recovery paint of the terminal's history) carrying the
+ * read-time number `at`. The object forms hold writes this ledger never saw and never advance a viewer's watermark
+ * past writes read after `at`.
  */
-export type Read = number | "replay" | "paint";
+export type Read = number | { readonly kind: "paint" | "replay"; readonly at: number };
 
 interface PaneWrites {
   /** the pane's newest number */
@@ -160,7 +161,8 @@ export class InputLedger {
    * lease's, at the write gate (handOff).
    */
   stamp(paneId: string, after: number, read: Read, connection: string): WriteStamp {
-    const through = Math.max(after, typeof read === "number" ? read : this.mark(paneId));
+    const at = typeof read === "number" ? read : read.at;
+    const through = Math.max(after, at);
     const known = typeof read === "number"
       && (this.panes.get(paneId)?.writes.some((write) => write.seq > after && write.seq <= read && !ownWrite(write.writer, connection)) ?? false);
     return known ? { through, foreign: true } : { through, foreign: true, unknown: true };

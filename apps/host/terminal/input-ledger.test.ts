@@ -67,8 +67,20 @@ describe("InputLedger stamps: someone else's write is known, everything else is 
     const ledger = new InputLedger();
     expect(read(ledger, "p", 0, "c")).toEqual({ through: 0, ...UNKNOWN });
     ledger.record("p", typingOf("d"));
-    expect(ledger.stamp("p", 0, "replay", "c")).toEqual({ through: 1, ...UNKNOWN });
-    expect(ledger.stamp("p", 0, "paint", "c")).toEqual({ through: 1, ...UNKNOWN });
+    expect(ledger.stamp("p", 0, { kind: "replay", at: ledger.mark("p") }, "c")).toEqual({ through: 1, ...UNKNOWN });
+    expect(ledger.stamp("p", 0, { kind: "paint", at: ledger.mark("p") }, "c")).toEqual({ through: 1, ...UNKNOWN });
+  });
+
+  test("a delayed paint or replay carrying its read-time mark never advances through past a later write", () => {
+    const ledger = new InputLedger();
+    const before = ledger.mark("p");
+    ledger.record("p", typingOf("d"));
+    const paint = ledger.stamp("p", 0, { kind: "paint", at: before }, "c");
+    expect(paint).toEqual({ through: before, ...UNKNOWN });
+    expect(read(ledger, "p", paint.through, "c")).toEqual({ through: before + 1, ...FOREIGN });
+    const replay = ledger.stamp("p", 0, { kind: "replay", at: before }, "c");
+    expect(replay).toEqual({ through: before, ...UNKNOWN });
+    expect(read(ledger, "p", replay.through, "c")).toEqual({ through: before + 1, ...FOREIGN });
   });
 
   test("a range reaching past the writes kept is unknown unless a kept write in it is someone else's", () => {
