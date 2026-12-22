@@ -409,6 +409,10 @@ describe("connection-owned pending input", () => {
     const f = await setup("menu", "codex", approval);
     f.socket.send({ type: "submit", id: 1, pane_id: f.pane, text: "no", payload: "no", delivery: "queue" });
     expect(await f.socket.result(1)).toMatchObject({ ok: false, code: "agent_blocked" });
+    // the server's own read of the screen has now found the menu too: the answer stays the same
+    await f.socket.wait((frame) => frame.type === "pane-status" && frame.pane_id === f.pane && frame.agent_status === "blocked");
+    f.socket.send({ type: "submit", id: 4, pane_id: f.pane, text: "no", payload: "no", delivery: "queue" });
+    expect(await f.socket.result(4)).toMatchObject({ ok: false, code: "agent_blocked" });
     for (const [id, delivery, typed] of [[2, "bad", false], [3, "queue", true]] as const) {
       f.socket.send({ type: "submit", id, pane_id: f.pane, text: "no", payload: "no", delivery, typed });
       expect(await f.socket.result(id)).toMatchObject({ ok: false, code: "invalid_delivery" });

@@ -979,6 +979,19 @@ describe("answering cards before or during a poll (#4228)", () => {
     expect(q.typed.some((entry) => entry.includes("steer attempt"))).toBe(false);
   });
 
+  it.each([false, true])("refuses a queue request over a menu on classic herdr whether its card was read yet (%s) or not", async (read) => {
+    serving(false);
+    const h = await started(pane("codex", "working"));
+    screen({ kind: "permission", id: "appr1" });
+    if (read) await h.status.cardTick();
+    expect(h.status.cards.waiting("t1")).toBe(read);
+    const q = cardQueue("working", approval, id => h.status.cards.waiting(id));
+    q.watchTerminal();
+    expect(await q.submit(1, "queue", "over the menu")).toMatchObject({ ok: false, code: "agent_blocked" });
+    expect(await q.submit(2, "hold", "kept for later")).toMatchObject({ ok: true, pending: { state: "held" } });
+    expect(q.typed).toEqual([]);
+  });
+
   it("drains only the message queued while working when a form over a clear screen closes", async () => {
     serving(true);
     const q = cardQueue("working", codexComposer, id => h.status.cards.waiting(id));

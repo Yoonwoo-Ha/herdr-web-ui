@@ -8,6 +8,7 @@ import * as codexAgent from "../agents/codex/codex.ts";
 import * as herdr from "../herdr/client.ts";
 import * as prompt from "../panes/command-sends.ts";
 import * as processStart from "../platform/process-start.ts";
+import * as served from "../runtime/capabilities.ts";
 import { connectionData } from "./connections.ts";
 import * as composer from "./composer.ts";
 import { claudeInputReady } from "./composer.ts";
@@ -114,7 +115,7 @@ it.each(["codex", "claude"])("types a message queued for %s at rest at once: its
   if (agent === "claude") await foregroundChoice("p");
   await d.queue("hello");
   await d.until("submit-result ok");
-  expect(d.trace).toEqual(["asked card", "asked held last", "asked card", "asked card", "asked held fresh", paste("hello"), "asked card", "asked held fresh", "asked held fresh", "keys Enter went", "submit-result ok"]);
+  expect(d.trace).toEqual(["asked held last", "asked card", "asked card", "asked held fresh", paste("hello"), "asked card", "asked held fresh", "asked held fresh", "keys Enter went", "submit-result ok"]);
 });
 
 it("names the check when Claude's session in front is not the one the queued message was pinned to", async () => {
@@ -139,7 +140,7 @@ it("queues a message for an agent at work and types it at the agent's rest", asy
   d.trace.push("-- rests");
   d.rests();
   await d.until("rows none");
-  expect(d.trace).toEqual(["asked card", "asked held last", "asked card", "rows queued", "submit-result ok", "-- rests", "asked card", "rows sending", "asked held last", "asked card", "asked held fresh", paste("later"), "asked held last", "asked card", "asked held fresh", "asked held fresh", "keys Enter went", "rows none"]);
+  expect(d.trace).toEqual(["asked held last", "asked card", "rows queued", "submit-result ok", "-- rests", "asked card", "rows sending", "asked held last", "asked card", "asked held fresh", paste("later"), "asked held last", "asked card", "asked held fresh", "asked held fresh", "keys Enter went", "rows none"]);
 });
 
 it("puts a message off at a rest while the queue is held, and types it at the rest after the hold ends", async () => {
@@ -151,7 +152,7 @@ it("puts a message off at a rest while the queue is held, and types it at the re
   d.now.held = false;
   d.rests();
   await d.until("rows none");
-  expect(d.trace).toEqual(["asked card", "asked held last", "asked card", "rows queued", "submit-result ok", "asked card", "rows sending", "asked held last", "rows queued", "-- released", "asked card", "rows sending", "asked held last", "asked card", "asked held fresh", paste("held"), "asked held last", "asked card", "asked held fresh", "asked held fresh", "keys Enter went", "rows none"]);
+  expect(d.trace).toEqual(["asked held last", "asked card", "rows queued", "submit-result ok", "asked card", "rows sending", "asked held last", "rows queued", "-- released", "asked card", "rows sending", "asked held last", "asked card", "asked held fresh", paste("held"), "asked held last", "asked card", "asked held fresh", "asked held fresh", "keys Enter went", "rows none"]);
 });
 
 it("takes no message up at a rest while a card waits, and types it at the rest after the card is answered", async () => {
@@ -164,14 +165,14 @@ it("takes no message up at a rest while a card waits, and types it at the rest a
   d.now.card = false;
   d.rests();
   await d.until("rows none");
-  expect(d.trace).toEqual(["asked card", "asked held last", "asked card", "rows queued", "submit-result ok", "asked card", "-- card answered", "asked card", "rows sending", "asked held last", "asked card", "asked held fresh", paste("card"), "asked held last", "asked card", "asked held fresh", "asked held fresh", "keys Enter went", "rows none"]);
+  expect(d.trace).toEqual(["asked held last", "asked card", "rows queued", "submit-result ok", "asked card", "-- card answered", "asked card", "rows sending", "asked held last", "asked card", "asked held fresh", paste("card"), "asked held last", "asked card", "asked held fresh", "asked held fresh", "keys Enter went", "rows none"]);
 });
 
 it("types nothing into a masked prompt", async () => {
   const d = pane({ agent: "codex", status: "idle", screen: "Password:" });
   await d.queue("secret?");
   await d.until("submit-result agent_blocked");
-  expect(d.trace).toEqual(["asked card", "submit-result agent_blocked"]);
+  expect(d.trace).toEqual(["submit-result agent_blocked"]);
 });
 
 it("presses no Enter once the page that queued the message left during its paste, and leaves the message uncertain", async () => {
@@ -179,7 +180,7 @@ it("presses no Enter once the page that queued the message left during its paste
   await d.queue("half");
   d.rests();
   await d.until("rows uncertain:submit_changed");
-  expect(d.trace).toEqual(["asked card", "asked held last", "asked card", "rows queued", "submit-result ok", "asked card", "rows sending", "asked held last", "asked card", "asked held fresh", paste("half"), "rows uncertain:pending_lease_lost", "rows uncertain:submit_changed"]);
+  expect(d.trace).toEqual(["asked held last", "asked card", "rows queued", "submit-result ok", "asked card", "rows sending", "asked held last", "asked card", "asked held fresh", paste("half"), "rows uncertain:pending_lease_lost", "rows uncertain:submit_changed"]);
 });
 
 it("sends a Send now into a working Claude's turn with Ctrl+Enter", async () => {
@@ -191,7 +192,7 @@ it("sends a Send now into a working Claude's turn with Ctrl+Enter", async () => 
   d.trace.push("-- send now");
   await d.delivery.pendingFrames["pending-action"](d.page, { type: "pending-action", id: 2, pane_id: "p", pending_id: id, action: "steer" } as never);
   await d.until("pending-result ok");
-  expect(d.trace).toEqual(["asked card", "asked held last", "asked card", "rows queued", "submit-result ok", "-- send now", "rows sending", paste("now"), "keys ctrl+enter went", "rows none", "pending-result ok"]);
+  expect(d.trace).toEqual(["asked held last", "asked card", "rows queued", "submit-result ok", "-- send now", "rows sending", paste("now"), "keys ctrl+enter went", "rows none", "pending-result ok"]);
 });
 
 it("only uses Claude's hidden wrap spaces for the initial Enter on the same live screen", async () => {
@@ -215,6 +216,8 @@ it("only uses Claude's hidden wrap spaces for the initial Enter on the same live
 for (const panel of ["one", "tabs-first", "tabs-review"]) {
   it.each(["hold", "queue"] as const)(`keeps a %s row without typing into the drawn Claude Ask panel (${panel})`, async delivery => {
     const screen = Bun.stripANSI(readFileSync(new URL(`../fixtures/claude-ask-2.1.340-${panel}-120.ansi`, import.meta.url), "utf8"));
+    // over a card only herdr-core takes a queue request; a hold is taken on classic herdr too
+    if (delivery === "queue") spyOn(served, "capabilities").mockReturnValue(served.HERDR_CORE);
     const d = pane({ agent: "claude", status: "working", screen, card: delivery === "queue" });
     await foregroundChoice("p");
     spyOn(herdr, "paneScrollInfo").mockResolvedValue(null);
@@ -235,6 +238,7 @@ for (const panel of ["one", "tabs-first", "tabs-review"]) {
 
 it("keeps an incomplete Claude Ask review blocked even if a prior card is waiting", async () => {
   const review = Bun.stripANSI(readFileSync(new URL("../fixtures/claude-ask-2.1.340-tabs-review-120.ansi", import.meta.url), "utf8"));
+  spyOn(served, "capabilities").mockReturnValue(served.HERDR_CORE);
   const d = pane({ agent: "claude", status: "working", screen: review.replace("2. Cancel", "2. Canc"), card: true });
   await foregroundChoice("p");
   await d.queue("later");
@@ -246,33 +250,33 @@ it("types nothing once the page left before the paste's own write", async () => 
   const d = pane({ agent: "codex", status: "idle", leaveBefore: "text" });
   await d.queue("gone");
   await d.drained();
-  expect(d.trace).toEqual(["asked card", "asked held last", "asked card", "asked card", "asked held fresh", paste("gone").replace(/went$/, "refused"), "submit-result pending_lease_lost"]);
+  expect(d.trace).toEqual(["asked held last", "asked card", "asked card", "asked held fresh", paste("gone").replace(/went$/, "refused"), "submit-result pending_lease_lost"]);
 });
 
 it("presses no Enter once the page left before the Enter's own write, and calls the paste unconfirmed", async () => {
   const d = pane({ agent: "codex", status: "idle", leaveBefore: "keys" });
   await d.queue("gone");
   await d.drained();
-  expect(d.trace).toEqual(["asked card", "asked held last", "asked card", "asked card", "asked held fresh", paste("gone"), "asked card", "asked held fresh", "keys Enter refused", "submit-result submit_changed"]);
+  expect(d.trace).toEqual(["asked held last", "asked card", "asked card", "asked held fresh", paste("gone"), "asked card", "asked held fresh", "keys Enter refused", "submit-result submit_changed"]);
 });
 
 it("waits out the settle gap after the user's last key before the paste, and the submit gap before the Enter", async () => {
   const d = pane({ agent: "codex", status: "idle", typedJustBefore: true });
   await d.queue("settled");
   await d.until("submit-result ok");
-  expect(d.trace).toEqual(["asked card", "asked held last", "asked card", "sleep 200", "asked card", "asked held fresh", paste("settled"), "sleep 120", "asked card", "asked held fresh", "asked held fresh", "keys Enter went", "submit-result ok"]);
+  expect(d.trace).toEqual(["asked held last", "asked card", "sleep 200", "asked card", "asked held fresh", paste("settled"), "sleep 120", "asked card", "asked held fresh", "asked held fresh", "keys Enter went", "submit-result ok"]);
 });
 
 it("presses no Enter when the queue's fresh hold answers yes at the Enter's own write, and calls the paste unconfirmed", async () => {
   const d = pane({ agent: "codex", status: "idle", holdAtEnter: true });
   await d.queue("held late");
   await d.drained();
-  expect(d.trace).toEqual(["asked card", "asked held last", "asked card", "asked card", "asked held fresh", paste("held late"), "asked card", "asked held fresh", "asked held fresh", "keys Enter refused", "submit-result submit_changed"]);
+  expect(d.trace).toEqual(["asked held last", "asked card", "asked card", "asked held fresh", paste("held late"), "asked card", "asked held fresh", "asked held fresh", "keys Enter refused", "submit-result submit_changed"]);
 });
 
 it("presses no Enter when a card came up after the paste, and calls the paste unconfirmed", async () => {
   const d = pane({ agent: "codex", status: "idle", cardAfterPaste: true });
   await d.queue("carded");
   await d.drained();
-  expect(d.trace).toEqual(["asked card", "asked held last", "asked card", "asked card", "asked held fresh", paste("carded"), "asked card", "submit-result submit_changed"]);
+  expect(d.trace).toEqual(["asked held last", "asked card", "asked card", "asked held fresh", paste("carded"), "asked card", "submit-result submit_changed"]);
 });
