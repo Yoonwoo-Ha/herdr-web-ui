@@ -11,7 +11,7 @@ import { agentDriver } from "../agents/agent-driver.ts";
 import { codexDisagrees, confirmCodexMessage } from "../agents/codex/codex-send.ts";
 import { closeMention, type HarnessTask } from "../agents/common/command-driver.ts";
 import { agyInputEmpty } from "../agents/agy/agy-input.ts";
-import { claudeInputReady, claudePasteDrawn, ClaudeDialogRefusal, closeBackslash, freeAgentInput, freeClaudeBox, freeHermesInput, InputDraftError, maskedPrompt, modelSwitchText, ompStartingUntil, pendingFault, refusedFirstWrite, untilOmpReported } from "./composer.ts";
+import { claudePasteDrawn, ClaudeDialogRefusal, closeBackslash, freeAgentInput, freeClaudeBox, freeHermesInput, InputDraftError, maskedPrompt, modelSwitchText, ompStartingUntil, pendingFault, refusedFirstWrite, untilOmpReported } from "./composer.ts";
 import { ClaudeRedraw } from "./claude-redraw.ts";
 import { PasteWatch } from "./paste-watch.ts";
 import { grokEcho, grokQueue, sendGrokQueuedNow } from "./grok-queue.ts";
@@ -348,12 +348,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
         : undefined;
       const redraw = new ClaudeRedraw();
       const claudePaste = new PasteWatch(() => inputLedger.inputMark(paneId));
-      const confirm = (pane?: HerdrPane) => claude
-        ? () => {
-          claudePaste.start();
-          return claude.confirm(() => claudeInputReady(paneId, lease.cols(), undefined, redraw)).catch(() => false);
-        }
-        : confirmCodex ?? confirmPi ?? confirmAgy ?? confirmFor(pane);
+      const confirm = (pane?: HerdrPane) => confirmCodex ?? confirmPi ?? confirmAgy ?? confirmFor(pane);
       // asked by the first write too, as herdr's connection opens: one that opened past the deadline types nothing.
       // Once something is typed, the rest of the message and its Enter go.
       const inTime = (): boolean => Date.now() - arrivedAt <= (options.submitDeadlineMs ?? SUBMIT_DEADLINE_MS);
@@ -394,7 +389,10 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
         prompt = result.prompt;
         command = skillsNotAttached(command, result.missed);
       } else {
-        const pasteTarget = claude || firstAgy ? withFinalConfirm(writer, confirm(context.pane)) : { writer, confirm: confirm(context.pane) };
+        const beforePaste = inputLedger.inputMark(paneId);
+        // a turn Claude begins during the wait ends it: the paste would lie in its box without an Enter
+        const ready = claude && claudePasteDrawn(claude, redraw, paneId, lease.cols, null, () => allowed() && inTime() && !(waitForRest && queueHeld(paneId, true)) && inputLedger.inputMark(paneId) === beforePaste, claudePaste);
+        const pasteTarget = ready ? withFinalConfirm(writer, ready.confirm, ready.ask) : firstAgy ? withFinalConfirm(writer, confirm(context.pane)) : { writer, confirm: confirm(context.pane) };
         await inputController.sendText(pasteTarget.writer, paneId, `\u001b[200~${closeMention(sent)}\u001b[201~`, { confirm: pasteTarget.confirm, guard: () => allowed() && inTime() && (wrote = true) }).catch((error: unknown) => {
           if (refusedFirstWrite(error)) wrote = false;
           if (error instanceof HerdrError && error.code === "cancelled") {
@@ -404,9 +402,11 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
             const targetRefusal = writerRefusal();
             if (targetRefusal) throw targetRefusal;
             if (agyDraft) throw new InputDraftError(null, context.identity, null, AGENT_INPUT_DRAFT_MESSAGE);
+            withCheck(error, ready?.refusedAt());
           }
           throw error;
         });
+        redraw.waited = false;
         wrote = true;
         if (firstAgy) identity.agyPasted = closeMention(sent);
       }
@@ -530,6 +530,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
           if (omoChanged || identity.piConflict) enterRefused(targetChanged("omo-or-pi-conflict"));
           const targetRefusal = writerRefusal();
           if (targetRefusal) enterRefused(targetRefusal);
+          if (error instanceof HerdrError && error.code === "cancelled") withCheck(error, drawn?.refusedAt());
           throw error;
         });
       // the screen after its Enter says whether Grok queued the message, also from a Grok read at rest: another client
@@ -652,7 +653,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
       if (wrote) row.uncertain?.();
       if (stranded) return { ok: false, code: "pasted_not_sent", message: PASTED_NOT_SENT_MESSAGE };
       const fault = error instanceof HerdrError && error.code === "submit_changed" ? pendingFault(error, options.herdrFailure)
-        : wrote ? { code: "submit_changed", message: "Pending-message delivery could not be confirmed. Check the terminal before sending again." } : pendingFault(error, options.herdrFailure);
+        : wrote ? { code: "submit_changed", message: "Pending-message delivery could not be confirmed. Check the terminal before sending again.", ...(error instanceof HerdrError && error.check !== undefined && { check: error.check }) } : pendingFault(error, options.herdrFailure);
       const unannounced = !wrote && error instanceof CodexOwnScreenRefusal;
       if (automatic && !wrote && fault.code === "agent_blocked" && !unannounced) {
         const before = pending.current(paneId);

@@ -1,6 +1,7 @@
 /**
  * Formal TLA-ts model of a Chat send's wait while Claude Code redraws its input box
- * (`apps/host/core/claude-redraw.ts`, used by `submitText` in `apps/host/core/composer.ts`).
+ * (`apps/host/core/claude-redraw.ts`, used by `submitText` in `apps/host/core/composer.ts` and by `dispatchPendingText` in
+ * `apps/host/core/pending-dispatch.ts`).
  *
  * Imports and drives the production `ClaudeRedraw` class and `claudeLookSays`, which decides each look. The screen counts
  * only when it is read, so each read of a look shows anything at all: Claude draws, a dialog opens or closes, a person
@@ -20,8 +21,9 @@
  * take 600 ms (a timer can only be late), so that the second one ends past the second.
  *
  * Left out: how a read of the screen becomes a `ClaudeBox` and whether the box is whole, which `claude-redraw-send.test.ts`
- * drives through the real send; Send anyway's own box; the wait of a queued message, which has its Enter alone; and the
- * moment between the last look and the bytes, where the write's synchronous guard stands. The colours belong to a look's
+ * drives through the real send; Send anyway's own box; and the moment between the last look and the bytes, where the
+ * write's synchronous guard stands. A queued message waits in the same steps; a turn that Claude begins by itself, which
+ * ends its wait for the paste, is one more way to be cut off. The colours belong to a look's
  * middle read, and hold for another only when it shows the same box: a tip that a person typed out is not known for theirs
  * without them. Typing in Herdr's own terminal reaches the send only as words on the screen.
  *

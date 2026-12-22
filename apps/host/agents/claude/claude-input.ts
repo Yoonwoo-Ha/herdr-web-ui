@@ -124,6 +124,7 @@ function claudeGreyInput(ansi: string): string | null {
  * Claude.
  */
 const BOX_LABELED_RULE_RE = /^─{2,}\s.*─$/;
+const isRule = (line: string): boolean => SOLID_RULE_RE.test(line.trim()) || BOX_LABELED_RULE_RE.test(line.trim());
 
 const boxRowText = (line: string) => Bun.stripANSI(line);
 
@@ -135,12 +136,11 @@ const boxRowText = (line: string) => Bun.stripANSI(line);
 function claudeInputBox(screen: string): { plain: string[]; raw: string[]; width: number } | "clipped" | null {
   const raw = screen.split("\n").map((line) => line.replace(/\r$/, ""));
   const plain = raw.map(line => boxRowText(line).trimEnd());
-  const rule = (line: string): boolean => SOLID_RULE_RE.test(line.trim()) || BOX_LABELED_RULE_RE.test(line.trim());
   let end = plain.length - 1;
-  while (end >= 0 && !rule(plain[end]!)) end--;
+  while (end >= 0 && !isRule(plain[end]!)) end--;
   if (end < 0) return null;
   const width = displayWidth(plain[end]!.trim());
-  const boxRule = (line: string): boolean => rule(line) && !/^\s/.test(line) && displayWidth(line.trim()) >= width;
+  const boxRule = (line: string): boolean => isRule(line) && !/^\s/.test(line) && displayWidth(line.trim()) >= width;
   let start = end - 1;
   while (start >= 0 && !boxRule(plain[start]!)) start--;
   if (start < 0) return "clipped";
@@ -519,8 +519,8 @@ export function claudeRestoredDraft(live: string, colors: string | null, sent: s
 /**
  * Whether a colored read shows the live screen. Without scroll from herdr (herdr-core), the two reads must be the same
  * height and, from `from` rows above the bottom down (the rows the decision reads: Claude's box and what is under it,
- * claudeBoxRows), the same text: the colored read and the text read may lay out rows above them a row apart after a
- * redraw (#4321). Without `from`, the whole screen.
+ * claudeBoxRows), the same text but for Claude's counts (uncounted): the colored read and the text read may lay out rows
+ * above them a row apart after a redraw (#4321). Without `from`, the whole screen.
  */
 export function viewportShowsLive(scrollBefore: { offset_from_bottom: number } | null, scrollAfter: { offset_from_bottom: number } | null,
   colors: string, before: string, live: string, from?: number | null): boolean {
@@ -532,15 +532,28 @@ export function viewportShowsLive(scrollBefore: { offset_from_bottom: number } |
   return from !== undefined && from !== null && sameBottom(screenLines(before).split("\n"), screenLines(live).split("\n"), from);
 }
 
-/** Whether two plain screen reads have identical Claude input box and footer rows (from `from` rows above the bottom). */
+/**
+ * The last `from` rows, Claude's box and what it draws below it, each number below the box's bottom rule read as the same
+ * one: a Claude at work counts on there several times a second (`263 background tasks`, `waiting on 4 shells`) with
+ * nothing in its box changing (#7442). The box itself, every other word, a row that comes or goes and the colors stay as
+ * they are. Only for whether two reads show the same box: what a read shows is told from that read, numbers and all.
+ */
+function uncounted(rows: readonly string[], from: number): string {
+  const shown = rows.slice(-from);
+  let bottom = shown.length - 1;
+  while (bottom >= 0 && !isRule(Bun.stripANSI(shown[bottom]!))) bottom--;
+  return shown.map((row, index) => bottom >= 0 && index > bottom ? row.replace(/(\u001b\[[\d;:]*m)|\d+/g, (_, color?: string) => color ?? "0") : row).join("\n");
+}
+
+/** Whether two plain screen reads show the same Claude input box and, but for its counts, the same below it (from `from` rows above the bottom). */
 export function samePlainBottom(a: string, b: string, from: number | null): boolean {
   if (a === b) return true;
   if (from === null || from <= 0) return false;
   const la = screenLines(a).split("\n"), lb = screenLines(b).split("\n");
-  return la.length >= from && lb.length >= from && la.slice(-from).join("\n") === lb.slice(-from).join("\n");
+  return la.length >= from && lb.length >= from && uncounted(la, from) === uncounted(lb, from);
 }
 
-/** Whether two ANSI screen reads have identical colors and text from `from` rows above the bottom down. */
+/** The same for two ANSI screen reads, colors included. */
 export function sameAnsiBottom(a: string, b: string, from: number | null): boolean {
   if (a === b) return true;
   if (from === null || from <= 0) return false;
@@ -550,24 +563,23 @@ export function sameAnsiBottom(a: string, b: string, from: number | null): boole
     return rows;
   };
   const la = trim(a), lb = trim(b);
-  return la.length >= from && lb.length >= from && la.slice(-from).join("\n") === lb.slice(-from).join("\n");
+  return la.length >= from && lb.length >= from && uncounted(la, from) === uncounted(lb, from);
 }
 
 function sameBottom(colors: string[], live: string[], from?: number | null): boolean {
   if (from === undefined || from === null) return colors.join("\n") === live.join("\n");
-  return colors.length === live.length && colors.slice(-from).join("\n") === live.slice(-from).join("\n");
+  return colors.length === live.length && uncounted(colors, from) === uncounted(live, from);
 }
 
 /** How many rows from the bottom Claude's input box starts (its top rule), or null without a whole box. */
 export function claudeBoxRows(screen: string): number | null {
   const plain = screenLines(screen).split("\n");
-  const rule = (line: string): boolean => SOLID_RULE_RE.test(line.trim()) || BOX_LABELED_RULE_RE.test(line.trim());
   let end = plain.length - 1;
-  while (end >= 0 && !rule(plain[end]!)) end--;
+  while (end >= 0 && !isRule(plain[end]!)) end--;
   if (end < 0) return null;
   const width = displayWidth(plain[end]!.trim());
   let start = end - 1;
-  while (start >= 0 && !(rule(plain[start]!) && !/^\s/.test(plain[start]!) && displayWidth(plain[start]!.trim()) >= width)) start--;
+  while (start >= 0 && !(isRule(plain[start]!) && !/^\s/.test(plain[start]!) && displayWidth(plain[start]!.trim()) >= width)) start--;
   return start < 0 ? null : plain.length - start;
 }
 

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { InteractivePrompt } from "../../../packages/protocol/protocol.ts";
 
-import { claudeBoxRows, claudeClearableDraft, claudeFoldedPasteMatches, claudeInputBoxText, claudeInputDraft, claudeInputEmpty, claudeSendAnywayMatches, historyEndShowsLive, viewportShowsLive, parseClaudeSuggestion, claudeRestoredDraft } from "../agents/claude/claude-input.ts";
+import { claudeBoxRows, claudeClearableDraft, claudeFoldedPasteMatches, claudeInputBoxText, claudeInputDraft, claudeInputEmpty, claudeSendAnywayMatches, historyEndShowsLive, sameAnsiBottom, samePlainBottom, viewportShowsLive, parseClaudeSuggestion, claudeRestoredDraft } from "../agents/claude/claude-input.ts";
 import { codexQueuedPrompt } from "../agents/codex/codex-queue.ts";
 
 import { openOmoAsks, pendingOmoAsk } from "../agents/omo/omo-questions.ts";
@@ -3068,6 +3068,31 @@ describe("Claude's suggested next prompt", () => {
     const named = colors.replace(rule, "\u2500\u2500 main " + "\u2500".repeat(4));
     expect(named).not.toBe(colors);
     expect(viewportShowsLive(null, null, named, live, live, claudeBoxRows(live))).toBe(false);
+  });
+
+  test("a Claude at work that counts on below its box shows the same box, and nothing else that changes does (#7442)", () => {
+    const strip = (ansi: string): string => Bun.stripANSI(ansi);
+    const rule = "\u2500".repeat(60);
+    const at = (tasks: number, { box = "\u276f \u001b[2mfix 2 tests\u001b[0m", label = "session 1", tail = [] as string[], color = "38;5;244" } = {}) => [
+      `\u2722 Crunching\u2026 (${tasks}s)`, `${"\u2500".repeat(48)} ${label} \u2500`, box, rule,
+      `  \u001b[${color}m${tasks} background tasks\u001b[0m \u00b7 esc to interrupt`, `  \u25ef general-purpose  waiting on ${tasks % 7} shells`, ...tail,
+    ].join("\r\n");
+    const same = (a: string, b: string): boolean[] => {
+      const from = claudeBoxRows(strip(b));
+      return [samePlainBottom(strip(a), strip(b), from), viewportShowsLive(null, null, a, strip(a), strip(b), from), sameAnsiBottom(a, b, from)];
+    };
+    expect(same(at(9), at(263))).toEqual([true, true, true]);
+    // the box and its rules are compared number for number
+    expect(same(at(263), at(264, { box: "\u276f \u001b[2mfix 3 tests\u001b[0m" }))).toEqual([false, false, false]);
+    expect(same(at(263), at(264, { label: "session 2" }))).toEqual([false, false, false]);
+    // a row that comes or goes, and another word
+    expect(same(at(263), at(264, { tail: ["  /review"] }))).toEqual([false, false, false]);
+    expect(same(at(263), at(264).replace("esc to interrupt", "? for shortcuts"))).toEqual([false, false, false]);
+    // colors only the colored read tells: a tip taken over with Tab, and a color below the box
+    expect(same(at(263), at(264, { box: "\u276f fix 2 tests" }))).toEqual([true, true, false]);
+    expect(same(at(263), at(264, { color: "38;5;245" }))).toEqual([true, true, false]);
+    // without a box on one of them there is nothing below it
+    expect(samePlainBottom("2 tasks", "3 tasks", 1)).toBe(false);
   });
 
   test("the history's last rows lend their colors only when they are the unchanged live screen, colors included", () => {

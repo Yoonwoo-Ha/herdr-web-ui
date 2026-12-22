@@ -431,7 +431,7 @@ export async function claudeBoxReads(paneId: string, reads: string[] = []): Prom
   const boxRows = claudeBoxRows(live);
   if (!viewportShowsLive(scrollBefore, scrollAfter, colors, before, live, boxRows)
     && !(scrollBefore === null && scrollAfter === null && capabilities().attach === "hc"
-      && before === live && hcWrappedAboveClaudeBox(colors, live, boxRows))) return [live, null];
+      && samePlainBottom(before, live, boxRows) && hcWrappedAboveClaudeBox(colors, live, boxRows))) return [live, null];
   const colorsAfter = (await paneRead({ paneId, source: "visible", format: "ansi" })).text;
   return [live, sameAnsiBottom(colorsAfter, colors, boxRows) ? colors : null];
 }
@@ -556,17 +556,26 @@ async function claudeInputFault(pane: HerdrPane): Promise<HerdrError | undefined
   return claudeNotReady();
 }
 
-export async function claudeInputReady(paneId: string, cols: number | undefined, expected?: ClaudeInput, redraw?: ClaudeRedraw): Promise<boolean> {
-  return (await claudeInputLook(paneId, cols, expected, false, redraw)).says === "ready";
+export async function claudeInputReady(paneId: string, cols: number | undefined, expected?: ClaudeInput): Promise<boolean> {
+  return (await claudeInputLook(paneId, cols, expected)).says === "ready";
 }
 
-/** The two halves of withFinalConfirm for a queued message's Enter, which waits for its paste to be drawn while `still` lets it. */
-export function claudePasteDrawn(target: ReturnType<typeof claudeWriteTarget>, redraw: ClaudeRedraw, paneId: string, cols: () => number | undefined, pasted: string, still: () => boolean, watch: PasteWatch) {
-  let look: ClaudeInputLook = "refused";
+/**
+ * The two halves of withFinalConfirm for a queued message's paste (`pasted` null) and its Enter, each of which waits for
+ * Claude to finish drawing while `still` lets it. `refusedAt` names a write they refused, for the log.
+ */
+export function claudePasteDrawn(target: ReturnType<typeof claudeWriteTarget>, redraw: ClaudeRedraw, paneId: string, cols: () => number | undefined, pasted: string | null, still: () => boolean, watch: PasteWatch) {
+  let look: ClaudeInputLook | "target" = "target";
   return {
+    refusedAt: (): string => `claude-${pasted === null ? "paste" : "enter"}-${look === "ready" ? "target" : look}`,
     confirm: (): Promise<boolean> => {
-      look = "refused";
-      return target.confirm(async () => (look = (await claudeInputLook(paneId, cols(), { pasted, watch }, false, redraw)).says) === "ready").catch(() => false);
+      look = "target";
+      if (pasted === null) watch.start();
+      return target.confirm(async () => {
+        look = "refused";
+        look = (await claudeInputLook(paneId, cols(), pasted === null ? undefined : { pasted, watch }, false, redraw)).says;
+        return look === "ready";
+      }).catch(() => false);
     },
     ask: (whole: () => Promise<boolean>): Promise<boolean> =>
       redraw.passes(async () => await whole() ? "ready" : look === "redrawing" ? look : "refused", still),
