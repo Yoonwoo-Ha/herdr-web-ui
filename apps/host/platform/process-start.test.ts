@@ -22,17 +22,24 @@ describe("process start read without holding the event loop", () => {
 });
 
 it.skipIf(process.platform !== "linux")("stamps a running process, and not one that ended and is not reaped, whose start /proc still tells", async () => {
-  // the shell becomes a sleep, which never reaps the child it was given
-  const child = Bun.spawn(["bash", "-c", "read -r line & echo $!; exec sleep 30"], { stdin: "pipe", stdout: "pipe" });
+  // the shell becomes a sleep, which never reaps the child it was given. That child ends at the line, sent only once the
+  // shell is gone: a background job reads /dev/null unless told otherwise, and one that ends sooner is reaped by the shell.
+  const child = Bun.spawn(["bash", "-c", "exec 3<&0; read -r line <&3 & echo $!; exec sleep 30"], { stdin: "pipe", stdout: "pipe" });
+  const until = async (file: string, says: string) => {
+    const deadline = Date.now() + 5_000;
+    while (!readFileSync(file, "utf8").includes(says)) {
+      expect(Date.now()).toBeLessThan(deadline);
+      await Bun.sleep(10);
+    }
+  };
   try {
     expect(foregroundStamp(child.pid)).not.toBeNull();
     const { value } = await child.stdout.getReader().read();
     const zombie = Number(new TextDecoder().decode(value));
-    const deadline = Date.now() + 5_000;
-    while (!readFileSync(`/proc/${zombie}/stat`, "utf8").includes(") Z ")) {
-      expect(Date.now()).toBeLessThan(deadline);
-      await Bun.sleep(10);
-    }
+    await until(`/proc/${child.pid}/comm`, "sleep");
+    await child.stdin.write("\n");
+    await child.stdin.flush();
+    await until(`/proc/${zombie}/stat`, ") Z ");
     expect(processStartIdentity(zombie)).toBeNumber();
     expect(foregroundStamp(zombie)).toBeNull();
   } finally { child.kill(); await child.exited; }
