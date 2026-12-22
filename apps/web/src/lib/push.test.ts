@@ -5,7 +5,7 @@ import { openPage, type Page } from "./page.fixture.ts";
 import { DEFAULT_ALERTS } from "../../../../packages/protocol/notify-policy.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ensurePushSubscription, pushSupported, registerPendingPush, removePushSubscription, testDevicePush } from "./push.ts";
+import { ensurePushSubscription, pushStillStands, pushSupported, registerPendingPush, removePushSubscription, testDevicePush } from "./push.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { confirmation } from "./pushConfirm.ts";
 import { notificationState, refreshNotificationState, requestNotificationPermission } from "./notifications.ts";
@@ -118,6 +118,14 @@ describe("ensurePushSubscription", () => {
     expect(stale.unsubscribed).toBe(true);
     expect(endpoint).toBe("https://push.example/1");
     expect(registered).toEqual(["https://push.example/1"]);
+  });
+
+  it("does not count a subscription for another server key as standing where the browser would not end it", async () => {
+    await ensurePushSubscription();
+    expect(await pushStillStands()).toBe(true);
+    Object.assign(live!, { options: { applicationServerKey: OTHER_KEY }, unsubscribe: async () => { throw new Error("AbortError"); } });
+    await expect(ensurePushSubscription()).rejects.toThrow();
+    expect(await pushStillStands()).toBe(false);
   });
 
   // regression (fails on main): "Turn alerts on again" must not hand the server the retired endpoint again (#1038)
@@ -513,6 +521,11 @@ describe("a subscription the hosted shell's worker kept while no window could te
     toJSON: () => ({ endpoint, expirationTime: null, keys: { p256dh: "p", auth: "a" } }),
   });
 
+  /** The service worker as it is served; its waits are over at once. */
+  function startWorker(self: object, fetch: (url: string, init: RequestInit) => Promise<Response>): void {
+    new Function("self", "indexedDB", "fetch", "setTimeout", readFileSync(join(import.meta.dir, "..", "..", "public", "sw.js"), "utf8"))(self, db.factory, fetch, (run: () => void) => { queueMicrotask(run); });
+  }
+
   async function rotate(scope: string, change: { oldSubscription?: unknown; newSubscription?: unknown }, windows: { url: string; postMessage: (data: unknown) => void }[] = []) {
     const listeners = new Map<string, (event: unknown) => void>();
     const workerFetches: string[] = [];
@@ -521,8 +534,7 @@ describe("a subscription the hosted shell's worker kept while no window could te
       clients: { matchAll: async () => windows },
       addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
     };
-    new Function("self", "indexedDB", "fetch", readFileSync(join(import.meta.dir, "..", "..", "public", "sw.js"), "utf8"))(
-      self, db.factory, async (url: string) => { workerFetches.push(url); return new Response(null, { status: 404 }); });
+    startWorker(self, async (url) => { workerFetches.push(url); return new Response(null, { status: 404 }); });
     let done: Promise<unknown> = Promise.resolve();
     listeners.get("pushsubscriptionchange")!({ ...change, waitUntil: (work: Promise<unknown>) => { done = work; } });
     await done;
@@ -626,6 +638,44 @@ describe("a subscription the hosted shell's worker kept while no window could te
     refusal = 400;
     await expect(registerPendingPush(SERVER, indexedPendingPush)).rejects.toBeInstanceOf(ApiError);
     expect(db.rows("pending-push").size).toBe(0);
+  });
+
+  it("is given up on the PC, not registered, on a start with alerts turned off", async () => {
+    await rotate(`https://app.test/s/${SERVER}/`, { oldSubscription: subscription("https://push.example/old"), newSubscription: subscription("https://push.example/new") });
+    expect(await registerPendingPush(SERVER, indexedPendingPush, DEFAULT_ALERTS, false)).toBe(false);
+    expect(calls).toEqual([{ method: "DELETE", endpoint: "https://push.example/new" }, { method: "DELETE", endpoint: "https://push.example/old" }]);
+    expect(db.rows("pending-push").size).toBe(0);
+  });
+
+  it("is kept by a PC's own worker while that PC is off, and handed over by Background Sync", async () => {
+    const listeners = new Map<string, (event: unknown) => void>();
+    const syncs: string[] = [];
+    const sent: unknown[] = [];
+    let status = 502;
+    const fresh = subscription("https://push.example/new");
+    const start = () => startWorker({
+      registration: { scope: "https://pc.test/", pushManager: { getSubscription: async () => fresh }, sync: { register: async (tag: string) => { syncs.push(tag); } } },
+      addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
+    }, async (_url, init) => { sent.push(JSON.parse(init.body as string)); return new Response(null, { status }); });
+    const send = async (type: string, event: object): Promise<void> => {
+      let done: Promise<unknown> = Promise.resolve();
+      listeners.get(type)!({ ...event, waitUntil: (work: Promise<unknown>) => { done = work; } });
+      await done;
+    };
+    start();
+    await expect(send("pushsubscriptionchange", { oldSubscription: subscription("https://push.example/old"), newSubscription: fresh })).rejects.toThrow();
+    expect(syncs).toHaveLength(1);
+    // the browser stopped the worker meanwhile
+    start();
+    await expect(send("sync", { tag: syncs[0] })).rejects.toThrow();
+    expect(db.rows("pending-push").size).toBe(1);
+    status = 204;
+    sent.length = 0;
+    await send("sync", { tag: syncs[0] });
+    expect(sent).toEqual([{ subscription: fresh.toJSON(), replaces: "https://push.example/old" }]);
+    expect(db.rows("pending-push").size).toBe(0);
+    await send("sync", { tag: syncs[0] });
+    expect(sent).toHaveLength(1);
   });
 
   it("goes with the PC when the phone forgets it (a revoked PC's subscription is never registered)", async () => {

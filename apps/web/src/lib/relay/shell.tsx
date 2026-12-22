@@ -136,7 +136,8 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   const directTailnet = directSocket ? nativeDirectTailnet() : undefined;
   const pendingPush = mount.pendingPush ?? indexedPendingPush;
   const registerPending = (serverId: string): void => {
-    registerPendingPush(serverId, pendingPush, withAlertFilters(alertPrefs(loadSettings()), readAlertFilters())).catch((error: unknown) => {
+    const settings = loadSettings();
+    registerPendingPush(serverId, pendingPush, withAlertFilters(alertPrefs(settings), readAlertFilters()), settings.alertsOn).catch((error: unknown) => {
       console.warn("Ovis: the PC did not take this device's new push subscription", error);
     });
   };

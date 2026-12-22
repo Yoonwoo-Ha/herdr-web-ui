@@ -47,6 +47,15 @@ describe("the alerts notice", () => {
     expect(render()).toBe("");
   });
 
+  it("says that a device never asked for permission is off, with the button that asks", () => {
+    const settings = () => renderToStaticMarkup(createElement(SettingsProvider, { children: createElement(PushTestControls, { onEnable: async () => "sent" as const }) }));
+    resetPushHealth();
+    expect(settings()).not.toContain("Off on this device");
+    Object.assign(globalThis, { Notification: { permission: "default" } });
+    expect(settings()).toContain("Off on this device");
+    expect(settings()).toContain("Turn on alerts</button>");
+  });
+
   it.each([false, true])("keeps reload advice and the Settings repair button after a real worker-ready timeout (prior fault: %s)", async (priorFault) => {
     if (!priorFault) resetPushHealth();
     let enable: (() => Promise<import("../lib/pushHealth.ts").PushActionResult>) | undefined;

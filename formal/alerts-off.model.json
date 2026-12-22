@@ -1,0 +1,23 @@
+{
+  "target": "apps/web/src/lib/pushElsewhere.ts",
+  "mutants": [
+    {
+      "name": "alerts-on-again-are-ended-too",
+      "before": "if (subscription === null || !off()) return;",
+      "after": "if (subscription === null) return;",
+      "breaks": "nothingWrongWasDone"
+    },
+    {
+      "name": "the-pages-own-is-ended-here",
+      "before": "if (scope === own) return;",
+      "after": "",
+      "breaks": "nothingWrongWasDone"
+    },
+    {
+      "name": "a-pc-with-no-open-page-keeps-its-subscription",
+      "before": "if (!await subscription.unsubscribe()) console.warn(\"the browser kept another PC's push subscription\");",
+      "after": "",
+      "breaks": "offReachesEveryPc"
+    }
+  ]
+}

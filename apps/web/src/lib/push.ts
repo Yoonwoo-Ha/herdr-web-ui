@@ -4,6 +4,9 @@ import { fetchPushKey, registerPushSubscription, sendTestPush, unregisterPushSub
 import { callNative, hasNativePlugin, inDesktopApp, PUSH_PLUGIN } from "./nativeApp.ts";
 import { notificationState } from "./notifications.ts";
 import { recordConfirmation, recordTestFailure } from "./pushConfirm.ts";
+import { endOtherSubscriptions } from "./pushElsewhere.ts";
+import { browserStorage } from "./firstHints.ts";
+import { serverIdOfPath } from "./shellMode.ts";
 
 /**
  * A browser needs a service worker and PushManager, which exist only in secure contexts (https or
@@ -108,6 +111,25 @@ export function registeredPushEndpoint(): string | null {
   return registered;
 }
 
+/**
+ * The endpoint this page's PC took last, null once it holds none of this device. Kept across loads: a subscription the
+ * browser or the phone app holds may be one the PC never heard of.
+ */
+const takenKey = (): string => `ovis:push-taken:${serverIdOfPath(window.location.pathname) ?? ""}`;
+
+function pcTook(endpoint: string | null): void {
+  try {
+    if (endpoint === null) browserStorage()?.removeItem(takenKey());
+    else browserStorage()?.setItem(takenKey(), endpoint);
+  } catch {}
+}
+
+/** Whether this PC goes on pushing to this device after a registration that failed: it took the subscription held here. */
+export async function pushStillStands(): Promise<boolean> {
+  const endpoint = (await heldPushSubscription().catch(() => null))?.json.endpoint;
+  try { return endpoint !== undefined && endpoint === browserStorage()?.getItem(takenKey()); } catch { return false; }
+}
+
 export function currentPushOperation(): Promise<void> {
   return operations.then(() => undefined, () => undefined);
 }
@@ -125,6 +147,7 @@ export function ensurePushSubscription(alerts?: AlertPrefs): Promise<string | nu
     return subscribeDevice(alerts, handedOver);
   }).then((endpoint) => {
     registered = endpoint;
+    if (endpoint !== null) pcTook(endpoint);
     return endpoint;
   }, (error: unknown) => {
     registered = null;
@@ -146,6 +169,7 @@ async function subscribeDevice(alerts?: AlertPrefs, handedOver: Recovered | null
   let subscription = await registration.pushManager.getSubscription();
   // made for another server key (the server's state dir was reset): it can never receive our pushes
   if (subscription && !sameKey(subscription.options.applicationServerKey, key)) {
+    pcTook(null);
     await subscription.unsubscribe();
     subscription = null;
   }
@@ -156,6 +180,7 @@ async function subscribeDevice(alerts?: AlertPrefs, handedOver: Recovered | null
   } catch (error) {
     if (!(error instanceof ApiError && error.code === "subscription_gone")) throw error;
     const retired = subscription.endpoint;
+    pcTook(null);
     await subscription.unsubscribe();
     // a browser still handing over the retired endpoint cannot be repaired from here
     if ((await registration.pushManager.getSubscription())?.endpoint === retired) throw error;
@@ -175,6 +200,7 @@ async function subscribeApp(alerts?: AlertPrefs): Promise<string> {
     // the relay dropped the endpoint the app kept (unused for 60 days, or the phone's token is
     // gone) and the PC remembers it as retired: the app forgets it and registers a new one
     if (!(error instanceof ApiError && error.code === "subscription_gone")) throw error;
+    pcTook(null);
     await callNative(PUSH_PLUGIN, "unsubscribe");
     subscription = await subscribe();
     await registerPushSubscription(subscription, alerts);
@@ -202,22 +228,24 @@ let recovered: Recovered | null = null;
 
 const alertsKey = (alerts: AlertPrefs | undefined): string => JSON.stringify(alerts ?? null);
 
-export function registerPendingPush(serverId: string, store: PendingPushStore, alerts?: AlertPrefs): Promise<boolean> {
+/** `wanted` false: alerts are off on this device, so the PC is told to drop both, and the page ends the new one (lib/useNotifications.ts). */
+export function registerPendingPush(serverId: string, store: PendingPushStore, alerts?: AlertPrefs, wanted = true): Promise<boolean> {
   epoch += 1;
   const request = operations.catch(() => undefined).then(async () => {
     const held = await store.get(serverId);
     const endpoint = held?.subscription.endpoint;
     if (held === undefined || endpoint === undefined) return false;
     try {
-      await registerPushSubscription(held.subscription, alerts);
+      if (wanted) { await registerPushSubscription(held.subscription, alerts); pcTook(endpoint); }
+      else await unregisterPushSubscription(endpoint);
       if (held.old_endpoint !== null && held.old_endpoint !== endpoint) await unregisterPushSubscription(held.old_endpoint);
     } catch (error) {
       if (error instanceof ApiError && error.status < 500) await store.clear(serverId, endpoint);
       throw error;
     }
     await store.clear(serverId, endpoint);
-    recovered = { endpoint, alerts: alertsKey(alerts) };
-    return true;
+    if (wanted) recovered = { endpoint, alerts: alertsKey(alerts) };
+    return wanted;
   });
   operations = request;
   return request;
@@ -233,6 +261,13 @@ export function removePushSubscription(): Promise<void> {
   return request;
 }
 
+/** Alerts turned off for the site: the subscriptions this browser holds for the other PCs of the hosted app end too. The phone app keeps none of theirs. */
+export async function removeOtherPushSubscriptions(off: () => boolean): Promise<void> {
+  if (appPush() || !pushSupported() || typeof navigator.serviceWorker.getRegistrations !== "function") return;
+  const [own, holders] = await Promise.all([navigator.serviceWorker.getRegistration(), navigator.serviceWorker.getRegistrations()]);
+  await endOtherSubscriptions(holders.filter(({ scope }) => serverIdOfPath(new URL(scope).pathname) !== null), own?.scope, off);
+}
+
 async function unsubscribeDevice(): Promise<void> {
   if (appPush()) {
     // Removal needs the kept endpoint even when the phone's decryption keys are damaged.
@@ -244,6 +279,7 @@ async function unsubscribeDevice(): Promise<void> {
     // drops stays live at the relay, so the phone would go on getting this PC's alerts with nothing
     // left here to remove them by. A removal the PC did not take is tried again (lib/useNotifications.ts).
     await unregisterPushSubscription(subscription.endpoint);
+    pcTook(null);
     await callNative(PUSH_PLUGIN, "unsubscribe");
     return;
   }
@@ -253,6 +289,7 @@ async function unsubscribeDevice(): Promise<void> {
   if (!subscription) return;
   try {
     await unregisterPushSubscription(subscription.endpoint);
+    pcTook(null);
   } finally {
     await subscription.unsubscribe();
   }

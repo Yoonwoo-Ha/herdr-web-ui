@@ -64,6 +64,15 @@ describe("settings across tabs", () => {
     expect(writes).toBe(0);
   });
 
+  it("has alerts off once another PC's page turned them off for the site", async () => {
+    await open();
+    expect(settings.alertsOn).toBe(true);
+    writeRecord(SETTINGS_STORAGE_KEY, JSON.stringify({ alertsOn: false }));
+    await storage(SETTINGS_STORAGE_KEY);
+    expect(settings.alertsOn).toBe(false);
+    expect(writes).toBe(0);
+  });
+
   it("takes both Collapse work values when either key changes in another tab", async () => {
     await open();
     writeRecord(FOLD_UPDATES_STORAGE_KEY, "true");
