@@ -15,6 +15,15 @@ const token = process.env["OVIS_LAUNCHER_TOKEN"];
 /** Whether the Rust launcher started this server: it then runs its own updater (apps/host/services/updates/launcher-updates.ts). */
 export const LAUNCHED_BY_RUST = address !== undefined && token !== undefined && typeof process.send !== "function";
 
+let endChannel: (() => Promise<void>) | undefined;
+/**
+ * For a server that ends after what it just said (start-refusal.ts): ends this side of the channel, and is done when the
+ * launcher has closed its own. On Windows a process that ends resets its connections, and what the launcher had not
+ * read by then is lost. A launcher may never close its side, so the caller waits only so long. Done at once under
+ * any other launcher.
+ */
+export const readByLauncher = (): Promise<void> => endChannel?.() ?? Promise.resolve();
+
 if (LAUNCHED_BY_RUST) {
   // nothing this server starts may reach the launcher's channel or its token
   delete process.env["OVIS_LAUNCHER_CHANNEL"];
@@ -39,15 +48,23 @@ if (LAUNCHED_BY_RUST) {
   });
   // an error is followed by close, which is what counts
   socket.on("error", () => {});
+  // the server stops on `disconnect` once it listens (apps/host/index.ts); one the launcher left before then, or whose
+  // stop never ends, must not run on with nothing to restart or stop it
+  const endAnyway = () => { setTimeout(() => process.exit(1), LAUNCHER_GONE_EXIT_MS).unref(); };
   socket.on("close", () => {
     if (gone) return;
     gone = true;
     process.emit("disconnect");
-    // the server stops on `disconnect` once it listens (apps/host/index.ts); one the launcher left before then, or whose
-    // stop never ends, must not run on with nothing to restart or stop it
-    setTimeout(() => process.exit(1), LAUNCHER_GONE_EXIT_MS).unref();
+    endAnyway();
   });
-  // the callback Node takes last says the line left: a server that ends next waits for it (start-refusal.ts)
+  endChannel = () => new Promise((read) => {
+    if (gone) { read(); return; }
+    gone = true;
+    socket.once("close", () => read());
+    socket.end();
+    endAnyway();
+  });
+  // the callback Node takes last says the line left
   process.send = (message: unknown, ...rest: unknown[]): boolean => {
     const done = rest.find((given) => typeof given === "function") as ((error: Error | null) => void) | undefined;
     if (gone) { done?.(new Error("the launcher is gone")); return false; }

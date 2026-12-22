@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launcherPaths } from "./launcher-bin.ts";
@@ -13,12 +14,13 @@ type Seen = { what: string; boot?: string; pid?: number; cwd?: string; notice?: 
 
 // A server as the launcher sees one: it talks through the real channel (apps/host/platform/launcher-channel.ts), answers
 // /api/health with its boot id, and logs what happens to it. One that finds `fail-once` (removed) or `fail-always`
-// in its folder exits at once, as a release that cannot start does; one that finds `refuses` tells the
-// launcher what is in it as its reason first, as a server that refuses to start does; one that finds `crash-soon` answers, and exits
+// in its folder exits at once, as a release that cannot start does; one that finds `refuses` tells the launcher what is
+// in it as its reason first, by the server's own code (apps/host/platform/start-refusal.ts); one that finds `crash-soon` answers, and exits
 // once accepted, as a release that passes its health check and then falls over does; one that finds `never-answers`
 // runs but answers its health check with 503, as a release still starting on a busy host does.
 const SERVER = `
 import ${JSON.stringify(join(import.meta.dir, "../../platform/launcher-channel.ts"))};
+import { tellLauncher } from ${JSON.stringify(join(import.meta.dir, "../../platform/start-refusal.ts"))};
 import { appendFileSync, existsSync, readFileSync, rmSync } from "node:fs";
 const boot = process.env.OVIS_BOOT_ID;
 const say = (what) => appendFileSync(process.env.TEST_EVENTS, JSON.stringify({ what, boot, pid: process.pid, cwd: process.cwd(), notice: process.env.OVIS_UPDATE_NOTICE ?? null, rollback: process.env.OVIS_ROLLBACK_RELEASE ?? null, kept: process.env.OVIS_KEPT_RELEASE ?? null }) + "\\n");
@@ -28,7 +30,7 @@ if (existsSync("fail-once") || existsSync("fail-always")) {
   process.exit(4);
 }
 if (existsSync("refuses")) {
-  await new Promise((sent) => process.send({ type: "start-refused", reason: readFileSync("refuses", "utf8") }, undefined, undefined, sent));
+  await tellLauncher(readFileSync("refuses", "utf8"));
   process.exit(1);
 }
 process.on("message", (message) => {
@@ -172,6 +174,42 @@ afterEach(async () => {
     }, `the removal of ${run.dir}`);
   }
 }, LIMIT_MS * 3);
+
+// On Windows a process that ends resets its connections, and the launcher loses what it had not read by then: it looks
+// for a new connection only every 50 ms, while a server that refuses its start is done within a few.
+describe("a server that refuses to start", () => {
+  const REASON = "Ovis needs a newer herdr-core.";
+  async function refusal(launcherCloses: boolean): Promise<{ code: number; said: unknown[]; waited: number }> {
+    let read = "";
+    const channel = createServer({ allowHalfOpen: true }, (socket) => {
+      socket.setEncoding("utf8").on("data", (chunk: string) => { read += chunk; }).on("error", () => {});
+      if (launcherCloses) socket.on("end", () => socket.end());
+    });
+    await new Promise<void>((resolve) => channel.listen(0, "127.0.0.1", resolve));
+    try {
+      const script = `const { tellLauncher } = await import(${JSON.stringify(join(import.meta.dir, "../../platform/start-refusal.ts"))});
+        const since = performance.now(); await tellLauncher(${JSON.stringify(REASON)}); console.log(performance.now() - since); process.exit(1);`;
+      const server = Bun.spawn([process.execPath, "-e", script], { stdin: "ignore", stdout: "pipe", stderr: "inherit",
+        env: { ...process.env, OVIS_LAUNCHER_CHANNEL: `127.0.0.1:${(channel.address() as AddressInfo).port}`, OVIS_LAUNCHER_TOKEN: "token" } });
+      const waited = Number(await new Response(server.stdout).text());
+      const code = await server.exited;
+      return { code, said: read.split("\n").filter(Boolean).map((line) => JSON.parse(line) as unknown), waited };
+    } finally { channel.close(); }
+  }
+  const said = [{ type: "hello", token: "token" }, { type: "start-refused", reason: REASON }];
+
+  it("ends once its launcher has read why and closed its side", async () => {
+    const { waited, ...rest } = await refusal(true);
+    expect(rest).toEqual({ code: 1, said });
+    expect(waited).toBeLessThan(1_000);
+  }, LIMIT_MS);
+
+  it("gives a launcher that never closes its side a second to read why, and then ends", async () => {
+    const { waited, ...rest } = await refusal(false);
+    expect(rest).toEqual({ code: 1, said });
+    expect(waited).toBeGreaterThanOrEqual(990);
+  }, LIMIT_MS);
+});
 
 describe.skipIf(LAUNCHER === null)("ovis-launcher", () => {
   it("answers its identity probe as the installers check it", () => {
