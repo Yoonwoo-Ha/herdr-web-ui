@@ -349,12 +349,12 @@ if (args[0] === "app-server" && process.env.STUB_NO_SOCKET !== "1") {
     return { bin, log };
   }
 
-  async function run(dir: string, env: Record<string, string> = {}) {
+  async function run(dir: string, env: Record<string, string> = {}, viewer?: readonly string[]) {
     const { bin, log } = stubCodex(dir);
     const folder = join(dir, "run");
     mkdirSync(folder, { mode: 0o700 });
     const program = join(folder, "launch");
-    writeFileSync(program, launcherScript(folder, ["-c", "a=1"], ["--model", "m", "-c", "a=1", "--", "it's ok"], ["--model", "m", "-c", "a=1", "--", "it's ok"]), { mode: 0o700 });
+    writeFileSync(program, launcherScript(folder, ["-c", "a=1"], ["--model", "m", "-c", "a=1", "--", "it's ok"], ["--model", "m", "-c", "a=1", "--", "it's ok"], viewer), { mode: 0o700 });
     // a session of its own, as a pane's shell gives it its own terminal: its job control must not take the test runner's
     const launcher = Bun.spawn([program], { env: { PATH: `${bin}:/usr/bin:/bin`, ...env }, stdin: "ignore", stdout: "ignore", stderr: "ignore", detached: true });
     return { folder, log, exited: await launcher.exited };
@@ -370,6 +370,24 @@ if (args[0] === "app-server" && process.env.STUB_NO_SOCKET !== "1") {
       ["app-server", "-c", "a=1", "--listen", `unix://${folder}/codex.sock`],
       ["--remote", `unix://${folder}/codex.sock`, "--model", "m", "-c", "a=1", "--", "it's ok"],
     ]);
+    expect(existsSync(folder)).toBe(false);
+  });
+
+  it("removes the folder though its viewer still writes there once it is told to stop", async () => {
+    const dir = root();
+    const viewer = join(dir, "viewer.ts");
+    writeFileSync(viewer, `import { mkdirSync, writeFileSync } from "node:fs";
+const folder = process.argv[2]!;
+process.on("SIGTERM", () => {
+  // each write lands while rm empties the folder, so its rmdir finds one more
+  try { for (let at = 0, end = Date.now() + 200; Date.now() < end; at++) mkdirSync(folder + "/late-" + at); } catch {}
+  process.exit(0);
+});
+setInterval(() => {}, 1000);
+writeFileSync(folder + "/viewing", "");
+`);
+    const { folder, exited } = await run(dir, {}, [process.execPath, "--no-env-file", viewer]);
+    expect(exited).toBe(0);
     expect(existsSync(folder)).toBe(false);
   });
 
