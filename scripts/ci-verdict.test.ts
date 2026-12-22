@@ -151,7 +151,7 @@ describe.skipIf(process.platform === "win32")("CI verdict", () => {
     }
   });
 
-  it("checks the title whenever the run has a pull request: a pull request's from its payload, the merge queue's from the API", () => {
+  it("checks the title whenever the run has a pull request: a pull request's from its payload, a rerun's and the merge queue's from the API", () => {
     expect(titleStep.if).toBe("needs.changes.outputs.pull != ''");
     expect(titleStep.run).toBe('node scripts/pr-title-check.mjs --pull "$PULL"');
     expect(titleStep.env).toEqual({ PULL: "${{ needs.changes.outputs.pull }}", GH_TOKEN: "${{ github.token }}" });
@@ -190,8 +190,8 @@ describe.skipIf(process.platform === "win32")("CI verdict", () => {
       if (variables.owner !== "ovis-sh" || variables.name !== "ovis") return new Response("wrong repository", { status: 400 });
       return answers[Math.min(calls++, answers.length - 1)]!();
     } });
-    const run = (number = "7") => Bun.spawn(["node", `${root}scripts/pr-title-check.mjs`, "--pull", number], {
-      env: { PATH: process.env.PATH ?? "", GITHUB_GRAPHQL_URL: `http://127.0.0.1:${server.port}/graphql`, GITHUB_REPOSITORY: "ovis-sh/ovis", PR_TITLE_RETRY_MS: "1" },
+    const run = (number = "7", env: Record<string, string> = {}) => Bun.spawn(["node", `${root}scripts/pr-title-check.mjs`, "--pull", number], {
+      env: { PATH: process.env.PATH ?? "", GITHUB_GRAPHQL_URL: `http://127.0.0.1:${server.port}/graphql`, GITHUB_REPOSITORY: "ovis-sh/ovis", PR_TITLE_RETRY_MS: "1", ...env },
       stdout: "pipe", stderr: "pipe",
     });
     return { server, run, calls: () => calls };
@@ -293,5 +293,27 @@ describe.skipIf(process.platform === "win32")("CI verdict", () => {
     }
   });
 
-
+  it("reads a rerun's title from the API, since its event payload keeps the title of the first attempt", async () => {
+    const good = "fix(chat): keep the finished turn finished after Send";
+    const dir = mkdtempSync(`${process.env.TMPDIR ?? "/tmp"}/verdict-rerun-`);
+    const event = `${dir}/event.json`;
+    const check = async (attempt: string, inPayload: string, now: string) => {
+      writeFileSync(event, JSON.stringify({ pull_request: { number: 7, title: inPayload, body: "" } }));
+      const { server, run, calls } = graphql([pull(now)]);
+      try {
+        const status = await run("7", { GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: event, GITHUB_RUN_ATTEMPT: attempt }).exited;
+        return { status, calls: calls() };
+      } finally {
+        await server.stop(true);
+      }
+    };
+    try {
+      expect(await check("2", "Fix the chat", good)).toEqual({ status: 0, calls: 1 });
+      expect(await check("3", good, "Fix the chat")).toEqual({ status: 1, calls: 1 });
+      // the first attempt still reads its payload alone
+      expect(await check("1", good, "Fix the chat")).toEqual({ status: 0, calls: 0 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

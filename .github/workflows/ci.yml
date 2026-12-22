@@ -992,8 +992,8 @@ jobs:
           if [ -n "$failed" ]; then echo "::error title=CI verdict::not passed:$failed"; exit 1; fi
           echo "Detect changes, Fast checks, Integration and browser, Native Windows install and Hook kill tests passed (or skipped where no code changed)"
       # the title and description: a pull request's run reads them from its event's payload (the script does, no API call;
-      # an edit reruns pr-title.yml), a merge queue run as they are now, so one edited after the pull request's CI still
-      # counts there (a push or a manual run has no pull request)
+      # an edit reruns pr-title.yml), a rerun of it and a merge queue run as they are now, so one edited after the pull
+      # request's CI still counts there (a push or a manual run has no pull request)
       - if: needs.changes.outputs.pull != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
