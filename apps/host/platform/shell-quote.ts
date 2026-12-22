@@ -12,6 +12,9 @@ export type PaneShell = "posix" | "powershell" | "cmd";
 const POSIX_SHELL = /(?:^|\/)-?(?:sh|bash|dash|zsh|ksh|mksh|ash|fish)$/u;
 const POSIX_SHELL_FLAGS = new Set(["-l", "--login", "-i", "--noprofile", "--norc"]);
 
+/** A POSIX-like shell by its own name, a login shell's dash included. */
+export const POSIX_SHELL_NAME = /^-?(?:sh|bash|dash|zsh|ksh|mksh|ash|fish|tcsh|csh|nu|elvish|xonsh)$/u;
+
 /** A POSIX shell that was not started to run a command or script. */
 export function plainPosixShell(argv: readonly string[]): boolean {
   // `-il` is `-i -l`

@@ -31,7 +31,7 @@ import { taskKey, TaskReceipts } from "./task-receipts.ts";
 import type { HarnessTask } from "../agents/common/command-driver.ts";
 import { AGENT_NOT_READY, type PendingContextRead, TARGET_CHANGED, targetChanged, type createPendingTextDispatch } from "./pending-dispatch.ts";
 import { agentLeftItsShell, isKnownShellForeground, isStandaloneCodexCommand, verifyAgyArrival, verifyCodexArrival, verifyOmoArrival, windowsShellIdle, type SubmittedTarget } from "./target-guard.ts";
-import { hasVerifiedOmoPin, omoRequiresLivePin, omoSwitchedFrom } from "./omo-target.ts";
+import { omoRequiresLivePin, omoSwitchedFrom } from "./omo-target.ts";
 import type { MessageWriter, Asked, BrowserLease, FirstMessageOwner, Frame, PI_SESSION_UNKNOWN, PendingItem, PendingLease, PendingOwner, PiTypedReceipt, SubmitReply, createPendingDelivery } from "./pending.ts";
 
 /** What pendingFrames reads of the delivery that made it: the same values and functions, handed over once. */
@@ -550,7 +550,7 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
             }
             // herdr's agent.prompt says an OmO is no longer in front while the Claude Code it runs its turns with is alive
             // beside it, and an agent-only message has no other way in (composer.ts)
-            if (agentOnly && omoRequiresLivePin(current.identity.agent) && hasVerifiedOmoPin(current.identity)
+            if (agentOnly && omoRequiresLivePin(current.identity.agent)
               && message.expected_target === undefined && message.clear_draft === undefined && !message.send_anyway && message.withheld === undefined) {
               await typeGuarded();
               return;

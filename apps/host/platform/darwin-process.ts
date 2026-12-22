@@ -63,6 +63,12 @@ function procEntry(answer: Uint8Array, at: number): { pid: number; parent: numbe
   };
 }
 
+/** The process that started `pid`, from that process's own record alone; null when it is gone or the answer is cut short. */
+export function darwinParent(pid: number, read: (pid: number) => Uint8Array | null = kinfoProc): number | null {
+  const own = read(pid);
+  return own === null || own.byteLength < KINFO_PROC_SIZE ? null : procEntry(own, 0).parent;
+}
+
 /** sysctl CTL_KERN, KERN_PROC, KERN_PROC_PGRP */
 export function darwinProcessGroup(pid: number): { pid: number; parent: number; name: string }[] | null {
   const own = kinfoProc(pid);

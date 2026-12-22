@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { darwinStartTime, darwinTerminal, procTerminalDevice } from "./darwin-process.ts";
+import { darwinParent, darwinStartTime, darwinTerminal, procTerminalDevice } from "./darwin-process.ts";
 
 /** A 648-byte kinfo_proc that started at `seconds` (plus `micros`) on terminal device `device`. */
 function kinfo(seconds: number, micros: number, device: number): Uint8Array {
@@ -34,6 +34,23 @@ describe("macOS kernel process record", () => {
     expect(darwinTerminal(42, () => kinfo(0, 0, 1), name)).toBeNull();
     expect(darwinTerminal(42, () => new Uint8Array(0), name)).toBeNull();
     expect(darwinTerminal(42, () => null, name)).toBeNull();
+  });
+
+  it("reads a parent from the process's own record, once, and none from a missing or short one", () => {
+    const record = kinfo(1_793_000_000, 0, 1);
+    new DataView(record.buffer).setInt32(560, 4242, true);
+    const asked: number[] = [];
+    expect(darwinParent(42, (pid) => { asked.push(pid); return record; })).toBe(4242);
+    expect(asked).toEqual([42]);
+    expect(darwinParent(42, () => record.subarray(0, 647))).toBeNull();
+    expect(darwinParent(42, () => null)).toBeNull();
+  });
+
+  it.skipIf(process.platform !== "darwin")("reads this process as its child's parent, and none for a missing process", async () => {
+    const child = Bun.spawn(["/bin/sleep", "60"]);
+    try { expect(darwinParent(child.pid)).toBe(process.pid); }
+    finally { child.kill(); await child.exited; }
+    expect(darwinParent(2147483647)).toBeNull();
   });
 
   it.skipIf(process.platform !== "darwin")("tells what `ps` told, for a live process and none for a missing one", async () => {

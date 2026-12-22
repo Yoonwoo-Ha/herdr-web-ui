@@ -20,7 +20,7 @@ import { HerdrError, paneRead, type ProcessInfo } from "../herdr/client.ts";
 import { CONSOLE_HOSTS, startShellOf, windowsProgram } from "../herdr-core/core-wire-parts.ts";
 import { agyBinding, agySelection } from "../panes/agy-selection.ts";
 import type { PendingIdentity } from "../panes/pending-input.ts";
-import { plainPosixShell } from "../platform/shell-quote.ts";
+import { plainPosixShell, POSIX_SHELL_NAME } from "../platform/shell-quote.ts";
 import * as windowsProcesses from "../platform/windows-processes.ts";
 import { ovisWriter, type OvisSource, type Writer, type WriteTargetGuard } from "../terminal/input-ledger.ts";
 import { checkPiTarget, piBinding, piPinLost, piTarget, submittedPi } from "./pi-target.ts";
@@ -55,15 +55,17 @@ export function captureSubmittedTarget(
 ): SubmittedTarget {
   const agyOwned = !typed && agyOwnsPane(paneId);
   const codexServed = !typed && (servedSelection(paneId) !== null || servesCommands(paneId));
+  const omoDisplayedSession = typed ? null : omoSessionOf(paneId)?.sessionId ?? null;
   return {
     paneId,
     agyOwned,
     agyVisit: agyVisit(paneId),
-    claudeGeneration: typed ? undefined : claudeGeneration(paneId),
+    // a message sent from an OmO's conversation is for that OmO (verifyOmoArrival), never for the Claude it may run (#7020)
+    claudeGeneration: typed || omoDisplayedSession !== null ? undefined : claudeGeneration(paneId),
     codexServedAtArrival: codexServed,
     codexReport: typed || codexServed ? undefined : codexResumeHint(paneId) ?? undefined,
     codexSelection: codexServed ? (servedSelection(paneId)?.selection ?? null) : undefined,
-    omoDisplayedSession: typed ? null : omoSessionOf(paneId)?.sessionId ?? null,
+    omoDisplayedSession,
     pi: withPi ? submittedPi(paneId) : undefined,
   };
 }
@@ -144,7 +146,6 @@ export function verifyOmoArrival(
 const WINDOWS_SHELL = /(?:^|[\\/])(?:pwsh|powershell|cmd)(?:\.exe)?$/iu;
 const EXTRA_INTERACTIVE_SHELL = /(?:^|\/)-?(?:tcsh|csh|nu|elvish|xonsh)$/u;
 const EXTRA_SHELL_FLAGS = new Set(["-l", "--login", "-i", "--interactive"]);
-const POSIX_SHELL_NAME = /^-?(?:sh|bash|dash|zsh|ksh|mksh|ash|fish|tcsh|csh|nu|elvish|xonsh)$/u;
 
 function plainInteractiveShell(argv: readonly string[]): boolean {
   // Reuse herdr-core's `startShellOf` for Windows so default hc PowerShell panes

@@ -189,3 +189,33 @@ export function claudeAttachArgs(argv: readonly string[] | null | undefined): Cl
   }
   return { ref, behindOptions: true, byName: false };
 }
+
+/**
+ * Whether another program feeds this Claude its messages over stdin (`--input-format stream-json`, how the Agent SDK and
+ * OmO run it): it draws nothing and reads none of the pane's keys. An argv that cannot be read says no.
+ */
+export function claudeFedByProgram(argv: readonly string[] | null | undefined): boolean {
+  const end = argv?.indexOf("--") ?? -1;
+  const options = end < 0 ? argv ?? [] : argv!.slice(0, end);
+  return options.some((word, at) => word === "--input-format=stream-json" || (word === "--input-format" && options[at + 1] === "stream-json"));
+}
+
+/** Whether this Claude prints one answer and exits (`-p`, `--print`): it draws no input box. An argv that cannot be read says no. */
+export function claudePrints(argv: readonly string[] | null | undefined): boolean {
+  const args = argv ?? [];
+  for (let at = 1; at < args.length && args[at] !== "--"; at++) {
+    if (args[at] === "-p" || args[at] === "--print") return true;
+    at = optionEnd(args, at);
+  }
+  return false;
+}
+
+/**
+ * Whether this Claude is an MCP server on its stdin (`claude mcp serve`), read as claudeAttachArgs reads a subcommand.
+ * An argv that cannot be read says no.
+ */
+export function claudeServesMcp(argv: readonly string[] | null | undefined): boolean {
+  const args = (argv ?? []).slice(isNodeExecutable(argv?.[0]) ? 2 : 1);
+  const at = firstOperand(args);
+  return at !== -1 && args[at - 1] !== "--" && args[at] === "mcp" && args[at + 1] === "serve";
+}

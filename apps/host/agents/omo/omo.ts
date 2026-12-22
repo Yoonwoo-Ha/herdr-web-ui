@@ -455,10 +455,11 @@ export const processInfo = async (paneId: string, known?: PaneProcessInfo,
  * record counts only with the start that table reads for the pid (heldSessionIds), so the record of an earlier process
  * at a reused pid does not; and an agent program below the pane's shell outside that OmO's own tree (what it runs, and
  * an omo shim or the launcher herdr names that started it) may be the one reading the input, so it leaves the OmO
- * unproven. `agentProgram` names another agent's program, as the caller knows them.
+ * unproven. Elsewhere the foreground job says who may read it, and `otherReader` answers that for the OmO's PID.
+ * `agentProgram` names another agent's program, as the caller knows them.
  */
 export async function omoHoldsNow(pane: HerdrPane, sessionId: string, agentProgram: (argv: readonly string[]) => boolean,
-  home = userHome()): Promise<boolean> {
+  home = userHome(), otherReader: (holder: number, foreground: NonNullable<NonNullable<NonNullable<ProcessInfo>["process_info"]>["foreground_processes"]>) => boolean = () => false): Promise<boolean> {
   const windows = process.platform === "win32";
   const after = windowsTableWatermark();
   const table = windows ? freshWindowsProcessTableEntry(() => tryWindowsProcessTable(), after).rows.then((rows) => rows ?? []) : Promise.resolve([]);
@@ -469,7 +470,7 @@ export async function omoHoldsNow(pane: HerdrPane, sessionId: string, agentProgr
     .filter(({ identity }) => identity.held && identity.heldIds.includes(sessionId));
   // one process, holding that session alone: two held ids are ambiguous, as omoForegroundSession reads them
   if (holders.length !== 1 || new Set(holders[0]!.identity.heldIds).size !== 1) return false;
-  if (!windows) return true;
+  if (!windows) return !otherReader(holders[0]!.process.pid, info?.process_info?.foreground_processes ?? []);
   const shell = info?.process_info?.shell_pid;
   if (shell == null) return false;
   const holder = holders[0]!.process.pid;
