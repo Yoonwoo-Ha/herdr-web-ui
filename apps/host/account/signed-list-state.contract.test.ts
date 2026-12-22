@@ -47,8 +47,8 @@ test("a PC pinned to its account's list by an older Ovis fails closed: it says w
   const { devices } = again.app.context.services;
   expect(devices.failsClosed).toBe(true);
   expect(devices.accountError).toContain("signed list");
-  expect(await signInFails(again, pc.serverId, pc.member)).toBe("auth_failed");
-  expect(await signInFails(again, pc.serverId, pc.device)).toBe("auth_failed");
+  expect(await signInFails(again, pc.serverId, pc.member)).toBe("internal_error");
+  expect(await signInFails(again, pc.serverId, pc.device)).toBe("internal_error");
 });
 
 test("started with Step 2 turned off here, such a PC reads its account file all the same and fails closed", async () => {
@@ -58,7 +58,7 @@ test("started with Step 2 turned off here, such a PC reads its account file all 
   const { devices } = off.app.context.services;
   expect(devices.opensAll()).toBe(true);
   expect(devices.failsClosed).toBe(true);
-  expect(await signInFails(off, pc.serverId, pc.member)).toBe("auth_failed");
+  expect(await signInFails(off, pc.serverId, pc.member)).toBe("internal_error");
 });
 
 test("a running server whose account file an older Ovis on this PC rewrites to v 2 fails closed at the next sign-in", async () => {
@@ -67,8 +67,8 @@ test("a running server whose account file an older Ovis on this PC rewrites to v
   expect(await before.auth(pc.member)).toMatchObject({ role: "drive" });
   const path = join(pc.fixture.stateDir, ADMISSION_FILE);
   writeFileSync(path, JSON.stringify(pinned(JSON.parse(readFileSync(path, "utf8")) as PcFile)), { mode: 0o600 });
-  expect(await signInFails(pc.fixture, pc.serverId, pc.member)).toBe("auth_failed");
-  expect(await signInFails(pc.fixture, pc.serverId, pc.device)).toBe("auth_failed");
+  expect(await signInFails(pc.fixture, pc.serverId, pc.member)).toBe("internal_error");
+  expect(await signInFails(pc.fixture, pc.serverId, pc.device)).toBe("internal_error");
   const { devices } = pc.fixture.app.context.services;
   expect(devices.failsClosed).toBe(true);
   expect(devices.accountError).toContain("signed list");
@@ -82,5 +82,5 @@ test("a PC its account's list removed (no binding left, a removal kept) fails cl
   const again = relayFixture(false, { stateDir: pc.fixture.stateDir, accountOpensAll: false, accountService: { url: "https://account.test", fetch: pc.service.fetch } });
   closes.push(() => again.app.stop());
   expect(again.app.context.services.devices.failsClosed).toBe(true);
-  expect(await signInFails(again, pc.serverId, pc.member)).toBe("auth_failed");
+  expect(await signInFails(again, pc.serverId, pc.member)).toBe("internal_error");
 });

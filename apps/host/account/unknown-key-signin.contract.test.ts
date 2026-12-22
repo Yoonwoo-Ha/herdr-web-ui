@@ -186,14 +186,14 @@ test("no wait is told while no read can come: an account service turned off answ
 
 
 
-test("refused as before: a client that does not know the account codes, a PC in no account, a PC that fails closed", async () => {
+test("refused as before: a client that does not know the account codes, a PC in no account; a PC that fails closed says nothing against the key", async () => {
   const pc = await pcInAccount();
   pc.ready();
   pc.reach.down = true;
   expect(await signIn(pc, await stranger(), [])).toMatchObject(REFUSED);
   // a PC whose devices fail closed (its own record of them unreadable): an own getter over the store's, taken away after
   Object.defineProperty(pc.devices, "failsClosed", { configurable: true, get: () => true });
-  try { expect(await signIn(pc, await stranger())).toMatchObject(REFUSED); } finally { Reflect.deleteProperty(pc.devices, "failsClosed"); }
+  try { expect(await signIn(pc, await stranger())).toMatchObject({ code: "internal_error" }); } finally { Reflect.deleteProperty(pc.devices, "failsClosed"); }
   const alone = relayFixture(false, { accountOpensAll: true });
   closes.push(() => alone.close());
   expect(await signIn({ fixture: alone, serverId: "0123456789abcdef0123456789abcdef" }, await stranger())).toMatchObject(REFUSED);

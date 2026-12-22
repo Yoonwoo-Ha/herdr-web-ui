@@ -57,6 +57,6 @@ test.each(["removal", "failed deny"] as const)(
     expect(devices.sessionRow(device.id)).toBeNull();
     expect(devices.canDrive(device.id)).toBe(false);
     const retry = await relayConnection(pc, { serverId, websocket: core.socketHandlers });
-    expect(await bounded(Promise.race([retry.auth(device, [ACCOUNT_OPENS_ALL_FEATURE]), retry.serverError]))).toBe("auth_failed");
+    expect(await bounded(Promise.race([retry.auth(device, [ACCOUNT_OPENS_ALL_FEATURE]), retry.serverError]))).toBe(change === "removal" ? "auth_failed" : "internal_error");
   },
 );

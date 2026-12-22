@@ -10,6 +10,7 @@
  * (type, answer, manage) or only to watch. A durable enrollment is announced (`onPaired`) once
  * its write succeeded, so every other session can hear of a device it did not pair.
  */
+import { existsSync } from "node:fs";
 import type { RowOrigin } from "../../account/admission-order.ts";
 import type { AccountBinding, AccountClear, PcAccountState } from "../../account/pc-binding.ts";
 import { RevokeAllIntent } from "../../account/revoke-all-intent.ts";
@@ -43,6 +44,8 @@ export class DeviceStore {
     relayFailures: { code: { at: [], blockedUntil: 0 }, lan: { at: [], blockedUntil: 0 } },
     codeStarts: new Set(),
   };
+  /** devices.json itself could not be read: `error` is also set when only the other state folder's could not be merged. */
+  private readonly unread: boolean;
   /** What the groups share, and the groups (device-store-core.ts); this class is what the rest of the server may ask. */
   private readonly core: DeviceStoreCore;
 
@@ -76,6 +79,7 @@ export class DeviceStore {
       core.tombstones = pending;
     } else core.tombstones = [...tombstones, ...pending.filter((t) => !tombstones.some((own) => own.key === t.key))];
     const read = readDeviceRegistry(core.registryPath, this.opensAll());
+    this.unread = read.kind === "bad";
     if (read.kind === "ok") {
       this.state.gateClosedAt = read.gateClosedAt;
       this.state.devices = read.devices;
@@ -101,6 +105,9 @@ export class DeviceStore {
         this.state.devices = [];
         this.state.gateClosedAt ??= new Date().toISOString();
       }
+    } else if (existsSync(core.revokeAllPath)) {
+      // no start can finish it before devices.json reads again: the account rows it covers stand on disk until then
+      this.state.denyProblem = "Revoke all could not be finished while devices.json cannot be read: only this PC itself gets in until it is.";
     }
     const now = Date.now();
     // A future legacy creation time cannot make an old credential an approver or put its Revoke ahead of another.
@@ -138,6 +145,13 @@ export class DeviceStore {
   get failsClosed(): boolean {
     // one rule (S19): with the flag on, anything that makes account records refused makes only this PC get in
     return this.core.pc !== null && this.core.accountError !== null;
+  }
+
+  /** The PC cannot tell who its devices are now: a device it does not find may stand all the same, so its refusal is no word against the key. */
+  cannotTell(byAccountKey: boolean): boolean {
+    // only the other state folder could not be merged: what may be missing is a pairing made there. An account key is
+    // answered as ever, as its app then opens by the pairing saved beside it, which still gets in here
+    return this.failsClosed || (byAccountKey ? this.unread : this.error !== null);
   }
 
   /** The admission group's members (device-admission.ts). */

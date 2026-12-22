@@ -914,7 +914,7 @@ app whose `HELLO` offered `account-opens-all-1`: an older one hears `auth_failed
 | `flow_control_error` | data past a stream's window |
 | `resource_exhausted` | too many new streams or frames a second, a queue over its limit, or no place among the PC's signed-in sessions (eight on the PC, four for one device key, whose oldest gives way) |
 | `timeout` | admission or a keepalive took too long |
-| `internal_error` | something failed on the other side |
+| `internal_error` | something failed on the other side. Also a device's sign-in or session while the PC cannot tell who its devices are: `devices.json` cannot be read, or a removal could not be written. The app keeps its key and tries again. While only `devices.json` cannot be read, a device the account lists still gets in, unless it was removed on this PC. While only the install's other state folder could not be merged, a sign-in with the account's key hears `auth_failed` as ever, so the app opens by the pairing it saved |
 | `held` | the PC keeps this device waiting (older PCs); the app shows a neutral waiting line and retries |
 | `not_listed` | this device is not on the account's list this PC read (removed, or signed out) |
 | `admission` | this PC no longer admits this device |

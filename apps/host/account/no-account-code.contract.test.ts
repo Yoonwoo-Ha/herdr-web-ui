@@ -395,7 +395,9 @@ test("a removal whose device list cannot be written still takes the device that 
   const writable = deviceListUnwritable();
   expect((await remove(f, first.id)).status).toBe(500);
   writable();
-  expect(await signsIn(f, waits.id, key)).toBe("auth_failed");
+  expect(await ended(waits.session)).toBe("auth_revoked");
+  // the PC fails closed until a removal is written: its answers are no word against any key meanwhile
+  expect(await signsIn(f, waits.id, key)).toBe("internal_error");
   expect((await f.status()).blocked).toEqual([key.spki]);
 });
 

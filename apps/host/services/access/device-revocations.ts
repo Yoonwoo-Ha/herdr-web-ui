@@ -142,7 +142,11 @@ export class DeviceRevocations {
     for (const device of gone) this.core.accountRows.closeAccountSessions(device.id);
     // the registry write is these rows' own deny when they hold no key (cookie rows): one that fails keeps them out for
     // this run and the PC closed until a write lands (P8, S19); a removal is told once the write is tried (P8 step 5)
-    try { this.core.save(next, gate); } catch (error) {
+    try {
+      // only account rows went: a devices.json that cannot be read is kept for the repair, never written over
+      if (this.core.error !== null && gone.length === 0) this.core.listeners.listedChanged();
+      else this.core.save(next, gate);
+    } catch (error) {
       for (const device of gone) this.state.failedRows.add(device.id);
       this.state.denyProblem = `A removal could not be written (${error instanceof Error ? error.message : String(error)}): only this PC itself gets in until one is.`;
       throw error;

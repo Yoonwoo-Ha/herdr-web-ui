@@ -19,7 +19,9 @@ export function snapshotPorts(deps: {
       deps.pc.refresh();
       const binding = deps.pc.binding();
       const serverId = deps.serverId();
-      return !binding || binding.pending || !serverId || deps.pc.strict !== null ? null
+      // while the PC fails closed it lets in no key, so a read would empty the list: an unfinished Revoke all still
+      // takes from it the keys to keep out for good
+      return !binding || binding.pending || !serverId || deps.devices.accountError !== null ? null
         : { account: binding.account, binding: binding.bind_id, serverId, gen: deps.devices.gen() };
     },
     lastVersion: deps.lastVersion,
