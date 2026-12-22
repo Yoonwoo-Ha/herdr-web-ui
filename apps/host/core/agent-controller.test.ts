@@ -9,6 +9,7 @@ import * as launcher from "../panes/agent-launch.ts";
 import * as served from "../runtime/capabilities.ts";
 import { launchedAgents } from "../panes/launched-agents.ts";
 import { AgentController } from "./agent-controller.ts";
+import { holdingCore, PAINTS } from "./holding-core.fake.ts";
 import { SessionManager } from "./session-manager.ts";
 
 it.skipIf(process.platform !== "linux" && process.platform !== "darwin")("only sets up the host's Codex home on launches without a pane-specific home", async () => {
@@ -97,6 +98,59 @@ it("sends an interrupt in the pane lane and drops one that outlives its runtime"
     expect(keys).toHaveBeenCalledTimes(1);
   } finally {
     keys.mockRestore();
+  }
+});
+
+// hc holds a key sent by name until nobody has typed for 3 s: the turn it was to stop can be over by then
+it.each(["kitty", "kittyEvents", "legacy"] as const)("presses an interrupt at once on herdr-core, a longer list of keys by name (%s)", async (mode) => {
+  const agents = new AgentController({}, new SessionManager(() => "one"));
+  const root = mkdtempSync(join(tmpdir(), "ovis-interrupt-"));
+  try {
+    const pressed: string[] = [];
+    let turn = "the turn";
+    using _core = holdingCore(join(root, "core"), { paint: PAINTS[mode], held: () => { turn = "the next turn"; }, reached: (key) => { pressed.push(`${key} in ${turn}`); } });
+    await agents.interrupt("p", {});
+    expect(pressed).toEqual([`${JSON.stringify(mode === "legacy" ? "\u0003" : "\u001b[99;5u")} in the turn`]);
+    // written as one, Esc and the key after it could read as Alt and that key
+    await agents.send("p", { keys: ["esc", "down"] }, {});
+    expect(pressed.slice(1)).toEqual(["esc down by name in the next turn"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("interrupts unless another agent is seen in front by the time the key can go, on herdr-core", async () => {
+  const agents = new AgentController({}, new SessionManager(() => "one"));
+  const root = mkdtempSync(join(tmpdir(), "ovis-interrupt-"));
+  /** what stands in front at each look at the pane, the last of them from then on */
+  let looks: string[] = [], front = "";
+  const pane = spyOn(herdr, "paneGet").mockImplementation(async () => {
+    front = looks.length > 1 ? looks.shift()! : looks[0]!;
+    if (front === "no answer") throw new herdr.HerdrError("timeout", front);
+    return { pane_id: "p", cwd: root, agent: front === "a shell" ? null : "claude" } as Awaited<ReturnType<typeof herdr.paneGet>>;
+  });
+  const info = spyOn(herdr, "paneProcessInfo").mockImplementation(async () => ({
+    foreground_processes: [front === "its command" ? { pid: 200, argv: ["sleep", "60"], cwd: root } : { pid: front === "Claude" ? 41 : 42, argv: ["claude"], cwd: root }],
+  }) as Awaited<ReturnType<typeof herdr.paneProcessInfo>>);
+  try {
+    for (const [asked, now, stops] of [
+      ["Claude", "Claude", true], ["Claude", "another Claude", false],
+      // hc names the job in front alone: while Claude runs a command there, that one
+      ["Claude", "its command", true], ["Claude", "no answer", true], ["Claude", "a shell", true],
+      ["its command", "Claude", true], ["a shell", "Claude", true],
+    ] as const) {
+      // as it is asked, and right before the key: the lane and the attach take time
+      looks = [asked, now];
+      const steps: string[] = [];
+      using _core = holdingCore(join(root, "core"), { reached: () => { steps.push("key"); } });
+      const failed = await agents.interrupt("p", { personTyped: () => { steps.push("typed"); } }).then(() => null, (error: unknown) => error);
+      // told as typing before its bytes, and not at all where it did not go
+      expect([asked, now, steps, failed === null]).toEqual([asked, now, stops ? ["typed", "key"] : [], stops]);
+    }
+  } finally {
+    pane.mockRestore();
+    info.mockRestore();
+    rmSync(root, { recursive: true, force: true });
   }
 });
 

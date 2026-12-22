@@ -57,6 +57,17 @@ describe("KeyModeTracker", () => {
     expect(fed(paint(0), "\x1b[?1049h\x1b[>1u\x1b[?1049l")?.kittyFlags).toBe(0);
   });
 
+  it("knows that a program on the alternate screen asked for no kitty flags when hc's first paint names none there", () => {
+    const alternate = (main: string, own: string) => `\x1b[=0;1u\x1b[?1049l${main}\x1b[?1049h${own}\x1b[0m\x1b[?9001l`;
+    expect(fed(alternate("", ""))?.kittyFlags).toBe(0);
+    expect(fed(alternate("\x1b[=5;1u", ""))?.kittyFlags).toBe(0);
+    expect(fed(alternate("\x1b[=5;1u", ""), "\x1b[?1049l")?.kittyFlags).toBe(5);
+    expect(fed(alternate("\x1b[=5;1u", "\x1b[=7;1u"))?.kittyFlags).toBe(7);
+    expect(fed(alternate("", ""), "\x1b[<u")).toBeNull();
+    // a core whose paint names no screen's flags does not say there are none
+    expect(fed("\x1b[?1049l\x1b[?1049h\x1b[0m\x1b[?9001l")).toBeNull();
+  });
+
   it("knows no mode while the program reads Windows key records (win32-input-mode)", () => {
     expect(fed("\x1b[=0;1u\x1b[0m\x1b[?9001h")).toBeNull();
     expect(fed("\x1b[=0;1u\x1b[0m\x1b[?9001h", "\x1b[?9001l")?.kittyFlags).toBe(0);

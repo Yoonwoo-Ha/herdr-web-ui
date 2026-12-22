@@ -26,8 +26,9 @@ const unknownStack = (): KittyStack => ({ entries: [], unknownBelow: true });
 /**
  * The keyboard modes a program set, followed in hc's stream of its output, carried from frame to frame: the cursor
  * mode (DECCKM), kitty's keyboard flags with a stack for each screen, xterm's modifyOtherKeys and win32-input-mode.
- * hc's first paint of an attach sets each of them as the program left them (hc 0.1.23: `CSI = flags ; 1 u` per screen,
- * `CSI > 4 ; level m`, `CSI ? 1 h`, then `CSI ? 9001 h/l` last), so the modes are known once that paint has ended.
+ * hc's first paint of an attach sets each of them as the program left them (hc 0.1.23: `CSI = flags ; 1 u` per screen it
+ * shows, but nothing for an alternate one without flags, `CSI > 4 ; level m`, `CSI ? 1 h`, then `CSI ? 9001 h/l` last),
+ * so the modes are known once that paint has ended.
  */
 export class KeyModeTracker {
   private cursorKeys = false;
@@ -112,6 +113,9 @@ export class KeyModeTracker {
           if (mode === 1) this.cursorKeys = char === "h";
           if (ALTERNATE_SCREENS.has(mode)) this.alternate = char === "h";
           if (mode === WIN32_INPUT) {
+            // The first paint sets the main screen's flags always, an alternate one's only where there are any (hc 0.1.11 to
+            // 0.1.23), and all of it before this. From a core that named none at all, silence says nothing.
+            if (!this.paintEnded && this.stacks.main.entries.length > 0 && this.stack().entries.length === 0) this.stack().entries.push(0);
             this.paintEnded = true;
             this.win32Input = char === "h";
           }

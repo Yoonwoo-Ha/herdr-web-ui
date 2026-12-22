@@ -35,11 +35,10 @@ import { agySelection } from "./agy-selection.ts";
 import { selectionCurrent } from "./selection-current.ts";
 import { answerOmoPending } from "../agents/omo/omo-answer.ts";
 import { answerTime } from "./answer-time.ts";
-import { capabilities } from "../runtime/capabilities.ts";
 import { omoPaneSocket } from "./omo-pane-socket.ts";
 import { chatSent, heldCandidates, noteCommandEvidence } from "./command-sends.ts";
 import { answersUnderWay, answerTurns, type Asking, askingAnswered, askingByPublicPrompt, askingEnded, askings, contentId, defaultOpenCodeState, formAnswered, noteAsking, openCodePaneOn, promptAskingId, queueFronts, trustsAnswered } from "./prompt-askings.ts";
-import { answerKeys, beforeKey, dshAsks, DshNotAsking, InvalidAnswer, KeyRefused, logAnswer, MoveLapsed, OmpCallChanged, ompCallStillOpen, PiNotInFront, piOwnsInput, RecordChanged, singleLineInlineEditor, untilAborted } from "./prompt-answer-keys.ts";
+import { answerKeys, beforeKey, cardKey, dshAsks, DshNotAsking, InvalidAnswer, KeyRefused, logAnswer, MoveLapsed, OmpCallChanged, ompCallStillOpen, PiNotInFront, piOwnsInput, RecordChanged, singleLineInlineEditor, untilAborted } from "./prompt-answer-keys.ts";
 import { answeringListeners, type AnswerWay, approvalDialog, claudeStepStill, closeOpenQuestion, closeQueue, formMovedOn, heldOnly, heldRequestOf, openQueuedQuestion, promptChanged as refusal, queuedQuestionCurrent, type PromptRequestOptions, readFromRecord, readKnownPrompt, readPrompt, sameContent, SETTLE_MS, waitingKindOf, withPlanFile } from "./prompt-read.ts";
 
 export async function answerPrompt(request: Pick<Request, "signal">, body: PromptAnswer, options: PromptRequestOptions): Promise<Response> {
@@ -100,6 +99,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
       // "Show the question" only scrolls the waiting dialog back into view; the agent is still waiting for an answer.
       waitedOn = waitingKindOf(prompt) !== undefined && parsedPrompt?.responder !== "claude-scrolled";
 
+      const pressing = cardKey();
       const liveQuestion = agentDriver(agent).prompt?.live;
       const matchedEntry = askingByPublicPrompt.get(prompt);
       answeredAsking = waitedOn ? promptAskingId(prompt, parsedPrompt) : undefined;
@@ -173,7 +173,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
         return write(shown, screen);
       };
       const verifyThenSend = async <T>(look: AbortSignal, guardUntil: number | null, readUntil: number,
-        same: SameDialog, write: (shown: ParsedPrompt | null, confirm?: () => Promise<boolean>, screen?: string | null, again?: () => Promise<boolean>) => T,
+        same: SameDialog, write: (shown: ParsedPrompt | null, confirm?: () => Promise<boolean>, screen?: string | null) => T,
         screenOnly: ScreenCheck = false): Promise<T> => {
         const guarding = guardKey(body.pane_id, agent, look);
         guarding.catch(() => undefined);
@@ -186,9 +186,12 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
           const open = await Promise.race([checking, until(readUntil).then(() => false)]);
           if (!open || now() > readUntil) throw new KeyRefused();
         }
-        // the same look once more, for a write that takes time to reach the pane
-        const again = () => verifyDialog(now() + SETTLE_MS, same, screenOnly, () => !request.signal.aborted).catch(() => false);
-        if (!claudeTarget && !parsedPrompt?.claudeAsk) return verifyDialog(readUntil, same, screenOnly, (shown, screen) => write(shown, undefined, screen, again));
+        if (!claudeTarget && !parsedPrompt?.claudeAsk) {
+          // the same looks once more, for a write that takes time to reach the pane (cardKey)
+          const again = () => guardKey(body.pane_id, agent, guardUntil === null ? look : lapsesIn(SETTLE_MS))
+            .then(() => verifyDialog(now() + SETTLE_MS, same, screenOnly, () => !request.signal.aborted)).catch(() => false);
+          return verifyDialog(readUntil, same, screenOnly, (shown, screen) => write(shown, pressing.direct ? again : undefined, screen));
+        }
         const confirm = async () => {
           if (look.aborted || request.signal.aborted) return false;
           if (parsedPrompt?.responder === "claude-plan"
@@ -418,7 +421,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
               const { sending } = await verifyThenSend(deadline, deadlineAt, deadlineAt,
                 (shown, _screen, settled) => shown !== null && from(shown) && inTime()
                   && (!parsedPrompt?.claudeAsk || (settled !== null && from(settled))),
-                (_shown, confirm) => ({ sending: inputController.sendKeys(CARD, body.pane_id, [key], { guard: inTime, confirm, automatic: true }) })).catch((error: unknown) => {
+                (_shown, confirm) => ({ sending: inputController.sendKeys(CARD, body.pane_id, [key], { guard: inTime, confirm, automatic: true, ...pressing }) })).catch((error: unknown) => {
                 throw error instanceof KeyRefused ? new MoveLapsed() : error;
               });
               sending.catch(() => undefined);
@@ -589,7 +592,9 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
         if (opensOmo) {
           // Alt+Up opens the form even with whitespace in the composer; no draft is submitted.
           // A remapped shortcut or a different question fails closed before any answer text.
-          await inputController.sendKeys(CARD, body.pane_id, [KEY.openQueue]);
+          // Without a question waiting it would pull the person's queued messages back into OmO's composer.
+          const waits = () => verifyDialog(now() + SETTLE_MS, (shown) => shown !== null && shown.id === parsedPrompt?.id, false, asks).catch(() => false);
+          await inputController.sendKeys(CARD, body.pane_id, [KEY.openQueue], { confirm: pressing.direct ? waits : undefined, ...pressing });
           const deadline = Date.now() + SETTLE_MS;
           let opened: InteractivePrompt | null = null;
           while (Date.now() < deadline) {
@@ -755,14 +760,10 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
               return false;
           }
         };
-        // hc holds a key sent by name until nobody has typed for 3 s, and then presses it on whatever is there; the attach
-        // a `direct` one goes on takes time as well. The agent can show its next approval meanwhile, so an approval's key
-        // goes `direct`, after another look at its card once that attach is open. A generic card may be one (Copilot's are)
-        const direct = capabilities().attach === "hc" && (parsed.kind === "approval" || parsed.kind === "plan" || parsed.fallback === true);
         const sendStep = async (step: AnswerStep, move: boolean, more: boolean): Promise<void> => {
           const readUntil = now() + SETTLE_MS;
           const look = agent === "pi" ? deadline : lapsesIn(SETTLE_MS);
-          const write = async (expected?: ParsedPrompt | null, confirmDialog?: () => Promise<boolean>, verifiedScreen?: string | null, again?: () => Promise<boolean>): Promise<void> => {
+          const write = async (expected?: ParsedPrompt | null, confirmDialog?: () => Promise<boolean>, verifiedScreen?: string | null): Promise<void> => {
             const first = !move && !committed;
             if (!move) committed = true;
             // asked again right before herdr writes: a question known to have ended since the last read takes no committing
@@ -778,10 +779,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
               confirmationRefused = !asked();
               return !confirmationRefused;
             } : move && !confirmDialog && !queued && pane.agent_session?.selection === undefined && agyTarget === undefined ? undefined : asked;
-            const confirm = confirmDialog ? async () => {
-              confirmationRefused = !await confirmDialog() || !asked();
-              return !confirmationRefused;
-            } : call ? async () => {
+            const confirm = call ? async () => {
               // Connect (or a socket drain) can outlast the screen check. Resolve the pane again;
               // an identical panel and an untouched old transcript do not prove ownership.
               const signal = AbortSignal.any([look, request.signal]);
@@ -795,21 +793,22 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
               const live = await queuedQuestionCurrent(body.pane_id, queued, { menu: parsed, cursor, draft: typedEditor?.text });
               if (!live) queueOpened = false;
               return live;
-            } : agyTarget === undefined ? direct && again ? async () => {
-              confirmationRefused = !await again() || !asked();
-              return !confirmationRefused;
-            } : undefined : async () => {
+            } : agyTarget !== undefined ? async () => {
               const signal = AbortSignal.any([look, deadline]);
-              // Even within one conversation the question (or its cursor) may change while connecting.
-              confirmationRefused = !asked() || agyTarget !== await untilAborted(agySelection(body.pane_id), signal)
-                || (verifiedScreen !== undefined && (!verifiedScreen
-                  || verifiedScreen !== await untilAborted(liveScreen(body.pane_id), signal)
-                  || agyTarget !== await untilAborted(agySelection(body.pane_id), signal)));
+              const other = async () => agyTarget !== await untilAborted(agySelection(body.pane_id), signal);
+              // Even within one conversation the question (or its cursor) may change while connecting. An attach takes long
+              // enough for Antigravity's status rows to change too: there it is the card that must be the same
+              const changed = async () => confirmDialog ? !await confirmDialog()
+                : !verifiedScreen || verifiedScreen !== await untilAborted(liveScreen(body.pane_id), signal);
+              confirmationRefused = !asked() || await other() || (verifiedScreen !== undefined && (await changed() || await other()));
               return !confirmationRefused && asked();
-            };
+            } : confirmDialog && (async () => {
+              confirmationRefused = !await confirmDialog() || !asked();
+              return !confirmationRefused;
+            });
             try {
               // the card's own keys: no draft of the person's for herdr-core to hold their next chat message for (#5518)
-              if (step.keys) await inputController.sendKeys(CARD, body.pane_id, step.keys, { guard, confirm, automatic: true, direct });
+              if (step.keys) await inputController.sendKeys(CARD, body.pane_id, step.keys, { guard, confirm, automatic: true, ...pressing });
               else if (step.text !== undefined) {
                 await inputController.sendText(CARD, body.pane_id, step.text, { guard, confirm, automatic: true });
                 if (responder === "codex-async-question") answerTyped = true;
@@ -874,7 +873,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
                   return other ? other.ticked === customTyped && other.text === (ompDraft ?? "") : !customTyped;
                 }
                 return sameQuestion(shown, screen, onCursor, settled);
-              }, (shown, confirm, screen, again) => ({ written: write(shown, confirm, screen, again) }),
+              }, (shown, confirm, screen) => ({ written: write(shown, confirm, screen) }),
               ompEnter && customTyped ? "omp-form-draft" : typedEditor || editorPaste || codexNotesPaste ? "editor"
                 : interaction !== undefined || responder === "pi-question" || responder === "pi-confirm" || responder.startsWith("fallback"));
             await written;
@@ -1033,7 +1032,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
         }
       } catch (error) {
         if (error instanceof InvalidAnswer) return badRequest("invalid_answer", error.message);
-        if (error instanceof KeyRefused || (queued && error instanceof HerdrError && error.code === "cancelled")
+        if (error instanceof KeyRefused || ((queued || opensOmo) && error instanceof HerdrError && error.code === "cancelled")
           || (answerTyped && error instanceof HerdrError)) return promptChanged();
         throw error;
       } finally {

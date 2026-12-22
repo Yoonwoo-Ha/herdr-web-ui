@@ -10,9 +10,18 @@ import { OmoAskReader, ompAsksAfter } from "../agents/common/omo-ask.ts";
 import { ompOpenCall } from "../agents/omp/omp-ask.ts";
 import { piAskActivity } from "../agents/pi/pi-ask-bridge.ts";
 import { type AnswerStep, KEY, type ParsedPrompt, keySteps, navigationKeys, parsedByPublicPrompt } from "../dialogs/shared.ts";
+import { capabilities } from "../runtime/capabilities.ts";
 import type { RecordOutcome } from "./record-cards.ts";
 
 export class InvalidAnswer extends Error {}
+
+/**
+ * How a card's own key goes. hc holds one sent by name until nobody has typed for 3 s, and then presses it on whatever is
+ * there: the agent can show its next card meanwhile. So there it goes `direct`, right after the look its sender takes at
+ * the card once the attach is open, and as `automatic` input: it is no draft of the person's for hc to hold their next
+ * chat message for (#5518). Herdr presses a key at once and is asked for nothing more.
+ */
+export const cardKey = (): { automatic?: true; direct?: true } => capabilities().attach === "hc" ? { automatic: true, direct: true } : {};
 
 export const singleLineInlineEditor = (responder: ParsedPrompt["responder"]): boolean =>
   responder === "pi-ask-question" || responder === "pi-questionnaire-question";

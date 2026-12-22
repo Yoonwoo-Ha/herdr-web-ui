@@ -15,10 +15,10 @@ export const PAINTS = {
  * until nobody has typed for 3 s, our paste included, and presses it on whatever the box holds by then: here another
  * client has added a letter meanwhile. `input`: what reached the program, and on which box. `painted`: hc has painted the
  * attach a key goes on, and the key has not gone yet. `held`: hc holds a key sent by name. `reached`: the program got a
- * key. `herdr`: the socket of a stand-in for Herdr that answers every other call, for a pane without our paste.
+ * key, `typed`: as input hc counts as the person's typing. `herdr`: the socket of a stand-in for Herdr that answers every other call, for a pane without our paste.
  */
-export function holdingCore(path: string, { paint = PAINTS.kitty, pasted, painted, held, reached, herdr }: {
-  paint?: string; pasted?: () => void; painted?: () => void; held?: () => void; reached?: (input: string) => void; herdr?: string;
+export function holdingCore(path: string, { paint = PAINTS.kitty, pasted, painted, held, reached, typed, herdr }: {
+  paint?: string; pasted?: () => void; painted?: () => void; held?: () => void; reached?: (input: string) => void; typed?: () => void; herdr?: string;
 } = {}) {
   // a harness replaces the client's two writes with a list of its own: here they go to the pane
   for (const write of [paneSendText, paneSendKeys]) (write as { mockRestore?: () => void }).mockRestore?.();
@@ -48,7 +48,7 @@ export function holdingCore(path: string, { paint = PAINTS.kitty, pasted, painte
         close: async () => {},
         write(bytes: string) {
           if (bytes.startsWith("\u001b[200~")) { box = "the paste"; pasted?.(); }
-          else got(JSON.stringify(bytes));
+          else { typed?.(); got(JSON.stringify(bytes)); }
           return true;
         },
         // a card's own keys, typed as hc's automatic input

@@ -80,6 +80,12 @@ export class FirstMessageInterrupted extends HerdrError {
 }
 
 /** Resolve the occupant for each operation. Native writes go through the ledger's InputController. */
+/** The process of the pane's agent; null for a pane without one, or one that cannot be read. */
+async function agentInFront(paneId: string): Promise<number | null> {
+  const { agent } = await paneContext(paneId).catch(() => ({ agent: null }));
+  return agent === null ? null : (await paneProcessRoots(paneId, agent)).pid;
+}
+
 export class AgentController {
   constructor(private readonly stores: AgentStores & Composer["options"] & Pending["options"], readonly sessions: SessionManager, private readonly shellAgents?: ShellAgentLocator,
     private readonly savedModes: () => SavedLaunchModes = () => ({})) {}
@@ -239,13 +245,26 @@ export class AgentController {
     };
   }
 
-  /** The SDK's interrupt is the same Ctrl+C a person sends through the terminal key lane. */
+  /**
+   * The SDK's interrupt is the same Ctrl+C a person sends through the terminal key lane. herdr-core holds a key sent by
+   * name until nobody has typed for 3 s, and this one would then stop a later turn or clear a draft: there it goes at
+   * once, unless another agent is seen in front by then. None seen is no other: a command the agent runs can be in front.
+   */
   interrupt(paneId: string, input: PaneInput) {
-    return this.send(paneId, { keys: ["ctrl+c"] }, input);
+    if (capabilities().attach !== "hc") return this.send(paneId, { keys: ["ctrl+c"] }, input);
+    const asked = agentInFront(paneId);
+    let told = false;
+    return this.send(paneId, { keys: ["ctrl+c"] }, input, { direct: true, confirm: async () => {
+      const before = await asked, now = before === null ? null : await agentInFront(paneId);
+      if (now !== null && now !== before) return false;
+      if (!told) input.personTyped?.(paneId); // only now: an interrupt that is refused is no typing, and one that goes is told before its bytes
+      told = true;
+      return true;
+    } });
   }
 
   /** Raw terminal input from the HTTP API. Composer sends use delivery() with their own lease and receipts. */
-  send(paneId: string, action: { text: string } | { keys: string[] }, input: PaneInput): Promise<void | "rewind_dialog_open"> {
+  send(paneId: string, action: { text: string } | { keys: string[] }, input: PaneInput, press: { direct?: true; confirm?: () => Promise<boolean> } = {}): Promise<void | "rewind_dialog_open"> {
     const serialize = input.serialize ?? (<T>(_pane: string, task: () => Promise<T>) => task());
     const current = this.sessions.captureLifetime();
     const writer = ovisWriter("http");
@@ -269,8 +288,8 @@ export class AgentController {
       }, async () => {
         if (!current()) throw new HerdrError("connect_failed", "herdr changed before the input was sent");
         if ("keys" in action) {
-          if (action.keys.length) input.personTyped?.(paneId);
-          await inputController.sendKeys(writer, paneId, action.keys, { guard: current });
+          if (action.keys.length && !press.confirm) input.personTyped?.(paneId);
+          await inputController.sendKeys(writer, paneId, action.keys, { guard: current, ...press });
         } else {
           if (text) input.personTyped?.(paneId);
           await inputController.sendText(writer, paneId, text, { guard: current });

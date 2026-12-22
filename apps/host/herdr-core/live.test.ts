@@ -384,9 +384,9 @@ describe.skipIf(!bin)("hc client against a real hc", () => {
     const socket = join(dir, "herdr-chord.sock");
     const adapter = startCoreWire(hc, socket);
     const program = "process.stdin.setRawMode(true); process.stdin.on('data', (b) => process.stdout.write(`<${b.toString('hex')}>`)); process.stdout.write(process.argv.at(-1) + 'ready')";
-    const keys = ["alt+enter", "ctrl+q", "ctrl+x", "ctrl+enter", "shift+enter", "alt+q", "alt+up", "alt+m", "esc", "space", "up", "down", "left", "right"];
+    const keys = ["alt+enter", "ctrl+q", "ctrl+x", "ctrl+enter", "shift+enter", "alt+q", "alt+up", "alt+down", "ctrl+alt+up", "alt+m", "esc", "space", "up", "down", "left", "right", "shift+tab", "ctrl+c", "ctrl+d", "ctrl+k", "ctrl+u"];
     try {
-      await Promise.all(["", "\u001b[>1u", "\u001b[>5u", "\u001b[>7u", "\u001b[>1u\u001b[>4;2m", "\u001b[?1h", "\u001b[>1u\u001b[?1h"].map(async (mode) => {
+      await Promise.all(["", "\u001b[>1u", "\u001b[>5u", "\u001b[>7u", "\u001b[>1u\u001b[>4;2m", "\u001b[?1h", "\u001b[>1u\u001b[?1h", "\u001b[>3u", "\u001b[>7u\u001b[?1h"].map(async (mode) => {
         const { address } = await hc.call("terminal.run", { argv: [process.execPath, "-e", program, mode] });
         const tracker = new KeyModeTracker();
         let screen = "";
@@ -411,6 +411,45 @@ describe.skipIf(!bin)("hc client against a real hc", () => {
         const pressed = Date.now();
         expect(await next(() => paneSendKeys(address, ["alt+enter"], socket, undefined, undefined, undefined, undefined, true))).toBe(direct);
         // by name hc would hold it for 3 s
+        expect(Date.now() - pressed).toBeLessThan(2_000);
+        await watch.channel.close();
+        await hc.call("terminal.kill", { terminal: address });
+      }));
+    } finally {
+      await adapter.stop();
+    }
+  }, TEST_MS);
+
+  it("names a program's kitty flags on the screen it is on in the first paint of an attach, and types its keys at once", async () => {
+    const socket = join(dir, "herdr-screens.sock");
+    const adapter = startCoreWire(hc, socket);
+    const program = "process.stdin.setRawMode(true); process.stdin.on('data', (b) => process.stdout.write(`<${b.toString('hex')}>`)); process.stdout.write(process.argv.at(-1) + 'ready')";
+    const alternate = "\u001b[?1049h", main = "\u001b[?1049l";
+    try {
+      await Promise.all(([
+        [alternate, 0], [`\u001b[>5u${alternate}`, 0], [`${alternate}\u001b[>7u`, 7], [`\u001b[>5u${alternate}\u001b[>7u`, 7],
+        [`${alternate}\u001b[>5u\u001b[<u`, 0], [`${alternate}\u001b[>5u${main}`, 0], [`\u001b[>5u${alternate}${main}`, 5],
+      ] as const).map(async ([mode, flags]) => {
+        const { address } = await hc.call("terminal.run", { argv: [process.execPath, "-e", program, mode] });
+        let screen = "";
+        const watch = await hc.open("terminal.attach", { terminal: address, cols: 80, rows: 24, observe: true }, {
+          onData: (payload) => { screen += new TextDecoder("latin1").decode(payload); wake(); }, onClose: () => {},
+        });
+        await until("the program", () => screen.includes("ready"));
+        const tracker = new KeyModeTracker();
+        const fresh = await hc.open("terminal.attach", { terminal: address, cols: 80, rows: 24, observe: true }, {
+          onData: (payload) => { tracker.feed(new TextDecoder("latin1").decode(payload)); wake(); }, onClose: () => {},
+        });
+        await until("the first paint", () => tracker.painted);
+        expect({ mode, flags: tracker.asked?.kittyFlags }).toEqual({ mode, flags });
+        await fresh.channel.close();
+        // the person's typing, after which hc would hold a key sent by name for 3 s. The key goes so soon after it that
+        // a program that had not read it yet would get both in one read
+        await paneSendText(address, "x", socket);
+        await until("the typed letter", () => screen.includes("<78>"));
+        const pressed = Date.now();
+        await paneSendKeys(address, ["alt+up"], socket, undefined, undefined, true, undefined, true);
+        await until("the program's bytes", () => screen.includes(`<${Buffer.from(encodeChord("alt+up", tracker.asked!)!).toString("hex")}>`));
         expect(Date.now() - pressed).toBeLessThan(2_000);
         await watch.channel.close();
         await hc.call("terminal.kill", { terminal: address });

@@ -60,24 +60,26 @@ describe("encodeChord", () => {
       expect(Object.fromEntries(Object.keys(cases).map((name) => [name, encodeChord(name, modes)]))).toEqual(cases);
     };
     const kitty = { "alt+enter": "\x1b[13;3u", "ctrl+enter": "\x1b[13;5u", "shift+enter": "\x1b[13;2u", "ctrl+q": "\x1b[113;5u", "ctrl+x": "\x1b[120;5u", "ctrl+alt+m": "\x1b[109;7u",
-      // hc writes these three otherwise: `CSI 113;2u`, `CSI 113;6u`, and an event type on a cursor key
-      "shift+q": null, "ctrl+alt+up": null };
+      // hc writes these two otherwise: `CSI 113;2u` and `CSI 113;6u`
+      "shift+q": null, "shift+tab": "\x1b[9;2u" };
     chords(KITTY, { ...kitty, "ctrl+shift+q": "\x1b[113;6u" });
     chords(CODEX, { ...kitty, "ctrl+shift+q": null });
     chords(LEGACY, { "alt+enter": "\x1b\r", "alt+q": "\x1bq", "ctrl+q": "\x11", "ctrl+x": "\x18",
       // `CSI 27;5;13~` and the like at hc: as legacy codes they are Enter, Tab and Esc alone, or another chord
-      "ctrl+enter": null, "shift+enter": null, "ctrl+alt+enter": null, "ctrl+tab": null, "ctrl+alt+m": null, "alt+shift+q": null, "alt+f3": null });
-    chords(OTHER_KEYS, { "alt+enter": null, "ctrl+q": null, "ctrl+enter": null });
-    // a card's keys; an arrow's event type and its form with both modes on are hc's to write
-    const arrows = { up: "\x1b[A", down: "\x1b[B", right: "\x1b[C", left: "\x1b[D" }, unsure = { up: null, down: null, right: null, left: null };
+      "ctrl+enter": null, "shift+enter": null, "ctrl+alt+enter": null, "ctrl+tab": null, "ctrl+alt+m": null, "alt+shift+q": null, "alt+f3": null, "shift+tab": "\x1b[Z" });
+    chords(OTHER_KEYS, { "alt+enter": null, "ctrl+q": null, "ctrl+enter": null, "shift+tab": null });
+    // a card's keys, and those of Codex's queue
+    const chorded = { "alt+up": "\x1b[1;3A", "alt+down": "\x1b[1;3B", "ctrl+alt+up": "\x1b[1;7A" };
+    const arrows = { up: "\x1b[A", down: "\x1b[B", right: "\x1b[C", left: "\x1b[D", ...chorded };
+    const pressed = { up: "\x1b[1;1:1A", down: "\x1b[1;1:1B", right: "\x1b[1;1:1C", left: "\x1b[1;1:1D", "alt+up": "\x1b[1;3:1A", "alt+down": "\x1b[1;3:1B", "ctrl+alt+up": "\x1b[1;7:1A" };
     chords(LEGACY, { ...arrows, esc: "\x1b", Escape: "\x1b", home: null, f5: null, "ctrl+[": null });
     chords(OTHER_KEYS, { ...arrows, esc: "\x1b" });
-    chords(CURSOR, { up: "\x1bOA", down: "\x1bOB", right: "\x1bOC", left: "\x1bOD", esc: "\x1b" });
+    chords(CURSOR, { up: "\x1bOA", down: "\x1bOB", right: "\x1bOC", left: "\x1bOD", ...chorded, esc: "\x1b" });
     chords(KITTY, { ...arrows, esc: "\x1b[27u", "alt+esc": "\x1b[27;3u" });
-    chords({ ...KITTY, applicationCursor: true }, { ...unsure, esc: "\x1b[27u" });
-    chords(CODEX, { ...unsure, esc: "\x1b[27u" });
+    chords({ ...KITTY, applicationCursor: true }, { ...arrows, esc: "\x1b[27u" });
+    for (const applicationCursor of [false, true]) chords({ ...CODEX, applicationCursor }, { ...pressed, esc: "\x1b[27u" });
     for (const modes of [LEGACY, OTHER_KEYS, CURSOR, KITTY, CODEX]) chords(modes, { space: " " });
     // kitty's flags without its first one: hc writes kitty's codes there, encodeKey the old ones
-    for (const kittyFlags of [2, 4, 6]) chords({ ...LEGACY, kittyFlags }, { ...unsure, esc: null, "alt+m": null, "ctrl+q": null });
+    for (const kittyFlags of [2, 4, 6]) chords({ ...LEGACY, kittyFlags }, { up: null, "alt+up": null, esc: null, "shift+tab": null, "alt+m": null, "ctrl+q": null });
   });
 });

@@ -8,6 +8,7 @@ import type { OmpLookups } from "./prompt-askings.ts";
 import { KeyRefused } from "./prompt-answer-keys.ts";
 import { parseInteractivePrompt, type PromptRequestOptions, shownPromptText } from "./prompt-read.ts";
 import { listenAsHerdr } from "./prompt-socket.fixture.ts";
+import { holdingCore, PAINTS } from "../core/holding-core.fake.ts";
 import { handlePromptRequest } from "./prompt.ts";
 import { sessionSnapshot } from "../herdr/client.ts";
 import { TestClock } from "../../../packages/protocol/time.test-helpers.ts";
@@ -543,6 +544,37 @@ describe("the answer route moves between questions, one key at a time, each seen
       expect(await move(prompt.id, { custom_text: "Teal" })).toEqual({ status: 409, code: "prompt_changed" });
       expect(pane.sent).toEqual(["down", "down", "enter"]);
     });
+  });
+
+  test.each([false, true])("omp: the Enter behind a typed answer goes at once on herdr-core, and not once the same question is asked again while its attach opens (asked again: %s)", async (again) => {
+    const rows = ["Red", "Blue", "Other (type your own)"];
+    const at = (cursor: number) => omp(0).replace(/│ [❯ ] ○ (Red|Blue|Other \(type your own\)) │/gu, (_, label: string) => `│ ${rows.indexOf(label) === cursor ? "❯" : " "} ○ ${label} │`);
+    const editor = (text: string) => `╭─ Custom answer: Which color? ──────╮\n│ > ${text}▏ │\n│  │\n│ ⏎ submit  ⎋ cancel  ctrl+g external editor │\n╰────────────────────────────────────╯`;
+    const root = mkdtempSync(join(tmpdir(), "question-steps-core-"));
+    try {
+      await withPane("omp", at(0), async pane => {
+        let cursor = 0, attaches = 0;
+        const reached: string[] = [];
+        const prompt = await card();
+        using _core = holdingCore(join(root, "core"), {
+          herdr: process.env["HERDR_SOCKET"]!, paint: PAINTS.legacy,
+          // down, down, enter, the text, and the Enter that sends it
+          painted: () => { if (attaches++ === 4 && again) pane.ompCall?.("asked-again"); },
+          reached: (key) => {
+            reached.push(JSON.parse(key));
+            if (key === JSON.stringify("\u001b[B")) pane.screen = at(++cursor);
+            else if (key === JSON.stringify("\r")) pane.screen = attaches === 3 ? editor("") : "Working…";
+            else pane.screen = editor("Teal");
+          },
+        });
+        const down = "\u001b[B";
+        expect({ ...await move(prompt.id, { custom_text: "Teal" }), reached }).toEqual(again
+          ? { status: 409, code: "prompt_changed", reached: [down, down, "\r", "Teal"] }
+          : { status: 200, code: undefined, reached: [down, down, "\r", "Teal", "\r"] });
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test("omp: a call the screen does not draw neither binds the card nor changes its id", async () => {
