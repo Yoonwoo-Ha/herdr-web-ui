@@ -108,6 +108,9 @@ export function planForPane(agent: string | null | undefined, provider: string |
   return providerForAgent(agent) ?? (provider && Object.hasOwn(PLAN_PROVIDER, provider) ? PLAN_PROVIDER[provider]! : null);
 }
 
+/** The plans whose panes the server names the account of (ConversationMetadata.usage_key). */
+const PANE_NAMES_ACCOUNT: Readonly<Partial<Record<UsageProviderId, true>>> = { claude: true };
+
 export function composerUsage(
   providers: readonly ProviderUsage[],
   agent: string | null,
@@ -117,10 +120,19 @@ export function composerUsage(
   sort: UsageSort = "manual",
   glance: UsageGlance = "session",
   now: number = Date.now(),
+  usageKey?: string | null,
 ): ShownUsage | undefined {
   const providerId = planForPane(agent, provider);
   if (providerId === null) return undefined;
-  return visibleUsageAccounts(providers, order, hidden, sort, glance, now).accounts.find((usage) => usage.id === providerId);
+  const accounts = visibleUsageAccounts(providers, order, hidden, sort, glance, now).accounts.filter((usage) => usage.id === providerId);
+  if (usageKey) {
+    // the account the pane signs in as, also as a merged entry that took another source's key
+    const own = providers.find((usage) => usage.key === usageKey);
+    const named = accounts.find((usage) => usage.key === usageKey || usage.sourceKeys?.includes(usageKey) || (own?.same_account !== undefined && usage.same_account === own.same_account));
+    if (named !== undefined) return named;
+  }
+  // with several signed in (a hidden one too) and none of them named, none is guessed
+  return PANE_NAMES_ACCOUNT[providerId] && mergeDuplicateUsage(providers).filter((usage) => usage.id === providerId).length > 1 ? undefined : accounts[0];
 }
 
 export function statusWindows(usage: ProviderUsage): UsageWindow[] {

@@ -238,12 +238,18 @@ export async function processRead(pid: number, argv: readonly string[], home: st
   return read;
 }
 
+/**
+ * The config dir a Claude process's transcripts are looked for in, null for the default one. `onProven`: the one its
+ * environment or PID record proves, which names its account. The two can differ on macOS, where the lookup reads the
+ * flattened `ps` line (configDirInPsLine). Not called where the server's own dir stands in, nor where two are exported.
+ */
 export async function processClaudeConfigDir(
   pid: number,
   argv: readonly string[] = [],
   home = userHome(),
   platform: string = process.platform,
   table: () => Promise<ProcessRow[]> = recentProcessTable,
+  onProven?: (dir: string) => void,
 ): Promise<string | null> {
   const read = await processRead(pid, argv, home, platform, table);
   if (read.source.state === "ambiguous") throw new AmbiguousClaudeStore(pid);
@@ -252,10 +258,14 @@ export async function processClaudeConfigDir(
     const paneHome = normalize(read.home ?? home);
     const store = join(paneHome, ".claude");
     try {
-      if (await trustedClaudeHomeAncestors(paneHome) && await ownedClaudeDirectory(paneHome) && await ownedClaudeStore(store)) return store;
+      if (await trustedClaudeHomeAncestors(paneHome) && await ownedClaudeDirectory(paneHome) && await ownedClaudeStore(store)) {
+        onProven?.(store);
+        return store;
+      }
     } catch { /* an unverified pane store falls back to the server's configured store */ }
     return defaultClaudeConfigDir(home);
   }
+  if ((read.source.state === "override" || read.source.state === "store") && read.source.dir !== "") onProven?.(read.source.dir);
   return read.legacy;
 }
 

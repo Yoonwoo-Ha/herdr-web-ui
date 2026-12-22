@@ -25,24 +25,25 @@ import type { usePaneModel } from "../lib/usePaneModel.ts";
 import { cn } from "./ui/cn.ts";
 
 /** The plan meter of the pane's agent, read again when a window it shows resets. */
-export function useComposerUsage(usageEnabled: boolean, kind: string | null, provider: string | undefined, settings: Settings, resolvedLanguage: string, remotePane = false) {
+export function useComposerUsage(usageEnabled: boolean, kind: string | null, provider: string | undefined, settings: Settings, resolvedLanguage: string, remotePane = false, usageKey?: string) {
   const t = useT();
   const { report: usageReport, sourceStatus } = useUsage(usageEnabled, settings.usageSource);
   const remoteSource = sourceStatus?.kind === "remote";
   const suppressedLocalFallback = remotePane && (sourceStatus.kind === "fallback" || sourceStatus.kind === "local");
   const [usageNow, setUsageNow] = useState(() => Date.now());
   const usage = useMemo(
-    () => usageEnabled && !suppressedLocalFallback && usageReport !== null ? composerUsage(usageReport.providers, kind, remoteSource ? [] : settings.usageOrder, remoteSource ? [] : settings.usageHidden, provider, settings.usageSort, settings.usageGlance, usageNow) : undefined,
-    [usageEnabled, suppressedLocalFallback, usageReport, kind, remoteSource, settings.usageOrder, settings.usageHidden, provider, settings.usageSort, settings.usageGlance, usageNow],
+    () => usageEnabled && !suppressedLocalFallback && usageReport !== null ? composerUsage(usageReport.providers, kind, remoteSource ? [] : settings.usageOrder, remoteSource ? [] : settings.usageHidden, provider, settings.usageSort, settings.usageGlance, usageNow, usageKey) : undefined,
+    [usageEnabled, suppressedLocalFallback, usageReport, kind, remoteSource, settings.usageOrder, settings.usageHidden, provider, settings.usageSort, settings.usageGlance, usageNow, usageKey],
   );
   const usageWindows = useMemo(() => (usage === undefined ? [] : statusWindows(usage)), [usage]);
   const resetSourceWindows = useMemo(() => {
     if (!usageEnabled || usageReport === null) return [];
-    if (settings.usageSort === "manual") return usageWindows;
+    // a pane that knows its account meters that one alone, so the order of the others moves nothing
+    if (settings.usageSort === "manual" || usageKey) return usageWindows;
     const providerId = planForPane(kind, provider);
     if (providerId === null) return usageWindows;
     return usageReport.providers.filter((entry) => entry.id === providerId).flatMap((entry) => entry.windows);
-  }, [usageEnabled, usageReport, settings.usageSort, usageWindows, kind, provider]);
+  }, [usageEnabled, usageReport, settings.usageSort, usageWindows, kind, provider, usageKey]);
   useEffect(() => {
     if (!usageEnabled || resetSourceWindows.length === 0) return;
     const now = Date.now();

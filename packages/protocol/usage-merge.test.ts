@@ -7,6 +7,17 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
 describe("mergeUsageReports", () => {
+  it("keeps the keys of the rows it merged under one", () => {
+    const row = (key: string): ProviderUsage => ({ id: "claude", key, account: "a@x", plan: null, problem: null, checked_at: null, windows: [] });
+    const report = (key: string) => ({ server_time: new Date(NOW).toISOString(), providers: [row(key)] });
+    const merged = mergeUsageReports([
+      { machineId: "", machineName: "here", isLocal: true, report: report("claude:local"), serverTime: NOW, heardAtMs: NOW },
+      { machineId: "m1", machineName: "there", isLocal: false, report: report("claude:uuid-remote"), serverTime: NOW, heardAtMs: NOW },
+    ] as unknown as Parameters<typeof mergeUsageReports>[0], NOW);
+    expect(merged.providers).toHaveLength(1);
+    expect((merged.providers[0] as MergedUsage).sourceKeys).toEqual(["claude:local", "claude:uuid-remote"]);
+  });
+
   it("unions distinct accounts across PCs and deduplicates shared keys, non-Codex emails, and same_account tags while keeping Codex workspaces separate", () => {
     const localProviders: ProviderUsage[] = [
       {

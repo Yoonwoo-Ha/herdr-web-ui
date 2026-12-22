@@ -78,7 +78,10 @@ export async function askedRoutes(route: RouteRequest): Promise<RouteAnswer> {
   const pluginResponse = await handlePluginRequest(request, url, pathname, options);
   if (pluginResponse) return pluginResponse;
 
-  const paneResponse = await handlePaneRequest(request, url, pathname, { ...options, approvals, serialize, settleAfterTyping, personTyped }, agents);
+  const paneResponse = await handlePaneRequest(request, url, pathname, {
+    ...options, approvals, serialize, settleAfterTyping, personTyped,
+    tellsAccount: (key) => ctx.services.usageAccounts.tells(key, ctx.services.preferences.get().settings),
+  }, agents);
   if (paneResponse) return paneResponse;
 
   const { omo, gjc, claudeAgents, opencodeAgents, taskAgents, plans } = ctx.services.core.readPaneServices();

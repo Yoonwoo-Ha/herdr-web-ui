@@ -88,7 +88,7 @@ async function paneReason(paneId: string, reason: ReturnType<typeof unavailableR
   }
 }
 
-export type PaneStores = AgentStores & PaneInput & { approvals?: Pick<ApprovalHub, "contextOf">; broadcastAll?: (message: ServerMessage) => void };
+export type PaneStores = AgentStores & PaneInput & { approvals?: Pick<ApprovalHub, "contextOf">; tellsAccount?: (usageKey: string) => boolean; broadcastAll?: (message: ServerMessage) => void };
 
 /** the sides herdr's pane.swap and pane.resize take, and a move's side of its target; anything else is refused before the RPC, which would answer invalid_request */
 const isPaneDirection = (value: unknown): value is PaneDirection => value === "left" || value === "right" || value === "up" || value === "down";
@@ -431,7 +431,7 @@ export async function handlePaneRequest(request: Request, url: URL, pathname: st
       prompts: pagePromptsOf(url.searchParams.get("prompts")),
     };
     try {
-      const { version, ...conversation } = await agents.conversation(paneId, page, request.signal);
+      const { version, usage_key: account, ...conversation } = await agents.conversation(paneId, page, request.signal);
       conversationDiagnostics.recovered(paneId, requestIdContext.getStore()?.id);
       // The live extension knows the current window and fill, which the session file does not record together.
       // Only read omp's status bar if its extension has never reported. An unknown sample leaves the file as-is.
@@ -445,10 +445,11 @@ export async function handlePaneRequest(request: Request, url: URL, pathname: st
         context = reported === undefined ? screen : reported;
       }
       context ??= null;
-      const answer = context === null ? conversation
-        : { ...conversation, metadata: { ...(conversation.metadata ?? { model: null, reasoning_effort: null }), context } };
+      const usage_key = account !== undefined && options.tellsAccount?.(account) === true ? account : undefined;
+      const answer = context === null && usage_key === undefined ? conversation
+        : { ...conversation, metadata: { ...(conversation.metadata ?? { model: null, reasoning_effort: null }), ...(context === null ? {} : { context }), ...(usage_key === undefined ? {} : { usage_key }) } };
       // no-store keeps the browser's own cache out of it, so the chat sees the 304.
-      const etag = `W/"${version}${context === null ? "" : `-ctx${context.used}:${context.window}`}"`;
+      const etag = `W/"${version}${context === null ? "" : `-ctx${context.used}:${context.window}`}${usage_key === undefined ? "" : `-${usage_key}`}"`;
       const serverTime = new Date().toISOString();
       const headers = { etag, "cache-control": "no-store", "x-server-time": serverTime };
       if (request.headers.get("if-none-match")?.replace(/^W\//, "") === etag.slice(2)) return new Response(null, { status: 304, headers });

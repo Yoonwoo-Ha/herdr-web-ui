@@ -71,6 +71,7 @@ import { POLL_TOOL, REPL_TOOL, replDeliveries, replDispatched, replOutput, virtu
 import { launchedAgents } from "./launched-agents.ts";
 import { agyInterruptedAtRest, readsStartScreen, startScreenMetadata } from "../agents/common/start-screen.ts";
 import { isCustomAgyStatusRow } from "../dialogs/agy.ts";
+import { claudeUsageKey } from "../agents/claude/claude-usage-key.ts";
 import { userHome } from "../../../packages/protocol/user-home.ts";
 import { codexOutputText } from "../agents/codex/codex-transcript-parser.ts";
 import { writtenSessions, copilotBindings, PANE_READS_MAX, rememberPaneRead, rememberPaneSession, rememberClaudePreviewTarget, rememberCodexPreviewTarget, rememberPaneDevin, noteBinding, rebound, forgets, forgottenSince } from "./transcript-state.ts";
@@ -89,6 +90,11 @@ export { TRANSCRIPT_WINDOW_BYTES, ConversationReadPending, ConversationUnavailab
 let toldMode: (paneId: string) => ToldMode | null = () => null;
 export function readToldModes(read: ((paneId: string) => ToldMode | null) | null): void {
   toldMode = read ?? (() => null);
+}
+
+function withClaudeAccount(answer: RecognizedConversation, configDir: string | undefined): RecognizedConversation {
+  const key = configDir === undefined ? null : claudeUsageKey(configDir);
+  return key === null ? answer : { ...answer, usage_key: key };
 }
 
 /**
@@ -264,7 +270,9 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
     // /clear reports working for a moment (#2550)
     const status = snapshot.panes.find((pane) => pane.pane_id === paneId)?.agent_status;
     if ((status === "working" && error.source !== "claude-transcript" && error.source !== "agy-transcript") || status === "blocked") throw error;
-    return notBegun(error.source, `unwritten:${error.sessionId}`);
+    const answer = await notBegun(error.source, `unwritten:${error.sessionId}`);
+    // a Claude that has written nothing yet still runs as the account of its config dir
+    return withClaudeAccount(answer, error.source === "claude-transcript" ? error.configDir : undefined);
   };
 
   const pane = snapshot.panes.find((candidate) => candidate.pane_id === paneId);
@@ -550,6 +558,7 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
   if (resolved.source === "claude-transcript" && identity !== null) {
     rememberClaudePreviewTarget(paneId, identity, resolved.path, answer);
     answer = withToldMode(answer, toldMode(paneId), identity);
+    answer = withClaudeAccount(answer, resolved.claudeStore);
   }
   if (resolved.source === "claude-transcript" && identity !== null && answer.metadata.context) {
     const window = readStatuslineContext(userHome(), identity, answer.metadata.model, resolved.path);

@@ -132,7 +132,8 @@ export function openBound(path: string, flags: number | string = constants.O_RDO
 }
 
 export class ConversationNotStarted extends ConversationUnavailable {
-  constructor(readonly sessionId: string, readonly source: RecognizedConversation["source"] = "omo-transcript", readonly identity: string = sessionId) {
+  // configDir: a Claude's config dir, when its own process proved it
+  constructor(readonly sessionId: string, readonly source: RecognizedConversation["source"] = "omo-transcript", readonly identity: string = sessionId, readonly configDir?: string) {
     super("session_not_written");
     this.name = "ConversationNotStarted";
   }
@@ -161,6 +162,8 @@ export type RecognizedConversation = {
   transcript_bytes?: number;
   history_id: string;
   version: string;
+  /** The account the pane's agent runs as. For the route alone, which tells it only to a caller the usage list tells it (pane-routes.ts) */
+  usage_key?: string;
 };
 
 export type StreamSource = Exclude<RecognizedConversation["source"], "opencode-transcript" | "devin-transcript" | "hermes-transcript" | "dsh-transcript" | "kiro-transcript">;

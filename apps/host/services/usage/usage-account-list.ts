@@ -6,6 +6,8 @@ import { OwnerGuardReleaseFailed, withOwnerGuard } from "../../platform/owner-gu
 import { readStateDocument, setAsideDamaged, writeStateDocument } from "../../platform/state-document.ts";
 import { legacyGrokPlaceKey, type UsageService } from "./usage.ts";
 
+const EXCLUDED_MS = 1000;
+
 export interface PartitionedUsageReport {
   readonly report: UsageReport;
   /** False when `usage-removed.json` could not be read, so removed accounts could not be filtered out. */
@@ -21,6 +23,7 @@ export class UsageAccountList {
   private readonly dir: string;
   private readonly path: string;
   private readonly shownPath: string;
+  private excludedLately: { readonly at: number; readonly hidden: string; readonly keys: ReadonlySet<string> | null } | null = null;
 
   constructor(stateDir: string, private readonly usage: Pick<UsageService, "report"> & Partial<Pick<UsageService, "cachedReport" | "legacyAliases">>, private readonly changed: () => void = () => {}) {
     this.dir = stateDir;
@@ -66,6 +69,22 @@ export class UsageAccountList {
     return { keys, restored };
   }
 
+  /**
+   * Whether an answer other than the usage list may name this account: only where GET /api/usage/shared would list it now,
+   * so not with Plan limits off, nor one hidden, removed or not read yet. Every caller is held to that rule, this PC's own
+   * browsers too. It reads no credential and asks no provider. The lists behind it are locked files and a chat asks often,
+   * so they are read at most once a second; a change made here counts at once.
+   */
+  tells(key: string, settings: { readonly showUsage?: unknown; readonly usageHidden?: unknown }): boolean {
+    if (settings.showUsage !== true || !this.usage.cachedReport?.().providers.some((account) => account.key === key)) return false;
+    const hidden = JSON.stringify(settings.usageHidden ?? []);
+    const now = performance.now();
+    if (this.excludedLately === null || this.excludedLately.hidden !== hidden || now - this.excludedLately.at >= EXCLUDED_MS) {
+      this.excludedLately = { at: now, hidden, keys: this.peerExcludedKeys(settings.usageHidden) };
+    }
+    return this.excludedLately.keys?.has(key) === false;
+  }
+
   private change(next: (held: { keys: string[]; restored: string[] }) => { keys: string[]; restored: string[] }): void {
     let released: OwnerGuardReleaseFailed | null = null;
     try {
@@ -84,6 +103,7 @@ export class UsageAccountList {
       if (!(error instanceof OwnerGuardReleaseFailed)) throw error;
       released = error;
     }
+    this.excludedLately = null;
     // told also when nothing changed: a retried removal is how a save of what depends on it that failed is tried again
     this.changed();
     if (released !== null) throw released;

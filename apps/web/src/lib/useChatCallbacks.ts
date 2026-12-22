@@ -101,6 +101,7 @@ export function useChatCallbacks(deps: ChatCallbacksDeps) {
       && previous.value?.reasoning_effort === value?.reasoning_effort
       && previous.value?.provider === value?.provider
       && previous.value?.permission_mode === value?.permission_mode
+      && previous.value?.usage_key === value?.usage_key
       && previous.value?.context?.used === value?.context?.used
       && previous.value?.context?.window === value?.context?.window ? previous : { pane, target: codexTarget, value, source });
   }, [codexTarget]);

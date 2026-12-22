@@ -558,6 +558,8 @@ export type ResolvedTranscript =
     gjcFile?: string;
     omoFile?: string;
     claudeFile?: string;
+    /** the config dir its process proved to run in; absent where the server's stands in for it */
+    claudeStore?: string;
     codexFile?: string; kimiOwner?: string } & (
     | { source: Exclude<StreamSource, "copilot-transcript" | "grok-transcript"> }
     | { source: "grok-transcript"; grokDatabase?: string }
@@ -673,9 +675,10 @@ export async function resolveTranscript(pane: HerdrPane, cwd: string, codexHome?
     }
     if (agent === "claude") {
       const proofs = new Map<string, string>();
-      const path = await claudeTranscriptPath(paneId, [cwd, pane.foreground_cwd], undefined, known, proofs);
+      let store: string | undefined;
+      const path = await claudeTranscriptPath(paneId, [cwd, pane.foreground_cwd], undefined, known, proofs, undefined, (dir) => { store = dir; });
       const claudeFile = proofs.get(path);
-      return { source: "claude-transcript", path, ...(claudeFile === undefined ? {} : { claudeFile }) };
+      return { source: "claude-transcript", path, ...(claudeFile === undefined ? {} : { claudeFile }), ...(store === undefined ? {} : { claudeStore: store }) };
     }
     if (agent === "omp") {
       const authorized = await ompTranscriptPath(paneId, sessionCwd, known);

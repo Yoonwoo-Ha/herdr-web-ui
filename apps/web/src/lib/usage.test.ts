@@ -31,6 +31,35 @@ describe("usage meters", () => {
     expect(providerForAgent("opencode")).toBe("opencode");
   });
 
+  it("meters the account the pane's Claude is signed in as, never another one", () => {
+    const accounts = [provider("claude", [window(10)], "a@x"), provider("claude", [window(84)], "b@x"), provider("codex", [window(20)], "c@x")];
+    expect(composerUsage(accounts, "claude", [], [], undefined, "manual", "session", NOW, "claude:b@x")?.account).toBe("b@x");
+    expect(composerUsage(accounts, "claude", [], ["claude:b@x"], undefined, "manual", "session", NOW, "claude:b@x")).toBeUndefined();
+    expect(composerUsage(accounts, "claude", [], [], undefined, "manual", "session", NOW, "claude:gone")).toBeUndefined();
+    // the one account listed stays, also when it is listed under a key the pane does not name (CLIProxy, another PC)
+    expect(composerUsage([accounts[0]!, accounts[2]!], "claude", [], [], undefined, "manual", "session", NOW, "claude:gone")?.account).toBe("a@x");
+    expect(composerUsage([accounts[0]!], "claude", [], ["claude:a@x"], undefined, "manual", "session", NOW, "claude:gone")).toBeUndefined();
+    // two Claude accounts and none named: none is guessed; one account, or another provider, still is
+    expect(composerUsage(accounts, "claude", [], [])).toBeUndefined();
+    expect(composerUsage([accounts[0]!, accounts[2]!], "claude", [], [])?.account).toBe("a@x");
+    expect(composerUsage(accounts, "codex", [], [])?.account).toBe("c@x");
+  });
+
+  it("guesses no Claude account while a second one is only hidden, and finds a key All PCs merged away", () => {
+    const two = [provider("claude", [window(10)], "a@x"), provider("claude", [window(84)], "b@x")];
+    expect(composerUsage(two, "claude", [], ["claude:b@x"])).toBeUndefined();
+    const merged = [{ ...two[0]!, sourceKeys: ["claude:a@x", "claude:uuid-remote"] }, two[1]!];
+    expect(composerUsage(merged, "claude", [], [], undefined, "manual", "session", NOW, "claude:uuid-remote")?.account).toBe("a@x");
+  });
+
+  it("finds a merged entry by the key of the source it took the key from", () => {
+    const local = { ...provider("claude", [window(10)], "a@x"), same_account: "tag" };
+    const hub = { ...provider("claude", [window(30)], "a@x"), key: "claude:hub-a", same_account: "tag" };
+    const other = provider("claude", [window(84)], "b@x");
+    expect(composerUsage([local, hub, other], "claude", [], [], undefined, "manual", "session", NOW, "claude:hub-a")?.account).toBe("a@x");
+    expect(composerUsage([local, hub, other], "claude", [], [], undefined, "manual", "session", NOW, "claude:b@x")?.account).toBe("b@x");
+  });
+
   it("looks up a pi-family pane's plan by the provider its conversation runs at", () => {
     const accounts = [provider("claude", [window(40)], "c@x"), provider("codex", [window(20)], "a@x"), provider("codex", [window(80)], "b@x")];
     for (const agent of ["gjc", "omp", "omo", "pi"]) {

@@ -174,6 +174,20 @@ describe.skipIf(process.platform !== "linux")("foreground Claude selection", () 
       expect((await foregroundChoice(pane))?.value).toBe(moved);
     });
 
+    it("still says which config directory the pane's Claude runs in, which names its account", async () => {
+      const store = async () => {
+        let dir: string | undefined;
+        await claudeTranscriptPath(pane, [root], undefined, undefined, undefined, undefined, found => { dir = found; });
+        return dir;
+      };
+      expect(await store()).toBe(root);
+      list();
+      expect(await store()).toBe(root);
+      rmSync(path(moved));
+      rmSync(path(original));
+      await expect(claudeTranscriptPath(pane, [root])).rejects.toMatchObject({ name: "ConversationNotStarted", configDir: root });
+    });
+
     it("holds a message queued before the move, neither lost, doubled nor sent to where the pane went", async () => {
       select(original);
       write(original);

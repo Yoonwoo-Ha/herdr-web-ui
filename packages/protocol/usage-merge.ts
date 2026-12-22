@@ -20,6 +20,8 @@ export type MergedUsage = ProviderUsage & {
   readonly originPc?: string;
   /** True when the account exists only on remote PC(s) and has no local PC membership. */
   readonly remoteOnly?: true;
+  /** The keys of the rows this entry stands for, set where one of them is not its own `key`. */
+  readonly sourceKeys?: readonly string[];
 };
 
 export interface UsageSourceSnapshot {
@@ -335,12 +337,15 @@ export function mergeUsageReports(
     const account = winner.usage.account ?? group.find((entry) => entry.usage.account !== null)?.usage.account ?? null;
     const resets = winner.usage.resets ?? group.find((entry) => entry.usage.resets !== undefined)?.usage.resets;
     const credits = winner.usage.credits ?? group.find((entry) => entry.usage.credits !== undefined)?.usage.credits;
+    // the keys this entry stands for, so a pane naming its account by one of them still finds it
+    const sourceKeys = [...new Set(group.map((entry) => entry.usage.key))];
     const originPc = !winner.isLocalPc ? winner.machineName : undefined;
     const remoteOnly = localPcRows.length === 0 ? true as const : undefined;
 
     return {
       ...winner.usage,
       key: stableKey,
+      ...(sourceKeys.some((key) => key !== stableKey) ? { sourceKeys } : {}),
       plan,
       account,
       windows,
