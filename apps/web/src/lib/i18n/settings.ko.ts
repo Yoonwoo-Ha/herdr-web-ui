@@ -77,6 +77,7 @@ export const SETTINGS_KO: Record<string, string> = {
   "+ Updates": "진행 포함",
   "Commands only": "명령만",
   "Commands & updates": "진행 메시지 포함",
+  "Show delegated tasks": "맡긴 작업 표시",
   "Chat width": "채팅 너비",
   "Narrow": "좁게",
   "Wide": "넓게",

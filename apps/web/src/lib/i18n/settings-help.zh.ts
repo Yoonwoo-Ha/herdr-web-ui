@@ -40,6 +40,7 @@ export const SETTINGS_HELP_ZH: Record<string, string> = {
   "The agent's reasoning in the chat: left out, folded to one line, or open. Hidden or shown applies on every device; folded or open is this device's own.": "聊天中 Agent 的思考过程：不显示、折叠成一行，或展开显示。是否显示对所有设备生效；折叠还是展开只对此设备生效。",
   "How wide the conversation and the message box may run on a large screen. A pane narrower than that is not affected.": "在大屏幕上，对话和消息输入框最多可以占用的宽度。比它更窄的窗格不受影响。",
   "Group commands, file reads and edits on this device. You can include progress updates. Replies stay visible.": "在此设备上折叠命令、文件读取和编辑记录。也可以一起折叠进度消息。回复始终可见。",
+  "Tasks this agent hands to other panes, or gets from them, above the message box.": "在消息输入框上方显示此 Agent 委托给其他窗格的任务，以及收到的任务。",
   "On, Return starts a new line on this device and the Send button sends. Off, Return sends the message.": "开启时，在此设备上 Return 换行，用发送按钮发送。关闭时，Return 直接发送消息。",
   "On, Enter sends the message on this device and Shift+Enter starts a new line. Off, Enter starts a new line and Ctrl+Enter (⌘+Enter on a Mac) sends.": "开启时，在此设备上 Enter 发送消息，Shift+Enter 换行。关闭时，Enter 换行，Ctrl+Enter（Mac 上为 ⌘+Enter）发送。",
   "Optional buttons for the message box, each off until you turn it on. Paste and send sends the text copied on this device as a message; Artifacts lists the pages a Claude Code session published; Suggestion offers the prompt the agent suggests next.": "可以加到消息输入框的按钮，开启之前都不显示。“粘贴并发送”会把此设备上复制的文本直接作为消息发送；“工件”列出 Claude Code 会话发布的页面；“建议”显示 Agent 接下来建议的提示。",

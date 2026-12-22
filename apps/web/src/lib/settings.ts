@@ -58,7 +58,7 @@ type TelemetrySourceSettings = Omit<Settings,
   | "claudeLaunchModel" | "claudeLaunchEffort" | "codexLaunchModel" | "codexLaunchEffort"
   | "piApprovals" | "agentPermissions" | "agentModels"
   | "followHerdrFocus" | "sidebarPeek" | "sidebarBackgroundWorkspaces" | "codexDrag" | "composerArtifacts" | "composerPasteSend" | "composerAttachLongPaste" | "composerBtw" | "terminalMirrorWrap" | "terminalDisplayMode" | "sidebarFilter" | "sidebarContext" | "sidebarAgentTree" | "sidebarHideAgentsList" | "sidebarListSwitch" | "sidebarLists" | "foldHelpers" | "pcLoad"
-  | "expandThinking" | "foldWork" | "foldUpdates" | "customThemes" | "markdownStyle" | "autoTabNames" | "voiceEngine" | "agentGroups" | "agentGroupSort" | "agentSort" | "terminalImages" | "terminalScrollbackMb" | "predictiveEcho" | "predictiveEchoUnderline" | "terminalRenderer" | "terminalAttachButton"
+  | "expandThinking" | "foldWork" | "foldUpdates" | "showDelegatedTasks" | "customThemes" | "markdownStyle" | "autoTabNames" | "voiceEngine" | "agentGroups" | "agentGroupSort" | "agentSort" | "terminalImages" | "terminalScrollbackMb" | "predictiveEcho" | "predictiveEchoUnderline" | "terminalRenderer" | "terminalAttachButton"
   | "terminalKeyboardOnRequest" | "terminalFoldKeyBar" | "chatKeyRow" | "terminalDoubleTapPaste" | "keyBarHaptics" | "terminalSecretField" | "terminalLineHeight" | "fileFontSize" | "fileFontBase" | "editTextFiles" | "reopenFileOnReturn" | "phoneTabs" | "workingStyle">;
 
 function differsFromDefault(value: unknown, defaultValue: unknown): boolean {
@@ -154,7 +154,7 @@ export const SETTING_SCOPE = {
   sidebarPeek: "device",
   sidebarBackgroundWorkspaces: "device",
   chatFontSize: "device", chatFontFamily: "device", fileFontSize: "device", fileFontBase: "device", uiFontSize: "device", uiFontFamily: "device", chatWidth: "device", enterSends: "device",
-  expandThinking: "device", foldWork: "device", foldUpdates: "device",
+  expandThinking: "device", foldWork: "device", foldUpdates: "device", showDelegatedTasks: "device",
   composerArtifacts: "device",
   composerPasteSend: "device",
   composerAttachLongPaste: "device",
@@ -276,6 +276,7 @@ export const COMPOSER_ARTIFACTS_STORAGE_KEY = "ovis:composer-artifacts";
 export const EXPAND_THINKING_STORAGE_KEY = "ovis:expand-thinking";
 export const FOLD_WORK_STORAGE_KEY = "ovis:fold-work";
 export const FOLD_UPDATES_STORAGE_KEY = "ovis:fold-updates";
+export const SHOW_DELEGATED_TASKS_STORAGE_KEY = "ovis:show-delegated-tasks";
 /** Its own key: up to 0.5.0 every save wrote "ovis:terminal-images",
  *  false included, so a false there was not a choice; a true there was, and is still read. */
 export const TERMINAL_IMAGES_STORAGE_KEY = "ovis:terminal-pictures";
@@ -470,6 +471,7 @@ const SEPARATE_STORAGE_KEYS: readonly (readonly [keyof Settings, string])[] = [
   ["expandThinking", EXPAND_THINKING_STORAGE_KEY],
   ["foldWork", FOLD_WORK_STORAGE_KEY],
   ["foldUpdates", FOLD_UPDATES_STORAGE_KEY],
+  ["showDelegatedTasks", SHOW_DELEGATED_TASKS_STORAGE_KEY],
   ["reuseExternalLinkTab", REUSE_EXTERNAL_LINK_TAB_STORAGE_KEY],
   ["fileOpen", FILE_OPEN_STORAGE_KEY],
   ["composerPasteSend", COMPOSER_PASTE_SEND_STORAGE_KEY],
@@ -598,6 +600,7 @@ export function loadSettings(): Settings {
     expandThinking: readBool(EXPAND_THINKING_STORAGE_KEY, DEFAULT_SETTINGS.expandThinking),
     foldWork: readBool(FOLD_WORK_STORAGE_KEY, DEFAULT_SETTINGS.foldWork),
     foldUpdates: readBool(FOLD_UPDATES_STORAGE_KEY, DEFAULT_SETTINGS.foldUpdates),
+    showDelegatedTasks: readBool(SHOW_DELEGATED_TASKS_STORAGE_KEY, DEFAULT_SETTINGS.showDelegatedTasks),
     reuseExternalLinkTab: readBool(REUSE_EXTERNAL_LINK_TAB_STORAGE_KEY, DEFAULT_SETTINGS.reuseExternalLinkTab),
     composerPasteSend: readBool(COMPOSER_PASTE_SEND_STORAGE_KEY, DEFAULT_SETTINGS.composerPasteSend),
     composerAttachLongPaste: readBool(COMPOSER_ATTACH_LONG_PASTE_STORAGE_KEY, DEFAULT_SETTINGS.composerAttachLongPaste),
@@ -782,18 +785,18 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onStorage = (event: StorageEvent): void => {
-      if (event.storageArea !== window.localStorage || (event.key !== SETTINGS_STORAGE_KEY && event.key !== ENTER_SENDS_STORAGE_KEY && event.key !== VOICE_ENGINE_STORAGE_KEY && event.key !== VOICE_LANGUAGE_STORAGE_KEY && event.key !== PHONE_TABS_STORAGE_KEY && event.key !== WORKING_STYLE_STORAGE_KEY && event.key !== FOLD_WORK_STORAGE_KEY && event.key !== FOLD_UPDATES_STORAGE_KEY && event.key !== TERMINAL_SECRET_FIELD_STORAGE_KEY && event.key !== TERMINAL_DISPLAY_MODE_STORAGE_KEY && event.key !== TERMINAL_FONT_SIZE_STORAGE_KEY && event.key !== TERMINAL_LINE_HEIGHT_STORAGE_KEY && event.key !== KEY_BAR_STORAGE_KEY && event.key !== KEY_BAR_OWN_STORAGE_KEY && event.key !== KEY_BAR_REVISION_STORAGE_KEY && event.key !== KEY_BAR_CUSTOM_STYLE_STORAGE_KEY && event.key !== SIDEBAR_LISTS_STORAGE_KEY && event.key !== SIDEBAR_LIST_SWITCH_STORAGE_KEY && event.key !== COMPOSER_ATTACH_LONG_PASTE_STORAGE_KEY && event.key !== RENDERER_KEY && event.key !== null)) return;
+      if (event.storageArea !== window.localStorage || (event.key !== SETTINGS_STORAGE_KEY && event.key !== ENTER_SENDS_STORAGE_KEY && event.key !== VOICE_ENGINE_STORAGE_KEY && event.key !== VOICE_LANGUAGE_STORAGE_KEY && event.key !== PHONE_TABS_STORAGE_KEY && event.key !== WORKING_STYLE_STORAGE_KEY && event.key !== FOLD_WORK_STORAGE_KEY && event.key !== FOLD_UPDATES_STORAGE_KEY && event.key !== SHOW_DELEGATED_TASKS_STORAGE_KEY && event.key !== TERMINAL_SECRET_FIELD_STORAGE_KEY && event.key !== TERMINAL_DISPLAY_MODE_STORAGE_KEY && event.key !== TERMINAL_FONT_SIZE_STORAGE_KEY && event.key !== TERMINAL_LINE_HEIGHT_STORAGE_KEY && event.key !== KEY_BAR_STORAGE_KEY && event.key !== KEY_BAR_OWN_STORAGE_KEY && event.key !== KEY_BAR_REVISION_STORAGE_KEY && event.key !== KEY_BAR_CUSTOM_STYLE_STORAGE_KEY && event.key !== SIDEBAR_LISTS_STORAGE_KEY && event.key !== SIDEBAR_LIST_SWITCH_STORAGE_KEY && event.key !== COMPOSER_ATTACH_LONG_PASTE_STORAGE_KEY && event.key !== RENDERER_KEY && event.key !== null)) return;
       // the recognition another tab chose: audio must not keep going where this tab last sent it; the phone's tab
       // placement is the device's, so a tab still open moves its row with the one that changed it; so does where a
       // password is typed, and what draws a terminal. The key bar is the device's as well: a tab still open draws the bar another tab
       // arranged, in the style it chose, and an edit made here is never made on a bar that tab has since changed; the
       // sidebar switch and its lists too, so a tab still open never keeps a choice it would not open with
       const loaded = loadSettings();
-      const { shortcutOverrides, enterSends, voiceEngine, voiceLanguage, phoneTabs, workingStyle, foldWork, foldUpdates, terminalSecretField, terminalDisplayMode, terminalFontSize: nextTerminalFontSize, terminalLineHeight, keyBarCustomStyle, keyBarRevision, sidebarLists, sidebarListSwitch, composerAttachLongPaste, terminalRenderer } = loaded;
+      const { shortcutOverrides, enterSends, voiceEngine, voiceLanguage, phoneTabs, workingStyle, foldWork, foldUpdates, showDelegatedTasks, terminalSecretField, terminalDisplayMode, terminalFontSize: nextTerminalFontSize, terminalLineHeight, keyBarCustomStyle, keyBarRevision, sidebarLists, sidebarListSwitch, composerAttachLongPaste, terminalRenderer } = loaded;
       // the arrays this tab holds stay the same ones while their keys are the same: an unrelated save redraws no bar
       const bar = <K extends "keyBarItems" | "keyBarCustomItems" | "keyBarOwnKeys">(key: K): Settings[K] =>
         JSON.stringify(loaded[key]) === JSON.stringify(held.current[key]) ? held.current[key] : loaded[key];
-      const taken = { shortcutOverrides, enterSends, voiceEngine, voiceLanguage, phoneTabs, workingStyle, foldWork, foldUpdates, terminalSecretField, terminalDisplayMode, terminalFontSize: nextTerminalFontSize, terminalLineHeight, keyBarCustomStyle, keyBarRevision, sidebarLists, sidebarListSwitch, composerAttachLongPaste, terminalRenderer, keyBarItems: bar("keyBarItems"), keyBarCustomItems: bar("keyBarCustomItems"), keyBarOwnKeys: bar("keyBarOwnKeys") };
+      const taken = { shortcutOverrides, enterSends, voiceEngine, voiceLanguage, phoneTabs, workingStyle, foldWork, foldUpdates, showDelegatedTasks, terminalSecretField, terminalDisplayMode, terminalFontSize: nextTerminalFontSize, terminalLineHeight, keyBarCustomStyle, keyBarRevision, sidebarLists, sidebarListSwitch, composerAttachLongPaste, terminalRenderer, keyBarItems: bar("keyBarItems"), keyBarCustomItems: bar("keyBarCustomItems"), keyBarOwnKeys: bar("keyBarOwnKeys") };
       stored.current = { ...stored.current, ...taken };
       advance({ ...held.current, ...taken });
     };

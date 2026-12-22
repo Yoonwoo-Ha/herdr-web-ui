@@ -9,7 +9,7 @@ import { MachineSessionsProvider } from "../lib/machineSessionContext.tsx";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { PaneOpenContext } from "../lib/paneSubmitContext.ts";
 import { RosterContext, RosterStore } from "../lib/rosterStore.ts";
-import { SettingsProvider } from "../lib/settings.ts";
+import { SettingsProvider, SHOW_DELEGATED_TASKS_STORAGE_KEY, useSettings } from "../lib/settings.ts";
 import { ChatView } from "./ChatView.tsx";
 import { DelegationCards, lastEndedTurn } from "./DelegationCards.tsx";
 
@@ -441,32 +441,94 @@ it("keeps the tasks a pane was given apart from those it handed over", async () 
   expect(line().textContent).toContain("2 working");
 });
 
-it("drops a finished row in Chat once the conversation holds the coordinator's next turn", async () => {
-  const { registry, tell } = fakeSessions();
-  const turns = (...at: number[]): ConversationTurn[] => at.flatMap((ms) => [
-    { role: "user", ts: new Date(ms).toISOString(), parts: [{ kind: "text", text: `ask ${ms}` }] }, { role: "assistant", ts: new Date(ms + 100).toISOString(), parts: [{ kind: "text", text: `answer ${ms}`, phase: "final_answer" }] }]);
-  let answer: ConversationResponse = { source: "claude-transcript", activity: "idle", turns: turns(1000) };
-  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (input: RequestInfo | URL) =>
-    String(input instanceof Request ? input.url : input).includes("pane/conversation?") ? Response.json(answer) : Response.json({ commands: [], prompt: null })) as typeof fetch);
-  let read = Promise.withResolvers<void>();
-  const chat = (refreshKey: number) => shown(registry, [], "w1:p1", { roster: rosterOf(), chat: createElement(ChatView, {
-    paneId: "w1:p1", refreshKey, connected: true, ended: false, agent: "claude", agentStatus: "idle", interactive: true, onMetadata: () => read.resolve() }) });
+/** Chat over a fake PC whose conversation answers `answer`, for the pane that hands tasks over. */
+async function withChat(run: (chat: { answer: (response: ConversationResponse) => void; draw: (registry: MachineSessionRegistry, refreshKey: number, beside?: ReactNode) => Promise<void>; asked: string[]; roster: RosterStore }) => Promise<void>): Promise<void> {
+  let answer: ConversationResponse;
+  const asked: string[] = [];
+  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (input: RequestInfo | URL) => {
+    asked.push(String(input instanceof Request ? input.url : input));
+    return asked.at(-1)!.includes("pane/conversation?") ? Response.json(answer) : Response.json({ commands: [], prompt: null });
+  }) as typeof fetch);
   try {
     page = withMenus();
     // happy-dom cannot parse CSS.escape() output inside ChatView's row selectors
     page.setGlobals({ HTMLDivElement: page.window.HTMLDivElement, CSS: { escape: (key: string) => key.replaceAll('"', "'") }, requestAnimationFrame: () => 1, cancelAnimationFrame() {} });
-    await page.render(chat(0));
-    await act(async () => { await read.promise; });
-    await tell([handed("payments", { state: "done", updated_at: 1500 }), handed("relay")]);
-    expect(line().textContent).toContain("1 working · 1 finished");
-    answer = { ...answer, turns: turns(1000, 2000) };
-    read = Promise.withResolvers();
-    await page.render(chat(1));
-    await act(async () => { await read.promise; });
-    expect(rows()).toHaveLength(1);
-    expect(rows()[0]!.dataset["state"]).toBe("working");
+    const roster = rosterOf();
+    await run({ asked, roster, answer: (response) => { answer = response; }, draw: async (registry, refreshKey, beside = null) => {
+      const read = Promise.withResolvers<void>();
+      await page!.render(shown(registry, [], "w1:p1", { roster, chat: [createElement(ChatView, { key: "chat",
+        paneId: "w1:p1", refreshKey, connected: true, ended: false, agent: "claude", agentStatus: "idle", interactive: true, onMetadata: () => read.resolve() }), beside] }));
+      await act(async () => { await read.promise; });
+    } });
   } finally { fetchSpy.mockRestore(); }
-});
+}
+const chatTurns = (...at: number[]): ConversationTurn[] => at.flatMap((ms) => [
+  { role: "user", ts: new Date(ms).toISOString(), parts: [{ kind: "text", text: `ask ${ms}` }] }, { role: "assistant", ts: new Date(ms + 100).toISOString(), parts: [{ kind: "text", text: `answer ${ms}`, phase: "final_answer" }] }]);
+
+let update: ReturnType<typeof useSettings>["update"];
+const Switch = () => { ({ update } = useSettings()); return null; };
+const besideSwitch = createElement(Switch, { key: "switch" });
+const choose = (showDelegatedTasks: boolean) => act(async () => { update({ showDelegatedTasks }); });
+
+it("shows no running task in Chat until Show delegated tasks is on, and then the ones that run already", () => withChat(async ({ answer, draw, asked, roster }) => {
+  const { registry, tell } = fakeSessions();
+  const followed = spyOn(roster, "subscribeAttention");
+  answer({ source: "claude-transcript", activity: "idle", turns: chatTurns(1000) });
+  await draw(registry, 0, besideSwitch);
+  await tell([handed("payments", { task_id: "worker-id" }), handed("relay"), task({ from: "w9:p1", to: "w1:p1" })]);
+  expect(page!.container.querySelector(".chat-delegations")).toBeNull();
+  expect(followed).not.toHaveBeenCalled();
+  await choose(true);
+  expect(followed).toHaveBeenCalled();
+  expect(line().textContent).toContain("2 working");
+  expect(rows()).toHaveLength(1);
+  expect(rows()[0]!.textContent).toContain("Task from Claude");
+  await choose(false);
+  expect(page!.container.querySelector(".chat-delegations")).toBeNull();
+  expect(asked.filter((url) => url.includes("task"))).toEqual([]);
+}));
+
+it("knows a task sent while the switch was off: its worker waits for the person", () => withChat(async ({ answer, draw, roster }) => {
+  const { registry, tell } = fakeSessions();
+  answer({ source: "claude-transcript", activity: "idle", turns: chatTurns(1000) });
+  await draw(registry, 0, besideSwitch);
+  await tellSent(tell, [handed("payments", { state: "unknown" }), handed("relay", { state: "unknown" })]);
+  // relay's pane holds another conversation by the time the switch goes on: its wait is not this task's
+  await act(async () => { roster.setMachines(rosterOf({ payments: { agent_status: "blocked" }, relay: { agent_status: "blocked", ...conversation("talk-new") } }).roster); });
+  await choose(true);
+  expect(line().textContent).toContain("Needs you: payments-api");
+  await press(line());
+  expect(rows().map((row) => [nameOf(row), row.dataset["state"]])).toEqual([["payments-api", "waiting"], ["relay-fix", "unknown"]]);
+}));
+
+it("drops a task sent while the switch was off once it ended and the coordinator had its next turn", () => withChat(async ({ answer, draw, roster }) => {
+  const { registry, tell } = fakeSessions();
+  answer({ source: "claude-transcript", activity: "idle", turns: chatTurns(500) });
+  await draw(registry, 0, besideSwitch);
+  const sent = handed("payments", { state: "working" });
+  await tellSent(tell, [sent]);
+  await choose(true);
+  expect(rows().map((row) => row.dataset["state"])).toEqual(["working"]);
+  await act(async () => { roster.setMachines(rosterOf({ payments: { agent_status: "idle", changed_at: 2000 } }).roster); });
+  await tell([{ ...sent, state: "unknown", updated_at: 2000 }]);
+  expect(rows().map((row) => row.dataset["state"])).toEqual(["unknown"]);
+  answer({ source: "claude-transcript", activity: "idle", turns: chatTurns(500, 3000) });
+  await draw(registry, 1, besideSwitch);
+  expect(rows()).toHaveLength(0);
+}));
+
+it("drops a finished row in Chat once the conversation holds the coordinator's next turn", () => withChat(async ({ answer, draw }) => {
+  const { registry, tell } = fakeSessions();
+  page!.window.localStorage.setItem(SHOW_DELEGATED_TASKS_STORAGE_KEY, "true");
+  answer({ source: "claude-transcript", activity: "idle", turns: chatTurns(1000) });
+  await draw(registry, 0);
+  await tell([handed("payments", { state: "done", updated_at: 1500 }), handed("relay")]);
+  expect(line().textContent).toContain("1 working · 1 finished");
+  answer({ source: "claude-transcript", activity: "idle", turns: chatTurns(1000, 2000) });
+  await draw(registry, 1);
+  expect(rows()).toHaveLength(1);
+  expect(rows()[0]!.dataset["state"]).toBe("working");
+}));
 
 it("finds when the last ended turn began", () => {
   const turn = (role: "user" | "assistant", ts: number | null): ConversationTurn => ({ role, ts: ts === null ? null : new Date(ts).toISOString(), parts: [] });

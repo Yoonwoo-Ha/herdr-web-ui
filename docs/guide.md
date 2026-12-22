@@ -259,6 +259,11 @@ progress updates visible. **Commands & updates** folds those updates into the sa
 Expand the row to read them in order. Chat only folds messages the agent identifies as progress.
 Ordinary replies stay visible, even between commands.
 
+**Settings → Chat → Show delegated tasks** lists the tasks an agent hands to other panes, and
+those it gets from them, above the message box on this device. It is off until you turn it on. The
+list opens the other pane, shows the worker's report and cancels a task. The tasks run the same
+either way, and a pane that waits for you still alerts you.
+
 Choose a model and reasoning level for each agent in **Settings → Models**. You can override
 them when creating a workspace, tab or worktree. Pick a model to see its available reasoning
 levels. Choose **Other model…** to enter a model ID, or type it directly if the agent has no

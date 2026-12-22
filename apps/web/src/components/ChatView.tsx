@@ -38,7 +38,7 @@ import { dropPendingListScroll, listEndPadded } from "../lib/followScroll.ts";
 import { paneStatus } from "../lib/status.ts";
 import { settleWaitingSends, waitingKey } from "../lib/sentWaiting.ts";
 import { SentWaitingList, useWaitingSends } from "./SentWaiting.tsx";
-import { DelegationCards, lastEndedTurn } from "./DelegationCards.tsx";
+import { DelegationCards, DelegationNotes, lastEndedTurn } from "./DelegationCards.tsx";
 import { ConversationRefresh } from "../lib/conversationRefresh.ts";
 import { failedReadWaits, ReadPendingRun } from "../lib/readPending.ts";
 import { usePageVisible } from "../lib/visibility.ts";
@@ -186,8 +186,8 @@ const NO_ROWS: readonly PendingMessageView[] = [];
 export const ChatView = memo(function ChatView({ paneId, presentationKey, finishEpoch, finishId, active = true, visible: paneVisible = true, pageScroll, refreshKey, invalidationKey = 0, onConversationWatch, onConversationDelta, conversationPushes = false, onTerminalOutput, sentKey = 0, unsentKey = 0, pendingRows = NO_ROWS, localSend, navigation, connected, ended, agent, recap = null, agentStatus, backgroundWait = false, backgroundWaitLine = false, agentSession = null, agentSessionLastSeen = false, onMetadata, onRead, greeted = false, onPrompt, onSuggestion, onRestored, promptRefreshKey = 0, approvalReflowRevision = 0, approvalReflowPromptId, refreshingApproval = false, onApprovalReflowRead, pendingAnswer = null, onPendingAnswerDone, promptDock = null, onPromptAnswered, title = null, onOpenTerminal, covered = false, interactive = false, watching = false, quotable = false, cwd = null, promptContext = null, onCloseSearch, onAnswerMayRemain }: ChatViewProps) {
   const t = useT();
   const { fetchPaneConversation, peekPaneConversation, fetchPanePromptState, fetchPaneTranscript } = useMachineApi();
-  const { showThinking, expandThinking, foldWork, foldUpdates, autoTabNames: autoTabNamesSetting } = useSettingsSelector(
-    (s) => ({ showThinking: s.showThinking, expandThinking: s.expandThinking, foldWork: s.foldWork, foldUpdates: s.foldUpdates, autoTabNames: s.autoTabNames }),
+  const { showThinking, expandThinking, foldWork, foldUpdates, showDelegatedTasks, autoTabNames: autoTabNamesSetting } = useSettingsSelector(
+    (s) => ({ showThinking: s.showThinking, expandThinking: s.expandThinking, foldWork: s.foldWork, foldUpdates: s.foldUpdates, showDelegatedTasks: s.showDelegatedTasks, autoTabNames: s.autoTabNames }),
     shallowEqual,
   );
   const pagePrompts = HISTORY_PROMPTS;
@@ -922,11 +922,11 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
     setError(null); setErrorStatus(null); setLoaded(false); conversationRefresh.restart();
   }, [firstRead, readPending, conversationRefresh]);
   const loading = firstRead && (error === null ? !loaded : waiting);
-  const endedTurn = useMemo(() => lastEndedTurn(state.turns, isAgentAtRest(workStatus)), [state.turns, workStatus]);
+  const endedTurn = useMemo(() => showDelegatedTasks ? lastEndedTurn(state.turns, isAgentAtRest(workStatus)) : null, [showDelegatedTasks, state.turns, workStatus]);
   const footer = useMemo(() => <>
       <p className={waitWords === null || (loading && !waiting) ? "visually-hidden" : "chat-inline-state"} role="status">{waitWords}</p>
       {loading && <ChatLoading />}
-      <DelegationCards paneId={paneId} interactive={interactive && !watching} endedTurn={endedTurn} />
+      {showDelegatedTasks ? <DelegationCards paneId={paneId} interactive={interactive && !watching} endedTurn={endedTurn} /> : <DelegationNotes />}
       {waitingShown && <SentWaitingList sends={sentWaiting} paneKey={waitKey} agent={agent}
         resting={isAgentAtRest(workStatus)} onOpenTerminal={openTerminal} />}
       {error !== null && !waiting && (errorStatus === 401
@@ -968,7 +968,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   </>, [paneId, waitWords, firstRead, loading, sentWaiting, state.source, state.unavailable, waitKey, agent, workStatus, openTerminal, error,
     waiting, errorStatus, retryRead, loaded, stale, showActivity, activity, workBlockLive, activityClass,
     activityReserved, answerOnlyLive, showBackgroundWait, showHermesWait, empty, prompt, greeted, blank,
-    ended, agentSessionLastSeen, agentSession, state.openCodeSession, interactive, watching, visible, recap, endedTurn, t]);
+    ended, agentSessionLastSeen, agentSession, state.openCodeSession, interactive, watching, visible, recap, showDelegatedTasks, endedTurn, t]);
   const transcript = useMemo(() => ChatTimeline === null ? null : <ChatTimeline
     rows={listRows}
     positions={rowPositions}

@@ -33,7 +33,7 @@ your existing authorized connection. Only a successful `receipt` confirms submis
 If `reason` is present, read `sessions.prompt` there: `ovis sdk guide orchestration`. After a lost response
 the tab may already be open: list that PC's sessions, and do not launch again.
 Read the worker's reply with `sessions.read` on the returned PC and pane. This launch does
-not create a local delegation card or a journaled task. For a journaled task, connect to the
+not create a local delegated task or a journaled one. For a journaled task, connect to the
 destination host directly from a pane there.
 
 For two independent reviews, choose a workspace on each named PC and verify the relevant

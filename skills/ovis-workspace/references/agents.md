@@ -31,8 +31,8 @@ Auto can still ask, and folder trust is a separate question.
 
 ## Ask for a reply in its conversation
 
-`sessions.delegate` sends a message without a tracked report. The person sees it as a card in both panes' Chat, with a
-Cancel button.
+`sessions.delegate` sends a message without a tracked report. Both panes' Chat list it, with a
+Cancel button, only for a person who turned on **Settings → Chat → Show delegated tasks**. It is off by default.
 
 1. Take the row as above. With `target` `null` the pane cannot take a task through Ovis: `targetRefusal.message` says why.
    Tell the person.
@@ -73,7 +73,7 @@ Cancel button.
 | `delegation_remote_unsupported` | The target runs on another PC: delegate on the PC you run on (leave out `machineId`). |
 | `pending_target_changed` | The pane shows another conversation than the one you listed. List the sessions again. |
 | `delegation_waiting` | The target shows a prompt. Delegate once it is answered. |
-| `delegation_not_delegator` | Only the pane that delegated a task (`by`), or the person, cancels it. |
+| `delegation_not_delegator` | Only the pane that delegated a task (`by`), or the person (in Chat, with **Show delegated tasks** on), cancels it. |
 
 ## Send a file with your report
 

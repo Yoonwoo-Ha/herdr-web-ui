@@ -77,6 +77,7 @@ export const SETTINGS_JA: Record<string, string> = {
   "+ Updates": "進捗も含む",
   "Commands only": "コマンドのみ",
   "Commands & updates": "コマンドと進捗",
+  "Show delegated tasks": "依頼したタスクを表示",
   "Chat width": "チャットの幅",
   "Narrow": "狭い",
   "Wide": "広い",

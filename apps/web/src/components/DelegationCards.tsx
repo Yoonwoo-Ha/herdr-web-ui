@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useContext, useId, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useCallback, useContext, useEffect, useId, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ArrowUpRight, ChevronDown, Ellipsis, FileText, Forward, X } from "lucide-react";
 
 import { DELEGATION_ENDED, type Delegation } from "../../../../packages/protocol/delegation.ts";
@@ -11,6 +11,7 @@ import { TASK_PATH, type NativeTask, type TaskReport } from "../../../../package
 import { agentDisplayLabel } from "../lib/compose.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
 import { useMachineId } from "../lib/machineContext.tsx";
+import type { MachineSession } from "../lib/machineSession.ts";
 import { useMachineSessions } from "../lib/machineSessionContext.tsx";
 import { paneTabPanelLabel } from "../lib/paneRegion.ts";
 import { PaneOpenContext } from "../lib/paneSubmitContext.ts";
@@ -42,7 +43,8 @@ const sentTo = new WeakMap<RosterStore, Map<string, ReadonlyMap<string, string>>
 function noteSentTo(store: RosterStore, machineId: string, tasks: readonly Delegation[]): void {
   const machines = sentTo.get(store) ?? new Map<string, ReadonlyMap<string, string>>();
   sentTo.set(store, machines);
-  const roster = store.snapshot(machineId);
+  // only a task on its way needs the roster
+  const roster = tasks.some(({ state }) => state === "sent") ? store.snapshot(machineId) : undefined;
   const noted = new Map<string, string>();
   for (const { id, to, state } of tasks) {
     const conversation = machines.get(machineId)?.get(id) ?? (state === "sent" ? conversationIn(roster, roster?.panes.find((pane) => pane.pane_id === to)) : null);
@@ -51,8 +53,8 @@ function noteSentTo(store: RosterStore, machineId: string, tasks: readonly Deleg
   machines.set(machineId, noted);
 }
 
-/** Every task the PC last told: none, and nothing is asked of it. */
-function useDelegations(machineId: string | null): readonly Delegation[] {
+/** Notes where the tasks the PC tells are sent, and says when they changed. */
+function useFollowTasks(machineId: string | null): { session: MachineSession | null; subscribe: (changed: () => void) => () => void } {
   const sessions = useMachineSessions();
   const store = useRosterStore();
   const session = machineId && sessions ? sessions.peek(machineId) ?? null : null;
@@ -65,6 +67,22 @@ function useDelegations(machineId: string | null): readonly Delegation[] {
       if (message.type === "delegations" || message.type === "features") changed();
     });
   }, [session, store, machineId]);
+  return { session, subscribe };
+}
+
+/**
+ * Stands in for DelegationCards while the person keeps the list off (Settings → Chat). It draws nothing and asks nothing,
+ * and only notes the conversation of a task on its way: the list, switched on later, could not learn it any more.
+ */
+export function DelegationNotes(): null {
+  const { subscribe } = useFollowTasks(useMachineId());
+  useEffect(() => subscribe(() => {}), [subscribe]);
+  return null;
+}
+
+/** Every task the PC last told: none, and nothing is asked of it. */
+function useDelegations(machineId: string | null): readonly Delegation[] {
+  const { session, subscribe } = useFollowTasks(machineId);
   return useSyncExternalStore(subscribe, () => session?.delegations ?? NONE);
 }
 

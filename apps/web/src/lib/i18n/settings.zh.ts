@@ -77,6 +77,7 @@ export const SETTINGS_ZH: Record<string, string> = {
   "+ Updates": "含进度",
   "Commands only": "仅命令",
   "Commands & updates": "命令和进度",
+  "Show delegated tasks": "显示委托的任务",
   "Chat width": "聊天宽度",
   "Narrow": "窄",
   "Wide": "宽",

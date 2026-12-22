@@ -210,6 +210,8 @@ export interface Settings {
   expandThinking: boolean;
   foldWork: boolean;
   foldUpdates: boolean;
+  /** the tasks a pane handed to others, or was given, above its message box (DelegationCards.tsx); off until chosen */
+  showDelegatedTasks: boolean;
   keepScreenOn: boolean;
   language: LanguageSetting;
   alertsOn: boolean;
@@ -361,6 +363,7 @@ export const DEFAULT_SETTINGS: Settings = {
   expandThinking: false,
   foldWork: true,
   foldUpdates: false,
+  showDelegatedTasks: false,
   keepScreenOn: false,
   language: "system",
   alertsOn: true,

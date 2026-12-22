@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppWindow, AudioLines, Brain, ClipboardPaste, CornerDownLeft, ExternalLink as ExternalLinkIcon, FileClock, FilePen, Globe, Languages, Layers, ListCollapse, MessageSquareReply, Mic, MoveHorizontal, PanelRight, Plus, Send, Sparkles, TextCursorInput, WandSparkles, WrapText, X, type LucideIcon } from "lucide-react";
+import { AppWindow, AudioLines, Brain, ClipboardPaste, CornerDownLeft, ExternalLink as ExternalLinkIcon, FileClock, FilePen, Forward, Globe, Languages, Layers, ListCollapse, MessageSquareReply, Mic, MoveHorizontal, PanelRight, Plus, Send, Sparkles, TextCursorInput, WandSparkles, WrapText, X, type LucideIcon } from "lucide-react";
 
 import { FILE_OPEN_TARGETS } from "../lib/filePresentation.ts";
 import { WEB_LINK_TARGETS } from "../lib/webPanel.ts";
@@ -63,6 +63,9 @@ export function ChatPage() {
               { value: "commands", label: phone ? t("Commands") : t("Commands only"), name: t("Commands only") },
               { value: "updates", label: phone ? t("+ Updates") : t("Commands & updates"), name: t("Commands & updates") },
             ] as const} />
+        </SettingsRow>
+        <SettingsRow icon={Forward} label={t("Show delegated tasks")} description={t("Tasks this agent hands to other panes, or gets from them, above the message box.")} reset={["showDelegatedTasks"]}>
+          <Toggle label={t("Show delegated tasks")} checked={settings.showDelegatedTasks} onChange={(showDelegatedTasks) => update({ showDelegatedTasks })} />
         </SettingsRow>
       </SettingsGroup>
 

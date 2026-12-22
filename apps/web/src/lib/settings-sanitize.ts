@@ -178,6 +178,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     expandThinking: typeof record["expandThinking"] === "boolean" ? record["expandThinking"] : DEFAULT_SETTINGS.expandThinking,
     foldWork: typeof record["foldWork"] === "boolean" ? record["foldWork"] : DEFAULT_SETTINGS.foldWork,
     foldUpdates: typeof record["foldUpdates"] === "boolean" ? record["foldUpdates"] : DEFAULT_SETTINGS.foldUpdates,
+    showDelegatedTasks: typeof record["showDelegatedTasks"] === "boolean" ? record["showDelegatedTasks"] : DEFAULT_SETTINGS.showDelegatedTasks,
     keepScreenOn: typeof record["keepScreenOn"] === "boolean" ? record["keepScreenOn"] : DEFAULT_SETTINGS.keepScreenOn,
     language: LANGUAGE_SETTINGS.includes(record["language"] as LanguageSetting) ? record["language"] as LanguageSetting : DEFAULT_SETTINGS.language,
     alertsOn: typeof record["alertsOn"] === "boolean" ? record["alertsOn"] : DEFAULT_SETTINGS.alertsOn,
