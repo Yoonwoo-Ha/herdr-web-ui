@@ -36,6 +36,7 @@ export const SETTINGS_LAYOUT_KO: Record<string, string> = {
   "Expanded": "펼쳐서",
   "Both": "둘 다",
   "Lock pinned agents": "에이전트 메뉴에 닫기 방지 추가",
+  "On this device, adds Call the Collie to a project's menu: one agent of the project that hands the work to other agents and asks you only what you must decide. Its tab stands first and opens in Chat.": "이 기기에서 프로젝트 메뉴에 Call the Collie를 추가합니다. 콜리는 프로젝트마다 하나씩 두는 에이전트로, 일을 다른 에이전트에게 나눠 맡기고 직접 정해야 하는 것만 묻습니다. 콜리의 탭은 맨 앞에 놓이고 채팅으로 열립니다.",
   "OMP: side conversations chip": "OMP 별도 대화 목록 표시",
   "In use": "사용 중",
   "herdr's TUI server is not running: start herdr after the switch.": "herdr의 TUI 서버가 실행 중이 아닙니다. 전환한 뒤 herdr를 시작하세요.",

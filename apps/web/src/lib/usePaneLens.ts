@@ -32,8 +32,8 @@ export function lensOwner(machineId: string, paneId: string): string {
   return typeof lifetime === "string" ? `${lifetime}\u0000${pane}` : pane;
 }
 
-/** `hasAgent`: herdr leaves `agent` out for a shell, so callers compare with `!= null`; `keep` false only asks (a press, not a pick) */
-export function storedView(lenses: PaneLenses, picks: ReadonlyMap<string, PaneView>, paneId: string, machineId: string, hasAgent: boolean | null, terminalAttach: boolean, keep = true): PaneView {
+/** `hasAgent`: herdr leaves `agent` out for a shell, so callers compare with `!= null`; `keep` false only asks (a press, not a pick); `chat`: a Collie, which opens in Chat until a view is picked for it */
+export function storedView(lenses: PaneLenses, picks: ReadonlyMap<string, PaneView>, paneId: string, machineId: string, hasAgent: boolean | null, terminalAttach: boolean, chat = false, keep = true): PaneView {
   if (!terminalAttach) return "chat";
   const key = lensOwner(machineId, paneId);
   const picked = picks.get(key);
@@ -41,7 +41,7 @@ export function storedView(lenses: PaneLenses, picks: ReadonlyMap<string, PaneVi
   const stored = readStoredView(machineId, paneId);
   if (stored !== null) return stored;
   const coarse = window.matchMedia?.("(pointer: coarse)").matches === true;
-  return keep ? lenses.of(key, hasAgent, coarse) : lenses.peek(key, hasAgent, coarse);
+  return keep ? lenses.of(key, hasAgent, coarse, chat) : lenses.peek(key, hasAgent, coarse, chat);
 }
 
 export function usePaneLensState() {
@@ -50,7 +50,7 @@ export function usePaneLensState() {
   return { lens, setLens, viewPicks, setViewPicks };
 }
 
-export function usePaneLens({ settings, selectedPaneId, selectedMachineId, selectedPane, selectedAgent, terminalAttach, attachOn, notificationViewTarget, setNotificationViewTarget, lens, setLens, viewPicks, terminalPeek, setTerminalPeek }: {
+export function usePaneLens({ settings, selectedPaneId, selectedMachineId, selectedPane, selectedAgent, terminalAttach, attachOn, collieAt, notificationViewTarget, setNotificationViewTarget, lens, setLens, viewPicks, terminalPeek, setTerminalPeek }: {
   settings: Settings;
   selectedPaneId: string | null;
   selectedMachineId: string;
@@ -58,6 +58,7 @@ export function usePaneLens({ settings, selectedPaneId, selectedMachineId, selec
   selectedAgent: HerdrPane["agent"] | null;
   terminalAttach: boolean;
   attachOn: (machineId: string) => boolean;
+  collieAt: (machineId: string, paneId: string) => boolean;
   notificationViewTarget: NotificationTarget | null;
   setNotificationViewTarget: Dispatch<SetStateAction<NotificationTarget | null>>;
   lens: { key: string; view: PaneView };
@@ -91,16 +92,16 @@ export function usePaneLens({ settings, selectedPaneId, selectedMachineId, selec
   const notificationView = replaced ? null : notificationViewForPane(notificationViewTarget, selectedMachineId, selectedPaneId);
   let view = lens.view;
   if (lens.key !== lensKey) {
-    if (selectedPaneId !== null) view = storedView(lenses, viewPicks, selectedPaneId, selectedMachineId, selectedPane ? selectedAgent !== null : null, terminalAttach);
+    if (selectedPaneId !== null) view = storedView(lenses, viewPicks, selectedPaneId, selectedMachineId, selectedPane ? selectedAgent !== null : null, terminalAttach, collieAt(selectedMachineId, selectedPaneId));
     setLens({ key: lensKey, view });
     if (terminalPeek !== null) setTerminalPeek(null);
   }
   if (notificationView !== null && !(notificationView === "chat" && selectedPane !== null && selectedAgent === null)) view = notificationView;
-  const pressDepsRef = useRef({ lenses, viewPicks, attachOn });
-  pressDepsRef.current = { lenses, viewPicks, attachOn };
+  const pressDepsRef = useRef({ lenses, viewPicks, attachOn, collieAt });
+  pressDepsRef.current = { lenses, viewPicks, attachOn, collieAt };
   const pressPane = useCallback((machineId: string, paneId: string): void => {
-    const { lenses: currentLenses, viewPicks: currentPicks, attachOn: currentAttachOn } = pressDepsRef.current;
-    if (storedView(currentLenses, currentPicks, paneId, machineId, true, currentAttachOn(machineId), false) === "chat") {
+    const { lenses: currentLenses, viewPicks: currentPicks, attachOn: currentAttachOn, collieAt: currentCollieAt } = pressDepsRef.current;
+    if (storedView(currentLenses, currentPicks, paneId, machineId, true, currentAttachOn(machineId), currentCollieAt(machineId, paneId), false) === "chat") {
       prefetchPaneConversation(paneId, machineId, HISTORY_PROMPTS);
     }
   }, []);

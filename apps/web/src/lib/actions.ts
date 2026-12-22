@@ -27,7 +27,8 @@ export interface AppActions {
   focusInput: () => void;
   scrollPage: (direction: -1 | 1) => void;
   openNewSession: () => void;
-  openNewTab: (target?: { machineId: string; workspaceId: string }) => void;
+  /** `collie`: the agent it starts is called as the project's Collie (lib/collie.ts) */
+  openNewTab: (target?: { machineId: string; workspaceId: string; collie?: boolean }) => void;
   renameTab: () => void;
   openTerminalTab: (target?: { machineId: string; workspaceId: string }) => Promise<void>;
   moveTabToWorkspace: (target: { machineId: string; tabId: string; workspaceId: string; notice?: boolean }) => Promise<void>;

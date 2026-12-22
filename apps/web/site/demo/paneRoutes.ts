@@ -12,7 +12,7 @@ import { rollupStatus } from "../../src/lib/status.ts";
 import { movedTabOrder } from "../../src/lib/tabOrder.ts";
 import { agentSkillRows, resumedSession, SIDE_QUESTION_ANSWER } from "./fixtures.ts";
 import { error, json, noStore, bodyOf, demoOk, layoutBodyOf } from "./respond.ts";
-import { snapshot, takeWorkspaceNumber, type Pane, addAgent, worktreeMetadata, repositoryAt, addDemoLayout, keyOfPane, chats, conversationChanged, replying, forgetHeldReceipts, sockets, repositories, agentOf, planSteps, promptId, paneOf, histories, redrawHistory, demoGrid, BACKGROUND_TASKS, BACKGROUND_EVENTS, BACKGROUND_MORE, BACKGROUND_PROMPT, structureChanged, relabelAutoTabs, focusDemoPane, moveDemoPaneInto, autoTabs, orderControl, note, local, orderOf } from "./state.ts";
+import { snapshot, collies, takeWorkspaceNumber, type Pane, addAgent, worktreeMetadata, repositoryAt, addDemoLayout, keyOfPane, chats, conversationChanged, replying, forgetHeldReceipts, sockets, repositories, agentOf, planSteps, promptId, paneOf, histories, redrawHistory, demoGrid, BACKGROUND_TASKS, BACKGROUND_EVENTS, BACKGROUND_MORE, BACKGROUND_PROMPT, structureChanged, relabelAutoTabs, focusDemoPane, moveDemoPaneInto, autoTabs, orderControl, note, local, orderOf } from "./state.ts";
 import { finishDemoTurn, promptOpen, answerPrompt, queueFirstMessage } from "./turns.ts";
 import { DEMO_FILES, DEMO_HEAD, DEMO_REFS, DEMO_DIFF_LIMITS, DEMO_MAIN, DEMO_BRANCH_COMPARISON, DEMO_DIFF, DEMO_BRANCH_DIFF, DEMO_PR_LOG, DEMO_PR } from "./repoFixtures.ts";
 
@@ -597,6 +597,9 @@ export async function paneRoute(url: URL, method: string, init: RequestInit | un
     const agent = launch?.kind ?? null;
     const firstFault = firstMessageFault(body["first_message"], agent);
     if (firstFault !== null) return error("invalid_first_message", firstFault, 400);
+    const projectOf = (w: typeof workspace): string => w.worktree?.repo_key ?? w.workspace_id;
+    const ofProject = new Set(snap.workspaces.filter((w) => projectOf(w) === projectOf(workspace)).map((w) => w.workspace_id));
+    if (body["collie"] === true && snap.panes.some((p) => collies.has(p.pane_id) && ofProject.has(p.workspace_id))) return error("collie_exists", "This project already has a Collie", 409);
     // a session resumed from the history dialog is the one the new pane shows, as herdr reports a pane's
     // session; any other two arguments (`--effort high`, `--settings {"ultracode":true}`) name none
     const resumed = resumedSession(agent, launch?.args);
@@ -610,6 +613,7 @@ export async function paneRoute(url: URL, method: string, init: RequestInit | un
     const pane: Pane = { ...structuredClone(template), pane_id: `${id}:p${takeWorkspaceNumber().toString(36)}`, tab_id: tabId, terminal_id: `${id}:term${number}`, workspace_id: id, label: null, title: null, agent, agent_session: resumed === null || agent === null ? null : { agent, kind: "id", source: "demo", value: resumed }, agent_status: agent ? "working" : "unknown", cwd, foreground_cwd: cwd, focused: false, terminal_title: null, terminal_title_stripped: null, revision: 1 };
     snap.panes.push(pane);
     addAgent(pane);
+    if (body["collie"] === true && agent) collies.add(pane.pane_id);
     const label = String(body["label"] ?? "");
     snap.tabs.push({ ...structuredClone(snap.tabs[0]!), tab_id: tabId, workspace_id: id, label, number, agent_status: pane.agent_status, focused: false, pane_count: 1 });
     addDemoLayout(id, tabId, pane.pane_id);

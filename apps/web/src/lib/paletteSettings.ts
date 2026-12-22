@@ -28,7 +28,7 @@ export function settingsPageEntries(t: Translate): SettingsPageEntry[] {
     { id: "runtime", label: t("Runtime"), aliases: [t("Terminal runtime"), t("In use")].join(" ") },
     { id: "environments", label: t("PCs & devices"), aliases: [t("Connect devices"), t("Other PCs"), t("Add PC"), t("Show in sidebar"), t("phone install keep screen on app")].join(" ") },
     { id: "github", label: t("GitHub"), aliases: [t("Show pull requests"), t("pull requests PR badge gh")].join(" ") },
-    { id: "experimental", label: t("Experimental"), aliases: `${t("Start a replaced server again")} ${t("Named agent groups")} ${t("Lock pinned agents")} ${t("Codex panes: let Codex select and scroll")} ${t("OMP: side conversations chip")}` },
+    { id: "experimental", label: t("Experimental"), aliases: `${t("Start a replaced server again")} ${t("Named agent groups")} ${t("Lock pinned agents")} ${t("Collie")} ${t("Codex panes: let Codex select and scroll")} ${t("OMP: side conversations chip")}` },
     { id: "about", label: t("About"), aliases: t("version update release herdr") },
     { id: "chat", section: "voice", label: t("Voice input"), aliases: t("dictation microphone speech openai") },
     { id: "chat", section: "voice-more", label: t("Dictation language"), aliases: "" },

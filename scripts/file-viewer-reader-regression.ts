@@ -71,11 +71,24 @@ export async function fileViewerReader(m: FileViewerShared) {
   });
   await page.addInitScript(recordHistory);
   const viewerWait = tracedWait(page);
-  // a freeze these guard lasts many seconds (the slow Markdown file highlighted on the page's own
-  // thread held it past a 10s click); a loaded CI runner stretches the app's ordinary work to just
-  // over 1s (1065ms seen on CI), which is no freeze
-  const frozen = async (since = 0) => (await page.evaluate(() => (window as unknown as { longTasks?: { startTime: number; duration: number }[] }).longTasks ?? []))
-    .filter(({ startTime, duration }) => startTime >= since && duration >= 2_000).map(({ duration }) => duration);
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Performance.enable");
+  /** Where a step starts, in ms: the page's clock, how long tasks have held its thread, and how long the thread worked. */
+  const stepStart = async () => {
+    const { metrics } = await cdp.send("Performance.getMetrics");
+    const ms = (metric: string): number => metrics.find(({ name }) => name === metric)!.value * 1_000;
+    return { at: await page.evaluate(() => performance.now()), held: ms("TaskDuration"), worked: ms("ThreadTime") };
+  };
+  // a freeze these guard is many seconds of work (the slow Markdown file highlighted on the page's own
+  // thread held it past a 10s click); a loaded CI runner stretches the app's ordinary work past two
+  // (2161ms seen on CI), so a task counts for the share of its time the thread worked in the step
+  const frozen = async (since: Awaited<ReturnType<typeof stepStart>>) => {
+    const { held, worked } = await stepStart();
+    const share = Math.min(1, (worked - since.worked) / (held - since.held));
+    assert.ok(share > 0, "one page thread is measured from the step's start to its end");
+    return (await page.evaluate(() => (window as unknown as { longTasks?: { startTime: number; duration: number }[] }).longTasks ?? []))
+      .filter(({ startTime, duration }) => startTime >= since.at && duration * share >= 2_000).map(({ duration }) => duration);
+  };
   page.setDefaultTimeout(10_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -97,7 +110,7 @@ export async function fileViewerReader(m: FileViewerShared) {
   const contentsLink = page.getByRole("button", { name: "contents page", exact: true });
   const filesDialog = page.getByRole("dialog", { name: "Files", exact: true });
   const reader = { browser, preview, filesDialog, textPopup, panel, closePanel, setFileOpen, page, notesLink, videoLink, pane, sidePane, origin, errors, viewerWait,
-    frozen, context, contentsLink };
+    stepStart, frozen, context, contentsLink };
   if (!m.units.firstVisit) return reader;
   await page.goto(`${origin}/api/health`);
   await page.goto(`${origin}/?pane=${encodeURIComponent(pane)}`);

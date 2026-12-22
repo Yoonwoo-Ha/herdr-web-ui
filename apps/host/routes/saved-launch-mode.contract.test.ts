@@ -2,12 +2,14 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { IsolatedCore, coreFolder, stoppedCleanly } from "../../../scripts/test-hc.ts";
+import type { Machine } from "../../../packages/protocol/machines.ts";
+import type { SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { createOvisClient, type OvisClient } from "../../../packages/sdk/index.ts";
 
 /**
- * The mode saved in Settings, on the real command line of what the SDK starts: this server's own process, a runtime of
- * the test's own (Herdr 1, and herdr-core where OVIS_TEST_HC_BIN names it), and stand-in agents that write down the
- * arguments they were started with.
+ * What a launch through this server starts on a real runtime: the mode saved in Settings on the agent's command line, and
+ * the project's Collie. This server's own process, a runtime of the test's own (Herdr 1, and herdr-core where
+ * OVIS_TEST_HC_BIN names it), and stand-in agents that write down the arguments they were started with.
  */
 const HC = process.env["OVIS_TEST_HC_BIN"];
 const HERDR = process.env["HERDR_BIN"] ?? "herdr";
@@ -44,29 +46,30 @@ function pc(root: string, env: Record<string, string>) {
   run(["git", "init", "-q", "-b", "main"], own, repo);
   run([...git, "commit", "-q", "--allow-empty", "-m", "first"], own, repo);
   let seen = 0;
-  /** the arguments of the next agent that starts, whichever kind */
-  const next = async (kind: string) => {
+  /** the process and the arguments of the next agent that starts, whichever kind */
+  const launched = async (kind: string) => {
     const file = await until(() => { const files = readdirSync(started).filter((name) => !name.startsWith(".")); return files.length > seen ? files : undefined; }, `${kind} to start`)
       .then((files) => files.find((name) => name.startsWith(`${kind}.`)));
     if (file === undefined) throw new Error(`another agent than ${kind} started`);
     const args = readFileSync(join(started, file), "utf8").split("\n").slice(0, -1);
     rmSync(join(started, file));
     seen = 0;
-    return args;
+    return { args, pid: Number(file.slice(kind.length + 1)) };
   };
-  return { env: own, repo, next };
+  return { env: own, repo, launched, next: async (kind: string) => (await launched(kind)).args };
 }
 
-async function serve(root: string, env: Record<string, string>): Promise<{ url: string; client: OvisClient }> {
+async function serve(root: string, env: Record<string, string>): Promise<{ url: string; client: OvisClient; stop: () => Promise<void> }> {
   const port = 20_000 + Math.floor(Math.random() * 40_000);
   const server = Bun.spawn([process.execPath, join(import.meta.dir, "../index.ts")], {
     env: { ...env, HOST: "127.0.0.1", PORT: String(port), OVIS_STATE_DIR: join(root, "ovis-state") }, stdin: "ignore", stdout: "ignore", stderr: "pipe",
   });
-  cleanups.push(async () => { server.kill(); await server.exited; });
+  const stop = async () => { server.kill(); await server.exited; };
+  cleanups.push(stop);
   const url = `http://127.0.0.1:${port}`;
   const client = createOvisClient({ url });
   await until(() => server.exitCode !== null ? Promise.reject(new Error("the server exited")) : client.workspaces.list().catch(() => undefined), "the server", 40_000);
-  return { url, client };
+  return { url, client, stop };
 }
 
 async function check(root: string, env: Record<string, string>, runtime: Record<string, string>): Promise<void> {
@@ -103,30 +106,94 @@ async function check(root: string, env: Record<string, string>, runtime: Record<
   expect(await next("claude")).toEqual([]);
 }
 
-describe.skipIf(process.platform === "win32")("the saved launch mode on an SDK caller's agent", () => {
-  it.skipIf(!HC)("reaches the agent's command line on herdr-core", async () => {
-    const folder = coreFolder();
-    const { root } = folder;
-    const env = { ...folder.env, PATH: `${join(root, "bin")}:${folder.env["PATH"]!}`, SHELL: "/bin/sh" };
-    const core = new IsolatedCore(HC!, { root, env });
-    cleanups.push(async () => { expect(stoppedCleanly(await core.stop())).toBe(true); });
-    await core.start();
-    await check(root, folder.env, { OVIS_RUNTIME: "herdr-core", OVIS_HC_BIN: HC!, OVIS_HC_ENV: JSON.stringify(env) });
-  }, TEST_MS);
+/** The project's Collie, as each device reads it from the server: called once, kept over a restart, and ended with its process. */
+async function checkCollie(root: string, env: Record<string, string>, runtime: Record<string, string>): Promise<void> {
+  const { env: own, repo, launched } = pc(root, env);
+  let server = await serve(root, { ...own, ...runtime });
+  const roster = async () => (await (await fetch(`${server.url}/api/session`)).json() as { snapshot: SessionSnapshot }).snapshot;
+  const collies = async () => (await roster()).collies;
+  const post = (path: string, body: unknown) => fetch(server.url + path, { method: "POST", headers: { "content-type": "application/json", origin: server.url }, body: JSON.stringify(body) });
+  const call = (workspace_id: string) => post("/api/tab/create", { workspace_id, label: "Collie", agent: { kind: "claude" }, collie: true });
 
-  it.skipIf(process.env["HERDR_TEST_MODE"] === "unit" || !Bun.which(HERDR))("reaches the agent's command line on Herdr 1", async () => {
-    const root = mkdtempSync("/tmp/ovis-mode-");
-    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
-    const session = `ovis-test-mode-${process.pid}`;
-    const env = { PATH: process.env["PATH"]!, HOME: join(root, "home"), XDG_CONFIG_HOME: join(root, "config"), XDG_STATE_HOME: join(root, "state"), XDG_RUNTIME_DIR: join(root, "run") };
-    for (const folder of ["home", "config", "state", "run"]) mkdirSync(join(root, folder), { mode: 0o700 });
-    const socket = join(root, "config", "herdr", "sessions", session, "herdr.sock");
-    mkdirSync(join(root, "config", "herdr", "sessions", session), { recursive: true });
-    const herdr = Bun.spawn([Bun.which(HERDR)!, "--session", session, "server"], {
-      env: { ...env, PATH: `${join(root, "bin")}:${env.PATH}`, SHELL: "/bin/sh" }, stdin: "ignore", stdout: "ignore", stderr: "ignore",
-    });
-    cleanups.push(async () => { herdr.kill(); await herdr.exited; });
-    await until(() => existsSync(socket) || undefined, "the herdr session");
-    await check(root, env, { OVIS_RUNTIME: "herdr", HERDR_SOCKET: socket });
-  }, TEST_MS);
+  const { workspace_id: project } = await server.client.workspaces.create({ cwd: repo, label: "ovis-test-collie" });
+  expect(await collies()).toEqual([]);
+  expect((await post("/api/tab/create", { workspace_id: project, collie: true })).status).toBe(400);
+  // two devices at the same moment
+  const answers = await Promise.all([call(project), call(project)]);
+  expect(answers.map((answer) => answer.status).toSorted((a, b) => a - b)).toEqual([200, 409]);
+  const { pane_id: collie, agent_started: started } = await answers.find((answer) => answer.ok)!.json() as { pane_id: string; agent_started: boolean };
+  expect(started).toBe(true);
+  expect(await answers.find((answer) => !answer.ok)!.json()).toMatchObject({ error: { code: "collie_exists" } });
+  const { pid } = await launched("claude");
+  expect(await collies()).toEqual([collie]);
+  // the PC list, which a page draws its sidebar from, reads the roster on its own
+  const listed = async () => (await (await fetch(`${server.url}/api/machines`)).json() as { machines: Machine[] }).machines.find((machine) => machine.kind === "local")?.snapshot?.collies;
+  await until(async () => (await listed())?.includes(collie) || undefined, "the PC list to name the Collie");
+
+  // another agent of the project is none, and the first worktree, which gives the workspace its repository, ends nothing
+  expect((await post("/api/tab/create", { workspace_id: project, agent: { kind: "claude" } })).status).toBe(200);
+  await launched("claude");
+  const side = await server.client.workspaces.worktrees.create({ workspaceId: project, branch: "side", path: join(root, "side") });
+  expect(await collies()).toEqual([collie]);
+  expect((await call(side.workspace_id)).status).toBe(409);
+
+  await server.stop();
+  server = await serve(root, { ...own, ...runtime });
+  expect(await collies()).toEqual([collie]);
+  expect((await call(project)).status).toBe(409);
+
+  // its process ends, and one of the same kind started in its terminal by hand is not it
+  process.kill(pid);
+  await until(async () => (await collies())?.length === 0 || undefined, "the Collie to end");
+  const terminal = (await roster()).panes.find((pane) => pane.pane_id === collie);
+  if (terminal) {
+    expect((await post("/api/pane/input", { pane_id: collie, text: "claude" })).status).toBe(200);
+    expect((await post("/api/pane/keys", { pane_id: collie, keys: ["Enter"] })).status).toBe(200);
+    expect((await launched("claude")).pid).not.toBe(pid);
+    expect(await collies()).toEqual([]);
+  }
+  const again = await call(project);
+  expect(again.status).toBe(200);
+  await launched("claude");
+  expect(await collies()).toEqual([(await again.json() as { pane_id: string }).pane_id]);
+}
+
+type Check = typeof check;
+
+async function onCore(checked: Check): Promise<void> {
+  const folder = coreFolder();
+  const { root } = folder;
+  const env = { ...folder.env, PATH: `${join(root, "bin")}:${folder.env["PATH"]!}`, SHELL: "/bin/sh" };
+  const core = new IsolatedCore(HC!, { root, env });
+  cleanups.push(async () => { expect(stoppedCleanly(await core.stop())).toBe(true); });
+  await core.start();
+  await checked(root, folder.env, { OVIS_RUNTIME: "herdr-core", OVIS_HC_BIN: HC!, OVIS_HC_ENV: JSON.stringify(env) });
+}
+
+async function onHerdr1(checked: Check): Promise<void> {
+  const root = mkdtempSync("/tmp/ovis-mode-");
+  cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+  const session = `ovis-test-mode-${process.pid}`;
+  const env = { PATH: process.env["PATH"]!, HOME: join(root, "home"), XDG_CONFIG_HOME: join(root, "config"), XDG_STATE_HOME: join(root, "state"), XDG_RUNTIME_DIR: join(root, "run") };
+  for (const folder of ["home", "config", "state", "run"]) mkdirSync(join(root, folder), { mode: 0o700 });
+  const socket = join(root, "config", "herdr", "sessions", session, "herdr.sock");
+  mkdirSync(join(root, "config", "herdr", "sessions", session), { recursive: true });
+  const herdr = Bun.spawn([Bun.which(HERDR)!, "--session", session, "server"], {
+    env: { ...env, PATH: `${join(root, "bin")}:${env.PATH}`, SHELL: "/bin/sh" }, stdin: "ignore", stdout: "ignore", stderr: "ignore",
+  });
+  cleanups.push(async () => { herdr.kill(); await herdr.exited; });
+  await until(() => existsSync(socket) || undefined, "the herdr session");
+  await checked(root, env, { OVIS_RUNTIME: "herdr", HERDR_SOCKET: socket });
+}
+
+const NO_HERDR = process.env["HERDR_TEST_MODE"] === "unit" || !Bun.which(HERDR);
+
+describe.skipIf(process.platform === "win32")("the saved launch mode on an SDK caller's agent", () => {
+  it.skipIf(!HC)("reaches the agent's command line on herdr-core", () => onCore(check), TEST_MS);
+  it.skipIf(NO_HERDR)("reaches the agent's command line on Herdr 1", () => onHerdr1(check), TEST_MS);
+});
+
+describe.skipIf(process.platform === "win32")("a project's Collie", () => {
+  it.skipIf(!HC)("is one agent, kept over a restart and ended with its process, on herdr-core", () => onCore(checkCollie), TEST_MS);
+  it.skipIf(NO_HERDR)("is one agent, kept over a restart and ended with its process, on Herdr 1", () => onHerdr1(checkCollie), TEST_MS);
 });

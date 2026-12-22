@@ -27,6 +27,7 @@ const NAMED_CAUSES: ReadonlyArray<[RegExp, () => string]> = [
 ];
 
 const SENTENCE_BY_CODE: Readonly<Record<string, () => string>> = {
+  collie_exists: () => t("This project already has a Collie. Press the project to see it."),
   preferences_unwritable: () => t("The server cannot save settings: check that its state folder is writable."),
 };
 

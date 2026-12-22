@@ -406,10 +406,23 @@ export function orderOf(machineId: string): DemoOrder {
   if (!order) { const epoch = crypto.randomUUID(); order = { epoch, seq: 0, legacy: false, accepted: epoch, cached: null }; orders.set(machineId, order); }
   return order;
 }
+/** the panes called as a project's Collie on this PC */
+export const collies = new Set<string>();
+/** As the host (apps/host/core/collies.ts): of two in one project, after a tab was moved there, the one called last. */
+function collieOfEach({ panes, workspaces }: SessionSnapshot): string[] {
+  const byProject = new Map<string, string>();
+  for (const id of collies) {
+    const pane = panes.find((each) => each.pane_id === id);
+    const workspace = pane && workspaces.find((each) => each.workspace_id === pane.workspace_id);
+    if (workspace) byProject.set(workspace.worktree?.repo_key ?? workspace.workspace_id, id);
+  }
+  return [...byProject.values()];
+}
 export function readSnapshot(machine: Machine): SessionSnapshot | null {
   if (!machine.snapshot) return null;
   const order = orderOf(machine.id);
-  return order.legacy ? structuredClone(machine.snapshot) : { ...structuredClone(machine.snapshot), order_epoch: order.epoch, read_seq: order.seq };
+  if (order.legacy) return structuredClone(machine.snapshot);
+  return { ...structuredClone(machine.snapshot), collies: collieOfEach(machine.snapshot), order_epoch: order.epoch, read_seq: order.seq };
 }
 export function readRoster(): Machine[] {
   return machines.map((machine) => {

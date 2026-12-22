@@ -21,20 +21,20 @@ import type { FileViewerPanel } from "./file-viewer-panel-regression.ts";
 export async function fileViewerTransitions(m: FileViewerShared, a: FileViewerReader, b: FileViewerPanel) {
   const { withoutWorker, root, longPreviewHeadings, markdownPath, openSettingsByKeys, reportUrl, activateInTranscript,
     reportArrivals } = m;
-  const { origin, context, pane, page, frozen, contentsLink, errors, browser } = a;
+  const { origin, context, pane, page, stepStart, frozen, contentsLink, errors, browser } = a;
   const { virtualRows } = b;
   /** The report is a panel the server keeps for the pane's tab, and shows in every page opened after: its tab lets go of it. */
   const letReportGo = async (): Promise<void> => {
     const { panels } = await (await fetch(`${origin}${BROWSER_PANELS_PATH}`)).json() as BrowserPanelList;
     for (const panel of panels) await fetch(`${origin}${BROWSER_PANELS_PATH}/${panel.id}`, { method: "DELETE" });
   };
-  let checkedUntil = 0;
+  // a load gives the page a new clock and a new thread: the first step starts with the page
+  let checkedUntil = { at: 0, held: 0, worked: 0 };
   const noLongTask = async (name: string): Promise<void> => {
-    const readAt = await page.evaluate(() => new Promise<number>((resolve) => {
-      requestAnimationFrame(() => setTimeout(() => resolve(performance.now()), 0));
-    }));
+    await page.evaluate(() => new Promise<void>((resolve) => { requestAnimationFrame(() => setTimeout(resolve, 0)); }));
+    const now = await stepStart();
     const longTasks = await frozen(checkedUntil);
-    checkedUntil = readAt;
+    checkedUntil = now;
     assert.deepEqual(longTasks, [], `${name}: no task held the page for two seconds`);
   };
   if (m.units.standalone) for (const width of [1280, 601, 600, 390]) {

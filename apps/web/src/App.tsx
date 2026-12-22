@@ -138,6 +138,7 @@ import { paneMoveNotice, useLayoutNotice, useLayoutRefused, useMoveRefused } fro
 import { PaneOpenContext, PanePressContext } from "./lib/paneSubmitContext.ts";
 import { CrashProbe, RegionCrash } from "./components/AppCrash.tsx";
 import { RenderBoundary } from "./components/RenderBoundary.tsx";
+import { shownCollies } from "./lib/collie.ts";
 import { usePaneLens, usePaneLensState, usePaneViewPicks } from "./lib/usePaneLens.ts";
 import { useShownCount } from "./lib/usageCounters.ts";
 import { moreFilesRun } from "./lib/appCounting.ts";
@@ -446,8 +447,9 @@ export function App() {
   // health read keeps this PC's last answer (lib/healthPresentation.ts)
   const terminalAttach = targetHerdr?.terminal_attach !== false || targetHerdr?.terminal_mirror === true;
   const attachOn = (machineId: string): boolean => { const herdr = herdrOn(machineId); return herdr?.terminal_attach !== false || herdr?.terminal_mirror === true; };
+  const collieAt = (machineId: string, paneId: string): boolean => shownCollies(settings, machines.find((machine) => machine.id === machineId)?.snapshot).includes(paneId);
 
-  const { lenses, view, pressPane: basePressPane } = usePaneLens({ settings, selectedPaneId, selectedMachineId, selectedPane, selectedAgent, terminalAttach, attachOn, notificationViewTarget, setNotificationViewTarget, lens, setLens, viewPicks, terminalPeek, setTerminalPeek });
+  const { lenses, view, pressPane: basePressPane } = usePaneLens({ settings, selectedPaneId, selectedMachineId, selectedPane, selectedAgent, terminalAttach, attachOn, collieAt, notificationViewTarget, setNotificationViewTarget, lens, setLens, viewPicks, terminalPeek, setTerminalPeek });
   const pressPane = useCallback((machineId: string, paneId: string): void => {
     warmPaneSwitch(basePressPane, machineId, paneId);
   }, [basePressPane]);
@@ -856,7 +858,7 @@ export function App() {
           closeTabRequest={closeTabRequest} clearCloseTabRequest={clearCloseTabRequest} paneActionsRef={paneActionsRef} openFile={openFile} openDiff={openDiff} showPullRequests={settings.showPullRequests} docPanels={filePanelAvailable} docLists={listsOn} fileEditable={fileEditable} setConnected={setConnected}
           setConnectedBefore={setConnectedBefore} paneLost={paneLost} setOutputStopped={setOutputStopped} setReportedBy={setReportedBy}
           handleServerMessage={handleServerMessage} picks={picks} selectPane={selectPane} selectedPane={selectedPane} selectedWorkspace={selectedWorkspace}
-          targetHerdr={targetHerdr} selectedTitle={selectedTitle} tabPanelLabel={tabPanelLabel} terminalAttach={terminalAttach} lenses={lenses} view={view}
+          targetHerdr={targetHerdr} selectedTitle={selectedTitle} tabPanelLabel={tabPanelLabel} terminalAttach={terminalAttach} lenses={lenses} collieAt={collieAt} view={view}
           pickView={pickView} setView={setView} openUnsent={openUnsent} splitOn={splitOn} others={others} shownSlots={shownSlots} rects={rects} follows={follows}
           activateSlot={activateSlot} closeSlot={closeSlot} selectInSlot={selectInSlot} dockSide={dockSide} splitDragOn={splitDragOn} paneDragOver={paneDragOver}
           paneDragLeave={paneDragLeave} paneDrop={paneDrop} dividers={dividers} resizeDivider={resizeDivider} gridPreview={gridPreview} actions={actions}

@@ -117,6 +117,38 @@ it("the demo moves a one-pane tab to another workspace without stale tab or work
   }
 });
 
+it("the demo names one Collie of each project, the one called last where a tab was moved to a project that has one", async () => {
+  const saved = new Map(["window", "location", "PushManager"].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  try {
+    const storage = new Map<string, string>();
+    (globalThis as any).location = new URL("http://demo.test/demo/app/");
+    (globalThis as any).window = {
+      fetch, WebSocket, EventSource: class {}, __ovisDemoHoldTurn: true,
+      localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) },
+    };
+    const transport = "../apps/web/site/demo/transport.ts?collies";
+    await import(transport);
+    const demo = (globalThis as any).window;
+    const post = async (url: string, body: unknown) => (await demo.fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+    const collies = async () => (await (await demo.fetch("/api/session")).json()).snapshot.collies;
+    const project = async (label: string) => (await post("/api/workspace/create", { cwd: `/home/demo/${label}`, label })).workspace_id as string;
+    const call = async (workspace: string) => (await post("/api/tab/create", { workspace_id: workspace, agent: { kind: "claude" }, collie: true })).pane_id as string;
+    const from = await project("collie-from");
+    const to = await project("collie-to");
+    const first = await call(from);
+    const last = await call(to);
+    assert.deepEqual((await collies()).toSorted(), [first, last].toSorted());
+    const tab = (await (await demo.fetch("/api/session")).json()).snapshot.panes.find((pane: any) => pane.pane_id === first).tab_id;
+    await post("/api/tab/move-to-workspace", { tab_id: tab, workspace_id: to });
+    assert.deepEqual(await collies(), [last]);
+  } finally {
+    for (const [key, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete (globalThis as any)[key];
+    }
+  }
+});
+
 it("the demo reads a resumed session from an agent's own resume flag, never from other launch arguments", async () => {
   const saved = new Map(["window", "location", "PushManager"].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   try {

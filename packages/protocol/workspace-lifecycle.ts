@@ -47,6 +47,8 @@ export interface TabMovedToWorkspace {
 /** POST /api/tab/create: the workspace is required; `label` names the new tab. */
 export interface CreateTabRequest extends CreateWorkspaceRequest {
   workspace_id: string;
+  /** the agent is called as the Collie of the workspace's project: refused while the project has one (409 collie_exists) */
+  collie?: boolean;
 }
 
 /** POST /api/worktree/create: branch is the new checkout's branch (created from base, or HEAD, unless it exists). */

@@ -68,7 +68,8 @@ export function withoutTabPins(keys: readonly string[], machineId: string, panes
   return keys.filter((key) => !gone.has(key));
 }
 
-export function pinnedFirst<T extends { tab_id: string }>(tabs: readonly T[], pinned: ReadonlySet<string>): T[] {
-  if (pinned.size === 0) return [...tabs];
-  return [...tabs.filter((tab) => pinned.has(tab.tab_id)), ...tabs.filter((tab) => !pinned.has(tab.tab_id))];
+/** The row as it is drawn: `lead` (a Collie's tab, lib/collie.ts), then the pinned tabs, then the rest. */
+export function pinnedFirst<T extends { tab_id: string }>(tabs: readonly T[], pinned: ReadonlySet<string>, lead: ReadonlySet<string> = new Set()): T[] {
+  const place = (tab: T): number => lead.has(tab.tab_id) ? 0 : pinned.has(tab.tab_id) ? 1 : 2;
+  return pinned.size + lead.size === 0 ? [...tabs] : [0, 1, 2].flatMap((group) => tabs.filter((tab) => place(tab) === group));
 }

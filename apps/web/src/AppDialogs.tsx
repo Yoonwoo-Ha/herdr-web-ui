@@ -175,7 +175,7 @@ export function AppDialogs({
         onCreated={(paneId, agentStarted, messageWaits = false) => {
           closeNewSession();
           if (agentStarted) actions.agentStarted(newSessionMachineId, paneId);
-          if (messageWaits) pickView(newSessionMachineId, paneId, "chat", null);
+          if (messageWaits || newTab?.collie) pickView(newSessionMachineId, paneId, "chat", null);
           selectTarget(newSessionMachineId, paneId);
           afterTabCreate(() => optimisticRoster.isProvisionalPane(newSessionMachineId, paneId)
             || !machinesRef.current.find((m) => m.id === newSessionMachineId)?.snapshot?.panes.some((p) => p.pane_id === paneId));

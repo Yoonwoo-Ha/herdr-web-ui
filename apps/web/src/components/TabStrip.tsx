@@ -36,6 +36,7 @@ import { useSidebarStatus } from "../lib/sidebarActivity.tsx";
 import { RosterPanes, useRosterSnapshot, useRosterStore } from "../lib/rosterStore.ts";
 import { shallowEqual, useSettingsSelector, useSettingsStore } from "../lib/settingsSelectors.ts";
 import { AgentMark } from "./AgentMark.tsx";
+import { collieTabs } from "../lib/collie.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { displayPaneTitle } from "./SidebarParts.tsx";
 import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
@@ -127,6 +128,7 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
     (s) => ({
       phoneTabs: s.phoneTabs,
       pinnedTabs: s.pinnedTabs,
+      collie: s.collie,
       autoTabNames: s.autoTabNames,
       statusIndicators: s.statusIndicators,
     }),
@@ -232,8 +234,12 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
   // the panes this strip has had in its roster, by pin key: only such a pane, gone since, tells that its pin is a closed tab's
   const seenPanes = useRef(new Set<string>());
   useEffect(() => { for (const pane of snapshot.panes) seenPanes.current.add(tabPinKey(machineId, pane)); }, [machineId, snapshot.panes]);
-  const tabs = pinnedFirst(ordered, pinnedIds);
+  const collies = collieTabs(settings, snapshot);
+  const tabs = pinnedFirst(ordered, pinnedIds, collies);
   const pinnedCount = ordered.filter((tab) => pinnedIds.has(tab.tab_id)).length;
+  // a Collie's tab stands before the pinned ones and does not move
+  const still = ordered.filter((tab) => collies.has(tab.tab_id)).length;
+  const lead = ordered.filter((tab) => collies.has(tab.tab_id) || pinnedIds.has(tab.tab_id)).length;
   const openCompact = pinnedIds.has(selectedPane.tab_id) && editing?.tabId !== selectedPane.tab_id;
   // every tab still open on this PC: a tab moved to another workspace keeps its unfinished name
   const tabIds = snapshot.tabs.map((tab) => tab.tab_id).join("\n");
@@ -281,10 +287,10 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
   const externalDragActive = useRef(false);
   // herdr keeps its own order: a move in the drawn row is told to it there, and that order is what answers the move
   const moveDrawnTab = async (tabId: string, boundary: number): Promise<TabMoved> => {
-    const told = herdrTabBoundary(ordered.map((tab) => tab.tab_id), tabs.map((tab) => tab.tab_id), pinnedCount, tabId, boundary);
+    const told = herdrTabBoundary(ordered.map((tab) => tab.tab_id), tabs.map((tab) => tab.tab_id), lead, tabId, boundary, still);
     return told === null ? { ok: true, tabs: ordered } : moveTab(tabId, told);
   };
-  const reorder = useTabReorder({ owner: `${machineId}:${workspace.workspace_id}`, tabs, order: ordered, strip, moveTab: moveDrawnTab, fixed: !reorderable, lead: pinnedCount,
+  const reorder = useTabReorder({ owner: `${machineId}:${workspace.workspace_id}`, tabs, order: ordered, strip, moveTab: moveDrawnTab, fixed: !reorderable, lead, still,
     failed: (reason) => setError(t("Move failed: {reason}", { reason: said(reason) })),
     stale: () => setError(t("Tab order did not refresh. Try again.")),
     outside: splitDrag ? {
@@ -502,7 +508,7 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
   const rowShown = !tabsHidden || editing !== null;
   const openIndex = Math.max(0, tabs.findIndex((tab) => tab.tab_id === selectedPane.tab_id));
   const editingIndex = editing ? tabs.findIndex((tab) => tab.tab_id === editing.tabId) : -1;
-  const inRow = room === null ? null : new Set(tabsInRow(tabs.length, openIndex, room.width, room.add, room.open, editingIndex, room.gap, pinnedCount));
+  const inRow = room === null ? null : new Set(tabsInRow(tabs.length, openIndex, room.width, room.add, room.open, editingIndex, room.gap, pinnedCount, lead));
   const leftOut = inRow === null ? [] : tabs.filter((_, index) => !inRow.has(index));
   const drawnNext = (index: number): boolean => inRow === null ? index + 1 < tabs.length : inRow.has(index + 1);
   if (moreAnchor && leftOut.length === 0) setMoreAnchor(null);
@@ -655,7 +661,7 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
     });
   };
   // never a pinned tab or one holding a locked agent, and never for a watching device (lib/tabBulkClose.ts)
-  const bulkTargets = (tab: HerdrTab, scope: TabCloseScope): HerdrTab[] => closable ? tabsToBulkClose(snapshot, machineId, tab.tab_id, scope, settings.pinnedTabs, paneLocked) : [];
+  const bulkTargets = (tab: HerdrTab, scope: TabCloseScope): HerdrTab[] => closable ? tabsToBulkClose(snapshot, machineId, tab.tab_id, scope, settings.pinnedTabs, paneLocked, collies) : [];
   const offersOf = (tab: HerdrTab): TabOffers => ({ others: offeredTabs(snapshot.panes, bulkTargets(tab, "others")), right: offeredTabs(snapshot.panes, bulkTargets(tab, "right")) });
   // a tab's menu opens with the tabs each of its bulk closes would take as they stand at that moment
   const openMenu = (menu: Omit<TabMenu, "offers">): void => setPicker({ ...menu, offers: offersOf(menu.tab) });
@@ -808,7 +814,7 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
     const at = tabs.findIndex((entry) => entry.tab_id === tab.tab_id);
     const pinned = pinnedIds.has(tab.tab_id);
     // a tab moves only among its own group: the pinned tabs, or the ones drawn after them
-    const [first, last] = pinned ? [0, pinnedCount - 1] : [pinnedCount, tabs.length - 1];
+    const [first, last] = at < still ? [at, at] : at < lead ? [still, lead - 1] : [lead, tabs.length - 1];
     return [
       ...(reorderable && !reorder.moving && at > first
         ? [{ id: "move-left", label: t("Move tab left"), title: about(t("Move tab left")), icon: ArrowLeft, run: () => reorder.moveAdjacent(tab.tab_id, -1) }] : []),

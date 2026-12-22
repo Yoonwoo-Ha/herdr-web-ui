@@ -24,6 +24,7 @@ import { modalOpenBesides, shortcutDisplayKeys, formatKeys, type ShortcutId } fr
 import { useSettings } from "../lib/settings.ts";
 import { usePaneLocked } from "../lib/paneLocks.ts";
 import { tabsToBulkClose, type TabCloseScope } from "../lib/tabBulkClose.ts";
+import { collieTabs } from "../lib/collie.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { displayPaneTitle, StatusBadge } from "./SidebarParts.tsx";
 import { useSettingsPages } from "../lib/settingsPages.ts";
@@ -365,7 +366,7 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
   const browseStart = selectedPane && panePath(selectedPane) ? panePath(selectedPane) : null;
   const tabShown = selectedPane !== undefined;
   // the open tab's bulk closes, only where its row's menu would close a tab too (lib/tabBulkClose.ts), and never on a PC this device only watches
-  const bulkCloses = (scope: TabCloseScope): boolean => !watching && !!snapshot && selectedTab !== null && tabsToBulkClose(snapshot, machineId, selectedTab, scope, settings.pinnedTabs, paneLocked).length > 0;
+  const bulkCloses = (scope: TabCloseScope): boolean => !watching && !!snapshot && selectedTab !== null && tabsToBulkClose(snapshot, machineId, selectedTab, scope, settings.pinnedTabs, paneLocked, collieTabs(settings, snapshot)).length > 0;
   const closesOthers = bulkCloses("others");
   const closesRight = bulkCloses("right");
   const { repositoryWorkspaces } = useRepositoryWorkspaces({ machineId, snapshot, online, watching, offered: worktreesOffered, listWorktrees: api.listWorktrees, readWorktreeInventory: api.readWorktreeInventory });

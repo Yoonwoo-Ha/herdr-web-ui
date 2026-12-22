@@ -127,6 +127,7 @@ export const WORKSPACE_JA: Record<string, string> = {
   "Open worktree →": "ワークツリーを開く →",
   "Start in worktree →": "ワークツリーで開始 →",
   "Open PR #{number} in browser": "ブラウザーで PR #{number} を開く",
+  "Say what you want done. The agent is told first what a Collie does.": "してほしいことを書いてください。コリーの役割を伝える文が、その前に付いて送信されます。",
   "Open in browser": "ブラウザーで開く",
   "Directory": "作業フォルダー",
 };

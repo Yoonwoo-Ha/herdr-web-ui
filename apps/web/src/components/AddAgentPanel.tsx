@@ -5,18 +5,21 @@ import type { AgentCatalogRow } from "../../../../packages/protocol/agent-catalo
 import { ApiError } from "@ovis/sdk/host";
 import { fetchAgentCatalog } from "../lib/api.ts";
 import { addableAgents } from "../lib/agentList.ts";
+import { canBeCollie } from "../lib/collie.ts";
 import { useT } from "../lib/i18n.ts";
 import { useMachineId } from "../lib/machineContext.tsx";
 import { userErrorMessage, type UserError } from "../lib/userError.ts";
 import { AgentTile } from "./AgentTile.tsx";
 
 export interface AddAgentPanelProps {
+  /** only the agents that can be a project's Collie (lib/collie.ts) */
+  collie?: boolean;
   onReady: (agent: string) => void;
   onOpenTerminal: (paneId: string) => void;
   onBack: () => void;
 }
 
-export function AddAgentPanel({ onReady, onOpenTerminal, onBack }: AddAgentPanelProps) {
+export function AddAgentPanel({ collie = false, onReady, onOpenTerminal, onBack }: AddAgentPanelProps) {
   const t = useT();
   const machineId = useMachineId();
   const [agents, setAgents] = useState<AgentCatalogRow[] | null>(null);
@@ -27,7 +30,7 @@ export function AddAgentPanel({ onReady, onOpenTerminal, onBack }: AddAgentPanel
   useEffect(() => {
     const abort = new AbortController();
     fetchAgentCatalog(machineId, abort.signal).then(
-      (catalog) => setAgents(addableAgents(catalog.agents)),
+      (catalog) => setAgents(addableAgents(catalog.agents).filter(({ id }) => !collie || canBeCollie(id))),
       (reason: unknown) => {
         if (abort.signal.aborted) return;
         // a PC on an Ovis from before the catalog answers 404 for it
@@ -35,7 +38,7 @@ export function AddAgentPanel({ onReady, onOpenTerminal, onBack }: AddAgentPanel
       },
     );
     return () => abort.abort();
-  }, [machineId, t]);
+  }, [machineId, t, collie]);
 
   useEffect(() => {
     if (agents === null && error === null) return;

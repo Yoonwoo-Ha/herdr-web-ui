@@ -5,11 +5,11 @@ export const TAB_PINNED_WIDTH = 44;
 
 /**
  * The tabs the header's row has room for, by index: all of them, else the open tab, the one being renamed (`keep`) and
- * the first others that fit beside the More button. The first `pinned` tabs are narrow; one being renamed is not.
+ * the first others that fit beside the More button. The `pinned` tabs before `lead` are narrow; one being renamed is not.
  */
-export function tabsInRow(count: number, open: number, room: number, add: number, openWidth = TAB_MIN_WIDTH, keep = -1, gap = 0, pinned = 0): number[] {
+export function tabsInRow(count: number, open: number, room: number, add: number, openWidth = TAB_MIN_WIDTH, keep = -1, gap = 0, pinned = 0, lead = pinned): number[] {
   const all = Array.from({ length: count }, (_, index) => index);
-  const width = (index: number): number => index === open ? openWidth : index < pinned && index !== keep ? TAB_PINNED_WIDTH : TAB_MIN_WIDTH;
+  const width = (index: number): number => index === open ? openWidth : index < lead && index >= lead - pinned && index !== keep ? TAB_PINNED_WIDTH : TAB_MIN_WIDTH;
   if (all.reduce((sum, index) => sum + width(index) + gap, add) <= room) return all;
   const shown = new Set(keep >= 0 && keep < count ? [open, keep] : [open]);
   let left = room - add - TAB_MORE_WIDTH - gap;

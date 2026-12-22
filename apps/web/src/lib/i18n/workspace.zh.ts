@@ -127,6 +127,7 @@ export const WORKSPACE_ZH: Record<string, string> = {
   "Open worktree →": "打开工作树 →",
   "Start in worktree →": "在工作树中开始 →",
   "Open PR #{number} in browser": "在浏览器中打开 PR #{number}",
+  "Say what you want done. The agent is told first what a Collie does.": "写下你想完成的事。说明柯利职责的文字会加在它前面一起发送。",
   "Open in browser": "在浏览器中打开",
   "Directory": "工作目录",
 };

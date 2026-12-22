@@ -14,7 +14,7 @@ import type { FileViewerReader } from "./file-viewer-reader-regression.ts";
 export async function fileViewerPanel(m: FileViewerShared, a: FileViewerReader) {
   const { pageStateOn, root, openFiles, unmarked, reloadFollowingEnd, activateWithPaneDiagnostic,
     activateInTranscript, targetSource, fileAction, withoutWorker, markdownPath, markdownSource } = m;
-  const { preview, filesDialog, textPopup, panel, closePanel, setFileOpen, page, notesLink, videoLink, pane, sidePane, origin, errors, viewerWait, frozen, browser } = a;
+  const { preview, filesDialog, textPopup, panel, closePanel, setFileOpen, page, notesLink, videoLink, pane, sidePane, origin, errors, viewerWait, stepStart, frozen, browser } = a;
   if (m.units.firstVisit) {
     await preview.waitFor({ state: "detached" });
     await filesDialog.waitFor();
@@ -412,6 +412,7 @@ export async function fileViewerPanel(m: FileViewerShared, a: FileViewerReader) 
     await page.locator(".file-viewer").waitFor({ state: "hidden" });
 
     const coloredRows = () => page.evaluate(() => document.querySelector("diffs-container")?.shadowRoot?.querySelectorAll("[data-line] span[style*='--herdr-code-token']").length ?? 0);
+    const beforeBig = await stepStart();
     await page.getByRole("button", { name: "big", exact: true }).click();
     const big = page.getByRole("dialog", { name: "big.txt", exact: true });
     const cut = big.locator(".file-viewer-meta .file-viewer-notice");
@@ -423,7 +424,7 @@ export async function fileViewerPanel(m: FileViewerShared, a: FileViewerReader) 
     await page.waitForFunction(() => (document.querySelector("diffs-container")?.shadowRoot?.querySelectorAll("[data-line]").length ?? 0) > 0);
     assert.ok((await virtualRows()) < 500, "8 MB of text is a bounded window of rows");
     assert.equal(await big.locator(".file-viewer-text").count(), 0, "not an element per line");
-    assert.deepEqual(await frozen(), [], "no task held the page for two seconds");
+    assert.deepEqual(await frozen(beforeBig), [], "no task held the page for two seconds");
     console.log("PASS A text file past the source budget shows its first 8 MB as a window of rows, says so in its header and has no Copy");
     await page.getByRole("button", { name: "Close file", exact: true }).click();
     await page.locator(".file-viewer").waitFor({ state: "hidden" });

@@ -44,7 +44,7 @@ export function firstMessageOf(launch: NewSessionLaunch): string | null {
 }
 
 export interface NewSessionTarget {
-  tab: { workspaceId: string; cwd: string | null } | null;
+  tab: { workspaceId: string; cwd: string | null; collie?: boolean } | null;
   directory: string;
   name: string;
 }
@@ -58,7 +58,7 @@ export function createRequest(target: NewSessionTarget, launch: Exclude<NewSessi
   const message = text === null ? {} : { first_message: text, ...(connection === null ? {} : { first_message_connection: connection }) };
   const label = target.name.trim() || null;
   return target.tab
-    ? { workspace_id: target.tab.workspaceId, cwd: target.tab.cwd, label, agent: launch.agent, ...message }
+    ? { workspace_id: target.tab.workspaceId, cwd: target.tab.cwd, label, agent: launch.agent, ...message, ...(target.tab.collie ? { collie: true } : {}) }
     : { cwd: target.directory.trim() || null, label, agent: launch.agent, ...message };
 }
 

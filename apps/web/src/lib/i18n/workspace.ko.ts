@@ -127,6 +127,7 @@ export const WORKSPACE_KO: Record<string, string> = {
   "Open worktree →": "워크트리 열기 →",
   "Start in worktree →": "워크트리에서 시작 →",
   "Open PR #{number} in browser": "브라우저에서 PR #{number} 열기",
+  "Say what you want done. The agent is told first what a Collie does.": "무엇을 해야 하는지 적으세요. 콜리가 할 일을 알려 주는 안내문이 그 앞에 붙어 전송됩니다.",
   "Open in browser": "브라우저에서 열기",
   "Directory": "작업 폴더",
 };

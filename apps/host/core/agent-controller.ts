@@ -87,6 +87,8 @@ async function agentInFront(paneId: string): Promise<number | null> {
 }
 
 export class AgentController {
+  private readonly starts = new WeakMap<AgentLaunch, (paneId: string) => Promise<void>>();
+
   constructor(private readonly stores: AgentStores & Composer["options"] & Pending["options"], readonly sessions: SessionManager, private readonly shellAgents?: ShellAgentLocator,
     private readonly savedModes: () => SavedLaunchModes = () => ({})) {}
 
@@ -143,12 +145,18 @@ export class AgentController {
     return withSavedLaunchMode(agent, this.savedModes());
   }
 
+  /** `started` is a part of this agent's launch, once it runs: its first message is not queued before. */
+  onStart(agent: AgentLaunch, started: (paneId: string) => Promise<void>): void {
+    this.starts.set(agent, started);
+  }
+
   launch(paneId: string, agent: AgentLaunch, launched?: (pid: number) => void, resumeLock?: ResumeLock, current = this.sessions.captureLifetime(), env?: NewPane["env"]) {
     const customHome = env && (Object.hasOwn(env, "HOME") || Object.hasOwn(env, "CODEX_HOME"));
     return agentLaunch(paneId, agent, launched, this.shellAgents, {
       guard: current, ...(resumeLock && { resumeLock }), codexStatuslineHome: customHome ? undefined : this.stores.codexStatuslineHome,
-    }).then(result => {
+    }).then(async result => {
       countRuntime(result.agent_started ? "launch_started" : "launch_failed");
+      if (result.agent_started && current()) await this.starts.get(agent)?.(paneId);
       return result;
     }, (error: unknown) => { countRuntime("launch_failed"); throw error; });
   }

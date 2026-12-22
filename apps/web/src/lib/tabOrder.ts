@@ -25,12 +25,16 @@ export function tabDropBoundary(rects: readonly { left: number; right: number }[
   return before < 0 ? rects.length : before;
 }
 
+/** The groups the row draws: its first `still` tabs (a Collie's), which stay where they are, the pinned ones up to `lead`, and the rest. */
+const groupEdges = (at: number, lead: number, still: number, length: number): readonly [number, number] =>
+  at < still ? [at, at + 1] : at < lead ? [still, lead] : [lead, length];
+
 /**
  * The row draws its first `lead` tabs as a group of their own (the pinned tabs, lib/tabPins.ts), and a tab moves only
  * among its own group: a boundary outside the group becomes the group's nearest edge.
  */
-export function groupTabBoundary(drawn: readonly string[], lead: number, tabId: string, boundary: number): number {
-  const [first, last] = drawn.indexOf(tabId) < lead ? [0, lead] : [lead, drawn.length];
+export function groupTabBoundary(drawn: readonly string[], lead: number, tabId: string, boundary: number, still = 0): number {
+  const [first, last] = groupEdges(drawn.indexOf(tabId), lead, still, drawn.length);
   return Math.min(last, Math.max(first, boundary));
 }
 
@@ -39,15 +43,15 @@ export function groupTabBoundary(drawn: readonly string[], lead: number, tabId: 
  * herdr in its order: the boundary there (counted before removing the tab, as herdr counts) that puts the tab beside
  * the same neighbour of its group. null when the drawn row would not change, or the tab would leave its group.
  */
-export function herdrTabBoundary(order: readonly string[], drawn: readonly string[], lead: number, tabId: string, boundary: number): number | null {
+export function herdrTabBoundary(order: readonly string[], drawn: readonly string[], lead: number, tabId: string, boundary: number, still = 0): number | null {
   const asked = movedTabOrder(drawn, tabId, boundary);
   if (asked === null) return null;
-  const leading = (id: string | undefined): boolean | null => id === undefined ? null : drawn.indexOf(id) < lead;
+  const [first, last] = groupEdges(drawn.indexOf(tabId), lead, still, drawn.length);
+  const own = (id: string | undefined): boolean => id !== undefined && drawn.indexOf(id) >= first && drawn.indexOf(id) < last;
   const at = asked.indexOf(tabId);
-  const group = leading(tabId);
-  if (group !== at < lead) return null;
+  if (at < first || at >= last) return null;
   const after = asked[at + 1];
   const before = asked[at - 1];
-  const told = leading(after) === group ? order.indexOf(after!) : leading(before) === group ? order.indexOf(before!) + 1 : null;
+  const told = own(after) ? order.indexOf(after!) : own(before) ? order.indexOf(before!) + 1 : null;
   return told !== null && movedTabOrder(order, tabId, told) !== null ? told : null;
 }

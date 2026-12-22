@@ -9,6 +9,7 @@ import { usePaneLens, usePaneLensState } from "./usePaneLens.ts";
 import type { PaneView } from "./actions.ts";
 import type { NotificationTarget } from "./notificationTarget.ts";
 import type { TerminalPeek } from "./terminalPeek.ts";
+import { clearViewStorageCache, writeStoredView } from "./viewStorageCache.ts";
 
 const noop = () => {};
 
@@ -44,6 +45,7 @@ describe("usePaneLens pressPane stability", () => {
         selectedAgent: "claude",
         terminalAttach: currentAttach,
         attachOn,
+        collieAt: () => false,
         notificationViewTarget: null as NotificationTarget | null,
         setNotificationViewTarget: noop,
         lens,
@@ -104,6 +106,7 @@ describe("usePaneLens pressPane stability", () => {
         selectedAgent: paneId ? "claude" : null,
         terminalAttach: true,
         attachOn: () => true,
+        collieAt: () => false,
         notificationViewTarget: null,
         setNotificationViewTarget: noop,
         lens,
@@ -132,5 +135,38 @@ describe("usePaneLens pressPane stability", () => {
     } finally {
       getItem.mockRestore();
     }
+  });
+
+  it("opens a project's Collie in Chat on a device that never showed it, and keeps the view picked there after a reload", async () => {
+    let shown = "";
+    function Probe() {
+      const { lens, setLens, viewPicks } = usePaneLensState();
+      shown = usePaneLens({
+        settings: { ...DEFAULT_SETTINGS, defaultView: "terminal" },
+        selectedPaneId: "w1:p1",
+        selectedMachineId: "local",
+        selectedPane: { pane_id: "w1:p1", terminal_id: "t1", workspace_id: "w1", tab_id: "w1:t1", focused: true, revision: 1, agent: "claude" } as HerdrPane,
+        selectedAgent: "claude",
+        terminalAttach: true,
+        attachOn: () => true,
+        collieAt: (machineId, paneId) => machineId === "local" && paneId === "w1:p1",
+        notificationViewTarget: null,
+        setNotificationViewTarget: noop,
+        lens,
+        setLens,
+        viewPicks,
+        terminalPeek: null,
+        setTerminalPeek: noop,
+      }).view;
+      return null;
+    }
+    await page.render(createElement(Probe));
+    expect(shown).toBe("chat");
+    // what a pick leaves on this device for the pane
+    writeStoredView("local", "w1:p1", "terminal");
+    clearViewStorageCache();
+    await page.render(null);
+    await page.render(createElement(Probe));
+    expect(shown).toBe("terminal");
   });
 });

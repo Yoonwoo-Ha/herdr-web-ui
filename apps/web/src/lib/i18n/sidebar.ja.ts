@@ -100,6 +100,7 @@ export const SIDEBAR_JA: Record<string, string> = {
   "Open #{number} on GitHub": "GitHub で #{number} を開く",
   "Pull requests on this worktree": "このワークツリーのプルリクエスト",
   "Back to pull requests": "プルリクエスト一覧に戻る",
+  "Call the Collie…": "コリーを呼ぶ…",
   "Background agents": "バックグラウンドのエージェント",
   "Selected": "選択中",
   "Drag to resize · double-click to reset": "ドラッグでサイズ変更 · ダブルクリックでリセット",

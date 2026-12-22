@@ -113,6 +113,7 @@ export interface AppPaneSlotsProps {
   tabPanelLabel: string | null;
   terminalAttach: boolean;
   lenses: ReturnType<typeof usePaneLens>["lenses"];
+  collieAt: (machineId: string, paneId: string) => boolean;
   view: ReturnType<typeof usePaneLens>["view"];
   pickView: ReturnType<typeof usePaneViewPicks>["pickView"];
   setView: ReturnType<typeof usePaneViewPicks>["setView"];
@@ -147,7 +148,7 @@ export const AppPaneSlots = memo(function AppPaneSlots({
   apple, terminalFontSize, terminalLineHeight, terminalWheelSpeed, terminalFontFamily, terminalColors, auth, machines, selectedMachineId, selectedMachine, snapshot, viewOnly, selectedPaneId, terminalPeek, setTerminalPeek, endPeek,
   autoSelected, takesKeyboard, noPane, wideScreen, viewPicks, split, lastKeyAtRef, paneDragging, paneAreaRef, tabDrag, paneControls, findRequest, searchRequest, requestSearch, searchable,
   renameRequest, clearRenameRequest, closeTabRequest, clearCloseTabRequest, paneActionsRef, openFile, openDiff, showPullRequests, docPanels, docLists, fileEditable, setConnected, setConnectedBefore, paneLost, setOutputStopped,
-  setReportedBy, handleServerMessage, picks, selectPane, selectedPane, selectedWorkspace, targetHerdr, selectedTitle, tabPanelLabel, terminalAttach, lenses, view,
+  setReportedBy, handleServerMessage, picks, selectPane, selectedPane, selectedWorkspace, targetHerdr, selectedTitle, tabPanelLabel, terminalAttach, lenses, collieAt, view,
   pickView, setView, openUnsent, splitOn, others, shownSlots, rects, follows, activateSlot, closeSlot, selectInSlot, dockSide, splitDragOn, paneDragOver, paneDragLeave,
   paneDrop, dividers, resizeDivider, gridPreview, actions, tabsInHeader, tabSheet, closeTabSheet, classicStripInHeader, paneHeadInMore, paneSplit
 }: AppPaneSlotsProps) {
@@ -170,7 +171,7 @@ export const AppPaneSlots = memo(function AppPaneSlots({
         const rect = rects?.get(slot);
         const side = paneSplit ? slotSide(split!, slot) : null;
         const lensOf = (item: HerdrPane): PaneView => active && item.pane_id === selectedPaneId ? view
-          : storedView(lenses, viewPicks, item.pane_id, machineId, item.agent != null, attach);
+          : storedView(lenses, viewPicks, item.pane_id, machineId, item.agent != null, attach, collieAt(machineId, item.pane_id));
         const slotView = active ? view : pane ? lensOf(pane) : "terminal";
         const onSelect = active ? selectPane : (id: string, focusInput = true) => selectInSlot(slot, machineId, id, focusInput);
         const slotPanelId = !paneSplit || slot === "a" ? PANE_TABPANEL_ID : `${PANE_TABPANEL_ID}-${slot}`;

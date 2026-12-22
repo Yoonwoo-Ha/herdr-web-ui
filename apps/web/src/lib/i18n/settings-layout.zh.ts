@@ -36,6 +36,7 @@ export const SETTINGS_LAYOUT_ZH: Record<string, string> = {
   "Expanded": "展开",
   "Both": "两者",
   "Lock pinned agents": "锁定固定的代理",
+  "On this device, adds Call the Collie to a project's menu: one agent of the project that hands the work to other agents and asks you only what you must decide. Its tab stands first and opens in Chat.": "在此设备上，把“呼叫柯利”加入项目菜单。柯利是每个项目一个的代理，它把工作交给其他代理，只问必须由你决定的事。它的标签页排在最前，并以聊天打开。",
   "OMP: side conversations chip": "OMP 旁支对话标签",
   "In use": "使用中",
   "herdr's TUI server is not running: start herdr after the switch.": "herdr 的 TUI 服务器未运行：切换后请启动 herdr。",

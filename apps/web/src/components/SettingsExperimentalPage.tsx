@@ -4,6 +4,7 @@ import { useSettings } from "../lib/settings.ts";
 import { useT } from "../lib/i18n.ts";
 import { SettingsBare, SettingsGroup, SettingsRow, Toggle } from "./SettingsControls.tsx";
 import { AgentGroupNames } from "./AgentGroupNames.tsx";
+import { CollieFace } from "./CollieFace.tsx";
 
 export function ExperimentalPage() {
   const { settings, update } = useSettings();
@@ -18,6 +19,9 @@ export function ExperimentalPage() {
       {settings.agentNamedGroups && <AgentGroupNames />}
       <SettingsRow label={t("Lock pinned agents")} icon={Lock} description={t("Adds Lock agent to a pinned agent's menu. Ovis then offers no way to close a locked agent's pane, tab or workspace, on any device; herdr itself or a script can still close it.")} reset={["agentLocks"]}>
         <Toggle label={t("Lock pinned agents")} checked={settings.agentLocks} onChange={(agentLocks) => update({ agentLocks })} />
+      </SettingsRow>
+      <SettingsRow label={t("Collie")} mark={<CollieFace decorative />} description={t("On this device, adds Call the Collie to a project's menu: one agent of the project that hands the work to other agents and asks you only what you must decide. Its tab stands first and opens in Chat.")} reset={["collie"]}>
+        <Toggle label={t("Collie")} checked={settings.collie} onChange={(collie) => update({ collie })} />
       </SettingsRow>
         <SettingsRow label={t("Codex panes: let Codex select and scroll")} icon={MousePointer2} reset={["codexDrag"]} description={t("On this device, a drag in a Codex pane goes to Codex, which selects through its whole history and scrolls while the drag is held past the edge. On herdr's TUI, Codex's own copy does not reach this device's clipboard; Shift+drag (Option+drag on a Mac) still selects and copies in Ovis.")}>
           <Toggle label={t("Codex panes: let Codex select and scroll")} checked={settings.codexDrag} onChange={(codexDrag) => update({ codexDrag })} />

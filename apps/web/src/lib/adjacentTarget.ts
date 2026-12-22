@@ -25,25 +25,25 @@ function step<T>(items: readonly T[], index: number, direction: -1 | 1): T | und
   return items[(index + direction + items.length) % items.length];
 }
 
-/** `pinned`: the tabs the row draws first (lib/tabPins.ts). Next tab and a tab's number go by the row as it is drawn. */
-export function adjacentTabPane(roster: Roster, selectedPaneId: string | null, direction: -1 | 1, viewed: ViewedPane, pinned: ReadonlySet<string>): string | null {
-  const strip = tabStrip(roster, selectedPaneId, pinned);
+/** `lead`, then `pinned`: the tabs the row draws first (lib/tabPins.ts). Next tab and a tab's number go by the row as it is drawn. */
+export function adjacentTabPane(roster: Roster, selectedPaneId: string | null, direction: -1 | 1, viewed: ViewedPane, pinned: ReadonlySet<string>, lead?: ReadonlySet<string>): string | null {
+  const strip = tabStrip(roster, selectedPaneId, pinned, lead);
   if (!strip || strip.tabs.length < 2) return null;
   const next = step(strip.tabs, strip.tabs.findIndex((tab) => tab.tab_id === strip.selected.tab_id), direction);
   return next ? tabPane(roster, strip.panes, next.tab_id, viewed) : null;
 }
 
-export function numberedTabPane(roster: Roster, selectedPaneId: string | null, number: number, viewed: ViewedPane, pinned: ReadonlySet<string>): string | null {
-  const strip = tabStrip(roster, selectedPaneId, pinned);
+export function numberedTabPane(roster: Roster, selectedPaneId: string | null, number: number, viewed: ViewedPane, pinned: ReadonlySet<string>, lead?: ReadonlySet<string>): string | null {
+  const strip = tabStrip(roster, selectedPaneId, pinned, lead);
   const tab = strip?.tabs[number - 1];
   return strip && tab ? tabPane(roster, strip.panes, tab.tab_id, viewed) : null;
 }
 
-function tabStrip(roster: Roster, selectedPaneId: string | null, pinned: ReadonlySet<string>) {
+function tabStrip(roster: Roster, selectedPaneId: string | null, pinned: ReadonlySet<string>, lead?: ReadonlySet<string>) {
   const selected = roster.panes.find((pane) => pane.pane_id === selectedPaneId);
   if (!selected) return null;
   const panes = rosterPanes(roster.panes.filter((pane) => pane.workspace_id === selected.workspace_id), selectedPaneId);
-  const tabs = pinnedFirst(roster.tabs.filter((tab) => tab.workspace_id === selected.workspace_id && panes.some((pane) => pane.tab_id === tab.tab_id)), pinned);
+  const tabs = pinnedFirst(roster.tabs.filter((tab) => tab.workspace_id === selected.workspace_id && panes.some((pane) => pane.tab_id === tab.tab_id)), pinned, lead);
   return { selected, panes, tabs };
 }
 

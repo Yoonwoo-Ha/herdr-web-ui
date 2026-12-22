@@ -1,0 +1,47 @@
+{
+  "target": "apps/host/core/collies.ts",
+  "mutants": [
+    {
+      "name": "two-devices-start-at-once",
+      "before": "    this.calls.add(call);\n",
+      "after": "",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "the-roster-read-before-the-call-was-noted",
+      "before": "    const ahead = [...this.calls];\n    this.calls.add(call);\n    try {\n      const earlier = [...this.collies];\n      const roster = await this.runtime.roster();\n",
+      "after": "    const roster = await this.runtime.roster();\n    const ahead = [...this.calls];\n    this.calls.add(call);\n    try {\n      const earlier = [...this.collies];\n",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "the-project-stays-taken",
+      "before": "end: () => { this.calls.delete(call); }",
+      "after": "end: () => {}",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "a-worktree-beside-is-another-project",
+      "before": "projectIn(roster, other.workspaceId) === project",
+      "after": "other.workspaceId === workspaceId",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "any-agent-in-the-terminal-is-the-collie",
+      "before": "front.pids.includes(collie.pid)",
+      "after": "front.agent !== null",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "an-agent-that-ended-stays-while-nothing-is-said",
+      "before": "    else if (this.runtime.gone(collie.pid)) collie.inFront = false;\n",
+      "after": "",
+      "breaks": "nothingWrongWasSeen"
+    },
+    {
+      "name": "a-collie-called-meanwhile-is-dropped",
+      "before": "!earlier.includes(collie)",
+      "after": "false",
+      "breaks": "nothingWrongWasSeen"
+    }
+  ]
+}

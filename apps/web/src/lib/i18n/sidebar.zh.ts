@@ -100,6 +100,7 @@ export const SIDEBAR_ZH: Record<string, string> = {
   "Open #{number} on GitHub": "在 GitHub 中打开 #{number}",
   "Pull requests on this worktree": "此工作树上的拉取请求",
   "Back to pull requests": "返回拉取请求列表",
+  "Call the Collie…": "呼叫柯利…",
   "Background agents": "后台代理",
   "Selected": "已选择",
   "Drag to resize · double-click to reset": "拖动以调整大小 · 双击重置",
