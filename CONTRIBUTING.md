@@ -12,7 +12,7 @@ project, with its license.
 ## Set up
 
 - Linux (x64, arm64), macOS or Windows x64. Windows uses the screen mirror and needs no terminal addon; Alpine and 32-bit ARM have no addon build.
-- Bun 1.5.0 (the `packageManager` in package.json), Node.js 22 or newer for TypeScript-native TLA-ts formal checks (`verify:tla`), and herdr 0.9.3 or newer for the integration tests.
+- Bun 1.5.0 (the `packageManager` in package.json; a PC that only runs Ovis needs no newer one than its `engines.bun`), Node.js 22 or newer for TypeScript-native TLA-ts formal checks (`verify:tla`), and herdr 0.9.3 or newer for the integration tests.
 - Rust's `cargo` ([rustup](https://rustup.rs)) to build the Rust PTY host that terminals in a checkout run on.
 - CI's versions are pinned in [.github/actions/setup-ci/action.yml](.github/actions/setup-ci/action.yml).
 

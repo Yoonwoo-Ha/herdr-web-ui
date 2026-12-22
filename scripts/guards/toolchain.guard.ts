@@ -1,10 +1,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { bunFloor } from "../../packages/protocol/bun-requirement.ts";
 import { root } from "../shell-workflow-rules.ts";
 import type { Guard } from "./guard.ts";
 
 const SECTIONS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies", "overrides"] as const;
-type Manifest = { packageManager?: string; workspaces?: string[] } & Partial<Record<(typeof SECTIONS)[number], Record<string, string>>>;
+type Manifest = { packageManager?: string; engines?: { bun?: string }; workspaces?: string[] } & Partial<Record<(typeof SECTIONS)[number], Record<string, string>>>;
 const EXACT = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 
 /** What the toolchain guards read: every manifest (the root first) and every file that names a Bun version. */
@@ -121,5 +122,23 @@ export const typesBunVersion: Guard<Toolchain> = {
       ...(pins.length > 0 ? [] : [`No manifest pins @types/bun. Fix: ${TYPES_FIX}`]),
       ...pins.filter(({ pin }) => majorMinor(pin) !== majorMinor(bun)).map(({ path, pin }) => `${path} pins @types/bun ${pin}, not Bun ${majorMinor(bun)}. Fix: ${TYPES_FIX}`),
     ];
+  },
+};
+
+// A release is installed by the updater of the version before, on the Bun the PC has. Raising this leaves every PC below
+// it on its old version until its owner updates Bun: scripts/source-upgrade-probe.ts says what such a PC is told.
+const FLOOR_FIX = "Name the oldest Bun Ovis installs, builds and serves on as engines.bun in package.json, as >=X.Y.Z and no newer than packageManager.";
+export const bunFloorNamed: Guard<Toolchain> = {
+  name: "engines.bun names the oldest Bun a PC may run Ovis on",
+  fix: FLOOR_FIX,
+  real,
+  plant: (input) => {
+    const copy = structuredClone(input);
+    copy.manifests[0]!.manifest.engines = { bun: ">=99.0.0" };
+    return copy;
+  },
+  check: (input) => {
+    const floor = bunFloor(JSON.stringify(input.manifests[0]?.manifest));
+    return floor !== null && Bun.semver.order(floor, bunOf(input) ?? "0.0.0") <= 0 ? [] : [`package.json engines.bun is ${input.manifests[0]?.manifest.engines?.bun}, packageManager ${input.manifests[0]?.manifest.packageManager}. Fix: ${FLOOR_FIX}`];
   },
 };

@@ -1,6 +1,7 @@
 import { Suspense, useContext, useEffect, useState } from "react";
 import { Download, FlaskConical, Info, X } from "lucide-react";
 import { CHECKOUT_CHANGED_REASON, DESKTOP_APP_UPDATES, SUMMARY_GROUPS, type SummaryGroup, type UpdateChannel, type UpdateNotes, type UpdateStatus } from "../../../../packages/protocol/update.ts";
+import { BUN_GONE, readBunRefusal } from "../../../../packages/protocol/bun-requirement.ts";
 import { useHerdrUpdate } from "../lib/herdrUpdate.ts";
 import { runningAppVersion, runningHerdrVersion, staleClientVersion, versionLabel } from "../lib/runningVersion.ts";
 import { useResolvedLanguage } from "../lib/settingsSelectors.ts";
@@ -32,6 +33,18 @@ const BLOCKED_REASONS: ReadonlyArray<{ is: (reason: string) => boolean; words: (
 
 export function blockedReasonWords(reason: string, t: Translate): string {
   return BLOCKED_REASONS.find((entry) => entry.is(reason))?.words(t) ?? reason;
+}
+
+/** What this PC has to do before the update installs, in the reader's language; null for any other error. */
+function updateNeeds(error: string | null | undefined, t: Translate): string | null {
+  if (!error) return null;
+  if (error === BUN_GONE) return t("Bun was replaced on this PC after Ovis started. Restart Ovis there, then press Update and restart.");
+  const bun = readBunRefusal(error);
+  if (bun === null) return null;
+  const values = { version: bun.ovis, floor: bun.floor, have: bun.have, command: bun.update };
+  return bun.update === "brew upgrade bun"
+    ? t("Ovis {version} needs Bun {floor} or newer; this PC has {have}. Run `{command}` on the PC and restart Ovis there, then press Update and restart.", values)
+    : t("Ovis {version} needs Bun {floor} or newer; this PC has {have}. Run `{command}` on the PC, then press Update and restart.", values);
 }
 
 declare const __APP_VERSION__: string;
@@ -190,7 +203,7 @@ export function UpdateControls({ updates, bridgesFollow = false }: { updates: Up
     <p className="settings-hint">{t("Running {version}", { version: runningAppVersion(status, __APP_VERSION__) })}</p>
     {tabVersion && reload !== "restart" && <p className="settings-hint">{t("This tab still runs {version} until it is reloaded.", { version: tabVersion })}</p>}
     {installing && !error ? <div role="status"><UpdateProgress status={status} fallback={t(status?.phase === "building" ? "Installing dependencies and building…" : "Restarting the bridge…")} /></div> : <p className="settings-hint" role={error || status?.error || failure === "offer-changed" ? "alert" : "status"}>
-      {(failure === "offer-changed" ? t("A newer release was published after you chose this update, so nothing was installed. Check again to review it.") : null) ?? error ?? status?.error ?? (restart ? <><span>{t("Ovis was updated on this PC. Restart it there to load the update.")}</span> <ExternalLink kind="link" className="settings-link" href={RESTART_HELP}>{t("How to restart")}</ExternalLink></> : null) ?? blocked ?? (busy ? t("Checking for updates…") :
+      {(failure === "offer-changed" ? t("A newer release was published after you chose this update, so nothing was installed. Check again to review it.") : null) ?? error ?? updateNeeds(status?.error, t) ?? status?.error ?? (restart ? <><span>{t("Ovis was updated on this PC. Restart it there to load the update.")}</span> <ExternalLink kind="link" className="settings-link" href={RESTART_HELP}>{t("How to restart")}</ExternalLink></> : null) ?? blocked ?? (busy ? t("Checking for updates…") :
         status?.available ? t("Version {version} is available.", { version: versionLabel(status.latest_version, status.latest_revision) ?? "" }) : status?.checked_at ? t("Up to date.") : t("Waiting for an update check…"))}
     </p>}
     {restart && !error && !status?.error && blocked && <p className="settings-hint">{blocked}</p>}
@@ -307,8 +320,9 @@ export function UpdateNotice({ updates, onOpen }: { updates: UpdatesModel; onOpe
   const changed = failure === "offer-changed";
   const offer = !failed && !changed && !attempted ? status?.latest_revision ?? null : null;
   if (offer !== null && offer === closedOffer) return null;
-  const text = changed ? t("A newer release was published after you chose this update, so nothing was installed. Check again to review it.") : failed ? t("The update could not be installed.") : status?.latest_version ? t("Ovis v{version} is available.", { version: status.latest_version }) : t("An Ovis update is available.");
-  return <div className={changed ? "update-notice is-line is-warning" : "update-notice is-line"} role="status">
+  const needs = failed && error === null ? updateNeeds(status?.error, t) : null;
+  const text = changed ? t("A newer release was published after you chose this update, so nothing was installed. Check again to review it.") : failed ? needs ?? t("The update could not be installed.") : status?.latest_version ? t("Ovis v{version} is available.", { version: status.latest_version }) : t("An Ovis update is available.");
+  return <div className={changed || needs !== null ? "update-notice is-line is-warning" : "update-notice is-line"} role="status">
     <span title={text}>{text}</span>
     {failed ? <button type="button" className="btn btn-ghost" onClick={onOpen}>{t("Details")}</button>
       : notes && <button type="button" className="btn btn-ghost" onClick={onOpen}>{t("What's new")}</button>}

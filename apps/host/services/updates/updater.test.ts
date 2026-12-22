@@ -3,8 +3,8 @@ import { appendFileSync, closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, 
 import { tmpdir } from "node:os";
 import { basename, join, relative, sep } from "node:path";
 import { releaseSupervisor as launcherSupervisor } from "../../managed.ts";
-import { isReleaseFolder, NOTES_FILE_LIMIT, readNotesFile, RELEASE_FOLDER_REASON, UPDATE_CHANNEL_FILE, updateChannel, Updater, runCommand, type Release } from "./updater.ts";
-import { updateStateDir } from "../../platform/update-state.ts";
+import { NOTES_FILE_LIMIT, readNotesFile, RELEASE_FOLDER_REASON, UPDATE_CHANNEL_FILE, updateChannel, Updater, runCommand, type Release } from "./updater.ts";
+import { isReleaseFolder, updateStateDir } from "../../platform/update-state.ts";
 import { spawnSync } from "node:child_process";
 import { symlinkSync } from "node:fs";
 import { herdrSocketPath } from "../../herdr/client.ts";
@@ -303,6 +303,62 @@ describe("managed source updates with real Git repositories and builds", () => {
     }
     expect(updater.status.error).toBeNull();
     expect(steps).toContain("build");
+  });
+
+  describe("a release that needs a newer Bun than the PC has (#7313, #7383)", () => {
+    const sentence = "Ovis 0.2.0 needs Bun 1.5 or newer; this PC has 1.4.2. Run `bun upgrade` on the PC, then press Update and restart.";
+    let bun: string;
+    const setBun = (version: string) => writeFileSync(join(directory, "bun-version"), `${version}\n`);
+    const needs = async (floor: string) => {
+      writeFileSync(join(upstream, "package.json"), JSON.stringify({ name: "updater-fixture", engines: { bun: floor }, scripts: { typecheck: "bun --eval ''", build: "bun build-fixture.ts" } }));
+      return release("needs a newer Bun", "v0.2.0");
+    };
+    beforeEach(() => {
+      // the PC's Bun: the one running this, by another version
+      bun = join(directory, "bun");
+      writeFileSync(bun, `#!/bin/sh\nif [ "$1" = --version ]; then cat '${join(directory, "bun-version")}'; else exec '${process.execPath}' "$@"; fi\n`, { mode: 0o755 });
+      setBun("1.4.2");
+      updater.options.bun = bun;
+    });
+
+    it.skipIf(process.platform === "win32")("is refused in one sentence before anything is downloaded, and installed once the PC's Bun is that one", async () => {
+      const target = await needs(">=1.5.0");
+      await updater.request("install");
+      expect(updater.status).toMatchObject({ phase: "error", step: null, error: sentence, available: true });
+      expect(steps).toEqual([null]);
+      expect(readdirSync(stateDir)).toEqual([]);
+      setBun("1.5.0");
+      await updater.request("install");
+      expect(updater.status).toMatchObject({ phase: "idle", error: null, current_revision: target });
+    });
+
+    it.skipIf(process.platform === "win32")("is tried again by an automatic check when the PC's Bun has changed, after a restart too", async () => {
+      updater.options.autoUpdate = true;
+      const target = await needs(">=1.5.0");
+      await updater.request("check");
+      await updater.request("check");
+      expect(updater.status.error).toBe(sentence);
+      const resumed = new Updater(updater.options);
+      await resumed.initialize();
+      setBun("1.5.1");
+      await resumed.request("check");
+      expect(resumed.status).toMatchObject({ phase: "idle", error: null, current_revision: target });
+      resumed.stop();
+    });
+
+    it.skipIf(process.platform === "win32")("is no refusal where the PC's Bun is the oldest it runs on, or the release names none", async () => {
+      const target = await needs(">=1.4.2");
+      await updater.request("install");
+      expect(updater.status).toMatchObject({ phase: "idle", error: null, current_revision: target });
+    });
+
+    it("asks for a restart where the Bun that runs Ovis is gone, as after brew upgrade bun", async () => {
+      await needs(">=1.4.0");
+      rmSync(bun);
+      await updater.request("install");
+      expect(updater.status).toMatchObject({ phase: "error", error: "Bun was replaced on this PC after Ovis started. Restart Ovis there, then press Update and restart." });
+      expect(readdirSync(stateDir)).toEqual([]);
+    });
   });
 
   it("checks without installing, then builds an exact revision without changing the source", async () => {

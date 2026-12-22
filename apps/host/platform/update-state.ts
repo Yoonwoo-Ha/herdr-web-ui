@@ -115,6 +115,18 @@ export function updateStateDir(root: string, port: number, stateDir = defaultSta
     createHash("sha256").update(`${resolve(root)}:${port}`).digest("hex").slice(0, 16));
 }
 
+/**
+ * Whether a directory is a release this updater installed: `<state>/updates/<16 hex>/release-*`
+ * (updateStateDir, and `release-` from the updater's install). Such a release is a detached checkout of
+ * a tag, never a source checkout, so the branch guard's "switch to main" would send the user the
+ * wrong way.
+ */
+export function isReleaseFolder(directory: string): boolean {
+  const resolved = resolve(directory);
+  const parent = dirname(resolved);
+  return basename(resolved).startsWith("release-") && /^[0-9a-f]{16}$/.test(basename(parent)) && basename(dirname(parent)) === "updates";
+}
+
 /** A supervisor exits with this after an install: "start the supervisor of the release now active"
  * (EX_TEMPFAIL, never a crash code). */
 export const HANDOVER_EXIT = 75;

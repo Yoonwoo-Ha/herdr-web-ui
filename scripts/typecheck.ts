@@ -1,7 +1,17 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { typecheckAnswer } from "./bun-floor.ts";
 import { BUN_CHECK, DECLARATION_BUILD, TYPECHECK_PROJECTS } from "./declarations.ts";
 import { pcRowOffenders } from "./pc-row-convention.ts";
 
 export {};
+
+const checkout = join(import.meta.dir, "..");
+const answer = typecheckAnswer({ root: checkout, manifest: readFileSync(join(checkout, "package.json"), "utf8"), have: Bun.version, asked: process.env["OVIS_PC_ROW_RULE"] === "1" });
+if (answer !== null) {
+  (answer.code === 0 ? console.log : console.error)(answer.line);
+  process.exit(answer.code);
+}
 
 const run = async (args: readonly string[]): Promise<number> =>
   Bun.spawn([...BUN_CHECK, ...args], { stdin: "inherit", stdout: "inherit", stderr: "inherit" }).exited;

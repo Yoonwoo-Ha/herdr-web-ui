@@ -1,9 +1,11 @@
 import { spawn } from "node:child_process";
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { CHECKOUT_CHANGED_REASON, latestTag, noInstalledNotes, readUpdateChannel, tagVersion, type UpdateChannel, noUpdateNotes, unmanagedUpdateStatus, type InstalledNotes, type UpdateCommand, type UpdateNotes, type UpdateStatus } from "../../../../packages/protocol/update.ts";
+import { BUN_GONE, bunRefusalText } from "../../../../packages/protocol/bun-requirement.ts";
+import { bunRefusal } from "../../platform/bun-update.ts";
 import { compareVersions, releaseNotes, releaseSummaries, SUMMARIES_FILE } from "./release-notes.ts";
-import { releaseIn, sameDir } from "../../platform/update-state.ts";
+import { isReleaseFolder, releaseIn, sameDir } from "../../platform/update-state.ts";
 import { builtVersion, packageVersion, releaseVersion } from "../../platform/build-version.ts";
 
 export interface Release {
@@ -69,17 +71,6 @@ export interface BinaryUpdates {
 
 export const RELEASE_FOLDER_REASON = "This server runs from an installed update's folder, not from its source checkout. Restart Ovis from its source checkout (the herdr plugin's Stop, then Start, or bun run start there) to update.";
 
-/**
- * Whether a directory is a release this updater installed: `<state>/updates/<16 hex>/release-*`
- * (update-state.ts, and `release-` from the install below). Such a release is a detached checkout of
- * a tag, never a source checkout, so the branch guard's "switch to main" would send the user the
- * wrong way.
- */
-export function isReleaseFolder(directory: string): boolean {
-  const resolved = resolve(directory);
-  const parent = dirname(resolved);
-  return basename(resolved).startsWith("release-") && /^[0-9a-f]{16}$/.test(basename(parent)) && basename(dirname(parent)) === "updates";
-}
 /** A beta's notes are its release's: the changelog names no beta builds. Notes start after a package.json version,
  * the last release a build has, never after a beta's: the release that beta comes before is not out yet. */
 const releaseBase = (version: string) => version.replace(/-beta\.\d+$/, "");
@@ -232,6 +223,8 @@ export class Updater {
     /** an installed compiled server whose updates the installer alone brings (Windows, or no launcher that swaps it in) */
     installedBinary?: boolean;
     binary?: BinaryUpdates | undefined;
+    /** the Bun a source install is built and started with: the one that runs this */
+    bun?: string;
     afterInstall?: (release: Release) => void | Promise<void>;
     /** The release a launcher from before the rename runs this supervisor from (#6546): resumed whatever the checkout's
      * state, since it is the one running, so it is the release on record and the one kept for that launcher to fall back to. */
@@ -248,7 +241,8 @@ export class Updater {
 
   private channel(): UpdateChannel { return this.options.channel?.() ?? "stable"; }
 
-  protected git(...args: string[]) { return runCommand(this.options.root, ["git", ...args], this.controller.signal); }
+  private command(...argv: string[]) { return runCommand(this.options.root, argv, this.controller.signal); }
+  protected git(...args: string[]) { return this.command("git", ...args); }
   private patch(patch: Partial<UpdateStatus>) {
     this.status = { ...this.status, ...patch };
     this.options.publish(this.status);
@@ -504,6 +498,19 @@ export class Updater {
     return false;
   }
 
+  private get bun(): string { return this.options.bun ?? process.execPath; }
+
+  /**
+   * Why the PC's Bun cannot run `revision`, by that revision's own package.json (engines.bun). The Bun is asked now, not
+   * taken from this process: `bun upgrade` replaces the file under a running Ovis, and the next try goes on with it.
+   */
+  private async bunBlock(revision: string): Promise<string | null> {
+    if (!existsSync(this.bun)) return BUN_GONE;
+    const manifest = await this.git("show", `${revision}:package.json`).catch(() => "");
+    const refusal = bunRefusal(manifest, this.status.latest_version ?? "", await this.command(this.bun, "--version"), this.bun);
+    return refusal === null ? null : bunRefusalText(refusal);
+  }
+
   /** `expectedRevision`: the release a manual install was offered; the install goes ahead only
    * while the check it starts with still offers exactly that one. */
   async request(command: UpdateCommand, byUser = false, expectedRevision?: string, installId?: string): Promise<void> {
@@ -528,6 +535,9 @@ export class Updater {
         const revision = this.status.latest_revision!;
         if (command === "check" && revision === this.cancelledRevision) { this.patch({ phase: "idle", step: null }); return; }
         if (command === "install") this.cancelledRevision = null;
+        // before anything is downloaded, and never recorded as a failure of this revision: it installs once the Bun is newer
+        const bunReason = this.options.binary ? null : await this.bunBlock(revision);
+        if (bunReason !== null) { this.patch({ phase: "error", step: null, error: bunReason }); return; }
         if (command === "check" && revision === this.failedRevision) {
           this.patch({ phase: "error", error: "Automatic installation of this revision previously failed. Use Update and restart to retry, or wait for a newer revision." });
           return;
@@ -557,13 +567,13 @@ export class Updater {
           await run(["git", "checkout", "--quiet", "--detach", revision]);
           await run(["git", "remote", "set-url", "origin", await this.git("remote", "get-url", "origin")]);
           this.patch({ step: "dependencies" });
-          await run([process.execPath, "install", "--frozen-lockfile"]);
+          await run([this.bun, "install", "--frozen-lockfile"]);
           this.patch({ step: "typecheck" });
           // --bun: tsc's `#!/usr/bin/env node` would otherwise run on whatever node herdr's PATH has first, which
           // may be older than tsc supports now that install.sh no longer puts its own Node there (#596)
-          await run([process.execPath, "--bun", "run", "typecheck"]);
+          await run([this.bun, "--bun", "run", "typecheck"]);
           this.patch({ step: "build" });
-          await run([process.execPath, "run", "build"]);
+          await run([this.bun, "run", "build"]);
           // the release's Rust PTY host, checked against its manifest; without it the release mirrors herdr's terminals
           if (existsSync(join(directory, "scripts", "pty-sidecar.ts"))) {
             try { console.log((await run([process.execPath, "scripts/pty-sidecar.ts", "install"], 120_000))); }
