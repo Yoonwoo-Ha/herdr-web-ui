@@ -210,6 +210,9 @@ describe("dismissedAlertStatus", () => {
     expect(dismissedAlertStatus("blocked", "done")).toBe("blocked");
     expect(dismissedAlertStatus("done", "working")).toBe("done");
     expect(dismissedAlertStatus("failed", "working")).toBe("failed");
+    expect(dismissedAlertStatus("failed", "blocked")).toBe("failed");
+    expect(dismissedAlertStatus("failed", "idle")).toBe("failed");
+    expect(dismissedAlertStatus("failed", "failed")).toBeUndefined();
     expect(dismissedAlertStatus("working", "blocked")).toBeUndefined();
     expect(dismissedAlertStatus("working", "done")).toBeUndefined();
     expect(dismissedAlertStatus("blocked", "blocked")).toBeUndefined();

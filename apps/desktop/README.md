@@ -24,6 +24,9 @@ settings file by itself, and a second Ovis on that core is refused, as on any co
 
 - **Permissions**: only the microphone (never the camera), the clipboard, notifications and full
   screen are granted, and only to the server's own pages.
+- **Alerts**: the page shows them with `new Notification()` while the window is not the one in use. Electron
+  has no push service, and its service worker's `showNotification` resolves and shows nothing. A click brings back a
+  hidden or minimised window through the `ovisWindow` bridge and opens the pane.
 - **Browser for links** (Settings → Chat → Files; the system default unless one is chosen): a web link the
   page opens (`kind` link in `apps/web/src/lib/externalLink.ts`, through the `ovisBrowsers` bridge) opens in
   the browser chosen there; sign-ins, Ovis pages and mailto stay with the default browser.

@@ -40,7 +40,7 @@ it("keeps a newer page roster when a notice-triggered online-state read answers 
     });
     load = loader.load;
     useRosterEvents({
-      ...loader, locked: false, machineSessions, onPaneMoved: noop, receivePreferencesRef: { current: noop }, onRoster: noop,
+      ...loader, locked: false, machineSessions, onPaneMoved: noop, receivePreferencesRef: { current: noop }, onRoster: noop, onPcRoster: noop,
       setMachines, rosterIn: noop, setMachineRosterLoaded: noop, machinesRef, setRemovedNotices: noop,
       onPaneStatus: noop, onPaneExited: noop, onTerminalsLost: noop, followFocusRef: { current: false },
       selectionRef: { current: { machineId: "local", paneId: null, generation: 0 } },

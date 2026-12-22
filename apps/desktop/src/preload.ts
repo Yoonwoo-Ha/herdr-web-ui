@@ -66,6 +66,8 @@ if (isConnectionScreen) {
   contextBridge.exposeInMainWorld("ovisLink", {
     onOpen: (listener: (query: string) => void): void => links.onOpen(listener),
   });
+  // a clicked alert (apps/web/src/lib/notifications.ts) brings back a window hidden in the tray or minimised
+  contextBridge.exposeInMainWorld("ovisWindow", { show: (): void => ipcRenderer.send("ovis:window-show") });
   // Settings → Browser for links (apps/web/src/lib/externalLink.ts): a page names a browser main found by its id, never a program
   contextBridge.exposeInMainWorld("ovisBrowsers", {
     list: (): Promise<unknown> => ipcRenderer.invoke("ovis:browsers"),

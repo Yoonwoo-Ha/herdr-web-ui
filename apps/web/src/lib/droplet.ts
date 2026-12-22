@@ -1,6 +1,6 @@
 import { isAgentBusy } from "../../../../packages/protocol/agent-status.ts";
 import type { AgentStatus } from "../../../../packages/protocol/protocol.ts";
-import { alertsAllow, shouldNotifyStatus, type AlertPrefs } from "../../../../packages/protocol/notify-policy.ts";
+import { alertKindAllowed, alertsAllow, shouldNotifyStatus, type AlertPrefs } from "../../../../packages/protocol/notify-policy.ts";
 import { LOCAL_MACHINE, paneStorageId } from "../../../../packages/protocol/machines.ts";
 
 function machineOfKey(key: string): string {
@@ -8,7 +8,7 @@ function machineOfKey(key: string): string {
 }
 
 /** `lost`: every terminal of a PC lost its program at once (herdr-core's holder died); its `paneId` is empty */
-export type DropletKind = "blocked" | "done" | "ended" | "lost";
+export type DropletKind = "blocked" | "done" | "failed" | "ended" | "lost";
 
 export interface DropletNotice {
   machineId: string;
@@ -28,15 +28,21 @@ export const DROPLET_REPEAT_MS = 400;
 
 export function dropletAllows(prefs: AlertPrefs, status: AgentStatus, worked: number | null, agentKind?: string | null): boolean {
   if (status === "blocked") return alertsAllow(prefs, status, agentKind);
+  if (status === "failed") return alertKindAllowed(prefs, "error");
   if (status !== "done" || prefs.done === "off") return false;
   if (prefs.done === "always") return true;
   return worked === null || worked >= LONG_TURN_MS;
 }
 
+/** Whether a pane's change is one the page may tell: a question, a finish, or a turn that stopped on an error (`failed`). */
+export function isNews(previous: AgentStatus | undefined, next: AgentStatus): boolean {
+  return shouldNotifyStatus(previous, next) || (next === "failed" && previous !== undefined && previous !== "failed");
+}
+
 /**
  * The server reads
  * the roster from herdr on its own, so a roster can show a change before the event that tells
- * of it arrives. A change that is news (shouldNotifyStatus) is therefore left to its event:
+ * of it arrives. A change that is news (isNews) is therefore left to its event:
  * taken from the roster, the event would be no change and the alert would be lost.
  */
 export function seedStatuses(
@@ -52,7 +58,7 @@ export function seedStatuses(
     const key = paneStorageId(machine.id, pane.pane_id);
     listed.add(key);
     const previous = known.get(key);
-    if (previous === pane.agent_status || shouldNotifyStatus(previous, pane.agent_status)) continue;
+    if (previous === pane.agent_status || isNews(previous, pane.agent_status)) continue;
     known.set(key, pane.agent_status);
     const worked = trackTurn(turns.started, key, previous, pane.agent_status, now);
     if (worked !== null) turns.lasted.set(key, worked);
@@ -99,7 +105,9 @@ export function flickVelocity(samples: readonly PressSample[], y: number, now: n
 }
 
 type Listener = (notice: QueuedDroplet) => void;
-type DismissListener = (machineId: string, paneId: string) => void;
+/** The cards that say what a pane rests on: over once it moves on, as its other alerts are. */
+type DismissibleKind = "blocked" | "failed";
+type DismissListener = (machineId: string, paneId: string, kind: DismissibleKind) => void;
 const listeners = new Set<Listener>();
 const dismissListeners = new Set<DismissListener>();
 let nextId = 1;
@@ -123,11 +131,11 @@ export function onDroplet(listener: Listener): () => void {
   };
 }
 
-export function dismissBlockedDroplet(machineId: string, paneId: string): void {
-  for (const listener of dismissListeners) listener(machineId, paneId);
+export function dismissDroplet(...of: Parameters<DismissListener>): void {
+  for (const listener of dismissListeners) listener(...of);
 }
 
-export function onDismissBlockedDroplet(listener: DismissListener): () => void {
+export function onDismissDroplet(listener: DismissListener): () => void {
   dismissListeners.add(listener);
   return () => {
     dismissListeners.delete(listener);

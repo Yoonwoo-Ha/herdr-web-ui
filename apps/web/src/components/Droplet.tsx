@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { X } from "lucide-react";
-import { flickVelocity, onDismissBlockedDroplet, onDroplet, type PressSample, type QueuedDroplet } from "../lib/droplet.ts";
+import { flickVelocity, onDismissDroplet, onDroplet, type PressSample, type QueuedDroplet } from "../lib/droplet.ts";
 import { useT } from "../lib/i18n.ts";
 import { useSettingsSelector } from "../lib/settingsSelectors.ts";
 import { STATUS_WORD } from "../lib/status.ts";
@@ -13,6 +13,7 @@ const DROPLET_PROBE = "droplet-probe fixed top-0 left-0 w-0 h-0 pt-[env(safe-are
 const DROPLET_TONE = {
   blocked: "[--droplet-tone:var(--droplet-blocked)]",
   done: "[--droplet-tone:var(--droplet-done)]",
+  failed: "[--droplet-tone:var(--droplet-blocked)]",
   ended: "[--droplet-tone:var(--droplet-text-dim)]",
   lost: "[--droplet-tone:var(--droplet-blocked)]",
 } as const;
@@ -119,9 +120,9 @@ export function Droplet({ onOpen }: { onOpen: (machineId: string, paneId: string
     leave();
   }), [leave]);
 
-  useEffect(() => onDismissBlockedDroplet((machineId, paneId) => {
+  useEffect(() => onDismissDroplet((machineId, paneId, kind) => {
     const matches = (notice: QueuedDroplet | null) =>
-      notice?.kind === "blocked" && notice.machineId === machineId && notice.paneId === paneId;
+      notice?.kind === kind && notice.machineId === machineId && notice.paneId === paneId;
     if (matches(pending.current)) pending.current = null;
     if (matches(currentRef.current)) leave();
   }), [leave]);
@@ -169,7 +170,7 @@ export function Droplet({ onOpen }: { onOpen: (machineId: string, paneId: string
   };
 
   if (!current) return <div ref={probe} className={DROPLET_PROBE} aria-hidden="true" />;
-  const what = t({ blocked: STATUS_WORD.blocked, done: STATUS_WORD.done, ended: "terminal ended", lost: "all terminals stopped, likely out of memory" }[current.kind]);
+  const what = t({ blocked: STATUS_WORD.blocked, done: STATUS_WORD.done, failed: STATUS_WORD.failed, ended: "terminal ended", lost: "all terminals stopped, likely out of memory" }[current.kind]);
   const detail = current.machine ? `${current.machine} · ${what}` : what;
   // a PC's own notice names no pane to open: a tap only dismisses it
   const opens = current.paneId !== "";
@@ -223,7 +224,7 @@ export function Droplet({ onOpen }: { onOpen: (machineId: string, paneId: string
           <span className="droplet-title overflow-hidden text-md font-semibold leading-[var(--lh-tight)] whitespace-nowrap text-ellipsis [@media(max-width:768px)]:min-w-0">{current.title}</span>
           <span className="droplet-detail overflow-hidden text-xs leading-[var(--lh-tight)] whitespace-nowrap text-ellipsis text-[var(--droplet-tone)] [@media(max-width:768px)]:flex-none [@media(max-width:768px)]:text-sm">{detail}</span>
         </span>
-        {current.kind === "blocked" || current.kind === "done"
+        {current.kind === "blocked" || current.kind === "done" || current.kind === "failed"
           ? <span className="droplet-dot droplet-state inline-flex items-center justify-center w-auto min-w-2 h-auto rounded-none bg-transparent text-[var(--droplet-tone)] [&>.sidebar-status-glyph]:text-inherit [@media(max-width:768px)]:hidden" data-status={current.kind} aria-hidden="true"><StatusMark status={current.kind} indicators={statusIndicators} /></span>
           : <span className="droplet-dot w-2 h-2 rounded-pill bg-[var(--droplet-tone)] [@media(max-width:768px)]:hidden" aria-hidden="true" />}
       </button>

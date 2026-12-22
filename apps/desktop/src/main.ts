@@ -319,6 +319,7 @@ function showWindow(): void {
   cancelHide?.();
   cancelHide = null;
   if (!window) createWindow();
+  if (window!.isMinimized()) window!.restore();
   window!.show();
   window!.focus();
 }
@@ -1189,6 +1190,7 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.on("ovis:browser-open", (event, url: unknown) => {
     if (serverPage(event.senderFrame) && typeof url === "string") void openWebLink(url);
   });
+  ipcMain.on("ovis:window-show", (event) => { if (serverPage(event.senderFrame)) showWindow(); });
   // Settings → Runtime: the session the app's core runs on, and the switch to the shared one (coreSession.ts); only the server's own page
   ipcMain.handle("ovis:session", (event) => serverPage(event.senderFrame) ? (({ offer, note }) => ({ offer, note, refusal: sessionRefusal }))(sessionState(process.env, app.getPath("userData"))) : null);
   ipcMain.handle("ovis:session-switch", (event) => {
