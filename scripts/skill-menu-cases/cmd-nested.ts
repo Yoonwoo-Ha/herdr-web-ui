@@ -31,7 +31,8 @@ export const expect = async ({ page, box, menu, scenario, width, scheme, menuFit
     const row = menu.locator(".menu-item").filter({ hasText: "component" });
     await row.waitFor();
     if (await row.locator(".menu-item-main").textContent() !== "/component") throw new Error("nested command name includes its folder or trigger");
-    if (await row.locator(".menu-item-hint").textContent() !== "Project · frontend · Build a component") throw new Error("nested folder label or command description is missing");
+    if (await row.locator(".menu-item-hint").textContent() !== "frontend · Build a component") throw new Error("nested folder label or command description is missing");
+    if (await row.locator(".composer-menu-source").textContent() !== "Project") throw new Error("a filtered command does not say where it comes from");
     await menuFits("nested command");
     await rowsBrief("nested command");
     await capture();

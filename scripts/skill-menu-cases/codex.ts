@@ -81,6 +81,13 @@ export const expect = async ({ page, width, box, menu, scenario, clear, rowLabel
     // Codex's menu hides /apps, which still runs when typed; $apps names no skill (#3458)
     await box.fill("$apps");
     await unmatched.waitFor();
+    const words = await unmatched.evaluate((line) => {
+      const range = document.createRange();
+      range.selectNodeContents(line);
+      const close = document.querySelector(".composer-menu-close")!.getBoundingClientRect();
+      return [...range.getClientRects()].map((text) => ({ ends: Math.round(text.right), close: Math.round(close.left) }));
+    });
+    assert.ok(words.length > 0 && words.every((line) => line.ends <= line.close), `the words end before the close button at ${width}px: ${JSON.stringify(words)}`);
     await box.fill("/apps");
     await unmatched.waitFor({ state: "detached" });
     await clear();

@@ -60,7 +60,7 @@ it("lists a bare slash's commands under their source's heading, in the groups' o
   // a skill names its owner to assistive tech only, beside its icon
   const skill = all(".composer-menu .menu-item")[3]!;
   expect(skill.dataset.origin).toBe("user");
-  expect(skill.querySelector(".visually-hidden")?.textContent).toBe("Your skill");
+  expect(skill.getAttribute("aria-label")).toBe("/tidy, a skill of yours, Your skill");
   expect(skill.querySelector("svg")).not.toBeNull();
   expect(all('[role="option"]').map((row) => row.getAttribute("aria-selected"))).toEqual(["true", "false", "false", "false", "false"]);
   expect(box().getAttribute("aria-expanded")).toBe("true");
@@ -81,11 +81,18 @@ it("moves the choice with the arrow keys and inserts the chosen command", async 
   expect(all(".composer-menu")).toHaveLength(0);
 });
 
-it("names each row's source in a filtered list, and a click picks that row", async () => {
+it("names a filtered row's source after its description, a built-in one's for a screen reader only, and a click picks that row", async () => {
   await page.render(<Composer {...props()} />);
   await page.type(box(), "/hel");
   expect(texts(".composer-menu .menu-heading")).toEqual([]);
-  expect(texts(".composer-menu .menu-item-hint")).toEqual(["Project · a project command"]);
+  expect(texts(".composer-menu .menu-item-hint")).toEqual(["a project command"]);
+  expect(texts(".composer-menu .composer-menu-source")).toEqual(["Project"]);
+  await page.type(box(), "/new");
+  expect(texts(".composer-menu .menu-item-main")).toEqual(["/new"]);
+  expect(texts(".composer-menu .menu-item-hint")).toEqual(["Start over"]);
+  expect(texts(".composer-menu .composer-menu-source")).toEqual([]);
+  expect(all(".composer-menu .menu-item").map((row) => row.getAttribute("aria-label"))).toEqual(["/new, Start over, Built in"]);
+  await page.type(box(), "/hel");
   await click(all(".composer-menu .menu-item")[0]!);
   expect(box().value).toBe("/hello ");
 });

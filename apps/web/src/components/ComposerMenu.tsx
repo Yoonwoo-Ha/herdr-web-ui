@@ -1,18 +1,22 @@
-import type { MouseEvent } from "react";
+import { useLayoutEffect, useRef, type MouseEvent } from "react";
 import { FolderGit2, Package, Puzzle, UserRound, X, type LucideIcon } from "lucide-react";
 
 import type { SlashCommand } from "../../../../packages/protocol/protocol.ts";
 import { briefDescription, COMMAND_GROUPS, commandGroup } from "../lib/compose.ts";
 import type { ActiveTrigger } from "../lib/mentions.ts";
 import { useT } from "../lib/i18n.ts";
+import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import {
   COMPOSER_MENU_CLOSE_CLS,
   COMPOSER_MENU_CLS,
+  COMPOSER_MENU_HEADING_CLS,
   COMPOSER_MENU_HINT_CLS,
   COMPOSER_MENU_ITEM_CLS,
   COMPOSER_MENU_MAIN_CLS,
+  COMPOSER_MENU_NAMED_CLS,
+  COMPOSER_MENU_NOTE_CLS,
+  COMPOSER_MENU_SOURCE_CLS,
 } from "./composerClasses.ts";
-import { MENU_HEADING_CLS } from "./ui/menuClasses.ts";
 
 export const SOURCE_LABEL: Record<SlashCommand["source"], string> = {
   builtin: "Built in",
@@ -41,12 +45,23 @@ export interface ComposerMenusProps {
   onClose: (event: MouseEvent<HTMLButtonElement>) => void;
 }
 
+/** The close button stays put while the list scrolls: marks the rows it is over now, which then end before it. */
+function markUnderClose(menu: HTMLElement | null): void {
+  const close = menu?.querySelector(".composer-menu-close")?.getBoundingClientRect();
+  if (!menu || !close) return;
+  const rows = [...menu.querySelectorAll<HTMLElement>('[role="option"]')].map((row) => ({ row, box: row.getBoundingClientRect() }));
+  for (const { row, box } of rows) row.toggleAttribute("data-under-close", box.top < close.bottom && box.bottom > close.top);
+}
+
 /** The composer's suggestion menus above the box: the slash or `@` list, a file list that could not be read, a slash word that matches nothing. */
 export function ComposerMenus({
   menuId, trigger, menuOpen, filesFailedShown, slashUnmatched, selectedIndex, atChoices, hasAtSkills, files, filesFailed,
   orderedCommands, groupedBySource, skillTriggers, onPick, onClose,
 }: ComposerMenusProps) {
   const t = useT();
+  const phone = useMediaQuery("(max-width: 480px)");
+  const menuRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => markUnderClose(menuRef.current));
   const menuClose = (
     <button type="button" className={COMPOSER_MENU_CLOSE_CLS} aria-label={t("Close suggestions")} title={t("Close suggestions")}
       onMouseDown={(event) => event.preventDefault()}
@@ -56,7 +71,7 @@ export function ComposerMenus({
   );
   return <>
     {menuOpen && trigger && (
-      <div className={COMPOSER_MENU_CLS}>
+      <div ref={menuRef} className={COMPOSER_MENU_CLS} onScroll={(event) => markUnderClose(event.currentTarget)}>
         {menuClose}
         <div id={menuId} className="composer-menu-list flex-none flex flex-col" role="listbox" aria-label={t(trigger.kind === "slash" ? "Slash commands" : hasAtSkills ? "Skills and files" : "Files")}>
         {(() => {
@@ -81,6 +96,9 @@ export function ComposerMenus({
             const row = (command: SlashCommand, index: number, prefix: string, withSource: boolean) => {
               const description = briefDescription(command.description);
               const owner = command.origin === undefined ? null : ownerLabel(command.origin);
+              const source = withSource && owner === null ? t(SOURCE_LABEL[command.source]) : null;
+              // a screen reader hears what the eye reads, in its order: a phone draws the source beside the name, over the description
+              const heard = phone ? [owner ?? source, description] : [description, owner ?? source];
               const Owner = command.origin === undefined ? null : ORIGIN_ICON[command.origin];
               return (
                 <button
@@ -89,6 +107,7 @@ export function ComposerMenus({
                   type="button"
                   className={COMPOSER_MENU_ITEM_CLS}
                   role="option"
+                  aria-label={[`${prefix}${command.name}`, ...heard].filter(Boolean).join(", ")}
                   aria-selected={index === selectedIndex}
                   data-origin={command.origin}
                   title={command.description.trim() !== "" ? command.description : undefined}
@@ -96,9 +115,9 @@ export function ComposerMenus({
                   onClick={() => onPick(command, trigger)}
                 >
                   {Owner !== null && <Owner aria-hidden="true" />}
-                  <span className={COMPOSER_MENU_MAIN_CLS}>{prefix}{command.name}</span>
-                  {owner !== null && <span className="visually-hidden">{owner}</span>}
-                  <span className={`${COMPOSER_MENU_HINT_CLS}${command.origin !== undefined ? " [@media(max-width:480px)]:pl-[calc(var(--icon-size-md)+var(--space-2))]" : ""}`}>{withSource && owner === null ? `${t(SOURCE_LABEL[command.source])}${description ? " · " : ""}` : ""}{description}</span>
+                  <span className={description === "" ? COMPOSER_MENU_MAIN_CLS : `${COMPOSER_MENU_MAIN_CLS} ${COMPOSER_MENU_NAMED_CLS}`}>{prefix}{command.name}</span>
+                  {description !== "" && <span className={`${COMPOSER_MENU_HINT_CLS}${command.origin !== undefined ? " [@media(max-width:480px)]:ps-[calc(var(--icon-size-md)+var(--space-2))]" : ""}`}>{description}</span>}
+                  {source !== null && command.source !== "builtin" && <span className={COMPOSER_MENU_SOURCE_CLS}>{source}</span>}
                 </button>
               );
             };
@@ -106,13 +125,13 @@ export function ComposerMenus({
               return <>
                 {atChoices.length > 0 && (
                   <div className="composer-menu-group contents">
-                    <div className={MENU_HEADING_CLS}>{t("Skills")}</div>
+                    <div className={COMPOSER_MENU_HEADING_CLS}>{t("Skills")}</div>
                     {atChoices.map((command, index) => row(command, index, "@", false))}
                   </div>
                 )}
                 {(files.length > 0 || filesFailed) && (
                   <div className="composer-menu-group contents">
-                    <div className={MENU_HEADING_CLS}>{t("Files")}</div>
+                    <div className={COMPOSER_MENU_HEADING_CLS}>{t("Files")}</div>
                     {files.map((file, index) => (
                       <button
                         id={`${menuId}-${atChoices.length + index}`}
@@ -127,7 +146,7 @@ export function ComposerMenus({
                         <span className={COMPOSER_MENU_MAIN_CLS}>{file}</span>
                       </button>
                     ))}
-                    {filesFailed && files.length === 0 && <p className="chat-inline-state chat-inline-error">{t("Couldn't load suggestions. Keep typing to try again.")}</p>}
+                    {filesFailed && files.length === 0 && <p className={`${COMPOSER_MENU_NOTE_CLS} chat-inline-error`}>{t("Couldn't load suggestions. Keep typing to try again.")}</p>}
                   </div>
                 )}
               </>;
@@ -139,7 +158,7 @@ export function ComposerMenus({
               if (rows.length === 0) return null;
               return (
                 <div className="composer-menu-group contents" key={group}>
-                  <div className={MENU_HEADING_CLS}>{groupLabel(group)}</div>
+                  <div className={COMPOSER_MENU_HEADING_CLS}>{groupLabel(group)}</div>
                   {rows.map((command) => row(command, orderedCommands.indexOf(command), slashPrefix(command), false))}
                 </div>
               );
@@ -153,8 +172,8 @@ export function ComposerMenus({
       <div className={COMPOSER_MENU_CLS}>
         {menuClose}
         <div className="composer-menu-group contents">
-          <div className={MENU_HEADING_CLS}>{t("Files")}</div>
-          <p className="chat-inline-state chat-inline-error">{t("Couldn't load suggestions. Keep typing to try again.")}</p>
+          <div className={COMPOSER_MENU_HEADING_CLS}>{t("Files")}</div>
+          <p className={`${COMPOSER_MENU_NOTE_CLS} chat-inline-error`}>{t("Couldn't load suggestions. Keep typing to try again.")}</p>
         </div>
       </div>
     )}
@@ -163,8 +182,8 @@ export function ComposerMenus({
       <div className={COMPOSER_MENU_CLS}>
         {menuClose}
         <div className="composer-menu-group contents">
-          <div className={MENU_HEADING_CLS}>{t("Slash commands")}</div>
-          <p className="chat-inline-state" role="status">{t("No command matches. Keep typing, or change the word.")}</p>
+          <div className={COMPOSER_MENU_HEADING_CLS}>{t("Slash commands")}</div>
+          <p className={COMPOSER_MENU_NOTE_CLS} role="status">{t("No command matches. Keep typing, or change the word.")}</p>
         </div>
       </div>
     )}
