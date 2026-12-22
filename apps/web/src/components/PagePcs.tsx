@@ -102,7 +102,7 @@ export function PagePcs({ browserDrive = false, machines = NO_ROWS, shown, watch
   const hostedFailures = useOtherPcFailures(others);
   const kept = useKeptOpenFailures(others, [...hosted.pcs.map((pc) => pc.server_id), ...account.map((pc) => pc.server_id)], hostedFailures);
   const failures = new Map([...kept, ...hostedFailures]);
-  if (ownPc !== null && carrierLost) failures.set(ownPc, unreached === "pc" ? "pc-offline" : "relay-unreachable");
+  if (ownPc !== null && carrierLost) failures.set(ownPc, unreached === "pc" ? "pc-offline" : unreached === "places" ? "too-many-windows" : "relay-unreachable");
   const reasons = new Map(account.flatMap(pc => pc.reason === undefined ? [] : [[pc.server_id, pc.reason] as const]));
   const { accountCheck, removedSignIn, refreshAccount } = usePageAccountCheck(watching, accountSource, browser !== null);
   const signInAgain = accountCheck?.pcs.signInAgain ?? null;

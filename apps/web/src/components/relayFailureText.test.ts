@@ -23,6 +23,12 @@ describe.each(["en", "ko", "ja", "zh"] as const)("a PC that could not be opened 
     ]);
   });
 
+  it("says that the PC is open in too many windows, and lets the person take it here", () => {
+    expect(relayFailureText(t, "too-many-windows", "pc-a")).toEqual({
+      title: t("Open in too many windows"), copy: t("Too many windows on this device have {name} open, so this one is paused.", { name: "pc-a" }), detail: null, retry: true,
+    });
+  });
+
   it("says how to re-pair after a removal", () => {
     const paired = relayFailureText(t, "revoked", "pc-a");
     expect([paired.title, paired.copy]).toEqual([

@@ -57,6 +57,8 @@ declare const __APP_VERSION__: string;
 export type RelayFailure = "pc-offline" | "pc-unresponsive" | "relay-unreachable" | "relay-refused" | "needs-update" | "revoked" | "identity-changed" | "code-expired" | "pair-declined" | "pair-unanswered" | "pair-unavailable" | "bad-offer"
   /** the relay closed a pairing device 4403: the PC's relay pass allows no new device sessions (account limits) */
   | "new-devices-refused"
+  /** newer windows of this device took this one's place at the PC, and it waits for a press (pcPlace.ts) */
+  | "too-many-windows"
   | "not-added-yet"
   /** the two ends do not fit, and their versions say which is the old one; "needs-update" when they do not */
   | "pc-older" | "app-older"

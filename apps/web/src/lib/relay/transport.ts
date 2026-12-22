@@ -5,7 +5,7 @@ import { isTailnetCarrier, MuxProtocolError } from "../../../../../packages/mux/
 import { isOfferDirectCarrier } from "../../../../../packages/mux/relay-offer.ts";
 import type { RelayOffer } from "../../../../../packages/mux/relay-offer.ts";
 import { KEY_APPROVAL_CAUSES } from "../../../../../packages/protocol/pair-fingerprint.ts";
-import type { ResumeNotice, Transport } from "../transport.ts";
+import type { ResumeNotice, Transport, Unreached } from "../transport.ts";
 import { CarrierDownError } from "../transport.ts";
 import { attemptReached, nextResumeStep, RESUME_ANSWER_MS, unknownSession } from "../../../../../packages/mux/relay-resume.ts";
 import type { AttemptReport, ClientResumeAttempt, SuspensionUse } from "../../../../../packages/mux/relay-resume.ts";
@@ -16,6 +16,7 @@ import { openRefusalOf } from "../account/openPc.ts";
 import type { RelayChannel, RelayChannelOptions, RelayServerInfo, RelaySocket } from "./channel.ts";
 import { indexedDeviceStore, ServerIdentityChangedError } from "./device.ts";
 import { pcRefusal, refusePc, refuseRoute, routeRefused } from "./pcRefusals.ts";
+import { PcPlace } from "./pcPlace.ts";
 import { attemptHeard, ReachCause } from "./reachCause.ts";
 import { relayResourceUrl, serveRelayResources } from "./resources.ts";
 import { isEventStream, RelayEventSource, RelayWebSocket } from "./relayStreams.ts";
@@ -106,6 +107,14 @@ const clock: MuxClock = {
   },
 };
 
+/**
+ * The PC closed this session for another (apps/host/relay/admissions.ts). Errors with this code for a rate or a queue name
+ * what was exceeded.
+ */
+function placeTaken(error: unknown): boolean {
+  return error instanceof MuxProtocolError && error.code === "resource_exhausted" && error.message === "resource_exhausted";
+}
+
 const HTTP_QUEUE_LIMIT = 64;
 const HTTP_QUEUE_TIMEOUT_MS = 30_000;
 
@@ -186,6 +195,7 @@ export class RelayTransport implements Transport {
   /** a direct carrier an upgrade admitted beside the relay: the reconnect after the relay's planned close takes it */
   private adopted: AdmittedBeside | undefined;
   private readonly reach = new ReachCause(() => this.routeChanged());
+  private readonly place = new PcPlace();
   private wakeDetector: WakeDetector | undefined;
   /** the armed resume pause's check of its end on the session's clock, run on every wake detector tick */
   private pauseTick: (() => void) | undefined;
@@ -221,6 +231,7 @@ export class RelayTransport implements Transport {
   /** a planned switch's proven addresses: handed to the channel its gate suspends, then to the suspension that loss opens (Q5) */
   private plannedDirect: { readonly channel: RelayChannel; readonly first: readonly string[]; readonly suspension?: number } | undefined;
   readonly reconnectNow = (): void => {
+    if (this.place.waitsFor !== undefined && !this.stopped && !this.channel && !this.opening) { this.takePlace(); return; }
     // The click may arrive after an automatic reconnect has already put the carrier back up.
     if (!this.channel?.carrierOpen) this.sleptWake();
   };
@@ -268,7 +279,12 @@ export class RelayTransport implements Transport {
   };
   private readonly wake = (): void => {
     if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+      // an attempt under way ends first (retry)
       if (this.attempt) this.attempt.hidden = true;
+      else if (this.place.hid()) {
+        this.cancelRetry?.();
+        this.cancelRetry = undefined;
+      }
       return;
     }
     if (!this.stopped && this.channel && (!this.channel.carrierOpen || this.resuming)) { this.dropCarrier(this.channel); return; }
@@ -291,10 +307,19 @@ export class RelayTransport implements Transport {
       return;
     }
     if (this.stopped || this.channel || this.opening) return;
+    // a network that came back gives this window no place at the PC
+    if (this.place.waitsFor === "press") return;
+    if (this.place.waitsFor === "shown") { this.takePlace(); return; }
     this.cancelRetry?.();
     this.cancelRetry = undefined;
     void this.connect().catch((error: unknown) => this.failed(error));
   };
+  /** The person asked for a window that lost its place at the PC: it takes one again, the oldest window's. */
+  private takePlace(): void {
+    this.place.asked();
+    if (this.reach.unreached === "places") this.reach.unreachedNow(undefined);
+    void this.connect().catch((error: unknown) => this.failed(error));
+  }
   /**
    * The page came back whole from the browser's back/forward cache (pageshow, persisted): what it left open may have been
    * ended under it with no close event, still reading open (WebKit's socket; the phone app's direct socket, whose plugin
@@ -430,6 +455,7 @@ export class RelayTransport implements Transport {
     this.slept = false;
     this.via = channel.direct;
     this.reach.up();
+    this.place.up();
     // what this carrier's PC selected is known before anyone is told it is up (its version)
     this.known = channel.server;
     this.routeChanged();
@@ -1063,9 +1089,10 @@ export class RelayTransport implements Transport {
 
   /**
    * While no carrier is up, what reconnecting has found so far: `pc`, the relay took the socket and has nobody for the
-   * PC; `relay`, no relay was reached. Told through onRouteChange.
+   * PC; `relay`, no relay was reached; `places`, other windows took this one's place at the PC and it waits for a press
+   * (pcPlace.ts). Told through onRouteChange.
    */
-  get unreached(): "pc" | "relay" | undefined { return this.channel && !this.resuming ? undefined : this.reach.unreached; }
+  get unreached(): Unreached | undefined { return this.channel && !this.resuming ? undefined : this.reach.unreached; }
 
   private readonly routeListeners = new Set<() => void>();
 
@@ -1092,6 +1119,13 @@ export class RelayTransport implements Transport {
   /** `chosen`: the client closed the carrier itself (resumeEnded, renew), so the close tells nothing of what can be reached. */
   private failed(error: unknown, carrierClosed = false, chosen = false): void {
     if (this.stopped) return;
+    if (carrierClosed && placeTaken(error)) {
+      const hidden = globalThis.document?.visibilityState === "hidden";
+      if (!this.place.lost(hidden, (this.options.clock ?? clock).now())) {
+        if (!hidden) this.reach.unreachedNow("places");
+        return;
+      }
+    }
     // A lost, already-open carrier also reports internal_error. Keep the app mounted for that reconnect;
     // only an internal_error from an attempt to open a carrier can be a refusal to sign in.
     const lostCarrier = carrierClosed && error instanceof MuxProtocolError && error.code === "internal_error";
@@ -1124,11 +1158,12 @@ export class RelayTransport implements Transport {
 
   private retry(noImmediate = false): void {
     if (this.stopped || this.cancelRetry || this.standsDown()) return;
+    // hidden during the attempt that was to take its place at the PC again: the next one waits until it is shown
+    if (globalThis.document?.visibilityState === "hidden" && this.place.hid()) return;
     const timers = this.options.clock ?? clock;
     const woke = this.wakeReconnect;
     this.wakeReconnect = false;
-    // a session evicted for per-device / per-PC capacity must back off rather than retry at 0 ms and
-    // evict the next live tab in a continuous loop
+    // a session that lost its place, or passed a limit of the PC's, comes back after a pause rather than at 0 ms
     const steady = !noImmediate && (woke || (this.upSince !== null && timers.now() - this.upSince >= RETRY_AT_ONCE_AFTER_MS));
     this.upSince = null;
     this.cancelRetry = timers.setTimeout(() => {

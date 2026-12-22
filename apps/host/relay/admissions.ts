@@ -23,7 +23,7 @@ export class SignedInSessions {
 
   /**
    * `max` at once, past which only a device at its `perDevice` share gets in, with up to `perDeviceCandidates` of its own over;
-   * `perDevice` chosen for one device key, whose oldest gives way; at most `perDeviceCandidates`
+   * `perDevice` chosen for one device key, whose oldest gives way, one held for a resume first; at most `perDeviceCandidates`
    * not chosen yet for one device key (an app races its carriers: two direct ones and the relay)
    */
   constructor(private readonly max = 8, private readonly perDevice = 4, private readonly perDeviceCandidates = 3) {}
@@ -70,8 +70,10 @@ export class SignedInSessions {
         if (entry.chosen || !this.entries.has(entry)) return;
         entry.chosen = true;
         entry.order = ++this.order;
-        // the device's own oldest give way, so a device at its share always gets its new session in
-        const own = [...this.entries].filter((other) => other.deviceId === deviceId && other.chosen).sort((a, b) => a.order - b.order);
+        // the device's own give way, so a device at its share always gets its new session in: those held for a resume
+        // first, as nobody may come back for them, then the oldest
+        const held = (other: typeof entry & { readonly line?: SessionLine }): number => other.line?.suspended?.() === true ? 0 : 1;
+        const own = [...this.entries].filter((other) => other.deviceId === deviceId && other.chosen).sort((a, b) => held(a) - held(b) || a.order - b.order);
         for (const oldest of own.slice(0, Math.max(0, own.length - this.perDevice))) {
           this.entries.delete(oldest);
           oldest.close();

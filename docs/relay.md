@@ -579,8 +579,18 @@ it, and the identity reset is refused.
    closes a connection that has not signed in or paired within 15 seconds of opening its data socket;
    completing the protected handshake alone does not cancel that deadline. Verification already in progress gets at most 5 more seconds
    to finish and send its acknowledgment. Only signed-in sessions count in Settings: at most eight
-   on the PC, with at most four for one device key. A fifth session for that device closes its oldest
-   by sign-in order with `resource_exhausted`, not by the order their sockets opened.
+   on the PC, with at most four for one device key. A fifth session for that device closes one with
+   `resource_exhausted`: first one the PC holds for a resume, then the oldest by sign-in order, not by the order their sockets opened.
+   Every window of a browser is the same device, so a fifth window takes the place of another
+   ([`apps/web/src/lib/relay/pcPlace.ts`](../apps/web/src/lib/relay/pcPlace.ts)). A window in the background
+   that lost its place waits until it is shown. A window on screen comes back by itself after 1 to 3 seconds, at most
+   once in two minutes: it takes the place of the next one, until that is a window in the background. Hidden before it is back,
+   it waits as well.
+   Pushed out again, it says that the PC is open in too many windows and waits for **Use this window**.
+   One whose session the PC closed while it held it for a resume only hears `4011`, as after a restart of the PC, so it signs in
+   again from the background too.
+   So windows on screen never go on pushing each other out, however many there are. The four places are not more, since the relay
+   lets in eight sessions for a PC in all: a browser with more of them would shut out the person's phone.
 5. **Requests.** Every request, event stream and WebSocket the app opens becomes a stream of the
    mux. The PC runs it through the same handler as a browser's request (`handleRequest` in
    [`apps/host/routes/dispatch.ts`](../apps/host/routes/dispatch.ts)), with the paired device as the one asking, so every
@@ -678,7 +688,7 @@ attached: the channel takes no new input or request from then on, and closes the
 `packages/mux/relay-channel.ts`). A carrier that is already detached, or a `GOAWAY` that doesn't
 arrive, leaves the PC holding the session until its deadline or one of the ends below. A closed tab, a killed app and a
 reload send nothing either; the PC holds those sessions for the window too, and the limit of 4
-sessions per device bounds how many. A suspended session keeps its place in the PC's session table and gives way before any live one is refused. Revoking the
+sessions per device bounds how many. A suspended session keeps its place in the PC's session table and gives way before any live one is refused, and before any live one of its own device. Revoking the
 device, a role change, a link to another key or stopping the relay ends a suspended session at once,
 and a later resume gets `4011`. Turning direct connections off ends every session whose last confirmed carrier was a direct one, one a
 resume moved there and one held since that carrier was lost included: the PC drops its resume state before
@@ -1239,7 +1249,7 @@ plugin; a browser stays on the relay.
   back by itself; 5 s to finish the handshake and
   15 s to sign in, and no message larger than one protected mux frame. Signed-in sessions count
   against one set of limits whichever way they came (relay link and direct carriers together):
-  eight at once and four per device key, whose oldest gives way once the new one is used (its first stream): until
+  eight at once and four per device key, of which one held for a resume, else the oldest, gives way once the new one is used (its first stream): until
   then it may be one of the app's racing carriers, which makes nothing give way, and past three of those for one
   device key the oldest of them does. With every place taken, a device already at its share still gets its racing
   carriers in (used, one replaces its own oldest), three past every place for each such device at most, so another

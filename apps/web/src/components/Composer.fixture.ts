@@ -44,7 +44,7 @@ export function openComposerPage(options: ComposerOptions = {}): Page {
     resolvedLanguage: "en",
   }) as ReturnType<typeof settingsModule.useSettings>);
   spyOn(commandsModule, "usePaneCommands").mockReturnValue(options.commands ?? []);
-  spyOn(usageModule, "useUsage").mockReturnValue({ report: null } as ReturnType<typeof usageModule.useUsage>);
+  spyOn(usageModule, "useUsage").mockReturnValue({ report: null, sourceStatus: { kind: "local" } } as ReturnType<typeof usageModule.useUsage>);
   spyOn(facesModule, "useFacesArrived").mockReturnValue(0);
   if (options.dictation !== "real") {
     spyOn(voiceModule, "useDictation").mockReturnValue({ shown: false, voice: { state: "idle" }, forget() {} } as unknown as ReturnType<typeof voiceModule.useDictation>);

@@ -71,9 +71,12 @@ export function rosterUsable(self: Pick<Machine, "state"> | null | undefined): b
   return self?.state === "connected";
 }
 
-/** A page PC that exhausted its roster/admission deadlines answers probes all the same; only a press re-offers it. */
+/**
+ * A page PC that exhausted its roster/admission deadlines answers probes all the same, and so does one open in too many
+ * windows; only a press re-offers it.
+ */
 export function reofferOnEvidence(reason: RelayFailure | undefined, newer: boolean): boolean {
-  return newer && reason !== "pc-unresponsive";
+  return newer && reason !== "pc-unresponsive" && reason !== "too-many-windows";
 }
 
 /** After a page failure retry the open with bounded backoff. */

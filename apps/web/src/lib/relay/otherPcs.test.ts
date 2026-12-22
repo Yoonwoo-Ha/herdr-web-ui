@@ -130,6 +130,36 @@ it("publishes the actual sidebar carrier after handoffs without waiting for anot
   expect([changes.size, measurements.size, pcs.latencies().size]).toEqual([0, 0, 0]);
 });
 
+it("ends a session whose place at its PC newer windows took, says so, and opens it again only at a press", async () => {
+  let unreached: OtherPcTransport["unreached"];
+  const changes = new Set<() => void>();
+  const opened: PromiseWithResolvers<void>[] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let opens = 0, closed = 0;
+  const pcs = new OtherPcs({
+    open: async () => ({
+      get route() { return unreached === undefined ? "relay" : undefined; }, get unreached() { return unreached; },
+      onRouteChange(fn: () => void) { changes.add(fn); return () => changes.delete(fn); },
+      close() { closed++; }, fetch: async () => Response.json({}),
+    } as unknown as OtherPcTransport),
+    events: (_, __, events) => { events.live(true); events.machines([desk]); opened[opens++]!.resolve(); return () => {}; },
+    hidden: () => false, onVisibility: () => () => {}, storage: null, foldKey: (id) => id, setTimeout: () => () => {},
+  });
+  pcs.setCandidates([{ server_id: "pc1", name: "Desk", relay: "wss://relay.ovis.sh" }]);
+  pcs.setInUse(otherPcId("pc1"));
+  await within(opened[0]!.promise, "the sidebar session to attach");
+  unreached = "places";
+  for (const change of [...changes]) change();
+  expect([pcs.failures().get("pc1"), closed, changes.size]).toEqual(["too-many-windows", 1, 0]);
+  // a newer check that finds the PC on is no reason to take another window's place
+  pcs.setCandidates([{ server_id: "pc1", name: "Desk", relay: "wss://relay.ovis.sh", check: { kind: "answered" } }]);
+  expect(opens).toBe(1);
+  unreached = undefined;
+  pcs.retry("pc1");
+  await within(opened[1]!.promise, "the session a press opens");
+  expect(pcs.failures().has("pc1")).toBe(false);
+  pcs.dispose();
+});
+
 async function liveTree() {
   const run = silentSessions();
   await run.attached(0);

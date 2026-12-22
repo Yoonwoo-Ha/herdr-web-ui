@@ -47,6 +47,11 @@ class NoRosterError extends Error {
   constructor() { super("no roster within the deadline"); this.name = "NoRosterError"; }
 }
 
+/** Newer windows of this device took the session's place at the PC (pcPlace.ts): its row says so, and a press opens it again. */
+class TooManyWindowsError extends Error {
+  constructor() { super("other windows took this one's place at the PC"); this.name = "TooManyWindowsError"; }
+}
+
 const ID_PREFIX = "shell-pc-";
 
 /** The sidebar row of the paired PC `serverId`: an id no PC's own server gives a machine (theirs are its own words). */
@@ -553,7 +558,7 @@ export class OtherPcs {
       // its link row comes back with the reason, which opens its own page; a check newer than the one current now offers the tree again
       this.failed.set(serverId, this.candidates.find((candidate) => candidate.server_id === serverId)?.check);
       this.failedAtRead.set(serverId, this.readsStarted);
-      const why: RelayFailure = error instanceof NoRosterError ? "pc-unresponsive" : failureOf(error, { code: false, paired: true });
+      const why: RelayFailure = error instanceof NoRosterError ? "pc-unresponsive" : error instanceof TooManyWindowsError ? "too-many-windows" : failureOf(error, { code: false, paired: true });
       this.failedWhy = new Map([...this.failedWhy, [serverId, why]]);
       // a PC that answered and did not open: another page, whose folded tree opens nothing, says so too (keptPcFacts)
       if (why === "pc-unresponsive") keepOpenFailure(serverId, why);
@@ -570,6 +575,7 @@ export class OtherPcs {
       };
       const stopRoute = transport.onRouteChange?.(() => {
         if (this.connections.get(machineId) !== connection) return;
+        if (transport.unreached === "places") { failed(new TooManyWindowsError(), true); return; }
         measured();
         this.publish();
       });

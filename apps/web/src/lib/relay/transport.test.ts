@@ -1328,3 +1328,93 @@ it("backs off with jitter instead of retrying at 0 ms when a steady carrier is e
     random.mockRestore();
   }
 });
+
+/** The PC's word that a newer session of this device took this one's place (apps/host/relay/admissions.ts). */
+const PLACE_TAKEN = new MuxProtocolError("resource_exhausted", "resource_exhausted");
+
+it("leaves a window in the background disconnected once its place at the PC is taken, and connects it at once when it is shown", async () => {
+  const shown = page("visible");
+  const f = await fixture({ dispatch: async () => Response.json({ ok: true }) }, { carrierCloseError: PLACE_TAKEN });
+  shown.hide();
+  f.clock.advance(RETRY_AT_ONCE_AFTER_MS);
+  await f.drop();
+  expect([f.clock.tasks.size, f.transport.unreached]).toEqual([0, undefined]);
+  // a network that comes back gives it no place either
+  shown.window.dispatchEvent(new shown.window.Event("online"));
+  expect(f.attempts.count).toBe(1);
+  shown.show();
+  expect(f.attempts.count).toBe(2);
+  await f.transport.connect();
+  expect((await f.transport.fetch("/api/health")).status).toBe(200);
+  expect(f.fatal).toEqual([]);
+});
+
+it("brings a window on screen back once after its place at the PC is taken, then says so and waits for a press", async () => {
+  const shown = page("visible");
+  const f = await fixture({ dispatch: async () => Response.json({ ok: true }) }, { carrierCloseError: PLACE_TAKEN });
+  const told: unknown[] = [];
+  f.transport.onRouteChange(() => told.push(f.transport.unreached));
+  await f.drop();
+  f.clock.advance(3_000);
+  expect(f.attempts.count).toBe(2);
+  await f.transport.connect();
+  expect(f.transport.route).toBe("relay");
+  told.length = 0;
+  await f.drop();
+  expect([f.clock.tasks.size, f.transport.unreached, told.at(-1)]).toEqual([0, "places", "places"]);
+  shown.window.dispatchEvent(new shown.window.Event("online"));
+  expect(f.attempts.count).toBe(2);
+  f.transport.reconnectNow();
+  expect([f.attempts.count, f.transport.unreached]).toEqual([3, undefined]);
+  await f.transport.connect();
+  expect((await f.transport.fetch("/api/health")).status).toBe(200);
+  // asked for, it may come back by itself once more; then hiding it and showing it is asking for it as well
+  await f.drop();
+  f.clock.advance(3_000);
+  await f.transport.connect();
+  await f.drop();
+  expect([f.attempts.count, f.transport.unreached]).toEqual([4, "places"]);
+  shown.hide();
+  shown.show();
+  expect([f.attempts.count, f.transport.unreached]).toEqual([5, undefined]);
+  await f.transport.connect();
+  expect(f.fatal).toEqual([]);
+});
+
+it("stops the way back to a place at the PC when the window goes to the background, and takes it once the window is shown", async () => {
+  const shown = page("visible");
+  const f = await fixture({ dispatch: async () => Response.json({ ok: true }) }, { carrierCloseError: PLACE_TAKEN });
+  await f.drop();
+  expect(f.clock.tasks.size).toBe(1);
+  shown.hide();
+  f.clock.advance(60_000);
+  expect([f.attempts.count, f.clock.tasks.size]).toEqual([1, 0]);
+  f.attempts.hang = 1;
+  shown.show();
+  expect(f.attempts.count).toBe(2);
+  // hidden during the attempt that takes the place: it is let end, and nothing follows it in the background
+  shown.hide();
+  f.attempts.stuck[0]!(new TypeError("Network offline"));
+  await expect(f.transport.connect()).rejects.toThrow("Network offline");
+  f.clock.advance(60_000);
+  expect([f.attempts.count, f.clock.tasks.size]).toEqual([2, 0]);
+  shown.show();
+  await f.transport.connect();
+  expect([f.attempts.count, (await f.transport.fetch("/api/health")).status]).toEqual([3, 200]);
+  expect(f.fatal).toEqual([]);
+});
+
+it("keeps reconnecting a window that lost its network, not its place at the PC, after it goes to the background", async () => {
+  const shown = page("visible");
+  const f = await fixture({ dispatch: async () => Response.json({ ok: true }) });
+  f.attempts.failures = 1;
+  await f.drop();
+  shown.hide();
+  f.clock.advance(60_000);
+  expect(f.attempts.count).toBe(2);
+  await expect(f.transport.connect()).rejects.toThrow("Network offline");
+  f.clock.advance(60_000);
+  expect(f.attempts.count).toBe(3);
+  await f.transport.connect();
+  expect(f.transport.route).toBe("relay");
+});

@@ -602,6 +602,18 @@ describe("signed-in sessions over every way in", () => {
     expect(sessions.size).toBe(4);
   });
 
+  it("let a device's session held for a resume give way before its live ones, however old they are", () => {
+    const sessions = new SignedInSessions(8, 4);
+    const closed: string[] = [];
+    const lost = new Set<string>();
+    const line = (name: string) => ({ route: "relay" as const, since: 0, mux: { active: true, rttMs: undefined, measure: async () => undefined }, suspended: () => lost.has(name) });
+    for (const name of ["r1", "r2", "r3", "r4"]) sessions.admit("phone", () => closed.push(name), line(name));
+    lost.add("r3");
+    sessions.admit("phone", () => closed.push("r5"), line("r5"));
+    sessions.admit("phone", () => closed.push("r6"), line("r6"));
+    expect(closed).toEqual(["r3", "r1"]);
+  });
+
   it("let a device at its share replace its own oldest even when every place is taken", () => {
     const sessions = new SignedInSessions(8, 4);
     const closed: string[] = [];

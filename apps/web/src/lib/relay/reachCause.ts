@@ -1,5 +1,6 @@
 import { attemptReached, relayHintOf } from "../../../../../packages/mux/relay-resume.ts";
 import type { AttemptReport, ClientResumeAttempt, RelayHint } from "../../../../../packages/mux/relay-resume.ts";
+import type { Unreached } from "../transport.ts";
 
 /** What one reconnect heard so far: a fresh attempt's, or a resume attempt's. */
 export interface Heard {
@@ -27,13 +28,13 @@ export function attemptHeard(attempt: ClientResumeAttempt, report?: AttemptRepor
 
 /** What reconnecting found so far while no carrier is up, as RelayTransport.unreached tells it. */
 export class ReachCause {
-  private found: "pc" | "relay" | undefined;
+  private found: Unreached | undefined;
   /** what the fresh attempt under way heard */
   private heard: Heard = { pc: false, relay: undefined };
 
   constructor(private readonly routeChanged: () => void) {}
 
-  get unreached(): "pc" | "relay" | undefined { return this.found; }
+  get unreached(): Unreached | undefined { return this.found; }
 
   /** A carrier is up: no cause, told with the route, and what a later attempt hears is its own. */
   up(): void { this.found = undefined; this.fresh(); }
@@ -67,7 +68,7 @@ export class ReachCause {
     if (cause !== null) this.unreachedNow(cause);
   }
 
-  unreachedNow(found: "pc" | "relay" | undefined): void {
+  unreachedNow(found: Unreached | undefined): void {
     if (this.found === found) return;
     this.found = found;
     this.routeChanged();

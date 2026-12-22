@@ -2,6 +2,7 @@ import type { Translate } from "../lib/i18n.ts";
 import { lastSeen } from "../lib/lastSeen.ts";
 import { pcWayWord, type PcWay } from "../lib/pcWay.ts";
 import { pcRow, type PcRow, type PcRowWord } from "../lib/relay/pcRow.ts";
+import type { Unreached } from "../lib/transport.ts";
 
 export function pcWordText(word: PcRowWord | "in-use", t: Translate): string {
   switch (word) {
@@ -64,7 +65,8 @@ export function outOfReachReason(row: Pick<PcRow, "reach" | "checkedAt">, seen: 
 }
 
 /** An established carrier's reconnect is a transport observation, not a directory or sweep finding. */
-export function carrierLostWords(found: "pc" | "relay" | undefined, at: number, t: Translate, now?: number): { word: string; reason: string | null } {
+export function carrierLostWords(found: Unreached | undefined, at: number, t: Translate, now?: number): { word: string; reason: string | null } {
+  if (found === "places") return { word: t("Open in too many windows"), reason: null };
   const reach = found === "pc" ? { kind: "off", reason: "pc" } as const : { kind: "unknown", reason: found ?? "unchecked" } as const;
   return { word: pcWordText(pcRow({ failure: found === "pc" ? "pc-offline" : "relay-unreachable" }).word, t), reason: outOfReachReason({ reach, checkedAt: at }, null, t, now) };
 }

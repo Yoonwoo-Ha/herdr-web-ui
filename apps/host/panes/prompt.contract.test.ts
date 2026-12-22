@@ -731,9 +731,12 @@ describe("an answer whose menu changes under it", () => {
   it("presses no Enter once herdr reports the agent back at work under its move", async () => {
     const prompt = await card(ended);
     const socket = new WebSocket(`ws://localhost:${server.port}/ws`);
-    const working = new Promise<void>((resolve) => socket.addEventListener("message", (event) => {
-      const message = JSON.parse(String(event.data)) as { type?: string; pane_id?: string; agent_status?: string };
-      if (message.type === "pane-status" && message.pane_id === ended.pane && message.agent_status === "working") resolve();
+    // told as "blocked" where the server read this menu, which stays drawn, before it heard the setup's report
+    // (card-waits.ts): the first status told after the report below is the one it heard
+    let reported = false;
+    const told = new Promise<void>((resolve) => socket.addEventListener("message", (event) => {
+      const message = JSON.parse(String(event.data)) as { type?: string; pane_id?: string };
+      if (reported && message.type === "pane-status" && message.pane_id === ended.pane) resolve();
     }));
     await new Promise((resolve) => socket.addEventListener("open", resolve));
     try {
@@ -741,8 +744,9 @@ describe("an answer whose menu changes under it", () => {
       for (let i = 0; i < 100 && !chosen(ended).includes("down"); i++) await Bun.sleep(20);
       const waiting = performance.now();
       expect(chosen(ended)).toEqual(["down"]);
+      reported = true;
       await herdrRpc("pane.report_agent", { pane_id: ended.pane, source: "manual", agent: "codex", state: "working" });
-      await working;
+      await told;
       await herdrRpc("pane.report_agent", { pane_id: ended.pane, source: "manual", agent: "codex", state: "blocked" });
       // well inside the answer's own wait (1.5 s) for the cursor: the refusal below is for the
       // asking that ended, not for a menu that never showed the move

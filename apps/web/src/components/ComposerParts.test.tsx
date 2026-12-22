@@ -5,7 +5,10 @@ import { openComposerPage } from "./Composer.fixture.ts";
 import { Composer, type ComposerProps } from "./Composer.tsx";
 import { type Settings, DEFAULT_SETTINGS } from "../lib/settings-model.ts";
 import { composerDrafts } from "../lib/composerDraft.ts";
+import { MachineContext } from "../lib/machineContext.tsx";
+import { withPausedPc } from "../lib/relay/pausedPc.fixture.ts";
 import { replyComments, replyCommentsKey } from "../lib/replyComments.ts";
+import { getTransport, setTransport } from "../lib/transport.ts";
 import type { SlashCommand } from "../../../../packages/protocol/protocol.ts";
 
 // the parts drawn around the box: the menus, the note and its actions, quick replies, the suggestion chip, the status row
@@ -275,6 +278,26 @@ it("sends a quick reply as it reads, and fills the box from the suggestion chip"
   await click(page.one<HTMLButtonElement>(".composer-suggestion"));
   expect(box().value).toBe("run the tests");
   expect(all(".composer-suggestion")).toHaveLength(0);
+});
+
+it("says why nothing is sent in a window that lost its place at the PC, not that it is reconnecting", async () => {
+  const before = getTransport();
+  try {
+    setTransport({ ...before, unreached: "places" });
+    await page.render(<Composer {...props({ connected: false, connectedBefore: true })} />);
+    expect(box().placeholder).toBe("Open in too many windows");
+    await page.type(box(), "hi");
+    expect(page.one(".composer-status-hint").textContent).toBe("· Open in too many windows");
+  } finally { setTransport(before); }
+});
+
+it("says so too of another PC, whose connection is its own", async () => {
+  await withPausedPc(async (machineId) => {
+    await page.render(<MachineContext value={machineId}><Composer {...props({ connected: false, connectedBefore: true })} /></MachineContext>);
+    expect(box().placeholder).toBe("Open in too many windows");
+    await page.render(<Composer key="own" {...props({ connected: false, connectedBefore: true })} />);
+    expect(box().placeholder).toBe("Reconnecting…");
+  });
 });
 
 it("draws the status row: the offline sentence, plan mode, the tasks count, and Stop while a turn runs", async () => {

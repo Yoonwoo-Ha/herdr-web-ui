@@ -123,7 +123,7 @@ function SidebarBrand({ dark }: { dark: boolean }) {
 }
 
 /** a phone's header over its open drawer: the PC and workspace the list is on, not the pane's agent and name */
-function DrawerHeadTitle({ machine, workspace, connection, watching, pcSwitch }: { machine: string; workspace: string; connection: HeaderConnection; watching: boolean; pcSwitch: (name: string, className: string) => ReactNode }) {
+function DrawerHeadTitle({ machineId, machine, workspace, connection, watching, pcSwitch }: { machineId: string; machine: string; workspace: string; connection: HeaderConnection; watching: boolean; pcSwitch: (name: string, className: string) => ReactNode }) {
   const t = useT();
   const stacked = connection !== null || watching;
   return (
@@ -131,7 +131,7 @@ function DrawerHeadTitle({ machine, workspace, connection, watching, pcSwitch }:
       <div className={`${CONTEXT_TITLE_CLS}${stacked ? ` ${CONTEXT_TITLE_STACKED_CLS}` : ""}`}>{pcSwitch(machine, "context-title-text min-w-0 overflow-hidden text-ellipsis whitespace-nowrap")}</div>
       <div className={`${CONTEXT_SUB_LAYOUT_CLS} ${connection === null ? "text-text-dim" : `context-connection shrink min-w-0 max-w-full [&>span]:min-w-0 [&>span]:overflow-hidden [&>span]:text-ellipsis [&>span]:whitespace-nowrap is-${connection} ${connection === "connected" ? "text-status-done" : "text-text-dim"}`}${stacked ? ` ${CONTEXT_SUB_STACKED_CLS}` : ""}`}>
         {watching && <><span className="context-watch text-text-strong font-medium">{t("View only")}</span><span className="context-sep" aria-hidden="true">·</span></>}
-        <span>{connection === null ? workspace : connectionWord(connection, t)}</span>
+        <span>{connection === null ? workspace : connectionWord(connection, t, machineId)}</span>
       </div>
     </div>
   );
@@ -343,7 +343,7 @@ export function AppHeader({
                 }} />
             </PanePressContext.Provider>
             </RenderBoundary>
-            {phoneTabRow && headerConnection !== null && <span className={`header-tabs-connection is-${headerConnection} flex-[0_1_auto] min-w-0 mx-[var(--space-1)] overflow-hidden text-meta text-ellipsis whitespace-nowrap ${headerConnection === "connected" ? "text-status-done" : "text-text-dim"}`}>{connectionWord(headerConnection, t)}</span>}
+            {phoneTabRow && headerConnection !== null && <span className={`header-tabs-connection is-${headerConnection} flex-[0_1_auto] min-w-0 mx-[var(--space-1)] overflow-hidden text-meta text-ellipsis whitespace-nowrap ${headerConnection === "connected" ? "text-status-done" : "text-text-dim"}`}>{connectionWord(headerConnection, t, selectedMachineId)}</span>}
             {phoneTabRow && viewOnly(selectedMachineId) && <span className="header-tabs-watch inline-flex items-center flex-none text-text-dim [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)]" title={t("View only")}><Eye aria-hidden="true" /><span className="visually-hidden">{t("View only")}</span></span>}
             {phoneTabRow && <button type="button" className="icon-button header-tabs-sheet flex-none gap-[var(--space-half)] w-auto min-w-[var(--touch-target)] h-[var(--touch-target)] px-[var(--space-1-5)] [&_svg]:w-[var(--icon-size-md)] [&_svg]:h-[var(--icon-size-md)]" aria-label={t("Tabs of {workspace}", { workspace: selectedWorkspace.label })}
               title={t("Tabs of {workspace}", { workspace: selectedWorkspace.label })} aria-haspopup="dialog" aria-expanded={tabSheet !== null} onClick={(event) => toggleTabSheet(event.currentTarget)}>
@@ -354,7 +354,7 @@ export function AppHeader({
         ) : note !== null ? null : selectedPane ? (
           <SessionSummaryContext.Consumer>{({ title, crumb }) => {
             if (!crumb) return null;
-            if (drawerHead) return <DrawerHeadTitle machine={crumb.machine} workspace={crumb.workspace} connection={headerConnection} watching={viewOnly(selectedMachineId)} pcSwitch={pcSwitch} />;
+            if (drawerHead) return <DrawerHeadTitle machineId={selectedMachineId} machine={crumb.machine} workspace={crumb.workspace} connection={headerConnection} watching={viewOnly(selectedMachineId)} pcSwitch={pcSwitch} />;
             const showWatch = viewOnly(selectedMachineId) && !statusBarShown;
             const stacked = headerConnection !== null || showWatch;
             const hasTabs = tabsInHeader && selectedWorkspace !== null && !guideShown;
@@ -374,7 +374,7 @@ export function AppHeader({
             </div>
             <div className={`${CONTEXT_SUB_LAYOUT_CLS} ${headerConnection === null ? "text-text-dim" : `context-connection shrink min-w-0 max-w-full [&>span]:min-w-0 [&>span]:overflow-hidden [&>span]:text-ellipsis [&>span]:whitespace-nowrap is-${headerConnection} ${headerConnection === "connected" ? "text-status-done" : "text-text-dim"}`}${stacked ? ` ${CONTEXT_SUB_STACKED_CLS}` : ""}`}>
               {showWatch && <><span className="context-watch text-text-strong font-medium">{t("View only")}</span><span className="context-sep" aria-hidden="true">·</span></>}
-              {headerConnection !== null ? <span>{connectionWord(headerConnection, t)}</span> : <>
+              {headerConnection !== null ? <span>{connectionWord(headerConnection, t, selectedMachineId)}</span> : <>
                 {(crumb.showMachine || addPcTo !== null) && <>{pcSwitch(crumb.machine, "machine-context-name")}<span className="context-sep" aria-hidden="true">›</span></>}
                 <span>{crumb.workspace}</span>
                 {crumb.folder !== null && (

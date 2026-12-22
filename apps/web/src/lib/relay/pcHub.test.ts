@@ -11,6 +11,7 @@ it("takes only a connected own entry for a roster, and re-offers on newer eviden
   expect(["connected", "connecting", "reconnecting", "error", "disconnected"].map((state) => rosterUsable({ state: state as "connected" }))).toEqual([true, false, false, false, false]);
   expect(rosterUsable(null)).toBe(false);
   expect(reofferOnEvidence("pc-unresponsive", true)).toBe(false);
+  expect(reofferOnEvidence("too-many-windows", true)).toBe(false);
   expect(reofferOnEvidence("pc-offline", true)).toBe(true);
   expect(reofferOnEvidence(undefined, true)).toBe(true);
   expect(reofferOnEvidence(undefined, false)).toBe(false);

@@ -5,16 +5,18 @@ import type { RelayDevice } from "../../../../packages/mux/relay-device.ts";
 import { exportPublicKey, generateKeyPair } from "../../../../packages/mux/relay-e2ee.ts";
 import type { AppActions } from "../lib/actions.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
+import { connectionWord } from "../lib/headerConnection.ts";
 import { indexedDeviceStore } from "../lib/relay/device.ts";
 import { installOtherPcs, otherPcId, OtherPcs, routedTransport, type OtherPcEvents, type OtherPcTransport } from "../lib/relay/otherPcs.ts";
 import * as probes from "../lib/relay/pcStatus.ts";
 import type { PcFinding } from "../lib/relay/pcStatus.ts";
 import { keyIdOf } from "../lib/relay/shellState.ts";
 import { SettingsProvider } from "../lib/settings.ts";
-import { getTransport, setTransport } from "../lib/transport.ts";
+import { getTransport, setTransport, type Unreached } from "../lib/transport.ts";
 import { RECHECK_HOLD_MS } from "./MachineOffLine.tsx";
 import { MachineSidebar } from "./MachineSidebar.tsx";
 import { PagePcs } from "./PagePcs.tsx";
+import { TooManyWindowsNotice } from "./TooManyWindowsNotice.tsx";
 
 const noop = () => {};
 const actions = new Proxy({}, { get: () => noop }) as AppActions;
@@ -111,11 +113,11 @@ function ownTree() {
   let opens = 0;
   const requests: string[] = [];
   const reopen = () => { opens += 1; };
-  const carrier = { ...previous, kind: "relay" as const, unreached: "pc" as const,
+  const carrier = { ...previous, kind: "relay" as const, unreached: "pc" as Unreached,
     fetch: async (url: string) => { requests.push(url); return new Response(null, { status: 503 }); },
   };
-  const useCarrier = (reconnectNow?: () => void, live = false) => setTransport(routedTransport(
-    { ...carrier, ...(live ? { route: "relay", unreached: undefined } as const : {}), ...(reconnectNow === undefined ? {} : { reconnectNow }) }, { transportOf: () => undefined }));
+  const useCarrier = (reconnectNow?: () => void, live = false, unreached = carrier.unreached) => setTransport(routedTransport(
+    { ...carrier, unreached, ...(live ? { route: "relay", unreached: undefined } as const : {}), ...(reconnectNow === undefined ? {} : { reconnectNow }) }, { transportOf: () => undefined }));
   const machine = { ...self, server_id: own };
   const draw = (row: Machine, { carrierLost = false, shown = false, watching = false } = {}) => page.render(<SettingsProvider><PagePcs shown={shown} carrierLost={carrierLost} watching={watching}>
     <MachineSidebar machines={[row]} actions={actions} selectedMachineId="local" selectedPaneId={null} watching={watching}
@@ -182,5 +184,25 @@ it("offers Check again on the relay page's own failed PC and retries its carrier
     expect(page.one(".machine-state-detail").textContent).toMatch(/The relay answered, but the PC did not\. Checked /);
     await tree.press();
     expect({ requests: tree.requests, opens: tree.opens }).toEqual({ requests: [], opens: 1 });
+  } finally { await tree.done(); }
+});
+
+it("says on the page's own PC and in one notice that too many windows have it open, and takes it back at a press", async () => {
+  const tree = ownTree();
+  try {
+    tree.useCarrier(tree.reopen, false, "places");
+    await tree.draw(tree.machine, { carrierLost: true });
+    expect(page.one("button.machine-lost").getAttribute("aria-label")).toBe("Open in too many windows");
+    await page.render(<SettingsProvider><TooManyWindowsNotice pc="Desk" /></SettingsProvider>);
+    const notice = page.one('[data-testid="too-many-windows-notice"]');
+    expect(notice.textContent).toBe("Too many windows on this device have Desk open, so this one is paused.Use this window");
+    await act(async () => { notice.querySelector("button")!.click(); });
+    expect(tree.opens).toBe(1);
+    const words = (machineId: string) => [connectionWord("reconnecting", (key) => key, machineId), connectionWord("failed", (key) => key, machineId)];
+    expect(words("local")).toEqual(["Open in too many windows", "Open in too many windows"]);
+    expect(words(otherPcId("b".repeat(32)))).toEqual(["Reconnecting…", "Can't reach the PC"]);
+    tree.useCarrier(tree.reopen);
+    await page.render(<SettingsProvider><TooManyWindowsNotice pc="Desk" key="off" /></SettingsProvider>);
+    expect(page.window.document.querySelector('[data-testid="too-many-windows-notice"]')).toBeNull();
   } finally { await tree.done(); }
 });

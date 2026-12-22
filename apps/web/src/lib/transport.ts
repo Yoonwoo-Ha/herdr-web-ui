@@ -27,6 +27,12 @@ export interface EventSourceLike {
   close(): void;
 }
 
+/**
+ * Why a relay transport has no carrier: `pc`, the relay has nobody for the PC; `relay`, no relay was reached; `places`, the PC
+ * is open in too many windows and this one waits for a press (reconnectNow).
+ */
+export type Unreached = "pc" | "relay" | "places";
+
 export interface Transport {
   readonly kind: "native" | "relay";
   fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
@@ -37,8 +43,7 @@ export interface Transport {
   usesRelay?(path: string): boolean;
   /** The carrier a relay transport has up now; undefined while it reconnects. */
   readonly route?: "relay" | "direct" | undefined;
-  /** While a relay transport reconnects: `pc`, the relay has nobody for the PC; `relay`, no relay was reached. */
-  readonly unreached?: "pc" | "relay" | undefined;
+  readonly unreached?: Unreached | undefined;
   /**
    * The suite a relay transport's carrier runs now; undefined while it reconnects.
    */

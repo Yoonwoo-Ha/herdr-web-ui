@@ -33,6 +33,7 @@ import { fieldOffset, useComposerAttachments } from "./useComposerAttachments.ts
 import { useAcceptSwipe, useCommitWait, useComposerPaste, usePasteAndSend } from "./composerTaps.ts";
 import { skillSyntax } from "../../../../packages/protocol/skill-syntax.ts";
 import { labelledAgent } from "../../../../packages/protocol/supported-agents.ts";
+import { useWindowPaused } from "../lib/headerConnection.ts";
 import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { composerDraftKey, composerDrafts, underSendLock } from "../lib/composerDraft.ts";
 import { currentCodexThread } from "../lib/liveSessions.ts";
@@ -381,7 +382,8 @@ export function Composer({
   }, [previewAttachmentId, previewIndex]);
   const agentLabel = agentDisplayLabel(agent);
   const offered = connected && answerHint === null && suggestion !== null ? suggestion : null;
-  const offlineSentence = t(connectedBefore ? "Reconnecting…" : "Connecting…");
+  const paused = useWindowPaused(machineId);
+  const offlineSentence = t(paused ? "Open in too many windows" : connectedBefore ? "Reconnecting…" : "Connecting…");
   const placeholder = !connected
     ? offlineSentence
     : viewOnly

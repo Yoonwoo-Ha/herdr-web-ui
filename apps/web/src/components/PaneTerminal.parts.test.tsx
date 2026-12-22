@@ -3,15 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:te
 import { readFileSync } from "node:fs";
 import { act, type ReactNode } from "react";
 import type { PaneControls, PaneView } from "../lib/actions.ts";
-import { appLayoutOf, AppLayoutContext } from "../lib/machineContext.tsx";
+import { appLayoutOf, AppLayoutContext, MachineContext } from "../lib/machineContext.tsx";
 import { MachineSessionRegistry } from "../lib/machineSession.ts";
 import { MachineSessionsProvider } from "../lib/machineSessionContext.tsx";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { SettingsProvider, TERMINAL_DOUBLE_TAP_PASTE_STORAGE_KEY } from "../lib/settings.ts";
 import type { TerminalPeek } from "../lib/terminalPeek.ts";
+import { otherPcId } from "../lib/relay/otherPcs.ts";
+import { withPausedPc } from "../lib/relay/pausedPc.fixture.ts";
 import { getTransport, setTransport } from "../lib/transport.ts";
 import { EMPTY_DRAFT } from "../lib/draft.ts";
 import { PaneFindContext } from "./PaneCanvas.tsx";
+import { PagePcs } from "./PagePcs.tsx";
 import { PaneTerminal, type PaneTerminalProps } from "./PaneTerminal.tsx";
 import { PaneTerminalBanners, type PaneTerminalBannersProps } from "./PaneTerminalBanners.tsx";
 
@@ -268,21 +271,74 @@ describe("PaneTerminal parts (characterisation)", () => {
     expect(text(".terminal-banner").some((words) => /clipboard|Not pasted/.test(words))).toBe(true);
   });
 
+  const base: PaneTerminalBannersProps = {
+    paneId: "p1", chatView: false, presented: true, shown: true, noticesDocked: false,
+    held: false, observing: false, viewOnly: false, canTakeOver: false, onOpenHere: () => {},
+    unsupported: false, outputError: null, reattachRef: { current: () => {} },
+    inputError: null, setInputError: () => {}, connected: true, connectedBefore: true,
+    connectionShown: true, inputReady: false, ended: false, released: false,
+    watching: false, idleView: false, resumeHeld: false, draft: EMPTY_DRAFT,
+    sendDraft: () => {}, discardDraft: () => {}, secretActive: false,
+    peek: null, autoPeek: null, clipboardNote: null, selectionRow: null,
+  };
+
+  it("does not say it is reconnecting in a window that lost its place at the PC, but keeps what is held", async () => {
+    const before = getTransport();
+    const dropped = { ...base, connected: false, connectionShown: false };
+    try {
+      setTransport({ ...before, unreached: "relay" });
+      await draw(<PaneTerminalBanners {...dropped} />);
+      expect(text(".terminal-banner")).toEqual(["Reconnecting to Ovis…"]);
+      await draw(null);
+      setTransport({ ...before, unreached: "places" });
+      await draw(<PaneTerminalBanners {...dropped} />);
+      expect(text(".terminal-banner")).toEqual([]);
+      await draw(<PaneTerminalBanners {...dropped} draft={{ ...EMPTY_DRAFT, text: "ls" }} />);
+      expect(text(".terminal-banner").map((words) => words.trim())).toEqual(["Input held: “ls”"]);
+      // another PC has its own connection, with its own places
+      await draw(<MachineContext value={otherPcId("0123456789abcdef0123456789abcdef")}><PaneTerminalBanners {...dropped} /></MachineContext>);
+      expect(text(".terminal-banner")).toEqual(["Reconnecting to Ovis…"]);
+    } finally { setTransport(before); }
+  });
+
+  it("says it and offers the way back in the pane of another PC where this window lost its place", async () => {
+    const dropped = { ...base, connected: false, connectionShown: false };
+    await withPausedPc(async (machineId, opens) => {
+      const banner = (chatView: boolean) => draw(<MachineContext value={machineId}><PaneTerminalBanners {...dropped} chatView={chatView} /></MachineContext>);
+      for (const chatView of [true, false]) {
+        await banner(chatView);
+        expect(text(".terminal-banner")).toEqual(["Open in too many windowsUse this window"]);
+      }
+      expect(opens()).toBe(1);
+      await act(async () => { page.one(".terminal-banner button").click(); });
+      expect([opens(), text(".terminal-banner")]).toEqual([2, ["Reconnecting to Ovis…"]]);
+      // the page's own PC has its own connection
+      await draw(<PaneTerminalBanners {...dropped} />);
+      expect(text(".terminal-banner")).toEqual(["Reconnecting to Ovis…"]);
+    });
+  });
+
+  it("offers no check of the PC in a window that lost its place there", async () => {
+    const before = getTransport();
+    page.window.history.replaceState({}, "", `/s/${"a".repeat(32)}/`);
+    page.window.document.head.insertAdjacentHTML("beforeend", '<meta name="ovis-shell" content="relay">');
+    const lost = async (unreached: "relay" | "places"): Promise<string[]> => {
+      await draw(null);
+      setTransport({ ...before, unreached, reconnectNow: () => {} });
+      await draw(<PagePcs shown={false} carrierLost><PaneTerminalBanners {...base} connected={false} /></PagePcs>);
+      return text(".terminal-banner button");
+    };
+    try {
+      expect(await lost("relay")).toEqual(["Check again"]);
+      expect(await lost("places")).toEqual([]);
+    } finally { setTransport(before); }
+  });
+
   it("announces held resume keys politely and preserves the generic waiting banner when no keys are held", async () => {
     const rafQueue: FrameRequestCallback[] = [];
     const raf = (cb: FrameRequestCallback) => { rafQueue.push(cb); return rafQueue.length; };
     Object.defineProperty(page.window, "requestAnimationFrame", { configurable: true, value: raf });
     Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, value: raf });
-    const base: PaneTerminalBannersProps = {
-      paneId: "p1", chatView: false, presented: true, shown: true, noticesDocked: false,
-      held: false, observing: false, viewOnly: false, canTakeOver: false, onOpenHere: () => {},
-      unsupported: false, outputError: null, reattachRef: { current: () => {} },
-      inputError: null, setInputError: () => {}, connected: true, connectedBefore: true,
-      connectionShown: true, inputReady: false, ended: false, released: false,
-      watching: false, idleView: false, resumeHeld: false, draft: EMPTY_DRAFT,
-      sendDraft: () => {}, discardDraft: () => {}, secretActive: false,
-      peek: null, autoPeek: null, clipboardNote: null, selectionRow: null,
-    };
     await draw(<PaneTerminalBanners {...base} />);
     await act(async () => { for (const cb of rafQueue.splice(0)) cb(0); });
     expect(text(".terminal-banner")).toEqual(["Waiting for terminal input…"]);
