@@ -194,7 +194,7 @@ describe("an answer and the menu it was made for (2/4)", () => {
       const text = "text:\u001b[200~/scope 읽기 전용\u001b[201~";
       const beforeKey = async () => { if (closes && pane.sent.at(-1) === text) pane.screen = "Ready\n\n❯ unsent draft"; };
       expect(await answer(prompt.id, { custom_text: "/scope 읽기 전용" }, { beforeKey })).toEqual(closes
-        ? { status: 409, code: "prompt_changed" } : { status: 200, code: undefined });
+        ? { status: 409, code: "prompt_changed", answerTyped: true } : { status: 200, code: undefined });
       expect(pane.sent).toEqual(["down", "enter", text, ...(closes ? [] : ["enter"])]);
     });
   });
@@ -231,7 +231,7 @@ describe("an answer and the menu it was made for (2/4)", () => {
           else if (sent === "enter") pane.screen = gjcCustomScreen(1, "");
           else if (sent.startsWith("text:")) pane.screen = next;
         };
-        expect(await answer((await card())!.id, { custom_text: "Original draft" })).toEqual({ status: 409, code: "prompt_changed" });
+        expect(await answer((await card())!.id, { custom_text: "Original draft" })).toEqual({ status: 409, code: "prompt_changed", answerTyped: true });
         expect(pane.sent).toEqual(["down", "enter", "text:\u001b[200~Original draft\u001b[201~"]);
       });
     }
@@ -293,7 +293,7 @@ describe("an answer and the menu it was made for (2/4)", () => {
       const result = await answer(prompt.id, { custom_text: "card words" });
       expect([result, pane.sent]).toEqual(status === 200
         ? [{ status: 200, code: undefined }, ["text:card words", "down", "enter"]]
-        : [{ status: 409, code: "prompt_changed" }, ["text:card words"]]);
+        : [{ status: 409, code: "prompt_changed", answerTyped: true }, ["text:card words"]]);
     });
   });
 

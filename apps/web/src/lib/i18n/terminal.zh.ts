@@ -159,4 +159,5 @@ export const TERMINAL_ZH: Record<string, string> = {
   "Selection start": "选择起点",
   "Selection end": "选择终点",
   "Copy terminal text to this device?": "将终端文本复制到此设备？",
+  "Update this PC to send comments on a reply. Your message and comments stayed here.": "请更新这台电脑以发送对回复的评论。消息和评论仍保留在这里。",
 };

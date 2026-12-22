@@ -126,7 +126,7 @@ describe("an answer and the menu it was made for (3/4)", () => {
       };
       const beforeKey = async () => { if (state === "editor closes during the look" && pane.sent.at(-1) === text) pane.screen = "❯ unsent draft"; };
       expect(await answer(prompt.id, { custom_text: draft }, { beforeKey })).toEqual(submits
-        ? { status: 200, code: undefined } : { status: 409, code: "prompt_changed" });
+        ? { status: 200, code: undefined } : { status: 409, code: "prompt_changed", answerTyped: true });
       expect(pane.sent).toEqual(["down", "down", "enter", text, ...(submits ? ["enter"] : [])]);
     });
   });
@@ -221,7 +221,7 @@ describe("an answer and the menu it was made for (3/4)", () => {
       const sent = ["text:3", `text:${text}`];
       expect([result, pane.sent]).toEqual(status === 200
         ? [{ status: 200, code: undefined }, [...sent, "enter"]]
-        : [{ status: 409, code: "prompt_changed" }, sent]);
+        : [{ status: 409, code: "prompt_changed", answerTyped: true }, sent]);
     });
   });
 
@@ -232,7 +232,7 @@ describe("an answer and the menu it was made for (3/4)", () => {
         if (sent === "down") pane.screen = claudeFruitQuestion("Submit", "Kiwi");
       };
       const beforeKey = async () => { if (pane.sent.at(-1) === "down") pane.screen = "❯ an unsent composer draft"; };
-      expect(await answer(prompt.id, { custom_text: "Kiwi" }, { beforeKey })).toEqual({ status: 409, code: "prompt_changed" });
+      expect(await answer(prompt.id, { custom_text: "Kiwi" }, { beforeKey })).toEqual({ status: 409, code: "prompt_changed", answerTyped: true });
       expect(pane.sent).toEqual(["text:Kiwi", "down"]);
     });
   });

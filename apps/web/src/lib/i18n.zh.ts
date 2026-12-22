@@ -394,7 +394,7 @@ const BASE: Record<string, string> = {
 
   "The question on screen changed; check it and answer again.": "屏幕上的问题已变化。请查看后重新回答。",
   "The answer could not be confirmed as sent.": "无法确认回答已发送。",
-  "The answer could not be confirmed as sent. A draft may be left in Codex's input: check it before you send anything next.": "无法确认回答已发送。Codex 输入框中可能留有草稿，下次发送前请先检查。",
+  "The answer could not be confirmed as sent. A draft may be left in the agent's input: check it before you send anything next.": "无法确认回答已发送。代理的输入框中可能留有草稿，下次发送前请先检查。",
   "This answer cannot be sent from here as written. Change it, or answer in the terminal.": "此回答无法按当前内容从这里发送。请修改回答，或在终端中回答。",
   "Reconnect": "重新连接",
   "Discard": "丢弃",

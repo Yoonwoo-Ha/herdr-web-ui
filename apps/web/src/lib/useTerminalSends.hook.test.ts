@@ -1,11 +1,15 @@
-import { afterEach, beforeEach, expect, it, mock, spyOn } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
 import { NO_AGENT_MESSAGE } from "../../../../packages/protocol/submit-outcome.ts";
 import { submitNote } from "./compose.ts";
+import { COMPOSER_JA } from "./i18n/composer.ja.ts";
+import { COMPOSER_KO } from "./i18n/composer.ko.ts";
+import { COMPOSER_ZH } from "./i18n/composer.zh.ts";
 import { PendingMessageStore, pendingMessages } from "./pendingMessages.ts";
 import { paneLifetimes } from "./paneLifetime.ts";
+import { replyComments, replyCommentsKey } from "./replyComments.ts";
 import { forgetWaitingSends, waitingKey } from "./sentWaiting.ts";
 import { useComposerSends, type ComposerSendsDeps } from "./useComposerSends.ts";
 import { useTerminalSends, type TerminalSendsDeps } from "./useTerminalSends.ts";
@@ -91,12 +95,38 @@ it.each(["cursor", "opencode", "pi"])("leaves a message to %s as its sender made
   expect(await page.socket.firstFrame("submit")).not.toHaveProperty("agent_only");
 });
 
-it("sends nothing to a PC too old to ask for an agent, rather than typing into its shell", async () => {
-  for (const features of [["submit", "pending-input"], []]) {
-    using page = chat(null, features);
-    expect(await page.composer.composerSend("rm -r build")).toBe(submitNote("agent_only_unsupported", ""));
-    expect(page.typed()).toEqual([]);
-  }
+describe("a PC too old to ask for an agent", () => {
+  const TOO_OLD = [["submit", "pending-input"], []];
+  const comments = replyCommentsKey(owner);
+
+  it("is sent nothing, rather than typing into its shell, and Chat says to update it for a plain message", async () => {
+    for (const features of TOO_OLD) {
+      using page = chat(null, features);
+      expect(await page.composer.composerSend("rm -r build")).toBe("Update this PC to send this message. It stayed here.");
+      // a draft with a quote in it asks for an agent too, with no comment beside it
+      expect(await page.composer.composerSend("> a reply\n\nwhy?", undefined, false, true)).toBe("Update this PC to send this message. It stayed here.");
+      expect(page.typed()).toEqual([]);
+    }
+  });
+
+  it("is named for the comments on a reply that wait beside the message", async () => {
+    replyComments.add(comments, "a reply", "why?");
+    try {
+      for (const features of TOO_OLD) {
+        using page = chat("cursor", features);
+        expect(await page.composer.composerSend("> a reply\n\nwhy?", undefined, false, true)).toBe("Update this PC to send comments on a reply. Your message and comments stayed here.");
+        expect(page.typed()).toEqual([]);
+      }
+    } finally { replyComments.clear(comments); }
+  });
+
+  it("is named with the same words in a waiting row's reason, and in the four languages", async () => {
+    using page = chat(null, []);
+    expect(await page.client.submit(PANE, "hello", "hello", false, "immediate", undefined, false, undefined, undefined, true))
+      .toEqual({ ok: false, code: "agent_only_unsupported", message: "Update this PC to send this message. Nothing was sent." });
+    const words = submitNote("agent_only_unsupported", "");
+    expect([COMPOSER_KO, COMPOSER_JA, COMPOSER_ZH].map((language) => language[words])).toEqual([expect.any(String), expect.any(String), expect.any(String)]);
+  });
 });
 
 it("leaves the terminal's own input line to the shell", async () => {

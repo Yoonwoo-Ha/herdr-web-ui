@@ -17,8 +17,8 @@ export const PAINTS = {
  * attach a key goes on, and the key has not gone yet. `held`: hc holds a key sent by name. `reached`: the program got a
  * key, `typed`: as input hc counts as the person's typing. `herdr`: the socket of a stand-in for Herdr that answers every other call, for a pane without our paste.
  */
-export function holdingCore(path: string, { paint = PAINTS.kitty, pasted, painted, held, reached, typed, herdr }: {
-  paint?: string; pasted?: () => void; painted?: () => void; held?: () => void; reached?: (input: string) => void; typed?: () => void; herdr?: string;
+export function holdingCore(path: string, { paint = PAINTS.kitty, pasted, painted, held, reached, typed, cutsLine, herdr }: {
+  paint?: string; pasted?: () => void; painted?: () => void; held?: () => void; reached?: (input: string) => void; typed?: () => void; cutsLine?: (input: string) => boolean; herdr?: string;
 } = {}) {
   // a harness replaces the client's two writes with a list of its own: here they go to the pane
   for (const write of [paneSendText, paneSendKeys]) (write as { mockRestore?: () => void }).mockRestore?.();
@@ -37,7 +37,7 @@ export function holdingCore(path: string, { paint = PAINTS.kitty, pasted, painte
       got(`${params.keys!.join(" ")} by name`);
       return { turn: 0 };
     },
-    async open(method: string, _params: unknown, handlers: { onData(bytes: Uint8Array): void }, _timeout: unknown, beforeWrite?: () => void) {
+    async open(method: string, _params: unknown, handlers: { onData(bytes: Uint8Array): void; onClose(reason?: Record<string, unknown>): void }, _timeout: unknown, beforeWrite?: () => void) {
       if (method !== "terminal.attach") throw new Error(method);
       beforeWrite?.();
       queueMicrotask(() => {
@@ -52,7 +52,11 @@ export function holdingCore(path: string, { paint = PAINTS.kitty, pasted, painte
           return true;
         },
         // a card's own keys, typed as hc's automatic input
-        writeAutomatic(bytes: string) { got(JSON.stringify(bytes)); return true; },
+        writeAutomatic(bytes: string) {
+          got(JSON.stringify(bytes));
+          if (cutsLine?.(bytes)) handlers.onClose({ reason: "connection_lost" });
+          return true;
+        },
       } };
     },
   };

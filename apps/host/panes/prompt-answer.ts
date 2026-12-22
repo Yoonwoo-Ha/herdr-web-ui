@@ -1,4 +1,5 @@
 import type { InteractivePrompt, PromptAnswer } from "../../../packages/protocol/protocol.ts";
+import { submitNotTyped } from "../../../packages/protocol/submit-outcome.ts";
 import { HerdrError, paneRead } from "../herdr/client.ts";
 import { ovisWriter, admitted, inputController } from "../terminal/input-ledger.ts";
 
@@ -42,8 +43,8 @@ import { answerKeys, beforeKey, cardKey, dshAsks, DshNotAsking, InvalidAnswer, K
 import { answeringListeners, type AnswerWay, approvalDialog, claudeStepStill, closeOpenQuestion, closeQueue, formMovedOn, heldOnly, heldRequestOf, openQueuedQuestion, promptChanged as refusal, queuedQuestionCurrent, type PromptRequestOptions, readFromRecord, readKnownPrompt, readPrompt, sameContent, SETTLE_MS, waitingKindOf, withPlanFile } from "./prompt-read.ts";
 
 export async function answerPrompt(request: Pick<Request, "signal">, body: PromptAnswer, options: PromptRequestOptions): Promise<Response> {
-  /** the answer's own text reached a Codex queued question's field (or its write's reply was lost): a refusal from then
-   * on says it may be left there (whether it is, and why the question changed, is not known) */
+  /** the answer's own text reached the agent (or its write's reply was lost): a refusal from then on says it may be left
+   * in the agent's input (whether it is, and why the question changed, is not known) */
   let answerTyped = false;
   const promptChanged = (): Response => refusal(answerTyped);
   let answerLog: { paneId: string; matched: boolean; record?: RecordOutcome } | null = null;
@@ -619,6 +620,8 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
           target = opened;
         }
         if (target !== prompt) steps = answerKeys(target, body);
+        /** the step that types the answer's own words: the last text, as a digit can open the field before it (OpenCode's) */
+        const ownText = body.custom_text === undefined ? undefined : steps.filter((step) => step.text !== undefined).at(-1);
         const parsed = parsedByPublicPrompt.get(target)!;
         const responder = parsed.responder;
         const reader = registry.readerFor(responder);
@@ -811,13 +814,14 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
               if (step.keys) await inputController.sendKeys(CARD, body.pane_id, step.keys, { guard, confirm, automatic: true, ...pressing });
               else if (step.text !== undefined) {
                 await inputController.sendText(CARD, body.pane_id, step.text, { guard, confirm, automatic: true });
-                if (responder === "codex-async-question") answerTyped = true;
+                if (step === ownText) answerTyped = true;
               }
               if (confirmationRefused) throw new KeyRefused();
             } catch (error) {
-              // the text went to herdr and its reply was lost: it may stand in the editor. Refused or never connected: it is not
-              const unwritten = error instanceof HerdrError && (error.code === "connect_failed" || error.code === "cancelled");
-              if (step.text !== undefined && responder === "codex-async-question" && error instanceof HerdrError && !unwritten) answerTyped = true;
+              // the text went to herdr and its reply was lost: it may stand in the editor. Refused or never connected: it is not.
+              // herdr-core answers connect_failed itself, also for a line lost after the text went
+              const unwritten = error instanceof HerdrError && (error.code === "cancelled" || (error.fromReply ? submitNotTyped(error.code) : error.code === "connect_failed"));
+              if (step === ownText && error instanceof HerdrError && !unwritten) answerTyped = true;
               // herdr was never reached, or the write was cancelled, so nothing was pressed: the card is still to be answered
               if (first && error instanceof HerdrError && (error.code === "connect_failed" || error.code === "cancelled")) committed = false;
               // the question ended while the write was on its way: nothing was pressed, and the card has changed

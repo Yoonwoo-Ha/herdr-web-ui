@@ -9,6 +9,7 @@ import { paneStorageId } from "../../../../packages/protocol/machines.ts";
 import { FALLBACK_ENTER_WITHHELD_MESSAGE } from "../../../../packages/protocol/submit-outcome.ts";
 import { rememberWaitingSend, stampedBaseline, waitingBaseline, waitingKey } from "./sentWaiting.ts";
 import { composerDraftKey, composerDrafts } from "./composerDraft.ts";
+import { replyComments, replyCommentsKey } from "./replyComments.ts";
 import type { AgentStatus, InteractivePrompt, PromptAnswer } from "../../../../packages/protocol/protocol.ts";
 import type { HerdrSocket, SubmitDelivery, SubmitResult, SubmitSelection } from "./ws.ts";
 import { plainError } from "./paneTerminalShared.ts";
@@ -79,7 +80,7 @@ export function useComposerSends(deps: ComposerSendsDeps) {
         if (cause instanceof ApiError && cause.code === "reply_unconfirmed") return t("OpenCode did not confirm the answer. Check the question before sending again.");
         if (cause instanceof ApiError && cause.status === 409 && cause.code === "prompt_changed" && cause.answerTyped) {
           if (onAnswerMayRemain) { onAnswerMayRemain(machine, pane); return t("The answer could not be confirmed as sent."); }
-          return t("The answer could not be confirmed as sent. A draft may be left in Codex's input: check it before you send anything next.");
+          return t("The answer could not be confirmed as sent. A draft may be left in the agent's input: check it before you send anything next.");
         }
         // a Codex queued question that cannot take this answer as written: nothing was typed
         if (cause instanceof ApiError && cause.status === 400 && cause.code === "invalid_answer" && prompt.agent === "codex" && prompt.queued !== undefined) {
@@ -209,6 +210,7 @@ export function useComposerSends(deps: ComposerSendsDeps) {
             composerDrafts.forgetCommand(draftKey, command);
           }
           if (agent === "claude" && answer.code === "submit_partial" && answer.message === FALLBACK_ENTER_WITHHELD_MESSAGE && socket?.withheldEnter()) return withheldRefusal(text);
+          if (agentOnly && answer.code === "agent_only_unsupported" && pane !== null && replyComments.read(replyCommentsKey(paneStorageId(machineId, pane))).length > 0) return t("Update this PC to send comments on a reply. Your message and comments stayed here.");
           return submitRefusal(answer.code, answer.message, answer.draft, answer.box, agent);
         }
         if (selection && !selection.current()) return true;

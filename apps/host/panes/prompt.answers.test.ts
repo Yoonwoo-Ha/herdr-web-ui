@@ -222,7 +222,7 @@ describe("an answer and the menu it was made for (1/4)", () => {
       const result = await answer(prompt.id, { custom_text: "card words" });
       expect([result, pane.sent]).toEqual(status === 200
         ? [{ status: 200, code: undefined }, ["text:card words", "enter"]]
-        : [{ status: 409, code: "prompt_changed" }, ["text:card words"]]);
+        : [{ status: 409, code: "prompt_changed", answerTyped: true }, ["text:card words"]]);
     });
   });
 
@@ -281,7 +281,7 @@ describe("an answer and the menu it was made for (1/4)", () => {
       const sent = ["down", "down", "enter", "text:card words"];
       expect([result, pane.sent]).toEqual(status === 200
         ? [{ status: 200, code: undefined }, [...sent, "enter"]]
-        : [{ status: 409, code: "prompt_changed" }, sent]);
+        : [{ status: 409, code: "prompt_changed", answerTyped: true }, sent]);
     });
   });
 
@@ -377,7 +377,7 @@ ${questions[question]!.options.map((label, index) => `│  ${cursor === index ? 
         const prompt = (await card())!;
         pane.onSent = () => { pane.screen = "Working…\n"; };
         const result = await answer(prompt.id, choice);
-        expect(result).toEqual(verifiesEditor ? { status: 409, code: "prompt_changed" } : { status: 200, code: undefined });
+        expect(result).toEqual(verifiesEditor ? { status: 409, code: "prompt_changed", answerTyped: true } : { status: 200, code: undefined });
         expect(pane.sent).toEqual(verifiesEditor ? keys.slice(0, -1) : keys);
       });
     }

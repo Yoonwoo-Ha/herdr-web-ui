@@ -143,7 +143,7 @@ export function PromptCard({ paneId, prompt, onPromptChanged, onTextChange, init
       } else if (cause instanceof ApiError && ((cause.status === 409 && cause.code === "prompt_changed") || (cause.status === 400 && cause.code === "invalid_answer"))) {
         // the notice above the message box tells what to check; a card with none to show it says it here
         setError({ message: !mayRemain ? t("The question on screen changed; check it and answer again.")
-          : onAnswerMayRemain ? t("The answer could not be confirmed as sent.") : t("The answer could not be confirmed as sent. A draft may be left in Codex's input: check it before you send anything next."), detail: null });
+          : onAnswerMayRemain ? t("The answer could not be confirmed as sent.") : t("The answer could not be confirmed as sent. A draft may be left in the agent's input: check it before you send anything next."), detail: null });
         onPromptChanged();
       } else {
         setError({ ...userErrorMessage(cause), retry: choice });

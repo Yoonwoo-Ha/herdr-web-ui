@@ -159,4 +159,5 @@ export const TERMINAL_KO: Record<string, string> = {
   "Selection start": "선택 시작",
   "Selection end": "선택 끝",
   "Copy terminal text to this device?": "터미널 텍스트를 이 기기에 복사할까요?",
+  "Update this PC to send comments on a reply. Your message and comments stayed here.": "답변 코멘트를 보내려면 이 PC를 업데이트하세요. 메시지와 코멘트는 그대로 남아 있습니다.",
 };

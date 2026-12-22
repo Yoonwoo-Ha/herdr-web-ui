@@ -48,7 +48,7 @@ export function submit(conn: SocketState, ports: SocketPorts, paneId: string, te
     if (missing && selection?.expectedTarget !== undefined) return { ok: false, code: "session_target_unsupported", message: "This PC cannot send to the selected conversation. Nothing was sent." };
     if (missing && delivery === "queue" && missing !== "agent-only") return { ok: false, code: "pending_input_unsupported", message: "Update this PC to queue messages." };
     // an older bridge ignores agent_only and would type the message into whatever is in front, a shell too
-    if (agentOnly && missing) return { ok: false, code: "agent_only_unsupported", message: "Update this PC to send comments on a reply. Nothing was sent." };
+    if (agentOnly && missing) return { ok: false, code: "agent_only_unsupported", message: "Update this PC to send this message. Nothing was sent." };
     if (missing === "submit") {
       if (clearDraft !== undefined || sendAnyway) return { ok: false, code: "unsupported", message: "Update this PC to clear a terminal draft before sending. Nothing was sent." };
       ports.rawSend({ type: "input", pane_id: paneId, text: `${payload}\r` });

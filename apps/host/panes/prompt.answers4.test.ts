@@ -139,7 +139,7 @@ describe("an answer and the menu it was made for (4/4)", () => {
         };
         const prompt = (await card())!;
         expect(prompt.body).toHaveLength(12_000);
-        expect(await answer(prompt.id, { custom_text: "My answer" })).toEqual({ status: 409, code: "prompt_changed" });
+        expect(await answer(prompt.id, { custom_text: "My answer" })).toEqual({ status: 409, code: "prompt_changed", answerTyped: changedAfterPaste ? true : undefined });
         expect(pane.sent).toEqual(changedAfterPaste
           ? ["down", "enter", "text:\u001b[200~My answer\u001b[201~"]
           : ["down", "enter"]);
@@ -216,7 +216,7 @@ describe("an answer and the menu it was made for (4/4)", () => {
       const result = await answer(prompt.id, { custom_text: "card words" });
       expect([result, pane.sent]).toEqual(status === 200
         ? [{ status: 200, code: undefined }, ["text:card words", "enter"]]
-        : [{ status: 409, code: "prompt_changed" }, ["text:card words"]]);
+        : [{ status: 409, code: "prompt_changed", answerTyped: true }, ["text:card words"]]);
     });
   });
 
@@ -346,7 +346,7 @@ describe("an answer and the menu it was made for (4/4)", () => {
         const sent = ["down", "down", "down", "enter", "ctrl+k", "ctrl+u", "text:card words"];
         expect([result, pane.sent]).toEqual(status === 200
           ? [{ status: 200, code: undefined }, [...sent, "enter"]]
-          : [{ status: 409, code: "prompt_changed" }, sent]);
+          : [{ status: 409, code: "prompt_changed", answerTyped: true }, sent]);
       });
     });
 
@@ -567,7 +567,7 @@ Enter to select · ↑/↓ to navigate · Esc to cancel
         const result = await answer(prompt.id, { custom_text: "card words" });
         expect([result, pane.sent]).toEqual(status === 200
           ? [{ status: 200, code: undefined }, [...open, "text:card words", "enter"]]
-          : [{ status: 409, code: "prompt_changed" }, [...open, "text:card words"]]);
+          : [{ status: 409, code: "prompt_changed", answerTyped: true }, [...open, "text:card words"]]);
       });
     });
   });

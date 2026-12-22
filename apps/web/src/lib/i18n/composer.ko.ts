@@ -285,7 +285,7 @@ export const COMPOSER_KO: Record<string, string> = {
   "Comments on the reply": "답변에 단 코멘트",
   "Remove comment": "코멘트 삭제",
   "Too long with the comments: remove a comment or shorten the message.": "코멘트를 합치면 너무 깁니다. 코멘트를 지우거나 메시지를 줄이세요.",
-  "Update this PC to send comments on a reply. Your message and comments stayed here.": "답변 코멘트를 보내려면 이 PC를 업데이트하세요. 메시지와 코멘트는 그대로 남아 있습니다.",
+  "Update this PC to send this message. It stayed here.": "이 메시지를 보내려면 이 PC를 업데이트하세요. 메시지는 그대로 남아 있습니다.",
   "Not sent: the message is in the terminal's input line. Clear it there, or press Enter there to send it.": "보내지 않음: 메시지가 터미널 입력 줄에 들어가 있습니다. 거기서 지우거나, 거기서 Enter를 눌러 보내세요.",
   "Not sent: no agent is running in this pane. Your message stayed here.": "보내지 않음: 이 패널에서 실행 중인 에이전트가 없습니다. 메시지는 그대로 남아 있습니다.",
   "1 comment": "코멘트 1개",

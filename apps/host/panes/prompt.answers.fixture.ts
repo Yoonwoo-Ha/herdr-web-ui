@@ -150,7 +150,9 @@ export function withCard(agent: string, status: string, screen: string, run: (pa
 }
 
 export async function expectAnswer(pane: Pane, id: string, choice: Parameters<typeof answer>[1], status: 200 | 409, sent: string[]) {
-  expect(await answer(id, choice)).toEqual(status === 200 ? { status, code: undefined } : { status, code: "prompt_changed" });
+  // a refusal after the answer's own words were typed says that they may be left in the agent's input
+  const typed = choice.custom_text !== undefined && sent.some((key) => key.startsWith("text:") && key.includes(choice.custom_text!));
+  expect(await answer(id, choice)).toEqual(status === 200 ? { status, code: undefined } : { status, code: "prompt_changed", ...(typed && { answerTyped: true }) });
   expect(pane.sent).toEqual(sent);
 }
 

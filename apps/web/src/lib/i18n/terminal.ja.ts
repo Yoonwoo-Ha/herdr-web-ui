@@ -159,4 +159,5 @@ export const TERMINAL_JA: Record<string, string> = {
   "Selection start": "選択の開始",
   "Selection end": "選択の終了",
   "Copy terminal text to this device?": "ターミナルのテキストをこのデバイスにコピーしますか？",
+  "Update this PC to send comments on a reply. Your message and comments stayed here.": "返答へのコメントを送るには、このPCを更新してください。メッセージとコメントはここに残っています。",
 };

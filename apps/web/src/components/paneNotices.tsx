@@ -118,7 +118,7 @@ export function paneNoticeItems({ paneId, machineId, observing, canTakeOver, onO
     // a refused answer whose text was typed first: it may stand in the agent's input, where the next message would join it
     if (answerLeft !== null && answerLeft.owner === owner) noticeItems.push({
       id: `${owner}:answer-left`, priority: "urgent", revision: String(answerLeft.at), warning: true, mark: <TriangleAlert />,
-      text: t("The answer could not be confirmed as sent. A draft may be left in Codex's input: check it before you send anything next."),
+      text: t("The answer could not be confirmed as sent. A draft may be left in the agent's input: check it before you send anything next."),
     });
   }
   return noticeItems;

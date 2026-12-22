@@ -160,7 +160,7 @@ describe("an answer refused after its text was typed into the agent (answer_type
   const prompt: InteractivePrompt = { id: "async", agent: "codex", kind: "question", title: "Question", question: "Any note?", body: null,
     options: [{ label: "Type something", description: null }], multi_select: false, custom_option_index: 0 };
   const shortWords = "The answer could not be confirmed as sent.";
-  const typedWords = "The answer could not be confirmed as sent. A draft may be left in Codex's input: check it before you send anything next.";
+  const typedWords = "The answer could not be confirmed as sent. A draft may be left in the agent's input: check it before you send anything next.";
   const changedWords = "The question on screen changed; check it and answer again.";
   const refusal = (answerTyped: boolean, status = 409, code = "prompt_changed") => new ApiError("/api/pane/prompt/answer", status, "changed", code, null, false, answerTyped);
   const sendTyped = async (root: () => HTMLElement) => {

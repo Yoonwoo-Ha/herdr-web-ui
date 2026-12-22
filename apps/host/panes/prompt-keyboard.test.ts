@@ -245,7 +245,7 @@ describe("an answer whose agent left the front after the card was read", () => {
         else if (!pane.sent.includes(text)) pane.screen = line("");
         if (key === leaves) inFront(agent, "shell");
       };
-      expect([leaves, await answer(id, { custom_text: "teal" }), pane.sent]).toEqual([leaves, leaves === null ? { status: 200, code: undefined } : { status: 409, code: "prompt_changed" }, [...sent]]);
+      expect([leaves, await answer(id, { custom_text: "teal" }), pane.sent]).toEqual([leaves, leaves === null ? { status: 200, code: undefined } : { status: 409, code: "prompt_changed", ...(leaves === text && { answerTyped: true }) }, [...sent]]);
     });
   });
 });
