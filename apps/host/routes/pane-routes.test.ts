@@ -8,6 +8,7 @@ import { paneCommands } from "../panes/command-catalog.ts";
 import { FileBusyError, filePoolSize, setFilePoolOptions } from "../platform/file-pool.ts";
 import { HerdrError } from "../herdr/client.ts";
 import * as herdr from "../herdr/client.ts";
+import { HERDR_ERROR_STATUSES } from "../herdr/worded-errors.fixture.ts";
 import { HERMES_ECHO_RE } from "../dialogs/hermes.ts";
 import { registry } from "../dialogs/registry.ts";
 import { findLastIndex } from "../dialogs/shared.ts";
@@ -1221,10 +1222,6 @@ it("wires HTTP /api/pane/input and /api/pane/keys through core.serialize and ret
   let active = 0;
   let maxActive = 0;
   const sendText = spyOn(herdr, "paneSendText").mockImplementation(async (paneId, text) => {
-    if (text === "fail-params") throw new HerdrError("invalid_params", "bad params");
-    if (text === "fail-blocked") throw new HerdrError("agent_blocked", "blocked");
-    if (text === "fail-closed") throw new HerdrError("closed", "socket closed");
-    if (text === "fail-socket") throw new HerdrError("socket_error", "socket broke");
     maxActive = Math.max(maxActive, ++active);
     order.push(`http-text:start:${paneId}:${text}`);
     textStarted.resolve();
@@ -1233,15 +1230,14 @@ it("wires HTTP /api/pane/input and /api/pane/keys through core.serialize and ret
     active--;
   });
   const sendKeys = spyOn(herdr, "paneSendKeys").mockImplementation(async (paneId, keys) => {
-    if (keys[0] === "fail-cancelled") throw new HerdrError("cancelled", "cancelled");
     maxActive = Math.max(maxActive, ++active);
     order.push(`http-keys:${paneId}:${keys.join(",")}`);
     active--;
   });
-  const post = (pathname: string, body: unknown) =>
+  const post = (pathname: string, body: unknown, sender: Record<string, string> = { origin: base }) =>
     fetch(`${base}${pathname}`, {
       method: "POST",
-      headers: { origin: base, "content-type": "application/json" },
+      headers: { ...sender, "content-type": "application/json" },
       body: JSON.stringify(body),
     });
   const realSerialize = app.context.services.core.serialize;
@@ -1283,15 +1279,18 @@ it("wires HTTP /api/pane/input and /api/pane/keys through core.serialize and ret
     expect(maxActive).toBe(1);
     expect(order).toEqual(["core:start", "core:end", "http-text:start:w:p1:after-core", "http-text:end:w:p1:after-core", "http-keys:w:p1:Enter"]);
 
-    for (const [pathname, body, status, code] of [
-      ["/api/pane/input", { pane_id: "w:p1", text: "fail-params" }, 400, "invalid_params"],
-      ["/api/pane/input", { pane_id: "w:p1", text: "fail-blocked" }, 409, "agent_blocked"],
-      ["/api/pane/input", { pane_id: "w:p1", text: "fail-closed" }, 502, "closed"],
-      ["/api/pane/input", { pane_id: "w:p1", text: "fail-socket" }, 502, "socket_error"],
-      ["/api/pane/keys", { pane_id: "w:p1", keys: ["fail-cancelled"] }, 409, "cancelled"],
-    ] as const) {
-      const response = await post(pathname, body);
-      expect([code, response.status, ((await response.json()) as { error: { code: string } }).error.code]).toEqual([code, status, code]);
+    for (const [code, status] of HERDR_ERROR_STATUSES) {
+      for (const [pathname, body, write, sender] of [
+        ["/api/pane/input", { pane_id: "w:p1", text: "refused" }, sendText, { origin: base }],
+        ["/api/pane/keys", { pane_id: "w:p1", keys: ["Enter"] }, sendKeys, { origin: base }],
+        // a script sends no Origin
+        ["/api/pane/keys", { pane_id: "w1:p1", keys: ["Enter"] }, sendKeys, {}],
+      ] as const) {
+        write.mockRejectedValueOnce(new HerdrError(code, `fixture ${code}`));
+        const response = await post(pathname, body, sender);
+        const answered = (await response.json()) as { error?: { code: string } };
+        expect([pathname, sender, body, code, response.status, answered.error?.code]).toEqual([pathname, sender, body, code, status, code]);
+      }
     }
   } finally {
     holdLane.resolve();

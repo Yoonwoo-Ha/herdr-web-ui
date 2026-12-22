@@ -2,28 +2,11 @@ import { describe, expect, it, spyOn } from "bun:test";
 import { FileBusyError } from "../platform/file-pool.ts";
 import { HerdrError } from "./channel.ts";
 import { requestIdContext } from "../platform/http.ts";
+import { HERDR_ERROR_STATUSES } from "./worded-errors.fixture.ts";
 import { errorResponse, wordHerdrFailures } from "./worded-errors.ts";
 
 describe("errorResponse", () => {
-  it.each([
-    ["invalid_params", 400],
-    ["invalid_request", 400],
-    ["agent_blocked", 409],
-    ["cancelled", 409],
-    ["stale_content", 409],
-    ["connect_failed", 502],
-    ["timeout", 502],
-    ["closed", 502],
-    ["socket_error", 502],
-    ["bad_frame", 502],
-    ["server_unavailable", 503],
-    ["server_stopped", 503],
-    ["pane_not_found", 404],
-    ["workspace_not_found", 404],
-    ["tab_not_found", 404],
-    ["socket_missing", 404],
-    ["unknown_herdr_code", 404],
-  ] as const)("maps HerdrError(%s) to HTTP %i", async (code, expectedStatus) => {
+  it.each(HERDR_ERROR_STATUSES)("maps HerdrError(%s) to HTTP %i", async (code, expectedStatus) => {
     const response = errorResponse(new HerdrError(code, `failed: ${code}`));
     expect(response.status).toBe(expectedStatus);
     expect(await response.json()).toEqual({ error: { code, message: `failed: ${code}` } });

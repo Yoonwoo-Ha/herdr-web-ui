@@ -1,0 +1,20 @@
+/** The one list of the HTTP status each code of a failed runtime call is answered with (worded-errors.ts). */
+export const HERDR_ERROR_STATUSES = [
+  ["invalid_params", 400],
+  ["invalid_request", 400],
+  ["agent_blocked", 409],
+  ["cancelled", 409],
+  ["stale_content", 409],
+  ["connect_failed", 502],
+  ["timeout", 502],
+  ["closed", 502],
+  ["socket_error", 502],
+  ["bad_frame", 502],
+  ["server_unavailable", 503],
+  ["server_stopped", 503],
+  ["pane_not_found", 404],
+  ["workspace_not_found", 404],
+  ["tab_not_found", 404],
+  ["socket_missing", 404],
+  ["unknown_herdr_code", 404],
+] as const;

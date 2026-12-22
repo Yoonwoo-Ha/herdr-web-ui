@@ -28,6 +28,41 @@ const OWN_GET: Partial<Record<(typeof JSON_ROUTES)[number], [number, string | nu
   "/api/pane/scroll": [400, "missing_pane_id"],
 };
 
+const NOT_OBJECTS = [
+  ["not json", "invalid_json"],
+  ["[]", "invalid_body"], ["null", "invalid_body"], ['"text"', "invalid_body"], ["42", "invalid_body"], ["true", "invalid_body"],
+] as const;
+
+/** What an object is refused for before herdr is asked: one field missing or not what the route takes. */
+const FIELD_ERRORS: readonly (readonly [route: (typeof JSON_ROUTES)[number], fields: object, code: string])[] = [
+  ["/api/workspace/rename", {}, "missing_workspace_id"],
+  // #927: herdr would keep a blank or any-length name
+  ["/api/workspace/rename", { workspace_id: "x", label: "" }, "missing_label"],
+  ["/api/workspace/rename", { workspace_id: "x", label: "   " }, "missing_label"],
+  ["/api/workspace/rename", { workspace_id: "x", label: "W".repeat(81) }, "label_too_long"],
+  ["/api/worktree/create", { workspace_id: "x", branch: "b", label: "W".repeat(81) }, "label_too_long"],
+  ["/api/worktree/open", { workspace_id: "x", path: "/tmp", label: "W".repeat(81) }, "label_too_long"],
+  ["/api/workspace/move", { workspace_id: "x", insert_index: -1 }, "invalid_index"],
+  ["/api/workspace/close", {}, "missing_workspace_id"],
+  ["/api/pane/rename", {}, "missing_pane_id"],
+  ["/api/pane/focus", {}, "missing_pane_id"],
+  ["/api/pane/swap", { pane_id: "x", direction: "right", target_pane_id: "y" }, "invalid_pane_swap"],
+  ["/api/pane/swap", { pane_id: "x", target_pane_id: "" }, "invalid_target_pane_id"],
+  ["/api/pane/move", { target_pane_id: "y", side: "left" }, "missing_pane_id"],
+  ["/api/pane/move", { pane_id: "x", side: "left" }, "invalid_target_pane_id"],
+  ["/api/pane/move", { pane_id: "x", target_pane_id: "y" }, "invalid_side"],
+  ["/api/pane/move", { pane_id: "x", target_pane_id: "y", side: "middle" }, "invalid_side"],
+  ["/api/layout/ratio", {}, "missing_tab_id"],
+  ["/api/layout/ratio", { tab_id: "x", path: [0], ratio: 0.5 }, "invalid_path"],
+  ["/api/layout/ratio", { tab_id: "x", path: [], ratio: 1 }, "invalid_ratio"],
+  ["/api/agent/rename", {}, "missing_pane_id"],
+  ["/api/pane/input", { pane_id: true, text: "echo bad" }, "missing_pane_id"],
+  ["/api/pane/close", { pane_id: 5 }, "missing_pane_id"],
+  ["/api/pane/keys", { pane_id: "unknown", keys: [null] }, "missing_keys"],
+  ["/api/pane/image", { pane_id: "unknown", content_type: "image/png", data_base64: {} }, "invalid_image"],
+  ["/api/workspace/create", { agent: { kind: "claude", args: "--help" } }, "invalid_agent"],
+];
+
 const root = mkdtempSync(join(tmpdir(), "ovis-route-envelope-"));
 let owner: ReturnType<typeof createServer>;
 let watched: ReturnType<typeof createServer>;
@@ -65,6 +100,9 @@ async function answer(response: Response): Promise<[number, string | null]> {
 
 const post = (base: string, route: string, body: string, headers: Record<string, string> = {}) =>
   fetch(`${base}${route}`, { method: "POST", headers: { origin: base, "x-herdr-machine": "1", "content-type": "application/json", ...headers }, body });
+/** as a script on this PC sends it: no Origin and no X-Herdr-Machine */
+const postAsCli = (route: string, body: string) =>
+  fetch(`http://localhost:${owner.port}${route}`, { method: "POST", headers: { "content-type": "application/json" }, body });
 
 describe("a JSON route's answer before herdr", () => {
   it("answers the wrong method", async () => {
@@ -74,12 +112,20 @@ describe("a JSON route's answer before herdr", () => {
     }
   });
 
-  it("refuses a body that is not JSON, then one that is not an object", async () => {
-    for (const route of JSON_ROUTES) {
-      expect([route, await answer(await post(ownBase, route, "not json"))]).toEqual([route, [400, "invalid_json"]]);
-      for (const body of ["[]", "null"]) {
-        expect([route, body, await answer(await post(ownBase, route, body))]).toEqual([route, body, [400, "invalid_body"]]);
+  it("refuses a body that is not JSON, then one that is not an object, from the app and from a script", async () => {
+    const senders = { app: (route: string, body: string) => post(ownBase, route, body), cli: postAsCli };
+    for (const [sender, send] of Object.entries(senders)) {
+      for (const route of JSON_ROUTES) {
+        for (const [body, code] of NOT_OBJECTS) {
+          expect([sender, route, body, await answer(await send(route, body))]).toEqual([sender, route, body, [400, code]]);
+        }
       }
+    }
+  });
+
+  it("names the field an object lacks or misstates", async () => {
+    for (const [route, fields, code] of FIELD_ERRORS) {
+      expect([route, fields, await answer(await postAsCli(route, JSON.stringify(fields)))]).toEqual([route, fields, [400, code]]);
     }
   });
 
