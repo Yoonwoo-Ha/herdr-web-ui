@@ -26,7 +26,7 @@ const inTime = async (answer: Promise<string>): Promise<string> => {
 };
 
 /** The logs are public: a web address without its user, query and fragment, and of any other only its scheme. */
-function publicAddress(address: string): string {
+export function publicAddress(address: string): string {
   const url = URL.parse(address);
   if (url === null) return "no address";
   return url.protocol === "http:" || url.protocol === "https:" ? url.origin + url.pathname : url.protocol;

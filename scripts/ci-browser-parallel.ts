@@ -559,7 +559,8 @@ async function runScript(script: string, env: Record<string, string>, log: strin
   const started = Date.now();
   writeFileSync(log, "");
   const mark = `${process.pid}-${crypto.randomUUID()}`;
-  const child = Bun.spawn(["bun", script], {
+  // the preload has every page of a script that hangs say what it does (scripts/still-page.ts)
+  const child = Bun.spawn(["bun", "--preload", "./scripts/still-page-preload.ts", script], {
     cwd: repo,
     env: { ...process.env, ...env, [RUN_MARK]: mark },
     stdin: "ignore",

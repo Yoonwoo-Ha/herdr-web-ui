@@ -530,7 +530,7 @@ describe("parallel browser output timestamps", () => {
     const logs = join(dir, "browser-logs");
     mkdirSync(bin);
     writeFileSync(join(bin, "bash"), '#!/bin/sh\nprintf "/stub/chrome\\\\n"\n', { mode: 0o755 });
-    writeFileSync(join(bin, "bun"), '#!/bin/sh\nif [ "$1" = scripts/demo-build.ts ]; then exit 0; fi\nprintf "PASS stubbed browser step\\\\nFAIL stubbed failure marker\\\\nSERVER listening on 127.0.0.1:4321"\n', { mode: 0o755 });
+    writeFileSync(join(bin, "bun"), '#!/bin/sh\nif [ "$1" = scripts/demo-build.ts ]; then exit 0; fi\necho "bun $*"\nprintf "PASS stubbed browser step\\\\nFAIL stubbed failure marker\\\\nSERVER listening on 127.0.0.1:4321"\n', { mode: 0o755 });
     const child = Bun.spawn([process.execPath, "scripts/ci-browser-parallel.ts"], {
       cwd: join(import.meta.dir, ".."),
       env: {
@@ -552,6 +552,8 @@ describe("parallel browser output timestamps", () => {
     expect(code).toBe(0);
     expect(text).toContain("[worker-0] PASS scripts/ui-regression.ts");
     const log = readFileSync(join(logs, "ui-regression.log"), "utf8");
+    // a script that hangs says what its pages do (scripts/still-page.ts)
+    expect(log).toContain("] bun --preload ./scripts/still-page-preload.ts scripts/ui-regression.ts\n");
     expect(log).toMatch(/^\[\d{4}-\d\d-\d\dT[^\]]+\] PASS stubbed browser step$/m);
     expect(log).toMatch(/^\[\d{4}-\d\d-\d\dT[^\]]+\] FAIL stubbed failure marker$/m);
     expect(log).toMatch(/^\[\d{4}-\d\d-\d\dT[^\]]+\] SERVER listening on 127\.0\.0\.1:4321$/m);
