@@ -6,7 +6,9 @@ import type { PushService } from "./push-payload.ts";
  * /api/push routes. All sit behind the token gate (they are /api/ and not health/auth):
  * a subscription receives pane titles until it is removed.
  *   GET    /api/push                        -> { public_key }
- *   POST   /api/push/subscribe { subscription, alerts? } -> 204 (alerts: this device's AlertPrefs)
+ *   POST   /api/push/subscribe { subscription, alerts?, replaces? } -> 204 (alerts: this device's AlertPrefs; replaces: the
+ *          endpoint this subscription takes over from: if the caller registered it, it is dropped, and its alerts are kept
+ *          when none are sent; another owner's is left alone)
  *          | 410 subscription_gone (its push service retired the endpoint: subscribe anew)
  *   DELETE /api/push/subscribe { endpoint } -> 204
  *   POST   /api/push/test      { endpoint } -> 204 | 404 subscription_not_found | 410 subscription_gone | 502 push_failed
@@ -38,13 +40,14 @@ export async function handlePushRequest(request: Request, pathname: string, push
   } catch {
     return badRequest("invalid_json", "request body must be JSON");
   }
-  const body = (typeof payload === "object" && payload !== null ? payload : {}) as { subscription?: unknown; endpoint?: unknown; alerts?: unknown };
+  const body = (typeof payload === "object" && payload !== null ? payload : {}) as { subscription?: unknown; endpoint?: unknown; alerts?: unknown; replaces?: unknown };
 
   if (route === "POST /api/push/subscribe") {
     const subscription = push.parse(body.subscription);
     if (!subscription) return badRequest("invalid_subscription", "subscription needs an https endpoint and p256dh/auth keys");
     if (push.retired(subscription.endpoint)) return subscriptionGone();
-    push.subscribe(subscription, body.alerts === undefined ? undefined : parseAlerts(body.alerts), deviceId, browserKeys);
+    push.subscribe(subscription, body.alerts === undefined ? undefined : parseAlerts(body.alerts), deviceId, browserKeys,
+      typeof body.replaces === "string" ? body.replaces : undefined);
     return new Response(null, { status: 204 });
   }
   if (route === "POST /api/push/status") {

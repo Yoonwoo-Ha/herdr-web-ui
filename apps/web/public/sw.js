@@ -560,8 +560,6 @@ self.addEventListener("pushsubscriptionchange", (event) => {
     );
     return;
   }
-  const post = (method, body) =>
-    fetch("/api/push/subscribe", { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   event.waitUntil(
     (async () => {
       const previous = event.oldSubscription;
@@ -572,8 +570,11 @@ self.addEventListener("pushsubscriptionchange", (event) => {
           : (await (await fetch("/api/push")).json()).public_key;
         fresh = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
       }
-      await post("POST", { subscription: fresh.toJSON() });
-      if (previous) await post("DELETE", { endpoint: previous.endpoint });
+      const response = await fetch("/api/push/subscribe", {
+        method: "POST", redirect: "error", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ subscription: fresh.toJSON(), ...(previous ? { replaces: previous.endpoint } : {}) }),
+      });
+      if (response.status !== 204) throw new Error(`the PC did not take the new push subscription: ${response.status}`);
     })(),
   );
 });

@@ -1036,6 +1036,33 @@ it("revoking a paired device removes its persistent push subscription", async ()
   } finally { await fake.stop(); await server.stop(); rmSync(root, { recursive: true, force: true }); }
 });
 
+it("lets a watching device replace its own push subscription and nobody else's", async () => {
+  const root = mkdtempSync(join(tmpdir(), "ovis-device-replace-"));
+  const devices = new DeviceStore(root);
+  const pair = (label: string, role: "drive" | "watch") => {
+    const paired = devices.pair(devices.startPairing().code, label, role)!;
+    devices.match(paired.token);
+    return { id: paired.device.id, headers: { ...guard, cookie: `${DEVICE_COOKIE}=${paired.token}` } };
+  };
+  const [phone, watch] = [pair("Phone", "drive"), pair("Watch", "watch")];
+  const server = createServer({ port: 0, stateDir: root, token: "test-push-replace", tailscaleOwner: null, machines: false, pushLoopbackHttp: true });
+  const fake = await startFakePushService();
+  try {
+    const at = (name: string) => ({ ...fake.subscription, endpoint: `${fake.subscription.endpoint}-${name}` });
+    const subscribe = async (headers: Record<string, string>, body: unknown) =>
+      (await fetch(`http://127.0.0.1:${server.port}/api/push/subscribe`, { method: "POST", headers, body: JSON.stringify(body) })).status;
+    const stored = () => (JSON.parse(readFileSync(join(root, "push-subscriptions.json"), "utf8")) as { endpoint: string; device_id: string; alerts?: unknown }[])
+      .map(({ endpoint, device_id, alerts }) => ({ endpoint, device_id, alerts }));
+    const chosen = { input: false, done: "off", language: "ko" };
+    const phones = { endpoint: at("phone").endpoint, device_id: phone.id, alerts: chosen };
+    expect(await subscribe(phone.headers, { subscription: at("phone"), alerts: chosen })).toBe(204);
+    expect(await subscribe(watch.headers, { subscription: at("watch-1"), replaces: at("phone").endpoint })).toBe(204);
+    expect(stored()).toEqual([phones, { endpoint: at("watch-1").endpoint, device_id: watch.id, alerts: undefined }]);
+    expect(await subscribe(watch.headers, { subscription: at("watch-2"), replaces: at("watch-1").endpoint })).toBe(204);
+    expect(stored()).toEqual([phones, { endpoint: at("watch-2").endpoint, device_id: watch.id, alerts: undefined }]);
+  } finally { await fake.stop(); await server.stop(); rmSync(root, { recursive: true, force: true }); }
+});
+
 it.each([
   ["single device", true], ["all devices", true], ["single device", false], ["all devices", false],
 ] as const)("returns an error when revocation of %s cannot be persisted, then allows a retry (Step 2: %s)", async (target, accountOpensAll) => {

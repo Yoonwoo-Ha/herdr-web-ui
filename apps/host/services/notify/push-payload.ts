@@ -165,7 +165,7 @@ export function classifyFailure(status: number | null): PushDeliveryFailure {
 export interface PushService {
   publicKey(): string;
   parse(value: unknown): PushSubscriptionRecord | null;
-  subscribe(subscription: PushSubscriptionRecord, alerts?: AlertPrefs, deviceId?: string | null, browserKeys?: readonly string[]): void;
+  subscribe(subscription: PushSubscriptionRecord, alerts?: AlertPrefs, deviceId?: string | null, browserKeys?: readonly string[], replaces?: string): void;
   revokeDevice(id: string): void;
   unsubscribe(endpoint: string): void;
   retired(endpoint: string): boolean;
