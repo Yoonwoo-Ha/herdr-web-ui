@@ -55,7 +55,7 @@ import { canHideMachine, HIDDEN_MACHINES_MAX, setHiddenMachines, useHiddenMachin
 import { machineOrderDropped, machineOrderMoved, setMachineOrder, useMachineOrder } from "../lib/machineOrder.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
 import { sshOutputParts } from "../lib/sshOutput.ts";
-import { MachineOffLine, retryDeadline, useRecheck } from "./MachineOffLine.tsx";
+import { MachineOffLine, retryDeadline, SpokenBreak, useRecheck } from "./MachineOffLine.tsx";
 import { ProgressLine } from "./ProgressBar.tsx";
 import { machineOnline, machineSessionEnded, pcSession } from "../lib/relay/pcSession.ts";
 import { asksWhatToConnect, machineStatusDot } from "./machineStatusDot.ts";
@@ -730,10 +730,10 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
     : quiet ? <p className="machine-state visually-hidden p-0" role="status">{quietWords}</p>
     : <p className={`machine-state is-${row.word === "failed" ? "error" : row.word}${(online && routeWords === null) || stateWord === null ? " visually-hidden p-0" : " m-0 flex flex-col gap-[calc(var(--hairline)*2)] pt-0 pr-[var(--side-gutter)] pb-2 pl-[var(--machine-indent)] text-xs leading-[var(--lh-tight)]"}`} role={session.errorState ? "alert" : "status"} title={noticed || machine.error === null ? undefined : machineErrorText(machine.error, t)}>
       <span className={`machine-state-word font-medium ${row.word === "failed" ? "text-status-blocked" : row.word === "connecting" || row.word === "reconnecting" ? "text-status-working" : "text-text-dim"}`}>{stateWord}</span>
-      {routeWords !== null && <span className="machine-state-detail line-clamp-2 leading-[var(--lh-base)] wrap-anywhere text-text-dim select-text [-webkit-touch-callout:default]">{routeWords}</span>}
-      {!noticed && machine.error && <span className="machine-state-detail line-clamp-2 leading-[var(--lh-base)] wrap-anywhere text-text-dim select-text [-webkit-touch-callout:default]">{sshWords ?? machineErrorText(machine.error, t)}</span>}
-      {sshWords !== null && <code className="machine-state-raw font-mono text-meta leading-[var(--lh-base)] wrap-anywhere text-text-dim select-text [-webkit-touch-callout:default]">{machine.error}</code>}
-      {nextStep !== null && <span className="machine-state-next text-text">{nextStep}</span>}
+      {routeWords !== null && <span className="machine-state-detail line-clamp-2 leading-[var(--lh-base)] wrap-anywhere text-text-dim select-text [-webkit-touch-callout:default]">{stateWord !== null && <SpokenBreak />}{routeWords}</span>}
+      {!noticed && machine.error && <span className="machine-state-detail line-clamp-2 leading-[var(--lh-base)] wrap-anywhere text-text-dim select-text [-webkit-touch-callout:default]"><SpokenBreak />{sshWords ?? machineErrorText(machine.error, t)}</span>}
+      {sshWords !== null && <code className="machine-state-raw font-mono text-meta leading-[var(--lh-base)] wrap-anywhere text-text-dim select-text [-webkit-touch-callout:default]"><SpokenBreak />{machine.error}</code>}
+      {nextStep !== null && <span className="machine-state-next text-text"><SpokenBreak />{nextStep}</span>}
     </p>}
     {menu && <RowMenu anchor={menu.anchor} point={menu.point} restoreFocusTo={titleButton.current} title={machine.name} items={menuItems()} onClose={closeMenu} header={<span className="machine-menu-head flex min-w-0 flex-col gap-[var(--space-half)] leading-[var(--lh-tight)]">
       <span className="machine-menu-name truncate text-sm font-semibold text-text-strong [.row-sheet-head_&]:text-md">{machine.name}</span>

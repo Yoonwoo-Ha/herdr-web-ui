@@ -9,7 +9,7 @@ import { usePressMenu } from "../lib/usePressMenu.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
 import { PagePcs } from "./PagePcs.tsx";
 import { MachineActionBanner, MachineSidebar } from "./MachineSidebar.tsx";
-import { RECHECK_HOLD_MS } from "./MachineOffLine.tsx";
+import { MachineOffLine, RECHECK_HOLD_MS } from "./MachineOffLine.tsx";
 import { getTransport, setTransport } from "../lib/transport.ts";
 import type { MyPc } from "../lib/account/myPcs.ts";
 import type { AccountPcsSource } from "../lib/account/useAccountPcs.ts";
@@ -400,9 +400,28 @@ it("shows non-SSH timeout and permission errors on an SSH PC verbatim instead of
     await mount([local, sshPc({ id: "nonssh", name: "Box", state: "error", error })]);
     const group = page.one('section[aria-label="PC Box"]');
     expect(group.querySelector(".machine-off")).toBeNull();
-    expect(group.querySelector(".machine-state-detail")?.textContent).toBe(error);
+    expect(group.querySelector(".machine-state-detail")?.textContent).toBe(` · ${error}`);
     expect(group.querySelector(".machine-state-raw")).toBeNull();
     expect(group.querySelector(".machine-state-next")).toBeNull();
     await page.render(null);
   }
+});
+
+it("parts a PC's state from each detail under it in the text its status gives a screen reader", async () => {
+  const herdrAway = { ...local, state: "error", error: "cannot reach herdr: connection refused" } as Machine;
+  const signInRefused = sshPc({ id: "build", name: "Build", state: "error", error: "me@build.lan: Permission denied (publickey)." });
+  const officeId = "c".repeat(32);
+  const office = { server_id: officeId, name: "Office", listed: true, joined: true, last_seen_at: new Date().toISOString() } as MyPc;
+  const closed = sshPc({ id: "office", server_id: officeId, name: "Office", state: "disconnected", enabled: false, error: null });
+  const source: AccountPcsSource = { account: async () => "acct", list: async () => ({ account: "acct", pcs: [office] }) };
+  await page.render(<SettingsProvider><PagePcs shown accountSource={source} machines={[herdrAway, signInRefused, closed]}>{sidebar([herdrAway, signInRefused, closed])}</PagePcs></SettingsProvider>);
+  const said = (name: string) => page.one(`section[aria-label="PC ${name}"] .machine-state`).textContent;
+  expect({ desk: said("Desk"), build: said("Build"), office: said("Office") }).toEqual({
+    desk: "Could not reach this machine · cannot reach herdr: connection refused · Start herdr on this PC, or check HERDR_SOCKET.",
+    build: "Could not reach this machine · Build did not accept this web server's SSH key or password. · me@build.lan: Permission denied (publickey). · Reconnect or change its address from its menu: right-click its name, or press and hold it.",
+    office: "Seen recently · SSH: Disconnected",
+  });
+
+  await page.render(<SettingsProvider><MachineOffLine word="Off" reason="herdr did not answer." nextStep="Start herdr on this PC." checking={false} failure={null} /></SettingsProvider>);
+  expect(page.one(".machine-state").textContent).toBe("Off · herdr did not answer. · Start herdr on this PC.");
 });

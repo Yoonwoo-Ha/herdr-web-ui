@@ -160,7 +160,7 @@ it("checks its own PC with herdr away without reopening the live carrier or repl
     expect({ route: getTransport().route, requests: tree.requests, opens: tree.opens }).toEqual({ route: "relay", requests: [], opens: 0 });
     expect(word()).toContain("Could not reach this machine");
     expect(page.one(".machine-state-detail").textContent).toContain(error);
-    expect(page.one(".machine-state-next").textContent).toBe("Start herdr on this PC, or check HERDR_SOCKET.");
+    expect(page.one(".machine-state-next").textContent).toBe(" · Start herdr on this PC, or check HERDR_SOCKET.");
     await tree.draw(away, { shown: true, watching: true });
     expect(tree.ownCheck()).toBeNull();
     expect(page.one(".machine-state-detail").textContent).toContain(error);
