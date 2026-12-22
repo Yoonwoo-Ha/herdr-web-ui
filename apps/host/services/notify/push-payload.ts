@@ -43,6 +43,17 @@
  * holds back alerts when they would go out (#751). If a question or finish is still
  * waiting five minutes after the status changed, it goes out even with a focused window (#4201).
  *
+ * A push that found no push service, or a busy or broken one (429, 5xx), is tried again (alert-run.ts,
+ * AlertTiming `retries`), as long as its Retry-After asks. Each try reads anew what the pane says and
+ * who may be told, so a question answered since, a pane muted, or a device removed or no longer
+ * allowed hears nothing more. A try that got through although no answer came is told twice, under one tag.
+ *
+ * The phone app registers at the push relay with one key pair for the whole phone (samePhoneApp), a
+ * browser with one per subscription. Each address its app came by keeps a record here, so that all of
+ * them find their alerts in order, but only the last one registered rings (push.ts `ringing`), and
+ * turning alerts off at any of them ends them all. It shows the alerts of all its PCs together, so the tags it
+ * gets name this PC (push.ts `pcMark`).
+ *
  * A pane on the shared mute list (`muted`, packages/protocol/preferences.ts `muted_panes`) gets no alert
  * on any device: none is scheduled for it, one already waiting is called off when the list
  * changes (`mutesChanged`), and the list is asked again right before a waiting one goes out.
@@ -71,6 +82,7 @@ import {
 } from "../../../../packages/protocol/notify-policy.ts";
 import { cleanLine, isDivider, parsedByPublicPrompt } from "../../dialogs/shared.ts";
 import { isLoopbackHost } from "../access/access.ts";
+import type { AlertClock } from "./alert-run.ts";
 import type { AlertWebhook } from "./alert-webhook.ts";
 import { privateStateRefusal } from "../../platform/private-state.ts";
 
@@ -113,8 +125,11 @@ export interface AlertTiming {
   short: number;
   long: number;
   longTurn: number;
+  /** How long after each failed try the next one follows, a longer Retry-After aside: as many more tries as there are entries. */
+  retries: readonly number[];
 }
-export const DEFAULT_ALERT_TIMING: AlertTiming = { short: 10_000, long: 60_000, longTurn: 60_000 };
+/** Five more tries in about 13 minutes: a push service's bad minute, or a PC whose network comes back. */
+export const DEFAULT_ALERT_TIMING: AlertTiming = { short: 10_000, long: 60_000, longTurn: 60_000, retries: [2_000, 10_000, 30_000, 120_000, 600_000] };
 
 export interface PushSubscriptionRecord {
   endpoint: string;
@@ -162,6 +177,24 @@ export function classifyFailure(status: number | null): PushDeliveryFailure {
   return "rejected";
 }
 
+/** A push service that is busy or broken, and none that answered, may take the same push later: no other refusal changes. */
+export const mayTakeLater = (status: number | null): boolean => status === null || status === 429 || status >= 500;
+
+/** What a Retry-After header asks for, in ms from `now`: seconds or a date (RFC 9110 10.2.3), 0 for none. */
+export function retryAfterMs(header: string | null, now: number): number {
+  const value = header?.trim() ?? "";
+  if (/^\d+$/.test(value)) return Number(value) * 1000;
+  // Date.parse reads much that is no date ("-5", "1e3"): an HTTP date names its month
+  const at = /[a-z]{3}/i.test(value) ? Date.parse(value) : Number.NaN;
+  return Number.isFinite(at) ? Math.max(0, at - now) : 0;
+}
+
+/** Two endpoints of one phone app: it has one key pair for all it registers at the push relay. A browser makes one for each subscription. */
+export function samePhoneApp(a: PushSubscriptionRecord, b: PushSubscriptionRecord): boolean {
+  return a.keys.p256dh === b.keys.p256dh && a.keys.auth === b.keys.auth
+    && [a, b].every(({ endpoint }) => RELAY_ENDPOINT_PATH.test(new URL(endpoint).pathname));
+}
+
 export interface PushService {
   publicKey(): string;
   parse(value: unknown): PushSubscriptionRecord | null;
@@ -199,7 +232,7 @@ export interface PushService {
   gone(panes: readonly HerdrPane[], newer: ReadonlySet<string>, machineId?: string): void;
   /** a pane closed with no exit of its own: its alerts are called off, silently (an exit's alert is `onEnded`'s) */
   closed(paneId: string, machineId?: string): void;
-  /** whether the pane asks and no alert for it is still to go out */
+  /** whether the pane asks and no alert for it is still to go out: one that no device has got yet, and is tried again, is */
   toldQuestion(paneId: string, machineId?: string): boolean;
   /**
    * Another conversation runs in the pane, as this row of it says. What the former one asked is called off. If the pane
@@ -239,6 +272,8 @@ export interface PushServiceOptions {
   serverId?: (() => string | undefined) | undefined;
   timing?: Partial<AlertTiming> | undefined;
   now?: (() => number) | undefined;
+  /** the timers of the alerts: only for tests, which move them by hand (alert-clock.fake.ts) */
+  clock?: AlertClock;
   canDeliver?: (deviceId: string | null | undefined) => boolean;
   inUse?: () => boolean;
   muted?: (machineId: string, paneId: string) => boolean;
@@ -322,8 +357,20 @@ export function parseSubscription(value: unknown, options: { loopbackHttp?: bool
   return { endpoint, keys: { p256dh: keys!.p256dh as string, auth: keys!.auth as string } };
 }
 
+/**
+ * An alert's title as it is sent, here and to a chat service: a program names its terminal as long as it likes, and past
+ * 4,096 bytes a push service takes nothing at all. This many characters leave room for the prompt's text and, to the phone app, the PC's name.
+ */
+const ALERT_TITLE_MAX = 200;
+export function alertTitle(name: string): string {
+  // most names are far shorter than what could be over in characters, which are up to two units each
+  if (name.length <= ALERT_TITLE_MAX) return name;
+  const chars = Array.from(name);
+  return chars.length > ALERT_TITLE_MAX ? `${chars.slice(0, ALERT_TITLE_MAX - 1).join("")}…` : name;
+}
+
 export function statusMessage(paneId: string, title: string, status: AgentStatus, kind: AlertKind = status === "blocked" ? "input" : "done"): PushPayload {
-  return { pane_id: paneId, title, body: kind === "permission" ? PERMISSION_NOTIFICATION_BODY : statusNotificationBody(status), tag: paneNotificationTag(paneId), kind };
+  return { pane_id: paneId, title: alertTitle(title), body: kind === "permission" ? PERMISSION_NOTIFICATION_BODY : statusNotificationBody(status), tag: paneNotificationTag(paneId), kind };
 }
 
 /**
@@ -380,11 +427,11 @@ export function promptSummary(prompt: InteractivePrompt): string | null {
 }
 
 export function endedMessage(paneId: string, title: string): PushPayload {
-  return { pane_id: paneId, title, body: ENDED_NOTIFICATION_BODY, tag: paneNotificationTag(paneId), kind: "ended" };
+  return { pane_id: paneId, title: alertTitle(title), body: ENDED_NOTIFICATION_BODY, tag: paneNotificationTag(paneId), kind: "ended" };
 }
 
 export function failedMessage(paneId: string, title: string): PushPayload {
-  return { pane_id: paneId, title, body: ERROR_NOTIFICATION_BODY, tag: paneNotificationTag(paneId), kind: "error" };
+  return { pane_id: paneId, title: alertTitle(title), body: ERROR_NOTIFICATION_BODY, tag: paneNotificationTag(paneId), kind: "error" };
 }
 
 export interface Scheduled {
@@ -398,5 +445,6 @@ export interface Scheduled {
   /** a question's alert went out: another conversation's row does not ask for it again, as it may be that one's */
   sent?: boolean;
   cancel: () => void;
-  cancelDeferrals: () => void;
+  /** a roster says that what it tells of is over: what waits past its first due time goes */
+  dropLate: () => void;
 }

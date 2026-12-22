@@ -386,15 +386,16 @@ describe("push delivery", () => {
     const push = subscribed({ serverId: () => "0123456789abcdef0123456789abcdef", onAlertDelivered: () => { delivered += 1; } }, app);
     const sent = spyOn(globalThis, "fetch");
     try {
-      // the relay takes a 2,790-character title without the fields, about 2,660 with them on this endpoint
-      for (const [length, named] of [[2600, true], [2740, false]] as const) {
+      // a title is cut, so a long workspace ID stands for whatever else may be long: the relay takes one of about
+      // 2,740 characters without the fields, 2,600 with them on this endpoint
+      for (const [length, named] of [[2540, true], [2680, false]] as const) {
         sent.mockClear();
         fake.received.length = 0;
-        push.seed([pane("w1:p1", "working", "x".repeat(length))]);
+        push.seed([{ ...pane("w1:p1", "working", "claude"), workspace_id: "x".repeat(length) }]);
         await push.onStatus("w1:p1", "working");
         await push.onStatus("w1:p1", "blocked");
         const payload = fake.received[0]!.payload;
-        expect(payload.title).toBe("x".repeat(length));
+        expect(payload.workspace_id).toBe("x".repeat(length));
         expect(payload.endpoint).toBe(named ? app.endpoint : undefined);
         expect(payload.server_id).toBe(named ? "0123456789abcdef0123456789abcdef" : undefined);
         const [[, init]] = sent.mock.calls as unknown as [[string, { body: Uint8Array }]];

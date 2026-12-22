@@ -20,8 +20,10 @@ export interface ReceivedPush {
 export interface FakePushService {
   readonly subscription: { endpoint: string; keys: { p256dh: string; auth: string } };
   readonly received: ReceivedPush[];
-  /** HTTP status for the next pushes (201 by default; 410 = the device unsubscribed). */
-  answerWith(status: number): void;
+  /** How many pushes came in, taken or refused. */
+  tries: number;
+  /** HTTP status for the next pushes (201 by default; 410 = the device unsubscribed), and the headers it comes with. */
+  answerWith(status: number, headers?: Record<string, string>): void;
   waitFor(predicate: (push: ReceivedPush) => boolean, label: string, ms: number): Promise<ReceivedPush>;
   stop(): Promise<void>;
 }
@@ -88,14 +90,15 @@ export async function startFakePushService(): Promise<FakePushService> {
   const authSecret = crypto.getRandomValues(new Uint8Array(16));
   const received: ReceivedPush[] = [];
   const listeners = new Set<(push: ReceivedPush) => void>();
-  let answer = 201;
+  let answer: { status: number; headers: Record<string, string> } = { status: 201, headers: {} };
 
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
     async fetch(request) {
       if (request.method !== "POST") return new Response(null, { status: 405 });
-      const status = answer;
+      service.tries += 1;
+      const { status, headers } = answer;
       if (status >= 200 && status < 300) {
         const push: ReceivedPush = {
           payload: JSON.parse(await decrypt(new Uint8Array(await request.arrayBuffer()), device.privateKey, devicePublic, authSecret)),
@@ -106,18 +109,19 @@ export async function startFakePushService(): Promise<FakePushService> {
         received.push(push);
         for (const listener of listeners) listener(push);
       }
-      return new Response(null, { status });
+      return new Response(null, { status, headers });
     },
   });
 
-  return {
+  const service: FakePushService = {
     subscription: {
       endpoint: `http://127.0.0.1:${server.port}/push/${crypto.randomUUID()}`,
       keys: { p256dh: base64url(devicePublic), auth: base64url(authSecret) },
     },
     received,
-    answerWith(status) {
-      answer = status;
+    tries: 0,
+    answerWith(status, headers = {}) {
+      answer = { status, headers };
     },
     waitFor(predicate, label, ms) {
       const already = received.find(predicate);
@@ -140,4 +144,5 @@ export async function startFakePushService(): Promise<FakePushService> {
       return server.stop(true);
     },
   };
+  return service;
 }
