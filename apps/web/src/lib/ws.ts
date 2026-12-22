@@ -16,7 +16,7 @@ import { backoffDelay, type CarrierNotice, type ConnectionState } from "./connec
 import { defaultUrl, deviceLocal } from "./socketUrl.ts";
 import { dispatchFrame, type Link, type TerminalFrame } from "./wsDispatch.ts";
 import * as wsInput from "./wsInput.ts";
-import { IDLE_CHECK_MS, IDLE_PROBE_MS, PROBE_OVERDUE_MS, PROBE_TIMEOUT_MAX_MS, PROBE_TIMEOUT_MS, SocketState, type AttachState, type Handler, type SocketPorts } from "./wsState.ts";
+import { IDLE_CHECK_MS, IDLE_PROBE_MS, PROBE_OVERDUE_MS, SocketState, type AttachState, type Handler, type SocketPorts } from "./wsState.ts";
 import * as wsSubmit from "./wsSubmit.ts";
 
 export { backoffDelay, type CarrierNotice, type ConnectionState } from "./connectionState.ts";
@@ -127,7 +127,7 @@ export class HerdrSocket {
     // a page on its way into the back/forward cache connects again only when it is shown
     if (this.conn.left) return;
     if (typeof document !== "undefined" && document.visibilityState === "hidden") {
-      this.conn.pageHidden = true;
+      this.conn.noteHidden();
       // Flush any coalesced pty-ack before the page can freeze so the host does not wait on a hidden timer.
       this.flushOutputAck();
       // a deadline must not run out while the page is frozen, and a probe cut short is not an
@@ -135,10 +135,8 @@ export class HerdrSocket {
       this.pauseProbe();
       return;
     }
-    if (this.conn.pageHidden) {
-      this.conn.pageHidden = false;
-      this.conn.shownAt = Date.now();
-    }
+    // a relay's carrier is asked by its own transport as the page comes back
+    this.conn.noteShown(this.connected && this.carrier.kind === "native");
     this.wake();
   };
   /**
@@ -457,7 +455,7 @@ export class HerdrSocket {
   }
 
   private ping(socket: OvisChannel, attempt: 1 | 2): void {
-    const deadline = Math.min(PROBE_TIMEOUT_MAX_MS, PROBE_TIMEOUT_MS * 2 ** this.conn.probeDrops);
+    const deadline = this.conn.probeDeadline();
     const armedAt = Date.now();
     this.conn.probeTimer = window.setTimeout(() => {
       this.conn.probeTimer = null;
@@ -500,7 +498,7 @@ export class HerdrSocket {
   private endProbe(answered = false): void {
     if (this.conn.probeTimer !== null) window.clearTimeout(this.conn.probeTimer);
     this.conn.probeTimer = null;
-    this.conn.probePaused = false;
+    this.conn.probePaused = this.conn.thawed = false;
     this.conn.probeIds.clear();
     this.conn.markProbeDone();
     if (this.conn.connectionState === "probing") this.conn.connectionState = "open";
@@ -570,7 +568,7 @@ export class HerdrSocket {
 
   private dropNow(socket: OvisChannel): void {
     this.trace.record("probe_drop", { pending: this.conn.submits.size }, true);
-    this.conn.probeDrops += 1;
+    this.conn.noteProbeDrop();
     this.conn.pathLost = true;
     this.endConnection();
     this.conn.endedEarly.add(socket);
@@ -587,7 +585,9 @@ export class HerdrSocket {
 
   private watchIdle(socket: OvisChannel): void {
     if (this.conn.idleTimer !== null) window.clearInterval(this.conn.idleTimer);
+    this.conn.watchFreeze();
     this.conn.idleTimer = window.setInterval(() => {
+      this.conn.noteRunning();
       if (this.conn.socket !== socket) return;
       if (socket.readyState === SOCKET_CLOSING) this.trace.record("closing_wait", { elapsed_ms: Date.now() - this.conn.lastFrameAt, pending: this.conn.submits.size }, true);
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
@@ -616,7 +616,7 @@ export class HerdrSocket {
     window.addEventListener("pagehide", this.onLeave);
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", this.onWake);
-      if (document.visibilityState === "hidden") this.conn.pageHidden = true;
+      if (document.visibilityState === "hidden") this.conn.noteHidden();
     }
   }
 

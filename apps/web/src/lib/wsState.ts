@@ -17,10 +17,18 @@ import type { SubmitResult } from "./ws.ts";
  * each probe that ends in a drop doubles the next one's deadline up to PROBE_TIMEOUT_MAX_MS, so a
  * slow link (a relayed tailnet, a remote PC) is not dropped over and over. A deadline that fires
  * PROBE_OVERDUE_MS late was frozen with the page, not waiting: the probe starts over.
+ *
+ * A page that comes back from a freeze (a locked phone: its timers stood still FROZEN_MIN_MS or longer, and most of the
+ * time it was hidden) likely holds a dead socket, and a person waits for it: each of the two pings gets only
+ * WAKE_PROBE_RTTS of the link's round trips, at least WAKE_PROBE_MIN_MS, as a relay's carrier does (relay/transport.ts).
+ * A hidden tab whose timers run, once a minute at worst, is asked as at any other time.
  */
 export const PROBE_TIMEOUT_MS = 3_000;
 export const PROBE_TIMEOUT_MAX_MS = 12_000;
 export const PROBE_OVERDUE_MS = 2_000;
+const WAKE_PROBE_MIN_MS = 1_000;
+const WAKE_PROBE_RTTS = 4;
+const FROZEN_MIN_MS = 15_000;
 export const IDLE_PROBE_MS = 20_000;
 export const IDLE_CHECK_MS = 5_000;
 
@@ -151,6 +159,12 @@ export class SocketState {
   stopped = false;
   stoppedHidden = false;
   pageHidden = false;
+  /** when the page was hidden, when its timers last ran, and the longest they stood still since */
+  private hiddenAt = 0;
+  private ranAt = 0;
+  private stoodStill = 0;
+  /** the page was frozen under this socket, and no probe was answered since */
+  thawed = false;
   left = false;
   shownAt = 0;
   features = new Set<ServerFeature>();
@@ -170,6 +184,44 @@ export class SocketState {
   missedSnapshot: number | null = null;
   checkingSnapshot = false;
   probeRefusalRecorded = false;
+
+  noteHidden(): void {
+    if (this.pageHidden) return;
+    this.pageHidden = true;
+    this.hiddenAt = Date.now();
+    this.watchFreeze();
+  }
+
+  /** From now on a gap between two noteRunning() is a freeze of the page: one before a socket opened was not under it. */
+  watchFreeze(): void {
+    this.ranAt = Date.now();
+    this.stoodStill = 0;
+  }
+
+  noteRunning(): void {
+    const now = Date.now();
+    this.stoodStill = Math.max(this.stoodStill, now - this.ranAt);
+    this.ranAt = now;
+  }
+
+  /** `mayBeDead`: an open connection that nothing else asks as the page comes back. */
+  noteShown(mayBeDead: boolean): void {
+    if (!this.pageHidden) return;
+    this.noteRunning();
+    this.pageHidden = false;
+    this.shownAt = Date.now();
+    if (mayBeDead && this.stoodStill >= FROZEN_MIN_MS && this.stoodStill * 2 >= this.shownAt - this.hiddenAt) this.thawed = true;
+  }
+
+  noteProbeDrop(): void {
+    // a socket lost to a freeze says nothing of how slow the link is
+    if (!this.thawed) this.probeDrops += 1;
+  }
+
+  probeDeadline(): number {
+    if (this.thawed) return Math.min(PROBE_TIMEOUT_MS, Math.max(WAKE_PROBE_MIN_MS, WAKE_PROBE_RTTS * (this.srttMs ?? 0)));
+    return Math.min(PROBE_TIMEOUT_MAX_MS, PROBE_TIMEOUT_MS * 2 ** this.probeDrops);
+  }
 }
 
 /** What those parts ask of the socket itself: its live getters and the methods that stay on the class (spies bind there). */
