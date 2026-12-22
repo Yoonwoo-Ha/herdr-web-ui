@@ -499,6 +499,208 @@ test.each([false, true])("a wheel's late pixel leaves the end even with growth b
   expect(jumps()).toHaveLength(1);
 });
 
+/** Collects the timers that close an input's window, to end it by hand; the test's undo puts the real ones back. */
+const inputWindows = () => {
+  const realTimeout = globalThis.setTimeout;
+  const windows: (() => void)[] = [];
+  const timers = spyOn(globalThis, "setTimeout").mockImplementation(((callback: () => void, wait?: number, ...rest: unknown[]) => {
+    if (wait === 500) { windows.push(callback); return 0; }
+    return realTimeout(callback, wait, ...rest);
+  }) as unknown as typeof setTimeout);
+  undo.push(() => timers.mockRestore());
+  return windows;
+};
+const pressKey = (key: string) => box().dispatchEvent(new page.window.KeyboardEvent("keydown", { key, keyCode: key === "PageUp" ? 33 : 38, bubbles: true }) as unknown as Event);
+/** The reader's input for a move up; the browser has not said yet that it scrolled. */
+const upwardInputs = {
+  wheel: () => { box().dispatchEvent(new page.window.WheelEvent("wheel", { deltaY: -400, bubbles: true }) as unknown as Event); },
+  "finger still down": () => { fingers("touchstart", [200]); fingers("touchmove", [600]); },
+  "lifted finger": () => { fingers("touchstart", [200]); fingers("touchmove", [600]); fingers("touchend", []); },
+  PageUp: () => { pressKey("PageUp"); },
+  "scrollbar thumb": () => { pointer("pointerdown", 600); pointer("pointerup", 410); },
+  "scrollbar track": () => { pointer("pointerdown", 20); pointer("pointerup", 20); },
+} as const;
+const UPWARD = Object.keys(upwardInputs) as (keyof typeof upwardInputs)[];
+
+// A slow page: the scroll an input made is heard long after it, and the rows above were measured shorter meanwhile.
+test.each(UPWARD)("a scroll up by %s that the chat hears a second late keeps its place though the rows got shorter", async (input) => {
+  await atVirtualEnd(`late-shrink-${input}`, true);
+  await act(async () => { upwardInputs[input](); });
+  const later = performance.now() + 1_000;
+  using _clock = spyOn(performance, "now").mockImplementation(() => later);
+  await act(async () => { scroller.scrollTop -= 400; scroller.scrollHeight -= 201; scroll(); });
+  await runFrames();
+  expect(scroller.scrollTop).toBe(842);
+  expect(jumps()).toHaveLength(1);
+
+  // the reader stays there when a new row comes
+  await act(async () => { scroller.scrollHeight += 300; measure(400); });
+  await runFrames();
+  expect(scroller.scrollTop).toBe(842);
+});
+
+test.each(["wheel", "PageUp"] as const)("a scroll up by %s still counts after the view was kept inside a transcript that got shorter first", async (input) => {
+  await atVirtualEnd(`clamp-then-up-${input}`, true);
+  await act(async () => { upwardInputs[input](); });
+  const later = performance.now() + 1_000;
+  using _clock = spyOn(performance, "now").mockImplementation(() => later);
+  // the browser puts the view at the shorter transcript's end, and that scroll ends before the reader's is heard
+  await act(async () => { scroller.scrollHeight -= 201; scroller.scrollTop = 1041; scroll(); });
+  await runFrames();
+  expect(jumps()).toHaveLength(0);
+  await act(async () => { scroll(); });
+  await act(async () => { scroller.scrollHeight -= 60; scroller.scrollTop -= 400; scroll(); });
+  await runFrames();
+  expect(scroller.scrollTop).toBe(641);
+  expect(jumps()).toHaveLength(1);
+});
+
+test("Jump to latest ends the scroll up before it: rows measured shorter on the way down are followed", async () => {
+  await atVirtualEnd("jump-after-up", true);
+  await act(async () => {
+    upwardInputs.wheel();
+    scroller.scrollTop -= 400;
+    box().dispatchEvent(new page.window.Event("scroll") as unknown as Event); // the wheel's glide goes on
+  });
+  await runFrames();
+  expect(jumps()).toHaveLength(1);
+  await act(async () => { page.one<HTMLButtonElement>('[aria-label="Jump to latest"]').click(); });
+  await runFrames();
+  expect(scroller.scrollTop).toBe(1242);
+  const later = performance.now() + 1_000;
+  using _clock = spyOn(performance, "now").mockImplementation(() => later);
+  await act(async () => { scroll(); });
+  await act(async () => { scroller.scrollHeight -= 201; scroller.scrollTop = 1022; scroll(); });
+  await runFrames();
+  expect(scroller.scrollTop).toBe(1041);
+  expect(jumps()).toHaveLength(0);
+});
+
+test("one line up by a key that the chat hears a second late leaves the end", async () => {
+  await atVirtualEnd("late-arrow", true);
+  await act(async () => { pressKey("ArrowUp"); });
+  const later = performance.now() + 1_000;
+  using _clock = spyOn(performance, "now").mockImplementation(() => later);
+  await act(async () => { scroller.scrollTop -= 40; scroll(); });
+  await runFrames();
+  expect(scroller.scrollTop).toBe(1202);
+  expect(jumps()).toHaveLength(1);
+});
+
+test.each(["nothing", ...UPWARD] as const)("a chat at its end follows it when the rows get shorter after %s, and no scroll of the reader's", async (input) => {
+  const windows = inputWindows();
+  await atVirtualEnd(`shrink-follows-${input}`, true);
+  if (input !== "nothing") {
+    await act(async () => { upwardInputs[input](); if (input === "finger still down") fingers("touchend", []); });
+    // the page has drawn since the input, and nothing scrolled
+    await act(async () => { for (const end of windows.splice(0)) end(); });
+    await runFrames();
+  }
+  const later = performance.now() + 1_000;
+  using _clock = spyOn(performance, "now").mockImplementation(() => later);
+  // layout left the view above the shorter transcript's end
+  await act(async () => { scroller.scrollHeight -= 201; scroller.scrollTop = 1022; scroll(); });
+  await runFrames();
+  expect(scroller.scrollTop).toBe(1041);
+  expect(jumps()).toHaveLength(0);
+  await act(async () => { scroller.scrollHeight += 300; measure(400); });
+  await runFrames();
+  if (input === "nothing" || input === "PageUp" || input.startsWith("scrollbar")) expect(scroller.scrollTop).toBe(1341);
+  expect(jumps()).toHaveLength(0);
+});
+
+// no scrollend: Safari before 26.2 has none, and a held thumb ends its scroll only at the release
+const scrolledTo = (top: number) => { scroller.scrollTop = top; box().dispatchEvent(new page.window.Event("scroll") as unknown as Event); };
+/** Ways back to the end with the scrollbar. The list hands a scroll on a frame late: `frame` lets it, `ms` after the press began. */
+const backToTheEnd = {
+  "its thumb dragged down": async (frame: (ms: number) => Promise<void>) => {
+    await act(async () => { pointer("pointerdown", 200); scrolledTo(1242); });
+    await frame(200);
+    await act(async () => { pointer("pointerup", 350); });
+  },
+  "its thumb dragged down and let go at once": async () => {
+    await act(async () => { pointer("pointerdown", 200); scrolledTo(1242); pointer("pointerup", 350); });
+  },
+  "a press on its track below the thumb": async () => {
+    await act(async () => { pointer("pointerdown", 380); pointer("pointerup", 380); });
+    await act(async () => { scrolledTo(1242); });
+  },
+  "its thumb dragged up and down again": async (frame: (ms: number) => Promise<void>) => {
+    await act(async () => { pointer("pointerdown", 200); scrolledTo(700); });
+    await frame(900);
+    await act(async () => { scrolledTo(600); });
+    await frame(1_000);
+    await act(async () => { scrolledTo(1242); });
+    await frame(1_100);
+    await act(async () => { pointer("pointerup", 350); });
+  },
+  "its thumb dragged up and down again and let go at once": async (frame: (ms: number) => Promise<void>) => {
+    await act(async () => { pointer("pointerdown", 200); scrolledTo(700); });
+    await frame(1_000);
+    await act(async () => { scrolledTo(1242); pointer("pointerup", 350); });
+  },
+  // the thumb met the track's end before the pointer was back where it began, as after a drag past the track's top
+  "its thumb dragged up and down again and let go above the press": async (frame: (ms: number) => Promise<void>) => {
+    await act(async () => { pointer("pointerdown", 380); scrolledTo(700); });
+    await frame(200);
+    await act(async () => { scrolledTo(1242); });
+    await frame(400);
+    await act(async () => { pointer("pointerup", 350); });
+  },
+  "its thumb dragged up and down again and let go at once above the press": async (frame: (ms: number) => Promise<void>) => {
+    await act(async () => { pointer("pointerdown", 380); scrolledTo(700); });
+    await frame(200);
+    await act(async () => { scrolledTo(1242); pointer("pointerup", 350); });
+  },
+  "its thumb dragged up and down again and let go before the page hears it": async (frame: (ms: number) => Promise<void>) => {
+    await act(async () => { pointer("pointerdown", 380); scrolledTo(700); });
+    await frame(200);
+    await act(async () => { pointer("pointerup", 385); scrolledTo(1242); });
+  },
+  "its thumb dragged up and down again and let go above the press before the page hears it": async (frame: (ms: number) => Promise<void>) => {
+    await act(async () => { pointer("pointerdown", 380); scrolledTo(700); });
+    await frame(200);
+    await act(async () => { pointer("pointerup", 350); scrolledTo(1242); });
+  },
+} as const;
+
+test.each(Object.keys(backToTheEnd) as (keyof typeof backToTheEnd)[])("a chat taken back to its end by the scrollbar, %s, follows it when the rows get shorter right after", async (way) => {
+  const windows = inputWindows();
+  await atVirtualEnd(`back-to-end-${way}`, true);
+  await act(async () => { upwardInputs.wheel(); scrolledTo(842); });
+  await runFrames();
+  await act(async () => { for (const end of windows.splice(0)) end(); });
+  await runFrames();
+  expect(jumps()).toHaveLength(1);
+  const pressed = performance.now() + 1_000;
+  let now = pressed;
+  using _clock = spyOn(performance, "now").mockImplementation(() => now);
+  await backToTheEnd[way](async (ms) => { now = pressed + ms; await runFrames(); });
+  await runFrames();
+  expect(jumps()).toHaveLength(0);
+  now += 100;
+  // layout left the view above the shorter transcript's end
+  await act(async () => { scroller.scrollHeight -= 201; scrolledTo(1022); });
+  await runFrames();
+  expect(scroller.scrollTop).toBe(1041);
+  expect(jumps()).toHaveLength(0);
+});
+
+test("a thumb dragged up under output that Chat followed keeps the place it is heard at a second late", async () => {
+  await atVirtualEnd("thumb-up-under-output", true);
+  await act(async () => { pointer("pointerdown", 380); });
+  // a new row, and the list goes down to it under the thumb
+  await act(async () => { scroller.scrollHeight += 52; scrolledTo(1294); });
+  await runFrames();
+  await act(async () => { pointer("pointerup", 200); });
+  const later = performance.now() + 1_000;
+  using _clock = spyOn(performance, "now").mockImplementation(() => later);
+  await act(async () => { scroller.scrollHeight -= 201; scrolledTo(842); });
+  await runFrames();
+  expect(scroller.scrollTop).toBe(842);
+  expect(jumps()).toHaveLength(1);
+});
+
 test("a scroll up in the plain view after it followed new output to the end is measured from that end", async () => {
   const render = (agentStatus: "idle" | "working") => page.render(createElement(SettingsProvider, null, createElement(ChatView, {
     paneId: "plain-follow-then-up", refreshKey: 0, connected: true, ended: false, agent: null, agentStatus,

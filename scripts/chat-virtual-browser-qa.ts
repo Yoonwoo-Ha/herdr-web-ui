@@ -573,13 +573,18 @@ try {
         const delivered = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
         node.dispatchEvent(new Event("scroll"));
         await delivered();
+        const windowEnds: (() => void)[] = [];
         if (input.endsWith("wheel")) text.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: input === "up-wheel" ? -20 : input === "down-wheel" ? 20 : 0, deltaX: input === "horizontal-wheel" ? 20 : 0 }));
         else if (input === "click" || input === "drag") {
           text.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, buttons: 1, clientY: 100 }));
           if (input === "drag") text.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, buttons: 1, clientY: 110 }));
           if (input === "click") text.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
         } else if (input.startsWith("scrollbar-")) {
+          // the clock is moved by hand below, so the timer of the input window is run by hand too
+          const later = window.setTimeout;
+          window.setTimeout = ((run: () => void, wait?: number) => { if (wait !== 500) return later(run, wait); windowEnds.push(run); return 0; }) as typeof window.setTimeout;
           node.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, buttons: 1, ...pressed }));
+          window.setTimeout = later;
           if (input === "scrollbar-released") letGo(false);
           // released outside the window: no pointerup, and the next pointer event has no button down
           if (input === "scrollbar-unseen-release") document.body.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, buttons: 0 }));
@@ -589,7 +594,9 @@ try {
           const target = input.startsWith("body-") ? document.body : text;
           target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key, shiftKey: input === "body-shift-space", isComposing: input.includes("composing"), keyCode: input.includes("229") ? 229 : 0 }));
         }
-        // a dragged thumb sends no pointermove: the move comes after the 500 ms input window
+        // a dragged thumb sends no pointermove: the move comes after the 500 ms input window and the frame that ends it
+        for (const run of windowEnds) run();
+        await delivered();
         const now = performance.now.bind(performance);
         if (input.startsWith("scrollbar-")) Object.defineProperty(performance, "now", { configurable: true, value: () => now() + 600 });
         node.scrollTop -= 20;
