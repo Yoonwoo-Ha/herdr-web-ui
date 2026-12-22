@@ -1,5 +1,6 @@
 import { spyOn } from "bun:test";
 import type { HerdrPane, PendingMessage, ServerMessage, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
+import { claudeShowing } from "../agents/claude/claude-box.fake.ts";
 import { selectedClaudePane } from "../agents/claude/claude-selection.ts";
 import * as herdr from "../herdr/client.ts";
 import { connectionData, type Client } from "./connections.ts";
@@ -15,11 +16,14 @@ export function claudeQueue(paneId: string, lane: Promise<void>, beforeWrite?: (
   spyOn(herdr, "paneScrollInfo").mockResolvedValue(null);
   spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: screen, pane_id: paneId, tab_id: "t", workspace_id: "w",
     revision: 0, truncated: false, source: "visible", format: "text" }));
-  spyOn(herdr, "paneSendText").mockImplementation(async (_id, _text, _socket, guard, confirm) => {
+  spyOn(herdr, "paneSendText").mockImplementation(async (_id, text, _socket, guard, confirm) => {
     if (beforeWrite && ((confirm && !await confirm()) || (guard && !guard()))) throw new herdr.HerdrError("cancelled", "Admission refused");
-    screen = beforeWrite?.("paste") ?? screen;
+    const given = beforeWrite?.("paste");
+    screen = given ?? screen;
     if ((confirm && !await confirm()) || (guard && !guard())) throw new herdr.HerdrError("cancelled", "Paste refused");
     writes.push("paste");
+    // Claude draws the paste in its box
+    if (given === undefined) screen = claudeShowing(text);
   });
   spyOn(herdr, "paneSendKeys").mockImplementation(async (_id, keys, _socket, guard, confirm) => {
     screen = beforeWrite?.("Enter") ?? screen;

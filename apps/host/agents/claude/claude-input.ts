@@ -255,17 +255,42 @@ export function claudeDraftRows(live: string): string | null {
   return box && box !== "clipped" ? box.raw.map(boxRowText).join("\n") : null;
 }
 
+const READER_PROMPT_RE = /^\$(?:\s|$)/;
+/** The rows of a screen without Claude's input box, or null when it draws one. */
+const boxlessRows = (live: string): string[] | null => claudeInputBox(live) === null ? screenLines(live).split("\n") : null;
+
+/**
+ * What stands behind the `$` prompt of `claude --ax-screen-reader`, as its box would hold it: `❯` alone, or `❯ ` and the
+ * words. That Claude draws no box: its prompt ends the screen, and a row that wraps goes on without an indent (2.1.354).
+ * Null for a screen with a box, or without such a prompt.
+ */
+export function claudeReaderPrompt(live: string): string | null {
+  const rows = boxlessRows(live) ?? [];
+  const at = rows.map((row) => READER_PROMPT_RE.test(row)).lastIndexOf(true);
+  return at < 0 ? null : `❯${rows.slice(at).join("\n").slice(1).replace(/\u00a0/g, " ").trimEnd()}`;
+}
+
+/** Whether that prompt holds `pasted` and nothing else, blanks aside: where a row wraps, one is missing. */
+export function claudeReaderPasteMatches(live: string, pasted: string): boolean {
+  const compact = (text: string): string => text.normalize("NFC").replace(/\s+/gu, "");
+  const ours = compact(`$${pasted}`);
+  const rows = boxlessRows(live) ?? [];
+  // a row of the message can start with a `$` too
+  return ours !== "$" && rows.some((row, at) => READER_PROMPT_RE.test(row) && compact(rows.slice(at).join("")) === ours);
+}
+
 /** Claude Code's placeholder for a paste or an image it folded, whole: `[Pasted text #1 +12 lines]`, `[Pasted text #1]`, `[Image #1]`, `[...Truncated text #1 +40 lines...]`. */
 const FOLDED_WHOLE = /\[(?:Pastedtext#\d+(?:\+\d+lines?)?|Image#\d+)\]|\[\.\.\.Truncatedtext#\d+(?:\+\d+lines?)?\.\.\.\]/;
 const FOLDED_START = /\[(?:Pastedtext#\d+|Image#\d+|(?:\.\.\.)?Truncatedtext#\d+)/;
 const FOLDED_PASTE_ONLY = /^\[(?:Pastedtext#\d+(?:\+(\d+)lines?)?|\.\.\.Truncatedtext#\d+\+(\d+)lines?\.\.\.)\]$/;
 const FOLDED_SINGLE_LINE_MIN = 800;
 
-/** Whether the live box holds only a single folded text placeholder consistent with `pasted`. */
+/** Whether the live box, or the prompt of a Claude without one, holds only a single folded text placeholder consistent with `pasted`. */
 export function claudeFoldedPasteMatches(live: string, pasted: string): boolean {
   const box = claudeInputBox(live);
-  if (box === null || box === "clipped" || !box.plain[0]?.startsWith("❯")) return false;
-  const compact = [withoutIdePill(box.plain[0]!.slice(1)), ...box.plain.slice(1)].join("").replace(/[\s\u00a0]+/g, "");
+  const rows = box === null ? claudeReaderPrompt(live)?.split("\n") : box === "clipped" ? undefined : box.plain;
+  if (!rows?.[0]?.startsWith("❯")) return false;
+  const compact = [withoutIdePill(rows[0].slice(1)), ...rows.slice(1)].join("").replace(/[\s\u00a0]+/g, "");
   const match = FOLDED_PASTE_ONLY.exec(compact);
   if (match === null) return false;
   const normalized = pasted.replace(/\r\n?/g, "\n");

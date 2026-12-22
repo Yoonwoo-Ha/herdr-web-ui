@@ -352,16 +352,18 @@ export function createTargetWriter(
  * Chains a final live-screen/dialog confirmation AFTER the writer's own `targetGuard.confirm()`
  * (foreground PID/birth), so no async I/O yields between that final screen check and the
  * synchronous write guard (`stillCurrent` + `guard`) before transport bytes leave.
+ * `ask` takes that whole chain and may ask it again, never a part of it.
  */
-export function withFinalConfirm(writer: Writer, confirm?: () => Promise<boolean>): { writer: Writer; confirm?: (() => Promise<boolean>) | undefined } {
-  if (!confirm || writer.kind !== "ovis" || !writer.targetGuard?.confirm) return { writer, confirm };
+export function withFinalConfirm(writer: Writer, confirm?: () => Promise<boolean>, ask: (whole: () => Promise<boolean>) => Promise<boolean> = (whole) => whole()): { writer: Writer; confirm?: (() => Promise<boolean>) | undefined } {
+  if (!confirm) return { writer, confirm };
+  if (writer.kind !== "ovis" || !writer.targetGuard?.confirm) return { writer, confirm: () => ask(confirm) };
   const base = writer.targetGuard;
   return {
     writer: {
       ...writer,
       targetGuard: {
         ...base,
-        confirm: async () => await confirm() && await base.confirm!() && await confirm(),
+        confirm: () => ask(async () => await confirm() && await base.confirm!() && await confirm()),
       },
     },
   };

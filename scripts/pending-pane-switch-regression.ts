@@ -45,6 +45,7 @@ try {
     const out = process.argv[2];
     ${CLAUDE_RECORDER}
     recordClaudeSession();
+    echoClaudePaste();
     process.stdin.setRawMode(true);
     process.stdin.resume();
     process.stdout.write("\\x1b[?2004h\\n› Message\\n", () => fs.writeFileSync(out, ""));

@@ -1,3 +1,4 @@
+import { claudeShowing } from "../agents/claude/claude-box.fake.ts";
 import { foregroundChoice, forgetAbsentClaudePanes } from "../agents/claude/claude-selection.ts";
 import { afterEach, expect, it, mock, spyOn } from "bun:test";
 import { appendFileSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -132,18 +133,20 @@ it.each([
     afterCheck();
     return { pane_id: "p", shell_pid: 41000, foreground_processes: foreground };
   });
-  let afterPaste = 0;
+  spyOn(client, "paneScrollInfo").mockResolvedValue(null);
+  let afterPaste = 0, screen = "";
   spyOn(client, "paneRead").mockImplementation(async () => {
     afterCheck();
     if (!pasted && ++boxReads === 3 && when === "box") switchSession();
     if (when === "enter" && pasted && ++afterPaste === 1) switchSession();
-    return { text: "" } as Awaited<ReturnType<typeof client.paneRead>>;
+    return { text: screen } as Awaited<ReturnType<typeof client.paneRead>>;
   });
   const writes: string[] = [];
-  spyOn(client, "paneSendText").mockImplementation(async (_id, _text, _socket, guard, confirm) => {
+  spyOn(client, "paneSendText").mockImplementation(async (_id, text, _socket, guard, confirm) => {
     await allowWrite(guard, confirm);
     writes.push("paste");
     pasted = true;
+    screen = claudeShowing(text);
     if (when === "paste") switchSession();
   });
   spyOn(client, "paneSendKeys").mockImplementation(async (_pane, keys, _socket, guard, confirm) => { await allowWrite(guard, confirm); writes.push(...keys); });

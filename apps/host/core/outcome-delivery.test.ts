@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, mock, spyOn } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { claudeShowing } from "../agents/claude/claude-box.fake.ts";
 import * as claudeSessions from "../agents/claude/claude-sessions.ts";
 import { forgetAbsentClaudePanes, selectedClaudePane } from "../agents/claude/claude-selection.ts";
 import * as client from "../herdr/client.ts";
@@ -208,7 +209,13 @@ async function claudeDelivery(target: HerdrPane) {
   const check = async (guard?: () => boolean, confirm?: () => Promise<boolean>) => {
     if (!await confirm?.() || !guard?.()) throw new Error("Claude write refused");
   };
-  spyOn(client, "paneSendText").mockImplementation((_pane, _text, _socket, guard, confirm) => check(guard, confirm));
+  let screen = "";
+  spyOn(client, "paneRead").mockImplementation(async ({ format }) => ({ ...target, source: "detection", format: "text", truncated: false,
+    text: format === "ansi" ? screen.replace(/─+/g, "\u001b[2m$&\u001b[0m") : screen }));
+  spyOn(client, "paneSendText").mockImplementation(async (_pane, text, _socket, guard, confirm) => {
+    await check(guard, confirm);
+    screen = claudeShowing(text);
+  });
   return spyOn(client, "paneSendKeys").mockImplementation((_pane, _keys, _socket, guard, confirm) => check(guard, confirm));
 }
 
@@ -247,7 +254,9 @@ for (const dependency of ["send-time process", "scroll"] as const) {
           foreground_processes: [{ pid: 2147483640, name: "pi", argv: ["pi"] }] }));
       await submitter()(target.pane_id, "/myext", "/myext", now);
       expect(delivered).toHaveBeenCalledTimes(1);
-      expect(asked).toHaveBeenCalledTimes(1);
+      // after the paste the looks at Claude's box read the scroll as well
+      const pasted = dependency === "scroll" ? spyOn(client, "paneSendText").mock.invocationCallOrder[0]! : Infinity;
+      expect(asked.mock.invocationCallOrder.filter((order) => order < pasted)).toHaveLength(1);
       expect(now).toBe(10_000);
       const sent = noted.mock.calls[0]?.[2];
       if (!sent) throw new Error("fixture command was not recorded");
@@ -273,7 +282,6 @@ it("records a send's history row as the live screen's while another device has t
   spyOn(client, "sessionSnapshot").mockResolvedValue({
     panes: [target], layouts: [], agents: [], workspaces: [], tabs: [], protocol: 22, version: "fixture",
   });
-  spyOn(client, "paneRead").mockResolvedValue({ ...target, text: "", source: "detection", format: "text", truncated: false });
   const delivered = await claudeDelivery(target);
   const scrollRead = Promise.resolve(target.scroll ?? null);
   spyOn(client, "paneScrollInfo").mockImplementation(() => scrollRead);

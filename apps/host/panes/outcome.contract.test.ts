@@ -21,7 +21,7 @@ const signal = (text) => {
 let input = "";
 process.stdin.setRawMode(true);
 process.stdin.resume();
-process.stdout.write("\\x1b[?2004h> ", () => signal("ready"));
+process.stdout.write("\\x1b[?2004h", () => signal("ready"));
 process.stdin.on("data", (chunk) => {
   input += chunk.toString().replace(/\\x1b\\[20[01]~/g, "");
   if (!input.includes("\\r")) return;
@@ -34,9 +34,10 @@ process.stdin.on("data", (chunk) => {
       { type: "system", subtype: "local_command", timestamp, content: "<local-command-stdout>fixture-context-result</local-command-stdout>" }
     ].map(JSON.stringify).join("\\n") + "\\n");
   }
-  process.stdout.write("\\r\\n> " + text + "\\r\\n> ");
+  process.stdout.write("\\r\\n> " + text + "\\r\\n");
   signal(text);
 });
+echoClaudePaste();
 `;
 
 it("follows Chat /context through the HTTP route and keeps unconfirmed /btw accepted without transcript evidence", async () => {

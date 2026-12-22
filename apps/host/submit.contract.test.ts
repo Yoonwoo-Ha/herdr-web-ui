@@ -12,6 +12,7 @@ import * as pi from "./agents/pi/pi.ts";
 import { foregroundChoice } from "./agents/claude/claude-selection.ts";
 import * as claudeStore from "./agents/claude/claude-store.ts";
 import { PtySession } from "./pty/session.ts";
+import { CLAUDE_RECORDER } from "../../scripts/claude-recorder.ts";
 import { closeTestWorkspaces } from "../../scripts/test-herdr.ts";
 
 const root = mkdtempSync(join(tmpdir(), "ovis-submit-"));
@@ -31,6 +32,8 @@ const workspaces: string[] = [];
 const RECORDER = `
 const { appendFileSync, writeFileSync } = require("node:fs");
 const out = process.argv[2];
+${CLAUDE_RECORDER}
+if (process.env.CLAUDE_CONFIG_DIR) echoClaudePaste();
 process.stdin.setRawMode(true);
 process.stdin.resume();
 // bracketed paste on, as agent TUIs have it: herdr passes the paste markers through;
@@ -1068,6 +1071,8 @@ describe("WebSocket submit", () => {
       else await received(agent, from, 1);
       expect(typed(agent, from)).toBe(paste("chat") + (replaced ? "" : "\r"));
       expect(text).toHaveBeenCalledTimes(1);
+      // the words left without their Enter go, as a draft would hold every send after this test
+      if (replaced) { await herdrRpc("pane.send_keys", { pane_id: agent.pane, keys: ["Enter"] }); await received(agent, from, 1); }
     } finally {
       text.mockRestore();
       screen.scroll.mockRestore(); screen.read.mockRestore(); socket.close();

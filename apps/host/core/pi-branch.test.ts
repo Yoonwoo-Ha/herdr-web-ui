@@ -8,6 +8,7 @@ import type { HerdrPane, ServerMessage, SessionSnapshot } from "../../../package
 import { answerPiAskUser, bindPiAsk, piAskUserPrompt } from "../agents/pi/pi-ask-bridge.ts";
 import { piFollowUpKey } from "../agents/pi/pi-keys.ts";
 import * as pi from "../agents/pi/pi.ts";
+import { claudeShowing } from "../agents/claude/claude-box.fake.ts";
 import * as claude from "../agents/claude/claude-sessions.ts";
 import { forgetAbsentClaudePanes, selectedClaudePane } from "../agents/claude/claude-selection.ts";
 import * as agy from "../panes/agy-selection.ts";
@@ -375,7 +376,7 @@ for (const route of ["immediate", "queue"] as const) {
     block(lane.promise);
     spyOn(client, "paneRead").mockImplementation(async () => {
       if (attached === step) { reading.resolve(); await resume.promise; }
-      return { text: "" } as Awaited<ReturnType<typeof client.paneRead>>;
+      return { text: writes.length ? claudeShowing("\u001b[200~x\u001b[201~") : "" } as Awaited<ReturnType<typeof client.paneRead>>;
     });
     cleanup.push(piHandoff(f.path, {
       async attach() { attached = writes.length ? "Enter" : "paste"; },

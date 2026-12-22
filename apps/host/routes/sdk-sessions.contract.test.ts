@@ -21,7 +21,7 @@ const PANE_WRITES = ["pane.send_text", "pane.send_keys", "agent.prompt", "tab.cr
 const AGENT = `
 const fs = require("node:fs");
 ${CLAUDE_RECORDER}
-if (process.argv[3] === "verified") recordClaudeSession();
+if (process.argv[3] === "verified") { recordClaudeSession(); echoClaudePaste(); }
 process.stdin.setRawMode(true);
 process.stdin.on("data", (bytes) => fs.appendFileSync(process.argv[2] + "-input", bytes));
 process.stdin.resume();
