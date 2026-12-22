@@ -9,6 +9,7 @@ export const commands: SlashCommand[] = [
   { name: "deploy", description: "Deploy this project.", source: "skill", origin: "project" },
   { name: "tools:check", description: "Check the project. Inspect its current state.", source: "skill", origin: "plugin" },
 ];
+export const pluginNamed = ["tools:check"];
 export const turnText = "/probe-skill hello";
 export const chips = ["/probe-skill"];
 

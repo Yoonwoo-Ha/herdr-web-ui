@@ -14,6 +14,14 @@ export function agentBuiltins(agent: string): SlashCommand[] {
   return paneCommands(agent, DEMO_CWD, join(tmpdir(), "herdr-skill-menu-demo-no-home"), {}).filter((command) => command.source === "builtin");
 }
 
+/** Where a skill or a saved command comes from, as its group's heading or the row's own end may say it, and as a screen reader hears it. */
+const SKILL_WORDS: Record<NonNullable<SlashCommand["origin"]>, { seen: string[]; heard: string }> = {
+  user: { seen: ["Your skills", "User"], heard: "Your skill" },
+  project: { seen: ["Project skills", "Project"], heard: "Project skill" },
+  bundled: { seen: ["Built-in skills", "Built in"], heard: "Built-in skill" },
+  plugin: { seen: ["Plugin skills", "Plugins"], heard: "Plugin skill" },
+};
+
 export type ColorScheme = "light" | "dark";
 
 export interface SkillMenuCase {
@@ -21,6 +29,8 @@ export interface SkillMenuCase {
   /** the demo pane it runs in (apps/web/site/demo/fixtures/panes.json), one of its own agent's; else the hermes pane, shown as its agent */
   pane?: keyof typeof import("../apps/web/site/demo/fixtures/panes.json");
   commands: SlashCommand[];
+  /** skills whose own name begins with their plugin's: a filtered row adds no word to these, and to every other skill it does */
+  pluginNamed?: readonly string[];
   turnText: string;
   chips: string[];
   widths?: readonly number[];
@@ -89,12 +99,16 @@ const rowDescriptions = (page: Page) => page.evaluate(() => [...document.querySe
   const name = main.getBoundingClientRect(), says = hint.getBoundingClientRect();
   return {
     name: main.textContent ?? "",
-    apart: Math.round(says.top >= name.bottom - 1 ? Math.abs(says.left + parseFloat(getComputedStyle(hint).paddingLeft) - name.left) : says.left - name.right),
+    under: says.top >= name.bottom - 1,
+    beside: Math.round(says.left - name.right),
+    below: Math.round(says.top - name.bottom),
+    indent: Math.round(says.left + parseFloat(getComputedStyle(hint).paddingLeft) - name.left),
     hint: hint.textContent ?? "",
     lines: Math.round(hint.getBoundingClientRect().height / parseFloat(getComputedStyle(hint).lineHeight || "16")),
     title: row.getAttribute("title"),
-    origin: row.getAttribute("data-origin"),
-    icon: row.querySelector(":scope > svg") !== null,
+    says: [row.closest(".composer-menu-group")?.querySelector(".menu-heading")?.textContent, row.querySelector(".composer-menu-source")?.textContent],
+    heard: row.getAttribute("aria-label")?.split(", ") ?? [],
+    book: [...row.querySelectorAll(":scope > svg")].map((icon) => icon.classList.contains("lucide-book-open")),
   };
 }));
 
@@ -137,15 +151,21 @@ export function caseRun(page: Page, width: number, skillCase: SkillMenuCase, sce
     },
     rowsBrief: async (what) => {
       for (const row of await rowDescriptions(page)) {
-        assert.ok(row.apart <= 12, `${what}: ${row.name}'s description stands beside its name, or under it: ${JSON.stringify(row)}`);
+        if (row.under) assert.ok(row.below <= 6 && Math.abs(row.indent) <= 12, `${what}: ${row.name}'s description stands right under its name: ${JSON.stringify(row)}`);
+        else assert.ok(row.beside >= 0 && row.beside <= 12, `${what}: ${row.name}'s description stands right beside its name, not over it: ${JSON.stringify(row)}`);
         assert.ok(row.lines <= 1, `${what}: ${row.name}'s description takes one line: ${JSON.stringify(row)}`);
         assert.ok(!/[.!?]\s+[A-Z]/u.test(row.hint), `${what}: ${row.name}'s description is one sentence: ${JSON.stringify(row)}`);
         const listed = skillCase.commands.filter((command) => command.name === row.name.replace(/^[/$]/u, ""));
         if (listed.length !== 1) continue;
         const [command] = listed;
         assert.equal(row.title, command!.description.trim() === "" ? null : command!.description, `${what}: ${row.name}'s whole description is its tooltip`);
-        assert.equal(row.origin, command!.origin ?? null, `${what}: ${row.name} says where it comes from`);
-        assert.equal(row.icon, command!.origin !== undefined, `${what}: ${row.name} has its origin's icon, and only with an origin`);
+        assert.deepEqual(row.book, command!.source === "skill" ? [true] : [], `${what}: a skill has the book, and nothing else has an icon: ${JSON.stringify(row)}`);
+        if (command!.origin === undefined) continue;
+        const words = SKILL_WORDS[command!.origin];
+        const [heading, atEnd] = row.says;
+        if (heading == null && skillCase.pluginNamed?.includes(command!.name)) assert.equal(atEnd, undefined, `${what}: ${row.name} names its plugin itself: ${JSON.stringify(row)}`);
+        else assert.ok(row.says.some((said) => said != null && words.seen.includes(said)), `${what}: words say where ${row.name} comes from: ${JSON.stringify(row)}`);
+        if (command!.source === "skill") assert.ok(row.heard.includes(words.heard), `${what}: a screen reader hears where ${row.name} comes from: ${JSON.stringify(row)}`);
       }
     },
     chipGeometry: () => chipGeometry(page),

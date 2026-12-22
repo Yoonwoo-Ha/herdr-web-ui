@@ -58,7 +58,7 @@ export const expect = async ({ page, width, box, menu, scenario, clear, rowLabel
     assert.deepEqual((await rowLabels()).sort(), commands.filter((command) => command.source === "skill").map((command) => `$${command.name}`).sort());
     const headings = await menu.locator(".menu-heading").allTextContents();
     assert.deepEqual(headings, ["Your skills", "Project skills", "Built-in skills", "Plugin skills"]);
-    assert.equal(await menu.locator('[data-origin="bundled"] .menu-item-main').textContent(), "$skill-creator");
+    assert.deepEqual(await menu.getByRole("option", { name: /, Built-in skill(?:,|$)/u }).locator(".menu-item-main").allTextContents(), ["$skill-creator"]);
     await menuFits("D");
     await rowsBrief("D");
     await capture();

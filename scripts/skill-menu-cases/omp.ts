@@ -37,6 +37,17 @@ export const expect = async ({ page, width, box, menu, scenario, clear, rowNames
     await box.press("Enter");
     assert.equal(await box.inputValue(), "please /skill:probe-skill ");
   });
+  await scenario(`omp's filtered skills each say where they come from (${width}px)`, `sources-${width}.png`, async (capture) => {
+    await clear();
+    await box.fill("/skill:");
+    await menu.locator(".menu-item").first().waitFor();
+    assert.equal(await menu.locator(".menu-heading").count(), 0);
+    const says = await menu.locator(".menu-item").evaluateAll((rows) => rows.map((row) => [row.querySelector(".menu-item-main")?.textContent, row.querySelector(".composer-menu-source")?.textContent ?? null]));
+    assert.deepEqual(Object.fromEntries(says), { "/skill:probe-skill": "User", "/skill:project-check": "Project", "/skill:plugin-check": "Plugins" });
+    await menuFits("sources");
+    await rowsBrief("sources");
+    await capture();
+  });
   await scenario(`omp Python sigil has no skill menu (${width}px)`, `dollar-${width}.png`, async (capture) => {
     await clear();
     await box.fill("$ ");

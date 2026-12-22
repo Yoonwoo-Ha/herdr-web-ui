@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type MouseEvent } from "react";
-import { FolderGit2, Package, Puzzle, UserRound, X, type LucideIcon } from "lucide-react";
+import { BookOpen, X } from "lucide-react";
 
 import type { SlashCommand } from "../../../../packages/protocol/protocol.ts";
 import { briefDescription, COMMAND_GROUPS, commandGroup } from "../lib/compose.ts";
@@ -25,7 +25,16 @@ export const SOURCE_LABEL: Record<SlashCommand["source"], string> = {
   skill: "Skills",
   plugin: "Plugins",
 };
-const ORIGIN_ICON: Record<NonNullable<SlashCommand["origin"]>, LucideIcon> = { user: UserRound, project: FolderGit2, bundled: Package, plugin: Puzzle };
+
+/** Whether a plugin skill's name begins with its plugin's (`plugin:skill`). `skill:` is no plugin: some agents write it before every skill's name. */
+const namesItsPlugin = (name: string): boolean => name.includes(":") && !name.startsWith("skill:");
+
+/** What a row says at its end about where it comes from; null where its name says it already, or nothing needs saying. */
+function sourceWords(command: SlashCommand): string | null {
+  if (command.source !== "skill" || command.origin === undefined) return command.source === "builtin" ? null : SOURCE_LABEL[command.source];
+  if (command.origin === "plugin" && namesItsPlugin(command.name)) return null;
+  return SOURCE_LABEL[command.origin === "bundled" ? "builtin" : command.origin];
+}
 
 export interface ComposerMenusProps {
   menuId: string;
@@ -95,11 +104,11 @@ export function ComposerMenus({
             };
             const row = (command: SlashCommand, index: number, prefix: string, withSource: boolean) => {
               const description = briefDescription(command.description);
-              const owner = command.origin === undefined ? null : ownerLabel(command.origin);
-              const source = withSource && owner === null ? t(SOURCE_LABEL[command.source]) : null;
+              const skill = command.source === "skill";
+              const source = withSource ? sourceWords(command) : null;
+              const from = skill && command.origin !== undefined ? ownerLabel(command.origin) : withSource ? t(SOURCE_LABEL[command.source]) : null;
               // a screen reader hears what the eye reads, in its order: a phone draws the source beside the name, over the description
-              const heard = phone ? [owner ?? source, description] : [description, owner ?? source];
-              const Owner = command.origin === undefined ? null : ORIGIN_ICON[command.origin];
+              const heard = phone ? [from, description] : [description, from];
               return (
                 <button
                   id={`${menuId}-${index}`}
@@ -109,15 +118,14 @@ export function ComposerMenus({
                   role="option"
                   aria-label={[`${prefix}${command.name}`, ...heard].filter(Boolean).join(", ")}
                   aria-selected={index === selectedIndex}
-                  data-origin={command.origin}
                   title={command.description.trim() !== "" ? command.description : undefined}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => onPick(command, trigger)}
                 >
-                  {Owner !== null && <Owner aria-hidden="true" />}
+                  {skill && <BookOpen aria-hidden="true" />}
                   <span className={description === "" ? COMPOSER_MENU_MAIN_CLS : `${COMPOSER_MENU_MAIN_CLS} ${COMPOSER_MENU_NAMED_CLS}`}>{prefix}{command.name}</span>
-                  {description !== "" && <span className={`${COMPOSER_MENU_HINT_CLS}${command.origin !== undefined ? " [@media(max-width:480px)]:ps-[calc(var(--icon-size-md)+var(--space-2))]" : ""}`}>{description}</span>}
-                  {source !== null && command.source !== "builtin" && <span className={COMPOSER_MENU_SOURCE_CLS}>{source}</span>}
+                  {description !== "" && <span className={`${COMPOSER_MENU_HINT_CLS}${skill ? " [@media(max-width:480px)]:ps-[calc(var(--icon-size-md)+var(--space-2))]" : ""}`}>{description}</span>}
+                  {source !== null && <span className={COMPOSER_MENU_SOURCE_CLS}>{t(source)}</span>}
                 </button>
               );
             };
@@ -126,7 +134,7 @@ export function ComposerMenus({
                 {atChoices.length > 0 && (
                   <div className="composer-menu-group contents">
                     <div className={COMPOSER_MENU_HEADING_CLS}>{t("Skills")}</div>
-                    {atChoices.map((command, index) => row(command, index, "@", false))}
+                    {atChoices.map((command, index) => row(command, index, "@", command.origin !== undefined))}
                   </div>
                 )}
                 {(files.length > 0 || filesFailed) && (

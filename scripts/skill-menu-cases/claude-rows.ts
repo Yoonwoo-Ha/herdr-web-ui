@@ -9,11 +9,15 @@ export const commands: SlashCommand[] = [
   { name: LONG, description: "Draft them from the merged changes", source: "user" },
   { name: LONG, description: "Read them out before they are published", source: "project" },
   { name: LONG, description: "Check every note against its change", source: "skill", origin: "plugin" },
+  { name: "skill-mine", description: "Turn a document into speech", source: "skill", origin: "user" },
+  { name: "skill-check-each-database-migration-before-it-runs", description: "Read a migration", source: "skill", origin: "project" },
+  { name: "skill-agent", description: "Make a skill", source: "skill", origin: "bundled" },
+  { name: "skill-added", description: "Look at the setup", source: "skill", origin: "plugin" },
   { name: "tidy", description: "Put the folder in order.", source: "builtin" },
   ...Array.from({ length: 12 }, (_, index): SlashCommand => ({ name: `page-${index + 1}`, description: "Open this page", source: "project" })),
 ];
-export const turnText = "The notes are ready.";
-export const chips: string[] = [];
+export const turnText = "/skill-mine docs/guide.md";
+export const chips = ["/skill-mine"];
 // 520 is a narrow window that still draws a row on one line
 export const widths = [1280, 520, 390, 320] as const;
 
@@ -32,6 +36,7 @@ const rowParts = (menu: CaseRun["menu"]) => menu.evaluate((node) => {
     const middle = (rect: DOMRect) => rect.top + rect.height / 2;
     const covers = (rect: DOMRect) => Math.min(rect.right, close.right) - Math.max(rect.left, close.left) > 0.5 && Math.min(rect.bottom, close.bottom) - Math.max(rect.top, close.top) > 0.5;
     return {
+      book: row.querySelector(":scope > svg.lucide-book-open") !== null, ink: [main, label, row.querySelector(":scope > svg")].flatMap((element) => (element ? [getComputedStyle(element).color] : [])), ground: getComputedStyle(node).backgroundColor,
       name: main.textContent, says: hint.textContent, source: label?.textContent ?? null, icon: icon !== undefined, height: Math.round(box.height),
       nameWidth: Math.round(name.width), hintWidth: Math.round(says.width),
       oneLine: [icon, source].every((rect) => rect === undefined || Math.abs(middle(rect) - middle(name)) <= 3),
@@ -118,6 +123,29 @@ export const expect = async (run: CaseRun): Promise<void> => {
       order(`/${LONG}`, "Check every note against its change", "Plugin skill"),
     ]));
     assert.deepEqual(await heard("/tidy"), [order("/tidy", "Put the folder in order", "Built in")]);
+  });
+
+  await run.scenario(`a filtered skill says in words where it comes from at ${width}px`, `skills-${width}.png`, async (capture) => {
+    const words = { "/skill-mine": "User", "/skill-check-each-database-migration-before-it-runs": "Project", "/skill-agent": "Built in", "/skill-added": "Plugins" };
+    const check = async (what: string): Promise<void> => {
+      await list("/skill-");
+      const rows = await rowParts(menu);
+      assert.deepEqual(Object.fromEntries(rows.map((row) => [row.name, row.source])), words, what);
+      for (const row of rows) {
+        const told = `${what}: ${JSON.stringify(row)}`;
+        assert.ok(row.book, `every skill has the book, ${told}`);
+        assert.ok(row.oneLine && row.inside && !row.sourceCovered && row.nameWidth >= 60, `the book, the name and the words share a line, whole, ${told}`);
+        assert.ok(row.ink.length === 3 && !row.ink.includes(row.ground), `all three are drawn in another colour than the menu, ${told}`);
+      }
+    };
+    await check("as set");
+    await capture();
+    await page.emulateMedia({ forcedColors: "active" });
+    try {
+      await check("forced colours");
+      await page.screenshot({ path: `${process.env.UI_EVIDENCE_DIR ?? "evidence"}/agent-skill-menu/claude-rows/skills-forced-${width}.png` });
+    } finally { await page.emulateMedia({ forcedColors: "none" }); }
+    assert.equal(await page.locator(".chat-turn-user .markdown-skill svg.lucide-book-open").count(), 1, "the chat's skill has the same book");
   });
 
   await page.evaluate(() => { document.documentElement.dir = "rtl"; });

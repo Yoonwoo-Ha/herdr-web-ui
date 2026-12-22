@@ -90,7 +90,7 @@ export const COMPOSER_MENU_CLOSE_CLS =
 
 /** A name's own weight hides the chosen row's, so forced colours, which drop its fill, draw an outline. A row under the close button ends before it. */
 export const COMPOSER_MENU_ITEM_CLS = menuItemClasses(
-  "shrink-0 w-full text-start forced-colors:aria-selected:[outline:calc(2*var(--hairline))_solid_Highlight] forced-colors:aria-selected:outline-offset-[calc(-2*var(--hairline))] data-[under-close]:pe-[calc(var(--control-h)+var(--space-1))] [@media(pointer:coarse)]:data-[under-close]:pe-[calc(var(--touch-target)+var(--space-1))] data-[origin=user]:[&_svg]:text-accent [@media(max-width:480px)]:flex-wrap [@media(max-width:480px)]:items-start [@media(max-width:480px)]:gap-y-0 [@media(max-width:480px)]:text-lg [@media(max-width:480px)]:[&>svg]:self-center",
+  "shrink-0 w-full text-start forced-colors:aria-selected:[outline:calc(2*var(--hairline))_solid_Highlight] forced-colors:aria-selected:outline-offset-[calc(-2*var(--hairline))] data-[under-close]:pe-[calc(var(--control-h)+var(--space-1))] [@media(pointer:coarse)]:data-[under-close]:pe-[calc(var(--touch-target)+var(--space-1))] [@media(max-width:480px)]:flex-wrap [@media(max-width:480px)]:items-start [@media(max-width:480px)]:gap-y-0 [@media(max-width:480px)]:text-lg [@media(max-width:480px)]:[&>svg]:self-center",
 );
 
 /** A name keeps one weight, so the choice moving over it moves nothing; short names share a width, so what follows lines up. A long name gives way to
