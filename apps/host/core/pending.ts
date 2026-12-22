@@ -60,6 +60,8 @@ import { AGENT_NOT_READY, CodexOwnScreenRefusal, createPendingTextDispatch, type
 import { createPendingFrames } from "./pending-frames.ts";
 import { hasVerifiedOmoPin, omoRequiresLivePin, omoSwitchedFrom, omoUnpinned, ownsOmoPin } from "./omo-target.ts";
 import type { DeviceStore } from "../services/access/devices.ts";
+import { boxOnScreen } from "../dialogs/own-box.ts";
+import { capabilities } from "../runtime/capabilities.ts";
 import { captureSubmittedTarget, createTargetWriter, isKnownShellForeground, type TargetWriterOptions, windowsShellIdle } from "./target-guard.ts";
 
 export type Frame<T extends ClientMessage["type"]> = Extract<ClientMessage, { type: T }>;
@@ -712,7 +714,11 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
         // only positive evidence of the agent's own program counts: a session holder record outlives an exec at its PID,
         // so an argv-silent OmO known by that record alone is refused (fail closed)
         const recognized = (settled && choice !== null) || (entry !== undefined && runsAgentProgram(entry, base.agent)
-          && (process.platform !== "win32" || entry.pid !== after?.shell_pid));
+          && (process.platform !== "win32" || entry.pid !== after?.shell_pid
+            // herdr-core names a terminal's own program in front only where it is no shell, and an agent whose own box
+            // every write looks for (own-box.ts) cannot be mistaken for what it opened. Herdr 1 says no such thing of its
+            // panes' own program (#7306)
+            || (capabilities().foreground === "leader" && !after?.other_machine && boxOnScreen(base.agent) !== undefined)));
         const liveOmoHeld = !omoChanged && settled && omoLive?.state === "held" && omoLive.pid === processPid && omoLive.started !== null && omoLive.started === processBirth;
         // On the send path, OmO session ownership comes from the live foreground process (terminal.get), never the
         // display tracker's cached terminal.list discovery. Windows has no OS start time to verify holder records.

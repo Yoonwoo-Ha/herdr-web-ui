@@ -1609,3 +1609,39 @@ describe("the check behind a refused arrival", () => {
     ]);
   });
 });
+
+describe("Codex's own box as the last check on Windows", () => {
+  const BOX = "› Ask Codex to do anything\n\n  stub default · C:\\work\n  ← for agents · ? for shortcuts";
+  const VIM = `hello\n~\n~\n"/c/work/.tmpLlsj99.md" 0 lines, 0 bytes`;
+  const gate = (platform: NodeJS.Platform, screen: string | Error) => {
+    const read = spyOn(herdr, "paneRead").mockImplementation(async () => {
+      if (screen instanceof Error) throw screen;
+      return { text: screen } as Awaited<ReturnType<typeof herdr.paneRead>>;
+    });
+    spyOn(codexSend, "confirmCodexMessage").mockResolvedValue(true);
+    const writer = createTargetWriter("composer", undefined, "p", { agent: "codex", terminalId: "p", session: null, processPid: 41002 } as Parameters<typeof createTargetWriter>[3], {
+      omoSessionOf: () => null, verifyLiveOmoOwner: async () => true, stillInFront: async () => {}, platform,
+    });
+    const guard = writer.kind === "ovis" ? writer.targetGuard : undefined;
+    if (!guard?.confirm) throw new Error("no confirm");
+    return { read, confirm: guard.confirm, refusal: () => guard.refusal?.() };
+  };
+
+  it("lets a write through over the box", async () => {
+    const { read, confirm } = gate("win32", BOX);
+    expect(await confirm()).toBe(true);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([["an editor Codex opened", VIM], ["a screen that cannot be read", new Error("gone")]] as const)("refuses over %s", async (_what, screen) => {
+    const { confirm, refusal } = gate("win32", screen);
+    expect(await confirm()).toBe(false);
+    expect(refusal()).toMatchObject({ code: "agent_blocked", check: "own-box-not-shown" });
+  });
+
+  it("asks nothing more where the foreground process group tells", async () => {
+    const { read, confirm } = gate("linux", VIM);
+    expect(await confirm()).toBe(true);
+    expect(read).not.toHaveBeenCalled();
+  });
+});

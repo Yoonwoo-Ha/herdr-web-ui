@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
-import { codexOwnScreenOpen } from "./codex.ts";
+import { codexBoxShown, codexOwnScreenOpen } from "./codex.ts";
 
 // Screens recorded from a real Codex in an isolated herdr session (apps/web/src/lib/fixtures-input-rows/README.md): 0.163.0 as
 // `herdr pane read --format ansi` gave them, and 0.167.0 as the text the bridge reads before a send.
@@ -138,5 +138,32 @@ describe("codexOwnScreenOpen", () => {
       "an empty screen": "",
       "a shell prompt": "user@host:~/proj$ ",
     })) expect(codexOwnScreenOpen(screen), name).toBeFalse();
+  });
+});
+
+describe("codexBoxShown", () => {
+  it("finds the box on every recorded screen whose own screens are closed, and on none where one is open", () => {
+    const screens = [...readdirSync(RECORDED).filter((file) => file.endsWith(".ansi")).map((file) => join(RECORDED, file)),
+      ...readdirSync(RECORDED_167).filter((file) => file.endsWith(".txt")).map((file) => join(RECORDED_167, file))]
+      .map((file) => stripVTControlCharacters(readFileSync(file, "utf8")));
+    expect(screens.length).toBeGreaterThan(30);
+    for (const screen of screens) expect(codexBoxShown(screen)).toBe(!codexOwnScreenOpen(screen));
+  });
+
+  it("keeps the box while it holds a message of several lines, or a list of suggestions under it", () => {
+    expect(codexBoxShown(under("› first line", "  second line", "", "  model · ~/work"))).toBeTrue();
+    expect(codexBoxShown(under("› /mo", "", "  /model  choose what model to use"))).toBeTrue();
+    expect(codexBoxShown(under("› typed with no status line"))).toBeTrue();
+  });
+
+  // vim 9.2 and Windows' edit as Codex 0.179.0's Ctrl+G opened them on Windows, and nano's key rows
+  it.each([
+    ["vim", ["", "~", "~", '"/c/work/.tmpLlsj99.md" 0 lines, 0 bytes']],
+    ["vim over a file with Codex's mark", ["› an earlier message", "~", "~", '"/c/work/.tmpLlsj99.md" 1 line, 22 bytes']],
+    ["edit", [" 파일(F)  편집(E)  보기(V)  도움말(H)", "1 │› an earlier message", "  │", " [CRLF]  [UTF-8]  [공백:4]  1:1"]],
+    ["nano", ["  GNU nano 8.3    /tmp/.tmp.md", "› an earlier message", "", "^G Help      ^O Write Out", "^X Exit      ^R Read File"]],
+    ["nothing", [""]],
+  ])("finds none in %s", (_editor, rows) => {
+    expect(codexBoxShown(rows.join("\n"))).toBeFalse();
   });
 });

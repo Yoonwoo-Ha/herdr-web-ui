@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import modernHermes from "../fixtures/hermes-input/modern-100.json";
 import { hermesLauncherArgv } from "../fixtures/hermes-installed-launcher.ts";
+import * as runtimeCapabilities from "../runtime/capabilities.ts";
 import * as herdr from "../herdr/client.ts";
 import * as processStart from "../platform/process-start.ts";
 import * as agentProcesses from "../agents/common/agent-processes.ts";
@@ -762,6 +763,33 @@ it("refuses an agent-only message on Windows, even with Codex running under the 
     const own = delivery({ pid: 41000, name: "codex.exe" }, "idle");
     await own.submit(3, "hold");
     expect(own.result("submit-result", 3)).toMatchObject({ ok: false, code: "agent_not_ready" });
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+  }
+});
+
+it("sends an agent-only message on Windows to a Codex herdr-core started as the terminal's own program (#7306)", async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { configurable: true, value: "win32" });
+  try {
+    spyOn(runtimeCapabilities, "capabilities").mockReturnValue(runtimeCapabilities.HERDR_CORE);
+    const d = delivery({ pid: 41000, name: "codex.exe" }, "idle");
+    for (const [id, kind] of [[1, "hold"], [2, "immediate"]] as const) {
+      await d.submit(id, kind);
+      expect(d.result("submit-result", id)).toMatchObject({ ok: true });
+    }
+    // a shell or another program as the terminal's own
+    for (const [id, name] of [[3, "pwsh.exe"], [4, "vim.exe"]] as const) {
+      d.front.now = { pid: 41000, name };
+      await d.submit(id, "hold");
+      expect(d.result("submit-result", id)).toMatchObject({ ok: false, code: "agent_not_ready" });
+    }
+    // an agent whose own box no write looks for
+    mock.restore();
+    spyOn(runtimeCapabilities, "capabilities").mockReturnValue(runtimeCapabilities.HERDR_CORE);
+    const other = delivery({ pid: 41000, name: "grok.exe" }, "idle", undefined, "grok");
+    await other.submit(5, "hold");
+    expect(other.result("submit-result", 5)).toMatchObject({ ok: false, code: "agent_not_ready" });
   } finally {
     Object.defineProperty(process, "platform", platform);
   }

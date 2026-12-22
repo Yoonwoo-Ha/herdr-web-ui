@@ -560,6 +560,19 @@ export function codexOwnScreenOpen(screen: string): boolean {
   return false;
 }
 
+/**
+ * Whether Codex's own input box is what the live screen ends with: the last row it marks `›` (or `»`), no choice of a
+ * list, with nothing below it but rows Codex indents (the draft's next lines, its suggestions, its status line and
+ * hints). A program Codex opened in the same terminal, as the editor of Ctrl+G, draws its own rows from the first
+ * column: vim's `~` and message line, nano's keys.
+ */
+export function codexBoxShown(screen: string): boolean {
+  if (codexOwnScreenOpen(screen)) return false;
+  const rows = plainLines(screen, true);
+  const marked = findLastIndex(rows, (row) => /^[›»](?:\s|$)/.test(row));
+  return marked >= 0 && !/^[›»]\s+\d+\./.test(rows[marked]!) && rows.slice(marked + 1).every((row) => row.trim() === "" || /^ {2}/.test(row));
+}
+
 function parseCodexModel(screen: string): ParsedPrompt | null {
   const lines = plainLines(screen, true);
   const hintIndex = findLastIndex(lines, (_, index) => codexModelRowKey(wrapped(lines, index)) !== null);

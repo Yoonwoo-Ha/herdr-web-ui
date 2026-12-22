@@ -14,8 +14,9 @@ import { claudeGeneration, claudeWriteTarget, localClaude } from "../agents/clau
 import { codexResumeHint, type CodexResumeHint } from "../agents/codex/codex-resume-hint.ts";
 import { codexDisagrees, confirmCodexMessage } from "../agents/codex/codex-send.ts";
 import { servedSelection, servesCommands } from "../approvals/codex.ts";
+import { boxOnScreen } from "../dialogs/own-box.ts";
 import { withCheck } from "../herdr/channel.ts";
-import { HerdrError, type ProcessInfo } from "../herdr/client.ts";
+import { HerdrError, paneRead, type ProcessInfo } from "../herdr/client.ts";
 import { CONSOLE_HOSTS, startShellOf, windowsProgram } from "../herdr-core/core-wire-parts.ts";
 import { agyBinding, agySelection } from "../panes/agy-selection.ts";
 import type { PendingIdentity } from "../panes/pending-input.ts";
@@ -230,7 +231,8 @@ export function isStandaloneCodexCommand(pane: HerdrPane | undefined, command: u
  * - Synchronous `stillCurrent()` (checked before async confirm, AFTER async confirm, in sync guard, and in `liveRequest`):
  *   Pi conflict, Codex `servedSelection`, Claude generation, Agy visit.
  * - Asynchronous `confirm()` (checked on the connected transport after connect / `hc attach`):
- *   Codex `confirmCodexMessage`, OmO `verifyLiveOmoOwner`, Agy `agySelection`, and foreground PID+birth (`stillInFront`).
+ *   Codex `confirmCodexMessage`, OmO `verifyLiveOmoOwner`, Agy `agySelection`, foreground PID+birth (`stillInFront`), and
+ *   on Windows Codex's own input box on the live screen.
  *
  * Centralizing these on `Writer` eliminates per-path bypasses (#6646, #6651, #6659, #6671).
  */
@@ -319,6 +321,13 @@ export function createTargetWriter(
         }
         return fail(error);
       }
+    }
+    // Windows names no foreground process group: herdr-core keeps Codex in front while the editor its Ctrl+G opens in the
+    // same console takes every key, a message's Enter too. Only Codex's own box on the screen read now tells them apart
+    const ownBox = boxOnScreen(identity.agent);
+    if (ownBox && (deps.platform ?? process.platform) === "win32") {
+      const screen = await paneRead({ paneId, source: "detection", format: "text" }).then((read) => read.text, () => "");
+      if (!ownBox.shown(screen)) return fail(withCheck(new HerdrError("agent_blocked", ownBox.refusal), "own-box-not-shown"));
     }
     if (identity.agent === null
       && !await windowsShellIdle(identity.processPid, undefined, deps.platform, deps.processTable)) {
