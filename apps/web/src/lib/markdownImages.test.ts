@@ -35,8 +35,16 @@ describe("markdownImagePath", () => {
     expect(markdownImagePath("./chart%20%23%3F%20%25%20%ED%95%9C%EA%B8%80.png?raw=1#view", "/tmp/.ovis-chat.md")).toBe("/tmp/chart #? % 한글.png");
     expect(markdownImagePath("./literal%2523.png", "/tmp/.ovis-chat.md")).toBe("/tmp/literal%23.png");
   });
+  it("reads a Windows drive path as an agent writes it, whatever the document's own path", () => {
+    expect(markdownImagePath("B:\\Claude\\scratch-claude\\shot.png", "")).toBe("B:\\Claude\\scratch-claude\\shot.png");
+    expect(markdownImagePath("B:/Claude/scratch-claude/shot.png", "/tmp/.ovis-chat.md")).toBe("B:/Claude/scratch-claude/shot.png");
+    expect(markdownImagePath("b:\\a b.png?x#y", "")).toBe("b:\\a b.png");
+    expect(markdownImagePath("B:/a%20b%23.png", "")).toBe("B:/a b#.png");
+    expect(markdownImagePath("B:\\100%.png", "")).toBe("B:\\100%.png");
+    expect(markdownImagePath("file:///B:/Claude/a%2520b.png", "")).toBe("B:/Claude/a%20b.png");
+  });
   it("does not stat malformed, nonlocal or control-character references", () => {
-    for (const src of ["file://other/tmp/a.png", "file:///tmp/a%00.png", "./a%00b.png", "./bad%.png", "javascript:bad", "ftp://other/a.png", "blob:local", "//other/a.png", "%2F%2Fother/a.png", "./a%5Cb.png", "C:/a.png", "file:///C:/a.png"]) {
+    for (const src of ["file://other/tmp/a.png", "file:///tmp/a%00.png", "./a%00b.png", "./bad%.png", "javascript:bad", "ftp://other/a.png", "blob:local", "//other/a.png", "%2F%2Fother/a.png", "./a%5Cb.png", "\\\\host\\share\\a.png", "C:\\\\host\\a.png", "C://host/a.png", "C:\\a%00.png", "file:///C:/a%00.png", "file://host/C:/a.png", "\\\\?\\C:\\a.png", "\\\\.\\pipe\\x", "//?/C:/a.png", "C:x.png", "B:/%2F%2Fhost/a.png"]) {
       expect(markdownImagePath(src, "/tmp/.ovis-chat.md")).toBeNull();
     }
   });
@@ -67,6 +75,19 @@ it("stats markdown images before loading them and offers oversized ones as downl
   ]);
   expect(await markdownImagePreview("https://example.com/a.png", "/tmp/doc/README.md", fetchInfo, fileUrl)).toBeNull();
   expect(statPaths).toHaveLength(2);
+});
+
+it("stats a Windows drive path as written and loads the path the PC answers with", async () => {
+  const statPaths: string[] = [];
+  const fetchInfo = async (path: string): Promise<FileInfo> => {
+    statPaths.push(path);
+    return { path, name: "shot.png", size: 168, modified: "", mime: "image/png", kind: "image" };
+  };
+  const fileUrl = (path: string) => `/api/fs/file?path=${encodeURIComponent(path)}`;
+  expect(await markdownImagePreview("B:\\Claude\\scratch-claude\\shot.png", null, fetchInfo, fileUrl))
+    .toEqual({ kind: "inline", url: "/api/fs/file?path=B%3A%5CClaude%5Cscratch-claude%5Cshot.png", name: "shot.png" });
+  expect(await markdownImagePreview("\\\\host\\share\\shot.png", null, fetchInfo, fileUrl)).toBeNull();
+  expect(statPaths).toEqual(["B:\\Claude\\scratch-claude\\shot.png"]);
 });
 
 it("leaves missing, ambiguous and non-image files as links without requesting their bytes", async () => {
