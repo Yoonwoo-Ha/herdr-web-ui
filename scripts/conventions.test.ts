@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, setDefaultTimeout } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,6 +24,9 @@ import { getTsApi, parseSourceFile } from "./ts-api.ts";
 // splits into, which stay on its side; hc leaves the server for the terminal screen too, so it is a role of its own,
 // read beside host by every check but the server's layers and typecheck. A folder not there yet is passed over.
 const { web, host, shared, site, tui, native, scripts, integrations, telemetry, relay, crates, docs, changelog, hc } = HOME;
+
+// A scan of every source file takes up to 3.5 s on an idle machine, and Bun's own 5 s ran out on a busy one.
+setDefaultTimeout(30_000);
 
 /** A list's entries in order, so that two lists compare whatever order each is written in. */
 const sorted = (list: unknown): unknown => Array.isArray(list) ? [...list as unknown[]].sort() : list;
@@ -57,7 +60,7 @@ it("reports direct and computed MyPc.accountOpen reads but not a chosen Attempt 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-}, 30_000);
+});
 
 it("rejects a component wording a picked machine state while allowing an unrelated state", () => {
   const dir = mkdtempSync(join(tmpdir(), "ovis-pc-word-"));
@@ -70,7 +73,7 @@ export const text = (pc: Pick<Machine, "state">) => pc.state === "connected" ? "
 export const other = (job: {state: string}) => job.state;`);
     expect(pcRowOffenders([file], dir)).toEqual([`${file}:2: pc.state`]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
-}, 30_000);
+});
 
 const stateWordFixtures: [string, string, string][] = [
   ["session adapter", "const word = pcSession(m).state;", "pcSession(m).state"],
@@ -97,7 +100,7 @@ it.each(stateWordFixtures)("rejects a %s wording fixture even in a behaviour rea
     writeFileSync(join(dir, file), [...preamble, body].join("\n"));
     expect(pcRowOffenders([file], dir)).toEqual([`${file}:${preamble.length + 1}: ${read}`]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
-}, 30_000);
+});
 
 describe("imports", () => {
   // Vite resolves a root path such as "/shared/x.ts" in src/ and site/; the walks in this repository follow only relative ones.
@@ -1614,7 +1617,7 @@ describe("the server typecheck", () => {
     const { reached } = importClosure(entries, (path) => existsSync(join(repo, path)) ? read(path) : undefined, (path) => !path.startsWith(vendor));
     fail(reached.filter((file) => DOM_REFERENCE.test(read(file))),
       "These files load the DOM library into the whole server typecheck, where a server file could then use document or window: drop the `/// <reference lib=\"dom\" />`, or keep the file out of server code's imports.");
-  }, 30_000);
+  });
 
   it("finds a server file in the files list, an entry that is gone, and a file that loads the DOM library", () => {
     expect(strayFiles([`${host}/index.ts`, `${shared}/kept.ts`, `${shared}/gone.ts`], (file) => !file.endsWith("gone.ts"))).toEqual([`${host}/index.ts`, `${shared}/gone.ts`]);
