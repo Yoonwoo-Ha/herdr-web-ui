@@ -2,6 +2,7 @@ import { ownerAccess, type Access } from "./access.ts";
 import type { DeviceStore } from "./devices.ts";
 import type { HostTarget } from "../machines/machine-routing.ts";
 import { textEditAllowed } from "../files/file-edit.ts";
+import { DRIVE_STARTS, routesWhere } from "./route-table.ts";
 
 export const ACCOUNT_OWNER_ONLY = "Manage the account from this PC itself, or from a paired device.";
 
@@ -12,19 +13,15 @@ const DIRECT_PC_ACTIONS = new Map([
 
 export const mutatingMethod = (method: string): boolean => !["GET", "HEAD", "OPTIONS"].includes(method);
 
-// History includes first prompts. Command rows, document paths, worktrees and plugin logs expose repository data.
+// History includes first prompts. Command rows, document paths, worktrees and plugin logs expose repository data. Which
+// reads need a driving device is each route's row (route-table.ts), and anything but a known word there refuses.
 // The PC proxy checks these again when borrowing the other PC's credential.
-const PRIVATE_READS = new Set([
-  "native-tasks", "sessions/history", "agent/commands", "pane/commands", "pane/files", "pane/docs",
-  "plugin/action", "worktree/list", "worktree/inventory",
-]);
+const REFUSED_AT_ADMISSION = routesWhere((row) => row.watcher !== "passes" && row.watcher !== "refused-at-hub");
+const REFUSED_AT_HUB = routesWhere((row) => row.watcher !== "passes" && row.watcher !== "refused-at-admission");
 
-export const proxyReadNeedsDrive = (path: string): boolean => path === "account/status" || PRIVATE_READS.has(path);
+export const proxyReadNeedsDrive = (path: string): boolean => REFUSED_AT_HUB.test(path);
 
-function readNeedsDrive(path: string): boolean {
-  return PRIVATE_READS.has(path) || path === "agents/models" || path.startsWith("fs/") || path === "workspace/directories"
-    || /^workspace\/(?:diff|git|github)\//.test(path) || /^workspace\/pr(?:\/|$)/.test(path);
-}
+const readNeedsDrive = (path: string): boolean => REFUSED_AT_ADMISSION.test(path) || DRIVE_STARTS.test(path);
 
 export interface PermissionRefusal {
   route: "watch-refusal" | "drive-refusal" | "owner-refusal" | "open-refusal";

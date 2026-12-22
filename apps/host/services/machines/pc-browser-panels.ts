@@ -8,9 +8,10 @@
  */
 import { BROWSER_REFUSALS } from "../../../../packages/protocol/browser-panel.ts";
 import { pairedPc, type Machine } from "../../../../packages/protocol/machines.ts";
+import { pathsOf, type RouteRow, ROUTES } from "../access/route-table.ts";
 
-/** Every route of a PC's panels this server passes on, as machine-routing.ts MACHINE_PROXY_PATH names them too. */
-const PANEL = /^browser-panels(?:\/([A-Za-z0-9_-]{8,64})(?:\/control(?:\/(input|hand-back))?)?)?$/;
+/** Every route of a PC's panels this server passes on, with the methods its row names (route-table.ts). */
+const PANELS = Object.entries<RouteRow>(ROUTES).flatMap(([route, row]) => row.pc === "panel" ? [{ route: route.replace(":panel_id", ":id"), paths: pathsOf(route), row }] : []);
 
 export interface PcPanelRequest {
   /** the route as the request log names it: never a panel's ID */
@@ -26,14 +27,10 @@ export interface PcPanelRequest {
  * method this server does not pass on there.
  */
 export function pcPanelRequest(path: string, method: string): PcPanelRequest | "refused" | null {
-  const match = PANEL.exec(path);
-  if (match === null) return null;
-  const [, id, person] = match;
-  const control = path.endsWith("/control");
-  if (id === undefined) return method === "GET" ? { route: "browser-panels", person: false, control: false } : "refused";
-  if (person !== undefined) return method === "POST" ? { route: `browser-panels/:id/control/${person}`, person: true, control: false } : "refused";
-  if (control) return method === "GET" ? { route: "browser-panels/:id/control", person: false, control: true } : "refused";
-  return method === "GET" || method === "DELETE" ? { route: "browser-panels/:id", person: false, control: false } : "refused";
+  const panel = PANELS.find((each) => each.paths.test(path));
+  if (panel === undefined) return null;
+  const { route, row: { methods, person, control } } = panel;
+  return methods.includes(method) ? { route, person, control } : "refused";
 }
 
 /** Why this server does not pass a request on to a PC's panels; null when it does. */

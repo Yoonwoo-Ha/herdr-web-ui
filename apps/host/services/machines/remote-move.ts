@@ -4,7 +4,6 @@ import { isJsonObject } from "../../platform/http.ts";
 import type { MachineManager } from "./machines.ts";
 import { discard, parseJson, readCapped, REMOTE_LIMITS } from "../../platform/remote-json.ts";
 
-export const PC_MOVE_PATH = /^runtime\/move(?:\/(?:stop|stop-all|install|end-previous|reopen))?$/;
 export const PC_UPDATE_REQUIRED = "Update Ovis on that PC first, then move it.";
 const MOVE_UNKNOWN = "That PC did not answer in time; it may have started. Look at its move status before trying again.";
 
