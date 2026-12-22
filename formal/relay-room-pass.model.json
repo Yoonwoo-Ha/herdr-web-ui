@@ -1,0 +1,41 @@
+{
+  "target": "apps/relay/core.ts",
+  "mutants": [
+    {
+      "name": "a-pass-no-longer-taken-lets-in",
+      "before": "      const trusted = kid !== undefined && this.trusts(kid);\n",
+      "after": "      const trusted = kid !== undefined;\n",
+      "breaks": "nothingPassesWithoutAPass"
+    },
+    {
+      "name": "a-lapsed-room-goes-on-until-the-alarm",
+      "before": "    if (this.lapsed(now)) {\n",
+      "after": "    if (info.role === \"control\" && this.lapsed(now)) {\n",
+      "breaks": "nothingPassesWithoutAPass"
+    },
+    {
+      "name": "a-dropped-keys-pass-replaces-a-good-one",
+      "before": "(!this.trusts(kid) || until < current.until ||",
+      "after": "(until < current.until ||",
+      "breaks": "aPassThatHoldsKeepsTheRoom"
+    },
+    {
+      "name": "an-earlier-end-replaces-a-later-one",
+      "before": "(!this.trusts(kid) || until < current.until ||",
+      "after": "(!this.trusts(kid) ||",
+      "breaks": "thePassDecidesOnNewSessions"
+    },
+    {
+      "name": "the-alarm-leaves-a-lapsed-room",
+      "before": "    let next: number | null = this.sweepPass(now);\n",
+      "after": "    let next: number | null = null;\n",
+      "breaks": "theAlarmClosesALapsedRoom"
+    },
+    {
+      "name": "the-later-of-two-alike-counts",
+      "before": "until < current.until || (until === current.until && (!noNew || current.noNew === true)))",
+      "after": "until < current.until)",
+      "breaks": "thePassDecidesOnNewSessions"
+    }
+  ]
+}

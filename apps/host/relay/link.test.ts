@@ -3,10 +3,10 @@ import { loadRelayIdentity } from "./identity.ts";
 import { RelayLink, WAKE_PROBE_TIMEOUT_MS } from "./link.ts";
 import type { RelayLinkOptions } from "./link.ts";
 import { bounded, deferred, relayFixture, relayPhone, TestClock } from "./test-helpers.ts";
-import { serverChallenge, SERVER_PROOF_CLOSE, SERVER_PROOF_REQUIRED } from "../../../packages/crypto/relay-server-proof.ts";
+import { serverChallenge } from "../../../packages/crypto/relay-server-proof.ts";
 import { importPublicKey } from "../../../packages/mux/relay-e2ee.ts";
 import type { Transport } from "../../../packages/mux/relay-e2ee.ts";
-import { RELAY_PASS_CLOSE, signRelayPass } from "../../../packages/protocol/relay-pass.ts";
+import { RELAY_PASS_CLOSE, signRelayPass, SERVER_PROOF_CLOSE, SERVER_PROOF_REQUIRED } from "../../../packages/protocol/relay-pass.ts";
 
 const fixtures: ReturnType<typeof relayFixture>[] = [];
 const stops: (() => Promise<unknown>)[] = [];

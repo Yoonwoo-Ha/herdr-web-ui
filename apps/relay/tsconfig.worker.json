@@ -29,6 +29,7 @@
     "address.ts",
     "core.ts",
     "pass.ts",
+    "room.ts",
     "room-wire.ts"
   ]
 }

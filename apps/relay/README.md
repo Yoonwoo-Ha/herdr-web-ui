@@ -54,11 +54,13 @@ the PC with `4000` and retried. Refusing a data socket does not stop the control
   by waiting: a client with no PC connected is closed after 30 s anyway (below). The app reads it to
   stop waiting on a relay that has no PC; older relays send no `pc_online`, and older apps ignore it.
 - The control socket hears `{"type":"sync","connection_ids":[...],"warm":"<32 hex>"}` when it opens
-  (the clients still waiting for a data socket; `warm` says this relay takes a warm socket and
+  (the clients the PC has not answered yet; `warm` says this relay takes a warm socket and
   names this control socket's generation, new for each one),
   `{"type":"connected","connection_id":"..."}` when a client arrives and
   `{"type":"disconnected","connection_id":"..."}` when one leaves. The PC answers `connected` (or
-  `sync`) by opening the client's data socket. The PC may send `{"type":"relay_pass","pass":"..."}`
+  `sync`) by opening the client's data socket, and passes over a client it already serves: `sync` also
+  names one that has a data socket, since that may be a warm socket the client took after the PC's network
+  moved and the PC had given it up. The PC's new data socket then replaces it. The PC may send `{"type":"relay_pass","pass":"..."}`
   ("Relay pass" below) and `{"type":"new_session","connection_id":"..."}` ("New sessions" below);
   anything else the PC sends on the control socket is dropped.
 - Warm socket: so that a client does not wait for the PC to open and prove a socket, the PC may
@@ -164,7 +166,8 @@ Turning passes on for Ovis's relays is the maintainer's call.
   `enforce`, from which with `enforce_at` a PC knows whether passes are enforced now) and, while the room has no pass
   that holds, to a client's `assigned` (`missing`), so the app can say so; older PCs read neither.
   `enforce` closes a PC socket without a pass that holds `4402` (on Cloudflare in the Worker, before
-  any Durable Object), and a room whose pass ran out closes its PC sockets `4402` (its clients with
+  any Durable Object; and once more at its proof, against the room's own policy, since after a deploy the two can run
+  different versions for some minutes), and a room whose pass ran out closes its PC sockets `4402` (its clients with
   them), warm sockets first, so each hears why. A frame that arrives after the room's pass ran out goes
   nowhere: the room's PC sockets close first, without waiting for the sweep. `grace` turns into
   `enforce` at `RELAY_PASS_ENFORCE_AT` (`--pass-enforce-at`, an ISO 8601 UTC instant such as
@@ -204,9 +207,9 @@ and `apps/relay/worker.test.ts` exercise them. Change a table with its constant.
 | Code | Meaning |
 |---|---|
 | `1001` | to a data socket: its client left. To a warm socket: no control socket (any more), or a newer one replaced it. To any socket: idle, or a data socket for a client that is gone |
-| `1008` | to a control socket: a newer control socket for the same `server_id` replaced it. To a warm socket: a newer warm socket replaced it. Also an unknown wire version, or a second data socket for one client |
+| `1008` | to a control socket: a newer control socket for the same `server_id` replaced it. To a warm socket: a newer warm socket replaced it. To a data socket: a newer one replaced it before the PC answered its client, or its client, already answered, has one. Also an unknown wire version |
 | `1009` | a frame over 64 KiB |
-| `1012` | to a client: its data socket (the PC's side) went away, or the relay lost the frames it held (a Durable Object evicted mid-wait, noticed when the data socket attaches or the client sends again; each such close is counted in the room's `heldFramesLost`); reconnect |
+| `1012` | to a client: its data socket (the PC's side) went away or was replaced after it took the client's first frames, or the relay lost the frames it held (a Durable Object evicted mid-wait, noticed when the data socket attaches or the client sends again; each such close is counted in the room's `heldFramesLost`); reconnect |
 | `1013` | a limit above (including Bun outbound backpressure/queued byte budgets); try again later |
 | `4401` | to a PC socket: proof missing, a key that does not derive the `server_id`, or a wrong or late answer |
 | `4402` | to a PC socket: no relay pass that holds while the relay asks for one (`relay pass required`, `relay pass expired`, `relay pass invalid`) |

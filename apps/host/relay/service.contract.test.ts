@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { startBunRelay } from "../../relay/bun.ts";
-import { Room } from "../../relay/core.ts";
+import { Room } from "../../relay/room.ts";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { importPublicKey, openClientSecureChannel } from "../../../packages/mux/relay-e2ee.ts";
 import type { Transport } from "../../../packages/mux/relay-e2ee.ts";

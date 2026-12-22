@@ -26,6 +26,15 @@ export const RELAY_PASS_SKEW_S = 300;
 /** The only audience: Ovis's relays. */
 export const RELAY_PASS_AUDIENCE = "ovis-relay";
 
+// What the relay says of a PC's server proof (packages/crypto/relay-server-proof.ts): here, so that apps/relay/core.ts loads no crypto.
+export const SERVER_PROOF_CLOSE = 4401;
+export const SERVER_PROOF_MS = 10_000;
+export const SERVER_PROOF_REQUIRED = "server proof v1 required; update Ovis on the PC";
+/** The only 4401 reasons that refuse the PC's key itself; a PC stops retrying on these and on no other 4401. */
+export const SERVER_KEY_MISMATCH = "server key does not match server_id";
+export const SERVER_KEY_INVALID = "invalid server key";
+export const PERMANENT_SERVER_PROOF_REFUSALS: readonly string[] = [SERVER_KEY_MISMATCH, SERVER_KEY_INVALID];
+
 export const RELAY_PASS_CLOSE = 4402;
 export const RELAY_PASS_REQUIRED = "relay pass required";
 export const RELAY_PASS_EXPIRED = "relay pass expired";

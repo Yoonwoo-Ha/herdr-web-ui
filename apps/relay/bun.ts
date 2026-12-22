@@ -5,9 +5,10 @@
  */
 import type { ServerWebSocket } from "bun";
 import { hostMatchesPublicOrigin, resolveClientAddress, sourceTag, type PublicOrigin, type TrustedProxy } from "./address.ts";
-import { CLOSE, MAX_MESSAGE_BYTES, Room, admit, type Limiters, type RoomAuthorization, type SocketInfo, type SocketRequest } from "./core.ts";
+import { CLOSE, MAX_MESSAGE_BYTES, admit, type Limiters, type RoomAuthorization, type SocketInfo, type SocketRequest } from "./core.ts";
 import { memoryLimiters, relayFlags, relayLimits, relayLimitsFromArgs, relayPassFromArgs, relayPublicOriginFromArgs, relayTrustedProxiesFromArgs, type BunRelayLimits } from "./bun-limits.ts";
 import { passPolicy, type PassPolicy } from "./pass.ts";
+import { Room } from "./room.ts";
 
 interface SocketData { request: SocketRequest; info: SocketInfo | null; address: string }
 type Socket = ServerWebSocket<SocketData>;

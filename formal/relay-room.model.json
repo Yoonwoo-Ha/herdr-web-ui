@@ -1,0 +1,47 @@
+{
+  "target": "apps/relay/core.ts",
+  "mutants": [
+    {
+      "name": "sync-leaves-out-a-client-with-a-socket",
+      "before": "      const waiting = peers.filter((peer) => peer.info.role === \"client\" && !peer.info.answered);\n",
+      "after": "      const waiting = peers.filter((peer) => peer.info.role === \"client\" && !peers.some((other) => other.info.role === \"data\" && other.info.connection_id === peer.info.connection_id));\n",
+      "breaks": "thePcKnowsWhoWaits"
+    },
+    {
+      "name": "a-second-data-socket-is-refused",
+      "before": "    if (before && client.info.answered) return",
+      "after": "    if (before) return",
+      "breaks": "thePcKnowsWhoWaits"
+    },
+    {
+      "name": "frames-sent-to-the-old-socket-are-forgotten",
+      "before": "      if (!info.answered && !info.buffered) this.host.setInfo(socket, { ...(this.host.info(socket) ?? info), buffered: true });\n",
+      "after": "",
+      "breaks": "aDataSocketHasEveryFrame"
+    },
+    {
+      "name": "frames-lost-to-an-eviction-are-not-missed",
+      "before": "    if (info.buffered && !this.held.has(connectionId)) return this.lostHeld(socket);\n",
+      "after": "",
+      "breaks": "aDataSocketHasEveryFrame"
+    },
+    {
+      "name": "a-replaced-data-socket-takes-its-client-along",
+      "before": "    if (client && !this.find(\"data\", connectionId)) this.end(",
+      "after": "    if (client) this.end(",
+      "breaks": "aWholePairIsNotCut"
+    },
+    {
+      "name": "an-answered-client-changes-hands",
+      "before": "    if (before && client.info.answered) return this.end(socket, CLOSE.POLICY, \"this client already has a data socket\");\n",
+      "after": "",
+      "breaks": "aWholePairIsNotCut"
+    },
+    {
+      "name": "a-replaced-data-socket-stays-open",
+      "before": "    if (before) this.end(before.socket, CLOSE.POLICY, \"replaced by a newer data socket\");\n",
+      "after": "",
+      "breaks": "oneSocketOfEachKind"
+    }
+  ]
+}

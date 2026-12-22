@@ -7,7 +7,8 @@
  */
 import type { RelaySocket } from "../../packages/mux/relay-channel.ts";
 import type { Frame, RoomHost, SocketInfo, SocketRequest } from "./core.ts";
-import { Room, parseSocketRequest } from "./core.ts";
+import { parseSocketRequest } from "./core.ts";
+import { Room } from "./room.ts";
 
 export interface NetProfile {
   readonly name: string;

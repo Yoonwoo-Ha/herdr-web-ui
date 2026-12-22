@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
-import { answerServerChallenge, SERVER_PROOF_CLOSE, SERVER_PROOF_MS } from "../../packages/crypto/relay-server-proof.ts";
-import { RELAY_NEW_SESSIONS_REFUSED, RELAY_PASS_HEADER, RELAY_PASS_LIFETIME_S, RELAY_PASS_SKEW_S, signRelayPass } from "../../packages/protocol/relay-pass.ts";
+import { answerServerChallenge } from "../../packages/crypto/relay-server-proof.ts";
+import { RELAY_NEW_SESSIONS_REFUSED, RELAY_PASS_HEADER, RELAY_PASS_LIFETIME_S, RELAY_PASS_SKEW_S, signRelayPass, SERVER_PROOF_CLOSE, SERVER_PROOF_MS } from "../../packages/protocol/relay-pass.ts";
 import { IDLE_MS, KEEPALIVE_PING, KEEPALIVE_PONG } from "./room-wire.ts";
 import { CLOSE, HANDSHAKE_MS, MAX_CLIENTS, MAX_MESSAGE_BYTES, MAX_PENDING, MAX_PROVING, OFFLINE_WAIT_MS, USAGE_REPORT_MS, WARM_QUIET_MS, parseSocketRequest, type Frame } from "./core.ts";
 import { answerChallenge, newServer, type TestServer } from "./relay-test-client.ts";
@@ -210,6 +210,60 @@ describe("relay warm sockets", () => {
     expect(current.closedWith?.code).toBe(CLOSE.GOING_AWAY);
     const lonely = await connectWarm(room, fake, generationOf(replacement));
     expect(lonely.closedWith?.code).toBe(CLOSE.GOING_AWAY);
+  });
+});
+
+/**
+ * A PC whose network moved is still connected as far as the relay knows: its old sockets say nothing and never close. A
+ * client that arrives then takes the old warm socket. The PC, back on a new control socket, has to hear of it.
+ */
+describe("a client on a warm socket its PC gave up", () => {
+  async function takenOver(hello: string | null) {
+    const fake = fakeState();
+    let room = new RelayRoom(fake.state);
+    const old = await connectServer(room, fake);
+    const dead = await connectWarm(room, fake, generationOf(old));
+    const client = await connect(room, fake, "role=client");
+    const { connection_id } = client.json(0) as { connection_id: string };
+    expect(dead.json(0)).toEqual({ type: "bound", connection_id });
+    if (hello !== null) void room.webSocketMessage(client, hello);
+    room = new RelayRoom(fake.state);
+    const control = await connectServer(room, fake);
+    return { fake, room, dead, client, connection_id, control };
+  }
+
+  test("is named to the PC's next control socket, and the PC's own data socket takes its place", async () => {
+    const { fake, room, dead, client, connection_id, control } = await takenOver(null);
+    expect(control.json(0)).toMatchObject({ type: "sync", connection_ids: [connection_id] });
+    const data = await connectServer(room, fake, connection_id);
+    expect(dead.closedWith?.code).toBe(CLOSE.POLICY);
+    expect(client.closedWith).toBeNull();
+    void room.webSocketMessage(client, "hello");
+    void room.webSocketMessage(data, "answer");
+    expect(data.sent).toEqual(["hello"]);
+    expect(client.sent.slice(1)).toEqual(["answer"]);
+  });
+
+  test("starts again at once, 1012, when its first frames went to the socket the PC gave up", async () => {
+    const { fake, room, dead, client, connection_id, control } = await takenOver("hello");
+    expect(control.json(0)).toMatchObject({ type: "sync", connection_ids: [connection_id] });
+    const data = await connectServer(room, fake, connection_id);
+    expect(client.closedWith?.code).toBe(CLOSE.RESTART);
+    expect(data.closedWith?.code).toBe(CLOSE.GOING_AWAY);
+    expect(data.sent).toEqual([]);
+    expect(dead.closedWith).not.toBeNull();
+    expect(room.heldFramesLost).toBe(0);
+  });
+
+  test("stays where it is when the PC still serves it, and once answered no other data socket gets it", async () => {
+    const { fake, room, dead, client, connection_id } = await takenOver("hello");
+    void room.webSocketMessage(dead, "answer");
+    const late = await connectServer(room, fake, connection_id);
+    expect(late.closedWith).toEqual({ code: CLOSE.POLICY, reason: "this client already has a data socket" });
+    void room.webSocketMessage(client, "more");
+    expect(dead.sent.slice(1)).toEqual(["hello", "more"]);
+    expect(client.sent.slice(1)).toEqual(["answer"]);
+    expect((await connectServer(room, fake)).json(0)).toMatchObject({ type: "sync", connection_ids: [] });
   });
 });
 
@@ -1454,6 +1508,46 @@ describe("relay pass", () => {
     setSystemTime(new Date(T0 + 1500));
     w.prove(socket);
     expect(socket.closedWith).toEqual({ code: 4402, reason: "relay pass expired" });
+  });
+
+  /**
+   * On Cloudflare the Worker that checks a pass and the Durable Object that takes the proof can run different versions for
+   * minutes after a deploy, so the room may know a revocation the Worker did not.
+   */
+  test("a pass revoked, or whose key was dropped, while its socket proves opens no room", async () => {
+    for (const extra of [{ RELAY_PASS_REVOKED: SERVER }, { RELAY_PASS_KEYS: `deadbeef:${keys.split(":")[1]}` }] as Record<string, string>[]) {
+      const w = await world("enforce");
+      const pass = await passFor();
+      w.box.room = new RelayRoom(w.fake.state, { RELAY_PASS_MODE: "enforce", RELAY_PASS_KEYS: keys, ...extra });
+      await w.fake.state.ready;
+      const phone = await w.open("role=client");
+      const { connection_id } = phone.json(0) as { connection_id: string };
+      void w.box.room.webSocketMessage(phone, "for the PC alone");
+      const control = await w.control(pass);
+      const data = w.prove(await w.open(`role=server&connection_id=${connection_id}&${proof()}`, pass), connection_id);
+      expect([control.sent, data.sent]).toEqual([[], []]);
+      for (const socket of [control, data]) expect(socket.closedWith).toEqual({ code: 4402, reason: "relay pass invalid" });
+      expect(w.fake.stored.has("pass_until")).toBe(false);
+    }
+  });
+
+  test("a pass whose key was dropped takes nothing from the one that authorizes the room", async () => {
+    const w = await world("enforce");
+    const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]) as CryptoKeyPair;
+    const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+    const both = { RELAY_PASS_MODE: "enforce", RELAY_PASS_KEYS: `${keys},deadbeef:${Array.from(raw, (byte) => byte.toString(16).padStart(2, "0")).join("")}` };
+    const control = await w.control(await passFor());
+    const allow = { limit: async () => ({ success: true }) };
+    // a Worker of the version before still takes the dropped key's pass, which runs out later
+    const later = await signRelayPass(pair.privateKey, "deadbeef", SERVER, Math.floor(T0 / 1000) + 60);
+    await handle(new Request(url(`role=server&warm=${generationOf(control)}&${proof()}`), { headers: { upgrade: "websocket", [RELAY_PASS_HEADER]: later } }),
+      { ...both, RELAY: { idFromName: (name: string) => name, get: () => ({ fetch: (request: Request) => w.box.room.fetch(request) }) }, RELAY_LIMITER: allow, RELAY_GLOBAL_LIMITER: allow });
+    const warm = w.fake.sockets.at(-1)!;
+    void w.box.room.webSocketMessage(warm, answerServerChallenge(warm.sent.shift(), PC.secretKey, { server_id: SERVER, role: "warm", connection_id: generationOf(control) })!);
+    void w.box.room.webSocketMessage(control, KEEPALIVE_PING);
+    expect(control.closedWith).toBeNull();
+    expect(warm.closedWith).toBeNull();
+    expect(w.fake.stored.get("pass_until")).toMatchObject({ kid: KID });
   });
 
   test("a control socket has at most one renewal checked a minute", async () => {

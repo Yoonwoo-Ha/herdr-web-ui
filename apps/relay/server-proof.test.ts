@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { x25519 } from "@noble/curves/ed25519.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { answerServerChallenge, deriveServerId, SERVER_PROOF_CLOSE } from "../../packages/crypto/relay-server-proof.ts";
+import { answerServerChallenge, deriveServerId } from "../../packages/crypto/relay-server-proof.ts";
+import { SERVER_PROOF_CLOSE } from "../../packages/protocol/relay-pass.ts";
 import { startBunRelay } from "./bun.ts";
 import { CLOSE } from "./core.ts";
 import { KEEPALIVE_PING, KEEPALIVE_PONG } from "./room-wire.ts";

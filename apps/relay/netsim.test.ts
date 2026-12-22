@@ -9,7 +9,7 @@ import type { RelayDevice, RelayDeviceStore } from "../../packages/mux/relay-dev
 import type { RelayOffer } from "../../packages/mux/relay-offer.ts";
 import { openRelayChannel } from "../../packages/mux/relay-channel.ts";
 import { decodeFrame, FrameType } from "../../packages/mux/relay-mux.ts";
-import { DIRECT_HEAD_START_MS, openRelayTransport } from "../web/src/lib/relay/transport.ts";
+import { DIRECT_HEAD_START_MS, isFatalRelayError, openRelayTransport } from "../web/src/lib/relay/transport.ts";
 import type { RelayChannelOptions } from "../web/src/lib/relay/channel.ts";
 import { NETSIM_PROFILES, SimLink, SimRelay, type NetProfile, type SimSocket } from "./netsim.ts";
 
@@ -249,6 +249,34 @@ describe("netsim mobile and WAN transport profiles", () => {
     }));
     cleanups.push(() => ch.close());
     expect(ch.mux.active).toBe(true);
+  });
+
+  it("a phone that took the warm socket of a PC whose network just moved starts again as soon as the PC is back", async () => {
+    const clock = new TestClock();
+    let wall = 10_000_000;
+    const pc = await setupRelayPc(NETSIM_PROFILES.good5g, true, clock, () => wall);
+    for (const netLink of pc.pcLinks) netLink.setBlackhole(true);
+
+    const open = (options: Partial<RelayChannelOptions> = {}) => openRelayChannel(pc.offer, {
+      store: deviceStore(pc.offer, pc.device),
+      socket: (url) => pc.simRelay.connect(url, NETSIM_PROFILES.good5g).socket,
+      ...options,
+    });
+    const assigned = deferred<boolean | undefined>();
+    const first = open({ onAssigned: assigned.resolve }).then(() => "opened", (error: unknown) => error);
+    // the relay still counts the old control socket, and hands the phone the old warm one
+    expect(await bounded(assigned.promise)).toBe(true);
+
+    wall += 60_000;
+    clock.advance(5_000);
+    clock.advance(3_000);
+    // at once, not after the relay's 15 s for a PC that does not answer; and an error the phone tries again on
+    const lost = await bounded(first);
+    expect(lost).toMatchObject({ code: "internal_error" });
+    expect(isFatalRelayError(lost)).toBe(false);
+    const channel = await bounded(open());
+    cleanups.push(() => channel.close());
+    expect(channel.mux.active).toBe(true);
   });
 
   it("blackhole handoff without sleep: online event probes and replaces a silent half-open client carrier", async () => {
