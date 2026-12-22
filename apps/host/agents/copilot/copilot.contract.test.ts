@@ -67,7 +67,9 @@ async function recordAgentEvents(pane: string): Promise<{ events: { at: number; 
 async function startFixture(pane: string, session: string, flags = "") {
   await herdrRpc("pane.send_text", { pane_id: pane, text: `COPILOT_HOME=${home} node ${executable} ${session}${flags ? ` ${flags}` : ""}\n` });
   for (const deadline = Date.now() + 10_000;;) {
-    if ((await sessionSnapshot()).panes.find((p) => p.pane_id === pane)?.agent === "copilot" && await fixtureInFront(pane, session) !== undefined) return;
+    const pid = (await sessionSnapshot()).panes.find((p) => p.pane_id === pane)?.agent === "copilot" ? await fixtureInFront(pane, session) : undefined;
+    // herdr names the agent as soon as its process runs, which is before its API listens
+    if (pid !== undefined && (!flags.includes("--ui-server") || fs.existsSync(join(home, `api-listening-${pid}`)))) return;
     if (Date.now() > deadline) throw new Error(`isolated Copilot stand-in not detected in ${pane}`);
     await Bun.sleep(50);
   }
@@ -125,7 +127,7 @@ if (api) createServer((socket) => {
       else socket.write(reply);
     }
   });
-}).listen(0, "127.0.0.1");
+}).listen(0, "127.0.0.1", () => writeFileSync(join(home, \`api-listening-\${process.pid}\`), ""));
 mkdirSync(join(home, "logs"), { recursive: true });
 openSync(log, "w");
 if (lifecycle) {

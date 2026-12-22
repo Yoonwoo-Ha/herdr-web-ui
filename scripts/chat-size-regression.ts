@@ -764,7 +764,8 @@ export async function checkInactiveAttachLifecycle(browser: Browser, origin: str
           if (scenario === "idle") {
             assert.deepEqual(await typedOut(), [], "nothing is typed before the attach takes input");
             await readyComes();
-            await waitUntil(() => existsSync(proof), "the line typed into the idle tab ran", 10_000);
+            // the shell makes the file before echo writes it: the line has run once its newline is there
+            await waitUntil(() => existsSync(proof) && readFileSync(proof, "utf8").endsWith("\n"), "the line typed into the idle tab ran", 10_000);
             assert.equal(readFileSync(proof, "utf8"), "typed-once\n", "the line typed into the idle tab ran, its first key included");
             assert.equal((await typedOut()).join(""), `${line}\r`, "every key went to the pane once, in order");
             assert.deepEqual((await framesOf(page)).slice(start).filter((f) => f.dir === "out" && f.type === "attach").map((f) => f.keep_size ?? false), [false],

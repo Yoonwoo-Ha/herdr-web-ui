@@ -260,17 +260,27 @@ export async function checkTerminalInput(browser: Browser, origin: string, pane:
     acknowledge!();
     await until(async () => (await line.inputValue()) === "");
     acknowledge = undefined;
+    // A tapped Send waits 300 ms for the word: the page's clock stands still through these cases, so a slow machine does
+    // not use that time up between two steps here, and only a case that is about the deadline moves it.
+    await page.clock.install();
+    await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1_000);
+    /** as `until`, with the page's clock going: for the backoff of its reconnect */
+    const untilWithClock = (check: () => boolean | Promise<boolean>) => until(async () => { await page.clock.runFor(100); return await check(); });
     await line.fill("commit 한");
     await line.dispatchEvent("compositionstart", { data: "" });
     await sendButton.click();
     await until(async () => (await note.textContent()) === "Finishing the word…");
     assert.equal(sent.length, 1, "unfinished composition must not submit via button");
+    // a word may take most of the wait: a tap withdrawn before this would never send it
+    await page.clock.runFor(200);
+    assert.equal(await noteText(), "Finishing the word…", "the tap still waits for a word that takes 200 ms");
     await line.evaluate((element: HTMLTextAreaElement) => {
       const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
       element.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "글" }));
       setValue.call(element, "commit 한글");
       element.dispatchEvent(new InputEvent("input", { bubbles: true, data: "글", inputType: "insertFromComposition" }));
     });
+    await page.clock.runFor(1);
     await until(() => sent.length === 2);
     assert.equal(sent[1].text, "commit 한글", "the Send tapped during composition sends the committed line");
     acknowledge!();
@@ -288,25 +298,26 @@ export async function checkTerminalInput(browser: Browser, origin: string, pane:
       setValue.call(element, "");
       element.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteCompositionText" }));
     });
-    await page.waitForTimeout(400); // fixed wait: an empty commit may send no Enter
+    // an Enter that comes later than this look at it still fails the next case, which counts what was sent too
+    await page.clock.runFor(400);
     assert.equal(sent.length, 2, "an empty commit after a text Send sends no Enter");
     assert.equal(await line.inputValue(), "");
     await line.fill("chain 한");
     await line.dispatchEvent("compositionstart", { data: "" });
     await sendButton.click();
     await until(async () => (await noteText()) === "Finishing the word…");
-    const chainStart = Date.now();
-    while (Date.now() - chainStart < 450) {
+    for (let waited = 0; waited < 450; waited += 40) {
       await line.evaluate((element: HTMLTextAreaElement) => {
         element.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "한" }));
         element.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
       });
-      await page.waitForTimeout(40);
+      await page.clock.runFor(40);
     }
     // already withdrawn when the chain ends: a wait re-armed per composition would still be open
     assert.equal(await noteText(), "Finish the word, then send.", "the tap's deadline holds through a chain of compositions");
     await line.dispatchEvent("compositionend", { data: "한" });
-    await page.waitForTimeout(100); // fixed wait: a chain of compositions past the deadline may send nothing
+    await page.clock.runFor(100);
+    await page.waitForTimeout(50); // fixed wait: a chain of compositions past the deadline may send nothing
     assert.equal(sent.length, 2, "a chain of compositions past the deadline sends nothing");
     assert.equal(await noteText(), "Finish the word, then send.");
     await line.fill("drop 한");
@@ -318,9 +329,10 @@ export async function checkTerminalInput(browser: Browser, origin: string, pane:
     await until(() => sendButton.isDisabled());
     await until(async () => (await noteText()) === "Not sent: the terminal is disconnected.");
     refuseConnections = false;
-    await until(async () => !(await sendButton.isDisabled()));
+    await untilWithClock(async () => !(await sendButton.isDisabled()));
     await line.dispatchEvent("compositionend", { data: "한" });
-    await page.waitForTimeout(100); // fixed wait: a commit after reconnect may not send the withdrawn tap
+    await page.clock.runFor(100);
+    await page.waitForTimeout(50); // fixed wait: a commit after reconnect may not send the withdrawn tap
     assert.equal(sent.length, 2, "a commit after a drop and reconnect does not send the withdrawn tap");
     assert.equal(await noteText(), "Not sent: the terminal is disconnected.");
     await line.fill("offline 한");
@@ -335,15 +347,21 @@ export async function checkTerminalInput(browser: Browser, origin: string, pane:
     assert.equal(await note.textContent(), "Not sent: the terminal is disconnected.");
     assert.equal(sent.length, 2);
     refuseConnections = false;
-    await until(async () => !(await sendButton.isDisabled()));
+    await untilWithClock(async () => !(await sendButton.isDisabled()));
     await line.fill("draft 한글 😀");
     await line.dispatchEvent("compositionstart", { data: "" });
     await sendButton.click();
-    await until(async () => (await note.textContent()) === "Finish the word, then send.");
+    await until(async () => (await noteText()) === "Finishing the word…");
+    await page.clock.runFor(299);
+    assert.equal(await noteText(), "Finishing the word…", "the tap waits up to its deadline");
+    await page.clock.runFor(1);
+    await until(async () => (await noteText()) === "Finish the word, then send.");
     await line.dispatchEvent("compositionend", { data: "😀" });
-    await page.waitForTimeout(400);
+    await page.clock.runFor(400);
+    await page.waitForTimeout(50); // fixed wait: a commit after the withdrawn tap may not send
     assert.equal(sent.length, 2, "a commit after the withdrawn tap does not send");
     assert.equal(await note.textContent(), "Finish the word, then send.");
+    await page.clock.resume();
     await line.dispatchEvent("compositionstart", { data: "" });
     await page.locator(".view-switch").getByRole("button", { name: "Chat", exact: true }).click();
     await page.locator(".view-switch").getByRole("button", { name: "Terminal", exact: true }).click();
