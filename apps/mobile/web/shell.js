@@ -109,8 +109,8 @@ export function openFailure(url, code, message) {
   const failure = failureOf(url, code, message, PHONE_PAGE_ADDRESS_RULES);
   const said = failureWords(url, failure, message);
   if (failure.hint === "tailscale") return said + " " + t(
-    "This is a Tailscale address, and Tailscale may be off on this phone: turn it on in the Tailscale app.",
-    "Tailscale 주소예요. 이 휴대폰에서 Tailscale이 꺼져 있을 수 있으니 Tailscale 앱에서 연결을 켜세요.",
+    "If Tailscale is off on this phone, turn it on.",
+    "이 휴대폰에서 Tailscale이 꺼져 있다면 켜세요.",
   );
   if (failure.hint === "this-phone") return said + " " + t(
     "On a phone, localhost and 127.0.0.1 are the phone itself, not your PC.",

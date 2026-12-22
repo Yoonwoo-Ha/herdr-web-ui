@@ -1263,8 +1263,8 @@ class HerdrBridgeViewController: CAPBridgeViewController {
                 : "\n\nThe server may be down, or this phone's connection (or a VPN on it) may not reach it."
         } else if Self.tailnet(host) {
             text += Self.korean
-                ? "\n\nTailscale 주소입니다. 이 휴대폰에서 Tailscale이 꺼져 있을 수 있습니다. Tailscale 앱에서 연결을 켠 뒤 다시 시도를 누르세요."
-                : "\n\nThis is a Tailscale address, and Tailscale may be off on this phone. Turn it on in the Tailscale app, then tap Try again."
+                ? "\n\n이 휴대폰에서 Tailscale이 꺼져 있다면 켠 뒤 다시 시도를 누르세요."
+                : "\n\nIf Tailscale is off on this phone, turn it on, then tap Try again."
         } else {
             text += Self.korean
                 ? "\n\nPC가 켜져 있는지, 거기서 Ovis가 실행 중인지, 이 휴대폰이 PC에 닿을 수 있는지 확인하세요."

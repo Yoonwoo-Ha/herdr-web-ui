@@ -41,8 +41,8 @@ export function addressOf(text: string): URL | null {
 
 /**
  * Why the phone app could not open `url`, from the reason its check gave (`code`, openFailure; apps/mobile/web/shell.js says
- * the same): nothing for a Cancel, otherwise what went wrong and what to do, with Tailscale's own hint for an address that
- * opens only while Tailscale is on. `message`: the app's own words, read only for a not-Ovis answer's HTTP status, never shown.
+ * the same): nothing for a Cancel, otherwise what went wrong and what to do, with a hint for a tailnet
+ * address. `message`: the app's own words, read only for a not-Ovis answer's HTTP status, never shown.
  */
 export function openFailureText(t: Translate, url: URL, code: string | undefined, message: string): string {
   const host = url.host;
@@ -62,7 +62,7 @@ export function openFailureText(t: Translate, url: URL, code: string | undefined
     }
   })();
   switch (failure.hint) {
-    case "tailscale": return `${said} ${t("This is a Tailscale address, and Tailscale may be off on this phone: turn it on in the Tailscale app.")}`;
+    case "tailscale": return `${said} ${t("If Tailscale is off on this phone, turn it on.")}`;
     case "this-phone": return `${said} ${t("On a phone, localhost and 127.0.0.1 are the phone itself, not your PC.")}`;
     case null: return said;
   }
@@ -134,10 +134,15 @@ export type AddressOpen = ReturnType<typeof useAddressOpen>;
  */
 interface Attempt { readonly id: number; readonly host: string; readonly phase: "asking" | "opening"; readonly view: string }
 /**
- * What the last attempt ended on, shown where the attempt was: why it did not open, or Tailscale off on the phone; `other`,
+ * Why the last attempt failed and whether to offer Open Tailscale alongside that reason. `other` is
  * the same PC by another way it is saved by, offered by its host (OtherWayButton).
  */
-export type OpenOutcome = ({ readonly view: string; readonly kind: "error"; readonly text: string } | { readonly view: string; readonly kind: "tailscale-off" }) & { readonly other?: OtherWay };
+export interface OpenOutcome {
+  readonly view: string;
+  readonly kind: "error" | "tailscale-hint";
+  readonly text: string;
+  readonly other?: OtherWay;
+}
 /** Another way the same PC is saved by, which a failed or refused open offers: its way's tag, the host it opens, and what it does. */
 export interface OtherWay { readonly way: string; readonly host: string; readonly run: () => void }
 
@@ -230,14 +235,24 @@ export function useAddressOpen(view = "page") {
   useEffect(() => () => { choiceGeneration.current++; }, []);
   const failed = (cause: unknown): void => { setError(cause instanceof Error ? cause.message : String(cause)); };
   /** The app's open of `url`, as attempt `id`, where the app has it, until its deadline; what it ends on is said only while `id` is still the screen's. */
-  const openNow = (url: URL, id: number, other: OtherWay | undefined): void => {
+  const openNow = (url: URL, id: number, other: OtherWay | undefined, missingInterface = false): void => {
     const more = other === undefined ? {} : { other };
     if (!hasNativeMethod(SHELL, "open")) { setAttempt(null); setOutcome({ view, kind: "error", text: t("This app cannot open a PC by its address. Update the Ovis app.") }); return; }
+    const failure = (offline: boolean, code: string | undefined, message: string): OpenOutcome => {
+      if (offline) return { view, kind: "error", text: offlineOpenText(t) };
+      const text = openFailureText(t, url, code, message);
+      // with no Tailscale interface a refusal may be another machine's (a carrier uses 100.64/10 too), so it offers Tailscale as well
+      if (missingInterface && code === "refused") return { view, kind: "tailscale-hint", text: `${text} ${t("If this phone can't reach the PC, try turning on Tailscale.")}`, ...more };
+      const unreachable = code === "unknown-host" || code === "no-answer" || code === "timeout";
+      return { view, kind: missingInterface && unreachable ? "tailscale-hint" : "error", text, ...more };
+    };
     // fixed wait: an open the app never answers (no cancelOpen to stop it) holds the screen no longer than the app's own check would
     const deadline = setTimeout(() => {
       if (attempt?.id !== id) return;
       stopAttempt();
-      void confirmOffline().then((offline) => setOutcome(offline ? { view, kind: "error", text: offlineOpenText(t) } : { view, kind: "error", text: openFailureText(t, url, "timeout", ""), ...more }));
+      void confirmOffline().then((offline) => {
+        if (attempts === id) setOutcome(failure(offline, "timeout", ""));
+      });
     }, OPEN_WAIT_MS);
     void callNative(SHELL, "open", { url: url.href, check: true }).then(() => undefined, async (cause: unknown) => {
       if (attempt?.id !== id) return;
@@ -245,7 +260,7 @@ export function useAddressOpen(view = "page") {
       if (code === "cancelled") return;
       // the network went away under the open: that is why, whatever the address answered
       const offline = await confirmOffline();
-      setOutcome(offline ? { view, kind: "error", text: offlineOpenText(t) } : { view, kind: "error", text: openFailureText(t, url, code, cause instanceof Error ? cause.message : String(cause)), ...more });
+      if (attempt?.id === id) setOutcome(failure(offline, code, cause instanceof Error ? cause.message : String(cause)));
     }).finally(() => {
       clearTimeout(deadline);
       if (attempt?.id === id) setAttempt(null);
@@ -257,10 +272,11 @@ export function useAddressOpen(view = "page") {
    * link of another origin is refused; a PC's own address opens (a public http one only after a warning): the phone app
    * checks it is Ovis first (HerdrShell.open, apps/mobile/web/connect.js), a browser goes there; anything else says so. In the app
    * one opens at a time: while one opens, another tap waits; one still asking about Tailscale gives way to the new one.
-   * `askTailscale`: a saved Tailscale PC, which asks the app first whether Tailscale is on. With no network on this
+   * `askTailscale`: ask about the interface to guide a failed open. Another VPN can route a saved Tailscale address
+   * without exposing a Tailscale interface, so always try the address. With no network on this
    * device nothing opens, and it says so (offlineOpenText), never why the address did not answer: while the device says
    * so, the account service is asked first (confirmOffline), and an answer goes on with this same open. `other`: the
-   * same PC by another way it is saved by, which an open that fails or is refused (Tailscale off) offers by name.
+   * same PC by another way it is saved by, which a failed open offers by name.
    */
   const take = (url: URL | null, options: { readonly askTailscale?: boolean; readonly other?: OtherWay; readonly pairingLink?: boolean } = {}): void => {
     const current = ++choiceGeneration.current;
@@ -301,13 +317,12 @@ export function useAddressOpen(view = "page") {
     if (!ask) { openNow(url, id, options.other); return; }
     void tailscaleOn().then((on) => {
       if (attempt?.id !== id) return;
-      if (!on) { setAttempt(null); setOutcome({ view, kind: "tailscale-off", ...(options.other ? { other: options.other } : {}) }); return; }
       // the network went away while the app was asked: this attempt ends there, opening nothing
       void confirmOffline().then((offline) => {
         if (attempt?.id !== id) return;
         if (offline) { setAttempt(null); setOutcome({ view, kind: "error", text: offlineOpenText(t) }); return; }
         setAttempt({ id, host: url.host, phase: "opening", view });
-        openNow(url, id, options.other);
+        openNow(url, id, options.other, !on);
       });
     });
   };
@@ -328,8 +343,7 @@ export function OpenError({ open }: { readonly open: AddressOpen }) {
  * The connect screen's attempt, in a pane (`view`): the host being opened, in every pane on screen, with Cancel where it
  * can be stopped (one still asking about Tailscale always; one opening only where the app has cancelOpen); or why the
  * last one did not open, in the pane it was started from (`anyView`: a phone, one pane on screen at a time, says it in
- * whichever that is), a Tailscale-off outcome as the Tailscale-off card. Every place that starts an open draws its end
- * here, so none ends in nothing: an open, the card, or a line.
+ * whichever that is). A Tailscale hint offers Open Tailscale alongside the reason.
  */
 export function OpenStatus({ view, anyView = false }: { readonly view: string; readonly anyView?: boolean }) {
   const t = useT();
@@ -349,16 +363,16 @@ export function OpenStatus({ view, anyView = false }: { readonly view: string; r
       <OtherWayButton way={ended.other.way} host={ended.other.host} onClick={() => { const run = ended.other?.run; clearOutcome(); run?.(); }} />
     </div>
   );
-  return <>{ended.kind === "error" ? <p className="account-error" role="alert">{ended.text}</p> : <TailscaleOff />}{other}</>;
+  return <>{ended.kind === "error" ? <p className="account-error" role="alert">{ended.text}</p> : <TailscaleOff text={ended.text} />}{other}</>;
 }
 
-/** With Tailscale off on the phone a Tailscale address opens nothing: one line and Open Tailscale, where the app has it. */
-export function TailscaleOff() {
+/** Open Tailscale, where the app has it, alongside the address check's failure or a hint on the Tailscale tab. */
+export function TailscaleOff({ text }: { readonly text: string }) {
   const t = useT();
   const [error, setError] = useState<string | null>(null);
   return (
     <div className="connect-tailscale-off flex flex-col gap-3 [&>.relay-shell-copy]:m-0" role="alert" data-tailscale-off="">
-      <p className="relay-shell-copy m-0 text-md leading-[var(--lh-base)] text-text-dim text-pretty">{t("Turn on Tailscale to connect")}</p>
+      <p className="relay-shell-copy m-0 text-md leading-[var(--lh-base)] text-text-dim text-pretty">{text}</p>
       {hasNativeMethod(SHELL, "openTailscale") && <button type="button" className="btn btn-primary" onClick={() => { setError(null); callNative(SHELL, "openTailscale").catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause))); }}>{t("Open Tailscale")}</button>}
       {error !== null && <p className="account-error">{error}</p>}
     </div>

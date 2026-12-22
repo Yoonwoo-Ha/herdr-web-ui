@@ -455,7 +455,7 @@ export function MyPcs({ devices, accountPcs = null, knownPcs, accountUnread = fa
   // a relay PC's row says so when the device has no network (followUnlessOffline), instead of going there
   const offlineLink = (href: string) => followUnlessOffline(href, () => open.setError(offlineOpenText(t)));
   const forgetSaved = (pc: PhoneSavedPc) => () => { open.setError(null); callNative(SHELL, "forget", { url: pc.origin }).then(phone.reread, open.failed); };
-  // a saved Tailscale PC asks the app first whether Tailscale is on: off, Open Tailscale takes over (TailscaleOff)
+  // A missing Tailscale interface is a hint to offer Open Tailscale if this address cannot be reached.
   // `other`: a saved way the open offers by name when this one fails or is refused (a row of several)
   const openSaved = (pc: PhoneSavedPc, other: PhoneSavedPc | null = null): void => open.take(new URL(pc.origin), {
     askTailscale: pc.way === "tailscale",
@@ -637,11 +637,9 @@ export function OfflineLine({ onRetry }: { readonly onRetry: () => void }) {
 }
 
 /**
- * The Tailscale tab: a PC's Tailscale address in one field, and in the phone app its QR scan; with Tailscale off on the
- * phone a tailnet address opens nothing, so one line and Open Tailscale come first (TailscaleOff), the field still under
- * it for an address on the home network. It asks the app while it is on screen (`shown`): as it comes into view and when
- * the app comes back (from Tailscale). An app that cannot tell draws it as on. `status`: the connect screen's open, at
- * the panel's end.
+ * The Tailscale tab: a PC's Tailscale address in one field, and in the phone app its QR scan. When the phone sees no
+ * Tailscale interface, offer Open Tailscale above the field. Check as the tab comes into view and when the app
+ * comes back. An app that cannot tell draws it as on. `status`: the connect screen's open, at the panel's end.
  */
 function TailscalePanel({ shown, status }: { readonly shown: boolean; readonly status: ReactNode }) {
   const t = useT();
@@ -659,9 +657,9 @@ function TailscalePanel({ shown, status }: { readonly shown: boolean; readonly s
   }, [native, shown]);
   return (
     <div className="connect-start-panel flex flex-col gap-3 text-start [&>p]:m-0" data-tab-panel="tailscale">
-      {!on && <TailscaleOff />}
+      {!on && <TailscaleOff text={t("If this phone can't reach the PC, try turning on Tailscale.")} />}
       <AddressForm open={open} labelShown label={t("Tailscale address")} placeholder="my-pc.tailnet.ts.net" submit={t("Connect")} />
-      {on && <p className="relay-shell-detail mt-3 mb-0 text-xs wrap-anywhere text-text-dim">{t("The phone needs the Tailscale app turned on too.")}</p>}
+      {on && <p className="relay-shell-detail mt-3 mb-0 text-xs wrap-anywhere text-text-dim">{t("The phone needs Tailscale, or another VPN that reaches the PC, turned on too.")}</p>}
       {canScanQr() && <ScanWay open={open} failed={open.failed} />}
       {status}
       <OpenError open={open} />

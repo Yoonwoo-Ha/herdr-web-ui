@@ -725,7 +725,7 @@ describe("the hosted front page", () => {
       const alerts = () => all('[role="alert"]').map(textOf);
       expect(alerts().join(" ")).toContain("Another app on this phone took the address the SSH PC opens on (127.0.0.1:41234)");
       await act(async () => { element<HTMLButtonElement>('button.relay-add-saved-pc').click(); });
-      expect(alerts()).toContain("desk.tail1e211e.ts.net was not found. Check the name, or open the address Ovis shows under Settings → PCs & devices on the PC. This is a Tailscale address, and Tailscale may be off on this phone: turn it on in the Tailscale app.");
+      expect(alerts()).toContain("desk.tail1e211e.ts.net was not found. Check the name, or open the address Ovis shows under Settings → PCs & devices on the PC. If Tailscale is off on this phone, turn it on.");
       expect(alerts()).not.toContain("unknown-host");
     });
 
@@ -758,7 +758,7 @@ describe("the hosted front page", () => {
           const relay = element<HTMLAnchorElement>("a", element('li[data-pc-way="relay"]'));
           expect(relay.getAttribute("href")).toBe(`/s/${ids.mac}/`);
           expect(textOf(relay)).toBe("hasang-uui-MacBookPro" + "Relay");
-          // a tap says the phone is offline: no name that was not found, no Tailscale that may be off
+          // An offline phone gets the offline message without an address error or Tailscale hint.
           let held = 0;
           await act(async () => { if (clickLink(relay)) held++; });
           expect(held).toBe(1);
@@ -766,7 +766,7 @@ describe("the hosted front page", () => {
           const tailscale = () => element<HTMLButtonElement>('button.relay-add-saved-pc', element('li[data-pc-way="tailscale"]'));
           await act(async () => { tailscale().click(); });
           expect(called.filter((call) => call.startsWith("HerdrShell.open ") || call === "HerdrShell.tailscale")).toEqual([]);
-          expect(alerts().filter((text) => text.includes("not found") || text.includes("Tailscale may be off"))).toEqual([]);
+          expect(alerts().filter((text) => text.includes("not found") || text.includes("Tailscale is off"))).toEqual([]);
           // Try again reads it all again
           await act(async () => { one("button", all<HTMLButtonElement>("button").filter((node) => textOf(node) === "Try again" && shown(node))).click(); });
           expect([refreshed, checked, called.filter((call) => call === "HerdrShell.getState").length]).toEqual([1, 1, 2]);
@@ -1108,7 +1108,7 @@ describe("the hosted front page", () => {
       expect(ways()).toEqual([["scan-qr", false], ["add-link", false]]);
     });
 
-    it("offers Open Tailscale for a saved Tailscale PC while the phone app says Tailscale is off, instead of waiting for its open to fail", async () => {
+    it("opens a saved Tailscale PC even when the phone app sees no Tailscale interface", async () => {
       for (const on of [false, true]) {
         const called = app([{ name: "HerdrShell", methods: ["getState", "open", "tailscale", "openTailscale"] }], method => {
           if (method === "getState") return { saved: ["https://desk.tail1e211e.ts.net"], names: { "https://desk.tail1e211e.ts.net": "Desk" } };
@@ -1117,16 +1117,8 @@ describe("the hosted front page", () => {
         });
         await mount(signedOutPage());
         await act(async () => { element<HTMLButtonElement>('button.relay-add-saved-pc').click(); });
-        const card = () => all("[data-tailscale-off]");
-        if (on) {
-          expect(card()).toHaveLength(0);
-          expect(called).toContain("HerdrShell.open https://desk.tail1e211e.ts.net/");
-        } else {
-          expect(card().map(textOf)).toEqual(["Turn on Tailscale to connectOpen Tailscale"]);
-          expect(called.some((call) => call.startsWith("HerdrShell.open "))).toBe(false);
-          await act(async () => { element("button", card()[0]!).click(); });
-          expect(called).toContain("HerdrShell.openTailscale");
-        }
+        expect(called).toContain("HerdrShell.open https://desk.tail1e211e.ts.net/");
+        expect(all("[data-tailscale-off]")).toHaveLength(0);
         await browser.render(null);
       }
     });
@@ -1690,28 +1682,30 @@ describe("the hosted front page", () => {
       expect(offer()).toHaveLength(0);
     });
 
-    // device pass r14 (b): on Android with Tailscale off, the relay failure card's other-way button did nothing at all
-    it("ends the other way's open of a Tailscale address in the Tailscale-off card while the phone's Tailscale is off: a relay PC's own page, and My PCs", async () => {
+    it("tries the saved Tailscale address after a relay or address failure even when Android sees no Tailscale interface", async () => {
       const lan = "http://192.168.0.5:7317";
       const offer = () => all<HTMLButtonElement>('button[data-action="open-other-way"]').filter(shown);
       const card = () => all("[data-tailscale-off]").filter(shown);
       const settle = async () => { for (let turn = 0; turn < 4; turn += 1) await act(async () => { await Promise.resolve(); }); };
       // the relay PC's own page, whose open over the relay failed, offers the Tailscale address the app saved it by
-      const called = app([{ name: "HerdrShell", methods: ["getState", "open", "tailscale", "openTailscale"] }], (method) =>
-        method === "getState" ? { saved: [tail], names: {}, ids: { [tail]: ids.mac } } : method === "tailscale" ? { on: false } : method === "open" ? new Promise(() => {}) : {});
-      await mount({ ...props({ kind: "failed", failure: "pc-offline", name: "hasang-uui-MacBookPro", detail: null, server_id: ids.mac }) });
+      const opens: Record<string, unknown>[] = [];
+      const called = app([{ name: "HerdrShell", methods: ["getState", "open", "tailscale", "openTailscale"] }], (method, options) => {
+        if (method === "getState") return { saved: [tail], names: {}, ids: { [tail]: ids.mac } };
+        if (method === "tailscale") return { on: false };
+        if (method === "open") opens.push(options);
+        return {};
+      });
+      await mount({ ...props({ kind: "failed", failure: "relay-unreachable", name: "hasang-uui-MacBookPro", detail: null, server_id: ids.mac }) });
       await settle();
       expect(card()).toHaveLength(0);
       await act(async () => { offer()[0]!.click(); });
       await settle();
-      // as a Tailscale row of My PCs does with Tailscale off: the line and Open Tailscale, nothing opened
-      expect(card().map(textOf)).toEqual(["Turn on Tailscale to connectOpen Tailscale"]);
-      expect(called.filter((call) => call.startsWith("HerdrShell.open "))).toEqual([]);
-      await act(async () => { element("button", card()[0]!).click(); });
-      expect(called).toContain("HerdrShell.openTailscale");
+      expect(opens).toEqual([{ url: `${tail}/`, check: true }]);
+      expect(card()).toHaveLength(0);
+      expect(called).not.toContain("HerdrShell.openTailscale");
       await browser.render(null);
 
-      // My PCs: a row of two saved ways opens by the one that loaded last; that open fails, and the Tailscale way it offers meets Tailscale off
+      // My PCs: a row of two saved ways opens by the one that loaded last, then offers the Tailscale way
       const again = app([{ name: "HerdrShell", methods: ["getState", "open", "tailscale", "openTailscale"] }], (method, options) =>
         method === "getState" ? { saved: [lan, tail], names: {}, ids: { [tail]: ids.mac, [lan]: ids.mac } } : method === "tailscale" ? { on: false }
           : method === "open" && options.url === `${lan}/` ? Promise.reject(Object.assign(new Error("unknown-host"), { code: "unknown-host" })) : method === "open" ? new Promise(() => {}) : {});
@@ -1721,8 +1715,8 @@ describe("the hosted front page", () => {
       expect(offer().map((node) => node.getAttribute("aria-label"))).toEqual(["Open macbookpro.tail1e211e.ts.net:17317 (Tailscale)"]);
       await act(async () => { offer()[0]!.click(); });
       await settle();
-      expect(card().map(textOf)).toEqual(["Turn on Tailscale to connectOpen Tailscale"]);
-      expect(again.filter((call) => call.startsWith("HerdrShell.open "))).toEqual([`HerdrShell.open ${lan}/`]);
+      expect(again.filter((call) => call.startsWith("HerdrShell.open "))).toEqual([`HerdrShell.open ${lan}/`, `HerdrShell.open ${tail}/`]);
+      expect(card()).toHaveLength(0);
     });
 
     const moreWays = () => all<HTMLButtonElement>('button[data-action="more-ways"]').filter(shown);
@@ -1794,16 +1788,66 @@ describe("the hosted front page", () => {
       expect(called.filter((call) => call.startsWith("HerdrShell.open "))).toEqual([]);
     });
 
-    it("ends a More ways line's open of a Tailscale address in the Tailscale-off card while the phone's Tailscale is off, as a Tailscale row does", async () => {
+    it("offers Open Tailscale only after the saved address in More ways fails to answer", async () => {
+      const opening = Promise.withResolvers<void>();
       const called = app([{ name: "HerdrShell", methods: ["getState", "open", "forget", "tailscale", "openTailscale"] }], (method) =>
-        method === "getState" ? { saved: [tail], names: {}, ids: { [tail]: ids.mac } } : method === "tailscale" ? { on: false } : method === "open" ? new Promise(() => {}) : {});
+        method === "getState" ? { saved: [tail], names: {}, ids: { [tail]: ids.mac } } : method === "tailscale" ? { on: false } : method === "open" ? opening.promise : {});
       await mount({ ...props({ kind: "list", devices: [device(ids.mac, "hasang-uui-MacBookPro", AP)], account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none, onForgetSaved: none });
       const card = () => all("[data-tailscale-off]").filter(shown);
       await act(async () => { moreWays()[0]!.click(); });
       await act(async () => { wayButtons()[0]!.click(); });
       for (let turn = 0; turn < 4; turn += 1) await act(async () => { await Promise.resolve(); });
-      expect(card().map(textOf)).toEqual(["Turn on Tailscale to connectOpen Tailscale"]);
-      expect(called.filter((call) => call.startsWith("HerdrShell.open "))).toEqual([]);
+      expect(called.filter((call) => call.startsWith("HerdrShell.open "))).toEqual([`HerdrShell.open ${tail}/`]);
+      expect(card()).toHaveLength(0);
+      await act(async () => { opening.reject(Object.assign(new Error("unknown-host"), { code: "unknown-host" })); });
+      expect(textOf(one("Tailscale hint", card()))).toContain("macbookpro.tail1e211e.ts.net was not found");
+      await act(async () => { button("Open Tailscale").click(); });
+      expect(called).toContain("HerdrShell.openTailscale");
+    });
+
+    it("ends every open with Tailscale off in a reason and Open Tailscale: a refusal, no way there, and no answer at all", async () => {
+      jest.useFakeTimers();
+      try {
+        const saved = "http://100.101.1.2:7317";
+        for (const [code, reason] of [["refused", "100.101.1.2:7317 refused the connection"], ["no-answer", "This phone has no way to 100.101.1.2:7317 right now"], ["timeout", "100.101.1.2:7317 did not answer within 20 seconds."], [null, "100.101.1.2:7317 did not answer within 20 seconds."]] as const) {
+          const called = app([{ name: "HerdrShell", methods: ["getState", "open", "cancelOpen", "tailscale", "openTailscale"] }], (method) => {
+            if (method === "getState") return { saved: [saved], names: {} };
+            if (method === "tailscale") return { on: false };
+            if (method === "open") return code === null ? new Promise(() => {}) : Promise.reject(Object.assign(new Error(code), { code }));
+            return {};
+          });
+          await mount(signedOutPage());
+          await act(async () => { openers()[0]!.click(); });
+          for (let turn = 0; turn < 4; turn += 1) await act(async () => { await Promise.resolve(); });
+          if (code === null) {
+            expect(statusShown()).toEqual(["Opening 100.101.1.2:7317…Cancel"]);
+            await act(async () => { jest.advanceTimersByTime(30_000); });
+            expect(called).toContain("HerdrShell.cancelOpen");
+          }
+          expect(statusShown()).toEqual([]);
+          const card = textOf(one(`${code} card`, all("[data-tailscale-off]").filter(shown)));
+          expect(card).toContain(reason);
+          expect(card).toContain("Tailscale");
+          await act(async () => { button("Open Tailscale").click(); });
+          expect(called).toContain("HerdrShell.openTailscale");
+          await browser.render(null);
+        }
+      } finally { jest.useRealTimers(); }
+    });
+
+    it("keeps the PC's answer and the other saved way when Android sees no Tailscale interface", async () => {
+      const lan = "http://192.168.0.5:7317";
+      app([{ name: "HerdrShell", methods: ["getState", "open", "tailscale", "openTailscale"] }], (method) => {
+        if (method === "getState") return { saved: [tail, lan], names: {}, ids: { [tail]: ids.mac, [lan]: ids.mac } };
+        if (method === "tailscale") return { on: false };
+        if (method === "open") throw Object.assign(new Error("HTTP 404"), { code: "not-ovis" });
+        return {};
+      });
+      await mount(signedOutPage());
+      await act(async () => { openers()[0]!.click(); });
+      expect(all("[data-tailscale-off]")).toHaveLength(0);
+      expect(textOf(element('[role="alert"]'))).toContain("HTTP 404");
+      expect(wayLines()).toEqual([["Open 192.168.0.5:7317 (Address)", "AddressOpen 192.168.0.5:7317"]]);
     });
 
     it("offers Forget PCs in the signed-in menu too", async () => {

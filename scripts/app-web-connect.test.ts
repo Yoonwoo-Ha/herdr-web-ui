@@ -255,9 +255,12 @@ describe("standing in for the hosted screen (a hosted-home build)", () => {
     expect(await asked(() => off.getByRole("button", { name: "Open Tailscale", exact: true }).click())).toBe("asked:openTailscale");
   });
 
-  test.skipIf(noBrowser)("says Tailscale is off at once where a PC on Tailscale is listed", async () => {
-    await chooser(["https://desk.tail1234.ts.net"], { state: { fallback: true }, platform: "android", answers: { tailscale: { on: false } } });
+  test.skipIf(noBrowser)("keeps a saved Tailscale PC accessible alongside the hint in the column", async () => {
+    const pc = "https://desk.tail1234.ts.net";
+    await chooser([pc], { state: { fallback: true }, platform: "android", answers: { tailscale: { on: false } } });
     await page.locator("#tailscale-off").waitFor({ state: "visible", timeout: 5_000 });
+    const row = page.getByRole("button", { name: "Open desk", exact: true });
+    expect(await called("HerdrShell.open ", () => row.click())).toContain(JSON.stringify({ url: `${pc}/`, check: true }));
   });
 
   test.skipIf(noBrowser)("a broken saved address does not prevent opening a later saved public HTTP PC", async () => {
@@ -282,6 +285,17 @@ describe("a build without the account that still opens the hosted screen first",
 });
 
 describe("a bundled-home build's first screen", () => {
+  test.skipIf(noBrowser)("keeps saved PCs, address entry and QR usable when Android sees no Tailscale interface", async () => {
+    const pc = "https://desk.tail1234.ts.net";
+    await chooser([pc], { home: "bundled", platform: "android", answers: { tailscale: { on: false } } });
+    await page.locator("#tab-tailscale").click();
+    await page.locator("#tailscale-off").waitFor({ state: "visible", timeout: 5_000 });
+    expect(await page.locator("#tailnet-address").isVisible()).toBe(true);
+    expect(await page.locator("#panel-tailscale [data-scan]").isVisible()).toBe(true);
+    const row = page.getByRole("button", { name: "Open desk", exact: true });
+    expect(await called("HerdrShell.open ", () => row.click())).toContain(JSON.stringify({ url: `${pc}/`, check: true }));
+  });
+
   test.skipIf(noBrowser)("names its sign-ins in the hosted screen's Korean", async () => {
     await chooser([], { home: "bundled", locale: "ko-KR" });
     await page.getByRole("button", { name: "Apple로 계속하기", exact: true }).waitFor({ state: "visible", timeout: 5_000 });

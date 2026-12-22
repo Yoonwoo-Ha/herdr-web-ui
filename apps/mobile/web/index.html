@@ -37,9 +37,9 @@
       <input id="web-address" name="address" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="my-pc.tailnet.ts.net" autocomplete="url" aria-labelledby="direct-label">
       <button type="submit" class="primary" data-ko="연결">Connect</button>
     </form>
-    <!-- Tailscale off on this phone (Android's HerdrShell tailscale) while a Tailscale address is in play (connect.js showTailscaleOff) -->
+    <!-- Offer Open Tailscale when Android sees no interface and a Tailscale address is in play. -->
     <div id="tailscale-off" class="off" hidden>
-      <p class="detail" data-ko="이 폰에서 Tailscale이 꺼져 있어요. Tailscale 주소는 Tailscale을 켜야 열려요.">Tailscale is off on this phone. A Tailscale address opens only once it is on.</p>
+      <p class="detail" data-ko="이 폰에서 PC에 연결할 수 없다면 Tailscale을 켜 보세요.">If this phone can't reach the PC, try turning on Tailscale.</p>
       <button type="button" id="open-tailscale" data-ko="Tailscale 열기">Open Tailscale</button>
     </div>
     <!-- what an open does, under the control that started it (connect.js showStatus, feedbackAt) -->
@@ -106,7 +106,7 @@
         <button type="button" class="provider" data-provider="apple" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg><span data-ko="Apple로 계속하기">Continue with Apple</span></button>
       </div>
       <p class="note" data-ko="처음이면 계정이 바로 만들어져요">First time? Your account is made right away.</p>
-      <!-- the QR code a PC shows (its relay pairing, or its address): here, not under Tailscale, which hides its part while Tailscale is off -->
+      <!-- The QR code a PC shows can be its relay pairing or its address. -->
       <button type="button" class="way" data-scan><span class="way-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3M21 21v.01M12 7v3a2 2 0 0 1-2 2H7M3 12h.01M12 3h.01M12 16v.01M16 12h1M21 12v.01M12 21v-1"/></g></svg></span><span class="way-text"><span class="way-title" data-ko="PC 화면의 QR 찍기">Scan the QR on the PC's screen</span></span><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <p class="note" data-ko="Tailscale · SSH는 로그인 없이 돼요">Tailscale and SSH need no sign-in.</p>
       <!-- the PCs this phone paired over the relay (a pairing link, ovis pair --relay), under the sign-in; never the account's
@@ -117,12 +117,12 @@
       </section>
     </section>
     <section id="panel-tailscale" class="panel" role="tabpanel" aria-labelledby="tab-tailscale" hidden>
-      <!-- Tailscale off on this phone (Android's HerdrShell tailscale): nothing else here would open, so one line and its app -->
+      <!-- Android's interface check controls just this hint. -->
       <div class="off" id="tailscale-off" hidden>
-        <p class="note" data-ko="Tailscale을 켜야 연결할 수 있어요">Turn on Tailscale to connect</p>
+        <p class="note" data-ko="이 폰에서 PC에 연결할 수 없다면 Tailscale을 켜 보세요.">If this phone can't reach the PC, try turning on Tailscale.</p>
         <button type="button" class="primary wide" id="open-tailscale" data-ko="Tailscale 열기">Open Tailscale</button>
       </div>
-      <div id="tailscale-on" class="panel">
+      <div class="panel">
         <p class="note" id="tailnet-none" data-ko="이 폰이 연 Tailscale PC가 아직 없어요. PC의 Tailscale 주소를 넣거나 QR을 찍으세요.">No PC on Tailscale was opened on this phone yet. Type the PC's Tailscale address or scan its QR code.</p>
         <form id="tailnet-connect" class="field" novalidate>
           <input id="tailnet-address" name="address" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="my-pc.tailnet.ts.net" autocomplete="url" aria-label="Tailscale address" data-ko-label="Tailscale 주소">

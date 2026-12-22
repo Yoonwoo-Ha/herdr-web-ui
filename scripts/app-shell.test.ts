@@ -57,13 +57,10 @@ describe("the connect tabs (a bundled-home build)", () => {
     expect(page).not.toContain("panel-direct");
   });
 
-  it("keep a scan of the PC's QR on the relay tab, outside what Tailscale turned off hides", () => {
+  it("offer QR scanning on both the relay and Tailscale tabs", () => {
     const relay = panel("relay");
     expect(relay).toMatch(/<button type="button" class="way" data-scan>[\s\S]*?data-ko="PC 화면의 QR 찍기">Scan the QR on the PC's screen</);
-    // only #tailscale-on goes hidden with Tailscale off (connect.js checkTailscale): a scan stays outside it
-    const tailscaleOn = page.slice(page.indexOf('<div id="tailscale-on">'), page.indexOf('id="panel-ssh"'));
-    const scans = [...page.matchAll(/data-scan>/g)].map((match) => match.index!);
-    expect(scans.some((at) => at < page.indexOf('<div id="tailscale-on">') || at > page.indexOf('<div id="tailscale-on">') + tailscaleOn.length)).toBe(true);
+    expect(panel("tailscale")).toContain("data-scan>");
   });
 
   it("put on SSH user@host first, Add by address as a text link to an https address's field, then the PCs this phone is on", () => {
@@ -535,7 +532,7 @@ describe("a saved PC, to both", () => {
 });
 
 describe("why an address did not open, to both", () => {
-  const TAILSCALE = " This is a Tailscale address, and Tailscale may be off on this phone: turn it on in the Tailscale app.";
+  const TAILSCALE = " If Tailscale is off on this phone, turn it on.";
   const PHONE_ITSELF = " On a phone, localhost and 127.0.0.1 are the phone itself, not your PC.";
   /** where each says the PC shows its address */
   const PHONE_PLACE = "Settings → Devices and PCs → Add a connection";

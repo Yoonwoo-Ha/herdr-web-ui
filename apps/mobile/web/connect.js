@@ -267,10 +267,8 @@ cancel.addEventListener("click", () => {
 form.addEventListener("submit", (event) => { event.preventDefault(); void connectField(input.value); });
 
 /**
- * Whether Tailscale is on on this phone, as Android tells (HerdrShell tailscale), asked again when the app comes back
- * (from Tailscale). On the Tailscale tab, off shows one line and Open Tailscale alone, since no Tailscale address opens
- * meanwhile. In the column the field stays, as it takes every address: the line and Open Tailscale come under it while
- * a Tailscale address is in play (showTailscaleOff). An app that cannot tell (iOS, an older Android build) counts as on.
+ * Ask Android about the Tailscale interface again when the app comes back. Another VPN may route the address
+ * even when the interface is missing, so keep the controls available alongside the hint in both layouts.
  */
 let tailscaleOn = true;
 async function checkTailscale() {
@@ -281,7 +279,6 @@ async function checkTailscale() {
   tailscaleOn = on;
   if (COLUMN) { showTailscaleOff(); return; }
   document.getElementById("tailscale-off").hidden = on;
-  document.getElementById("tailscale-on").hidden = !on;
 }
 
 /** The column's Tailscale line: Tailscale off, and a Tailscale address typed or a PC on Tailscale in the list. */
