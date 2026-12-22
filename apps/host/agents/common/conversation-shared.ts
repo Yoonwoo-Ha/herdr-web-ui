@@ -21,7 +21,7 @@ export const COPILOT_STORE_DIAGNOSTICS = [
 ] as const;
 export const COPILOT_UNAVAILABLE_REASONS = [
   ...COPILOT_STORE_DIAGNOSTICS,
-  "copilot_report_invalid", "copilot_process_lookup_failed", "copilot_process_set_unproved",
+  "copilot_report_invalid", "copilot_process_lookup_failed", "copilot_process_unread", "copilot_process_set_unproved",
   "copilot_peer_process_replaced", "copilot_handoff_unproved", "copilot_peer_conflict",
   "copilot_foreground_unproved", "copilot_resume_unproved",
   "copilot_report_missing", "copilot_report_mismatch", "copilot_transcript_unreadable",

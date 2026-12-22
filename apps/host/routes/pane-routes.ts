@@ -431,7 +431,7 @@ export async function handlePaneRequest(request: Request, url: URL, pathname: st
       prompts: pagePromptsOf(url.searchParams.get("prompts")),
     };
     try {
-      const { version, ...conversation } = await agents.conversation(paneId, page);
+      const { version, ...conversation } = await agents.conversation(paneId, page, request.signal);
       conversationDiagnostics.recovered(paneId, requestIdContext.getStore()?.id);
       // The live extension knows the current window and fill, which the session file does not record together.
       // Only read omp's status bar if its extension has never reported. An unknown sample leaves the file as-is.

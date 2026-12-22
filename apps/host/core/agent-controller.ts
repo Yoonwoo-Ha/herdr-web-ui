@@ -201,9 +201,9 @@ export class AgentController {
     return paneTranscript(paneId, codexHome, undefined, devinDbPath, opencodeDb, hermesHome, grokHome, museData);
   }
 
-  conversation(paneId: string, page: ConversationPage) {
+  conversation(paneId: string, page: ConversationPage, signal?: AbortSignal) {
     const { codexHome, devinDbPath, opencodeDb, hermesHome, grokHome, museData } = this.stores;
-    return paneConversation(paneId, codexHome, page, devinDbPath, opencodeDb, hermesHome, grokHome, museData);
+    return paneConversation(paneId, codexHome, page, devinDbPath, opencodeDb, hermesHome, grokHome, museData, signal);
   }
 
   commands(agent: string, cwd: string | null, signal: AbortSignal) {

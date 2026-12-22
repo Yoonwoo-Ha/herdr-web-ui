@@ -228,7 +228,7 @@ export async function paneConversation(...args: Parameters<typeof readPaneConver
   return { ...conversation, turns: withHcNotes(conversation.turns) };
 }
 
-async function readPaneConversation(paneId: string, codexHome?: string, page: ConversationPage = {}, devinDbPath?: string, opencodeDb?: string, hermesHome?: string, grokHome?: string, museData?: string): Promise<RecognizedConversation> {
+async function readPaneConversation(paneId: string, codexHome?: string, page: ConversationPage = {}, devinDbPath?: string, opencodeDb?: string, hermesHome?: string, grokHome?: string, museData?: string, signal?: AbortSignal): Promise<RecognizedConversation> {
   const socket = herdrSocketPath();
   const snapshot = await sessionSnapshot();
   let resolved: NativeTranscript;
@@ -271,7 +271,7 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
   const known = pane ? snapshotProcessInfo(pane) : undefined;
   try {
     resolved = await withKnownClaudePane(pane, () =>
-      paneTranscript(paneId, codexHome, snapshot, devinDbPath, opencodeDb, hermesHome, grokHome, museData, known, page.history_id),
+      paneTranscript(paneId, codexHome, snapshot, devinDbPath, opencodeDb, hermesHome, grokHome, museData, known, page.history_id, false, undefined, signal),
     );
     launchedAgents.forget(paneId);
   } catch (error) {
@@ -458,8 +458,8 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
       // process is known, read this pane's binding and the peers' claims again with no
       // herdr call between those reads and the comparison.
       const peerInfo = new Map<string, Awaited<ReturnType<typeof paneProcessInfo>> | null>();
-      await copilotTranscriptPath(pane, fresh.panes, undefined, peerInfo);
-      const current = await copilotTranscriptPath(pane, fresh.panes, undefined, peerInfo);
+      await copilotTranscriptPath(pane, fresh.panes, undefined, peerInfo, signal);
+      const current = await copilotTranscriptPath(pane, fresh.panes, undefined, peerInfo, signal);
       if (current.path !== resolved.path || current.binding !== resolved.binding || copilotHistoryIdentity(resolved.path) !== history) {
         throw new ConversationUnavailable("no_session_path");
       }
@@ -581,7 +581,7 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
   }
   if (prefix !== null && resolved.source === "copilot-transcript") {
     const pane = snapshot.panes.find((candidate) => candidate.pane_id === paneId)!;
-    const current = await copilotTranscriptPath(pane, snapshot.panes, resolved.peerClaims);
+    const current = await copilotTranscriptPath(pane, snapshot.panes, resolved.peerClaims, undefined, signal);
     if (current.path !== resolved.path || current.binding !== resolved.binding
       || copilotHistoryIdentity(resolved.path) !== history) throw new HistoryChanged();
     return bindCopilotAnswer(answer, prefix);

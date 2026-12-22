@@ -11,7 +11,7 @@ import * as copilotStore from "./copilot-store.ts";
 import { copilotProcessSession, copilotTranscriptFile as selectedTranscriptFile, copilotUnwrittenSession as selectedUnwrittenSession, heldSessions, readCopilotProcessSession } from "./copilot-store.ts";
 import { ConversationUnavailable, HistoryChanged, paneConversation, toolOutput, transcriptToolOutput } from "../../panes/conversation.ts";
 import { forgetTranscriptState } from "../../panes/transcript-state.ts";
-import { readToldSessions } from "../../panes/transcript-paths.ts";
+import { copilotTranscriptPath, readToldSessions } from "../../panes/transcript-paths.ts";
 import { transcriptPage } from "../../panes/transcript-pages.ts";
 import { parseConversationMetadata } from "../../panes/conversation-metadata.ts";
 import * as herdr from "../../herdr/client.ts";
@@ -1311,6 +1311,48 @@ it.skipIf(process.platform !== "linux")("retries a failed Copilot process lookup
     expect(ownCalls).toBe(1);
   } finally {
     info.mockRestore(); environment.mockRestore(); rpc.mockRestore(); snapshots.mockRestore();
+    forgetTranscriptState();
+  }
+});
+
+it.skipIf(process.platform !== "linux")("asks herdr again for a missing argv once the process no longer sleeps, and tells that failure from an unproved process set", async () => {
+  await using own = await logFixture([]);
+  const snapshot = { panes: [{ pane_id: "asleep", agent: "copilot", cwd: own.root }], agents: [] } as unknown as SessionSnapshot;
+  const snapshots = spyOn(herdr, "sessionSnapshot").mockResolvedValue(snapshot);
+  const rpc = spyOn(herdr, "herdrRpc").mockResolvedValue({ process_info: { foreground_processes: [] } });
+  const environment = spyOn(processEnv, "processEnviron").mockImplementation(() => own.environment);
+  // herdr leaves out the argv while the process is in an uninterruptible sleep, here for `sleepMs` from the first ask
+  let sleepMs = 0;
+  let asks: number[] = [];
+  let asked = () => {};
+  const asleep = () => performance.now() - asks[0]! < sleepMs;
+  const state = spyOn(processOwner, "processInDeepSleep").mockImplementation((pid) => pid === own.pid && asleep());
+  const info = spyOn(herdr, "paneProcessInfo").mockImplementation(async (paneId) => {
+    asks.push(performance.now());
+    asked();
+    return { pane_id: paneId, foreground_processes: [{ pid: own.pid, name: "copilot", ...(asleep() ? {} : { argv: ["copilot"] }) }] };
+  });
+  const read = (ms: number, signal?: AbortSignal) => {
+    sleepMs = ms;
+    asks = [];
+    return copilotTranscriptPath(snapshot.panes[0]!, snapshot.panes, undefined, undefined, signal);
+  };
+  try {
+    appendFileSync(own.log, register(session));
+    writeFileSync(join(own.root, "session-state", session, "events.jsonl"), start + prompt("first"));
+    const awake = await read(0);
+    expect(asks).toHaveLength(1);
+    expect((await read(20)).path).toBe(awake.path);
+    expect(asks).toHaveLength(2);
+    await expect(read(Infinity)).rejects.toMatchObject({ diagnostic: "copilot_process_unread", message: "no_session_path" });
+    expect(asks).toHaveLength(2);
+    // the request leaves during the wait: herdr is not asked again, and nothing is read from the answer without the argv
+    const leaving = new AbortController();
+    asked = () => { setTimeout(() => leaving.abort(), 5); };
+    await expect(read(Infinity, leaving.signal)).rejects.toMatchObject({ diagnostic: "copilot_process_unread" });
+    expect(asks).toHaveLength(1);
+  } finally {
+    state.mockRestore(); info.mockRestore(); environment.mockRestore(); rpc.mockRestore(); snapshots.mockRestore();
     forgetTranscriptState();
   }
 });
