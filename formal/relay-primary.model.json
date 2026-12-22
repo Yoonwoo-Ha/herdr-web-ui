@@ -1,0 +1,41 @@
+{
+  "target": "apps/host/relay/primary-relay.ts",
+  "mutants": [
+    {
+      "name": "the-pcs-own-network-counts",
+      "before": "this.failures = this.globalOnline ? this.failures + 1 : 0;",
+      "after": "this.failures += 1;",
+      "breaks": "onlyForAGlobalRelayThatIsThere"
+    },
+    {
+      "name": "failures-outlast-the-global-relay",
+      "before": "    this.failures = 0;\n    if (this.current === \"global\" && this.regionalOnline) this.goBack();",
+      "after": "    if (this.current === \"global\" && this.regionalOnline) this.goBack();",
+      "breaks": "notForThePcsOwnNetwork"
+    },
+    {
+      "name": "back-at-once",
+      "before": "if (!this.globalOnline) { this.set(\"regional\"); return; }",
+      "after": "if (this.regionalOnline) { this.set(\"regional\"); return; }",
+      "breaks": "backOnlyAfterAWhile"
+    },
+    {
+      "name": "a-break-does-not-stop-the-return",
+      "before": "    this.stop();\n    if (phase !== \"error\"",
+      "after": "    if (phase !== \"error\"",
+      "breaks": "noTimerIsLeftOver"
+    },
+    {
+      "name": "never-left",
+      "before": "if (this.failures >= REGIONAL_FAILOVER_ATTEMPTS) this.set(\"global\");",
+      "after": "if (this.failures >= REGIONAL_FAILOVER_ATTEMPTS) this.failures = 0;",
+      "breaks": "aRegionalRelayThatStaysAwayIsLeft"
+    },
+    {
+      "name": "never-taken-back",
+      "before": "      if (this.current === \"global\") this.goBack();\n      return;",
+      "after": "      return;",
+      "breaks": "aRegionalRelayThatStaysIsTakenBack"
+    }
+  ]
+}

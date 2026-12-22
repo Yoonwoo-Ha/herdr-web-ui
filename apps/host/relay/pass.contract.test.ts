@@ -12,7 +12,7 @@ import type { RelayStatus } from "../../../packages/protocol/protocol.ts";
 import { createServer } from "../index.ts";
 import { RelayService, STAGING_ACCOUNT_SERVICE, type RelayServiceOptions } from "./service.ts";
 import { loadRelayIdentity } from "./identity.ts";
-import { bounded, deferred } from "./test-helpers.ts";
+import { bounded, deferred, TestClock } from "./test-helpers.ts";
 
 const cleanup: (() => void | Promise<void>)[] = [];
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); });
@@ -34,6 +34,14 @@ async function fixture(mode: "off" | "grace" | "enforce" = "enforce", extra: Par
   const allow = { async limit() { return { success: true }; } };
   const relay = startBunRelay({ port: 0, pass, limiters: { perAddress: allow, global: allow } });
   cleanup.push(() => relay.stop());
+  /** Every address leads to the relay above, but the regional one once a relay of its own was started for it. */
+  let regionalPort: number | undefined;
+  const startRegional = () => {
+    const second = startBunRelay({ port: 0, pass, limiters: { perAddress: allow, global: allow } });
+    cleanup.push(() => second.stop());
+    regionalPort = second.port;
+    return second;
+  };
   const stateDir = mkdtempSync(join(tmpdir(), "ovis-relay-pass-"));
   cleanup.push(() => rmSync(stateDir, { recursive: true, force: true }));
   const origin = `wss://127.0.0.1:${relay.port}`;
@@ -88,7 +96,7 @@ async function fixture(mode: "off" | "grace" | "enforce" = "enforce", extra: Par
     const target = new URL(url);
     headers.push(extra);
     dialed.push({ origin: target.origin, path: target.pathname, pass: extra?.[RELAY_PASS_HEADER] ?? null });
-    const socket = new WebSocket(`ws://127.0.0.1:${relay.port}${target.pathname}${target.search}`, (extra ? { headers: extra } : undefined) as unknown as string[]);
+    const socket = new WebSocket(`ws://127.0.0.1:${target.origin === REGIONAL_RELAYS[0] ? regionalPort ?? relay.port : relay.port}${target.pathname}${target.search}`, (extra ? { headers: extra } : undefined) as unknown as string[]);
     if (target.pathname === "/v1/ws" && !target.searchParams.has("connection_id") && !target.searchParams.has("warm")) {
       const send = socket.send.bind(socket);
       socket.send = (data) => {
@@ -115,7 +123,7 @@ async function fixture(mode: "off" | "grace" | "enforce" = "enforce", extra: Par
   cleanup.push(async () => { await service.shutdown(); await app.stop(); });
   const base = () => `http://127.0.0.1:${app.port}`;
   return {
-    stateDir, origin, relayPort: relay.port, asked, headers, dialed, syncs, listed, hooks, limited, signing, passVersions, sentOnControl, renewal: renewal.promise,
+    stateDir, origin, relayPort: relay.port, startRegional, asked, headers, dialed, syncs, listed, hooks, limited, signing, passVersions, sentOnControl, renewal: renewal.promise,
     get service() { return service; },
     refusedFor,
     get synced() { return synced.promise; },
@@ -419,3 +427,46 @@ test("on a chosen regional Ovis relay, the active link sends the pass and report
     pass: { state: "ok", relay: "ok", enforce_at: "2099-01-01T00:00:00.000Z", refused: false, enforced: true, new_sessions: false },
   });
 });
+
+test.each(["leaves its regional relay", "goes back to it"] as const)(
+  "a pass got in grace is in the status of the relay the PC uses next, when it %s", async (what) => {
+    const regional = REGIONAL_RELAYS[0]!;
+    const clock = new TestClock();
+    const f = await fixture("grace");
+    f.signing.newSessions = false;
+    let near = f.startRegional();
+    await f.restart({ relay: GLOBAL_RELAY, regionalRelays: [regional], ovisRelays: [GLOBAL_RELAY, regional], probe: async (relay) => relay === regional ? 10 : 150, clock, random: () => 0.5 });
+    const goOnUntil = async (what: string, done: () => boolean): Promise<void> => {
+      const deadline = Date.now() + 15_000;
+      while (!done()) {
+        if (Date.now() > deadline) throw new Error(`Timed out: ${what}`);
+        clock.advance(200);
+        await Bun.sleep(10);
+      }
+    };
+    const uses = (relay: string) => (): boolean => f.service.status().relay === relay && f.service.status().phase === "online";
+    /** the PC signs in, and its pass goes out on both open links, which each relay takes without a word */
+    const signIn = async (): Promise<void> => {
+      expect(f.service.status().pass).toMatchObject({ relay: "missing" });
+      expect((await f.nameAccount("acct_1")).status).toBe(204);
+      await goOnUntil("the pass on both links", () => f.sentOnControl.filter((text) => text.includes('"relay_pass"')).length === 2);
+    };
+    const leave = async (): Promise<void> => {
+      await near.stop();
+      await goOnUntil("the global relay in use", uses(GLOBAL_RELAY));
+    };
+
+    await f.start();
+    await goOnUntil("both links online", () => uses(regional)() && f.syncs.length === 2);
+    if (what === "leaves its regional relay") {
+      await signIn();
+      await leave();
+    } else {
+      await leave();
+      near = f.startRegional();
+      await goOnUntil("the regional link online again", () => f.syncs.length === 3);
+      await signIn();
+      await goOnUntil("the regional relay in use again", uses(regional));
+    }
+    expect(f.service.status().pass).toEqual({ state: "ok", relay: "ok", enforce_at: "2099-01-01T00:00:00.000Z", refused: false, enforced: false, new_sessions: false });
+  }, 60_000);

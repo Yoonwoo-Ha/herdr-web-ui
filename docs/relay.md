@@ -1156,12 +1156,22 @@ the same unified `RELAY_PASS` policy) closer to them; the list is `REGIONAL_RELA
   answering, is cached in `relay/region.json` under `OVIS_STATE_DIR` for 24 hours and becomes the
   PC's primary active relay advertised in pairing offers and its account directory listing; otherwise
   it stays on `relay.ovis.sh`. While the primary relay is regional, the PC keeps a transitional
-  global `relay.ovis.sh` fallback link open and returns `[activeRelay, globalRelay]` in `AUTH_OK`
+  global `relay.ovis.sh` link open and returns `[activeRelay, globalRelay]` in `AUTH_OK`
   when a client offers `relay-hints`, so released `v0.5.17` mobile builds with global-only saved
-  pairings remain reachable and learn the regional relay. If a non-pinned regional relay hits three
-  consecutive `relay_unreachable` failures, the PC promotes the global fallback link (or opens
-  `relay.ovis.sh`) as its primary link. Setting `OVIS_RELAY_URL` pins the PC to that relay alone (no
-  measuring, no fallback link, and no failover).
+  pairings remain reachable and learn the regional relay. Setting `OVIS_RELAY_URL` pins the PC to that
+  relay alone (no measuring, no second link, and no failover).
+- **Both links stay open, and only their roles change**
+  ([`apps/host/relay/primary-relay.ts`](../apps/host/relay/primary-relay.ts), checked by
+  `formal/relay-primary.tla.ts`). After three `relay_unreachable` failures of the regional relay in a
+  row, the global one is the primary one. A failure counts only while the global link is online: with
+  both down, nothing tells a broken regional relay from a PC without a network, and there is no
+  better relay to change to. The link to the regional relay goes on trying as every control link does:
+  1 second longer per failed attempt up to 30 seconds, each wait varied by up to 20%. After a refusal
+  for the pass it waits for a new pass, or for 30 minutes, and after a permanent refusal of the PC's
+  key it stops. Once it was online for a minute without a break, or
+  at once when the global relay is away, the regional relay is the primary one again. No link is
+  closed for a change, so a session goes on over the relay it is on, and one that waits to be resumed
+  can be resumed over either.
 - **The client discovers Ovis relays in both directions.** A client (phone app, desktop app, or
   browser) tries Direct first when supported, then opens the PC's advertised relay (`offer.relay`).
   If that relay says the PC is not there, can't be reached, or brings nothing from the PC within 2

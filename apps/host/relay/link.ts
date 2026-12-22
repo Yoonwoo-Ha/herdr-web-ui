@@ -391,7 +391,7 @@ export class RelayLink {
   private retry(replaced = false): void {
     if (this.stopped) return;
     this.options.onState("error", "Relay connection lost; reconnecting.", "relay_unreachable");
-    if (this.stopped) return; // the service can promote its fallback in onState
+    if (this.stopped) return; // whoever hears it may stop this link
     this.replacements = replaced ? Math.min(this.replacements + 1, 30) : 0;
     const step = this.replacements || Math.min(++this.attempts, 30);
     const delay = Math.round(step * 1000 * (0.8 + (this.options.random ?? Math.random)() * 0.4));
