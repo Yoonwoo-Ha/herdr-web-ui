@@ -61,6 +61,7 @@ export const COMPOSER_JA: Record<string, string> = {
   "Reasoning {effort}": "推論 {effort}",
   "Plan mode": "プランモード",
   "Uploading file…": "ファイルをアップロードしています…",
+  "Sends when the upload finishes.": "アップロードが終わると送信します。",
   "{max}-character limit · {count} over": "{max} 文字の上限 · {count} 文字超過",
   "{max}-character limit": "{max} 文字の上限",
   "{count} characters left": "残り {count} 文字",

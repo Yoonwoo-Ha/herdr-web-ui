@@ -61,6 +61,7 @@ export const COMPOSER_ZH: Record<string, string> = {
   "Reasoning {effort}": "推理 {effort}",
   "Plan mode": "计划模式",
   "Uploading file…": "正在上传文件…",
+  "Sends when the upload finishes.": "上传完成后发送。",
   "{max}-character limit · {count} over": "{max} 字上限 · 超出 {count} 字",
   "{max}-character limit": "{max} 字上限",
   "{count} characters left": "还剩 {count} 个字符",

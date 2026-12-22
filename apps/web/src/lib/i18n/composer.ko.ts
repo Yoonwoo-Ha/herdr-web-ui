@@ -61,6 +61,7 @@ export const COMPOSER_KO: Record<string, string> = {
   "Reasoning {effort}": "추론 {effort}",
   "Plan mode": "플랜 모드",
   "Uploading file…": "파일 올리는 중…",
+  "Sends when the upload finishes.": "파일을 다 올리면 보냅니다.",
   "{max}-character limit · {count} over": "{max}자 한도 · {count}자 넘침",
   "{max}-character limit": "{max}자 한도",
   "{count} characters left": "{count}자 남음",

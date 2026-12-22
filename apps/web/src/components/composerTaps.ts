@@ -6,7 +6,7 @@ import { formatChars, pasteOverflow } from "../lib/composerLength.ts";
 import { countPasteLines, createPastedTextFile, keptOfInsertion, shouldAttachLongPaste } from "../lib/composerLongPaste.ts";
 import { useT } from "../lib/i18n.ts";
 import { trackAcceptSwipe, type SwipeMove, type SwipeVerdict } from "../lib/swipeAccept.ts";
-import type { Attachment, ComposerNote, PastedAttachmentNote } from "./ComposerAttachments.tsx";
+import type { Attachment, ComposerNote, PastedAttachmentNote, UploadWaitNote } from "./ComposerAttachments.tsx";
 
 const COMMIT_WAIT_MS = 300;
 
@@ -124,6 +124,70 @@ export function useCommitWait({ connected, drops, send, sendRef, connectedRef, t
     }
   }, [awaitCommit, clearCommitWait, drops, t]);
   return { commitWait, sendTapped, sendCommitted };
+}
+
+/** What Send was pressed on while its files upload. `text` follows the paths those uploads put in, and nothing else. */
+export interface UploadWait {
+  text: string;
+  readonly draftKey: string;
+  /** composerDrafts.replacements: a write from elsewhere, though of the same text, took the files out of it */
+  readonly replacements: number;
+  readonly pressedOn: number;
+  /** the question card open then, which the message answers; one opened or answered since would make it another message */
+  readonly card: string | null;
+  readonly comments: string;
+  readonly attachments: readonly number[];
+  readonly uploads: readonly number[];
+  readonly now: boolean;
+  readonly hold: boolean;
+}
+
+export const isUploadWaitNote = (note: ComposerNote | null): note is UploadWaitNote =>
+  note !== null && typeof note === "object" && "sendsAfterUpload" in note;
+
+export interface UploadWaitInput {
+  wait: RefObject<UploadWait | null>;
+  text: string;
+  draftKey: string;
+  replacements: number;
+  drops: RefObject<number>;
+  connected: boolean;
+  card: string | null;
+  comments: string;
+  attachments: readonly Attachment[];
+  note: ComposerNote | null;
+  sendRef: RefObject<(clearDraft?: string, sendAnyway?: boolean, now?: boolean, hold?: boolean) => boolean>;
+  setNote: Dispatch<SetStateAction<ComposerNote | null>>;
+}
+
+/** Send pressed while files upload: the message goes once, when they are all in, and only as it was pressed. */
+export function useUploadWait({ wait, text, draftKey, replacements, drops, connected, card, comments, attachments, note, sendRef, setNote }: UploadWaitInput) {
+  const t = useT();
+  const end = useCallback((next: (note: UploadWaitNote) => ComposerNote | null) => {
+    wait.current = null;
+    setNote((note) => isUploadWaitNote(note) ? next(note) : note);
+  }, [setNote, wait]);
+  const cancelUploadWait = useCallback(() => end((note) => note.before), [end]);
+  // every render: the text, the files, the connection and the Codex conversation can each end the wait
+  useEffect(() => {
+    const pressed = wait.current;
+    if (pressed === null) return;
+    if (pressed.draftKey !== draftKey) { end(() => null); return; }
+    if (!connected) { end(() => t("Not sent: the terminal is disconnected.")); return; }
+    const uploads = attachments.filter(({ id }) => pressed.uploads.includes(id));
+    // the failed upload's own note, or the count of characters over, says why
+    if (uploads.some(({ state }) => state === "error" || state === "no-room")) { end(() => null); return; }
+    if (pressed.pressedOn !== drops.current || pressed.text !== text || pressed.replacements !== replacements || pressed.card !== card || pressed.comments !== comments
+      || attachments.length !== pressed.attachments.length || !attachments.every(({ id }) => pressed.attachments.includes(id))) {
+      end(() => t("Not sent. Send it again."));
+      return;
+    }
+    if (attachments.some(({ state }) => state === "uploading")) return;
+    end(() => null);
+    // a note from before this send says nothing of it; one the send itself set does
+    if (!sendRef.current(undefined, false, pressed.now, pressed.hold)) setNote((current) => current === null || current === note ? t("Not sent. Send it again.") : current);
+  });
+  return cancelUploadWait;
 }
 
 export interface PasteAndSendInput {

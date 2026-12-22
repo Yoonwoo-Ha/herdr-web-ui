@@ -30,7 +30,7 @@ import { ComposerNoteLine } from "./ComposerNoteLine.tsx";
 import { ComposerStatusRow, useComposerUsage } from "./ComposerStatus.tsx";
 import { useComposerFit } from "./useComposerFit.ts";
 import { fieldOffset, useComposerAttachments } from "./useComposerAttachments.ts";
-import { useAcceptSwipe, useCommitWait, useComposerPaste, usePasteAndSend } from "./composerTaps.ts";
+import { isUploadWaitNote, type UploadWait, useAcceptSwipe, useCommitWait, useComposerPaste, usePasteAndSend, useUploadWait } from "./composerTaps.ts";
 import { skillSyntax } from "../../../../packages/protocol/skill-syntax.ts";
 import { labelledAgent } from "../../../../packages/protocol/supported-agents.ts";
 import { useWindowPaused } from "../lib/headerConnection.ts";
@@ -276,6 +276,7 @@ export function Composer({
   const reservation = useSyncExternalStore(replyComments.subscribe, replyComments.reservation);
   const free = useMemo(() => replyComments.unreserved(comments), [comments, reservation]);
   const carried: readonly ReplyComment[] = commentsHeld ? [] : free;
+  const carriedIds = carried.map(({ id }) => id).join(" ");
   const mounted = useRef(true);
   const openClaims = useRef(new Set<() => void>());
   const [caret, setCaret] = useState(text.length);
@@ -284,6 +285,7 @@ export function Composer({
   const [announcement, setAnnouncement] = useState<{ id: number; text: string } | null>(null);
   const announce = useCallback((text: string) => setAnnouncement((previous) => ({ id: (previous?.id ?? 0) + 1, text })), []);
   const [note, setNote] = useState<ComposerNote | null>(null);
+  const uploadWait = useRef<UploadWait | null>(null);
   const withheldDraft = useRef<{ key: string; replacements: number } | null>(null);
 
   /** the box's selection, or the caret where the box does not hold this text yet */
@@ -305,7 +307,7 @@ export function Composer({
     placeWaitingMentions, placeHere, uploadImages, retryUpload, removeAttachment,
   } = useComposerAttachments({
     machineId, draftKey, images, drafted, setText, textRef, caretRef, setCaret, textareaRef, composingRef, mounted, announce, setNote,
-    readSelection, onUploadImage,
+    readSelection, onUploadImage, uploadWait,
   });
   /** the box's text replaced whole by this composer: a restored send's fill of a blank box, and the clear of that fill untouched */
   /** `saved`: the draft to keep, when `next` shows its images as labels the box has no edit history for */
@@ -672,7 +674,18 @@ export function Composer({
    * `sendAnyway`: the user saw the box a DraftRefusal showed and sends over it; `now`: Ctrl+Enter; `hold`: Alt+Enter. */
   const send = useCallback((clearDraft?: string, sendAnyway = false, now = false, hold = false): boolean => {
     if (composingRef.current) return false;
-    if (viewOnly || !connected || uploading || roomless || sending || (text.trim().length === 0 && carried.length === 0)) return false;
+    if (viewOnly || !connected || roomless || sending) return false;
+    if (uploading) {
+      // a lone /command takes no path until it is typed on, which ends the wait: nothing to wait for
+      if (clearDraft !== undefined || sendAnyway || /^\/\S*$/u.test(text)) return false;
+      uploadWait.current = {
+        text, draftKey, replacements, pressedOn: drops.current, card: card?.id ?? null, comments: carriedIds, now, hold,
+        attachments: attachments.map(({ id }) => id), uploads: attachments.filter(({ state }) => state === "uploading").map(({ id }) => id),
+      };
+      setNote((current) => isUploadWaitNote(current) ? current : { sendsAfterUpload: true, before: current });
+      return true;
+    }
+    if (text.trim().length === 0 && carried.length === 0) return false;
     if (origin !== undefined && origin !== thread) {
       setNote(t("This draft belongs to another Codex conversation. Switch back or edit it to send it here."));
       return false;
@@ -805,7 +818,7 @@ export function Composer({
     return underSendLock(draftKey, () => {
       try { return claim(); } finally { release(); }
     });
-  }, [agent, askSideQuestion, attachments, boxed, closeSideQuestion, carried, commands, commentsKey, connected, dictation.forget, draftKey, drafted, forgetErased, kind, machineId, modelState, movePlaces, onClaim, onOpenHistory, onSend, openModelSwitch, origin, paneId, releasePreview, replaceText, replacements, roomless, sending, syncPlaces, t, text, thread, uploading, viewOnly]);
+  }, [agent, askSideQuestion, attachments, boxed, card?.id, carriedIds, closeSideQuestion, carried, commands, commentsKey, connected, dictation.forget, draftKey, drafted, forgetErased, kind, machineId, modelState, movePlaces, onClaim, onOpenHistory, onSend, openModelSwitch, origin, paneId, releasePreview, replaceText, replacements, roomless, sending, syncPlaces, t, text, thread, uploading, viewOnly]);
   /** a side question's answer put in the box, quoted, after what is there: the person sends it, or not */
   const addToMessage = useCallback((quoted: string) => {
     const current = textRef.current.trimEnd();
@@ -821,6 +834,7 @@ export function Composer({
   sendRef.current = send;
   const connectedRef = useRef(connected);
   connectedRef.current = connected;
+  const cancelUploadWait = useUploadWait({ wait: uploadWait, text, draftKey, replacements, drops, connected, card: card?.id ?? null, comments: carriedIds, attachments, note, sendRef, setNote });
   const { commitWait, sendTapped, sendCommitted } = useCommitWait({ connected, drops, send, sendRef, connectedRef, textRef, textareaRef, composingRef, setNote });
 
   /** `sent`: what to do here once the PC confirms the delivery */
@@ -914,6 +928,11 @@ export function Composer({
         setMenuDismissed(true);
         return;
       }
+      if (event.key === "Escape" && uploadWait.current !== null) {
+        event.preventDefault();
+        cancelUploadWait();
+        return;
+      }
       if (event.key === "Escape" && connected && agentStatus === "working" && (textRef.current.trim().length > 0 || carried.length > 0)) {
         event.preventDefault();
         onAbort();
@@ -951,7 +970,7 @@ export function Composer({
       event.preventDefault();
       if (!event.repeat) send(undefined, false, sendNow, hold);
     },
-    [acceptSuggestion, agentStatus, carried.length, choices, connected, holdShortcutEnabled, menuDismissed, menuOpen, mobile, offered, onAbort, selectCompletion, selectedIndex, send, sendBeside, setTextAndCaret, enterSends, trigger, waitingAnswer],
+    [acceptSuggestion, agentStatus, cancelUploadWait, carried.length, choices, connected, holdShortcutEnabled, menuDismissed, menuOpen, mobile, offered, onAbort, selectCompletion, selectedIndex, send, sendBeside, setTextAndCaret, enterSends, trigger, waitingAnswer],
   );
 
   const { pasteAttachmentAsText, onPaste, onBeforeInput, takeKeyboardInsert } = useComposerPaste({
@@ -1026,7 +1045,7 @@ export function Composer({
         cannotSend={!connected || uploading || roomless !== undefined || sending || (text.trim().length === 0 && carried.length === 0)}
         onRetry={retryUpload} onPasteAsText={pasteAttachmentAsText} onSendDraft={sendDraft}
         onSendOver={(clearDraft, sendAnyway) => send(clearDraft, sendAnyway)}
-        onSendWithheld={sendWithheld} onTakeBack={takeBack} />
+        onSendWithheld={sendWithheld} onTakeBack={takeBack} onCancelUploadWait={cancelUploadWait} />
 
       {hasSideQuestions && (
         <Suspense fallback={null}>
@@ -1141,7 +1160,7 @@ export function Composer({
           hint={hint} hintText={hintText} agent={agent} agentLabel={agentLabel} paneModel={paneModel}
           metadata={metadata} mobile={mobile} usage={usageMeter} backgroundTasks={backgroundTasks} />
         <ComposerSendStop sendShown={sendShown} sending={sending} stopDisabled={viewOnly || !connected}
-          sendDisabled={viewOnly || !connected || uploading || roomless !== undefined || sending || (text.trim().length === 0 && carried.length === 0)}
+          sendDisabled={viewOnly || !connected || roomless !== undefined || sending || (uploading ? isUploadWaitNote(note) : text.trim().length === 0 && carried.length === 0)}
           onStop={() => { tally(() => usageCounters.paneUse("composer_stop", machineId)); onAbort(); }} onSend={sendTapped} />
       </div>
       {/* above the whole composer: inside the surface it would cover the text being dictated */}
