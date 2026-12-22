@@ -127,7 +127,7 @@ describe("a terminal another web bridge holds", () => {
       expect(b.state.errorPanes[b.state.errors.indexOf("attach_held")]).toBe(paneId);
       expect(a.state.exits).toBe(0);
       // nothing is typed through the waiting bridge into a pane the other one has
-      b.send({ type: "submit", id: 1, pane_id: paneId, text: "echo held", payload: "echo held" });
+      b.send({ type: "submit", id: 1, pane_id: paneId, text: "echo held", payload: "echo held", typed: true });
       await until(() => b.state.submits.length === 1, "submit answered while held");
       expect(b.state.submits[0]).toEqual({ ok: false, code: "attach_held" });
       // nor keys or input: A's half-typed command is not run from B

@@ -10,13 +10,14 @@ import * as processStart from "../platform/process-start.ts";
 import * as windowsProcesses from "../platform/windows-processes.ts";
 import * as agentProcesses from "../agents/common/agent-processes.ts";
 import * as omoModule from "../agents/omo/omo.ts";
+import { forgetAbsentClaudePanes, observeClaude } from "../agents/claude/claude-generation.ts";
 import { sessionBinding } from "../../../packages/protocol/live-session.ts";
 import { OPENCODE_LAST_SEEN_SOURCE } from "../../../packages/protocol/opencode-session.ts";
 import { connectionData } from "./connections.ts";
 import { serialLane } from "./pending.fake.ts";
 import { createPendingDelivery } from "./pending.ts";
 import { WithheldEnterError } from "./composer.ts";
-import { GROK_QUEUED_MESSAGE, GROK_SEND_UNCONFIRMED_MESSAGE, grokQueuedBehindMessage } from "../../../packages/protocol/submit-outcome.ts";
+import { GROK_QUEUED_MESSAGE, GROK_SEND_UNCONFIRMED_MESSAGE, grokQueuedBehindMessage, NO_AGENT_MESSAGE } from "../../../packages/protocol/submit-outcome.ts";
 import { grokScreen } from "./grok-screen.fake.ts";
 import { holdingCore } from "./holding-core.fake.ts";
 
@@ -155,6 +156,123 @@ it.each([["immediate", "opencode"], ["immediate", "codex"], ["immediate", "curso
       mock.restore();
     }
   });
+
+/** The moment after an agent ends: herdr names none any more, and the page, which has not heard of it, asks for none. */
+const agentEnds = (d: ReturnType<typeof delivery>, front: { pid: number; name: string; argv?: string[] } = { pid: 41000, name: "bash" }) => {
+  Object.assign(d.pane, { agent: null });
+  d.front.now = front;
+  // what a run of this test on Windows asks for the processes below the shell
+  spyOn(windowsProcesses, "windowsProcessTable").mockResolvedValue([{ pid: front.pid, parent: 1, path: null, commandLine: front.name }]);
+};
+
+it.each([
+  ["a message sent at once", "immediate", {}],
+  ["a message to queue", "queue", {}],
+  ["a message to hold", "hold", {}],
+  ["Send anyway", "immediate", { send_anyway: true }],
+  ["Clear it and send", "immediate", { clear_draft: "old words" }],
+  ["a saved copy sent again", "immediate", { resend_id: "old-copy" }],
+  ["a message to queue for the conversation the page shows", "queue", { agent_only: true, queue_agent: "codex", pending_target: "target" }],
+  ["a task the SDK hands over", "immediate", { agent_only: true, expected_target: "target" }],
+] as const)("types nothing of %s into the shell of an agent that ended a moment ago, which herdr names no more", async (_what, kind, extra) => {
+  for (const shell of [{ pid: 41000, name: "bash" }, { pid: 41000, name: "zsh", argv: ["-zsh"] }, { pid: 41007, name: "fish", argv: ["/usr/bin/fish", "-l"] }]) {
+    const d = delivery({ pid: 41001, name: "codex" }, "idle");
+    agentEnds(d, shell);
+    await d.submit(1, kind, "rm -r build", { agent_only: undefined, ...(kind === "immediate" ? { payload: "rm -r build" } : {}), ...extra });
+    expect(d.result("submit-result", 1)).toMatchObject({ ok: false, code: "agent_not_ready", message: NO_AGENT_MESSAGE });
+    expect([...d.writes, ...d.submitted]).toEqual([]);
+    mock.restore();
+  }
+});
+
+it.each(["immediate", "queue", "hold"] as const)("says that no agent runs for a %s message to a Claude that ended, not that its conversation changed", async (kind) => {
+  const d = delivery({ pid: 41001, name: "claude" }, "idle", undefined, "claude");
+  observeClaude("p")(41001, "conversation");
+  try {
+    agentEnds(d);
+    await d.submit(1, kind, "rm -r build", { agent_only: undefined, ...(kind === "immediate" ? { payload: "rm -r build" } : {}) });
+    expect(d.result("submit-result", 1)).toMatchObject({ ok: false, code: "agent_not_ready", message: NO_AGENT_MESSAGE });
+    expect([...d.writes, ...d.submitted]).toEqual([]);
+  } finally { forgetAbsentClaudePanes([]); }
+});
+
+it("still types the terminal's own line into a shell herdr names no agent for", async () => {
+  const d = delivery({ pid: 41000, name: "bash" }, "idle");
+  agentEnds(d);
+  await d.submit(1, "immediate", "ls", { agent_only: undefined, typed: true, payload: "ls" });
+  expect(d.result("submit-result", 1)).toMatchObject({ ok: true });
+  expect(d.submitted).toEqual(["ls"]);
+});
+
+// an agent can end by running a shell in its own process: the same process is in front then, and it is a shell
+it("holds a message whose agent became a shell in the same process, and types nothing at Send now", async () => {
+  const d = delivery({ pid: 41001, name: "codex" }, "idle");
+  // answered at once: a message admitted while this is still asked says that the session changed (requireProgram)
+  spyOn(herdr, "agentGet").mockResolvedValue(d.pane);
+  await d.submit(1, "hold", "rm -r build", { agent_only: undefined });
+  d.front.now = { pid: 41001, name: "bash" };
+  spyOn(windowsProcesses, "windowsProcessTable").mockResolvedValue([{ pid: 41001, parent: 1, path: null, commandLine: "bash" }]);
+  await d.sendNow(2, held(d));
+  expect(d.result("pending-result", 2)).toMatchObject({ ok: false, code: "agent_not_ready", message: NO_AGENT_MESSAGE });
+  expect(d.writes).toEqual([]);
+  expect(queueOf(d.frames)).toMatchObject([{ state: "held", text: "rm -r build" }]);
+});
+
+it.each([
+  ["left to its shell, which herdr names no agent for", { pid: 41000, name: "bash" }, null, "pending_target_changed"],
+  ["left to its shell, while herdr still names it", { pid: 41000, name: "bash" }, "codex", "pending_target_changed"],
+  ["became a shell in the same process", { pid: 41001, name: "bash" }, "codex", "agent_not_ready"],
+])("holds a queued message when its turn comes and its agent has %s, and never types it by itself after", async (_what, front, named, code) => {
+  const d = delivery({ pid: 41001, name: "codex" }, "working");
+  spyOn(herdr, "agentGet").mockResolvedValue(d.pane);
+  spyOn(windowsProcesses, "windowsProcessTable").mockResolvedValue([{ pid: front.pid, parent: 1, path: null, commandLine: "bash" }]);
+  await d.submit(1, "queue", "rm -r build", { agent_only: undefined });
+  Object.assign(d.pane, { agent: named });
+  d.front.now = front;
+  d.setStatus("idle");
+  await d.drained();
+  expect(queueOf(d.frames)).toMatchObject([{ state: "held", text: "rm -r build", error: { code } }]);
+  // another agent of the same kind starts there
+  Object.assign(d.pane, { agent: "codex" });
+  d.front.now = { pid: 41009, name: "codex" };
+  d.setStatus("working");
+  d.setStatus("idle");
+  await d.drained();
+  expect(queueOf(d.frames)).toMatchObject([{ state: "held" }]);
+  expect(d.writes).toEqual([]);
+});
+
+it.each(["codex", "gemini"])("presses no Enter once %s became a shell in the same process behind its paste, and never says nothing was typed", async (agent) => {
+  const d = delivery({ pid: 41001, name: agent }, "idle", undefined, agent);
+  spyOn(herdr, "agentGet").mockResolvedValue(d.pane);
+  spyOn(windowsProcesses, "windowsProcessTable").mockResolvedValue([{ pid: 41001, parent: 1, path: null, commandLine: "bash" }]);
+  await d.submit(1, "hold", "rm -r build", { agent_only: undefined });
+  d.hooks.paste = () => { d.front.now = { pid: 41001, name: "bash" }; };
+  await d.sendNow(2, held(d));
+  expect(d.writes).toEqual(["\u001b[200~rm -r build\u001b[201~"]);
+  expect(d.result("pending-result", 2)).toMatchObject({ ok: false, code: "submit_changed" });
+});
+
+it.each([
+  ["an agent whose program has another name", { name: "cursor-agent" }, "cursor"],
+  ["an agent a script started", { name: "bash", argv: ["bash", "/usr/local/bin/opencode-wrapper"] }, "gemini"],
+  ["an agent behind ssh", { name: "ssh", argv: ["ssh", "box"] }, "gemini"],
+  ["an agent in tmux", { name: "tmux", argv: ["tmux", "attach"] }, "gemini"],
+])("still sends a held message to %s, which is no shell (control)", async (_what, front, agent) => {
+  const d = delivery({ pid: 41001, ...front }, "idle", undefined, agent);
+  await d.submit(1, "hold", "hello", { agent_only: undefined });
+  await d.sendNow(2, held(d));
+  expect(d.result("pending-result", 2)).toMatchObject({ ok: true });
+  expect(d.writes).toEqual(["\u001b[200~hello\u001b[201~", "Enter"]);
+});
+
+it("behaves as before where the pane's processes cannot be read (control)", async () => {
+  const d = delivery({ pid: 41001, name: "codex" }, "idle");
+  spyOn(herdr, "paneProcessInfo").mockResolvedValue(undefined);
+  await d.submit(1, "immediate", "hello", { agent_only: undefined, payload: "hello" });
+  expect(d.result("submit-result", 1)).toMatchObject({ ok: true });
+  expect(d.submitted).toEqual(["hello"]);
+});
 
 it.each([
   ["an agent whose program has another name", "cursor", { name: "cursor-agent" }],

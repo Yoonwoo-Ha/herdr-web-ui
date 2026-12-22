@@ -30,8 +30,8 @@ import { sessionBinding } from "../../../packages/protocol/live-session.ts";
 import { RECEIPT_RESUME_ID } from "../../../packages/protocol/receipt-resume.ts";
 import { taskKey, TaskReceipts } from "./task-receipts.ts";
 import type { HarnessTask } from "../agents/common/command-driver.ts";
-import { AGENT_NOT_READY, type PendingContextRead, TARGET_CHANGED, targetChanged, type createPendingTextDispatch } from "./pending-dispatch.ts";
-import { agentLeftItsShell, isKnownShellForeground, isStandaloneCodexCommand, verifyAgyArrival, verifyCodexArrival, verifyOmoArrival, windowsShellIdle, type SubmittedTarget } from "./target-guard.ts";
+import { noAgent, type PendingContextRead, TARGET_CHANGED, targetChanged, type createPendingTextDispatch } from "./pending-dispatch.ts";
+import { isStandaloneCodexCommand, onlyShellInFront, verifyAgyArrival, verifyCodexArrival, verifyOmoArrival, type SubmittedTarget } from "./target-guard.ts";
 import { omoRequiresLivePin, omoSwitchedFrom } from "./omo-target.ts";
 import { takesKeys } from "./keyed-paste.ts";
 import { paneSize } from "./paste-watch.ts";
@@ -262,6 +262,9 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
         const requireAgy = (identity: PendingIdentity, confirmedOtherForeground = false) =>
           verifyAgyArrival(arrival, identity, confirmedOtherForeground);
         const requireCodex = (identity: PendingIdentity) => verifyCodexArrival(arrival, identity);
+        /** Another agent than Agy is proven in front, or only the pane's shell while the runtime names none. */
+        const agyGone = ({ agent }: PendingIdentity, recognized: boolean, shellAlone: boolean) =>
+          agent !== "agy" && (recognized || (agent === null && shellAlone));
         // An authenticated machine bridge has already scoped the correlator to its
         // downstream principal (RelayReceiptIds); a bare unpaired socket has not.
         const scopedCommand = message.command_key && (client.data.deviceId || client.data.bridge || client.data.managedReceipts);
@@ -302,6 +305,11 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
           const lifetime = !previous && agent === undefined && message.pending_target === undefined ? options.currentLifetime?.() : undefined;
           const atArrival = lifetime ? agentGet(message.pane_id).catch(() => null) : undefined;
           const submitted = previous ? undefined : submittedPi(message.pane_id, atArrival);
+          /** A queue request has no shell fallback. Preserve evidence that Pi left while it waited. */
+          const leftPi = async (identity: PendingIdentity): Promise<void> => {
+            await submitted?.target;
+            submitted?.watchNonPi(identity);
+          };
           const enqueue = async (canRecover: boolean): Promise<SubmitReply> => {
             const text = pendingText(message.text);
             const mark = pending.mark(message.pane_id);
@@ -320,6 +328,14 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
               return { ok: true, pending: pending.enqueue(client, message.pane_id, message.id, text, null,
                 { ...identity, piSession }, true, agentOnly).message };
             }
+            const shellAlone = await onlyShellInFront(context.identity, context.agentInFront, context.processes);
+            const confirmedOther = agyGone(context.identity, context.agentInFront, shellAlone);
+            if (shellAlone) {
+              requireAgy(context.identity, confirmedOther);
+              requireCodex(context.identity);
+              if (context.identity.agent === null) await leftPi(context.identity);
+              throw noAgent();
+            }
             let target = message.pending_target;
             if (context.identity.agent === "opencode" && atArrival) {
               const shown = await atArrival;
@@ -327,14 +343,10 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
               if (!binding) throw targetChanged("opencode-binding-missing");
               target = binding;
             }
-            const confirmedOther = context.identity.agent !== "agy"
-              && (context.agentInFront || (context.identity.agent === null
-                && isKnownShellForeground(context.processes, context.identity.processPid)
-                && await windowsShellIdle(context.identity.processPid, context.processes)));
             const requireTarget = () => {
               requireAgy(context.identity, confirmedOther);
               requireCodex(context.identity);
-              // Reject if OmO exited to a shell/other agent while queued admission waited; same-agent session switches stay held (#6647).
+              // Reject if another agent replaced OmO while queued admission waited; same-agent session switches stay held (#6647).
               verifyOmoArrival(arrival, context.identity, true);
               if (agent !== undefined && agent !== context.identity.agent) throw targetChanged("queue-agent-mismatch");
               if (agent === "codex" && message.pending_target === undefined && context.identity.codexSelection !== undefined) {
@@ -356,16 +368,13 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
             if (withheld?.withheld) { noteSubmitted(message.pane_id, text, withheld); return { ok: true }; }
             typedDuringStart();
             if (context.identity.agent === null) {
-              // A queue request has no shell fallback. Preserve evidence that Pi left while it waited.
-              await submitted?.target;
-              submitted?.watchNonPi(context.identity);
-              throw new HerdrError(AGENT_NOT_READY.code, AGENT_NOT_READY.message);
+              await leftPi(context.identity);
+              throw noAgent();
             }
             const noPiSession = await pinPiSession(submitted, context.identity, context.agentInFront, context.processes);
             const initialHold = noPiSession ?? omoUnpinnedFault(context.identity) ?? (omoSwitchedFrom(arrival.omoDisplayedSession, context.identity) ? TARGET_CHANGED : undefined);
-            const shellAlone = await agentLeftItsShell(context.identity, context.agentInFront, context.processes);
             if (Date.now() - arrivedAt > (options.submitDeadlineMs ?? SUBMIT_DEADLINE_MS)) throw new HerdrError("submit_timeout", "This pending message waited too long; nothing was typed");
-            if (shellAlone || (agentOnly && !context.agentInFront)) throw new HerdrError(AGENT_NOT_READY.code, AGENT_NOT_READY.message);
+            if (agentOnly && !context.agentInFront) throw noAgent();
             const held = queueHeld(message.pane_id, false);
             const cardBlocked = context.cardBlocked || cardWaiting(message.pane_id);
             const native = agent !== undefined && canQueueText(agent, text) && (agent !== "claude" || localClaude(agent));
@@ -469,12 +478,10 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
             if (way?.left) throw new HerdrError("pending_lease_lost", "This message's page left the pane while it waited its turn; nothing was typed");
             const lease = arrived ?? pendingLease(client, message.pane_id);
             const context = await pendingContext(client, message.pane_id, lease, undefined, false, false, false, arrival.omoDisplayedSession);
-            const confirmedOther = context.identity.agent !== "agy"
-              && (context.agentInFront || (context.identity.agent === null
-                && isKnownShellForeground(context.processes, context.identity.processPid)
-                && await windowsShellIdle(context.identity.processPid, context.processes)));
-            requireAgy(context.identity, confirmedOther);
+            const shellAlone = await onlyShellInFront(context.identity, context.agentInFront, context.processes);
+            requireAgy(context.identity, agyGone(context.identity, context.agentInFront, shellAlone));
             requireCodex(context.identity);
+            if (shellAlone) throw noAgent();
             verifyOmoArrival(arrival, context.identity, true);
             if (Date.now() - arrivedAt > (options.submitDeadlineMs ?? SUBMIT_DEADLINE_MS)) throw new HerdrError("submit_timeout", "This message waited too long; nothing was typed");
             typedDuringStart();
@@ -490,12 +497,10 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
           if (message.typed === true && ompStarts.has(message.pane_id)) linesTyped.set(message.pane_id, (linesTyped.get(message.pane_id) ?? 0) + 1);
           const current = message.typed === true ? null : await currentIdentity(message.pane_id, null, null, originalPi);
           if (current) {
-            const confirmedOther = current.identity.agent !== "agy"
-              && (current.recognized || (current.identity.agent === null
-                && isKnownShellForeground(current.processes, current.identity.processPid)
-                && await windowsShellIdle(current.identity.processPid, current.processes)));
-            requireAgy(current.identity, confirmedOther);
+            const shellAlone = await onlyShellInFront(current.identity, current.recognized, current.processes);
+            requireAgy(current.identity, agyGone(current.identity, current.recognized, shellAlone));
             requireCodex(current.identity);
+            if (shellAlone) throw noAgent();
           }
           if (waitsForOmp()) return queueForOmp();
           // nobody had looked at this Claude when the message came; one sent from an OmO's conversation is for no Claude at all
@@ -523,13 +528,12 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
             }
             if (originalPi) adoptHeldPiPin(current.identity, originalPi);
           }
-          if (agentOnly && (current === null || !agentRuns(current.identity, current.recognized))) throw new HerdrError(AGENT_NOT_READY.code, AGENT_NOT_READY.message);
-          // Immediate OmO sends enforce arrival continuity (even if OmO exited to a shell) and the live-owner pin (#6646, #6647).
+          if (agentOnly && (current === null || !agentRuns(current.identity, current.recognized))) throw noAgent();
+          // Immediate OmO sends enforce arrival continuity (also where another program replaced OmO) and the live-owner pin (#6646, #6647).
           if (current) {
             verifyOmoArrival(arrival, current.identity);
             const omoFault = omoUnpinnedFault(current.identity);
             if (omoFault) throw new HerdrError(omoFault.code, omoFault.message);
-            if (await agentLeftItsShell(current.identity, current.recognized, current.processes)) throw new HerdrError(AGENT_NOT_READY.code, AGENT_NOT_READY.message);
           }
           sendingAt = new Date().toISOString();
           if (current) {

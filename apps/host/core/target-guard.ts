@@ -158,9 +158,9 @@ function plainInteractiveShell(argv: readonly string[]): boolean {
 }
 
 /**
- * When herdr reports no agent (`agent === null`), only a known interactive shell is an admissible
- * non-agent Chat target. An unknown foreground process (such as bare `node`/`bun`/`python`) may be
- * an unrecognized or starting agent and must fail closed instead of taking a generic paste + Enter (#6654).
+ * A known interactive shell, by its own program alone. An unknown foreground process (such as bare
+ * `node`/`bun`/`python`) may be an unrecognized or starting agent: where herdr reports no agent it takes
+ * no generic paste + Enter either (#6654), and is answered as a changed target, not as a pane without an agent.
  */
 export function isKnownShellForeground(processes: ProcessInfo | undefined, pid: number | null | undefined): boolean {
   if (pid == null) return false;
@@ -198,13 +198,17 @@ export async function windowsShellIdle(
 }
 
 /**
- * herdr can go on naming an agent that has exited (one its hooks reported, for as long as nothing else reports), and what
- * is in front then is the pane's shell, with nothing below it on Windows: a chat message typed there would run as a command.
- * `recognized`: the agent's own program is in front. Any other program, such as a wrapper of the agent's, is no shell.
+ * Only a shell takes what is typed there, with nothing below it on Windows: a chat message would run as a command. The
+ * pane's processes say so, not the page and not herdr, which can go on naming an agent that has exited (one its hooks
+ * reported) and names none a moment before the page hears of it. `recognized`: the agent's own program is in front. Any
+ * other program, such as a wrapper of the agent's, and processes that could not be read are no known shell. Nor is `cmd`
+ * anywhere but on Windows: it is Command Code's own command there. What else is listed beside a shell at its prompt is a
+ * helper of its own (`exec > >(tee log)`), and the shell still takes the line; a program it started has a job of its own.
  */
-export async function agentLeftItsShell(identity: Pick<PendingIdentity, "agent" | "processPid">, recognized: boolean, processes: ProcessInfo | undefined): Promise<boolean> {
-  return identity.agent !== null && !recognized && isKnownShellForeground(processes, identity.processPid)
-    && await windowsShellIdle(identity.processPid, processes);
+export async function onlyShellInFront({ processPid }: Pick<PendingIdentity, "processPid">, recognized: boolean, processes: ProcessInfo | undefined): Promise<boolean> {
+  const entry = processes?.foreground_processes?.find((candidate) => candidate.pid === processPid);
+  const commandCode = process.platform !== "win32" && /(?:^|\/)cmd$/u.test(entry?.argv?.[0] ?? entry?.name?.trim() ?? "");
+  return !recognized && !commandCode && isKnownShellForeground(processes, processPid) && await windowsShellIdle(processPid, processes);
 }
 
 export interface TargetWriterDeps {

@@ -1016,8 +1016,9 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
           if (refused !== undefined) throw refused;
           if (!(error instanceof HerdrError)) throw error;
           if (clearDraft !== undefined || sendAnyway) throw error;
-          // a message for an agent alone (#511) is never typed into what is there once the agent has gone
-          if ((agentOnly || agyTarget !== undefined) && (error.code === "agent_not_found" || error.code === "agent_not_ready")) throw new HerdrError("agent_not_ready", NO_AGENT_MESSAGE);
+          // a message for an agent alone (#511) is never typed into what is there once the agent has gone, nor is any other
+          // once this pane's own check found only a shell there: another look could miss it (Windows' process list)
+          if ((agentOnly || agyTarget !== undefined || error === writerRefusal()) && (error.code === "agent_not_found" || error.code === "agent_not_ready")) throw new HerdrError("agent_not_ready", NO_AGENT_MESSAGE);
           // nor typed past a collapsed queue: herdr cannot type only if the agent still runs, and Codex may exit first
           const queuedOnly = !agentOnly && error.code === "agent_blocked" && await blockedOnlyByCodexQueue(paneId);
           if (error.code !== "agent_not_found" && error.code !== "agent_not_ready" && !queuedOnly) throw error;

@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HC_METHODS } from "../../../scripts/hc-types.ts";
 import { corePids, stopTestCores } from "../../../scripts/test-hc.ts";
-import { herdrRpc, paneMoveBeside, paneMoveToNewTab, paneRead, paneSendKeys, paneSendText, ping, sessionSnapshot, tabRename, workspaceClose, workspaceCreate, workspaceRename } from "../herdr/client.ts";
+import { herdrRpc, paneMoveBeside, paneMoveToNewTab, paneProcessInfo, paneRead, paneSendKeys, paneSendText, ping, sessionSnapshot, tabRename, workspaceClose, workspaceCreate, workspaceRename } from "../herdr/client.ts";
+import { createServer } from "../index.ts";
 import { startCoreWire } from "./core-wire.ts";
 import { CoreAttachSession, PAINT_END } from "./attach-session.ts";
 import { encodeChord } from "./key-encoding.ts";
@@ -17,7 +18,7 @@ import { startShellAgent } from "../agents/shell-agents.ts";
 import { shellCommandLine } from "../platform/shell-quote.ts";
 import { ownTerminals } from "../../../packages/hc/own-terminals.ts";
 import { buildSnapshot } from "../../../packages/hc/snapshot.ts";
-import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
+import type { HerdrPane, ServerMessage } from "../../../packages/protocol/protocol.ts";
 
 /**
  * The hc client against a real hc, in a core of its own: a session name and state, config and
@@ -350,6 +351,58 @@ describe.skipIf(!bin)("hc client against a real hc", () => {
       await hc.call("terminal.send", { terminal: paneId, text: "after-start" }, WAIT_MS, AbortSignal.timeout(WAIT_MS));
       await workspaceClose(made.workspace.workspace_id, socket);
     } finally {
+      if (herdrSocket === undefined) delete process.env["HERDR_SOCKET"];
+      else process.env["HERDR_SOCKET"] = herdrSocket;
+      await adapter.stop();
+    }
+  }, TEST_MS);
+
+  it("runs no chat message in the shell of an agent that has just ended, and what the terminal types there still runs", async () => {
+    const socket = join(dir, "herdr-ended.sock");
+    const adapter = startCoreWire(hc, socket);
+    // the server reads the runtime's socket from here
+    const herdrSocket = process.env["HERDR_SOCKET"];
+    process.env["HERDR_SOCKET"] = socket;
+    const server = createServer({ port: 0, stateDir: join(dir, "ended-state") });
+    const results = new Map<number, { ok: boolean; code?: string }>();
+    let listed = false;
+    const page = new WebSocket(`ws://localhost:${server.port}/ws`);
+    page.addEventListener("message", (event) => {
+      const frame = JSON.parse(String(event.data)) as ServerMessage;
+      if (frame.type === "submit-result") { results.set(frame.id, frame); wake(); }
+      if (frame.type === "snapshot") { listed = true; wake(); }
+    });
+    const polled = async (label: string, check: () => boolean | Promise<boolean>): Promise<void> => {
+      for (const deadline = Date.now() + TEST_MS / 3; !await check(); await Bun.sleep(25)) if (Date.now() > deadline) throw new Error(`no ${label}`);
+    };
+    try {
+      const program = join(dir, "ended", "opencode"), script = join(dir, "ended.cjs"), started = join(dir, "ended-started"), ran = join(dir, "ended-ran");
+      mkdirSync(join(dir, "ended"));
+      copyFileSync(process.execPath, program);
+      chmodSync(program, 0o755);
+      writeFileSync(script, `process.stdin.once("data", () => process.exit(0)); require("node:fs").writeFileSync(process.argv[2], "");`);
+      const made = await workspaceCreate({ cwd: dir, label: "ended" }, socket);
+      const pane = made.root_pane.pane_id;
+      const agent = async () => (await sessionSnapshot(socket)).panes.find((row) => row.pane_id === pane)?.agent ?? null;
+      await until("snapshot for the page", () => listed);
+      await paneSendText(pane, `${shellCommandLine("posix", program, [script, started])}\n`, socket);
+      await polled("started agent", () => existsSync(started));
+      await polled("agent named by the core", async () => await agent() === "opencode");
+      await paneSendText(pane, "\n", socket);
+      await polled("shell in front again", async () => await agent() === null && (await paneProcessInfo(pane, socket))?.foreground_processes?.every((entry) => !entry.argv?.includes(script)) === true);
+      const submit = async (id: number, text: string, more: object = {}) => {
+        page.send(JSON.stringify({ type: "submit", id, pane_id: pane, text, payload: text, ...more }));
+        await until(`answer to message ${id}`, () => results.has(id));
+        return results.get(id);
+      };
+      expect(await submit(1, `touch '${ran}'`)).toMatchObject({ ok: false, code: "agent_not_ready" });
+      expect(await submit(2, `echo > '${ran}-typed'`, { typed: true })).toMatchObject({ ok: true });
+      await polled("line run by the shell", () => existsSync(`${ran}-typed`));
+      expect(existsSync(ran)).toBe(false);
+      await workspaceClose(made.workspace.workspace_id, socket);
+    } finally {
+      page.close();
+      await server.stop();
       if (herdrSocket === undefined) delete process.env["HERDR_SOCKET"];
       else process.env["HERDR_SOCKET"] = herdrSocket;
       await adapter.stop();

@@ -129,8 +129,8 @@ function serialByPane() {
 }
 
 it.each(["delivery first", "withdrawal first", "ambiguous delivery first", "ambiguous plain discard"] as const)("serializes held-copy resend and Edit against one disposition: %s", async (order) => {
-  // The resend targets a known shell. A missing foreground must hold before reaching the test writer.
-  processes.set("p", { shell_pid: 41000, foreground_processes: [{ pid: 41000, name: "bash", argv: ["bash"] }] });
+  // The resend targets an agent behind a wrapper. A missing foreground must hold before reaching the test writer.
+  processes.set("p", { shell_pid: 41000, foreground_processes: [{ pid: 41001, name: "bash", argv: ["/bin/bash", "/opt/gemini-wrapper"] }] });
   const ambiguous = order.startsWith("ambiguous");
   const { frames, clients, connect } = browsers();
   const first = connect("device"), second = connect("device"), typed: string[] = [];
@@ -143,7 +143,7 @@ it.each(["delivery first", "withdrawal first", "ambiguous delivery first", "ambi
       entered.resolve(); await release.promise; typed.push(text);
       if (ambiguous) throw new herdr.HerdrError("submit_changed", "Enter may have reached the terminal");
     },
-    clientSnapshot: async () => ({ panes: [{ pane_id: "p", terminal_id: "p", agent: null, agent_status: "idle" }] }) as SessionSnapshot,
+    clientSnapshot: async () => ({ panes: [{ pane_id: "p", terminal_id: "p", agent: "gemini", agent_status: "idle" }] }) as SessionSnapshot,
   });
   const item = delivery.pending.enqueue(first, "p", 1, "held text", null, { agent: "claude", terminalId: "p", session: null }, true);
   const resend = () => delivery.pendingFrames.submit(second, {

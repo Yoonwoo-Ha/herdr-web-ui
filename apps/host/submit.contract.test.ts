@@ -44,7 +44,10 @@ process.stdin.on("data", (chunk) => appendFileSync(out, JSON.stringify({ at: Dat
 
 interface Chunk { at: number; data: string }
 interface Recorder { pane: string; log: string }
+/** the pane's plain shell: chat is refused there, and only what is typed as terminal input goes in */
 let shell: Recorder;
+/** an agent behind a wrapper: herdr names it and cannot prompt it, as its program is not in front, so a message goes in as its payload */
+let wrapped: Recorder;
 let agent: Recorder;
 let resumeClaude: () => void;
 
@@ -259,6 +262,10 @@ beforeAll(async () => {
   copyFileSync(process.execPath, join(root, "bash"));
   chmodSync(join(root, "bash"), 0o755);
   shell = await recorder("shell", join(root, "bash"));
+  copyFileSync(process.execPath, join(root, "agent-wrapper"));
+  chmodSync(join(root, "agent-wrapper"), 0o755);
+  wrapped = await recorder("wrapped", join(root, "agent-wrapper"));
+  await herdrRpc("pane.report_agent", { pane_id: wrapped.pane, source: "manual", agent: "gemini", state: "idle" });
   const store = `CLAUDE_CONFIG_DIR='${root}'`;
   agent = await recorder("agent", join(root, "claude"), "", store);
   resumeClaude = await sessionRecord(agent.pane);
@@ -294,48 +301,48 @@ afterAll(async () => {
 describe("WebSocket submit", () => {
   it("rejects a held-copy resend combined with Send anyway before reserving or replaying its id", async () => {
     const socket = await Socket.connect();
-    const from = chunks(shell).length;
-    const frame = { type: "submit", pane_id: shell.pane, text: "combined-copy-541", payload: "combined-copy-541", resend_id: "combined-contract-541" };
+    const from = chunks(wrapped).length;
+    const frame = { type: "submit", pane_id: wrapped.pane, text: "combined-copy-541", payload: "combined-copy-541", resend_id: "combined-contract-541" };
     try {
       socket.send({ ...frame, id: 550, send_anyway: true });
       expect(await socket.result(550)).toMatchObject({ ok: false, code: "invalid_delivery" });
-      expect(typed(shell, from)).toBe("");
+      expect(typed(wrapped, from)).toBe("");
       socket.send({ ...frame, id: 551 });
       expect(await socket.result(551)).toMatchObject({ ok: true });
       socket.send({ ...frame, id: 552, send_anyway: true });
       expect(await socket.result(552)).toMatchObject({ ok: false, code: "invalid_delivery" });
       const barrier = new Promise<void>((resolve, reject) => {
-        const watcher = watch(dirname(shell.log), () => {
-          if (typed(shell, from).includes("combination-barrier541")) { clearTimeout(timer); watcher.close(); resolve(); }
+        const watcher = watch(dirname(wrapped.log), () => {
+          if (typed(wrapped, from).includes("combination-barrier541")) { clearTimeout(timer); watcher.close(); resolve(); }
         });
         const timer = setTimeout(() => { watcher.close(); reject(new Error("combination recorder barrier timed out")); }, 5000);
       });
-      socket.send({ type: "submit", id: 553, pane_id: shell.pane, text: "combination-barrier541", payload: "combination-barrier541" });
+      socket.send({ type: "submit", id: 553, pane_id: wrapped.pane, text: "combination-barrier541", payload: "combination-barrier541" });
       expect(await socket.result(553)).toMatchObject({ ok: true });
       await barrier;
-      expect(typed(shell, from).split("combined-copy-541").length - 1).toBe(1);
+      expect(typed(wrapped, from).split("combined-copy-541").length - 1).toBe(1);
     } finally { socket.close(); }
   }, 30_000);
 
   it("regression: sends one held-copy resend across two connections", async () => {
     const first = await Socket.connect(), second = await Socket.connect();
-    const from = chunks(shell).length;
+    const from = chunks(wrapped).length;
     try {
-      const frame = { type: "submit", pane_id: shell.pane, text: "held-copy-541", payload: "held-copy-541", resend_id: "held-copy-regression-541" };
+      const frame = { type: "submit", pane_id: wrapped.pane, text: "held-copy-541", payload: "held-copy-541", resend_id: "held-copy-regression-541" };
       first.send({ ...frame, id: 541 });
       second.send({ ...frame, id: 542 });
       expect(await first.result(541)).toMatchObject({ ok: true });
       expect(await second.result(542)).toMatchObject({ ok: true });
       const barrier = new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => { watcher.close(); reject(new Error("recorder barrier timed out")); }, 5000);
-        const watcher = watch(dirname(shell.log), () => {
-          if (typed(shell, from).includes("barrier541")) { clearTimeout(timer); watcher.close(); resolve(); }
+        const watcher = watch(dirname(wrapped.log), () => {
+          if (typed(wrapped, from).includes("barrier541")) { clearTimeout(timer); watcher.close(); resolve(); }
         });
       });
-      second.send({ type: "submit", id: 543, pane_id: shell.pane, text: "barrier541", payload: "barrier541" });
+      second.send({ type: "submit", id: 543, pane_id: wrapped.pane, text: "barrier541", payload: "barrier541" });
       expect(await second.result(543)).toMatchObject({ ok: true });
       await barrier;
-      expect(typed(shell, from).split("held-copy-541").length - 1).toBe(1);
+      expect(typed(wrapped, from).split("held-copy-541").length - 1).toBe(1);
     } finally { first.close(); second.close(); }
   }, 30_000);
   for (const failure of ["read", "menu", "clear", "keys", "send"] as const) {
@@ -378,7 +385,7 @@ describe("WebSocket submit", () => {
     const keys = spyOn(herdr, "paneSendKeys").mockResolvedValue(undefined);
     try {
       socket.send({ type: "submit", id: 810, pane_id: shell.pane, text: "echo hello", payload: "echo hello", clear_draft: "named draft" });
-      expect(await socket.result(810)).toMatchObject({ ok: false, code: "pending_target_changed" });
+      expect(await socket.result(810)).toMatchObject({ ok: false, code: "agent_not_ready" });
       expect(text).not.toHaveBeenCalled();
       expect(keys).not.toHaveBeenCalled();
       expect(prompt).not.toHaveBeenCalled();
@@ -557,18 +564,18 @@ describe("WebSocket submit", () => {
     }
   });
 
-  it("types the payload into a pane without an agent, then its own Enter after SUBMIT_DELAY_MS, and says so", async () => {
+  it("types the payload to an agent herdr cannot prompt, then its own Enter after SUBMIT_DELAY_MS, and says so", async () => {
     const socket = await Socket.connect();
     const delay = holdSubmitDelay();
     try {
-      const from = chunks(shell).length;
-      socket.send({ type: "submit", id: 1, pane_id: shell.pane, text: "hello", payload: paste("hello") });
+      const from = chunks(wrapped).length;
+      socket.send({ type: "submit", id: 1, pane_id: wrapped.pane, text: "hello", payload: paste("hello") });
       expect(await delay.waiting).toBe(SUBMIT_DELAY_MS);
-      await receivedText(shell, from, paste("hello"));
-      expect(typed(shell, from)).toBe(paste("hello"));
+      await receivedText(wrapped, from, paste("hello"));
+      expect(typed(wrapped, from)).toBe(paste("hello"));
       delay.release();
-      expect(await socket.result(1)).toMatchObject({ ok: true, pane_id: shell.pane });
-      const read = await received(shell, from, 1);
+      expect(await socket.result(1)).toMatchObject({ ok: true, pane_id: wrapped.pane });
+      const read = await received(wrapped, from, 1);
       expect(read.map((chunk) => chunk.data).join("")).toBe(`${paste("hello")}\r`);
       expect(read.at(-1)!.data).toBe("\r");
     } finally {
@@ -577,16 +584,17 @@ describe("WebSocket submit", () => {
     }
   }, 30_000);
 
-  // #7389: herdr goes on naming an agent its hooks reported after it exits, and a chat message sent then ran as a command
-  it("runs no chat message in the shell of an agent that has exited while herdr still names it", async () => {
-    const program = join(root, "left", "opencode"), started = join(root, "left-started"), ran = join(root, "left-ran");
+  // #7389: a chat message sent just after the agent exited ran as a command, while herdr still named the agent its hooks
+  // had reported, and also once herdr named none and the page had not heard of it (it asks for no agent_only then)
+  it.each([true, false])("runs no chat message in the shell of an agent that has exited (herdr still names it: %p)", async (named) => {
+    const program = join(root, `left-${named}`, "opencode"), started = join(root, `left-${named}-started`), ran = join(root, `left-${named}-ran`);
     mkdirSync(dirname(program), { recursive: true });
     copyFileSync(process.execPath, program);
     chmodSync(program, 0o755);
-    const script = join(root, "left.cjs");
+    const script = join(root, `left-${named}.cjs`);
     writeFileSync(script, `process.stdin.once("data", () => process.exit(0)); require("node:fs").writeFileSync(process.argv[2], "");`);
     const created = await herdrRpc<{ workspace: { workspace_id: string }; root_pane: { pane_id: string } }>(
-      "workspace.create", { label: "ovis-test-submit-left", cwd: root, focus: false });
+      "workspace.create", { label: `ovis-test-submit-left-${named}`, cwd: root, focus: false });
     workspaces.push(created.workspace.workspace_id);
     const pane = created.root_pane.pane_id;
     const socket = await Socket.connect();
@@ -602,10 +610,16 @@ describe("WebSocket submit", () => {
         if (Date.now() > deadline) throw new Error("the agent did not leave its pane within 10s");
         await Bun.sleep(25);
       }
-      expect((await herdr.paneGet(pane)).agent).toBe("opencode");
+      if (!named) await herdrRpc("pane.release_agent", { pane_id: pane, source: "manual", agent: "opencode" });
+      expect((await herdr.paneGet(pane)).agent ?? null).toBe(named ? "opencode" : null);
       const text = `touch '${ran}'`;
       socket.send({ type: "submit", id: 22, pane_id: pane, text, payload: text });
       expect(await socket.result(22)).toMatchObject({ ok: false, code: "agent_not_ready" });
+      await attached(socket, pane);
+      for (const [id, delivery] of [[24, "queue"], [25, "hold"]] as const) {
+        socket.send({ type: "submit", id, pane_id: pane, text, payload: text, delivery });
+        expect(await socket.result(id)).toMatchObject({ ok: false, code: "agent_not_ready" });
+      }
       // what the terminal types there is the shell's, and lands behind anything the message had left
       socket.send({ type: "submit", id: 23, pane_id: pane, text: `echo > '${ran}-typed'`, payload: `echo > '${ran}-typed'`, typed: true });
       expect(await socket.result(23)).toMatchObject({ ok: true });
@@ -619,10 +633,10 @@ describe("WebSocket submit", () => {
   it("closes a trailing @file mention inside the paste markers of a payload typed without agent.prompt", async () => {
     const socket = await Socket.connect();
     try {
-      const from = chunks(shell).length;
-      socket.send({ type: "submit", id: 21, pane_id: shell.pane, text: "look at @/tmp/shot.png", payload: paste("look at @/tmp/shot.png") });
+      const from = chunks(wrapped).length;
+      socket.send({ type: "submit", id: 21, pane_id: wrapped.pane, text: "look at @/tmp/shot.png", payload: paste("look at @/tmp/shot.png") });
       expect(await socket.result(21)).toMatchObject({ ok: true });
-      const read = await received(shell, from, 1);
+      const read = await received(wrapped, from, 1);
       const enter = read.findIndex((chunk) => chunk.data.includes("\r"));
       expect(read.slice(0, enter).map((chunk) => chunk.data).join("")).toBe(paste("look at @/tmp/shot.png "));
     } finally {
@@ -657,7 +671,7 @@ describe("WebSocket submit", () => {
       const from = chunks(shell).length;
       socket.send({ type: "submit", id: 1201, pane_id: shell.pane, text: "> quote\ncomment", payload: paste("> quote\rcomment"), agent_only: true });
       expect(await socket.result(1201)).toMatchObject({ ok: false, code: "agent_not_ready" });
-      socket.send({ type: "submit", id: 1202, pane_id: shell.pane, text: "after", payload: paste("after") });
+      socket.send({ type: "submit", id: 1202, pane_id: shell.pane, text: "after", payload: paste("after"), typed: true });
       expect(await socket.result(1202)).toMatchObject({ ok: true });
       expect((await received(shell, from, 1)).map((chunk) => chunk.data).join("")).toBe(`${paste("after")}\r`);
     } finally {
@@ -728,7 +742,7 @@ describe("WebSocket submit", () => {
         expect(await socket.result(id)).toMatchObject({ ok: false, code: "agent_not_ready" });
       }
       expect(socket.seen.filter((frame) => frame.type === "pending-messages" && frame.pane_id === shell.pane && frame.messages.length > 0)).toEqual([]);
-      socket.send({ type: "submit", id: 1208, pane_id: shell.pane, text: "after", payload: paste("after") });
+      socket.send({ type: "submit", id: 1208, pane_id: shell.pane, text: "after", payload: paste("after"), typed: true });
       expect(await socket.result(1208)).toMatchObject({ ok: true });
       expect((await received(shell, from, 1)).map((chunk) => chunk.data).join("")).toBe(`${paste("after")}\r`);
     } finally {
@@ -1916,15 +1930,15 @@ describe("WebSocket submit", () => {
   it("keeps other input behind a message in flight: a Stop right after Send lands after its Enter", async () => {
     const socket = await Socket.connect();
     try {
-      socket.send({ type: "attach", pane_id: shell.pane, cols: 100, rows: 30 });
-      await socket.waitFor((message) => message.type === "pty-data" && message.pane_id === shell.pane);
-      const from = chunks(shell).length;
-      socket.send({ type: "submit", id: 4, pane_id: shell.pane, text: "one", payload: "one" });
-      socket.send({ type: "input", pane_id: shell.pane, text: "\u001b" });
-      socket.send({ type: "submit", id: 5, pane_id: shell.pane, text: "two", payload: "two" });
+      socket.send({ type: "attach", pane_id: wrapped.pane, cols: 100, rows: 30 });
+      await socket.waitFor((message) => message.type === "pty-data" && message.pane_id === wrapped.pane);
+      const from = chunks(wrapped).length;
+      socket.send({ type: "submit", id: 4, pane_id: wrapped.pane, text: "one", payload: "one" });
+      socket.send({ type: "input", pane_id: wrapped.pane, text: "\u001b" });
+      socket.send({ type: "submit", id: 5, pane_id: wrapped.pane, text: "two", payload: "two" });
       await socket.result(5);
-      await received(shell, from, 2);
-      expect(typed(shell, from)).toBe("one\r\u001btwo\r");
+      await received(wrapped, from, 2);
+      expect(typed(wrapped, from)).toBe("one\r\u001btwo\r");
     } finally {
       socket.close();
     }
@@ -1945,17 +1959,17 @@ describe("WebSocket submit", () => {
     });
     const sendText = spyOn(herdr, "paneSendText").mockImplementation(async (...args) => {
       const result = await originalSendText(...args);
-      if (args[0] === shell.pane && args[1] === "after") releaseStop?.();
+      if (args[0] === wrapped.pane && args[1] === "after") releaseStop?.();
       return result;
     });
     try {
-      await attached(socket, shell.pane);
-      const from = chunks(shell).length;
-      socket.send({ type: "input", pane_id: shell.pane, text: "\u001b", stop: true });
-      socket.send({ type: "submit", id: 8, pane_id: shell.pane, text: "after", payload: "after" });
+      await attached(socket, wrapped.pane);
+      const from = chunks(wrapped).length;
+      socket.send({ type: "input", pane_id: wrapped.pane, text: "\u001b", stop: true });
+      socket.send({ type: "submit", id: 8, pane_id: wrapped.pane, text: "after", payload: "after" });
       expect(await socket.result(8)).toMatchObject({ ok: true });
-      await received(shell, from, 1);
-      expect(typed(shell, from)).toBe("\u001bafter\r");
+      await received(wrapped, from, 1);
+      expect(typed(wrapped, from)).toBe("\u001bafter\r");
     } finally {
       write.mockRestore();
       sendText.mockRestore();
@@ -2004,23 +2018,23 @@ describe("WebSocket submit", () => {
     let now = 1_800_000_000_000;
     const clock = spyOn(Date, "now").mockImplementation(() => now);
     try {
-      const from = chunks(shell).length;
+      const from = chunks(wrapped).length;
       const typing = new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => { watcher.close(); reject(new Error(`the first message was not typed within 10s: ${JSON.stringify(typed(shell, from))}`)); }, 10_000);
-        const watcher = watch(dirname(shell.log), () => {
-          if (typed(shell, from).includes("first")) { clearTimeout(timer); watcher.close(); resolve(); }
+        const timer = setTimeout(() => { watcher.close(); reject(new Error(`the first message was not typed within 10s: ${JSON.stringify(typed(wrapped, from))}`)); }, 10_000);
+        const watcher = watch(dirname(wrapped.log), () => {
+          if (typed(wrapped, from).includes("first")) { clearTimeout(timer); watcher.close(); resolve(); }
         });
       });
-      socket.send({ type: "submit", id: 1, pane_id: shell.pane, text: "first", payload: "first" });
-      socket.send({ type: "submit", id: 2, pane_id: shell.pane, text: "late", payload: "late" });
+      socket.send({ type: "submit", id: 1, pane_id: wrapped.pane, text: "first", payload: "first" });
+      socket.send({ type: "submit", id: 2, pane_id: wrapped.pane, text: "late", payload: "late" });
       await typing;
       now += 500 + 1;
       expect(await socket.result(1)).toMatchObject({ ok: true });
       expect(await socket.result(2)).toMatchObject({ ok: false, code: "submit_timeout" });
       // the second was refused at its turn, before anything of it was typed; the recorder logs the
       // first's Enter on its own time, so the check waits for it
-      await received(shell, from, 1);
-      expect(typed(shell, from)).toBe("first\r");
+      await received(wrapped, from, 1);
+      expect(typed(wrapped, from)).toBe("first\r");
     } finally {
       clock.mockRestore();
       socket.close();
@@ -2032,14 +2046,14 @@ describe("WebSocket submit", () => {
     const socket = await Socket.connect();
     const delay = holdSubmitDelay();
     try {
-      const from = chunks(shell).length;
-      socket.send({ type: "submit", id: 6, pane_id: shell.pane, text: "gone", payload: "gone" });
+      const from = chunks(wrapped).length;
+      socket.send({ type: "submit", id: 6, pane_id: wrapped.pane, text: "gone", payload: "gone" });
       // the sender leaves between the paste and its Enter
       expect(await delay.waiting).toBe(SUBMIT_DELAY_MS);
       await socket.closed();
       delay.release();
-      await received(shell, from, 1);
-      expect(typed(shell, from)).toBe("gone\r");
+      await received(wrapped, from, 1);
+      expect(typed(wrapped, from)).toBe("gone\r");
     } finally {
       delay.restore();
       socket.close();
@@ -2050,19 +2064,19 @@ describe("WebSocket submit", () => {
     const gone = await Socket.connect();
     const socket = await Socket.connect();
     try {
-      gone.send({ type: "attach", pane_id: shell.pane, cols: 100, rows: 30 });
-      await gone.waitFor((message) => message.type === "pty-data" && message.pane_id === shell.pane);
-      const from = chunks(shell).length;
+      gone.send({ type: "attach", pane_id: wrapped.pane, cols: 100, rows: 30 });
+      await gone.waitFor((message) => message.type === "pty-data" && message.pane_id === wrapped.pane);
+      const from = chunks(wrapped).length;
       // the message is finished for a sender that left; the Stop and the Enter behind it are not
-      gone.send({ type: "submit", id: 30, pane_id: shell.pane, text: "one", payload: "one" });
-      gone.send({ type: "input", pane_id: shell.pane, text: "\u001b" });
-      gone.send({ type: "keys", pane_id: shell.pane, keys: ["Enter"] });
+      gone.send({ type: "submit", id: 30, pane_id: wrapped.pane, text: "one", payload: "one" });
+      gone.send({ type: "input", pane_id: wrapped.pane, text: "\u001b" });
+      gone.send({ type: "keys", pane_id: wrapped.pane, keys: ["Enter"] });
       gone.close();
-      await received(shell, from, 1);
-      socket.send({ type: "submit", id: 31, pane_id: shell.pane, text: "two", payload: "two" });
+      await received(wrapped, from, 1);
+      socket.send({ type: "submit", id: 31, pane_id: wrapped.pane, text: "two", payload: "two" });
       await socket.result(31);
-      await received(shell, from, 2);
-      expect(typed(shell, from)).toBe("one\rtwo\r");
+      await received(wrapped, from, 2);
+      expect(typed(wrapped, from)).toBe("one\rtwo\r");
     } finally {
       gone.close();
       socket.close();
@@ -2158,13 +2172,13 @@ describe("a herdr without terminal attach (Windows)", () => {
   it("keeps unattached typing behind a message in flight: a Stop right after Send lands after its Enter", async () => {
     const socket = await Socket.connect(bare.port);
     try {
-      const from = chunks(shell).length;
-      socket.send({ type: "submit", id: 21, pane_id: shell.pane, text: "one", payload: "one" });
-      socket.send({ type: "input", pane_id: shell.pane, text: "\u001b" });
-      socket.send({ type: "submit", id: 22, pane_id: shell.pane, text: "two", payload: "two" });
+      const from = chunks(wrapped).length;
+      socket.send({ type: "submit", id: 21, pane_id: wrapped.pane, text: "one", payload: "one" });
+      socket.send({ type: "input", pane_id: wrapped.pane, text: "\u001b" });
+      socket.send({ type: "submit", id: 22, pane_id: wrapped.pane, text: "two", payload: "two" });
       await socket.result(22);
-      await received(shell, from, 2);
-      expect(typed(shell, from)).toBe("one\r\u001btwo\r");
+      await received(wrapped, from, 2);
+      expect(typed(wrapped, from)).toBe("one\r\u001btwo\r");
     } finally {
       socket.close();
     }
@@ -2178,15 +2192,15 @@ describe("typing without terminal attach, at the edges", () => {
     const unsure = createServer({ port: 0, stateDir: join(root, "push-unsure"), terminalAttach: () => asked });
     const socket = await Socket.connect(unsure.port);
     try {
-      const from = chunks(shell).length;
-      socket.send({ type: "submit", id: 23, pane_id: shell.pane, text: "one", payload: "one" });
-      socket.send({ type: "input", pane_id: shell.pane, text: "\u001b" });
-      socket.send({ type: "submit", id: 24, pane_id: shell.pane, text: "two", payload: "two" });
+      const from = chunks(wrapped).length;
+      socket.send({ type: "submit", id: 23, pane_id: wrapped.pane, text: "one", payload: "one" });
+      socket.send({ type: "input", pane_id: wrapped.pane, text: "\u001b" });
+      socket.send({ type: "submit", id: 24, pane_id: wrapped.pane, text: "two", payload: "two" });
       await socket.result(23);
       answer(false);
       await socket.result(24);
-      await received(shell, from, 2);
-      expect(typed(shell, from)).toBe("one\r\u001btwo\r");
+      await received(wrapped, from, 2);
+      expect(typed(wrapped, from)).toBe("one\r\u001btwo\r");
     } finally {
       answer(false);
       socket.close();
@@ -2199,15 +2213,15 @@ describe("typing without terminal attach, at the edges", () => {
     const gone = await Socket.connect(bare.port);
     const socket = await Socket.connect(bare.port);
     try {
-      const from = chunks(shell).length;
-      gone.send({ type: "submit", id: 25, pane_id: shell.pane, text: "one", payload: "one" });
-      gone.send({ type: "input", pane_id: shell.pane, text: "\u001b" });
+      const from = chunks(wrapped).length;
+      gone.send({ type: "submit", id: 25, pane_id: wrapped.pane, text: "one", payload: "one" });
+      gone.send({ type: "input", pane_id: wrapped.pane, text: "\u001b" });
       gone.close();
-      await received(shell, from, 1);
-      socket.send({ type: "submit", id: 26, pane_id: shell.pane, text: "two", payload: "two" });
+      await received(wrapped, from, 1);
+      socket.send({ type: "submit", id: 26, pane_id: wrapped.pane, text: "two", payload: "two" });
       await socket.result(26);
-      await received(shell, from, 2);
-      expect(typed(shell, from)).toBe("one\rtwo\r");
+      await received(wrapped, from, 2);
+      expect(typed(wrapped, from)).toBe("one\rtwo\r");
     } finally {
       socket.close();
       await bare.stop();
@@ -2222,20 +2236,20 @@ describe("typing without terminal attach, at the edges", () => {
     try {
       for (const [id, again] of [[41, false], [43, true]] as const) {
         const mark = socket.seen.length;
-        socket.send({ type: "attach", pane_id: shell.pane, cols: 80, rows: 24 });
-        await since(mark, (message) => message.type === "pty-data" && message.pane_id === shell.pane);
-        const from = chunks(shell).length;
-        socket.send({ type: "submit", id, pane_id: shell.pane, text: "one", payload: "one" });
-        socket.send({ type: "input", pane_id: shell.pane, text: "typed" });
-        socket.send({ type: "detach", pane_id: shell.pane });
-        if (again) socket.send({ type: "attach", pane_id: shell.pane, cols: 80, rows: 24 });
+        socket.send({ type: "attach", pane_id: wrapped.pane, cols: 80, rows: 24 });
+        await since(mark, (message) => message.type === "pty-data" && message.pane_id === wrapped.pane);
+        const from = chunks(wrapped).length;
+        socket.send({ type: "submit", id, pane_id: wrapped.pane, text: "one", payload: "one" });
+        socket.send({ type: "input", pane_id: wrapped.pane, text: "typed" });
+        socket.send({ type: "detach", pane_id: wrapped.pane });
+        if (again) socket.send({ type: "attach", pane_id: wrapped.pane, cols: 80, rows: 24 });
         expect(await socket.result(id)).toMatchObject({ ok: true });
-        socket.send({ type: "submit", id: id + 1, pane_id: shell.pane, text: "two", payload: "two" });
+        socket.send({ type: "submit", id: id + 1, pane_id: wrapped.pane, text: "two", payload: "two" });
         await socket.result(id + 1);
-        await received(shell, from, 2);
-        expect(typed(shell, from)).toBe("one\rtwo\r");
-        await since(mark, (message) => message.type === "error" && message.code === "input_failed" && message.pane_id === shell.pane);
-        if (again) socket.send({ type: "detach", pane_id: shell.pane });
+        await received(wrapped, from, 2);
+        expect(typed(wrapped, from)).toBe("one\rtwo\r");
+        await since(mark, (message) => message.type === "error" && message.code === "input_failed" && message.pane_id === wrapped.pane);
+        if (again) socket.send({ type: "detach", pane_id: wrapped.pane });
       }
     } finally {
       socket.close();
@@ -2251,24 +2265,24 @@ describe("typing without terminal attach, at the edges", () => {
     const entered = deferred();
     const originalSend = herdr.paneSendText;
     const send = spyOn(herdr, "paneSendText").mockImplementation(async (paneId, text, socketPath) => {
-      if (paneId === shell.pane && text === "one") { entered.resolve(); await gate.promise; }
+      if (paneId === wrapped.pane && text === "one") { entered.resolve(); await gate.promise; }
       return originalSend(paneId, text, socketPath);
     });
     try {
-      for (const socket of [keeper, sender]) await attached(socket, shell.pane);
-      const from = chunks(shell).length;
-      sender.send({ type: "submit", id: 51, pane_id: shell.pane, text: "one", payload: "one" });
+      for (const socket of [keeper, sender]) await attached(socket, wrapped.pane);
+      const from = chunks(wrapped).length;
+      sender.send({ type: "submit", id: 51, pane_id: wrapped.pane, text: "one", payload: "one" });
       await entered.promise;
-      sender.send({ type: "input", pane_id: shell.pane, text: "typed" });
-      sender.send({ type: "detach", pane_id: shell.pane });
-      const mark = await attached(sender, shell.pane);
+      sender.send({ type: "input", pane_id: wrapped.pane, text: "typed" });
+      sender.send({ type: "detach", pane_id: wrapped.pane });
+      const mark = await attached(sender, wrapped.pane);
       gate.resolve();
       expect(await sender.result(51)).toMatchObject({ ok: true });
-      await sender.waitFor((message) => sender.seen.indexOf(message) >= mark && message.type === "error" && message.code === "input_failed" && message.pane_id === shell.pane);
-      keeper.send({ type: "submit", id: 52, pane_id: shell.pane, text: "two", payload: "two" });
+      await sender.waitFor((message) => sender.seen.indexOf(message) >= mark && message.type === "error" && message.code === "input_failed" && message.pane_id === wrapped.pane);
+      keeper.send({ type: "submit", id: 52, pane_id: wrapped.pane, text: "two", payload: "two" });
       await keeper.result(52);
-      await received(shell, from, 2);
-      expect(typed(shell, from)).toBe("one\rtwo\r");
+      await received(wrapped, from, 2);
+      expect(typed(wrapped, from)).toBe("one\rtwo\r");
     } finally {
       gate.resolve();
       send.mockRestore();
@@ -2288,25 +2302,25 @@ describe("typing without terminal attach, at the edges", () => {
     let held = false;
     const read = spyOn(herdr, "paneRead").mockImplementation(async (options, socketPath) => {
       const screen = await originalRead(options, socketPath);
-      if (held || options.paneId !== shell.pane || options.source !== "detection" || options.format !== "text") return screen;
+      if (held || options.paneId !== wrapped.pane || options.source !== "detection" || options.format !== "text") return screen;
       held = true;
       entered.resolve();
       await gate.promise;
       return { ...screen, text: "Password:" };
     });
     try {
-      for (const socket of [keeper, sender]) await attached(socket, shell.pane);
-      const from = chunks(shell).length;
-      sender.send({ type: "secret", id: 61, pane_id: shell.pane, prompt: "Password:", secret: "sensitive" });
+      for (const socket of [keeper, sender]) await attached(socket, wrapped.pane);
+      const from = chunks(wrapped).length;
+      sender.send({ type: "secret", id: 61, pane_id: wrapped.pane, prompt: "Password:", secret: "sensitive" });
       await entered.promise;
-      sender.send({ type: "detach", pane_id: shell.pane });
-      await attached(sender, shell.pane);
+      sender.send({ type: "detach", pane_id: wrapped.pane });
+      await attached(sender, wrapped.pane);
       gate.resolve();
       expect(await sender.waitFor((message) => message.type === "secret-result" && message.id === 61)).toMatchObject({ ok: false, code: "not_attached" });
-      keeper.send({ type: "submit", id: 62, pane_id: shell.pane, text: "two", payload: "two" });
+      keeper.send({ type: "submit", id: 62, pane_id: wrapped.pane, text: "two", payload: "two" });
       await keeper.result(62);
-      await received(shell, from, 1);
-      expect(typed(shell, from)).toBe("two\r");
+      await received(wrapped, from, 1);
+      expect(typed(wrapped, from)).toBe("two\r");
     } finally {
       gate.resolve();
       read.mockRestore();
@@ -2445,24 +2459,24 @@ describe("typing without terminal attach, at the edges", () => {
     const entered = deferred();
     const originalKeys = herdr.paneSendKeys;
     const keys = spyOn(herdr, "paneSendKeys").mockImplementation(async (paneId, sent, socketPath, guard) => {
-      if (paneId === shell.pane) { entered.resolve(); await gate.promise; }
+      if (paneId === wrapped.pane) { entered.resolve(); await gate.promise; }
       return originalKeys(paneId, sent, socketPath, guard);
     });
     try {
-      for (const socket of [keeper, sender]) await attached(socket, shell.pane);
-      const from = chunks(shell).length;
-      sender.send({ type: "keys", pane_id: shell.pane, keys: ["Enter"] });
+      for (const socket of [keeper, sender]) await attached(socket, wrapped.pane);
+      const from = chunks(wrapped).length;
+      sender.send({ type: "keys", pane_id: wrapped.pane, keys: ["Enter"] });
       await entered.promise;
       sender.send({ type: "role", mode: "observe" });
       await sender.waitFor((message) => message.type === "role-ack" && message.mode === "observe");
       sender.send({ type: "role", mode: "interact" });
       await sender.waitFor((message) => message.type === "role-ack" && message.mode === "interact");
       gate.resolve();
-      await sender.waitFor((message) => message.type === "error" && message.code === "input_failed" && message.pane_id === shell.pane);
-      keeper.send({ type: "submit", id: 65, pane_id: shell.pane, text: "two", payload: "two" });
+      await sender.waitFor((message) => message.type === "error" && message.code === "input_failed" && message.pane_id === wrapped.pane);
+      keeper.send({ type: "submit", id: 65, pane_id: wrapped.pane, text: "two", payload: "two" });
       await keeper.result(65);
-      await received(shell, from, 1);
-      expect(typed(shell, from)).toBe("two\r");
+      await received(wrapped, from, 1);
+      expect(typed(wrapped, from)).toBe("two\r");
     } finally {
       gate.resolve();
       keys.mockRestore();
@@ -2586,16 +2600,16 @@ describe("typing without terminal attach, at the edges", () => {
     let held = false;
     const read = spyOn(herdr, "paneRead").mockImplementation(async (options, socketPath) => {
       const screen = await originalRead(options, socketPath);
-      if (held || options.paneId !== shell.pane || options.source !== "detection" || options.format !== "text") return screen;
+      if (held || options.paneId !== wrapped.pane || options.source !== "detection" || options.format !== "text") return screen;
       held = true;
       entered.resolve();
       await gate.promise;
       return { ...screen, text: "Password:" };
     });
     try {
-      for (const socket of [keeper, sender]) await attached(socket, shell.pane);
-      const from = chunks(shell).length;
-      sender.send({ type: "secret", id: 63, pane_id: shell.pane, prompt: "Password:", secret: "sensitive" });
+      for (const socket of [keeper, sender]) await attached(socket, wrapped.pane);
+      const from = chunks(wrapped).length;
+      sender.send({ type: "secret", id: 63, pane_id: wrapped.pane, prompt: "Password:", secret: "sensitive" });
       await entered.promise;
       sender.send({ type: "role", mode: "observe" });
       await sender.waitFor((message) => message.type === "role-ack" && message.mode === "observe");
@@ -2603,10 +2617,10 @@ describe("typing without terminal attach, at the edges", () => {
       await sender.waitFor((message) => message.type === "role-ack" && message.mode === "interact");
       gate.resolve();
       expect(await sender.waitFor((message) => message.type === "secret-result" && message.id === 63)).toMatchObject({ ok: false, code: "read_only" });
-      keeper.send({ type: "submit", id: 64, pane_id: shell.pane, text: "two", payload: "two" });
+      keeper.send({ type: "submit", id: 64, pane_id: wrapped.pane, text: "two", payload: "two" });
       await keeper.result(64);
-      await received(shell, from, 1);
-      expect(typed(shell, from)).toBe("two\r");
+      await received(wrapped, from, 1);
+      expect(typed(wrapped, from)).toBe("two\r");
     } finally {
       gate.resolve();
       read.mockRestore();

@@ -16,7 +16,8 @@ import * as processStart from "../platform/process-start.ts";
 import * as processEnv from "../platform/process-env.ts";
 import * as windowsProcesses from "../platform/windows-processes.ts";
 import { recentProcessTable } from "../agents/common/agent-processes.ts";
-import { FALLBACK_ENTER_WITHHELD_MESSAGE } from "../../../packages/protocol/submit-outcome.ts";
+import { AGENT_CATALOG } from "../../../packages/protocol/agent-catalog.ts";
+import { FALLBACK_ENTER_WITHHELD_MESSAGE, NO_AGENT_MESSAGE } from "../../../packages/protocol/submit-outcome.ts";
 import * as codexApprovals from "../approvals/codex.ts";
 import * as codexMod from "../agents/codex/codex.ts";
 import { watchCodexResume } from "../agents/codex/codex-resume-hint.ts";
@@ -36,14 +37,18 @@ import { agySteeringPending, interruptCodexSteering } from "../agents/codex/code
 import { connectionData, type Client } from "./connections.ts";
 import { holdingCore, PAINTS } from "./holding-core.fake.ts";
 import { createSubmitText } from "./composer.ts";
+import { AGENT_NOT_READY, TARGET_CHANGED } from "./pending-dispatch.ts";
 import { createPendingDelivery, type Frame } from "./pending.ts";
 import { claudeGeneration, forgetAbsentClaudePanes } from "../agents/claude/claude-selection.ts";
 import { observeClaude } from "../agents/claude/claude-generation.ts";
-import { captureSubmittedTarget, createTargetWriter, isKnownShellForeground, TARGET_CHANGED_FAULT, verifyAgyArrival, verifyCodexArrival, verifyOmoArrival, windowsShellIdle, type SubmittedTarget } from "./target-guard.ts";
+import { captureSubmittedTarget, createTargetWriter, isKnownShellForeground, onlyShellInFront, TARGET_CHANGED_FAULT, verifyAgyArrival, verifyCodexArrival, verifyOmoArrival, windowsShellIdle, type SubmittedTarget } from "./target-guard.ts";
 
 afterEach(() => {
   mock.restore();
 });
+
+/** What a run of a test on Windows asks for the processes below a pane's shell: none. */
+const nothingBelow = (program: string) => spyOn(windowsProcesses, "windowsProcessTable").mockResolvedValue([{ pid: 41000, parent: 1, path: null, commandLine: program }]);
 
 const FACTS = {
   attached: true, origin: true, sameAttachment: true, samePty: true, sameClaim: true,
@@ -86,7 +91,7 @@ function makeDelivery({
     submitText, authorizeSocket: () => {}, clientSnapshot, omo,
     SUBMIT_DEADLINE_MS: deadline, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
   } as unknown as Parameters<typeof createPendingDelivery>[0]);
-  const submit = (id: number, text: string, options: Pick<Frame<"submit">, "delivery" | "command_key" | "agent_only"> = {}) =>
+  const submit = (id: number, text: string, options: Pick<Frame<"submit">, "delivery" | "command_key" | "agent_only" | "typed"> = {}) =>
     delivery.pendingFrames.submit(owner, { type: "submit", id, pane_id: paneId, text, payload: text, delivery: "immediate", ...options });
   const result = (id: number) => frames.find((frame) => frame.type === "submit-result" && frame.id === id);
   const steer = (pending_id: string) => delivery.pendingFrames["pending-action"](owner, {
@@ -103,7 +108,7 @@ function makeDelivery({
 }
 
 describe("Unified target guard: arrival capture & transport-boundary enforcement", () => {
-  it("#6654: refuses immediate Chat send to an unknown non-shell foreground writer (bare node) while allowing a known shell", async () => {
+  it("#6654: refuses immediate Chat send where herdr names no agent: to an unknown program (bare node) and to a known shell, which takes only the terminal's own line", async () => {
     expect(isKnownShellForeground({ pane_id: "p", shell_pid: 100, foreground_processes: [{ pid: 200, name: "node", argv: ["node"] }] }, 200)).toBe(false);
     expect(isKnownShellForeground({ pane_id: "p", shell_pid: 100, foreground_processes: [{ pid: 100, name: "bash", argv: ["bash"] }] }, 100)).toBe(true);
 
@@ -125,10 +130,13 @@ describe("Unified target guard: arrival capture & transport-boundary enforcement
     expect(result(1)).toMatchObject({ ok: false, code: "pending_target_changed" });
     expect(submitted).toEqual([]);
 
-    // Control: known interactive shell (bash) is still accepted.
     fg = { pid: 41000, name: "bash", argv: ["bash"] };
-    await submit(2, "echo ok");
-    expect(result(2)).toMatchObject({ ok: true });
+    nothingBelow("bash");
+    await submit(2, "echo no");
+    expect(result(2)).toMatchObject({ ok: false, code: "agent_not_ready" });
+    expect(submitted).toEqual([]);
+    await submit(3, "echo ok", { typed: true });
+    expect(result(3)).toMatchObject({ ok: true });
     expect(submitted).toEqual(["echo ok"]);
   });
 
@@ -799,6 +807,7 @@ describe("Unified target guard: arrival capture & transport-boundary enforcement
       submitText: async (_pane: string, text: string) => { submitted.push(text); }, omo: { sessionOf: () => (exitedToShell ? null : { sessionId: "session-A", cwd: "/w" }) },
     });
 
+    nothingBelow("bash");
     const gate = Promise.withResolvers<void>();
     const blocker = serialize("p", () => gate.promise);
     // Ordinary immediate Chat message (agent_only omitted) arrives while OmO session-A is displayed.
@@ -809,7 +818,7 @@ describe("Unified target guard: arrival capture & transport-boundary enforcement
     await Promise.all([blocker, pendingSubmit]);
 
     expect(submitted).toEqual([]);
-    expect(result(1)).toMatchObject({ ok: false, code: "pending_target_changed" });
+    expect(result(1)).toMatchObject({ ok: false, code: "agent_not_ready" });
   });
 
   it.skipIf(process.platform === "win32")("queued OmO transport guard receives the verified pane cwd even when tracker has no session yet", async () => {
@@ -858,7 +867,7 @@ describe("Unified target guard: arrival capture & transport-boundary enforcement
     expect(seenCwds.every((cwd) => cwd === "/work/project")).toBe(true);
   });
 
-  it("accepts recognized interactive shells and herdr-core default Windows PowerShell prompt hook while rejecting arbitrary commands", async () => {
+  it("knows interactive shells and herdr-core's default Windows PowerShell prompt hook from arbitrary commands", async () => {
     const HC_SHELL = [
       "powershell.exe", "-NoExit", "-Command",
       "$global:__hc_prompt = $function:prompt; function global:prompt { $p = & $global:__hc_prompt; $p }",
@@ -885,19 +894,22 @@ describe("Unified target guard: arrival capture & transport-boundary enforcement
       expect(isKnownShellForeground({ pane_id: "p", shell_pid: 100, foreground_processes: [{ pid: 100, name: "shell", argv }] }, 100)).toBe(false);
     }
 
-    // End-to-end immediate Chat send to an idle default herdr-core PowerShell pane must succeed.
+    // End-to-end: an idle default herdr-core PowerShell pane takes the terminal's own line and no Chat message.
     spyOn(piMod, "piTranscriptPath").mockResolvedValue(null);
     spyOn(processStart, "processStartedAtAsync").mockResolvedValue(1000);
     spyOn(herdr, "paneProcessInfo").mockResolvedValue({
       pane_id: "p", shell_pid: 41000, foreground_processes: [{ pid: 41000, name: "powershell.exe", argv: HC_SHELL }],
     } as Awaited<ReturnType<typeof herdr.paneProcessInfo>>);
+    nothingBelow("powershell.exe");
     const submitted: string[] = [];
     const { submit, result } = makeDelivery({
       clientSnapshot: async () => ({ panes: [{ pane_id: "p", terminal_id: "p", workspace_id: "w", tab_id: "t", agent: null, agent_status: "idle", focused: false, revision: 0 }] }),
       submitText: async (_pane: string, text: string) => { submitted.push(text); },
     });
-    await submit(1, "dir");
-    expect(result(1)).toMatchObject({ ok: true });
+    await submit(1, "del *");
+    expect(result(1)).toMatchObject({ ok: false, code: "agent_not_ready" });
+    await submit(2, "dir", { typed: true });
+    expect(result(2)).toMatchObject({ ok: true });
     expect(submitted).toEqual(["dir"]);
   });
 
@@ -1019,14 +1031,16 @@ describe("Unified target guard: arrival capture & transport-boundary enforcement
   }));
 
   it("keeps ambiguous fallback Enter timeouts uncertain under command_key instead of returning FALLBACK_ENTER_WITHHELD_MESSAGE", async () => {
-    const pane = { pane_id: "p", terminal_id: "t1", agent: null, agent_status: "idle", agent_session: null, cwd: "/w" };
+    // an agent behind a wrapper: herdr names it and its agent.prompt does not find it, so the message is typed
+    const pane = { pane_id: "p", terminal_id: "t1", agent: "gemini", agent_status: "idle", agent_session: null, cwd: "/w" };
     let enterBehavior: "timeout" | "cancelled" = "timeout";
     const writes: string[] = [];
 
     spyOn(herdr, "paneGet").mockResolvedValue(pane as never);
     spyOn(herdr, "paneProcessInfo").mockResolvedValue({
-      pane_id: "p", shell_pid: 41000, foreground_processes: [{ pid: 41000, name: "bash", argv: ["/bin/bash"] }],
+      pane_id: "p", shell_pid: 41000, foreground_processes: [{ pid: 41001, name: "bash", argv: ["/bin/bash", "/opt/gemini-wrapper"] }],
     } as never);
+    spyOn(herdr, "paneRead").mockResolvedValue({ text: "" } as never);
     spyOn(processStart, "processStartedAtAsync").mockResolvedValue(1000);
     spyOn(herdr, "agentPrompt").mockRejectedValue(new herdr.HerdrError("agent_not_found", "no agent", true));
     spyOn(herdr, "paneSendText").mockImplementation(async (_id, text, _sock, guard, confirm) => {
@@ -1097,8 +1111,6 @@ describe("Unified target guard: arrival capture & transport-boundary enforcement
       spyOn(processStart, "processStartedAtAsync").mockResolvedValue(1000);
       spyOn(herdr, "agentPrompt").mockRejectedValue(new herdr.HerdrError("agent_not_found", "no agent", true));
       spyOn(herdr, "paneSendText").mockImplementation(async (_id, text, _sock, guard, confirm) => {
-        // Simulate a child process starting below PowerShell after admission, right before transport confirm.
-        rows = [shellRow, conhostRow, childRow];
         if ((confirm && !await confirm()) || (guard && !guard())) throw new herdr.HerdrError("cancelled", "guard");
         writes.push(`paste:${text}`);
       });
@@ -1114,11 +1126,98 @@ describe("Unified target guard: arrival capture & transport-boundary enforcement
       expect(result(1)).toMatchObject({ ok: false, code: "pending_target_changed" });
       expect(writes).toEqual([]);
 
-      // Case 2: Idle at admission, then node.exe spawns before transport confirm -> refused at transport boundary!
+      // Case 2: Idle at admission -> the shell alone, which takes no chat message.
       rows = [shellRow, conhostRow];
       await submit(2, "echo hi");
-      expect(result(2)).toMatchObject({ ok: false, code: "pending_target_changed" });
+      expect(result(2)).toMatchObject({ ok: false, code: "agent_not_ready" });
       expect(writes).toEqual([]);
+
+      // Case 3: the transport boundary asks again, and refuses a program that started below the shell since.
+      rows = [shellRow, conhostRow, childRow];
+      const writer = createTargetWriter("composer", undefined, "p", { agent: null, terminalId: "t1", session: null, processPid: 41000 },
+        { omoSessionOf: () => null, verifyLiveOmoOwner: async () => true, stillInFront: async () => {} });
+      if (writer.kind !== "ovis") throw new Error("not Ovis's writer");
+      expect(await writer.targetGuard!.confirm!()).toBe(false);
+      expect(writer.targetGuard!.refusal!()).toMatchObject({ code: "pending_target_changed", check: "shell-not-idle" });
+    } finally {
+      Object.defineProperty(process, "platform", platformDesc);
+    }
+  });
+
+  /** A pane herdr names `agent` in, whose writes go to `writes` once the send's own check let them. */
+  type Front = { pid: number; name: string; argv?: string[] };
+  const checkedPane = (agent: string, front: () => Front | Front[]) => {
+    const pane = { pane_id: "p", terminal_id: "t1", workspace_id: "w", tab_id: "t", agent, agent_status: "idle", focused: false, revision: 0 };
+    const writes: string[] = [];
+    const checked = async (guard?: () => boolean, confirm?: () => Promise<boolean>): Promise<void> => {
+      if ((confirm && !await confirm()) || (guard && !guard())) throw new herdr.HerdrError("cancelled", "guard");
+    };
+    spyOn(piMod, "piTranscriptPath").mockResolvedValue(null);
+    spyOn(processStart, "processStartedAtAsync").mockResolvedValue(1000);
+    spyOn(herdr, "agentGet").mockResolvedValue(pane as never);
+    spyOn(herdr, "paneGet").mockResolvedValue(pane as never);
+    spyOn(herdr, "paneRead").mockResolvedValue({ text: "" } as never);
+    spyOn(herdr, "paneProcessInfo").mockImplementation(async () => ({ pane_id: "p", shell_pid: 41000, foreground_processes: [front()].flat() }) as never);
+    spyOn(herdr, "agentPrompt").mockImplementation(async (_id, text, _sock, guard, _hand, confirm) => { await checked(guard, confirm); writes.push(`prompt:${text}`); });
+    spyOn(herdr, "paneSendText").mockImplementation(async (_id, text, _sock, guard, confirm) => { await checked(guard, confirm); writes.push(`text:${text}`); });
+    spyOn(herdr, "paneSendKeys").mockImplementation(async (_id, keys, _sock, guard, confirm) => { await checked(guard, confirm); writes.push(`keys:${keys.join(",")}`); });
+    return { writes, ...makeDelivery({ clientSnapshot: async () => ({ panes: [{ ...pane }] }), submitText: submission() }) };
+  };
+
+  it.skipIf(process.platform === "win32").each([
+    ["its file", { argv: ["/home/u/.local/bin/cmd"] }], ["its name", { argv: ["cmd"] }], ["its name and an option", { argv: ["cmd", "--resume"] }], ["no arguments known", {}],
+  ])("sends to Command Code on Linux and macOS, whose program is named as Windows' own shell (%s)", async (_what, front) => {
+    const { submit, result, steerResult, steer, writes } = checkedPane("cmd", () => ({ pid: 41001, name: "cmd", ...front }));
+    await submit(1, "hello");
+    expect(result(1)).toMatchObject({ ok: true });
+    await submit(3, "later", { delivery: "hold" });
+    await steer((result(3) as unknown as { pending: { id: string } }).pending.id);
+    expect(steerResult()).toMatchObject({ ok: true });
+    expect(writes).toEqual(["prompt:hello", "text:\u001b[200~later\u001b[201~", "keys:Enter"]);
+  });
+
+  // the shell a template's `command:` line starts lists the program it runs below it (herdr-core); a shell at its prompt lists
+  // a helper of its own beside it after `exec > >(tee log)`, and still runs what is typed there
+  it.skipIf(process.platform === "win32").each([
+    ["a wrapper that a template's shell runs", ["/bin/sh", "-c", "gemini-wrapper"], ["node", "/opt/gemini-wrapper.js"], true],
+    ["a shell at its prompt with a helper beside it", ["bash", "-i"], ["tee", "-a", "log"], false],
+  ] as const)("sends to %s, or not, by the shell and not by what else is listed", async (_what, shell, other, sends) => {
+    const { submit, result, writes } = checkedPane("gemini", () => [{ pid: 41000, name: shell[0], argv: [...shell] }, { pid: 41002, name: other[0], argv: [...other] }]);
+    await submit(1, "rm -r build");
+    expect(result(1)).toMatchObject(sends ? { ok: true } : { ok: false, code: "agent_not_ready" });
+    expect(writes).toEqual(sends ? ["prompt:rm -r build"] : []);
+  });
+
+  it("takes no agent of the catalog for a shell by its command, and cmd for one on Windows alone", async () => {
+    const platformDesc = Object.getOwnPropertyDescriptor(process, "platform")!;
+    const shell = (program: string) => onlyShellInFront({ processPid: 41000 }, false, { pane_id: "p", shell_pid: 41000, foreground_processes: [{ pid: 41000, name: program, argv: [program] }] });
+    spyOn(windowsProcesses, "windowsProcessTable").mockResolvedValue([{ pid: 41000, parent: 1, path: null, commandLine: "cmd.exe" }]);
+    try {
+      for (const platform of ["linux", "darwin", "win32"] as const) {
+        Object.defineProperty(process, "platform", { configurable: true, value: platform });
+        const taken: string[] = [];
+        for (const command of AGENT_CATALOG.flatMap((agent) => agent.detect.binaries)) if (await shell(command)) taken.push(command);
+        expect([platform, taken]).toEqual([platform, platform === "win32" ? ["cmd"] : []]);
+        expect([platform, await shell("bash"), await shell("pwsh")]).toEqual([platform, true, true]);
+      }
+    } finally {
+      Object.defineProperty(process, "platform", platformDesc);
+    }
+  });
+
+  it.each([["its processes cannot be listed any more", null], ["another program starts there", "vim.exe"]])("types nothing at all once the check before the prompt found the agent's shell alone on Windows, though %s right after", async (_what, next) => {
+    const platformDesc = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { configurable: true, value: "win32" });
+    try {
+      const shell = { pid: 41000, parent: 1, path: null, commandLine: "pwsh.exe" };
+      const below = (program: string) => ({ pid: 41002, parent: 41000, path: null, commandLine: program });
+      const looks = [[shell, below("gemini.exe")], [shell]];
+      const table = spyOn(windowsProcesses, "windowsProcessTable").mockImplementation(async () => looks.shift() ?? (next === null ? [] : [shell, below(next)]));
+      const { submit, result, writes } = checkedPane("gemini", () => ({ pid: 41000, name: "pwsh.exe", argv: ["pwsh.exe"] }));
+      await submit(1, "rm -r build");
+      expect(writes).toEqual([]);
+      expect(result(1)).toMatchObject({ ok: false, code: "agent_not_ready", message: NO_AGENT_MESSAGE });
+      expect(table).toHaveBeenCalledTimes(2);
     } finally {
       Object.defineProperty(process, "platform", platformDesc);
     }
@@ -1374,15 +1473,16 @@ describe("Unified target guard: arrival capture & transport-boundary enforcement
   it("#7039: still refuses a Windows pane herdr labels pi when no OmO session was verified for its terminal", () => onWindowsPiLabel(async (pane, writes, _hooks, windows) => {
     const sessionA = { sessionId: "session-A", cwd: "C:\\work" };
     const cases = [
-      // no OmO tracked there: the send was checked against the shell, and herdr labels the pane pi when it is written to
-      { snapshot: { ...pane, agent: null }, session: null, rows: [WINDOWS_SHELL_ROW] },
-      // an OmO was tracked in another terminal than the one in the pane now, where a Pi runs: with nothing below the shell
-      // the send is refused before it comes to the writer (agentLeftItsShell)
+      // no OmO tracked there: with nothing below the shell the send is refused before it comes to the writer (onlyShellInFront),
+      { snapshot: { ...pane, agent: null }, session: null, rows: [WINDOWS_SHELL_ROW], refused: AGENT_NOT_READY },
+      // and with a Pi below it by the writer, whose shell is no longer idle
+      { snapshot: { ...pane, agent: null }, session: null, rows: [WINDOWS_SHELL_ROW, WINDOWS_PI_ROW], refused: TARGET_CHANGED },
+      // an OmO was tracked in another terminal than the one in the pane now, where a Pi runs
       { snapshot: { ...pane, agent: "omo", terminal_id: "t0" }, session: sessionA, rows: [WINDOWS_SHELL_ROW, WINDOWS_PI_ROW] },
       // an OmO tracked with no session its writer could check again before the write
       { snapshot: { ...pane, agent: "omo" }, session: null, rows: [WINDOWS_SHELL_ROW, WINDOWS_PI_ROW] },
     ];
-    for (const [index, { snapshot, session, rows }] of cases.entries()) {
+    for (const [index, { snapshot, session, rows, refused = { code: "pending_target_changed", message: PANE_NOW_PI } }] of cases.entries()) {
       windows.rows = rows;
       const { submit, result } = makeDelivery({
         clientSnapshot: async () => ({ panes: [snapshot] }),
@@ -1390,7 +1490,7 @@ describe("Unified target guard: arrival capture & transport-boundary enforcement
         omo: { sessionOf: () => session },
       });
       await submit(index + 1, "hello");
-      expect(result(index + 1), JSON.stringify(snapshot)).toMatchObject({ ok: false, code: "pending_target_changed", message: PANE_NOW_PI });
+      expect(result(index + 1), JSON.stringify(snapshot)).toMatchObject({ ok: false, ...refused });
     }
     expect(writes).toEqual([]);
   }));
@@ -1495,20 +1595,18 @@ describe("Unified target guard: arrival capture & transport-boundary enforcement
     });
   });
 
-  for (const scenario of ["stable", "replaced", "expired before paste", "expired after paste"]) it.skipIf(process.platform === "win32")(`#6654: rechecks a shell with the same PID at paste time (${scenario})`, async () => {
+  for (const scenario of ["stable", "expired before paste", "expired after paste"]) it.skipIf(process.platform === "win32")(`#6654: asks for the deadline once more at paste time, for an agent behind a wrapper (${scenario})`, async () => {
     const now = Date.now();
     const clock = spyOn(Date, "now").mockReturnValue(now);
     spyOn(piMod, "piTranscriptPath").mockResolvedValue(null);
     spyOn(processStart, "processStartedAtAsync").mockResolvedValue(1000);
-    const currentPid = 41000;
-    let program = "bash";
-    spyOn(herdr, "paneProcessInfo").mockImplementation(async () => ({
-      pane_id: "p", shell_pid: 41000, foreground_processes: [{ pid: currentPid, name: program, argv: [program] }],
-    }) as Awaited<ReturnType<typeof herdr.paneProcessInfo>>);
+    spyOn(herdr, "paneProcessInfo").mockResolvedValue({
+      pane_id: "p", shell_pid: 41000, foreground_processes: [{ pid: 41001, name: "bash", argv: ["bash", "/opt/gemini-wrapper"] }],
+    } as Awaited<ReturnType<typeof herdr.paneProcessInfo>>);
     spyOn(herdr, "paneGet").mockResolvedValue({
-      pane_id: "p", terminal_id: "p", workspace_id: "w", tab_id: "t", agent: null, agent_status: "idle", focused: false, revision: 0,
+      pane_id: "p", terminal_id: "p", workspace_id: "w", tab_id: "t", agent: "gemini", agent_status: "idle", focused: false, revision: 0,
     } as Awaited<ReturnType<typeof herdr.paneGet>>);
-    spyOn(herdr, "paneRead").mockResolvedValue({ text: "$ \n" } as Awaited<ReturnType<typeof herdr.paneRead>>);
+    spyOn(herdr, "paneRead").mockResolvedValue({ text: "" } as Awaited<ReturnType<typeof herdr.paneRead>>);
 
     const writes: string[] = [];
     spyOn(herdr, "agentGet").mockRejectedValue(new herdr.HerdrError("agent_not_found", "no agent"));
@@ -1516,33 +1614,67 @@ describe("Unified target guard: arrival capture & transport-boundary enforcement
     spyOn(herdr, "paneSendKeys").mockImplementation(async (_pane, keys, _sock, guard, confirm) => {
       if (confirm && !await confirm()) throw new herdr.HerdrError("cancelled", "withheld");
       if (guard && !guard()) throw new herdr.HerdrError("cancelled", "withheld");
-      writes.push(keys.join(",") + ":" + program);
+      writes.push(keys.join(","));
     });
     spyOn(herdr, "paneSendText").mockImplementation(async (_pane, text, _sock, guard, confirm) => {
-      if (scenario === "replaced") program = "node";
       if (scenario === "expired before paste") clock.mockReturnValue(now + 5001);
       if (confirm && !await confirm()) throw new herdr.HerdrError("cancelled", "withheld");
       if (guard && !guard()) throw new herdr.HerdrError("cancelled", "withheld");
-      writes.push(`paste:${text}:${program}`);
+      writes.push(`paste:${text}`);
       if (scenario === "expired after paste") clock.mockReturnValue(now + 5001);
     });
 
     const { submit, result } = makeDelivery({
-      clientSnapshot: async () => ({ panes: [{ pane_id: "p", terminal_id: "p", workspace_id: "w", tab_id: "t", agent: null, agent_status: "idle", focused: false, revision: 0 }] }),
+      clientSnapshot: async () => ({ panes: [{ pane_id: "p", terminal_id: "p", workspace_id: "w", tab_id: "t", agent: "gemini", agent_status: "idle", focused: false, revision: 0 }] }),
       submitText: submission({ attach: true }),
     });
 
     await submit(1, "do work");
     if (scenario === "stable" || scenario === "expired after paste") {
-      expect(writes).toEqual(["paste:do work:bash", "Enter:bash"]);
+      expect(writes).toEqual(["paste:do work", "Enter"]);
       expect(result(1)).toMatchObject({ ok: true });
       return;
     }
     expect(writes).toEqual([]);
-    expect(result(1)).toMatchObject({
-      ok: false, code: scenario === "replaced" ? "pending_target_changed" : "submit_timeout",
-    });
+    expect(result(1)).toMatchObject({ ok: false, code: "submit_timeout" });
   });
+
+  // the check and the typing are two steps: the agent can end between them, and what the last look before each write finds decides
+  for (const ends of ["before the paste", "before the Enter"]) for (const same of [true, false]) {
+    it(`types no message sent at once into the shell an agent ${same ? "became" : "left"} ${ends}`, async () => {
+      spyOn(piMod, "piTranscriptPath").mockResolvedValue(null);
+      spyOn(processStart, "processStartedAtAsync").mockResolvedValue(1000);
+      let front = { pid: 41001, name: "gemini", argv: ["gemini"] };
+      const end = () => { front = { pid: same ? 41001 : 41000, name: "bash", argv: ["-bash"] }; };
+      spyOn(windowsProcesses, "windowsProcessTable").mockImplementation(async () => [{ pid: front.pid, parent: 1, path: null, commandLine: front.name }]);
+      spyOn(herdr, "paneProcessInfo").mockImplementation(async () => ({ pane_id: "p", shell_pid: 41000, foreground_processes: [front] }) as never);
+      const pane = { pane_id: "p", terminal_id: "p", workspace_id: "w", tab_id: "t", agent: "gemini", agent_status: "idle", focused: false, revision: 0 };
+      spyOn(herdr, "paneGet").mockResolvedValue(pane as never);
+      spyOn(herdr, "paneRead").mockResolvedValue({ text: "" } as never);
+      // herdr no longer finds the agent it named, as for one behind a wrapper: the message is typed instead
+      spyOn(herdr, "agentPrompt").mockRejectedValue(new herdr.HerdrError("agent_not_found", "no agent"));
+      const writes: string[] = [];
+      const write = async (what: string, guard?: () => boolean, confirm?: () => Promise<boolean>) => {
+        if ((confirm && !await confirm()) || (guard && !guard())) throw new herdr.HerdrError("cancelled", "withheld");
+        writes.push(`${what}:${front.name}`);
+      };
+      spyOn(herdr, "paneSendText").mockImplementation(async (_pane, text, _sock, guard, confirm) => {
+        if (ends === "before the paste") end();
+        await write(text, guard, confirm);
+        if (ends === "before the Enter") end();
+      });
+      spyOn(herdr, "paneSendKeys").mockImplementation((_pane, keys, _sock, guard, confirm) => write(keys.join(","), guard, confirm));
+      const { submit, result } = makeDelivery({ clientSnapshot: async () => ({ panes: [pane] }), submitText: submission({ attach: true }) });
+      await submit(1, "rm -r build");
+      if (ends === "before the paste") {
+        expect(writes).toEqual([]);
+        expect(result(1)).toMatchObject({ ok: false, code: same ? "agent_not_ready" : "pending_target_changed" });
+      } else {
+        expect(writes).toEqual(["rm -r build:gemini"]);
+        expect(result(1)).toMatchObject({ ok: false, code: "submit_partial" });
+      }
+    });
+  }
 
   it("#6667: Send now stays unconfirmed when Agy goes idle after Enter with a partial log", async () => {
     const BAR = "─".repeat(40);

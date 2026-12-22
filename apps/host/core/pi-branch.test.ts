@@ -1808,7 +1808,7 @@ unix("Pi resend refuses a held copy once a shell replaced Pi in the pane (no her
       foreground_processes: [{ pid: 41000, name: "bash", argv: ["bash"] }] });
   });
   expect(writes).toEqual([]);
-  expect(replies[0]).toMatchObject({ ok: false, code: "pending_target_changed" });
+  expect(replies[0]).toMatchObject({ ok: false, code: "agent_not_ready" });
 });
 
 unix("Pi resend that failed a report read before writing stays retryable", async () => {

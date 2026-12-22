@@ -122,8 +122,10 @@ export type ClientMessage =
   /** a composer message, sent to servers whose snapshot lists "submit": the server types it and
    * its own Enter after a short gap, and answers with a submit-result of the same id. `text` is
    * the message as written (agent.prompt pastes it itself), `payload` the same shaped for the
-   * pane's bracketed-paste mode, typed when no agent is in front. `typed`: the terminal's own
-   * input line, which types `payload` like the keyboard would even into an agent's open menu.
+   * pane's bracketed-paste mode, typed where the runtime cannot prompt the agent. With only a plain
+   * shell in front nothing is typed (agent_not_ready), with or without `agent_only`. `typed`: the
+   * terminal's own input line, which types `payload` like the keyboard would, into a shell and even
+   * into an agent's open menu.
    * An immediate submit (no `delivery`, or `immediate`) is canonical or refused with invalid_submit_text before
    * anything is typed or a draft cleared: `text` holds no terminal control character but tab and newline (so no
    * paste marker), at most 20000 characters (32768 with `typed`) once trailing newlines are dropped and CRLF or a

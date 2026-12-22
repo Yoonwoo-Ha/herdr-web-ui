@@ -225,9 +225,11 @@ describe("connection-owned pending input", () => {
     f.socket.send({ type: "input", pane_id: f.pane, text: "\u001b[A" }); await f.waitBytes("\u001b[A");
     f.socket.send({ type: "input", pane_id: f.pane, text: "\u001b" }); await f.waitBytes("\u001b[A\u001b");
     let expected = "\u001b[A\u001b";
-    for (const [length, typed] of [[20_000, false], [20_001, true], [32_768, true]] as const) {
+    // the longest chat message is well formed, and still none for a shell
+    await refused({ text: "x".repeat(20_000), payload: "x".repeat(20_000) }, "agent_not_ready");
+    for (const length of [20_001, 32_768]) {
       const text = "x".repeat(length);
-      f.socket.send({ type: "submit", id: ++id, pane_id: f.pane, text, payload: text, ...(typed ? { typed: true } : {}) });
+      f.socket.send({ type: "submit", id: ++id, pane_id: f.pane, text, payload: text, typed: true });
       expect(await f.socket.result(id)).toMatchObject({ ok: true });
       expected += `${text}\r`; await f.waitBytes(expected);
     }
