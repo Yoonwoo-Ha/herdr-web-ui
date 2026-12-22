@@ -547,6 +547,8 @@ describe("Connect a phone on a phone", () => {
     let polls: { tick: () => void; cleared: boolean }[];
     const mountStep = async (step: PhonePlan, platform: string) => {
       polls = [];
+      // the watch reads as the step comes up: the PC says what the step was made from
+      accessNow = { ...tailscaleAccess(step.kind === "command" ? { state: "running", serve_command: step.command, serve_url: step.url } : { state: step.kind as "missing" | "stopped" }), platform };
       const realInterval = globalThis.setInterval, realClear = globalThis.clearInterval;
       Object.assign(window, {
         setInterval: (tick: () => void, ms: number) => {

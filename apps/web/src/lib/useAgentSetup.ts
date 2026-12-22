@@ -3,6 +3,7 @@ import { useEffect, useReducer, useRef, useState } from "react";
 import type { AgentCatalogRow, AgentTabStarted } from "../../../../packages/protocol/agent-catalog.ts";
 import { fetchAgentCatalog, startAgentInstall } from "./api.ts";
 import { setupStep, type SetupStep } from "./agentSetup.ts";
+import { useIntervalRead } from "./useIntervalRead.ts";
 
 const DETECT_EVERY_MS = 3000;
 
@@ -16,20 +17,12 @@ export interface AgentSetupOptions {
 const message = (error: unknown): string => error instanceof Error ? error.message : String(error);
 
 export function useAgentSetup({ agent, machineId = "local", initial = { kind: "idle" }, onRow }: AgentSetupOptions) {
-  const onRowRef = useRef(onRow);
-  onRowRef.current = onRow;
   const [step, dispatch] = useReducer(setupStep, initial);
 
-  useEffect(() => {
-    if (step.kind !== "installing") return;
-    const abort = new AbortController();
-    const read = () => void fetchAgentCatalog(machineId, abort.signal)
-      .then((catalog) => { if (abort.signal.aborted) return; const row = catalog.agents.find((candidate) => candidate.id === agent.id); if (row) { onRowRef.current?.(row); dispatch({ type: "detected", row }); } })
-      .catch(() => {});
-    const timer = setInterval(read, DETECT_EVERY_MS);
-    read();
-    return () => { clearInterval(timer); abort.abort(); };
-  }, [step.kind, machineId, agent.id]);
+  useIntervalRead(step.kind === "installing" ? (signal) => fetchAgentCatalog(machineId, signal) : null, DETECT_EVERY_MS, (catalog) => {
+    const row = catalog.agents.find((candidate) => candidate.id === agent.id);
+    if (row) { onRow?.(row); dispatch({ type: "detected", row }); }
+  }, `${machineId}:${agent.id}`);
 
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);

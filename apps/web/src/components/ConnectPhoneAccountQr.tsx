@@ -10,6 +10,7 @@ import { ApiError, type RelayOffer } from "@ovis/sdk/host";
 import { endPairing, fetchDevices, revokeAllDevices, revokeDevice } from "../lib/api.ts";
 import { apiFetch } from "../lib/host.ts";
 import { useT } from "../lib/i18n.ts";
+import { useIntervalRead } from "../lib/useIntervalRead.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { failureText, announceQrCodeEnded, DEVICES_CHANGED_EVENT, PAIRING_CODE_EVENT, tellOtherWindowsQrCodeEnded, type RelayState } from "../lib/useRelay.ts";
 import type { PairingCode } from "../../../../packages/protocol/protocol.ts";
@@ -122,20 +123,12 @@ export function AccountQr({ relay, phone, active, signedIn, accountId = null, pr
   /** the PC is in an account whose first member has not finished enrolling it: it does not read as done */
   const [enrolling, setEnrolling] = useState(false);
   const touch = useMediaQuery(TOUCH_QUERY);
-  useEffect(() => {
-    if (!enrolling) return;
-    let live = true;
-    const timer = setInterval(() => {
-      pcAccountStatus(apiFetch).then((status) => {
-        if (!live) return;
-        onPcStatus?.(status);
-        // the PC's account as read now: one that left it while enrolling is in no account again, and offers the add once more
-        onPcAccount(status.account);
-        setEnrolling(status.account !== null && status.enrolling === true);
-      }, () => undefined);
-    }, ACCOUNT_QR_POLL_MS);
-    return () => { live = false; clearInterval(timer); };
-  }, [enrolling, onPcAccount, onPcStatus]);
+  useIntervalRead(enrolling ? () => pcAccountStatus(apiFetch) : null, ACCOUNT_QR_POLL_MS, (status) => {
+    onPcStatus?.(status);
+    // the PC's account as read now: one that left it while enrolling is in no account again, and offers the add once more
+    onPcAccount(status.account);
+    setEnrolling(status.account !== null && status.enrolling === true);
+  });
   const before = useRef<AccountQrBaseline | null>(null);
   const run = useRef(0);
   /** the account this tab showed when Phone QR code was pressed: its codes' PC is listed there or nowhere */

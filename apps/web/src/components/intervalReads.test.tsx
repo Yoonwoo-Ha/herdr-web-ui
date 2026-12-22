@@ -1,12 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, jest, mock, spyOn } from "bun:test";
-import { act, type ReactNode } from "react";
+import { act, useState, type ReactNode } from "react";
 
+import type { RemoteAccess } from "../../../../packages/protocol/protocol.ts";
+import * as join from "../lib/account/join.ts";
 import * as api from "../lib/api.ts";
 import { host } from "../lib/host.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { SettingsProvider } from "../lib/settings.ts";
+import { INSTALL_GIVE_UP_MS } from "../lib/setupGuideFlow.ts";
+import type { RelayState } from "../lib/useRelay.ts";
 import { useMachinePullRequests } from "../lib/useSidebarPullRequests.ts";
+import { AgentTile } from "./AgentTile.tsx";
 import { BackgroundTasks } from "./BackgroundTasks.tsx";
+import { AccountQr } from "./ConnectPhoneAccountQr.tsx";
+import { ConnectPhoneDialog } from "./ConnectPhoneDialog.tsx";
 import { ListReason } from "./ListReason.tsx";
 import { RuntimeFacts } from "./SettingsAboutPage.tsx";
 
@@ -240,5 +247,184 @@ describe("the open list of plan and background tasks", () => {
     expect(menu()).toContain("Reading the plan…");
     await answer(1, step("the new pane's"));
     expect(menu()).toContain("the new pane's");
+  });
+});
+
+const RELAY: RelayState = {
+  status: { phase: "online", relay: "wss://relay.ovis.example", app: "https://app.ovis.example", sessions: 0, blocked: null, error: null },
+  unsupported: false, readFailed: false, pending: false, request: () => new Promise(() => {}), reread: () => {},
+};
+
+describe("an agent's install, looked for until the PC lists the agent", () => {
+  const EVERY = 3_000;
+  const row = (installed: boolean) => ({
+    id: "codex", name: "Codex", kind: "harness", install: {}, no_install: null, sign_in: null,
+    state: { installed, version: installed ? "1.2.3" : null, on_path: installed, runs: installed },
+  }) as never;
+  const catalog = (installed: boolean) => ({ agents: [row(installed)] });
+  const tile = () => page.container.querySelector("[data-agent]")?.getAttribute("data-state");
+  let installed: string[];
+  let errors: (string | null)[];
+
+  beforeEach(async () => {
+    installed = [];
+    errors = [];
+    spyOn(api, "fetchAgentCatalog").mockImplementation(ask);
+    spyOn(api, "startAgentInstall").mockResolvedValue({ pane_id: "w1:p1" } as never);
+    await show(<AgentTile agent={row(false)} has={false} machineId="local" onOpenTerminal={() => {}} onInstalled={(id) => { installed.push(id); }} onError={(_id, message) => { errors.push(message); }} />);
+    await act(async () => { page.one<HTMLButtonElement>(".setup-tile-install").click(); });
+    expect(tile()).toBe("installing");
+    errors = [];
+  });
+
+  it("is not looked for while the page is hidden, and at once as it shows again", async () => {
+    expect(asked).toHaveLength(1);
+    await answer(0, catalog(false));
+    await turn("hidden");
+    await pass(EVERY * 3);
+    expect(asked).toHaveLength(1);
+    await turn("visible");
+    expect(asked).toHaveLength(2);
+    await answer(1, catalog(true));
+    expect(installed).toContain("codex");
+  });
+
+  it("is not given up for the time the page was hidden: the PC is asked first", async () => {
+    await turn("hidden");
+    await pass(INSTALL_GIVE_UP_MS * 2);
+    expect(tile()).toBe("installing");
+    await turn("visible");
+    await pass(EVERY - 1);
+    expect(tile()).toBe("installing");
+    await answer(asked.length - 1, catalog(true));
+    expect(installed).toContain("codex");
+    expect(errors).toEqual([]);
+  });
+
+  it("is given up ten minutes after its press, and soon after the page shows again when they passed hidden", async () => {
+    await pass(INSTALL_GIVE_UP_MS - 1);
+    expect(tile()).toBe("installing");
+    await turn("hidden");
+    await turn("visible");
+    await pass(30_000);
+    expect(tile()).toBe("stuck");
+    await turn("hidden");
+    await turn("visible");
+    expect(tile()).toBe("stuck");
+  });
+
+  it("is given up on short visits too, as soon as the PC answers after the ten minutes that it is not there", async () => {
+    await turn("hidden");
+    await pass(INSTALL_GIVE_UP_MS);
+    await turn("visible");
+    await pass(EVERY - 1);
+    expect(tile()).toBe("installing");
+    await turn("hidden");
+    await pass(EVERY);
+    await turn("visible");
+    await answer(asked.length - 1, catalog(false));
+    expect(tile()).toBe("stuck");
+    await turn("hidden");
+    await turn("visible");
+    expect(tile()).toBe("stuck");
+    await answer(asked.length - 1, catalog(true));
+    expect(installed).toContain("codex");
+  });
+});
+
+describe("this PC's Tailscale, while a step of it is on screen", () => {
+  const EVERY = 3_000;
+  const access = (state: "missing" | "stopped" | "running"): RemoteAccess => ({
+    platform: "darwin", tailscale: { state, serving_url: null, serve_command: state === "running" ? "tailscale serve --bg 7317" : null, serve_url: state === "running" ? "https://desk.example.ts.net" : null },
+  }) as RemoteAccess;
+  const step = () => document.querySelector("[data-tailscale]")?.getAttribute("data-tailscale");
+  const front = () => act(async () => { page.window.dispatchEvent(new page.window.Event("focus")); });
+
+  beforeEach(async () => {
+    page.setGlobals({ Event: page.window.Event, CustomEvent: page.window.CustomEvent });
+    spyOn(globalThis, "fetch").mockImplementation(Object.assign(() => new Promise<Response>(() => {}), { preconnect: globalThis.fetch.preconnect }));
+    spyOn(api, "fetchRemoteAccess").mockImplementation(ask);
+    await show(<ConnectPhoneDialog plan={{ kind: "stopped" }} tailscale={{ kind: "stopped" }} platform="darwin" pairUrl={null} relay={RELAY} readOnly={false} closesGate={false} canPair
+      signedIn={false} joinBySignIn={false} account={null} onAddPc={() => {}} machines={[]} onConnectMachine={() => {}} onClose={() => {}} />);
+    expect(step()).toBe("stopped");
+  });
+
+  it("is read on each turn and as the window comes to the front", async () => {
+    await pass(EVERY);
+    const before = asked.length;
+    expect(before).toBeGreaterThan(0);
+    await pass(EVERY);
+    expect(asked).toHaveLength(before + 1);
+    await front();
+    expect(asked).toHaveLength(before + 2);
+    await answer(before + 1, access("running"));
+    expect(step()).toBe("command");
+  });
+
+  it("is not set back by an answer that comes after a newer one", async () => {
+    await pass(EVERY * 2);
+    await answer(asked.length - 1, access("running"));
+    expect(step()).toBe("command");
+    await answer(asked.length - 2, access("stopped"));
+    expect(step()).toBe("command");
+  });
+
+  it("is not read while the page is hidden, and at once as it shows again", async () => {
+    await pass(EVERY);
+    const before = asked.length;
+    await turn("hidden");
+    await pass(EVERY * 3);
+    expect(asked).toHaveLength(before);
+    expect(step()).toBe("stopped");
+    await turn("visible");
+    expect(asked).toHaveLength(before + 1);
+    await answer(before, access("running"));
+    expect(step()).toBe("command");
+  });
+});
+
+describe("a PC another device is still setting up in the account", () => {
+  const EVERY = 3_000;
+  const status = (account: string | null, enrolling: boolean) => ({ account, enrolling, unlinked: [], removals: [], adds: [], blocked: [] });
+  let accounts: (string | null)[];
+  const unfinished = () => (page.container.textContent ?? "").includes("Not finished yet");
+
+  function Tab() {
+    const [account, setAccount] = useState<string | null | undefined>(undefined);
+    if (account !== undefined && accounts.at(-1) !== account) accounts.push(account);
+    return <AccountQr relay={RELAY} phone={false} active signedIn accountId="acct_1" pcAccount={account ?? null} onPcAccount={setAccount} relayControls={null} />;
+  }
+
+  beforeEach(async () => {
+    accounts = [];
+    page.setGlobals({ Event: page.window.Event, CustomEvent: page.window.CustomEvent });
+    spyOn(join, "pcAccountStatus").mockImplementation(ask);
+    await show(<Tab />);
+    await answer(0, status("acct_1", true));
+    expect(unfinished()).toBe(true);
+  });
+
+  it("is not taken out of the account by an answer that comes after a newer one", async () => {
+    await pass(EVERY * 2);
+    await answer(asked.length - 1, status("acct_1", true));
+    await answer(asked.length - 2, status(null, false));
+    expect(accounts).toEqual(["acct_1"]);
+    expect(unfinished()).toBe(true);
+  });
+
+  it("is not read while the page is hidden, and at once as it shows again", async () => {
+    await pass(EVERY);
+    const before = asked.length;
+    await turn("hidden");
+    await pass(EVERY * 3);
+    expect(asked).toHaveLength(before);
+    expect(unfinished()).toBe(true);
+    await turn("visible");
+    expect(asked).toHaveLength(before + 1);
+    await answer(before, status("acct_1", false));
+    expect(unfinished()).toBe(false);
+    expect(accounts).toEqual(["acct_1"]);
+    await pass(EVERY * 2);
+    expect(asked).toHaveLength(before + 1);
   });
 });

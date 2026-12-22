@@ -25,7 +25,7 @@ export function useIntervalRead<T>(read: ((signal: AbortSignal) => Promise<T>) |
       }, () => undefined);
     };
     ask();
-    const timer = setInterval(ask, everyMs);
-    return () => { clearInterval(timer); ended.abort(); };
+    const timer = window.setInterval(ask, everyMs);
+    return () => { window.clearInterval(timer); ended.abort(); };
   }, [reading, everyMs, again]);
 }

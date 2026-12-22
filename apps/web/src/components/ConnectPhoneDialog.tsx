@@ -15,6 +15,7 @@ import { ApiError, type SshCandidate } from "@ovis/sdk/host";
 import { useT } from "../lib/i18n.ts";
 import { tailscalePlan, type PhonePlan } from "../lib/phone.ts";
 import { reachablePcs, reachableState, savedAt, type ReachablePc, type ReachableState } from "../lib/reachablePcs.ts";
+import { useIntervalRead } from "../lib/useIntervalRead.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { inRelayShell, type RelayState } from "../lib/useRelay.ts";
@@ -643,17 +644,17 @@ const tailscaleStepKind = (plan: PhonePlan): boolean => plan.kind === "missing" 
 /**
  * While `active` (a Tailscale step is on screen), reads this PC's Tailscale again every TAILSCALE_POLL_MS and whenever
  * the window comes back to the front, so turning Tailscale on or signing in moves the step on with nothing else to do.
- * It stops when the step is gone or the dialog closes.
+ * It stops when the step is gone or the dialog closes, and rests while the page is hidden.
  */
 function useTailscaleWatch(active: boolean, onAccess: (access: RemoteAccess) => void) {
+  const [fronted, setFronted] = useState(0);
   useEffect(() => {
     if (!active) return;
-    let live = true;
-    const read = () => { fetchRemoteAccess().then((access) => { if (live) onAccess(access); }, () => undefined); };
-    const timer = window.setInterval(read, TAILSCALE_POLL_MS);
-    window.addEventListener("focus", read);
-    return () => { live = false; window.clearInterval(timer); window.removeEventListener("focus", read); };
-  }, [active, onAccess]);
+    const front = () => setFronted((times) => times + 1);
+    window.addEventListener("focus", front);
+    return () => window.removeEventListener("focus", front);
+  }, [active]);
+  useIntervalRead(active ? fetchRemoteAccess : null, TAILSCALE_POLL_MS, onAccess, fronted);
 }
 
 /**
