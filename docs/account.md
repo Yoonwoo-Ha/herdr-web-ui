@@ -101,8 +101,10 @@ Local pairing is separate and unchanged: scan the PC's QR code or paste its `#of
   Nothing freezes it in the meantime.
 - **The account service decides who is in the account.** A PC lets in what the service lists. Whoever
   can sign in to the account (a phished GitHub device code, a stolen Google session) can add a device.
-- **A PC that was off** admits the devices of its last snapshot when it starts, before it reads a fresh
-  one. A device removed meanwhile can get in until that read, usually a few seconds.
+- **A PC that was off or asleep** admits the devices of its last snapshot before it reads a fresh one. A
+  device removed meanwhile can get in until that read, usually a few seconds: the PC reads when it
+  starts and when its relay connection is back after a loss, and a read the account service did not
+  answer is made again after about 2 seconds, then 4, 8 and so on, up to the five-minute check.
 - **A coding agent on the desktop app's machine** can use the window's sign-in, just as a browser on
   that machine signed in to app.ovis.sh could.
 

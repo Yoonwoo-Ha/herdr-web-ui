@@ -1,0 +1,47 @@
+{
+  "target": "apps/host/account/read-again.ts",
+  "mutants": [
+    {
+      "name": "an-older-read-answers-for-the-links-return",
+      "before": "if (this.stopped || this.armed?.back) return;\n    if (answered)",
+      "after": "if (this.stopped) return;\n    if (answered)",
+      "breaks": "backIsOwedARead"
+    },
+    {
+      "name": "the-links-return-asks-for-nothing",
+      "before": "    this.arm(true, LINK_BACK_SPREAD_MS * this.ports.random());\n",
+      "after": "",
+      "breaks": "backIsOwedARead"
+    },
+    {
+      "name": "an-unanswered-read-is-left-to-the-periodic-one",
+      "before": "    this.arm(false, Math.max(",
+      "after": "    if (this.unanswered > 1) this.arm(false, Math.max(",
+      "breaks": "anUnansweredReadIsOwedAnother"
+    },
+    {
+      "name": "every-failure-arms-a-timer",
+      "before": "    if (this.armed) return;\n    const pause",
+      "after": "    const pause",
+      "breaks": "atMostOneTimer"
+    },
+    {
+      "name": "every-return-arms-a-timer",
+      "before": "    this.disarm();\n    this.arm(true",
+      "after": "    this.arm(true",
+      "breaks": "atMostOneTimer"
+    },
+    {
+      "name": "a-stop-leaves-the-timer",
+      "before": "    this.stopped = true;\n    this.disarm();",
+      "after": "    this.stopped = true;",
+      "breaks": "noReadAfterStop"
+    },
+    {
+      "name": "an-end-after-the-stop-arms-again",
+      "before": "if (this.stopped || this.armed?.back) return;\n    if (answered)",
+      "after": "if (this.armed?.back) return;\n    if (answered)",
+      "breaks": "noReadAfterStop"
+    }
+  ]
+}

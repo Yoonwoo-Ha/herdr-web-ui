@@ -14,6 +14,7 @@ import type { RelayIdentity } from "../relay/identity.ts";
 import type { UsedReport } from "../../../packages/protocol/account-snapshot.ts";
 import type { PageAnswer, ReadOutcome } from "./snapshot-read.ts";
 import { readAccountSnapshot, type ListingVerdict, type NamedListing } from "./mailbox-snapshot.ts";
+import { ReadAgain } from "./read-again.ts";
 import { applyAccountRecords, type AddGates } from "./records.ts";
 import { askServiceListing, ListingChecks } from "./mailbox-listing.ts";
 import {
@@ -47,6 +48,11 @@ export class AccountMailbox {
   private pulling: Promise<number> | undefined;
   private nextFreshAt = -Infinity;
   private queuedFresh: Promise<number> | undefined;
+  /** Whether a call of the read under way got no answer of the account service: no network, a 429 or a 5xx. */
+  private unanswered = false;
+  private readonly again = new ReadAgain({
+    clock: () => this.options.devices.waitClock(), random: Math.random, read: () => { void this.requestFreshPull(); },
+  });
 
   private pending: unknown[];
   private draining: unknown[] = [];
@@ -143,11 +149,13 @@ export class AccountMailbox {
       const clock = this.options.devices.waitClock();
       const now = clock.now();
       if (signIn) {
-        if (this.pendingSignIn !== signIn) return 0;
+        // a read let go is told as unanswered: whoever joined it still waits for one
+        if (this.pendingSignIn !== signIn) { this.readEnded(false); return 0; }
         this.pendingSignIn = undefined;
-        if (this.stopped || this.options.devices.account() !== signIn.account || now > signIn.until) return 0;
+        if (this.stopped || this.options.devices.account() !== signIn.account || now > signIn.until) { this.readEnded(false); return 0; }
       }
-      if (now < this.retryAt()) { this.drainedAt = null; return 0; }
+      if (now < this.retryAt()) { this.drainedAt = null; this.readEnded(false); return 0; }
+      this.unanswered = false;
       if (signIn) {
         signIn.startedAt = now;
         this.signInNextAt = now + SIGN_IN_PULL_GAP_MS;
@@ -163,10 +171,16 @@ export class AccountMailbox {
         this.wholeRead = read.outcome?.committed && version !== undefined && key !== null && this.error === null
           ? { key, version, at: this.options.devices.waitClock().now(), wallAt: Date.now() } : null;
       }
+      this.readEnded(!this.unanswered);
       if (clock.now() >= this.retryAt()) await this.sendCompletion();
       return adds;
     }).finally(() => { this.pulling = undefined; });
     return this.pulling;
+  }
+
+  /** Every read of a started mailbox is told here: only one with a periodic read makes others before it. */
+  private readEnded(answered: boolean): void {
+    if (this.timer !== undefined) this.again.ended(answered, this.retryAt());
   }
 
   /** What a whole read was made for here: a pull for another account, binding, listing, generation or waiting queue reads again. */
@@ -365,6 +379,9 @@ export class AccountMailbox {
     this.timer = setInterval(() => { void this.pull(); }, MAILBOX_PULL_MS);
     this.timer.unref?.();
   }
+
+  /** The relay link is online again after a loss: a change of the account made meanwhile is read now, not at the next periodic read. */
+  linkBack(): void { if (this.timer !== undefined) this.again.linkBack(); }
 
   /** The account service is turned off on purpose: nothing can be asked of it, so nothing waits for its word. */
   serviceOff(): boolean {
@@ -649,6 +666,7 @@ export class AccountMailbox {
     this.pendingSignIn?.cancel?.();
     this.pendingSignIn?.finish(false);
     this.pendingSignIn = undefined;
+    this.again.stop();
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
   }
@@ -764,10 +782,15 @@ export class AccountMailbox {
 
   /** One POST to the account service; `gone` answers 410 with null instead of throwing. */
   private async call(path: string, body: unknown, gone = false): Promise<Record<string, unknown> | null> {
-    const response = await this.post(path, body);
-    if (gone && response.status === 410) return null;
-    if (!response.ok) throw await refusalOf(response, path);
-    return await response.json() as Record<string, unknown>;
+    try {
+      const response = await this.post(path, body);
+      if (gone && response.status === 410) return null;
+      if (!response.ok) throw await refusalOf(response, path);
+      return await response.json() as Record<string, unknown>;
+    } catch (error) {
+      if (!(error instanceof AccountServiceRefusal) || error.status === 429 || error.status >= 500) this.unanswered = true;
+      throw error;
+    }
   }
 
   /**

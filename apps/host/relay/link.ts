@@ -129,6 +129,7 @@ export class RelayLink {
   private readonly data = new Map<string, DataConnection>();
   private stopped = false;
   private attempts = 0;
+  private wasOnline = false;
   /** Consecutive short-lived takeovers on this relay only. Ordinary network losses break the streak. */
   private replacements = 0;
   private readonly signedIn: SignedInSessions;
@@ -326,6 +327,8 @@ export class RelayLink {
       }
       if (value.type === "sync" && "connection_ids" in value && Array.isArray(value.connection_ids)
         && value.connection_ids.length <= 8 && value.connection_ids.every((id) => typeof id === "string" && /^[0-9a-f]{32}$/.test(id))) {
+        if (syncedAt === undefined && this.wasOnline) this.options.services.accountMailbox.linkBack();
+        this.wasOnline = true;
         syncedAt ??= this.clock.now();
         this.attempts = 0;
         this.options.onState("online", null);
