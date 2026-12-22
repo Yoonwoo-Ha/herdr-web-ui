@@ -25,12 +25,17 @@ export function accountOpenPeer(identity: ReturnType<typeof generateKeyPair>, pe
   readonly auth: (frame: Extract<MuxFrame, { type: typeof FrameType.AUTH }>) => Uint8Array;
   readonly hello?: (frame: Extract<MuxFrame, { type: typeof FrameType.HELLO }>) => void;
   readonly pair?: (frame: Extract<MuxFrame, { type: typeof FrameType.PAIR }>) => Uint8Array | Promise<Uint8Array>;
+  /** the Ovis this PC says it runs */
+  readonly version?: string;
+  /** says who it is before HELLO, as a PC from 0.5.0 to 0.5.17 does unless its QR code is open */
+  readonly provisional?: boolean;
 }): RelaySocket & { sendFrame(frame: MuxFrame): Promise<void> } {
   const nonce = Buffer.alloc(32, 7).toString("base64url");
-  const welcome = (features: readonly string[]) => encodeFrame({
+  const welcome = (features: readonly string[], provisional = false) => encodeFrame({
     type: FrameType.WELCOME, stream_id: 0, flags: 0, payload: {
       protocol: "ovis-mux", version: 1, limits: LIMITS_V1, nonce, features,
-      server_version: "1.0.0", relay_protocol: RELAY_PROTOCOL, min_supported_client: "0.0.0",
+      server_version: peer.version ?? "1.0.0", relay_protocol: RELAY_PROTOCOL, min_supported_client: "0.0.0",
+      ...(provisional ? { provisional: true as const } : {}),
     },
   });
   let closed = false;
@@ -97,6 +102,7 @@ export function accountOpenPeer(identity: ReturnType<typeof generateKeyPair>, pe
       if (reply !== undefined) void Promise.all([opening, reply]).then(([secure, bytes]) => secure.send(bytes.slice().buffer)).catch(() => socket.close());
     } },
   });
+  if (peer.provisional) void opening.then((secure) => secure.send(welcome([], true).slice().buffer)).catch(() => socket.close());
   queueMicrotask(() => deliver(JSON.stringify({ type: "assigned", connection_id: "ef".repeat(16) })));
   return socket;
 }

@@ -19,6 +19,11 @@ export function reachFailure(failure: RelayFailure): boolean {
   return REACH_FAILURES.has(failure);
 }
 
+/** Failures the PC's QR code gets past: scanning it pairs this device whatever the PC says of the account. */
+export function qrCodeHelps(failure: RelayFailure): boolean {
+  return failure === "not-in-account" || failure === "account-refused";
+}
+
 export function relayFailureText(t: Translate, failure: RelayFailure, name: string, detail?: string | null, probe?: PcStatus): { title: string; copy: string; detail: string | null; retry: boolean } {
   const filtered = relayFailureDetail(detail);
   if (probe && failure === "pc-offline") {
@@ -40,7 +45,11 @@ export function relayFailureText(t: Translate, failure: RelayFailure, name: stri
     case "pc-unresponsive": return { title: pcWordText(pcRow({ failure }).word, t), copy: t("{name} answered but did not finish connecting in time. It may be busy or restarting. Check again in a moment; if it keeps happening, restart Ovis on {name}.", { name }), detail: filtered, retry: true };
     case "relay-unreachable": return { title: pcWordText(pcRow({ failure }).word, t), copy: t("This device could not reach the relay. Check this device's network."), detail: filtered, retry: true };
     case "relay-refused": return { title: pcWordText(pcRow({ failure }).word, t), copy: t("The relay turned this device away. Wait a minute, then try again."), detail: filtered, retry: true };
-    case "needs-update": return { title: pcWordText(pcRow({ failure }).word, t), copy: t("{name} and this app speak different versions of the relay protocol. Update Ovis on the PC, then try again.", { name }), detail: filtered, retry: true };
+    case "needs-update": return { title: pcWordText(pcRow({ failure }).word, t), copy: t("{name} and this app speak different versions of the relay protocol. Make sure both run the newest Ovis, then try again.", { name }), detail: filtered, retry: true };
+    case "pc-older": return { title: pcWordText(pcRow({ failure }).word, t), copy: t("{name} runs an older Ovis than this app. Update Ovis on the PC, then try again.", { name }), detail: filtered, retry: true };
+    case "app-older": return { title: pcWordText(pcRow({ failure }).word, t), copy: t("{name} runs a newer Ovis than this app. Update this app, then try again.", { name }), detail: filtered, retry: true };
+    case "not-in-account": return { title: t("{name} is not in your account yet", { name }), copy: t("Add {name} to your account on the PC itself, under Settings → Account, then try again. Or scan the PC's QR code.", { name }), detail: filtered, retry: true };
+    case "account-refused": return { title: t("{name} did not accept your account", { name }), copy: t("It may not be in your account yet. Check on the PC, under Settings → Account, then try again. Or scan the PC's QR code."), detail: filtered, retry: true };
     case "revoked": return { title: t("This device was removed from {name}", { name }), copy: t("Its pairing was revoked on the PC, so this device's key for it is gone. To pair again, scan a new QR code on the PC."), detail: filtered, retry: false };
     case "identity-changed": return { title: t("{name} has a new identity", { name }), copy: t("The PC's relay key is not the one this device paired with, so the saved pairing cannot be trusted. Forget it, then pair again from a new QR code on the PC."), detail: filtered, retry: false };
     case "code-expired": return { title: t("That pairing code no longer works"), copy: t("The code was wrong, used up or expired. Scan a new QR code on the PC."), detail: filtered, retry: false };

@@ -340,6 +340,11 @@ export class RelaySession implements ResumeHost {
       case FrameType.HELLO: {
         if (this.state !== "hello") { this.close("protocol_error"); return; }
         if (!frame.payload.versions.includes(1)) { this.close("unsupported_version"); return; }
+        // COMPAT(relay): an app up to 0.5.17 asks here to pair without a code, which no PC takes since 0.5.18. A WELCOME
+        // without that feature makes it say "update this PC"; on auth_failed it says the PC cannot take this device now and
+        // asks for a new QR code or link, which does pair.
+        // Remove once the client floor (client-floor.ts) is above 0.5.17
+        if (frame.payload.features.includes("pair-sas")) { this.close("auth_failed"); return; }
         this.resumeSelected = this.candidates !== undefined && this.options.resumeTable !== undefined && frame.payload.features.includes(E2EE_RESUME);
         // this HELLO is the device's only offer: without resume, no later AUTH can use the candidates, so they go now,
         // before the device store (its account policy below) runs. The transport keys stay for the sign-in

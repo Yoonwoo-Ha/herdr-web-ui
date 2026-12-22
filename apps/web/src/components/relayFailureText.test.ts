@@ -36,6 +36,28 @@ describe.each(["en", "ko", "ja", "zh"] as const)("a PC that could not be opened 
   });
 });
 
+// #7322: "update the PC" is said only of a PC known to be older than this app
+describe.each(["en", "ko", "ja", "zh"] as const)("a PC whose Ovis and this app do not fit, or that takes no account sign-in (%s)", (language) => {
+  const t = (key: string, vars?: Record<string, string | number>) => translate(language, key, vars);
+  const said = (failure: Parameters<typeof relayFailureText>[1]) => relayFailureText(t, failure, "pc-a");
+  const update = t("Update needed|pc state");
+  it.each([
+    ["pc-older", update, "{name} runs an older Ovis than this app. Update Ovis on the PC, then try again."],
+    ["app-older", update, "{name} runs a newer Ovis than this app. Update this app, then try again."],
+    ["needs-update", update, "{name} and this app speak different versions of the relay protocol. Make sure both run the newest Ovis, then try again."],
+    ["not-in-account", t("{name} is not in your account yet", { name: "pc-a" }), "Add {name} to your account on the PC itself, under Settings → Account, then try again. Or scan the PC's QR code."],
+    ["account-refused", t("{name} did not accept your account", { name: "pc-a" }), "It may not be in your account yet. Check on the PC, under Settings → Account, then try again. Or scan the PC's QR code."],
+  ] as const)("%s", (failure, title, copy) => {
+    expect(said(failure)).toEqual({ title, copy: t(copy, { name: "pc-a" }), detail: null, retry: true });
+    if (language !== "en") expect(said(failure).copy).not.toBe(translate("en", copy, { name: "pc-a" }));
+  });
+
+  it("tells no one to update a PC that is in no account, or whose reason is not known", () => {
+    const words = { en: /update|newer|older/i, ko: /업데이트|버전/, ja: /更新|バージョン/, zh: /更新|版本/ }[language];
+    for (const failure of ["not-in-account", "account-refused"] as const) expect(Object.values(said(failure)).join(" ")).not.toMatch(words);
+  });
+});
+
 describe("a join temporarily refused by an older PC", () => {
   const t = (key: string, vars?: Record<string, string | number>) => translate("en", key, vars);
   it("gives one neutral line and the retry action, not the old block or recovery advice", () => {

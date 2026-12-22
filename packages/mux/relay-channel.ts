@@ -33,6 +33,19 @@ export class AccountOpenUnsupportedError extends Error {
   }
 }
 
+const heardFrom = new WeakMap<Error, RelayServerInfo>();
+
+/** What the PC said of itself (its WELCOME) before an open failed with `error`; undefined when it named no version. */
+export function serverOf(error: unknown): RelayServerInfo | undefined {
+  return error instanceof Error ? heardFrom.get(error) : undefined;
+}
+
+/** Keeps with `error` what the PC said of itself, for whoever words the failure (serverOf). */
+export function withServer<E extends Error>(error: E, server: RelayServerInfo): E {
+  heardFrom.set(error, server);
+  return error;
+}
+
 export class UnsafeRelayDestinationError extends Error {
   readonly code = "unsafe_relay_destination";
   constructor(readonly field: "relay" | "server_id") {
@@ -409,7 +422,7 @@ export async function openRelayChannel(offer: RelayOffer, options: RelayChannelO
       transport.onclose?.(code, "relay channel closed");
       socket.close(code, "relay channel closed");
       if (admitted) options.onClose?.(error);
-      else reject(error);
+      else reject(server.version === "" ? error : withServer(error, server));
     };
     // a deliberate close that is draining its GOAWAY ends by itself, within CLOSE_DRAIN_MS: an abort then must not cut it short
     const aborted = (): void => { if (!closing) stop(new DOMException("Relay connection aborted", "AbortError")); };
@@ -464,9 +477,9 @@ export async function openRelayChannel(offer: RelayOffer, options: RelayChannelO
       }
       if (phase === "welcome" && frame.type === FrameType.WELCOME) {
         if (!frame.payload.provisional) resumeWindow = frame.payload.resume_window_ms;
+        server = { version: frame.payload.server_version, relayProtocol: frame.payload.relay_protocol, features: frame.payload.features, minSupportedClient: frame.payload.min_supported_client };
         // before any credential: a PC of another relay generation is an update, not a pairing
         if (frame.payload.relay_protocol !== RELAY_PROTOCOL) throw new MuxProtocolError("unsupported_version", `The PC speaks relay protocol ${frame.payload.relay_protocol}`);
-        server = { version: frame.payload.server_version, relayProtocol: frame.payload.relay_protocol, features: frame.payload.features, minSupportedClient: frame.payload.min_supported_client };
         if (frame.payload.features.some((feature) => !offered.includes(feature))) throw new MuxProtocolError("unsupported_extension", "Server selected unoffered features");
         if (!frame.payload.provisional) settleResume();
         if (opensAll) {

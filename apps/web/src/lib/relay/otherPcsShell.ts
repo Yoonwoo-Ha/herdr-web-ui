@@ -12,6 +12,7 @@ import { OtherPcs, type AccountOtherPc, type OtherPcsDeps } from "./otherPcs.ts"
 import { accountOpenablePcs, accountOtherRows } from "./pcPick.ts";
 import { pairingTakesOver } from "./pcHub.ts";
 import type { ProbeTarget } from "./pcStatus.ts";
+import { askRefusingPcVersion } from "./pcVersion.ts";
 import { forgetOfflineFinding, keepFinding } from "./keptPcFacts.ts";
 import { markPcRemoved } from "./removedPcs.ts";
 import { failureOf, forgetsDevice, offerOf, type AccountView } from "./shellState.ts";
@@ -76,6 +77,7 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account, ope
         opened = await open(offer, { store: withAccountDevice(indexedDeviceStore, accountDevice(offer, accountWay.key.key)), accountOpensAll: true, label, signal, onAssigned: onAssigned(offer), onFatal: fatal, ...direct });
       } catch (error) {
         if (paired !== undefined && pairingTakesOver(error)) return byPairing("saved_fallback");
+        await askRefusingPcVersion(error, offer, open, signal);
         throw error;
       }
       countOpen("account_key");

@@ -22,7 +22,7 @@ import type { ShellDeviceStore } from "./device.ts";
 import { MemoryDeviceStore } from "./device.fixture.ts";
 import { noDevices as store, shellProps, until } from "./shellMount.fixture.ts";
 import { createShellTestPage } from "./shell.fixture.ts";
-import { AccountOpenUnsupportedError, RelayPcOfflineError, RelayUnreachableError, SecurityOfferChangedError } from "../../../../../packages/mux/relay-channel.ts";
+import { AccountOpenUnsupportedError, RelayPcOfflineError, RelayUnreachableError, SecurityOfferChangedError, withServer } from "../../../../../packages/mux/relay-channel.ts";
 import { readSeenPcs } from "../account/seenPcs.ts";
 import { ACCOUNT_READ_WAIT_MS, mountRelayShell, type RelayShellMount } from "./shell.tsx";
 import { markRemovedPc, removedPcs } from "./shellState.ts";
@@ -45,13 +45,14 @@ let browser: ReturnType<typeof createShellTestPage>;
 beforeEach(() => { browser = createShellTestPage(); browser.setVisibility("hidden"); });
 afterEach(() => { jest.useRealTimers(); setTransport(nativeTransport); browser.dispose(); });
 
-async function accountPc({ release = true, loseRegistrationReply = false, newUntil = null, seen = true, off = false, completed = false, addedAt = new Date().toISOString(), label, admits = false, saved, peerKey, countOpen, open, checkPc }: {
+async function accountPc({ release = true, loseRegistrationReply = false, newUntil = null, seen = true, off = false, completed = false, addedAt = new Date().toISOString(), label, admits = false, saved, peerKey, countOpen, open, checkPc, reload }: {
   release?: boolean; loseRegistrationReply?: boolean; seen?: boolean; completed?: boolean;
   /** a pairing with the PC saved on this device: one that finished (its device id), or one that never did */
   saved?: "finished" | "unfinished" | "mismatch" | "pending";
   off?: boolean;
   peerKey?: Uint8Array;
   checkPc?: RelayShellMount["checkPc"];
+  reload?: RelayShellMount["reload"];
   /** what else counts the way each open went (the test's own counter), beside `counted` */
   countOpen?: (way: TelemetryOpenWay) => void;
   /** the account service takes this device's join of the PC (POST /v1/admissions), so the join asks for the account */
@@ -125,6 +126,7 @@ async function accountPc({ release = true, loseRegistrationReply = false, newUnt
   }) as typeof window.addEventListener;
   const mountAt = (entryUrl: string) => { loads++; return mountRelayShell({
     container: Object.create(null), entryUrl, shellVersion: "1.0.0", store: pcStore, accountStore, countOpen: (way) => { counted.push(way); countOpen?.(way); }, ...(label === undefined ? {} : { label }),
+    ...(reload === undefined ? {} : { reload }),
     // these read the account's rows on the front page: a launch that leaves it for the PC (shell.test.tsx) does not run
     ...(new URL(entryUrl).pathname === "/" ? { navigatedSinceEntry: () => true } : {}),
     accountService: SERVICE, accountFetch: async (input, init) => {
@@ -386,7 +388,6 @@ it("records an admission for the account that opened the channel, not a later si
 const refusals = [
   ["not_listed, twice", () => refused("not_listed"), 2, "not-added-yet"],
   ["admission", () => refused("admission"), 1, "not-added-yet"],
-  ["a PC without the account's way in", () => new AccountOpenUnsupportedError(), 1, "needs-update"],
 ] as const;
 
 it.each(refusals)("an account-key refusal (%s) lands on its failure screen without pairing or removing the PC", async (_case, refusal, tries, failure) => {
@@ -947,18 +948,121 @@ it("P18, T34: refreshing the same shell after a lost registration reply opens th
   expect(run.registrationKeys).toEqual([pending.key.public_spki, pending.key.public_spki]);
 });
 
-it("G5: an old PC gets no account AUTH and shows needs-update", async () => {
-  let auths = 0;
-  const run = await accountPc({ open: (offer, options, identity) => openRelayTransport(offer, {
-    ...options, socket: () => accountOpenPeer(identity, { features: [], auth: () => {
-      auths++;
-      return encodeFrame({ type: FrameType.SESSION_ERROR, stream_id: 0, flags: 0, payload: { code: "auth_failed", message: "" } });
-    } }),
+/** A PC that turns the account's sign-in down, over the real wire: each hello it got, and every credential sent to it. */
+async function refusingPc(peer: { readonly version: string; readonly provisional?: boolean }, second?: (signal: AbortSignal | undefined) => Promise<never>) {
+  const hellos: { readonly features: readonly string[]; readonly required: readonly string[] }[] = [];
+  const credentials: string[] = [];
+  const reply = (code: "auth_failed") => encodeFrame({ type: FrameType.SESSION_ERROR, stream_id: 0, flags: 0, payload: { code, message: "" } });
+  const run = await accountPc({ open: (offer, options, identity) => options?.accountOpensAll !== true && second ? second(options?.signal) : openRelayTransport(offer, {
+    ...options, socket: () => accountOpenPeer(identity, { features: [], ...peer,
+      hello: ({ payload }) => { hellos.push({ features: payload.features, required: payload.required_features }); },
+      auth: () => { credentials.push("AUTH"); return reply("auth_failed"); },
+      pair: () => { credentials.push("PAIR"); return reply("auth_failed"); },
+    }),
   }) });
+  return { run, hellos, credentials };
+}
+
+// #7322: such a PC is in no account, however new it is; only one from before 0.5.9 is too old for the account's sign-in
+it.each([
+  ["0.5.18 on, which refuses before it names its version", { version: "0.5.18" }, "not-in-account", 2],
+  ["0.5.17, which names its version first", { version: "0.5.17", provisional: true }, "not-in-account", 1],
+  ["0.5.9, the first to take the account's sign-in", { version: "0.5.9", provisional: true }, "not-in-account", 1],
+  ["0.5.8, from before it", { version: "0.5.8", provisional: true }, "pc-older", 1],
+  ["0.5.6 with its QR code open, which names no version either", { version: "0.5.6" }, "pc-older", 2],
+] as const)("#7322: a PC that refuses the account's sign-in is asked its version only when it named none (%s)", async (_case, peer, failure, asked) => {
+  const { run, hellos, credentials } = await refusingPc(peer);
   await run.openPage();
-  expect({ auths, navigation: run.navigations, state: run.current().state }).toEqual({
-    auths: 0, navigation: [], state: expect.objectContaining({ kind: "failed", failure: "needs-update", server_id: run.serverId }),
+  await run.settled(() => run.current().state.kind === "failed");
+  expect({ state: run.current().state, navigation: run.navigations, removed: removedMark(run.serverId), credentials }).toEqual({
+    state: expect.objectContaining({ kind: "failed", failure, name: "Desk", server_id: run.serverId }), navigation: [], removed: undefined, credentials: [],
   });
+  expect(hellos.map(({ required }) => required)).toEqual([[ACCOUNT_OPENS_ALL_FEATURE], []].slice(0, asked));
+  // the question names nothing of the account
+  if (asked === 2) expect(hellos[1]!.features).not.toContain(ACCOUNT_OPENS_ALL_FEATURE);
+});
+
+it("#7322: a PC whose version stays unknown is told no cause", async () => {
+  const { run } = await refusingPc({ version: "0.5.18" }, () => Promise.reject(new RelayUnreachableError(1006)));
+  await run.openPage();
+  await run.settled(() => run.current().state.kind === "failed");
+  expect(run.current().state).toMatchObject({ kind: "failed", failure: "account-refused", server_id: run.serverId });
+});
+
+it("#7322: leaving while the PC is asked its version ends the question, and draws no failure", async () => {
+  const asked = Promise.withResolvers<AbortSignal>();
+  const { run } = await refusingPc({ version: "0.5.18" }, (signal) => new Promise((_resolve, reject) => {
+    if (!signal) throw new TypeError("The question must end with the attempt");
+    signal.addEventListener("abort", () => reject(signal.reason));
+    asked.resolve(signal);
+  }));
+  const opened = run.openPage();
+  const signal = await asked.promise;
+  expect(run.current().state.kind).toBe("connecting");
+  run.current().onCancel();
+  expect(signal.aborted).toBe(true);
+  await opened;
+  expect(run.current().state.kind).not.toBe("failed");
+});
+
+// the page under test is 1.0.0 (shellVersion)
+it.each([
+  ["0.9.0", { kind: "failed", failure: "pc-older" }],
+  ["1.0.0", { kind: "failed", failure: "needs-update" }],
+  ["1.1.0", { kind: "app-outdated", platform: null }],
+  [undefined, { kind: "failed", failure: "needs-update" }],
+] as const)("#7322: a PC on %s that does not speak this app's protocol names the side that is old, or neither", async (version, shown) => {
+  let opens = 0, reloads = 0;
+  const run = await accountPc({ reload: async () => { reloads++; }, open: async () => {
+    opens++;
+    const error = new MuxProtocolError("unsupported_version", "");
+    throw version === undefined ? error : withServer(error, { version, relayProtocol: 2 });
+  } });
+  await run.openPage();
+  await run.settled(() => run.current().state.kind !== "connecting" && run.current().state.kind !== "list");
+  expect({ opens, reloads, state: run.current().state }).toEqual({ opens: 1, reloads: 0, state: expect.objectContaining({ ...shown, name: "Desk" }) });
+  if (shown.kind !== "app-outdated") return;
+  // its button loads the page anew; opening again from this copy would only fail again
+  run.current().onRetry();
+  expect({ opens, reloads }).toEqual({ opens: 1, reloads: 1 });
+});
+
+it("#7322: a session whose PC left the account shows that it is asked again, then why", async () => {
+  let fatal: ((error: Error) => void) | undefined, asks = 0;
+  const run = await accountPc({ open: async (offer, options) => {
+    if (options?.accountOpensAll === true) { fatal = options.onFatal; return new Admitted(offer); }
+    asks++;
+    throw new RelayUnreachableError(1006);
+  } });
+  await run.openPage();
+  await run.settled(() => run.apps() === 1);
+  fatal?.(new AccountOpenUnsupportedError());
+  await run.settled(() => run.current().state.kind === "failed");
+  expect({ asks, state: run.current().state }).toEqual({ asks: 1, state: expect.objectContaining({ failure: "account-refused", server_id: run.serverId }) });
+});
+
+// the open that got the session in is over by then: the question needs an end of its own, or it runs beside what comes next
+it.each([
+  ["Cancel", (run: Awaited<ReturnType<typeof accountPc>>) => run.current().onCancel()],
+  ["another link", (run: Awaited<ReturnType<typeof accountPc>>) => {
+    const pc = generateKeyPair().publicKey, link = new URL(encodeOffer({ v: 1, server_id: deriveServerId(pc), server_public_key: exportPublicKey(pc), relay: RELAY, name: "Other", code: "123456" }, APP));
+    run.land(`${link.pathname}${link.hash}`);
+  }],
+] as const)("#7322: %s ends the question to a PC that refused an open session", async (_way, leave) => {
+  let fatal: ((error: Error) => void) | undefined;
+  const asked = Promise.withResolvers<AbortSignal | undefined>();
+  const run = await accountPc({ open: async (offer, options) => {
+    if (options?.accountOpensAll === true) { fatal = options.onFatal; return new Admitted(offer); }
+    asked.resolve(options?.signal);
+    return new Promise((_resolve, reject) => { options?.signal?.addEventListener("abort", () => reject(options.signal!.reason)); });
+  } });
+  await run.openPage();
+  await run.settled(() => run.apps() === 1);
+  fatal?.(new AccountOpenUnsupportedError());
+  const signal = await asked.promise;
+  expect({ state: run.current().state.kind, ended: signal?.aborted }).toEqual({ state: "connecting", ended: false });
+  leave(run);
+  expect(signal?.aborted).toBe(true);
 });
 
 it.each([

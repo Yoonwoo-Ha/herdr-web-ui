@@ -25,6 +25,7 @@ import { forgetOfflineFinding, forgetOpenFailure, keepFinding, keepOpenFailure, 
 import { clearPcRemoved, pcRemoval, readRemovals } from "./removedPcs.ts";
 import { clearPcRefusal, onPcRefusals, pcRefusal, pcRefusals, refusePc } from "./pcRefusals.ts";
 import { SecurityOfferChangedError } from "./channel.ts";
+import { AccountOpenUnsupportedError } from "../../../../../packages/mux/relay-channel.ts";
 import { PAGE_SLOTS as MAX_OPEN, PC_RECHECK_MS as ACCOUNT_REREAD_MS, NO_ROSTER_MS, pcOpenSlots, pcRetryDelay, reofferOnEvidence, rosterUsable } from "./pcHub.ts";
 export { PAGE_SLOTS as MAX_OPEN, PC_RECHECK_MS as ACCOUNT_REREAD_MS, PAGE_RETRIES as RETRY_MS, NO_ROSTER_MS } from "./pcHub.ts";
 
@@ -648,7 +649,8 @@ export class OtherPcs {
       this.publish();
       // its session is there for what reads it (useOtherPcSecurity), even when no row it draws changed
       for (const listener of this.listeners) listener();
-    }, (error: unknown) => failed(error, false));
+      // no account sign-in is the PC's answer, not a miss: the same in a few seconds, and its row says why at once
+    }, (error: unknown) => failed(error, error instanceof AccountOpenUnsupportedError));
   }
 
   private close(machineId: string): void {

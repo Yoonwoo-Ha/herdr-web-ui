@@ -29,6 +29,8 @@ export interface ShellPorts {
   readonly store: ShellDeviceStore;
   readonly sweep: ReturnType<typeof createPcSweep>;
   readonly label: string;
+  /** this copy of the client's own version */
+  readonly shellVersion: string;
   readonly open: typeof openRelayTransport;
   readonly countOpen: (way: TelemetryOpenWay) => void;
   readonly navigate: (path: string) => void;

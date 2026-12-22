@@ -897,7 +897,7 @@ app whose `HELLO` offered `account-opens-all-1`: an older one hears `auth_failed
 | `unsupported_extension` | one side requires a feature the other lacks |
 | `unsupported_transport` | the connection can't carry a full-size frame |
 | `protocol_error` | a malformed frame, or one out of order, such as a request before `AUTH_OK` |
-| `auth_failed` | a wrong, spent or expired pairing code, an unknown device or a bad signature, a pairing while the PC takes none after too many failures, and every admission on a serve-only PC |
+| `auth_failed` | a wrong, spent or expired pairing code, an unknown device or a bad signature, a pairing while the PC takes none after too many failures, every admission on a serve-only PC, and an app up to 0.5.17 that asks to pair without a code: it then asks for a new QR code or link |
 | `auth_revoked` | the device was revoked |
 | `auth_changed` | the device's role changed while it was connected; its terminal sockets close with 1008 and the app reconnects by itself with the new role. Also when a link moved the device's row to another key (every session of the old key but the linking one ends), and when a revoke left the row in place. Renaming a device ends no session |
 | `flow_control_error` | data past a stream's window |
@@ -967,10 +967,13 @@ What the app on the phone shows when a connection doesn't come up, for the commo
 | … has a new identity | the PC's key isn't the one the phone paired with, or the saved key isn't the one the PC's `server_id` is worked out from |
 | This link is not …'s | the link's key isn't the one its `server_id` is worked out from: refused before any connection every time it's opened, Forget or not, with only **Back**; nothing is saved or removed |
 | This phone forgot … | **Forget this PC** on the new-identity screen removed the saved key; it pairs with nothing, so pairing again needs a new QR code from the PC itself. Forget never makes a forged link pairable: opened again, it is refused again |
-| Update needed | the PC speaks another relay protocol or mux version |
+| … is not in your account yet | the PC refused the account's sign-in, and its version (0.5.9 or later) takes one: so it is in no account. The phone app offers its scanner |
+| … did not accept your account | the PC refused the account's sign-in and told no version, so whether it is too old or in no account isn't known; the words say so |
+| Update needed | the PC speaks another relay protocol or mux version, or is too old for the account's sign-in. The words name the PC when it runs the older Ovis, and neither side when the versions don't tell |
+| This page is out of date | the browser page and the PC don't fit together and the PC runs the newer Ovis; the page offers a reload |
 | Connection blocked | the relay (or, on a direct path, the network) changed the security offer (`4012`), and the one direct try didn't connect. **Try again** and **Back**; nothing retries by itself ([What you see](#what-you-see-when-security-changes)) |
 | Update Ovis on … | the PC is older than the app supports ([Versions](#versions)) |
-| Update the app | the phone app's own copy of the client is older than the PC supports ([Versions](#versions)) |
+| Update the app | the phone app's own copy of the client is older than the PC supports, or the two don't fit together and the PC runs the newer Ovis ([Versions](#versions)) |
 | This pairing link is damaged | the link's offer doesn't parse or names another PC than its path |
 
 ## Versions
@@ -980,7 +983,7 @@ can be apart.
 
 - **Relay protocol.** `RELAY_PROTOCOL` in [`packages/mux/relay-mux.ts`](../packages/mux/relay-mux.ts), now 1, is
   the envelope's first byte and `WELCOME`'s `relay_protocol`. An app and a PC on different ones can't
-  talk, and the app stops at **Update needed**. The relay service has a wire version of its own in
+  talk, and the app stops at the screen that names the older side, or at **Update needed** when it can't tell. The relay service has a wire version of its own in
   its address (`v=1`) and closes a socket that asks for another with 1008.
 - **Oldest PC.** The app connects to any PC from `MIN_SERVER_VERSION` in `packages/mux/relay-mux.ts` on:
   0.4.21, just below 0.4.22, the first release with the relay, so every PC that has the relay passes. A PC below

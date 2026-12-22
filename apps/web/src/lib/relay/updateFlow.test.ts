@@ -1,6 +1,7 @@
 import { until } from "../test-helpers.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import { MuxProtocolError, RELAY_PROTOCOL } from "../../../../../packages/mux/relay-mux.ts";
+import { serverOf } from "../../../../../packages/mux/relay-channel.ts";
 import { RelayTransport } from "./transport.ts";
 import { createUpdateFlow, loadObservedVersions, observedVersions } from "./updateFlow.ts";
 import type { Attempt, RelayShellState } from "./shellState.ts";
@@ -82,6 +83,16 @@ it("keeps a PC's admitted version in its saved record across a reload, never in 
     expect(observedVersions().get(offer.server_id)).toEqual({ version: "1.0.0", outdated: false });
     expect([...storage.local, ...storage.session]).toEqual([]);
   } finally { flow.cancel(); opened.close(); }
+});
+
+it("hands on the version of a PC whose relay protocol this app does not speak", async () => {
+  webStorage();
+  const offer = { v: 1 as const, server_id: "12".repeat(16), server_public_key: "unused", relay: "wss://relay.ovis.sh" };
+  class Admitted extends RelayTransport { override get server() { return { version: "1.1.0", relayProtocol: RELAY_PROTOCOL + 1 }; } }
+  const opened = new Admitted(offer), errors: unknown[] = [];
+  const flow = createUpdateFlow("1.0.0", { show() {}, accepted() {}, reload: async () => {}, failed: async (error) => { errors.push(error); } }, memoryStore(new Map()));
+  await flow.admit(opened, { offer, code: false, paired: true });
+  expect(errors.map((error) => [(error as MuxProtocolError).code, serverOf(error)?.version])).toEqual([["unsupported_version", "1.1.0"]]);
 });
 
 it("moves an old web-storage version record into the saved PCs once and deletes it", async () => {

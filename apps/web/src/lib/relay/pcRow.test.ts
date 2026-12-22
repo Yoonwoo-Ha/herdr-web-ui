@@ -51,6 +51,14 @@ it("lets every stronger fact of a row outrank a newly joined PC's Checking state
   for (const { name, facts, word } of cases) expect([name, pcRow(facts).word]).toEqual([name, word]);
 });
 
+it("says Update needed, with Check again, of an open that failed on the versions, whichever end is the old one", () => {
+  for (const failure of ["needs-update", "pc-older", "app-older"] as const) {
+    const row = pcRow({ failure, canRecheck: true, probe: { kind: "answered", route: "relay", rttMs: 8 } });
+    expect([failure, row.word, row.actions.recheck]).toEqual([failure, "update", true]);
+  }
+  expect((["not-in-account", "account-refused"] as const).map((failure) => pcRow({ failure }).word)).toEqual(["failed", "failed"]);
+});
+
 it("keeps the live finding while rechecking a newly listed PC", () => {
   const pc = {
     server_id: "desk", name: "Desk", paired: false, offline: true, outdated: false,

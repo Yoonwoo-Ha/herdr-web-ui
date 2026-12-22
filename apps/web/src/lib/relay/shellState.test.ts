@@ -9,6 +9,7 @@ import { encodeOffer } from "../../../../../packages/mux/relay-offer.ts";
 import { serverIdOfPath, serverScopePath, shellModeOf, shellServiceWorker } from "../shellMode.ts";
 import { bootRelayShell, showStart, takeEntryUrl } from "./boot.ts";
 import { RelayAdmissionTimeoutError, RelayUnreachableError, UnsafeRelayDestinationError } from "./channel.ts";
+import { AccountOpenUnsupportedError, withServer } from "../../../../../packages/mux/relay-channel.ts";
 import { ServerIdentityChangedError } from "./device.ts";
 import { testOffer } from "./device.fixture.ts";
 import { failureOf, forgedOffer, forgetsDevice, iosBrowserTab, keyMismatch, offerOf, shellEntry, openWayOf } from "./shellState.ts";
@@ -118,6 +119,18 @@ describe("the screen a failure lands on", () => {
     expect(failureOf(mux("protocol_error"), paired)).toBe("relay-unreachable");
     expect(failureOf(mux("resource_exhausted"), paired)).toBe("relay-refused");
     expect(forgetsDevice(failureOf(mux("resource_exhausted"), paired))).toBe(false);
+  });
+
+  it("names the old side of two versions that do not fit, and neither when it is not known", () => {
+    const from = (version: string) => withServer(mux("unsupported_extension"), { version, relayProtocol: 1 });
+    expect(["0.5.17", "0.5.18", "0.5.19", "main"].map((version) => failureOf(from(version), paired, "0.5.18"))).toEqual(["pc-older", "needs-update", "app-older", "needs-update"]);
+    // a page with no version of its own (a development build) blames neither
+    expect(failureOf(from("0.5.17"), paired, "")).toBe("needs-update");
+  });
+
+  it("says a PC that takes no account sign-in is in no account only when its version could take one", () => {
+    const refusal = (version?: string) => version === undefined ? new AccountOpenUnsupportedError() : withServer(new AccountOpenUnsupportedError(), { version, relayProtocol: 1 });
+    expect([refusal("0.5.18"), refusal("0.5.6"), refusal()].map((error) => failureOf(error, paired, "0.5.19"))).toEqual(["not-in-account", "pc-older", "account-refused"]);
   });
 
   it("forgets the saved key only when the PC removed the phone", () => {

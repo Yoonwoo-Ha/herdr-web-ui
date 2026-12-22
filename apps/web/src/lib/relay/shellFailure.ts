@@ -1,4 +1,4 @@
-import { AccountOpenUnsupportedError, RelayPcOfflineError } from "../../../../../packages/mux/relay-channel.ts";
+import { AccountOpenUnsupportedError, RelayPcOfflineError, serverOf } from "../../../../../packages/mux/relay-channel.ts";
 import { MuxProtocolError } from "../../../../../packages/mux/relay-mux.ts";
 import { nextOpenStep, openRefusalOf } from "../account/openPc.ts";
 import { keepFinding } from "./keptPcFacts.ts";
@@ -7,12 +7,14 @@ import { holdWaitMs } from "./joinHold.ts";
 import { markPcRemoved } from "./removedPcs.ts";
 import { failureOf, forgetsDevice, keyMismatch, offerChangedOf, offerOf, type Attempt } from "./shellState.ts";
 import { ADMISSION_WAIT_MS } from "./accountController.ts";
+import { askRefusingPcVersion } from "./pcVersion.ts";
 import { issueLaunch } from "./shellRoute.ts";
 import { AccountPcError } from "../account/join.ts";
 import { refusalOf } from "./firstLink.ts";
 import { ACCOUNT_READ_WAIT_MS, keyRefused, pairingTakesOver } from "./pcHub.ts";
 import { pcOpenability } from "./pcPick.ts";
 import { keepLaunchTried, launchTried } from "./shellFront.ts";
+import { appShell } from "../appShell.ts";
 import type { ShellPorts } from "./shellPorts.ts";
 
 const HOLD_RETRY_MIN_MS = 1_000;
@@ -32,6 +34,18 @@ export function createShellFailure(p: ShellPorts) {
     const again = read ? accountWayNow(serverId) : null;
     if (again === null) { p.show({ kind: "failed", failure: read ? "not-added-yet" : "account-unreachable", name, detail: null, server_id: serverId }, attempt); return; }
     await p.connect({ ...again, unseenTries: tries });
+  };
+  /** The PC does not take the account's sign-in at all: why, once its version is known (askRefusingPcVersion). */
+  const accountRefused = async (error: AccountOpenUnsupportedError, attempt: Attempt): Promise<void> => {
+    const name = attempt.offer.name ?? null;
+    if (serverOf(error) === undefined) {
+      p.show({ kind: "connecting", name }, attempt);
+      // a session refused after it opened has no open left (connect): the question is one, which Cancel or the next attempt ends
+      p.opening ??= new AbortController();
+      await askRefusingPcVersion(error, attempt.offer, p.open, p.opening.signal);
+      if (p.last !== attempt) return;
+    }
+    p.show({ kind: "failed", failure: failureOf(error, attempt, p.shellVersion), name, detail: null, server_id: attempt.offer.server_id }, attempt);
   };
   const failed = async (error: unknown, attempt: Attempt): Promise<void> => {
     if (p.last !== attempt) return;
@@ -79,15 +93,15 @@ export function createShellFailure(p: ShellPorts) {
     }
     if (p.last !== attempt) return;
     if (bareRefusal && attempt.accountOpen !== undefined && !seen) { await p.waitForPcRead(attempt, attempt.accountOpen); return; }
-    const step = (attempt.accountOpen !== undefined && error instanceof AccountOpenUnsupportedError) ? { kind: "pair" as const }
-      : refusal === null ? null : nextOpenStep(refusal, attempt.retriedAccountOpen === true);
+    if (attempt.accountOpen !== undefined && error instanceof AccountOpenUnsupportedError) { await accountRefused(error, attempt); return; }
+    const step = refusal === null ? null : nextOpenStep(refusal, attempt.retriedAccountOpen === true);
     if (step !== null) {
       switch (step.kind) {
         case "retry": await p.connect({ ...attempt, retriedAccountOpen: true }); return;
         case "pair":
           p.show({
             kind: "failed",
-            failure: error instanceof AccountOpenUnsupportedError ? "needs-update" : "not-added-yet",
+            failure: "not-added-yet",
             name: attempt.offer.name ?? null,
             detail: null,
             server_id: attempt.offer.server_id,
@@ -114,7 +128,7 @@ export function createShellFailure(p: ShellPorts) {
       if (p.last !== attempt) return;
     }
     const refused = p.refusedLinks.get(attempt.offer.server_id);
-    const failure = refusalOf(error) ?? failureOf(error, attempt);
+    const failure = refusalOf(error) ?? failureOf(error, attempt, p.shellVersion);
     if (failure === "pc-offline" && error instanceof RelayPcOfflineError) keepFinding(attempt.offer.server_id, { kind: "offline", reason: "pc", at: Date.now() }, null);
     const restored = refused !== undefined || (attempt.fresh === true && failure === "revoked") ? await reopenOlder(attempt) : "none";
     if (restored === "restored") { p.refusedLinks.delete(attempt.offer.server_id); return; }
@@ -148,6 +162,7 @@ export function createShellFailure(p: ShellPorts) {
       keepFinding(attempt.offer.server_id, { kind: "offline", reason: "relay", at: Date.now() }, attempt.offer);
     }
     if (finalFailure !== "pc-offline") p.ownOffline = null;
+    if (finalFailure === "app-older") { p.show({ kind: "app-outdated", name: attempt.offer.name ?? null, platform: appShell()?.platform ?? null }, attempt); return; }
     p.show({ kind: "failed", ...(attempt.paired && attempt.fresh !== true ? {} : { pairing: true as const }),
       failure: finalFailure, name: attempt.offer.name ?? null, detail: null, server_id: attempt.offer.server_id, ...(mismatch ? { mismatch } : {}) }, attempt);
   };

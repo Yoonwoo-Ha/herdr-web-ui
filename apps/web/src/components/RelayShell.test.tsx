@@ -284,6 +284,49 @@ describe("the hosted front page", () => {
     };
     const button = (label: string) => { const found = buttons(label); if (found.length !== 1) throw new Error(`${found.length} buttons say ${label}`); return found[0]!; };
 
+    describe("a PC that takes no account sign-in, or an app that is too old (#7322)", () => {
+      const failed = (failure: Extract<RelayShellProps["state"], { kind: "failed" }>["failure"]): RelayShellProps => props({ kind: "failed", failure, name: "Desk", detail: null, server_id: EXPECTED });
+      const labels = () => all("button").filter(shown).map((node) => textOf(node).trim());
+
+      it.each(["not-in-account", "account-refused"] as const)("scans the PC's QR code from its %s screen in the phone app, and opens the link it read", async (failure) => {
+        const link = `${window.location.origin}/s/${EXPECTED}/#offer=abc`;
+        const called = app([{ name: "CapacitorBarcodeScanner", methods: ["scanBarcode"] }], () => ({ ScanResult: link }));
+        const opened: string[] = [];
+        (window.location as unknown as { assign: (href: string) => void }).assign = (href) => { opened.push(href); };
+        await mount(failed(failure));
+        expect(labels()).toEqual(["Try again", "Scan a QR code", "Back"]);
+        await act(async () => { button("Scan a QR code").click(); });
+        expect(called).toContain("CapacitorBarcodeScanner.scanBarcode");
+        expect(opened).toEqual([link]);
+      });
+
+      it("says why the scanner did not run, on that same screen", async () => {
+        app([{ name: "CapacitorBarcodeScanner", methods: ["scanBarcode"] }], () => { throw new Error("The camera is in use"); });
+        await mount(failed("not-in-account"));
+        await act(async () => { button("Scan a QR code").click(); });
+        expect(all('[role="alert"]').map(textOf)).toEqual(["The camera is in use"]);
+      });
+
+      it("offers no scanner in a browser, and none for a failure a QR code does not help", async () => {
+        await mount(failed("not-in-account"));
+        expect(labels()).toEqual(["Try again", "Back"]);
+        app([{ name: "CapacitorBarcodeScanner", methods: ["scanBarcode"] }], () => ({}));
+        await mount(failed("pc-older"));
+        expect(labels()).toEqual(["Try again", "Back"]);
+      });
+
+      it("sends an app that is too old to its store, and a page that is too old to its reload", async () => {
+        await mount(props({ kind: "app-outdated", name: "Desk", platform: "android" }));
+        expect([all("a.btn-primary").map(textOf), labels()]).toEqual([["Open the store"], ["Back"]]);
+        let reloads = 0;
+        await mount({ ...props({ kind: "app-outdated", name: "Desk", platform: null }), onRetry: () => { reloads++; } });
+        expect([textOf(element("h1")), labels()]).toEqual(["This page is out of date", ["Reload the page", "Back"]]);
+        expect(textOf(element("p.relay-shell-copy"))).toBe("Desk runs a newer Ovis than this page. Reload the page to get the newest one.");
+        await act(async () => { button("Reload the page").click(); });
+        expect(reloads).toBe(1);
+      });
+    });
+
     describe("a pairing's step frame", () => {
       const offer = { v: 1 as const, server_id: EXPECTED, server_public_key: "k", relay: "wss://relay.example", name: "Desk" };
       const backOf = () => all<HTMLButtonElement>('button.relay-step-back');

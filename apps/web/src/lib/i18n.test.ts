@@ -95,7 +95,8 @@ describe.each([["Korean", KO, ["업데이트", "갱신"]], ["Japanese", JA, ["�
       "Its Ovis does not update itself. On the PC, run the installer:",
       "Asking the PC to update…",
       "The update did not finish.",
-      "{name} and this app speak different versions of the relay protocol. Update Ovis on the PC, then try again.",
+      "{name} runs an older Ovis than this app. Update Ovis on the PC, then try again.",
+      "{name} runs a newer Ovis than this app. Update this app, then try again.",
     ];
     const mixed = journey.filter((key) => !dictionary[key]?.includes(term!) || synonyms.some((word) => word !== term && dictionary[key]!.includes(word)));
     expect(mixed).toEqual([]);

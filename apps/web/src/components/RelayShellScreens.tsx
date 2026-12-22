@@ -250,10 +250,11 @@ export function RelayShellCardContent({ props, other = null }: RelayShellCardCon
       )}
       {state.kind === "app-outdated" && (
         <>
-          <h1 className={TITLE_CLASS}>{t("Update the app")}</h1>
-          <p className={COPY_CLASS}>{t("{name} needs a newer version of this app.", { name: pc })}</p>
+          <h1 className={TITLE_CLASS}>{state.platform === null ? t("This page is out of date") : t("Update the app")}</h1>
+          <p className={COPY_CLASS}>{state.platform === null ? t("{name} runs a newer Ovis than this page. Reload the page to get the newest one.", { name: pc }) : t("{name} needs a newer version of this app.", { name: pc })}</p>
           <div className={ACTIONS_CLASS}>
-            {state.platform !== null && <ExternalLink kind="link" className="btn btn-primary" href={STORE_PAGES[state.platform]}>{t("Open the store")}</ExternalLink>}
+            {state.platform === null ? <button type="button" className="btn btn-primary" onClick={onRetry}>{t("Reload the page")}</button>
+              : <ExternalLink kind="link" className="btn btn-primary" href={STORE_PAGES[state.platform]}>{t("Open the store")}</ExternalLink>}
             {back ?? <button type="button" className="btn btn-ghost" onClick={onCancel}>{t("Back")}</button>}
           </div>
         </>

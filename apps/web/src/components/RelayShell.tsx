@@ -19,7 +19,8 @@ import { AccountlessRelayPanel, AccountRelayPanel, AddPcTabs, type ConnectWay, M
 import { removedPairingPcs, useRemovals } from "../lib/relay/removedPcs.ts";
 import { NoPcOnline } from "./NoPcOnline.tsx";
 import { ADD_PC_FROM_KEY } from "./MachineSidebar.tsx";
-import { OpenState, OtherWayButton, useAddressOpen, useConnectScreen } from "./RelayAddPc.tsx";
+import { canScanQr, OpenState, OtherWayButton, useAddressOpen, useConnectScreen } from "./RelayAddPc.tsx";
+import { qrCodeHelps } from "./relayFailureText.ts";
 import { INSTALLER_COMMAND, PLUGIN_COMMANDS, RelayShellCardContent } from "./RelayShellScreens.tsx";
 import { RelayStepFrame, type RelayStepBack } from "./RelayStepFrame.tsx";
 import { SheepMascot } from "./SheepMascot.tsx";
@@ -203,7 +204,10 @@ export function RelayShell(props: RelayShellProps) {
   const otherWay = otherSaved && (
     <OtherWayButton way={savedWayTag(t, otherSaved)} host={otherSaved.host} onClick={() => { scan.setError(null); scan.take(new URL(otherSaved.origin), { askTailscale: otherSaved.way === "tailscale" }); }} />
   );
-  const content = <RelayShellCardContent props={props} other={otherWay} />;
+  const scanWay = state.kind === "failed" && qrCodeHelps(state.failure) && canScanQr() && (
+    <button type="button" className="btn" data-action="scan-qr" onClick={() => scan.startScan(scan.failed)}>{t("Scan a QR code")}</button>
+  );
+  const content = <RelayShellCardContent props={props} other={scanWay || otherWay ? <>{scanWay}{otherWay}</> : null} />;
   const step = plain ? undefined : pairingStep(state);
   if (step !== undefined) {
     const back: RelayStepBack | null = state.kind === "confirm" ? { label: t("Back"), onClick: onCancel }
@@ -222,7 +226,7 @@ export function RelayShell(props: RelayShellProps) {
         {plain ? <SheepMascot screen="header" size={80} /> : <img src="/icons/icon-192.png?v=sheep2" alt="" width="44" height="44" className="relay-shell-mark mb-4 block size-[calc(var(--mark-size)*2)] rounded-md" />}
         {noneOnline}
         {content}
-        {otherSaved && <OpenState open={scan} />}
+        {(otherSaved || scanWay) && <OpenState open={scan} />}
       </div>
     </main>
   );

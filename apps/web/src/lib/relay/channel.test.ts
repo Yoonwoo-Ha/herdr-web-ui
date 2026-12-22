@@ -18,7 +18,7 @@ import { withAccountDevice } from "../account/accountDevice.ts";
 import type { RelayDevice, RelayDeviceStore } from "./device.ts";
 import { ACCOUNT_OPENS_ALL_FEATURE } from "../../../../../packages/mux/relay-mux.ts";
 import { ADMISSION_MS, ASSIGNMENT_MS, openRelayChannel, PC_ANSWER_MS, RelayAdmissionTimeoutError, RelayNewSessionsRefusedError, RelayPcOfflineError, RelayRefusedError, RelayUnreachableError } from "./channel.ts";
-import { probePc } from "../../../../../packages/mux/relay-channel.ts";
+import { probePc, serverOf } from "../../../../../packages/mux/relay-channel.ts";
 import { isFatalRelayError } from "./transport.ts";
 import { RELAY_NEW_SESSIONS_CLOSE, RELAY_NEW_SESSIONS_REFUSED, RELAY_PENDING_FULL } from "../../../../../packages/protocol/relay-pass.ts";
 import type { RelaySocket } from "./channel.ts";
@@ -72,7 +72,7 @@ class FakeSocket implements RelaySocket {
 }
 
 async function fixture(pairing: boolean, attack?: "welcome" | "nonce" | "ping" | "auth-ok" | "features" | "assigned" | "receipt" | "silence" | "protocol" | "early-welcome" | "account", onClose?: (error: Error) => void,
-  pc: { relay?: string; features?: readonly string[]; wrap?: (store: MemoryDeviceStore, device: RelayDevice) => RelayDeviceStore; pcOnline?: boolean } = {}, channel: Partial<RelayChannelOptions> = {}) {
+  pc: { relay?: string; features?: readonly string[]; wrap?: (store: MemoryDeviceStore, device: RelayDevice) => RelayDeviceStore; pcOnline?: boolean; version?: string } = {}, channel: Partial<RelayChannelOptions> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "relay-channel-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const registry = new DeviceStore(dir);
@@ -88,7 +88,7 @@ async function fixture(pairing: boolean, attack?: "welcome" | "nonce" | "ping" |
   }
   const nonce = new Uint8Array(32).fill(9);
   const trace: string[] = [];
-  let offered: readonly string[] = [];
+  let offered: readonly string[] = [], required: readonly string[] = [];
   const authSeen = Promise.withResolvers<void>();
   const allowAuth = Promise.withResolvers<void>();
   const httpSeen = Promise.withResolvers<string>();
@@ -143,7 +143,7 @@ async function fixture(pairing: boolean, attack?: "welcome" | "nonce" | "ping" |
   void daemonOpening.catch(() => {});
   const welcome = () => ({ protocol: "ovis-mux" as const, version: 1 as const, features: pc.features ?? (attack === "features" ? ["unoffered"] : attack === "account" ? ["account"] : []),
     limits: { ...LIMITS_V1, max_streams: 2 }, nonce: attack === "nonce" ? base64url(nonce.slice(1)) : base64url(nonce),
-    server_version: "test", relay_protocol: attack === "protocol" ? 2 : 1, min_supported_client: "0.0.0" });
+    server_version: pc.version ?? "test", relay_protocol: attack === "protocol" ? 2 : 1, min_supported_client: "0.0.0" });
   const raw = (type: number, payload: unknown): Uint8Array => {
     const body = new TextEncoder().encode(JSON.stringify(payload));
     const bytes = new Uint8Array(8 + body.length);
@@ -152,7 +152,7 @@ async function fixture(pairing: boolean, attack?: "welcome" | "nonce" | "ping" |
   };
   const handle = async (frame: MuxFrame): Promise<void> => {
     if (frame.type === FrameType.HELLO) {
-      offered = frame.payload.features;
+      offered = frame.payload.features; required = frame.payload.required_features;
       if (attack === "silence" || attack === "early-welcome") return;
       if (attack === "receipt") {
         await secure.send(encodeFrame({ type: FrameType.RECEIVED, flags: 0, stream_id: 0, payload: 99n }).slice().buffer);
@@ -199,7 +199,7 @@ async function fixture(pairing: boolean, attack?: "welcome" | "nonce" | "ping" |
     queueMicrotask(() => socket.deliver(JSON.stringify(attack === "assigned" ? { type: "wrong" } : { type: "assigned", connection_id: "ef".repeat(16), pc_online: pc.pcOnline })));
     return socket;
   } });
-  return { opening, trace, authSeen, allowAuth, httpSeen, receiptSeen, socket, store, offer, get offered() { return offered; } };
+  return { opening, trace, authSeen, allowAuth, httpSeen, receiptSeen, socket, store, offer, get offered() { return offered; }, get required() { return required; } };
 }
 
 for (const pairing of [false, true]) {
@@ -560,12 +560,27 @@ it("names a stall after WELCOME in the auth phase, within the same admission bud
   expect(f.socket.closed).toBe(true);
 });
 
+it("keeps with a failed open the version its PC named, and none when it named none", async () => {
+  const refused = await fixture(false, "features");
+  expect(serverOf(await refused.opening.catch((caught: unknown) => caught))).toMatchObject({ version: "test" });
+  const unread = await fixture(false, "receipt");
+  expect(serverOf(await unread.opening.catch((caught: unknown) => caught))).toBeUndefined();
+});
+
+it("asks a PC its version as a device it does not know: a hello that requires nothing, and no credential", async () => {
+  const f = await fixture(false, undefined, undefined, { version: "0.5.18", wrap: () => new MemoryDeviceStore() });
+  const error = await f.opening.catch((caught: unknown) => caught);
+  expect(serverOf(error)?.version).toBe("0.5.18");
+  expect({ trace: f.trace, required: f.required, closed: f.socket.closed }).toEqual({ trace: ["client:HELLO", "server:WELCOME"], required: [], closed: true });
+});
+
 it("stops at a PC of another relay protocol before any credential, as an update", async () => {
-  const f = await fixture(false, "protocol");
+  const f = await fixture(false, "protocol", undefined, { version: "0.6.0" });
   const error = await f.opening.catch((caught: unknown) => caught);
   // Then the attempt ends on the update screen and no AUTH was sent.
   expect(error).toMatchObject({ code: "unsupported_version" });
-  expect(failureOf(error, { code: false, paired: true })).toBe("needs-update");
+  expect(serverOf(error)).toMatchObject({ version: "0.6.0", relayProtocol: 2 });
+  expect(["0.5.19", "0.6.0", "0.7.0"].map((app) => failureOf(error, { code: false, paired: true }, app))).toEqual(["app-older", "needs-update", "pc-older"]);
   expect(f.trace.filter((entry) => entry.startsWith("client:"))).toEqual(["client:HELLO"]);
   expect(f.socket.closed).toBe(true);
 });

@@ -7,7 +7,7 @@ import type { MyPc } from "../account/myPcs.ts";
 import type { SignInKey } from "../../../../../packages/account/store.ts";
 import { fakeIndexedDB } from "../indexedDB.fake.ts";
 import { openPage } from "../page.fixture.ts";
-import { AccountOpenUnsupportedError } from "../../../../../packages/mux/relay-channel.ts";
+import { AccountOpenUnsupportedError, withServer } from "../../../../../packages/mux/relay-channel.ts";
 import { MuxProtocolError } from "../../../../../packages/mux/relay-mux.ts";
 import { readRemovals } from "./removedPcs.ts";
 import { indexedDeviceStore, type RelayDevice } from "./device.ts";
@@ -244,6 +244,30 @@ describe("the account's PCs the sidebar lists (shellOtherPcs, pcOpenability)", (
     it("opens it by its finished pairing here, once, when the PC does not take the account's way (an old PC)", async () => {
       const asked = await opens(pairedRow, await saved("paired"), (accountKey) => accountKey ? new AccountOpenUnsupportedError() : stop(), 2);
       expect(asked).toEqual([{ accountKey: true, row: expect.stringMatching(/./) }, { accountKey: false, row: "paired" }]);
+    });
+
+    it("asks a PC that is in no account its version once, so its row says why it did not open (#7322)", async () => {
+      const asked: { accountKey: boolean; device: unknown }[] = [];
+      const signInKey = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"])).privateKey;
+      const openKey = { account: "acct", sign_in_id: "s1", no: 1, key: { private_key: signInKey, public_spki: "account-spki" } } as unknown as SignInKey;
+      const pcs = shellOtherPcs({
+        label: "test", account: { ...signedIn(null), openKey, state: { kind: "signed-in", provider: "github", pcs: [row], error: null } },
+        open: async (offer, options?: RelayTransportOptions) => {
+          const accountKey = options?.accountOpensAll === true;
+          asked.push({ accountKey, device: accountKey ? "account" : await options?.store?.get(offer.server_id) });
+          throw accountKey ? new AccountOpenUnsupportedError() : withServer(new MuxProtocolError("auth_failed", ""), { version: "0.5.18", relayProtocol: 1 });
+        },
+      });
+      try {
+        await pcs.readAccount();
+        const failed = Promise.withResolvers<void>();
+        pcs.subscribe(() => { if (pcs.failures().size > 0) failed.resolve(); });
+        pcs.setCandidates([{ server_id: row.server_id, name: "Desk", relay: "wss://relay.example" }]);
+        pcs.setInUse(otherPcId(row.server_id));
+        await Promise.race([failed.promise, new Promise((_, fail) => setTimeout(() => fail(new Error(`asked ${JSON.stringify(asked)}`)), 3_000))]);
+        expect([...pcs.failures()]).toEqual([[row.server_id, "not-in-account"]]);
+        expect(asked).toEqual([{ accountKey: true, device: "account" }, { accountKey: false, device: undefined }]);
+      } finally { pcs.dispose(); }
     });
 
     it("opens a PC whose pairing here never finished by the account key", async () => {

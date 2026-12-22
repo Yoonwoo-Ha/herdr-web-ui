@@ -540,6 +540,14 @@ it("sends one authoritative WELCOME in response to HELLO, and requires HELLO bef
   expect(await bounded(twice.serverError)).toBe("protocol_error");
 });
 
+it("refuses an app up to 0.5.17 that asks to pair without a code with auth_failed, before any WELCOME", async () => {
+  const f = fixture();
+  const link = await relayConnection(f);
+  link.mux.sendSession({ type: FrameType.HELLO, flags: 0, stream_id: 0, payload: { protocol: "ovis-mux", versions: [1], features: ["account", "pair-sas", "pair-intent-pc"], required_features: [] } });
+  expect(await bounded(link.serverError)).toBe("auth_failed");
+  expect(link.frames.map(({ type }) => type)).toEqual([FrameType.SESSION_ERROR]);
+});
+
 it("enforces the ten second setup deadline without a wall-clock sleep", async () => {
   const f = fixture();
   const clock = new TestClock();

@@ -73,6 +73,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   const navigate = mount.navigate ?? ((path: string) => goToShell(path, false));
   const replace = mount.replace ?? mount.navigate ?? ((path: string) => goToShell(path, true));
   const label = mount.label ?? thisDeviceLabel();
+  const shellVersion = mount.shellVersion ?? __APP_VERSION__;
   let entry = shellEntry(mount.entryUrl);
   if (commanded && !claimed && entry.serverId !== null && entry.serverId === incoming.launchedPc && entry.offer === null) { replace("/"); return; }
   let entries = 0;
@@ -346,7 +347,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   const ports: ShellPorts = {
     account, accountProbeTargets, askNewScan, codeLapsed, countOpen, decisions, directSocket, directTailnet,
     enrolling, frontUp, keepSaved, label, lastRead, launchStays, launchedHere, linking, markedPairings,
-    mount, navigate, open, readAgain, refusedLinks, registerPending, replace, show, store, sweep,
+    mount, navigate, open, readAgain, refusedLinks, registerPending, replace, shellVersion, show, store, sweep,
     get cancelAttempt() { return cancelAttempt; }, get connect() { return connect; },
     get consentOf() { return consentOf; }, get endpointOf() { return endpointOf; }, get failed() { return failed; },
     get forgetRow() { return forgetRow; }, get moveAway() { return moveAway; },
@@ -422,8 +423,9 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   window.addEventListener(PAGE_LEAVING_EVENT, leavingPc);
   window.addEventListener("pagehide", leavingPc);
   const openPc = (): void => { if (app === null && shown?.kind === "ready" && transport && last) enterApp(transport, last); };
-  const updates = createUpdateFlow(mount.shellVersion ?? __APP_VERSION__, {
-    show: (state) => show(state, last), failed, reload: mount.reload ?? (() => reloadPage(entry.serverId)),
+  const reload = mount.reload ?? (() => reloadPage(entry.serverId));
+  const updates = createUpdateFlow(shellVersion, {
+    show: (state) => show(state, last), failed, reload,
     holdsReload: (attempt) => markedPairings.has(attempt.offer.server_id),
     accepted,
   }, store);
@@ -462,6 +464,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   const cancelAttempt = (): void => { signInFor = null; press++; confirming = false; last = null; ownOffline = null; clearTimeout(holdTimer); opening?.abort(); opening = null; frontSteps?.abort(); frontSteps = null; updates.cancel(); if (transport && !enrolling.has(transport)) transport.close(); transport = null; };
   const retry = (): void => {
     if (shown?.kind === "ready" && shown.enrollment === "failed" && transport && last) { show({ ...shown, enrollment: "pending" }); enroll(transport, last); return; }
+    if (shown?.kind === "app-outdated") { void reload(); return; }
     if (last === null || !(shown?.kind === "failed" || shown?.kind === "outdated" || shown?.kind === "offer-changed")) return;
     updates.cancel(); transport?.close(); transport = null; clearPcRefusal(last.offer.server_id);
     if (shown.kind === "failed" && (shown.failure === "not-added-yet" || shown.failure === "account-unreachable") && last.accountOpen !== undefined) { void accountOpenAgain(last, 0); return; }

@@ -4,7 +4,9 @@
  * with every app build at or above the oldest client it supports (apps/host/relay/client-floor.ts). This builds the
  * hosted shell of a release tag in a worktree of its own, serves it as Cloudflare Pages would (pages-static.ts) with
  * the app's contract set on the page (lib/appShell.ts), and opens this checkout's PC through the Bun relay: it pairs,
- * attaches a terminal, types, and reads the output back in the page and in herdr's own pane.
+ * attaches a terminal, types, reads the output back in the page and in herdr's own pane, and opens the PC again by the
+ * pairing it saved, which no code or screen on the PC helps along.
+ * Before that a client up to 0.5.17 asks to pair without a code, and must be sent to a new link, not to an update of the PC.
  *
  * The tag is by default the oldest client a store build carries (apps/host/relay/store-app-versions.json) at or above the
  * floor; while no store build carries one, the latest release at or below this checkout's version, which the first store
@@ -36,6 +38,9 @@ import { shownRow } from "./shown-rows.ts";
 
 const repo = join(import.meta.dir, "..");
 const RELAY = "wss://relay.test";
+
+/** The last client that asks a PC to pair without a code (apps/host/relay/session.ts answers it). */
+const LAST_CODELESS_CLIENT = parseVersion("0.5.17")!;
 
 interface StoreBuild { readonly client: string | null }
 
@@ -113,11 +118,11 @@ async function smoke(shellDir: string, label: string): Promise<string[]> {
 
       const workspace = await createWorkspace({ cwd: dir, label: "relay-client-skew" });
       const pane = workspace.root_pane.pane_id;
-      await withBrowserPage(browser, {
+      const opened = (link: string): Parameters<typeof withBrowserPage>[1] => ({
         viewport: { width: 1440, height: 900 },
         contextOptions: { deviceScaleFactor: 1 },
         timeoutMs: 30_000,
-        url: encodeOffer({ ...offer, name: "Skew PC" }, origin),
+        url: link,
         beforeGoto: async (page, context) => {
           await context.routeWebSocket(/^wss:\/\/relay\.test\//, (ws) => relayBrowserSocket(ws, () => relayAddress(ws.url())));
           await context.addInitScript(() => {
@@ -126,7 +131,23 @@ async function smoke(shellDir: string, label: string): Promise<string[]> {
           });
           page.on("pageerror", (error) => console.error("page error", error.stack));
         },
-      }, async ({ page }) => {
+      });
+      // the same client without a code, as "Add this device" asked up to 0.5.17. This PC pairs no one so: the app must say
+      // how to go on, and not to update a PC that is newer than it
+      const version = parseVersion(label.replace(/^v/, ""));
+      const { code: _code, ...codeless } = offer;
+      if (version === null || compareVersions(version, LAST_CODELESS_CLIENT) > 0) note(`without a code: not asked, ${label} is not known to pair so`);
+      else await withBrowserPage(browser, opened(encodeOffer({ ...codeless, name: "Skew PC" }, origin)), async ({ page }) => {
+        await page.locator('main[data-relay-state="confirm"]').waitFor();
+        await page.getByRole("button", { name: "Pair", exact: true }).click();
+        const answered = page.locator('main[data-relay-state]:not([data-relay-state="confirm"]):not([data-relay-state="connecting"])');
+        await answered.waitFor();
+        note(`without a code: ${await answered.getAttribute("data-relay-state")}: ${(await answered.innerText()).replace(/\s+/g, " ")}`);
+        await shot(page, "client-skew-codeless.png");
+        assert.equal(await answered.getAttribute("data-relay-state"), "pair-unavailable", "the app does not blame the PC's version");
+        assert.match(await answered.innerText(), /Copy a new link on the PC/, "the app says how to go on");
+      });
+      await withBrowserPage(browser, opened(encodeOffer({ ...offer, name: "Skew PC" }, origin)), async ({ page }) => {
         try {
           await page.locator('main[data-relay-state="confirm"]').waitFor();
           await page.getByRole("button", { name: "Pair", exact: true }).click();
@@ -146,6 +167,16 @@ async function smoke(shellDir: string, label: string): Promise<string[]> {
           assert.match((await paneRead({ paneId: pane })).text, /^skew-ok\s*$/m, "herdr's own pane printed it");
           await shot(page, "client-skew-terminal.png");
           note(`terminal: pane ${pane} attached, typed "echo skew-ok" + Enter -> skew-ok in the page and in herdr's pane.read`);
+
+          const paired = (): string[] => app.context.services.devices.list(null).filter((device) => device.via_relay).map((device) => device.id);
+          const before = paired();
+          await page.reload();
+          const settled = page.locator('.app, main[data-relay-state]:not([data-relay-state="connecting"])').first();
+          await settled.waitFor();
+          assert.equal(await page.locator(".app").count(), 1, `the saved pairing opened the PC, and not: ${await settled.innerText()}`);
+          assert.deepEqual(paired(), before, "it signed in as the device it was, with no second pairing");
+          await waitUntil(async () => /^skew-ok\s*$/m.test(await text()), "the terminal back after the reload", 30_000);
+          note("reload: the saved pairing signs in by itself, as the same device, and the terminal is back");
         } catch (error) {
           await shot(page, "client-skew-failure.png").catch(() => undefined);
           throw error;

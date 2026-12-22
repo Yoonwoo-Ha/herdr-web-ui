@@ -23,6 +23,8 @@ import type { AccountProvider, AccountSession, SignInKey } from "../../../../../
 import { inNativeApp, onIos } from "../nativeApp.ts";
 import { serverIdOfPath } from "../shellMode.ts";
 import { RelayAdmissionTimeoutError, RelayNewSessionsRefusedError, RelayRefusedError, RelayUnreachableError, SecurityOfferChangedError, UnsafeRelayDestinationError } from "./channel.ts";
+import { AccountOpenUnsupportedError, serverOf } from "../../../../../packages/mux/relay-channel.ts";
+import { olderEnd, takesAccountOpen } from "./skew.ts";
 import { ServerIdentityChangedError } from "./device.ts";
 import type { PendingConsent, RelayDevice } from "./device.ts";
 
@@ -50,10 +52,16 @@ export function keyMismatch(serverId: string, keys: readonly { key: string; from
   return null;
 }
 
+declare const __APP_VERSION__: string;
+
 export type RelayFailure = "pc-offline" | "pc-unresponsive" | "relay-unreachable" | "relay-refused" | "needs-update" | "revoked" | "identity-changed" | "code-expired" | "pair-declined" | "pair-unanswered" | "pair-unavailable" | "bad-offer"
   /** the relay closed a pairing device 4403: the PC's relay pass allows no new device sessions (account limits) */
   | "new-devices-refused"
   | "not-added-yet"
+  /** the two ends do not fit, and their versions say which is the old one; "needs-update" when they do not */
+  | "pc-older" | "app-older"
+  /** the PC takes no account sign-in: it is in no account, or its version stayed unknown and with it the reason */
+  | "not-in-account" | "account-refused"
   /**
    * a code that carries the mark stopped before the pairing, so it was not used: no sign-in, the PC could not be listed
    * in the account, or the account service did not take the admission (firstLink.ts AdmissionRefusedError)
@@ -95,7 +103,10 @@ export type RelayShellState = { readonly accountSignIn?: true } & (
   /** `noneOnline`: a launch tried every PC it may open, saved or the account's, and none answered */
   | { kind: "list"; devices: RelayDevice[]; account?: AccountView | null; noneOnline?: true }
   | { kind: "outdated"; name: string | null; serverVersion: string; minVersion: string; update: PcUpdate }
-  /** the app's own copy of the client is older than the oldest this PC supports: only the store's update opens it */
+  /**
+   * this copy of the client is too old for the PC: the app's own (`platform`) is updated by its store, and a page (null)
+   * by a reload
+   */
   | { kind: "app-outdated"; name: string | null; platform: AppPlatform | null }
   /**
    * `waitPc`: signed in with nothing saved here, and none of the account's PCs is on to ask: one line says to turn one on,
@@ -179,7 +190,8 @@ export function offerChangedOf(error: unknown, offer: RelayOffer): Extract<Relay
 }
 
 /** `code`: the attempt carried a pairing code; `paired`: it signed with a key the PC had admitted before. */
-export function failureOf(error: unknown, attempt: { code: boolean; paired: boolean; approvalPending?: boolean }): RelayFailure {
+export function failureOf(error: unknown, attempt: { code: boolean; paired: boolean; approvalPending?: boolean },
+  appVersion: string = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : ""): RelayFailure {
   if (error instanceof UnsafeRelayDestinationError) return "bad-offer";
   // its code is unsupported_transport, but no update on either end helps
   if (error instanceof SecurityOfferChangedError) return "offer-changed";
@@ -195,12 +207,19 @@ export function failureOf(error: unknown, attempt: { code: boolean; paired: bool
   if (error instanceof RelayRefusedError) return "relay-refused";
   if (error instanceof RelayUnreachableError) return "relay-unreachable";
   if (error instanceof RelayAdmissionTimeoutError) return "pc-unresponsive";
+  if (error instanceof AccountOpenUnsupportedError) {
+    const takes = takesAccountOpen(serverOf(error)?.version);
+    return takes === null ? "account-refused" : takes ? "not-in-account" : "pc-older";
+  }
   if (!(error instanceof MuxProtocolError)) return "relay-unreachable";
   switch (error.code) {
     case "timeout": case "internal_error": case "auth_changed": return "pc-offline";
     case "auth_revoked": return "revoked";
     case "auth_failed": return attempt.code || !attempt.paired ? "code-expired" : "revoked";
-    case "unsupported_version": case "unsupported_extension": case "unsupported_transport": return "needs-update";
+    case "unsupported_version": case "unsupported_extension": case "unsupported_transport": {
+      const older = olderEnd(serverOf(error)?.version, appVersion);
+      return older === null ? "needs-update" : older === "pc" ? "pc-older" : "app-older";
+    }
     case "account_unreachable": return "account-unreachable";
     case "account_readd_required": return "account-readd";
     case "resource_exhausted": return "relay-refused";

@@ -89,11 +89,16 @@ function refusalShown(facts: PcRowFacts): boolean {
   return facts.session?.pairingRefused === true;
 }
 
+/** An open that failed on the two ends' versions, whichever is the old one. */
+function versionFailure(failure: RelayFailure | undefined): boolean {
+  return failure === "needs-update" || failure === "pc-older" || failure === "app-older";
+}
+
 function rowWord(facts: PcRowFacts, reach: PcReachability["reach"], firstCheck: boolean, failure: RelayFailure | undefined): PcRowWord {
   // Removed > update > the PC's refusal of the saved pairing > failure > session > check/directory.
   // None of these words grants admission.
   if (facts.removed) return "removed";
-  if (facts.savedOutdated || failure === "needs-update" || facts.session?.update) return "update";
+  if (facts.savedOutdated || versionFailure(failure) || facts.session?.update) return "update";
   // `pc.outdated` is this device's own record of a version it saw too old (shell.tsx), not the directory's word: it
   // gives way only to a newer observation on the pairing itself (`savedOutdated` false) that the check confirms
   if (facts.pc?.outdated && (facts.savedOutdated === undefined || reach.kind === "unknown" || (reach.kind === "off" && reach.reason === "account"))) return "update";
@@ -191,7 +196,7 @@ export function pcRow(facts: GateFacts | DisplayOnly): PcRow | (PcRow & { readon
   const row: PcRow = {
     failure,
     actions: {
-      recheck: facts.canRecheck === true && ((facts.failure !== undefined && facts.openReason === undefined) || !facts.session || facts.session.away !== null || ((word === "off" || facts.retrySession === true) && facts.session.state !== "connected")) && (word === "off" || word === "failed" || word === "unknown" || idle || (word === "update" && failure === "needs-update"))
+      recheck: facts.canRecheck === true && ((facts.failure !== undefined && facts.openReason === undefined) || !facts.session || facts.session.away !== null || ((word === "off" || facts.retrySession === true) && facts.session.state !== "connected")) && (word === "off" || word === "failed" || word === "unknown" || idle || (word === "update" && versionFailure(failure)))
         // a folded tree nothing is known of yet waits for the page's check, which comes by itself: no line, no button
         && !(facts.session?.resting === true && word === "unknown"),
     },

@@ -21,6 +21,25 @@ export function compareVersions(a: Version, b: Version): number {
   return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 }
 
+/**
+ * Which end of an open that failed on their versions is the old one: null when they are the same, or either is unknown,
+ * so neither is told to update for what is not known.
+ */
+export function olderEnd(serverVersion: string | undefined, shellVersion: string): "pc" | "app" | null {
+  const theirs = parseVersion(serverVersion ?? ""), ours = parseVersion(shellVersion);
+  const order = theirs === null || ours === null ? 0 : compareVersions(theirs, ours);
+  return order === 0 ? null : order < 0 ? "pc" : "app";
+}
+
+/** The first release whose PC takes the account's sign-in: one from it on that refuses it is in no account. */
+const ACCOUNT_OPEN_SINCE: Version = [0, 5, 9];
+
+/** Whether a PC of this version takes the account's sign-in once it is in an account; null when its version is unknown. */
+export function takesAccountOpen(serverVersion: string | undefined): boolean | null {
+  const theirs = parseVersion(serverVersion ?? "");
+  return theirs === null ? null : compareVersions(theirs, ACCOUNT_OPEN_SINCE) >= 0;
+}
+
 export interface RelaySkewInput {
   server: { version: string; relayProtocol: number; minSupportedClient?: string };
   shellVersion: string;
