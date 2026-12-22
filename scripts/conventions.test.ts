@@ -10,7 +10,9 @@ import { fixedSleeps, isTurnWaitFile, markedWaits, turnWaitCounts, turnWaitFiles
 import { INSTEAD, pendingTable, say, scanImports, serverCode, unplaced, wrongWay } from "./layer-scan.ts";
 import { pcRowOffenders, pcSurfaces } from "./pc-row-convention.ts";
 import { type MovedInto, type MoveRule, atBase, claimedTwice, gitIn, raisedAbove, ratchetBase, renamesSince } from "./ratchets/count-moves.ts";
-import { AGENT_FOLDERS, AGENTS, CYCLES, LONG_FILES, type LongFiles, VIOLATIONS, agentFolderCrossings, agentFolderImports, countByFile, cycleGraph, fileLengths, importCycles, specifiersIn, suppressionFiles, suppressions, valueImports } from "./ratchets/measure.ts";
+import { AGENT_FOLDERS, AGENTS, CYCLES, LONG_FILES, type LongFiles, type SizeRecord, VIOLATIONS, agentComparisons, agentComparisonsAt, agentFolderCrossings, agentFolderImports,
+  agentNameKeys, countByFile, cycleGraph, fileLengths, importCycles, newAgentSites, specifiersIn, suppressionFiles, suppressions, valueImports } from "./ratchets/measure.ts";
+import { raised, tooLong } from "./ratchets/sizes.ts";
 import { DIRECT_CONTEXTS, FIXED_SLEEPS, FIXED_WAITS, type MovedCount, SUPPRESSION_COUNTS, countMoves } from "./ratchets/moves.ts";
 import { FOLDERS, HOME, fail, files, folderOf, folders, importClosure, isTestCode, lineOf, named, read, repo, roleOf, staleEntries, stripComments, under, within } from "./source-scan.ts";
 import { getTsApi, parseSourceFile } from "./ts-api.ts";
@@ -646,54 +648,19 @@ describe("demo launches", () => {
 });
 
 describe("long files", () => {
-  // A file has its entry as its ceiling, or the limit when it has none. The limit sits in the JSON so that the
-  // check against the base reads the base's limit: a file the next lower limit takes in may be listed. So do the
-  // roles whose folders the check reads, so that the base says which files its own check held. An entry above what its
-  // file has now is no failure: ratchets/tighten.ts lowers the records, in a pull request of their own.
-  const record = JSON.parse(read(LONG_FILES)) as LongFiles;
-  const ceiling = (at: LongFiles, file: string): number => at.files[file] ?? at.limit;
-  /** Each role's folders, as a revision's ratchets/roots.json writes them. */
-  type Roots = Readonly<Record<string, string | readonly string[]>>;
+  const record = JSON.parse(read(LONG_FILES)) as SizeRecord;
   const ROOTS = `${scripts}/ratchets/roots.json`;
-  const roots: Roots = Object.fromEntries(Object.entries(HOME).map(([role, home]) => [role, folders(home)]));
-  /**
-   * Whether the check of `at` read `file`, through the folders `table` gave its roles in that revision (a role's folder
-   * may move since): one in a folder of a role it did not name enters at its size when that role is added.
-   */
-  const readBy = (at: LongFiles, table: Roots, file: string): boolean =>
-    at.roles.some((role) => [table[role] ?? []].flat().some((folder) => file.startsWith(`${folder}/`)));
-  /** The base entries two files of `now` both take, a renamed file's under its old path: a rename moves an entry, it never copies one. */
-  const claimedTwice = (now: LongFiles, base: LongFiles, renames: ReadonlyMap<string, string>): string[] => {
-    const takers = new Map<string, string[]>();
-    for (const file of Object.keys(now.files)) {
-      const from = renames.get(file) ?? file;
-      if (from in base.files) takers.set(from, [...takers.get(from) ?? [], file]);
-    }
-    return [...takers].filter(([, files]) => files.length > 1).map(([from, files]) => `${files.join(" and ")}: both take the base's entry for ${from}`);
-  };
-  /** The entries, limit and roles of `now` that loosen those of `base`, a renamed file's entry taken from its old path in the base's folders. */
-  const raised = (now: LongFiles, base: LongFiles, renames: ReadonlyMap<string, string>, baseRoots: Roots = roots): string[] => [
-    ...claimedTwice(now, base, renames),
-    ...Object.entries(base.files).filter(([from, lines]) => lines < now.limit && !Object.keys(now.files).some((file) => (renames.get(file) ?? file) === from))
-      .map(([from, lines]) => `${from}: its entry of ${lines}, under the limit, is gone, and the limit of ${now.limit} would hold it`),
-    ...now.limit > base.limit ? [`limit: ${now.limit}, the base has ${base.limit}`] : [],
-    ...base.roles.filter((role) => !now.roles.includes(role)).map((role) => `roles: ${role} is no longer read, the base reads it`),
-    ...Object.entries(now.files).filter(([file, lines]) => readBy(base, baseRoots, renames.get(file) ?? file) && lines > ceiling(base, renames.get(file) ?? file))
-      .map(([file, lines]) => `${file}: ${lines}, the base allows ${ceiling(base, renames.get(file) ?? file)}`),
-  ];
-
   const unknownRoles = (roles: readonly string[]): string[] => roles.filter((role) => !(role in HOME));
-  /** The files of `lengths` longer than their ceiling in `at`, each with its length and ceiling. */
-  const tooLong = (lengths: ReadonlyMap<string, number>, at: LongFiles): string[] =>
-    [...lengths].filter(([file, lines]) => lines > ceiling(at, file)).map(([file, lines]) => `${file}: ${lines} lines, ${file in at.files ? "its entry" : "the limit"} ${ceiling(at, file)}`);
 
   it(`reads only roles that ratchets/roots.json names, from ${LONG_FILES}`, () => {
     fail(unknownRoles(record.roles), `Name a role of ${scripts}/ratchets/roots.json in the "roles" of ${LONG_FILES}: an unknown one would leave its files unread.`);
   });
 
-  it(`holds every file to its entry in ${LONG_FILES} or the limit`, () => {
-    fail(tooLong(fileLengths(record.roles), record),
-      `Split these files: move a part that does one job into a module of its own, in a subfolder, until the file is back within its entry in ${LONG_FILES}, or within the limit of ${record.limit} lines for a file with none. Never raise an entry or add one; a file renamed with git mv takes its entry along.`);
+  it(`holds source and tests to their sizes in ${LONG_FILES}`, () => {
+    const { lengths, bytes } = fileLengths(record.roles);
+    const sourceFiles = (values: ReadonlyMap<string, number>): Map<string, number> => new Map([...values].filter(([file]) => !isTestCode(file) && !/\.test\.[cm]?[jt]sx?$|[./-](?:fake|fixture|test-helpers|test-support)\.tsx?$|\/(?:fixtures|testing|androidTest|test|Tests)\//.test(file)));
+    fail([...tooLong(sourceFiles(lengths), record), ...tooLong(sourceFiles(bytes), record.bytes, "bytes")],
+      `Split a module by responsibility or split a test suite by scenario. Keep the ceilings in ${LONG_FILES}. A renamed file takes its entries along.`);
   });
 
   it(`never raises ${LONG_FILES} above the one at the ratchets' base`, () => {
@@ -701,8 +668,8 @@ describe("long files", () => {
     const text = base === null ? null : atBase(base, LONG_FILES);
     if (base === null || text === null) return;
     const baseRoots = atBase(base, ROOTS);
-    fail(raised(record, JSON.parse(text) as LongFiles, renamesSince(base), baseRoots === null ? roots : JSON.parse(baseRoots) as Roots),
-      `${LONG_FILES} may only shrink: split the file instead of raising its entry, and keep every role the base reads. A file renamed with git mv takes its entry along with the same count; a role added to "roles" lists its files at their sizes.`);
+    fail(raised(record, JSON.parse(text), renamesSince(base), baseRoots === null ? undefined : JSON.parse(baseRoots)),
+      `Keep every role and limit the base reads. Split files instead of raising ${LONG_FILES}. A renamed file takes its entries along.`);
   });
 
   it("refuses a role roots.json does not name, and a file past its entry or the limit", () => {
@@ -1130,6 +1097,27 @@ describe("suppression comments", () => {
         change: { "src/old": ["the folder is a file now"], "src/b.ts": [x, ...plain("b")] }, record: { "src/b.ts": 1 },
       })).toEqual({ grown: [], raised: [] });
     });
+  });
+});
+
+describe("agent names", () => {
+  const instead = `Move this check into ${host}/agents/<agent>/; in shared or web code, look the value up in a table keyed by agent.`;
+  const roles = () => (JSON.parse(read(LONG_FILES)) as SizeRecord).roles;
+  const current = () => agentComparisons(roles());
+
+  it("does not count scripts and ignores leading whitespace in a move key", () => {
+    expect(agentComparisons(roles()).some(({ from }) => from.startsWith(`${scripts}/`))).toBe(false);
+    expect(agentNameKeys('  if (kind === "codex") open();', "feature.ts")).toEqual(agentNameKeys('if (kind === "codex") open();', "feature.ts"));
+  });
+
+  it("holds comparisons to the merge base plus byte-identical moved comparisons", () => {
+    const base = ratchetBase();
+    if (base === null) return;
+    const beforeSites = agentComparisonsAt(base, roles());
+    const nowSites = current();
+    const newSites = newAgentSites(nowSites, beforeSites, new Map<string, string>());
+    const details = newSites.map(({ from, line, agent }) => `${from}:${line} compares with "${agent}"`);
+    fail(details, instead);
   });
 });
 

@@ -2,9 +2,10 @@
 // below its record, and for tighten.ts, which lowers each record to the value measured.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
+import { CATALOG_ENTRIES } from "../../packages/protocol/agent-catalog-entries.ts";
 import { scanImports } from "../layer-scan.ts";
 import * as ts from "typescript/ast";
-import { HOME, SOURCE_EXTENSIONS, isTestCode, lineOf, read, repo, resolveSource, stripComments, under } from "../source-scan.ts";
+import { HOME, SOURCE_EXTENSIONS, folders, isTestCode, lineOf, read, repo, resolveSource, roleOf, stripComments, under } from "../source-scan.ts";
 import { parseSourceFile } from "../ts-api.ts";
 
 const { web, host, shared, hc, relay, scripts } = HOME;
@@ -19,7 +20,9 @@ export const LINT_CORRECTNESS = `${scripts}/ratchets/lint-correctness.json`;
 export const LINT_COMMAND = `bun ${scripts}/ratchets/lint.ts`;
 export const AGENTS = `${host}/agents`;
 
-export type LongFiles = { limit: number; roles: string[]; files: Record<string, number> };
+export type FileLimit = { limit: number; files: Record<string, number> };
+export type LongFiles = FileLimit & { roles: string[] };
+export type SizeRecord = LongFiles & { bytes: FileLimit };
 
 // A declaration never runs on into the next `import`: one that no semicolon ends would otherwise take the import
 // after it for its own `from`, and that import's specifier would go unread.
@@ -100,19 +103,165 @@ export const countByFile = (list: readonly { from: string }[]): Record<string, n
   return byFile;
 };
 
-/** Each source file's lines, test code left out, in the folders of `roles`. */
-export const fileLengths = (roles: readonly string[]): Map<string, number> =>
-  new Map(under(roles.map((role) => HOME[role as keyof typeof HOME]), "**/*.{ts,tsx}").filter((file) => !isTestCode(file)).map((file) => {
-    const text = read(file);
-    return [file, text.split("\n").length - (text.endsWith("\n") ? 1 : 0)];
-  }));
+/** The tests the structure rules recognize, plus native test targets and tests in the other supported script extensions. */
+export const isTestFile = (file: string): boolean => isTestCode(file)
+  || /\.test\.[cm]?[jt]sx?$|\/(?:androidTest|test|Tests)\/|Tests?\.(?:java|swift)$/.test(file);
+
+/** Test files are measured for reporting and move safety, but have no blocking size ceiling. */
+export const sizeLimit = (at: FileLimit, file: string): number => isTestFile(file) ? Infinity : at.limit;
+
+const extensions = SOURCE_EXTENSIONS.map((ext) => ext.slice(1)).join(",");
+const nativeOutput = /\/(?:dist|build|DerivedData|Pods|bundled-shell|www|App\/public|assets\/public)\//;
+const sourcesIn = (roles: readonly string[], pattern: string, root: string) =>
+  under(roles.map((role) => HOME[role as keyof typeof HOME]), pattern, undefined, root)
+    // Leave out build outputs and the native shells' copies of the web app and dependencies.
+    .filter((file) => !nativeOutput.test(file) || roleOf(file) !== HOME.native);
+
+/** Count physical lines and UTF-8 bytes, including tests. A final newline ends the last line. */
+export function fileLengths(roles: readonly string[], root: string = repo) {
+  const lengths = new Map<string, number>(), bytes = new Map<string, number>();
+  for (const file of sourcesIn(roles, `**/*.{${extensions},swift,java}`, root)) {
+    const text = readFileSync(join(root, file), "utf8");
+    lengths.set(file, text.split("\n").length - (text.endsWith("\n") || text === "" ? 1 : 0));
+    bytes.set(file, Buffer.byteLength(text));
+  }
+  return { lengths, bytes };
+}
+
+const names = new Set([...CATALOG_ENTRIES.map(({ id }) => id), "dsh", "prime"]);
+const aliases = new Map([["dsh-tui", "dsh"], ["prime-agent", "prime"]]);
+const equality = new Set([ts.SyntaxKind.EqualsEqualsToken, ts.SyntaxKind.EqualsEqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken]);
+const registry = new Set([`${AGENTS}/agent-driver.ts`, `${shared}/agent-catalog.ts`, `${shared}/agent-catalog-entries.ts`]);
+export type AgentSite = { from: string; line: number; agent: string; key: string };
+
+function unwrapped(value: ts.Expression): ts.Expression {
+  while (ts.isParenthesizedExpression(value) || ts.isAsExpression(value) || ts.isSatisfiesExpression(value)
+    || ts.isNonNullExpression(value) || ts.isTypeAssertion(value)) value = value.expression;
+  return value;
+}
+
+/** Follow a local const array to its declaration, stopping at a nearer binding of the same name. */
+function localInitializer(id: ts.Identifier): ts.Expression | undefined {
+  const binds = (name: ts.BindingName): boolean => ts.isIdentifier(name) ? name.text === id.text
+    : name.elements.some((element) => !ts.isOmittedExpression(element) && element.name !== undefined && binds(element.name));
+  for (let scope: ts.Node | undefined = id.parent; scope; scope = scope.parent) {
+    if (ts.isFunctionLikeDeclaration(scope) && scope.parameters.some((param) => binds(param.name))) return;
+    if (ts.isCatchClause(scope) && scope.variableDeclaration && binds(scope.variableDeclaration.name)) return;
+    if ((ts.isForStatement(scope) || ts.isForOfStatement(scope) || ts.isForInStatement(scope)) && scope.initializer
+      && ts.isVariableDeclarationList(scope.initializer) && scope.initializer.declarations.some((decl) => binds(decl.name))) return;
+    if (!ts.isBlock(scope) && !ts.isSourceFile(scope)) continue;
+    for (const statement of scope.statements) {
+      if (!ts.isVariableStatement(statement)) continue;
+      const list = statement.declarationList;
+      const binding = list.declarations.find((decl) => binds(decl.name));
+      if (binding) return ts.isIdentifier(binding.name) && (list.flags & ts.NodeFlags.Const) !== 0 ? binding.initializer : undefined;
+    }
+  }
+}
+
+/** Each literal agent ID in a comparison, case label, array.includes or Set initializer outside that agent's own folder. */
+export function agentNameSites(file: string, code: string): AgentSite[] {
+  if (isTestFile(file) || registry.has(file) || !/(?:[!=]=|\b(?:case|includes|Set)\b)/.test(code)) return [];
+  // A backslash after a possible ID prefix can spell a character of the name. Let the parser decode it.
+  const escaped = /["'`][\w-]*\\(?![bfnrtv"'`\\])/.test(code);
+  if (!escaped && ![...code.matchAll(/["'`]([\w-]+)(?=["'`])/g)].some((match) => names.has(match[1]!))) return [];
+  const source = parseSourceFile(file, code);
+  const found: AgentSite[] = [];
+  const take = (expression: ts.Expression, comparison: ts.Node): void => {
+    const value = unwrapped(expression);
+    if (!ts.isStringLiteralLikeNode(value) || !names.has(value.text)) return;
+    const agent = value.text;
+    if (file.startsWith(`${AGENTS}/${aliases.get(agent) ?? agent}/`)) return;
+    // Like suppressions, a move takes the entire physical span, including a multiline comparison's other operand.
+    // Include the ID because moving between two agents' folders can change which literal on the same line is exempt.
+    const start = code.lastIndexOf("\n", comparison.getStart(source) - 1) + 1;
+    const end = code.indexOf("\n", comparison.getEnd());
+    const key = agent + "\n" + code.slice(start, end < 0 ? code.length : end).replace(/^\s+/, "");
+    found.push({ from: file, line: source.getLineAndCharacterOfPosition(value.getStart(source)).line + 1, agent, key });
+  };
+  const seen = new Set<ts.Node>();
+  const members = (expression: ts.Expression, comparison: ts.Node): void => {
+    const receiver = unwrapped(expression);
+    const initializer = ts.isIdentifier(receiver) ? localInitializer(receiver) : undefined;
+    const array = initializer ? unwrapped(initializer) : receiver;
+    if (!ts.isArrayLiteralExpression(array) || seen.has(array)) return;
+    seen.add(array);
+    for (const item of array.elements) take(item, initializer ?? comparison);
+  };
+  const visit = (node: ts.Node): void => {
+    if (ts.isCaseClause(node)) take(node.expression, node.expression);
+    if (ts.isBinaryExpression(node) && equality.has(node.operatorToken.kind)) {
+      take(node.left, node);
+      take(node.right, node);
+    }
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "includes")
+      members(node.expression.expression, node);
+    if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "Set" && node.arguments?.[0])
+      members(node.arguments[0], node);
+    node.forEachChild(visit);
+  };
+  visit(source);
+  return found;
+}
+
+export const agentNameKeys = (code: string, file: string): string[] => agentNameSites(file, code).map(({ key }) => key);
+
+/** Sites in `now` that do not match an existing base site, allowing edits and splits to keep their agent check. */
+export function newAgentSites(now: readonly AgentSite[], before: readonly AgentSite[], renames: ReadonlyMap<string, string>): AgentSite[] {
+  const left = new Set(before);
+  const home = (site: AgentSite): string => renames.get(site.from) ?? site.from;
+  const unmatched = (sites: readonly AgentSite[], same: (now: AgentSite, was: AgentSite) => boolean): AgentSite[] => sites.filter((site) => {
+    for (const was of left) if (same(site, was)) { left.delete(was); return false; }
+    return true;
+  });
+  const here = unmatched(now, (now, was) => now.key === was.key && home(now) === was.from);
+  const moved = unmatched(here, (now, was) => now.key === was.key);
+  return unmatched(moved, (now, was) => now.agent === was.agent && home(now) === was.from);
+}
+
+const agentSource = (file: string): boolean => !isTestFile(file) && !file.startsWith(`${scripts}/`) && SOURCE_EXTENSIONS.some((ext) => file.endsWith(ext));
+
+export const agentComparisons = (roles: readonly string[], root: string = repo): AgentSite[] =>
+  sourcesIn(roles, `**/*.{${extensions}}`, root).filter(agentSource)
+    .flatMap((file) => agentNameSites(file, readFileSync(join(root, file), "utf8")));
+
+/** Agent comparisons as they existed at a commit, without checking out or mutating another worktree. */
+export function agentComparisonsAt(base: string, roles: readonly string[], root: string = repo): AgentSite[] {
+  const roots = roles.flatMap((role) => folders(HOME[role as keyof typeof HOME])).map((folder) => `${folder}/`);
+  const listed = Bun.spawnSync(["git", "ls-tree", "-r", "--name-only", base], { cwd: root, stdout: "pipe", stderr: "pipe" });
+  if (listed.exitCode !== 0) throw new Error(`git ls-tree ${base} failed: ${listed.stderr.toString()}`);
+  const files = listed.stdout.toString().split("\n").filter((file) => roots.some((folder) => file.startsWith(folder)) && agentSource(file));
+  if (files.length === 0) return [];
+  const batch = Bun.spawnSync(["git", "cat-file", "--batch"], {
+    cwd: root,
+    stdin: Buffer.from(files.map((file) => `${base}:${file}`).join("\n") + "\n"),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (batch.exitCode !== 0) throw new Error(`git cat-file ${base} failed: ${batch.stderr.toString()}`);
+  const bytes = batch.stdout;
+  const decoder = new TextDecoder();
+  const sites: AgentSite[] = [];
+  let at = 0;
+  for (const file of files) {
+    const headerEnd = bytes.indexOf(10, at);
+    if (headerEnd < 0) throw new Error(`git cat-file ${base} returned no header for ${file}`);
+    const header = decoder.decode(bytes.slice(at, headerEnd)).split(" ");
+    const size = Number(header[2]);
+    at = headerEnd + 1;
+    sites.push(...agentNameSites(file, decoder.decode(bytes.slice(at, at + size))));
+    at += size + 1;
+  }
+  return sites;
+}
 
 /** The server's imports of a higher layer. */
 export const layerEdges = () => scanImports().wrongWay;
 
 /** The imports of one agent's folder into another's. */
 export const agentFolderCrossings = () =>
-  agentFolderImports(under([host], `**/*.{${SOURCE_EXTENSIONS.map((ext) => ext.slice(1)).join(",")}}`), read, AGENTS);
+  agentFolderImports(under([host], `**/*.{${extensions}}`), read, AGENTS);
 
 /** The graph of value imports among the folders the cycle check reads. */
 export const cycleGraph = () => valueImports(under([host, web, shared, hc, relay], "**/*.{ts,tsx}").filter((file) => !isTestCode(file)), read);
@@ -207,7 +356,7 @@ export const lintFolderList = (manifest: string): string[] => lintArguments(mani
  */
 export function codeIn(folders: readonly string[], oxlintrc: string): (file: string) => boolean {
   const ignored = ((JSON.parse(oxlintrc) as { ignorePatterns?: string[] }).ignorePatterns ?? []).map((pattern) => new Bun.Glob(pattern));
-  const code = new Bun.Glob(`**/*.{${SOURCE_EXTENSIONS.map((ext) => ext.slice(1)).join(",")}}`);
+  const code = new Bun.Glob(`**/*.{${extensions}}`);
   return (file) => folders.some((folder) => file.startsWith(`${folder}/`)) && code.match(file)
     && !file.split("/").includes("node_modules") && !ignored.some((glob) => glob.match(file));
 }
@@ -223,7 +372,6 @@ export function suppressionScope(root: string = repo): SuppressionScope {
 /** The files the suppression count reads in the checkout at `root`, as suppressionScope gives them. */
 export function suppressionFiles(root: string = repo): string[] {
   const { folders, reads } = suppressionScope(root);
-  const extensions = SOURCE_EXTENSIONS.map((ext) => ext.slice(1)).join(",");
   const all = new Set(folders.flatMap((folder) => [...new Bun.Glob(`${folder}/**/*.{${extensions}}`).scanSync({ cwd: root })]));
   return [...all].filter(reads).sort();
 }

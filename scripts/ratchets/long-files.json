@@ -1,5 +1,63 @@
 {
   "limit": 1500,
-  "roles": ["web", "host", "shared", "tui", "hc", "scripts", "site"],
-  "files": {}
+  "roles": [
+    "web",
+    "host",
+    "shared",
+    "tui",
+    "hc",
+    "scripts",
+    "site",
+    "native",
+    "relay",
+    "pushRelay",
+    "telemetry"
+  ],
+  "files": {
+    "apps/mobile/ios/App/App/HerdrBridgeViewController.swift": 1908
+  },
+  "bytes": {
+    "limit": 65536,
+    "files": {
+      "apps/host/agents/codex/codex.ts": 96765,
+      "apps/host/core/composer.ts": 89036,
+      "apps/host/core/pending.ts": 107047,
+      "apps/host/core/status.ts": 76809,
+      "apps/host/dialogs/claude.ts": 98193,
+      "apps/host/herdr-core/core-wire-answers.ts": 92197,
+      "apps/host/index.ts": 82946,
+      "apps/host/panes/prompt-answer.ts": 89010,
+      "apps/host/panes/prompt-read.ts": 76307,
+      "apps/host/panes/session-history.ts": 74851,
+      "apps/host/services/machines/machines.ts": 83509,
+      "apps/mobile/android/app/src/main/java/sh/ovis/app/MainActivity.java": 85788,
+      "apps/mobile/ios/App/App/HerdrBridgeViewController.swift": 104957,
+      "apps/web/src/App.tsx": 92331,
+      "apps/web/src/components/AgentSidebar.tsx": 94538,
+      "apps/web/src/components/ChatTurn.tsx": 74585,
+      "apps/web/src/components/ChatView.tsx": 80442,
+      "apps/web/src/components/ChatWork.tsx": 72719,
+      "apps/web/src/components/MachineSidebar.tsx": 84854,
+      "apps/web/src/components/PaneTerminal.tsx": 90952,
+      "apps/web/src/components/Sidebar.tsx": 96159,
+      "apps/web/src/components/TabStrip.tsx": 88856,
+      "apps/web/src/lib/i18n.ja.ts": 74212,
+      "apps/web/src/lib/relay/transport.ts": 88175,
+      "packages/mux/relay-mux-engine.ts": 73299,
+      "packages/protocol/protocol.ts": 75216,
+      "scripts/chat-size-regression.ts": 94415,
+      "scripts/chat-virtual-browser-qa.ts": 89089,
+      "scripts/check.ts": 83886,
+      "scripts/flake-ledger.ts": 74139,
+      "scripts/prompt-dock-demo-regression.ts": 90173,
+      "scripts/repo-diff-browser-qa.ts": 110293,
+      "scripts/settings-rows-demo-regression.ts": 97204,
+      "scripts/setup-dialog-demo-regression.ts": 78975,
+      "scripts/sidebar-activity-demo-regression.ts": 88377,
+      "scripts/sidebar-filter-demo-regression.ts": 74052,
+      "scripts/split-view-regression.ts": 74741,
+      "scripts/terminal-keyboard-demo-regression.ts": 72829,
+      "scripts/ui-workspaces-regression.ts": 81756
+    }
+  }
 }

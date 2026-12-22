@@ -1208,8 +1208,7 @@ export async function main(groupSeams: GroupSeams & {
 
   let code = 0;
   try {
-    // CI's Fast checks in parts (UNIT_SHARD "k/n"): the first part runs every step and its share of the unit files, a
-    // later part only its share of the unit files, so nothing runs twice
+    // Only the first Fast checks shard runs steps shared by all shards.
     const laterUnitPart = todo.fast && /^([2-9]|[1-9]\d+)\/\d+$/.test(process.env["UNIT_SHARD"]?.trim() ?? "");
     if (laterUnitPart) {
       for (const label of ["workflow syntax", "generated types are fresh", "generated themes are fresh", "typecheck", "lint", "tla verification", "build"]) {
@@ -1217,8 +1216,11 @@ export async function main(groupSeams: GroupSeams & {
       }
       code = await run("unit tests", [bun, "run", "test:unit"], plain);
     } else if (todo.fast || todo.concurrent) {
-      const actionlintResult = await actionlint(run, plain, (reason) => skip("workflow syntax", reason), (message) => recordIssue("workflow syntax", message, "failure"));
-      code = actionlintResult;
+      if (todo.fast && process.env["GITHUB_EVENT_NAME"] === "pull_request") {
+        try { console.log((await import("./ratchets/net-lines.ts")).lineReport(process.env["RATCHET_BASE"], cwd)); }
+        catch { console.warn("Net lines unavailable for this pull request."); }
+      }
+      code = await actionlint(run, plain, (reason) => skip("workflow syntax", reason), (message) => recordIssue("workflow syntax", message, "failure"));
       for (const [label, command] of [
         ["generated types are fresh", [bun, "run", "generate:types", "--check"]],
         ["generated themes are fresh", [bun, "run", "generate:themes", "--check"]],

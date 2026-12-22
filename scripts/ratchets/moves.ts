@@ -73,5 +73,5 @@ if (import.meta.main) {
     process.exit(2);
   }
   const written = writeMoves(repo, since);
-  console.log(written.length ? `moves: wrote the moves into ${written.join(", ")}` : "moves: no record changed");
+  console.log(written.length ? `moves: updated records ${written.join(", ")}` : "moves: no record changed");
 }
