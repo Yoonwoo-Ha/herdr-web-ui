@@ -844,7 +844,7 @@ describe("installing Ovis on a PC over SSH", () => {
     expect(pc.alive.has(4242)).toBe(true);
     expect(installs(pc.commands)).not.toEqual([]);
     expect(pc.connects).toEqual([{ target, machine_id: "pc-1", update: false }]);
-    expect(pc.left).toEqual([["pc-1", { pid: 4242, ...(older.birth !== undefined ? { birth: older.birth } : {}) }]]);
+    expect(pc.left).toMatchObject([["pc-1", { pid: 4242, socket_path: older.socket_path, ...(older.birth !== undefined ? { birth: older.birth } : {}) }]]);
   });
 
   it("never stops a server found only in the old folder for a restart, nor one its launcher started there beside it", async () => {

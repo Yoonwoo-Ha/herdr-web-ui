@@ -72,6 +72,7 @@ export interface Machine {
    * An older bridge of this app's, found only in the folder older releases used, left running on this SSH PC beside the
    * new one (the app never stops a process it knows from that folder alone). `command` stops only it on that PC, by its
    * pid once its start time and command line still match; null when none can be told, and a restart of that PC stops it.
+   * Absent once that PC said its process is gone, asked when it connects and when a page asks for the PCs.
    */
   leftover_bridge?: { command: string | null };
   enabled: boolean;

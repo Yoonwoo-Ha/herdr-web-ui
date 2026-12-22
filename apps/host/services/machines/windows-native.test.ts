@@ -25,9 +25,10 @@ import { gjcSessionFile, storeRelative } from "../../agents/common/held-transcri
 import { descendantArgv, windowsProcessStarted, windowsProcessTable } from "../../platform/windows-processes.ts";
 import { windowsBridgeFiles, windowsHost } from "./remote-host.ts";
 import { bridgeRegistry, descriptorPath, ensureBridgeRegistry, legacyRegistry, registerBridge } from "./bridge.ts";
-import { stopRegisteredBridge } from "./bridge-proof.ts";
+import { leftoverBridge, leftoverNow, stopRegisteredBridge } from "./bridge-proof.ts";
 import { registryUnsafe } from "./machine-setup.ts";
 import type { SshConnection } from "./ssh.ts";
+import { windowsCimBirth } from "../../platform/process-owner.ts";
 import { psQuote } from "../../platform/powershell.ts";
 import { startLine } from "../../herdr-core/core-wire-parts.ts";
 import { powershellNativeArgs, shellCommandLine } from "../../platform/shell-quote.ts";
@@ -935,6 +936,25 @@ it.skipIf(!onWindows)("runs nothing an argument holds when herdr-core's PowerShe
   // the start lets through each one cmd reads as text, and no other
   expect(letThrough).toEqual(shells.map((shell) => ({ shell, started: passed })));
 }), 120_000);
+
+// the older helper's notice (bridge-proof.ts leftoverNow): asked of Windows itself, not of an answer handed in
+it.skipIf(!onWindows)("keeps an older helper's notice while its process runs and lets it go once it ended", async () => {
+  const ssh = { runPowerShell: async (script: string) => {
+    const ran = Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(`$ProgressPreference = 'SilentlyContinue'\n${script}`, "utf16le").toString("base64")], { stdout: "pipe", stderr: "pipe", windowsHide: true });
+    if (ran.exitCode !== 0) throw new Error(ran.stderr.toString());
+    return ran.stdout.toString();
+  } } as unknown as SshConnection;
+  const child = Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 1000);"], { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true });
+  try {
+    const birth = { platform: "win32", value: windowsCimBirth(child.pid)! };
+    const registered = { pid: child.pid, socket_path: `none-${crypto.randomUUID()}`, bundle_version: "60", managed_remote: true };
+    const known = leftoverBridge({ ...registered, birth }, "windows"), unknown = leftoverBridge(registered, "windows");
+    expect([await leftoverNow(ssh, known), await leftoverNow(ssh, unknown)]).toEqual(["runs", "runs"]);
+    expect(await leftoverNow(ssh, leftoverBridge({ ...registered, birth: { ...birth, value: "1000" } }, "windows"))).toBe("gone");
+    child.kill(); await child.exited;
+    expect([await leftoverNow(ssh, known), await leftoverNow(ssh, unknown)]).toEqual(["gone", "gone"]);
+  } finally { child.kill(); }
+}, 60_000);
 
 it.skipIf(!onWindows)("tells a process that ended from a running one while its handle is held, when its start can still be read (#7428)", async () => {
   const kernel = dlopen(join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "kernel32.dll"), {

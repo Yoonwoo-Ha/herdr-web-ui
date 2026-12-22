@@ -74,7 +74,8 @@ export type TlaTsModelName =
   | "task-receipts"
   | "status-collector"
   | "hc-connection"
-  | "account-list";
+  | "account-list"
+  | "leftover-bridges";
 
 export interface TlaTsModel {
   readonly name: TlaTsModelName;
@@ -123,6 +124,12 @@ export const TLA_TS_MODELS: Readonly<Record<TlaTsModelName, TlaTsModel>> = {
     name: "card-waits",
     file: "formal/card-waits.tla.ts",
     target: "apps/host/panes/card-waits.ts",
+  },
+  "leftover-bridges": {
+    name: "leftover-bridges",
+    file: "formal/leftover-bridges.tla.ts",
+    target: "apps/host/services/machines/leftover-bridges.ts",
+    slow: true,
   },
   "relay-resume-attempt": {
     name: "relay-resume-attempt",

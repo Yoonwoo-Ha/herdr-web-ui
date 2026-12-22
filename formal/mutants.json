@@ -235,6 +235,43 @@
       "breaks": "nothingWrongWasSeen"
     }
   ],
+  "formal/leftover-bridges.tla.ts": [
+    {
+      "name": "asked-again-is-forgotten",
+      "target": "apps/host/services/machines/leftover-bridges.ts",
+      "before": "this.round.again = true; return;",
+      "after": "return;",
+      "breaks": "aGoneOneIsLetGo"
+    },
+    {
+      "name": "ended-connection-is-believed",
+      "target": "apps/host/services/machines/leftover-bridges.ts",
+      "before": "      if (!current()) break;\n",
+      "after": "",
+      "breaks": "aRunningOneIsNamed"
+    },
+    {
+      "name": "answer-goes-by-the-pid",
+      "target": "apps/host/services/machines/leftover-bridges.ts",
+      "before": "const at = asked.indexOf(bridge);",
+      "after": "const at = asked.findIndex(({ pid }) => pid === bridge.pid);",
+      "breaks": "aRunningOneIsNamed"
+    },
+    {
+      "name": "no-answer-lets-go",
+      "target": "apps/host/services/machines/leftover-bridges.ts",
+      "before": ".catch(() => \"runs\" as const)",
+      "after": ".catch(() => \"gone\" as const)",
+      "breaks": "aRunningOneIsNamed"
+    },
+    {
+      "name": "one-started-again-is-dropped",
+      "target": "apps/host/services/machines/leftover-bridges.ts",
+      "before": "if (typeof now === \"object\" && ",
+      "after": "if (false && typeof now === \"object\" && ",
+      "breaks": "aRunningOneIsNamed"
+    }
+  ],
   "formal/relay-resume-adapter.tla.ts": [
     {
       "name": "a-copy-goes-before-its-receipt",

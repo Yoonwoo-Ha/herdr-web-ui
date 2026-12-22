@@ -65,6 +65,11 @@ export const captureServer = (pid: number, identity: string): string =>
 export const processIdentity = (pid: number): string =>
   `id_of=${pid}; if [ -r /proc/$id_of/stat ]; then printf '%s %s' "$(sed 's/.*) //' /proc/$id_of/stat | cut -d' ' -f20)" "$(stat -c %u /proc/$id_of)"; else ps -o lstart= -o uid= -p $id_of 2>/dev/null | sed 's/^ *//;s/ *$//'; fi`;
 /**
+ * ps's start time of a process as process-owner.ts parseLstart reads it (UTC, single spaces), in shell. No two spaces
+ * stand side by side in it: a person copies the command that holds it from a notice, where a page draws them as one.
+ */
+const lstartOf = (pid: string): string => `LC_ALL=C TZ=UTC ps -o lstart= -p ${pid} 2>/dev/null | tr -s ' ' | sed 's/^ //;s/ $//'`;
+/**
  * A shell test that the process at that pid is the very one a bridge registration recorded (its birth, as
  * apps/host/platform/process-owner.ts reads it: on Linux this boot's id and its start in clock ticks, on macOS ps's start time in UTC),
  * not another that took the pid after it ended. No birth recorded (an older server's registration): nothing to test.
@@ -72,7 +77,7 @@ export const processIdentity = (pid: number): string =>
 export const bornAs = (pid: number, birth: ProcessBirth | undefined): string =>
   !birth ? "true"
   : birth.platform === "linux" ? `[ "$(born_of=${pid}; printf '%s:%s' "$(cat /proc/sys/kernel/random/boot_id)" "$(sed 's/.*) //' /proc/$born_of/stat 2>/dev/null | cut -d' ' -f20)")" = ${shellQuote(birth.value)} ]`
-  : birth.platform === "darwin" ? `[ "$(born_of=${pid}; LC_ALL=C TZ=UTC ps -o lstart= -p $born_of 2>/dev/null | sed 's/^ *//;s/ *$//;s/  */ /g')" = ${shellQuote(birth.value)} ]`
+  : birth.platform === "darwin" ? `[ "$(born_of=${pid}; ${lstartOf("$born_of")})" = ${shellQuote(birth.value)} ]`
   : "false";
 /**
  * A shell test, for a registration that recorded no birth (every 0.5.x bridge's), that the process at that pid started
@@ -86,7 +91,7 @@ const startedBeforeFile = (pid: number): string =>
   + `[ -n "$e" ] && [ $(( $(date +%s) - e )) -le $(( m + 2 )) ]; }`;
 export const birthNow = (pid: number, platform: string | undefined): string =>
   // only on the platform the birth was recorded on (macOS has no /proc), and only when every part of it reads
-  platform === "darwin" ? `[ -d /proc/self ] || LC_ALL=C TZ=UTC ps -o lstart= -p ${pid} 2>/dev/null | sed 's/^ *//;s/ *$//;s/  */ /g' | tr -d '\\n'`
+  platform === "darwin" ? `[ -d /proc/self ] || ${lstartOf(String(pid))} | tr -d '\\n'`
   : platform === undefined || platform === "linux" ? `if [ -d /proc/self ]; then b=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null); k=$(sed 's/.*) //' /proc/${pid}/stat 2>/dev/null | cut -d' ' -f20); [ -n "$b" ] && [ -n "$k" ] && printf '%s:%s' "$b" "$k"; fi; true`
   : "true";
 /** a shell test that a process runs at that pid, and has not ended (a zombie, not yet reaped, serves nothing) */
@@ -224,7 +229,7 @@ export class PcInstaller {
      * stopped is never copied or started again: a failed or cancelled replacement leaves it stopped */
     restore?: () => boolean;
     /** a server found only in the folder older releases used, which this install leaves running: its PC's row says so once */
-    leftRunning?: (machine_id: string, leftover: Pick<BridgeDescriptor, "pid" | "birth">) => void;
+    leftRunning?: (machine_id: string, leftover: BridgeDescriptor) => void;
     /** whether a bridge slot of a PC has advertised the protected channel (bridge-pins.ts); absent, every slot counts as pinned */
     bridgePinned?: (pin: string) => boolean }) {
     this.pollMs = options.pollMs ?? 1000;
@@ -424,7 +429,7 @@ export class PcInstaller {
         // any live one at this socket, whatever its pid: one restarted since the plan was made is that server still, and
         // a launcher asked to restart would stop it
         leftover = live.find((d) => d.legacy);
-        if (leftover && request.machine_id) this.options.leftRunning?.(request.machine_id, { pid: leftover.pid, ...(leftover.birth !== undefined ? { birth: leftover.birth } : {}) });
+        if (leftover && request.machine_id) this.options.leftRunning?.(request.machine_id, leftover);
         // only the very process the plan was made for, only a server this app did not start, and only while that pid
         // still runs an Ovis server: a pid reused by another program since is never signalled
         const shown = owned.find((d) => d.pid === plan.pid && !d.managed_remote && (plan.token === undefined || d.token === plan.token));

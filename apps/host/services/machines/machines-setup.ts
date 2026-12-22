@@ -26,7 +26,7 @@ export type SetupManager = Readonly<Pick<MachineManager,
   | "stopped" | "previewProfile" | "sshDir" | "now" | "installer" | "profileState" | "remoteDiagnostics" | "sshRuntimes"
   | "setup" | "cancelJob" | "stage" | "step" | "wait" | "showUpdate" | "tunnel" | "inspectForAccount"
   | "updateOffer" | "updateRunning" | "updateOwn" | "nextOwn" | "watchOwnOffer"
-  | "runtime" | "disconnect" | "prepare" | "observe" | "publish" | "retryLater" | "persist" | "emit">> & {
+  | "runtime" | "disconnect" | "prepare" | "observe" | "checkLeftovers" | "publish" | "retryLater" | "persist" | "emit">> & {
   readonly machines: ReadonlyMap<string, Runtime> & Pick<Map<string, Runtime>, "set">;
   readonly jobs: ReadonlyMap<string, JobState> & Pick<Map<string, JobState>, "set" | "delete">;
   readonly updateQueued: Pick<ReadonlyMap<string, symbol>, "has">;
@@ -179,7 +179,7 @@ export class MachineSetups {
     job.timer.unref();
     this.manager.jobs.set(id, job);
     if (this.manager.jobs.size > 40) for (const [key, j] of this.manager.jobs) if (["connected", "failed", "cancelled"].includes(j.public.phase) && key !== id) { this.manager.jobs.delete(key); break; }
-    const runtime = switchingSession ? this.manager.runtime({ ...existing!.machine }) : existing ?? this.manager.runtime({ id: machineId, name: name?.trim() || target.destination, kind: "ssh", enabled: true, state: "connecting", target, snapshot: null, error: null });
+    const runtime = switchingSession ? this.manager.runtime({ ...existing!.machine }, existing!.leftovers) : existing ?? this.manager.runtime({ id: machineId, name: name?.trim() || target.destination, kind: "ssh", enabled: true, state: "connecting", target, snapshot: null, error: null });
     this.manager.disconnect(runtime);
     runtime.triedAt = this.manager.now();
     if (moving) runtime.move = {};
@@ -255,6 +255,7 @@ export class MachineSetups {
       if (move) { clearInterval(runtime.offerTimer); this.manager.watchOwnOffer(runtime, runtime.generation); }
       this.manager.stage(job, "connected", { code: "connected" });
       this.manager.emit();
+      if (move) this.manager.checkLeftovers(runtime);
     } catch (e) {
       await job.accountAdd?.channel?.close();
       const ownsRuntime = runtime.generation === generation;

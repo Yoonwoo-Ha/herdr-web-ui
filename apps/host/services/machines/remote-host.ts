@@ -245,10 +245,10 @@ foreach($c in @('','.ovis','bridges')){if($c){$ovisP=Join-Path $ovisP $c;if(-not
 Write-Output 'READY'`;
 
 /** The file a socket's registration has in the folder older releases used, as bridge.ts legacyDescriptorPath names it. */
-const legacyName = (socket: string): string => `${createHash("sha256").update(socket).digest("hex")}.json`;
+export const legacyName = (socket: string): string => `${createHash("sha256").update(socket).digest("hex")}.json`;
 
 /** the old folder's registrations of these sockets alone, with today's checks (a file, not a link), for the fallback alone */
-const posixLegacy = (sockets: readonly string[]): string =>
+export const posixLegacy = (sockets: readonly string[]): string =>
   `for n in ${sockets.map(legacyName).join(" ")}; do f="$HOME/.config/herdr-web-ui/bridges/$n"; test -f "$f" && test ! -L "$f" || continue; printf 'BODY %s %s\\n' "$f" "$(head -c 16385 "$f" | base64 | tr -d '\\n')"; done`;
 
 const DISCOVERY_OUTPUT_BYTES = 256 * 1024;
@@ -299,6 +299,8 @@ function parseDescriptors(lines: string[]): BridgeDescriptor[] {
 function parseLegacy(lines: string[]): BridgeDescriptor[] {
   return bodies(lines).flatMap(({ descriptor }) => descriptor ? [{ ...descriptor, legacy: true as const }] : []);
 }
+/** The one registration a read of the old folder for one socket sent: undefined for none there, null for one that does not parse. */
+export const legacyEntry = (lines: string[]): BridgeDescriptor | null | undefined => bodies(lines)[0]?.descriptor;
 /** Each `BODY <path> <base64>` line: the registration it carries, or null for one too big or not a JSON object. */
 function bodies(lines: string[]): { path: string; descriptor: BridgeDescriptor | null }[] {
   return lines.flatMap((line) => {
@@ -456,7 +458,7 @@ if($ovisDir){try{$fl=@(Get-ChildItem -LiteralPath $ovisDir -Filter *.json -Force
  * files only (no reparse point), each read through one handle, 16 KiB and a byte at most, so the app tells one too big
  * without the PC reading all of it.
  */
-const windowsLegacy = (sockets: readonly string[]): string => `if (Test-Path -LiteralPath "${WINDOWS_REGISTRY}") { $ovisR = "${WINDOWS_REGISTRY}"; @(${sockets.map((socket) => `'${legacyName(socket)}'`).join(", ")}) | ForEach-Object { Get-Item -LiteralPath (Join-Path $ovisR $_) -Force -ErrorAction SilentlyContinue } | Where-Object { -not $_.PSIsContainer -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } | ForEach-Object { $fs = $null; try { $fs = [IO.File]::OpenRead($_.FullName); $n = [Math]::Min($fs.Length, 16385); $b = New-Object byte[] $n; [void]$fs.Read($b, 0, $n); Write-Output ('BODY ' + $_.FullName + ' ' + [Convert]::ToBase64String($b)) } catch {} finally { if ($fs) { $fs.Dispose() } } } }; Write-Output ''`;
+export const windowsLegacy = (sockets: readonly string[]): string => `if (Test-Path -LiteralPath "${WINDOWS_REGISTRY}") { $ovisR = "${WINDOWS_REGISTRY}"; @(${sockets.map((socket) => `'${legacyName(socket)}'`).join(", ")}) | ForEach-Object { Get-Item -LiteralPath (Join-Path $ovisR $_) -Force -ErrorAction SilentlyContinue } | Where-Object { -not $_.PSIsContainer -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } | ForEach-Object { $fs = $null; try { $fs = [IO.File]::OpenRead($_.FullName); $n = [Math]::Min($fs.Length, 16385); $b = New-Object byte[] $n; [void]$fs.Read($b, 0, $n); Write-Output ('BODY ' + $_.FullName + ' ' + [Convert]::ToBase64String($b)) } catch {} finally { if ($fs) { $fs.Dispose() } } } }; Write-Output ''`;
 
 /**
  * The registrations read from the folder older releases used, for the herdr sockets this connect is for (`targets`): the

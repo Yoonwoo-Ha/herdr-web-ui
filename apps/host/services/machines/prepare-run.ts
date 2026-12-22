@@ -11,7 +11,7 @@ import { legacyRegistrations, detectHost, HERDR_INSTALL_CMD, type HostInspection
 import { BRIDGE_UNPINNED, BridgePortTaken, independentBridge, MachineActionRequired, newerBridge, newerBundle, OWN_CHECK_RUNNING, OWN_OVIS_AWAY, OWN_OVIS_GONE, OWN_OVIS_UNANSWERED, UPDATE_BRIDGE } from "./machine-setup.ts";
 import { sameSshSession } from "./herdr-profiles.ts";
 import { shellQuote } from "../access/machine-security.ts";
-import { leftoverStopCommand, channelReady, coreSocketConfined, ownedRegistration, registeredBridge, stoppable, stopRegisteredBridge } from "./bridge-proof.ts";
+import { leftoverBridge, channelReady, coreSocketConfined, ownedRegistration, registeredBridge, stoppable, stopRegisteredBridge } from "./bridge-proof.ts";
 import { carriesChannelBundle } from "./remote-bundle.ts";
 import { remoteIdentity, remotePin } from "./bridge-pins.ts";
 import { parseFoundHerdrSessions, throwawayPath, validHerdrSocket } from "../../herdr-host/herdr-discovery.ts";
@@ -482,10 +482,7 @@ async function runUpdates(c: PrepareContext): Promise<void> {
     // be one planted there. A new bridge starts beside it (its own folder, its own ports), and the PC's row says the older
     // one is still running, once, with the one command that stops only it
     if (c.update && c.job && c.descriptor?.legacy && c.descriptor.managed_remote) {
-      if (!c.runtime.machine.leftover_bridge) {
-        c.runtime.machine.leftover_bridge = { command: leftoverStopCommand(c.descriptor, c.host.kind) };
-        console.warn(`ssh_bridge_left_running reason=old_folder_only machine=${c.runtime.machine.id}`);
-      }
+      if (c.runtime.leftovers.found(leftoverBridge(c.descriptor, c.host.kind))) console.warn(`ssh_bridge_left_running reason=old_folder_only machine=${c.runtime.machine.id}`);
       // the older one is still registered there: never taken for the bridge started below
       c.stalePid = c.descriptor.pid;
       c.descriptor = undefined;
