@@ -4,7 +4,8 @@
  * components/TextFileView.tsx, components/TextFileEditor.tsx, components/FilePathLink.tsx, components/FilePanelResizer.tsx,
  * components/HighlightedCode.tsx, components/RepoDiffViewer.tsx, components/RepoChanges.tsx,
  * components/RepoDiff.tsx, lib/repoDiff.ts, lib/diffLineNotes.ts, components/WebPanel.tsx,
- * components/PullRequestPanel.tsx, lib/pullRequest.ts, components/MarkdownOutline.tsx, components/DocPanel.tsx.
+ * components/PullRequestPanel.tsx, lib/pullRequest.ts, components/MarkdownOutline.tsx, components/DocPanel.tsx,
+ * components/PanelFiles.tsx, lib/usePanelFiles.ts.
  * Register and fixed terms follow ../i18n.ko.ts; a key another feature also uses goes there.
  */
 export const FILES_KO: Record<string, string> = {
@@ -53,7 +54,6 @@ export const FILES_KO: Record<string, string> = {
   "File source": "파일 소스",
   "Only part of this file is shown. Download it to read the rest.": "파일의 일부만 표시됩니다. 나머지는 다운로드해 확인하세요.",
   "Show": "보기",
-  "Changes": "변경 사항",
   "Changed files": "변경된 파일",
   "Compare": "비교",
   "Working tree": "작업 트리",
@@ -246,4 +246,13 @@ export const FILES_KO: Record<string, string> = {
   "Mark {path} viewed": "{path} 확인 완료로 표시",
   "Mark {path} unviewed": "{path} 확인 해제",
   "Reload page": "페이지 새로고침",
+  "Find a file": "파일 찾기",
+  "Documents only": "문서만",
+  "Refresh files": "파일 목록 새로 고침",
+  "Files in {name}": "{name}의 파일",
+  "New file": "새 파일",
+  "Changed since the last commit": "마지막 커밋 뒤에 바뀜",
+  "No matching files": "맞는 파일이 없습니다",
+  "Only the first {n} are shown; type a name to find the rest.": "처음 {n}개만 보입니다. 나머지는 이름을 입력해 찾으세요.",
+  "Only the best {n} matches are shown.": "가장 잘 맞는 {n}개만 보입니다.",
 };

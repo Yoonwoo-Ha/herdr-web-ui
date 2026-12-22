@@ -11,7 +11,7 @@ import { RenderBoundary } from "./RenderBoundary.tsx";
 import { flushSync } from "react-dom";
 import { RelayRenderedPage } from "./RelayRenderedPage.tsx";
 import { usePageFocusGuard } from "../lib/usePageFocusGuard.ts";
-import { hasDraft, TextFileEditor } from "./TextFileEditor.tsx";
+import { TextFileEditor } from "./TextFileEditor.tsx";
 import { TextFileView } from "./TextFileView.tsx";
 import { MarkdownImageContext } from "./Markdown.tsx";
 import { MarkdownOutline, OUTLINE_COLUMN_MIN_PX } from "./MarkdownOutline.tsx";
@@ -29,6 +29,7 @@ import { LOCAL_MACHINE, paneStorageId } from "../../../../packages/protocol/mach
 import { useOpeningPaneLane } from "../lib/chatLane.ts";
 import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { copyText, selectContents } from "../lib/clipboard.ts";
+import { hasDraft } from "../lib/fileDrafts.ts";
 import { fileLineTarget, pathParts } from "../lib/filePaths.ts";
 import { lineRequest, readBudget, shownSource, sourceLayout, virtualHighlightable } from "../lib/sourcePreview.ts";
 import { canHighlight, countLines, languageForPath, normalizeCode } from "../lib/highlight.ts";

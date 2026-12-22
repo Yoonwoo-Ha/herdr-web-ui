@@ -168,6 +168,7 @@ run_script scripts/file-viewer-part4-regression.ts
 run_script scripts/file-viewer-part5-regression.ts
 run_script scripts/web-panel-mobile-regression.ts
 run_script scripts/doc-panel-regression.ts
+run_script scripts/doc-panel-files-regression.ts
 run_script scripts/palette-local-page-demo-regression.ts
 run_script scripts/web-panel-kept-regression.ts
 run_script scripts/web-panel-split-regression.ts

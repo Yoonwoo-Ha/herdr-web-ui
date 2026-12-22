@@ -43,6 +43,12 @@ export function paneInput(frame: Pick<Element, "querySelector"> | null): HTMLEle
       : frame.querySelector<HTMLElement>(".terminal-input textarea") ?? frame.querySelector<HTMLElement>(".xterm-helper-textarea"));
 }
 
+/** Gives the keyboard to a pane drawn under `root`, where a mouse drives the page: a touch screen would raise its own. */
+export function focusPaneInput(root: ParentNode, paneId: string): void {
+  if (window.matchMedia("(pointer: coarse)").matches) return;
+  paneInput(root.querySelector(`.pane-frame[data-layout-pane="${CSS.escape(paneId)}"]:not(.is-hidden)`))?.focus({ preventScroll: true });
+}
+
 /**
  * A right-click in a pane's own text field (the composer, the terminal's input line, the find or
  * secret field) is the browser's: its Copy, Paste and spelling menu on that field (#1180). xterm's

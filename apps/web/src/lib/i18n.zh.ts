@@ -766,6 +766,16 @@ const BASE: Record<string, string> = {
   "Remaining": "剩余",
   "Read usage from": "用量来源 PC",
   "All PCs": "所有 PC",
+  "Nothing here": "此处为空",
+  "Show hidden": "显示隐藏项",
+  "New folder": "新建文件夹",
+  "New folder name": "新文件夹名称",
+  "Something with that name is already here.": "此处已有同名项目。",
+  "That name cannot be a folder name.": "该名称不能用作文件夹名。",
+  "No permission to make a folder here.": "没有在此处创建文件夹的权限。",
+  "This PC's bridge cannot make folders yet.": "此 PC 的 bridge 尚不支持创建文件夹。",
+  "The folder could not be made.": "无法创建文件夹。",
+  "Changes": "更改",
 };
 
 export const ZH_PARTS: Record<string, Record<string, string>> = {

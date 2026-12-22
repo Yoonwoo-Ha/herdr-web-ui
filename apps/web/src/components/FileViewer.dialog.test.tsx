@@ -220,4 +220,32 @@ describe("FileViewer and FilesDialog UiDialog & UiMenu behavior", () => {
     expect(document.querySelector("#files-dialog-panel-pr")).toBeNull();
     expect(document.querySelector("#files-dialog-tab-browse")?.getAttribute("aria-pressed")).toBe("true");
   });
+  it("shows Changes on every ask for it, also after another tab was picked", async () => {
+    setTransport({
+      ...nativeTransport,
+      fetch: async () => Response.json({ path: "/w", home: "/home/u", parent: "/", directories: [], files: [], truncated: false }),
+    });
+    const renderFiles = (asked: number) =>
+      page.render(createElement(SettingsProvider, null, createElement(FilesDialog, {
+        start: "/w",
+        paneId: "pane-1",
+        first: "changes",
+        asked,
+        viewing: false,
+        phoneBackOwned: true,
+        onOpenFile: () => {},
+        onOpenDiff: () => {},
+        onBrowseFolders: () => {},
+        onClose: () => {},
+      })));
+    const pressed = (tab: string) => document.querySelector(`#files-dialog-tab-${tab}`)?.getAttribute("aria-pressed");
+
+    await renderFiles(1);
+    expect(pressed("changes")).toBe("true");
+    await act(async () => { document.querySelector<HTMLButtonElement>("#files-dialog-tab-browse")!.click(); });
+    await renderFiles(1);
+    expect(pressed("browse")).toBe("true");
+    await renderFiles(2);
+    expect(pressed("changes")).toBe("true");
+  });
 });

@@ -2,25 +2,9 @@ import { useEffect, useRef, useState } from "react";
 
 import type { EditableText } from "../../../../packages/protocol/files.ts";
 import { ApiError } from "@ovis/sdk/host";
+import { draftKey, draftOf, keepDraft } from "../lib/fileDrafts.ts";
 import { useT } from "../lib/i18n.ts";
 import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
-
-const drafts = new Map<string, { file: EditableText; draft: string }>();
-const draftKey = (machineId: string, path: string): string => `${machineId}\u0000${path}`;
-
-/** A reload or a closed tab would lose every draft kept: while one is, the browser asks first. */
-const askBeforeUnload = (event: BeforeUnloadEvent): void => event.preventDefault();
-function keepDraft(key: string, kept: { file: EditableText; draft: string } | null): void {
-  const had = drafts.size > 0;
-  if (kept === null) drafts.delete(key);
-  else drafts.set(key, kept);
-  if (!had && drafts.size > 0) window.addEventListener("beforeunload", askBeforeUnload);
-  if (had && drafts.size === 0) window.removeEventListener("beforeunload", askBeforeUnload);
-}
-
-export function hasDraft(machineId: string, path: string): boolean {
-  return drafts.has(draftKey(machineId, path));
-}
 
 type EditorState =
   | { kind: "opening" }
@@ -50,7 +34,7 @@ export function TextFileEditor({ path, paneId, name, docked = false, onDone, onC
 
   useEffect(() => {
     let live = true;
-    const kept = opens === 0 ? drafts.get(key) : undefined;
+    const kept = opens === 0 ? draftOf(key) : undefined;
     if (kept !== undefined) {
       setFile(kept.file);
       setDraft(kept.draft);
@@ -91,10 +75,10 @@ export function TextFileEditor({ path, paneId, name, docked = false, onDone, onC
     if (file === null) return;
     setState({ kind: "saving" });
     try {
-      const submitted = drafts.get(key);
+      const submitted = draftOf(key);
       await saveEditableText({ pane_id: paneId, path: file.path, revision: file.revision, text: draft });
       if (mounted.current) finish(true);
-      else if (submitted !== undefined && drafts.get(key) === submitted) keepDraft(key, null);
+      else if (submitted !== undefined && draftOf(key) === submitted) keepDraft(key, null);
     } catch (reason) {
       if (!mounted.current) return;
       const code = reason instanceof ApiError ? reason.code : null;

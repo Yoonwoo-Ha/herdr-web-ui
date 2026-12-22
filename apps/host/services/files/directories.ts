@@ -123,7 +123,7 @@ export function listDirectories(path: string, hidden = false, withFiles = false,
       if (entry === null) continue;
       if (entry.directory) {
         directories.push(name);
-      } else if (withFiles && entry.file && files.length <= MAX_DIRECTORY_ENTRIES) {
+      } else if (withFiles && entry.file) {
         files.push({ name, size: entry.size });
       }
     }

@@ -4,7 +4,8 @@
  * components/TextFileView.tsx, components/TextFileEditor.tsx, components/FilePathLink.tsx, components/FilePanelResizer.tsx,
  * components/HighlightedCode.tsx, components/RepoDiffViewer.tsx, components/RepoChanges.tsx,
  * components/RepoDiff.tsx, lib/repoDiff.ts, lib/diffLineNotes.ts, components/WebPanel.tsx,
- * components/PullRequestPanel.tsx, lib/pullRequest.ts, components/MarkdownOutline.tsx, components/DocPanel.tsx.
+ * components/PullRequestPanel.tsx, lib/pullRequest.ts, components/MarkdownOutline.tsx, components/DocPanel.tsx,
+ * components/PanelFiles.tsx, lib/usePanelFiles.ts.
  * Register and fixed terms follow ../i18n.ja.ts; a key another feature also uses goes there.
  */
 export const FILES_JA: Record<string, string> = {
@@ -53,7 +54,6 @@ export const FILES_JA: Record<string, string> = {
   "File source": "ファイルのソース",
   "Only part of this file is shown. Download it to read the rest.": "ファイルの一部のみ表示しています。残りはダウンロードしてお読みください。",
   "Show": "表示",
-  "Changes": "変更",
   "Changed files": "変更されたファイル",
   "Compare": "比較",
   "Working tree": "作業ツリー",
@@ -246,4 +246,13 @@ export const FILES_JA: Record<string, string> = {
   "Mark {path} viewed": "{path} を確認済みにする",
   "Mark {path} unviewed": "{path} の確認済みを解除",
   "Reload page": "ページを再読み込み",
+  "Find a file": "ファイルを検索",
+  "Documents only": "文書のみ",
+  "Refresh files": "ファイル一覧を更新",
+  "Files in {name}": "{name} のファイル",
+  "New file": "新しいファイル",
+  "Changed since the last commit": "最後のコミット以降に変更あり",
+  "No matching files": "一致するファイルがありません",
+  "Only the first {n} are shown; type a name to find the rest.": "最初の {n} 件だけを表示しています。残りは名前を入力して探してください。",
+  "Only the best {n} matches are shown.": "最もよく一致する {n} 件だけを表示しています。",
 };

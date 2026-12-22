@@ -4,7 +4,8 @@
  * components/TextFileView.tsx, components/TextFileEditor.tsx, components/FilePathLink.tsx, components/FilePanelResizer.tsx,
  * components/HighlightedCode.tsx, components/RepoDiffViewer.tsx, components/RepoChanges.tsx,
  * components/RepoDiff.tsx, lib/repoDiff.ts, lib/diffLineNotes.ts, components/WebPanel.tsx,
- * components/PullRequestPanel.tsx, lib/pullRequest.ts, components/MarkdownOutline.tsx, components/DocPanel.tsx.
+ * components/PullRequestPanel.tsx, lib/pullRequest.ts, components/MarkdownOutline.tsx, components/DocPanel.tsx,
+ * components/PanelFiles.tsx, lib/usePanelFiles.ts.
  * Register and fixed terms follow ../i18n.zh.ts; a key another feature also uses goes there.
  */
 export const FILES_ZH: Record<string, string> = {
@@ -53,7 +54,6 @@ export const FILES_ZH: Record<string, string> = {
   "File source": "文件源码",
   "Only part of this file is shown. Download it to read the rest.": "仅显示文件的一部分。请下载文件以阅读其余内容。",
   "Show": "显示",
-  "Changes": "更改",
   "Changed files": "已更改的文件",
   "Compare": "比较",
   "Working tree": "工作区",
@@ -246,4 +246,13 @@ export const FILES_ZH: Record<string, string> = {
   "Mark {path} viewed": "将 {path} 标记为已查看",
   "Mark {path} unviewed": "取消 {path} 的已查看标记",
   "Reload page": "重新加载页面",
+  "Find a file": "查找文件",
+  "Documents only": "仅文档",
+  "Refresh files": "刷新文件列表",
+  "Files in {name}": "{name} 中的文件",
+  "New file": "新文件",
+  "Changed since the last commit": "自上次提交后有更改",
+  "No matching files": "没有匹配的文件",
+  "Only the first {n} are shown; type a name to find the rest.": "仅显示前 {n} 项；输入名称可查找其余项。",
+  "Only the best {n} matches are shown.": "仅显示最匹配的 {n} 项。",
 };

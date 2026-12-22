@@ -1,6 +1,7 @@
 /* PR #6697 perf invariants: contain: strict ONLY on .pane-canvas, non-backdrop .pane-frame-body,
    and .pane-frame.is-hidden. NEVER add transform/opacity<1/filter/isolation/contain to .pane-frame. */
 .pane-canvas {
+  --panel-list-w: calc(272px * var(--ui-scale));
   position: relative;
   isolation: isolate;
   contain: strict;
@@ -224,6 +225,23 @@
   border-bottom: var(--hairline) solid var(--border-hairline);
   font-size: var(--fs-meta);
 }
+
+/* the list that stands open in the panel (lib/panelLists.ts): a column left of the document, over it where the panel is too narrow for both, and all of the panel while no document is open */
+.doc-panel-body { position: relative; flex: 1 1 0; display: flex; min-width: 0; min-height: 0; }
+.doc-panel-list-column {
+  flex: 0 0 calc(var(--panel-list-w) * 0.8);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface-card);
+  border-inline-end: var(--hairline) solid var(--border-hairline);
+}
+.doc-panel-list-column.is-alone { flex: 1 1 0; border-inline-end: 0; }
+.doc-panel-list-column.is-over { position: absolute; inset-block: 0; inset-inline-start: 0; z-index: var(--z-header); width: min(calc(var(--panel-list-w) * 0.85), 90%); box-shadow: var(--shadow-card); }
+.doc-panel-content { flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.doc-panel-list-column[hidden], .doc-panel-content[hidden], .doc-panel-list[hidden] { display: none; }
+.doc-panel-title { flex: 1 1 0; min-width: 0; padding-inline-start: var(--space-half); color: var(--text-strong); font-weight: var(--fw-selected); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .doc-panel-item { display: flex; align-items: center; min-width: 0; height: calc(var(--pane-bar-h) - var(--space-1)); border-radius: var(--radius-sm); }
 .doc-panel-item.is-active { color: var(--text-strong); }

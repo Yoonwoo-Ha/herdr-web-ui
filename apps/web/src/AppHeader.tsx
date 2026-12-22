@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from "react";
-import { ChevronDown, Ellipsis, Eye, FolderOpen, GitPullRequest, Menu, MessageCircle, PanelLeft, Plus, Search, SquareTerminal, Target, X } from "lucide-react";
+import { ChevronDown, Ellipsis, Eye, FileDiff, FolderOpen, GitPullRequest, Menu, MessageCircle, PanelLeft, Plus, Search, SquareTerminal, Target, X } from "lucide-react";
 import { cn } from "./components/ui/cn.ts";
 import { badgeClasses } from "./components/ui/Badge.tsx";
 import { AgentMark } from "./components/AgentMark.tsx";
@@ -29,7 +29,6 @@ import type { useCommandPalette } from "./lib/useCommandPalette.ts";
 import type { useRenameRequest } from "./lib/useRenameRequest.ts";
 import type { addPcExit } from "./components/MachineSidebar.tsx";
 import type { PaneActions } from "./components/PaneCanvas.tsx";
-import type { useFilePanels } from "./lib/useFilePanels.ts";
 import type { HerdrIdentity } from "../../../packages/protocol/machines.ts";
 import type { usePaneLens, usePaneViewPicks } from "./lib/usePaneLens.ts";
 import type { alertsBell } from "./lib/alertsBell.ts";
@@ -201,7 +200,6 @@ export interface AppHeaderProps {
   clearCloseTabRequest: ReturnType<typeof useRenameRequest>["clearRenameRequest"];
   addPcTo: ReturnType<typeof addPcExit>;
   paneActionsRef: RefObject<PaneActions | null>;
-  filesDocked: ReturnType<typeof useFilePanels>["filesDocked"];
   guideShown: boolean;
   drawerHead: boolean;
   picks: ReturnType<typeof useSelectTarget>["picks"];
@@ -248,8 +246,11 @@ export interface AppHeaderProps {
   showWaiting: boolean;
   moreBase: string;
   moreCrumbGoal: string | null;
-  filesBeside: boolean;
+  /** what the folder button opened stands beside the pane; undefined where it opens a dialog */
+  filesBeside: boolean | undefined;
   toggleFiles: () => void;
+  /** Files on its Changes, where the folder button opens the list of files alone (lib/panelLists.ts) */
+  onOpenChanges?: (() => void) | undefined;
   onOpenPullRequests?: (() => void) | undefined;
 }
 
@@ -257,11 +258,11 @@ export interface AppHeaderProps {
 export function AppHeader({
   settings, resolvedTheme, auth, selectedMachineId, selectedMachine, snapshot, viewOnly, health, localFreshness, terminalPeek, note, drawerOpen, setDrawerOpen,
   toggleDrawerByButton, secondTapOfOpening, wideScreen, sidebarCollapsed, setSidebarCollapsed, peekToggleRef, peekToggleHandlers, openPalette, renameRequest,
-  clearRenameRequest, closeTabRequest, clearCloseTabRequest, addPcTo, paneActionsRef, filesDocked, guideShown, drawerHead, picks, selectPane, selectedPane,
+  clearRenameRequest, closeTabRequest, clearCloseTabRequest, addPcTo, paneActionsRef, guideShown, drawerHead, picks, selectPane, selectedPane,
   selectedWorkspace, targetHerdr, shownHerdr, selectedAgent, terminalAttach, view, pressPane, setView, alertsOffDot, headerConnection, chipConnected,
   connWord, session, sessionLines, sessionShort, position, actions, herdrPrefixWaiting, pcSwitch, shortcutTitle, isSheetWidth, tabsInHeader, tabSheet,
   toggleTabSheet, closeTabSheet, more, toggleMore, closeMore, moreGroup, closeMoreGroup, groupItems, moreItems, chatShown, preloadFiles, phoneTabRow,
-  workspaceTabCount, stripInHeader, statusBarShown, showWaiting, moreBase, moreCrumbGoal, filesBeside, toggleFiles,
+  workspaceTabCount, stripInHeader, statusBarShown, showWaiting, moreBase, moreCrumbGoal, filesBeside, toggleFiles, onOpenChanges,
   onOpenPullRequests
 }: AppHeaderProps) {
   const t = useT();
@@ -429,8 +430,13 @@ export function AppHeader({
           </button>
         )}
         {selectedPane && wideScreen && (
-          <button type="button" className={`${HEADER_UTIL_BTN_CLS} header-files-button is-icon`} aria-label={t("Browse files")} title={t("Files")} aria-pressed={filesDocked ? filesBeside : undefined} onPointerEnter={preloadFiles} onFocus={preloadFiles} onClick={toggleFiles}>
+          <button type="button" className={`${HEADER_UTIL_BTN_CLS} header-files-button is-icon`} aria-label={t("Browse files")} title={t("Files")} aria-pressed={filesBeside} onPointerEnter={preloadFiles} onFocus={preloadFiles} onClick={toggleFiles}>
             <FolderOpen aria-hidden="true" />
+          </button>
+        )}
+        {selectedPane && wideScreen && onOpenChanges && (
+          <button type="button" className={`${HEADER_UTIL_BTN_CLS} header-changes-button is-icon`} aria-label={t("Changes")} title={t("Changes")} onPointerEnter={preloadFiles} onFocus={preloadFiles} onClick={onOpenChanges}>
+            <FileDiff aria-hidden="true" />
           </button>
         )}
         <div className="header-meta inline-flex items-center gap-[var(--space-2)] flex-none ml-auto text-meta [:root[data-fold-rail]_&]:ml-0 [:root[data-fold-rail=left]_&]:flex-col [:root[data-fold-rail=right]_&]:flex-col">

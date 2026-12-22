@@ -1,9 +1,9 @@
 /**
  * Settings > Chat > Open files > In a split: a file or a repository diff opens as a panel of the pane's own tab,
- * beside the pane (apps/web/src/lib/docPanels.ts). A file opened from the pane reuses the tab the last one took; one
- * opened from Files, and a change, take tabs of their own. The panel comes back after a reload and stays through a
+ * beside the pane (apps/web/src/lib/docPanels.ts). Every file opened from the pane or from Files, and every change,
+ * takes a tab of its own; the list the folder button opens there is scripts/doc-panel-files-regression.ts's. The panel comes back after a reload and stays through a
  * dropped connection, closing it leaves the pane's terminal and its agent running, a file that is gone or refused
- * says so, and a record this release does not read is neither drawn nor written over. A picture, and a folder named
+ * says so, a note being written on a change outlives its pane, and a record this release does not read is neither drawn nor written over. A picture, and a folder named
  * like a text file, stay popups whichever way they are asked for, and a panel too narrow for its tabs and its file's
  * actions still reaches each of them.
  * Run under `bun run check run --build bun scripts/doc-panel-regression.ts`.
@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page, WebSocketRoute } from "playwright-core";
-import { herdrRpc } from "../apps/host/herdr/client.ts";
+import { herdrRpc, paneSplit } from "../apps/host/herdr/client.ts";
 import { waitUntil } from "./browser-page.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
 
@@ -35,8 +35,9 @@ const popup = (page: Page): Locator => page.locator(".modal.file-viewer");
 const stored = (page: Page, key: string): Promise<string | null> => page.evaluate((name) => localStorage.getItem(name), key);
 const back = (page: Page): Promise<void> => page.evaluate(() => { window.dispatchEvent(new Event("focus")); });
 
+/** Files itself, on its Changes: with this setting the folder button opens the pane's own list. */
 async function openFiles(page: Page): Promise<Locator> {
-  await page.locator(".header-files-button").click();
+  await page.locator(".header-changes-button").click();
   const files = page.getByRole("dialog", { name: "Files", exact: true });
   await files.waitFor();
   return files;
@@ -129,32 +130,35 @@ await withLiveBrowser({
 
     await chatLink(page, "notes").click();
     await panel(page).getByText("Plain notes for the release.", { exact: true }).waitFor();
-    assert.deepEqual(await tabs(page), ["notes.txt"], "the next file from the pane takes the same tab");
-    await chatLink(page, "guide").click();
+    assert.deepEqual(await tabs(page), ["guide.md", "notes.txt"], "the next file from the pane joins it as a tab");
+    await panel(page).getByRole("button", { name: "Close notes.txt", exact: true }).click();
     await panel(page).getByRole("heading", { name: "Release guide", exact: true }).waitFor();
     await panel(page).getByRole("button", { name: "other notes", exact: true }).click();
     await panel(page).getByRole("heading", { name: "Other notes", exact: true }).waitFor();
-    assert.deepEqual(await tabs(page), ["other.md"], "a link inside the document takes the same tab too");
-    console.log("PASS the next file from the pane, and a link inside a document, reuse the same tab");
+    assert.deepEqual(await tabs(page), ["guide.md", "other.md"], "so does a link inside the document");
+    await chatLink(page, "guide").click();
+    await panel(page).getByRole("heading", { name: "Release guide", exact: true }).waitFor();
+    assert.deepEqual(await tabs(page), ["guide.md", "other.md"], "a file that has a tab comes to the front in it");
+    console.log("PASS the next file from the pane, and a link inside a document, each join as a tab, and an open one comes to the front");
 
     let files = await openFiles(page);
+    await files.getByRole("button", { name: "Browse", exact: true }).click();
     await files.getByRole("button", { name: "notes.txt", exact: false }).click();
     await files.waitFor({ state: "detached" });
     await panel(page).getByText("Plain notes for the release.", { exact: true }).waitFor();
-    assert.deepEqual(await tabs(page), ["other.md", "notes.txt"], "a file opened from Files takes a tab of its own");
+    assert.deepEqual(await tabs(page), ["guide.md", "other.md", "notes.txt"], "a file opened from Files takes a tab of its own");
     files = await openFiles(page);
-    await files.getByRole("button", { name: "Changes", exact: true }).click();
     await files.locator(".repo-change").filter({ hasText: "app.ts" }).click();
     await files.waitFor({ state: "detached" });
     await panel(page).locator(".repo-diff-pane").getByText("step3 = 30", { exact: false }).first().waitFor();
-    assert.deepEqual(await tabs(page), ["other.md", "notes.txt", "app.ts"], "a change takes a tab of its own");
+    assert.deepEqual(await tabs(page), ["guide.md", "other.md", "notes.txt", "app.ts"], "a change takes a tab of its own");
     assert.equal(await page.locator(".modal.repo-diff-viewer").count(), 0, "the diff is drawn in the panel, not in a dialog");
     await live.shot(page, "doc-panel-diff-tab.png");
     console.log("PASS a file opened from Files and a change each take a tab of their own in the same panel");
 
     await chatLink(page, "picture").click();
     await popup(page).locator("img").waitFor();
-    assert.deepEqual(await tabs(page), ["other.md", "notes.txt", "app.ts"], "a picture is not put in the split");
+    assert.deepEqual(await tabs(page), ["guide.md", "other.md", "notes.txt", "app.ts"], "a picture is not put in the split");
     await popup(page).getByRole("button", { name: "Close file", exact: true }).click();
     await popup(page).waitFor({ state: "detached" });
     console.log("PASS a picture still opens as a popup");
@@ -163,7 +167,7 @@ await withLiveBrowser({
     assert.ok(kept !== null, "the panel is kept under its pane's ID");
     await reloaded(page);
     await panel(page).locator(".repo-diff-pane").getByText("step3 = 30", { exact: false }).first().waitFor();
-    assert.deepEqual(await tabs(page), ["other.md", "notes.txt", "app.ts"]);
+    assert.deepEqual(await tabs(page), ["guide.md", "other.md", "notes.txt", "app.ts"]);
     assert.equal(await frontTab(page), "app.ts", "the tab that was in front is in front again");
     assert.equal(await stored(page, key), kept, "a reload changes nothing in the record");
     console.log("PASS the panel, its tabs and the tab in front come back after a reload");
@@ -171,11 +175,11 @@ await withLiveBrowser({
     admit = false;
     await socket!.close();
     await page.waitForFunction(() => document.querySelector(".conn-live") === null);
-    assert.deepEqual(await tabs(page), ["other.md", "notes.txt", "app.ts"], "the panel stays while the connection is down");
+    assert.deepEqual(await tabs(page), ["guide.md", "other.md", "notes.txt", "app.ts"], "the panel stays while the connection is down");
     admit = true;
     await page.locator(".conn-live").waitFor();
     await panel(page).locator(".repo-diff-pane").getByText("step3 = 30", { exact: false }).first().waitFor();
-    assert.deepEqual(await tabs(page), ["other.md", "notes.txt", "app.ts"]);
+    assert.deepEqual(await tabs(page), ["guide.md", "other.md", "notes.txt", "app.ts"]);
     assert.equal(await frontTab(page), "app.ts");
     assert.equal(await stored(page, key), kept, "a reconnect changes nothing in the record");
     console.log("PASS the panel stays through a dropped connection and is the same once the connection is back");
@@ -203,7 +207,7 @@ await withLiveBrowser({
     await popup(page).waitFor({ state: "detached" });
     await page.setViewportSize({ width: 1440, height: 900 });
     await panel(page).waitFor();
-    assert.deepEqual(await tabs(page), ["other.md", "notes.txt", "app.ts"], "the panel is back as it was once the window is wide again");
+    assert.deepEqual(await tabs(page), ["guide.md", "other.md", "notes.txt", "app.ts"], "the panel is back as it was once the window is wide again");
     console.log("PASS a window too narrow for a panel draws none and opens a popup; widened, the panel is back");
 
     const running = await agentPids();
@@ -230,7 +234,7 @@ await withLiveBrowser({
     await waitUntil(async () => (await stored(page, key))?.includes(JSON.stringify(join(work, "docs", "moved.md"))) === true, "the tab keeps the file's full path");
     renameSync(join(work, "docs", "moved.md"), join(work, "docs", "moved-away.md"));
     await back(page);
-    const gone = panel(page).locator(".file-viewer-gone");
+    const gone = panel(page).locator('[role="tabpanel"]:not([hidden]) .file-viewer-gone');
     await gone.waitFor();
     assert.equal(await gone.getAttribute("data-failure"), "missing");
     assert.equal(await gone.getAttribute("role"), "alert");
@@ -298,13 +302,9 @@ await withLiveBrowser({
     assert.deepEqual(await tabs(page), ["guide.md"], "a picture linked from a document in the panel is not put in the split");
     await popup(page).getByRole("button", { name: "Close file", exact: true }).click();
     await popup(page).waitFor({ state: "detached" });
-    files = await openFiles(page);
-    await files.getByRole("button", { name: "notes.txt", exact: false }).click();
-    await files.waitFor({ state: "detached" });
-    await panel(page).getByText("Plain notes for the release.", { exact: true }).waitFor();
     await chatLink(page, "archive").click();
     await popup(page).getByRole("button", { name: "inside.txt", exact: false }).waitFor();
-    assert.deepEqual(await tabs(page), ["notes.txt"], "a folder named like a text file is shown as a popup, and its tab is gone");
+    assert.deepEqual(await tabs(page), ["guide.md"], "a folder named like a text file is shown as a popup, and its tab is gone");
     await popup(page).getByRole("button", { name: "Close file", exact: true }).click();
     await popup(page).waitFor({ state: "detached" });
     console.log("PASS a picture linked from a document in the panel, and a folder named like a text file, open as popups");
@@ -341,5 +341,30 @@ await withLiveBrowser({
     assert.equal(await panel(page).count(), 0);
     assert.equal(await stored(page, key), null);
     console.log("PASS on a phone the same setting opens the file as a popup, as before");
+  });
+
+  const second = (await paneSplit(pane, "right", false)).pane_id;
+  await live.openPage({ width: 1920, height: 900, settings: split, url, waitForLive: true, timeoutMs: 15_000, checkErrors: "the closing pane" }, async ({ page }) => {
+    const beside = (id: string): Locator => page.locator(`.doc-panel[data-doc-panel="${id}"]`);
+    await chatLink(page, "guide").waitFor();
+    await (await openFiles(page)).locator(".repo-change").filter({ hasText: "app.ts" }).click();
+    await beside(pane).locator(".repo-diff-pane").getByText("step3 = 30", { exact: false }).first().click();
+    await beside(pane).getByRole("button", { name: "Add a note", exact: true }).click();
+    await beside(pane).getByRole("textbox", { name: "Note", exact: true }).waitFor();
+    await page.waitForFunction(() => document.activeElement?.matches(".repo-diff-line-note-field"));
+    await page.keyboard.type("why thirty?");
+    await herdrRpc("pane.close", { pane_id: pane });
+    const note = beside(second).getByRole("textbox", { name: "Note", exact: true });
+    await note.waitFor();
+    assert.equal(await note.inputValue(), "why thirty?");
+    assert.ok(await beside(second).getByRole("button", { name: "Add to next message", exact: true }).isDisabled(), "it was not written for this pane");
+    assert.equal(await page.evaluate(() => document.activeElement?.matches(".repo-diff-line-note-field")), false, "the note takes no focus where nobody pressed for it");
+    await (await openFiles(page)).locator(".repo-change").filter({ hasText: "app.ts" }).click();
+    await page.waitForFunction((id) => document.querySelectorAll(`.doc-panel[data-doc-panel="${id}"] [role="tab"]`).length === 2, second);
+    await beside(second).locator('[role="tabpanel"]:not([hidden]) .repo-diff-pane').getByText("step3 = 30", { exact: false }).first().waitFor();
+    assert.equal(await note.count(), 0, "the same change opened beside the other pane has no note");
+    await beside(second).getByRole("tab").first().click();
+    assert.equal(await note.inputValue(), "why thirty?");
+    console.log("PASS a note being written on a change stays with it beside another pane when its own closes, and goes to no other agent");
   });
 });

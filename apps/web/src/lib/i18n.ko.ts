@@ -759,6 +759,16 @@ const BASE: Record<string, string> = {
   "Remaining": "남은 양",
   "Read usage from": "사용량 출처 PC",
   "All PCs": "모든 PC",
+  "Nothing here": "여기에는 아무것도 없습니다",
+  "Show hidden": "숨김 항목 표시",
+  "New folder": "새 폴더",
+  "New folder name": "새 폴더 이름",
+  "Something with that name is already here.": "같은 이름의 항목이 이미 있습니다.",
+  "That name cannot be a folder name.": "폴더 이름으로 쓸 수 없는 이름입니다.",
+  "No permission to make a folder here.": "여기에 폴더를 만들 권한이 없습니다.",
+  "This PC's bridge cannot make folders yet.": "이 PC의 브리지는 아직 폴더를 만들 수 없습니다.",
+  "The folder could not be made.": "폴더를 만들 수 없습니다.",
+  "Changes": "변경 사항",
 };
 
 export const KO_PARTS: Record<string, Record<string, string>> = {

@@ -223,7 +223,7 @@ it("keeps a paired PC's panel that PC's own when the same link is opened in its 
   const backend = server([], { desk: [deskLocal] });
   backend.store.trackPcs(["desk"]);
   layout.add("desk", beside("t1:p1"), { kind: "web", url: deskLocal.url, panelId: "bp_desk" });
-  layout.open("desk", beside("t1:p1"), { kind: "web", url: deskLocal.url }, false);
+  layout.open("desk", beside("t1:p1"), { kind: "web", url: deskLocal.url });
   const mounted = await mount(backend, { layout, placed: true, page: pcPage("desk", deskLocal.url), machines: paired(), machineId: "desk" });
   expect(mounted.panel).toMatchObject({ servedBy: "desk", keeper: "desk", remote: null, held: { panelId: "bp_desk", tabId: "t1" } });
   expect(backend.calls.filter((call) => !call.startsWith("desk "))).toEqual([]);
@@ -502,7 +502,7 @@ const pages = (layout: DocPanels, paneId: string, machineId = "local") => (layou
 it("has the server keep a page opened in a pane's own panel for that pane's tab, once it has loaded, and the layout then knows it as that panel", async () => {
   const layout = layoutInMemory();
   const backend = server();
-  layout.open("local", beside("t2:p2"), { kind: "web", url: ADDRESS }, false);
+  layout.open("local", beside("t2:p2"), { kind: "web", url: ADDRESS });
   const mounted = await mount(backend, { layout, placed: true, page: PAGE, pane: beside("t2:p2"), drawn: false });
   expect(backend.calls).toEqual([]);
   await mounted.set({ drawn: true });
@@ -531,7 +531,7 @@ it("asks the server for nothing of a page the layout brought, from this browser'
 it("frames a placed page of another PC where the server forwards it, once it was asked for and the server keeps it", async () => {
   const layout = layoutInMemory();
   const backend = server();
-  layout.open("desk", beside("t1:p1"), { kind: "web", url: "http://localhost:5173/" }, false);
+  layout.open("desk", beside("t1:p1"), { kind: "web", url: "http://localhost:5173/" });
   const mounted = await mount(backend, { layout, placed: true, page: pcPage("desk", "http://localhost:5173/"), machineId: "desk" });
   expect(backend.calls).toEqual(["open desk t1:p1 http://localhost:5173/", "display panel-1"]);
   expect(mounted.panel).toMatchObject({ servedBy: "desk", held: { panelId: "panel-1", tabId: "t1" }, remote: { frame: "http://127.0.0.1:40001/", failure: null } });
@@ -591,10 +591,10 @@ it("leaves a page another window of this browser had kept a moment ago where it 
 it("leaves where they stand a page still asked of the server and one no panel is known of, and reads nothing again for them", async () => {
   const layout = layoutInMemory();
   const backend = server();
-  layout.open("local", beside("t1:p1"), { kind: "web", url: ADDRESS }, false);
+  layout.open("local", beside("t1:p1"), { kind: "web", url: ADDRESS });
   layout.kept("local", "t1:p1", "t1", ADDRESS, "bp_gone");
   // asked for again: the server is to answer for it
-  layout.open("local", beside("t1:p1"), { kind: "web", url: ADDRESS }, false);
+  layout.open("local", beside("t1:p1"), { kind: "web", url: ADDRESS });
   layout.add("local", beside("t2:p2"), { kind: "web", url: "http://localhost:3000/" });
   await mount(backend, { layout, place: () => true });
   expect(backend.calls).toEqual(["list"]);
@@ -626,7 +626,7 @@ it("leaves a placed page where it stands, and asks nothing of it, when an older 
   expect(pages(layout, "t1:p1")).toHaveLength(1);
   await page!.close();
 
-  layout.open("local", beside("t2:p2"), { kind: "web", url: ADDRESS }, false);
+  layout.open("local", beside("t2:p2"), { kind: "web", url: ADDRESS });
   const placed = await mount(old, { layout, placed: true, page: PAGE, pane: beside("t2:p2") });
   expect(old.calls).toEqual(["list"]);
   expect(placed.panel).toMatchObject({ held: null, remote: null });
@@ -635,7 +635,7 @@ it("leaves a placed page where it stands, and asks nothing of it, when an older 
 it("has the server keep nothing of a placed page for a device that only watches", async () => {
   const layout = layoutInMemory();
   const backend = server();
-  layout.open("local", beside("t1:p1"), { kind: "web", url: ADDRESS }, false);
+  layout.open("local", beside("t1:p1"), { kind: "web", url: ADDRESS });
   const mounted = await mount(backend, { layout, placed: true, page: PAGE, watching: true });
   expect(backend.calls).toEqual([]);
   expect(mounted.panel).toMatchObject({ held: null, remote: null });
@@ -666,7 +666,7 @@ it("tells the server when an edit made here takes a page the server keeps out of
   await act(async () => {
     layout.add("local", pane, { kind: "web", url: ADDRESS, panelId: "kept" });
     layout.add("local", pane, { kind: "web", url: "http://localhost:3000/" });
-    layout.open("local", pane, { kind: "file", path: "a.md" }, false);
+    layout.open("local", pane, { kind: "file", path: "a.md" });
   });
   await act(async () => { for (const tab of layout.of("local", pane)!.tabs.slice(1)) layout.closeTab("local", pane, tab.id); });
   await mounted.settle();
@@ -705,8 +705,8 @@ it("lets go of a page closed in every panel of its tab while the server was stil
     display: async () => ({ url: "http://127.0.0.1:40001/" }),
     close: async (id: string, tabId?: string) => { calls.push(`close ${id} ${tabId}`); return null; },
   });
-  layout.open("local", beside("t1:p1"), { kind: "web", url: ADDRESS }, false);
-  layout.open("local", beside("t1:p2"), { kind: "web", url: ADDRESS }, false);
+  layout.open("local", beside("t1:p1"), { kind: "web", url: ADDRESS });
+  layout.open("local", beside("t1:p2"), { kind: "web", url: ADDRESS });
   await mount({ ...server(), store }, { layout, placed: true, page: PAGE });
   expect(calls).toEqual(["open t1:p1"]);
   await act(async () => {
@@ -763,7 +763,7 @@ it("reads nothing again for a file another window closed, nor for a page while i
   const kept = { kind: "web" as const, url: "http://localhost:5173/", panelId: "kept" };
   const live = server([own("kept", "t1")]);
   const mounted = await mount(live, { layout, place: () => true });
-  await act(async () => { layout.open("local", pane, { kind: "file", path: "a.md" }, false); });
+  await act(async () => { layout.open("local", pane, { kind: "file", path: "a.md" }); });
   await act(async () => { layout.otherWindowCloses("t1:p1"); });
   await mounted.settle();
   expect(live.calls).toEqual(["list"]);

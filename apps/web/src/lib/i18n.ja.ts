@@ -761,6 +761,16 @@ const BASE: Record<string, string> = {
   "Remaining": "残量",
   "Read usage from": "使用量の取得元 PC",
   "All PCs": "すべての PC",
+  "Nothing here": "何もありません",
+  "Show hidden": "隠しファイルを表示",
+  "New folder": "新しいフォルダー",
+  "New folder name": "新しいフォルダー名",
+  "Something with that name is already here.": "同じ名前の項目がすでにあります。",
+  "That name cannot be a folder name.": "その名前はフォルダー名に使えません。",
+  "No permission to make a folder here.": "ここにフォルダーを作成する権限がありません。",
+  "This PC's bridge cannot make folders yet.": "この PC のブリッジはまだフォルダーを作成できません。",
+  "The folder could not be made.": "フォルダーを作成できませんでした。",
+  "Changes": "変更",
 };
 
 export const JA_PARTS: Record<string, Record<string, string>> = {

@@ -115,9 +115,7 @@ await withLiveBrowser({ tempPrefix: "ovis-web-panel-split-" }, async (live) => {
     await heading(page).evaluate(() => { (window as unknown as { keptSince?: number }).keptSince = 1; });
     const loads = served;
     await page.locator(".header-files-button").click();
-    const files = page.getByRole("dialog", { name: "Files", exact: true });
-    await files.getByRole("button", { name: "notes.txt", exact: false }).click();
-    await files.waitFor({ state: "detached" });
+    await docs(page).getByRole("treeitem", { name: "notes.txt", exact: false }).click();
     await docs(page).getByText("Plain notes for the release.", { exact: true }).waitFor();
     assert.deepEqual(await tabs(page), [name, "notes.txt"], "a file takes a tab next to the page's, in the same panel");
     assert.deepEqual(await kept(), [held], "and closes no page");

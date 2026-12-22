@@ -1,0 +1,44 @@
+/* The rows of a tree of files (components/FileTree.tsx). They stand at a multiple of one height, so a row out of view needs no element. */
+.file-tree {
+  --file-tree-row-h: var(--pane-bar-h);
+  --file-tree-indent: calc(var(--space-4) - var(--space-half) / 2);
+  padding-block-end: var(--space-2);
+  outline: none;
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+.file-tree-row {
+  position: absolute;
+  inset-inline: var(--space-1-5);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  height: var(--file-tree-row-h);
+  min-width: 0;
+  padding-inline: calc(var(--space-2) + var(--depth, 0) * var(--file-tree-indent)) var(--space-2);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  user-select: none;
+}
+.file-tree-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-tree-glyph { flex: none; width: var(--icon-size); height: var(--icon-size); color: var(--text-dim); }
+.is-folder > .file-tree-glyph { color: var(--accent); }
+.file-tree-turn { flex: none; width: var(--icon-size-sm); height: var(--icon-size-sm); margin-inline: calc(var(--space-half) * -1); color: var(--text-dim); }
+.file-tree-turn.is-open { transform: rotate(90deg); }
+.file-tree-dot { flex: none; width: var(--space-1-5); height: var(--space-1-5); border-radius: 50%; background: var(--notice); }
+.file-tree-dot.is-new { background: var(--status-done); }
+.file-tree-row.is-held { color: var(--text-strong); }
+.file-tree-row.is-current { background: var(--bg-hover); color: var(--text-strong); font-weight: var(--fw-selected); }
+.file-tree:focus-visible > div > .file-tree-row.is-active { outline: var(--ring); outline-offset: var(--ring-inset-offset); }
+.file-tree-row.is-note { color: var(--text-dim); cursor: default; }
+.file-tree-row.is-note.is-error { color: var(--status-blocked); }
+.file-tree-row.is-naming { cursor: default; }
+@media (hover: hover) {
+  .file-tree-row:is([role="treeitem"]):not(.is-current):hover { background: color-mix(in srgb, var(--bg-hover) 60%, transparent); }
+}
+@media (pointer: coarse) {
+  .file-tree { --file-tree-row-h: var(--touch-target); font-size: var(--fs-dense-row); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .file-tree-turn { transition: transform var(--dur-fast) var(--ease-out); }
+}

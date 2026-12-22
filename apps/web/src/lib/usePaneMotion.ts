@@ -17,6 +17,24 @@ export function paneCardStyle(left: number, top: number, width: number, height: 
   };
 }
 
+/** The width a list alone takes from the right end of its pane's cell (PaneCanvas.css), never more than half of it. */
+const listWidth = (width: number): string => `min(var(--panel-list-w), ${width / 2}%)`;
+
+/** A pane beside a list alone: its card, short of the list. */
+export function besideListStyle({ left, top, width, height }: Pick<LayoutCell, "left" | "top" | "width" | "height">): Box {
+  return { ...paneCardStyle(left, top, width, height), width: `calc(${width}% - ${listWidth(width)} - var(--pane-gutter))` };
+}
+
+/** The list itself, at the right end of the cell. */
+export function listAloneStyle({ left, top, width, height }: Pick<LayoutCell, "left" | "top" | "width" | "height">): Box {
+  const right = left + width >= 99.99 ? "var(--pane-gutter)" : "0px";
+  return {
+    ...paneCardStyle(left, top, width, height),
+    left: `calc(${left + width}% - ${listWidth(width)} + var(--pane-gutter))`,
+    width: `calc(${listWidth(width)} - var(--pane-gutter) - ${right})`,
+  };
+}
+
 type Box = ReturnType<typeof paneCardStyle>;
 const card = (cell: LayoutCell): Box => paneCardStyle(cell.left, cell.top, cell.width, cell.height);
 // --dur-base and --ease-out (styles.css)

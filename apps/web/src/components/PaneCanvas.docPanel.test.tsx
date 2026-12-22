@@ -4,6 +4,7 @@ import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/p
 import { docPanels, type DocPanel } from "../lib/docPanels.ts";
 import { AppLayoutContext, appLayoutOf } from "../lib/machineContext.tsx";
 import { openPage, type Page } from "../lib/page.fixture.ts";
+import { panelLists, type PanelList } from "../lib/panelLists.ts";
 import { isLayoutResizing } from "../lib/resizeHold.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { nativeTransport, setTransport } from "../lib/transport.ts";
@@ -55,21 +56,21 @@ describe("a pane's document panel in its tab's layout", () => {
   });
 
   afterEach(async () => {
-    await act(async () => { docPanels.close("local", P1); docPanels.close("local", P2); });
+    await act(async () => { docPanels.close("local", P1); docPanels.close("local", P2); panelLists.show("local", P1, null); });
     setTransport(nativeTransport);
     await page.close();
   });
 
-  const draw = (snapshot: SessionSnapshot, panels = true, selectedPaneId = "p1") => page.render(createElement(SettingsProvider, null, createElement(AppLayoutContext.Provider, { value: TUI },
+  const draw = (snapshot: SessionSnapshot, panels = true, selectedPaneId = "p1", docLists = false) => page.render(createElement(SettingsProvider, null, createElement(AppLayoutContext.Provider, { value: TUI },
     createElement(PaneCanvas, {
       snapshot, pane: snapshot.panes.find((item) => item.pane_id === selectedPaneId) as HerdrPane, selectedPaneId, onChanged: () => {},
       onSelect: (paneId: string, focusInput?: boolean) => { selected.push([paneId, focusInput]); },
       renderPane: (item: HerdrPane | null, _active: boolean, split: boolean) => { if (item) splits.set(item.pane_id, split); return null; },
-      renderDocPanel: panels ? (owner: HerdrPane, panel: DocPanel) => createElement("p", { className: "probe" }, `${owner.pane_id}: ${panel.tabs.map((tab) => tab.doc.kind === "web" ? tab.doc.url : tab.doc.path).join(", ")}`) : undefined,
+      docLists, renderDocPanel: panels ? (owner: HerdrPane, panel: DocPanel | null, _shown: boolean, list: PanelList | null) => createElement("p", { className: "probe" }, `${owner.pane_id}: ${list === null ? "" : `[${list}] `}${(panel?.tabs ?? []).map((tab) => tab.doc.kind === "web" ? tab.doc.url : tab.doc.path).join(", ")}`) : undefined,
     }))));
   const frame = (id: string) => page.container.querySelector<HTMLElement>(`.pane-frame[data-layout-pane="${id}"]`)!;
   const panel = (id: string) => page.container.querySelector<HTMLElement>(`.doc-panel[data-doc-panel="${id}"]`);
-  const open = (pane: HerdrPane, path: string) => act(async () => { docPanels.open("local", pane, { kind: "file", path }, false); });
+  const open = (pane: HerdrPane, path: string) => act(async () => { docPanels.open("local", pane, { kind: "file", path }); });
 
   it("stands right of the pane, in the cell the pane had alone, at the share kept for it", async () => {
     await open(P1, "docs/guide.md");
@@ -80,6 +81,47 @@ describe("a pane's document panel in its tab's layout", () => {
     expect(panel("p1")!.style.left).toContain("40%");
     expect(panel("p1")!.style.width).toContain("60%");
     expect(panel("p1")!.style.height).toContain("100%");
+  });
+
+  it("is as wide as a list while it holds one alone, never more than half the cell, and takes the share kept for it with the first document", async () => {
+    await draw(lone, true, "p1", true);
+    expect(panel("p1")).toBeNull();
+    await act(async () => { panelLists.show("local", P1, "files"); });
+    expect(panel("p1")!.textContent).toBe("p1: [files] ");
+    expect(frame("p1").style.width).toContain("100% - min(var(--panel-list-w), 50%)");
+    expect(panel("p1")!.style.width).toContain("min(var(--panel-list-w), 50%)");
+    expect(frame("p1").classList.contains("is-single")).toBe(false);
+    expect(page.container.querySelector(".doc-panel-divider")).toBeNull();
+
+    await open(P1, "docs/guide.md");
+    const width = frame("p1").style.width;
+    expect(width).toContain("50%");
+    expect(page.container.querySelector(".doc-panel-divider")).not.toBeNull();
+    // with a document open the list comes and goes inside the panel: the terminal keeps its width
+    await act(async () => { panelLists.show("local", P1, null); });
+    expect([frame("p1").style.width, panel("p1")!.textContent]).toEqual([width, "p1: docs/guide.md"]);
+    await act(async () => { panelLists.show("local", P1, "files"); });
+    expect(frame("p1").style.width).toBe(width);
+  });
+
+  it("stays mounted out of reach once its list was shut, so the list comes back as it was left", async () => {
+    await act(async () => { panelLists.show("local", P1, "files"); });
+    await draw(lone, true, "p1", true);
+    const list = panel("p1");
+    await act(async () => { panelLists.show("local", P1, null); });
+    expect(frame("p1").style.width).toContain("100% - ");
+    expect(frame("p1").style.width).not.toContain("min(");
+    expect(frame("p1").classList.contains("is-single")).toBe(true);
+    expect([panel("p1"), panel("p1")!.classList.contains("is-hidden"), panel("p1")!.hasAttribute("inert")]).toEqual([list, true, true]);
+    await act(async () => { panelLists.show("local", P1, "files"); });
+    expect([panel("p1"), panel("p1")!.classList.contains("is-hidden")]).toEqual([list, false]);
+  });
+
+  it("holds no list where files do not open beside the pane", async () => {
+    await act(async () => { panelLists.show("local", P1, "files"); });
+    await draw(lone);
+    expect(panel("p1")).toBeNull();
+    expect(frame("p1").classList.contains("is-single")).toBe(true);
   });
 
   it("gives its pane the title row and the narrow drawing of a split pane", async () => {
@@ -112,7 +154,7 @@ describe("a pane's document panel in its tab's layout", () => {
 
   it("places a page of the pane's PC as it places a file: in that pane's cell, among its documents, and beside no other pane", async () => {
     await open(P2, "notes.txt");
-    await act(async () => { docPanels.open("local", P2, { kind: "web", url: "http://localhost:5173/" }, false); });
+    await act(async () => { docPanels.open("local", P2, { kind: "web", url: "http://localhost:5173/" }); });
     await draw(pair(false));
     expect(panel("p2")!.textContent).toBe("p2: notes.txt, http://localhost:5173/");
     expect(frame("p2").style.width).toContain("25%");

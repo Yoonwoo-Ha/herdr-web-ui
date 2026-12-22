@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { act, createElement, useContext, useSyncExternalStore } from "react";
-import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
-import { docPanels, type WebDocument } from "../lib/docPanels.ts";
+import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
+import { writeDiffTargetDraft } from "../lib/diffNoteDrafts.ts";
+import { docPanels, type DiffDocument, type WebDocument } from "../lib/docPanels.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { stubGlobals } from "../lib/test-helpers.ts";
@@ -33,6 +34,7 @@ describe("a pane's document panel", () => {
   /** an address the app cannot frame has nothing put in its place */
   let framed: boolean;
   let diffs: number;
+  let editable: boolean;
 
   beforeEach(() => {
     page = openPage("http://localhost:7317/");
@@ -49,6 +51,7 @@ describe("a pane's document panel", () => {
     panelIds = [];
     framed = true;
     diffs = 0;
+    editable = false;
     setTransport({
       ...nativeTransport,
       fetch: async (input) => {
@@ -71,6 +74,7 @@ describe("a pane's document panel", () => {
             patch: null, unavailable: "binary", truncated: false, limits: { max_patch_bytes: 1_048_576, context_lines: 3 },
           });
         }
+        if (url.pathname === "/api/fs/text") return Response.json({ path, text: `# ${name}\n`, revision: "1", line_endings: "lf", size: 20, modified: "2026-12-01T00:00:00Z" });
         if (url.pathname === "/api/fs/file") return new Response(`# ${name}\n\nBody of ${name}. See [the next page](./next.md).\n`, { headers: { "content-type": "text/markdown" } });
         return Response.json({ error: { code: "not_found", message: "no such thing" } }, { status: 404 });
       },
@@ -99,7 +103,7 @@ describe("a pane's document panel", () => {
     const panel = docPanels.of("local", P1);
     return panel === null ? null : createElement("section", { className: "doc-panel" },
       createElement(DocPanel, {
-        pane: P1, panel, shown: true, editable: false, watching: false, reachable: true, machineName: "pc", onOpenFile: (path: string) => { opened.push(path); }, onPopup: (path: string) => { popups.push(path); },
+        pane: P1, panel, shown: true, editable, watching: false, reachable: true, machineName: "pc", onOpenFile: (path: string) => { opened.push(path); }, onPopup: (path: string) => { popups.push(path); },
         renderPage: ({ url, panelId }: WebDocument, close: () => void) => {
           if (!framed) return null;
           if (!pages.includes(url)) pages.push(url);
@@ -109,7 +113,7 @@ describe("a pane's document panel", () => {
       }));
   }
   const draw = () => page.render(createElement(SettingsProvider, null, createElement(Probe)));
-  const open = (path: string) => act(async () => { docPanels.open("local", P1, { kind: "file", path }, false); });
+  const open = (path: string) => act(async () => { docPanels.open("local", P1, { kind: "file", path }); });
   const tabs = (): string[] => [...page.container.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent ?? "");
   const button = (label: string) => page.container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
   const shownBody = (): string => [...page.container.querySelectorAll<HTMLElement>('[role="tabpanel"]')].filter((view) => !view.hidden).map((view) => view.textContent ?? "").join("|");
@@ -150,6 +154,46 @@ describe("a pane's document panel", () => {
     expect(shownBody()).toContain("Body of b.md.");
     await settle();
     expect(stats).toEqual(["docs/b.md", "docs/a.md"]);
+  });
+
+  describe("with text typed in a file's editor", () => {
+    const field = () => page.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Text of a.md"]');
+    const typeInto = async (text: string): Promise<void> => {
+      editable = true;
+      page.window.localStorage.setItem("ovis:settings", JSON.stringify({ editTextFiles: true }));
+      await open("docs/a.md");
+      await draw();
+      await flush(() => button("Edit file") !== null && pathOf(0) === "/w/docs/a.md");
+      await act(async () => { button("Edit file")!.click(); });
+      await flush(() => field() !== null);
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(page.window.HTMLTextAreaElement.prototype, "value")!.set!.call(field(), text);
+        field()!.dispatchEvent(new page.window.Event("input", { bubbles: true }) as unknown as Event);
+      });
+      expect(field()!.value).toBe(text);
+    };
+    const cancel = () => act(async () => { [...page.container.querySelectorAll<HTMLButtonElement>(".file-editor button")].find((item) => item.textContent === "Cancel")!.click(); });
+
+    it("keeps the tab and the text through a ninth file, and lets it go once the text is given up", async () => {
+      await typeInto("mine");
+      await act(async () => { for (let index = 1; index <= 8; index++) docPanels.open("local", P1, { kind: "file", path: `docs/f${index}.md` }); });
+      expect(tabs()).toEqual(["a.md", ...Array.from({ length: 7 }, (_, index) => `f${index + 2}.md`)]);
+      expect(field()!.value).toBe("mine");
+      await cancel();
+      await open("docs/f9.md");
+      expect(tabs()).toEqual(Array.from({ length: 8 }, (_, index) => `f${index + 2}.md`));
+    });
+
+    it("keeps the text in view when the same file is pressed again, at a line or by its first name", async () => {
+      await typeInto("mine");
+      await open("/w/docs/a.md:12");
+      await settle();
+      expect(field()!.value).toBe("mine");
+      await open("docs/a.md");
+      await flush(() => tabs().length === 1);
+      expect(field()!.value).toBe("mine");
+      await cancel();
+    });
   });
 
   it("reads the file in front again on Reload", async () => {
@@ -209,34 +253,34 @@ describe("a pane's document panel", () => {
     expect(tabs()).toEqual(["a.md"]);
   });
 
-  it("hands a file that is no text to a popup when it took the tab of a file that was text", async () => {
-    await act(async () => { docPanels.open("local", P1, { kind: "file", path: "docs/a.md" }, true); });
+  it("hands a file that is no text to a popup and leaves the tab of the text file before it", async () => {
+    await act(async () => { docPanels.open("local", P1, { kind: "file", path: "docs/a.md" }); });
     await draw();
     await flush(() => shownBody().includes("Body of a.md."));
-    await act(async () => { docPanels.open("local", P1, { kind: "file", path: "docs/picture.md" }, true); });
+    await act(async () => { docPanels.open("local", P1, { kind: "file", path: "docs/picture.md" }); });
     await flush(() => popups.length > 0);
     expect(popups).toEqual(["docs/picture.md"]);
-    expect(docPanels.of("local", P1)).toBeNull();
+    expect(tabs()).toEqual(["a.md"]);
   });
 
-  it("keeps the viewer of a file asked for again at another line, and draws a new one for another file in the same tab", async () => {
-    await act(async () => { docPanels.open("local", P1, { kind: "file", path: "/w/docs/a.md" }, true); });
+  it("keeps the viewer of a file asked for again at another line, and draws a new one for another file", async () => {
+    await act(async () => { docPanels.open("local", P1, { kind: "file", path: "/w/docs/a.md" }); });
     await draw();
     await flush(() => shownBody().includes("Body of a.md."));
-    const viewer = () => page.one("section.file-viewer-pane");
+    const viewer = () => page.container.querySelector("section.file-viewer-pane")!;
     const first = viewer();
-    await act(async () => { docPanels.open("local", P1, { kind: "file", path: "/w/docs/a.md:3" }, true); });
+    await act(async () => { docPanels.open("local", P1, { kind: "file", path: "/w/docs/a.md:3" }); });
     await settle();
     expect(viewer()).toBe(first);
     expect(stats).toEqual(["/w/docs/a.md"]);
-    await act(async () => { docPanels.open("local", P1, { kind: "file", path: "/w/docs/b.md" }, true); });
+    await act(async () => { docPanels.open("local", P1, { kind: "file", path: "/w/docs/b.md" }); });
     await flush(() => shownBody().includes("Body of b.md."));
-    expect(viewer()).not.toBe(first);
-    expect(tabs()).toEqual(["b.md"]);
+    expect(viewer()).toBe(first);
+    expect(tabs()).toEqual(["a.md", "b.md"]);
   });
 
   it("does not fetch a change again when its record is only read again, as after another window's write", async () => {
-    await act(async () => { docPanels.open("local", P1, { kind: "diff", directory: "/r", scope: "branch", base: "main", head: null, comparison: { ...COMPARISON }, path: "art/logo.png", oldPath: null }, false); });
+    await act(async () => { docPanels.open("local", P1, { kind: "diff", directory: "/r", scope: "branch", base: "main", head: null, comparison: { ...COMPARISON }, path: "art/logo.png", oldPath: null }); });
     await draw();
     await flush(() => diffs === 1);
     await act(async () => { docPanels.invalidate(); });
@@ -247,9 +291,32 @@ describe("a pane's document panel", () => {
     await flush(() => diffs === 2);
   });
 
+  it("shows a change that came from a closed pane with that pane's note, blocked, and leaves the keyboard where it is", async () => {
+    const doc: DiffDocument = { kind: "diff", directory: "/r", scope: "branch", base: "main", head: null, comparison: COMPARISON, path: "art/logo.png", oldPath: null };
+    const closed = { ...P1, pane_id: "p0", terminal_id: "p0:term" };
+    const writing = { line: { side: "new" as const, line: 1, kind: "addition" as const, oldLine: null, newLine: 1, text: "x" }, quote: "q" };
+    writeDiffTargetDraft({ ...doc, machineId: "local", paneId: "p0" }, { writing, text: "why this?", open: true });
+    await act(async () => { docPanels.open("local", closed, doc); });
+    await draw();
+    const composer = page.window.document.createElement("textarea");
+    page.window.document.body.appendChild(composer);
+    composer.focus();
+    await act(async () => { docPanels.observe([{ id: "local", state: "connected", snapshot: { panes: [P1], layouts: [] } as unknown as SessionSnapshot }]); });
+    await flush(() => page.container.querySelector(".repo-diff-line-note-field") !== null);
+    expect(page.one<HTMLTextAreaElement>(".repo-diff-line-note-field").value).toBe("why this?");
+    expect(page.one<HTMLElement>(".repo-diff-line-note-error").textContent).toBe("The pane this diff came from has closed, so a note has nowhere to go.");
+    expect(page.one<HTMLButtonElement>('.repo-diff-line-note-actions button[type="submit"]').disabled).toBe(true);
+    expect(page.window.document.activeElement === composer).toBe(true);
+    await act(async () => { docPanels.open("local", P1, doc); });
+    await flush(() => diffs === 2);
+    expect(tabs()).toEqual(["logo.png", "logo.png"]);
+    expect(page.container.querySelector('[role="tabpanel"]:not([hidden]) .repo-diff-line-note-field')).toBeNull();
+    writeDiffTargetDraft({ ...doc, machineId: "local", paneId: "p0" }, null);
+  });
+
   it("draws a page as a tab named by its address, holding what the app puts in a page's place, and closes it as any tab", async () => {
     await open("docs/a.md");
-    await act(async () => { docPanels.open("local", P1, { kind: "web", url: PAGE }, false); });
+    await act(async () => { docPanels.open("local", P1, { kind: "web", url: PAGE }); });
     await draw();
     expect(tabs()).toEqual(["a.md", "localhost:5173/app"]);
     expect(shownBody()).toBe(`page ${PAGE}`);
@@ -260,7 +327,7 @@ describe("a pane's document panel", () => {
   });
 
   it("puts nothing in the place of a page that was never in front, and reaches the one in front with the panel's own Reload", async () => {
-    await act(async () => { docPanels.open("local", P1, { kind: "web", url: PAGE }, false); });
+    await act(async () => { docPanels.open("local", P1, { kind: "web", url: PAGE }); });
     await open("docs/a.md");
     await draw();
     await flush(() => shownBody().includes("Body of a.md."));
@@ -278,7 +345,7 @@ describe("a pane's document panel", () => {
   });
 
   it("hands a page's tab the panel the layout knows the page as, once the server keeps it", async () => {
-    await act(async () => { docPanels.open("local", P1, { kind: "web", url: PAGE }, false); });
+    await act(async () => { docPanels.open("local", P1, { kind: "web", url: PAGE }); });
     await draw();
     await act(async () => { docPanels.kept("local", "p1", "t1", PAGE, "bp_page"); });
     expect(panelIds).toEqual([undefined, "bp_page"]);
@@ -287,7 +354,7 @@ describe("a pane's document panel", () => {
   it("says so in the tab of a page there is nothing to frame of, and still closes it as any tab", async () => {
     framed = false;
     await open("docs/a.md");
-    await act(async () => { docPanels.open("local", P1, { kind: "web", url: PAGE }, false); });
+    await act(async () => { docPanels.open("local", P1, { kind: "web", url: PAGE }); });
     await draw();
     expect(page.one<HTMLElement>('[role="tabpanel"]:not([hidden]) .web-panel-notice').dataset["failure"]).toBe("browser_wrong_pc");
     await act(async () => { button("Close localhost:5173/app")!.click(); });

@@ -14,6 +14,7 @@ import { useT } from "../lib/i18n.ts";
 import { useMachineId } from "../lib/machineContext.tsx";
 import { subscribeFilesFolder } from "../lib/paletteFolders.ts";
 import type { RepoComparison } from "../lib/repoDiff.ts";
+import type { FilesTab } from "../lib/useFilePanels.ts";
 import { focusInOtherModal, nativeModalOver } from "../lib/useFocusTrap.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
@@ -21,6 +22,10 @@ import { useMediaQuery } from "../lib/useMediaQuery.ts";
 export interface FilesDialogProps {
   start: string;
   paneId: string;
+  /** the tab it opens on */
+  first?: FilesTab;
+  /** counts the times `first` was asked for: one more shows that tab again, whatever was picked since */
+  asked?: number;
   viewing: boolean;
   onOpenFile: (path: string) => void;
   onOpenDiff: (comparison: RepoComparison, file: RepoDiffFile) => void;
@@ -38,15 +43,15 @@ export interface FilesDialogProps {
 
 type Tab = "browse" | "changes" | "pr" | "docs";
 
-export function FilesDialog({ start, paneId, viewing, onOpenFile, onOpenDiff, onBrowseFolders, onReopenPanel, onClose, docked = false, panelStart, covered = false, machineName, phoneBackOwned = false, pullRequestTab = true }: FilesDialogProps) {
+export function FilesDialog({ start, paneId, first = "browse", asked = 0, viewing, onOpenFile, onOpenDiff, onBrowseFolders, onReopenPanel, onClose, docked = false, panelStart, covered = false, machineName, phoneBackOwned = false, pullRequestTab = true }: FilesDialogProps) {
   const t = useT();
   const machineId = useMachineId();
   const phone = useMediaQuery("(max-width: 480px)");
   const dockedSurface = useRef<HTMLElement>(null);
-  const [chosenTab, setTab] = useState<Tab>("browse");
+  const [chosenTab, setTab] = useState<Tab>(first);
   // the tab goes when Show pull requests is turned off, on this device or another, while it is open
   const tab: Tab = chosenTab === "pr" && !pullRequestTab ? "browse" : chosenTab;
-  const [changesVisited, setChangesVisited] = useState(false);
+  const [changesVisited, setChangesVisited] = useState(first === "changes");
   const [prVisited, setPrVisited] = useState(false);
   const [docsVisited, setDocsVisited] = useState(false);
   usePhoneSheetBack(onClose, !phoneBackOwned && !viewing && !docked, false, true);
@@ -76,6 +81,8 @@ export function FilesDialog({ start, paneId, viewing, onOpenFile, onOpenDiff, on
     if (next === "pr") setPrVisited(true);
     if (next === "docs") setDocsVisited(true);
   };
+  const [answered, setAnswered] = useState(asked);
+  if (answered !== asked) { setAnswered(asked); show(first); }
   const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ browse: null, changes: null, pr: null, docs: null });
   const tabs: readonly { id: Tab; label: string }[] = [
     { id: "browse", label: t("Browse") },
