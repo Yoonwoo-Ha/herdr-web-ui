@@ -239,7 +239,8 @@ const PASTE_SIGNS: Readonly<Record<string, (sent: string) => RegExp>> = {
   },
   codex: (sent) => {
     const characters = Array.from(lineFeeds(sent)).length;
-    if (characters > 1000) return new RegExp(`^\\[Pasted Content ${characters} chars\\]$`, "u");
+    // numbered when the box has another one of that length
+    if (characters > 1000) return new RegExp(`^\\[Pasted Content ${characters} chars\\](?: #\\d+)?$`, "u");
     return PICTURE_PATH.test(sent.trim()) ? /^\[Image #\d+\]$/u : /(?!)/u;
   },
 };
@@ -265,6 +266,34 @@ export function queueBoxHolds(agent: string | null, screen: string, sent: string
     const shown = inkOf(rows.join(""));
     return shown === ours || PASTE_SIGNS[agent!]!(sent).test(signOf(rows)) || (cut && shown !== "" && ours.endsWith(shown));
   });
+}
+
+const inkIn = (box: DrawnBox | undefined): string => inkOf(box?.rows.join("") ?? "");
+
+/**
+ * Whether the box ends with `sent`, typed behind what it held on the screen `before`. One that shows what it did before does
+ * not: a draft may end with the same words. The rows under the box are left out: a status line may end with a short text too.
+ */
+export function queueBoxEnds(agent: string | null, before: string, screen: string, sent: string): boolean {
+  const ours = inkOf(sent), was = queueBoxes(agent, before), boxes = queueBoxes(agent, screen);
+  return boxes.filter(({ rows }) => rows.length === boxes[0]!.rows.length).some((box) => {
+    const shown = inkIn(box), sign = signOf(box.rows);
+    // the same reading of the box from before: with the sign of its hidden rows, or without
+    if (shown === inkIn(was.find(({ cut }) => cut === box.cut) ?? was[0])) return false;
+    return shown.endsWith(ours) || (box.cut && shown !== "" && ours.endsWith(shown)) || PASTE_SIGNS[agent!]!(sent).test(sign.slice(sign.lastIndexOf("[")));
+  });
+}
+
+/** Whether the box hides rows over the ones it shows. It holds a text then: an empty one has one row. */
+export const queueBoxCut = (agent: string | null, screen: string): boolean => queueBoxes(agent, screen).some(({ cut }) => cut);
+
+/**
+ * Whether the box still starts with all it held on the screen `held`, right before the Enter. One that shows what it did
+ * `before` our text came does not: that is the hint of an empty box, which may start with the same letters.
+ */
+export function queueBoxKeeps(agent: string | null, before: string, held: string, screen: string): boolean {
+  const [first, had, now] = [before, held, screen].map((text) => inkIn(queueBoxes(agent, text)[0])) as [string, string, string];
+  return now !== first && now.startsWith(had);
 }
 
 /** What a box that held our paste alone shows now: that, our paste with something typed after it, or neither. */
