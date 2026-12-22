@@ -282,8 +282,9 @@ logs them.
 
 It keeps usage counters and nothing else. Who each socket is lives in memory and, on Cloudflare, in
 the socket's own attachment, which is gone with the socket. A client's frames are held in memory
-only until its data socket attaches. The Durable Object's SQLite storage stays empty (it holds the
-idle alarm only). Workers Logs are off (`[observability] enabled = false`). A relay restart or
+only until its data socket attaches. The Durable Object's SQLite storage holds the idle alarm and, with
+relay passes on, what the room's pass allows: when it runs out, the ID of the key that signed it, and
+whether it lets no new session in. Workers Logs are off (`[observability] enabled = false`). A relay restart or
 a Cloudflare deploy drops every socket. The PC reconnects and
 announces itself again, and clients reconnect.
 

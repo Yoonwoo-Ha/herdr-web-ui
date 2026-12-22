@@ -285,7 +285,7 @@ export class DeviceStore {
     return this.state.pending === pinned ? this.state.pending.named?.account ?? null : null;
   }
 
-  /** Whether `code` is the six digits of a code that pinnedCode names now: its offer carries the mark (shared/relay-offer.ts `admission`). */
+  /** Whether `code` is the six digits of a code that pinnedCode names now: its offer carries the mark (packages/mux/relay-offer.ts `admission`). */
   isPinnedCode(code: string): boolean {
     return this.pinnedCode() !== null && this.state.pending !== null && same(code, this.state.pending.code);
   }
@@ -508,7 +508,6 @@ export class DeviceStore {
 
   /** The account adds group's members (device-account-adds.ts). */
   accountAdds(): AddRecord[] { return this.core.accountAdds.accountAdds(); }
-  keepAccountAdd(record: AddRecord, signerId: string): void { this.core.accountAdds.keepAccountAdd(record, signerId); }
   accountRemovals(): RemoveRecord[] { return this.core.accountAdds.accountRemovals(); }
 
   hasKey(key: string): boolean { return this.core.hasKey(key); }
@@ -518,10 +517,6 @@ export class DeviceStore {
   keyHeldByOther(key: string, id: string): boolean { return this.state.devices.some((d) => d.relay_public_key === key && d.id !== id); }
 
   relayKeyOf(id: string): string | undefined { return this.core.relayKeyOf(id); }
-
-  addAccountDevice(entry: { id: string; key: string; label: string; kind?: DeviceKind; role: DeviceRole; account: string; addedBy: string; record?: AddRecord }, now = Date.now()): DeviceMatch {
-    return this.core.enrollment.addAccountDevice(entry, now);
-  }
 
   removeAccountKey(key: string, account: string, record: { id: string; issuedAt: string; by?: { device_id: string; label: string }; signed?: RemoveRecord }, now = Date.now()): boolean {
     return this.core.removals.removeAccountKey(key, account, record, now);

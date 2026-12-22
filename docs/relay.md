@@ -270,9 +270,9 @@ the relay saw is therefore no use later, or with another PC.
 headers ([below](#requests-through-the-mux)), never `Cookie`, `Authorization`, `Host`, `Origin` or
 forwarding headers, and signing in with the token answers 403 `device_key_required`. A phone on the
 relay can't start or stop the relay, show its QR code or reset its identity (403 `local_required`). A pairing
-code admits whoever holds it. On a PC linked to an account, only a phone linked to that account
-with drive access may start one through the relay; any other gets 403 `account_required`
-(`read_only` for a watch device). On a PC in no account, any paired relay device that can type
+code admits whoever holds it. On a PC linked to an account, only a paired phone that is linked to that
+account, with drive access, may start one through the relay; any other, a phone that came in by its
+account sign-in alone included, gets 403 `account_required` (`read_only` for a watch device). On a PC in no account, any paired relay device that can type
 may still start one under Devices, as before.
 
 **Who controls the relay.** Start, stop, pairing offers and identity reset require drive access
@@ -479,7 +479,8 @@ and anyone who can forward a port to it. On a PC that others log in to, set `OVI
   still need a valid one.
 - A relay identity file that can't be read is never replaced silently, since a new identity cuts
   off every paired phone: the relay stays off (`identity_unreadable`) until **Reset relay identity**
-  makes a new one. That includes an identity made by a prerelease build, from before the PC proved
+  makes a new one. A link that leads nowhere counts as such a file: bring its target back (mount the
+  disk, say) and the phones stay paired. That includes an identity made by a prerelease build, from before the PC proved
   its key to the relay: reset it, then scan a new QR code on each phone. The identity lives in `relay/identity.json` under `OVIS_STATE_DIR`, readable by
   your user only.
 
@@ -741,7 +742,7 @@ For reviewers and other clients: `FrameType` and the payload types in
 | `0x05` | `SESSION_ERROR` | either | a `code` from [Errors](#errors-and-close-codes) and a short `message` |
 | `0x06` | `GOAWAY` | either | `shutdown` or `id_exhausted`, the last stream ID taken, how long to drain (up to 5 seconds) |
 | `0x07`, `0x08` | `PING`, `PONG` | either | a 64-bit number, echoed |
-| `0x09` | `RECEIVED` | either | how many bytes have arrived so far (the receipt budget) |
+| `0x09` | `RECEIVED` | either | how many frames have arrived so far, `RECEIVED` itself not counted (the receipt budget) |
 | `0x10` | `HTTP_OPEN` | phone | method, path and query, headers, whether a body follows |
 | `0x11` | `HTTP_ACCEPT` | PC | nothing: the PC takes the request body |
 | `0x12` | `HTTP_HEADERS` | PC | status and headers |
@@ -876,7 +877,7 @@ the engine's limits in [`packages/mux/relay-mux-engine.ts`](../packages/mux/rela
 | Request body | 64 MiB | `413` |
 | WebSocket message | 1 MiB; 3 MiB from the PC to a phone that offered `large-ws-messages` | the socket closes with `1009` |
 | Queued to send | 4 MiB, at most 3 MiB of it outside terminals | that stream is reset (`resource_exhausted`) |
-| Admission | `AUTH_OK` within 10 seconds | the session ends (`timeout`) |
+| Admission | `AUTH_OK` within 10 seconds of the protected channel opening, and within 15 seconds of the PC opening its data socket ([how a connection is made](#how-a-connection-is-made) says what a verification under way gets) | the session ends (`timeout`), or the socket closes |
 | Keepalive | the PC sends `PING` after 20 seconds without traffic and waits 60 seconds for `PONG` | the session ends (`timeout`) |
 | Request time | 60 seconds unless the route sets another, none for the PC list's event stream | the stream is reset (`upstream_lost`) |
 | A reader that takes nothing | 30 seconds | the stream is reset (`slow_consumer`) |
@@ -901,7 +902,7 @@ app whose `HELLO` offered `account-opens-all-1`: an older one hears `auth_failed
 | `auth_revoked` | the device was revoked |
 | `auth_changed` | the device's role changed while it was connected; its terminal sockets close with 1008 and the app reconnects by itself with the new role. Also when a link moved the device's row to another key (every session of the old key but the linking one ends), and when a revoke left the row in place. Renaming a device ends no session |
 | `flow_control_error` | data past a stream's window |
-| `resource_exhausted` | too many new streams or frames a second, or a queue over its limit |
+| `resource_exhausted` | too many new streams or frames a second, a queue over its limit, or no place among the PC's signed-in sessions (eight on the PC, four for one device key, whose oldest gives way) |
 | `timeout` | admission or a keepalive took too long |
 | `internal_error` | something failed on the other side |
 | `held` | the PC keeps this device waiting (older PCs); the app shows a neutral waiting line and retries |
@@ -1124,7 +1125,8 @@ stalled peer past its outbound queue budget closes with `1013`. Tune the limits 
 `--max-queued-per-address-bytes` (or their `RELAY_*` environment variables;
 [apps/relay/README.md](../apps/relay/README.md#running-your-own)). Behind a TLS proxy on the same machine every
 connection comes from the proxy's address, so size the per-address limit for the whole deployment
-and limit addresses at the proxy instead.
+and limit addresses at the proxy instead, or name the proxy with `--trusted-proxy` so that the relay
+counts the addresses it forwards.
 
 To run your own relay, or your own copy of the app, see
 [Running your own relay](guide.md#running-your-own-relay) and

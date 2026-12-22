@@ -1,5 +1,5 @@
 /**
- * Which PCs a relay lets in by their relay pass (shared/relay-pass.ts; README.md, "Relay pass"):
+ * Which PCs a relay lets in by their relay pass (packages/protocol/relay-pass.ts; README.md, "Relay pass"):
  * the mode, the account service's public keys and the server_ids taken off the relay. Both the
  * Cloudflare Worker and the Bun server read it from the same settings:
  *

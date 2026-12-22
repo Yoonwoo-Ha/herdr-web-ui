@@ -1,10 +1,9 @@
 import type { Translate } from "../lib/i18n.ts";
 import type { RelayFailure } from "../lib/relay/shellState.ts";
+import { PENDING_MS } from "../../../../packages/protocol/pair-fingerprint.ts";
 import { pcRow } from "../lib/relay/pcRow.ts";
 import type { PcStatus } from "../lib/relay/pcStatus.ts";
 import { outOfReachReason, pcWordText } from "./relayPcState.tsx";
-
-const PAIR_APPROVAL_SECONDS = 90;
 
 export function relayFailureDetail(detail: string | null | undefined): string | null {
   if (detail == null || detail === "" || /^The relay closed the connection \(\d+\)$/.test(detail)) return null;
@@ -34,7 +33,7 @@ export function relayFailureText(t: Translate, failure: RelayFailure, name: stri
     case "pair-unanswered": return { title: t("No answer from {name}", { name }), copy: t("Try again, then press [Approve] on {name}.", { name }), detail: filtered, retry: true };
     case "pair-declined": return {
       title: t("{name} did not approve this device", { name }),
-      copy: t("It was declined, or not approved within {seconds} seconds. Try again and press Approve on {name}.", { name, seconds: PAIR_APPROVAL_SECONDS }),
+      copy: t("It was declined, or not approved within {minutes} minutes. Try again and press Approve on {name}.", { name, minutes: PENDING_MS / 60_000 }),
       detail: filtered,
       retry: true,
     };

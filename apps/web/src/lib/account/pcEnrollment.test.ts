@@ -27,7 +27,9 @@ const guard = [["content-type", "application/json"], ["x-herdr-machine", "1"]] a
 // The app must still enroll against an older PC. Run that PC's real writers and relay, not the new PC with a deprecated flag.
 const releaseRoot = mkdtempSync(join(tmpdir(), "legacy-pc-enrollment-"));
 type OldFixture = ReturnType<typeof CurrentRelayHelpers.relayFixture>;
-type LegacyServices = OldFixture["app"]["context"]["services"] & { accountHolds: { full(): boolean } };
+/** v0.5.7's own way to a member row; no later PC has it. */
+interface LegacyDevices { addAccountDevice(entry: { id: string; key: string; label: string; role: "drive"; account: string; addedBy: string }): unknown }
+type LegacyServices = OldFixture["app"]["context"]["services"] & { accountHolds: { full(): boolean }; devices: LegacyDevices };
 type LegacyFixture = OldFixture & { app: { context: { services: LegacyServices } } };
 let relayFixture: (serveOnly?: boolean, options?: Parameters<typeof CurrentRelayHelpers.relayFixture>[1]) => LegacyFixture;
 let relayDevice: typeof CurrentRelayHelpers.relayDevice;

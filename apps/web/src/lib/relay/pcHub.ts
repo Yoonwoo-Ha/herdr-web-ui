@@ -18,11 +18,6 @@ export function probeInSight(shown: boolean, hidden: boolean): boolean {
   return shown && !hidden;
 }
 
-/** The page supplies its cross-tab stamp. A forced check bypasses it. */
-export function pcProbeWait(now: number, last: number): number {
-  return PC_RECHECK_MS - (now - last);
-}
-
 type Identified = { readonly server_id: string };
 /**
  * One row per PC for the lists (display and launch): a saved row wins over the account's, since its PC's own page opens

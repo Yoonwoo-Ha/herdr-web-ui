@@ -1,5 +1,5 @@
 import { afterEach, expect, it, spyOn } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { startBunRelay } from "../../relay/bun.ts";
@@ -828,6 +828,15 @@ it("fails closed on corrupt saved state and on an unreadable identity", async ()
   expect((await f.request("/start", "POST")).status).toBe(409);
   expect(f.service.status()).toMatchObject({ blocked: "identity_unreadable", error_code: "identity_unreadable" });
   expect(readFileSync(relayIdentityPath(f.stateDir), "utf8")).toBe("{bad");
+  expect(f.attempts).toBe(0);
+});
+
+it.skipIf(process.platform === "win32")("says why the relay does not start when identity.json is a broken link", async () => {
+  const f = await fixture();
+  mkdirSync(join(f.stateDir, "relay"), { recursive: true });
+  symlinkSync(join(f.stateDir, "not-mounted", "identity.json"), relayIdentityPath(f.stateDir));
+  expect((await f.request("/start", "POST")).status).toBe(409);
+  expect(f.service.status()).toMatchObject({ phase: "off", blocked: "identity_unreadable", error_code: "identity_unreadable", error: "identity_unreadable: the file is a broken link" });
   expect(f.attempts).toBe(0);
 });
 

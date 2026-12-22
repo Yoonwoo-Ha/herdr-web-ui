@@ -1,4 +1,4 @@
-// Ovis fork of getpaseo/paseo@1aef1ec6 packages/relay/src/crypto.ts (Apache-2.0), modified by Ovis: key pairs come from @noble/curves' X25519 and crypto.getRandomValues instead of tweetnacl (the same keys: a random 32-byte secret and its X25519 base-point product), and the legacy box construction (deriveSharedKey, encrypt, decrypt) is removed with the legacy channel that used it.
+// Ovis fork of getpaseo/paseo@1aef1ec6 packages/relay/src/crypto.ts (Apache-2.0), modified by Ovis: key pairs come from @noble/curves' X25519 and crypto.getRandomValues instead of tweetnacl (the same keys: a random 32-byte secret and its X25519 base-point product), and the legacy box construction (deriveSharedKey, encrypt, decrypt, the type SharedKey) is removed with the legacy channel that used it.
 /// <reference lib="dom" />
 /**
  * X25519 key pairs and their base64 encodings.
@@ -15,8 +15,6 @@ export interface KeyPair {
   publicKey: Uint8Array; // 32 bytes
   secretKey: Uint8Array; // 32 bytes
 }
-
-export type SharedKey = Uint8Array; // 32 bytes
 
 const PUBLIC_KEY_LENGTH = 32;
 const SECRET_KEY_LENGTH = 32;

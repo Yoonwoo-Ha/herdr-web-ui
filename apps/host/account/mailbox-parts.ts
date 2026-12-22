@@ -30,8 +30,6 @@ export async function refusalOf(response: Response, path: string): Promise<Accou
   return new AccountServiceRefusal(response.status, code, path, retryAfter, problem !== null && "account_gone" in problem && problem.account_gone === true);
 }
 
-/** How old an admission may be for the PC to take an account join outside the pairing window. */
-export const ADMISSION_TTL_MS = 10 * 60_000;
 /** The least time between two pulls a join that missed asks for. */
 export const ASKED_PULL_MS = 10_000;
 /** The least time between pulls for the same refused sign-in ID, once one read the mailbox. */

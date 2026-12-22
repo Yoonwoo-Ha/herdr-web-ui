@@ -382,8 +382,6 @@ export class RelaySession implements ResumeHost {
       }
       case FrameType.AUTH: case FrameType.PAIR: {
         if (this.state !== "auth") { this.close("protocol_error"); return; }
-        // refused before the code is looked at: nothing is spent or counted
-        if (frame.type === FrameType.PAIR && this.options.signInOnly) { this.close("auth_failed"); return; }
         this.state = "verifying";
         const devices = this.options.services.devices;
         if (this.options.services.serveOnly) { this.close("auth_failed"); return; }

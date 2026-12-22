@@ -72,7 +72,7 @@ export const RELAY_JA: Record<string, string> = {
   "Asking the PC to update…": "PCに更新を依頼しています…",
   "Waiting for {name} to restart…": "{name}の再起動を待っています…",
   "The update did not finish.": "更新が完了しませんでした。",
-  "It was declined, or not approved within {seconds} seconds. Try again and press Approve on {name}.": "拒否されたか、{seconds} 秒以内に承認されませんでした。もう一度試して、{name} で「承認」を押してください。",
+  "It was declined, or not approved within {minutes} minutes. Try again and press Approve on {name}.": "拒否されたか、{minutes} 分以内に承認されませんでした。もう一度試して、{name} で「承認」を押してください。",
   "Not a valid key": "有効な鍵ではありません",
   "ID this link names": "このリンクが示すID",
   "ID this phone paired with": "このスマホがペアリングしたID",

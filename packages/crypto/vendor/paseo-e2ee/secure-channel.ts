@@ -27,7 +27,7 @@
  * failure it detects itself while its carrier is open; a failure on the daemon's side closes the carrier, and reaches
  * the client as a closed transport, never as a diagnosis a relay could forge.
  *
- * See docs/relay-endpoint-security.md for the byte-level mapping.
+ * docs/relay.md, "Suites", says what each suite protects.
  */
 
 import {
@@ -72,9 +72,6 @@ export interface SecureChannelEvents {
   onclose?: (code: number, reason: string) => void;
   onerror?: (error: Error) => void;
 }
-
-/** Upstream's name for {@link SecureChannelEvents}, from the removed legacy channel. */
-export type EncryptedChannelEvents = SecureChannelEvents;
 
 /** A channel only ever opens "protected"; "legacy" remains as a `minimumMode` value, which refuses the same peers. */
 export type SecurityMode = "legacy" | "protected";

@@ -128,7 +128,7 @@ export interface DeviceMatch {
   role: DeviceRole;
   /**
    * Set by the relay session on one request, never kept: the row waited to link when that request began
-   * (server/relay/session.ts), so the request is one of its two calls.
+   * (apps/host/relay/session.ts), so the request is one of its two calls.
    */
   provisional?: true;
 }

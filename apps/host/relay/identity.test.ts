@@ -159,6 +159,23 @@ describe("relay identity", () => {
     expect(readFileSync(path, "utf8")).toBe(text);
   });
 
+  it.skipIf(process.platform === "win32")("refuses a broken link with its reason, and makes no identity in its place", () => {
+    const dir = stateDir();
+    const path = relayIdentityPath(dir);
+    const target = join(dir, "not-mounted", "identity.json");
+    mkdirSync(join(dir, "relay"), { mode: 0o700 });
+    symlinkSync(target, path);
+    expect(() => loadRelayIdentity(dir)).toThrow(new RelayIdentityError("the file is a broken link"));
+    expect(fs.readlinkSync(path)).toBe(target);
+
+    const other = stateDir();
+    symlinkSync(join(other, "not-mounted"), join(other, "relay"));
+    expect(() => loadRelayIdentity(other)).toThrow(new RelayIdentityError("the relay folder is a broken link"));
+
+    // an explicit reset still puts a new identity in the broken file link's place
+    expect(rotateRelayIdentity(dir)).toEqual(loadRelayIdentity(dir));
+  });
+
   for (const code of ["ENOENT", "EIO"]) {
     it.skipIf(process.platform === "win32")(`wraps a permission check failure (${code}) as identity_unreadable`, () => {
       const dir = stateDir();

@@ -6,7 +6,7 @@
  *
  * A PC socket (control or data) offers the PC's public key, from which its `server_id` is derived,
  * and is no part of the room until it answers a challenge only the matching secret key can answer
- * (shared/relay-server-proof.ts): knowing a `server_id` is not enough to take a PC's place. A
+ * (packages/crypto/relay-server-proof.ts): knowing a `server_id` is not enough to take a PC's place. A
  * client holds one of a server's MAX_CLIENTS slots only once the PC has answered it (its data
  * socket sent a frame); until then it is one of at most MAX_PENDING, closed HANDSHAKE_MS after the
  * PC could have answered.

@@ -2,7 +2,7 @@
  * A PC for the pairing tests of this folder: the server on a state folder of its own and a free port, the test
  * account service, and its relay turned on over a socket that never opens, so codes are made as on a PC whose relay
  * is connecting and nothing leaves this process. Its owner's calls go over HTTP as the app's own controls do;
- * devices come through the relay's test harness (server/relay/test-helpers.ts).
+ * devices come through the relay's test harness (apps/host/relay/test-helpers.ts).
  */
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { randomBytes } from "node:crypto";

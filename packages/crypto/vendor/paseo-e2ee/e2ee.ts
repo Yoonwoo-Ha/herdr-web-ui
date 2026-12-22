@@ -1,4 +1,4 @@
-// Ovis fork of getpaseo/paseo@1aef1ec6 packages/relay/src/e2ee.ts (Apache-2.0), modified by Ovis: the legacy channel (createClientChannel, createDaemonChannel, EncryptedChannel) is no longer exported, since encrypted-channel.ts is removed, and Transport, TransportMessage and EncryptedChannelEvents come from secure-channel.ts.
+// Ovis fork of getpaseo/paseo@1aef1ec6 packages/relay/src/e2ee.ts (Apache-2.0), modified by Ovis: the legacy channel (createClientChannel, createDaemonChannel, EncryptedChannel) is no longer exported, since encrypted-channel.ts is removed, Transport and TransportMessage come from secure-channel.ts, and the unused types EncryptedChannelEvents and SharedKey are gone.
 export {
   openClientSecureChannel,
   openDaemonSecureChannel,
@@ -16,7 +16,6 @@ export type {
   SecurityMode,
   Transport,
   TransportMessage,
-  EncryptedChannelEvents,
 } from "./secure-channel.js";
 
 export {
@@ -26,4 +25,4 @@ export {
   exportSecretKey,
   importSecretKey,
 } from "./crypto.js";
-export type { KeyPair, SharedKey } from "./crypto.js";
+export type { KeyPair } from "./crypto.js";

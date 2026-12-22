@@ -1,5 +1,5 @@
 /**
- * This PC's relay pass (shared/relay-pass.ts; docs/relay.md, "Relay pass"): what Ovis's own relays
+ * This PC's relay pass (packages/protocol/relay-pass.ts; docs/relay.md, "Relay pass"): what Ovis's own relays
  * may ask of a PC before they let it in. The account service signs one for a PC that proves its relay
  * key and that the account it names lists in its directory. The PC asks for it only for Ovis's
  * relays, keeps it in `relay/pass.json` (readable by your user only) so a restart or an account
@@ -99,7 +99,7 @@ export class RelayPassKeeper {
   /**
    * The pass a relay that took it may still hold this PC to: `current`, and after that the same pass until the relay
    * stops honoring it, RELAY_PASS_SKEW_S past its expiry (`current` stops that long before it, so twice that after).
-   * Never sent: read only for what it says of new client sessions (server/relay/link.ts), so a renewal that fails
+   * Never sent: read only for what it says of new client sessions (apps/host/relay/link.ts), so a renewal that fails
    * leaves no last minutes in which the PC forgets a limit the relay still holds. Timed from receipt, as `current` is.
    */
   honored(): string | null { return this.kept(2 * RELAY_PASS_SKEW_S * 1000); }
@@ -218,7 +218,7 @@ export class RelayPassKeeper {
       const { challenge_id: challengeId, frame } = await challenge.json() as { challenge_id?: unknown; frame?: unknown };
       const answer = answerServerChallenge(frame, importSecretKey(identity.secret_key), { server_id: identity.server_id, role: "account", connection_id: typeof challengeId === "string" ? challengeId : null });
       if (!answer || typeof challengeId !== "string") return this.failed(null);
-      // the pass forms this PC reads (shared/relay-pass.ts): the service signs v2 only for a PC that names it
+      // the pass forms this PC reads (packages/protocol/relay-pass.ts): the service signs v2 only for a PC that names it
       const response = await post("/v1/pc/relay-pass", { server_id: identity.server_id, challenge_id: challengeId, proof: answer, account, pass_versions: [1, 2] });
       if (this.stopped) return;
       if (response.status === 403 || response.status === 409) {

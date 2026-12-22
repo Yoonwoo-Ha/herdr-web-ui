@@ -160,14 +160,6 @@ describe("the PC's account binding holds through upgrades, siblings and failures
     expect(store(c).failsClosed).toBe(true);
   });
 
-  test("T67, H2: a member a signed add brings in sets others_ever", async () => {
-    const dir = stateDir();
-    const devices = store(dir);
-    const member = await linked(devices);
-    devices.addAccountDevice({ id: "b".repeat(16), key: await key(), label: "Added", role: "drive", account: ACCOUNT, addedBy: member.id });
-    expect(pcFile(dir).others_ever).toBe(true);
-  });
-
   test("S19: a PC already strict clears no binding it cannot write, and Revoke all and an identity reset still go through", async () => {
     const dir = stateDir();
     const devices = store(dir);

@@ -67,17 +67,17 @@ export interface RelayServiceOptions {
   readonly serverVersion?: RelayLinkOptions["serverVersion"];
   readonly minSupportedClient?: RelayLinkOptions["minSupportedClient"];
   /**
-   * Regional relays to measure against `relay`. Ovis's own (shared/relay-regions.ts) when neither
+   * Regional relays to measure against `relay`. Ovis's own (packages/protocol/relay-regions.ts) when neither
    * `relay` nor OVIS_RELAY_URL names a relay; none otherwise, so a self-hosted relay stays the only one.
    */
   readonly regionalRelays?: readonly string[];
   readonly probe?: (relay: string, signal: AbortSignal) => Promise<number | null>;
   /**
-   * Direct connections on this PC's networks while the relay is on (server/relay/direct.ts), once
+   * Direct connections on this PC's networks while the relay is on (apps/host/relay/direct.ts), once
    * turned on: the real entrypoint passes `{}`; without it (tests) nothing listens on the network.
    */
   readonly direct?: Pick<DirectCarrierOptions, "addresses" | "peerAllowed" | "preferredPort" | "refreshMs" | "advertise" | "tailnetIp" | "tailnetAddresses">;
-  /** The account service a relay pass comes from (server/relay/pass.ts), or why none can be used; none is asked without it. */
+  /** The account service a relay pass comes from (apps/host/relay/pass.ts), or why none can be used; none is asked without it. */
   readonly accountService?: string | Error | undefined;
   readonly accountFetch?: (request: Request) => Promise<Response>;
   readonly passClock?: RelayPassClock;
@@ -250,7 +250,7 @@ export class RelayService {
    * `new_sessions: false` while the pass the active relay holds this PC to says new client sessions to it are not
    * allowed (the one sent, or the one last sent while that relay still honors it), and only while that relay says
    * passes are on and this one holds (`relay` ok): a relay with passes off ignores it. With `enforced` it is what the
-   * link refuses a new device on (server/relay/link.ts).
+   * link refuses a new device on (apps/host/relay/link.ts).
    */
   private newSessions(): { new_sessions?: false } {
     if (this.passNotice?.state !== "ok") return {};
@@ -738,7 +738,7 @@ export class RelayService {
     return direct.length > 0 ? { direct } : {};
   }
 
-  /** The mark of an offer whose code lets a device in only on its account's word (shared/relay-offer.ts `admission`). */
+  /** The mark of an offer whose code lets a device in only on its account's word (packages/mux/relay-offer.ts `admission`). */
   private admissionMark(code: string): { admission?: 1 } {
     return this.services?.devices.isPinnedCode(code) ? { admission: 1 } : {};
   }

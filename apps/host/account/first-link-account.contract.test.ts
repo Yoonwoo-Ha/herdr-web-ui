@@ -79,7 +79,7 @@ test("a PC set up for an account its owner no longer uses says what to run on it
 
 test("on a PC that no account was named for, a device that waits to link is taken into no account: its link is refused and it goes at once, and nothing of it is written", async () => {
   const f = await pc();
-  // such a PC makes no code for the relay tab's QR code (server/relay/service.contract.test.ts), so no device waits
+  // such a PC makes no code for the relay tab's QR code (apps/host/relay/service.contract.test.ts), so no device waits
   // to link on it through its own offers: this code is made on the device list itself
   const code = f.devices.pairingForNoAccount().code;
   const waits = await signedInWith(f, code);

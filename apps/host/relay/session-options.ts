@@ -25,7 +25,7 @@ export interface RelaySessionOptions {
   readonly onAuthenticated?: (deviceId: string) => void;
   readonly onChosen?: () => void;
   /**
-   * This PC's direct carriers (server/relay/direct.ts), told in AUTH_OK to a phone that offered DIRECT_CARRIER;
+   * This PC's direct carriers (apps/host/relay/direct.ts), told in AUTH_OK to a phone that offered DIRECT_CARRIER;
    * with `tailnet` (it also offered DIRECT_TAILNET) its Tailscale one too.
    */
   readonly directCarriers?: (tailnet: boolean) => readonly string[];
@@ -35,13 +35,8 @@ export interface RelaySessionOptions {
    */
   readonly relayHints?: () => readonly string[] | undefined;
   /**
-   * A carrier that came straight to this PC rather than through the relay: devices sign in on it, and
-   * nothing pairs, so pairing and its guesses stay on the relay.
-   */
-  readonly signInOnly?: boolean;
-  /**
    * Asked once a pairing on this carrier would make a device new to this PC, before the device is made: true when its
-   * relay refuses new client sessions to this PC now (server/relay/link.ts). The session then makes no device and says
+   * relay refuses new client sessions to this PC now (apps/host/relay/link.ts). The session then makes no device and says
    * nothing more: the relay closes the client.
    */
   readonly refuseNewDevice?: () => boolean;

@@ -29,7 +29,8 @@ export function relayLimits(overrides: Partial<BunRelayLimits> = {}): BunRelayLi
   return limits;
 }
 
-/** Every flag of `bun apps/relay/bun.ts` (bun.ts, the functions below and meter.ts relayMeterFromArgs), each with a value. */
+/** Every flag of `bun apps/relay/bun.ts` (bun.ts and the functions below), each with a value. `max-pair-rooms`
+ * and the last four do nothing since #7140: they are taken so that an older start command still starts the relay. */
 export const RELAY_FLAGS = [
   "port", "hostname",
   "per-address-per-minute", "global-per-minute", "max-sockets", "max-rooms", "max-pair-rooms", "max-addresses",

@@ -28,7 +28,7 @@ export interface PcRemoval {
   /** the account the desktop window opened it by (`here`); null for a pairing's PC, which is no one account's */
   readonly account: string | null;
   readonly why: "here" | "revoked";
-  /** when, in the account service's time (accountNow) */
+  /** when, by this device's clock; an older page wrote a `here` in the account service's time */
   readonly at: number;
   /** the PC's name, which a revoked pairing's row is drawn with once the pairing is forgotten */
   readonly name?: string | undefined;

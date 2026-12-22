@@ -2,7 +2,7 @@
  * Pins of how a row is made, on a real store over a temp dir: a cookie paired by a code (its role, label, kind and
  * origin keys, a first pairing kept in memory against a gated one written, the code's guesses and who may start it),
  * a relay pairing by a code, by a code made for a PC in no account (a row that waits to link), by approved digits and
- * by a key confirmed on this PC's screen or by recover, an account's verified add, and for each: who is admitted, with
+ * by a key confirmed on this PC's screen or by recover, and for each: who is admitted, with
  * which account, key and number, what is written in which order, what is told, and what a failed write leaves.
  */
 import { describe, expect, it } from "bun:test";
@@ -459,49 +459,5 @@ describe("pairProvisional: a code made for a PC in no account", () => {
     expect(blocked(store)).toBe(false);
     expect(store.pairRelay(wrong(code), "Wrong", (await key()).spki, T)).toBeNull();
     expect(blocked(store)).toBe(true);
-  });
-});
-
-describe("addAccountDevice: an add that verified", () => {
-  it("a member row of the account, added by its approver, kind from its label, numbered by the approver's key, then told", async () => {
-    const w = await accountWorld();
-    const k = await key();
-    const id = "e0e0e0e0e0e0e0e0";
-    w.log.length = 0;
-    expect(w.store.addAccountDevice({ id, key: k.spki, label: " Work  iPhone ", role: "drive", account: ACCOUNT, addedBy: w.ids.M }, T)).toEqual({ id, label: "Work iPhone", role: "drive" });
-    expect(rowOnDisk(w.dir, id)).toMatchObject({ id, label: "Work iPhone", kind: "phone", role: "drive", relay_public_key: k.spki, account: ACCOUNT, added_by: w.ids.M, created_at: iso(T), last_seen_at: null,
-      origin: { from: "remote", how: "member", by: w.keys.M.spki } });
-    expect(w.log.filter(line => line.includes("devices.json"))).toEqual(["write devices.json"]);
-    expect(w.log[0]).toBe("write account-pc.json");
-    expect(w.log.at(-1)).toBe(`paired Work iPhone id ok by M at ${iso(T)} origin - disk P,M,U,Work iPhone`);
-  });
-
-  it("a key the account lists keeps the list row's id and is numbered as promoted", async () => {
-    const w = await accountWorld();
-    w.log.length = 0;
-    expect(w.store.addAccountDevice({ id: w.ids.L1, key: w.keys.L1.spki, label: "L1", role: "watch", account: ACCOUNT, addedBy: w.ids.M }, T)).toEqual({ id: w.ids.L1, label: "L1", role: "watch" });
-    expect(rowOnDisk(w.dir, w.ids.L1)).toMatchObject({ account: ACCOUNT, role: "watch", origin: { from: "remote", how: "promoted", by: null } });
-  });
-
-  it("throws for a removed key, an id another row holds and an account state it cannot trust, writing nothing", async () => {
-    const w = await accountWorld();
-    const [x, y] = [await key(), await key()];
-    w.store.revoke(w.ids.U);
-    w.log.length = 0;
-    expect(() => w.store.addAccountDevice({ id: "e0e0e0e0e0e0e0e0", key: w.keys.U.spki, label: "U", role: "drive", account: ACCOUNT, addedBy: w.ids.M }, T)).toThrow("tombstoned key");
-    expect(() => w.store.addAccountDevice({ id: w.ids.P, key: x.spki, label: "X", role: "drive", account: ACCOUNT, addedBy: w.ids.M }, T)).toThrow("device id in use");
-    w.store.attachAccountRows(unreadableRows);
-    expect(() => w.store.addAccountDevice({ id: "e0e0e0e0e0e0e0e0", key: y.spki, label: "X", role: "drive", account: ACCOUNT, addedBy: w.ids.M }, T)).toThrow("account rows unreadable");
-    expect(w.log).toEqual([]);
-  });
-
-  it("a write that fails tells nothing and leaves no row", async () => {
-    const w = await accountWorld();
-    const k = await key();
-    w.log.length = 0;
-    w.fail.add("devices.json");
-    expect(() => w.store.addAccountDevice({ id: "e0e0e0e0e0e0e0e0", key: k.spki, label: "X", role: "drive", account: ACCOUNT, addedBy: w.ids.M }, T)).toThrow("EIO");
-    expect(w.log.some(line => line.startsWith("paired"))).toBe(false);
-    expect(w.store.hasKey(k.spki)).toBe(false);
   });
 });

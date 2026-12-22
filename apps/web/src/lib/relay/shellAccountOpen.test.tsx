@@ -442,7 +442,7 @@ async function unseenKeyPc(answers: readonly ("refuse" | "admit")[], newUntil: s
   const run = await accountPc({ newUntil, open: async (offer, options) => {
     if (options?.accountOpensAll !== true) { joins++; throw new MuxProtocolError("auth_failed", ""); }
     keys.push((await options.store?.get(offer.server_id))?.public_spki);
-    // what a PC answers a key it has not read from the account yet (server/relay/session.ts): a bare auth_failed
+    // what a PC answers a key it has not read from the account yet (apps/host/relay/session.ts): a bare auth_failed
     if ((answers[keys.length - 1] ?? answers.at(-1)) === "refuse") throw new MuxProtocolError("auth_failed", "");
     return new Admitted(offer);
   } });

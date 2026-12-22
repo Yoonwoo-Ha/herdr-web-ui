@@ -72,7 +72,7 @@ export const RELAY_KO: Record<string, string> = {
   "Asking the PC to update…": "PC에 업데이트를 요청하는 중…",
   "Waiting for {name} to restart…": "{name}의 재시작을 기다리는 중…",
   "The update did not finish.": "업데이트가 끝나지 않았습니다.",
-  "It was declined, or not approved within {seconds} seconds. Try again and press Approve on {name}.": "거절됐거나 {seconds}초 안에 승인되지 않았습니다. 다시 시도한 뒤 {name}에서 승인을 누르세요.",
+  "It was declined, or not approved within {minutes} minutes. Try again and press Approve on {name}.": "거절됐거나 {minutes}분 안에 승인되지 않았습니다. 다시 시도한 뒤 {name}에서 승인을 누르세요.",
   "Not a valid key": "올바른 키가 아닙니다",
   "ID this link names": "이 링크가 가리키는 ID",
   "ID this phone paired with": "이 폰이 페어링한 ID",

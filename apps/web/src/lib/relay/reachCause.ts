@@ -5,7 +5,7 @@ import type { AttemptReport, ClientResumeAttempt, RelayHint } from "../../../../
 export interface Heard {
   /** the PC itself: a resume's answer or refusal, a direct carrier's `assigned` (the PC sends it), its first frame on a fresh open */
   readonly pc: boolean;
-  /** what the relays' `assigned` said of the PC (relayHintOf) */
+  /** what the relay's `assigned` said of the PC (relayHintOf) */
   readonly relay: RelayHint | undefined;
 }
 

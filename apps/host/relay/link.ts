@@ -47,12 +47,12 @@ export interface RelayLinkOptions {
   readonly port: number;
   /** Opens a socket; `headers` carries the relay pass on Ovis's relays. */
   readonly connect?: ((url: string, headers?: Record<string, string>) => WebSocket) | undefined;
-  /** This PC's relay pass for this relay, or null: sent with every PC socket (shared/relay-pass.ts). */
+  /** This PC's relay pass for this relay, or null: sent with every PC socket (packages/protocol/relay-pass.ts). */
   readonly pass?: () => string | null;
   /**
    * The pass this relay may still hold the PC to, read only for what it says of new client sessions: `pass`, and once
    * the PC stopped sending that (shortly before it runs out) the same one until the relay stops honoring it
-   * (server/relay/pass.ts honored). Whoever gives it times it; `pass` when not given.
+   * (apps/host/relay/pass.ts honored). Whoever gives it times it; `pass` when not given.
    */
   readonly honoredPass?: () => string | null;
   readonly onPassNotice?: (notice: RelayPassNotice | null) => void;
@@ -587,7 +587,7 @@ export class RelayLink {
 
   /**
    * Whether this relay refuses new client sessions to this PC now: it enforces passes (relayEnforcesPasses), and the
-   * pass it may hold this PC to is a v2 pass that says `new` 0 (shared/relay-pass.ts). That pass is the latest this PC
+   * pass it may hold this PC to is a v2 pass that says `new` 0 (packages/protocol/relay-pass.ts). That pass is the latest this PC
    * was given, whether or not it reached the relay yet (a renewal waits its turn, a control socket reconnects): the
    * relay refuses only whom this PC names, so what the PC holds decides, and a relay still holding an older pass
    * refuses nobody by itself. How long the pass counts is its keeper's to say (`honoredPass`), not read from its `exp`

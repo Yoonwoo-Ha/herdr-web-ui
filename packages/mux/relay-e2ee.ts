@@ -533,5 +533,5 @@ export {
 } from "../crypto/vendor/paseo-e2ee/e2ee.ts";
 export type {
   SecureChannel,
-  SecureChannelEvents, SecurityMode, Transport, TransportMessage, KeyPair, SharedKey,
+  SecureChannelEvents, SecurityMode, Transport, TransportMessage, KeyPair,
 } from "../crypto/vendor/paseo-e2ee/e2ee.ts";

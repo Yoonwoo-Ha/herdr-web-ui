@@ -72,7 +72,7 @@ export const RELAY_ZH: Record<string, string> = {
   "Asking the PC to update…": "正在请求电脑更新…",
   "Waiting for {name} to restart…": "正在等待 {name} 重启…",
   "The update did not finish.": "更新未完成。",
-  "It was declined, or not approved within {seconds} seconds. Try again and press Approve on {name}.": "请求被拒绝，或未在 {seconds} 秒内获得批准。请重试，然后在 {name} 上按“批准”。",
+  "It was declined, or not approved within {minutes} minutes. Try again and press Approve on {name}.": "请求被拒绝，或未在 {minutes} 分钟内获得批准。请重试，然后在 {name} 上按“批准”。",
   "Not a valid key": "不是有效的密钥",
   "ID this link names": "此链接指明的 ID",
   "ID this phone paired with": "此手机配对的 ID",

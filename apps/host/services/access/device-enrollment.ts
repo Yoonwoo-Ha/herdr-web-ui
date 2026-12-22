@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { AddRecord } from "../../../../packages/crypto/account-records.ts";
-import { inferDeviceKind, type DeviceKind } from "../../../../packages/protocol/access.ts";
+import type { DeviceKind } from "../../../../packages/protocol/access.ts";
 import type { DeviceRole } from "../../../../packages/protocol/protocol.ts";
 import { hash } from "./device-matching.ts";
 import { CODE_TTL_MS, PAIRING_LINK_MS } from "./device-pairing.ts";
@@ -23,8 +22,8 @@ export function normalizeLabel(value: unknown, fallback: string): string {
 
 /**
  * The enrollment group of DeviceStore (G3, P22, T67): the rows a pairing makes, by a code (a cookie, a relay key,
- * a row that waits to link under a code made for a PC in no account) and by an account's verified add, each with its
- * role, account, key and number, written once and then told. The approver and sign-in checks are the admission group's.
+ * a row that waits to link under a code made for a PC in no account), each with its role, account, key and number,
+ * written once and then told. The approver and sign-in checks are the admission group's.
  */
 export class DeviceEnrollment {
   constructor(private readonly state: Pick<DeviceStoreState, "clock" | "devices" | "gateClosedAt" | "pending" | "unconfirmedFirstPairs">, private readonly core: DeviceStoreCore) {}
@@ -107,7 +106,7 @@ export class DeviceEnrollment {
   /**
    * No cookie is issued: even the first relay pairing is durable and closes the gate at once. `admit` is asked once
    * the code holds and nothing else refuses the key, before any device is made: false makes none, spends no code and
-   * counts no failure (server/relay/session.ts, a relay pass that allows no new sessions). It is asked only for a
+   * counts no failure (apps/host/relay/session.ts, a relay pass that allows no new sessions). It is asked only for a
    * key new to this PC (isNewKey).
    */
   pairRelay(code: string, label: string, publicKey: string, now = Date.now(), admit?: () => boolean, kind?: DeviceKind): { device: DeviceMatch } | null {
@@ -209,38 +208,5 @@ export class DeviceEnrollment {
     const enrolled = this.enroll(device, now, [], codeSpent, { ...(digits === undefined ? {} : { digits }), pairingHere });
     if (!enrolled) return null;
     return { device: { id: device.id, label: device.label, role: device.role } };
-  }
-
-  /** An `add` that verified: a new member row, announced like any other enrollment. Never for a tombstoned key. */
-  addAccountDevice(entry: { id: string; key: string; label: string; kind?: DeviceKind; role: DeviceRole; account: string; addedBy: string; record?: AddRecord }, now = Date.now()): DeviceMatch {
-    this.core.assertAccountWritable();
-    if (this.core.isTombstoned(entry.key)) throw new Error("tombstoned key");
-    // an id another row holds would merge two devices' authority; a derived id collides only for the same key
-    if (!this.canAddAt(entry.id, entry.key)) throw new Error("device id in use");
-    const label = normalizeLabel(entry.label, "Device");
-    const kind = entry.kind ?? inferDeviceKind(label);
-    const device: StoredDevice = {
-      id: entry.id, label, role: entry.role, ...(kind === undefined ? {} : { kind }),
-      token_hash: hash(randomBytes(32).toString("hex")), relay_public_key: entry.key,
-      created_at: new Date(now).toISOString(), last_seen_at: null, account: entry.account, added_by: entry.addedBy,
-      ...(entry.record === undefined ? {} : { account_add: entry.record }),
-    };
-    if (!this.enrollApproved(device, entry.record?.signer, now)) throw new AdmissionRefusedError();
-    // another key joined the account: the PC has had other devices, for good (T67, H2)
-    if (this.core.pc !== null && this.core.pc.first()?.key !== entry.key) this.core.pc.setOthersEver();
-    return { id: device.id, label: device.label, role: device.role };
-  }
-
-  /** Only the list row for this very key may transfer its ID to a member. */
-  private canAddAt(id: string, key: string): boolean {
-    const joined = this.core.joinedRows?.row(id);
-    return !this.state.devices.some((row) => row.id === id) && (!joined || joined.key === key);
-  }
-
-  /** Signed add and member digits have different membership metadata, but transfer the same listing and hold. */
-  private enrollApproved(device: StoredDevice, signerKey: string | undefined, now: number): boolean {
-    const listed = device.relay_public_key && this.core.joinedRows?.rowsByKey(device.relay_public_key).length;
-    const approved = listed && this.core.pc ? { ...device, origin: this.core.pc.admit("remote", "promoted", signerKey ?? null, now) } : device;
-    return this.enroll(approved, now, [], false);
   }
 }

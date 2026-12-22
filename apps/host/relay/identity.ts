@@ -1,8 +1,8 @@
 /**
  * This server's identity on the relay: the X25519 key pair phones pin, and the server_id derived
- * from its public key, so the relay can make the PC prove it holds the key (shared/relay-server-proof.ts).
+ * from its public key, so the relay can make the PC prove it holds the key (packages/crypto/relay-server-proof.ts).
  * It lives in `stateDir/relay/identity.json` (0600, written through private-state.ts) and nowhere
- * else; the secret key is never logged. A file that will not parse is never replaced: the relay
+ * else; the secret key is never logged. A file that will not parse, or a broken link, is never replaced: the relay
  * refuses to start with `identity_unreadable`, since a silent new identity would orphan every
  * paired phone. Only rotateRelayIdentity replaces it, on the user's explicit reset.
  */
@@ -66,6 +66,8 @@ export function loadRelayIdentity(stateDir: string): RelayIdentity {
   try { text = readFileSync(path, "utf8"); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new RelayIdentityError("the file cannot be read");
+    const broken = brokenLinkAt(path);
+    if (broken !== undefined) throw new RelayIdentityError(broken);
     return createIdentity(path);
   }
   return loadExisting(path, text);
@@ -84,6 +86,10 @@ const brokenLink = (target: string): boolean => {
   }
 };
 
+/** Why an identity that reads as absent is not a first use: a link that leads nowhere, such as to a disk not mounted. */
+const brokenLinkAt = (path: string): string | undefined =>
+  brokenLink(path) ? "the file is a broken link" : brokenLink(dirname(path)) ? "the relay folder is a broken link" : undefined;
+
 /**
  * Inspects the saved relay identity without creating or modifying it, distinguishing "no identity
  * file" (`missing`) from a file that exists or cannot be read or parsed (`unreadable`).
@@ -96,9 +102,8 @@ export function inspectSavedServerId(stateDir: string): SavedServerIdStatus {
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ENOENT") {
-      if (brokenLink(path)) return { kind: "unreadable", reason: "the file is a broken link" };
-      if (brokenLink(dirname(path))) return { kind: "unreadable", reason: "the relay folder is a broken link" };
-      return { kind: "missing" };
+      const broken = brokenLinkAt(path);
+      return broken === undefined ? { kind: "missing" } : { kind: "unreadable", reason: broken };
     }
     return { kind: "unreadable", reason: code ?? "read failed" };
   }
