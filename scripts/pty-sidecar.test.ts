@@ -359,6 +359,20 @@ describe("pty-sidecar-attach.yml", () => {
     expect(result.uploads).toEqual([]);
   });
 
+  // `writer | grep -q` under pipefail misses a match when grep leaves before the writer is done: SIGPIPE ends the writer and
+  // the pipe fails. A listing longer than a pipe holds (64 KiB) makes the writer outlast grep every time.
+  const LONG_LISTING = ["ovis-pty-sidecar.json", ...Array.from({ length: 4_000 }, (_, index) => `another-asset-of-this-release-${index}.zip`)].join("\n");
+  it("uploads nothing to a release that already has the host, however much is listed after it", async () => {
+    const before = await attach(LONG_LISTING);
+    expect([before.staged, before.code, before.uploads]).toEqual([false, 1, []]);
+    const since = await attach("ovis-pty-sidecar-linux-x64", undefined, ({ assets }) => writeFileSync(assets, LONG_LISTING + "\n"));
+    expect([since.staged, since.code, since.uploads]).toEqual([true, 1, []]);
+  });
+
+  it("never pipes into grep -q, which takes a match for a miss when it leaves before the writer", () => {
+    expect((STAGE + ATTACH).match(/.*\|\s*grep -\w*q.*/g)).toBeNull();
+  });
+
   it("attaches the launchers, Windows' included, only to a release with their own signed companion", async () => {
     const result = await attach(SERVER + "\n" + COMPANION, "good");
     expect(result.code, result.stderr).toBe(0);

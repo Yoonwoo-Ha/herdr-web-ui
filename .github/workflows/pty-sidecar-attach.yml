@@ -81,7 +81,7 @@ jobs:
             exit 1
           fi
           # a complete set already attached stays: replacing it would let installs see a mix of two builds
-          if printf '%s\n' "$assets" | grep -qx ovis-pty-sidecar.json; then
+          if grep -qx ovis-pty-sidecar.json <<<"$assets"; then
             echo "::error::$RELEASE_TAG already has the Rust PTY host." >&2
             exit 1
           fi
@@ -175,7 +175,9 @@ jobs:
           set -euo pipefail
           cd pty-sidecar-attach
           batch=(ovis-pty-sidecar-{linux-x64,linux-arm64,darwin-universal} ovis-launcher-{linux-x64,linux-arm64,darwin-universal} ovis-launcher-windows-x64.exe SHA256SUMS)
-          known=("${batch[@]}" ovis-launcher.json ovis-pty-sidecar.json)
+          # read by grep from a here-string, never a pipe: grep -q leaves at its match, the writer dies of SIGPIPE on its
+          # next line, and pipefail turns the match into a miss
+          known=$(printf '%s\n' "${batch[@]}" ovis-launcher.json ovis-pty-sidecar.json)
           listed=$(printf '%s\n' "$SUMS" | sed -E 's/^[0-9a-f]{64}  //' | sort)
           present=$(find . -mindepth 1 -printf '%P\n' | sort)
           # exactly the files prepare hashed, each a name this job attaches, with the bytes prepare hashed
@@ -184,7 +186,7 @@ jobs:
             exit 1
           fi
           while IFS= read -r file; do
-            if ! printf '%s\n' "${known[@]}" | grep -qxF -- "$file"; then
+            if ! grep -qxF -- "$file" <<<"$known"; then
               echo "::error::$file is not a file this job attaches, so nothing was uploaded." >&2
               exit 1
             fi
@@ -198,7 +200,7 @@ jobs:
             echo "::error::could not read $RELEASE_TAG's assets, so nothing was uploaded; run this again." >&2
             exit 1
           fi
-          if printf '%s\n' "$assets" | grep -qx ovis-pty-sidecar.json; then
+          if grep -qx ovis-pty-sidecar.json <<<"$assets"; then
             echo "::error::$RELEASE_TAG already has the Rust PTY host." >&2
             exit 1
           fi
