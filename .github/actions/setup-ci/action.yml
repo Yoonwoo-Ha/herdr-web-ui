@@ -89,6 +89,8 @@ runs:
           bun-workspace-v2-${{ runner.environment }}-${{ runner.os }}-${{ runner.arch }}-${{ inputs.bun-version }}-
     # A cache is written once per key, by the job that ends first, and few jobs install the model checker by themselves:
     # without this it stays outside, and each of them asks npm for it (`-tla-` in the key left such caches behind).
+    # A new key reaches main with main's next full run, or a manual run of CI there (a commit the merge queue passed runs
+    # no jobs on main). Until then every job starts from main's last cache and asks npm only for what changed.
     - name: Have the model checker in a cache this job may write
       if: runner.environment != 'self-hosted' && inputs.cache == 'save' && steps.bun-cache.outputs.cache-hit != 'true'
       shell: bash

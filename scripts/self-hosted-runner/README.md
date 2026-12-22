@@ -94,7 +94,7 @@ Runners register with `--disableupdate`, so `RUNNER_VERSION` in the Dockerfile s
 
 ## Host caches
 
-The launcher keeps a bare git mirror and Bun's install cache for the default branch's lockfile in `<--cache-dir>/OWNER/NAME` (default `~/.cache/ovis-ci-runner/OWNER/NAME`), mounted read-only at `/cache` in every runner container. A cache it cannot refresh only means more downloads; the journal says `[cache] ...`. The first runners wait for the first refresh up to `--cache-wait` seconds (default 120). `--no-cache` turns both off.
+The launcher keeps a bare git mirror and Bun's install cache for the default branch's lockfiles (`bun.lock` and the model checker's `.claude/tla-tools/bun.lock`) in `<--cache-dir>/OWNER/NAME` (default `~/.cache/ovis-ci-runner/OWNER/NAME`), mounted read-only at `/cache` in every runner container. A cache it cannot refresh only means more downloads; the journal says `[cache] ...`. The first runners wait for the first refresh up to `--cache-wait` seconds (default 120). `--no-cache` turns both off.
 
 ## The runner image follows the default branch
 

@@ -1,5 +1,6 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { withTempDir } from "../packages/protocol/fs-test-helpers.ts";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { repo } from "./source-scan.ts";
@@ -292,6 +293,13 @@ describe("verify-tla helpers", () => {
     expect(() => parseCliArgs(["unknown"], 4)).toThrow(/Unknown argument/);
   });
 
+  it("fails before any model runs where it cannot tell what a pull request changed", () => {
+    const run = (since: string) => spawnSync(process.execPath, ["scripts/verify-tla.ts", "--fast", "--since", since], { cwd: repo, encoding: "utf8" });
+    const [none, unknown] = [run(""), run("f".repeat(40))];
+    expect(none).toMatchObject({ status: 2, stdout: "", stderr: "--since requires a commit (in a pull request's CI run, RATCHET_BASE).\n" });
+    expect(unknown).toMatchObject({ status: 2, stdout: "", stderr: expect.stringContaining(`git cannot tell what changed since ${"f".repeat(40)} (fatal: `) });
+  });
+
   it("loads and classifies every checked-in TLA+ config cleanly", () => {
     const composer = loadSuiteExpectations(TLA_SUITES.composer);
     expect(composer[0]).toEqual({ kind: "pass", cfg: "ComposerLease.cfg" });
@@ -382,7 +390,7 @@ describe("verify-tla helpers", () => {
 
   describe("the pool of workers", () => {
     /** Runs `runs` in a pool of stand-in workers: `answer` is what one does with the run in `run`, and `log` keeps what they did. */
-    const pool = (runs: readonly string[], size: number, answer: string) => withTempDir("ovis-tla-worker-", async (scratch) => {
+    const pool = (runs: readonly string[], size: number, answer: string, look = async (ok: Promise<boolean>, log: () => string) => ({ ok: await ok, log: log() })) => withTempDir("ovis-tla-worker-", async (scratch) => {
       const [worker, log] = [join(scratch, "worker.mjs"), join(scratch, "log")];
       writeFileSync(log, "");
       writeFileSync(worker, `import { appendFileSync, readFileSync } from "node:fs";
@@ -399,8 +407,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   ${answer}
 }
 log("end");`);
-      const ok = await runTsPool(runs.map((name) => ({ name, file: `formal/${name}.tla.ts` })), size, [resolveNodeBinary(), worker]);
-      return { ok, log: readFileSync(log, "utf8").trim() };
+      return look(runTsPool(runs.map((name) => ({ name, file: `formal/${name}.tla.ts` })), size, [resolveNodeBinary(), worker]), () => readFileSync(log, "utf8").trim());
     });
 
     it("gives a free worker the next run while another is still busy", async () => {
@@ -416,6 +423,24 @@ log("end");`);
 
     it("goes on after a run that failed, and then fails", async () => {
       expect(await pool(["a", "b"], 1, `tell(run.name === "a" ? { status: "deadlock" } : {});`)).toEqual({ ok: false, log: "start a b end" });
+    });
+
+    it("starts no worker once another one failed, not even where one had just ended to make room", async () => {
+      // "full" ends its worker for its memory, and that worker lives on until the failure of "broken" sweeps it
+      const answer = `if (run.name === "full") { process.on("SIGTERM", () => { log("swept"); process.exit(0); }); setInterval(() => {}, 1000); tell({ heapUsed: 3 * 1024 ** 3 }); continue; }
+  while (!said().includes("end")) await new Promise((r) => setTimeout(r, 5));
+  process.exit(5);`;
+      const spawn = spyOn(Bun, "spawn");
+      try {
+        const { log } = await pool(["full", "broken", "next"], 2, answer, async (ok, read) => {
+          await expect(ok).rejects.toThrow("exited with code 5 at broken");
+          return { ok: false, log: read() };
+        });
+        expect(log.split(" ").sort()).toEqual(["broken", "end", "full", "start", "start", "swept"]);
+        expect(spawn).toHaveBeenCalledTimes(2);
+      } finally {
+        spawn.mockRestore();
+      }
     });
 
     it("says where a worker ended and why", async () => {

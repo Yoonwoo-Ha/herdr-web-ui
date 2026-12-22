@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Self-hosted jobs: start Bun's install cache from the runner host's copy, which
-# scripts/self-hosted-runner/run.sh builds from the default branch's bun.lock and mounts read-only,
-# so `bun install --frozen-lockfile` downloads only what this checkout's lockfile adds.
+# scripts/self-hosted-runner/run.sh builds from the default branch's lockfiles and mounts read-only,
+# so `bun install --frozen-lockfile` downloads only what this checkout's lockfiles add.
 set -euo pipefail
 
 seed="${CI_HOST_BUN_CACHE:-/cache/bun/current}"

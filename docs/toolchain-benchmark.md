@@ -197,7 +197,7 @@ for name, (needle, replacement) in cases.items():
 PY
 bun -e 'import { runTsWorker } from "./scripts/verify-tla.ts";import {basename} from "node:path";
 const results=await runTsWorker([...new Bun.Glob("formal/*-output-*.tla.ts").scanSync()].sort(),1);
-for(const r of results) console.log(JSON.stringify({...r,file:basename(r.file),violation:r.violation?.name}));
+for(const r of results) console.log(JSON.stringify({...r,name:basename(r.name),violation:r.violation?.name}));
 if(results.length!==18||results.some(r=>!["success","invariant-violation"].includes(r.status))) process.exit(1);'
 )
 ```

@@ -398,7 +398,7 @@ export function parseCliArgs(
     }
     if (arg === "--since") {
       since = argv[++i];
-      if (!since) throw new Error("--since requires a commit.");
+      if (!since) throw new Error("--since requires a commit (in a pull request's CI run, RATCHET_BASE).");
       continue;
     }
     if (arg === "--config") {
@@ -440,7 +440,7 @@ const usage = (): string => [
   "  ts        All formal/*.tla.ts models and their mutants across persistent Node workers",
   `  <model>   One or more of: ${loadTsModels().map(({ name }) => name).join(", ")}`,
   "  --since   Of those models, with --fast the slow ones too, only the ones that read a file changed since the commit; all",
-  "            but the slow ones where that is not known",
+  "            but the slow ones where a changed file may affect them all",
   "",
   "A mutant is one break of a model's target, listed in the model's formal/<name>.model.json; the model must violate the rule it names.",
 ].join("\n");
@@ -860,10 +860,13 @@ const MEMORY_FULL = 2 * 1024 ** 3;
 export async function runTsPool(runs: readonly TsRun[], poolSize: number, command: readonly string[]): Promise<boolean> {
   const queue = runs.values();
   const started = new Set<ReturnType<typeof startTsWorker>>();
+  let failed = false;
   let allOk = true;
   const work = async (): Promise<void> => {
     let worker: ReturnType<typeof startTsWorker> | undefined;
     for (const run of queue) {
+      // a worker started after another one failed would outlive the sweep below
+      if (failed) return;
       if (!worker) started.add((worker = startTsWorker(command)));
       const result = await worker.check(run);
       const { ok, summary, detail } = run.mutant ? evaluateTsMutantResult(result, run.mutant.breaks) : evaluateTsModelResult(result);
@@ -877,11 +880,15 @@ export async function runTsPool(runs: readonly TsRun[], poolSize: number, comman
     }
     await worker?.end();
   };
+  const working = Array.from({ length: poolSize }, work);
   try {
-    await Promise.all(Array.from({ length: poolSize }, work));
+    await Promise.all(working);
     return allOk;
-  } finally {
+  } catch (error) {
+    failed = true;
     for (const worker of started) worker.kill();
+    await Promise.allSettled(working);
+    throw error;
   }
 }
 
@@ -895,8 +902,15 @@ async function runTsModels(models: readonly TsModel[], workers: number, tlaIndex
 
 if (import.meta.main) {
   let options: VerifyTlaOptions;
+  let tsModels: readonly TsModel[];
   try {
     options = parseCliArgs(process.argv.slice(2));
+    tsModels = options.tsModels;
+    if (options.since !== undefined && !options.help) {
+      const touched = touchedModels(tsModels, changedSince(options.since));
+      tsModels = touched.models;
+      console.log(`[ts] since ${options.since}: ${touched.why}`);
+    }
   } catch (error) {
     console.error((error as Error).message);
     process.exit(2);
@@ -927,12 +941,6 @@ if (import.meta.main) {
     if (!ok) allOk = false;
   }
 
-  let tsModels = options.tsModels;
-  if (options.since !== undefined) {
-    const touched = touchedModels(tsModels, changedSince(options.since));
-    tsModels = touched.models;
-    console.log(`\n[ts] since ${options.since}: ${touched.why}`);
-  }
   if (tsModels.length > 0) {
     if (!(await runTsModels(tsModels, options.workers, tlaTools!.indexPath, options.full))) allOk = false;
   }

@@ -49,11 +49,11 @@ const git = (cwd: string, ...args: string[]): void => {
   if (result.status !== 0) throw new Error(result.stderr || `git ${args.join(" ")} failed`);
 };
 
-it("limits the TLA+ models to a pull request's changes, and only where its base is known", () => {
+it("limits the TLA+ models to a pull request's changes, and leaves a base that is not known to fail there", () => {
   const base = "0123456789abcdef0123456789abcdef01234567";
   expect(tlaSinceArgs({ GITHUB_EVENT_NAME: "pull_request", RATCHET_BASE: base })).toEqual(["--since", base]);
   for (const event of ["merge_group", "push", "workflow_dispatch", undefined]) expect(tlaSinceArgs({ GITHUB_EVENT_NAME: event, RATCHET_BASE: base })).toEqual([]);
-  for (const unknown of [undefined, "", "refs/heads/main", base.slice(1)]) expect(tlaSinceArgs({ GITHUB_EVENT_NAME: "pull_request", RATCHET_BASE: unknown })).toEqual([]);
+  for (const unknown of [undefined, "", "refs/heads/main"]) expect(tlaSinceArgs({ GITHUB_EVENT_NAME: "pull_request", RATCHET_BASE: unknown })).toEqual(["--since", unknown ?? ""]);
 });
 
 describe("plan", () => {

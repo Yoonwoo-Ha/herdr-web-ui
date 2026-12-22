@@ -270,8 +270,8 @@ if ! docker volume create --driver local --opt type=tmpfs --opt device=tmpfs --o
 fi
 
 # Host caches (README "Host caches"): a bare mirror of the repository's branches and tags, and Bun's
-# install cache for the default branch's bun.lock. Only this launcher writes them: the mirror from
-# GitHub, the Bun cache from the downloads Bun checks against that lockfile. Every runner container
+# install cache for the default branch's lockfiles. Only this launcher writes them: the mirror from
+# GitHub, the Bun cache from the downloads Bun checks against those lockfiles. Every runner container
 # gets them read-only at /cache, so no job can change what a later one checks out or installs.
 MIRROR=""
 BUN_CACHES=""
@@ -447,7 +447,7 @@ refresh_mirror() {
   fi
   # no pull request refs: only this repository's own branches and tags
   git_net 900 -C "$MIRROR" fetch --quiet --prune --no-write-fetch-head origin || return 1
-  # The default branch, whose bun.lock alone the Bun cache follows: asked of GitHub every time, never
+  # The default branch, whose lockfiles alone the Bun cache follows: asked of GitHub every time, never
   # taken from the mirror's own HEAD (a new mirror's names main, whatever the repository's is).
   # Into a file, not a pipe: git_net runs right under this shell, which a stop then waits for.
   git_net 120 -C "$MIRROR" ls-remote --symref origin HEAD > "$STATE_DIR/default-branch" || return 1
@@ -472,9 +472,11 @@ refresh_mirror() {
 }
 
 refresh_bun_cache() {
-  local lock commit version tmp failed old dir status
+  local lock tools commit version tmp failed old dir status
   [ -n "$DEFAULT_REF" ] || return 1
   lock="$(git -C "$MIRROR" rev-parse --verify -q "$DEFAULT_REF:bun.lock")" || return 0
+  # the model checker's packages, which scripts/verify-tla.ts installs from a lockfile of their own
+  tools="$(git -C "$MIRROR" rev-parse --verify -q "$DEFAULT_REF:.claude/tla-tools/bun.lock")" && lock="$lock-$tools"
   commit="$(git -C "$MIRROR" rev-parse --verify -q "$DEFAULT_REF^{commit}")" || return 1
   version="$BUN_CACHES/$lock"
   failed="$BUN_CACHES/.failed-$lock"
@@ -484,9 +486,9 @@ refresh_bun_cache() {
     [ -n "$(find "$failed" -mmin -30 2>/dev/null)" ] && return 1
     tmp="$(mktemp -d "$BUN_CACHES/.new-XXXXXX")" || return 1
     docker rm -f "$CACHE_CONTAINER" >/dev/null 2>&1 || true
-    # The runner's hardening, the host user's files, no package scripts, and only what the lockfile
-    # pins: --frozen-lockfile refuses to resolve anything else and Bun checks every download's
-    # integrity against it. On docker's default network, not a slot's, and without the check slots.
+    # The runner's hardening, the host user's files, no package scripts, and only what the lockfiles
+    # pin: --frozen-lockfile refuses to resolve anything else and Bun checks every download's
+    # integrity against them. On docker's default network, not a slot's, and without the check slots.
     # --foreground keeps it in this process group, which the launcher's exit stops whole; --init gives
     # the container a PID 1 that passes the deadline's SIGTERM on (a bare PID 1 ignores it), and -k
     # ends the client if it still waits. Whatever ended it, docker rm -f below ends the container.
@@ -507,7 +509,11 @@ refresh_bun_cache() {
         git clone -q --shared --no-checkout /cache/git/repo.git /tmp/src
         cd /tmp/src
         git checkout -q --detach "$COMMIT"
-        bun install --frozen-lockfile --ignore-scripts' </dev/null >/dev/null || status=$?
+        bun install --frozen-lockfile --ignore-scripts
+        if [ -e .claude/tla-tools/bun.lock ]; then
+          cd .claude/tla-tools
+          bun install --frozen-lockfile --ignore-scripts
+        fi' </dev/null >/dev/null || status=$?
     if [ "$status" != 0 ]; then
       docker rm -f "$CACHE_CONTAINER" >/dev/null 2>&1 || true
       rm -rf "$tmp"
@@ -613,7 +619,7 @@ refresh_caches() (
     swap_idle_runners
   fi
   if ! refresh_bun_cache; then
-    echo "[cache] could not build the Bun cache in $BUN_CACHES for the default branch's bun.lock" >&2
+    echo "[cache] could not build the Bun cache in $BUN_CACHES for the default branch's lockfiles" >&2
   fi
   return 0
 )

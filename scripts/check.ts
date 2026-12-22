@@ -69,12 +69,11 @@ export function plan(args: readonly string[]): { fast: boolean; lanes: Lane[]; c
 
 /**
  * What fast mode adds to `verify:tla --fast`: on a pull request, the commit it is compared with (ci.yml's RATCHET_BASE,
- * its merge commit's first parent), so only the models that read a changed file run. Nothing in the merge queue or
- * anywhere else: every model runs there.
+ * its merge commit's first parent), so only the models that read a changed file run. One without a commit to compare
+ * with fails there: it could leave out a slow model that it needs. Nothing in the merge queue or anywhere else.
  */
 export function tlaSinceArgs(env: Readonly<Record<string, string | undefined>>): string[] {
-  const base = env["RATCHET_BASE"] ?? "";
-  return env["GITHUB_EVENT_NAME"] === "pull_request" && /^[0-9a-f]{40}$/.test(base) ? ["--since", base] : [];
+  return env["GITHUB_EVENT_NAME"] === "pull_request" ? ["--since", env["RATCHET_BASE"] ?? ""] : [];
 }
 
 /**

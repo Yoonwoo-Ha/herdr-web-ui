@@ -48,9 +48,9 @@ describe("the models a pull request needs", () => {
     expect(names("app/big.ts", "app/gone.ts", "README.md")).toEqual([]);
   }));
 
-  it("runs every model where what changed is not known, or may change them all", () => withTempDir("tla-touched-", (root) => {
+  it("runs every model where no file changed, or one that may change them all", () => withTempDir("tla-touched-", (root) => {
     write(root, TREE);
-    for (const changed of [null, []]) expect(touchedModels(MODELS, changed, root).models).toEqual(MODELS);
+    expect(touchedModels(MODELS, [], root)).toEqual({ models: MODELS, why: "no file changed, so every model runs" });
     for (const shared of ["formal/bounds.ts", "formal/three.tla.ts", "formal/three.model.json", "scripts/verify-tla.ts", "scripts/verify-tla-models.ts", "scripts/verify-tla-ts-worker.mjs", ".claude/tla-tools/bun.lock",
       "bun.lock", "bunfig.toml", "package.json", "apps/web/package.json", "patches/one@1.0.0.patch", "tsconfig.json", "packages/mux/tsconfig.bun.json"]) {
       expect(touchedModels(MODELS, ["README.md", shared], root)).toEqual({ models: MODELS, why: `${shared} changed, so every model runs` });
@@ -66,10 +66,10 @@ describe("the models a pull request needs", () => {
   it("runs a slow model for a file it reads, but not beside every other model", () => withTempDir("tla-touched-", (root) => {
     write(root, TREE);
     const [one, two] = [MODELS[0], { ...MODELS[1], slow: true as const }];
-    const run = (changed: readonly string[] | null) => touchedModels([one, two], changed, root);
+    const run = (changed: readonly string[]) => touchedModels([one, two], changed, root);
     for (const own of ["app/two.ts", "formal/two.tla.ts", "formal/two.model.json"]) expect(run([own]).models).toEqual([two]);
     expect(run(["app/one.ts"]).models).toEqual([one]);
-    for (const changed of [null, [], ["bun.lock"], ["formal/bounds.ts", "app/two.ts"]]) expect(run(changed).models).toEqual([one]);
+    for (const changed of [[], ["bun.lock"], ["formal/bounds.ts", "app/two.ts"]]) expect(run(changed).models).toEqual([one]);
     expect(run(["bun.lock"]).why).toBe("bun.lock changed, so every model but the slow ones runs");
   }));
 
@@ -86,7 +86,7 @@ describe("the models a pull request needs", () => {
     }
   }));
 
-  it("lists changed, added, deleted and both names of moved files, and says when git cannot tell", () => withTempDir("tla-touched-", (root) => {
+  it("lists changed, added, deleted and both names of moved files, and throws where git cannot tell", () => withTempDir("tla-touched-", (root) => {
     const git = (...args: string[]): string => {
       const result = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd: root, encoding: "utf8" });
       expect(result.status, result.stderr).toBe(0);
@@ -102,6 +102,7 @@ describe("the models a pull request needs", () => {
     git("add", "-A"); git("commit", "-qm", "change");
     write(root, { "app/one.ts": "export {};\n", "app/new file.ts": "export {};\n" });
     expect(changedSince(base, root)!.sort()).toEqual(["app/big.ts", "app/moved.ts", "app/new file.ts", "app/one.ts", "app/two.ts"]);
-    for (const unknown of ["f".repeat(40), "no-such-branch", "--output=x"]) expect(changedSince(unknown, root)).toBeNull();
+    for (const unknown of ["f".repeat(40), "no-such-branch", "--output=x"]) expect(() => changedSince(unknown, root)).toThrow(`git cannot tell what changed since ${unknown} (fatal: `);
+    expect(() => changedSince(base, join(root, "gone"))).toThrow(`git cannot tell what changed since ${base} (`);
   }));
 });

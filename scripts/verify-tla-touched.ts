@@ -1,7 +1,7 @@
 /**
  * Which TypeScript models (`formal/*.tla.ts`) a pull request needs: those that read a file it changed. The merge queue
  * runs all but the slow ones, so a miss of those is found before the merge, only later. A slow model runs here for the
- * files it reads, and otherwise once a week (formal-full.yml). What cannot be told counts as changed.
+ * files it reads, and otherwise once a week (formal-full.yml). What cannot be told counts as changed, or fails the run.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -43,17 +43,16 @@ export function modelReads(model: string, root: string = repo): ReadonlySet<stri
   return new Set([...runs, ...types]);
 }
 
-/** The files that differ from the commit `base`, uncommitted ones too, or null where git cannot tell. */
-export function changedSince(base: string, root: string = repo): string[] | null {
-  const git = (...args: string[]): string[] | null => {
-    const result = spawnSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-    return result.status === 0 ? result.stdout.split("\0").filter(Boolean) : null;
+/** The files that differ from the commit `base`, uncommitted ones too. Throws where git cannot tell: the slow models that are needed would be left out unseen. */
+export function changedSince(base: string, root: string = repo): string[] {
+  const git = (...args: string[]): string => {
+    const { status, signal, stdout, stderr, error } = spawnSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    if (status === 0 && !error) return stdout;
+    const said = error?.message ?? (stderr.trim() || `git ${args[0]} ended with ${status ?? signal}`);
+    throw new Error(`Which models to run is not known: git cannot tell what changed since ${base} (${said}). Fetch that commit first.`);
   };
-  const commit = git("rev-parse", "--verify", "--quiet", "--end-of-options", `${base}^{commit}`)?.[0]?.trim();
-  if (!commit) return null;
-  const tracked = git("diff", "--no-renames", "--name-only", "-z", commit, "--");
-  const added = git("ls-files", "--others", "--exclude-standard", "-z");
-  return tracked && added && [...tracked, ...added];
+  const commit = git("rev-parse", "--verify", "--end-of-options", `${base}^{commit}`).trim();
+  return [git("diff", "--no-renames", "--name-only", "-z", commit, "--"), git("ls-files", "--others", "--exclude-standard", "-z")].flatMap((files) => files.split("\0").filter(Boolean));
 }
 
 /**
@@ -61,13 +60,13 @@ export function changedSince(base: string, root: string = repo): string[] | null
  * beside every other model: both together would come near the time limit of CI's Fast checks.
  */
 export function touchedModels<Model extends Pick<TsModel, "name" | "file" | "data" | "slow">>(
-  models: readonly Model[], changed: readonly string[] | null, root: string = repo,
+  models: readonly Model[], changed: readonly string[], root: string = repo,
 ): { readonly models: readonly Model[]; readonly why: string } {
   const files = new Set(models.flatMap(({ file, data }) => [file, data]));
-  const shared = changed?.find((file) => isShared(file, files));
-  if (!changed?.length || shared !== undefined) {
+  const shared = changed.find((file) => isShared(file, files));
+  if (changed.length === 0 || shared !== undefined) {
     const fast = models.filter(({ slow }) => !slow);
-    return { models: fast, why: `${shared === undefined ? "what changed is not known" : `${shared} changed`}, so every ${fast.length < models.length ? "model but the slow ones" : "model"} runs` };
+    return { models: fast, why: `${shared === undefined ? "no file changed" : `${shared} changed`}, so every ${fast.length < models.length ? "model but the slow ones" : "model"} runs` };
   }
   const touched = models.filter(({ file, data }) => {
     const reads = modelReads(file, root);
