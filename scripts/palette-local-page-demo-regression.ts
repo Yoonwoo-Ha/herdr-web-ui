@@ -5,6 +5,7 @@ import panes from "../apps/web/site/demo/fixtures/panes.json";
 import { appContext } from "./app-context.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
 import { closeDocuments } from "./doc-panel.ts";
+import { assertSearchFocusLine } from "./search-focus-line.ts";
 
 const EVIDENCE = process.env.UI_EVIDENCE_DIR;
 
@@ -37,6 +38,8 @@ async function run(browser: Browser, origin: string, port: number, width: number
     return { focused: input.matches(":focus-visible"), starts: parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft), ring: style.outlineStyle === "none" ? 0 : Math.max(0, -parseFloat(style.outlineOffset)) };
   });
   assert.ok(letter.focused && letter.ring <= letter.starts, `${tag}: the focus ring leaves the first letter typed whole (${JSON.stringify(letter)})`);
+  await assertSearchFocusLine(page, page.locator(".palette-search"), page.getByRole("button", { name: "Close command palette", exact: true }), `palette ${tag}`);
+  await search.focus();
   await page.getByRole("option", { name: "Open a page on this PC…", exact: true }).click();
   assert.equal(await search.inputValue(), "localhost:", `${tag}: the row starts the address and keeps the palette open`);
   await search.pressSequentially(`${port}/#/graph`);

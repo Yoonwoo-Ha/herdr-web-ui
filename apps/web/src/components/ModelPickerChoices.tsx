@@ -13,6 +13,7 @@ import { modelMakerMark, modelOptionText } from "../lib/modelName.ts";
 import { filterModels, pickerCatalog, readFavorites, toggleFavorite, type ModelFilter } from "../lib/modelPicker.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { cn } from "./ui/cn.ts";
+import { MENU_SEARCH_FOCUS_CLS } from "./ui/menuClasses.ts";
 
 const SHOWN = 6;
 
@@ -115,7 +116,7 @@ export function ModelChoices({ storageKey, agent, choices, current, onPick, onCu
         </div>
       )}
       <div className="composer-model-models" onWheel={byHand} onTouchMove={byHand} onKeyDown={byHand}>
-        <div className="picker-heading composer-model-search">
+        <div className={cn("picker-heading composer-model-search", MENU_SEARCH_FOCUS_CLS)}>
           <Search aria-hidden="true" />
           <input ref={input} type="search" className="input" value={query} aria-label={t("Search models")} aria-controls={id}
             placeholder={filter === "all" ? t("Search models…") : sourceName} autoComplete="off" spellCheck={false}

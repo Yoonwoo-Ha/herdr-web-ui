@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { chromium, type Page } from "playwright-core";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
 import { composerFitDemo, draft, drawn, LONG_MODEL, measure, setComposerDraft, upload, type Case, type Draw } from "./composer-fit-harness.ts";
+import { assertSearchFocusLine } from "./search-focus-line.ts";
 import { openSettingsPage } from "./settings-page.ts";
 import { chromePath } from "./chrome-path.ts";
 import { partUnits } from "./script-parts.ts";
@@ -509,6 +510,11 @@ try {
             "tapping a provider leaves the phone keyboard closed");
           await menu.locator("input").fill("two/ large");
           assert.deepEqual(await menu.locator(".composer-model-detail").allTextContents(), ["two/org/large"]);
+          for (const colorScheme of ["light", "dark"] as const) {
+            await page.emulateMedia({ colorScheme });
+            await menu.locator("input").focus();
+            await assertSearchFocusLine(page, menu.locator(".composer-model-search"), menu.locator('[data-model-id="two/org/large"]'), `model picker ${width} ${colorScheme}`);
+          }
           await menu.locator(".picker-clear").click();
           assert.equal(await menu.locator("[data-model-id]").count(), 6, "clearing search returns to the selected source");
           await menu.getByRole("button", { name: "Favorites", exact: true }).click();

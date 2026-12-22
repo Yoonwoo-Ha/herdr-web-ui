@@ -290,10 +290,6 @@
   background: color-mix(in srgb, var(--bg-input) 82%, transparent);
 }
 
-.terminal-banners > .find-bar .find-bar-input:focus-visible {
-  border-color: var(--accent);
-}
-
 .terminal-banners > .find-bar .find-bar-count {
   flex: none;
   padding-inline: var(--space-1);

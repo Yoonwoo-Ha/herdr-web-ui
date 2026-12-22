@@ -141,6 +141,8 @@
 
 .picker-current { text-align: end; }
 .picker-count { font-variant-numeric: tabular-nums; }
+/* its height leaves out its border: with forced colors a second pixel of line then takes nothing from the field (MENU_SEARCH_FOCUS_CLS) */
+.composer-model-search { box-sizing: content-box; height: calc(var(--picker-head) - var(--hairline)); }
 .composer-model-search:focus-within { border-bottom-color: var(--accent); }
 .composer-model-search > svg, .picker-row > svg, .picker-custom > svg, .picker-clear > svg, .picker-star > svg {
   flex: none;

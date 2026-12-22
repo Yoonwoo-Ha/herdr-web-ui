@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { ArrowDownAZ, ArrowRightToLine, Bell, CircleX, Columns2, CopyX, CornerLeftUp, Folder, FolderInput, FolderOpen, FolderSearch, GitBranch, Globe, History, ListFilter, LoaderCircle, Maximize2, MessageSquarePlus, Minimize2, Monitor, PanelLeft, Pencil, Pin, Plus, Puzzle, RefreshCw, RotateCcw, Rows2, Search, Settings, SunMoon, SwitchCamera, TextSearch, X } from "lucide-react";
 
 import "./CommandPalette.css";
-import { MENU_ITEM_MAIN_CLS, menuItemClasses } from "./ui/menuClasses.ts";
+import { MENU_ITEM_MAIN_CLS, MENU_SEARCH_FOCUS_CLS, menuItemClasses } from "./ui/menuClasses.ts";
 
 import type { DirectoryListing, HerdrPane, PluginActions, SessionSnapshot, TabInfo } from "../../../../packages/protocol/protocol.ts";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
@@ -755,7 +755,7 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
     >
       <div className="contents" data-sheet-stroke={running !== null ? "own" : undefined}>
       {!watching && machines.filter((machine) => machineOnline(machine)).map((machine) => <MachineContext.Provider key={machine.id} value={machine.id}><PaletteBranchReader machine={machine} onChange={onInventory} /></MachineContext.Provider>)}
-      <div className="palette-search flex flex-none items-center gap-2 pl-4 pr-2 py-1.5 bg-transparent border-b border-border-hairline [@media(max-width:640px)]:sticky [@media(max-width:640px)]:top-0 [@media(max-width:640px)]:z-[var(--z-popover)] [@media(max-width:640px)]:bg-surface-overlay [@media(max-width:640px)]:pt-4 [&:has(.input:focus-visible)]:border-b-accent">
+      <div className={cn("palette-search flex flex-none items-center gap-2 pl-4 pr-2 py-1.5 bg-transparent border-b border-border-hairline [@media(max-width:640px)]:sticky [@media(max-width:640px)]:top-0 [@media(max-width:640px)]:z-[var(--z-popover)] [@media(max-width:640px)]:bg-surface-overlay [@media(max-width:640px)]:pt-4 [&:has(.input:focus-visible)]:border-b-accent", MENU_SEARCH_FOCUS_CLS)}>
         <Search className="flex-none w-[var(--icon-size-md)] h-[var(--icon-size-md)] text-text-dim pointer-events-none" aria-hidden="true" />
         <input ref={inputRef} className="input palette-input flex-auto min-w-0 bg-transparent border-0 shadow-none px-0 rounded-none focus-visible:outline-none [@media(pointer:coarse)]:h-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]" type="search" value={query} placeholder={t("Search panes and actions…")} aria-label={t("Search panes and actions")} aria-controls="palette-results" aria-activedescendant={itemCount ? `palette-item-${activeIndex}` : undefined} onKeyDown={onInputKeyDown} onChange={(event) => { setQuery(event.target.value); setSelection(NO_SELECTION); }} />
         {/* a pointer's shortcut, as the browser's own cross was: a keyboard has its delete key, and Tab goes on to Close */}

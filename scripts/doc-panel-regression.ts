@@ -42,9 +42,9 @@ async function openChange(page: Page, name: string): Promise<void> {
   await runMoreItem(page, "Changes");
   await panel(page).locator(".doc-panel-list-column:not([hidden]) .repo-change").filter({ hasText: name }).click();
 }
-/** What is pressed in the menu of the document in front. */
+/** What is pressed in the menu of the document in front: a file's own bar has it, the row of tabs a change's. Until the next frame the document just left is only inert, not hidden. */
 async function fromMenu(page: Page, name: string): Promise<void> {
-  await panel(page).getByRole("button", { name: "More", exact: true }).click();
+  await panel(page).locator('.doc-panel-head, [role="tabpanel"]:not([inert])').getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("menuitem", { name, exact: true }).click();
 }
 

@@ -21,6 +21,11 @@ export function menuSurfaceClasses(
   );
 }
 
+/** The search row at the head of a menu shows its field's focus as the line under it. Forced colours paint that line alike focused and at rest, so
+ *  there it is twice as thick, in Highlight; the margin takes the second pixel back, and nothing below moves. The row's height must leave out its border. */
+export const MENU_SEARCH_FOCUS_CLS =
+  "forced-colors:[&:has(.input:focus-visible)]:border-b-2 forced-colors:[&:has(.input:focus-visible)]:-mb-px forced-colors:[&:has(.input:focus-visible)]:border-b-[Highlight]";
+
 export type MenuItemTone = "default" | "danger";
 
 export interface MenuItemOptions {
