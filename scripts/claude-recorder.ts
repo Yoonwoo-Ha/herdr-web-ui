@@ -13,7 +13,8 @@ function recordClaudeSession(sessionId = crypto.randomUUID()) {
 }
 
 // Claude shows a bracketed paste in its input box as soon as it has read the closing marker, in place of its dim
-// suggestion, and takes it out on Enter or Ctrl+Enter. Without a screen file the box goes to the terminal, below what is there.
+// suggestion, and takes it out on Enter or Ctrl+Enter. It does not draw a zero-width space. Without a screen file the box
+// goes to the terminal, below what is there.
 function echoClaudePaste(screenFile) {
   const fs = require("node:fs");
   const start = "\\x1b[200~", end = "\\x1b[201~";
@@ -47,7 +48,7 @@ function echoClaudePaste(screenFile) {
     input += chunk.toString("utf8");
     for (let close; (close = input.indexOf(end)) >= 0;) {
       const open = input.lastIndexOf(start, close);
-      const lines = input.slice(open + start.length, close).split(/\\r\\n?|\\n/);
+      const lines = input.slice(open + start.length, close).replace(/\\u200b/g, "").split(/\\r\\n?|\\n/);
       input = input.slice(close + end.length);
       if (open < 0) continue;
       const more = lines.length - 1;

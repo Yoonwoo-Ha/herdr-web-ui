@@ -255,28 +255,55 @@ export function claudeDraftRows(live: string): string | null {
   return box && box !== "clipped" ? box.raw.map(boxRowText).join("\n") : null;
 }
 
-const READER_PROMPT_RE = /^\$(?:\s|$)/;
-/** The rows of a screen without Claude's input box, or null when it draws one. */
-const boxlessRows = (live: string): string[] | null => claudeInputBox(live) === null ? screenLines(live).split("\n") : null;
+/** How `claude --ax-screen-reader` starts its prompt: `$` and two columns, or `$` alone. A message's own `$ ` keeps its one. */
+const READER_PROMPT_RE = /^\$(?:\s{2}|\s*$)/;
+
+/** The rows of a screen without Claude's box, and those of them that start as that prompt does. */
+function claudeReaderRows(live: string): { rows: string[]; prompts: number[] } {
+  const rows = claudeInputBox(live) === null ? screenLines(live).split("\n") : [];
+  return { rows, prompts: rows.flatMap((row, at) => READER_PROMPT_RE.test(row) ? [at] : []) };
+}
+
+/** The rows above the last prompt. Claude can leave old prompts among them, and prints on behind each (2.1.354). */
+export function claudeReaderPast(live: string): string[] {
+  const { rows, prompts } = claudeReaderRows(live);
+  return rows.slice(0, prompts.at(-1) ?? 0);
+}
 
 /**
- * What stands behind the `$` prompt of `claude --ax-screen-reader`, as its box would hold it: `❯` alone, or `❯ ` and the
- * words. That Claude draws no box: its prompt ends the screen, and a row that wraps goes on without an indent (2.1.354).
- * Null for a screen with a box, or without such a prompt.
+ * The live prompt, from its `$` down to the screen's end. `past`: the rows above it when a paste went in. Some may have
+ * left at the top since; the first prompt that is not one of theirs is live, whatever stands in it. Without `past` it is
+ * the last. Null when only old ones are there: a screen just cleared, which the runtime fills up from the history.
  */
-export function claudeReaderPrompt(live: string): string | null {
-  const rows = boxlessRows(live) ?? [];
-  const at = rows.map((row) => READER_PROMPT_RE.test(row)).lastIndexOf(true);
-  return at < 0 ? null : `❯${rows.slice(at).join("\n").slice(1).replace(/\u00a0/g, " ").trimEnd()}`;
+function claudeReaderBody(live: string, past?: readonly string[]): string[] | null {
+  const { rows, prompts } = claudeReaderRows(live);
+  if (!past) return prompts.length === 0 ? null : rows.slice(prompts.at(-1));
+  const old = past.filter((row) => READER_PROMPT_RE.test(row));
+  /** Whether the first `count` prompts on the screen are old ones, from the one at `from` on. */
+  const areOld = (count: number, from: number): boolean => from >= 0 && prompts.slice(0, count).every((at, i) => rows[at] === old[from + i]);
+  let last = prompts.length - 1;
+  while (last > 0 && !areOld(last, old.length - last)) last--;
+  const at = prompts[last];
+  if (at === undefined) return null;
+  // the same words again: new only where the empty prompt stood, under the same rows, with none lost but at the top
+  const inPlace = at > 0 && rows.length > past.length && rows.slice(0, at).every((row, i) => row === past[past.length - at + i]);
+  return inPlace || !old.some((_, from) => areOld(last + 1, from)) ? rows.slice(at) : null;
+}
+
+/**
+ * What stands behind that prompt, as Claude's box would hold it: `❯` alone, or `❯ ` and the words. A row that wraps goes on
+ * without an indent.
+ */
+export function claudeReaderPrompt(live: string, past?: readonly string[]): string | null {
+  const body = claudeReaderBody(live, past);
+  return body && `❯${body.join("\n").slice(1).replace(/\u00a0/g, " ").trimEnd()}`;
 }
 
 /** Whether that prompt holds `pasted` and nothing else, blanks aside: where a row wraps, one is missing. */
-export function claudeReaderPasteMatches(live: string, pasted: string): boolean {
+export function claudeReaderPasteMatches(live: string, pasted: string, past: readonly string[] = []): boolean {
   const compact = (text: string): string => text.normalize("NFC").replace(/\s+/gu, "");
-  const ours = compact(`$${pasted}`);
-  const rows = boxlessRows(live) ?? [];
-  // a row of the message can start with a `$` too
-  return ours !== "$" && rows.some((row, at) => READER_PROMPT_RE.test(row) && compact(rows.slice(at).join("")) === ours);
+  const ours = compact(`$${pasted.replace(CLAUDE_UNDRAWN_RE, "").replace(CLAUDE_DIRECTION_RE, "\ufffd")}`);
+  return ours !== "$" && compact(claudeReaderBody(live, past)?.join("") ?? "") === ours;
 }
 
 /** Claude Code's placeholder for a paste or an image it folded, whole: `[Pasted text #1 +12 lines]`, `[Pasted text #1]`, `[Image #1]`, `[...Truncated text #1 +40 lines...]`. */
@@ -286,9 +313,9 @@ const FOLDED_PASTE_ONLY = /^\[(?:Pastedtext#\d+(?:\+(\d+)lines?)?|\.\.\.Truncate
 const FOLDED_SINGLE_LINE_MIN = 800;
 
 /** Whether the live box, or the prompt of a Claude without one, holds only a single folded text placeholder consistent with `pasted`. */
-export function claudeFoldedPasteMatches(live: string, pasted: string): boolean {
+export function claudeFoldedPasteMatches(live: string, pasted: string, past?: readonly string[]): boolean {
   const box = claudeInputBox(live);
-  const rows = box === null ? claudeReaderPrompt(live)?.split("\n") : box === "clipped" ? undefined : box.plain;
+  const rows = box === null ? claudeReaderPrompt(live, past)?.split("\n") : box === "clipped" ? undefined : box.plain;
   if (!rows?.[0]?.startsWith("❯")) return false;
   const compact = [withoutIdePill(rows[0].slice(1)), ...rows.slice(1)].join("").replace(/[\s\u00a0]+/g, "");
   const match = FOLDED_PASTE_ONLY.exec(compact);
@@ -303,8 +330,25 @@ export function claudeFoldedPasteMatches(live: string, pasted: string): boolean 
 /** Columns of its box Claude Code never writes on: the `❯ ` or the indent before a row, and two inside the rule. */
 const CLAUDE_BOX_MARGIN = 4;
 
-/** `text` as Claude Code's box holds a paste of it: a tab is four spaces, an accent is composed. */
-const claudePasted = (text: string): string => text.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").normalize("NFC");
+/** Invisible characters Claude Code never draws. It keeps them until the Enter, and then takes them out of the message itself. */
+const CLAUDE_UNDRAWN_RE = /[\0-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u1160\u180e\u200b\u200e\u200f\u2060-\u2065\u206a-\u206f\ufeff\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0000}-\u{e001f}]/gu;
+/** The marks that turn the direction of writing, which it draws as `\ufffd`. A message of several rows with one is cut to its first. */
+const CLAUDE_DIRECTION_RE = /[\u061c\u202a-\u202e\u2066-\u2069]/g;
+/** What its box does not draw either: a soft hyphen, an Arabic number sign, a variation selector on a character that takes none. */
+const CLAUDE_BOX_UNDRAWN_RE = /[\u00ad\u0600-\u0605\u06dd\u070f\u08e2]|(?<!\p{Emoji})[\ufe0e\ufe0f]|(?<=[0-9#*])\ufe0f(?!\u20e3)/gu;
+/** A zero-width joiner that joins nothing. It is drawn inside an emoji, and after an Indic virama. */
+const LOOSE_JOINER_RE = /(?<![\u094d\u09cd\u0a4d\u0acd\u0b4d\u0bcd\u0c4d\u0ccd\u0d4d\u0dca\u200d])\u200d+$/;
+
+/**
+ * `text` as Claude Code's box shows a paste of it: a tab is four spaces, an accent is composed, and what it does not draw is
+ * left out, so that a message with a zero-width space gets its Enter too. Nothing else is: an emoji never equals its parts.
+ * Measured character by character on 2.1.330, 2.1.353 and 2.1.354; Herdr 1 and herdr-core read the same.
+ */
+function claudePasted(text: string): string {
+  const shown = text.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").replace(CLAUDE_UNDRAWN_RE, "").replace(CLAUDE_BOX_UNDRAWN_RE, "")
+    .replace(CLAUDE_DIRECTION_RE, "\ufffd").replace(/[\u2028\u2029]/g, " ").normalize("NFC");
+  return shown.includes("\u200d") ? Array.from(graphemes.segment(shown), ({ segment }) => segment.replace(LOOSE_JOINER_RE, "")).join("") : shown;
+}
 
 /**
  * The rows Claude Code draws `text` on in a box as wide as `width`, without their indent. This is Claude's own rule

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { command, pauseRead, permissionHooks, screenPermission } from "./claude-permission.fake.ts";
@@ -16,7 +16,7 @@ import * as processStart from "../platform/process-start.ts";
 import * as windowsProcesses from "../platform/windows-processes.ts";
 import { claudeTranscriptPath } from "../agents/claude/transcript-claude.ts";
 import * as claudeSessions from "../agents/claude/claude-sessions.ts";
-import { claudeGeneration, claudeObservationEpoch, claudePendingTarget, claudeWriteTarget, currentClaudePane, foregroundChoice, forgetAbsentClaudePanes, selectedClaudePane, selectedPane } from "../agents/claude/claude-selection.ts";
+import { claudeGeneration, claudeGenerationAt, claudeObservationEpoch, claudePendingTarget, claudeWriteTarget, currentClaudePane, foregroundChoice, forgetAbsentClaudePanes, selectedClaudePane, selectedPane } from "../agents/claude/claude-selection.ts";
 
 const pane = "claude-selection";
 const original = crypto.randomUUID();
@@ -137,6 +137,70 @@ describe.skipIf(process.platform !== "linux")("foreground Claude selection", () 
     expect(queue.list()).toMatchObject([{ state: "queued" }]);
     expect(await queue.drain()).toEqual(mode === "stable" ? ["paste", "Enter"] : []);
     expect(queue.list()).toMatchObject(mode === "stable" ? [] : [{ state: "held" }]);
+  });
+
+  // the first message after a start: nothing has asked for this Claude's conversation yet
+  describe("a message sent at once before anyone looked at this Claude", () => {
+    const record = () => join(root, "sessions", `${front.pid}.json`);
+    /** The message comes a minute after Claude started and made its record. */
+    const later = () => {
+      const now = Date.now.bind(Date);
+      spyOn(Date, "now").mockImplementation(() => now() + 60_000);
+    };
+    /** The record written by that clock: a file's own times go by the real one. */
+    const rewritten = (sessionId: string) => {
+      select(sessionId);
+      utimesSync(record(), Date.now() / 1000, Date.now() / 1000);
+    };
+
+    it("goes to the conversation Claude's record named before the message came", async () => {
+      later();
+      const bound = await claudeQueue(pane, Promise.resolve()).now();
+      expect(bound).toEqual([claudeGeneration(pane, original)]);
+      expect(bound[0]).toBeDefined();
+    });
+
+    it.each([
+      ["names another conversation", () => rewritten(next)],
+      ["was written again, so nothing says what it named then", () => rewritten(original)],
+      ["is gone", () => rmSync(record())],
+    ])("is refused once the record %s since the message came", async (_what, happens) => {
+      later();
+      const lane = Promise.withResolvers<void>();
+      const queue = claudeQueue(pane, lane.promise);
+      const sent = queue.now();
+      happens();
+      lane.resolve();
+      expect(await sent).toEqual([]);
+      expect(queue.refusal()).toBe("pending_target_changed");
+    });
+
+    it("has no conversation proven by a record written again after it was opened, and before it is read", async () => {
+      later();
+      const read = claudeSessions.claudeForegroundSession;
+      spyOn(claudeSessions, "claudeForegroundSession").mockImplementationOnce((front, home, capture) =>
+        read(front, home, (unchanged, writtenAt) => { capture?.(unchanged, writtenAt); select(next); }));
+      expect(await claudeGenerationAt(pane, Date.now())).toBeUndefined();
+      // the read did name the new one, with the time of the old
+      expect(claudeGeneration(pane, next)).toBeString();
+    });
+
+    it.each([
+      ["has only just made its record", () => select(original)],
+      ["has not made its record yet", () => rmSync(record())],
+    ])("is told to wait while a Claude that just started %s", async (_what, happens) => {
+      happens();
+      const queue = claudeQueue(pane, Promise.resolve());
+      expect(await queue.now()).toEqual([]);
+      expect(queue.refusal()).toBe("agent_not_ready");
+    });
+
+    it("is refused while something else has the pane's input", async () => {
+      later();
+      const queue = claudeQueue(pane, Promise.resolve(), undefined, true);
+      expect(await queue.now()).toEqual([]);
+      expect(queue.refusal()).toBe("pending_target_changed");
+    });
   });
 
   it.each(["paste", "Enter"])("rereads the foreground at the queued %s write", async step => {
@@ -768,6 +832,35 @@ describe.skipIf(process.platform !== "linux")("foreground Claude selection", () 
     read.release();
     await expect(stale).rejects.toMatchObject({ code: "cancelled" });
     expect(claudeGeneration(pane)).toBe(state === "cleared" ? undefined : newer?.selection);
+  });
+
+  describe("a read that another one overtook, beside a record that was only written again", () => {
+    /** The next read of the record tells no conversation, and one that began later has told the same one as before. */
+    const overtaken = () => spyOn(claudeSessions, "claudeForegroundSession").mockImplementationOnce(async () => {
+      expect((await foregroundChoice(pane))?.value).toBe(original);
+      return null;
+    });
+
+    it.each(["before the screen", "after it"])("ends a send's check for good, %s: it may have seen another conversation", async when => {
+      const target = claudeWriteTarget(pane, (await foregroundChoice(pane))?.selection);
+      if (when === "before the screen") overtaken();
+      expect(await target.confirm(async () => { if (when !== "before the screen") overtaken(); return true; })).toBe(false);
+      expect([target.selected(), target.rewritten()]).toEqual([true, false]);
+    });
+
+    it("is not what a check says whose record was written again while another read ran", async () => {
+      const target = claudeWriteTarget(pane, (await foregroundChoice(pane))?.selection);
+      expect(await target.confirm(async () => { select(original); await foregroundChoice(pane); return true; })).toBe(false);
+      expect([target.selected(), target.rewritten()]).toEqual([true, true]);
+      expect(await target.confirm(async () => true)).toBe(true);
+    });
+
+    it("proves no conversation for a first message", async () => {
+      const later = Date.now() + 60_000;
+      expect(await claudeGenerationAt(pane, later)).toBe(claudeGeneration(pane, original)!);
+      overtaken();
+      expect(await claudeGenerationAt(pane, later)).toBeUndefined();
+    });
   });
 
   it("does not repeat a read of the pane that failed for another reason", async () => {

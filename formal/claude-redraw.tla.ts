@@ -3,33 +3,37 @@
  * (`apps/host/core/claude-redraw.ts`, used by `submitText` in `apps/host/core/composer.ts` and by `dispatchPendingText` in
  * `apps/host/core/pending-dispatch.ts`).
  *
- * Imports and drives the production `ClaudeRedraw` class and `claudeLookSays`, which decides each look. The screen counts
- * only when it is read, so each read of a look shows anything at all: Claude draws, a dialog opens or closes, a person
- * types or puts another paste in the place of ours, between two looks or between two reads of one. Every look and
- * every pause is a promise that one action settles, so the sender can be cut off, and somebody can type in Ovis, between
- * any two steps of the wait.
+ * Imports and drives the production `ClaudeRedraw` class, `claudeLookSays`, which decides each look, and `claudeCheckSays`,
+ * which decides the check around it. The screen counts only when it is read, so each read of a look shows anything at all:
+ * Claude draws, a dialog opens or closes, a person types or puts another paste in the place of ours, between two looks or
+ * between two reads of one. Every look, the read of Claude's record after one that passed, and every pause is a promise
+ * that one action settles, so the sender can be cut off, and somebody can type in Ovis, between any two steps of the wait.
  *
  * Verifies:
  * - `noForbiddenWrite`, judged at every write: a paste only over a box with nothing typed, or where the first look finds
  *   no box; Enter only with the message in the last read, never over an empty or a missing box, and on a folded paste only
  *   if no other words were seen since the paste; neither once the sender was cut off or somebody typed in Ovis during the
- *   wait, nor once any read met what stops this write, though it has gone since; one paste and one Enter at most; and no
- *   refusal without a reason.
+ *   wait, nor once any read met what stops this write, though it has gone since, or Claude's record named another
+ *   conversation, or was written again and not read; one paste and one Enter at most; and no refusal without a reason,
+ *   which a record written again is not.
  * - `oneSecondInAll`: the paste, its second check (herdr-core asks again) and the Enter wait REDRAW_WAIT_MS together.
  *
  * Bounds: 1 send, its paste checked twice and its Enter once, three reads a look with two pictures among them, pauses that
  * take 600 ms (a timer can only be late), so that the second one ends past the second.
  *
  * Left out: how a read of the screen becomes a `ClaudeBox` and whether the box is whole, which `claude-redraw-send.test.ts`
- * drives through the real send; Send anyway's own box; and the moment between the last look and the bytes, where the
- * write's synchronous guard stands. A queued message waits in the same steps; a turn that Claude begins by itself, which
- * ends its wait for the paste, is one more way to be cut off. The colours belong to a look's
+ * drives through the real send; Send anyway's own box; how `claudeWriteTarget` reads the record and tells that it was
+ * written again and that Claude runs in front, which `claude-selection.test.ts` drives; that it looks at the screen once
+ * more after that read; and the moment between its last step and the bytes, where the write's synchronous guard stands. A
+ * queued message waits in the same steps; a turn that Claude begins by itself, which ends its wait for the paste, is one
+ * more way to be cut off. The colours belong to a look's
  * middle read, and hold for another only when it shows the same box: a tip that a person typed out is not known for theirs
  * without them. Typing in Herdr's own terminal reaches the send only as words on the screen.
  *
- * Traceability: `apps/host/core/claude-redraw.ts`, `apps/host/core/composer.ts` (`claudeInputLook`, `drawn`)
+ * Traceability: `apps/host/core/claude-redraw.ts`, `apps/host/core/composer.ts` (`claudeInputLook`, `drawn`),
+ *   `apps/host/agents/claude/claude-selection.ts` (`claudeWriteTarget`)
  */
-import { type ClaudeBox, type ClaudeInputLook, claudeLookSays, ClaudeRedraw, REDRAW_WAIT_MS } from "../apps/host/core/claude-redraw.ts";
+import { type ClaudeBox, claudeCheckSays, type ClaudeInputLook, claudeLookSays, ClaudeRedraw, REDRAW_WAIT_MS } from "../apps/host/core/claude-redraw.ts";
 
 /**
  * `torn`: read in the middle of a redraw. `taken`: Claude's own tip, typed by a person now. `another`: somebody else's
@@ -57,7 +61,11 @@ let saidLast: ClaudeInputLook = "redrawing";
 let wordsSeen: Box | null = null;
 let wordsChanged = false;
 let sawStop = false;
+/** the conversation in Claude's record as a check begins, and whether Claude wrote the record again before it ended */
+let names: "ours" | "another" = "ours";
+let rewritten = false;
 let settleLook: ((look: ClaudeInputLook) => void) | null = null;
+let settleRecord: (() => void) | null = null;
 let settlePause: (() => void) | null = null;
 let violation: string | null = null;
 let overlong = false;
@@ -70,7 +78,19 @@ const newSend = (): ClaudeRedraw => new ClaudeRedraw(() => clock, (ms) => {
 });
 let redraw = newSend();
 const still = (): boolean => !calledOff;
-const look = (): Promise<ClaudeInputLook> => new Promise((resolve) => { settleLook = resolve; });
+/** One whole check: the record, the look at the screen, and whether the record is still the one it read. */
+const check = async (): Promise<ClaudeInputLook> => {
+  rewritten = false;
+  if (names === "another") {
+    sawStop = true;
+    saidLast = "refused";
+    return claudeCheckSays(false, "refused", false);
+  }
+  const says = await new Promise<ClaudeInputLook>((resolve) => { settleLook = resolve; });
+  if (says === "ready") await new Promise<void>((resolve) => { settleRecord = resolve; });
+  saidLast = rewritten ? "redrawing" : says;
+  return claudeCheckSays(says === "ready" && !rewritten, says, rewritten);
+};
 
 function write(on: "tip" | "ours"): void {
   const may: readonly Box[] = on === "ours" ? ["ours", "another"] : redraw.waited ? ["tip", "empty"] : ["tip", "empty", "missing"];
@@ -78,13 +98,15 @@ function write(on: "tip" | "ours"): void {
   if (on === "ours" && wordsChanged) violation = "pressed Enter on a paste that took the place of other words";
   if (redraw.waited && !still()) violation = "wrote after the wait was called off";
   if (sawStop) violation = "waited for what stops it to go";
+  if (rewritten) violation = "wrote with a record of Claude's that nothing had read";
 }
 
 /** The send is over: what it saw on the way tells nothing more, and would only be another state. */
 function end(as: "sent" | "refused"): void {
   step = as;
   clock = 0;
-  calledOff = sawStop = wordsChanged = false;
+  calledOff = sawStop = wordsChanged = rewritten = false;
+  names = "ours";
   wordsSeen = null;
   sawLast = "tip";
   saidLast = "redrawing";
@@ -94,7 +116,7 @@ function end(as: "sent" | "refused"): void {
 function ask(): void {
   sawLast = "tip";
   saidLast = "redrawing";
-  void redraw.passes(look, still).then((passed) => {
+  void redraw.passes(check, still).then((passed) => {
     if (!passed) {
       if (saidLast === "redrawing" && still() && clock < REDRAW_WAIT_MS) violation = "gave up early";
       end("refused");
@@ -136,7 +158,8 @@ function answer(first: Box, middle: Box, last: Box): ClaudeInputLook {
 /**
  * The look has made its reads: `early`, the one between them shows the last one's box already. Our paste is on none before
  * it is written. A box that only the first read shows counts for what it stops and for its words alone, so the values left
- * out there say what one of these does: `torn`, `empty` and `missing` nothing, `foreign` a stop, `taken` other words.
+ * out there say what one of these does: `torn`, `empty` and `missing` nothing, `foreign` a stop before the paste and other
+ * words after it, `taken` other words.
  */
 export const finishLook = (
   first: "tip" | "ours" | "words" | "another" | "dialog",
@@ -149,24 +172,34 @@ export const finishLook = (
   const middle = early ? last : first;
   sawLast = last;
   for (const read of [first, last]) {
-    if (read === "dialog" || read === "foreign" || (step !== "Enter" && read === "another")) sawStop = true;
-    if (step !== "Enter" || wordsChanged || !(read === "ours" || read === "words" || read === "another" || (read === "taken" && middle === "taken"))) continue;
+    if (read === "dialog" || (step !== "Enter" && (read === "foreign" || read === "another"))) sawStop = true;
+    if (step !== "Enter" || wordsChanged || !(read === "ours" || read === "words" || read === "another" || read === "foreign" || (read === "taken" && middle === "taken"))) continue;
     if (wordsSeen !== null && wordsSeen !== read) wordsChanged = true;
     wordsSeen = wordsChanged ? null : read;
   }
-  saidLast = answer(first, middle, last);
-  done(saidLast);
+  done(answer(first, middle, last));
 };
 
-export const finishPause = (): void => {
+/** Claude writes its record several times a turn: its status, the conversation's name, or another conversation. */
+export const finishRecord = (again: boolean): void => {
+  if (settleRecord === null) return;
+  const done = settleRecord;
+  settleRecord = null;
+  rewritten = again;
+  done();
+};
+
+/** `reads`: the conversation that the record names to the next check. */
+export const finishPause = (reads: "ours" | "another"): void => {
   if (settlePause === null) return;
   const done = settlePause;
   settlePause = null;
   clock += 600;
+  names = reads;
   done();
 };
 
-export const callOff = (): void => { if (settleLook !== null || settlePause !== null) calledOff = true; };
+export const callOff = (): void => { if (settleLook !== null || settleRecord !== null || settlePause !== null) calledOff = true; };
 
 export const noForbiddenWrite = (): boolean => violation === null && pastes <= 1 && enters <= pastes;
 export const oneSecondInAll = (): boolean => !overlong;

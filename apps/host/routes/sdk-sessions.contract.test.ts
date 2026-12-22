@@ -311,9 +311,9 @@ it("refuses an owner SDK send to an unverified Claude without writing to the pan
     const client = createNativeClient({ url: `http://127.0.0.1:${app.port}`, token });
     const agent = await agentPane(client, stateDir, id => { workspace = id; });
     herdr.herdrRpcCountingForTests(true);
-    // A Claude process name alone cannot identify the conversation the SDK would type into.
+    // A Claude process name alone cannot identify the conversation the SDK would type into. This one has only just started.
     await expect(client.sessions.get(agent.paneId).send("unverified", { signal: AbortSignal.timeout(8000) }))
-      .rejects.toMatchObject({ code: "pending_target_changed" });
+      .rejects.toMatchObject({ code: "agent_not_ready" });
     const counts = herdr.herdrRpcCounts();
     expect(PANE_WRITES.filter(method => counts[method] !== undefined)).toEqual([]);
   } finally {

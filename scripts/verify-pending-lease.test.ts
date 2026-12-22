@@ -151,7 +151,7 @@ describe("verify-pending-lease enforcement", () => {
       dispatchCaller.wholeDecls,
     )).not.toBe(extractLeaseCallerSlice(DISPATCH, dispatchCode, dispatchCaller.pattern, dispatchCaller.wholeDecls));
     // the typing guard answering yes when its check throws, and the refusal that holds the pane never holding it
-    const allowedBody = dispatchCode.slice(dispatchCode.indexOf("      const allowed = (): boolean => {"));
+    const allowedBody = dispatchCode.slice(dispatchCode.indexOf("      const allowed = (claudeHolds?: boolean): boolean => {"));
     const lenient = dispatchCode.replace(allowedBody, allowedBody.replace(/return false;/u, "return true;"));
     expect(lenient).not.toBe(dispatchCode);
     const neverHolds = dispatchCode.replace("const unannounced = !wrote && error instanceof CodexOwnScreenRefusal;", "const unannounced = false;");

@@ -143,8 +143,8 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
         const current = servedSelection(paneId);
         return current !== null && current.selection === token && !codexDisagrees(context.pane, current.threadId);
       };
-      const requireSelection = () => {
-        if (changed || !currentCodex() || claude?.current() === false || identity.piConflict) {
+      const requireSelection = (claudeHolds = claude?.current()) => {
+        if (changed || !currentCodex() || claudeHolds === false || identity.piConflict) {
           throw targetChanged("send-selection-changed");
         }
       };
@@ -325,9 +325,11 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
         pending.observe(paneId, "working", mark);
         throw new HerdrError("pending_wait", "The agent is working again; this message still waits for its next turn");
       }
-      const allowed = (): boolean => {
-        try { authorizePending(owner, paneId, lease); requireSelection(); return refusedPi === undefined; } catch { return false; }
+      const allowed = (claudeHolds?: boolean): boolean => {
+        try { authorizePending(owner, paneId, lease); requireSelection(claudeHolds); return refusedPi === undefined; } catch { return false; }
       };
+      // whether Claude's check may be asked again: a record it wrote since the last one is what the next one reads
+      const mayAskAgain = (typedBefore: number): boolean => allowed(claude?.selected()) && inputLedger.inputMark(paneId) === typedBefore;
       const target = identity.agySelection;
       let agyDraft = false;
       const confirmAgy = target === undefined ? undefined : async () => {
@@ -391,7 +393,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
       } else {
         const beforePaste = inputLedger.inputMark(paneId);
         // a turn Claude begins during the wait ends it: the paste would lie in its box without an Enter
-        const ready = claude && claudePasteDrawn(claude, redraw, paneId, lease.cols, null, () => allowed() && inTime() && !(waitForRest && queueHeld(paneId, true)) && inputLedger.inputMark(paneId) === beforePaste, claudePaste);
+        const ready = claude && claudePasteDrawn(claude, redraw, paneId, lease.cols, null, () => mayAskAgain(beforePaste) && inTime() && !(waitForRest && queueHeld(paneId, true)), claudePaste);
         const pasteTarget = ready ? withFinalConfirm(writer, ready.confirm, ready.ask) : firstAgy ? withFinalConfirm(writer, confirm(context.pane)) : { writer, confirm: confirm(context.pane) };
         await inputController.sendText(pasteTarget.writer, paneId, `\u001b[200~${closeMention(sent)}\u001b[201~`, { confirm: pasteTarget.confirm, guard: () => allowed() && inTime() && (wrote = true) }).catch((error: unknown) => {
           if (refusedFirstWrite(error)) wrote = false;
@@ -512,7 +514,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
       };
       const pasteConfirm = confirm(beforeEnter.pane);
       const enterConfirm = readsBox ? async () => (pasteConfirm === undefined || await pasteConfirm()) && await boxHolds() : pasteConfirm;
-      const drawn = claude && claudePasteDrawn(claude, redraw, paneId, lease.cols, closeMention(sent), () => allowed() && inputLedger.inputMark(paneId) === typedBefore, claudePaste);
+      const drawn = claude && claudePasteDrawn(claude, redraw, paneId, lease.cols, closeMention(sent), () => mayAskAgain(typedBefore), claudePaste);
       const enterTarget = drawn ? withFinalConfirm(writer, drawn.confirm, drawn.ask) : { writer, confirm: enterConfirm };
       await (steeringClaude && lease.windows === true
         ? inputController.sendText(enterTarget.writer, paneId, CLAUDE_CTRL_ENTER, { confirm: enterTarget.confirm, guard: () => allowed() && !(refused = resumed()) && claudePaste.stillVouches() })

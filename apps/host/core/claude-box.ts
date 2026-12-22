@@ -11,8 +11,8 @@ import type { PasteWatch } from "./paste-watch.ts";
 export type ClaudeInput = { restored: string } | { box: string } | { clear: string } | { pasted: string; over?: string | null | undefined; withheld?: true; watch?: PasteWatch };
 
 /** The words in the box, or in the prompt of a Claude that draws none; or that the box holds more than the pane shows. */
-export const claudeBoxWords = (screen: string): string | null =>
-  claudeInputBoxContent(screen) ?? (claudeInputDraft(screen, null) ? "clipped" : claudeReaderPrompt(screen));
+export const claudeBoxWords = (screen: string, past?: readonly string[]): string | null =>
+  claudeInputBoxContent(screen) ?? (claudeInputDraft(screen, null) ? "clipped" : claudeReaderPrompt(screen, past));
 
 /** Whether the box holds exactly what `expected` names: the message this write is about, or the box the person saw. */
 export function claudeBoxHolds(screen: string, colors: string | null, expected: ClaudeInput, redraw?: ClaudeRedraw): boolean {
@@ -25,9 +25,9 @@ export function claudeBoxHolds(screen: string, colors: string | null, expected: 
   // A later draft can have the same visible wrap, last rows or folded placeholder.
   // Never use those as evidence to clear it or accept a withheld Enter.
   if (expected.withheld) return false;
-  if (claudeReaderPasteMatches(screen, expected.pasted)) return true;
-  if (redraw && !redraw.only(claudeBoxWords(screen))) return false;
-  return claudeFoldedPasteMatches(screen, expected.pasted) || (colors !== null
+  if (claudeReaderPasteMatches(screen, expected.pasted, redraw?.past)) return true;
+  if (redraw && !redraw.only(claudeBoxWords(screen, redraw.past))) return false;
+  return claudeFoldedPasteMatches(screen, expected.pasted, redraw?.past) || (colors !== null
     && (claudePasteMatches(screen, expected.pasted) || (claudePasteEndMatches(screen, expected.pasted) && expected.watch?.vouches() === true)));
 }
 

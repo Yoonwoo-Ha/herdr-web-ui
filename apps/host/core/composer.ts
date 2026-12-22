@@ -31,7 +31,7 @@ import { isOmpProcess, ompLoadsIntegration } from "../agents/omp/omp.ts";
 import { omoHoldsNow } from "../agents/omo/omo.ts";
 import { OMO_PANE_LABELS, otherAgentProgram, otherReaderBeside } from "./omo-target.ts";
 import { processEnviron } from "../platform/process-env.ts";
-import { CLAUDE_CLEAR_INPUT_KEYS, claudeBoxRows, claudeClearableDraft, claudeDraftRows, claudeReaderPrompt, claudeInputBoxContent, claudeInputDraft, foldedPlaceholder, claudeInputEmpty, claudeRestoredDraft, claudeRewindOpen, claudeSendAnywayBox, historyEndShowsLive, sameAnsiBottom, samePlainBottom, viewportShowsLive } from "../agents/claude/claude-input.ts";
+import { CLAUDE_CLEAR_INPUT_KEYS, claudeBoxRows, claudeClearableDraft, claudeDraftRows, claudeReaderPast, claudeReaderPrompt, claudeInputBoxContent, claudeInputDraft, foldedPlaceholder, claudeInputEmpty, claudeRestoredDraft, claudeRewindOpen, claudeSendAnywayBox, historyEndShowsLive, sameAnsiBottom, samePlainBottom, viewportShowsLive } from "../agents/claude/claude-input.ts";
 import { hermesInputDraft } from "../agents/hermes/hermes-input.ts";
 import { bindCommandProcess, heldCandidate, lastChatSubmitted, noteCommandEvidence, noteSubmitted, prepareCommandSend } from "../panes/command-sends.ts";
 import { codexQuestionsCollapsed, parseInteractivePrompt } from "../panes/prompt-read.ts";
@@ -46,7 +46,7 @@ import { userHome } from "../../../packages/protocol/user-home.ts";
 import { claudeForegroundWaiting } from "../agents/claude/claude-store.ts";
 import { type GrokBeforeSend, grokEcho, grokQueue, sendGrokQueuedNow } from "./grok-queue.ts";
 import { claudeBox, claudeBoxHolds, claudeBoxWords, type ClaudeInput } from "./claude-box.ts";
-import { type ClaudeBox, type ClaudeInputLook, claudeLookSays, ClaudeRedraw } from "./claude-redraw.ts";
+import { type ClaudeBox, claudeCheckSays, type ClaudeInputLook, claudeLookSays, ClaudeRedraw } from "./claude-redraw.ts";
 import { withFinalConfirm } from "./target-guard.ts";
 import { drawsColour, inputRowState, POWERLINE_WORKING_RULE, readsTypedDraft, screenFromAnsi, typedDraft } from "../../../packages/protocol/input-row.ts";
 import { openCodeEditor } from "../../../packages/protocol/opencode-input.ts";
@@ -534,12 +534,13 @@ export async function freeClaudeBox(writer: Writer, paneId: string, working: boo
   if (claudeInputDraft(...await claudeBoxReads(paneId))) throw new HerdrError("input_draft", CLAUDE_INPUT_DRAFT_MESSAGE);
 }
 
+/** Whether the screen alone shows Claude's live prompt: its box, or the prompt of a Claude without one, with nothing behind it. */
 async function visibleClaudePrompt(paneId: string, screen: string): Promise<boolean> {
-  return claudeInputBoxContent(screen)?.startsWith("❯") === true && await claudeBoxLive(paneId, screen)
+  return (claudeReaderPrompt(screen) === "❯" || (claudeInputBoxContent(screen)?.startsWith("❯") === true && await claudeBoxLive(paneId, screen)))
     && (await paneRead({ paneId, source: "detection", format: "text" })).text === screen;
 }
 
-const claudeNotReady = (): HerdrError => new HerdrError("agent_not_ready", "Wait for Claude to finish starting before sending.");
+export const claudeNotReady = (): HerdrError => new HerdrError("agent_not_ready", "Wait for Claude to finish starting before sending.");
 
 async function claudeInputFault(pane: HerdrPane): Promise<HerdrError | undefined> {
   if (pane.agent_status === "blocked") return new HerdrError("agent_blocked", "Claude is waiting for an answer in the terminal.");
@@ -574,14 +575,15 @@ export function claudePasteDrawn(target: ReturnType<typeof claudeWriteTarget>, r
       }).catch(() => false);
     },
     ask: (whole: () => Promise<boolean>): Promise<boolean> =>
-      redraw.passes(async () => await whole() ? "ready" : look === "redrawing" ? look : "refused", still),
+      redraw.passes(async () => claudeCheckSays(await whole(), look === "target" ? "refused" : look, target.rewritten()), still),
   };
 }
 
 /**
  * One look at Claude's box: reads the screen, tells what each read shows and leaves the answer to claudeLookSays. `redraw`
- * is the send's own, which looks again after a redraw. `needsBox`: only a `❯` box on the live screen can take the write.
- * `box` is what the last read showed. Throws for a dialog or the rewind list (claudePlainRead).
+ * is the send's own, which looks again after a redraw. `needsBox`: only a `❯` box on the live screen, or the empty
+ * prompt of a Claude without one, can take the paste. `box` is what the last read showed. Throws for a dialog or the
+ * rewind list (claudePlainRead).
  */
 async function claudeInputLook(paneId: string, cols: number | undefined, expected?: ClaudeInput, needsBox = false, redraw?: ClaudeRedraw): Promise<{ says: ClaudeInputLook; box: ClaudeBox }> {
   const reads: string[] = [];
@@ -592,13 +594,14 @@ async function claudeInputLook(paneId: string, cols: number | undefined, expecte
   const screen = await claudePlainRead(paneId, reads);
   // the colours were read with `live`, and say nothing about a read that shows another box
   const asLive = (read: string): boolean => live !== null && samePlainBottom(live, read, claudeBoxRows(read));
-  const settled = asLive(screen) && claudeBoxWords(screen) !== ""
-    && (!needsBox || (await claudeBoxLive(paneId, screen) && await claudePlainRead(paneId, reads) === screen));
+  const prompt = claudeReaderPrompt(screen);
+  const settled = asLive(screen) && claudeBoxWords(screen) !== "" && (!needsBox
+    || (((expected ? prompt !== null : prompt === "❯") || await claudeBoxLive(paneId, screen)) && await claudePlainRead(paneId, reads) === screen));
 
   const pasted = expected && "pasted" in expected ? expected.pasted : undefined;
   const shown = reads.map((read) => {
     const its = asLive(read) ? colors : null;
-    const words = claudeBoxWords(read);
+    const words = claudeBoxWords(read, redraw?.past);
     // a prompt without a box is read without its colours
     const unknown = its === null && (claudeInputDraft(read, null) || (words !== "❯" && claudeReaderPrompt(read) !== null));
     return { words, typed: unknown ? null : claudeInputDraft(read, its), box: maskedPrompt(read, cols) ? "waits" as const : claudeBox(read, its, pasted) };
@@ -614,7 +617,10 @@ async function claudeInputLook(paneId: string, cols: number | undefined, expecte
     holds: expected !== undefined && claudeBoxHolds(screen, colors, expected, redraw),
     again: redraw?.waited === true,
   });
-  if (!expected && says === "ready") redraw?.untyped(last.words);
+  if (redraw && !expected && says === "ready") {
+    redraw.untyped(last.words);
+    redraw.past = claudeReaderPast(screen);
+  }
   return { says, box: last.box };
 }
 
@@ -899,6 +905,8 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
         const claude = claudeRoots !== null;
         const target = claude && localClaude(identity?.agent) ? claudeWriteTarget(paneId, submittedClaude) : undefined;
         if (submittedClaude !== identity?.claudeSelection || (submittedClaude && !target)) {
+          // no Claude was known in the pane when the message was checked: it has only just started
+          if (submittedClaude === undefined && verified?.agent === null) throw claudeNotReady();
           throw withCheck(new HerdrError("pending_target_changed", "Claude's conversation changed. Continue in the terminal."), "claude-selection-changed");
         }
         seen = claudeRoots?.processes;
@@ -1256,8 +1264,7 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
            */
           const drawn = (own: 0 | 1, check = authorize) => (confirmed: () => Promise<boolean>): Promise<boolean> => redraw.passes(async () => {
             refused = undefined;
-            if (await confirmed()) return "ready";
-            return look === "redrawing" ? look : "refused";
+            return claudeCheckSays(await confirmed(), look, target.rewritten());
           }, () => {
             if (inputLedger.inputMark(paneId) !== typedBefore + own) return false;
             try {

@@ -38,8 +38,8 @@ export interface ClaudeLook {
 
 /** What a look says. The order is the point: what stops a send is asked before whether the picture still changes. */
 export function claudeLookSays({ at, over = false, reads, settled, typed, holds, again }: ClaudeLook): ClaudeInputLook {
-  // known without colours, so any one read is enough
-  if (reads.some((box) => box === "waits" || (!over && (box === "foreign" || (box === "folded" && at === "paste"))))) return "refused";
+  // known without colours, so any one read is enough. After the paste only what waits for a person is: words in our place may go
+  if (reads.some((box) => box === "waits" || (at === "paste" && !over && (box === "foreign" || box === "folded")))) return "refused";
   if (!settled) return "redrawing";
   if (holds) return "ready";
   // nothing but the message itself says that the paste is there: not an empty box, nor half of it
@@ -47,6 +47,15 @@ export function claudeLookSays({ at, over = false, reads, settled, typed, holds,
   if (over || typed) return "refused";
   // without a box there are no colours to check
   return (reads.at(-1) === "none" ? again : typed === null) ? "redrawing" : "ready";
+}
+
+/**
+ * What one whole check says: its looks at the screen and its target. `rewritten`: only a record Claude wrote again stopped
+ * it (claudeWriteTarget), which the next check reads anew, as it does a screen that was redrawn.
+ */
+export function claudeCheckSays(passed: boolean, look: ClaudeInputLook, rewritten: boolean): ClaudeInputLook {
+  if (passed) return "ready";
+  return look === "redrawing" || rewritten ? "redrawing" : "refused";
 }
 
 /** How long one send waits in all for Claude to finish drawing, its paste and its Enter together. */
@@ -65,6 +74,8 @@ const compact = (box: string): string => box.replace(/\s+/gu, "");
 export class ClaudeRedraw {
   /** An earlier look of this write met a redraw: to a later one, a missing box is no answer. */
   waited = false;
+  /** What stood above the empty prompt before the paste, of a Claude that draws for a screen reader (claudeReaderPast). */
+  past: readonly string[] | undefined;
   private left = REDRAW_WAIT_MS;
   private bare = EMPTY_BOX;
   /** The words the box showed since the paste: null for none, false for more than one kind. */

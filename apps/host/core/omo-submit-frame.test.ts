@@ -130,13 +130,14 @@ async function claude(argv: string[]): Promise<Process> {
   return process;
 }
 
-/** The host below the socket. `look` is one pass of the hub: its OmO tracker, and the Claude it reads for the chat. */
-function host() {
+/** The host below the socket. `look` is one pass of the hub: its OmO tracker, and the Claude it reads for the chat. `looking`: it looks again as the send reads the pane. */
+function host(looking = false) {
   const snapshot = (): SessionSnapshot => ({ panes: [raw()] }) as SessionSnapshot;
   const tracker = createOmoStatus({ discover: omoPanes, snapshot: async () => snapshot(), onChange() {}, onFound() {}, refreshMs: 0 });
   const frames: ServerMessage[] = [];
   const { owner, delivery, settled } = attachedQueue(() => tracker.apply(snapshot()).panes[0]!, (frame) => frames.push(frame), {
-    paneId: ID, deadline: 20_000, omo: tracker,
+    paneId: ID, deadline: 20_000, omo: tracker, laneBusy: () => false,
+    ...(looking ? { clientSnapshot: async () => { await tracker.refresh([raw()]); return tracker.apply(snapshot()); } } : {}),
     submitText: createSubmitText({
       options: { submitDelayMs: 0 }, lastTyped: new Map(), attachments: new Map(), terminalAttach: async () => false,
       SUBMIT_DEADLINE_MS: 20_000, TYPED_SETTLE_MS: 0, DRAFT_CLEAR_WAIT_MS: 0, DRAFT_CLEAR_POLL_MS: 0, SUBMIT_DELAY_MS: 0,
@@ -252,6 +253,17 @@ describe.skipIf(process.platform !== "linux").each(ways)("a submit frame for an 
     await app.send(delivery);
     expect(writes).toEqual(pasted(delivery).slice(0, 1));
   });
+});
+
+it.skipIf(process.platform !== "linux")("says that the target changed, not to wait, when a Claude that has only just started took the OmO's place", async () => {
+  const own = await omo();
+  front = [own, await claude([...FED])];
+  const app = host(true);
+  expect(await app.look()).toBe(SESSION);
+  rmSync(holder(SESSION, own.pid));
+  front = [await claude(["claude"])];
+  expect(await app.send("immediate")).toMatchObject({ ok: false, code: "pending_target_changed" });
+  expect(writes).toEqual([]);
 });
 
 describe.skipIf(process.platform !== "linux").each(["immediate", "queue"] as const)("a submit frame for a person's Claude, sent %s", (delivery) => {

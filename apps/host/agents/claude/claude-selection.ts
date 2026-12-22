@@ -2,7 +2,7 @@ import { OVIS_CLAUDE_SOURCE } from "../../../../packages/protocol/live-session.t
 import type { AgentSessionInfo, PaneInfo } from "../../../../packages/protocol/runtime-api.ts";
 import { paneGet, paneProcessInfo, snapshotProcessInfo, type ProcessInfo } from "../../herdr/client.ts";
 import { claudeGeneration, observeClaude, unlessOvertaken } from "./claude-generation.ts";
-import { claudeForegroundSession } from "./claude-sessions.ts";
+import { claudeForegroundSession, type RecordGuard } from "./claude-sessions.ts";
 import { claudeProcesses } from "./transcript-claude.ts";
 import { foregroundStamp, processAlive, processStartIdentity } from "../../platform/process-start.ts";
 import { freshWindowsProcessTableEntry, tryWindowsProcessTable, windowsProcessStarted, windowsTableWatermark } from "../../platform/windows-processes.ts";
@@ -10,13 +10,32 @@ import { freshWindowsProcessTableEntry, tryWindowsProcessTable, windowsProcessSt
 export { claudeGeneration, claudeObservationEpoch, forgetAbsentClaudePanes, unlessOvertaken } from "./claude-generation.ts";
 
 /** Hooks and runtime reads share one generation. A late read cannot undo a newer observed switch. */
-export async function foregroundChoice(paneId: string, known?: ProcessInfo | null, capture?: (unchanged: () => boolean) => void) {
+export async function foregroundChoice(paneId: string, known?: ProcessInfo | null, capture?: RecordGuard) {
   const observe = observeClaude(paneId);
   const front = await claudeProcesses(paneId, known);
   const only = front.length === 1 ? front[0] : undefined;
   const value = only ? await claudeForegroundSession(front, undefined, capture) : null;
   return observe(only?.pid, value);
 }
+
+/** A file's time can be this much behind the clock (a kernel's tick, 15.6 ms on Windows). */
+const FILE_CLOCK_MS = 20;
+/** A Claude this young may not have named its first conversation: it does as its input box appears, 0.2 to 0.5 s after its start here. */
+const CLAUDE_START_MS = 10_000;
+
+/**
+ * For a message that came at `since`, before anyone had looked at the pane's Claude: the generation of the conversation it
+ * had by then. Its record names one and was not written since, nor between the look at its time and the end of this read,
+ * and Claude writes it whenever it changes the conversation. Undefined when that is not proven, nor by a read that another
+ * one overtook: it may have seen another conversation.
+ */
+export async function claudeGenerationAt(paneId: string, since: number): Promise<string | undefined> {
+  let written = Infinity, unchanged = () => false;
+  const choice = await foregroundChoice(paneId, undefined, (same, at) => { unchanged = same; written = at; }).catch(() => null);
+  return choice && written < since - FILE_CLOCK_MS && unchanged() ? choice.selection : undefined;
+}
+
+export const claudeJustStarted = (birth: number | null | undefined, now: number): boolean => birth != null && now - birth < CLAUDE_START_MS;
 
 export function selectedPane(paneId: string): Promise<PaneInfo> {
   return unlessOvertaken(async () => selectedClaudePane(await paneGet(paneId)));
@@ -46,28 +65,41 @@ export async function selectedClaudePane(pane: PaneInfo, known?: ProcessInfo | n
   return { ...pane, agent_session: session };
 }
 
-/** The generation belongs to the caller, never to the later read that authorizes a write. */
+/**
+ * The generation belongs to the caller, never to the later read that authorizes a write. `rewritten`: the last `confirm`
+ * passed until Claude wrote its record again, which it does several times a turn (its status, the name it gives the
+ * conversation). That refuses the write, as nothing says what the new record names. Another `confirm` reads it.
+ */
 export function claudeWriteTarget(paneId: string, selection: string | undefined) {
   const selected = () => selection !== undefined && claudeGeneration(paneId) === selection;
   let unchanged: (() => boolean) | undefined;
+  let rewritten = false;
   const current = () => selected() && unchanged?.() !== false;
   const confirm = async (dialog?: () => Promise<boolean>): Promise<boolean> => {
+    rewritten = false;
     if (!selected()) return false;
     const live = await foregroundChoice(paneId, undefined, check => { unchanged = check; }).catch(() => null);
     if (!live || live.selection !== selection) return false;
+    let inFront = () => true;
     // the terminal can change hands during the last screen read without changing either PID file
     if (process.platform === "linux" && unchanged) {
       const record = unchanged;
       const stamp = foregroundStamp(live.pid);
       if (stamp === null) return false;
-      unchanged = () => record() && foregroundStamp(live.pid) === stamp;
+      inFront = () => foregroundStamp(live.pid) === stamp;
+      unchanged = () => record() && inFront();
     }
-    if (!dialog) return current();
-    if (!await dialog() || !current()) return false;
+    const holds = (): boolean => {
+      if (current()) return true;
+      rewritten = selected() && inFront();
+      return false;
+    };
+    if (!dialog) return holds();
+    if (!await dialog() || !holds()) return false;
     const after = await foregroundChoice(paneId).catch(() => null);
-    return after?.pid === live.pid && after.selection === selection && current() && await dialog() && current();
+    return after?.pid === live.pid && after.selection === selection && holds() && await dialog() && holds();
   };
-  return { current, confirm, selection: () => selection };
+  return { current, confirm, selected, rewritten: () => rewritten, selection: () => selection };
 }
 
 /** The process table read now, never the one the polls of a few seconds share: a Claude that has gone is still in that one. */

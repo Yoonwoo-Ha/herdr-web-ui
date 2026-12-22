@@ -45,8 +45,8 @@
     },
     {
       "name": "waits-for-somebodys-command-to-go",
-      "before": "(!over && (box === \"foreign\" || (box === \"folded\" && at === \"paste\")))",
-      "after": "(!over && box === \"folded\" && at === \"paste\")",
+      "before": "(at === \"paste\" && !over && (box === \"foreign\" || box === \"folded\"))",
+      "after": "(at === \"paste\" && !over && box === \"folded\")",
       "breaks": "noForbiddenWrite"
     },
     {
@@ -59,6 +59,18 @@
       "name": "writes-after-it-was-called-off",
       "before": "return look === \"ready\" && still();",
       "after": "return look === \"ready\";",
+      "breaks": "noForbiddenWrite"
+    },
+    {
+      "name": "takes-a-record-written-again-for-the-same",
+      "before": "  if (passed) return \"ready\";",
+      "after": "  if (passed || rewritten) return \"ready\";",
+      "breaks": "noForbiddenWrite"
+    },
+    {
+      "name": "gives-up-on-a-record-written-again",
+      "before": "look === \"redrawing\" || rewritten ?",
+      "after": "look === \"redrawing\" ?",
       "breaks": "noForbiddenWrite"
     }
   ]
