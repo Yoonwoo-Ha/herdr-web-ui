@@ -1,16 +1,10 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import { act } from "react";
 
-import type { HerdrCoreFacts, HerdrRuntimeFacts } from "../../../../packages/protocol/machines.ts";
 import type { MovePlan, MovePlanResponse } from "../../../../packages/protocol/runtime-move.ts";
-import { openPage, type Page } from "../lib/page.fixture.ts";
 import { restartState } from "../lib/runtimeSwitch.ts";
-import { SettingsProvider } from "../lib/settings.ts";
-import { RuntimeFacts } from "./SettingsAboutPage.tsx";
+import { button, dialog, openMovePage, text, until, type MovePage } from "./RuntimeMove.fixture.ts";
 
-/** the desktop app's own server: herdr-core, locked, and herdr's TUI running beside it with work to bring in */
-const facts: HerdrRuntimeFacts = { serving: "herdr-core", source: "env", tui: { installed: true, running: true }, app_installed: false, switch_to: null, locked: "desktop" };
-const CORE: HerdrCoreFacts = { version: "0.1.23", session: "ovis", running: true };
 const plan: MovePlan = {
   workspaces: [{ workspace_id: "w1", name: "web", tabs: [{ tab_id: "t1", name: "1", root: { split: "right", ratio: 0.5, first: { pane: "p1" }, second: { pane: "p2" } } }] }],
   panes: [
@@ -21,50 +15,22 @@ const plan: MovePlan = {
   revision: "r",
 };
 
-let page: Page;
+let move: MovePage;
 let answer: MovePlanResponse;
-let fetchSpy: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
-let intervalSpy: ReturnType<typeof spyOn<typeof globalThis, "setInterval">>;
-
 beforeEach(() => {
-  page = openPage();
-  page.setGlobals({ Event: page.window.Event, matchMedia: page.window.matchMedia.bind(page.window) });
-  Object.defineProperty(page.window.HTMLElement.prototype, "getAnimations", { configurable: true, value: () => [] });
-  fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request) => {
-    const url = new URL(input instanceof Request ? input.url : input, "http://localhost");
-    if (url.pathname === "/api/health") return Response.json({ herdr_runtime: facts, web_ui: { boot_id: "boot-1" } });
-    if (url.pathname === "/api/runtime/move") return Response.json(answer);
-    return new Response(null, { status: 503 });
-  }, { preconnect: () => {} }));
-  intervalSpy = spyOn(globalThis, "setInterval").mockImplementation((() => 1) as unknown as typeof setInterval);
+  // the desktop app's own server: herdr-core, locked, and herdr's TUI running beside it with work to bring in
+  move = openMovePage({ answer: () => answer, rows: {
+    version: "0.1.23",
+    runtime: "herdr-core",
+    core: { version: "0.1.23", session: "ovis", running: true },
+    facts: { serving: "herdr-core", source: "env", tui: { installed: true, running: true }, app_installed: false, switch_to: null, locked: "desktop" },
+  } });
 });
-afterEach(async () => {
-  await page.close();
-  fetchSpy.mockRestore();
-  intervalSpy.mockRestore();
-});
-
-async function until(shown: () => boolean): Promise<void> {
-  for (let turn = 0; turn < 100 && !shown(); turn++) await act(async () => { await Promise.resolve(); });
-  expect(shown()).toBe(true);
-}
-const button = (label: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((element) => element.textContent === label) ?? null;
-const dialog = () => document.body.querySelector<HTMLElement>(".runtime-move[role=dialog]");
-const text = (): string => document.body.textContent ?? "";
-
-/** `label`: the row's button as the import's state names it */
-async function open(label = "Bring in…"): Promise<void> {
-  await page.render(<SettingsProvider>
-    <RuntimeFacts version="0.1.23" runtime="herdr-core" core={CORE} facts={facts} bootId="boot-1" onOpenPane={() => {}} />
-  </SettingsProvider>);
-  await until(() => button(label) !== null);
-  await act(async () => { button(label)!.click(); });
-  await until(() => dialog() !== null);
-}
+afterEach(() => move.close());
 
 test("offers bringing herdr's work in from the herdr TUI row of the desktop app, with the plan and no switch", async () => {
   answer = { available: true, mode: "import", plan, status: { state: "idle" } };
-  await open();
+  await move.open("Bring in…");
   expect(dialog()?.querySelector("h2")?.textContent).toBe("Bring herdr's work into the app");
   expect(button("Switch the view only, without moving")).toBeNull();
   expect(button("Bring everything in once all work is done")).not.toBeNull();
@@ -77,7 +43,7 @@ test("while it waits, leaves herdr's agents and commands to the person: no End, 
     { pane_id: "p3", cwd: "/w/logs", name: null, verdict: { kind: "busy", reason: "command_running", agent: null, command: "sleep" } },
     { pane_id: "p4", cwd: "/w/build", name: null, verdict: { kind: "busy", reason: "command_running", agent: null, command: "make" } }] };
   answer = { available: true, mode: "import", plan: running, status: { state: "waiting", revision: "r", stopping: [{ pane_id: "p3", force: true }] } };
-  await open("Waiting…");
+  await move.open("Waiting…");
   expect(dialog()?.dataset["view"]).toBe("waiting");
   expect(text()).toContain("sleep running");
   expect(text()).toContain("make running");
@@ -87,7 +53,7 @@ test("while it waits, leaves herdr's agents and commands to the person: no End, 
 
 test("shows an interrupted import from the herdr TUI row while herdr is closed", async () => {
   answer = { available: false, reason: "no_herdr_tui", mode: "import", status: { state: "interrupted", reason: "server_stopped", left: [] } };
-  await open("See the last import…");
+  await move.open("See the last import…");
   expect(dialog()?.dataset["view"]).toBe("result");
   expect(text()).toContain("A server stopped partway");
   expect(button("Try again")).toBeNull();
@@ -95,14 +61,14 @@ test("shows an interrupted import from the herdr TUI row while herdr is closed",
 
 test("says what may still run in the app when an import's rollback could not end it", async () => {
   answer = { available: true, mode: "import", plan, status: { state: "rolled_back", reason: "failed: split failed", left: [], uncleared: true } };
-  await open();
+  await move.open("Bring in…");
   expect(dialog()?.dataset["view"]).toBe("result");
   expect(text()).toContain("Some terminals the import started in the app may still run.");
 });
 
 test("says the work runs in the app once done, and waits for no restart", async () => {
   answer = { available: true, mode: "import", plan, status: { state: "done" } };
-  await open();
+  await move.open("Bring in…");
   expect(dialog()?.dataset["view"]).toBe("done");
   expect(text()).toContain("herdr's work now runs in the app.");
   expect(dialog()?.querySelector("footer .btn-primary")).toBeNull();
@@ -113,7 +79,7 @@ test("says the work runs in the app once done, and waits for no restart", async 
 
 test("returns from a finished import to a fresh plan only after its terminals have ended", async () => {
   answer = { available: true, mode: "import", plan, status: { state: "done" }, can_import_again: true };
-  await open();
+  await move.open("Bring in…");
   const freshPlan = dialog()?.querySelector<HTMLButtonElement>("footer .btn-primary");
   expect(freshPlan?.textContent).toBe("Bring in…");
   await act(async () => { freshPlan!.click(); });
@@ -123,14 +89,14 @@ test("returns from a finished import to a fresh plan only after its terminals ha
 
 test("keeps the completed import on screen if its refreshed plan no longer offers another import", async () => {
   answer = { available: true, mode: "import", plan, status: { state: "done" }, can_import_again: true };
-  await open();
+  await move.open("Bring in…");
   const freshPlan = dialog()?.querySelector<HTMLButtonElement>("footer .btn-primary");
   expect(freshPlan).not.toBeNull();
-  const poll = intervalSpy.mock.calls.find(([, delay]) => delay === 2000)?.[0];
+  const poll = move.intervals.mock.calls.find(([, delay]) => delay === 2000)?.[0];
   if (typeof poll !== "function") throw new Error("the import dialog did not start polling");
   const previous = Response.json(answer);
   const delayed = Promise.withResolvers<Response>();
-  fetchSpy.mockReturnValueOnce(delayed.promise);
+  move.fetch.mockReturnValueOnce(delayed.promise);
   poll();
   answer = { available: true, mode: "import", plan, status: { state: "done" } };
   await act(async () => { freshPlan!.click(); });
