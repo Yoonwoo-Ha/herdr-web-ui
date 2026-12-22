@@ -9,7 +9,7 @@ final class ReviewTests: XCTestCase {
     // MARK: the app's own host answers only its own pages
 
     func testTheAppsOwnHostAnswersItsOwnPages() {
-        for path in ["", "/", "/index.html", "/error.html", "/shell.js", "/connect.js", "/pretendard.css", "/demo/index.html", "/demo/assets/index-Ab3_x9.js",
+        for path in ["", "/", "/index.html", "/error.html", "/shell.js", "/pc-address.js", "/connect.js", "/pretendard.css", "/demo/index.html", "/demo/assets/index-Ab3_x9.js",
                      "/demo/assets/PretendardVariable.subset.92-abc.woff2", "/ovis%20sheep.svg", "/demo/"] {
             XCTAssertTrue(Home.ownPagePath(path), path)
         }

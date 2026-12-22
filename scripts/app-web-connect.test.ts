@@ -1,10 +1,13 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
+import { writePages } from "../apps/mobile/scripts/pages.ts";
 import { chromePath } from "./chrome-path.ts";
 
-/** The phone app's own page (apps/mobile/web), served as the app serves it. */
-const WEB = new URL("../apps/mobile/web/", import.meta.url);
+/** The phone app's own pages as the app carries them (apps/mobile/scripts/pages.ts), served as the app serves them. */
+let www = "";
 // skipped, not failed, on a machine with no browser to drive (the browser lane always has one)
 const noBrowser = !existsSync(chromePath());
 // a page's own waits are 5 s each, and a test may wait twice
@@ -14,13 +17,13 @@ let browser: Browser;
 let page: Page;
 /** what the page threw: none, in every test */
 let thrown: string[] = [];
-beforeAll(async () => { if (!noBrowser) browser = await chromium.launch({ executablePath: chromePath(), args: ["--no-sandbox", "--disable-dev-shm-usage"] }); });
+beforeAll(async () => { if (noBrowser) return; www = mkdtempSync(join(tmpdir(), "app-web-connect-")); await writePages(www); browser = await chromium.launch({ executablePath: chromePath(), args: ["--no-sandbox", "--disable-dev-shm-usage"] }); });
 afterEach(async () => {
   await page?.close();
   expect(thrown).toEqual([]);
   thrown = [];
 });
-afterAll(async () => { await browser?.close(); });
+afterAll(async () => { await browser?.close(); if (www !== "") rmSync(www, { recursive: true, force: true }); });
 
 const SCOPE = "https://app.ovis.sh/s/0123456789abcdef0123456789abcdef/";
 const SSH_PC = { origin: "http://127.0.0.1:47320", label: "me@studio", user: "me", host: "studio.lan", port: 22, auth: "phone-key", keyType: "", hostKeyAlgorithm: "ssh-ed25519", fingerprint: "SHA256:abc" };
@@ -66,7 +69,7 @@ async function chooser(saved: string[], options: Options = {}) {
     // the account service names its sign-ins (GET /v1/providers): two of the three
     if (url.hostname !== "chooser.test") return route.fulfill({ json: { providers: ["github", "apple"], device: ["github"] } });
     if (url.pathname === "/demo/index.html") return route.fulfill({ contentType: "text/html", body: "<title>demo</title>" });
-    const file = Bun.file(new URL(`.${url.pathname}`, WEB));
+    const file = Bun.file(join(www, url.pathname));
     if (!(await file.exists())) return route.fulfill({ status: 404 });
     let text = await file.text();
     if (url.pathname === "/shell.js") {
@@ -344,8 +347,9 @@ async function errorPage(state: Record<string, unknown>, locale = "en-US") {
   }, state);
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
-    const file = Bun.file(new URL(`.${url.pathname}`, WEB));
-    if (url.hostname !== "chooser.test" || !(await file.exists())) return route.fulfill({ status: 404 });
+    const file = Bun.file(join(www, url.pathname));
+    // alone, as Android serves it while a PC is open: a file beside it would be missing there
+    if (url.href !== "https://chooser.test/error.html") return route.fulfill({ status: 404 });
     return route.fulfill({ contentType: file.type, body: await file.text() });
   });
   await page.goto("https://chooser.test/error.html");
@@ -401,6 +405,21 @@ describe("the error page", () => {
       await errorPage({ last: "https://desk.example.com", current: "https://desk.example.com", failure, kind: "", app: HOSTED });
       expect([failure, await page.locator("#reason").textContent()]).toEqual([failure, said]);
       expect([failure, (await shownText()).includes("net::")]).toEqual([failure, false]);
+      await page.close();
+    }
+  });
+
+  test.skipIf(noBrowser)("tells a home address, a Tailscale one, this phone itself and a public server apart when none answers", async () => {
+    for (const [host, shown] of [
+      ["192.168.0.10", ["network"]], ["172.31.0.1", ["network"]], ["169.254.1.2", ["network"]], ["[fd00::1]", ["network"]], ["[fe80::1]", ["network"]], ["studio", ["network"]], ["pc.home.arpa", ["network"]],
+      ["100.64.0.1", ["tailscale", "network"]], ["[fd7a:115c:a1e0::1]", ["tailscale", "network"]], ["desk.tail1234.ts.net", ["tailscale", "network"]],
+      ["localhost", ["loopback", "network"]], ["127.1.2.3", ["loopback", "network"]], ["[::1]", ["loopback", "network"]],
+      ["172.32.0.1", ["public"]], ["100.128.0.1", ["public"]], ["[2001:db8::1]", ["public"]], ["local.example.com", ["public"]], ["127.example.com", ["public"]],
+    ] as const) {
+      const pc = `http://${host}:7317`;
+      await errorPage({ last: pc, current: pc, failure: "net::ERR_CONNECTION_TIMED_OUT", kind: "timeout", app: HOSTED });
+      const visible = await page.evaluate(() => ["tailscale", "refused", "loopback", "network", "public", "relay", "check"].filter((id) => !document.getElementById(id)!.hidden));
+      expect([host, visible]).toEqual([host, [...shown]]);
       await page.close();
     }
   });

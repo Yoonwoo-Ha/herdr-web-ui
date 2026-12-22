@@ -458,7 +458,6 @@
   "scripts/alignment-demo-regression.ts": 3,
   "scripts/android-ime-regression.ts": 3,
   "scripts/app-bundled-shell.test.ts": 2,
-  "scripts/app-shell.test.ts": 1,
   "scripts/chat-greeting-demo-regression.ts": 1,
   "scripts/chat-history-browser-qa.ts": 1,
   "scripts/chat-history-fixture.tsx": 1,

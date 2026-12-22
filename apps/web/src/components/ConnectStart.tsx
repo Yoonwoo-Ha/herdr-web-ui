@@ -5,7 +5,8 @@ import { segmentedClasses } from "./ui/segmented.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
 import { usePcWayWord, type PcWay } from "../lib/pcWay.ts";
 import { callNative, hasNativeMethod, hasNativePlugin } from "../lib/nativeApp.ts";
-import { isLoopbackHost, tailnetHost } from "../lib/phone.ts";
+import { addressLabel, savedWay } from "../../../../packages/protocol/pc-address.ts";
+import { isLoopbackHost } from "../lib/phone.ts";
 import type { KnownPc } from "../lib/account/knownPcs.ts";
 import { pcRow, type PcRow as PcDisplay } from "../lib/relay/pcRow.ts";
 import type { PcStatus } from "../lib/relay/pcStatus.ts";
@@ -48,11 +49,9 @@ export function phoneSavedPcs(saved: readonly string[], names: Readonly<Record<s
     let url: URL;
     try { url = new URL(origin); } catch { return []; }
     if (url.origin === appOrigin) return [];
-    const host = url.hostname.replace(/^\[|\]$/g, "");
-    const way = tailnetHost(host) ? "tailscale" : isLoopbackHost(host) ? "ssh" : "address";
-    const short = host.toLowerCase().endsWith(".ts.net") ? host.split(".")[0]! : url.host;
+    const way = savedWay(url, isLoopbackHost(url.hostname));
     const serverId = Object.hasOwn(ids, origin) && SERVER_ID.test(ids[origin]!) ? ids[origin]! : undefined;
-    return [{ origin, host: url.host, name: names[origin] || short, way, ...(serverId === undefined ? {} : { serverId }) }];
+    return [{ origin, host: url.host, name: names[origin] || addressLabel(url), way, ...(serverId === undefined ? {} : { serverId }) }];
   });
 }
 

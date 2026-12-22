@@ -10,7 +10,7 @@
 </head>
 <body>
   <main class="trouble">
-    <!-- the app's sheep, as the hosted screens show it: apps/mobile/scripts/build-web.ts puts the file in, as this page stands alone -->
+    <!-- the app's sheep, as the hosted screens show it: apps/mobile/scripts/pages.ts puts the file in, as this page stands alone -->
     <img class="sheep" src="ovis-sheep.svg" alt="" width="56" height="56">
     <h1 id="title" data-ko="PC에 연결할 수 없어요">Can't reach your PC</h1>
     <p id="what">The app could not open it.</p>
@@ -54,24 +54,14 @@
     </div>
   </main>
   <!-- self-contained: on Android, Capacitor serves error.html alone while a PC is open (no shell.js
-       or shell.css beside it), so apps/mobile/scripts/build-web.ts puts shell.css in and the script is inline,
-       with its own copy of shell.js's Korean switch. There Capacitor's bridge is not on this page
+       or shell.css beside it), so apps/mobile/scripts/pages.ts puts in shell.css and what the script imports,
+       which is inline with its own copy of shell.js's Korean switch. There Capacitor's bridge is not on this page
        either: MainActivity's HerdrErrorPage listener, open to this origin only, answers instead, and
        on a WebView too old for that listener MainActivity catches a move to /_ovis/retry or
        /_ovis/change-pc. The buttons work before anything is asked, whichever way answers. -->
   <script type="module">
-    // homeHost in shell.js, copied as this page stands alone (scripts/app-shell.test.ts checks they agree)
-    function homeHost(hostname) {
-      const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
-      if (host === "localhost" || host.endsWith(".localhost") || host === "::1" || host.endsWith(".ts.net") || host.startsWith("fd7a:115c:a1e0:")) return true;
-      const ipv4 = host.match(/^(\d+)\.(\d+)\.\d+\.\d+$/);
-      if (ipv4) {
-        const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
-        return a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
-      }
-      if (host.includes(":")) return /^f[cd]/.test(host) || /^fe[89ab]/.test(host);
-      return !host.includes(".") || /\.(local|lan|home\.arpa|internal)$/.test(host);
-    }
+    // built into this script, as this page stands alone (apps/mobile/scripts/pages.ts)
+    import { homeHost, loopbackHost, PHONE_PAGE_ADDRESS_RULES, tailnetHost } from "../../../packages/protocol/pc-address.ts";
     const korean = /^ko\b/i.test(navigator.language ?? "");
     if (korean) {
       document.documentElement.lang = "ko";
@@ -187,7 +177,7 @@
     document.getElementById("not-ovis").hidden = !notOvis;
     document.getElementById("refused").hidden = !refused;
     // whatever the reason: on a phone, an address of the phone itself never reaches the PC
-    document.getElementById("loopback").hidden = relay || sshPc || !(host === "localhost" || host.endsWith(".localhost") || /^127\.\d+\.\d+\.\d+$/.test(host) || host === "::1");
+    document.getElementById("loopback").hidden = relay || sshPc || !loopbackHost(host, PHONE_PAGE_ADDRESS_RULES);
     // a home network or tailnet address: only there do the PC, the home network and its firewall
     // explain no answer; a public server is down or out of the phone's reach (an SSH PC says its own)
     const home = homeHost(host);
@@ -196,8 +186,7 @@
     document.getElementById("relay").hidden = !relay;
     // a PC's own checks: not for the hosted app, which is no PC
     document.getElementById("check").hidden = relay || hostedApp || notOvis || refused || unreached || sshKind !== "";
-    const ipv4 = host.match(/^100\.(\d+)\.\d+\.\d+$/);
-    document.getElementById("tailscale").hidden = relay || notOvis || refused || /^HTTP \d{3}\b/.test(state.failure ?? "") || !(host.endsWith(".ts.net") || (ipv4 && Number(ipv4[1]) >= 64 && Number(ipv4[1]) <= 127) || host.startsWith("fd7a:115c:a1e0:"));
+    document.getElementById("tailscale").hidden = relay || notOvis || refused || /^HTTP \d{3}\b/.test(state.failure ?? "") || !tailnetHost(host);
     // the phone's own connection, as its platform says (Android's WebView error, the iPhone's kind "offline",
     // HerdrBridgeViewController): no word about the PC, only that this phone is offline
     if (state.kind === "offline" || /\bERR_INTERNET_DISCONNECTED\b/.test(failure)) {

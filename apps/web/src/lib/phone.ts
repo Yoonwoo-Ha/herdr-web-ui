@@ -1,7 +1,8 @@
 export { deviceOs } from "../../../../packages/protocol/account-asker.ts";
+export { tailnetHost } from "../../../../packages/protocol/pc-address.ts";
 import { deviceKindFromUserAgent, type DeviceKind } from "../../../../packages/protocol/access.ts";
 import type { RemoteAccess } from "../../../../packages/protocol/protocol.ts";
-import { isTailnetAddress } from "../../../../packages/mux/relay-mux.ts";
+import { loopbackHost, WEB_ADDRESS_RULES } from "../../../../packages/protocol/pc-address.ts";
 import { t } from "./i18n.ts";
 import { APP_NAMES_JA, APP_NAMES_KO, APP_NAMES_ZH } from "./i18n/app-names.ts";
 import { inNativeApp } from "./nativeApp.ts";
@@ -22,17 +23,9 @@ export type PhonePlan =
   | { kind: "missing" }
   | { kind: "unknown" };
 
-/**
- * A MagicDNS name or a Tailscale address (100.64.0.0/10, or fd7a:115c:a1e0::/48 as the phone app's own page reads it): a
- * page open at one is this PC's Tailscale address already.
- */
-export function tailnetHost(hostname: string): boolean {
-  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  return host.endsWith(".ts.net") || host.startsWith("fd7a:115c:a1e0:") || isTailnetAddress(host);
-}
-
+/** Whether `hostname` (a URL's) is this device itself, as the web client reads it. */
 export function isLoopbackHost(hostname: string): boolean {
-  return hostname === "localhost" || hostname.endsWith(".localhost") || hostname.startsWith("127.") || hostname === "[::1]" || hostname === "::1";
+  return loopbackHost(hostname, WEB_ADDRESS_RULES);
 }
 
 export function phonePlan(page: PageLocation, access: RemoteAccess | null): PhonePlan {

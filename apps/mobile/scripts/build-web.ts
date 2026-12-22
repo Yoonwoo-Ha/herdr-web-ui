@@ -13,29 +13,20 @@
  * build takes), a folder (OVIS_APP_SHELL_DIR) or one built from this checkout into apps/mobile/bundled-shell, where the native
  * builds take it from; OVIS_APP_SHELL=hosted, the default with OVIS_APP_URL, loads it from the network instead.
  */
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildDemoApp } from "../../../scripts/demo-build.ts";
 import { appShell, buildShell, packShell, provenanceOf, SHELL_ASSETS, shellSource, unpackRelease } from "./bundled-shell.ts";
 import { appHome, appOrigin, writeNativeOrigin } from "./hosted-origin.ts";
+import { writePages } from "./pages.ts";
 import { pretendardCss } from "./pretendard.ts";
 
 const app = join(import.meta.dir, "..");
 const www = join(app, "www");
 const appUrl = appOrigin(process.env["OVIS_APP_URL"]);
 rmSync(www, { recursive: true, force: true });
-cpSync(join(app, "web"), www, { recursive: true });
-// error.html stands alone: Android serves it without the files beside it while a PC is open
-const errorPage = join(www, "error.html");
-const link = '<link rel="stylesheet" href="shell.css">';
-const errorHtml = readFileSync(errorPage, "utf8");
-if (!errorHtml.includes(link)) throw new Error("error.html no longer links shell.css the way build-web.ts inlines it");
-const sheep = 'src="ovis-sheep.svg"';
-if (!errorHtml.includes(sheep)) throw new Error("error.html no longer shows ovis-sheep.svg the way build-web.ts inlines it");
-writeFileSync(errorPage, errorHtml
-  .replace(link, `<style>${readFileSync(join(www, "shell.css"), "utf8")}</style>`)
-  .replace(sheep, `src="data:image/svg+xml;base64,${readFileSync(join(www, "ovis-sheep.svg")).toString("base64")}"`));
+await writePages(www);
 
 if (appUrl) {
   const shellJs = join(www, "shell.js");

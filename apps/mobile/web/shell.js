@@ -1,3 +1,8 @@
+// built beside this file as pc-address.js, as the app carries no TypeScript (apps/mobile/scripts/pages.ts)
+import { addressLabel, ANSWER_SECONDS, bareHost, homeHost, loopbackHost as loopback, openFailure as failureOf, parseAddress as parse, PHONE_PAGE_ADDRESS_RULES, publicHttp, savedWay, signInCode, SSH_TARGET, sshLogin, tailnetHost } from "../../../packages/protocol/pc-address.ts";
+
+export { homeHost, publicHttp, signInCode, tailnetHost };
+
 export const APP_ORIGIN = "https://app.ovis.sh";
 
 /**
@@ -91,119 +96,61 @@ export function sshDetails(pc) {
   return { address, how, hostKey, confirmed: Boolean(pc.fingerprint) };
 }
 
-/**
- * Whether opening url sends a pairing code and everything typed over the internet unencrypted:
- * plain http to an address that does not look like a tailnet's, a home network's or this phone's.
- * homeHost judges by the name or address alone: a dotless or .local name counts as home even if DNS
- * sends it to a public server, so this is a heuristic, not proof. The apps allow
- * cleartext to any host, as Android cannot limit it to address ranges.
- */
-export function publicHttp(url) {
-  return url.protocol === "http:" && !homeHost(url.hostname);
-}
-
-/** Whether `hostname` (a URL's) is this phone itself: localhost, 127.0.0.0/8 or ::1. */
+/** Whether `hostname` (a URL's) is this phone itself. */
 export function loopbackHost(hostname) {
-  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  return host === "localhost" || host.endsWith(".localhost") || /^127\.\d+\.\d+\.\d+$/.test(host) || host === "::1";
+  return loopback(hostname, PHONE_PAGE_ADDRESS_RULES);
 }
-
-/** Whether `hostname` is a MagicDNS name or a Tailscale IP (100.64.0.0/10, fd7a:115c:a1e0::/48), which opens only while Tailscale is on; error.html has the same test. */
-export function tailnetHost(hostname) {
-  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  const ipv4 = host.match(/^100\.(\d+)\.\d+\.\d+$/);
-  return host.endsWith(".ts.net") || (ipv4 !== null && Number(ipv4[1]) >= 64 && Number(ipv4[1]) <= 127) || host.startsWith("fd7a:115c:a1e0:");
-}
-
-/**
- * Whether `hostname` is an address of a home network or a tailnet, which opens only from inside it:
- * this phone itself, a private or link-local IP, a Tailscale address, a one-word name or a name
- * under .local, .lan, .home.arpa or .internal. Any other name is a public server. error.html has
- * the same test.
- */
-export function homeHost(hostname) {
-  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  if (loopbackHost(host) || tailnetHost(host)) return true;
-  const ipv4 = host.match(/^(\d+)\.(\d+)\.\d+\.\d+$/);
-  if (ipv4) {
-    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
-    // 10/8, 172.16/12, 192.168/16 and link-local 169.254/16 (127/8 and Tailscale's 100.64/10 above)
-    return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
-  }
-  // unique local fc00::/7 and link-local fe80::/10 (::1 above)
-  if (host.includes(":")) return /^f[cd]/.test(host) || /^fe[89ab]/.test(host);
-  // a one-word name (a MagicDNS short name) or a home network name
-  return !host.includes(".") || /\.(local|lan|home\.arpa|internal)$/.test(host);
-}
-
-export const ANSWER_SECONDS = 20;
 
 /**
  * Why an address did not open, in the hosted page's words for the same failures (src/lib/i18n/relay.ko.ts): where the PC
  * shows its address is Settings → Devices and PCs → Add a connection there.
  */
 export function openFailure(url, code, message) {
-  const host = url.host;
-  const tailscale = tailnetHost(url.hostname) ? " " + t(
+  const failure = failureOf(url, code, message, PHONE_PAGE_ADDRESS_RULES);
+  const said = failureWords(url, failure, message);
+  if (failure.hint === "tailscale") return said + " " + t(
     "This is a Tailscale address, and Tailscale may be off on this phone: turn it on in the Tailscale app.",
     "Tailscale 주소예요. 이 휴대폰에서 Tailscale이 꺼져 있을 수 있으니 Tailscale 앱에서 연결을 켜세요.",
-  ) : "";
-  const where = t(
-    "Open the address Ovis shows under Settings → Devices and PCs → Add a connection on the PC.",
-    "PC의 Ovis에서 설정 → 기기와 PC → 연결 추가에 표시된 주소를 여세요.",
   );
-  switch (code) {
+  if (failure.hint === "this-phone") return said + " " + t(
+    "On a phone, localhost and 127.0.0.1 are the phone itself, not your PC.",
+    "휴대폰에서 localhost와 127.0.0.1은 PC가 아니라 휴대폰 자신이에요.",
+  );
+  return said;
+}
+
+function failureWords(url, { kind, status }, message) {
+  const host = url.host;
+  switch (kind) {
     case "cancelled": return "";
-    case "not-ovis": {
-      const answer = /^HTTP \d{3}$/.test(message ?? "") ? ` (${message})` : "";
-      return t(
-        `${host} answered${answer}, but it is not Ovis: another web server, or herdr itself, which the app cannot open. ${where}`,
-        `이 주소(${host})가 응답했지만${answer} Ovis가 아니에요. 다른 웹 서버이거나, 앱이 열 수 없는 herdr 자체예요. ${where}`,
-      );
-    }
-    case "refused": return refusedHelp(url, host);
-    case "timeout": return (homeHost(url.hostname) ? t(
+    case "not-ovis": return t(
+      `${host} answered${status}, but it is not Ovis: another web server, or herdr itself, which the app cannot open. Open the address Ovis shows under Settings → Devices and PCs → Add a connection on the PC.`,
+      `이 주소(${host})가 응답했지만${status} Ovis가 아니에요. 다른 웹 서버이거나, 앱이 열 수 없는 herdr 자체예요. PC의 Ovis에서 설정 → 기기와 PC → 연결 추가에 표시된 주소를 여세요.`,
+    );
+    case "refused": return t(
+      `${host} refused the connection: nothing listens there. Ovis has to run on the PC (herdr alone is not enough), and by default it listens only on the PC itself (127.0.0.1). Open the address Ovis shows under Settings → Devices and PCs → Add a connection on the PC.`,
+      `이 주소(${host})가 연결을 거부했어요. 그 주소에서 기다리는 것이 없어요. PC에서 Ovis가 실행 중이어야 하고(herdr만으로는 안 돼요), Ovis는 기본으로 PC 자신(127.0.0.1)에서만 기다려요. PC의 Ovis에서 설정 → 기기와 PC → 연결 추가에 표시된 주소를 여세요.`,
+    );
+    case "timeout-home": return t(
       `${host} did not answer within ${ANSWER_SECONDS} seconds. The PC may be off, or out of this phone's reach: a home network address does not open over mobile data or another Wi-Fi, and a firewall on the PC can block the port.`,
       `이 주소(${host})가 ${ANSWER_SECONDS}초 안에 응답하지 않았어요. PC가 꺼져 있거나 이 휴대폰에서 닿지 않을 수 있어요. 집 네트워크 주소는 모바일 데이터나 다른 Wi-Fi에서 열리지 않고, PC의 방화벽이 포트를 막을 수도 있어요.`,
-    ) : t(
+    );
+    case "timeout-public": return t(
       `Nothing came back from ${host} within ${ANSWER_SECONDS} seconds. The server may be down, or this phone's connection (or a VPN on it) may not reach it.`,
       `${ANSWER_SECONDS}초 동안 이 주소(${host})에서 아무 응답도 오지 않았어요. 서버가 꺼져 있거나, 이 휴대폰의 연결(또는 VPN)이 서버에 닿지 않을 수 있어요.`,
-    )) + tailscale;
+    );
     case "unknown-host": return t(
       `${url.hostname} was not found. Check the name, or open the address Ovis shows under Settings → Devices and PCs → Add a connection on the PC.`,
       `이 이름(${url.hostname})을 찾지 못했어요. 이름을 확인하거나, PC의 Ovis에서 설정 → 기기와 PC → 연결 추가에 표시된 주소를 여세요.`,
-    ) + tailscale;
-    default: return t(`${host} could not be reached: ${message}`, `이 주소(${host})에 연결할 수 없어요: ${message}`) + tailscale;
+    );
+    default: return t(`${host} could not be reached: ${message}`, `이 주소(${host})에 연결할 수 없어요: ${message}`);
   }
 }
 
-function refusedHelp(url, host) {
-  const text = t(
-    `${host} refused the connection: nothing listens there. Ovis has to run on the PC (herdr alone is not enough), and by default it listens only on the PC itself (127.0.0.1). Open the address Ovis shows under Settings → Devices and PCs → Add a connection on the PC.`,
-    `이 주소(${host})가 연결을 거부했어요. 그 주소에서 기다리는 것이 없어요. PC에서 Ovis가 실행 중이어야 하고(herdr만으로는 안 돼요), Ovis는 기본으로 PC 자신(127.0.0.1)에서만 기다려요. PC의 Ovis에서 설정 → 기기와 PC → 연결 추가에 표시된 주소를 여세요.`,
-  );
-  return loopbackHost(url.hostname) ? text + " " + t(
-    "On a phone, localhost and 127.0.0.1 are the phone itself, not your PC.",
-    "휴대폰에서 localhost와 127.0.0.1은 PC가 아니라 휴대폰 자신이에요.",
-  ) : text;
-}
-
-/**
- * What the user typed or scanned, as the URL to open, or null. A missing scheme becomes
- * http for an IPv4 address (a tailnet or LAN IP, served plain) and https for a name.
- * A pairing link (`?pair=CODE`, the PC's QR code) keeps its code.
- */
+/** What the user typed or scanned, as the URL to open, or null. */
 export function parseAddress(text) {
-  let value = String(text).trim();
-  if (value === "") return null;
-  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) value = (/^\d{1,3}(\.\d{1,3}){3}(:\d+)?([/?#]|$)/.test(value) ? "http://" : "https://") + value;
-  let url;
-  try { url = new URL(value); } catch { return null; }
-  if ((url.protocol !== "http:" && url.protocol !== "https:") || url.hostname === "") return null;
-  return url;
+  return parse(String(text), PHONE_PAGE_ADDRESS_RULES);
 }
-
-const SSH_TARGET = /^(?:ssh:\/\/)?([^\s@/:]+)@([^\s@/:[\]]+|\[[0-9a-f:.]+\])(?::(\d{1,5}))?\/?$/i;
 
 /**
  * What the SSH tab's one field holds: an SSH login, `user@host` or `user@host:port` (or `ssh://` with them), as
@@ -212,11 +159,8 @@ const SSH_TARGET = /^(?:ssh:\/\/)?([^\s@/:]+)@([^\s@/:[\]]+|\[[0-9a-f:.]+\])(?::
  */
 export function sshOrAddress(text) {
   const value = String(text).trim();
-  const ssh = SSH_TARGET.exec(value);
-  if (ssh === null) return { address: value };
-  const port = ssh[3] === undefined ? 22 : Number(ssh[3]);
-  if (port < 1 || port > 65535) return { address: value };
-  return { ssh: { user: ssh[1], host: ssh[2].replace(/^\[|\]$/g, ""), port } };
+  const ssh = sshLogin(value);
+  return ssh === null ? { address: value } : { ssh: { ...ssh, host: bareHost(ssh.host) } };
 }
 
 /**
@@ -232,7 +176,7 @@ export function knownLogins(known, from, saved = []) {
   const take = (name, text, port, source, user = null) => {
     const login = SSH_TARGET.exec(`${text.includes("@") ? "" : `${user ?? from.user}@`}${text}${port && port !== 22 ? `:${port}` : ""}`);
     if (login === null) return;
-    const entry = { user: login[1], host: login[2].replace(/^\[|\]$/g, ""), port: login[3] === undefined ? 22 : Number(login[3]), name, source };
+    const entry = { user: login[1], host: bareHost(login[2]), port: login[3] === undefined ? 22 : Number(login[3]), name, source };
     const same = (pc) => pc.user === entry.user && pc.host.toLowerCase() === entry.host.toLowerCase() && pc.port === entry.port;
     if (same(from) || saved.some(same) || logins.some(same)) return;
     logins.push(entry);
@@ -261,7 +205,7 @@ export function savedPcLabel(origin, names, ssh = {}) {
   try { url = new URL(origin); } catch { return origin; }
   const scope = /^\/s\/([0-9a-f]{32})\/?$/.exec(url.pathname);
   if (scope) return scope[1].slice(0, 12);
-  return url.hostname.toLowerCase().endsWith(".ts.net") ? url.hostname.split(".")[0] : url.host;
+  return addressLabel(url);
 }
 
 /**
@@ -279,7 +223,7 @@ export function tabPcs(saved, list, names, ssh = {}, appOrigin = APP_ORIGIN) {
     try { url = new URL(origin); } catch { /* a saved address to forget */ }
     const way = url === null ? "broken"
       : url.origin === app ? (/^\/s\/[0-9a-f]{32}\/?$/.test(url.pathname) ? "relay" : null)
-      : tailnetHost(url.hostname) ? "tailscale" : ssh[origin] ? "ssh" : "address";
+      : savedWay(url, Boolean(ssh[origin]));
     const home = way === "address" || way === "broken" ? "ssh" : way;
     return home === list ? [{ origin, label: savedPcLabel(origin, names, ssh), way }] : [];
   });
@@ -289,17 +233,6 @@ const OFFER = "#offer=";
 const SCOPE = /^\/s\/([0-9a-f]{32})\/?$/;
 /** a PC's page that asks for that provider's sign-in first (the QR code a PC in an account shows): no key, code or token */
 const SIGN_IN = /^#sign-in=[a-z]{1,32}$/;
-/** the user code of an account service's link page, as a PC's sign-in checks it (packages/account/deviceSignIn.ts) */
-const USER_CODE = /^[A-Z0-9-]{4,16}$/;
-
-/**
- * Whether `url` is an account service's link page with a sign-in's code, `/link?code=<code>` on any origin (the
- * service a build names, staging, or one this build has none of): the QR code a PC shows while it signs in, which a
- * phone's camera opens. The hosted page reads it the same way (src/components/RelayAddPc.tsx `signInCode`).
- */
-export function signInCode(url) {
-  return url.pathname === "/link" && [...url.searchParams.keys()].join() === "code" && USER_CODE.test(url.searchParams.get("code"));
-}
 
 /**
  * What `url` (from parseAddress) opens through the Ovis relay, or null for a PC's own address.
