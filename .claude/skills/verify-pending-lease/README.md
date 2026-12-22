@@ -136,7 +136,9 @@ differently, say so to the maintainer first.
   held copy's resend (`resend_id`) are outside this queue model. The guarded immediate path
   for Pi and targeted Antigravity messages uses `dispatchPendingText` with the current
   connection's lease. The Antigravity visit is checked again at paste and Enter. See
-  `apps/host/core/agy-owner-gate.test.ts` for a switch during either connection. The other
+  `apps/host/core/agy-owner-gate.test.ts` for a switch during either connection. An immediate message
+  to a Codex on Windows uses it as well, under a lease that asks only whether its sender may still
+  type (`SenderLease`): it goes on when its page leaves the pane (`keyed-paste.test.ts`). The other
   immediate paths have their own authorization checks. A page that
   switches to watching and back while the server still reads its create request's body: the
   request counts from when the route has read it. Pi receipts and Codex transcript reconciliation

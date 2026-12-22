@@ -561,16 +561,22 @@ export function codexOwnScreenOpen(screen: string): boolean {
 }
 
 /**
- * Whether Codex's own input box is what the live screen ends with: the last row it marks `›` (or `»`), no choice of a
- * list, with nothing below it but rows Codex indents (the draft's next lines, its suggestions, its status line and
- * hints). A program Codex opened in the same terminal, as the editor of Ctrl+G, draws its own rows from the first
- * column: vim's `~` and message line, nano's keys.
+ * Whether Codex's own input box is what the live screen ends with: the last row it marks `›` (`»` at Ultra effort), no
+ * choice of a list, with nothing below it but rows Codex indents (the draft's next lines, its suggestions, its status line
+ * and hints) and, on Herdr 1 for Windows, the rule it draws both over the box and under it. A program Codex opened in the
+ * same terminal, as the editor of Ctrl+G, draws its own rows from the first column: vim's `~` and message line, nano's
+ * keys. Many draw a `!` there: a box marked so, for a shell command, is Codex's only with its "Shell mode" below (0.179.0
+ * leaves that out in a side conversation, and while its last row says something else for a moment).
  */
 export function codexBoxShown(screen: string): boolean {
   if (codexOwnScreenOpen(screen)) return false;
   const rows = plainLines(screen, true);
-  const marked = findLastIndex(rows, (row) => /^[›»](?:\s|$)/.test(row));
-  return marked >= 0 && !/^[›»]\s+\d+\./.test(rows[marked]!) && rows.slice(marked + 1).every((row) => row.trim() === "" || /^ {2}/.test(row));
+  const marked = findLastIndex(rows, (row) => /^[›»!](?:\s|$)/.test(row));
+  if (marked < 0 || /^[›»]\s+\d+\./.test(rows[marked]!)) return false;
+  const under = rows.slice(marked + 1);
+  if (rows[marked]!.startsWith("!") && !under.some((row) => /^ {2,}(?:\S.* )?Shell mode(?: ·|$)/.test(row))) return false;
+  const over = rows[marked - 1] ?? "", frame = /^─{10,}$/.test(over) ? over : null;
+  return under.every((row) => row === "" || /^ {2}/.test(row) || row === frame);
 }
 
 function parseCodexModel(screen: string): ParsedPrompt | null {

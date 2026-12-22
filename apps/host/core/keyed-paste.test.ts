@@ -1,0 +1,432 @@
+import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import * as herdr from "../herdr/client.ts";
+import * as commandSends from "../panes/command-sends.ts";
+import * as processStart from "../platform/process-start.ts";
+import type { Client } from "./connections.ts";
+import { holdingCore } from "./holding-core.fake.ts";
+import { type BoxLook, KEYED_POLL_MS, KeyedPaste, LEAVE_MS, SHOW_MAX_MS } from "./keyed-paste.ts";
+import { queueBoxHolds, queueBoxShows } from "./native-queue.ts";
+import { attachedFacts, attachedQueue } from "./pending.fake.ts";
+import { HINT, WindowsCodex } from "./windows-codex.fake.ts";
+
+afterEach(() => mock.restore());
+
+// Codex 0.179.0 on Windows 11, 80 x 24 on herdr-core 0.1.23 (recorded 2026-12-22): each text below in its box, seconds
+// after the paste, and the same pane after the Enter.
+const TEXTS: Record<string, string> = {
+  short: "hello from the queue",
+  ml: "first line\nsecond line\n\n  indented fourth line\n- item\ttab",
+  rows60: Array.from({ length: 60 }, (_, i) => `row ${i + 1}`).join("\n"),
+  image: "C:\\ovqe\\work\\p.png",
+  imagecap: "look at this\nC:\\ovqe\\work\\p.png",
+  quote: "> quoted line\ncomment under it\n\n> another\nmore",
+  slash: "/status",
+  slasharg: "/review the last commit",
+  bang: "!dir",
+  mention: "see @p.png ",
+  ko: `안녕하세요 큐에서 보낸 메시지입니다 ${"한글 단어 ".repeat(30)}끝`,
+  long2: `a short first line\n${"alpha bravo charlie ".repeat(60)}end\nlast line`,
+  wide: `${"alpha bravo charlie delta echo foxtrot golf ".repeat(30).slice(0, 900)}x`,
+};
+const recorded = Object.fromEntries(readFileSync(join(import.meta.dir, "../fixtures/codex-boxes-windows-80.txt"), "utf8").split(/^## /m).slice(1)
+  .map((section) => [section.slice(0, section.indexOf("\n")), section.slice(section.indexOf("\n") + 1).trimEnd()]));
+const RULE = "─".repeat(80);
+/** Herdr 1 keeps Codex's own rule under the box, where herdr-core has a blank row. */
+const ruled = (screen: string): string => {
+  const rows = screen.split("\n"), under = rows.findLastIndex((row) => row === "");
+  return rows.with(under, RULE).join("\n");
+};
+
+describe("Codex's box on Windows", () => {
+  it.each(Object.keys(TEXTS))("holds our text, and no longer once a letter is typed after it or its Enter went (%s)", (name) => {
+    const screen = recorded[name]!, sent = TEXTS[name]!;
+    expect(queueBoxHolds("codex", screen, sent)).toBe(true);
+    const rows = screen.split("\n"), top = rows.findLastIndex((row) => /^[›!] /.test(row));
+    const under = rows.findLastIndex((row, i) => i > top && row === "");
+    const last = (under < 0 ? rows.length : under) - 1;
+    const typed = rows.with(last, `${rows[last]!}x`).join("\n");
+    expect(queueBoxHolds("codex", typed, sent)).toBe(false);
+    // still ours to wait for: with that letter it is no other message
+    expect([queueBoxShows("codex", screen, sent), queueBoxShows("codex", typed, sent)]).toEqual(["ours", "more"]);
+    for (const [label, after] of Object.entries(recorded)) if (label.endsWith(", sent")) expect([label, queueBoxShows("codex", after, sent)]).toEqual([label, "other"]);
+  });
+
+  it("is read over the rule Herdr 1 has under it", () => {
+    for (const name of ["short", "ml", "image", "ko", "long2"]) expect([name, queueBoxHolds("codex", ruled(recorded[name]!), TEXTS[name]!)]).toEqual([name, true]);
+    expect(queueBoxHolds("codex", ruled(recorded["short, sent"]!), TEXTS["short"]!)).toBe(false);
+    // recorded there
+    const long = "hello from the queue, long enough to be broken into more than one row of the box that Codex draws in this pane on Herdr 1 for Windows, end";
+    const box = ["› hello from the queue, long enough to be broken into more than one row of the box that Codex draws in this pane on", "  Herdr 1 for Windows, end"];
+    const rule = "─".repeat(119), status = ["  stub default · C:\\ovqe\\work · q1awtx", "                              ⚠ 2 warnings · f2 to view"];
+    expect(queueBoxShows("codex", ["", rule, ...box, rule, ...status].join("\n"), long)).toBe("ours");
+    expect(queueBoxShows("codex", ["", rule, "! dir", rule, ...status].join("\n"), "!dir")).toBe("ours");
+  });
+
+  it("holds nothing while only a part of our text has come, or another paste has its place", () => {
+    const short = (box: string) => recorded["short"]!.replace(/› hello from the queue(?=\n\n {2}stub)/, box);
+    expect(queueBoxHolds("codex", short("› hello from the queue"), TEXTS["short"]!)).toBe(true);
+    for (const box of ["› hello from the", "› the queue", "› Ask Codex to do anything", "› hello from the queue\n  hello from the queue", "›"])
+      expect([box, queueBoxHolds("codex", short(box), TEXTS["short"]!)]).toEqual([box, false]);
+    // the hint of an empty box is no text of ours, though ours began like it
+    expect(queueBoxShows("codex", short("› Ask"), "Ask")).toBe("ours");
+    for (const sent of ["Ask", "A"]) expect(queueBoxShows("codex", short("› Ask Codex to do anything"), sent)).toBe("other");
+    const long = TEXTS["long2"]!;
+    expect(long).toHaveLength(1232);
+    for (const count of [1231, 1233, 123]) expect(queueBoxHolds("codex", recorded["long2"]!.replace("Content 1232 chars", `Content ${count} chars`), long)).toBe(false);
+    // the sign of a picture stands for a message that is its path alone
+    expect(queueBoxHolds("codex", recorded["image"]!, TEXTS["imagecap"]!)).toBe(false);
+    expect(queueBoxHolds("codex", recorded["image"]!, "C:\\ovqe\\work\\notes.md")).toBe(false);
+  });
+
+  it("is not there under a card of Codex's own", () => {
+    const card = "  Would you like to run the following command?\n\n  $ dir\n\n› 1. Yes, proceed (y)\n  2. No (esc)\n\n  Press enter to confirm or esc to cancel";
+    for (const name of ["short", "ml", "ko"]) expect(queueBoxHolds("codex", `${recorded[name]!}\n\n${card}`, TEXTS[name]!)).toBe(false);
+  });
+});
+
+describe("the waits around its Enter", () => {
+  /** `looks`: what the box shows, look by look; the last one stays. */
+  const waits = (looks: BoxLook[], still: () => boolean = () => true) => {
+    const seen = { looks: 0, ms: 0 };
+    const paste = new KeyedPaste(async () => looks[Math.min(seen.looks++, looks.length - 1)]!, still, () => seen.ms, async (ms) => { seen.ms += ms; });
+    return { paste, seen };
+  };
+
+  it("waits longer for a longer text, and not past the page's own limit", async () => {
+    for (const [characters, limit] of [[6, 5_060], [400, 9_000], [100_000, SHOW_MAX_MS]] as const) {
+      const { paste, seen } = waits(["other"]);
+      expect(await paste.shown(characters)).toBe(false);
+      expect(seen.ms).toBe(limit);
+    }
+  });
+
+  it("goes on at the first look that has the whole text", async () => {
+    const { paste, seen } = waits(["other", "unread", "other", "ours"]);
+    expect(await paste.shown(6)).toBe(true);
+    expect(seen).toEqual({ looks: 4, ms: 3 * KEYED_POLL_MS });
+  });
+
+  it("ends when the send may not go on, also during the look that has the text", async () => {
+    let may = true;
+    const during = new KeyedPaste(async () => { may = false; return "ours"; }, () => may, () => 0, async () => {});
+    expect(await during.shown(6)).toBe(false);
+    const { paste, seen } = waits(["ours"], () => false);
+    expect(await paste.shown(6)).toBe(false);
+    expect(seen.looks).toBe(0);
+  });
+
+  it("says that the text went only on two looks in a row", async () => {
+    expect(await waits(["ours", "other", "ours", "other", "other"]).paste.left()).toBe("other");
+    expect(await waits(["other", "unread", "other", "ours"]).paste.left()).toBe("ours");
+    expect(await waits(["other", "more"]).paste.left()).toBe("more");
+    const { paste, seen } = waits(["ours"]);
+    expect(await paste.left()).toBe("ours");
+    expect(seen.ms).toBe(LEAVE_MS);
+    expect(await waits(["other", "unread"]).paste.left()).toBe("unread");
+  });
+});
+
+describe("a message to Codex on Windows", () => {
+  const LONG = "one message of some length ".repeat(8).trim();
+  /** `speed`: how much faster the clock of the waits runs, for the ones that go to their end. */
+  function setup({ platform = "win32", status = "idle", keyMs = 1, speed = 1, submitDelayMs = 120, otherPc = false }: { platform?: NodeJS.Platform; status?: "idle" | "working"; keyMs?: number; speed?: number; submitDelayMs?: number; otherPc?: boolean } = {}) {
+    const real = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { configurable: true, value: platform });
+    const clock = performance.now.bind(performance), start = clock();
+    spyOn(performance, "now").mockImplementation(() => start + (clock() - start) * speed);
+    const codex = new WindowsCodex(keyMs, () => clock());
+    const reads = { limited: 0, fail: false }, typed = Promise.withResolvers<void>();
+    const hooks: { read?: () => void } = {};
+    spyOn(processStart, "processStartedAtAsync").mockResolvedValue(1000);
+    spyOn(herdr, "paneProcessInfo").mockImplementation(async () => ({ pane_id: "p", shell_pid: 41000, foreground_processes: [{ pid: 41001, name: "codex", argv: ["codex"] }], ...(otherPc ? { other_machine: true } : {}) }) as Awaited<ReturnType<typeof herdr.paneProcessInfo>>);
+    spyOn(herdr, "paneRead").mockImplementation(async (options) => {
+      if (options.timeoutMs !== undefined) {
+        reads.limited++;
+        if (reads.fail) throw new herdr.HerdrError("timeout", "herdr pane.read timed out");
+      }
+      const text = options.format === "ansi" ? codex.view() : codex.screen();
+      hooks.read?.();
+      return { text } as Awaited<ReturnType<typeof herdr.paneRead>>;
+    });
+    // the client asks both right before the bytes
+    const mayWrite = async (guard?: () => boolean, confirm?: () => Promise<boolean>) => {
+      if ((confirm && !await confirm()) || (guard && !guard())) throw new herdr.HerdrError("cancelled", "the write was called off");
+    };
+    spyOn(herdr, "paneSendText").mockImplementation(async (_pane, text, _socket, guard, confirm) => {
+      await mayWrite(guard, confirm);
+      codex.paste(text.slice("\u001b[200~".length, -"\u001b[201~".length));
+      typed.resolve();
+    });
+    spyOn(herdr, "paneSendKeys").mockImplementation(async (_pane, keys, _socket, guard, confirm) => {
+      await mayWrite(guard, confirm);
+      for (const key of keys) codex.key(key);
+    });
+    const pane = { pane_id: "p", terminal_id: "p", agent: "codex", agent_status: status };
+    const frames: { type: string; id?: number }[] = [];
+    const facts = attachedFacts();
+    /** what went the way every other agent's immediate message goes */
+    const prompted: string[] = [];
+    const queue = attachedQueue(() => pane, (frame) => frames.push(frame as typeof frames[number]), { deadline: 20_000, options: { submitDelayMs }, facts,
+      submitText: async (_pane, text) => { prompted.push(text); return undefined; } });
+    const send = async (text = LONG, delivery: "queue" | "immediate" = "queue", { page = queue.owner, id = 1, ...extra }: { page?: Client; id?: number; [field: string]: unknown } = {}) => {
+      const at = clock();
+      await queue.delivery.pendingFrames.submit(page, { type: "submit", id, pane_id: "p", text, payload: text, delivery, ...(status === "working" ? { queue_agent: "codex", agent_only: true } : {}), ...extra } as Parameters<typeof queue.delivery.pendingFrames.submit>[1]);
+      return { ...frames.find((frame) => frame.type === "submit-result" && frame.id === id), ms: clock() - at };
+    };
+    /** the page shows another pane from here on */
+    const leavePane = () => { facts.attached = false; queue.delivery.holdPending(queue.owner, "p"); };
+    return { codex, reads, hooks, prompted, leavePane, send, pasted: typed.promise, connect: queue.connect, disconnect: queue.disconnect, [Symbol.dispose]: () => Object.defineProperty(process, "platform", real) };
+  }
+
+  it.each(["queue", "immediate"] as const)("gets its Enter once the box shows all of it, however long that takes (%s)", async (delivery) => {
+    using rig = setup({ keyMs: 2 });
+    expect(await rig.send(LONG, delivery)).toMatchObject({ ok: true });
+    expect(rig.codex.sent).toEqual([LONG]);
+    expect(rig.codex.keys).toEqual(["Enter"]);
+  });
+
+  it("gets Codex's queue key the same way while Codex works", async () => {
+    using rig = setup({ status: "working" });
+    expect(await rig.send()).toMatchObject({ ok: true });
+    expect(rig.codex.sent).toEqual([LONG]);
+    expect(rig.codex.keys).toEqual(["Tab"]);
+  });
+
+  it("is not sent, and says so, when the box never shows it alone", async () => {
+    using rig = setup({ speed: 60 });
+    rig.codex.typed = " and a word somebody typed in Codex itself";
+    expect(await rig.send()).toMatchObject({ ok: false, code: "pasted_not_sent" });
+    expect(rig.codex.keys).toEqual([]);
+  });
+
+  it("is not sent when something else has the box's place at the last look", async () => {
+    using rig = setup({ speed: 8 });
+    let shown = 0;
+    // the first look that has the text ends the wait; what comes up after it has to be seen by the one before the key
+    rig.hooks.read = () => { if (rig.codex.screen().includes(LONG) && ++shown === 1) rig.codex.typed = "x"; };
+    expect(await rig.send()).toMatchObject({ ok: false, code: "pasted_not_sent" });
+    expect(rig.codex.keys).toEqual([]);
+  });
+
+  it.each(["queue", "immediate"] as const)("is not called sent while the box still holds it after the one Enter (%s)", async (delivery) => {
+    using rig = setup({ speed: 8 });
+    rig.codex.swallows = true;
+    expect(await rig.send(LONG, delivery)).toMatchObject({ ok: false, code: "pasted_not_sent" });
+    expect(rig.codex.keys).toEqual(["Enter"]);
+  });
+
+  it("is not called sent because somebody typed after it once its Enter was lost", async () => {
+    using rig = setup({ speed: 8 });
+    rig.codex.swallows = true;
+    const press = rig.codex.key.bind(rig.codex);
+    rig.codex.key = (name) => { press(name); rig.codex.typed = " and more"; };
+    expect(await rig.send()).toMatchObject({ ok: false, code: "pasted_not_sent" });
+    expect(rig.codex.keys).toEqual(["Enter"]);
+  });
+
+  it("is unconfirmed when the box cannot be read after the Enter", async () => {
+    using rig = setup({ speed: 8 });
+    const press = rig.codex.key.bind(rig.codex);
+    rig.codex.key = (name) => { press(name); rig.reads.fail = true; };
+    expect(await rig.send()).toMatchObject({ ok: false, code: "submit_changed" });
+    expect(rig.codex.keys).toEqual(["Enter"]);
+  });
+
+  it.each(["linux", "darwin"] as const)("costs nothing on %s: no look at the box, and no wait", async (platform) => {
+    using rig = setup({ platform, submitDelayMs: 0 });
+    // no box at all
+    rig.codex.over = `› ${HINT}\n\n  gpt-6.1 default · /work`;
+    const sent = await rig.send();
+    expect(sent).toMatchObject({ ok: true });
+    expect(rig.codex.keys).toEqual(["Enter"]);
+    expect(rig.reads.limited).toBe(0);
+  });
+
+  it.each(["immediate", "queue"] as const)("on another PC goes the way it always did: this PC's system says nothing about that one (%s)", async (delivery) => {
+    using rig = setup({ otherPc: true, submitDelayMs: 0 });
+    expect(await rig.send(LONG, delivery)).toMatchObject({ ok: true });
+    expect(rig.prompted).toEqual(delivery === "immediate" ? [LONG] : []);
+    expect(rig.codex.keys).toEqual(delivery === "immediate" ? [] : ["Enter"]);
+    expect(rig.reads.limited).toBe(0);
+  });
+
+  it("sent at once, still goes when its page shows another pane meanwhile; a queued one gets no Enter then", async () => {
+    using rig = setup();
+    rig.hooks.read = () => { if (rig.codex.text === LONG) rig.leavePane(); };
+    expect(await rig.send(LONG, "immediate")).toMatchObject({ ok: true });
+    expect(rig.codex.sent).toEqual([LONG]);
+    mock.restore();
+    using queued = setup();
+    queued.hooks.read = () => { if (queued.codex.text === LONG) queued.leavePane(); };
+    expect(await queued.send()).toMatchObject({ ok: false, code: "submit_changed" });
+    expect(queued.codex.keys).toEqual([]);
+  });
+
+  it.each(["linux", "darwin"] as const)("sent at once on %s, goes the way it always did", async (platform) => {
+    using rig = setup({ platform });
+    expect(await rig.send(LONG, "immediate")).toMatchObject({ ok: true });
+    expect(rig.prompted).toEqual([LONG]);
+    expect(rig.codex.keys).toEqual([]);
+  });
+
+  it("whose connection closes during the wait goes once, however often the page that comes back sends it again", async () => {
+    using rig = setup({ keyMs: 2 });
+    const browser = ["device", crypto.randomUUID()] as const, command_key = crypto.randomUUID();
+    const first = rig.connect(...browser);
+    const running = rig.send(LONG, "immediate", { page: first, id: 1, command_key });
+    await rig.pasted;
+    rig.disconnect(first);
+    const page = rig.connect(...browser);
+    // Codex still takes the first one's keys
+    expect(await rig.send(LONG, "immediate", { page, id: 2, command_key })).toMatchObject({ ok: false, code: "pending_busy" });
+    expect(rig.codex.keys).toEqual([]);
+    expect(await running).toMatchObject({ ok: true });
+    expect(await rig.send(LONG, "immediate", { page, id: 3, command_key })).toMatchObject({ ok: true, replayed: true });
+    expect(rig.codex.sent).toEqual([LONG]);
+    expect(rig.codex.keys).toEqual(["Enter"]);
+  });
+
+  // what is left in the box can still go: by somebody's Enter, or by ours when Codex takes it late
+  it.each([
+    ["the person presses Enter while we wait", "immediate", "during the wait"],
+    ["Codex takes our Enter only after the answer", "immediate", "after the answer"],
+    ["the page never got the answer, and the person pressed Enter as it says", "immediate", "without the page"],
+    ["it was queued", "queue", "after the answer"],
+  ] as const)("goes once, however often it is sent again with the same key, when %s", async (_, delivery, when) => {
+    using rig = setup({ speed: 8 });
+    const browser = ["device", crypto.randomUUID()] as const, command_key = crypto.randomUUID();
+    let page = rig.connect(...browser), pressed = false;
+    const enter = () => { pressed = true; rig.codex.swallows = false; rig.codex.key("Enter", Infinity); };
+    rig.codex.swallows = when !== "during the wait";
+    if (when === "during the wait") rig.hooks.read = () => { if (!pressed && rig.codex.screen().includes(LONG)) enter(); };
+    const running = rig.send(LONG, delivery, { page, id: 1, command_key });
+    if (when === "without the page") {
+      await rig.pasted;
+      rig.disconnect(page);
+      page = rig.connect(...browser);
+    }
+    expect(await running).toMatchObject({ ok: false, code: "pasted_not_sent" });
+    if (!pressed) enter();
+    for (const id of [2, 3]) expect(await rig.send(LONG, delivery, { page, id, command_key })).toMatchObject({ ok: false, code: "pasted_not_sent" });
+    expect(rig.codex.sent).toEqual([LONG]);
+    expect(rig.codex.text).toBe("");
+  });
+
+  it("that Codex still took in when the wait ended is not typed a second time, though its box looks empty until then", async () => {
+    using rig = setup({ speed: 60, keyMs: 4 });
+    const page = rig.connect("device", crypto.randomUUID()), command_key = crypto.randomUUID();
+    for (const id of [1, 2]) expect(await rig.send(LONG, "immediate", { page, id, command_key })).toMatchObject({ ok: false, code: "pasted_not_sent" });
+    expect(rig.codex.screen()).toContain(HINT);
+    expect(rig.codex.text).toBe(LONG);
+    expect(rig.codex.keys).toEqual([]);
+  });
+
+  describe("sent again as a new request after it was left in the box", () => {
+    const leftThere = async (rig: ReturnType<typeof setup>, text: string) => {
+      const page = rig.connect("device", crypto.randomUUID()), again = (id: number) => rig.send(text, "immediate", { page, id, command_key: crypto.randomUUID() });
+      rig.codex.swallows = true;
+      expect(await again(1)).toMatchObject({ ok: false, code: "pasted_not_sent" });
+      rig.codex.swallows = false;
+      return again;
+    };
+
+    it.each([
+      ["as it was", LONG, () => {}],
+      ["with the view scrolled up", LONG, (codex: WindowsCodex) => { codex.scrolled = "an earlier answer\nof some rows"; }],
+      ["without colours", LONG, (codex: WindowsCodex) => { codex.plain = true; }],
+      ["as a shell command", "!dir", () => {}],
+    ] as const)("is refused while it is still there (%s), and goes once after the box was cleared", async (_, text, look) => {
+      using rig = setup({ speed: 8 });
+      const again = await leftThere(rig, text);
+      look(rig.codex);
+      for (const id of [2, 3]) expect(await again(id)).toMatchObject({ ok: false, code: "input_draft" });
+      expect(rig.codex.text).toBe(text);
+      expect(rig.codex.keys).toEqual(["Enter"]);
+      rig.codex.text = "";
+      expect(await again(4)).toMatchObject({ ok: true });
+      expect(rig.codex.sent).toEqual([text]);
+    });
+  });
+
+  describe("before it is typed", () => {
+    it.each([["a line", "a draft of the person's"], ["a shell command", "!dir"], ["a shell mark alone", "!"]])("is refused as over a draft when the box holds %s", async (_, draft) => {
+      for (const delivery of ["immediate", "queue"] as const) {
+        using rig = setup({ speed: 8 });
+        rig.codex.text = draft;
+        expect(await rig.send(LONG, delivery)).toMatchObject({ ok: false, code: "input_draft" });
+        expect(rig.codex.text).toBe(draft);
+        expect(rig.codex.keys).toEqual([]);
+        mock.restore();
+      }
+    });
+
+    it("is refused while something else has the box's place, as on any write to Codex here", async () => {
+      using rig = setup({ speed: 8 });
+      rig.codex.over = "\n~\n~\n\"/c/work/.tmpLlsj99.md\" 0 lines, 0 bytes";
+      expect(await rig.send(LONG, "immediate")).toMatchObject({ ok: false, code: "agent_blocked" });
+      expect(rig.codex.text).toBe("");
+    });
+
+    it.each([
+      ["the view is scrolled up", (codex: WindowsCodex) => { codex.scrolled = "an earlier answer\nof some rows"; }],
+      ["Codex draws no colours", (codex: WindowsCodex) => { codex.plain = true; }],
+      ["Codex words its hint otherwise, dim as always", (codex: WindowsCodex) => { codex.hint = "Explain this codebase"; }],
+      ["Codex asks for a side question", (codex: WindowsCodex) => { codex.hint = "Ask a follow-up question"; }],
+    ])("goes into an empty box also when %s", async (_, look) => {
+      using rig = setup();
+      look(rig.codex);
+      expect(await rig.send(LONG, "immediate")).toMatchObject({ ok: true });
+      expect(rig.codex.sent).toEqual([LONG]);
+    });
+
+    it("waits for the box of a Codex that has just started", async () => {
+      using rig = setup();
+      rig.codex.over = "  >_ OpenAI Codex (v0.179.0)";
+      let looks = 0;
+      rig.hooks.read = () => { if (++looks === 4) rig.codex.over = null; };
+      expect(await rig.send(LONG, "immediate")).toMatchObject({ ok: true });
+      expect(rig.codex.sent).toEqual([LONG]);
+    });
+  });
+
+  // what submitText does with a command before it types (composer.ts), sent at once here
+  it("that is a bare /resume is not typed: Chat lists the sessions, as on any other platform", async () => {
+    using rig = setup();
+    const noted = spyOn(commandSends, "noteSubmitted");
+    expect(await rig.send("/resume", "immediate")).toMatchObject({ ok: true });
+    expect(rig.prompted).toEqual([]);
+    expect(rig.codex.text).toBe("");
+    expect(rig.codex.keys).toEqual([]);
+    expect(noted.mock.calls.map(([pane, text, command]) => [pane, text, command?.withheld])).toEqual([["p", "/resume", true]]);
+  });
+
+  it("that is a command leaves the note the old way left: no screen, so Chat shows no terminal preview of it", async () => {
+    using rig = setup({ speed: 8 });
+    const noted = spyOn(commandSends, "noteSubmitted");
+    expect(await rig.send("/status", "immediate")).toMatchObject({ ok: true });
+    expect(rig.codex.sent).toEqual(["/status"]);
+    expect(noted.mock.calls.map(([pane, text, command]) => [pane, text, command?.screen])).toEqual([["p", "/status", ""]]);
+  });
+
+  // agent-input-send.test.ts: that way asks for the conversation and types nothing into a Codex that cannot prove it
+  it("that names its conversation is not typed here, where only the pane is asked for", async () => {
+    using rig = setup();
+    await rig.send(LONG, "immediate", { agent_only: true, expected_target: "selected" });
+    expect(rig.prompted).toEqual([LONG]);
+    expect(rig.codex.text).toBe("");
+    expect(rig.codex.keys).toEqual([]);
+  });
+
+  it("goes the same way on herdr-core", async () => {
+    using rig = setup({ speed: 8 });
+    const writes: string[] = [];
+    using core = holdingCore("codex-keys", { pasted: () => { rig.codex.paste(LONG); writes.push("paste"); } });
+    const reply = await rig.send();
+    // the stand-in takes the bytes and never clears our box: one Enter, as bytes, and no ok
+    expect(writes).toEqual(["paste"]);
+    expect(core.input).toEqual(['"\\r" on the paste']);
+    expect(reply).toMatchObject({ ok: false, code: "pasted_not_sent" });
+  });
+});

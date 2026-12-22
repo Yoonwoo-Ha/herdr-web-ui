@@ -1,0 +1,464 @@
+## short
+
+  >_ OpenAI Codex (v0.179.0)
+     C:\ovqe\work
+
+
+› hello from the queue
+
+
+• ok
+
+  Worked for <1s • 3:35 PM
+
+
+
+
+
+
+
+
+
+› hello from the queue
+
+  stub default · C:\ovqe\work · hello from the queue
+                                                      ⚠ 2 warnings · f2 to view
+
+## short, sent
+  >_ OpenAI Codex (v0.179.0)
+     C:\ovqe\work
+
+
+› hello from the queue
+
+
+• ok
+
+  Worked for <1s • 3:35 PM
+
+
+› hello from the queue
+
+
+• ok
+
+  Worked for <1s • 3:35 PM
+
+
+› Ask Codex to do anything
+
+  stub default · C:\ovqe\work · hello from the queue
+  ← for agents · ? for shortcuts                      ⚠ 2 warnings · f2 to view
+
+## ml
+
+
+› first line
+  second line
+
+  indented fourth line
+
+  • item        tab
+
+
+• ok
+
+  Worked for <1s • 3:35 PM
+
+
+› first line
+  second line
+
+    indented fourth line
+  - item tab
+
+  stub default · C:\ovqe\work · first line second line indented fourth line item
+  tab
+                                                      ⚠ 2 warnings · f2 to view
+
+## rows60
+  row 59
+  row 60
+
+
+• ok
+
+  Worked for <1s • 3:35 PM
+
+
+› row 47                                                                       ↑
+  row 48
+  row 49
+  row 50
+  row 51
+  row 52
+  row 53
+  row 54
+  row 55
+  row 56
+  row 57
+  row 58
+  row 59
+  row 60
+
+## rows60, sent
+  row 47
+  row 48
+  row 49
+  row 50
+  row 51
+  row 52
+  row 53
+  row 54
+  row 55
+  row 56
+  row 57
+  row 58
+  row 59
+  row 60
+
+
+• Working (0s • esc to interrupt)
+
+
+› Ask Codex to do anything
+
+  stub default · C:\ovqe\work · row 1 row 2 row 3 row 4 row 5 row 6 row 7 row 8
+  row 9 row 1…
+  ← for agents · ? for shortcuts                      ⚠ 2 warnings · f2 to view
+
+## image
+
+  >_ OpenAI Codex (v0.179.0)
+     C:\ovqe\work
+
+
+› [Image #1]
+
+
+• ok
+
+  Worked for <1s • 3:35 PM
+
+
+
+
+
+
+
+
+
+› [Image #1]
+
+  stub default · C:\ovqe\work · [Image #1]
+                                                      ⚠ 2 warnings · f2 to view
+
+## image, sent
+  >_ OpenAI Codex (v0.179.0)
+     C:\ovqe\work
+
+
+› [Image #1]
+
+
+• ok
+
+  Worked for <1s • 3:35 PM
+
+
+› [Image #1]
+
+
+• ok
+
+  Worked for <1s • 3:35 PM
+
+
+› Ask Codex to do anything
+
+  stub default · C:\ovqe\work · [Image #1]
+  ← for agents · ? for shortcuts                      ⚠ 2 warnings · f2 to view
+
+## imagecap
+
+  >_ OpenAI Codex (v0.179.0)
+     C:\ovqe\work
+
+
+› look at this
+  C:\ovqe\work\p.png
+
+
+• ok
+
+  Worked for <1s • 3:35 PM
+
+
+
+
+
+
+
+› look at this
+  C:\ovqe\work\p.png
+
+  stub default · C:\ovqe\work · look at this C:\ovqe\work\p.png
+                                                      ⚠ 2 warnings · f2 to view
+
+## quote
+  >_ OpenAI Codex (v0.179.0)
+     C:\ovqe\work
+
+
+› > quoted line
+  > comment under it
+  >
+  > > another
+  > > more
+
+
+• ok
+
+  Worked for <1s • 3:35 PM
+
+
+› > quoted line
+  comment under it
+
+  > another
+  more
+
+  stub default · C:\ovqe\work · quoted line comment under it another more
+                                                      ⚠ 2 warnings · f2 to view
+
+## slash
+
+  >_ OpenAI Codex (v0.179.0)
+     C:\ovqe\work
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+› /status      show current session configuration and token usage
+  /statusline  configure which items appear in the status line
+
+› /status
+
+  stub default · C:\ovqe\work
+
+## slash, sent
+
+  >_ OpenAI Codex (v0.179.0)
+     C:\ovqe\work
+
+
+
+
+
+
+
+
+
+  >_ Session status                                                   v0.179.0
+
+   Overview   Configuration   Session
+
+  Model:               stub (reasoning none, summaries auto)
+  Token usage:         0 total  (0 input + 0 output)
+  Limits:              data not available yet
+
+
+
+  ←/→ tabs · ↑/↓/j/k select · c copy all · esc close
+
+## slasharg
+
+  >_ OpenAI Codex (v0.179.0)
+     C:\ovqe\work
+
+>> Code review started: the last commit <<
+
+<< Code review finished >>
+
+• ok
+
+  Worked for <1s • 3:35 PM
+
+
+
+
+
+
+
+
+
+› /review the last commit
+
+  stub default · C:\ovqe\work · the last commit
+                                                      ⚠ 2 warnings · f2 to view
+
+## bang
+
+  >_ OpenAI Codex (v0.179.0)
+     C:\ovqe\work
+
+• You ran dir
+  └
+        디렉터리: C:\ovqe\work
+
+    Mode                 LastWriteTime         Length Name
+    ----                 -------------         ------ ----
+    d----        2026-12-22  오후 3:33                Microsoft
+    -a---        2026-12-22  오후 3:22            120 p.png
+
+
+  Worked for 2s • 3:35 PM
+
+
+
+
+
+! dir
+
+  stub default · C:\ovqe\work
+                                          Shell mode · ⚠ 1 warning · f2 to view
+
+## bang, sent
+  >_ OpenAI Codex (v0.179.0)
+     C:\ovqe\work
+
+• You ran dir
+  └
+        디렉터리: C:\ovqe\work
+
+    Mode                 LastWriteTime         Length Name
+    ----                 -------------         ------ ----
+    d----        2026-12-22  오후 3:33                Microsoft
+    -a---        2026-12-22  오후 3:22            120 p.png
+
+
+  Worked for 2s • 3:35 PM
+
+• Running dir
+
+• Working (0s • esc to interrupt)
+
+
+› Ask Codex to do anything
+
+  stub default · C:\ovqe\work
+  ← for agents · ? for shortcuts                       ⚠ 1 warning · f2 to view
+
+## mention
+
+  >_ OpenAI Codex (v0.179.0)
+     C:\ovqe\work
+
+
+› see @p.png
+
+
+• ok
+
+  Worked for <1s • 3:35 PM
+
+
+
+
+
+
+
+
+
+› see @p.png
+
+  stub default · C:\ovqe\work · see @p.png
+                                                      ⚠ 2 warnings · f2 to view
+
+## ko
+     C:\ovqe\work
+
+
+› 안녕하세요 큐에서 보낸 메시지입니다 한글 단어 한글 단어 한글 단어 한글 단어
+  한글 단어 한글 단어 한글 단어 한글 단어 한글 단어 한글 단어 한글 단어 한글 단
+  어 한글 단어 한글 단어 한글 단어 한글 단어 한글 단어 한글 단어 한글 단어 한글
+  단어 한글 단어 한글 단어 한글 단어 한글 단어 한글 단어 한글 단어 한글 단어 한
+  글 단어 한글 단어 한글 단어 끝
+
+
+• ok
+
+  Worked for <1s • 3:35 PM
+
+
+› 안녕하세요 큐에서 보낸 메시지입니다 한글 단어 한글 단어 한글 단어 한글 단어
+  한글 단어 한글 단어 한글 단어 한글 단어 한글 단어 한글 단어 한글 단어 한글 단
+  어 한글 단어 한글 단어 한글 단어 한글 단어 한글 단어 한글 단어 한글 단어 한글
+  단어 한글 단어 한글 단어 한글 단어 한글 단어 한글 단어 한글 단어 한글 단어 한
+  글 단어 한글 단어 한글 단어 끝
+
+  stub default · C:\ovqe\work · 안녕하세요 큐에서 보낸 메시지입니다 한글 단어 한
+  글 단어 한글 단어 한글 단어 한글 단어 한글 단어 한글…
+                                                      ⚠ 2 warnings · f2 to view
+
+## long2
+  alpha bravo charlie alpha bravo charlie alpha bravo charlie alpha bravo
+  charlie alpha bravo charlie alpha bravo charlie alpha bravo charlie alpha
+  bravo charlie alpha bravo charlie alpha bravo charlie alpha bravo charlie
+  alpha bravo charlie alpha bravo charlie alpha bravo charlie alpha bravo
+  charlie alpha bravo charlie alpha bravo charlie alpha bravo charlie alpha
+  bravo charlie alpha bravo charlie alpha bravo charlie alpha bravo charlie
+  alpha bravo charlie alpha bravo charlie alpha bravo charlie alpha bravo
+  charlie alpha bravo charlie alpha bravo charlie alpha bravo charlie alpha
+  bravo charlie alpha bravo charlie alpha bravo charlie alpha bravo charlie
+  alpha bravo charlie alpha bravo charlie alpha bravo charlie alpha bravo
+  charlie alpha bravo charlie end
+  last line
+
+
+• ok
+
+  Worked for <1s • 3:35 PM
+
+
+› [Pasted Content 1232 chars]
+
+  stub default · C:\ovqe\work · a short first line alpha bravo charlie alpha
+  bravo charlie…
+                                                      ⚠ 2 warnings · f2 to view
+
+## wide
+  bravo charlie delta echo foxtrot golf alpha bravo charlie delta echo foxtrot
+  golf alpha bravo charlie delta echo foxtrot golf alpha bravo charlie x
+
+
+• ok
+
+  Worked for <1s • 3:35 PM
+
+
+› alpha bravo charlie delta echo foxtrot golf alpha bravo charlie delta echo
+  foxtrot golf alpha bravo charlie delta echo foxtrot golf alpha bravo charlie
+  delta echo foxtrot golf alpha bravo charlie delta echo foxtrot golf alpha
+  bravo charlie delta echo foxtrot golf alpha bravo charlie delta echo foxtrot
+  golf alpha bravo charlie delta echo foxtrot golf alpha bravo charlie delta
+  echo foxtrot golf alpha bravo charlie delta echo foxtrot golf alpha bravo
+  charlie delta echo foxtrot golf alpha bravo charlie delta echo foxtrot golf
+  alpha bravo charlie delta echo foxtrot golf alpha bravo charlie delta echo
+  foxtrot golf alpha bravo charlie delta echo foxtrot golf alpha bravo charlie
+  delta echo foxtrot golf alpha bravo charlie delta echo foxtrot golf alpha
+  bravo charlie delta echo foxtrot golf alpha bravo charlie delta echo foxtrot
+  golf alpha bravo charlie delta echo foxtrot golf alpha bravo charlie x
+
+  stub default · C:\ovqe\work · alpha bravo charlie delta echo foxtrot golf alp…
+                                                      ⚠ 2 warnings · f2 to view

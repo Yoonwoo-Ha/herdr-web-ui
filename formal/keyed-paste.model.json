@@ -1,0 +1,41 @@
+{
+  "target": "apps/host/core/keyed-paste.ts",
+  "mutants": [
+    {
+      "name": "presses-at-the-first-thing-in-the-box",
+      "before": "if (await this.look() === \"ours\") return this.still();",
+      "after": "if (await this.look() !== \"unread\") return this.still();",
+      "breaks": "noForbiddenEnter"
+    },
+    {
+      "name": "goes-on-though-called-off-during-the-last-look",
+      "before": "if (await this.look() === \"ours\") return this.still();",
+      "after": "if (await this.look() === \"ours\") return true;",
+      "breaks": "noForbiddenEnter"
+    },
+    {
+      "name": "one-look-into-a-redraw-says-sent",
+      "before": "if (seen === \"other\" && before === \"other\") return seen;",
+      "after": "if (seen === \"other\") return seen;",
+      "breaks": "okOnlyWhenItWent"
+    },
+    {
+      "name": "the-last-look-alone-says-sent",
+      "before": "return seen === \"other\" ? \"unread\" : seen;",
+      "after": "return seen;",
+      "breaks": "okOnlyWhenItWent"
+    },
+    {
+      "name": "waits-past-the-limit-before-the-enter",
+      "before": "if (left <= 0) return false;\n      await this.wait(Math.min(KEYED_POLL_MS, left));",
+      "after": "if (left <= 0) return false;\n      await this.wait(KEYED_POLL_MS);",
+      "breaks": "waitsEnd"
+    },
+    {
+      "name": "waits-past-the-limit-after-the-enter",
+      "before": "before = seen;\n      await this.wait(Math.min(KEYED_POLL_MS, left));",
+      "after": "before = seen;\n      await this.wait(KEYED_POLL_MS);",
+      "breaks": "waitsEnd"
+    }
+  ]
+}

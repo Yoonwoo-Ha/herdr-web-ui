@@ -854,6 +854,9 @@ it("sends an agent-only message on Windows to a Codex herdr-core started as the 
   try {
     spyOn(runtimeCapabilities, "capabilities").mockReturnValue(runtimeCapabilities.HERDR_CORE);
     const d = delivery({ pid: 41000, name: "codex.exe" }, "idle");
+    // its Enter waits until Codex shows the message, and its ok until the box has let it go (keyed-paste.ts)
+    d.hooks.paste = () => d.screen("› > backup.txt\n  keep it\n");
+    d.hooks.keys = () => d.screen("› Ask Codex to do anything\n");
     for (const [id, kind] of [[1, "hold"], [2, "immediate"]] as const) {
       await d.submit(id, kind);
       expect(d.result("submit-result", id)).toMatchObject({ ok: true });

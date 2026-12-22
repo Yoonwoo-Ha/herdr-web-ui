@@ -43,20 +43,27 @@ export function attachedQueue(
   receive: (frame: ServerMessage) => void,
   { paneId = "p", deadline = 1_000, facts = attachedFacts(), ...hooks }: AttachedOptions = {},
 ) {
-  const owner: Client = {
-    data: connectionData({ deviceId: undefined, readOnly: false }), readyState: WebSocket.OPEN,
-    getBufferedAmount: () => 0, close() {},
-    send(raw) { receive(JSON.parse(raw) as ServerMessage); return 1; },
+  const clients = new Set<Client>();
+  const connect = (deviceId?: string, receiptResumeId?: string): Client => {
+    const client: Client = {
+      data: connectionData({ deviceId, readOnly: false }), readyState: WebSocket.OPEN,
+      getBufferedAmount: () => 0, close() {},
+      send(raw) { receive(JSON.parse(raw) as ServerMessage); return 1; },
+    };
+    client.data.attached.set(paneId, { keepSize: false, ...(receiptResumeId !== undefined ? { receiptResumeId } : {}) });
+    clients.add(client);
+    return client;
   };
-  owner.data.attached.set(paneId, { keepSize: false });
+  const owner = connect();
   const { serialize, settled } = serialLane();
   const delivery = createPendingDelivery({
-    options: { submitDelayMs: 0 }, clients: new Set([owner]), attachments: new Map(), serialize,
+    options: { submitDelayMs: 0 }, clients, attachments: new Map(), serialize,
     sight: () => ({ origin: null, pty: null, claim: null, facts: () => facts, write() {} }),
     lastTyped: new Map(), submitText: async () => {}, authorizeSocket() {},
     clientSnapshot: async () => ({ panes: [read()] }) as SessionSnapshot,
     omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: deadline, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
     ...hooks,
   });
-  return { owner, delivery, settled, serialize };
+  const disconnect = (client: Client) => { clients.delete(client); delivery.closeConnection(client); };
+  return { owner, delivery, settled, serialize, connect, disconnect };
 }

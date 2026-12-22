@@ -76,7 +76,9 @@ type DeliveryChecks = {
   receiptKey: string | undefined;
 };
 export type BrowserLease = DeliveryChecks & { sighting: TerminalSighting; authority: object; accepted?: true };
-export type PendingLease = BrowserLease | (DeliveryChecks & { row: PendingItem; source: Client });
+/** Of a message sent at once: it goes on when its page leaves the pane, so only its sender has to stay allowed. */
+type SenderLease = DeliveryChecks & { sender: Client };
+export type PendingLease = BrowserLease | SenderLease | (DeliveryChecks & { row: PendingItem; source: Client });
 export type FirstMessageOwner = { readonly firstMessages: true };
 export const FIRST_MESSAGE_OWNER: FirstMessageOwner = { firstMessages: true };
 export type PendingOwner = Client | FirstMessageOwner;
@@ -634,6 +636,10 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
         || (source.data.deviceId && devices && !devices.canDrive(source.data.deviceId)) || (source.data.open && devices?.gated)) {
         throw new HerdrError("pending_lease_lost", "The pending message's authority changed; review it before sending again");
       }
+      if (attachments.get(paneId)?.held) throw new HerdrError("attach_held", ATTACH_HELD_MESSAGE);
+      return;
+    }
+    if ("sender" in lease) {
       if (attachments.get(paneId)?.held) throw new HerdrError("attach_held", ATTACH_HELD_MESSAGE);
       return;
     }
@@ -1245,7 +1251,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
     const { lease, paneId, message } = item;
     if (stopped || !lease || pending.resending(message.id)) return false;
     if ("row" in lease) return grants.has(message.id);
-    if (!lease.accepted || !canMonitorAccess(client)) return false;
+    if ("sender" in lease || !lease.accepted || !canMonitorAccess(client)) return false;
     try { authorizeAttachment(client, paneId, lease); } catch { return false; }
     // A native terminal can resize the pane after the browser disconnects.
     const grant: PendingLease = { row: item, source: client, current: lease.current, receiptKey: lease.receiptKey,
