@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { darwinStartTime } from "./darwin-process.ts";
+import { statOf } from "./linux-process.ts";
 
 /**
  * The kernel's own start on macOS, to the millisecond, read fresh on every call (a live PID may belong
@@ -24,10 +25,13 @@ export function processStartedAt(pid: number): number | null {
   return linuxBirth(pid);
 }
 
+/** Linux: a start in ticks after boot, NaN when it cannot be read. */
+const startTicks = (pid: number): number => Number(statOf(pid)?.[19]);
+
 /** Linux: /proc/stat's `btime` and the start's ticks after boot. */
 function linuxBirth(pid: number): number | null {
   try {
-    const ticks = Number(readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").pop()!.split(" ")[19]);
+    const ticks = startTicks(pid);
     const boot = Number(readFileSync("/proc/stat", "utf8").match(/^btime (\d+)$/m)?.[1]);
     return Number.isFinite(ticks) && Number.isFinite(boot) ? boot * 1000 + ticks * 10 : null;
   } catch {
@@ -43,12 +47,8 @@ function linuxBirth(pid: number): number | null {
 export function processStartIdentity(pid: number): number | null {
   if (process.platform === "darwin") return darwinStart(pid);
   if (process.platform !== "linux") return null;
-  try {
-    const ticks = Number(readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").pop()!.split(" ")[19]);
-    return Number.isFinite(ticks) ? ticks : null;
-  } catch {
-    return null;
-  }
+  const ticks = startTicks(pid);
+  return Number.isFinite(ticks) ? ticks : null;
 }
 
 /**
@@ -57,13 +57,10 @@ export function processStartIdentity(pid: number): number | null {
  * which /proc still lists with its start, and where it cannot be read.
  */
 export function foregroundStamp(pid: number): string | null {
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    const fields = stat.slice(stat.lastIndexOf(") ") + 2).split(" ");
-    const state = fields[0], group = fields[2], tty = fields[4], foreground = fields[5], birth = fields[19];
-    if (!birth || state === "Z" || state === "X" || (tty !== "0" && group !== foreground)) return null;
-    return [birth, tty, group, foreground].join("/");
-  } catch { return null; }
+  const fields = statOf(pid) ?? [];
+  const state = fields[0], group = fields[2], tty = fields[4], foreground = fields[5], birth = fields[19];
+  if (!birth || state === "Z" || state === "X" || (tty !== "0" && group !== foreground)) return null;
+  return [birth, tty, group, foreground].join("/");
 }
 
 /** Whether `pid` names a running process: signal 0 checks without sending anything, and a refusal means it runs. */
@@ -97,7 +94,7 @@ export function processStartUpperBound(pid: number): number | null {
     return started === null ? null : started + 1000;
   }
   try {
-    const ticks = Number(readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").pop()!.split(" ")[19]);
+    const ticks = startTicks(pid);
     const uptime = Number(readFileSync("/proc/uptime", "utf8").split(" ")[0]);
     // uptime and start ticks truncate to 10ms. Reading the wall clock last and adding
     // one tick bounds the process start from above, rather than admitting older threads.
@@ -114,7 +111,7 @@ function linuxReadStart(pid: number): number | null {
   try {
     const now = Date.now();
     const uptime = Number(readFileSync("/proc/uptime", "utf8").split(" ")[0]);
-    const ticks = Number(readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").pop()!.split(" ")[19]);
+    const ticks = startTicks(pid);
     return Number.isFinite(ticks) && Number.isFinite(uptime) ? now - uptime * 1000 + ticks * 10 : null;
   } catch {
     return null;

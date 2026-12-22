@@ -1,6 +1,7 @@
 /** A pane's Codex processes, and the rollouts they hold open or their own app server runs. */
 import { readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import nodePath, { join } from "node:path";
+import { argvOf, statWords } from "../../platform/linux-process.ts";
 import { processStartIdentity } from "../../platform/process-start.ts";
 import type { AgentInfo } from "../../../../packages/protocol/runtime-api.ts";
 import { agentGet, HerdrError, paneGet, paneProcessInfo, type ProcessInfo } from "../../herdr/client.ts";
@@ -93,9 +94,8 @@ export async function codexProcessesOf(
       if (foreground.argv?.length || platform !== "linux" || processInfo?.other_machine) return foreground;
       // herdr can report only pid/name. Read this process, never infer argv from
       // its name; an exited or inaccessible process provides no binding evidence.
-      try {
-        return { ...foreground, argv: readFileSync(`/proc/${foreground.pid}/cmdline`, "utf8").split("\0") };
-      } catch { return foreground; }
+      const argv = argvOf(foreground.pid);
+      return argv === null ? foreground : { ...foreground, argv };
     })
     .filter((foreground) => isCodexExecutable(Array.isArray(foreground.argv) ? foreground.argv : []));
   if (platform === "win32" && list.some(({ argv }) => localCodexCommand(argv) !== "interactive")) return { list: [], key: "" };
@@ -235,10 +235,8 @@ export async function readHeldRollouts(codexProcesses: readonly { readonly pid: 
 
 type RolloutDescriptorProof = { readonly path: string; readonly identity: string; readonly server?: string };
 
-function linuxParent(pid: number): number {
-  const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-  return Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
-}
+/** Throws when the process cannot be read: a TUI that is gone has no server to look for. */
+const linuxParent = (pid: number): number => Number(statWords(readFileSync(`/proc/${pid}/stat`, "utf8"))?.[1]);
 
 /** Herdr can report both the npm launcher and its native child. Only the child owns the connection. */
 function remoteClient(processes: readonly { pid: number; argv?: string[] }[], endpoint: string): number | null {
@@ -275,9 +273,7 @@ export async function ownServerRollout(codexProcesses: readonly { pid: number; a
         catch { continue; }
         for (const pid of children) {
           if (pid === tui.pid || !Number.isInteger(pid) || pid <= 0) continue;
-          let argv: string[];
-          try { argv = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0"); } catch { continue; }
-          if (codexAppServerSocket(argv) === remote) servers.set(pid, remote);
+          if (codexAppServerSocket(argvOf(pid) ?? []) === remote) servers.set(pid, remote);
         }
       }
     } catch { return null; }
@@ -289,9 +285,7 @@ export async function ownServerRollout(codexProcesses: readonly { pid: number; a
     if (!endpoint || (!endpoint.startsWith("unix:///") && !loopbackAddress(endpoint))) return null;
     try {
       const pid = (await heldThreadIds(home))?.get(external.thread.toLowerCase())?.pid;
-      if (!pid) return null;
-      const argv = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
-      if (codexAppServerSocket(argv) !== endpoint) return null;
+      if (!pid || codexAppServerSocket(argvOf(pid) ?? []) !== endpoint) return null;
       servers.set(pid, endpoint);
     } catch { return null; }
   }

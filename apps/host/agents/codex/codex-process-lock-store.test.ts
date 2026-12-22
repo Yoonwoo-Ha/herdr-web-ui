@@ -4,7 +4,9 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { paneCodexHomePlaced } from "./codex.ts";
-import { processCodexHome } from "./codex-home.ts";
+import { paneProcessStore, processCodexHome } from "./codex-home.ts";
+import { childrenOf } from "../../platform/linux-process.ts";
+import { procFiles } from "../../platform/linux-process.fake.ts";
 
 const thread = "01a19d71-a4ed-7fe3-b01c-8f4103953471";
 const other = "01a1c13f-39cf-7db1-b730-db71be4a26a3";
@@ -140,6 +142,17 @@ it.skipIf(process.platform !== "linux" || process.getuid?.() === 0)("places a hi
     try {
       const reply = lineReader(child.stdout);
       expect(await reply()).toBe("ready");
+      if (launch === "first") {
+        const [server] = childrenOf(child.pid, "skip");
+        const store = async (fallback: string, cmdline?: string | { code: string }) => {
+          using _files = procFiles(cmdline === undefined ? {} : { [`/proc/${server}/cmdline`]: cmdline });
+          return (await paneProcessStore({ pid: child.pid, argv: ["codex"] }, fallback))?.home ?? null;
+        };
+        // an app server that cannot be read could name another store, so none is proved, not even the default one
+        for (const code of ["ENOENT", "EACCES"]) expect(await store(home, { code })).toBeNull();
+        expect(await store(tmpdir(), "\0codex\0app-server\0--listen\0unix://\0")).toBeNull();
+        expect(await store(tmpdir())).toBe(home);
+      }
       expect(await paneCodexHomePlaced(pane, undefined, info)).toEqual({ home, placed: true });
       await child.stdin.write("unlock\n");
       await child.stdin.flush();

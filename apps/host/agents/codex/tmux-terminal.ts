@@ -8,6 +8,7 @@ import type { ProcessInfo } from "../../herdr/client.ts";
 import type { TerminalProcess } from "./kiro-terminal.ts";
 import { processStartIdentity } from "../../platform/process-start.ts";
 import { darwinArgv } from "../../platform/darwin-process.ts";
+import { argvWords } from "../../platform/linux-process.ts";
 import { codexAppServerSocket, codexConversationMode, type CodexConversationMode, isCodexExecutable, isCodexInterpreter, optionValue } from "../../herdr-core/codex-executable.ts";
 
 const TMUX = /(?:^|\/)tmux$/;
@@ -73,8 +74,7 @@ export function codexProcessArgv(pid: number): string[] | null {
     if (process.platform !== "linux") return null;
     const text = readFileSync(`/proc/${pid}/cmdline`, "utf8");
     if (!text.endsWith("\0")) return null;
-    const words = text.split("\0");
-    words.pop();
+    const words = argvWords(text);
     return words.length > 0 && words[0] !== "" ? words : null;
   } catch { return null; }
 }

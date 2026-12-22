@@ -1,5 +1,6 @@
 import { describe, expect, it, spyOn } from "bun:test";
 import { readFileSync } from "node:fs";
+import { ODD_NAME, procFiles, statLine } from "./linux-process.fake.ts";
 import { foregroundStamp, processStartedAt, processStartedAtAsync, processStartIdentity, processStartLowerBound, processStartUpperBound, processStartUpperBoundAsync } from "./process-start.ts";
 
 describe("process start read without holding the event loop", () => {
@@ -107,5 +108,40 @@ describe("process start time", () => {
       expect(lower).toBeLessThanOrEqual(spawned);
       expect(lower).toBeGreaterThanOrEqual(before - 1030);
     } finally { child.kill(); }
+  });
+});
+
+describe.skipIf(process.platform !== "linux")("a Linux start from the stat line", () => {
+  const PID = 2147483640;
+  const STAT = `/proc/${PID}/stat`;
+  const boot = { "/proc/stat": "cpu 1 2 3\nbtime 1790000000\n", "/proc/uptime": "100.00 50.00\n" };
+  const readings = () => [processStartedAt, processStartIdentity, processStartUpperBound, processStartLowerBound].map((read) => read(PID));
+
+  it("is read after the last ') ' of a name that holds one", () => {
+    using _now = spyOn(Date, "now").mockReturnValue(1_790_000_100_000);
+    for (const name of ["codex", ODD_NAME]) {
+      using _files = procFiles({ ...boot, [STAT]: statLine({ name }) });
+      expect(readings(), name).toEqual([1_790_000_042_420, 4242, 1_790_000_042_430, 1_790_000_042_410]);
+      expect(foregroundStamp(PID), name).toBe("4242/34817/7/7");
+    }
+  });
+
+  it.each([
+    ["a process that is gone", { code: "ENOENT" }], ["one that ended during the read", { code: "ESRCH" }],
+    ["one that cannot be read", { code: "EACCES" }], ["a line cut short", "7 (codex) S 1 7\n"], ["no stat line", ""],
+  ])("is none for %s", (_what, stat) => {
+    using _files = procFiles({ ...boot, [STAT]: stat });
+    expect(readings()).toEqual([null, null, null, null]);
+    expect(foregroundStamp(PID)).toBeNull();
+  });
+
+  it("stamps a process with no terminal, and none that ended or stands behind another job", () => {
+    const stamp = (line: Parameters<typeof statLine>[0]) => {
+      using _files = procFiles({ [STAT]: statLine(line) });
+      return foregroundStamp(PID);
+    };
+    expect(stamp({ tty: 0, front: -1 })).toBe("4242/0/7/-1");
+    expect(stamp({ front: 8 })).toBeNull();
+    for (const state of ["Z", "X"]) expect(stamp({ state })).toBeNull();
   });
 });

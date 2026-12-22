@@ -11,9 +11,10 @@ import {
   resolveAgyStore,
   windowsShellAgy,
 } from "./agy-store.ts";
-import { darwinLocks } from "./agy-presence.ts";
+import { darwinLocks, processIdentity } from "./agy-presence.ts";
 import type { ProcessRow } from "../../platform/windows-processes.ts";
 import * as herdr from "../../herdr/client.ts";
+import { ODD_NAME, procFiles, statLine } from "../../platform/linux-process.fake.ts";
 import { holdForLife } from "../../platform/owner-guard.ts";
 
 it("ignores unnamed macOS NPOLICY descriptors but rejects unnamed files", async () => {
@@ -356,4 +357,29 @@ it("fails closed when the Windows process table cannot be read or multiple agy.e
   } finally {
     restore();
   }
+});
+
+it.skipIf(process.platform !== "linux")("greets an Agy herdr named without arguments only by its live command line, its empty arguments left out", async () => {
+  const pane = { pane_id: "agy-pane", agent: "agy" } as HerdrPane;
+  const { names, answers, restore } = processInfoAnswers();
+  const greeted = async (cmdline: string | { code: string }) => {
+    using _files = procFiles({ [`/proc/${process.pid}/cmdline`]: cmdline });
+    answers(names([process.pid], []), names([process.pid], []));
+    return await agyFreshSession(pane, UNUSED_START_SCREEN) !== null;
+  };
+  try {
+    for (const cmdline of ["agy\0", "agy\0\0", "\0agy\0--model\0x\0"]) expect(await greeted(cmdline), JSON.stringify(cmdline)).toBe(true);
+    for (const cmdline of ["agy\0\0--continue\0", "", "\0", "\0\0", { code: "ENOENT" }, { code: "EACCES" }]) expect(await greeted(cmdline), JSON.stringify(cmdline)).toBe(false);
+  } finally { restore(); }
+});
+
+it.skipIf(process.platform !== "linux")("names an Agy by the start after the last ') ' of its name, and says why one cannot be read", () => {
+  const identity = (stat: string | { code: string }) => {
+    using _files = procFiles({ "/proc/2147483640/stat": stat, "/proc/sys/kernel/random/boot_id": "boot\n" });
+    try { return processIdentity(2147483640); } catch (error) { return (error as { code: string }).code; }
+  };
+  for (const name of ["agy", ODD_NAME]) expect(identity(statLine({ name })), name).toEqual({ started: "boot:4242" });
+  for (const stat of ["", "7 (agy) S 1 7\n", statLine({ start: "4x" })]) expect(identity(stat)).toBeNull();
+  // agyOwnsPane lets a pane go only for a process that is gone
+  for (const code of ["ENOENT", "ESRCH", "EACCES"]) expect(identity({ code })).toBe(code);
 });

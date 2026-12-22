@@ -1,4 +1,5 @@
 import { expect, it, spyOn } from "bun:test";
+import { ODD_NAME, procFiles, statLine } from "../../platform/linux-process.fake.ts";
 import { processEnviron } from "../../platform/process-env.ts";
 import { PROBE_STARTED, createOmpProcessProbe, ompRoutingEnviron, processStartTicks } from "../common/process-memory.ts";
 
@@ -134,4 +135,14 @@ it.skipIf(process.platform !== "linux")("reads no environment larger than its bo
   try {
     expect(await createOmpProcessProbe({ timeoutMs: READ_MS })(target.pid, false)).toBeNull();
   } finally { target.kill(); await target.exited; }
+});
+
+it("reads start ticks after the last ') ' of the name, and none from a process that is gone or cannot be read", () => {
+  const ticks = (stat: string | { code: string }) => {
+    using _files = procFiles({ "/proc/2147483640/stat": stat });
+    return processStartTicks(2147483640);
+  };
+  expect(ticks(statLine())).toBe("4242");
+  expect(ticks(statLine({ name: ODD_NAME }))).toBe("4242");
+  for (const stat of [{ code: "ENOENT" }, { code: "ESRCH" }, { code: "EACCES" }, "", "7 (omp) S 1 7\n", statLine({ start: "4x" })]) expect(ticks(stat)).toBeNull();
 });

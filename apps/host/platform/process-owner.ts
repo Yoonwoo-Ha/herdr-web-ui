@@ -7,6 +7,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { statOf } from "./linux-process.ts";
 import { windowsProcessStarted } from "./windows-processes.ts";
 
 /**
@@ -18,14 +19,6 @@ export interface ProcessBirth { platform: string; value: string; source?: "handl
 /** `generation` is fresh for every acquisition, so a later owner with the same PID is never mistaken for this one. */
 export interface OwnerRecord { pid: number; generation: string; birth?: ProcessBirth }
 export type BirthReading = { state: "absent" } | { state: "identified"; birth: ProcessBirth } | { state: "unknown" };
-
-/** Field 22 of /proc/<pid>/stat (start time in clock ticks after boot), counted after the last ") " because the command name may hold one. */
-function linuxStartTicks(stat: string): string | null {
-  const end = stat.lastIndexOf(") ");
-  if (end < 0) return null;
-  const ticks = stat.slice(end + 2).split(" ")[19];
-  return ticks !== undefined && /^\d+$/.test(ticks) ? ticks : null;
-}
 
 /** `ps -o lstart=` under LC_ALL=C and TZ=UTC, e.g. "Wed Oct 21 17:41:40 2026". */
 export function parseLstart(text: string): string | null {
@@ -62,9 +55,9 @@ export function windowsCimBirth(pid: number): string | null {
 function birthValue(pid: number): Pick<ProcessBirth, "value" | "source"> | null {
   try {
     if (process.platform === "linux") {
-      const ticks = linuxStartTicks(readFileSync(`/proc/${pid}/stat`, "utf8"));
+      const ticks = statOf(pid)?.[19];
       const boot = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
-      return ticks && boot ? { value: `${boot}:${ticks}` } : null;
+      return ticks && /^\d+$/.test(ticks) && boot ? { value: `${boot}:${ticks}` } : null;
     }
     if (process.platform === "darwin") {
       const ps = Bun.spawnSync(["/bin/ps", "-o", "lstart=", "-p", String(pid)], {
@@ -177,8 +170,7 @@ export function ownerGone(owner: { pid: number; birth?: unknown }, match: typeof
 
 /** Linux: the process is in an uninterruptible sleep (state D), as while the kernel reads a page of it from disk. */
 export function processInDeepSleep(pid: number): boolean {
-  try { return readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").at(-1)!.startsWith("D "); }
-  catch { return false; }
+  return statOf(pid)?.[0] === "D";
 }
 
 /**
@@ -186,13 +178,7 @@ export function processInDeepSleep(pid: number): boolean {
  * It runs no code and holds nothing, whoever it was, yet it still answers signal 0 with its birth.
  */
 export function exitedUnreaped(pid: number): boolean {
-  if (process.platform !== "linux") return false;
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    return stat.slice(stat.lastIndexOf(") ") + 2).split(" ")[0] === "Z";
-  } catch {
-    return false;
-  }
+  return process.platform === "linux" && statOf(pid)?.[0] === "Z";
 }
 
 /**

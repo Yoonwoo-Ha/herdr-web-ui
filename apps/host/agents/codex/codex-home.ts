@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import nodePath, { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { linuxChildren } from "../../platform/foreground-job.ts";
+import { argvWords } from "../../platform/linux-process.ts";
 import { processStartIdentity } from "../../platform/process-start.ts";
 import { windowsFileUsers } from "../../platform/windows-restart-manager.ts";
 import { envEntry, psEnvironmentLine, readLinuxEnviron } from "../../platform/process-env.ts";
@@ -112,7 +113,7 @@ async function lockedStore(pid: number, fallback: string): Promise<ProcessStore 
   try {
     const homes = new Set([fallback]);
     for (const child of await linuxChildren(pid)) {
-      const argv = readFileSync(`/proc/${child}/cmdline`, "utf8").split("\0");
+      const argv = argvWords(readFileSync(`/proc/${child}/cmdline`, "utf8"));
       if (codexAppServerSocket(argv) === null) continue;
       const home = await certainProcessCodexHome(child, argv);
       if (home !== null) homes.add(home);

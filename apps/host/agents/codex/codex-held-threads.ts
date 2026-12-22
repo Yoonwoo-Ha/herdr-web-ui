@@ -2,6 +2,7 @@
 import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { open, stat } from "node:fs/promises";
 import nodePath, { join } from "node:path";
+import { argvOf } from "../../platform/linux-process.ts";
 import type { ProcessRow } from "../../platform/windows-processes.ts";
 import { windowsFileUsers } from "../../platform/windows-restart-manager.ts";
 import { recentProcessTable } from "../common/agent-processes.ts";
@@ -161,14 +162,10 @@ export async function heldThreadIds(home: string, displayPid?: number): Promise<
           if (code !== "ENOENT") return null;
         }
       }
-      if (names.has(name)) hold(id, born.get(name) ?? 0, execRun(readArgv(lock[1]!)), lock[1]!);
+      if (names.has(name)) hold(id, born.get(name) ?? 0, execRun(argvOf(Number(lock[1])) ?? []), lock[1]!);
     }
   }
   return held;
-}
-
-function readArgv(pid: string): string[] {
-  try { return readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0"); } catch { return []; }
 }
 
 /**

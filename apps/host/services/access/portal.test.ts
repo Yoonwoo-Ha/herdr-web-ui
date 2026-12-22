@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PortalStatus } from "../../../../packages/protocol/protocol.ts";
 import { NO_PORTAL_AUTH, PORTAL_AUTH_PROBLEMS, type PortalAuth } from "../../../../packages/protocol/portal.ts";
+import { procFiles, statLine } from "../../platform/linux-process.fake.ts";
 import { atLeast, authArgs, handlePortalRequest, PortalService, proofMatches, readyUrl, relayOrigin, shortReadyUrl } from "./portal.ts";
 
 const root = mkdtempSync(join(tmpdir(), "herdr-portal-"));
@@ -472,6 +473,28 @@ describe("running Portal", () => {
       await bounded(unrelated.exited, "unrelated process stopped", CHILD_MS);
     }
   }, CASE_MS);
+
+  it.skipIf(process.platform !== "linux")("knows a saved PID by its live command line, with its empty arguments and a program named first", async () => {
+    const internals = new PortalService({ stateDir: newState(), fetch: relay() }) as unknown as { processArgv(pid: number, timeoutMs: number): Promise<string[] | null> };
+    const argv = async (cmdline: string | { code: string }) => {
+      using _files = procFiles({ "/proc/2147483640/cmdline": cmdline });
+      return await internals.processArgv(2147483640, 1000);
+    };
+    expect(await argv("portal\0\0expose\0\0")).toEqual(["portal", "", "expose", ""]);
+    expect(await argv("portal\0expose")).toEqual(["portal", "expose"]);
+    for (const cmdline of ["", "\0", "\0portal\0expose\0", { code: "ENOENT" }, { code: "EACCES" }]) expect(await argv(cmdline)).toBeNull();
+  });
+
+  it.skipIf(process.platform !== "linux")("takes a saved PID for gone only when its state says it exited, whatever its name holds", async () => {
+    const stateDir = newState();
+    const resumed = async (stat: string | { code: string }) => {
+      seedSavedPortal(stateDir);
+      using _files = procFiles({ [`/proc/${process.pid}/stat`]: stat, [`/proc/${process.pid}/cmdline`]: { code: "EACCES" } });
+      return await new PortalService({ stateDir, fetch: relay() }).resume({ port: 7317, tokenSet: false, serveOnly: false }).then(() => "gone", (error: Error) => error.message);
+    };
+    for (const name of ["portal", "p) S 1 (x"]) expect(await resumed(statLine({ name, state: "Z" })), name).toBe("gone");
+    for (const stat of [statLine({ name: "p) Z 1 (x" }), { code: "EACCES" }]) expect(await resumed(stat)).toContain("Could not verify the identity");
+  });
 
   it("rejects resume when a live saved PID has unreadable identity", async () => {
     const stateDir = newState();

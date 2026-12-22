@@ -1,9 +1,10 @@
 /** Agy owns one presence lock for the conversation currently displayed in this process. */
-import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { lstatSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { heldPaths, LOCK, processIdentity } from "./agy-presence.ts";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { paneProcessInfo } from "../../herdr/client.ts";
+import { argvOf } from "../../platform/linux-process.ts";
 import { probeProcess } from "../../platform/process-owner.ts";
 import { recentProcessTable } from "../common/agent-processes.ts";
 import { descendantProcesses, type ProcessRow } from "../../platform/windows-processes.ts";
@@ -169,11 +170,8 @@ const AGY_SESSION_FLAGS = new Set(["-c", "--continue", "--conversation", "--remo
 
 function agyProcessArgv(owner: { pid: number; argv?: string[] | null }): string[] | null {
   if (Array.isArray(owner.argv) && owner.argv.length > 0) return owner.argv;
-  if (process.platform !== "linux") return null;
-  try {
-    const argv = readFileSync(`/proc/${owner.pid}/cmdline`, "utf8").split("\0").filter(Boolean);
-    return argv.length > 0 ? argv : null;
-  } catch { return null; }
+  const argv = argvOf(owner.pid)?.filter(Boolean);
+  return argv?.length ? argv : null;
 }
 
 function agyStartedOnNoSession(owner: { pid: number; argv?: string[] | null }): boolean {

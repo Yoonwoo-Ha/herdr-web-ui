@@ -1,6 +1,6 @@
 /** WSL can block procfs memory reads during agent exit. Keep them outside the bridge. */
-import { readFileSync } from "node:fs";
 import { BUN_ENV } from "../../platform/entries.ts";
+import { statOf } from "../../platform/linux-process.ts";
 
 export interface ProcessMemory { argv: string[]; environ: string[] }
 const MAX_OUTPUT = 1024 * 1024;
@@ -60,11 +60,8 @@ try {
  * lock, so it answers even while cmdline or environ would block. null once the process is gone.
  */
 export function processStartTicks(pid: number): string | null {
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    const start = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];
-    return start && /^\d+$/.test(start) ? start : null;
-  } catch { return null; }
+  const start = statOf(pid)?.[19];
+  return start && /^\d+$/.test(start) ? start : null;
 }
 
 /**

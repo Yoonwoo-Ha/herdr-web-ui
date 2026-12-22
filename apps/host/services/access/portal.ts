@@ -37,6 +37,7 @@ import { checkEntry, checkPortalAuth, NO_PORTAL_AUTH, PORTAL_AUTH_PROBLEMS, PORT
 import type { DeviceRole, PortalStatus } from "../../../../packages/protocol/protocol.ts";
 import { hostName } from "./access.ts";
 import { isJsonObject, jsonResponse, setRequestRoute } from "../../platform/http.ts";
+import { argvOf, statOf } from "../../platform/linux-process.ts";
 import { semverAtLeast, tripleAtLeast } from "../../platform/semver.ts";
 import { errorResponse } from "../../herdr/worded-errors.ts";
 import { chunksOf } from "../machines/remote-bundle.ts";
@@ -222,14 +223,8 @@ function processErrorCode(error: unknown): string | null {
 }
 
 function processPresence(pid: number): "alive" | "gone" | "unknown" {
-  if (process.platform === "linux") {
-    try {
-      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-      const end = stat.lastIndexOf(")");
-      // A zombie still has a PID but cannot be running or signaled.
-      if (end >= 0 && stat.slice(end + 1).trimStart().startsWith("Z")) return "gone";
-    } catch { /* process.kill below distinguishes a gone pid from an unreadable one */ }
-  }
+  // A zombie still has a PID but cannot be running or signaled. process.kill tells a gone pid from an unreadable one.
+  if (process.platform === "linux" && statOf(pid)?.[0] === "Z") return "gone";
   try {
     process.kill(pid, 0);
     return "alive";
@@ -298,10 +293,8 @@ async function processArgv(pid: number, timeoutMs: number): Promise<string[] | n
       return argv;
     }
     if (process.platform === "linux") {
-      const text = readFileSync(`/proc/${pid}/cmdline`, "utf8");
-      const argv = text.split("\0");
-      if (argv.at(-1) === "") argv.pop();
-      return argv.length > 0 && argv[0] !== "" ? argv : null;
+      const argv = argvOf(pid);
+      return argv?.[0] ? argv : null;
     }
     const ps = Bun.spawn(["ps", "-ww", "-o", "command=", "-p", String(pid)], {
       stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: timeoutMs, killSignal: "SIGKILL",

@@ -24,8 +24,10 @@ import * as herdr from "../../herdr/client.ts";
 import { paneConversation } from "../../panes/conversation.ts";
 import { handlePromptRequest } from "../../panes/prompt.ts";
 import { paneTranscript } from "../../panes/transcript-paths.ts";
-import { limitCodexHistoryForTests } from "./codex-held-threads.ts";
-import { codexProcessesOf, windowsShellCodex } from "./codex-processes.ts";
+import { heldThreadIds, limitCodexHistoryForTests } from "./codex-held-threads.ts";
+import { codexProcessesOf, ownServerRollout, windowsShellCodex } from "./codex-processes.ts";
+import { withoutOtherCodexStores } from "./codex-thread-owners.ts";
+import { ODD_NAME, procFiles } from "../../platform/linux-process.fake.ts";
 import { asCodexTitle } from "./codex-titles.ts";
 import type { SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 
@@ -1622,6 +1624,41 @@ describe("a Codex TUI on the app server its own launcher started (codex --remote
     addLauncher();
     foreground.reverse();
     expect(await resolveHow()).toEqual({ path: rollout, how: "held" });
+  });
+
+  const named = (pid: number, name: string) => ({ [`/proc/${pid}/stat`]: fs.readFileSync(`/proc/${pid}/stat`, "utf8").replace(/\(.*\)/s, () => `(${name})`) });
+  const childList = (pid: number) => `/proc/${pid}/task/${pid}/children`;
+  const childrenNow = (pid: number) => fs.readFileSync(childList(pid), "utf8").trim().split(" ").map(Number);
+
+  launchIt("finds the server and the launcher by a TUI's parent, whatever its name holds, and by a child listed twice", async () => {
+    const tui = await besideOwnServer(socket, `unix://${socket}`, [rollout, lock(served)], [lock(served)]);
+    addLauncher();
+    const launcher = children.at(-1)!.pid;
+    const both = childrenNow(launcher);
+    expect(both).toHaveLength(2);
+    using _files = procFiles({ ...named(tui, ODD_NAME), [childList(launcher)]: `${both.join(" ")} ${both.join(" ")} ` });
+    expect(await ownServerRollout(foreground, home)).toMatchObject({ path: rollout });
+  });
+
+  launchIt("proves no server for a TUI that is gone or cannot be read, nor looks for the resumed thread's then", async () => {
+    const tui = await besideOwnServer(socket, `unix://${socket}`, [rollout, lock(served)], [lock(served)], { externalResume: served });
+    const resume = { paneId: root, thread: served };
+    expect(await ownServerRollout(foreground, home, resume)).toMatchObject({ path: rollout });
+    for (const code of ["ENOENT", "ESRCH", "EACCES"]) {
+      using _files = procFiles({ [`/proc/${tui}/stat`]: { code } });
+      expect(await ownServerRollout(foreground, home, resume), code).toBeNull();
+    }
+  });
+
+  for (const externalResume of [undefined, served]) launchIt(`takes ${externalResume ? "the resumed thread's writer" : "a sibling"} for the server only by its live command line, its empty arguments counted`, async () => {
+    const tui = await besideOwnServer(socket, `unix://${socket}`, [rollout, lock(served)], [lock(served)], externalResume ? { externalResume } : {});
+    const server = externalResume ? (await heldThreadIds(home))!.get(served)!.pid : childrenNow(children.at(-1)!.pid).find((pid) => pid !== tui)!;
+    const found = async (cmdline: string | { code: string }) => {
+      using _files = procFiles({ [`/proc/${server}/cmdline`]: cmdline });
+      return await ownServerRollout(foreground, home, externalResume ? { paneId: root, thread: served } : undefined);
+    };
+    expect(await found(`codex\0\0app-server\0--listen\0unix://${socket}\0\0`)).toMatchObject({ path: rollout });
+    for (const cmdline of [`codex\0app-server\0--listen\0\0unix://${socket}\0`, "", { code: "ENOENT" }, { code: "EACCES" }]) expect(await found(cmdline)).toBeNull();
   });
 
   const ipv6 = process.platform === "linux" && fs.existsSync("/proc/net/if_inet6")
@@ -5297,4 +5334,61 @@ it.skipIf(process.platform !== "linux").each(["remote", "unavailable"] as const)
     argvRead: state === "remote", argvState: state, identity: "stable" });
   expect(await resolve()).toBeNull();
   expect(await codexOpenRollout(root, root, home)).toBeNull();
+});
+
+describe.skipIf(process.platform !== "linux")("a live command line herdr or the lock table did not give", () => {
+  const PID = 2147483640;
+  const cmdline = (words: string | { code: string }, pid = PID) => procFiles({ [`/proc/${pid}/cmdline`]: words });
+  const unread = [{ code: "ENOENT" }, { code: "ESRCH" }, { code: "EACCES" }];
+
+  it("is the foreground Codex's, its empty arguments counted, and no Codex when it cannot be read", async () => {
+    foreground = [{ pid: PID, name: "codex" }];
+    for (const argv of [["codex"], ["codex", "", "resume", thread], ["node", "/opt/codex/bin/codex.js", "", "--remote", "", "x"]]) {
+      using _files = cmdline(`${argv.join("\0")}\0`);
+      const { list, key } = await codexProcessesOf(root);
+      expect(list).toHaveLength(1);
+      expect(list[0]!.argv!.slice(0, argv.length)).toEqual(argv);
+      expect(list[0]!.argv!.slice(argv.length).filter(Boolean)).toEqual([]);
+      expect(key).toBe(String(PID));
+    }
+    for (const words of ["", "\0codex\0", "node\0\0codex.js\0", ...unread]) {
+      using _files = cmdline(words);
+      expect((await codexProcessesOf(root)).list, JSON.stringify(words)).toEqual([]);
+    }
+  });
+
+  it("names a codex exec run by its first argument alone, and none when it cannot be read", async () => {
+    const { pid } = await loaded(thread);
+    const exec = async (words: string | { code: string }) => {
+      using _files = cmdline(words, pid);
+      return (await heldThreadIds(home))?.get(thread);
+    };
+    for (const words of ["codex\0exec\0", "codex\0e\0\0"]) expect(await exec(words)).toMatchObject({ pid, exec: true });
+    for (const words of ["codex\0\0exec\0", "codex\0", "", ...unread]) expect(await exec(words), JSON.stringify(words)).toMatchObject({ pid, exec: false });
+  });
+
+  it("keeps a Codex pane of another store beside a process whose command line is empty or cannot be read", async () => {
+    const other = join(root, "other-store");
+    mkdirSync(other);
+    writeFileSync(join(other, "state_5.sqlite"), "");
+    const start = async (codexHome: string) => ({ pid: (await runningCodex(false, { ...process.env, CODEX_HOME: codexHome })).pid, name: "codex", argv: ["codex"] });
+    foreground = [await start(home)];
+    foregrounds.set("peer", [await start(other), { pid: PID, name: "sh" }]);
+    const panes = [root, "peer"].map((pane_id) => ({ pane_id, workspace_id: root, tab_id: root, terminal_id: pane_id, agent: "codex", agent_status: "working" as const, cwd: root, focused: false, revision: 0 }));
+    const kept = async (words: string | { code: string }) => {
+      using _files = cmdline(words);
+      return (await withoutOtherCodexStores(panes, root, root, home, foreground)).map((pane) => pane.pane_id);
+    };
+    for (const words of ["sh\0", "\0", "sh"]) expect(await kept(words), JSON.stringify(words)).toEqual([root]);
+    for (const words of ["", ...unread]) expect(await kept(words), JSON.stringify(words)).toEqual([root, "peer"]);
+  });
+
+  it("proves a Codex behind tmux only when it is whole, its empty arguments counted", () => {
+    const argv = (words: string | { code: string }) => {
+      using _files = cmdline(words);
+      return tmux.codexProcessArgv(PID);
+    };
+    expect(argv("codex\0\0resume\0\0")).toEqual(["codex", "", "resume", ""]);
+    for (const words of ["codex\0resume", "", "\0", "\0codex\0", ...unread]) expect(argv(words), JSON.stringify(words)).toBeNull();
+  });
 });

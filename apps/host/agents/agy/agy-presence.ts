@@ -1,14 +1,14 @@
 import { closeSync, constants, opendirSync, openSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { darwinStartTime } from "../../platform/darwin-process.ts";
+import { statWords } from "../../platform/linux-process.ts";
 
 export const LOCK = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.lock$/i;
 
 /** Use raw kernel birth times on either side of the lock scan, not rounded ps output. */
 export function processIdentity(pid: number): { started: string } | null {
   if (process.platform === "linux") {
-    const text = readFileSync(`/proc/${pid}/stat`, "utf8");
-    const ticks = text.slice(text.lastIndexOf(")") + 2).split(" ")[19];
+    const ticks = statWords(readFileSync(`/proc/${pid}/stat`, "utf8"))?.[19];
     if (!ticks || !/^\d+$/.test(ticks)) return null;
     return { started: `${readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim()}:${ticks}` };
   }

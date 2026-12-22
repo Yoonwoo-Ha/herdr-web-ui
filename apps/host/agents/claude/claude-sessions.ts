@@ -10,6 +10,7 @@ import { type FileHandle, lstat, open, readFile, readdir, readlink, realpath, st
 import nodePath, { basename, dirname, isAbsolute, join, normalize, type PlatformPath } from "node:path";
 import { directoryKey, withoutVerbatimPrefix } from "../../platform/directory-key.ts";
 import { darwinProcess } from "../../platform/darwin-process.ts";
+import { statWords } from "../../platform/linux-process.ts";
 import { type Held, heldWalkable, openHeldDirectory } from "../../platform/held-open.ts";
 import { recentProcessTable } from "../common/agent-processes.ts";
 import { exitedUnreaped } from "../../platform/process-owner.ts";
@@ -415,8 +416,7 @@ export async function claudeProcessSession(
 async function sameStart(pid: number, procStart: string, platform: string, table: () => Promise<ProcessRow[]>): Promise<boolean> {
   if (platform === "linux") {
     if (!/^\d+$/.test(procStart)) return false;
-    const processStat = await readFile(`/proc/${pid}/stat`, "utf8");
-    return processStat.slice(processStat.lastIndexOf(") ") + 2).split(" ")[19] === procStart;
+    return statWords(await readFile(`/proc/${pid}/stat`, "utf8"))?.[19] === procStart;
   }
   if (platform === "win32") {
     const started = fileTimeMs(procStart);
