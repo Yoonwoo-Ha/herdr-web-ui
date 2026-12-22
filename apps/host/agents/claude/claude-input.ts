@@ -329,14 +329,15 @@ function claudeLayout(text: string, width: number, lead = 0): { rows: string[]; 
 interface LaidRow { row: string; soft: boolean }
 
 /**
- * Whether the break between two rows can be told from what is drawn of them: a line break with no space before it, or a wrap
- * that takes one space at most and comes where the next word, or character, did not fit after the drawn text. Any other
- * hides spaces, and a draft typed differently there looks the same.
+ * Whether the break between two rows can be told from what is drawn of them: a line break, or a wrap that takes one space at
+ * most and comes where the next word, or character, did not fit after the drawn text. Any other hides spaces, and a draft
+ * typed differently there looks the same. The spaces that end a line (a tab is drawn as spaces) are hidden too, but no word
+ * can be: only those a wrap put on a row of their own do not count, as that blank row can be a line break somebody typed.
  */
 function breakShown({ row, soft }: LaidRow, next: LaidRow, columns: number): boolean {
   const text = (soft ? row.trimStart() : row).trimEnd();
   const spaces = row.length - row.trimEnd().length;
-  if (!next.soft) return spaces === 0;
+  if (!next.soft) return spaces === 0 || ((text !== "" || !soft) && /^ +$/.test(row.slice(-spaces)));
   const after = next.row.trimStart();
   const hidden = spaces + next.row.length - after.length;
   const width = Bun.stringWidth(text);

@@ -514,6 +514,54 @@ async function withheldPaste(text: string, shownAfterPaste: string) {
   return (action: "send" | "take_back") => ({ withheld: { action, identity: withheld.identity, pasted: withheld.pasted } });
 }
 
+const LINE_END_SPACES = [
+  ["first part \n\nsecond part", ["❯ first part", "", "  second part"]],
+  ["first part \t\nsecond part", ["❯ first part", "  second part"]],
+  ["first part\n  \nsecond part  \nthird", ["❯ first part", "", "  second part", "  third"]],
+] as const;
+/** The box after someone changed the paste: no Enter goes into it, and no Esc clears it. */
+const CHANGED_BOXES = [
+  ["❯ first part x", "", "  second part"], ["❯ first part", "  x", "  second part"], ["❯ first part", "", "", "  second part"],
+  ["❯ first part second part"], ["❯ first part", "", "   second part"], ["❯ first part", "", "  second part", "  x"],
+];
+
+for (const runtime of ["herdr", "herdr-core"] as const) for (const action of ["send", "take_back"] as const) {
+  it.skipIf(!linux)(`${action} from the chat's own row takes a message with spaces before a line break, which the read drops, and no other text, on ${runtime}`, async () => {
+    using _capabilities = spyOn(served, "capabilities").mockReturnValue(runtime === "herdr" ? served.HERDR : served.HERDR_CORE);
+    if (runtime === "herdr") scroll = { offset_from_bottom: 0, max_offset_from_bottom: 0, viewport_rows: 24 };
+    const pressed: Record<string, unknown> = {}, expected: Record<string, unknown> = {};
+    for (const [sent, rows] of LINE_END_SPACES) {
+      record("idle");
+      await foregroundChoice("w:p1");
+      const box = (...shown: readonly string[]) => [RULE, ...shown, RULE].join("\n");
+      screen = box("❯ ");
+      const pane = { pane_id: "w:p1", terminal_id: "w:p1", workspace_id: "w", tab_id: "w:t1", agent: "claude", agent_status: "idle", cwd: root, focused: false, revision: 0 } as HerdrPane;
+      const results: ServerMessage[] = [];
+      const { owner, delivery } = attachedQueue(() => pane, frame => { if (frame.type === "submit-result") results.push(frame); }, { paneId: "w:p1", submitText: submit(), deadline: 20_000, facts: attachedFacts(40) });
+      const row = async (id: number, withheld?: "send" | "take_back") => {
+        calls.length = 0;
+        await delivery.pendingFrames.submit(owner, { type: "submit", id, pane_id: "w:p1", text: sent, payload: sent.replace(/\n/g, "\r"), ...(withheld && { withheld }) });
+        const answer = results.at(-1) as { ok: boolean; code?: string };
+        return { ok: answer.ok, ...(answer.code !== undefined && { code: answer.code }), keys: typed().filter(call => call.method === "pane.send_keys").flatMap(call => call.params["keys"] as string[]) };
+      };
+      onCall = call => { if (call.method === "pane.send_text") screen = box(...rows.slice(0, -1), `${rows.at(-1)} x`); };
+      expect(await row(1)).toEqual({ ok: false, code: "submit_partial", keys: [] });
+      onCall = () => {};
+      if (sent === LINE_END_SPACES[0][0]) for (const changed of CHANGED_BOXES) {
+        screen = box(...changed);
+        expect(await row(2, action)).toEqual({ ok: false, code: "input_changed", keys: [] });
+      }
+      screen = box(...rows);
+      let keys = 0;
+      onCall = call => { if (call.method === "pane.send_keys" && (action === "send" || ++keys === 2)) screen = box("❯ "); };
+      pressed[sent] = await row(3, action);
+      onCall = () => {};
+      expected[sent] = { ok: true, keys: action === "send" ? ["Enter"] : ["esc", "esc"] };
+    }
+    expect(pressed).toEqual(expected);
+  });
+}
+
 it.skipIf(!linux).each(["send", "take_back"] as const)("%s refuses an emptied box, where the withheld paste no longer is", async action => {
   const again = await withheldPaste("hello", "❯ hello extra");
   screen = [RULE, "❯ ", RULE].join("\n");

@@ -138,7 +138,7 @@ describe("a long message in Claude's box (#6966)", () => {
     expect(held(boxOf(40, ["❯ a   b caf\u00e9"]), "a\tb cafe\u0301")).toBe(true);
   });
 
-  test("lets a break only hidden spaces account for press the first Enter, and nothing later", () => {
+  test("lets a wrap only hidden spaces account for press the first Enter, and nothing later", () => {
     const strict = (screen: string, sent: string) => claudeRestoredDraft(screen, screen, sent, true) !== null;
     const full = `${"x".repeat(17)} ${"y".repeat(18)}`;
     const box = (...rows: string[]) => boxOf(40, rows.map((row, index) => `${index === 0 ? "❯" : " "} ${row}`));
@@ -146,13 +146,40 @@ describe("a long message in Claude's box (#6966)", () => {
       // the space after the full row takes a column of the next one: `next` would have fit after the 31 drawn
       [[full, "z".repeat(31), "next"], `${full} ${"z".repeat(31)} next`],
       [["x".repeat(30), "yyyyyyyyy"], `${"x".repeat(30)}  yyyyyyyyy`],
-      [["one", "two"], "one  \ntwo"],
+      // more spaces than the row has left, and one that a wrap puts on a row of its own: a blank row, as a line break draws
+      [["one", "", "two"], `one${" ".repeat(40)}\ntwo`],
+      [["x".repeat(36), "", "two"], `${"x".repeat(36)} \ntwo`],
+      // not a space or a tab
+      [["one", "two"], "one\u3000\ntwo"],
     ] as const) expect([held(box(...rows), sent), strict(box(...rows), sent)]).toEqual([false, false]);
     for (const [rows, sent] of [
       [["x".repeat(30), "yyyyyyyyy"], `${"x".repeat(30)} yyyyyyyyy`],
       [[full, "next"], `${full} next`],
       [["one", "two"], "one\ntwo"],
+      // spaces and tabs that end a line hide no word
+      [["one", "two"], "one  \ntwo"],
+      [["one", "two"], "one \t\ntwo"],
+      [["one", "", "two"], "one\n   \ntwo"],
+      [[full, "next", "two"], `${full} next \ntwo`],
     ] as const) expect([held(box(...rows), sent), strict(box(...rows), sent)]).toEqual([false, true]);
+    for (const [rows, sent] of [
+      [["one x", "two"], "one  \ntwo"], [["one", "x", "two"], "one  \ntwo"], [["one", "", "two"], "one  \ntwo"], [["one two"], "one  \ntwo"],
+      [["one", " two"], "one  \ntwo"], [["one", "two x"], "one  \ntwo"], [["one"], "one  \ntwo"], [["one", "two"], "one  \n\ntwo"],
+    ] as const) expect([held(box(...rows), sent), strict(box(...rows), sent)]).toEqual([true, false]);
+  });
+
+  test("answers a withheld Enter over every recorded box whose lines end in spaces, until a character changes", () => {
+    const boxes = recorded.filter(({ sent, scrolled }) => !scrolled && / \n/.test(sent));
+    expect(boxes.map(({ version }) => version).sort()).toEqual(["2.1.330", "2.1.353", "2.1.354"]);
+    for (const { version, width, sent, rows } of boxes) {
+      const strict = (shown: readonly string[]) => claudeRestoredDraft(boxOf(width, shown), boxOf(width, shown), sent, true) !== null;
+      expect({ version, strict: strict(rows) }).toEqual({ version, strict: true });
+      for (const [at, row] of rows.entries()) {
+        expect(strict(rows.with(at, `${row}x`))).toBe(false);
+        expect(strict(rows.with(at, row.slice(0, -1)))).toBe(false);
+        expect(strict(rows.toSpliced(at + 1, 0, ""))).toBe(false);
+      }
+    }
   });
 
   test("lays the text out after the pill of a connected editor", () => {
