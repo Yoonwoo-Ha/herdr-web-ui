@@ -347,13 +347,21 @@ describe.skipIf(process.platform === "win32")("a macOS ACL, read from ls -led as
 });
 
 describe("a Windows PC's inspect, as SshConnection sends it", () => {
-  it("fits on cmd.exe's command line (8191 characters), the account's shell on many Windows PCs", async () => {
-    const ssh = new SshConnection({ destination: "windows-pc" }, mkdtempSync(join(tmpdir(), "ovis-inspect-")));
-    let command = "";
-    spyOn(ssh as unknown as { exec(args: string[]): Promise<string> }, "exec").mockImplementation(async (args: string[]) => { command = args.at(-1)!; return ""; });
-    await windowsHost.inspect(ssh, undefined).catch(() => undefined);
-    expect(command.startsWith("powershell ")).toBe(true);
-    expect(command.length).toBeLessThan(8191);
+  it("leaves room for the SSH mux request on macOS as well as cmd.exe's 8191 character limit", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ovis-inspect-"));
+    homes.push(dir);
+    const ssh = new SshConnection({ destination: "windows-pc" }, dir);
+    const commands: string[] = [];
+    spyOn(ssh as unknown as { exec(args: string[]): Promise<string> }, "exec").mockImplementation(async (args) => {
+      const command = args.at(-1)!;
+      if (!command.startsWith("powershell ")) return "";
+      commands.push(command);
+      return commands.length === 1 ? "Windows\nAMD64\nC:\\Users\\u\nC:\\Roaming\n\nC:\\Local\n\n" : "";
+    });
+    try { await windowsHost.inspect(ssh); } finally { ssh.close(); }
+    expect(commands).toHaveLength(2);
+    // Reserve 2 KiB of the 8 KiB control socket buffer for the rest of the mux request.
+    for (const command of commands) expect(command.length).toBeLessThan(6 * 1024);
   });
 });
 
@@ -375,7 +383,9 @@ describe("a PC's registry refusal past host detection", () => {
     const path = "C:\\Users\\u\\.config\\herdr-web-ui\\bridges\\a1.json";
     const ssh = {
       run: async () => { throw new Error("'uname' is not recognized as an internal or external command, operable program or batch file."); },
-      runPowerShell: async () => ["Windows", "AMD64", "C:\\Users\\u", "C:\\Users\\u\\AppData\\Roaming", "", "C:\\Users\\u\\AppData\\Local", "", `UNSAFE ${path}`, ""].join("\n"),
+      runPowerShell: async (script: string) => script.includes("PROCESSOR_ARCHITECTURE")
+        ? ["Windows", "AMD64", "C:\\Users\\u", "C:\\Users\\u\\AppData\\Roaming", "", "C:\\Users\\u\\AppData\\Local", ""].join("\n")
+        : `UNSAFE ${path}\n`,
     } as unknown as SshConnection;
     expect(await detectHost(ssh).then(() => "detected", (error: Error) => error.message)).toBe(registryUnsafe(path));
   });

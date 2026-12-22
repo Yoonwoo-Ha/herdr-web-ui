@@ -1144,6 +1144,19 @@ describe("host detection", () => {
   it("refuses a Windows PC that is not x64, by name", async () => {
     await expect(detectHost(pc("sh: not found", windowsAnswer.replace("AMD64", "ARM64")))).rejects.toThrow(UNSUPPORTED_HOST);
   });
+  it("reports a Windows registry read failure once the profile answered, even without a shell error ID", async () => {
+    const ssh = pc("'sh' is not recognized as an internal or external command", windowsAnswer);
+    const profile = ssh.runPowerShell.bind(ssh);
+    ssh.runPowerShell = async (script) => {
+      if (script.includes("PROCESSOR_ARCHITECTURE")) return profile(script);
+      throw new Error("mux_client_request_session: send fds failed");
+    };
+    await expect(detectHost(ssh)).rejects.toThrow("send fds failed");
+  });
+  it("reports the PowerShell failure when PowerShell itself said sh was missing", async () => {
+    const ssh = pc("sh : 'sh' \uFFFD\uFFFD ...\r\n    + FullyQualifiedErrorId : CommandNotFoundException", new Error("Message too long"));
+    await expect(detectHost(ssh)).rejects.toThrow("Message too long");
+  });
   it("reports sh's own error for a PC that answers neither shell", async () => {
     await expect(detectHost(pc("ssh: connect to host pc port 22: Connection refused", new Error("Connection refused")))).rejects.toThrow("connect to host pc port 22");
   });
@@ -1230,7 +1243,8 @@ describe("bridge verification failures", () => {
         const ssh = {
           run: async () => { throw new Error("'sh' is not recognized as an internal or external command"); },
           runPowerShell: async (script: string) => {
-            if (script.includes("PROCESSOR_ARCHITECTURE")) return `Windows\nAMD64\nC:\\Users\\u\n${env.APPDATA}\n${root}\nC:\\Users\\u\\AppData\\Local\nC:\\Programs\\herdr.exe\n${registryLine(descriptor)}\n`;
+            if (script.includes("PROCESSOR_ARCHITECTURE")) return `Windows\nAMD64\nC:\\Users\\u\n${env.APPDATA}\n${root}\nC:\\Users\\u\\AppData\\Local\nC:\\Programs\\herdr.exe\n`;
+            if (script.includes("Test-OvisOwnerOnly")) return registryLine(descriptor);
             if (script.includes("--version")) return "herdr 0.9.3";
             if (script.includes("Get-Process")) return "live";
             // the old folder, read only as the fallback: nothing there unless a test puts it there

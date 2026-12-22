@@ -473,11 +473,16 @@ export async function legacyRegistrations(ssh: SshConnection, host: Pick<RemoteH
   return (await host.legacyDescriptors(ssh, [...open])).filter((descriptor) => open.has(descriptor.socket_path));
 }
 
+/** Only a failure before the Windows profile answers can be the wrong shell. */
+class WindowsProbeFailed extends Error {}
+
 export const windowsHost: RemoteHost & Required<Pick<RemoteHost, "startupNotice">> = {
   kind: "windows",
   bundleDescription: "Private web bridge bundle (the Ovis server only: herdr owns every terminal on Windows)",
   logHint: "%USERPROFILE%\\.ovis\\bridges\\bridge.log (bridge-<session>.log for a named session)",
   async inspect(ssh, session) {
+    // Keep the profile and registry reads separate: together their encoded command fills a Mac's
+    // 8 KiB SSH control socket buffer before the mux client can pass its file descriptors.
     const inspection = await ssh.runPowerShell([
       "$ErrorActionPreference = 'Continue'",
       // herdr's installer keeps a stable alias here (PATH's herdr.exe is one versioned release,
@@ -489,8 +494,9 @@ export const windowsHost: RemoteHost & Required<Pick<RemoteHost, "startupNotice"
       `if (Get-ChildItem "${WINDOWS_BUNDLE_BASE}" -Directory -Filter 'remote-v*' -ErrorAction SilentlyContinue | Where-Object { (Test-Path "$($_.FullName)\\ovis-server.exe") -or (Test-Path "$($_.FullName)\\bin\\bun.exe") }) { Write-Output 'bundle-older' }`,
       "Get-ChildItem -LiteralPath \"$env:ProgramData\\ssh\" -Filter 'ssh_host_*_key.pub' -ErrorAction SilentlyContinue | ForEach-Object { $key = ((Get-Content -LiteralPath $_.FullName -Raw).Trim() -split '\\s+'); Write-Output ('hostkey ' + $key[0] + ' ' + $key[1]) }",
       "Write-Output ('login ' + $env:USERDOMAIN + '\\' + $env:USERNAME)",
-      WINDOWS_DESCRIPTORS,
-    ].join("\n"));
+    ].join("\n")).catch((cause: unknown) => {
+      throw new WindowsProbeFailed(cause instanceof Error ? cause.message : String(cause), { cause });
+    });
     const [os, arch, home, appData, xdgConfigHome, localAppData, herdrPath, ...lines] = inspection.split("\n");
     if (os !== "Windows" || arch !== "AMD64") throw new Error(UNSUPPORTED_HOST);
     const drive = /^[A-Za-z]:[\\/]/;
@@ -504,7 +510,7 @@ export const windowsHost: RemoteHost & Required<Pick<RemoteHost, "startupNotice"
       // the marker file's own path: the bridge's realpath of it is the same string (live-verified)
       expectedSocket: session ? win32.join(herdrDir, "sessions", session, "herdr.sock") : win32.join(herdrDir, "herdr.sock"),
       bundleReady: lines.includes("bundle-ready"), bundleOlder: lines.includes("bundle-older"),
-      descriptors: parseDescriptors(lines), ...identityLines(lines),
+      descriptors: await windowsHost.descriptors(ssh), ...identityLines(lines),
       runtimeDir: `${localAppData}\\herdr-web-ui\\remote-v${REMOTE_BUNDLE_VERSION}`, registryDir: `${home}\\.ovis\\bridges`,
     };
   },
@@ -649,9 +655,9 @@ export const windowsHost: RemoteHost & Required<Pick<RemoteHost, "startupNotice"
 };
 
 /**
- * sh first (every Linux and macOS host); a host that
- * cannot run it is asked in PowerShell, and one that answers neither gets sh's own error,
- * which names the real problem (a refused connection, a wrong key).
+ * Try sh first. If neither shell answers, keep the original connection error (a refused
+ * connection, a wrong key). PowerShell's missing-sh diagnostic already identifies the login
+ * shell by its error ID, even when its localized message wasn't UTF-8.
  */
 export async function detectHost(ssh: SshConnection, session?: string, socket?: string): Promise<{ host: RemoteHost; inspection: HostInspection }> {
   let posixError: unknown;
@@ -664,8 +670,8 @@ export async function detectHost(ssh: SshConnection, session?: string, socket?: 
   }
   try { return { host: windowsHost, inspection: await windowsHost.inspect(ssh, session) }; }
   catch (error) {
-    if (error instanceof RegistryUnsafe || error instanceof HomeUnsafe) throw error;
-    if (error instanceof Error && error.message === UNSUPPORTED_HOST) throw error;
+    if (!(error instanceof WindowsProbeFailed)) throw error;
+    if (posixError instanceof Error && /FullyQualifiedErrorId\s*:\s*CommandNotFoundException\b/.test(posixError.message)) throw error;
     throw posixError instanceof Error ? posixError : new Error(String(posixError));
   }
 }
