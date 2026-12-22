@@ -3,15 +3,14 @@ import { Database } from "bun:sqlite";
 import { closeSync, constants as fsConstants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { commandScansSettled, scanPaneCommands, setCommandsCacheTtl, setCommandsWait } from "../panes/commands.ts";
+import { commandScansSettled, scanPaneCommands, setCommandsWait } from "../panes/commands.ts";
 import { paneCommands } from "../panes/command-catalog.ts";
+import * as filePool from "../platform/file-pool.ts";
 import { FileBusyError, filePoolSize, setFilePoolOptions } from "../platform/file-pool.ts";
+import { commandOutcomes, noteSubmitted, prepareCommandSend } from "../panes/command-sends.ts";
 import { HerdrError } from "../herdr/client.ts";
 import * as herdr from "../herdr/client.ts";
 import { HERDR_ERROR_STATUSES } from "../herdr/worded-errors.fixture.ts";
-import { HERMES_ECHO_RE } from "../dialogs/hermes.ts";
-import { registry } from "../dialogs/registry.ts";
-import { findLastIndex } from "../dialogs/shared.ts";
 import * as directories from "../services/files/directories.ts";
 import { AgentController, SessionManager } from "../core/index.ts";
 import { handlePaneRequest } from "./pane-routes.ts";
@@ -25,7 +24,7 @@ import * as processStart from "../platform/process-start.ts";
 import { requestIdContext } from "../platform/http.ts";
 import { HERDR, HERDR_CORE, serveRuntime } from "../runtime/capabilities.ts";
 import { PANE_SUMMARY_DEADLINE_MS, PANE_SUMMARY_KEEP_MS, PANE_SUMMARY_MAX_IDS, PANE_SUMMARY_PANE_MS, type PaneSummaries } from "../../../packages/protocol/pane-summary.ts";
-import type { ConversationResponse, ConversationTurn, PaneContext } from "../../../packages/protocol/protocol.ts";
+import type { ConversationResponse, ConversationTurn, HerdrPane, PaneContext } from "../../../packages/protocol/protocol.ts";
 
 let agents: AgentController;
 let root: string;
@@ -368,15 +367,26 @@ async function hermesPane(paneId: string, run: (f: { skill(name: string): void; 
   }
 }
 
+/** A clock that stands still but for `took` a scan: at a second, its list is kept for 15. */
+function scanClock(took: number): Disposable & { now: number } {
+  const clock = { now: performance.now(), [Symbol.dispose]() { scans.mockRestore(); reads.mockRestore(); } };
+  const scan = filePool.fileTask;
+  const scans = spyOn(filePool, "fileTask").mockImplementation(((...args: Parameters<typeof scan>) => scan(...args).finally(() => { clock.now += took; })) as typeof scan);
+  const reads = spyOn(performance, "now").mockImplementation(() => clock.now);
+  return clock;
+}
+
 it("lists a Hermes skill added on disk before a successful reload on the next commands request", async () => {
-  const screen = readFileSync(join(import.meta.dir, "../fixtures/hermes-results/reload-skills-added-120.txt"), "utf8");
-  const lines = screen.split("\n");
-  const below = lines.slice(findLastIndex(lines, (line) => HERMES_ECHO_RE.exec(line.trimEnd())?.[1] === "/reload-skills") + 1).join("\n");
-  const reload = registry.readersFor("hermes").find((reader) => reader.id === "hermes-reload-skills")!;
+  const screen = (name: string) => readFileSync(join(import.meta.dir, `../fixtures/hermes-results/${name}.txt`), "utf8");
+  using _clock = scanClock(1_000);
   await hermesPane("w:hermes", async ({ skill, names }) => {
     expect(await names()).not.toContain("fixture-added");
     skill("fixture-added");
-    expect(reload.parse(below, { agent: "hermes", omoAsk: null, omoTrusted: false, omoOpen: [], sent: "/reload-skills", working: false })?.catalogChanged).toBeTrue();
+    expect(await names()).not.toContain("fixture-added");
+    const pane = paneInfo("w:hermes") as HerdrPane;
+    const sent = prepareCommandSend(pane, "/reload-skills", screen("help-120-cut"))!;
+    noteSubmitted("w:hermes", "/reload-skills", sent);
+    expect(await commandOutcomes("w:hermes", pane, null, screen("reload-skills-added-120"), sent.id)).toMatchObject([{ catalog_changed: true }]);
     expect(await names()).toContain("fixture-added");
   });
 });
@@ -452,7 +462,6 @@ it("scans a pane's skill folders off the server's thread, so a read that stalls 
 it("answers 503 past a request's wait, and lets the request asked again wait for the same scan (#2254)", async () => {
   setFilePoolOptions();
   setCommandsWait(200);
-  setCommandsCacheTtl(0); // no stamp first: a thread has the scan before its request leaves
   try {
     await stalledClaudePane("w:slow", 10_000, async ({ saying, release, ask }) => {
       const first = ask();
@@ -469,7 +478,6 @@ it("answers 503 past a request's wait, and lets the request asked again wait for
     });
   } finally {
     setCommandsWait();
-    setCommandsCacheTtl();
     setFilePoolOptions();
   }
 }, 30_000);
@@ -477,7 +485,6 @@ it("answers 503 past a request's wait, and lets the request asked again wait for
 it("hands a scan that finished after its request gave up to the next request once, then scans again (#2254)", async () => {
   setFilePoolOptions();
   setCommandsWait(200);
-  setCommandsCacheTtl(0); // no stamp first: a thread has the scan before its request leaves
   try {
     await stalledClaudePane("w:late", 10_000, async ({ saying, release, ask }) => {
       const first = ask();
@@ -498,15 +505,16 @@ it("hands a scan that finished after its request gave up to the next request onc
     });
   } finally {
     setCommandsWait();
-    setCommandsCacheTtl();
     setFilePoolOptions();
   }
 }, 30_000);
 
-it("reflects a /reload-skills typed in Hermes's own terminal on the next commands request", async () => {
+it("reflects a /reload-skills typed in Hermes's own terminal, which Ovis is not told of, once the kept list has had its time", async () => {
+  using clock = scanClock(1_000);
   await hermesPane("w:typed", async ({ skill, names }) => {
     expect(await names()).not.toContain("typed-reload-skill");
     skill("typed-reload-skill");
+    clock.now += 15_000;
     expect(await names()).toContain("typed-reload-skill");
   });
 });

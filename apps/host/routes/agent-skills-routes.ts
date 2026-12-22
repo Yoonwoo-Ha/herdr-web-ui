@@ -5,6 +5,7 @@
  */
 import type { AgentSkillsChange, AgentSkillsResponse } from "../../../packages/protocol/agent-skills.ts";
 import { agentSkillsStatus, installAgentSkills, removeAgentSkills, type AgentSkillPlaces } from "../services/agent-skills.ts";
+import { clearCommandsCache } from "../panes/commands.ts";
 import { badRequest, jsonResponse, readJsonObject, setRequestRoute } from "../platform/http.ts";
 
 export const AGENT_SKILLS_PATH = "/api/agent-skills";
@@ -21,5 +22,7 @@ export async function handleAgentSkillsRequest(request: Request, pathname: strin
     return jsonResponse(body.action === "install" ? installAgentSkills(places(), { automatic: false }) : removeAgentSkills(places()));
   } catch (error) {
     return jsonResponse({ error: { code: "agent_skills_unwritable", message: error instanceof Error ? error.message : String(error) } }, 500);
+  } finally {
+    clearCommandsCache();
   }
 }

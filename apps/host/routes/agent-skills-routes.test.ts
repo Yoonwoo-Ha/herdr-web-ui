@@ -1,10 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { AgentSkillsResponse } from "../../../packages/protocol/agent-skills.ts";
 import { createServer } from "../index.ts";
+import { scanPaneCommands } from "../panes/commands.ts";
 import { appBuild } from "../services/updates/app-revision.ts";
 
 const TOKEN = "agent-skills-token";
@@ -54,6 +55,28 @@ describe("/api/agent-skills", () => {
 
     expect((await change(second, "install")).body.removed).toBe(false);
     expect((await read(first)).removed).toBe(false);
+  });
+
+  it("lists the skills it installed or removed at once, also where the last list is still kept", async () => {
+    const homeBefore = process.env["HOME"];
+    process.env["HOME"] = home();
+    let now = performance.now();
+    using _clock = spyOn(performance, "now").mockImplementation(() => now);
+    const lists = async () => {
+      const scan = scanPaneCommands("claude", root);
+      now += 1_000; // a slow scan, whose list is kept for 15 s
+      return (await scan).some((command) => command.name === "ovis-setup");
+    };
+    try {
+      await change(servers[0]!, "remove");
+      expect(await lists()).toBe(false);
+      await change(servers[0]!, "install");
+      expect(await lists()).toBe(true);
+      await change(servers[0]!, "remove");
+      expect(await lists()).toBe(false);
+    } finally {
+      if (homeBefore === undefined) delete process.env["HOME"]; else process.env["HOME"] = homeBefore;
+    }
   });
 
   it("refuses an action it does not know", async () => {

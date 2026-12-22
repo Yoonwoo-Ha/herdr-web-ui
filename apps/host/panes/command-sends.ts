@@ -3,7 +3,7 @@ import { isAgentAtRest } from "../../../packages/protocol/agent-status.ts";
 import { agentSessionKey } from "../../../packages/protocol/live-session.ts";
 import { randomBytes } from "node:crypto";
 import type { HerdrPane, InteractivePrompt, PanePromptResponse, SessionSnapshot, SlashCommand } from "../../../packages/protocol/protocol.ts";
-import { cachedPaneCommands } from "./commands.ts";
+import { cachedPaneCommands, clearCommandsCache } from "./commands.ts";
 import { builtinCommands } from "./command-catalog.ts";
 import { piRecordText } from "../agents/pi/pi-delivery.ts";
 import { agentProcesses, readCommandTranscript } from "./transcript-paths.ts";
@@ -411,6 +411,7 @@ export async function commandOutcomes(paneId: string, pane: HerdrPane, prompt: I
       transcriptAt: same && sent.transcriptEvidence && sent.transcriptEvidence.at < (sent.transcriptClosedAt ?? Infinity)
         ? sent.transcriptEvidence.at : undefined,
     });
+    if (observed.catalog_changed && !sent.outcome?.catalog_changed) clearCommandsCache();
     sent.outcome = observed;
     return observed;
   });

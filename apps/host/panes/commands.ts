@@ -1,6 +1,4 @@
 import { remember } from "../platform/remember.ts";
-import { stat } from "node:fs/promises";
-import { dirname, isAbsolute, join, resolve } from "node:path";
 import { paneSessionKey } from "../../../packages/protocol/live-session.ts";
 import type { HerdrPane, SlashCommand } from "../../../packages/protocol/protocol.ts";
 import { FileBusyError, fileTask, type FileOperation } from "../platform/file-pool.ts";
@@ -27,160 +25,25 @@ export function cachedPaneCommands(pane: HerdrPane): { agent: string | null; com
  */
 export const COMMANDS_WAIT_MS = 45_000;
 export const UNCLAIMED_SCAN_MS = 35_000;
-export const COMMANDS_CACHE_TTL_MS = 15_000;
-/** How long a scan waits for the stamp of its folders before it starts without one. */
-const COMMANDS_STAMP_WAIT_MS = 2_000;
-const COMMANDS_CACHE_MAX = 64;
-const COMMANDS_WATCH_MAX = 64;
+/**
+ * A finished list is given again for `scans` times what its scan took, `maxMs` at most: asked for without a pause, a
+ * scan then takes a twentieth of the disk's time, and a cheap one is as good as never old. The list is not checked
+ * meanwhile: a skill added since is missing until then.
+ */
+const COMMANDS_KEPT = { scans: 20, maxMs: 15_000, entries: 64 };
 let waitMs = COMMANDS_WAIT_MS;
-let stampWaitMs = COMMANDS_STAMP_WAIT_MS;
-let cacheTtlMs = COMMANDS_CACHE_TTL_MS;
 
-export function setCommandsWait(ms = COMMANDS_WAIT_MS, stampMs = COMMANDS_STAMP_WAIT_MS): void {
+export function setCommandsWait(ms = COMMANDS_WAIT_MS): void {
   waitMs = ms;
-  stampWaitMs = stampMs;
 }
 
-export function setCommandsCacheTtl(ms = COMMANDS_CACHE_TTL_MS): void {
-  cacheTtlMs = ms;
-}
+const keptLists = new Map<string, { commands: SlashCommand[]; until: number }>();
 
-interface CachedScan {
-  commands: SlashCommand[];
-  expiresAt: number;
-  paths: string[];
-  stamp: string;
-}
-
-const commandCache = new Map<string, CachedScan>();
-
+/** The agent said its skills changed, or Ovis changed them: no list read before now is given to a request made from now on. */
 export function clearCommandsCache(): void {
-  commandCache.clear();
-}
-
-function envValue(environ: readonly string[] | null | undefined, serverEnv: Record<string, string | undefined>, name: string): string | undefined {
-  if (environ) {
-    const prefix = `${name}=`;
-    for (const entry of environ) if (entry.startsWith(prefix)) return entry.slice(prefix.length) || undefined;
-  }
-  const found = serverEnv[name];
-  return found && found.length > 0 ? found : undefined;
-}
-
-function ancestorDirs(cwd: string | null, home: string): string[] {
-  if (!cwd) return [];
-  const dirs: string[] = [];
-  let current = resolve(cwd);
-  const stop = resolve(home);
-  for (let depth = 0; depth < 6; depth++) {
-    dirs.push(current);
-    if (current === stop) break;
-    const parent = dirname(current);
-    if (parent === current) break;
-    current = parent;
-  }
-  return dirs;
-}
-
-function baseWatchPaths(agent: string, cwd: string | null, home: string, roots: ProcessRoots, serverEnv: Record<string, string | undefined>): string[] {
-  const paths = new Set<string>();
-  const add = (p: string | null | undefined) => { if (p) paths.add(p); };
-  add(join(home, ".agents", "skills"));
-  if (roots.agentDir) {
-    add(join(roots.agentDir, "skills"));
-    add(join(roots.agentDir, "prompts"));
-  }
-  if (roots.pluginDir) {
-    add(join(roots.pluginDir, "skills"));
-    add(join(roots.pluginDir, "commands"));
-  }
-  if (agent === "claude") {
-    const dir = envValue(roots.environ, serverEnv, "CLAUDE_CONFIG_DIR") ?? join(home, ".claude");
-    add(join(dir, "skills"));
-    add(join(dir, "commands"));
-    add(join(dir, "settings.json"));
-    add(join(dir, "plugins", "installed_plugins.json"));
-    for (const anc of ancestorDirs(cwd, home)) {
-      add(join(anc, ".claude", "skills"));
-      add(join(anc, ".claude", "commands"));
-      add(join(anc, ".claude", "settings.json"));
-      add(join(anc, ".agents", "skills"));
-    }
-  } else if (agent === "codex") {
-    const dir = envValue(roots.environ, serverEnv, "CODEX_HOME") ?? join(home, ".codex");
-    add(join(dir, "skills"));
-    add(join(dir, "prompts"));
-    for (const anc of ancestorDirs(cwd, home)) {
-      add(join(anc, ".codex", "skills"));
-      add(join(anc, ".agents", "skills"));
-    }
-  } else if (agent === "hermes") {
-    const dir = envValue(roots.environ, serverEnv, "HERMES_HOME") ?? join(home, ".hermes");
-    add(join(dir, "skills"));
-    add(join(dir, "config.yaml"));
-    add(join(dir, "skill-bundles"));
-    const bundles = envValue(roots.environ, serverEnv, "HERMES_BUNDLES_DIR");
-    if (bundles) add(bundles);
-    if (cwd) {
-      add(join(cwd, ".hermes", "skills"));
-      add(join(cwd, ".agents", "skills"));
-    }
-  } else if (agent === "omo") {
-    add(join(home, ".omo", "agent", "skills"));
-  } else if (agent === "pi") {
-    const dir = envValue(roots.environ, serverEnv, "PI_CODING_AGENT_DIR") ?? join(home, ".pi", "agent");
-    add(join(dir, "skills"));
-    add(join(dir, "prompts"));
-    add(join(dir, "settings.json"));
-  } else if (agent === "omp") {
-    const dir = roots.agentDir ?? envValue(roots.environ, serverEnv, "OMP_CODING_AGENT_DIR") ?? join(home, ".omp", "agent");
-    add(join(dir, "skills"));
-    add(join(dir, "prompts"));
-  } else if (agent === "cmd") {
-    add(join(home, ".commandcode", "skills"));
-    add(join(home, ".commandcode", "commands"));
-    add(join(home, ".commandcode", "settings.json"));
-    if (cwd) {
-      add(join(cwd, ".commandcode", "skills"));
-      add(join(cwd, ".commandcode", "commands"));
-      add(join(cwd, ".commandcode", "settings.json"));
-    }
-  } else {
-    add(join(home, `.${agent}`, "skills"));
-    if (cwd) {
-      add(join(cwd, `.${agent}`, "skills"));
-      add(join(cwd, ".agents", "skills"));
-    }
-  }
-  return [...paths].slice(0, COMMANDS_WATCH_MAX);
-}
-
-function fullWatchPaths(base: readonly string[], commands: readonly SlashCommand[]): string[] {
-  const paths = new Set<string>(base);
-  for (const command of commands) {
-    if (paths.size >= COMMANDS_WATCH_MAX) break;
-    if (command.id && isAbsolute(command.id)) {
-      paths.add(command.id);
-      if (paths.size < COMMANDS_WATCH_MAX) paths.add(dirname(command.id));
-    }
-  }
-  return [...paths];
-}
-
-async function stampPaths(paths: readonly string[]): Promise<string> {
-  const parts = await Promise.all(paths.map(async (path) => {
-    try {
-      const s = await stat(path, { bigint: true });
-      return `${s.dev}:${s.ino}:${s.nlink}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
-    } catch {
-      return "missing";
-    }
-  }));
-  return parts.join("\0");
-}
-
-function storeCommandCache(key: string, entry: CachedScan): void {
-  remember(commandCache, key, entry, COMMANDS_CACHE_MAX);
+  keptLists.clear();
+  scans.clear();
+  for (const key of [...unclaimed.keys()]) dropUnclaimed(key);
 }
 
 interface Scan { result: Promise<SlashCommand[]>; waiters: number; running: boolean; abort: AbortController }
@@ -236,10 +99,9 @@ export type CommandsOperation = FileOperation<"commands", { readonly agent: stri
  * same scan made meanwhile (the menu asks again after a failed read) waits for it rather than
  * starting another, and if it finishes after everyone waiting gave up, the next request for it
  * takes that answer (within `UNCLAIMED_SCAN_MS`), so a scan slower than one request's wait still
- * answers. A scan still waiting for a thread, or for its folders' stamp, when its last request leaves
- * is dropped, so it holds no waiting place. An answer a request received is not kept: the next
- * request scans again, and sees a skill added since. An agent with no scan answers at once, without
- * a thread.
+ * answers. A scan still waiting for a thread when its last request leaves is dropped, so it holds no
+ * waiting place. An answer a request received is kept for the next ones as `COMMANDS_KEPT` says. An
+ * agent with no scan answers at once, without a thread.
  */
 export function scanPaneCommands(agent: string | null | undefined, cwd: string | null | undefined, process: ProcessRoots = {}, version?: string | null, signal?: AbortSignal, began = performance.now()): Promise<SlashCommand[]> {
   if (!agent || !agentDriver(agent).source) return Promise.resolve([]);
@@ -249,79 +111,20 @@ export function scanPaneCommands(agent: string | null | undefined, cwd: string |
   const key = JSON.stringify(task);
   const kept = dropUnclaimed(key);
   if (kept !== undefined) return Promise.resolve(kept);
-  const cached = cacheTtlMs > 0 ? commandCache.get(key) : undefined;
-  if (cached !== undefined) {
-    if (Date.now() < cached.expiresAt) {
-      const remaining = Math.max(0, COMMANDS_WAIT_MS - (performance.now() - began));
-      const raced = new Promise<string>((resolve, reject) => {
-        if (signal?.aborted) { reject(new FileBusyError("the request was cancelled")); return; }
-        let done = false;
-        const finish = (run: () => void) => {
-          if (done) return;
-          done = true;
-          clearTimeout(timer);
-          signal?.removeEventListener("abort", onAbort);
-          run();
-        };
-        const onAbort = () => finish(() => reject(new FileBusyError("the request was cancelled")));
-        const timer = setTimeout(() => finish(() => reject(new FileBusyError("reading the commands took too long"))), remaining);
-        signal?.addEventListener("abort", onAbort, { once: true });
-        void stampPaths(cached.paths).then(
-          (stamp) => finish(() => resolve(stamp)),
-          (error) => finish(() => reject(error)),
-        );
-      });
-      return raced.then((currentStamp) => {
-        if (signal?.aborted) throw new FileBusyError("the request was cancelled");
-        if (currentStamp === cached.stamp) {
-          storeCommandCache(key, cached);
-          return cached.commands;
-        }
-        commandCache.delete(key);
-        return runCommandScan(key, task, signal, began);
-      });
-    }
-    commandCache.delete(key);
-  }
-  return runCommandScan(key, task, signal, began);
-}
-
-/** The stamp of `paths`, or null when they cannot be stamped within `stampWaitMs`. */
-async function stampInTime(paths: readonly string[]): Promise<string | null> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<null>((done) => { timer = setTimeout(() => done(null), stampWaitMs); });
-  try { return await Promise.race([stampPaths(paths), late]); }
-  catch { return null; }
-  finally { clearTimeout(timer); }
-}
-
-function runCommandScan(key: string, task: CommandsOperation["request"], signal: AbortSignal | undefined, began: number): Promise<SlashCommand[]> {
+  const list = keptLists.get(key);
+  if (list !== undefined && performance.now() < list.until) return Promise.resolve(list.commands);
   let scan = scans.get(key);
   if (scan === undefined) {
     const abort = new AbortController();
     const started: Scan = { result: Promise.resolve([]), waiters: 0, running: false, abort };
-    const watchBase = cacheTtlMs > 0 ? baseWatchPaths(task.agent, task.cwd, task.home, task.roots, task.serverEnv) : null;
-    const beforeStamp = watchBase !== null ? stampInTime(watchBase) : null;
-    const scanned = () => fileTask(task, abort.signal, () => { started.running = true; });
-    // The scan starts only once the folders are stamped: a skill added after the scan read its folder and before a stamp
-    // taken beside it would be in both stamps, and the list without it kept as current for the cache's whole time.
-    // A folder that never answers must not hold up the scan: it then starts without a stamp, and its list is not kept.
-    started.result = beforeStamp === null ? scanned() : beforeStamp.then(() => {
-      if (abort.signal.aborted) throw new FileBusyError("the request was cancelled");
-      return scanned();
-    });
+    let ran = performance.now();
+    started.result = fileTask(task, abort.signal, () => { started.running = true; ran = performance.now(); });
     started.result.then((commands) => {
-      if (scans.get(key) === started) scans.delete(key);
-      if (started.waiters === 0) {
-        keepUnclaimed(key, commands);
-      } else if (watchBase !== null && beforeStamp !== null && cacheTtlMs > 0) {
-        void beforeStamp.then(async (before) => {
-          if (before === null || before !== await stampPaths(watchBase)) return;
-          const allPaths = fullWatchPaths(watchBase, commands);
-          const fullStamp = allPaths.length === watchBase.length ? before : await stampPaths(allPaths);
-          storeCommandCache(key, { commands, expiresAt: Date.now() + cacheTtlMs, paths: allPaths, stamp: fullStamp });
-        }).catch(() => {});
-      }
+      if (scans.get(key) !== started) return;
+      scans.delete(key);
+      const now = performance.now();
+      if (started.waiters === 0) keepUnclaimed(key, commands);
+      else remember(keptLists, key, { commands, until: now + Math.min((now - ran) * COMMANDS_KEPT.scans, COMMANDS_KEPT.maxMs) }, COMMANDS_KEPT.entries);
     }, () => { if (scans.get(key) === started) scans.delete(key); });
     scans.set(key, started);
     scan = started;
