@@ -30,6 +30,9 @@ describe("languageForFence", () => {
     expect(languageForFence("dockerfile")).toBe("dockerfile");
     expect(languageForFence("c")).toBe("cpp");
     expect(languageForFence("scss")).toBe("css");
+    expect(languageForFence("rs")).toBe("rust");
+    expect(languageForFence("c#")).toBe("csharp");
+    expect(languageForFence("Objective-C")).toBe("objectivec");
   });
   it("returns null for nothing or the unknown", () => {
     expect(languageForFence("")).toBeNull();
@@ -50,6 +53,8 @@ describe("languageForPath", () => {
     ["/r/x.mjs", "js"], ["/r/README.md", "markdown"], ["/r/a.toml", "toml"], ["/r/a.ini", "toml"], ["/r/a.svg", "html"],
     ["/r/a.py", "python"], ["C:\\r\\a.go", "go"], ["/r/a.", null], ["/r/.bashrc", "shell"], ["/r.d/LICENSE", null],
     ["/r/CMakeLists.txt", "cmake"], ["/r/a.json", "json"], ["/r/a.yml", "yaml"], ["/r/a.vue", "vue"], ["/r/a.c", "cpp"],
+    ["/r/a.rs", "rust"], ["/r/A.java", "java"], ["/r/a.kts", "kotlin"], ["/r/a.swift", "swift"], ["/r/a.cs", "csharp"], ["/r/build.gradle", "groovy"],
+    ["/r/a.m", "objectivec"], ["/r/a.h", "cpp"], ["/r/a.scss", "css"], ["/r/Makefile", "makefile"], ["/r/Gemfile", "ruby"], ["/r/Jenkinsfile", "groovy"],
   ])("%s → %s", (path, language) => expect(languageForPath(path)).toBe(language));
   it("takes only a Dockerfile, or one with a suffix, as a Dockerfile", () => {
     expect(languageForPath("/r/dockerfile.txt")).toBe("dockerfile");
@@ -72,7 +77,7 @@ describe("languageForPath", () => {
   it("returns null for the unknown", () => {
     expect(languageForPath("/r/notes.xyz")).toBeNull();
     expect(languageForPath("/r/LICENSE")).toBeNull();
-    expect(languageForPath("/r/Makefile")).toBeNull();
+    expect(languageForPath("/r/Justfile")).toBeNull();
   });
 });
 

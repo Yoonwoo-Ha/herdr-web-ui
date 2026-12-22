@@ -45,3 +45,18 @@ index d2c5f0cd21b750f0b2401a01a360dae697703f61..f6bbea1b759ed87c19bb24b1a5e8c57d
          [/^[ \t]*#[ \t]*include[ \t]*(<[^>\r\n]+>)/gm, 'string', 1],
          [/^[ \t]*(#[ \t]*[A-Za-z_]\w*)/gm, 'meta', 1],
          [/\b(?:alignas|alignof|and|and_eq|asm|auto|bitand|bitor|break|case|catch|class|compl|concept|const|consteval|constexpr|constinit|const_cast|continue|co_await|co_return|co_yield|decltype|default|delete|do|dynamic_cast|else|enum|explicit|export|extern|for|friend|goto|if|inline|mutable|namespace|new|noexcept|not|not_eq|operator|or|or_eq|private|protected|public|register|reinterpret_cast|requires|return|sizeof|static|static_assert|static_cast|struct|switch|template|this|thread_local|throw|try|typedef|typeid|typename|union|using|virtual|volatile|while|xor|xor_eq)\b/g, 'keyword'],
+diff --git a/dist/languages/elixir.js b/dist/languages/elixir.js
+index 1d9fb6cc9fce623cd4f8cdacf554edd10d4c38f7..2ebf7e887e9c590293833fc5719db6335ccf7700 100644
+--- a/dist/languages/elixir.js
++++ b/dist/languages/elixir.js
+@@ -5,7 +5,9 @@ export const elixir = /* @__PURE__ */ simpleLanguage({
+     wordCharacters: "\\w$!?",
+     aliases: ["ex", "exs"],
+     comments: /#[^\r\n]*/,
+-    strings: /'''[\s\S]*?(?:'''|(?![\s\S]))|"""[\s\S]*?(?:"""|(?![\s\S]))|"(?:\\[\s\S]|[^"\\])*(?:"|(?![\s\S]))|\'(?:\\[^\r\n]|[^\'\\\r\n])*(?:\'|(?![\s\S]))/,
++    // sigils (`~r/a"b/`, `~H"""`) and quote characters (`?"`) first: read past, a quote in one opened a
++    // string that ran on to the next quote
++    strings: /~[A-Za-z]+(?:"""[\s\S]*?(?:"""|(?![\s\S]))|'''[\s\S]*?(?:'''|(?![\s\S]))|\/(?:\\[\s\S]|[^\/\\])*\/|\|(?:\\[\s\S]|[^|\\])*\||"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\((?:\\[\s\S]|[^)\\])*\)|\[(?:\\[\s\S]|[^\]\\])*\]|\{(?:\\[\s\S]|[^}\\])*\}|<(?:\\[\s\S]|[^>\\])*>)[a-z]*|\?\\?["'#]|'''[\s\S]*?(?:'''|(?![\s\S]))|"""[\s\S]*?(?:"""|(?![\s\S]))|"(?:\\[\s\S]|[^"\\])*(?:"|(?![\s\S]))|\'(?:\\[^\r\n]|[^\'\\\r\n])*(?:\'|(?![\s\S]))/,
+     keywords: "after alias and case catch cond def defdelegate defexception defguard defimpl defmacro defmacrop defmodule defoverridable defp defprotocol defstruct do else end fn for if import in not or quote raise receive require reraise rescue try unless unquote unquote_splicing use when with",
+     literals: "false nil true",
+     beforeWords: [[/:[A-Za-z_]\w*[!?]?/g, 'literal']],

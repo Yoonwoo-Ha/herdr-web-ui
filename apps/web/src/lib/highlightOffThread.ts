@@ -1,5 +1,5 @@
 import { LRUMap } from "lru_map";
-import { canHighlight, highlightRuns, linesFromRuns, plainLines, SYNC_HIGHLIGHT_LIMIT, type Lines, type Runs } from "./highlight.ts";
+import { canHighlight, highlightRuns, highlightsInMore, linesFromRuns, plainLines, SYNC_HIGHLIGHT_LIMIT, type Lines, type Runs } from "./highlight.ts";
 import { SizedCache } from "./sizedCache.ts";
 import { createOffThreadQueue, type OffThreadJob, type WorkerLike } from "./offThread.ts";
 
@@ -49,6 +49,12 @@ const queue = createOffThreadQueue<{ source: string; language: string }, Runs>(
   HIGHLIGHT_BUDGET_MS,
 );
 
+const moreQueue = createOffThreadQueue<{ source: string; language: string }, Runs>(
+  () => new Worker(new URL("./highlightMore.worker.ts", import.meta.url), { type: "module" }) as WorkerLike,
+  HIGHLIGHT_BUDGET_MS,
+);
+let moreAnswered = false;
+
 export interface Highlighted {
   lines: Lines;
   tooLong: boolean;
@@ -59,13 +65,14 @@ export function highlightedFrom(source: string, lines: Lines | null): Highlighte
 }
 
 export function highlightKnown(source: string, language: string): Highlighted | null {
-  if (source.length <= SYNC_HIGHLIGHT_LIMIT) return { lines: highlightNow(source, language), tooLong: false };
+  if (source.length <= SYNC_HIGHLIGHT_LIMIT && !highlightsInMore(language)) return { lines: highlightNow(source, language), tooLong: false };
   const cached = workerCache.get(workerKey(source, language));
   return cached === undefined ? null : highlightedFrom(source, cached);
 }
 
 export function highlightOffThread(source: string, language: string): OffThreadJob<Lines> {
-  const job = queue({ source, language });
+  const more = highlightsInMore(language);
+  const job = (more ? moreQueue : queue)({ source, language });
   let dropped = false;
   return {
     cancel: () => {
@@ -73,6 +80,9 @@ export function highlightOffThread(source: string, language: string): OffThreadJ
       return dropped;
     },
     promise: job.promise.then((runs) => {
+      if (more && runs !== null) moreAnswered = true;
+      // no worker yet (offline, a slow line), or a short text: not too long, so it is plain and asked for again when next shown
+      if (more && runs === null && (!moreAnswered || source.length <= SYNC_HIGHLIGHT_LIMIT)) return plainLines(source);
       const lines = runs === null ? null : linesFromRuns(source, runs);
       if (!dropped) workerCache.set(workerKey(source, language), lines, source.length);
       return lines;

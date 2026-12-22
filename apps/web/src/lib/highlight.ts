@@ -1,4 +1,4 @@
-import { createHighlighter, type HighlightTokenClass } from "@tanstack/highlight/core";
+import { createHighlighter } from "@tanstack/highlight/core";
 import { apache } from "@tanstack/highlight/languages/apache";
 import { cmake } from "@tanstack/highlight/languages/cmake";
 import { cpp } from "@tanstack/highlight/languages/cpp";
@@ -29,18 +29,9 @@ import { vue } from "@tanstack/highlight/languages/vue";
 import { yaml } from "@tanstack/highlight/languages/yaml";
 
 import { pathParts } from "./filePaths.ts";
+import { ROLES, tokenizeRuns, type Runs, type SyntaxRole } from "./highlightRuns.ts";
 
-export type SyntaxRole =
-  | "keyword"
-  | "string"
-  | "number"
-  | "comment"
-  | "function"
-  | "type"
-  | "variable"
-  | "meta"
-  | "inserted"
-  | "deleted";
+export type { Runs, SyntaxRole } from "./highlightRuns.ts";
 
 export interface Token {
   text: string;
@@ -48,15 +39,6 @@ export interface Token {
 }
 
 export type Lines = Token[][];
-
-/**
- * A tokenized text as runs over its source: run `i` is `lengths[i]` characters in the role
- * `ROLES[roles[i]]` (0 is plain). Typed arrays, so a worker hands them over without copying.
- */
-export interface Runs {
-  lengths: Uint32Array;
-  roles: Uint8Array;
-}
 
 export const CHAT_HIGHLIGHT_LIMIT = 100 * 1024;
 
@@ -86,6 +68,49 @@ const highlighter = createHighlighter({
 });
 const REGISTERED = new Set(highlighter.listLanguages());
 
+/**
+ * The languages of `highlightMore.ts` with their fence words and file extensions. Only their names are
+ * here: their grammars are in a worker of their own, so the page loads them the first time it shows
+ * one, and code in them is highlighted there however short it is.
+ */
+export const MORE_LANGUAGES = {
+  csharp: ["cs", "c#", "csx"],
+  dart: [],
+  elixir: ["ex", "exs"],
+  fsharp: ["fs", "f#", "fsx", "fsi"],
+  graphql: ["gql", "graphqls"],
+  groovy: ["gradle"],
+  haskell: ["hs"],
+  java: [],
+  julia: ["jl"],
+  kotlin: ["kt", "kts"],
+  lua: ["luau"],
+  makefile: ["make", "mk", "mak"],
+  objectivec: ["objc", "obj-c", "objective-c", "m", "mm"],
+  perl: ["pl", "pm"],
+  powershell: ["pwsh", "ps1", "psm1", "psd1"],
+  properties: [],
+  protobuf: ["proto", "proto3"],
+  r: [],
+  ruby: ["rb", "rake", "gemspec", "podspec"],
+  rust: ["rs"],
+  scala: ["sc", "sbt"],
+  swift: [],
+} as const satisfies Record<string, readonly string[]>;
+
+const MORE_WORDS = new Map(Object.entries(MORE_LANGUAGES).flatMap(([language, words]) => [language, ...words].map((word) => [word, language] as const)));
+
+// Those grammars look behind, which Safari before 16.4 cannot parse (packages/protocol/lookbehind.ts):
+// there these languages are not known.
+const LOOKS_BEHIND = ((): boolean => {
+  try { return new RegExp(["(?", "<=a)b"].join("")).test("ab"); }
+  catch { return false; }
+})();
+
+export function highlightsInMore(language: string): boolean {
+  return LOOKS_BEHIND && Object.hasOwn(MORE_LANGUAGES, language);
+}
+
 // a fence word or a file extension to its registered language, beyond the aliases TanStack knows
 // itself (javascript, typescript, bash, sh, zsh, yml, py, md, xml, golang, patch, docker, …)
 const LANGUAGE_ALIASES: Record<string, string> = {
@@ -104,13 +129,15 @@ const PLAIN_TEXT = new Set(["plaintext", "text", "txt"]);
 
 function languageForWord(word: string): string | null {
   if (!word || PLAIN_TEXT.has(word)) return null;
+  const more = LOOKS_BEHIND ? MORE_WORDS.get(word) : undefined;
+  if (more !== undefined) return more;
   const alias = Object.hasOwn(LANGUAGE_ALIASES, word) ? LANGUAGE_ALIASES[word]! : word;
   const language = highlighter.normalizeLanguage(alias);
   return REGISTERED.has(language) ? language : null;
 }
 
 export function canHighlight(language: string | null): language is string {
-  return language !== null && REGISTERED.has(language);
+  return language !== null && (REGISTERED.has(language) || highlightsInMore(language));
 }
 
 export function languageForFence(info: string): string | null {
@@ -124,27 +151,14 @@ export function languageForPath(path: string): string | null {
   if (name === "dockerfile" || name.startsWith("dockerfile.") || name.endsWith(".dockerfile") || name === "containerfile") return "dockerfile";
   if (name === "cmakelists.txt") return "cmake";
   if (name === "nginx.conf") return "nginx";
+  if (name === "makefile" || name === "gnumakefile") return languageForWord("makefile");
+  if (name === "gemfile" || name === "rakefile" || name === "podfile") return languageForWord("ruby");
+  if (name === "jenkinsfile") return languageForWord("groovy");
   if ([".bashrc", ".zshrc", ".profile", ".bash_profile"].includes(name)) return "shell";
   if (name === ".env" || name.startsWith(".env.")) return "env";
   if (name === ".gitignore" || name === ".editorconfig") return "toml";
   return languageForWord(extension.slice(1));
 }
-
-const CLASS_ROLES: Partial<Record<HighlightTokenClass, SyntaxRole>> = {
-  keyword: "keyword", literal: "keyword",
-  string: "string", "code-inline": "string",
-  number: "number",
-  comment: "comment",
-  function: "function", command: "function", heading: "function",
-  type: "type", tag: "type", selector: "type",
-  variable: "variable", property: "variable", attr: "variable", link: "variable",
-  meta: "meta",
-  inserted: "inserted",
-  deleted: "deleted",
-};
-
-const ROLES: readonly (SyntaxRole | null)[] = [null, "keyword", "string", "number", "comment", "function", "type", "variable", "meta", "inserted", "deleted"];
-const ROLE_INDEX = new Map(ROLES.map((role, index) => [role, index]));
 
 export function normalizeCode(code: string): string {
   return code.replace(/\r\n/g, "\n");
@@ -155,16 +169,7 @@ export function plainLines(source: string): Lines {
 }
 
 export function highlightRuns(source: string, language: string): Runs {
-  const lengths: number[] = [];
-  const roles: number[] = [];
-  for (const token of highlighter.tokenize(source, { lang: language }).tokens) {
-    if (token.value === "") continue;
-    const role = ROLE_INDEX.get((token.className && CLASS_ROLES[token.className]) ?? null) ?? 0;
-    const last = roles.length - 1;
-    if (last >= 0 && roles[last] === role) lengths[last] = lengths[last]! + token.value.length;
-    else { lengths.push(token.value.length); roles.push(role); }
-  }
-  return { lengths: Uint32Array.from(lengths), roles: Uint8Array.from(roles) };
+  return tokenizeRuns(highlighter, source, language);
 }
 
 export function linesFromRuns(source: string, runs: Runs): Lines {
