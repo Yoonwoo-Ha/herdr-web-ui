@@ -143,7 +143,8 @@ describe("file threads", () => {
     expect(part!.bytes!.length).toBe(10);
     expect(await fileTask({ op: "open", path: big, get: { range: `bytes=${300 * 1024}-`, ifRange: false } })).toMatchObject({ range: "unsatisfiable", bytes: null, fd: null });
     expect(await fileTask({ op: "open", path: big, get: null })).toMatchObject({ size: 300 * 1024, bytes: null, fd: null });
-    const fast = await fileTask({ op: "open", path: big, get: whole });
+    // the task times its own read: no limit here, as a busy machine can take longer than the 50 ms that make a disk fast
+    const fast = await fileTask({ op: "open", path: big, get: whole, fastDiskMs: Infinity });
     expect(fast).toMatchObject({ size: 300 * 1024, range: null, bytes: null, fast: process.platform === "linux" });
     if (process.platform === "win32") {
       expect(fast!.fd).toBeNull();
