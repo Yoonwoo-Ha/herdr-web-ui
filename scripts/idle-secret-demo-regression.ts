@@ -8,6 +8,7 @@
  */
 import assert from "node:assert/strict";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
+import { gotoFirstLoad } from "./browser-page.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
 import { shownRows } from "./shown-rows.ts";
 
@@ -60,8 +61,7 @@ await withDemoBrowser({ tempPrefix: "ovis-idle-secret-", prefix: "/", afterTrans
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
       await page.clock.install();
-      await page.goto(`${baseUrl}?pane=${encodeURIComponent(PANE)}&view=terminal`);
-      await page.locator(".conn-live").waitFor({ state: "attached" });
+      await gotoFirstLoad(page, `${baseUrl}?pane=${encodeURIComponent(PANE)}&view=terminal`, { waitFor: ".conn-live", state: "attached" });
       await page.locator(shownRows(".pane-frame.is-current")).waitFor();
       await page.waitForFunction((pane) => window.idleQa.sent.some((frame) => frame.type === "attach" && frame.pane_id === pane), PANE);
       const sentOf = (type: string): Promise<number> => page.evaluate((kind) => window.idleQa.sent.filter((frame) => frame.type === kind).length, type);

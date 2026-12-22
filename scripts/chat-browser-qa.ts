@@ -9,6 +9,7 @@ import { DEVICE_COOKIE } from "../apps/host/services/access/auth.ts";
 import { DeviceStore } from "../apps/host/services/access/devices.ts";
 import { createServer } from "../apps/host/index.ts";
 import { herdrRpc, sessionSnapshot, workspaceClose, workspaceCreate } from "../apps/host/herdr/client.ts";
+import { gotoFirstLoad } from "./browser-page.ts";
 import { chromePath } from "./chrome-path.ts";
 import { ensureBuiltClient, runClientDir } from "./built-client.ts";
 
@@ -84,8 +85,7 @@ try {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.setDefaultTimeout(10_000);
-  await page.goto(`http://127.0.0.1:${server.port}/?pane=${encodeURIComponent(paneId)}`);
-  await page.locator(".conn-live").waitFor();
+  await gotoFirstLoad(page, `http://127.0.0.1:${server.port}/?pane=${encodeURIComponent(paneId)}`, { waitFor: ".conn-live" });
   const log = page.locator(`.pane-frame[data-layout-pane="${paneId}"]`).getByRole("log");
   await log.getByText("I am checking the transcript.", { exact: true }).waitFor();
   assert.equal(await log.locator(".chat-turn-user").count(), 1);

@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { createServer } from "../apps/host/index.ts";
-import { withBrowserPage } from "./browser-page.ts";
+import { FIRST_LOAD_TIMEOUT_MS, gotoFirstLoad, waitForFirstLoad, withBrowserPage } from "./browser-page.ts";
 import { ensureBuiltClient, runClientDir } from "./built-client.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
 
@@ -60,10 +60,10 @@ async function read(browser: Browser, root: string, hostname: string): Promise<F
     }, async ({ page }) => {
       // the absent case must not pass on a page that never asked: wait for the health answer the
       // notice is drawn from, and for the session to be live, before looking
-      const health = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/health" && response.status() === 200, { timeout: 15_000 });
-      await page.goto(`http://127.0.0.1:${server.port}`, { waitUntil: "load" });
+      const health = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/health" && response.status() === 200, { timeout: FIRST_LOAD_TIMEOUT_MS });
+      await gotoFirstLoad(page, `http://127.0.0.1:${server.port}`, { waitUntil: "load" });
       await health;
-      await page.locator(".conn-live").waitFor({ timeout: 15_000 });
+      await waitForFirstLoad(page);
       return notice(page);
     });
   } finally {

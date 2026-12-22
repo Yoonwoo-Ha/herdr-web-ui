@@ -9,7 +9,7 @@ import { NOTICE_VERSION } from "../packages/protocol/telemetry-notice.ts";
 import { createServer } from "../apps/host/index.ts";
 import { Telemetry } from "../apps/host/services/telemetry.ts";
 import { UsageService } from "../apps/host/services/usage/usage.ts";
-import { waitUntil, withBrowserPage } from "./browser-page.ts";
+import { FIRST_LOAD_TIMEOUT_MS, gotoFirstLoad, waitUntil, withBrowserPage } from "./browser-page.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
 import { openSettingsPage, themeSide } from "./settings-page.ts";
 import { ensureBuiltClient, runClientDir } from "./built-client.ts";
@@ -110,8 +110,8 @@ export async function checkTelemetrySettings(browser: Browser): Promise<void> {
       const [acknowledgement] = await Promise.all([
         page.waitForRequest((request) => request.method() === "POST"
           && new URL(request.url()).pathname === "/api/telemetry"
-          && (request.postDataJSON() as TelemetryChange).notice_seen === true, { timeout: 15_000 }),
-        page.goto(origin).then(() => notice.waitFor({ state: "visible" })),
+          && (request.postDataJSON() as TelemetryChange).notice_seen === true, { timeout: FIRST_LOAD_TIMEOUT_MS }),
+        gotoFirstLoad(page, origin, { waitFor: notice, state: "visible" }),
       ]);
       assert.ok((await notice.locator(".update-notice-text").innerText()).trim().length > 0, "the notice says something, whatever its wording");
       await waitUntil(async () => (await statusAt(origin)).notice_seen, "the visible notice is reacknowledged");

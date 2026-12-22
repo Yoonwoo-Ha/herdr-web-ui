@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, Page, Route, WebSocketRoute } from "playwright-core";
 import { paneRead, sessionSnapshot, workspaceClose, workspaceCreate } from "../apps/host/herdr/client.ts";
+import { gotoFirstLoad } from "./browser-page.ts";
 import { chromePath } from "./chrome-path.ts";
 import { ensureBuiltClient, runClientDir } from "./built-client.ts";
 
@@ -117,8 +118,7 @@ async function typeAhead(browser: Browser, origin: string, item: Case): Promise<
     const { sent, ready, heard } = await watch(page);
     let held: Route | null = null;
     if (item.holdCreate) await page.route("**/api/**tab/create", (route) => { held = route; });
-    await page.goto(`${origin}/?pane=${encodeURIComponent(first)}`);
-    await page.locator(".conn-live").waitFor();
+    await gotoFirstLoad(page, `${origin}/?pane=${encodeURIComponent(first)}`, { waitFor: ".conn-live" });
     await until(() => ready.has(first), "the first terminal accepts input");
     await choose(page, first, item, sent);
     await item.type(page);
@@ -241,8 +241,7 @@ async function composingAcrossHandOver(browser: Browser, origin: string): Promis
     const { sent, ready } = await watch(page);
     let held: Route | null = null;
     await page.route("**/api/**tab/create", (route) => { held = route; });
-    await page.goto(`${origin}/?pane=${encodeURIComponent(first)}`);
-    await page.locator(".conn-live").waitFor();
+    await gotoFirstLoad(page, `${origin}/?pane=${encodeURIComponent(first)}`, { waitFor: ".conn-live" });
     await until(() => ready.has(first), "the first terminal accepts input");
     await choose(page, first, { name: "ime", way: "plus", viewport: desktop, type: async () => {}, ran: null }, sent);
     await page.keyboard.type("echo ");
@@ -291,8 +290,7 @@ async function ownedPage(browser: Browser, origin: string, label: string, receip
     });
   });
   const first = created.root_pane.pane_id;
-  await page.goto(`${origin}/?pane=${encodeURIComponent(first)}`);
-  await page.locator(".conn-live").waitFor();
+  await gotoFirstLoad(page, `${origin}/?pane=${encodeURIComponent(first)}`, { waitFor: ".conn-live" });
   await until(() => ready.has(first), "the first terminal accepts input");
   const workspaceId = created.workspace.workspace_id;
   const added = async (known: string[]) => (await sessionSnapshot()).panes.find((pane) => pane.workspace_id === workspaceId && pane.pane_id !== first && !known.includes(pane.pane_id))?.pane_id;

@@ -10,6 +10,7 @@ import { UsageService } from "../apps/host/services/usage/usage.ts";
 import { herdrRpc, paneSplit, tabCreate, tabRename, workspaceClose, workspaceCreate } from "../apps/host/herdr/client.ts";
 import type { ClientMessage, PendingMessage, ServerMessage } from "../packages/protocol/protocol.ts";
 import { openSettingsPage } from "./settings-page.ts";
+import { gotoFirstLoad } from "./browser-page.ts";
 import { chromePath } from "./chrome-path.ts";
 import { ensureBuiltClient, runClientDir } from "./built-client.ts";
 
@@ -139,8 +140,7 @@ try {
     assert.equal(await rows().filter({ hasText: text }).getAttribute("data-state"), state);
     return result.pending;
   };
-  await page.goto(`http://127.0.0.1:${server.port}/?pane=${encodeURIComponent(pane)}`);
-  await page.locator(".conn-live").waitFor();
+  await gotoFirstLoad(page, `http://127.0.0.1:${server.port}/?pane=${encodeURIComponent(pane)}`, { waitFor: ".conn-live" });
   await current(pane).waitFor(); await inputReady(pane);
   const originalSocket = ready.get(pane)!;
   assert.equal(sockets.length, 1, "one PC uses one terminal connection");

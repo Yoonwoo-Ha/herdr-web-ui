@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { herdrRpc, paneRead, paneSendText, workspaceCreate, workspaceClose } from "../apps/host/herdr/client.ts";
+import { FIRST_LOAD_TIMEOUT_MS, gotoFirstLoad } from "./browser-page.ts";
 import { shownRow } from "./shown-rows.ts";
 
 export async function checkTerminalCopy(browser: Browser, origin: string): Promise<void> {
@@ -88,9 +89,8 @@ setInterval(() => {}, 1000);
       if (message.type === "input") inputs.push(message.text);
     }));
     // letting go copies once herdr's copy_on_select is known: on here, as herdr's default with no config
-    const preference = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/herdr-ui");
-    await page.goto(`${origin}/?pane=${encodeURIComponent(pane)}`);
-    await page.locator(shownRow(), { hasText: prompt.trimEnd() }).waitFor();
+    const preference = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/herdr-ui", { timeout: FIRST_LOAD_TIMEOUT_MS });
+    await gotoFirstLoad(page, `${origin}/?pane=${encodeURIComponent(pane)}`, { waitFor: page.locator(shownRow(), { hasText: prompt.trimEnd() }) });
     assert.equal((await (await preference).json()).copy_on_select, true, "no herdr config: herdr's default copies on release");
     await paneSendText(pane, `clear; node ${script}\r`);
     const first = page.locator(shownRow(), { hasText: "DRAGCOPY-first-line" });
@@ -245,9 +245,9 @@ setInterval(() => {}, 1000);
         const message = JSON.parse(String(payload));
         if (message.type === "input") sent.push(message.text);
       }));
-      await plain.goto(`${origin}/?pane=${encodeURIComponent(pane)}`);
+      await gotoFirstLoad(plain, `${origin}/?pane=${encodeURIComponent(pane)}`);
       const row = plain.locator(shownRow(), { hasText: "DRAGCOPY-first-line" });
-      await row.waitFor();
+      await row.waitFor({ timeout: FIRST_LOAD_TIMEOUT_MS });
       const rowBox = (await row.boundingBox())!;
       await plain.mouse.move(rowBox.x + 1, rowBox.y + rowBox.height / 2);
       await plain.mouse.down();

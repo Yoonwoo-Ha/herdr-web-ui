@@ -20,6 +20,7 @@ import { checkClosedPaneKeyboard } from "./closed-pane-keyboard-regression.ts";
 import { UsageService } from "../apps/host/services/usage/usage.ts";
 import { systemUsageContext } from "../apps/host/services/usage/usage-system.ts";
 import { watchCsp, assertCspClean } from "./csp-violations.ts";
+import { gotoFirstLoad } from "./browser-page.ts";
 import type { CspWatch } from "./csp-violations.ts";
 import { browserEvidencePage, browserEvidenceTracing, startBrowserEvidence } from "./browser-evidence.ts";
 import type { BrowserEvidenceSession } from "./browser-evidence.ts";
@@ -206,8 +207,7 @@ async function uiDesktopPage(s: UiSetup) {
         }
       });
     });
-    await page.goto(`${origin}/?pane=${encodeURIComponent(paneA)}`);
-    await page.locator(".conn-live").waitFor();
+    await gotoFirstLoad(page, `${origin}/?pane=${encodeURIComponent(paneA)}`, { waitFor: ".conn-live" });
     await until(() => painted.has(paneA), "owned pane paint");
     const composer = page.getByRole("textbox", { name: "Message", exact: true });
     await composer.waitFor();

@@ -13,6 +13,7 @@ import { relayResourcePath } from "../packages/mux/relay-mux.ts";
 import { host as webHost } from "../apps/web/src/lib/host.ts";
 import { userMessageImages } from "../apps/web/src/lib/chatImages.ts";
 import { readerHref } from "../apps/web/src/lib/fileReader.ts";
+import { FIRST_LOAD_TIMEOUT_MS, gotoFirstLoad } from "./browser-page.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
 import { loadPagesSite, pagesResponse } from "./pages-static.ts";
 import { relayBrowserSocket, relayServerTree } from "./relay-browser-bridge.ts";
@@ -220,15 +221,18 @@ export async function relayMediaQa(tree: RelayServerTree): Promise<void> {
       await bounded(Promise.all([...closed, ctx.close()]), "context close");
       contexts.splice(contexts.indexOf(ctx), 1);
     }
-    async function navigate(page: Page, url: string): Promise<void> {
-      const navigated = page.waitForEvent("framenavigated", { predicate: (frame) => frame === page.mainFrame() });
-      await Promise.all([navigated, page.goto(url)]);
+    async function navigate(page: Page, url: string, firstLoad = false): Promise<void> {
+      const navigated = page.waitForEvent("framenavigated", {
+        predicate: (frame) => frame === page.mainFrame(),
+        ...(firstLoad ? { timeout: FIRST_LOAD_TIMEOUT_MS } : {}),
+      });
+      await Promise.all([navigated, firstLoad ? gotoFirstLoad(page, url) : page.goto(url)]);
     }
     async function pair(ctx: BrowserContext, p: typeof pcs[number]): Promise<Page> {
       const page = await mediaPage(ctx);
       const offer = decodeOffer(p.service.offer().url);
       assert.ok(offer);
-      await navigate(page, encodeOffer({ ...offer, name: p.name }, origin));
+      await navigate(page, encodeOffer({ ...offer, name: p.name }, origin), true);
       const paired = page.waitForEvent("framenavigated", { predicate: (frame) => frame === page.mainFrame() && !frame.url().includes("#offer=") });
       await Promise.all([paired, page.getByRole("button", { name: "Pair", exact: true }).click({ force: true })]);
       await page.locator(".app").waitFor();

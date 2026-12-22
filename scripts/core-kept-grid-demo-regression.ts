@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
+import { gotoFirstLoad } from "./browser-page.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
 import { appFaces } from "./app-faces.ts";
 import { CLEAR_HISTORY } from "../apps/host/herdr-core/attach-session.ts";
@@ -113,8 +114,7 @@ await withDemoBrowser({ tempPrefix: "herdr-core-kept-grid-demo-", afterTransport
       page.setDefaultTimeout(10000);
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
-      await page.goto(`${baseUrl}?pane=${encodeURIComponent(panes.shell)}&view=terminal&server=${kind}`);
-      await page.locator(".conn-live").waitFor();
+      await gotoFirstLoad(page, `${baseUrl}?pane=${encodeURIComponent(panes.shell)}&view=terminal&server=${kind}`, { waitFor: ".conn-live" });
       await appFaces(page);
       await page.waitForFunction(() => document.querySelector(".pane-frame.is-current .pane-terminal")?.textContent?.includes("GRID-READY"));
       await settled(page);

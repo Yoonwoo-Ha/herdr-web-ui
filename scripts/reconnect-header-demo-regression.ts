@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
+import { gotoFirstLoad } from "./browser-page.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
 import { appFaces } from "./app-faces.ts";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
@@ -124,8 +125,7 @@ await withDemoBrowser({ tempPrefix: "ovis-reconnect-header-demo-" }, async ({ ne
       page.setDefaultTimeout(15000);
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
-      await page.goto(`${baseUrl}?pane=${encodeURIComponent(panes.hermes)}&view=chat&demo_connection=switch`);
-      await page.locator(".conn-live").waitFor({ state: "attached" });
+      await gotoFirstLoad(page, `${baseUrl}?pane=${encodeURIComponent(panes.hermes)}&view=chat&demo_connection=switch`, { waitFor: ".conn-live", state: "attached" });
       if (tablet) { await tabletChip(page, width); assert.deepEqual(errors, []); continue; }
       if (!phone) { await desktopStatusBar(page, width); assert.deepEqual(errors, []); continue; }
       await page.locator(".context-title-text").waitFor();

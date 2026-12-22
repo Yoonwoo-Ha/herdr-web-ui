@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { devices, type Browser, type BrowserContext, type Page } from "playwright-core";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
 import { appContext } from "./app-context.ts";
+import { gotoFirstLoad } from "./browser-page.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
 
 interface Step { data: string; replay?: true }
@@ -238,8 +239,7 @@ async function openPage(context: BrowserContext, url: string, pane = panes.shell
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   Object.assign(page, { errors });
-  await page.goto(`${url}?pane=${encodeURIComponent(pane)}&view=terminal`);
-  await page.locator(".conn-live").waitFor({ state: "attached" });
+  await gotoFirstLoad(page, `${url}?pane=${encodeURIComponent(pane)}&view=terminal`, { waitFor: ".conn-live", state: "attached" });
   await page.waitForFunction((paneId) => window.replayFixture.sent.some((frame) => frame.type === "attach" && frame.pane_id === paneId), pane);
   await page.waitForFunction(() => typeof (document.querySelector(".pane-frame.is-current .pane-terminal") as unknown as { outputProbe?: unknown } | null)?.outputProbe === "function");
   return page;

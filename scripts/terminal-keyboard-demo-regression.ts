@@ -14,6 +14,7 @@ import type { Browser, BrowserContext, Locator, Page } from "playwright-core";
 import { KEY_BAR_FULL_ITEMS, type KeyBarItem } from "../apps/web/src/lib/keyBar.ts";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
 import { appContext, installClock } from "./app-context.ts";
+import { gotoFirstLoad } from "./browser-page.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
 import { buildDemoApp } from "./demo-build.ts";
 import { appFaces } from "./app-faces.ts";
@@ -110,8 +111,7 @@ async function open(context: BrowserContext, clock = false): Promise<{ page: Pag
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   if (clock) await installClock(page);
-  await page.goto(`${origin}?pane=${encodeURIComponent(panes.shell)}&view=terminal`);
-  await page.locator(".conn-live").waitFor({ state: "attached" });
+  await gotoFirstLoad(page, `${origin}?pane=${encodeURIComponent(panes.shell)}&view=terminal`, { waitFor: ".conn-live", state: "attached" });
   await page.locator(shownRows(".pane-frame:not(.is-hidden)")).waitFor();
   await appFaces(page);
   return { page, errors };

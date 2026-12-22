@@ -24,6 +24,7 @@ import type { Browser, Page } from "playwright-core";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
 import { appFaces } from "./app-faces.ts";
 import { appContext } from "./app-context.ts";
+import { gotoFirstLoad } from "./browser-page.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
 import { DEMO_FILE_PREVIEW_SCRIPT } from "./demo-file-preview.ts";
 import { openMoreGroup } from "./header-more.ts";
@@ -203,8 +204,7 @@ async function floors(browser: Browser, server: { port: number }): Promise<strin
     page.setDefaultTimeout(15_000);
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(`${base}?pane=${encodeURIComponent(panes.api)}&view=chat`);
-    await page.locator(".conn-live").waitFor({ state: "attached" });
+    await gotoFirstLoad(page, `${base}?pane=${encodeURIComponent(panes.api)}&view=chat`, { waitFor: ".conn-live", state: "attached" });
     await appFaces(page);
     return { context, page, errors };
   };
@@ -288,8 +288,7 @@ async function scenario(browser: Browser, server: { port: number }, width: numbe
     const check = phone ? assertFinger : assertMouse;
     const tap = (selector: string) => phone ? page.locator(selector).tap() : page.locator(selector).click();
 
-    await page.goto(`${base}?pane=${encodeURIComponent(panes.api)}&view=chat`);
-    await page.locator(".composer-controls-left .voice-mic").waitFor();
+    await gotoFirstLoad(page, `${base}?pane=${encodeURIComponent(panes.api)}&view=chat`, { waitFor: ".composer-controls-left .voice-mic" });
     await page.locator(".composer-controls-left .bg-tasks-toggle").waitFor();
     await appFaces(page);
     assert.ok((await page.evaluate(() => (window as unknown as { tapTargetsHeld: number[] }).tapTargetsHeld)).includes(4500), `${label}: the demo's turn completion was held, so the plan chip stays at work`);
@@ -344,8 +343,9 @@ async function rail(browser: Browser, server: { port: number }): Promise<string[
       page.setDefaultTimeout(15_000);
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
-      await page.goto(`${base}?pane=${encodeURIComponent(panes.api)}&view=chat&sidebar=hidden`);
-      await page.locator(".sidebar-rail-list > .sidebar-rail-item").nth(RAIL_PANES - 1).waitFor();
+      await gotoFirstLoad(page, `${base}?pane=${encodeURIComponent(panes.api)}&view=chat&sidebar=hidden`, {
+        waitFor: page.locator(".sidebar-rail-list > .sidebar-rail-item").nth(RAIL_PANES - 1),
+      });
       await appFaces(page);
       await settle(page);
       await capture(page, width, "rail");

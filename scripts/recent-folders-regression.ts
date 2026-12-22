@@ -8,6 +8,7 @@ import type { Machine } from "../packages/protocol/machines.ts";
 import type { WorkspaceCreated } from "../packages/protocol/protocol.ts";
 import { sessionSnapshot, workspaceClose, workspaceCreate } from "../apps/host/herdr/client.ts";
 import { passingFolder } from "../apps/web/src/lib/recent-directories.ts";
+import { FIRST_LOAD_TIMEOUT_MS, gotoFirstLoad } from "./browser-page.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
 import { partUnits } from "./script-parts.ts";
 
@@ -103,11 +104,11 @@ await withLiveBrowser({ tempPrefix: "herdr-recent-folders-" }, async ({ origin, 
               });
             },
           }, async ({ page }) => {
-            const seeded = page.waitForEvent("console", { predicate: (message) => message.text() === "RECENTS_SEEDED", timeout: 10_000 });
-            await page.goto(`${origin}/?pane=${encodeURIComponent(beta.root_pane.pane_id)}`);
+            const seeded = page.waitForEvent("console", { predicate: (message) => message.text() === "RECENTS_SEEDED", timeout: FIRST_LOAD_TIMEOUT_MS });
+            await gotoFirstLoad(page, `${origin}/?pane=${encodeURIComponent(beta.root_pane.pane_id)}`);
             const alphaRow = page.locator(`[data-workspace="${alpha.workspace.workspace_id}"]`);
             const betaRow = page.locator(`[data-workspace="${beta.workspace.workspace_id}"]`);
-            await alphaRow.waitFor({ state: "attached" });
+            await alphaRow.waitFor({ state: "attached", timeout: FIRST_LOAD_TIMEOUT_MS });
             await seeded;
             const removed = alphaRow.waitFor({ state: "detached" });
             await workspaceClose(alpha.workspace.workspace_id);

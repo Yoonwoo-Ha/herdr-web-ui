@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { workspaceClose, workspaceCreate } from "../apps/host/herdr/client.ts";
 import type { Browser, Page, Response } from "playwright-core";
+import { gotoFirstLoad } from "./browser-page.ts";
 
 const quoted = (path: string): string => `'${path.replaceAll("'", "'\\''")}'`;
 const unbracket = (text: string): string => text.replace(/^\x1b\[200~/, "").replace(/\x1b\[201~$/, "");
@@ -32,8 +33,7 @@ async function openPhone(browser: Browser, origin: string, pane: string, attach:
     const timer = setTimeout(() => reject(new Error("no terminal input arrived")), 10_000);
     waiting.push(() => { clearTimeout(timer); resolve(); });
   });
-  await page.goto(`${origin}/?pane=${encodeURIComponent(pane)}`);
-  await page.locator(".conn-live").waitFor();
+  await gotoFirstLoad(page, `${origin}/?pane=${encodeURIComponent(pane)}`, { waitFor: ".conn-live" });
   await page.locator("[data-direct-typing]").waitFor();
   return { context, page, errors, sent, nextFrame };
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { Page } from "playwright-core";
-import { saveEvidence } from "./browser-page.ts";
+import { gotoFirstLoad, saveEvidence } from "./browser-page.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
 import { pressInSettings } from "./settings-page.ts";
 import { closeSettings, openSettings } from "./settings-pages-harness.ts";
@@ -52,8 +52,7 @@ await withDemoBrowser({
       });
       const page = await context.newPage();
       page.setDefaultTimeout(10_000);
-      await page.goto(`${baseUrl}?demo_relay=on&demo_devices=list`);
-      await page.locator(".conn-live").waitFor({ state: "attached" });
+      await gotoFirstLoad(page, `${baseUrl}?demo_relay=on&demo_devices=list`, { waitFor: ".conn-live", state: "attached" });
       await page.evaluate((service) => new Promise<void>((resolve, reject) => {
         const open = indexedDB.open("ovis-account", 1);
         open.onupgradeneeded = () => open.result.createObjectStore("account");

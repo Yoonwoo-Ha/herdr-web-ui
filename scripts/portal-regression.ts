@@ -9,7 +9,7 @@ import { createServer, type ServerInstance } from "../apps/host/index.ts";
 import { PortalService } from "../apps/host/services/access/portal.ts";
 import { UsageService } from "../apps/host/services/usage/usage.ts";
 import type { PortalStatus, RemoteAccess } from "../packages/protocol/protocol.ts";
-import { waitUntil, withBrowserPage } from "./browser-page.ts";
+import { waitForFirstLoad, waitUntil, withBrowserPage } from "./browser-page.ts";
 import { ensureBuiltClient, runClientDir } from "./built-client.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
 import { openSettingsPage } from "./settings-page.ts";
@@ -140,12 +140,12 @@ await withLiveBrowser({ tempPrefix: "herdr-portal-browser-", server: false }, as
       url: origin,
       waitUntil: "domcontentloaded",
     }, async ({ context: ownerContext, page: ownerPage, errors: ownerErrors }) => {
-      await ownerPage.getByTestId("token-gate").waitFor({ timeout: 10_000 });
+      await waitForFirstLoad(ownerPage.getByTestId("token-gate"));
       assert.equal(await ownerPage.evaluate(async () => (await fetch("/api/portal")).status), 401, "Portal status is gated until token login");
       await ownerPage.getByText("Have an access token instead?", { exact: true }).click();
       await ownerPage.getByLabel("Access token", { exact: true }).fill(token);
       await ownerPage.getByRole("button", { name: "Unlock", exact: true }).click();
-      await ownerPage.locator(".conn-live").waitFor({ state: "attached", timeout: 15_000 });
+      await waitForFirstLoad(ownerPage, { state: "attached" });
       const ownerAuth = () => ownerPage.evaluate(async () => (await (await fetch("/api/health?scope=bridge")).json()).auth);
       const tokenOwner = { required: false, authenticated: true, via: "token", role: "drive" };
       assert.deepEqual(await ownerAuth(), tokenOwner, "an unbound token owner drives without a Step 2 lock hint");
@@ -178,8 +178,9 @@ await withLiveBrowser({ tempPrefix: "herdr-portal-browser-", server: false }, as
         },
         url: origin,
         waitUntil: "domcontentloaded",
+        waitForLive: true,
+        waitForLiveState: "attached",
       }, async ({ context: watchContext, page: watchPage, errors: watchErrors }) => {
-        await watchPage.locator(".conn-live").waitFor({ state: "attached", timeout: 15_000 });
         const watchAuth = await watchPage.evaluate(async () => (await (await fetch("/api/health?scope=bridge")).json()).auth);
         assert.deepEqual(watchAuth, { required: false, authenticated: true, via: "device", role: "watch" }, "the fixture cookie is authenticated as watch-only");
         await openPhoneSettings(watchPage);
@@ -377,8 +378,9 @@ await withLiveBrowser({ tempPrefix: "herdr-portal-browser-", server: false }, as
       beforeGoto: async (_page, context) => { await portalFetchPage(context); },
       url: `http://127.0.0.1:${blockedServer.port}`,
       waitUntil: "domcontentloaded",
+      waitForLive: true,
+      waitForLiveState: "attached",
     }, async ({ page: blockedPage, errors: blockedErrors }) => {
-      await blockedPage.locator(".conn-live").waitFor({ state: "attached", timeout: 15_000 });
       await openPhoneSettings(blockedPage, false);
       const blockedSettings = settingsOf(blockedPage);
       await blockedSettings.locator('[data-tab-panel="ssh"], .connect-phone-body > .connect-section, .connect-phone-body > .settings-description').first().waitFor({ timeout: 10_000 });

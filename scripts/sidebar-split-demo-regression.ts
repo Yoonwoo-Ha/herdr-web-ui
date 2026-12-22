@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
+import { gotoFirstLoad } from "./browser-page.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
 import { partUnits } from "./script-parts.ts";
 import { openSettingsPage } from "./settings-page.ts";
@@ -75,7 +76,7 @@ await withDemoBrowser({ tempPrefix: "ovis-sidebar-split-", prefix: "/" }, async 
         await page.locator(".sidebar-split").waitFor();
         await page.evaluate(() => document.fonts.ready);
       };
-      await page.goto(`${baseUrl}`);
+      await gotoFirstLoad(page, `${baseUrl}`, { waitFor: ".conn-live", state: "attached" });
       await open();
       const line = page.getByRole("separator", { name: "Resize PCs and Agents", exact: true });
       const original = await metrics(page);

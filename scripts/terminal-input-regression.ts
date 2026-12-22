@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { Browser } from "playwright-core";
+import { gotoFirstLoad, waitForFirstLoad } from "./browser-page.ts";
 import { openSettingsPage } from "./settings-page.ts";
 import { chromePath } from "./chrome-path.ts";
 import { shownRows } from "./shown-rows.ts";
@@ -72,7 +73,7 @@ export async function checkTerminalInput(browser: Browser, origin: string, pane:
     while (!(await check())) { assert(Date.now() < deadline, timedOut()); await new Promise((r) => setTimeout(r, 25)); }
   };
   try {
-    await page.goto(`${origin}/?pane=${encodeURIComponent(pane)}`);
+    await gotoFirstLoad(page, `${origin}/?pane=${encodeURIComponent(pane)}`);
     await page.locator(".view-switch").getByRole("button", { name: "Terminal", exact: true }).click();
     assert.equal(await page.locator(".key-bar").isVisible(), false, "a desktop shows no key bar under the terminal");
     // a phone keyboard's autocorrect would swap a flag or path for a dictionary word before Send
@@ -85,7 +86,7 @@ export async function checkTerminalInput(browser: Browser, origin: string, pane:
     assert.equal(sent.length, beforeFocus, "focus does not submit or send terminal input");
 
     const waiting = page.locator(".terminal-banner", { hasText: "Waiting for terminal input…" });
-    await page.locator(".conn-live").waitFor();
+    await waitForFirstLoad(page);
     await waiting.waitFor({ state: "hidden" });
     await until(() => snapshotSent);
     holdPings = true;
@@ -645,7 +646,7 @@ export async function checkLineImagePaste(browser: Browser, origin: string, pane
   };
   const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
   try {
-    await page.goto(`${origin}/?pane=${encodeURIComponent(pane)}`);
+    await gotoFirstLoad(page, `${origin}/?pane=${encodeURIComponent(pane)}`);
     const line = page.locator(".terminal-input-text");
     const note = page.locator(".terminal-input-note[role=alert]");
     const paste = page.locator('.key-bar [data-key="paste"]');
@@ -828,8 +829,7 @@ async function checkCanonicalSubmit(browser: Browser): Promise<void> {
         return on < 0 && off < 0 ? "none" : on > off ? "on" : "off";
       };
       try {
-        await page.goto(`http://127.0.0.1:${servers[item.server].port}/?pane=${encodeURIComponent(pane)}`);
-        await page.locator(".conn-live").waitFor();
+        await gotoFirstLoad(page, `http://127.0.0.1:${servers[item.server].port}/?pane=${encodeURIComponent(pane)}`, { waitFor: ".conn-live" });
         const line = page.getByRole("textbox", { name: "Terminal input line", exact: true });
         await line.waitFor();
         await page.locator(shownRows(), { hasText: "$" }).waitFor();
@@ -901,7 +901,7 @@ async function checkKeyBarWhileLineComposes(browser: Browser, origin: string, pa
     while (!(await check())) { assert(Date.now() < deadline, `timed out: ${label}`); await new Promise((r) => setTimeout(r, 25)); }
   };
   try {
-    await page.goto(`${origin}/?pane=${encodeURIComponent(pane)}`);
+    await gotoFirstLoad(page, `${origin}/?pane=${encodeURIComponent(pane)}`);
     const line = page.locator(".terminal-input-text");
     const esc = page.locator('.key-bar [data-key="Escape"]');
     const interrupt = page.locator('.key-bar [data-key="ctrl-c"]');

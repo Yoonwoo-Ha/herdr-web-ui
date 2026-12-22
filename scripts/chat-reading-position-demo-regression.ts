@@ -3,6 +3,7 @@ import type { Locator, Page } from "playwright-core";
 
 import panes from "../apps/web/site/demo/fixtures/panes.json";
 import { appFaces } from "./app-faces.ts";
+import { gotoFirstLoad } from "./browser-page.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
 import { openLens } from "./header-lens.ts";
 
@@ -201,8 +202,7 @@ await withDemoBrowser({ tempPrefix: "ovis-chat-reading-position-", afterTranspor
           sessionStorage.setItem("ovis:chat-positions", JSON.stringify([[pane, { historyId: pane, turn, offset: 0, atEnd: false }]]));
         }, { pane: panes.api, turn, outcome: scenario === "outcome" });
       }
-      await page.goto(`${baseUrl}?pane=${encodeURIComponent(panes.api)}&view=chat`);
-      await page.locator(".conn-live").waitFor();
+      await gotoFirstLoad(page, `${baseUrl}?pane=${encodeURIComponent(panes.api)}&view=chat`, { waitFor: ".conn-live" });
       await appFaces(page);
       const chat = transcript(page);
       if (scenario === "outcome") {

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { Page } from "playwright-core";
 import { herdrRpc, paneSendKeys, paneSendText, sessionSnapshot } from "../apps/host/herdr/client.ts";
 import { contextMenuKey } from "./context-menu-key.ts";
+import { FIRST_LOAD_TIMEOUT_MS, gotoFirstLoad, waitForFirstLoad } from "./browser-page.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
 
 type State = {
@@ -107,18 +108,23 @@ await withLiveBrowser({
       }, { ids: paneIds, legacyFoldKey: workspaceFoldKey });
     },
   }, async ({ page }) => {
-    const navigate = async (action: () => Promise<unknown>, paneId: string): Promise<void> => {
+    const navigate = async (action: () => Promise<unknown>, paneId: string, firstLoad = false): Promise<void> => {
       // Register the exact network signal before replacing the document. DOM
       // readiness then comes from Playwright's attached-state signal.
-      const snapshot = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/machines" && response.ok());
+      const snapshot = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/machines" && response.ok(),
+        firstLoad ? { timeout: FIRST_LOAD_TIMEOUT_MS } : undefined,
+      );
       await action();
       await snapshot;
-      await page.locator(`${paneSelector(paneId)}[aria-current="true"]`).waitFor({ state: "attached" });
+      const current = page.locator(`${paneSelector(paneId)}[aria-current="true"]`);
+      if (firstLoad) await waitForFirstLoad(current, { state: "attached" });
+      else await current.waitFor({ state: "attached" });
     };
     const screenshot = (name: string): Promise<void> => shot(page, `workspace-rows-${name}.png`, { animations: "disabled" });
     const otherWorkspace = workspaceSelector(other.workspaceId);
 
-    await navigate(() => page.goto(`${origin}/?pane=${encodeURIComponent(lone.paneId)}`), lone.paneId);
+    await navigate(() => gotoFirstLoad(page, `${origin}/?pane=${encodeURIComponent(lone.paneId)}`), lone.paneId, true);
     await page.locator(paneSelector(other.paneId)).waitFor({ state: "attached" });
     assert.equal(await page.locator(otherWorkspace).count(), 1, "a workspace with two panes is one row");
     assert.equal(await page.locator(paneSelector(split.pane.pane_id)).count(), 0);

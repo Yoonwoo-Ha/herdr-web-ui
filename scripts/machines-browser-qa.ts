@@ -6,6 +6,7 @@ import { herdrRpc } from "../apps/host/herdr/client.ts";
 import { paneStorageId } from "../packages/protocol/machines.ts";
 import { openPcMenu, pcHeaderOf } from "./pc-menu.ts";
 import { openSettingsPage } from "./settings-page.ts";
+import { gotoFirstLoad } from "./browser-page.ts";
 import { chromePath } from "./chrome-path.ts";
 import { drawsNoDroplet } from "./draws-no-droplet.ts";
 const fixture = JSON.parse(readFileSync(process.argv[2]!, "utf8")) as { root: string; remoteHome: string; port: number; machineId: string; secondMachineId: string; paneId: string };
@@ -50,8 +51,7 @@ let releaseUpload = () => {};
 const socket = join(fixture.remoteHome, ".config/herdr/sessions/ssh-qa/herdr.sock");
 let pendingProgramRunning = false;
 try {
-  await page.goto(`${origin}/?machine=${a}&pane=${encodeURIComponent(paneId)}`);
-  await page.locator(".conn-live").waitFor();
+  await gotoFirstLoad(page, `${origin}/?machine=${a}&pane=${encodeURIComponent(paneId)}`, { waitFor: ".conn-live" });
   await page.getByRole("button", { name: "Chat", exact: true }).click();
   await composer.fill("PC A draft");
   await select("QA second PC");

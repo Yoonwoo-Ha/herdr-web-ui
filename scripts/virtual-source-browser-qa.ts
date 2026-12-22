@@ -8,7 +8,7 @@ import { contentSecurityPolicy } from "../apps/host/routes/static.ts";
 import { formatBytes } from "../apps/web/src/lib/bridgeProgress.ts";
 import { SOURCE_PREVIEW_LINES, TEXT_PREVIEW_BYTES } from "../apps/web/src/lib/filePreviewText.ts";
 import { VIRTUAL_HIGHLIGHT_LINES, VIRTUAL_SOURCE_LINES } from "../apps/web/src/lib/sourcePreview.ts";
-import { withBrowserPage } from "./browser-page.ts";
+import { waitForFirstLoad, withBrowserPage } from "./browser-page.ts";
 import { withViteFixtureBrowser } from "./fixture-browser-harness.ts";
 
 function numberedSource(lines: number, longLines: boolean): string {
@@ -458,7 +458,7 @@ await withViteFixtureBrowser({
       console.log("PASS Settings: the theme reaches the rows");
 
       await open(page, "/docs/long.md");
-      await page.locator(".file-viewer-markdown .markdown-h1").first().waitFor();
+      await waitForFirstLoad(page.locator(".file-viewer-markdown .markdown-h1").first());
       assert.equal(await noticeTitle(page), `Showing the first 256 KB of ${formatBytes(bodies.get("/docs/long.md")!.byteLength)}.`, "a Markdown file past the Preview's budget keeps it");
       await page.getByRole("button", { name: "Show source", exact: true }).click();
       await waitRows(page);

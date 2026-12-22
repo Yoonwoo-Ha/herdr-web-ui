@@ -6,6 +6,7 @@ import type { Browser, BrowserContext, BrowserContextOptions, Page } from "playw
 import { AGENT_CATALOG, catalogRow } from "../packages/protocol/agent-catalog.ts";
 import type { UsageReport } from "../packages/protocol/protocol.ts";
 import { FONT_LOAD_TIMEOUT_MS } from "../apps/web/src/lib/fontFamily.ts";
+import { FIRST_LOAD_TIMEOUT_MS, gotoFirstLoad } from "./browser-page.ts";
 import { openSettingsPage } from "./settings-page.ts";
 import { ensureBuiltClient, runClientDir } from "./built-client.ts";
 
@@ -735,9 +736,9 @@ export async function checkUsagePopoverKeepsKeyboard(browser: Browser, origin: s
       const font = new Promise<void>((resolve) => { fontLands = resolve; });
       await context.route(isTerminalFont, async (route) => { await font; await route.continue(); });
       // the context's, not the page's: the service worker asks for the font
-      const fontAsked = context.waitForEvent("request", { predicate: (request) => isTerminalFont(new URL(request.url())), timeout: WAIT_MS });
+      const fontAsked = context.waitForEvent("request", { predicate: (request) => isTerminalFont(new URL(request.url())), timeout: FIRST_LOAD_TIMEOUT_MS });
       const page = await context.newPage();
-      await page.goto(origin);
+      await gotoFirstLoad(page, origin);
       await fontAsked;
       const owner = ".pane-frame.is-current .terminal-stack[data-pane-owner]";
       const first = (await page.locator(owner).getAttribute("data-pane-owner"))!;

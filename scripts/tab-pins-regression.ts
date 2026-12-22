@@ -8,7 +8,7 @@ import { sidebarPinKey } from "../packages/protocol/attention.ts";
 import { LOCAL_MACHINE } from "../packages/protocol/machines.ts";
 import type { SharedPreferences } from "../packages/protocol/preferences.ts";
 import { appContext } from "./app-context.ts";
-import { saveEvidence, waitUntil } from "./browser-page.ts";
+import { gotoFirstLoad, saveEvidence, waitUntil } from "./browser-page.ts";
 import { withLiveBrowser, type LiveBrowserSession } from "./live-browser-harness.ts";
 
 // Two browsers and a phone on one Ovis server, over the isolated test herdr: a tab pinned in one is drawn pinned in
@@ -36,8 +36,7 @@ async function openDevice(browser: Browser, origin: string, paneId: string, opti
     if (path.endsWith("/tab/close")) device.closes.push((request.postDataJSON() as { tab_id: string }).tab_id);
     else if (/\/(?:pane|workspace)\/close$/.test(path)) device.otherCloses.push(path);
   });
-  await page.goto(`${origin}/?pane=${encodeURIComponent(paneId)}`);
-  await page.locator(".conn-live").waitFor({ state: "attached" });
+  await gotoFirstLoad(page, `${origin}/?pane=${encodeURIComponent(paneId)}`, { waitFor: ".conn-live", state: "attached" });
   return device;
 }
 

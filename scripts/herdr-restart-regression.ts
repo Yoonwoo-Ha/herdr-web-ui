@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WebSocket as BrowserSocket } from "playwright-core";
 import type { ServerMessage } from "../packages/protocol/protocol.ts";
-import { withBrowser, withBrowserPage } from "./browser-page.ts";
+import { FIRST_LOAD_TIMEOUT_MS, withBrowser, withBrowserPage } from "./browser-page.ts";
 import { SOCKET_PATH_MAX } from "./check.ts";
 import { ensureBuiltClient, runClientDir } from "./built-client.ts";
 
@@ -106,7 +106,7 @@ try {
         page.once("websocket", (socket) => {
           initial = frame(socket, "initial input-ready", (m) => m.type === "input-ready" && m.pane_id === pane && m.ready !== false);
         });
-        opened = page.waitForEvent("websocket");
+        opened = page.waitForEvent("websocket", { timeout: FIRST_LOAD_TIMEOUT_MS });
       },
     }, async ({ page }) => {
       const socket = await opened;

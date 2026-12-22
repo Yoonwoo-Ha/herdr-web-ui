@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
+import { gotoFirstLoad } from "./browser-page.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
 import { appFaces } from "./app-faces.ts";
 import { CLEAR_HISTORY } from "../apps/host/herdr-core/attach-session.ts";
@@ -253,8 +254,7 @@ await withDemoBrowser({ tempPrefix: "herdr-core-history-demo-", afterTransport: 
       page.setDefaultTimeout(10000);
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
-      await page.goto(`${baseUrl}?pane=${encodeURIComponent(panes.shell)}&view=terminal&server=${kind}&copy=on`);
-      await page.locator(".conn-live").waitFor();
+      await gotoFirstLoad(page, `${baseUrl}?pane=${encodeURIComponent(panes.shell)}&view=terminal&server=${kind}&copy=on`, { waitFor: ".conn-live" });
       await appFaces(page);
       await showsNewest(page);
       await settled(page);
@@ -675,8 +675,7 @@ await withDemoBrowser({ tempPrefix: "herdr-core-history-demo-", afterTransport: 
       await page.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({
         language: "en", terminalInputMode: "direct", keyBarItems: [{ type: "control", control: "paste" }],
       })));
-      await page.goto(`${baseUrl}?pane=${encodeURIComponent(panes.shell)}&view=terminal&server=core`);
-      await page.locator(".conn-live").waitFor();
+      await gotoFirstLoad(page, `${baseUrl}?pane=${encodeURIComponent(panes.shell)}&view=terminal&server=core`, { waitFor: ".conn-live" });
       await showsNewest(page);
       const pasteKey = page.locator('.pane-frame.is-current [data-key="paste"]');
       await page.evaluate(() => navigator.clipboard.writeText("web-paste-fixture"));
@@ -704,8 +703,7 @@ await withDemoBrowser({ tempPrefix: "herdr-core-history-demo-", afterTransport: 
       page.setDefaultTimeout(10000);
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
-      await page.goto(`${baseUrl}?pane=${encodeURIComponent(panes.api)}&view=terminal&server=core`);
-      await page.locator(".conn-live").waitFor();
+      await gotoFirstLoad(page, `${baseUrl}?pane=${encodeURIComponent(panes.api)}&view=terminal&server=core`, { waitFor: ".conn-live" });
       await appFaces(page);
       await showsNewest(page);
       await settled(page);
@@ -795,8 +793,7 @@ await withDemoBrowser({ tempPrefix: "herdr-core-history-demo-", afterTransport: 
       page.setDefaultTimeout(10000);
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
-      await page.goto(`${baseUrl}?pane=${encodeURIComponent(panes.shell)}&view=terminal&server=core`);
-      await page.locator(".conn-live").waitFor();
+      await gotoFirstLoad(page, `${baseUrl}?pane=${encodeURIComponent(panes.shell)}&view=terminal&server=core`, { waitFor: ".conn-live" });
       await appFaces(page);
       await showsNewest(page);
       await settled(page);
