@@ -89,6 +89,23 @@ export function reactProps(element: Element): Record<string, unknown> {
   return (element as unknown as Record<string, Record<string, unknown>>)[key]!;
 }
 
+/** How long actUntil waits before it names what never came: far beyond a slow machine's module load. */
+const ACT_UNTIL_MS = 10_000;
+
+/**
+ * Lets the page work until `holds`, for what no fixed number of turns covers: a module the page loads with import() is
+ * read from the disk and compiled, and WebCrypto answers from another thread, each as slowly as the machine is busy (CI
+ * job 157246466490). Every turn gives the event loop a pass by setImmediate, which fake timers leave alone. They do stop
+ * every clock, so under them the test's own timeout is what ends a wait that never comes true.
+ */
+export async function actUntil(holds: () => boolean, what = holds.toString()): Promise<void> {
+  const start = Bun.nanoseconds();
+  while (!holds()) {
+    if (Bun.nanoseconds() - start > ACT_UNTIL_MS * 1e6) throw new Error(`still not so after ${ACT_UNTIL_MS / 1000} s: ${what}`);
+    await act(async () => { await new Promise<void>((resolve) => { setImmediate(resolve); }); });
+  }
+}
+
 export function openPage(url = "http://localhost/"): Page {
   const language = currentLanguage();
   // by default happy-dom catches an error thrown in a listener and only reports it as the window's error event:

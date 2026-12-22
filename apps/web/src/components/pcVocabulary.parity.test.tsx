@@ -12,7 +12,7 @@ import { requestedSettingsPage } from "../lib/paletteSettings.ts";
 import { takeAddConnection } from "../lib/addConnectionRequest.ts";
 import { within } from "../../../../packages/mux/relay-carrier.test-helpers.ts";
 import { sweepLocks } from "../lib/relay/pcSweepLocks.fixture.ts";
-import { openPage, type Page } from "../lib/page.fixture.ts";
+import { actUntil, openPage, type Page } from "../lib/page.fixture.ts";
 import { pcRow } from "../lib/relay/pcRow.ts";
 import { accountOtherRows } from "../lib/relay/pcPick.ts";
 import { pcSession } from "../lib/relay/pcSession.ts";
@@ -72,11 +72,6 @@ const accountLink = (pc: Pick<MyPc, "server_id" | "name"> & Partial<Pick<MyPc, "
   server_id: pc.server_id, server_public_key: `fixture:${pc.server_id}`, name: pc.name, relay: "wss://relay.example",
   open: false, off: pc.offline === true, ...(pc.last_seen_at !== undefined ? { lastSeenAt: pc.last_seen_at } : {}), ...extra,
 });
-
-const flushUntil = async (done: () => boolean, limit = 60) => {
-  for (let i = 0; i < limit && !done(); i++) await act(async () => {});
-  expect(done()).toBe(true);
-};
 
 async function hostedPage(options: {
   readonly here?: string;
@@ -218,7 +213,7 @@ it("the hosted link row, PC switch and Settings say one word before the first ch
       {tree(roster)}
       <ul>{pcs.map((pc) => <SettingsAccountRow key={pc.server_id} pc={pc} />)}</ul>
     </PagePcs>);
-    await flushUntil(() => hosted.checked.mock.calls.length > 0);
+    await actUntil(() => hosted.checked.mock.calls.length > 0);
     const link = (serverId: string) => page.one(`a[href="/s/${serverId}/"]`).closest("li")!.querySelector(".shell-pc-off > span")?.textContent?.split(" · ")[0];
     const settingsWords = [...page.container.querySelectorAll("li.devices-row .settings-description")].map((el) => el.textContent?.split(" · ")[0]);
     await act(async () => page.one<HTMLButtonElement>(".pc-switch").click());
@@ -247,14 +242,14 @@ it("an open tree of a PC the page's check found off reads Off with Check again, 
       // a group of its own on every run: Check again holds a pressed group for a few seconds by its id (MachineOffLine's
       // module hold), which a repeat of this test in the same process (its module evaluated anew) would still find held
       await view(<PagePcs shown>{tree([{ ...machine, id: `open-tree-${state}-${crypto.randomUUID()}`, relay: { server_id: id, relay: "wss://relay.example" }, state }])}</PagePcs>);
-      await flushUntil(() => page.container.querySelector(".machine-offline-toggle") !== null);
+      await actUntil(() => page.container.querySelector(".machine-offline-toggle") !== null);
       const group = page.one(".machine-group");
       expect(group.querySelector(".machine-state-word")?.textContent).toBe("Off");
       expect(group.querySelector(".machine-state-detail")?.textContent).toStartWith(" · The relay answered, but the PC did not. Checked ");
       expect(page.one(".machine-offline-toggle").textContent).toBe("1 PC off");
       calls.length = 0;
       await act(async () => page.one<HTMLButtonElement>(".machine-recheck").click());
-      await flushUntil(() => calls.length > 0);
+      await actUntil(() => calls.length > 0);
       expect(calls).toEqual([id]);
     } finally { await hosted.cleanup(); }
   }
@@ -265,7 +260,7 @@ it("a folded tree of a PC the page's check found on reads On, as the same PC's l
   const hosted = await hostedPage({ rows: [accountLink({ server_id: id, name: "Desk" })], probe: answered });
   try {
     await view(<PagePcs shown>{tree([folded])}</PagePcs>);
-    await flushUntil(() => page.one(".machine-group .machine-state").textContent === "On");
+    await actUntil(() => page.one(".machine-group .machine-state").textContent === "On");
     expect(page.one(".machine-group .machine-state").textContent).toBe("On");
     expect(page.container.querySelector(".machine-offline-toggle, .machine-recheck")).toBeNull();
   } finally { await hosted.cleanup(); }
@@ -354,7 +349,7 @@ it("a folded tree reads the word its link row reads before any check answers, ne
     const hosted = await hostedPage({ rows: [accountLink({ server_id: id, name: "Desk" })], probe: "pending", holdSaved });
     try {
       await view(<PagePcs shown>{tree([folded])}</PagePcs>);
-      if (!holdSaved) await flushUntil(() => hosted.checked.mock.calls.length > 0);
+      if (!holdSaved) await actUntil(() => hosted.checked.mock.calls.length > 0);
       const word = page.one(".machine-group .machine-state").textContent;
       const linkWord = link(status);
       expect(linkWord).toBeString();
@@ -424,7 +419,7 @@ async function listTreeAndMap(pc: Machine, options: { status?: PcFinding; failur
       {tree([pc])}
       <RelayOrbitMap machines={machines} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
     </PagePcs>);
-    if (hosted && options.status !== undefined) await flushUntil(() => hosted.checked.mock.calls.length > 0);
+    if (hosted && options.status !== undefined) await actUntil(() => hosted.checked.mock.calls.length > 0);
     const row = page.one(`li.devices-row[data-machine="${pc.id}"]`), node = page.one(`[data-orbit-node="machine:${pc.id}"]`);
     return {
       list: [row.querySelector(".settings-description")?.textContent, row.querySelector(".status-dot")?.getAttribute("data-state"), row.querySelector(".devices-kind")?.textContent],
@@ -596,7 +591,7 @@ async function sshOfAccountPc(state: "ready" | "offline", serverId = id, relayRo
       {tree([ssh])}<ul className="my-pcs"><MyPcRow machine={ssh} outside={false} items={[]} /></ul>
       <RelayOrbitMap machines={roster} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
     </PagePcs>);
-    if (state === "ready") await flushUntil(() => hosted.checked.mock.calls.length > 0);
+    if (state === "ready") await actUntil(() => hosted.checked.mock.calls.length > 0);
     const list = [...page.container.querySelectorAll("[data-machine] .settings-description")].map(el => el.textContent);
     const sidebar = [...page.container.querySelectorAll(".machine-group .machine-state-word")].map(el => el.textContent);
     return {
@@ -681,7 +676,7 @@ it("draws the account PCs whose roster trees an older PC forwards with the word 
       {tree(trees)}<ul className="my-pcs">{trees.map(pc => <MyPcRow key={pc.id} machine={pc} outside={false} items={[]} />)}</ul>
       <RelayOrbitMap machines={roster} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
     </PagePcs>);
-    await flushUntil(() => page.container.querySelector(`.my-pcs [data-machine="desk-tree"] .settings-description`)?.textContent === "On");
+    await actUntil(() => page.container.querySelector(`.my-pcs [data-machine="desk-tree"] .settings-description`)?.textContent === "On");
     const firstWord = (text: string | null | undefined) => text?.split(" · ")[0] ?? null;
     const sidebar = Object.fromEntries([...page.container.querySelectorAll(".machine-list [aria-label^='PC ']")]
       .map(group => [group.getAttribute("aria-label")!.slice("PC ".length), firstWord(group.querySelector(".machine-state")?.textContent)]));
@@ -758,7 +753,7 @@ it.each(oldPageChecks)("words the account PCs a hosted page lists by its own che
       <RelayOrbitMap machines={roster} devices={devices} accountDevices={[]} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
     </PagePcs>);
     if (status !== null) {
-      await flushUntil(() => hosted.checked.mock.calls.length >= (status === "pending" ? 1 : 3));
+      await actUntil(() => hosted.checked.mock.calls.length >= (status === "pending" ? 1 : 3));
       if (status !== "pending") await act(async () => { await locks.released(); });
     }
     const sidebar = trees.map(pc => page.container.querySelector(`.machine-list [aria-label="PC ${pc.name}"] .machine-state`)?.textContent?.split(" · ")[0] ?? "");
@@ -818,7 +813,7 @@ it("words a PC no check has answered yet Checking… with the same checking dot 
       {tree(roster)}
       <RelayOrbitMap machines={roster} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
     </PagePcs>);
-    await flushUntil(() => hosted.checked.mock.calls.length > 0);
+    await actUntil(() => hosted.checked.mock.calls.length > 0);
     const link = page.one("li.shell-pc"), node = page.one(`[data-orbit-node="link:${fresh}"]`);
     expect([link.querySelector(".shell-pc-off > span")?.textContent, node.getAttribute("aria-label")?.split(", ")[1]]).toEqual(["Checking…", "Checking…"]);
     expect([link.querySelector(".status-dot")?.getAttribute("data-state"), node.querySelector(".relay-orbit-status")?.getAttribute("data-state")]).toEqual(["checking", "checking"]);
@@ -864,7 +859,7 @@ it("a newly joined PC whose first check answered reads On in its tree, its link 
       {tree([folded])}<MyPcRow machine={folded} outside={false} items={[]} />
       <RelayOrbitMap machines={roster} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
     </PagePcs>);
-    await flushUntil(() => page.one(".machine-group .machine-state").textContent === "On"
+    await actUntil(() => page.one(".machine-group .machine-state").textContent === "On"
       && page.one(`a[href="/s/${fresh}/"]`).closest("li")?.querySelector(".shell-pc-off > span")?.textContent?.split(" · ")[0] === "On");
     // the PC switch words only a PC that is not On (HeaderPcSwitch): no hint is its On
     expect(await words()).toEqual({ map: "Desk, On", myPcs: "On", tree: "On", link: "On", switch: [undefined, undefined] });
@@ -910,7 +905,7 @@ it("says the same word for a PC that never checked in on the sidebar, the list a
       {tree([folded])}<ul><MyPcRow machine={folded} outside={false} items={[]} /></ul>
       <RelayOrbitMap machines={roster} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
     </PagePcs>);
-    await flushUntil(() => words().sidebar === "On");
+    await actUntil(() => words().sidebar === "On");
     expect(words()).toMatchObject({ sidebar: "On", list: "On", map: "On", mapDot: "ready" });
     await act(async () => { jest.advanceTimersByTime(OFFLINE_AFTER_MS); });
     // 15 minutes on, the answer is no longer evidence: the three say one word, none of them On, and the head counts no On
@@ -974,7 +969,7 @@ it("names PCs of one name on the map by the tails the sidebar tells them apart w
       {tree(roster)}
       <RelayOrbitMap machines={roster} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
     </PagePcs>);
-    await flushUntil(() => page.container.querySelector("li.shell-pc") !== null);
+    await actUntil(() => page.container.querySelector("li.shell-pc") !== null);
     const tailed = (name: string, row: Element) => `${name} ${row.querySelector(".machine-kind:not([data-way])")?.textContent ?? ""}`.trim();
     const sidebar = [
       ...[...page.container.querySelectorAll(".machine-list [aria-label^='PC ']")].filter((group) => group.getAttribute("aria-label") !== "PC Local")
@@ -1005,7 +1000,7 @@ it("draws on the map every other PC the sidebar lists, its trees and its link ro
       {tree(roster)}
       <RelayOrbitMap machines={roster} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
     </PagePcs>);
-    await flushUntil(() => sidebarAndMapPcs().sidebar.Lab === "On" && sidebarAndMapPcs().sidebar.Office === "Off");
+    await actUntil(() => sidebarAndMapPcs().sidebar.Lab === "On" && sidebarAndMapPcs().sidebar.Office === "Off");
     const { sidebar, map, head } = sidebarAndMapPcs();
     expect(sidebar).toEqual({ Desk: "On", Den: "Unknown", Lab: "On", Office: "Off", Hung: "Could not reach this machine" });
     expect(map).toEqual(sidebar);
@@ -1064,13 +1059,13 @@ it("a sign-in the account service says was removed drops account PCs, shows the 
   page.window.happyDOM.setViewport({ width: 390, height: 844 });
   try {
     await view(<Surface />);
-    await flushUntil(() => page.container.querySelector(`[data-orbit-node="account:${deskId}"]`) !== null);
+    await actUntil(() => page.container.querySelector(`[data-orbit-node="account:${deskId}"]`) !== null);
     expect(sidebarAndMapPcs().map.Desk).toBe("Seen recently");
     removed = true;
     await act(async () => { page.window.dispatchEvent(new page.window.Event(ACCOUNT_PCS_CHANGED_EVENT)); });
     await within(ended.promise, "the sign-in ended", 4_000);
     await act(async () => { page.window.dispatchEvent(new page.window.Event(ACCOUNT_SESSION_EVENT)); });
-    await flushUntil(() => page.container.querySelector(".update-notice") !== null);
+    await actUntil(() => page.container.querySelector(".update-notice") !== null);
     const reason = "This device was removed from your account. Sign in again to connect to your other PCs.";
     const { map, head } = sidebarAndMapPcs();
     expect({ desk: map.Desk, paired: map.Paired }).toEqual({ desk: undefined, paired: "On" });
@@ -1113,7 +1108,7 @@ it("a PC removed here reads Removed with one Add back on the sidebar, Settings a
       <ul><SettingsAccountRow pc={desk} /></ul>
       <RelayOrbitMap machines={roster} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
     </PagePcs>);
-    await flushUntil(() => page.container.querySelector(".account-pc-group[data-pc-state='removed']") !== null);
+    await actUntil(() => page.container.querySelector(".account-pc-group[data-pc-state='removed']") !== null);
     const { sidebar, map } = sidebarAndMapPcs();
     const settings = page.one("li.devices-row");
     expect({ sidebar: sidebar.Desk, map: map.Desk, settings: settings.getAttribute("data-pc-state") }).toEqual({ sidebar: "Removed", map: "Removed", settings: "removed" });
@@ -1257,7 +1252,7 @@ it("all PC-page lists show a failed open over an answer and retry the same PC", 
       <AccountPcList pcs={[desk]} status={new Map([[id, answered]])} />
       <SidebarRow />
     </PagePcs>);
-    await flushUntil(() => hosted.checked.mock.calls.length > 0);
+    await actUntil(() => hosted.checked.mock.calls.length > 0);
     expect(words()).toEqual(Array(4).fill("Could not reach this machine"));
     const retries = [...page.container.querySelectorAll<HTMLButtonElement>("button")].filter(button => button.textContent === "Check again");
     expect(retries).toHaveLength(4);
@@ -1266,14 +1261,14 @@ it("all PC-page lists show a failed open over an answer and retry the same PC", 
     // A later definitive off probe supersedes the stored failure in every list, even with an older connected roster.
     currentProbe = off;
     await act(async () => { recheckNow?.(); });
-    await flushUntil(() => words().every(text => text?.startsWith("Off")));
+    await actUntil(() => words().every(text => text?.startsWith("Off")));
     expect(words().map(text => text?.split(" · ")[0])).toEqual(["Off", "Off", "Off", "Off"]);
     expect([...page.container.querySelectorAll("button")].filter(button => button.textContent === "Check again")).toHaveLength(4);
     hosted.failing.clear();
     forgetOpenFailure(id);
     currentProbe = answered;
     await act(async () => { recheckNow?.(); });
-    await flushUntil(() => words()[0] === "On");
+    await actUntil(() => words()[0] === "On");
     // the page's own check of its PC is the same fact in every list: none says only "Seen recently" beside an On
     expect(words()).toEqual(["On", "On", "On · Same Wi-Fi, direct · 3 ms", "On"]);
     expect(page.container.textContent).not.toContain("Check again");
@@ -1455,7 +1450,7 @@ it("the closed off fold contains Office but leaves the failed Lab tree and its r
   });
   try {
     await view(<PagePcs shown>{tree([lab, office])}</PagePcs>);
-    await flushUntil(() => page.container.querySelector(".machine-offline-toggle") !== null);
+    await actUntil(() => page.container.querySelector(".machine-offline-toggle") !== null);
     expect(page.one(".machine-offline-toggle").textContent).toBe("1 PC off");
     expect(page.one('[aria-label="PC Office"]').hidden).toBe(true);
     const group = page.one('[aria-label="PC Lab"]');
@@ -1479,15 +1474,15 @@ it("a failed link does not enter the off fold on an account off hint", async () 
   });
   try {
     await view(<PagePcs shown>{tree([])}</PagePcs>);
-    await flushUntil(() => hosted.checked.mock.calls.length >= 2);
-    await flushUntil(() => page.container.querySelector(".machine-offline-toggle") !== null);
+    await actUntil(() => hosted.checked.mock.calls.length >= 2);
+    await actUntil(() => page.container.querySelector(".machine-offline-toggle") !== null);
     expect(page.one(".machine-offline-toggle").textContent).toBe("1 PC off");
     const lab = page.one(`a[href="/s/${id}/"]`).closest("li")!;
     expect(lab.closest("[hidden]")).toBeNull();
     expect(lab.querySelector(".shell-pc-reason")?.textContent).toBe("Could not reach this machine");
     recording = true;
     await act(async () => lab.querySelector("button")!.click());
-    await flushUntil(() => checked.length > 0);
+    await actUntil(() => checked.length > 0);
     expect(checked).toEqual([id]);
     expect(page.one(`a[href="/s/${office}/"]`).closest("[hidden]")).not.toBeNull();
   } finally { await hosted.cleanup(); }
@@ -1573,7 +1568,7 @@ it("keeps a disconnected SSH session visible and folds only the PC the relay fou
   const hosted = await hostedPage({ rows: [accountLink({ server_id: officeId, name: "Office" })], probe: off });
   try {
     await view(<PagePcs shown>{tree([build, office])}</PagePcs>);
-    await flushUntil(() => page.container.querySelector(".machine-offline-toggle") !== null);
+    await actUntil(() => page.container.querySelector(".machine-offline-toggle") !== null);
     expect(page.one(".machine-offline-toggle").textContent).toBe("1 PC off");
     await act(async () => { await new Promise<void>(resolve => window.requestAnimationFrame(() => resolve())); });
     const group = page.one('[aria-label="PC Build"]');
@@ -1669,7 +1664,7 @@ it("the PC switch lists the sidebar's link PCs too, with their words and the tai
     await view(<PagePcs shown>
       <HeaderPcSwitch name="Here" className="test" machines={[{ ...machine, id: "here", name: "Here", server_id: "c".repeat(32) }, machine]} selectedMachineId="here" onPick={(machineId) => opened.push(machineId)} />
     </PagePcs>);
-    await flushUntil(() => hosted.checked.mock.calls.some(([target]) => target.server_id === twin));
+    await actUntil(() => hosted.checked.mock.calls.some(([target]) => target.server_id === twin));
     await act(async () => page.one<HTMLButtonElement>(".pc-switch").click());
     const label = (item: string) => document.querySelector(`[data-item="${item}"] .row-sheet-label`)?.textContent;
     const hint = (item: string) => document.querySelector(`[data-item="${item}"] .row-sheet-hint`)?.textContent ?? null;

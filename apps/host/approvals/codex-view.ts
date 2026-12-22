@@ -1,5 +1,5 @@
 import type { ServerWebSocket } from "bun";
-import { lstatSync, unlinkSync } from "node:fs";
+import { lstatSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { socketHandler } from "../platform/socket-handler.ts";
 import { createViewerSelection } from "./codex.ts";
@@ -14,6 +14,7 @@ export function runCodexView(dir = process.argv[2]): void {
   const parent = process.ppid;
   const socket = join(dir, SOCKET_NAME);
   const view = join(dir, "view.sock");
+  const starting = join(dir, "view.new");
   if (parent <= 1 || !PLAIN_PATH.test(socket) || !launchFolder(dir) || privateFolder(dir) !== dir
     || !serverSocket(socket) || lstatSync(view, { throwIfNoEntry: false })) process.exit(1);
 
@@ -36,12 +37,14 @@ export function runCodexView(dir = process.argv[2]): void {
     selection.response(data);
     if (tui.send(data) === 0) stop();
   }, stop);
-  // The launcher waits for view.sock. Publish it only when we can forward the first request without a queue.
+  // The launcher starts Codex on view.sock as soon as the file is there, and Codex connects once. bind() makes the file
+  // and listen() comes after it, so a connection between the two is refused: view.sock is the socket's name only once it
+  // listens. It is also published only when we can forward the first request without a queue.
   backend.onopen = socketHandler(() => {
     process.umask(0o177);
     let claimed = false;
     Bun.serve({
-      unix: view,
+      unix: starting,
       development: false,
       fetch(request, server) {
         if (claimed || request.headers.has("origin")) return new Response(null, { status: 403 });
@@ -67,6 +70,9 @@ export function runCodexView(dir = process.argv[2]): void {
         close: stop,
       },
     });
+    // a rename would replace what is there, which bind() refuses
+    if (lstatSync(view, { throwIfNoEntry: false })) { unlinkSync(starting); return stop(); }
+    renameSync(starting, view);
     const bound = lstatSync(view);
     process.once("exit", () => {
       try {

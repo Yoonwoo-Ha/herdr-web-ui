@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { withTempDir } from "../../../packages/protocol/fs-test-helpers.ts";
 import { projectSafeCommand } from "../platform/entries.ts";
@@ -72,6 +72,33 @@ unix("only the private TUI can use the viewer and its idle resume is recorded be
     expect(existsSync(join(dir, "view.sock"))).toBe(false);
     expect(await new Response(child.stdout).text()).toBe("");
     expect(await new Response(child.stderr).text()).toBe("");
+  } finally {
+    child.kill();
+    await server.stop(true);
+  }
+}));
+
+unix("the viewer path appears only once its socket takes connections", () => launch(async dir => {
+  const { server } = appServer(dir);
+  // Bun.serve binds, which makes the file, and only then listens: a file there as it returns was there before it listened
+  const seen = join(dir, "seen");
+  const preload = join(dir, "preload.ts");
+  writeFileSync(preload, `import { existsSync, writeFileSync } from "node:fs";
+const serve = Bun.serve;
+Bun.serve = (options) => {
+  const server = serve(options);
+  writeFileSync(${JSON.stringify(seen)}, String(existsSync(${JSON.stringify(join(dir, "view.sock"))})));
+  return server;
+};
+`);
+  const child = Bun.spawn([source[0]!, "--preload", preload, ...source.slice(1), dir]);
+  try {
+    const tui = new WebSocket(await viewAddress(dir));
+    expect(await open(tui)).toBe(true);
+    expect(readFileSync(seen, "utf8")).toBe("false");
+    expect(readdirSync(dir).filter(name => name.startsWith("view."))).toEqual(["view.sock"]);
+    tui.close();
+    expect(await child.exited).toBe(0);
   } finally {
     child.kill();
     await server.stop(true);
