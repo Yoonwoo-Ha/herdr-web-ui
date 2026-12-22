@@ -562,7 +562,8 @@ export async function paneSelectionRead(paneId: string, anchor: PaneTextPoint, c
   return result.text;
 }
 
-export type ProcessInfo = PaneProcessInfo & { other_machine?: true };
+/** `far`: of a pane on another PC, what that PC names in front (core/far-program.ts); its pids are none of this PC's */
+export type ProcessInfo = PaneProcessInfo & { other_machine?: true; far?: PaneProcessInfo | null };
 
 /**
  * The pane's shell and foreground processes, or undefined when herdr names none. Always by
@@ -573,6 +574,12 @@ export async function paneProcessInfo(paneId: string, socketPath?: string): Prom
   const info = (await herdrRpc("pane.process_info", { pane_id: paneId }, socketPath)).process_info;
   if (info) processInfoAsks.set(info, askedAt);
   return info;
+}
+
+/** What another PC's core names in front of a pane there, or null. Each ask goes to that PC. */
+export async function paneFarProcesses(paneId: string, socketPath?: string): Promise<PaneProcessInfo | null> {
+  const info: ProcessInfo | undefined = (await herdrRpc("pane.process_info", { pane_id: paneId, far: true }, socketPath)).process_info;
+  return info?.far ?? null;
 }
 
 const processInfoAsks = new WeakMap<ProcessInfo, number>();

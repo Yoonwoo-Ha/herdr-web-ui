@@ -25,6 +25,8 @@ export interface PendingIdentity {
   readonly unverifiedLaunch?: Fault | undefined;
   processPid?: number | null | undefined;
   processBirth?: number | null | undefined;
+  /** Of a pane on another PC, the program's pid there (core/far-program.ts), null where a shell is in front; undefined where it is not asked for. */
+  farPid?: number | null | undefined;
   omoSession?: string | null | undefined;
   /** True when `omoSession` was verified from a live foreground holder record, so losing it fails closed. */
   omoSessionHeld?: boolean | undefined;
@@ -81,7 +83,7 @@ export function samePendingIdentity(before: PendingIdentity, after: PendingIdent
     && before.claudeSelection === after.claudeSelection
     && !changed(before.session, after.session) && !changed(before.omoSession, after.omoSession)
     && !changed(before.claudeSession, after.claudeSession)
-    && !changed(before.processPid, after.processPid)
+    && !changed(before.processPid, after.processPid) && !changed(before.farPid, after.farPid)
     && (before.processBirth == null
       || (after.processBirth == null ? before.processPid == null || before.processPid !== after.processPid : sameProcessBirth(before.processBirth, after.processBirth, platform)));
 }

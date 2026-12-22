@@ -11,7 +11,7 @@ import { handleSessionHistoryRequest } from "../routes/session-history-routes.ts
 import { AgentController } from "../core/agent-controller.ts";
 import { HistoryChanged } from "../agents/common/conversation-shared.ts";
 import { codexDisplayPage, loadedCodexView, readCodexHistoryView } from "./codex-history-view.ts";
-import { codexSidebarVisible } from "../agents/codex/codex-display-screen.ts";
+import { codexSidebarVisible } from "../dialogs/codex-side-chat.ts";
 import { codexDisplayProcess, codexDisplayRollout } from "../agents/codex/codex-display.ts";
 import * as runtime from "../runtime/capabilities.ts";
 import { resumeReport } from "../agents/resume-report.ts";

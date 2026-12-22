@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import { closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { HerdrError, herdrRpc, agentGet, paneGet, paneProcessInfo, paneRead, paneSendKeys, paneSendText, sessionSnapshot, subscribeEvents, type EventFrame, paneClose, paneMoveBeside, paneMoveToNewTab, tabClose, tabCreate, tabMove, tabRename, workspaceClose, workspaceCreate, workspaceRename, agentManifests, agentPrompt, agentStart, ping, worktreeCreate, worktreeList, worktreeOpen, worktreeRemove } from "../herdr/client.ts";
+import { HerdrError, herdrRpc, agentGet, paneFarProcesses, paneGet, paneProcessInfo, paneRead, paneSendKeys, paneSendText, sessionSnapshot, subscribeEvents, type EventFrame, paneClose, paneMoveBeside, paneMoveToNewTab, tabClose, tabCreate, tabMove, tabRename, workspaceClose, workspaceCreate, workspaceRename, agentManifests, agentPrompt, agentStart, ping, worktreeCreate, worktreeList, worktreeOpen, worktreeRemove } from "../herdr/client.ts";
 import { forwarding, serveWire, wireAt } from "../herdr/wire.ts";
 import { AGENT_INPUT_DRAFT_MESSAGE } from "../../../packages/protocol/submit-outcome.ts";
 import { claudeInputDraft, viewportShowsLive } from "../agents/claude/claude-input.ts";
@@ -3613,6 +3613,9 @@ describe("another machine of the core, as its own PC (#2497)", () => {
     expect(cores).toEqual([]);
     expect((await ping(socket)).layout?.worktrees).toBe(false);
     expect(cores[0]!.calls.filter((call) => call.method === "terminal.get")).toEqual([]);
+    // asked for by a message that is held to it (core/far-program.ts): apart, never as a process of this PC
+    expect(await paneFarProcesses("t1", socket)).toMatchObject({ pane_id: "t1", shell_pid: 41, foreground_processes: [{ name: "bash", pid: 41 }] });
+    expect(cores[0]!.calls.filter((call) => call.method === "terminal.get").map((call) => call.params)).toEqual([expect.objectContaining({ terminal: "lab-id/t1" })]);
     const refused = await worktreeList("lab-s1", socket).then(() => null, (error: unknown) => (error instanceof HerdrError ? error.code : String(error)));
     expect(refused).toBe("unsupported");
   });

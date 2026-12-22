@@ -33,7 +33,7 @@ import type { Writer } from "../terminal/input-ledger.ts";
 import { typingGuards } from "../terminal/input-guard.ts";
 import { claudeGeneration, foregroundChoice, localClaude, unlessOvertaken } from "../agents/claude/claude-selection.ts";
 import { claudeForegroundSession, isClaudeProcess } from "../agents/claude/claude-sessions.ts";
-import { HerdrError, type HerdrFailureView, paneGet, paneProcessInfo, paneRead, type ProcessInfo } from "../herdr/client.ts";
+import { HerdrError, type HerdrFailureView, paneFarProcesses, paneGet, paneProcessInfo, paneRead, type ProcessInfo } from "../herdr/client.ts";
 import { withCheck } from "../herdr/channel.ts";
 import { claudeHeldIsGrey, isClaudeHeld } from "../agents/claude/claude-input.ts";
 import { codexQuestionsCollapsed, parseInteractivePrompt, waitingKindOf } from "../panes/prompt-read.ts";
@@ -58,6 +58,7 @@ import { AgyDeliveries } from "../agents/agy/agy-delivery.ts";
 import { codexOpenRollout, paneCodexHomePlaced } from "../agents/codex/codex.ts";
 import type { OmoStatus } from "../agents/common/line-status.ts";
 import { heldOmoProcess, omoForegroundSession, type OmoForegroundSession } from "../agents/omo/omo.ts";
+import { farPidOf, withFarProgram } from "./far-program.ts";
 import { CodexOwnScreenRefusal, createPendingTextDispatch, noAgent, type PendingContextRead, TARGET_CHANGED, targetChanged } from "./pending-dispatch.ts";
 import { createPendingFrames } from "./pending-frames.ts";
 import { paneSize } from "./paste-watch.ts";
@@ -738,8 +739,9 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
           : liveOmoHeld ? omoLive.sessionId
           : omoLive?.state === "none" && process.platform === "win32" ? omo.sessionOf(paneId)?.sessionId ?? null
           : null;
-        return { pane, shellPid: after?.shell_pid ?? null, processes: after, held: processHeld, recognized, identity: {
-          ...base, claudeSelection: choice?.selection, processPid, processBirth: settled ? processBirth : null,
+        const processes = await withFarProgram(paneId, base.agent, pane.foreground_cwd ?? pane.cwd, after), farPid = farPidOf(processes?.far, base.agent);
+        return { pane, shellPid: after?.shell_pid ?? null, processes, held: processHeld, recognized, identity: {
+          ...base, claudeSelection: choice?.selection, processPid, ...(farPid === undefined ? {} : { farPid }), processBirth: settled ? processBirth : null,
           omoSession,
           ...(liveOmoHeld ? { omoSessionHeld: true } : {}),
           claudeSession: settled ? claudeSession : null,
@@ -794,7 +796,13 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
     // (#2279). Neither can be compared in the write's own call: a switch during that last herdr read is not seen
     const session = pinned?.agent === "claude" ? pinned.claudeSession ?? null : null;
     const checkOmo = pinned !== null && omoRequiresLivePin(pinned.agent);
-    if (pid == null && session === null && !checkOmo && !agentOnly && !needsMatch) return;
+    if (pid == null && session === null && !checkOmo && !agentOnly && !needsMatch) {
+      if (pinned?.farPid === undefined) return;
+      // a shell was in front when the message came, whatever hc still says of the agent
+      if (pinned.farPid === null) throw noAgent();
+      if (farPidOf(await paneFarProcesses(paneId), pinned.agent) !== pinned.farPid) throw targetChanged("far-program-changed");
+      return;
+    }
     let foreground = await inFront();
     if (session !== null) {
       const live = localClaude(pinned?.agent) ? (await unlessOvertaken(() => foregroundChoice(paneId)))?.value : await claudeForegroundSession(foreground);

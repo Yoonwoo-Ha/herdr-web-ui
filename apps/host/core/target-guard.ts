@@ -330,7 +330,7 @@ export function createTargetWriter(
       const live = await agySelection(paneId, identity.agyPasted).catch(() => null);
       if (live !== identity.agySelection) return fail(targetChanged("agy-selection-changed"));
     }
-    if (identity.requireProgram === true || identity.processPid != null) {
+    if (identity.requireProgram === true || identity.processPid != null || identity.farPid !== undefined) {
       try {
         await deps.stillInFront(paneId, identity.processPid, identity, options.agentOnly === true, pane);
       } catch (error) {
@@ -343,7 +343,7 @@ export function createTargetWriter(
     // Windows names no foreground process group: herdr-core keeps Codex in front while the editor its Ctrl+G opens in the
     // same console takes every key, a message's Enter too. Only Codex's own box on the screen read now tells them apart
     const ownBox = boxOnScreen(identity.agent);
-    if (ownBox && (deps.platform ?? process.platform) === "win32") {
+    if (ownBox && ((deps.platform ?? process.platform) === "win32" || identity.farPid !== undefined)) {
       const screen = await paneRead({ paneId, source: "detection", format: "text" }).then((read) => read.text, () => "");
       const holds = () => options.text !== undefined && queueBoxHolds(identity.agent, screen, options.text);
       if (!ownBox.shown(screen, holds)) return fail(withCheck(new HerdrError("agent_blocked", ownBox.refusal), "own-box-not-shown"));

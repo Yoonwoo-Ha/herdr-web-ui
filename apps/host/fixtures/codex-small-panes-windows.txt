@@ -1,0 +1,194 @@
+Codex 0.179.0 on Windows 11 in panes of several sizes (recorded 2026-12-22, herdr-core 0.1.23 and Herdr 0.9.3): the last rows of the screen, with nothing in its box or with a draft.
+
+## empty, herdr-core 24x24
+
+
+
+› Ask Codex to do anyth
+
+  stub default ·
+  ~\AppData\Local\Temp\o
+  vqe\work
+  ← for agents ⚠ 1 · f2
+
+## empty, herdr-core 24x24, no colours
+
+
+
+› Ask Codex to do anyth
+
+  stub default ·
+  ~\AppData\Local\Temp\o
+  vqe\work
+  ← for agents ⚠ 1 · f2
+
+## empty, herdr-core 24x5
+
+› Ask Codex to do anyth
+
+  stub default · ~\AppD…
+  ← for agents ⚠ 2 · f2
+
+## empty, herdr-core 20x12
+
+
+
+
+
+› Ask Codex to do a
+
+  stub default · ~\…
+  ← for agents  ⚠ 1
+
+## empty, herdr-core 30x10, in a turn
+
+
+• Working (2s • esc to interr…
+
+
+› Ask Codex to do anything
+
+  stub default · ~\AppData\Lo…
+  ← for agents       ⚠ 2 · f2
+
+## empty, herdr-core 40x4
+
+› Ask Codex to do anything
+
+  ← for agents                 ⚠ 2 · f2
+
+## empty, herdr-core 80x3
+
+› Ask Codex to do anything
+
+## empty, herdr-core 80x24, its shortcuts shown
+  ctrl+v   Paste image          f8             Voice
+  ctrl+g   External editor      ←              Agents (empty prompt)
+  … resize to see all
+  /keymap customize
+
+› Ask Codex to do anything
+
+  stub default · ~\AppData\Local\Temp\ovqe\work
+  ? / esc close
+
+## empty, Herdr 1 40x24
+
+
+────────────────────────────────────────
+› Ask Codex to do anything
+────────────────────────────────────────
+  stub default ·
+  ~\AppData\Local\Temp\ovqe\work · hold
+  this
+  ← for agents                 ⚠ 2 · f2
+
+## empty, Herdr 1 80x3
+────────────────────────────────────────────────────────────────────────────────
+› Ask Codex to do anything
+────────────────────────────────────────────────────────────────────────────────
+
+## empty, Herdr 1 80x4
+────────────────────────────────────────────────────────────────────────────────
+› Ask Codex to do anything
+────────────────────────────────────────────────────────────────────────────────
+  ← for agents · ? for shortcuts                      ⚠ 2 warnings · f2 to view
+
+## draft, herdr-core 24x24
+
+
+
+› hello there
+
+  stub default ·
+  ~\AppData\Local\Temp\o
+  vqe\work
+               ⚠ 1 · f2
+
+## draft, herdr-core 40x4
+
+› hello there
+
+              ⚠ 2 warnings · f2 to view
+
+## draft, herdr-core 30x10, in a turn
+
+
+• Working (2s • esc to interr…
+
+
+› hello there
+
+  stub default · ~\AppData\Lo…
+  tab to queue message
+
+## draft, herdr-core 12x10, on two rows
+  for 3s •
+  8:54 PM
+
+
+› hello
+  there
+
+  stub defa…
+   ⚠ 2 · f2
+
+## draft of blanks, herdr-core 80x24
+
+
+
+
+
+›
+
+  stub default · ~\AppData\Local\Temp\ovqe\work
+                                                       ⚠ 1 warning · f2 to view
+
+## draft with a blank first row, herdr-core 120x40
+
+
+
+
+›
+  second row
+
+  stub default · ~\AppData\Local\Temp\ovqe\work
+                                                                                               ⚠ 1 warning · f2 to view
+
+## draft, Herdr 1 40x24
+
+
+────────────────────────────────────────
+› hello there
+────────────────────────────────────────
+  stub default ·
+  ~\AppData\Local\Temp\ovqe\work · hold
+  this
+              ⚠ 2 warnings · f2 to view
+
+## draft, Herdr 1 80x3
+────────────────────────────────────────────────────────────────────────────────
+› hello there
+────────────────────────────────────────────────────────────────────────────────
+
+## draft of blanks, Herdr 1 80x24
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+›
+────────────────────────────────────────────────────────────────────────────────
+  stub default · ~\AppData\Local\Temp\ovqe\work
+                                                       ⚠ 1 warning · f2 to view
+
+## draft with a blank first row, Herdr 1 120x40
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+›
+  second row
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  stub default · ~\AppData\Local\Temp\ovqe\work · hold this
+                                                                                              ⚠ 2 warnings · f2 to view

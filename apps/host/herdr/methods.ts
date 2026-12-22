@@ -7,8 +7,11 @@ import type { AgentInfo, AgentTarget, PaneProcessInfo, PaneProcessInfoParams, Pa
  * would be a hand-kept table anyway.
  */
 export interface HerdrMethods {
-  /** `pane_id`, never `target`: given `target`, herdr silently answers for the focused pane. */
-  "pane.process_info": { params: PaneProcessInfoParams & { pane_id: string }; result: { type?: "pane_process_info"; process_info?: PaneProcessInfo } };
+  /**
+   * `pane_id`, never `target`: given `target`, herdr silently answers for the focused pane. `far`: herdr-core's alone, for
+   * a pane on another machine (client.ts paneFarProcesses).
+   */
+  "pane.process_info": { params: PaneProcessInfoParams & { pane_id: string; far?: true }; result: { type?: "pane_process_info"; process_info?: PaneProcessInfo } };
   "agent.get": { params: AgentTarget; result: { type?: "agent_info"; agent: AgentInfo } };
   /** `automatic`: herdr-core's alone (client.ts paneSendText); herdr ignores it. */
   "pane.send_text": { params: PaneSendTextParams & { automatic?: boolean }; result: { type?: "ok" } };

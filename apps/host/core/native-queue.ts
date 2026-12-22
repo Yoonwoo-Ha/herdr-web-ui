@@ -6,6 +6,7 @@ import { checkQueueEditor, type QueueAgent } from "../../../packages/protocol/su
 import { openCodeFlagVersion, openCodeInstalledVersion } from "../agents/opencode/opencode-service.ts";
 import { opencodeSessionOnScreen } from "../agents/opencode/opencode.ts";
 import { isCustomAgyStatusRow } from "../dialogs/agy.ts";
+import { codexColumnsOf } from "../dialogs/codex-side-chat.ts";
 import { hermesInputLine } from "../dialogs/hermes.ts";
 import { ompComposerPromptRow } from "../dialogs/omp.ts";
 import { findLastIndex } from "../dialogs/shared.ts";
@@ -154,6 +155,12 @@ const CODEX_BOX_TOP = /^[›»!](?: |$)/u;
 const CODEX_BOX_CUT = /\s*↑$/u;
 /** What Codex draws in an empty box, without its blanks. */
 const CODEX_HINTS: ReadonlySet<string> = new Set(["AskCodextodoanything", "Askafollow-upquestion"]);
+/**
+ * The last row of the screen while the box is empty, and only then: a draft takes these words away, one of blanks too
+ * (recorded: 0.164 to 0.179). So it knows a hint in other words, or cut off by a narrow pane, with no colours to go by.
+ * Not for a shell command, whose label may share the row, nor with nothing under the box: the last row is then the box's.
+ */
+const CODEX_EMPTY_ROW = /^ {2}(?:← for agents|\? for s)/u;
 
 /**
  * The box of each agent that queues with a key of its own, in the style it draws by default (recorded: Pi 1.4.0, omp
@@ -193,14 +200,17 @@ const QUEUE_BOXES: Readonly<Record<string, (rows: string[]) => DrawnBox[]>> = {
 /** Those, and the box of an agent that takes a paste as keys (keyed-paste.ts; Codex 0.179.0, recorded on Windows). */
 const ALL_BOXES: typeof QUEUE_BOXES = {
   ...QUEUE_BOXES,
-  codex: (rows) => {
+  codex: (screen) => {
+    // the main one where a Side Chat has another beside it
+    const rows = codexColumnsOf(screen.join("\n")).main.trimEnd().split("\n");
     const top = findLastIndex(rows, line => CODEX_BOX_TOP.test(line));
     if (top < 0) return [];
     const text = [rows[top]!.replace(/^[›»]/u, ""), ...rows.slice(top + 1)];
     // under the box is a blank row or a rule, then the status line; a low pane, or one without that line, has neither
     const under = findLastIndex(text, (line, i) => i > 0 && (line === "" || rule.test(line)));
     const boxes = under < 0 ? [text] : [text.slice(0, under), text];
-    if (CODEX_HINTS.has(inkOf(boxes[0]!.join("")))) return [{ rows: [], cut: false }];
+    const saysEmpty = under === 1 && !rows[top]!.startsWith("!") && CODEX_EMPTY_ROW.test(text.at(-1)!);
+    if (saysEmpty || CODEX_HINTS.has(inkOf(boxes[0]!.join("")))) return [{ rows: [], cut: false }];
     return boxes.flatMap((box) => CODEX_BOX_CUT.test(box[0]!)
       ? [{ rows: box, cut: false }, { rows: [box[0]!.replace(CODEX_BOX_CUT, ""), ...box.slice(1)], cut: true }] : [{ rows: box, cut: false }]);
   },

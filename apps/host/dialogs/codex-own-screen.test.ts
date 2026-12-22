@@ -175,7 +175,7 @@ describe("codexBoxShown", () => {
 
   it("takes no recorded list or question for the box, even with our text in it and other words under it", () => {
     const lists = [...readdirSync(RECORDED).map((file) => join(RECORDED, file)), ...readdirSync(RECORDED_167).map((file) => join(RECORDED_167, file)),
-      ...readdirSync(HOST_FIXTURES).filter((file) => file.includes("codex") && !file.includes("boxes")).map((file) => join(HOST_FIXTURES, file))]
+      ...readdirSync(HOST_FIXTURES).filter((file) => file.includes("codex") && !file.includes("windows")).map((file) => join(HOST_FIXTURES, file))]
       .filter((file) => /\.(?:txt|ansi)$/.test(file)).map((file) => ({ file, rows: stripVTControlCharacters(readFileSync(file, "utf8")).trimEnd().split("\n") }))
       .filter(({ rows }) => rows.some((row) => /^\s*[›»]\s+\d+\./.test(row)));
     expect(lists.length).toBe(28);

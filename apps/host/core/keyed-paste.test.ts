@@ -8,7 +8,7 @@ import * as processStart from "../platform/process-start.ts";
 import type { Client } from "./connections.ts";
 import { holdingCore } from "./holding-core.fake.ts";
 import { type BoxLook, KEYED_POLL_MS, KeyedPaste, LEAVE_MS, SHOW_MAX_MS } from "./keyed-paste.ts";
-import { queueBoxHolds, queueBoxShows } from "./native-queue.ts";
+import { boxShowsHint, queueBoxHolds, queueBoxShows } from "./native-queue.ts";
 import { attachedFacts, attachedQueue } from "./pending.fake.ts";
 import { HINT, WindowsCodex } from "./windows-codex.fake.ts";
 
@@ -52,6 +52,15 @@ describe("Codex's box on Windows", () => {
     // still ours to wait for: with that letter it is no other message
     expect([queueBoxShows("codex", screen, sent), queueBoxShows("codex", typed, sent)]).toEqual(["ours", "more"]);
     for (const [label, after] of Object.entries(recorded)) if (label.endsWith(", sent")) expect([label, queueBoxShows("codex", after, sent)]).toEqual([label, "other"]);
+  });
+
+  it("is empty in a pane of any size, with colours or none, and is not with a draft (recorded)", () => {
+    const panes = readFileSync(join(import.meta.dir, "../fixtures/codex-small-panes-windows.txt"), "utf8").split(/^## /m).slice(1);
+    expect(panes).toHaveLength(21);
+    for (const pane of panes) {
+      const name = pane.slice(0, pane.indexOf("\n")), screen = pane.slice(pane.indexOf("\n") + 1).trimEnd();
+      expect([name, boxOnScreen("codex")!.shown(screen), boxShowsHint("codex", screen)]).toEqual([name, true, name.startsWith("empty")]);
+    }
   });
 
   it("is read over the rule Herdr 1 has under it", () => {
@@ -142,10 +151,14 @@ describe("the waits around its Enter", () => {
   });
 });
 
+/** What herdr-core 0.1.23 names in front of a terminal on another Windows PC (recorded 2026-12-22): Codex, and its shell once Codex is gone. */
+const FAR_CODEX = { pid: 38700, name: "codex.exe", argv: ["C:\\Users\\p\\cx\\bin\\codex.exe"] };
+const FAR_SHELL = { pid: 84780, name: "powershell.exe", argv: ["C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-NoExit", "-Command", "$global:__hc_prompt = $function:prompt"] };
+
 describe("a message to Codex on Windows", () => {
   const LONG = "one message of some length ".repeat(8).trim();
   /** `speed`: how much faster the clock of the waits runs, for the ones that go to their end. */
-  function setup({ platform = "win32", status = "idle", keyMs = 1, speed = 1, submitDelayMs = 120, otherPc = false }: { platform?: NodeJS.Platform; status?: "idle" | "working"; keyMs?: number; speed?: number; submitDelayMs?: number; otherPc?: boolean } = {}) {
+  function setup({ platform = "win32", status = "idle", keyMs = 1, speed = 1, submitDelayMs = 120, farFolder }: { platform?: NodeJS.Platform; status?: "idle" | "working"; keyMs?: number; speed?: number; submitDelayMs?: number; farFolder?: string } = {}) {
     const real = Object.getOwnPropertyDescriptor(process, "platform")!;
     Object.defineProperty(process, "platform", { configurable: true, value: platform });
     const clock = performance.now.bind(performance), start = clock();
@@ -154,7 +167,13 @@ describe("a message to Codex on Windows", () => {
     const reads = { limited: 0, fail: false }, typed = Promise.withResolvers<void>();
     const hooks: { read?: () => void } = {};
     spyOn(processStart, "processStartedAtAsync").mockResolvedValue(1000);
-    spyOn(herdr, "paneProcessInfo").mockImplementation(async () => ({ pane_id: "p", shell_pid: 41000, foreground_processes: [{ pid: 41001, name: "codex", argv: ["codex"] }], ...(otherPc ? { other_machine: true } : {}) }) as Awaited<ReturnType<typeof herdr.paneProcessInfo>>);
+    spyOn(herdr, "paneProcessInfo").mockImplementation(async () => (farFolder === undefined ? { pane_id: "p", shell_pid: 41000, foreground_processes: [{ pid: 41001, name: "codex", argv: ["codex"] }] }
+      : { pane_id: "p", other_machine: true, shell_pid: null, foreground_processes: [] }) as Awaited<ReturnType<typeof herdr.paneProcessInfo>>);
+    const far = { front: FAR_CODEX as { pid: number; name: string; argv: string[] } | undefined, asked: 0 };
+    spyOn(herdr, "paneFarProcesses").mockImplementation(async () => {
+      far.asked++;
+      return { pane_id: "p", shell_pid: 84780, foreground_processes: far.front ? [far.front] : [] } as Awaited<ReturnType<typeof herdr.paneFarProcesses>>;
+    });
     spyOn(herdr, "paneRead").mockImplementation(async (options) => {
       if (options.timeoutMs !== undefined) {
         reads.limited++;
@@ -177,7 +196,7 @@ describe("a message to Codex on Windows", () => {
       await mayWrite(guard, confirm);
       for (const key of keys) codex.key(key);
     });
-    const pane = { pane_id: "p", terminal_id: "p", agent: "codex", agent_status: status };
+    const pane = { pane_id: "p", terminal_id: "p", agent: "codex", agent_status: status, ...(farFolder === undefined ? {} : { cwd: farFolder }) };
     const frames: { type: string; id?: number }[] = [];
     const facts = attachedFacts();
     /** what went the way every other agent's immediate message goes */
@@ -191,7 +210,7 @@ describe("a message to Codex on Windows", () => {
     };
     /** the page shows another pane from here on */
     const leavePane = () => { facts.attached = false; queue.delivery.holdPending(queue.owner, "p"); };
-    return { codex, reads, hooks, prompted, leavePane, send, pasted: typed.promise, connect: queue.connect, disconnect: queue.disconnect, [Symbol.dispose]: () => Object.defineProperty(process, "platform", real) };
+    return { codex, far, reads, hooks, prompted, leavePane, send, pasted: typed.promise, connect: queue.connect, disconnect: queue.disconnect, [Symbol.dispose]: () => Object.defineProperty(process, "platform", real) };
   }
 
   it.each(["queue", "immediate"] as const)("gets its Enter once the box shows all of it, however long that takes (%s)", async (delivery) => {
@@ -212,6 +231,16 @@ describe("a message to Codex on Windows", () => {
       expect(await rig.send(text, delivery)).toMatchObject({ ok: true });
       expect(rig.codex.sent).toEqual([text]);
       expect(rig.codex.keys).toEqual(["Enter"]);
+    });
+
+  // words of Codex's own two columns, in a pane of one
+  const quoted = ["Explain │ Ask a follow-up question", "why this:\n     │ Side chat  ×     +\n›    │› Ask a follow-up question\n? for shortcuts · ^/ for side │"];
+  it.each(quoted.flatMap((text) => runtimes.flatMap(([runtime, framed]) => ways.map((delivery) => [text, runtime, delivery, framed] as const))))(
+    "gets its Enter when it shows a Side Chat (%j, %s, %s)", async (text, _runtime, delivery, framed) => {
+      using rig = setup({ speed: 8 });
+      rig.codex.framed = framed;
+      expect(await rig.send(text, delivery)).toMatchObject({ ok: true });
+      expect([rig.codex.sent, rig.codex.keys]).toEqual([[text], ["Enter"]]);
     });
 
   // recorded so: a long title goes on in a second row, and may have a footer's words there
@@ -294,12 +323,79 @@ describe("a message to Codex on Windows", () => {
     expect(rig.reads.limited).toBe(0);
   });
 
-  it.each(["immediate", "queue"] as const)("on another PC goes the way it always did: this PC's system says nothing about that one (%s)", async (delivery) => {
-    using rig = setup({ otherPc: true, submitDelayMs: 0 });
-    expect(await rig.send(LONG, delivery)).toMatchObject({ ok: true });
-    expect(rig.prompted).toEqual(delivery === "immediate" ? [LONG] : []);
-    expect(rig.codex.keys).toEqual(delivery === "immediate" ? [] : ["Enter"]);
-    expect(rig.reads.limited).toBe(0);
+  describe("on another PC, reached through this one's herdr-core", () => {
+    const hosts = (["linux", "win32"] as const).flatMap((platform) => ways.map((delivery) => [platform, delivery] as const));
+
+    it.each(hosts)("gets its Enter once the box shows all of it, where that PC is Windows (from %s, %s)", async (platform, delivery) => {
+      using rig = setup({ platform, farFolder: "C:\\work", keyMs: 2 });
+      expect(await rig.send(LONG, delivery)).toMatchObject({ ok: true });
+      expect(rig.codex.sent).toEqual([LONG]);
+      expect(rig.codex.keys).toEqual(["Enter"]);
+      expect(rig.prompted).toEqual([]);
+    });
+
+    it.each(hosts)("is refused behind a draft, and where the box is covered (from %s, %s)", async (platform, delivery) => {
+      for (const [state, code] of [[{ text: "a draft" }, "input_draft"], [{ over: "  Select a model\n\n› 1. one\n  2. two\n\n  press enter to select" }, "agent_blocked"]] as const) {
+        using rig = setup({ platform, farFolder: "C:\\work", speed: 8 });
+        Object.assign(rig.codex, state);
+        expect(await rig.send(LONG, delivery)).toMatchObject({ ok: false, code });
+        expect([rig.codex.keys, rig.codex.sent, rig.prompted]).toEqual([[], [], []]);
+        mock.restore();
+      }
+    });
+
+    // recorded: Codex was killed there. hc still calls it idle, and its box stands around the shell's prompt
+    const LEFT = "› Ask Codex to do anything\nPS C:\\work>\n  stub default · C:\\work\n  ← for agents · ? for shortcuts";
+    it.each(hosts)("is not typed into the shell a Codex left behind (from %s, %s)", async (platform, delivery) => {
+      for (const over of [LEFT, LEFT.replace("PS C:\\work>\n", "\n"), null]) for (const front of [FAR_SHELL, undefined]) {
+        using rig = setup({ platform, farFolder: "C:\\work", speed: 8 });
+        rig.codex.over = over;
+        rig.far.front = front;
+        expect(await rig.send("del a.txt\ndel b.txt", delivery)).toMatchObject({ ok: false, code: "agent_not_ready" });
+        expect([rig.codex.text, rig.codex.keys, rig.prompted]).toEqual(["", [], []]);
+        mock.restore();
+      }
+    });
+
+    // started at the shell's prompt, so that line stands in the old box, which is then no empty box of Codex's
+    it.each(hosts)("is not typed into a program started where a Codex was (from %s, %s)", async (platform, delivery) => {
+      using rig = setup({ platform, farFolder: "C:\\work", speed: 8 });
+      rig.codex.over = LEFT.replace("PS C:\\work>", "PS C:\\work> more");
+      rig.far.front = { pid: 40100, name: "more.com", argv: ["C:\\Windows\\system32\\more.com"] };
+      expect(await rig.send("del a.txt\ndel b.txt", delivery)).toMatchObject({ ok: false, code: "agent_blocked" });
+      expect([rig.codex.text, rig.codex.keys, rig.prompted]).toEqual(["", [], []]);
+    });
+
+    it.each(hosts)("goes to a Codex that another program runs there (from %s, %s)", async (platform, delivery) => {
+      for (const argv of [["C:\\Windows\\system32\\wsl.exe"], ["C:\\Windows\\system32\\cmd.exe", "/c", "C:\\npm\\codex.cmd"], ["C:\\Program Files\\nodejs\\node.exe", "C:\\npm\\node_modules\\@openai\\codex\\bin\\codex.js"]]) {
+        using rig = setup({ platform, farFolder: "C:\\work", speed: 8 });
+        rig.far.front = { pid: 40100, name: argv[0]!.split("\\").at(-1)!, argv };
+        expect(await rig.send(LONG, delivery)).toMatchObject({ ok: true });
+        expect([rig.codex.sent, rig.codex.keys]).toEqual([[LONG], ["Enter"]]);
+        mock.restore();
+      }
+    });
+
+    it.each(hosts)("gets no Enter once another program is in front there, a second Codex too (from %s, %s)", async (platform, delivery) => {
+      for (const front of [FAR_SHELL, { ...FAR_CODEX, pid: 40100 }]) {
+        using rig = setup({ platform, farFolder: "C:\\work", speed: 8 });
+        rig.hooks.read = () => { if (rig.codex.text === LONG) rig.far.front = front; };
+        expect(await rig.send(LONG, delivery)).toMatchObject({ ok: false });
+        expect([rig.codex.keys, rig.codex.sent]).toEqual([[], []]);
+        mock.restore();
+      }
+    });
+
+    it.each(hosts)("goes the way it always did where that PC is no Windows, or its folder does not say (from %s, %s)", async (platform, delivery) => {
+      for (const farFolder of ["/home/p/work", ""]) {
+        using rig = setup({ platform, farFolder, submitDelayMs: 0 });
+        expect(await rig.send(LONG, delivery)).toMatchObject({ ok: true });
+        expect(rig.prompted).toEqual(delivery === "immediate" ? [LONG] : []);
+        expect(rig.codex.keys).toEqual(delivery === "immediate" ? [] : ["Enter"]);
+        expect([rig.reads.limited, rig.far.asked]).toEqual([0, 0]);
+        mock.restore();
+      }
+    });
   });
 
   it("sent at once, still goes when its page shows another pane meanwhile; a queued one gets no Enter then", async () => {
@@ -413,6 +509,32 @@ describe("a message to Codex on Windows", () => {
       }
     });
 
+    // in rows the status line has too: the box's own are what counts
+    it.each([["a blank first row", "\nwhat is ? for in regex", ""], ["blanks alone", "   ", "what is ? for in regex"]])("is refused as over a draft of %s, whatever words it or the title has", async (_, draft, title) => {
+      for (const [, framed] of runtimes) {
+        using rig = setup({ speed: 8 });
+        Object.assign(rig.codex, { text: draft, title, framed });
+        expect(await rig.send(LONG, "immediate")).toMatchObject({ ok: false, code: "input_draft" });
+        expect(rig.codex.text).toBe(draft);
+        mock.restore();
+      }
+    });
+
+    // under the box, a shell command's label may stand in a row that has the words of an empty box too; in a low pane there
+    // is only the box, and its own row is no footer
+    it.each([
+      ...["! dir", "!"].map((box) => [box, `• ok\n\n\n${box}\n\n  stub default · C:\\work\n  ← for agents · ? for shortcuts   Shell mode · ⚠ 1 warning · f2 to view`] as const),
+      ...["›  ? for shortcuts", "›  ← for agents"].map((box) => [box, `\n${box}\n`] as const),
+    ])("is refused as over a draft of %j, whatever words are in the last row", async (_, screen) => {
+      for (const delivery of ways) {
+        using rig = setup({ speed: 8 });
+        rig.codex.over = screen;
+        expect(await rig.send(LONG, delivery)).toMatchObject({ ok: false, code: "input_draft" });
+        expect([rig.codex.text, rig.codex.keys]).toEqual(["", []]);
+        mock.restore();
+      }
+    });
+
     it("is refused while something else has the box's place, as on any write to Codex here", async () => {
       using rig = setup({ speed: 8 });
       rig.codex.over = "\n~\n~\n\"/c/work/.tmpLlsj99.md\" 0 lines, 0 bytes";
@@ -425,11 +547,19 @@ describe("a message to Codex on Windows", () => {
       ["Codex draws no colours", (codex: WindowsCodex) => { codex.plain = true; }],
       ["Codex words its hint otherwise, dim as always", (codex: WindowsCodex) => { codex.hint = "Explain this codebase"; }],
       ["Codex asks for a side question", (codex: WindowsCodex) => { codex.hint = "Ask a follow-up question"; }],
+      ["Codex words its hint otherwise and draws no colours", (codex: WindowsCodex) => { codex.hint = "Explain this codebase"; codex.plain = true; }],
+      ["the view is scrolled up over a hint in other words", (codex: WindowsCodex) => { codex.hint = "Explain this codebase"; codex.scrolled = "an earlier answer\nof some rows"; }],
+      // recorded at 24 columns
+      ["a narrow pane cuts its hint off", (codex: WindowsCodex) => { codex.hint = "Ask Codex to do anyth"; codex.foot = "← for agents "; }],
     ])("goes into an empty box also when %s", async (_, look) => {
-      using rig = setup();
-      look(rig.codex);
-      expect(await rig.send(LONG, "immediate")).toMatchObject({ ok: true });
-      expect(rig.codex.sent).toEqual([LONG]);
+      for (const [, framed] of runtimes) {
+        using rig = setup();
+        look(rig.codex);
+        rig.codex.framed = framed;
+        expect(await rig.send(LONG, "immediate")).toMatchObject({ ok: true });
+        expect(rig.codex.sent).toEqual([LONG]);
+        mock.restore();
+      }
     });
 
     it("waits for the box of a Codex that has just started", async () => {
@@ -439,6 +569,53 @@ describe("a message to Codex on Windows", () => {
       rig.hooks.read = () => { if (++looks === 4) rig.codex.over = null; };
       expect(await rig.send(LONG, "immediate")).toMatchObject({ ok: true });
       expect(rig.codex.sent).toEqual([LONG]);
+    });
+  });
+
+  describe("with a Side Chat open", () => {
+    /** `front`: the box that takes the keys; `drafts`: what a person left in the two. */
+    const split = (front: "main" | "side", framed: boolean, drafts: { main?: string; side?: string } = {}) => {
+      const rig = setup({ speed: 8 });
+      Object.assign(rig.codex, { framed, text: drafts.main ?? "" });
+      return { rig, side: rig.codex.openSide(front === "side", drafts.side) };
+    };
+    const each = runtimes.flatMap(([runtime, framed]) => ways.map((delivery) => [runtime, delivery, framed] as const));
+
+    it.each(each)("goes into the main box while that one takes the keys, whatever the other one holds (%s, %s)", async (_, delivery, framed) => {
+      for (const [text, draft] of [[LONG, ""], ["1. do this\n2. and that │ here", "a side draft"]] as const) {
+        const { rig, side } = split("main", framed, { side: draft });
+        using _rig = rig;
+        expect(await rig.send(text, delivery)).toMatchObject({ ok: true });
+        expect([rig.codex.sent, rig.codex.keys, side.text, side.keys]).toEqual([[text], ["Enter"], draft, []]);
+        mock.restore();
+      }
+    });
+
+    it.each(each)("is refused while the Side Chat takes the keys, and neither box gets it (%s, %s)", async (_, delivery, framed) => {
+      for (const drafts of [{}, { side: "a side draft" }, { main: "a draft", side: "a side draft" }]) {
+        const { rig, side } = split("side", framed, drafts);
+        using _rig = rig;
+        expect(await rig.send(LONG, delivery)).toMatchObject({ ok: false, code: "agent_blocked" });
+        expect([rig.codex.text, side.text, rig.codex.keys, side.keys]).toEqual([drafts.main ?? "", drafts.side ?? "", [], []]);
+        mock.restore();
+      }
+    });
+
+    it.each(each)("gets no Enter when the person goes over to the Side Chat before it (%s, %s)", async (_, delivery, framed) => {
+      const { rig, side } = split("main", framed, { side: "a side draft" });
+      using _rig = rig;
+      rig.hooks.read = () => { if (rig.codex.screen().includes("some length one message")) rig.codex.sideInFront = true; };
+      expect(await rig.send(LONG, delivery)).toMatchObject({ ok: false });
+      expect([rig.codex.text, side.text, rig.codex.keys, side.keys]).toEqual([LONG, "a side draft", [], []]);
+    });
+
+    it.each(each)("is sent when its Enter is what opens it (%s, %s)", async (_, delivery, framed) => {
+      using rig = setup({ speed: 8 });
+      rig.codex.framed = framed;
+      const press = rig.codex.key.bind(rig.codex);
+      rig.codex.key = (name) => { press(name); rig.codex.openSide(); };
+      expect(await rig.send("/side", delivery)).toMatchObject({ ok: true });
+      expect([rig.codex.sent, rig.codex.keys]).toEqual([["/side"], ["Enter"]]);
     });
   });
 

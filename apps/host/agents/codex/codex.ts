@@ -25,7 +25,7 @@ export { defaultCodexHome, resumedThread };
 import { type CodexThreadRow, SHORT_THREAD_LIMIT, safeShortThreads, withoutOtherCodexStores, reportedRollout } from "./codex-thread-owners.ts";
 import { footedAnswerMatches, footedTailTranscript, footedShortTranscript, footedTurnOwner } from "./codex-footed.ts";
 import { titledCandidate } from "./codex-titles.ts";
-import { codexSidebarVisible } from "./codex-display-screen.ts";
+import { codexSidebarVisible } from "../../dialogs/codex-side-chat.ts";
 import { forgetAllCodexQuestionScans, forgetCodexQuestionScanFor, type QueuedQuestion, unansweredCodexQuestions } from "./codex-questions.ts";
 export { type QueuedQuestion, unansweredCodexQuestions };
 

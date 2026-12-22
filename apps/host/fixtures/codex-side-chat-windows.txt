@@ -1,0 +1,323 @@
+Codex 0.179.0 on Windows 11 with a Side Chat open (recorded 2026-12-22, herdr-core 0.1.23 and Herdr 0.9.3): the row of its tabs and the last rows of the screen. The name says which box takes the keys.
+
+## herdr-core, main
+                                                                               │ hold this  ×                     +  ›
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │›
+                                                                               │
+› Ask Codex to do anything                                                     │  stub default ·
+                                                                               │  ~\AppData\Local\Temp\ovqe\work · hold
+  stub default · ~\AppData\Local\Temp\ovqe\work · hold this · Main [default]   │  this
+  ← for agents · ? for shortcuts · ctrl+/ for side   ⚠ 2 warnings · f2 to view │
+
+## herdr-core, main with a draft
+                                                                               │ hold this  ×                     +  ›
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │›
+                                                                               │
+› main words                                                                   │  stub default ·
+                                                                               │  ~\AppData\Local\Temp\ovqe\work · hold
+  stub default · ~\AppData\Local\Temp\ovqe\work · hold this · Main [default]   │  this
+  ctrl+/ for side                                    ⚠ 2 warnings · f2 to view │
+
+## herdr-core, side, a draft in main
+                                                                               │ hold this  ×                     +  ›
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │› Ask a follow-up question
+                                                                               │
+› main words                                                                   │  stub default ·
+                                                                               │  ~\AppData\Local\Temp\ovqe\work · hold
+  stub default · ~\AppData\Local\Temp\ovqe\work · hold this                    │  this · Agent
+                                                                               │  ← for agents · ? for shortcuts    ⚠ 1
+
+## herdr-core, side with a draft, a draft in main
+                                                                               │ hold this  ×                     +  ›
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │› side words
+                                                                               │
+› main words                                                                   │  stub default ·
+                                                                               │  ~\AppData\Local\Temp\ovqe\work · hold
+  stub default · ~\AppData\Local\Temp\ovqe\work · hold this                    │  this · Agent
+                                                                               │                                    ⚠ 1
+
+## herdr-core, main with a draft, a draft in side
+                                                                               │ hold this  ×                     +  ›
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │› side words
+                                                                               │
+› main words                                                                   │  stub default ·
+                                                                               │  ~\AppData\Local\Temp\ovqe\work · hold
+  stub default · ~\AppData\Local\Temp\ovqe\work · hold this · Main [default]   │  this
+  ctrl+/ for side                                    ⚠ 2 warnings · f2 to view │
+
+## herdr-core, main with a draft in a turn, a draft in side
+                                                                               │ hold this  ×                     +  ›
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+• Working (2s • esc to interrupt)                                              │
+                                                                               │› side words
+                                                                               │
+› side words                                                                   │  stub default ·
+                                                                               │  ~\AppData\Local\Temp\ovqe\work · hold
+  stub default · ~\AppData\Local\Temp\ovqe\work · hold this · Main [default]   │  this
+  tab to queue message · ctrl+/ for side                                       │
+
+## herdr-core, side with a draft, a draft in main in a turn
+                                                                               │ hold this  ×                     +  ›
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+• Working (3s)                                                                 │
+                                                                               │› side words
+                                                                               │
+› side words                                                                   │  stub default ·
+                                                                               │  ~\AppData\Local\Temp\ovqe\work · hold
+  stub default · ~\AppData\Local\Temp\ovqe\work · hold this                    │  this · Agent
+                                                                               │                                    ⚠ 1
+
+## herdr-core, side
+                                                                               │ Side chat  ×                     +  ›
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │› Ask a follow-up question
+›                                                                              │
+                                                                               │  stub default ·
+  stub default · ~\AppData\Local\Temp\ovqe\work · hold this                    │  ~\AppData\Local\Temp\ovqe\work · Agent
+                                                                               │  ← for agents · ? for shortcuts
+
+## herdr-core, side with a draft
+                                                                               │ Side chat  ×                     +  ›
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │› side words
+›                                                                              │
+                                                                               │  stub default ·
+  stub default · ~\AppData\Local\Temp\ovqe\work · hold this                    │  ~\AppData\Local\Temp\ovqe\work · Agent
+                                                                               │
+
+## herdr-core, side with blanks
+                                                                               │ Side chat  ×                     +  ›
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │›
+›                                                                              │
+                                                                               │  stub default ·
+  stub default · ~\AppData\Local\Temp\ovqe\work · hold this                    │  ~\AppData\Local\Temp\ovqe\work · Agent
+                                                                               │
+
+## herdr-core, side with an approval
+                                                                               │ hold this  ×                     +  ›
+  Worked for 9s • 8:58 PM                                                      │  Would you like to run the following
+                                                                               │  command?
+                                                                               │
+                                                                               │  Environment: local
+                                                                               │
+                                                                               │  Reason: The probe file goes outside
+                                                                               │  the sandbox.
+                                                                               │
+                                                                               │  $ touch
+                                                                               │  send-conformance-approval-probe
+                                                                               │
+                                                                               │
+                                                                               │› 1. Yes, proceed (y)
+                                                                               │  2. Yes, and don't ask again for
+                                                                               │     commands that start with `touch
+                                                                               │     send-conformance-approval-probe`
+                                                                               │     (p)
+                                                                               │  3. No, and tell Codex what to do
+›                                                                              │     differently (esc)
+                                                                               │
+  stub default · ~\AppData\Local\Temp\ovqe\work · hold this                    │  Press enter to confirm or esc to
+                                                                               │  cancel
+
+## herdr-core, main with a draft, 100 columns
+                                                               │ hold this  ×                 +  ›
+• ok                                                           │› it
+                                                               │
+  Worked for 9s • 8:58 PM                                      │
+                                                               │• ok
+                                                               │
+                                                               │  Worked for <1s • 9:01 PM
+                                                               │
+                                                               │
+                                                               │›
+› side words                                                   │
+                                                               │  stub default ·
+  stub default · ~\AppData\Local\Temp\ovqe\work · hold this ·  │  ~\AppData\Local\Temp\ovqe\work ·
+  Main [default]                                               │  hold this
+  ctrl+/ for side                    ⚠ 2 warnings · f2 to view │
+
+## Herdr 1, main
+                                                                               │ Side chat  ×                     +  ›
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+───────────────────────────────────────────────────────────────────────────────│›
+› Ask Codex to do anything                                                     │
+───────────────────────────────────────────────────────────────────────────────│  stub default ·
+  stub default · ~\AppData\Local\Temp\ovqe\work · hold this · Main [default]   │  ~\AppData\Local\Temp\ovqe\work
+  ← for agents · ? for shortcuts · ctrl+/ for side   ⚠ 2 warnings · f2 to view │
+
+## Herdr 1, main with a draft
+                                                                               │ Side chat  ×                     +  ›
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+───────────────────────────────────────────────────────────────────────────────│›
+› main words                                                                   │
+───────────────────────────────────────────────────────────────────────────────│  stub default ·
+  stub default · ~\AppData\Local\Temp\ovqe\work · hold this · Main [default]   │  ~\AppData\Local\Temp\ovqe\work
+  ctrl+/ for side                                    ⚠ 2 warnings · f2 to view │
+
+## Herdr 1, side, a draft in main
+                                                                               │ Side chat  ×                     +  ›
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │────────────────────────────────────────
+                                                                               │› Ask a follow-up question
+› main words                                                                   │────────────────────────────────────────
+                                                                               │  stub default ·
+  stub default · ~\AppData\Local\Temp\ovqe\work · hold this                    │  ~\AppData\Local\Temp\ovqe\work · Agent
+                                                                               │  ← for agents · ? for shortcuts
+
+## Herdr 1, side with a draft, a draft in main
+                                                                               │ Side chat  ×                     +  ›
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │────────────────────────────────────────
+                                                                               │› side words
+› main words                                                                   │────────────────────────────────────────
+                                                                               │  stub default ·
+  stub default · ~\AppData\Local\Temp\ovqe\work · hold this                    │  ~\AppData\Local\Temp\ovqe\work · Agent
+                                                                               │
+
+## Herdr 1, main with a draft, a draft in side
+                                                                               │ Side chat  ×                     +  ›
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+───────────────────────────────────────────────────────────────────────────────│› side words
+› main words                                                                   │
+───────────────────────────────────────────────────────────────────────────────│  stub default ·
+  stub default · ~\AppData\Local\Temp\ovqe\work · hold this · Main [default]   │  ~\AppData\Local\Temp\ovqe\work
+  ctrl+/ for side                                    ⚠ 2 warnings · f2 to view │
+
+## Herdr 1, main with a draft in a turn, a draft in side
+                                                                               │ Side chat  ×                     +  ›
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+• Working (2s • esc to interrupt)                                              │
+                                                                               │
+───────────────────────────────────────────────────────────────────────────────│› side words
+› main words                                                                   │
+───────────────────────────────────────────────────────────────────────────────│  stub default ·
+  stub default · ~\AppData\Local\Temp\ovqe\work · hold this · Main [default]   │  ~\AppData\Local\Temp\ovqe\work
+  tab to queue message · ctrl+/ for side                                       │
+
+## Herdr 1, side with a draft
+                                                                               │ Side chat  ×                     +  ›
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │────────────────────────────────────────
+                                                                               │› side words
+›                                                                              │────────────────────────────────────────
+                                                                               │  stub default ·
+  stub default · ~\AppData\Local\Temp\ovqe\work · hold this                    │  ~\AppData\Local\Temp\ovqe\work · Agent
+                                                                               │
+
+## Herdr 1, main with an approval
+     ~\AppData\Local\Temp\ovqe\work                                            │ run it     ×                     +  ›
+                                                                               │
+› run it                                                                       │
+                                                                               │
+                                                                               │
+    ▸ Running touch send-conformance-approval-probe                            │
+                                                                               │
+                                                                               │
+  Would you like to run the following command?                                 │
+                                                                               │
+  Environment: local                                                           │
+                                                                               │
+  Reason: The probe file goes outside the sandbox.                             │
+                                                                               │
+  $ touch send-conformance-approval-probe                                      │
+                                                                               │
+                                                                               │
+› 1. Yes, proceed (y)                                                          │›
+  2. Yes, and don't ask again for commands that start with `touch send-        │
+     conformance-approval-probe` (p)                                           │  stub default ·
+  3. No, and tell Codex what to do differently (esc)                           │  ~\AppData\Local\Temp\ovqe\work · run
+                                                                               │  it
+  Press enter to confirm or esc to cancel                                      │

@@ -14,9 +14,10 @@ export type BoxLook = "ours" | "more" | "other" | "unread";
  */
 const KEYS_ON: ReadonlyMap<string, NodeJS.Platform> = new Map([["codex", "win32"]]);
 export const hostTakesKeys = (): boolean => [...KEYS_ON.values()].includes(process.platform);
-/** `processes`: the pane's. One on another PC goes as before: this PC's system says nothing about that one. */
+export const takesKeysOn = (agent: string | null, platform: NodeJS.Platform): boolean => agent !== null && KEYS_ON.get(agent) === platform;
+/** `processes`: the pane's. This PC's system says nothing about one on another PC: `far` is there where that one is Windows (far-program.ts). */
 export const takesKeys = (agent: string | null, processes: ProcessInfo | undefined): boolean =>
-  agent !== null && KEYS_ON.get(agent) === process.platform && !processes?.other_machine;
+  processes?.other_machine ? processes.far !== undefined && takesKeysOn(agent, "win32") : takesKeysOn(agent, process.platform);
 
 /** How long the box may take to show our text: three times what was measured for a character, and a start. */
 const SHOW_START_MS = 5_000;

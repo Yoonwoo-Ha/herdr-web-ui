@@ -3,22 +3,10 @@ import { askedOf, type Candidate, CODEX_TURN_FOOTER, completedRowsMatch, complet
 import { record, string } from "./codex-transcript-parser.ts";
 import { tipStripped } from "./tip/codex-tip.ts";
 import { CODEX_QUEUE_HEADER_RE } from "../../dialogs/codex.ts";
+import { SIDE_TABS } from "../../dialogs/codex-side-chat.ts";
 import { SOLID_RULE_RE } from "../../dialogs/shared.ts";
 import { SHORTCUTS } from "./codex-display-status.ts";
 import { streamingExchange } from "./codex-preview-screen.ts";
-
-/** The side column's top row since Codex 0.171: its tabs, each with a "×", then "+" ("+  ›" from 0.177). */
-const SIDE_TABS = /^ \S.* × .*\+(?: {2}›)?$/;
-
-export function codexSidebarVisible(screen: string): boolean {
-  if (!screen.includes("│")) return false;
-  const rows = screen.trimEnd().split("\n");
-  // a real side column reaches down to the last row; a quoted one ends above the editor
-  const tabs = lastLine(rows, row => SIDE_TABS.test(row.split("│")[1]?.trimEnd() ?? ""));
-  if (tabs >= 0 && rows.slice(tabs).every(row => row.includes("│"))) return true;
-  return rows.slice(-7).some(row => row.includes("│") &&
-    (row.includes("Side from main thread") || row.includes("Ask a follow-up question") || row.includes("^/ for side")));
-}
 
 interface Columns { main: string; side: string; focus: "main" | "side" }
 
