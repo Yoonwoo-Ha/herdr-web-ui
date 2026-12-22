@@ -587,7 +587,7 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
             nonPiOnly: true, delegated, verified: current?.identity, clearDraft: message.clear_draft, confirmation: draftConfirmations.get(client)?.get(message.pane_id), withheld: withheldAction(),
             sendAnyway: message.send_anyway === true, agentOnly, sendNow: message.resend_id !== undefined, afterWriteFailure,
             writer: messageWriter("composer", client, message.pane_id, current?.identity, {
-              pane: current?.pane, agentOnly,
+              pane: current?.pane, agentOnly, text: framed.text,
               submittedAgyVisit: current?.identity.agent === "agy" ? arrival.agyVisit : undefined,
               standaloneCodexCommand,
             }), submittedClaude: claude,

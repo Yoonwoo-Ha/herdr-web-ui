@@ -24,6 +24,7 @@ import { plainPosixShell, POSIX_SHELL_NAME } from "../platform/shell-quote.ts";
 import * as windowsProcesses from "../platform/windows-processes.ts";
 import { ovisWriter, type OvisSource, type Writer, type WriteTargetGuard } from "../terminal/input-ledger.ts";
 import { checkPiTarget, piBinding, piPinLost, piTarget, submittedPi } from "./pi-target.ts";
+import { queueBoxHolds } from "./native-queue.ts";
 import { omoRequiresLivePin, omoSwitchedFrom } from "./omo-target.ts";
 
 export const TARGET_CHANGED_FAULT = {
@@ -220,6 +221,8 @@ export interface TargetWriterOptions {
   readonly pane?: HerdrPane | (() => HerdrPane | undefined) | undefined;
   readonly agentOnly?: boolean | undefined;
   readonly submittedAgyVisit?: string | undefined;
+  /** The message itself: it tells Codex's box from a list where it starts like a row of one. */
+  readonly text?: string | undefined;
   /** True for slash commands (`/resume <id>`, `/compact`, etc.) targeting a standalone non-served Codex pane. */
   readonly standaloneCodexCommand?: boolean | undefined;
 }
@@ -338,7 +341,8 @@ export function createTargetWriter(
     const ownBox = boxOnScreen(identity.agent);
     if (ownBox && (deps.platform ?? process.platform) === "win32") {
       const screen = await paneRead({ paneId, source: "detection", format: "text" }).then((read) => read.text, () => "");
-      if (!ownBox.shown(screen)) return fail(withCheck(new HerdrError("agent_blocked", ownBox.refusal), "own-box-not-shown"));
+      const holds = () => options.text !== undefined && queueBoxHolds(identity.agent, screen, options.text);
+      if (!ownBox.shown(screen, holds)) return fail(withCheck(new HerdrError("agent_blocked", ownBox.refusal), "own-box-not-shown"));
     }
     if (identity.agent === null
       && !await windowsShellIdle(identity.processPid, undefined, deps.platform, deps.processTable)) {

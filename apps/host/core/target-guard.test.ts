@@ -1664,7 +1664,7 @@ describe("the Claude generation a message arrives with (#7020)", () => {
 describe("Codex's own box as the last check on Windows", () => {
   const BOX = "› Ask Codex to do anything\n\n  stub default · C:\\work\n  ← for agents · ? for shortcuts";
   const VIM = `hello\n~\n~\n"/c/work/.tmpLlsj99.md" 0 lines, 0 bytes`;
-  const gate = (platform: NodeJS.Platform, screen: string | Error) => {
+  const gate = (platform: NodeJS.Platform, screen: string | Error, text?: string) => {
     const read = spyOn(herdr, "paneRead").mockImplementation(async () => {
       if (screen instanceof Error) throw screen;
       return { text: screen } as Awaited<ReturnType<typeof herdr.paneRead>>;
@@ -1672,7 +1672,7 @@ describe("Codex's own box as the last check on Windows", () => {
     spyOn(codexSend, "confirmCodexMessage").mockResolvedValue(true);
     const writer = createTargetWriter("composer", undefined, "p", { agent: "codex", terminalId: "p", session: null, processPid: 41002 } as Parameters<typeof createTargetWriter>[3], {
       omoSessionOf: () => null, verifyLiveOmoOwner: async () => true, stillInFront: async () => {}, platform,
-    });
+    }, { text });
     const guard = writer.kind === "ovis" ? writer.targetGuard : undefined;
     if (!guard?.confirm) throw new Error("no confirm");
     return { read, confirm: guard.confirm, refusal: () => guard.refusal?.() };
@@ -1688,6 +1688,20 @@ describe("Codex's own box as the last check on Windows", () => {
     const { confirm, refusal } = gate("win32", screen);
     expect(await confirm()).toBe(false);
     expect(refusal()).toMatchObject({ code: "agent_blocked", check: "own-box-not-shown" });
+  });
+
+  it("knows the box by the message in it when that starts like a row of a list", async () => {
+    const holds = (box: string, footer = "  stub default · C:\\work") => `• ok\n\n› ${box}\n\n${footer}`;
+    expect(await gate("win32", holds("1. do this"), "1. do this").confirm()).toBe(true);
+    for (const [screen, text] of [
+      [holds("1. do this"), undefined], [holds("1. do that"), "1. do this"], [holds("1. do this\n  2. No"), "1. do this"],
+      // a list with the same words, whatever its keys are called
+      [holds("1. do this", "  enter select · esc back"), "1. do this"], [holds("1. do this", "  Enter to approve · N to deny"), "1. do this"],
+    ] as const) {
+      const { confirm, refusal } = gate("win32", screen, text);
+      expect([screen, await confirm()]).toEqual([screen, false]);
+      expect(refusal()).toMatchObject({ check: "own-box-not-shown" });
+    }
   });
 
   it("asks nothing more where the foreground process group tells", async () => {

@@ -1,8 +1,11 @@
 import { codexBoxShown, CODEX_OWN_SCREEN_MESSAGE } from "./codex.ts";
 
 interface OwnBox {
-  /** whether the live screen ends with the agent's own input box */
-  readonly shown: (screen: string) => boolean;
+  /**
+   * whether the live screen ends with the agent's own input box. `holds`: whether what stands there is the text we typed,
+   * asked where a list of the agent's looks the same; without it that is no box
+   */
+  readonly shown: (screen: string, holds?: () => boolean) => boolean;
   /** what a send is told where it does not */
   readonly refusal: string;
 }

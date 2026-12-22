@@ -64,7 +64,9 @@ function setup({ platform = "win32", agent = "codex", keyMs = 1, speed = 1, draf
 }
 
 describe("a line of the terminal's own input line, to Codex on Windows", () => {
-  it.each([["a short line", SHORT, ""], ["a long line", LONG, ""], ["a short line behind a draft", SHORT, "a draft, "], ["a long line behind a draft", LONG, "a draft, "], ["a line the draft already ends with", "again", "again"], ["a shell command", "!dir", ""]])(
+  it.each([["a short line", SHORT, ""], ["a long line", LONG, ""], ["a short line behind a draft", SHORT, "a draft, "], ["a long line behind a draft", LONG, "a draft, "], ["a line the draft already ends with", "again", "again"], ["a shell command", "!dir", ""],
+    // in the box each looks like a row of a list
+    ["a line with a number", "1. do this", ""], ["a long line with one", `1. ${LONG}`, ""], ["a line with another mark", "2) do this", ""], ["a line with a number behind a draft", "1. do this", "a draft, "]])(
     "gets its one Enter once the box ends with it (%s)", async (_, line, draft) => {
       using rig = setup({ keyMs: 4, draft });
       expect(await rig.type(line)).toBe("ok");
@@ -74,6 +76,19 @@ describe("a line of the terminal's own input line, to Codex on Windows", () => {
       expect(rig.writes).toEqual(["text"]);
     });
 
+  const steps = (from: number, to: number, mark: string) => Array.from({ length: to - from + 1 }, (_, i) => `${from + i}${mark} step`).join("\n");
+  it.each([
+    ["with which the box has a quoted list", "› 1. Yes", "look at this\n"], ["behind a quoted list", " what is this", "look at this\n› 1. Yes"], ["behind a numbered draft", " and that", "1) do this"],
+    ["with which a full box starts with a number", "\n14) step", `Please do:\n${steps(1, 13, ")")}`], ["with which it starts like a list", "\n14. step", `Please do:\n${steps(1, 13, ".")}`],
+    ["with a number behind a draft that fills the box", "\n31. step", `Please do:\n${steps(1, 30, ".").replaceAll(/^17\. /gmu, "")}`],
+  ])("gets its one Enter also %s", async (_, line, draft) => {
+    using rig = setup({ speed: 8, draft });
+    Object.assign(rig.codex, { room: 14, title: "a form that a second\n  enter submits twice" });
+    expect(await rig.type(line)).toBe("ok");
+    expect(rig.codex.sent).toEqual([draft + line]);
+    expect(rig.codex.keys).toEqual(["Enter"]);
+  });
+
   it("gets no Enter while the box ends with something else, and stays there with what stood before it", async () => {
     using rig = setup({ speed: 60, draft: "a draft, " });
     rig.codex.typed = " and a word somebody typed in Codex itself";
@@ -82,12 +97,12 @@ describe("a line of the terminal's own input line, to Codex on Windows", () => {
     expect(rig.codex.text).toBe(`a draft, ${SHORT}`);
   });
 
-  it.each([["alone", ""], ["with more typed after it", " and more"]])("is not called sent while the box still holds it after the one Enter (%s)", async (_, more) => {
-    using rig = setup({ speed: 8, draft: "a draft, " });
+  it.each([["alone", "", SHORT], ["with more typed after it", " and more", SHORT], ["alone, with a number", "", "1. do this"], ["with a number and more typed after it", " and more", "1. do this"]])("is not called sent while the box still holds it after the one Enter (%s)", async (_, more, line) => {
+    using rig = setup({ speed: 8, draft: line === SHORT ? "a draft, " : "" });
     rig.codex.swallows = true;
     const press = rig.codex.key.bind(rig.codex);
     rig.codex.key = (name) => { press(name); rig.codex.typed = more; };
-    expect(await rig.type(SHORT)).toBe("pasted_not_sent");
+    expect(await rig.type(line)).toBe("pasted_not_sent");
     expect(rig.codex.keys).toEqual(["Enter"]);
   });
 
@@ -153,12 +168,12 @@ describe("a line of the terminal's own input line, to Codex on Windows", () => {
     expect(rig.reads.count).toBe(0);
   });
 
-  it("gets no Enter when a card comes up over the box after it", async () => {
+  it.each([SHORT, "1. Yes, proceed", "2. No"])("gets no Enter when a card comes up over the box after it (%s)", async (line) => {
     using rig = setup();
     let shown = 0;
     // the first look that has the line ends the wait; the one right before the key has to see the card
-    rig.hooks.read = () => { if (rig.codex.screen().includes(SHORT) && ++shown === 1) rig.codex.over = CARD; };
-    expect(await rig.type(SHORT)).toBe("pasted_not_sent");
+    rig.hooks.read = () => { if (rig.codex.screen().includes(line) && ++shown === 1) rig.codex.over = CARD.replace("Press enter to confirm or esc to cancel", "y/n"); };
+    expect(await rig.type(line)).toBe("pasted_not_sent");
     expect(rig.codex.keys).toEqual([]);
   });
 
@@ -184,9 +199,6 @@ describe("a line of the terminal's own input line, to Codex on Windows", () => {
     ["an answer to Codex's own question", "1", recorded("question-steps-codex-0.166.0-q1.txt"), "codex", 1],
     ["an answer to the next one", "2", recorded("question-steps-codex-0.166.0-q2.txt"), "codex", 1],
     ["an answer to one with no text of the agent over it", "1", recorded("codex-question-0.171.0.txt").replace(/^•.*\n/gmu, ""), "codex", 1],
-    // with its number it looks like a row of a list, and the box is not known
-    ["a line that starts with a number", "1. a", null, "codex", 0],
-    ["a long one that does", `1. ${LONG}`, null, "codex", 0],
     ["a line while a Side Chat is open, in front", SHORT, recorded("codex-btw-side-no-id-0.179.0.txt"), "codex", 1],
     ["a line while a Side Chat is open, behind", SHORT, recorded("codex-btw-main-no-id-0.179.0.txt"), "codex", 1],
     ["a line to a shell", SHORT, "PS C:\\work> ", null, 0],

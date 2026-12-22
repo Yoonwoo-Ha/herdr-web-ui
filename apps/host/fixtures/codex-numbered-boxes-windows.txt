@@ -1,0 +1,73 @@
+## one, herdr-core
+  Worked for <1s • 7:33 PM
+
+
+› 1. nshot do this
+
+  stub default · C:\ovqe\work · nb9t16 do this
+                                                                                                                                                                              ⚠ 2 warnings · f2 to view
+## one, herdr-core, in a turn
+• Working (2s • esc to interrupt)
+
+
+› 1. nshot do this
+
+  stub default · C:\ovqe\work · nb9t16 do this
+  tab to queue message
+## one, Herdr 1, in a turn
+• Working (1s • esc to interrupt)
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+› 1. nshot do this
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  stub default · C:\ovqe\work · no4nai do this
+  tab to queue message
+## list, Herdr 1
+  Worked for <1s • 7:38 PM
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+› 1. step
+  2. step
+  3. step
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  stub default · C:\ovqe\work · no4nai do this
+                                                                                             ⚠ 2 warnings · f2 to view
+## blank, Herdr 1
+  Worked for <1s • 7:38 PM
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+› 1. step
+
+  2. step
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  stub default · C:\ovqe\work · no4nai do this
+                                                                                             ⚠ 2 warnings · f2 to view
+## tall, Herdr 1
+  Worked for <1s • 7:38 PM
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+› 17. step                                                                                                            ↑
+  18. step
+  19. step
+  20. step
+  21. step
+  22. step
+  23. step
+  24. step
+  25. step
+  26. step
+  27. step
+  28. step
+  29. step
+  30. step
+  31. step
+  32. step
+  33. step
+  34. step
+  35. step
+  36. step
+  37. step
+  38. step
+  39. step
+  40. step
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

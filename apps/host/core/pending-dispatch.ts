@@ -103,7 +103,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
     row: { withdrawn?: () => boolean; waiting?: (waits: boolean) => void; uncertain?: () => void; started?: (task: HarnessTask) => void;
       agyReceipt?: (anchor: AgyDeliveryAnchor, text: string) => void } = {}, nativeItem?: PendingItem): Promise<SubmitReply> {
     let currentPane: HerdrPane | undefined;
-    const writer = messageWriter("pending", owner, paneId, identity, { agentOnly, pane: () => currentPane });
+    const writer = messageWriter("pending", owner, paneId, identity, { agentOnly, text, pane: () => currentPane });
     const writerRefusal = () => writer.kind === "ovis" ? writer.targetGuard?.refusal?.() : undefined;
     const queued = queue !== false;
     const waitForRest = automatic || queue === "next-turn";
@@ -266,7 +266,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
         .catch((error: unknown) => { throw error instanceof InputDraftError ? new InputDraftError(error.draft, context.identity, error.box, error.message) : error; });
       else if (context.identity.agent === "hermes") context.screen = await freeHermesInput(paneId, context.identity);
       else if (takesKeys(agent, context.processes)) {
-        const box = await keyedBox(paneId, agent);
+        const box = await keyedBox(paneId, agent, closeMention(sent));
         if (box === "text") throw new InputDraftError(null, context.identity, null, AGENT_INPUT_DRAFT_MESSAGE);
         // as the writer refuses every write while the box is not there (target-guard.ts)
         if (box === "covered") throw withCheck(new HerdrError("agent_blocked", boxOnScreen(agent)!.refusal), "own-box-not-shown");

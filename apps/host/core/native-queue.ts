@@ -284,6 +284,10 @@ export function queueBoxEnds(agent: string | null, before: string, screen: strin
   });
 }
 
+/** Whether the box holds what it did on the screen `before` with `sent` behind it, or `sent` alone, and nothing else. */
+export const queueBoxAdds = (agent: string | null, before: string, screen: string, sent: string): boolean =>
+  queueBoxHolds(agent, screen, sent) || queueBoxes(agent, before).some((box) => queueBoxHolds(agent, screen, inkIn(box) + sent));
+
 /** Whether the box hides rows over the ones it shows. It holds a text then: an empty one has one row. */
 export const queueBoxCut = (agent: string | null, screen: string): boolean => queueBoxes(agent, screen).some(({ cut }) => cut);
 

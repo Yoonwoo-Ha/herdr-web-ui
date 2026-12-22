@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as herdr from "../herdr/client.ts";
+import { boxOnScreen } from "../dialogs/own-box.ts";
 import * as commandSends from "../panes/command-sends.ts";
 import * as processStart from "../platform/process-start.ts";
 import type { Client } from "./connections.ts";
@@ -78,6 +79,19 @@ describe("Codex's box on Windows", () => {
     // the sign of a picture stands for a message that is its path alone
     expect(queueBoxHolds("codex", recorded["image"]!, TEXTS["imagecap"]!)).toBe(false);
     expect(queueBoxHolds("codex", recorded["image"]!, "C:\\ovqe\\work\\notes.md")).toBe(false);
+  });
+
+  // recorded 2026-12-22, after a paste and before its Enter
+  it("is known by our text where that starts with a number, and by nothing else", () => {
+    const steps = (count: number, gap = "\n") => Array.from({ length: count }, (_, i) => `${i + 1}. step`).join(gap);
+    const texts: Record<string, string> = { one: "1. nshot do this", list: steps(3), blank: steps(2, "\n\n"), tall: `Please do:\n${steps(40)}` };
+    const boxes = readFileSync(join(import.meta.dir, "../fixtures/codex-numbered-boxes-windows.txt"), "utf8").split(/^## /m).slice(1);
+    expect(boxes).toHaveLength(6);
+    for (const box of boxes) {
+      const [label, screen] = [box.slice(0, box.indexOf("\n")), box.slice(box.indexOf("\n") + 1)], sent = texts[label.split(",")[0]!]!;
+      const shown = (text?: string) => boxOnScreen("codex")!.shown(screen, text === undefined ? undefined : () => queueBoxHolds("codex", screen, text));
+      expect([label, shown(sent), shown(), shown(`${sent} more`), shown("1. Yes, proceed")]).toEqual([label, true, false, false, false]);
+    }
   });
 
   it("is not there under a card of Codex's own", () => {
@@ -172,7 +186,7 @@ describe("a message to Codex on Windows", () => {
       submitText: async (_pane, text) => { prompted.push(text); return undefined; } });
     const send = async (text = LONG, delivery: "queue" | "immediate" = "queue", { page = queue.owner, id = 1, ...extra }: { page?: Client; id?: number; [field: string]: unknown } = {}) => {
       const at = clock();
-      await queue.delivery.pendingFrames.submit(page, { type: "submit", id, pane_id: "p", text, payload: text, delivery, ...(status === "working" ? { queue_agent: "codex", agent_only: true } : {}), ...extra } as Parameters<typeof queue.delivery.pendingFrames.submit>[1]);
+      await queue.delivery.pendingFrames.submit(page, { type: "submit", id, pane_id: "p", text, payload: text.replaceAll("\n", "\r"), delivery, ...(status === "working" ? { queue_agent: "codex", agent_only: true } : {}), ...extra } as Parameters<typeof queue.delivery.pendingFrames.submit>[1]);
       return { ...frames.find((frame) => frame.type === "submit-result" && frame.id === id), ms: clock() - at };
     };
     /** the page shows another pane from here on */
@@ -185,6 +199,42 @@ describe("a message to Codex on Windows", () => {
     expect(await rig.send(LONG, delivery)).toMatchObject({ ok: true });
     expect(rig.codex.sent).toEqual([LONG]);
     expect(rig.codex.keys).toEqual(["Enter"]);
+  });
+
+  // in the box each of these begins like a row of one of Codex's lists
+  const steps = (count: number, mark = ".") => Array.from({ length: count }, (_, i) => `${i + 1}${mark} step`).join("\n");
+  const runtimes = [["herdr-core", false], ["Herdr 1", true]] as const, ways = ["queue", "immediate"] as const;
+  it.each([["one line", "1. do this"], ["a list", steps(3)], ["a list with a blank row", `${steps(2)}\n\n3. step`], ["another mark", steps(2, ")")], ["a list too long for the box", steps(40)], ["a text whose list alone is seen", `Please do:\n${steps(40)}`]]
+    .flatMap(([name, text]) => runtimes.flatMap(([runtime, framed]) => ways.map((delivery) => [name!, runtime, delivery, text!, framed] as const))))(
+    "gets its Enter when it starts with a number (%s, %s, %s)", async (_name, _runtime, delivery, text, framed) => {
+      using rig = setup({ speed: 8 });
+      Object.assign(rig.codex, { framed, room: 14 });
+      expect(await rig.send(text, delivery)).toMatchObject({ ok: true });
+      expect(rig.codex.sent).toEqual([text]);
+      expect(rig.codex.keys).toEqual(["Enter"]);
+    });
+
+  // recorded so: a long title goes on in a second row, and may have a footer's words there
+  it.each(["1. do this", "1) check build\n2) run tests", "Look at this:\n› 1. Yes"].flatMap((text) => runtimes.flatMap(([runtime, framed]) => ways.map((delivery) => [text, runtime, delivery, framed] as const))))(
+    "gets its Enter over a title that says what Enter does (%j, %s, %s)", async (text, _runtime, delivery, framed) => {
+      for (const title of ["fix the parser so that it can\n  return null on empty input", "a form that a second\n  enter submits twice"]) {
+        using rig = setup({ speed: 8 });
+        Object.assign(rig.codex, { framed, title });
+        expect(await rig.send(text, delivery)).toMatchObject({ ok: true });
+        expect(rig.codex.sent).toEqual([text]);
+        mock.restore();
+      }
+    });
+
+  it.each(ways)("gets no Enter when a list of Codex's comes up in the place of the box that has it (%s)", async (delivery) => {
+    for (const footer of ["  Press enter to confirm or esc to cancel", "  Enter to approve · N to deny", "  y/n"]) {
+      using rig = setup({ speed: 8 });
+      let shown = 0;
+      rig.hooks.read = () => { if (rig.codex.screen().includes("1. Yes") && ++shown === 1) rig.codex.over = `  Run dir?\n\n› 1. Yes, proceed (y)\n  2. No (esc)\n\n${footer}`; };
+      expect(await rig.send("1. Yes, proceed", delivery)).toMatchObject({ ok: false });
+      expect(rig.codex.keys).toEqual([]);
+      mock.restore();
+    }
   });
 
   it("gets Codex's queue key the same way while Codex works", async () => {
@@ -337,6 +387,7 @@ describe("a message to Codex on Windows", () => {
       ["with the view scrolled up", LONG, (codex: WindowsCodex) => { codex.scrolled = "an earlier answer\nof some rows"; }],
       ["without colours", LONG, (codex: WindowsCodex) => { codex.plain = true; }],
       ["as a shell command", "!dir", () => {}],
+      ["with a number", "1. do this", () => {}],
     ] as const)("is refused while it is still there (%s), and goes once after the box was cleared", async (_, text, look) => {
       using rig = setup({ speed: 8 });
       const again = await leftThere(rig, text);
@@ -351,7 +402,7 @@ describe("a message to Codex on Windows", () => {
   });
 
   describe("before it is typed", () => {
-    it.each([["a line", "a draft of the person's"], ["a shell command", "!dir"], ["a shell mark alone", "!"]])("is refused as over a draft when the box holds %s", async (_, draft) => {
+    it.each([["a line", "a draft of the person's"], ["a shell command", "!dir"], ["a shell mark alone", "!"], ["a list with another mark", "1) a draft"], ["a list of Codex's, quoted", "look at this\n› 1. Yes"]])("is refused as over a draft when the box holds %s", async (_, draft) => {
       for (const delivery of ["immediate", "queue"] as const) {
         using rig = setup({ speed: 8 });
         rig.codex.text = draft;
