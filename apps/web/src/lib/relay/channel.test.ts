@@ -386,16 +386,16 @@ it("calls the PC offline when the relay assigned the connection but nothing answ
   expect(socket.closed).toBe(4000);
 });
 
-it("leaves a relay that says the PC is not connected at once when told it may, sending it nothing, and else waits PC_ANSWER_MS", async () => {
+it("waits PC_ANSWER_MS for the PC, whatever the relay says of it", async () => {
   jest.useFakeTimers();
   const offer = { v: 1 as const, server_id: "12".repeat(16), server_public_key: exportPublicKey(generateKeyPair().publicKey), relay: "wss://relay.example", code: "ABCD-EFGH" };
   // how long, in fake time, until the open failed, whether anything reached the relay, and how it failed
-  const timed = async (assigned: Record<string, unknown>, leavePcOffline?: () => boolean) => {
+  const timed = async (assigned: Record<string, unknown>) => {
     const socket = new SilentSocket();
     const created = Promise.withResolvers<void>();
     let sentAny = false;
     void socket.sent.promise.then(() => { sentAny = true; });
-    const outcome = settled(openRelayChannel(offer, { store: new MemoryDeviceStore(), socket: () => { created.resolve(); return socket; }, ...(leavePcOffline ? { leavePcOffline } : {}) }));
+    const outcome = settled(openRelayChannel(offer, { store: new MemoryDeviceStore(), socket: () => { created.resolve(); return socket; } }));
     await created.promise;
     socket.deliver(JSON.stringify({ type: "assigned", connection_id: "ef".repeat(16), ...assigned }));
     for (let ms = 0; ms <= PC_ANSWER_MS; ms += 500) {
@@ -406,11 +406,10 @@ it("leaves a relay that says the PC is not connected at once when told it may, s
     }
     return null;
   };
-  expect(await timed({ pc_online: false }, () => true)).toEqual({ ms: 0, offline: true, sentAny: false, closed: 4000 });
-  // the last relay to try keeps its full wait, as does one that has the PC or an older relay that says nothing
-  expect(await timed({ pc_online: false }, () => false)).toEqual({ ms: PC_ANSWER_MS, offline: true, sentAny: true, closed: 4000 });
-  expect(await timed({ pc_online: true }, () => true)).toEqual({ ms: PC_ANSWER_MS, offline: true, sentAny: true, closed: 4000 });
-  expect(await timed({}, () => true)).toEqual({ ms: PC_ANSWER_MS, offline: true, sentAny: true, closed: 4000 });
+  expect(await timed({ pc_online: false })).toEqual({ ms: PC_ANSWER_MS, offline: true, sentAny: true, closed: 4000 });
+  expect(await timed({ pc_online: true })).toEqual({ ms: PC_ANSWER_MS, offline: true, sentAny: true, closed: 4000 });
+  // an older relay says nothing
+  expect(await timed({})).toEqual({ ms: PC_ANSWER_MS, offline: true, sentAny: true, closed: 4000 });
 });
 
 it("reports the last relay's absent PC without closing the channel before the PC can authenticate", async () => {

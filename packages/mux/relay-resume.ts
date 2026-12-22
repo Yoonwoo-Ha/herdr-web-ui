@@ -16,6 +16,7 @@ import type { MuxClock, MuxEngine } from "./relay-mux-engine.ts";
 import { decodeFrame, encodeFrame, FrameType } from "./relay-mux.ts";
 import {
   relayHintOf,
+  RESUME_UNKNOWN_SESSION_CODE,
   type AttemptReport,
   type DirectLaneState,
   type LaneEnd,
@@ -371,8 +372,13 @@ export class ClientResumeLane {
   private failedSocket = false;
   private requested: ResumeLane | undefined;
   private refusal: ResumeRefusalCode | undefined;
+  /** The relay said it has nobody for the PC: the request waits there. */
+  private absent = false;
 
   constructor(readonly attempt: ClientResumeAttempt, readonly route: "relay" | "direct") {}
+
+  /** This lane only waits for a PC its relay does not have. */
+  get waits(): boolean { return this.role === "lane" && this.absent; }
 
   /** The code of the refusal this lane read, if it read one. */
   get refusedWith(): ResumeRefusalCode | undefined { return this.refusal; }
@@ -411,6 +417,8 @@ export class ClientResumeLane {
     }
     this.assignedRead = true;
     if (this.route === "relay" && pcOnline === true) this.attempt.pcOnline = true;
+    this.absent = this.route === "relay" && pcOnline === false;
+    if (this.absent && this.attempt.sessionUnknown) { this.leave(); return null; }
     if (this.route === "direct") this.openedInTime = true;
     if (this.attempt.phase !== "open") return null;
     this.requested = this.attempt.keys.lane(this.attempt.counts());
@@ -443,6 +451,10 @@ export class ClientResumeLane {
     // told before the lane leaves: on the attempt's last lane, leaving ends the attempt and its listeners with it
     this.attempt.pcAnswered = true;
     this.attempt.found();
+    if (code === RESUME_UNKNOWN_SESSION_CODE) {
+      this.attempt.sessionUnknown = true;
+      for (const lane of this.attempt.lanes) if (lane.waits) lane.detach();
+    }
     this.leave();
     return true;
   }
@@ -587,8 +599,9 @@ export class ClientResume {
 }
 
 /**
- * One attempt: one generation, its lanes, and one deadline for the answer and the proof. Settles `report` once it is
- * over: proven, a miss, or ended before it reached the PC.
+ * One attempt: one generation, its lanes, and one deadline for the answer and the proof. An attempt with no answer yet
+ * may move that deadline (`mayWait`); one with an answer never does. Settles `report` once it is over: proven, a miss, or
+ * ended before it reached the PC.
  */
 export class ClientResumeAttempt {
   phase: "open" | "provisional" | "over" = "open";
@@ -600,22 +613,42 @@ export class ClientResumeAttempt {
   directAssigned = false;
   /** A lane of this attempt read the PC's response to its request: an answer taken, or a refusal. */
   pcAnswered = false;
+  /** A lane read 4011: the PC is there, so a lane that only waits for it to come to a relay would hold up the hello. */
+  sessionUnknown = false;
   taken: { readonly lane: ClientResumeLane; readonly keys: ResumeTrafficKeys } | undefined;
   readonly report: Promise<AttemptReport>;
+  /**
+   * Asked at the deadline while no answer was taken: true gives the attempt another RESUME_ANSWER_MS. Only its owner knows
+   * that the PC is away and that nothing which must not take effect late waits for it (docs/relay.md, "Attempts and the wait").
+   */
+  mayWait: (() => boolean) | undefined;
+  /** The attempt went past its first deadline, waiting for a PC that is away. */
+  waited = false;
   private readonly settle: (report: AttemptReport) => void;
-  private readonly cancelTimer: CancelTimer;
+  private cancelTimer: CancelTimer;
   private success = false;
   private readonly overHooks: (() => void)[] = [];
   private readonly foundHooks: (() => void)[] = [];
   /** Lanes the caller scheduled and has not registered yet: the attempt is not over while one is held. */
   private reserved = 0;
 
-  constructor(readonly session: ClientResume, readonly keys: ResumeAttempt, readonly kind: "every" | "direct", readonly deadline: number) {
+  constructor(readonly session: ClientResume, readonly keys: ResumeAttempt, readonly kind: "every" | "direct", public deadline: number) {
     const settled = Promise.withResolvers<AttemptReport>();
     this.report = settled.promise;
     this.settle = settled.resolve;
-    // the cleanup when nothing arrives: the deadline itself is read where an answer and a first record are handled
-    this.cancelTimer = session.clock.setTimeout(() => { if (this.current) this.over(); }, Math.max(0, deadline - session.clock.now()));
+    this.cancelTimer = this.arm();
+  }
+
+  /** The cleanup when nothing arrives: the deadline itself is read where an answer and a first record are handled. */
+  private arm(): CancelTimer {
+    const { clock } = this.session;
+    return clock.setTimeout(() => {
+      if (!this.current) return;
+      if (this.phase !== "open" || this.mayWait?.() !== true) { this.over(); return; }
+      this.waited = true;
+      this.deadline = clock.now() + RESUME_ANSWER_MS;
+      this.cancelTimer = this.arm();
+    }, Math.max(0, this.deadline - clock.now()));
   }
 
   get gen(): number { return this.keys.gen; }

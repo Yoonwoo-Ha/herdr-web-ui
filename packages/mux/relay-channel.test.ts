@@ -24,71 +24,26 @@ it.each([
 });
 
 it("discovers Ovis relays in both directions on unreachable or PC offline, and never trades a self-hosted relay", async () => {
-  const key = generateKeyPair().publicKey;
-  const server_public_key = exportPublicKey(key);
+  const server_public_key = exportPublicKey(generateKeyPair().publicKey);
   const server_id = deriveServerId(importPublicKey(server_public_key));
-  const fakeChannel = { close() {} } as unknown as RelayChannel;
-
-  // Regional -> Global fallback on RelayPcOfflineError
-  const triedRegional: string[] = [];
-  const leaveChecks: boolean[] = [];
-  const regionalOpened = await openRelayChannelWithFallback<Pick<RelayChannelOptions, "carrier" | "leavePcOffline">>(
-    { v: 1, server_id, server_public_key, relay: SEOUL_RELAY },
-    {},
-    async (offer, options) => {
+  const channel = { close() {} } as unknown as RelayChannel;
+  /** The relays an open of a PC advertised on `relay` asks, when `failure` is what the first one comes to. */
+  const asked = async (relay: string, failure: Error) => {
+    const tried: string[] = [];
+    const outcome = await openRelayChannelWithFallback<RelayChannelOptions>({ v: 1, server_id, server_public_key, relay }, { store: memoryDeviceStore() }, async (offer, options) => {
       const target = options.carrier ?? offer.relay;
-      triedRegional.push(target);
-      leaveChecks.push(options.leavePcOffline?.() ?? false);
-      if (target === SEOUL_RELAY) throw new RelayPcOfflineError();
-      return fakeChannel;
-    },
-  );
-  expect(triedRegional).toEqual([SEOUL_RELAY, GLOBAL_RELAY]);
-  expect(leaveChecks).toEqual([true, false]);
-  expect(regionalOpened).toEqual({ channel: fakeChannel, relay: GLOBAL_RELAY, candidates: [SEOUL_RELAY, GLOBAL_RELAY], missed: SEOUL_RELAY });
-
-  // Regional -> Global fallback on RelayUnreachableError
-  const triedUnreachable: string[] = [];
-  const unreachableOpened = await openRelayChannelWithFallback<Pick<RelayChannelOptions, "carrier" | "leavePcOffline">>(
-    { v: 1, server_id, server_public_key, relay: SEOUL_RELAY },
-    {},
-    async (offer, options) => {
-      const target = options.carrier ?? offer.relay;
-      triedUnreachable.push(target);
-      if (target === SEOUL_RELAY) throw new RelayUnreachableError(1006);
-      return fakeChannel;
-    },
-  );
-  expect(triedUnreachable).toEqual([SEOUL_RELAY, GLOBAL_RELAY]);
-  expect(unreachableOpened.relay).toBe(GLOBAL_RELAY);
-  expect(unreachableOpened.missed).toBe(SEOUL_RELAY);
-
-  // Global -> Regional fallback on RelayPcOfflineError (e.g. saved global pairing after PC moves to regional)
-  const triedGlobal: string[] = [];
-  const globalOpened = await openRelayChannelWithFallback<Pick<RelayChannelOptions, "carrier" | "leavePcOffline">>(
-    { v: 1, server_id, server_public_key, relay: GLOBAL_RELAY },
-    {},
-    async (offer, options) => {
-      const target = options.carrier ?? offer.relay;
-      triedGlobal.push(target);
-      if (target === GLOBAL_RELAY) throw new RelayPcOfflineError();
-      return fakeChannel;
-    },
-  );
-  expect(triedGlobal).toEqual([GLOBAL_RELAY, SEOUL_RELAY]);
-  expect(globalOpened).toEqual({ channel: fakeChannel, relay: SEOUL_RELAY, candidates: [GLOBAL_RELAY, SEOUL_RELAY], missed: GLOBAL_RELAY });
-
-  // Self-hosted relay has no fallback
-  const triedSelf: string[] = [];
-  await expect(openRelayChannelWithFallback<Pick<RelayChannelOptions, "carrier" | "leavePcOffline">>(
-    { v: 1, server_id, server_public_key, relay: "wss://self-hosted.example" },
-    {},
-    async (offer, options) => {
-      triedSelf.push(options.carrier ?? offer.relay);
-      throw new RelayUnreachableError(1006);
-    },
-  )).rejects.toThrow(RelayUnreachableError);
-  expect(triedSelf).toEqual(["wss://self-hosted.example"]);
+      tried.push(target);
+      if (target === relay) throw failure;
+      return channel;
+    }).catch((error: unknown) => error);
+    return { tried, outcome };
+  };
+  expect(await asked(SEOUL_RELAY, new RelayPcOfflineError())).toEqual({ tried: [SEOUL_RELAY, GLOBAL_RELAY], outcome: { channel, relay: GLOBAL_RELAY } });
+  expect(await asked(SEOUL_RELAY, new RelayUnreachableError(1006))).toEqual({ tried: [SEOUL_RELAY, GLOBAL_RELAY], outcome: { channel, relay: GLOBAL_RELAY } });
+  // a saved global pairing after the PC moved to the regional relay
+  expect(await asked(GLOBAL_RELAY, new RelayPcOfflineError())).toEqual({ tried: [GLOBAL_RELAY, SEOUL_RELAY], outcome: { channel, relay: SEOUL_RELAY } });
+  const refused = new RelayUnreachableError(1006);
+  expect(await asked("wss://self-hosted.example", refused)).toEqual({ tried: ["wss://self-hosted.example"], outcome: refused });
 });
 
 it("completes saved-device and account authentication against a v0.5.17 host sending a provisional WELCOME before HELLO", async () => {
@@ -310,27 +265,31 @@ it("redeems ordinary QR offers from account-bound v0.5.17 Linux hosts requiring 
 });
 
 it.each([
-  { kind: "QR", code: "123456" as string | undefined, fallbackFailure: "offline" as const, fallbackLeave: true },
-  { kind: "QR", code: "123456" as string | undefined, fallbackFailure: "unreachable" as const, fallbackLeave: true },
-  { kind: "saved/account", code: undefined, fallbackFailure: "unreachable" as const, fallbackLeave: false },
-])("rechecks the advertised $kind relay once when fallback reports $fallbackFailure (startup race)", async ({ code, fallbackFailure, fallbackLeave }) => {
-  const keys = generateKeyPair();
-  const offer: RelayOffer = { v: 1, server_id: "ef".repeat(16), server_public_key: exportPublicKey(keys.publicKey), relay: GLOBAL_RELAY, ...(code === undefined ? {} : { code }) };
-  const calls: Array<{ relay: string; leaveOffline: boolean }> = [];
-  const fakeChannel = { close: () => {} } as unknown as RelayChannel;
-  const result = await openRelayChannelWithFallback<RelayChannelOptions>(offer, { store: memoryDeviceStore() }, async (candidate, options) => {
-    const leaveOffline = options.leavePcOffline?.() === true;
-    calls.push({ relay: options.carrier ?? candidate.relay, leaveOffline });
-    if (calls.length === 1) throw new RelayPcOfflineError();
-    if (calls.length === 2) throw fallbackFailure === "offline" ? new RelayPcOfflineError() : new RelayUnreachableError(null);
-    return fakeChannel;
-  }, GLOBAL_RELAY);
-  expect(result).toMatchObject({ channel: fakeChannel, relay: GLOBAL_RELAY });
-  expect(calls).toEqual([
-    { relay: GLOBAL_RELAY, leaveOffline: true },
-    { relay: SEOUL_RELAY, leaveOffline: fallbackLeave },
-    { relay: GLOBAL_RELAY, leaveOffline: false },
-  ]);
+  { kind: "a pairing code", code: "123456" as string | undefined },
+  { kind: "a saved pairing", code: undefined },
+])("waits for the PC on every relay that has nobody for it, and only the one it comes to goes on, with $kind", async ({ code }) => {
+  const offer: RelayOffer = { v: 1, server_id: "ef".repeat(16), server_public_key: exportPublicKey(generateKeyPair().publicKey), relay: GLOBAL_RELAY, ...(code === undefined ? {} : { code }) };
+  const channel = { close: () => {} } as unknown as RelayChannel;
+  const lanes: Record<string, { options: RelayChannelOptions; opened: PromiseWithResolvers<RelayChannel> }> = {};
+  const told: (boolean | undefined)[] = [];
+  const opening = openRelayChannelWithFallback<RelayChannelOptions>(offer, { store: memoryDeviceStore(), onAssigned: (online) => told.push(online) }, (candidate, options) => {
+    const opened = Promise.withResolvers<RelayChannel>();
+    lanes[options.carrier ?? candidate.relay] = { options, opened };
+    return opened.promise;
+  });
+  expect(Object.keys(lanes)).toEqual([GLOBAL_RELAY]);
+  lanes[GLOBAL_RELAY]!.options.onRelayHeard!(false);
+  // the other relay is asked beside it, and may still have the PC: nobody is told yet that it is away
+  expect(Object.keys(lanes)).toEqual([GLOBAL_RELAY, SEOUL_RELAY]);
+  expect(told).toEqual([]);
+  lanes[SEOUL_RELAY]!.options.onRelayHeard!(false);
+  expect(told).toEqual([false]);
+  expect([lanes[GLOBAL_RELAY]!.options.signal!.aborted, lanes[SEOUL_RELAY]!.options.signal!.aborted]).toEqual([false, false]);
+  // the PC comes back on its own relay: from here nothing goes out on the other one, so a code is spent once
+  lanes[GLOBAL_RELAY]!.options.onPcHeard!();
+  expect([lanes[GLOBAL_RELAY]!.options.signal!.aborted, lanes[SEOUL_RELAY]!.options.signal!.aborted]).toEqual([false, true]);
+  lanes[GLOBAL_RELAY]!.opened.resolve(channel);
+  expect(await opening).toEqual({ channel, relay: GLOBAL_RELAY });
 });
 
 // relay-mux.ts refuses a HELLO with more than 16 feature names, or one requiring a feature it does not offer:

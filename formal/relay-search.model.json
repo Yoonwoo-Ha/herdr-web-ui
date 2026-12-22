@@ -1,0 +1,42 @@
+{
+  "target": "packages/mux/relay-search.ts",
+  "slow": true,
+  "mutants": [
+    {
+      "name": "both-lanes-go-on",
+      "before": "        for (const other of asked) if (other !== at) stop(other);\n",
+      "after": "",
+      "breaks": "onlyOneLaneGoesOn"
+    },
+    {
+      "name": "a-relay-without-the-pc-keeps-the-next-one-waiting",
+      "before": "        at.cancelTimer = undefined;\n        askNext();\n        tellAway();",
+      "after": "        at.cancelTimer = undefined;\n        tellAway();",
+      "breaks": "noRelayIsLeftOut"
+    },
+    {
+      "name": "a-relay-that-was-down-is-not-asked-again",
+      "before": "    if (end === \"again\") {",
+      "after": "    if (end === \"again\" && at.tries < 0) {",
+      "breaks": "noRelayIsLeftOut"
+    },
+    {
+      "name": "a-search-with-no-lane-goes-on",
+      "before": " || !asked.some((other) => other.lane !== undefined)",
+      "after": "",
+      "breaks": "theSearchWaitsForSomething"
+    },
+    {
+      "name": "the-other-lane-outlives-the-search",
+      "before": "    for (const at of asked) if (at !== kept) stop(at);\n",
+      "after": "",
+      "breaks": "nothingStaysBehind"
+    },
+    {
+      "name": "away-is-said-while-a-relay-is-still-to-answer",
+      "before": "    if (asked.some((at) => at.state === \"asking\") || !asked.some((at) => at.state === \"waiting\")) return;\n",
+      "after": "",
+      "breaks": "awayIsSaidOnlyWhenItIsSo"
+    }
+  ]
+}

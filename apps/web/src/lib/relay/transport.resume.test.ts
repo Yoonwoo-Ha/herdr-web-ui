@@ -30,7 +30,8 @@ import { arrayBufferToBase64, base64ToArrayBuffer } from "../../../../../package
 import { directSocketFactory, type DirectBridge, type DirectEvent, type DirectFrame } from "./directSocket.ts";
 import { HerdrSocket, markTyped } from "../ws.ts";
 import { RESUME_ANSWER_MS } from "../../../../../packages/mux/relay-resume.ts";
-import { DIRECT_HEAD_START_MS, LATE_INPUT_MS, RelayTransport, RETRY_FIRST_MS } from "./transport.ts";
+import { DIRECT_HEAD_START_MS, LATE_INPUT_MS, RECONNECT_PC_ANSWER_MS, RelayTransport, RETRY_FIRST_MS } from "./transport.ts";
+import { GLOBAL_RELAY, SEOUL_RELAY } from "../../../../../packages/protocol/relay-regions.ts";
 
 const DIRECT = "ws://192.168.1.20:7444";
 const DIRECT_TWO = "ws://192.168.1.21:7444";
@@ -465,6 +466,9 @@ async function setup({ direct = false, carriers = [DIRECT], plugin = false, wall
 
 type Harness = Awaited<ReturnType<typeof setup>>;
 
+/** The transport waits between two tries. */
+const paused = (h: Harness): boolean => (h.transport as unknown as { cancelRetry?: unknown }).cancelRetry !== undefined;
+
 /** The generation of the transport's current resume attempt, read from its channel's resume session. */
 const attemptOf = (h: Harness): number | undefined =>
   (h.transport as unknown as { channel?: { resume?: { current?: { gen: number } } } }).channel?.resume?.current?.gen;
@@ -623,9 +627,95 @@ describe("E-02 through the web's RelayTransport", () => {
     expect(h.transport.security?.suite).toBe(2);
   });
 
-  describe("What reconnecting found, while the session is held for a resume (the PC row's words for a lost carrier)", () => {
-    const paused = (h: Harness): boolean => (h.transport as unknown as { cancelRetry?: unknown }).cancelRetry !== undefined;
+  /** Time passes one attempt deadline at a time, with every event of it handled in between. */
+  async function waitOut(h: Harness, ms: number): Promise<void> {
+    for (let left = ms; left > 0; left -= RESUME_ANSWER_MS) {
+      h.clock.advance(Math.min(left, RESUME_ANSWER_MS));
+      for (let turn = 0; turn < 20; turn++) await Promise.resolve();
+    }
+  }
+  /** A relay that has nobody for the PC: it says so, and keeps what the phone sends until the PC is there. */
+  const pcAway = { pcOnline: false, setup: (tap: Tap): void => { tap.rule = (direction) => direction === "toPc" ? "hold" : "pass"; } };
 
+  describe("The wait for a PC that is away (docs/relay.md, \"Attempts and the wait\")", () => {
+    it("one attempt waits at the relay for up to 25 s, and resumes there the moment the PC is back", async () => {
+      const h = await setup();
+      h.plans.relay.push(pcAway);
+      const next = h.next("relay");
+      h.live.cut();
+      const waiting = await next;
+      await waitOut(h, 4 * RESUME_ANSWER_MS);
+      expect([waiting.open, paused(h), h.opened("e2ee_resume")]).toEqual([true, false, 1]);
+      const at = h.clock.now();
+      waiting.release("toPc");
+      await h.resumed();
+      expect([h.clock.now() - at, h.disconnects, h.opened("e2ee_hello"), h.opened("e2ee_resume")]).toEqual([0, 0, 1, 1]);
+    });
+
+    it("ends after 25 s with nothing answered, and the next one starts a second later", async () => {
+      const h = await setup();
+      h.plans.relay.push(pcAway, pcAway);
+      h.live.cut();
+      await until(() => h.opened("e2ee_resume") === 1, "the first attempt");
+      await waitOut(h, RECONNECT_PC_ANSWER_MS);
+      await until(() => paused(h), "the attempt's pause");
+      h.clock.advance(1_000);
+      await until(() => h.opened("e2ee_resume") === 2, "the next attempt");
+      expect(h.clock.now()).toBe(RECONNECT_PC_ANSWER_MS + 1_000);
+    });
+
+    it("typed text the PC has not confirmed is never released by a long wait: the attempt keeps its 5 s, then a fresh handshake", async () => {
+      const h = await setup();
+      h.pane.holdReceipts = true;
+      holdTyping(h.live);
+      expect(h.socket.sendInput(PANE, "x")).toBe(true);
+      await until(() => h.live.kept.toPc.length > 0, "the text in flight");
+      h.plans.relay.push(pcAway);
+      const next = h.next("relay");
+      h.live.cut();
+      const waiting = await next;
+      await waitOut(h, RESUME_ANSWER_MS);
+      await until(() => !waiting.open, "the attempt's end");
+      h.clock.advance(RETRY_FIRST_MS);
+      await until(() => h.disconnects === 1, "the session's end");
+      h.clock.advance(0);
+      await until(() => h.opened("e2ee_hello") === 2 && h.socket.canInput(PANE), "the fresh channel and its pane");
+      expect(h.pane.received).toEqual([]);
+    });
+
+    it("a wake starts again at once on new sockets: the ones it waited on may have gone with the old network", async () => {
+      const h = await setup();
+      h.plans.relay.push(pcAway);
+      const next = h.next("relay");
+      h.live.cut();
+      const waiting = await next;
+      await waitOut(h, 2 * RESUME_ANSWER_MS);
+      const at = h.clock.now();
+      h.transport.reconnectNow();
+      await h.resumed();
+      expect([h.clock.now() - at, waiting.open, h.opened("e2ee_resume"), h.disconnects]).toEqual([0, false, 2, 0]);
+    });
+
+    it("4011 through the relay the PC came back to ends the wait at the other one: the hello starts at once", async () => {
+      const h = await setup({ relay: SEOUL_RELAY });
+      h.plans.relay.push(pcAway, { ...pcAway, setup: (tap) => { pcAway.setup(tap); other = tap; } });
+      let other: Tap | undefined;
+      const next = h.next("relay");
+      h.live.cut();
+      const waiting = await next;
+      await until(() => other?.opening === "e2ee_resume", "the request at the other relay");
+      expect([waiting.url, other!.url].map((url) => new URL(url).origin)).toEqual([SEOUL_RELAY, GLOBAL_RELAY]);
+      // Ovis started again on the PC: it knows no session
+      h.table.endAll();
+      other!.release("toPc");
+      await until(() => h.disconnects === 1, "the session's end after the PC's 4011");
+      expect([waiting.open, h.opened("e2ee_resume")]).toEqual([false, 2]);
+      h.clock.advance(0);
+      await until(() => h.opened("e2ee_hello") === 2, "the fresh hello");
+    });
+  });
+
+  describe("What reconnecting found, while the session is held for a resume (the PC row's words for a lost carrier)", () => {
     it("an attempt that reached no relay says relay, as a reconnect that failed does, and the resume clears it", async () => {
       const h = await setup();
       h.network.down = true;
@@ -645,7 +735,7 @@ describe("E-02 through the web's RelayTransport", () => {
       h.live.cut();
       await next;
       await until(() => h.transport.unreached === "pc", "the relay's word on the PC");
-      h.clock.advance(RESUME_ANSWER_MS);
+      await waitOut(h, RECONNECT_PC_ANSWER_MS);
       await until(() => paused(h), "the attempt's pause");
       expect([h.transport.route, h.transport.unreached]).toEqual([undefined, "pc"]);
     });
@@ -965,7 +1055,7 @@ describe("E-02 through the web's RelayTransport", () => {
           // the network is down for the gap: each attempt finds no carrier and waits its pause
           h.network.down = true;
           h.live.cut();
-          await until(() => h.transport.route === undefined, "the carrier down");
+          await until(() => paused(h), "the first attempt's pause");
           // a request made while the carrier is down fails at once and never reaches the PC
           await expect(h.transport.fetch("/now", { method: "POST" })).rejects.toBeInstanceOf(CarrierDownError);
           h.clock.advance(gap);
@@ -2321,8 +2411,6 @@ describe("Review round 3 (Astra confirm 2): time a sleep took counts however sho
 });
 
 describe("Review round 4 (CodeRabbit): the pause between attempts, and a role changed in the gap", () => {
-  const paused = (h: Harness): boolean => (h.transport as unknown as { cancelRetry?: unknown }).cancelRetry !== undefined;
-
   /** The network goes with the carrier: the first attempt finds nothing and pauses. */
   async function offlinePause(h: Harness): Promise<void> {
     h.network.down = true;

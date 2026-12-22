@@ -272,5 +272,6 @@ run_script scripts/relay-shell-part1-browser-qa.ts
 run_script scripts/relay-shell-part2-browser-qa.ts
 run_script scripts/relay-shell-part3-browser-qa.ts
 run_script scripts/relay-client-skew-regression.ts
+run_script scripts/relay-two-relays-regression.ts
 run_script scripts/relay-offline-reasons-regression.ts
 run_script scripts/relay-media-browser-qa.ts

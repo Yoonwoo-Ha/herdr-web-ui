@@ -561,8 +561,10 @@ it, and the identity reset is refused.
    sleep/wake clock-jump detector ([`packages/mux/relay-wake.ts`](../packages/mux/relay-wake.ts)) also closes
    half-open channels and cancels backoff on OS resume so reconnects start immediately without
    waiting for a keepalive timeout. After an
-   attempt the relay held for a PC that is away, a page on screen asks again after 1 second; a hidden
-   one keeps its growing wait ([`apps/web/src/lib/relay/transport.ts`](../apps/web/src/lib/relay/transport.ts)).
+   attempt that waited its whole time at the relays for a PC that is away, a page on screen asks again
+   after 1 second; a hidden one, and one a relay turned away because too many wait there, keep their
+   growing wait. A resume waits by the same rule
+   ([`apps/web/src/lib/relay/transport.ts`](../apps/web/src/lib/relay/transport.ts)).
 3. **Handshake.** The phone and the PC run the Noise NK handshake over those sockets, with the PC's
    public key from the QR code.
 4. **Admission.** Inside the encrypted channel they speak Ovis Mux v1. The phone sends `HELLO`
@@ -640,13 +642,19 @@ while that carrier is still attached and unconfirmed and before both the session
 carrier's cutoff. That never makes a second accept.
 
 **Attempts and the wait.** One attempt has one deadline on the phone: 5 s for the answer and the
-proof together, whichever carriers race. An attempt misses when it reached the PC (the relay said
+proof together, whichever carriers race. When the relays say the PC is away and the phone holds
+nothing the PC hasn't confirmed, that deadline moves on 5 s at a time while no answer came, up to 25 s:
+the request waits at the relays and goes through the moment the PC is there. Once an answer is taken
+the deadline moves no more, so the proof is never due later than 5 s after it. Asking every few
+seconds instead would open ten sockets a minute on each relay, whose limit is 30 a minute for one
+address. An attempt misses when it reached the PC (the relay said
 the PC is there, a direct socket opened, or an answer passed its checks) and didn't resume the
 session. An attempt that never reached the PC isn't a miss. After two misses the phone does a full
 handshake, with one exception that comes first: one recovery attempt per suspension, over the
 direct carriers alone. It follows the first miss in which a direct socket opened, or a second miss
 that cut a direct lane still opening, and it's the suspension's last attempt. A single `4011` ends
-only its lane; the phone goes to a full handshake at once when every lane of an attempt that reached
+only its lane, and those that wait at a relay for a PC that is away, since the PC is there; the phone
+goes to a full handshake at once when every lane of an attempt that reached
 the PC got `4011`, and at least one did. A lane that never reached it, such as a direct socket that
 failed, says nothing about the session. A lane that reached the PC is one with its answer, its
 refusal or a direct carrier's `assigned`; a relay's word that the PC is there doesn't count for this.
@@ -703,7 +711,8 @@ a draft, and the draft says a line break was left out. Nothing typed crosses a f
 from the old session may already have run, or may have been a password for a prompt that's gone.
 
 So an action on its way is released at most a few seconds late: the gap the check accepted, up to
-2 s, and one attempt of up to 5 s. These bound when the app releases it, not when the PC runs it.
+2 s, and one attempt of up to 5 s. An attempt that waits longer for a PC that is away holds no such
+action. These bound when the app releases it, not when the PC runs it.
 
 ## Ovis Mux v1
 
@@ -1154,15 +1163,19 @@ the same unified `RELAY_PASS` policy) closer to them; the list is `REGIONAL_RELA
   measuring, no fallback link, and no failover).
 - **The client discovers Ovis relays in both directions.** A client (phone app, desktop app, or
   browser) tries Direct first when supported, then opens the PC's advertised relay (`offer.relay`).
-  If that relay is unreachable or reports the PC offline (`RelayUnreachableError` or
-  `RelayPcOfflineError`, before the PC answers), `openRelayChannelWithFallback` in
-  [`packages/mux/relay-channel.ts`](../packages/mux/relay-channel.ts) tries the remaining Ovis-owned
-  relays from `relayFallbacks(offer.relay)` (global <-> regional) in order and persists the working
-  Ovis relay on the saved pairing after `AUTH_OK`. If `offer.relay` was left early on
-  `pc_online: false` and every fallback also reports the PC offline, the client rechecks
-  `offer.relay` once and waits for the PC to come online instead of abandoning it during startup
-  measurement. A client never falls back from a self-hosted relay, so a self-hosted one is never
-  traded for Ovis's.
+  If that relay says the PC is not there, can't be reached, or brings nothing from the PC within 2
+  seconds, the client asks the remaining Ovis-owned relays from `relayFallbacks(offer.relay)`
+  (global <-> regional) beside it (`searchRelays` in
+  [`packages/mux/relay-search.ts`](../packages/mux/relay-search.ts)). A relay says once whether it has
+  the PC and nothing when the PC comes later, so the client keeps waiting on every relay that has
+  nobody for it: the PC may come back on any of them. A relay that can't be reached is asked again
+  after about 1, 4 and then every 16 seconds while another one waits; one that turned the client away
+  because too many wait there is asked again only by the next try. The first relay the PC is heard
+  on goes on and the others are closed, before anything that counts is sent, so a pairing code is
+  used once. A resume asks the relays in the same way, within one attempt, and so does a reconnect;
+  each begins with the relay that worked last. After `AUTH_OK` the working Ovis relay is saved with
+  the pairing. The PC is called offline only when every relay was asked and none has it. A client
+  never falls back from a self-hosted relay, so a self-hosted one is never traded for Ovis's.
 - **Single app origin.** Every hosted-app link uses `https://app.ovis.sh` regardless of which relay
   carries the session.
 

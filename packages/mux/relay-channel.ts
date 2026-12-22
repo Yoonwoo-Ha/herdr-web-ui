@@ -22,6 +22,8 @@ import type { MuxClock, MuxOptions, SessionFrame } from "./relay-mux-engine.ts";
 import { isWssOrigin, SERVER_ID_PATTERN } from "./relay-offer.ts";
 import type { RelayOffer } from "./relay-offer.ts";
 import { relayFallbacks } from "../protocol/relay-regions.ts";
+import { searchRelays } from "./relay-search.ts";
+import type { RelayLaneEnd } from "./relay-search.ts";
 import { getDevice, sign } from "./relay-device.ts";
 import { RELAY_CLIENTS_FULL, RELAY_NEW_SESSIONS_CLOSE, RELAY_PENDING_FULL } from "../protocol/relay-pass.ts";
 import type { RelayDevice, RelayDeviceStore } from "./relay-device.ts";
@@ -175,12 +177,6 @@ export interface RelayChannelOptions {
   readonly pcAnswerMs?: number;
   /** The relay took the socket the channel will keep. Older relays do not report whether the PC is there. */
   readonly onAssigned?: ((pcOnline?: boolean) => void) | undefined;
-  /**
-   * Asked when the relay's `assigned` says no PC is connected to it (`pc_online: false`): true fails the open at once as
-   * the PC away (RelayPcOfflineError), before any Noise message, instead of waiting `pcAnswerMs` for it. Only an attempt
-   * that has another relay left to try says true (openRelayChannelWithFallback); an older relay says nothing of the PC.
-   */
-  readonly leavePcOffline?: () => boolean;
   readonly carrier?: string;
   readonly requestTimeoutMs?: MuxOptions["requestTimeoutMs"];
   /**
@@ -207,12 +203,12 @@ export interface RelayChannelOptions {
    * Told once the PC was heard on this channel's socket: a direct carrier's `assigned`, which the PC sends itself, or the
    * first frame after a relay's, which only the PC sends. Nothing of it is authenticated yet.
    */
-  readonly onPcHeard?: () => void;
+  readonly onPcHeard?: (() => void) | undefined;
   /**
    * Told as the relay this open reaches answers: its `assigned`, with what it said of the PC, or its refusal before it
    * assigned (undefined: nothing of the PC). A close is no answer.
    */
-  readonly onRelayHeard?: (pcOnline: boolean | undefined) => void;
+  readonly onRelayHeard?: ((pcOnline: boolean | undefined) => void) | undefined;
   /**
    * Offer E2EE_RESUME on a sign-in (docs/relay.md "Resume"): a channel the PC makes resumable outlives its carrier
    * (`onCarrierLost`) for the PC's window. Only a client with a suspend and resume loop offers it.
@@ -729,9 +725,6 @@ export async function openRelayChannel(offer: RelayOffer, options: RelayChannelO
         const pcOnline = "pc_online" in assigned && typeof assigned.pc_online === "boolean" ? assigned.pc_online : undefined;
         if (direct === undefined) options.onRelayHeard?.(pcOnline);
         relayReportedAbsent = direct === undefined && pcOnline === false;
-        if (relayReportedAbsent && options.leavePcOffline?.() === true) {
-          throw new RelayPcOfflineError();
-        }
         phase = "welcome";
         if (direct !== undefined) options.onPcHeard?.();
         if (!heardPc) {
@@ -889,7 +882,12 @@ function openResumeLane(offer: RelayOffer, options: RelayChannelOptions, attempt
       lane.bind({
         get readyState() { return socket.readyState; },
         get named() { return socket.named; },
-        close: () => { keyed?.close(4000, "resume lane done"); socket.close(4000, "resume lane done"); },
+        close: () => {
+          keyed?.close(4000, "resume lane done");
+          socket.close(4000, "resume lane done");
+          // the lane left its attempt: whoever opened it need not wait for a dead socket's close to come
+          if (!proven) done(lane.refusedWith === undefined ? new RelayResumeMissedError() : new RelayResumeRefusedError(lane.refusedWith));
+        },
       });
       const transport: Transport = {
         send: (data) => {
@@ -899,13 +897,16 @@ function openResumeLane(offer: RelayOffer, options: RelayChannelOptions, attempt
         close: (code = 4000, reason = "") => socket.close(code, reason),
         onmessage: null, onclose: null, onerror: null,
       };
-      const ended = (): void => {
+      const ended = (error: Error = new RelayResumeMissedError()): void => {
         if (proven) { host.lost(socket); return; }
+        done(error);
         lane.closed();
-        done(new RelayResumeMissedError());
       };
-      socket.onclose = (event) => { transport.onclose?.(event.code, event.reason); if (!keyed) ended(); };
-      socket.onerror = () => { transport.onerror?.(new Error("Relay socket failed")); if (!keyed) ended(); };
+      // a relay's socket that goes before any answer says nothing of the session: another relay may still have the PC
+      const dropped = (code: number | null): Error | undefined => direct !== undefined ? undefined
+        : code !== null && RELAY_REFUSALS.has(code) ? new RelayRefusedError(code) : new RelayUnreachableError(code);
+      socket.onclose = (event) => { transport.onclose?.(event.code, event.reason); if (!keyed) ended(dropped(event.code)); };
+      socket.onerror = () => { transport.onerror?.(new Error("Relay socket failed")); if (!keyed) ended(dropped(null)); };
       socket.onmessage = (event) => {
         if (keyed) { transport.onmessage?.({ data: event.data, isBinary: typeof event.data !== "string" }); return; }
         if (firstFrame) {
@@ -913,14 +914,15 @@ function openResumeLane(offer: RelayOffer, options: RelayChannelOptions, attempt
           const assigned = assignment(event.data);
           // an observer reads this one frame and goes, whatever it is
           if (lane.role === "observer") { lane.observed(assigned !== null); done(new RelayResumeMissedError()); return; }
-          if (assigned === null) { lane.invalid(); socket.close(4000, "resume lane done"); done(new MuxProtocolError("protocol_error", "Invalid relay assignment")); return; }
+          if (assigned === null) { done(new MuxProtocolError("protocol_error", "Invalid relay assignment")); lane.invalid(); return; }
           const request = lane.assigned(direct === undefined ? assigned.pcOnline : undefined);
           if (request === null) { socket.close(4000, "resume lane done"); done(new RelayResumeMissedError()); return; }
-          try { socket.send(request); } catch { ended(); }
+          try { socket.send(request); } catch { ended(dropped(null)); return; }
+          if (direct === undefined) options.onRelayHeard?.(assigned.pcOnline);
           return;
         }
         if (lane.role === "observer") { lane.observed(false); done(new RelayResumeMissedError()); return; }
-        if (typeof event.data !== "string") { ended(); socket.close(4000, "resume lane done"); return; }
+        if (typeof event.data !== "string") { ended(); return; }
         const refusal = parseResumeRefusal(event.data);
         if (refusal !== null) {
           if (lane.refused(refusal)) done(new RelayResumeRefusedError(refusal));
@@ -1072,50 +1074,49 @@ export function orderDirectRoutes(carriers: readonly string[], worked?: string):
 }
 
 /**
- * Opens through `first` (`offer.relay` by default), and when that attempt fails with RelayUnreachableError or
- * RelayPcOfflineError (before the PC answered, so no pairing code was spent), tries the remaining Ovis-owned relays
- * from `relayFallbacks(offer.relay)` in order. If `first` was left early on `RelayPcOfflineError` and every fallback
- * relay also reported the PC offline, waits once on `first` with `leavePcOffline: false` so a PC whose advertised
- * relay comes online during startup is never abandoned. Self-hosted relays never fall back.
+ * Opens a channel, or one resume attempt's lanes (`options.resume`), through whichever of the PC's relays has it: `first`
+ * (`offer.relay` by default) is asked first, then the remaining Ovis-owned relays (`relayFallbacks`) beside it, as
+ * searchRelays says. A pairing code is still used once: only the lane the PC was heard on goes on, and a code is sent
+ * after that. Self-hosted relays never fall back.
  */
-export async function openRelayChannelWithFallback<O extends Pick<RelayChannelOptions, "carrier" | "leavePcOffline">>(
+export async function openRelayChannelWithFallback<O extends Pick<RelayChannelOptions, "carrier" | "signal" | "resume" | "clock" | "onAssigned" | "onRelayHeard" | "onPcHeard">>(
   offer: RelayOffer, options: O, open: (offer: RelayOffer, options: O) => Promise<RelayChannel>, first = offer.relay,
   mayFallBack: () => boolean = () => true,
-): Promise<{ channel: RelayChannel; relay: string; candidates: readonly string[]; missed?: string }> {
-  const attempt = (relay: string, at: O) => open(offer, relay === offer.relay ? at : { ...at, carrier: relay });
+): Promise<{ channel: RelayChannel; relay: string }> {
   const fallbacks = relayFallbacks(offer.relay);
   const start = first === offer.relay || fallbacks.includes(first) ? first : offer.relay;
-  const candidates = [start, offer.relay, ...fallbacks].filter((relay, index, list) => list.indexOf(relay) === index);
-  let missed: string | undefined;
-  let leftFirstOffline = false;
-  for (let index = 0; index < candidates.length; index++) {
-    const relay = candidates[index]!;
-    const more = index < candidates.length - 1;
-    // QR offers leave the final fallback early if it reports offline so they can recheck the advertised start relay.
-    // Saved/account opens keep the final fallback waiting on pc_online: false (reading Off immediately), while still
-    // rechecking `start` if that final fallback fails (e.g. unreachable or offline throw).
-    const leaveFinalFallback = offer.code !== undefined && index > 0 && !more && leftFirstOffline;
-    try {
-      const channel = await attempt(relay, {
+  const { resume } = options;
+  // a resume attempt is not over while a relay is still to be asked for it
+  const release = resume?.reserve();
+  try {
+    const { opened, relay } = await searchRelays<RelayChannel>({
+      relays: [...new Set([start, offer.relay, ...fallbacks])],
+      open: (relay, lane) => open(offer, {
         ...options,
-        leavePcOffline: () => mayFallBack() && (more || leaveFinalFallback),
-      });
-      return { channel, relay, candidates, ...(missed === undefined ? {} : { missed }) };
-    } catch (error) {
-      if (!(error instanceof RelayUnreachableError || error instanceof RelayPcOfflineError) || !mayFallBack()) throw error;
-      if (index === 0 && error instanceof RelayPcOfflineError && more) leftFirstOffline = true;
-      if (more) { missed ??= relay; continue; }
-      const shouldRecheckStart = index > 0 && leftFirstOffline
-        && (error instanceof RelayUnreachableError || (leaveFinalFallback && error instanceof RelayPcOfflineError));
-      if (shouldRecheckStart) {
-        const channel = await attempt(start, {
-          ...options,
-          leavePcOffline: () => false,
-        });
-        return { channel, relay: start, candidates };
-      }
-      throw error;
-    }
-  }
-  throw new RelayUnreachableError(null);
+        ...(relay === offer.relay ? {} : { carrier: relay }),
+        signal: options.signal ? AbortSignal.any([options.signal, lane.signal]) : lane.signal,
+        // a relay without the PC is told of once no other one has it either (onAway)
+        onAssigned: (pcOnline?: boolean) => { if (pcOnline !== false) options.onAssigned?.(pcOnline); },
+        onRelayHeard: (pcOnline: boolean | undefined) => {
+          options.onRelayHeard?.(pcOnline);
+          if (pcOnline === false) lane.absent();
+        },
+        onPcHeard: () => { lane.reached(); options.onPcHeard?.(); },
+      }),
+      endOf: relayLaneEnd,
+      // the PC's word on one lane of a resume attempt holds for every relay
+      mayAsk: () => mayFallBack() && (resume === undefined || resume.current && !resume.pcAnswered),
+      onAway: () => options.onAssigned?.(false),
+      drop: (channel) => channel.close(),
+      clock: options.clock ?? pageClock,
+    });
+    return { channel: opened, relay };
+  } finally { release?.(); }
+}
+
+function relayLaneEnd(error: unknown): RelayLaneEnd {
+  if (error instanceof RelayPcOfflineError) return "away";
+  if (error instanceof RelayRefusedError || error instanceof RelayResumeMissedError || error instanceof RelayResumeRefusedError) return "done";
+  // internal_error: the relay's socket went while the lane waited for the PC
+  return error instanceof RelayUnreachableError || error instanceof MuxProtocolError && error.code === "internal_error" ? "again" : "final";
 }

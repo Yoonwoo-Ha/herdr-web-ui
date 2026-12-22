@@ -1,0 +1,125 @@
+/**
+ * A page open through the regional relay when that relay goes away: the PC moves to the global one, and the terminal comes
+ * back there by itself, with no reload. The hosted shell (dist-shell/) and this checkout's PC meet through two Bun relays on
+ * this machine that stand in for Ovis's two: the page's sockets reach them through Playwright's WebSocket routing, the PC's
+ * through RelayService's `connect` seam. Everything runs on real clocks, since the wait is what it checks.
+ *
+ * Run after `bun run build:shell`:
+ *
+ *   bun scripts/relay-two-relays-regression.ts
+ *
+ * UI_EVIDENCE_DIR=<dir> keeps the screenshots there.
+ */
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync } from "node:fs";
+import { join } from "node:path";
+import { startBunRelay, type BunRelay } from "../apps/relay/bun.ts";
+import { paneRead, paneSendKeys, paneSendText } from "../apps/host/herdr/client.ts";
+import { createServer } from "../apps/host/index.ts";
+import { RelayService } from "../apps/host/relay/service.ts";
+import { decodeOffer, encodeOffer } from "../packages/mux/relay-offer.ts";
+import { GLOBAL_RELAY, SEOUL_RELAY } from "../packages/protocol/relay-regions.ts";
+import { waitUntil, withBrowserPage } from "./browser-page.ts";
+import { withLiveBrowser } from "./live-browser-harness.ts";
+import { servePagesSite } from "./pages-static.ts";
+import { relayBrowserSocket } from "./relay-browser-bridge.ts";
+import { shownRow } from "./shown-rows.ts";
+
+const shellDir = join(import.meta.dir, "..", "dist-shell");
+if (!existsSync(join(shellDir, "index.html"))) throw new Error("dist-shell/ is missing: run `bun run build:shell` first");
+
+/** How long the terminal may take once its PC is online on the other relay. A reload takes about a second. */
+const BACK_MS = 10_000;
+
+await withLiveBrowser({ tempPrefix: "ovis-two-relays-", server: false }, async (live) => {
+  const { root, browser } = live;
+  const limits = { perAddressPerMinute: 10_000, globalPerMinute: 10_000 };
+  const relays = new Map<string, BunRelay>([[GLOBAL_RELAY, startBunRelay({ port: 0, limits })], [SEOUL_RELAY, startBunRelay({ port: 0, limits })]]);
+  // port 1: refused at once, as a relay that is gone
+  const local = (url: string): string => { const target = new URL(url); return `ws://127.0.0.1:${relays.get(target.origin)?.port ?? 1}${target.pathname}${target.search}`; };
+  const site = servePagesSite(shellDir, 0);
+  const origin = `http://127.0.0.1:${site.port}`;
+  const stateDir = mkdtempSync(join(root, "state-"));
+  const service = new RelayService({
+    stateDir, relay: GLOBAL_RELAY, regionalRelays: [SEOUL_RELAY], probe: async (relay) => relay === SEOUL_RELAY ? 20 : 150,
+    connect: (url) => new WebSocket(local(url)),
+  });
+  const app = createServer({ port: 0, hostname: "127.0.0.1", stateDir, token: "", tailscaleOwner: null, relay: service, accountOpensAll: false });
+  const base = `http://127.0.0.1:${app.port}`;
+  const post = (path: string) => fetch(`${base}/api/relay${path}`, { method: "POST", headers: { origin: base, "x-herdr-update": "1" } });
+  const onlineOn = (relay: string): boolean => service.status().phase === "online" && service.status().relay === relay;
+  try {
+    assert.equal((await post("/start")).status, 200, "the PC's relay started");
+    await waitUntil(() => onlineOn(SEOUL_RELAY), "the PC on the regional relay", 30_000);
+    const offer = decodeOffer((await (await post("/offer")).json() as { url: string }).url);
+    assert.ok(offer, "the PC gave an offer");
+    assert.equal(offer.relay, SEOUL_RELAY);
+    const workspace = await live.createWorkspace({ cwd: mkdtempSync(join(root, "files-")), label: "two-relays" });
+    const pane = workspace.root_pane.pane_id;
+    const dialled: string[] = [];
+
+    await withBrowserPage(browser, {
+      viewport: { width: 1440, height: 900 },
+      contextOptions: { deviceScaleFactor: 1 },
+      timeoutMs: 30_000,
+      url: encodeOffer({ ...offer, name: "Two relays PC" }, origin),
+      beforeGoto: async (page, context) => {
+        await context.routeWebSocket((url) => relays.has(url.origin) || url.origin === SEOUL_RELAY, (ws) => {
+          dialled.push(new URL(ws.url()).origin);
+          relayBrowserSocket(ws, () => local(ws.url()));
+        });
+        await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" })));
+        page.on("pageerror", (error) => console.error("page error", error.stack));
+      },
+    }, async ({ page }) => {
+      try {
+        await page.locator('main[data-relay-state="confirm"]').waitFor();
+        await page.getByRole("button", { name: "Pair", exact: true }).click();
+        await page.locator(".app").waitFor();
+        // the next open signs in: its session is one the PC holds for a resume, as almost every open page's is
+        await page.reload();
+        await page.locator(".app").waitFor();
+        await page.locator(`.workspace-group[data-workspace=${JSON.stringify(workspace.workspace.workspace_id)}] .workspace-select`).first().click();
+        const stack = page.locator(`.terminal-stack[data-pane-owner=${JSON.stringify(pane)}]`);
+        await stack.locator(".xterm-screen").waitFor({ state: "attached" });
+        const text = (): Promise<string> => page.evaluate((rows) => [...document.querySelectorAll(rows)].map((row) => (row.textContent ?? "").replaceAll("\u00a0", " ")).join("\n"), shownRow(`.terminal-stack[data-pane-owner="${pane}"]`));
+        const shows = (line: string) => async (): Promise<boolean> => new RegExp(`^${line}\\s*$`, "m").test(await text());
+        const type = async (line: string): Promise<void> => {
+          await stack.locator(".xterm-screen").click();
+          await page.keyboard.type(`echo ${line}`);
+          await page.keyboard.press("Enter");
+        };
+        await waitUntil(async () => (await text()).trim() !== "", "the terminal's prompt", 30_000);
+        await type("through-the-regional-relay");
+        await waitUntil(shows("through-the-regional-relay"), "what was typed through the regional relay", 30_000);
+        assert.deepEqual([...new Set(dialled)], [SEOUL_RELAY], "the page is on the regional relay alone");
+        await page.evaluate(() => { document.documentElement.dataset["samePage"] = "yes"; });
+
+        const regional = relays.get(SEOUL_RELAY)!;
+        relays.delete(SEOUL_RELAY);
+        await regional.stop();
+        await waitUntil(() => onlineOn(GLOBAL_RELAY), "the PC on the global relay", 30_000);
+        const pcBack = performance.now();
+        // the PC prints something: it reaches the page once its terminal is live again
+        await paneSendText(pane, "echo from-the-pc");
+        await paneSendKeys(pane, ["Enter"]);
+        await waitUntil(shows("from-the-pc"), `the terminal back within ${BACK_MS / 1000} s of its PC`, BACK_MS);
+        console.log(`the terminal was back ${Math.round(performance.now() - pcBack)} ms after its PC was online on the global relay`);
+        await type("through-the-global-relay");
+        await waitUntil(shows("through-the-global-relay"), "what was typed through the global relay", 30_000);
+        assert.match((await paneRead({ paneId: pane })).text, /^through-the-global-relay\s*$/m, "herdr's own pane printed it");
+        assert.equal(await page.evaluate(() => document.documentElement.dataset["samePage"]), "yes", "the page never reloaded");
+        await live.shot(page, "two-relays-back.png");
+      } catch (error) {
+        await live.shot(page, "two-relays-failure.png").catch(() => undefined);
+        throw error;
+      }
+    });
+  } finally {
+    await site.stop(true);
+    await service.shutdown();
+    await app.stop();
+    await Promise.all([...relays.values()].map((relay) => relay.stop()));
+  }
+});
+console.log("PASS relay two relays");

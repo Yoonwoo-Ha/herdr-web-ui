@@ -6,7 +6,7 @@
 import type { ResumeRefusalCode } from "../crypto/resume-keys.ts";
 
 /** Refusal code 4011 (mirrors `RESUME_UNKNOWN_SESSION` in `packages/crypto/resume-keys.ts`). */
-const RESUME_UNKNOWN_SESSION_CODE: ResumeRefusalCode = 4011;
+export const RESUME_UNKNOWN_SESSION_CODE: ResumeRefusalCode = 4011;
 
 /** How far a direct lane got: the factory was asked, the app named the socket, it read the carrier's `assigned`, or it failed. */
 export type DirectLaneState = "asked" | "dialled" | "open" | "failed";

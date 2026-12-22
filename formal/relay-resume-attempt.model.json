@@ -42,6 +42,30 @@
       "before": "    this.session.proven();\n",
       "after": "",
       "breaks": "liveOnlyByProof"
+    },
+    {
+      "name": "an-attempt-waits-on-whatever-its-owner-says",
+      "before": "if (this.phase !== \"open\" || this.mayWait?.() !== true) { this.over(); return; }",
+      "after": "if (this.phase !== \"open\") { this.over(); return; }",
+      "breaks": "onlyAQuietAttemptWaitsOn"
+    },
+    {
+      "name": "a-taken-answer-gets-another-step",
+      "before": "if (this.phase !== \"open\" || this.mayWait?.() !== true) { this.over(); return; }",
+      "after": "if (this.mayWait?.() !== true) { this.over(); return; }",
+      "breaks": "theProofIsDueInOneStep"
+    },
+    {
+      "name": "a-relay-heard-after-4011-is-waited-on",
+      "before": "    if (this.absent && this.attempt.sessionUnknown) { this.leave(); return null; }\n",
+      "after": "",
+      "breaks": "nobodyWaitsForAPcThatKnowsNoSession"
+    },
+    {
+      "name": "a-lane-waits-on-after-4011",
+      "before": "      for (const lane of this.attempt.lanes) if (lane.waits) lane.detach();\n",
+      "after": "",
+      "breaks": "nobodyWaitsForAPcThatKnowsNoSession"
     }
   ]
 }
