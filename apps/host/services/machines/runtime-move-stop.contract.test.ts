@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,20 +7,23 @@ import type { MovePlanResponse, MoveStatus } from "../../../../packages/protocol
 import { herdrRpc, paneProcessInfo, paneSendKeys, paneSendText, workspaceCreate } from "../../herdr/client.ts";
 import type { RuntimeService } from "../../herdr-core/runtime-choice.ts";
 import { createServer } from "../../index.ts";
-import { closeTestWorkspaces } from "../../../../scripts/test-herdr.ts";
+import { privateTestHerdr } from "../../../../scripts/test-herdr.ts";
 
 const SECRET = "test-runtime-move-stop-secret";
 const WAIT_MS = 20_000;
-const root = realpathSync(mkdtempSync(join(tmpdir(), "ovis-runtime-move-stop-")));
+const root = realpathSync(mkdtempSync(join(tmpdir(), "ms-")));
 const facts: HerdrRuntimeFacts = { serving: "herdr", source: "detected", tui: { installed: true, running: true }, app_installed: false, switch_to: "herdr-core", locked: null };
 const runtimeService: RuntimeService = { facts: () => facts, request: () => ({ ok: true }), switching: () => false };
-const workspaces: string[] = [];
-let server: ReturnType<typeof createServer>;
+let server: ReturnType<typeof createServer> | undefined;
+/** a herdr of each test's own: the plan is of every pane there, so one another test or run opens in a shared one changes it */
+let herdr: Awaited<ReturnType<typeof privateTestHerdr>> | undefined;
+let sessions = 0;
+const socketBefore = process.env["HERDR_SOCKET"];
 
 const headers = { authorization: `Bearer ${SECRET}`, "content-type": "application/json", "x-herdr-update": "1" };
-const read = async (): Promise<Extract<MovePlanResponse, { available: true }>> => (await (await fetch(`http://127.0.0.1:${server.port}/api/runtime/move`, { headers })).json()) as Extract<MovePlanResponse, { available: true }>;
+const read = async (): Promise<Extract<MovePlanResponse, { available: true }>> => (await (await fetch(`http://127.0.0.1:${server!.port}/api/runtime/move`, { headers })).json()) as Extract<MovePlanResponse, { available: true }>;
 const stop = async (body: unknown): Promise<{ status: number; code: string | null }> => {
-  const response = await fetch(`http://127.0.0.1:${server.port}/api/runtime/move/stop`, { method: "POST", headers, body: JSON.stringify(body) });
+  const response = await fetch(`http://127.0.0.1:${server!.port}/api/runtime/move/stop`, { method: "POST", headers, body: JSON.stringify(body) });
   const answer = (await response.json()) as { error?: { code: string } };
   return { status: response.status, code: answer.error?.code ?? null };
 };
@@ -36,7 +39,6 @@ async function until<T>(what: string, look: () => Promise<T>, done: (value: T) =
 
 async function newPane(label: string): Promise<string> {
   const created = await workspaceCreate({ cwd: root, label });
-  workspaces.push(created.workspace.workspace_id);
   return created.root_pane.pane_id;
 }
 
@@ -55,28 +57,32 @@ const shellInFront = async (pane: string): Promise<boolean> => {
 };
 
 async function waitingMove(): Promise<void> {
-  const { plan, status } = await read();
-  if (status.state === "waiting") return;
-  const started = await fetch(`http://127.0.0.1:${server.port}/api/runtime/move`, { method: "POST", headers, body: JSON.stringify({ revision: plan.revision }) });
+  const { plan } = await read();
+  const started = await fetch(`http://127.0.0.1:${server!.port}/api/runtime/move`, { method: "POST", headers, body: JSON.stringify({ revision: plan.revision }) });
   expect(started.status).toBe(202);
   expect((await read()).status.state).toBe("waiting");
 }
 
 let agentPane: string;
 
-beforeAll(async () => {
-  server = createServer({ port: 0, hostname: "127.0.0.1", token: SECRET, stateDir: join(root, "state"), runtimeService });
+beforeEach(async () => {
+  const dir = join(root, `h${++sessions}`);
+  herdr = await privateTestHerdr(dir);
+  process.env["HERDR_SOCKET"] = herdr.socket;
+  server = createServer({ port: 0, hostname: "127.0.0.1", token: SECRET, stateDir: join(dir, "app"), runtimeService });
   agentPane = await newPane("move-stop-agent");
   await herdrRpc("pane.report_agent", { pane_id: agentPane, source: "manual", agent: "codex", state: "working" });
-});
-afterAll(async () => {
-  await fetch(`http://127.0.0.1:${server.port}/api/runtime/move`, { method: "DELETE", headers }).catch(() => undefined);
-  await server.stop();
-  try { await closeTestWorkspaces(workspaces); }
-  finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+}, WAIT_MS * 2);
+afterEach(async () => {
+  if (server) await fetch(`http://127.0.0.1:${server.port}/api/runtime/move`, { method: "DELETE", headers }).catch(() => undefined);
+  await server?.stop();
+  server = undefined;
+  if (socketBefore === undefined) delete process.env["HERDR_SOCKET"]; else process.env["HERDR_SOCKET"] = socketBefore;
+  const mine = herdr;
+  herdr = undefined;
+  await mine?.stop();
+}, WAIT_MS * 2);
+afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 describe("ending a busy pane from the move's wait", () => {
   it("is refused while no move waits", async () => {
@@ -103,7 +109,7 @@ describe("ending a busy pane from the move's wait", () => {
     const pane = await running("move-stop-refusals", "sleep 600");
     await waitingMove();
     const foreign = { authorization: headers.authorization, "content-type": headers["content-type"] };
-    const response = await fetch(`http://127.0.0.1:${server.port}/api/runtime/move/stop`, { method: "POST", headers: foreign, body: JSON.stringify({ pane_id: pane }) });
+    const response = await fetch(`http://127.0.0.1:${server!.port}/api/runtime/move/stop`, { method: "POST", headers: foreign, body: JSON.stringify({ pane_id: pane }) });
     expect(response.status).toBe(403);
     expect(await stop({})).toEqual({ status: 400, code: "invalid_pane" });
     expect(await stop({ pane_id: pane, force: "yes" })).toEqual({ status: 400, code: "invalid_force" });
@@ -129,7 +135,7 @@ describe("ending a busy pane from the move's wait", () => {
     const second = await running("move-stop-all-b", "sleep 600");
     await waitingMove();
     const all = async (body: unknown) => {
-      const response = await fetch(`http://127.0.0.1:${server.port}/api/runtime/move/stop-all`, { method: "POST", headers, body: JSON.stringify(body) });
+      const response = await fetch(`http://127.0.0.1:${server!.port}/api/runtime/move/stop-all`, { method: "POST", headers, body: JSON.stringify(body) });
       return { status: response.status, answer: (await response.json()) as { token?: string; panes?: { pane_id: string }[]; error?: { code: string } } };
     };
     const offered = await all({});
