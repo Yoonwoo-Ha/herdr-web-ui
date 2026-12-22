@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { openOmoAsks } from "../agents/omo/omo-questions.ts";
 
 import { promptWaitEnded } from "./prompt-askings.ts";
-import { isHermesForeground } from "./prompt-answer-keys.ts";
+import { isHermesForeground } from "../agents/hermes/hermes-process.ts";
 import { parseInteractivePrompt, onPromptAnswering } from "./prompt-read.ts";
 import { handlePromptRequest } from "./prompt.ts";
 

@@ -13,7 +13,7 @@ import { omoApprovals } from "../approvals/omo.ts";
 import { ompApprovals } from "../approvals/omp.ts";
 import { piApprovals } from "../approvals/pi.ts";
 import { answerServed, questionClosed, withServedAsk } from "./codex/codex-question.ts";
-import { boundCopilotQuestion, dialogs, ownDialogs, recordedApproval, type PromptDriver } from "./agent-prompt.ts";
+import { boundCopilotQuestion, dialogs, ownDialogs, recordedApproval, type Keyboard, type PromptDriver } from "./agent-prompt.ts";
 import { commandSource, type AgentCommandSource, type CommandAgent } from "../skills/index.ts";
 import { cliProbe, codexProbe, type ModelProbe } from "./agent-model-probe.ts";
 import { codexModel, socketModel, type ModelHost } from "./agent-model.ts";
@@ -30,10 +30,13 @@ import { sessionResume } from "./common/resume.ts";
 import { isDshProcess } from "./dsh/dsh.ts";
 import { isGjcProcess } from "./gjc/gjc-runtime.ts";
 import { isGeminiProcess } from "./gemini/store.ts";
+import { isHermesForeground } from "./hermes/hermes-process.ts";
+import { isKiroChatProcess } from "./kiro/kiro.ts";
 import { isOmoProcess, omoProcessIdentity } from "./omo/omo.ts";
 import { startDshTui } from "./dsh/dsh-launch.ts";
 import { omoCommand, sendOmoCommand } from "./omo/omo-send.ts";
 import { parseGjcSuggestion, parseOmpSuggestion } from "./omp/omp-input.ts";
+import { isPiProcess } from "./pi/pi.ts";
 import { openCodeCommand, sendOpenCodeCommand, type OpenCodeCommandContext } from "./opencode/opencode-send.ts";
 
 type Launcher = { program: string; abandon(): void };
@@ -109,6 +112,8 @@ type Registry = {
 };
 
 const omoCommands = { route: omoCommand, send: sendOmoCommand };
+/** Antigravity and Devin: one the terminal started as its first program stands where a shell would, so only an idle shell tells that it left. */
+const unlessIdleShell = { afterTrust: true, fallback: true } satisfies Keyboard;
 const drivers = {
   claude: {
     models: cliProbe("claude"),
@@ -131,7 +136,9 @@ const drivers = {
   pi: {
     models: cliProbe("pi"),
     model: socketModel, backslashContinuesLine: true, commands: omoCommands, approval: piApprovals,
-    prompt: dialogs("pi"), stream: streamReaders.pi, resume: sessionResume("pi"),
+    // herdr names an omo pane pi too, and omo is pi's own build; omo's cards on such a pane keep their own checks
+    prompt: dialogs("pi", { keyboard: { programs: ["pi", "omo"], runs: entry => isPiProcess(entry.argv ?? []), windows: true, cards: "pi-", afterTrust: true } }),
+    stream: streamReaders.pi, resume: sessionResume("pi"),
   },
   omo: {
     models: cliProbe("omo"),
@@ -143,7 +150,7 @@ const drivers = {
   },
   omp: {
     models: cliProbe("omp"),
-    approval: ompApprovals, prompt: dialogs("omp", { suggestion: parseOmpSuggestion }),
+    approval: ompApprovals, prompt: dialogs("omp", { suggestion: parseOmpSuggestion, keyboard: { programs: ["omp"], windows: true, drafts: true } }),
     stream: streamReaders.omp, resume: sessionResume("omp", "-r"),
     rewriteCommand: text => text.trim() === "/model" ? "/switch" : text,
     terminalModelReason: () => "omp lists its models only by refreshing its sign-in: pick one in its terminal with /model",
@@ -169,17 +176,24 @@ const drivers = {
     commands: { sessionBound: true, route: openCodeCommand, send: sendOpenCodeCommand }, prompt: dialogs("opencode"),
     page: pageReaders.opencode, resume: sessionResume("opencode"),
   },
-  devin: { models: cliProbe("devin"), prompt: ownDialogs("devin"), page: pageReaders.devin, resume: sessionResume("devin") },
-  hermes: { prompt: dialogs("hermes", { approval: recordedApproval("hermes") }), page: pageReaders.hermes, resume: sessionResume("hermes") },
+  devin: { models: cliProbe("devin"), prompt: ownDialogs("devin", unlessIdleShell), page: pageReaders.devin, resume: sessionResume("devin") },
+  hermes: {
+    // on Windows its cards stay for the terminal, as an approval its reader leaves out
+    prompt: dialogs("hermes", { approval: recordedApproval("hermes"), keyboard: { runs: isHermesForeground, windows: false, fallback: true, below: true } }),
+    page: pageReaders.hermes, resume: sessionResume("hermes"),
+  },
   grok: { models: cliProbe("grok"), stream: streamReaders.grok, resume: sessionResume("grok") },
   agy: {
-    models: cliProbe("agy"), prompt: ownDialogs("agy", recordedApproval("agy")), stream: streamReaders.agy, resume: sessionResume("agy"),
+    models: cliProbe("agy"), prompt: ownDialogs("agy", unlessIdleShell, recordedApproval("agy")), stream: streamReaders.agy, resume: sessionResume("agy"),
     model: (_pane, host) => host.agy(), typedModel: true,
     terminalModelReason: (canType) => canType
       ? "Ovis could not read Antigravity's models or its status row: pick one in its terminal with /model"
       : "Ovis types /model for Antigravity only on herdr-core: pick one in its terminal",
   },
-  kiro: { prompt: ownDialogs("kiro", recordedApproval("kiro")), page: pageReaders.kiro },
+  kiro: {
+    prompt: ownDialogs("kiro", { runs: ({ argv }) => Array.isArray(argv) && isKiroChatProcess(argv), windows: true, fallback: true, below: true }, recordedApproval("kiro")),
+    page: pageReaders.kiro,
+  },
   kimi: { stream: streamReaders.kimi },
   gemini: { launch: { shell: true, windows: true, process: isGeminiProcess }, stream: streamReaders.gemini },
   muse: { stream: streamReaders.muse },

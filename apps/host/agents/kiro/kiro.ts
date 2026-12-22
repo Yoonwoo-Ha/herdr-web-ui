@@ -39,6 +39,21 @@ export function kiroSessionsDirectory(environ: readonly string[]): string | null
 
 const KIRO_TUI_NON_CHAT = new Set(["-h", "--help", "-V", "--version", "validate-theme", "theme", "powers", "login", "logout", "whoami", "mcp", "update", "settings", "agent", "profile", "diagnostic", "issue", "crew", "integrations", "help"]);
 
+/** The launcher's own options that start its chat (`kiro-cli --help`, 3.13.0), and those of them that take a value. */
+const KIRO_LAUNCH_FLAG_RE = /^(?:--(?:tui|legacy-ui|classic|v2|v3|resume|resume-picker|list|cloud|verbose|(?:agent|resume-id|repo)=.*)|-r|-v+)$/s;
+const KIRO_LAUNCH_VALUES = new Set(["--agent", "--resume-id", "--repo"]);
+
+/** `kiro-cli [options] [chat …]`: another command, or an option not known to start the chat, is not it. */
+function startsKiroChat(words: readonly string[]): boolean {
+  for (let at = 0; at < words.length; at += 1) {
+    const word = words[at]!;
+    if (word === "chat") return true;
+    if (KIRO_LAUNCH_VALUES.has(word) && at + 1 < words.length) at += 1;
+    else if (!KIRO_LAUNCH_FLAG_RE.test(word)) return false;
+  }
+  return true;
+}
+
 /**
  * Kiro CLI's chat TUI as herdr reports its foreground group: the `kiro-cli` launcher, the `kiro-cli-chat chat`
  * binary, or the bundled `bun … /kiro-cli/tui.js [chat …]` the binary starts, which 3.13 keeps in
@@ -48,7 +63,7 @@ export function isKiroChatProcess(argv: readonly unknown[]): boolean {
   if (!argv.every((word) => typeof word === "string")) return false;
   const words = argv as readonly string[];
   const program = basename(words[0] ?? "");
-  if (program === "kiro-cli" && (words.length === 1 || words[1] === "chat")) return true;
+  if (program === "kiro-cli" && startsKiroChat(words.slice(1))) return true;
   if (program === "kiro-cli-chat" && words[1] === "chat") return true;
   const tui = words.findIndex((word, index) => index > 0 && /\/kiro-cli\/(?:runtime\/[^/]+\/)?tui\.js$/.test(word));
   if (tui <= 0) return false;

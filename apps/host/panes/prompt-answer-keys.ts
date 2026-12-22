@@ -2,14 +2,14 @@ import type { InteractivePrompt, PromptAnswer } from "../../../packages/protocol
 import { CODEX_MENU_ROW_LIKE } from "../dialogs/codex.ts";
 import { agentProcesses, ompTranscriptPath } from "./transcript-paths.ts";
 import { paneGet, paneProcessInfo } from "../herdr/client.ts";
-import { isKiroChatProcess } from "../agents/kiro/kiro.ts";
+import { agentDriver } from "../agents/agent-driver.ts";
+import type { Keyboard } from "../agents/agent-prompt.ts";
+import { jobProcessesBelow } from "../platform/foreground-job.ts";
 import { plainPosixShell } from "../platform/shell-quote.ts";
-import { isPiProcess } from "../agents/pi/pi.ts";
 import { OmoAskReader, ompAsksAfter } from "../agents/common/omo-ask.ts";
 import { ompOpenCall } from "../agents/omp/omp-ask.ts";
 import { piAskActivity } from "../agents/pi/pi-ask-bridge.ts";
 import { type AnswerStep, KEY, type ParsedPrompt, keySteps, navigationKeys, parsedByPublicPrompt } from "../dialogs/shared.ts";
-import { isHermesInstalledLauncher } from "../../../packages/hc/agent-identity.ts";
 import type { RecordOutcome } from "./record-cards.ts";
 
 export class InvalidAnswer extends Error {}
@@ -145,20 +145,6 @@ export class KeyRefused extends Error {}
 
 class PiAskFormOpen extends KeyRefused {}
 
-/**
- * Whether omp itself holds the pane's input: one of its own processes is in the pane's foreground (herdr's
- * `pane.process_info`). herdr keeps naming the pane omp while omp is stopped behind its shell (job control,
- * live-verified with herdr 0.9.5: the foreground is then the shell alone), and the screen can still show omp's
- * last dialog: a key answered there would go to the shell. Unknown (herdr did not answer) is not omp's. Windows
- * has no job control and no foreground process group (process_info names only the shell there,
- * windows-processes.ts), so nothing can stand in front of a running omp: its panes are read as before.
- */
-export async function ompOwnsInput(paneId: string, signal?: AbortSignal): Promise<boolean> {
-  if (process.platform === "win32") return true;
-  const info = await untilAborted(paneProcessInfo(paneId), signal);
-  return agentProcesses(info?.foreground_processes ?? [], "omp").length > 0;
-}
-
 export function untilAborted<T>(look: Promise<T>, signal?: AbortSignal): Promise<T | undefined> {
   const settled = look.catch(() => undefined);
   if (!signal) return settled;
@@ -170,107 +156,39 @@ export function untilAborted<T>(look: Promise<T>, signal?: AbortSignal): Promise
   });
 }
 
-class OmpNotInFront extends KeyRefused {}
+class NotInFront extends KeyRefused {}
 
 export class PiNotInFront extends KeyRefused {}
 
-/**
- * Whether pi itself holds the pane's input, as ompOwnsInput asks for omp: the screen pi leaves behind
- * when it ends, its last dialog with one line of the shell's under it, reads like a dialog over an
- * extension's status line (piFooterLines), and a key answered there would go to the shell. herdr
- * names an omo pane pi too, and omo is pi's own build. Unknown (herdr did not answer) is not pi's.
- * Windows lists no foreground process group: read as before. A cancelled answer's signal is not
- * awaited here: its moves end as they did before this look (the answer path decides on cancelling).
- */
-export async function piOwnsInput(paneId: string): Promise<boolean> {
-  if (process.platform === "win32") return true;
-  const info = await paneProcessInfo(paneId).catch(() => null);
-  return (info?.foreground_processes ?? []).some((entry) => isPiProcess(entry.argv ?? [])
-    || agentProcesses([entry], "pi").length > 0 || agentProcesses([entry], "omo").length > 0);
+/** Whether the pane's agent has its input, as its `keyboard` tells it (agent-prompt.ts). `signal` ends the look, unanswered. */
+export async function ownsInput(keyboard: Keyboard, paneId: string, signal?: AbortSignal): Promise<boolean> {
+  if (process.platform === "win32" && keyboard.windows !== undefined) return keyboard.windows;
+  const info = await untilAborted(paneProcessInfo(paneId), signal);
+  const front = info?.foreground_processes ?? [];
+  const { programs, runs } = keyboard;
+  const its = (entry: (typeof front)[number]): boolean => runs?.(entry) === true || programs?.some((name) => agentProcesses([entry], name).length > 0) === true;
+  if (programs || runs) return front.some(its) || (keyboard.below === true && front.length === 1
+    && (await untilAborted(jobProcessesBelow(front[0]!.pid), signal))?.some(its) === true);
+  // the test of an idle shell in front that a typed command makes (shell-agents.ts): an agent the terminal started as its
+  // first program is its own group's leader too, so the group alone does not tell
+  return !(typeof info?.shell_pid === "number" && info.foreground_process_group_id === info.shell_pid
+    && front.length === 1 && front[0]!.pid === info.shell_pid && plainPosixShell(front[0]!.argv ?? []));
 }
 
-/**
- * Whether Hermes holds the pane's input (it is the pane's foreground process), not a shell it was
- * suspended behind (Ctrl+Z), where herdr still names the pane Hermes and anything run there can show an
- * approval's text. Unknown (herdr did not answer) is not Hermes's, and neither is Windows, which lists no
- * foreground process group: its approval stays for the terminal there, as one this reader leaves out.
- */
-export async function hermesOwnsInput(paneId: string): Promise<boolean> {
-  if (process.platform === "win32") return false;
-  const info = await paneProcessInfo(paneId).catch(() => null);
-  return (info?.foreground_processes ?? []).some(isHermesForeground);
-}
-
-/**
- * Whether Kiro CLI holds the pane's input (its chat TUI is in the pane's foreground), not a shell it was suspended
- * behind (Ctrl+Z) or exited to: the screen can still hold Kiro's approval box after it leaves, and a key answered
- * there would go to the shell. Windows lists no foreground process group, so Kiro stays readable there.
- */
-export async function kiroOwnsInput(paneId: string): Promise<boolean> {
-  if (process.platform === "win32") return true;
-  const info = await paneProcessInfo(paneId).catch(() => null);
-  return (info?.foreground_processes ?? []).some((entry) => Array.isArray(entry.argv) && isKiroChatProcess(entry.argv));
-}
-
-/**
- * Whether an idle shell holds the pane's input: Antigravity or Devin exited or was suspended, and its last dialog can
- * stay above a shell row shaped like its own last row, where a key answered would go to the shell. The test of an idle
- * shell in front that a typed command makes (shell-agents.ts): an agy the terminal started as its first program is its
- * own group's leader too, so the group alone does not tell. An unknown answer (Windows, a failed read) keeps the card.
- */
-export async function idleShellHoldsInput(paneId: string): Promise<boolean> {
-  const info = await paneProcessInfo(paneId).catch(() => null);
-  const processes = info?.foreground_processes ?? [];
-  return typeof info?.shell_pid === "number" && info.foreground_process_group_id === info.shell_pid
-    && processes.length === 1 && processes[0]!.pid === info.shell_pid && plainPosixShell(processes[0]!.argv ?? []);
-}
-
-/**
- * The foreground process is Hermes itself: its own executable, Python running its entry script,
- * or the installer's inline CLI launcher. Other Python code must not take an approval's keys
- * even when its arguments contain a path named Hermes.
- */
-export function isHermesForeground(entry: { name?: string | null; argv0?: string | null; argv?: readonly string[] | null }): boolean {
-  const named = (value: string) => {
-    const lower = value.toLowerCase();
-    return lower === "hermes" || lower === "hermes.exe" || lower.endsWith("/hermes") || lower.endsWith("\\hermes.exe");
-  };
-  const argv = entry.argv ?? [];
-  if (isHermesInstalledLauncher(argv)) return true;
-  const first = argv[0] ?? entry.argv0 ?? entry.name ?? "";
-  if (named(first)) return true;
-  const interpreter = (first.split(/[\\/]/).pop() ?? "").toLowerCase();
-  if (!/^python[\d.]*(?:\.exe)?$/u.test(interpreter)) return false;
-  // Python's own options before the script, read as Python reads them, combined flags included (-uX opt): -c and -m
-  // run something else, -X/-W/-Q take a value (the rest of the argument, or the next one), and a long option this
-  // does not know may take one too, so it is no Hermes
-  for (let at = 1; at < argv.length; at += 1) {
-    const arg = argv[at]!;
-    if (arg === "--") return named(argv[at + 1] ?? "");
-    if (arg.startsWith("--")) return false;
-    if (!arg.startsWith("-") || arg === "-") return named(arg);
-    for (let flag = 1; flag < arg.length; flag += 1) {
-      const option = arg[flag]!;
-      if (option === "c" || option === "m") return false;
-      if (option === "X" || option === "W" || option === "Q") {
-        if (flag === arg.length - 1) at += 1;
-        break;
-      }
-    }
-  }
-  return false;
-}
+export const piOwnsInput = (paneId: string): Promise<boolean> => ownsInput(agentDriver("pi").prompt.keyboard!, paneId);
 
 export class MoveLapsed extends KeyRefused {}
 
 /**
  * Right before each key an answer or a move sends: a pi-ask form that opened since the read takes none of them,
- * and an omp stopped behind its shell since the read takes none either: the shell would. A stop between this
- * look and herdr writing the key is not seen: herdr's send_keys takes no condition on the foreground.
+ * and an agent whose every card is looked at (Keyboard) and that lost the input since the read takes none either: the
+ * shell would. A stop between this look and herdr writing the key is not seen: herdr's send_keys takes no condition
+ * on the foreground.
  */
 export async function beforeKey(paneId: string, agent: string, deadline: AbortSignal): Promise<void> {
   if (agent === "pi" && await piAskRefusesKeys(paneId, deadline)) throw new PiAskFormOpen();
-  if (agent === "omp" && !(await ompOwnsInput(paneId, deadline))) throw new OmpNotInFront();
+  const keyboard = agentDriver(agent).prompt?.keyboard;
+  if (keyboard && keyboard.cards === undefined && !(await ownsInput(keyboard, paneId, deadline))) throw new NotInFront();
 }
 
 export class DshNotAsking extends KeyRefused {}
