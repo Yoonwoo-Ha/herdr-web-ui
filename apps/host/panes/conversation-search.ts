@@ -13,12 +13,14 @@ export const SEARCH_MS = 1000;
 export const SEARCH_MATCHES = 50;
 
 export async function searchConversationPages(read: (page: ConversationPage) => Promise<RecognizedConversation>, pattern: RegExp,
-  { before, historyId }: { before?: string | undefined; historyId?: string | undefined }, now: () => number = () => performance.now()): Promise<ConversationSearchResponse> {
+  { before, historyId, signal }: { before?: string | undefined; historyId?: string | undefined; signal?: AbortSignal }, now: () => number = () => performance.now()): Promise<ConversationSearchResponse> {
   const started = now();
   const matches: ConversationSearchResponse["matches"] = [];
   let cursor = before;
   let history = historyId;
   for (let pages = 1; ; pages++) {
+    // a search box that was closed reads no further page, on this PC or on another one
+    signal?.throwIfAborted();
     const page = await read({ ...(cursor === undefined ? {} : { before: cursor }), prompts: MAX_PAGE_PROMPTS }).catch((error: unknown) => {
       throw error instanceof ConversationUnavailable && cursor !== undefined ? new HistoryChanged() : error;
     });

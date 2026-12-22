@@ -140,3 +140,14 @@ it("answers 409 when a search's next page finds no conversation to read any more
   expect(gone.status).toBe(409);
   expect((await gone.json() as { error: { code: string } }).error.code).toBe("history_changed");
 });
+
+it("reads no further page once the asker is gone", async () => {
+  const asker = new AbortController();
+  const read = spyOn(conversation, "paneConversation").mockImplementation(() => {
+    if (read.mock.calls.length === 2) asker.abort();
+    return Promise.resolve({ source: "codex-transcript", turns: [], metadata: { model: null, reasoning_effort: null }, cursor: `c${read.mock.calls.length}`, history_id: "h1", version: "v" });
+  });
+  const url = new URL("http://x/api/pane/conversation/search?pane_id=w1:p1&q=flag");
+  await handlePaneRequest(new Request(url, { signal: asker.signal }), url, url.pathname, {}, agents);
+  expect(read.mock.calls.length).toBe(2);
+});

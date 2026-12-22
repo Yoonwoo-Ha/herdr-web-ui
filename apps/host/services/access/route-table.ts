@@ -139,7 +139,7 @@ export const ROUTES = {
   "pane/commands": { pc: "api", wait: "short", local: true, watcher: "refused" },
   "pane/conversation": { pc: "api", wait: "short", local: true, watcher: "passes" },
   "pane/conversation/image": { pc: "api", wait: "short", local: true, watcher: "passes" },
-  "pane/conversation/search": { pc: null, local: true, watcher: "passes" },
+  "pane/conversation/search": { pc: "api", wait: "short", local: true, watcher: "passes" },
   "pane/conversation/tool-output": { pc: "api", wait: "short", local: true, watcher: "passes" },
   "pane/docs": { pc: "api", wait: "short", local: true, watcher: "refused" },
   "pane/files": { pc: "api", wait: "short", local: true, watcher: "refused" },

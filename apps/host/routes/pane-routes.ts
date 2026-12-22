@@ -297,7 +297,7 @@ export async function handlePaneRequest(request: Request, url: URL, pathname: st
     const historyId = url.searchParams.get("history_id") ?? undefined;
     try {
       const read = (page: ConversationPage) => agents.conversation(paneId, page);
-      return jsonResponse(await searchConversationPages(read, pattern, { before, historyId }), 200, { "cache-control": "no-store" });
+      return jsonResponse(await searchConversationPages(read, pattern, { before, historyId, signal: request.signal }), 200, { "cache-control": "no-store" });
     } catch (error) {
       if (error instanceof HistoryChanged || error instanceof DevinHistoryChanged) return jsonResponse({ error: { code: "history_changed", message: error.message } }, 409);
       if (error instanceof ConversationReadPending) return jsonResponse({ error: { code: "conversation_read_pending", message: error.message } }, 503, { "cache-control": "no-store" });
