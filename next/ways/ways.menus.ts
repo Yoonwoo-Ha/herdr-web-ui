@@ -1,6 +1,7 @@
 import { deepEqual, equal, match, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
 import type { Change, Pane, Pc, Workspace } from "../protocol/v1.ts";
+import { projectNextSettings } from "../protocol/preferences.ts";
 import type { ScriptedPc } from "./server.ts";
 import { gone, picks, see, tap, until, type Ways } from "./ways.ts";
 import { fingers, middle } from "./ways.terminal.ts";
@@ -273,6 +274,8 @@ export const MENU_WAYS: Ways = {
     await see(page.getByRole("button", { name: /환불 메일 문구/ }));
     await out(page);
     deepEqual(await menuOf(page, row(page, "pc", "/pc/mini|")), ["New workspace", "Rename…", "Disconnect", "Hide on this device", "Remove PC…"]);
+    // under its name it says whether it runs, how it is reached and with what
+    for (const says of ["On · by its address", "Runtime: herdr-core"]) await see(menu(page).getByText(says, { exact: true }));
     await entry(page, "New workspace").click();
     await until(() => new URL(page.url()).pathname === "/next/pc/mini/new");
   } },
@@ -317,7 +320,15 @@ export const MENU_WAYS: Ways = {
     await open("/next/pane/pay/terminal");
     await menuOf(page, row(page, "workspace", "|checkout"));
     await entry(page, "Rename workspace").click();
-    await page.getByRole("dialog").getByRole("textbox", { name: "Workspace name" }).fill("till");
+    // its name is written where it stands
+    const written = page.locator(".list").getByRole("textbox", { name: "Workspace name" });
+    await until(() => written.evaluate((field) => field === document.activeElement));
+    equal(await written.inputValue(), "checkout-api");
+    await written.press("Escape");
+    await gone(written);
+    await menuOf(page, row(page, "workspace", "|checkout"));
+    await entry(page, "Rename workspace").click();
+    await written.fill("till");
     await page.keyboard.press("Enter");
     await menuOf(page, row(page, "tab", "pay-tab"));
     await entry(page, "Move tab right").click();
@@ -653,10 +664,118 @@ export const MENU_WAYS: Ways = {
     await menuOf(page, row(page, "tab", "retry-tab"));
     await entry(page, "Close other tabs").click();
     await see(asks(page).getByText("Close 2 tabs?"));
-    await asks(page).getByRole("button", { name: "Close" }).click();
+    await asks(page).getByRole("button", { name: "Close 2 tabs", exact: true }).click();
     await until(() => page.url().includes("/pane/retry"));
     await see(page.getByRole("alert"));
     deepEqual(pc.layouts, [{ do: "close_tab", tab: "pay-tab" }, { do: "close_tab", tab: "export-tab" }]);
+  } },
+
+  "a tab is pinned as in today's Ovis: it stands first and small, for every device, and is closed with no other": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    for (const id of ["pay", "export", "retry"]) pc.change(id, { term: `term_${id}`, status: "idle" });
+    pc.onChange = (change) => {
+      const home = pc.entities.get("workspace:checkout") as Workspace;
+      if (change.do === "place_tab") pc.put({ ...home, tabs: [...home.tabs.filter((tab) => tab !== change.tab), change.tab] });
+      if (change.do !== "close_tab") return null;
+      const id = change.tab.replace("-tab", "");
+      pc.put({ ...home, panes: home.panes.filter((pane) => pane !== id), tabs: home.tabs.filter((tab) => tab !== change.tab) });
+      pc.gone(`tab:${change.tab}`, `pane:${id}`);
+      return null;
+    };
+    const tabs = async (...ids: string[]): Promise<void> => until(async () => (await page.locator("[data-tab]").evaluateAll((all) => all.map((tab) => `${(tab as HTMLElement).dataset["tab"]}${"pinned" in (tab as HTMLElement).dataset ? "!" : ""}`))).join() === ids.join());
+    const tab = (id: string): Locator => row(page, "tab", `${id}-tab`), pins = (): unknown => pc.preferences["pinnedTabs"];
+    await open("/next/pane/pay");
+    const wide = (await tab("retry").boundingBox())!.width;
+    ok((await menuOf(page, tab("retry"))).join().includes("Rename tab,Pin tab,Close tab"));
+    await entry(page, "Pin tab").click();
+    // under the key today's Ovis has for it, so that it is pinned there too
+    await tabs("retry-tab!", "pay-tab", "export-tab");
+    deepEqual(pins(), ["local||term_retry"]);
+    const small = (await tab("retry").boundingBox())!.width;
+    ok(small >= 44 && small < 60 && small < wide, `${wide} ${small}`);
+    // it says its name and that it is pinned to who does not see it
+    equal(await tab("retry").getByRole("link", { name: "재시도 테스트" }).getAttribute("aria-description"), "Pinned");
+    // today's Ovis pins another one
+    pc.preferencesRev++;
+    Object.assign(pc.preferences, { pinnedTabs: ["local||term_retry", "local||term_export"] });
+    pc.put({ ...pc.entities.get("pc") as Pc, settings: projectNextSettings(pc.preferences) });
+    await tabs("export-tab!", "retry-tab!", "pay-tab");
+    // each goes among its own, and none of them with the others
+    ok(!(await menuOf(page, tab("pay"))).some((name) => /^(?:Move tab|Close other|Close tabs)/.test(name)));
+    await page.keyboard.press("Escape");
+    const its = await menuOf(page, tab("export"));
+    deepEqual(its.filter((name) => /^(?:Move tab|Unpin|Close)/.test(name)), ["Move tab right", "Unpin tab", "Close tab", "Close other tabs", "Close tabs to the right"]);
+    await entry(page, "Move tab right").click();
+    await tabs("retry-tab!", "export-tab!", "pay-tab");
+    // the row shows it before the PC has heard of it
+    await until(() => pc.layouts.length > 0);
+    deepEqual(pc.layouts, [{ do: "place_tab", tab: "export-tab", before: null }]);
+    // one that is pinned while somebody is asked stays
+    await menuOf(page, tab("retry"));
+    await entry(page, "Close other tabs").click();
+    await see(asks(page).getByText("Close 1 tab?"));
+    pc.preferencesRev++;
+    Object.assign(pc.preferences, { pinnedTabs: ["local||term_retry", "local||term_export", "local||term_pay"] });
+    pc.put({ ...pc.entities.get("pc") as Pc, settings: projectNextSettings(pc.preferences) });
+    await gone(asks(page));
+    await menuOf(page, tab("pay"));
+    await entry(page, "Unpin tab").click();
+    await tabs("retry-tab!", "export-tab!", "pay-tab");
+    deepEqual(pins(), ["local||term_retry", "local||term_export"]);
+    // itself it is closed only by who says so once more, though nothing works in it, and its pin goes with it
+    await tab("export").getByRole("link").click({ button: "middle" });
+    await see(asks(page).getByText("It is a pinned tab."));
+    await asks(page).getByRole("button", { name: "Close tab", exact: true }).click();
+    await tabs("retry-tab!", "pay-tab");
+    await until(() => JSON.stringify(pins()) === JSON.stringify(["local||term_retry"]));
+    // a PC that does not say which terminal is in it has no pin to give
+    pc.change("pay", { term: undefined });
+    await until(async () => { const all = await menuOf(page, tab("pay")); await page.keyboard.press("Escape"); return !all.includes("Pin tab"); });
+    // but one that today's Ovis gave it by its tab holds: it is closed neither with the others nor without a question
+    pc.preferencesRev++;
+    Object.assign(pc.preferences, { pinnedTabs: ["local|pay-tab|"] });
+    pc.put({ ...pc.entities.get("pc") as Pc, settings: projectNextSettings(pc.preferences) });
+    await tabs("pay-tab!", "retry-tab");
+    ok(!(await menuOf(page, tab("retry"))).includes("Close other tabs"));
+    await page.keyboard.press("Escape");
+    ok((await menuOf(page, tab("pay"))).includes("Unpin tab"));
+    await page.keyboard.press("Escape");
+    await tab("pay").getByRole("link").click({ button: "middle" });
+    await see(asks(page).getByText("It is a pinned tab."));
+  } },
+
+  "a tab that another device pins while others are being closed is not closed with them": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    for (const id of ["pay", "export", "retry"]) pc.change(id, { term: `term_${id}`, status: "idle" });
+    const closed: string[] = [], tab = (id: string): Locator => row(page, "tab", `${id}-tab`);
+    pc.onChange = async (change) => {
+      if (change.do !== "close_tab") return null;
+      closed.push(change.tab);
+      if (closed.length > 1) return null;
+      const other = change.tab === "export-tab" ? "retry" : "export";
+      pc.preferencesRev++;
+      Object.assign(pc.preferences, { pinnedTabs: [`local||term_${other}`] });
+      pc.put({ ...pc.entities.get("pc") as Pc, settings: projectNextSettings(pc.preferences) });
+      await tab(other).and(page.locator("[data-pinned]")).waitFor();
+      const home = pc.entities.get("workspace:checkout") as Workspace, id = change.tab.replace("-tab", "");
+      pc.put({ ...home, panes: home.panes.filter((pane) => pane !== id), tabs: home.tabs.filter((tab) => tab !== change.tab) });
+      pc.gone(`tab:${change.tab}`, `pane:${id}`);
+      return null;
+    };
+    await open("/next/pane/pay");
+    await menuOf(page, tab("pay"));
+    await entry(page, "Close other tabs").click();
+    await asks(page).getByRole("button", { name: "Close 2 tabs", exact: true }).click();
+    await until(async () => await page.locator("[data-tab]").count() === 2);
+    await page.waitForTimeout(300);
+    equal(closed.length, 1);
+  } },
+
+  "the menu of the PC of the page says that it is reached through a relay, once it is": { ...PC, async walk({ page, open }) {
+    await page.addInitScript(`globalThis.ovisWay = (near) => ({ ...near, pcs: { list: () => [{ address: "", id: null, name: "", relayed: true }], follow: () => {} } });`);
+    await open("/next/pane/pay");
+    await menuOf(page, page.locator('[data-menu^="pc:|"]').first());
+    await see(menu(page).getByText("On · through the relay", { exact: true }));
   } },
 
   "a right click in a terminal is for its menu and not for the program, and where one types the browser has its own": { ...PC, async walk({ page, pc, open }) {

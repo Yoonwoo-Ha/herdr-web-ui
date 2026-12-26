@@ -7,6 +7,7 @@ import { withListNow } from "./list-live.ts";
 import type { PcView } from "./pc.ts";
 import { isOn, linkTo, paneOf, panesOf, pinsIn, shownOf, tabsOf, workspacesOf } from "./pcs.ts";
 import type { Layout } from "./screens/tabs.tsx";
+import { rowOf } from "./tab-pins.ts";
 import { lastOf, pinnedFirst, treeOf } from "./workspaces.ts";
 
 /** The one before or after `at`, round at the ends; from none of them the first or the last. */
@@ -27,7 +28,7 @@ const placeOf = (link: string): string => link.replace(/(\/pane\/[^/]+).*$/, "$1
 
 /** What the keys do that lead from the pane somebody looks at to another one, and those that change its tab. */
 export function Steps({ pcs, pc, workspace, pane, layout }: { pcs: readonly PcView[]; pc: PcView; workspace: Workspace; pane: Pane; layout: Layout }): null {
-  const tabs = tabsOf(pc, workspace), tab = tabs.find(({ shape }) => panesIn(shape).includes(pane.id)), to = (id: string | undefined): void => { if (id !== undefined) go(linkTo(pc, id), true); };
+  const tabs = rowOf(pc, workspace), tab = tabs.find(({ shape }) => panesIn(shape).includes(pane.id)), to = (id: string | undefined): void => { if (id !== undefined) go(linkTo(pc, id), true); };
   const toTab = (by: -1 | 1) => (): void => { const next = stepIn(tabs, tabs.indexOf(tab!), by); if (next) to(lastOf(pc.address, panesIn(next.shape))); };
   const toPane = (by: -1 | 1) => (): void => {
     const all = workspacesOf(pc).flatMap((one) => tabsOf(pc, one).flatMap(({ shape }) => panesIn(shape))).filter((id) => paneOf(pc, id));

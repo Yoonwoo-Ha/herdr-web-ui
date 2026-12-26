@@ -25,8 +25,10 @@ import { t } from "../words.ts";
 import { type Branch, branchNote, nameOf, onOf, pinnedFirst, treeOf, viewed } from "../workspaces.ts";
 import { type Given, groupIn } from "./agent-row.tsx";
 import { Agents, Arrange, useOrder } from "./agents.tsx";
+import type { Written } from "./list-menu.tsx";
 import { useHold } from "./hold.ts";
 import { Asks, Behind, BUTTON, keyOf, openIn, type Place, ROW, SIGN, SMALL, State, TREE, troubleIn } from "./rows.tsx";
+import { Naming } from "./tabs.tsx";
 import { agentKey, type Held, onTree, orderIn, treeNow, type Twig, Twigs, twigsOf, Waits, workspaceKey } from "./tree.tsx";
 
 /** Whoever knows the earlier screens is told once that these are new. */
@@ -52,7 +54,7 @@ export function List({ pcs: all, outbox, drafts, read, chosen, covered, hide }: 
   useSyncExternalStore(placings.subscribe, placings.now);
   /** What is looked for; null while nobody looks for anything. */
   const [wanted, setWanted] = useState<string | null>(null);
-  const [isOpen, fold] = useFolds(), menu = useListMenu(false), usage = useUsage(), why = useAway();
+  const [isOpen, fold] = useFolds(), menu = useListMenu(false), /** The workspace whose name is written in its row now. */ [writes, write] = useState<Written | null>(null), usage = useUsage(), why = useAway();
   const tree = useSyncExternalStore(onTree, treeNow), [order, reorder] = useOrder();
   /** Whether what stands under a workspace shows: until somebody folds it here, as they did on the old client's list. */
   const isUnfolded = (pc: PcView, { id, repo }: Workspace): boolean => {
@@ -110,6 +112,7 @@ export function List({ pcs: all, outbox, drafts, read, chosen, covered, hide }: 
     const first = silent ? those.find((each) => troubleIn(sent, each)) ?? those.find((each) => openIn(sent, each)) : those[0];
     const lit = !twig?.here && own.some((each) => keyOf(each) === chosen), sign = `flex-none ${lit ? "text-strong" : "text-dim"}`;
     const ofRow = menuOf("workspace", pc, workspace.id);
+    if (writes?.at === `${pc.address}|${workspace.id}`) return <div className={`${ROW} ${place === "under" ? "min-h-6.5 pl-8" : "min-h-7"}`}><span className={place === "under" ? "w-3.5 flex-none" : SIGN} /><Naming {...writes} /></div>;
     return <><a href={linkTo(pc, opens.pane.id)} data-menu={ofRow} title={[nameOf(workspace), workspace.folder, onOf(workspace)].filter(Boolean).join(" · ") || undefined} aria-current={lit ? "page" : undefined}
       className={`peer ${ROW} ${OPENS} touch:min-h-11 ${menu && ofRow ? "touch:pr-11" : ""} ${place === "under" ? "min-h-6.5 pl-8 text-name" : "min-h-7 text-text"}`}>
       {/* where others are under it, its sign is the button that folds them */}
@@ -165,7 +168,7 @@ export function List({ pcs: all, outbox, drafts, read, chosen, covered, hide }: 
   return (
     <section ref={list} tabIndex={-1} className="list flex h-full min-h-0 flex-col border-hair bg-chrome pl-safe text-sm outline-none max-wide:border-r touch:text-base" aria-label={t.workspaces}>
       {narrow && <Restarted pcs={all} inList />}
-      {menu && <menu.ListMenu {...{ pcs: all, list, drafts, fold }} chosen={covered ? undefined : chosen} isOpen={word ? undefined : isUnfolded} tree={tree} />}
+      {menu && <menu.ListMenu {...{ pcs: all, list, drafts, fold }} chosen={covered ? undefined : chosen} isOpen={word ? undefined : isUnfolded} tree={tree} write={narrow ? undefined : write} />}
       <div className="flex flex-none items-center gap-1 px-2 py-2 touch:pt-2.5">
         <label className="flex h-7.5 min-w-0 flex-1 cursor-text items-center gap-2 rounded-md bg-row-hover px-2 text-faint outline-accent has-[input:focus]:outline-1 touch:h-11">
           <img src={sheep} alt="" width={16} height={16} className="flex-none" />

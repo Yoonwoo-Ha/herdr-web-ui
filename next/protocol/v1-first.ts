@@ -134,6 +134,8 @@ export const Pane = z.object({
   id,
   /** herdr's own id of it, by which today's Ovis knows it, where that is another one: it went to another workspace. */
   own: z.optional(id),
+  /** The id its runtime has for the terminal in it, which stays the same wherever the pane goes: by that a tab is pinned, here and in today's Ovis. */
+  term: z.optional(id),
   /** The agent that runs in it; null for a plain terminal. */
   agent: z.nullable(z.object({ id, name: z.string() })),
   status: Status,

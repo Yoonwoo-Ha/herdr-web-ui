@@ -50,5 +50,6 @@ export const words = {
     unknown: "Nobody can say what its agent is doing now. It ends with it, and so does every command still running in it.", goes_on: "Something its agent started still runs, or it is to go on by itself. That ends with it.",
     not_found_again: "Its conversation is not found among the earlier ones, so nobody can go on with it once this is closed.",
   } satisfies Record<Cuts, string>,
+  closesPinned: (pane: boolean): string => pane ? "It is the last pane of a pinned tab, which closes with it." : "It is a pinned tab.",
   closesWorkspace: (name: string) => `It is the last tab of ${name}: the workspace closes with it, and everything in it ends.`,
 };

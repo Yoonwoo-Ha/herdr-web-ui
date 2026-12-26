@@ -433,7 +433,7 @@ export const THUMB_WAYS: Ways = {
     await see(asks);
     pc.delayMs = 1_500;
     const here = path(page);
-    await tap(asks.getByRole("button", { name: "Close", exact: true }));
+    await tap(asks.getByRole("button", { name: "Close workspace", exact: true }));
     await see(asks.getByText("Closing…"));
     await page.goBack();
     await Bun.sleep(100);

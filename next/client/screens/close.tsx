@@ -27,5 +27,5 @@ export function CloseWorkspace({ pc, workspace, layout, under = [], onClose }: {
     }
     onClose();
   };
-  return <Sure title={t.closeWhat(workspace.name)} text={[failed, under.length > 0 && words.withWorktrees(under.length), words.closesAll(ends.length), layout.unsent(ends.map(({ id }) => id))].filter(Boolean).join(" ")} yes={sent ? words.closing : t.close} busy={sent} act={() => void close()} onClose={onClose} />;
+  return <Sure title={t.closeWhat(workspace.name)} text={[failed, under.length > 0 && words.withWorktrees(under.length), words.closesAll(ends.length), layout.unsent(ends.map(({ id }) => id))].filter(Boolean).join(" ")} yes={sent ? words.closing : under.length > 0 ? words.closeGroup : t.closeWorkspace} busy={sent} act={() => void close()} onClose={onClose} />;
 }

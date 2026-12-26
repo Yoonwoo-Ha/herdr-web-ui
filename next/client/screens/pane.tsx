@@ -135,7 +135,7 @@ export function PaneScreen(props: ScreenProps) {
   const changes = useChanges(pc, pc?.watch || covered ? undefined : pane, false), changed = changes && "files" in changes ? changes.files.length : 0;
   const other = FACES.find(({ face }) => face !== shown)!;
   const boxed = !narrow && open.length > 0 && (loaded !== null || !noBoxes.current), waitBox = boxed && !loaded, boxAt = waitBox ? Number(recall(BOX_SIZE)) : 0;
-  const layout = useLayout(pc, workspace, pane, drafts);
+  const layout = useLayout(ownOf(pcs), pc, workspace, pane, drafts);
   const steps = useSteps(), strip = pc && pane && workspace && <Strip pc={pc} away={away} workspace={workspace} pane={pane} read={read} layout={layout} asks={menu !== null} />;
   const toOther = pc && pane && linkTo(pc, pane.id, other.face), kind = (face: string) => face === "terminal" ? "terminal" as const : "chat" as const;
   useKey("face", toOther && !covered ? () => { go(toOther, true); if (isOwn(address)) used(...viewed(kind(other.face), "shortcut", pane.agent)); } : undefined);
@@ -213,7 +213,7 @@ export function PaneScreen(props: ScreenProps) {
       {gone && left && <left.Gone kind={gone} href={today(address, at["pane"], shown || "chat")} close={() => drafts.readLeft(address)} />}
       {pc && pane ? <div className="flex min-h-0 flex-1 wide:bg-chrome">
         <div style={waitBox ? { maxWidth: boxAt > 0 ? `clamp(25%,${boxAt}px,75%)` : "50%" } : undefined} className={`flex min-w-0 flex-1 flex-col wide:bg-chrome wide:pl-0.75 ${boxed ? "" : "wide:pr-0.75"}`}><Panes key={address} pc={pc} tab={tab} shown={pane} layout={layout}
-          head={!narrow && tab && !(PHONE && "pane" in tab.shape) ? (one) => <Head pc={pc} workspace={workspace!} tab={tab} pane={one} on={one === pane} layout={layout} turn={turnOf(one)}
+          head={!narrow && tab && !(PHONE && "pane" in tab.shape) ? (one) => <Head pc={pc} workspace={workspace!} tab={tab} pane={one} on={one === pane} layout={layout} asks={menu !== null} turn={turnOf(one)}
             status={!one.agent || away ? null : standOf(seen, `${address}|${one.id}`, one)} /> : undefined}
           face={(one) => one.unrestored ? why ? <why.Unrestored pane={one} /> : <Awaited part={useAway} /> : <Faces {...props} pc={pc} pane={one} shown={faceShown(one)} front={one === pane && !covered} offer={one === pane ? offer : undefined} />} /></div>
         {boxed && loaded && <loaded.Boxes pc={pc} pane={pane} workspace={home} boxes={open} busy={busy} />}

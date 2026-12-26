@@ -36,24 +36,24 @@ test("tells who stayed on the new screens, who went back, and what those who ope
   phone("stays", 1, ["to_today"], ["settings_by_button", "chat_send"]);
   phone("stays", 9, ["chat_send"], null);
   // uses both, and changes over on two days
-  for (const back of [2, 3]) phone("both", back, ["to_today", "tab_pin", "chat_send"], ["to_next", "chat_send"]);
+  for (const back of [2, 3]) phone("both", back, ["to_today", "minimap_jump", "chat_send"], ["to_next", "chat_send"]);
   phone("both", 1, ["to_today"], null, "late");
   // tried them once, using nothing, and went back; what was used only before that is no reason
   phone("back", 25, ["worktree_create"], null);
   phone("back", 20, null, []);
-  for (const back of [1, 2, 3]) phone("back", back, ["composer_voice", "tab_pin"], null);
+  for (const back of [1, 2, 3]) phone("back", back, ["composer_voice", "minimap_jump"], null);
   // tried them on the day of the release, more than 28 days ago
   phone("early", 40, null, ["chat_send"]);
-  phone("early", 2, ["tab_pin"], null);
-  phone("never", 1, ["tab_pin", "composer_voice"], null);
+  phone("early", 2, ["minimap_jump"], null);
+  phone("never", 1, ["minimap_jump", "composer_voice"], null);
   // an app that knows of no new screens says nothing about them, and who was not there in the 28 days is not read
-  phone("older", 1, ["tab_pin"], null, "older");
+  phone("older", 1, ["minimap_jump"], null, "older");
   phone("long ago", 29, null, ["chat_send"]);
   const row = read();
   expect(row(SCREENS_OPENED)).toEqual({ side: "phone", installs: 5, opened_new: 4, percent: 80, new_alone: 1, both: 1, went_back: 2, never_new: 1 });
   expect(row(SCREENS_OPENED, {}, "computer")).toMatchObject({ installs: 0, opened_new: 0, percent: "-" });
   expect(row(SCREENS_CHANGED, { change: "to today's screens" })).toMatchObject({ of: 5, installs: 2, two_days_or_more: 1, all_days: 4, with_settings: 1 });
-  expect(row(SCREENS_MISSING, { feature: "Tab pins" })).toEqual({ feature: "Tab pins", side: "phone", opened_new: 4, used_in_todays: 3, percent: 75, all_days: 6, went_back: 2, went_back_used: 2 });
+  expect(row(SCREENS_MISSING, { feature: "Chat minimap" })).toEqual({ feature: "Chat minimap", side: "phone", opened_new: 4, used_in_todays: 3, percent: 75, all_days: 6, went_back: 2, went_back_used: 2 });
   expect(row(SCREENS_MISSING, { feature: "composer voice" })).toMatchObject({ used_in_todays: 1, went_back_used: 1 });
   expect(row(SCREENS_MISSING, { feature: "settings" })).toMatchObject({ used_in_todays: 1, went_back_used: 0 });
   expect(row(SCREENS_MISSING, { feature: "chat send" })).toBeUndefined();

@@ -9044,7 +9044,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await page.getByRole("button", { name: "More" }).tap();
     await page.getByRole("button", { name: "Close workspace" }).tap();
     await see(page.getByText(/All 4 terminals in it end/));
-    await page.getByRole("button", { name: "Close", exact: true }).tap();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Close workspace" }).tap();
     await see(page.getByRole("link", { name: /cli-tools/ }));
     equal(await page.getByRole("link", { name: /checkout-api/ }).count(), 0);
   } },

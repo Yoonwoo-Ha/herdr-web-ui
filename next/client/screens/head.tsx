@@ -8,7 +8,7 @@ import { Mark, SMALL, StatusSign } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
 import { linkTo } from "../pcs.ts";
 import { t } from "../words.ts";
-import { type Layout, Naming, splits } from "./tabs.tsx";
+import { type Layout, Naming, splits, useWhole } from "./tabs.tsx";
 
 /** Where a pane is: its folder, unless it is called after that, and the branch where that is known, in the folder of the workspace itself. */
 function placeOf({ folder, title }: Pane, { branch, folder: opened }: Workspace): string {
@@ -20,8 +20,8 @@ function placeOf({ folder, title }: Pane, { branch, folder: opened }: Workspace)
 const LAST = "@max-[17rem]:hidden touch:@max-[26rem]:hidden";
 
 /** The head of a pane on a PC: what it is, where, how it stands, and what is done with it. One that is alone in its tab has it too, with the same at the same places. */
-export function Head({ pc, workspace, tab, pane, on, status, turn, layout }: { pc: PcView; workspace: Workspace; tab: Tab; pane: Pane; on: boolean; /** How it stands for who looks at it; null where nobody can say. */ status: Pane["status"] | null; /** To its other face. */ turn: ReactNode; layout: Layout }) {
-  const key = `pane:${pane.id}`, only = "pane" in tab.shape, whole = tab.alone !== null, place = placeOf(pane, workspace);
+export function Head({ pc, workspace, tab, pane, on, status, turn, layout, asks }: { pc: PcView; workspace: Workspace; tab: Tab; pane: Pane; on: boolean; /** How it stands for who looks at it; null where nobody can say. */ status: Pane["status"] | null; /** To its other face. */ turn: ReactNode; layout: Layout; /** The menu of a pane is here, with all that can be done with it. */ asks: boolean }) {
+  const key = `pane:${pane.id}`, only = "pane" in tab.shape, whole = tab.alone !== null, place = placeOf(pane, workspace), all = useWhole(asks);
   const shapes: Choice[] = tab.fixed ? [] : [...splits(pane.id, layout), { id: "zoom", icon: whole ? Minimize2 : Maximize2, label: whole ? t.unzoomPane : t.zoomPane, act: () => { if (!on) go(linkTo(pc, pane.id), true); void layout.change({ do: "alone", pane: pane.id, on: !whole }); } }];
   return (
     // a press on it takes the focus from nobody who types, and who comes to it by the keyboard is not yet in the pane
@@ -34,10 +34,10 @@ export function Head({ pc, workspace, tab, pane, on, status, turn, layout }: { p
         {status && <span className="mx-1 grid flex-none place-items-center empty:hidden"><StatusSign status={status} failed={pane.failed} background={pane.background} /></span>}
         {turn}
         {layout.may && <span className="flex flex-none">
-          {/* what has no room in the head is in here; with room for all it adds the name alone, which a double click changes too */}
-          <span className="touch:w-auto @min-[26rem]:w-0 @min-[26rem]:overflow-hidden @min-[26rem]:focus-within:w-auto @min-[26rem]:has-aria-expanded:w-auto"><More label={t.paneActions(pane.title)} look={SMALL} trigger={<Ellipsis size={14} />} choices={[
+          {/* the menu of a right click, with what its face offers and what else has no button here; until that has come, what has no room in the head */}
+          {all ? <button type="button" data-asks className={SMALL} aria-label={t.paneActions(pane.title)} title={t.paneActions(pane.title)} aria-haspopup="menu"><Ellipsis size={14} /></button> : <More label={t.paneActions(pane.title)} look={SMALL} trigger={<Ellipsis size={14} />} choices={[
             { icon: Pencil, label: t.renamePane, act: () => layout.name(key) }, ...only ? shapes.slice(0, 2) : shapes, { icon: X, label: t.closePane, ends: true, act: () => layout.close(tab, pane.id) },
-          ]} /></span>
+          ]} />}
           {shapes.map(({ icon: Icon, label, act }, i) => <button key={i} type="button" className={`${SMALL} ${i < 2 ? "@max-[26rem]:hidden" : LAST} ${only && i === 2 ? "invisible" : ""}`} aria-label={label} title={label} onClick={(event) => { if (event.detail < 2) act?.(); }}><Icon size={14} /></button>)}
           <button type="button" className={`${SMALL} ${LAST}`} aria-label={t.closePane} title={t.closePane} onClick={(event) => { if (event.detail < 2) layout.close(tab, pane.id); }}><X size={14} /></button>
         </span>}

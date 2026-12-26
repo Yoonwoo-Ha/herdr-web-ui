@@ -1967,10 +1967,19 @@ export const TERMINAL_WAYS: Ways = {
     pc.put(own);
     await until(async () => (await parts()).join() === alone.join());
     await until(() => left.evaluate((pane) => pane.contains(document.activeElement) && document.activeElement!.matches("textarea, input, [contenteditable]")));
-    // its menu has no more than its head, and closing it closes its tab
-    await left.getByRole("button", { name: /^Pane actions/ }).press("Enter");
-    await see(page.getByRole("menuitem", { name: "Rename pane" }));
-    deepEqual(await page.getByRole("menuitem").allInnerTexts(), ["Rename pane", "Split right", "Split down", "Close pane"]);
+    // its button has the menu of a right click, with what is looked for there and what comes from elsewhere, and closing it closes its tab
+    const its = left.getByRole("button", { name: /^Pane actions/ }).and(page.locator("[data-asks]")), items = page.getByRole("menuitem");
+    await its.click();
+    await see(items.filter({ hasText: "Rename pane" }));
+    deepEqual(await items.locator("span").allInnerTexts(), ["Find in terminal", "Rename pane", "Split right", "Split down", "Bring pane here…", "Close pane"]);
+    // the name is written where it stands
+    await items.filter({ hasText: "Rename pane" }).click();
+    const name = left.locator("header").getByRole("textbox", { name: "Rename pane" });
+    await see(name);
+    await until(() => name.evaluate((field) => field === document.activeElement));
+    await page.keyboard.press("Escape");
+    await gone(name);
+    await its.press("Enter");
     await page.getByRole("menuitem", { name: "Close pane" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Close" }).click();
     await until(() => pc.layouts.at(-1)?.do === "close_tab");
@@ -2133,7 +2142,7 @@ export const TERMINAL_WAYS: Ways = {
     await see(asked.getByText("Something its agent started still runs"));
     await page.waitForURL("**/next/pane/pay");
     pc.cuts = null;
-    await asked.getByRole("button", { name: "Close", exact: true }).click();
+    await asked.getByRole("button", { name: "Close pane", exact: true }).click();
     await until(() => pc.layouts.length === 3);
     deepEqual(pc.layouts.slice(1), [{ do: "close_tab", tab: "pay-tab", resting: true }, { do: "close_tab", tab: "pay-tab" }]);
     // a PC that does not look itself is not relied on
