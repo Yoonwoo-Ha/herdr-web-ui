@@ -157,6 +157,7 @@ export const TYPING_WAYS: Ways = {
     async walk({ page, pc, open }) {
       const terminal = pc.terminal("pay");
       terminal.print("한글 프롬프트\r\n$ ");
+      await page.clock.install();
       await open("/next/pane/pay/terminal");
       await field(page).waitFor({ state: "attached" });
       await until(async () => await page.locator("section.terminal").innerText().then((text) => text.includes("한글 프롬프트")));
@@ -172,16 +173,19 @@ export const TYPING_WAYS: Ways = {
           await page.waitForTimeout(20);
         }
       };
-      // Ctrl+Shift+<code-key> arriving as keyCode 229 / Process while a syllable is still open;
-      // real Chrome IMEs send the commit right behind the 229 key (0 ms or a short tick later), or before it, or not at all
+      // Ctrl+Shift+<code-key> arriving as keyCode 229 / Process while a syllable is still open. A real Chrome is told of the commit
+      // in one go with that key, or before it, or not at all. Here it goes out as a message of its own, for which a busy machine
+      // may need longer than the page waits: so the clock of the page stands still until it is there, or goes on by `lateMs` alone
       const chord = async (code: string, commit?: string, lateMs = 0): Promise<void> => {
+        if (commit !== undefined) await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1_000);
         await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", modifiers: 10, windowsVirtualKeyCode: 229, key: "Process", code });
         if (commit !== undefined && lateMs === 0) await cdp.send("Input.insertText", { text: commit });
         await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", modifiers: 10, windowsVirtualKeyCode: 229, key: "Process", code });
         if (commit !== undefined && lateMs > 0) {
-          await page.waitForTimeout(lateMs);
+          await page.clock.runFor(lateMs);
           await cdp.send("Input.insertText", { text: commit });
         }
+        if (commit !== undefined) await page.clock.resume();
       };
 
       // 1. Terminal -> Ctrl+Shift+F with IME commit right behind the 229 key (0 ms)
