@@ -15,7 +15,7 @@ const quiet = { closes: async () => ({ goesOn: false, record: undefined, unsaid:
 const why = async (asked: Promise<void>): Promise<string | undefined> => asked.then(() => undefined, (error: Error & { kind?: string }) => cutsOf(error.kind) ?? error.message);
 
 it("looks at every agent in a tab as it is now, and names what weighs most", async () => {
-  const close = (panes: readonly Pane[], stale = false) => why(mayClose({ do: "close_tab", tab: "t", resting: true }, {} as Runtime, listOf(panes, stale), quiet, new Turns()));
+  const close = (panes: readonly Pane[], stale = false) => why(mayClose({ do: "close_tab", tab: "t", resting: true }, {}, listOf(panes, stale), quiet, new Turns()));
   expect(await close([pane("a", "idle"), pane("b", "done"), pane("c", "working", { agent: null } as Partial<Pane>)])).toBeUndefined();
   expect(await close([pane("a", "idle"), pane("b", "blocked"), pane("c", "working")])).toBe("works");
   expect(await close([pane("a", "unknown"), pane("b", "blocked")])).toBe("asks");
@@ -26,14 +26,14 @@ it("looks at every agent in a tab as it is now, and names what weighs most", asy
   // it was told something while its record was read, or handed a page over
   for (const now of [pane("a", "working"), pane("a", "idle", { handed: { at: 1, reason: "Sign in" } })]) {
     const busy = [pane("a", "idle")];
-    expect(await why(mayClose({ do: "close_tab", tab: "t", resting: true }, {} as Runtime, listOf(busy), { closes: async () => { busy[0] = now; return quiet.closes(); } }, new Turns()))).toBe("unknown");
+    expect(await why(mayClose({ do: "close_tab", tab: "t", resting: true }, {}, listOf(busy), { closes: async () => { busy[0] = now; return quiet.closes(); } }, new Turns()))).toBe("unknown");
   }
   // somebody was asked
-  expect(await why(mayClose({ do: "close_tab", tab: "t" }, {} as Runtime, listOf([pane("c", "working")]), quiet, new Turns()))).toBeUndefined();
+  expect(await why(mayClose({ do: "close_tab", tab: "t" }, {}, listOf([pane("c", "working")]), quiet, new Turns()))).toBeUndefined();
 });
 
 it("does not close a pane that a message goes into, though its agent still seems to rest", async () => {
-  const turns = new Turns(), close = () => why(mayClose({ do: "close_tab", tab: "t", resting: true }, {} as Runtime, listOf([pane("a", "idle"), pane("b", "idle")]), quiet, turns));
+  const turns = new Turns(), close = () => why(mayClose({ do: "close_tab", tab: "t", resting: true }, {}, listOf([pane("a", "idle"), pane("b", "idle")]), quiet, turns));
   const { promise: typed, resolve: isTyped } = Promise.withResolvers<void>(), goesIn = turns.take("b", () => typed);
   expect(await close()).toBe("works");
   isTyped();
@@ -41,7 +41,7 @@ it("does not close a pane that a message goes into, though its agent still seems
   expect(await close()).toBeUndefined();
   // it went in while the list was read
   const { promise: again, resolve: isIn } = Promise.withResolvers<void>(), goesOn = turns.take("b", () => again), list = listOf([pane("a", "idle"), pane("b", "idle")]);
-  expect(await why(mayClose({ do: "close_tab", tab: "t", resting: true }, {} as Runtime, { ...list, news: async () => { isIn(); await goesOn; } }, quiet, turns))).toBe("works");
+  expect(await why(mayClose({ do: "close_tab", tab: "t", resting: true }, {}, { ...list, news: async () => { isIn(); await goesOn; } }, quiet, turns))).toBe("works");
 });
 
 it("does not end what an agent at rest has started, however long ago, nor a conversation that is not found again", async () => {

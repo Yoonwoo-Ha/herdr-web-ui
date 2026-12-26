@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import type { Entity, Pane } from "../protocol/v1.ts";
+import { type Entity, keyOf, type Pane } from "../protocol/v1.ts";
 import type { PcView } from "./pc.ts";
 
 // it belongs to a browser: what it reads of one while it loads
@@ -9,16 +9,16 @@ const { besideOf, inNeed, waitingAfter } = await import("./pcs.ts");
 
 /** Each workspace with its tabs, and each tab with its panes side by side: `{ shop: ["a b", "c"] }`. An agent runs in each. */
 function pc(address: string, id: string | null, all: Record<string, string[]>, panes: Record<string, Partial<Pane>> = {}, more: Partial<PcView> = {}): PcView {
-  const entities: Entity[] = [{ kind: "pc", workspaces: Object.keys(all) } as Entity];
+  const entities: Entity[] = [{ kind: "pc", name: address, runtime: "herdr", version: "1", problem: null, workspaces: Object.keys(all) }];
   for (const [name, tabs] of Object.entries(all)) {
-    entities.push({ kind: "workspace", id: name, name, panes: tabs.flatMap((tab) => tab.split(" ")), tabs: tabs.map((_, at) => `${name}:${at}`) } as Entity);
+    entities.push({ kind: "workspace", id: name, name, panes: tabs.flatMap((tab) => tab.split(" ")), tabs: tabs.map((_, at) => `${name}:${at}`) });
     tabs.forEach((tab, at) => {
       const [first, second] = tab.split(" ");
-      entities.push({ kind: "tab", id: `${name}:${at}`, shape: second ? { split: "right", share: .5, first: { pane: first }, second: { pane: second } } : { pane: first } } as Entity);
-      for (const one of tab.split(" ")) entities.push({ kind: "pane", id: one, title: one, status: "working", agent: { id: "claude", name: "Claude" }, folder: "/", ...panes[one] } as Entity);
+      entities.push({ kind: "tab", id: `${name}:${at}`, name: null, alone: null, shape: second ? { split: "right", share: .5, first: { pane: first! }, second: { pane: second } } : { pane: first! } });
+      for (const one of tab.split(" ")) entities.push({ kind: "pane", id: one, title: one, status: "working", agent: { id: "claude", name: "Claude" }, folder: "/", ...panes[one] });
     });
   }
-  return { id, address, name: address, connection: "live", brief: false, seen: 1, watch: false, entities: new Map(entities.map((one) => [one.kind === "pc" ? "pc" : `${one.kind}:${(one as { id: string }).id}`, one])), ...more };
+  return { id, address, name: address, connection: "live", brief: false, seen: 1, watch: false, entities: new Map(entities.map((one) => [keyOf(one), one])), ...more };
 }
 
 it("leads from a pane that ended to the one beside it, else to the next tab, else to the one before, and never out of its workspace", () => {

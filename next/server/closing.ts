@@ -16,7 +16,7 @@ const CUTS = Object.keys(WHY) as Cuts[];
 export const cutsOf = (kind: string | undefined): Cuts | undefined => CUTS.find((cuts) => kind === `cuts ${cuts}`);
 
 /** Refuses what would cut off or lose something, though nobody was asked: as it is now, which the device that asks for it may not know yet. */
-export async function mayClose(wanted: Change, runtime: Runtime, list: Pick<List, "news" | "pane" | "panesOf" | "isStale">, chats: Pick<Chats, "closes">, turns: Pick<Turns, "isTaken">): Promise<void> {
+export async function mayClose(wanted: Change, runtime: Pick<Runtime, "elsewhere">, list: Pick<List, "news" | "pane" | "panesOf" | "isStale">, chats: Pick<Chats, "closes">, turns: Pick<Turns, "isTaken">): Promise<void> {
   if (!("resting" in wanted) || !wanted.resting) return;
   const agentsNow = (): Pane[] => (wanted.do === "close" ? [list.pane(wanted.pane)].flatMap((pane) => pane ?? []) : list.panesOf(wanted.tab)).filter(({ agent }) => agent);
   // a message or an answer goes in: until the list was read after it, nothing tells that the agent works on it
@@ -31,7 +31,7 @@ export async function mayClose(wanted: Change, runtime: Runtime, list: Pick<List
   if (worst) throw new Refusal(`${WHY[worst]}.`, `cuts ${worst}`);
 }
 
-async function cutOff({ id, agent, status, background, handed }: Pane, runtime: Runtime, chats: Pick<Chats, "closes">): Promise<Cuts | null> {
+async function cutOff({ id, agent, status, background, handed }: Pane, runtime: Pick<Runtime, "elsewhere">, chats: Pick<Chats, "closes">): Promise<Cuts | null> {
   if (handed) return "asks";
   if (background) return "goes_on";
   if (status !== "idle" && status !== "done") return status === "working" ? "works" : status === "blocked" ? "asks" : "unknown";

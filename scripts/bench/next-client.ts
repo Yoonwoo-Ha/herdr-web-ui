@@ -129,7 +129,8 @@ interface Done { where: string; text?: string; gone?: true }
 /** From a press until the frame after the one that shows what came of it. */
 const pressed = (button: Locator, done: Done): Promise<number> => button.evaluate(async (button, { where, text = "", gone }) => {
   const isDone = (): boolean => { const all = [...document.querySelectorAll(where)].filter((one) => one.checkVisibility()); return gone ? all.length === 0 : all.some((one) => one.textContent?.includes(text) && one.getBoundingClientRect().left >= 0); }, began = performance.now();
-  (button as HTMLElement).click();
+  if (!(button instanceof HTMLElement)) throw new Error("what is to be pressed is no element of HTML");
+  button.click();
   for (let done = false; !done;) {
     done = isDone();
     if (performance.now() - began > 10_000) throw new Error(`${where} ${gone ? "stays" : `with "${text}" did not show`} at ${location.pathname}`);
@@ -219,7 +220,7 @@ async function actions(scene: Scene): Promise<void> {
       const over = setTimeout(() => reject(new Error("no key came")), 10_000);
       addEventListener("keydown", ({ timeStamp }) => requestAnimationFrame(() => requestAnimationFrame(() => {
         clearTimeout(over);
-        const { value } = box as HTMLTextAreaElement;
+        const value = box instanceof HTMLTextAreaElement ? box.value : null;
         if (value === wanted) resolve(performance.now() - timeStamp); else reject(new Error(`the box has "${value}" and not "${wanted}"`));
       })), { once: true, capture: true });
     }) }), wanted);
