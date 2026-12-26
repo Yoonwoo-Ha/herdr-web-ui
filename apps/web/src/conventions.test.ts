@@ -211,6 +211,18 @@ describe("regular expressions", () => {
     });
     fail(offenders, `No lookbehind ((?<= or (?<!) in the client: match the character before with the pattern, or check it in code (${shared}/lookbehind.ts).`);
   });
+
+  // A browser reads a field's pattern with the `v` flag and checks nothing at all where it cannot. With that flag a `-`
+  // that stands for itself in a class needs its backslash.
+  it("a field asks for can be read by a browser", () => {
+    const offenders = [...under([web], "**/*.tsx"), ...new Bun.Glob("next/client/**/*.tsx").scanSync(repo)].filter((name) => !/\.test\./.test(name)).flatMap((file) => {
+      const source = read(file);
+      return [...source.matchAll(/\bpattern="([^"]*)"/g)].flatMap((match) => {
+        try { new RegExp(`^(?:${match[1]!})$`, "v"); return []; } catch { return [`${file}:${lineOf(source, match.index)} ${match[1]!}`]; }
+      });
+    });
+    fail(offenders, "No browser reads this pattern, so the field takes anything: write it for the `v` flag.");
+  });
 });
 
 describe("opening outside the app", () => {

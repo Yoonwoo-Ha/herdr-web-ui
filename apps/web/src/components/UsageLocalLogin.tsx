@@ -64,7 +64,7 @@ export function UsageLocalLogin({ provider, onStarted, onFollowed }: { readonly 
   }}>
     {provider.separate_home && <div className="flex flex-col gap-1.5 min-w-0">
       <label className="settings-label" htmlFor="usage-account-name">{t("Account name")}</label>
-      <input className="input" id="usage-account-name" name="name" pattern="[a-z0-9-]{1,32}" maxLength={32} required autoComplete="off" placeholder="work" disabled={busy} />
+      <input className="input" id="usage-account-name" name="name" pattern="[a-z0-9\-]{1,32}" maxLength={32} required autoComplete="off" placeholder="work" disabled={busy} />
       <p className="settings-hint m-0">{t("Lowercase letters, numbers and hyphens")}</p>
     </div>}
     <p className="settings-hint m-0">{provider.id === "claude" || provider.id === "codex"
