@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
-import { readThemeFile } from "../apps/web/src/lib/customThemes.ts";
-import { deriveTheme } from "../apps/web/src/lib/themeDerive.ts";
+import { readThemeFile } from "../packages/terminal/themes/customThemes.ts";
+import { deriveTheme } from "../packages/terminal/themes/themeDerive.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
 
 // All files and HTTP traffic stay in this disposable, loopback-only app; no herdr session is opened.

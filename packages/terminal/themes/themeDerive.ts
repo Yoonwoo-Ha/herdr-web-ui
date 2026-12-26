@@ -10,10 +10,9 @@
  * hovered or selected row always tells from the ground. So any sixteen colours, however they were
  * chosen, come out as a theme the contrast test of the built-in themes would pass.
  */
-import { contrast, deltaE, fromLab, hex, lab, luminance, mix, over, rgb, rgba, type Vector } from "../../../../packages/terminal/colorMath.ts";
+import { contrast, deltaE, fromLab, hex, lab, luminance, mix, over, rgb, rgba, type Vector } from "../colorMath.ts";
 import { INDICATOR_FLOOR, TEXT_FLOOR } from "./themeContrast.ts";
-import { INDICATOR_ROLES, LIGHT_ANSI_ROLES, ROLES, SHADOW_GEOMETRY } from "./themeRoles.ts";
-import type { Mode } from "./themes.ts";
+import { INDICATOR_ROLES, LIGHT_ANSI_ROLES, ROLES, SHADOW_GEOMETRY, type Mode } from "./themeRoles.ts";
 
 export const BASE16_KEYS = [
   "base00", "base01", "base02", "base03", "base04", "base05", "base06", "base07",

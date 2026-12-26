@@ -1,7 +1,7 @@
 /** The settings record's shape and its defaults. lib/settings-sanitize.ts reads a stored record into it; lib/settings.ts keeps, saves and applies it. */
 
 import { DEFAULT_THEME, type ThemeId } from "./themes.ts";
-import { NO_CUSTOM_THEMES, type CustomThemes } from "./customThemes.ts";
+import { NO_CUSTOM_THEMES, type CustomThemes } from "../../../../packages/terminal/themes/customThemes.ts";
 import type { LanguageSetting } from "./i18n/language.ts";
 import type { DoneAlerts } from "../../../../packages/protocol/notify-policy.ts";
 import type { AgentGroupSort } from "../../../../packages/protocol/attention.ts";

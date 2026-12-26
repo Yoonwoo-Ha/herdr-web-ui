@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { FileUp, Trash2 } from "lucide-react";
-import { MAX_CUSTOM_THEMES, MAX_THEME_FILE_BYTES, nameKey, readThemeFile, withImported, withoutTheme, type CustomTheme, type ThemeFileError } from "../lib/customThemes.ts";
+import { MAX_CUSTOM_THEMES, MAX_THEME_FILE_BYTES, nameKey, readThemeFile, withImported, withoutTheme, type CustomTheme, type ThemeFileError } from "../../../../packages/terminal/themes/customThemes.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
 import { useSettings } from "../lib/settings.ts";
 import { tally, usageCounters } from "../lib/usageCounters.ts";

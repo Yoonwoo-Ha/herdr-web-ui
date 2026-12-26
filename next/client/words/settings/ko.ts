@@ -93,6 +93,18 @@ export const words: SettingsWords = {
     suggestion: "제안은 에이전트가 다음에 보낼 만한 말을 입력창에 넣어 줍니다.",
   },
   /** The rows of today's settings that the new screens do not obey, always obey in one way, or leave to today's. */
+  themeFile: {
+    list: "가져온 테마", remove: (name) => `${name} 테마 지우기`, imported: (name) => `${name} 테마를 가져왔습니다.`, unread: "파일을 읽지 못했습니다. 다시 시도하세요.",
+    refused: {
+      "bad-color": (key) => `파일의 ${key} 값이 색이 아닙니다. 색은 #rrggbb로 적습니다.`,
+      "too-large": () => "테마 파일이라기에는 너무 큽니다.",
+      "not-a-theme": () => "파일에서 테마를 찾지 못했습니다. Base16 색(base00~base0F)이 있어야 합니다.",
+      "not-json": () => "올바른 JSON 파일이 아닙니다. 끝에 남은 쉼표나 주석이 있는지 확인하세요.",
+      "two-sides": () => "이 파일에는 한쪽보다 많은 색 묶음이 들어 있습니다. YAML 테마는 한쪽만 담습니다. 어두운 쪽과 밝은 쪽을 함께 쓰려면 JSON 파일 하나로 적으세요.",
+      "no-colors": () => "이 테마에는 배경색(base00)과 글자색(base05)이 없습니다.",
+      full: (count) => `이미 테마 ${count}개를 가져왔습니다. 먼저 하나를 지우세요.`,
+    },
+  },
   keyBar: {
     back: "설정으로 돌아가기", basic: "기본 키", functions: "기능 키", mine: "내 키", newKey: "새 키", textKey: "글 키", combination: "사용자 키 조합",
     text: "입력할 글", enter: "입력 뒤 Enter 누르기", modifiers: "조합에 사용할 보조 키", base: "기본 키", single: "한 글자", character: "문자", enterOne: "한 글자를 입력하세요.",

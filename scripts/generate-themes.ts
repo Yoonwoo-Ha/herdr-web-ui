@@ -8,7 +8,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseThemeBlocks, resolveEntry } from "../apps/web/src/lib/themeCss.ts";
-import { LIGHT_ANSI_ROLES, ROLES } from "../apps/web/src/lib/themeRoles.ts";
+import { LIGHT_ANSI_ROLES, ROLES } from "../packages/terminal/themes/themeRoles.ts";
 
 export const SOURCE = "apps/web/src/styles.css";
 export const OUTPUTS = {

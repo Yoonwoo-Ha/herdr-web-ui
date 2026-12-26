@@ -45,6 +45,7 @@ export { DEFAULT_KEY_BAR_LAYOUT, isKeyBarText, KEY_BAR_CUSTOM_STYLES, KEY_BAR_IN
 export { watchKeyDrag } from "./keyBarDrag.ts";
 export { type CarriedKey, carryKey, putCarriedKeyDown, trackCarriedKey } from "./keyBarDrop.ts";
 export { editKeyBar, KEY_BAR_OWN_MAX, KEY_PALETTE_BASIC, KEY_PALETTE_FUNCTION, type KeyBarEdit, keyBarEditRefusal, type KeyBarEditState, type KeyBarSnapshot, type KeyBarUndoStep, ownKeys, pushUndo, sameKeyBarState } from "./keyBarEdit.ts";
+export { bootRows, chosenTheme, customRow, type CustomTheme, type CustomThemes, MAX_CUSTOM_THEMES, MAX_THEME_FILE_BYTES, nameKey, readThemeFile, sanitizeCustomThemes, type ThemeFileError, withImported, withoutTheme } from "./themes/customThemes.ts";
 export { createKeyRepeat, isRepeatableKeyBarItem } from "./keyRepeat.ts";
 export { KeyboardControlStore } from "./keyboardControl.ts";
 export { clearSentHistory, sentHistory, setSentHistoryRecording, subscribeSentHistory } from "./sentHistory.ts";

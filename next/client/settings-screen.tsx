@@ -1,4 +1,4 @@
-import { AppWindow, ArrowDownUp, ArrowLeft, Bell, BellRing, Bot, Brain, ChartColumn, CheckCheck, ChevronLeft, ChevronRight, CircleDot, ClipboardCopy, ClipboardPaste, Code, CornerDownLeft, Cpu, ExternalLink, FileClock, FileInput, FilePen, FileText, FileUp, FlaskConical, FoldHorizontal, FoldVertical, Forward, Funnel, Gauge, GitPullRequest, Globe, Hand, History, Image as ImageIcon, Info, Keyboard, Languages, Layers, ListChecks, ListCollapse, ListTree, LockKeyhole, type LucideIcon, MessageCircleQuestionMark, MessageSquare, MessageSquareReply, MessageSquareText, MessagesSquare, Mouse, MousePointer2, MoveHorizontal, MoveVertical, OctagonX, Palette, PanelBottom, PanelLeft, PanelRight, PanelTop, Paperclip, Plus, Rows3, Search, Send, Server, Shapes, ShieldAlert, ShieldCheck, Smartphone, Sparkles, SquareTerminal, SunMoon, Tag, TextCursorInput, Timer, Type, Underline, Vibrate, Volume2, WrapText, X, Zap, ALargeSmall } from "lucide-react";
+import { AppWindow, ArrowDownUp, ArrowLeft, Bell, BellRing, Bot, Brain, ChartColumn, CheckCheck, ChevronLeft, ChevronRight, CircleDot, ClipboardCopy, ClipboardPaste, Code, CornerDownLeft, Cpu, ExternalLink, FileClock, FileInput, FilePen, FileText, FlaskConical, FoldHorizontal, FoldVertical, Forward, Funnel, Gauge, GitPullRequest, Globe, Hand, History, Image as ImageIcon, Info, Keyboard, Languages, Layers, ListChecks, ListCollapse, ListTree, LockKeyhole, type LucideIcon, MessageCircleQuestionMark, MessageSquare, MessageSquareReply, MessageSquareText, MessagesSquare, Mouse, MousePointer2, MoveHorizontal, MoveVertical, OctagonX, Palette, PanelBottom, PanelLeft, PanelRight, PanelTop, Paperclip, Plus, Rows3, Search, Send, Server, Shapes, ShieldAlert, ShieldCheck, Smartphone, Sparkles, SquareTerminal, SunMoon, Tag, TextCursorInput, Timer, Type, Underline, Vibrate, Volume2, WrapText, X, Zap, ALargeSmall } from "lucide-react";
 import { Fragment, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { DEFAULT_KEY_BAR_LAYOUT, editKeyBar, type KeyBarEdit, keyBarEditRefusal, keyBarItemId, keyBarItemLabel, type KeyBarLayout, keyBarLayoutOf } from "../../packages/terminal/index.ts";
 import { isOrdered, keepOrder, type Order, orderNow } from "./agent-order.ts";
@@ -17,7 +17,8 @@ import { ownOf, pcOf } from "./pcs.ts";
 import { recall } from "./remember.ts";
 import { BTN, BTN_GHOST, BTN_PRIMARY, CARD, Card, Chip, Chips, Choice, Fold, folded, FontField, Found, INPUT, KEY_ICONS, Row, Segmented, Sought, Stepper, stepRadio, StillRow, SwitchRow, useSought, Words } from "./settings-parts.tsx";
 import { alertsOf, alertsOff, all, chatSize, chosen, fields, fileSize, heard, notifySettings, saved, set, settings, settingsVersion, subscribeSettings, touch, uiSize } from "./settings.ts";
-import { askAgain, discardFailed, RENDERER_CHOICES, RENDERER_KEY, retrySave, sharedValue, storedRenderer, syncPc, useSaveState } from "./settings-sync.ts";
+import { askAgain, discardFailed, editThemes, RENDERER_CHOICES, RENDERER_KEY, retrySave, sharedValue, storedRenderer, syncPc, useSaveState } from "./settings-sync.ts";
+import { ThemeFile, useBrought } from "./settings-theme-files.tsx";
 import { barNow, HISTORY_MB, keepBar, SIZES, smallScreen, terminalSettings } from "./terminal/settings.ts";
 import { FIRST_HERE, fetch, HOME, NARROW, SERVED } from "./way.ts";
 import { isOutdated, t } from "./words.ts";
@@ -61,28 +62,29 @@ const Leads = ({ on, page, section, icon: Icon, name, children }: { on: boolean;
 const REACHES = touch ? 0 : 22;
 function ThemeStrip({ w, own, watchOnly, side, onSide }: { w: SettingsWords; own: PcView; watchOnly: boolean; side: "dark" | "light"; onSide: (s: "dark" | "light") => void }) {
   const active = chosen(side), themes = `${w.appearance.darkTheme} ${w.appearance.lightTheme} ${Object.values(w.themes).join(" ")}`, other = side === "dark" ? "light" : "dark", modeOf = (id: ThemeKey) => ONE_SIDED[id] ?? side;
-  const imported = typeof fields(saved("ovis:custom-themes"))[side] === "string" && fields(saved("ovis:custom-themes"))[side] !== "";
+  const here = fields(saved("ovis:custom-themes"))[side], imported = typeof here === "string" && here !== "", brought = useBrought();
   const first = THEMES.filter((id) => modeOf(id) === side), rest = THEMES.filter((id) => modeOf(id) !== side), label = side === "dark" ? w.appearance.darkTheme : w.appearance.lightTheme, key = `${side}Theme`;
-  // one that only the old Ovis draws has no card here, and the keyboard needs one to come in by
-  const stop = !imported && THEMES.some((id) => id === active) ? active : first[0], strip = useRef<HTMLDivElement>(null), [more, setMore] = useState({ before: false, after: false });
+  // the keyboard needs a card to come in by, also before those of the themes somebody brought are here
+  const stop: string | undefined = brought.some(({ id }) => id === here) ? here as string : !imported && THEMES.some((id) => id === active) ? active : first[0], strip = useRef<HTMLDivElement>(null), [more, setMore] = useState({ before: false, after: false });
   const look = (): void => { const el = strip.current; if (el) setMore({ before: el.scrollLeft > 1, after: el.scrollLeft + el.clientWidth < el.scrollWidth - 1 }); };
   useEffect(() => {
     const el = strip.current, on = el?.querySelector<HTMLElement>("[aria-checked=true]");
     if (el && on && (on.offsetLeft < el.scrollLeft || on.offsetLeft + on.offsetWidth > el.scrollLeft + el.clientWidth)) el.scrollLeft = on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2;
     look();
-  }, [side, active]);
+  }, [side, active, here, brought.length]);
   useEffect(() => { if (!strip.current) return; const sizes = new ResizeObserver(look); sizes.observe(strip.current); return () => sizes.disconnect(); }, []);
-  const card = (id: ThemeKey) => {
-    const [bg, panel, raised, line, accent, text, dim, primary] = PALETTES[`${id.replace(/-(?:latte|day)$/, "")} ${modeOf(id)}`]!.split(" "), on = !imported && active === id;
+  const card = (id: ThemeKey) => cardOf(id, w.themes[id], PALETTES[`${id.replace(/-(?:latte|day)$/, "")} ${modeOf(id)}`]!.split(" "), !imported && active === id, () => set(key, id, own));
+  const rule = <span className="mt-1.5 mb-5 w-px flex-none bg-line-strong" aria-hidden="true" />;
+  const cardOf = (id: string, name: string, [bg, panel, raised, line, accent, text, dim, primary]: readonly string[], on: boolean, choose: () => void) => {
     const bar = (background: string | undefined, width = "") => <i className={`block h-0.75 rounded-full ${width}`} style={{ background }} />;
     return (
-      <button key={id} type="button" role="radio" aria-checked={on} tabIndex={id === stop ? 0 : -1} disabled={watchOnly} onClick={() => set(key, id, own)}
+      <button key={id} type="button" role="radio" aria-checked={on} tabIndex={id === stop ? 0 : -1} disabled={watchOnly} onClick={choose}
         className={`flex w-31 flex-none flex-col gap-1.5 rounded-lg border p-1.5 text-left text-xs disabled:opacity-50 ${on ? "border-line-strong bg-hover font-semibold text-strong shadow-control" : "border-transparent text-dim hover:bg-hover hover:text-text"}`}>
         <span className="flex aspect-16/10 gap-1 rounded-sm border p-1" aria-hidden="true" style={{ background: bg, borderColor: line }}>
           <span className="flex flex-[0_0_30%] flex-col gap-0.75 rounded-sm border p-1" style={{ background: panel, borderColor: line }}>{bar(accent)}{bar(dim, "w-[70%] opacity-70")}{bar(dim, "w-[55%] opacity-70")}</span>
           <span className="flex flex-1 flex-col gap-0.75 rounded-sm border p-1" style={{ background: raised, borderColor: line }}>{bar(text)}{bar(dim, "w-[70%] opacity-70")}<b className="mt-auto ml-auto size-2 rounded-full" style={{ background: primary }} /></span>
         </span>
-        <span className="truncate leading-4">{w.themes[id]}</span>
+        <span className="truncate leading-4">{name}</span>
       </button>
     );
   };
@@ -90,7 +92,7 @@ function ThemeStrip({ w, own, watchOnly, side, onSide }: { w: SettingsWords; own
   return <div>
     <Row icon={Palette} label={label} help={w.help.themes} keywords={themes} undo={!watchOnly && (imported || active !== "codex") && (() => set(key, "codex", own))}><button type="button" className={BTN_GHOST} onClick={() => onSide(other)}>{other === "dark" ? w.appearance.showDark : w.appearance.showLight}</button></Row>
     <Found text={[label, w.help.themes, themes]}><div className="relative px-4 pb-2">
-      <div ref={strip} role="radiogroup" aria-label={label} onScroll={look} onKeyDown={stepRadio} style={{ clipPath: `inset(0 ${more.after ? REACHES : 0}px 0 ${more.before ? REACHES : 0}px)` }} className="relative flex items-stretch gap-3 overflow-x-auto pb-1 [scrollbar-width:none]">{first.map(card)}{rest.length > 0 && <span className="mt-1.5 mb-5 w-px flex-none bg-line-strong" aria-hidden="true" />}{rest.map(card)}</div>
+      <div ref={strip} role="radiogroup" aria-label={label} onScroll={look} onKeyDown={stepRadio} style={{ clipPath: `inset(0 ${more.after ? REACHES : 0}px 0 ${more.before ? REACHES : 0}px)` }} className="relative flex items-stretch gap-3 overflow-x-auto pb-1 [scrollbar-width:none]">{brought.map((one) => cardOf(one.id, one.label(w.appearance), one.colors(side), one.id === here, () => editThemes(one.choose(side), own)))}{brought.length > 0 && rule}{first.map(card)}{rest.length > 0 && rule}{rest.map(card)}</div>
       {more.before && arrow(-1, ChevronLeft, "left-2")}{more.after && arrow(1, ChevronRight, "right-2")}
     </div></Found>
   </div>;
@@ -107,7 +109,7 @@ function SidebarCard({ w, order }: { w: SettingsWords; order: Order }) {
 }
 
 function AppearancePage({ w, own, watchOnly, phone, on }: { w: SettingsWords; own: PcView; watchOnly: boolean; phone: boolean; on: boolean }) {
-  const sysDark = useDarkSystem(), [picked, setPicked] = useState<"dark" | "light" | null>(null), a = w.appearance;
+  const sysDark = useDarkSystem(), drawn = settings.theme ?? (sysDark ? "dark" : "light"), [picked, setPicked] = useState<"dark" | "light" | null>(null), a = w.appearance;
   const uiFontRaw = typeof saved("ovis:ui-font") === "string" ? String(saved("ovis:ui-font")) : "";
   const preset = uiFontRaw === "" ? "default" : uiFontRaw === "system-ui" ? "system" : uiFontRaw === '"Noto Sans"' ? "noto" : "custom";
   const [customFont, setCustomFont] = useState(preset === "custom"), small = smallScreen.matches;
@@ -122,8 +124,9 @@ function AppearancePage({ w, own, watchOnly, phone, on }: { w: SettingsWords; ow
   return <>
     <Card>
       <Row icon={SunMoon} label={a.theme} help={w.help.theme} wide undo={!watchOnly && !!settings.theme && (() => set("theme", "system", own))}><Segmented label={a.theme} value={settings.theme ?? "system"} disabled={watchOnly} onChange={(v) => set("theme", v, own)} options={[{ value: "dark", label: a.dark }, { value: "light", label: a.light }, { value: "system", label: a.system }]} /></Row>
-      <ThemeStrip w={w} own={own} watchOnly={watchOnly} side={picked ?? settings.theme ?? (sysDark ? "dark" : "light")} onSide={setPicked} />
-      <Row icon={FileUp} label={w.rows.themeFile.label} help={w.rows.themeFile.help} keywords="Base16"><a className="text-sm text-accent hover:underline" href="https://github.com/ovis-sh/ovis/blob/main/docs/themes.md" target="_blank" rel="noreferrer">{o.fileFormat}</a><Leads on={on} page="appearance" section="theme" name={`${o.import}: ${w.rows.themeFile.label}`}>{o.import}</Leads></Row>
+      <ThemeStrip w={w} own={own} watchOnly={watchOnly} side={picked ?? drawn} onSide={setPicked} />
+      {/* the side that is drawn now where the theme has it, so that the change shows */}
+      <ThemeFile w={w} own={own} watchOnly={watchOnly} onBrought={(sides) => setPicked(sides.includes(drawn) ? drawn : sides[0]!)} />
       <div><StillRow of="markdown" icon={FileText} value={typeof written === "string" && written in w.rows.markdown.options ? written : "editorial"} />
       <Found text={[w.rows.markdown.label, w.rows.markdown.help]}><div className="px-4 pb-3"><div className="says rounded-md border border-hair bg-well px-3 py-2"><Markdown text={`### ${o.sampleHead}\n${o.sampleText}\n\n- ${o.sampleItem}\n- ${o.sampleOther}\n\n> ${o.sampleQuote}`} /></div></div></Found></div>
     </Card>

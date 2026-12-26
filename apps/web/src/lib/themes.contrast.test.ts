@@ -5,11 +5,11 @@ import { Window } from "happy-dom";
 import { provenanceFailures } from "../../../../scripts/herdr-theme-overrides.ts";
 import { hex, over, rgb } from "../../../../packages/terminal/colorMath.ts";
 import { contrastRatio } from "../../../../packages/terminal/terminalFold.ts";
-import { customRow, readThemeFile } from "./customThemes.ts";
+import { customRow, readThemeFile } from "../../../../packages/terminal/themes/customThemes.ts";
 import { parseThemeBlocks, resolveEntry } from "./themeCss.ts";
-import { CONTRAST_PAIRS, LIGHT_ANSI_PAIRS, TEXT_FLOOR } from "./themeContrast.ts";
-import { BASE16_KEYS, deriveTheme, type Base16 } from "./themeDerive.ts";
-import { LIGHT_ANSI_ROLES } from "./themeRoles.ts";
+import { CONTRAST_PAIRS, LIGHT_ANSI_PAIRS, TEXT_FLOOR } from "../../../../packages/terminal/themes/themeContrast.ts";
+import { BASE16_KEYS, deriveTheme, type Base16 } from "../../../../packages/terminal/themes/themeDerive.ts";
+import { LIGHT_ANSI_ROLES } from "../../../../packages/terminal/themes/themeRoles.ts";
 import { SUPPORTED_ENTRIES, type Mode } from "./themes.ts";
 
 const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");

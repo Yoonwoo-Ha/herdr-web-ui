@@ -91,6 +91,18 @@ export const words = {
     suggestion: "Suggestion offers the prompt the agent suggests next.",
   },
   /** The editor of the key bar, with the words that today's has. */
+  themeFile: {
+    list: "Imported themes", remove: (name: string) => `Remove theme ${name}`, imported: (name: string) => `Imported ${name}.`, unread: "That file could not be read. Try again.",
+    refused: {
+      "bad-color": (key: string) => `${key} in that file is not a color. Colors are written #rrggbb.`,
+      "too-large": () => "That file is too large to be a theme.",
+      "not-a-theme": () => "No theme was found in that file. It needs Base16 colors, base00 to base0F.",
+      "not-json": () => "That file is not valid JSON. Look for a trailing comma or a comment.",
+      "two-sides": () => "That file holds more than one side. A YAML scheme is one side: write a dark and a light side as one JSON file.",
+      "no-colors": () => "That theme has no background (base00) and text (base05) color.",
+      full: (count: string) => `${count} themes are imported already. Remove one first.`,
+    },
+  },
   keyBar: {
     back: "Back to settings", basic: "Basic keys", functions: "Function keys", mine: "My keys", newKey: "New key", textKey: "Text key", combination: "Custom combination",
     text: "Text to type", enter: "Press Enter after it", modifiers: "Combination modifiers", base: "Base key", single: "Single character", character: "Character", enterOne: "Enter one character.",

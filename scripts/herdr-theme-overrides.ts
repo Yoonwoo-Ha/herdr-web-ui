@@ -1,6 +1,6 @@
 import { normalizeThemeValue, parseThemeBlocks } from "../apps/web/src/lib/themeCss.ts";
 import { ROLES, SUPPORTED_ENTRIES } from "../apps/web/src/lib/themes.ts";
-import { LIGHT_ANSI_ROLES } from "../apps/web/src/lib/themeRoles.ts";
+import { LIGHT_ANSI_ROLES } from "../packages/terminal/themes/themeRoles.ts";
 import type { Mode } from "../apps/web/src/lib/themes.ts";
 import baseline from "../apps/web/src/lib/themes.legacy-baseline.json";
 import { isHerdrThemeId, KIND, mapTerminalAnsi } from "./herdr-themes.ts";

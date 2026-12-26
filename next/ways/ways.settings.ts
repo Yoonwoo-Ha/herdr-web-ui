@@ -1,5 +1,6 @@
 import { deepEqual, equal, match, ok } from "node:assert/strict";
 import type { Page } from "playwright-core";
+import type { Pc } from "../protocol/v1.ts";
 import { TODAYS_ROWS } from "./settings-rows.ts";
 import { gone, see, until, type Ways } from "./ways.ts";
 
@@ -337,5 +338,95 @@ export const SETTINGS_WAYS: Ways = {
     deepEqual(await keysOf(other), {});
     await other.close();
     await is(true);
+  } },
+
+  "a theme file is brought along, drawn at once, chosen among the cards and taken away again, and a wrong one says why": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.preferences = { theme: "dark", darkTheme: "codex" };
+    pc.put({ ...(pc.entities.get("pc") as Pc), settings: { theme: "dark", darkTheme: "codex" } });
+    await open("/next/settings/appearance");
+    const strip = (side: string) => sheet(page).getByRole("radiogroup", { name: `${side} theme` }), card = (side = "Dark") => strip(side).getByRole("radio", { name: "Night shop" }), drawn = (palette: string) => see(page.locator(`html[data-palette="${palette}"]`));
+    const bring = (text: string): Promise<void> => sheet(page).locator("input[type=file]").setInputFiles({ name: "night.json", mimeType: "application/json", buffer: Buffer.from(text) }), custom = () => pc.preferences["customThemes"] as { themes: { name: string }[]; dark: string | null; light: string | null };
+    await see(strip("Dark").getByRole("radio", { name: "Codex", checked: true }));
+    await bring('{ "name": "Night shop", }');
+    await see(sheet(page).getByRole("alert").getByText("That file is not valid JSON. Look for a trailing comma or a comment."));
+    await bring('{ "base00": "#101418", "base05": "white" }');
+    await see(sheet(page).getByRole("alert").getByText("base05 in that file is not a color. Colors are written #rrggbb."));
+    equal(pc.preferencesPuts.length, 0);
+    await bring(JSON.stringify({ name: "Night shop", dark: { base00: "#101418", base05: "#e0e4e8", base0D: "#7fb4ff" }, light: { base00: "#f4f1ea", base05: "#2a2520" } }));
+    await see(sheet(page).getByRole("status").getByText("Imported Night shop."));
+    await drawn("own-dark");
+    equal(await card().getAttribute("aria-checked"), "true");
+    equal(await strip("Dark").locator('[role=radio][tabindex="0"]').count(), 1);
+    await until(() => pc.preferencesPuts.length === 1);
+    const { themes: [{ name }], dark, light } = custom() as unknown as { themes: [{ name: string }]; dark: string; light: string };
+    deepEqual([name, dark === light, /^[0-9a-f]{8}$/.test(dark)], ["Night shop", true, true]);
+    const list = sheet(page).getByRole("list", { name: "Imported themes" });
+    equal(await list.innerText().then((text) => text.replaceAll("\n", " ")), "Night shop Dark · Light");
+    // the next page has it from its first frame, and today's client finds it where it keeps its own
+    await page.reload();
+    await drawn("own-dark");
+    equal(await page.evaluate(() => (JSON.parse(localStorage.getItem("ovis:custom-theme-rows") ?? "{}") as { dark?: { id?: string } }).dark?.id), `custom:${dark}`);
+    // one of ours for the dark side leaves the light one as it is
+    await strip("Dark").getByRole("radio", { name: "Codex" }).click();
+    await drawn("codex");
+    await until(() => custom().dark === null);
+    equal(custom().light, light);
+    await strip("Dark").getByRole("radio", { name: "Codex" }).press("Home");
+    await drawn("own-dark");
+    await until(() => custom().dark === dark);
+    await sheet(page).getByRole("button", { name: "Show light themes" }).click();
+    equal(await card("Light").getAttribute("aria-checked"), "true");
+    await list.getByRole("button", { name: "Remove theme Night shop" }).click();
+    await gone(list);
+    await drawn("codex");
+    await until(() => custom().themes.length === 0);
+    equal(await page.evaluate(() => localStorage.getItem("ovis:custom-theme-rows")), null);
+  } },
+
+  "a theme that another device brought is drawn on one that has only these screens, and says so where the PC did not take one": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const theirs = { id: "0a1b2c3d", name: "Theirs", dark: Object.fromEntries(Array.from("0123456789ABCDEF", (digit) => [`base0${digit}`, digit === "0" ? "#101418" : "#c0c8d0"])) };
+    pc.preferences = { theme: "dark", customThemes: { themes: [theirs], dark: theirs.id, light: null } };
+    pc.put({ ...(pc.entities.get("pc") as Pc), settings: { theme: "dark", customThemes: { dark: theirs.id, light: null } } });
+    await open("/next/settings/appearance");
+    await see(page.locator('html[data-palette="own-dark"]'));
+    const strip = sheet(page).getByRole("radiogroup", { name: "Dark theme" });
+    await see(strip.getByRole("radio", { name: "Theirs", checked: true }));
+    pc.preferencesFail = true;
+    await sheet(page).locator("input[type=file]").setInputFiles({ name: "mine.yaml", mimeType: "", buffer: Buffer.from("scheme: Mine\nbase00: '201010'\nbase05: 'e8e0e0'\n") });
+    await see(sheet(page).getByRole("alert").getByText(/^Not saved on the server yet/));
+    // what the PC has is what counts
+    await see(strip.getByRole("radio", { name: "Theirs", checked: true }));
+    await gone(strip.getByRole("radio", { name: "Mine" }));
+    pc.preferencesFail = false;
+    await sheet(page).getByRole("button", { name: "Retry" }).click();
+    await see(strip.getByRole("radio", { name: "Mine", checked: true }));
+    const there = () => (pc.preferences["customThemes"] as { themes: typeof theirs[] }).themes;
+    await until(() => there().length === 2);
+    // another device brings the last one that there is room for
+    const full = Array.from({ length: 12 }, (_, i) => ({ ...theirs, id: `0a1b2c${String(i + 10)}`, name: `Theirs ${i}` }));
+    pc.preferencesRev++;
+    pc.preferences = { theme: "dark", customThemes: { themes: full, dark: null, light: null } };
+    const bring = (name: string): Promise<void> => sheet(page).locator("input[type=file]").setInputFiles({ name: "more.yaml", mimeType: "", buffer: Buffer.from(`scheme: ${name}\nbase00: '102010'\nbase05: 'e8e0e0'\n`) });
+    await bring("One more");
+    await see(sheet(page).getByRole("alert").getByText("12 themes are imported already. Remove one first."));
+    await gone(sheet(page).getByText("Imported One more."));
+    equal(there().length, 12);
+    await sheet(page).getByRole("button", { name: "Remove theme Theirs 0" }).click();
+    await until(() => there().length === 11);
+    // nothing is said to be imported on a device that may only watch by now
+    pc.preferences403 = true;
+    await bring("Another");
+    await see(sheet(page).getByText("This device can only watch. Settings shared with all devices cannot be changed here."));
+    await gone(sheet(page).getByText("Imported Another."));
+    equal(there().length, 11);
+    // nor once it may change them again
+    pc.preferences403 = false;
+    const told = page.waitForResponse(/\/api\/health\?scope=bridge/);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await told;
+    await until(() => sheet(page).getByRole("button", { name: /^Import: Theme file/ }).isEnabled());
+    await gone(sheet(page).getByText("Imported Another."));
   } },
 };

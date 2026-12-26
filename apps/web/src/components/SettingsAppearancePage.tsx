@@ -7,7 +7,7 @@ import { DEFAULT_SETTINGS, WORKING_STYLES, type WorkingStyle } from "../lib/sett
 import { CHAT_FONT_MAX, CHAT_FONT_MIN, TERMINAL_FONT_MAX, TERMINAL_FONT_MIN, TERMINAL_LINE_HEIGHT_MAX, TERMINAL_LINE_HEIGHT_MIN, TERMINAL_LINE_HEIGHT_STEP } from "../lib/settings-sanitize.ts";
 import { WorkingSpark, WorkingWool } from "./WorkingSpark.tsx";
 import { isThemeId, pickTheme, rowFor, THEME_IDS, type Mode, type ThemeId } from "../lib/themes.ts";
-import { chosenTheme, customRow, customRowId, type CustomTheme } from "../lib/customThemes.ts";
+import { chosenTheme, customRow, customRowId, type CustomTheme } from "../../../../packages/terminal/themes/customThemes.ts";
 import { LANGUAGE_NAMES, LANGUAGE_SETTINGS, useT, type Translate } from "../lib/i18n.ts";
 import { FileTextSizeRow } from "./FileTextSizeRow.tsx";
 import { FoldHelpersRow } from "./FoldHelpersRow.tsx";

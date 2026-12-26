@@ -40,7 +40,7 @@ import { alertsFailed, alertsHere, alertsSurfaces, type AlertsHere as AlertsAnsw
 import { pushSupported, registeredPushEndpoint } from "../lib/push.ts";
 import { confirmation } from "../lib/pushConfirm.ts";
 import { AlertsChecking, ALERTS_CHECK_GIVE_UP_MS, useLongerThan } from "./AlertsChecking.tsx";
-import { chosenTheme } from "../lib/customThemes.ts";
+import { chosenTheme } from "../../../../packages/terminal/themes/customThemes.ts";
 import { TelemetryNotice } from "./TelemetryControls.tsx";
 import { tally, usageCounters } from "../lib/usageCounters.ts";
 import { UsageSignInDialog } from "./UsageSignInDialog.tsx";

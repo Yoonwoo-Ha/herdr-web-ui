@@ -83,3 +83,18 @@ export const SHADOW_GEOMETRY = {
     "shadow-card": ["0 4px 16px"],
   },
 } as const;
+
+export type Mode = "dark" | "light";
+
+export type TerminalColors = { readonly background: string; readonly foreground: string; readonly cursor: string; readonly selectionBackground: string }
+  & Readonly<Partial<Record<keyof typeof LIGHT_ANSI_ROLES, string>>>;
+
+export interface DrawnTheme {
+  readonly id: string;
+  readonly mode: Mode;
+  readonly terminal: TerminalColors;
+  readonly bgPanel: string;
+  readonly bg: string;
+  readonly preview: { readonly elevated: string; readonly border: string; readonly text: string; readonly textDim: string; readonly accent: string; readonly primary: string };
+  readonly vars?: Readonly<Record<string, string>>;
+}

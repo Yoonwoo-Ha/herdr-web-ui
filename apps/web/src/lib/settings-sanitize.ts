@@ -2,7 +2,7 @@
 
 import { MAX_PINS, mirrorPalette } from "../../../../packages/protocol/preferences.ts";
 import { cutText } from "../../../../packages/protocol/cut-text.ts";
-import { sanitizeCustomThemes } from "./customThemes.ts";
+import { sanitizeCustomThemes } from "../../../../packages/terminal/themes/customThemes.ts";
 import { LANGUAGE_SETTINGS, type LanguageSetting } from "./i18n/language.ts";
 import { AGENT_GROUP_SORTS, type AgentGroupSort } from "../../../../packages/protocol/attention.ts";
 import { sanitizeFontFamily } from "./fontFamily.ts";

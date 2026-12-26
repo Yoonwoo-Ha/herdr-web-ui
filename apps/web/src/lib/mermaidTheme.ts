@@ -1,5 +1,5 @@
-import { TEXT_FLOOR } from "./themeContrast.ts";
-import { fit } from "./themeDerive.ts";
+import { TEXT_FLOOR } from "../../../../packages/terminal/themes/themeContrast.ts";
+import { fit } from "../../../../packages/terminal/themes/themeDerive.ts";
 
 /**
  * Mermaid's `base` theme filled in from the app's palette: the chat's surfaces, borders, text and font for the

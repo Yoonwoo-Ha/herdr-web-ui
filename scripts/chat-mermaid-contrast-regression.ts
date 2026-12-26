@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseThemeBlocks, resolveEntry } from "../apps/web/src/lib/themeCss.ts";
-import { TEXT_FLOOR } from "../apps/web/src/lib/themeContrast.ts";
+import { TEXT_FLOOR } from "../packages/terminal/themes/themeContrast.ts";
 import { SUPPORTED_ENTRIES } from "../apps/web/src/lib/themes.ts";
 import type { ChartPalette, LabelContrast } from "./chat-mermaid-contrast-fixture.ts";
 import { withBunFixtureBrowser } from "./fixture-browser-harness.ts";

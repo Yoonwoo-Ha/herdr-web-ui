@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FileInput } from "lucide-react";
 import type { GhosttyConfigRead } from "../../../../packages/protocol/ghostty-config.ts";
-import { MAX_CUSTOM_THEMES, withImported } from "../lib/customThemes.ts";
+import { MAX_CUSTOM_THEMES, withImported } from "../../../../packages/terminal/themes/customThemes.ts";
 import { ghosttyImport, type GhosttyApplied, type GhosttyImport, type GhosttySkipped } from "../lib/ghosttyConfig.ts";
 import { apiFetch } from "../lib/host.ts";
 import { useT, type Translate } from "../lib/i18n.ts";

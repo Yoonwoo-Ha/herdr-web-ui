@@ -1,4 +1,4 @@
-import { LIGHT_ANSI_ROLES, ROLES } from "./themeRoles.ts";
+import { LIGHT_ANSI_ROLES, ROLES } from "../../../../packages/terminal/themes/themeRoles.ts";
 import type { Mode } from "./themes.ts";
 
 export function normalizeThemeValue(value: string): string {

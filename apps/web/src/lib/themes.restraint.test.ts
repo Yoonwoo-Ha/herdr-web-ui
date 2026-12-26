@@ -2,8 +2,8 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { contrast, lab, rgb } from "../../../../packages/terminal/colorMath.ts";
 import { parseThemeBlocks, resolveEntry } from "./themeCss.ts";
-import { TEXT_FLOOR } from "./themeContrast.ts";
-import { BASE16_KEYS, deriveTheme, type Base16 } from "./themeDerive.ts";
+import { TEXT_FLOOR } from "../../../../packages/terminal/themes/themeContrast.ts";
+import { BASE16_KEYS, deriveTheme, type Base16 } from "../../../../packages/terminal/themes/themeDerive.ts";
 import { SUPPORTED_ENTRIES } from "./themes.ts";
 
 const stylesCss = readFileSync(new URL("../styles.css", import.meta.url), "utf8");

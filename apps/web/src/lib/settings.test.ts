@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseThemeBlocks, parseThemeValue, resolveEntry, ThemeValueError } from "./themeCss.ts";
-import { LIGHT_ANSI_ROLES } from "./themeRoles.ts";
+import { LIGHT_ANSI_ROLES } from "../../../../packages/terminal/themes/themeRoles.ts";
 import baseline from "./themes.legacy-baseline.json";
 import { DEFAULT_THEME, ROLES, SHADOW_GEOMETRY, SUPPORTED_ENTRIES, THEME_IDS, themeColor as tableThemeColor } from "./themes.ts";
 import { DEFAULT_ID } from "../../../../scripts/generate-themes.ts";
@@ -16,7 +16,7 @@ import { SETTING_SCOPE, telemetrySettingsSnapshot, alertPrefs, CHAT_LANE_MAX_REM
 import { CHAT_WIDTHS, DEFAULT_SETTINGS, WORKING_STYLES, type Settings } from "./settings-model.ts";
 import { CHAT_FONT_MAX, CHAT_FONT_MIN, clampTerminalLineHeight, QUICK_REPLIES_MAX, QUICK_REPLY_MAX_CHARS, sanitizeSettings, TERMINAL_LINE_HEIGHT_MAX, TERMINAL_LINE_HEIGHT_MIN, TERMINAL_LINE_HEIGHT_STEP } from "./settings-sanitize.ts";
 import { applyToDocument, KEY_BAR_REVISION_STORAGE_KEY, KEY_BAR_STORAGE_KEY, loadSettings, MOBILE_TERMINAL_QUERY, pcLoadOn, saveBootRows, saveSettings, secretFieldOn, TERMINAL_DISPLAY_MODE_STORAGE_KEY, TERMINAL_FONT_SIZE_STORAGE_KEY, TERMINAL_LINE_HEIGHT_STORAGE_KEY, TERMINAL_SECRET_FIELD_STORAGE_KEY, terminalFontSize, terminalKeepsWidth, terminalLineHeightSetting, terminalWrapsWide, WORKING_STYLE_STORAGE_KEY } from "./settings.ts";
-import { customRow, NO_CUSTOM_THEMES, readThemeFile, withTheme } from "./customThemes.ts";
+import { customRow, NO_CUSTOM_THEMES, readThemeFile, withTheme } from "../../../../packages/terminal/themes/customThemes.ts";
 import { CUSTOM_ROWS_STORAGE_KEY, CUSTOM_THEMES_STORAGE_KEY } from "./themeBoot.ts";
 import { sanitizeSettings as oldSanitizeSettings, saveSettings as oldSaveSettings } from "./settings.legacy-fixture.ts";
 import { themeFor } from "./themeFor.ts";

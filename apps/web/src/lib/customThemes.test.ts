@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import {
-  bootRows, chosenTheme, customRow, customRowId, drawnTheme, MAX_CUSTOM_THEMES, MAX_THEME_FILE_BYTES, MAX_THEME_NAME, NO_CUSTOM_THEMES,
+  bootRows, chosenTheme, customRow, customRowId, MAX_CUSTOM_THEMES, MAX_THEME_FILE_BYTES, MAX_THEME_NAME, NO_CUSTOM_THEMES,
   nameKey, readThemeFile, sanitizeCustomThemes, withImported, withoutTheme, withTheme, type CustomTheme, type CustomThemes,
-} from "./customThemes.ts";
+} from "../../../../packages/terminal/themes/customThemes.ts";
+import { drawnTheme } from "./themeFor.ts";
 import { DEFAULT_SETTINGS } from "./settings-model.ts";
 import { sanitizeSettings } from "./settings-sanitize.ts";
-import { BASE16_KEYS } from "./themeDerive.ts";
+import { BASE16_KEYS } from "../../../../packages/terminal/themes/themeDerive.ts";
 import { THEME_VARS } from "./themeBoot.ts";
 import { rowFor } from "./themes.ts";
 

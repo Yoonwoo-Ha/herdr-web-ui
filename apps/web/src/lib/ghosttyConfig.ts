@@ -5,11 +5,11 @@
  * as skipped, with why.
  */
 import { ghosttyInteger, type GhosttyColors, type GhosttyConfigRead } from "../../../../packages/protocol/ghostty-config.ts";
-import { customTheme, hexColor, type CustomTheme } from "./customThemes.ts";
+import { customTheme, hexColor, type CustomTheme } from "../../../../packages/terminal/themes/customThemes.ts";
 import { sanitizeFontFamily } from "./fontFamily.ts";
 import type { Settings } from "./settings-model.ts";
 import { TERMINAL_FONT_MAX, TERMINAL_FONT_MIN, TERMINAL_SCROLLBACK_MB_CHOICES } from "./settings-sanitize.ts";
-import type { Base16Key } from "./themeDerive.ts";
+import type { Base16Key } from "../../../../packages/terminal/themes/themeDerive.ts";
 
 /** The name the colors are imported under: importing the config again replaces that theme (withImported). */
 export const GHOSTTY_THEME_NAME = "Ghostty";

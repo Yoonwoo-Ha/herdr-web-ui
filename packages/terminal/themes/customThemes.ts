@@ -8,11 +8,9 @@
  * and a Base16 scheme as its projects publish it (YAML or JSON, one side), so the schemes that
  * exist can be imported as they are.
  */
-import { lab, luminance, rgb } from "../../../../packages/terminal/colorMath.ts";
-import { LIGHT_ANSI_ROLES } from "./themeRoles.ts";
+import { lab, luminance, rgb } from "../colorMath.ts";
 import { BASE16_KEYS, deriveTheme, type Base16, type Base16Key } from "./themeDerive.ts";
-import { themeFor } from "./themeFor.ts";
-import type { DrawnTheme, Mode, TerminalColors, ThemeId } from "./themes.ts";
+import { LIGHT_ANSI_ROLES, type DrawnTheme, type Mode, type TerminalColors } from "./themeRoles.ts";
 
 export const MAX_CUSTOM_THEMES = 12;
 export const MAX_THEME_NAME = 40;
@@ -333,11 +331,6 @@ export function customRow(theme: CustomTheme, side: Mode): DrawnTheme {
 export function chosenTheme(custom: CustomThemes, side: Mode): CustomTheme | undefined {
   const id = custom[side];
   return id === null ? undefined : custom.themes.find((theme) => theme.id === id);
-}
-
-export function drawnTheme(settings: { darkTheme: ThemeId; lightTheme: ThemeId; customThemes: CustomThemes }, resolved: Mode): DrawnTheme {
-  const theme = chosenTheme(settings.customThemes, resolved);
-  return theme ? customRow(theme, resolved) : themeFor(settings, resolved);
 }
 
 export function bootRows(custom: CustomThemes): Partial<Record<Mode, DrawnTheme>> {

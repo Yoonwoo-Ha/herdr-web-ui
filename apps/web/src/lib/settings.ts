@@ -9,7 +9,8 @@ import { TERMINAL_SCROLLBACK_BYTES } from "../../../../packages/protocol/termina
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ResolvedLanguageContext, SettingsStoreContext, type SettingsStore } from "./settings-context.ts";
 import { terminalColors, themeColor as themeTableColor, type DrawnTheme } from "./themes.ts";
-import { bootRows, drawnTheme, sanitizeCustomThemes, type CustomThemes } from "./customThemes.ts";
+import { bootRows, sanitizeCustomThemes, type CustomThemes } from "../../../../packages/terminal/themes/customThemes.ts";
+import { drawnTheme } from "./themeFor.ts";
 import { resolveLanguage, type Language } from "./i18n/language.ts";
 import { languageLoaded, loadLanguage } from "./i18n/dictionaries.ts";
 import { LOCALE_TAGS, setCurrentLanguage } from "./i18n/current.ts";
