@@ -214,6 +214,7 @@ export const words: SettingsWords = {
     reuseNote: "그 탭의 사이트가 이 Ovis 탭을 보고 이동시킬 수 있습니다.", commandsShort: "명령만", updatesShort: "진행 포함", inApp: "앱 안에서",
     sampleHead: "예시 답변", sampleText: "**굵게**, *기울임*, `인라인 코드`가 들어간 답변입니다.", sampleItem: "목록 항목", sampleOther: "다른 항목", sampleQuote: "인용한 메모",
     offHere: "이 기기에서 꺼짐", alertsOff: "알림 꺼짐", sent: "테스트 알림을 보냈습니다. 이 기기에 알림이 도착했는지 확인하세요.", sendFailed: "테스트 알림을 보내지 못했습니다. 다시 시도하세요.", missing: "이 기기의 푸시 구독이 없습니다. 알림을 다시 켜세요.",
+    gone: "이 기기의 알림 연결이 만료됐습니다.", onAgain: "알림 다시 켜기", onlyWatches: "이 기기는 보기만 할 수 있습니다.", sending: "보내는 중…",
     fileSizeHelp: "열어 본 파일의 글자 크기입니다(미리보기와 소스 모두). 여기서 정하기 전까지는 채팅 글자 크기를 따릅니다.",
     webLinksPhone: "웹 주소를 눌렀을 때 열리는 자리입니다. 개발 서버처럼 그 패널의 PC가 자기 localhost에서 제공하는 페이지만 앱 안에서 열리고, 다른 사이트는 항상 새 탭에서 열립니다.",
     telemetry: "익명 사용 집계 보내기",

@@ -239,6 +239,8 @@ export interface PushService {
   revokeDevice(id: string): void;
   unsubscribe(endpoint: string): void;
   retired(endpoint: string): boolean;
+  /** Whether `endpoint` is registered to somebody else than `owner`. One from before owners, or of the open LAN, is nobody's. */
+  ofAnother(endpoint: string, owner: string | null | undefined): boolean;
   sendTest(endpoint: string): Promise<PushDelivery | null>;
   /**
    * What this server knows of one subscription, for its owner holding its keys: null for anyone

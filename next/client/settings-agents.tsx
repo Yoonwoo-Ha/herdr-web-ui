@@ -1,17 +1,18 @@
 import { Dialog } from "@base-ui/react/dialog";
-import { ArrowUpDown, BookOpen, Bot, Box, CalendarClock, Check, ChevronDown, Compass, Download, Gauge, Hand, History, Lock, type LucideIcon, MessageSquare, MessagesSquare, Monitor, MousePointer2, Plus, RotateCw, ShieldOff, SignalHigh, SquareTerminal, Tags, Users, X } from "lucide-react";
+import { ArrowUpDown, BookOpen, Bot, Box, CalendarClock, Check, ChevronDown, Compass, Gauge, Hand, History, Lock, type LucideIcon, MessageSquare, MessagesSquare, Monitor, MousePointer2, Plus, RotateCw, ShieldOff, SignalHigh, SquareTerminal, Tags, Users, X } from "lucide-react";
 import { type ComponentProps, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { UPDATE_HEADER } from "../protocol/preferences.ts";
 import { AGENT_PERMISSIONS, agentDisplayName, ALL_USAGE_MACHINES, CLAUDE_LAUNCH_MODES, CODEX_LAUNCH_MODES, MIN_HC_VERSION, MODEL_ALIASES, MODEL_NAME, modelCapability, PERMISSION_ON, skipPermission, SUPPORTED_AGENT_KINDS, supportedHcVersion, type AgentCatalogResponse, type AgentCatalogRow, type AgentIntegration, type AgentModelsResponse, type AgentSkillsChange, type AgentSkillsResponse, type RuntimeHealth, type RuntimeName, type StatuslineState } from "../protocol/settings-agents.ts";
 import type { Limit } from "../protocol/v1.ts";
 import { copy } from "./copy.ts";
+import { agentRuns, InstallButton, InstallTile, NotInstalled, useInstalls } from "./install.tsx";
 import { later } from "./later.ts";
 import { within } from "./outbox.ts";
 import { Mark, matching, settingsLink, TOOL } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { pcOf } from "./pcs.ts";
 import { pending, saved, set, settings } from "./settings.ts";
-import { BTN, BTN_GHOST, BTN_PRIMARY, Card, Choice, Fold, Found, INPUT, Row, says, Segmented, Sought, SwitchRow, Toggle, StillRow } from "./settings-parts.tsx";
+import { BTN, BTN_GHOST, BTN_PRIMARY, Card, Choice, Fold, Found, INPUT, pcApi, Row, says, Segmented, Sought, SwitchRow, Toggle, StillRow } from "./settings-parts.tsx";
 import { GroupNames } from "./settings-groups.tsx";
 import { isHeard, sharedValue } from "./settings-sync.ts";
 import { terminalSettings } from "./terminal/settings.ts";
@@ -24,8 +25,6 @@ export type AgentSettingsPageId = "agents" | "permissions" | "models" | "usage" 
 const useSignIn = later(() => import("./signin.tsx"));
 const useWords = later(async () => (language === "ko" ? await import("./words/settings/agents-ko.ts") : await import("./words/settings/agents-en.ts")).agentsWords);
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v), rawText = (v: unknown): string => typeof v === "string" ? v : JSON.stringify(v);
-const apiPath = (pc: PcView, sub: string): string => pc.address === "" ? `/api/${sub}` : pc.address.startsWith("/pc/") ? `/api/machines/${pc.address.slice("/pc/".length)}/${sub}` : `${pc.address}/api/${sub}`;
-const agentRuns = (a: AgentCatalogRow): boolean => a.state.installed === true && a.state.version_error !== "failed" && a.state.version_error !== "timeout";
 const barePc = (id: string): string => id.replace(/^(?:account|shell-pc)-(?=[0-9a-f]{32}$)/, "");
 /** What a PC says of the models of an agent; null where it has no list of them. */
 type Probe = AgentModelsResponse | "not_installed" | "signed_out" | null;
@@ -67,12 +66,12 @@ function useCatalog(pc: PcView, watchOnly: boolean) {
   useEffect(() => {
     if (pc.connection !== "live") return setChecking(false);
     const abort = new AbortController(); setFailed(false); setChecking(true);
-    void fetch(`${apiPath(pc, "agent-catalog")}${reads > 0 && !watchOnly ? "?recheck=1" : ""}`, { signal: within(REQ_MS, abort.signal) })
+    void fetch(`${pcApi(pc, "agent-catalog")}${reads > 0 && !watchOnly ? "?recheck=1" : ""}`, { signal: within(REQ_MS, abort.signal) })
       .then(async (r) => { if (!r.ok) throw new Error(String(r.status)); const res = await r.json() as AgentCatalogResponse; if (!abort.signal.aborted) setData({ addr: pc.address, res }); }).catch(() => { if (!abort.signal.aborted) setFailed(true); })
       .finally(() => { if (!abort.signal.aborted) setChecking(false); });
     return () => abort.abort();
   }, [pc.address, pc.connection, reads, watchOnly]);
-  return { catalog: data?.addr === pc.address ? data.res : null, failed, checking, recheck: () => setReads((n) => n + 1) };
+  return { catalog: data?.addr === pc.address ? data.res : null, failed, checking, recheck: () => setReads((n) => n + 1), take: (res: AgentCatalogResponse) => { setFailed(false); setData({ addr: pc.address, res }); } };
 }
 
 const IntegrationRow = ({ integration, label, w }: { integration: AgentIntegration; label: string; w: AgentsSettingsWords }) =>
@@ -84,13 +83,13 @@ function SkillsCard({ own, watchOnly, w }: { own: PcView; watchOnly: boolean; w:
   useEffect(() => {
     if (own.connection !== "live") return;
     const abort = new AbortController();
-    void fetch(apiPath(own, "agent-skills"), { signal: within(REQ_MS, abort.signal) }).then(async (r) => { if (r.ok && !abort.signal.aborted) setStatus(await r.json() as AgentSkillsResponse); }).catch(() => {});
+    void fetch(pcApi(own, "agent-skills"), { signal: within(REQ_MS, abort.signal) }).then(async (r) => { if (r.ok && !abort.signal.aborted) setStatus(await r.json() as AgentSkillsResponse); }).catch(() => {});
     return () => abort.abort();
   }, [own.address, own.connection]);
   const act = async (action: AgentSkillsChange["action"]): Promise<void> => {
     setBusy(true); setError(null);
     try {
-      const r = await fetch(apiPath(own, "agent-skills"), { method: "POST", headers: { "content-type": "application/json" }, signal: within(REQ_MS), body: JSON.stringify({ action }) });
+      const r = await fetch(pcApi(own, "agent-skills"), { method: "POST", headers: { "content-type": "application/json" }, signal: within(REQ_MS), body: JSON.stringify({ action }) });
       if (!r.ok) { const e = await r.json().catch(() => null) as { error?: { message?: string } } | null; throw new Error(e?.error?.message ?? `HTTP ${r.status}`); }
       setStatus(await r.json() as AgentSkillsResponse);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
@@ -115,28 +114,34 @@ function SkillsCard({ own, watchOnly, w }: { own: PcView; watchOnly: boolean; w:
 const useSplit = matching("(min-width: 900px)"), SUMMARY = "flex min-h-11 min-w-0 flex-1 items-center gap-3 px-4 py-2 text-left", FACT = "border-t border-hair [&>[data-row]]:min-h-11 [&>[data-row]]:px-0 [&>[data-row]]:pt-1 [&>[data-row]]:pb-0";
 function AgentsPage({ pcs, own, watchOnly, on, w }: { pcs: readonly PcView[]; own: PcView; watchOnly: boolean; on: boolean; w: AgentsSettingsWords }) {
   const [pcAddr, setPcAddr] = useState(own.address), target = pcs.find((p) => p.address === pcAddr) ?? own, isLocal = target.address === own.address;
-  const { catalog, failed, checking, recheck } = useCatalog(target, watchOnly);
+  const { catalog, failed, checking, recheck, take } = useCatalog(target, watchOnly), checks = useRef<HTMLButtonElement>(null);
+  const installs = useInstalls(target, (found, id) => {
+    const lost = document.activeElement?.getAttribute("data-agent") === id;
+    take(found);
+    // its button goes, and the keyboard that was on it would go with it
+    if (lost) checks.current?.focus();
+  });
   const [ints, setInts] = useState<{ addr: string; list: AgentIntegration[] } | null>(null), [intErr, setIntErr] = useState(false);
   const sought = useContext(Sought), split = useSplit() && sought.length === 0, [picked, setPicked] = useState<string | null>(null);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set()), [renew, setRenew] = useState<Limit | null>(null), signInMod = useSignIn(renew !== null);
   useEffect(() => {
     if (target.connection !== "live") return;
     const abort = new AbortController(); setIntErr(false);
-    void fetch(apiPath(target, "integrations"), { signal: within(REQ_MS, abort.signal) })
+    void fetch(pcApi(target, "integrations"), { signal: within(REQ_MS, abort.signal) })
       .then(async (r) => { if (!r.ok) throw new Error(String(r.status)); const d = await r.json() as { integrations: AgentIntegration[] }; if (!abort.signal.aborted) setInts({ addr: target.address, list: d.integrations }); }).catch(() => { if (!abort.signal.aborted) setIntErr(true); });
     return () => abort.abort();
   }, [target.address, target.connection]);
-  const integrations = ints?.addr === target.address ? ints.list : [], installed = catalog?.agents.filter(agentRuns) ?? [], installable = catalog?.agents.filter((a) => a.state.installed === false && a.install !== null) ?? [];
+  const integrations = ints?.addr === target.address ? ints.list : [], installed = catalog?.agents.filter((a) => a.state.installed === true) ?? [], installable = catalog?.agents.filter((a) => a.state.installed === false && a.install !== null) ?? [];
   const intFor = (a: AgentCatalogRow): AgentIntegration | null => integrations.find((i) => i.target === a.id || a.detect.binaries.includes(i.command)) ?? null;
   const otherInts = integrations.filter((i) => !installed.some((a) => intFor(a)?.target === i.target) && (i.available || i.state !== "not_installed"));
   const chosen = installed.find((a) => a.id === picked) ?? installed[0], limits = [...target.entities.values()].filter((e): e is Limit => e.kind === "limit"), usageOn = pending.has("showUsage") ? settings.usage : (pcOf(own)?.usage ?? settings.usage);
   const standing = (a: AgentCatalogRow) => {
     const provider = isLocal ? a.sign_in?.provider ?? null : null, accs = provider && usageOn ? limits.filter((l) => l.agent === provider) : [], probs = accs.filter((x) => x.problem !== null && x.problem !== "resting");
-    const line = a.state.auth_mode === "gemini-api-key" ? w.agents.geminiKey : !provider || !usageOn ? null : accs.length === 0 ? w.agents.notSignedIn : probs.length > 0 ? (accs.length === 1 ? w.agents.needsAttention : w.agents.someNeedAttention(accs.length, probs.length)) : accs.length > 1 ? w.agents.signedInCount(accs.length) : accs[0]?.account ? w.agents.signedInAccount(accs[0].account) : w.agents.signedIn;
-    return { provider, line, bad: probs.length > 0, renewable: !watchOnly && isLocal ? accs.find((x) => x.problem === "signed_out" && x.renew) ?? null : null };
+    const line = !agentRuns(a) ? w.agents.noStart : a.state.auth_mode === "gemini-api-key" ? w.agents.geminiKey : !provider || !usageOn ? null : accs.length === 0 ? w.agents.notSignedIn : probs.length > 0 ? (accs.length === 1 ? w.agents.needsAttention : w.agents.someNeedAttention(accs.length, probs.length)) : accs.length > 1 ? w.agents.signedInCount(accs.length) : accs[0]?.account ? w.agents.signedInAccount(accs[0].account) : w.agents.signedIn;
+    return { provider, line, bad: probs.length > 0 || !agentRuns(a), renewable: !watchOnly && isLocal ? accs.find((x) => x.problem === "signed_out" && x.renew) ?? null : null };
   };
   const face = (a: AgentCatalogRow): ReactNode => { const { line, bad } = standing(a); return <><Mark agent={{ id: a.id, name: a.name }} size={22} /><span className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="flex flex-wrap items-baseline gap-2"><span className="text-sm font-medium text-strong sheet:text-base">{a.name}</span>{a.state.version && <span className="text-sm text-dim tabular-nums">{a.state.version}</span>}</span>{line && <span className={`text-xs ${bad ? "text-blocked" : "text-dim"}`}>{line}</span>}</span></>; };
-  const again = (a: AgentCatalogRow): ReactNode => { const { renewable } = standing(a); return renewable && <button type="button" className={BTN} onClick={() => setRenew(renewable)}>{w.agents.signInAgain}</button>; };
+  const again = (a: AgentCatalogRow): ReactNode => { const { renewable } = standing(a); return !agentRuns(a) && !watchOnly && a.install !== null ? <InstallButton pc={target} agent={a} is={installs.of(a.id)} onInstall={() => installs.begin(a.id)} w={w} /> : renewable && <button type="button" className={BTN} onClick={() => setRenew(renewable)}>{w.agents.signInAgain}</button>; };
   const details = (a: AgentCatalogRow): ReactNode => { const intg = intFor(a); return <div className="flex flex-col gap-3 text-sm text-dim">
     {a.state.meets_min_version === false && a.min_version && <p>{w.agents.minVersion(a.min_version.version)}</p>}
     {a.sign_in?.provider && isLocal && !usageOn && <p>{w.agents.limitsOff}</p>}
@@ -152,7 +157,7 @@ function AgentsPage({ pcs, own, watchOnly, on, w }: { pcs: readonly PcView[]; ow
     {target.connection !== "live" && <p role="status" className="rounded-lg border border-hair bg-frame px-4 py-2.5 text-xs text-dim">{w.pcOffline(target.name || w.runtime.thisPc)}</p>}
     <div className="-mb-3 flex flex-wrap items-center justify-end gap-3">
       {!watchOnly && isLocal && <a className={BTN_GHOST} {...settingsLink(on, "agents", "guide")}><Compass size={14} aria-hidden="true" />{w.agents.setupGuide}</a>}
-      <button type="button" className={`${BTN_GHOST} min-w-30`} aria-disabled={checking || target.connection !== "live" || undefined} aria-busy={checking || undefined} onClick={() => { if (!checking && target.connection === "live") recheck(); }}><RotateCw size={14} aria-hidden="true" />{checking ? w.agents.checking : w.agents.checkAgain}</button>
+      <button ref={checks} type="button" className={`${BTN_GHOST} min-w-30`} aria-disabled={checking || target.connection !== "live" || undefined} aria-busy={checking || undefined} onClick={() => { if (!checking && target.connection === "live") recheck(); }}><RotateCw size={14} aria-hidden="true" />{checking ? w.agents.checking : w.agents.checkAgain}</button>
     </div>
     {catalog?.path_problem && <p role="status" className="rounded-lg border border-hair bg-frame px-4 py-2.5 text-xs text-dim">{w.agents.pathProblem}<br /><code className="font-mono wrap-anywhere">{catalog.path_problem}</code></p>}
     {failed ? <Card><div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-blocked" role="alert"><span>{w.agents.catalogFailed}</span><button type="button" className={BTN} onClick={recheck}>{w.tryAgain}</button></div></Card>
@@ -173,7 +178,10 @@ function AgentsPage({ pcs, own, watchOnly, on, w }: { pcs: readonly PcView[]; ow
     {intErr && <p className="px-4 text-xs text-blocked" role="alert">{w.agents.integrationsFailed}</p>}
     {otherInts.length > 0 && <Fold title={w.agents.otherIntegrations(otherInts.length)}><Card>{otherInts.map((i) => <IntegrationRow key={i.target} integration={i} label={i.label} w={w} />)}</Card></Fold>}
     {isLocal ? <SkillsCard own={own} watchOnly={watchOnly} w={w} /> : <p className="px-4 text-xs text-dim">{w.agents.skillsLocalOnly(own.name || w.runtime.thisPc)}</p>}
-    {!watchOnly && installable.length > 0 && <Fold title={w.agents.installAnother(installable.length)}><div className="grid gap-2 wide:grid-cols-2">{installable.map((a) => <Found key={a.id} text={[a.name, w.agents.install]}><div className="flex min-h-13.5 items-center gap-3 rounded-lg border border-hair bg-frame px-3.5 shadow-edge"><Mark agent={{ id: a.id, name: a.name }} size={18} /><span className="min-w-0 flex-1 truncate font-medium text-dim">{a.name}</span><a className={`${BTN} px-2`} aria-label={`${w.agents.install}: ${a.name}`} {...settingsLink(on, "agents", "install")}><Download size={14} aria-hidden="true" />{w.agents.install}</a></div></Found>)}</div></Fold>}
+    {!watchOnly && installable.length > 0 && <Fold title={w.agents.installAnother(installable.length)}>
+      <div className="grid grid-cols-2 gap-2">{installable.map((a) => <Found key={a.id} text={[a.name, w.agents.install]}><InstallTile pc={target} agent={a} is={installs.of(a.id)} onInstall={() => installs.begin(a.id)} w={w} /></Found>)}</div>
+    </Fold>}
+    {!watchOnly && catalog && <NotInstalled pc={target} agents={catalog.agents} of={installs.of} w={w} />}
     {renew?.renew && signInMod && <signInMod.SignIn agent={renew.agent} account={renew.renew} done={() => void fetch(`${own.address}/v1/limits`, { cache: "no-store" })} close={() => setRenew(null)} />}
   </>;
 }
@@ -245,7 +253,7 @@ function ModelRow({ agent, name, own, watchOnly, disabled, rawModel, rawEffort, 
     const known = probed(cacheKey);
     if (known !== undefined) return setProbe(known);
     const abort = new AbortController();
-    void fetch(`${apiPath(own, "agents/models")}?agent=${encodeURIComponent(agent)}`, { signal: within(PROBE_MS, abort.signal) }).then(async (r) => {
+    void fetch(`${pcApi(own, "agents/models")}?agent=${encodeURIComponent(agent)}`, { signal: within(PROBE_MS, abort.signal) }).then(async (r) => {
       if (r.ok) return await r.json() as AgentModelsResponse;
       const code = ((await r.json().catch(() => null)) as { error?: { code?: string } } | null)?.error?.code;
       return code === "agent_not_installed" ? "not_installed" as const : code === "agent_signed_out" ? "signed_out" as const : code === "no_model_list" ? null : undefined;
@@ -314,13 +322,13 @@ function UsagePage({ pcs, own, watchOnly, on, said, w }: { pcs: readonly PcView[
   useEffect(() => {
     if (!usageOn || own.connection !== "live") return;
     const abort = new AbortController();
-    void fetch(apiPath(own, "usage/statusline"), { signal: within(REQ_MS, abort.signal) }).then(async (r) => { if (r.ok && !abort.signal.aborted) setStatusline(await r.json() as StatuslineState); }).catch(() => {});
+    void fetch(pcApi(own, "usage/statusline"), { signal: within(REQ_MS, abort.signal) }).then(async (r) => { if (r.ok && !abort.signal.aborted) setStatusline(await r.json() as StatuslineState); }).catch(() => {});
     return () => abort.abort();
   }, [own.address, own.connection, usageOn]);
   const toggleSl = async (enabled: boolean): Promise<void> => {
     setSlBusy(true); setSlErr(null);
     try {
-      const r = await fetch(apiPath(own, "usage/statusline"), { method: "POST", headers: { "content-type": "application/json" }, signal: within(REQ_MS), body: JSON.stringify({ enabled }) });
+      const r = await fetch(pcApi(own, "usage/statusline"), { method: "POST", headers: { "content-type": "application/json" }, signal: within(REQ_MS), body: JSON.stringify({ enabled }) });
       if (!r.ok) { const e = await r.json().catch(() => null) as { error?: { message?: string } } | null; throw new Error(e?.error?.message ?? `HTTP ${r.status}`); }
       setStatusline(await r.json() as StatuslineState);
     } catch (e) { setSlErr(e instanceof Error ? e.message : String(e)); } finally { setSlBusy(false); }
@@ -354,7 +362,7 @@ function RuntimePage({ pcs, own, watchOnly, on, w }: { pcs: readonly PcView[]; o
     let again: ReturnType<typeof setTimeout> | undefined;
     const read = async (): Promise<void> => {
       try {
-        const r = await fetch(apiPath(own, "health"), { signal: within(REQ_MS, abort.signal) }), said = r.ok ? await r.json() as RuntimeHealth : null;
+        const r = await fetch(pcApi(own, "health"), { signal: within(REQ_MS, abort.signal) }), said = r.ok ? await r.json() as RuntimeHealth : null;
         if (abort.signal.aborted) return;
         // it is read again only once the PC was away: it is back, on that runtime or on the one it fell back to
         if (said) { setHealth(said); return setRestarting(null); }
@@ -372,13 +380,13 @@ function RuntimePage({ pcs, own, watchOnly, on, w }: { pcs: readonly PcView[]; o
   useEffect(() => {
     if (!asksMove || own.connection !== "live") return;
     const abort = new AbortController();
-    void fetch(apiPath(own, "runtime/move"), { cache: "no-store", signal: within(REQ_MS, abort.signal) }).then(async (r) => { if (r.ok && !abort.signal.aborted) setMove(await r.json() as typeof move); }).catch(() => {});
+    void fetch(pcApi(own, "runtime/move"), { cache: "no-store", signal: within(REQ_MS, abort.signal) }).then(async (r) => { if (r.ok && !abort.signal.aborted) setMove(await r.json() as typeof move); }).catch(() => {});
     return () => abort.abort();
   }, [own.address, own.connection, asksMove]);
   const doSwitch = async (to: RuntimeName): Promise<void> => {
     setSwitchErr(null);
     try {
-      const r = await fetch(apiPath(own, "runtime"), { method: "POST", headers: { "content-type": "application/json", [UPDATE_HEADER]: "1" }, signal: within(REQ_MS), body: JSON.stringify({ runtime: to }) });
+      const r = await fetch(pcApi(own, "runtime"), { method: "POST", headers: { "content-type": "application/json", [UPDATE_HEADER]: "1" }, signal: within(REQ_MS), body: JSON.stringify({ runtime: to }) });
       if (r.ok) setRestarting(to); else { const e = await r.json().catch(() => null) as { error?: { message?: string } } | null; setSwitchErr(e?.error?.message ?? `HTTP ${r.status}`); }
     } catch { setSwitchErr(t.maybeDone); }
     setConfirming(null);

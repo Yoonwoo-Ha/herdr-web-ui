@@ -213,6 +213,7 @@ export const words = {
     reuseNote: "The site in that tab can see and navigate this Ovis tab.", commandsShort: "Commands", updatesShort: "+ Updates", inApp: "In the app",
     sampleHead: "Sample reply", sampleText: "A reply with **bold**, *italic* and `inline code`.", sampleItem: "A list item", sampleOther: "Another item", sampleQuote: "A quoted note",
     offHere: "Off on this device", alertsOff: "Alerts off", sent: "Test notification sent. Check this device for the alert.", sendFailed: "Could not send the test notification. Try again.", missing: "This device's push subscription is missing. Turn alerts on again.",
+    gone: "The push service retired this device's subscription. Turn alerts on again to make a new one.", onAgain: "Turn alerts on again", onlyWatches: "This device can only watch.", sending: "Sending…",
     fileSizeHelp: "The text size of a file you open, in its preview and its source. It follows the chat font size until you set one here.",
     webLinksPhone: "Where a web address opens when you press it. Only a page the pane's PC serves on its own localhost, such as a dev server, opens in the app: any other site opens in a new tab.",
     telemetry: "Send anonymous usage counts",

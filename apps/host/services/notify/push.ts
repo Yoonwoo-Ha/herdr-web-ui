@@ -813,6 +813,11 @@ export function createPushService(options: PushServiceOptions): PushService {
 
     retired: isRetired,
 
+    ofAnother(endpoint, owner) {
+      const held = store().get(endpoint)?.device_id;
+      return held !== undefined && held !== owner;
+    },
+
     async sendTest(endpoint) {
       const subscription = store().get(endpoint);
       if (!subscription) return null;

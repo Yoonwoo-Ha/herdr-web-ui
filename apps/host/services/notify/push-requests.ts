@@ -65,6 +65,8 @@ export async function handlePushRequest(request: Request, pathname: string, push
     push.unsubscribe(body.endpoint);
     return new Response(null, { status: 204 });
   }
+  // an endpoint names a browser and proves no owner: nobody sends to a device of somebody else
+  if (push.ofAnother(body.endpoint, deviceId)) return subscriptionNotFound();
   const delivery = await push.sendTest(body.endpoint);
   if (!delivery) return push.retired(body.endpoint) ? subscriptionGone() : subscriptionNotFound();
   if (delivery.ok) return new Response(null, { status: 204 });

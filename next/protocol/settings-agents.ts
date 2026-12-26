@@ -54,6 +54,8 @@ export function supportedHcVersion(version: unknown): boolean {
 
 export interface AgentInstallState { auth_mode?: "gemini-api-key"; installed: boolean | null; binary: string | null; on_path: boolean | null; version: string | null; version_error: "timeout" | "unreadable" | "failed" | null; meets_min_version: boolean | null }
 export interface AgentCatalogRow { id: string; name: string; detect: { binaries: readonly string[] }; sign_in: { provider: string | null; in_agent: string | null } | null; install: { primary: { command: string } } | null; no_install: string | null; min_version: { version: string; reason: string } | null; state: AgentInstallState }
+/** What an install that has begun answers: the terminal it runs in. */
+export interface AgentTabStarted { pane_id: string; workspace_id: string; command: string; shell: "posix" | "powershell" | "cmd" }
 export interface AgentCatalogResponse { platform: "macos" | "linux" | "windows" | null; agents: AgentCatalogRow[]; path_problem?: string }
 export interface AgentIntegration { target: string; label: string; command: string; available: boolean; state: "not_installed" | "current" | "outdated" | (string & {}) }
 export interface IntegrationsResponse { integrations: AgentIntegration[] }

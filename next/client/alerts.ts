@@ -91,6 +91,19 @@ export async function alertTrouble(): Promise<"unmade" | "refused" | null | unde
   return is ? "refused" : null;
 }
 
+/** What became of an alert to try them: `missing`: the PC or this browser has no address for this device. `gone`: its push service has given that address up. */
+export type Tried = "sent" | "missing" | "gone" | "watch" | "failed";
+/** Sends one to this device, now. */
+export async function tryAlert(): Promise<Tried> {
+  const subscription = await (await navigator.serviceWorker.getRegistration("/"))?.pushManager.getSubscription();
+  if (!subscription) return "missing";
+  const answer = await fetch("/api/push/test", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ endpoint: subscription.endpoint }), signal: within(READY_MS) });
+  // whatever stands before the PC may answer with a page of its own
+  if (answer.status === 204) return "sent";
+  const said = await answer.json().catch(() => null) as { error?: { code?: string } } | null;
+  return ({ subscription_not_found: "missing", subscription_gone: "gone", read_only: "watch" } as const)[said?.error?.code ?? ""] ?? "failed";
+}
+
 /** Gives this device's address up, here and at the PC; `heard`: and is not done before that answers. */
 async function leave(heard = false): Promise<void> {
   refused = false;

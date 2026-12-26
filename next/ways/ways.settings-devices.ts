@@ -14,9 +14,11 @@ async function signIn(page: Page): Promise<string[]> {
 /** A browser of a device that gets alerts, through a push service of its own; what it told the PC of the end of them and of itself. */
 async function withAlerts(page: Page): Promise<{ told: string[]; signOut: () => Promise<void>; wish: () => Promise<string | null> }> {
   await page.addInitScript(() => {
-    const endpoint = "https://push.example/1";
-    let subscription: object | null = { endpoint, options: { applicationServerKey: null }, toJSON: () => ({ endpoint, keys: { p256dh: "", auth: "" } }), unsubscribe: () => { subscription = null; return Promise.resolve(true); } };
-    const one = { scope: "", active: {}, update: () => Promise.resolve(), pushManager: { getSubscription: () => Promise.resolve(subscription), subscribe: () => Promise.resolve(subscription) } };
+    // each address that it makes is another one
+    let made = 0, subscription: object | null = null;
+    const make = (): object => { const endpoint = `https://push.example/${++made}`; return { endpoint, options: { applicationServerKey: null }, toJSON: () => ({ endpoint, keys: { p256dh: "", auth: "" } }), unsubscribe: () => { subscription = null; return Promise.resolve(true); } }; };
+    subscription = make();
+    const one = { scope: "", active: {}, update: () => Promise.resolve(), pushManager: { getSubscription: () => Promise.resolve(subscription), subscribe: () => Promise.resolve(subscription ??= make()) } };
     Object.assign(globalThis, { Notification: class { static permission = "granted"; static requestPermission = () => Promise.resolve("granted"); }, PushManager: class {} });
     for (const name of ["getRegistration", "register"]) Object.defineProperty(navigator.serviceWorker, name, { value: () => Promise.resolve(one) });
   });
@@ -516,6 +518,44 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     deepEqual(told, ["/v1/alerts", "/api/auth"]);
     equal(await wish(), before);
     await other.close();
+  } },
+
+  "an alert to try them is sent to this device, and one that has lost its address turns them on again": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await withAlerts(page);
+    await open("/next/settings/alerts");
+    const send = page.getByRole("button", { name: "Send test" }), again = page.getByRole("button", { name: "Turn alerts on again" });
+    await see(send);
+    const goOn = pc.hold(/^push\/test$/);
+    await send.click();
+    await see(page.getByRole("button", { name: "Sending…", disabled: true }));
+    goOn();
+    await see(page.getByText("Test notification sent. Check this device for the alert."));
+    deepEqual(pc.alertsTried, ["https://push.example/1"]);
+    pc.alertTryFails = { status: 502, code: "push_failed" };
+    await send.click();
+    await see(page.getByText("Could not send the test notification. Try again."));
+    equal(await again.count(), 0);
+    pc.alertTryFails = { status: 410, code: "subscription_gone" };
+    await send.click();
+    await see(page.getByText("The push service retired this device's subscription. Turn alerts on again to make a new one."));
+    await again.click();
+    await see(page.getByText("Alerts are on."));
+    await gone(again);
+    pc.alertTryFails = null;
+    await send.click();
+    await see(page.getByText("Test notification sent. Check this device for the alert."));
+    equal(pc.alertsTried.at(-1), "https://push.example/2");
+    // the PC has the new address, and not only this browser
+    ok(pc.alertPuts.some((put) => JSON.stringify(put).includes('"https://push.example/2"')));
+    // a page of whatever stands before the PC is no word of it
+    pc.alertTryFails = { status: 200, code: "signed_out" };
+    await send.click();
+    await see(page.getByText("Could not send the test notification. Try again."));
+    pc.alertTryFails = { status: 403, code: "read_only" };
+    await send.click();
+    await see(page.getByText("This device can only watch."));
+    ok(await send.isDisabled());
   } },
 
   "a window that hangs over the alerts keeps no other one from being signed out, nor its alerts coming": { ...DESKTOP, async walk({ page, pc, open }) {

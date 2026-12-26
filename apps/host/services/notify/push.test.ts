@@ -508,6 +508,19 @@ describe("push delivery", () => {
     expect((await response?.json()).error.code).toBe("subscription_gone");
   });
 
+  it("sends a test alert to a device of the caller's own alone", async () => {
+    const push = createPushService({ loopbackHttp: true, stateDir });
+    push.subscribe(fake.subscription, undefined, "phone");
+    const testAs = async (device: string | null | undefined): Promise<number | undefined> => (await handlePushRequest(new Request("http://localhost/api/push/test", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ endpoint: fake.subscription.endpoint }),
+    }), "/api/push/test", push, device))?.status;
+
+    for (const other of ["laptop", null, undefined]) expect(await testAs(other)).toBe(404);
+    expect(fake.received).toHaveLength(0);
+    expect(await testAs("phone")).toBe(204);
+    expect(fake.received).toHaveLength(1);
+  });
+
   // regression (fails on main): the browser can keep handing over the endpoint its push service retired (#1038)
   it("refuses a re-registration of an endpoint its push service retired, so the device subscribes anew", async () => {
     const push = subscribed();
