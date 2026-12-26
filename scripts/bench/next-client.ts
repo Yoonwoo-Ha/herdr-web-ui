@@ -253,6 +253,10 @@ async function actions(scene: Scene): Promise<void> {
   }), { before: async () => { await toEnd(); await rested(cdp, pc); }, after: toEnd });
   // it asks anew at once, and hears then what was said meanwhile
   let lost = 0;
+  // a line that is lost twice within its pause waits for that, by design
+  const rests = async (): Promise<void> => {
+    while (Date.now() - lost < 2 * RETRY_MS) await Bun.sleep(25);
+  };
   await measure(scene, "chat: its line is lost and back", (round) => {
     const text = `Meanwhile ${round} here`;
     return toldUntil(page, text, () => {
@@ -260,10 +264,41 @@ async function actions(scene: Scene): Promise<void> {
       pc.cut();
       pc.say("pay", { ...talk({ type: "text", text })[0]!, id: `meanwhile ${round}` });
     });
-  }, { before: async () => {
-    // a line that is lost twice within its pause waits for that, by design
-    while (Date.now() - lost < 2 * RETRY_MS) await Bun.sleep(25);
-  } });
+  }, { before: rests });
+  // as a phone that was put away: nothing of the page runs, its line ends without its hearing of it, and something is said
+  const system = await page.context().browser()!.newBrowserCDPSession();
+  /** Stops all that draws the page; what it gives has it run again. */
+  const stop = async (): Promise<() => void> => {
+    const ids = (await system.send("SystemInfo.getProcessInfo")).processInfo.flatMap(({ id, type }) => type === "renderer" ? [id] : []);
+    const goOn = (): void => { for (const id of ids) process.kill(id, "SIGCONT"); };
+    const stand = async (): Promise<boolean> => (await Bun.$`ps -o stat= -p ${ids.join(",")}`.text()).trim().split("\n").every((state) => state.trim().startsWith("T"));
+    try {
+      for (const id of ids) process.kill(id, "SIGSTOP");
+      const deadline = Date.now() + 5_000;
+      while (!await stand()) {
+        if (Date.now() > deadline) throw new Error("the page does not stand still");
+        await Bun.sleep(10);
+      }
+    } catch (error) { goOn(); throw error; }
+    return goOn;
+  };
+  await measure(scene, "chat: looked at after a sleep", async (round) => {
+    const text = `Asleep ${round} here`, shown = await page.evaluateHandle((text) => ({ at: window.__shown(text) }), text);
+    const goOn = await stop();
+    let began: number;
+    try {
+      lost = Date.now();
+      pc.cut();
+      pc.say("pay", { ...talk({ type: "text", text })[0]!, id: `asleep ${round}` });
+    } finally {
+      began = clock();
+      goOn();
+    }
+    const at = await shown.evaluate(({ at }) => at);
+    await shown.dispose();
+    if (at < began) throw new Error("the page did not stand still");
+    return at - began;
+  }, { before: rests });
   await measure(scene, "from the chat to its terminal", () => pressed(page.locator("header a[href$='/pane/pay/terminal']").first(), { where: "section.terminal", text: "ready-to-go" }), { after: async () => {
     await goes(page, "/next/pane/pay");
     await line.waitFor();
