@@ -580,7 +580,7 @@ export const THUMB_WAYS: Ways = {
     pc.gone("question:q1");
     await page.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ uiFontSize: 10, chatFontSize: 10, showQuickReplies: true })));
     const small = async (): Promise<string[]> => await page.locator("input:not([type=file], [type=checkbox], [type=radio], [aria-hidden=true]), textarea:not(.xterm-helper-textarea), select").evaluateAll((all) => all.filter((one) => parseFloat(getComputedStyle(one).fontSize) < 16).map((one) => one.outerHTML.slice(0, 120)));
-    for (const [path, field] of [["/next/", "Search"], ["/next/pane/pay/chat", "Message"], ["/next/new", "Folder"], [`/next/pane/pay/file/${encodeURIComponent("/home/me/shop")}`, "Find a file"], ["/next/settings/appearance", "Terminal font"], ["/next/settings/chat", "Quick reply 1"]] as const) {
+    for (const [path, field] of [["/next/", "Search"], ["/next/pane/pay/chat", "Message"], ["/next/new", "Directory"], [`/next/pane/pay/file/${encodeURIComponent("/home/me/shop")}`, "Find a file"], ["/next/settings/appearance", "Terminal font"], ["/next/settings/chat", "Quick reply 1"]] as const) {
       await open(path);
       await see(page.getByLabel(field, { exact: false }).first());
       deepEqual(await small(), [], path);

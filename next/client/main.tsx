@@ -42,8 +42,9 @@ export interface ScreenProps { pcs: readonly PcView[]; at: Record<string, string
 /** Every screen beside the list and the path it stands at, after the address of its PC. A new one is its file and its line; any other path is the list alone. */
 const SCREENS: readonly (readonly [path: string, screen: ComponentType<ScreenProps>])[] = [
   ["/pane/:pane/file/:path", BoxScreen], ["/pane/:pane/web/:page", BoxScreen], ["/pane/:pane/helper/:task", BoxScreen], ["/pane/:pane/changes", BoxScreen], ["/pane/:pane", PaneScreen], ["/pane/:pane/:face", PaneScreen],
-  ["/new", NewScreen], ["/new/:workspace", NewScreen], ["/new/:workspace/:for", NewScreen],
 ];
+/** Where new work begins, which lies over the screen as the settings do. */
+const NEW = ["/new", "/new/:workspace", "/new/:workspace/:for"];
 
 /** What `path` names in `pattern`, and as `pc` the address of the PC it begins with, or null when it is another path. */
 function match(pattern: string, path: string): Record<string, string> | null {
@@ -88,13 +89,13 @@ const standing = new Promise<void>((resolve) => { stands = resolve; });
 
 function App({ all, useNews, outbox, drafts, read }: { all: Pcs; useNews: Later<News> } & Pick<ScreenProps, "outbox" | "drafts" | "read">) {
   const views = useSyncExternalStore(all.subscribe, all.views);
-  // `set`: the address of the settings, which lie over the screen at `path`
+  // `set`: the address of what lies over the screen at `path`, the settings or new work
   const [path, set] = useSyncExternalStore(onNavigate, () => [...new Set([drawn(), screenAt(location.href)])].map((at) => at.slice(HOME.length)).join(" ")).split(" ") as [string, string?];
   // the names of the buttons have their keys beside them
   useSyncExternalStore(subscribeSettings, keysNow);
   const narrow = useNarrow();
   const find = (path: string) => SCREENS.flatMap(([pattern, Screen]) => { const at = match(pattern, path); return at ? [{ Screen, at, path }] : []; })[0];
-  const here = find(path);
+  const here = find(path), begins = set === undefined ? null : NEW.reduce<Record<string, string> | null>((at, pattern) => at ?? match(pattern, set), null);
   const shown = here ?? (narrow ? find(recall(LAST) ?? "") : undefined);
 
   // whoever looks at a pane when it ends goes to the one beside it, or to the next if that ends before they are there. The browser may take a moment, in which the pane is drawn as it was whatever else is told: or all that stands around it would be taken away and made anew
@@ -187,7 +188,7 @@ function App({ all, useNews, outbox, drafts, read }: { all: Pcs; useNews: Later<
     {/* the uppermost of both leaves the room for what lies over the top of the page */ !narrow && shown?.Screen !== PaneScreen && <div className="peer bg-chrome pt-safe empty:hidden"><Restarted pcs={pcs} /></div>}
     {shown || !narrow ? <div className="min-h-0 flex-1 peer-[:not(:empty)]:[--top:0px]">{screen}</div> : <header className="flex h-[calc(3.25rem+var(--top))] items-center border-b border-hair bg-chrome px-safe-3 pt-safe"><Logo height={24} /></header>}
     {narrow && (ready || !here) && <Over open={!here} under={set !== undefined} onClose={shown && (() => go(`${HOME}${shown.path}`))}>{list()}</Over>}{note}
-  </div></Beside><Held of={set} as="screen"><SettingsScreen {...given} open={set !== undefined} at={match("/settings/:page", set ?? "") ?? {}} /></Held></>;
+  </div></Beside><Held of={set} as="screen"><NewScreen {...given} open={begins !== null} at={begins ?? {}} /><SettingsScreen {...given} open={set !== undefined && !begins} at={match("/settings/:page", set ?? "") ?? {}} /></Held></>;
 }
 
 /** What a terminal showed last is kept by what the list says. A part of its own, as the page is not to be drawn anew when the first terminal comes. */
@@ -210,14 +211,14 @@ function Nothing({ pcs }: { pcs: readonly PcView[] }) {
 const focus = (box: HTMLElement | null): void => box?.focus();
 
 /** The list of a phone, over the pane: a drawer, or before that has come only a box, which stays one until it is closed. */
-function Over({ open, under, onClose, children }: { open: boolean; /** The settings lie over it: what closes something closes them. */ under: boolean; /** Without it nothing is open below: it stays, and takes all the width. */ onClose: (() => void) | undefined; children: ReactNode }) {
+function Over({ open, under, onClose, children }: { open: boolean; /** The settings or new work lie over it: what closes something closes them. */ under: boolean; /** Without it nothing is open below: it stays, and takes all the width. */ onClose: (() => void) | undefined; children: ReactNode }) {
   const alone = !onClose, come = useSheet(), [sheet, setSheet] = useState(come), [whole, setWhole] = useState(alone), width = whole ? "w-full" : "w-75 max-w-[80vw]";
   // on its way out it stays as wide as it was, and then something is open below it
   if (open && whole !== alone) setWhole(alone);
   // never while somebody looks at the list: what is under the finger would be made anew
   if (!open && sheet !== come) { setSheet(come); setWhole(false); }
-  if (sheet) return <sheet.Side label={t.workspaces} {...{ open, width }} onClose={under ? undefined : onClose} onGone={() => setWhole(false)}>{children}</sheet.Side>;
-  return open && <div role="dialog" aria-modal aria-label={t.workspaces} tabIndex={-1} ref={focus} className={`fixed inset-0 z-30 bg-scrim outline-none ${UNDER}`} onKeyDown={({ key }) => { if (key === "Escape") onClose?.(); }}
+  if (sheet) return <sheet.Side label={t.workspaces} {...{ open, under, width }} onClose={under ? undefined : onClose} onGone={() => setWhole(false)}>{children}</sheet.Side>;
+  return open && <div inert={under} role="dialog" aria-modal aria-label={t.workspaces} tabIndex={-1} ref={focus} className={`fixed inset-0 z-30 bg-scrim outline-none ${UNDER}`} onKeyDown={({ key }) => { if (key === "Escape") onClose?.(); }}
     onClick={({ target, currentTarget }) => { if (target === currentTarget) onClose?.(); }}><div className={`h-full ${width}`}>{children}</div></div>;
 }
 

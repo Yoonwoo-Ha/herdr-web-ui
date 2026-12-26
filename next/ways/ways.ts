@@ -7481,7 +7481,7 @@ export const WAYS: Ways = {
     await page.getByRole("link", { name: "Chat", exact: true }).tap();
     await until(async () => (await kept() as unknown[])[3] === "chat");
     await open("/next/new");
-    await until(() => page.getByRole("button", { name: "Pi", exact: true }).getAttribute("aria-pressed").then((on) => on === "true"));
+    await until(async () => await chosenAgent(page) === "Pi");
   } },
 
   "a folder has its worktrees under it and no agents, and speaks for those that are folded away": { async walk({ page, pc, open }) {
@@ -9004,12 +9004,12 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
   "new work: an agent in a folder, an earlier conversation in a new tab, and all of it closed again": { async walk({ page, pc, open }) {
     await open("/next/");
     await page.getByRole("link", { name: "New work · 쓰래드리퍼" }).tap();
-    await see(page.getByRole("heading", { name: "New work" }));
+    await see(page.getByRole("heading", { name: "New workspace" }));
     // the folder is found by going into the ones above it
     await page.getByRole("button", { name: "Browse" }).tap();
     await page.getByRole("button", { name: "src", exact: true }).tap();
-    equal(await page.getByRole("textbox", { name: "Folder" }).inputValue(), "/home/me/shop/src");
-    await page.getByRole("button", { name: "Codex" }).tap();
+    equal(await page.getByRole("textbox", { name: "Directory" }).inputValue(), "/home/me/shop/src");
+    await picks(page, "Codex");
     // what the PC says went wrong is read here, and nothing that was chosen is lost
     pc.refuses = "There is no folder /home/me/shop/src";
     await page.getByRole("button", { name: "Start", exact: true }).tap();
@@ -9027,7 +9027,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await open("/next/pane/pay");
     await tap(page.locator("[data-on] [data-asks]"));
     await tap(page.getByRole("button", { name: "New tab with agent…" }).or(page.getByRole("link", { name: "New tab with agent…" })));
-    await see(page.getByRole("heading", { name: "New tab in checkout-api" }));
+    await see(page.getByRole("heading", { name: "New tab · checkout-api" }));
+    await page.getByRole("button", { name: "Go on with an earlier conversation" }).tap();
     // one that is open now is gone to, not opened twice
     equal(await page.getByRole("link", { name: /결제 중복 막기/ }).last().getAttribute("href"), "/next/pane/pay");
     await page.getByRole("button", { name: /환불 메일 문구/ }).tap();
@@ -9045,7 +9046,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
   "new work: a half typed path shows the folders it may become, and what was written waits for who looks something up": { async walk({ page, pc, open }) {
     await open("/next/");
     await page.getByRole("link", { name: "New work · 쓰래드리퍼" }).tap();
-    const folder = page.getByRole("textbox", { name: "Folder", exact: true }), name = page.getByRole("textbox", { name: /^Workspace name/ });
+    const folder = page.getByRole("textbox", { name: "Directory", exact: true }), name = page.getByRole("textbox", { name: /workspace label/ });
     await page.getByRole("button", { name: "Browse" }).tap();
     await see(page.getByRole("button", { name: "src", exact: true }));
     await folder.fill("/home/me/SHO");
@@ -9595,6 +9596,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     pc.offers.set("claude", { models: [{ id: "opus", name: "Opus 5.6", efforts: ["low", "high", "max"], usual: "high" }, { id: "haiku", name: "Haiku 5.5", efforts: ["low"], usual: null }] });
     await open("/next/new");
     const model = page.getByRole("combobox", { name: "Model" }), effort = page.getByRole("combobox", { name: "Effort" }), first = page.getByRole("textbox", { name: "First message (optional)" });
+    await picks(page, "Claude Code");
     await model.selectOption("Opus 5.6");
     await effort.selectOption("max");
     // an effort that the next model does not have does not go along
@@ -9639,7 +9641,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await page.evaluate("navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { open: '/next/pane/count' } }))");
     await until(() => page.url().endsWith("/next/pane/count"));
     await page.goBack();
-    const name = page.getByRole("textbox", { name: "Workspace name (optional)" });
+    const name = page.getByRole("textbox", { name: "Optional workspace label" });
     await name.fill("footer");
     equal(await first.inputValue(), "");
     await until(async () => (await page.evaluate<string>("sessionStorage.getItem('ovis:next-new-work') ?? ''")).includes("And the footer") && !(await page.evaluate<string>("sessionStorage.getItem('ovis:next-new-work') ?? ''")).includes("going:"));
@@ -9647,7 +9649,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await open("/next/new");
     deepEqual([await name.inputValue(), await first.inputValue()], ["footer", "And the footer"]);
     // a phone throws the page away while the PC starts it: nobody knows what came of it, and the folder and words stay without the name
-    const folder = page.getByRole("textbox", { name: "Folder", exact: true });
+    const folder = page.getByRole("textbox", { name: "Directory", exact: true });
     await folder.fill("/home/me/notes");
     await first.fill("And the logout");
     await starts();
@@ -9683,7 +9685,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await see(page.getByRole("heading", { name: "Claude Code" }));
     await open("/next/new");
     // a plain terminal hears nothing
-    await page.getByRole("button", { name: "Terminal only" }).tap();
+    await picks(page, "Shell");
     equal(await first.count() + await model.count(), 0);
   } },
 
@@ -9692,6 +9694,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     pc.agents = [{ ...claude!, first: true }, ...others];
     await page.clock.install();
     await open("/next/new");
+    await picks(page, "Claude Code");
     await page.getByRole("textbox", { name: "First message (optional)" }).fill("Fix the login");
     await page.getByRole("button", { name: "Start", exact: true }).tap();
     await see(page.getByRole("heading", { name: "Claude Code" }));
@@ -9717,6 +9720,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await open("/next/new");
     await page.getByRole("button", { name: "notes", exact: true }).tap();
     equal(await page.getByRole("button", { name: "once" }).count(), 0);
+    await picks(page, "Claude Code");
     await see(page.getByText("Starts with opus[1m] · high, as in your settings."));
     const may = page.getByRole("combobox", { name: "Permissions" }), start = page.getByRole("button", { name: "Start", exact: true });
     // but for what it may do without asking: of that the PC has nothing, and this browser alone does not say it
@@ -9733,7 +9737,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await open("/next/new");
     await page.getByRole("button", { name: "notes", exact: true }).tap();
     equal(await may.inputValue(), "");
-    await page.getByRole("textbox", { name: "Workspace name (optional)" }).fill("Diary");
+    await page.getByRole("textbox", { name: "Optional workspace label" }).fill("Diary");
     await start.tap();
     await begins({ name: "Diary", start: { agent: "claude", model: "opus[1m]", effort: "high" } });
 
@@ -9741,25 +9745,26 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await open("/next/new");
     equal(await page.getByText(/It may have started all the same/).count(), 0);
     await page.getByRole("button", { name: "notes", exact: true }).tap();
-    await page.getByRole("button", { name: "Codex" }).tap();
+    await picks(page, "Codex");
     equal(await may.count(), 0);
     await start.tap();
     await begins({ start: { agent: "codex" } });
 
     // an earlier conversation goes on as it was, whatever the settings say, but for what is chosen on the form
-    await open("/next/new/checkout");
+    await open("/next/new/checkout/earlier");
     const talks = page.getByRole("button", { name: /환불 메일 문구/ }), goesOn = async (more: object) => { await talks.tap(); await until(() => pc.typed.at(-1) === JSON.stringify({ do: "new_tab", workspace: "checkout", folder: "/home/me/shop", start: { agent: "codex", resume: "a2b4", ...more } })); };
     await goesOn({});
   } },
 
   "an agent starts as it was chosen on the PC, on a phone that never saw those settings and on one that has others": { async walk({ page, pc, pcs, open }) {
-    const mini = pcs.get("mini")!, may = page.getByRole("combobox", { name: "Permissions" }), start = page.getByRole("button", { name: "Start", exact: true }), claude = page.getByRole("button", { name: "Claude Code" }), codex = page.getByRole("button", { name: "Codex" }), agy = page.getByRole("button", { name: "Antigravity" });
+    const mini = pcs.get("mini")!, may = page.getByRole("combobox", { name: "Permissions" }), start = page.getByRole("button", { name: "Start", exact: true }), claude = { tap: () => picks(page, "Claude Code") }, codex = { tap: () => picks(page, "Codex") }, agy = { tap: () => picks(page, "Antigravity") };
     const chosen = (of: ScriptedPc, settings: NonNullable<Pc["settings"]>): void => { of.put({ ...of.entities.get("pc") as Pc, settings }); }, startOf = (change: unknown) => (change as { start?: Start } | undefined)?.start;
     const starts = async (of: ScriptedPc, start: Start) => { await until(() => startOf(of.layouts.at(-1))?.agent === start.agent); deepEqual(startOf(of.layouts.at(-1)), start); of.layouts.length = 0; };
     const [first, second, third, ...others] = pc.agents;
     pc.agents = mini.agents = [first!, { ...second!, permissions: ["readOnly", "fullAccess"] }, { ...third!, permissions: ["on"] }, ...others];
     chosen(pc, { claudeLaunchMode: "plan", claudeLaunchModel: "haiku", codexLaunchMode: "readOnly" });
     await open("/next/new");
+    await claude.tap();
     await see(page.getByText("Starts with haiku, as in your settings."));
     equal(await may.inputValue(), "plan");
     // what may have begun is not begun once more as the settings said before
@@ -9778,6 +9783,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await may.selectOption("Plan");
     await codex.tap();
     equal(await may.inputValue(), "readOnly");
+    await page.getByRole("button", { name: "Go on with an earlier conversation" }).tap();
     await page.getByRole("button", { name: /결제 화면의 느린 첫 그림/ }).tap();
     await starts(pc, { agent: "claude", resume: "c3d9", permission: "plan" });
 
@@ -9825,7 +9831,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     // today's Ovis keeps them too
     await page.evaluate("localStorage.setItem('ovis:recent-directories:local', JSON.stringify(Array.from({ length: 9 }, (_, n) => `/srv/work${n}`)))");
     await page.getByRole("link", { name: "New work · 쓰래드리퍼" }).tap();
-    const folder = page.getByRole("textbox", { name: "Folder", exact: true }), recent = page.getByRole("list", { name: "Recent folders" }).getByRole("button"), name = page.getByRole("textbox", { name: "New folder" });
+    const folder = page.getByRole("textbox", { name: "Directory", exact: true }), recent = page.getByRole("list", { name: "Recent folders" }).getByRole("button"), name = page.getByRole("textbox", { name: "New folder" });
     await see(recent);
     const shown = await recent.count();
     await page.getByRole("button", { name: /^Show more \+/ }).tap();
@@ -9854,7 +9860,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     // whoever thinks better of it while it is made stays where they are, and so does who goes elsewhere
     const { promise: slow, resolve: answer } = Promise.withResolvers<void>();
     pc.making = slow;
-    for (const leave of [() => name.press("Escape"), () => page.getByRole("button", { name: "Cancel" }).tap(), () => page.getByRole("button", { name: "Browse" }).tap()]) {
+    for (const leave of [() => name.press("Escape"), () => page.getByTitle("Cancel").tap(), () => page.getByRole("button", { name: "Browse" }).tap()]) {
       if (await name.count() === 0) await page.getByRole("button", { name: "New folder" }).tap();
       await name.fill(`left${pc.made}`);
       await page.getByRole("button", { name: "Make", exact: true }).tap();
@@ -9882,7 +9888,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     ok(pc.files.has("/home/me/shop/새 가게/api/.made"));
     await see(page.getByText("No folders here."));
     equal(pc.layouts.length, 0);
-    await page.getByRole("button", { name: "Codex" }).tap();
+    await picks(page, "Codex");
     await page.getByRole("button", { name: "Start", exact: true }).tap();
     await until(() => pc.typed.at(-1) === JSON.stringify({ do: "new_workspace", folder: "/home/me/shop/새 가게/api", start: { agent: "codex" } }));
   } },
@@ -10035,7 +10041,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     stop(pc, "pay");
     await open("/next/pane/pay");
     await see(page.getByText(/^Claude Code ran here until the restart/));
-    equal(await page.getByRole("link", { name: "Earlier sessions…" }).last().getAttribute("href"), "/next/new/checkout");
+    equal(await page.getByRole("link", { name: "Earlier sessions…" }).last().getAttribute("href"), "/next/new/checkout/earlier");
     // it is of this terminal alone
     await page.locator("main a[href='/next/pane/export']").first().tap();
     await see(page.getByRole("heading", { name: "내보내기 버튼" }));
@@ -10076,7 +10082,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
   } },
 
   "an earlier conversation is not opened twice, and what may have begun is begun once more only as it was": { async walk({ page, pc, open }) {
-    await open("/next/new/checkout");
+    await open("/next/new/checkout/earlier");
     const talk = page.getByRole("button", { name: /환불 메일 문구/ }), wanted = JSON.stringify({ do: "new_tab", workspace: "checkout", folder: "/home/me/shop", start: { agent: "codex", resume: "a2b4" } });
     pc.loseNext = 1;
     pc.delayMs = 400;
@@ -10091,7 +10097,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     deepEqual(pc.typed, [wanted, wanted]);
 
     // an agent changes to another conversation, which no list tells
-    await open("/next/new/checkout");
+    await open("/next/new/checkout/earlier");
     await see(talk);
     const all = pc.earlier.get("/home/me/shop")!;
     pc.earlier.set("/home/me/shop", all.map((one) => one.resume === "a2b4" ? { ...one, pane: "pay" } : one));
@@ -10273,7 +10279,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     for (let i = 0; i < 15; i += 1) { await Bun.sleep(100); equal(await begins.count(), 1); }
     pc.off = false;
     await begins.click();
-    await see(page.getByRole("heading", { name: "New work" }));
+    await see(page.getByRole("heading", { name: "New workspace" }));
   } },
 
   "what lies over a pane that ends goes with it, and leads nobody back to it": { async walk({ page, pc, open }) {
@@ -12394,7 +12400,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await see(agentTab);
     equal((await agentTab.textContent())?.trim(), "New tab with agent…");
     await agentTab.click();
-    await see(page.getByRole("heading", { name: "New tab in checkout-api" }));
+    await see(page.getByRole("heading", { name: "New tab · checkout-api" }));
     await page.goBack();
     await see(more);
     // nothing uncommitted: Changed files stays without a count, and leads to where the whole branch is compared
@@ -12441,7 +12447,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await tap(page.getByRole("button", { name: "More", exact: true }));
     await see(sheet);
     await tap(sheet.getByRole("button", { name: "New tab with agent…", exact: true }));
-    await see(page.getByRole("heading", { name: "New tab in checkout-api" }));
+    await see(page.getByRole("heading", { name: "New tab · checkout-api" }));
     await page.goBack();
     await see(page.getByRole("button", { name: "More", exact: true }));
     // nothing uncommitted: Changed files stays on a phone too, without a count
@@ -12502,6 +12508,12 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await see(page.getByRole("button", { name: "Hide workspace list" }));
     await press("KeyO");
     await page.waitForURL("**/next/new");
+    // what those keys do is not for now
+    await press("Comma");
+    await see(page.getByRole("combobox", { name: "Agent", exact: true }));
+    await page.keyboard.press("Escape");
+    await gone(page.getByRole("dialog"));
+    await at("retry");
     await press("Comma");
     await page.waitForURL("**/next/settings");
   } },
@@ -14203,6 +14215,9 @@ export const box = (page: Page): Locator => page.locator(".composer textarea");
 const offers = (page: Page): Promise<unknown> => page.addInitScript(`localStorage.setItem("ovis:settings", '{"showQuickReplies":true,"suggestionChip":true}')`);
 export const see = (what: Locator): Promise<void> => what.first().waitFor({ state: "visible" });
 export const gone = (what: Locator): Promise<void> => what.first().waitFor({ state: "hidden" });
+/** Who is to work there, chosen from the list of the form of new work. */
+export const picks = async (page: Page, agent: string): Promise<void> => { await page.getByRole("combobox", { name: "Agent", exact: true }).click(); await page.getByRole("option", { name: agent, exact: true }).click(); };
+const chosenAgent = (page: Page): Promise<string | null> => page.getByRole("combobox", { name: "Agent", exact: true }).textContent();
 
 /** Until a screen reader was told this, `times` times. */
 const said = (page: Page, words: string, times = 1): Promise<void> => page.locator("[aria-live=polite]").getByText(words, { exact: true }).nth(times - 1).waitFor({ state: "attached" });
@@ -14329,7 +14344,7 @@ async function watched(page: Page): Promise<() => Promise<number[]>> {
 const marked = (page: Page): Promise<[words: string, seen: boolean][]> => page.evaluate(`(() => { const box = document.querySelector("[role=log]").getBoundingClientRect(); return [...CSS.highlights.get("found")].map((place) => { const at = place.getBoundingClientRect(); return [place.toString().replace(/\\s+/g, " "), at.height > 0 && at.top > box.top + 60 && at.bottom < box.bottom - 50 && at.left >= box.left && at.right <= box.right]; }); })()`);
 
 /** How much of a chat is left below what is seen: its box hangs on its end, but in Chrome. In WebKit it can stand a pixel further on than that. */
-const leftBelow = (log: Locator): Promise<number> => log.evaluate((box) => Math.max(0, Math.round(getComputedStyle(box).flexDirection === "column-reverse" ? -box.scrollTop : box.scrollHeight - box.clientHeight - box.scrollTop)));
+export const leftBelow = (log: Locator): Promise<number> => log.evaluate((box) => Math.max(0, Math.round(getComputedStyle(box).flexDirection === "column-reverse" ? -box.scrollTop : box.scrollHeight - box.clientHeight - box.scrollTop)));
 /** Scrolls there as the page itself can: Playwright's own way does nothing in WebKit's `column-reverse`. */
 export const show = (what: Locator): Promise<void> => what.evaluate((element) => { element.scrollIntoView({ block: "center" }); });
 

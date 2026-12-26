@@ -34,14 +34,20 @@ const pick = (words: string): string => { const all = words.split(" "); return a
 /** A name for a branch as herdr proposes one. */
 export const newTree = (): Tree => ({ branch: `worktree/${pick("brave clear green lucky rapid silver")}-${pick("river cloud field forest harbor meadow stone valley")}-${Math.floor(Math.random() * 0x10000).toString(16).padStart(4, "0")}`, base: "", name: null });
 export const treeName = ({ branch, name }: Tree): string => name ?? branch.trim().replaceAll("/", "-").slice(0, 80);
-/** By workspace, what somebody wrote there and has not made: they may look something up in between. */
-export const drafts = new Map<string, Tree>();
+/** By workspace, what somebody wrote there and has not made, in this tab as in today's client: they may look something up in between. */
+const DRAFTS = "ovis:next-new-worktrees";
+const drafts = new Map<string, Tree>((() => { try { return JSON.parse(sessionStorage.getItem(DRAFTS) ?? "[]"); } catch { return []; } })());
+export const draftOf = (form: string): Tree | undefined => drafts.get(form);
+export function keepDraft(form: string, tree: Tree | null): void {
+  if (tree) drafts.set(form, tree); else drafts.delete(form);
+  try { sessionStorage.setItem(DRAFTS, JSON.stringify([...drafts])); } catch { /* until the page is closed */ }
+}
 
 export function TreeFields({ tree, field, first, onChange }: { tree: Tree; /** How a field looks. */ field: string; /** The proposed branch is there to be typed over. Not where the fields come while somebody types elsewhere. */ first: boolean; onChange: (tree: Tree) => void }) {
   const named = useRef<HTMLInputElement>(null), wanted = useRef(first);
   useEffect(() => { if (wanted.current) { named.current?.focus(); named.current?.select(); } }, []);
   const w = treeWords, literal = { autoCapitalize: "off", autoCorrect: "off", autoComplete: "off", spellCheck: false };
-  const one = (label: string, hint: string, value: string, set: (value: string) => Partial<Tree>, more: object) => <label className="flex min-w-0 flex-col gap-2 text-sm text-dim">{label}
+  const one = (label: string, hint: string, value: string, set: (value: string) => Partial<Tree>, more: object) => <label className="flex min-w-0 flex-col gap-1 text-xs text-dim"><span className="font-medium">{label}</span>
     <input className={field} aria-label={label} value={value} onChange={({ target }) => onChange({ ...tree, ...set(target.value) })} {...more} />{hint}</label>;
   return <>
     <p className="text-sm">{w.about}</p>

@@ -61,8 +61,8 @@ export function Sheet({ label, trigger, tapped, open, onClose, focus, children }
   );
 }
 
-/** The list of a phone: it comes in from the left under the header, over what it was opened from, also under a finger that goes to the right. It stays as it was left. Without `onClose` it has to stay. */
-export function Side({ label, open, width, onClose, onGone, children }: { label: string; open: boolean; width: string; onClose: (() => void) | undefined; onGone: () => void; children: ReactNode }) {
+/** The list of a phone: it comes in from the left under the header, over what it was opened from, also under a finger that goes to the right. It stays as it was left. Without `onClose` it has to stay. `under`: something lies over it, which a screen reader reads instead. */
+export function Side({ label, open, under, width, onClose, onGone, children }: { label: string; open: boolean; under: boolean; width: string; onClose: (() => void) | undefined; onGone: () => void; children: ReactNode }) {
   const list = useRef<HTMLDivElement>(null), shade = useRef<HTMLDivElement>(null), parts = () => ({ list: list.current, shade: shade.current });
   /** A finger has it, and it may stand in no address yet. */
   const [held, setHeld] = useState(false), finger = useRef<ReturnType<typeof underFinger>>(undefined), now = useRef({ open, onClose });
@@ -94,11 +94,11 @@ export function Side({ label, open, width, onClose, onGone, children }: { label:
   }, [leaves]);
   const moves = "duration-180 ease-[cubic-bezier(.2,0,0,1)]";
   return (
-    <Dialog.Root open={open || held} onOpenChange={(now) => { if (!now) { setHeld(false); if (open) onClose?.(); } }} onOpenChangeComplete={(now) => { if (!now) { rests.current = restingOnceGone(rests.current, open || held); goes((times) => times + 1); clear(parts()); onGone(); } }}>
+    <Dialog.Root modal={!under} open={open || held} onOpenChange={(now) => { if (!now) { setHeld(false); if (open) onClose?.(); } }} onOpenChangeComplete={(now) => { if (!now) { rests.current = restingOnceGone(rests.current, open || held); goes((times) => times + 1); clear(parts()); onGone(); } }}>
       <Dialog.Portal keepMounted>
         <Dialog.Backdrop ref={shade} className={`fixed inset-0 ${UNDER} touch-none bg-scrim transition-opacity data-starting-style:opacity-0 data-ending-style:opacity-0 ${moves}`} />
         {/* opened by the key of the search, it has its field already */}
-        <Dialog.Popup ref={list} initialFocus={() => document.querySelector<HTMLElement>(".list input[data-sought]") ?? document.querySelector<HTMLElement>(".list") ?? true} className={`fixed bottom-0 left-0 ${UNDER} ${width} touch-pan-y shadow-drawer outline-none transition-transform [transform:translateX(0)] data-starting-style:[transform:translateX(-100%)] data-ending-style:[transform:translateX(-100%)] ${moves}`}>
+        <Dialog.Popup ref={list} inert={under} initialFocus={!under && (() => document.querySelector<HTMLElement>(".list input[data-sought]") ?? document.querySelector<HTMLElement>(".list") ?? true)} className={`fixed bottom-0 left-0 ${UNDER} ${width} touch-pan-y shadow-drawer outline-none transition-transform [transform:translateX(0)] data-starting-style:[transform:translateX(-100%)] data-ending-style:[transform:translateX(-100%)] ${moves}`}>
           <Dialog.Title className="sr-only">{label}</Dialog.Title>
           <Rests.Provider value={rests.current.away}>{rests.current.shown}</Rests.Provider>
         </Dialog.Popup>

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { cover, isLeaving, isSet, overlays, uncover } from "./go.ts";
+import { cover, isLeaving, isOver, overlays, uncover } from "./go.ts";
 import { touch } from "./settings.ts";
 
 /** What lies over the screen, each with what closes it; the last one opened is the last. */
@@ -39,8 +39,8 @@ export function closeLast(): boolean {
   return last !== undefined;
 }
 
-/** Whether any of them covers the screen, or the settings do. */
-export const isCovered = (): boolean => isSet() || overlays() > lies.filter(({ beside }) => beside).length;
+/** Whether any of them covers the screen, or the settings or new work do. */
+export const isCovered = (): boolean => isOver() || overlays() > lies.filter(({ beside }) => beside).length;
 
 /** Whether there is a way back at hand that everybody uses: that of a phone or a tablet. */
 export const handy = (): boolean => touch || matchMedia("(max-width: 768px)").matches;

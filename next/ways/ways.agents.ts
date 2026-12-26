@@ -4,7 +4,7 @@ import { projectNextSettings } from "../protocol/preferences.ts";
 import type { Pane, Pc, Workspace } from "../protocol/v1.ts";
 import type { ScriptedPc } from "./server.ts";
 import { come, entry, menuOf, rest, row } from "./ways.menus.ts";
-import { box, gone, ringsOf, see, tap, until, type Ways } from "./ways.ts";
+import { box, gone, picks, ringsOf, see, tap, until, type Ways } from "./ways.ts";
 
 const DESK = { size: { width: 1300, height: 900 }, device: { platform: "Linux x86_64", touch: 0 } };
 /** What the page writes next to its PC's settings is on its way for half a second. */
@@ -499,7 +499,7 @@ export const AGENT_WAYS: Ways = {
   "new work begins in the group of the last one in its folder, or in another one that somebody chooses": { ...DESK, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     shares(pc, GROUPS);
-    const group = page.getByRole("combobox", { name: "Group", exact: true }), folder = page.getByRole("textbox", { name: "Folder", exact: true }), groups = (): Record<string, string> => pc.preferences["agentGroupOf"] as Record<string, string>;
+    const group = page.getByRole("combobox", { name: "Group", exact: true }), folder = page.getByRole("textbox", { name: "Directory", exact: true }), groups = (): Record<string, string> => pc.preferences["agentGroupOf"] as Record<string, string>;
     const start = async (): Promise<string> => {
       const { length } = pc.typed;
       await page.getByRole("button", { name: "Start", exact: true }).click();
@@ -511,6 +511,7 @@ export const AGENT_WAYS: Ways = {
     deepEqual(await group.locator("option").allTextContents(), ["No group", "Tasks", "Replies"]);
     equal(await group.inputValue(), "");
     await group.selectOption("Replies");
+    await picks(page, "Claude Code");
     const first = await start();
     await until(() => groups()[`local:${first}`] === "Replies");
     await until(async () => (await heads(page)).some((one) => /^Replies: \S/.test(one)));
@@ -532,8 +533,10 @@ export const AGENT_WAYS: Ways = {
     equal(groups()[`local:${first}`], "Replies");
     // what the PC did not keep is said as soon as there is a list again
     pc.preferencesFail = true;
-    await group.selectOption("Tasks");
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Hide workspace list" }).click();
+    await open("/next/new/checkout");
+    await group.selectOption("Tasks");
     await start();
     await page.waitForTimeout(500);
     await page.getByRole("button", { name: "Show workspace list" }).click();

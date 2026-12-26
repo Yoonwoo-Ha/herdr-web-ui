@@ -80,7 +80,7 @@ const nameOf = (folder: string): string => folder.split(/[\\/]/).filter(Boolean)
 /** Where one goes on with a conversation of the folder the agent was in, which is that of its workspace or none has one. */
 function Earlier({ pc, pane }: Offer) {
   const workspace = workspacesOf(pc).find(({ panes }) => panes.includes(pane)), folder = paneOf(pc, pane)?.folder;
-  return workspace && (workspace.folder ?? folder) === folder && <a className={`${QUIET} grid place-items-center`} href={linkToNew(pc, workspace.id)}>{WORDS.earlier}</a>;
+  return workspace && (workspace.folder ?? folder) === folder && <a className={`${QUIET} grid place-items-center`} href={`${linkToNew(pc, workspace.id)}/earlier`}>{WORDS.earlier}</a>;
 }
 
 /** Of all PCs in one line, on top of what is open. */

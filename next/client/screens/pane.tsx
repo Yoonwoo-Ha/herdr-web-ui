@@ -10,7 +10,7 @@ import { useChanges } from "../box/use-changes.ts";
 import { Awaited } from "../awaited.tsx";
 import { copyTold } from "../copy.ts";
 import { useLeft } from "../drafts.ts";
-import { go, isSet } from "../go.ts";
+import { go, isOver } from "../go.ts";
 import { Held } from "../held.tsx";
 import { inFront, isHere, onUse } from "../here.ts";
 import { press, useKey, written } from "../keys.ts";
@@ -88,9 +88,9 @@ export function PaneScreen(props: ScreenProps) {
   const came = useRef<{ place: string; at: number }>(undefined), done = pane?.status === "done";
   useEffect(() => {
     const place = pane && `${address}|${pane.id}`;
-    const add = (): void => { if (place && done && !covered && !isSet()) read.add(place, pane); };
+    const add = (): void => { if (place && done && !covered && !isOver()) read.add(place, pane); };
     const look = (): void => {
-      if (!place || covered || isSet() || !inFront()) { came.current = undefined; return; }
+      if (!place || covered || isOver() || !inFront()) { came.current = undefined; return; }
       if (came.current?.place !== place) came.current = { place, at: Date.now() };
       if (isHere() && Date.now() - came.current.at < CAME_MS) add();
     };

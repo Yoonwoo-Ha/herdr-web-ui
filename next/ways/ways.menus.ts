@@ -2,7 +2,7 @@ import { deepEqual, equal, match, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
 import type { Change, Pane, Pc, Workspace } from "../protocol/v1.ts";
 import type { ScriptedPc } from "./server.ts";
-import { gone, see, tap, until, type Ways } from "./ways.ts";
+import { gone, picks, see, tap, until, type Ways } from "./ways.ts";
 import { fingers, middle } from "./ways.terminal.ts";
 
 const PC = { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 } };
@@ -26,6 +26,8 @@ const listens = (on: Locator): Promise<boolean> => on.evaluate((on) => {
   probe.remove();
   return heard;
 });
+/** Out of what lies over the screen. */
+const out = async (page: Page): Promise<void> => { await page.keyboard.press("Escape"); await gone(page.getByRole("dialog")); };
 /** What is in the menu of `on`. */
 export async function menuOf(page: Page, on: Locator): Promise<string[]> {
   await see(on);
@@ -67,7 +69,7 @@ export async function rest(page: Page, on: Locator, ms: number, by = 0): Promise
 const FOLDER = "/home/me/.herdr/worktrees/shop/feat-refund-page";
 const SHOP = { kind: "workspace" as const, id: "checkout", name: "checkout-api", panes: ["pay", "export", "retry"], tabs: ["pay-tab", "export-tab", "retry-tab"], folder: "/home/me/shop", repo: { id: "/home/me/shop/.git", linked: false }, worktrees: "starts" as const };
 /** A repository with a worktree that is open and others that are not. */
-function withTrees(pc: ScriptedPc): void {
+export function withTrees(pc: ScriptedPc): void {
   pc.put(SHOP, { kind: "workspace", id: "refund", name: "환불 화면", panes: ["refund"], tabs: ["refund-tab"], folder: `${FOLDER}/web`, checkout: FOLDER, repo: { id: "/home/me/shop/.git", linked: true }, worktrees: "deletes" });
   pc.trees = [{ path: "/home/me/shop", branch: "main", open: "checkout" }, { path: FOLDER, branch: "feat/refund-page", open: "refund" }, { path: "/home/me/old", branch: null, detached: true }, { path: "/home/me/lost", branch: "lost", gone: true }];
 }
@@ -174,6 +176,7 @@ export const MENU_WAYS: Ways = {
     pc.refuses = null;
     await field(page, "Branch").fill("fix/pay");
     await field(page, "Start from").fill("v1.2");
+    await picks(page, "Claude Code");
     await make(page).click();
     await until(() => /\/pane\/new\d+/.test(page.url()));
     deepEqual(pc.layouts.at(-1), { do: "new_worktree", workspace: "checkout", branch: "fix/pay", base: "v1.2", name: "fix-pay", start: { agent: "claude" } });
@@ -181,8 +184,10 @@ export const MENU_WAYS: Ways = {
     await menuOf(page, checkout);
     await entry(page, "New worktree").click();
     await field(page, "Branch").fill("fix/later");
-    await row(page, "agent", "|export").click();
+    await page.keyboard.press("Escape");
     await gone(make(page));
+    await row(page, "agent", "|export").click();
+    await until(() => page.url().includes("/pane/export"));
     await menuOf(page, checkout);
     await entry(page, "New worktree").click();
     await see(make(page));
@@ -195,9 +200,11 @@ export const MENU_WAYS: Ways = {
     await until(() => make(page).isEnabled());
     await page.getByRole("group", { name: "Worktree" }).getByRole("button", { name: "Open worktree…" }).click();
     await gone(make(page));
+    await out(page);
     await menuOf(page, checkout);
     await entry(page, "New worktree").click();
     await see(make(page));
+    await out(page);
     await menuOf(page, checkout);
     await entry(page, "Open worktree…").click();
     await gone(make(page));
@@ -213,7 +220,7 @@ export const MENU_WAYS: Ways = {
     const checkout = row(page, "workspace", "|checkout");
     // a folder whose name goes on after that of an open one is typed to its end
     await open("/next/new");
-    const at = page.getByRole("textbox", { name: "Folder" });
+    const at = page.getByRole("textbox", { name: "Directory" });
     await at.fill("/home/me/shop");
     await page.getByRole("button", { name: "New worktree" }).click();
     await has(field(page, "Branch"));
@@ -227,16 +234,17 @@ export const MENU_WAYS: Ways = {
     equal(await at.inputValue(), "/home/me/shop-site");
     // who was chosen for the one is chosen for the other
     await open("/next/new/checkout");
-    await page.getByRole("button", { name: "Codex", exact: true }).click();
+    await picks(page, "Codex");
     await page.getByRole("button", { name: "New worktree" }).click();
     await see(make(page));
-    equal(await page.getByRole("button", { name: "Codex", exact: true }).getAttribute("aria-pressed"), "true");
+    await until(async () => await page.getByRole("combobox", { name: "Agent", exact: true }).textContent() === "Codex");
     // and what nobody answered for in the one is not begun from the other
     pc.loseNext = 1;
     pc.onChange = () => null;
     await make(page).click();
     await see(page.getByRole("button", { name: "Start all the same" }));
     pc.onChange = null;
+    await out(page);
     await menuOf(page, checkout);
     await entry(page, "New tab with agent…").click();
     await see(page.getByRole("button", { name: "Start", exact: true }));
@@ -261,8 +269,9 @@ export const MENU_WAYS: Ways = {
     await open("/next/pane/pay");
     await menuOf(page, row(page, "workspace", "|checkout"));
     await entry(page, "Earlier sessions…").click();
-    await see(page.getByRole("heading", { name: "Go on with an earlier conversation" }));
+    await see(page.getByRole("heading", { name: "Earlier sessions · checkout-api" }));
     await see(page.getByRole("button", { name: /환불 메일 문구/ }));
+    await out(page);
     deepEqual(await menuOf(page, row(page, "pc", "/pc/mini|")), ["New workspace", "Rename…", "Disconnect", "Hide on this device", "Remove PC…"]);
     await entry(page, "New workspace").click();
     await until(() => new URL(page.url()).pathname === "/next/pc/mini/new");
