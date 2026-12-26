@@ -513,6 +513,23 @@ export const THUMB_WAYS: Ways = {
     await gone(sheet);
   } },
 
+  "the message box stands right over the keyboard of an iPhone, without the room of the bar that lies under that": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open();
+    const box = page.locator(".composer"), foot = (): Promise<string> => box.evaluate((box) => { box.style.setProperty("--foot-seen", "var(--foot, 34px)"); return getComputedStyle(box).getPropertyValue("--foot-seen").trim(); });
+    await see(box);
+    // no browser of these has such a bar: its room is in the padding by this alone
+    ok(await box.evaluate((box) => {
+      const rulesOf = (rules: CSSRuleList): CSSStyleRule[] => [...rules].flatMap((rule) => rule instanceof CSSStyleRule ? [rule] : rule instanceof CSSGroupingRule ? rulesOf(rule.cssRules) : []);
+      return [...document.styleSheets].flatMap((sheet) => rulesOf(sheet.cssRules)).some((rule) => /padding-bottom: var\(--foot, ?env\(safe-area-inset-bottom/.test(rule.style.cssText) && box.matches(rule.selectorText));
+    }));
+    equal(await foot(), "34px");
+    await keyboard(page, true);
+    equal(await foot(), "0px");
+    await keyboard(page, false);
+    equal(await foot(), "34px");
+  } },
+
   "a finger that reads back in a chat, or taps on it, puts the phone's keyboard away, and what was written stays": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.another("pay", Array.from({ length: 40 }, (_, i) => ({ id: `e${i}`, at: Date.now(), type: "text" as const, text: `Before ${i}.` })));

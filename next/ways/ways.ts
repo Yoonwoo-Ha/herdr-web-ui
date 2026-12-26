@@ -1,6 +1,7 @@
 import { deepEqual, doesNotMatch, equal, match, ok } from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Locator, Page } from "playwright-core";
 import type { Answer, Entry, Limit, Pane, Pc, Question, Shape, Start, Step, Tab, Task, Workspace } from "../protocol/v1.ts";
 import type { Way } from "./run.ts";
@@ -4002,7 +4003,8 @@ export const WAYS: Ways = {
     for (let n = 0; n < 10; n++) pc.pictures.set(`${many[1]!.id}/${n}`, dot);
     pc.another("count", many);
     await see(chat.getByText("+4", { exact: true }));
-    equal(await own.count(), 6);
+    // that stands there before what draws them has come
+    await until(async () => await own.count() === 6);
   } },
 
   "the words under a picture in an answer stay where they are as it comes again": { /* a picture out of sight is not fetched */ size: { width: 1280, height: 1400 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
@@ -11921,6 +11923,41 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await looksAgain(page);
     pc.halfPage = false;
     for (let i = 0; i < 2; i++) { await looksAgain(page); equal(await line.count(), 0); }
+  } },
+
+  // a file that a part needs, and the part itself: Safari and older Chromes remember of a module that it did not come
+  ...Object.fromEntries((["the part itself", "a file that it needs"] as const).map((which): [string, Ways[string]] => [`a part that did not come once is there at the next press, without the page being loaded anew: ${which}`, { async walk({ page, pc, open }) {
+    const from = join(import.meta.dirname, "../../dist/next"), [part] = [...new Bun.Glob("settings-dialog-*.js").scanSync(join(from, "assets"))];
+    const needs = [...(await Bun.file(join(from, "assets", part!)).text()).matchAll(/from\s*["'`]\.\/([\w.-]+)/g)].map(([, name]) => name!).find((name) => name.startsWith("settings-parts-"));
+    const file = which === "the part itself" ? part! : needs!;
+    pc.gone("question:q1");
+    // before the worker keeps it
+    pc.lacks = new RegExp(RegExp.escape(file));
+    await open("/next/pane/pay");
+    await see(box(page));
+    await page.evaluate(() => { (window as { same?: true }).same = true; history.pushState(null, "", "/next/settings"); dispatchEvent(new PopStateEvent("popstate")); });
+    const again = page.getByRole("button", { name: "Try again" });
+    await see(again);
+    pc.lacks = null;
+    await again.tap();
+    await see(page.getByRole("heading", { name: "Settings", level: 1 }));
+    equal(await page.evaluate(() => (window as { same?: true }).same), true);
+  } }])),
+
+  "what moves the cards and did not come once is asked for again by the next one, and nothing goes wrong unheard": { size: { width: 1280, height: 800 }, async walk({ page, pc, open }) {
+    const asked = (): number => pc.parts.filter((path) => path.includes("/moving-")).length;
+    pc.gone("question:q1");
+    pc.lacks = /\/moving-/;
+    await open("/next/pane/pay");
+    await until(() => asked() > 0);
+    await Bun.sleep(300);
+    const before = asked();
+    pc.lacks = null;
+    const came = page.waitForResponse((response) => response.url().includes("/moving-") && response.ok());
+    await page.locator('.pane nav a[href$="/pane/retry"]').click();
+    await page.getByRole("link", { name: "Files" }).first().click();
+    await came;
+    ok(asked() > before);
   } },
 
   "a part that did not come is asked for again, but not once an update took it away": { async walk({ page, pc, open }) {

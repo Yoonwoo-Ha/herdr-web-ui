@@ -327,7 +327,7 @@ Only providers with a sign-in, or with another tool's record of one (below), are
 
 A phone reaches the app on this PC in one of two ways. The **Ovis relay** needs nothing set up on your network: turn it on and scan a QR code, signing in on the PC and the phone first where it asks for that. **Tailscale** keeps everything inside your own network, with an HTTPS address for this PC. Either way the app installs on the phone's home screen and gets push alerts. With the relay on, the iPhone and Android apps also connect straight to this PC on the same Wi-Fi or over Tailscale, and use the relay only when neither answers ([Which way the app connects](#which-way-the-app-connects)).
 
-On an iPhone or iPad the app needs iOS 16 or later (Safari 16 or later on a Mac), and push alerts need iOS 16.4 or later.
+On an iPhone or iPad the app needs iOS 16.4 or later (Safari 16.4 or later on a Mac).
 
 **The iPhone and Android apps open on three tabs: Ovis relay, Tailscale and SSH.** **Ovis relay** holds the sign-in, one button for each sign-in the account service offers (GitHub, Google, Apple). There is nothing to create first: the first sign-in makes your account ([Through an account](#through-an-account)). **Tailscale** takes the PC's Tailscale address and offers **Scan a QR code** (the one on the PC's screen) where the app can scan. **SSH** takes `user@host` for the app's own SSH setup, and **Add by address** a PC's `https://` address.
 

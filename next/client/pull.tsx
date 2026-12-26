@@ -53,5 +53,5 @@ export function reposOf(pulls: Pulls): (url: string) => string {
 /** Each of them in a menu, which opens it on GitHub. */
 export function pullChoices(pulls: Pulls): Choice[] {
   const repo = reposOf(pulls);
-  return pulls.map(({ number, title, state, url }) => ({ icon: ICONS[state], label: `${repo(url)}#${number} ${title}`, hint: t.pullState[state], act: () => { window.open(url, "_blank", "noopener"); } }));
+  return pulls.map(({ number, title, state, url }) => ({ id: url, icon: ICONS[state], label: `${repo(url)}#${number} ${title}`, hint: t.pullState[state], act: () => { window.open(url, "_blank", "noopener"); } }));
 }

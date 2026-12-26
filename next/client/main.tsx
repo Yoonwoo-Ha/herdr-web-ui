@@ -222,6 +222,8 @@ function Over({ open, under, onClose, children }: { open: boolean; /** The setti
     onClick={({ target, currentTarget }) => { if (target === currentTarget) onClose?.(); }}><div className={`h-full ${width}`}>{children}</div></div>;
 }
 
+/** No bar of a browser takes as much as the lowest keyboard. */
+const KEYBOARD_PX = 120;
 /** The part of the window a keyboard leaves free, which a phone's browser does not take off the page by itself. */
 function followKeyboard(): void {
   const view = window.visualViewport;
@@ -229,7 +231,10 @@ function followKeyboard(): void {
   let free = view.height;
   const fit = (): void => {
     if (view.scale > 1.01) return;
-    document.documentElement.style.setProperty("--height", `${view.height}px`);
+    const { style, clientHeight } = document.documentElement;
+    style.setProperty("--height", `${view.height}px`);
+    // the app of an iPhone's home screen says that the bar at the lower edge takes its room under the keyboard too
+    if (clientHeight - view.height > KEYBOARD_PX) style.setProperty("--foot", "0px"); else style.removeProperty("--foot");
     if (view.offsetTop > 0) window.scrollTo(0, 0);
     // that takes a field far down out of sight again, which the browser had just moved above the keyboard
     const field = document.activeElement;

@@ -94,4 +94,4 @@ export function Twigs({ twigs, given, menuOf, fold, head, isPinned }: {
 /** Whoever waits for somebody, where no list of the agents says so: a press lists them, and leads to one. */
 export const Waits = ({ places }: { places: readonly Place[] }) => places.length === 0 ? null : <More label={t.needYou(places.length)} align="end" look="grid h-7 min-w-7 flex-none place-items-center rounded-sm hover:bg-hover aria-expanded:bg-hover touch:size-11"
   trigger={<b className="min-w-4 rounded-full bg-blocked px-1 text-center text-xs/4 font-semibold text-bg">{places.length}</b>}
-  choices={places.map(({ pc, workspace, pane }, i) => ({ icon: () => <Mark agent={pane.agent} size={16} tint="text-text" />, label: pane.title, hint: nameOf(workspace), href: linkTo(pc, pane.id), ...i === 0 && { part: t.groups.blocked } }))} />;
+  choices={places.map(({ pc, workspace, pane }, i) => ({ id: `${pc.address}|${pane.id}`, icon: () => <Mark agent={pane.agent} size={16} tint="text-text" />, label: pane.title, hint: nameOf(workspace), href: linkTo(pc, pane.id), ...i === 0 && { part: t.groups.blocked } }))} />;

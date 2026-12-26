@@ -248,7 +248,7 @@ function PcButton({ all, pcs, on, own, backAt }: { all: readonly PcView[]; pcs: 
     trigger={<><Monitor size={16} className="flex-none" />{on !== own && <span className={`min-w-0 truncate ${SMALL}`}>{on.name}</span>}</>} choices={[
       ...pcs.map((pc, index): Choice => {
         const place = backAt(pc), leads = place ? { href: linkTo(pc, place.pane.id) } : isOn(pc) && canBegin(all, pc) ? { href: `${HOME}${pc.address}/new` } : { off: true };
-        return { icon: Monitor, label: pc.name, hint: hint(pc), on: pc === on, ...leads, ...index === 0 ? { part: t.pcs } : {} };
+        return { id: `pc:${pc.address}`, icon: Monitor, label: pc.name, hint: hint(pc), on: pc === on, ...leads, ...index === 0 ? { part: t.pcs } : {} };
       }),
       ...choosePc ? [{ icon: Undo2, label: t.otherPcs, part: "", act: choosePc }] : [],
       ...own.watch ? [] : [{ icon: Plus, label: t.addPc, part: "", href: devicesAt() }, { icon: Settings, label: t.managePcs, href: devicesAt() }],

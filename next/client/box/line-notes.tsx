@@ -124,12 +124,12 @@ export function LineNotes({ pc, pane, ends, changes, path, was, children }: BoxP
   return <>
     <div ref={box} className="flex min-h-0 flex-1 flex-col" onKeyDown={step}
       onClick={({ target }) => { const row = (target as Element).closest<HTMLElement>("[data-n]"); if (row && getSelection()?.type !== "Range") pick(row); }}>{children}</div>
-    <div className={`flex flex-none items-center gap-3 text-sm ${bar ? "border-t border-hair bg-chrome px-safe-3 pt-1 pb-[calc(.25rem+env(safe-area-inset-bottom,0px))]" : ""}`}>
+    <div className={`flex flex-none items-center gap-3 text-sm ${bar ? "border-t border-hair bg-chrome px-safe-3 pt-1 pb-[calc(.25rem+var(--foot,env(safe-area-inset-bottom,0px)))]" : ""}`}>
       {/* always there, or a screen reader says nothing of what comes into it */}
       <p role="status" className={`min-w-0 flex-1 text-dim ${said ? "" : "truncate"}`}>{!bar ? "" : said || (now ? <>{t.lineAt[now.line.what](now.line.n)} <code className="ml-1 font-mono text-xs text-text">{now.line.text.trim().slice(0, 200)}</code></> : <>{t.pickLine}<span className="touch:hidden"> {t.pickByKeys}</span></>)}</p>
       {bar && <button type="button" className="flex h-8.5 flex-none items-center gap-1.5 rounded-md border border-line px-3 text-text hover:bg-hover disabled:opacity-50 touch:h-11" disabled={!now || draft === undefined} onClick={begin}><MessageSquarePlus size={14} />{t.addNote}</button>}
     </div>
-    {draft && <form className="flex max-h-full flex-none flex-col gap-2 overflow-y-auto border-t border-hair bg-chrome px-safe-3 pt-2 pb-[calc(.5rem+env(safe-area-inset-bottom,0px))]" onSubmit={(event) => { event.preventDefault(); add(); }}>
+    {draft && <form className="flex max-h-full flex-none flex-col gap-2 overflow-y-auto border-t border-hair bg-chrome px-safe-3 pt-2 pb-[calc(.5rem+var(--foot,env(safe-area-inset-bottom,0px)))]" onSubmit={(event) => { event.preventDefault(); add(); }}>
       <p className="flex-none text-xs text-dim [overflow-wrap:anywhere]">{pane.title} · {draft.path} · {t.lineAt[draft.line.what](draft.line.n)}</p>
       {draft.line.text.trim() && <p className="line-clamp-2 flex-none rounded-sm bg-panel px-2 py-1 font-mono text-xs text-text [overflow-wrap:anywhere]">{draft.line.text.trim().slice(0, 400)}</p>}
       <textarea ref={field} rows={2} className="max-h-40 w-full flex-none resize-none rounded-md border border-line-strong bg-input px-3 py-2 text-sm text-text outline-none focus:border-accent touch:text-field" aria-label={t.note} placeholder={t.aboutThisLine} value={draft.text}

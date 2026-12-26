@@ -22,7 +22,7 @@ const LAST = "@max-[17rem]:hidden touch:@max-[26rem]:hidden";
 /** The head of a pane on a PC: what it is, where, how it stands, and what is done with it. One that is alone in its tab has it too, with the same at the same places. */
 export function Head({ pc, workspace, tab, pane, on, status, turn, layout }: { pc: PcView; workspace: Workspace; tab: Tab; pane: Pane; on: boolean; /** How it stands for who looks at it; null where nobody can say. */ status: Pane["status"] | null; /** To its other face. */ turn: ReactNode; layout: Layout }) {
   const key = `pane:${pane.id}`, only = "pane" in tab.shape, whole = tab.alone !== null, place = placeOf(pane, workspace);
-  const shapes: Choice[] = tab.fixed ? [] : [...splits(pane.id, layout), { icon: whole ? Minimize2 : Maximize2, label: whole ? t.unzoomPane : t.zoomPane, act: () => { if (!on) go(linkTo(pc, pane.id), true); void layout.change({ do: "alone", pane: pane.id, on: !whole }); } }];
+  const shapes: Choice[] = tab.fixed ? [] : [...splits(pane.id, layout), { id: "zoom", icon: whole ? Minimize2 : Maximize2, label: whole ? t.unzoomPane : t.zoomPane, act: () => { if (!on) go(linkTo(pc, pane.id), true); void layout.change({ do: "alone", pane: pane.id, on: !whole }); } }];
   return (
     // a press on it takes the focus from nobody who types, and who comes to it by the keyboard is not yet in the pane
     <header className={`@container flex h-8 flex-none items-center gap-1.5 border-b border-hair pr-0.75 pl-2.5 text-xs touch:h-11 ${on ? "bg-tab text-strong" : "bg-chrome text-dim"}`}

@@ -34,7 +34,7 @@ export function PaneMenu({ pc, workspace, shown, layout, offered }: { pc: PcView
       // a phone shows one pane of it at a time, and none of them has a head there
       const ids = panesIn(tab.shape), panes = narrow ? ids.flatMap((id) => paneOf(pc, id) ?? []) : [], front = narrow ? paneOf(pc, ids.includes(shown.id) ? shown.id : lastOf(pc.address, ids)!) : undefined;
       return { title: nameOfTab(pc, tab, at), choices: [
-        ...panes.length > 1 ? panes.map((one, at): Choice => ({ icon: SquareTerminal, label: one.title, hint: `${at + 1}/${panes.length}`, href: linkTo(pc, one.id), replace: true })) : [],
+        ...panes.length > 1 ? panes.map((one, at): Choice => ({ id: one.id, icon: SquareTerminal, label: one.title, hint: `${at + 1}/${panes.length}`, href: linkTo(pc, one.id), replace: true })) : [],
         ...place(ArrowLeft, words.moveLeft, from - 1), ...place(ArrowRight, words.moveRight, from + 1),
         ...toWorkspace(pc, layout, workspace, tab, nameOfTab(pc, tab, at)),
         { icon: Bot, label: t.newAgentTab, href: linkToNew(pc, workspace.id) },
@@ -56,7 +56,7 @@ export function PaneMenu({ pc, workspace, shown, layout, offered }: { pc: PcView
         ...pane.id !== shown.id && panesIn(tab.shape).includes(shown.id) ? [{ icon: ArrowLeftRight, label: words.swap, act: () => void layout.change({ do: "swap", pane: shown.id, with: pane.id }) }] : [],
         ...splits(pane.id, layout), ...bringTo(pc, layout, workspace, tab, pane),
       ],
-      ...tab.fixed || panesIn(tab.shape).length < 2 ? [] : [{ icon: whole ? Minimize2 : Maximize2, label: whole ? t.unzoomPane : t.zoomPane, act: () => void zoom(pane.id, !whole) }],
+      ...tab.fixed || panesIn(tab.shape).length < 2 ? [] : [{ id: "zoom", icon: whole ? Minimize2 : Maximize2, label: whole ? t.unzoomPane : t.zoomPane, act: () => void zoom(pane.id, !whole) }],
       { icon: X, label: t.closePane, ends: true, act: () => layout.close(tab, pane.id) },
     ] } : null;
   };

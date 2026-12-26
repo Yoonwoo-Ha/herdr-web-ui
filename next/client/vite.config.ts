@@ -78,6 +78,14 @@ const styleWithin: Plugin = {
   } },
 };
 
+/** Vite brings the files of a part beside it and lets it fail with them. Here it waits for them (bring.ts). */
+const partsWhole: Plugin = {
+  name: "next-parts-whole", apply: "build", enforce: "pre",
+  // Vite takes a `then` right behind an `import()` in with it, and what that does where the part does not come would never hear of files that did not
+  transform: { filter: { id: /\/(?:next\/client|apps\/web\/src\/next)\/[^?]+\.tsx?$/, code: /import\("[^"]+"\)\.then\(/ }, handler: (code) => ({ code: code.replace(/import\("[^"]+"\)(?=\.then\()/g, "Promise.resolve($&)"), map: null }) },
+  load: { filter: { id: /^\0vite\/preload-helper\.js$/ }, handler: () => `import { bring } from ${JSON.stringify(`${import.meta.dirname}/bring.ts`)}; export const __vitePreload = (load, files = []) => bring(load, files.map((file) => ${JSON.stringify(base)} + file));` },
+};
+
 /** A sign of lucide's has a name, and each of its lines a `key`, which React asks for only while one develops; and what draws them can do much that none here asks for. All that would be two and a half kilobytes before the first picture. */
 const plainSigns: Plugin = {
   name: "next-plain-signs", apply: "build", enforce: "pre",
@@ -116,9 +124,13 @@ const pdfFiles = (): Plugin => {
 export default defineConfig({
   root: import.meta.dirname,
   base: "/next/",
-  plugins: [styleWithin, tailwindcss(), turning, react(), pdfFiles(), facesEarly, plainSigns, shapesAlone],
+  plugins: [styleWithin, tailwindcss(), turning, react(), pdfFiles(), facesEarly, partsWhole, plainSigns, shapesAlone],
   // the sign-in to an account again is the old host's
   server: { proxy: Object.fromEntries(["/v1", "/api/usage/login"].map((path) => [path, { target: process.env["OVIS_URL"] ?? "http://localhost:7317", changeOrigin: false, ws: true }])) },
   // the phones the apps can be put on today, from iOS 15 on, and the other browsers of that year
-  build: { outDir: "../../dist/next", emptyOutDir: true, modulePreload: { polyfill: false }, target: ["es2021", "edge91", "firefox90", "chrome91", "safari15"] },
+  build: {
+    outDir: "../../dist/next", emptyOutDir: true, target: ["es2021", "edge91", "firefox90", "chrome91", "safari15"],
+    // Vite names no file of a part that is one alone, which has to come first too (bring.ts)
+    modulePreload: { polyfill: false, resolveDependencies: (file, files, { hostType }) => hostType === "js" && files.length === 0 ? [file] : files },
+  },
 });

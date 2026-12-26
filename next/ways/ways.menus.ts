@@ -603,6 +603,45 @@ export const MENU_WAYS: Ways = {
     deepEqual(pc.layouts, [{ do: "to_workspace", pane: "pay", workspace: "stock" }, { do: "bring", pane: "export", beside: "pay" }, { do: "swap", pane: "pay", with: "log" }]);
   } },
 
+  "the row of the tabs stays where it was brought or drawn to though the browser moves it as its buttons are made anew": { ...PC, async walk({ page, pc, open }) {
+    const more = Array.from({ length: 12 }, (_, n) => `more${n}`), ids = ["pay", "export", "retry", ...more];
+    pc.put(...more.flatMap((id, n) => [{ kind: "pane" as const, id, agent: null, status: "unknown" as const, title: `Logs ${n}`, folder: "/home/me/shop" }, { kind: "tab" as const, id: `${id}-tab`, name: `Logs ${n}`, shape: { pane: id }, alone: null }]),
+      { ...SHOP, panes: ids, tabs: ids.map((id) => `${id}-tab`) });
+    await open("/next/pane/more11/terminal");
+    const strip = page.getByRole("navigation", { name: "checkout-api" }), on = strip.locator("[data-on]");
+    const isIn = (): Promise<boolean> => strip.evaluate((strip) => { const box = strip.firstElementChild!.getBoundingClientRect(), { left, right } = strip.querySelector("[data-on]")!.getBoundingClientRect(); return left >= box.left - 2 && right <= box.right + 2; });
+    await until(async () => await strip.getByRole("button", { name: /more tabs$/ }).getAttribute("aria-haspopup") !== null && await isIn());
+    // as WebKit does while what stands beside the row is made anew
+    const isMoved = (): Promise<void> => strip.evaluate((strip) => new Promise((done) => {
+      const beside = strip.querySelector("[data-rest]")!;
+      beside.append("");
+      strip.firstElementChild!.scrollLeft -= 77;
+      setTimeout(done, 200);
+    }));
+    await isMoved();
+    ok(await isIn());
+    await on.hover();
+    const left = (): Promise<number> => strip.evaluate((strip) => Math.round(strip.firstElementChild!.scrollLeft)), end = await left();
+    await page.mouse.wheel(0, -300);
+    await until(async () => await left() === end - 300);
+    await Bun.sleep(300);
+    await isMoved();
+    equal(await left(), end - 300);
+    ok(!await isIn());
+    // under a mouse that has held a tab for a while the row goes where that leads
+    const { x, y } = await strip.evaluate((strip) => { const box = strip.firstElementChild!.getBoundingClientRect(); return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) }; });
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 20, y, { steps: 4 });
+    await see(strip.locator("[data-drawn]"));
+    await Bun.sleep(300);
+    const from = await left();
+    await isMoved();
+    equal(await left(), from - 77);
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+  } },
+
   "closing the other tabs asks, leaves nobody at one that is gone, and stops where one is not closed": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.onChange = (change) => { if (change.do === "close_tab") pc.put({ kind: "workspace", id: "checkout", name: "checkout-api", panes: ["export", "retry"], tabs: ["export-tab", "retry-tab"] }); pc.loseNext = pc.layouts.length === 2 ? 1 : 0; return null; };

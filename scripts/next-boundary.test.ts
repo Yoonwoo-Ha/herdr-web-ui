@@ -80,9 +80,17 @@ const passes = (code: string): string[] => code.split("\n").filter((line, i, all
   || /[`"']\/next\b/.test(line)
   || /(?<![.\w#"'|])fetch\b(?!["':])/.test(line) && !all.some((other) => /^import \{(?:[^}]*,)? fetch(?:,[^}]*)? \} from "[./]+\/way\.ts";$/.test(other)));
 
+/** What fetches the files of the client itself, from whoever hands out the page and never from a PC: it may do that, and nothing else of all this. */
+const OWN_FILES = "next/client/bring.ts", OWN_FETCH = "const answer = await fetch(path);";
+
+// a part that boot.ts of the hosted shell imports runs it before the way is handed in: way.ts, run by then, would keep the browser's own
+it("what brings a part of the client imports nothing, so that no way is chosen before it is handed in", () => {
+  expect(specifiersIn(stripComments(read(OWN_FILES)))).toEqual([]);
+});
+
 it("the client of next/ reaches a PC by next/client/way.ts alone, so that the phone apps can hand in their own way", () => {
   const code = files("next/client/**/*.{ts,tsx}").filter((file) => file !== "next/client/way.ts" && !/\.test\.ts$|\/node_modules\/|vite\.config\.ts$/.test(file));
-  fail(code.flatMap((file) => passes(stripComments(read(file))).map((line) => `${file}: ${line.trim()}`)),
+  fail(code.flatMap((file) => passes(stripComments(read(file))).filter((line) => file !== OWN_FILES || line.trim() !== OWN_FETCH).map((line) => `${file}: ${line.trim()}`)),
     "Import `fetch`, `openSocket` and the rest from next/client/way.ts, and begin the address of a screen with its HOME:");
   const past = ["void fetch(url);", "const ask = fetch;", "new WebSocket(url);", "new window.WebSocket(url);", "window.fetch(url);", 'go("/next/");', "go(`/next${address}/pane/${pane}`);", `a[href^='/next/']`];
   expect(passes([...past, "this.fetch(url);"].join("\n"))).toEqual(past);

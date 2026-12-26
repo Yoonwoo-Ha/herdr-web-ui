@@ -892,4 +892,39 @@ export const AGENT_WAYS: Ways = {
     await tap(page.getByRole("dialog", { name: "1 needs you" }).getByText("결제 중복 막기"));
     await until(() => page.url().includes("/pane/pay"));
   } },
+
+  "agents of one name that come to ask while a phone lists those who do have a row each, over the one that was there": { async walk({ page, pc, open }) {
+    await planted(page, true);
+    crowd(pc);
+    await open("/next/");
+    await tap(page.getByRole("button", { name: "1 needs you", exact: true }));
+    const menu = page.getByRole("dialog", { name: /needs? you$/ }), rows = (): Promise<string[]> => menu.locator("a").evaluateAll((all) => all.map((one) => one.getAttribute("href")!.split("/").at(-1)!));
+    await until(async () => (await rows()).join() === "pay");
+    const top = (): Promise<number> => menu.locator("a[href$='/pay']").evaluate((one) => Math.round(one.getBoundingClientRect().top)), before = await until(async () => { const one = await top(); await Bun.sleep(100); return one === await top(); }).then(top);
+    // two have the name of the one that is there
+    for (const [n, id] of ["export", "retry"].entries()) {
+      pc.change(id, { status: "blocked", title: "결제 중복 막기" });
+      await until(async () => (await rows()).length === n + 2);
+      equal((await rows()).at(-1), "pay");
+      equal(await top(), before);
+    }
+    deepEqual((await rows()).toSorted(), ["export", "pay", "retry"]);
+    await tap(menu.locator("a[href$='/retry']"));
+    await until(() => page.url().includes("/pane/retry"));
+  } },
+
+  "a pull request that gets another title keeps its row in a phone's open menu": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open();
+    await tap(page.getByRole("button", { name: "More", exact: true }));
+    const menu = page.getByRole("dialog", { name: "More" }), row = menu.getByRole("button", { name: /#484 / });
+    await row.waitFor({ state: "attached" });
+    const all = (): Promise<string[]> => menu.locator("a, button").evaluateAll((all) => all.map((one) => /#\d+/.exec(one.textContent)?.[0] ?? one.textContent)), before = await until(async () => { const one = await all(); await Bun.sleep(200); return one.join() === (await all()).join(); }).then(all);
+    await row.evaluate((one) => { one.focus(); one.dataset["was"] = ""; });
+    const shop = pc.entities.get("workspace:checkout") as Workspace;
+    pc.put({ ...shop, pulls: shop.pulls!.map((pull) => pull.number === 484 ? { ...pull, title: "Another title" } : pull) });
+    await menu.getByRole("button", { name: /#484 Another title/ }).waitFor({ state: "attached" });
+    deepEqual(await all(), before);
+    ok(await menu.getByRole("button", { name: /#484 Another title/ }).evaluate((one) => one.dataset["was"] === "" && one === document.activeElement), "it is another row by now");
+  } },
 };

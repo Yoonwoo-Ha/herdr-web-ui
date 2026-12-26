@@ -49,7 +49,7 @@ export function usePcChoices(pcs: readonly PcView[], layout: Layout): [choices: 
       ] : [],
       ...kept ? [
         { ...begins && { part: "" }, icon: Pencil, label: words.rename, act: () => ask({ pc, name: pcOf(ownOf(pcs))?.others?.find(({ id }) => id === pc.id)?.name ?? pc.name }) },
-        { icon: pc.cut ? Plug : Unplug, label: pc.cut ? words.connect : words.disconnect, act: () => void tell(pathOf(pc), "PATCH", { enabled: pc.cut === true }) },
+        { id: "cut", icon: pc.cut ? Plug : Unplug, label: pc.cut ? words.connect : words.disconnect, act: () => void tell(pathOf(pc), "PATCH", { enabled: pc.cut === true }) },
       ] : [],
       ...pc.id !== null && shown.includes(pc) && shown.length > 1 ? [{ ...begins && !kept && { part: "" }, icon: EyeOff, label: words.hidePc, act: () => { leave(pc.address); hidePc(pc.id!, shown.map(({ id }) => id ?? "local")); } }] : [],
       ...kept ? [{ part: "", icon: Trash2, label: `${words.removePc}…`, ends: true as const, act: () => ask({ pc }) }] : [],
