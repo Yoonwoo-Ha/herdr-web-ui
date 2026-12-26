@@ -261,6 +261,8 @@ for (const { name, here, start } of LIVE) describe.skipIf(!here)(name, () => {
     const last = invoice[1]!, tries = [["Go on", login], ["Go on", []], [last, []]] as const;
     for (const [words, moves] of tries) {
       await other.agent({ draft: "", said: ovis.record("b", invoice), moves: [...moves] });
+      // until its terminal shows that one again a message would be refused, as for the one it moved to before
+      await until(() => other.screen(), (screen) => screen.includes(invoice[0]!));
       expect(await other.message(words, { conversation: theirs.conversation })).toMatchObject({ result: "unclear" });
     }
     expect(await other.agent({ draft: "" })).toMatchObject({ typed: tries.map(([words]) => pasted(words)).join(""), messages: [] });
@@ -273,7 +275,8 @@ for (const { name, here, start } of LIVE) describe.skipIf(!here)(name, () => {
 
     // what no record agrees with is its terminal's text, and no other conversation: also when it is at work by then
     await other.agent({ said: ["● Nobody wrote this down."], working: true });
-    const screen = await until(() => other.chat(), ({ from }) => from === "screen", 5_000);
+    // the empty line that stood there before is in no record either: the terminal with these words is meant
+    const screen = await until(() => other.chat(), (chat) => chat.from === "screen" && texts(chat).join().includes("Nobody wrote this down."), 5_000);
     expect(await other.message("Go on", { conversation: theirs.conversation })).toMatchObject({ result: "refused", why: "conversation" });
     expect(screen).toMatchObject({ conversation: null, fresh: true, entries: [{ type: "text", text: expect.stringContaining("Nobody wrote this down.") }] });
   }, 60_000);

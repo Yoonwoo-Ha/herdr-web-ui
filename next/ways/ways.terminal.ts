@@ -2807,9 +2807,11 @@ export const TERMINAL_WAYS: Ways = {
     ok(lines.length > 25 && lines.at(-1)!.startsWith("row") && "row 195".startsWith(lines.at(-1)!), lines.join());
     deepEqual(lines.slice(1, -1), all.slice(195 - lines.length + 2, 195));
     // with Ctrl+C all of it again, and a click ends the mark and with it what was copied so
-    const copied = page.evaluate<string>(`new Promise((done) => { addEventListener("copy", ({ clipboardData }) => done(clipboardData.getData("text/plain")), { once: true }); })`);
+    // the page listens before the key goes out: one that is busy may take a key before what it was asked earlier
+    await page.evaluate(`addEventListener("copy", ({ clipboardData }) => { globalThis.copied = clipboardData.getData("text/plain"); }, { once: true })`);
     await page.keyboard.press("Control+C");
-    equal(await copied, lines.join("\n"));
+    await until(() => page.evaluate<boolean>("globalThis.copied !== undefined"));
+    equal(await page.evaluate("globalThis.copied"), lines.join("\n"));
     ok(!terminal.typed.includes("\x03"));
     await see(page.getByRole("button", { name: "To the newest" }));
     // one within the screen is copied as before, and asks for no text

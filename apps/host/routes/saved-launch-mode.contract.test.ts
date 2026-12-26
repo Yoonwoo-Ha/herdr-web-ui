@@ -160,15 +160,24 @@ async function checkCollie(root: string, env: Record<string, string>, runtime: R
   expect(await collies()).toEqual([(await again.json() as { pane_id: string }).pane_id]);
 }
 
-/** What the new screens (next/) are told of this PC as they open. */
-async function pcAt(url: string): Promise<Entity & { kind: "pc" }> {
-  let told = "";
-  for await (const bytes of (await fetch(`${url}/v1/events`)).body!) {
-    told += new TextDecoder().decode(bytes);
-    const all = /^data: (\{"type":"all".*)\n\n/m.exec(told)?.[1];
-    if (all) return (JSON.parse(all) as { entities: Entity[] }).entities.find((entity) => entity.kind === "pc")!;
-  }
-  throw new Error("the server told nothing of this PC");
+/** What the new screens (next/) are told of this PC as they open, and while they stay open until it is as `wanted`. */
+async function pcAt(url: string, wanted: (pc: Entity & { kind: "pc" }) => boolean = () => true): Promise<Entity & { kind: "pc" }> {
+  const decoder = new TextDecoder(), over = AbortSignal.timeout(20_000);
+  let told = "", last: Entity | undefined;
+  try {
+    for await (const bytes of (await fetch(`${url}/v1/events`, { signal: over })).body!) {
+      const events = (told += decoder.decode(bytes, { stream: true })).split("\n\n");
+      told = events.pop()!;
+      for (const event of events) {
+        if (!event.startsWith("data: ")) continue;
+        const { entities, put } = JSON.parse(event.slice("data: ".length)) as { entities?: Entity[]; put?: Entity[] };
+        const pc = (entities ?? put)?.find((entity) => entity.kind === "pc");
+        if (pc && wanted(pc)) return pc;
+        last = pc ?? last;
+      }
+    }
+  } catch (error) { if (!over.aborted) throw error; }
+  throw new Error(`the server never told what is wanted of this PC, but ${JSON.stringify(last)}`);
 }
 
 /** Ovis opens its terminals so that a shell comes back in the place of a lost program: herdr-core itself says nothing of the loss then. */
@@ -180,7 +189,9 @@ async function checkLost(root: string, env: Record<string, string>, runtime: Rec
   const begun = Date.now(), { holder } = hc("server", "status") as { holder: { pid: number } };
   process.kill(holder.pid, "SIGKILL");
   await until(() => { const now = hc("get", address); return (now["pid"] && now["pid"] !== pid && !now["reason"]) || undefined; }, "a shell in its place");
-  expect((await pcAt(url)).lost).toBeWithin(begun, Date.now() + 1);
+  // the server hears of it from herdr-core, which may be after the shell is there: a page that is open by then is told a moment later
+  const { lost } = await pcAt(url, (pc) => pc.lost !== undefined);
+  expect(lost).toBeWithin(begun, Date.now() + 1);
 }
 
 type Check = typeof check;

@@ -3244,10 +3244,14 @@ export const WAYS: Ways = {
     await see(page.getByText("50 characters left"));
     await box(page).fill("/nosuch");
     await see(page.getByText("No command matches."));
+    // each change is waited for: Escape is for an agent of which the page knows that it works
+    const works = page.getByText("Working…");
     pc.change("pay", { status: "working" });
+    await see(works);
     await box(page).press("Escape");
     await gone(page.getByText("No command matches."));
     pc.change("pay", { status: "idle" });
+    await gone(works);
     await box(page).fill("");
     pc.change("pay", { status: "working" });
     await see(page.getByRole("button", { name: "Stop" }));
