@@ -23,6 +23,9 @@ const LINE = "ovis:terminal-line:", PC = [{ address: "", connection: "live", ent
 /** As a browser tells of what another tab wrote, null for what it took away. */
 const wrote = (storage: Record<string, string>, key: string, newValue: string): void => { storage[key] = newValue; window.dispatchEvent(Object.assign(new Event("storage"), { key, newValue })); };
 
+/** What finds a key is loaded at its first use, which takes longer on a busy machine. */
+const until = async (is: () => boolean): Promise<void> => { for (let left = 300; left > 0 && !is(); left -= 1) await Bun.sleep(10); };
+
 // first, while nothing had to be looked at yet
 it("shows no key that another tab writes later, however this one comes to read it, and shows a line that is none", async () => {
   const storage = stand({ "ovis:pane-lifetime:local": "first" }), { Drafts } = await import("./drafts.ts"), drafts = await Drafts.open(), seen = new Set<string>(), line = (pane: string): string => drafts.of(`|${pane}|line`).text;
@@ -33,7 +36,7 @@ it("shows no key that another tab writes later, however this one comes to read i
   for (const text of ["ls -la", "ls -l"]) {
     wrote(storage, `${LINE}w1:p1`, KEY);
     expect(line("w1:p1")).toBe("");
-    await Bun.sleep(20);
+    await until(() => storage[`${LINE}w1:p1`] === undefined);
     expect([line("w1:p1"), storage[`${LINE}w1:p1`]]).toEqual(["", undefined]);
     wrote(storage, `${LINE}w1:p1`, text);
     expect(line("w1:p1")).toBe(text);
@@ -46,10 +49,10 @@ it("shows no key that another tab writes later, however this one comes to read i
   expect([line("w1:p1"), Object.keys(storage)]).toEqual(["", ["ovis:pane-lifetime:local"]]);
   // nor does it stay among what left its pane, which this page would then speak of
   wrote(storage, "ovis:unsent:1", JSON.stringify({ machine_id: "local", kind: "line", text: KEY }));
-  await Bun.sleep(5);
+  await until(() => storage["ovis:unsent:1"] === undefined);
   expect([drafts.left(""), storage["ovis:unsent:1"]]).toEqual([false, undefined]);
   wrote(storage, "ovis:unsent:2", JSON.stringify({ machine_id: "local", kind: "line", text: "git status" }));
-  await Bun.sleep(5);
+  await until(() => drafts.left("") !== false);
   expect(drafts.left("")).toBe("restarted");
   expect([...seen].sort()).toEqual(["", "ls -l", "ls -la"]);
 });
