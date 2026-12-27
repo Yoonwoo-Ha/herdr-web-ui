@@ -312,7 +312,12 @@ function Under({ box, at, pc, drafts, draftKey, room, keys, front, finding, quot
     if (sought.current && !finding && !touch) enter();
     sought.current = finding;
   }, [finding]);
-  useEffect(() => front && box && !cameAlone() && (typesAhead(at) || (!touch && [document.body, before.current].includes(document.activeElement))) ? take() : undefined, [box]);
+  useEffect(() => {
+    const { activeElement: has } = document;
+    // who was led here by a link still has the keyboard there. Who opened a menu or a window while this was on its way keeps it
+    const isBusy = has?.closest("[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [aria-haspopup][aria-expanded=true]") != null;
+    return front && box && !cameAlone() && (typesAhead(at) || (!touch && !isBusy && [document.body, before.current].includes(has))) ? take() : undefined;
+  }, [box]);
 
   // ── What is put there ──
   /** Where it goes. What was asked for in another place, or before there was a question for a password or after it, goes nowhere. */
