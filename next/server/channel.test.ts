@@ -213,6 +213,20 @@ function counting(many: number, changed: (start: string, bin: string) => string)
   return { program, runtime, channel: channelIn(program, runtime), shells, counted: (text = ""): number => text.split(" ").length - 1 };
 }
 
+runs("hears all that was said on a Mac, whose dd keeps what came until a whole piece of it is there", async () => {
+  const { channel, shells } = counting(5, (start, bin) => {
+    writeFileSync(join(bin, "uname"), "#!/bin/sh\necho Darwin\n", { mode: 0o700 });
+    // as that of a Mac does; a Mac has it by itself
+    if (process.platform !== "darwin") writeFileSync(join(bin, "dd"), `#!/bin/sh\nPATH=\${PATH#*:}\ncase " $* " in *" obs=1 "*) exec dd "$@";; esac\nexec dd "$@" iflag=fullblock\n`, { mode: 0o700 });
+    return start;
+  });
+  expect(await channel.say("Count, and hang")).toBe("all");
+  await until(() => channel.words?.text === "0 1 2 3 4 ");
+  // its start ends once nothing of it is left
+  process.kill(channel.pid!, "SIGKILL");
+  await shells[0]!.exited;
+});
+
 runs("loses no word of an answer without an end, and neither does that fill the disk, also while no Ovis runs", async () => {
   // as it is, but with files much shorter
   let most = Infinity;

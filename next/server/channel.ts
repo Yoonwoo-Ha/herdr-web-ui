@@ -365,11 +365,13 @@ command -v claude > /dev/null || not not_installed
 claude auth status < /dev/null > /dev/null 2>&1 || not signed_out
 cd ${quoted(this.home)} && mkfifo -m 600 "$D/in" || exit
 echo 'Collie of Ovis runs here. What it says is in Ovis.'
+# a Mac's dd keeps what came until a whole piece of it is there, and the end of a line with it
+size="bs=${PIECE}"; [ "$(uname)" != Darwin ] || size="ibs=${PIECE} obs=1"
 sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-json --output-format stream-json --include-partial-messages --verbose --permission-prompt-tool stdio --permission-mode default --tools ${TOOLS.join()} --strict-mcp-config --settings "$D/settings.json"${session ? ` --resume ${quoted(session)}` : ""} <> "$D/in" 2> "$D/err" | {
   n=0
   while :; do
     # on a full disk it would go on for nobody
-    dd bs=${PIECE} count=${PIECES} of="$D/$n" 2> /dev/null || { kill "$(cat "$D/pid")"; break; }
+    dd $size count=${PIECES} of="$D/$n" 2> /dev/null || { kill "$(cat "$D/pid")"; break; }
     [ -s "$D/$n" ] || break
     n=$((n + 1))
     while [ -e "$D/$((n - ${MOST_FILES}))" ]; do sleep 1; done
