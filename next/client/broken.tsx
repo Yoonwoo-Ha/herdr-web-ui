@@ -31,7 +31,7 @@ export function Broken({ as, again, error }: BrokenProps) {
   if (as === "list") return <div className="flex h-full bg-chrome">{body}</div>;
   // on a phone the way back went with it
   if (as === "screen") return <main className="pane flex h-full flex-col bg-panel pt-safe"><p className="px-safe-3 wide:hidden"><a className={`back ${TOOL}`} href={`${HOME}/`} aria-label={t.back}><Menu size={18} /></a></p>{body}</main>;
-  // `data-broke` tells the shell that it shows nothing of use (apps/web/src/next/boot.ts)
+  // `data-broke` tells the shell that it shows nothing of use (next/bridge/boot.ts)
   if (page) return <main data-broke className="flex h-full flex-col bg-panel">{body}<a className="mx-auto mb-[calc(2rem+env(safe-area-inset-bottom,0px))] flex min-h-11 items-center px-3 text-sm text-accent" href={today()}>{t.openInOld}</a></main>;
   return body;
 }

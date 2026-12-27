@@ -1,5 +1,5 @@
-import type { Handed, Way } from "../../../../next/client/way.ts";
-import type { Pc } from "../../../../next/protocol/v1.ts";
+import type { Handed, Way } from "../client/way.ts";
+import type { Pc } from "../protocol/v1.ts";
 import type { PhonePcs } from "./pcs.ts";
 import { ITSELF, looks, says, Shown, until } from "./shown.ts";
 import type { reach } from "./way.ts";
@@ -36,7 +36,7 @@ const bring = async (): Promise<NonNullable<typeof far>> => {
 
 /**
  * In a phone app, and on an iPhone as an app from the home screen, a link saves no file, or leads out of the page with no way back.
- * Asked for here as `inNativeApp` does: all else of ../lib/nativeApp.ts would come before the first picture with it.
+ * Asked for here as `inNativeApp` does: all else of apps/web/src/lib/nativeApp.ts would come before the first picture with it.
  */
 const inApp = (globalThis as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.() === true, onHome = (navigator as { standalone?: boolean }).standalone === true, linksSave = !inApp && !onHome;
 if (onHome) import("./safari.ts").then(({ linksToSafari }) => { linksToSafari(); }).catch(failed);

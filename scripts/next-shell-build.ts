@@ -1,27 +1,21 @@
 /**
  * The new client (next/client) as one more page of the hosted shell and the phone apps, at `/s/<server_id>/next/`, with
- * today's way to a PC handed in (apps/web/src/next). Only a shell built with OVIS_NEXT_SHELL=1 has it. Its files join the
+ * today's way to a PC handed in (next/bridge). Only a shell built with OVIS_NEXT_SHELL=1 has it. Its files join the
  * shell's own bundle, so that the worker, the headers and the apps treat them as they do the rest.
  */
 import { join } from "node:path";
-import { build, type HtmlTagDescriptor, type IndexHtmlTransformHook, type Plugin, type Rolldown } from "vite";
+import { build, type HtmlTagDescriptor, type IndexHtmlTransformHook, type Plugin } from "vite";
 import { accountMetas, NEXT_PAGE, SHELL_FILE_NAMES, SHELL_META } from "./shell-build.ts";
 import { NEXT_META } from "../apps/web/src/lib/nextShell.ts";
+import { NEXT_CHUNKS } from "../next/bridge/chunks.ts";
 
 const CLIENT = join(import.meta.dirname, "../next/client");
 const OWN = '<script type="module" src="./main.tsx"></script>', HEAD = "<head>\n", TITLE = "<title>";
 
-/**
- * What the page starts with stays in one file. What is loaded later shares parts of it, which would else be files of their own:
- * more to load, and run before the way is handed in that they read. The signs that several later parts draw are one file and
- * not one each: a browser asks for six at a time, and a chat would have needed ten more. A PC serves it so too (apps/web/vite.next.config.ts).
- */
-export const NEXT_CHUNKS = { groups: [{ name: "index", tags: ["$initial"] }, { name: "signs", test: /lucide-react\/dist\/esm\/icons\//, minShareCount: 2 }] } satisfies Rolldown.OutputOptions["codeSplitting"];
-
 /** next/client/index.html as this page: it starts with the way handed in, and an app is installed from it as from today's. */
 export function nextIndexHtml(html: string, env: Record<string, string | undefined> = {}): string {
   for (const part of [OWN, HEAD, TITLE]) if (html.split(part).length !== 2) throw new Error(`next/client/index.html must hold exactly one ${part.trim()}`);
-  return html.replace(OWN, '<script type="module" src="../../apps/web/src/next/main.ts"></script>')
+  return html.replace(OWN, '<script type="module" src="../bridge/main.ts"></script>')
     .replace(HEAD, () => `${HEAD}${[SHELL_META, ...accountMetas(env)].map((meta) => `    ${meta}\n`).join("")}`)
     .replace(TITLE, `<meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -38,10 +32,10 @@ export function nextIndexHtml(html: string, env: Record<string, string | undefin
  */
 const nameConnection: IndexHtmlTransformHook = (_html, { bundle, chunk }) => {
   const chunks = Object.values(bundle ?? {}).flatMap((file) => file.type === "chunk" ? file : []), of = (name: string): string[] => [name, ...chunks.find(({ fileName }) => fileName === name)?.imports.flatMap(of) ?? []];
-  const connection = chunks.find(({ facadeModuleId }) => facadeModuleId?.replaceAll("\\", "/").endsWith("/apps/web/src/next/pcs.ts"));
+  const connection = chunks.find(({ facadeModuleId }) => facadeModuleId?.replaceAll("\\", "/").endsWith("/next/bridge/pcs.ts"));
   if (!connection || !chunk) throw new Error("the new page's connection has no file of its own");
   // a file that the entry imports runs before it, and the client would start without the way that the entry hands in
-  if (!chunk.moduleIds.some((id) => id.replaceAll("\\", "/").endsWith("/next/client/way.ts"))) throw new Error("the new page would read its way before that is handed in: next/client/way.ts is to stand in the entry itself (NEXT_CHUNKS)");
+  if (!chunk.moduleIds.some((id) => id.replaceAll("\\", "/").endsWith("/next/client/way.ts"))) throw new Error("the new page would read its way before that is handed in: next/client/way.ts is to stand in the entry itself (next/bridge/chunks.ts)");
   return [...new Set(of(connection.fileName))].filter((name) => !of(chunk.fileName).includes(name)).map((name): HtmlTagDescriptor => ({ tag: "link", attrs: { rel: "modulepreload", crossorigin: true, href: `/${name}` }, injectTo: "head" }));
 };
 

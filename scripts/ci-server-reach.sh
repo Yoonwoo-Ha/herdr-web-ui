@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Reads a pull request's changed paths, one a line, and prints server=false when every one of them is the client's
-# own (apps/web/src/, apps/web/public/, index.html, packages/terminal/, next/client/) or a changelog fragment, server=true otherwise. The jobs it gates (herdr-core live
+# own (apps/web/src/, apps/web/public/, index.html, packages/terminal/, next/client/, next/bridge/) or a changelog fragment, server=true otherwise. The jobs it gates (herdr-core live
 # contract, Rust PTY host, Native macOS session identity) build crates/ and run bun tests of server/, shared/ and
 # scripts/, which load none of those files but the client's account and relay code that the ovis command
 # (apps/cli/plugin.ts) shares, with what that code loads (i18n, settings,
@@ -10,7 +10,7 @@
 # load, by import or by a path read beside them, is left out.
 set -euo pipefail
 
-client='^(apps/web/(src|public)|packages/terminal|next/client|changelog\.d)/.|^apps/web/index\.html$'
+client='^(apps/web/(src|public)|packages/terminal|next/(client|bridge)|changelog\.d)/.|^apps/web/index\.html$'
 shared='^apps/web/src/lib/(account|relay|i18n)/|^apps/web/src/lib/(nativeApp|shellMode|pcNames|phone|settings(-model|-sanitize)?|agentLaunchMode|keyBar|keys|shortcutBindings|webPanel|i18n(\.(ko|ja|zh))?|themes(\.generated)?|theme(Boot|Contrast|Derive|For|Roles)|customThemes|fontFamily|typography|filePaths|filePresentation|namedAgentGroups|sidebarPins|workspaceOrder|tabOrder)\.ts$|^packages/terminal/(colorMath|platform)\.ts$'
 
 seen=0

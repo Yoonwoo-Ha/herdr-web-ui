@@ -1,5 +1,5 @@
-import type { Reached } from "../../../../next/client/way.ts";
-import { SHOWN } from "../lib/nextKept.ts";
+import type { Reached } from "../client/way.ts";
+import { SHOWN } from "../../apps/web/src/lib/nextKept.ts";
 
 /** An answer that no PC gave. `Response.json` is missing on iOS 16. */
 export const says = (status: 401 | 409 | 503, code: string): Response => new Response(JSON.stringify({ error: { code, message: code } }), { status, headers: { "content-type": "application/json" } });
@@ -77,7 +77,7 @@ export class Shown<Page extends string | null = string> {
     const page: string | null = this.page, own = pcs.find(({ server_id }) => server_id === page);
     return [
       page === null ? { address: "", id: null, name: "" } : { address: `/pc/${page}`, id: null, name: own?.name ?? "", server: page, ...this.#helps(page) },
-      // `shell-pc-…` is what today's Ovis keeps of another PC under (lib/relay/otherPc.ts otherPcId)
+      // `shell-pc-…` is what today's Ovis keeps of another PC under (apps/web/src/lib/relay/otherPc.ts otherPcId)
       ...pcs.filter((pc) => pc !== own).map(({ server_id, name }) => ({ address: `/pc/${server_id}`, id: `shell-pc-${server_id}`, name: name ?? "", server: server_id, ...this.#helps(server_id) })),
     ];
   }

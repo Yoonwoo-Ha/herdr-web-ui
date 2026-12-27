@@ -139,7 +139,7 @@ describe("legacy herdr", () => {
   const stems = legacyStems(known);
 
   it("reads every root", () => {
-    for (const root of [...[host, web, shared, ...folders(scripts), ...folders(hc)].map((folder) => `${folder}/`), ".claude/skills/"]) {
+    for (const root of [...[host, ...folders(web), shared, ...folders(scripts), ...folders(hc)].map((folder) => `${folder}/`), ".claude/skills/"]) {
       expect(code.some((file) => file.startsWith(root)), `no code file under ${root}: the check would not read it`).toBe(true);
     }
     expect(all.some((file) => file.startsWith(".github/") && isRunner(file))).toBe(true);

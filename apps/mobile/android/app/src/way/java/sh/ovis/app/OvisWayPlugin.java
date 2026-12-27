@@ -10,7 +10,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import sh.ovis.phone.Ways;
 
 /**
- * The way to a PC from any network for the app's own page (apps/web/src/next/tunnel.ts). What a PC has is asked through a
+ * The way to a PC from any network for the app's own page (next/bridge/tunnel.ts). What a PC has is asked through a
  * door on 127.0.0.1 that `open` names, not through here.
  */
 @CapacitorPlugin(name = "OvisWay")

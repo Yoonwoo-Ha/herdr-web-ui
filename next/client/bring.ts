@@ -1,6 +1,6 @@
 /*
  * It imports nothing, and least of all way.ts: the hosted shell and the phone apps import a part themselves before they hand
- * in their way to a PC (apps/web/src/next/boot.ts), and way.ts looks for that only once, as it is first run.
+ * in their way to a PC (next/bridge/boot.ts), and way.ts looks for that only once, as it is first run.
  */
 
 /** The files of parts that are here, or on their way, and those that did not come when they were last asked for. */

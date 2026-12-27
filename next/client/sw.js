@@ -60,7 +60,7 @@ const isFile = (answer) => answer.ok && !answer.headers.get("content-type")?.inc
 
 /**
  * What draws diagrams, formulas and pictures is larger than all else together: it is kept once there was one to draw. And
- * what reaches a PC that is not this page's (apps/web/src/next/far.ts) once there was such a PC.
+ * what reaches a PC that is not this page's (next/bridge/far.ts) once there was such a PC.
  */
 const LARGE = /\/(?:diagram|maths|katex|picture|far|transport)-/;
 

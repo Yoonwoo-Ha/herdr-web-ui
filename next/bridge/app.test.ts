@@ -1,8 +1,8 @@
 import { afterAll, expect, it, jest } from "bun:test";
-import type { Way } from "../../../../next/client/way.ts";
-import type { Entity } from "../../../../next/protocol/v1.ts";
+import type { Way } from "../client/way.ts";
+import type { Entity } from "../protocol/v1.ts";
 // before there is a location here: with one it is of a page
-import "../lib/newScreens.ts";
+import "../../apps/web/src/lib/newScreens.ts";
 
 const given = globalThis as unknown as Record<string, unknown>, names = ["Capacitor", "document", "localStorage", "navigator", "location", "ovisWay", "fetch"], before = names.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
 afterAll(() => { for (const [name, was] of before) { delete given[name]; if (was) Object.defineProperty(globalThis, name, was); } });

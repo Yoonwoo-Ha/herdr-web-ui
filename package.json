@@ -28,7 +28,7 @@
   ],
   "scripts": {
     "dev": "bun --bun vite apps/web",
-    "build": "bun scripts/build-cache.ts && bun --bun vite build next/client --config apps/web/vite.next.config.ts",
+    "build": "bun scripts/build-cache.ts && bun --bun vite build next/client --config next/bridge/vite.config.ts",
     "build:shell": "bun --bun vite build apps/web --mode shell",
     "server": "bun run apps/host/index.ts",
     "start": "bun run build && bun run apps/host/managed.ts",

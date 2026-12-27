@@ -1,6 +1,6 @@
-import type { Way } from "../../../../next/client/way.ts";
-import { downloadLeavesApp, fileFromResponse, FileSaveTooLargeError, fileSaveRoute, saveInApp, shareFile } from "../lib/saveImage.ts";
-import { RelayResourceTooLargeError } from "../lib/relay/resources.ts";
+import type { Way } from "../client/way.ts";
+import { downloadLeavesApp, fileFromResponse, FileSaveTooLargeError, fileSaveRoute, saveInApp, shareFile } from "../../apps/web/src/lib/saveImage.ts";
+import { RelayResourceTooLargeError } from "../../apps/web/src/lib/relay/resources.ts";
 import type { PhonePc } from "./pcs.ts";
 
 /** What became of a file, as the page says it. */

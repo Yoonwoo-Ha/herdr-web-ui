@@ -36,17 +36,17 @@
     "check": "apps/host/services/notify/push.test.ts > push state > refuses a malformed key file instead of rotating the key under every device"
   },
   {
-    "path": "{apps/web/src,packages/terminal}/**",
+    "path": "{apps/web/src,next/bridge,packages/terminal}/**",
     "rule": "Never queue terminal input while disconnected.",
     "check": "apps/web/src/lib/ws.test.ts > never queues typing refused while the socket is closed: the connection that replaces it carries none of it"
   },
   {
-    "path": "{apps/web/src,packages/terminal}/**",
+    "path": "{apps/web/src,next/bridge,packages/terminal}/**",
     "rule": "Render the append-only PTY stream with term.write.",
     "review-only": "It names one call; useTerminalMount.hook.test.ts feeds PTY frames through the real mount, but no test pins how output is drawn, and drawing fidelity shows only in a browser."
   },
   {
-    "path": "{apps/web/src,packages/terminal}/**",
+    "path": "{apps/web/src,next/bridge,packages/terminal}/**",
     "rule": "Keep observe and ended panes read-only.",
     "check": [
       "apps/web/src/lib/useTerminalMount.hook.test.ts > useTerminalMount follow-cursor typing re-engagement (#3329) > makes the terminal read-only while the server says observe and once the pane ended, and types nothing then",
@@ -56,7 +56,7 @@
     ]
   },
   {
-    "path": "{apps/web/src,packages/terminal}/**",
+    "path": "{apps/web/src,next/bridge,packages/terminal}/**",
     "rule": "Preserve IME input and native clipboard behavior.",
     "review-only": "IME and the native clipboard differ by browser and OS; terminalInput/composition.test.ts and clipboard.test.ts hold named cases, but no check covers that matrix."
   },

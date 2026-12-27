@@ -1,5 +1,5 @@
 import { afterAll, expect, it, jest } from "bun:test";
-import type { Handed, Way } from "../../../../next/client/way.ts";
+import type { Handed, Way } from "../client/way.ts";
 
 const STUDIO = "a".repeat(32), GONE = "b".repeat(32), given = globalThis as unknown as { ovisWay?: Handed; document?: unknown; localStorage?: unknown };
 const before = { document: given.document, localStorage: given.localStorage };

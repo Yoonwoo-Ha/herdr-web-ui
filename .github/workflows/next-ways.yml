@@ -7,6 +7,7 @@ name: New client
 on:
   pull_request:
     paths:
+      - 'next/bridge/**'
       - 'next/client/**'
       - 'next/protocol/**'
       - 'next/ways/**'
@@ -19,10 +20,8 @@ on:
       - 'packages/protocol/**'
       - 'packages/sdk/**'
       - 'packages/terminal/**'
-      - 'apps/web/src/next/**'
       - 'apps/web/src/lib/nextKept.ts'
       - 'apps/web/src/lib/relay/device.ts'
-      - 'apps/web/vite.next.config.ts'
       - 'package.json'
       - 'bun.lock'
       - 'scripts/ci-drop-microsoft-apt.sh'
@@ -59,7 +58,7 @@ jobs:
       - name: Install the packages
         run: bun install --frozen-lockfile
       - name: Build the client as a PC serves it
-        run: bun --bun vite build next/client --config apps/web/vite.next.config.ts
+        run: bun --bun vite build next/client --config next/bridge/vite.config.ts
       # letters of all languages come with it: without them a page of a PDF in Korean is empty
       - name: Install what the browser needs
         run: |

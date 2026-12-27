@@ -11,6 +11,8 @@ on:
       - 'scripts/**'
       # one of those takes the document from there in which the new screens draw an HTML file
       - 'next/protocol/**'
+      # and one, the rule for the chunks of the new screens
+      - 'next/bridge/chunks.ts'
       - 'package.json'
       - 'bun.lock'
       - 'bunfig.toml'

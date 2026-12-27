@@ -9,7 +9,7 @@ import { myPcs, OFFLINE_AFTER_MS } from "./myPcs.ts";
 import { accountNow, AccountService, indexedAccountService } from "../../../../../packages/account/service.ts";
 import { accountProvidersOf, AccountServiceError, AccountServiceUnreachableError, accountServiceOf, pcAccountServiceOf, shellAccountServiceOf, SignedOutError } from "../../../../../packages/account/service-wire.ts";
 import { beginSignIn, finishOwnSignIn, finishSignIn, SignInError, signInReturn } from "../../../../../packages/account/signin.ts";
-import { ended } from "../../next/reaches.ts";
+import { ended } from "../../../../../next/bridge/reaches.ts";
 import { memoryAccountStore, memoryLock, type AccountStore } from "../../../../../packages/account/store.ts";
 
 const SERVICE = "https://account.example";

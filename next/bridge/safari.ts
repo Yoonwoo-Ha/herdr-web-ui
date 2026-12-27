@@ -1,5 +1,5 @@
-import { openExternal } from "../lib/externalLink.ts";
-import { safariAddress } from "../lib/safariLinks.ts";
+import { openExternal } from "../../apps/web/src/lib/externalLink.ts";
+import { safariAddress } from "../../apps/web/src/lib/safariLinks.ts";
 
 /**
  * For the app on an iPhone's home screen: a link to another site opens in Safari, where somebody is signed in, and not in

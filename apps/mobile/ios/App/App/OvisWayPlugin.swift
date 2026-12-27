@@ -4,7 +4,7 @@ import OvisHomeCore
 import OvisWay
 import WebKit
 
-/// The way to a PC from any network for the app's own page (apps/web/src/next/tunnel.ts), in a build that has it. What a
+/// The way to a PC from any network for the app's own page (next/bridge/tunnel.ts), in a build that has it. What a
 /// PC has is asked through a door on 127.0.0.1 that `open` names, not through here. BridgeGate lets only the shell's
 /// pages call it: that of a PC, or a frame, would hear of the doors to all other PCs.
 @objc(OvisWayPlugin)
