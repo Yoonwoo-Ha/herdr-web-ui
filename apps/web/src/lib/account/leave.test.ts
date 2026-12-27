@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test";
 
-import type { RelayDevice } from "../relay/device.ts";
-import { MemoryDeviceStore } from "../relay/device.fixture.ts";
+import type { RelayDevice } from "../../../../../next/bridge/lib/relay/device.ts";
+import { MemoryDeviceStore } from "../../../../../next/bridge/lib/relay/device.fixture.ts";
 import { deleteAccount } from "./deleteAccount.ts";
 import { leaveAccount } from "./leave.ts";
 import type { AccountService } from "../../../../../packages/account/service.ts";

@@ -12,9 +12,9 @@
  * Both lapse as a check does (OFFLINE_AFTER_MS), and both go when the account's PCs are dropped (a sign-out).
  * A live session also marks its tab so the next list there checks other PCs first, for one check interval only.
  */
-import { OFFLINE_AFTER_MS } from "../account/myPcs.ts";
-import type { PcFinding, PcStatus, ProbeTarget } from "./pcStatus.ts";
-import type { RelayFailure } from "./shellState.ts";
+import { OFFLINE_AFTER_MS } from "../../../../../next/bridge/lib/account/myPcs.ts";
+import type { PcFinding, PcStatus, ProbeTarget } from "../../../../../next/bridge/lib/relay/pcStatus.ts";
+import type { RelayFailure } from "../../../../../next/bridge/lib/relay/shellState.ts";
 import { PC_LINKS_PREFIX } from "./pcLinksCache.ts";
 
 const FOUND = "ovis-pc-found:";

@@ -24,7 +24,7 @@ import { RUNTIME_MOVE_KO } from "./i18n/runtime-move.ko.ts";
 import { MOVE_SUGGESTION_KO } from "./i18n/move-suggestion.ko.ts";
 import { STOPPED_SESSIONS_KO } from "./i18n/stopped-sessions.ko.ts";
 import { BROWSER_KO } from "./i18n/browser.ko.ts";
-import { APP_NAMES_KO } from "./i18n/app-names.ts";
+import { APP_NAMES_KO } from "../../../../next/bridge/lib/i18n/app-names.ts";
 
 /**
  * Korean for every `t("…")` in apps/web/src/ that no part in lib/i18n/ holds: keys more than one feature

@@ -1,5 +1,5 @@
 {
-  "target": "apps/web/src/lib/relay/pcPlace.ts",
+  "target": "next/bridge/lib/relay/pcPlace.ts",
   "mutants": [
     {
       "name": "a-window-always-comes-back",

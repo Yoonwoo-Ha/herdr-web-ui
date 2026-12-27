@@ -10,7 +10,7 @@ import { actUntil, openPage, type Page } from "../page.fixture.ts";
 import { SettingsProvider } from "../settings.ts";
 import { installOtherPcs, OtherPcs, type OtherPcCandidate } from "../relay/otherPcs.ts";
 import { pagePcDeps } from "../relay/pagePcDeps.ts";
-import type { MyPc } from "./myPcs.ts";
+import type { MyPc } from "../../../../../next/bridge/lib/account/myPcs.ts";
 import type { AccountPcsSource } from "./useAccountPcs.ts";
 
 const OWN_ID = "a".repeat(32);

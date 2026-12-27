@@ -24,7 +24,7 @@ import { RUNTIME_MOVE_JA } from "./i18n/runtime-move.ja.ts";
 import { MOVE_SUGGESTION_JA } from "./i18n/move-suggestion.ja.ts";
 import { STOPPED_SESSIONS_JA } from "./i18n/stopped-sessions.ja.ts";
 import { BROWSER_JA } from "./i18n/browser.ja.ts";
-import { APP_NAMES_JA } from "./i18n/app-names.ts";
+import { APP_NAMES_JA } from "../../../../next/bridge/lib/i18n/app-names.ts";
 
 /**
  * Japanese for every `t("…")` in apps/web/src/ that no part in lib/i18n/ holds: keys more than one feature

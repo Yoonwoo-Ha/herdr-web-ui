@@ -3,7 +3,7 @@ import { useEffect, useReducer, useRef, useState } from "react";
 import { SignedOutError } from "../../../../../packages/account/service-wire.ts";
 import { ACCOUNT_SESSION_EVENT, indexedAccountStore, type LinkSignIn } from "../../../../../packages/account/store.ts";
 import { type AccountListing, type AccountPcsSource, type BrowserMode, signedInAccount } from "./accountListing.ts";
-import { ACCOUNT_PCS_CHANGED_EVENT } from "./myPcs.ts";
+import { ACCOUNT_PCS_CHANGED_EVENT } from "../../../../../next/bridge/lib/account/myPcs.ts";
 import { useOwnWindowRedirect } from "./ownWindow.ts";
 export { type AccountListing, type AccountPcsSource, type ListedAccountPc, signedInAccount } from "./accountListing.ts";
 

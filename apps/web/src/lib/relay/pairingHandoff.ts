@@ -1,9 +1,9 @@
 import { signInIdOf } from "../../../../../packages/account/service-wire.ts";
-import type { PendingConsent, RelayDeviceStore, SavedDevice, ShellDeviceStore } from "./device.ts";
+import type { PendingConsent, RelayDeviceStore, SavedDevice, ShellDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
 import type { AccountStore, PairingHandoff, AccountSession } from "../../../../../packages/account/store.ts";
 import type { RelayOffer } from "../../../../../packages/mux/relay-offer.ts";
-import { offerDigest } from "./shellState.ts";
-import { setShellRoute, shellRoute } from "./shellRoute.ts";
+import { offerDigest } from "../../../../../next/bridge/lib/relay/shellState.ts";
+import { setShellRoute, shellRoute } from "../../../../../next/bridge/lib/relay/shellRoute.ts";
 
 export type { PairingHandoff } from "../../../../../packages/account/store.ts";
 

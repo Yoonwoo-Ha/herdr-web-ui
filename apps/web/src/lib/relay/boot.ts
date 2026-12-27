@@ -4,10 +4,10 @@ import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { AppCrash, AppLoadFailed } from "../../components/AppCrash.tsx";
-import { inNativeApp } from "../nativeApp.ts";
+import { inNativeApp } from "../../../../../next/bridge/lib/nativeApp.ts";
 import { moveQueryToFragment, queryWithoutSignIn } from "../pageQuery.ts";
 import type { loadRelayShell } from "../relay.ts";
-import { browserKeptMark } from "./keptStorage.ts";
+import { browserKeptMark } from "../../../../../next/bridge/lib/relay/keptStorage.ts";
 import { SHEEP_FOR } from "./sheepBadges.ts";
 
 interface Page {

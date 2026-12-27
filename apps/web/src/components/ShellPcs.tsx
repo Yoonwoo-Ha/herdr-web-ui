@@ -3,16 +3,16 @@ import { Monitor } from "lucide-react";
 
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import { useT } from "../lib/i18n.ts";
-import { serverIdOfPath, serverScopePath } from "../lib/shellMode.ts";
+import { serverIdOfPath, serverScopePath } from "../../../../next/bridge/lib/shellMode.ts";
 import type { AccountOtherPc } from "../lib/relay/otherPcs.ts";
 import { accountRowFacts, pcRow, sameMachine, type PcRow } from "../lib/relay/pcRow.ts";
-import { pcOpenOrder } from "../lib/relay/pcHub.ts";
-import type { PcStatus, ProbeTarget } from "../lib/relay/pcStatus.ts";
-import type { RelayDeviceStore, ShellDeviceStore } from "../lib/relay/device.ts";
+import { pcOpenOrder } from "../../../../next/bridge/lib/relay/pcHub.ts";
+import type { PcStatus, ProbeTarget } from "../../../../next/bridge/lib/relay/pcStatus.ts";
+import type { RelayDeviceStore, ShellDeviceStore } from "../../../../next/bridge/lib/relay/device.ts";
 import type { createPcSweep as createPcSweepType } from "../lib/relay/pcSweepOpen.ts";
 import type { PcOpenReason } from "../lib/relay/pcPick.ts";
-import type { RelayFailure } from "../lib/relay/shellState.ts";
-import { removedPairingPcs, useRemovals } from "../lib/relay/removedPcs.ts";
+import type { RelayFailure } from "../../../../next/bridge/lib/relay/shellState.ts";
+import { removedPairingPcs, useRemovals } from "../../../../next/bridge/lib/relay/removedPcs.ts";
 import { pcOpenReasonText } from "./pcOpenReasonText.ts";
 import { pcRemovalReason, pcWordText } from "./relayPcState.tsx";
 import { relayFailureText } from "./relayFailureText.ts";
@@ -45,7 +45,7 @@ export interface ShellPcsDeps {
 }
 
 const loadDeps = async (): Promise<ShellPcsDeps> => {
-  const [{ indexedDeviceStore }, { createPcSweep }, { keyIdOf }] = await Promise.all([import("../lib/relay/device.ts"), import("../lib/relay/pcSweepOpen.ts"), import("../lib/relay/shellState.ts")]);
+  const [{ indexedDeviceStore }, { createPcSweep }, { keyIdOf }] = await Promise.all([import("../../../../next/bridge/lib/relay/device.ts"), import("../lib/relay/pcSweepOpen.ts"), import("../../../../next/bridge/lib/relay/shellState.ts")]);
   return { store: indexedDeviceStore, createPcSweep, keyIdOf };
 };
 
@@ -154,7 +154,7 @@ export function rowReach(view: Pick<ShellPcsView, "status" | "accountOff"> & { r
  * Check again alone. One the sidebar could not open as a tree (`failures`, OtherPcs.failures) says why, with Check again,
  * whatever its check found. An account PC this device may not open by the account key (`reasons`, pcOpenability) says that
  * instead; a tap on the row still opens its page. `tails`: the start of a PC's relay ID by `pc:<server_id>`, where another PC
- * listed has its name (lib/pcNames.ts).
+ * listed has its name (next/bridge/lib/pcNames.ts).
  */
 export function ShellPcs({ pcs, status, accountOff, recheck, tails, failures, reasons, removed, removedBy, addBack, reached, accountRowOf }: Omit<ShellPcsView, "found"> & {
   /** the PCs another PC of the account reaches live now (PagePcs `reached`) */

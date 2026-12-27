@@ -24,6 +24,9 @@
   },
   "references": [
     {
+      "path": "../../next/bridge/lib/tsconfig.json"
+    },
+    {
       "path": "../../packages/crypto/vendor/paseo-e2ee"
     },
     {

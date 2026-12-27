@@ -6,7 +6,7 @@ import { dirname, join, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { appShell, carried, indexAssets, packShell, provenanceOf, releaseTag, SHELL_ASSETS, shellSource, unpackRelease } from "../apps/mobile/scripts/bundled-shell.ts";
 import { writeNativeOrigin } from "../apps/mobile/scripts/hosted-origin.ts";
-import { FILES_CACHE as CLIENT_FILES_CACHE } from "../apps/web/src/lib/shellMode.ts";
+import { FILES_CACHE as CLIENT_FILES_CACHE } from "../next/bridge/lib/shellMode.ts";
 import { RENDER_PATH } from "../packages/protocol/render-host.ts";
 import { shellPoliciesOf } from "../packages/protocol/web-policy.ts";
 import { SHELL_META, shellHeaders, shellPolicies } from "./shell-build.ts";

@@ -13,23 +13,23 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 
 import type { HerdrIdentity, Machine, MachineEvent } from "../../../../../packages/protocol/machines.ts";
 import { predatesFinish } from "../../../../../packages/protocol/pane-status.ts";
-import { ACCOUNT_PCS_CHANGED_EVENT } from "../account/myPcs.ts";
+import { ACCOUNT_PCS_CHANGED_EVENT } from "../../../../../next/bridge/lib/account/myPcs.ts";
 import type { PcOpenReason } from "./pcPick.ts";
 import { ACCOUNT_SESSION_EVENT } from "../../../../../packages/account/store.ts";
-import { pcName, type PcNameSources } from "../pcNames.ts";
+import { pcName, type PcNameSources } from "../../../../../next/bridge/lib/pcNames.ts";
 import type { RosterStore } from "../rosterStore.ts";
 import { machineWithPaneStatus } from "../snapshot.ts";
-import { CarrierDownError, type EventSourceLike, type Transport, type WebSocketLike } from "../transport.ts";
-import { failureOf, type RelayFailure } from "./shellState.ts";
+import { CarrierDownError, type EventSourceLike, type Transport, type WebSocketLike } from "../../../../../next/bridge/lib/transport.ts";
+import { failureOf, type RelayFailure } from "../../../../../next/bridge/lib/relay/shellState.ts";
 import { forgetOfflineFinding, forgetOpenFailure, keepFinding, keepOpenFailure, keptOpenFailure } from "./keptPcFacts.ts";
-import { clearPcRemoved, pcRemoval, readRemovals } from "./removedPcs.ts";
-import { clearPcRefusal, onPcRefusals, pcRefusal, pcRefusals, refusePc } from "./pcRefusals.ts";
-import { SecurityOfferChangedError } from "./channel.ts";
+import { clearPcRemoved, pcRemoval, readRemovals } from "../../../../../next/bridge/lib/relay/removedPcs.ts";
+import { clearPcRefusal, onPcRefusals, pcRefusal, pcRefusals, refusePc } from "../../../../../next/bridge/lib/relay/pcRefusals.ts";
+import { SecurityOfferChangedError } from "../../../../../next/bridge/lib/relay/channel.ts";
 import { AccountOpenUnsupportedError } from "../../../../../packages/mux/relay-channel.ts";
-import { type OpenOtherPc, type OtherPcCandidate, otherPcId, otherPcServer, type OtherPcTransport } from "./otherPc.ts";
-export { type OtherPcCandidate, otherPcId, otherPcServer, type OtherPcTransport } from "./otherPc.ts";
-import { PAGE_SLOTS as MAX_OPEN, PC_RECHECK_MS as ACCOUNT_REREAD_MS, NO_ROSTER_MS, pcOpenSlots, pcRetryDelay, reofferOnEvidence, rosterUsable } from "./pcHub.ts";
-export { PAGE_SLOTS as MAX_OPEN, PC_RECHECK_MS as ACCOUNT_REREAD_MS, PAGE_RETRIES as RETRY_MS, NO_ROSTER_MS } from "./pcHub.ts";
+import { type OpenOtherPc, type OtherPcCandidate, otherPcId, otherPcServer, type OtherPcTransport } from "../../../../../next/bridge/lib/relay/otherPc.ts";
+export { type OtherPcCandidate, otherPcId, otherPcServer, type OtherPcTransport } from "../../../../../next/bridge/lib/relay/otherPc.ts";
+import { PAGE_SLOTS as MAX_OPEN, PC_RECHECK_MS as ACCOUNT_REREAD_MS, NO_ROSTER_MS, pcOpenSlots, pcRetryDelay, reofferOnEvidence, rosterUsable } from "../../../../../next/bridge/lib/relay/pcHub.ts";
+export { PAGE_SLOTS as MAX_OPEN, PC_RECHECK_MS as ACCOUNT_REREAD_MS, PAGE_RETRIES as RETRY_MS, NO_ROSTER_MS } from "../../../../../next/bridge/lib/relay/pcHub.ts";
 
 /** A folded PC's session ends this long after it was folded: unfolding it again meanwhile opens nothing. */
 export const FOLD_CLOSE_MS = 120_000;

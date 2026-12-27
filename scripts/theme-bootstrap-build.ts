@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
-import { DICTIONARY_META } from "../apps/web/src/lib/i18n/language.ts";
+import { DICTIONARY_META } from "../next/bridge/lib/i18n/language.ts";
 
 // import.meta.url, not import.meta.dir: Vite bundles its config elsewhere and rewrites only the URL to this file's own
 const ENTRY = fileURLToPath(new URL("../apps/web/src/theme-bootstrap.ts", import.meta.url));
@@ -47,7 +47,7 @@ export function injectBootstrap(html: string, src: string): string {
 
 /**
  * The page with the build's dictionary chunks named in a <meta> before its <title>, where the boot script reads them to
- * fetch the page's own language beside the app's bundle (apps/web/src/lib/i18n/language.ts preloadDictionary). Data, not a
+ * fetch the page's own language beside the app's bundle (next/bridge/lib/i18n/language.ts preloadDictionary). Data, not a
  * script: the app's policy refuses inline scripts.
  */
 export function injectDictionaries(html: string, urls: Record<string, string>): string {

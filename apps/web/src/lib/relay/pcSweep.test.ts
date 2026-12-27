@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, it, jest, setSystemTime } from "bun:test";
 import { createPcSweep as startPcSweep } from "./pcSweepOpen.ts";
-import type { RelayDevice, RelayDeviceStore } from "./device.ts";
-import type { PcFinding as Found, ProbeTarget } from "./pcStatus.ts";
-import { checkPc } from "./pcStatus.ts";
+import type { RelayDevice, RelayDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
+import type { PcFinding as Found, ProbeTarget } from "../../../../../next/bridge/lib/relay/pcStatus.ts";
+import { checkPc } from "../../../../../next/bridge/lib/relay/pcStatus.ts";
 import { pcRow } from "./pcRow.ts";
-import { OFFLINE_AFTER_MS } from "../account/myPcs.ts";
+import { OFFLINE_AFTER_MS } from "../../../../../next/bridge/lib/account/myPcs.ts";
 import { exportPublicKey, generateKeyPair } from "../../../../../packages/mux/relay-e2ee.ts";
 import { deriveServerId } from "../../../../../packages/crypto/relay-server-proof.ts";
 

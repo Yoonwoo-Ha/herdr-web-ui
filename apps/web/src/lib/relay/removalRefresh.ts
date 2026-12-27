@@ -1,10 +1,10 @@
 import { accountDevice } from "../account/accountDevice.ts";
-import type { MyPc } from "../account/myPcs.ts";
+import type { MyPc } from "../../../../../next/bridge/lib/account/myPcs.ts";
 import type { SignInKey } from "../../../../../packages/account/store.ts";
-import type { Transport } from "../transport.ts";
-import type { RelayDevice } from "./device.ts";
-import { pairingTakesOver } from "./pcHub.ts";
-import { pcOpenability } from "./pcOpenability.ts";
+import type { Transport } from "../../../../../next/bridge/lib/transport.ts";
+import type { RelayDevice } from "../../../../../next/bridge/lib/relay/device.ts";
+import { pairingTakesOver } from "../../../../../next/bridge/lib/relay/pcHub.ts";
+import { pcOpenability } from "../../../../../next/bridge/lib/relay/pcOpenability.ts";
 import { DISCONNECT_STATUS } from "../account/removeDevice.ts";
 
 /** Reuse existing sessions. Other eligible account PCs can be reached by the same

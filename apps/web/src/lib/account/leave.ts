@@ -7,7 +7,7 @@
  */
 import { newRecordId, signAccountRecord } from "../../../../../packages/crypto/account-records.ts";
 import type { RemoveRecord } from "../../../../../packages/crypto/account-records.ts";
-import type { RelayDeviceStore, ShellDeviceStore } from "../relay/device.ts";
+import type { RelayDeviceStore, ShellDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
 import type { AccountService } from "../../../../../packages/account/service.ts";
 import { sameSignIn, SignedOutError } from "../../../../../packages/account/service-wire.ts";
 import type { AccountSession, AccountStore } from "../../../../../packages/account/store.ts";

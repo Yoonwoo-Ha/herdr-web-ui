@@ -1,6 +1,6 @@
 import type { PaneModelChoice } from "../../../../packages/protocol/pane-model.ts";
 import { modelMakerMark, modelOptions } from "./modelName.ts";
-import { serverIdOfPath } from "./shellMode.ts";
+import { serverIdOfPath } from "../../../../next/bridge/lib/shellMode.ts";
 
 type Maker = NonNullable<ReturnType<typeof modelMakerMark>>;
 export interface ModelSource {

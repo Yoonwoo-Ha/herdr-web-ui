@@ -35,7 +35,7 @@
   "apps/web/src/lib/conversationFetch.test.ts": 2,
   "apps/web/src/lib/notifications.test.ts": 1,
   "apps/web/src/lib/relay/accountController.renew.test.ts": 1,
-  "apps/web/src/lib/relay/directSocket.test.ts": 16,
+  "next/bridge/lib/relay/directSocket.test.ts": 16,
   "apps/web/src/lib/relay/shellFirstLink.test.tsx": 1,
   "apps/web/src/lib/workspaceOrder.test.ts": 7,
   "apps/web/src/pwa.test.ts": 1

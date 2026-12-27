@@ -4,7 +4,7 @@ import { ApiError } from "@ovis/sdk/host";
 export type ReloadReason = "updated" | "restart" | "incomplete";
 /**
  * `shellCopy`: a client the PC does not serve, which a reload only brings back, so no commit is compared: the app's own
- * copy (lib/appShell.ts), or the hosted shell's page for a PC reached through the relay (lib/shellMode.ts: app.ovis.sh,
+ * copy (next/bridge/lib/appShell.ts), or the hosted shell's page for a PC reached through the relay (next/bridge/lib/shellMode.ts: app.ovis.sh,
  * an older store app that loads it), which is the shell's release whatever the PC runs.
  */
 export function reloadReason(

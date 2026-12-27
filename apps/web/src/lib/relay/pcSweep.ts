@@ -2,17 +2,17 @@
  * Probe results never imply account or version state. A sweep a minute while the list is shown, at most CHECK_PCS PCs each.
  * This file loads no other, so that formal/pc-sweep.tla.ts can run it: pcSweepOpen.ts passes the real ones in.
  */
-import type { PcFinding, PcStatus, ProbeTarget } from "./pcStatus.ts";
+import type { PcFinding, PcStatus, ProbeTarget } from "../../../../../next/bridge/lib/relay/pcStatus.ts";
 import type { RelayDevice } from "../../../../../packages/mux/relay-device.ts";
-import type { RelayDeviceStore } from "./device.ts";
-import type { RelaySocket } from "./channel.ts";
+import type { RelayDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
+import type { RelaySocket } from "../../../../../next/bridge/lib/relay/channel.ts";
 
 /** What a sweep runs with (pcSweepOpen.ts): each by the name its own file gives it. */
 export type PcSweepPorts =
-  & Pick<typeof import("./pcStatus.ts"), "checkDirectPc" | "checkPc" | "sweepOf" | "targetRouteKey">
-  & Pick<typeof import("./shellState.ts"), "keyIdOf">
-  & Pick<typeof import("./pcHub.ts"), "PC_RECHECK_MS" | "probeInSight">
-  & Pick<typeof import("../account/myPcs.ts"), "OFFLINE_AFTER_MS">
+  & Pick<typeof import("../../../../../next/bridge/lib/relay/pcStatus.ts"), "checkDirectPc" | "checkPc" | "sweepOf" | "targetRouteKey">
+  & Pick<typeof import("../../../../../next/bridge/lib/relay/shellState.ts"), "keyIdOf">
+  & Pick<typeof import("../../../../../next/bridge/lib/relay/pcHub.ts"), "PC_RECHECK_MS" | "probeInSight">
+  & Pick<typeof import("../../../../../next/bridge/lib/account/myPcs.ts"), "OFFLINE_AFTER_MS">
   & Pick<typeof import("./pcSweepBudget.ts"), "budgetedProbe" | "CHECK_AT_ONCE" | "CHECK_PCS" | "inCheckSlot" | "recentStarts" | "sweepCursor">
   & Pick<typeof import("./keptPcFacts.ts"), "displayFinding" | "keepFinding" | "keptAbsence" | "onKeptPcFacts" | "sessionAnsweredSince">;
 

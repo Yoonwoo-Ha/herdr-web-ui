@@ -12,7 +12,7 @@
  * an iPad's short status bar never fills.
  */
 
-import { callNative, hasNativePlugin, onIos } from "./nativeApp.ts";
+import { callNative, hasNativePlugin, onIos } from "../../../../next/bridge/lib/nativeApp.ts";
 
 export type FoldRail = { side: "left" | "right" | "top"; band: number; cover: boolean };
 type Insets = { top: number; right: number; bottom: number; left: number };

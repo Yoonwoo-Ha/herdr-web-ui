@@ -27,7 +27,7 @@ import { herdrRpc, workspaceClose, workspaceCreate } from "../apps/host/herdr/cl
 import { shellContentSecurityPolicy } from "../apps/host/routes/static.ts";
 import { exportPublicKey, generateKeyPair } from "../packages/mux/relay-e2ee.ts";
 import type { RelayOffer } from "../packages/mux/relay-offer.ts";
-import { ADMISSION_MS, ASSIGNMENT_MS, PC_ANSWER_MS } from "../apps/web/src/lib/relay/channel.ts";
+import { ADMISSION_MS, ASSIGNMENT_MS, PC_ANSWER_MS } from "../next/bridge/lib/relay/channel.ts";
 import { chromePath } from "./chrome-path.ts";
 import { assertCspClean } from "./csp-violations.ts";
 import { relayServerTree } from "./relay-browser-bridge.ts";

@@ -28,7 +28,7 @@ import { browserPanels } from "./browserPanels.ts";
 import { paneLifetimes } from "./paneLifetime.ts";
 import { displayPaneTitle } from "../components/SidebarParts.tsx";
 import { useHeaderConnection, type HeaderConnection } from "./headerConnection.ts";
-import { CarrierDownError, getTransport } from "./transport.ts";
+import { CarrierDownError, getTransport } from "../../../../next/bridge/lib/transport.ts";
 import { optimisticRoster } from "./optimisticRoster.ts";
 import { tally, usageCounters } from "./usageCounters.ts";
 import type { usePreferencesSync } from "./preferencesSync.ts";

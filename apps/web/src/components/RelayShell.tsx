@@ -2,21 +2,21 @@ import "./RelayShell.css";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { ACCOUNT_PCS_CHANGED_EVENT } from "../lib/account/myPcs.ts";
+import { ACCOUNT_PCS_CHANGED_EVENT } from "../../../../next/bridge/lib/account/myPcs.ts";
 import type { AccountProvider } from "../../../../packages/account/store.ts";
 import { useT } from "../lib/i18n.ts";
-import { hasNativePlugin } from "../lib/nativeApp.ts";
-import { serverIdOfPath } from "../lib/shellMode.ts";
-import type { PcStatus } from "../lib/relay/pcStatus.ts";
-import type { AccountView, RelayShellState } from "../lib/relay/shellState.ts";
+import { hasNativePlugin } from "../../../../next/bridge/lib/nativeApp.ts";
+import { serverIdOfPath } from "../../../../next/bridge/lib/shellMode.ts";
+import type { PcStatus } from "../../../../next/bridge/lib/relay/pcStatus.ts";
+import type { AccountView, RelayShellState } from "../../../../next/bridge/lib/relay/shellState.ts";
 import { useSheetHistory } from "../lib/sheetHistory.ts";
-import { observedVersionOf } from "../lib/relay/device.ts";
+import { observedVersionOf } from "../../../../next/bridge/lib/relay/device.ts";
 import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { checkNetwork, useOffline } from "../lib/useOffline.ts";
 import { AccountSignIn } from "./AccountPcs.tsx";
 import { AccountlessRelayPanel, AccountRelayPanel, AddPcTabs, type ConnectWay, MyPcs, OfflineLine, savedWayTag, SHELL, SignedOutRelayPanel, usePhoneSaved } from "./ConnectStart.tsx";
-import { removedPairingPcs, useRemovals } from "../lib/relay/removedPcs.ts";
+import { removedPairingPcs, useRemovals } from "../../../../next/bridge/lib/relay/removedPcs.ts";
 import { NoPcOnline } from "./NoPcOnline.tsx";
 import { ADD_PC_FROM_KEY } from "./MachineSidebar.tsx";
 import { canScanQr, OpenState, OtherWayButton, useAddressOpen, useConnectScreen } from "./RelayAddPc.tsx";

@@ -2,7 +2,7 @@ import { Monitor, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ACCOUNT_OS_NAMES, accountLabel, placeName, type AccountAsker } from "../../../../packages/protocol/account-asker.ts";
 import { accountLists, useAccountList } from "../lib/account/accountLists.ts";
-import { ACCOUNT_PCS_CHANGED_EVENT } from "../lib/account/myPcs.ts";
+import { ACCOUNT_PCS_CHANGED_EVENT } from "../../../../next/bridge/lib/account/myPcs.ts";
 import { closePcNotice, PC_ADD_WINDOW_MS, pcNoticeClosed, unconfirmedPcNoticeKey } from "../lib/account/newPcNotice.ts";
 import { indexedAccountService, type AccountService } from "../../../../packages/account/service.ts";
 import { AccountServiceError, type DirectoryPc } from "../../../../packages/account/service-wire.ts";

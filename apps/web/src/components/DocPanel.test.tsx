@@ -6,7 +6,7 @@ import { docPanels, type DiffDocument, type WebDocument } from "../lib/docPanels
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { stubGlobals } from "../lib/test-helpers.ts";
-import { nativeTransport, setTransport } from "../lib/transport.ts";
+import { nativeTransport, setTransport } from "../../../../next/bridge/lib/transport.ts";
 import { DocPanel } from "./DocPanel.tsx";
 import { WebPanelTabContext } from "./WebPanel.tsx";
 

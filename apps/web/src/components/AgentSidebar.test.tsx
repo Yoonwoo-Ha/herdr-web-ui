@@ -18,7 +18,7 @@ import { otherPcMutesTold, subscribeShownPaneMutes } from "../lib/otherPcMutes.t
 import { currentPaneMutes, setPaneMutes } from "../lib/paneMutes.ts";
 import { otherPcId } from "../lib/relay/otherPcs.ts";
 import { setSidebarPins } from "../lib/sidebarPins.ts";
-import { getTransport, setTransport } from "../lib/transport.ts";
+import { getTransport, setTransport } from "../../../../next/bridge/lib/transport.ts";
 import { usageCounters } from "../lib/usageCounters.ts";
 import { clearAgentStep, drawnAgentList, stepAgent, syncAgentStep } from "../lib/adjacentTarget.ts";
 import { AgentSidebar } from "./AgentSidebar.tsx";

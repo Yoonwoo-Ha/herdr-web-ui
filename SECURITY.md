@@ -54,7 +54,7 @@ In scope, for example:
   `packages/mux/relay-mux.ts`, `packages/mux/relay-mux-engine.ts`, `apps/host/relay/`, the relay parts of
   `apps/host/services/access/devices.ts` and `apps/host/services/access/access.ts`, and the relay service itself (`apps/relay/`,
   `relay.ovis.sh`);
-- the hosted app at `app.ovis.sh` (`apps/web/src/lib/relay/`, `scripts/shell-build.ts`): script injection,
+- the hosted app at `app.ovis.sh` (`apps/web/src/lib/relay/`, `next/bridge/lib/`, `scripts/shell-build.ts`): script injection,
   anything that lets a file shown from one PC reach a device key or another PC's connection, and
   `app.ovis.sh` serving anything other than the app built from a release tag.
 

@@ -1,6 +1,6 @@
 import { FakeSocket, liveClient, openSocket, testClient, snapshot, installFakeSockets } from "./ws.fixture.ts";
 import { afterEach, expect, it, jest } from "bun:test";
-import { nativeTransport, setTransport } from "./transport.ts";
+import { nativeTransport, setTransport } from "../../../../next/bridge/lib/transport.ts";
 import { HerdrSocket, type SubmitDelivery } from "./ws.ts";
 import { INPUT_WAIT_MS } from "./wsSubmit.ts";
 

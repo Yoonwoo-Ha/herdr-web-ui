@@ -1,21 +1,21 @@
 import type { AlertPrefs } from "../../../../packages/protocol/notify-policy.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { host } from "./host.ts";
-import { callNative, hasNativePlugin, PUSH_PLUGIN } from "./nativeApp.ts";
+import { callNative, hasNativePlugin, PUSH_PLUGIN } from "../../../../next/bridge/lib/nativeApp.ts";
 import { visiting } from "./newScreens.ts";
 import { notificationState } from "./notifications.ts";
 import { recordConfirmation, recordTestFailure } from "./pushConfirm.ts";
 import { endOtherSubscriptions } from "./pushElsewhere.ts";
 import { browserStorage } from "./firstHints.ts";
-import type { PendingPushStore } from "./relay/device.ts";
-import { serverIdOfPath } from "./shellMode.ts";
+import type { PendingPushStore } from "../../../../next/bridge/lib/relay/device.ts";
+import { serverIdOfPath } from "../../../../next/bridge/lib/shellMode.ts";
 
 const { fetchPushKey, registerPushSubscription, sendTestPush, unregisterPushSubscription } = host.access;
 
 /**
  * A browser needs a service worker and PushManager, which exist only in secure contexts (https or
  * localhost) - and on iPhone only in the app added to the home screen. The phone app's web view
- * has neither: there the app's push plugin (lib/nativeApp.ts) makes the subscription. Its endpoint
+ * has neither: there the app's push plugin (next/bridge/lib/nativeApp.ts) makes the subscription. Its endpoint
  * is on the push relay (apps/push-relay/) and only the app holds its keys; it has the shape a browser
  * hands over, so the server takes it as one more browser's.
  */

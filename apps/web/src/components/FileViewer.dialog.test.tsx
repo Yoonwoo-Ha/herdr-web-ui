@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { act, createElement } from "react";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { SettingsProvider } from "../lib/settings.ts";
-import { nativeTransport, setTransport } from "../lib/transport.ts";
+import { nativeTransport, setTransport } from "../../../../next/bridge/lib/transport.ts";
 import type { FileInfo } from "../../../../packages/protocol/files.ts";
 import { FileViewer } from "./FileViewer.tsx";
 import { FilesDialog } from "./FilesDialog.tsx";

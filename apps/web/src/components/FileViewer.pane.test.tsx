@@ -4,7 +4,7 @@ import type { FileInfo } from "../../../../packages/protocol/files.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { stubGlobals } from "../lib/test-helpers.ts";
-import { nativeTransport, setTransport } from "../lib/transport.ts";
+import { nativeTransport, setTransport } from "../../../../next/bridge/lib/transport.ts";
 import { FileViewer } from "./FileViewer.tsx";
 
 const INFO: FileInfo = { path: "/w/docs/guide.md", name: "guide.md", size: 12, modified: "2026-12-01T00:00:00Z", mime: "text/markdown; charset=utf-8", kind: "text" };

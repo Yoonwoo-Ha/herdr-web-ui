@@ -18,12 +18,12 @@ import { SettingsProvider } from "../settings.ts";
 import { setCurrentLanguage, translate } from "../i18n.ts";
 import { ConsentChangedError, createAccountController } from "./accountController.ts";
 import { ACCOUNT_SENDS, NETWORK_RETRY_MS, RETRY_AFTER_MAX_MS } from "./networkRetry.ts";
-import { offerOf } from "./shellState.ts";
+import { offerOf } from "../../../../../next/bridge/lib/relay/shellState.ts";
 import { keepKnownPcs, knownPcs } from "../account/knownPcs.ts";
-import type { MyPc } from "../account/myPcs.ts";
-import { enrollmentOf, type RelayDevice, type ShellDeviceStore } from "./device.ts";
+import type { MyPc } from "../../../../../next/bridge/lib/account/myPcs.ts";
+import { enrollmentOf, type RelayDevice, type ShellDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
 import { createShellTestPage } from "./shell.fixture.ts";
-import { RelayTransport } from "./transport.ts";
+import { RelayTransport } from "../../../../../next/bridge/lib/relay/transport.ts";
 import { forgetSavedPc } from "./updateFlow.ts";
 
 describe("account enrollment ownership", () => {

@@ -5,7 +5,7 @@ import { currentPaneMutes, setPaneMutes } from "./paneMutes.ts";
 import { openPage } from "./page.fixture.ts";
 import { otherPcId, type OtherPcTransport } from "./relay/otherPcs.ts";
 import { pagePcDeps } from "./relay/pagePcDeps.ts";
-import { getTransport, setTransport, type EventSourceLike, type Transport, type WebSocketLike } from "./transport.ts";
+import { getTransport, setTransport, type EventSourceLike, type Transport, type WebSocketLike } from "../../../../next/bridge/lib/transport.ts";
 
 const before = getTransport();
 let pcs = 0;

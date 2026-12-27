@@ -47,8 +47,8 @@ it("reports direct and computed MyPc.accountOpen reads but not a chosen Attempt 
   const imported = (path: string): string => JSON.stringify(join(repo, path).replaceAll("\\", "/"));
   try {
     writeFileSync(file, [
-      `import type { MyPc } from ${imported(`${web}/lib/account/myPcs.ts`)};`,
-      `import type { Attempt } from ${imported(`${web}/lib/relay/shellState.ts`)};`,
+      `import type { MyPc } from ${imported(within(web, "lib/account/myPcs.ts"))};`,
+      `import type { Attempt } from ${imported(within(web, "lib/relay/shellState.ts"))};`,
       "export const bypass = (pc: MyPc) => pc.accountOpen === true;",
       "export const chosenKey = (attempt: Attempt) => attempt.accountOpen;",
       'const key: "accountOpen" = "accountOpen";',
@@ -1578,6 +1578,8 @@ describe("the browser typecheck", () => {
   const project = `${posix.dirname(web)}/tsconfig.web.json`;
   // the bridge, which gives the new client its PCs out of that code, knows both, so a project of its own checks it
   const own = within(web, "tsconfig.json"), apart = posix.dirname(own);
+  // and a third what both of them load: it knows neither
+  const both = within(web, "lib/tsconfig.json");
   const sources = folders(web).filter((folder) => folder !== apart).map(folder => posix.relative(posix.dirname(project), folder));
   const config = JSON.parse(read(project)) as { include?: unknown; exclude?: unknown; files?: unknown; references?: unknown; compilerOptions?: { types?: string[] } & Record<string, unknown> };
 
@@ -1588,13 +1590,20 @@ describe("the browser typecheck", () => {
     expect(config.compilerOptions?.types?.filter((name) => /^(?:bun|bun-types|node)$/.test(name)), "Browser code runs without Bun and Node: keep their types out of tsconfig.web.json.").toEqual([]);
     builds(project, config.compilerOptions);
     expect(sorted(referencesOf(project, config)), `${project} reaches the packages only through their browser projects (each package's own tsconfig.web.json), built without Bun and Node: a browser import of a package file that needs them is refused (TS6307).`)
-      .toEqual(sorted([VENDOR, ...PACKAGE_PROJECTS.web]));
+      .toEqual(sorted([VENDOR, both, ...PACKAGE_PROJECTS.web]));
   });
 
   it(`checks ${apart}/ as strictly`, () => {
     const bridge = JSON.parse(read(own)) as { include?: unknown; exclude?: unknown; compilerOptions?: Record<string, unknown> };
-    expect([bridge.include, bridge.exclude, bridge.compilerOptions?.["types"]]).toEqual([["."], ["**/*.test.ts", "vite.config.ts"], config.compilerOptions?.types]);
+    expect([bridge.include, bridge.exclude, bridge.compilerOptions?.["types"]]).toEqual([["."], ["**/*.test.ts", "vite.config.ts", "lib"], config.compilerOptions?.types]);
     builds(own, bridge.compilerOptions);
+  });
+
+  it(`checks ${posix.dirname(both)}/, which both clients load, as strictly, and by itself`, () => {
+    const lib = JSON.parse(read(both)) as typeof config;
+    expect([lib.include, lib.exclude, lib.compilerOptions?.types, lib.compilerOptions?.["lib"]]).toEqual([["."], ["**/*.test.ts", "**/*.fixture.ts"], config.compilerOptions?.types, config.compilerOptions?.["lib"]]);
+    builds(both, lib.compilerOptions);
+    expect(referencesOf(both, lib).filter((reference) => reference !== VENDOR && !PACKAGE_PROJECTS.web.includes(reference)), `${both} reaches the packages alone: a file of either client that one here imports is refused (TS6307).`).toEqual([]);
   });
 });
 

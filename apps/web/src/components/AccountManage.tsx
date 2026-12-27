@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { accountLabel } from "../../../../packages/protocol/account-asker.ts";
 import type { PairedDevice } from "../../../../packages/protocol/protocol.ts";
 import { removeFromAccount } from "../lib/account/leave.ts";
-import { ACCOUNT_PCS_CHANGED_EVENT, accountSilentSince } from "../lib/account/myPcs.ts";
+import { ACCOUNT_PCS_CHANGED_EVENT, accountSilentSince } from "../../../../next/bridge/lib/account/myPcs.ts";
 import { accountNow, AccountService, indexedAccountService } from "../../../../packages/account/service.ts";
 import { accountLists, useAccountList } from "../lib/account/accountLists.ts";
 import { sameSignIn, type DirectoryPc } from "../../../../packages/account/service-wire.ts";
@@ -11,11 +11,11 @@ import { indexedAccountStore, type AccountSession } from "../../../../packages/a
 import { fetchDevices } from "../lib/api.ts";
 import { useT } from "../lib/i18n.ts";
 import { loadSavedPcs } from "../lib/relay/savedPcs.ts";
-import { indexedDeviceStore } from "../lib/relay/device.ts";
+import { indexedDeviceStore } from "../../../../next/bridge/lib/relay/device.ts";
 import { pcRow } from "../lib/relay/pcRow.ts";
-import { nameTails, tailedName } from "../lib/pcNames.ts";
-import { serverIdOfPath } from "../lib/shellMode.ts";
-import { getTransport } from "../lib/transport.ts";
+import { nameTails, tailedName } from "../../../../next/bridge/lib/pcNames.ts";
+import { serverIdOfPath } from "../../../../next/bridge/lib/shellMode.ts";
+import { getTransport } from "../../../../next/bridge/lib/transport.ts";
 import { DEVICES_CHANGED_EVENT, inRelayShell } from "../lib/useRelay.ts";
 import { NameTail, signInOfAccount } from "./AccountPcs.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
@@ -198,7 +198,7 @@ function AccountPcs({ account, watching, settling }: { readonly account: string;
     return () => { window.removeEventListener(ACCOUNT_PCS_CHANGED_EVENT, read); };
   }, [lists]);
   const now = accountNow();
-  // two PCs of one name are told apart by the start of their relay IDs (lib/pcNames.ts), in their rows and in Remove's confirm
+  // two PCs of one name are told apart by the start of their relay IDs (next/bridge/lib/pcNames.ts), in their rows and in Remove's confirm
   const tails = nameTails((Array.isArray(pcs) ? [...pcs, ...unconfirmed] : []).map((pc) => ({ key: pc.server_id, name: accountLabel(pc.label), serverId: pc.server_id })));
   // the confirm keeps the name its row had when pressed: a list read meanwhile does not change which PC it names
   const ask = (pc: DirectoryPc, label: string) => setAsked({ pc, name: tailedName(label, tails.get(pc.server_id)) });

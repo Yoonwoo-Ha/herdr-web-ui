@@ -7,7 +7,7 @@ import { sendTestPush } from "./api.ts";
 import { notificationState, refreshNotificationState, requestNotificationPermission, type NotificationState } from "./notifications.ts";
 import { ensurePushSubscription, heldPushSubscription, pushStillStands, pushSupported, registeredPushEndpoint, removeOtherPushSubscriptions, removePushSubscription } from "./push.ts";
 import { refreshPushHealth, resetPushHealth, runPushAction, type PushActionOutcome, type PushActionResult } from "./pushHealth.ts";
-import { hasNativePlugin, PUSH_PLUGIN } from "./nativeApp.ts";
+import { hasNativePlugin, PUSH_PLUGIN } from "../../../../next/bridge/lib/nativeApp.ts";
 
 /**
  * The PC's own answer is an ApiError (a retired endpoint the browser keeps handing over is "gone"), and a

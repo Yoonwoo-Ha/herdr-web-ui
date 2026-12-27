@@ -1,5 +1,5 @@
 import type { Page } from "playwright-core";
-import { PC_LIST_URL } from "../apps/web/src/lib/relay/shellRoute.ts";
+import { PC_LIST_URL } from "../next/bridge/lib/relay/shellRoute.ts";
 
 /** An explicit return to My PCs, rather than a new launch from a bare URL. */
 export async function visitPcList(page: Page): Promise<void> {

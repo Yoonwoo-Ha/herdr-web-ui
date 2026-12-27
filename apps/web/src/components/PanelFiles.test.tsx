@@ -7,7 +7,7 @@ import { openPage, type Page } from "../lib/page.fixture.ts";
 import { panelLists } from "../lib/panelLists.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { stubGlobals } from "../lib/test-helpers.ts";
-import { nativeTransport, setTransport } from "../lib/transport.ts";
+import { nativeTransport, setTransport } from "../../../../next/bridge/lib/transport.ts";
 import { DocPanel } from "./DocPanel.tsx";
 
 const P1 = { pane_id: "p1", workspace_id: "w1", tab_id: "t1", terminal_id: "p1:term", revision: 1, focused: true, agent_status: "idle", label: "p1", agent: "codex", cwd: "/w" } as HerdrPane;

@@ -4,7 +4,7 @@ import { actUntil, openPage, type Page } from "../lib/page.fixture.ts";
 import { FakeAccountService, PC_NEW_MS, WEB_REDIRECT } from "../../../../packages/mux/account-service-fake.ts";
 import { generateKeyPair } from "../../../../packages/mux/relay-e2ee.ts";
 import { deriveServerId } from "../../../../packages/crypto/relay-server-proof.ts";
-import type { MyPc } from "../lib/account/myPcs.ts";
+import type { MyPc } from "../../../../next/bridge/lib/account/myPcs.ts";
 import { AccountService } from "../../../../packages/account/service.ts";
 import type { AccountOs } from "../../../../packages/protocol/account-asker.ts";
 import { beginSignIn, finishSignIn, signInReturn } from "../../../../packages/account/signin.ts";

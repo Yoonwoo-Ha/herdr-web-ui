@@ -1,5 +1,5 @@
 import { SETTINGS_STORAGE_KEY } from "./settingsKey.ts";
-import { shellMode } from "./shellMode.ts";
+import { shellMode } from "../../../../next/bridge/lib/shellMode.ts";
 import { INDICATOR_ROLES, LIGHT_ANSI_ROLES, ROLES } from "../../../../packages/terminal/themes/themeRoles.ts";
 import { DEFAULT_THEME, isThemeId, type DrawnTheme, type Mode, type ThemeId } from "./themes.ts";
 import { themeFor } from "./themeFor.ts";

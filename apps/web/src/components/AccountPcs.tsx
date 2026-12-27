@@ -5,15 +5,15 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { ChevronRight } from "lucide-react";
 
 import { PROVIDER_NAMES } from "../lib/account/providerNames.ts";
-import { ACCOUNT_PCS_CHANGED_EVENT, type MyPc } from "../lib/account/myPcs.ts";
+import { ACCOUNT_PCS_CHANGED_EVENT, type MyPc } from "../../../../next/bridge/lib/account/myPcs.ts";
 import type { AccountService } from "../../../../packages/account/service.ts";
 import { SignedOutError } from "../../../../packages/account/service-wire.ts";
 import type { AccountProvider, AccountSession } from "../../../../packages/account/store.ts";
 import { useT } from "../lib/i18n.ts";
-import { nameTails } from "../lib/pcNames.ts";
+import { nameTails } from "../../../../next/bridge/lib/pcNames.ts";
 import { pcRow, type PcRow } from "../lib/relay/pcRow.ts";
-import type { PcStatus } from "../lib/relay/pcStatus.ts";
-import { serverScopePath } from "../lib/shellMode.ts";
+import type { PcStatus } from "../../../../next/bridge/lib/relay/pcStatus.ts";
+import { serverScopePath } from "../../../../next/bridge/lib/shellMode.ts";
 import { ConnectionLine } from "./ConnectionLine.tsx";
 import { CheckOpenAgain, AddBack, usePagePcRow, type PageAccountRow } from "./PagePcs.tsx";
 import { outOfReachReason, pcWordText } from "./relayPcState.tsx";
@@ -159,7 +159,7 @@ export async function signInOfAccount(service: Pick<AccountService, "session">, 
   return session;
 }
 
-/** The start of a PC's relay ID after its name, where another PC drawn beside it has that name (lib/pcNames.ts). */
+/** The start of a PC's relay ID after its name, where another PC drawn beside it has that name (next/bridge/lib/pcNames.ts). */
 export function NameTail({ tail }: { readonly tail: string | undefined }) {
   return tail === undefined ? null : <span className="relay-shell-pc-tail font-normal text-text-dim"> · {tail}</span>;
 }
@@ -220,7 +220,7 @@ export function CheckPcsButton({ status, onCheck }: { readonly status: ReadonlyM
 export function AccountPcList({ pcs, onJoin, status }: { readonly pcs: readonly MyPc[]; readonly onJoin?: (pc: MyPc) => void; readonly status?: ReadonlyMap<string, PcStatus> }) {
   const t = useT();
   const pageRow = usePagePcRow();
-  // two PCs of one name are told apart by the start of their relay IDs (lib/pcNames.ts)
+  // two PCs of one name are told apart by the start of their relay IDs (next/bridge/lib/pcNames.ts)
   const tails = nameTails(pcs.map((pc) => ({ key: pc.server_id, name: pc.name, serverId: pc.server_id })));
   return (
     <UiFrame className="mt-2 mb-4">

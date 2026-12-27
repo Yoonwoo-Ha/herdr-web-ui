@@ -6,7 +6,7 @@ import type { PairedDevice } from "../../../../packages/protocol/protocol.ts";
 import * as Api from "../lib/api.ts";
 import * as Leave from "../lib/account/leave.ts";
 import { registeredDevices } from "../../../../packages/account/registeredDevices.ts";
-import { ACCOUNT_PCS_CHANGED_EVENT } from "../lib/account/myPcs.ts";
+import { ACCOUNT_PCS_CHANGED_EVENT } from "../../../../next/bridge/lib/account/myPcs.ts";
 import { AccountService } from "../../../../packages/account/service.ts";
 import { AccountServiceError, type DirectoryPc } from "../../../../packages/account/service-wire.ts";
 import * as Store from "../../../../packages/account/store.ts";

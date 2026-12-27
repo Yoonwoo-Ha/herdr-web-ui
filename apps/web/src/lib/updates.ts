@@ -6,9 +6,9 @@ import { forgetReloadsTo, installedUpdate, notesOffer, notesRetryDelay, notesUnb
 import { usePageVisible } from "./visibility.ts";
 import { useServerStatus } from "./useServerStatus.ts";
 import { lazyChunkFailed, onLazyChunkFailure } from "./lazyChunk.ts";
-import { appShell } from "./appShell.ts";
+import { appShell } from "../../../../next/bridge/lib/appShell.ts";
 import { setPageBehind } from "./pageBehind.ts";
-import { shellMode } from "./shellMode.ts";
+import { shellMode } from "../../../../next/bridge/lib/shellMode.ts";
 
 declare const __APP_REVISION__: string | null;
 

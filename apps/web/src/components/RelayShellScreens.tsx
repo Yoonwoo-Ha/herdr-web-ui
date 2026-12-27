@@ -1,13 +1,13 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Monitor } from "lucide-react";
 
-import { STORE_PAGES } from "../lib/appShell.ts";
+import { STORE_PAGES } from "../../../../next/bridge/lib/appShell.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { useT } from "../lib/i18n.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
 import { useResolvedLanguage } from "../lib/settingsSelectors.ts";
-import type { KeyMismatch, RelayShellState } from "../lib/relay/shellState.ts";
-import { serverScopePath } from "../lib/shellMode.ts";
+import type { KeyMismatch, RelayShellState } from "../../../../next/bridge/lib/relay/shellState.ts";
+import { serverScopePath } from "../../../../next/bridge/lib/shellMode.ts";
 import { describeUpdate } from "../lib/updateProgress.ts";
 import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
 import { followUnlessOffline } from "../lib/useOffline.ts";

@@ -4,7 +4,7 @@ import { openPage, type Page } from "./page.fixture.ts";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import { readLink, type AppLink, type LinkNote } from "./deepLink.ts";
 import type { NotificationTarget } from "./notificationTarget.ts";
-import { getTransport, setTransport } from "./transport.ts";
+import { getTransport, setTransport } from "../../../../next/bridge/lib/transport.ts";
 import { useNotificationTargets, useSelectTarget } from "./useSelection.ts";
 
 describe("a tapped notification's landing", () => {

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import type { AccountView } from "./shellState.ts";
+import type { AccountView } from "../../../../../next/bridge/lib/relay/shellState.ts";
 import { memoryAccountStore, type AccountSession, type AccountStore } from "../../../../../packages/account/store.ts";
 import { createAccountController } from "./accountController.ts";
-import type { ShellDeviceStore } from "./device.ts";
+import type { ShellDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
 import { createShellTestPage } from "./shell.fixture.ts";
 
 // The front page's list of the account's PCs while another tab signs in as someone else, or out, between two reads:

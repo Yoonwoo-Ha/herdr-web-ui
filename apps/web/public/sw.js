@@ -325,7 +325,7 @@ self.addEventListener("fetch", (event) => {
 });
 
 // In the hosted shell every PC has a worker of its own, scoped to `/s/<server_id>/`
-// (src/lib/shellMode.ts), with its own subscription: only that PC pushes to it, and
+// (next/bridge/lib/shellMode.ts), with its own subscription: only that PC pushes to it, and
 // only that PC's windows are this worker's to tell or to open.
 
 function shellServerId() {

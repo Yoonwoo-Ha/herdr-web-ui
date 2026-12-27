@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, normalize, relative } from "node:path";
+import { isNextAlone } from "./ci-next-tests.ts";
 import { root } from "./shell-workflow-rules.ts";
 
 type Job = { if?: string; steps?: { run?: string }[] };
@@ -26,8 +27,8 @@ describe("a pull request's reach into the server-side jobs", () => {
     ["a dependency", ["bun.lock"], ["package.json"]],
     ["ci.yml and the action its jobs set up with", [".github/workflows/ci.yml"], [".github/actions/setup-ci/action.yml"]],
     ["the client build's config", ["apps/web/vite.config.ts"]],
-    ["the client's account and relay code, which the ovis command shares", ["apps/web/src/lib/account/store.ts"], ["apps/web/src/lib/relay/new.ts"], ["apps/web/src/lib/nativeApp.ts"], ["apps/web/src/lib/shellMode.ts"]],
-    ["the client code that code loads", ["apps/web/src/lib/i18n/language.ts"], ["apps/web/src/lib/i18n.ko.ts"], ["apps/web/src/lib/settings.ts"], ["apps/web/src/lib/themes.generated.ts"]],
+    ["the client's account and relay code, which the ovis command shares", ["apps/web/src/lib/account/store.ts"], ["apps/web/src/lib/relay/new.ts"], ["next/bridge/lib/relay/shellState.ts"], ["next/bridge/lib/account/myPcs.ts"], ["next/bridge/lib/nativeApp.ts"], ["next/bridge/lib/shellMode.ts"]],
+    ["the client code that code loads", ["next/bridge/lib/i18n/language.ts"], ["apps/web/src/lib/i18n.ko.ts"], ["apps/web/src/lib/settings.ts"], ["apps/web/src/lib/themes.generated.ts"]],
     ["the docs", ["docs/development.md"]],
     ["a folder the list does not name", ["plugins/new/index.ts"]],
     ["a folder's own name, which is no path inside it", ["apps/web/src"]],
@@ -112,7 +113,7 @@ describe("a pull request's reach into the server-side jobs", () => {
     expect(readFileSync(join(root, "scripts/self-hosted-runner/hook-test-container.sh"), "utf8")).toContain("bun test scripts/self-hosted-runner.test.ts ");
     const files = filesTheJobsTestsLoad(NOT_NEXT);
     expect(files.has("scripts/self-hosted-runner.test.ts")).toBe(true);
-    expect([...files].filter(([file]) => file.startsWith("next/")), "keep the job for a change to next/ alone: take next_only out of its if in ci.yml, and the job out of NEXT_ONLY_SKIPS").toEqual([]);
+    expect([...files].filter(([file]) => isNextAlone(file)), "keep the job for a change to next/ alone: take next_only out of its if in ci.yml, and the job out of NEXT_ONLY_SKIPS").toEqual([]);
   });
 });
 

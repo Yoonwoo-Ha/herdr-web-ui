@@ -13,6 +13,8 @@ on:
       - 'next/protocol/**'
       # and one, the rule for the chunks of the new screens
       - 'next/bridge/chunks.ts'
+      # and what the page of today's screens shares with them
+      - 'next/bridge/lib/**'
       - 'package.json'
       - 'bun.lock'
       - 'bunfig.toml'

@@ -4,9 +4,9 @@ import { exportPublicKey, generateKeyPair } from "../../../../../packages/mux/re
 import { deriveServerId } from "../../../../../packages/crypto/relay-server-proof.ts";
 import { memoryAccountStore } from "../../../../../packages/account/store.ts";
 import { createAccountController } from "./accountController.ts";
-import type { ShellDeviceStore, SavedDevice } from "./device.ts";
+import type { ShellDeviceStore, SavedDevice } from "../../../../../next/bridge/lib/relay/device.ts";
 import { createShellTestPage } from "./shell.fixture.ts";
-import { RelayTransport } from "./transport.ts";
+import { RelayTransport } from "../../../../../next/bridge/lib/relay/transport.ts";
 
 describe("account carrier renewal", () => {
   let browser: ReturnType<typeof createShellTestPage>;

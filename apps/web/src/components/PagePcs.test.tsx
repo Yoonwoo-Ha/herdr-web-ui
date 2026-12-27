@@ -6,13 +6,13 @@ import { exportPublicKey, generateKeyPair } from "../../../../packages/mux/relay
 import type { AppActions } from "../lib/actions.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { connectionWord } from "../lib/headerConnection.ts";
-import { indexedDeviceStore } from "../lib/relay/device.ts";
+import { indexedDeviceStore } from "../../../../next/bridge/lib/relay/device.ts";
 import { installOtherPcs, otherPcId, OtherPcs, routedTransport, type OtherPcEvents, type OtherPcTransport } from "../lib/relay/otherPcs.ts";
-import * as probes from "../lib/relay/pcStatus.ts";
-import type { PcFinding } from "../lib/relay/pcStatus.ts";
-import { keyIdOf } from "../lib/relay/shellState.ts";
+import * as probes from "../../../../next/bridge/lib/relay/pcStatus.ts";
+import type { PcFinding } from "../../../../next/bridge/lib/relay/pcStatus.ts";
+import { keyIdOf } from "../../../../next/bridge/lib/relay/shellState.ts";
 import { SettingsProvider } from "../lib/settings.ts";
-import { getTransport, setTransport, type Unreached } from "../lib/transport.ts";
+import { getTransport, setTransport, type Unreached } from "../../../../next/bridge/lib/transport.ts";
 import { RECHECK_HOLD_MS } from "./MachineOffLine.tsx";
 import { MachineSidebar } from "./MachineSidebar.tsx";
 import { PagePcs } from "./PagePcs.tsx";

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import type { MyPc } from "../account/myPcs.ts";
-import type { RelayDevice } from "./device.ts";
+import type { MyPc } from "../../../../../next/bridge/lib/account/myPcs.ts";
+import type { RelayDevice } from "../../../../../next/bridge/lib/relay/device.ts";
 import { accountOpenablePcs, accountOtherRows, openablePcs, pcOpenability, type PcOpenReason } from "./pcPick.ts";
 
 const ID = "a".repeat(32);

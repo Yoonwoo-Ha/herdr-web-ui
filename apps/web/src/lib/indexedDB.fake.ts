@@ -63,7 +63,7 @@ export function fakeIndexedDB(): FakeIndexedDB {
     return { db, stores, state };
   };
   const named = (name: string) => { let found = databases.get(name); if (!found) databases.set(name, found = database()); return found; };
-  // what `version` reads: the pairings' database (lib/relay/device.ts), the one whose upgrades the tests check
+  // what `version` reads: the pairings' database (next/bridge/lib/relay/device.ts), the one whose upgrades the tests check
   const PAIRINGS = "ovis-relay";
 
   return {

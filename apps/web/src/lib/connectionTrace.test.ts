@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import type { ClientConnectionTrace } from "../../../../packages/protocol/protocol.ts";
 import { ConnectionTrace, resumeConnectionTraces } from "./connectionTrace.ts";
-import { nativeTransport, setTransport, type Transport } from "./transport.ts";
+import { nativeTransport, setTransport, type Transport } from "../../../../next/bridge/lib/transport.ts";
 
 const context = () => ({ connection: 1, socket_state: 1, visibility: "visible" as const, online: true });
 // A macrotask turn: every promise continuation of the report has run, whatever its depth.

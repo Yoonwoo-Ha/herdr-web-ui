@@ -7,7 +7,7 @@ import { openPage, type Page } from "../lib/page.fixture.ts";
 import { Visualization } from "./Visualization.tsx";
 import { OpenFileContext } from "../lib/filePaths.ts";
 import { SettingsProvider } from "../lib/settings.ts";
-import { nativeTransport, setTransport, type Transport } from "../lib/transport.ts";
+import { nativeTransport, setTransport, type Transport } from "../../../../next/bridge/lib/transport.ts";
 
 let page: Page;
 /** every request the card makes of the PC, by either way a component can ask: there must be none */

@@ -12,7 +12,7 @@ import { ACCOUNT_QR_WATCH_EVENT, accountQrNoticeWaiting } from "../lib/accountQr
 import { addAddressPc, fetchRemoteAccess, openTailscaleApp, serveOnTailscale } from "../lib/api.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { useT } from "../lib/i18n.ts";
-import { tailscalePlan, type PhonePlan } from "../lib/phone.ts";
+import { tailscalePlan, type PhonePlan } from "../../../../next/bridge/lib/phone.ts";
 import { useIntervalRead } from "../lib/useIntervalRead.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";

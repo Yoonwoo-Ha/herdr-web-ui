@@ -1,5 +1,5 @@
 import { indexedAccountStore, type AccountStore } from "../../packages/account/store.ts";
-import { indexedDeviceStore } from "../../apps/web/src/lib/relay/device.ts";
+import { indexedDeviceStore } from "./lib/relay/device.ts";
 
 /** The sign-in to an account that is over here though nobody signed out: `id` is the name under which this device keeps that its notice was put away. That of a removed device is told by today's screens too (components/SignInAgainNotice.tsx), which have the same name for it. */
 export async function ended(store: AccountStore = indexedAccountStore, isAway = (id: string): boolean => localStorage.getItem(id) !== null): Promise<{ id: string; removed: boolean } | null> {

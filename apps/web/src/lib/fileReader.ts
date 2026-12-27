@@ -1,5 +1,5 @@
 import { pageAddress, pageSearch } from "./pageQuery.ts";
-import { shellMode, type ShellMode } from "./shellMode.ts";
+import { shellMode, type ShellMode } from "../../../../next/bridge/lib/shellMode.ts";
 
 export interface ReaderTarget { machine: string; path: string }
 

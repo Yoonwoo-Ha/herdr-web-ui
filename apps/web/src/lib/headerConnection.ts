@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Translate } from "./i18n.ts";
 import { currentOtherPcs, otherPcServer, useOtherPcFailures } from "./relay/otherPcs.ts";
-import { getTransport, type Transport, type Unreached } from "./transport.ts";
+import { getTransport, type Transport, type Unreached } from "../../../../next/bridge/lib/transport.ts";
 
 /** `failed`: reconnecting has gone on RECONNECT_FAILED_AFTER_MS; the line then says why, once (connectionWord) */
 export type HeaderConnection = "reconnecting" | "failed" | "connected" | null;
@@ -46,7 +46,7 @@ export function headerConnection(facts: ConnectionFacts, track: ConnectionTrack)
 }
 
 /**
- * Whether newer windows of this device took this one's place at the PC of the row `machineId` (relay/pcPlace.ts), so that it
+ * Whether newer windows of this device took this one's place at the PC of the row `machineId` (next/bridge/lib/relay/pcPlace.ts), so that it
  * connects again only at a press: another PC's own connection, else the page's.
  */
 export function windowPaused(machineId: string): boolean {

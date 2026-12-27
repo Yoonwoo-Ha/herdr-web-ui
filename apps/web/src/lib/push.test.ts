@@ -12,7 +12,7 @@ import { notificationState, refreshNotificationState, requestNotificationPermiss
 import { useNotificationSwitch } from "./useNotifications.ts";
 import { fakeIndexedDB } from "./indexedDB.fake.ts";
 import type { FakeIndexedDB } from "./indexedDB.fake.ts";
-import { indexedDeviceStore, indexedPendingPush } from "./relay/device.ts";
+import { indexedDeviceStore, indexedPendingPush } from "../../../../next/bridge/lib/relay/device.ts";
 
 /**
  * The device-side subscription flow against a stand-in browser whose PushManager, like

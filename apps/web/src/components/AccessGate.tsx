@@ -4,10 +4,10 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import { ApiError } from "@ovis/sdk/host";
 import { authenticate, pairDevice } from "../lib/api.ts";
-import { thisDeviceKind, thisDeviceLabel } from "../lib/phone.ts";
+import { thisDeviceKind, thisDeviceLabel } from "../../../../next/bridge/lib/phone.ts";
 import type { AccessRefusal } from "../../../../packages/protocol/protocol.ts";
 import { useT } from "../lib/i18n.ts";
-import { changePc, inNativeApp } from "../lib/nativeApp.ts";
+import { changePc, inNativeApp } from "../../../../next/bridge/lib/nativeApp.ts";
 import { userErrorMessage, type UserError } from "../lib/userError.ts";
 import { Button } from "./ui/Button.tsx";
 

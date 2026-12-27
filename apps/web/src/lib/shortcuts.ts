@@ -3,7 +3,7 @@ import { useSettingsSelector } from "./settingsSelectors.ts";
 import { isMacPlatform } from "../../../../packages/terminal/platform.ts";
 import { bindingChord, FIXED_SHORTCUT_IDS, formatExactChord, parseExactChord, type ExactChord, type ShortcutOverrides } from "./shortcutBindings.ts";
 import { physicalKey } from "../../../../packages/terminal/keys.ts";
-import { inMacApp, inNativeApp } from "./nativeApp.ts";
+import { inMacApp, inNativeApp } from "../../../../next/bridge/lib/nativeApp.ts";
 
 import type { AppActions } from "./actions.ts";
 import type { TelemetryAction } from "../../../../packages/protocol/telemetry.ts";

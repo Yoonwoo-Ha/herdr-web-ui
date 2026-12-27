@@ -5,7 +5,7 @@ import { openPage, type Page } from "../lib/page.fixture.ts";
 import { FakeAccountService } from "../../../../packages/mux/account-service-fake.ts";
 import { fakeIndexedDB } from "../lib/indexedDB.fake.ts";
 import { SettingsProvider } from "../lib/settings.ts";
-import { nativeTransport, setTransport } from "../lib/transport.ts";
+import { nativeTransport, setTransport } from "../../../../next/bridge/lib/transport.ts";
 
 import { AccountSection } from "./AccountSection.tsx";
 

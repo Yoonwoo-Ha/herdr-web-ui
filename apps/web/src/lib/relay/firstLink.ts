@@ -4,7 +4,7 @@
  * link itself.
  */
 import { AccountPcError } from "../account/join.ts";
-import type { RelayFailure } from "./shellState.ts";
+import type { RelayFailure } from "../../../../../next/bridge/lib/relay/shellState.ts";
 
 /**
  * A pairing with a marked code (`admission: 1`) stopped before it reached the PC, so the code was not used: no sign-in

@@ -7,8 +7,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, w
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startBunRelay } from "../../relay/bun.ts";
-import { failureOf, forgetsDevice } from "../../web/src/lib/relay/shellState.ts";
-import { openRelayTransport } from "../../web/src/lib/relay/transport.ts";
+import { failureOf, forgetsDevice } from "../../../next/bridge/lib/relay/shellState.ts";
+import { openRelayTransport } from "../../../next/bridge/lib/relay/transport.ts";
 import type { RelayDevice, RelayDeviceStore } from "../../../packages/mux/relay-device.ts";
 import { decodeOffer } from "../../../packages/mux/relay-offer.ts";
 import { PcAccountState } from "../account/pc-binding.ts";

@@ -4,7 +4,7 @@ import { keepEventStream } from "./eventStream.ts";
 import { keepMachineEvents, ROSTER_POLL_MS, type MachineEventHandlers, type MachineEventSocket, type RosterReadHandlers } from "./machineEventStream.ts";
 
 export { ROSTER_POLL_MS };
-import type { Transport } from "./transport.ts";
+import type { Transport } from "../../../../next/bridge/lib/transport.ts";
 
 
 /** Where a roster's stream and its reads go: the page's own transport, or another PC's session. */

@@ -1,4 +1,4 @@
-import { shellRoute } from "./shellRoute.ts";
+import { shellRoute } from "../../../../../next/bridge/lib/relay/shellRoute.ts";
 import { afterEach, beforeEach, describe, expect, it, setSystemTime, spyOn } from "bun:test";
 import type { ReactElement } from "react";
 import { FakeAccountService, WEB_REDIRECT } from "../../../../../packages/mux/account-service-fake.ts";
@@ -8,7 +8,7 @@ import { deriveServerId } from "../../../../../packages/crypto/relay-server-proo
 import { RelayShell, type RelayShellProps } from "../../components/RelayShell.tsx";
 import { beginSignIn, finishSignIn, SIGN_IN_MS, signInReturn } from "../../../../../packages/account/signin.ts";
 import { memoryAccountStore, type AccountStore } from "../../../../../packages/account/store.ts";
-import type { RelayDevice, ShellDeviceStore } from "./device.ts";
+import type { RelayDevice, ShellDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
 import { mountRelayShell } from "./shell.tsx";
 import { createShellTestPage } from "./shell.fixture.ts";
 

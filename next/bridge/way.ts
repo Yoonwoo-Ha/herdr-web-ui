@@ -2,7 +2,7 @@ import type { Way } from "../client/way.ts";
 import { nextHome } from "../../apps/web/src/lib/nextShell.ts";
 import type { Saved } from "./files.ts";
 import type { PhonePc, PhonePcs } from "./pcs.ts";
-import { inAndroidApp, inNativeApp } from "../../apps/web/src/lib/nativeApp.ts";
+import { inAndroidApp, inNativeApp } from "./lib/nativeApp.ts";
 import { reserveTab } from "../../apps/web/src/lib/externalLink.ts";
 import { ready } from "./ready.ts";
 import { ITSELF, says, type Shown, until } from "./shown.ts";

@@ -3,7 +3,7 @@ import type { PDFDocumentProxy, PDFPageProxy, PDFWorker, TextLayer } from "pdfjs
 
 import { useT } from "../lib/i18n.ts";
 import { apiFetch } from "../lib/host.ts";
-import { relayResourceBlobAt } from "../lib/relay/resources.ts";
+import { relayResourceBlobAt } from "../../../../next/bridge/lib/relay/resources.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
 import { pageLinks, type PdfLink } from "../lib/pdfLinks.ts";
 import { PDFJS_WASM_DIR } from "../../../../packages/protocol/pdfjs-assets.ts";

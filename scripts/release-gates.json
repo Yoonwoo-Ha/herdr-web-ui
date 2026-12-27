@@ -10,7 +10,7 @@
       },
       "requires": [
         {
-          "path": "apps/web/src/lib/relay/transport.ts",
+          "path": "next/bridge/lib/relay/transport.ts",
           "contains": "else directOnce(error);"
         },
         {

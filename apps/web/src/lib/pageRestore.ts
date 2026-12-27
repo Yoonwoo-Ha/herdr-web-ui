@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { inNativeApp } from "./nativeApp.ts";
+import { inNativeApp } from "../../../../next/bridge/lib/nativeApp.ts";
 import { paneLifetimes } from "./paneLifetime.ts";
 
 interface RestorablePage extends Pick<EventTarget, "addEventListener"> {
@@ -19,7 +19,7 @@ function setRefusals(next: number): void { refusals = next; for (const watch of 
  * loads again, once what it holds in memory alone is in storage (`handOver`, PaneLifetimes.carry, as when the app
  * replaces a page) or it holds none. When storage refuses it, the page stays as it is, its text in its fields, and waits
  * for the person (restoreHeld, retryRestore). In a browser the transports reconnect in place (lib/ws.ts,
- * lib/relay/transport.ts).
+ * next/bridge/lib/relay/transport.ts).
  */
 export function reloadRestoredAppPage(page: RestorablePage = window, native: () => boolean = inNativeApp, handOver: () => boolean = () => paneLifetimes.carry()): void {
   const reload = (): void => {

@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { ALSO, nextReader, nextTests, NOT } from "./ci-next-tests.ts";
+import { ALSO, isNextAlone, nextReader, nextTests, NOT } from "./ci-next-tests.ts";
 import { importClosure } from "./ci-browser-parallel.ts";
 import { suiteTestFiles, testFiles } from "./ci-test-timings.ts";
 import { repo } from "./source-scan.ts";
@@ -8,7 +8,7 @@ const units = suiteTestFiles(testFiles(), "unit", { timings: {} });
 const chosen = nextTests(units);
 
 it("runs next/'s own tests for a change to it, and the old ones that load, walk or start it", () => {
-  const own = units.filter((file) => file.startsWith("next/"));
+  const own = units.filter(isNextAlone);
   expect(own.length).toBeGreaterThan(0);
   expect(chosen).toEqual(expect.arrayContaining(own));
   for (const [how, file] of [
@@ -26,5 +26,5 @@ it("names in its two lists only what the rule gets wrong", () => {
   expect(units, "gone, or no unit test any more").toEqual(expect.arrayContaining([...ALSO, ...NOT]));
   expect(ALSO.filter(reads), "the rule finds these by itself: take them off ALSO").toEqual([]);
   expect(NOT.filter((file) => !reads(file)), "the rule leaves these out by itself: take them off NOT").toEqual([]);
-  expect(NOT.filter((file) => [...importClosure(repo, file).files].some((path) => path.startsWith("next/"))), "these load next/ now: take them off NOT").toEqual([]);
+  expect(NOT.filter((file) => [...importClosure(repo, file).files].some(isNextAlone)), "these load next/ now: take them off NOT").toEqual([]);
 });

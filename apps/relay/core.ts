@@ -48,7 +48,7 @@ export const BUFFER_BYTES = 1024 * 1024;
 export const HANDSHAKE_MS = 15_000;
 /**
  * a client waiting while no PC is connected is closed this long after it arrived or the PC left,
- * keepalives or not; the app itself gives up after 15 s (apps/web/src/lib/relay/channel.ts PC_ANSWER_MS)
+ * keepalives or not; the app itself gives up after 15 s (next/bridge/lib/relay/channel.ts PC_ANSWER_MS)
  */
 export const OFFLINE_WAIT_MS = 30_000;
 export const USAGE_REPORT_MS = 5 * 60_000;

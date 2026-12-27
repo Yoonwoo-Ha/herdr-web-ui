@@ -1,5 +1,5 @@
 import { createContext } from "react";
-import type { Language } from "./i18n/language.ts";
+import type { Language } from "../../../../next/bridge/lib/i18n/language.ts";
 import type { Settings } from "./settings-model.ts";
 
 export interface SettingsStore {

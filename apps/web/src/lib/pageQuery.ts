@@ -6,7 +6,7 @@
  * it are the PC's: there the same query rides in the fragment (`/s/<id>/#file=…`), which a browser
  * keeps to the page and never sends, as the pairing offer does.
  */
-import { shellMode, type ShellMode } from "./shellMode.ts";
+import { shellMode, type ShellMode } from "../../../../next/bridge/lib/shellMode.ts";
 
 export function pageSearch(location: { search: string; hash: string } = window.location, mode: ShellMode = shellMode()): string {
   if (mode !== "relay") return location.search;

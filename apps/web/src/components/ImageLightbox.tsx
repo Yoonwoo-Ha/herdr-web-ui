@@ -11,7 +11,7 @@ import { actualSizeFactor, arrowAction, wrapIndex, zoomPercent, type GalleryImag
 import { imageFile, saveInApp, saveRoute, shareFile } from "../lib/saveImage.ts";
 import { nativeModalOver } from "../lib/useFocusTrap.ts";
 import { useResourceUrl } from "../lib/useResourceUrl.ts";
-import { usesRelay } from "../lib/transport.ts";
+import { usesRelay } from "../../../../next/bridge/lib/transport.ts";
 import { FIT, MAX_ZOOM, MIN_ZOOM, PAN_STEP, STEP, usePanZoom, zoomAt } from "./usePanZoom.ts";
 import { cn } from "./ui/cn.ts";
 import { UiDialog } from "./ui/Dialog.tsx";

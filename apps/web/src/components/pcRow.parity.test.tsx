@@ -2,7 +2,7 @@ import { expect, it } from "bun:test";
 import { deriveServerId } from "../../../../packages/crypto/relay-server-proof.ts";
 import { exportPublicKey, generateKeyPair } from "../../../../packages/mux/relay-e2ee.ts";
 import { openPage } from "../lib/page.fixture.ts";
-import type { PcStatus } from "../lib/relay/pcStatus.ts";
+import type { PcStatus } from "../../../../next/bridge/lib/relay/pcStatus.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { RelayShell } from "./RelayShell.tsx";
 import { ShellPcs } from "./ShellPcs.tsx";

@@ -19,7 +19,7 @@
 import { useEffect, useRef } from "react";
 import { PLACE_KEY, SHEET_HISTORY_KEY, SHEET_UNDER_KEY, overCopiedEntry, sheetStep, silentSheetLandings } from "./historyKeys.ts";
 import { SHEET_QUERY } from "./sheets.ts";
-import { shellMode } from "./shellMode.ts";
+import { shellMode } from "../../../../next/bridge/lib/shellMode.ts";
 import { useMediaQuery } from "./useMediaQuery.ts";
 
 const KEY = SHEET_HISTORY_KEY;

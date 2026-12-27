@@ -1,4 +1,4 @@
-import type { RelayShellState } from "./shellState.ts";
+import type { RelayShellState } from "../../../../../next/bridge/lib/relay/shellState.ts";
 
 export interface NetworkRetryPorts {
   /** the page shows a failure that this device's own network makes (failedByNetwork) */

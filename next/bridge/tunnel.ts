@@ -1,12 +1,12 @@
-import type { OpenOtherPc, OtherPcCandidate, OtherPcTransport } from "../../apps/web/src/lib/relay/otherPc.ts";
+import type { OpenOtherPc, OtherPcCandidate, OtherPcTransport } from "./lib/relay/otherPc.ts";
 import type { Way } from "../protocol/v1.ts";
-import { appShell } from "../../apps/web/src/lib/appShell.ts";
-import { callNative, hasNativePlugin } from "../../apps/web/src/lib/nativeApp.ts";
-import { directPageAllowed } from "../../apps/web/src/lib/relay/directSocket.ts";
-import { isEventStream, RelayEventSource } from "../../apps/web/src/lib/relay/relayStreams.ts";
-import { compareVersions, parseVersion } from "../../apps/web/src/lib/relay/skew.ts";
-import type { RelayTransport } from "../../apps/web/src/lib/relay/transport.ts";
-import { CarrierDownError } from "../../apps/web/src/lib/transport.ts";
+import { appShell } from "./lib/appShell.ts";
+import { callNative, hasNativePlugin } from "./lib/nativeApp.ts";
+import { directPageAllowed } from "./lib/relay/directSocket.ts";
+import { isEventStream, RelayEventSource } from "./lib/relay/relayStreams.ts";
+import { compareVersions, parseVersion } from "./lib/relay/skew.ts";
+import type { RelayTransport } from "./lib/relay/transport.ts";
+import { CarrierDownError } from "./lib/transport.ts";
 import { sleep } from "./ready.ts";
 import { looks } from "./shown.ts";
 

@@ -10,7 +10,7 @@ import type { GitHubCliStatus, GitResolveResponse, PullRequestsOverviewResponse,
 import type { SystemReport } from "../../../../packages/protocol/system.ts";
 import type { AgentSkillsResponse } from "../../../../packages/protocol/agent-skills.ts";
 import { encodeOffer } from "../../../../packages/mux/relay-offer.ts";
-import { thisDeviceLabel } from "../../src/lib/phone.ts";
+import { thisDeviceLabel } from "../../../../next/bridge/lib/phone.ts";
 import { DEMO_AGENT_CATALOG, DEMO_AGENT_CATALOG_EMPTY, DEMO_AGENT_CATALOG_NONE, DEMO_PUSH, PROMPT, SESSION_HISTORY_AGENTS, sessionHistoryRows, SPECS } from "./fixtures.ts";
 import agentsFixture from "./fixtures/agents.json";
 import { error, json, noStore, noContent, demoOk, readOnly, bodyOf, layoutBodyOf } from "./respond.ts";

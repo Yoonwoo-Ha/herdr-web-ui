@@ -4,20 +4,20 @@ import { SignedOutError } from "../../packages/account/service-wire.ts";
 import { ACCOUNT_SESSION_EVENT, indexedAccountStore, watchAccountWrites } from "../../packages/account/store.ts";
 import { type AccountListing, signedInAccount } from "../../apps/web/src/lib/account/accountListing.ts";
 import { browserCandidates, browserPcOpen } from "../../apps/web/src/lib/account/browserPcOpen.ts";
-import { indexedDeviceStore, SAVED_PCS_CHANGED_EVENT, watchSavedDeviceWrites } from "../../apps/web/src/lib/relay/device.ts";
+import { indexedDeviceStore, SAVED_PCS_CHANGED_EVENT, watchSavedDeviceWrites } from "./lib/relay/device.ts";
 import { LISTED } from "../../apps/web/src/lib/nextKept.ts";
 import { stillReady } from "../../apps/web/src/lib/nextShell.ts";
-import { nativeDirectSocket, nativeDirectTailnet } from "../../apps/web/src/lib/relay/directSocket.ts";
-import type { OpenOtherPc, OtherPcCandidate, OtherPcTransport } from "../../apps/web/src/lib/relay/otherPc.ts";
-import { PC_RECHECK_MS } from "../../apps/web/src/lib/relay/pcHub.ts";
-import { pcRefusal } from "../../apps/web/src/lib/relay/pcRefusals.ts";
-import { asEventStream } from "../../apps/web/src/lib/relay/relayStreams.ts";
-import { readRemovals, subscribeRemovals } from "../../apps/web/src/lib/relay/removedPcs.ts";
-import { revokeResourceUrl } from "../../apps/web/src/lib/relay/resources.ts";
-import { RelayUnreachableError } from "../../apps/web/src/lib/relay/channel.ts";
-import { failureOf } from "../../apps/web/src/lib/relay/shellState.ts";
-import { openRelayTransport } from "../../apps/web/src/lib/relay/transport.ts";
-import { CarrierDownError } from "../../apps/web/src/lib/transport.ts";
+import { nativeDirectSocket, nativeDirectTailnet } from "./lib/relay/directSocket.ts";
+import type { OpenOtherPc, OtherPcCandidate, OtherPcTransport } from "./lib/relay/otherPc.ts";
+import { PC_RECHECK_MS } from "./lib/relay/pcHub.ts";
+import { pcRefusal } from "./lib/relay/pcRefusals.ts";
+import { asEventStream } from "./lib/relay/relayStreams.ts";
+import { readRemovals, subscribeRemovals } from "./lib/relay/removedPcs.ts";
+import { revokeResourceUrl } from "./lib/relay/resources.ts";
+import { RelayUnreachableError } from "./lib/relay/channel.ts";
+import { failureOf } from "./lib/relay/shellState.ts";
+import { openRelayTransport } from "./lib/relay/transport.ts";
+import { CarrierDownError } from "./lib/transport.ts";
 import type { Reached } from "../client/way.ts";
 import { ready, sleep } from "./ready.ts";
 import { kept, remember, says, type Shown, until } from "./shown.ts";
@@ -323,7 +323,7 @@ export class PhonePcs {
       const pc: PhonePc = new PhonePc(candidate, () => { this.told(candidate.server_id); }, undefined, () => { if (this.#pcs.get(candidate.server_id) === pc) this.shown.because(candidate.server_id, pc.cause, pc.relayed); });
       this.#pcs.set(candidate.server_id, pc);
     }
-    // by the name it was paired under, which the PC itself sent, and not by that of the account (apps/web/src/lib/pcNames.ts)
+    // by the name it was paired under, which the PC itself sent, and not by that of the account (next/bridge/lib/pcNames.ts)
     this.shown.set(candidates.map(({ server_id, name, saved }) => ({ server_id, name: saved ? devices.find((device) => device.server_id === server_id)?.name ?? null : name })));
     for (const id of were) if (!this.#pcs.has(id)) this.told(id);
     if (before !== undefined && before !== this.#signIn) void this.#seek();

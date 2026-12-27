@@ -2,12 +2,12 @@ import { useUnreached, useWindowPaused } from "../lib/headerConnection.ts";
 import { useT } from "../lib/i18n.ts";
 import { useMachineId } from "../lib/machineContext.tsx";
 import { currentOtherPcs, otherPcServer } from "../lib/relay/otherPcs.ts";
-import { getTransport } from "../lib/transport.ts";
+import { getTransport } from "../../../../next/bridge/lib/transport.ts";
 import { Button } from "./ui/Button.tsx";
 
 import "./UpdateControls.css";
 
-/** Newer windows of this device took this one's place at the PC (relay/pcPlace.ts): it connects again only at a press. */
+/** Newer windows of this device took this one's place at the PC (next/bridge/lib/relay/pcPlace.ts): it connects again only at a press. */
 export function TooManyWindowsNotice({ pc }: { readonly pc: string | undefined }) {
   const t = useT();
   if (useUnreached() !== "places") return null;

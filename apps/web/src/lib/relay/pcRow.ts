@@ -1,9 +1,9 @@
-import type { MyPc } from "../account/myPcs.ts";
-import type { RelayFailure } from "./shellState.ts";
+import type { MyPc } from "../../../../../next/bridge/lib/account/myPcs.ts";
+import type { RelayFailure } from "../../../../../next/bridge/lib/relay/shellState.ts";
 import type { pcSession } from "./pcSession.ts";
-import { type PcOpenReason, pcOpenability, type PcOpenability, type PcOpenHere } from "./pcOpenability.ts";
+import { type PcOpenReason, pcOpenability, type PcOpenability, type PcOpenHere } from "../../../../../next/bridge/lib/relay/pcOpenability.ts";
 import { pcReachability, type PcReachability } from "./pcReachability.ts";
-import type { PcFinding, PcStatus } from "./pcStatus.ts";
+import type { PcFinding, PcStatus } from "../../../../../next/bridge/lib/relay/pcStatus.ts";
 
 type AccountFacts = Partial<Pick<MyPc, "paired" | "offline" | "outdated" | "listed" | "joined" | "last_seen_at">>;
 

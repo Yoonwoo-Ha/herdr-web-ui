@@ -9,7 +9,7 @@ import { beginSignIn, finishSignIn, signInReturn } from "../../../../../packages
 import { moveQueryToFragment } from "../pageQuery.ts";
 import { memoryAccountStore, type AccountStore } from "../../../../../packages/account/store.ts";
 import { bootRelayShell, takeEntryUrl } from "./boot.ts";
-import type { ShellDeviceStore } from "./device.ts";
+import type { ShellDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
 import { mountRelayShell } from "./shell.tsx";
 import { createShellTestPage } from "./shell.fixture.ts";
 

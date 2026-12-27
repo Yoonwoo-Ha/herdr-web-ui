@@ -3,7 +3,7 @@
  * carries its own copy of the client (docs/development.md#the-phone-apps-client), so a PC must keep working
  * with every app build at or above the oldest client it supports (apps/host/relay/client-floor.ts). This builds the
  * hosted shell of a release tag in a worktree of its own, serves it as Cloudflare Pages would (pages-static.ts) with
- * the app's contract set on the page (lib/appShell.ts), and opens this checkout's PC through the Bun relay: it pairs,
+ * the app's contract set on the page (next/bridge/lib/appShell.ts), and opens this checkout's PC through the Bun relay: it pairs,
  * attaches a terminal, types, reads the output back in the page and in herdr's own pane, and opens the PC again by the
  * pairing it saved, which no code or screen on the PC helps along.
  * Before that a client up to 0.5.17 asks to pair without a code, and must be sent to a new link, not to an update of the PC.
@@ -29,7 +29,7 @@ import { createServer } from "../apps/host/index.ts";
 import { MIN_SUPPORTED_CLIENT_VERSION } from "../apps/host/relay/client-floor.ts";
 import { RelayService } from "../apps/host/relay/service.ts";
 import { decodeOffer, encodeOffer } from "../packages/mux/relay-offer.ts";
-import { compareVersions, parseVersion } from "../apps/web/src/lib/relay/skew.ts";
+import { compareVersions, parseVersion } from "../next/bridge/lib/relay/skew.ts";
 import { waitUntil, withBrowserPage } from "./browser-page.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
 import { servePagesSite } from "./pages-static.ts";

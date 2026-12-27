@@ -11,8 +11,10 @@ import { fail, files, importClosure, isTestCode, read, repo, stripComments } fro
  * One thing both clients use: the browser terminal, through the one file that says what the new one needs of it.
  * And one folder reaches over: next/bridge/ gives the client a PC over the account and the relay, and this device's
  * alerts. It may import the packages named here, and of the old web client what is left on the list below.
+ * What both clients load stands in next/bridge/lib/: packages and itself, so that it stays as the old client goes. Its
+ * tests hold it against the PC and the relay it talks to.
  */
-const TERMINAL = "packages/terminal/index.ts", BRIDGE = "next/bridge/", BRIDGE_PACKAGES = ["account", "protocol"];
+const TERMINAL = "packages/terminal/index.ts", BRIDGE = "next/bridge/", BRIDGE_PACKAGES = ["account", "protocol"], LIB = `${BRIDGE}lib/`, LIB_PACKAGES = [...BRIDGE_PACKAGES, "crypto", "mux"];
 const MAY_IMPORT: Record<string, readonly string[]> = { protocol: [], agents: ["protocol"], server: ["protocol", "agents"], client: ["protocol"], ways: ["protocol"], bridge: ["client", "protocol"] };
 
 /** What the new screens still need of the old web client, types too, which cannot be deleted before this list is empty. */
@@ -27,6 +29,10 @@ function allowed(file: string, specifier: string): boolean {
   const own = file.split("/")[1]!;
   const path = posix.normalize(posix.join(posix.dirname(file), specifier)), [root, folder] = path.split("/");
   if (own === "client" && path === TERMINAL) return true;
+  if (file.startsWith(LIB)) {
+    if (path.startsWith(LIB) || (root === "packages" && LIB_PACKAGES.includes(folder!))) return true;
+    return isTestCode(file) && (/^(?:apps\/(?:host|relay)|scripts)\//.test(path) || still.includes(path) || (path.startsWith(OLD) && isTestCode(path)));
+  }
   if (own === "bridge" && root === "packages") return BRIDGE_PACKAGES.includes(folder!);
   if (own === "bridge" && path.startsWith(OLD)) return still.includes(path) || (isTestCode(file) && isTestCode(path));
   return root === "next" && (folder === own || MAY_IMPORT[own]?.includes(folder!) === true);
@@ -112,4 +118,9 @@ it("tells an import that stays from one that reaches over", () => {
   expect(["../server/list.ts", "../../packages/terminal/index.ts", "../../packages/hc/snapshot.ts", "../../apps/web/src/App.tsx", "../../apps/web/src/lib/test-helpers.ts", "../../apps/host/index.ts", "../../scripts/next-shell-build.ts"].map(bridge)).toEqual(Array(7).fill(false));
   expect(allowed(`${BRIDGE}pcs.test.ts`, "../../apps/web/src/lib/test-helpers.ts")).toBe(true);
   expect(["next/client/main.tsx", "next/server/list.ts"].map((file) => allowed(file, "../bridge/pcs.ts"))).toEqual([false, false]);
+  // what both clients load knows neither of them, nor the rest of the bridge
+  const lib = (specifier: string) => allowed(`${LIB}relay/transport.ts`, specifier);
+  expect(["./channel.ts", "../phone.ts", "../../../../packages/mux/relay-mux.ts"].map(lib)).toEqual([true, true, true]);
+  expect([`../../../../${still[0]!}`, "../../pcs.ts", "../../../client/way.ts", "../../../protocol/v1.ts", "../../../../packages/terminal/index.ts", "../../../../apps/host/relay/session.ts"].map(lib)).toEqual(Array(6).fill(false));
+  expect(["../../../../apps/host/relay/session.ts", "../../../../apps/relay/bun.ts", "../../../../apps/web/src/App.tsx", "../../pcs.ts"].map((specifier) => allowed(`${LIB}relay/transport.test.ts`, specifier))).toEqual([true, true, false, false]);
 });

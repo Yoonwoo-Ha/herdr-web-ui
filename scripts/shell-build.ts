@@ -161,7 +161,7 @@ export function shellHeaders(next = false): string {
     "  Content-Type: application/json",
     "",
     ...["/", "/index.html", "/sw.js", "/manifest.webmanifest", "/s/*", ...next ? [`/${NEXT_PAGE.replace(".html", "")}`, `/${NEXT_PAGE}`] : []].flatMap((path) => [path, `  Cache-Control: ${REVALIDATE}`, ""]),
-    // the mark that this browser held Ovis, from the host: a browser clearing the page's storage keeps it (apps/web/src/lib/relay/keptStorage.ts)
+    // the mark that this browser held Ovis, from the host: a browser clearing the page's storage keeps it (next/bridge/lib/relay/keptStorage.ts)
     KEPT_PATH,
     `  Set-Cookie: ${KEPT_SET_COOKIE}`,
     "  Cache-Control: no-store",

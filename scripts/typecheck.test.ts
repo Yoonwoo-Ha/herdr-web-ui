@@ -36,6 +36,7 @@ const PLANTS: readonly Plant[] = [
   { project: "apps/relay/tsconfig.bun.json", file: "apps/relay/bun.ts", ...usesDom },
   { project: "tsconfig.server.json", file: "apps/host/index.ts", ...usesDom },
   { project: "tsconfig.server.json", file: "apps/host/index.ts", ...setsUndefined },
+  { project: "next/bridge/lib/tsconfig.json", file: "next/bridge/lib/nativeApp.ts", ...callsBun },
   { project: "apps/web/tsconfig.web.json", file: "apps/web/src/main.tsx", ...callsBun },
   { project: "apps/web/tsconfig.web.json", file: "apps/web/src/main.tsx", ...setsUndefined },
 ];

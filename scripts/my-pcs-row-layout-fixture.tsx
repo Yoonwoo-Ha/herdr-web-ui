@@ -12,8 +12,8 @@ import "../apps/web/src/styles.css";
 import "../apps/web/src/components/RelayShell.tsx";
 import { AccountlessRelayPanel, AddPcTabs, MyPcs } from "../apps/web/src/components/ConnectStart.tsx";
 import { keepOpenFailure } from "../apps/web/src/lib/relay/keptPcFacts.ts";
-import type { PcStatus } from "../apps/web/src/lib/relay/pcStatus.ts";
-import { REMOVED_PCS_KEY } from "../apps/web/src/lib/relay/removedPcs.ts";
+import type { PcStatus } from "../next/bridge/lib/relay/pcStatus.ts";
+import { REMOVED_PCS_KEY } from "../next/bridge/lib/relay/removedPcs.ts";
 import { SettingsProvider } from "../apps/web/src/lib/settings.ts";
 import { useMediaQuery } from "../apps/web/src/lib/useMediaQuery.ts";
 

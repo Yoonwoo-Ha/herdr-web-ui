@@ -7,8 +7,8 @@
  * Which of the two a device opens is kept on that device and not on the PC: it is a matter of the screen and of the hands
  * in front of it, and whoever goes back to today's on a desk has not asked for that on their phone.
  */
-import { LANGUAGE_SETTINGS, resolveLanguage } from "./i18n/language.ts";
-import { inNativeApp } from "./nativeApp.ts";
+import { LANGUAGE_SETTINGS, resolveLanguage } from "../../../../next/bridge/lib/i18n/language.ts";
+import { inNativeApp } from "../../../../next/bridge/lib/nativeApp.ts";
 import { SHOWN } from "./nextKept.ts";
 import { goTo, inBuild, NEW_PAGE, newHere, nextAddress, nextHome } from "./nextShell.ts";
 import { SETTINGS_STORAGE_KEY } from "./settingsKey.ts";

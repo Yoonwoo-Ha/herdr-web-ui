@@ -3,7 +3,7 @@ import { AccountService } from "../../../../../packages/account/service.ts";
 import { beginSignIn, finishOwnSignIn } from "../../../../../packages/account/signin.ts";
 import { memoryAccountStore, type AccountProvider } from "../../../../../packages/account/store.ts";
 import { createAccountController } from "./accountController.ts";
-import type { ShellDeviceStore } from "./device.ts";
+import type { ShellDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
 
 export const SERVICE = "https://account.example";
 export const noDevices: ShellDeviceStore = {

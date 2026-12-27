@@ -12,7 +12,7 @@
  */
 import { releaseQueuedKeys } from "../../../../packages/mux/relay-resume-policy.ts";
 import { sendInOrder } from "./sendInOrder.ts";
-import type { ResumeNotice } from "./transport.ts";
+import type { ResumeNotice } from "../../../../next/bridge/lib/transport.ts";
 
 /** How long keys typed to take an idle pane back wait for its attach before they are held for review instead. */
 export const RESUME_INPUT_WAIT_MS = 5_000;

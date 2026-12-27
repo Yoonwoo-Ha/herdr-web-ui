@@ -1,4 +1,4 @@
-import type { ResumeNotice } from "./transport.ts";
+import type { ResumeNotice } from "../../../../next/bridge/lib/transport.ts";
 
 /**
  * Reconnect delay for the browser's WebSocket. `step` is `min(5000, 250 * 2 ** retries)`. The first four

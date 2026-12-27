@@ -36,7 +36,7 @@ export function cacheKey(root: string, env: Record<string, string | undefined>, 
   if (status === null) return { bypass: "git status failed" };
   if (status !== "") return { bypass: "the checkout has uncommitted changes" };
   // files git ignores where Vite reads (apps/web/public/ is copied whole): not the commit's either
-  const read = ["apps/web/index.html", "apps/web/vite.config.ts", "apps/web/public", "scripts", "apps/web/src", "packages/protocol", "packages/crypto", "packages/mux", "packages/ghostty-wasm", "packages/terminal", "packages/account"];
+  const read = ["apps/web/index.html", "apps/web/vite.config.ts", "apps/web/public", "scripts", "apps/web/src", "next/bridge/lib", "packages/protocol", "packages/crypto", "packages/mux", "packages/ghostty-wasm", "packages/terminal", "packages/account"];
   // a link git tracks is unchanged to git when what it points at changes, and Vite follows it
   const staged = git(root, ["ls-files", "-s", "--", ...read]);
   if (staged === null) return { bypass: "git ls-files failed" };

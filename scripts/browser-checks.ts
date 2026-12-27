@@ -123,13 +123,13 @@ export const BROWSER_SURFACES: readonly BrowserSurface[] = [
   {
     id: "relay",
     summary: "E2EE relay pairing, hosted shell, offline reasons, client version floor and relayed media",
-    sources: /^(?:apps\/relay\/|apps\/web\/src\/components\/Relay|apps\/web\/src\/lib\/(?:relay|i18n\/relay)|server\/relay\/|packages\/(?:protocol|mux|crypto)\/relay)/,
+    sources: /^(?:apps\/relay\/|apps\/web\/src\/components\/Relay|(?:apps\/web\/src|next\/bridge)\/lib\/(?:relay|i18n\/relay)|server\/relay\/|packages\/(?:protocol|mux|crypto)\/relay)/,
     scripts: /^scripts\/(?:relay-|offline-typing-relay-|ui-access-|add-pc-more-relay-)/,
   },
   {
     id: "account",
     summary: "Account sign-in, signed PC/device list, join approvals and device security",
-    sources: /^(?:apps\/web\/src\/components\/(?:Account|AccessGate|Device)|apps\/web\/src\/lib\/(?:account|i18n\/devices)|server\/(?:account\/|(?:(?:platform|herdr-host|terminal|agents|panes|services|routes)\/(?:[\w-]+\/)*)?(?:auth|devices|access)\.ts)|packages\/(?:protocol|mux|crypto)\/account|packages\/account\/)/,
+    sources: /^(?:apps\/web\/src\/components\/(?:Account|AccessGate|Device)|(?:apps\/web\/src|next\/bridge)\/lib\/(?:account|i18n\/devices)|server\/(?:account\/|(?:(?:platform|herdr-host|terminal|agents|panes|services|routes)\/(?:[\w-]+\/)*)?(?:auth|devices|access)\.ts)|packages\/(?:protocol|mux|crypto)\/account|packages\/account\/)/,
     scripts: /^scripts\/(?:account-|relay-account-|my-pcs-|device-security-|security-summary-|lan-exposure-notice-|ui-access-)/,
   },
   {
@@ -303,7 +303,7 @@ function buildIndex(root: string): RepoIndex {
     return list;
   };
 
-  const sources = [...new Set(["apps/web/src", ...HOST_ROOTS, "packages", "apps/web/site/demo"].flatMap((dir) => walkFiles(root, dir)))]
+  const sources = [...new Set(["apps/web/src", "next/bridge/lib", ...HOST_ROOTS, "packages", "apps/web/site/demo"].flatMap((dir) => walkFiles(root, dir)))]
     .filter((file) => INDEXED_SOURCE.test(file) && !TEST_SOURCE.test(file));
 
   const sourceTokens = new Map<string, Set<string>>();
@@ -420,7 +420,7 @@ function normalizeTarget(root: string, raw: string): { kind: "surface"; id: stri
  * The client and the code it shares with the server. What uses such a file leads to the features it can break; a server
  * file's importers mostly lead to apps/host/index.ts, which says nothing: one that names no surface has none.
  */
-export const CLIENT_CODE = /^(?:apps\/web\/src|packages\/(?!hc\/)[\w-]+)\//;
+export const CLIENT_CODE = /^(?:apps\/web\/src|next\/bridge\/lib|packages\/(?!hc\/)[\w-]+)\//;
 
 /** Whether what a script reads takes in `path`: a file by its folder and name, or a folder it reads whole ("scripts/cases/"). */
 function readsFile(reads: ReadonlySet<string>, path: string): boolean {

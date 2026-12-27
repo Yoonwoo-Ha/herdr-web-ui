@@ -1,6 +1,6 @@
 import { createHostClient, type ApiError } from "@ovis/sdk/host";
 import { createWebOvisTransport } from "./api-request-id.ts";
-import { t } from "./i18n/translate.ts";
+import { t } from "../../../../next/bridge/lib/i18n/translate.ts";
 
 const LOCALIZED_ERRORS: Readonly<Record<string, () => string>> = {
   pc_add_source_bound: () => t("This PC is in an account. Add PCs from your account."),

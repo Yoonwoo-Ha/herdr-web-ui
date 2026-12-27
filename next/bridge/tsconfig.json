@@ -12,7 +12,7 @@
     "outDir": "../../.tsbuild/next-bridge",
     "tsBuildInfoFile": "../../.tsbuild/next-bridge.tsbuildinfo"
   },
-  "references": [{ "path": "../../apps/web/tsconfig.web.json" }, { "path": "../tsconfig.web.json" }, { "path": "../../packages/account/tsconfig.web.json" }],
+  "references": [{ "path": "./lib/tsconfig.json" }, { "path": "../../apps/web/tsconfig.web.json" }, { "path": "../tsconfig.web.json" }, { "path": "../../packages/account/tsconfig.web.json" }],
   "include": ["."],
-  "exclude": ["**/*.test.ts", "vite.config.ts"]
+  "exclude": ["**/*.test.ts", "vite.config.ts", "lib"]
 }

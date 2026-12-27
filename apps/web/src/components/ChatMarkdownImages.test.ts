@@ -6,7 +6,7 @@ import type { FileInfo } from "../../../../packages/protocol/protocol.ts";
 import type { GalleryImage } from "../lib/imageViewer.ts";
 import { MachineContext } from "../lib/machineContext.tsx";
 import { MAX_INLINE_IMAGE_BYTES } from "../lib/markdownImages.ts";
-import { nativeTransport, setTransport } from "../lib/transport.ts";
+import { nativeTransport, setTransport } from "../../../../next/bridge/lib/transport.ts";
 import { OpenFileContext } from "../lib/filePaths.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { createSkillMatcher, type SkillMatcher } from "../lib/skillMentions.ts";

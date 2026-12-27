@@ -8,7 +8,7 @@ import { act } from "react";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import type { PairedDevice } from "../../../../packages/protocol/access.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
-import { indexedDeviceStore } from "../lib/relay/device.ts";
+import { indexedDeviceStore } from "../../../../next/bridge/lib/relay/device.ts";
 import { sweepLocks } from "../lib/relay/pcSweepLocks.fixture.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { until } from "../lib/test-helpers.ts";

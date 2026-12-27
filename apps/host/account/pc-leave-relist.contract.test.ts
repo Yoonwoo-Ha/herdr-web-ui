@@ -9,7 +9,7 @@ import { importPublicKey } from "../../../packages/mux/relay-e2ee.ts";
 import { listThisPc } from "../../web/src/lib/account/addThisPc.ts";
 import { AccountService } from "../../../packages/account/service.ts";
 import { memoryAccountStore } from "../../../packages/account/store.ts";
-import { nativeTransport, setTransport } from "../../web/src/lib/transport.ts";
+import { nativeTransport, setTransport } from "../../../next/bridge/lib/transport.ts";
 import { handleRequest } from "../routes/dispatch.ts";
 import { pairingPc } from "./pairing.test-helpers.ts";
 

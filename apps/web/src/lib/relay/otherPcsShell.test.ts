@@ -3,18 +3,18 @@ import { newKey } from "../../../../../packages/account/store.ts";
 import { afterEach, beforeEach, describe, expect, it, jest } from "bun:test";
 import { act, createElement, useEffect } from "react";
 import type { Machine } from "../../../../../packages/protocol/machines.ts";
-import type { MyPc } from "../account/myPcs.ts";
+import type { MyPc } from "../../../../../next/bridge/lib/account/myPcs.ts";
 import type { SignInKey } from "../../../../../packages/account/store.ts";
 import { fakeIndexedDB } from "../indexedDB.fake.ts";
 import { openPage } from "../page.fixture.ts";
 import { AccountOpenUnsupportedError, withServer } from "../../../../../packages/mux/relay-channel.ts";
 import { MuxProtocolError } from "../../../../../packages/mux/relay-mux.ts";
-import { readRemovals } from "./removedPcs.ts";
-import { indexedDeviceStore, type RelayDevice } from "./device.ts";
+import { readRemovals } from "../../../../../next/bridge/lib/relay/removedPcs.ts";
+import { indexedDeviceStore, type RelayDevice } from "../../../../../next/bridge/lib/relay/device.ts";
 import { useRosterState } from "../useMachineRoster.ts";
 import { installOtherPcs, otherPcId, withOtherPcs } from "./otherPcs.ts";
 import { shellOtherPcs, type ShellAccount } from "./otherPcsShell.ts";
-import type { RelayTransportOptions } from "./transport.ts";
+import type { RelayTransportOptions } from "../../../../../next/bridge/lib/relay/transport.ts";
 
 describe("the account's PCs the sidebar lists (shellOtherPcs, pcOpenability)", () => {
   const indexed = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");

@@ -5,7 +5,7 @@ import { openPage, type Page } from "../lib/page.fixture.ts";
 
 import type { PairedDevice } from "../../../../packages/protocol/access.ts";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
-import type { MyPc } from "../lib/account/myPcs.ts";
+import type { MyPc } from "../../../../next/bridge/lib/account/myPcs.ts";
 import * as Api from "../lib/api.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { DEVICES_CHANGED_EVENT } from "../lib/useRelay.ts";
@@ -13,9 +13,9 @@ import { DevicesPanel } from "./DevicesPanel.tsx";
 import { memoryAccountStore } from "../../../../packages/account/store.ts";
 import type { AccountPcsSource } from "../lib/account/useAccountPcs.ts";
 import { installOtherPcs, otherPcId, OtherPcs } from "../lib/relay/otherPcs.ts";
-import { indexedDeviceStore, SAVED_PCS_CHANGED_EVENT } from "../lib/relay/device.ts";
-import { MemoryDeviceStore, testOffer } from "../lib/relay/device.fixture.ts";
-import { readRemovals } from "../lib/relay/removedPcs.ts";
+import { indexedDeviceStore, SAVED_PCS_CHANGED_EVENT } from "../../../../next/bridge/lib/relay/device.ts";
+import { MemoryDeviceStore, testOffer } from "../../../../next/bridge/lib/relay/device.fixture.ts";
+import { readRemovals } from "../../../../next/bridge/lib/relay/removedPcs.ts";
 import { PagePcs } from "./PagePcs.tsx";
 import { MyPcRow, MyPcRows } from "./SettingsDevicesPage.tsx";
 

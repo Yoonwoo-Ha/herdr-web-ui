@@ -11,9 +11,9 @@ import { ResolvedLanguageContext, SettingsStoreContext, type SettingsStore } fro
 import { terminalColors, themeColor as themeTableColor, type DrawnTheme } from "./themes.ts";
 import { bootRows, sanitizeCustomThemes, type CustomThemes } from "../../../../packages/terminal/themes/customThemes.ts";
 import { drawnTheme } from "./themeFor.ts";
-import { resolveLanguage, type Language } from "./i18n/language.ts";
+import { resolveLanguage, type Language } from "../../../../next/bridge/lib/i18n/language.ts";
 import { languageLoaded, loadLanguage } from "./i18n/dictionaries.ts";
-import { LOCALE_TAGS, setCurrentLanguage } from "./i18n/current.ts";
+import { LOCALE_TAGS, setCurrentLanguage } from "../../../../next/bridge/lib/i18n/current.ts";
 import type { AlertPrefs } from "../../../../packages/protocol/notify-policy.ts";
 import { chatFontStack, sanitizeFontFamily } from "./fontFamily.ts";
 import { fontScale, uiFontStack } from "./typography.ts";

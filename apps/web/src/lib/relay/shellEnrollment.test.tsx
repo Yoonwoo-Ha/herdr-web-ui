@@ -7,14 +7,14 @@ import { exportPublicKey, generateKeyPair } from "../../../../../packages/mux/re
 import { deriveServerId } from "../../../../../packages/crypto/relay-server-proof.ts";
 import { RelayShell, type RelayShellProps } from "../../components/RelayShell.tsx";
 import { ReadyCheckpoint } from "../../components/RelayShellScreens.tsx";
-import { myPcs } from "../account/myPcs.ts";
+import { myPcs } from "../../../../../next/bridge/lib/account/myPcs.ts";
 import { memoryAccountStore } from "../../../../../packages/account/store.ts";
 import { SettingsProvider } from "../settings.ts";
-import { nativeTransport, setTransport } from "../transport.ts";
-import type { RelayDevice, ShellDeviceStore } from "./device.ts";
+import { nativeTransport, setTransport } from "../../../../../next/bridge/lib/transport.ts";
+import type { RelayDevice, ShellDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
 import { mountRelayShell } from "./shell.tsx";
 import { createShellTestPage } from "./shell.fixture.ts";
-import { RelayTransport } from "./transport.ts";
+import { RelayTransport } from "../../../../../next/bridge/lib/relay/transport.ts";
 
 let waiting: (() => void)[] = [];
 /** Told by every fake of a pairing when what it holds changes: a render, a request or a store write. */

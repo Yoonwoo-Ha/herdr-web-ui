@@ -4,10 +4,10 @@ import { Check, Copy, ExternalLink as ExternalLinkIcon, Globe, Info, LoaderCircl
 import type { HealthAuth, PairingCode, RemoteAccess } from "../../../../packages/protocol/protocol.ts";
 import type { SecurityFacts } from "../lib/useAccess.ts";
 import { fetchDevices, fetchRemoteAccess, startPairing } from "../lib/api.ts";
-import { STORE_PAGES } from "../lib/appShell.ts";
+import { STORE_PAGES } from "../../../../next/bridge/lib/appShell.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
 import { pairThisBrowser, UnconfirmedPairing } from "../lib/pairing.ts";
-import { isLoopbackHost, phonePlan, thisDeviceKind } from "../lib/phone.ts";
+import { isLoopbackHost, phonePlan, thisDeviceKind } from "../../../../next/bridge/lib/phone.ts";
 import { useSettings } from "../lib/settings.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { isPhoneDevice, pairedSince, phoneBoxMode, phoneBoxStays, phoneWay, relayOnlyPc, relayStep, type PhoneBoxOpening } from "../lib/setupGuideFlow.ts";

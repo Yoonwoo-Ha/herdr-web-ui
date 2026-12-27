@@ -1,11 +1,11 @@
 /** Which saved PCs the hosted shell opens by itself (shell.tsx): a launch, and a move off a PC that went away. */
-import type { MyPc } from "../account/myPcs.ts";
-import type { RelayDevice } from "./device.ts";
+import type { MyPc } from "../../../../../next/bridge/lib/account/myPcs.ts";
+import type { RelayDevice } from "../../../../../next/bridge/lib/relay/device.ts";
 import type { AccountOtherPc } from "./otherPcs.ts";
-import { accountLaunchOff, type PcOpenHere } from "./pcOpenability.ts";
+import { accountLaunchOff, type PcOpenHere } from "../../../../../next/bridge/lib/relay/pcOpenability.ts";
 import { pcRow } from "./pcRow.ts";
-export { accountOpenablePcs } from "./pcHub.ts";
-export { pcOpenability, type AccountTarget, type PcOpenReason, type PcOpenability } from "./pcOpenability.ts";
+export { accountOpenablePcs } from "../../../../../next/bridge/lib/relay/pcHub.ts";
+export { pcOpenability, type AccountTarget, type PcOpenReason, type PcOpenability } from "../../../../../next/bridge/lib/relay/pcOpenability.ts";
 
 /** Saved PCs whose pairing has a device id. */
 export function openablePcs(devices: readonly RelayDevice[]): RelayDevice[] {

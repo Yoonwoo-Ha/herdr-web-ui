@@ -14,7 +14,7 @@ import { APP_HOME, APP_ORIGIN, homeHost, knownLogins, listedProviders, loopbackH
 import { phoneSavedPcs } from "../apps/web/src/components/ConnectStart.tsx";
 import { addressOf, openFailureText, sshTarget } from "../apps/web/src/components/RelayAddPc.tsx";
 import type { Translate } from "../apps/web/src/lib/i18n.ts";
-import { isLoopbackHost, tailnetHost as webTailnetHost } from "../apps/web/src/lib/phone.ts";
+import { isLoopbackHost, tailnetHost as webTailnetHost } from "../next/bridge/lib/phone.ts";
 import { exportPublicKey, generateKeyPair } from "../packages/mux/relay-e2ee.ts";
 import { SHELL_META, shellHeaders, shellPolicies } from "./shell-build.ts";
 import { encodeOffer } from "../packages/mux/relay-offer.ts";

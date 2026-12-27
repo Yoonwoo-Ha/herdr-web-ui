@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from "react";
-import { inMacApp, inNativeApp } from "./nativeApp.ts";
+import { inMacApp, inNativeApp } from "../../../../next/bridge/lib/nativeApp.ts";
 import { t } from "./i18n.ts";
 
 interface InstallChoice {

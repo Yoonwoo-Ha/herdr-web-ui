@@ -1,11 +1,11 @@
 import { dropKnownPcs, keepKnownPcs, knownPcs } from "../account/knownPcs.ts";
-import { myPcs } from "../account/myPcs.ts";
+import { myPcs } from "../../../../../next/bridge/lib/account/myPcs.ts";
 import { accountNow } from "../../../../../packages/account/service.ts";
 import { sameSignIn, SignedOutError, type DirectoryPc } from "../../../../../packages/account/service-wire.ts";
 import type { AccountKey, AccountSession, SignInKey } from "../../../../../packages/account/store.ts";
 import { t } from "../i18n.ts";
-import type { RelayDeviceStore } from "./device.ts";
-import type { AccountView } from "./shellState.ts";
+import type { RelayDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
+import type { AccountView } from "../../../../../next/bridge/lib/relay/shellState.ts";
 
 /** Bounded registration retries on later directory refreshes when fresh in-place sign-in hit a transient key-storage failure. */
 const FRESH_REGISTRATION_MAX_RETRIES = 3;

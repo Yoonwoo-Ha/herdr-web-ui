@@ -7,12 +7,15 @@ import { ZH, ZH_PARTS } from "./i18n.zh.ts";
 import { resolveLanguage, translate } from "./i18n.ts";
 
 const root = join(import.meta.dir, "..");
+/** What the new screens load too, and today's from there. */
+const shared = join(root, "../../../next/bridge/lib");
 
 function keysInCode(): Map<string, string[]> {
   const found = new Map<string, string[]>();
-  for (const file of new Bun.Glob("**/*.{ts,tsx}").scanSync({ cwd: root })) {
-    if (file.endsWith(".test.ts") || /i18n\.\w+\.ts$/.test(file) || /^lib[\\/]i18n[\\/]/.test(file)) continue;
-    const text = readFileSync(join(root, file), "utf8");
+  const sources = [root, shared].flatMap((folder) => [...new Bun.Glob("**/*.{ts,tsx}").scanSync({ cwd: folder })].map((file) => ({ folder, file })));
+  for (const { folder, file } of sources) {
+    if (file.endsWith(".test.ts") || /i18n\.\w+\.ts$/.test(file) || /^(?:lib[\\/])?i18n[\\/]/.test(file)) continue;
+    const text = readFileSync(join(folder, file), "utf8");
     for (const match of text.matchAll(/(?<![\w.])(?:t|tt)\(/g)) {
       const firstArg = firstArgument(text, match.index + match[0].length);
       for (const literal of firstArg.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {

@@ -2,7 +2,7 @@ import { useContext, useRef } from "react";
 import { BellRing } from "lucide-react";
 import { ApiError } from "@ovis/sdk/host";
 import { useT } from "../lib/i18n.ts";
-import { inNativeApp } from "../lib/nativeApp.ts";
+import { inNativeApp } from "../../../../next/bridge/lib/nativeApp.ts";
 import { notificationState } from "../lib/notifications.ts";
 import { pushSupported, testDevicePush } from "../lib/push.ts";
 import { repairFailed, runPushAction, usePushHealth, type PushActionOutcome, type PushActionResult } from "../lib/pushHealth.ts";

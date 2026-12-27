@@ -6,7 +6,7 @@ import { FileViewer } from "./FileViewer.tsx";
 import type { FileInfo } from "../../../../packages/protocol/files.ts";
 import { keepScripts } from "../lib/pageScripts.ts";
 import { SettingsProvider } from "../lib/settings.ts";
-import { nativeTransport, setTransport, type Transport } from "../lib/transport.ts";
+import { nativeTransport, setTransport, type Transport } from "../../../../next/bridge/lib/transport.ts";
 
 let page: Page;
 

@@ -1,15 +1,15 @@
 import { SignedOutError } from "../../../../../packages/account/service-wire.ts";
 import { indexedAccountStore, type AccountStore } from "../../../../../packages/account/store.ts";
 import { pcServerId, type Machine } from "../../../../../packages/protocol/machines.ts";
-import { thisDeviceLabel } from "../phone.ts";
-import type { RelayDevice, ShellDeviceStore } from "../relay/device.ts";
-import { type OpenOtherPc, type OtherPcCandidate, otherPcServer } from "../relay/otherPc.ts";
-import { pairingTakesOver } from "../relay/pcHub.ts";
-import { pcOpenability } from "../relay/pcOpenability.ts";
-import { askRefusingPcVersion } from "../relay/pcVersion.ts";
-import { pcRemoval, type PcRemoval } from "../relay/removedPcs.ts";
-import { accountKeyFailure, offerOf } from "../relay/shellState.ts";
-import type { openRelayTransport } from "../relay/transport.ts";
+import { thisDeviceLabel } from "../../../../../next/bridge/lib/phone.ts";
+import type { RelayDevice, ShellDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
+import { type OpenOtherPc, type OtherPcCandidate, otherPcServer } from "../../../../../next/bridge/lib/relay/otherPc.ts";
+import { pairingTakesOver } from "../../../../../next/bridge/lib/relay/pcHub.ts";
+import { pcOpenability } from "../../../../../next/bridge/lib/relay/pcOpenability.ts";
+import { askRefusingPcVersion } from "../../../../../next/bridge/lib/relay/pcVersion.ts";
+import { pcRemoval, type PcRemoval } from "../../../../../next/bridge/lib/relay/removedPcs.ts";
+import { accountKeyFailure, offerOf } from "../../../../../next/bridge/lib/relay/shellState.ts";
+import type { openRelayTransport } from "../../../../../next/bridge/lib/relay/transport.ts";
 import { accountDevice, withAccountDevice } from "./accountDevice.ts";
 import type { ListedAccountPc } from "./accountListing.ts";
 
@@ -20,8 +20,8 @@ export function browserPcOpen(store: AccountStore = indexedAccountStore, open?: 
   return async (serverId, signal, fatal, pc) => {
     if (pc.server_id !== serverId) throw new SignedOutError();
     const [devices, connect] = await Promise.all([
-      deviceStore ? Promise.resolve(deviceStore) : import("../relay/device.ts").then(module => module.indexedDeviceStore),
-      open ?? import("../relay/transport.ts").then(module => module.openRelayTransport),
+      deviceStore ? Promise.resolve(deviceStore) : import("../../../../../next/bridge/lib/relay/device.ts").then(module => module.indexedDeviceStore),
+      open ?? import("../../../../../next/bridge/lib/relay/transport.ts").then(module => module.openRelayTransport),
     ]);
     const openSaved = async () => {
       const saved = await devices.get(serverId);

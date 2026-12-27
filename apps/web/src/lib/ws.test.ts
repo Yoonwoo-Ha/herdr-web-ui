@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { backoffDelay, HerdrSocket, markTyped, PTY_ACK_BATCH_BYTES, PTY_ACK_QUIET_MS } from "./ws.ts";
 import { terminalFrame, type TerminalFrame } from "./wsDispatch.ts";
 import { sendInOrder } from "./sendInOrder.ts";
-import { nativeTransport, setTransport, type WebSocketLike } from "./transport.ts";
+import { nativeTransport, setTransport, type WebSocketLike } from "../../../../next/bridge/lib/transport.ts";
 import { sessionLeases } from "../../../../packages/terminal/terminalInput/typingLease.ts";
 import { TYPIST } from "../../../../packages/terminal/terminalInput/predict.test-support.ts";
 import type { ClientConnectionTrace, PendingMessage } from "../../../../packages/protocol/protocol.ts";

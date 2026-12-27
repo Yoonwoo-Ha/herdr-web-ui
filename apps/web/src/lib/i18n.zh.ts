@@ -24,7 +24,7 @@ import { RUNTIME_MOVE_ZH } from "./i18n/runtime-move.zh.ts";
 import { MOVE_SUGGESTION_ZH } from "./i18n/move-suggestion.zh.ts";
 import { STOPPED_SESSIONS_ZH } from "./i18n/stopped-sessions.zh.ts";
 import { BROWSER_ZH } from "./i18n/browser.zh.ts";
-import { APP_NAMES_ZH } from "./i18n/app-names.ts";
+import { APP_NAMES_ZH } from "../../../../next/bridge/lib/i18n/app-names.ts";
 
 /**
  * Simplified Chinese for every `t("…")` in apps/web/src/ that no part in lib/i18n/ holds: keys more than

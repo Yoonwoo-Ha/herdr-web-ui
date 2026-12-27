@@ -15,7 +15,7 @@ import { settlingUntil, useSettlingDeadline } from "../lib/account/methodSettlin
 import { fetchBridgeHealth, fetchRelay } from "../lib/api.ts";
 import { startDeviceSignIn, startLinkPageSignIn, type DeviceSignInProvider } from "../../../../packages/account/deviceSignIn.ts";
 import { within } from "../lib/account/join.ts";
-import { myPcs, type MyPc } from "../lib/account/myPcs.ts";
+import { myPcs, type MyPc } from "../../../../next/bridge/lib/account/myPcs.ts";
 import { noteAccountRow } from "../lib/account/accountRowHint.ts";
 import { ownWindowSignIn, pcServiceHere, useOwnWindowRedirect } from "../lib/account/ownWindow.ts";
 import { accountNow, AccountService, indexedAccountService } from "../../../../packages/account/service.ts";
@@ -23,7 +23,7 @@ import { AccountServiceError, DEVICE_PROVIDERS, offeredProviders, sameSignIn, Si
 import { SignInError } from "../../../../packages/account/signin.ts";
 import { indexedAccountStore, type AccountProvider, type AccountSession, type AccountStore } from "../../../../packages/account/store.ts";
 import { currentLocale, useT, type Translate } from "../lib/i18n.ts";
-import { deviceOs, thisDeviceLabel } from "../lib/phone.ts";
+import { deviceOs, thisDeviceLabel } from "../../../../next/bridge/lib/phone.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
 import { PROVIDER_NAMES, providerChoice } from "../lib/account/providerNames.ts";
 import { AccountPcList, AccountSignIn } from "./AccountPcs.tsx";

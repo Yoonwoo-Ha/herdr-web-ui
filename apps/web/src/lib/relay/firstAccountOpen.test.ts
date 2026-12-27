@@ -18,9 +18,9 @@ import { RelayShell, type RelayShellProps } from "../../components/RelayShell.ts
 import { beginSignIn } from "../../../../../packages/account/signin.ts";
 import { memoryAccountStore } from "../../../../../packages/account/store.ts";
 import { openPage } from "../page.fixture.ts";
-import { nativeTransport, setTransport } from "../transport.ts";
+import { nativeTransport, setTransport } from "../../../../../next/bridge/lib/transport.ts";
 import { mountRelayShell, type RelayShellMount } from "./shell.tsx";
-import { openRelayTransport, type RelayTransport } from "./transport.ts";
+import { openRelayTransport, type RelayTransport } from "../../../../../next/bridge/lib/relay/transport.ts";
 import { noDevices } from "./accountController.methods.test-helpers.ts";
 
 const SERVICE = "https://account.test";

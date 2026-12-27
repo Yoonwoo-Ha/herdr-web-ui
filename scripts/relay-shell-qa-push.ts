@@ -400,7 +400,7 @@ export async function pushQa(h: RelayShellHarness): Promise<void> {
       await closeMarked(context);
     }
     if (resolve(tree.dir) === resolve(repo)) {
-      // the phone app's own copy of the client: what the app sets at document start (lib/appShell.ts)
+      // the phone app's own copy of the client: what the app sets at document start (next/bridge/lib/appShell.ts)
       const bundled = (context: BrowserContext) => context.addInitScript(() => {
         Object.defineProperty(window, "__ovisAppShell", { value: { bundled: true, platform: "android", appVersion: "1.1.0", build: 15 } });
       });
@@ -462,7 +462,7 @@ export async function pushQa(h: RelayShellHarness): Promise<void> {
         const marker = `kept-${randomBytes(4).toString("hex")}`;
         await page.evaluate((marker) => localStorage.setItem("qa-retire-marker", marker), marker);
         await bundled(context);
-        // the app opens the PC's page anew, a navigation: a page that is itself a reload never reloads (lib/shellMode.ts)
+        // the app opens the PC's page anew, a navigation: a page that is itself a reload never reloads (next/bridge/lib/shellMode.ts)
         await page.goto("about:blank");
         const loads: string[] = [];
         page.on("load", () => loads.push(page.url()));

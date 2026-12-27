@@ -15,18 +15,18 @@ import { RelayShell, type RelayShellProps } from "../../components/RelayShell.ts
 import { beginSignIn } from "../../../../../packages/account/signin.ts";
 import { memoryAccountStore, newKey } from "../../../../../packages/account/store.ts";
 import { SettingsProvider } from "../settings.ts";
-import { nativeTransport, setTransport } from "../transport.ts";
+import { nativeTransport, setTransport } from "../../../../../next/bridge/lib/transport.ts";
 import * as accountController from "./accountController.ts";
 import { accountOpenPeer, accountOpenRefusalFrame } from "./accountOpenPeer.fixture.ts";
-import type { ShellDeviceStore } from "./device.ts";
-import { MemoryDeviceStore } from "./device.fixture.ts";
+import type { ShellDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
+import { MemoryDeviceStore } from "../../../../../next/bridge/lib/relay/device.fixture.ts";
 import { noDevices as store, shellProps, until } from "./shellMount.fixture.ts";
 import { createShellTestPage } from "./shell.fixture.ts";
 import { AccountOpenUnsupportedError, RelayPcOfflineError, RelayUnreachableError, SecurityOfferChangedError, withServer } from "../../../../../packages/mux/relay-channel.ts";
 import { readSeenPcs } from "../account/seenPcs.ts";
 import { ACCOUNT_READ_WAIT_MS, mountRelayShell, type RelayShellMount } from "./shell.tsx";
-import { markRemovedPc, removedPcs } from "./shellState.ts";
-import { markPcRemoved, readRemovals } from "./removedPcs.ts";
+import { markRemovedPc, removedPcs } from "../../../../../next/bridge/lib/relay/shellState.ts";
+import { markPcRemoved, readRemovals } from "../../../../../next/bridge/lib/relay/removedPcs.ts";
 import { keepOpenFailure } from "./keptPcFacts.ts";
 import { shellAccountActions } from "../account/hostedSignIn.ts";
 import { refreshConnectedPcs } from "../account/removeDevice.ts";
@@ -35,7 +35,7 @@ import { currentOtherPcs, otherPcId } from "./otherPcs.ts";
 
 /** Whether this device keeps the PC as removed, in any record of it (removedPcs.readRemovals). */
 const removedMark = (serverId: string): "removed" | undefined => readRemovals().some((entry) => entry.server_id === serverId) ? "removed" : undefined;
-import { openRelayTransport, RelayTransport } from "./transport.ts";
+import { openRelayTransport, RelayTransport } from "../../../../../next/bridge/lib/relay/transport.ts";
 
 const SERVICE = "https://account.ovis.sh";
 const APP = "https://app.ovis.sh";

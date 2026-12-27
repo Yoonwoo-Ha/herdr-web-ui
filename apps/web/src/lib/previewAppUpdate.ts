@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { readUpdateChannel, type UpdateChannel } from "../../../../packages/protocol/update.ts";
-import { callNative, hasNativeMethod } from "./nativeApp.ts";
+import { callNative, hasNativeMethod } from "../../../../next/bridge/lib/nativeApp.ts";
 
 type PreviewAction = "state" | "check" | "install" | "channel";
 

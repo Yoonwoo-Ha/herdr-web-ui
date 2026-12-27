@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from "bun:test";
 import type { Entity, Pane } from "../protocol/v1.ts";
-import type { Transport } from "../../apps/web/src/lib/transport.ts";
+import type { Transport } from "./lib/transport.ts";
 import { nextPc } from "../../apps/web/src/lib/nextShell.ts";
 import { memoryStorage, withLanguages } from "../../apps/web/src/lib/test-helpers.ts";
 import { type Shown, stayRegistered, tidyAlerts, wishes } from "./alerts.ts";

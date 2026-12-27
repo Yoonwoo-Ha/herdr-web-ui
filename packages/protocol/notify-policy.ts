@@ -118,7 +118,7 @@ export function paneNotificationTag(paneId: string, machineId = "local"): string
  * `workers`: also the finish of an agent whose finish another agent hears of and goes on with (`FinishAlert`); absent is off.
  */
 export type DoneAlerts = "off" | "long" | "always";
-/** The languages an alert's words come in: the app's own (apps/web/src/lib/i18n/language.ts). */
+/** The languages an alert's words come in: the app's own (next/bridge/lib/i18n/language.ts). */
 export type AlertLanguage = "en" | "ko" | "ja" | "zh";
 export interface AlertPrefs {
   input: boolean;

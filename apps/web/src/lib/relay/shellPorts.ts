@@ -2,12 +2,12 @@ import type { Root } from "react-dom/client";
 import type { RelayOffer } from "../../../../../packages/mux/relay-offer.ts";
 import type { TelemetryOpenWay } from "../../../../../packages/protocol/telemetry.ts";
 import type { createAccountController, PairingConsent } from "./accountController.ts";
-import type { nativeDirectSocket, nativeDirectTailnet } from "./directSocket.ts";
-import type { RelayDevice, SavedDevice, ShellDeviceStore } from "./device.ts";
+import type { nativeDirectSocket, nativeDirectTailnet } from "../../../../../next/bridge/lib/relay/directSocket.ts";
+import type { RelayDevice, SavedDevice, ShellDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
 import type { createPcSweep } from "./pcSweepOpen.ts";
-import type { PcFinding, ProbeTarget } from "./pcStatus.ts";
-import type { AccountView, Attempt, RelayShellMount, RelayShellState, ShellEntry } from "./shellState.ts";
-import type { openRelayTransport, RelayTransport } from "./transport.ts";
+import type { PcFinding, ProbeTarget } from "../../../../../next/bridge/lib/relay/pcStatus.ts";
+import type { AccountView, Attempt, RelayShellMount, RelayShellState, ShellEntry } from "../../../../../next/bridge/lib/relay/shellState.ts";
+import type { openRelayTransport, RelayTransport } from "../../../../../next/bridge/lib/relay/transport.ts";
 import type { createUpdateFlow } from "./updateFlow.ts";
 
 export type LaunchTarget =

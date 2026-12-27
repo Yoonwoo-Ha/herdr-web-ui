@@ -1,5 +1,5 @@
-import { PC_RECHECK_MS } from "./pcHub.ts";
-import type { PcFinding } from "./pcStatus.ts";
+import { PC_RECHECK_MS } from "../../../../../next/bridge/lib/relay/pcHub.ts";
+import type { PcFinding } from "../../../../../next/bridge/lib/relay/pcStatus.ts";
 
 export const CHECK_PCS = 8;
 export const CHECK_AT_ONCE = 2;

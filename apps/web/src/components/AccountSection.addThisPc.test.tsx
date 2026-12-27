@@ -10,7 +10,7 @@ import type { AccountService } from "../../../../packages/account/service.ts";
 import { AccountServiceError, SignedOutError } from "../../../../packages/account/service-wire.ts";
 import type { AccountSession } from "../../../../packages/account/store.ts";
 import { SettingsProvider } from "../lib/settings.ts";
-import { nativeTransport, setTransport } from "../lib/transport.ts";
+import { nativeTransport, setTransport } from "../../../../next/bridge/lib/transport.ts";
 import { ADDED_POLL_MS } from "../lib/useRelay.ts";
 import { ANSWER_MS, REOPEN_MS, SIGNED_IN_RETRY_MS, WAITING_MS } from "../lib/account/addPcWait.ts";
 import { ADDING_MS, AddThisPc } from "./AddThisPc.tsx";

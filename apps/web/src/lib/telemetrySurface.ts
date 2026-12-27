@@ -1,6 +1,6 @@
 import type { TelemetrySurface } from "../../../../packages/protocol/telemetry.ts";
 import { isAppWindow } from "./install.ts";
-import { inAndroidApp, inMacApp, inNativeApp } from "./nativeApp.ts";
+import { inAndroidApp, inMacApp, inNativeApp } from "../../../../next/bridge/lib/nativeApp.ts";
 
 export interface SurfaceInput {
   nativeApp: "ios" | "android" | null;

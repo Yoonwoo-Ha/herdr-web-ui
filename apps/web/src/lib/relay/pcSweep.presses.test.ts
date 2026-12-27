@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it } from "bun:test";
 import { createPcSweep as startPcSweep } from "./pcSweepOpen.ts";
-import type { RelayDevice, RelayDeviceStore } from "./device.ts";
-import type { PcFinding, ProbeTarget } from "./pcStatus.ts";
+import type { RelayDevice, RelayDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
+import type { PcFinding, ProbeTarget } from "../../../../../next/bridge/lib/relay/pcStatus.ts";
 import { exportPublicKey, generateKeyPair } from "../../../../../packages/mux/relay-e2ee.ts";
 import { deriveServerId } from "../../../../../packages/crypto/relay-server-proof.ts";
 import { stubGlobals, stubProperties } from "../test-helpers.ts";

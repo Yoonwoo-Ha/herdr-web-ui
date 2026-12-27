@@ -2,7 +2,7 @@ import { USER_FONTS_PATH, type UserFont, type UserFontList } from "../../../../p
 import { apiFetch } from "./host.ts";
 import { faceArrived } from "./fontFaces.ts";
 import { sanitizeFontFamily } from "./fontFamily.ts";
-import { FILES_CACHE, serverIdOfPath, serverScopePath } from "./shellMode.ts";
+import { FILES_CACHE, serverIdOfPath, serverScopePath } from "../../../../next/bridge/lib/shellMode.ts";
 
 const LIST_TIMEOUT_MS = 10_000;
 const FILE_TIMEOUT_MS = 120_000;

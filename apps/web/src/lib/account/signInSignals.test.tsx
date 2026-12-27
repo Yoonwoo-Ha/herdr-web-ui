@@ -7,16 +7,16 @@ import { act } from "react";
 
 import { UnconfirmedPcNotices } from "../../components/UnconfirmedPcNotices.tsx";
 import { openPage, type Page } from "../page.fixture.ts";
-import { indexedDeviceStore } from "../relay/device.ts";
+import { indexedDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
 import { otherPcId, OtherPcs } from "../relay/otherPcs.ts";
 import { SettingsProvider } from "../settings.ts";
-import { nativeTransport, setTransport } from "../transport.ts";
+import { nativeTransport, setTransport } from "../../../../../next/bridge/lib/transport.ts";
 import { ACCOUNT_SIGN_OUT_EVENT, type AccountService } from "../../../../../packages/account/service.ts";
 import { ACCOUNT_SESSION_EVENT, indexedAccountStore, memoryAccountStore, type AccountSession, type AccountStore } from "../../../../../packages/account/store.ts";
 import type { Machine } from "../../../../../packages/protocol/machines.ts";
 import { resetLegacyRelayMigration, useBrowserTrees } from "./browserPcs.ts";
 import { keepShellAccount, useHostedAccount } from "./hostedSignIn.ts";
-import { ACCOUNT_PCS_CHANGED_EVENT, type MyPc } from "./myPcs.ts";
+import { ACCOUNT_PCS_CHANGED_EVENT, type MyPc } from "../../../../../next/bridge/lib/account/myPcs.ts";
 import { usePageAccountCheck, type AccountPcsSource } from "./useAccountPcs.ts";
 
 const PC = "b".repeat(32);

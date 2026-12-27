@@ -38,6 +38,9 @@ export const NOT: readonly string[] = [
   "scripts/verify-ui.test.ts",
 ];
 
+/** A file of next/ that the old Ovis does not load: next/bridge/lib/ is built into its page too, so scripts/ci-next-only.sh does not take a change to it for one to next/ alone. */
+export const isNextAlone = (file: string): boolean => file.startsWith("next/") && !file.startsWith("next/bridge/lib/");
+
 /** Whether the rule alone takes a test. */
 export function nextReader(root: string = join(import.meta.dir, "..")): (test: string) => boolean {
   const imports = new Map<string, FileImports>();
@@ -47,7 +50,7 @@ export function nextReader(root: string = join(import.meta.dir, "..")): (test: s
     if (found === undefined) matches.set(file, found = TEST_SIDE.test(file) && LISTS_OR_STARTS.test(readFileSync(join(root, file), "utf8")));
     return found;
   };
-  return (test) => [...importClosure(root, test, imports).files].some((file) => file.startsWith("next/") || listsOrStarts(file));
+  return (test) => [...importClosure(root, test, imports).files].some((file) => isNextAlone(file) || listsOrStarts(file));
 }
 
 export function nextTests(tests: readonly string[], root?: string): string[] {

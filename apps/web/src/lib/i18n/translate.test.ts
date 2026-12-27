@@ -1,10 +1,10 @@
 import { afterEach, expect, it } from "bun:test";
 import { host } from "../host.ts";
-import { deviceLabel } from "../phone.ts";
+import { deviceLabel } from "../../../../../next/bridge/lib/phone.ts";
 import { withProperties } from "../test-helpers.ts";
 // as today's page has them (main.tsx, settings.ts)
 import { languageLoaded, setCurrentLanguage, t as todays } from "../i18n.ts";
-import { t } from "./translate.ts";
+import { t } from "../../../../../next/bridge/lib/i18n/translate.ts";
 
 afterEach(() => { setCurrentLanguage("en"); });
 

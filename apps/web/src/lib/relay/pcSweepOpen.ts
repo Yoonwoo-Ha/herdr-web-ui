@@ -1,11 +1,11 @@
-import { OFFLINE_AFTER_MS } from "../account/myPcs.ts";
+import { OFFLINE_AFTER_MS } from "../../../../../next/bridge/lib/account/myPcs.ts";
 import { displayFinding, keepFinding, keptAbsence, onKeptPcFacts, sessionAnsweredSince } from "./keptPcFacts.ts";
-import { PC_RECHECK_MS, probeInSight } from "./pcHub.ts";
-import { checkDirectPc, checkPc, sweepOf, targetRouteKey } from "./pcStatus.ts";
+import { PC_RECHECK_MS, probeInSight } from "../../../../../next/bridge/lib/relay/pcHub.ts";
+import { checkDirectPc, checkPc, sweepOf, targetRouteKey } from "../../../../../next/bridge/lib/relay/pcStatus.ts";
 import { pcSweepOn, type PcSweepPorts } from "./pcSweep.ts";
 import { budgetedProbe, CHECK_AT_ONCE, CHECK_PCS, inCheckSlot, recentStarts, sweepCursor } from "./pcSweepBudget.ts";
-import { keyIdOf } from "./shellState.ts";
-export { PC_RECHECK_MS as CHECK_GAP_MS } from "./pcHub.ts";
+import { keyIdOf } from "../../../../../next/bridge/lib/relay/shellState.ts";
+export { PC_RECHECK_MS as CHECK_GAP_MS } from "../../../../../next/bridge/lib/relay/pcHub.ts";
 
 type Rest<Args extends readonly unknown[]> = Args extends readonly [unknown, ...infer Others] ? Others : never;
 

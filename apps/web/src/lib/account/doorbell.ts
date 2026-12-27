@@ -1,4 +1,4 @@
-import { callNative, hasNativeMethod, PUSH_PLUGIN } from "../nativeApp.ts";
+import { callNative, hasNativeMethod, PUSH_PLUGIN } from "../../../../../next/bridge/lib/nativeApp.ts";
 import { onNotificationsGranted, refreshNotificationState } from "../notifications.ts";
 import type { AccountService } from "../../../../../packages/account/service.ts";
 import { ACCOUNT_SESSION_EVENT } from "../../../../../packages/account/store.ts";

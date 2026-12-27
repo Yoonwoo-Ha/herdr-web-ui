@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { RelayShell, type RelayShellProps } from "../../components/RelayShell.tsx";
 import { memoryAccountStore, type AccountSession } from "../../../../../packages/account/store.ts";
-import type { RelayDevice, ShellDeviceStore } from "./device.ts";
+import type { RelayDevice, ShellDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
 import type { RelayShellMount } from "./shell.tsx";
 
 export const SERVICE = "https://account.ovis.sh";

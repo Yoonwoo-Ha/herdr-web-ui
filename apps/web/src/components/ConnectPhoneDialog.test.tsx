@@ -6,7 +6,7 @@ import { exportPublicKey, generateKeyPair } from "../../../../packages/mux/relay
 import { decodeOffer, encodeOffer } from "../../../../packages/mux/relay-offer.ts";
 import type { PairedDevice, RelayStatus, RemoteAccess, TailscaleAccess } from "../../../../packages/protocol/protocol.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
-import type { PhonePlan } from "../lib/phone.ts";
+import type { PhonePlan } from "../../../../next/bridge/lib/phone.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { indexedAccountStore } from "../../../../packages/account/store.ts";
 import { pcAccountStatus, type PcAccountStatus } from "../lib/account/join.ts";

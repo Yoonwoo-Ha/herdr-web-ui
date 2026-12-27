@@ -1,5 +1,5 @@
 import { keepEventSource, type OvisEventSourceHandlers } from "../../../../packages/sdk/event-source.ts";
-import { getTransport, type EventSourceLike } from "./transport.ts";
+import { getTransport, type EventSourceLike } from "../../../../next/bridge/lib/transport.ts";
 
 export type EventStreamHandlers = OvisEventSourceHandlers<MessageEvent<string>>;
 

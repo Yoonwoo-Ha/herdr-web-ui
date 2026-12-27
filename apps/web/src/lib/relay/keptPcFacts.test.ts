@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it } from "bun:test";
-import { OFFLINE_AFTER_MS } from "../account/myPcs.ts";
+import { OFFLINE_AFTER_MS } from "../../../../../next/bridge/lib/account/myPcs.ts";
 import { dropKnownPcs } from "../account/knownPcs.ts";
 import { dropKeptPcFacts, forgetOpenFailure, keepFinding, keepOpenFailure, keptFinding, keptOpenFailure } from "./keptPcFacts.ts";
 

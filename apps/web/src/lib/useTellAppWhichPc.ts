@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 
-import { tellAppWhichPc } from "./nativeApp.ts";
-import { shellMode } from "./shellMode.ts";
+import { tellAppWhichPc } from "../../../../next/bridge/lib/nativeApp.ts";
+import { shellMode } from "../../../../next/bridge/lib/shellMode.ts";
 import { setUsagePc } from "./usage.ts";
 
 /**

@@ -23,7 +23,7 @@ const SERVER = /^(?:apps\/host|server|packages\/hc)\//;
  * shared token) or not at all. A path anywhere else takes every script: the dependencies, the toolchain, the demo, the
  * Rust PTY host, and a folder that is new here.
  */
-const PLACED = /^(?:apps\/(?:cli|host|mobile|push-relay|relay|web\/src)|packages|server|scripts|docs|skills|formal|changelog\.d|ovis-site|\.claude|\.github)\/|^[^/]+\.md$|^(?:LICENSE|install\.(?:sh|ps1)|\.coderabbit\.yaml)$/;
+const PLACED = /^(?:apps\/(?:cli|host|mobile|push-relay|relay|web\/src)|next\/bridge\/lib|packages|server|scripts|docs|skills|formal|changelog\.d|ovis-site|\.claude|\.github)\/|^[^/]+\.md$|^(?:LICENSE|install\.(?:sh|ps1)|\.coderabbit\.yaml)$/;
 
 /** What every script runs on all the same: the workflow and its setup, the scripts' list and their times, and the tools the lane starts from the shell. */
 const EVERY = /^\.github\/(?:workflows\/ci\.yml$|actions\/)|^scripts\/ci-(?:(?:browser|browser-reach|chromium|ffmpeg|preinstalled-tools)\.sh|browser-timings\.json)$/;
@@ -59,7 +59,7 @@ export function scriptChooser(root = REPO): (changed: readonly string[]) => { sc
   const runs = (path: string): boolean => !NOT_RUN.test(path) && existsSync(join(root, path));
   // what the client is built from and nothing places: a font, a WebAssembly module, a file only a URL names
   const unplaced = (path: string): boolean => CLIENT_CODE.test(path) && runs(path)
-    && (!/\.(?:tsx?|css)$/.test(path) || (path.startsWith("apps/web/src/") && picked([path]).length === 0));
+    && (!/\.(?:tsx?|css)$/.test(path) || (/^(?:apps\/web\/src|next\/bridge\/lib)\//.test(path) && picked([path]).length === 0));
   // what the server runs and no feature claims, such as its core or a file of scripts/ that it loads
   const unclaimed = (path: string): boolean => {
     if (!(SERVER.test(path) || server.has(path)) || !runs(path)) return false;

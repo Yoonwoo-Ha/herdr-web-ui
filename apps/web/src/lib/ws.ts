@@ -11,7 +11,7 @@ import { reaches, type VouchedFeature } from "../../../../packages/protocol/hop-
 import { forwardersTo } from "./relay/otherPcs.ts";
 import { ConnectionTrace } from "./connectionTrace.ts";
 import { OvisChannel } from "../../../../packages/sdk/channel.ts";
-import { abandonNativeReads, getTransport, type Transport } from "./transport.ts";
+import { abandonNativeReads, getTransport, type Transport } from "../../../../next/bridge/lib/transport.ts";
 import { backoffDelay, type CarrierNotice, type ConnectionState } from "./connectionState.ts";
 import { defaultUrl, deviceLocal } from "./socketUrl.ts";
 import { dispatchFrame, type Link, type TerminalFrame } from "./wsDispatch.ts";

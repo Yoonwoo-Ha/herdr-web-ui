@@ -4,7 +4,7 @@ import type { Machine } from "../../../../packages/protocol/machines.ts";
 import type { ServerMessage } from "../../../../packages/protocol/protocol.ts";
 import type { MachineSessionRegistry } from "./machineSession.ts";
 import { openPage } from "./page.fixture.ts";
-import { getTransport, setTransport } from "./transport.ts";
+import { getTransport, setTransport } from "../../../../next/bridge/lib/transport.ts";
 import { useRosterEvents, useRosterLoader } from "./useMachineRoster.ts";
 
 const local = (state: Machine["state"]): Machine => ({

@@ -7,20 +7,20 @@ import { memoryAccountStore, newKey } from "../../../../../packages/account/stor
 import { SignedOutError } from "../../../../../packages/account/service-wire.ts";
 import type { Machine } from "../../../../../packages/protocol/machines.ts";
 import { machinePath } from "../../../../../packages/protocol/machines.ts";
-import { nativeTransport, setTransport, usesRelay } from "../transport.ts";
+import { nativeTransport, setTransport, usesRelay } from "../../../../../next/bridge/lib/transport.ts";
 import { installOtherPcs, OtherPcs, otherPcId, routedTransport } from "../relay/otherPcs.ts";
 import { pagePcDeps } from "../relay/pagePcDeps.ts";
 import { browserCandidates, browserPcOpen, migrateLegacyRelayPcs, resetLegacyRelayMigration, useBrowserTrees } from "./browserPcs.ts";
-import { indexedDeviceStore, type ShellDeviceStore } from "../relay/device.ts";
-import { MemoryDeviceStore } from "../relay/device.fixture.ts";
-import { failureOf } from "../relay/shellState.ts";
+import { indexedDeviceStore, type ShellDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
+import { MemoryDeviceStore } from "../../../../../next/bridge/lib/relay/device.fixture.ts";
+import { failureOf } from "../../../../../next/bridge/lib/relay/shellState.ts";
 import { fakeIndexedDB } from "../indexedDB.fake.ts";
 import { AccountOpenUnsupportedError, withServer } from "../../../../../packages/mux/relay-channel.ts";
 import { MuxProtocolError } from "../../../../../packages/mux/relay-mux.ts";
 import { toBase64Url } from "../../../../../packages/crypto/base64url.ts";
 import { exportPublicKey, generateKeyPair } from "../../../../../packages/mux/relay-e2ee.ts";
 import { deriveServerId } from "../../../../../packages/crypto/relay-server-proof.ts";
-import type { MyPc } from "./myPcs.ts";
+import type { MyPc } from "../../../../../next/bridge/lib/account/myPcs.ts";
 
 const id = "d".repeat(32);
 const peer: MyPc = { server_id: id, name: "Desk", offline: false, outdated: false, last_seen_at: null,

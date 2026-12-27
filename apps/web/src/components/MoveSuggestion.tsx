@@ -18,7 +18,7 @@ import { answerMoveSuggestion, fetchMovePlan, fetchMoveSuggestion } from "../lib
 import { useT } from "../lib/i18n.ts";
 import { useShownCount } from "../lib/usageCounters.ts";
 import { answerPending, holdAnswer } from "../lib/moveAnswer.ts";
-import { shellMode } from "../lib/shellMode.ts";
+import { shellMode } from "../../../../next/bridge/lib/shellMode.ts";
 import { controlAfter } from "../lib/useFocusTrap.ts";
 import { usePageVisible } from "../lib/visibility.ts";
 import { MoveConfirm } from "./MoveSuggestionConfirm.tsx";

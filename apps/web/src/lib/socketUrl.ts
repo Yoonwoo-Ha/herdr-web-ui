@@ -1,6 +1,6 @@
 /** Where HerdrSocket (ws.ts) connects: the page's own server by default, and whether that server is on this device. */
 import { wsEventsPath } from "../../../../packages/protocol/machines.ts";
-import { getTransport } from "./transport.ts";
+import { getTransport } from "../../../../next/bridge/lib/transport.ts";
 
 /** A server on this device, reached directly, for this device's own panes: its path never crosses the network. */
 export function deviceLocal(url: string): boolean {

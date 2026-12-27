@@ -5,7 +5,7 @@
  */
 import { accountDeviceId } from "../../../../../packages/crypto/account-records.ts";
 import type { RelayOffer } from "../../../../../packages/mux/relay-offer.ts";
-import type { RelayDevice, RelayDeviceStore } from "../relay/device.ts";
+import type { RelayDevice, RelayDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
 
 export function accountDevice(offer: RelayOffer, key: { readonly private_key: CryptoKey; readonly public_spki: string }): RelayDevice {
   return {

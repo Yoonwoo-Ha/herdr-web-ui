@@ -7,7 +7,7 @@ import type { MachineSessionRegistry } from "./machineSession.ts";
 import { openPage, type Page } from "./page.fixture.ts";
 import { installOtherPcs, OtherPcs, otherPcId, type OtherPcTransport } from "./relay/otherPcs.ts";
 import { pagePcDeps } from "./relay/pagePcDeps.ts";
-import { getTransport, setTransport, type EventSourceLike, type WebSocketLike } from "./transport.ts";
+import { getTransport, setTransport, type EventSourceLike, type WebSocketLike } from "../../../../next/bridge/lib/transport.ts";
 import { useMachinesRef, useRosterEvents, useRosterLoader, useRosterState } from "./useMachineRoster.ts";
 
 const noop = () => {};

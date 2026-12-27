@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test";
 
 import { pcReachability, type PcReach } from "./pcReachability.ts";
-import type { PcStatus } from "./pcStatus.ts";
+import type { PcStatus } from "../../../../../next/bridge/lib/relay/pcStatus.ts";
 
 const answered = { kind: "answered", route: "lan", rttMs: 2 } as const;
 const offline = (reason: "pc" | "relay" | "refused") => ({ kind: "offline", reason, at: 1 }) as const;

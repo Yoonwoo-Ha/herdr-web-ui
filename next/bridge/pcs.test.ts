@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, jest } from "bun:test";
-import type { OtherPcCandidate, OtherPcTransport } from "../../apps/web/src/lib/relay/otherPc.ts";
-import { RelayPcOfflineError, RelayRefusedError, RelayUnreachableError } from "../../apps/web/src/lib/relay/channel.ts";
-import { CarrierDownError } from "../../apps/web/src/lib/transport.ts";
+import type { OtherPcCandidate, OtherPcTransport } from "./lib/relay/otherPc.ts";
+import { RelayPcOfflineError, RelayRefusedError, RelayUnreachableError } from "./lib/relay/channel.ts";
+import { CarrierDownError } from "./lib/transport.ts";
 import { PhonePc, PhonePcs } from "./pcs.ts";
 import { Shown } from "./shown.ts";
 import { holdBack, LateSocket } from "./socket.ts";

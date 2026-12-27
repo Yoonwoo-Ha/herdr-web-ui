@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { apiFetch } from "../lib/host.ts";
-import { relayResourceBlob, RelayResourceTooLargeError } from "../lib/relay/resources.ts";
+import { relayResourceBlob, RelayResourceTooLargeError } from "../../../../next/bridge/lib/relay/resources.ts";
 import { useT } from "../lib/i18n.ts";
 
 /**

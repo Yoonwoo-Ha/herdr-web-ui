@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { accountServiceOf } from "../../../../packages/account/service-wire.ts";
-import { inNativeApp } from "./nativeApp.ts";
+import { inNativeApp } from "../../../../next/bridge/lib/nativeApp.ts";
 
 /**
  * Whether this device has no network at all: the browser (or the phone app's WebView) says `navigator.onLine === false`,

@@ -4,7 +4,7 @@ import { openPage, type Page } from "./page.fixture.ts";
 
 import { TAILNET_NODE_ROUTES } from "../../../../packages/protocol/tailnet-nodes.ts";
 import type { PromptPairing } from "../components/RelayPairingPrompt.tsx";
-import { nativeTransport, setTransport } from "./transport.ts";
+import { nativeTransport, setTransport } from "../../../../next/bridge/lib/transport.ts";
 import type { MachineSessionRegistry } from "./machineSession.ts";
 import { useOwnWindowPrompts } from "./useOwnWindowPrompts.ts";
 

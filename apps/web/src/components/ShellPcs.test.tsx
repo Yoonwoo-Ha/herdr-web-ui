@@ -6,11 +6,11 @@ import { within } from "../../../../packages/mux/relay-carrier.test-helpers.ts";
 import { exportPublicKey, generateKeyPair } from "../../../../packages/mux/relay-e2ee.ts";
 import { deriveServerId } from "../../../../packages/crypto/relay-server-proof.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
-import type { RelayDevice, RelayDeviceStore } from "../lib/relay/device.ts";
+import type { RelayDevice, RelayDeviceStore } from "../../../../next/bridge/lib/relay/device.ts";
 import type { AccountOtherPc } from "../lib/relay/otherPcs.ts";
-import type { PcFinding, ProbeTarget } from "../lib/relay/pcStatus.ts";
+import type { PcFinding, ProbeTarget } from "../../../../next/bridge/lib/relay/pcStatus.ts";
 import { createPcSweep } from "../lib/relay/pcSweepOpen.ts";
-import { keyIdOf } from "../lib/relay/shellState.ts";
+import { keyIdOf } from "../../../../next/bridge/lib/relay/shellState.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { ACCOUNT_WAIT_MS, ShellPcs, useShellPcs, type ShellPcsDeps } from "./ShellPcs.tsx";
 

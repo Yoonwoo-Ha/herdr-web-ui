@@ -2,11 +2,11 @@
 // contexts (https:// or localhost), so on a plain http:// LAN/tailnet IP this
 // silently does nothing and the app still works uncached.
 // In the hosted shell each PC's page registers the worker under its own scope
-// (lib/shellMode.ts shellServiceWorker), and the shell's front page registers none.
-// The phone app's own copy of the client (lib/appShell.ts) registers none, and retires
+// (next/bridge/lib/shellMode.ts shellServiceWorker), and the shell's front page registers none.
+// The phone app's own copy of the client (next/bridge/lib/appShell.ts) registers none, and retires
 // the ones a hosted build left at once, before a PC's page can open under one.
-import { appShell } from "./lib/appShell.ts";
-import { retireServiceWorkers, shellMode, shellServiceWorker } from "./lib/shellMode.ts";
+import { appShell } from "../../../next/bridge/lib/appShell.ts";
+import { retireServiceWorkers, shellMode, shellServiceWorker } from "../../../next/bridge/lib/shellMode.ts";
 
 const bundled = appShell() !== null;
 if (bundled && "serviceWorker" in navigator) {

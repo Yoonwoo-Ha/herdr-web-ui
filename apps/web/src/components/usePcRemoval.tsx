@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { shellAccountActions, type FreshSignIn } from "../lib/account/hostedSignIn.ts";
-import { ACCOUNT_PCS_CHANGED_EVENT } from "../lib/account/myPcs.ts";
+import { ACCOUNT_PCS_CHANGED_EVENT } from "../../../../next/bridge/lib/account/myPcs.ts";
 import { forgetSeenPc } from "../lib/account/seenPcs.ts";
 import type { AccountService } from "../../../../packages/account/service.ts";
 import { AccountServiceError, listingChanged } from "../../../../packages/account/service-wire.ts";

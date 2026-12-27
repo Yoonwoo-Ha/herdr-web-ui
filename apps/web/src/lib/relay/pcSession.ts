@@ -1,5 +1,5 @@
 import type { Machine } from "../../../../../packages/protocol/machines.ts";
-import { otherPcServer } from "./otherPc.ts";
+import { otherPcServer } from "../../../../../next/bridge/lib/relay/otherPc.ts";
 
 /**
  * A PC this host reaches up right now by its own address registration: another route than a relay open the page may have

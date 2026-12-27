@@ -8,7 +8,7 @@ import { composerDrafts } from "../lib/composerDraft.ts";
 import { MachineContext } from "../lib/machineContext.tsx";
 import { withPausedPc } from "../lib/relay/pausedPc.fixture.ts";
 import { replyComments, replyCommentsKey } from "../lib/replyComments.ts";
-import { getTransport, setTransport } from "../lib/transport.ts";
+import { getTransport, setTransport } from "../../../../next/bridge/lib/transport.ts";
 import type { SlashCommand } from "../../../../packages/protocol/protocol.ts";
 
 // the parts drawn around the box: the menus, the note and its actions, quick replies, the suggestion chip, the status row

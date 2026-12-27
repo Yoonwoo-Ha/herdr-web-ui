@@ -10,7 +10,7 @@ import { AccountService } from "../../../../packages/account/service.ts";
 import { indexedAccountStore } from "../../../../packages/account/store.ts";
 import { fakeIndexedDB } from "../lib/indexedDB.fake.ts";
 import { SettingsProvider } from "../lib/settings.ts";
-import { nativeTransport, setTransport } from "../lib/transport.ts";
+import { nativeTransport, setTransport } from "../../../../next/bridge/lib/transport.ts";
 import { AccountSection } from "./AccountSection.tsx";
 import { RelayTab } from "./ConnectPhoneRelayTab.tsx";
 import type { RelayState } from "../lib/useRelay.ts";

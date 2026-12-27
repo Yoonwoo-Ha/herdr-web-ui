@@ -12,7 +12,7 @@ import { bounded, relayAccountFixture, relayConnection, relayDevice, TestClock }
 import { ACCOUNT, registerSnapshotPc } from "./listed-pc.test-helpers.ts";
 import { AccountMailbox } from "./mailbox.ts";
 import { keepShellAccount } from "../../web/src/lib/account/hostedSignIn.ts";
-import { myPcs } from "../../web/src/lib/account/myPcs.ts";
+import { myPcs } from "../../../next/bridge/lib/account/myPcs.ts";
 import { refreshAccountPeers } from "../../web/src/lib/relay/removalRefresh.ts";
 import { pcAccountStatus } from "../../web/src/lib/account/join.ts";
 

@@ -1,4 +1,4 @@
-import { setShellRoute } from "./shellRoute.ts";
+import { setShellRoute } from "../../../../../next/bridge/lib/relay/shellRoute.ts";
 import { createShellTestPage } from "./shell.fixture.ts";
 import { SERVICE, noDevices, shellMount, shellProps, until } from "./shellMount.fixture.ts";
 import { afterEach, beforeEach, describe, expect, it, jest } from "bun:test";
@@ -10,7 +10,7 @@ import { deriveServerId } from "../../../../../packages/crypto/relay-server-proo
 import { AccountService } from "../../../../../packages/account/service.ts";
 import { signInKey, trySignInKey } from "../account/signInKey.ts";
 import { memoryAccountStore } from "../../../../../packages/account/store.ts";
-import type { ShellDeviceStore } from "./device.ts";
+import type { ShellDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
 import { ADMISSION_WAIT_MS, FRESH_KEY_WAIT_MS } from "./accountController.ts";
 import { mountRelayShell, type RelayShellMount } from "./shell.tsx";
 import { shellAccountActions } from "../account/hostedSignIn.ts";

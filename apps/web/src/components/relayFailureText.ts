@@ -1,8 +1,8 @@
 import type { Translate } from "../lib/i18n.ts";
-import type { NotReadyReason, RelayFailure } from "../lib/relay/shellState.ts";
+import type { NotReadyReason, RelayFailure } from "../../../../next/bridge/lib/relay/shellState.ts";
 import { PENDING_MS } from "../../../../packages/protocol/pair-fingerprint.ts";
 import { pcRow } from "../lib/relay/pcRow.ts";
-import type { PcStatus } from "../lib/relay/pcStatus.ts";
+import type { PcStatus } from "../../../../next/bridge/lib/relay/pcStatus.ts";
 import { outOfReachReason, pcWordText } from "./relayPcState.tsx";
 
 export function relayFailureDetail(detail: string | null | undefined): string | null {

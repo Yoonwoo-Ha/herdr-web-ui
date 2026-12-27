@@ -7,15 +7,15 @@
  * before the first frame, and the settings show another language once its dictionary is in.
  */
 import { useMemo } from "react";
-import type { LanguageSetting } from "./i18n/language.ts";
-import { LOCALE_TAGS } from "./i18n/current.ts";
-import { translate, type Translate } from "./i18n/translate.ts";
+import type { LanguageSetting } from "../../../../next/bridge/lib/i18n/language.ts";
+import { LOCALE_TAGS } from "../../../../next/bridge/lib/i18n/current.ts";
+import { translate, type Translate } from "../../../../next/bridge/lib/i18n/translate.ts";
 import { useResolvedLanguage } from "./settingsSelectors.ts";
 
 export { languageLoaded, loadLanguage } from "./i18n/dictionaries.ts";
-export { LANGUAGE_SETTINGS, resolveLanguage, type Language, type LanguageSetting } from "./i18n/language.ts";
-export { currentLanguage, currentLocale, LOCALE_TAGS, setCurrentLanguage } from "./i18n/current.ts";
-export { t, translate, type Translate, type Vars } from "./i18n/translate.ts";
+export { LANGUAGE_SETTINGS, resolveLanguage, type Language, type LanguageSetting } from "../../../../next/bridge/lib/i18n/language.ts";
+export { currentLanguage, currentLocale, LOCALE_TAGS, setCurrentLanguage } from "../../../../next/bridge/lib/i18n/current.ts";
+export { t, translate, type Translate, type Vars } from "../../../../next/bridge/lib/i18n/translate.ts";
 
 export const LANGUAGE_NAMES: Record<LanguageSetting, string> = { system: "System", en: "English", ko: "한국어", ja: "日本語", zh: "简体中文" };
 

@@ -5,7 +5,7 @@ import type { Machine } from "../../../../packages/protocol/machines.ts";
 import { StatusDot, type StatusDotState } from "./StatusDot.tsx";
 import { useT } from "../lib/i18n.ts";
 import { pcWay, usePcWayWord } from "../lib/pcWay.ts";
-import { serverIdOfPath, shellMode } from "../lib/shellMode.ts";
+import { serverIdOfPath, shellMode } from "../../../../next/bridge/lib/shellMode.ts";
 import { currentOtherPcs, otherPcServer } from "../lib/relay/otherPcs.ts";
 import { logoutWarningText, MachineLogoutMark, machineLogoutWarning } from "./MachineLogoutMark.tsx";
 
@@ -57,7 +57,7 @@ export interface MachineHeaderProps {
   current?: boolean;
   /** drawn in place of the name (the sidebar's rename field): the title is then no button */
   name?: ReactNode;
-  /** the start of its relay ID, when another PC listed goes by the same name (lib/pcNames.ts) */
+  /** the start of its relay ID, when another PC listed goes by the same name (next/bridge/lib/pcNames.ts) */
   tail?: string | undefined;
   titleRef?: Ref<HTMLButtonElement>;
   /** a status the header shows as a button of its own (the hosted app's carrier lost, whose dot says why): no PC action */

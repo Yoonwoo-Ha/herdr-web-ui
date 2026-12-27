@@ -1,6 +1,6 @@
 import { beforeEach, expect, it } from "bun:test";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
-import type { EventSourceLike } from "./transport.ts";
+import type { EventSourceLike } from "../../../../next/bridge/lib/transport.ts";
 import { keepStreamOrReads } from "./rosterFeed.ts";
 
 const desk = (name = "Desk"): Machine => ({ id: "local", name, kind: "local", enabled: true, state: "connected", error: null, snapshot: null });

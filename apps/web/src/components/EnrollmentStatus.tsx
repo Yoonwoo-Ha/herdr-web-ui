@@ -1,6 +1,6 @@
 import { useT } from "../lib/i18n.ts";
-import type { EnrollmentState } from "../lib/relay/device.ts";
-import type { EnrollmentCompletion } from "../lib/relay/shellState.ts";
+import type { EnrollmentState } from "../../../../next/bridge/lib/relay/device.ts";
+import type { EnrollmentCompletion } from "../../../../next/bridge/lib/relay/shellState.ts";
 
 const DETAIL_CLASS = "relay-shell-detail mt-3 mb-0 text-xs wrap-anywhere text-text-dim";
 

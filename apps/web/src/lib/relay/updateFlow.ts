@@ -2,17 +2,17 @@ import { MIN_SERVER_VERSION, MuxProtocolError } from "../../../../../packages/mu
 import { withServer } from "../../../../../packages/mux/relay-channel.ts";
 import type { UpdateStatus } from "../../../../../packages/protocol/update.ts";
 import { fetchUpdateStatus, requestUpdate } from "../api.ts";
-import { appShell, type AppShell } from "../appShell.ts";
+import { appShell, type AppShell } from "../../../../../next/bridge/lib/appShell.ts";
 import { setReady } from "../nextShell.ts";
-import { requestFreshShell } from "../shellMode.ts";
-import { setTransport } from "../transport.ts";
-import { relaySkew, reloadOnce } from "./skew.ts";
-import type { ReloadMemory } from "./skew.ts";
-import type { Attempt, PcUpdate, RelayShellState } from "./shellState.ts";
-import type { RelayTransport } from "./transport.ts";
-import { indexedDeviceStore, observedVersionOf, type ObservedVersion, type RelayDeviceStore, type SavedDevice } from "./device.ts";
+import { requestFreshShell } from "../../../../../next/bridge/lib/shellMode.ts";
+import { setTransport } from "../../../../../next/bridge/lib/transport.ts";
+import { relaySkew, reloadOnce } from "../../../../../next/bridge/lib/relay/skew.ts";
+import type { ReloadMemory } from "../../../../../next/bridge/lib/relay/skew.ts";
+import type { Attempt, PcUpdate, RelayShellState } from "../../../../../next/bridge/lib/relay/shellState.ts";
+import type { RelayTransport } from "../../../../../next/bridge/lib/relay/transport.ts";
+import { indexedDeviceStore, observedVersionOf, type ObservedVersion, type RelayDeviceStore, type SavedDevice } from "../../../../../next/bridge/lib/relay/device.ts";
 
-export type { ObservedVersion } from "./device.ts";
+export type { ObservedVersion } from "../../../../../next/bridge/lib/relay/device.ts";
 
 const UPDATE_MS = 15 * 60_000;
 const UPDATE_POLL_MS = 1000;

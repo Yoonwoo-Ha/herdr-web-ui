@@ -3,7 +3,7 @@ import { act } from "react";
 
 import { exportPublicKey, generateKeyPair } from "../../../../packages/mux/relay-e2ee.ts";
 import { encodeOffer } from "../../../../packages/mux/relay-offer.ts";
-import { STORE_PAGES } from "../lib/appShell.ts";
+import { STORE_PAGES } from "../../../../next/bridge/lib/appShell.ts";
 import { actUntil, openPage, type Page } from "../lib/page.fixture.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { AlertsPicture, ThemeStep } from "./SetupGuide.tsx";

@@ -12,7 +12,7 @@ import type { RelayShellProps } from "../../components/RelayShell.tsx";
 import { keepKnownPcs } from "../account/knownPcs.ts";
 import { indexedAccountStore, memoryAccountStore } from "../../../../../packages/account/store.ts";
 import { useHostedSignIn, type HostedSignIn } from "../account/hostedSignIn.ts";
-import type { RelayDevice } from "./device.ts";
+import type { RelayDevice } from "../../../../../next/bridge/lib/relay/device.ts";
 import { mountRelayShell, type RelayShellMount } from "./shell.tsx";
 import { shellAccountActions } from "../account/hostedSignIn.ts";
 

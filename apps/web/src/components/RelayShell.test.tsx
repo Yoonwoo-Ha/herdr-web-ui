@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, jest, mock } from "bun:tes
 import { act, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { openPage, type Page } from "../lib/page.fixture.ts";
-import type { MyPc } from "../lib/account/myPcs.ts";
+import type { MyPc } from "../../../../next/bridge/lib/account/myPcs.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { signInLink } from "./ConnectPhoneParts.tsx";
 import { keyIdGroups } from "./KeyId.tsx";

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AccessRefusal, HealthAuth, SecuritySummary } from "../../../../packages/protocol/protocol.ts";
 import { fetchBridgeHealth, pairDevice } from "./api.ts";
-import { thisDeviceKind, thisDeviceLabel, takePairCode } from "./phone.ts";
+import { thisDeviceKind, thisDeviceLabel, takePairCode } from "../../../../next/bridge/lib/phone.ts";
 import { canSignOut as authEndsHere } from "./signOut.ts";
 import { sameData } from "./useMachineRoster.ts";
 import { paired } from "./newScreens.ts";

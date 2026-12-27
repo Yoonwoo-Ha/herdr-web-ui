@@ -7,11 +7,11 @@ import { ACCOUNT_SIGN_OUT_EVENT } from "../../../../../packages/account/service.
 import { SignedOutError } from "../../../../../packages/account/service-wire.ts";
 import { forgetShown } from "../nextKept.ts";
 import { goOnToNext, inBuild, stayOnceUsed } from "../nextShell.ts";
-import { setTransport } from "../transport.ts";
-import type { SavedDevice } from "./device.ts";
-import { clearPcRemoved } from "./removedPcs.ts";
-import { failureOf, forgetsDevice, markRemovedPc, offerDigest, openWayOf, type Attempt } from "./shellState.ts";
-import type { RelayTransport } from "./transport.ts";
+import { setTransport } from "../../../../../next/bridge/lib/transport.ts";
+import type { SavedDevice } from "../../../../../next/bridge/lib/relay/device.ts";
+import { clearPcRemoved } from "../../../../../next/bridge/lib/relay/removedPcs.ts";
+import { failureOf, forgetsDevice, markRemovedPc, offerDigest, openWayOf, type Attempt } from "../../../../../next/bridge/lib/relay/shellState.ts";
+import type { RelayTransport } from "../../../../../next/bridge/lib/relay/transport.ts";
 import { installOtherPcs, routedTransport } from "./otherPcs.ts";
 import { shellOtherPcs } from "./otherPcsShell.ts";
 import { ConsentChangedError } from "./accountController.ts";

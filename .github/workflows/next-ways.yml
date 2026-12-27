@@ -8,10 +8,12 @@ on:
   pull_request:
     paths:
       - 'next/bridge/**'
+      - '!next/bridge/lib/**'
       - 'next/client/**'
       - 'next/protocol/**'
       - 'next/ways/**'
-      # what the client is built from beside its own folders. Of today's client (apps/web/src/lib) only what a page has
+      # what the client is built from beside its own folders. Of what it shares with today's client (next/bridge/lib
+      # and apps/web/src/lib) only what a page has
       # before it reaches a PC by an account or a pairing, which no way does
       - 'packages/account/**'
       - 'packages/crypto/**'
@@ -21,7 +23,7 @@ on:
       - 'packages/sdk/**'
       - 'packages/terminal/**'
       - 'apps/web/src/lib/nextKept.ts'
-      - 'apps/web/src/lib/relay/device.ts'
+      - 'next/bridge/lib/relay/device.ts'
       - 'package.json'
       - 'bun.lock'
       - 'scripts/ci-drop-microsoft-apt.sh'

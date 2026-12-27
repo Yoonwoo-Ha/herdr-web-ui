@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { pcLinksDeviceKey, type PcLinks } from "../../../../../packages/protocol/pc-links.ts";
 import { otherPcId } from "./otherPcs.ts";
 import { openPage } from "../page.fixture.ts";
-import { getTransport, setTransport } from "../transport.ts";
+import { getTransport, setTransport } from "../../../../../next/bridge/lib/transport.ts";
 import { usePcLinks } from "./pcLinks.ts";
 import { pcLinksAnswer, pcLinksRead } from "./pcLinksCache.ts";
 import { useReachedPcs } from "./pcLinksReach.ts";

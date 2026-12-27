@@ -44,7 +44,7 @@ import { userErrorMessage, type UserError } from "../lib/userError.ts";
 import { catchTypeAhead } from "../lib/typeAhead.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { passingFolder, recentDirectories } from "../lib/recent-directories.ts";
-import { serverIdOfPath } from "../lib/shellMode.ts";
+import { serverIdOfPath } from "../../../../next/bridge/lib/shellMode.ts";
 import { fetchAgentKindsCached, invalidateAgentKinds, peekAgentKinds } from "../lib/dialogCache.ts";
 import { optimisticRoster } from "../lib/optimisticRoster.ts";
 

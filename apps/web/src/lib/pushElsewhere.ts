@@ -6,7 +6,7 @@ export interface PushHolder {
 
 /**
  * Alerts are switched once for the site, while a browser at the hosted app holds one subscription for each PC, in the
- * worker of that PC's pages (lib/shellMode.ts). Those of the PCs whose pages are not open are ended here, in the browser,
+ * worker of that PC's pages (next/bridge/lib/shellMode.ts). Those of the PCs whose pages are not open are ended here, in the browser,
  * so a PC that is away needs no answer: its next push finds the subscription gone and it forgets it. `holders` are the
  * PCs' workers and `own` is this page's, whose subscription lib/push.ts ends with its PC told. What the browser could not end now is
  * ended the next time a page with alerts off loads or comes back into view (lib/useNotifications.ts).

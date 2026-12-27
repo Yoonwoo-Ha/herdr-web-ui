@@ -3,7 +3,7 @@ import type { WriteStamp } from "../../../../packages/protocol/input-ledger.ts";
 import type { HopMarks } from "../../../../packages/protocol/hop-marks.ts";
 import type { CarrierNotice, ConnectionState } from "./connectionState.ts";
 import type { ConnectionTrace } from "./connectionTrace.ts";
-import type { Transport } from "./transport.ts";
+import type { Transport } from "../../../../next/bridge/lib/transport.ts";
 import type { OvisChannel } from "../../../../packages/sdk/channel.ts";
 import type { SubmitResult } from "./ws.ts";
 
@@ -20,7 +20,7 @@ import type { SubmitResult } from "./ws.ts";
  *
  * A page that comes back from a freeze (a locked phone: its timers stood still FROZEN_MIN_MS or longer, and most of the
  * time it was hidden) likely holds a dead socket, and a person waits for it: each of the two pings gets only
- * WAKE_PROBE_RTTS of the link's round trips, at least WAKE_PROBE_MIN_MS, as a relay's carrier does (relay/transport.ts).
+ * WAKE_PROBE_RTTS of the link's round trips, at least WAKE_PROBE_MIN_MS, as a relay's carrier does (next/bridge/lib/relay/transport.ts).
  * A hidden tab whose timers run, once a minute at worst, is asked as at any other time.
  */
 export const PROBE_TIMEOUT_MS = 3_000;

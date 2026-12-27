@@ -5,13 +5,13 @@ import type { AccountService } from "../../../../../packages/account/service.ts"
 import { AccountServiceError, AccountServiceUnreachableError, sameSignIn, SignedOutError } from "../../../../../packages/account/service-wire.ts";
 import type { AccountStore } from "../../../../../packages/account/store.ts";
 import { AccountPcError, enrollOnPc, keepRemovals, PEER_STATUS_MS, linkThisDevice, needsLink, pcAccountStatus, planEnroll } from "../account/join.ts";
-import { deviceOs } from "../phone.ts";
+import { deviceOs } from "../../../../../next/bridge/lib/phone.ts";
 import { DEVICES_CHANGED_EVENT } from "../useRelay.ts";
-import type { SavedDevice, EnrollmentState, RelayDevice, RelayDeviceStore } from "./device.ts";
-import { offerOf } from "./shellState.ts";
-import type { EnrollmentCompletion } from "./shellState.ts";
+import type { SavedDevice, EnrollmentState, RelayDevice, RelayDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
+import { offerOf } from "../../../../../next/bridge/lib/relay/shellState.ts";
+import type { EnrollmentCompletion } from "../../../../../next/bridge/lib/relay/shellState.ts";
 import { AdmissionRefusedError, firstLinkRefusal } from "./firstLink.ts";
-import type { openRelayTransport, RelayTransport } from "./transport.ts";
+import type { openRelayTransport, RelayTransport } from "../../../../../next/bridge/lib/relay/transport.ts";
 import { sendAgainWhenBack } from "./networkRetry.ts";
 import type { EnrollOptions } from "./accountController.ts";
 

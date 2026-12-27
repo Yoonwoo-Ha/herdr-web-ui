@@ -7,7 +7,7 @@ import { activateSlot as activatedSlot, besideSide, MAX_SPLIT_SLOTS, closeSlots,
 import { paneDrag, type PaneDrag } from "./paneDrag.ts";
 import { noteAfterSelection, type LinkNote } from "./deepLink.ts";
 import { otherPcServer } from "./relay/otherPcs.ts";
-import { serverIdOfPath, shellMode } from "./shellMode.ts";
+import { serverIdOfPath, shellMode } from "../../../../next/bridge/lib/shellMode.ts";
 import { startPaneTiming } from "./deviceTimings.ts";
 import { tally, usageCounters, useShownCount } from "./usageCounters.ts";
 

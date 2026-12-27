@@ -30,7 +30,7 @@
  * Traceability: `apps/web/src/lib/relay/pcSweep.ts`
  */
 import { pcSweepOn, type PcSweepPorts } from "../apps/web/src/lib/relay/pcSweep.ts";
-import type { PcFinding, ProbeTarget } from "../apps/web/src/lib/relay/pcStatus.ts";
+import type { PcFinding, ProbeTarget } from "../next/bridge/lib/relay/pcStatus.ts";
 import type { RelayDevice } from "../packages/mux/relay-device.ts";
 
 type Id = "x" | "y";

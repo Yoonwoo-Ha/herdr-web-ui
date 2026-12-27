@@ -3,8 +3,8 @@ import { act, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { openPage, reactProps, type Page } from "../lib/page.fixture.ts";
 
-import type { MyPc } from "../lib/account/myPcs.ts";
-import type { PcStatus } from "../lib/relay/pcStatus.ts";
+import type { MyPc } from "../../../../next/bridge/lib/account/myPcs.ts";
+import type { PcStatus } from "../../../../next/bridge/lib/relay/pcStatus.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { AccountPcList, AccountSignIn, CheckPcsButton, accountPcStateText, listedPcStateText } from "./AccountPcs.tsx";
 

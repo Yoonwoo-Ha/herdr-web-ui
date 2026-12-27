@@ -8,7 +8,7 @@
  */
 import { openNext } from "./lib/nextShell.ts";
 import { applyThemeEntry, savedMarkdownStyle, savedThemeEntry, SETTINGS_STORAGE_KEY } from "./lib/themeBoot.ts";
-import { preloadDictionary } from "./lib/i18n/language.ts";
+import { preloadDictionary } from "../../../next/bridge/lib/i18n/language.ts";
 import { goOn } from "./lib/newScreens.ts";
 
 openNext();

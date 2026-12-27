@@ -6,10 +6,10 @@ import type { Machine } from "../../../../../packages/protocol/machines.ts";
 import { apiFetch } from "../host.ts";
 import { usePageVisible } from "../visibility.ts";
 import { OtherPcs } from "../relay/otherPcs.ts";
-import { notifySavedDeviceWrite, type ShellDeviceStore } from "../relay/device.ts";
+import { notifySavedDeviceWrite, type ShellDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
 import { pagePcDeps } from "../relay/pagePcDeps.ts";
-import { PC_RECHECK_MS } from "../relay/pcHub.ts";
-import type { PcRemoval } from "../relay/removedPcs.ts";
+import { PC_RECHECK_MS } from "../../../../../next/bridge/lib/relay/pcHub.ts";
+import type { PcRemoval } from "../../../../../next/bridge/lib/relay/removedPcs.ts";
 import { useSavedPairings } from "../relay/useSavedPairings.ts";
 import { browserCandidates, browserPcOpen } from "./browserPcOpen.ts";
 import type { usePageAccountCheck } from "./useAccountPcs.ts";
@@ -105,7 +105,7 @@ export async function migrateLegacyRelayPcs(
     return 0;
   }
   const activeIds = new Set<string>();
-  const store = deviceStore ?? (await import("../relay/device.ts")).indexedDeviceStore;
+  const store = deviceStore ?? (await import("../../../../../next/bridge/lib/relay/device.ts")).indexedDeviceStore;
   let migrated = 0;
   let stored = false;
   let cleanupFailed = false;

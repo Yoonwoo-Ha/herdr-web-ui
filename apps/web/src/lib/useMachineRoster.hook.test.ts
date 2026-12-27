@@ -7,7 +7,7 @@ import type { MachineEventSocket } from "./machineEventStream.ts";
 import type { MachineSessionRegistry } from "./machineSession.ts";
 import { openPage, type Page } from "./page.fixture.ts";
 import type { ServerMessage } from "../../../../packages/protocol/protocol.ts";
-import { CarrierDownError, getTransport, setTransport, type EventSourceLike } from "./transport.ts";
+import { CarrierDownError, getTransport, setTransport, type EventSourceLike } from "../../../../next/bridge/lib/transport.ts";
 import { recentDirectories } from "./recent-directories.ts";
 import { sameData, useRecentFolderMemory, useRosterEvents, useRosterLoader } from "./useMachineRoster.ts";
 import { expandMachineEvent, UNASKED_ROSTER_WIRE, wireMachineEvent } from "../../../../packages/protocol/compact-agents.ts";

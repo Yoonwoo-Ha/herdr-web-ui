@@ -6,7 +6,7 @@
  */
 import type { PairedDevice } from "../../../../packages/protocol/protocol.ts";
 import { fetchDevices, pairDevice, startPairing } from "./api.ts";
-import { thisDeviceKind, thisDeviceLabel } from "./phone.ts";
+import { thisDeviceKind, thisDeviceLabel } from "../../../../next/bridge/lib/phone.ts";
 
 export function singleFlight<T>(run: () => Promise<T>): () => Promise<T> {
   let out: Promise<T> | null = null;

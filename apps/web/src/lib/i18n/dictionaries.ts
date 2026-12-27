@@ -1,5 +1,5 @@
-import type { Language } from "./language.ts";
-import { DICTIONARIES } from "./translate.ts";
+import type { Language } from "../../../../../next/bridge/lib/i18n/language.ts";
+import { DICTIONARIES } from "../../../../../next/bridge/lib/i18n/translate.ts";
 
 /**
  * Brings the dictionaries (translate.ts reads them). Each language's comes on demand, so a page carries only the one it

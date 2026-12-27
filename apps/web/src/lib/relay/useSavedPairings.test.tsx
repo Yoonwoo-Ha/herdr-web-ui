@@ -7,15 +7,15 @@ import { act } from "react";
 
 import { MyPcRows } from "../../components/SettingsDevicesPage.tsx";
 import { resetLegacyRelayMigration, useBrowserTrees } from "../account/browserPcs.ts";
-import { ACCOUNT_PCS_CHANGED_EVENT } from "../account/myPcs.ts";
+import { ACCOUNT_PCS_CHANGED_EVENT } from "../../../../../next/bridge/lib/account/myPcs.ts";
 import { openPage, type Page } from "../page.fixture.ts";
 import { SettingsProvider } from "../settings.ts";
 import { until } from "../test-helpers.ts";
-import { nativeTransport, setTransport } from "../transport.ts";
+import { nativeTransport, setTransport } from "../../../../../next/bridge/lib/transport.ts";
 import { ACCOUNT_SIGN_OUT_EVENT } from "../../../../../packages/account/service.ts";
 import { ACCOUNT_SESSION_EVENT } from "../../../../../packages/account/store.ts";
 import type { Machine } from "../../../../../packages/protocol/machines.ts";
-import { indexedDeviceStore, notifySavedDeviceWrite, SAVED_PCS_CHANGED_EVENT, type RelayDevice } from "./device.ts";
+import { indexedDeviceStore, notifySavedDeviceWrite, SAVED_PCS_CHANGED_EVENT, type RelayDevice } from "../../../../../next/bridge/lib/relay/device.ts";
 import { otherPcId, OtherPcs, type OtherPcCandidate } from "./otherPcs.ts";
 
 const PC = "b".repeat(32);

@@ -41,7 +41,7 @@
       "apps/web/src/components/Sidebar.tsx": 96159,
       "apps/web/src/components/TabStrip.tsx": 88856,
       "apps/web/src/lib/i18n.ja.ts": 74212,
-      "apps/web/src/lib/relay/transport.ts": 88175,
+      "next/bridge/lib/relay/transport.ts": 88175,
       "packages/mux/relay-mux-engine.ts": 73299,
       "packages/protocol/protocol.ts": 75216,
       "scripts/chat-size-regression.ts": 94415,

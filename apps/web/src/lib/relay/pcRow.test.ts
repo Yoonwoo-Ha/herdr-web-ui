@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import type { MyPc } from "../account/myPcs.ts";
+import type { MyPc } from "../../../../../next/bridge/lib/account/myPcs.ts";
 import { pcRow, sameMachine, type PcRowFacts, type PcRowWord } from "./pcRow.ts";
 
 it("says Checking for a newly joined PC until its first relay finding", () => {

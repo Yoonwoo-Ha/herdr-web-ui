@@ -14,7 +14,7 @@ import { useEffect, useState } from "react";
 import type { BridgeHealth } from "../../../../../packages/protocol/machines.ts";
 import { fetchBridgeHealth } from "../api.ts";
 import { reserveTab } from "../externalLink.ts";
-import { inMacApp, inNativeApp } from "../nativeApp.ts";
+import { inMacApp, inNativeApp } from "../../../../../next/bridge/lib/nativeApp.ts";
 import { AccountService } from "../../../../../packages/account/service.ts";
 import { pcAccountServiceOf } from "../../../../../packages/account/service-wire.ts";
 import { beginSignIn, finishOwnSignIn, type SignInPurpose } from "../../../../../packages/account/signin.ts";

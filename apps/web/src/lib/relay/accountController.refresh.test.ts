@@ -5,8 +5,8 @@ import { knownPcs } from "../account/knownPcs.ts";
 import { newRecordId, signAccountRecord } from "../../../../../packages/crypto/account-records.ts";
 import { memoryAccountStore, newKey, type AccountSession, type AccountStore } from "../../../../../packages/account/store.ts";
 import { createAccountController } from "./accountController.ts";
-import type { RelayDevice, ShellDeviceStore } from "./device.ts";
-import type { AccountView } from "./shellState.ts";
+import type { RelayDevice, ShellDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
+import type { AccountView } from "../../../../../next/bridge/lib/relay/shellState.ts";
 import { createShellTestPage } from "./shell.fixture.ts";
 
 /**

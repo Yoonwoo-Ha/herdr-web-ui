@@ -3,7 +3,7 @@
  * this device for the account signed in then: a page that cannot read the account (no internet) still lists them, with no
  * word of their state. Nothing here opens or admits a PC: its row leads to its own page, which decides as it always does.
  */
-import type { MyPc } from "./myPcs.ts";
+import type { MyPc } from "../../../../../next/bridge/lib/account/myPcs.ts";
 import { dropKeptPcFacts } from "../relay/keptPcFacts.ts";
 
 export interface KnownPc { readonly server_id: string; readonly name: string }

@@ -5,7 +5,7 @@
 import { ACCOUNT_ENROLL_MAX, AccountRecordError, isAccountKeyEncoding, newRecordId, readAccountRecord, signAccountRecord } from "../../../../../packages/crypto/account-records.ts";
 import type { AddRecord, LinkRecord, RemoveRecord } from "../../../../../packages/crypto/account-records.ts";
 import { isSignInMethod, type SignInMethod } from "../../../../../packages/protocol/account-devices-api.ts";
-import type { RelayDevice, RelayDeviceStore } from "../relay/device.ts";
+import type { RelayDevice, RelayDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
 import type { AccountService } from "../../../../../packages/account/service.ts";
 import type { AccountKey, AccountStore } from "../../../../../packages/account/store.ts";
 

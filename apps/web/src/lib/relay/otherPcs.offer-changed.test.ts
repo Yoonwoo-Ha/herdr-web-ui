@@ -1,7 +1,7 @@
 import { TestClock } from "../../../../../packages/protocol/time.test-helpers.ts";
 import { afterEach, expect, it, spyOn } from "bun:test";
 import { SecurityOfferChangedError } from "../../../../../packages/mux/relay-channel.ts";
-import { clearPcRefusal, pcRefusal, refusePc } from "./pcRefusals.ts";
+import { clearPcRefusal, pcRefusal, refusePc } from "../../../../../next/bridge/lib/relay/pcRefusals.ts";
 import { OtherPcs, otherPcId, type AccountOtherPc, type OtherPcTransport } from "./otherPcs.ts";
 
 /**

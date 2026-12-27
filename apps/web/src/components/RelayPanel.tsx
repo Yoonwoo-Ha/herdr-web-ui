@@ -6,7 +6,7 @@ import "./RelayPanel.css";
 import { ApiError, type RelayOffer } from "@ovis/sdk/host";
 import { endPairing, requestRelayOffer, startPairing } from "../lib/api.ts";
 import { useT } from "../lib/i18n.ts";
-import { callNative, hasNativePlugin } from "../lib/nativeApp.ts";
+import { callNative, hasNativePlugin } from "../../../../next/bridge/lib/nativeApp.ts";
 import { failureText, announcePairingCode, PAIRING_CODE_EVENT, QR_CODE_ENDED_CHANNEL, tellOtherWindowsQrCodeEnded, type AnnouncedCode, type RelayState } from "../lib/useRelay.ts";
 import type { DirectFirewall, RelayStatus } from "../../../../packages/protocol/protocol.ts";
 import { RELAY_IDENTITY_SHARED } from "../../../../packages/protocol/relay-pass.ts";

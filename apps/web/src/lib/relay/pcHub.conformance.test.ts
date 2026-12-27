@@ -6,12 +6,12 @@ import { deriveServerId } from "../../../../../packages/crypto/relay-server-proo
 import { RelayAdmissionTimeoutError } from "../../../../../packages/mux/relay-channel.ts";
 import { useShellPcs, type ShellPcsDeps } from "../../components/ShellPcs.tsx";
 import { openPage } from "../page.fixture.ts";
-import { nativeTransport } from "../transport.ts";
+import { nativeTransport } from "../../../../../next/bridge/lib/transport.ts";
 import { OtherPcs, otherPcId } from "./otherPcs.ts";
-import type { PcFinding, ProbeTarget } from "./pcStatus.ts";
+import type { PcFinding, ProbeTarget } from "../../../../../next/bridge/lib/relay/pcStatus.ts";
 import { sweepLocks } from "./pcSweepLocks.fixture.ts";
 import { createPcSweep } from "./pcSweepOpen.ts";
-import type { RelayFailure } from "./shellState.ts";
+import type { RelayFailure } from "../../../../../next/bridge/lib/relay/shellState.ts";
 
 function target(name: string) {
   const { publicKey } = generateKeyPair();

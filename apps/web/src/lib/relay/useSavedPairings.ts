@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { SAVED_PCS_CHANGED_EVENT, savedPairingChanged, watchSavedDeviceWrites, type RelayDevice } from "./device.ts";
+import { SAVED_PCS_CHANGED_EVENT, savedPairingChanged, watchSavedDeviceWrites, type RelayDevice } from "../../../../../next/bridge/lib/relay/device.ts";
 
 const NONE: readonly RelayDevice[] = [];
 
@@ -20,7 +20,7 @@ export function useSavedPairings(enabled = true): readonly RelayDevice[] {
     let version = 0;
     const read = (): void => {
       const mine = ++version;
-      void import("./device.ts")
+      void import("../../../../../next/bridge/lib/relay/device.ts")
         .then(({ indexedDeviceStore }) => indexedDeviceStore.list())
         .then((rows) => {
           if (mine !== version) return;

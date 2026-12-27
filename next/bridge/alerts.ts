@@ -5,13 +5,13 @@ import type { Entity } from "../protocol/v1.ts";
 import { readAlertFilters, withAlertFilters } from "../../apps/web/src/lib/alertFilters.ts";
 import { indexedAccountService } from "../../packages/account/service.ts";
 import { watchAccountDoorbell } from "../../apps/web/src/lib/account/doorbell.ts";
-import { LANGUAGE_SETTINGS, resolveLanguage } from "../../apps/web/src/lib/i18n/language.ts";
+import { LANGUAGE_SETTINGS, resolveLanguage } from "./lib/i18n/language.ts";
 import { alertIsOver, closeAlerts, refreshNotificationState } from "../../apps/web/src/lib/notifications.ts";
 import { ensurePushSubscription, heldPushSubscription, pushSupported, registerPendingPush, removeOtherPushSubscriptions, removePushSubscription } from "../../apps/web/src/lib/push.ts";
-import { indexedDeviceStore, indexedPendingPush } from "../../apps/web/src/lib/relay/device.ts";
+import { indexedDeviceStore, indexedPendingPush } from "./lib/relay/device.ts";
 import { readPushHealth, refreshPushHealth } from "../../apps/web/src/lib/pushHealth.ts";
 import { SETTINGS_STORAGE_KEY } from "../../apps/web/src/lib/settingsKey.ts";
-import { setTransport, type Transport } from "../../apps/web/src/lib/transport.ts";
+import { setTransport, type Transport } from "./lib/transport.ts";
 import { fields, kept } from "./shown.ts";
 
 const settings = (): Record<string, unknown> => fields(kept(SETTINGS_STORAGE_KEY));

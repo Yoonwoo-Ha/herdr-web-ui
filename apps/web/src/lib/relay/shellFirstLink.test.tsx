@@ -9,16 +9,16 @@ import { RelayShell, type RelayShellProps } from "../../components/RelayShell.ts
 import { relayFailureText } from "../../components/relayFailureText.ts";
 import { memoryAccountStore } from "../../../../../packages/account/store.ts";
 import { translate, type Vars } from "../i18n.ts";
-import { nativeTransport, setTransport } from "../transport.ts";
-import type { RelayDevice, ShellDeviceStore, SavedDevice } from "./device.ts";
+import { nativeTransport, setTransport } from "../../../../../next/bridge/lib/transport.ts";
+import type { RelayDevice, ShellDeviceStore, SavedDevice } from "../../../../../next/bridge/lib/relay/device.ts";
 import { ADMISSION_WAIT_MS, LINK_RETRY_MAX_MS } from "./accountController.ts";
 import { readSeenPcs } from "../account/seenPcs.ts";
 import { prepareHandoff } from "./pairingHandoff.ts";
-import { setShellRoute } from "./shellRoute.ts";
+import { setShellRoute } from "../../../../../next/bridge/lib/relay/shellRoute.ts";
 import { mountRelayShell } from "./shell.tsx";
 import { ACCOUNT_STEPS_WAIT_MS } from "./shellConnect.ts";
 import { createShellTestPage } from "./shell.fixture.ts";
-import { RelayTransport, type RelayTransportOptions } from "./transport.ts";
+import { RelayTransport, type RelayTransportOptions } from "../../../../../next/bridge/lib/relay/transport.ts";
 
 const t = (key: string, vars?: Vars): string => translate("en", key, vars);
 const OLDER_ID = "12".repeat(8);

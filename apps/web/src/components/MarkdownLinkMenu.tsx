@@ -9,7 +9,7 @@ import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
 import { LONG_PRESS_CLICK_MS, LONG_PRESS_MS, LONG_PRESS_SLOP } from "./TabStrip.tsx";
 import { copyText } from "../lib/clipboard.ts";
 import { useT } from "../lib/i18n.ts";
-import { inAndroidApp } from "../lib/nativeApp.ts";
+import { inAndroidApp } from "../../../../next/bridge/lib/nativeApp.ts";
 import { inIosHomeScreenApp } from "../lib/safariLinks.ts";
 import { useSettingsSelector } from "../lib/settingsSelectors.ts";
 import { openExternal } from "../lib/externalLink.ts";

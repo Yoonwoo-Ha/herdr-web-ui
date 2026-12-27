@@ -9,7 +9,7 @@ import { storedBackgroundFolded, storedWorktreeCollapsed } from "../components/S
 import type { PaneActions } from "../components/PaneCanvas.tsx";
 import { worktreesStartHere } from "./repositoryWorkspaces.ts";
 import { sessionHistoryListAgent, sessionHistorySourcePane } from "./sessionHistory.ts";
-import { shellMode } from "./shellMode.ts";
+import { shellMode } from "../../../../next/bridge/lib/shellMode.ts";
 import { rosterPanes } from "./dagPane.ts";
 import { adjacentTabPane, adjacentWorkspacePane, agentStepOrder, drawnAgentList, numberedTabPane, drawnWorkspaceRows, sidebarWorkspaceSteps, stepAgent, zoomedAway, type AgentTarget, type ViewedPane } from "./adjacentTarget.ts";
 import { askAddConnection } from "./addConnectionRequest.ts";

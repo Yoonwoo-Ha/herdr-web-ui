@@ -8,7 +8,7 @@ import { BrowserErrorCaptureEnum, Window } from "happy-dom";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { stubGlobals } from "./test-helpers.ts";
-import { currentLanguage, setCurrentLanguage } from "./i18n/current.ts";
+import { currentLanguage, setCurrentLanguage } from "../../../../next/bridge/lib/i18n/current.ts";
 
 const GLOBALS = ["window", "document", "navigator", "getComputedStyle", "Node", "Element", "HTMLElement", "SVGElement", "DOMRect", "requestAnimationFrame", "cancelAnimationFrame", "IS_REACT_ACT_ENVIRONMENT"] as const;
 

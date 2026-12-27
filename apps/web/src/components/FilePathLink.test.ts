@@ -6,7 +6,7 @@ import { OpenFileContext } from "../lib/filePaths.ts";
 import { FileNameLookupContext, useFileNameLookup } from "../lib/fileNameLookup.ts";
 import { MachineContext } from "../lib/machineContext.tsx";
 import { SettingsProvider } from "../lib/settings.ts";
-import { nativeTransport, setTransport } from "../lib/transport.ts";
+import { nativeTransport, setTransport } from "../../../../next/bridge/lib/transport.ts";
 import { Markdown } from "./Markdown.tsx";
 
 let page: Page;

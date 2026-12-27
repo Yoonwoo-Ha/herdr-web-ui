@@ -3,20 +3,20 @@ import type { TelemetryOpenWay } from "../../../../../packages/protocol/telemetr
 import { usageCounters } from "../usageCounters.ts";
 import { accountDevice, withAccountDevice } from "../account/accountDevice.ts";
 import type { SignInKey } from "../../../../../packages/account/store.ts";
-import type { PcNameSources } from "../pcNames.ts";
-import { serverIdOfPath } from "../shellMode.ts";
-import type { RelaySocket } from "./channel.ts";
-import { indexedDeviceStore } from "./device.ts";
+import type { PcNameSources } from "../../../../../next/bridge/lib/pcNames.ts";
+import { serverIdOfPath } from "../../../../../next/bridge/lib/shellMode.ts";
+import type { RelaySocket } from "../../../../../next/bridge/lib/relay/channel.ts";
+import { indexedDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
 import { pagePcDeps } from "./pagePcDeps.ts";
 import { OtherPcs, type AccountOtherPc, type OtherPcsDeps } from "./otherPcs.ts";
 import { accountOpenablePcs, accountOtherRows } from "./pcPick.ts";
-import { pairingTakesOver } from "./pcHub.ts";
-import type { ProbeTarget } from "./pcStatus.ts";
-import { askRefusingPcVersion } from "./pcVersion.ts";
+import { pairingTakesOver } from "../../../../../next/bridge/lib/relay/pcHub.ts";
+import type { ProbeTarget } from "../../../../../next/bridge/lib/relay/pcStatus.ts";
+import { askRefusingPcVersion } from "../../../../../next/bridge/lib/relay/pcVersion.ts";
 import { forgetOfflineFinding, keepFinding } from "./keptPcFacts.ts";
-import { markPcRemoved } from "./removedPcs.ts";
-import { accountKeyFailure, failureOf, forgetsDevice, offerOf, type AccountView } from "./shellState.ts";
-import { openRelayTransport } from "./transport.ts";
+import { markPcRemoved } from "../../../../../next/bridge/lib/relay/removedPcs.ts";
+import { accountKeyFailure, failureOf, forgetsDevice, offerOf, type AccountView } from "../../../../../next/bridge/lib/relay/shellState.ts";
+import { openRelayTransport } from "../../../../../next/bridge/lib/relay/transport.ts";
 
 /**
  * The hosted app's list of other PCs (otherPcs.ts) on the page of a PC: each opens as the PC's own page would, on the

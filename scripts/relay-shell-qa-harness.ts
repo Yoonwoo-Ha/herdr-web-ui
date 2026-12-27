@@ -293,7 +293,7 @@ export async function relayShellHarness(tree: RelayServerTree) {
   const started = Date.now();
   const note = (line: string): void => { report.push(`[${((Date.now() - started) / 1000).toFixed(1)}s] ${line}`); };
 
-  /** Saved PCs, written as lib/relay/device.ts writes them, with a real non-extractable key. */
+  /** Saved PCs, written as next/bridge/lib/relay/device.ts writes them, with a real non-extractable key. */
   const seed = async (page: Page, entries: Seeded[]): Promise<void> => {
     await page.evaluate(async (entries) => {
       const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);

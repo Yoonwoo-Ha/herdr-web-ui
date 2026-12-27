@@ -6,10 +6,10 @@ import { act } from "react";
 import { FileViewer } from "./FileViewer.tsx";
 import type { FileInfo } from "../../../../packages/protocol/files.ts";
 import { PREVIEW_BUDGET_MS } from "../lib/markdownPreview.ts";
-import { relayResourceUrl } from "../lib/relay/resources.ts";
+import { relayResourceUrl } from "../../../../next/bridge/lib/relay/resources.ts";
 import { SAVE_MAX_BYTES, SAVE_PLUGIN } from "../lib/saveImage.ts";
 import { SettingsProvider } from "../lib/settings.ts";
-import { nativeTransport, setTransport, type Transport } from "../lib/transport.ts";
+import { nativeTransport, setTransport, type Transport } from "../../../../next/bridge/lib/transport.ts";
 
 // Download in the file viewer inside the Android app, whose WebView drops a download link without a
 // word: the viewer reads the file through the transport and hands it to the app, which saves it to

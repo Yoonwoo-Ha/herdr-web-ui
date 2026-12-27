@@ -2,7 +2,7 @@ import { LOCAL_MACHINE, type Machine } from "../../../../packages/protocol/machi
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { looksLikeKey } from "../../../../packages/protocol/secret-prompt.ts";
 import { HELD_RECORD_VERSION, restoreDraft } from "./draft.ts";
-import { serverIdOfPath } from "./shellMode.ts";
+import { serverIdOfPath } from "../../../../next/bridge/lib/shellMode.ts";
 
 /**
  * herdr gives pane IDs out again once it is replaced (#1608), and a pane's unsent state is stored

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, jest, mock } from "bun:test";
-import type { OtherPcCandidate, OtherPcTransport } from "../../apps/web/src/lib/relay/otherPc.ts";
-import { asEventStream } from "../../apps/web/src/lib/relay/relayStreams.ts";
-import { CarrierDownError } from "../../apps/web/src/lib/transport.ts";
+import type { OtherPcCandidate, OtherPcTransport } from "./lib/relay/otherPc.ts";
+import { asEventStream } from "./lib/relay/relayStreams.ts";
+import { CarrierDownError } from "./lib/transport.ts";
 import { onlyTunnels, type Opens, withTunnel } from "./tunnel.ts";
 
 const PC = "a".repeat(32), saved = { server_id: PC, saved: { deviceId: "d1" } } as OtherPcCandidate, ID = `${PC}.d1`;

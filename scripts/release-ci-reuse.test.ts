@@ -942,6 +942,11 @@ describe("ci.yml", () => {
       expect(await own(old)).toBe("draft=false\nintegration=false\nnext_only=true\ncode=true\nbrowser=false\nserver=true\n");
       expect(await own(git("rev-parse", `${old}^`))).not.toContain("next_only");
       for (const beside of ["package.json", "bun.lock", ".github/workflows/ci.yml", "apps/host/next.ts", "docs/next/a.md"]) expect(await queued(put("next/server/list.ts", beside)), beside).toBe(ALL);
+      // next/bridge/lib/ is built into the old Ovis's page too, so a change to it takes all of that one's tests
+      for (const both of ["next/bridge/lib/transport.ts", "next/bridge/lib/relay/channel.test.ts"]) expect(await queued(put("next/client/page.tsx", both)), both).toBe(ALL);
+      const shared = put("next/bridge/lib/relay/channel.ts");
+      expect(await own(shared)).toBe("draft=false\ncode=true\nbrowser=true\nserver=true\n");
+      expect(await queued(put("next/bridge/pcs.ts"))).toBe(LEFT_OUT);
       const unmoved = git("rev-parse", "HEAD");
       git("mv", "apps/host/next.ts", "next/moved.ts");
       git("commit", "-q", "-m", "moved in");

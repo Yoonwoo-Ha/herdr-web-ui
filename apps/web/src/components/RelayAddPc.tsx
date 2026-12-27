@@ -2,10 +2,10 @@ import { Fragment, useCallback, useEffect, useId, useRef, useState, useSyncExter
 import { ChevronRight, type LucideIcon } from "lucide-react";
 
 import { useT, type Translate } from "../lib/i18n.ts";
-import { callNative, hasNativeMethod, hasNativePlugin } from "../lib/nativeApp.ts";
+import { callNative, hasNativeMethod, hasNativePlugin } from "../../../../next/bridge/lib/nativeApp.ts";
 import { ACCOUNT_PROVIDERS } from "../../../../packages/account/store.ts";
 import { ANSWER_SECONDS, openFailure, parseAddress, publicHttp, signInCode, sshLogin, WEB_ADDRESS_RULES } from "../../../../packages/protocol/pc-address.ts";
-import { serverIdOfPath, serverScopePath } from "../lib/shellMode.ts";
+import { serverIdOfPath, serverScopePath } from "../../../../next/bridge/lib/shellMode.ts";
 import { confirmOffline, navigatorOffline } from "../lib/useOffline.ts";
 
 /** The phone app's QR scanner (@capacitor/barcode-scanner, apps/mobile/package.json) and its SSH screen (Android's OvisSsh). */

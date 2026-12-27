@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import type { FileInfo } from "../../../../packages/protocol/protocol.ts";
 
 import { MAX_INLINE_IMAGE_BYTES, markdownImagePath, markdownImagePreview } from "./markdownImages.ts";
-import { nativeTransport, setTransport } from "./transport.ts";
+import { nativeTransport, setTransport } from "../../../../next/bridge/lib/transport.ts";
 
 afterEach(() => { setTransport(nativeTransport); });
 

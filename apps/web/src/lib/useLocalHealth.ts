@@ -5,7 +5,7 @@ import { fetchHealth } from "./api.ts";
 import type { HealthInfo } from "@ovis/sdk/host";
 import { applyHealthRead, healthFreshness, machineHealth, type HealthBook } from "./healthPresentation.ts";
 import { sameData } from "./useMachineRoster.ts";
-import { CarrierDownError } from "./transport.ts";
+import { CarrierDownError } from "../../../../next/bridge/lib/transport.ts";
 
 export function useLocalHealth() {
   const healthBook = useRef<HealthBook<HealthInfo>>(new Map());

@@ -4,7 +4,7 @@
  * decided by accountOpenablePcs and openablePcs (pcPick.ts), never by this.
  */
 import type { DeviceRoute } from "../../../../../packages/protocol/access.ts";
-import type { PcFinding, PcStatus } from "./pcStatus.ts";
+import type { PcFinding, PcStatus } from "../../../../../next/bridge/lib/relay/pcStatus.ts";
 
 export type PcReach =
   | { readonly kind: "on"; readonly route: DeviceRoute }

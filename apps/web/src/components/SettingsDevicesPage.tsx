@@ -6,11 +6,11 @@ import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } 
 import { EyeOff, Pencil, Plug, Plus, Trash2, Unplug } from "lucide-react";
 
 import { useInstallPrompt } from "../lib/install.ts";
-import { changePc, inNativeApp } from "../lib/nativeApp.ts";
+import { changePc, inNativeApp } from "../../../../next/bridge/lib/nativeApp.ts";
 import { demoBuild } from "../lib/demo.ts";
 import { loadSavedPcs } from "../lib/relay/savedPcs.ts";
 import { failureText, inRelayShell, useRelay, type RelayState } from "../lib/useRelay.ts";
-import { serverIdOfPath, shellMode } from "../lib/shellMode.ts";
+import { serverIdOfPath, shellMode } from "../../../../next/bridge/lib/shellMode.ts";
 import { useSettings } from "../lib/settings.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
 import { ListReason } from "./ListReason.tsx";
@@ -19,7 +19,7 @@ import { PcLoadSetting } from "./MachineStats.tsx";
 import type { Machine, MachineSettings } from "../../../../packages/protocol/machines.ts";
 import { canHideMachine, isMachineShown, setHiddenMachines, useHiddenMachines, withMachineHidden } from "../lib/hiddenMachines.ts";
 import { fetchRemoteAccess, requestRelayOffer, machineRequest } from "../lib/api.ts";
-import { isLoopbackHost, labelDevice, phonePlan, tailnetHost, tailscalePlan } from "../lib/phone.ts";
+import { isLoopbackHost, labelDevice, phonePlan, tailnetHost, tailscalePlan } from "../../../../next/bridge/lib/phone.ts";
 import type { HealthAuth, PairedDevice, RemoteAccess } from "../../../../packages/protocol/protocol.ts";
 import type { SecurityFacts } from "../lib/useAccess.ts";
 import { DevicesPanel } from "./DevicesPanel.tsx";
@@ -33,7 +33,7 @@ import { useAccountRowHint } from "../lib/account/accountRowHint.ts";
 import { useAccountDevices } from "../lib/account/accountLists.ts";
 import { shellAccountActions, useHostedAccount } from "../lib/account/hostedSignIn.ts";
 import { AccountPcRows, NameTail, NoAccountPcHint } from "./AccountPcs.tsx";
-import { nameTails, tailedName } from "../lib/pcNames.ts";
+import { nameTails, tailedName } from "../../../../next/bridge/lib/pcNames.ts";
 import { machineStatusDot } from "./machineStatusDot.ts";
 import { manageActions } from "./MachineSidebar.tsx";
 import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
@@ -44,13 +44,13 @@ import { AccountPcError, pcAccountStatus, type PcAccountStatus } from "../lib/ac
 import { pcServiceHere } from "../lib/account/ownWindow.ts";
 import { ownWindowOfAccount } from "../lib/account/addThisPc.ts";
 import { apiFetch } from "../lib/host.ts";
-import type { MyPc } from "../lib/account/myPcs.ts";
+import type { MyPc } from "../../../../next/bridge/lib/account/myPcs.ts";
 import { closedBySignIn, ConnectPhoneDialog, relayOffered, relayPending, startsCodes } from "./ConnectPhoneDialog.tsx";
 import { ACCOUNT_QR_WATCH_EVENT, accountQrNoticeWaiting } from "../lib/accountQrWatch.ts";
 import { ADD_CONNECTION_EVENT, takeAddConnection, type AddConnectionTab } from "../lib/addConnectionRequest.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { otherPcServer } from "../lib/relay/otherPcs.ts";
-import type { RelayDevice } from "../lib/relay/device.ts";
+import type { RelayDevice } from "../../../../next/bridge/lib/relay/device.ts";
 import { useSavedPairings } from "../lib/relay/useSavedPairings.ts";
 
 
@@ -439,7 +439,7 @@ export function MyPcRows({ machines, accountPcs, onAccountChanged, relayKey, wat
       {removing !== null && <ConfirmDialog title={t("Remove PC {name}?", { name: removing.name })} body={t("Removes this PC here. To end its access too, revoke it under Settings → PCs & devices on that PC.")} confirmLabel={t("Remove PC")}
         onConfirm={async () => {
           if (removing.saved !== undefined) {
-            const { indexedDeviceStore } = await import("../lib/relay/device.ts");
+            const { indexedDeviceStore } = await import("../../../../next/bridge/lib/relay/device.ts");
             // Another window may have paired this PC again while the dialog was open.
             const { server_id, device_id, public_spki } = removing.saved;
             await indexedDeviceStore.removeRow(server_id, device_id, public_spki);

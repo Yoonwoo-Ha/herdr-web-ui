@@ -11,7 +11,7 @@
 set -euo pipefail
 
 client='^(apps/web/(src|public)|packages/terminal|next/(client|bridge)|changelog\.d)/.|^apps/web/index\.html$'
-shared='^apps/web/src/lib/(account|relay|i18n)/|^apps/web/src/lib/(nativeApp|shellMode|pcNames|phone|settings(-model|-sanitize)?|agentLaunchMode|keyBar|keys|shortcutBindings|webPanel|i18n(\.(ko|ja|zh))?|themes(\.generated)?|theme(Boot|Contrast|Derive|For|Roles)|customThemes|fontFamily|typography|filePaths|filePresentation|namedAgentGroups|sidebarPins|workspaceOrder|tabOrder)\.ts$|^packages/terminal/(colorMath|platform)\.ts$'
+shared='^(apps/web/src|next/bridge)/lib/(account|relay|i18n)/|^next/bridge/lib/(nativeApp|shellMode|pcNames|phone)\.ts$|^apps/web/src/lib/(settings(-model|-sanitize)?|agentLaunchMode|keyBar|keys|shortcutBindings|webPanel|i18n(\.(ko|ja|zh))?|themes(\.generated)?|theme(Boot|Contrast|Derive|For|Roles)|customThemes|fontFamily|typography|filePaths|filePresentation|namedAgentGroups|sidebarPins|workspaceOrder|tabOrder)\.ts$|^packages/terminal/(colorMath|platform)\.ts$'
 
 seen=0
 while IFS= read -r path || [ -n "$path" ]; do

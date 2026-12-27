@@ -1,8 +1,8 @@
-import type { MyPc } from "../account/myPcs.ts";
+import type { MyPc } from "../../../../../next/bridge/lib/account/myPcs.ts";
 import { keptOpenFailure } from "./keptPcFacts.ts";
-import { accountLaunchOff } from "./pcOpenability.ts";
-import type { PcFinding, PcStatus } from "./pcStatus.ts";
-import type { RelayShellState } from "./shellState.ts";
+import { accountLaunchOff } from "../../../../../next/bridge/lib/relay/pcOpenability.ts";
+import type { PcFinding, PcStatus } from "../../../../../next/bridge/lib/relay/pcStatus.ts";
+import type { RelayShellState } from "../../../../../next/bridge/lib/relay/shellState.ts";
 
 type Checks = ReadonlyMap<string, PcStatus>;
 

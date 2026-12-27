@@ -13,7 +13,7 @@ import { otherPcId } from "../lib/relay/otherPcs.ts";
 import { withPausedPc } from "../lib/relay/pausedPc.fixture.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
 import { paneLifetimes } from "../lib/paneLifetime.ts";
-import { getTransport, setTransport } from "../lib/transport.ts";
+import { getTransport, setTransport } from "../../../../next/bridge/lib/transport.ts";
 import { EMPTY_DRAFT } from "../lib/draft.ts";
 import { PaneFindContext } from "./PaneCanvas.tsx";
 import { PagePcs } from "./PagePcs.tsx";

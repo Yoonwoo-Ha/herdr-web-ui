@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { compareVersions, parseVersion } from "../apps/web/src/lib/relay/skew.ts";
+import { compareVersions, parseVersion } from "../next/bridge/lib/relay/skew.ts";
 
 /** Pure fixture setup, separate from the browser script so unit tests start no PC or herdr. */
 export function relayShellQaVersions(shellVersion: string, minServerVersion: string): { readonly below: string; readonly newer: string } {

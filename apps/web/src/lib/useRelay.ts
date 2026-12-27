@@ -3,7 +3,7 @@ import type { PairingCode, RelayStatus } from "../../../../packages/protocol/pro
 import { ApiError } from "@ovis/sdk/host";
 import { fetchRelay, requestRelay, requestRelayDirect } from "./api.ts";
 import { t } from "./i18n.ts";
-import { shellMode } from "./shellMode.ts";
+import { shellMode } from "../../../../next/bridge/lib/shellMode.ts";
 import { useServerStatus } from "./useServerStatus.ts";
 
 /**

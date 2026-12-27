@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { revokeResourceUrl } from "./relay/resources.ts";
-import { getTransport, serverResourceUrl, usesRelay } from "./transport.ts";
+import { revokeResourceUrl } from "../../../../next/bridge/lib/relay/resources.ts";
+import { getTransport, serverResourceUrl, usesRelay } from "../../../../next/bridge/lib/transport.ts";
 
 export interface ResourceUrlState {
   readonly url: string | null;

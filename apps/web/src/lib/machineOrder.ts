@@ -4,7 +4,7 @@
  */
 
 import { createKept } from "./kept.ts";
-import { serverIdOfPath, shellMode } from "./shellMode.ts";
+import { serverIdOfPath, shellMode } from "../../../../next/bridge/lib/shellMode.ts";
 
 interface HasId { id: string }
 

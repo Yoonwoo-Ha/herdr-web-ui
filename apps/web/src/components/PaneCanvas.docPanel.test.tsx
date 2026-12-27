@@ -7,7 +7,7 @@ import { openPage, type Page } from "../lib/page.fixture.ts";
 import { panelLists, type PanelList } from "../lib/panelLists.ts";
 import { isLayoutResizing } from "../lib/resizeHold.ts";
 import { SettingsProvider } from "../lib/settings.ts";
-import { nativeTransport, setTransport } from "../lib/transport.ts";
+import { nativeTransport, setTransport } from "../../../../next/bridge/lib/transport.ts";
 import { PaneCanvas } from "./PaneCanvas.tsx";
 
 const TUI = appLayoutOf({ version: "0.9.5", protocol: 22 });

@@ -21,7 +21,7 @@
  * `--full`), each deadline's timer on time or late.
  * Left out: when the owner lets it wait (`transport.ts`, `mayWait`), a second relay (`relay-search.tla.ts`), what the lanes report for the next attempt (`relay-resume-policy.tla.ts`), a second attempt, and the bytes.
  *
- * Traceability: `packages/mux/relay-resume.ts`, `packages/mux/relay-channel.ts`, `apps/web/src/lib/relay/transport.ts`
+ * Traceability: `packages/mux/relay-resume.ts`, `packages/mux/relay-channel.ts`, `next/bridge/lib/relay/transport.ts`
  */
 import { FULL } from "./bounds.ts";
 import type { ResumeAnswer, ResumeClient, ResumeTrafficKeys } from "../packages/crypto/resume-keys.ts";

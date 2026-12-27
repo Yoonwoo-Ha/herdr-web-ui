@@ -1,5 +1,5 @@
 import { useCallback, useContext, useRef, useSyncExternalStore } from "react";
-import type { Language } from "./i18n/language.ts";
+import type { Language } from "../../../../next/bridge/lib/i18n/language.ts";
 import type { Settings } from "./settings-model.ts";
 import { ResolvedLanguageContext, SettingsStoreContext, type SettingsStore } from "./settings-context.ts";
 import * as settingsModule from "./settings.ts";

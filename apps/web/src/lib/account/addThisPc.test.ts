@@ -1,7 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { generateKeyPair, exportPublicKey, importPublicKey } from "../../../../../packages/mux/relay-e2ee.ts";
 import { deriveServerId } from "../../../../../packages/crypto/relay-server-proof.ts";
-import { nativeTransport, setTransport } from "../transport.ts";
+import { nativeTransport, setTransport } from "../../../../../next/bridge/lib/transport.ts";
 import { AddPcWaitOver, AddPcWaitToken } from "./addPcWait.ts";
 import { addInOnePress, ownWindowHere, ownWindowOfAccount, keepAddPcWaiting, listOfferedPc, listThisPc, listedInAccount, onAddPcWaiting, pagePc, pcAnswers, takeOnePress } from "./addThisPc.ts";
 import { FakeAccountService } from "../../../../../packages/mux/account-service-fake.ts";

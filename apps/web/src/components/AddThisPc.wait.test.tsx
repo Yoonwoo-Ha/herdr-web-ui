@@ -16,7 +16,7 @@ import { AddPcWait, AddPcWaitToken } from "../lib/account/addPcWait.ts";
 import { addPcWaitHost, keepAddPcWaiting } from "../lib/account/addThisPc.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { SettingsProvider } from "../lib/settings.ts";
-import { nativeTransport, setTransport } from "../lib/transport.ts";
+import { nativeTransport, setTransport } from "../../../../next/bridge/lib/transport.ts";
 import { AddThisPc } from "./AddThisPc.tsx";
 
 const START = Date.parse("2026-11-10T03:00:00Z");

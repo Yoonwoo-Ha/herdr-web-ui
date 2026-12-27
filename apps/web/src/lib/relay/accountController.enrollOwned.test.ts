@@ -10,10 +10,10 @@ import { memoryAccountStore, newKey, type AccountKey, type AccountSession, type 
 import { DEVICES_CHANGED_EVENT } from "../useRelay.ts";
 import { createAccountController, type EnrollOptions } from "./accountController.ts";
 import { AdmissionRefusedError } from "./firstLink.ts";
-import { offerOf } from "./shellState.ts";
-import { enrollmentOf, type RelayDevice, type SavedDevice, type ShellDeviceStore } from "./device.ts";
+import { offerOf } from "../../../../../next/bridge/lib/relay/shellState.ts";
+import { enrollmentOf, type RelayDevice, type SavedDevice, type ShellDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
 import { createShellTestPage } from "./shell.fixture.ts";
-import { RelayTransport } from "./transport.ts";
+import { RelayTransport } from "../../../../../next/bridge/lib/relay/transport.ts";
 
 /**
  * Pins what one enrollment (accountController's enroll and the enrollOwned it runs) does, in the order it does it: every

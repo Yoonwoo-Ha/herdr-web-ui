@@ -1,6 +1,6 @@
 import type { FileInfo } from "../../../../packages/protocol/protocol.ts";
 import { fileUriPath } from "../../../../packages/protocol/fileUri.ts";
-import { serverResourceUrl } from "./transport.ts";
+import { serverResourceUrl } from "../../../../next/bridge/lib/transport.ts";
 
 /** Bigger images are offered as a download: a phone decodes an image whole. */
 export const MAX_INLINE_IMAGE_BYTES = 20 * 1024 * 1024;

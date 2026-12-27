@@ -1,0 +1,18 @@
+{
+  "extends": "../../../tsconfig.json",
+  "compilerOptions": {
+    "exactOptionalPropertyTypes": true,
+    "lib": ["ES2022", "ES2024.Promise", "ESNext.Disposable", "DOM", "DOM.Iterable"],
+    "types": ["react", "react-dom", "vite/client"],
+    "composite": true,
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "rootDir": ".",
+    "outDir": "../../../.tsbuild/next-bridge-lib",
+    "tsBuildInfoFile": "../../../.tsbuild/next-bridge-lib.tsbuildinfo"
+  },
+  "references": [{ "path": "../../../packages/crypto/vendor/paseo-e2ee" }, { "path": "../../../packages/account/tsconfig.web.json" }, { "path": "../../../packages/crypto/tsconfig.web.json" }, { "path": "../../../packages/protocol/tsconfig.web.json" }, { "path": "../../../packages/mux/tsconfig.web.json" }],
+  "include": ["."],
+  "exclude": ["**/*.test.ts", "**/*.fixture.ts"]
+}

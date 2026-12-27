@@ -7,7 +7,7 @@
  * what it said: a page an agent writes again runs its new scripts too, in the same sandbox as before.
  */
 import { browserStorage } from "./firstHints.ts";
-import { serverIdOfPath, shellMode } from "./shellMode.ts";
+import { serverIdOfPath, shellMode } from "../../../../next/bridge/lib/shellMode.ts";
 
 const KEY = "ovis:page-scripts";
 const KEPT = 100;

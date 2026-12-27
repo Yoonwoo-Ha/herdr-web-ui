@@ -3,7 +3,7 @@
  * is shown, is pressed or loses its network, and the PC lets the newest in.
  *
  * Drives the PC's `SignedInSessions` (`apps/host/relay/admissions.ts`) and each window's `PcPlace`
- * (`apps/web/src/lib/relay/pcPlace.ts`), with the few lines of `RelayTransport` around it (`failed`, `wake`, `reconnectNow`)
+ * (`next/bridge/lib/relay/pcPlace.ts`), with the few lines of `RelayTransport` around it (`failed`, `wake`, `reconnectNow`)
  * written out as actions.
  *
  * Verifies:
@@ -22,11 +22,11 @@
  * a restart of the PC, so it comes back in the background too. `aRoundEnds` holds for the round that starts.
  * Left out: a PC full of other devices, the carriers an app races, and a window's resume that the PC refuses for another reason.
  *
- * Traceability: `apps/host/relay/admissions.ts`, `apps/web/src/lib/relay/pcPlace.ts`, `apps/web/src/lib/relay/transport.ts`
+ * Traceability: `apps/host/relay/admissions.ts`, `next/bridge/lib/relay/pcPlace.ts`, `next/bridge/lib/relay/transport.ts`
  */
 import { FULL } from "./bounds.ts";
 import { SignedInSessions } from "../apps/host/relay/admissions.ts";
-import { COME_BACK_MS, PcPlace } from "../apps/web/src/lib/relay/pcPlace.ts";
+import { COME_BACK_MS, PcPlace } from "../next/bridge/lib/relay/pcPlace.ts";
 
 type Which = 0 | 1 | 2;
 interface Window {

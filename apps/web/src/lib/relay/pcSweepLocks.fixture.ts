@@ -1,4 +1,4 @@
-import type { PcFinding, ProbeTarget } from "./pcStatus.ts";
+import type { PcFinding, ProbeTarget } from "../../../../../next/bridge/lib/relay/pcStatus.ts";
 
 /** Exclusive Web Locks for the simulated origin. Non-blocking slot requests see a held lock as null. */
 export function sweepLocks() {

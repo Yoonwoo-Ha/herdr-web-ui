@@ -9,9 +9,9 @@ import { importPublicKey, openClientSecureChannel } from "../../../packages/mux/
 import type { Transport } from "../../../packages/mux/relay-e2ee.ts";
 import { decodeOffer } from "../../../packages/mux/relay-offer.ts";
 import { fetchMachines } from "../../web/src/lib/api.ts";
-import { openRelayChannel } from "../../web/src/lib/relay/channel.ts";
-import { openRelayTransport } from "../../web/src/lib/relay/transport.ts";
-import { nativeTransport, setTransport } from "../../web/src/lib/transport.ts";
+import { openRelayChannel } from "../../../next/bridge/lib/relay/channel.ts";
+import { openRelayTransport } from "../../../next/bridge/lib/relay/transport.ts";
+import { nativeTransport, setTransport } from "../../../next/bridge/lib/transport.ts";
 import type { RelayDevice, RelayDeviceStore } from "../../../packages/mux/relay-device.ts";
 import type { RelayOffer } from "../../../packages/mux/relay-offer.ts";
 import { MuxEngine } from "../../../packages/mux/relay-mux-engine.ts";
