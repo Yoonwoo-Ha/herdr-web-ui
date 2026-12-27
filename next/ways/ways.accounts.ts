@@ -219,4 +219,60 @@ export const ACCOUNT_WAYS: Ways = {
     deepEqual(pc.hubAsks, ["PUT http://hub.local:8317 key", "PUT http://hub.local:8317", "PUT http://other.local:8317", "DELETE http://hub.local:8317"]);
     ok(!(await all()).includes("never-kept"));
   } },
+
+  "an account is signed in to through the hub in a tab of its own, one that is left is ended there, and the address with its code stays nowhere": { ...DESKTOP, async walk({ page, pc, open }) {
+    has(pc, account("claude", "work"));
+    const context = page.context(), secret = "never-kept-77d1", all = told(page, "/api/cliproxy/callback"), adds = page.getByRole("dialog", { name: "Add account" }), start = adds.getByRole("button", { name: "Start sign-in" });
+    await context.route("https://hub.example/**", (route) => route.fulfill({ contentType: "text/html", body: "Who are you?" }));
+    const through = async (whose: string): Promise<void> => { await card(page).getByRole("button", { name: "Add account" }).click(); await adds.getByRole("radio", { name: whose }).click(); await adds.getByRole("radio", { name: "Through the hub" }).click(); };
+    const begins = async (): Promise<Page> => { const [tab] = await Promise.all([context.waitForEvent("page"), start.click()]); await tab.waitForURL(/^https:\/\/hub\.example\/authorize/); return tab; };
+    await open("/next/settings/usage");
+    // without a hub there is one to connect first, and then one goes on where one was
+    await through("Codex");
+    equal(await start.count(), 0);
+    await adds.getByRole("button", { name: "Connect a hub first" }).click();
+    const form = page.getByRole("dialog", { name: "Connect a hub" });
+    await form.getByLabel("Management key", { exact: true }).fill("key");
+    await form.getByRole("button", { name: "Connect", exact: true }).click();
+    await see(start);
+    equal(await adds.getByRole("radio", { name: "Codex" }).getAttribute("aria-checked"), "true");
+    const codex = page.getByRole("dialog", { name: "Sign in to Codex" }), left = await begins();
+    // the page of somebody else has no hold on this one
+    equal(await left.evaluate(() => opener), null);
+    await see(codex.getByText("Waiting for sign-in…"));
+    await page.keyboard.press("Escape");
+    await gone(codex);
+    await until(() => pc.hubSignIns.size === 0);
+    // whoever has done with it goes back; WebKit draws no page behind another one
+    const back = async (from: Page): Promise<void> => { await from.close(); await page.bringToFront(); };
+    await back(left);
+    await through("Claude");
+    const claude = page.getByRole("dialog", { name: "Sign in to Claude" }), tab = await begins(), landed = claude.getByRole("textbox", { name: "On another device? Paste the address you landed on." });
+    await landed.fill("https://elsewhere.example/?code=1");
+    await claude.getByRole("button", { name: "Submit" }).click();
+    await see(claude.getByRole("alert").getByText("Invalid Hub request"));
+    const state = new URL(tab.url()).searchParams.get("state")!;
+    pc.usage = { providers: [account("claude", "work"), account("claude", "cliproxy:7", { account: "lent@example.com" })], removed: [] };
+    await landed.fill(`http://localhost:54545/callback?state=${state}&code=${secret}`);
+    await landed.press("Enter");
+    await gone(claude);
+    await see(card(page).getByText("lent@example.com"));
+    deepEqual(pc.hubSignInAsks.map((one) => one.replace(/ https?:.*/, "")), ["POST login codex", "DELETE login s1", "POST login claude", `POST callback claude ${state}`, `POST callback claude ${state}`]);
+    ok(!(await all()).includes("never-kept"));
+    await back(tab);
+    // a browser that opens no tab has a link, and so have an app and the home screen of an iPhone, which open none for it
+    await page.evaluate(() => { window.open = () => null; });
+    const link = claude.getByRole("link", { name: "Open sign-in page" }), byLink = async (n: number): Promise<void> => {
+      await through("Claude");
+      await start.click();
+      await see(link);
+      deepEqual([await link.getAttribute("href"), await link.getAttribute("target"), context.pages().length], [`https://hub.example/authorize?state=s${n}`, "_blank", 1]);
+      pc.hubSignIns.set(`s${n}`, "ok");
+      await gone(claude);
+    };
+    await byLink(6);
+    await page.addInitScript(() => { Object.defineProperty(navigator, "standalone", { get: () => true }); });
+    await page.reload();
+    await byLink(7);
+  } },
 };

@@ -8,6 +8,7 @@ export const ja: Words = {
   others: "その他のアカウント", add: "アカウントを追加", addHelp: "この PC に Claude または Codex の別のアカウントを追加します。ほかのプログラムは、ターミナルでそれぞれのコマンドからサインインすると、ここに表示されます。",
   provider: "プロバイダー", name: "アカウント名", nameRule: "英小文字、数字、ハイフン", showsHere: "サインインページと、そこで求められるコードはこのブラウザーに表示されます。", start: "サインインを開始",
   hub: "ハブ", hubHelp: "CLIProxyAPI からアカウントを取り込む", connected: "接続済み", check: "ハブの接続を確認してください", hubUnread: "この PC のハブを読み取れませんでした。", keyUnsure: "PC から応答がなく、新しいキーが保存されたか分かりません。キーを入力してもう一度接続してください。", edit: "編集", connect: "接続", connecting: "接続中…",
+  hubSign: { method: "サインイン方法を選択", onPc: "この PC", through: "ハブ経由", hubFirst: "先にハブを接続してください", waits: "サインインを待機中…", again: "サインインを再度開く", elsewhere: "別のデバイスの場合は、移動先のアドレスを貼り付けてください。", submit: "送信", slow: "サインインがタイムアウトしました。再試行してください。" },
   hubTitle: "ハブを接続", keyStays: "キーはこの PC にのみ保存されます。", url: "ハブの URL", key: "管理キー", keepsKey: "空欄なら保存済みのキーを使用",
   hubRemove: "ハブを削除", hubRemoveTitle: "ハブを削除しますか？", hubRemoveBody: (url) => `${url} のアカウントがこの一覧から消えます。ハブ自体は変わりません。`,
 };

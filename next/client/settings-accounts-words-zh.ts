@@ -8,6 +8,7 @@ export const zh: Words = {
   others: "其他账号", add: "添加账号", addHelp: "在此电脑上再添加一个 Claude 或 Codex 账号。其他程序在终端中用各自的命令登录后，也会列在这里。",
   provider: "提供商", name: "账号名称", nameRule: "小写字母、数字和连字符", showsHere: "登录页面及其要求的代码会显示在这个浏览器中。", start: "开始登录",
   hub: "中心", hubHelp: "从 CLIProxyAPI 导入账号", connected: "已连接", check: "请检查中心连接", hubUnread: "无法读取此电脑的中心设置。", keyUnsure: "电脑没有响应，不确定新密钥是否已保存。请输入密钥并重新连接。", edit: "编辑", connect: "连接", connecting: "正在连接…",
+  hubSign: { method: "选择登录方式", onPc: "本机", through: "通过中心", hubFirst: "请先连接中心", waits: "等待登录…", again: "重新打开登录页面", elsewhere: "使用其他设备？请粘贴跳转后的地址。", submit: "提交", slow: "登录超时，请重试。" },
   hubTitle: "连接中心", keyStays: "密钥仅保存在此电脑上。", url: "中心 URL", key: "管理密钥", keepsKey: "留空保留原密钥",
   hubRemove: "移除中心", hubRemoveTitle: "移除中心？", hubRemoveBody: (url) => `${url} 的账号会从此列表中消失。中心本身不会改变。`,
 };

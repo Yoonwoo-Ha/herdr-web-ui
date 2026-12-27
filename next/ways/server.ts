@@ -577,6 +577,25 @@ export class ScriptedPc {
     this.usage = { providers: gone ? rest(providers) : [...rest(providers), one], removed: gone ? [...rest(removed), one] : rest(removed) };
     return new Response(null, { status: 204 });
   }
+  /** The sign-ins that the hub waits for, by their state, and what was asked of them. */
+  readonly hubSignIns = new Map<string, "wait" | "ok">();
+  readonly hubSignInAsks: string[] = [];
+  async signInThere(request: Request, what: string, state: string | null): Promise<Response> {
+    const no = (code: string, message: string, status: number): Response => Response.json({ error: { code, message } }, { status });
+    const asked = request.method === "POST" ? await request.json() as { provider: string; state?: string; redirect_url?: string } : null, one = asked?.state ?? state;
+    if (request.method !== "GET") this.hubSignInAsks.push([request.method, what, asked?.provider, one, asked?.redirect_url].filter(Boolean).join(" "));
+    if (what === "login" && asked) {
+      const made = `s${this.hubSignInAsks.length}`;
+      this.hubSignIns.set(made, "wait");
+      return Response.json({ url: `https://hub.example/authorize?state=${made}`, state: made });
+    }
+    const now = this.hubSignIns.get(one ?? "");
+    if (now === undefined) return no("cliproxy_login_expired", "Hub login expired. Start again.", 400);
+    if (what === "callback" && !asked?.redirect_url?.includes(`state=${one}`)) return no("cliproxy", "Invalid Hub request", 400);
+    if (what === "callback" || now === "ok" || request.method === "DELETE") this.hubSignIns.delete(one!);
+    if (what === "callback") this.hubSignIns.set(one!, "ok");
+    return Response.json({ status: request.method === "GET" ? now : "ok" });
+  }
   /** As apps/host/routes/cliproxy-routes.ts: another address needs the key again, and the key is never told. */
   async throughHub(request: Request): Promise<Response> {
     if (request.method === "GET") return this.accountsUnread ? new Response(null, { status: 503 }) : Response.json(this.hub);
@@ -859,6 +878,7 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
       }
       if (pathname === "/api/usage") return pcs().get("")!.accountsUnread ? new Response(null, { status: 503 }) : Response.json(pcs().get("")!.usage);
       if (pathname === "/api/usage/accounts") return await pcs().get("")!.accounts(request);
+      if (pathname.startsWith("/api/cliproxy/")) return await pcs().get("")!.signInThere(request, pathname.slice("/api/cliproxy/".length), searchParams.get("state"));
       if (pathname === "/api/cliproxy") return await pcs().get("")!.throughHub(request);
       if (pathname.startsWith("/api/usage/login")) return await pcs().get("")!.login(request, pathname.slice("/api/usage/login".length));
       const [installs, onPc = ""] = /^\/api\/(?:machines\/([^/]+)\/)?agent-catalog\/install$/.exec(pathname) ?? [];

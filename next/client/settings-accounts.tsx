@@ -1,5 +1,5 @@
 import { Network, Plus, Trash2, UserPlus } from "lucide-react";
-import { type ComponentProps, useId, useState, useSyncExternalStore } from "react";
+import { type ComponentProps, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { ACCOUNT_NAME, type Hub, isOfHub, SEVERAL, type UsageAccount, type UsageReport } from "../protocol/usage.ts";
 import { serviceOf } from "./allowance.ts";
 import { within } from "./outbox.ts";
@@ -11,10 +11,11 @@ import { SignIn, type Whose } from "./signin.tsx";
 import { Sure } from "./sure.tsx";
 import { useTold } from "./told.ts";
 import { fetch } from "./way.ts";
-import { Window } from "./window.tsx";
+import { Window as Dialog } from "./window.tsx";
 import { t as words } from "./words.ts";
 import { t } from "./limits-words.ts";
 
+type Several = typeof SEVERAL[number];
 const agentOf = (provider: string): string => provider === "antigravity" ? "agy" : provider;
 const serviceNow = ({ id }: Pick<UsageAccount, "id">): string => serviceOf(agentOf(id)), nameOf = (one: UsageAccount): string => one.account ? `${serviceNow(one)} · ${one.account}` : serviceNow(one);
 const LINE = "min-w-0 px-5 py-4 flex flex-col gap-4 overflow-y-auto", LABEL = "flex flex-col gap-1.5 font-medium text-strong";
@@ -51,7 +52,7 @@ function sureOf(address: string, sure: boolean): void {
   for (const seen of unsureSeen) seen();
 }
 
-type Doing = { at: "add" } | { at: "sign"; agent: string; whose: Whose } | { at: "remove"; one: UsageAccount } | { at: "hub" } | { at: "unhub"; url: string };
+type Doing = { at: "add"; agent?: Several; through?: boolean } | { at: "through"; agent: Several; tab: Window | null } | { at: "sign"; agent: string; whose: Whose } | { at: "remove"; one: UsageAccount } | { at: "hub"; then?: Several } | { at: "unhub"; url: string };
 /** The subscriptions of this PC: one more, one again, one off the list, and the hub that lends it others. `lists`: the limits of the plans are shown; else nobody asks the vendors for them. */
 export function Accounts({ own: { address, connection }, watchOnly, lists }: { own: PcView; watchOnly: boolean; lists: boolean }) {
   const off = connection !== "live", { told: report, failed: unlisted, read } = useTold<UsageReport>(lists ? `${address}/api/usage` : null, !off), { told: hub, failed: unread, read: readHub, change: changeHub } = useTold<Hub>(`${address}/api/cliproxy`, !off);
@@ -87,24 +88,91 @@ export function Accounts({ own: { address, connection }, watchOnly, lists }: { o
         <button type="button" className={BTN} aria-label={`${cw.hub}: ${hub.configured ? cw.edit : cw.connect}`} disabled={idle} onClick={() => setDoing({ at: "hub" })}>{hub.configured ? cw.edit : cw.connect}</button>
       </>}</Row>}
     </Card>
-    {doing?.at === "add" && <Add begin={(agent, name) => setDoing({ at: "sign", agent, whose: { name } })} close={close} />}
+    {doing?.at === "add" && <Add from={doing} hub={hub?.ok === true} begin={(agent, name) => setDoing({ at: "sign", agent, whose: { name } })} beginThere={(agent, tab) => setDoing({ at: "through", agent, tab })} connect={(agent) => setDoing({ at: "hub", then: agent })} close={close} />}
+    {doing?.at === "through" && <ThroughHub address={address} agent={doing.agent} tab={doing.tab} done={() => void run()} close={close} />}
     {doing?.at === "sign" && <SignIn agent={doing.agent} whose={doing.whose} done={() => void read()} close={close} />}
     {doing?.at === "remove" && <Sure title={cw.removeTitle(nameOf(doing.one))} text={cw.removeBody} yes={cw.remove} busy={busy} act={() => void list(doing.one, "DELETE")} onClose={close} />}
-    {doing?.at === "hub" && hub && <Connect address={address} hub={hub} unsure={unsure} change={changeHub} readHub={readHub} read={read} close={close} />}
+    {doing?.at === "hub" && hub && <Connect address={address} hub={hub} unsure={unsure} change={changeHub} readHub={readHub} read={read} close={() => setDoing(doing.then ? { at: "add", agent: doing.then, through: true } : null)} />}
     {doing?.at === "unhub" && <Sure title={cw.hubRemoveTitle} text={cw.hubRemoveBody(doing.url)} yes={cw.remove} busy={busy} act={() => void run(async () => { const tell = changeHub(); tell((await ask<Hub>(`${address}/api/cliproxy`, "DELETE", { url: doing.url }))!); sureOf(address, true); })} onClose={close} />}
   </>;
 }
 
-/** Whose account comes, and what its place on the PC is called. The program's own sign-in goes on in its own window. */
-function Add({ begin, close }: { begin: (agent: string, name: string) => void; close: () => void }) {
-  const [agent, choose] = useState<typeof SEVERAL[number]>("claude");
-  return <Window title={cw.add} onClose={close} foot={<button form="add-account" className={BTN_PRIMARY}>{cw.start}</button>}>
-    <form id="add-account" className={LINE} onSubmit={(event) => { event.preventDefault(); begin(agent, (event.currentTarget.elements.namedItem("name") as HTMLInputElement).value); }}>
+/** Whose account comes, and what its place on the PC is called. The program's own sign-in goes on in its own window. One in the hub is made there, and needs no place here. */
+function Add({ from, hub, begin, beginThere, connect, close }: { from: { agent?: Several; through?: boolean }; hub: boolean; begin: (agent: Several, name: string) => void; beginThere: (agent: Several, tab: Window | null) => void; connect: (agent: Several) => void; close: () => void }) {
+  const [agent, choose] = useState<Several>(from.agent ?? "claude"), [through, setThrough] = useState(from.through ?? false), hw = cw.hubSign;
+  return <Dialog title={cw.add} onClose={close} foot={through && !hub ? <button type="button" className={BTN_PRIMARY} onClick={() => connect(agent)}>{hw.hubFirst}</button> : <button form="add-account" className={BTN_PRIMARY}>{cw.start}</button>}>
+    <form id="add-account" className={LINE} onSubmit={(event) => {
+      event.preventDefault();
+      if (!through) return begin(agent, (event.currentTarget.elements.namedItem("name") as HTMLInputElement).value);
+      // an Enter in no field comes here too
+      if (hub) beginThere(agent, blankTab());
+    }}>
       <div className={LABEL}>{cw.provider}<Segmented label={cw.provider} value={agent} options={SEVERAL.map((id) => ({ value: id, label: serviceOf(id) }))} onChange={choose} /></div>
-      <Field label={cw.name} hint={cw.nameRule} name="name" required pattern={ACCOUNT_NAME} maxLength={32} autoCapitalize="none" spellCheck={false} placeholder="work" />
-      <p className="text-dim">{cw.showsHere}</p>
+      <div className={LABEL}>{hw.method}<Segmented label={hw.method} value={through ? "hub" : "pc"} options={[{ value: "pc", label: hw.onPc }, { value: "hub", label: hw.through }]} onChange={(way) => setThrough(way === "hub")} /></div>
+      {!through && <><Field label={cw.name} hint={cw.nameRule} name="name" required pattern={ACCOUNT_NAME} maxLength={32} autoCapitalize="none" spellCheck={false} placeholder="work" />
+        <p className="text-dim">{cw.showsHere}</p></>}
     </form>
-  </Window>;
+  </Dialog>;
+}
+
+/** Opened in the press itself, as a browser lets no page open one later; the page that comes into it has no hold on this one. Null where the browser did not let it, and in an app or from the home screen, where only a link leads to the browser: there somebody presses that. */
+function blankTab(): Window | null {
+  if ("Capacitor" in window || (navigator as { standalone?: boolean }).standalone === true || matchMedia("(display-mode: standalone), (display-mode: minimal-ui)").matches) return null;
+  const tab = window.open("about:blank", "_blank");
+  if (tab) tab.opener = null;
+  return tab;
+}
+
+/** As long as the PC keeps such a sign-in (apps/host/routes/cliproxy-routes.ts), and how often it is asked. */
+const THROUGH_MS = 5 * 60_000, LOOK_MS = 1_500;
+/** A sign-in that the hub asks for, in `tab`, or by a link where there is none. To close this ends it there. */
+function ThroughHub({ address, agent, tab, done, close }: { address: string; agent: Several; tab: Window | null; done: () => void; close: () => void }) {
+  const hw = cw.hubSign, at = `${address}/api/cliproxy/login`, run = useRef({ state: null as string | null, closed: false }).current;
+  const [login, setLogin] = useState<{ url: string; state: string } | null>(null), [failed, setFailed] = useState<string | null>(null), [wrong, setWrong] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  useEffect(() => {
+    run.closed = false;
+    const of = (state: string): string => `${at}?state=${encodeURIComponent(state)}`;
+    const stop = (): void => { const { state } = run; run.state = null; if (state !== null) void ask(of(state), "DELETE").catch(() => {}); };
+    const follow = async (): Promise<void> => {
+      const begun = await ask<{ url: string; state: string }>(at, "POST", { provider: agent }).catch((error: unknown) => { tab?.close(); throw error; });
+      run.state = begun!.state;
+      if (run.closed) { tab?.close(); return stop(); }
+      if (tab) tab.location.href = begun!.url;
+      setLogin(begun);
+      for (const until = Date.now() + THROUGH_MS; ;) {
+        await new Promise((next) => setTimeout(next, LOOK_MS));
+        if (run.closed) return;
+        if (Date.now() > until) throw new Refused(hw.slow);
+        // an answer that is lost says nothing of the sign-in
+        const told = await ask<{ status: string }>(of(begun!.state), "GET").catch((error: unknown) => { if (error instanceof Refused) throw error; return null; });
+        if (run.closed) return;
+        if (told?.status === "ok") { run.state = null; return done(); }
+      }
+    };
+    // React runs this twice while the client is written: only the one that stays may start
+    const start = setTimeout(() => void follow().catch((error: unknown) => { if (run.closed) return; stop(); setLogin(null); setFailed(saysOf(error)); }));
+    return () => { clearTimeout(start); run.closed = true; stop(); };
+  }, []);
+  const send = async (field: HTMLInputElement): Promise<void> => {
+    const { value } = field;
+    // it has a code in it that counts once: nothing keeps it, also where it is not known whether it came
+    field.value = "";
+    setBusy(true); setWrong(null);
+    try { await ask(`${address}/api/cliproxy/callback`, "POST", { provider: agent, state: login!.state, redirect_url: value }); } catch (error) { setWrong(saysOf(error)); }
+    setBusy(false);
+  };
+  return <Dialog title={t.signInTo(serviceOf(agent))} onClose={close} foot={!failed && <button type="button" className={BTN_GHOST} onClick={close}>{words.cancel}</button>}>
+    <div className={LINE}>
+      {failed ? <p className="text-blocked wrap-anywhere" role="alert">{failed}</p> : <p role="status">{login ? hw.waits : t.signInStarts}</p>}
+      {login && <>
+        <a className={tab ? "self-start text-accent hover:underline" : `${BTN_PRIMARY} self-start`} href={login.url} target="_blank" rel="noreferrer">{tab ? hw.again : t.openSignInPage}</a>
+        <form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); void send(event.currentTarget.elements.namedItem("landed") as HTMLInputElement); }}>
+          <Field label={hw.elsewhere} name="landed" type="url" required readOnly={busy} />
+          {wrong && <p className="text-blocked wrap-anywhere" role="alert">{wrong}</p>}
+          <button className={`${BTN} self-start`} disabled={busy}>{hw.submit}</button>
+        </form></>}
+    </div>
+  </Dialog>;
 }
 
 /** Where the hub is and its key, which goes from its field to the PC and is kept nowhere here. `change` and `readHub`: as useTold's; `read`: that of the accounts. */
@@ -127,11 +195,11 @@ function Connect({ address, hub, unsure, change, readHub, read, close }: { addre
     }
     setBusy(false);
   };
-  return <Window title={cw.hubTitle} busy={busy} onClose={close} foot={<button form="connect-hub" className={BTN_PRIMARY} disabled={busy}>{busy ? cw.connecting : cw.connect}</button>}>
+  return <Dialog title={cw.hubTitle} busy={busy} onClose={close} foot={<button form="connect-hub" className={BTN_PRIMARY} disabled={busy}>{busy ? cw.connecting : cw.connect}</button>}>
     <form id="connect-hub" className={LINE} onSubmit={(event) => { event.preventDefault(); const { elements } = event.currentTarget; void connect((elements.namedItem("url") as HTMLInputElement).value, elements.namedItem("key") as HTMLInputElement); }}>
       <Field label={cw.url} name="url" type="url" required readOnly={busy} defaultValue={hub.url} placeholder="http://localhost:8317" />
       <Field label={cw.key} hint={cw.keyStays} name="key" type="password" required={unsure} readOnly={busy} placeholder={hub.configured && !unsure ? cw.keepsKey : undefined} />
       {!busy && (failed || unsure) && <p className="text-blocked wrap-anywhere" role="alert">{failed ?? cw.keyUnsure}</p>}
     </form>
-  </Window>;
+  </Dialog>;
 }
