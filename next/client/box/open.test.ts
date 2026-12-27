@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
-import { withBack, withNext } from "./back.ts";
-import { frontOf, type Open, placeOf, tabsIn, withOpen } from "./open.ts";
+import type { Open } from "./open.ts";
+
+// what the settings read of a browser while they load
+Object.assign(globalThis, { matchMedia: globalThis.matchMedia ?? (() => ({ matches: false })) });
+Object.defineProperty(navigator, "language", { value: "en", configurable: true });
+const { withBack, withNext } = await import("./back.ts");
+const { frontOf, placeOf, tabsIn, withOpen } = await import("./open.ts");
 
 const at = (name: string) => ({ pane: "p", at: `file/${name}` });
 const shown = (all: readonly Open[]) => all.map((box) => box.at);
