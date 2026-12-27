@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync } fr
 import { homedir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
 
+import { hasGit } from "../../../../packages/hc/git.ts";
 import { gitEnvironment } from "../../../../packages/hc/worktrees.ts";
 import type {
   GitResolveResponse,
@@ -93,7 +94,7 @@ async function readCapped(stream: ReadableStream<Uint8Array>, maxBytes: number):
 const NO_GIT = { code: "git_unavailable", message: "git is not installed on this PC." };
 /** Without git nothing can be cloned or begun at an address, and a failed start of it would tell nobody why. */
 function needsGit(): void {
-  if (Bun.which("git") === null) throw new GitStartError(NO_GIT.code, NO_GIT.message, 409);
+  if (!hasGit()) throw new GitStartError(NO_GIT.code, NO_GIT.message, 409);
 }
 
 async function runCmd(argv: string[], cwd: string, deadlineMs: number): Promise<{ code: number; stdout: string; stderr: string; timedOut: boolean }> {
@@ -662,7 +663,7 @@ function mapGhPrRow(repo: string, repo_name: string, row: Record<string, unknown
 export async function listOpenPullRequests(workspaces: readonly OpenWorkspaceContext[], refresh = false, gh: string | null = Bun.which("gh")): Promise<PullRequestsOverviewResponse> {
   const nothing = (code: string, message: string): PullRequestsOverviewResponse => ({ items: [], repos_checked: 0, cli_warning: { code, message } });
   const withoutGh = nothing("gh_missing", "GitHub CLI (gh) is not installed on this PC.");
-  if (Bun.which("git") === null) return nothing(NO_GIT.code, NO_GIT.message);
+  if (!hasGit()) return nothing(NO_GIT.code, NO_GIT.message);
   // Group open workspaces by GitHub repo and collect current branch per workspace
   const repoMainWs = new Map<string, { repo: string; repo_name: string; workspace_id: string }>();
   const branchToWs = new Map<string, { repo: string; repo_name: string; branch: string; workspace_id: string; pane_id: string | null }>();

@@ -102,6 +102,7 @@ import { installAgentSkills } from "./services/agent-skills.ts";
 import { loopbackRelay, registerBridge, relayTarget } from "./services/machines/bridge.ts";
 import { PiSessionReader } from "./agents/pi/pi-session-metadata.ts";
 import { herdrConfigPath } from "../../packages/hc/config-file.ts";
+import { hasGit } from "../../packages/hc/git.ts";
 import { HerdrSidebarConfig, snapshotWithoutHiddenTokens } from "./herdr-host/herdr-sidebar.ts";
 import { closeCodexDaemonSources } from "./agents/codex/codex-daemon.ts";
 import { defaultCodexHome } from "./agents/codex/codex-home.ts";
@@ -727,6 +728,7 @@ export function createServer(
         return typeof showUsage === "boolean" ? showUsage : null;
       },
       pulls: () => preferences.get().settings.showPullRequests !== false,
+      git: hasGit,
       settings: () => nextSettings(preferences.get().settings),
       hidden() {
         const skipped = skippedAccounts();

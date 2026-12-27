@@ -20,7 +20,7 @@ const en = {
   check: { fail: "Failed", pending: "Pending", pass: "Passed", skipped: "Skipped", neutral: "Neutral" }, logEnd: (name: string) => `End of the log of ${name}`, readingLog: "Reading the end of its log…", noLog: "The log could not be read.", emptyLog: "The log is empty.",
   onGitHub: "Open on GitHub", worktree: "Open worktree", starts: "Start in worktree", failing: (n: number) => `${n} failing`, running: (n: number) => `${n} running`,
   groups: { attention: "Needs attention", ready: "Ready", pending: "Checks running", draft: "Draft" }, none: "No open pull requests in your open repositories.", noRepos: "No open GitHub repositories on this PC yet.",
-  why: { gh_missing: "GitHub CLI (gh) is not installed on this PC.", gh_signed_out: "gh on this PC is not signed in to GitHub.", gh_timeout: "gh took too long to answer.", no_github_remote: "No remote of this repository is on a GitHub host gh knows.", repository_not_trusted: "Git on this PC does not trust this folder: it belongs to another user.", git_unavailable: "git is not installed on this PC.", invalid_cwd: "The folder of this pull request cannot be read." } as Readonly<Record<string, string>>,
+  why: { gh_missing: "GitHub CLI (gh) is not installed on this PC.", gh_signed_out: "gh on this PC is not signed in to GitHub.", gh_timeout: "gh took too long to answer.", no_github_remote: "No remote of this repository is on a GitHub host gh knows.", repository_not_trusted: "Git on this PC does not trust this folder: it belongs to another user.", unsupported: "The pull requests of a PC that is reached through herdr-core cannot be read yet.", git_unavailable: "git is not installed on this PC.", invalid_cwd: "The folder of this pull request cannot be read." } as Readonly<Record<string, string>>,
   failed: "The pull requests could not be read.", settings: "GitHub in the settings",
 };
 const ko: typeof en = {
@@ -29,7 +29,7 @@ const ko: typeof en = {
   check: { fail: "실패", pending: "대기 중", pass: "통과", skipped: "건너뜀", neutral: "중립" }, logEnd: (name) => `${name} 로그의 끝`, readingLog: "로그의 끝을 불러오는 중…", noLog: "로그를 읽지 못했어요.", emptyLog: "로그가 비어 있어요.",
   onGitHub: "GitHub에서 열기", worktree: "워크트리 열기", starts: "워크트리에서 시작", failing: (n) => `${n}개 실패`, running: (n) => `${n}개 실행 중`,
   groups: { attention: "확인 필요", ready: "준비됨", pending: "검사 실행 중", draft: "초안" }, none: "열려 있는 저장소에 진행 중인 풀 리퀘스트가 없어요.", noRepos: "이 PC에 아직 열려 있는 GitHub 저장소가 없어요.",
-  why: { gh_missing: "이 PC에 GitHub CLI(gh)가 설치되어 있지 않아요.", gh_signed_out: "이 PC의 gh가 GitHub에 로그인되어 있지 않아요.", gh_timeout: "gh 응답이 너무 오래 걸렸어요.", no_github_remote: "이 저장소의 원격 중 gh가 아는 GitHub 주소가 없어요.", repository_not_trusted: "다른 사용자의 폴더라서 이 PC의 Git이 신뢰하지 않아요.", git_unavailable: "이 PC에 git이 설치되어 있지 않아요.", invalid_cwd: "이 풀 리퀘스트의 폴더를 읽을 수 없어요." },
+  why: { gh_missing: "이 PC에 GitHub CLI(gh)가 설치되어 있지 않아요.", gh_signed_out: "이 PC의 gh가 GitHub에 로그인되어 있지 않아요.", gh_timeout: "gh 응답이 너무 오래 걸렸어요.", no_github_remote: "이 저장소의 원격 중 gh가 아는 GitHub 주소가 없어요.", repository_not_trusted: "다른 사용자의 폴더라서 이 PC의 Git이 신뢰하지 않아요.", unsupported: "herdr-core로 연결한 PC의 풀 리퀘스트는 아직 불러올 수 없어요.", git_unavailable: "이 PC에 git이 설치되어 있지 않아요.", invalid_cwd: "이 풀 리퀘스트의 폴더를 읽을 수 없어요." },
   failed: "풀 리퀘스트를 불러오지 못했어요.", settings: "설정의 GitHub",
 };
 const ja: typeof en = {
@@ -38,7 +38,7 @@ const ja: typeof en = {
   check: { fail: "失敗", pending: "待機中", pass: "成功", skipped: "スキップ", neutral: "中立" }, logEnd: (name) => `${name} のログの末尾`, readingLog: "ログの末尾を読み込んでいます…", noLog: "ログを読み取れませんでした。", emptyLog: "ログは空です。",
   onGitHub: "GitHub で開く", worktree: "ワークツリーを開く", starts: "ワークツリーで開始", failing: (n) => `${n} 件失敗`, running: (n) => `${n} 件実行中`,
   groups: { attention: "要確認", ready: "準備完了", pending: "チェック実行中", draft: "ドラフト" }, none: "開いているリポジトリにオープン中のプルリクエストはありません。", noRepos: "この PC で開いている GitHub リポジトリはまだありません。",
-  why: { gh_missing: "この PC に GitHub CLI（gh）がインストールされていません。", gh_signed_out: "この PC の gh は GitHub にサインインしていません。", gh_timeout: "gh の応答に時間がかかりすぎました。", no_github_remote: "このリポジトリのリモートに、gh が対応する GitHub のアドレスがありません。", repository_not_trusted: "別のユーザーのフォルダーのため、この PC の Git が信頼していません。", git_unavailable: "この PC に git がインストールされていません。", invalid_cwd: "このプルリクエストのフォルダーを読み取れません。" },
+  why: { gh_missing: "この PC に GitHub CLI（gh）がインストールされていません。", gh_signed_out: "この PC の gh は GitHub にサインインしていません。", gh_timeout: "gh の応答に時間がかかりすぎました。", no_github_remote: "このリポジトリのリモートに、gh が対応する GitHub のアドレスがありません。", repository_not_trusted: "別のユーザーのフォルダーのため、この PC の Git が信頼していません。", unsupported: "herdr-core 経由の PC のプルリクエストは、まだ読み込めません。", git_unavailable: "この PC に git がインストールされていません。", invalid_cwd: "このプルリクエストのフォルダーを読み取れません。" },
   failed: "プルリクエストを読み込めませんでした。", settings: "設定の GitHub",
 };
 const zh: typeof en = {
@@ -47,7 +47,7 @@ const zh: typeof en = {
   check: { fail: "失败", pending: "等待中", pass: "通过", skipped: "已跳过", neutral: "中立" }, logEnd: (name) => `${name} 的日志末尾`, readingLog: "正在读取日志末尾…", noLog: "无法读取日志。", emptyLog: "日志为空。",
   onGitHub: "在 GitHub 上打开", worktree: "打开工作树", starts: "在工作树中开始", failing: (n) => `${n} 项失败`, running: (n) => `${n} 项运行中`,
   groups: { attention: "需要处理", ready: "就绪", pending: "检查运行中", draft: "草稿" }, none: "已打开的仓库中没有进行中的拉取请求。", noRepos: "此电脑上尚未打开任何 GitHub 仓库。",
-  why: { gh_missing: "此电脑未安装 GitHub CLI（gh）。", gh_signed_out: "此电脑上的 gh 未登录 GitHub。", gh_timeout: "gh 响应时间过长。", no_github_remote: "此仓库的远程地址中没有 gh 支持的 GitHub 地址。", repository_not_trusted: "此文件夹属于其他用户，此电脑的 Git 不信任它。", git_unavailable: "此电脑未安装 git。", invalid_cwd: "无法读取此拉取请求的文件夹。" },
+  why: { gh_missing: "此电脑未安装 GitHub CLI（gh）。", gh_signed_out: "此电脑上的 gh 未登录 GitHub。", gh_timeout: "gh 响应时间过长。", no_github_remote: "此仓库的远程地址中没有 gh 支持的 GitHub 地址。", repository_not_trusted: "此文件夹属于其他用户，此电脑的 Git 不信任它。", unsupported: "暂时无法读取通过 herdr-core 连接的电脑上的拉取请求。", git_unavailable: "此电脑未安装 git。", invalid_cwd: "无法读取此拉取请求的文件夹。" },
   failed: "无法读取拉取请求。", settings: "设置中的 GitHub",
 };
 const w = language === "ko" ? ko : language === "ja" ? ja : language === "zh" ? zh : en;

@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SocketOwner } from "../core/connections.ts";
+import { testGitEnv } from "../../../scripts/test-git.ts";
 import { createServer } from "../index.ts";
 import type { MachineHc } from "../services/files/machine-files.ts";
 import { handleRequest } from "./dispatch.ts";
@@ -138,6 +139,27 @@ it("refuses local-alias file routes when localFiles is false instead of reaching
     // Cross-origin requests on the local alias still fail the origin guard first.
     expect(await error(await ask(`/api/machines/local/workspace/diff/files?directory=${q(dir)}`, {}, { origin: "https://elsewhere.example" }))).toEqual([403, "invalid_origin"]);
   } finally {
+    await app.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("looks up, clones and lists nothing on this disk for a machine of herdr-core", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ovis-other-machine-git-")), token = "other-machine-git-test", from = join(dir, "from", "web.git"), into = join(dir, "web");
+  expect(Bun.spawnSync(["git", "init", "-q", "--bare", from], { env: testGitEnv() }).success).toBe(true);
+  // what is asked of github.com is read from that folder
+  const env = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `url.${join(dir, "from")}/.insteadOf`, GIT_CONFIG_VALUE_0: "https://github.com/acme/" }, was = Object.keys(env).map((name) => [name, process.env[name]] as const);
+  Object.assign(process.env, env);
+  const app = createServer({ port: 0, hostname: "127.0.0.1", stateDir: join(dir, "state"), token, machines: true, localFiles: false, sidecar: false, tailscaleOwner: null, accountService: { url: "off" } }), origin = `http://127.0.0.1:${app.port}`;
+  try {
+    for (const alias of ["", "machines/local/"]) for (const [path, body] of [["git-resolve", { input: "acme/web" }], ["clone", { clone_url: "https://github.com/acme/web.git", target_dir: into }], ["prs", null]] as const) {
+      const answer = await handleRequest(new Request(`${origin}/api/${alias}workspace/${path}`, {
+        ...body && { method: "POST", body: JSON.stringify(body) }, headers: { origin, host: new URL(origin).host, authorization: `Bearer ${token}`, "x-herdr-machine": "1", "content-type": "application/json" },
+      }), { ...app.context, requestIP: () => ({ address: "127.0.0.1" }) });
+      expect([alias, path, answer?.status, existsSync(into)]).toEqual([alias, path, 501, false]);
+    }
+  } finally {
+    for (const [name, value] of was) if (value === undefined) delete process.env[name]; else process.env[name] = value;
     await app.stop();
     rmSync(dir, { recursive: true, force: true });
   }

@@ -59,6 +59,8 @@ export interface Host {
   usage(): boolean | null;
   /** Whether the pull requests of the workspaces are asked for; false where somebody turned them off for this PC. */
   pulls?(): boolean;
+  /** Whether this PC has git, where a file of that name may be none. */
+  git?(): boolean;
   /** What somebody chose for all their devices of what the new screens know. */
   settings?(): Pc["settings"];
   /** The ids of accounts whose allowance is not to be read, null for all. */
@@ -255,6 +257,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
   async function changed(pane: string, asked: URLSearchParams): Promise<Response> {
     try {
       const { folder } = await runtime.running(pane), path = asked.get("path");
+      if (host?.git?.() === false) return failure(409, "git_unavailable", "git is not installed on this PC");
       if (path === null) return Response.json(await changes(folder, comparedIn(asked), files, (branch, root) => intoOf(list.all().entities, branch, root)) satisfies Changes, { headers: { "cache-control": "no-store" } });
       return new Response(await patch(folder, asked.get("from") ?? "", path, asked.get("was"), files, asked.get("to")), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
     } catch (error) { return refusal(error); }

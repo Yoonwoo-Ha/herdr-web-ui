@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "n
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { WorkspaceWorktreeInfo } from "../protocol/runtime-api.ts";
+import { hasGit } from "./git.ts";
 import type { WorktreeInfo } from "./worktree-info.ts";
 import type { HerdrWorkspaceWorktree } from "../protocol/protocol.ts";
 
@@ -123,6 +124,7 @@ const GIT_TIMEOUT_MS = 55_000;
 export async function git(cwd: string, args: string[], options?: { optionalLocks?: boolean }): Promise<{ ok: boolean; stdout: string; stderr: string }> {
   let proc: Bun.Subprocess<"ignore", "pipe", "pipe">;
   try {
+    if (!hasGit()) throw new Error("no git");
     proc = Bun.spawn(["git", "-C", cwd, ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe", env: gitEnvironment({ optionalLocks: options?.optionalLocks ?? false }) });
   } catch {
     throw new WorktreeError("worktree_list_failed", "git could not be started on this PC");

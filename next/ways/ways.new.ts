@@ -1,6 +1,6 @@
 import { deepEqual, equal, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
-import type { Workspace } from "../protocol/v1.ts";
+import type { Pc, Workspace } from "../protocol/v1.ts";
 import { talk } from "./shop.ts";
 import { box, gone, leftBelow, picks, see, tap, until, type Ways } from "./ways.ts";
 import { entry, menuOf, row, withTrees } from "./ways.menus.ts";
@@ -676,6 +676,26 @@ export const NEW_WAYS: Ways = {
     await see(popup.getByText(none, { exact: true }));
     await open("/next/pane/pay/changes");
     await see(page.getByText(none, { exact: true }));
+  } },
+
+  "on a machine of herdr-core no work begins at an address, and the page says so before anything is asked": { ...PC, async walk({ page, pc, pcs, open }) {
+    pc.gone("question:q1");
+    const { others = [], ...desk } = pc.entities.get("pc") as Pc, url = "https://github.com/acme/web", mini = pcs.get("mini")!;
+    pc.put({ ...desk, others: others.map((other) => other.id === "mini" ? { ...other, way: "hc" } : other) });
+    mini.gits.set(url, { kind: "repo", host: "github", host_name: "github.com", repo: "acme/web", repo_name: "web", clone_url: `${url}.git`, ssh_url: null, suggested_dir: "~/web", existing: null, cli_warning: null });
+    await open("/next/new");
+    const popup = page.getByRole("dialog", { name: /^New workspace/ }), address = popup.getByRole("button", { name: "Git / Issue / PR", exact: true });
+    await see(address);
+    await popup.getByRole("button", { name: "맥미니", exact: true }).click();
+    await see(popup.getByRole("button", { name: "맥미니", exact: true, pressed: true }));
+    await until(async () => await address.count() === 0);
+    // one that is given for a folder all the same
+    await field(page, "Directory").fill(url);
+    await see(page.locator("#git-address", { hasText: "Work cannot begin at an address on this PC yet" }));
+    equal(await popup.locator("button[type=submit]").isDisabled(), true);
+    await popup.getByRole("button", { name: "Folder on PC", exact: true }).click();
+    await see(field(page, "Directory"));
+    deepEqual([mini.gitsAsked, pc.gitsAsked, mini.cloned.length], [[], [], 0]);
   } },
 
   "what begins at an address stays described as it was sent, also where the PC is looked at anew meanwhile": { ...PC, async walk({ page, pc, open }) {
