@@ -1,11 +1,10 @@
 import { expect, it } from "bun:test";
 import type { Access, RelayStatus } from "./settings-connect.tsx";
-import { formatBytes, formatCountdown, pcApi } from "./settings-parts.tsx";
 
 // they belong to a browser: what they read of one while they load
 Object.assign(globalThis, { matchMedia: globalThis.matchMedia ?? (() => ({ matches: false })), window: globalThis });
 Object.defineProperty(navigator, "language", { value: "en", configurable: true });
-const { isStep, phoneAddress, relayText } = await import("./settings-connect.tsx"), { dw } = await import("./settings-devices-words.ts");
+const { isStep, phoneAddress, relayText } = await import("./settings-connect.tsx"), { dw } = await import("./settings-devices-words.ts"), { formatBytes, formatCountdown, pcApi } = await import("./settings-parts.tsx");
 
 it("formats byte counts, countdowns, and local/remote API paths", () => {
   expect(formatBytes(0)).toBe("0 B");
