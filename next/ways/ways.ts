@@ -5326,7 +5326,8 @@ export const WAYS: Ways = {
     await mine.tap();
     gate.resolve();
     await stands();
-    equal(await mine.getAttribute("aria-busy"), "false");
+    // it is said a drawing later than the row stands there
+    await until(async () => await mine.getAttribute("aria-busy") === "false");
     // once more it stays there
     await mine.tap();
     await Bun.sleep(400);
