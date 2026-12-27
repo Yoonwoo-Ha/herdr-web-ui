@@ -2,11 +2,11 @@ import { expect, it, spyOn } from "bun:test";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import * as darwinProcess from "../../platform/darwin-process.ts";
 import * as fs from "node:fs";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
-import { heldOmoProcess, heldRuntime, heldSessionIds, isOmoProcess, omoAgentDir, omoHoldsNow, omoPanes, omoProcessIdentity, omoSessionFolder, omoCandidates, omoTranscriptsOfCwd, selectOmoTranscript, withOmoDescendants, type OmoRuntime, type ProcessInfo } from "./omo.ts";
+import { heldOmoProcess, heldRuntime, heldSessionIds, isOmoProcess, omoAgentDir, omoHeldRecord, omoHoldsNow, omoPanes, omoProcessIdentity, omoSessionFolder, omoCandidates, omoCrowded, omoTranscriptsOfCwd, selectOmoTranscript, withOmoDescendants, type OmoRuntime, type ProcessInfo } from "./omo.ts";
 import * as client from "../../herdr/client.ts";
 import * as directory from "../../platform/directory-entries.ts";
 import * as processEnv from "../../platform/process-env.ts";
@@ -609,6 +609,86 @@ it("fails closed on distinct holder claims while duplicates of one claim still b
   expect(pending.claims).toEqual([{ id: "one", store: "/b/sessions" }]);
   expect(selectOmoTranscript("a", [fileA], [pending], 20_000)).toBeNull();
 });
+
+it("proves the one record a pane's OmO holds, and nothing where anything about it is open", () => withTempDir("omo-held-record-", async (rawFolder) => {
+  const home = realpathSync(rawFolder), cwd = process.cwd(), dir = join(home, ".omo", "agent", "sessions", omoSessionFolder(cwd));
+  const omo = { pid: process.pid, argv: ["/opt/omo"] }, held = (...more: { pid: number; argv: string[] }[]) => omoHeldRecord("/elsewhere", [omo, ...more], home), leave = (id: string) => rmSync(join(dir, "session-holders", id), { recursive: true });
+  const mine = writeSession(dir, "mine", cwd), other = writeSession(dir, "other", cwd);
+  expect(held()).toBeUndefined();
+  holdSession(dir, "mine", omo.pid, cwd);
+  expect(held()).toBe(mine);
+  // its number was an earlier process's, which left its note behind
+  holdRecord(dir, "mine", omo.pid, { pid: omo.pid, processStartedAtMs: processStartedAt(omo.pid)! - 60_000, cwd });
+  expect(held()).toBeUndefined();
+  // between two conversations it may hold both
+  holdSession(dir, "mine", omo.pid, cwd);
+  holdSession(dir, "other", omo.pid, cwd);
+  expect(held()).toBeUndefined();
+  leave("mine");
+  expect(held()).toBe(other);
+  // another live process writes into the same one; one that has ended does not
+  holdRecord(dir, "other", 2 ** 30, { pid: 2 ** 30, processStartedAtMs: 1, cwd });
+  expect(held()).toBe(other);
+  holdSession(dir, "other", process.ppid, cwd);
+  expect(held()).toBeUndefined();
+  leave("other");
+  // begun, and nothing written: no file of before stands in for it
+  holdSession(dir, "fresh", omo.pid, cwd);
+  expect(held()).toEqual({ begun: join(dir, "0000-00-00T00-00-00-000Z_fresh.jsonl") });
+  const fresh = writeSession(dir, "fresh", "/another/folder");
+  expect(held()).toBeUndefined();
+  writeFileSync(fresh, "");
+  expect(held()).toBeUndefined();
+  writeSession(dir, "fresh", cwd);
+  expect(held()).toBe(fresh);
+  writeFileSync(join(dir, "copy_fresh.jsonl"), readFileSync(fresh));
+  expect(held()).toBeUndefined();
+  leave("fresh");
+  // a file of the person's own name is known by its header
+  const named = join(dir, "notes.jsonl");
+  writeFileSync(named, readFileSync(mine));
+  rmSync(mine);
+  holdSession(dir, "mine", omo.pid, cwd);
+  expect(held()).toEqual({ path: named, as: join(dir, "0000-00-00T00-00-00-000Z_mine.jsonl") });
+  // a file may be called by another session than its header names
+  const misnamed = join(dir, "2026-10-02T16-47-10-905Z_01a2b859-656c-7267-8ec9-d6b36f1dca4a.jsonl");
+  renameSync(named, misnamed);
+  expect(held()).toMatchObject({ path: misnamed });
+  renameSync(misnamed, named);
+  // two that differ by the time in their names alone, each with a session of its own in its header: these are two conversations
+  const twins = (["02", "03"] as const).map((day) => join(dir, `2026-11-${day}T14-40-01-192Z_twin.jsonl`)), as = (id: string): string => join(dir, `0000-00-00T00-00-00-000Z_${id}.jsonl`);
+  for (const [at, id] of ["mine", "elsewhere"].entries()) writeFileSync(twins[at]!, JSON.stringify({ type: "session", id, cwd, timestamp: "2026-11-02T14:40:01.192Z" }) + "\n");
+  rmSync(named);
+  expect(held()).toEqual({ path: twins[0]!, as: as("mine") });
+  leave("mine");
+  holdSession(dir, "elsewhere", omo.pid, cwd);
+  expect(held()).toEqual({ path: twins[1]!, as: as("elsewhere") });
+  leave("elsewhere");
+  holdSession(dir, "mine", omo.pid, cwd);
+  renameSync(twins[0]!, named);
+  // the same conversation in the store of another profile is another one
+  await using moved = Bun.spawn([process.execPath, "-e", "console.log(1); setInterval(() => {}, 1000)"], { cwd, env: { ...process.env, OMO_CODING_AGENT_DIR: join(home, "profile") }, stdout: "pipe" });
+  await moved.stdout.getReader().read();
+  holdSession(dir, "other", moved.pid, cwd);
+  if (process.platform === "linux") expect(omoHeldRecord(cwd, [{ pid: moved.pid, argv: ["omo"] }], home)).toBeUndefined();
+  expect(omoHeldRecord(cwd, [{ pid: omo.pid, argv: ["omo"] }, { pid: moved.pid, argv: ["omo"] }], home)).toEqual(process.platform === "linux" ? { path: named, as: as("mine") } : undefined);
+}));
+
+it("knows that several conversations are open in a folder, but not of one that the pane's launcher started", () => withTempDir("omo-crowded-", (rawFolder) => {
+  const home = realpathSync(rawFolder), cwd = process.cwd(), dir = join(home, ".omo", "agent", "sessions", omoSessionFolder(cwd)), crowded = (pid: number, program = "omo") => omoCrowded(cwd, [{ pid, argv: [program] }], home);
+  expect(crowded(process.pid)).toBe(false);
+  // its own folder for them, where nobody looks
+  expect(omoCrowded(cwd, [{ pid: process.pid, argv: ["omo", "--session-dir", "/other"] }], home)).toBe(true);
+  holdSession(dir, "mine", process.pid, cwd);
+  holdRecord(dir, "ended", 2 ** 30, { pid: 2 ** 30, processStartedAtMs: 1, cwd });
+  // an OmO notes what it holds here, and omoHeldRecord could not say which file that is; a launcher notes nothing
+  expect([crowded(process.pid), crowded(process.ppid, "launcher")]).toEqual([true, false]);
+  rmSync(join(dir, "session-holders", "mine"), { recursive: true });
+  holdSession(dir, "theirs", process.ppid, cwd);
+  if (process.platform !== "win32") expect(crowded(process.pid)).toBe(true);
+  holdSession(dir, "mine", process.pid, cwd);
+  expect(crowded(process.pid)).toBe(true);
+}));
 
 it("names the OmO process holding a session, not the bundled SDK child beside it (#1545)", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "herdr-omo-held-pid-")));

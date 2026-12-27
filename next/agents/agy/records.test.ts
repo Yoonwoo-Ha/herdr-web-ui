@@ -188,10 +188,10 @@ it.skipIf(process.platform !== "linux" && process.platform !== "darwin")("names 
   // asked anew, as before typing: on macOS an answer is kept for five seconds else
   const own = (now: ReturnType<typeof running>) => records.own!(now, [], true);
   try {
-    // before the first message: no open lock yet -> undefined (falls back to screen); unwritten lock -> ""
+    // before the first message: no open lock yet -> undefined (falls back to screen); unwritten lock -> where it will be
     expect(await own(running())).toBeUndefined();
     await holder.switchTo(a.lock);
-    expect(await own(running())).toBe("");
+    expect(await own(running())).toEqual({ begun: a.path });
     // first message creates transcript -> immediately named
     mkdirSync(dirname(a.path), { recursive: true });
     writeFileSync(a.path, `${JSON.stringify(user("First message"))}\n`);

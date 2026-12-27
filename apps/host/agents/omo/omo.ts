@@ -1,4 +1,4 @@
-import { constants, fstatSync, closeSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync } from "node:fs";
+import { constants, existsSync, fstatSync, closeSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync } from "node:fs";
 import { processEnviron } from "../../platform/process-env.ts";
 import { directoryEntries } from "../../platform/directory-entries.ts";
 import { uptime } from "node:os";
@@ -8,6 +8,7 @@ import type { PaneProcessInfo } from "../../../../packages/protocol/runtime-api.
 import { paneProcessInfo, snapshotProcessInfo } from "../../herdr/client.ts";
 import { recentProcessTable } from "../common/agent-processes.ts";
 import { processAlive, processStartedAt, processStartedAtAsync } from "../../platform/process-start.ts";
+import { processParent } from "../../platform/process-parent.ts";
 import { descendantProcesses, freshWindowsProcessTableEntry, tryWindowsProcessTable, windowsTableWatermark, type ProcessRow } from "../../platform/windows-processes.ts";
 import { userHome } from "../../../../packages/protocol/user-home.ts";
 
@@ -260,23 +261,21 @@ export function heldSessionIds(dir: string, pid: number, startedAt: number | nul
   const holders = join(dir, "session-holders");
   let names: string[] = [];
   try { names = readdirSync(holders); } catch { return []; }
-  const ids: string[] = [];
-  for (const name of names.slice(0, 4096)) {
-    try {
-      const record = JSON.parse(readFileSync(join(holders, name, `${pid}.json`), "utf8"));
-      if (record?.pid !== pid) continue;
-      if (cwd !== undefined && record.cwd !== cwd) continue;
-      if (startedAt !== null) {
-        if (typeof record.processStartedAtMs !== "number") continue;
-        const drift = Math.min(HOLDER_BOOT_DRIFT_MAX_MS, HOLDER_START_TOLERANCE_MS + Math.max(0, now - startedAt) * HOLDER_BOOT_DRIFT_PER_DAY_MS / 86_400_000);
-        const thisBoot = bootAt !== null && typeof record.bootAtMs === "number" && Math.abs(record.bootAtMs - bootAt) <= drift;
-        const lag = record.processStartedAtMs - startedAt;
-        if (lag < -HOLDER_START_TOLERANCE_MS || lag > (thisBoot ? HOLDER_START_LATE_MS : HOLDER_START_TOLERANCE_MS)) continue;
-      }
-      ids.push(decodeURIComponent(name));
-    } catch { /* this pid holds nothing here, or the record is unreadable */ }
-  }
-  return ids;
+  return names.flatMap((name) => {
+    try { return holdsStill(join(holders, name, `${pid}.json`), pid, startedAt, cwd, bootAt, now) ? [decodeURIComponent(name)] : []; } catch { return []; /* this pid holds nothing here, or the record is unreadable */ }
+  });
+}
+
+/** Whether this holder record is the live process's own and not an earlier one's at the same pid (heldSessionIds); it throws where it cannot be read. */
+function holdsStill(file: string, pid: number, startedAt: number | null, cwd?: string, bootAt: number | null = hostBootAt(), now = Date.now()): boolean {
+  const record = JSON.parse(readFileSync(file, "utf8"));
+  if (record?.pid !== pid || (cwd !== undefined && record.cwd !== cwd)) return false;
+  if (startedAt === null) return true;
+  if (typeof record.processStartedAtMs !== "number") return false;
+  const drift = Math.min(HOLDER_BOOT_DRIFT_MAX_MS, HOLDER_START_TOLERANCE_MS + Math.max(0, now - startedAt) * HOLDER_BOOT_DRIFT_PER_DAY_MS / 86_400_000);
+  const thisBoot = bootAt !== null && typeof record.bootAtMs === "number" && Math.abs(record.bootAtMs - bootAt) <= drift;
+  const lag = record.processStartedAtMs - startedAt;
+  return lag >= -HOLDER_START_TOLERANCE_MS && lag <= (thisBoot ? HOLDER_START_LATE_MS : HOLDER_START_TOLERANCE_MS);
 }
 
 /**
@@ -704,6 +703,86 @@ export async function omoSessionForPane(paneId: string, cwd: string, panes: Herd
   if (target?.ambiguous) return { path: null, pending: null };
   const session = omoTranscriptsResolved(target?.cwd ?? cwd, resolved, home, startOf, heldOnly).get(paneId);
   return { path: session?.path ?? null, pending: session?.pending ?? null, ...(session?.identity === undefined ? {} : { identity: session.identity }) };
+}
+
+/**
+ * The record that the one OmO among a pane's foreground processes is proven to hold now, for the new screens: its file,
+ * `begun`, for a conversation whose file comes with its first message, where that is to be but for the time in its name;
+ * `as`, that place too, for a file whose name says another session than its header: the conversation is the store and the
+ * session, however the file is called. undefined where anything is open. The proof is the
+ * process, its start, its folder, its store and the session id in the file's own header; nothing is inferred from a
+ * launch argument or a file's age. Asked every second for each pane, so it opens the headers only where a name fits.
+ */
+export function omoHeldRecord(folder: string, processes: readonly { pid: number; argv: readonly string[] }[], home = userHome()): string | { path: string; as: string } | { begun: string } | undefined {
+  const held = processes.flatMap(({ pid, argv }) => {
+    const cwd = processCwd({ pid }, folder), identity = omoProcessIdentity({ pid, argv: [...argv], cwd }, cwd, home);
+    return identity?.held ? [{ pid, cwd, identity }] : [];
+  });
+  if (held.length !== 1) return undefined;
+  const { pid, cwd, identity: { agentDir, heldIds } } = held[0]!, dir = sessionDir(cwd, agentDir), id = heldIds[0]!;
+  // read anew: it may have gone to another conversation meanwhile, and then holds neither for a moment
+  if (heldIds.length !== 1 || holdersOf(dir, id).join() !== String(pid)) return undefined;
+  let names: string[];
+  try { names = readdirSync(dir).filter((name) => name.endsWith(".jsonl")); } catch { return undefined; }
+  // OmO names a file by its session, but the header counts: a copy, or a name of a person's own, may say another one
+  const isNamed = (name: string): boolean => name === `${id}.jsonl` || name.endsWith(`_${id}.jsonl`), named = names.some(isNamed), roots = canonicalRoots([join(agentDir, "sessions")]);
+  const files = names.filter((name) => (isNamed(name) || headerId(join(dir, name), roots, cwd) === id) && candidate(join(dir, name), roots, cwd)?.id === id);
+  // to look through a large folder takes long enough for it to go on to another one
+  if (holdersOf(dir, id).join() !== String(pid)) return undefined;
+  // the path that next/agents/pi/records.ts finds it by too: a folder may be a link to another
+  const real = realpathSync(dir), own = join(real, `0000-00-00T00-00-00-000Z_${id}.jsonl`);
+  if (files.length === 1) return files[0]!.replace(/^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z_/, "\0") === `\0${id}.jsonl` ? join(real, files[0]!) : { path: join(real, files[0]!), as: own };
+  return files.length === 0 && !named ? { begun: own } : undefined;
+}
+
+/** The session that the header of each file names: a file keeps that once it is written, and a folder may have thousands. */
+const headerIds = new Map<string, string>();
+function headerId(path: string, roots: readonly string[], cwd: string): string | undefined {
+  const known = headerIds.get(path);
+  if (known !== undefined) return known;
+  if (headerIds.size > 100_000) headerIds.clear();
+  const id = candidate(path, roots, cwd)?.id;
+  if (id !== undefined) headerIds.set(path, id);
+  return id;
+}
+
+/** The live processes that have this session open. Where two do, both write into its file, and nobody can tell whose words are its last. */
+function holdersOf(dir: string, id: string): number[] {
+  const folder = join(dir, "session-holders", encodeURIComponent(id));
+  let names: string[];
+  try { names = readdirSync(folder); } catch { return []; }
+  return names.flatMap((name) => {
+    const pid = Number(/^(\d+)\.json$/.exec(name)?.[1]);
+    try { return pid > 0 && processAlive(pid) && holdsStill(join(folder, name), pid, processStartedAt(pid)) ? [pid] : []; } catch { return []; }
+  });
+}
+
+/**
+ * Whether words on its screen cannot tell which conversation this pane's OmO is in. Asked only where omoHeldRecord proves
+ * nothing. More than one session is open in its folder, or one of a process that is not in the pane: they quote each
+ * other. Or it is an OmO that notes what it holds, and holds one whose file is not certain, none for a moment, or one in a
+ * folder that its settings or its command name: the words are looked for in the usual store, where only another one is found.
+ */
+export function omoCrowded(folder: string, processes: readonly { pid: number; argv: readonly string[] }[], home = userHome()): boolean {
+  if (processes.some(({ pid, argv }) => argv.some((word) => /^--session-dir(?:=|$)/.test(word)) || processEnviron(pid)?.some((entry) => /^(?:OMO|SENPI|PI)_CODING_AGENT_SESSION_DIR=./.test(entry)))) return true;
+  const usual = defaultOmoAgentDir(home), own = processes.map(({ pid, argv }) => { const cwd = processCwd({ pid }, folder), agentDir = omoAgentDir(processEnviron(pid), home, cwd); return { pid, argv, agentDir, dir: sessionDir(cwd, agentDir) }; });
+  if (own.some(({ pid, argv, agentDir, dir }) => { const startedAt = processStartedAt(pid); return agentDir !== usual || (startedAt !== null && isOmoProcess(argv) && existsSync(join(dir, "session-holders"))); })) return true;
+  const places = own.length > 0 ? own.map(({ dir }) => dir) : [sessionDir(folder, usual)];
+  return [...new Set(places)].some((dir) => {
+    let ids: string[];
+    try { ids = readdirSync(join(dir, "session-holders")); } catch { return false; }
+    const open = ids.map((id) => holdersOf(dir, decodeURIComponent(id))).filter((pids) => pids.length > 0);
+    return open.length > 1 || open.some((pids) => pids.some((pid) => isElsewhere(pid, processes)));
+  });
+}
+
+/** Whether a process is neither one of these nor started by one, as by a launcher in front; false where the system does not tell (Windows). */
+function isElsewhere(pid: number, processes: readonly { pid: number }[]): boolean {
+  for (let at: number | null = pid, steps = 0; at !== null && steps < 64; at = processParent(at), steps++) {
+    if (processes.some((own) => own.pid === at)) return false;
+    if (at <= 1) return true;
+  }
+  return false;
 }
 
 export async function omoTranscriptForPane(paneId: string, cwd: string, panes: HerdrPane[], home = userHome()): Promise<string | null> {

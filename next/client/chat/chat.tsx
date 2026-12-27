@@ -443,7 +443,8 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
         <div className={`mx-auto w-full ${begins ? "my-auto" : key !== null && hung.current === key ? "mt-auto" : "mb-auto"} relative max-w-[calc(var(--chat-width)+2rem)] px-safe-4 pt-4 pb-[calc(1.25rem+var(--over,0px))] select-text`}>
           {/* until the first row is there: without either of them there would be less to scroll for a moment, and whoever reads at the beginning would be moved */}
           {(before != null || !isWhole) && <button ref={more} type="button" className="mx-auto mb-2 block min-h-11 px-4 text-sm text-accent" disabled={reading === "older" || !isWhole} onClick={() => goOn(readOlder)}>{reading === "older" || !isWhole ? t.loading : t.older}</button>}
-          {view?.from === "screen" && pane.agent && <p className={note}>{t.fromScreen}</p>}
+          {/* the end of it is looked at, and this says why it looks so */}
+          {view?.from === "screen" && pane.agent && <p className={`${note} sticky top-0 z-10 -mx-4 bg-panel px-4 text-balance`}>{t.fromScreen}</p>}
           {!view && !failed && <p className={note}>{known ? t.loading : cut ?? t.connection[connection]}</p>}
           {failed && <p className={`${note} text-blocked`} role="alert">{t.chatFailed} <button type="button" className="min-h-11 px-2 font-medium text-accent" onClick={() => void reader.read()}>{t.tryAgain}</button></p>}
           {empty && !begins && <p className={note}>{t.empty}</p>}
@@ -460,7 +461,7 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
               if (i < from) return null;
               return <Box key={`${conversation}|${nameOf(row)}`} comes={row.kind !== "foot" && (within === undefined ? looksOn && behind < SCREEN : isThere.current && i - turnAt <= screen.height / STEP)} rests={rests && behind >= OFF} high={() => heightOf(row, content.current?.clientWidth || innerWidth)} data-id={row.id} data-within={within} data-out={out} data-part={part} data-over={near === part || undefined} aria-busy={row.id === writing?.id || undefined} data-found={`${conversation}|${row.id}` === marked || undefined} className={`${row.kind === "foot" ? `ends ${inFoot && row === newestRow ? `flow-root ${ROOM}` : ""}` : within ? "ml-2.5 border-l border-line pt-3 pl-3" : i === 0 ? "" : mine && first ? "mt-8" : row.kind === "unread" ? "" : isUnread(row) ? "mt-1.5" : "mt-3"}`}>
                 {names && !unnamed && who}
-                {view?.from === "screen" && row.kind === "entry" && row.entry.type === "text" ? <pre className="wrap-anywhere whitespace-pre-wrap text-xs/normal"><Drawing text={row.entry.text} /></pre>
+                {view?.from === "screen" && row.kind === "entry" && row.entry.type === "text" ? <pre className="overflow-x-auto overscroll-x-contain text-xs/normal"><Drawing text={row.entry.text} /></pre>
                   : <Answer.Provider value={row.kind === "queued" ? "" : answerIn(row)}><Unfolded.Provider value={row.id === writing?.id}><Carded.Provider value={carded !== undefined && i === liveAt}><RowView row={row} live={i === liveAt ? live : null} agent={pane.agent ? shortOf(pane.agent) : undefined} reader={reader} act={act} within={within !== undefined} onFold={toggle} /></Carded.Provider></Unfolded.Provider></Answer.Provider>}
               </Box>;
             })}

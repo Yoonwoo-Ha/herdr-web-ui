@@ -31,6 +31,11 @@ it("writes own words in their line only, and hands in what stands there", () => 
   expect(press(long, own("by sea"))).toBeNull();
 });
 
+it("begins with an empty chat, also where it warns of something as it starts, and shows what went wrong", () => {
+  const start = (words: string): string => `${words}\n${"─".repeat(60)}\n❯ \n${"─".repeat(60)}\n~/shop • 0/128K (0.0%) (auto)  stub-small\n`;
+  expect(["", " Warning: No network. Models are from the last time.", " Error: No key for stub"].map((words) => omo.unsaid!(start(words)) !== null)).toEqual([true, true, false]);
+});
+
 it("finds its input line while it works", () => {
   expect(["working-56", "queued", "pending-56", "draft-56", "one-56"].map((name) => input(recorded(name)))).toEqual(["empty", "empty", "empty", "draft", null]);
   expect(["queued", "working-56"].map((name) => omo.queued!(recorded(name)))).toEqual([1, 0]);

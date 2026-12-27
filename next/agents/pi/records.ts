@@ -1,4 +1,4 @@
-import { stat } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { Records } from "../agent.ts";
@@ -17,13 +17,16 @@ const of = (sessions: string): Records["of"] => async ({ folder, session, past }
   const files = await Promise.all(["*.jsonl", "*/*.jsonl"].map((names) => Array.fromAsync(new Bun.Glob(names).scan({ cwd: sessions, absolute: true })).catch(() => [])));
   // one that is kept elsewhere is found by its path alone
   if (session && isAbsolute(session)) files.push([session]);
-  const found = await Promise.all([...new Set(files.flat())].map(async (path) => {
+  // a folder that was renamed may be a link to its new place: the same file under two names would be two conversations
+  const paths = [...new Set(files.flat())], places = new Map(await Promise.all([...new Set(paths.map((path) => dirname(path)))].map(async (dir) => [dir, await realpath(dir).catch(() => dir)] as const)));
+  const found = await Promise.all(paths.map(async (path) => {
     const rank = session && path.includes(session) ? 2 : inFolder(basename(dirname(path)), folder) ? 1 : 0;
     return await stat(path).then(({ mtimeMs }) => [{ path, rank, at: mtimeMs }], () => []);
   }));
   const all = found.flat().sort((a, b) => b.rank - a.rank || b.at - a.at);
   // in a store without folders, and in omp's for the home folder and what is temporary, only the conversations tell theirs
-  return (past ? all.filter(({ rank, path }) => rank > 0 || dirname(path) === resolve(sessions) || /^-(?:tmp-.*)?$/.test(basename(dirname(path)))).slice(0, 400) : all.slice(0, 40)).map(({ path }) => path);
+  const those = (past ? all.filter(({ rank, path }) => rank > 0 || dirname(path) === resolve(sessions) || /^-(?:tmp-.*)?$/.test(basename(dirname(path)))) : all);
+  return [...new Set(those.map(({ path }) => join(places.get(dirname(path))!, basename(path))))].slice(0, past ? 400 : 40);
 };
 
 export const note = (line: Json, text: unknown, kind: NoteKind = {}): Told[] =>

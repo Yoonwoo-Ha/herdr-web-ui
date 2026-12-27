@@ -3103,6 +3103,27 @@ export const WAYS: Ways = {
     ok(!page.url().includes("terminal"));
   } },
 
+  "a terminal that stands in for a chat says why beside its end, and keeps its rows whole, to be moved sideways": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.unread.add("pay");
+    pc.rows = 80;
+    await open();
+    const screen = page.locator("pre", { hasText: "Only the terminal" }), why = page.getByText("No record of this conversation was found.");
+    await see(screen.getByText("row 79"));
+    const stands = (): Promise<boolean> => why.evaluate((words) => {
+      const log = words.closest("[role=log]")!, { top } = words.getBoundingClientRect(), edge = log.getBoundingClientRect().top;
+      return log.scrollHeight > log.clientHeight + 400 && top >= edge - 1 && top < edge + 40;
+    });
+    await until(stands);
+    const rows = await screen.evaluate((box) => {
+      const { height, right } = box.getBoundingClientRect(), row = parseFloat(getComputedStyle(box).lineHeight);
+      box.scrollLeft = 1e6;
+      return { many: Math.round(box.clientHeight / row), inside: height > 0 && right <= innerWidth, moved: box.scrollLeft > 0, page: document.documentElement.scrollWidth <= innerWidth };
+    });
+    deepEqual(rows, { many: 81, inside: true, moved: true, page: true });
+    ok(await stands());
+  } },
+
   "a message that the agent took and never wrote down says so, and gives its words back, also where it went before the conversation was here": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const here = Promise.withResolvers<void>(), fetch = pc.fetch.bind(pc);
@@ -3124,7 +3145,6 @@ export const WAYS: Ways = {
     pc.change("pay", { chat: "unread" });
     const screen = page.locator("pre", { hasText: "Only the terminal" });
     await see(screen);
-    ok(await screen.evaluate((box) => box.scrollWidth <= box.clientWidth && box.scrollHeight <= box.clientHeight && box.getBoundingClientRect().height > 30));
     await Bun.sleep(300);
     pc.unread.delete("pay");
     pc.change("pay", { chat: "read" });

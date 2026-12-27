@@ -47,6 +47,9 @@ export interface Running {
   processes: { pid: number; argv: string[] }[];
   /** The conversation its agent reported: an id, or a file. */
   session: string | null;
+  /** As in `Running` of agents/agent.ts, from the host. */
+  held?(): string | { path: string; as: string } | { begun: string } | undefined;
+  crowded?(): boolean;
 }
 
 /** The program that owns the terminals: herdr 1 (herdr.ts) or herdr-core (core.ts). Nothing else in next/ knows which. */

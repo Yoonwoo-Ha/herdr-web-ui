@@ -1,3 +1,4 @@
+import type { Records } from "../agent.ts";
 import { endedOf, type Json, type Told, unescaped } from "../jsonl.ts";
 import { ended, note, piRecords, tell, textOf, timeOf, user } from "../pi/records.ts";
 
@@ -33,4 +34,5 @@ function answered(line: Json, content: unknown): Told[] | null {
   return user(line, words.reduce((text, word, at) => at % 2 === 0 ? text.replace(`(see ${word} below)`, () => words[at + 1] ?? "") : text, framed));
 }
 
-export const records = piRecords(".omo", own);
+/** Each process of OmO notes which conversation it has open, and takes that back as it leaves it for another. */
+export const records: Records = { ...piRecords(".omo", own), holds: true, own: async (running) => running.held?.(), crowded: (running) => running.crowded?.() === true };

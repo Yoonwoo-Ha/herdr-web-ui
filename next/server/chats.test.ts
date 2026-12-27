@@ -947,11 +947,12 @@ it.skipIf(process.platform !== "linux" && process.platform !== "darwin")("finds 
     expect((await chats.find("a")).chat?.record).toBe(fresh.path);
     // /clear acquires an unwritten lock -> empty chat even without start banner
     await p1.hold(unwritten.lock);
-    expect(await chats.read("a")).toMatchObject({ from: "record", conversation: null, entries: [] });
-    // first message creates transcript -> immediately visible
+    const begun = await chats.read("a");
+    expect(begun).toMatchObject({ from: "record", conversation: expect.any(String), entries: [] });
+    // first message creates transcript -> immediately visible, in the same conversation
     mkdirSync(dirname(unwritten.path), { recursive: true });
     writeFileSync(unwritten.path, `${JSON.stringify({ step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", content: "<USER_REQUEST>\nHello after clear\n</USER_REQUEST>" })}\n`);
-    expect(await chats.read("a")).toMatchObject({ from: "record", entries: [{ type: "user", text: "Hello after clear" }] });
+    expect(await chats.read("a")).toMatchObject({ from: "record", conversation: begun.conversation, entries: [{ type: "user", text: "Hello after clear" }] });
 
     // 5. Two panes in one folder saying the same words (even when twinB has more matching lines)
     await p1.hold(twinA.lock);

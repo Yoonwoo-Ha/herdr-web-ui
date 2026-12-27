@@ -113,6 +113,7 @@ import { alertAccess, choicesOf, deviceOf, wishesOf } from "./routes/next-routes
 import { handleRequest, type RequestServices, type ServerContext } from "./routes/dispatch.ts";
 import type { ServerOptions } from "./routes/server-options.ts";
 import { catalogLocate, startSideQuestions } from "./panes/side-question.ts";
+import { proving } from "./panes/next-held.ts";
 import { lanHttpsCertificate, lanHttpsConfig, privateLanAddresses, privateLanPeer } from "./services/access/lan-https.ts";
 
 export const SUBMIT_DELAY_MS = 120;
@@ -720,6 +721,7 @@ export function createServer(
   stoppedSessions.start();
   const services: RequestServices = {
     next: next = nextOvis(stateDir, {
+      proving,
       usage() {
         const { showUsage } = preferences.get().settings;
         return typeof showUsage === "boolean" ? showUsage : null;
