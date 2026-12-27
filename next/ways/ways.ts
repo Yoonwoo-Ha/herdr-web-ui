@@ -6521,6 +6521,107 @@ export const WAYS: Ways = {
     deepEqual([await rows(), await leftBelow(page.getByRole("log")) < 1], [marked, true]);
   } },
 
+  "a long answer beside the conversation is read to its end in its own card, and one can go on asking there": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open();
+    const card = page.getByRole("region", { name: "Side question" }), long = (name: string): string => Array.from({ length: 40 }, (_, i) => `${name} ${i}. ${"More words of it. ".repeat(4)}`).join("\n\n");
+    const ends = async (last: string): Promise<void> => {
+      await card.getByRole("button", { name: "Show more" }).tap();
+      await card.evaluate((box) => { box.scrollTop = box.scrollHeight; });
+      await until(() => card.getByText(last).evaluate((line) => { const { top, bottom } = line.getBoundingClientRect(), box = line.closest("section")!.getBoundingClientRect(); return top >= box.top && bottom <= box.bottom; }));
+    };
+    pc.aside = { answer: long("First") };
+    await write(page, "/btw How is it?");
+    await ends("First 39.");
+    pc.aside = { answer: long("Second") };
+    await card.getByRole("textbox", { name: "Ask a follow-up…" }).fill("And then?");
+    await page.keyboard.press("Enter");
+    await ends("Second 39.");
+    deepEqual(pc.asides.map(({ question, before }) => [question, before.map(({ question }) => question)]), [["How is it?", []], ["And then?", ["How is it?"]]]);
+    await card.getByRole("textbox", { name: "Ask a follow-up…" }).tap();
+    ok((await card.boundingBox())!.height <= page.viewportSize()!.height / 2 + 1);
+    await card.evaluate((box) => { box.scrollTop = 0; });
+    await card.getByRole("button", { name: "Close" }).tap();
+    await gone(card);
+  } },
+
+  "what stands before the lines of a list has its room, also with three figures and with large letters": { size: { width: 390, height: 800 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await page.addInitScript(() => { localStorage.setItem("ovis:settings", JSON.stringify({ chatFontSize: 24, chatFontFamily: "monospace" })); });
+    pc.another("pay", talk({ type: "user", text: "3. third\n7. seventh" }, { type: "text", text: "98. before\n99. as it was\n100. after\n\n1. [ ] to do\n2. [x] done" }));
+    await open();
+    await see(page.getByText("as it was"));
+    // a sign is no part of the page's text: as wide as the same words in the same letters
+    const room = await page.getByRole("log").locator("ol > li").evaluateAll((lines) => lines.map((line) => {
+      const { fontFamily, fontSize, fontWeight } = getComputedStyle(line, "::marker"), ink = document.createElement("canvas").getContext("2d")!, list = line.parentElement!, chat = line.closest("[role=log]")!.getBoundingClientRect();
+      ink.font = `${fontWeight} ${fontSize} ${fontFamily}`;
+      return { value: (line as HTMLLIElement).value, left: line.getBoundingClientRect().left - ink.measureText(`${(line as HTMLLIElement).value || 1}. `).width - Math.max(chat.left, list.closest(".me")?.getBoundingClientRect().left ?? 0) };
+    }));
+    ok(room.length >= 7 && room.every(({ left }) => left >= 0), JSON.stringify(room));
+    deepEqual(room.slice(0, 5).map(({ value }) => value), [3, 7, 98, 99, 100]);
+    // a phone draws the chosen 24 px larger still
+    ok(await page.getByText("as it was").evaluate((words) => parseFloat(getComputedStyle(words).fontSize)) >= 24);
+  } },
+
+  "a formula in a block of its own language is drawn as one, in the colour of the words around it": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.another("pay", talk({ type: "text", text: "So it is:\n\n```math\n\\sum_{i=1}^{n} i\n```\n\nAnd no more." }));
+    await open();
+    const formula = page.getByRole("log").locator(".katex-display .katex");
+    await see(formula);
+    equal(await page.getByRole("log").locator("figure").count(), 0);
+    equal(await formula.evaluate((one) => getComputedStyle(one).color), await page.getByText("And no more.").evaluate((one) => getComputedStyle(one).color));
+  } },
+
+  "a diagram fetches nothing that its words name, whatever its first line asks for, and takes the colours of another theme": { async walk({ page, pc, open }) {
+    const away: string[] = [];
+    page.on("request", (request) => { if (request.url().includes("away.example")) away.push(request.url()); });
+    pc.gone("question:q1");
+    const loose = '%%{init: {"securityLevel": "loose", "theme": "forest", "themeVariables": {"mainBkg": "#123456", "primaryColor": "#123456"}, "htmlLabels": true, "flowchart": {"htmlLabels": true}, "dompurifyConfig": {"FORBID_TAGS": [], "ADD_TAGS": ["iframe", "video", "audio", "img"]}}}%%';
+    const tags = ["<video src='https://away.example/v.mp4' autoplay></video>", "<audio src='https://away.example/a.mp3' autoplay></audio>", "<iframe src='https://away.example/i'></iframe>", "<img src='https://away.example/p.png'>"].join("");
+    pc.another("pay", talk({ type: "text", text: [`flowchart TD\n  a["${tags}one"] --> b`, `classDiagram\n  class A["${tags}two"]`, `stateDiagram-v2\n  s1: ${tags}three`].map((code) => `\`\`\`mermaid\n${loose}\n${code}\n\`\`\``).concat('```mermaid\n%%{init: {"securityLevel": "sandbox"}}%%\nflowchart TD\n  c --> d\n```').join("\n\n") }));
+    await open();
+    const drawn = page.locator(".says img");
+    // the last one asks for a page of its own: that would be no picture, and it stayed code
+    await until(async () => await drawn.count() === 4);
+    deepEqual(away, []);
+    // nor has it the colours that they ask for: it could not be read on the ground of this page
+    for (const one of await drawn.all()) ok(!/#123456|#cde498/i.test(decodeURIComponent((await one.getAttribute("src"))!)), "a diagram has the colours of its first line");
+    // but for its number, another one each time, and the colour of the whole, which it is given once it is drawn
+    const sources = (): Promise<string[]> => drawn.evaluateAll((all) => all.map((one) => decodeURIComponent((one as HTMLImageElement).src).replace(/diagram-\d+/g, "").replace(/ color="[^"]*"/, ""))), before = await sources();
+    await page.evaluate(() => { const { dataset } = document.documentElement; dataset["theme"] = dataset["theme"] === "light" ? "dark" : "light"; });
+    await until(async () => { const now = await sources(); return now.length === before.length && now.every((one, i) => one !== before[i]); });
+    deepEqual(away, []);
+  } },
+
+  "one line of a tool that never ends is folded, opened by a press, and copied whole": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const line = Array.from({ length: 3_000 }, (_, i) => `value${i}`).join(" ");
+    pc.another("pay", talk({ type: "user", text: "Show me" }, { type: "tool", name: "Bash", summary: "cat data.json", ok: true }, { type: "text", text: "There it is." }));
+    pc.details.set("e1", { given: { command: "cat data.json" }, answer: line });
+    await page.addInitScript("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { globalThis.taken = text; } } })");
+    await open();
+    const log = page.getByRole("log"), said = log.locator("pre", { hasText: "value0 " }), long = async (): Promise<number> => (await said.textContent())!.length;
+    await log.getByRole("button", { name: "cat data.json" }).tap();
+    await see(said);
+    ok(await long() < 7_000, String(await long()));
+    const all = log.getByRole("button", { name: /^Show all/ });
+    await show(all);
+    await all.tap();
+    await until(async () => await long() >= line.length);
+    await said.locator("xpath=..").getByRole("button", { name: "Copy" }).first().click();
+    await until(async () => await page.evaluate("globalThis.taken") === line);
+  } },
+
+  "a finger that draws a chat on past its first line loads no page anew": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open();
+    await see(box(page));
+    // a browser on a phone takes such a stroke for its own wherever no part on the way says that it ends there, and what is not kept would be lost
+    const ends = await page.locator(".chat .scroller").evaluate((box) => { const all: string[] = []; for (let one: Element | null = box; one; one = one.parentElement) if (one === box || one === document.body) all.push(getComputedStyle(one).overscrollBehaviorY); return all; });
+    ok(ends.length === 2 && ends.every((one) => one === "contain" || one === "none"), JSON.stringify(ends));
+  } },
+
   "an address in code can be pressed, also across its colours, and the code is copied as it is": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const code = "// see https://example.com/guide에서\nconst at = 'https://example.com/a?b=1';\nopen(`https://${host}/`);";
