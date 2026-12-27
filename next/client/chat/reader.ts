@@ -72,6 +72,9 @@ const PATIENCE_MS = 20_000;
 /** And so long what was asked for ahead of all of them (ahead.ts). */
 const AHEAD_MS = 2_000;
 
+/** So long at most a PC that could not give older entries is not asked for them again by itself. */
+const LONGEST_REST_MS = 30_000;
+
 /** The conversation in one pane, read from what the device kept and then from the PC; or that of a `helper` of its agent, which the device does not keep. */
 export class ChatReader {
   #view: ChatView | null = null;
@@ -87,6 +90,9 @@ export class ChatReader {
   #at = 0;
   /** It tells nothing any more, for longer than a moment. */
   #isCut = false;
+  /** How often in a row it did not give another page, and until when it is not asked for one that nobody pressed for. */
+  #misses = 0;
+  #rests = 0;
   /** The last thing asked of the PC: one at a time, or an older page and the news could cross. */
   #last: Promise<unknown> = Promise.resolve();
   #changed = new Set<() => void>();
@@ -175,8 +181,11 @@ export class ChatReader {
   readonly failed = (): boolean => this.#failed;
   /** Whether that is a trouble of the chat: what failed without its PC is none once that is there again, which is asked anew. */
   readonly troubled = (): boolean => this.#failed && !this.#isBack;
+  /** For how long yet the PC is left alone after it could not give another page: by itself the chat would ask for that at each piece of news. */
+  readonly rests = (): number => Math.max(0, this.#rests - Date.now());
   /** The PC is there again. */
   readonly back = (): void => {
+    this.#misses = this.#rests = 0;
     if (!this.troubled()) return;
     this.#isBack = true;
     this.#tell();
@@ -295,7 +304,8 @@ export class ChatReader {
       const now = this.#view, before = now && endOf(now);
       if (!now?.conversation || before == null) return;
       // a line that was cut for a moment ends no way back
-      const from = { conversation: now.conversation, before }, page = await this.#ask(from).catch(() => this.#ask(from));
+      const from = { conversation: now.conversation, before }, page = await this.#ask(from).catch(() => this.#ask(from)).catch((error: unknown) => { this.#rests = Date.now() + Math.min(LONGEST_REST_MS, 1_000 * 2 ** ++this.#misses); throw error; });
+      this.#misses = this.#rests = 0;
       // the pane went on to another conversation meanwhile
       if (page.fresh) {
         this.#at = Date.now();

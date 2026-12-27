@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { add, asName, MOST_GROUPS, MOST_LETTERS, move, rename } from "./group-edit.ts";
 import { groupsIn } from "./groups.ts";
+import { composes } from "./keys.ts";
 import { TOOL } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { BTN, INPUT } from "./settings-parts.tsx";
@@ -54,7 +55,7 @@ export function GroupNames({ own, disabled, w }: { own: PcView; disabled: boolea
   };
   return <div className="flex flex-col gap-2 px-4 py-3">
     <ol ref={list} className="flex flex-col gap-1.5">{names.map((name, i) => <li key={rowOf(name)} className="flex items-center gap-1.5">
-      <input className={`${INPUT} flex-1`} value={written[rowOf(name)] ?? name} maxLength={MOST_LETTERS} disabled={disabled} aria-label={w.groupName(name)} autoComplete="off" onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) event.currentTarget.blur(); }} onChange={({ target }) => write(rowOf(name), target.value)} onBlur={() => give(name)} />
+      <input className={`${INPUT} flex-1`} value={written[rowOf(name)] ?? name} maxLength={MOST_LETTERS} disabled={disabled} aria-label={w.groupName(name)} autoComplete="off" onKeyDown={(event) => { if (event.key === "Enter" && !composes(event.nativeEvent)) event.currentTarget.blur(); }} onChange={({ target }) => write(rowOf(name), target.value)} onBlur={() => give(name)} />
       {([[-1, ArrowUp, w.groupUp(name)], [1, ArrowDown, w.groupDown(name)]] as const).map(([by, Icon, label]) => <button key={by} type="button" data-goes={`${rowOf(name)} ${by}`} className={`${TOOL} text-dim disabled:opacity-40`} disabled={disabled || names[i + by] === undefined} aria-label={label} title={label} onClick={() => change(name, (name) => move(own, name, by), { row: rowOf(name), by })}><Icon size={14} aria-hidden="true" /></button>)}
       <button type="button" data-goes={`${rowOf(name)} 0`} className={`${TOOL} text-dim`} disabled={disabled} aria-label={w.removeGroup(name)} title={w.removeGroup(name)} onClick={() => change(name, (name) => rename(own, name, null), { at: i })}><X size={14} aria-hidden="true" /></button>
     </li>)}</ol>

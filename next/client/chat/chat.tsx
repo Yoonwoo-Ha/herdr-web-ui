@@ -237,10 +237,14 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
   // told by the browser: to measure it at each scroll moves what is read in WebKit
   const before = apart ? apart.before : view?.before, gap = useRef<HTMLButtonElement>(null), unbegun = entries.length > 0 && entries.length < FAR && !turn, more = useRef<HTMLButtonElement>(null);
   const isShort = entries.length < MANY, isLost = view !== null && sent.some((item) => !has!.has(item.request) && isAbove(item, view));
-  const lacks = view?.before != null && (unbegun || isLost);
+  const lacks = view?.before != null && (unbegun || isLost), [pauses, setPauses] = useState(0), hurried = useRef<string | null>(null);
   useEffect(() => {
     if (!connected || failed || reading) return;
-    const isSought = heard && seeks(view?.before != null && isShort);
+    const isSought = heard && seeks(view?.before != null && isShort), rest = reader.rests();
+    // a place that somebody left is looked for only for a moment, and does not wait, but once
+    const waits = rest > 0 && !(isSought && hurried.current !== key);
+    hurried.current = rest > 0 && (isSought || hurried.current === key) ? key : null;
+    if (waits) { const over = setTimeout(() => setPauses((times) => times + 1), rest); return () => clearTimeout(over); }
     // what the newest turn said is copied whole, and its time counts from its beginning. What was sent further up is there, or still waits.
     // So is the place where somebody left it. What is new comes first
     if ((lacks && heard) || isSought) return read(apart ? "between" : "older", reader.fill());
@@ -260,7 +264,7 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
       return watch;
     });
     return () => { for (const watch of watches) watch.disconnect(); };
-  }, [before, view?.before, apart?.end, connected, failed, heard, reading, lacks, isShort, isWhole, atEnd, seeks, reader, read, readOlder, readBetween]);
+  }, [before, view?.before, apart?.end, connected, failed, heard, key, reading, pauses, lacks, isShort, isWhole, atEnd, seeks, reader, read, readOlder, readBetween]);
   /** What somebody found in it: only the part around it is read. */
   const [searching, setSearching] = useState(0), [marked, setMarked] = useState<string | null>(null), search = useSearch(searching > 0), left = useRef<Element | null>(null);
   useEffect(() => putsKeyboardAway(scroller.current!), []);

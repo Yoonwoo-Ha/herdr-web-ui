@@ -487,6 +487,33 @@ it("does not wait a second time for a PC that says nothing", async () => {
   } finally { setSystemTime(); }
 });
 
+it("leaves a PC alone for a while that cannot give older entries, longer each time, until it has given some or was away", async () => {
+  const fetched = globalThis.fetch;
+  let gives = false;
+  globalThis.fetch = (async (url: string) => !url.includes("before=") || gives ? Response.json({ from: "record", conversation: "c", fresh: !url.includes("before="), entries: [], before: gives ? "older" : "old", after: "1", helper: "h" }) : new Response(null, { status: 500 })) as unknown as typeof fetch;
+  try {
+    setSystemTime(1_000_000);
+    const reader = new ChatReader("", "p", "h");
+    await reader.read();
+    expect(reader.rests()).toBe(0);
+    const rests: number[] = [];
+    for (let i = 0; i < 6; i += 1) { await reader.older(); rests.push(reader.rests()); }
+    expect(rests).toEqual([2_000, 4_000, 8_000, 16_000, 30_000, 30_000]);
+    await reader.read();
+    expect([reader.failed(), reader.rests()]).toEqual([false, 30_000]);
+    setSystemTime(1_030_000);
+    expect(reader.rests()).toBe(0);
+    await reader.older();
+    reader.back();
+    expect(reader.rests()).toBe(0);
+    await reader.older();
+    expect(reader.rests()).toBe(2_000);
+    gives = true;
+    await reader.older();
+    expect([reader.failed(), reader.rests()]).toEqual([false, 0]);
+  } finally { setSystemTime(); globalThis.fetch = fetched; }
+});
+
 it("reads on after one who listens has thrown", async () => {
   using pc = slowPc();
   const reader = new ChatReader("", "p", "h"), ends = reader.subscribe(() => { throw new Error("It cannot draw that"); }), broken = reader.read().catch(() => {});

@@ -4662,6 +4662,58 @@ export const WAYS: Ways = {
     await until(() => pages >= by + 10);
   } },
 
+  "a PC that cannot give the older entries of a chat is left alone for a while, whatever is new, and a press still asks it": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.chats.set("pay", talk(...Array.from({ length: 120 }, (_, i) => ({ type: "text" as const, text: `Line ${i}.` }))));
+    let asked = 0, gives = false;
+    const fetch = pc.fetch.bind(pc);
+    pc.fetch = async (request, path, query, behind) => {
+      if (!path.endsWith("/chat") || !query.has("before") || gives) return fetch(request, path, query, behind);
+      asked += 1;
+      return Response.json({ error: { code: "failed", message: "It cannot be read" } }, { status: 500 });
+    };
+    await open();
+    await see(page.getByText("Line 119."));
+    await until(() => asked === 2);
+    for (let i = 0; i < 6; i += 1) {
+      pc.say("pay", ...talk({ type: "text", text: `News ${i}.` }).map((entry) => ({ ...entry, id: `news${i}` })));
+      await see(page.getByText(`News ${i}.`));
+    }
+    ok(asked <= 4, `asked ${asked} times while six pieces of news came`);
+    gives = true;
+    await page.getByRole("button", { name: "Show earlier messages" }).evaluate((button) => { (button as HTMLElement).click(); });
+    await page.getByText("Line 20.").waitFor({ state: "attached" });
+  } },
+
+  "a PC that cannot give the older entries is left alone for a while also where the place that somebody left is looked for": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.chats.set("pay", talk(...Array.from({ length: 120 }, (_, i) => ({ type: "text" as const, text: `Line ${i}.` }))));
+    let asked = 0;
+    const fetch = pc.fetch.bind(pc);
+    pc.fetch = async (request, path, query, behind) => {
+      if (!path.endsWith("/chat") || !query.has("before")) return fetch(request, path, query, behind);
+      asked += 1;
+      return Response.json({ error: { code: "failed", message: "It cannot be read" } }, { status: 500 });
+    };
+    await open();
+    await see(page.getByText("Line 119."));
+    await page.locator(".scroller").evaluate((box) => { box.scrollTop -= 600; });
+    let places = "";
+    await until(async () => (places = await page.evaluate(() => sessionStorage.getItem("ovis:next-places")) ?? "") !== "");
+    // the row they left is further up than what the PC still tells
+    await page.addInitScript((places) => { sessionStorage.setItem("ovis:next-places", places); }, places.replace(/"row":"[^"]*"/, '"row":"e3"'));
+    asked = 0;
+    await page.reload();
+    await see(page.getByText("Line 119."));
+    await until(() => asked >= 2);
+    for (let i = 0; i < 8; i += 1) {
+      pc.say("pay", ...talk({ type: "text", text: `News ${i}.` }).map((entry) => ({ ...entry, id: `news${i}` })));
+      await page.getByText(`News ${i}.`).waitFor({ state: "attached" });
+      await Bun.sleep(100);
+    }
+    ok(asked === 4, `asked ${asked} times, and not twice and once more for the place, each time with a second try`);
+  } },
+
   "whoever goes up to where a chat begins is shown what is before that, however much an agent did in between": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.change("pay", { status: "idle" });
@@ -9488,6 +9540,37 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await see(page.getByText("Done from the first."));
     equal(await page.getByRole("log").getByText("Try from the first", { exact: true }).count(), 1);
   } },
+  "of two files in one answer that begin with the same lines the one that was opened is open for whoever comes back, and the other is not": { size: { width: 1280, height: 800 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const file = (lines: number, change = ""): string => `\`\`\`js\n${Array.from({ length: lines }, (_, i) => `const line_${i + 1} = ${i + 1};${i === 24 ? change : ""}`).join("\n")}\n\`\`\``;
+    pc.chats.set("export", talk({ type: "text", text: "All of export." }));
+    pc.chats.set("pay", talk({ type: "user", text: "What changes?" }, { type: "text", text: `Before:\n\n${file(34)}\n\nAfter:\n\n${file(34, " // new")}`, ends: true }));
+    await open();
+    const folds = page.locator("figure > button"), are = (...all: string[]): Promise<void> => until(async () => JSON.stringify(await folds.allTextContents()) === JSON.stringify(all)).catch(async () => { throw new Error(`${(await folds.allTextContents()).join(", ")} and not ${all.join(", ")}`); });
+    const tab = (pane: string): Locator => page.locator(`.pane nav a[href$="/pane/${pane}"]`), returns = async (): Promise<void> => { await tab("export").click(); await see(page.getByText("All of export.")); await tab("pay").click(); await see(page.getByText("After:")); };
+    await are("Show all 34 lines", "Show all 34 lines");
+    await folds.first().click();
+    await are("Show less", "Show all 34 lines");
+    await returns();
+    await are("Show less", "Show all 34 lines");
+    await folds.last().click();
+    await folds.first().click();
+    await returns();
+    await are("Show all 34 lines", "Show less");
+    // while they are written both are open: the one that was folded stays so as the other grows
+    pc.change("pay", { status: "working" });
+    const writes = (lines: number): void => { pc.writes("pay", `First:\n\n${file(34)}\n\nThen:\n\n${file(lines)}`); };
+    writes(36);
+    await are("Show all 34 lines", "Show less", "Show less", "Show less");
+    await folds.nth(2).click();
+    await are("Show all 34 lines", "Show less", "Show all 34 lines", "Show less");
+    writes(39);
+    await see(page.getByText("const line_39"));
+    await returns();
+    await until(async () => await folds.count() === 4);
+    equal(await folds.nth(2).textContent(), "Show all 34 lines");
+  } },
+
   "a stretch of work opened after returning to the end of a chat stays open once the PC answers": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.change("pay", { status: "working" });
@@ -10155,6 +10238,16 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     equal(await may.inputValue(), "readOnly");
     await start.tap();
     await starts(mini, { agent: "codex", permission: "readOnly", model: "gpt" });
+  } },
+
+  "new work: on a phone a long name among the recent folders leaves the short ones to be read": { async walk({ page, open }) {
+    await open("/next/");
+    await page.evaluate("localStorage.setItem('ovis:recent-directories:local', JSON.stringify(['/srv/feature-payment-retry-with-the-same-key', '/srv/fix-login', '/srv/feat-refunds']))");
+    await page.getByRole("link", { name: "New work · 쓰래드리퍼" }).tap();
+    const recent = page.getByRole("list", { name: "Recent folders" });
+    await see(recent);
+    for (const name of ["shop", "fix-login", "feat-refunds"]) ok(await recent.getByText(name, { exact: true }).evaluate((one) => one.scrollWidth <= one.clientWidth), `${name} is cut off`);
+    ok(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"));
   } },
 
   "new work: a new project gets its folder from a phone, a hidden folder is found, and so is every recent one": { async walk({ page, pc, open }) {
