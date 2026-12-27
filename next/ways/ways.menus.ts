@@ -1233,6 +1233,25 @@ export const MENU_WAYS: Ways = {
     ok(page.url().includes("/pane/pay"));
   } },
 
+  "nothing can be marked while the finger that asked for a menu still rests, as the menu lies under it": { async walk({ page, open }) {
+    await open("/next/");
+    const marks = (): Promise<string> => page.evaluate("getComputedStyle(document.body).webkitUserSelect"), sheet = page.getByRole("dialog", { name: "checkout-api" });
+    await come(page);
+    const usual = await marks(), rests = rest(page, row(page, "workspace", "|checkout"), 1500);
+    await see(sheet);
+    equal(await marks(), "none");
+    await rests;
+    equal(await marks(), usual);
+    // a row that is taken away meanwhile hears the end of the finger alone
+    await page.keyboard.press("Escape");
+    await gone(sheet);
+    const again = rest(page, row(page, "workspace", "|checkout"), 1500);
+    await see(sheet);
+    await row(page, "workspace", "|checkout").evaluate((gone) => gone.remove());
+    await again;
+    equal(await marks(), usual);
+  } },
+
   "a pointer that rests on the mark of the pull requests sees each of them, and a press on it does what it did": { ...PC, async walk({ page, open }) {
     await page.context().route("https://github.com/**", (route) => route.fulfill({ contentType: "text/html", body: "<title>GitHub</title>" }));
     await open("/next/pane/refund");

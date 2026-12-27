@@ -126,7 +126,8 @@ export class ScriptedPc {
   readonly alertsTried: string[] = [];
   alertTryFails: { status: number; code: string } | null = null;
   integrations: IntegrationsResponse = { integrations: [] };
-  integrationsFail = false;
+  /** 404 is what a PC says whose runtime has none of them. */
+  integrationsFail: boolean | 404 = false;
   skills: AgentSkillsResponse = { app_version: "0.5.19", removed: false, outdated: false, skills: [] };
   skillsFail = false;
   readonly skillsActions: AgentSkillsChange["action"][] = [];
@@ -848,7 +849,7 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
           if (target.catalogFail) return Response.json({ error: { code: "failed", message: "catalog failed" } }, { status: 503 });
           return Response.json(target.catalog ?? { platform: "linux", agents: target.agents.map((a) => ({ id: a.id, name: a.name, detect: { binaries: [a.id] }, sign_in: null, install: null, no_install: null, min_version: null, state: { installed: true, binary: `/usr/local/bin/${a.id}`, on_path: true, version: "1.0.0", version_error: null, meets_min_version: true } })) } satisfies AgentCatalogResponse);
         }
-        return target.integrationsFail ? Response.json({ error: { code: "failed", message: "integrations failed" } }, { status: 503 }) : Response.json(target.integrations satisfies IntegrationsResponse);
+        return target.integrationsFail ? Response.json({ error: { code: "failed", message: "integrations failed" } }, { status: target.integrationsFail === 404 ? 404 : 503 }) : Response.json(target.integrations satisfies IntegrationsResponse);
       }
       const [, apiPc, apiPath] = /^(?:\/pc\/([^/]+))?(\/api\/(?:preferences|telemetry|updates(?:\/(?:check|install))?|herdr\/update|access|agent-catalog|integrations|agent-skills|agents\/models|usage\/statusline|health|runtime\/move|runtime))$/.exec(pathname) ?? [];
       if (apiPath) {
@@ -876,7 +877,7 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
           if (target.catalogFail) return Response.json({ error: { code: "failed", message: "catalog failed" } }, { status: 503 });
           return Response.json(target.catalog ?? { platform: "linux", agents: target.agents.map((a) => ({ id: a.id, name: a.name, detect: { binaries: [a.id] }, sign_in: null, install: null, no_install: null, min_version: null, state: { installed: true, binary: `/usr/local/bin/${a.id}`, on_path: true, version: "1.0.0", version_error: null, meets_min_version: true } })) } satisfies AgentCatalogResponse);
         }
-        if (apiPath === "/api/integrations") return target.integrationsFail ? Response.json({ error: { code: "failed", message: "integrations failed" } }, { status: 503 }) : Response.json(target.integrations satisfies IntegrationsResponse);
+        if (apiPath === "/api/integrations") return target.integrationsFail ? Response.json({ error: { code: "failed", message: "integrations failed" } }, { status: target.integrationsFail === 404 ? 404 : 503 }) : Response.json(target.integrations satisfies IntegrationsResponse);
         if (apiPath === "/api/agent-skills") {
           if (request.method === "GET") return Response.json(target.skills satisfies AgentSkillsResponse);
           if (target.watch) { target.forbidden += 1; return Response.json({ error: { code: "read_only", message: "this device can only watch" } }, { status: 403 }); }

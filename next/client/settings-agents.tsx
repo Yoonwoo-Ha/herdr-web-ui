@@ -111,7 +111,13 @@ function AgentsPage({ pcs, own, watchOnly, w }: { pcs: readonly PcView[]; own: P
     if (target.connection !== "live") return;
     const abort = new AbortController(); setIntErr(false);
     void fetch(pcApi(target, "integrations"), { signal: within(REQ_MS, abort.signal) })
-      .then(async (r) => { if (!r.ok) throw new Error(String(r.status)); const d = await r.json() as { integrations: AgentIntegration[] }; if (!abort.signal.aborted) setInts({ addr: target.address, list: d.integrations }); }).catch(() => { if (!abort.signal.aborted) setIntErr(true); });
+      .then(async (r) => {
+        // a PC whose runtime has none of them says so with 404, and nothing has failed there
+        const none = r.status === 404;
+        if (!r.ok && !none) throw new Error(String(r.status));
+        const { integrations } = none ? { integrations: [] } : await r.json() as { integrations: AgentIntegration[] };
+        if (!abort.signal.aborted) setInts({ addr: target.address, list: integrations });
+      }).catch(() => { if (!abort.signal.aborted) setIntErr(true); });
     return () => abort.abort();
   }, [target.address, target.connection]);
   const integrations = ints?.addr === target.address ? ints.list : [], installed = catalog?.agents.filter((a) => a.state.installed === true) ?? [], installable = catalog?.agents.filter((a) => a.state.installed === false && a.install !== null) ?? [];
