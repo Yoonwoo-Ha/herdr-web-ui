@@ -2,6 +2,8 @@ import { createContext, useContext, useState } from "react";
 
 /** The answer that this stands in, by its PC, its pane and its name in the record, or the one it has while it is written, and that as `hashOf` has it: no word of a chat is written down here. "": nobody comes back to it. */
 export const Answer = createContext("");
+/** Whether more of the text is still being written. */
+export const Grows = createContext(false);
 
 /** So many are kept of what somebody opened, the ones they came to last. */
 const MOST = 300;

@@ -1,10 +1,10 @@
-import { ArrowLeft, ArrowLeftRight, ArrowRight, ArrowRightToLine, Bot, Copy, CopyX, Eraser, ExternalLink, Maximize2, Minimize2, Pencil, Pin, PinOff, SquareTerminal, X } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, ArrowRight, ArrowRightToLine, Bot, CopyX, Eraser, Maximize2, Minimize2, Pencil, Pin, PinOff, SquareTerminal, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { panesIn } from "../../protocol/shape.ts";
 import type { Pane, Tab, Workspace } from "../../protocol/v1.ts";
 import { AskedMenu, type Subject, useAsked } from "../asked.tsx";
-import { copyTold } from "../copy.ts";
 import { go } from "../go.ts";
+import { ofLink } from "../link-menu.tsx";
 import type { Choice } from "../more.tsx";
 import type { PcView } from "../pc.ts";
 import { Mark, useNarrow } from "../parts.tsx";
@@ -27,6 +27,9 @@ export function PaneMenu({ pc, workspace, shown, layout, offered }: { pc: PcView
 
   const subject = (): Subject | null => {
     if (!tab || !layout.may) return null;
+    // a link has a menu of its own. The title over a pane is one only for the pane itself
+    const link = kind === "pane" ? asked?.on.closest<HTMLAnchorElement>("a[href]:not(header *)") : null;
+    if (link) return ofLink(link);
     if (kind === "tab") {
       const several = (label: string, icon: Choice["icon"], those: Tab[]): Choice[] => those.length === 0 ? [] : [{ icon, label, ends: true, act: () => end({ tabs: those.map(({ id }) => id), stays: tab }) }];
       const row = rowOf(pc, workspace), pinned = isPinned(pc, tab), loose = (those: Tab[]): Tab[] => those.filter((one) => one !== tab && !isPinned(pc, one));
@@ -54,10 +57,8 @@ export function PaneMenu({ pc, workspace, shown, layout, offered }: { pc: PcView
         ...ofTab.map((choice, i) => i > 0 ? choice : { ...choice, part: "" }),
       ] };
     }
-    // the title over a pane is one only for the pane itself
-    const link = asked?.on.closest<HTMLAnchorElement>("a[href]:not(header *)"), whole = tab.alone !== null;
+    const whole = tab.alone !== null;
     return pane ? { title: pane.title, choices: [
-      ...link ? [{ icon: ExternalLink, label: words.openLink, act: () => link.click() }, { icon: Copy, label: words.copyLink, act: () => void copyTold(link.href, "link") }] : [],
       ...pane.id === shown.id ? offered : [],
       // where it stands in a head it is written there
       { icon: Pencil, label: t.renamePane, act: () => { if (asked!.on.closest("header")) layout.name(`pane:${pane.id}`); else rename(pane); } },

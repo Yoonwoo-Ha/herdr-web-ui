@@ -2,7 +2,7 @@ import { expect, it } from "bun:test";
 import { LOW } from "./turning.ts";
 
 const read = (file: string): Promise<string> => Bun.file(new URL(file, import.meta.url)).text(), HEX = "#[0-9a-f]{6}(?:[0-9a-f]{2})?";
-const [codex, others, styles, brought, kinds] = await Promise.all(["./themes.css", "./palettes.css", "./written.css", "./own-theme.css", "./kinds.ts"].map(read)) as [string, string, string, string, string], blocks = [...(codex + others).matchAll(/^(:root|\[data-theme.*\]) \{([^}]*--code:[^}]*)\}/gm)];
+const [codex, others, styles, brought, kinds, sites] = await Promise.all(["./themes.css", "./palettes.css", "./written.css", "./own-theme.css", "./kinds.ts", "./sites.ts"].map(read)) as [string, string, string, string, string, string], blocks = [...(codex + others).matchAll(/^(:root|\[data-theme.*\]) \{([^}]*--code:[^}]*)\}/gm)];
 const themes = blocks.map(([, of, names]) => ({ of: of!, isLight: of!.includes("light"), colours: new Map([...names!.matchAll(new RegExp(`--([\\w-]+): (${HEX});`, "g"))].map(([, name, colour]) => [name!, colour!])) }));
 
 type Colour = readonly number[];
@@ -39,8 +39,8 @@ it("does so in a theme that somebody brought along", () => {
   }
 });
 
-it("shows the sign of every kind of file on the page, on code and in a message, in every theme", () => {
-  const tints = [...kinds.matchAll(new RegExp(`(\\w+) = tint\\("(${HEX})", "(${HEX})"\\)`, "g"))];
+it("shows the sign of every kind of file, and of a site that is not in its own colour, on the page, on code and in a message, in every theme", () => {
+  const tints = [...(kinds + sites).matchAll(new RegExp(`(\\w+)(?: =|:) tint\\("(${HEX})", "(${HEX})"\\)`, "g"))];
   expect(tints.length).toBeGreaterThan(9);
   const faint = themes.flatMap(({ of, isLight, colours }) => places(colours, isLight).filter(([place]) => place === "page" || place === "bubble").flatMap(([place, ground, code]) =>
     tints.filter(([, , onLight, onDark]) => [ground, code].some((under) => apart(parts(isLight ? onLight! : onDark!), under) < 3)).map(([, name]) => `${of} ${place}: ${name}`)));

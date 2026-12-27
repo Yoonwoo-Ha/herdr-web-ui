@@ -2938,6 +2938,43 @@ The new client's signs for kinds of files (`next/client/kinds/`) are the VS Code
 copyright notice: `Copyright (c) 2026 The Pierre Computer Company`. `diff.svg`, `pdf.svg` and `video.svg` are
 [Lucide](#lucide)'s.
 
+## Signs of sites
+
+The signs before links in the new client (`next/client/sites/`) are 22 drawings of [Simple Icons](https://github.com/simple-icons/simple-icons)
+16.42.0, which gives its files to the public domain under CC0 1.0. Each is set in one colour. The signs are trademarks of their
+owners, who neither make nor endorse Ovis; each stands only before a link to its owner's own site. Where a drawing has terms
+of its own, or its owner says how others may use it:
+
+| Sign | Terms |
+| --- | --- |
+| GitHub | [May link to GitHub](https://github.com/logos), in black or white |
+| Wikipedia | [May link to Wikimedia sites](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_Trademark_Policy) |
+| YouTube | [Must lead to YouTube where an app shows it](https://developers.google.com/youtube/terms/branding-guidelines) |
+| Figma | [May link to Figma pages](https://www.figma.com/using-the-figma-brand/) |
+| Medium | [May stand among linked icons](https://medium.design/logos-and-brand-guidelines-f1a01a733592) |
+| Qiita | [May link to Qiita](https://help.qiita.com/ja/articles/others-brand-guideline), in its green or white |
+| Zenn | [Free for who presents Zenn](https://zenn.dev/mediakit) |
+| Hugging Face | [For use in projects](https://huggingface.co/brand) |
+| TypeScript | [Guidelines](https://www.typescriptlang.org/branding) |
+| Tailwind CSS | [Not so that it implies a connection](https://tailwindcss.com/brand) |
+| Svelte | [Not so that it implies an endorsement](https://github.com/sveltejs/branding) |
+| JetBrains, Kotlin | [May refer to them](https://www.jetbrains.com/company/brand/). Copyright © 2026 JetBrains s.r.o. JetBrains and the JetBrains logo, Kotlin and the Kotlin logo are trademarks of JetBrains s.r.o. |
+| Android | CC BY 3.0. The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the [Creative Commons 3.0 Attribution License](https://creativecommons.org/licenses/by/3.0/) |
+| Angular | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), from the [press kit](https://angular.dev/press-kit) of the Angular team at Google; set in one colour |
+| Kubernetes | Apache-2.0 (or CC BY 4.0), the Kubernetes authors; the Apache-2.0 text below applies |
+| SQLite | From the public domain sources of SQLite |
+| React | MIT, `Copyright (c) 2013-present, Facebook, Inc.` |
+| Deno | MIT, `Copyright (c) 2018-2024 the Deno authors` |
+| Storybook | MIT, `Copyright (c) 2017 Storybooks` |
+| Prettier | MIT, `Copyright 2017 James Long` |
+| FastAPI | MIT, `Copyright (c) 2018 Sebastián Ramírez` |
+
+The MIT license printed above applies to the last five. Left out, because their owners ask for permission first, allow no other
+colour or no passing on, or because no terms were found: Naver, Kakao, Tistory, Velog, LINE, Google, Apple, Microsoft, GitLab,
+Bitbucket, npm, Bun, Vite, Vitest, Vue, Node.js, Next.js, Vercel, Cloudflare, Docker, Go, Python, Rust, MDN, Stack Overflow, Reddit,
+X, Facebook, Instagram, Discord, Claude, OpenAI, Notion, Linear, arXiv, DEV, note, Hatena, pixiv, Bilibili, Zhihu, Juejin, CSDN,
+Gitee, WeChat and Weibo.
+
 ## web-push
 
 The server sends Web Push notifications with [web-push](https://github.com/web-push-libs/web-push)

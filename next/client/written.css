@@ -63,14 +63,42 @@
 .plan .whole { white-space: normal; overflow-wrap: anywhere; }
 .plan .whole + .name { padding-left: 0; }
 .plan .whole + .name > .kind { display: none; }
-.plan .chip > [data-name]::before { content: none; }
+.plan :is(.chip > [data-name], .footnote-n, .footnote-ref)::before { content: none; }
 .plan [data-to]::after { content: " (" attr(data-to) ")"; overflow-wrap: anywhere; }
 .plan pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .chip:hover { background: var(--hover); }
 .says .chip > svg { top: .3em; left: .35em; }
-.web > svg { position: absolute; top: .16em; left: 0; width: .9em; height: .9em; }
+.web > :is(svg, .site) { position: absolute; top: .16em; left: 0; width: .9em; height: .9em; }
+.site { color: var(--dark); }
+[data-theme="light"] .site { color: var(--light); }
+.site > svg { display: block; width: 100%; height: 100%; }
 .web > svg:not([class*="text-"]) { color: var(--dim); }
 .says a { color: var(--accent); text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 4px; }
+/* the sign before it tells it from other words, also for who sees no colours: a link without one keeps its line */
+/* `:is`, as Safari before 15.4 does not know the second and would drop the rule */
+.says .web:not(:is(:hover, :focus-visible)) { text-decoration: none; }
+.says .chip:is(:hover, :focus-visible) { text-decoration: underline; }
+@supports not selector(:focus-visible) { .says a:is(.web, .file):focus { text-decoration: underline; } }
+/* A footnote. What is copied is what was written, as with a chip */
+.says .footnote-ref { position: relative; padding: 0 .2em; font-size: .75em; font-weight: 600; line-height: 1; vertical-align: super; text-decoration: none; }
+.footnote-ref[role] { cursor: pointer; }
+/* a finger is wider than a number */
+@media (pointer: coarse) { :is(.footnote-ref, .footnote-back)::after { content: ""; position: absolute; inset: -.75rem -.5rem; } }
+.says .footnote-ref:is(:hover, :focus-visible) { text-decoration: underline; }
+.footnote-ref::before, .footnote-n::before { content: attr(data-name); }
+.footnote { padding-left: 1.75em; color: var(--dim); font-size: .87em; }
+.footnote > p:first-child { text-indent: -1.75em; }
+.footnote > p:first-child > * { text-indent: 0; }
+.footnote-n { display: inline-block; min-width: 1.75em; }
+/* a copy has the blank behind it too, which a box like this ends without */
+.footnote-n > .whole { white-space: pre; }
+.says .footnote + .footnote { margin-top: .25rem; }
+.footnote, .footnote-ref { scroll-margin-block: 6rem; border-radius: 4px; }
+/* where somebody has just been led */
+.footnote:focus { outline: none; background: var(--accent-soft); }
+.footnote-ref:focus { background: var(--accent-soft); }
+.says .footnote-back { position: relative; text-decoration: none; cursor: pointer; }
+.footnote-back > svg { display: inline; width: 1em; height: 1em; vertical-align: -.125em; }
 /* code keeps its colours */
 .linked, .says .linked { color: inherit; text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 4px; }
 .linked .wide { text-decoration: inherit; }

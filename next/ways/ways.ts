@@ -5763,6 +5763,96 @@ export const WAYS: Ways = {
     ok(!(await page.getByRole("link", { name: "기록" }).getAttribute("href"))!.includes("/web/"));
   } },
 
+  "a link has the sign of its site from the app alone, and is told from other words without its colour": { async walk({ page, pc, open }) {
+    const asked: string[] = [], look = (link: Locator, name: "textDecorationLine"): Promise<string> => link.evaluate((one, name) => getComputedStyle(one)[name], name);
+    page.on("request", (request) => { asked.push(new URL(request.url()).hostname); });
+    pc.another("count", talk({ type: "user", text: "Where?" }, { type: "text", text: "[code](https://github.com/ovis-sh/ovis), [people](https://ko.wikipedia.org/wiki/A), [other](https://github.com.example.net/a), [shop](https://shop.example/a) and [help](mailto:help@shop.example)." }));
+    await open("/next/pane/count");
+    const link = (name: string): Locator => page.getByRole("log").getByRole("link", { name, exact: true });
+    await see(link("help"));
+    await until(async () => await page.locator(".site svg").count() === 2);
+    deepEqual(await Promise.all(["code", "people", "other", "shop", "help"].map(async (name) => [await link(name).locator(".site svg").count(), await link(name).locator("svg.lucide").count(), await look(link(name), "textDecorationLine")])),
+      [[1, 0, "none"], [1, 0, "none"], [0, 1, "none"], [0, 1, "none"], [0, 0, "underline"]]);
+    await link("code").focus();
+    await page.keyboard.press("Tab");
+    equal(await look(link("people"), "textDecorationLine"), "underline");
+    deepEqual([...new Set(asked)], [new URL(page.url()).hostname]);
+  } },
+
+  "a footnote is a number that leads to its source and back, also while the answer comes in, and is copied as it was written": { async walk({ page, pc, open }) {
+    const said = `It grew by a third.[^1] And again.[^b]\n\n${"More of it.\n\n".repeat(40)}[^1]: From [the office](https://office.example/a).\n[^b]: https://b.example/x`;
+    pc.another("count", talk({ type: "user", text: "Why?" }, { type: "text", text: said }));
+    await open("/next/pane/count");
+    const log = page.getByRole("log"), first = log.getByLabel("Footnote 1", { exact: true }), note = log.locator(".footnote").first();
+    await see(note);
+    // nothing of its own lies under its words
+    equal(await note.evaluate((one) => getComputedStyle(one).backgroundColor), "rgba(0, 0, 0, 0)");
+    await log.getByLabel("Back to footnote 1 in the text").tap();
+    await until(() => inView(first));
+    await first.press("Enter");
+    await until(() => inView(note));
+    equal(await note.evaluate((one) => one === document.activeElement), true);
+    equal(await log.getByRole("link", { name: "https://b.example/x" }).getAttribute("href"), "https://b.example/x");
+    const taken = await page.evaluate(`{ const all = getSelection(), out = []; for (const one of [document.querySelector(".footnote-ref").closest("p"), document.querySelector(".footnote")]) { all.selectAllChildren(one); out.push(all.toString().trim()); } all.removeAllRanges(); out; }`);
+    deepEqual(taken, ["It grew by a third.[^1] And again.[^b]", "[^1]: From the office."]);
+    // one in code is none, and changes no address; and behind a list with code in it the notes go on
+    const kept = "https://c.example/z[^2]", cut = "https://c.example/y";
+    pc.another("count", talk({ type: "text", text: `${kept} and ${cut}[^1]\n\n- ~~~js\n  [^2]: code\n  ~~~\n\n[^1]: real` }));
+    await see(log.getByRole("link", { name: kept, exact: true }));
+    await see(log.getByRole("link", { name: cut, exact: true }));
+    await see(first);
+    pc.gone("question:q1");
+    pc.change("pay", { status: "working" });
+    await open("/next/pane/pay");
+    await see(page.getByText("원인은 재시도였습니다."));
+    // what somebody reads by the time the notes come stays where it is
+    const grown = `${"It grew by a third, as they say.[^source-1] ".repeat(30)}\n\nRead on.\n\nThe end, see https://b.example/y[^source-1]\n\n`, reads = log.getByText("Read on.", { exact: true });
+    const below = (): Promise<number> => reads.evaluate((one) => one.getBoundingClientRect().top - one.closest(".says")!.getBoundingClientRect().top);
+    pc.writes("pay", grown);
+    await reads.waitFor({ state: "attached" });
+    const stood = await below();
+    equal(await first.count(), 0);
+    pc.writes("pay", `${grown}[^source-1]: The office\n\n`);
+    await until(async () => await first.count() === 31);
+    equal(await below(), stood);
+  } },
+
+  "where a link leads is told while a mouse rests on it or the keyboard is at it, and Escape there stops no agent": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "working" });
+    pc.another("pay", talk({ type: "user", text: "Where?" }, { type: "text", text: "See [the guide](https://shop.example/guide?a=1), https://github.com/ovis-sh/ovis/pull/7, [what comes next](docs/plan.md), src/shop/app.ts and https://shop.example/all." }));
+    await open();
+    const link = (name: string): Locator => page.getByRole("log").getByRole("link", { name, exact: true }), tip = page.getByRole("tooltip");
+    await see(link("the guide"));
+    await until(async () => { await page.mouse.move(5, 5); await link("the guide").hover(); await tip.waitFor({ timeout: 1_000 }).catch(() => {}); return await tip.count() === 1; });
+    equal(await tip.innerText(), "https://shop.example/guide?a=1");
+    await page.mouse.move(5, 5);
+    await gone(tip);
+    await link("the guide").focus();
+    await page.keyboard.press("Tab");
+    await see(tip);
+    equal(await tip.innerText(), "https://github.com/ovis-sh/ovis/pull/7");
+    await page.keyboard.press("Escape");
+    await gone(tip);
+    await see(page.getByRole("button", { name: "Stop" }));
+    await page.keyboard.press("Tab");
+    await see(tip);
+    equal(await tip.innerText(), "docs/plan.md");
+    await page.keyboard.press("Tab");
+    await until(async () => await tip.innerText() === "src/shop/app.ts");
+    // one whose words are the address says nothing twice
+    await page.keyboard.press("Tab");
+    equal(await link("https://shop.example/all").evaluate((one) => one === document.activeElement), true);
+    equal(await tip.count(), 0);
+    // also while somebody writes
+    await box(page).click();
+    await until(async () => { await page.mouse.move(5, 5); await link("the guide").hover(); await tip.waitFor({ timeout: 1_000 }).catch(() => {}); return await tip.count() === 1; });
+    await page.keyboard.press("Escape");
+    await gone(tip);
+    await see(page.getByRole("button", { name: "Stop" }));
+    deepEqual(pc.typed, []);
+  } },
+
   "a file named in an answer is the sign of its kind and its bare name, and a copy has the whole path": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.another("pay", talk({ type: "text", text: "Look at `src/api/index.ts:12`, src/web/index.ts and docs/plan.md로, also `next/client/`.\n\nThen src/__tests__/cart.test.ts:42와 pkg/__init__.py, web/__init__.py, app/(auth)/__tests__/page.tsx in https://example.com/__tests__/b.html now.\n\n[plan.md](/work/docs/plan.md:3) and [what comes next](docs/plan.md), [`cart.ts`](https://example.com/cart.ts)" },

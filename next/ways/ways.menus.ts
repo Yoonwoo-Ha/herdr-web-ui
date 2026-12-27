@@ -1722,10 +1722,13 @@ export const MENU_WAYS: Ways = {
     equal((await menuOf(page, row(page, "agent", "|retry")))[0], "Mute alerts");
   } },
 
-  "a link in a chat opens and is copied from its own menu, beside that of the pane": { ...PC, async walk({ page, open }) {
+  "a link in a chat has a menu of its own, and that of the pane is beside it": { ...PC, async walk({ page, open }) {
     await open("/next/pane/pay");
     const link = page.locator(".scroller a[href*=\"/file/\"]").first();
-    deepEqual((await menuOf(page, link)).slice(0, 2), ["Open link", "Copy link"]);
+    ok((await menuOf(page, page.getByRole("log").getByText("원인은 재시도였습니다."))).includes("Rename pane"));
+    await page.keyboard.press("Escape");
+    await gone(menu(page));
+    deepEqual(await menuOf(page, link), ["Open link", "Copy link"]);
     await entry(page, "Open link").click();
     await see(page.locator("[data-box]"));
   } },

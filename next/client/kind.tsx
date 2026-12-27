@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import type { Sign } from "./kinds.ts";
 import { later } from "./later.ts";
+import type { Sign } from "./marks-of.ts";
 
 const useKinds = later(() => import("./kinds.ts"));
 const Drawn = ({ sign }: { sign: Sign | undefined }) => <i className="kind" aria-hidden {...sign && { style: sign.tint, dangerouslySetInnerHTML: { __html: sign.svg } }} />;

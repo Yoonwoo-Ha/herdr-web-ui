@@ -1,9 +1,14 @@
 import { Copy, ExternalLink, Share2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { type Asked, AskedMenu, RESTS_MS, SLOP } from "./asked.tsx";
+import { type Asked, AskedMenu, RESTS_MS, SLOP, type Subject } from "./asked.tsx";
 import { copyTold } from "./copy.ts";
 import { ON_HOME } from "./home.ts";
 import { words } from "./screens/menu-words.ts";
+
+/** What a menu asked for over a link does: with that link, and with nothing around it. */
+export const ofLink = (link: HTMLAnchorElement): Subject => ({ title: link.textContent.trim() || link.href, choices: [
+  { icon: ExternalLink, label: words.openLink, act: () => link.click() }, { icon: Copy, label: words.copyLink, act: () => void copyTold(link.href, "link") },
+] });
 
 /** The link in what was written that lies there. */
 const linkAt = (target: EventTarget | null): HTMLAnchorElement | null => target instanceof Element ? target.closest<HTMLAnchorElement>(".says a[href]") : null;
@@ -56,9 +61,11 @@ export function LinkMenu() {
     }, early);
     return () => stop.abort();
   }, []);
-  const link = asked?.on as HTMLAnchorElement | undefined;
-  return asked?.open && link && <AskedMenu asked={asked} onClose={() => ask(null)} subject={{ title: link.textContent?.trim() || link.href, choices: [
-    { icon: Copy, label: words.copyLink, act: () => void copyTold(link.href, "link") }, { icon: ExternalLink, label: words.openLink, act: () => link.click() },
+  if (!asked?.open) return null;
+  const link = asked.on as HTMLAnchorElement, { title, choices } = ofLink(link);
+  return <AskedMenu asked={asked} onClose={() => ask(null)} subject={{ title, choices: [
+    // under a finger to copy it comes first, as a tap opens it already
+    ...[...choices].reverse(),
     // it is refused where somebody closes what it opened: there is nothing to say of that
     ...typeof navigator.share === "function" ? [{ icon: Share2, label: words.shareLink, act: () => void navigator.share({ url: link.href }).catch(() => {}) }] : [],
   ] }} />;
