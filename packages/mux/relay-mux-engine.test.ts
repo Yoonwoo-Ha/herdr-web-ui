@@ -1110,9 +1110,14 @@ describe("scheduling and isolation", () => {
     const scheduled = p.traces.slice(start).filter((f) => f.side === "server" && [FrameType.HTTP_DATA, FrameType.WS_DATA].some((type) => type === f.type));
     const interactiveIds = [terminal.remote.id, eventSource.id];
     const classes = scheduled.map((f) => interactiveIds.includes(f.id) ? "I" : "B");
-    const firstBulk = classes.indexOf("B");
-    const cycle = classes.slice(firstBulk, firstBulk + 30);
-    expect(cycle).toEqual(Array.from({ length: 30 }, (_, i) => i % 5 === 0 ? "B" : "I"));
+    const turns = scheduled.flatMap((_, i) => classes[i] === "B" ? [i] : []).slice(0, 6);
+    expect(turns.length).toBe(6);
+    for (let i = 1; i < turns.length; i++) {
+      const between = scheduled.slice(turns[i - 1]! + 1, turns[i]);
+      const wire = (frames: Trace[]): number => frames.reduce((total, f) => total + f.bytes + 24 + 12, 0);
+      expect(wire(between)).toBeGreaterThanOrEqual(64 * KiB);
+      expect(wire(between.slice(0, -1))).toBeLessThan(64 * KiB);
+    }
     const interactive = scheduled.filter((f) => interactiveIds.includes(f.id)).slice(0, 20);
     for (let i = 1; i < interactive.length; i++) expect(interactive[i]?.id).not.toBe(interactive[i - 1]?.id);
     const bulk = scheduled.filter((f) => !interactiveIds.includes(f.id)).slice(0, 10);
@@ -1121,8 +1126,39 @@ describe("scheduling and isolation", () => {
     expect(terminalAcks).toBe(128);
     console.log("fairness: terminal and SSE frames during saturated downloads");
     console.log(scheduled.slice(0, 35).map((f, i) => `${i}: stream=${f.id} ${interactiveIds.includes(f.id) ? f.id === terminal.remote.id ? "terminal" : "SSE" : "download"} bytes=${f.bytes}`).join("\n"));
-    console.log(`fairness: cycle=${cycle.join("")} interactive:bulk=4:1 peak_bulk_flight=${p.peaks.bulk}`);
+    console.log(`fairness: bulk turns at ${turns.join(",")} peak_bulk_flight=${p.peaks.bulk}`);
   });
+  it("saves room for a file while two terminals spend each small receipt", async () => {
+    const p = pair();
+    const first = await socket(p, "/ws"), second = await socket(p, "/ws");
+    p.client.openHttp({ method: "GET", target: "/download", headers: [], body: "none" });
+    await p.flush();
+    const file = required(p.http[0]);
+    file.headers(200);
+    await p.flush();
+    p.hold.server = true;
+    for (let i = 0; i < 64; i++) {
+      first.remote.send(new Uint8Array(4096));
+      second.remote.send(new Uint8Array(4096));
+    }
+    await p.flush();
+    const writing = outcome(file.write(new Uint8Array(WS_CONTINUATION_CAPACITY)));
+    await p.flush();
+    const moved = () => p.held.some(({ bytes }) => decodeFrame(bytes).type === FrameType.HTTP_DATA);
+    expect(moved()).toBe(false);
+    // Twenty small receipts suffice for 64 KiB of interactive traffic and one full file frame.
+    for (let n = 0; n < 20; n++) {
+      p.server.receive(receipt(p.server.stats.acknowledged + 1n));
+      await p.flush();
+    }
+    expect(moved()).toBe(true);
+    expect(first.remote.queuedBytes + second.remote.queuedBytes).toBeGreaterThan(0);
+    expect(p.peaks.ordinary).toBeLessThanOrEqual(MUX_FLIGHT.ordinary);
+    expect(p.peaks.bulk).toBeLessThanOrEqual(MUX_FLIGHT.bulk);
+    p.server.carrierLost();
+    await writing;
+  });
+
   it("bounds urgent bursts at eight while ordinary work is ready", async () => {
     const e = endpoint("server");
     e.engine.receive(open(1));

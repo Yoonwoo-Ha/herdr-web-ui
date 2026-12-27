@@ -14,7 +14,7 @@ const resume = "packages/mux/relay-resume.ts";
 const slices = [
   [wire, "v1", "MAX_FRAME_BYTES WS_START_CAPACITY WS_CONTINUATION_CAPACITY LIMITS_V1"],
   [engine, "policy", "KiB MiB MUX_FLIGHT MUX_RECEIVE_RESERVATION_BYTES classify"],
-  [engine, "selection", "MuxEngine.entry MuxEngine.enqueue MuxEngine.enqueueControl MuxEngine.kick MuxEngine.fits MuxEngine.eligible MuxEngine.ordinary MuxEngine.select"],
+  [engine, "selection", "MuxEngine.entry MuxEngine.enqueue MuxEngine.enqueueControl MuxEngine.kick MuxEngine.fitsBulk MuxEngine.fits MuxEngine.ready MuxEngine.ordinary MuxEngine.control MuxEngine.select"],
   [engine, "wire", "MuxEngine.pump MuxEngine.receive MuxEngine.dispatch MuxEngine.httpFrame MuxEngine.receipt MuxEngine.consume"],
   [engine, "retirement", "MuxEngine.admit MuxEngine.dropQueue MuxEngine.dropAcceptance MuxEngine.reserve MuxEngine.release MuxEngine.cleanup MuxEngine.dispose MuxEngine.retire MuxEngine.reset"],
   [engine, "body", "HttpStream.constructor HttpStream.accept HttpStream.headers HttpStream.write HttpStream.end HttpStream.receiveData HttpStream.finishBody HttpStream.deliver HttpStream.stopRequest HttpStream.stopUpload HttpStream.failBody"],
