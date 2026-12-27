@@ -1,0 +1,70 @@
+name: Collie in the new client
+# What people do with Collie (next/ways/collie.ts), in Chromium and in WebKit: the real host, a herdr and a herdr-core of its
+# own, the built client, and a stand-in for claude. Not a required check while /next is being built; the merge queue does not
+# run it. A file of its own beside next-ways.yml, whose twenty minutes a change of the server alone does not need.
+on:
+  pull_request:
+    paths:
+      - 'next/**'
+      - 'apps/host/herdr/**'
+      - 'apps/host/herdr-core/**'
+      - 'apps/host/index.ts'
+      - 'apps/host/platform/darwin-process.ts'
+      - 'apps/host/platform/held-open.ts'
+      - 'apps/host/platform/linux-process.ts'
+      - 'apps/host/platform/owner-guard.ts'
+      - 'apps/host/platform/process-owner.ts'
+      - 'apps/host/platform/process-start.ts'
+      - 'apps/host/platform/state-folder.ts'
+      - 'apps/host/platform/windows-processes.ts'
+      - 'scripts/release-asset.ts'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/actions/setup-ci/**'
+      - '.github/workflows/next-collie.yml'
+permissions:
+  contents: read
+concurrency:
+  group: next-collie-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  collie:
+    name: Collie (${{ matrix.browser }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci
+        with:
+          herdr: 'true'
+          cache: 'restore'
+      - name: Install the packages
+        run: bun install --frozen-lockfile
+      - name: Get herdr-core as Ovis installs it
+        run: |
+          bun -e 'import { installHc } from "./apps/host/herdr-core/install.ts"; await installHc({ home: process.env.RUNNER_TEMP });'
+          echo "OVIS_TEST_HC_BIN=$RUNNER_TEMP/.local/bin/herdr-core" >> "$GITHUB_ENV"
+      - name: Build both clients
+        run: bun run build
+      - name: Install what the browser needs
+        run: |
+          bash scripts/ci-drop-microsoft-apt.sh
+          sudo bash scripts/ci-bounded-retry.sh 120 "$(command -v bun)" node_modules/playwright-core/cli.js install-deps ${{ matrix.browser }}
+      - name: Install the browser
+        run: bun node_modules/playwright-core/cli.js install --only-shell ${{ matrix.browser }}
+      - name: Walk it with herdr
+        run: bun next/ways/collie.ts
+        env:
+          OVIS_WAYS_BROWSER: ${{ matrix.browser }}
+      - name: Walk it with herdr-core
+        if: '!cancelled()'
+        run: bun next/ways/collie.ts
+        env:
+          OVIS_WAYS_BROWSER: ${{ matrix.browser }}
+          OVIS_WAYS_RUNTIME: herdr-core

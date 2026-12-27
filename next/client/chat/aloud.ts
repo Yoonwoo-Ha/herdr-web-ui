@@ -44,7 +44,7 @@ export function Aloud({ reader, address, pane, question, sent, here, live }: { r
   const resting = pane.status === "done" || pane.status === "idle" || (pane.status === "working" && pane.background === true);
   const turn = view?.from === "record" && !view.writing ? view.entries.slice(view.entries.findLastIndex(isPersons) + 1) : [];
   const last = turn.findLast((entry) => entry.type !== "files" && (entry.type !== "note" || entry.failed || entry.of === "stop"));
-  const answer = last?.type === "text" ? !last.update : last?.type === "note" && last.failed, id = answer ? last!.id : null, words = !answer || !("text" in last!) ? "" : last.type === "note" && last.limit ? t.limit : plainly(last.text).trim();
+  const answer = last?.type === "text" ? !last.update : last?.type === "note" && last.failed, id = answer ? last!.id : null, words = !answer || !("text" in last!) ? "" : last.type === "note" && last.limit ? t.limit : last.type === "note" && last.of === "cut" ? t.cutHere : plainly(last.text).trim();
   /** The last answer that needs no word any more, and its conversation: null while there is no record. */
   const told = useRef<{ of: string | null; id: string | null }>(undefined);
   useEffect(() => {

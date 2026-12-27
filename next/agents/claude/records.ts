@@ -206,6 +206,8 @@ function tell(line: Json): Told[] {
       if (!text.trim()) return [];
       // what the API refused, and what Claude Code says in the model's place
       if (line["isApiErrorMessage"]) return note(text, { failed: true, ...line["apiError"] === "usage_limit_reached" && { limit: { opens: opensAt(line["apiErrorParams"]?.rate_limit_info?.resetsAt) } } });
+      // it fills the place of an answer that never came with this, once it goes on with the conversation
+      if (line["message"].model === "<synthetic>" && text === "No response requested.") return [{ type: "over" }];
       const isLast = block["type"] === "text" && /^(?:end_turn|stop_sequence)$/.test(line["message"].stop_reason);
       // a thought that it shows as words of its own is said on the way
       return [block["type"] === "text" ? { type: "text", at, text } : line["thinkingDisplay"] === "updates" ? { type: "text", at, text, update: true } : { type: "thinking", at, text }, ...isLast ? [{ type: "over" as const }] : []];

@@ -1,0 +1,154 @@
+import { afterEach, expect, it } from "bun:test";
+import { appendFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { COLLIE } from "../protocol/v1.ts";
+import { Collie } from "./collie.ts";
+import { collieFolder, runtimeOf, until } from "./collie.fixture.ts";
+import { Receipts } from "./receipts.ts";
+import { Turns } from "./turns.ts";
+
+// it runs in a pipe with a name, which Windows has otherwise
+const runs = it.skipIf(process.platform === "win32"), open: (() => unknown)[] = [];
+afterEach(async () => { await Promise.all(open.splice(0).reverse().map((close) => close())); });
+function there(...workspaces: Parameters<typeof runtimeOf>) {
+  const program = collieFolder();
+  program.ranIn(`w${workspaces.length}:0`);
+  const collie = new Collie(runtimeOf(...workspaces, [program.called(), program.home]), program.place);
+  open.push(program.clear, () => collie.stop());
+  const question = async () => (await collie.questions.look(COLLIE))!.question;
+  /** The question that comes up. */
+  const first = async () => { await until(async () => await question() !== null); return (await question())!; };
+  /** An Ovis that starts after this one. */
+  const anew = async () => { await collie.stop(); const next = new Collie(runtimeOf([program.called(), program.home]), program.place); open.push(() => next.stop()); return next; };
+  return { program, anew, collie, talk: collie.talk(collie.runtime, collie.questions, collie.chats, new Receipts(null), new Turns()), question, first };
+}
+
+runs("is one more pane of the PC, and leaves out the workspace it runs in and none that is somebody's", async () => {
+  const { program, collie } = there(["Shop", "/shop"], ["Collie", "/dogs"]), { workspaces, panes } = await collie.runtime.read();
+  expect(workspaces.map(({ id }) => id)).toEqual(["w0", "w1"]);
+  expect(panes.map(({ id, folder }) => [id, folder])).toEqual([["w0:0", "/shop"], ["w1:0", "/dogs"], [COLLIE, program.home]]);
+  expect([collie.isQuiet(COLLIE), collie.isQuiet("w0:0"), collie.agentIn(COLLIE, COLLIE)?.name, collie.agentIn("w0:0", "claude")?.name]).toEqual([true, false, "Collie", "Claude Code"]);
+});
+
+runs("shows all of what it asks for, and hands on Yes with what was shown, No with a word that it may not do it otherwise", async () => {
+  const { program, talk, question, first } = there(), edit = { file_path: "/shop/a.ts", old_string: "one\ntwo\n", new_string: "three", replace_all: true };
+  program.says(program.asks("a", "Bash", { command: "rm -r build" }, "Delete the build"), program.asks("b", "Edit", edit), program.asks("c", "Later", { some: "thing" }));
+  const one = await first();
+  expect(one).toMatchObject({ pane: COLLIE, tool: "Bash", about: "Delete the build\nrm -r build", command: "rm -r build", options: [{ id: "yes" }, { id: "no" }] });
+  const answer = async (options: string[]) => { const { id } = (await question())!, answered = talk.answer(COLLIE, { request: crypto.randomUUID(), question: id, options, text: null }); return [await answered, ...await program.hears(1)]; };
+  expect(await answer(["yes"])).toMatchObject([{ result: "delivered" }, { response: { request_id: "a", response: { behavior: "allow", updatedInput: { command: "rm -r build" } } } }]);
+  expect((await question())!.about).toBe("/shop/a.ts\n- one\n- two\n+ three\nreplace_all");
+  expect(await answer(["no"])).toMatchObject([{ result: "delivered" }, { response: { request_id: "b", response: { behavior: "deny", message: expect.stringContaining("another way") } } }]);
+  // of a tool that is not known here all is shown as it is
+  expect((await question())!.about).toBe('{\n "some": "thing"\n}');
+  // an answer to the one before goes to no other
+  expect(await talk.answer(COLLIE, { request: "late", question: one.id, options: ["yes"], text: null })).toMatchObject({ result: "gone", now: { tool: "Later" } });
+  // and nothing is said past a question
+  expect(await talk.message(COLLIE, { request: "words", text: "go on", files: [] })).toMatchObject({ result: "refused", why: "question" });
+});
+
+runs("asks what it wants to know one after the other, and answers it once, with the words of all", async () => {
+  const { program, talk, question, first } = there(), options = [{ label: "Red", description: "Seen from far" }, { label: "Blue" }];
+  program.says(program.asks("q", "AskUserQuestion", { questions: [{ question: "Which colour?", options }, { question: "Where?", multiSelect: true, options }] }));
+  const one = await first();
+  expect(one).toMatchObject({ text: "Which colour?", place: "1/2", many: false, write: true, options: [{ id: "1", label: "Red", detail: "Seen from far" }, { id: "2", label: "Blue", detail: null }] });
+  expect(await talk.answer(COLLIE, { request: "1", question: one.id, options: [], text: " Green " })).toMatchObject({ result: "delivered" });
+  const second = (await question())!;
+  expect(second).toMatchObject({ text: "Where?", place: "2/2", many: true });
+  expect(await talk.answer(COLLIE, { request: "2", question: second.id, options: [], text: null })).toMatchObject({ result: "refused" });
+  expect(await talk.answer(COLLIE, { request: "3", question: second.id, options: ["1", "2"], text: null })).toMatchObject({ result: "delivered" });
+  expect(await program.hears(1)).toMatchObject([{ response: { request_id: "q", response: { behavior: "allow", updatedInput: { answers: { "Which colour?": "Green", "Where?": "Red, Blue" } } } } }]);
+  expect(await question()).toBeNull();
+});
+
+runs("takes one answer to each question, whoever else gives one at the same moment", async () => {
+  const { program, talk, first } = there();
+  program.says(program.asks("a", "Bash", { command: "rm -r build" }));
+  const { id } = await first(), answer = (request: string, option: string) => talk.answer(COLLIE, { request, question: id, options: [option], text: null });
+  expect(await Promise.all([answer("one", "yes"), answer("two", "no")])).toMatchObject([{ result: "delivered" }, { result: "gone" }]);
+  expect(await program.hears(1)).toMatchObject([{ response: { request_id: "a", response: { behavior: "allow" } } }]);
+  await expect(program.hears(1)).rejects.toThrow("Only 0 of 1");
+}, 10_000);
+
+runs("goes on with the second question after a restart, and tells the answer to the first with it", async () => {
+  const { program, talk, anew, first } = there(), options = [{ label: "Red" }, { label: "Blue" }];
+  program.says(program.asks("q", "AskUserQuestion", { questions: [{ question: "Which colour?", options }, { question: "Where?", options }] }));
+  expect(await talk.answer(COLLIE, { request: "1", question: (await first()).id, options: ["2"], text: null })).toMatchObject({ result: "delivered" });
+  const { questions } = await anew(), { question } = (await questions.look(COLLIE))!;
+  expect(question).toMatchObject({ text: "Where?", place: "2/2" });
+  await questions.answer({ request: "2", question: question!.id, options: ["1"], text: null });
+  expect(await program.hears(1)).toMatchObject([{ response: { response: { updatedInput: { answers: { "Which colour?": "Blue", "Where?": "Red" } } } } }]);
+});
+
+runs("shows how far an answer came whose program ended in the middle of it, where it belongs and once, on whichever page of the chat", async () => {
+  const program = collieFolder(), record = join(program.folder, "../one.jsonl"), minute = (n: number) => Date.UTC(2026, 11, 20) + n * 60_000;
+  open.push(program.clear);
+  const writes = (n: number, type: "user" | "assistant", text: string): void => appendFileSync(record, `${JSON.stringify({ type, uuid: `u${n}`, parentUuid: n ? `u${n - 1}` : null, sessionId: "one", timestamp: new Date(minute(n)).toISOString(), message: { role: type, content: type === "user" ? text : [{ type: "text", text }] } })}\n`);
+  const collieAt = () => { const collie = new Collie(runtimeOf(), program.place); open.push(() => collie.stop()); return collie; };
+  const told = (entries: readonly unknown[]) => (entries as { type: string; text: string; of?: string; failed?: true }[]).map(({ type, text, of, failed }) => [type, text.slice(0, 12), of, failed].filter(Boolean).join(" "));
+  writes(0, "user", "Go");
+  program.notes({ session: "one", record });
+  const collie = collieAt(), { conversation, after, entries } = await collie.chats.read(COLLIE);
+  // the list reads it no more often than it changes
+  expect([told(entries), told((await collie.chats.last(COLLIE, false)).entries)]).toEqual([["user Go"], ["user Go"]]);
+  const event = (event: object) => ({ type: "stream_event", event });
+  program.says({ type: "system", subtype: "init", session_id: "one" }, event({ type: "content_block_start", content_block: { type: "text" } }), event({ type: "content_block_delta", delta: { type: "text_delta", text: "Half of it" } }));
+  await until(() => collie.runtime.state(COLLIE).then((state) => state!.status === "working"));
+  program.ends();
+  await until(() => collie.runtime.state(COLLIE).then((state) => state!.status === "done"));
+  const cut = ["text Half of it", "note The answer w cut true"];
+  // whoever has read so far is told it, and it is what the chat ends with
+  expect(told((await collie.chats.read(COLLIE, { conversation: conversation!, after: after! })).entries)).toEqual(cut);
+  expect(told((await collie.chats.last(COLLIE, false)).entries)).toEqual(["user Go", ...cut]);
+  await collie.stop();
+  // a long record, with one after each of its entries in turn
+  const many = 110, long = "word ".repeat(1_200), ends = [statSync(record).size];
+  for (let n = 1; n < many; n++) { writes(n, n % 2 ? "assistant" : "user", `${n} ${long}`); ends.push(statSync(record).size); }
+  for (let first = 0; first < many; first += 5) {
+    const places = [0, 1, 2, 3, 4].map((n) => first + n);
+    program.notes({ halves: places.map((n) => ({ run: `${n}`, session: "one", at: minute(n) + 1, place: ends[n], text: `half ${n}`, stopped: n % 2 > 0 })) });
+    const { chats } = collieAt(), all: { at: number; text: string }[] = [];
+    let pages = 0;
+    // nor does one that stands further up come after what was read last
+    const { conversation, after } = await chats.read(COLLIE), later = await chats.read(COLLIE, { conversation: conversation!, after: after! });
+    expect(told(later.entries)).toEqual(places.includes(many - 1) ? [`text half ${many - 1}`, "note Stopped stop"] : []);
+    for (let page = await chats.read(COLLIE); ; page = await chats.read(COLLIE, { conversation: page.conversation!, before: page.before! })) { pages += 1; all.unshift(...page.entries as typeof all); if (page.before === null) break; }
+    expect(pages).toBeGreaterThan(2);
+    expect(all.map(({ text }) => text.split(" ").slice(0, 2).join(" "))).toEqual(Array.from({ length: many }, (_, n) => [n ? `${n} word` : "Go", ...places.includes(n) ? [`half ${n}`, n % 2 ? "Stopped" : "The answer"] : []]).flat());
+  }
+}, 30_000);
+
+runs("tells an answer once that was cut off when it was whole, whether its record has it by then, not at all, or without the end of its line", async () => {
+  const event = (event: object) => ({ type: "stream_event", event }), line = (message: { role: string; id?: string; content: unknown }, n: number): string => `${JSON.stringify({ type: message.role, uuid: `u${n}`, parentUuid: n ? `u${n - 1}` : null, sessionId: "one", timestamp: new Date(Date.now() + (n - 1) * 1_000).toISOString(), message })}\n`;
+  for (const has of ["all", "nothing", "no end"]) {
+    const program = collieFolder(), record = join(program.folder, "../one.jsonl");
+    open.push(program.clear);
+    appendFileSync(record, line({ role: "user", content: "say OK" }, 0));
+    program.notes({ session: "one", record });
+    program.says({ type: "system", subtype: "init", session_id: "one" }, event({ type: "message_start", message: { id: "msg_1" } }), event({ type: "content_block_start", content_block: { type: "text" } }), event({ type: "content_block_delta", delta: { type: "text_delta", text: "OK" } }), event({ type: "content_block_stop" }));
+    if (has !== "nothing") appendFileSync(record, line({ role: "assistant", id: "msg_1", content: [{ type: "text", text: "OK" }] }, 1).slice(0, has === "all" ? undefined : -1));
+    const collie = new Collie(runtimeOf(), program.place);
+    open.push(() => collie.stop());
+    program.ends();
+    await until(() => collie.runtime.state(COLLIE).then((state) => state!.status === "done"));
+    // as a page that is open has it, where what comes again takes its own place
+    const shown = new Map<string, string>(), reads = async (from = {}) => { const page = await collie.chats.read(COLLIE, from); expect(new Set(page.entries.map(({ id }) => id)).size).toBe(page.entries.length); for (const entry of page.entries) shown.set(entry.id, "text" in entry ? entry.text : entry.type); return page; };
+    const { conversation, after } = await reads(), cut = ["say OK", "OK", "The answer was cut off here"];
+    expect([...shown.values()]).toEqual(cut);
+    // Claude ends the line itself once it goes on, and then the record has it after all
+    appendFileSync(record, `${has === "no end" ? "\n" : ""}${line({ role: "user", content: "Go on" }, 2)}`);
+    await reads({ conversation, after });
+    expect([...shown.values()]).toEqual([...cut, "Go on"]);
+    shown.clear();
+    await reads();
+    expect([...shown.values()]).toEqual([...cut, "Go on"]);
+  }
+});
+
+runs("does nothing for a device that has no access any more", async () => {
+  const { program, talk, question, first } = there(), access = AbortSignal.abort();
+  program.says(program.asks("a", "Bash", { command: "rm -r build" }));
+  const { id } = await first();
+  expect(await talk.answer(COLLIE, { request: "one", question: id, options: ["yes"], text: null }, access)).toMatchObject({ result: "refused" });
+  expect((await question())?.id).toBe(id);
+});

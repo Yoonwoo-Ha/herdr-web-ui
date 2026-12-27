@@ -185,6 +185,12 @@ it("tells the words of a team's agents without what frames them, in the chat of 
   ]);
 });
 
+it("does not tell for an answer what Claude Code puts in the place of one that never came", async () => {
+  const file = join(folder, `${crypto.randomUUID()}.jsonl`), says = (model: string): Json => line({ type: "assistant", message: { model, stop_reason: "stop_sequence", content: [{ type: "text", text: "No response requested." }] } });
+  writeFileSync(file, [user("go"), says("<synthetic>"), user("say that nothing is asked"), says("claude-opus-5-6")].map((value) => `${JSON.stringify(value)}\n`).join(""));
+  expect((await records.read(file))!.entries.map((entry) => [entry.type, "text" in entry && entry.text])).toEqual([["user", "go"], ["user", "say that nothing is asked"], ["text", "No response requested."]]);
+});
+
 it("tells a limit from any other error, and when it is over", async () => {
   const error = (text: string, more: Json): Json => line({ type: "assistant", isApiErrorMessage: true, error: "rate_limit", message: { model: "<synthetic>", content: [{ type: "text", text }] }, ...more });
   const reached = (more: Json = {}): Json => error("You've hit your 5-hour limit · resets 10:55pm (UTC)", { apiError: "usage_limit_reached", ...more }), says = (content: string): Json => line({ type: "system", subtype: "informational", content });

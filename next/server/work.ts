@@ -91,7 +91,7 @@ function told(shell: string, { agent, resume, first }: Start, tells: Tells | und
   return ` ${[...before, fish ? `(${read} | string collect)` : `"$(${read})"`].join(" ")}`;
 }
 
-async function begin(runtime: Runtime, pane: string, command: (shell: string) => string, goes: () => Promise<string | undefined>, access: AbortSignal): Promise<void> {
+export async function begin(runtime: Runtime, pane: string, command: (shell: string) => string, goes: () => Promise<string | undefined>, access: AbortSignal): Promise<void> {
   let typing = false;
   try {
     const wanted = await goes();

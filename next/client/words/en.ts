@@ -7,7 +7,7 @@ export const words = {
   workspaces: "Workspaces", worktreesOf: (name: string) => `Worktrees of ${name}`, agentsOf: (name: string) => `Agents of ${name}`, agents: "Agents", hideList: "Hide workspace list", showList: "Show workspace list", listWidth: "Width of the list. Drag it, or double-click to put it back", agentsHeight: "Height of the agents. Drag it, or double-click to put it back", nothingOpen: "Nothing is open on this PC.",
   nothingFound: "Nothing found.", search: "Search", searchOvis: "Search Ovis", clearSearch: "Clear search", settings: "Settings", back: "Back", backWaiting: (n: number) => `Back, ${n} waiting elsewhere`,
   question: "Question", done: "Done", stopped: "Stopped on an error", terminal: "Terminal", chat: "Chat", notHandedOver: "Not delivered", unsent: "Not sent yet",
-  onlyWatches: "This device can only watch.",
+  onlyWatches: "This device can only watch.", collie: "Collie",
   justNow: "just now", ago: (time: string) => `${time} ago`,
   minutes: (n: number) => `${n}m`, hours: (n: number) => `${n}h`, days: (n: number) => `${n}d`,
   working: "Working", background: "Background", pinned: "Pinned", groups: { blocked: "Needs you", done: "Done", working: "Working", unknown: "Status unknown", idle: "Ready" }, noGroup: "No group", helpersOf: (name: string) => `Helpers of ${name}`,

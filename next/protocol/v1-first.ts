@@ -129,6 +129,12 @@ export const Tab = z.object({
 });
 export type Tab = z.infer<typeof Tab>;
 
+/**
+ * The pane, and the agent in it, that is Collie: a helper Ovis has itself, where it is told to (OVIS_COLLIE=1). It has a chat
+ * like any other and no terminal, stands in no workspace, and nothing of it waits or is counted among what does there.
+ */
+export const COLLIE = "collie";
+
 export const Pane = z.object({
   kind: z.literal("pane"),
   id,
@@ -218,6 +224,8 @@ export const Question = z.object({
   write: z.boolean(),
   /** The agent asks it in words of its own, its `text` is Markdown, and no answer allows it anything. `about` is then a word on it, as which of how many it is. */
   prose: z.optional(z.literal(true)),
+  /** It asks whether the agent may use this tool of its own, by its name there. The words are Ovis's, and so are the two answers, `yes` and `no`: whoever draws it has its own for them. */
+  tool: z.optional(z.string()),
   /** Its program waits no longer than this, and then denies it by itself. */
   ends: z.optional(time),
   /** The key that leads back to the question before this one, where there is one now. */
@@ -341,14 +349,15 @@ const Place = z.object({ conversation: id, after: z.nullable(id) });
  *   gone       the question is not on the screen any more; `now` is the one that is, if any. Nothing was typed
  *   refused    nothing of it was typed, and why: a question waits; somebody's own words stand in the line for messages; that
  *              line is not on the screen, as another view is open in the terminal; no agent runs there; the pane has gone
- *              on with another conversation; the agent works, and takes a change only at rest. `draft` are those words,
+ *              on with another conversation; the agent works, and takes a change only at rest; Collie's program is not
+ *              on this PC, nobody is signed in with it, or a file that it reads at its start is a link. `draft` are those words,
  *              where a message can take their place
  *   unclear    it was typed and nothing shows that it was taken: look at the terminal. `place` as above
  */
 export const Receipt = z.discriminatedUnion("result", [
   z.object({ request, result: z.literal("delivered"), back: z.optional(z.array(z.object({ request, text: z.string() }))), opened: z.optional(z.literal(true)), place: z.optional(Place) }),
   z.object({ request, result: z.literal("gone"), now: z.catch(z.nullable(Question), null) }),
-  z.object({ request, result: z.literal("refused"), why: word(["question", "draft", "no_input", "no_agent", "conversation", "working", "failed"], "failed"), draft: z.optional(z.string()) }),
+  z.object({ request, result: z.literal("refused"), why: word(["question", "draft", "no_input", "no_agent", "conversation", "working", "not_installed", "signed_out", "linked", "failed"], "failed"), draft: z.optional(z.string()) }),
   z.object({ request, result: z.literal("unclear"), place: z.optional(Place) }),
 ]);
 export type Receipt = z.infer<typeof Receipt>;

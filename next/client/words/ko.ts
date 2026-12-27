@@ -7,7 +7,7 @@ export const words: Words = {
   workspaces: "워크스페이스", worktreesOf: (name) => `${name}의 워크트리`, agentsOf: (name) => `${name}의 에이전트`, agents: "에이전트", hideList: "워크스페이스 목록 숨기기", showList: "워크스페이스 목록 보이기", listWidth: "목록 너비. 끌어서 바꾸고, 두 번 누르면 처음대로", agentsHeight: "에이전트 칸 높이. 끌어서 바꾸고, 두 번 누르면 처음대로", nothingOpen: "이 PC에 열린 것이 없어요.",
   nothingFound: "찾은 것이 없어요.", search: "찾기", searchOvis: "Ovis에서 찾기", clearSearch: "검색어 지우기", settings: "설정", back: "뒤로", backWaiting: (n) => `뒤로, 다른 곳에서 ${n}개가 기다려요`,
   question: "질문", done: "끝남", stopped: "오류로 멈춤", terminal: "터미널", chat: "채팅", notHandedOver: "전달 안 됨", unsent: "아직 안 보냄",
-  onlyWatches: "이 기기는 보기만 할 수 있습니다.",
+  onlyWatches: "이 기기는 보기만 할 수 있습니다.", collie: "콜리",
   justNow: "방금", ago: (time) => `${time} 전`,
   minutes: (n) => `${n}분`, hours: (n) => `${n}시간`, days: (n) => `${n}일`,
   working: "일하는 중", background: "백그라운드", pinned: "고정됨", groups: { blocked: "응답 필요", done: "완료", working: "작업 중", unknown: "상태 알 수 없음", idle: "준비됨" }, noGroup: "그룹 없음", helpersOf: (name) => `${name}의 도우미`,

@@ -73,7 +73,8 @@ interface Telling {
 export class Writing implements Source {
   #watched = new Map<string, Watched>();
 
-  constructor(private readonly runtime: Runtime, private readonly chats: Chats, private readonly list: List) {}
+  /** `agentIn`: the agent that is called `id` in this pane. */
+  constructor(private readonly runtime: Runtime, private readonly chats: Chats, private readonly list: List, private readonly agentIn: (pane: string, id: string) => Agent | undefined = (_pane, id) => agentOf(id)) {}
 
   follow(pane: string, changed: () => void): () => void {
     const watched = this.#watched.get(pane) ?? { changed: new Set(), told: NOTHING, until: 0, left: 0, wake: () => {} };
@@ -101,7 +102,7 @@ export class Writing implements Source {
     const listening = this.list.listen(() => {});
     let turn: Turn | undefined, was: Pane["status"] | undefined, seen = Date.now();
     for (; watched.changed.size > 0 || Date.now() < watched.left + LINGER_MS; await Promise.race([Bun.sleep(LOOK_MS), new Promise<void>((resolve) => { watched.wake = resolve; })])) {
-      const { agent: runs, status, background } = this.list.pane(pane) ?? {}, agent = (runs && agentOf(runs.id)) ?? undefined;
+      const { agent: runs, status, background } = this.list.pane(pane) ?? {}, agent = (runs && this.agentIn(pane, runs.id)) ?? undefined;
       // herdr says for seconds of an agent at work that it does not know what that does, and of some it never does
       if ((status === "working" && !background) || (status !== was && (status === "unknown" || status === "blocked"))) this.expect(pane);
       was = status;

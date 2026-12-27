@@ -37,8 +37,8 @@ export const Time = ({ lit, className = "", children }: { lit: boolean; classNam
 export const Behind = ({ lit, time, children }: { lit: boolean; time?: string | false | undefined; children?: ReactNode }) => <span className={`-ml-2 flex h-5 min-w-0 flex-[1_99999999_auto] flex-wrap items-baseline overflow-hidden pl-2 leading-5 ${time ? "flex-row-reverse" : ""}`}><i aria-hidden className="w-0">{"\u200b"}</i>
   {time && <Time lit={lit} className="pl-2">{time}</Time>}{children && <span className={`${time ? "mr-auto" : ""} max-w-max min-w-0 flex-[1_1_4.5em] truncate ${SMALL} ${lit ? "text-dim" : "text-faint"}`}>{children}</span>}</span>;
 
-export const troubleIn = (sent: readonly Sent[], { pc, pane }: Place): boolean => sent.some((item) => item.address === pc.address && item.pane === pane.id && isTrouble(item));
-export const openIn = (sent: readonly Sent[], { pc, pane }: Place): boolean => sent.some((item) => item.address === pc.address && item.pane === pane.id && item.state === "waiting");
+export const troubleIn = (sent: readonly Sent[], { pc, pane }: Omit<Place, "workspace">): boolean => sent.some((item) => item.address === pc.address && item.pane === pane.id && isTrouble(item));
+export const openIn = (sent: readonly Sent[], { pc, pane }: Omit<Place, "workspace">): boolean => sent.some((item) => item.address === pc.address && item.pane === pane.id && item.state === "waiting");
 
 /** `said`: the heading it stands under says already that it needs somebody. */
 export function State({ place, status, sent, said = false }: { place: Place; status: Status; sent: readonly Sent[]; said?: boolean }): ReactNode {

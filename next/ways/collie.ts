@@ -1,0 +1,484 @@
+import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
+import { join } from "node:path";
+import { type Browser, chromium, type Locator, type Page, webkit } from "playwright-core";
+import { type Ovis, programOf, type RuntimeName, startOvis, until } from "./ovis.ts";
+
+/**
+ * `bun next/ways/collie.ts [word…]`: whether Collie works, as a person meets it. Each walk has a real Ovis of its own (ovis.ts), the
+ * built client in a browser, and in its terminals a `claude` that speaks the real one's stream-json (collie.claude.ts). Nothing of
+ * Collie is put there by hand: it is opened and written to on the screen, and what came of it is read on the screen and in what that
+ * `claude` heard. OVIS_WAYS_BROWSER names one of the two browsers, OVIS_WAYS_RUNTIME herdr-core in place of herdr, and
+ * OVIS_WAYS_SHOTS a folder for a picture of how each walk ended.
+ */
+interface Heard { at: number; pid: number; args?: string[]; heard?: string; length?: number; asked?: string; input?: { command?: string; url?: string }; answered?: string; behavior?: string; stopped?: string; broken?: string; half?: true; deaf?: boolean; dead?: true; died?: true; result?: string | null; lost?: string }
+interface Walk {
+  page: Page;
+  ovis: Ovis;
+  /** What the stand-in heard and did, oldest first. */
+  heard: () => Heard[];
+  /** Says something to the stand-in by a file in its home. */
+  file: (name: string) => void;
+  /** What is wrong, though the walk goes on. */
+  wrong: (fault: string) => void;
+  /** Names what is done now, for whoever reads that it failed. */
+  step: (name: string) => void;
+}
+interface Way { name: string; claude?: "missing" | "signed out"; /** For the environment of its Ovis. */ env?: Record<string, string>; walk(walk: Walk): Promise<void> }
+
+const HANGUL = /[가-힣]/, YES = /^(네|예|허용|허락|Yes)/, NO = /^(아니|거부|거절|안 |No)/;
+const see = async (what: Locator, name: string, ms = 15_000): Promise<void> => { await what.first().waitFor({ state: "visible", timeout: ms }).catch(() => { throw new Error(`Not seen within ${ms / 1000} s: ${name}`); }); };
+const gone = async (what: Locator, name: string, ms = 10_000): Promise<void> => { await until(async () => await what.filter({ visible: true }).count() === 0, `${name} goes away`, ms); };
+/** Where the conversation and the message box stand; beside it on a wide screen is the list. */
+const main = (page: Page): Locator => page.locator("main").last();
+const box = (page: Page): Locator => page.locator("textarea").filter({ visible: true }).last();
+const card = (page: Page): Locator => page.getByRole("region", { name: "질문" });
+const stop = (page: Page): Locator => page.getByRole("button", { name: /^(콜리 )?멈추기$/ });
+const words = (page: Page, text: string): Locator => main(page).getByText(text);
+
+/** As somebody comes to Collie: the list, the switch, the row. */
+async function openCollie({ page, ovis }: Walk): Promise<void> {
+  await page.goto(`${ovis.url}/next/`);
+  const button = page.getByRole("button", { name: "콜리", exact: true });
+  await see(button, "the switch 작업 / 콜리");
+  await button.click();
+  await page.getByRole("link", { name: /콜리/ }).first().click();
+  await see(box(page), "Collie's message box");
+}
+/** Writes as a person does: the button that was one to stop a moment ago, or stood under a question, takes no press at once. */
+async function write(page: Page, text: string): Promise<void> {
+  await box(page).fill(text);
+  await Bun.sleep(1_200);
+  await page.getByRole("button", { name: "보내기", exact: true }).last().click();
+}
+/** Stops as a person does, who has seen for a moment that the button is one to stop. */
+async function stops(page: Page): Promise<void> {
+  await see(stop(page), "the button to stop");
+  await Bun.sleep(1_200);
+  await stop(page).last().click();
+}
+/** A question as the card shows it, and what pressing an answer there needs. */
+async function asked({ page, wrong }: Walk, about: string): Promise<(answer: RegExp) => Promise<void>> {
+  const shown = card(page).filter({ hasText: about });
+  await see(shown, `the card that asks about ${about}`);
+  const buttons = shown.getByRole("button").filter({ hasText: /\p{L}/u }), labels = (await buttons.allInnerTexts()).map((label) => label.replace(/^\d+\s*/, "").trim());
+  if (!labels.every((label) => HANGUL.test(label))) wrong(`The answers are not Korean: ${labels.join(" / ")}`);
+  return async (answer) => {
+    const at = labels.findIndex((label) => answer.test(label));
+    if (at < 0) throw new Error(`No answer ${answer} among ${labels.join(" / ")}`);
+    // a new card takes no press before somebody can have read it
+    await until(async () => await buttons.nth(at).getAttribute("aria-disabled") !== "true", "the card takes a press");
+    await buttons.nth(at).click();
+    await gone(shown, `the card about ${about}`);
+  };
+}
+const same = (what: string, is: unknown, wanted: unknown): void => { if (JSON.stringify(is) !== JSON.stringify(wanted)) throw new Error(`${what}: ${JSON.stringify(is)} in place of ${JSON.stringify(wanted)}`); };
+const answers = (heard: Heard[]): string[] => {
+  const inputs = new Map(heard.flatMap(({ asked, input }) => asked ? [[asked, input?.command ?? input?.url]] : []));
+  return heard.flatMap(({ answered, behavior }) => answered ? [`${inputs.get(answered) ?? "a request nobody made"}: ${behavior}`] : []);
+};
+/** That it hears and answers as before. */
+async function answersStill({ page }: Walk, text: string): Promise<void> {
+  await write(page, text);
+  await see(words(page, `들은 말은 이것입니다: ${text}`), `the answer to "${text}"`);
+}
+/** That the words written are still in the box, and why they did not go is said; answers all that is said. */
+async function notSent({ page }: Walk, text: string, says: RegExp, not: RegExp): Promise<void> {
+  const said = await until(async () => { const all = (await page.locator("body").innerText()).split("\n").filter((line) => /claude|클로드/i.test(line) || says.test(line)); return all.some((line) => says.test(line)) || all.some((line) => not.test(line)) ? all.join(" | ") : ""; }, "a sentence that says why the message did not go", 30_000).catch((error: Error) => error);
+  const kept = await box(page).inputValue({ timeout: 2_000 }).catch(() => null);
+  if (kept !== text) throw new Error(`The words written are ${kept === null ? "gone, and the box too" : `not in the box any more: ${JSON.stringify(kept)}`}. ${said instanceof Error ? said.message : `Said: ${said}`}`);
+  if (said instanceof Error) throw said;
+  if (not.test(said) || !says.test(said)) throw new Error(`What is said is not true: ${said}`);
+}
+
+/** Notes from now on whatever of `what` the page ever draws, also for a moment. Answers how to read it. */
+async function watched(page: Page, what: RegExp): Promise<() => Promise<string[]>> {
+  await page.evaluate((source) => {
+    const seen: string[] = [], what = new RegExp(source), root = globalThis as unknown as { seen: string[]; document: { body: { innerText: string } }; MutationObserver: new (look: () => void) => { observe(at: unknown, how: object): void } };
+    const look = (): void => { for (const line of root.document.body.innerText.split("\n")) if (what.test(line) && !seen.includes(line)) seen.push(line); };
+    root.seen = seen;
+    new root.MutationObserver(look).observe(root.document.body, { subtree: true, childList: true, characterData: true });
+    look();
+  }, what.source);
+  return () => page.evaluate(() => (globalThis as unknown as { seen: string[] }).seen);
+}
+
+const WAYS: Way[] = [
+  { name: "1 the words of an answer are seen while they come, then the whole answer, once", async walk(walk) {
+    const { page, heard, file, step } = walk, first = "첫 문장은 여기까지입니다.", second = "둘째 문장으로 끝났습니다.", mine = "보리에게 인사해 줘 [half]";
+    step("Collie is opened"); await openCollie(walk);
+    step("the first message is sent"); await write(page, mine);
+    await until(() => heard().some(({ half }) => half), "claude has said the first half");
+    step("claude waits in the middle of its answer"); await see(words(page, first), "the first half of the answer, while claude still writes");
+    same("The second half is there before it was said", await words(page, second).count(), 0);
+    file("go-on");
+    step("claude has finished"); await see(words(page, second), "the whole answer");
+    await until(() => heard().some(({ result }) => result), "claude has finished");
+    await Bun.sleep(2_500);
+    // above a conversation may stand what it is about, in the words it began with
+    const all = await main(page).innerText(), above = (await main(page).locator("header").allInnerTexts()).join("\n"), times = (text: string): number => all.split(text).length - above.split(text).length;
+    same("So often stand my words, the first and the second half", [times(mine), times(first), times(second)], [1, 1, 1]);
+    same("The button to stop is there after the answer", await stop(page).filter({ visible: true }).count(), 0);
+  } },
+
+  { name: "2 a permission is asked on the normal card, in Korean, and No and Yes reach claude", async walk(walk) {
+    const { page, heard, step } = walk;
+    step("Collie is opened"); await openCollie(walk);
+    step("claude asks for the first time"); await write(page, "build 폴더를 지워 줘 [ask]");
+    await (await asked(walk, "rm -r build"))(NO);
+    await see(words(page, "허락하지 않아 그대로 두었습니다."), "what claude says after No");
+    step("claude asks again"); await write(page, "그래도 지워 줘 [ask]");
+    await (await asked(walk, "rm -r build"))(YES);
+    await see(words(page, "허락을 받아 지웠습니다."), "what claude says after Yes");
+    same("What claude was answered", answers(heard()), ["rm -r build: deny", "rm -r build: allow"]);
+    same("What it may run", heard().findLast(({ behavior }) => behavior === "allow")?.input?.command, "rm -r build");
+  } },
+
+  { name: "3 of two permissions at once each is asked, and answered by its own id", async walk(walk) {
+    const { page, heard, step } = walk;
+    step("Collie is opened"); await openCollie(walk);
+    step("claude asks twice at once"); await write(page, "두 곳을 읽어 줘 [two]");
+    await see(card(page), "a card");
+    const one = (await card(page).first().innerText()).includes("one.example"), order = one ? ["one", "two"] as const : ["two", "one"] as const;
+    await (await asked(walk, `${order[0]}.example`))(order[0] === "one" ? YES : NO);
+    step("the second one is asked"); await (await asked(walk, `${order[1]}.example`))(order[1] === "one" ? YES : NO);
+    await see(words(page, "첫째는 읽었고 둘째는 안 읽었습니다."), "what claude says after both");
+    same("What claude was answered", answers(heard()).sort(), ["https://one.example/: allow", "https://two.example/: deny"]);
+  } },
+
+  { name: "4a Stop ends a long answer, and the next message is answered", async walk(walk) {
+    const { page, heard, step } = walk;
+    step("Collie is opened"); await openCollie(walk);
+    step("claude talks for long"); await write(page, "길게 이야기해 줘 [long]");
+    await see(words(page, "5번째 말"), "the words of the long answer");
+    await stops(page);
+    step("Stop was pressed"); await until(() => heard().some(({ stopped }) => stopped), "claude hears of it", 10_000);
+    await gone(stop(page), "the button to stop");
+    step("the next message"); await answersStill(walk, "멈췄으면 답해 줘");
+  } },
+
+  { name: "4b Stop ends a long answer also while the pipe to claude is full", async walk(walk) {
+    const { page, heard, file, step } = walk;
+    step("Collie is opened"); await openCollie(walk);
+    step("claude talks and reads nothing"); await write(page, "듣지 말고 길게 이야기해 줘 [deaf]");
+    await see(words(page, "5번째 말"), "the words of the long answer");
+    // a pipe holds 64 KiB, and a message 20,000 letters of three bytes each
+    for (const letter of ["가", "나"]) { await write(page, letter.repeat(19_990)); await Bun.sleep(1_000); }
+    step("the pipe is full"); await stops(page);
+    await Bun.sleep(3_000);
+    file("hears");
+    step("claude reads again"); await until(() => heard().some(({ stopped, broken }) => stopped || broken), "claude hears of Stop", 15_000);
+    await Bun.sleep(1_000);
+    const broken = heard().find(({ broken }) => broken);
+    if (broken) throw new Error(`claude got a line that was cut or mixed with another, and ended: ${broken.length} signs, ${broken.broken!.slice(0, 80)}…`);
+    await gone(stop(page), "the button to stop", 20_000);
+    step("the next message"); await answersStill(walk, "이제 들리면 답해 줘");
+  } },
+
+  { name: "4c Stop ends also a claude that never reads again, and the conversation goes on", async walk(walk) {
+    const { page, heard, step } = walk, first = "먼저 이 말을 기억해 줘";
+    step("Collie is opened"); await openCollie(walk);
+    step("the first message"); await answersStill(walk, first);
+    step("claude does nothing any more"); await write(page, "그대로 멈춰 줘 [dead]");
+    await until(() => heard().some(({ dead }) => dead), "claude is dead");
+    for (const letter of ["가", "나"]) { await write(page, letter.repeat(19_990)); await Bun.sleep(1_000); }
+    step("the pipe is full"); await stops(page);
+    await gone(stop(page), "the button to stop", 15_000);
+    step("the next message"); await write(page, "처음에 뭐라고 했지? [first]");
+    await see(words(page, `처음 들은 말은 이것입니다: ${first}`), "an answer that knows the first message", 25_000);
+    const [one, two, ...more] = [...new Set(heard().filter(({ args }) => args?.includes("--input-format")).map(({ pid }) => pid))];
+    same("So many were started after the first and the second", [one === undefined, two === undefined, more.length], [false, false, 0]);
+    let lives = true;
+    try { process.kill(one!, 0); } catch { lives = false; }
+    same("The one that did nothing any more is still there", lives, false);
+  } },
+
+  { name: "4d Stop takes back a claude that is only starting, and leaves neither it nor its terminal", async walk(walk) {
+    const { page, ovis, heard, step } = walk, work = await page.context().newPage();
+    await work.goto(`${ovis.url}/next/`);
+    step("Collie is opened"); await openCollie(walk);
+    const sees = await watched(work, /Collie/);
+    step("the first message"); await write(page, "이 말은 하지 마");
+    await Bun.sleep(300);
+    // from another device: nothing is at work yet, so that this one offers no button for it
+    const at = Date.now(), result = await work.evaluate(async () => (await (await fetch("/v1/panes/collie/stop", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ request: crypto.randomUUID() }) })).json() as { result: string }).result);
+    step(`Stop was answered after ${Date.now() - at} ms`); same("What Stop came to", result, "delivered");
+    await Bun.sleep(4_000);
+    same("So many were started", heard().filter(({ args }) => args?.includes("--input-format")).length, 0);
+    same("What is left of the start", readdirSync(join(ovis.home, "ovis/collie")), ["session.json"]);
+    same("What of its terminal was seen in Work", await sees(), []);
+    step("the next message"); await answersStill(walk, "이 말에는 답해 줘");
+    same("What claude was told", heard().flatMap(({ heard: text }) => text?.includes("하지 마") ? [text] : []), []);
+  } },
+
+  { name: "5 after a restart of Ovis it is the same conversation, and it stands nowhere in Work, the counts or the alerts", async walk(walk) {
+    const { page, ovis, heard, wrong, step } = walk, first = "기억해 둘 말은 보리입니다";
+    step("a terminal of Work is there"); const waits = await ovis.terminal("가게");
+    const { publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" }), { x, y } = publicKey.export({ format: "jwk" });
+    const p256dh = Buffer.concat([Buffer.from([4]), Buffer.from(x!, "base64url"), Buffer.from(y!, "base64url")]).toString("base64url"), endpoint = "https://push.ways-of-collie.dev/one";
+    const wants = await fetch(`${ovis.url}/v1/alerts`, { method: "PUT", body: JSON.stringify({ endpoint, keys: { p256dh, auth: randomBytes(16).toString("base64url") }, language: "ko", wishes: { questions: true, permissions: true, finished: "always", failed: true } }) });
+    if (!wants.ok) throw new Error(`No device could ask for alerts: ${wants.status} ${await wants.text()}`);
+    step("Collie is opened"); await openCollie(walk);
+    step("the first message"); await write(page, first);
+    await see(words(page, `들은 말은 이것입니다: ${first}`), "the first answer");
+    await ovis.restart();
+    step("Ovis was started again"); await openCollie(walk);
+    await see(words(page, `들은 말은 이것입니다: ${first}`), "the answer from before the restart");
+    step("the next message"); await write(page, "처음에 뭐라고 했지? [first]");
+    await see(words(page, `처음 들은 말은 이것입니다: ${first}`), "an answer that knows the first message");
+    const lost = heard().find(({ lost }) => lost);
+    if (lost) wrong(`claude was started with a conversation that is not there: ${lost.lost}`);
+    step("Work is open in another window"); const work = await page.context().newPage();
+    await work.goto(`${ovis.url}/next/`);
+    await see(work.getByText("가게"), "the terminal of Work");
+    step("claude asks something"); await write(page, "build 폴더를 지워 줘 [ask]");
+    await see(card(page), "the card");
+    const open = Date.now();
+    await Bun.sleep(2_000);
+    for (const [where, one] of [["Work", work], ["Collie, over the card itself,", page]] as const) if (await one.locator(".note").filter({ visible: true }).count() > 0) wrong(`${where} shows a notice of Collie's question`);
+    const waiting = await work.getByText("응답 필요").filter({ visible: true }).allInnerTexts();
+    if (waiting.length > 0) wrong(`Work says that somebody has to answer: ${waiting.join(" | ")}`);
+    const panes = new Set(await work.locator('a[href*="/pane/"]').evaluateAll((all) => all.map((one) => /\/pane\/([^/]+)/.exec((one as unknown as { href: string }).href)?.[1])));
+    if (panes.size !== 1) wrong(`Work leads to ${panes.size} panes in place of the one that is there: ${[...panes].join(", ")}`);
+    const named = await work.getByText("콜리").filter({ visible: true }).allInnerTexts();
+    if (named.some((text) => text.trim() !== "콜리") || named.length !== 1) wrong(`Work names Collie beside the switch: ${named.join(" | ")}`);
+    if (/^\(\d+\)/.test(await work.title())) wrong(`Collie's question is counted: ${await work.title()}`);
+    // alerts wait while somebody uses Ovis, and ten seconds after a question came
+    await Promise.all([work.close(), page.goto("about:blank")]);
+    step("its question is open and nobody looks"); await Bun.sleep(Math.max(0, open + 25_000 - Date.now()));
+    const alerts = (): number => ovis.reached.filter(({ host }) => endpoint.includes(host)).length;
+    if (alerts() > 0) wrong("Collie's question is told as an alert");
+    // and that they do go out is seen by one of an agent in Work
+    const before = alerts();
+    await waits();
+    step("an agent of Work asks"); await until(() => alerts() > before, "an alert of an agent in Work, without which nothing is known of Collie's", 40_000);
+  } },
+
+  { name: "6 claude ends with a question open, and Collie takes the next message", async walk(walk) {
+    const { page, heard, file, wrong, step } = walk, first = "먼저 이 말을 기억해 줘";
+    step("Collie is opened"); await openCollie(walk);
+    step("the first message"); await answersStill(walk, first);
+    step("claude asks"); await write(page, "build 폴더를 지워 줘 [die]");
+    await see(card(page).filter({ hasText: "rm -r build" }), "the card");
+    file("die");
+    await until(() => heard().some(({ died }) => died), "claude has ended");
+    step("claude has ended"); await gone(card(page), "the card of the question that nobody waits for", 15_000).catch((error: Error) => wrong(error.message));
+    step("the next message"); await write(page, "처음에 뭐라고 했지? [first]");
+    await see(words(page, `처음 들은 말은 이것입니다: ${first}`), "an answer that knows the first message", 25_000);
+  } },
+
+  { name: "7a without claude the words stay in the box, and that it is missing is said", claude: "missing", async walk(walk) {
+    const { page, step } = walk, text = "안녕, 거기 있어?";
+    step("Collie is opened"); await openCollie(walk);
+    step("a message is sent"); await write(page, text);
+    await notSent(walk, text, /(claude|클로드).*(설치|없|찾)|(설치|없|찾).*(claude|클로드)/i, /로그인/);
+  } },
+
+  { name: "7b with nobody signed in the words stay in the box, and that is said", claude: "signed out", async walk(walk) {
+    const { page, step } = walk, text = "안녕, 거기 있어?";
+    step("Collie is opened"); await openCollie(walk);
+    step("a message is sent"); await write(page, text);
+    await notSent(walk, text, /로그인/, /설치/);
+  } },
+
+  { name: "7c what could not be said comes back in the order it was written, before what was begun since", claude: "missing", async walk(walk) {
+    const { page, step } = walk, messages = /\/v1\/panes\/collie\/message$/;
+    step("Collie is opened"); await openCollie(walk);
+    step("two messages wait, as none gets through"); await page.route(messages, (route) => route.abort());
+    for (const text of ["첫째 말", "둘째 말"]) await write(page, text);
+    await box(page).fill("그 뒤에 쓰던 말");
+    await page.getByRole("button", { name: "작업", exact: true }).click();
+    step("they get through once it is opened again"); await page.goto("about:blank");
+    await page.unroute(messages);
+    await openCollie(walk);
+    await until(async () => await box(page).inputValue() === "첫째 말\n둘째 말\n그 뒤에 쓰던 말", "all three stand in the box, in their order", 30_000).catch(async (error: Error) => { throw new Error(`${error.message} In it stands ${JSON.stringify(await box(page).inputValue())}`); });
+  } },
+
+  { name: "7d what could not be said comes back also while a syllable is put together", claude: "missing", async walk(walk) {
+    const { page, step } = walk, text = "안녕, 거기 있어?";
+    step("Collie is opened"); await openCollie(walk);
+    step("a message is sent, and the next one begun"); await write(page, text);
+    // as a Korean keyboard does: no browser lets a program press its keys
+    const puts = (part: string, ...events: string[]): Promise<void> => box(page).evaluate((field, [part, events]) => {
+      const box = field as unknown as { value: string; focus: () => void; dispatchEvent: (event: Event) => void };
+      if (events.includes("compositionstart")) { box.focus(); box.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); }
+      // past what React has put over it, which would take this for no change
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), "value")!.set!.call(box, box.value.replace(/[가-힣]?$/, "") + part);
+      box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertCompositionText", data: part, isComposing: true }));
+      if (events.includes("compositionend")) box.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: part }));
+    }, [part, events] as const);
+    await puts("그", "compositionstart");
+    step("it was refused"); await see(page.getByText(/claude.*없/i), "that claude is missing", 30_000);
+    await puts("글", "compositionend");
+    await Bun.sleep(500);
+    same("What stands in the box", await box(page).inputValue(), `${text}\n글`);
+  } },
+
+  { name: "7e where its memory is a link to a key claude is not started, that is said, and the same words go once it is none", async walk(walk) {
+    const { page, ovis, heard, step } = walk, text = "안녕, 거기 있어?", key = join(ovis.home, "id_rsa"), memory = join(ovis.home, "ovis-collie/MEMORY.md");
+    step("its memory is a link"); writeFileSync(key, "비밀 열쇠"); symlinkSync(key, memory);
+    step("Collie is opened"); await openCollie(walk);
+    step("a message is sent"); await write(page, text);
+    await notSent(walk, text, /MEMORY\.md.*링크/, /설치|로그인/);
+    same("So often claude was started to talk", heard().filter(({ args }) => args?.includes("--input-format")).length, 0);
+    step("it is an ordinary file"); rmSync(memory); writeFileSync(memory, "보리는 개 이름이다.\n");
+    await page.getByRole("button", { name: "보내기", exact: true }).last().click();
+    await see(words(page, `들은 말은 이것입니다: ${text}`), "the answer");
+    same("What stands in its memory", readFileSync(memory, "utf8"), "보리는 개 이름이다.\n");
+  } },
+
+  { name: "8 a question of its own is asked on the card, one after the other, and the answers reach claude", async walk(walk) {
+    const { page, heard, step } = walk;
+    step("Collie is opened"); await openCollie(walk);
+    step("claude asks two things"); await write(page, "집을 칠해 줘 [choose]");
+    await (await asked(walk, "무슨 색으로 할까요?"))(/^파랑/);
+    step("the second thing"); const second = card(page).filter({ hasText: "어디에 칠할까요?" });
+    await see(second, "the second question");
+    for (const place of ["문", "지붕"]) {
+      const one = second.getByRole("button").filter({ hasText: place });
+      await until(async () => await one.getAttribute("aria-disabled") !== "true", "the card takes a press");
+      await one.click();
+    }
+    await second.getByRole("button", { name: /^답 보내기/ }).click();
+    await see(words(page, "고른 것은 이것입니다: 파랑 그리고 문, 지붕"), "what claude says to the answers");
+    same("So often claude was answered", heard().filter(({ answered }) => answered).length, 1);
+  } },
+
+  { name: "9 a picture goes with a message, and is seen in the chat", async walk(walk) {
+    const { page, heard, ovis, step } = walk;
+    step("Collie is opened"); await openCollie(walk);
+    step("a picture is attached"); await page.locator("input[type=file]").first().setInputFiles({ name: "빨강.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR42mP8z8CABzCOSmNIAwAgHQn3nbVfWAAAAABJRU5ErkJggg==", "base64") });
+    await Bun.sleep(1_000);
+    await write(page, "이 그림을 봐 줘");
+    const got = await until(() => heard().find(({ heard }) => heard), "claude hears the message"), path = /@"?([^"\n]+\.png)/.exec(got.heard!)?.[1];
+    if (!path || !existsSync(path) || !path.startsWith(join(ovis.home, "ovis-collie/"))) throw new Error(`claude was told of no picture in its folder: ${got.heard}`);
+    step("the picture in the chat"); const picture = main(page).locator("img").filter({ visible: true });
+    await until(() => picture.evaluateAll((all) => all.some((one) => (one as unknown as { naturalWidth: number }).naturalWidth > 0)), "the picture is drawn");
+    // once its record is what is shown, it comes from the PC
+    await see(words(page, "들은 말은 이것입니다"), "the answer");
+    await page.reload();
+    step("the page is opened again"); await until(() => picture.evaluateAll((all) => all.some((one) => (one as unknown as { naturalWidth: number }).naturalWidth > 0)), "the picture is drawn");
+  } },
+
+  { name: "10 a new conversation is empty, and goes on after a restart", async walk(walk) {
+    const { page, ovis, step } = walk;
+    step("Collie is opened"); await openCollie(walk);
+    step("the first message"); await answersStill(walk, "앞의 대화");
+    step("a new conversation"); await write(page, "/clear");
+    await gone(words(page, "들은 말은 이것입니다: 앞의 대화"), "the conversation before");
+    step("its first message"); await answersStill(walk, "뒤의 대화");
+    await ovis.restart();
+    step("Ovis was started again"); await openCollie(walk);
+    await see(words(page, "들은 말은 이것입니다: 뒤의 대화"), "the answer from before the restart");
+    same("The conversation before is there too", await words(page, "앞의 대화").count(), 0);
+    step("the next message"); await write(page, "처음에 뭐라고 했지? [first]");
+    await see(words(page, "처음 들은 말은 이것입니다: 뒤의 대화"), "an answer that knows the first message of the new conversation");
+  } },
+
+  { name: "11 the terminal it runs in is seen neither in Work nor in today's screens, also not for a moment", async walk(walk) {
+    const { page, ovis, file, heard, step } = walk;
+    step("a terminal of Work is there"); await ovis.terminal("가게");
+    const [work, today] = [await page.context().newPage(), await page.context().newPage()];
+    await Promise.all([work.goto(`${ovis.url}/next/`), today.goto(`${ovis.url}/`)]);
+    step("today's screens are open"); await see(today.getByText("가게"), "the terminal of Work in today's screens", 30_000);
+    await see(work.getByText("가게"), "the terminal of Work");
+    const seen = [["Work", await watched(work, /Collie/)], ["Today's screens", await watched(today, /Collie/)]] as const;
+    const none = async (when: string): Promise<void> => { for (const [where, seen_] of seen) { const lines = await seen_(); if (lines.length > 0) throw new Error(`${where} showed ${when}: ${lines.join(" | ")}`); } };
+    step("Collie is opened"); await openCollie(walk);
+    step("it starts"); await answersStill(walk, "안녕");
+    await Bun.sleep(3_000); await none("its terminal");
+    step("it asks"); await write(page, "build 폴더를 지워 줘 [die]"); await see(card(page), "the card");
+    await Bun.sleep(3_000); await none("its question");
+    file("die"); await until(() => heard().some(({ died }) => died), "claude has ended");
+    step("it has ended"); await Bun.sleep(3_000); await none("its end");
+    step("both still show what is there"); await see(today.getByText("가게"), "the terminal of Work in today's screens"); await see(work.getByText("가게"), "the terminal of Work");
+  } },
+
+  { name: "13 an answer whose program ends in the middle stays as far as it came, that it was cut off is said, and it goes on", async walk(walk) {
+    const { page, ovis, heard, step } = walk, half = "첫 문장은 여기까지입니다.", says = words(page, "답이 여기서 끊겼어요");
+    step("Collie is opened"); await openCollie(walk);
+    step("claude is in the middle of an answer"); await write(page, "보리에게 인사해 줘 [half]");
+    await until(() => heard().some(({ half }) => half), "claude has said the first half");
+    process.kill(heard().find(({ half }) => half)!.pid, "SIGKILL");
+    step("claude has ended"); await see(says, "that the answer was cut off");
+    const stands = async (when: string): Promise<void> => same(`So often stand the first half and that it was cut off ${when}`, [await words(page, half).count(), await says.count()], [1, 1]);
+    // words that are written no more go after three seconds, where no record has them
+    await Bun.sleep(5_000); await stands("after a while");
+    step("the next message"); await answersStill(walk, "이어서 말해 줘");
+    await stands("above the next answer");
+    same("So often stands what claude puts in the place of the rest", await words(page, "No response requested").count(), 0);
+    await ovis.restart();
+    step("Ovis was started again"); await openCollie(walk);
+    await see(words(page, "들은 말은 이것입니다: 이어서 말해 줘"), "the answer from before the restart");
+    await stands("after a restart");
+  } },
+
+  { name: "12 without OVIS_COLLIE there is nothing of it", env: { OVIS_COLLIE: "" }, async walk({ page, ovis, heard, step }) {
+    step("a terminal of Work is there"); await ovis.terminal("가게");
+    const loaded: string[] = [];
+    page.on("request", (request) => loaded.push(new URL(request.url()).pathname));
+    await page.goto(`${ovis.url}/next/`);
+    await see(page.getByText("가게"), "the terminal of Work");
+    await Bun.sleep(3_000);
+    same("So often stands 콜리 on the screen", await page.getByText("콜리").count(), 0);
+    same("What was loaded for it", loaded.filter((path) => /collie/i.test(path)), []);
+    same("What the server answers of it", (await fetch(`${ovis.url}/v1/panes/collie/chat`)).status, 404);
+    same("Its folders are there", ["ovis/collie", "ovis-collie"].filter((folder) => existsSync(join(ovis.home, folder))), []);
+    // Ovis asks any claude for its version
+    same("So often claude was started to talk", heard().filter(({ args }) => args?.includes("--input-format")).length, 0);
+  } },
+];
+
+const only = process.env["OVIS_WAYS_BROWSER"], runtime = (process.env["OVIS_WAYS_RUNTIME"] ?? "herdr") as RuntimeName, picked = process.argv.slice(2);
+if (!["chromium", "webkit", undefined].includes(only)) throw new Error("OVIS_WAYS_BROWSER is chromium, webkit, or both without it");
+if (!["index.html", "next/index.html"].every((page) => existsSync(join(import.meta.dir, "../../dist", page)))) throw new Error("Build the client first: bun run build");
+const programs = programOf("claude", join(import.meta.dir, "collie.claude.ts")), LIMIT_MS = 120_000, SHOTS = process.env["OVIS_WAYS_SHOTS"];
+
+async function walk(browser: Browser, way: Way): Promise<string[]> {
+  // where Collie looks beside the home, which is a new one
+  const other = way.claude === "missing" && Bun.which("claude", { PATH: "/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin" });
+  if (other) throw new Error(`This PC has a claude for everybody, ${other}: it is never missing here`);
+  const ovis = await startOvis(runtime, way.claude === "missing" ? null : programs, way.env);
+  try { return await walkIn(ovis, browser, way); } finally { await ovis.end(); }
+}
+async function walkIn(ovis: Ovis, browser: Browser, way: Way): Promise<string[]> {
+  const faults: string[] = [], context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "ko-KR", colorScheme: "dark" });
+  const heard = (): Heard[] => { try { return readFileSync(join(ovis.home, "stand-in.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as Heard); } catch { return []; } };
+  const file = (name: string): void => writeFileSync(join(ovis.home, name), "");
+  let now = "it is opened";
+  try {
+    if (way.claude === "signed out") file("signed-out");
+    context.setDefaultTimeout(10_000);
+    const page = await context.newPage();
+    page.on("pageerror", (error) => { if (!/access control checks|ResizeObserver loop/.test(error.message)) faults.push(`On the page: ${error}`); });
+    const walked = way.walk({ page, ovis, heard, file, wrong: (fault) => faults.push(`${now}: ${fault}`), step: (name) => { now = name; } });
+    await Promise.race([walked, Bun.sleep(LIMIT_MS).then(() => { throw new Error(`Took more than ${LIMIT_MS / 1000} s`); })]).catch(async (error: unknown) => {
+      faults.push(`${now}: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
+      const shown = await page.locator("body").innerText().catch(() => ""), typed = await box(page).inputValue({ timeout: 500 }).catch(() => null), last = heard().slice(-4).map(({ args, ...what }) => JSON.stringify({ ...what, at: undefined, ...args && { started: args.join(" ").slice(-60) } }).slice(0, 160));
+      faults.push(`  on the screen, ${new URL(page.url()).pathname}: ${shown.replace(/\s*\n\s*/g, " | ").slice(0, 600)}`, `  in the message box: ${typed === null ? "there is none" : JSON.stringify(typed.slice(0, 60))}`, `  claude: ${last.join(" ") || "was never started"}`);
+    });
+  } finally {
+    if (SHOTS) await Promise.all(context.pages().map((page) => page.screenshot({ path: join(SHOTS, `${way.name.split(" ")[0]}-${browser.browserType().name()}.png`) }).catch(() => {})));
+    await context.close();
+  }
+  return faults;
+}
+
+let failed = 0, walked = 0;
+await Promise.all(([["chromium", chromium], ["webkit", webkit]] as const).filter(([name]) => (only ?? name) === name).map(async ([engine, type]) => {
+  const browser = await type.launch(engine === "chromium" && process.env["CHROME_PATH"] ? { executablePath: process.env["CHROME_PATH"] } : {});
+  const queue = WAYS.filter(({ name }) => picked.every((word) => name.includes(word)));
+  await Promise.all(Array.from({ length: Math.min(5, Math.ceil(availableParallelism() / 4)) }, async () => {
+    for (let way = queue.shift(); way; way = queue.shift()) {
+      const start = performance.now(), faults = await walk(browser, way).catch((error: unknown) => [String(error)]);
+      walked += 1;
+      if (faults.length > 0) failed += 1;
+      console.log(`${faults.length > 0 ? "FAIL" : "ok  "} ${engine.padEnd(8)} ${way.name} (${((performance.now() - start) / 1000).toFixed(1)} s)${faults.map((fault) => `\n       ${fault}`).join("")}`);
+    }
+  }));
+  await browser.close();
+}));
+rmSync(programs, { recursive: true, force: true });
+console.log(`${walked} walked with ${runtime}, ${failed} failed`);
+process.exit(failed > 0 || walked === 0 ? 1 : 0);

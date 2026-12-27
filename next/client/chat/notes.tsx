@@ -40,6 +40,7 @@ export function NoteRow({ note }: { note: Note }) {
   const { of, text, title, ended, failed, at } = note, time = at !== null && <span className="flex-none tabular-nums">{clock(at)}</span>;
   const part = useLimit(note.limit !== undefined), isLate = useLimit.useFailed(), limits = useContext(Limits);
   if (note.limit && !isLate) return part ? <part.Limit note={note} opens={note.limit.opens} /> : <div className={limitIn(limits?.reader.view()?.entries ?? [])?.id === note.id ? "my-2 min-h-32" : "min-h-8.5"} />;
+  if (of === "cut") return <p className="my-2 flex min-h-8.5 w-fit max-w-full items-center gap-2 rounded-md border border-blocked bg-raised px-3 py-1 text-xs"><CircleAlert size={14} className="flex-none text-blocked" />{t.cutHere}</p>;
   if (failed) return (
     <details className="my-2 w-fit max-w-full rounded-md border border-blocked bg-raised text-xs" open>
       <summary className="flex min-h-8.5 cursor-pointer list-none items-center gap-2 px-3 touch:min-h-11"><CircleAlert size={14} className="flex-none text-blocked" />{t.requestFailed}</summary>

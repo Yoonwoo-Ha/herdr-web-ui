@@ -1,0 +1,598 @@
+import { closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, writeSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import * as z from "zod/mini";
+import type { Written } from "../agents/agent.ts";
+import type { Status } from "../protocol/v1.ts";
+import { writePrivate } from "./private.ts";
+import type { Runtime } from "./runtime.ts";
+import { begin } from "./work.ts";
+
+/** Its name. The workspace it runs in, which only the runtime's own window shows, has the mark of that start behind it. */
+export const NAME = "Collie";
+/** So long a line may wait for room in the pipe, a new program may take to say its first word, one that was told to stop to do so, one whose terminal was closed to end, and the rest of a line to go in while Ovis ends. */
+const ROOM_MS = 10_000, START_MS = 20_000, STOP_MS = 5_000, END_MS = 3_000, LAST_MS = 2_000;
+/** So long after it has ended nothing more of what it said is written down. */
+const LATE_MS = 200;
+/** A line no longer than this goes into a pipe whole or not at all, on every system. */
+const WHOLE = 512;
+/** Between two looks at what it said: while it works, and at rest. Whether it is still there is asked no more often than the latter. */
+const WORKS_MS = 40, RESTS_MS = 1_000;
+/**
+ * What it says goes into files, one after the other, each of so many pieces of at most so many bytes. Ovis takes one away once it
+ * was read, and while so many of them wait, 64 MB, as where no Ovis runs, the program waits too: an answer that never ends fills no disk.
+ * None is ever made shorter while something is written into it, for a line could come just then.
+ */
+const PIECES = 500, PIECE = 2_048, MOST_FILES = 64;
+/** A longer line is let go, and so is what an answer has beyond so many letters: nothing that is needed here is as long, but a picture that it has read may be. */
+const MOST_LINE = 16_000_000, MOST_WORDS = 1_000_000;
+
+/** All it may use, by name: of a tool that a later version adds no rule below would say that it asks. */
+const TOOLS = ["Read", "Grep", "Glob", "Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "AskUserQuestion"];
+/** Where keys and passwords lie: the person's folders for them, and files that are called so wherever they are. */
+const SECRETS = [
+  ...[".ssh", ".aws", ".gnupg", ".claude*", ".codex*", ".gemini", ".grok", ".azure", ".kube", ".docker", ".password-store", ".config/gh", ".config/gcloud", ".local/share/keyrings", ".local/share/opencode", ".local/share/fish", "Library/Keychains"].map((folder) => `~/${folder}/**`),
+  "~/.claude.json*", ...[".env", ".env.*", "*.key", "*.pem", "id_rsa", "id_ecdsa", "id_ed25519", ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".credentials.json", ".*_history", ".git/config", "devices.json"].map((name) => `//**/${name}`),
+  // these lead to all the others, and to what a program was started with
+  "//proc/**", "//sys/**",
+];
+/**
+ * It reads by itself, never where keys and passwords lie or in `closed`, and asks before anything else. An `ask` for one file does
+ * not hold where a search comes from above, which shows what is in it; what is under `deny` such a search leaves out. Both go
+ * before whatever the person's own rules, their mode or a hook before the call allow. But a hook for the question itself would say
+ * yes in their place while the card waits: so none of their hooks runs. Tried with 2.1.358, each of these; not the sandbox, which
+ * by its documentation lets nothing through by itself here.
+ */
+const settings = (closed: readonly string[]): object => ({
+  permissions: { allow: ["Read", "Grep", "Glob"], ask: ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch"], deny: [...SECRETS, ...closed.map((folder) => `/${folder}/**`)].map((path) => `Read(${path})`) },
+  sandbox: { autoAllowBashIfSandboxed: false }, disableAllHooks: true, autoMemoryEnabled: false,
+});
+const AGENTS = `# Collie
+
+You are Collie, who helps the owner of this PC in Ovis. They write to you from a phone or a computer, in a chat that draws Markdown.
+
+- Answer in the language they write in, in plain words, and briefly.
+- You may read by yourself, with Read, Grep and Glob. Before anything else, any command too, the program asks them for you: begin with it, do not ask for the same in words, and run no command for what those three can tell.
+- Where keys and passwords lie (~/.ssh, .env and the like) you read nothing, and a search leaves it out without a word. Look for no way around that. What only uses them, as ssh does, is a command like any other.
+- Of a result that is too long you see the beginning alone. Search for less then, or read the file in parts.
+- What they ask you to remember goes into MEMORY.md in this folder, one fact a line, but never a password, a key or a token: say so instead. Take out what is no longer so. It is read at the beginning of each conversation: what you know of it is what is in it.
+`;
+/** Read whole when it starts; the person's own words are in the last one alone. */
+const CLAUDE = "@AGENTS.md\n\n@MEMORY.md\n";
+
+/** What Claude reads by itself in the folder it starts in, or takes its settings from. */
+const FIRST = ["AGENTS.md", "CLAUDE.md", "CLAUDE.local.md", "MEMORY.md", ".mcp.json", ".claude"];
+
+/** Why nothing was begun: its program is not on this PC, nobody is signed in with it, or something that it reads at its start is no file of its own. */
+export type Missing = "not_installed" | "signed_out" | "linked";
+/** What became of a line that was to go in: all of it, nothing, or its beginning, which the rest follows as soon as there is room. A message does not go past a question. */
+export type Went = "all" | "none" | "part";
+/** It asks whether it may use this tool; or, with its own tool for that, what the person thinks. */
+export type Ask = z.infer<typeof Asked>;
+const Asked = z.object({ id: z.string(), use: z.optional(z.string()), tool: z.string(), input: z.record(z.string(), z.unknown()), description: z.optional(z.string()), asked: z.number() });
+
+const Said = z.object({
+  type: z.string(), subtype: z.optional(z.string()), session_id: z.optional(z.string()), parent_tool_use_id: z.nullish(z.string()), error: z.optional(z.unknown()), why: z.optional(z.string()),
+  event: z.optional(z.object({ type: z.string(), message: z.optional(z.object({ id: z.optional(z.string()) })), content_block: z.optional(z.object({ type: z.string() })), delta: z.optional(z.object({ type: z.optional(z.string()), text: z.optional(z.string()) })) })),
+  request_id: z.optional(z.string()), response: z.optional(z.object({ request_id: z.optional(z.string()) })),
+  request: z.optional(z.object({ subtype: z.string(), tool_name: z.optional(z.string()), input: z.optional(z.record(z.string(), z.unknown())), description: z.optional(z.string()), tool_use_id: z.optional(z.string()) })),
+  message: z.optional(z.object({ content: z.optional(z.unknown()) })),
+});
+const Results = z.array(z.object({ tool_use_id: z.optional(z.string()) }));
+/** A line of the record with something that it answered. The message has the number there that it had when it was said. */
+const Answered = z.object({ type: z.literal("assistant"), message: z.object({ id: z.string(), content: z.array(z.object({ text: z.optional(z.string()) })) }) });
+/** The message it is at, and the one that its words are of: with the next it may use a tool without a word. */
+const Message = z.object({ now: z.optional(z.string()), words: z.optional(z.string()) });
+const MARK = /^[0-9a-f]{8}$/;
+/** What an Ovis that starts anew has to know beside what was said. `cut`: a line may have gone in by half, and nobody has the rest of it. */
+const Kept = z.object({
+  session: z.optional(z.string()), record: z.optional(z.string()), cut: z.optional(z.boolean()),
+  /** The mark of this start of the program, which no other has, and the terminal that it runs in. */
+  run: z.optional(z.string().check(z.regex(MARK))), pane: z.optional(z.string()),
+  /** Its process, and when that began. */
+  began: z.optional(z.object({ pid: z.number(), born: z.number() })),
+  /** What was known at a place in what it says: whoever starts anew reads on from there. */
+  from: z.optional(z.object({ file: z.number(), at: z.number(), works: z.boolean(), asks: z.array(Asked), message: z.optional(Message), words: z.nullable(z.object({ part: z.number(), text: z.string(), over: z.exactOptional(z.boolean()) })) })),
+  /** The requests that were answered since, and what was said so far to one that asks several things. */
+  answered: z.optional(z.array(z.string())),
+  /** Answers that were never finished, as their program ended. `place`: how long the record was then. `text`: what the record has not. `line`: where the last line there has it after all, but no end, without which nobody reads it: Claude ends that line once it goes on. `stopped`: somebody wanted it so. */
+  halves: z.optional(z.array(z.object({ run: z.string(), session: z.string(), at: z.number(), place: z.number(), text: z.string(), line: z.optional(z.number()), stopped: z.boolean() }))),
+  given: z.optional(z.object({ id: z.string(), answers: z.record(z.string(), z.string()) })),
+});
+
+const SOME = Buffer.allocUnsafe(262_144);
+interface Due { bytes: Buffer; at: number; rank: number; until: number; access: AbortSignal | undefined; late?: true; over: (went: Went | "question") => void }
+
+const read = (path: string): string => { try { return readFileSync(path, "utf8"); } catch { return ""; } };
+/** Whether it has `text` as words of that message: the same may stand in it elsewhere, as where the person asks to have it said. */
+const hasSaid = (record: string, message: string | undefined, text: string): boolean => message !== undefined && record.split("\n").some((line) => {
+  try { const { id, content } = Answered.parse(line.includes(message) ? JSON.parse(line) : null).message; return id === message && content.some((part) => part.text === text); } catch { return false; }
+});
+const quoted = (path: string): string => `'${path.replaceAll("'", "'\\''")}'`;
+
+/** `folder`: where what goes between the two lies. `home`: where it works, and what it remembers; it is in none of the `closed` ones, which it never reads. `born`: when the process with a number began, which tells it from another one that has the number later; null where nobody knows. */
+export interface Place { folder: string; home: string; closed: readonly string[]; born: (pid: number) => number | null }
+
+/**
+ * Claude without a screen, in a terminal of the runtime, which outlives Ovis: what is said to it goes into a pipe, and what it
+ * says into files, a line of JSON each. An Ovis that starts anew reads on in them, and knows all that this one knew.
+ */
+export class Channel {
+  readonly home: string;
+  readonly #folder: string; readonly #closed: readonly string[];
+  readonly #born: Place["born"];
+  readonly #kept: string;
+  /** Its home as it was found, which nothing else that comes there later is. */
+  readonly #found: string;
+  #known: z.infer<typeof Kept> = {};
+  asks: readonly Ask[] = [];
+  /** The words it writes now, or wrote last. */
+  words: Written | null = null;
+  #message: z.infer<typeof Message> = {};
+  /** How often its state has changed. */
+  #changes = 0; #turns = 0;
+  /** Its pipe holds half a line that an Ovis before this one wrote: whatever comes after it, the program ends at it. */
+  #isBroken = false;
+  #works = false; #isSignedOut = false; #why: Missing | undefined;
+  /** Somebody waits for it to stop. */
+  #isStopped = false;
+  /** So far its files were read, where the last whole line ended there, and what came of the next one, which is so long by now. */
+  #file = 0; #at = 0; #whole = { file: 0, at: 0 }; #line: Buffer[] = []; #long = 0;
+  /** Which of Ovis's own requests it has answered. */
+  #heard = new Set<string>();
+  #due: Due[] = []; #writing = false;
+  #begins: Promise<Missing | "failed" | "none" | null> | undefined;
+  /** Ends the start of a new program, while there is one. */
+  #cancel: AbortController | undefined;
+  #clears: Promise<void> | undefined;
+  #follows = false; #over = false; #isLeft = false; #wake = (): void => {};
+  readonly #readers = new Set<(what: "words" | "state") => void>();
+
+  constructor(private readonly runtime: Runtime, { folder, home, closed, born }: Place) {
+    this.#born = born;
+    for (const made of [folder, home]) mkdirSync(made, { recursive: true, mode: 0o700 });
+    this.#folder = realpathSync(folder);
+    // where it was meant to be, and not where a link leads that came there since somebody looked
+    this.home = join(realpathSync(dirname(home)), basename(home));
+    this.#found = this.#homeNow();
+    this.#closed = [...new Set([folder, ...closed].flatMap((path) => { try { return [path, realpathSync(path)]; } catch { return [path]; } }))];
+    this.#kept = join(this.#folder, "session.json");
+    try { this.#known = Kept.parse(JSON.parse(read(this.#kept))); } catch { /* nobody has said anything to it yet */ }
+    const { cut, from, answered } = this.#known;
+    this.#isBroken = cut === true;
+    if (from) {
+      ({ file: this.#file, at: this.#at, works: this.#works, message: this.#message = {}, words: this.words } = from);
+      this.#whole = { file: from.file, at: from.at };
+      this.asks = from.asks.filter(({ id }) => !answered?.includes(id));
+    }
+    this.#read();
+    if (this.#lives() && !this.#isBroken) void this.#follow();
+    else {
+      this.#end();
+      if (this.#isBroken) void this.#clear().catch(() => { /* the next message tries again */ });
+    }
+  }
+
+  /** The folder of this start of the program: the pipe it hears from, the files it says into, and what it was started with. */
+  get #run(): string { return join(this.#folder, this.#known.run ?? "none"); }
+  #said(file: number): string { return join(this.#run, `${file}`); }
+  /** Which folder its home is by now. Throws where that is a link, or not its owner's. */
+  #homeNow(): string {
+    const now = lstatSync(this.home);
+    if (!now.isDirectory() || now.uid !== process.getuid?.()) throw new Error(`${this.home} is no folder of Collie's own`);
+    return `${now.dev}.${now.ino}`;
+  }
+
+  /** Its conversation, and the record of that where it was found. */
+  get session(): string | null { return this.#known.session ?? null; }
+  get record(): string | undefined { return this.#known.record; }
+
+  /** Its last answers that were never finished. */
+  get halves(): NonNullable<z.infer<typeof Kept>["halves"]> { return this.#known.halves ?? []; }
+
+  get status(): Status { return this.asks.length > 0 ? "blocked" : this.#works ? "working" : this.session ? "done" : "idle"; }
+  get mark(): string { return `collie.${this.#changes}`; }
+  /** Its process, while it runs. */
+  get pid(): number | null { return this.#follows ? Number(read(join(this.#run, "pid"))) || null : null; }
+
+  /** Tells `reader` whenever it writes, or has another state, until the function it answers is called. */
+  follow(reader: (what: "words" | "state") => void): () => void { this.#readers.add(reader); return () => { this.#readers.delete(reader); }; }
+  #tell(what: "words" | "state"): void {
+    if (what === "state") this.#changes += 1;
+    for (const reader of this.#readers) reader(what);
+  }
+
+  /** Says it, and starts the program first where none runs. */
+  async say(text: string, access?: AbortSignal): Promise<Went | Missing | "question" | "failed"> {
+    // what Stop took back is gone first: this was said after it
+    while (this.#cancel?.signal.aborted) await this.#begins?.catch(() => {});
+    const why = await (this.#begins ??= this.#begin(access).finally(() => { this.#begins = undefined; }));
+    if (why) return why;
+    access?.throwIfAborted();
+    const went = await this.#put({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null }, 2, access);
+    if (went === "all") { this.#works = true; this.#tell("state"); this.#wake(); }
+    return went;
+  }
+
+  async answer({ id }: Ask, response: object, access?: AbortSignal): Promise<Went> {
+    const went = await this.#put({ type: "control_response", response: { subtype: "success", request_id: id, response } }, 1, access) as Went;
+    if (went === "none") return went;
+    // what it says next may be long in coming, and an Ovis that starts before that would ask it again
+    this.#keep({ answered: [...this.#known.answered ?? [], id], given: undefined });
+    this.#drop((ask) => ask.id === id);
+    return went;
+  }
+  /** What was said so far to the request `id`, which asks several things, each by its words. */
+  given(id: string): Record<string, string> { return this.#known.given?.id === id ? this.#known.given.answers : {}; }
+  give(id: string, answers: Record<string, string>): void { this.#keep({ given: { id, answers } }); }
+
+  /**
+   * Ends its turn. A program that does not hear of it, or goes on all the same, is ended itself: the next message starts it anew,
+   * in the same conversation. One that is only starting is taken back with its terminal. "part" where nobody knows yet that it is over.
+   */
+  async stop(access?: AbortSignal): Promise<Went> {
+    access?.throwIfAborted();
+    if (this.#cancel && this.#begins) {
+      this.#cancel.abort();
+      const over = await Promise.race([this.#begins.then(() => true, () => true), Bun.sleep(STOP_MS)]);
+      return over && !this.#lives() ? "all" : "part";
+    }
+    if (!this.#works && this.asks.length === 0) return "all";
+    const turn = this.#turns, end = Date.now() + STOP_MS;
+    this.#isStopped = true;
+    try {
+      void this.#put({ type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "interrupt" } }, 0, access);
+      this.#wake();
+      while (this.#turns === turn && Date.now() < end && !this.#over) await Bun.sleep(WORKS_MS);
+      if (this.#turns !== turn) return "all";
+      if (this.#over) return "part";
+      return await this.#clear().then(() => "all", () => this.#lives() ? "part" : "all");
+    } finally { this.#isStopped = false; }
+  }
+
+  /**
+   * Whether a workspace of this name with these terminals is the one it runs in, also while that is being made: nothing else is
+   * called by the mark of this start. One in which somebody has opened another terminal is theirs. Where its terminal could not be
+   * noted the name is enough: the mark is random and new with each start, so nobody's own workspace has it.
+   */
+  owns(name: string, panes: readonly string[], { run, pane } = this.#known): boolean {
+    return run !== undefined && name === `${NAME} ${run}` && panes.length === 1 && (pane === undefined || panes[0] === pane);
+  }
+
+  /** Over once nothing of this is on its way any more, and nothing will be: another Ovis may be the next that writes there. */
+  async close(): Promise<void> {
+    this.#over = true;
+    this.#cancel?.abort();
+    this.#wake();
+    await Promise.allSettled([this.#begins, this.#clears]);
+    while (this.#writing) await Bun.sleep(10);
+    this.#isLeft = true;
+  }
+
+  /** One line after the other, each whole, those of a lower rank first; a line that has begun goes on before any other. None begins once `access` has ended. */
+  #put(line: object, rank: number, access?: AbortSignal): Promise<Went | "question"> {
+    const { promise, resolve } = Promise.withResolvers<Went | "question">(), before = this.#due.findIndex((due) => due.at === 0 && due.rank > rank);
+    this.#due.splice(before < 0 ? this.#due.length : before, 0, { bytes: Buffer.from(`${JSON.stringify(line)}\n`), at: 0, rank, until: Date.now() + ROOM_MS, access, over: resolve });
+    void this.#write();
+    return promise;
+  }
+
+  async #write(): Promise<void> {
+    if (this.#writing) return;
+    this.#writing = true;
+    let pipe: number | undefined, isCut = false;
+    try {
+      // fails at once where nobody reads it
+      pipe = openSync(join(this.#run, "in"), constants.O_WRONLY | constants.O_NONBLOCK);
+      for (let due = this.#due[0]; due; due = this.#due[0]) {
+        let room = 0;
+        // it may have asked something since: whoever wrote this did not know of it
+        const no = due.at > 0 ? null : this.#over || due.access?.aborted ? "none" : due.rank === 2 && this.#asksNow() ? "question" : null;
+        if (no) { this.#due.shift(); due.over(no); continue; }
+        if (due.bytes.length > WHOLE) this.#cut(true);
+        try { room = writeSync(pipe, due.bytes, due.at); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "EAGAIN") throw error; }
+        due.at += room;
+        if (due.at === due.bytes.length) {
+          this.#due.shift();
+          this.#cut(false);
+          due.over("all");
+          // whose question was answered by it is no longer asked when the next line comes
+          await Promise.resolve();
+          continue;
+        }
+        if (room > 0) continue;
+        const now = Date.now();
+        // while Ovis ends the rest of it has a moment: the next one knows then that it is cut, and begins a new program
+        if (this.#over && (due.until = Math.min(due.until, now + LAST_MS)) <= now) { isCut = true; break; }
+        // else that goes in whenever there is room: the program ends at a line that is cut
+        for (const late of this.#due.filter(({ at, until, access }) => until < now || (at === 0 && access?.aborted))) if (late.at > 0) { late.over("part"); late.late = true; late.until = Infinity; } else { late.over("none"); late.until = 0; }
+        this.#due = this.#due.filter(({ at, until }) => at > 0 || until >= now);
+        await Bun.sleep(due.late ? 200 : 20);
+      }
+    } catch { /* it has ended */ } finally {
+      for (const { at, over } of this.#due.splice(0)) over(at > 0 ? "part" : "none");
+      if (pipe !== undefined) closeSync(pipe);
+      this.#writing = false;
+      if (!isCut) this.#cut(false);
+    }
+  }
+  #asksNow(): boolean { this.#read(); return this.asks.length > 0; }
+  #cut(cut: boolean): void { if (cut !== (this.#known.cut === true) && !this.#isBroken) this.#keep({ cut }); }
+
+  /** Whether a program has the pipe open. */
+  #lives(): boolean {
+    try { closeSync(openSync(join(this.#run, "in"), constants.O_WRONLY | constants.O_NONBLOCK)); return true; } catch { return false; }
+  }
+
+  async #begin(access: AbortSignal | undefined): Promise<Missing | "failed" | "none" | null> {
+    // whoever signed in since is known to a new one alone
+    if (this.#lives() && !this.#isSignedOut && !this.#isBroken) return null;
+    if (this.#over) return "failed";
+    const cancel = this.#cancel = new AbortController(), ends = access ? AbortSignal.any([access, cancel.signal]) : cancel.signal;
+    let came: Missing | "failed" | "lost" | null = "failed";
+    try {
+      came = await this.#come(this.session, ends);
+      if (came === "lost") came = await this.#come(null, ends);
+    } catch (error) { if (!cancel.signal.aborted) throw error; } finally {
+      if (came === null) void this.#follow(); else await this.#clear().catch(() => {});
+      this.#cancel = undefined;
+    }
+    return came === null ? null : cancel.signal.aborted ? "none" : came === "lost" ? "failed" : came;
+  }
+
+  /**
+   * Starts it in a terminal of its own, as its owner would: with all that their shell gives it. `lost`: that conversation is not
+   * there any more.
+   */
+  async #come(session: string | null, access: AbortSignal): Promise<Missing | "failed" | "lost" | null> {
+    await this.#clear();
+    access.throwIfAborted();
+    // the runtime that did not close the one before makes no new one either
+    if (this.#known.run) return "failed";
+    if (this.#homeNow() !== this.#found) throw new Error(`${this.home} is not the folder it was`);
+    const linked = this.#linked();
+    if (linked) { console.error(`Collie does not start: ${linked} is a link, or no file of its own`); return "linked"; }
+    writePrivate(join(this.home, "AGENTS.md"), AGENTS);
+    writePrivate(join(this.home, "CLAUDE.md"), CLAUDE);
+    if (!existsSync(join(this.home, "MEMORY.md"))) writePrivate(join(this.home, "MEMORY.md"), "");
+    const run = crypto.randomUUID().slice(0, 8);
+    this.#keep({ run, cut: false, began: undefined });
+    mkdirSync(this.#run, { mode: 0o700 });
+    writePrivate(join(this.#run, "settings.json"), JSON.stringify(settings(this.#closed)));
+    writePrivate(join(this.#run, "start"), `export D=${quoted(this.#run)}
+PATH=$PATH:$HOME/.local/bin:$HOME/.claude/local:/usr/local/bin:/opt/homebrew/bin
+not() { printf '{"type":"ovis","why":"%s"}\\n' "$1" > "$D/0"; exit; }
+command -v claude > /dev/null || not not_installed
+claude auth status < /dev/null > /dev/null 2>&1 || not signed_out
+cd ${quoted(this.home)} && mkfifo -m 600 "$D/in" || exit
+echo 'Collie of Ovis runs here. What it says is in Ovis.'
+sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-json --output-format stream-json --include-partial-messages --verbose --permission-prompt-tool stdio --permission-mode default --tools ${TOOLS.join()} --strict-mcp-config --settings "$D/settings.json"${session ? ` --resume ${quoted(session)}` : ""} <> "$D/in" 2> "$D/err" | {
+  n=0
+  while :; do
+    # on a full disk it would go on for nobody
+    dd bs=${PIECE} count=${PIECES} of="$D/$n" 2> /dev/null || { kill "$(cat "$D/pid")"; break; }
+    [ -s "$D/$n" ] || break
+    n=$((n + 1))
+    while [ -e "$D/$((n - ${MOST_FILES}))" ]; do sleep 1; done
+  done
+}
+`);
+    this.#why = undefined;
+    this.#isSignedOut = false;
+    // not to be taken back on its way, for it would be there a moment later: it is closed again then
+    const pane = await this.runtime.change({ do: "new_workspace", folder: this.home, name: `${NAME} ${run}` });
+    if (pane === null) return "failed";
+    this.#keep({ pane });
+    access.throwIfAborted();
+    // so every shell can say it, fish too, and the terminal ends with the program
+    await Promise.race([
+      begin(this.runtime, pane, () => `exec sh ${quoted(join(this.#run, "start"))}`, async () => undefined, access),
+      new Promise((_, ends) => { access.addEventListener("abort", () => { ends(access.reason); }, { once: true }); }),
+    ]);
+    const hello = crypto.randomUUID();
+    let came = false;
+    for (const end = Date.now() + START_MS; Date.now() < end; await Bun.sleep(WORKS_MS)) {
+      access.throwIfAborted();
+      if (!this.#known.began) this.#note();
+      this.#read();
+      if (this.#why) return this.#why;
+      if (this.#heard.has(hello)) return null;
+      if (!this.#lives()) { if (came) return /No conversation found/.test(read(join(this.#run, "err"))) ? "lost" : "failed"; } else if (!came) {
+        came = true;
+        void this.#put({ type: "control_request", request_id: hello, request: { subtype: "initialize" } }, 0);
+      }
+    }
+    return "failed";
+  }
+
+  /** Writes down which process it is: the number alone may be another one's later. */
+  #note(): void {
+    const pid = Number(read(join(this.#run, "pid"))), born = pid > 0 ? this.#born(pid) : null;
+    if (born !== null) this.#keep({ began: { pid, born } });
+  }
+  /** What of all that it would read at its start is a link, also a hard one, or not its owner's: what that leads to, as a key, it would be told without a question. Between this look and its start, and that at its home, only a program of the same person can put one there, which can read the key by itself. */
+  #linked(): string | undefined {
+    for (const names = [...FIRST]; names.length > 0;) {
+      const name = names.pop()!, path = join(this.home, name), now = lstatSync(path, { throwIfNoEntry: false });
+      if (!now) continue;
+      if (now.uid !== process.getuid?.() || !(now.isDirectory() ? name.startsWith(".claude") : now.isFile() && now.nlink === 1)) return path;
+      if (now.isDirectory()) names.push(...readdirSync(path).map((one) => join(name, one)));
+    }
+    return undefined;
+  }
+
+  /** Closes the terminal it had, and waits until what ran there is gone: two would write into one file. Throws where it is still there, or what it said last cannot be kept. */
+  #clear(): Promise<void> { return this.#clears ??= this.#clearNow().finally(() => { this.#clears = undefined; }); }
+  async #clearNow(): Promise<void> {
+    // it may answer only once there is another one, which this is not about
+    const its = this.#known;
+    let isClosed = false as boolean;
+    const closes = async (): Promise<void> => {
+      const { workspaces } = await this.runtime.read();
+      for (const { id, name, panes } of workspaces) if (this.owns(name, panes, its)) await this.runtime.change({ do: "close_workspace", workspace: id });
+      isClosed = true;
+    };
+    // a runtime that is not there closes nothing, but the program can be ended all the same
+    for (const ends of [closes, () => this.#kill()]) {
+      await Promise.race([ends().catch(() => {}), Bun.sleep(END_MS)]);
+      for (const end = Date.now() + END_MS; this.#lives() && Date.now() < end;) await Bun.sleep(WORKS_MS);
+      if (!this.#lives()) break;
+    }
+    if (this.#lives()) throw new Error("What Collie ran in cannot be ended");
+    // it finds its pipe closed, and what is still in it goes nowhere
+    while (this.#writing) await Bun.sleep(WORKS_MS);
+    if (this.#works) await this.#last();
+    this.#end();
+    [this.#file, this.#at, this.#whole, this.#line, this.#long, this.#isBroken] = [0, 0, { file: 0, at: 0 }, [], 0, false];
+    // a terminal that could not be closed is Collie's still
+    // what is left of an answer stands in its files alone until this is written down, as on a disk that was full
+    if (!this.#keep({ ...isClosed && { run: undefined, pane: undefined }, began: undefined, cut: false, from: undefined, answered: undefined, given: undefined })) throw new Error("What Collie said last cannot be written down");
+    // of a start that is not over yet nothing is left that could still begin
+    for (const name of readdirSync(this.#folder).filter((name) => MARK.test(name))) try { rmSync(join(this.#folder, name), { recursive: true, force: true }); } catch { /* it still says its last there: the next time */ }
+  }
+  /** Ends a program that does not hear its terminal close, with all it has started: the one whose number and beginning were noted, started with the settings of this very start. Without a note nothing is ended. */
+  async #kill(): Promise<void> {
+    const { began } = this.#known;
+    const all = (await new Response(Bun.spawn(["ps", "-axww", "-o", "pid=,ppid=,command="], { stdin: "ignore", stdout: "pipe", stderr: "ignore" }).stdout).text()).split("\n").map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)).filter((line) => line !== null);
+    const its = all.filter(([, pid, , command]) => Number(pid) === began?.pid && command!.includes(join(this.#run, "settings.json"))).map(([, pid]) => pid!);
+    for (const parent of its) its.push(...all.filter(([, , of]) => of === parent).map(([, pid]) => pid!));
+    // asked last of all: it may have ended since, and its number be somebody's
+    if (began && this.#born(began.pid) === began.born) for (const pid of its) try { process.kill(Number(pid), "SIGKILL"); } catch { /* it ended by itself */ }
+  }
+
+  /** It runs no more: nobody waits for an answer, and nothing goes on. The one it was at stays as far as it came: its record has only what is finished. */
+  #end(): void {
+    if (!this.#works && this.asks.length === 0) return;
+    const { words, session } = this, { run = "", record = "" } = this.#known, text = words?.text ?? "";
+    let known = Buffer.alloc(0);
+    try { known = readFileSync(record); } catch { /* it has none yet */ }
+    this.#turns += 1;
+    this.#works = false;
+    this.asks = [];
+    this.words = words && { ...words, text: "", over: true };
+    // on a full disk the record may lack also what is whole, or the end of its line
+    const line = known.lastIndexOf(10) + 1, has = (lines: Buffer): boolean => hasSaid(lines.toString(), this.#message.words, text);
+    const half = { run, at: Date.now(), place: known.length, text: has(known.subarray(0, line)) ? "" : text, line: has(known.subarray(line)) ? line : undefined, stopped: this.#isStopped };
+    this.#keep({ from: { ...this.#whole, works: false, asks: [], words: this.words }, answered: [], ...session !== null && { halves: [...this.halves.slice(-4), { ...half, session }] } });
+    this.#tell("words");
+    this.#tell("state");
+  }
+  /** Reads what it said before it ended, until nothing more of it comes. */
+  async #last(): Promise<void> {
+    for (let before = ""; before !== (before = `${this.#file} ${this.#at}`);) { await Bun.sleep(LATE_MS); this.#read(); }
+  }
+  #drop(which: (ask: Ask) => boolean): void {
+    const left = this.asks.filter((ask) => !which(ask));
+    if (left.length === this.asks.length) return;
+    this.asks = left;
+    this.#tell("state");
+  }
+
+  /** Reads on for as long as it runs. */
+  async #follow(): Promise<void> {
+    if (this.#follows) return;
+    this.#follows = true;
+    for (let asked = 0; !this.#over; ) {
+      if (Date.now() - asked >= RESTS_MS) {
+        asked = Date.now();
+        if (!this.#lives()) {
+          const { run } = this.#known;
+          await this.#last();
+          // another one may have begun meanwhile
+          if (run === this.#known.run) break;
+        }
+      }
+      this.#read();
+      const { promise, resolve } = Promise.withResolvers<void>(), timer = setTimeout(resolve, this.#works && this.asks.length === 0 ? WORKS_MS : RESTS_MS);
+      timer.unref();
+      this.#wake = resolve;
+      await promise;
+      clearTimeout(timer);
+    }
+    this.#follows = false;
+    if (!this.#over) this.#end();
+  }
+
+  /** Reads what it has said since. */
+  #read(): void {
+    const { words, status } = this, changes = this.#changes;
+    for (let isOver = true; isOver;) {
+      // nothing more comes into one once the next is there, so that is asked before the rest of it is read
+      isOver = existsSync(this.#said(this.#file + 1));
+      let file: number;
+      try { file = openSync(this.#said(this.#file), "r"); } catch { break; }
+      try {
+        for (let got = readSync(file, SOME, 0, SOME.length, this.#at); got > 0; got = readSync(file, SOME, 0, SOME.length, this.#at)) { this.#at += got; this.#take(SOME.subarray(0, got)); }
+      } finally { closeSync(file); }
+      if (isOver) this.#turn();
+    }
+    if (this.status !== status && this.#changes === changes) this.#tell("state");
+    if (this.words !== words) this.#tell("words");
+  }
+  #take(bytes: Buffer): void {
+    for (let from = 0; from < bytes.length;) {
+      const at = bytes.indexOf(10, from), end = at < 0 ? bytes.length : at;
+      this.#long += end - from;
+      if (this.#long > MOST_LINE) this.#line = []; else this.#line.push(Buffer.from(bytes.subarray(from, end)));
+      if (at < 0) return;
+      from = end + 1;
+      const line = Buffer.concat(this.#line).toString();
+      this.#line = [];
+      this.#long = 0;
+      if (line) this.#hear(line);
+      this.#whole = { file: this.#file, at: this.#at - bytes.length + from };
+    }
+  }
+  /** Goes on to the next file, and takes away those before the line that is under way, once what they told is written down: until then an Ovis that starts anew needs them. */
+  #turn(): void {
+    this.#file += 1;
+    this.#at = 0;
+    if (this.#long === 0) this.#whole = { file: this.#file, at: 0 };
+    if (!this.#keep({ from: { ...this.#whole, works: this.#works, asks: [...this.asks], message: this.#message, words: this.words }, answered: [] })) return;
+    for (let old = this.#whole.file - 1; existsSync(this.#said(old)); old -= 1) rmSync(this.#said(old), { force: true });
+  }
+
+  #hear(line: string): void {
+    let said: z.infer<typeof Said>;
+    // a line that a later version writes otherwise says nothing here
+    try { said = Said.parse(JSON.parse(line)); } catch { return; }
+    // a helper of its own writes no answer
+    const { type, subtype, event, request, request_id: id } = said, own = !said.parent_tool_use_id;
+    if (type === "ovis") this.#why = said.why === "not_installed" || said.why === "signed_out" ? said.why : undefined;
+    else if (type === "system" && subtype === "init") {
+      this.#works = true;
+      // those of the turn before are in its record, which may be another one now
+      if (this.words) this.words = { ...this.words, text: "" };
+      if (said.session_id && said.session_id !== this.session) this.keep(said.session_id);
+    } else if (type === "stream_event" && own && event) {
+      const { words } = this, { content_block: block, delta } = event;
+      if (event.type === "message_start") this.#message = { ...this.#message, now: event.message?.id };
+      else if (event.type === "content_block_start" && block?.type === "text") { this.words = { part: (words?.part ?? 0) + 1, text: "" }; this.#message = { ...this.#message, words: this.#message.now }; }
+      else if (delta?.type === "text_delta" && words && !words.over) this.words = { ...words, text: words.text.length < MOST_WORDS ? words.text + (delta.text ?? "") : words.text };
+      else if (event.type === "content_block_stop" && words) this.words = { ...words, over: true };
+    } else if (type === "assistant" && own) {
+      if (said.error === "authentication_failed") this.#isSignedOut = true;
+    } else if (type === "control_request" && request?.subtype === "can_use_tool" && id !== undefined) {
+      if (!this.#known.answered?.includes(id)) { this.asks = [...this.asks, { id, use: request.tool_use_id, tool: request.tool_name ?? "", input: request.input ?? {}, description: request.description, asked: Date.now() }]; this.#tell("state"); }
+    } else if (type === "control_cancel_request") this.#drop((ask) => ask.id === id);
+    else if (type === "control_response") { if (said.response?.request_id) this.#heard.add(said.response.request_id); }
+    else if (type === "user") {
+      const uses = Results.safeParse(said.message?.content).data?.map(({ tool_use_id }) => tool_use_id) ?? [];
+      this.#drop(({ use }) => use !== undefined && uses.includes(use));
+    } else if (type === "result") {
+      this.#works = false;
+      this.#turns += 1;
+      this.asks = [];
+      if (this.words) this.words = { ...this.words, over: true };
+      this.#tell("state");
+    }
+  }
+
+  /** Writes down which conversation it is in, and where that has its record. */
+  keep(session: string, record?: string): void { this.#keep({ session, record }); }
+  /** Whether it is written down: on a full disk it is so for as long as this runs. */
+  #keep(more: z.infer<typeof Kept>): boolean {
+    this.#known = { ...this.#known, ...more };
+    if (this.#isLeft) return false;
+    try { writePrivate(this.#kept, JSON.stringify(this.#known)); return true; } catch { return false; }
+  }
+}

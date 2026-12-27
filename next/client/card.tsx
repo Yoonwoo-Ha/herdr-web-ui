@@ -1,5 +1,5 @@
 import { type PointerEvent, useLayoutEffect, useRef, useState } from "react";
-import type { Question } from "../protocol/v1.ts";
+import { COLLIE, type Question } from "../protocol/v1-first.ts";
 import { t } from "./card-words.ts";
 import type { Sent } from "./outbox.ts";
 
@@ -10,7 +10,9 @@ export const FRESH_MS = 600;
 export const askedIn = ({ id, text, about, options, given, screen }: Question): string => JSON.stringify([id, text, about, options, given, screen?.id]);
 
 /** What a question asks: in the words of its agent, but where those are Ovis's own. */
-export const wordsOf = ({ text, sends }: Question): string => sends ? t.sendsAll : text;
+export const wordsOf = ({ text, sends, tool }: Question): string => sends ? t.sendsAll : tool ? t.mayI[tool] ?? t.mayUse(tool) : text;
+/** And what an answer to it is called, likewise. */
+export const labelOf = ({ tool }: Question, { id, label }: Question["options"][number]): string => !tool ? label : id === "yes" ? t.yes : id === "no" ? t.no : label;
 
 /** When the press that is under way began, on the clock of the events: on a slow device its handler runs much later. A held Enter presses again and again, and none of those is one. */
 let pressed: number | undefined;
@@ -57,7 +59,7 @@ export function useRead(content: string) {
 }
 
 /** What became of an answer, in words; null while there is nothing to say. */
-export function saidOf({ state, what, unsure, held }: Sent): string | null {
+export function saidOf({ state, what, unsure, held, pane }: Sent): string | null {
   const answer = what.kind === "answer";
   switch (state) {
     case "sending": return t.sending;
@@ -65,8 +67,8 @@ export function saidOf({ state, what, unsure, held }: Sent): string | null {
     case "expired": return answer ? t.answerExpired : unsure ? t.messageExpiredUnsure : held ? t.messageHeld : t.messageExpired;
     case "gone": return t.answerGone;
     case "refused": return t.answerRefused;
-    case "unclear": return answer ? t.answerUnclear : t.messageUnclear;
-    case "missing": return t.messageMissing;
+    case "unclear": return pane === COLLIE ? t.unheard : answer ? t.answerUnclear : t.messageUnclear;
+    case "missing": return pane === COLLIE ? t.unwritten : t.messageMissing;
     case "delivered": return null;
   }
 }

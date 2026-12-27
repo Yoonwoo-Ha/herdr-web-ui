@@ -1,10 +1,15 @@
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { Collie } from "../../../next/server/collie.ts";
 import { core } from "../../../next/server/core.ts";
 import { herdr } from "../../../next/server/herdr.ts";
 import { createNext, type Host, type Next } from "../../../next/server/index.ts";
 import type { Runtime } from "../../../next/server/runtime.ts";
 import { herdrSocketPath } from "../herdr/client.ts";
+import { leaveOut } from "../herdr/left-out.ts";
 import { dialAddress } from "../herdr/runtime-select.ts";
+import { holdFolderForLife, OwnerGuardBusy } from "../platform/owner-guard.ts";
+import { processStartIdentity } from "../platform/process-start.ts";
+import { stateSubfolder } from "../platform/state-folder.ts";
 import { stateDirNames } from "../platform/update-state.ts";
 import { coreSocketPath, hcMachine, openingEnv, runtime } from "./runtime.ts";
 
@@ -17,7 +22,27 @@ export function nextOvis(stateDir: string, { lost, ...given }: Omit<Host, "kept"
   const own = runtime() === "herdr-core" ? core(coreSocketPath(), openingEnv, null, lost) : herdr(dialAddress(herdrSocketPath()), undefined, undefined, join(stateDir, "next-moved.json"), join(stateDir, "next-ended.json"));
   // today's Ovis knows a pane that went to another workspace by the id herdr gave it there
   const now = (pane: string): string => own.own?.(pane) ?? pane, { counts, stopped } = host;
-  return createNext(own, stateDir, { ...host, muted: (pane, pc) => host.muted(pc === undefined ? now(pane) : pane, pc), finish: (pane) => host.finish(now(pane)), typed: (pane) => host.typed(now(pane)), seen: (pane) => host.seen(now(pane)), ...host.starter && { starter: (pane) => { const by = host.starter?.(now(pane)); return by === undefined || !own.told ? by : own.told(by); } }, ...host.context && { context: (pane) => host.context?.(now(pane)) }, ...host.plan && { plan: (pane) => host.plan?.(now(pane)) }, ...host.page && { page: (pane) => host.page?.(now(pane)) }, ...host.handed && { handed: (pane) => host.handed?.(now(pane)) }, ...host.plan && { plan: (pane) => host.plan?.(now(pane)) }, ...host.pages && { pages: { ...host.pages, of: (pane) => host.pages!.of(now(pane)), does: (pane, deed) => host.pages!.does(now(pane), deed), left: () => host.pages!.left().map((page) => ({ ...page, pane: own.told?.(page.pane) ?? page.pane })) } }, ...counts && { counts: { ...counts, answering: (pane) => counts.answering(now(pane)) } }, ...stopped && { stopped: stoppedAs(stopped, own) } });
+  const collie = collieOn(own, stateDir, host.kept);
+  if (collie) leaveOut(collie.runsIn);
+  return createNext(collie?.runtime ?? own, stateDir, { ...host, muted: (pane, pc) => (pc === undefined && collie?.isQuiet(pane)) || host.muted(pc === undefined ? now(pane) : pane, pc), finish: (pane) => host.finish(now(pane)), typed: (pane) => host.typed(now(pane)), seen: (pane) => host.seen(now(pane)), ...host.starter && { starter: (pane) => { const by = host.starter?.(now(pane)); return by === undefined || !own.told ? by : own.told(by); } }, ...host.context && { context: (pane) => host.context?.(now(pane)) }, ...host.plan && { plan: (pane) => host.plan?.(now(pane)) }, ...host.page && { page: (pane) => host.page?.(now(pane)) }, ...host.handed && { handed: (pane) => host.handed?.(now(pane)) }, ...host.pages && { pages: pagesAs(host.pages, own) }, ...counts && { counts: { ...counts, answering: (pane) => counts.answering(now(pane)) } }, ...stopped && { stopped: stoppedAs(stopped, own) } }, collie?.chats, collie?.questions, undefined, collie);
+}
+
+/**
+ * Collie, where it is wanted. It works beside the state folder and not in it: that one is closed to it. It needs a named pipe,
+ * which Windows has otherwise, and one Ovis alone: servers on herdr may share a state folder, and two would write into one pipe.
+ */
+export function collieOn(own: Runtime, stateDir: string, kept: readonly string[]): Collie | null {
+  if (process.env["OVIS_COLLIE"] !== "1" || process.platform === "win32") return null;
+  let leave: (() => void) | undefined;
+  try {
+    const folder = stateSubfolder(stateDir, "collie");
+    leave = holdFolderForLife(folder);
+    return new Collie(own, { folder, home: stateSubfolder(dirname(stateDir), `${basename(stateDir)}-collie`), closed: [stateDir, ...kept], born: processStartIdentity }, leave);
+  } catch (error) {
+    leave?.();
+    console.error(`Ovis runs without Collie: ${error instanceof OwnerGuardBusy ? "another one that runs on the same state folder has it" : error instanceof Error ? error.message : String(error)}`);
+    return null;
+  }
 }
 
 /** The pages beside the panes, where these are told by other ids than the runtime has. */

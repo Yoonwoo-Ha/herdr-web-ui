@@ -35,6 +35,8 @@ it("leaves a single step, thoughts and an answer alone, and what an agent still 
   expect([folded(stopped), took(stopped)]).toEqual([["go", "(t1 Half. t2 t3 t4)", "More.", "stop", "= More."], [8_000]]);
   expect(folded(stopped, {}, (one) => one === "t4")).toEqual(["go", "(t1 Half. t2 t3 t4)", "> t1", "> Half.", "> t2", "> More.", "> t3", "stop", "= Half.\n\nMore."]);
   expect([folded(stopped.slice(0, -1)), took(stopped.slice(0, -1))]).toEqual([["go", "(t1 Half. t2 t3 t4)", "More.", "= More."], [null]]);
+  // that it was cut off stays in sight as well, whatever comes after it
+  expect(folded([user("go", 1), tool("t1", 2), tool("t2", 3), text("Half.", 4), note("cut", 5, { of: "cut", failed: true }), text("No.", 6)])).toEqual(["go", "(t1 t2)", "Half.", "cut", "No.", "= Half.\n\nNo."]);
   // nothing led to those words
   expect(folded([user("go", 1), text("I look.", 2), tool("t1", 3), tool("t2", 4), note("stop", 5, { of: "stop" })])).toEqual(["go", "I look.", "t1", "stop", "= I look."]);
 });

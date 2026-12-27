@@ -406,6 +406,8 @@ it("makes one row of requests that failed and were tried again, and keeps the la
   // it went on, whatever its record tells beside that; a person who stopped it did not
   expect(rows([failed("a"), entry("n", 2, { type: "note", of: "task" }), failed("b"), entry("f", 2, { type: "files" }), entry("c", 3, { type: "tool" })])).toEqual([["a", "b"], "n", "f", "work"]);
   expect(rows([failed("a"), entry("n", 2, { type: "note", of: "stop" }), entry("c", 3, { type: "text" })])).toEqual(["a", "n", "c"]);
+  // nor did one whose program ended, though that says something when it is there again
+  expect(rows([entry("half", 1, { type: "text" }), entry("cut", 1, { type: "note", failed: true, of: "cut" }), entry("c", 2, { type: "text" })])).toEqual(["half", "cut", "c"]);
 });
 
 it("keeps the id of a stretch of work while earlier steps of it come in", () => {

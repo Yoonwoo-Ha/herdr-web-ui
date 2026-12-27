@@ -55,7 +55,7 @@ export function useModel(address: string, pane: Pane, reader: ChatReader, waits:
     setNow((now) => now?.of === program ? { ...now, told: true } : now);
     // what it runs now is told with the chat
     if (receipt?.result === "delivered") await reader.read();
-    else if (mine === latest.current) setFailed({ of: program, why: !receipt ? t.connection.lost : receipt.result === "refused" ? t.notChanged[receipt.why] : t.changeUnclear });
+    else if (mine === latest.current) setFailed({ of: program, why: !receipt ? t.connection.lost : receipt.result === "refused" ? t.notChanged[receipt.why === "not_installed" || receipt.why === "signed_out" || receipt.why === "linked" ? "failed" : receipt.why] : t.changeUnclear });
     setNow((now) => now?.of === program ? null : now);
   }, [at, program, reader]);
   // what was changed in the program before says nothing about this one

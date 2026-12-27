@@ -7,6 +7,7 @@ const en = {
   waitsForConnection: "No connection. Goes out as soon as there is one, within 15 minutes.", answerUnclear: "Typed, but nothing shows that it was taken. Look at the terminal.",
   answerExpired: "No connection for 15 minutes, so this answer was dropped. If the question is still there, answer it again.", answerRefused: "Not answered. Nothing was typed.",
   messageWaits: "No connection. Goes out as soon as there is one.", messageWaitsBriefly: "No connection. Goes out as soon as there is one. Stops trying after 10 minutes.", messageExpired: "No connection for 10 minutes, so this message was not sent.", messageHeld: "Not sent — the message before it did not finish.", messageExpiredUnsure: "No answer for 10 minutes. It may have arrived already. Look at the terminal.", messageUnsure: "No answer from the PC. It may have arrived already. Asking again.", messageUnclear: "Typed, but nothing shows that it was taken. Look at the terminal.", messageMissing: "Not in the conversation. If the agent showed an error, it is in the terminal.",
+  mayI: { Bash: "Run this command?", Read: "Read this file?", Edit: "Change this file?", Write: "Write this file?", NotebookEdit: "Change this notebook?", WebFetch: "Read this web page?", WebSearch: "Search the web for this?" } as Readonly<Record<string, string>>, mayUse: (tool: string) => `Use ${tool}?`, unheard: "Nobody knows yet whether Collie heard it.", unwritten: "Not in the conversation: Collie may have ended before that.",
   news: "News from other panes", yes: "Yes", no: "No", view: "View", others: (n: number) => `${n} more`,
 };
 
@@ -16,6 +17,7 @@ const ko: typeof en = {
   waitsForConnection: "연결이 없어요. 15분 안에 연결되면 보내요.", answerUnclear: "입력했지만 받아들여졌는지 알 수 없어요. 터미널을 보세요.",
   answerExpired: "15분 동안 연결이 없어 이 답을 버렸어요. 질문이 아직 있으면 다시 답하세요.", answerRefused: "답하지 못했어요. 아무것도 입력하지 않았어요.",
   messageWaits: "연결이 없어요. 연결되면 바로 보내요.", messageWaitsBriefly: "연결이 없어요. 연결되면 바로 보내요. 10분이 지나면 보내지 않아요.", messageExpired: "10분 동안 연결이 없어 이 메시지를 보내지 않았어요.", messageHeld: "앞 메시지가 끝나지 않아 이 메시지는 보내지 않았어요.", messageExpiredUnsure: "10분 동안 답이 없어요. 이미 도착했을 수도 있어요. 터미널을 보세요.", messageUnsure: "PC의 답이 없어요. 이미 도착했을 수도 있어요. 다시 물어보는 중이에요.", messageUnclear: "입력했지만 받아들여졌는지 알 수 없어요. 터미널을 보세요.", messageMissing: "대화에 기록되지 않았어요. 에이전트가 오류를 보였다면 터미널에 있어요.",
+  mayI: { Bash: "이 명령을 실행할까요?", Read: "이 파일을 읽을까요?", Edit: "이 파일을 고칠까요?", Write: "이 파일을 쓸까요?", NotebookEdit: "이 노트북을 고칠까요?", WebFetch: "이 웹 페이지를 읽을까요?", WebSearch: "웹에서 이것을 찾을까요?" }, mayUse: (tool) => `${tool} 도구를 쓸까요?`, unheard: "콜리가 들었는지 아직 알 수 없어요.", unwritten: "대화에 기록되지 않았어요. 콜리가 듣기 전에 꺼졌을 수 있어요.",
   news: "다른 패널의 소식", yes: "예", no: "아니요", view: "보기", others: (n) => `외 ${n}개`,
 };
 

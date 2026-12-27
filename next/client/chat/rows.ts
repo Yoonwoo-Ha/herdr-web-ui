@@ -144,9 +144,9 @@ function queued(own: SentRow[], queue: readonly string[], has: Places | null | u
 
 /** What may stand between a request that failed and what the agent did next, without being that. */
 const isBetween = (row: Row | undefined): boolean => row?.kind === "entry" && (row.entry.type === "files" || (row.entry.type === "note" && !row.entry.failed && !row.entry.limit && row.entry.of !== "stop"));
-/** The rows with one for all requests in a row that failed and were tried again. The last one says what went wrong as long as nothing came after it. */
+/** The rows with one for all requests in a row that failed and were tried again; an answer that was cut off is none of them. The last one says what went wrong as long as nothing came after it. */
 function retried(rows: readonly Row[]): Row[] {
-  const failedIn = (row: Row | undefined): Failed | null => row?.kind === "entry" && row.entry.type === "note" && row.entry.failed && !row.entry.limit ? row.entry : null;
+  const failedIn = (row: Row | undefined): Failed | null => row?.kind === "entry" && row.entry.type === "note" && row.entry.failed && !row.entry.limit && row.entry.of !== "cut" ? row.entry : null;
   const all: Row[] = [];
   let run: { id: string; tries: Failed[] } | null = null;
   rows.forEach((row, i) => {

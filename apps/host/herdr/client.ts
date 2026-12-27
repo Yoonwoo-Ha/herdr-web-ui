@@ -13,6 +13,7 @@ import type {
 } from "../../../packages/protocol/protocol.ts";
 import type { AgentInfo, AgentManifestInfo, AgentStartParams, PaneInfo, PaneLayoutSnapshot, PaneProcessInfo, PaneScrollInfo, TabInfo, WorkspaceInfo } from "../../../packages/protocol/runtime-api.ts";
 import type { HerdrMethod, HerdrMethods, SingleHerdrMethod, UntypedHerdrMethod } from "./methods.ts";
+import { withoutLeftOut } from "./left-out.ts";
 import type { HerdrIdentity } from "../../../packages/protocol/machines.ts";
 import { capabilities, runtimeIdentity } from "../runtime/capabilities.ts";
 import type { WorktreeInfo } from "../../../packages/hc/worktree-info.ts";
@@ -170,7 +171,7 @@ export async function sessionSnapshot(socketPath?: string, timeoutMs?: number): 
   }
   // A legacy runtime may omit the separate agent roster entirely. Keep its
   // panes and process evidence intact without inventing an agent or status.
-  return result.snapshot.agents == null ? { ...result.snapshot, agents: [] } : result.snapshot;
+  return withoutLeftOut(result.snapshot.agents == null ? { ...result.snapshot, agents: [] } : result.snapshot);
 }
 
 /** One pane's metadata; an unknown pane rejects with herdr's `pane_not_found`. */

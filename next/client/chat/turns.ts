@@ -31,8 +31,8 @@ export const isBeside = (row: Row): row is Exclude<Row, { of: string }> => !("of
 const isWord = (row: Row): boolean => isBeside(row) ? row.kind !== "sent" || row.sent.what.kind === "message" : row.kind === "entry" && (row.begins === true || isPersons(row.entry));
 /** Words of the agent. A file that it handed to the person, a picture that it drew, or a question that it goes on without is none: that is for them, and stays in sight. */
 const textIn = (row: Row): Extract<Entry, { type: "text" }> | null => row.kind === "entry" && row.entry.type === "text" && !row.entry.hands && !row.entry.asks && !row.entry.pictures ? row.entry : null;
-/** What its program told on the way, where the agent did or said more after it: also a request that failed and that it got over. Not where somebody stopped it, nor a usage limit. */
-const isPassed = (row: Row): boolean => row.kind === "entry" && row.entry.type === "note" && !row.entry.limit && row.entry.of !== "stop";
+/** What its program told on the way, where the agent did or said more after it: also a request that failed and that it got over. Not where somebody stopped it or its answer was cut off, nor a usage limit. */
+const isPassed = (row: Row): boolean => row.kind === "entry" && row.entry.type === "note" && !row.entry.limit && row.entry.of !== "stop" && row.entry.of !== "cut";
 
 /**
  * The rows, with what was done and said beside the last words of each turn as one line before those. `isOpen` says by the id

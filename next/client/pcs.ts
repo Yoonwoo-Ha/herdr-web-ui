@@ -1,4 +1,5 @@
 import { panesIn } from "../protocol/shape.ts";
+import { COLLIE } from "../protocol/v1-first.ts";
 import type { Pane, Pc, Pin, Question, Stopped, Tab, Workspace } from "../protocol/v1.ts";
 import { onClosed } from "./closed.ts";
 import { keep } from "./kept.ts";
@@ -8,6 +9,7 @@ import { oldName, oldPane, recall, remember } from "./remember.ts";
 import { fits, runOf } from "./run.ts";
 import { onHidden, saved, settings, touch } from "./settings.ts";
 import { HOME, isElsewhere, isReached, type Reached, reached, SERVED } from "./way.ts";
+import { t } from "./words.ts";
 import { lastOf, viewed } from "./workspaces.ts";
 
 const KEEP_EVERY_MS = 1_000;
@@ -64,7 +66,7 @@ export class Pcs {
     for (const pc of this.#reached) {
       const open = this.#connections.get(pc.address);
       if (open) { open.name(pc); continue; }
-      const connection = new PcConnection(pc, undefined, this.before, this.usage);
+      const connection = new PcConnection(pc, undefined, this.before, this.usage, t.collie);
       this.#connections.set(pc.address, connection);
       connection.subscribe(this.#tell);
     }
@@ -202,7 +204,8 @@ export function seenWith(address: string, pane: string, face: string): void {
 export const agentsFace = (chosen: string | null = null): string => (chosen ?? settings.opensWith ?? (touch ? "chat" : "terminal")) === "chat" ? "" : "terminal";
 const firstFace = (pc: PcView, pane: string): string => paneOf(pc, pane)?.agent !== null ? agentsFace(fits(pc.address, runOf(pc)) ? recall(CHOSEN + oldPane(`${pc.address}|${pane}`)) : null) : "terminal";
 
-export const faceOf = (pc: PcView, pane: string): string => faces.get(`${pc.address}|${pane}`) ?? firstFace(pc, pane);
+/** Collie has a chat alone. */
+export const faceOf = (pc: PcView, pane: string): string => pane === COLLIE ? "" : faces.get(`${pc.address}|${pane}`) ?? firstFace(pc, pane);
 
 export const linkTo = (pc: PcView, pane: string, face = faceOf(pc, pane)): string => `${HOME}${pc.address}/pane/${encodeURIComponent(pane)}${face && `/${face}`}`;
 /** Where new work begins in a new tab of `workspace`. */

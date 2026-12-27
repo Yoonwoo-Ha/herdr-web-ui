@@ -1,4 +1,4 @@
-import { entitiesIn, type Entity, Event, keyOf, type OtherPc, type Pc } from "../protocol/v1-first.ts";
+import { COLLIE, entitiesIn, type Entity, Event, keyOf, type OtherPc, type Pc } from "../protocol/v1-first.ts";
 import { Stream } from "../protocol/stream.ts";
 import { without } from "./closed.ts";
 import { overSocket } from "./over-socket.ts";
@@ -60,7 +60,7 @@ export class PcConnection {
   readonly #writings: Writings;
 
   /** `before` is what was kept of each PC, by its address. */
-  constructor(private of: Reached = HERE, retryMs?: number, private readonly before = new Map<string, PcKept>(), /** The accounts are shown on this device. */ usage = false) {
+  constructor(private of: Reached = HERE, retryMs?: number, private readonly before = new Map<string, PcKept>(), /** The accounts are shown on this device. */ usage = false, private readonly collie = "Collie") {
     this.#place();
     this.#writings = new Writings(of.address);
     // of the PCs this device reaches by itself only the first is asked for others: the same ones may stand behind each
@@ -126,10 +126,15 @@ export class PcConnection {
     for (const timer of this.#brief.values()) clearTimeout(timer);
   }
 
+  /** Collie has its name from here: the PC does not know in which language somebody reads. */
+  #byKey(entities: readonly unknown[]): Map<string, Entity> {
+    return new Map(entitiesIn(entities).map((entity) => [keyOf(entity), entity.kind === "pane" && entity.id === COLLIE ? { ...entity, title: this.collie, agent: { id: COLLIE, name: this.collie } } : entity]));
+  }
+
   #at(address: string): PcView {
     const known = this.#known.get(address);
     if (known) return known;
-    const { entities = [], seen = null, watch = false } = this.before.get(address) ?? {}, view: PcView = { address, id: null, name: "", connection: "connecting", brief: false, entities: byKey(entities), seen, watch };
+    const { entities = [], seen = null, watch = false } = this.before.get(address) ?? {}, view: PcView = { address, id: null, name: "", connection: "connecting", brief: false, entities: this.#byKey(entities), seen, watch };
     this.#known.set(address, view);
     return view;
   }
@@ -168,7 +173,7 @@ export class PcConnection {
     if (!event.success) return this.#writings.hear(said);
     const { data } = event, address = data.pc === undefined ? this.of.address : this.#behind(data.pc);
     if (data.type === "away") return this.#lose(address, data.why);
-    const before = this.#told.get(address) ?? this.#at(address).entities, closed = this.#closed.get(address), told = byKey(data.type === "all" ? data.entities : data.put), pc = told.get("pc") as Pc | undefined;
+    const before = this.#told.get(address) ?? this.#at(address).entities, closed = this.#closed.get(address), told = this.#byKey(data.type === "all" ? data.entities : data.put), pc = told.get("pc") as Pc | undefined;
     // a runtime that has not answered since its Ovis was started does not say that nothing is open: once it has, all that is there is told
     const unread = pc?.version === null, was = before.get("pc") as Pc | undefined;
     if (unread && was) told.set("pc", { ...pc, workspaces: was.workspaces });
@@ -184,4 +189,3 @@ export class PcConnection {
 }
 
 const NONE: ReadonlySet<string> = new Set();
-const byKey = (entities: readonly unknown[]): Map<string, Entity> => new Map(entitiesIn(entities).map((entity) => [keyOf(entity), entity]));
