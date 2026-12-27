@@ -111,8 +111,6 @@ function openOn(pc: PcView, { existing }: Found, branch: string | null): Workspa
 const partsOf = (address: string): [string, string] => { const scheme = /^\s*[a-z][a-z0-9+.-]*:\/\//i.exec(address)?.[0] ?? ""; return [scheme.trim().toLowerCase(), address.slice(scheme.length)]; };
 /** Whether it holds a password, or a name on the web; `git@host:path` holds neither. */
 export function holdsSecret(address: string): boolean { const [scheme, rest] = partsOf(address); return (/^https?:/.test(scheme) && /^[^/?#]*@/.test(rest)) || /^[^@]*:[^@]*@/.test(rest); }
-/** Whether somebody writes an address where a folder is asked for. */
-export const isAddress = (folder: string): boolean => folder.includes("://") || (folder.includes("@") && folder.includes(":"));
 
 export interface Address { found: Found | null; why: string | null; busy: boolean; /** Where it is cloned to. */ dir: string; setDir: (dir: string) => void; /** Nobody wants a checkout of the pull request. */ only: boolean; setOnly: (only: boolean) => void; again: () => void }
 /** What is at an address, by a PC; null for none. It is asked once nobody types any more. */

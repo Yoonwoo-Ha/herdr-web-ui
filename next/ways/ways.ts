@@ -10900,7 +10900,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     const name = page.getByRole("textbox", { name: "Optional workspace label" });
     await name.fill("footer");
     equal(await first.inputValue(), "");
-    await until(async () => (await page.evaluate<string>("sessionStorage.getItem('ovis:next-new-work') ?? ''")).includes("And the footer") && !(await page.evaluate<string>("sessionStorage.getItem('ovis:next-new-work') ?? ''")).includes("going:"));
+    await until(async () => (await page.evaluate<string>("sessionStorage.getItem('ovis:next-new-work') ?? ''")).includes("And the footer") && !(await page.evaluate<string>("sessionStorage.getItem('ovis:next-new-work') ?? ''")).includes('"goes"'));
     pc.refuses = null;
     await open("/next/new");
     deepEqual([await name.inputValue(), await first.inputValue()], ["footer", "And the footer"]);
@@ -10910,7 +10910,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await first.fill("And the logout");
     await starts();
     const withFirst = await page.evaluate<string>("sessionStorage.getItem('ovis:next-new-work') ?? ''");
-    ok(withFirst.includes("going:") && withFirst.includes("/home/me/notes") && withFirst.includes("And the logout") && !withFirst.includes("footer"), withFirst);
+    ok(withFirst.includes('"goes"') && withFirst.includes("/home/me/notes") && withFirst.includes("And the logout") && !withFirst.includes("footer"), withFirst);
     await open("/next/new");
     await see(page.getByText(/It may have started all the same/));
     deepEqual([await folder.inputValue(), await name.inputValue(), await first.inputValue()], ["/home/me/notes", "", "And the logout"]);
@@ -10919,13 +10919,13 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await open("/next/new");
     await see(page.getByText(/It may have started all the same/));
     deepEqual([await folder.inputValue(), await name.inputValue(), await first.inputValue()], ["/home/me/notes", "", "And the logout"]);
-    equal((await page.evaluate<string>("sessionStorage.getItem('ovis:next-new-work') ?? ''")).includes("going:"), false);
+    equal((await page.evaluate<string>("sessionStorage.getItem('ovis:next-new-work') ?? ''")).includes('"goes"'), false);
     // without a first message, a changed folder still stays with the warning while the name does not leak
     await first.fill("");
     await name.fill("Diary");
     await starts();
     const onlyFolder = await page.evaluate<string>("sessionStorage.getItem('ovis:next-new-work') ?? ''");
-    ok(onlyFolder.includes("going:") && onlyFolder.includes("/home/me/notes") && !onlyFolder.includes("Diary"), onlyFolder);
+    ok(onlyFolder.includes('"goes"') && onlyFolder.includes("/home/me/notes") && !onlyFolder.includes("Diary"), onlyFolder);
     await open("/next/new");
     await see(page.getByText(/It may have started all the same/));
     deepEqual([await folder.inputValue(), await name.inputValue()], ["/home/me/notes", ""]);
@@ -10933,7 +10933,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await open("/next/new");
     await see(page.getByText(/It may have started all the same/));
     deepEqual([await folder.inputValue(), await name.inputValue()], ["/home/me/notes", ""]);
-    equal((await page.evaluate<string>("sessionStorage.getItem('ovis:next-new-work') ?? ''")).includes("going:"), false);
+    equal((await page.evaluate<string>("sessionStorage.getItem('ovis:next-new-work') ?? ''")).includes('"goes"'), false);
     // and starting then runs in the restored folder without the old name
     await start.tap();
     // each start above comes to the PC as late as this one, also those of a page that is gone: the last of them is not always this one

@@ -17,6 +17,9 @@ const active = (on: Locator): Promise<boolean> => on.evaluate((el) => el.contain
 /** What is in it scrolls nowhere. */
 const whole = (on: Locator): Promise<boolean> => on.evaluate((el) => [...el.querySelectorAll("*")].every((one) => one.tagName === "TEXTAREA" || one.scrollHeight <= one.clientHeight + 1 || !/auto|scroll/.test(getComputedStyle(one).overflowY)));
 
+/** The form of new work takes the keyboard as it comes, also from a field that a way is quicker in than anybody can be. */
+const comes = (page: Page): Promise<void> => until(() => page.evaluate<boolean>("document.activeElement?.hasAttribute('data-first') === true"));
+
 export const NEW_WAYS: Ways = {
   "new work lies over a chat, which stays as it is, and every way out leads back there with what was written kept": { ...PC, async walk({ page, pc, open }) {
     withTrees(pc);
@@ -596,6 +599,7 @@ export const NEW_WAYS: Ways = {
     await open("/next/new");
     const popup = page.getByRole("dialog", { name: /^New workspace/ }), begin = popup.getByRole("button", { name: "Clone & start", exact: true }), address = field(page, "Repository, issue, or PR URL");
     // an address in the field of the folder is taken for one
+    await comes(page);
     await field(page, "Directory").fill(url);
     await see(address);
     equal(await address.inputValue(), url);
@@ -639,9 +643,10 @@ export const NEW_WAYS: Ways = {
     const { start, ...tree } = pc.layouts.at(-1) as { start: { agent: string; first: { text: string } } };
     deepEqual([tree, start.agent, start.first.text], [{ do: "new_worktree", workspace: "checkout", branch: "fix/cart", base: "refs/pull/42/head" }, "claude", "Finish it"]);
     // what was begun comes back with a page that is loaded before its message has gone
-    await until(async () => path(page).startsWith("/next/pane/") && !await page.evaluate<boolean>("/going:/.test(sessionStorage.getItem('ovis:next-new-work') ?? '')"));
+    await until(async () => path(page).startsWith("/next/pane/") && !await page.evaluate<boolean>("/\"goes\"/.test(sessionStorage.getItem('ovis:next-new-work') ?? '')"));
     // whose branch is open already gets a tab there: git makes no second checkout of it
     await open("/next/new");
+    await comes(page);
     await field(page, "Directory").fill(url);
     await see(popup.getByText(/^fix\/cart is open here already/));
     await popup.getByRole("button", { name: "Start", exact: true }).click();
@@ -656,6 +661,7 @@ export const NEW_WAYS: Ways = {
     pc.gits.set(url, { kind: "repo", host: "github", host_name: "github.com", repo: "acme/web", repo_name: "web", clone_url: `${url}.git`, ssh_url: null, suggested_dir: "~/work/web", existing: null, cli_warning: null });
     await open("/next/new");
     const popup = page.getByRole("dialog", { name: /^New workspace/ }), begin = popup.getByRole("button", { name: "Clone & start", exact: true });
+    await comes(page);
     await field(page, "Directory").fill(url);
     await see(begin);
     // it went after the address was looked up
@@ -665,6 +671,7 @@ export const NEW_WAYS: Ways = {
     await see(popup.locator("[role=status]:not(#git-address)").getByText(none, { exact: true }));
     // and before that nobody has to press anything to hear of it
     await open("/next/new");
+    await comes(page);
     await field(page, "Directory").fill(url);
     await see(popup.getByText(none, { exact: true }));
     await open("/next/pane/pay/changes");
@@ -737,9 +744,7 @@ export const NEW_WAYS: Ways = {
     await open("/next/new");
     const address = field(page, "Repository, issue, or PR URL"), held = (): Promise<string> => page.evaluate<string>("JSON.stringify([{ ...sessionStorage }, { ...localStorage }, document.body.innerHTML, [...document.querySelectorAll('input, textarea')].map((one) => one.value)])");
     const refuses = async (): Promise<void> => { await see(page.getByText("An address with a name or a password in it is not taken.", { exact: false })); equal(await address.inputValue(), ""); ok(!/s3cret|alice/.test(await held())); };
-    // the form takes the keyboard as it comes, also from a field that a way is quicker in than anybody can be
-    const comes = (): Promise<void> => until(() => page.evaluate<boolean>("document.activeElement?.hasAttribute('data-first') === true"));
-    await comes();
+    await comes(page);
     await field(page, "Directory").fill("https://alice:s3cret@github.com/acme/app");
     await refuses();
     // nor while it is typed, before its @ tells what it is
@@ -753,7 +758,7 @@ export const NEW_WAYS: Ways = {
     equal(pc.gitsAsked.some((asked) => /s3cret/.test(asked)), false);
     // whatever of an address stands in the field of the folder
     for (const [typed, rest] of [["ssh://alice:s3cret", "@"], ["ssh://forge.test/acme?token=s3cret", ""]] as const) {
-      await comes();
+      await comes(page);
       await field(page, "Directory").fill("");
       await field(page, "Directory").pressSequentially(typed);
       ok(!/s3cret/.test(await page.evaluate<string>("JSON.stringify({ ...sessionStorage })")), typed);
@@ -765,7 +770,7 @@ export const NEW_WAYS: Ways = {
       ok(!/s3cret|alice/.test(await held()));
     }
     await page.reload();
-    await comes();
+    await comes(page);
     ok(!/s3cret/.test(await held()));
     // one that signs in with a key has no secret in it
     await page.getByRole("button", { name: "Git / Issue / PR", exact: true }).click();
