@@ -1266,6 +1266,8 @@ export const TERMINAL_WAYS: Ways = {
     const turned = async (): Promise<number> => {
       const before = terminal.typed.length;
       await swipe(page, 200, 50);
+      // the turns go out with the frames that are drawn, a few with each: a browser that is busy draws none for a while
+      await page.evaluate("new Promise((done) => { let left = 4; (function next() { if (left-- > 0) requestAnimationFrame(next); else done(); })(); })");
       await Bun.sleep(300);
       return terminal.typed.slice(before).match(REPORTS)?.length ?? 0;
     };

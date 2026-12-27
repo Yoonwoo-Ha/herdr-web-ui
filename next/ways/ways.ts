@@ -1410,6 +1410,8 @@ export const WAYS: Ways = {
       const { supports } = DOMTokenList.prototype;
       DOMTokenList.prototype.supports = function (name) { return name !== "modulepreload" && supports.call(this, name); };
     }`);
+    // what the page asks for by itself. The worker of a first visit takes it over while it starts, and WebKit then asks once more for what is on its way
+    await page.addInitScript("delete Navigator.prototype.serviceWorker");
     const asked: string[] = [];
     for (const what of ["request", "websocket"] as const) page.on(what as "request", (asks: { url(): string }) => { asked.push(new URL(asks.url()).pathname); });
     await open();
@@ -10591,8 +10593,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     equal((await page.evaluate<string>("sessionStorage.getItem('ovis:next-new-work') ?? ''")).includes("going:"), false);
     // and starting then runs in the restored folder without the old name
     await start.tap();
-    await until(() => (pc.layouts.at(-1) as { folder?: string; name?: string } | undefined)?.folder === "/home/me/notes");
-    equal((pc.layouts.at(-1) as { name?: string }).name, undefined);
+    // each start above comes to the PC as late as this one, also those of a page that is gone: the last of them is not always this one
+    await until(() => (pc.layouts as { folder?: string; name?: string }[]).some(({ folder, name }) => folder === "/home/me/notes" && name === undefined));
     await see(page.getByRole("heading", { name: "Claude Code" }));
     await open("/next/new");
     // a plain terminal hears nothing

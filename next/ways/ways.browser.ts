@@ -628,7 +628,9 @@ export const BROWSER_WAYS: Ways = {
   } },
 
   "a web page beside a chat: without a connection the box says so and sends nothing, and then it goes on in the same place": { ...PC, async walk({ page, pc, open }) {
-    const browser = await atWork(page, pc), did = news(browser), lost = page.getByText("Connection lost. Coming back…");
+    const browser = await atWork(page, pc), did = news(browser);
+    // a terminal beside it says the same in the same words, and is not back at the same moment
+    const lost = page.locator("section.box").getByText("Connection lost. Coming back…");
     browser.put({ taken: true });
     await open(PLACE);
     await fills(page, browser);
