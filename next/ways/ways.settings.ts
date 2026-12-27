@@ -89,6 +89,32 @@ export const SETTINGS_WAYS: Ways = {
     ok(await page.evaluate(() => document.activeElement!.closest("section")?.querySelector("h2")?.textContent === "Quick replies"));
   } },
 
+  "what somebody types stays in its field though the page is drawn anew in that very moment": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    // as the answer to a request that had to wait: the settings are told of anew before the field's own page hears of the letter
+    await page.addInitScript(() => { document.addEventListener("input", () => { dispatchEvent(new StorageEvent("storage", { key: "ovis:settings" })); }, true); });
+    await open("/next/settings/alerts");
+    const search = sheet(page).getByRole("searchbox", { name: "Search settings" });
+    await search.click();
+    await page.keyboard.type("tkyo");
+    equal(await search.inputValue(), "tkyo");
+    await page.keyboard.press("Home");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.type("o");
+    deepEqual(await search.evaluate((one: HTMLInputElement) => [one.value, one.selectionStart]), ["tokyo", 2]);
+    await see(results(page).getByRole("radio", { name: "Tokyo Night", exact: true }));
+    await search.fill("");
+    await gone(results(page));
+    // a syllable that an input method still makes goes on as well; only Chromium lets a test make one
+    if (page.context().browser()!.browserType().name() !== "chromium") return;
+    const keys = await page.context().newCDPSession(page);
+    for (const [steps, whole] of [[["ㅎ", "하", "한"], "한"], [["ㄱ", "그", "글"], "글"]] as const) {
+      for (const text of steps) await keys.send("Input.imeSetComposition", { text, selectionStart: 1, selectionEnd: 1 });
+      await keys.send("Input.insertText", { text: whole });
+    }
+    equal(await search.inputValue(), "한글");
+  } },
+
   "the search of the settings finds what is folded away of an agent": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const agent = (id: string, name: string) => ({ id, name, detect: { binaries: [id] }, sign_in: null, install: null, no_install: null, min_version: null, state: { installed: true, binary: `/usr/local/bin/${id}`, on_path: true, version: "1.0.0", version_error: null, meets_min_version: true } });

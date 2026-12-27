@@ -1,4 +1,5 @@
 import "./old.ts";
+import "./typed-whole.ts";
 import { Plus, SquareTerminal } from "lucide-react";
 import { type ComponentType, type ReactNode, StrictMode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
