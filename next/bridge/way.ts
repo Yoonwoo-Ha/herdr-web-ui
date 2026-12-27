@@ -1,5 +1,5 @@
 import type { Way } from "../client/way.ts";
-import { nextHome } from "../../apps/web/src/lib/nextShell.ts";
+import { nextHome } from "./lib/nextShell.ts";
 import type { Saved } from "./files.ts";
 import type { PhonePc, PhonePcs } from "./pcs.ts";
 import { inAndroidApp, inNativeApp } from "./lib/nativeApp.ts";

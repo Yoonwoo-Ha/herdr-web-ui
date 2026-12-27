@@ -1,6 +1,6 @@
 import { readClipboardContent, readClipboardText } from "./lib/clipboard.ts";
 import { callNative, CLIPBOARD_PLUGIN, hasNativeMethod, tellAppWhichPc } from "./lib/nativeApp.ts";
-import { nextPc } from "../../apps/web/src/lib/nextShell.ts";
+import { nextPc } from "./lib/nextShell.ts";
 import { nativeTransport } from "./lib/transport.ts";
 import type { Pc } from "../protocol/v1.ts";
 import type { Shown } from "./alerts.ts";

@@ -5,8 +5,8 @@ import { ACCOUNT_SESSION_EVENT, indexedAccountStore, watchAccountWrites } from "
 import { type AccountListing, signedInAccount } from "./lib/account/accountListing.ts";
 import { browserCandidates, browserPcOpen } from "./lib/account/browserPcOpen.ts";
 import { indexedDeviceStore, SAVED_PCS_CHANGED_EVENT, watchSavedDeviceWrites } from "./lib/relay/device.ts";
-import { LISTED } from "../../apps/web/src/lib/nextKept.ts";
-import { stillReady } from "../../apps/web/src/lib/nextShell.ts";
+import { LISTED } from "./lib/nextKept.ts";
+import { stillReady } from "./lib/nextShell.ts";
 import { nativeDirectSocket, nativeDirectTailnet } from "./lib/relay/directSocket.ts";
 import type { OpenOtherPc, OtherPcCandidate, OtherPcTransport } from "./lib/relay/otherPc.ts";
 import { PC_RECHECK_MS } from "./lib/relay/pcHub.ts";

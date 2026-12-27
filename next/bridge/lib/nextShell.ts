@@ -7,11 +7,11 @@
  * Ovis has the new API it goes on to the new page, and from then on that PC opens there at once. A PC that turns out not
  * to have it, or that does not let this device in, comes back here.
  */
-import { SERVER_ID_PATTERN } from "../../../../packages/protocol/relay-id.ts";
-import { serverIdOfPath } from "../../../../next/bridge/lib/shellMode.ts";
-import { firstTabVisit, markTabVisited } from "../../../../next/bridge/lib/relay/shellRoute.ts";
-import type { Transport } from "../../../../next/bridge/lib/transport.ts";
-import { workerAnswers } from "../../../../next/bridge/lib/workerAnswers.ts";
+import { SERVER_ID_PATTERN } from "../../../packages/protocol/relay-id.ts";
+import { serverIdOfPath } from "./shellMode.ts";
+import { firstTabVisit, markTabVisited } from "./relay/shellRoute.ts";
+import type { Transport } from "./transport.ts";
+import { workerAnswers } from "./workerAnswers.ts";
 
 export const NEXT_META = "ovis-next";
 /**

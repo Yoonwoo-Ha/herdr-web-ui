@@ -9,8 +9,8 @@
  */
 import { LANGUAGE_SETTINGS, resolveLanguage } from "../../../../next/bridge/lib/i18n/language.ts";
 import { inNativeApp } from "../../../../next/bridge/lib/nativeApp.ts";
-import { SHOWN } from "./nextKept.ts";
-import { goTo, inBuild, NEW_PAGE, newHere, nextAddress, nextHome } from "./nextShell.ts";
+import { SHOWN } from "../../../../next/bridge/lib/nextKept.ts";
+import { goTo, inBuild, NEW_PAGE, newHere, nextAddress, nextHome } from "../../../../next/bridge/lib/nextShell.ts";
 import { SETTINGS_STORAGE_KEY } from "../../../../next/bridge/lib/settingsKey.ts";
 
 /** As the new screens name them (next/protocol/first.ts). */
@@ -99,7 +99,7 @@ export function goOn(): boolean {
   if (!served() || chosen() || visit() !== null) return false;
   const next = newAddress(location);
   if (next === null) return false;
-  // nobody changed over by a press, which is what is counted (lib/otherClient.ts)
+  // nobody changed over by a press, which is what is counted (next/bridge/lib/otherClient.ts)
   keep(tab, "ovis:client", null);
   location.replace(next);
   return true;

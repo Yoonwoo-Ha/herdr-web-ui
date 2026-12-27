@@ -29,7 +29,7 @@ window.addEventListener("click", ({ target, detail }) => {
   if (stood) for (const name of namesOf(stood)) shown.add(name);
 }, true);
 
-/** Which of the two clients this tab showed last; today's writes itself there too (apps/web/src/lib/otherClient.ts). */
+/** Which of the two clients this tab showed last; today's writes itself there too (next/bridge/lib/otherClient.ts). */
 const LAST = "ovis:client";
 /** Somebody came here from today's client. The PC is told once it has said that it counts. */
 export const came = { over: false };

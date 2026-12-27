@@ -6,7 +6,7 @@
  * the new screens first, it goes on to those (lib/newScreens.ts), in that same colour.
  * Same-origin and external, never inline: the app's policy allows `script-src 'self'` only.
  */
-import { openNext } from "./lib/nextShell.ts";
+import { openNext } from "../../../next/bridge/lib/nextShell.ts";
 import { applyThemeEntry, savedMarkdownStyle, savedThemeEntry, SETTINGS_STORAGE_KEY } from "./lib/themeBoot.ts";
 import { preloadDictionary } from "../../../next/bridge/lib/i18n/language.ts";
 import { goOn } from "./lib/newScreens.ts";

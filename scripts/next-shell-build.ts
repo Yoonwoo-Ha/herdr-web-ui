@@ -6,7 +6,7 @@
 import { join } from "node:path";
 import { build, type HtmlTagDescriptor, type IndexHtmlTransformHook, type Plugin } from "vite";
 import { accountMetas, NEXT_PAGE, SHELL_FILE_NAMES, SHELL_META } from "./shell-build.ts";
-import { NEXT_META } from "../apps/web/src/lib/nextShell.ts";
+import { NEXT_META } from "../next/bridge/lib/nextShell.ts";
 import { NEXT_CHUNKS } from "../next/bridge/chunks.ts";
 
 const CLIENT = join(import.meta.dirname, "../next/client");

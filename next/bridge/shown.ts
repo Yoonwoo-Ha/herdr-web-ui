@@ -1,5 +1,5 @@
 import type { Reached } from "../client/way.ts";
-import { SHOWN } from "../../apps/web/src/lib/nextKept.ts";
+import { SHOWN } from "./lib/nextKept.ts";
 
 /** An answer that no PC gave. `Response.json` is missing on iOS 16. */
 export const says = (status: 401 | 409 | 503, code: string): Response => new Response(JSON.stringify({ error: { code, message: code } }), { status, headers: { "content-type": "application/json" } });

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it } from "bun:test";
 import { SCREENS } from "../../../../next/protocol/first.ts";
 import { endVisit, goOn, guided, leadTo, newFirst, openNew, toGuide, visiting } from "./newScreens.ts";
-import { countBack, goOnToNext, nextAddress, nextPane, nextShows, setReady } from "./nextShell.ts";
+import { countBack, goOnToNext, nextAddress, nextPane, nextShows, setReady } from "../../../../next/bridge/lib/nextShell.ts";
 
 const PC = "a".repeat(32), OTHER = "b".repeat(32), at = `https://app.test/s/${PC}/`;
 const leads = (url: string): string | null => nextAddress(url, (id) => id === PC);
@@ -70,7 +70,7 @@ it("does not go round for ever with a new page that cannot reach the PC, and goe
 });
 
 /** A page's own copy of it, as each load has one. */
-const load = (): Promise<typeof import("./nextShell.ts")> => import(`./nextShell.ts?${Math.random()}`);
+const load = (): Promise<typeof import("../../../../next/bridge/lib/nextShell.ts")> => import(`../../../../next/bridge/lib/nextShell.ts?${Math.random()}`);
 
 it("leaves today's page to who uses it by then, and opens the new one at the next start", async () => {
   const went = todays(), page = await load();

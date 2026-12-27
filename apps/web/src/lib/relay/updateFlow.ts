@@ -3,7 +3,7 @@ import { withServer } from "../../../../../packages/mux/relay-channel.ts";
 import type { UpdateStatus } from "../../../../../packages/protocol/update.ts";
 import { fetchUpdateStatus, requestUpdate } from "../api.ts";
 import { appShell, type AppShell } from "../../../../../next/bridge/lib/appShell.ts";
-import { setReady } from "../nextShell.ts";
+import { setReady } from "../../../../../next/bridge/lib/nextShell.ts";
 import { requestFreshShell } from "../../../../../next/bridge/lib/shellMode.ts";
 import { setTransport } from "../../../../../next/bridge/lib/transport.ts";
 import { relaySkew, reloadOnce } from "../../../../../next/bridge/lib/relay/skew.ts";

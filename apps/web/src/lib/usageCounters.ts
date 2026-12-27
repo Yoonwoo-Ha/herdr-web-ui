@@ -19,7 +19,7 @@ import { harnessOf, type TelemetryAction, type TelemetryActionSource, type Telem
 import type { PaneView } from "./actions.ts";
 import { changeTelemetry, fetchTelemetry, onTelemetryStatus } from "./api.ts";
 import { onFeatureUse } from "../../../../next/bridge/lib/featureUse.ts";
-import { cameFromNext } from "./otherClient.ts";
+import { cameFromNext } from "../../../../next/bridge/lib/otherClient.ts";
 import { SHEET_QUERY } from "./sheets.ts";
 
 export const FLUSH_MS = 60_000;

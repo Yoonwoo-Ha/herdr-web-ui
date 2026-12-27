@@ -116,14 +116,14 @@ it("tells an import that stays from one that reaches over", () => {
   expect(allowed("next/client/terminal/box.tsx", "../../../packages/terminal/touchFling.ts")).toBe(false);
   // the bridge alone reaches over, and nothing of next/ reaches it
   const bridge = (specifier: string) => allowed(`${BRIDGE}pcs.ts`, specifier);
-  expect(["../client/way.ts", "../protocol/v1.ts", "../../packages/account/store.ts", `../../${still[0]!}`].map(bridge)).toEqual([true, true, true, true]);
+  expect(["../client/way.ts", "../protocol/v1.ts", "../../packages/account/store.ts"].map(bridge)).toEqual([true, true, true]);
   expect(["../server/list.ts", "../../packages/terminal/index.ts", "../../packages/hc/snapshot.ts", "../../apps/web/src/App.tsx", "../../apps/web/src/lib/test-helpers.ts", "../../apps/host/index.ts", "../../scripts/next-shell-build.ts"].map(bridge)).toEqual(Array(7).fill(false));
   expect(allowed(`${BRIDGE}pcs.test.ts`, "../../apps/web/src/lib/test-helpers.ts")).toBe(true);
   expect(["next/client/main.tsx", "next/server/list.ts"].map((file) => allowed(file, "../bridge/pcs.ts"))).toEqual([false, false]);
   // what both clients load knows neither of them, nor the rest of the bridge
   const lib = (specifier: string) => allowed(`${LIB}relay/transport.ts`, specifier);
   expect(["./channel.ts", "../phone.ts", "../../../../packages/mux/relay-mux.ts", "@ovis/sdk/host"].map(lib)).toEqual([true, true, true, true]);
-  expect([`../../../../${still[0]!}`, "../../pcs.ts", "../../../client/way.ts", "../../../protocol/v1.ts", "../../../../packages/terminal/index.ts", "../../../../apps/host/relay/session.ts", "@ovis/hc/snapshot"].map(lib)).toEqual(Array(7).fill(false));
+  expect(["../../../../apps/web/src/lib/newScreens.ts", "../../pcs.ts", "../../../client/way.ts", "../../../protocol/v1.ts", "../../../../packages/terminal/index.ts", "../../../../apps/host/relay/session.ts", "@ovis/hc/snapshot"].map(lib)).toEqual(Array(7).fill(false));
   expect([bridge("@ovis/sdk/host"), from("@ovis/sdk/host")]).toEqual([false, false]);
   expect(["../../../../apps/host/relay/session.ts", "../../../../apps/relay/bun.ts", "../../../../apps/web/src/App.tsx", "../../pcs.ts"].map((specifier) => allowed(`${LIB}relay/transport.test.ts`, specifier))).toEqual([true, true, false, false]);
 });
