@@ -98,6 +98,44 @@ export async function rest(page: Page, on: Locator, ms: number, by = 0): Promise
 const FOLDER = "/home/me/.herdr/worktrees/shop/feat-refund-page";
 const SHOP = { kind: "workspace" as const, id: "checkout", name: "checkout-api", panes: ["pay", "export", "retry"], tabs: ["pay-tab", "export-tab", "retry-tab"], folder: "/home/me/shop", repo: { id: "/home/me/shop/.git", linked: false, told: true as const }, worktrees: "starts" as const };
 /** A repository with a worktree that is open and others that are not. */
+/** Three workspaces with a pull request of four digits, one of five, and twelve of them. */
+function marked(pc: ScriptedPc): void {
+  type Pull = NonNullable<Workspace["pulls"]>[number];
+  const pull = (number: number): Pull => ({ number, url: `https://github.com/me/shop/pull/${number}`, title: `Change ${number}`, state: "open" });
+  const has: Record<string, Pull[]> = { checkout: [pull(8458)], stock: [pull(12345)], refund: Array.from({ length: 12 }, (_, i) => pull(100 + i)) };
+  for (const [id, pulls] of Object.entries(has)) pc.put({ ...pc.entities.get(`workspace:${id}`) as Workspace, pulls });
+}
+/** Their marks at each of these `widths` of the list, with names of 8 to 30 letters: those that are `cut`, by a second line or by the end of their ground, how many are the sign `alone` and how many `whole`, and the narrowest name. */
+async function marksIn(page: Page, widths: number[]): Promise<{ cut: string[]; alone: number; whole: number; least: number }> {
+  for (const [id, text] of [["checkout", "#8458"], ["stock", "#12345"], ["refund", "+12"]] as const) await row(page, "workspace", `|${id}`).getByText(text, { exact: true }).waitFor({ state: "attached" });
+  return page.evaluate(sweep, widths);
+}
+async function sweep(widths: number[]): Promise<{ cut: string[]; alone: number; whole: number; least: number }> {
+  await document.fonts.ready;
+  const list = document.querySelector<HTMLElement>(".list")!, cut: string[] = [], range = document.createRange(), at = (one: Element | Range): DOMRect => one.getBoundingClientRect();
+  const marks = [...list.querySelectorAll("a small")].filter((one) => /^[#+](?:8458|12345|12)/.test(one.textContent!)).map((mark) => ({ mark, ground: mark.firstElementChild!, letters: mark.querySelector("span > span")!, title: mark.closest("a")!.querySelector(".title")! }));
+  let alone = 0, whole = 0, least = Infinity;
+  if (marks.length !== 3) throw new Error(`${marks.length} marks`);
+  // no task runs between, so that nothing is drawn anew by the page itself
+  for (const [i, width] of widths.entries()) {
+    list.style.width = `${width}px`;
+    // every other length, and the others at the next width: WebKit takes its time
+    for (let long = 8 + i % 2; long <= 30; long += 2) {
+      for (const { title } of marks) title.textContent = "채팅 T3 비교 (omo) and what else is in it".slice(0, long);
+      for (const { mark, ground, letters, title } of marks) {
+        range.selectNodeContents(letters);
+        const text = at(range), box = at(ground), row = at(mark.closest("a")!);
+        least = Math.min(least, at(title).width);
+        if (box.width < 19.5 && text.left >= box.right - .1) alone += 1;
+        else if (text.height <= box.height + 1 && range.getClientRects().length === 1 && text.left > box.left && text.right <= box.right - 2 && box.right <= row.right) whole += 1;
+        else cut.push(`${letters.textContent} at ${width} behind ${long} letters: ${text.width.toFixed(2)} x ${text.height} in ${box.width.toFixed(2)}`);
+      }
+    }
+  }
+  list.style.width = "";
+  return { cut: cut.slice(0, 12), alone, whole, least };
+}
+
 export function withTrees(pc: ScriptedPc): void {
   pc.put(SHOP, { kind: "workspace", id: "refund", name: "환불 화면", panes: ["refund"], tabs: ["refund-tab"], folder: `${FOLDER}/web`, checkout: FOLDER, repo: { id: "/home/me/shop/.git", linked: true, told: true }, worktrees: "deletes" });
   pc.trees = [{ path: "/home/me/shop", branch: "main", open: "checkout" }, { path: FOLDER, branch: "feat/refund-page", open: "refund" }, { path: "/home/me/old", branch: null, detached: true }, { path: "/home/me/lost", branch: "lost", gone: true }];
@@ -443,8 +481,6 @@ export const MENU_WAYS: Ways = {
     ok(await make(page).isDisabled());
     pc.put(SHOP);
     await until(() => make(page).isEnabled());
-    await page.getByRole("group", { name: "Worktree" }).getByRole("button", { name: "Open worktree…" }).click();
-    await gone(make(page));
     await out(page);
     await menuOf(page, checkout);
     await entry(page, "New worktree").click();
@@ -458,6 +494,34 @@ export const MENU_WAYS: Ways = {
     await page.getByRole("button", { name: /^Detached HEAD/ }).click();
     await until(() => pc.layouts.length === 3);
     deepEqual(pc.layouts[2], { do: "open_worktree", workspace: "checkout", path: "/home/me/old" });
+  } },
+
+  "whoever chose a worktree in a menu is not asked once more what it is to be, and whoever comes for a new tab still is": { ...PC, async walk({ page, pc, open }) {
+    withTrees(pc);
+    await open("/pane/pay");
+    const checkout = row(page, "workspace", "|checkout"), form = page.getByRole("dialog"), choices = form.getByRole("group", { name: "Worktree" });
+    for (const [name, title] of [["New worktree", "New worktree · checkout-api"], ["Open worktree…", "Open worktree · checkout-api"]] as const) {
+      await menuOf(page, checkout);
+      await entry(page, name).click();
+      await see(form.getByRole("heading", { name: title }));
+      equal(await choices.count(), 0);
+      equal(await form.getByRole("button", { name: "New tab", exact: true }).count(), 0);
+      await out(page);
+      equal(new URL(page.url()).pathname, "/pane/pay");
+    }
+    // by a new tab all three are there, also once one of the others was chosen
+    await menuOf(page, row(page, "tab", "pay-tab"));
+    await entry(page, "New tab with agent…").click();
+    for (const name of ["New worktree", "Open worktree…", "New tab"]) {
+      await choices.getByRole("button", { name, exact: true }).click();
+      await until(async () => await choices.getByRole("button", { name, exact: true }).getAttribute("aria-pressed") === "true");
+      deepEqual(await choices.getByRole("button").allInnerTexts(), ["New tab", "New worktree", "Open worktree…"]);
+    }
+    await out(page);
+    // an address that somebody kept opens as before
+    await open("/new/checkout/worktree");
+    await see(make(page));
+    equal(await choices.count(), 0);
   } },
 
   "new work becomes a worktree of the folder that is typed, and nothing begins but what was meant": { ...PC, async walk({ page, pc, open }) {
@@ -1932,6 +1996,25 @@ export const MENU_WAYS: Ways = {
     await see(row(page, "workspace", "|tools"));
     await until(async () => await page.locator(`button[data-asks][data-menu="workspace:|blog"]`).count() === 1);
     equal(await page.locator(`button[data-asks][data-menu="workspace:|tools"]`).count(), 0);
+  } },
+
+  "on a phone the number of a pull request is whole in every row, and the name before it gets shorter": { async walk({ page, pc, open }) {
+    marked(pc);
+    await openList(page, open);
+    await page.setViewportSize({ width: 430, height: 844 });
+    const { cut, alone, least } = await marksIn(page, Array.from({ length: 111 * 3 }, (_, i) => 320 + i / 3));
+    deepEqual([cut, alone], [[], 0]);
+    // and one still reads whose it is
+    ok(least > 40, `${least} px of a name`);
+  } },
+
+  "under a mouse the number of a pull request is whole or not there, however wide the list is and however long the name": { ...PC, async walk({ page, pc, open }) {
+    marked(pc);
+    await open("/pane/pay");
+    // by parts of a pixel too: letters are as wide as such on many screens, and there the row was too small by less than one
+    const { cut, alone, whole } = await marksIn(page, Array.from({ length: 181 * 3 }, (_, i) => 240 + i / 3));
+    deepEqual(cut, []);
+    ok(alone > 100 && whole > 100, `${alone} without and ${whole} with it`);
   } },
 
   "a finger on the mark of a pull request opens it: how it stands, what failed first with the end of its log, and its worktree": { async walk({ page, pc, open }) {

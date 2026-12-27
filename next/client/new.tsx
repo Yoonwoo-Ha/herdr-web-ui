@@ -86,10 +86,12 @@ type Making = "make" | "open" | null;
 export function NewWork({ open, ...props }: ScreenProps & { open: boolean }) {
   const narrow = useNarrow(), popup = useRef<HTMLDivElement>(null), [busy, setBusy] = useState(false), [title, setTitle] = useState(t.newWork);
   /** On its way out it shows what it did, and each time it is opened it begins anew: what became of one is not said in the next. */
-  const last = useRef({ at: props.at, times: 0, open: false });
-  if (open) last.current = { at: props.at, times: last.current.times + Number(!last.current.open), open };
-  else last.current.open = false;
-  const { at, times } = last.current, form = `${times}|${at["pc"] ?? ""}|${at["workspace"] ?? ""}|${at["for"] ?? ""}`;
+  const last = useRef({ at: props.at, times: 0, open: false, decided: false });
+  if (open) {
+    const { at, times, open: was, decided } = last.current, stays = was && placeOf(at) === placeOf(props.at);
+    last.current = { at: props.at, times: times + Number(!was), open, decided: stays ? decided : props.at["for"] === "worktree" || props.at["for"] === "worktrees" };
+  } else last.current.open = false;
+  const { at, times, decided } = last.current, form = `${times}|${at["pc"] ?? ""}|${at["workspace"] ?? ""}|${at["for"] ?? ""}`;
   const here = (): HTMLElement | null => popup.current?.querySelector<HTMLElement>("[data-first]") ?? popup.current;
   // one form takes the place of another, with what had the keyboard
   useEffect(() => { if (open && document.activeElement === document.body) here()?.focus(); }, [open, form]);
@@ -100,15 +102,15 @@ export function NewWork({ open, ...props }: ScreenProps & { open: boolean }) {
         <h1 className="min-w-0 flex-1 truncate text-lg/tight font-semibold tracking-tight text-strong" title={title}>{title}</h1>
         <button type="button" className={`${TOOL} -mr-2 disabled:opacity-50`} aria-label={t.close} title={t.close} disabled={busy} onClick={closeOver}><X size={16} /></button>
       </header>
-      <Held of={form} as="screen"><Beginning key={form} {...props} {...{ at, open, setBusy, setTitle }} /></Held>
+      <Held of={form} as="screen"><Beginning key={form} {...props} {...{ at, open, decided, setBusy, setTitle }} /></Held>
     </OverDialog>
   );
 }
 
-interface Around { /** It has not been left. */ open: boolean; setBusy: (busy: boolean) => void }
+interface Around { /** It has not been left. */ open: boolean; /** Whoever opened it had chosen before that it is a worktree, and whether to make or to open one. */ decided: boolean; setBusy: (busy: boolean) => void }
 
 /** The PC and the workspace that the address names, or somebody chooses. */
-function Beginning({ pcs, at, outbox, open, setBusy, setTitle }: ScreenProps & Around & { setTitle: (title: string) => void }) {
+function Beginning({ pcs, at, outbox, open, decided, setBusy, setTitle }: ScreenProps & Around & { setTitle: (title: string) => void }) {
   const place = placeOf(at), [kept] = useState(() => at["workspace"] === undefined ? chosenOf(place) : undefined), [address, setAddress] = useState(kept?.pc ?? (at["pc"] || at["workspace"] !== undefined ? at["pc"]! : null));
   // nothing starts for a device that may only watch
   const may = ownOf(pcs).watch ? [] : pcs.filter(({ watch }) => !watch), shown = shownOf(may), pc = may.find((one) => one.address === address), workspace = pc && workspacesOf(pc).find(({ id }) => id === at["workspace"]);
@@ -133,7 +135,7 @@ function Beginning({ pcs, at, outbox, open, setBusy, setTitle }: ScreenProps & A
     return <div className="px-5 pt-2 pb-6">{choice}<a className="inline-block py-3 text-accent" href={`${today(pc.address)}&new=workspace`}>{t.openInOld}</a></div>;
   }
   // its folders are known once it has told them
-  if (pc && pc.seen !== null && named) return <Form key={pc.address} place={place} pcs={pcs} pc={pc} own={ownOf(pcs)} {...{ workspace, earlier, tree, setTree, outbox, open, setBusy }}>{choice}</Form>;
+  if (pc && pc.seen !== null && named) return <Form key={pc.address} place={place} pcs={pcs} pc={pc} own={ownOf(pcs)} {...{ workspace, earlier, tree, setTree, outbox, open, decided, setBusy }}>{choice}</Form>;
   return <div className="px-5 pt-2 pb-6">{choice && pcs[0]!.seen !== null ? choice
     : <p className="p-4 text-center text-dim">{pcs[0]!.seen === null || pc?.seen === null ? t.connection.connecting : pc || may.length === pcs.length ? WORDS.goneWorkspace : t.onlyWatches}</p>}</div>;
 }
@@ -145,7 +147,7 @@ const Field = ({ label, hint, children }: { label: string; hint?: string; childr
 /** Two fields that go together beside each other, where there is room. */
 const PAIR = "grid grid-cols-2 gap-3 *:only:col-span-full sheet:grid-cols-1";
 
-function Form({ place, pcs, pc, own, workspace, earlier, tree: wants, setTree, outbox, open, setBusy, children }: Around & { /** What the address names. */ place: string; outbox: Outbox; tree: Making; setTree: (tree: Making) => void; pcs: readonly PcView[]; pc: PcView; own: PcView; workspace: Workspace | undefined; /** Somebody came for a conversation there was before. */ earlier: boolean; children: ReactNode }) {
+function Form({ place, pcs, pc, own, workspace, earlier, tree: wants, setTree, outbox, open, decided, setBusy, children }: Around & { /** What the address names. */ place: string; outbox: Outbox; tree: Making; setTree: (tree: Making) => void; pcs: readonly PcView[]; pc: PcView; own: PcView; workspace: Workspace | undefined; /** Somebody came for a conversation there was before. */ earlier: boolean; children: ReactNode }) {
   const known = recent(pc);
   const /* herdr gives the number of a workspace again */ begun = `${pc.address}|${workspace?.id ?? ""}|${workspace?.name ?? ""}`, usual = workspace ? workFolder(pc, workspace) : known[0] ?? "~", [folder, pickFolder] = useState(() => (opens(begun), workspace?.folder === undefined && writtenIn(begun)?.folder) || usual), [browsing, setBrowsing] = useState(false), [every, showEvery] = useState(false), [pressed, setPressed] = useState(false), [meant, setMeant] = useState<string | null>(null);
   /** Begins at an address and not in a folder; null for a folder. */
@@ -292,7 +294,7 @@ function Form({ place, pcs, pc, own, workspace, earlier, tree: wants, setTree, o
   </div>;
 
   /** Whether it is a worktree, and which: all in one line. */
-  const where = git === null && (from ?? tree) && !earlier && <div className={SEGMENTS} role="group" aria-label={treeWords.worktree}>
+  const where = git === null && (from ?? tree) && !earlier && !decided && <div className={SEGMENTS} role="group" aria-label={treeWords.worktree}>
     {([[null, workspace ? t.newTab : WORDS.newWorkspace], ["make", treeWords.make], ["open", treeWords.open]] as const).map(([how, label]) => <button key={label} type="button" aria-pressed={tree === how} className={SEGMENT} onClick={() => { if (tree === how) return; setPressed(true); setMeant(null); setState({}); setTree(how); }}>{label}</button>)}
   </div>;
   const who = <Field label={WORDS.agent} {...one && !one.models && Object.keys(runs).length > 0 && { hint: WORDS.startsWith([runs.model, runs.effort].filter(Boolean).join(" · ")) }}>

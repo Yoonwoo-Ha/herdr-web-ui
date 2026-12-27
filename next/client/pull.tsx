@@ -1,5 +1,5 @@
 import { GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, type LucideIcon } from "lucide-react";
-import { createContext, memo, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, useContext, useState } from "react";
+import { createContext, type CSSProperties, memo, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, useContext, useState } from "react";
 import type { Workspace } from "../protocol/v1.ts";
 import { later } from "./later.ts";
 import { type Choice, useEarly, usePressed } from "./more.tsx";
@@ -46,16 +46,16 @@ function Carded({ pulls, of, side, told, mark }: { pulls: Pulls; of: string | un
 }
 
 /** The pull requests of a workspace, in the colour of the one that most needs somebody: by its number, or how many there are. The list is drawn anew with every word of an agent, and one that is as it was is not. */
-export const PullMark = memo(function PullMark({ pulls, of, small = false }: { pulls: Pulls; /** Its workspace, where a press opens them. */ of?: string | undefined; /** In a row with little room: its number goes when it does not fit, and the sign stays. */ small?: boolean }) {
+export const PullMark = memo(function PullMark({ pulls, of, small = false }: { pulls: Pulls; /** Its workspace, where a press opens them. */ of?: string | undefined; /** In a row with little room. Under a mouse its number goes when it does not fit, and the sign stays: the card has it. Under a finger it is always whole, and the name before it gets shorter. */ small?: boolean }) {
   const [first, ...others] = pulls, press = usePress(of);
   if (!first) return null;
   const { number, state } = first, Icon = ICONS[state], says = others.length > 0 ? t.pulls(others.length + 1, t.pullState[state]) : t.pullState[state], text = others.length > 0 ? `+${others.length + 1}` : `#${number}`;
   // the tint lies on a ground of its own, or on some rows of a light theme the number could hardly be read
   const ground = `items-center gap-1 rounded-sm bg-box bg-[linear-gradient(var(--soft),var(--soft))] tabular-nums ${TINTS[state]}`, inside = <><Icon size={small ? 11 : 12} aria-hidden className="flex-none" /><span>{text}</span><span className="sr-only">{says}</span></>;
   if (!small) return <small {...shows("pr_badge")} className={`flex h-5 flex-none px-1.5 font-mono text-xs font-semibold ${ground}`}>{inside}</small>;
-  // as wide as the sign and every letter; where the row leaves it any less, the ground ends behind the sign
+  // under a mouse as wide as the sign and every letter; where the row leaves it any less, by more than what a browser rounds, the ground ends behind the sign
   const width = `calc(23px + ${text.length}ch)`;
-  return <Carded {...{ pulls, of }} side="right" told={says} mark={(given) => <small {...shows("pr_badge")} {...given} onClick={press(others.length > 0 ? undefined : first.url)} className="relative flex min-w-4.75 flex-[0_9999_auto] justify-end font-mono touch:before:absolute touch:before:-inset-x-1 touch:before:-inset-y-3 text-[.846em]/4 font-semibold" style={{ width }}><span className={`flex h-4.5 overflow-hidden px-1 ${ground}`} style={{ maxWidth: `max(19px, (100% - ${width} + 1px) * 999)` }}>{inside}</span></small>} />;
+  return <Carded {...{ pulls, of }} side="right" told={says} mark={(given) => <small {...shows("pr_badge")} {...given} onClick={press(others.length > 0 ? undefined : first.url)} className="relative flex w-(--whole) min-w-4.75 flex-[0_9999_auto] justify-end font-mono touch:w-auto touch:flex-none touch:before:absolute touch:before:-inset-x-1 touch:before:-inset-y-3 text-[.846em]/4 font-semibold" style={{ "--whole": width } as CSSProperties}><span className={`flex h-4.5 max-w-[max(19px,(100%-var(--whole)+.04px)*99999)] overflow-hidden px-1 whitespace-nowrap touch:max-w-none ${ground}`}>{inside}</span></small>} />;
 });
 
 const AT_FOOT = "relative flex-none rounded-sm hover:opacity-85 touch:before:absolute touch:before:-inset-x-2 touch:before:-top-3 touch:before:bottom-0";

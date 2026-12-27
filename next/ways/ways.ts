@@ -1564,7 +1564,7 @@ export const WAYS: Ways = {
     pc.gone("question:q1");
     await open();
     await see(box(page));
-    const { other, sends, both, andThen } = await besideIt(page, pc);
+    const { other, anew, sends, both, andThen } = await besideIt(page, pc);
     await both("Only once");
     await sends(page);
     await until(() => pc.typed.length > 0);
@@ -1573,7 +1573,7 @@ export const WAYS: Ways = {
     await andThen("Behind it");
     deepEqual(pc.typed, ["pay gets Only once", "pay gets Behind it"]);
     // the same words once more are another message
-    await other.reload();
+    await anew();
     await both("Only once");
     await sends(page);
     await until(() => pc.typed.length === 3);
@@ -1588,7 +1588,7 @@ export const WAYS: Ways = {
       await on.evaluate(`localStorage.setItem("ovis:reply-comments:pay", ${JSON.stringify(all)}); dispatchEvent(new StorageEvent("storage", { key: "ovis:reply-comments:pay" }))`);
       await see(on.getByRole("button", { name: new RegExp(`^${ids.length} comments? `) }));
     };
-    await other.reload();
+    await anew();
     await says(page, ["one"]);
     await sends(page);
     await until(() => pc.typed.length === 5);
@@ -1627,7 +1627,7 @@ export const WAYS: Ways = {
     pc.gone("question:q1");
     await open();
     await see(box(page));
-    const { other, sends, both, andThen } = await besideIt(page, pc);
+    const { other, anew, sends, both, andThen } = await besideIt(page, pc);
     await page.locator("input[type=file]").setInputFiles({ name: "report.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(100) });
     await both("Read this", 1);
     await sends(page);
@@ -1636,7 +1636,7 @@ export const WAYS: Ways = {
     await andThen("The last one");
     deepEqual(pc.typed, ["pay gets Read this /shop/.ovis/report.pdf", "pay gets The last one"]);
     // of a file alone it hears first that its mark is gone, and only then that the file is
-    await other.reload();
+    await anew();
     await page.locator("input[type=file]").setInputFiles({ name: "alone.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(100) });
     await both("", 1, "message");
     await sends(page);
@@ -16314,7 +16314,7 @@ const blocks = async (on: Page): Promise<unknown> => (on.url() === "about:blank"
 /** The messages of this tab go out by another one that is open: its own never leave it. */
 const handsNothingOver = (page: Page): Promise<unknown> => page.evaluate("{ const { fetch } = window; window.fetch = (to, ...how) => /\\/message$/.test(String(to)) ? new Promise(() => {}) : fetch(to, ...how); }");
 /** Another window beside `page`, and what is done with both. From `both` on, which writes a draft that both show, it hears nothing of the first one until it is loaded anew: as in the moment before it is told. */
-async function besideIt(page: Page, pc: ScriptedPc): Promise<{ other: Page; sends: (on: Page) => Promise<void>; both: (text: string, files?: number, deaf?: true | "message") => Promise<void>; andThen: (text: string) => Promise<void> }> {
+async function besideIt(page: Page, pc: ScriptedPc): Promise<{ other: Page; anew: () => Promise<void>; sends: (on: Page) => Promise<void>; both: (text: string, files?: number, deaf?: true | "message") => Promise<void>; andThen: (text: string) => Promise<void> }> {
   const other = await page.context().newPage();
   await other.addInitScript(`for (const type of ["storage", "message"]) for (const at of [window, BroadcastChannel.prototype]) {
     const add = at.addEventListener;
@@ -16324,6 +16324,8 @@ async function besideIt(page: Page, pc: ScriptedPc): Promise<{ other: Page; send
   await see(box(other));
   return {
     other,
+    // until its box is there it hears nothing of a file that is chosen in the first one
+    anew: async () => { await other.reload(); await see(box(other)); },
     sends: (on) => on.getByRole("button", { name: "Send", exact: true }).tap(),
     both: async (text, files = 0, deaf = true) => {
       await box(page).fill(text);
