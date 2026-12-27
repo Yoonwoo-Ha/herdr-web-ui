@@ -175,6 +175,118 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     void pcs;
   } },
 
+  "a device that was removed in the settings' devices stays gone, though a check from before is told only then": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    // only what comes through the relay can be checked
+    pc.dev.devices = [
+      { id: "0000000000000001", label: "Chrome (Mac)", role: "drive", created_at: "2026-12-20T00:00:00Z", last_seen_at: new Date().toISOString(), current: true, via_relay: true },
+      { id: "0000000000000002", label: "Old phone", role: "drive", created_at: "2026-12-21T00:00:00Z", last_seen_at: new Date().toISOString(), current: false },
+    ];
+    // the PC has looked by then, and its answer is long on its way
+    const { promise: takes, resolve: goes } = Promise.withResolvers<void>();
+    pc.dev.checkComes = takes;
+    await open("/next/settings/environments");
+    await see(page.getByText("Old phone"));
+    await page.getByRole("button", { name: "Check now" }).click();
+    await until(() => pc.dev.deviceChecks === 1);
+    await page.getByRole("button", { name: "Remove Old phone from this PC" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Remove", exact: true }).click();
+    // its row has gone, and not only its button, which nobody can press beside the question
+    await until(async () => await page.getByText("Old phone").count() === 0);
+    goes();
+    // the check is over here too
+    await until(() => page.getByRole("button", { name: "Check now" }).isEnabled());
+    // neither in the list nor told as a new one
+    equal(await page.getByText("Old phone").count(), 0);
+  } },
+
+  "a check of the devices that takes long tells what has changed since, though the list was read again meanwhile": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const seen = { role: "drive", created_at: "2026-12-20T00:00:00Z", last_seen_at: new Date().toISOString(), current: false } as const;
+    pc.dev.devices = [{ ...seen, id: "0000000000000001", label: "Chrome (Mac)", current: true, via_relay: true }, { ...seen, id: "0000000000000002", label: "Old phone" }];
+    const { promise: takes, resolve: goes } = Promise.withResolvers<void>();
+    pc.dev.checkTakes = takes;
+    await open("/next/settings/environments");
+    await see(page.getByText("Old phone"));
+    await page.getByRole("button", { name: "Check now" }).click();
+    await until(() => pc.dev.deviceChecks === 1);
+    await page.getByRole("button", { name: "Rename Old phone" }).click();
+    await page.getByRole("textbox", { name: "Device name" }).fill("Work phone");
+    await page.getByRole("button", { name: "Save name" }).click();
+    await see(page.getByText("Work phone"));
+    // one more was let in from elsewhere before the check is over
+    pc.dev.devices.push({ ...seen, id: "0000000000000003", label: "Tablet" });
+    goes();
+    await see(page.getByText("Paired: Tablet."));
+    await see(page.getByRole("button", { name: "Remove Tablet from this PC" }));
+  } },
+
+  "a device that was removed does not come back by a check from before where the list could not be read since": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const seen = { role: "drive", created_at: "2026-12-20T00:00:00Z", last_seen_at: new Date().toISOString(), current: false } as const;
+    pc.dev.devices = [{ ...seen, id: "0000000000000001", label: "Chrome (Mac)", current: true, via_relay: true }, { ...seen, id: "0000000000000002", label: "Old phone" }];
+    const { promise: comes, resolve: arrives } = Promise.withResolvers<void>();
+    pc.dev.checkComes = comes;
+    await open("/next/settings/environments");
+    await see(page.getByText("Old phone"));
+    await page.getByRole("button", { name: "Check now" }).click();
+    await until(() => pc.dev.deviceChecks === 1);
+    pc.dev.devicesFail = true;
+    await page.getByRole("button", { name: "Remove Old phone from this PC" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
+    await see(page.getByRole("alert"));
+    pc.dev.devicesFail = false;
+    arrives();
+    await gone(page.getByText("Old phone"));
+    await gone(page.getByRole("alert"));
+  } },
+
+  "the first list of the devices shows, though the one asked for after a cut could not be read": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.dev.devices = [{ id: "0000000000000002", label: "Old phone", role: "drive", created_at: "2026-12-20T00:00:00Z", last_seen_at: new Date().toISOString(), current: false }];
+    const { promise: takes, resolve: goes } = Promise.withResolvers<void>();
+    pc.dev.listTakes = takes;
+    await open("/next/settings/environments");
+    // the PC has it, and not only the page has sent it
+    await until(() => pc.dev.deviceLists > 0);
+    // it is on its way as the line is lost, and the page asks again once that is back
+    const second = page.waitForResponse((answer) => answer.url().endsWith("/api/devices") && answer.status() === 503);
+    pc.dev.devicesFail = true;
+    pc.cut();
+    await second;
+    await see(page.getByRole("alert"));
+    goes();
+    await see(page.getByText("Old phone"));
+    await gone(page.getByRole("alert"));
+  } },
+
+  "devices that were all revoked are not told as paired anew by a check from before": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.dev.authVia = "token";
+    pc.dev.tokenConfigured = true;
+    pc.dev.devices = [{ id: "0000000000000002", label: "Old phone", role: "drive", created_at: "2026-12-21T00:00:00Z", last_seen_at: new Date().toISOString(), current: false, via_relay: true }];
+    await open("/next/settings/environments");
+    await see(page.getByText("Old phone"));
+    const check = Promise.withResolvers<void>(), list = Promise.withResolvers<void>();
+    pc.dev.checkComes = check.promise;
+    pc.dev.listTakes = list.promise;
+    const checked = page.waitForResponse((answer) => answer.url().endsWith("/api/devices?check=1"));
+    await page.getByRole("button", { name: "Check now" }).click();
+    await until(() => pc.dev.deviceChecks === 1);
+    await page.getByText("More settings").click();
+    await page.getByRole("button", { name: "Revoke all" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Revoke all" }).click();
+    await see(page.getByText("Every paired device was revoked, and the Tailscale devices this PC has seen are kept out."));
+    // the check comes first, and only then the list as it is now, with one that the account lets in
+    pc.dev.devices = [{ id: "0000000000000003", label: "Account phone", role: "drive", created_at: "2026-12-22T00:00:00Z", last_seen_at: new Date().toISOString(), current: false, through_account: true }];
+    check.resolve();
+    await (await checked).finished();
+    list.resolve();
+    await see(page.getByText("Account phone"));
+    equal(await page.getByText("Old phone").count(), 0);
+    await see(page.getByText("Every paired device was revoked, and the Tailscale devices this PC has seen are kept out."));
+  } },
+
   "settings devices handle refusals with retry, watch-only mode, and an away PC": { ...DESKTOP, async walk({ page, pc, pcs, open }) {
     pc.gone("question:q1");
     pc.dev.authVia = "device";
