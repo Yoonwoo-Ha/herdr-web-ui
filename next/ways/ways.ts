@@ -1960,15 +1960,20 @@ export const WAYS: Ways = {
     await page.addInitScript(() => { localStorage.setItem("ovis:enter-sends", "true"); });
     await open();
     await box(page).fill("안녕");
-    const enter = (how: object): Promise<void> => box(page).dispatchEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...how });
-    await enter({ isComposing: true });
+    await enters(box(page), { isComposing: true });
     // Safari ends the syllable first, and tells of the Enter by its number alone
-    await enter({ keyCode: 229 });
+    await enters(box(page), { keyCode: 229 }, true);
     await Bun.sleep(200);
     deepEqual(pc.typed, []);
     await box(page).press("Enter");
     await until(() => pc.typed.length === 1);
     deepEqual(pc.typed, ["pay gets 안녕"]);
+    // with the same number a keyboard of Android may tell of one that ends nothing
+    await box(page).fill("다시");
+    await Bun.sleep(150);
+    await enters(box(page), { keyCode: 229 });
+    await until(() => pc.typed.length === 2);
+    equal(pc.typed[1], "pay gets 다시");
   } },
 
   "chips, the menu behind a slash, files and stop": { async walk({ page, pc, open }) {
@@ -7307,54 +7312,59 @@ export const WAYS: Ways = {
     ok(Math.abs(await rest(next) - stood) <= 2);
   } },
 
-  "a line that stood low on the screen is there again once there is room above it, but not under a finger or who marks words, nor long after; and who finds it gone has seen what stands at the end": { size: { width: 1280, height: 800 }, async walk({ page, pc, open }) {
-    const tab = (pane: string): Locator => page.locator(`.pane nav a[href$="/pane/${pane}"]`), log = page.getByRole("log"), line = page.getByText("Line 110."), fetch = pc.fetch.bind(pc);
-    let older = Promise.withResolvers<void>(), isAway = false;
-    pc.gone("question:q1");
-    pc.chats.set("pay", talk(...Array.from({ length: 160 }, (_, i) => ({ type: "text" as const, text: `Line ${i}. ${"More words of it. ".repeat(60)}` }))));
-    pc.chats.set("export", talk({ type: "text", text: "All of export." }));
-    // the first of those that come at once: there is nothing above it until the PC has told what was before
-    await page.addInitScript(() => { sessionStorage.setItem("ovis:next-places", '[["|pay|c0",{"row":"e110","below":380}]]'); });
-    pc.fetch = async (request, path, query, behind) => { if (path.endsWith("/chat") && (isAway || query.has("before"))) await older.promise; return fetch(request, path, query, behind); };
-    const below = async (): Promise<number> => await rest(line) - (await log.boundingBox())!.y;
-    await open();
-    await see(line);
+  "a line that stood low on the screen is there again once there is room above it": { size: { width: 1280, height: 800 }, async walk(way) {
+    const { below, tell } = await stoodLow(way);
     ok(await below() < 200);
-    older.resolve();
+    tell();
     await until(async () => Math.abs(await below() - 380) < 24);
+  } },
 
-    for (const does of ["touches", "marks", "waits"] as const) {
-      older = Promise.withResolvers();
-      isAway = does === "waits";
+  ...Object.fromEntries((["under a finger", "for who marks words", "long after"] as const).map((when): [string, Ways[string]] => [`a line that stood low on the screen stays where it is by now ${when}, though there is room above it`, { size: { width: 1280, height: 800 }, async walk(way) {
+    const { page } = way, { tab, line, below, tell, away } = await stoodLow(way);
+    if (when === "long after") {
+      // what is here from before is shown, and the PC does not answer
+      tell();
+      await until(async () => Math.abs(await below() - 380) < 24);
+      away();
       await page.reload();
       await see(line);
-      const at = await rest(line), { x, y } = (await line.boundingBox())!;
-      if (does === "touches") await line.dispatchEvent("pointerdown", { pointerType: "touch", bubbles: true });
-      else if (does === "marks") { await page.mouse.move(x + 10, y + 10); await page.mouse.down(); await page.mouse.move(x + 200, y + 12, { steps: 5 }); }
-      else await page.evaluate("{ const now = Date.now.bind(Date); Date.now = () => now() + 6_000; }");
-      older.resolve();
-      await page.getByText("Line 100.").waitFor({ state: "attached" });
-      await Bun.sleep(300);
-      ok(Math.abs(await rest(line) - at) <= 2, does);
-      await page.mouse.up();
-      // there it is from now on
-      await tab("export").click();
-      await see(page.getByText("All of export."));
-      await tab("pay").click();
-      await until(async () => Math.abs(await rest(line) - at) <= 2);
     }
-
-    // somebody took all of that back and went on from further up
+    const at = await rest(line), { x, y } = (await line.boundingBox())!;
+    if (when === "under a finger") await line.dispatchEvent("pointerdown", { pointerType: "touch", bubbles: true });
+    else if (when === "for who marks words") { await page.mouse.move(x + 10, y + 10); await page.mouse.down(); await page.mouse.move(x + 200, y + 12, { steps: 5 }); }
+    else await page.evaluate("{ const now = Date.now.bind(Date); Date.now = () => now() + 6_000; }");
+    tell();
+    await page.getByText("Line 100.").waitFor({ state: "attached" });
+    await Bun.sleep(300);
+    ok(Math.abs(await rest(line) - at) <= 2);
+    await page.mouse.up();
+    // there it is from now on
     await tab("export").click();
     await see(page.getByText("All of export."));
-    pc.chats.get("pay")!.splice(20);
-    pc.say("pay", ...Array.from({ length: 70 }, (_, i) => ({ type: "text" as const, id: `other${i}`, at: Date.now(), text: `Other ${i}. ${"More words of it. ".repeat(20)}` })));
     await tab("pay").click();
-    await see(page.getByText("Other 69."));
-    await page.getByText("Line 0.").waitFor({ state: "attached" });
-    await log.evaluate((log) => { log.scrollBy(0, -500); });
-    await see(page.getByRole("button", { name: "To the newest" }));
-    equal(await page.getByRole("button", { name: "New below" }).count(), 0);
+    await until(async () => Math.abs(await rest(line) - at) <= 2);
+  } }])),
+
+  "who finds the line they left gone has seen what stands at the end, also where they go up while it is still looked for": { size: { width: 1280, height: 800 }, async walk(way) {
+    const { page, pc } = way, { tab, log, below, tell, away } = await stoodLow(way), newest = page.getByRole("button", { name: "To the newest" }), news = page.getByRole("button", { name: "New below" });
+    tell();
+    await until(async () => Math.abs(await below() - 380) < 24);
+    for (const looks of [true, false]) {
+      await tab("export").click();
+      await see(page.getByText("All of export."));
+      // somebody took all of that back and went on from further up, each time with less than there was: by that the PC here knows that it is another one
+      const name = looks ? "Other" : "Again", many = looks ? 70 : 60;
+      pc.chats.get("pay")!.splice(20);
+      pc.say("pay", ...Array.from({ length: many }, (_, i) => ({ type: "text" as const, id: `${name}${i}`, at: Date.now(), text: `${name} ${i}. ${"More words of it. ".repeat(20)}` })));
+      if (looks) away("older");
+      await tab("pay").click();
+      await see(page.getByText(`${name} ${many - 1}.`));
+      if (!looks) await page.getByText("Line 0.").waitFor({ state: "attached" });
+      await log.evaluate((log) => { log.scrollBy(0, -500); });
+      await see(newest.or(news));
+      equal(await news.count(), 0);
+      tell();
+    }
   } },
 
   "a line that stood low on a phone's screen stays where it is once somebody writes, though there is room above it by then": { async walk({ page, pc, open }) {
@@ -15404,6 +15414,12 @@ async function goAndWatch(page: Page, address: string): Promise<() => Promise<vo
   return async () => { const longest = await page.evaluate<number>("window.longest"); ok(longest < 3_000, `The page stood still for ${Math.round(longest)} ms`); };
 }
 
+/** An Enter there, and whether it is left to the field. `ended`: right behind the end of what was composed, as Safari sends the one that ended it. */
+export const enters = (field: Locator, how: { isComposing?: true; keyCode?: number }, ended = false): Promise<boolean> => field.evaluate((field, [how, ended]) => {
+  if (ended) field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+  return field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...how }));
+}, [how, ended] as const);
+
 /** Opens a pane at rest, and waits until what is there already is no news. */
 async function elsewhere(page: Page, open: Way["open"]): Promise<void> {
   await open("/next/pane/count");
@@ -15558,6 +15574,24 @@ const said = (page: Page, words: string, times = 1): Promise<void> => page.locat
 async function written(page: Page): Promise<void> {
   await until(() => page.evaluate<boolean>(`caches.open("ovis-next").then((all) => all.match("/next/")).then((kept) => kept?.text()).then((html) => html !== undefined && !html.endsWith(" "))`));
   await Bun.sleep(1_200);
+}
+
+/** A chat left with a line low on the screen, of which the PC has told only what begins with that line. `tell`: it tells what is before it, too. `away`: from now on it tells nothing, or only nothing older. */
+async function stoodLow({ page, pc, open }: Way) {
+  const tab = (pane: string): Locator => page.locator(`.pane nav a[href$="/pane/${pane}"]`), log = page.getByRole("log"), line = page.getByText("Line 110."), fetch = pc.fetch.bind(pc);
+  let told = Promise.withResolvers<void>(), isAway = false;
+  pc.gone("question:q1");
+  pc.chats.set("pay", talk(...Array.from({ length: 160 }, (_, i) => ({ type: "text" as const, text: `Line ${i}. ${"More words of it. ".repeat(60)}` }))));
+  pc.chats.set("export", talk({ type: "text", text: "All of export." }));
+  // the first of those that come at once: there is nothing above it until the PC has told what was before
+  await page.addInitScript(() => { sessionStorage.setItem("ovis:next-places", '[["|pay|c0",{"row":"e110","below":380}]]'); });
+  pc.fetch = async (request, path, query, behind) => { if (path.endsWith("/chat") && (isAway || query.has("before"))) await told.promise; return fetch(request, path, query, behind); };
+  await open();
+  await see(line);
+  return {
+    tab, log, line, below: async (): Promise<number> => await rest(line) - (await log.boundingBox())!.y, tell: () => { told.resolve(); },
+    away: (what: "all" | "older" = "all"): void => { told = Promise.withResolvers(); isAway = what === "all"; },
+  };
 }
 
 /** Where a line is once it stays: the rows around it are drawn as they come into view, which may take a slow machine a while. */

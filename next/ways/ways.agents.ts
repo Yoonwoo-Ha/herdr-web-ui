@@ -4,7 +4,7 @@ import { projectNextSettings } from "../protocol/preferences.ts";
 import type { Pane, Pc, Workspace } from "../protocol/v1.ts";
 import type { ScriptedPc } from "./server.ts";
 import { come, entry, menuOf, rest, row } from "./ways.menus.ts";
-import { box, gone, picks, ringsOf, see, tap, until, type Ways } from "./ways.ts";
+import { box, enters, gone, picks, ringsOf, see, tap, until, type Ways } from "./ways.ts";
 
 const DESK = { size: { width: 1300, height: 900 }, device: { platform: "Linux x86_64", touch: 0 } };
 /** What the page writes next to its PC's settings is on its way for half a second. */
@@ -448,7 +448,8 @@ export const AGENT_WAYS: Ways = {
     const tasks = own.getByRole("textbox", { name: "Group name: Tasks" });
     await tasks.fill("Work");
     // the Enter that picks a character of an input method ends no name. Safari tells it by the number alone
-    for (const how of [{ isComposing: true }, { keyCode: 229 }]) await tasks.evaluate((field, how) => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...how })); }, how);
+    await enters(tasks, { isComposing: true });
+    await enters(tasks, { keyCode: 229 }, true);
     ok(await tasks.evaluate((one) => one === document.activeElement));
     await tasks.press("Enter");
     await listed("Watch", "Work", "Replies");

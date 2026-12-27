@@ -72,8 +72,16 @@ export function nameOf({ key, code, altKey }: KeyboardEvent): string {
 const pressed = (event: KeyboardEvent): string =>
   [event.ctrlKey && "ctrl", event.altKey && "alt", event.shiftKey && "shift", event.metaKey && "meta", nameOf(event)].filter(Boolean).join("+");
 
-/** The key ends a syllable or picks a Chinese character. Safari says so only by the number. */
-export const composes = ({ isComposing, keyCode }: KeyboardEvent): boolean => isComposing || keyCode === 229;
+/** The field in which something that was composed ended last, and when. */
+let ended: { field: EventTarget | null; at: number } | null = null;
+/** The key that ended it comes right behind, as Safari sends it; by its own time, however long the page took meanwhile. */
+const ENDS_MS = 100;
+/**
+ * The key ends a syllable or picks a Chinese character. Safari ends what is composed first and says so only by the number then.
+ * But a keyboard of Android may give any key that number, and an Enter that ends nothing is one like each other.
+ */
+export const composes = ({ isComposing, keyCode, key, target, timeStamp }: KeyboardEvent): boolean =>
+  isComposing || (keyCode === 229 && (key !== "Enter" || (ended !== null && ended.field === target && timeStamp - ended.at < ENDS_MS)));
 
 /** With such a key somebody marks what they wrote, up to where there is nothing more to mark. A terminal's own field has nothing to mark. */
 function marks({ key, code, target }: KeyboardEvent): boolean {
@@ -99,7 +107,7 @@ const acts = new Map<Key, () => void>();
 let composing: EventTarget | null = null, waiting: (() => void)[] = [];
 if (typeof window !== "undefined") {
   window.addEventListener("compositionstart", (event) => { composing = event.target; }, true);
-  window.addEventListener("compositionend", () => { composing = null; }, true);
+  window.addEventListener("compositionend", ({ target, timeStamp }) => { composing = null; ended = { field: target, at: timeStamp }; }, true);
   window.addEventListener("blur", (event) => { if (event.target === composing) composing = null; }, true);
 }
 /** So long a 229 shortcut waits for the input method's own compositionend before acting anyway. */
@@ -115,6 +123,9 @@ function afterComposition(): void {
 
 /** Comes before the terminal and the message box: what is a key here is none there. */
 export function onKey(event: KeyboardEvent): void {
+  // the Enter that an input method took for a syllable or a character sends no form with what is written by then. The keyboard of an
+  // Android phone leaves it to the page with its own number, 13, also with a syllable open: what that sends stands there whole
+  if (event.key === "Enter" && event.keyCode === 229 && composes(event) && event.target instanceof HTMLInputElement) event.preventDefault();
   if (choosing.now) return;
   const key = keyIn(event), act = key && acts.get(key);
   // what somebody chose is not typed into a program either while there is nothing for it to do. Only the one that quotes goes on to it: without marked words it is the program's, as in today's screens

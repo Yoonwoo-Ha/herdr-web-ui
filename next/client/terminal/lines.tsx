@@ -123,7 +123,7 @@ export function HiddenLine({ field, question, send, cancel }: { field: RefObject
     <form {...shows("terminal_password_field")} className="absolute inset-x-0 bottom-0 z-10 border-t border-hair bg-panel px-safe-2 pt-2 pb-1.5" onSubmit={(event) => { event.preventDefault(); submit(); }}>
       <p className="flex items-center gap-2 px-2 pb-1.5 text-sm"><LockKeyhole size={14} className="flex-none text-dim" /><span className="min-w-0 truncate">{question}</span><small className="ml-auto flex-none text-xs text-dim">{t.neverKept}</small></p>
       <div className="flex items-center gap-1">
-        <input ref={field} type="password" className={FIELD} aria-label={t.password} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={4096} onKeyDown={(event) => { if (event.key === "Enter" && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault(); }} />
+        <input ref={field} type="password" className={FIELD} aria-label={t.password} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={4096} />
         <button type="button" className="min-h-11 flex-none rounded-md px-2.5 text-sm font-medium text-dim active:text-strong disabled:opacity-40" disabled={!send || gone} onMouseDown={(event) => event.preventDefault()} onClick={() => { field.current!.value = ""; setGone(true); cancel(); }}>{t.cancel}</button>
         <Send off={!send} />
       </div>

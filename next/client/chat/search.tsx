@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, LoaderCircle, Search as Glass, User, X } from "luci
 import { type KeyboardEvent, type Ref, useCallback, useEffect, useRef, useState } from "react";
 import { Finds, type Pane } from "../../protocol/v1.ts";
 import { handy, useBack } from "../back.ts";
+import { composes } from "../keys.ts";
 import { Mark, TOOL } from "../parts.tsx";
 import { touch } from "../settings.ts";
 import { fetch } from "../way.ts";
@@ -120,7 +121,7 @@ export function Search({ asked, at, conversation, agent, reveal, onClose }: { /*
   };
   const onKeyDown = (event: KeyboardEvent): void => {
     // the arrows and Enter of a word that is being composed choose a sign
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (composes(event.nativeEvent)) return;
     if (event.key === "Enter") { if (finds.length > 0) void pick(active); else entered.current = true; }
     else if (finds.length > 0 && (event.key === "ArrowDown" || event.key === "ArrowUp")) setActive((active + (event.key === "ArrowDown" ? 1 : finds.length - 1)) % finds.length);
     else return;

@@ -5,6 +5,7 @@ import type { Question } from "../../protocol/v1.ts";
 import { askedIn, labelOf, saidOf, useRead, wordsOf } from "../card.tsx";
 import { t } from "../card-words.ts";
 import type { Drafts } from "../drafts.ts";
+import { composes } from "../keys.ts";
 import { later } from "../later.ts";
 import { act, isOpen, isTrouble, type Sent, uuid } from "../outbox.ts";
 import { TOOL } from "../parts.tsx";
@@ -141,7 +142,7 @@ export function Card({ address, question, behind, sent, drafts, answer, watch, t
           {/* what an answer takes away is on the card: an empty box is no word of it, nor is one with other words */}
           {before?.text && !out && own !== before.text && <span className="break-words whitespace-pre-wrap">{t.inPlaceOf(before.text)}</span>}
           <textarea className="max-h-36 min-h-8.5 w-full resize-none rounded-md border border-line-strong bg-input px-3 py-1.5 text-text [field-sizing:content] touch:min-h-11 touch:py-2.5 text-chat/normal touch:text-[length:max(16px,var(--chat-size))]" rows={1} value={out ? out.text ?? "" : own} placeholder={plan ? t.mendPlan : t.ownWords} aria-label={plan ? t.mendPlan : t.ownWords} readOnly={out !== undefined} onChange={({ target: { value } }) => { setOwn(value); if (value) begun.delete(emptied); else begun.set(emptied, true); drafts.write(place, { text: value, files: [], to: question.id }); }}
-            onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.altKey && !event.nativeEvent.isComposing && event.keyCode !== 229 && (settings.enterSends || event.metaKey || event.ctrlKey)) { event.preventDefault(); if (words) hand(); } }} />
+            onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.altKey && !composes(event.nativeEvent) && (settings.enterSends || event.metaKey || event.ctrlKey)) { event.preventDefault(); if (words) hand(); } }} />
         </label>}
         {!watch && (many || words || sends) && <button type="button" className="mx-2 mb-1 min-h-8.5 flex-none self-start rounded-md bg-primary px-4 font-medium text-on-primary aria-disabled:opacity-50 touch:min-h-11" aria-disabled={still || (!sends && !words && chosen.length === 0)} onClick={sends ? () => press(options[0]!.id) : hand}>{t.submit}{many && ticked.length > 0 && ` (${ticked.length})`}</button>}
       </>}

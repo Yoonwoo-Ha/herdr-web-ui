@@ -3,7 +3,7 @@ import { MessageSquarePlus, MessageSquareQuote, Quote, X } from "lucide-react";
 import { type KeyboardEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { handy, useBack } from "../back.ts";
 import type { Drafts } from "../drafts.ts";
-import { useKey, written } from "../keys.ts";
+import { composes, useKey, written } from "../keys.ts";
 import { type Comment, addComment, behind, dropComments, isCommand, keyOf, MOST, quoted } from "./comments.ts";
 import { more } from "./more-words.ts";
 
@@ -180,7 +180,7 @@ function Form({ chat, placed: { quote, left, top }, layer, close }: { chat: stri
     close(true);
   };
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (composes(event.nativeEvent)) return;
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) save(); else if (event.key === "Escape") close(false); else return;
     event.preventDefault();
     event.stopPropagation();

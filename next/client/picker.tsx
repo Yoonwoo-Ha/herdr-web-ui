@@ -5,6 +5,7 @@ import { type KeyboardEvent, type RefObject, useEffect, useId, useLayoutEffect, 
 import { effortsNow, listedAs } from "../protocol/models.ts";
 import { Models, type Pane } from "../protocol/v1.ts";
 import { handy, useBack } from "./back.ts";
+import { composes } from "./keys.ts";
 import { makerOf, type ModelControl, type Part, type Pick } from "./model.tsx";
 import { within } from "./outbox.ts";
 import { Mark, useNarrow } from "./parts.tsx";
@@ -112,7 +113,7 @@ export function Picker({ control, agent, part, button }: PickerProps) {
 
 /** Arrows only move about; Enter or the space bar is what chooses. */
 function step(event: KeyboardEvent, panel: HTMLElement, narrow: boolean): void {
-  if (event.nativeEvent.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (composes(event.nativeEvent) || event.altKey || event.ctrlKey || event.metaKey) return;
   const from = event.target as HTMLElement, group = from.closest<HTMLElement>("[data-part]"), of = (part: string): HTMLElement | null => panel.querySelector(`[data-part=${part}] [tabindex='0']`);
   const field = panel.querySelector<HTMLInputElement>("input"), part = group?.dataset["part"], go = (to: HTMLElement | null | undefined): void => { if (to) { event.preventDefault(); to.focus(); } };
   if (event.key === "Tab") {
@@ -175,7 +176,7 @@ function Choices({ models, current, agent, machine, pick }: { models: readonly L
           <Search size={16} className="flex-none" />
           <input ref={field} type="search" value={text} aria-label={t.searchModels} aria-controls={id} placeholder={from === "all" ? t.searchModels : from === "stars" ? t.favorites : from.slice(1)} autoComplete="off" spellCheck={false}
             className="h-full min-w-0 flex-1 bg-transparent text-strong outline-none [&::-webkit-search-cancel-button]:hidden touch:text-[16px]"
-            onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229 && searches && matches[0]) pick(matches[0].id); }} />
+            onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !composes(event.nativeEvent) && searches && matches[0]) pick(matches[0].id); }} />
           {text ? <button type="button" className="grid size-8 flex-none place-items-center rounded-sm hover:bg-hover touch:size-11" aria-label={t.clearSearch} onClick={() => { setText(""); field.current!.focus(); }}><X size={16} /></button> : <span className="text-xs tabular-nums" aria-hidden>{matches.length}</span>}
         </div>
         <div ref={list} data-part="model" className={LIST}>

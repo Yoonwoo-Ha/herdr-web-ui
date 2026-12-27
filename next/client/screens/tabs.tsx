@@ -187,10 +187,7 @@ export function Naming({ label, name, most = 200, onName }: { label: string; nam
   };
   return (
     <form className="contents" onSubmit={(event) => { event.preventDefault(); done(event.currentTarget.querySelector("input")!.value.trim()); }}>
-      <input autoFocus defaultValue={name} aria-label={label} maxLength={most} onFocus={(event) => event.target.select()} onBlur={(event) => done(event.target.value.trim(), true)} onKeyDown={(event) => {
-        // the Enter that ends a syllable does not send the form with half of it
-        if (composes(event.nativeEvent)) { if (event.key === "Enter") event.preventDefault(); } else if (event.key === "Escape") done(null);
-      }}
+      <input autoFocus defaultValue={name} aria-label={label} maxLength={most} onFocus={(event) => event.target.select()} onBlur={(event) => done(event.target.value.trim(), true)} onKeyDown={(event) => { if (event.key === "Escape" && !composes(event.nativeEvent)) done(null); }}
         className="min-w-0 flex-1 rounded-xs border border-line-strong bg-input px-1 text-xs text-strong outline-none focus:border-accent touch:h-9 touch:text-[16px]" />
     </form>
   );

@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import type { KEYS, Question } from "../protocol/v1.ts";
 import { useBegun } from "./chat/card.tsx";
 import { Drawing } from "./chat/drawing.tsx";
+import { composes } from "./keys.ts";
 import { isTrouble, type Sent } from "./outbox.ts";
 import { language } from "./words.ts";
 
@@ -51,7 +52,7 @@ export function Keyed({ question, screen: { id, text }, sent, still, busy, termi
       </div>
       <div className="flex flex-none items-center gap-1.5 px-1 pb-safe">
         <input className="min-h-8.5 min-w-0 flex-1 rounded-md border border-line-strong bg-input px-3 text-chat text-text touch:min-h-11 touch:text-field" value={own} placeholder={words.own} aria-label={words.own} autoCapitalize="none" autoCorrect="off" onChange={({ target: { value } }) => setOwn(() => value)}
-          onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); type(); } }} />
+          onKeyDown={(event) => { if (event.key === "Enter" && !composes(event.nativeEvent)) { event.preventDefault(); type(); } }} />
         <button type="button" className={button} aria-disabled={still || !own} onClick={type}>{words.type}</button>
       </div>
     </>}
