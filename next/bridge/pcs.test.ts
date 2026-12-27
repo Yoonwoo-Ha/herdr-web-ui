@@ -276,3 +276,21 @@ it("holds to the sign-in that came last, whichever is read or answered last, and
   expect((await pcs.find(OTHER))?.candidate.browser?.signInId).toBe("i2");
   expect(shown.list().map(({ name }) => name)).toEqual(["", "Attic"]);
 });
+
+it("keeps nothing of a sign-in beside the list of the account's PCs", async () => {
+  jest.useFakeTimers();
+  const session = { account: "me", sign_in_id: "i1", access_token: "secret-a", refresh_token: "secret-r" };
+  const pcs = new PhonePcs(new Shown(ME), () => {}, { devices: { list: async () => [] }, accounts: { get: (async () => session) as never }, account: () => ({ list: async () => ({ account: "me", browserSignInId: null, signInAgain: session, pcs: [] }) as never }) });
+  await pcs.find(OTHER);
+  expect(localStorage.getItem("ovis:next-account-pcs")).toBe(JSON.stringify({ account: "me", pcs: [], browserSignInId: null }));
+});
+
+it("takes out at its start what an earlier version kept of a sign-in, and leaves the list, whoever is signed in by then", () => {
+  const list = { account: "me", pcs: [{ server_id: OTHER, name: "Studio" }], browserSignInId: null };
+  localStorage.setItem("ovis:next-account-pcs", JSON.stringify({ ...list, signInAgain: { access_token: "secret-a", refresh_token: "secret-r" } }));
+  new Shown(null);
+  expect(JSON.parse(localStorage.getItem("ovis:next-account-pcs")!)).toEqual(list);
+  localStorage.removeItem("ovis:next-account-pcs");
+  new Shown(null);
+  expect(localStorage.getItem("ovis:next-account-pcs")).toBeNull();
+});

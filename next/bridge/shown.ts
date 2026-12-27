@@ -1,5 +1,5 @@
 import type { Reached } from "../client/way.ts";
-import { SHOWN } from "./lib/nextKept.ts";
+import { LISTED, SHOWN } from "./lib/nextKept.ts";
 
 /** An answer that no PC gave. `Response.json` is missing on iOS 16. */
 export const says = (status: 401 | 409 | 503, code: string): Response => new Response(JSON.stringify({ error: { code, message: code } }), { status, headers: { "content-type": "application/json" } });
@@ -40,6 +40,9 @@ export class Shown<Page extends string | null = string> {
   again: (serverId: string) => void = () => {};
 
   constructor(readonly page: Page) {
+    // every page of these screens begins here, also where nobody is signed in any more: the list alone stays (pcs.ts)
+    const { signInAgain, ...listed } = fields(kept(LISTED));
+    if (signInAgain !== undefined) remember(LISTED, listed);
     const before = kept<unknown>(SHOWN);
     this.#named = Array.isArray(before) ? before.filter((pc): pc is Named => typeof (pc as Named | null)?.server_id === "string") : [];
     this.#list = this.#of(this.#named);
