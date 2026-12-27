@@ -79,7 +79,7 @@ function SkillsCard({ own, watchOnly, w }: { own: PcView; watchOnly: boolean; w:
   };
   if (!status && !error) return null;
   const copies = status?.skills.flatMap((s) => s.copies) ?? [], missing = copies.some((c) => c.state === "missing"), ours = copies.some((c) => c.state === "installed");
-  return <Card>
+  return <Card group="agent-skills">
     <Row icon={BookOpen} label={w.agents.skills} help={w.agents.skillsDesc} state={status?.removed && <span className="text-notice">{w.agents.skillsRemoved}</span>} wide>
       {!watchOnly && status && <span className="flex flex-wrap gap-2">
         {(missing || status.outdated || status.removed) && <button type="button" className={BTN} disabled={busy} onClick={() => void act("install")}>{status.outdated && !status.removed ? w.agents.skillsUpdate(status.app_version) : w.agents.skillsInstall}</button>}
@@ -144,7 +144,7 @@ function AgentsPage({ pcs, own, watchOnly, w }: { pcs: readonly PcView[]; own: P
   </div>; };
   const toggle = (id: string) => setOpen((cur) => { const next = new Set(cur); if (!next.delete(id)) next.add(id); return next; });
   const others = !watchOnly && catalog && <>
-    {installable.length > 0 && <Fold key={target.address} title={(isBare ? w.agents.installFirst : w.agents.installAnother)(installable.length)} open={isBare}>
+    {installable.length > 0 && <Fold key={target.address} group="install" title={(isBare ? w.agents.installFirst : w.agents.installAnother)(installable.length)} open={isBare}>
       <div className="grid grid-cols-2 gap-2 max-[389px]:grid-cols-1">{installable.map((a) => <Found key={a.id} text={[a.name, w.agents.install]}><InstallTile pc={target} agent={a} is={installs.of(a.id)} onInstall={() => installs.begin(a.id)} w={w} /></Found>)}</div>
     </Fold>}
     <NotInstalled pc={target} agents={catalog.agents} of={installs.of} w={w} />
@@ -175,7 +175,7 @@ function AgentsPage({ pcs, own, watchOnly, w }: { pcs: readonly PcView[]; own: P
       })}</Card>}
     {isBare && others}
     {intErr && <p className="px-4 text-xs text-blocked" role="alert">{w.agents.integrationsFailed}</p>}
-    {otherInts.length > 0 && <Fold title={w.agents.otherIntegrations(otherInts.length)}><Card>{otherInts.map((i) => <IntegrationRow key={i.target} integration={i} label={i.label} w={w} />)}</Card></Fold>}
+    {otherInts.length > 0 && <Fold title={w.agents.otherIntegrations(otherInts.length)}><Card group="integrations">{otherInts.map((i) => <IntegrationRow key={i.target} integration={i} label={i.label} w={w} />)}</Card></Fold>}
     {isLocal ? <SkillsCard own={own} watchOnly={watchOnly} w={w} /> : <p className="px-4 text-xs text-dim">{w.agents.skillsLocalOnly(own.name || w.runtime.itself)}</p>}
     {!isBare && others}
     {renew?.renew && signInMod && <signInMod.SignIn agent={renew.agent} whose={{ account: renew.renew }} done={() => void fetch(`${own.address}/v1/limits`, { cache: "no-store" })} close={() => setRenew(null)} />}
@@ -424,7 +424,7 @@ function ExperimentalPage({ own, watchOnly, said, w }: { own: PcView; watchOnly:
       {shared(Lock, e.agentLocks, e.agentLocksDesc, "agentLocks")}
       <SwitchRow icon={MousePointer2} label={said.terminal.codexDrag} help={said.help.codexDrag} usual={false} checked={terminalSettings.codexDrag} onChange={(v) => set("codexDrag", v, own)} />
     </Card>
-    <Card title={said.groups.agents}>
+    <Card group="experimental-agents" title={said.groups.agents}>
       {shared(Bot, e.opencodeParentEnds, e.opencodeParentEndsDesc, "opencodeParentEnds")}
       {shared(MessageSquare, e.ompHeldFiles, e.ompHeldFilesDesc, "ompHeldFiles")}
     </Card>

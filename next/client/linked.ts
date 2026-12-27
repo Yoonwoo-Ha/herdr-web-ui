@@ -15,10 +15,10 @@ export function follow(all: Pcs, opened: string, ws: string | null): void {
   if (!link) return;
   const [, address = "", pane] = link;
   // The settings work even if this PC's runtime is stopped. Resolve the place beneath them independently.
-  const page = new URLSearchParams(location.search).get("settings");
+  const asked = new URLSearchParams(location.search), page = asked.get("settings"), group = asked.get("at");
   if (page && /^[a-z-]+$/.test(page) && screenAt(location.href) === opened) {
     history.replaceState(history.state, "", opened);
-    go(page === "menu" ? `${HOME}/settings` : `${HOME}/settings/${page}`);
+    go(page === "menu" ? `${HOME}/settings` : `${HOME}/settings/${page}${group ? `?at=${encodeURIComponent(group)}` : ""}`);
   }
   const look = (): void => {
     // what lay over the screen goes first, and then it is opened

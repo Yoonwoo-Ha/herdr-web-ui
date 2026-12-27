@@ -8649,6 +8649,48 @@ export const WAYS: Ways = {
     await until(() => page.url().endsWith("/pane/count"));
   } },
 
+  "a link of the old client to a group of the settings stands at it, also in a part that is folded away": { size: { width: 1200, height: 500 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    for (const [asks, group] of [
+      ["appearance&section=typography", "typography"], ["appearance&section=interface", "interface"], ["appearance&section=sidebar", "sidebar"], ["appearance&section=sidebar-more", "sidebar-more"], ["appearance&section=typography-more", "typography-more"],
+      ["appearance&section=chat-more", "conversation"], ["chat&section=composer", "composer"], ["chat&section=quick-replies", "quick-replies"], ["chat&section=links", "file-viewer"], ["terminal&section=terminal-more", "terminal-more"], ["alerts&section=alert-pcs", "alert-pcs"],
+    ] as const) { await open(`/?settings=${asks}`); await standsAt(page, group); }
+  } },
+
+  "a link of the old client to a group of the settings that comes late stands at it, whatever comes after that": { size: { width: 1200, height: 500 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    Object.assign(pc.dev, { relayStatus: { phase: "online", blocked: null, error: null, sessions: 0 } });
+    for (const [asks, group] of [
+      ["agents&section=agent-skills", "agent-skills"], ["usage&section=other-accounts", "accounts"], ["experimental&section=experimental-agents", "experimental-agents"], ["github&section=github-accounts", "github-accounts"],
+      ["environments&section=remote", "devices"], ["environments&section=remote-more", "remote-more"], ["environments&section=sidebar-pcs", "sidebar-pcs"], ["environments&section=devices-more", "devices-more"], ["environments&section=phone-more", "phone-more"], ["environments&section=relay", "relay"],
+    ] as const) { await open(`/?settings=${asks}`); await standsAt(page, group); }
+  } },
+
+  "a link of the old client to a group of the settings leaves whoever goes on where they are, and lies over the pane it names": { size: { width: 1200, height: 500 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    // what still comes takes nobody back there who has gone on
+    pc.dev.relayUsage = { ...pc.dev.relayUsage, today: { sent: 4_096, received: 5_120 } };
+    const go = pc.hold(/^\/api\/relay\/usage$/);
+    await open("/?settings=environments&section=sidebar-pcs");
+    await standsAt(page, "sidebar-pcs");
+    const scrolls = page.locator(".scrolls").filter({ has: page.locator("[data-group]") });
+    await scrolls.hover();
+    await page.mouse.wheel(0, -5_000);
+    await until(async () => await scrolls.evaluate((box) => box.scrollTop) === 0);
+    go();
+    await see(page.getByText("Relay data"));
+    await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+    equal(await scrolls.evaluate((box) => box.scrollTop), 0);
+    // a page that begins with what is asked for is opened there
+    await open("/?settings=about&section=telemetry");
+    await see(page.getByRole("heading", { name: "About", level: 1 }));
+    // laid over the pane that the link names
+    await open("/?pane=count&settings=chat&section=quick-replies");
+    await standsAt(page, "quick-replies");
+    await page.getByRole("button", { name: "Close settings" }).click();
+    await until(() => new URL(page.url()).pathname === "/pane/count");
+  } },
+
   "a link of the old client resolves the workspace before restoring the last pane or opening settings": { size: { width: 1200, height: 800 }, async walk({ page, open }) {
     await open("/pane/export");
     await written(page);
@@ -16382,6 +16424,14 @@ export async function openList(page: Page, open: Way["open"]): Promise<void> {
   await page.addInitScript(() => { if (window.name === "anew") { window.name = ""; localStorage.removeItem("ovis:next-viewed"); } });
   await page.evaluate(() => { window.name = "anew"; });
   await open("/");
+}
+/** Whether the settings stand at `group`, to which a link led: at the top of what scrolls, or as far up as the end of the page lets it, and with the keyboard. */
+async function standsAt(page: Page, group: string): Promise<void> {
+  const there = page.locator(`[data-group="${group}"]`);
+  await until(async () => await there.count() === 1 && await there.evaluate((one) => {
+    const box = one.closest(".scrolls")!, top = one.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    return document.activeElement === one && !one.closest("details:not([open])") && one.getBoundingClientRect().height > 0 && top >= 0 && (top <= 24 || box.scrollTop + box.clientHeight >= box.scrollHeight - 1);
+  })).catch((error: unknown) => { throw new Error(`${group} is not where the link leads`, { cause: error }); });
 }
 export const box = (page: Page): Locator => page.locator(".composer textarea");
 /** As if somebody had turned on in today's settings what stands over the message box. */

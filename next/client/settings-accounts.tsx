@@ -71,7 +71,7 @@ export function Accounts({ own: { address, connection }, watchOnly, lists }: { o
   const list = (one: UsageAccount, method: "DELETE" | "POST"): Promise<void> => run(() => ask(`${address}/api/usage/accounts`, method, { account: one.key, ...method === "DELETE" && one.whose !== undefined && { shown: one.whose } }));
   const face = (one: UsageAccount) => ({ mark: <Mark agent={{ id: agentOf(one.id), name: serviceNow(one) }} size={16} />, label: one.account ?? serviceNow(one) });
   return <>
-    <Card title={cw.accounts}>
+    <Card group="accounts" title={cw.accounts}>
       {lists && !report && !unlisted && !off && <p className="px-4 py-3 text-xs text-dim" role="status">{cw.loading}</p>}
       {report?.providers.map((one) => <Row key={one.key} {...face(one)} note={[serviceNow(one), one.plan, isOfHub(one) && cw.ofHub, one.problem === "expired" ? cw.expired : one.problem ? cw.failed : one.recorded?.signed_in !== false && cw.signedIn].filter(Boolean).join(" · ")}>
         {!watchOnly && !isOfHub(one) && <>

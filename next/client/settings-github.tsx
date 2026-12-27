@@ -75,7 +75,7 @@ export function GitHubSettings({ pcs, watchOnly }: { pcs: readonly PcView[]; wat
       </Row>
       {prError && <AlertBox message={prError.message} retryLabel={dw.github.retry} disabled={prLoading || prSaving} onRetry={() => void (prError.pendingValue !== undefined ? savePrSetting(prError.pendingValue) : loadPrSetting())} />}
     </Card>
-    {!watchOnly && allPcs.length > 0 && <Card title={dw.github.cliTitle}>{allPcs.map((pc) => <GitHubPcRow key={pc.address} pc={pc} many={allPcs.length > 1} />)}</Card>}
+    {!watchOnly && allPcs.length > 0 && <Card group="github-accounts" title={dw.github.cliTitle}>{allPcs.map((pc) => <GitHubPcRow key={pc.address} pc={pc} many={allPcs.length > 1} />)}</Card>}
   </>;
 }
 

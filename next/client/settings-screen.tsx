@@ -101,7 +101,7 @@ function ThemeStrip({ w, own, watchOnly, side, onSide }: { w: SettingsWords; own
 function SidebarCard({ w, order }: { w: SettingsWords; order: Order }) {
   const { agentOrder, withinState } = w.rows, keep = (next: Partial<Order>): void => { keepOrder({ ...orderNow(), ...next }); notifySettings(); };
   const options = <T extends string>(of: Readonly<Record<T, string>>) => (Object.entries(of) as [T, string][]).map(([value, label]) => ({ value, label }));
-  return <Card title={w.old.sidebar}>
+  return <Card group="sidebar" title={w.old.sidebar}>
     <Row icon={ArrowDownUp} label={agentOrder.label} help={agentOrder.help} wide undo={isOrdered() && (() => { keepOrder(null); notifySettings(); })}><Segmented label={agentOrder.label} value={order.by} options={options(agentOrder.options)} onChange={(by) => keep({ by })} /></Row>
     {order.by === "state" && <Row icon={ArrowDownUp} label={withinState.label} help={withinState.help} wide><Segmented label={withinState.label} value={order.within} options={options(withinState.options)} onChange={(within) => keep({ within })} /></Row>}
   </Card>;
@@ -129,7 +129,7 @@ function AppearancePage({ w, own, watchOnly }: { w: SettingsWords; own: PcView; 
       {/* the side that is drawn now where the theme has it, so that the change shows */}
       <ThemeFile w={w} own={own} watchOnly={watchOnly} onBrought={(sides) => setPicked(sides.includes(drawn) ? drawn : sides[0]!)} />
     </Card>
-    <Card title={w.sections.typography}>
+    <Card group="typography" title={w.sections.typography}>
       <Row icon={ALargeSmall} label={a.uiFontSize} help={w.help.uiFontSize} undo={typeof all["uiFontSize"] === "number" && (() => set("uiFontSize", null, own))}>{step(a.uiFontSize, uiSize(), `${uiSize()}px`, 9, 20, (v) => set("uiFontSize", v, own))}</Row>
       <Row icon={Type} label={a.uiFont} help={w.help.uiFont} undo={(uiFontRaw !== "" || customFont) && (() => { setCustomFont(false); set("uiFontFamily", "", own); })}><Choice label={a.uiFont} value={customFont || preset === "custom" ? "custom" : preset} options={[{ value: "default", label: w.default }, { value: "system", label: a.system }, { value: "noto", label: "Noto Sans" }, { value: "custom", label: a.custom }]} onChange={(v) => { setCustomFont(v === "custom"); if (v !== "custom") set("uiFontFamily", v === "system" ? "system-ui" : v === "noto" ? '"Noto Sans"' : "", own); }} /></Row>
       {(customFont || preset === "custom") && <Row icon={Type} label={a.uiFontCustom} help={w.help.uiFontCustom} wide><FontField label={a.uiFontCustom} value={uiFontRaw} placeholder='"Noto Sans JP", "Segoe UI"' onCommit={(v) => set("uiFontFamily", v, own)} /></Row>}
@@ -137,19 +137,19 @@ function AppearancePage({ w, own, watchOnly }: { w: SettingsWords; own: PcView; 
       <Row icon={MoveVertical} label={a.terminalLineHeight} help={w.help.terminalLineHeight} undo={lh !== (small ? 1 : 1.1) && (() => set("terminalLineHeight", null, own))}>{step(a.terminalLineHeight, lh, `${lh.toFixed(2).replace(/(\.\d)0$/, "$1")}×`, 1, 1.6, (v) => set("terminalLineHeight", Number(v.toFixed(2)), own), .05)}</Row>
       {fontRow(MessageSquare, a.chatFont, w.help.chatFont, "chatFontFamily", 'D2Coding, "Cascadia Mono"', "chatFontSize", chatPx, chatSize() !== null, 9, 24)}
     </Card>
-    <Card>
+    <Card group="interface">
       <Row icon={Rows3} label={a.density} help={w.help.density} wide undo={all["density"] === "compact" && (() => set("density", "comfortable", own))}><Segmented label={a.density} value={all["density"] === "compact" ? "compact" : "comfortable"} onChange={(v) => set("density", v, own)} options={[{ value: "comfortable", label: a.comfortable }, { value: "compact", label: a.compact }]} /></Row>
       <Row icon={Languages} label={a.language} help={w.help.language} undo={!watchOnly && !!settings.language && (() => set("language", "system", own))} state={isOutdated() && <span className="inline-flex items-center gap-2 text-accent">{w.reloadLanguage}<button type="button" className="underline" onClick={() => location.reload()}>{w.reload}</button></span>}><Choice label={a.language} value={here} disabled={watchOnly} onChange={(v) => set("language", v, own)} options={[{ value: "system", label: a.system }, { value: "en", label: "English" }, { value: "ko", label: "한국어" }, { value: "ja", label: "日本語" }, { value: "zh", label: "简体中文" }]} /></Row>
     </Card>
     <SidebarCard w={w} order={orderNow()} />
-    <Fold title={w.more}><Card title={o.sidebar}>
+    <Fold title={w.more}><Card group="sidebar-more" title={o.sidebar}>
       <SwitchRow icon={Gauge} {...w.rows.context} checked={kept("ovis:sidebar-context")} onChange={(v) => set("sidebarContext", v, own)} />
       <SwitchRow icon={ListTree} {...w.rows.agentTree} checked={tree} onChange={(v) => set("sidebarAgentTree", v, own)} />
       {tree && <SwitchRow icon={ListTree} {...w.rows.hideAgents} checked={listless} onChange={(v) => set("sidebarHideAgentsList", v, own)} />}
       <Row icon={CircleDot} label={w.rows.statusSigns.label} help={w.rows.statusSigns.help} wide undo={settings.signs !== "classic" && (() => set("statusIndicators", "classic", own))}
         preview={<span className="inline-flex h-7.5 items-center gap-2 rounded-sm border border-line bg-bg px-2">{(["working", "blocked", "done", "idle"] as const).map((status) => <span key={status} className="grid w-3 place-items-center empty:hidden"><StatusSign status={status} /></span>)}</span>}>
         <Segmented label={w.rows.statusSigns.label} value={settings.signs} onChange={(v) => set("statusIndicators", v, own)} options={(["classic", "earlier", "herdr", "dots", "symbols"] as const).map((value) => ({ value, label: w.rows.statusSigns.options[value] }))} /></Row>
-    </Card><Card title={w.sections.typography}><Row icon={FileText} label={a.fileFontSize} help={o.fileSizeHelp} wide undo={fileSize() !== null && (() => set("fileFontSize", null, own))}><span className="sheet:ml-auto">{step(a.fileFontSize, filePx, `${filePx}px`, 9, 24, (v) => set("fileFontSize", v, own))}</span></Row></Card></Fold>
+    </Card><Card group="typography-more" title={w.sections.typography}><Row icon={FileText} label={a.fileFontSize} help={o.fileSizeHelp} wide undo={fileSize() !== null && (() => set("fileFontSize", null, own))}><span className="sheet:ml-auto">{step(a.fileFontSize, filePx, `${filePx}px`, 9, 24, (v) => set("fileFontSize", v, own))}</span></Row></Card></Fold>
   </>;
 }
 
@@ -158,17 +158,17 @@ function ChatPage({ w, own, watchOnly, phone }: { w: SettingsWords; own: PcView;
   /** Those the chat sends: ours, until somebody writes another one. */
   const replies = chatSettings.quickReplies && Array.isArray(all["quickReplies"]) ? all["quickReplies"].filter((x): x is string => typeof x === "string") : [...t.quickReplies];
   return <>
-    <Card title={w.sections.conversation}>
+    <Card group="conversation" title={w.sections.conversation}>
       <Row icon={AppWindow} label={w.chat.defaultView} help={w.help.defaultView} wide undo={back("defaultView", "auto", !!settings.opensWith)}><Segmented label={w.chat.defaultView} value={settings.opensWith ?? "auto"} onChange={(v) => set("defaultView", v, own)} options={[{ value: "auto", label: w.chat.auto }, { value: "chat", label: w.chat.chat }, { value: "terminal", label: w.chat.terminal }]} /></Row>
       <Row icon={Brain} label={w.chat.thinking} help={w.help.thinking} wide undo={!watchOnly && (chatSettings.thinking || chatSettings.thoughtsOpen) && (() => { set("showThinking", false, own); set("expandThinking", false, own); })}><Segmented label={w.chat.thinking} value={thinking} onChange={(v) => { if (v === "hidden") set("showThinking", false, own); else { if (!chatSettings.thinking) set("showThinking", true, own); set("expandThinking", v === "expanded", own); } }} options={[{ value: "hidden", label: w.chat.hidden, disabled: watchOnly }, { value: "folded", label: w.chat.folded, disabled: watchOnly && !chatSettings.thinking }, { value: "expanded", label: w.chat.expanded, disabled: watchOnly && !chatSettings.thinking }]} /></Row>
       {!phone && <Row icon={MoveHorizontal} label={w.chat.width} help={w.help.chatWidth} wide undo={back("chatWidth", "default", (settings.chatWidth ?? "default") !== "default")}><Segmented label={w.chat.width} value={settings.chatWidth ?? "default"} onChange={(v) => set("chatWidth", v, own)} options={[{ value: "narrow", label: w.chat.narrow }, { value: "default", label: w.default }, { value: "wide", label: w.chat.wide }, { value: "full", label: w.chat.full }]} /></Row>}
     </Card>
-    <Card title={w.sections.composer}>
+    <Card group="composer" title={w.sections.composer}>
       <SwitchRow icon={CornerDownLeft} label={touch ? w.chat.returnNewLine : w.chat.enterSends} help={touch ? w.help.returnNewLine : w.help.enterSends} usual checked={touch ? !chatSettings.enterSends : chatSettings.enterSends} onChange={(v) => set("enterSends", touch ? !v : v, own)} />
       <Row icon={TextCursorInput} label={w.chat.composerButtons} help={<>{w.help.composerButtons} {touch && w.help.suggestion}</>} wide><Chips><Chip icon={Layers} label={w.chat.artifacts} on={chatSettings.artifacts} onClick={() => set("composerArtifacts", !chatSettings.artifacts, own)} />{touch && <Chip icon={Sparkles} label={w.chat.suggestion} on={chatSettings.suggests} onClick={() => set("suggestionChip", !chatSettings.suggests, own)} />}</Chips></Row>
       <SwitchRow icon={ClipboardPaste} label={w.chat.longPaste} help={w.help.longPaste} usual checked={chatSettings.longPaste} onChange={(v) => set("composerAttachLongPaste", v, own)} />
     </Card>
-    <Card title={w.sections.quickReplies}>
+    <Card group="quick-replies" title={w.sections.quickReplies}>
       <SwitchRow icon={MessageSquareReply} label={w.chat.showReplies} help={w.help.showReplies} checked={chatSettings.showsReplies} disabled={watchOnly} onChange={(v) => set("showQuickReplies", v, own)} />
       {chatSettings.showsReplies && <Found text={[w.chat.showReplies, w.help.showReplies]}><div className="flex flex-col gap-2 px-4 py-3">
         <ol className="flex flex-col gap-1.5">{replies.map((reply, i) => <li key={i} className="flex items-center gap-1.5"><input className={`${INPUT} flex-1`} value={reply} maxLength={200} disabled={watchOnly} aria-label={w.chat.reply(i + 1)} onChange={(e) => set("quickReplies", replies.map((cur, at) => at === i ? e.target.value : cur), own)} /><button type="button" className={`${TOOL} text-dim`} disabled={watchOnly} aria-label={w.chat.removeReply(i + 1)} onClick={() => set("quickReplies", replies.filter((_, at) => at !== i), own)}><X size={14} aria-hidden="true" /></button></li>)}</ol>
@@ -176,7 +176,7 @@ function ChatPage({ w, own, watchOnly, phone }: { w: SettingsWords; own: PcView;
       </div></Found>}
     </Card>
     <Fold title={w.more}>
-      <Card title={w.sections.files}>
+      <Card group="file-viewer" title={w.sections.files}>
         <SwitchRow icon={WrapText} label={w.chat.wrapCode} help={w.help.wrapCode} preview={<span className={`relative block h-7.5 w-22 overflow-hidden rounded-sm border border-hair bg-well px-1 py-0.5 text-2xs leading-tight ${settings.wraps ? "wrap-anywhere whitespace-pre-wrap" : "whitespace-pre"}`}><code className="font-mono">const total = items.reduce(sum, 0);</code></span>} usual={false} checked={settings.wraps} onChange={(v) => set("wrapCode", v, own)} />
       </Card>
     </Fold>
@@ -239,7 +239,7 @@ function TerminalPage({ w, own, pcs, phone, found }: { w: SettingsWords; own: Pc
       {looksFor && touch && <BarSwitches w={w} own={own} />}
       {hasHerdr && <Row icon={AppWindow} label={herdrWindow.label} help={herdrWindow.help} wide undo={terminalSettings.shares && (() => set("releasePaneAway", false, own))}><Segmented label={herdrWindow.label} value={terminalSettings.shares ? "alongside" : "separate"} options={(["separate", "alongside"] as const).map((value) => ({ value, label: herdrWindow.options[value] }))} onChange={(v) => { set("releasePaneAway", v === "alongside", own); set("followHerdrFocus", false, own); }} /></Row>}
     </Card>
-    <Fold title={w.more}><Card>
+    <Fold title={w.more}><Card group="terminal-more">
       {flip(ClipboardCopy, r.clipboard, h.clipboard, "paneClipboard", terminalSettings.copies, true)}
       {hasCore && flip(ImageIcon, r.images, h.images, "terminalImages", terminalSettings.pictures ?? true, true)}
     </Card></Fold>
@@ -285,7 +285,7 @@ function AlertsPage({ w, own, pcs }: { w: SettingsWords; own: PcView; pcs: reado
       </Chips></Row>
       <SwitchRow icon={Volume2} label={w.alerts.sound} help={w.help.alertSound} usual={false} checked={settings.sound} onChange={(v) => set("alertSound", v, own)} />
     </Card>
-    {pcs.length > 1 && <Card title={w.sections.alertsFrom}>{pcs.filter((pc) => !pc.twin).map((pc) => { const key = pc.server ?? pc.name; return <SwitchRow key={pc.address} icon={Monitor} label={pc.name || t.host} help={w.help.alertsFrom} checked={!pcsOff.includes(key) && !pcsOff.includes(pc.name)} onChange={(on) => set("alertFilters", { pcsOff: on ? pcsOff.filter((x) => x !== key && x !== pc.name) : [...pcsOff, key] }, own)} />; })}</Card>}
+    {pcs.length > 1 && <Card group="alert-pcs" title={w.sections.alertsFrom}>{pcs.filter((pc) => !pc.twin).map((pc) => { const key = pc.server ?? pc.name; return <SwitchRow key={pc.address} icon={Monitor} label={pc.name || t.host} help={w.help.alertsFrom} checked={!pcsOff.includes(key) && !pcsOff.includes(pc.name)} onChange={(on) => set("alertFilters", { pcsOff: on ? pcsOff.filter((x) => x !== key && x !== pc.name) : [...pcsOff, key] }, own)} />; })}</Card>}
   </>;
 }
 
@@ -297,8 +297,8 @@ function AboutPage({ w, own, watchOnly, on }: { w: SettingsWords; own: PcView; w
 }
 
 const HEAD = "grid size-8.5 flex-none place-items-center rounded-md text-text hover:bg-hover touch:size-11";
-/** What finds a page again that a search led to: how many sections stand before the first one with something found. */
-interface Goal { page: Group; at: number }
+/** What finds a page again that a search led to: how many sections stand before the first one with something found. Of a link the name of its group. */
+interface Goal { page: Group; at: number | string }
 const seen = (el: Element): boolean => el.getClientRects().length > 0;
 
 /** Settings of the new Ovis, in today's layout and groups, reading and writing the shared settings store. What they lie in is settings-dialog.tsx. */
@@ -308,7 +308,7 @@ export function SettingsView({ pcs, at, w, close }: ScreenProps & { w: SettingsW
   useEffect(() => { syncPc(own); }, [own.address, own.watch, own.connection]);
   const on = pcs.some(({ connection }) => connection === "live"), groups = GROUPS.filter(([id]) => id !== "shortcuts" || !phone);
   const edits = at["page"] === "key-bar", raw = edits ? "terminal" : at["page"] === "environments" || at["page"] === "account" ? "devices" : at["page"] as Group | undefined, page = groups.some(([id]) => id === raw) ? raw! : narrow ? null : "appearance";
-  const [query, setQuery] = useState(""), field = useRef<HTMLInputElement>(null), body = useRef<HTMLDivElement>(null), goal = useRef<Goal>(null);
+  const [query, setQuery] = useState(""), field = useRef<HTMLInputElement>(null), body = useRef<HTMLDivElement>(null), [linked] = useState(() => new URLSearchParams(location.search).get("at")), goal = useRef<Goal>(linked && page ? { page, at: linked } : null);
   const words = useMemo(() => folded(query).split(/\s+/).filter(Boolean), [query]), searching = words.length > 0 && !(narrow && page);
   const agentsMod = useAgentsPages(searching || (page !== null && AGENT_PAGES.has(page)));
   useEffect(() => { void askAgain(); }, [page, save.blocked]);
@@ -316,19 +316,23 @@ export function SettingsView({ pcs, at, w, close }: ScreenProps & { w: SettingsW
   useEffect(() => {
     const to = goal.current, box = body.current;
     if (searching || !box || !to || to.page !== page) return;
-    const reach = (): boolean => {
-      const section = box.querySelectorAll("section")[to.at];
-      if (!section) return false;
+    let section: HTMLElement | null | undefined, isOver = false;
+    const reach = (): void => {
+      const isFirst = !section;
+      if (!section?.isConnected) section = typeof to.at === "string" ? box.querySelector<HTMLElement>(`[data-group="${CSS.escape(to.at)}"]`) : box.querySelectorAll("section")[to.at];
+      if (!section) return;
       section.closest("details")?.setAttribute("open", ""); section.scrollIntoView({ block: "start" });
-      // the link that led here is gone, for which the dialog takes the keyboard itself in the next frame
-      requestAnimationFrame(() => section.focus({ preventScroll: true }));
+      if (!isFirst) return;
       goal.current = null;
-      return true;
+      // the link that led here is gone, for which the dialog takes the keyboard itself in the next frame
+      requestAnimationFrame(() => { if (!isOver) section?.focus({ preventScroll: true }); });
     };
-    if (reach()) return;
-    const late = new MutationObserver(() => { if (reach()) late.disconnect(); }), stop = (): void => { late.disconnect(); goal.current = null; };
-    late.observe(box, { childList: true, subtree: true }); box.addEventListener("pointerdown", stop);
-    return () => { late.disconnect(); box.removeEventListener("pointerdown", stop); };
+    reach();
+    // what comes later above it or below moves it, until somebody begins to do something there
+    const late = new MutationObserver(reach), begins = ["pointerdown", "wheel", "keydown"] as const, stop = (): void => { isOver = true; late.disconnect(); goal.current = null; };
+    late.observe(box, { childList: true, subtree: true });
+    for (const type of begins) box.addEventListener(type, stop, { passive: true });
+    return () => { isOver = true; late.disconnect(); for (const type of begins) box.removeEventListener(type, stop); };
   }, [page, searching]);
   const pageOf = (id: Group): ReactNode => id === "appearance" ? <AppearancePage w={w} own={own} watchOnly={watchOnly} />
     : id === "chat" ? <ChatPage w={w} own={own} watchOnly={watchOnly} phone={phone} />
@@ -336,8 +340,8 @@ export function SettingsView({ pcs, at, w, close }: ScreenProps & { w: SettingsW
     : id === "alerts" && appAlerts ? <Card><Row icon={BellRing} label={w.alerts.device}><Leads on={on} page="alerts">{w.groups.alerts}</Leads></Row></Card>
     : id === "alerts" ? <AlertsPage w={w} own={own} pcs={pcs} />
     : id === "shortcuts" ? <Shortcuts w={w} />
-    : id === "devices" ? <LazyDevices pcs={pcs} watchOnly={watchOnly} on={on} load={<Card><SwitchRow label={w.appearance.pcLoad} note={w.help.pcLoad} usual checked={settings.pcLoad} onChange={(v) => set("pcLoad", v, own)} /></Card>}>
-      <Card title={w.sections.thisDevice}><SwitchRow label={w.chat.keepScreenOn} note={w.help.keepScreenOn} usual={false} checked={settings.staysLit} onChange={(v) => set("keepScreenOn", v, own)} /></Card>
+    : id === "devices" ? <LazyDevices pcs={pcs} watchOnly={watchOnly} on={on} load={<Card group="remote-more"><SwitchRow label={w.appearance.pcLoad} note={w.help.pcLoad} usual checked={settings.pcLoad} onChange={(v) => set("pcLoad", v, own)} /></Card>}>
+      <Card group="phone-more" title={w.sections.thisDevice}><SwitchRow label={w.chat.keepScreenOn} note={w.help.keepScreenOn} usual={false} checked={settings.staysLit} onChange={(v) => set("keepScreenOn", v, own)} /></Card>
     </LazyDevices>
     : id === "github" ? <LazyGitHub pcs={pcs} watchOnly={watchOnly} />
     : id === "about" ? <AboutPage w={w} own={own} watchOnly={watchOnly} on={on} />
