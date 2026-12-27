@@ -3021,6 +3021,137 @@ export const TERMINAL_WAYS: Ways = {
     await until(() => page.url() === "about:blank");
   } },
 
+  "what a program copies is taken as it does so, and not once more with a screen that comes again": { async walk({ page, pc, open }) {
+    await page.addInitScript("globalThis.taken = []; Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { taken.push(text); } } })");
+    const terminal = pc.terminal("pay"), copies = (text: string): void => terminal.print(`\x1b]52;c;${Buffer.from(text).toString("base64")}\x07`), taken = (): Promise<string[]> => page.evaluate<string[]>("taken");
+    copies("long ago");
+    terminal.print("$ one ");
+    await open(TERMINAL);
+    await shows(page, "one");
+    deepEqual(await taken(), []);
+    copies("just now");
+    await until(async () => (await taken()).length > 0);
+    const before = terminal.opened;
+    terminal.cut();
+    await until(() => terminal.opened > before);
+    terminal.redraw();
+    terminal.print("two ");
+    await shows(page, "two");
+    copies("한글 at last");
+    await until(async () => (await taken()).includes("한글 at last"));
+    deepEqual(await taken(), ["just now", "한글 at last"]);
+  } },
+
+  "keys arrive in the order they were pressed, a press reaches a program that reads the mouse and no other, and none that opens a link": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    const terminal = pc.terminal("pay"), typed = (): string => terminal.typed.replace(HOVERS, "");
+    terminal.print("$ here https://example.com/pull/7\r\n");
+    await open(TERMINAL);
+    await shows(page, "here");
+    await until(() => terminal.sizes.length > 0);
+    await page.evaluate(() => { Object.assign(window, { went: [], open: (url: string) => { (window as unknown as { went: string[] }).went.push(url); return window; } }); });
+    const went = (): Promise<string[]> => page.evaluate(() => (window as unknown as { went: string[] }).went), sizes = [...terminal.sizes];
+    await page.mouse.click(...await wordAt(page, "here"));
+    // none waits for the one before it
+    await Promise.all(["a", "ArrowLeft", "b", "ArrowUp", "Escape", "c"].map((key) => page.keyboard.press(key)));
+    await until(() => typed().endsWith("c"));
+    equal(typed(), "a\x1b[Db\x1b[A\x1bc");
+    // an editor asks for its arrows in another way, and for the mouse
+    terminal.typed = "";
+    terminal.print("\x1b[?1h\x1b[?1000h\x1b[?1006hready");
+    await shows(page, "ready");
+    await page.keyboard.press("ArrowLeft");
+    await until(() => typed() === "\x1bOD");
+    await page.mouse.click(...await wordAt(page, "here"));
+    await until(() => /^ESC OD ESC \[<0;\d+;\d+M ESC \[<0;\d+;\d+m$/u.test(typed().replaceAll("\x1b", " ESC ").trim()));
+    terminal.typed = "";
+    const link = await wordAt(page, "example.com");
+    await page.mouse.move(...link);
+    await see(page.locator(".xterm-cursor-pointer"));
+    await page.mouse.click(...link);
+    await until(async () => (await went()).length > 0);
+    await page.keyboard.press("d");
+    await until(() => typed().endsWith("d"));
+    equal(typed(), "d");
+    deepEqual(await went(), ["https://example.com/pull/7"]);
+    // what is looked for there takes room from nobody
+    await findIn(page, "here");
+    await page.keyboard.press("Escape");
+    deepEqual(terminal.sizes, sizes);
+  } },
+
+  "a password that is half typed is gone once nobody looks at the page, and was in no store of it": { async walk({ page, pc, open }) {
+    const terminal = pc.terminal("pay"), field = page.getByLabel("Password or PIN");
+    terminal.print("$ sudo ls\r\n[sudo] password for one: ");
+    await open(TERMINAL);
+    await field.fill("tulip-in-may");
+    const hides = (is: boolean): Promise<void> => page.evaluate(`Object.defineProperty(document, "hidden", { configurable: true, value: ${is} }); Object.defineProperty(document, "visibilityState", { configurable: true, value: "${is ? "hidden" : "visible"}" }); document.dispatchEvent(new Event("visibilitychange"))`);
+    await hides(true);
+    await hides(false);
+    equal(await field.inputValue(), "");
+    const kept = await page.evaluate<string>(`(async () => {
+      const all = [JSON.stringify(localStorage), JSON.stringify(sessionStorage), document.body.innerText];
+      for (const { name } of await indexedDB.databases()) {
+        const db = await new Promise((done, fail) => { const opened = indexedDB.open(name); opened.onsuccess = () => done(opened.result); opened.onerror = () => fail(opened.error); });
+        for (const store of db.objectStoreNames) all.push(JSON.stringify(await new Promise((done, fail) => { const read = db.transaction(store).objectStore(store).getAll(); read.onsuccess = () => done(read.result); read.onerror = () => fail(read.error); })));
+        db.close();
+      }
+      return all.join("\\n");
+    })()`);
+    ok(!kept.includes("tulip"), "the password was kept");
+    equal(terminal.typed, "");
+  } },
+
+  "a key that is held goes with the next one alone, and one that is locked with each until it is let go of": { async walk({ page, pc, open }) {
+    await chosen(page, { settings: { keyBarItems: [{ type: "modifier", modifier: "ctrl" }, { type: "key", key: "Escape" }, { type: "key", key: "ArrowLeft" }, { type: "key", key: "ArrowLeft", modifiers: { ctrl: false, alt: true, shift: false } }] } });
+    const terminal = pc.terminal("pay"), bar = page.locator(".terminal"), ctrl = bar.getByRole("button", { name: /^Ctrl(, locked)?$/ }), left = bar.locator("[data-key^='key:\"ArrowLeft\"']");
+    const types = async (what: () => Promise<unknown>, sequence: string): Promise<void> => { terminal.typed = ""; await what(); await until(() => terminal.typed.length >= sequence.length); equal(terminal.typed, sequence); }, pressed = (): Promise<string | null> => ctrl.getAttribute("aria-pressed");
+    terminal.print("$ ");
+    await open(TERMINAL);
+    await shows(page, "$");
+    await tap(ctrl);
+    equal(await pressed(), "true");
+    await types(() => tap(left.first()), "\x1b[1;5D");
+    equal(await pressed(), "false");
+    await types(() => tap(left.first()), "\x1b[D");
+    // a letter of the keyboard takes it too, and the next one is a letter
+    await tap(canvas(page));
+    await tap(ctrl);
+    await types(() => page.keyboard.type("c"), "\x03");
+    await types(() => page.keyboard.type("c"), "c");
+    // tapped twice it is locked. A key somebody made has its own, whatever is held
+    await tap(ctrl);
+    await tap(ctrl);
+    await see(bar.getByRole("button", { name: "Ctrl, locked" }));
+    for (let i = 0; i < 2; i++) await types(() => tap(left.first()), "\x1b[1;5D");
+    await types(() => tap(left.last()), "\x1b[1;3D");
+    equal(await pressed(), "true");
+    await tap(ctrl);
+    equal(await pressed(), "false");
+    await types(() => tap(left.first()), "\x1b[D");
+  } },
+
+  "a terminal that another app has taken says so and takes no keys, until somebody opens it here again": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    const terminal = pc.terminal("pay"), taken = page.getByText("Another app has this terminal open.");
+    terminal.print("$ ");
+    await open(TERMINAL);
+    await shows(page, "$");
+    await page.mouse.click(...await middle(canvas(page)));
+    await page.keyboard.type("a");
+    await until(() => terminal.typed === "a");
+    const { opened } = terminal;
+    terminal.lose();
+    await see(taken);
+    await page.keyboard.type("b");
+    equal(terminal.opened, opened);
+    await page.getByRole("button", { name: "Open here" }).click();
+    await until(() => terminal.opened === opened + 1);
+    await gone(taken);
+    await page.mouse.click(...await middle(canvas(page)));
+    await page.keyboard.type("c");
+    await until(() => terminal.typed.endsWith("c"));
+    equal(terminal.typed, "ac");
+  } },
+
   "with Ctrl held a Korean letter is its key, and a whole syllable is none": { async walk({ page, pc, open }) {
     const terminal = pc.terminal("pay"), ctrl = page.getByRole("button", { name: "Ctrl", exact: true });
     terminal.print("$ ");
