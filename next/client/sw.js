@@ -17,6 +17,8 @@ const WORD_MS = 20_000;
 const cache = caches.open("ovis-next"), pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 /** Under this name it has what the PC was told of this device for its alerts (next/client/alerts.ts). */
 const DEVICE = "/v1/alerts";
+/** And under this one where the alert leads that was tapped last (next/client/tapped.ts). */
+const TAPPED = "/~tapped";
 
 self.addEventListener("install", () => { self.skipWaiting(); });
 self.addEventListener("activate", (event) => { event.waitUntil(self.clients.claim()); });
@@ -103,7 +105,7 @@ async function keepPage(answer) {
   const more = await Promise.all(named.filter((path) => /\.(?:css|js)$/.test(path)).map(async (path) => (await all.match(path))?.text() ?? ""));
   // fonts are kept as the browser asks for them, and dropped once no file of this page names them any more
   const fonts = [...[...code, ...more].join().matchAll(/(?:assets|[(`"']\.)\/([\w.-]+\.woff2)/g)].map(([, name]) => `/next/assets/${name}`);
-  const kept = new Set([KEPT, DEVICE, ...files, ...named, ...fonts]);
+  const kept = new Set([KEPT, DEVICE, TAPPED, ...files, ...named, ...fonts]);
   // without the address it came by, which may have had a code in it
   await all.put(KEPT, new Response(html, answer));
   for (const { url } of await all.keys()) if (!kept.has(new URL(url).pathname)) await all.delete(url);
@@ -219,11 +221,18 @@ const tapped = async ({ since }) => since !== undefined && fetch("/v1/alerts/ope
 let taps = 0;
 async function open(alert) {
   const tap = ++taps;
-  const there = alert.pane ? `${behind(alert)}/pane/${encodeURIComponent(alert.pane)}${alert.page ? "/web/-" : ""}${alert.ws ? `?ws=${encodeURIComponent(alert.ws)}` : ""}` : PAGE, all = await windows();
+  const there = alert.pane ? `${behind(alert)}/pane/${encodeURIComponent(alert.pane)}${alert.page ? "/web/-" : ""}${alert.ws ? `?ws=${encodeURIComponent(alert.ws)}` : ""}` : PAGE;
+  // an iPhone starts an app that was ended at its first page, whatever address it is given: that page looks here where to go. In one with what else is waited for, as a browser opens a window only for so long after the tap
+  const [all] = await Promise.all([windows(), alert.pane && cache.then((all) => all.put(TAPPED, Response.json({ open: there, at: Date.now() }))).catch(() => {})]);
   // a window from before an update may still show the earlier page, which knows a pane by these names, or these screens at /next
   const said = (to) => ({ open: new URL(to.url).pathname.startsWith("/next") ? `/next${there}` : there, ...alert.pane && { type: "select-pane", pane_id: alert.pane, machine_id: alert.pc ?? "local", workspace_id: alert.ws ?? null, view: "chat" } });
   const window = all.find(({ focused }) => focused) ?? all[0];
-  if (!window) return self.clients.openWindow(there);
+  if (!window) {
+    const begun = await self.clients.openWindow(there);
+    // and one that stands at another place by now has looked already
+    if (begun && tap === taps && new URL(begun.url).pathname !== new URL(there, location.origin).pathname) begun.postMessage(said(begun));
+    return;
+  }
   // before it is in front, for a phone may refuse that; and after, for a page that slept did not hear it
   window.postMessage(said(window));
   await window.focus().then(() => tap === taps && window.postMessage(said(window)), () => tap === taps && self.clients.openWindow(there));
