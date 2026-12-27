@@ -1,6 +1,6 @@
 import { FIRST, SCREENS, TODAY } from "../protocol/first.ts";
 import type { Entity } from "../protocol/v1.ts";
-import { inItsPlace, overSocket } from "./over-socket.ts";
+import { inItsPlace, overSocket, withRoom } from "./over-socket.ts";
 import { OUT, remember } from "./remember.ts";
 
 /**
@@ -70,14 +70,15 @@ const stay = FIRST_HERE ? { [TODAY]: "1" } : {};
  * together. The news of a PC keeps one for as long as its window is open, and with six windows nothing else went out of
  * any of them. WebSockets are counted apart. Over https the news stays on the one connection that carries everything.
  */
-const areFew = (): boolean => location.protocol === "http:" || (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.nextHopProtocol === "http/1.1";
+const areFew = (): boolean => globalThis.location?.protocol === "http:" || (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.nextHopProtocol === "http/1.1";
 
 const browsers: Way = {
   home: "/next",
   served: true,
   page: null,
   fetch: async (url, init) => {
-    if (!init?.signal || !url.startsWith("/v1/events?") || !areFew()) return globalThis.fetch(url, init);
+    if (!areFew()) return globalThis.fetch(url, init);
+    if (!init?.signal || !url.startsWith("/v1/events?")) return withRoom(() => globalThis.fetch(url, init));
     // where the PC is off, what stands before it answers in its place
     const isThere = async (): Promise<void> => { const { status } = await globalThis.fetch("/api/health?scope=bridge", init); if (status >= 500) throw new Error(`No PC is there: ${status}`); };
     return await overSocket(() => browsers.openSocket(url), isThere, init.signal) ?? globalThis.fetch(url, { ...init, signal: inItsPlace(init.signal) });

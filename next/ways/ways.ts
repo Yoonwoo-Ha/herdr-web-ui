@@ -13023,6 +13023,48 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await until(async () => (await Promise.all(windows.map((one) => one.title()))).every((title) => title === "(1) 결제 중복 막기 · Ovis"));
   } },
 
+  "an answer that is long on its way ends no news where a browser has connections enough": { size: { width: 1280, height: 860 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    let news = 0;
+    page.on("request", (request) => { if (new URL(request.url()).pathname === "/v1/events") news += 1; });
+    // the request in its place does not come to its own end here, however slow the machine is
+    await page.addInitScript(() => {
+      const wait = globalThis.setTimeout;
+      globalThis.setTimeout = ((done: () => void, ms?: number) => wait(done, ms === 6_000 ? 60_000 : ms)) as typeof setTimeout;
+      globalThis.WebSocket = class extends WebSocket { constructor(url: string) { super(url.replace("/v1/", "/none/")); } } as typeof WebSocket;
+    });
+    await open("/next/settings/appearance");
+    const dark = page.getByRole("radiogroup", { name: "Theme", exact: true }).getByRole("radio", { name: "Dark" });
+    await see(dark);
+    await until(() => news === 1);
+    const go = pc.hold(/\/api\/preferences/);
+    await dark.click();
+    await until(() => pc.parts.includes("/api/preferences"));
+    // longer than anybody waits before they look for room
+    await Bun.sleep(1_000);
+    equal(news, 1);
+    go();
+    await until(() => pc.preferences["theme"] === "dark");
+  } },
+
+  "a message goes out of each of seven windows though none of them gets a WebSocket": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    // the first request in its place goes at once here, and those after it stay for 9 s and longer
+    await page.context().addInitScript(() => {
+      const wait = globalThis.setTimeout;
+      globalThis.setTimeout = ((done: () => void, ms?: number) => wait(done, ms === 6_000 ? 100 : ms)) as typeof setTimeout;
+      globalThis.WebSocket = class extends WebSocket { constructor(url: string) { super(url.replace("/v1/", "/none/")); } } as typeof WebSocket;
+    });
+    await open();
+    const windows = [page, ...await Promise.all(Array.from({ length: 6 }, async () => {
+      const next = await page.context().newPage();
+      await next.goto(page.url(), { waitUntil: "commit" });
+      return next;
+    }))];
+    for (const [i, one] of windows.entries()) await write(one, `from ${i}`);
+    await until(() => windows.every((_, i) => pc.typed.includes(`pay gets from ${i}`)));
+  } },
+
   "while its PC is off a page opens no WebSocket for nothing, also when somebody comes back to it": { async walk({ page, pc, open }) {
     await open();
     await see(card(page));
