@@ -267,6 +267,12 @@ function Form({ place, pcs, pc, own, workspace, earlier, tree: wants, setTree, o
   /** The end of a long path says where one is. A browser goes back to its beginning once somebody has left the field. */
   const path = useRef<HTMLInputElement>(null), showEnd = (): void => { requestAnimationFrame(() => { const field = path.current; if (field && field !== document.activeElement) field.scrollLeft = field.scrollWidth; }); };
   useEffect(showEnd, [folder, tree]);
+  // the button beside it may get wider a moment later, and a phone may be folded
+  useEffect(() => {
+    const sizes = new ResizeObserver(showEnd);
+    if (path.current) sizes.observe(path.current);
+    return () => sizes.disconnect();
+  }, [git === null, tree, earlier]);
   // terminals that are in no workspace have no folder in common, but a worktree has its own
   const asks = git === null && workspace?.folder === undefined && !(workspace && tree), unmade = asks && naming !== null && naming.name.trim() !== "";
   const start = async (asked: Change): Promise<void> => {
@@ -337,7 +343,7 @@ function Form({ place, pcs, pc, own, workspace, earlier, tree: wants, setTree, o
     if (first === "" || first === filled.current) setFirst(about);
     filled.current = about;
   }, [about, git, at.busy]);
-  const SEGMENT = "min-h-7 min-w-0 flex-auto truncate rounded-sm px-2 text-sm font-medium text-dim hover:text-text aria-pressed:bg-tab aria-pressed:text-strong aria-pressed:shadow-thumb touch:min-h-10", SEGMENTS = "flex gap-0.5 rounded-md border border-hair bg-track p-0.5 shadow-sunk";
+  const SEGMENT = "min-h-7 min-w-0 flex-auto rounded-sm px-2 py-0.5 text-sm/tight font-medium text-balance text-dim wrap-break-word hover:text-text aria-pressed:bg-tab aria-pressed:text-strong aria-pressed:shadow-thumb touch:min-h-10", SEGMENTS = "flex gap-0.5 rounded-md border border-hair bg-track p-0.5 shadow-sunk";
   const source = !workspace && <div className={SEGMENTS} role="group" aria-label={gitWords.source}>
     {([[false, gitWords.folder], [true, gitWords.git]] as const).map(([is, label]) => <button key={label} type="button" aria-pressed={(git !== null) === is} className={SEGMENT} onClick={() => { if ((git !== null) !== is) beginsAt(is ? "" : null); }}>{label}</button>)}
   </div>;
@@ -372,7 +378,7 @@ function Form({ place, pcs, pc, own, workspace, earlier, tree: wants, setTree, o
             </div>
             {browsing && <Browse {...{ pc, naming, setNaming, making, unname }} at={folder} onPick={setFolder} onDone={(shown) => { if (shown !== folder) setFolder(shown); setBrowsing(false); unname(() => null); }} />}
           </Field> : !tree && !earlier && <Field label={WORDS.folder}><p className="flex min-h-8.5 items-center gap-2 rounded-md border border-dashed border-line-strong px-3 text-sm text-text" title={folder}><FolderOpen size={16} className="flex-none text-dim" /><span className="truncate text-left font-mono [direction:rtl]"><span dir="ltr">{folder}</span></span></p></Field>}
-          {asks && !browsing && known.length > 1 && <Field label={WORDS.recentFolders}><ul className={`flex gap-2 ${every ? "flex-wrap" : "sheet:flex-wrap"}`} aria-label={WORDS.recentFolders}>{(every ? known : known.slice(0, FOLDERS)).map((one) => <li key={one} className="min-w-0"><button type="button" title={one} aria-pressed={one === folder} className={`${CHOICE} rounded-full sheet:px-2.5`} onClick={() => setFolder(one)}><FolderIcon size={14} className="flex-none text-dim sheet:hidden" /><span className="truncate">{nameOf(one)}</span></button></li>)}
+          {asks && !browsing && known.length > 1 && <Field label={WORDS.recentFolders}><ul className="flex flex-wrap gap-1.5 sheet:gap-2" aria-label={WORDS.recentFolders}>{(every ? known : known.slice(0, FOLDERS)).map((one) => <li key={one} className="min-w-0"><button type="button" title={one} aria-pressed={one === folder} className={`${CHOICE} rounded-full px-2.5! wide:gap-1.5`} onClick={() => setFolder(one)}><FolderIcon size={14} className="flex-none text-dim sheet:hidden" /><span className="truncate">{nameOf(one)}</span></button></li>)}
             {!every && known.length > FOLDERS && <li className="flex-none"><button type="button" className={`${CHOICE} rounded-full text-dim`} aria-label={`${t.showMore} +${known.length - FOLDERS}`} title={t.showMore} onClick={() => showEvery(true)}>+{known.length - FOLDERS}</button></li>}</ul></Field>}
           {!workspace && where}
           {tree === "open" && from && <Trees key={from.id} pc={pc} workspace={from} onPick={(path) => void start({ do: "open_worktree", workspace: from.id, path })} />}

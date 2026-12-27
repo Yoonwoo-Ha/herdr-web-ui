@@ -189,7 +189,7 @@ export function KeyBarEditor({ w, children }: { w: SettingsWords; children?: Rea
     </div>
     <div className="flex flex-none flex-col items-center border-t border-hair bg-panel min-[481px]:pb-4">
       <div className={`flex min-h-11 items-center gap-1 px-2 ${wide}`}>
-        <p role="status" className="min-w-0 flex-auto truncate text-xs text-dim">{said?.text ?? (chosen ? `${chosen.type === "panel" || chosen.type === "control" ? name : keyBarItemLabel(chosen)} · ${at + 1}/${items.length}` : k.hint)}</p>
+        <p role="status" className="line-clamp-2 min-w-0 flex-auto text-xs/tight text-dim">{said?.text ?? (chosen ? `${chosen.type === "panel" || chosen.type === "control" ? name : keyBarItemLabel(chosen)} · ${at + 1}/${items.length}` : k.hint)}</p>
         {chosen && <>{tool(k.left(name), ChevronLeft, at === 0, () => apply({ type: "shift", id: picked!, by: -1 }))}{tool(k.right(name), ChevronRight, at === items.length - 1, () => apply({ type: "shift", id: picked!, by: 1 }))}{tool(k.remove(name), Trash2, false, () => remove(picked!))}</>}
         <span className="h-4 w-px flex-none bg-line" aria-hidden="true" />
         {tool(k.undo, Undo2, undo.length === 0, undoLast, undoes)}{tool(k.restore, RotateCcw, layout === DEFAULT_KEY_BAR_LAYOUT, () => apply({ type: "reset" }))}

@@ -107,8 +107,8 @@ export function InstallButton({ pc, agent, is: on, onInstall, w }: Given & { age
   </button>;
 }
 /** An agent that is not there yet. */
-export const InstallTile = (given: ComponentProps<typeof InstallButton>) => <div className="flex min-h-11 items-center gap-2 rounded-md border border-hair bg-frame px-3 py-2 shadow-edge">
-  <Mark agent={{ id: given.agent.id, name: given.agent.name }} size={20} /><span className="min-w-0 flex-1 text-sm/tight font-medium text-dim wrap-anywhere" title={given.agent.name}>{given.agent.name}</span>
+export const InstallTile = (given: ComponentProps<typeof InstallButton>) => <div className="flex min-h-11 items-center gap-2 rounded-md border border-hair bg-frame px-3 py-2 shadow-edge sheet:gap-1.5 sheet:px-2">
+  <Mark agent={{ id: given.agent.id, name: given.agent.name }} size={20} /><span className="min-w-0 flex-1 text-sm/tight font-medium text-dim wrap-break-word" title={given.agent.name}>{given.agent.name}</span>
   <InstallButton {...given} />
 </div>;
 

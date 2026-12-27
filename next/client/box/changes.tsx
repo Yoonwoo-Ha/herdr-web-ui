@@ -83,10 +83,12 @@ export function ChangesBox({ pc, pane, ends }: BoxProps) {
     said={[main !== null && t.comparedWith(main), seen > 0 && t.seenOf(seen, files!.length), hidden > 0 && t.testsHidden(hidden)].filter(Boolean).join(" · ")}>
     <div className="flex flex-none flex-wrap items-center gap-x-1 gap-y-1.5 px-safe-2 py-2">
       <Faces pc={pc} pane={pane} on="changes" />
-      <span className="flex-1" />
-      <button type="button" className={`${TOOL} text-dim aria-pressed:text-accent`} aria-pressed={hides} aria-label={tests} title={!hides && !all?.some(({ path }) => isTest(path)) ? t.noTests : tests} disabled={!hides && !all?.some(({ path }) => isTest(path))} onClick={() => hide(!hides)}>{hides ? <FlaskConicalOff size={16} /> : <FlaskConical size={16} />}</button>
-      <button type="button" className={`${TOOL} text-dim`} aria-label={folds} title={folds} disabled={folders.length === 0} onClick={() => fold(new Set(open ? folders : []))}>{open ? <ChevronsDownUp size={16} /> : <ChevronsUpDown size={16} />}</button>
-      <button type="button" className={`${TOOL} text-dim`} aria-label={t.readAgain} title={t.readAgain} disabled={waits} onClick={() => setReads(reads + 1)}><RefreshCw size={16} /></button>
+      {/* they stay together where they go to a line of their own */}
+      <span className="ml-auto flex items-center gap-x-1">
+        <button type="button" className={`${TOOL} text-dim aria-pressed:text-accent`} aria-pressed={hides} aria-label={tests} title={!hides && !all?.some(({ path }) => isTest(path)) ? t.noTests : tests} disabled={!hides && !all?.some(({ path }) => isTest(path))} onClick={() => hide(!hides)}>{hides ? <FlaskConicalOff size={16} /> : <FlaskConical size={16} />}</button>
+        <button type="button" className={`${TOOL} text-dim`} aria-label={folds} title={folds} disabled={folders.length === 0} onClick={() => fold(new Set(open ? folders : []))}>{open ? <ChevronsDownUp size={16} /> : <ChevronsUpDown size={16} />}</button>
+        <button type="button" className={`${TOOL} text-dim`} aria-label={t.readAgain} title={t.readAgain} disabled={waits} onClick={() => setReads(reads + 1)}><RefreshCw size={16} /></button>
+      </span>
       <Switch label={t.compare}>{SCOPES.map(([of, label]) => <button key={of} type="button" className={PART_OF_SWITCH} aria-pressed={scope === of} onClick={() => setScope(of)}>{label}</button>)}</Switch>
     </div>
     {scope === "commits" && <Commits asked={commits} onAsk={setCommits} />}

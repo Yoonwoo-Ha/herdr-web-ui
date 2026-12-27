@@ -8,17 +8,38 @@ const WORDS = {
 }[language];
 const STANDS_MS = 2_500;
 
-let line: HTMLElement | undefined, timer: ReturnType<typeof setTimeout>;
+let line: HTMLElement | undefined, timer: ReturnType<typeof setTimeout>, hidden: HTMLElement | undefined, over: AbortController | undefined;
+
+/** On a phone what is told takes the place of the title of the page for that moment, as over it neither could be read. */
+function standIn(said: HTMLElement): void {
+  giveBack(said);
+  // one that lies under another page, or is only for a screen reader, is not what somebody sees there
+  hidden = matchMedia("(max-width: 768px)").matches ? [...document.querySelectorAll<HTMLElement>("[data-title]")].findLast((one) => one.getClientRects().length > 0 && getComputedStyle(one).visibility === "visible") : undefined;
+  if (!hidden) return;
+  const { top, left, width, height } = hidden.getBoundingClientRect();
+  Object.assign(said.style, { inset: `${top + height / 2}px auto auto ${left}px`, margin: "0", translate: "0 -50%", maxWidth: `max(${width}px, 12rem)` });
+  hidden.style.visibility = "hidden";
+}
+function giveBack(said: HTMLElement): void {
+  if (hidden) hidden.style.visibility = "";
+  hidden = undefined;
+  Object.assign(said.style, { inset: "", margin: "", translate: "", maxWidth: "" });
+}
 
 /** Says it over whatever is open, for a moment. The line stands there without a word before: a screen reader reads what is said in it, and not what comes with it. */
 export function tell(what: keyof typeof WORDS): void {
   // a dialog that opens hides what is behind it from a screen reader, but nothing that says so of itself
   line ??= document.body.appendChild(Object.assign(document.createElement("p"), { role: "status", ariaLive: "polite", className: "pointer-events-none fixed inset-x-0 top-[calc(var(--top)+.375rem)] z-50 mx-auto w-max max-w-[90%] rounded-full border border-hair-strong bg-raised px-3 py-1.5 text-sm shadow-card empty:opacity-0" }));
-  const said = line;
+  const said = line, moved = (): void => standIn(said);
   clearTimeout(timer);
   said.textContent = "";
   timer = setTimeout(() => {
+    standIn(said);
     said.textContent = WORDS[what];
-    timer = setTimeout(() => { said.textContent = ""; }, STANDS_MS);
+    // a phone may be turned or unfolded meanwhile
+    over?.abort();
+    over = new AbortController();
+    addEventListener("resize", moved, { signal: over.signal });
+    timer = setTimeout(() => { over?.abort(); said.textContent = ""; giveBack(said); }, STANDS_MS);
   }, 50);
 }

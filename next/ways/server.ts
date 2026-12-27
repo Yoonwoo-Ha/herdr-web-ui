@@ -108,6 +108,8 @@ export class ScriptedPc {
   updateRefusal: { code: string; message: string } | null = null;
   readonly updateAsks: { path: string; body: unknown }[] = [];
   countsBlocked = false;
+  /** What else than its runtime goes out. */
+  countsSent: unknown = undefined;
   /** What it counts is not read, though it takes a change. */
   countsUnread = false;
   /** The herdr of this PC as the host tells of it; null where it cannot be updated from here. */
@@ -983,7 +985,7 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
             if (typeof change?.enabled === "boolean") target.telemetryEnabled = change.enabled;
           } else if (target.countsUnread) return new Response(null, { status: 503 });
           const runtime = (target.entities.get("pc") as Pc | undefined)?.runtime ?? "herdr";
-          return Response.json({ enabled: target.telemetryEnabled, blocked_by_env: target.countsBlocked, notice_seen: true, next: null, settings_list: target.telemetryList, counts_generation: 1, active: { runtime } } satisfies Counts & Record<string, unknown>);
+          return Response.json({ enabled: target.telemetryEnabled, blocked_by_env: target.countsBlocked, notice_seen: true, next: null, settings_list: target.telemetryList, counts_generation: 1, active: { runtime }, counts: target.countsSent } satisfies Counts & Record<string, unknown>);
         }
         if (request.method === "GET") return Response.json({ revision: target.preferencesRev, settings: target.preferences });
         if (request.method === "PUT") {

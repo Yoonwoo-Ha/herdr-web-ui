@@ -145,7 +145,7 @@ function AgentsPage({ pcs, own, watchOnly, w }: { pcs: readonly PcView[]; own: P
   const toggle = (id: string) => setOpen((cur) => { const next = new Set(cur); if (!next.delete(id)) next.add(id); return next; });
   const others = !watchOnly && catalog && <>
     {installable.length > 0 && <Fold key={target.address} title={(isBare ? w.agents.installFirst : w.agents.installAnother)(installable.length)} open={isBare}>
-      <div className="grid grid-cols-2 gap-2">{installable.map((a) => <Found key={a.id} text={[a.name, w.agents.install]}><InstallTile pc={target} agent={a} is={installs.of(a.id)} onInstall={() => installs.begin(a.id)} w={w} /></Found>)}</div>
+      <div className="grid grid-cols-2 gap-2 max-[389px]:grid-cols-1">{installable.map((a) => <Found key={a.id} text={[a.name, w.agents.install]}><InstallTile pc={target} agent={a} is={installs.of(a.id)} onInstall={() => installs.begin(a.id)} w={w} /></Found>)}</div>
     </Fold>}
     <NotInstalled pc={target} agents={catalog.agents} of={installs.of} w={w} />
   </>;

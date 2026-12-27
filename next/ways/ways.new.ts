@@ -661,7 +661,8 @@ export const NEW_WAYS: Ways = {
     // it went after the address was looked up
     pc.noGit = true;
     await begin.click();
-    await see(popup.getByText(none, { exact: true }).first());
+    // by the form itself: what the address leads to is looked up anew then, and says it too
+    await see(popup.locator("[role=status]:not(#git-address)").getByText(none, { exact: true }));
     // and before that nobody has to press anything to hear of it
     await open("/next/new");
     await field(page, "Directory").fill(url);

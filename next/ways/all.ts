@@ -7,6 +7,7 @@ import { MENU_WAYS } from "./ways.menus.ts";
 import { NEW_WAYS } from "./ways.new.ts";
 import { PAGE_WAYS } from "./ways.pages.ts";
 import { RECORDED_WAYS } from "./ways.recorded.ts";
+import { ROOM_WAYS } from "./ways.room.ts";
 import { SETTINGS_DEVICES_WAYS } from "./ways.settings-devices.ts";
 import { SETTINGS_WAYS } from "./ways.settings.ts";
 import { TERMINAL_WAYS } from "./ways.terminal.ts";
@@ -15,7 +16,7 @@ import { WAYS } from "./ways.ts";
 import { TYPING_WAYS } from "./ways.typing.ts";
 
 export type Engine = "chromium" | "webkit";
-const ALL = [WAYS, TERMINAL_WAYS, TYPING_WAYS, MENU_WAYS, NEW_WAYS, AGENT_WAYS, THUMB_WAYS, PAGE_WAYS, BROWSER_WAYS, RECORDED_WAYS, SETTINGS_WAYS, KEY_BAR_WAYS, SETTINGS_DEVICES_WAYS, ACCOUNT_WAYS]
+const ALL = [WAYS, TERMINAL_WAYS, TYPING_WAYS, MENU_WAYS, NEW_WAYS, AGENT_WAYS, THUMB_WAYS, PAGE_WAYS, BROWSER_WAYS, RECORDED_WAYS, ROOM_WAYS, SETTINGS_WAYS, KEY_BAR_WAYS, SETTINGS_DEVICES_WAYS, ACCOUNT_WAYS]
   .flatMap((ways) => Object.entries(ways)).flatMap(([name, way]) => [{ name, way, first: true }, ...way.both ? [{ name: `${name}, today's screens first`, way, first: false }] : []]);
 
 interface One { name: string; way: Ways[string]; first: boolean }
