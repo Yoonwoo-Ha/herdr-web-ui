@@ -26,6 +26,12 @@ export function hashOf(text: string): string {
   b = Math.imul(b ^ (b >>> 16), 2_246_822_507) ^ Math.imul(a ^ (a >>> 13), 3_266_489_909);
   return `${text.length}:${(b & 0x1fffff) * 2 ** 32 + (a >>> 0)}`;
 }
+/** The request, a UUID, of a message made of what has this `mark`: the same in each window that sends the same, and another where a letter, a comment or a file of it is another. */
+export function requestFor(mark: string, text: string, files: readonly File[]): string {
+  const all = JSON.stringify([mark, text, ...files.map(({ name, size, lastModified }) => [name, size, lastModified])]);
+  const [a, b, c] = [0, 1, 2].map((turn) => (Number(hashOf(turn + all).split(":")[1]) % 2 ** 48).toString(16).padStart(12, "0")) as [string, string, string];
+  return `${a.slice(0, 8)}-${a.slice(8)}-4${b.slice(0, 3)}-8${b.slice(3, 6)}-${c}`;
+}
 
 /** What somebody opened or folded, also over a reload of this window: a phone drops a page that is out of sight. */
 const KEPT = "ovis:next-opened";

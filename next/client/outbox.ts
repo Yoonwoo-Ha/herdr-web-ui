@@ -139,7 +139,9 @@ export class Outbox {
   };
 
   /** It is over once the message cannot go with this page any more: it is written down, or where it cannot be, settled. */
-  send(address: string, pane: string, what: Sent["what"], /** Of one that its PC has already. */ request = uuid()): Promise<void> {
+  send(address: string, pane: string, what: Sent["what"], /** Of one that its PC has already, or that another window may send as well. */ request = uuid()): Promise<void> {
+    // the other window was first
+    if (this.#items.some((sent) => sent.request === request)) return Promise.resolve();
     const stop = what.kind === "message" ? gaveBack(`${address}|${pane}`) : undefined;
     const sent: Sent = { request, address, pane, made: Date.now(), what, state: "sending", noted: true, ...stop !== undefined && { stop } };
     this.#own.add(request);

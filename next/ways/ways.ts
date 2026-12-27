@@ -1560,7 +1560,92 @@ export const WAYS: Ways = {
     equal(pc.typed.length, 1);
   } },
 
+  "a draft that two windows show goes to the agent once, though Send is pressed in both, and what one of them wrote on goes as well": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open();
+    await see(box(page));
+    const { other, sends, both, andThen } = await besideIt(page, pc);
+    await both("Only once");
+    await sends(page);
+    await until(() => pc.typed.length > 0);
+    equal(await box(other).inputValue(), "Only once");
+    await sends(other);
+    await andThen("Behind it");
+    deepEqual(pc.typed, ["pay gets Only once", "pay gets Behind it"]);
+    // the same words once more are another message
+    await other.reload();
+    await both("Only once");
+    await sends(page);
+    await until(() => pc.typed.length === 3);
+    // what this one wrote meanwhile is its own, also where it is as long
+    await box(other).fill("Only twic");
+    await sends(other);
+    await until(() => pc.typed.length === 4);
+    deepEqual(pc.typed.slice(2), ["pay gets Only once", "pay gets Only twic"]);
+    // a comment alone, and one more that only the other one has
+    const says = async (on: Page, ids: string[]): Promise<void> => {
+      const all = JSON.stringify(ids.map((id) => ({ id, quote: "A passage", comment: `Says ${id}` })));
+      await on.evaluate(`localStorage.setItem("ovis:reply-comments:pay", ${JSON.stringify(all)}); dispatchEvent(new StorageEvent("storage", { key: "ovis:reply-comments:pay" }))`);
+      await see(on.getByRole("button", { name: new RegExp(`^${ids.length} comments? `) }));
+    };
+    await other.reload();
+    await says(page, ["one"]);
+    await sends(page);
+    await until(() => pc.typed.length === 5);
+    // as if this one had not heard yet that it is gone
+    await says(other, ["one"]);
+    await sends(other);
+    await andThen("After the comment");
+    deepEqual(pc.typed.slice(4), ["pay gets > A passage\nSays one", "pay gets After the comment"]);
+    await says(other, ["one", "two"]);
+    await sends(other);
+    await until(() => pc.typed.length === 7);
+    equal(pc.typed[6], "pay gets > A passage\nSays one\n\n> A passage\nSays two");
+  } },
+
+  "a quick reply of the words that stand in the box goes each time it is pressed, and so do those in the box": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "idle" });
+    await page.addInitScript(`localStorage["ovis:settings"] = JSON.stringify({ showQuickReplies: true, quickReplies: ["continue"] })`);
+    await open();
+    const reply = page.getByRole("button", { name: "continue", exact: true });
+    await box(page).fill("continue");
+    for (const times of [1, 2]) {
+      await reply.tap();
+      await until(() => pc.typed.length === times);
+      // what comes sooner than a second is one double tap
+      await page.evaluate("{ const now = Date.now; Date.now = () => now() + 2_000; }");
+    }
+    equal(await box(page).inputValue(), "continue");
+    await page.getByRole("button", { name: "Send", exact: true }).tap();
+    await until(() => pc.typed.length === 3);
+    deepEqual(pc.typed, ["pay gets continue", "pay gets continue", "pay gets continue"]);
+  } },
+
   // a private window of WebKit, as in these ways, keeps no file for another one
+  "a draft with a file that two windows show goes to the agent once, though Send is pressed in both": { on: "chromium", async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open();
+    await see(box(page));
+    const { other, sends, both, andThen } = await besideIt(page, pc);
+    await page.locator("input[type=file]").setInputFiles({ name: "report.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(100) });
+    await both("Read this", 1);
+    await sends(page);
+    await until(() => pc.typed.length === 1);
+    await sends(other);
+    await andThen("The last one");
+    deepEqual(pc.typed, ["pay gets Read this /shop/.ovis/report.pdf", "pay gets The last one"]);
+    // of a file alone it hears first that its mark is gone, and only then that the file is
+    await other.reload();
+    await page.locator("input[type=file]").setInputFiles({ name: "alone.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(100) });
+    await both("", 1, "message");
+    await sends(page);
+    await until(() => pc.typed.length === 3);
+    await sends(other);
+    await andThen("Behind the file");
+    deepEqual(pc.typed.slice(2), ["pay gets  /shop/.ovis/alone.pdf", "pay gets Behind the file"]);
+  } },
+
   "with two windows open a file goes over the line once, and where the one that sends it is closed the other goes on": { on: "chromium", async walk({ page, pc, open }) {
     pc.gone("question:q1");
     await open();
@@ -16003,6 +16088,28 @@ const blocks = async (on: Page): Promise<unknown> => (on.url() === "about:blank"
 }; })`)), letsGo = (on: Page): Promise<unknown> => on.evaluate("ends = true");
 /** The messages of this tab go out by another one that is open: its own never leave it. */
 const handsNothingOver = (page: Page): Promise<unknown> => page.evaluate("{ const { fetch } = window; window.fetch = (to, ...how) => /\\/message$/.test(String(to)) ? new Promise(() => {}) : fetch(to, ...how); }");
+/** Another window beside `page`, and what is done with both. From `both` on, which writes a draft that both show, it hears nothing of the first one until it is loaded anew: as in the moment before it is told. */
+async function besideIt(page: Page, pc: ScriptedPc): Promise<{ other: Page; sends: (on: Page) => Promise<void>; both: (text: string, files?: number, deaf?: true | "message") => Promise<void>; andThen: (text: string) => Promise<void> }> {
+  const other = await page.context().newPage();
+  await other.addInitScript(`for (const type of ["storage", "message"]) for (const at of [window, BroadcastChannel.prototype]) {
+    const add = at.addEventListener;
+    at.addEventListener = function (kind, does, ...rest) { return add.call(this, kind, kind === type && typeof does === "function" ? (event) => { if (globalThis.deaf !== true && globalThis.deaf !== type) does(event); } : does, ...rest); };
+  }`);
+  await other.goto(page.url());
+  await see(box(other));
+  return {
+    other,
+    sends: (on) => on.getByRole("button", { name: "Send", exact: true }).tap(),
+    both: async (text, files = 0, deaf = true) => {
+      await box(page).fill(text);
+      await until(async () => await box(other).inputValue() === text && await other.getByRole("button", { name: /^Remove / }).count() === files);
+      await other.evaluate(`globalThis.deaf = ${JSON.stringify(deaf)}`);
+    },
+    // what goes from the other one after it stands behind it: once that is there, all is that went
+    andThen: async (text) => { await write(other, text); await until(() => pc.typed.includes(`pay gets ${text}`)); },
+  };
+}
+
 async function write(page: Page, text: string): Promise<void> {
   await box(page).fill(text);
   await page.getByRole("button", { name: "Send", exact: true }).tap();

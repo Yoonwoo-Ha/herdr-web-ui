@@ -7,7 +7,7 @@ import { cardOf } from "./chat/card.tsx";
 import { goWith, MOST, useComments, usePassage, went, withComments } from "./chat/comments.ts";
 import { isPicture } from "./chat/rows.ts";
 import { attach as come, drop, isReading, pass, sendOnceRead, useComing } from "./coming.ts";
-import { type Drafts, useLeft } from "./drafts.ts";
+import { type Drafts, isSame, useLeft } from "./drafts.ts";
 import { cameAlone, go } from "./go.ts";
 import { composes, useKey } from "./keys.ts";
 import { onceWhole } from "./once-whole.ts";
@@ -89,7 +89,7 @@ const OVER = "over max-wide:-mt-(--over,0px) max-wide:bg-[linear-gradient(transp
 const GLASS = "max-wide:bg-raised/80 max-wide:backdrop-blur-[20px] max-wide:backdrop-saturate-180 max-wide:contrast-more:bg-raised max-wide:contrast-more:backdrop-filter-none";
 
 /** Where a message is written. What stands in the box belongs to the browser: a script that sets it breaks Korean and Japanese input. */
-export function Composer({ address, pane, front, seen, live, unsaid, earlier, drafts, draftKey, model, asked, lacks, lost, conversation, send, returned }: { address: string; pane: Pane; front: boolean; /** Its chat is on the screen. */ seen: boolean; /** Its PC is there. */ live: boolean; /** Where the earlier conversations of its folder are listed; null where that list has none of its program. */ earlier: (() => Promise<string | null>) | undefined; /** Nobody has said anything in this chat yet. */ unsaid: boolean; drafts: Drafts; draftKey: string; model: ModelControl; asked: Asked | undefined; /** Why what is in the box again did not go. */ lacks: string | null; /** What did not go, and comes back into the box. */ lost: Back; conversation: () => string | null; send: (text: string, files: readonly File[]) => Promise<void>; /** Takes that, and what a stop gave back. */ returned: (messages: Back) => void }) {
+export function Composer({ address, pane, front, seen, live, unsaid, earlier, drafts, draftKey, model, asked, lacks, lost, conversation, send, returned }: { address: string; pane: Pane; front: boolean; /** Its chat is on the screen. */ seen: boolean; /** Its PC is there. */ live: boolean; /** Where the earlier conversations of its folder are listed; null where that list has none of its program. */ earlier: (() => Promise<string | null>) | undefined; /** Nobody has said anything in this chat yet. */ unsaid: boolean; drafts: Drafts; draftKey: string; model: ModelControl; asked: Asked | undefined; /** Why what is in the box again did not go. */ lacks: string | null; /** What did not go, and comes back into the box. */ lost: Back; conversation: () => string | null; send: (text: string, files: readonly File[], mark?: string) => Promise<void>; /** Takes that, and what a stop gave back. */ returned: (messages: Back) => void }) {
   const box = useRef<HTMLTextAreaElement>(null), picker = useRef<HTMLInputElement>(null);
   const given = useSyncExternalStore(drafts.subscribe, drafts.given);
   const draft = useSyncExternalStore(drafts.subscribe, () => drafts.of(draftKey));
@@ -243,7 +243,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
       return void earlier().then((to) => {
         const here = box.current;
         if (!here || here.value !== text) return;
-        if (!to) say(text, []);
+        if (!to) sayDraft(text, []);
         here.value = "";
         write("");
         if (to) go(to);
@@ -258,10 +258,10 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
       // a comment that was written since stays for the next message
       const { text, files } = drafts.of(draftKey), along = waiting(text).filter(({ id }) => first.some((one) => one.id === id));
       if (!text.trim() && files.length === 0 && along.length === 0) return;
-      say(text, files, along);
+      sayDraft(text, files, along);
       drafts.put(draftKey, { text: "", files: [] });
     }));
-    say(field.value, files, first);
+    sayDraft(field.value, files, first);
     field.value = "";
     write("", []);
   };
@@ -281,8 +281,14 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
     }, () => setRefused(t.connection.lost)).finally(() => { asking.current = false; });
     return true;
   };
-  const say = (text: string, files: readonly File[], first = waiting(text)): void => {
-    went(draftKey, first, send(withComments(first, text), files));
+  const say = (text: string, files: readonly File[], first = waiting(text), mark?: string): void => {
+    // a comment goes out once, and so does what it goes with, also where nothing was written
+    went(draftKey, first, send(withComments(first, text), files, mark ?? first[0]?.id));
+  };
+  /** What stands in the box, by its mark: only for who empties the box then. What leaves it as it is, as a quick reply of the same words, would use up the mark, and the draft would never go. */
+  const sayDraft = (text: string, files: readonly File[], first = waiting(text)): void => {
+    const shown = drafts.of(draftKey);
+    say(text, files, first, isSame(shown, { text, files, to: undefined }) ? shown.mark : undefined);
   };
 
   const does = working && model.known && nothing ? "stop" : nothing ? "nothing" : "send";

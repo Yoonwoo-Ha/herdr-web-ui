@@ -1,5 +1,6 @@
 import { inTime, kept, keptUnder, onKept, STORE_MS, write } from "./kept.ts";
 import { later } from "./later.ts";
+import { uuid } from "./outbox.ts";
 import type { PcView } from "./pc.ts";
 import { paneOf } from "./pcs.ts";
 import { isTaken, leased, LEASE_MS, oldName, oldPane, recall, remember } from "./remember.ts";
@@ -7,7 +8,7 @@ import { fits, keptRun, runOf, RUNTIME } from "./run.ts";
 import { soon } from "./soon.ts";
 
 /** What somebody has written and not sent, for one pane; `to` is the question it was begun as an answer to. */
-export interface Draft { text: string; files: readonly File[]; to?: string | undefined }
+export interface Draft { text: string; files: readonly File[]; to?: string | undefined; /** Its mark, the same in every window that shows it. With what goes out it makes the request (`requestFor` in outbox.ts), so that goes once, whichever of them sends it. */ mark?: string | undefined }
 const NOTHING: readonly File[] = [], NONE: Draft = { text: "", files: NOTHING };
 /** Whether nothing was written, chosen or taken out between the two. */
 export const isSame = (one: Partial<Draft>, other: Partial<Draft>): boolean => one.text === other.text && one.to === other.to && one.files!.length === other.files!.length && one.files!.every((file, i) => file === other.files![i]);
@@ -15,6 +16,8 @@ export const isSame = (one: Partial<Draft>, other: Partial<Draft>): boolean => o
 const MESSAGE = "ovis:composer-draft:", LINE = "|line", GONE = "ovis:next-gone-pc";
 /** Where the old client has the words of a pane: what is begun in one of the two goes on in the other. `|line` behind a pane is what waits for its terminal. */
 const placeOf = (pane: string): string => pane.endsWith(LINE) ? `ovis:terminal-line:${oldPane(pane.slice(0, -LINE.length))}` : MESSAGE + oldPane(pane);
+/** Beside the words, the mark of the draft from its first letter until it is sent or emptied. */
+const MARK = "ovis:next-draft-mark:";
 const addressOf = (pane: string): string => pane.slice(0, pane.indexOf("|"));
 
 /** What that place does not have: files, an answer, words it may not or cannot take. `secret`: the words stand on no disk. */
@@ -85,7 +88,7 @@ export class Drafts {
     window.addEventListener("storage", ({ key, newValue }) => {
       if (key === null || key === GONE) { const now = recall(GONE) ?? ""; if (now !== this.#gone) { this.#gone = now; this.#tell(); } }
       const looked = key === null || MAY_HOLD.test(key) ? forgetOld(key ?? undefined) : null;
-      if (key === null || /^ovis:(?:composer|terminal-line|pane-lifetime|pending|queue)/.test(key)) this.#again();
+      if (key === null || /^ovis:(?:next-draft-mark|composer|terminal-line|pane-lifetime|pending|queue)/.test(key)) this.#again();
       // words left their panes there; a copy did not
       if (!key?.startsWith("ovis:unsent:") || !newValue) return;
       const { machine_id, copy } = JSON.parse(newValue) as { machine_id: string; copy?: true }, address = [...this.#runs.keys()].find((one) => oldName(one) === machine_id);
@@ -201,7 +204,10 @@ export class Drafts {
     const { text, files } = draft, to = text || files.length > 0 ? draft.to : undefined, over = this.of(pane).to !== undefined, place = over || to !== undefined ? null : this.#place(pane);
     const shared = keeps && text !== "", stands = place !== null && put(place, shared ? text : null) && shared, id = this.#id(pane);
     this.#keep(id, { files, to, ...text && !stands && { text }, ...!keeps && { secret: true } });
-    const now = over && to === undefined ? this.#read(pane) : text || files.length > 0 ? draft : NONE;
+    // before another window hears of the words
+    const isMarked = place?.startsWith(MESSAGE) && (stands || (!text && files.length > 0));
+    if (!isMarked) remember(MARK + pane, null); else if (recall(MARK + pane) === null) remember(MARK + pane, uuid());
+    const now = over && to === undefined ? this.#read(pane) : text || files.length > 0 ? { ...draft, mark: isMarked ? recall(MARK + pane) ?? undefined : undefined } : NONE;
     if (now.text !== text) this.#given += 1;
     this.#shown.set(pane, now);
     this.#tell();
@@ -239,15 +245,17 @@ export class Drafts {
     // a moment later, so that it is over by then
     if (until !== null && until > this.#until) { this.#until = until; setTimeout(() => { this.#again(); }, until + LEASE_MS - Date.now() + 50); }
     const all = [text, there].filter(Boolean).join(pane.endsWith(LINE) ? " " : "\n\n");
-    return all || files.length > 0 ? { text: all, files, ...to !== undefined && { to } } : NONE;
+    return all || files.length > 0 ? { text: all, files, ...to !== undefined ? { to } : { mark: place === null ? undefined : recall(MARK + pane) ?? undefined } } : NONE;
   }
   #again(): void {
     let fresh = false;
     for (const [pane, was] of this.#shown) {
       const now = this.#read(pane, was);
-      if (isSame(now, was)) continue;
+      const same = isSame(now, was);
+      // the window that sent it takes the mark away before the files are gone from the store: it is that draft still
+      if (same && (now.mark ?? was.mark) === was.mark) continue;
       this.#shown.set(pane, now);
-      fresh = true;
+      if (!same) fresh = true;
     }
     if (fresh) this.#given += 1;
     this.#tell();

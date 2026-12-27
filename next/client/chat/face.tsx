@@ -8,6 +8,7 @@ import { go, led } from "../go.ts";
 import { Held } from "../held.tsx";
 import { useModel } from "../model.tsx";
 import { brought, useViewEnds } from "../view.ts";
+import { requestFor } from "./left-open.ts";
 import { act as ask, answerTo, isOpen, isTrouble, openedIn, type Sent, uuid } from "../outbox.ts";
 import { later } from "../later.ts";
 import { isOn, linkTo, questionIn, workspacesOf } from "../pcs.ts";
@@ -67,7 +68,7 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer }
   const unsaid = useSyncExternalStore(reader.subscribe, () => reader.view()?.entries.length === 0);
   const chat = useRef<Shown>(null);
   /** Whoever says something wants to see it there, and what comes of it, also from further up. */
-  const send = useCallback((what: Sent["what"]): Promise<void> => { if (what.kind === "message") chat.current?.toEnd(); return outbox.send(address, pane.id, what); }, [outbox, address, pane.id]);
+  const send = useCallback((what: Sent["what"], request?: string): Promise<void> => { if (what.kind === "message") chat.current?.toEnd(); return outbox.send(address, pane.id, what, request); }, [outbox, address, pane.id]);
   const act = useMemo((): Acts => ({
     terminal,
     now: pc.watch ? null : async () => {
@@ -135,7 +136,7 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer }
       {/* a dialog that only the terminal can answer leaves nothing to write */}
       {!pc.watch && pane.agent && (!question || question.write || question.options.length > 0) && <Composer address={address} pane={now} front={front} seen={seen} live={connected} earlier={place && (() => import("../new.tsx").then(({ earlierOf }) => earlierOf(pc, place, pane)).catch(() => null))} unsaid={unsaid} drafts={drafts} draftKey={draftKey} model={model} asked={question && { question, answered, answer }} conversation={() => reader.end().conversation}
         lacks={lacks} lost={lost} returned={returned}
-        send={(text, files) => { setLacks(null); return send({ kind: "message", text, files: files.map((file) => ({ name: file.name, file })), ...reader.end() }); }} />}
+        send={(text, files, mark) => { setLacks(null); return send({ kind: "message", text, files: files.map((file) => ({ name: file.name, file })), ...reader.end() }, mark === undefined ? undefined : requestFor(mark, text, files)); }} />}
     </Reaches>
   );
 }
