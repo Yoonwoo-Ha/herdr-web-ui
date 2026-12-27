@@ -270,7 +270,8 @@ export function DevicesSettings({ pcs, watchOnly, on, load, children }: { pcs: r
       } else {
         const err = await relayAction("reset-identity", undefined, false);
         if (err) return fail(err);
-        setConfirm(null);
+        // with the old name go the devices that came by it, and the account of the PC
+        setConfirm(null); await lookAgain(devices?.some((one) => one.current && one.via_relay) ?? false);
       }
     } catch {
       fail(t.maybeDone);

@@ -68,6 +68,10 @@ export interface PcDevicesState {
   relayApprover: boolean;
   relayStatus: MockRelayStatus | null;
   relayFail: boolean;
+  /** Its list of devices cannot be read, so that it gives up no name of the relay. */
+  relayKeepsName: boolean;
+  /** How often it got another name on the relay. */
+  relayNames: number;
   /** Why it does not start, as the host tells it: off, with the reason, and answer 500. */
   relayStartError: string | null;
   /** It answers before its relay is there, which is until this is false. */
@@ -90,7 +94,7 @@ export function createDevicesState(): PcDevicesState {
     accountId: null, accountProvider: null, accountAddRequired: false, accountGone: false, accountWaiting: false, accountStrict: null, accountFail: false,
     devices: [], devicesFail: false, deviceMutateFail: false, revokeFail: false, revokeAllLocalOnly: false, deviceChecks: 0, deviceLists: 0, checkTakes: Promise.resolve(), checkComes: Promise.resolve(), listTakes: Promise.resolve(),
     pendingCode: null, pairCancels: [], usesAtOnce: null, pairTtlMs: 600_000, pairFail: false, pairRefused: false, pairInVain: false, pairRateLimited: false, pairCounter: 0, relayApprover: true,
-    relayStatus: { phase: "off", blocked: null, error: null, sessions: 0, direct: { on: false } }, relayFail: false, relayStartError: null, relayWaits: false,
+    relayStatus: { phase: "off", blocked: null, error: null, sessions: 0, direct: { on: false } }, relayFail: false, relayKeepsName: false, relayNames: 0, relayStartError: null, relayWaits: false,
     relayUsage: { session: { sent: 0, received: 0, seconds: 0 }, today: { sent: 0, received: 0 }, last_7_days: { sent: 0, received: 0 } },
     auditPath: "/home/me/.ovis/audit.jsonl", auditError: null,
     machineFail: null, addressPcRefusal: null, addressPcAdds: [],
@@ -251,6 +255,11 @@ export async function handleDevicesApi(request: Request, pathname: string, query
     if (op === "reset-identity") {
       if (d.accountId !== null && !d.ownWindow) return fail(403, "local_required", "Resetting the relay identity is done at that PC");
       if (d.relayStatus.blocked === "serve_only") return Response.json(d.relayStatus, { status: 409, headers: NO_STORE });
+      if (d.relayKeepsName) return fail(503, "gate_unavailable", "Cannot reset the relay identity while this PC's paired device registry is unreadable.");
+      d.relayNames += 1;
+      if (d.devices.some((one) => one.current && one.via_relay)) gone(own);
+      d.devices = d.devices.filter((one) => !one.via_relay);
+      d.accountId = d.accountProvider = null;
       d.relayStatus = { ...d.relayStatus, blocked: null, phase: d.relayStatus.phase === "off" ? "off" : "online", error: null };
       return Response.json(d.relayStatus, { headers: NO_STORE });
     }

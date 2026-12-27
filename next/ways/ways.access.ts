@@ -17,6 +17,18 @@ function asked(page: Page, method: string, path: RegExp): string[] {
 const has = (on: Locator): Promise<void> => until(() => on.evaluate((one) => one === document.activeElement));
 const paired = (pc: ScriptedPc): void => { pc.gone("question:q1"); Object.assign(pc.dev, { authVia: "token", tokenConfigured: true, devices: [device(1, "Old phone"), device(2, "Work Mac")] }); };
 
+const KB = 1024, NONE = { sent: 0, received: 0 };
+/** What went out to the PC for its relay. */
+function askedOfRelay(page: Page): string[] {
+  const all: string[] = [];
+  page.on("request", (request) => { const { pathname } = new URL(request.url()); if (request.method() === "POST" && pathname.startsWith("/api/relay/")) all.push(pathname.slice("/api/relay/".length)); });
+  return all;
+}
+const more = async (page: Page): Promise<void> => { await page.getByText("More settings").click(); await see(page.getByText("Remote action log")); };
+const row = (page: Page, name: string): Locator => page.locator("[data-row]").filter({ hasText: name });
+/** A PC that is reached through the relay, by whoever sits at it. */
+const online = (pc: ScriptedPc, sessions = 0): void => { pc.gone("question:q1"); pc.dev.relayStatus = { phase: "online", blocked: null, error: null, sessions, direct: { on: false } }; };
+
 export const ACCESS_WAYS: Ways = {
   "all devices are revoked only by a yes, and where the PC cannot save that it says that none was, and can be asked again": { ...DESKTOP, async walk({ page, pc, open }) {
     paired(pc);
@@ -196,5 +208,128 @@ export const ACCESS_WAYS: Ways = {
     pc.watch = false;
     pc.cut();
     await see(page.getByRole("button", { name: "Sign in again to Claude · sam@example.com" }));
+  } },
+
+  "what went through the relay is told for each PC by session, day and week, within its card on a phone, and not at all where nothing did": { size: { width: 390, height: 844 }, async walk({ page, pc, pcs, open }) {
+    online(pc);
+    let told = 0;
+    page.on("requestfinished", (request) => { if (new URL(request.url()).pathname.endsWith("/relay/usage")) told += 1; });
+    await open("/settings/devices");
+    await more(page);
+    await see(page.getByText("Ovis relay", { exact: true }));
+    // this PC and the two behind it have said that nothing did
+    await until(() => told >= 3);
+    await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+    equal(await page.getByText("Relay data").count(), 0);
+    pc.dev.relayUsage = { session: { sent: 2 * KB, received: 3 * KB, seconds: 120 }, today: { sent: 4 * KB, received: 5 * KB }, last_7_days: { sent: 6 * KB, received: 1234567 * KB } };
+    pcs.get("mini")!.dev.relayUsage = { session: { ...NONE, seconds: 5 }, today: NONE, last_7_days: { sent: 9 * KB, received: 0 } };
+    await page.reload();
+    await more(page);
+    const tables = page.getByRole("table");
+    await until(() => told >= 6);
+    await until(async () => await tables.count() === 2);
+    // the third PC has none, as nothing of it went that way
+    const all = await tables.evaluateAll((every) => every.map((table) => [table.previousElementSibling!.textContent, ...[...table.querySelectorAll("tbody tr")].map((row) => [...row.children].map((cell) => cell.textContent.replace(/\s/g, " ")).join(" | "))]));
+    deepEqual(all, [["쓰래드리퍼This PC", "Since Ovis started 2m ago | 2 KB | 3 KB", "Today | 4 KB | 5 KB", "Last 7 days | 6 KB | 1.2 GB"], ["맥미니", "Since Ovis started 5s ago | 0 B | 0 B", "Today | 0 B | 0 B", "Last 7 days | 9 KB | 0 B"]]);
+    // the card is what has the edge around it, whatever stands between
+    const within = await tables.evaluateAll((every) => every.map((table) => {
+      let card: Element = table;
+      while (getComputedStyle(card).borderTopLeftRadius === "0px") card = card.parentElement!;
+      const { left, right } = card.getBoundingClientRect(), own = table.getBoundingClientRect();
+      return card !== document.documentElement && right <= innerWidth && own.left >= left && own.right <= right;
+    }));
+    deepEqual(within, [true, true]);
+    equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true);
+  } },
+
+  "a relay that does not start says why, and is tried again from there": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.dev.relayStartError = "Could not start the relay.";
+    const sent = askedOfRelay(page), relay = page.getByRole("switch", { name: "Let this PC be reached from anywhere" });
+    await open("/settings/devices");
+    await more(page);
+    await see(page.getByText("Off. Nothing goes through the relay."));
+    await relay.click();
+    const alert = page.getByRole("alert").filter({ hasText: "Could not start the relay." });
+    await see(alert);
+    equal(await relay.getAttribute("aria-checked"), "false");
+    pc.dev.relayStartError = null;
+    await alert.getByRole("button", { name: "Retry" }).click();
+    await see(page.getByText("Online · Incoming connections to this PC (0)"));
+    await gone(alert);
+    deepEqual([await relay.getAttribute("aria-checked"), sent], ["true", ["start", "start"]]);
+  } },
+
+  "the PC gets another name on the relay only by a yes, and keeps the one it has where that failed": { ...DESKTOP, async walk({ page, pc, open }) {
+    online(pc, 2);
+    pc.dev.devices = [device(1, "Old phone"), device(2, "Phone of the relay", { via_relay: true })];
+    Object.assign(pc.dev, { accountId: "0123456789abcdef", accountProvider: "github" });
+    const sent = askedOfRelay(page), sure = page.getByRole("alertdialog"), reset = row(page, "Reset relay identity").getByRole("button", { name: "Reset" });
+    await open("/settings/devices");
+    await more(page);
+    await see(page.getByText("Online · Incoming connections to this PC (2)"));
+    await reset.click();
+    await see(sure.getByText("Phones paired through the relay will need to scan a new code."));
+    await sure.getByRole("button", { name: "Cancel" }).click();
+    await gone(sure);
+    deepEqual([sent, pc.dev.relayNames], [[], 0]);
+    pc.dev.relayKeepsName = true;
+    await reset.click();
+    await sure.getByRole("button", { name: "Reset" }).click();
+    await see(sure.getByText("Cannot reset the relay identity while this PC's paired device registry is unreadable."));
+    deepEqual([pc.dev.relayNames, pc.dev.devices.length], [0, 2]);
+    await see(page.getByText("Phone of the relay"));
+    pc.dev.relayKeepsName = false;
+    await sure.getByRole("button", { name: "Reset" }).click();
+    await gone(sure);
+    deepEqual([sent, pc.dev.relayNames], [["reset-identity", "reset-identity"], 1]);
+    // whoever came by the old name is out, and so the PC is of its account: the page shows neither any more
+    await gone(page.getByText("Phone of the relay"));
+    await gone(page.getByText("0123456789ab"));
+    await see(page.getByText("Old phone"));
+  } },
+
+  "a device that came by the relay and resets its name from beside the PC is out itself, and sees nothing of before": { ...DESKTOP, async walk({ page, pc, open }) {
+    online(pc);
+    Object.assign(pc.dev, { authVia: "device", devices: [device(1, "Old phone"), device(2, "This browser", { via_relay: true, current: true })] });
+    const sure = page.getByRole("alertdialog");
+    for (const lost of [false, true]) {
+      Object.assign(pc.dev, { signedOut: false, devices: [device(1, "Old phone"), device(2, "This browser", { via_relay: true, current: true })] });
+      await open("/settings/devices");
+      await more(page);
+      await row(page, "Reset relay identity").getByRole("button", { name: "Reset" }).click();
+      // where the PC says nothing any more to one that it has let out
+      if (lost) await page.route("**/api/health?scope=bridge", (route) => route.abort());
+      await sure.getByRole("button", { name: "Reset" }).click();
+      await until(() => pc.dev.signedOut);
+      await gone(page.getByText("This browser"));
+      await gone(page.getByText("Old phone"));
+    }
+  } },
+
+  "a PC that is reached by Tailscale Serve alone offers no relay, and says why": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.dev.relayStatus = { phase: "off", blocked: "serve_only", error: null, sessions: 0 };
+    await open("/settings/devices");
+    await more(page);
+    await see(page.getByText("Blocked: OVIS_TAILSCALE_SERVE_ONLY says tailscale serve is the only way in."));
+    equal(await page.getByRole("switch", { name: "Let this PC be reached from anywhere" }).count() + await page.getByText("Reset relay identity").count(), 0);
+  } },
+
+  "a device says by which way it is here and how far that is, and one of the relay that has gone says since when": { ...DESKTOP, async walk({ page, pc, open }) {
+    online(pc);
+    const ago = (minutes: number): string => new Date(Date.now() - minutes * 60_000).toISOString(), one = (id: number, label: string, rest: Partial<MockPairedDevice>): MockPairedDevice => ({ id: String(id).padStart(16, "0"), label, role: "drive", created_at: "2026-12-20T00:00:00Z", last_seen_at: ago(0), current: false, via_relay: true, ...rest });
+    pc.dev.devices = [one(1, "Phone here", { connection: { route: "relay", rtt_ms: 41.6, since: ago(3) } }), one(2, "Phone at home", { connection: { route: "lan", rtt_ms: null, since: ago(3) } }), one(3, "Phone that left", { last_seen_at: ago(200) }), one(4, "Browser of the house", { last_seen_at: ago(200), via_relay: undefined } as unknown as Partial<MockPairedDevice>)];
+    await open("/settings/devices");
+    await see(page.getByText("Phone here"));
+    const says = async (label: string): Promise<string> => (await row(page, label).first().innerText()).replaceAll("\n", " ");
+    ok((await says("Phone here")).includes("Connected to this PC now · Relay · 42 ms"), await says("Phone here"));
+    const home = await says("Phone at home");
+    ok(home.includes("Connected to this PC now · Same network") && !home.includes(" ms"), home);
+    ok((await says("Phone that left")).includes("Offline · last seen 3h ago"), await says("Phone that left"));
+    // a browser that is not on the relay may be open all the same
+    const house = await says("Browser of the house");
+    ok(house.includes("Last seen 3h ago") && !house.includes("Offline"), house);
+    await until(async () => await page.getByRole("button", { name: "Check now" }).count() === 1);
   } },
 };
