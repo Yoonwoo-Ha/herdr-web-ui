@@ -53,7 +53,7 @@ type Opens = (away: (yes: boolean) => void) => OpenOtherPc;
 /** As today's shell opens the PCs beside the page's own: by the account where it lists the PC, else by the pairing, and in an app also without the relay. `away` hears what the relay says of the PC long before the wait for it is over. */
 const opens: Opens = (away) => browserPcOpen(undefined, (offer, options) => {
   const direct = nativeDirectSocket();
-  return openRelayTransport(offer, { ...options, onAssigned: (online) => { away(online === false); }, ...direct ? { directSocket: direct, directTailnet: nativeDirectTailnet() } : {} });
+  return openRelayTransport(offer, { ...options, watchSilence: true, onAssigned: (online) => { away(online === false); }, ...direct ? { directSocket: direct, directTailnet: nativeDirectTailnet() } : {} });
 });
 
 /** One PC this device reaches by itself. Its connection is opened by the first request, and then held by the transport. */
@@ -113,7 +113,9 @@ export class PhonePc {
   /** Somebody does not want to wait for the next try. */
   again(): void {
     this.#soon();
-    if (this.#transport?.route === undefined) this.#transport?.reconnectNow?.();
+    const transport = this.#transport;
+    if (transport?.route === undefined) transport?.reconnectNow?.();
+    else void transport.probeCarrier?.();
   }
   #soon(): void { if (this.#failed) this.#failed = { ...this.#failed, until: 0, pause: AGAIN_MS }; }
 

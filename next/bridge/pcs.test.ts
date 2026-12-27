@@ -24,6 +24,18 @@ function reached(answer: (target: string) => Response, version = "0.6.0") {
 const turn = (): Promise<void> => new Promise((done) => { setImmediate(done); });
 const stream = (): Response => new Response("data: {}\n\n", { headers: { "content-type": "text/event-stream" } });
 
+it("checks even a carrier that still looks open, and retries a disconnected one", async () => {
+  const calls: string[] = [];
+  const transport = { route: "relay" as "relay" | undefined, close() {}, probeCarrier() { calls.push("probe"); }, reconnectNow() { calls.push("retry"); } };
+  const pc = new PhonePc({ server_id: "a".repeat(32) } as OtherPcCandidate, () => {}, () => async () => transport as unknown as OtherPcTransport);
+  await pc.connected();
+  pc.again();
+  transport.route = undefined;
+  pc.again();
+  expect(calls).toEqual(["probe", "retry"]);
+  pc.close();
+});
+
 it("lets what only listens wait for the connection, and says of all else at once that the PC has not heard of it", async () => {
   const { pc, asked, route } = reached(stream);
   await pc.connected();
