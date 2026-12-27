@@ -11780,6 +11780,24 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await stands("/pane/pay/terminal");
   } },
 
+  "a wide window opens the pane that a link showed as a chat as a chat again": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    // nobody pressed for the chat in this page: the address named it, where a wide window opens a terminal by itself
+    for (const link of ["/pane/pay", "/pane/pay/chat"]) {
+      await open(link);
+      await see(page.getByRole("log"));
+      await page.goto("about:blank");
+      await open("/");
+      await until(() => new URL(page.url()).pathname === "/pane/pay");
+      await see(page.getByRole("log"));
+    }
+    // nobody chose it: once another pane was looked at, this one opens with its terminal as before
+    equal(await page.evaluate("localStorage['ovis:view:pay'] ?? null"), null);
+    await open("/pane/count/terminal");
+    await written(page);
+    equal(await page.getByRole("link", { name: "결제 중복 막기" }).first().getAttribute("href"), "/pane/pay/terminal");
+  } },
+
   "what was begun in a pane that is not there any more does not go on in the one that is opened instead": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, pcs, open }) {
     const stands = (path: string): Promise<void> => until(() => new URL(page.url()).pathname === path), mini = pcs.get("mini")!;
     pc.gone("question:q1");

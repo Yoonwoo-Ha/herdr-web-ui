@@ -5,7 +5,7 @@ import { onClosed } from "./closed.ts";
 import { keep } from "./kept.ts";
 import { isSaid, PcConnection, type PcKept, type PcView } from "./pc.ts";
 import { standing } from "./placing.ts";
-import { oldName, oldPane, recall, remember } from "./remember.ts";
+import { LAST, oldName, oldPane, recall, remember } from "./remember.ts";
 import { fits, runOf } from "./run.ts";
 import { onHidden, saved, settings, touch } from "./settings.ts";
 import { HOME, isElsewhere, isReached, type Reached, reached, SERVED } from "./way.ts";
@@ -154,6 +154,8 @@ export function besideOf(was: PcView, now: PcView, pane: string): string | undef
   const left = [...tabs.slice(at), ...tabs.slice(0, at).reverse(), newer].map((panes) => panes.filter((id) => paneOf(now, id)));
   return lastOf(now.address, left.find((panes) => panes.length > 0) ?? []);
 }
+/** The face that the pane was left with, where it is the last one that this device showed: a link may have named another than it would open with by itself, and that is nobody's choice for the days to come. */
+const leftWith = (pc: PcView, pane: string): string | undefined => { const last = recall(LAST), chat = linkTo(pc, pane, "").slice(HOME.length); return last === chat || last === `${chat}/chat` ? "" : last === `${chat}/terminal` ? "terminal" : undefined; };
 /** Where a window goes that was not told where: to the pane that was looked at last on this device, of those there are; where these screens are new to it, to the one today's showed last; else to the first agent of its own PC, or its first terminal. `waits`: wait for a PC that is still connecting instead of skipping to an earlier one. `guesses`: false for whoever has a list to choose from where nothing was looked at yet. */
 export function lastLooked(pcs: readonly PcView[], waits = true, guesses = true): string | undefined {
   // the page's own PC comes back first, and says a moment later how the others do
@@ -163,7 +165,7 @@ export function lastLooked(pcs: readonly PcView[], waits = true, guesses = true)
   const all = held.flatMap((pc) => workspacesOf(pc).flatMap((workspace) => panesOf(pc, workspace)).map((pane) => ({ pc, pane }))), own = all.filter(({ pc }) => pc === page);
   for (const key of viewed()) {
     const found = all.find(({ pc, pane }) => key === `${pc.address}|${pane.id}`);
-    if (found) return linkTo(found.pc, found.pane.id);
+    if (found) return linkTo(found.pc, found.pane.id, leftWith(found.pc, found.pane.id));
     if (waits && pcAt(held, key)?.connection === "connecting") return undefined;
   }
   // with a `page` it was kept on app.ovis.sh, where each page calls another PC its own
