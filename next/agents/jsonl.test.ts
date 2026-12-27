@@ -171,3 +171,19 @@ it("reads a record it follows once, and then what is new in it, each line one ti
   writeFileSync(file, line(said("go")) + step("lint", { background: "lint" }));
   expect(await work(file)).toEqual({ background: true });
 });
+
+it("says what was said first as its chat has it, and nothing where that is not certain", async () => {
+  const root = `${written}`, secret = line(said("The key is FIXTURE_SECRET"), null), after = [line(said("Reading", "text"))];
+  expect(await records.first!(record(secret, ...after))).toBe("The key is FIXTURE_SECRET");
+  // somebody went back to before it
+  expect(await records.first!(record(secret, ...after, line(said("Fix the\nlogin"), null)))).toBe("Fix the login");
+  // a program wrote in their place, or it is a command
+  expect(await records.first!(record(line(said("<hc>t3 has ended</hc>"), root), line(said("/model opus")), line(said("Look at the cart"))))).toBe("Look at the cart");
+  // what comes after so much is not read
+  expect(await records.first!(record(secret, line(said("x".repeat(5_000_000), "text"))))).toBeNull();
+  // what is added counts
+  const grows = record(line(said("One"), null));
+  expect(await records.first!(grows)).toBe("One");
+  appendFileSync(grows, line(said("Two"), null));
+  expect(await records.first!(grows)).toBe("Two");
+});

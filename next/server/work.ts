@@ -170,16 +170,16 @@ function typed(shell: string, path: string, rest: readonly string[]): string {
 
 let known: { at: number; places: Promise<Map<string, string>> } | null = null;
 
-/** By its name, where each agent's program is: the whole path, as a repository may have a program of the same name where the person's shell looks first. Looked for again after a minute. */
-function places(): Promise<Map<string, string>> {
-  if (!known || Date.now() - known.at > 60_000) known = { at: Date.now(), places: find() };
+/** By its name, where each agent's program is: the whole path, as a repository may have a program of the same name where the person's shell looks first. Looked for again after a minute, or sooner for whoever went to install one. */
+function places(fresh = false): Promise<Map<string, string>> {
+  if (!known || Date.now() - known.at > (fresh ? 3_000 : 60_000)) known = { at: Date.now(), places: find() };
   return known.places;
 }
 
 /** The agents that can be started here. Which ones another machine has is not known. */
-export async function installed(runtime: Runtime): Promise<Agents> {
+export async function installed(runtime: Runtime, fresh = false): Promise<Agents> {
   if (runtime.elsewhere) return { agents: [] };
-  const here = await places();
+  const here = await places(fresh);
   return { takes: true, agents: AGENTS.filter((agent) => agent.start && here.has(agent.start({})[0]!)).map(({ id, name, permissions, efforts, models, first }) => ({ id, name, ...permissions && { permissions: Object.keys(permissions) }, ...efforts && { efforts: Object.keys(efforts) }, ...models && { models: true as const }, ...first && { first: true as const } })) };
 }
 
@@ -224,7 +224,7 @@ const MOST = 50;
 const real = async (path: string): Promise<string> => process.platform === "win32" ? resolve(path).toLowerCase() : await realpath(path).catch(() => path);
 
 /** The earlier conversations of a folder, the newest first, each with its record. */
-async function earlier(folder: string): Promise<(Conversations["conversations"][number] & { record: string })[]> {
+async function earlier(folder: string): Promise<(Conversations["conversations"][number] & { record: string; home: string })[]> {
   const asked = folder.replace(/^~(?=[\\/]|$)/, homedir()), here = await real(asked);
   return (await Promise.all(AGENTS.flatMap(({ id, name, records, ...agent }) => agent.start && records ? [(async () => {
     const all = await (async () => await records.of({ folder: process.platform === "win32" ? asked : here, processes: [], session: null, past: true }))().catch(() => []);
@@ -233,7 +233,7 @@ async function earlier(folder: string): Promise<(Conversations["conversations"][
       const about = await (async () => { const said = await records.about(record); return said && (await Promise.all([said.folder, ...said.others ?? []].map(real))).includes(here) ? said : null; })().catch(() => null);
       if (!about) return [];
       const { data } = Conversation.safeParse({ ...about, title: besideFiles(about.title, about.folder) || about.title, agent: { id, name }, pane: null });
-      return data ? [{ ...data, record }] : [];
+      return data ? [{ ...data, record, home: about.folder }] : [];
     }));
   })()] : []))).flat(2).sort((a, b) => b.at - a.at).slice(0, MOST);
 }
@@ -255,6 +255,12 @@ export async function conversations(runtime: Runtime, chats: Chats, folder: stri
     const { chat } = await chats.find(id).catch(() => ({ chat: null }));
     if (chat) open.set(await real(chat.record), id);
   }));
+  // one after the other: each is read whole
+  const firsts: (string | undefined)[] = [];
+  for (const { agent, record, home, title } of found) {
+    const words = await agentOf(agent.id)?.records?.first?.(record).catch(() => null), first = words && (besideFiles(words, home) || words);
+    firsts.push(first && first !== title ? first : undefined);
+  }
   // two homes may share their conversations by a link
-  return { conversations: await Promise.all(found.map(async ({ record, ...conversation }) => ({ ...conversation, pane: open.get(await real(record)) ?? null }))) };
+  return { conversations: await Promise.all(found.map(async ({ record, home: _home, ...conversation }, at) => ({ ...conversation, first: firsts[at], pane: open.get(await real(record)) ?? null }))) };
 }

@@ -104,7 +104,7 @@ export function shop(): Map<string, ScriptedPc> {
   );
   desk.agents = [{ ...claude, permissions: ["acceptEdits", "plan", "bypassPermissions"], efforts: ["low", "high"] }, codex, agy, pi];
   desk.earlier.set("/home/me/shop", [
-    { agent: claude, resume: "7f1c", title: "결제 중복 막기", at: now - MINUTE, pane: "pay" }, { agent: codex, resume: "a2b4", title: "환불 메일 문구", at: now - 26 * 60 * MINUTE, pane: null }, { agent: claude, resume: "c3d9", title: "결제 화면의 느린 첫 그림", at: now - 90 * 60 * MINUTE, pane: null },
+    { agent: claude, resume: "7f1c", title: "결제 중복 막기", at: now - MINUTE, pane: "pay" }, { agent: codex, resume: "a2b4", title: "환불 메일 문구", first: "환불이 끝났을 때 보내는 메일의 말을 더 짧게 고쳐 줘.", at: now - 26 * 60 * MINUTE, pane: null }, { agent: claude, resume: "c3d9", title: "결제 화면의 느린 첫 그림", at: now - 90 * 60 * MINUTE, pane: null },
   ]);
   desk.runs.set("pay", { model: { id: "claude-opus-5-6", name: "Opus 5.6" }, effort: "high" });
   desk.models.set("pay", { keeps: true, models: [

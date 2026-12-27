@@ -22,6 +22,11 @@ it("offers the conversations of a folder by what they were about, and says which
     talk("named", shop, "Hello", { type: "custom-title", customTitle: "The old name", sessionId: "open" }, { type: "ai-title", aiTitle: "The checkout", sessionId: "named" });
     // a picture makes one long line of the first message
     talk("long", shop, `Draw this${" ".repeat(300_000)}\nImage 1: ${shop}/.ovis/0a1b2c3d-a.png\nImage 2: ${shop}/.ovis/1a1b2c3d-b.png`);
+    // so does one that has a name by its end
+    talk("drawn", shop, `Look at this${" ".repeat(300_000)}\nImage 1: ${shop}/.ovis/0a1b2c3d-a.png`, { type: "ai-title", aiTitle: "The picture", sessionId: "drawn" });
+    // somebody went back to before what they had said first, and a program wrote before the person did
+    talk("back", shop, "The key is FIXTURE_SECRET", { type: "user", uuid: "2", parentUuid: null, promptSource: "typed", cwd: shop, message: { content: "Mend the cart" } }, { type: "ai-title", aiTitle: "The cart", sessionId: "back" });
+    talk("told", shop, "<hc>t3 has ended</hc>", { type: "user", uuid: "2", parentUuid: "1", promptSource: "typed", cwd: shop, message: { content: "Look at the logs" } }, { type: "ai-title", aiTitle: "The logs", sessionId: "told" });
     talk("silent", shop, null);
     talk("elsewhere", other, "Something else");
     const none = (): never => { throw new Error("Only looks"); };
@@ -34,7 +39,7 @@ it("offers the conversations of a folder by what they were about, and says which
       running: async () => ({ folder: shop, processes: [], session: null }),
     };
     const found = (await conversations(runtime, new Chats(runtime), shop)).conversations;
-    expect(found.map(({ agent, resume, title, pane }) => `${agent.id} ${resume}: ${title}, ${pane}`).toSorted()).toEqual(["claude long: Draw this, null", "claude named: The checkout, null", "claude open: Fix the login, p1"]);
+    expect(found.map(({ agent, resume, title, first, pane }) => `${agent.id} ${resume}: ${title}, ${pane}${first ? `, ${first}` : ""}`).toSorted()).toEqual(["claude back: The cart, null, Mend the cart", "claude drawn: The picture, null, Look at this", "claude long: Draw this, null", "claude named: The checkout, null, Hello", "claude open: Fix the login, p1", "claude told: The logs, null, Look at the logs"]);
     // the programs of another machine are not in the folders and the records of this PC
     const made: unknown[] = [], lab: Runtime = { ...runtime, elsewhere: "lab", change: async (wanted) => { made.push(wanted); return null; } }, open = (more: object) => change(lab, { do: "new_workspace", folder: "/on/lab", ...more }, new Turns(), new AbortController().signal);
     expect([await conversations(lab, new Chats(lab), shop), await installed(lab)]).toEqual([{ conversations: [] }, { agents: [] }]);

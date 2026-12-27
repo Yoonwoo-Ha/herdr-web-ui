@@ -355,4 +355,212 @@ export const NEW_WAYS: Ways = {
     await tap(link);
     await see(agent(page));
   } },
+
+  "an earlier session says how it began and when, and goes on with one press": { size: { width: 390, height: 844 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open("/next/new/checkout/earlier");
+    const popup = page.getByRole("dialog", { name: /^Earlier sessions/ }), mail = popup.getByRole("button", { name: /환불 메일 문구/ });
+    await see(mail.getByText("환불이 끝났을 때 보내는 메일의 말을 더 짧게 고쳐 줘."));
+    ok(/\d{1,2}:\d{2}/.test((await mail.locator("time").textContent())!));
+    ok((await mail.boundingBox())!.height >= 44);
+    // it is where it is open already
+    await see(popup.getByRole("link", { name: /결제 중복 막기/ }).getByText("open now"));
+    // nothing beside them begins something else
+    equal(await popup.getByRole("button", { name: /^Start/ }).count(), 0);
+    await tap(mail);
+    await until(() => pc.typed.some((one) => one.includes('"resume":"a2b4"')));
+  } },
+
+  "whoever looks for a folder on a phone sees the end of a long path, finds one by its name and takes it": { size: { width: 390, height: 844 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const deep = `/home/me/${"projects/customers/northern-region/".repeat(2)}checkout`;
+    pc.files.set(`${deep}/src/a.ts`, "a");
+    pc.files.set(`${deep}/docs/a.md`, "a");
+    await open("/next/new");
+    const folder = field(page, "Directory"), find = page.getByRole("searchbox", { name: "Filter folders" }), use = page.getByRole("button", { name: "Use this folder" }), one = (name: string): Locator => page.getByRole("button", { name, exact: true });
+    const atEnd = (): Promise<boolean> => folder.evaluate((el) => el.scrollWidth > el.clientWidth && el.scrollLeft >= el.scrollWidth - el.clientWidth - 2);
+    await folder.fill(deep);
+    await tap(one("Browse"));
+    await until(atEnd);
+    await see(one("src"));
+    // the end of where one is stands in sight too
+    ok(await page.locator("fieldset").getByTitle(deep, { exact: true }).evaluate((el) => { const range = el.ownerDocument.createRange(), text = el.firstChild!.firstChild!, all = el.getBoundingClientRect(); range.setStart(text, text.textContent!.length - 8); range.setEnd(text, text.textContent!.length); const end = range.getBoundingClientRect(); return end.left >= all.left - 1 && end.right <= all.right + 1; }));
+    await find.fill("DOC");
+    await gone(one("src"));
+    await see(one("docs"));
+    // Enter begins nothing, and Escape takes only the words
+    await find.press("Enter");
+    await find.press("Escape");
+    equal(await find.inputValue(), "");
+    await see(one("src"));
+    await find.fill("nowhere");
+    await see(page.getByText("No folder here has “nowhere” in its name."));
+    await find.fill("src");
+    await tap(one("src"));
+    equal(await folder.inputValue(), `${deep}/src`);
+    await until(async () => await find.inputValue() === "");
+    for (const button of [one("Folder above"), one("Home folder"), use, find]) ok((await button.boundingBox())!.height >= 44);
+    await tap(use);
+    await gone(find);
+    equal(await folder.inputValue(), `${deep}/src`);
+    equal(pc.layouts.length, 0);
+    await tap(one("Browse"));
+    await tap(one("Home folder"));
+    await until(async () => await folder.inputValue() === "~");
+  } },
+
+  "whoever looks for a folder on a computer types at once, and Enter begins nothing": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open("/next/new");
+    const find = page.getByRole("searchbox", { name: "Filter folders" }), popup = page.getByRole("dialog", { name: /^New workspace/ });
+    await field(page, "Directory").fill("/home/me/shop");
+    await page.getByRole("button", { name: "Browse", exact: true }).click();
+    await until(() => active(find));
+    await see(page.getByRole("button", { name: "src", exact: true }));
+    await page.keyboard.type("nowhere");
+    await see(page.getByText("No folder here has “nowhere” in its name."));
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    equal(await find.inputValue(), "");
+    await see(popup);
+    await page.getByRole("button", { name: "Use this folder" }).click();
+    await gone(find);
+    equal(await field(page, "Directory").inputValue(), "/home/me/shop");
+    equal(pc.layouts.length, 0);
+  } },
+
+  "an agent that is not there yet is added from the list of agents, and what was written waits": { size: { width: 390, height: 844 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open("/next/pane/pay");
+    await see(page.locator("[role=log]"));
+    await open("/next/new/checkout");
+    const name = field(page, "Tab name (optional)");
+    await see(name);
+    // what it is called without one
+    equal(await name.getAttribute("placeholder"), "Tab 4");
+    await name.fill("refunds");
+    const before = await agent(page).textContent();
+    await tap(agent(page));
+    await tap(page.getByRole("option", { name: "Add another agent…" }));
+    await until(() => path(page) === "/next/settings/agents");
+    await gone(name);
+    await page.goBack();
+    await until(async () => path(page) === "/next/new/checkout" && await name.inputValue() === "refunds");
+    equal(await agent(page).textContent(), before);
+    equal(pc.layouts.length, 0);
+  } },
+
+  "whoever comes back from adding an agent finds it there, and the PC and all that was chosen for this launch": { size: { width: 390, height: 844 }, async walk({ page, pc, pcs, open }) {
+    pc.gone("question:q1");
+    const [address, other] = [...pcs].find(([at]) => at !== "")!, claude = pc.agents.find(({ id }) => id === "claude")!;
+    other.agents = [{ ...claude, first: true, permissions: ["acceptEdits", "plan"], efforts: ["low", "high"], models: true }];
+    other.offers.set("claude", { models: [{ id: "opus", name: "Opus 5.6", efforts: ["low", "high"], usual: "high" }] });
+    await open("/next/new");
+    const name = page.getByRole("group", { name: "PC", exact: true }).getByRole("button", { name: (other.entities.get("pc") as { name: string }).name, exact: true });
+    await tap(name);
+    await picks(page, "Claude Code");
+    await field(page, "First message (optional)").fill("Fix the login");
+    const may = page.getByRole("combobox", { name: "Permissions" });
+    await may.selectOption("plan");
+    const effort = page.getByRole("combobox", { name: "Effort" });
+    await effort.selectOption("low");
+    await tap(agent(page));
+    await tap(page.getByRole("option", { name: "Add another agent…" }));
+    await until(() => path(page) === "/next/settings/agents");
+    other.agents = [...other.agents, { id: "pi", name: "Pi" }];
+    pc.came.length = 0;
+    await page.goBack();
+    await until(async () => await may.count() === 1 && await may.inputValue() === "plan");
+    equal(await name.getAttribute("aria-pressed"), "true");
+    equal(await field(page, "First message (optional)").inputValue(), "Fix the login");
+    ok(pc.came.some((one) => one.includes(address) && one.endsWith("/v1/agents?fresh=1")), pc.came.join());
+    await tap(agent(page));
+    await see(page.getByRole("option", { name: "Pi", exact: true }));
+    await page.keyboard.press("Escape");
+    await gone(page.getByRole("option"));
+    // the draft is as it was also where the page was loaded anew, in the settings or in the form, and where it was closed
+    const stands = async (): Promise<void> => {
+      await until(async () => await may.count() === 1 && await may.inputValue() === "plan");
+      equal(await name.getAttribute("aria-pressed"), "true");
+      equal(await effort.inputValue(), "low");
+      equal(await field(page, "First message (optional)").inputValue(), "Fix the login");
+    };
+    await tap(agent(page));
+    await tap(page.getByRole("option", { name: "Add another agent…" }));
+    await until(() => path(page) === "/next/settings/agents");
+    await page.reload();
+    await see(page.getByRole("dialog"));
+    pc.came.length = 0;
+    await page.goBack();
+    await stands();
+    ok(pc.came.some((one) => one.endsWith("/v1/agents?fresh=1")), pc.came.join());
+    await page.reload();
+    await stands();
+    await tap(page.getByRole("button", { name: "Close", exact: true }));
+    await gone(may);
+    await open("/next/new");
+    await stands();
+    // only who throws it away is without it
+    await tap(page.getByRole("button", { name: "Cancel", exact: true }));
+    await gone(may);
+    await open("/next/new");
+    await see(agent(page));
+    equal(await name.getAttribute("aria-pressed"), "false");
+    await tap(name);
+    await picks(page, "Claude Code");
+    await see(may);
+    equal(await may.inputValue(), "");
+    // nor does it come back with more where nobody could say what became of it
+    await may.selectOption("plan");
+    other.loseNext = 1;
+    await tap(page.getByRole("button", { name: "Start", exact: true }));
+    await see(page.getByRole("button", { name: "Start all the same" }));
+    await page.reload();
+    await until(async () => await may.count() === 1 && await may.inputValue() === "plan");
+    await see(page.getByText(/It may have started all the same/));
+    // and it begins as it was, after another page too
+    await field(page, "First message (optional)").fill("Fix the login");
+    await may.selectOption("plan");
+    await effort.selectOption("low");
+    await page.reload();
+    await stands();
+    await tap(page.getByRole("button", { name: /^Start/ }));
+    await until(() => other.typed.some((one) => one.includes('"permission":"plan"') && one.includes('"effort":"low"') && one.includes("Fix the login")));
+  } },
+
+  "the folder that is seen is the one that is used, and there is a way out of one that cannot be read": { size: { width: 390, height: 844 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    // an answer that comes though nobody waits for it any more
+    await page.addInitScript(`(() => { const ask = window.fetch; window.fetch = (url, init) => String(url?.url ?? url).includes("late-one") ? new Promise((go) => setTimeout(go, 1500)).then(() => { window.late = true; return ask(typeof url === "string" ? url : url.url, { ...init, signal: undefined }); }) : ask(url, init); })()`);
+    // the home folder, as a PC says where it is
+    pc.files.set("/~/shop/a.ts", "a");
+    pc.files.set("/home/me/late-one/inside/a.ts", "a");
+    await open("/next/new");
+    const folder = field(page, "Directory"), use = page.getByRole("button", { name: "Use this folder" }), one = (name: string): Locator => page.getByRole("button", { name, exact: true });
+    await folder.fill("");
+    await tap(one("Browse"));
+    await see(one("shop"));
+    await tap(use);
+    await gone(use);
+    ok(/^\/.*~$/.test(await folder.inputValue()), await folder.inputValue());
+    ok(await one("Start").isEnabled());
+    // the first look finds nothing, nor what it would be in
+    await folder.fill("/nowhere/at/all");
+    await tap(one("Browse"));
+    await see(page.getByText("There is no such file."));
+    await tap(one("Folder above"));
+    await until(async () => await folder.inputValue() === "/nowhere/at");
+    await tap(one("Home folder"));
+    await until(async () => await folder.inputValue() === "~");
+    await folder.fill("/home/me/late-one");
+    await Bun.sleep(400);
+    await folder.fill("/home/me/shop");
+    await see(one("src"));
+    await until(() => page.evaluate<boolean>("window.late === true"));
+    await Bun.sleep(400);
+    ok(await one("src").isEnabled());
+    equal(await one("inside").count(), 0);
+    await tap(use);
+    equal(await folder.inputValue(), "/home/me/shop");
+  } },
 };

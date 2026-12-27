@@ -344,8 +344,8 @@ export type Worktrees = z.infer<typeof Worktrees>;
 export const Agents = z.object({ takes: z.optional(z.literal(true)), agents: z.array(z.object({ id, name: z.string(), permissions: z.optional(z.array(id)), efforts: z.optional(z.array(id)), models: z.optional(z.literal(true)), first: z.optional(z.literal(true)) })) });
 export type Agents = z.infer<typeof Agents>;
 
-/** `GET /v1/conversations?folder=`: the earlier conversations of a folder, the newest first. `pane`: where it is open now. */
-export const Conversation = z.object({ agent: z.object({ id, name: z.string() }), resume: Resume, title: z.string(), at: z.number(), pane: z.nullable(id) });
+/** `GET /v1/conversations?folder=`: the earlier conversations of a folder, the newest first. `first`: what a person said first in it, where its title says something else and that is known. `pane`: where it is open now. */
+export const Conversation = z.object({ agent: z.object({ id, name: z.string() }), resume: Resume, title: z.string(), first: z.optional(z.string()), at: z.number(), pane: z.nullable(id) });
 export const Conversations = z.object({ conversations: z.array(Conversation) });
 export type Conversations = z.infer<typeof Conversations>;
 

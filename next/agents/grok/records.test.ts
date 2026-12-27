@@ -19,6 +19,7 @@ it("takes back what a rewind left out, also from who has read it", async () => {
   writeFileSync(file, [lines[first], lines[marker]!.replace(/"target_prompt_index":\d+/, '"target_prompt_index":0'), "{}\n"].join(""));
   const none = (await records.read(file))!;
   expect(none.entries).toEqual([]);
+  expect(await records.first!(file)).toBeNull();
   appendFileSync(file, lines[first]!);
   expect((await records.read(file, { after: none.after }))?.entries).toMatchObject([{ text: "FIXTURE_FIRST_PROMPT" }]);
 });

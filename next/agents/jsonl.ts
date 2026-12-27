@@ -402,6 +402,8 @@ export function jsonlRecords({ of, tell: told, place: placed = () => null, about
     }
     return { item };
   });
+  /** By record, how large it was and what was said first in it. */
+  const firsts = new Map<string, { size: number; first: string | null }>();
   /** By record, how far it was followed: whoever asks meanwhile waits, as the lines come once and in their order. */
   const followed = new Map<string, Promise<Followed>>();
   const follow = async (file: FileHandle, size: number, last: Followed | undefined, far: boolean): Promise<Followed> => {
@@ -451,6 +453,18 @@ export function jsonlRecords({ of, tell: told, place: placed = () => null, about
         if (whole) return read(from.files ? NOTHING : null);
         if (read(null).entries.length >= PAGE) return read(await begun(file, begin, own, from));
       }
+    }),
+    first: (record) => reading(record, async (file, size) => {
+      // somebody may go back to before it at any later line
+      if (size > WIDE) return null;
+      const known = firsts.get(record);
+      if (known?.size === size) return known.first;
+      const lines = standing(await linesIn(file, await beginOf(record, file, size), size), place, Infinity)!;
+      // a command that somebody began with says nothing of what it is about
+      const said = stretch(lines, tell, null, size, null).entries.find((entry) => entry.type === "user" && /^\s*[^\s/!]/.test(entry.text)), first = said && "text" in said ? titled(said.text) : null;
+      if (firsts.size > FOLLOWED) firsts.clear();
+      firsts.set(record, { size, first });
+      return first;
     }),
     detail: async (record, entry) => {
       const { item, answer } = await found(record, entry);

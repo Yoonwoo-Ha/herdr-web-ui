@@ -254,6 +254,8 @@ export interface Records {
   mark(record: string): Promise<string>;
   /** What a person knows the conversation by who wants to go on with it; null for one nobody said anything in, or a helper's. */
   about(record: string): Promise<About | null>;
+  /** What a person said first in it as its chat has it: without what somebody went back from, and what a program wrote in their place. null where that is not certain, as in a record too long to be read whole for it. */
+  first?(record: string): Promise<string | null>;
   /** A conversation may be open in another folder than the one it is looked for in. */
   anywhere?: true;
 }
