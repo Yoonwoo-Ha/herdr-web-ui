@@ -49,13 +49,13 @@ export function ListMenu({ pcs, list, drafts, chosen, isOpen, fold, tree, write 
   const placeOf = (menu: string): [pc: PcView, id: string] | null => { const [, address, id] = /^workspace:([^|]*)\|(.*)$/s.exec(menu) ?? [], on = pcs.find((one) => one.address === address); return on ? [on, id!] : null; };
   /** Those a workspace goes among: none for a worktree that stands by what its agent does. */
   const among = (on: PcView, id: string): string[] => tree === "alone" && isOrdered() && orderNow().by !== "workspace" && treeOf(workspacesOf(on)).some(({ under }) => under.some((one) => one.id === id)) && !pinsIn(pcs).some((pin) => pin.on === on && pin.kind === "workspace" && pin.id === id) ? [] : peersOf(pcs, on, id);
-  const putAt = (on: PcView, id: string, before: string | null): void => {
+  const putAt = (on: PcView, id: string, before: string | null): Promise<unknown> => {
     setFailed(null);
-    void putRow(pcs, on, id, before).then((outcome) => { if (outcome && !("pane" in outcome)) setFailed("unsure" in outcome ? t.maybeDone : `${t.notDone} ${outcome.failed}`); });
+    return putRow(pcs, on, id, before).then((outcome) => { if (outcome && !("pane" in outcome)) setFailed("unsure" in outcome ? t.maybeDone : `${t.notDone} ${outcome.failed}`); });
   };
   given.current = {
     peers: (menu) => { const at = placeOf(menu); return at ? among(...at).map((id) => `workspace:${at[0].address}|${id}`) : []; },
-    put: (menu, before) => { const at = placeOf(menu); if (at) putAt(...at, before === null ? null : placeOf(before)![1]); },
+    put: async (menu, before) => { const at = placeOf(menu); if (at) await putAt(...at, before === null ? null : placeOf(before)![1]); },
   };
   // what is found stands as it was found
   useEffect(() => searching ? undefined : ordersRows(list.current!, (menu) => given.current!.peers(menu), (menu, before) => given.current!.put(menu, before)), [searching, list]);

@@ -11,6 +11,10 @@ const DOUBLE_MS = 400;
 /** A menu somebody asked for: over what (its `data-menu`, the agent whose row that is as well, and the very element), where, and by what. It is kept once it is closed, for what the menu began. */
 export interface Asked { key: string; agent?: string | undefined; on: Element; x: number; y: number; by: "mouse" | "finger" | "keys"; open: boolean }
 
+/** A finger rests at a place for as long as a menu takes. Whoever keeps this from going on has it, and calls for the `menu` or not (screens/order-rows.ts). */
+export const RESTS = "ovis:rests";
+export interface Rests { x: number; y: number; menu: () => void }
+
 /** Text that is marked on the page, and not in a terminal, lies under the pointer. */
 function onMarked({ clientX: x, clientY: y }: MouseEvent): boolean {
   const selection = getSelection();
@@ -36,6 +40,11 @@ export function useAsked(...kinds: readonly string[]): [asked: Asked | null, clo
     const open = (on: HTMLElement, target: EventTarget | null, x: number, y: number): void => { before.current = document.activeElement; ask({ key: on.dataset["menu"]!, agent: on.dataset["agent"], on: target as Element, x, y, by, open: true }); };
     /** The menu that comes lies under the finger that asked for it. iOS marks words half a second after that went down, and the first press beside them would only take the mark away. */
     const hold = (is: boolean): void => { held = is; document.documentElement.style.webkitUserSelect = is ? "none" : ""; };
+    const rest = (on: HTMLElement, target: EventTarget | null, x: number, y: number): void => {
+      const menu = (): void => { by = "finger"; open(on, target, x, y); };
+      hold(true);
+      if (target!.dispatchEvent(new CustomEvent<Rests>(RESTS, { bubbles: true, cancelable: true, detail: { x, y, menu } }))) menu();
+    };
     const isPane = (on: HTMLElement): boolean => on.dataset["menu"]!.startsWith("pane:");
     const button = (event: MouseEvent): void => {
       if (event.type === "mousedown") {
@@ -48,7 +57,7 @@ export function useAsked(...kinds: readonly string[]): [asked: Asked | null, clo
       event.preventDefault();
       event.stopPropagation();
     };
-    document.addEventListener("pointerdown", ({ pointerType }) => { by = pointerType === "mouse" ? "mouse" : "finger"; }, early);
+    document.addEventListener("pointerdown", ({ pointerType }) => { by = pointerType === "mouse" ? "mouse" : "finger"; hold(false); }, early);
     document.addEventListener("mousedown", button, early);
     document.addEventListener("mouseup", button, early);
     document.addEventListener("contextmenu", (event) => {
@@ -59,7 +68,7 @@ export function useAsked(...kinds: readonly string[]): [asked: Asked | null, clo
       event.stopPropagation();
       if (held) return;
       // Android may say so before the finger has rested as long as it has to here
-      if (down) { clearTimeout(rests); hold(true); }
+      if (down) { clearTimeout(rests); return rest(on, event.target, event.clientX, event.clientY); }
       open(on, event.target, event.clientX, event.clientY);
     }, early);
     document.addEventListener("click", (event) => {
@@ -88,12 +97,14 @@ export function useAsked(...kinds: readonly string[]): [asked: Asked | null, clo
       down = touches[0]!;
       // a row that is taken away meanwhile stands in no page, and only itself hears of the finger's end
       for (const type of ["touchend", "touchcancel"]) target!.addEventListener(type, lift, { signal, passive: true });
-      rests = setTimeout(() => { hold(true); by = "finger"; open(on, target, down!.clientX, down!.clientY); }, RESTS_MS);
+      rests = setTimeout(() => rest(on, target, down!.clientX, down!.clientY), RESTS_MS);
     }, { ...early, passive: true });
     document.addEventListener("touchmove", ({ touches: [now] }) => { if (down && now && Math.hypot(now.clientX - down.clientX, now.clientY - down.clientY) > SLOP) clearTimeout(rests); }, { ...early, passive: true });
     // what it rested on is not pressed as well
     document.addEventListener("touchend", (event) => { if (held) event.preventDefault(); lift(); }, { ...early, passive: false });
     document.addEventListener("touchcancel", lift, early);
+    // a page that is put aside may never hear that the finger was lifted
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") lift(); }, early);
     return () => { lift(); stop.abort(); };
   }, []);
   const close = (): void => {
