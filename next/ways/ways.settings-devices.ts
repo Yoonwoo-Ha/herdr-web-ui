@@ -563,6 +563,140 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     equal(await update.isDisabled(), false);
   } },
 
+  "a release is installed from the settings once somebody said so, and only the one that was shown": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const update = page.getByRole("button", { name: "Update and restart" }), check = page.getByRole("button", { name: "Check for updates" }), sure = page.getByRole("alertdialog", { name: "Update and restart" }), yes = sure.getByRole("button", { name: "Update and restart" });
+    const offered = { managed: true, latest_revision: "b".repeat(40), latest_version: "0.6.0", available: true, checked_at: "2026-12-27T00:00:00Z", revision_bound_install: true };
+    pc.releases = { ...offered, available: false };
+    await open("/next/settings/about");
+    await see(page.getByText("Up to date."));
+    pc.releases = offered;
+    await check.press("Enter");
+    await see(page.getByText("Version v0.6.0 is available."));
+    equal(await update.evaluate((one) => one === document.activeElement), true);
+    // it starts anew under whoever works there: nothing goes out before somebody says so
+    await update.click();
+    await see(sure.getByText("herdr sessions keep running"));
+    await sure.getByRole("button", { name: "Cancel" }).click();
+    await gone(sure);
+    deepEqual(pc.updateAsks, [{ path: "/api/updates/check", body: {} }]);
+    pc.updateRefusal = { code: "update_offer_changed", message: "A different update is on offer now." };
+    await update.click();
+    await yes.click();
+    await see(page.getByRole("alert").getByText("A newer release was published after you chose this update"));
+    pc.updateRefusal = null;
+    await update.press("Enter");
+    await see(sure);
+    pc.releases = { ...offered, phase: "building" };
+    await yes.press("Enter");
+    await gone(sure);
+    // it is off by now, and has the keyboard all the same
+    await until(() => update.evaluate((one) => one === document.activeElement));
+    await see(page.getByRole("status").getByText("Installing dependencies and building…"));
+    deepEqual(pc.updateAsks.slice(1), [1, 2].map(() => ({ path: "/api/updates/install", body: { expected_revision: offered.latest_revision } })));
+    equal(await update.isDisabled(), true);
+    // nobody answers while the PC starts anew
+    pc.releases = { ...offered, phase: "restarting" };
+    await see(page.getByRole("status").getByText("Restarting the bridge…"));
+    pc.appVersion = "0.6.0";
+    pc.releases = { ...offered, available: false };
+    await see(page.getByText("Running v0.6.0"));
+    await see(page.getByText("Up to date."));
+    pc.releases = { ...offered, phase: "error", error: "Ovis 0.7.0 needs Bun 1.5 or newer." };
+    await open("/next/settings/about");
+    await see(page.getByRole("alert").getByText("Ovis 0.7.0 needs Bun 1.5 or newer."));
+    await see(update);
+    // a PC that would install whatever it finds is not asked
+    pc.releases = { ...offered, revision_bound_install: undefined };
+    await open("/next/settings/about");
+    await see(page.getByText("Restart Ovis on this PC to update from here"));
+    equal(await update.count(), 0);
+  } },
+
+  "an install whose answer was lost says how it failed once the PC does": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.releases = { managed: true, latest_revision: "b".repeat(40), latest_version: "0.6.0", available: true, checked_at: "2026-12-27T00:00:00Z", revision_bound_install: true };
+    // Playwright does not see in WebKit what the worker of the page asks for
+    await page.addInitScript("const asks = fetch; let lost = 0; globalThis.fetch = (of, how) => { const said = asks(of, how); return String(of?.url ?? of).endsWith('/api/updates/install') ? said.then(() => { if (++lost === 1) throw new TypeError('lost'); return new Response('Bad Gateway', { status: 502 }); }) : said; }");
+    await open("/next/settings/about");
+    // no answer at all, and one of something on the way to the PC
+    for (const times of [1, 2]) {
+      await page.getByRole("button", { name: "Update and restart" }).click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Update and restart" }).click();
+      await until(() => pc.updateAsks.length === times);
+      await see(page.getByRole("alert").getByText("It may have been done all the same"));
+    }
+    // it failed before it had looked for releases again
+    pc.releases = { ...pc.releases, phase: "error", error: "Could not reach GitHub." };
+    await page.getByRole("alert").getByText("Could not reach GitHub.").waitFor({ timeout: 20_000 });
+  } },
+
+  "the counts stand as the last press left them, though the answer to an earlier one comes after it": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.telemetryEnabled = false;
+    // the first answer waits until it is let go
+    await page.addInitScript("const asks = fetch; let first = true; globalThis.fetch = async (of, how) => { const said = await asks(of, how); if (first && how?.method === 'POST' && String(of?.url ?? of).endsWith('/api/telemetry')) { first = false; await new Promise((go) => { globalThis.letGo = go; }); } return said; }");
+    await open("/next/settings/about");
+    const counts = page.getByRole("switch", { name: "Send anonymous usage counts" }), search = page.getByRole("searchbox", { name: "Search settings" });
+    await counts.click();
+    await until(() => pc.telemetryEnabled);
+    await search.fill("usage counts");
+    const found = page.getByRole("region", { name: "Search results" }).getByRole("switch", { name: "Send anonymous usage counts" });
+    await until(async () => await found.getAttribute("aria-checked") === "true");
+    await found.click();
+    await until(async () => await found.getAttribute("aria-checked") === "false");
+    await page.evaluate("letGo()");
+    await search.fill("");
+    await gone(found);
+    await until(() => counts.isEnabled());
+    equal(await counts.getAttribute("aria-checked"), "false");
+    equal(pc.telemetryEnabled, false);
+  } },
+
+  "the counts stand the same on their page and in the search over it, also where they cannot be read again": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.telemetryEnabled = false;
+    await open("/next/settings/about");
+    const counts = page.getByRole("switch", { name: "Send anonymous usage counts" }), search = page.getByRole("searchbox", { name: "Search settings" });
+    await see(counts);
+    equal(await counts.getAttribute("aria-checked"), "false");
+    await search.fill("usage counts");
+    const found = page.getByRole("region", { name: "Search results" }).getByRole("switch", { name: "Send anonymous usage counts" });
+    await see(found);
+    pc.countsUnread = true;
+    await found.click();
+    await until(async () => await found.getAttribute("aria-checked") === "true");
+    await search.fill("");
+    await gone(found);
+    equal(await counts.getAttribute("aria-checked"), "true");
+  } },
+
+  "the counts are turned off and on in the settings, and a device that only watches does neither that nor an update": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open("/next/settings/about");
+    const counts = page.getByRole("switch", { name: "Send anonymous usage counts" }), stands = async (on: boolean): Promise<void> => until(async () => await counts.getAttribute("aria-checked") === String(on));
+    await stands(true);
+    await counts.click();
+    await stands(false);
+    deepEqual([pc.telemetryReadings, pc.telemetryEnabled], [[{ enabled: false }], false]);
+    await page.getByText("What is sent").click();
+    await see(page.getByText('"runtime": "herdr"'));
+    await counts.click();
+    await stands(true);
+    equal(pc.telemetryEnabled, true);
+    pc.releases = { managed: true, latest_revision: "b".repeat(40), latest_version: "0.6.0", available: true, revision_bound_install: true };
+    pc.watch = true;
+    await open("/next/settings/about");
+    await see(page.getByText("Version v0.6.0 is available."));
+    await see(page.getByText("Send anonymous usage counts"));
+    equal(await page.getByRole("button", { name: "Update and restart" }).count() + await page.getByRole("button", { name: "Check for updates" }).count() + await counts.count(), 0);
+    pc.watch = false;
+    pc.countsBlocked = true;
+    await open("/next/settings/about");
+    await see(page.getByText("Turned off on this PC by OVIS_TELEMETRY=0"));
+    equal(await counts.count(), 0);
+  } },
+
   "an update of herdr that no answer came for is uncertain only until the PC says how it ended": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.herdrUpdate = { phase: "idle", output: null };

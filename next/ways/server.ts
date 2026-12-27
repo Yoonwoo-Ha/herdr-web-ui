@@ -2,6 +2,7 @@ import { join, normalize, resolve } from "node:path";
 import { FIRST } from "../protocol/first.ts";
 import { pickSharedSettings, preferencesConflict, projectNextSettings, UPDATE_HEADER } from "../protocol/preferences.ts";
 import { statuslineRefusal, type AgentCatalogResponse, type AgentModelsResponse, type AgentSkillsChange, type AgentSkillsResponse, type AgentTabStarted, type IntegrationsResponse, type RuntimeHealth, type RuntimeName, type StatuslineState } from "../protocol/settings-agents.ts";
+import type { Counts, Updates } from "../protocol/updates.ts";
 import { panesIn } from "../protocol/shape.ts";
 import { NO_CONNECTION, PAGE_HOST, PAGE_POLICY } from "../protocol/page.ts";
 import { Find, type Found, type Lined, Lines } from "../protocol/old-lines.ts";
@@ -99,6 +100,13 @@ export class ScriptedPc {
   appVersion = "0.5.19";
   /** It is updated by whoever started it, and names its version nowhere but in its health. */
   unmanaged = false;
+  /** What it says of its releases beside that, why it does none of it, and what it was asked. */
+  releases: Partial<Updates> = {};
+  updateRefusal: { code: string; message: string } | null = null;
+  readonly updateAsks: { path: string; body: unknown }[] = [];
+  countsBlocked = false;
+  /** What it counts is not read, though it takes a change. */
+  countsUnread = false;
   /** The herdr of this PC as the host tells of it; null where it cannot be updated from here. */
   herdrUpdate: { phase: "idle" | "updating" | "error"; output: string | null; finished_at?: string } | null = null;
   tailscale: "missing" | "stopped" | "running" = "running";
@@ -801,11 +809,17 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
         }
         return target.integrationsFail ? Response.json({ error: { code: "failed", message: "integrations failed" } }, { status: 503 }) : Response.json(target.integrations satisfies IntegrationsResponse);
       }
-      const [, apiPc, apiPath] = /^(?:\/pc\/([^/]+))?(\/api\/(?:preferences|telemetry|updates|herdr\/update|access|agent-catalog|integrations|agent-skills|agents\/models|usage\/statusline|health|runtime\/move|runtime))$/.exec(pathname) ?? [];
+      const [, apiPc, apiPath] = /^(?:\/pc\/([^/]+))?(\/api\/(?:preferences|telemetry|updates(?:\/(?:check|install))?|herdr\/update|access|agent-catalog|integrations|agent-skills|agents\/models|usage\/statusline|health|runtime\/move|runtime))$/.exec(pathname) ?? [];
       if (apiPath) {
         const target = pcs().get(apiPc ?? "");
         if (!target || (target.off && !target.old)) return new Response(null, { status: 502 });
-        if (apiPath === "/api/updates") return Response.json(target.unmanaged ? { current_version: null, managed: false, blocked_reason: "Start with bun run start or the herdr plugin to enable updates." } : { current_version: target.appVersion });
+        if (apiPath === "/api/updates") return Response.json({ managed: false, phase: "idle", current_version: target.unmanaged ? null : target.appVersion, latest_revision: null, latest_version: null, available: false, checked_at: null, blocked_reason: target.unmanaged ? "Start with bun run start or the herdr plugin to enable updates." : null, error: null, ...target.releases } satisfies Updates);
+        if (apiPath === "/api/updates/check" || apiPath === "/api/updates/install") {
+          // as apps/host/services/updates/update-api.ts
+          if (request.headers.get(UPDATE_HEADER) !== "1") return Response.json({ error: { code: "invalid_update_request", message: "Use the update controls from this app." } }, { status: 403 });
+          target.updateAsks.push({ path: apiPath, body: await request.json().catch(() => null) });
+          return target.updateRefusal ? Response.json({ error: target.updateRefusal }, { status: 409 }) : Response.json({ accepted: true }, { status: 202 });
+        }
         if (apiPath === "/api/access") return Response.json({ port: 7317, platform: "linux", tailscale: { state: target.tailscale } });
         if (apiPath === "/api/herdr/update") {
           if (request.method === "POST") {
@@ -875,11 +889,12 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
         if (apiPath === "/api/telemetry") {
           if (request.method === "POST") {
             if (request.headers.get(UPDATE_HEADER) !== "1") return Response.json({ error: { code: "invalid_telemetry_request", message: "Use the controls from this app." } }, { status: 403 });
-            target.telemetryReadings.push(await request.json().catch(() => null));
-            return Response.json({ ok: true });
-          }
+            const change = await request.json().catch(() => null) as { enabled?: unknown } | null;
+            target.telemetryReadings.push(change);
+            if (typeof change?.enabled === "boolean") target.telemetryEnabled = change.enabled;
+          } else if (target.countsUnread) return new Response(null, { status: 503 });
           const runtime = (target.entities.get("pc") as Pc | undefined)?.runtime ?? "herdr";
-          return Response.json({ enabled: target.telemetryEnabled, notice_seen: true, settings_list: target.telemetryList, counts_generation: 1, active: { runtime } });
+          return Response.json({ enabled: target.telemetryEnabled, blocked_by_env: target.countsBlocked, notice_seen: true, next: null, settings_list: target.telemetryList, counts_generation: 1, active: { runtime } } satisfies Counts & Record<string, unknown>);
         }
         if (request.method === "GET") return Response.json({ revision: target.preferencesRev, settings: target.preferences });
         if (request.method === "PUT") {

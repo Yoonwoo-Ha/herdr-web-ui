@@ -1,4 +1,4 @@
-import { AppWindow, ArrowDownUp, ArrowLeft, Bell, BellRing, Bot, Brain, ChartColumn, CheckCheck, ChevronLeft, ChevronRight, CircleDot, ClipboardCopy, ClipboardPaste, Code, CornerDownLeft, Cpu, ExternalLink, FileText, FlaskConical, FoldVertical, Gauge, GitPullRequest, Globe, Hand, History, Image as ImageIcon, Info, Keyboard, Languages, Layers, ListChecks, ListTree, LockKeyhole, type LucideIcon, MessageCircleQuestionMark, MessageSquare, MessageSquareReply, MessagesSquare, Monitor, Mouse, MoveHorizontal, MoveVertical, OctagonX, Palette, PanelBottom, Paperclip, Plus, Rows3, Search, Server, ShieldAlert, ShieldCheck, Sparkles, SquareTerminal, SunMoon, TextCursorInput, Timer, Type, Vibrate, Volume2, WrapText, X, ALargeSmall } from "lucide-react";
+import { AppWindow, ArrowDownUp, ArrowLeft, Bell, BellRing, Bot, Brain, CheckCheck, ChevronLeft, ChevronRight, CircleDot, ClipboardCopy, ClipboardPaste, Code, CornerDownLeft, Cpu, ExternalLink, FileText, FlaskConical, FoldVertical, Gauge, GitPullRequest, Globe, Hand, History, Image as ImageIcon, Info, Keyboard, Languages, Layers, ListChecks, ListTree, LockKeyhole, type LucideIcon, MessageCircleQuestionMark, MessageSquare, MessageSquareReply, MessagesSquare, Monitor, Mouse, MoveHorizontal, MoveVertical, OctagonX, Palette, PanelBottom, Paperclip, Plus, Rows3, Search, Server, ShieldAlert, ShieldCheck, Sparkles, SquareTerminal, SunMoon, TextCursorInput, Timer, Type, Vibrate, Volume2, WrapText, X, ALargeSmall } from "lucide-react";
 import { Fragment, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { DEFAULT_KEY_BAR_LAYOUT, editKeyBar, type KeyBarEdit, keyBarEditRefusal, keyBarItemId, keyBarItemLabel, type KeyBarLayout, keyBarLayoutOf } from "../../packages/terminal/index.ts";
 import { isOrdered, keepOrder, type Order, orderNow } from "./agent-order.ts";
@@ -18,8 +18,9 @@ import { HerdrRow } from "./settings-herdr.tsx";
 import { alertsOf, alertsOff, all, chatSize, chosen, fields, fileSize, heard, notifySettings, saved, set, settings, settingsVersion, subscribeSettings, touch, uiSize } from "./settings.ts";
 import { askAgain, discardFailed, editThemes, RENDERER_CHOICES, RENDERER_KEY, retrySave, storedRenderer, syncPc, useSaveState } from "./settings-sync.ts";
 import { ThemeFile, useBrought } from "./settings-theme-files.tsx";
+import { CountsRow, VersionRow } from "./settings-update.tsx";
 import { barNow, HISTORY_MB, keepBar, SIZES, smallScreen, terminalSettings } from "./terminal/settings.ts";
-import { fetch, HOME, NARROW } from "./way.ts";
+import { HOME, NARROW } from "./way.ts";
 import { isOutdated, t } from "./words.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
 type Group = keyof SettingsWords["groups"];
@@ -288,25 +289,9 @@ function AlertsPage({ w, own, pcs }: { w: SettingsWords; own: PcView; pcs: reado
   </>;
 }
 
-/** As today's reports it, and as somebody changes it there. */
-const useCounts = (own: PcView): boolean | null => {
-  const [sent, setSent] = useState<boolean | null>(null);
-  useEffect(() => { let live = true; void fetch(`${own.address}/api/telemetry`).then((r) => r.ok ? r.json() as Promise<{ enabled?: boolean }> : null).then((d) => { if (live && typeof d?.enabled === "boolean") setSent(d.enabled); }, () => {}); return () => { live = false; }; }, [own.address]);
-  return sent;
-};
 function AboutPage({ w, own, watchOnly, on }: { w: SettingsWords; own: PcView; watchOnly: boolean; on: boolean }) {
-  const counts = useCounts(own);
-  const [updates, setUpdates] = useState<{ current_version?: string | null; latest_version?: string | null; available?: boolean; managed?: boolean; checked_at?: unknown; blocked_reason?: string | null } | null>(null), [runs, setRuns] = useState<string | null>(null), version = updates?.current_version ?? runs, state = updates?.available && updates.latest_version ? w.about.newer(`v${updates.latest_version}`) : updates?.checked_at ? w.about.latest : null;
-  useEffect(() => { let live = true; void fetch(`${own.address}/api/updates`).then((r) => r.ok ? r.json() as Promise<typeof updates> : null).then((told) => { if (live) setUpdates(told); }, () => {});
-    // an Ovis that does not update itself names no version there
-    void fetch(`${own.address}/api/health`).then((r) => r.ok ? r.json() as Promise<{ version?: string }> : null).then((told) => { if (live) setRuns(told?.version ?? null); }, () => {});
-    return () => { live = false; }; }, [own.address]);
   return <>
-    <Card>
-      {version && <Row icon={Info} label={w.about.version} help={w.about.versionHelp} state={updates?.blocked_reason && w.about.blocked(updates.blocked_reason)} wide><span className="text-sm text-dim">{w.about.running(`v${version}`)}</span>{state && <span className="text-xs text-dim">{state}</span>}{updates?.managed && <Leads on={on} page="about" section="updates">{updates.available ? w.about.update : w.about.check}</Leads>}</Row>}
-      <HerdrRow own={own} watchOnly={watchOnly} />
-      {counts !== null && <Row icon={ChartColumn} label={w.old.telemetry} help={w.old.telemetryHelp}><span className="text-sm text-dim">{counts ? w.old.on : w.off}</span><Leads on={on} page="about" section="telemetry">{w.otherSettings}</Leads></Row>}
-    </Card>
+    <Card><VersionRow own={own} watchOnly={watchOnly} /><HerdrRow own={own} watchOnly={watchOnly} /><CountsRow own={own} watchOnly={watchOnly} /></Card>
     <Card><Row icon={Gauge} label={w.rows.speed.label}><Leads on={on} page="about" section="about" name={`${w.old.copy}: ${w.rows.speed.label}`}>{w.old.copy}</Leads></Row>{([[Globe, w.about.website, "https://ovis.sh/", w.about.openSite], [Code, w.about.source, "https://github.com/ovis-sh/ovis", w.about.starGithub], [MessagesSquare, w.about.community, "https://ovis.sh/discord", w.about.joinDiscord]] as const).map(([icon, label, href, text]) => <Row key={href} icon={icon} label={label}><a className={BTN} href={href} target="_blank" rel="noreferrer">{text}</a></Row>)}</Card>
   </>;
 }
