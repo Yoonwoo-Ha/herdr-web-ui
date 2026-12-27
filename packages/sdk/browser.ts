@@ -31,7 +31,7 @@ export interface BrowserPanelPlaced {
 }
 
 export interface ControlOptions extends BrowserPanelOptions {
-  /** An empty profile for this control alone, gone with it, instead of the agent profile and its sign-ins. */
+  /** An empty profile for a new page alone, gone with it, instead of the agent profile and its sign-ins. */
   readonly fresh?: boolean | undefined;
 }
 
@@ -63,8 +63,8 @@ export interface BrowserCdp {
  * `handOver`, `state` and `end` is refused with `browser_dialog_open`. Where a field of the page asks for a file, the call that
  * it asked on answers with `file`: the person alone gives one, once they have the page.
  * While the person holds the page every call but `state` is refused with `browser_control_paused`, `read`, `screenshot`
- * and one that was under way included. Once the control has ended (its pane or the panel is gone, or nobody used the page
- * for three hours) every call is refused with `browser_control_ended`.
+ * and one that was under way included. Once the control has ended (by `end`, with its pane or the panel, or as nobody used the
+ * page for three hours) every call is refused with `browser_control_ended`, one that was under way too.
  */
 export interface BrowserDriver {
   readonly panelId: string;
@@ -96,6 +96,7 @@ export interface BrowserDriver {
    * close it, which `state` with `after` waits for.
    */
   handOver(reason: string, options?: BrowserPanelOptions): Promise<BrowserControl>;
+  /** Gives the control up. The page stays open for the person, and this agent goes on in it with its next `control` in the same conversation, where Ovis can tell that; `close` closes it. */
   end(options?: BrowserPanelOptions): Promise<void>;
 }
 
@@ -127,7 +128,8 @@ export interface BrowserApi {
   close(panelId: string, options?: CloseBrowserPanelOptions): Promise<BrowserPanel | null>;
   /**
    * Starts the control of a panel's page for the agent in `paneId`, a pane of this PC. No one is asked: the person sees
-   * the page and what is done to it in the panel, and takes it over by using it. `lastPress`: who does the last press that pays,
+   * the page and what is done to it in the panel, and takes it over by using it. It is a new page at the panel's address, but for
+   * one that the person left to the agents or that this agent left in the same conversation (`end`). `lastPress`: who does the last press that pays,
    * sends an application, posts or deletes, as the person has set it for this PC; an Ovis that takes no hand-over yet names nobody.
    */
   control(panelId: string, paneId: string, options?: ControlOptions): Promise<{ control: BrowserControl; driver: BrowserDriver; lastPress?: ControlHolder }>;

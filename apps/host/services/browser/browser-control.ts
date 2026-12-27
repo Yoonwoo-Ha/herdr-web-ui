@@ -5,9 +5,10 @@
  *
  * The person comes first. Their input in the panel makes the page theirs at once, before it is sent to the page; an
  * agent action is checked against that right before each thing it sends (a click, a part of the text typed, a step of
- * a scroll), with no await in between, so once the person has the page the agent sends nothing more to it. An agent's
- * actions run one at a time per page, in the order they came. What the person does waits for none of them, nor for a page
- * on its way: it is sent as it comes, after what was sent to the page last.
+ * a scroll), with no await in between, so once the person has the page, or the control has ended, the agent sends nothing
+ * more to it, and what it had under way is refused at once. An agent's actions run one at a time per page, in the order
+ * they came. What the person does waits for none of them, nor for a page on its way: it is sent as it comes, after what was
+ * sent to the page last.
  *
  * Whoever has the page has the windows that it opened (controlled-page.ts), and uses the one in front. What an agent's action
  * began in one it does in that one to its end, though another has come in front of it: nothing meant for one goes to another.
@@ -29,12 +30,16 @@
  * they give it back: then it is a panel of that pane's tab, and an agent that starts a control of it goes on in the page as
  * they left it.
  *
+ * An agent that is done gives up its control (`endByAgent`), and the page stays beside its pane as it is, for the person. In
+ * the same conversation it goes on there. Any other agent gets a page of its own, at the panel's address, with nothing of
+ * what that one wrote; unless a person has taken the page since: then it is theirs to hand over, as one that they opened is.
+ *
  * The agent may also speak the DevTools Protocol to its page (agent-cdp.ts), on a loopback listener of this server's own
  * (agent-cdp-server.ts) that the start names. A connection is let in for the control's key alone, gives nothing but
  * refusals while a person holds the page, and closes as the page goes back to the agent, and with that key.
  *
- * A control ends with its agent's pane, with the panel and with this server. A page that a person holds outlives the first
- * two, until they give it back or close it. A page that nobody uses for hours is closed (`used`). Its panel stays, at whose
+ * A page closes with its agent's pane, with the panel and with this server. One that a person holds outlives the first two,
+ * until they give it back or close it. One that nobody uses for hours is closed too (`used`). Its panel stays, at whose
  * address its agent starts anew, and the browser keeps the sign-ins.
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
@@ -44,6 +49,7 @@ import {
   type ActionResult, type AgentAction, type BrowserControl, type ControlAction, type ControlAgent, type ControlFrame,
   type ControlHolder, type ControlStarted, type ControlState, type PageRead, type PersonInput,
 } from "../../../../packages/protocol/browser-control.ts";
+import { boundConversation, sessionBinding } from "../../../../packages/protocol/live-session.ts";
 import { LOCAL_MACHINE, type Machine } from "../../../../packages/protocol/machines.ts";
 import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import { AgentCdp, type CdpSocket } from "./agent-cdp.ts";
@@ -69,8 +75,10 @@ const LOOK_MS = 60_000, MOST_UNUSED = 180;
 export interface BrowserControlsOptions {
   panels: BrowserPanels;
   machines(): readonly Machine[];
-  /** this PC's roster read now, for a pane the kept one does not show yet */
+  /** this PC's roster read now, for an agent that starts a control, and for a pane the kept one does not show yet */
   localSnapshot?: (() => Promise<SessionSnapshot>) | undefined;
+  /** the conversation that is in a pane of that roster at this moment, null where this server cannot confirm one itself */
+  conversation?: ((roster: SessionSnapshot, paneId: string) => Promise<string | null>) | undefined;
   openPage: OpenPage;
   now?: (() => number) | undefined;
   newKey?: (() => string) | undefined;
@@ -84,17 +92,23 @@ export interface BrowserControlsOptions {
   asks?: ((paneId: string, waiting: boolean) => void) | undefined;
 }
 
-interface Control {
-  readonly panelId: string;
+/** A pane as the roster has it. */
+interface InPane {
   /** the agent's pane, or the one a person opened the page beside */
   agent: ControlAgent;
   /** the kind of agent that was in the pane then: another one that comes into it drives nothing */
   kind: string | undefined;
+  /** the conversation that it was in, null where that is not known for sure */
+  conversation: string | null;
+}
+
+interface Control extends InPane {
+  readonly panelId: string;
   /** an empty profile of its own instead of the agent profile */
   readonly fresh: boolean;
-  /** another one at each start of an agent; null while none drives it, which is so of a page that a person opened alone */
+  /** another one at each start of an agent; null while none drives it: a person opened it, or its agent is done with it (browser.end) */
   keyHash: Buffer | null;
-  /** the address a person opened the page at: it stays when an agent is done with it. null for a page of an agent's */
+  /** the address a person opened the page at, or took it at where no agent had it; null for one that is an agent's */
   opened: string | null;
   /** whether the panels name it: not a page that a person opened, before they gave it back */
   listed: boolean;
@@ -132,6 +146,8 @@ interface Control {
 
 /** What an agent's action was let in by: it sends and tells nothing more once one of the two has changed. */
 type Admitted = Pick<Control, "turn" | "keyHash">;
+/** How such an action asks something of the window that it was done in. */
+type Asks = <T>(ask: (page: PageWindow) => Promise<T>) => Promise<T>;
 
 /** What an agent waits for in a page that it handed over: its own words, and since when. */
 export interface Asked { readonly at: number; readonly reason: string }
@@ -151,6 +167,8 @@ export interface PageBeside {
   readonly held: boolean;
   /** an agent has its key */
   readonly driven: boolean;
+  /** none has, and the one in the pane would not go on in it */
+  readonly other: boolean;
   /** why that agent handed it over */
   readonly reason?: string | undefined;
 }
@@ -165,6 +183,16 @@ const scrolled = (page: PageWindow, dx: number, dy: number): InputCall => wheele
 /** The window that stands in front of the page, if one does. */
 const windowOf = (page: ControlledPage | null): PageWindow | undefined => page?.front() === page ? undefined : page?.front();
 const agentIn = ({ tab_id, pane_id, terminal_id }: HerdrPane): ControlAgent => ({ tab_id, pane_id, ...(terminal_id ? { terminal_id } : {}) });
+const inPane = (pane: HerdrPane): InPane => {
+  const known = sessionBinding(pane, "now");
+  return { agent: agentIn(pane), kind: pane.agent ?? undefined, conversation: known && boundConversation(known) };
+};
+/**
+ * Whether the agent that is in a pane by now goes on in the page as it is. Any does in one that is a person's. In one that an
+ * agent left open only that one does, and in the same conversation: another gets nothing of what it wrote there.
+ */
+const goesOn = ({ opened, keyHash, fresh, conversation }: Control, now: InPane): boolean =>
+  opened !== null || (keyHash === null && !fresh && conversation !== null && conversation === now.conversation);
 /** What an agent did something to. `secret`: a password, a code, a card, or one of which nobody knows by now that it is none. `since`: when it began to write there. */
 interface Field { secret: boolean; since: number }
 const isNamed = (key: string): boolean => (NAMED_KEYS as readonly string[]).includes(key);
@@ -241,12 +269,17 @@ export class BrowserControls {
     return this.options.machines().find((machine) => machine.id === LOCAL_MACHINE);
   }
 
-  /** The pane as this PC's roster shows it, from a read taken now when the kept roster does not show it yet, nor the agent that `drives` from there. */
-  private async pane(paneId: string, drives = false): Promise<Pick<Control, "agent" | "kind">> {
-    let pane = this.local()?.snapshot?.panes.find((candidate) => candidate.pane_id === paneId);
-    if ((pane === undefined || (drives && !pane.agent)) && this.options.localSnapshot) pane = (await this.options.localSnapshot()).panes.find((candidate) => candidate.pane_id === paneId);
+  /**
+   * The pane as this PC's roster shows it. That is read now where the kept one does not show it yet, and for an agent that `drives`
+   * from there, with the conversation it is in: the kept one is some seconds old, and another may have begun since.
+   */
+  private async pane(paneId: string, drives = false): Promise<InPane> {
+    const inRoster = (roster: SessionSnapshot | null | undefined | void): HerdrPane | undefined => roster?.panes.find((candidate) => candidate.pane_id === paneId);
+    const kept = inRoster(this.local()?.snapshot);
+    if (kept && !drives) return inPane(kept);
+    const roster = await this.options.localSnapshot?.().catch((error: unknown) => { if (!kept) throw error; }), now = inRoster(roster), pane = now ?? kept;
     if (pane === undefined) throw new BrowserPanelRefused("pane_not_found");
-    return { agent: agentIn(pane), kind: pane.agent ?? undefined };
+    return { ...inPane(pane), conversation: roster && now ? await this.options.conversation?.(roster, paneId) ?? null : null };
   }
 
   private panelLeft({ listed, panelId }: Control): boolean {
@@ -280,11 +313,12 @@ export class BrowserControls {
   /**
    * Starts the agent's control of the panel, for the agent in `paneId`, any pane of this PC; `fresh` gives the page an
    * empty profile of its own instead of the agent profile. Another agent's live control is not taken over; the same
-   * agent starting again gets a new key and the old one ends, unless a person holds the page.
+   * agent starting again gets a new key and the old one ends, unless a person holds the page. The page is another one then,
+   * at the panel's address, but where the agent goes on in it (goesOn).
    */
   async start(panelId: string, paneId: string, fresh = false): Promise<ControlStarted> {
     if (this.options.panels.get(panelId).machine_id !== LOCAL_MACHINE) throw new BrowserPanelRefused("browser_control_unavailable");
-    const { agent, kind } = await this.pane(paneId, true);
+    const pane = await this.pane(paneId, true);
     if (this.stopped) throw new BrowserPanelRefused("browser_control_unavailable");
     // read again after the wait for the roster: the panel may be gone by now
     const panel = this.options.panels.get(panelId);
@@ -292,12 +326,11 @@ export class BrowserControls {
     const key = this.newKey();
     if (held !== undefined) {
       const left = this.agentLeft(held);
-      if (!left && held.keyHash !== null && !sameAgent(held.agent, agent)) throw new BrowserPanelRefused("browser_control_held");
+      if (!left && held.keyHash !== null && !sameAgent(held.agent, pane.agent)) throw new BrowserPanelRefused("browser_control_held");
       if (this.heldByPerson(panelId)) throw new BrowserPanelRefused("browser_control_paused");
-      if (held.opened !== null && !left && !fresh && held.page !== null) {
-        // the page a person opened and gave back: the agent goes on in it as they left it
-        this.unkey(held);
-        Object.assign(held, { agent, kind, keyHash: hash(key), startedAt: this.now(), seen: CONTROL_VIEWPORT, unused: 0 } satisfies Partial<Control>);
+      if (!left && !fresh && held.page !== null && goesOn(held, pane)) {
+        this.unkey(held, false);
+        Object.assign(held, { ...pane, keyHash: hash(key), startedAt: this.now(), seen: CONTROL_VIEWPORT, unused: 0 } satisfies Partial<Control>);
         this.controls.delete(panelId);
         this.controls.set(panelId, held);
         this.changed(panelId);
@@ -305,7 +338,7 @@ export class BrowserControls {
       }
       this.end(held);
     }
-    const control = this.keep(panelId, { agent, kind }, { fresh, keyHash: hash(key) });
+    const control = this.keep(panelId, pane, { fresh, keyHash: hash(key) });
     const page = await this.open(control);
     await this.turn(control, async () => {
       const stop = new AbortController();
@@ -321,7 +354,7 @@ export class BrowserControls {
   }
 
   /** A control kept before anything is waited for: whoever asks for the panel meanwhile finds it there. */
-  private keep(panelId: string, pane: Pick<Control, "agent" | "kind">, given: Partial<Control>): Control {
+  private keep(panelId: string, pane: InPane, given: Partial<Control>): Control {
     const control: Control = {
       panelId, ...pane, fresh: false, keyHash: null, opened: null, listed: true, startedAt: this.now(), page: null, window: null, seen: CONTROL_VIEWPORT, holder: "agent", personUntil: 0, heldAt: this.changes + 1,
       lastAction: null, field: null, unused: 0, called: false, lane: Promise.resolve(), sent: Promise.resolve(), turn: 0, inflight: null, ended: false, release: undefined, cdp: new Map(), ...given,
@@ -332,10 +365,10 @@ export class BrowserControls {
     return control;
   }
 
-  /** Whether the page is in use by now: a person has it, a window shows it, its agent's turn goes on, or a file is on its way. A roster that is not read says nothing of the agent. */
+  /** Whether the page is in use by now: a person has it, a window shows it, a file is on its way, or its agent's turn goes on, which a page of a person waits for too. A roster that is not read says nothing of the agent. */
   private used(control: Control): boolean {
     const pane = this.local()?.state === "connected" ? this.paneOf(control) : undefined;
-    return !pane || hasOngoingWork(paneStatus(pane)) || control.window !== null || this.heldByPerson(control.panelId) || control.page?.isSaving() === true;
+    return !pane || ((control.keyHash !== null || control.opened !== null) && hasOngoingWork(paneStatus(pane))) || control.window !== null || this.heldByPerson(control.panelId) || control.page?.isSaving() === true;
   }
 
   private look(): void {
@@ -384,7 +417,7 @@ export class BrowserControls {
 
   /**
    * A person opens a page beside a pane of this PC. Where they have one there already it goes to that address; one that an
-   * agent has stays where it is until they take it.
+   * agent has stays where it is until they take it, and one that nobody has stays as it was left, behind theirs.
    */
   async openBeside(paneId: string, given: string): Promise<void> {
     const url = controlUrl(given);
@@ -392,7 +425,7 @@ export class BrowserControls {
     /** has the one that is there go, if there is one */
     const goes = (): Promise<void> | undefined => {
       const there = this.at(paneId);
-      if (!there) return undefined;
+      if (!there || !(taken(there) || there.keyHash)) return undefined;
       if (!taken(there)) return Promise.resolve();
       // one that is still being opened goes there as soon as it is
       there.opened &&= url;
@@ -423,11 +456,11 @@ export class BrowserControls {
   }
 
   beside(paneId: string): PageBeside | undefined {
-    const control = this.at(paneId), { frame = null, drawnAt, drawnIn, drawnOf } = control && this.watched.get(control.panelId) || {};
+    const control = this.at(paneId), pane = this.paneNamed(paneId), { frame = null, drawnAt, drawnIn, drawnOf } = control && this.watched.get(control.panelId) || {};
     return control && {
       // its first one may come before the page is known here
       id: control.panelId, page: control.page, frame, drawnAt, drawnIn: drawnIn ?? (frame ? control.page?.targetId : undefined), drawnOf,
-      taken: taken(control), held: this.heldByPerson(control.panelId), driven: control.keyHash !== null, reason: asked(control)?.reason,
+      taken: taken(control), held: this.heldByPerson(control.panelId), driven: control.keyHash !== null, other: control.keyHash === null && !(pane && goesOn(control, inPane(pane))), reason: asked(control)?.reason,
     };
   }
 
@@ -616,21 +649,28 @@ export class BrowserControls {
   private async perform(control: Control, action: AgentAction, admitted: Admitted, signal: AbortSignal): Promise<ActionResult> {
     const whole = this.agentTurn(control, admitted), page = whole.front(), window = windowOf(whole), said = window && { window: true as const };
     if (whole.dialog() && action.kind !== "answer-dialog" && action.kind !== "close-window") throw new DialogOpen();
-    /** sent whole, in the turn in which the agent is found to have the page still */
-    const send = (...calls: InputCall[]): Promise<void> => {
+    const { promise: over, reject } = Promise.withResolvers<never>();
+    over.catch(() => undefined);
+    signal.addEventListener("abort", () => reject(new Error("the agent has the page no more")), { once: true });
+    /** What is asked of the page goes there in the turn in which the agent is found to have it still, and is waited for no longer than it has. */
+    const asks: Asks = (ask) => {
       this.agentTurn(control, admitted);
+      return Promise.race([ask(page), over]);
+    };
+    /** sent whole */
+    const send = (...calls: InputCall[]): Promise<void> => asks(() => {
       const sent = page.input(calls, TAKES_MS);
       control.sent = sent.catch(() => undefined);
       return sent;
-    };
+    });
     const done = (): ActionResult => {
       const front = whole.front(), dialog = whole.dialog(), file = whole.file();
       return { kind: "done", url: front.url(), title: front.title(), ...(windowOf(whole) && { window: true as const }), ...(dialog && { dialog }), ...(file && { file }) };
     };
     /** done, once the page itself has said where it is by now: what was sent may have led elsewhere, or to another window */
     const led = async (): Promise<ActionResult> => {
-      await page.look().catch(() => undefined);
-      if (whole.front() !== page) await whole.front().look().catch(() => undefined);
+      await asks(() => page.look().catch(() => undefined));
+      if (whole.front() !== page) await asks(() => whole.front().look().catch(() => undefined));
       return done();
     };
     const field: Field = { secret: writes(action.kind), since: 0 };
@@ -643,7 +683,7 @@ export class BrowserControls {
     };
     switch (action.kind) {
       case "read": {
-        const read = await page.evaluate(readPageScript(action.selector ?? null, MAX_READ_TEXT, MAX_READ_ELEMENTS)) as PageRead | { error: string };
+        const read = await asks(() => page.evaluate(readPageScript(action.selector ?? null, MAX_READ_TEXT, MAX_READ_ELEMENTS))) as PageRead | { error: string };
         if ("error" in read) throw new ActionFailed(`No element matches ${action.selector}.`);
         this.did(control, "read");
         return { kind: "read", page: { ...read, ...said } };
@@ -654,11 +694,11 @@ export class BrowserControls {
         this.did(control, "close-window");
         return led();
       case "answer-dialog":
-        if (!await whole.answer(action.dialog, action.accept, action.text)) throw new ActionFailed(GONE);
+        if (!await asks(() => whole.answer(action.dialog, action.accept, action.text))) throw new ActionFailed(GONE);
         this.did(control, "answer-dialog");
         return led();
       case "screenshot": {
-        const { data, ...size } = await page.screenshot();
+        const { data, ...size } = await asks(() => page.screenshot());
         this.agentTurn(control, admitted);
         control.seen = { ...size, window };
         this.did(control, "screenshot");
@@ -676,7 +716,7 @@ export class BrowserControls {
         return done();
       case "click": {
         if ("selector" in action) {
-          const name = await this.clickElement(page, action.selector, send, field);
+          const name = await this.clickElement(asks, action.selector, send, field);
           this.did(control, "click", { target: name }, field);
         } else {
           const { width, height } = page.size();
@@ -690,7 +730,7 @@ export class BrowserControls {
         return led();
       }
       case "type": {
-        const name = action.selector === undefined ? undefined : await this.clickElement(page, action.selector, send, field);
+        const name = action.selector === undefined ? undefined : await this.clickElement(asks, action.selector, send, field);
         if (action.selector === undefined) asksField();
         // a dialog that it opens is what it answers with, and what it had left to do is not done
         let chars = 0;
@@ -716,8 +756,8 @@ export class BrowserControls {
   }
 
   /** Clicks the element `selector` names, at its centre once it is scrolled into view and nothing covers it; its name. */
-  private async clickElement(page: PageWindow, selector: string, send: (...calls: InputCall[]) => Promise<void>, field: Field): Promise<string> {
-    const found = await page.evaluate(findElementScript(selector)) as { x: number; y: number; name: string; secret: boolean } | { error: string };
+  private async clickElement(asks: Asks, selector: string, send: (...calls: InputCall[]) => Promise<void>, field: Field): Promise<string> {
+    const found = await asks((page) => page.evaluate(findElementScript(selector))) as { x: number; y: number; name: string; secret: boolean } | { error: string };
     if ("error" in found) throw new ActionFailed(found.error === "covered" ? `Another element covers ${selector}.` : found.error === "hidden" ? `${selector} is not shown.` : `No element matches ${selector}.`);
     field.secret = found.secret !== false;
     await send(...clicked(found.x, found.y));
@@ -747,6 +787,8 @@ export class BrowserControls {
   take(panelId: string): BrowserControl {
     const control = this.controls.get(panelId);
     if (control === undefined || control.page === null) throw new BrowserPanelRefused("browser_control_ended");
+    // nobody's until now, it is theirs to hand over, as one that they opened is
+    if (control.keyHash === null) control.opened ??= control.page.url();
     this.hold(control, Infinity);
     return this.shown(control);
   }
@@ -802,17 +844,18 @@ export class BrowserControls {
   endByAgent(panelId: string, key: string): void {
     const control = this.keyed(panelId, key);
     this.agentTurn(control);
-    if (control.opened === null) return this.end(control);
-    // a page of the person's stays for them: the agent alone is done with it
+    // the page stays open for the person (and for the next control of this panel): the agent alone is done with it
     this.unkey(control);
     this.changed(panelId);
   }
 
   /** The control's key drives nothing any more: neither what it has under way there nor its tools. */
-  private unkey(control: Control): void {
+  private unkey(control: Control, idle = true): void {
     control.keyHash = null;
     control.inflight?.abort();
     for (const socket of [...control.cdp.keys()]) socket.close("browser_control_ended");
+    // no control has a key left to open a CDP connection: stop listening until the next start
+    if (idle && ![...this.controls.values()].some((one) => one.keyHash !== null)) this.cdp?.idle();
   }
 
   /**

@@ -273,6 +273,12 @@ browser keeps one profile in Ovis's state folder, so sign-ins last from one cont
 an empty profile of its own. It does not take over the account of the computer either, as Edge would by itself in a new
 profile. A sign-in that its site keeps only until the browser closes lasts until Ovis is started again.
 
+`browser.end` gives up the control and closes nothing: the page stays open in its panel for the person. The agent that had it
+goes on there as it left it, with a `browser.control` in the same conversation. Where Ovis cannot tell that it is the same
+one, for any other agent, and with `fresh` then or now, that opens a new page at the panel's address, with nothing of what was
+written in the one before. A page that a person opened, or took while no agent had it, is theirs to leave to the agents:
+whichever starts a control of it goes on there. `browser.close` closes a page and its panel.
+
 A page that nobody uses for three hours is closed, so that it takes no more memory and processor: its control ends, the
 panel stays, and `browser.control` opens it again at the panel's address. Sign-ins stay, except with `fresh`. What stood in a
 form is gone. A page stays open for as long as a person has it or is to have it, a window of Ovis shows it, its agent works,

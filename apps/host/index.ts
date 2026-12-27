@@ -6,7 +6,7 @@ import { ProfileFolderError, profileFolderRefusal } from "./platform/profile-mar
 import { refuseStart, tellRefusal } from "./platform/start-refusal.ts";
 import { holdForLife, OwnerGuardBusy } from "./platform/owner-guard.ts";
 import { fleetPreview } from "./platform/preview.ts";
-import { createCore, serverPorts, StoppedSessions, type SocketData } from "./core/index.ts";
+import { askTarget, createCore, serverPorts, StoppedSessions, type SocketData } from "./core/index.ts";
 import { ClientConnectionLog } from "./routes/client-connection-log.ts";
 import { RequestLog } from "./routes/request-log.ts";
 import { AuditLog } from "./services/access/audit-log.ts";
@@ -705,7 +705,8 @@ export function createServer(
   // of the agent's browser, on the agent profile kept in this server's state folder, which the agent may also reach by
   // the DevTools Protocol on a loopback port of its own (agent-cdp-server.ts)
   browserControls = browserPanels && machines
-    ? new BrowserControls({ panels: browserPanels, machines: () => machines.list(), localSnapshot: core.passiveSnapshot, openPage: new AgentBrowser(join(stateDir, AGENT_BROWSER_DIR)).openPage, cdp: true,
+    ? new BrowserControls({ panels: browserPanels, machines: () => machines.list(), localSnapshot: core.passiveSnapshot,
+      conversation: (roster, pane) => askTarget(roster, pane).then((target) => target?.conversation ?? null, () => null), openPage: new AgentBrowser(join(stateDir, AGENT_BROWSER_DIR)).openPage, cdp: true,
       toolConnected: () => options.telemetry?.host.count("browser_agent_tool"),
       lastPress: () => lastPressOf(preferences.get().settings),
       asks: core.handedChanged }) : null;

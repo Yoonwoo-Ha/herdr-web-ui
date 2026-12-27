@@ -360,14 +360,16 @@ const report = await withBrowser(undefined, (browser) => withScene({ browser, tr
     assert.equal(new URL(site.url()).host, new URL(SITE).host);
   });
 
-  await check("ending the control closes the connection, and the panel stays for the person", async () => {
+  await check("ending the control closes the connection, and the page and panel stay open for the person", async () => {
     assert.ok(agent !== null);
     const closed = disconnected(agent);
     await driver.end();
     await closed;
     assert.equal(agent.isConnected(), false);
     assert.ok((await sdk.browser.list()).some((panel) => panel.id === panelId), "the panel stays");
-    assert.equal((await sdk.browser.controlState(panelId)).control, null);
+    assert.notEqual((await sdk.browser.controlState(panelId)).control, null, "the page stays open");
+    await assert.rejects(driver.read(), { code: "browser_control_ended" });
+    await sdk.browser.close(panelId);
   });
 
   await Promise.all([sites.stop(), form.stop()]);

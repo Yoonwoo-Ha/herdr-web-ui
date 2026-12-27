@@ -9,7 +9,7 @@
  *   shows the panel. The panel shows that browser's page while the control lasts, a site that refuses to be framed
  *   included.
  * - `profile`: `agent`, the agent browser's own profile, one per PC in Ovis's state folder: what an agent signs in to
- *   stays signed in for the next control. `fresh`: an empty profile asked for at the start, gone with the control.
+ *   stays signed in for the next control. `fresh`: an empty profile asked for at the start, gone with the page.
  *   Neither the viewer's cookies and sign-ins nor the PC user's own browser profile are used, and the agent never
  *   reaches another tab: one control is one page, with the windows that it opens.
  * - `window`: such a window stands in front of the page, the newest of those that are open. It is what the panel shows and
@@ -24,7 +24,9 @@
  *   reason, until they hand it back, however long that is. Meanwhile the agent can neither act on the page nor learn
  *   what is on it: its actions, reads and screenshots are refused (`browser_control_paused`), the ones under way
  *   included, and none is queued for later.
- * The control ends with that pane, with the panel, or when the agent ends it. One agent drives a page at a time.
+ * The control ends with that pane, with the panel, or when the agent ends it. One agent drives a page at a time. A page whose
+ * agent has ended its control stays open for the person, and the record of it, with nobody who drives it: the same conversation
+ * goes on there with its next start, any other agent gets a new page at the panel's address.
  *
  * Who may do what:
  * - The agent's side (start, act, hand-over, end) is answered only for a caller on this PC: its own loopback, not forwarded,

@@ -160,27 +160,30 @@ const report = await withBrowser(undefined, (browser) => withScene({ browser, tr
     await shot("b3-tab-desktop.png");
   });
 
-  await check("the browser closes once no control is left", async () => {
+  await check("the browser closes once every panel is closed", async () => {
     for (const control of [first, second, third]) await control.driver.end();
+    for (const panel of [beside.panel, split.panel, tab.panel]) await sdk.browser.close(panel.id);
     await noBrowser();
   });
 
   await check("the cookies set in one control are sent in the next, one without a date too, after the browser closed between them, and not in a fresh one", async () => {
-    const setting = await sdk.browser.control(beside.panel.id, paneA);
+    const firstCookie = await sdk.browser.open(paneA, `${cookiePage}/set`);
+    const setting = await sdk.browser.control(firstCookie.panel.id, paneA);
     await setting.driver.navigate(`${cookiePage}/set`);
-    await setting.driver.end();
+    await sdk.browser.close(firstCookie.panel.id);
     await noBrowser();
-    const kept = await sdk.browser.control(beside.panel.id, paneA);
+    const secondCookie = await sdk.browser.open(paneA, `${cookiePage}/get`);
+    const kept = await sdk.browser.control(secondCookie.panel.id, paneA);
     await kept.driver.navigate(`${cookiePage}/get`);
     const sent = (await kept.driver.read({ selector: "#sent" })).text;
     await kept.driver.end();
     assert.match(sent, /b3=kept/);
     assert.match(sent, /b3-session=kept/);
-    const fresh = await sdk.browser.control(beside.panel.id, paneA, { fresh: true });
+    const fresh = await sdk.browser.control(secondCookie.panel.id, paneA, { fresh: true });
     assert.equal(fresh.control.profile, "fresh");
     await fresh.driver.navigate(`${cookiePage}/get`);
     const none = (await fresh.driver.read({ selector: "#sent" })).text;
-    await fresh.driver.end();
+    await sdk.browser.close(secondCookie.panel.id);
     assert.match(none, /sent: none/);
     await noBrowser();
     return `${sent.trim()} / fresh: ${none.trim()}`;
