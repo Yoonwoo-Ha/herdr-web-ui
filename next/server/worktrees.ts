@@ -76,7 +76,7 @@ const under = async (repository: Repository, { folder }: Workspace, made: Opens)
   folder && await real(folder) === repository.root ? { ...made, main: (await opens(repository, repository.root, made.name)).label } : made;
 
 /** How GitHub and GitLab call what somebody asks to be pulled. No clone has these by itself. */
-const PULLED = /^refs\/(?:pull|merge-requests)\/\d{1,10}\/head$/, ASKS_MS = 15_000, FETCH_MS = 40_000;
+export const PULLED = /^refs\/(?:pull|merge-requests)\/\d{1,10}\/head$/, ASKS_MS = 15_000, FETCH_MS = 40_000;
 /** The commit that the forge has under such a name, brought here. No ref is made for it, not even for a moment: another fetch in the same repository would trip over that. And FETCH_HEAD is that of whichever fetch ended last, and others read it. */
 async function pulled(folder: string, base: string): Promise<string> {
   const said = await git(folder, ["ls-remote", "origin", base], ASKS_MS), named = said.split("\n").map((line) => line.split("\t")).find(([, name]) => name === base)?.[0];
@@ -92,19 +92,22 @@ async function isBehind(folder: string, own: string, commit: string, branch: str
   if (await within(own, commit)) return true;
   throw new Refusal(`There is already another branch called ${branch} here`);
 }
+const noFolder = (): Refusal => new Refusal("Ovis does not know the folder of this workspace yet. Start again in a moment");
 const commitOf = (folder: string, name: string): Promise<string | null> => git(folder, ["rev-parse", "--verify", "--quiet", `${name}^{commit}`], LISTS_MS).then((one) => one.trim(), () => null);
 
 /** The commit a new branch is to begin at, fetched where `base` names a pull request; any other base is for git to know. A branch that is here already and only behind is brought up to it, as gh does it. */
-export async function baseOf(folder: string | undefined, branch: string, base: string | undefined): Promise<string | undefined> {
-  if (!folder || !base || !PULLED.test(base)) return base;
+export async function baseOf(folder: string | undefined, branch: string, base: string): Promise<string> {
+  if (!PULLED.test(base)) return base;
+  if (!folder) throw noFolder();
   const commit = await pulled(folder, base), own = await commitOf(folder, `refs/heads/${branch}`);
   // git moves none that is checked out, and then says itself where that is
   if (own && await isBehind(folder, own, commit, branch)) await git(folder, ["branch", "--quiet", "--force", "--", branch, commit], LISTS_MS).catch((error: Error) => { if (!/worktree|checked out|current branch/.test(error.message)) throw error; });
   return commit;
 }
 /** Refuses where the checkout in `folder` is not of the pull request that `base` names, but only of a branch called the same. */
-export async function standsAt(folder: string, base: string): Promise<void> {
+export async function standsAt(folder: string | undefined, base: string): Promise<void> {
   if (!PULLED.test(base)) return;
+  if (!folder) throw noFolder();
   const commit = await pulled(folder, base), own = await commitOf(folder, "HEAD");
   if (own) await isBehind(folder, own, commit, (await git(folder, ["rev-parse", "--abbrev-ref", "HEAD"], LISTS_MS)).trim());
 }

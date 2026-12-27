@@ -48,6 +48,8 @@ const SENTENCES: readonly (readonly [RegExp, string, string, string])[] = [
     "同じ名前の別のブランチがすでにあります: $1", "已有另一个同名分支：$1"],
   [/^The pull request was changed just now\. Start again$/, "풀 리퀘스트가 방금 바뀌었어요. 다시 시작하세요.",
     "プルリクエストがたった今変更されました。もう一度開始してください。", "拉取请求刚刚发生了变化。请重新开始。"],
+  [/^Ovis does not know the folder of this workspace yet\. Start again in a moment$/, "이 워크스페이스의 폴더를 아직 확인하지 못했어요. 잠시 뒤 다시 시작하세요.",
+    "このワークスペースのフォルダーをまだ確認できていません。少し待ってから、もう一度開始してください。", "尚未确认此工作区的文件夹。请稍后重新开始。"],
   [/^Git did not answer in time$/, "Git이 제때 대답하지 않았어요.",
     "Git が時間内に応答しませんでした。", "Git 没有及时响应。"],
   [/^The checkout is at (.+), but no terminal opened in it: (.+)$/s, "체크아웃은 $1에 있지만 터미널을 열지 못했어요. …",

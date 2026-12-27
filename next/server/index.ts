@@ -33,7 +33,7 @@ import { Terminals, type Wired } from "./terminals.ts";
 import { Turns } from "./turns.ts";
 import { AgentUpdatesService, type DetectedAgent } from "./updates.ts";
 import { keep, Lent, Pieces } from "./upload.ts";
-import { baseOf, standsAt } from "./worktrees.ts";
+import { baseOf, PULLED, standsAt } from "./worktrees.ts";
 import { asking, change as begin, conversations, installed, sweepFirsts, type Tells } from "./work.ts";
 import { FarWriting, type Source as Writes, telling, Writing } from "./writing.ts";
 
@@ -270,16 +270,27 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     return finds ? Response.json(finds satisfies Finds) : finds === null ? failure(409, "gone", "The pane is in another conversation, or in none that is written down") : failure(404, "not_found", `There is no chat of ${pane}`);
   }
 
+  /** Where that workspace works, as the list has it. */
+  const worksIn = (id: string): string | undefined => {
+    const { entities } = list.all(), own = entities.find((one) => one.kind === "workspace" && one.id === id) as Workspace | undefined;
+    return own?.checkout || own?.folder || entities.flatMap((one) => one.kind === "pane" && one.id === own?.panes[0] ? [one.folder] : [])[0] || undefined;
+  };
+  async function fromBase(wanted: Extract<Change, { do: "new_worktree" | "new_tab" }>, named: string, access: AbortSignal | undefined): Promise<string | null> {
+    const still = (): void => { if (access?.aborted) throw revoked(); };
+    // one that was opened a moment ago is not in the list yet
+    if (PULLED.test(named) && !worksIn(wanted.workspace)) { await list.news(); still(); }
+    const folder = worksIn(wanted.workspace);
+    if (wanted.do === "new_worktree") { const base = await baseOf(folder, wanted.branch, named); still(); return runtime.change({ ...wanted, base }, access); }
+    await standsAt(folder, named);
+    still();
+    const { base: _, ...tab } = wanted;
+    return inOrder.change(tab, access);
+  }
+
   let changing: Promise<unknown> = Promise.resolve();
   /** Changes the tabs one after the other: each change finds what the last one left. None waits for an agent that another one starts, nor for git. */
   const inOrder: Runtime = { ...runtime, change(wanted, access) {
-    if ((wanted.do === "new_worktree" || wanted.do === "new_tab") && wanted.base) {
-      const { entities } = list.all(), own = entities.find((one) => one.kind === "workspace" && one.id === wanted.workspace) as Workspace | undefined;
-      const folder = own?.checkout ?? own?.folder ?? entities.flatMap((one) => one.kind === "pane" && one.id === own?.panes[0] ? [one.folder] : [])[0], still = (): void => { if (access?.aborted) throw revoked(); };
-      if (wanted.do === "new_worktree") return baseOf(folder, wanted.branch, wanted.base).then((base) => { still(); return runtime.change({ ...wanted, ...base && { base } }, access); });
-      const { base, ...tab } = wanted;
-      return (folder ? standsAt(folder, base!) : Promise.resolve()).then(() => { still(); return inOrder.change(tab, access); });
-    }
+    if ((wanted.do === "new_worktree" || wanted.do === "new_tab") && wanted.base) return fromBase(wanted, wanted.base, access);
     if (wanted.do === "new_worktree" || wanted.do === "delete_worktree") return runtime.change(wanted, access);
     const done = changing.then(async () => { if (access?.aborted) throw revoked(); await mayClose(wanted, runtime, list, chats, turns); return runtime.change(wanted, access); });
     changing = done.catch(() => {});
