@@ -234,7 +234,7 @@ function WorkRow({ work, live, reader, within }: { work: Work; live: Live; reade
     : <>{live && !live.says && <i className="size-1.75 flex-none rounded-full bg-blocked" />}
       {step ? <span className="flex min-w-0 items-center gap-1.5">{state && <span className="flex-none">{state} ·</span>}<step.icon size={13} className="flex-none" /><Given words={step.words} tool={lone!} /></span>
         : <span className="min-w-0">{[state, ...what, ...ends].filter(Boolean).join(" · ")}</span>}</>;
-  const steps = (look: string, isNamed: boolean): ReactNode => <ul className={look}>{work.entries.map((entry) => <li key={entry.id}>{entry.type === "tool" ? <ToolRow tool={entry} isNamed={isNamed} shared={shared} working={live?.status === "working"} reader={reader} /> : <Thought text={entry.text} />}</li>)}</ul>;
+  const steps = (look: string, isNamed: boolean): ReactNode => <ul className={look}>{work.entries.map((entry) => <li key={entry.id}>{entry.type === "tool" ? <ToolRow tool={entry} isNamed={isNamed} shared={shared} working={live?.status === "working"} reader={reader} /> : <Thought id={entry.id} text={entry.text} />}</li>)}</ul>;
   return within ? <div className="work">{steps("", false)}</div> : (
     <div className="work">
       {isBare && !lone.detail ? <div className={LINE}>{line}{apart}</div>
@@ -246,7 +246,7 @@ function WorkRow({ work, live, reader, within }: { work: Work; live: Live; reade
   );
 }
 
-const Thought = ({ text }: { text: string }) => <Folded look="" words={text} open={settings.thoughtsOpen} line={<summary className={`${LINE} cursor-pointer list-none hover:bg-row-hover`}><Brain size={13} className="flex-none" /><span className="flex-1">{t.thinking}</span><ChevronRight size={13} className="flex-none opacity-50 group-open:rotate-90" /></summary>}>
+const Thought = ({ id, text }: { id: string; text: string }) => <Folded look="" words={text} name={id} open={settings.thoughtsOpen} line={<summary className={`${LINE} cursor-pointer list-none hover:bg-row-hover`}><Brain size={13} className="flex-none" /><span className="flex-1">{t.thinking}</span><ChevronRight size={13} className="flex-none opacity-50 group-open:rotate-90" /></summary>}>
   <div className="says py-1 text-dim [--chat-size:calc(.8125rem*var(--chat))]"><Markdown text={text} /></div>
 </Folded>;
 
@@ -257,8 +257,8 @@ const known = new Map<string, Detail>(), KNOWN = 20;
 function ToolRow({ tool, isNamed, shared, working, reader }: { tool: Tool; isNamed: boolean; shared: string; working: boolean; reader: Reader }) {
   const answer = useContext(Answer), own = answer && `${answer}|${tool.id}`, [first] = useState(isNamed && tool.detail), [open, setOpen] = useOpened(tool.id, first);
   const [more, setMore] = useState<Detail | string | null>(() => (open ? known.get(own) : undefined) ?? null), part = useStep(more !== null && typeof more !== "string"), late = useStep.useFailed();
-  /** `asked`: since it was opened its answer has not come. What it had before is shown until then. */
-  const [asked, setAsked] = useState(open && more === null);
+  /** `asked`: since it was opened, or somebody came back to it, its answer has not come. What it had before is shown until then. */
+  const [asked, setAsked] = useState(open);
   // a call that goes on has more to tell once it has ended
   useEffect(() => {
     if (!open) return;

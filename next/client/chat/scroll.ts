@@ -199,13 +199,14 @@ export function useReading(scroller: RefObject<HTMLElement | null>, content: Ref
   const keep = useCallback((): boolean => {
     const box = scroller.current, now = held.current;
     if (!box) return true;
-    if (loads.current && !(left.current && now && isBusy(now.row))) { loads.current = false; if (isBack()) return false; }
-    // what still rolls after a finger is stopped as a keyboard comes: an iPhone goes on with it where the box was before, by as much further up as that has become lower, and draws the rows there.
-    // Not as it goes, which a finger does that reads back: that one is not to be let go
-    if (HANGS && now && box.clientHeight < high.current - KEYBOARD && box.clientWidth === now.width && matchMedia("(pointer: coarse)").matches) {
-      box.style.overflowY = "hidden";
-      requestAnimationFrame(() => requestAnimationFrame(() => { box.style.overflowY = ""; }));
+    if (loads.current && !(left.current && now && isBusy(now.row))) {
+      loads.current = false;
+      // that it could not be read may make nothing higher, and then only the scroll of somebody who goes on tells of it: they read from there. Elsewhere each change is told
+      if (HANGS && now && Math.abs(box.scrollTop - now.at) >= 1) left.current = null;
+      if (isBack()) return false;
     }
+    // as a keyboard comes, by which the box becomes lower. Not as it goes, which a finger does that reads back: that one is not to be let go
+    if (now && box.clientHeight < high.current - KEYBOARD && box.clientWidth === now.width) stopRoll(box);
     high.current = box.clientHeight;
     const page = pageSize(), size = sizeOf(box.clientWidth, page), { size: before, since } = sized.current, isOther = size !== before, was = isOther ? stood.current.get(size) : undefined;
     if (isOther) {
@@ -385,7 +386,9 @@ export function useReading(scroller: RefObject<HTMLElement | null>, content: Ref
   useLayoutEffect(() => { if (held.current && !held.current.row.isConnected) begin(); }, [begin, round]);
   const toRow = useCallback((id: string, below?: (row: HTMLElement) => number | undefined): boolean => {
     const row = rowOf(id);
-    if (!row || stand({ row: id, below: (below?.(row) ?? UPPER) + roomIn(row) }) === null) return false;
+    if (!row || !scroller.current) return false;
+    stopRoll(scroller.current);
+    if (stand({ row: id, below: (below?.(row) ?? UPPER) + roomIn(row) }) === null) return false;
     left.current = pressed.current = fromEnd.current = follows.current = turns.current = null;
     stood.current.clear();
     if (key !== null && held.current) leave(key, placeOf(held.current.row, held.current.top - topOf(scroller.current!)));
@@ -410,17 +413,19 @@ export function useReading(scroller: RefObject<HTMLElement | null>, content: Ref
     if (!held.current) fromEnd.current ??= line;
     // also at the end, where what grows goes up
     hold();
+    // what the line of a turn stands for are rows of their own
+    const turn = (within as HTMLElement).dataset["turn"], loads = (): boolean => within.isConnected && (isBusy(within) || (turn !== undefined && Array.from(content.current?.children ?? []).some((row) => turnOf(row) === turn && isBusy(row))));
     const look = (): void => {
       if (pressed.current !== press) return;
       // it is still fetched
-      if (within.isConnected && within.querySelector("[aria-busy=true]")) { requestAnimationFrame(look); return; }
+      if (loads()) { requestAnimationFrame(look); return; }
       settle();
       pressed.current = null;
       // where nothing had to go down for it, the end is followed again. And older steps of a turn come in above those that it opened
       if (restIn(box) < AT_END) hold(false); else if (held.current && readFrom(held.current.row) !== held.current.row) hold();
     };
     requestAnimationFrame(look);
-  }, [scroller, hold, settle, toEnd]);
+  }, [scroller, content, hold, settle, toEnd]);
   const seeks = useCallback((more: boolean): boolean => {
     if (left.current) left.current.since ??= Date.now();
     isBack(!more);
@@ -434,6 +439,12 @@ export function useReading(scroller: RefObject<HTMLElement | null>, content: Ref
 const isBusy = (row: Element): boolean => row.querySelector("[aria-busy=true]") !== null;
 const isWritten = (row: Element): boolean => row.getAttribute("aria-busy") === "true";
 const idOf = (row: Element): string | undefined => (row as HTMLElement).dataset["id"];
+/** Stops what still rolls after a finger: an iPhone goes on with it from where the box was, whatever a script has made of that meanwhile. */
+export function stopRoll(box: HTMLElement): void {
+  if (!HANGS || !matchMedia("(pointer: coarse)").matches) return;
+  box.style.overflowY = "hidden";
+  requestAnimationFrame(() => requestAnimationFrame(() => { box.style.overflowY = ""; }));
+}
 /** The line of the turn that it belongs to, which is open. */
 const turnOf = (row: Element): string | undefined => (row as HTMLElement).dataset["within"];
 /** The first row that is read from there on: of a turn that is open its first step, and not the line above that. */

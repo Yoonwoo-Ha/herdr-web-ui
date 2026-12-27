@@ -25,7 +25,7 @@ import { usePassage } from "./comments.ts";
 import { putsKeyboardAway } from "./reads.ts";
 import { useFolds } from "./folds.ts";
 import { Answer, hashOf, putDown } from "./left-open.ts";
-import { HANGS, isLeft, isNear, useReading } from "./scroll.ts";
+import { HANGS, isLeft, isNear, stopRoll, useReading } from "./scroll.ts";
 import { useSteps } from "./steps.ts";
 import { useShown } from "./task.tsx";
 import { isIn, type Line, type TurnRow } from "./turns.ts";
@@ -136,6 +136,7 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
   const toNewest = useCallback((): void => {
     const wasLeft = key !== null && isLeft(key) !== undefined;
     reader.leave();
+    if (scroller.current) stopRoll(scroller.current);
     toEnd();
     if (wasLeft) reader.keep();
   }, [reader, key, toEnd]);
