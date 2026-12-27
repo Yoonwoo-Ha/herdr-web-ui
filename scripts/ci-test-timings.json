@@ -85,7 +85,7 @@
   "apps/web/src/components/AccountSection.signInAddsPc.test.tsx": 6,
   "apps/web/src/components/ConnectPhoneDialog.test.tsx": 6,
   "apps/web/src/lib/markdown.test.ts": 6,
-  "apps/web/src/lib/relay/transport.test.ts": 6,
+  "next/bridge/lib/relay/transport.test.ts": 6,
   "apps/host/agents/claude/claude-subagents.test.ts": 5,
   "apps/host/herdr-host/collector.contract.test.ts": 5,
   "apps/host/core/status.test.ts": 5,
