@@ -622,17 +622,25 @@ export const NEW_WAYS: Ways = {
     equal(await words.inputValue(), "Finish it");
     // now that it is there, the worktree is made from it
     pc.noClone = null;
-    const at = pc.layouts.length;
-    await see(popup.getByText(/^Makes a worktree of fix\/cart from checkout-api/));
+    const at = pc.layouts.length, makes = popup.getByText(/^Makes a worktree of fix\/cart from checkout-api/);
+    withTrees(pc);
+    pc.put({ ...pc.entities.get("workspace:checkout") as Workspace, repo: { id: "/home/me/shop/.git", linked: false } });
+    await see(makes);
+    pc.delayMs = 1_500;
+    pc.came.length = 0;
     await popup.getByRole("button", { name: "Start", exact: true }).click();
+    await until(() => pc.came.includes("/v1/layout"));
+    pc.delayMs = 0;
+    // the worktree comes to be in the list, and it was not there before
+    pc.put({ ...pc.entities.get("workspace:refund") as Workspace, branch: "fix/cart" });
+    await Bun.sleep(300);
+    equal(await makes.count(), 1);
     await until(() => pc.layouts.length > at);
     const { start, ...tree } = pc.layouts.at(-1) as { start: { agent: string; first: { text: string } } };
     deepEqual([tree, start.agent, start.first.text], [{ do: "new_worktree", workspace: "checkout", branch: "fix/cart", base: "refs/pull/42/head" }, "claude", "Finish it"]);
     // what was begun comes back with a page that is loaded before its message has gone
     await until(async () => path(page).startsWith("/next/pane/") && !await page.evaluate<boolean>("/going:/.test(sessionStorage.getItem('ovis:next-new-work') ?? '')"));
     // whose branch is open already gets a tab there: git makes no second checkout of it
-    withTrees(pc);
-    pc.put({ ...pc.entities.get("workspace:refund") as Workspace, branch: "fix/cart" }, { ...pc.entities.get("workspace:checkout") as Workspace, repo: { id: "/home/me/shop/.git", linked: false } });
     await open("/next/new");
     await field(page, "Directory").fill(url);
     await see(popup.getByText(/^fix\/cart is open here already/));
@@ -640,6 +648,37 @@ export const NEW_WAYS: Ways = {
     await until(() => (pc.layouts.at(-1) as { workspace?: string }).workspace === "refund");
     // the PC sees whether it is that pull request, or is only called the same
     deepEqual([pc.layouts.at(-1)!.do, (pc.layouts.at(-1) as { base?: string }).base], ["new_tab", "refs/pull/42/head"]);
+  } },
+
+  "what begins at an address stays described as it was sent, also where the PC is looked at anew meanwhile": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const [one, other] = [7, 8].map((number) => `https://github.com/acme/web/pull/${number}`) as [string, string], there = { workspace_id: "checkout", label: "checkout-api", cwd: "~/shop" };
+    const found = (number: number, existing: typeof there | null) => ({ kind: "pr", host: "github", host_name: "github.com", repo: "acme/web", repo_name: "web", clone_url: "https://github.com/acme/web.git", ssh_url: null, suggested_dir: "~/web", existing, number, title: `Number ${number}`, url: one, branch: `b${number}`, base_branch: "main", fetch_ref: `refs/pull/${number}/head`, author: "mina", checks_state: "none", cli_warning: null });
+    pc.gits.set(one, found(7, there));
+    pc.gits.set(other, found(8, null));
+    await open("/next/new");
+    const popup = page.getByRole("dialog", { name: /^New workspace/ }), address = field(page, "Repository, issue, or PR URL");
+    await popup.getByRole("button", { name: "Git / Issue / PR", exact: true }).click();
+    await address.fill(one);
+    await see(popup.getByText(/^Makes a worktree of b7/));
+    await address.fill(other);
+    await see(popup.getByText(/Then a worktree of b8 is made/));
+    // it is cloned, and the worktree takes its time
+    pc.onChange = () => new Promise(() => {});
+    let over = (): void => {};
+    pc.cloning = new Promise((done) => { over = done; });
+    await popup.getByRole("button", { name: "Clone & start", exact: true }).click();
+    await until(() => pc.cloned.length > 0);
+    pc.gits.set(other, found(8, there));
+    pc.put({ ...pc.entities.get("workspace:checkout") as Workspace, repo: { id: "/home/me/shop/.git", linked: false } });
+    over();
+    await until(() => pc.layouts.length > 0);
+    const asked = pc.gitsAsked.length;
+    pc.cut();
+    await until(() => pc.gitsAsked.length > asked);
+    await Bun.sleep(300);
+    equal(await popup.getByText(/Then a worktree of b8 is made/).count(), 1);
+    equal(await popup.getByText(/b7|is open here already/).count(), 0);
   } },
 
   "a finger begins new work at the address of a repository, and what gh may not read is told": { size: { width: 390, height: 844 }, async walk({ page, pc, open }) {
@@ -654,7 +693,9 @@ export const NEW_WAYS: Ways = {
     await address.fill("not/an/address");
     await see(page.getByText("This is no address of a repository, an issue or a pull request."));
     await address.fill("acme/web#7");
-    await see(page.getByText(/gh on this PC is not signed in.*only the repository is opened/));
+    // right below the address, where a keyboard leaves it in sight; and what the PC calls it, which could not read it, is no title
+    await see(page.locator("#git-address", { hasText: /gh on this PC is not signed in.*only the repository is opened/ }));
+    equal(await page.getByText("Issue #7", { exact: true }).count(), 0);
     // no address is written down, as any may hold a secret: a page that is loaded anew has none
     ok(!(await page.evaluate<string>("JSON.stringify({ ...sessionStorage })")).includes("acme/web"));
     await page.reload();
@@ -675,6 +716,9 @@ export const NEW_WAYS: Ways = {
     await open("/next/new");
     const address = field(page, "Repository, issue, or PR URL"), held = (): Promise<string> => page.evaluate<string>("JSON.stringify([{ ...sessionStorage }, { ...localStorage }, document.body.innerHTML, [...document.querySelectorAll('input, textarea')].map((one) => one.value)])");
     const refuses = async (): Promise<void> => { await see(page.getByText("An address with a name or a password in it is not taken.", { exact: false })); equal(await address.inputValue(), ""); ok(!/s3cret|alice/.test(await held())); };
+    // the form takes the keyboard as it comes, also from a field that a way is quicker in than anybody can be
+    const comes = (): Promise<void> => until(() => page.evaluate<boolean>("document.activeElement?.hasAttribute('data-first') === true"));
+    await comes();
     await field(page, "Directory").fill("https://alice:s3cret@github.com/acme/app");
     await refuses();
     // nor while it is typed, before its @ tells what it is
@@ -688,6 +732,7 @@ export const NEW_WAYS: Ways = {
     equal(pc.gitsAsked.some((asked) => /s3cret/.test(asked)), false);
     // whatever of an address stands in the field of the folder
     for (const [typed, rest] of [["ssh://alice:s3cret", "@"], ["ssh://forge.test/acme?token=s3cret", ""]] as const) {
+      await comes();
       await field(page, "Directory").fill("");
       await field(page, "Directory").pressSequentially(typed);
       ok(!/s3cret/.test(await page.evaluate<string>("JSON.stringify({ ...sessionStorage })")), typed);
@@ -699,6 +744,7 @@ export const NEW_WAYS: Ways = {
       ok(!/s3cret|alice/.test(await held()));
     }
     await page.reload();
+    await comes();
     ok(!/s3cret/.test(await held()));
     // one that signs in with a key has no secret in it
     await page.getByRole("button", { name: "Git / Issue / PR", exact: true }).click();

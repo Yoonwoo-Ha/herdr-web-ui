@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Change, Workspace } from "../protocol/v1.ts";
 import { change } from "./layout.ts";
 import { within } from "./outbox.ts";
@@ -33,7 +33,7 @@ const ko: typeof en = {
   tree: "워크트리로 체크아웃", ask: "질문만 하기", how: "PR 작업하기", opens: (cwd) => `이 PC에 있는 ${cwd}에서 열어요. 브랜치는 건드리지 않아요.`, makes: (branch, label) => `이 PC에 열려 있는 ${label}에서 ${branch} 워크트리를 만들어요.`,
   joins: (branch, name) => `${branch} 브랜치가 이미 열려 있어서 ${name}에 새 탭으로 시작해요.`, makesAfter: (branch) => `그다음 ${branch} 워크트리를 만들어요.`, onlyRepo: "그래서 브랜치 없이 저장소만 열어요.",
   cloning: (repo) => `${repo} 클론하는 중… 큰 저장소는 몇 분 걸릴 수 있어요.`, opening: "저장소를 여는 중…", start: "클론하고 시작",
-  words: (kind, number, url) => kind === "pr" ? `풀 리퀘스트 #${number}를 보고 무엇을 바꾸는지, 무엇이 남았는지 알려 줘: ${url}` : `이슈 #${number}를 보고, 고치기 전에 짧은 계획을 먼저 제안해 줘: ${url}`,
+  words: (kind, number, url) => kind === "pr" ? `풀 리퀘스트 #${number}: 무엇을 바꾸는지, 무엇이 남았는지 알려 줘. ${url}` : `이슈 #${number}: 고치기 전에 짧은 계획을 먼저 제안해 줘. ${url}`,
   secret: "이름이나 비밀번호가 든 주소는 받지 않아요. 지웠으니 그 부분을 빼고 넣어 주세요. 로그인은 PC의 git 것을 써요.", settings: "설정의 GitHub", failed: "하지 못했어요.", lost: "PC가 답하지 않았어요. 클론이 아직 돌고 있을 수 있으니 잠시 뒤 다시 시작하세요.",
   why: {
     invalid_git_target: "저장소, 이슈, 풀 리퀘스트의 주소가 아니에요.", clone_denied: "클론하지 못했어요. 없는 저장소이거나, 이 PC의 git 로그인으로는 볼 권한이 없어요.", clone_timeout: "클론이 2분 30초를 넘겨 멈췄어요. 터미널에서 클론한 뒤 그 폴더에서 시작하세요.",
@@ -164,19 +164,21 @@ export async function toBegin(pc: PcView, address: string, { found, dir, only }:
 
 const LABEL = "text-xs font-medium text-dim", NOTE = "text-xs text-dim wrap-anywhere";
 /** The field for the address, and below it what is there and what will be done with it. */
-export function AddressFields({ pc, value, onChange, field, choice, refused, at: { found, why, busy, dir, setDir, only, setOnly } }: { pc: PcView; value: string; onChange: (value: string) => void; field: string; choice: string; /** An address was taken out of the field as it held a password. */ refused: boolean; at: Address }) {
-  const branch = found && !only ? branchOf(found) : null, there = found && openOn(pc, found, branch), warning = found?.cli_warning?.code;
+export function AddressFields({ pc, value, onChange, field, choice, refused, starting, at: now }: { pc: PcView; value: string; onChange: (value: string) => void; field: string; choice: string; /** An address was taken out of the field as it held a password. */ refused: boolean; /** What was pressed goes on. */ starting: boolean; at: Address }) {
+  const own = now.found && !now.only ? branchOf(now.found) : null, shown = { ...now, branch: own, there: now.found && openOn(pc, now.found, own) }, sent = useRef(shown);
+  // while it goes on this stays what was sent: the start itself makes what a look finds by then
+  if (!starting) sent.current = shown;
+  const { found, why, busy, dir, setDir, only, setOnly, branch, there } = sent.current, warning = found?.cli_warning?.code;
   return <section className="flex min-w-0 flex-col gap-1">
     <h2 className={LABEL}>{w.address}</h2>
     <input autoFocus className={`${field} font-mono`} value={value} placeholder={w.example} aria-label={w.address} aria-invalid={refused || why !== null || undefined} aria-describedby="git-address" required maxLength={2000} inputMode="url" autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} onChange={({ target }) => onChange(target.value)} />
-    <p id="git-address" role="status" className={refused || why ? "text-xs text-blocked wrap-anywhere" : NOTE}>{refused ? w.secret : why ?? (busy ? w.reading(pc.name || "PC") : w.hint(pc.name || "PC"))}</p>
+    <p id="git-address" role="status" className={refused || why || warning ? "text-xs text-blocked wrap-anywhere" : NOTE}>{refused ? w.secret : warning ? <>{w.why[warning] ?? w.why["gh_failed"]} {w.onlyRepo}{SERVED && /^gh_(?:missing|signed_out)$/.test(warning) && <> <a className="font-medium text-accent" href={`${HOME}/settings/github`}>{w.settings}</a></>}</> : why ?? (busy ? w.reading(pc.name || "PC") : w.hint(pc.name || "PC"))}</p>
     {found && <div className="mt-1 flex min-w-0 flex-col gap-2 rounded-md border border-line bg-box p-3">
       <div className="min-w-0">
         <p className={NOTE}>{found.host_name} · {found.repo}{found.number !== undefined && ` · ${w.kind[found.kind]} #${found.number}`}</p>
-        <p className="line-clamp-2 text-sm font-medium text-strong wrap-anywhere">{found.title ?? found.repo}</p>
+        <p className="line-clamp-2 text-sm font-medium text-strong wrap-anywhere">{/* the PC makes one up, in English, where it could not read it */ warning ? found.repo_name : found.title ?? found.repo}</p>
         {found.kind === "pr" && !warning && found.branch && <p className={NOTE}><span className="font-mono">{found.branch}{found.base_branch && ` → ${found.base_branch}`}</span>{found.author && ` · ${w.by(`@${found.author}`)}`}{(found.checks_state === "fail" || found.checks_state === "pending") && ` · ${t.pullState[found.checks_state === "fail" ? "failing" : "pending"]}`}</p>}
       </div>
-      {warning && <p className="text-xs text-blocked">{w.why[warning] ?? w.why["gh_failed"]} {w.onlyRepo}{SERVED && /^gh_(?:missing|signed_out)$/.test(warning) && <> <a className="font-medium text-accent" href={`${HOME}/settings/github`}>{w.settings}</a></>}</p>}
       {found.existing ? <>
         {found.kind === "pr" && branchOf(found) && <div className="flex flex-wrap gap-2" role="group" aria-label={w.how}>{([[false, w.tree], [true, w.ask]] as const).map(([is, label]) => <button key={label} type="button" aria-pressed={only === is} className={choice} onClick={() => setOnly(is)}>{label}</button>)}</div>}
         <p className={NOTE}>{branch ? there ? w.joins(branch, there.name) : w.makes(branch, found.existing.label) : w.opens(found.existing.cwd)}</p>
