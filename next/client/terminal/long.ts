@@ -68,6 +68,7 @@ export class LongMark {
     // with Ctrl+C an ordinary one goes, once it is copied
     host.addEventListener("copy", () => this.drop(), how);
   }
+  /** A step that is on its way moves the lines all the same, and what is still read of the mark has to know of it. */
   close(): void { this.#held = false; this.#over.abort(); }
 
   /** Whether not all of what is marked shows, or that is just coming. */
@@ -164,17 +165,17 @@ export class LongMark {
       // it began where the engine says, which knows the half of a letter, and the word of a second press.
       // It hears of the mouse only after this page has
       await new Promise((done) => setTimeout(done));
-      if (this.#mark !== mark) return false;
+      if (this.#mark !== mark || this.#over.signal.aborted) return false;
       const drawn = this.view.range;
       if (drawn) mark.from = isBefore(mark.at, mark.from) || (lines < 0 && !isBefore(mark.from, mark.at)) ? drawn.end : drawn.start;
     }
-    const said = await this.#ask({ by: lines });
+    const said = await this.#ask({ by: lines }, within(PATIENCE_MS));
     if (!said) return false;
+    const was = mark.moved, closed = this.#over.signal.aborted;
     mark.went = performance.now();
-    this.behind(said.behind);
-    const was = mark.moved;
+    if (!closed) this.behind(said.behind);
     if (!this.#hears(mark, said) || mark.top !== top) mark.moved = true;
-    if (mark.moved && this.#mark === mark) {
+    if (mark.moved && this.#mark === mark && !closed) {
       if (!was) this.moved?.();
       this.#show(mark);
     }

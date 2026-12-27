@@ -3054,11 +3054,15 @@ export const TERMINAL_WAYS: Ways = {
     now.above = above;
 
     // who goes to another pane before the text has come has it there
-    const last = await mark();
-    pc.delayMs = 400;
+    const last = await mark(), fetch = pc.fetch.bind(pc), step = Promise.withResolvers<void>(), away = Promise.withResolvers<void>();
+    // the last step over the edge is still on its way too: it moves the lines all the same
+    pc.fetch = async (request, path, query, behind) => { if (path.endsWith("/lines")) { step.resolve(); await away.promise; } return fetch(request, path, query, behind); };
+    await step.promise;
+    const gone = await face(page).locator(".xterm-screen").elementHandle();
     await page.mouse.up();
     await page.getByRole("link", { name: /내보내기 버튼/ }).first().click();
-    pc.delayMs = 0;
+    await until(() => gone!.evaluate((screen) => !screen.isConnected));
+    away.resolve();
     equal(await taken(5), upTo(last));
   } },
   "a long mark in a terminal goes as any other does, and is whole however it began, whoever has the keyboard and as long as it is held": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
