@@ -592,9 +592,11 @@ describe("browser flake quarantine", () => {
     expect(wrong).toEqual([]);
   });
 
-  /** The lane over one script that is not quarantined, whose stand-in fails its first run and passes after, or fails both. */
-  async function flakyLane(event: string, failsTwice = false, actions = false) {
-    const script = serialBrowserScripts().find((name) => !(name in QUARANTINE))!;
+  /** A script whose quarantine holds today; none once all of them have run out. */
+  const held = serialBrowserScripts().find((name) => quarantineStatus(name, QUARANTINE, new Date().toISOString().slice(0, 10)).state === "quarantined");
+
+  /** The lane over one script, by default one that is not quarantined, whose stand-in fails its first run and passes after, or fails both. */
+  async function flakyLane(event: string, failsTwice = false, actions = false, script = serialBrowserScripts().find((name) => !(name in QUARANTINE))!) {
     const name = script.replace(/^scripts\//, "").replace(/\.ts$/, "");
     const dir = mkdtempSync(join(tmpdir(), "browser-parallel-test-"));
     const bin = join(dir, "bin");
@@ -629,7 +631,16 @@ describe("browser flake quarantine", () => {
     expect(retried).toBe(true);
   });
 
-  it("passes a merge queue run's lane over such a script, and warns of it", async () => {
+  it.if(held !== undefined)("passes a pull request's lane over a script that is quarantined, and warns of it, but not where it fails twice", async () => {
+    const { script, code, text, summary } = await flakyLane("pull_request", false, true, held);
+    expect(code).toBe(0);
+    expect(text).toContain(`::warning title=Flaky browser script::${script}: AssertionError: a stub race failed once and passed when run again.`);
+    expect(summary.flaky).toEqual([script]);
+    expect(summary.notQuarantined).toEqual([]);
+    expect((await flakyLane("pull_request", true, false, held)).code).toBe(1);
+  });
+
+  it("passes a merge queue run's lane over a script that is not quarantined, and warns of it", async () => {
     const { script, code, text, summary } = await flakyLane("merge_group", false, true);
     expect(code).toBe(0);
     expect(text).toContain("In a merge queue run that does not fail the lane");
