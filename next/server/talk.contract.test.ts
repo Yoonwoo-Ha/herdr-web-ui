@@ -136,10 +136,14 @@ for (const { name, here, start } of LIVE) describe.skipIf(!here)(name, () => {
     expect([stopped, next]).toMatchObject([{ result: "delivered", back }, { result: "delivered" }]);
     expect((await ovis.agent()).messages).toEqual([...words, "Another one"]);
     // of this turn it gives back what was said in it
-    expect(await ovis.stop()).toMatchObject({ back: [{ request: next.request, text: "Another one" }] });
+    const last = crypto.randomUUID();
+    expect(await ovis.stop(last)).toMatchObject({ back: [{ request: next.request, text: "Another one" }] });
     // whoever does not have it is asked
     for (const more of [{}, { stop }]) expect(await ovis.message("Fix it", more)).toMatchObject({ result: "refused", why: "draft", draft: "Another one" });
     // what somebody made of it in the terminal is theirs
+    await ovis.agent({ draft: "Anotherone" });
+    await until(() => ovis.screen(), (screen) => screen.includes("Anotherone"));
+    expect(await ovis.message("Fix it", { stop: last })).toMatchObject({ result: "refused", why: "draft", draft: "Anotherone" });
     await ovis.agent({ draft: "Another one, and more" });
     await until(() => ovis.screen(), (screen) => screen.includes("and more"));
     expect(await ovis.message("Fix it")).toMatchObject({ result: "refused", why: "draft", draft: "Another one, and more" });

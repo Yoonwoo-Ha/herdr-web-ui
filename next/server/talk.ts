@@ -50,6 +50,31 @@ interface Said { request: string; text: string }
 type Place = Extract<Receipt, { result: "delivered" }>["place"];
 /** Its words without what parts them: a line wraps them as it likes. */
 const bare = (text: string): string => text.normalize("NFC").replace(/\s+/g, "");
+/** What stands in a line, row by row, and how wide its terminal is. */
+export interface Held { text: string; columns: number }
+/** So much of a row a program leaves empty at most where the next word had room without that: its sign, the edge, the cursor. */
+const EDGE = 8;
+/** What the line holds, to know it again. The rules around it tell the width best: beside them may stand a panel. */
+function heldIn({ agent, screen }: Look): Held {
+  const plain = Bun.stripANSI(screen), widths = (rows: Iterable<string>): number => Math.max(0, ...Array.from(rows, (row) => Bun.stringWidth(row)));
+  return { text: (agent?.written?.(screen) ?? "").normalize("NFC").replace(/[^\S\n]+$/gm, ""), columns: widths(plain.match(/─{8,}/g) ?? []) || widths(plain.split(/\r?\n/)) };
+}
+/** Its letters, and what stands before each: blanks, or so many breaks. For one break what the program may have made it of: a blank, as the next word had no room, or nothing, in a word that is longer than a row. */
+const lettersIn = ({ text, columns }: Held) => Array.from(text.matchAll(/(\s*)(\S)/gu), ({ 1: blanks = "", 2: letter, index }) => {
+  const breaks = blanks.split("\n").length - 1;
+  if (breaks !== 1) return { letter, breaks, blanks };
+  const room = columns - EDGE, row = text.slice(text.lastIndexOf("\n", index - 1) + 1, index), next = Bun.stringWidth(/\S+/.exec(text.slice(index))![0]);
+  return { letter, breaks, blanks, ofBlank: Bun.stringWidth(row) + next > room, ofWord: Bun.stringWidth(row) > room && Bun.stringWidth(/\S*$/.exec(row)![0]) + next > room };
+});
+/** Whether both are the same words with the same blanks. Another width may wrap them otherwise. */
+export function sameLine(one: Held, other: Held): boolean {
+  if (one.columns === other.columns) return one.text === other.text;
+  const [here, there] = [lettersIn(one), lettersIn(other)];
+  return here.length === there.length && here.every((a, at) => {
+    const b = there[at]!, [wrapped, plain] = a.breaks ? [a, b] : [b, a];
+    return a.letter === b.letter && (a.breaks === b.breaks ? a.blanks === b.blanks : !plain.breaks && ((plain.blanks ? plain.blanks === " " && wrapped.ofBlank : wrapped.ofWord) ?? false));
+  });
+}
 /** The last ones of `said`, where the line holds them and nothing else for certain. A long paste may stand there by the number of its line breaks or signs; a picture, or a paste without a number, may be anybody's. */
 export function madeOf(line: string, said: readonly Said[]): Said[] | null {
   let rest = bare(line), from = said.length;
@@ -93,7 +118,9 @@ export class Talk {
   /** By pane, what was sent there in this turn, in order: an agent that is stopped may put some of it back into its line. `before` is the resting mark before a message that was delivered before the runtime reported working. */
   #said = new Map<string, { before: string | null; at: number; items: readonly Said[] }>();
   /** By pane, what it put back there, at which stop. */
-  #put = new Map<string, { stop: string; line: string }>();
+  #put = new Map<string, { stop: string; line: Held }>();
+  /** By pane, what stood there as somebody was last asked whether it may go: they were shown it as `draft`, where a run of blanks is one. */
+  #asked = new Map<string, { draft: string; line: Held }>();
 
   /** `writes` is told of each pane that somebody writes into or stops, in the moment they do. An answer is none: with it the agent goes on with the work it has. */
   constructor(private readonly runtime: Runtime, private readonly questions: Questions, private readonly chats: Chats, private readonly receipts: Receipts, private readonly turns: Turns, private readonly writes: (pane: string) => void = () => {}) {}
@@ -276,7 +303,11 @@ export class Talk {
       }
       if (before.question || before.early) return { result: "refused", why: "question" };
       const { state, agent } = before, held = line(before);
-      if (held === "draft") return { result: "refused", why: "draft", draft: draftIn(before) };
+      if (held === "draft") {
+        const draft = draftIn(before);
+        if (draft !== undefined) this.#asked.set(pane, { draft, line: heldIn(before) });
+        return { result: "refused", why: "draft", draft };
+      }
       if (held === null || !said) return { result: "refused", why: held === null ? "no_input" : "failed" };
 
       access?.throwIfAborted();
@@ -347,10 +378,13 @@ export class Talk {
     }
   }
 
-  /** Takes out of its line what `stop` put back there, or `over`, and gives the look after that. Any other words stay: nobody may have them. */
+  /** Takes out of its line what `stop` put back there, or `over`, and gives the look after that. Any other words stay, or the same with other blanks: nobody may have them. */
   async #free(pane: string, look: Look, { stop, over }: Pick<Message, "stop" | "over">, access?: AbortSignal): Promise<Look | null> {
-    const draft = look.question ? undefined : draftIn(look), put = this.#put.get(pane);
-    if (draft === undefined || ![put?.stop === stop ? put?.line : undefined, over].some((words) => words !== undefined && bare(words) === bare(draft))) return look;
+    const draft = look.question ? undefined : draftIn(look), put = this.#put.get(pane), asked = this.#asked.get(pane);
+    if (draft === undefined) return look;
+    // a server that has begun anew since it asked knows only the words that they were shown
+    const now = heldIn(look), agreed = over !== undefined && (asked?.draft === over ? sameLine(asked.line, now) : over.normalize("NFC") === draft.normalize("NFC"));
+    if (!agreed && !(put && put.stop === stop && sameLine(put.line, now))) return look;
     // only this once: the same words later are somebody's
     this.#put.delete(pane);
     const rows = look.agent!.written!(look.screen)!.split("\n").length;
@@ -483,7 +517,7 @@ export class Talk {
       if (held !== "empty" || !said) return { result: "delivered" };
       const { look: after } = await this.#see(pane, (now) => now !== null && line(now) === "draft", 2, BACK_MS), put = after && draftIn(after), back = put && madeOf(put, said.items);
       if (!back) return { result: "delivered" };
-      this.#put.set(pane, { stop: request, line: put });
+      this.#put.set(pane, { stop: request, line: heldIn(after) });
       return { result: "delivered", back };
     } catch {
       return typed ? { result: "unclear" } : { result: "refused", why: "failed" };
