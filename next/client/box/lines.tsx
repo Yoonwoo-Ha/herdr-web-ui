@@ -43,7 +43,10 @@ export function Lines({ most, mark = null, go: to = mark, wrap, label, children 
     const again = (): void => { if (!gone && host.scrollTop === at) at = go(); };
     void document.fonts?.ready.then(again);
     document.fonts?.addEventListener("loadingdone", again);
-    return () => { gone = true; document.fonts?.removeEventListener("loadingdone", again); };
+    // a keyboard that comes up after it leaves less room
+    const room = new ResizeObserver(again);
+    room.observe(host);
+    return () => { gone = true; room.disconnect(); document.fonts?.removeEventListener("loadingdone", again); };
   }, [to]);
   return <pre ref={box} tabIndex={0} aria-label={label} className={`lines of-file min-h-0 flex-1 overflow-auto overscroll-contain py-2 text-sm leading-[calc(1.25rem*var(--file-lead))] outline-none ${wrap ? "wraps" : ""}`} style={{ "--n": `${Math.max(3, String(most).length)}ch` } as CSSProperties}>{children}</pre>;
 }
