@@ -97,6 +97,11 @@ export class ScriptedPc {
   telemetryList = 2;
   readonly telemetryReadings: unknown[] = [];
   appVersion = "0.5.19";
+  /** It is updated by whoever started it, and names its version nowhere but in its health. */
+  unmanaged = false;
+  /** The herdr of this PC as the host tells of it; null where it cannot be updated from here. */
+  herdrUpdate: { phase: "idle" | "updating" | "error"; output: string | null; finished_at?: string } | null = null;
+  tailscale: "missing" | "stopped" | "running" = "running";
   /** Host-typed settings page answers and refusals for Agents, Models, Usage and Runtime. */
   catalog: AgentCatalogResponse | null = null;
   catalogFail = false;
@@ -796,11 +801,20 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
         }
         return target.integrationsFail ? Response.json({ error: { code: "failed", message: "integrations failed" } }, { status: 503 }) : Response.json(target.integrations satisfies IntegrationsResponse);
       }
-      const [, apiPc, apiPath] = /^(?:\/pc\/([^/]+))?(\/api\/(?:preferences|telemetry|updates|agent-catalog|integrations|agent-skills|agents\/models|usage\/statusline|health|runtime\/move|runtime))$/.exec(pathname) ?? [];
+      const [, apiPc, apiPath] = /^(?:\/pc\/([^/]+))?(\/api\/(?:preferences|telemetry|updates|herdr\/update|access|agent-catalog|integrations|agent-skills|agents\/models|usage\/statusline|health|runtime\/move|runtime))$/.exec(pathname) ?? [];
       if (apiPath) {
         const target = pcs().get(apiPc ?? "");
         if (!target || (target.off && !target.old)) return new Response(null, { status: 502 });
-        if (apiPath === "/api/updates") return Response.json({ current_version: target.appVersion });
+        if (apiPath === "/api/updates") return Response.json(target.unmanaged ? { current_version: null, managed: false, blocked_reason: "Start with bun run start or the herdr plugin to enable updates." } : { current_version: target.appVersion });
+        if (apiPath === "/api/access") return Response.json({ port: 7317, platform: "linux", tailscale: { state: target.tailscale } });
+        if (apiPath === "/api/herdr/update") {
+          if (request.method === "POST") {
+            if (request.headers.get(UPDATE_HEADER) !== "1") return Response.json({ error: { code: "invalid_update_request", message: "Use the update controls from this app." } }, { status: 403 });
+            target.herdrUpdate = { phase: "updating", output: null };
+            return Response.json({ accepted: true }, { status: 202 });
+          }
+          return Response.json({ supported: target.herdrUpdate !== null, server_version: "0.9.5", binary_version: "0.9.5", stale: false, finished_at: null, ...target.herdrUpdate ?? { phase: "idle", output: null } });
+        }
         if (apiPath === "/api/agent-catalog") {
           if (searchParams.get("recheck") === "1" && !target.watch) target.catalogRechecks++;
           await target.part("agent-catalog");
@@ -847,7 +861,7 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
           const health: RuntimeHealth = target.runtimeHealth ?? { runtime: rt, herdr: { version: pcEntity?.version ?? "0.9.3", ...(rt === "herdr-core" ? { runtime: "herdr-core" as const } : {}) } };
           // as apps/host/routes/health-routes.ts: only an owner who drives the PC is told herdr_runtime and herdr_core, and nobody who asks for less
           const { owner, told } = accessOf(target), bridge = searchParams.get("scope") === "bridge";
-          return Response.json({ ...told, runtime: health.runtime, ...!bridge && { herdr: health.herdr }, ...!bridge && owner && { herdr_core: health.herdr_core, herdr_runtime: health.herdr_runtime } }, { headers: { "cache-control": "no-store" } });
+          return Response.json({ ...told, version: target.appVersion, runtime: health.runtime, ...!bridge && { herdr: health.herdr }, ...!bridge && owner && { herdr_core: health.herdr_core, herdr_runtime: health.herdr_runtime } }, { headers: { "cache-control": "no-store" } });
         }
         if (apiPath === "/api/runtime") {
           if (request.headers.get(UPDATE_HEADER) !== "1") return Response.json({ error: { code: "forbidden", message: "a runtime switch must come from this app's own page" } }, { status: 403 });

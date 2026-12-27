@@ -1,5 +1,4 @@
-import { Dialog } from "@base-ui/react/dialog";
-import { ArrowUpDown, BookOpen, Bot, Box, CalendarClock, Check, ChevronDown, Compass, Gauge, Hand, History, Lock, type LucideIcon, MessageSquare, MessagesSquare, Monitor, MousePointer2, Plus, RotateCw, ShieldOff, SignalHigh, SquareTerminal, Tags, Users, X } from "lucide-react";
+import { ArrowUpDown, BookOpen, Bot, Box, CalendarClock, Check, ChevronDown, Compass, Gauge, Hand, History, Lock, type LucideIcon, MessageSquare, MessagesSquare, Monitor, MousePointer2, Plus, RotateCw, ShieldOff, SignalHigh, SquareTerminal, Tags, Users } from "lucide-react";
 import { type ComponentProps, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { UPDATE_HEADER } from "../protocol/preferences.ts";
 import { AGENT_PERMISSIONS, agentDisplayName, ALL_USAGE_MACHINES, CLAUDE_LAUNCH_MODES, CODEX_LAUNCH_MODES, MIN_HC_VERSION, MODEL_ALIASES, MODEL_NAME, modelCapability, PERMISSION_ON, skipPermission, SUPPORTED_AGENT_KINDS, supportedHcVersion, type AgentCatalogResponse, type AgentCatalogRow, type AgentIntegration, type AgentModelsResponse, type AgentSkillsChange, type AgentSkillsResponse, type RuntimeHealth, type RuntimeName, type StatuslineState } from "../protocol/settings-agents.ts";
@@ -8,13 +7,14 @@ import { copy } from "./copy.ts";
 import { agentRuns, InstallButton, InstallTile, NotInstalled, useInstalls } from "./install.tsx";
 import { later } from "./later.ts";
 import { within } from "./outbox.ts";
-import { Mark, matching, settingsLink, TOOL } from "./parts.tsx";
+import { Mark, matching, settingsLink } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { pcOf } from "./pcs.ts";
 import { pending, saved, set, settings } from "./settings.ts";
-import { BTN, BTN_GHOST, BTN_PRIMARY, Card, Choice, Fold, Found, INPUT, pcApi, Row, says, Segmented, Sought, SwitchRow, Toggle, StillRow } from "./settings-parts.tsx";
+import { BTN, BTN_GHOST, Card, Choice, Fold, Found, INPUT, pcApi, Row, says, Segmented, Sought, SwitchRow, Toggle, StillRow } from "./settings-parts.tsx";
 import { GroupNames } from "./settings-groups.tsx";
 import { isHeard, sharedValue } from "./settings-sync.ts";
+import { Sure } from "./sure.tsx";
 import { terminalSettings } from "./terminal/settings.ts";
 import { fetch } from "./way.ts";
 import { language, t } from "./words.ts";
@@ -33,24 +33,6 @@ const REQ_MS = 15_000, AGAIN_MS = 5_000, PROBE_MS = 20_000, LIST_MS = 600_000, N
 const probed = (key: string): Probe | undefined => { const kept = modelCache.get(key); return kept && Date.now() < kept.until ? kept.res : undefined; };
 
 const AgentRow = ({ id, name, label = name, ...row }: Omit<ComponentProps<typeof Row>, "label" | "icon" | "mark"> & { id: string; name: string; label?: string }) => <Row {...row} mark={<Mark agent={{ id, name }} size={16} />} label={label} />;
-
-function Confirm({ title, body, confirmLabel, cancelLabel, onConfirm, onClose }: { title: string; body: string; confirmLabel: string; cancelLabel: string; onConfirm: () => Promise<void> | void; onClose: () => void }) {
-  const [busy, setBusy] = useState(false);
-  return (
-    <Dialog.Root open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-      <Dialog.Portal><Dialog.Backdrop className="fixed inset-0 z-20 bg-scrim" /><Dialog.Viewport className="fixed inset-0 z-20 flex items-center justify-center p-3">
-        <Dialog.Popup className="flex max-h-full w-110 max-w-full min-w-0 flex-col overflow-hidden rounded-lg border border-hair-strong bg-panel text-sm text-text shadow-menu outline-none">
-          <header className="flex flex-none items-center justify-between border-b border-hair py-2 pr-2 pl-4"><Dialog.Title className="font-semibold text-strong">{title}</Dialog.Title><Dialog.Close className={`${TOOL} text-dim`} disabled={busy} aria-label={cancelLabel}><X size={18} aria-hidden="true" /></Dialog.Close></header>
-          <div className="p-4"><p className="text-sm text-text">{body}</p></div>
-          <footer className="flex flex-none items-center justify-end gap-2 border-t border-hair p-3">
-            <button type="button" className={BTN} disabled={busy} onClick={onClose}>{cancelLabel}</button>
-            <button type="button" className={BTN_PRIMARY} disabled={busy} onClick={() => { setBusy(true); void Promise.resolve(onConfirm()).finally(() => setBusy(false)); }}>{confirmLabel}</button>
-          </footer>
-        </Dialog.Popup>
-      </Dialog.Viewport></Dialog.Portal>
-    </Dialog.Root>
-  );
-}
 
 function CopyCmd({ command, label, w }: { command: string; label: string; w: AgentsSettingsWords }) {
   const [copied, setCopied] = useState(false), timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -236,7 +218,7 @@ function PermissionsPage({ own, watchOnly, w }: { own: PcView; watchOnly: boolea
       {failed && <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-blocked" role="alert"><span>{w.agents.catalogFailed}</span><button type="button" className={BTN} onClick={recheck}>{w.tryAgain}</button></div>}
     </Card>
     {pcOf(own)?.browses && <Card title={w.permissions.pages}><SwitchRow icon={Hand} label={w.permissions.pressLast} note={w.permissions.pressLastNote} help={w.permissions.pressLastDesc} usual checked={sharedValue("pressLastMyself") !== false} disabled={disabled} onChange={(v) => set("pressLastMyself", v, own)} /></Card>}
-    {confirming && <Confirm title={w.permissions.skipAll} body={w.permissions.skipAllBody} confirmLabel={w.apply} cancelLabel={w.cancel} onConfirm={() => { skipAll(); setConfirming(false); }} onClose={() => setConfirming(false)} />}
+    {confirming && <Sure title={w.permissions.skipAll} text={w.permissions.skipAllBody} yes={w.apply} act={() => { skipAll(); setConfirming(false); }} onClose={() => setConfirming(false)} />}
   </>;
 }
 
@@ -336,6 +318,8 @@ function UsagePage({ pcs, own, watchOnly, on, said, w }: { pcs: readonly PcView[
   const matched = remotes.find((p) => barePc(p.id!) === barePc(source) || (p.server && barePc(p.server) === barePc(source)));
   const selectedSource = source === ALL_USAGE_MACHINES ? (remotes.length > 0 ? ALL_USAGE_MACHINES : "") : source === "" ? "" : matched?.id ?? source;
   const unknownSource = selectedSource !== "" && selectedSource !== ALL_USAGE_MACHINES && !remotes.some((p) => p.id === selectedSource);
+  /** Of these the usage is what they last told, if anything. */
+  const away = selectedSource === ALL_USAGE_MACHINES ? pcs.filter((p) => !p.twin && p.connection !== "live" && !p.brief).map((p) => p.name || t.host) : [];
   const sourceOpts = [...(remotes.length > 0 ? [{ value: ALL_USAGE_MACHINES, label: w.usage.allPcs }] : []), { value: "", label: `${w.usage.thisPc} (${pcName})` }, ...remotes.map((p) => ({ value: p.id!, label: p.connection === "live" ? (p.name || p.id!) : `${p.name || p.id!} · ${w.offline}` })), ...(unknownSource ? [{ value: selectedSource, label: `${selectedSource} · ${w.offline}` }] : [])];
   return <>
     <Card>
@@ -348,6 +332,7 @@ function UsagePage({ pcs, own, watchOnly, on, said, w }: { pcs: readonly PcView[
         {slErr && <p className="px-4 py-2.5 text-xs text-blocked" role="alert">{slErr}</p>}
       </>}
     </Card>
+    {usageOn && away.length > 0 && <p className="px-4 text-xs text-dim">{w.usage.notRead(away.join(", "))}</p>}
     {usageOn && <p className="px-4 text-xs text-dim">{w.usage.metersNote}</p>}
     <Card><Row icon={Users} label={w.usage.otherAccounts} help={w.usage.otherAccountsDesc}><a className={BTN_GHOST} {...settingsLink(on, "usage", "other-accounts")}><Plus size={16} aria-hidden="true" />{said.old.addAccount}</a></Row></Card>
   </>;
@@ -355,7 +340,7 @@ function UsagePage({ pcs, own, watchOnly, on, said, w }: { pcs: readonly PcView[
 
 function RuntimePage({ pcs, own, watchOnly, on, w }: { pcs: readonly PcView[]; own: PcView; watchOnly: boolean; on: boolean; w: AgentsSettingsWords }) {
   const pc = pcOf(own), pcName = own.name || w.runtime.thisPc, disabled = watchOnly || own.connection !== "live";
-  const [health, setHealth] = useState<RuntimeHealth | null>(null), [confirming, setConfirming] = useState<RuntimeName | null>(null), [restarting, setRestarting] = useState<RuntimeName | null>(null), [switchErr, setSwitchErr] = useState<string | null>(null);
+  const [health, setHealth] = useState<RuntimeHealth | null>(null), [confirming, setConfirming] = useState<RuntimeName | null>(null), [restarting, setRestarting] = useState<RuntimeName | null>(null), [switching, setSwitching] = useState(false), [switchErr, setSwitchErr] = useState<string | null>(null);
   useEffect(() => {
     if (own.connection !== "live") return;
     const abort = new AbortController();
@@ -384,12 +369,12 @@ function RuntimePage({ pcs, own, watchOnly, on, w }: { pcs: readonly PcView[]; o
     return () => abort.abort();
   }, [own.address, own.connection, asksMove]);
   const doSwitch = async (to: RuntimeName): Promise<void> => {
-    setSwitchErr(null);
+    setSwitchErr(null); setSwitching(true);
     try {
       const r = await fetch(pcApi(own, "runtime"), { method: "POST", headers: { "content-type": "application/json", [UPDATE_HEADER]: "1" }, signal: within(REQ_MS), body: JSON.stringify({ runtime: to }) });
       if (r.ok) setRestarting(to); else { const e = await r.json().catch(() => null) as { error?: { message?: string } } | null; setSwitchErr(e?.error?.message ?? `HTTP ${r.status}`); }
     } catch { setSwitchErr(t.maybeDone); }
-    setConfirming(null);
+    setSwitching(false); setConfirming(null);
   };
   const others = pcs.filter((p) => p.address !== own.address && !p.twin);
   return <>
@@ -410,7 +395,7 @@ function RuntimePage({ pcs, own, watchOnly, on, w }: { pcs: readonly PcView[]; o
       </>}
     </Card>
     {others.length > 0 && <Card title={w.runtime.otherPcs}>{others.map((p) => { const info = pcOf(p); return <Row key={p.address} icon={Monitor} label={p.name || p.address}><span className="text-sm text-dim tabular-nums">{p.connection !== "live" ? w.offline : [info?.runtime, info?.version].filter(Boolean).join(" ") || "—"}</span></Row>; })}</Card>}
-    {confirming && <Confirm title={confirming === "herdr-core" ? w.runtime.switchToCoreTitle : w.runtime.switchToTuiTitle} body={`${confirming === "herdr-core" ? w.runtime.switchToCoreBody : w.runtime.switchToTuiBody}${confirming === "herdr" && facts?.tui.running === false ? ` ${w.runtime.switchTuiOff}` : ""}`} confirmLabel={w.runtime.switchAndRestart} cancelLabel={w.cancel} onConfirm={() => doSwitch(confirming)} onClose={() => setConfirming(null)} />}
+    {confirming && <Sure title={confirming === "herdr-core" ? w.runtime.switchToCoreTitle : w.runtime.switchToTuiTitle} text={`${confirming === "herdr-core" ? w.runtime.switchToCoreBody : w.runtime.switchToTuiBody}${confirming === "herdr" && facts?.tui.running === false ? ` ${w.runtime.switchTuiOff}` : ""}`} yes={w.runtime.switchAndRestart} busy={switching} act={() => void doSwitch(confirming)} onClose={() => setConfirming(null)} />}
   </>;
 }
 

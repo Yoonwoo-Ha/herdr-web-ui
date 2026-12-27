@@ -1,9 +1,8 @@
-import { Dialog } from "@base-ui/react/dialog";
-import { Check, Copy, ExternalLink, SquareTerminal, X } from "lucide-react";
+import { Drawer } from "@base-ui/react/drawer";
+import { Check, Copy, ExternalLink, SquareTerminal } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import * as z from "zod/mini";
 import { serviceOf } from "./allowance.ts";
-import { handy, useBack } from "./back.ts";
 import { copy } from "./copy.ts";
 import { go } from "./go.ts";
 import { within } from "./outbox.ts";
@@ -11,6 +10,7 @@ import { TOOL } from "./parts.tsx";
 import { inWords } from "./refused.ts";
 import { fetch, HOME, ownAddress } from "./way.ts";
 import { t } from "./limits-words.ts";
+import { Window } from "./window.tsx";
 
 // The old host runs the program's own sign-in, where no terminal shows it, and ties it to this browser by a cookie
 // (apps/host/services/usage/usage-login.ts). It is asked at its own address: it has nothing in /v1.
@@ -131,7 +131,6 @@ export function SignIn({ agent, account, done, close }: { agent: string; account
     setSending(false);
   };
 
-  useBack(close, handy());
   const over = failed !== null || step?.ended === true, main = "flex min-h-8.5 items-center gap-2 self-start rounded-md bg-primary px-4 font-medium text-on-primary disabled:opacity-50 touch:min-h-11";
   const body = (): ReactNode => {
     if (moving) return <p>{t.signInStarts}</p>;
@@ -154,20 +153,10 @@ export function SignIn({ agent, account, done, close }: { agent: string; account
     </>;
   };
   return (
-    <Dialog.Root open onOpenChange={(open) => { if (!open) close(); }}>
-      <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-20 bg-scrim" />
-        <Dialog.Viewport className="fixed inset-0 z-20 flex items-center justify-center p-3">
-          <Dialog.Popup className="flex max-h-full w-110 min-w-0 flex-col overflow-hidden rounded-lg border border-hair-strong bg-panel text-sm text-text shadow-menu outline-none">
-            <header className="flex flex-none items-center justify-between border-b border-hair py-2 pr-2 pl-4"><Dialog.Title className="font-semibold text-strong">{t.signInTo(name)}</Dialog.Title>
-              <Dialog.Close className={`${TOOL} text-dim`} aria-label={t.close}><X size={18} /></Dialog.Close></header>
-            <div className="flex min-h-0 flex-col gap-3.5 overflow-y-auto p-4" aria-live="polite">{body()}</div>
-            {!moving && (over || step) && <footer className="flex flex-none items-center justify-end gap-2 border-t border-hair p-3">
-              {!step?.ended && <button type="button" className="flex min-h-8.5 items-center gap-2 rounded-md px-3 text-dim hover:bg-hover touch:min-h-11" onClick={() => void inTerminal()}><SquareTerminal size={16} />{t.inTerminal}</button>}
-              {over && <Dialog.Close className={main}>{t.finish}</Dialog.Close>}</footer>}
-          </Dialog.Popup>
-        </Dialog.Viewport>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <Window title={t.signInTo(name)} onClose={close} foot={!moving && (over || step) && <>
+      {!step?.ended && <button type="button" className="flex min-h-8.5 items-center gap-2 rounded-md px-3 text-dim hover:bg-hover touch:min-h-11" onClick={() => void inTerminal()}><SquareTerminal size={16} />{t.inTerminal}</button>}
+      {over && <Drawer.Close className={main}>{t.finish}</Drawer.Close>}</>}>
+      <div className="flex min-h-0 flex-col gap-3.5 overflow-y-auto overscroll-contain border-t border-hair px-5 py-4" aria-live="polite">{body()}</div>
+    </Window>
   );
 }

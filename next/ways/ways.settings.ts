@@ -25,11 +25,11 @@ const still = (page: Page) => sheet(page).locator("[data-row=yet], [data-row=alw
 const unfold = (page: Page) => sheet(page).locator("details").evaluateAll((all) => { for (const one of all) one.setAttribute("open", ""); });
 /** The keys somebody chose, as both clients keep them. */
 const keysOf = (page: Page): Promise<unknown> => page.evaluate(() => (JSON.parse(localStorage.getItem("ovis:settings") ?? "{}") as { shortcutOverrides?: unknown }).shortcutOverrides);
-/** What this browser keeps, and what it asked the PC to change. */
+/** What this browser keeps, but for what a PC says of itself once it is reached, and what it asked the PC to change. */
 async function written(page: Page): Promise<() => Promise<{ kept: string; asked: string[] }>> {
   const asked: string[] = [];
   page.on("request", (request) => { const { pathname } = new URL(request.url()); if (["PUT", "POST", "PATCH", "DELETE"].includes(request.method()) && !["/v1/here", "/v1/counts"].includes(pathname)) asked.push(`${request.method()} ${pathname}`); });
-  return async () => ({ kept: await page.evaluate(() => JSON.stringify(Object.entries(localStorage).sort(([one], [other]) => one.localeCompare(other)))), asked: [...asked] });
+  return async () => ({ kept: await page.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([key]) => !/^ovis:(?:next-runtime|pane-lifetime):/.test(key)).sort(([one], [other]) => one.localeCompare(other)))), asked: [...asked] });
 }
 
 /** What agents a PC has: those `there`, those that are and do not start, and the rest can be installed. */
@@ -106,6 +106,18 @@ export const SETTINGS_WAYS: Ways = {
       await see(sign.and(page.locator("[aria-expanded=false]")));
     }
     deepEqual(await now(), before);
+  } },
+
+  "the settings list the quick replies that the chat sends, also where nobody wrote one": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    // five in English that nobody chose stand in every record of today's client
+    await page.addInitScript(`localStorage.setItem("ovis:settings", JSON.stringify({ language: "ko" }))`);
+    pc.put({ ...pc.entities.get("pc") as Pc, settings: { language: "ko", showQuickReplies: true, quickReplies: ["continue", "yes", "no", "commit and push", "retry"] } });
+    await open("/next/settings/chat");
+    const first = page.getByRole("textbox", { name: "빠른 답장 1", exact: true });
+    equal(await first.inputValue(), "계속");
+    await first.fill("계속해");
+    await until(() => (pc.preferences["quickReplies"] as string[] | undefined)?.join() === "계속해,yes,no,커밋하고 푸시,다시");
   } },
 
   "a fold of the settings says how much in it was changed": { ...DESKTOP, async walk({ page, pc, open }) {

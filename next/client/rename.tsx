@@ -9,7 +9,7 @@ export function Rename({ title, label, save, name, empty = false, most = 200, on
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 bg-scrim" />
+        <Dialog.Backdrop forceRender className="fixed inset-0 bg-scrim" />
         <Dialog.Popup className="fixed top-1/2 left-1/2 w-96 max-w-[calc(100vw-2rem)] [transform:translate(-50%,-50%)] [--transform-origin:0_0] rounded-xl border border-hair-strong bg-raised p-5 shadow-menu outline-none max-wide:top-1/3">
           <form onSubmit={(event) => {
             event.preventDefault();

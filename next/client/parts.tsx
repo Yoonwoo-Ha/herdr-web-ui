@@ -1,5 +1,5 @@
 import { createContext, type MouseEvent, type ReactNode, useContext, useSyncExternalStore } from "react";
-import { Check, Settings, SquareTerminal, TriangleAlert } from "lucide-react";
+import { Check, Settings, SquareTerminal, TriangleAlert, X } from "lucide-react";
 import type { Status } from "../protocol/v1.ts";
 import logoDark from "./logo-dark.png";
 import logoLight from "./logo-light.png";
@@ -13,6 +13,9 @@ import { t } from "./words.ts";
 
 /** A button that is only its icon: 44px under a finger, less with a mouse. */
 export const TOOL = "relative grid size-8.5 flex-none place-items-center rounded-sm hover:bg-hover touch:size-11";
+/** Empties a search, whose field keeps the keyboard: with one that is a finger wide in place of the browser's own small sign (`SEARCH`). */
+export const Clear = ({ act }: { act: () => void }) => <button type="button" tabIndex={-1} className="-mr-1.5 grid size-7 flex-none cursor-pointer place-items-center rounded-sm text-dim hover:bg-hover touch:-mr-2 touch:size-11" aria-label={t.clearSearch} title={t.clearSearch} onMouseDown={(event) => event.preventDefault()} onClick={act}><X size={16} /></button>;
+export const SEARCH = "[&::-webkit-search-cancel-button]:hidden";
 
 /** A tool in a row that is not as high as a button. */
 export const SMALL = "relative grid size-6.5 flex-none place-items-center rounded-sm text-dim hover:bg-hover hover:text-strong touch:size-11";

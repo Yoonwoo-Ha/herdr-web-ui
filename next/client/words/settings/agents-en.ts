@@ -50,7 +50,7 @@ export const agentsWords = {
     weekly: "Weekly", session: "Session", sortAccounts: "Sort accounts", sortAccountsDesc: "Groups accounts by provider and orders each provider's accounts by saved order, most remaining, or most used.",
     savedOrder: "Saved order", mostLeft: "Most left", mostUsed: "Most used", statusline: "Read Claude's limits from its status line",
     statuslineDesc: "For networks that block Claude's usage service. It wraps Claude Code's status line on this PC to read the limits Claude shows there; your own status line keeps drawing as before, and turning this off puts Claude's settings back.",
-    metersNote: "Live meters for every account open from Plan limits at the foot of the sidebar.",
+    metersNote: "Live meters for every account open from Plan limits at the foot of the list of workspaces.", notRead: (pcs: string) => `Offline or unavailable: ${pcs}`,
     otherAccounts: "Other accounts", otherAccountsDesc: "Connect a hub, add or remove accounts, or change saved account order and visibility in Other settings.",
   },
   runtime: {

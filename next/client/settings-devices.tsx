@@ -1,5 +1,4 @@
-import { Dialog } from "@base-ui/react/dialog";
-import { Check, Copy, ExternalLink, Laptop, Pencil, Plug, Plus, RefreshCw, Shield, Smartphone, Trash2, Unplug, UserRound, X } from "lucide-react";
+import { Check, Copy, ExternalLink, Laptop, LoaderCircle, Pencil, Plug, Plus, RefreshCw, Shield, Smartphone, Trash2, Unplug, UserRound, X } from "lucide-react";
 import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import qrcode from "qrcode-generator";
 import { stayOn, without } from "./alerts.ts";
@@ -15,6 +14,7 @@ import { AlertBox, Badge, BTN, BTN_DANGER, BTN_PRIMARY, Card, Fold, formatBytes,
 import { hideOnly, onHidden, settings } from "./settings.ts";
 import { Sure } from "./sure.tsx";
 import { fetch, HOME, isReached, letOut, screenAt } from "./way.ts";
+import { Window } from "./window.tsx";
 import { language, lasted, since, t } from "./words.ts";
 
 interface HealthAuth { required?: boolean; authenticated: boolean; via?: string; role?: "drive" | "watch"; bearer?: true; own_window?: true }
@@ -274,7 +274,7 @@ export function DevicesSettings({ pcs, watchOnly, on, load, children }: { pcs: r
   const usageEntries = allPcs.map((pc) => [pc, relayUsages[pc.id ?? "local"]] as const).filter((e): e is readonly [PcView, RelayUsage] => e[1] !== undefined);
   const acc = account.data, accProvider = acc?.account_provider ? (dw.account.providers[acc.account_provider] ?? acc.account_provider) : null;
   const confirmDialog = confirm === null ? null : confirm.kind === "device" && confirm.blocked
-    ? { title: dw.devices.cannotRemove(confirm.device.label), text: confirm.error ?? dw.devices.cannotRemoveLocal, yes: t.close, said: null }
+    ? { title: dw.devices.cannotRemove(confirm.device.label), text: confirm.error ?? dw.devices.cannotRemoveLocal, yes: undefined, said: null }
     : confirm.kind === "device" ? { title: dw.devices.removeDeviceTitle(confirm.device.label), text: confirm.device.through_account ? dw.devices.removeAccountDeviceBody : dw.devices.removeDeviceBody, yes: dw.devices.removeDeviceConfirm, said: confirm.error }
     : confirm.kind === "pc" ? { title: dw.devices.removePcTitle(confirm.pc.name), text: dw.devices.removePcBody, yes: dw.devices.removePc, said: confirm.error }
     : confirm.kind === "revokeAll" ? { title: dw.devices.revokeAllTitle, text: dw.devices.revokeAllBody, yes: dw.devices.revokeAllBtn, said: confirm.error }
@@ -333,12 +333,12 @@ export function DevicesSettings({ pcs, watchOnly, on, load, children }: { pcs: r
       {others.length > 0 && <>
         {pcError && <AlertBox message={pcError.message} retryLabel={dw.github.retry} disabled={pcBusy !== null} onRetry={pcError.retry} />}
         {others.map((pc) => {
-          const live = isOn(pc), away = isAway(pcs, pc), kept = !isReached(pc.address) && pc.way !== "hc" && !watchOnly && ownLive;
+          const live = isOn(pc), tried = !live && !pc.cut && ["connecting", "lost", "off"].includes(pc.connection), away = isAway(pcs, pc), kept = !isReached(pc.address) && pc.way !== "hc" && !watchOnly && ownLive;
           const rt = live && pcOf(pc)?.runtime ? [pcOf(pc)?.runtime === "herdr-core" ? "herdr-core" : "herdr TUI", pcOf(pc)?.version].filter(Boolean).join(" ") : null;
           return (
             <Row key={pc.address}
-              label={<><span className={`mr-2 inline-block size-2 rounded-full align-middle ${live ? "bg-done" : "border border-dim"}`} aria-hidden="true" /><span className={away ? "text-dim" : ""}>{pc.name}</span> <Badge>{pc.way === "address" ? t.ways["address"] ?? "Address" : pc.way === "hc" ? "herdr-core" : "PC"}</Badge>{hidden.includes(pc.id!) && <> <Badge tone="warn">{dw.devices.hiddenInSidebar}</Badge></>}</>}
-              note={[pc.cut ? dw.devices.disconnected : t.connection[live ? "live" : pc.connection], rt, pc.way === "hc" ? dw.devices.hcNote : null].filter(Boolean).join(" · ")}>
+              label={<>{tried ? <LoaderCircle size={12} className="-ml-0.5 mr-1.5 inline-block animate-spin align-middle text-accent" aria-hidden="true" /> : <span className={`mr-2 inline-block size-2 rounded-full align-middle ${live ? "bg-done" : "border border-dim"}`} aria-hidden="true" />}<span className={away ? "text-dim" : ""}>{pc.name}</span> <Badge>{pc.way === "address" ? t.ways["address"] ?? "Address" : pc.way === "hc" ? "herdr-core" : "PC"}</Badge>{hidden.includes(pc.id!) && <> <Badge tone="warn">{dw.devices.hiddenInSidebar}</Badge></>}</>}
+              note={[pc.cut ? dw.devices.disconnected : tried && pc.connection !== "connecting" ? dw.devices.reconnecting : t.connection[live ? "live" : pc.connection], rt, pc.way === "hc" ? dw.devices.hcNote : null].filter(Boolean).join(" · ")}>
               {kept && <>
                 <button type="button" className={`${SMALL} text-dim`} disabled={pcBusy === pc.id} aria-label={`${dw.devices.renamePc} ${pc.name}`} title={dw.devices.renamePc} onClick={() => setRenamingPc(pc)}><Pencil size={14} aria-hidden="true" /></button>
                 <button type="button" className={`${SMALL} text-dim`} disabled={pcBusy === pc.id} aria-label={`${pc.cut ? dw.devices.connect : dw.devices.disconnect} ${pc.name}`} title={pc.cut ? dw.devices.connect : dw.devices.disconnect} onClick={() => void mutatePc(pc, "PATCH", { enabled: pc.cut === true }, true)}>{pc.cut ? <Plug size={14} aria-hidden="true" /> : <Unplug size={14} aria-hidden="true" />}</button>
@@ -414,6 +414,14 @@ function ConnectDialog({ own, pairUrl, relayOnline, onPaired, onClose }: { own: 
   const [busy, setBusy] = useState<"code" | "link" | "cancel" | null>(null), [failed, setFailed] = useState<{ of: "code" | "link"; message: string } | null>(null);
   const [copied, setCopied] = useState<"link" | "pc" | "relay" | null>(null);
   const [addr, setAddr] = useState(""), [addrBusy, setAddrBusy] = useState(false), [addrError, setAddrError] = useState<string | null>(null), [addrDone, setAddrDone] = useState<string | null>(null);
+  /** Without it this PC has no address that a phone reaches from everywhere. */
+  const [tailscale, setTailscale] = useState<{ platform?: string; tailscale?: { state: string } } | null>(null), noTailscale = tailscale?.tailscale?.state;
+  useEffect(() => {
+    if (tab !== "address") return;
+    let live = true;
+    void fetch(`${own.address}/api/access`, { cache: "no-store" }).then(async (r) => { if (r.ok) { const told = await r.json() as typeof tailscale; if (live) setTailscale(told); } }).catch(() => {});
+    return () => { live = false; };
+  }, [tab, own.address]);
   const [tickNow, setTickNow] = useState(() => Date.now()), codeInputRef = useRef<HTMLInputElement>(null), asked = useRef<string | null>(null);
   /** The devices from before the code was made: any other one has used it. */
   const before = useRef<ReadonlySet<string>>(new Set()), held = useRef<Held | null>(null), turn = useRef(0);
@@ -513,64 +521,62 @@ function ConnectDialog({ own, pairUrl, relayOnline, onPaired, onClose }: { own: 
   const qrLink = code && pairUrl ? `${pairUrl.replace(/\/$/, "")}/?pair=${code.code}` : null;
 
   return (
-    <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-40 bg-scrim" />
-        <Dialog.Popup className="fixed top-1/2 left-1/2 z-40 flex max-h-[calc(100dvh-2rem)] w-112 max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-hair-strong bg-panel shadow-menu outline-none">
-          <header className="flex flex-none items-center justify-between border-b border-hair px-4 py-3"><Dialog.Title className="text-base font-semibold text-strong">{dw.devices.addConnection}</Dialog.Title><Dialog.Close className={`${TOOL} text-dim`} aria-label={t.close}><X size={18} aria-hidden="true" /></Dialog.Close></header>
-          <div className="px-4 pt-3"><div role="tablist" className="flex gap-0.5 rounded-md border border-hair bg-input p-0.5">{(["code", "address"] as const).map((id) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`min-h-8 flex-1 rounded-sm px-2.5 text-xs touch:min-h-10 ${tab === id ? "bg-tab font-medium text-strong shadow-card" : "text-dim hover:text-text"}`}>{id === "code" ? dw.devices.tabCode : dw.devices.tabAddress}</button>)}</div></div>
-          <div className="scrolls flex flex-1 flex-col gap-4 p-4">
-            {tab === "code" ? <>
-              <div className="flex flex-col gap-3">
-                <p className="text-xs text-dim">{dw.devices.enterCodeHint}</p>
-                {code === null ? <div className="flex flex-wrap items-center gap-2"><button type="button" className={BTN_PRIMARY} disabled={busy !== null} onClick={() => void make("code")}>{busy === "code" ? dw.devices.gettingCode : dw.devices.getCode}</button>{codeExpired && <span role="status" className="text-xs text-dim">{dw.devices.codeExpired}</span>}</div> : (
-                  <div className="flex flex-col gap-3 rounded-lg border border-hair bg-frame p-3" role="status">
-                    {qrLink && <QrSvg value={qrLink} label={dw.devices.qrLabel} />}
-                    <output className="font-mono text-2xl font-semibold tracking-widest text-strong select-all">{`${code.code.slice(0, 3)} ${code.code.slice(3)}`}</output>
-                    {left && <p className="text-xs text-dim">{dw.devices.expiresIn(left)}</p>}
-                    <div className="flex flex-wrap gap-2">
-                      {qrLink && <button type="button" className={BTN} onClick={() => void copy(qrLink).then((ok) => { if (ok) setCopied("link"); })}><Copy size={14} aria-hidden="true" />{copied === "link" ? dw.devices.copied : dw.devices.copyLink}</button>}
-                      {code.for_pc && <button type="button" className={BTN} onClick={() => void copy(code.for_pc!).then((ok) => { if (ok) setCopied("pc"); })}><Copy size={14} aria-hidden="true" />{copied === "pc" ? dw.devices.copied : dw.devices.copyForPc}</button>}
-                      <button type="button" className={BTN} disabled={busy !== null} onClick={() => void make("code")}><RefreshCw size={14} aria-hidden="true" />{dw.devices.newCode}</button>
-                      <button type="button" className={BTN_DANGER} disabled={busy !== null} onClick={() => void cancel({ code: code.code })}>{dw.devices.cancelCode}</button>
-                    </div>
-                    {copied === "pc" && <p className="text-xs text-dim">{dw.devices.copiedForPc}</p>}
-                  </div>
-                )}
-                {failed?.of === "code" && <p role="alert" className="text-xs text-blocked">{failed.message}</p>}
+    <Window title={dw.devices.addConnection} wide onClose={onClose}>
+      <div className="flex-none px-5 pt-1"><div role="tablist" className="flex gap-0.5 rounded-md border border-hair bg-input p-0.5">{(["code", "address"] as const).map((id) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`min-h-8 flex-1 rounded-sm px-2.5 text-xs touch:min-h-10 ${tab === id ? "bg-tab font-medium text-strong shadow-card" : "text-dim hover:text-text"}`}>{id === "code" ? dw.devices.tabCode : dw.devices.tabAddress}</button>)}</div></div>
+      <div className="scrolls flex flex-1 flex-col gap-4 px-5 py-4">
+        {tab === "code" ? <>
+          <div className="flex flex-col gap-3">
+            <p className="text-xs text-dim">{dw.devices.enterCodeHint}</p>
+            {code === null ? <div className="flex flex-wrap items-center gap-2"><button type="button" className={BTN_PRIMARY} disabled={busy !== null} onClick={() => void make("code")}>{busy === "code" ? dw.devices.gettingCode : dw.devices.getCode}</button>{codeExpired && <span role="status" className="text-xs text-dim">{dw.devices.codeExpired}</span>}</div> : (
+              <div className="flex flex-col gap-3 rounded-lg border border-hair bg-frame p-3" role="status">
+                {qrLink && <QrSvg value={qrLink} label={dw.devices.qrLabel} />}
+                <output className="font-mono text-2xl font-semibold tracking-widest text-strong select-all">{`${code.code.slice(0, 3)} ${code.code.slice(3)}`}</output>
+                {left && <p className="text-xs text-dim">{dw.devices.expiresIn(left)}</p>}
+                <div className="flex flex-wrap gap-2">
+                  {qrLink && <button type="button" className={BTN} onClick={() => void copy(qrLink).then((ok) => { if (ok) setCopied("link"); })}><Copy size={14} aria-hidden="true" />{copied === "link" ? dw.devices.copied : dw.devices.copyLink}</button>}
+                  {code.for_pc && <button type="button" className={BTN} onClick={() => void copy(code.for_pc!).then((ok) => { if (ok) setCopied("pc"); })}><Copy size={14} aria-hidden="true" />{copied === "pc" ? dw.devices.copied : dw.devices.copyForPc}</button>}
+                  <button type="button" className={BTN} disabled={busy !== null} onClick={() => void make("code")}><RefreshCw size={14} aria-hidden="true" />{dw.devices.newCode}</button>
+                  <button type="button" className={BTN_DANGER} disabled={busy !== null} onClick={() => void cancel({ code: code.code })}>{dw.devices.cancelCode}</button>
+                </div>
+                {copied === "pc" && <p className="text-xs text-dim">{dw.devices.copiedForPc}</p>}
               </div>
-              {relayOnline && (
-                <div className="flex flex-col gap-2.5 border-t border-hair pt-3">
-                  <p className="text-xs font-semibold text-strong">{dw.devices.relayOfferTitle}</p>
-                  {offer === null ? <div><button type="button" className={BTN} disabled={busy !== null} onClick={() => void make("link")}>{busy === "link" ? dw.devices.gettingCode : dw.devices.relayOfferBtn}</button></div> : (
-                    <div className="flex flex-col gap-2.5 rounded-lg border border-hair bg-frame p-3" role="status">
-                      <QrSvg value={offer.url} label={dw.devices.relayQrLabel} size={132} />
-                      {offerLeft && <p className="text-xs text-dim">{dw.devices.expiresIn(offerLeft)}</p>}
-                      <div className="flex flex-wrap gap-2">
-                        <button type="button" className={BTN} onClick={() => void copy(offer.url).then((ok) => { if (ok) setCopied("relay"); })}><Copy size={14} aria-hidden="true" />{copied === "relay" ? dw.devices.copied : dw.devices.copyLink}</button>
-                        <button type="button" className={BTN} disabled={busy !== null} onClick={() => void make("link")}><RefreshCw size={14} aria-hidden="true" />{dw.devices.newCode}</button>
-                      </div>
-                    </div>
-                  )}
-                  {failed?.of === "link" && <p role="alert" className="text-xs text-blocked">{failed.message}</p>}
+            )}
+            {failed?.of === "code" && <p role="alert" className="text-xs text-blocked">{failed.message}</p>}
+          </div>
+          {relayOnline && (
+            <div className="flex flex-col gap-2.5 border-t border-hair pt-3">
+              <p className="text-xs font-semibold text-strong">{dw.devices.relayOfferTitle}</p>
+              {offer === null ? <div><button type="button" className={BTN} disabled={busy !== null} onClick={() => void make("link")}>{busy === "link" ? dw.devices.gettingCode : dw.devices.relayOfferBtn}</button></div> : (
+                <div className="flex flex-col gap-2.5 rounded-lg border border-hair bg-frame p-3" role="status">
+                  <QrSvg value={offer.url} label={dw.devices.relayQrLabel} size={132} />
+                  {offerLeft && <p className="text-xs text-dim">{dw.devices.expiresIn(offerLeft)}</p>}
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" className={BTN} onClick={() => void copy(offer.url).then((ok) => { if (ok) setCopied("relay"); })}><Copy size={14} aria-hidden="true" />{copied === "relay" ? dw.devices.copied : dw.devices.copyLink}</button>
+                    <button type="button" className={BTN} disabled={busy !== null} onClick={() => void make("link")}><RefreshCw size={14} aria-hidden="true" />{dw.devices.newCode}</button>
+                  </div>
                 </div>
               )}
-            </> : (
-              <form className="flex flex-col gap-2.5" onSubmit={(e) => void submitAddress(e)}>
-                <p className="text-xs text-dim">{dw.devices.addressDesc}</p>
-                <label className="flex flex-col gap-1 text-xs font-medium text-strong">{dw.devices.pcAddress}<input className={INPUT} type="url" inputMode="url" value={addr} placeholder="https://my-pc.example.com" autoComplete="off" spellCheck={false} autoCapitalize="off" autoCorrect="off" onChange={(e) => { if (codeInputRef.current) codeInputRef.current.value = ""; asked.current = null; setAddrError(null); setAddrDone(null); setAddr(e.target.value); }} /></label>
-                {!wholeCode && <label className="flex flex-col gap-1 text-xs font-medium text-strong">{dw.devices.pairingCode}<input ref={codeInputRef} className={`${INPUT} font-mono`} type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={7} placeholder="000000" required pattern="\d{3} ?\d{3}" spellCheck={false} disabled={addrBusy || !secure} /></label>}
-                {!wholeCode && <p className="text-xs text-dim">{dw.devices.codeLocation}</p>}
-                {!secure && <p className="text-xs text-dim">{dw.devices.needsHttps}</p>}
-                <div className="pt-1"><button type="submit" className={BTN_PRIMARY} disabled={!addr.trim() || addrBusy || !secure}>{addrBusy ? dw.devices.connectingPc : dw.devices.connectPc}</button></div>
-                {addrDone && <p role="status" className="text-xs text-done">{addrDone}</p>}
-                {addrError && <p role="alert" className="text-xs text-blocked">{addrError}</p>}
-              </form>
-            )}
-          </div>
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
+              {failed?.of === "link" && <p role="alert" className="text-xs text-blocked">{failed.message}</p>}
+            </div>
+          )}
+        </> : <>
+          {(noTailscale === "missing" || noTailscale === "stopped") && <div className="flex flex-col items-start gap-2 border-b border-hair pb-4">
+            <p className="text-xs text-dim">{noTailscale === "missing" ? dw.devices.noTailscale : dw.devices.tailscaleOff}</p>
+            {noTailscale === "missing" && <a className={BTN} href={`https://tailscale.com/download${({ darwin: "/mac", win32: "/windows", linux: "/linux" } as Record<string, string>)[tailscale?.platform ?? ""] ?? ""}`} target="_blank" rel="noreferrer">{dw.devices.getTailscale}</a>}
+          </div>}
+          <form className="flex flex-col gap-2.5" onSubmit={(e) => void submitAddress(e)}>
+            <p className="text-xs text-dim">{dw.devices.addressDesc}</p>
+            <label className="flex flex-col gap-1 text-xs font-medium text-strong">{dw.devices.pcAddress}<input className={INPUT} type="url" inputMode="url" value={addr} placeholder="https://my-pc.example.com" autoComplete="off" spellCheck={false} autoCapitalize="off" autoCorrect="off" onChange={(e) => { if (codeInputRef.current) codeInputRef.current.value = ""; asked.current = null; setAddrError(null); setAddrDone(null); setAddr(e.target.value); }} /></label>
+            {!wholeCode && <label className="flex flex-col gap-1 text-xs font-medium text-strong">{dw.devices.pairingCode}<input ref={codeInputRef} className={`${INPUT} font-mono`} type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={7} placeholder="000000" required pattern="\d{3} ?\d{3}" spellCheck={false} disabled={addrBusy || !secure} /></label>}
+            {!wholeCode && <p className="text-xs text-dim">{dw.devices.codeLocation}</p>}
+            {!secure && <p className="text-xs text-dim">{dw.devices.needsHttps}</p>}
+            <div className="pt-1"><button type="submit" className={BTN_PRIMARY} disabled={!addr.trim() || addrBusy || !secure}>{addrBusy ? dw.devices.connectingPc : dw.devices.connectPc}</button></div>
+            {addrDone && <p role="status" className="text-xs text-done">{addrDone}</p>}
+            {addrError && <p role="alert" className="text-xs text-blocked">{addrError}</p>}
+          </form>
+        </>}
+      </div>
+    </Window>
   );
 }
 

@@ -4,7 +4,7 @@ import type { Folder } from "../../protocol/v1.ts";
 import { copyTold } from "../copy.ts";
 import { composes } from "../keys.ts";
 import { More } from "../more.tsx";
-import { TOOL } from "../parts.tsx";
+import { Clear, SEARCH, TOOL } from "../parts.tsx";
 import { t } from "./words.ts";
 import { editOf, folderOf, linkToFile, madeNow, MOST_NAMED, make, nameOf, namedIn } from "./files.ts";
 import { type BoxProps, Frame, ROW } from "./frame.tsx";
@@ -54,7 +54,7 @@ export function FolderBox({ pc, pane, ends, folder, takes, reads, again }: BoxPr
     { icon: Link, label: t.copyPath, act: () => void copyTold(folder.path, "path") },
   ]} />}>
     <div className="flex-none px-safe-2 pt-2"><label className="flex h-8 items-center gap-2 rounded-md border border-hair-strong bg-input px-2 text-dim focus-within:border-accent touch:h-11"><Search size={16} className="flex-none" />
-      <input ref={field} type="search" value={view.words} aria-label={t.findFile} placeholder={t.findFile} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} enterKeyHint="go" className="min-w-0 flex-1 bg-transparent text-sm text-text outline-none touch:text-field"
+      <input ref={field} type="search" value={view.words} aria-label={t.findFile} placeholder={t.findFile} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} enterKeyHint="go" className={`min-w-0 flex-1 bg-transparent text-sm text-text outline-none touch:text-field ${SEARCH}`}
         onChange={({ target }) => { entered.current = ""; setNaming(null); change({ words: target.value }); }}
         onKeyDown={(event) => {
           if (composes(event.nativeEvent) || !words) return;
@@ -63,6 +63,7 @@ export function FolderBox({ pc, pane, ends, folder, takes, reads, again }: BoxPr
           if (event.key === "ArrowDown" && first) { event.preventDefault(); first.focus(); }
           if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); change({ words: "" }); }
         }} />
+      {view.words && <Clear act={() => { entered.current = ""; change({ words: "" }); field.current?.focus(); }} />}
     </label></div>
     {naming && <NewOne key={naming} pc={pc} pane={pane} ends={ends} folder={folder.path} what={naming} into={last ? `${last.slice(joined(folder.path, "").length)}${signOf(folder.path)}` : ""} onEnd={(path) => {
       setNaming(null);

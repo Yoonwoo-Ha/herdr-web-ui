@@ -1,5 +1,18 @@
 import type { SettingsWords } from "./en.ts";
 
+/** Why this Ovis does not update itself, by how its PC begins to say it. */
+const BLOCKED: readonly (readonly [string, string])[] = [
+  ["Start with bun run start", "업데이트는 허더 플러그인이나 bun run start로 실행한 Ovis에서만 할 수 있습니다. 설치한 방법으로 업데이트하세요."],
+  ["Switch the source checkout", "소스 체크아웃을 main 브랜치로 바꾼 뒤 업데이트하세요."],
+  ["Ovis runs here as an installed release", "Ovis가 여기서 설치된 릴리스로 실행됩니다. 설치 프로그램을 다시 실행해 업데이트한 뒤(curl -fsSL https://ovis.sh/install.sh | sh, Windows에서는 irm https://ovis.sh/install.ps1 | iex) Ovis를 다시 시작하세요."],
+  ["Ovis runs here as the herdr plugin's", "Ovis가 여기서 herdr 플러그인의 컴파일된 서버로 실행됩니다. herdr로 업데이트한 뒤(herdr plugin update devswha.ovis) Ovis를 다시 시작하세요."],
+  ["The source checkout has local changes", "소스 체크아웃에 저장하지 않은 변경이 있어요. 커밋하거나 옮긴 뒤 업데이트하세요."],
+  ["Updates require a Git checkout", "업데이트는 main 브랜치를 체크아웃한 Git 저장소에서만 할 수 있어요."],
+  ["This server runs from an installed update's folder", "이 서버는 설치된 업데이트 폴더에서 실행 중이에요. 소스 체크아웃에서 Ovis를 다시 시작한 뒤(허더 플러그인의 Stop 후 Start, 또는 bun run start) 업데이트하세요."],
+  ["The running version is not part of the release history", "실행 중인 버전이 릴리즈 기록에 없어요. 이전 버전으로는 자동 전환하지 않습니다."],
+  ["The source checkout changed", "소스 체크아웃이 바뀌었어요. Ovis를 다시 시작한 뒤 업데이트하세요."],
+];
+
 export const words: SettingsWords = {
   close: "설정 닫기", back: "설정으로 돌아가기", otherSettings: "다른 설정",
   watchOnly: "이 기기는 보기만 할 수 있습니다. 모든 기기에 적용되는 설정은 여기서 바꿀 수 없습니다.",
@@ -47,7 +60,11 @@ export const words: SettingsWords = {
     },
   },
   about: {
-    version: "Ovis", running: (v) => `${v} 실행 중`, versionHelp: "이 PC에서 실행 중인 Ovis 버전입니다. '업데이트하고 다시 시작'은 표시된 버전을 설치한 뒤 Ovis를 다시 시작합니다.", latest: "최신 상태입니다.", newer: (v) => `${v} 버전이 나왔습니다.`, check: "업데이트 확인", update: "업데이트하고 다시 시작",
+    version: "Ovis", running: (v) => `${v} 실행 중`, versionHelp: "이 PC에서 실행 중인 Ovis 버전입니다. '업데이트하고 다시 시작'은 표시된 버전을 설치한 뒤 Ovis를 다시 시작합니다.", latest: "최신 상태입니다.", newer: (v) => `${v} 버전이 나왔습니다.`, check: "업데이트 확인", updateHerdr: "herdr 업데이트", updatingHerdr: "herdr 업데이트 중…", herdrFailed: "herdr를 업데이트하지 못했어요. 이유가 출력되지 않았어요.",
+    herdrHelp: "이 앱이 실행되는 PC에 최신 herdr를 설치하고, 실행 중인 패널을 새 버전으로 옮깁니다. 패널과 에이전트는 계속 실행되고, 열려 있는 터미널은 다시 연결됩니다.",
+    herdrStale: (installed, running) => `herdr ${installed}이 설치되어 있지만 실행 중인 서버는 ${running}입니다. 업데이트하면 패널이 설치된 버전으로 옮겨집니다.`,
+    blocked: (reason) => BLOCKED.find(([begins]) => reason.startsWith(begins))?.[1] ?? reason,
+    update: "업데이트하고 다시 시작",
     website: "웹사이트", openSite: "ovis.sh 열기", source: "소스 코드", starGithub: "GitHub에서 Star 누르기", community: "질문과 대화", joinDiscord: "디스코드 참여",
   },
   /** What a row is for, as today's settings say it. */
@@ -67,7 +84,7 @@ export const words: SettingsWords = {
     returnNewLine: "켜면 이 기기에서 Return은 줄을 바꾸고, 보내기 버튼으로 보냅니다. 끄면 Return으로 바로 보냅니다.",
     enterSends: "켜면 이 기기에서 Enter로 보내고 Shift+Enter로 줄을 바꿉니다. 끄면 Enter는 줄을 바꾸고 Ctrl+Enter(Mac은 ⌘+Enter)로 보냅니다.",
     longPaste: "이 기기에서 1,500자 이상 또는 25줄 이상을 붙여넣으면 텍스트 파일로 첨부합니다. ‘텍스트로 붙여넣기’를 누르면 입력창에 글이 들어갑니다.",
-    showReplies: "여기에 적은 답장을 메시지 입력창 위에 한 번 눌러 보내는 버튼으로 보여 주며, 모든 기기에 함께 적용됩니다. 직접 입력한 것처럼 보내지므로, 에이전트가 작업 중이면 차례를 기다리고 에이전트가 질문 중이면 그 답이 됩니다.",
+    showReplies: "여기에 적은 답장을 메시지 입력창 위에 한 번 눌러 보내는 버튼으로 보여 주며, 모든 기기에 함께 적용됩니다. 직접 입력한 것처럼 보내지므로, 에이전트가 작업 중이면 차례를 기다립니다. 에이전트가 질문 중이거나 입력창에 쓴 글이 있으면 버튼이 보이지 않습니다.",
     wrapCode: "이 기기에서 파일 보기와 비교 보기의 긴 줄을 다음 줄로 넘깁니다. 끄면 줄이 화면 밖으로 이어져 옆으로 스크롤합니다.",
     inputMode: "이 기기에서 터미널 패널에 입력하는 방식입니다. 직접 입력은 누르는 키를 터미널에 바로 보내고, 입력창은 터미널 아래에 글 상자를 두어 한 줄을 다 쓴 뒤에 보냅니다.",
     displayMode: "이 기기 화면에 터미널을 맞추는 방식입니다. 화면에 맞춤은 터미널을 이 화면 너비로 조절하고, 화면 폭에 맞춰 줄바꿈은 PC의 원래 너비를 유지한 채 긴 줄만 화면 폭에 맞춰 줄바꿈하며, 원래 폭으로 보기는 PC의 원래 너비를 그대로 두고 좌우로 드래그해 봅니다.",

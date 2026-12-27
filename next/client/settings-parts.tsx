@@ -3,13 +3,13 @@ import { Switch } from "@base-ui/react/switch";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { Check, ChevronDown, ChevronRight, ClipboardPaste, CornerDownLeft, History, type LucideIcon, Minus, Move, Paperclip, Plus, RotateCcw, TextCursorInput, TextQuote } from "lucide-react";
 import { createContext, type CSSProperties, isValidElement, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { BTN } from "./buttons.ts";
 import type { PcView } from "./pc.ts";
 import { isReached } from "./way.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
 
+export { BTN, BTN_DANGER, BTN_GHOST, BTN_PRIMARY } from "./buttons.ts";
 export const CARD = "rounded-lg border border-hair bg-frame shadow-edge divide-y divide-hair";
-const PRESS = "inline-flex min-h-8.5 items-center justify-center gap-2 rounded-md border px-3 text-sm font-medium disabled:opacity-50 touch:min-h-11";
-export const BTN = `${PRESS} border-line bg-box text-strong shadow-control hover:bg-hover`, BTN_GHOST = `${PRESS} border-transparent text-text hover:bg-hover`, BTN_PRIMARY = `${PRESS} border-primary bg-primary text-on-primary hover:opacity-90`;
 const FIELD = "rounded-md border border-edge bg-input text-sm text-strong shadow-sunk disabled:opacity-50 touch:h-11";
 export const INPUT = `${FIELD} h-8.5 min-w-0 px-3 touch:text-field`;
 
@@ -25,7 +25,7 @@ export const says = (words: readonly string[], ...texts: ReactNode[]): boolean =
 
 export const Card = ({ title, note, children }: { title?: string | undefined; note?: ReactNode; children: ReactNode }) => {
   const words = useContext(Sought), found = title !== undefined && words.length > 0 && says(words, title);
-  return <section data-found={found ? "" : undefined} tabIndex={-1} className="flex min-w-0 flex-col gap-2 outline-none">{title && <h2 className="px-4.25 text-xs font-semibold tracking-[.06em] text-dim">{title}</h2>}{note && <p className="px-4.25 text-xs text-dim">{note}</p>}<div className={CARD}>{found ? <Sought.Provider value={[]}>{children}</Sought.Provider> : children}</div></section>;
+  return <section data-found={found ? "" : undefined} tabIndex={-1} className="flex min-w-0 flex-col gap-2 outline-none">{title && <h2 className="px-4.25 text-xs font-semibold tracking-[.06em] text-dim">{title}</h2>}{note && <p className="px-4.25 text-xs text-dim">{note}</p>}<div className={`${CARD} empty:hidden`}>{found ? <Sought.Provider value={[]}>{children}</Sought.Provider> : children}</div></section>;
 };
 /** What few look for. A search finds it like the rest. */
 export function Fold({ title, children }: { title: string; children: ReactNode }) {
@@ -141,7 +141,6 @@ export const Chip = ({ icon: Icon, label, on, disabled = false, onClick }: { ico
   <button type="button" aria-pressed={on} disabled={disabled} onClick={onClick} className={`inline-flex min-h-7.5 items-center gap-1 rounded-full border px-3 text-sm touch:min-h-11 ${on ? "border-accent bg-accent-soft font-semibold text-strong" : "border-line bg-input text-dim"} disabled:opacity-50`}><Icon size={14} className="flex-none" aria-hidden="true" /><span>{label}</span></button>
 );
 export const Chips = ({ children }: { children: ReactNode }) => <div className="flex min-w-0 flex-wrap justify-end gap-2 touch:gap-3 sheet:justify-start">{children}</div>;
-export const BTN_DANGER = "inline-flex min-h-8.5 items-center justify-center gap-1.5 rounded-md border border-blocked/40 bg-blocked-soft px-3 text-sm font-medium text-blocked hover:opacity-90 disabled:opacity-50 touch:min-h-11";
 
 export const Badge = ({ tone = "neutral", children }: { tone?: "neutral" | "accent" | "done" | "warn" | undefined; children: ReactNode }) => (
   <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-2xs font-medium ${tone === "accent" ? "bg-accent-soft text-accent" : tone === "done" ? "bg-done-soft text-done" : tone === "warn" ? "bg-notice-soft text-notice" : "bg-raised text-dim"}`}>{children}</span>

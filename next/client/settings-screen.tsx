@@ -1,4 +1,4 @@
-import { AppWindow, ArrowDownUp, ArrowLeft, Bell, BellRing, Bot, Brain, ChartColumn, CheckCheck, ChevronLeft, ChevronRight, CircleDot, ClipboardCopy, ClipboardPaste, Code, CornerDownLeft, Cpu, ExternalLink, FileClock, FileInput, FilePen, FileText, FlaskConical, FoldHorizontal, FoldVertical, Forward, Funnel, Gauge, GitPullRequest, Globe, Hand, History, Image as ImageIcon, Info, Keyboard, Languages, Layers, ListChecks, ListCollapse, ListTree, LockKeyhole, type LucideIcon, MessageCircleQuestionMark, MessageSquare, MessageSquareReply, MessageSquareText, MessagesSquare, Mouse, MousePointer2, MoveHorizontal, MoveVertical, OctagonX, Palette, PanelBottom, PanelLeft, PanelRight, PanelTop, Paperclip, Plus, Rows3, Search, Send, Server, Shapes, ShieldAlert, ShieldCheck, Smartphone, Sparkles, SquareTerminal, SunMoon, Tag, TextCursorInput, Timer, Type, Underline, Vibrate, Volume2, WrapText, X, Zap, ALargeSmall } from "lucide-react";
+import { AppWindow, ArrowDownUp, ArrowLeft, Bell, BellRing, Bot, Brain, ChartColumn, CheckCheck, ChevronLeft, ChevronRight, CircleDot, ClipboardCopy, ClipboardPaste, Code, CornerDownLeft, Cpu, ExternalLink, FileClock, FileInput, FilePen, FileText, FlaskConical, FoldHorizontal, FoldVertical, Forward, Funnel, Gauge, GitPullRequest, Globe, Hand, History, Image as ImageIcon, Info, Keyboard, Languages, Layers, ListChecks, ListCollapse, ListTree, LockKeyhole, type LucideIcon, MessageCircleQuestionMark, MessageSquare, MessageSquareReply, MessageSquareText, MessagesSquare, Monitor, Mouse, MousePointer2, MoveHorizontal, MoveVertical, OctagonX, Palette, PanelBottom, PanelLeft, PanelRight, PanelTop, Paperclip, Plus, Rows3, Search, Send, Server, Shapes, ShieldAlert, ShieldCheck, Smartphone, Sparkles, SquareTerminal, SunMoon, Tag, TextCursorInput, Timer, Type, Underline, Vibrate, Volume2, WrapText, X, Zap, ALargeSmall } from "lucide-react";
 import { Fragment, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { DEFAULT_KEY_BAR_LAYOUT, editKeyBar, type KeyBarEdit, keyBarEditRefusal, keyBarItemId, keyBarItemLabel, type KeyBarLayout, keyBarLayoutOf } from "../../packages/terminal/index.ts";
 import { isOrdered, keepOrder, type Order, orderNow } from "./agent-order.ts";
@@ -15,6 +15,7 @@ import { matching, settingsLink, StatusSign, TOOL } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { ownOf, pcOf } from "./pcs.ts";
 import { recall } from "./remember.ts";
+import { HerdrRow } from "./settings-herdr.tsx";
 import { BTN, BTN_GHOST, BTN_PRIMARY, CARD, Card, Chip, Chips, Choice, Fold, folded, FontField, Found, INPUT, KEY_ICONS, Row, Segmented, Sought, Stepper, stepRadio, StillRow, SwitchRow, useSought, Words } from "./settings-parts.tsx";
 import { alertsOf, alertsOff, all, chatSize, chosen, fields, fileSize, heard, notifySettings, saved, set, settings, settingsVersion, subscribeSettings, touch, uiSize } from "./settings.ts";
 import { askAgain, discardFailed, editThemes, RENDERER_CHOICES, RENDERER_KEY, retrySave, sharedValue, storedRenderer, syncPc, useSaveState } from "./settings-sync.ts";
@@ -165,7 +166,8 @@ function AppearancePage({ w, own, watchOnly, phone, on }: { w: SettingsWords; ow
 function ChatPage({ w, own, watchOnly, phone, beside }: { w: SettingsWords; own: PcView; watchOnly: boolean; phone: boolean; /** A file has room beside its pane. */ beside: boolean }) {
   const o = w.old, { collapse, webLinks } = w.rows, narrow = useNarrow();
   const thinking = !chatSettings.thinking ? "hidden" : chatSettings.thoughtsOpen ? "expanded" : "folded", back = (name: string, usual: unknown, isOther: boolean) => isOther && (() => set(name, usual, own));
-  const replies = Array.isArray(all["quickReplies"]) ? all["quickReplies"].filter((x): x is string => typeof x === "string") : [...DEFAULT_REPLIES];
+  /** Those the chat sends: ours, until somebody writes another one. */
+  const replies = chatSettings.quickReplies && Array.isArray(all["quickReplies"]) ? all["quickReplies"].filter((x): x is string => typeof x === "string") : [...t.quickReplies];
   return <>
     <Card title={w.sections.conversation}>
       <Row icon={AppWindow} label={w.chat.defaultView} help={w.help.defaultView} wide undo={back("defaultView", "auto", !!settings.opensWith)}><Segmented label={w.chat.defaultView} value={settings.opensWith ?? "auto"} onChange={(v) => set("defaultView", v, own)} options={[{ value: "auto", label: w.chat.auto }, { value: "chat", label: w.chat.chat }, { value: "terminal", label: w.chat.terminal }]} /></Row>
@@ -249,7 +251,7 @@ function TerminalPage({ w, own, pcs, phone, on, found }: { w: SettingsWords; own
   return <>
     <Card>
       <Row icon={TextCursorInput} label={r.inputMode} help={h.inputMode} undo={terminalSettings.line && (() => set("terminalInputMode", "direct", own))}><Choice label={r.inputMode} value={terminalSettings.line ? "line" : "direct"} onChange={(v) => set("terminalInputMode", v, own)} options={[{ value: "direct", label: r.direct }, { value: "line", label: r.line }]} /></Row>
-      <Row icon={MoveHorizontal} label={r.displayMode} help={<>{h.displayMode}{touch && ` ${r.fit}: ${o.notYetHelp}`}</>} wide undo={terminalSettings.wide !== mode && (() => set("terminalDisplayMode", mode, own))}><Segmented label={r.displayMode} value={terminalSettings.wide} onChange={(v) => set("terminalDisplayMode", v, own)} options={[{ value: "fit", label: r.fit, disabled: touch }, { value: "wrap", label: r.wrap }, { value: "original", label: r.original }]} /></Row>
+      <Row icon={MoveHorizontal} label={r.displayMode} help={<>{h.displayMode}{touch && ` ${r.fit}: ${o.notYetHelp}`}</>} wide undo={terminalSettings.wide !== mode && (() => set("terminalDisplayMode", mode, own))}><Segmented label={r.displayMode} value={terminalSettings.wide} onChange={(v) => set("terminalDisplayMode", v, own)} options={[{ value: "fit", label: touch ? `${r.fit} · ${o.notYet}` : r.fit, disabled: touch }, { value: "wrap", label: r.wrap }, { value: "original", label: r.original }]} /></Row>
       {flip(LockKeyhole, r.secretField, h.secretField, "terminalSecretField", terminalSettings.hiddenField, touch)}
       {!phone && <Row icon={Mouse} label={r.wheelSpeed} help={<>{h.wheelSpeed} {w.nextTerminal}</>} undo={terminalSettings.wheelSpeed !== 1 && (() => set("terminalWheelSpeed", 1, own))}><Stepper label={r.wheelSpeed} value={terminalSettings.wheelSpeed} text={`${terminalSettings.wheelSpeed}×`} min={1} max={10} dec={w.appearance.dec(r.wheelSpeed)} inc={w.appearance.inc(r.wheelSpeed)} onChange={(v) => set("terminalWheelSpeed", v, own)} /></Row>}
       {hasCore && <Row icon={History} label={r.scrollback} help={<>{h.scrollback} {w.nextTerminal}</>} undo={terminalSettings.history !== 10_000_000 && (() => set("terminalScrollbackMb", null, own))}><Choice label={r.scrollback} value={String(terminalSettings.history / 1_000_000)} onChange={(v) => set("terminalScrollbackMb", Number(v), own)} options={HISTORY_MB.map((mb) => ({ value: String(mb), label: r.mb(mb) }))} /></Row>}
@@ -260,7 +262,7 @@ function TerminalPage({ w, own, pcs, phone, on, found }: { w: SettingsWords; own
       <Found text={[w.rows.keyBar.label, w.rows.keyBar.help]}><BarPicture /></Found>
       <Row icon={Keyboard} label={w.rows.keyBar.label} help={w.rows.keyBar.help} undo={turned.length > 0 && (() => { for (const [key] of turned) set(key, false, own); })}><a href={KEY_BAR} onClick={found} className={`${BTN} flex-none whitespace-nowrap`}>{o.editKeyBar}</a></Row>
       {looksFor && touch && <BarSwitches w={w} own={own} />}
-      {hasHerdr && <Row icon={AppWindow} label={herdrWindow.label} help={<>{herdrWindow.help} {herdrWindow.options.follow}: {o.notYetHelp}</>} wide undo={terminalSettings.shares && (() => set("releasePaneAway", false, own))}><Segmented label={herdrWindow.label} value={follows ? "follow" : terminalSettings.shares ? "alongside" : "separate"} options={(["separate", "alongside", "follow"] as const).map((value) => ({ value, label: herdrWindow.options[value], disabled: value === "follow" }))} onChange={(v) => { set("releasePaneAway", v === "alongside", own); set("followHerdrFocus", false, own); }} /></Row>}
+      {hasHerdr && <Row icon={AppWindow} label={herdrWindow.label} help={<>{herdrWindow.help} {herdrWindow.options.follow}: {o.notYetHelp}</>} wide undo={terminalSettings.shares && (() => set("releasePaneAway", false, own))}><Segmented label={herdrWindow.label} value={follows ? "follow" : terminalSettings.shares ? "alongside" : "separate"} options={(["separate", "alongside", "follow"] as const).map((value) => ({ value, label: value === "follow" ? `${herdrWindow.options[value]} · ${o.notYet}` : herdrWindow.options[value], disabled: value === "follow" }))} onChange={(v) => { set("releasePaneAway", v === "alongside", own); set("followHerdrFocus", false, own); }} /></Row>}
       <Row icon={FileInput} label={w.rows.ghostty.label} help={w.rows.ghostty.help} keywords="config-file" wide><a {...settingsLink(on, "terminal", "terminal")} aria-hidden="true" tabIndex={-1} className={`${INPUT} inline-flex w-76 max-w-full items-center text-dim! touch:text-sm! sheet:w-auto sheet:flex-1`}><span className="truncate">~/.config/ghostty/config.ghostty</span></a><Leads on={on} page="terminal" section="terminal" name={`${o.import}: ${w.rows.ghostty.label}`}>{o.import}</Leads></Row>
     </Card>
     <Fold title={w.more}><Card>
@@ -309,7 +311,7 @@ function AlertsPage({ w, own, pcs }: { w: SettingsWords; own: PcView; pcs: reado
       </Chips></Row>
       <SwitchRow icon={Volume2} label={w.alerts.sound} help={w.help.alertSound} usual={false} checked={settings.sound} onChange={(v) => set("alertSound", v, own)} />
     </Card>
-    {pcs.length > 1 && <Card title={w.sections.alertsFrom}>{pcs.filter((pc) => !pc.twin).map((pc) => { const key = pc.server ?? pc.name; return <SwitchRow key={pc.address} label={pc.name || t.host} help={w.help.alertsFrom} checked={!pcsOff.includes(key) && !pcsOff.includes(pc.name)} onChange={(on) => set("alertFilters", { pcsOff: on ? pcsOff.filter((x) => x !== key && x !== pc.name) : [...pcsOff, key] }, own)} />; })}</Card>}
+    {pcs.length > 1 && <Card title={w.sections.alertsFrom}>{pcs.filter((pc) => !pc.twin).map((pc) => { const key = pc.server ?? pc.name; return <SwitchRow key={pc.address} icon={Monitor} label={pc.name || t.host} help={w.help.alertsFrom} checked={!pcsOff.includes(key) && !pcsOff.includes(pc.name)} onChange={(on) => set("alertFilters", { pcsOff: on ? pcsOff.filter((x) => x !== key && x !== pc.name) : [...pcsOff, key] }, own)} />; })}</Card>}
   </>;
 }
 
@@ -319,15 +321,19 @@ const useCounts = (own: PcView): boolean | null => {
   useEffect(() => { let live = true; void fetch(`${own.address}/api/telemetry`).then((r) => r.ok ? r.json() as Promise<{ enabled?: boolean }> : null).then((d) => { if (live && typeof d?.enabled === "boolean") setSent(d.enabled); }, () => {}); return () => { live = false; }; }, [own.address]);
   return sent;
 };
-function AboutPage({ w, own, on }: { w: SettingsWords; own: PcView; on: boolean }) {
+function AboutPage({ w, own, watchOnly, on }: { w: SettingsWords; own: PcView; watchOnly: boolean; on: boolean }) {
   const counts = useCounts(own);
-  const [updates, setUpdates] = useState<{ current_version?: string | null; latest_version?: string | null; available?: boolean; managed?: boolean; checked_at?: unknown } | null>(null), version = updates?.current_version, state = updates?.available && updates.latest_version ? w.about.newer(`v${updates.latest_version}`) : updates?.checked_at ? w.about.latest : null;
-  useEffect(() => { let live = true; void fetch(`${own.address}/api/updates`).then((r) => r.ok ? r.json() as Promise<typeof updates> : null).then((told) => { if (live) setUpdates(told); }, () => {}); return () => { live = false; }; }, [own.address]);
+  const [updates, setUpdates] = useState<{ current_version?: string | null; latest_version?: string | null; available?: boolean; managed?: boolean; checked_at?: unknown; blocked_reason?: string | null } | null>(null), [runs, setRuns] = useState<string | null>(null), version = updates?.current_version ?? runs, state = updates?.available && updates.latest_version ? w.about.newer(`v${updates.latest_version}`) : updates?.checked_at ? w.about.latest : null;
+  useEffect(() => { let live = true; void fetch(`${own.address}/api/updates`).then((r) => r.ok ? r.json() as Promise<typeof updates> : null).then((told) => { if (live) setUpdates(told); }, () => {});
+    // an Ovis that does not update itself names no version there
+    void fetch(`${own.address}/api/health`).then((r) => r.ok ? r.json() as Promise<{ version?: string }> : null).then((told) => { if (live) setRuns(told?.version ?? null); }, () => {});
+    return () => { live = false; }; }, [own.address]);
   return <>
-    {(version || counts !== null) && <Card>
-      {version && <Row icon={Info} label={w.about.version} help={w.about.versionHelp} wide><span className="text-sm text-dim">{w.about.running(`v${version}`)}</span>{state && <span className="text-xs text-dim">{state}</span>}{updates?.managed && <Leads on={on} page="about" section="updates">{updates.available ? w.about.update : w.about.check}</Leads>}</Row>}
+    <Card>
+      {version && <Row icon={Info} label={w.about.version} help={w.about.versionHelp} state={updates?.blocked_reason && w.about.blocked(updates.blocked_reason)} wide><span className="text-sm text-dim">{w.about.running(`v${version}`)}</span>{state && <span className="text-xs text-dim">{state}</span>}{updates?.managed && <Leads on={on} page="about" section="updates">{updates.available ? w.about.update : w.about.check}</Leads>}</Row>}
+      <HerdrRow own={own} watchOnly={watchOnly} />
       {counts !== null && <Row icon={ChartColumn} label={w.old.telemetry} help={w.old.telemetryHelp}><span className="text-sm text-dim">{counts ? w.old.on : w.off}</span><Leads on={on} page="about" section="telemetry">{w.otherSettings}</Leads></Row>}
-    </Card>}
+    </Card>
     <Card><Row icon={Gauge} label={w.rows.speed.label}><Leads on={on} page="about" section="about" name={`${w.old.copy}: ${w.rows.speed.label}`}>{w.old.copy}</Leads></Row>{([[Globe, w.about.website, "https://ovis.sh/", w.about.openSite], [Code, w.about.source, "https://github.com/ovis-sh/ovis", w.about.starGithub], [MessagesSquare, w.about.community, "https://ovis.sh/discord", w.about.joinDiscord]] as const).map(([icon, label, href, text]) => <Row key={href} icon={icon} label={label}><a className={BTN} href={href} target="_blank" rel="noreferrer">{text}</a></Row>)}</Card>
   </>;
 }
@@ -371,11 +377,11 @@ export function SettingsView({ pcs, at, w, close }: ScreenProps & { w: SettingsW
     : id === "terminal" ? <TerminalPage w={w} own={own} pcs={pcs} phone={phone} on={on} found={() => setQuery("")} />
     : id === "alerts" ? <AlertsPage w={w} own={own} pcs={pcs} />
     : id === "shortcuts" ? <Shortcuts w={w} />
-    : id === "devices" ? <LazyDevices pcs={pcs} watchOnly={watchOnly} on={on} load={<Card><SwitchRow label={w.appearance.pcLoad} note={w.help.pcLoad} checked={settings.pcLoad} onChange={(v) => set("pcLoad", v, own)} /></Card>}>
-      <Card title={w.sections.thisDevice}><SwitchRow label={w.chat.keepScreenOn} note={w.help.keepScreenOn} checked={settings.staysLit} onChange={(v) => set("keepScreenOn", v, own)} /></Card>
+    : id === "devices" ? <LazyDevices pcs={pcs} watchOnly={watchOnly} on={on} load={<Card><SwitchRow label={w.appearance.pcLoad} note={w.help.pcLoad} usual checked={settings.pcLoad} onChange={(v) => set("pcLoad", v, own)} /></Card>}>
+      <Card title={w.sections.thisDevice}><SwitchRow label={w.chat.keepScreenOn} note={w.help.keepScreenOn} usual={false} checked={settings.staysLit} onChange={(v) => set("keepScreenOn", v, own)} /></Card>
     </LazyDevices>
     : id === "github" ? <LazyGitHub pcs={pcs} watchOnly={watchOnly} />
-    : id === "about" ? <AboutPage w={w} own={own} on={on} />
+    : id === "about" ? <AboutPage w={w} own={own} watchOnly={watchOnly} on={on} />
     : agentsMod ? <agentsMod.AgentSettingsPages page={id as Parameters<typeof agentsMod.AgentSettingsPages>[0]["page"]} pcs={pcs} own={own} watchOnly={watchOnly} on={on} said={w} /> : <p className="px-4 py-3 text-xs text-dim" role="status">…</p>;
   const line = narrow ? "min-h-12 gap-3 pr-3 pl-4 text-base" : "min-h-8.5 gap-3 rounded-md px-3 text-sm touch:min-h-11", size = narrow ? 18 : 16;
   const inside = (Icon: LucideIcon, text: string, here = false) => <><Icon size={size} className={`flex-none ${here ? "text-accent" : "text-dim"}`} aria-hidden="true" /><span className="min-w-0 flex-1 truncate">{text}</span>{narrow && <ChevronRight size={16} className="flex-none text-dim" aria-hidden="true" />}</>;
@@ -404,10 +410,10 @@ export function SettingsView({ pcs, at, w, close }: ScreenProps & { w: SettingsW
         <h1 className="min-w-0 flex-1 truncate text-title font-semibold text-strong">{searching && !narrow ? w.found : edits ? w.rows.keyBar.label : page ? w.groups[page] : t.settings}</h1>
         <button type="button" aria-label={w.close} className={HEAD} onClick={close}><X size={18} aria-hidden="true" /></button>
       </header>
-      {!(narrow && page) && <nav aria-label={t.settings} className={`flex min-h-0 min-w-0 flex-col gap-3 overscroll-contain ${narrow ? `bg-well px-safe-4 pt-4 ${searching ? "" : "overflow-y-auto pb-4"}` : "col-start-1 row-span-2 row-start-1 overflow-y-auto border-r border-hair bg-chrome px-3 py-4 [scrollbar-width:none]"}`}>
+      {!(narrow && page) && <nav aria-label={t.settings} className={`flex min-h-0 min-w-0 flex-col gap-3 overscroll-contain ${narrow ? `bg-well px-safe-4 pt-4 ${searching ? "" : "overflow-y-auto pb-4"}` : "col-start-1 row-span-2 row-start-1 overflow-y-auto border-r border-hair bg-chrome px-3 pt-4 pb-2 [scrollbar-width:none]"}`}>
         {!narrow && <span className="px-3 pt-1 text-title font-semibold text-strong">{t.settings}</span>}
         <span className="relative flex flex-none items-center"><Search size={16} className="pointer-events-none absolute left-3 text-dim" aria-hidden="true" /><input ref={field} type="search" className={`${INPUT} w-full pl-9`} value={query} placeholder={w.search} aria-label={w.search} spellCheck={false} autoCapitalize="off" autoCorrect="off" onChange={(e) => setQuery(e.target.value)} /></span>
-        {!(narrow && searching) && <div className="flex flex-none flex-col gap-4" onKeyDown={walk}>
+        {!(narrow && searching) && <div className={`flex flex-none flex-col ${narrow ? "gap-4" : "gap-2"}`} onKeyDown={walk}>
           {narrow && banners}
           {PAGES.map(([heading, pages], i) => group(i, heading && w.sections[heading], pages.filter(([id]) => groups.some(([one]) => one === id)).map(navLink)))}
           {group("other", null, <a {...settingsLink(on)} className={`flex items-center ${line} font-medium text-text hover:bg-row-hover`}>{inside(ExternalLink, w.otherSettings)}</a>)}
