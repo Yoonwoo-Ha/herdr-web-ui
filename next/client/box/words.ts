@@ -1,7 +1,7 @@
 import { language, t as all } from "../words.ts";
-
-/** Of all of it a little more, so that a part is not said to be all. */
-const megabytes = (bytes: number, round: (n: number) => number): string => `${round(bytes / 2 ** 20 * 10) / 10} MB`;
+import { megabytes } from "./megabytes.ts";
+import { ja } from "./words-ja.ts";
+import { zh } from "./words-zh.ts";
 
 /** The words of the boxes: files, what changed, a page of the PC, fetched with it. */
 const en = {
@@ -33,7 +33,7 @@ const en = {
     outside: "Only a file below this terminal's folder can be edited.", no_repository: "This folder is in no Git repository.", not_trusted: "Git does not trust this folder, as it belongs to another user.", no_base: "This repository has no main branch to compare with.", too_slow: "Git did not answer in time.", read_only: "This device may only watch.", drive_only: "Only a device that is signed in may do this.",
   },
 };
-type Words = typeof en;
+export type Words = typeof en;
 
 const ko: Words = {
   marks: { new: "새 파일", changed: "마지막 커밋 뒤에 바뀜" },
@@ -62,4 +62,4 @@ const ko: Words = {
 };
 
 /** Every word this part says: its own, and those all of Ovis has. */
-export const t = { ...all, ...language === "ko" ? ko : en };
+export const t = { ...all, ...language === "ko" ? ko : language === "ja" ? ja : language === "zh" ? zh : en };

@@ -140,11 +140,11 @@ describe("SettingsAppearancePage terminal line height", () => {
     page.window.document.head.insertAdjacentHTML("beforeend", '<meta name="ovis-new-first" content="1">');
     expect(await offers()).toBe(false);
     expect(loadSettings().sidebarRows).toBe("two");
-    // somebody went back to today's on this device, or reads a language that the new ones do not have yet
+    // somebody went back to today's on this device; Japanese, which the new ones speak too, does not bring them back
     page.window.localStorage.setItem("ovis:screens", "today");
     expect(await offers()).toBe(true);
     page.window.localStorage.removeItem("ovis:screens");
     page.window.localStorage.setItem("ovis:settings", JSON.stringify({ language: "ja", sidebarRows: "two" }));
-    expect(await offers("ja")).toBe(true);
+    expect(await offers("ja")).toBe(false);
   });
 });

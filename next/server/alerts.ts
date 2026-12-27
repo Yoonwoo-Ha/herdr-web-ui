@@ -257,11 +257,13 @@ const markOf = ({ text, about, options }: Question): string => new Bun.CryptoHas
 
 const WORDS = {
   en: { finished: "Finished.", failed: "Stopped on an error", question: "Waits for an answer", yes: "Yes", no: "No", computer: "You can do this at a computer." },
+  ja: { finished: "完了しました。", failed: "エラーで停止しました", question: "回答を待っています", yes: "はい", no: "いいえ", computer: "コンピューターで操作できます。" },
+  zh: { finished: "已完成。", failed: "因错误停止", question: "正在等待回答", yes: "是", no: "否", computer: "可以在电脑上完成此操作。" },
   ko: { finished: "다 끝났어요.", failed: "오류로 멈췄어요", question: "답을 기다려요", yes: "예", no: "아니요", computer: "컴퓨터에서 할 수 있어요." },
 };
 
 function alertOf(of: Source, { kind, mark, pane, question }: Call, { language, answers, pages }: { language: string; answers: boolean; pages: boolean }, since: number | undefined): Alert {
-  const words = language === "ko" ? WORDS.ko : WORDS.en, title = [...of.id === null ? [] : [of.name], pane.title || pane.agent?.name || "Ovis"].join(" · ");
+  const words = language === "ko" ? WORDS.ko : language === "ja" ? WORDS.ja : language === "zh" ? WORDS.zh : WORDS.en, title = [...of.id === null ? [] : [of.name], pane.title || pane.agent?.name || "Ovis"].join(" · ");
   const base = { language, tag: tagOf(of, pane), mark, ...of.id !== null && { pc: of.id }, pane: pane.id, title: short(title, 200), since };
   if (!question && pane.handed) return { kind: "call", ...base, text: `“${pane.handed.reason}”${answers && !pages ? `\n${words.computer}` : ""}`, ...answers && pages && { page: true } };
   if (!question) return { kind: "call", ...base, text: short(pane.said ?? (words[kind]), MOST_TEXT) };

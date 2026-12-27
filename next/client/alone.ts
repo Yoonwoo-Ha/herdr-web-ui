@@ -5,7 +5,7 @@ import { type Pcs, showsPages } from "./pcs.ts";
 import { language, t } from "./words.ts";
 import { worker } from "./worker.ts";
 
-const WORDS = { en: { done: "Finished.", failed: "Stopped on an error", asks: "Waits for an answer" }, ko: { done: "다 끝났어요.", failed: "오류로 멈췄어요", asks: "답을 기다려요" } }[language];
+const WORDS = { en: { done: "Finished.", failed: "Stopped on an error", asks: "Waits for an answer" }, ja: { done: "完了しました。", failed: "エラーで停止しました", asks: "回答を待っています" }, zh: { done: "已完成。", failed: "因错误停止", asks: "正在等待回答" }, ko: { done: "다 끝났어요.", failed: "오류로 멈췄어요", asks: "답을 기다려요" } }[language];
 const MOST = 200, TAG = "alone ";
 /** As one that a PC sends (next/server/alerts.ts): who sits there has answered by then, or seen that it is done. */
 const SHORT_MS = 10_000, LONG_MS = 60_000;

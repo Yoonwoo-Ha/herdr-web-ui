@@ -2,6 +2,8 @@ import { language } from "./words.ts";
 
 const WORDS = {
   en: { link: "Link copied", path: "Path copied", text: "Copied", not: "Not copied: the browser did not allow it", unread: "Not copied: too long, or in a part of another site", long: "Too long to paste" },
+  ja: { link: "リンクをコピーしました", path: "パスをコピーしました", text: "コピーしました", not: "コピーできませんでした。ブラウザーが許可していません。", unread: "コピーできませんでした。長すぎるか、別のサイトの部分です。", long: "長すぎて貼り付けられません" },
+  zh: { link: "已复制链接", path: "已复制路径", text: "已复制", not: "未复制：浏览器不允许", unread: "未复制：内容过长，或属于其他网站的部分", long: "内容过长，无法粘贴" },
   ko: { link: "링크를 복사했어요", path: "경로를 복사했어요", text: "복사했어요", not: "복사하지 못했어요. 브라우저가 막았어요.", unread: "복사하지 못했어요. 너무 길거나 다른 사이트에 속한 부분이에요.", long: "너무 길어서 붙여 넣지 못했어요." },
 }[language];
 const STANDS_MS = 2_500;

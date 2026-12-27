@@ -3,7 +3,6 @@ import type { PcView } from "./pc.ts";
 
 // it belongs to a browser: what it reads of one while it loads
 Object.assign(globalThis, { matchMedia: globalThis.matchMedia ?? (() => ({ matches: false })) });
-if (navigator.language === undefined) Object.defineProperty(navigator, "language", { value: "en", configurable: true });
 
 const KEY = "export TOKEN=ghp_0123456789abcdefghijklmnopqrstuvwxyz", held = (text: string, v?: number): string => JSON.stringify({ text, at: 1_000, ...v && { v } });
 const names = ["localStorage", "window"], had = names.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);

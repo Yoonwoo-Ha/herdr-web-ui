@@ -1,4 +1,6 @@
 import { language } from "../words.ts";
+import { ja } from "./more-words-ja.ts";
+import { zh } from "./more-words-zh.ts";
 
 /** The words of what is fetched after the first picture. */
 const en = {
@@ -21,7 +23,7 @@ const en = {
   olderFind: "Previous match", newerFind: "Next match", allFinds: "All matches", loadsEarlier: "Loading earlier messages…", notThere: "This message is no longer in the conversation.", earlierFailed: "Couldn't load the earlier messages.",
   openedPage: "Opened a page", usesBrowser: "Using a browser", showInOld: "Show in the old Ovis", copyPicture: "Copy image", pictureCopied: "Image copied.", pictureNotCopied: "The image could not be copied.", previousPicture: "Previous image", nextPicture: "Next image", putAway: "Dismiss",
 };
-type Words = typeof en;
+export type Words = typeof en;
 
 const ko: Words = {
   selection: "선택한 텍스트", quote: "인용", quoteIt: "메시지에 인용", tooLong: "인용하기에 너무 깁니다. 메시지나 선택을 줄이세요.", noQuote: "명령에는 인용을 넣을 수 없습니다.",
@@ -44,4 +46,4 @@ const ko: Words = {
   openedPage: "페이지를 열었습니다", usesBrowser: "브라우저를 쓰는 중", showInOld: "옛 화면에서 보기", copyPicture: "이미지 복사", pictureCopied: "이미지를 복사했습니다.", pictureNotCopied: "이미지를 복사하지 못했습니다.", previousPicture: "이전 이미지", nextPicture: "다음 이미지", putAway: "닫기",
 };
 
-export const more: Words = language === "ko" ? ko : en;
+export const more: Words = language === "ko" ? ko : language === "ja" ? ja : language === "zh" ? zh : en;

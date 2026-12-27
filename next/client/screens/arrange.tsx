@@ -4,8 +4,10 @@ import type { Choice } from "../more.tsx";
 import { language, t } from "../words.ts";
 
 const en = { within: "Within a state", withins: { recent: "Recent", wait: "Longest wait", name: "Name" }, ways: { name: ["A to Z", "Z to A"], activity: ["Newest first", "Oldest first"] } satisfies Record<string, [string, string]> };
+const ja: typeof en = { within: "同じ状態の中で", withins: { recent: "新しい順", wait: "待ち時間順", name: "名前順" }, ways: { name: ["昇順", "降順"], activity: ["新しい順", "古い順"] } };
+const zh: typeof en = { within: "同一状态内", withins: { recent: "按最近变化", wait: "按等待时长", name: "按名称" }, ways: { name: ["A 到 Z", "Z 到 A"], activity: ["最新在前", "最早在前"] } };
 const ko: typeof en = { within: "같은 상태 안에서", withins: { recent: "최근", wait: "오래 기다린 순", name: "이름" }, ways: { name: ["가나다순", "가나다 역순"], activity: ["최근 변경 먼저", "오래된 변경 먼저"] } };
-const words = language === "ko" ? ko : en;
+const words = language === "ko" ? ko : language === "ja" ? ja : language === "zh" ? zh : en;
 
 /** The sign of each order of the agents. */
 export const ICONS = { state: Clock, workspace: Layers, waiting: Hourglass, activity: ClockArrowDown, name: ArrowDownAZ };

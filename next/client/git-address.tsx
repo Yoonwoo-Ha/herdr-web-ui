@@ -42,7 +42,39 @@ const ko: typeof en = {
     glab_missing: "이 PC에 GitLab CLI(glab)가 설치되어 있지 않아 내용을 읽을 수 없어요.", glab_failed: "glab이 읽지 못했어요. 없는 번호이거나, 이 PC의 GitLab 로그인으로는 볼 권한이 없어요.",
   },
 };
-const w = language === "ko" ? ko : en;
+const ja: typeof en = {
+  source: "作業を始める場所", folder: "PC のフォルダー", git: "Git / Issue / PR", address: "リポジトリ・Issue・PR の URL", example: "owner/repo または https://github.com/owner/repo/pull/123",
+  reading: (pc) => `${pc} で確認しています…`, hint: (pc) => `${pc} でサインイン済みの git、gh、glab をそのまま使います。Ovis はトークンを保存しません。`,
+  kind: { repo: "リポジトリ", issue: "Issue", pr: "PR" }, by: (who) => `作成者 ${who}`, into: "クローン先", clones: "この PC で開いていないため、先にここへクローンします。",
+  tree: "ワークツリーでチェックアウト", ask: "質問だけする", how: "PR の作業方法", opens: (cwd) => `この PC にある ${cwd} で開きます。ブランチは変更しません。`, makes: (branch, label) => `この PC で開いている ${label} から、${branch} のワークツリーを作成します。`,
+  joins: (branch, name) => `${branch} はすでに開いているため、${name} の新しいタブで始めます。`, makesAfter: (branch) => `そのあと、${branch} のワークツリーを作成します。`, onlyRepo: "そのため、ブランチは使わず、リポジトリだけを開きます。",
+  cloning: (repo) => `${repo} をクローンしています… 大きいリポジトリでは数分かかることがあります。`, opening: "リポジトリを開いています…", start: "クローンして開始",
+  words: (kind, number, url) => kind === "pr" ? `プルリクエスト #${number} を見て、何を変更するのか、何が残っているのかを教えてください: ${url}` : `Issue #${number} を見て、変更を始める前に短い計画を提案してください: ${url}`,
+  secret: "ユーザー名やパスワードを含むアドレスは使えません。削除したので、それらを除いて入力してください。サインインには PC の git のものを使います。", settings: "設定の GitHub", failed: "実行できませんでした。", lost: "PC が応答しませんでした。クローンがまだ続いている可能性があります。少し待ってから、もう一度開始してください。",
+  why: {
+    invalid_git_target: "リポジトリ、Issue、プルリクエストのアドレスではありません。", clone_denied: "クローンできませんでした。リポジトリが存在しないか、この PC の git のサインインでは読み取れません。", clone_timeout: "クローンが 2 分 30 秒を超えたため停止しました。ターミナルでクローンしてから、そのフォルダーで始めてください。",
+    clone_running: "そのフォルダーへのクローンがすでに進んでいます。終わってから、もう一度開始してください。", target_exists: "そのフォルダーにはすでに別のものがあります。ほかのフォルダーを選んでください。", invalid_target_dir: "この PC では、そのフォルダーにクローンできません。ほかのフォルダーを選んでください。",
+    gh_missing: "この PC に GitHub CLI（gh）がインストールされていないため、詳細を読み取れません。", gh_signed_out: "この PC の gh が GitHub にサインインしていないため、詳細を読み取れません。", gh_failed: "gh で読み取れませんでした。番号が存在しないか、この PC の GitHub のサインインでは見られません。",
+    glab_missing: "この PC に GitLab CLI（glab）がインストールされていないため、詳細を読み取れません。", glab_failed: "glab で読み取れませんでした。番号が存在しないか、この PC の GitLab のサインインでは見られません。",
+  },
+};
+const zh: typeof en = {
+  source: "从哪里开始工作", folder: "电脑上的文件夹", git: "Git / 议题 / PR", address: "仓库、议题或 PR 链接", example: "owner/repo 或 https://github.com/owner/repo/pull/123",
+  reading: (pc) => `正在 ${pc} 上查询…`, hint: (pc) => `使用 ${pc} 上已有的 git、gh 或 glab 登录。Ovis 不保存任何 Token。`,
+  kind: { repo: "仓库", issue: "议题", pr: "PR" }, by: (who) => `作者 ${who}`, into: "克隆到", clones: "它尚未在此电脑上打开，因此会先克隆到这里。",
+  tree: "在工作树中检出", ask: "仅提问", how: "PR 的处理方式", opens: (cwd) => `在此电脑上的 ${cwd} 中打开。不会改动任何分支。`, makes: (branch, label) => `从此电脑上已打开的 ${label} 创建 ${branch} 的工作树。`,
+  joins: (branch, name) => `${branch} 已经打开：将在 ${name} 的新标签页中开始。`, makesAfter: (branch) => `然后从中创建 ${branch} 的工作树。`, onlyRepo: "因此只打开仓库，不使用它的分支。",
+  cloning: (repo) => `正在克隆 ${repo}… 较大的仓库可能需要几分钟。`, opening: "正在打开仓库…", start: "克隆并开始",
+  words: (kind, number, url) => kind === "pr" ? `查看拉取请求 #${number}，告诉我它改了什么、还有什么没有解决：${url}` : `查看议题 #${number}，在做任何更改之前先提出一个简短的计划：${url}`,
+  secret: "不接受包含用户名或密码的地址。已将其清除：请去掉这些内容后重新输入，登录会使用电脑自己的 git 登录信息。", settings: "设置中的 GitHub", failed: "操作未成功。", lost: "电脑没有响应。克隆可能仍在进行：请稍等片刻，然后重新开始。",
+  why: {
+    invalid_git_target: "这不是仓库、议题或拉取请求的地址。", clone_denied: "无法克隆。仓库不存在，或此电脑的 git 登录无权读取它。", clone_timeout: "克隆超过两分半钟，已停止。请在终端中克隆，然后在该文件夹中开始。",
+    clone_running: "正在向该文件夹克隆。请等它完成后重新开始。", target_exists: "该文件夹中已有其他内容。请选择另一个文件夹。", invalid_target_dir: "此电脑无法克隆到该文件夹。请选择另一个文件夹。",
+    gh_missing: "此电脑未安装 GitHub CLI（gh），因此无法读取详情。", gh_signed_out: "此电脑上的 gh 未登录 GitHub，因此无法读取详情。", gh_failed: "gh 无法读取。编号不存在，或此电脑的 GitHub 登录无权查看。",
+    glab_missing: "此电脑未安装 GitLab CLI（glab），因此无法读取详情。", glab_failed: "glab 无法读取。编号不存在，或此电脑的 GitLab 登录无权查看。",
+  },
+};
+const w = language === "ko" ? ko : language === "ja" ? ja : language === "zh" ? zh : en;
 export const gitWords = w;
 
 /** What the host of today's screens answers (packages/protocol/pull-request.ts), as much of it as is used. */

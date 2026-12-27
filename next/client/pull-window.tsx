@@ -31,7 +31,25 @@ const ko: typeof en = {
   why: { gh_missing: "이 PC에 GitHub CLI(gh)가 설치되어 있지 않아요.", gh_signed_out: "이 PC의 gh가 GitHub에 로그인되어 있지 않아요.", gh_timeout: "gh 응답이 너무 오래 걸렸어요.", no_github_remote: "이 저장소의 원격 중 gh가 아는 GitHub 주소가 없어요.", repository_not_trusted: "다른 사용자의 폴더라서 이 PC의 Git이 신뢰하지 않아요.", git_unavailable: "이 PC에 git이 설치되어 있지 않아요.", invalid_cwd: "이 풀 리퀘스트의 폴더를 읽을 수 없어요." },
   failed: "풀 리퀘스트를 불러오지 못했어요.", settings: "설정의 GitHub",
 };
-const w = language === "ko" ? ko : en;
+const ja: typeof en = {
+  one: (n) => `プルリクエスト #${n}`, back: "一覧に戻る", again: "もう一度読み込む", reading: "この PC の gh で読み込んでいます…", readingAll: "この PC の gh でオープン中のプルリクエストを読み込んでいます…", by: (who) => `作成者 ${who}`,
+  checks: "チェック", noChecks: "このプルリクエストで実行されたチェックはありません。", counts: (failed, pending, passed) => `失敗 ${failed}、待機中 ${pending}、成功 ${passed}`,
+  check: { fail: "失敗", pending: "待機中", pass: "成功", skipped: "スキップ", neutral: "中立" }, logEnd: (name) => `${name} のログの末尾`, readingLog: "ログの末尾を読み込んでいます…", noLog: "ログを読み取れませんでした。", emptyLog: "ログは空です。",
+  onGitHub: "GitHub で開く", worktree: "ワークツリーを開く", failing: (n) => `${n} 件失敗`, running: (n) => `${n} 件実行中`,
+  groups: { attention: "要確認", ready: "準備完了", pending: "チェック実行中", draft: "ドラフト" }, none: "開いているリポジトリにオープン中のプルリクエストはありません。", noRepos: "この PC で開いている GitHub リポジトリはまだありません。",
+  why: { gh_missing: "この PC に GitHub CLI（gh）がインストールされていません。", gh_signed_out: "この PC の gh は GitHub にサインインしていません。", gh_timeout: "gh の応答に時間がかかりすぎました。", no_github_remote: "このリポジトリのリモートに、gh が対応する GitHub のアドレスがありません。", repository_not_trusted: "別のユーザーのフォルダーのため、この PC の Git が信頼していません。", git_unavailable: "この PC に git がインストールされていません。", invalid_cwd: "このプルリクエストのフォルダーを読み取れません。" },
+  failed: "プルリクエストを読み込めませんでした。", settings: "設定の GitHub",
+};
+const zh: typeof en = {
+  one: (n) => `拉取请求 #${n}`, back: "返回列表", again: "重新读取", reading: "正在用此电脑的 gh 读取…", readingAll: "正在用此电脑的 gh 读取进行中的拉取请求…", by: (who) => `作者 ${who}`,
+  checks: "检查", noChecks: "此拉取请求尚未运行任何检查。", counts: (failed, pending, passed) => `失败 ${failed}，等待中 ${pending}，通过 ${passed}`,
+  check: { fail: "失败", pending: "等待中", pass: "通过", skipped: "已跳过", neutral: "中立" }, logEnd: (name) => `${name} 的日志末尾`, readingLog: "正在读取日志末尾…", noLog: "无法读取日志。", emptyLog: "日志为空。",
+  onGitHub: "在 GitHub 上打开", worktree: "打开工作树", failing: (n) => `${n} 项失败`, running: (n) => `${n} 项运行中`,
+  groups: { attention: "需要处理", ready: "就绪", pending: "检查运行中", draft: "草稿" }, none: "已打开的仓库中没有进行中的拉取请求。", noRepos: "此电脑上尚未打开任何 GitHub 仓库。",
+  why: { gh_missing: "此电脑未安装 GitHub CLI（gh）。", gh_signed_out: "此电脑上的 gh 未登录 GitHub。", gh_timeout: "gh 响应时间过长。", no_github_remote: "此仓库的远程地址中没有 gh 支持的 GitHub 地址。", repository_not_trusted: "此文件夹属于其他用户，此电脑的 Git 不信任它。", git_unavailable: "此电脑未安装 git。", invalid_cwd: "无法读取此拉取请求的文件夹。" },
+  failed: "无法读取拉取请求。", settings: "设置中的 GitHub",
+};
+const w = language === "ko" ? ko : language === "ja" ? ja : language === "zh" ? zh : en;
 
 type State = Pulls[number]["state"];
 /** What the host of today's screens answers (packages/protocol/pull-request.ts), as much of it as is shown. */

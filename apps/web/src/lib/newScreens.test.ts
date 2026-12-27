@@ -34,7 +34,7 @@ it("opens a PC of the browser's own account or pairings there once their list ha
 it("opens the new screens first only for a language that they have", () => {
   const first = (language: string | undefined, ...browser: string[]): boolean => spoken(language === undefined ? null : JSON.stringify({ language }), browser);
   expect([first(undefined, "ko-KR", "en"), first(undefined, "fr-FR"), first("en", "ja-JP"), first("system", "en-US", "ja")]).toEqual([true, true, true, true]);
-  expect([first(undefined, "ja-JP", "en"), first("zh", "en-US"), first("system", "fr", "zh-TW"), spoken("{", ["ja"])]).toEqual([false, false, false, false]);
+  expect([first(undefined, "ja-JP", "en"), first("zh", "en-US"), first("system", "fr", "zh-TW"), spoken("{", ["ja"])]).toEqual([true, true, true, true]);
 });
 
 it("means the pane that these screens would open, also where a number was given to another one since", () => {

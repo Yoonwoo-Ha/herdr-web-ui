@@ -13,6 +13,8 @@ import { language } from "./words.ts";
 
 const WORDS = {
   en: { told: "Which settings you changed, which screens and features are used and other anonymous usage counts are sent to improve Ovis.", what: "What is sent", off: "Turn off", failed: "Couldn't turn the counts off. Try again.", dismiss: "Dismiss", label: "Anonymous usage counts" },
+  ja: { told: "Ovis の改善のため、変更した設定や使った画面・機能などの匿名の利用統計を送信します。", what: "送信内容", off: "オフにする", failed: "オフにできませんでした。もう一度お試しください。", dismiss: "閉じる", label: "匿名の利用統計" },
+  zh: { told: "Ovis 会发送更改过的设置、使用过的界面和功能等匿名使用统计，用于改进产品。", what: "发送的内容", off: "关闭统计", failed: "未能关闭统计。请重试。", dismiss: "关闭", label: "匿名使用统计" },
   ko: { told: "Ovis는 더 나아지기 위해 바꾼 설정, 쓴 화면과 기능 등 익명 사용 집계를 보냅니다.", what: "사용 통계에 포함되는 항목", off: "끄기", failed: "끄지 못했습니다. 다시 시도하세요.", dismiss: "닫기", label: "익명 사용 집계" },
 }[language];
 const WHAT = "https://github.com/ovis-sh/ovis/blob/main/docs/guide.md#anonymous-usage-counts";

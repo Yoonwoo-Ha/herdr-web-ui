@@ -1,4 +1,6 @@
 import { language } from "./words.ts";
+import { ja } from "./settings-accounts-words-ja.ts";
+import { zh } from "./settings-accounts-words-zh.ts";
 
 /** What only the accounts and their hub say in the settings, in today's words. */
 const EN = {
@@ -12,7 +14,10 @@ const EN = {
   hubTitle: "Connect a hub", keyStays: "The key stays on this PC.", url: "Hub URL", key: "Management key", keepsKey: "Blank keeps the saved key",
   hubRemove: "Remove hub", hubRemoveTitle: "Remove hub?", hubRemoveBody: (url: string) => `The accounts of ${url} disappear from this list. The hub itself is not changed.`,
 };
-const KO: typeof EN = {
+
+export type Words = typeof EN;
+
+const KO: Words = {
   accounts: "계정", signedIn: "로그인됨", expired: "만료됨", failed: "실패", ofHub: "허브", loading: "불러오는 중…", unlisted: "이 PC의 계정을 읽지 못했어요.", tryAgain: "다시 시도", changed: "그사이 바뀌어서 제거하지 않았어요. 지금 상태를 다시 읽었어요.", limitsOff: "요금제 한도를 표시하는 동안 여기에 나옵니다.",
   removeOf: (name) => `${name} 제거`, removeTitle: (name) => `${name} 계정을 제거할까요?`, remove: "제거",
   removeBody: "Ovis에서 이 계정을 제거할까요? CLI 로그인과 인증 정보는 이 PC에 그대로 남고, \"Ovis에서 제거됨\"의 복원으로 되돌릴 수 있습니다.",
@@ -23,4 +28,4 @@ const KO: typeof EN = {
   hubTitle: "허브 연결", keyStays: "키는 이 PC에만 저장돼요.", url: "허브 URL", key: "관리 키", keepsKey: "비워 두면 기존 키 유지",
   hubRemove: "허브 제거", hubRemoveTitle: "허브를 제거할까요?", hubRemoveBody: (url) => `${url}의 계정이 목록에서 사라져요. 허브 자체는 그대로예요.`,
 };
-export const cw = language === "ko" ? KO : EN;
+export const cw = language === "ko" ? KO : language === "ja" ? ja : language === "zh" ? zh : EN;

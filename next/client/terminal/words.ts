@@ -1,4 +1,6 @@
 import { language, t as all } from "../words.ts";
+import { ja } from "./words-ja.ts";
+import { zh } from "./words-zh.ts";
 
 /** The words of the terminal, fetched with it. */
 const en = {
@@ -17,7 +19,7 @@ const en = {
   startedWith: (words: string) => `The agent has ended. It was started with: ${words}`, copyWords: "Copy message",
   keys: { ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right", Backspace: "Backspace", BackTab: "Shift+Tab", "ctrl-c": "Ctrl+C", "ctrl-d": "Ctrl+D", "ctrl-z": "Ctrl+Z" } as Readonly<Record<string, string>>,
 };
-type Words = typeof en;
+export type Words = typeof en;
 
 const ko: Words = {
   opensTerminal: "터미널을 여는 중…", comesBack: "연결이 끊겼어요. 다시 잇는 중…", heldTyped: "연결이 없을 때 친 글이에요. 아직 터미널에 넣지 않았어요.", unsureTyped: "이 글이 들어갔는지 알 수 없어요. 터미널을 보세요.", typeNow: "지금 입력", drop: "버리기",
@@ -34,4 +36,4 @@ const ko: Words = {
 };
 
 /** Every word this part says: its own, and those all of Ovis has. */
-export const t = { ...all, ...language === "ko" ? ko : en };
+export const t = { ...all, ...language === "ko" ? ko : language === "ja" ? ja : language === "zh" ? zh : en };

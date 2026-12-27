@@ -52,6 +52,14 @@ export const SETTINGS_WAYS: Ways = {
     await until(() => (pc.preferences["quickReplies"] as string[] | undefined)?.join() === "계속해,yes,no,커밋하고 푸시,다시");
   } },
 
+  "a browser whose first language Ovis has not is shown its next one, and asks for the words of that alone": { ...DESKTOP, async walk({ page, open }) {
+    await page.addInitScript(`Object.defineProperty(Navigator.prototype, "language", { get: () => "fr-FR" }); Object.defineProperty(Navigator.prototype, "languages", { get: () => ["fr-FR", "ja-JP", "en-US"] })`);
+    await open("/next/settings/appearance");
+    await see(page.locator('html[lang="ja"]'));
+    await see(page.getByRole("combobox", { name: "言語" }));
+    equal(await page.locator("link[hreflang]:not([rel=words])").evaluateAll((all) => all.map((link) => (link as HTMLLinkElement).hreflang).join()), "ja");
+  } },
+
   "a fold of the settings says how much in it was changed": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     await open("/next/settings/chat");

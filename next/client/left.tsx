@@ -9,6 +9,22 @@ const WORDS = {
     gonePcMixed: "Messages to a PC that is no longer in the list stopped trying; one may already have arrived. Their text is kept in the earlier screens: “Recover unsent text” in the menu of a pane.",
     gonePcFiles: " Attached files are kept only by name.", close: "Dismiss",
   },
+  ja: {
+    left: (n: number) => `以前の画面から送ったメッセージ ${n} 件が、届いていない可能性があります。 `, look: "そちらで見る",
+    gone: "ターミナルが再起動する前に送っていなかったテキストは、以前の画面に残っています。ペインのメニューの「未送信のテキストを復元」から取り戻せます。",
+    gonePc: "一覧にない PC へのメッセージは送信されませんでした。以前の画面で、ペインのメニューの「未送信のテキストを復元」から取り戻せます。",
+    gonePcUnsure: "一覧にない PC へのメッセージは、すでに届いている可能性があります。テキストの控えは以前の画面にあり、ペインのメニューの「未送信のテキストを復元」から取り戻せます。",
+    gonePcMixed: "一覧にない PC へのメッセージの送信を中止しました。一部はすでに届いている可能性があります。テキストは以前の画面にあり、ペインのメニューの「未送信のテキストを復元」から取り戻せます。",
+    gonePcFiles: "添付ファイルは名前だけが残っています。", close: "閉じる",
+  },
+  zh: {
+    left: (n: number) => `从旧版界面发送的 ${n} 条消息可能没有送达。 `, look: "去那里查看",
+    gone: "终端重启前你尚未发送的文本保存在旧版界面中：可在窗格菜单的“恢复未发送的文本”中找回。",
+    gonePc: "发往一台已不在列表中的电脑的消息没有发送。它保存在旧版界面中：可在窗格菜单的“恢复未发送的文本”中找回。",
+    gonePcUnsure: "发往一台已不在列表中的电脑的消息可能已经送达。文本副本保存在旧版界面中：可在窗格菜单的“恢复未发送的文本”中找回。",
+    gonePcMixed: "发往一台已不在列表中的电脑的消息已停止发送，其中可能有些已经送达。文本保存在旧版界面中：可在窗格菜单的“恢复未发送的文本”中找回。",
+    gonePcFiles: "附件只保留了文件名。", close: "关闭",
+  },
   ko: {
     left: (n: number) => `이전 화면에서 보낸 메시지 ${n}개가 도착했는지 알 수 없어요. `, look: "거기서 보기",
     gone: "터미널이 다시 시작되기 전에 보내지 않은 글은 이전 화면에 있어요. 패널 메뉴의 ‘보내지 않은 글 복구’에서 되찾을 수 있어요.",

@@ -1,4 +1,6 @@
 import { language, t as all } from "../words.ts";
+import { ja } from "./words-ja.ts";
+import { zh } from "./words-zh.ts";
 
 /** The words of the chat and its composer, fetched with it. */
 const en = {
@@ -34,7 +36,7 @@ const en = {
     no_agent: "Not changed: no agent runs here.", conversation: "Not changed: the terminal went on to another conversation.", working: "Not changed: the agent works. Try again when it rests.", failed: "Not changed.",
   },
 };
-type Words = typeof en;
+export type Words = typeof en;
 
 const ko: Words = {
   typeNumber: (range) => `${range} 중 하나를 입력…`, typeNumberOrWords: (range) => `${range} 또는 직접 답변 입력…`, typeNumbers: "고른 번호를 입력하세요. 예: 1 3", typeAnswer: "답변 입력…",
@@ -65,7 +67,7 @@ const ko: Words = {
 };
 
 /** Every word this part says: its own, and those all of Ovis has. */
-export const t = { ...all, ...language === "ko" ? ko : en };
+export const t = { ...all, ...language === "ko" ? ko : language === "ja" ? ja : language === "zh" ? zh : en };
 
 /** How long something took, with its seconds, or its minutes where it took hours: `2m 36s`, `1h 10m`. */
 export function spent(ms: number): string {

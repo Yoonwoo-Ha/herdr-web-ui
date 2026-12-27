@@ -3,7 +3,7 @@ import { language } from "../words.ts";
 import type { Acts } from "./entries.tsx";
 import { LOST, undone } from "./undone.ts";
 
-const LABEL = { en: "Read now", ko: "지금 읽히기" }[language];
+const LABEL = { en: "Read now", ja: "今すぐ読ませる", zh: "让它立即读取", ko: "지금 읽히기" }[language];
 
 /** Has the agent read what waits for it, where it `can`, while what it runs goes on in the background. What comes of it the chat shows. */
 export function ReadNow({ can, act, terminal }: { can: boolean; act: NonNullable<Acts["now"]>; terminal: ReactNode }) {

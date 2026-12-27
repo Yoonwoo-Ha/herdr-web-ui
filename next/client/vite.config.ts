@@ -24,8 +24,8 @@ const KEPT = `{
   const own = kept("custom-themes")[side], row = kept("custom-theme-rows")[side], name = kept("themes")[side + "Theme"] || all[side + "Theme"] || all.palette;
   if ((own && row && row.id === "custom:" + own ? row.mode : ${JSON.stringify(ONE_SIDED)}[name] || side) === "light") document.documentElement.dataset.theme = "light";
   if (name ? name !== "codex" : Object.keys(all).length) document.querySelector("link[rel=palettes]").rel = "preload";
-  const words = [...document.querySelectorAll("link[rel=words]")], language = (/^(?:en|ko|ja|zh)$/.test(all.language) ? all.language : navigator.language).slice(0, 2);
-  ahead(words.find((link) => link.hreflang === language) || words.find((link) => link.hreflang === "en"));
+  const words = [...document.querySelectorAll("link[rel=words]")], language = /^(?:en|ko|ja|zh)$/.test(all.language) ? all.language : (/(?:^|,)(en|ko|ja|zh)\\b/i.exec(navigator.languages) || ["", "en"])[1].toLowerCase();
+  ahead(words.find((link) => link.hreflang === language));
 }\n`;
 /**
  * What draws a chat or a terminal is no part of the entry. A page that opens at one asks for it by itself, beside the

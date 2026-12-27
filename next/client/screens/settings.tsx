@@ -6,7 +6,7 @@ import { OverScreen } from "./over.tsx";
 const useSettings = later(async () => {
   const [{ SettingsDialog }, { words }] = await Promise.all([
     import("../settings-dialog.tsx"),
-    language === "ko" ? import("../words/settings/ko.ts") : import("../words/settings/en.ts"),
+    language === "ko" ? import("../words/settings/ko.ts") : language === "ja" ? import("../words/settings/ja.ts") : language === "zh" ? import("../words/settings/zh.ts") : import("../words/settings/en.ts"),
   ]);
   return { SettingsDialog, words };
 });

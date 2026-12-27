@@ -22,8 +22,7 @@ built-in theme is unavailable, the new view uses Codex and keeps your earlier ch
 
 Links that need the earlier view still open there, including a prefilled form, a specific settings
 row and a file in a separate tab. Pairing codes and sign-in links go through the existing access
-screen first. Browsers using Japanese or Chinese still start in the earlier view. You can open
-`/next/` directly. The screenshots below show the earlier screens.
+screen first. You can open `/next/` directly. The screenshots below show the earlier screens.
 
 ## A look around
 

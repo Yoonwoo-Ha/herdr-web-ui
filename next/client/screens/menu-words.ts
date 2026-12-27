@@ -1,4 +1,6 @@
 import { language } from "../words.ts";
+import { ja } from "./menu-words-ja.ts";
+import { zh } from "./menu-words-zh.ts";
 
 /** The words of the menus of a right click, which come after the first picture. Those today's Ovis has are the same here. */
 const en = {
@@ -14,7 +16,8 @@ const en = {
   hasChanges: "It has changed or new files that are in no commit. They are lost if you delete it anyway.", maybeDeleted: "The PC did not answer. It may have been deleted all the same: look at the list first.",
   closesAll: (n: number) => `${n === 1 ? "The terminal in it ends" : `All ${n} terminals in it end`}, with the agents and programs that run there. Files and conversations stay.`, closing: "Closing…", maybeClosed: "No answer from the PC. It may be closed already.",
 };
-type Words = typeof en;
+export type Words = typeof en;
+
 const ko: Words = {
   pinWorkspace: "워크스페이스 고정", unpinWorkspace: "워크스페이스 고정 해제", pinAgent: "에이전트 고정", unpinAgent: "에이전트 고정 해제", moveToGroup: (group) => `${group}(으)로 옮기기`, leaveGroup: (group) => `${group}에서 빼기`, mute: "알림 끄기", unmute: "알림 켜기", newWorkspace: "새 워크스페이스", sortWorkspaces: "워크스페이스 이름순 정렬", rename: "이름 바꾸기…", renamePc: "PC 이름 바꾸기", pcName: "PC 이름", connect: "연결", disconnect: "연결 끊기", hidePc: "이 기기에서 숨기기",
   on: "켜짐", cut: "연결 끊김", byAddress: "주소로 연결", byRelay: "릴레이 경유", direct: "직접 연결", runtime: (name) => `런타임: ${name}`,
@@ -28,4 +31,4 @@ const ko: Words = {
   hasChanges: "커밋하지 않은 변경이나 새 파일이 있습니다. 그래도 삭제하면 사라집니다.", maybeDeleted: "PC가 답하지 않았습니다. 이미 삭제됐을 수 있으니 목록을 먼저 확인하세요.",
   closesAll: (n) => `안에 있는 터미널 ${n}개와 거기서 돌던 에이전트, 프로그램이 모두 끝나요. 파일과 대화 기록은 남아요.`, closing: "닫는 중…", maybeClosed: "PC가 답하지 않았어요. 이미 닫혔을 수도 있어요.",
 };
-export const words: Words = language === "ko" ? ko : en;
+export const words: Words = language === "ko" ? ko : language === "ja" ? ja : language === "zh" ? zh : en;

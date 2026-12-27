@@ -1,5 +1,7 @@
 import { type Account, isFreshSlow, serviceOf } from "./allowance.ts";
 import { language, since, t as all, until } from "./words.ts";
+import { ja } from "./limits-words-ja.ts";
+import { zh } from "./limits-words-zh.ts";
 
 /** The words of the usage limits and of signing in again, fetched with it. */
 const en = {
@@ -21,7 +23,7 @@ const en = {
   signInLost: "Could not follow the sign-in. Choose Open terminal to try there.", signInSlow: "The sign-in is taking too long. Choose Open terminal to try there.",
   onlyInTerminal: "This version signs in only in its terminal. Open it to finish.", inTerminal: "Open terminal", finish: "Done",
 };
-type Words = typeof en;
+export type Words = typeof en;
 
 const ko: Words = {
   usage: "구독 사용량", counted: (percent, count) => count === "left" ? `${percent} 남음` : percent, spans: { session: "세션", day: "일간", week: "주간", month: "월간", other: "다른 한도" },
@@ -41,7 +43,7 @@ const ko: Words = {
 };
 
 /** Every word this part says: its own, and those all of Ovis has. */
-export const t = { ...all, ...language === "ko" ? ko : en };
+export const t = { ...all, ...language === "ko" ? ko : language === "ja" ? ja : language === "zh" ? zh : en };
 
 const STALE_AGE_MS = 10 * 60_000;
 

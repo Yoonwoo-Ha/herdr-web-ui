@@ -1,4 +1,6 @@
 import { language, t as all } from "./words.ts";
+import { ja } from "./card-words-ja.ts";
+import { zh } from "./card-words-zh.ts";
 
 /** The words of a question's card and of the note on top, fetched with them. */
 const en = {
@@ -11,7 +13,9 @@ const en = {
   news: "News from other panes", yes: "Yes", no: "No", view: "View", others: (n: number) => `${n} more`,
 };
 
-const ko: typeof en = {
+export type Words = typeof en;
+
+const ko: Words = {
   recommended: "추천", planReady: "코딩을 시작할까요?", mendPlan: "고칠 점을 적어 주세요", grants: { once: "이번만", always: "계속 허용", deny: "거부" }, orOwnWords: "또는 직접 답변 입력", inPlaceOf: (words) => `지금 답 “${words}” 대신`,
   wholeQuestion: "질문 전체", answerInTerminal: "Ovis가 읽지 못하는 질문이에요. 터미널에서 답하세요.", unreadable: "Ovis가 읽지 못하는 질문이에요.", ownWords: "직접 써서 답하기", submit: "답 보내기", sendsAll: "이 답들을 보낼까요?", endsAt: (time) => `답하지 않으면 ${time}에 저절로 거절돼요.`, notBack: "앞 질문으로 돌아가지 못했어요. 터미널을 보세요.",
   waitsForConnection: "연결이 없어요. 15분 안에 연결되면 보내요.", answerUnclear: "입력했지만 받아들여졌는지 알 수 없어요. 터미널을 보세요.",
@@ -21,4 +25,4 @@ const ko: typeof en = {
   news: "다른 패널의 소식", yes: "예", no: "아니요", view: "보기", others: (n) => `외 ${n}개`,
 };
 
-export const t = { ...all, ...language === "ko" ? ko : en };
+export const t = { ...all, ...language === "ko" ? ko : language === "ja" ? ja : language === "zh" ? zh : en };

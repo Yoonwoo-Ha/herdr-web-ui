@@ -37,7 +37,7 @@ const device = (): Storage => localStorage, tab = (): Storage => sessionStorage;
 export function spoken(settings: string | null, languages?: readonly string[]): boolean {
   let set: unknown = null;
   try { set = (JSON.parse(settings ?? "null") as { language?: unknown } | null)?.language; } catch { /* as the browser has it */ }
-  return ["en", "ko"].includes(resolveLanguage(LANGUAGE_SETTINGS.find((one) => one === set) ?? "system", languages));
+  return ["en", "ko", "ja", "zh"].includes(resolveLanguage(LANGUAGE_SETTINGS.find((one) => one === set) ?? "system", languages));
 }
 const chosen = (): boolean => kept(device, SCREENS) === "today" || !spoken(kept(device, SETTINGS_STORAGE_KEY));
 /** The new screens are the ones that open on this device, and today's are there for what only they have. */

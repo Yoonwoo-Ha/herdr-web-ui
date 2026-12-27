@@ -4,5 +4,4 @@
   screens** in the sidebar to return. The choice stays on this device. Choose **Other settings**
   in **Settings** to open the earlier settings for one visit.
 - Message drafts, terminal input lines and alerts carry over at the same address. If the new
-  screens lack your built-in theme they show Codex and keep the original choice. Devices
-  using Japanese or Chinese still open the earlier screens first.
+  screens lack your built-in theme they show Codex and keep the original choice.

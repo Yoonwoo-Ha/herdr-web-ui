@@ -7,7 +7,11 @@ import { language } from "./words.ts";
 
 const words = language === "ko"
   ? { shown: "터미널에 보이는 그대로예요. 화면이 묻는 키를 누르세요.", terminal: "터미널에 보이는 것", keys: "터미널 키", press: (key: string) => `${key} 누르기`, own: "직접 입력 (Enter는 따로)", type: "입력" }
-  : { shown: "This is what the terminal shows. Press the key it asks for.", terminal: "What the terminal shows", keys: "Terminal keys", press: (key: string) => `Press ${key}`, own: "Type into it, without Enter", type: "Type" };
+  : language === "ja"
+    ? { shown: "ターミナルの表示をそのまま映しています。求められているキーを押してください。", terminal: "ターミナルの表示", keys: "ターミナルキー", press: (key: string) => `${key} を押す`, own: "文字を入力（Enter は別）", type: "入力" }
+    : language === "zh"
+      ? { shown: "这是终端当前显示的内容。请按它要求的键。", terminal: "终端显示的内容", keys: "终端按键", press: (key: string) => `按 ${key}`, own: "输入文字（不含 Enter）", type: "输入" }
+      : { shown: "This is what the terminal shows. Press the key it asks for.", terminal: "What the terminal shows", keys: "Terminal keys", press: (key: string) => `Press ${key}`, own: "Type into it, without Enter", type: "Type" };
 
 type Key = typeof KEYS[number];
 /** As they are written on a keyboard; a number is its own name. */

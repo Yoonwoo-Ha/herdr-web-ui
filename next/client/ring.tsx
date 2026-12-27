@@ -8,6 +8,8 @@ import { language } from "./words.ts";
 
 const WORDS = {
   en: { plans: "Plan mode", left: (left: number, used: string, window: string) => `Context ${left}% left · ${used} of ${window} tokens` },
+  ja: { plans: "プランモード", left: (left: number, used: string, window: string) => `コンテキスト残り ${left}% · ${window} トークン中 ${used}` },
+  zh: { plans: "计划模式", left: (left: number, used: string, window: string) => `上下文剩余 ${left}% · 已用 ${used} / ${window} Token` },
   ko: { plans: "계획 모드", left: (left: number, used: string, window: string) => `컨텍스트 ${left}% 남음 · ${window} 토큰 중 ${used}` },
 }[language];
 

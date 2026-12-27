@@ -8,6 +8,8 @@ import { openIn, type Place, ROW, SMALL, troubleIn } from "./rows.tsx";
 
 const WORDS = {
   en: { halves: "What the list shows", work: "Work", talk: "Talk to Collie", with: (pc: string) => `Talk to Collie on ${pc}`, now: { working: "Working", blocked: "Waits for you", done: "Has answered", idle: "", unknown: "" } satisfies Record<Status, string> },
+  ja: { halves: "一覧に表示するもの", work: "作業", talk: "コリーと話す", with: (pc: string) => `${pc} のコリーと話す`, now: { working: "作業中", blocked: "応答待ち", done: "返事あり", idle: "", unknown: "" } satisfies Record<Status, string> },
+  zh: { halves: "列表显示的内容", work: "工作", talk: "与柯利对话", with: (pc: string) => `与 ${pc} 上的柯利对话`, now: { working: "工作中", blocked: "需回应", done: "已回复", idle: "", unknown: "" } satisfies Record<Status, string> },
   ko: { halves: "목록에 보일 것", work: "작업", talk: "콜리와 대화", with: (pc: string) => `${pc}의 콜리와 대화`, now: { working: "일하는 중", blocked: "답을 기다려요", done: "답했어요", idle: "", unknown: "" } },
 }[language];
 const ICON = <Mark agent={{ id: COLLIE, name: t.collie }} size={16} />;

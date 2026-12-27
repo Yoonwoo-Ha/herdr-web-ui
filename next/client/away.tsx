@@ -17,6 +17,22 @@ const en = {
   why: "See why", check: "Check again", checking: "Checking…",
   unrestored: "herdr could not restore this terminal", folderGone: (folder: string) => `Its folder is not there: ${folder}. Close this terminal, or bring the folder back and restart herdr, which ends everything that runs in it.`,
 };
+const ja: typeof en = {
+  runtime: { herdr: "herdr が動いていません。PC で起動してください。", "herdr-core": "herdr-core が動いていません。PC で Herdr アプリを開いてください。" },
+  pc: "応答がありません。PC は起動していて、Ovis は動いていますか？", network: "このデバイスはネットワークにつながっていないようです。", relay: "リレーに接続できません。ネットワークを確認してください。", places: "ウィンドウを開きすぎています。", other: "今はここから開けません。",
+  refused: "相手の PC がこの PC のアクセスを取り消しました。新しいペアリングリンクで追加し直してください。", shut: "このデバイスはその PC に入れません。",
+  silent: (what) => `${what} が応答しません。もう一度試しています。`, cut: "切断されました", notUpdated: "その PC の Ovis を更新できませんでした。", lastSeen: (when) => `最終接続 ${when}`,
+  why: "理由を見る", check: "もう一度確認", checking: "確認中…",
+  unrestored: "herdr はこのターミナルを復元できませんでした", folderGone: (folder) => `使っていたフォルダーがありません: ${folder}。このターミナルを閉じるか、フォルダーを元に戻して herdr を再起動してください。再起動すると、herdr で動いているものはすべて終了します。`,
+}
+const zh: typeof en = {
+  runtime: { herdr: "herdr 未运行。请在电脑上启动它。", "herdr-core": "herdr-core 未运行。请在电脑上打开 Herdr 应用。" },
+  pc: "没有响应。电脑是否已唤醒，Ovis 是否在运行？", network: "此设备似乎没有网络连接。", relay: "无法连接中继。请检查网络。", places: "打开的窗口过多。", other: "现在无法从这里打开。",
+  refused: "对方电脑已撤销此电脑的访问权限。请使用新的配对链接重新添加。", shut: "那台电脑不允许此设备进入。",
+  silent: (what) => `${what} 没有响应。正在重试。`, cut: "已断开", notUpdated: "未能更新那台电脑上的 Ovis。", lastSeen: (when) => `上次在线 ${when}`,
+  why: "查看原因", check: "重新检查", checking: "正在检查…",
+  unrestored: "herdr 无法恢复此终端", folderGone: (folder) => `它的文件夹不存在：${folder}。请关闭此终端，或还原该文件夹并重启 herdr；重启会结束其中运行的一切。`,
+}
 const ko: typeof en = {
   runtime: { herdr: "herdr가 꺼져 있어요. PC에서 herdr를 시작하세요.", "herdr-core": "herdr-core가 꺼져 있어요. PC에서 Herdr 앱을 여세요." },
   pc: "대답이 없어요. PC가 깨어 있고 Ovis가 켜져 있나요?", network: "이 기기에 네트워크가 없는 것 같아요.", relay: "릴레이에 닿지 못했어요. 네트워크를 확인하세요.", places: "창을 너무 많이 열었어요.", other: "지금은 여기서 열 수 없어요.",
@@ -25,7 +41,7 @@ const ko: typeof en = {
   why: "까닭 보기", check: "다시 확인", checking: "확인 중…",
   unrestored: "herdr가 이 터미널을 되살리지 못했어요", folderGone: (folder) => `쓰던 폴더가 없어요: ${folder}. 이 터미널을 닫거나, 폴더를 되돌리고 herdr를 다시 시작하세요. 다시 시작하면 herdr에서 돌던 것이 모두 끝나요.`,
 };
-export const words = { en, ko }[language];
+export const words = { en, ko, ja, zh }[language];
 
 /** Why what is shown of `pc` may be old, or nothing of it is, and what to do; empty while it tells all. */
 export function troubleOf(pc: PcView): string {

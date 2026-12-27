@@ -9,8 +9,8 @@ import { say } from "./spoken.tsx";
 import { askPage, screenAt } from "./way.ts";
 import { language } from "./words.ts";
 
-const CLOSED = { en: "The terminal of this link is closed. This is another one of its workspace.", ko: "이 링크의 터미널은 닫혔어요. 같은 워크스페이스의 다른 터미널이에요." }[language];
-const WORKSPACE_CLOSED = { en: "This workspace is not open any more.", ko: "이 워크스페이스는 이제 없어요." }[language];
+const CLOSED = { en: "The terminal of this link is closed. This is another one of its workspace.", ja: "このリンクのターミナルは閉じています。同じワークスペースの別のターミナルです。", zh: "此链接的终端已关闭。这是同一工作区中的另一个终端。", ko: "이 링크의 터미널은 닫혔어요. 같은 워크스페이스의 다른 터미널이에요." }[language];
+const WORKSPACE_CLOSED = { en: "This workspace is not open any more.", ja: "このワークスペースはもう開いていません。", zh: "此工作区已关闭。", ko: "이 워크스페이스는 이제 없어요." }[language];
 /** So long it stays, or until somebody presses it. */
 const CLOSED_MS = 8_000;
 let endLast = (): void => {};

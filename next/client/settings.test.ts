@@ -94,6 +94,19 @@ afterEach(() => {
 
 const reqUrl = (input: RequestInfo | URL): string => typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 
+it("speaks what somebody chose, or the first of the browser's languages that Ovis has, as the earlier screens do", () => {
+  const of = (languages?: string[], language?: string): string => {
+    store.set("ovis:settings", JSON.stringify({ language }));
+    Object.defineProperty(navigator, "languages", { value: languages, configurable: true });
+    return settingsMod.speaks();
+  };
+  try {
+    expect([of(["fr-FR", "ja-JP"]), of(["fr", "zh-Hant-TW", "en"]), of(["KO-kr", "en"]), of(["en-GB", "ko"]), of(["kok-IN", "zh"])]).toEqual(["ja", "zh", "ko", "en", "zh"]);
+    expect([of(["fr-FR"]), of([]), of()]).toEqual(["en", "en", "en"]);
+    expect([of(["ja"], "zh"), of(["fr", "ja"], "en"), of(["ja"], "system"), of(["ja"], "fr")]).toEqual(["zh", "en", "ja", "ja"]);
+  } finally { store.delete("ovis:settings"); Reflect.deleteProperty(navigator, "languages"); }
+});
+
 it("set() writes exact old-client storage keys, updates live getters, applies CSS variables, and clears followHerdrFocus", () => {
   settingsMod.set("uiFontSize", 16);
   expect(settingsMod.uiSize()).toBe(16);

@@ -1,7 +1,8 @@
 import { expect, it } from "bun:test";
 import { join } from "node:path";
-import { korean } from "./reasons.ts";
+import { translated } from "./reasons.ts";
 
+const korean = (why: string): string => translated(why, "ko");
 /** Where what a change of the workspaces is refused with comes from, and what a restore and a PC behind this one are. */
 const SERVER = "../server", HOST = "../../apps/host";
 const FILES = [...["work", "worktrees", "core-change", "core-line", "herdr", "herdr-ids", "ask"].map((name) => `${SERVER}/${name}.ts`), "../protocol/shape.ts", `${HOST}/core/stopped-sessions.ts`, `${HOST}/services/machines/next-pcs.ts`];
@@ -18,6 +19,8 @@ it("has every sentence with which this PC refuses a change of its workspaces", a
   }))).flat().filter((one) => !one.includes("${") && !CODED.test(one));
   expect(said.length).toBeGreaterThan(45);
   expect(said.filter((one) => !/[가-힣]/.test(korean(one)))).toEqual([]);
+  expect(said.filter((one) => !/[ぁ-ん]/.test(translated(one, "ja")))).toEqual([]);
+  expect(said.filter((one) => !/[一-龠]/.test(translated(one, "zh")) || /[ぁ-ん가-힣]/.test(translated(one, "zh")))).toEqual([]);
 });
 
 it("names what the sentence names, and gives the reason behind it in Korean too", () => {
@@ -28,4 +31,10 @@ it("names what the sentence names, and gives the reason behind it in Korean too"
     "새 터미널은 열었지만 안에서 아무것도 시작하지 못했어요. 셸이 다른 폴더로 갔어요: /srv", "새 터미널은 열었지만 안에서 아무것도 시작하지 못했어요. pane.read: no such pane",
     "다른 곳에서도 열려 있어요. 먼저 닫으세요: one, two", "fatal: a branch named 'x' already exists", "x 브랜치는 이미 다른 체크아웃에 있어요. 그 폴더에서 시작하세요: /home/me/x",
   ]);
+});
+
+it("names the same in Japanese and in Chinese", () => {
+  const said = ["The checkout is at /srv/x, but no terminal opened in it: its shell went to /srv", "herdr-core 1.2.0 of mac is too old: 1.4.0 or later is needed there"];
+  expect(said.map((one) => translated(one, "ja"))).toEqual(["チェックアウトは /srv/x にありますが、ターミナルを開けませんでした。シェルが別のフォルダーに移動しました: /srv", "そのコンピューターの herdr-core は古いバージョンです（mac、1.2.0）。1.4.0 以降が必要です。"]);
+  expect(said.map((one) => translated(one, "zh"))).toEqual(["检出位于 /srv/x，但未能在其中打开终端。Shell 转到了其他文件夹：/srv", "那台电脑的 herdr-core 版本过旧（mac，1.2.0）。需要 1.4.0 或更高版本。"]);
 });

@@ -12,14 +12,21 @@ import { language } from "./words.ts";
 
 const WORDS = {
   en: { pill: (n: number) => n === 1 ? "1 update" : `${n} updates`, title: "Agent updates", update: "Update", updateAll: "Update all", waiting: "Waiting…", updating: "Updating…", again: "Again", showLog: "Output", hideLog: "Hide output", managed: "Update with what installed it.", foot: "Open agents keep using the old version until you restart them.", copy: "Copy", copied: "Copied", failed: "The update failed." },
+  ja: { pill: (n: number) => `更新 ${n} 件`, title: "エージェントの更新", update: "更新", updateAll: "すべて更新", waiting: "待機中…", updating: "更新中…", again: "再試行", showLog: "出力を表示", hideLog: "出力を隠す", managed: "インストールしたツールで更新してください。", foot: "開いているエージェントは、再起動するまで古いバージョンのまま動きます。", copy: "コピー", copied: "コピーしました", failed: "更新できませんでした。" },
+  zh: { pill: (n: number) => `${n} 个更新`, title: "Agent 更新", update: "更新", updateAll: "全部更新", waiting: "等待中…", updating: "正在更新…", again: "重试", showLog: "显示输出", hideLog: "隐藏输出", managed: "请用当初安装它的工具更新。", foot: "已打开的 Agent 在重启之前会继续使用旧版本。", copy: "复制", copied: "已复制", failed: "更新失败。" },
   ko: { pill: (n: number) => `업데이트 ${n}`, title: "에이전트 업데이트", update: "업데이트", updateAll: "모두 업데이트", waiting: "대기 중…", updating: "업데이트 중…", again: "다시", showLog: "마지막 출력", hideLog: "출력 숨기기", managed: "설치한 도구로 직접 업데이트하세요.", foot: "열려 있는 에이전트는 다시 시작할 때까지 이전 버전으로 계속 돌아가요.", copy: "복사", copied: "복사함", failed: "업데이트하지 못했어요." },
 }[language];
-const KO_ERRORS: Readonly<Record<string, string>> = { "The update timed out.": "업데이트 시간이 초과됐어요.", "Stopped because the updater asked a question.": "업데이터가 입력을 기다려 멈췄어요.", "Finished, but the installed version did not change.": "끝났지만 설치된 버전이 바뀌지 않았어요.", "Could not start the update command.": "업데이트 명령을 실행하지 못했어요." };
+/** What the PC says of an update that failed, and `code` of one that ended with that. */
+const ERRORS = {
+  ko: { "The update timed out.": "업데이트 시간이 초과됐어요.", "Stopped because the updater asked a question.": "업데이터가 입력을 기다려 멈췄어요.", "Finished, but the installed version did not change.": "끝났지만 설치된 버전이 바뀌지 않았어요.", "Could not start the update command.": "업데이트 명령을 실행하지 못했어요.", code: (code: string) => `업데이트가 오류 코드 ${code}(으)로 끝났어요.` },
+  ja: { "The update timed out.": "更新がタイムアウトしました。", "Stopped because the updater asked a question.": "更新プログラムが入力を求めたため、停止しました。", "Finished, but the installed version did not change.": "完了しましたが、インストール済みのバージョンは変わっていません。", "Could not start the update command.": "更新コマンドを実行できませんでした。", code: (code: string) => `更新がエラーコード ${code} で終了しました。` },
+  zh: { "The update timed out.": "更新超时。", "Stopped because the updater asked a question.": "更新程序要求输入，因此已停止。", "Finished, but the installed version did not change.": "已完成，但安装的版本没有变化。", "Could not start the update command.": "无法运行更新命令。", code: (code: string) => `更新以错误代码 ${code} 结束。` },
+} as const;
 function localizeError(message: string | undefined): string {
   if (!message) return WORDS.failed;
-  if (language !== "ko") return message;
-  const code = /^Update exited with code (.+)\.$/.exec(message)?.[1];
-  return code ? `업데이트가 오류 코드 ${code}(으)로 끝났어요.` : KO_ERRORS[message] ?? message;
+  if (language === "en") return message;
+  const code = /^Update exited with code (.+)\.$/.exec(message)?.[1], { code: ended, ...known } = ERRORS[language];
+  return code ? ended(code) : (known as Readonly<Record<string, string>>)[message] ?? message;
 }
 
 const POLL_MS = 1_000, STALE_MS = 3_000, RECHECK_MS = 10 * 60_000;

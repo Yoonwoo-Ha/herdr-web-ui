@@ -180,9 +180,12 @@ export function chosen(mode: "dark" | "light"): string {
   return typeof name === "string" ? name : "codex";
 }
 
+/** The language of the page: the one somebody chose, or the first of the browser's own that Ovis has. The earlier screens choose by the same rule (next/bridge/lib/i18n/language.ts), and so does what asks for the words ahead (vite.config.ts). */
+export const speaks = (): "en" | "ko" | "ja" | "zh" => (settings.language ?? /(?:^|,)(en|ko|ja|zh)\b/i.exec(String(navigator.languages))?.[1]!.toLowerCase() ?? "en") as "en" | "ko" | "ja" | "zh";
+
 /** The first of them that is there draws all Chinese characters, whose shapes differ: so the one of the language comes first. */
 function noto(): string {
-  const language = settings.language ?? navigator.language.slice(0, 2), regions = language === "ko" ? "KR JP SC TC" : language === "zh" ? "SC TC JP KR" : "JP KR SC TC";
+  const language = speaks(), regions = language === "ko" ? "KR JP SC TC" : language === "zh" ? "SC TC JP KR" : "JP KR SC TC";
   return ['"Noto Sans"', ...regions.split(" ").flatMap((region) => [`"Noto Sans ${region}"`, `"Noto Sans CJK ${region}"`]), "sans-serif"].join(", ");
 }
 

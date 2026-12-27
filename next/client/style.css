@@ -76,6 +76,9 @@ body {
   /* a Mac draws letters bolder without it, and a terminal's on a canvas are made to match these (packages/terminal/ghostty/webgl/atlas.ts) */
   -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
 }
+/* Korean breaks between words; Japanese and Chinese write none, and would break at a comma alone. A browser that knows Japanese phrases keeps those whole */
+html:is(:lang(ja), :lang(zh)) body { word-break: normal; line-break: strict; }
+html:lang(ja) body { word-break: auto-phrase; }
 /* what opens over the page, a menu or a sheet, stands after it and lies over all that is in it */
 #root { height: 100%; height: var(--height, 100dvh); isolation: isolate; }
 button { touch-action: manipulation; cursor: pointer; }

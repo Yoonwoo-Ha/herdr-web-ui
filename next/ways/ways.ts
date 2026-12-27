@@ -14808,11 +14808,11 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     equal(await box(page).evaluate((field) => (field as unknown as { taken?: boolean }).taken), undefined, "the box took the keyboard");
   } },
 
-  "settings let the keyboard reach the themes also with one that only the old Ovis draws, and keep a language that only that one has": { size: { width: 1280, height: 860 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+  "settings let the keyboard reach the themes and offer every supported language": { size: { width: 1280, height: 860 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     await page.addInitScript(() => { localStorage.setItem("ovis:settings", JSON.stringify({ theme: "dark", darkTheme: "gruvbox", lightTheme: "codex", language: "ja" })); });
     await open("/next/settings/appearance");
-    const strip = page.getByRole("radiogroup", { name: "Dark theme" });
+    const strip = page.getByRole("radiogroup", { name: "ダークテーマ" });
     await see(strip);
     equal(await strip.locator('[role="radio"][aria-checked="true"]').count(), 0);
     equal(await strip.locator('[role="radio"][tabindex="0"]').count(), 1);
@@ -14820,12 +14820,11 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await page.keyboard.press("ArrowRight");
     await see(strip.locator('[role="radio"][aria-checked="true"][tabindex="0"]:focus'));
     await see(page.locator('html[data-palette="charcoal"]'));
-    const language = page.getByRole("combobox", { name: "Language" });
+    const language = page.getByRole("combobox", { name: "言語" });
     await language.click();
     await see(page.getByRole("option", { name: "한국어" }));
-    deepEqual(await page.getByRole("option").allTextContents(), ["System", "English", "한국어"]);
-    // Japanese, as today's screens have it, is not offered; this page is in English, and what was chosen there stays, also once another setting was saved
-    await see(language.getByText("English"));
+    deepEqual(await page.getByRole("option").allTextContents(), ["システム", "English", "한국어", "日本語", "简体中文"]);
+    await see(language.getByText("日本語"));
     equal(await page.evaluate("JSON.parse(localStorage.getItem('ovis:settings')).language"), "ja");
   } },
 

@@ -105,6 +105,8 @@ async function keepPage(answer) {
 const ALERT_WORDS = {
   en: { elsewhere: "Answered elsewhere.", gone: "The question changed or was answered already. Tap to see it.", unsure: "The answer may not have arrived. Tap to see the question." },
   ko: { elsewhere: "다른 곳에서 답했어요.", gone: "질문이 바뀌었거나 이미 답했어요. 눌러서 확인하세요.", unsure: "답이 전달되지 않았을 수 있어요. 눌러서 질문을 확인하세요." },
+  ja: { elsewhere: "ほかの場所で回答しました。", gone: "質問が変わったか、すでに回答されています。タップして確認してください。", unsure: "回答が届いていない可能性があります。タップして質問を確認してください。" },
+  zh: { elsewhere: "已在其他地方回答。", gone: "问题已变化或已被回答。点按查看。", unsure: "回答可能没有送达。点按查看问题。" },
 };
 /** In the words of the page, which may be newer than this worker and speak more. */
 const wordsOf = ({ language }) => ALERT_WORDS[language] ?? ALERT_WORDS.en;

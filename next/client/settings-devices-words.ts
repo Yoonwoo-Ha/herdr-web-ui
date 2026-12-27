@@ -1,4 +1,6 @@
 import { language } from "./words.ts";
+import { ja } from "./settings-devices-words-ja.ts";
+import { zh } from "./settings-devices-words-zh.ts";
 
 const EN = {
   account: {
@@ -80,7 +82,9 @@ const EN = {
   },
 };
 
-const KO: typeof EN = {
+export type Words = typeof EN;
+
+const KO: Words = {
   account: {
     title: "계정", inAccount: "이 PC는 내 Ovis 계정에 있습니다.", signedInWith: (p) => `${p}(으)로 로그인됨`, accountId: "계정 ID",
     notInAccount: "휴대폰과 다른 PC에서 이 PC를 쓰려면 로그인하세요.", signIn: "Ovis에 로그인", manage: "계정 관리",
@@ -160,5 +164,5 @@ const KO: typeof EN = {
   },
 };
 
-export const dw = language === "ko" ? KO : EN;
+export const dw = language === "ko" ? KO : language === "ja" ? ja : language === "zh" ? zh : EN;
 export type DevicesWords = typeof EN;

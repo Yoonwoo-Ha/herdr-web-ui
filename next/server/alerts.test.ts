@@ -79,7 +79,7 @@ it("calls for a question after ten seconds with a yes and a no, once, and takes 
   await pass(4);
   const call = { kind: "call" as const, language: "en" as const, tag: "p", mark: expect.any(String), pane: "p", title: "Fix the shop", text: "Do you want to proceed?\nbun test", question: "q1", buttons: [{ option: "0", label: "Yes" }, { option: "2", label: "No" }] };
   expect(phone).toEqual([call]);
-  expect(newer).toEqual([{ ...call, language: "ja" }]);
+  expect(newer).toEqual([{ ...call, language: "ja", buttons: [{ option: "0", label: "はい" }, { option: "2", label: "いいえ" }] }]);
   expect(safari).toMatchObject([{ buttons: [{ label: "예" }, { label: "아니요" }] }]);
   // the same question has another id after a new start of Ovis, and is not told again
   await start(pane("blocked"), question({ id: "q2" }));
