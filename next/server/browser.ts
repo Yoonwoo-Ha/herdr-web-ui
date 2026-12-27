@@ -238,7 +238,8 @@ export class Browsers {
   #within({ begun }: Viewer, deed: Deed, front: string | undefined): string | null | undefined {
     const its = (name: number | string | undefined) => name !== undefined && begun.has(name) ? begun.get(name) : null;
     switch (deed.type) {
-      case "open": case "back": case "forward": case "reload": case "take": case "give": case "close": case "close_window": return undefined;
+      // an answer and a choice name what they are for
+      case "answer": case "pick": case "open": case "back": case "forward": case "reload": case "take": case "give": case "close": case "close_window": return undefined;
       case "copy": return deed.front;
       case "key": if (deed.do === "up" || deed.again) return its(nameOf(deed)); break;
       case "pointer":
@@ -256,8 +257,8 @@ export class Browsers {
     const tell = (answer?: Answer): void => { if (answer) wire?.send(JSON.stringify(answer)); };
     // whoever has it next has no button down
     if (deed.type === "give") for (const one of this.#viewers.values()) if (this.pages.of(one.pane)?.id === page) this.#letGo(one);
-    // these ask nothing of the page's browser
-    if (deed.type === "take" || deed.type === "give" || deed.type === "close" || deed.type === "close_window") return void this.pages.does(pane, deed).then(tell);
+    // these ask nothing of the page's browser, or are what the page waits for
+    if (deed.type === "take" || deed.type === "give" || deed.type === "close" || deed.type === "close_window" || deed.type === "answer") return void this.pages.does(pane, deed).then(tell);
     const within = this.#within(viewer, deed, front);
     if (within === null) return;
     const does = () => this.pages.does(pane, deed, within), way = this.#way(deed.type === "open" || deed.type === "back" || deed.type === "forward" || deed.type === "reload" ? "goes" : "does", page);
@@ -299,7 +300,7 @@ export class Browsers {
     // a word that was not written to its end as they gave it back is over
     if (!beside?.page.taken) viewer.begun.delete(WORD);
     // who only watches is not told either what becomes of it meanwhile, as that a window opened there
-    const page = beside && (uses ? beside.page : { ...beside.page, pictured: undefined, front: undefined, blank: undefined, ...beside.held && { url: undefined, title: undefined, shape: undefined, window: undefined, loading: false, back: false, forward: false } });
+    const page = beside && (uses ? beside.page : { ...beside.page, pictured: undefined, front: undefined, blank: undefined, dialog: undefined, pick: undefined, ...beside.held && { url: undefined, title: undefined, shape: undefined, window: undefined, loading: false, back: false, forward: false } });
     const told = JSON.stringify({ type: "page", uses, page } satisfies BrowserWord);
     if (again || told !== viewer.told) wire.send(told);
     viewer.told = told;

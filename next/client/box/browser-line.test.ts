@@ -266,6 +266,13 @@ it("has the PC send on where a window came in front of pictures that nobody had 
   expect([drawn, last().heard]).toEqual([["window"], [{ type: "seen", frames: 2 }, { type: "seen", frames: 3 }]]);
 });
 
+it("has the PC send on where a picture could not be read, and shows nothing for it", async () => {
+  Object.assign(globalThis, { createImageBitmap: async () => { throw new Error("no picture"); } });
+  last().shows("broken");
+  await until(() => last().heard.length === 1);
+  expect([drawn, line.now().drawn, last().heard]).toEqual([[], null, [{ type: "seen", frames: 1 }]]);
+});
+
 it("draws nothing where nobody sees it, and has a new connection when somebody comes back after long", async () => {
   hides(true);
   last().shows("one");

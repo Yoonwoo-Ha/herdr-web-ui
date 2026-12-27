@@ -84,6 +84,7 @@ function refusal(t: Translate, failure: PanelFailure, pc: string): string {
     case "browser_control_person_only":
     case "browser_control_paused":
     case "browser_control_ended":
+    case "browser_dialog_open":
     case "browser_action_failed":
     case "unanswered": return t("The page could not be opened.");
   }

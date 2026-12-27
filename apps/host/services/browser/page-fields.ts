@@ -1,0 +1,66 @@
+/**
+ * The field of a page whose list, calendar or palette Chrome has open for a person. Chrome shows those in a window of its
+ * own, which is in no picture of the page. So it is closed again, and what there is to choose from is told instead: their
+ * own screen shows it, and the page gets what they choose there.
+ */
+import type { Frames } from "./page-frames.ts";
+import { chooseScript, closeFieldScript, openFieldScript } from "./page-scripts.ts";
+
+export interface PagePick {
+  /** a list, or the type of an `input` */
+  readonly kind: "list" | "date" | "time" | "datetime-local" | "month" | "week" | "color";
+  /** where what is seen of the field is, as parts of what the page shows from its left and its top */
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  /** what it has now: in a list the place of that option, from 0 on, or "" */
+  readonly value: string;
+  readonly min?: string | undefined;
+  readonly max?: string | undefined;
+  readonly step?: string | undefined;
+  readonly options?: { label: string; group?: string | undefined; off?: true | undefined }[] | undefined;
+  /** how many options more it has, which are not told */
+  readonly more?: number | undefined;
+}
+
+export interface OpenField {
+  readonly pick: PagePick;
+  /** gives the field that value, as `pick` tells one, if it takes it: the page hears of it as of a choice of the person's own */
+  choose(value: string): Promise<void>;
+}
+
+/** The scripts have a world of their own beside the page's, which sees nothing of it. */
+const WORLD = "ovis";
+const part = (at: number, of: number): number => Math.min(1, Math.max(0, at / of));
+
+/** What is open in the frame that has the keyboard, on a page of that size; null where nothing is. */
+export async function openField(frames: Frames, { width, height }: { width: number; height: number }): Promise<OpenField | null> {
+  const { chrome, page } = frames, whole = frames.session(page)!;
+  let frameId = page, sessionId = whole, x = 0, y = 0, wide = 1, high = 1;
+  for (;;) {
+    const on = sessionId, { executionContextId: contextId } = await chrome.call("Page.createIsolatedWorld", { frameId, worldName: WORLD }, on);
+    const runs = async (expression: string, returnByValue = true): Promise<{ value?: unknown; objectId?: string } | null> => {
+      const { result, exceptionDetails } = await chrome.call("Runtime.evaluate", { expression, contextId, returnByValue, userGesture: true }, on);
+      return exceptionDetails === undefined ? result as { value?: unknown; objectId?: string } : null;
+    };
+    // a Chrome before 133 does not know what is open
+    const found = (await runs(openFieldScript))?.value as PagePick | { x: number; y: number; wide: number; high: number } | null | undefined;
+    if (!found) return null;
+    x += found.x * wide;
+    y += found.y * high;
+    if ("kind" in found) {
+      // the page hears of no key: what is open has the keyboard
+      await chrome.call("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, whole);
+      await runs(closeFieldScript);
+      const [left, right] = [part(x, width), part(x + found.width * wide, width)], [top, bottom] = [part(y, height), part(y + found.height * high, height)];
+      const pick = { ...found, x: left, y: top, width: right - left, height: bottom - top };
+      return { pick, choose: async (value) => { await runs(chooseScript(value)); } };
+    }
+    wide *= found.wide;
+    high *= found.high;
+    const { node } = await chrome.call("DOM.describeNode", { objectId: (await runs("ovis.frame", false))?.objectId }, on);
+    ({ frameId } = node as { frameId: string });
+    sessionId = frames.session(frameId) ?? on;
+  }
+}

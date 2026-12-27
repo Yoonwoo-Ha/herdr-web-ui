@@ -10,16 +10,16 @@
  * A page may open a window, which stands in front of it until it closes. So what the person does says which of them it is
  * meant for, by the picture that was there to be seen as they did it: a password is not to land in another one.
  */
-import { useRef, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject, type WheelEvent } from "react";
 
-import { CONTROL_VIEWPORT, MAX_TYPED_TEXT, NAMED_KEYS, type ControlAction, type ControlState, type PersonInput } from "../../../../packages/protocol/browser-control.ts";
+import { CONTROL_VIEWPORT, MAX_TYPED_TEXT, NAMED_KEYS, type AnswerDialog, type ControlAction, type ControlState, type PageDialog, type PersonInput } from "../../../../packages/protocol/browser-control.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
 import { cn } from "./ui/cn.ts";
 
 export interface BrowserControlViewProps {
   state: ControlState;
-  /** `seen`: the page or the window that they had before them as they did it, by its `target_id`. */
-  onInput: (input: PersonInput, seen: string) => void;
+  /** `seen`: the page or the window that they had before them as they did it, by its `target_id`; none for an answer, which names its dialog. */
+  onInput: (input: PersonInput, seen: string | undefined) => void;
   onHandBack: () => void;
 }
 
@@ -34,10 +34,45 @@ function said(t: Translate, action: ControlAction): string {
     case "scroll": return t("Scrolled the page");
     case "screenshot": return t("Took a screenshot");
     case "close-window": return t("Closed a window of the page");
+    case "answer-dialog": return t("Answered a dialog of the page");
     case "take-over": return t("You took over the page");
     case "hand-back": return t("You handed the page back");
     case "hand-over": return t("The agent handed you the page: “{reason}”", { reason: action.reason ?? "" });
   }
+}
+
+/**
+ * A dialog that the page has open: its words, and whose they are. An answer takes the page over as a click on it does.
+ * Whoever was typing into the page by its `typing` answers with the keyboard, and types there again after that.
+ */
+function PageAsks({ dialog, onAnswer, typing }: { dialog: PageDialog; onAnswer: (answer: AnswerDialog) => void; typing: RefObject<HTMLTextAreaElement | null> }) {
+  const t = useT(), id = useId(), form = useRef<HTMLFormElement>(null);
+  useLayoutEffect(() => {
+    const page = typing.current, asks = form.current;
+    // an input method that still writes there is not cut short
+    if (page === null || asks === null || document.activeElement !== page || page.value !== "") return;
+    asks.querySelector<HTMLElement>("input, [type=submit]")?.focus({ preventScroll: true });
+    return () => { if (asks.contains(document.activeElement)) page.focus({ preventScroll: true }); };
+  }, [typing]);
+  const [text, setText] = useState(dialog.value ?? "");
+  const { kind, from } = dialog, prompt = kind === "prompt", leave = kind === "leave";
+  const answer = (accept: boolean): void => onAnswer({ kind: "answer-dialog", dialog: dialog.id, accept, ...(accept && prompt ? { text } : {}) });
+  return (
+    <div className="browser-control-dialog flex-none border-b border-border-hairline bg-elevated px-[var(--space-3)] py-[var(--space-2-5)] text-sm" role="group"
+      aria-labelledby={`${id}from`} aria-describedby={`${id}says`} data-kind={kind}>
+      <form ref={form} className="flex flex-col gap-[var(--space-2)]" onSubmit={(event) => { event.preventDefault(); answer(true); }}
+        // a key that is held down since before the dialog came answers nothing
+        onKeyDown={(event) => { if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault(); }}>
+        <p id={`${id}from`} className="m-0 truncate text-meta text-text-dim">{from === "" ? t("This page says") : t("{site} says", { site: from })}</p>
+        <p id={`${id}says`} role="alert" className="m-0 max-h-[40dvh] overflow-y-auto whitespace-pre-wrap text-text-strong wrap-anywhere">{leave ? t("Leave this page? What you wrote there may be lost.") : dialog.says}</p>
+        {prompt && <input className="input" aria-label={t("Your answer")} autoComplete="off" value={text} onChange={(event) => setText(event.target.value)} />}
+        <div className="flex justify-end gap-[var(--space-2)]">
+          {kind !== "alert" && <button type="button" className="btn" onClick={() => answer(false)}>{leave ? t("Stay on the page") : t("Cancel")}</button>}
+          <button type="submit" className="btn btn-primary">{leave ? t("Leave the page") : t("OK")}</button>
+        </div>
+      </form>
+    </div>
+  );
 }
 
 const KEYS: ReadonlySet<string> = new Set(NAMED_KEYS);
@@ -116,6 +151,7 @@ export function BrowserControlView({ state, onInput, onHandBack }: BrowserContro
         {control.window && <button type="button" className="btn browser-control-window ms-auto min-w-0 max-w-full" onClick={() => onInput({ kind: "close-window" }, front)}><span className="min-w-0 truncate">{t("Close the window")}</span></button>}
         {person && <button type="button" className="btn browser-control-back ms-auto min-w-0 max-w-full" onClick={onHandBack}><span className="min-w-0 truncate">{t("Let the agent continue")}</span></button>}
       </div>
+      {control.dialog && <PageAsks key={control.dialog.id} dialog={control.dialog} onAnswer={(answer) => onInput(answer, undefined)} typing={typing} />}
       <div className="browser-control-page relative w-full flex-none cursor-default overflow-hidden bg-[var(--pdf-page)] focus-within:[outline:var(--ring)]" data-remote-keys=""
         style={{ aspectRatio: `${width} / ${height}` }}
         onPointerDown={onPointerDown} onWheel={onWheel}>

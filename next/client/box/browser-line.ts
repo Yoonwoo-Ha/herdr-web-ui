@@ -10,7 +10,7 @@ export type Seen = Pick<Page, "front"> | null;
 export type Room = Omit<Extract<BrowserInput, { type: "size" }>, "type">;
 /** What a person does with the page as a whole. */
 export type Act = "take" | "give" | "close" | "back" | "forward" | "reload";
-export type Ask = { type: Act } | { type: "open"; url: string } | { type: "close_window"; window: string };
+export type Ask = { type: Act } | Extract<BrowserInput, { type: "open" | "close_window" | "answer" | "pick" }>;
 
 /** What a person is shown of the page beside a pane, and of the connection. */
 export interface Shown {

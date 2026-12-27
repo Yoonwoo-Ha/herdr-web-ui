@@ -12,6 +12,11 @@
  * Whoever has the page has the windows that it opened (headless-page.ts), and uses the one in front. What an agent's action
  * began in one it does in that one to its end, though another has come in front of it: nothing meant for one goes to another.
  *
+ * A page that has a dialog open stands still until whoever has it answers that (page-dialogs.ts), and waits for them however
+ * long that takes: no answer is made up for them. Nobody else waits with it. An action that the dialog opened on is done,
+ * and says so; its agent is refused any other at once, but to answer, to close the window in front, to hand the page over or
+ * to end the control.
+ *
  * While a person holds the page its agent is told nothing of it either: a read, a screenshot and what came of an action
  * under way are refused as a click is. A page they took (`take`), or that its agent handed over with a reason (`handOver`),
  * is theirs until they give it back (`handBack`); one they only used goes back by itself, PERSON_HOLD_MS after their last
@@ -40,6 +45,7 @@ import { AgentCdp, type CdpSocket } from "./agent-cdp.ts";
 import { AgentCdpServer, type CdpConnection } from "./agent-cdp-server.ts";
 import { BrowserPanelRefused, type BrowserPanels } from "./browser-panels.ts";
 import { clicked, type ControlledPage, type InputCall, type OpenPage, type PageView, type PageWindow, pressed, typed, wheeled } from "./headless-page.ts";
+import { DialogOpen } from "./page-dialogs.ts";
 import { findElementScript, readPageScript } from "./page-scripts.ts";
 
 /** Characters typed at once, and pixels scrolled at once: the person's input is honoured between two of them. */
@@ -150,6 +156,7 @@ const asked = ({ lastAction }: Control): Asked | undefined => lastAction?.kind =
 
 /** What an action could not do (`browser_action_failed`), in this server's words: the page's are not repeated. */
 export class ActionFailed extends Error {}
+const GONE = "That dialog is not open any more. browser.state says what is.";
 
 export class BrowserControls {
   private readonly controls = new Map<string, Control>();
@@ -439,10 +446,10 @@ export class BrowserControls {
   /** The control as a window is shown it, or as its `agent` is told it: not where the page is, while a person holds it. */
   private shown(control: Control, agent = false): BrowserControl {
     this.lapse(control);
-    const hidden = agent && control.holder === "person", front = hidden ? undefined : control.page?.front();
+    const hidden = agent && control.holder === "person", front = hidden ? undefined : control.page?.front(), dialog = hidden ? undefined : control.page?.dialog();
     return {
       panel_id: control.panelId, machine_id: LOCAL_MACHINE, runs_in: "pc", profile: control.fresh ? "fresh" : "agent", agent: control.agent,
-      target_id: (front ?? control.page)?.targetId ?? "", ...(hidden ? {} : { window: windowOf(control.page) !== undefined }), holder: control.holder,
+      target_id: (front ?? control.page)?.targetId ?? "", ...(hidden ? {} : { window: windowOf(control.page) !== undefined }), ...(dialog && { dialog }), holder: control.holder,
       ...(control.holder === "person" && control.personUntil !== Infinity ? { person_until: control.personUntil } : {}),
       url: front?.url() ?? "", title: front?.title() ?? "", last_action: control.lastAction, started_at: control.startedAt,
     };
@@ -543,6 +550,7 @@ export class BrowserControls {
       } catch (error) {
         if (error instanceof BrowserPanelRefused || error instanceof ActionFailed) throw error;
         if (control.ended) throw new BrowserPanelRefused("browser_control_ended");
+        if (error instanceof DialogOpen) throw new BrowserPanelRefused("browser_dialog_open");
         throw new ActionFailed("The page did not do it.");
       } finally {
         if (control.inflight === stop) control.inflight = null;
@@ -560,6 +568,7 @@ export class BrowserControls {
 
   private async perform(control: Control, action: AgentAction, admitted: Admitted, signal: AbortSignal): Promise<ActionResult> {
     const whole = this.agentTurn(control, admitted), page = whole.front(), window = windowOf(whole), said = window && { window: true as const };
+    if (whole.dialog() && action.kind !== "answer-dialog" && action.kind !== "close-window") throw new DialogOpen();
     /** sent whole, in the turn in which the agent is found to have the page still */
     const send = (...calls: InputCall[]): Promise<void> => {
       this.agentTurn(control, admitted);
@@ -567,7 +576,10 @@ export class BrowserControls {
       control.sent = sent.catch(() => undefined);
       return sent;
     };
-    const done = (): ActionResult => ({ kind: "done", url: whole.front().url(), title: whole.front().title(), ...(windowOf(whole) && { window: true as const }) });
+    const done = (): ActionResult => {
+      const front = whole.front(), dialog = whole.dialog();
+      return { kind: "done", url: front.url(), title: front.title(), ...(windowOf(whole) && { window: true as const }), ...(dialog && { dialog }) };
+    };
     /** done, once the page itself has said where it is by now: what was sent may have led elsewhere, or to another window */
     const led = async (): Promise<ActionResult> => {
       await page.look().catch(() => undefined);
@@ -586,6 +598,10 @@ export class BrowserControls {
         window.close();
         this.did(control, "close-window");
         return led();
+      case "answer-dialog":
+        if (!await whole.answer(action.dialog, action.accept, action.text)) throw new ActionFailed(GONE);
+        this.did(control, "answer-dialog");
+        return led();
       case "screenshot": {
         const { data, ...size } = await page.screenshot();
         this.agentTurn(control, admitted);
@@ -594,9 +610,11 @@ export class BrowserControls {
         return { kind: "screenshot", mime: "image/png", data, ...said };
       }
       case "navigate":
-        await page.navigate(action.url, signal).catch(() => {
+        await page.navigate(action.url, signal).catch((error: unknown) => {
           // the person took the page while it loaded: that is why the wait ended
           this.agentTurn(control, admitted);
+          // the page asks something as it comes, or the one before as it is to go
+          if (error instanceof DialogOpen) return;
           throw new ActionFailed(`The page at ${action.url} did not load.`);
         });
         this.did(control, "navigate", { target: action.url });
@@ -618,9 +636,11 @@ export class BrowserControls {
       }
       case "type": {
         const name = action.selector === undefined ? undefined : await this.clickElement(page, action.selector, send);
-        for (let at = 0; at < action.text.length; at += TYPE_CHUNK) await send(typed(action.text.slice(at, at + TYPE_CHUNK)));
-        if (action.submit === true) await send(...pressed("Enter"));
-        this.did(control, "type", { chars: action.text.length, ...(name === undefined ? {} : { target: name }) });
+        // a dialog that it opens is what it answers with, and what it had left to do is not done
+        let chars = 0;
+        for (; chars < action.text.length && !whole.dialog(); chars = Math.min(chars + TYPE_CHUNK, action.text.length)) await send(typed(action.text.slice(chars, chars + TYPE_CHUNK)));
+        if (action.submit === true && !whole.dialog()) await send(...pressed("Enter"));
+        this.did(control, "type", { chars, ...(name === undefined ? {} : { target: name }) });
         return led();
       }
       case "press":
@@ -630,7 +650,7 @@ export class BrowserControls {
       case "scroll": {
         const dx = action.dx ?? 0;
         const steps = Math.min(MAX_SCROLL_STEPS, Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(action.dy)) / SCROLL_STEP)));
-        for (let step = 0; step < steps; step++) await send(scrolled(page, dx / steps, action.dy / steps));
+        for (let step = 0; step < steps && !whole.dialog(); step++) await send(scrolled(page, dx / steps, action.dy / steps));
         this.did(control, "scroll");
         return done();
       }
@@ -693,6 +713,7 @@ export class BrowserControls {
         case "press": await page.input(pressed(input.key), TAKES_MS); break;
         case "text": await page.input([typed(input.text)], TAKES_MS); break;
         case "close-window": windowOf(control.page)?.close(); break;
+        case "answer-dialog": await control.page.answer(input.dialog, input.accept, input.text); break;
       }
     } catch {
       throw control.ended ? new BrowserPanelRefused("browser_control_ended") : new ActionFailed("The page did not take the input.");
@@ -743,6 +764,8 @@ export class BrowserControls {
   connectCdp(panelId: string, key: string, socket: CdpSocket): CdpConnection {
     const control = this.keyed(panelId, key);
     const page = this.agentTurn(control);
+    // it would have no answer to its first question
+    if (page.dialog()) throw new BrowserPanelRefused("browser_dialog_open");
     const session = new AgentCdp(page, {
       did: (kind, extra = {}) => {
         // a reload names no address: the page's own is the one it opened

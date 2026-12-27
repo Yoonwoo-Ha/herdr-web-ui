@@ -277,6 +277,14 @@ closes: the panel shows it, every call reads and drives it, and what the calls a
 page has its windows, up to five at a time. `browser.close_window` closes the one in front and leads back to the page, as the
 person's own button does.
 
+A page may open a dialog: an `alert`, a `confirm` or a `prompt` of a script, or the question whether it may be left though
+something written there may be lost (`leave`). The page stands still until whoever has it answers, however long that takes.
+The call that the dialog opened on answers with it, as `browser.state` does, and leaves undone what it had left to do, as the
+rest of a long text: `dialog` has its `id`, its `kind`, the site it is `from` and what it `says`, in the page's words.
+`browser.answer_dialog` answers it by that `id`, with `accept` and for a prompt `text`. Until then any other call that would
+act on the page or read it fails with `browser_dialog_open`, and so does a new connection of a tool. A person who has the
+page is shown the dialog and answers it themselves.
+
 `browser.hand_over` gives the page to the person for what is theirs to do there, with a `reason`: one line of plain text of
 up to 160 characters, without an address. The page is theirs as if they had taken it, until they give it back or close it.
 Meanwhile the agent's pane waits for them as with a question: in the list, in its count and in their devices' alerts, which
@@ -305,9 +313,11 @@ filled in). The tool sees one browser that holds that one page and the windows t
 and the cookies requests carry are left out of the network events it hears (a script it runs in the page still sees what
 `document.cookie` shows), it sends no file, opens no page of its own and does not size this one: it is 1280x800, or as large
 as the window that shows it to the person. A page that a window stands in front of gets no input: the tool drives the window,
-or closes it first. While the person holds the page every command fails with `browser_control_paused`, reads too, and no
-event comes. The connection closes once the page is the agent's again, and the tool connects anew; it also closes when
-the control ends.
+or closes it first. It answers a dialog as in any Chrome, unless somebody has done so already. A window that the page opens
+waits for the tool as it does there, and for each of several, so that they hear also what the window asks at once, but for
+five seconds at most.
+While the person holds the page every command fails with `browser_control_paused`, reads too, and no event comes. The
+connection closes once the page is the agent's again, and the tool connects anew; it also closes when the control ends.
 
 The ovis-workspace skill's [browser guide](../skills/ovis-workspace/references/browser.md) walks an agent through it, refusals included.
 Ovis installs that skill for the agents on its PC and keeps it current with the running version

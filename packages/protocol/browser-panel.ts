@@ -108,6 +108,7 @@ export const BROWSER_REFUSALS = {
   browser_control_held: { status: 409, message: "Another agent drives this page. It is free once that agent ends its control or its pane closes." },
   browser_control_paused: { status: 409, message: "The person has this page: you can neither act on it nor read it now. Wait until browser.state says that the agent holds it again, then read the page before you act." },
   browser_control_ended: { status: 404, message: "This control has ended: its pane, its tab's hold on the panel or the panel is gone. Start a new one." },
+  browser_dialog_open: { status: 409, message: "A dialog of the page is open, and the page stands still until it is answered. browser.state says what it asks. Answer it, or hand the page to the person, who answers it then." },
   browser_action_failed: { status: 422, message: "The page did not do it." },
 } as const satisfies Record<string, { status: number; message: string }>;
 export type BrowserRefusal = keyof typeof BROWSER_REFUSALS;

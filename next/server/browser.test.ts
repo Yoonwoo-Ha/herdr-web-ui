@@ -201,6 +201,22 @@ it("has what somebody began in one of its windows go on and end there, whichever
   expect(placed(deeds)).toEqual(["window: ㄴ…", "window: 나…", "window: 나", "page: Lee"]);
 });
 
+it("has a button come up where it went down, whoever else has pressed the same one in another window since", async () => {
+  const { browsers, deeds, is } = host(shows("page")), one = open(browsers, "a"), other = open(browsers, "b");
+  for (const word of seeing("page", presses("down"))) one.says(word);
+  await is(shows("window"));
+  // two buttons are down in it: the mouse is where the last one went down
+  for (const word of [...seeing("window", presses("down"), { ...presses("down"), button: 2, buttons: 3 }), moves(0.6, 3)]) other.says(word);
+  await answered();
+  one.says(moves(0.7, 1));
+  await answered();
+  one.says(presses("up"));
+  other.says(presses("up"));
+  // and as its window goes
+  other.wired.close();
+  expect(placed(deeds)).toEqual(["page: down 0.5", "window: down 0.5", "window: down 0.5", "window: move 0.6", "page: move 0.7", "page: up 0.5", "window: up 0.5", "window: up -1"]);
+});
+
 it("has a password go nowhere that was pasted over the picture of a window that has closed since, whatever was lost with the connection", async () => {
   const { browsers, deeds, is } = host({ ...shows("page"), picture: picture(1), drawnIn: "page" }), one = open(browsers, "a");
   one.says({ type: "seen", frames: 1 });
@@ -266,7 +282,7 @@ it("lets a device that only watches hear of the page, with no picture of it, and
     says({ type: "take" });
     says({ type: "size", ...room(100) });
     says({ type: "open", url: "https://example.com/" });
-    await is({ held: true, page: { ...PAGE, taken: true, shape: "pointer" }, picture: picture() });
+    await is({ held: true, page: { ...PAGE, taken: true, shape: "pointer", dialog: { id: "7", kind: "alert", from: "example.com", says: "Your balance is 30" }, pick: { id: "8", kind: "list", x: 0, y: 0, width: 0.1, height: 0.1, value: "0", options: [{ label: "Main account" }] } }, picture: picture() });
     // the last picture is still of where the person was
     await is({ held: false, page: { ...PAGE, pictured: "https://example.com/of-the-person" } });
     const { url: _, title: __, ...rest } = PAGE;
@@ -324,6 +340,16 @@ it("has a move wait only so long for one that the page's browser does not take",
   expect(brief(deeds)).toEqual(["move 0.1", "move 0.2"]);
   // a clock that counts whole milliseconds may show one less
   expect(performance.now() - from).toBeGreaterThanOrEqual(498);
+});
+
+it("has the answer to a dialog wait for nothing, as the page stands still until it comes", async () => {
+  const { browsers, deeds, stops } = host({ picture: picture() }), one = open(browsers, "a"), answer = { type: "answer", dialog: "7", accept: true, text: "" } as const;
+  one.says({ type: "seen", frames: 1 });
+  stops();
+  for (let n = 0; n < 2_001; n++) one.says(writes("a"));
+  one.says(answer);
+  await answered();
+  expect([one.words.at(-1), deeds.length, deeds.at(-1)]).toEqual([{ type: "failed", why: "stuck" }, 2_001, ["p", answer]]);
 });
 
 it("takes no more than so many words for a page whose browser takes none, from all who use it together, says so, and goes on once half of them are done", async () => {

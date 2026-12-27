@@ -23,20 +23,34 @@ export const inputLines = (calls: readonly InputCall[]): string[] => calls.flatM
   }
 });
 
-/** A page of `url` that does nothing but tell `sent` what it was given to do, but for what `given` has it do. It opens no window. */
+/** A page of `url` that does nothing but tell `sent` what it was given to do, but for what `given` has it do. It runs, and opens no window. */
 export function fakePage(url: string, sent: (line: string) => void, given: Partial<ControlledPage> = {}): ControlledPage {
   let view: PageView | null = null;
   const size = () => ({ width: (view ?? CONTROL_VIEWPORT).width, height: (view ?? CONTROL_VIEWPORT).height });
   const page: ControlledPage = {
-    targetId: "target-1", wire: fakeWire("target-1").wire, url: () => url, title: () => "App", way: () => ({ loading: false, back: false, forward: false }), size,
+    targetId: "target-1", wire: fakeWire("target-1").wire, url: () => url, title: () => "App", document: () => "document-1", way: () => ({ loading: false, back: false, forward: false }), size,
     view: async (next) => { view = next; sent(next === null ? "view its own" : `view ${next.width}x${next.height}@${next.sharpness}`); },
     input: async (calls) => { for (const line of inputLines(calls)) sent(line); },
     go: async (to) => sent(typeof to === "string" ? to : `go ${to.url}`), navigate: async (to) => sent(`navigate ${to}`), look: async () => undefined,
-    evaluate: async () => ({ url, title: "App", text: "", cut: false, elements: [] }), screenshot: async () => ({ data: "", ...size() }), close: () => sent("closed"),
-    windows: () => [], front: () => page,
+    evaluate: async () => ({ url, title: "App", text: "", cut: false, elements: [] }), screenshot: async () => ({ data: "", ...size() }), opened: async () => null, close: () => sent("closed"),
+    windows: () => [], front: () => page, dialog: () => undefined, answer: async () => false, waitsFor: () => false,
     ...given,
   };
   return page;
+}
+
+/** What a window waits for as it comes: `over` is there if something had it wait at once, and lasts as long as all of that. Once it `runs` nothing more does. */
+export function coming() {
+  const all: Promise<unknown>[] = [];
+  let begun = false;
+  return {
+    waitsFor: (ready: Promise<unknown>): boolean => {
+      if (!begun) all.push(ready);
+      return !begun;
+    },
+    over: (): Promise<void> | undefined => all.length === 0 ? undefined : (async () => { for (const ready of all) await ready; })(),
+    runs: (): void => { begun = true; },
+  };
 }
 
 export interface Forwarded { method: string; params: Record<string, unknown>; sessionId: string }

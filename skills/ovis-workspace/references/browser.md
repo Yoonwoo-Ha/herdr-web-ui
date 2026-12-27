@@ -46,6 +46,12 @@ Identify your own pane with the workspace skill first.
    A page may open a window, as "Sign in with ..." does. It stands in front of the page, and every call is of that window:
    the answers say `"window":true`. It mostly closes by itself, and the page is in front again. `browser.close_window`
    closes one that you are done with. The person sees the one in front as well, and gets it with the page in step 4.
+
+   A page may open a dialog: an answer then has `dialog`, with its `id`, `kind` (`alert`, `confirm`, `prompt`, or `leave`,
+   whether the page may be left), the site it is `from` and what it `says`. The page stands still until you answer it with
+   `browser.answer_dialog` (`"dialog":"ID"`, `"accept":true` or `false`, and `"text"` for a prompt). Then read the page
+   again: the rest of a long text that the dialog cut short is not typed. OK to one that asks for the last press of step 4
+   is that press: hand the page over, and the person answers it.
 4. **Hand the page over** for what is the person's to do there:
    - every sign-in, code and password, unless they told you otherwise in this conversation;
    - the last press that pays, sends an application, posts or deletes. A task that asks for just that, as to apply for a
@@ -87,6 +93,7 @@ you hold drives only the page it was returned for.
 | `browser_control_not_yours` | The key is not this page's. Use the key `browser.control` returned for this panel. |
 | `browser_control_ended` | The control ended. Start a new one only if the person still wants the page driven. |
 | `browser_control_unavailable` | This PC has no Chrome, Chromium, Edge or Brave, or the panel is another PC's. Tell the person. |
+| `browser_dialog_open` | A dialog of the page is open. `browser.state` says which: answer it as in step 3, or hand the page over. Then read the page again: a call that it cut short may be done in part. |
 | `browser_action_failed` | The page did not finish it: part of it may have happened (typed text half in, a click that landed). Read again and check what changed before you repeat a write; when you cannot tell, stop and tell the person. |
 | `browser_not_web` | The address is no `http` or `https` page, or carries a user name or password. Ask the person for the page's address. |
 | `browser_pc_unsupported` | A page was asked for on another PC. Open it on this PC (leave out `machineId`). |

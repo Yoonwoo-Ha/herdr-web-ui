@@ -58,7 +58,7 @@ export function browserRequests(ask: Ask, base: string = BROWSER_PANELS_PATH) {
       return ask<ControlStarted>(one(id, `/${CONTROL_SEGMENT}`), post({ pane_id: paneId, ...(fresh ? { fresh } : {}) }, {}, signal), "browser.control");
     },
     async act(id: string, key: string, action: AgentAction, signal?: AbortSignal): Promise<ActionResult> {
-      return (await ask<{ result: ActionResult }>(one(id, `/${CONTROL_SEGMENT}/${ACT_SEGMENT}`), post({ action }, { [KEY_HEADER]: key }, signal), action.kind === "close-window" ? "browser.close_window" : `browser.${action.kind}`)).result;
+      return (await ask<{ result: ActionResult }>(one(id, `/${CONTROL_SEGMENT}/${ACT_SEGMENT}`), post({ action }, { [KEY_HEADER]: key }, signal), `browser.${action.kind === "close-window" ? "close_window" : action.kind === "answer-dialog" ? "answer_dialog" : action.kind}`)).result;
     },
     async handOver(id: string, key: string, reason: string, signal?: AbortSignal): Promise<BrowserControl> {
       return (await ask<{ control: BrowserControl }>(one(id, `/${CONTROL_SEGMENT}/${HAND_OVER_SEGMENT}`), post({ reason }, { [KEY_HEADER]: key }, signal), "browser.hand_over")).control;

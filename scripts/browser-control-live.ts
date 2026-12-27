@@ -1,8 +1,8 @@
 // An agent drives a test page through the SDK on a stack of this run's own (a herdr-core and an Ovis host, the web
 // app in headless Chromium): the page runs in the host's agent browser, the app's panel shows it, the person
 // takes it over in the panel in the middle of the agent's scroll, which neither acts on it nor reads it from then on,
-// signs in in a window that the page opens (sign-in-sites.ts), closes another one, and writes a word as one more comes, which
-// is not to have it. The control ends with the agent's pane.
+// signs in in a window that the page opens (sign-in-sites.ts), closes another one, writes a word as one more comes, which is
+// not to have it, and answers what a form asks (form-site.ts). The control ends with the agent's pane.
 // It also times the terminal's key echo with the panel shown, while the agent is idle and while it drives the page,
 // the two taking turns round by round.
 //
@@ -17,6 +17,7 @@ import { AGENT_BROWSER_DIR } from "../apps/host/services/browser/headless-page.t
 import { createOvisClient } from "../packages/sdk/index.ts";
 import { withBrowser } from "./browser-page.ts";
 import { chromePath } from "./chrome-path.ts";
+import { formSite } from "./form-site.ts";
 import { repo } from "./bench/machine.ts";
 import { typingEcho, withScene } from "./bench/speed-scene.ts";
 import { summarize } from "./bench/stats.ts";
@@ -300,11 +301,41 @@ const report = await withBrowser(undefined, (browser) => withScene({ browser, tr
     await next;
     await handBack();
     assert.equal(await sends(), "sent: b");
+    const from = performance.now();
     await driver.closeWindow();
+    const closed = Math.round(performance.now() - from);
+    assert.ok(closed < 5_000, `the window closed after ${closed} ms`);
     assert.equal(await sends(), "sent:");
     await driver.navigate(pageUrl);
+    return `the agent closes the window in ${closed} ms`;
   });
 
+  console.error("[b2] check: a dialog of the page is its agent's to answer, or the person's in the panel, which shows its words");
+  await check("a dialog of the page is its agent's to answer, or the person's in the panel, which shows its words", async () => {
+    const form = formSite(), asks = page.locator(".browser-control-dialog"), says = async (): Promise<string> => (await driver.read({ selector: "#says" })).text.trim();
+    const pays = async (): Promise<string> => { const pressed = await driver.click("#pays"); assert.ok(pressed.kind === "done" && pressed.dialog, "the press says what it opened"); return pressed.dialog.id; };
+    await driver.navigate(form.url);
+    const first = await pays();
+    assert.deepEqual([await code(driver.read()), await code(driver.click("#pays")), await code(driver.screenshot())], Array(3).fill("browser_dialog_open"));
+    assert.equal(await code(driver.answerDialog("0", true)), "browser_action_failed");
+    await driver.answerDialog(first, true);
+    assert.equal(await says(), "Paid");
+    await pays();
+    await asks.getByText(`${new URL(form.url).host} says`).waitFor();
+    await asks.getByText("30,000원을 결제할까요?").waitFor();
+    if (evidence) await page.screenshot({ path: `${evidence}/b2-panel-dialog.png` });
+    await asks.getByRole("button", { name: "Cancel" }).click();
+    await page.getByText("You have this page. The agent waits.").waitFor();
+    await asks.waitFor({ state: "detached" });
+    await handBack();
+    assert.equal(await says(), "Not paid");
+    const named = await driver.click("#names");
+    assert.ok(named.kind === "done" && named.dialog?.kind === "prompt" && named.dialog.value === "김한빛", JSON.stringify(named));
+    await driver.answerDialog(named.dialog.id, true, { text: "이한빛" });
+    assert.equal(await says(), "For 이한빛");
+    await driver.navigate(pageUrl);
+    await form.stop();
+  });
   // key echo in the terminal beside the panel: the agent idle, and the agent driving the page, round by round
   let driving = false;
   // set while the loop is parked: calling it lets the loop go on

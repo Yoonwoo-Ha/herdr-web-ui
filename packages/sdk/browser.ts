@@ -58,7 +58,9 @@ export interface BrowserCdp {
 /**
  * An agent's control of one panel's page (packages/protocol/browser-control.ts): the page is a tab of the agent's
  * browser on this PC, on the agent profile (or a fresh one), and every call names the key the control started with.
- * While a window that the page opened is open, every call is of the newest one, and says `window`.
+ * While a window that the page opened is open, every call is of the newest one, and says `window`. While a dialog of the page
+ * is open it stands still: the call that it opened on answers with it, and any other than `answerDialog`, `closeWindow`,
+ * `handOver`, `state` and `end` is refused with `browser_dialog_open`.
  * While the person holds the page every call but `state` is refused with `browser_control_paused`, `read`, `screenshot`
  * and one that was under way included. Once the control has ended (its pane or the panel is gone) every call is refused
  * with `browser_control_ended`.
@@ -83,6 +85,8 @@ export interface BrowserDriver {
   screenshot(options?: BrowserPanelOptions): Promise<{ mime: "image/png"; data: string; window?: true }>;
   /** Closes the window in front of the page, never the page. */
   closeWindow(options?: BrowserPanelOptions): Promise<ActionResult>;
+  /** Answers the dialog that is open, by the ID in the `dialog` of an answer or of `state`: `accept` is its OK, or that the page may be left; `text` is for a prompt. */
+  answerDialog(dialog: string, accept: boolean, options?: BrowserPanelOptions & { readonly text?: string | undefined }): Promise<ActionResult>;
   /** Who holds the page and what was last done; no image (`screenshot` takes one), and no address or title while the person holds it. */
   state(options?: ControlStateOptions): Promise<ControlState>;
   /**
@@ -140,6 +144,7 @@ const CLOSE_KEYS = ["tabId", "signal"] as const;
 const READ_KEYS = ["selector", "signal"] as const;
 const TYPE_KEYS = ["selector", "submit", "signal"] as const;
 const SCROLL_KEYS = ["dx", "signal"] as const;
+const ANSWER_KEYS = ["text", "signal"] as const;
 
 function requireText(value: string, field: string, context: string): string {
   if (typeof value !== "string" || value.trim().length === 0) {
@@ -225,6 +230,10 @@ export function createBrowserApi(transport: OvisTransport, machineId = "local"):
         return { mime: result.mime, data: result.data, ...(result.window && { window: true }) };
       },
       closeWindow: (options) => act({ kind: "close-window" }, checked(options, SIGNAL_KEYS, "browser.closeWindow")?.signal),
+      answerDialog(dialog, accept, options) {
+        const { text, signal } = checked(options, ANSWER_KEYS, "browser.answerDialog") ?? {};
+        return act({ kind: "answer-dialog", dialog: requireText(dialog, "dialog", "browser.answerDialog"), accept, ...(text === undefined ? {} : { text }) }, signal);
+      },
       state: (options) => state(panelId, options, "browser.state"),
       async handOver(given, options) {
         const { signal } = checked(options, SIGNAL_KEYS, "browser.handOver") ?? {}, reason = handOverReason(given);

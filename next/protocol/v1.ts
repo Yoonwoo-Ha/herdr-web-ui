@@ -474,18 +474,34 @@ export type BrowserQuery = z.input<typeof BrowserQuery>;
  *           `reason`: what that agent asks the person to do there, in words of its own, as it handed the page over.
  *           `pictured`: the address that the pictures after this word are still of, where the page has another one by now.
  *           `front`: the name of what stands in front, the page itself or a `window` that it opened. `blank`: that has drawn
- *           nothing yet, as it takes long to come, and what the last picture showed is not in front any more
- *           `uses`: whether this device may use it. One that may only watch gets no picture. While a person has the page it
- *           hears that and the `reason`, and nothing of where the page is, how it comes, or a `window` of it. `shape`: of the
- *           mouse where that was last in a page that a person has, as CSS names it (`cursor`); without it the usual one
+ *           nothing yet, as it takes long to come, and what the last picture showed is not in front any more. `dialog`: that
+ *           it or a window of it has open, and stands still in until whoever has the page answers: what a script `says` with
+ *           `alert`, or asks with `confirm` or `prompt`, whose field has that `value` at first; or, as `leave`, whether it may
+ *           be left though something written there may be lost. `from`: the site it is of, "" where that has none
+ *           `pick`: what the field that a person has pressed there, or a key, would open: of a `list` its `options`, each
+ *           under the name of its `group` if it has one and not to be had if it is `off`, and how many `more` it has than
+ *           those; else what an `input` of that type has, with its bounds. No picture shows it, as they do a list of which
+ *           several can be chosen, so whoever has the page is to see it over them: at `x` and `y`, `width` by `height`, all as
+ *           parts of the picture from its left and its top. `value` is what the field has now, and in a list the place of
+ *           that option from 0 on, or "". It goes with whatever else somebody does in the page
+ *           `uses`: whether this device may use it. One that may only watch gets no picture, no dialog and no pick. While a
+ *           person has the page it hears that and the `reason`, and nothing of where the page is, how it comes, or a
+ *           `window` of it. `shape`: of the mouse where that was last in a page that a person has, as CSS names it
+ *           (`cursor`); without it the usual one
  *   failed  what this viewer asked for last could not be done: no `browser` starts on the PC, it is `full`, as it keeps
  *           only so many pages at a time, that is no `address` of a web page, or the page or its pane is `gone`. Or it is
  *           `stuck`: the page has not answered for so long, and so much waits for it, that nothing more is taken just now
  *   copied  the answer to the `copy` with its number `n`: "" where nothing is marked, null where that could not be read, as it
  *           is longer than a `text` may be or stands in a frame of another site
  */
+const PageDialog = z.object({ id, kind: word(["alert", "confirm", "prompt", "leave"], "confirm"), from: z.string(), says: z.string(), value: z.optional(z.string()) });
+const PagePick = z.object({
+  id, kind: word(["list", "date", "time", "datetime-local", "month", "week", "color", "text"], "text"), x: z.number(), y: z.number(), width: z.number(), height: z.number(),
+  value: z.string(), min: z.optional(z.string()), max: z.optional(z.string()), step: z.optional(z.string()),
+  options: z.optional(z.array(z.object({ label: z.string(), group: z.optional(z.string()), off: z.optional(z.literal(true)) }))), more: z.optional(z.int()),
+});
 export const BrowserWord = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("page"), uses: z.boolean(), page: z.nullable(z.object({ url: z.optional(z.string()), title: z.optional(z.string()), pictured: z.optional(z.string()), loading: z.boolean(), back: z.boolean(), forward: z.boolean(), taken: z.boolean(), driven: z.boolean(), reason: z.optional(z.string()), shape: z.optional(z.string()), front: z.optional(z.string()), window: z.optional(z.literal(true)), blank: z.optional(z.literal(true)) })) }),
+  z.object({ type: z.literal("page"), uses: z.boolean(), page: z.nullable(z.object({ url: z.optional(z.string()), title: z.optional(z.string()), pictured: z.optional(z.string()), loading: z.boolean(), back: z.boolean(), forward: z.boolean(), taken: z.boolean(), driven: z.boolean(), reason: z.optional(z.string()), shape: z.optional(z.string()), front: z.optional(z.string()), window: z.optional(z.literal(true)), dialog: z.optional(PageDialog), pick: z.optional(PagePick), blank: z.optional(z.literal(true)) })) }),
   z.object({ type: z.literal("failed"), why: word(["browser", "full", "address", "gone", "stuck", "failed"], "failed") }),
   z.object({ type: z.literal("copied"), n: z.int(), text: z.nullable(z.string()) }),
 ]);
@@ -502,6 +518,10 @@ export type BrowserWord = z.infer<typeof BrowserWord>;
  *   give      its agent has it back. One that a person opened is offered to the agents of the PC, and goes on as it is
  *   close     the page ends, whoever has it
  *   close_window  that `window` of the page closes, by its name, and no other that has come in front of it since
+ *   answer    what they say to the `dialog` of that `id`, if it is the one that is open still: `accept` is its OK, or that the
+ *             page may be left. `text` for a prompt
+ *   pick      what they choose in the `pick` of that `id`, as a `value` is told there. A list is closed with it. A date can be
+ *             changed further until it is closed too: with no `value`
  *   pointer   the mouse, at that part of the picture from its left and its top. `buttons` are down by then; `button` went
  *             down or up, as one of so many `clicks` in a row. All of it as a browser tells it
  *   wheel     at that part of the picture, so many pixels of the page `across` and `down`
@@ -514,16 +534,18 @@ export type BrowserWord = z.infer<typeof BrowserWord>;
  *   copy      asks for the text that is marked there, by a number `n` of its own. What is done after it waits for that: it is
  *             read before it is cut
  *   size      the room there is now
- *   seen      how many pictures of this connection it has shown. Two at most are on their way at a time, and the next one
+ *   seen      how many pictures of this connection it is done with. Two at most are on their way at a time, and the next one
  *             is the newest there is by then
  *   there     asks a PC that has been quiet for long whether it is there: `page` is the answer
  */
 const part = z.number().check(z.gte(0), z.lte(1)), far = z.number().check(z.gte(-10_000), z.lte(10_000)), held = z.optional(z.array(z.enum(["alt", "ctrl", "shift", "command"])).check(z.maxLength(4)));
-const named = z.string().check(z.minLength(1), z.maxLength(32)), front = z.optional(z.string().check(z.maxLength(100)));
+const named = z.string().check(z.minLength(1), z.maxLength(32)), its = z.string().check(z.maxLength(100)), front = z.optional(its);
 export const BrowserInput = z.discriminatedUnion("type", [
   z.object({ type: z.literal("open"), url: z.string().check(z.minLength(1), z.maxLength(2_048)) }),
   z.object({ type: z.enum(["take", "give", "close", "back", "forward", "reload"]) }),
-  z.object({ type: z.literal("close_window"), window: z.string().check(z.maxLength(100)) }),
+  z.object({ type: z.literal("close_window"), window: its }),
+  z.object({ type: z.literal("answer"), dialog: its, accept: z.boolean(), text: z.optional(z.string().check(z.maxLength(100_000))) }),
+  z.object({ type: z.literal("pick"), pick: its, value: z.optional(its) }),
   z.object({ type: z.literal("copy"), n: z.int(), front }),
   z.object({ type: z.literal("pointer"), do: z.enum(["move", "down", "up"]), x: part, y: part, button: z._default(z.int().check(z.gte(0), z.lte(4)), 0), buttons: z.int().check(z.gte(0), z.lte(31)), clicks: z._default(z.int().check(z.gte(0), z.lte(1_000)), 0), held, front }),
   z.object({ type: z.literal("wheel"), x: part, y: part, across: far, down: far, held, front }),

@@ -2,9 +2,10 @@
 // pages, and another one that shows the built client. An agent opens a page and works in it; the person sees it, takes
 // it over, writes Korean in it with an input method, copies and pastes, and gives it back. It hands the page to them with
 // a reason and waits, wherever they are and also once its turn is over, until they have done it: they also sign in there with
-// another site (sign-in-sites.ts), in the window that this opens, end a word where they began it as another one comes, and paste
-// a password over one that has closed as their connection was lost. They open a site themselves, and find a page again that they
-// had when its terminal was closed. browser-page-live.ts has the line between the two.
+// another site (sign-in-sites.ts), in the window that this opens, end a word where they began it as another one comes, paste a
+// password over one that has closed as their connection was lost, and answer what a form asks (form-site.ts). They open a site
+// themselves, and find a page again that they had when its terminal was closed. browser-page-live.ts has the line between the
+// two.
 // Then it times what they feel: from a key to the picture that shows it.
 //
 //   bun scripts/check.ts run --build bun scripts/browser-panel-live.ts
@@ -19,6 +20,7 @@ import { withLiveStack } from "./bench/live-stack.ts";
 import { summarize } from "./bench/stats.ts";
 import { ensureEvidenceDir, saveEvidence, withBrowser } from "./browser-page.ts";
 import { chromePath } from "./chrome-path.ts";
+import { formSite } from "./form-site.ts";
 import { signInSites } from "./sign-in-sites.ts";
 
 interface Check { name: string; ok: boolean; detail?: string }
@@ -423,6 +425,158 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await button(page, "넘겨받기").waitFor();
     await driver.navigate(at("/"));
   });
+  const form = formSite(), asks = page.getByRole("alertdialog"), said = async (): Promise<string> => /^(?:Nothing yet|Paid|Not paid|For .*)$/m.exec((await driver.read()).text)?.[0] ?? "";
+  await check("what a form asks is told to its agent with the press, shows as the page's words, and is answered by the person who takes it over", async () => {
+    await driver.navigate(form.url);
+    const pressed = await driver.click("#pays");
+    assert.ok(pressed.kind === "done" && pressed.dialog?.kind === "confirm" && pressed.dialog.says.startsWith("30,000원을 결제할까요?"), JSON.stringify(pressed));
+    await assert.rejects(driver.read(), { code: "browser_dialog_open" });
+    await asks.getByText(`${new URL(form.url).host}의 메시지`).waitFor();
+    assert.equal(await asks.getByRole("button").count(), 0);
+    await button(page, "넘겨받기").click();
+    await button(page, "확인").waitFor();
+    await until("a picture of its size", () => sharp(page));
+    await saveEvidence(page, evidence, "live-confirm.png");
+    await page.keyboard.press("Enter");
+    await asks.waitFor({ state: "detached" });
+    // the keyboard is the page's again, and a prompt takes it with the press
+    await page.mouse.click(...await on(page, 100, 180));
+    await page.getByRole("textbox", { name: "답" }).waitFor();
+    await page.keyboard.type("Lee");
+    await saveEvidence(page, evidence, "live-prompt.png");
+    await page.keyboard.press("Enter");
+    await asks.waitFor({ state: "detached" });
+    await button(page, "돌려주기").click();
+    await button(page, "넘겨받기").waitFor();
+    assert.equal(await said(), "For Lee");
+    const again = await driver.click("#pays");
+    assert.ok(again.kind === "done" && again.dialog);
+    await driver.answerDialog(again.dialog.id, false);
+    assert.equal(await said(), "Not paid");
+  });
+  await check("a form with something written in it asks whether it may be left, and one that asks without end is left by its address", async () => {
+    await button(page, "넘겨받기").click();
+    await page.getByText("내가 쓰고 있어요").waitFor();
+    await page.mouse.click(...await on(page, 100, 280));
+    await page.keyboard.type("ring twice");
+    const address = page.getByRole("textbox", { name: "주소", exact: true }), goes = async (url: string): Promise<void> => { await address.fill(url); await page.keyboard.press("Enter"); };
+    await goes(at("/second"));
+    await asks.getByText("이 페이지에서 나갈까요?").waitFor();
+    await saveEvidence(page, evidence, "live-leave.png");
+    await button(page, "머무르기").click();
+    await asks.waitFor({ state: "detached" });
+    await until("it stays", async () => await address.inputValue() === form.url.replace(/^http:\/\/|\/$/g, ""));
+    await goes(form.url);
+    await button(page, "나가기").click();
+    await asks.waitFor({ state: "detached" });
+    await until("it is empty again", async () => (await page.getByRole("heading", { name: "Order" }).count()) === 1 && await sharp(page));
+    await page.mouse.click(...await on(page, 100, 230));
+    for (const n of [1, 2, 3]) {
+      await asks.getByText(`Hello ${n}`, { exact: true }).waitFor();
+      await button(page, "확인").click();
+    }
+    // another site: one of the same runs beside this one, and would wait for it
+    await goes(`http://localhost:${site.port}/second`);
+    await page.getByRole("heading", { name: "Second" }).waitFor();
+    assert.equal(await asks.count(), 0);
+    await button(page, "돌려주기").click();
+    await button(page, "넘겨받기").waitFor();
+    await driver.navigate(at("/"));
+  });
+  await check("what a list, a date and a colour open stands over their place in the page, and it gets what the person chooses there, by keys and by the mouse", async () => {
+    await driver.navigate(form.url);
+    await button(page, "넘겨받기").click();
+    await page.getByText("내가 쓰고 있어요").waitFor();
+    await until("a picture of its size", () => sharp(page));
+    const list = page.getByRole("listbox", { name: "고르기" }), option = (name: string): Locator => list.getByRole("option", { name, exact: true }), field = page.locator("input[aria-label=고르기]"), before = form.said.length;
+    const says = async (...all: string[]): Promise<void> => { await until(all.join(), () => form.said.length >= before + all.length).catch(() => undefined); assert.deepEqual(form.said.slice(before), all); };
+    const from = performance.now();
+    await page.mouse.click(...await on(page, 100, 330));
+    await list.waitFor();
+    const took = Math.round(performance.now() - from), under = async (bottom: number): Promise<void> => {
+      const [left, top] = await on(page, 20, bottom), [right] = await on(page, 340, bottom), { x, y, width } = (await list.boundingBox())!;
+      assert.ok([x - left, y - top, width - (right - left)].every((off) => Math.abs(off) < 2), `right under its field, and as wide: ${JSON.stringify([x, y, width, left, top, right])}`);
+    };
+    await under(350);
+    assert.deepEqual(await list.getByRole("option").allTextContents(), ["받을 곳", "서울", "인천", "수원", "대전", "부산", "제주"]);
+    for (const key of ["ArrowDown", "ArrowDown"]) await page.keyboard.press(key);
+    await saveEvidence(page, evidence, "live-list.png");
+    await page.keyboard.press("Enter");
+    await says("where 인천");
+    await list.waitFor({ state: "detached" });
+    // the keyboard is the page's again, whose field has it still
+    await page.keyboard.press("Space");
+    await option("인천").and(page.locator("[aria-selected=true]")).waitFor();
+    // one that cannot be had stays where it is
+    await option("제주").click({ force: true });
+    await option("부산").click();
+    await says("where 인천", "where 부산");
+    await page.mouse.click(...await on(page, 100, 330));
+    await list.waitFor();
+    await page.keyboard.press("Escape");
+    await list.waitFor({ state: "detached" });
+    // its sign alone opens the calendar of a date, as in any browser
+    await page.mouse.click(...await on(page, 320, 380));
+    await field.waitFor();
+    assert.deepEqual(await field.evaluate((one) => { const { type, value, min } = one as unknown as Record<"type" | "value" | "min", string>; return [type, value, min]; }), ["date", "2026-12-27", "2026-12-01"]);
+    await saveEvidence(page, evidence, "live-date.png");
+    await field.fill("2026-12-31");
+    await page.keyboard.press("Enter");
+    await field.waitFor({ state: "detached" });
+    await page.mouse.click(...await on(page, 100, 430));
+    await field.fill("#2f6f4e");
+    await page.mouse.click(...await on(page, 100, 90));
+    await field.waitFor({ state: "detached" });
+    await page.mouse.click(...await on(page, 100, 480));
+    await list.waitFor();
+    await under(500);
+    await option("오후").click();
+    await says("where 인천", "where 부산", "day 2026-12-31", "tint #2f6f4e", "beside 오후");
+    await until("it shows them", () => sharp(page));
+    await saveEvidence(page, evidence, "live-chosen.png");
+    await button(page, "돌려주기").click();
+    await button(page, "넘겨받기").waitFor();
+    await driver.navigate(at("/"));
+    return `the list was there ${took} ms after the press`;
+  });
+  await check("a list of which they can choose several is in the picture as Chrome draws it, whether it opens or stands open, and they use it there: none of ours comes over it", async () => {
+    await driver.navigate(form.url);
+    await button(page, "넘겨받기").click();
+    await page.getByText("내가 쓰고 있어요").waitFor();
+    await until("a picture of its size", () => sharp(page));
+    const before = form.said.length, all: string[] = [], says = async (what: string): Promise<void> => {
+      all.push(what);
+      await until(what, () => form.said.length >= before + all.length).catch(() => undefined);
+      assert.deepEqual([form.said.slice(before), await page.getByRole("listbox", { name: "고르기" }).count()], [all, 0]);
+    };
+    /** a press on that row of the list whose first one begins there */
+    const row = async (top: number, nth: number): Promise<void> => page.mouse.click(...await on(page, 420, top + (nth + 0.5) * 24)), DAYS = 21, EXTRAS = 151;
+    await row(DAYS, 0);
+    await says("days 월요일");
+    await page.keyboard.down("Control");
+    await row(DAYS, 2);
+    await says("days 월요일 수요일");
+    await row(DAYS, 0);
+    await page.keyboard.up("Control");
+    await says("days 수요일");
+    // this one opens with what is chosen by now, and stays until it is closed
+    await page.mouse.click(...await on(page, 420, 130));
+    await row(EXTRAS, 1);
+    await says("extras 포장 카드 리본");
+    await saveEvidence(page, evidence, "live-several.png");
+    await row(EXTRAS, 0);
+    await says("extras 카드 리본");
+    // by keys as well, from there on; one that cannot be had stays as it is
+    for (const key of ["ArrowDown", "ArrowDown", "Space"]) await page.keyboard.press(key);
+    await says("extras 카드");
+    await row(EXTRAS, 3);
+    await page.keyboard.press("Escape");
+    await row(DAYS, 1);
+    await says("days 화요일");
+    await button(page, "돌려주기").click();
+    await button(page, "넘겨받기").waitFor();
+    await driver.navigate(at("/"));
+  });
   await check("the person opens a site themselves, goes back and on, and it ends with its box", async () => {
     await page.goto(screenOf(other));
     await page.getByText("아직 열린 페이지가 없어요").waitFor();
@@ -465,7 +619,7 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
   });
   await check("no script of the client failed", async () => assert.deepEqual(faults, []));
   await context.close();
-  await sites.stop();
+  await Promise.all([sites.stop(), form.stop()]);
   return { checks, key_to_drawn_ms: echo.length > 0 ? summarize(echo) : null };
 }));
 await site.stop(true);

@@ -250,6 +250,21 @@ describe("client.browser control", () => {
     expect(calls.slice(2)).toEqual(Array(2).fill({ path: `/api/browser-panels/${PANEL.id}/control/act`, method: "POST", body: { action: { kind: "close-window" } }, key: "k-secret" }));
   });
 
+  it("answers the dialog that a page has open, with a text or an empty one where it asks for that", async () => {
+    const { calls, browser, transport } = wire(...Array.from({ length: 4 }, () => Response.json(DONE)));
+    const driver = browser.driver(PANEL.id, "k-secret");
+    expect([await driver.answerDialog("7", false), await driver.answerDialog("8", true, { text: "" })]).toEqual([DONE.result, DONE.result] as never);
+    expect(() => driver.answerDialog("", true)).toThrow("requires a non-empty dialog");
+    await using client = createOvisClient({ transport });
+    const keyed = { panelId: PANEL.id, controlKey: "k-secret", dialog: "9", accept: true };
+    expect(await invokeSurface(client, "browser.answer_dialog", keyed)).toEqual(DONE.result);
+    expect(await invokeSurface(client, "browser.answer_dialog", { ...keyed, text: "Kim" })).toEqual(DONE.result);
+    await expect(invokeSurface(client, "browser.answer_dialog", keyed, { readOnly: true })).rejects.toMatchObject({ code: "read_only" });
+    expect(calls.map(({ body }) => (body as { action: unknown }).action)).toEqual([
+      { kind: "answer-dialog", dialog: "7", accept: false }, { kind: "answer-dialog", dialog: "8", accept: true, text: "" }, { kind: "answer-dialog", dialog: "9", accept: true }, { kind: "answer-dialog", dialog: "9", accept: true, text: "Kim" },
+    ]);
+  });
+
   it("names the page or the window that a person means as they press there, where it is told which", async () => {
     const { calls, app } = fixture(...Array.from({ length: 2 }, () => Response.json({ control: CONTROL }))), input = { kind: "text", text: "Kim" } as const;
     for (const meant of ["t-1", undefined]) await app.input(PANEL.id, input, meant);

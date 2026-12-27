@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { BrowserInput, BrowserWord } from "../../../next/protocol/v1.ts";
 import { HcConnection } from "../../../packages/hc/connection.ts";
 import { FakeHcCore } from "../../../packages/hc/core.fake.ts";
-import { KEY_HEADER, type BrowserControl, type ControlFrame, type ControlState } from "../../../packages/protocol/browser-control.ts";
+import { KEY_HEADER, type BrowserControl, type ControlFrame, type ControlState, type PageDialog } from "../../../packages/protocol/browser-control.ts";
 import { BROWSER_PANELS_PATH } from "../../../packages/protocol/browser-panel.ts";
 import { withEnv, withTempDir } from "../../../packages/protocol/fs-test-helpers.ts";
 import { createHttpTransport, createNativeClient, type NativeClient } from "../../../packages/sdk/core.ts";
@@ -311,8 +311,8 @@ const click = { method: "POST", body: { input: { kind: "click", x: 1, y: 1 } } }
 /** The panel of pane `t1`, whose page only records, and its control's routes as they answer whoever asks. */
 async function controlled({ origin, token, context, sdk }: Served) {
   const navigated: string[] = [];
-  let frame: ((shown: ControlFrame) => void) | null = null;
-  const page = (): ControlledPage => fakePage(PAGE, () => undefined, { navigate: async (to) => { navigated.push(to); } });
+  let frame: ((shown: ControlFrame) => void) | null = null, dialog: PageDialog | undefined;
+  const page = (): ControlledPage => fakePage(PAGE, () => undefined, { navigate: async (to) => { navigated.push(to); }, dialog: () => dialog });
   const { browserPanels, core } = context.services;
   const controls = new BrowserControls({ panels: browserPanels!, machines: () => core.machines!.list(), localSnapshot: core.passiveSnapshot,
     openPage: async ({ onFrame }) => { frame = onFrame; return page(); } });
@@ -331,7 +331,7 @@ async function controlled({ origin, token, context, sdk }: Served) {
     return { status: response.status, body: await response.json() as Record<string, unknown> };
   };
   const { panel } = await sdk.browser.open("t1", PAGE);
-  return { controls, panel, at: `${BROWSER_PANELS_PATH}/${panel.id}/control`, navigated, show: (shown: ControlFrame): void => frame!(shown), call };
+  return { controls, panel, at: `${BROWSER_PANELS_PATH}/${panel.id}/control`, navigated, show: (shown: ControlFrame): void => frame!(shown), asks: (asked: PageDialog): void => { dialog = asked; }, call };
 }
 
 it("keeps an agent's control to this PC and its loopback, the page's frames to devices that drive, and the hold to the person", () =>
@@ -407,17 +407,19 @@ const windows: readonly (readonly [string, Who])[] = [
 
 it("tells an agent of a page the person holds nothing but that they hold it, and still shows it to their windows", () =>
   served(async (server) => {
-    const { context } = server, { at, show, call } = await controlled(server);
+    const { context } = server, { at, show, asks, call } = await controlled(server);
     await call(at, {}, { method: "POST", body: { pane_id: "t1" } });
     show({ data: "data:image/jpeg;base64,AAAA", width: 1280, height: 800 });
+    asks({ id: "7", kind: "alert", from: "localhost:5173", says: "Your balance is 30" });
     const told = async (who: Who, path = at) => {
       const { control, frame } = (await call(path, who)).body as unknown as ControlState;
-      return { holder: control?.holder, url: control?.url, title: control?.title, framed: frame !== null };
+      return { holder: control?.holder, url: control?.url, title: control?.title, framed: frame !== null, ...(control?.dialog && { says: control.dialog.says }) };
     };
-    const page = { url: PAGE, title: "App", framed: true };
+    const page = { url: PAGE, title: "App", framed: true, says: "Your balance is 30" };
     const nothing = { url: "", title: "", framed: false }, watcher = context.services.devices.pair(context.services.devices.startPairing().code, "Viewer", "watch")!;
     /** who only watches: here, or in another Ovis, which says so of them. One of before asks no more than without the picture */
-    const watching: readonly (readonly [string, Who, string])[] = [["a device", { auth: `Device ${watcher.token}` }, at], ["a device of another Ovis", { address: "100.64.0.7" }, `${at}?frame=0&watches=1`], ["a device of an older Ovis", { address: "100.64.0.7" }, `${at}?frame=0`]];
+    const watching: readonly (readonly [string, Who, string])[] = [["a device", { auth: `Device ${watcher.token}` }, at], ["a device of another Ovis", { address: "100.64.0.7" }, `${at}?frame=0&watches=1`], ["a device of an older Ovis", { address: "100.64.0.7" }, `${at}?frame=0`],
+      ["one that says there that it is an agent", { address: "100.64.0.7", headers: { "x-ovis-client": "sdk" } }, `${at}?frame=0&watches=1`]];
 
     for (const [name, who] of [...agents, ...windows]) expect([name, await told(who)]).toEqual([name, { holder: "agent", ...page }]);
     expect(code(await call(`${at}/input`, { window: true }, click))).toBe("200 ok");
@@ -429,7 +431,7 @@ it("tells an agent of a page the person holds nothing but that they hold it, and
     for (const [name, who, path] of watching) expect([name, await told(who, path)]).toEqual([name, { holder: "person", ...nothing }]);
     expect(code(await call(`${at}/hand-back`, { window: true }, { method: "POST" }))).toBe("200 ok");
     for (const [name, who] of agents) expect([name, await told(who)]).toEqual([name, { holder: "agent", ...page }]);
-    for (const [name, who, path] of watching) expect([name, await told(who, path)]).toEqual([name, { holder: "agent", ...page, framed: false }]);
+    for (const [name, who, path] of watching) expect([name, await told(who, path)]).toEqual([name, { holder: "agent", url: PAGE, title: "App", framed: false }]);
   }));
 
 it("lets no agent hand back or close a page the person holds; their window does both", () =>

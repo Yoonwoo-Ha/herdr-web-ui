@@ -2,7 +2,8 @@
  * An agent's own Chrome DevTools Protocol connection to the one page its control drives (browser-control.ts), for the
  * tools that drive a browser by it: Playwright's `chromium.connectOverCDP`, chrome-devtools-mcp's `--wsEndpoint`. The
  * connection sees one browser that holds one page, the control's, and the windows that this opens, each as Chrome tells of
- * one but that it runs already. `Browser.getVersion` and the `Target` domain are
+ * one: where the tool asks that, it waits for the tool before it runs (came), so that this hears also what its first script
+ * asks. `Browser.getVersion` and the `Target` domain are
  * answered here; the page's own commands go to sessions of the agent's own on it (headless-page.ts PageWire), apart
  * from the session the server draws the panel's frames on, so neither hears the other's events. A session the agent
  * opens under its own (a frame or a worker of the page, by `Target.setAutoAttach`) is the agent's too, and so is a
@@ -184,8 +185,8 @@ function thrown(code: BrowserRefusal): Record<string, unknown> {
 
 /** One connection. Its sessions are its own: a command naming any other is answered as Chrome answers an unknown one. */
 export class AgentCdp {
-  /** each session of the agent's: the page or the window it is on, and the session it was opened under, null for one on that itself */
-  private readonly sessions = new Map<string, { readonly on: PageWindow; readonly under: string | null }>();
+  /** each session of the agent's: the page or the window it is on, and the session it was opened under, null for one on that itself. That one says `ready` once the tool has it run there, or as it ends */
+  private readonly sessions = new Map<string, { readonly on: PageWindow; readonly under: string | null; readonly ready?: () => void }>();
   /** the browser sessions the agent asked for, answered as the browser is */
   private readonly browsers = new Set<string>();
   /** each session on the page opened through one of those, which hears of it */
@@ -205,6 +206,8 @@ export class AgentCdp {
   private readonly told = new Set<string>();
   /** the sessions the tool's auto-attach brings, or is bringing, by target; null while it brings none */
   private autoAttached: Map<string, Promise<string>> | null = null;
+  /** whether what it brings waits for the tool */
+  private holds = false;
   private closed = false;
   /** the person took the page */
   private paused = false;
@@ -213,12 +216,17 @@ export class AgentCdp {
     this.unlisten = page.wire.listen((event) => this.hear(event));
   }
 
-  /** The page opened a window: a tool that hears of targets, or is brought them, hears of this one. It may be closed again before that. */
+  /**
+   * The page opened a window: a tool that hears of targets, or is brought them, hears of this one, which waits for that where the
+   * tool wants it to. It may be closed again before.
+   */
   came(window: PageWindow): void {
     if (this.closed || this.paused) return;
     const { discover, autoAttached } = this;
     if (discover) void this.tells(window, discover).catch(() => undefined);
-    if (autoAttached) void this.brings(this.page, autoAttached).then(() => this.brings(window, autoAttached)).catch(() => undefined);
+    if (!autoAttached) return;
+    const brought = this.brings(this.page, autoAttached).then(() => this.brings(window, autoAttached)).catch(() => undefined);
+    if (this.holds) window.waitsFor(brought);
   }
 
   /** Everything the tool hears goes out here, and no event once the person took the page. */
@@ -323,6 +331,15 @@ export class AgentCdp {
         forwarded(answer);
       };
     }
+    // Chrome has a window run at the word of any session on it, or on the page that opened it. Only this server gives that, once
+    // every tool is ready: what is asked in its place does nothing, and is answered after all that was asked before
+    if (method === "Runtime.runIfWaitingForDebugger" && held.under === null) {
+      this.send("Runtime.releaseObjectGroup", { objectGroup: "" }, session, (answer) => {
+        held.ready?.();
+        forwarded(answer);
+      });
+      return undefined;
+    }
     // a session opened without flatten would carry its answers wrapped in Target.receivedMessageFromTarget, past this list
     this.send(method, method === "Target.setAutoAttach" ? { ...params, flatten: true } : params, session, heard);
     return undefined;
@@ -373,6 +390,7 @@ export class AgentCdp {
       // turned off, it lets them go
       case "Target.setAutoAttach": {
         if (via !== undefined) return {};
+        this.holds = params["autoAttach"] === true && params["waitForDebuggerOnStart"] === true;
         if (params["autoAttach"] === true) {
           const all = this.autoAttached ??= new Map();
           // the page it was opened by first, as a tool knows a window by that
@@ -469,7 +487,7 @@ export class AgentCdp {
   private async brings(one: PageWindow, all: NonNullable<AgentCdp["autoAttached"]>): Promise<void> {
     // turned off meanwhile
     if (this.autoAttached !== all) return;
-    const attaching = all.get(one.targetId) ?? this.attach(one);
+    const attaching = all.get(one.targetId) ?? this.attach(one, undefined, this.holds);
     all.set(one.targetId, attaching);
     await attaching.catch((error: unknown) => {
       if (all.get(one.targetId) === attaching) all.delete(one.targetId);
@@ -479,9 +497,9 @@ export class AgentCdp {
 
   /**
    * A new session on one of them, told as Chrome tells one: `Target.attachedToTarget` before the command's answer, on the
-   * session it was asked of (`via`, a browser session, or the connection's own).
+   * session it was asked of (`via`, a browser session, or the connection's own). A window that stands still yet waits for one that `holds` it.
    */
-  private async attach(one: PageWindow, via?: string): Promise<string> {
+  private async attach(one: PageWindow, via?: string, holds = false): Promise<string> {
     const targetInfo = await this.info(one);
     return one.wire.attach((id) => {
       if (this.closed || this.paused) {
@@ -493,9 +511,11 @@ export class AgentCdp {
         one.wire.detach(id);
         throw new CdpRefused(-32001, "Session with given id not found.");
       }
-      this.sessions.set(id, { on: one, under: null });
+      const { promise, resolve } = Promise.withResolvers<void>();
+      this.sessions.set(id, { on: one, under: null, ready: resolve });
       if (via !== undefined) this.via.set(id, via);
-      this.emit({ method: "Target.attachedToTarget", params: { sessionId: id, targetInfo, waitingForDebugger: false }, ...(via === undefined ? {} : { sessionId: via }) });
+      const waits = holds && one.waitsFor(promise);
+      this.emit({ method: "Target.attachedToTarget", params: { sessionId: id, targetInfo, waitingForDebugger: waits }, ...(via === undefined ? {} : { sessionId: via }) });
       return id;
     });
   }
@@ -514,6 +534,7 @@ export class AgentCdp {
 
   /** Drops a session and every one opened under it. */
   private forget(id: string): void {
+    this.sessions.get(id)?.ready?.();
     this.sessions.delete(id);
     this.via.delete(id);
     for (const [request, { sessionId }] of this.coming) if (sessionId === id) this.coming.delete(request);
@@ -590,7 +611,10 @@ export class AgentCdp {
     // a call Chrome has not answered waits for nothing now
     for (const cancel of this.pending.keys()) cancel();
     this.pending.clear();
-    for (const [id, { on, under }] of this.sessions) if (under === null) on.wire.detach(id);
+    for (const [id, { on, under, ready }] of this.sessions) {
+      ready?.();
+      if (under === null) on.wire.detach(id);
+    }
     this.sessions.clear();
     this.via.clear();
     this.browsers.clear();

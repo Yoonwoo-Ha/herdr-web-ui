@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it } from "bun:test";
 import { act } from "react";
-import type { ControlFrame, ControlState, PersonInput } from "../../../../packages/protocol/browser-control.ts";
+import type { ControlFrame, ControlState, PageDialog, PersonInput } from "../../../../packages/protocol/browser-control.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { BrowserControlView } from "./BrowserControlView.tsx";
@@ -46,6 +46,54 @@ it("lets the window in front of the page be closed while there is one, and waits
   expect(page.one(".browser-control-page").textContent).toBe("Loading…");
   await act(async () => { page.one(".browser-control-window").click(); });
   expect(inputs).toEqual([{ kind: "close-window" }]);
+});
+
+it("has whoever types into the page answer its dialog with the keyboard, and type there again after it, and nobody else", async () => {
+  const inputs: PersonInput[] = [], shown = (dialog?: PageDialog) => page.render(<SettingsProvider><input id="elsewhere" /><BrowserControlView state={{ seq: 1, control: { ...control!, ...(dialog && { dialog }) }, frame: null }} onInput={(input) => inputs.push(input)} onHandBack={() => undefined} /></SettingsProvider>);
+  const focused = (): string => { const { activeElement: at } = page.window.document; return at?.id || at?.textContent || at?.localName || ""; }, asks = { from: "shop.example", says: "Your name?" };
+  await shown();
+  const field = page.one<HTMLTextAreaElement>(".browser-control-page textarea");
+  field.focus();
+  await shown({ ...asks, id: "1", kind: "prompt", value: "Kim" });
+  expect(focused()).toBe("input");
+  await shown({ ...asks, id: "2", kind: "confirm" });
+  expect(focused()).toBe("OK");
+  // a key that is down since before it came
+  const again = new page.window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter", repeat: true });
+  await act(async () => { page.window.document.activeElement!.dispatchEvent(again); });
+  expect(again.defaultPrevented).toBe(true);
+  await shown();
+  expect([page.window.document.activeElement === (field as unknown), inputs]).toEqual([true, []]);
+  // an input method that writes there still is not cut short, and whoever is somewhere else stays there
+  field.value = "ㅎ";
+  await shown({ ...asks, id: "3", kind: "confirm" });
+  expect(focused()).toBe("textarea");
+  page.one("#elsewhere").focus();
+  await shown({ ...asks, id: "4", kind: "confirm" });
+  await shown();
+  expect(focused()).toBe("elsewhere");
+});
+
+it("shows the dialog of the page as the page's words, whoever has it, and answers that one by a press of a person", async () => {
+  const inputs: PersonInput[] = [], shown = async (dialog: PageDialog | undefined): Promise<(string | null)[]> => {
+    await page.render(<SettingsProvider><BrowserControlView state={{ seq: 1, control: { ...control!, ...(dialog && { dialog }) }, frame: null }} onInput={(input) => inputs.push(input)} onHandBack={() => undefined} /></SettingsProvider>);
+    return [...page.container.querySelectorAll(".browser-control-dialog :is(p, button)")].map((part) => part.textContent);
+  };
+  const press = (name: string): Promise<void> => act(async () => { [...page.container.querySelectorAll<HTMLButtonElement>(".browser-control-dialog button")].find((button) => button.textContent === name)!.click(); });
+  const asks = { id: "1", from: "shop.example", says: "Pay 30?" };
+  expect(await shown(undefined)).toEqual([]);
+  expect(await shown({ ...asks, kind: "confirm" })).toEqual(["shop.example says", "Pay 30?", "Cancel", "OK"]);
+  await press("Cancel");
+  await press("OK");
+  expect(await shown({ ...asks, id: "2", kind: "alert", from: "" })).toEqual(["This page says", "Pay 30?", "OK"]);
+  expect(await shown({ ...asks, id: "3", kind: "leave", says: "" })).toEqual(["shop.example says", "Leave this page? What you wrote there may be lost.", "Stay on the page", "Leave the page"]);
+  await press("Leave the page");
+  await shown({ ...asks, id: "4", kind: "prompt", value: "Kim" });
+  expect(page.one<HTMLInputElement>(".browser-control-dialog input").value).toBe("Kim");
+  await press("OK");
+  expect(inputs).toEqual([
+    { kind: "answer-dialog", dialog: "1", accept: false }, { kind: "answer-dialog", dialog: "1", accept: true }, { kind: "answer-dialog", dialog: "3", accept: true }, { kind: "answer-dialog", dialog: "4", accept: true, text: "Kim" },
+  ]);
 });
 
 /** What a frame is that is drawn, and one that is not yet. */

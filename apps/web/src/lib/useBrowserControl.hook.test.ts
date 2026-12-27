@@ -43,7 +43,7 @@ async function mount(requests: ReturnType<typeof server>["requests"], pauseHidde
   await page.render(createElement(Probe));
   return {
     get state() { return view?.state ?? null; },
-    input(given: PersonInput, seen: string) { view!.input(given, seen); },
+    input(given: PersonInput, seen: string | undefined) { view!.input(given, seen); },
     async show(panelId: string | null) { await act(async () => { show(panelId); }); },
     async hide(now: boolean) { hidden = now; await act(async () => { page!.window.document.dispatchEvent(new page!.window.Event("visibilitychange")); }); },
   };
@@ -100,7 +100,8 @@ it("says with each input what somebody saw as they did it, whatever stands in fr
   await act(async () => { reads[1]!.answer.resolve(driven(2, { target_id: "window", window: true })); });
   for (const input of [{ kind: "click", x: 1, y: 2 }, { kind: "text", text: "secret" }, { kind: "scroll", dx: 0, dy: 1 }] as const) mounted.input(input, "page");
   mounted.input({ kind: "close-window" }, "window");
-  expect(asked).toEqual([["press", undefined], ["click", "page"], ["text", "page"], ["scroll", "page"], ["close-window", "window"]]);
+  mounted.input({ kind: "answer-dialog", dialog: "7", accept: true }, undefined);
+  expect(asked).toEqual([["press", undefined], ["click", "page"], ["text", "page"], ["scroll", "page"], ["close-window", "window"], ["answer-dialog", undefined]]);
 });
 
 it("turns the wheel in the page or the window that it was turned over, and in no other", async () => {

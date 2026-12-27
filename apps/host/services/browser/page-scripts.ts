@@ -124,3 +124,57 @@ export const shapeScript = (x: number, y: number): string => `(() => {
   letters.setEnd(node, Math.min(node.length, n + 1));
   return [...letters.getClientRects()].some(({ left, right, top, bottom }) => x >= left && x <= right && y >= top && y <= bottom) ? "text" : "default";
 })()`;
+
+/** So many options of a list are told at most, and so many letters of each. */
+const MOST_OPTIONS = 1_000, MOST_LABEL = 100;
+/**
+ * The field whose list or picker is open (page-fields.ts PagePick), or the frame that has the keyboard, by where it is and how
+ * much larger the page shows it than it is; null where there is neither. The next scripts find it as `ovis`. A list that is
+ * drawn in the page itself is in its pictures, and stays as it is: one of the page's own, and any of which several can be chosen.
+ */
+export const openFieldScript = `(() => {
+  const OPEN = ":is(select, input):open";
+  let at = document.activeElement;
+  while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+  const field = document.querySelector(OPEN) ?? (at?.matches(OPEN) ? at : null), it = field ?? (at?.localName === "iframe" || at?.localName === "frame" ? at : null);
+  if (!it || (it.localName === "select" && (it.multiple || getComputedStyle(it, "::picker(select)").appearance === "base-select"))) return null;
+  const { x, y, width, height } = it.getBoundingClientRect();
+  if (!field) {
+    (globalThis.ovis ??= {}).frame = it;
+    const wide = width / it.offsetWidth || 1, high = height / it.offsetHeight || 1;
+    return { x: x + it.clientLeft * wide, y: y + it.clientTop * high, wide, high };
+  }
+  const place = { x, y, width, height };
+  if (it.localName === "input") {
+    globalThis.ovis = { field };
+    return { ...place, kind: it.type, value: it.value, min: it.min || undefined, max: it.max || undefined, step: it.step || undefined };
+  }
+  const options = [...it.options].filter((one) => ![one, one.parentElement].some((shown) => getComputedStyle(shown).display === "none")), chosen = options.indexOf(it.selectedOptions[0]);
+  globalThis.ovis = { field, options };
+  return {
+    ...place, kind: "list", value: chosen < 0 ? "" : String(chosen), more: Math.max(0, options.length - ${MOST_OPTIONS}) || undefined,
+    options: options.slice(0, ${MOST_OPTIONS}).map((one) => {
+      const { parentElement: group } = one;
+      return { label: one.label.slice(0, ${MOST_LABEL}), group: group.localName === "optgroup" ? group.label.slice(0, ${MOST_LABEL}) : undefined, off: one.matches(":disabled") || undefined };
+    }),
+  };
+})()`;
+
+/** Closes what is open still, as no key closed it. */
+export const closeFieldScript = `ovis.field.matches(":open") && (ovis.field.blur(), ovis.field.focus())`;
+
+/** Gives the field found last that value, unless it has gone, has it already or does not take it. */
+export const chooseScript = (value: string): string => `(() => {
+  const { field, options } = ovis, value = ${JSON.stringify(value)}, before = field.value;
+  if (!field.isConnected || field.matches(":disabled")) return;
+  if (options) {
+    const option = options[value === "" ? -1 : Number(value)];
+    if (![...field.options].includes(option) || option.selected || option.matches(":disabled")) return;
+    option.selected = true;
+  } else {
+    if (value === before) return;
+    field.value = value;
+    if (field.value !== value) { field.value = before; return; }
+  }
+  for (const type of ["input", "change"]) field.dispatchEvent(new Event(type, { bubbles: true, composed: type === "input" }));
+})()`;
