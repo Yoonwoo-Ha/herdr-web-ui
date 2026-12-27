@@ -1,9 +1,10 @@
 import { expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Workspace } from "../protocol/v1.ts";
 import { Repos } from "./repos.ts";
+import { baseOf, standsAt } from "./worktrees.ts";
 
 function made(): { root: string; git: (folder: string, ...args: string[]) => void; [Symbol.dispose](): void } {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "repos-")));
@@ -63,3 +64,51 @@ it("takes the runtime's word where git's files say nothing", async () => {
   writeFileSync(join(root, "odd/.git"), "gitdir: //elsewhere/share\n");
   expect(told(await new Repos().place([workspace("gone", join(root, "gone"), { repo }), workspace("odd", join(root, "odd"))]))).toEqual([["gone", repo, undefined], ["odd", undefined, undefined]]);
 });
+
+it("begins a branch at the pull request its base names, and not at another branch of that name", async () => {
+  using here = made();
+  const { root, git } = here, commit = (folder: string, of: string): string => Bun.spawnSync(["git", "-C", join(root, folder), "rev-parse", of]).stdout.toString().trim();
+  mkdirSync(join(root, "forge"));
+  git("forge", "init", "-q", "-b", "main");
+  git("forge", "commit", "-q", "--allow-empty", "-m", "one");
+  git("forge", "clone", "-q", ".", "../shop");
+  git("forge", "commit", "-q", "--allow-empty", "-m", "theirs");
+  git("forge", "update-ref", "refs/pull/42/head", "HEAD");
+  const pulled = commit("forge", "HEAD"), shop = join(root, "shop"), of = (branch: string, base = "refs/pull/42/head") => baseOf(shop, branch, base).catch((error: Error) => error.message);
+  expect(await of("fix/cart")).toBe(pulled);
+  expect(await of("fix/cart", "v1.2")).toBe("v1.2");
+  expect(await of("fix/cart", "refs/pull/7/head")).toMatch(/couldn't find remote ref/);
+  // one that is only behind comes along, as with gh: it has nothing of its own
+  git("shop", "branch", "behind", "main");
+  expect([await of("behind"), commit("shop", "behind")]).toEqual([pulled, pulled]);
+  // one with more on top is that branch too, and keeps it
+  git("shop", "checkout", "-q", "-b", "ahead", pulled);
+  git("shop", "commit", "-q", "--allow-empty", "-m", "more");
+  const more = commit("shop", "ahead");
+  expect([await of("ahead"), commit("shop", "ahead")]).toEqual([pulled, more]);
+  const stands = () => standsAt(shop, "refs/pull/42/head").then(() => "it does", (error: Error) => error.message);
+  expect(await stands()).toBe("it does");
+  // where it is checked out nothing is moved from under its files
+  git("shop", "checkout", "-q", "main");
+  const old = commit("shop", "main");
+  expect([await of("main"), commit("shop", "main"), await stands()]).toEqual([pulled, old, "it does"]);
+  git("shop", "commit", "-q", "--allow-empty", "-m", "mine");
+  expect([await of("main"), await stands()]).toEqual(Array(2).fill("There is already another branch called main here"));
+});
+
+it("begins several pull requests at once, each at its own commit, and leaves no ref of them", async () => {
+  using here = made();
+  const { root, git } = here, shop = join(root, "shop"), said = (folder: string, ...args: string[]): string => Bun.spawnSync(["git", "-C", join(root, folder), ...args]).stdout.toString().trim();
+  mkdirSync(join(root, "forge"));
+  git("forge", "init", "-q", "-b", "main");
+  git("forge", "commit", "-q", "--allow-empty", "-m", "one");
+  git("forge", "clone", "-q", ".", "../shop");
+  const numbers = Array.from({ length: 12 }, (_, at) => at + 1);
+  for (const number of numbers) { git("forge", "commit", "-q", "--allow-empty", "-m", `pull ${number}`); git("forge", "update-ref", `refs/pull/${number}/head`, "HEAD"); }
+  const wanted = numbers.map((number) => said("forge", "rev-parse", `refs/pull/${number}/head`));
+  // whoever else fetches reads that
+  writeFileSync(join(shop, ".git/FETCH_HEAD"), "another's");
+  expect(await Promise.all(numbers.map((number) => baseOf(shop, `fix/${number}`, `refs/pull/${number}/head`)))).toEqual(wanted);
+  expect(readFileSync(join(shop, ".git/FETCH_HEAD"), "utf8")).toBe("another's");
+  expect(said("shop", "for-each-ref", "--format=%(refname)").split("\n").sort()).toEqual(["refs/heads/main", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+}, 20_000);

@@ -22,6 +22,9 @@ const SENTENCES: readonly (readonly [RegExp, string])[] = [
   [/^(.+) is also open in (.+)\. Close that first$/s, "다른 곳에서도 열려 있어요. 먼저 닫으세요: $2"],
   [/^Git still lists the worktree\. Its files are at (.+)$/s, "Git 목록에 워크트리가 남아 있어요. 파일은 여기에 있어요: $1"],
   [/^There are Git submodules in (.+), and what was committed in them may be nowhere else$/s, "안에 Git 서브모듈이 있어요. 거기서 커밋한 것이 다른 곳에 없을 수 있어요: $1"],
+  [/^(?:Preparing worktree [^\n]*\s)?fatal: '(.+?)' is already (?:checked out|used by worktree) at '(.+)'$/s, "$1 브랜치는 이미 다른 체크아웃에 있어요. 그 폴더에서 시작하세요: $2"],
+  [/^There is already another branch called (.+) here$/s, "이름이 같은 다른 브랜치가 이미 있어요: $1"],
+  [/^The pull request was changed just now\. Start again$/, "풀 리퀘스트가 방금 바뀌었어요. 다시 시작하세요."],
   [/^Git did not answer in time$/, "Git이 제때 대답하지 않았어요."],
   [/^The checkout is at (.+), but no terminal opened in it: (.+)$/s, "체크아웃은 $1에 있지만 터미널을 열지 못했어요. …"],
   // tabs and panes

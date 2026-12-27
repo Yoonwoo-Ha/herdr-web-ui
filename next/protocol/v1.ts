@@ -309,7 +309,8 @@ const GivenName = z.optional(z.string().check(z.trim(), z.minLength(1), z.maxLen
 export const Change = z.discriminatedUnion("do", [
   z.object({ do: z.literal("new_workspace"), folder: z.string().check(z.minLength(1)), name: GivenName, start: z.optional(Start) }),
   z.object({ do: z.literal("close_workspace"), workspace: id }),
-  z.object({ do: z.literal("new_tab"), workspace: id, folder: z.optional(z.string()), name: GivenName, start: z.optional(Start) }),
+  /** `base`: the pull request that the checkout there has to be of, as a branch may only be called the same. */
+  z.object({ do: z.literal("new_tab"), workspace: id, folder: z.optional(z.string()), base: z.optional(z.string().check(z.maxLength(200))), name: GivenName, start: z.optional(Start) }),
   /** A checkout of `branch` as a workspace of its own: a new branch from `base`, or from where the main checkout is, or one that is there already. */
   z.object({ do: z.literal("new_worktree"), workspace: id, branch: z.string().check(z.trim(), z.minLength(1), z.maxLength(200)), base: z.optional(z.string().check(z.trim(), z.minLength(1), z.maxLength(200))), name: GivenName, start: z.optional(Start) }),
   /** Opens a checkout that is there, or answers where it is open. */

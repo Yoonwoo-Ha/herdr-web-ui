@@ -9,6 +9,7 @@ import { timeOf } from "./chat/foot.tsx";
 import { t as chat } from "./chat/words.ts";
 import { ROW } from "./box/frame.tsx";
 import { t as files } from "./box/words.ts";
+import { AddressFields, calledBy, gitWords, holdsSecret, isAddress, toBegin, useAddress, wordsFor } from "./git-address.tsx";
 import { closeOver, go } from "./go.ts";
 import { assign, goneIn, groupIn, keepGroup } from "./group-edit.ts";
 import { groupsNow, machineOf } from "./groups.ts";
@@ -26,6 +27,7 @@ import { saved, settingsVersion, subscribeSettings, touch } from "./settings.ts"
 import { startsWith } from "./starts.ts";
 import { fetch, HOME, isOwn, NARROW, SERVED, today } from "./way.ts";
 import { language, t } from "./words.ts";
+import { used } from "./used.ts";
 import { viewed } from "./workspaces.ts";
 import { draftOf, keepDraft, newTree, TreeFields, treeName, Trees, treeWords, type Tree } from "./worktree.tsx";
 
@@ -45,15 +47,17 @@ const WORDS = {
 }[language];
 type Earlier = Conversations["conversations"][number];
 /** What somebody wrote into the form of a workspace, or of new work, and has not begun: it stays in this tab, for whoever looks something up in between. */
-interface Written { folder?: string | undefined; name?: string; first?: string; /** What the agent may do and what it runs at, where that was chosen here: a draft begins as it was, or not at all. */ may?: { agent: string; permission: string } | undefined; how?: { agent: string; model?: string; effort?: string } | undefined; group?: { name: string | null } | undefined; /** The last that was begun here, from the moment it is asked for: nobody knows what came of it until the PC says that it is there or refuses it. Whatever else is written or thrown away, it stays till then. */ began?: string | undefined }
+interface Written { folder?: string | undefined; /** The address it begins at, where that is no folder. */ git?: string | undefined; name?: string; first?: string; /** What the agent may do and what it runs at, where that was chosen here: a draft begins as it was, or not at all. */ may?: { agent: string; permission: string } | undefined; how?: { agent: string; model?: string; effort?: string } | undefined; group?: { name: string | null } | undefined; /** The last that was begun here, from the moment it is asked for: nobody knows what came of it until the PC says that it is there or refuses it. Whatever else is written or thrown away, it stays till then. */ began?: string | undefined }
 const WRITTEN = "ovis:next-new-work";
 const written = new Map<string, Written>((() => { try { return JSON.parse(sessionStorage.getItem(WRITTEN) ?? "[]"); } catch { return []; } })());
 /** What was begun and may not have been, with what somebody wrote there since: none of the words is lost, and else the newer goes. */
 const joined = (was: Written, since: Written | undefined): Written => ({ ...was, ...since, first: [...new Set([was.first, since?.first])].filter(Boolean).join("\n\n") });
+/** An address may hold a secret, so none is written down: it stays as long as this page. */
+const withoutAddress = (one: Written): Written => ({ ...one, git: undefined, folder: one.folder && isAddress(one.folder) ? undefined : one.folder });
 function write(form: string, now: Written | null): void {
   const all = now ? { ...written.get(form), ...now } : {};
   if (Object.values(all).some(Boolean)) written.set(form, all); else written.delete(form);
-  try { sessionStorage.setItem(WRITTEN, JSON.stringify([...written])); } catch { /* until the page is closed */ }
+  try { sessionStorage.setItem(WRITTEN, JSON.stringify([...written].map(([name, one]) => [name, withoutAddress(one)]))); } catch { /* until the page is closed */ }
   for (const tell of listeners) tell();
 }
 const listeners = new Set<() => void>(), hear = (tell: () => void): () => void => { listeners.add(tell); return () => { listeners.delete(tell); }; };
@@ -63,7 +67,7 @@ const runsOf = (was: Written): Written => ({ ...was.may && { may: was.may }, ...
 const wordsOf = (was: Written): Written => was.first?.trim() ? { first: was.first, ...runsOf(was) } : {};
 /** Only the folder, a first message and what the agent may do stay where nobody knows whether the start came through: a name would leak into the next work. */
 const keptOf = (was: Written | undefined): Written | null => {
-  const kept: Written = { ...was?.folder && { folder: was.folder }, ...was && { ...wordsOf(was), ...runsOf(was) } };
+  const kept: Written = { ...was?.folder && { folder: was.folder }, ...was?.git && { git: was.git }, ...was && { ...wordsOf(was), ...runsOf(was) } };
   return Object.keys(kept).length > 0 ? kept : null;
 };
 /** What is being begun waits under a name of its own, `going:<id> <form>`, for the PC's answer: a phone may throw the page away before it comes. Then its folder and message stand before what was written there since. */
@@ -78,7 +82,7 @@ const asking = new Set<string>();
 /** Also what is on its way with work that is being begun: it does not come back when the PC refuses that. */
 function throwAway(form: string): void {
   for (const name of [...written.keys()]) if (name.startsWith("going:") && name.endsWith(` ${form}`)) write(name, null);
-  write(form, { folder: undefined, name: "", first: "", may: undefined, how: undefined, group: undefined });
+  write(form, { folder: undefined, git: undefined, name: "", first: "", may: undefined, how: undefined, group: undefined });
 }
 /** By what the address names, the PC and the kind of work that somebody chose in the form: they stay as long as what was written there. */
 const CHOSEN = "ovis:next-new-pc";
@@ -167,6 +171,8 @@ const PAIR = "grid grid-cols-2 gap-3 *:only:col-span-full sheet:grid-cols-1";
 function Form({ place, pcs, pc, own, workspace, earlier, tree: wants, setTree, outbox, open, setBusy, children }: Around & { /** What the address names. */ place: string; outbox: Outbox; tree: Making; setTree: (tree: Making) => void; pcs: readonly PcView[]; pc: PcView; own: PcView; workspace: Workspace | undefined; /** Somebody came for a conversation there was before. */ earlier: boolean; children: ReactNode }) {
   const known = recent(pc);
   const /* herdr gives the number of a workspace again */ begun = `${pc.address}|${workspace?.id ?? ""}|${workspace?.name ?? ""}`, usual = workspace ? workFolder(pc, workspace) : known[0] ?? "~", [folder, pickFolder] = useState(() => (workspace?.folder === undefined && written.get(begun)?.folder) || usual), [browsing, setBrowsing] = useState(false), [every, showEvery] = useState(false), [pressed, setPressed] = useState(false), [meant, setMeant] = useState<string | null>(null);
+  /** Begins at an address and not in a folder; null for a folder. */
+  const [git, setGit] = useState(() => workspace ? null : written.get(begun)?.git ?? null), [refused, refuse] = useState(false), at = useAddress(pc, git), inFolder = git === null ? folder : "";
   const [anew] = useState(() => !askedSince.has(pc.address));
   useEffect(() => { askedSince.add(pc.address); }, []);
   // work begun now would begin beside the folder somebody just gives a name
@@ -179,13 +185,13 @@ function Form({ place, pcs, pc, own, workspace, earlier, tree: wants, setTree, o
   // the one that was started last may not be on this PC, and then it is a plain terminal, as in today's Ovis; null until that is known
   const agent = picked === "" ? "" : agents === null ? null : agents.some(({ id }) => id === picked) ? picked : "";
   // `maybe`: what nobody answered for. It is begun once more only as it was, and by somebody who was told
-  const [state, setState] = useState<{ sending?: true; pane?: string; /** Not every PC tells at once that an agent runs there. */ agent?: boolean; failed?: string; maybe?: Change }>({});
+  const [state, setState] = useState<{ sending?: true; /** What is done just now, where that takes several. */ step?: string; pane?: string; /** Not every PC tells at once that an agent runs there. */ agent?: boolean; failed?: string; maybe?: Change }>({});
   /** What was begun here before may have been: whoever begins now is told so first, also in a form that was opened anew. */
   const unsure = useSyncExternalStore(hear, () => !!written.get(begun)?.began);
   const { pane: made = null, failed } = state, starting = state.sending || (made !== null && isOn(pc)), stands = made !== null && paneOf(pc, made) !== undefined;
   useSyncExternalStore(subscribeSettings, settingsVersion);
   // that of the last work in this folder, until somebody chose here
-  const groups = groupsNow(), [grouped, setGrouped] = useState(() => written.get(begun)?.group?.name), group = !groups ? null : grouped === undefined ? groupIn(pc.address, folder, groups.names) : groups.names.find((name) => name === grouped) ?? null;
+  const groups = groupsNow(), [grouped, setGrouped] = useState(() => written.get(begun)?.group?.name), group = !groups ? null : grouped === undefined ? groupIn(pc.address, inFolder, groups.names) : groups.names.find((name) => name === grouped) ?? null;
   const live = pc.connection === "live", choose = <T,>(before: T, pick: (value: T) => void) => (value: T): void => { pick(value); if (value !== before) setState({}); }, setFolder = choose(folder, (one: string) => { pickFolder(one); write(begun, { folder: one === usual ? undefined : one }); setPressed(false); setMeant(null); }), setPicked = choose<string | null>(agent, (agent) => { pickAgent(agent ?? ""); plan({ ...planned, agent: agent ?? undefined }); });
   /** What an agent is started with: as in the settings, but for what was chosen here, and only what this PC knows of it. */
   const kept = startsWith(agent ?? "", pcOf(own)?.settings, pcOf(pc)?.settings), one = agents?.find(({ id }) => id === agent);
@@ -221,7 +227,7 @@ function Form({ place, pcs, pc, own, workspace, earlier, tree: wants, setTree, o
   // it stays that one while its shell goes elsewhere
   if (wants && from && meant !== from.id) setMeant(from.id);
   // no form turns into another one by itself: Enter would begin something else than was meant
-  const tree = workspace || from || meant !== null ? wants : null;
+  const tree = git === null && (workspace || from || meant !== null) ? wants : null;
   const plan = (tree: Tree): void => { keepDraft(begun, tree); setPlanned(tree); };
   /** What was chosen is chosen for this agent, whichever is started elsewhere meanwhile. */
   const pin = (): void => plan({ ...planned, agent: agent ?? picked });
@@ -229,7 +235,7 @@ function Form({ place, pcs, pc, own, workspace, earlier, tree: wants, setTree, o
   const path = useRef<HTMLInputElement>(null), showEnd = (): void => { requestAnimationFrame(() => { const field = path.current; if (field && field !== document.activeElement) field.scrollLeft = field.scrollWidth; }); };
   useEffect(showEnd, [folder, tree]);
   // terminals that are in no workspace have no folder in common, but a worktree has its own
-  const asks = workspace?.folder === undefined && !(workspace && tree), unmade = asks && naming !== null && naming.name.trim() !== "";
+  const asks = git === null && workspace?.folder === undefined && !(workspace && tree), unmade = asks && naming !== null && naming.name.trim() !== "";
   const start = async (asked: Change): Promise<void> => {
     // the same again is another start: its first message is another one, or nobody would hear that it went
     const change: Change = asked === maybe && "start" in asked && asked.start?.first ? { ...asked, start: { ...asked.start, first: { ...asked.start.first, request: uuid() } } } : asked;
@@ -258,9 +264,9 @@ function Form({ place, pcs, pc, own, workspace, earlier, tree: wants, setTree, o
     else if (written.get(begun)?.began === began) write(begun, { began: "failed" in outcome || asking.has(wrote?.began ?? "") ? wrote?.began : undefined });
     // nor do words come back that somebody threw away meanwhile
     if (!("pane" in outcome) && !(going && !written.has(going))) write(begun, joined(("failed" in outcome ? wrote && { ...wrote, began: undefined } : saved) ?? {}, written.get(begun)));
-    if ("pane" in outcome && asks && "folder" in change && change.folder) rememberFolder(pc, change.folder);
+    if ("pane" in outcome && (asks || git !== null) && "folder" in change && change.folder) rememberFolder(pc, change.folder);
     if ("pane" in outcome && outcome.pane && groups && change.do !== "open_worktree") {
-      keepGroup(pc.address, folder, group);
+      keepGroup(pc.address, "folder" in change && change.folder || inFolder, group);
       // also into none: its id may have been that of another one before
       void assign(gone, own, pc, { id: outcome.pane }, group);
     }
@@ -278,9 +284,31 @@ function Form({ place, pcs, pc, own, workspace, earlier, tree: wants, setTree, o
   };
   const begin = (chosen: Start | undefined): void => void start({ ...from && tree ? { do: "new_worktree", workspace: from.id, branch: planned.branch.trim(), ...planned.base.trim() && { base: planned.base.trim() } } : workspace ? { do: "new_tab", workspace: workspace.id, ...folder ? { folder } : {} } : { do: "new_workspace", folder }, ...(tree ? treeName(planned) : name).trim() ? { name: (tree ? treeName(planned) : name).trim() } : {}, ...chosen ? { start: chosen } : {} });
 
+  /** What is at the address may have to be cloned before anything can begin there. */
+  const beginAt = async (chosen: Start | undefined): Promise<void> => {
+    setState({ sending: true });
+    const to = await toBegin(pc, git!, at, (step) => setState({ sending: true, step }));
+    if (isOwn(pc.address)) used("github_start");
+    // some of it may be done by now
+    if ("failed" in to) { at.again(); return setState(to); }
+    await start({ ...to, ...name.trim() && { name: name.trim() }, ...chosen && { start: chosen } });
+  };
+  const beginsAt = (written: string | null): void => { const secret = written !== null && holdsSecret(written), address = secret ? "" : written; refuse(secret); setGit(address); write(begun, { git: address || undefined }); setBrowsing(false); unname(() => null); setState({}); };
+  // it says what the work is about until somebody writes something else, and is no draft
+  const filled = useRef(""), about = git === null ? "" : wordsFor(at);
+  useEffect(() => {
+    if (about === filled.current || (git && at.busy)) return;
+    if (first === "" || first === filled.current) setFirst(about);
+    filled.current = about;
+  }, [about, git, at.busy]);
+  const SEGMENT = "min-h-7 min-w-0 flex-auto truncate rounded-sm px-2 text-sm font-medium text-dim hover:text-text aria-pressed:bg-tab aria-pressed:text-strong aria-pressed:shadow-thumb touch:min-h-10", SEGMENTS = "flex gap-0.5 rounded-md border border-hair bg-track p-0.5 shadow-sunk";
+  const source = !workspace && <div className={SEGMENTS} role="group" aria-label={gitWords.source}>
+    {([[false, gitWords.folder], [true, gitWords.git]] as const).map(([is, label]) => <button key={label} type="button" aria-pressed={(git !== null) === is} className={SEGMENT} onClick={() => { if ((git !== null) !== is) beginsAt(is ? "" : null); }}>{label}</button>)}
+  </div>;
+
   /** Whether it is a worktree, and which: all in one line. */
-  const where = (from ?? tree) && !earlier && <div className="flex gap-0.5 rounded-md border border-hair bg-track p-0.5 shadow-sunk" role="group" aria-label={treeWords.worktree}>
-    {([[null, workspace ? t.newTab : WORDS.newWorkspace], ["make", treeWords.make], ["open", treeWords.open]] as const).map(([how, label]) => <button key={label} type="button" aria-pressed={tree === how} className="min-h-7 min-w-0 flex-auto truncate rounded-sm px-2 text-sm font-medium text-dim hover:text-text aria-pressed:bg-tab aria-pressed:text-strong aria-pressed:shadow-thumb touch:min-h-10" onClick={() => { if (tree === how) return; setPressed(true); setMeant(null); setState({}); setTree(how); }}>{label}</button>)}
+  const where = git === null && (from ?? tree) && !earlier && <div className={SEGMENTS} role="group" aria-label={treeWords.worktree}>
+    {([[null, workspace ? t.newTab : WORDS.newWorkspace], ["make", treeWords.make], ["open", treeWords.open]] as const).map(([how, label]) => <button key={label} type="button" aria-pressed={tree === how} className={SEGMENT} onClick={() => { if (tree === how) return; setPressed(true); setMeant(null); setState({}); setTree(how); }}>{label}</button>)}
   </div>;
   const who = <Field label={WORDS.agent} {...one && !one.models && Object.keys(runs).length > 0 && { hint: WORDS.startsWith([runs.model, runs.effort].filter(Boolean).join(" · ")) }}>
     <AgentChoice label={WORDS.agent} plain={WORDS.onlyTerminal} waits={WORDS.lookingForAgents} agents={agents} value={agent} className={FIELD} onChange={setPicked} add={{ label: WORDS.addAgent, go: () => { pin(); askedSince = new Set(); go(`${HOME}/settings/agents`); } }} />
@@ -293,16 +321,17 @@ function Form({ place, pcs, pc, own, workspace, earlier, tree: wants, setTree, o
       if (tree === "open" || (tree && !from)) return;
       if (maybe) return void start(maybe);
       remember(AGENT, agent!);
-      begin(agent ? { agent, ...allowed, ...runs, ...hears && first.trim() && { first: { request: uuid(), text: first.trimEnd() } } } : undefined);
+      (git === null ? begin : beginAt)(agent ? { agent, ...allowed, ...runs, ...hears && first.trim() && { first: { request: uuid(), text: first.trimEnd() } } } : undefined);
     }}>
       <div className="min-h-0 flex-auto overflow-y-auto overscroll-contain px-5 pb-4 sheet:pb-5">
         <fieldset disabled={starting} className="flex min-w-0 flex-col gap-3.5 pt-0.5">
           {children}
           {workspace && where}
           {!tree && !earlier && who}
-          {asks ? <Field label={WORDS.folder}>
+          {source}
+          {git !== null ? <AddressFields refused={refused} pc={pc} value={git} onChange={beginsAt} field={FIELD} choice={`${CHOICE} rounded-md`} at={at} /> : asks ? <Field label={WORDS.folder}>
             <div className="flex gap-2">
-              <input ref={path} onBlur={showEnd} className={`${FIELD} font-mono`} value={folder} aria-label={WORDS.folder} required onChange={({ target }) => setFolder(target.value)} autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} />
+              <input ref={path} onBlur={showEnd} className={`${FIELD} font-mono`} value={folder} aria-label={WORDS.folder} required onChange={({ target }) => { if (!workspace && (holdsSecret(target.value) || /^(?:https?:\/\/|git@)/i.test(target.value.trim()))) { setFolder(usual); beginsAt(target.value.trim()); } else setFolder(target.value); }} autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} />
               <button type="button" className={`${CHOICE} flex-none rounded-md`} aria-pressed={browsing} onClick={() => { setBrowsing(!browsing); unname(() => null); }}><FolderOpen size={16} />{WORDS.browse}</button>
             </div>
             {browsing && <Browse {...{ pc, naming, setNaming, making, unname }} at={folder} onPick={setFolder} onDone={(shown) => { if (shown !== folder) setFolder(shown); setBrowsing(false); unname(() => null); }} />}
@@ -312,7 +341,7 @@ function Form({ place, pcs, pc, own, workspace, earlier, tree: wants, setTree, o
           {!workspace && where}
           {tree === "open" && from && <Trees key={from.id} pc={pc} workspace={from} onPick={(path) => void start({ do: "open_worktree", workspace: from.id, path })} />}
           {tree === "make" && <><TreeFields tree={planned} field={FIELD} first={workspace !== undefined || pressed} onChange={(tree) => { plan(tree); setState({}); }} />{who}</>}
-          {!tree && !earlier && <Field label={workspace ? WORDS.tabName : WORDS.workspaceName}><input className={FIELD} value={name} maxLength={80} placeholder={workspace ? t.tab(workspace.tabs.length + 1) : nameOf(folder)} aria-label={workspace ? WORDS.tabName : WORDS.workspaceName} onChange={({ target }) => { setName(target.value); write(begun, { name: target.value }); setState({}); }} autoComplete="off" /></Field>}
+          {!tree && !earlier && <Field label={workspace ? WORDS.tabName : WORDS.workspaceName}><input className={FIELD} value={name} maxLength={80} placeholder={workspace ? t.tab(workspace.tabs.length + 1) : git === null ? nameOf(folder) : calledBy(at)} aria-label={workspace ? WORDS.tabName : WORDS.workspaceName} onChange={({ target }) => { setName(target.value); write(begun, { name: target.value }); setState({}); }} autoComplete="off" /></Field>}
           {tree !== "open" && !earlier && <>
             {(groups || one?.permissions) && <div className={PAIR}>
               {groups && <Field label={WORDS.group} hint={WORDS.whereGrouped}>
@@ -343,12 +372,12 @@ function Form({ place, pcs, pc, own, workspace, earlier, tree: wants, setTree, o
       </div>
       {/* no menu leads to them: below the fields, however many those are, they stay in sight */}
       <fieldset disabled={starting} className={earlier ? "min-h-0 flex-auto overflow-y-auto overscroll-contain px-5 pb-4 sheet:pb-5" : "max-h-[40dvh] min-w-0 flex-none overflow-y-auto overscroll-contain px-5 pb-3 empty:hidden"}>
-        {isOn(pc) && !tree && <Talks pc={pc} folder={folder} maybe={maybe} sought={earlier} onPick={({ agent, resume }) => begin({ agent: agent.id, resume, ...may?.agent === agent.id && permits(agent.id, may.permission) })} />}
+        {isOn(pc) && !tree && git === null && <Talks pc={pc} folder={folder} maybe={maybe} sought={earlier} onPick={({ agent, resume }) => begin({ agent: agent.id, resume, ...may?.agent === agent.id && permits(agent.id, may.permission) })} />}
       </fieldset>
-      <p className="flex-none px-5 pb-3 text-sm text-dim empty:hidden" role="status">{starting ? tree ? treeWords[tree === "make" ? "creating" : "opening"] : WORDS.starting : failed || unsure ? <span className="text-blocked">{failed ?? WORDS.maybeStarted}</span> : !isOn(pc) ? t.connection[pc.connection] : unmade ? WORDS.nameFirst : tree && !from && treeWords.notNow}</p>
+      <p className="flex-none px-5 pb-3 text-sm text-dim empty:hidden" role="status">{starting ? tree ? treeWords[tree === "make" ? "creating" : "opening"] : state.step ?? WORDS.starting : failed || unsure ? <span className="text-blocked">{failed ?? WORDS.maybeStarted}</span> : !isOn(pc) ? t.connection[pc.connection] : unmade ? WORDS.nameFirst : tree && !from && treeWords.notNow}</p>
       <footer className="flex flex-none justify-end gap-2 border-t border-hair bg-well px-5 py-3">
         <button type="button" className={`${BUTTON} hover:bg-hover`} disabled={starting} onClick={() => { throwAway(begun); keepDraft(begun, null); keepChosen(place, null); closeOver(); }}>{t.cancel}</button>
-        {tree !== "open" && (!earlier || maybe) && <button type="submit" className={`${BUTTON} min-w-22 bg-primary text-on-primary`} disabled={starting || !live || long || /* its settings are not known yet */ own.connection === "connecting" || unmade || (!folder && asks) || agent === null || (tree === "make" && !(from && planned.branch.trim()))}>{maybe ? WORDS.startAnyway : tree ? treeWords.create : WORDS.start}</button>}
+        {tree !== "open" && (!earlier || maybe) && <button type="submit" className={`${BUTTON} min-w-22 bg-primary text-on-primary`} disabled={starting || !live || long || /* its settings are not known yet */ own.connection === "connecting" || unmade || (!folder && asks) || (git !== null && !at.found) || agent === null || (tree === "make" && !(from && planned.branch.trim()))}>{maybe ? WORDS.startAnyway : tree ? treeWords.create : at.found && !at.found.existing ? gitWords.start : WORDS.start}</button>}
       </footer>
     </form>
   );

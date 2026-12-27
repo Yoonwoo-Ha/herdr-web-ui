@@ -23,9 +23,9 @@ it("has every sentence with which this PC refuses a change of its workspaces", a
 it("names what the sentence names, and gives the reason behind it in Korean too", () => {
   expect(["There is no folder /home/me/$1 shop", "There is no folder /home/me/notes…", "There is no pane w1:p2", "There is no tab t1", "There is no gemini on this PC",
     "The new terminal is open, but nothing was started in it: its shell went to /srv", "The new terminal is open, but nothing was started in it: pane.read: no such pane",
-    "shop is also open in one, two. Close that first", "fatal: a branch named 'x' already exists"].map(korean)).toEqual([
+    "shop is also open in one, two. Close that first", "fatal: a branch named 'x' already exists", "Preparing worktree (checking out 'x')\nfatal: 'x' is already used by worktree at '/home/me/x'"].map(korean)).toEqual([
     "폴더가 없어요: /home/me/$1 shop", "폴더가 없어요: /home/me/notes…", "이제 없는 패널이에요.", "이제 없는 탭이에요.", "이 PC에 없는 프로그램이에요: gemini",
     "새 터미널은 열었지만 안에서 아무것도 시작하지 못했어요. 셸이 다른 폴더로 갔어요: /srv", "새 터미널은 열었지만 안에서 아무것도 시작하지 못했어요. pane.read: no such pane",
-    "다른 곳에서도 열려 있어요. 먼저 닫으세요: one, two", "fatal: a branch named 'x' already exists",
+    "다른 곳에서도 열려 있어요. 먼저 닫으세요: one, two", "fatal: a branch named 'x' already exists", "x 브랜치는 이미 다른 체크아웃에 있어요. 그 폴더에서 시작하세요: /home/me/x",
   ]);
 });

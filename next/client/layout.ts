@@ -16,7 +16,7 @@ const GIT_MS = 60_000;
 /** Asks a PC for a change to its workspaces. It is never sent again by itself: the list tells what was done. */
 export async function change(address: string, wanted: Change): Promise<Outcome> {
   try {
-    const answer = await fetch(`${address}/v1/layout`, { method: "POST", body: JSON.stringify(wanted), signal: within(wanted.do.endsWith("_worktree") ? GIT_MS : PATIENCE_MS) });
+    const answer = await fetch(`${address}/v1/layout`, { method: "POST", body: JSON.stringify(wanted), signal: within(wanted.do.endsWith("_worktree") || "base" in wanted ? GIT_MS : PATIENCE_MS) });
     // no PC has heard of it
     if (answer.status === 503) return { failed: t.connection.lost };
     const said: unknown = await answer.json();
