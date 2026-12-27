@@ -29,10 +29,11 @@ export async function readPaint(paint: Uint8Array, cols: number, rows: number): 
 }
 
 /**
- * What somebody reads: the letters from the first row that shows on, under so many `empty` rows. `above` and `rest`: how many
+ * What somebody reads: the `letters` from the first row that shows on, under so many `empty` rows, and those `before` it.
+ * `settled`: so many of them had gone up from the screen, where nothing changes any more. `above` and `rest`: how many
  * letters are before them, and from them to the end. `head`: those that all of it begins with.
  */
-export interface Place { letters: string; empty: number; above: number; rest: number; head: string }
+export interface Place { letters: string; before: string; settled: number; empty: number; above: number; rest: number; head: string }
 
 const lettersOf = (screen: ScreenRows): string[] => Array.from({ length: screen.length }, (_, row) => rowOf(screen, row).replaceAll(/\s/g, ""));
 /** Fewer letters than `LEAST` tell no place, and more than `MOST` tell it no better. */
@@ -43,7 +44,10 @@ export function placeIn(screen: ScreenRows): Place | null {
   if (screen.viewportY >= screen.baseY) return null;
   const rows = lettersOf(screen), all = rows.join(""), above = rows.slice(0, screen.viewportY).join("").length;
   const empty = rows.slice(screen.viewportY).findIndex(Boolean);
-  return { letters: all.slice(above, above + MOST), empty: Math.max(0, empty), above, rest: all.length - above, head: all.slice(0, HEAD) };
+  return {
+    letters: all.slice(above, above + MOST), before: all.slice(Math.max(0, above - MOST), above), settled: rows.slice(screen.viewportY, screen.baseY).join("").length,
+    empty: Math.max(0, empty), above, rest: all.length - above, head: all.slice(0, HEAD),
+  };
 }
 
 /** For each place in `all`, with how many of its first letters `text` stands there (the Z-function of both in a row). */
@@ -58,21 +62,34 @@ function matches(text: string, all: string): Uint32Array {
   return long.subarray(text.length + 1);
 }
 
+const backwards = (text: string): string => text.split("").reverse().join("");
+
 /**
- * The row where that stands now, though its lines are broken in other places; null where it is gone. It is where the text goes on
- * as it did for the longest: what is close to the end may have been drawn anew since. Of places that are alike it is the one as
- * far from the beginning, or from the end where the oldest lines are gone.
+ * The row where that stands now, though its lines are broken in other places; null where it is gone, or nothing tells which
+ * one it is. All that had settled is there as it was, before it and after it: where nothing is gone that is as far from the
+ * beginning, and else, of places that are alike, as far from the end, or a little further by what came since. A program that
+ * printed all of it anew may have changed some of it: then it is the only place that is alike on both sides.
  */
-export function rowOfPlace(screen: ScreenRows, { letters, empty, above, rest, head }: Place): number | null {
-  const rows = lettersOf(screen), all = rows.join(""), long = matches(letters, all);
+export function rowOfPlace(screen: ScreenRows, { letters, before, settled, empty, above, rest, head }: Place): number | null {
+  const rows = lettersOf(screen), all = rows.join(""), after = matches(letters, all), ahead = matches(backwards(before), backwards(all));
   // with fewer letters than before the oldest lines are gone, however it begins
-  const wanted = all.length >= above + rest && all.startsWith(head) ? above : all.length - rest;
-  let best = -1, most = Math.max(1, Math.min(LEAST, letters.length));
-  long.forEach((many, at) => {
-    if (many < most || (many === most && best >= 0 && Math.abs(at - wanted) >= Math.abs(best - wanted))) return;
-    [best, most] = [at, many];
-  });
-  if (best < 0) return null;
+  const isWhole = all.length >= above + rest && all.startsWith(head), least = Math.min(LEAST, before.length + letters.length);
+  const alike = (at: number): number => at > 0 ? ahead[all.length - at]! : 0;
+  const fits = (at: number): boolean => {
+    const many = after[at] ?? 0, until = alike(at);
+    return many > 0 && many >= Math.min(settled, letters.length) && many + until >= least && (until === before.length || (!isWhole && until === at));
+  };
+  let best = isWhole && fits(above) ? above : -1;
+  if (best < 0) {
+    const far = (at: number): number => { const more = all.length - at - rest; return more < 0 ? all.length - more : more; };
+    after.forEach((many, at) => { if (many > 0 && fits(at) && (best < 0 || many > after[best]! || (many === after[best] && far(at) < far(best)))) best = at; });
+  }
+  if (best < 0) {
+    const like: number[] = [];
+    after.forEach((many, at) => { if (many >= LEAST && alike(at) >= LEAST) like.push(at); });
+    if (like.length !== 1) return null;
+    best = like[0]!;
+  }
   let end = 0, row = rows.findIndex((row) => (end += row.length) > best);
   for (let left = empty; left > 0 && rows[row - 1] === ""; left--) row--;
   return row;

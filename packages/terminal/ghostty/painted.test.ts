@@ -113,6 +113,25 @@ test("among lines that are all alike, and from an empty one, somebody reads on a
   other.dispose();
 });
 
+test("of lines that stand there several times somebody reads on at the one they read, and at none where that is gone", async () => {
+  const same = "the same line of more than thirty letters", vt = await terminal(80, 20), lines = Array.from({ length: 300 }, (_, i) => i % 10 ? `step ${i}` : same);
+  vt.write(lines.join("\r\n"));
+  while (rowsOf(vt)[ghosttyRows(vt).viewportY] !== same || ghosttyRows(vt).viewportY > 150) vt.scrollFromBottom(ghosttyRows(vt).baseY - ghosttyRows(vt).viewportY + 1);
+  const row = ghosttyRows(vt).viewportY, place = placeIn(ghosttyRows(vt))!, more = Array.from({ length: 120 }, (_, i) => i % 10 ? `later ${i}` : same);
+  for (const [gone, wanted] of [[0, row], [70, row - 70], [row, 0], [row + 5, null]] as const) {
+    const now = await terminal(80, 20);
+    now.write([...lines, ...more].slice(gone).join("\r\n"));
+    expect(rowOfPlace(ghosttyRows(now), place)).toBe(wanted);
+    now.dispose();
+  }
+  // a program that printed it anew has changed a line of it: only its surroundings tell, and they are there once
+  const anew = await terminal(80, 20);
+  anew.write([...lines.slice(0, row + 12), "changed", ...lines.slice(row + 13)].slice(30).join("\r\n"));
+  expect(rowOfPlace(ghosttyRows(anew), place)).toBe(row - 30);
+  anew.dispose();
+  vt.dispose();
+});
+
 test("a full-screen program that is given another size leaves the lines under it", async () => {
   const runtime = await terminal(90, 30), all = Array.from({ length: 80 }, (_, i) => `#${i + 1}#`);
   runtime.write(`${all.join("\r\n")}\r\n$ `);

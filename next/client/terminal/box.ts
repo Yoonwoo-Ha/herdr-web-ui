@@ -1,4 +1,4 @@
-import { type Handles, HERDR_MOUSE_SCROLL_LINES, type Link, type ModifierLatch, NO_MODIFIER_LATCH, openTerminal, releaseLatched, type StickyModifiers, stepModifier, type Taken, type TerminalView } from "../../../packages/terminal/index.ts";
+import { type Handles, HERDR_MOUSE_SCROLL_LINES, type Link, type ModifierLatch, NO_MODIFIER_LATCH, openTerminal, releaseLatched, type Reads, type StickyModifiers, stepModifier, type Taken, type TerminalView } from "../../../packages/terminal/index.ts";
 import { copy } from "../copy.ts";
 import boldAt from "../fonts/JetBrainsMono-Bold.woff2?url";
 import { within } from "../outbox.ts";
@@ -140,6 +140,8 @@ export const fontsReady = (): Promise<unknown> => Promise.all([Promise.race([fon
 /** What each terminal showed when somebody left it last, by its place: who comes back sees that until the PC has said what it shows now. */
 const left = new Map<string, { run: string | undefined; at: number; grid: Grid; whose: "yours" | "theirs" | null; bytes: Uint8Array }>();
 const LEFT_MOST = 20;
+/** And where they read, had they scrolled up. */
+const leftReading = new Map<string, { run: string; reads: Reads }>();
 /**
  * Never a question: it may be answered by now, and what is pressed on it would go to the next one. The page hears of one up to a
  * second after it stands there, so this is called at each change of the list and each time somebody has left. Where nobody can say
@@ -149,6 +151,11 @@ export function forget(pcs: readonly PcView[]): void {
   for (const [place, { run }] of left) {
     const pc = pcAt(pcs, place), pane = pc && paneOf(pc, place.slice(pc.address.length + 1));
     if (pc?.connection !== "live" || !run || run !== runOf(pc) || !pane || pane.status === "blocked") left.delete(place);
+  }
+  // what one read is there again once the line is, but not in another run or a pane that is closed
+  for (const [place, { run }] of leftReading) {
+    const pc = pcAt(pcs, place);
+    if (!pc || (pc.connection === "live" && (run !== runOf(pc) || !paneOf(pc, place.slice(pc.address.length + 1))))) leftReading.delete(place);
   }
 }
 
@@ -172,6 +179,8 @@ export class TerminalBox {
   #saying: ReturnType<typeof setTimeout> | undefined;
   /** Steps of the wheel up that went out, where the runtime keeps the old lines and does not say how far it is from the newest. */
   #up = 0;
+  /** Where somebody read here before, until the PC has shown its lines: it is gone back to then. */
+  #reads: Reads | null = null;
   /** It went there to show what was found, and goes back at once. */
   #jumped = false;
   /** So many rows it is still to go, whether something goes there, and whether somebody has gone back to the newest line meanwhile. */
@@ -236,7 +245,8 @@ export class TerminalBox {
     if (settings.wide !== "fit") this.view.fold(this.#shown.wraps);
     this.#room = this.#fits() ?? { columns: 80, rows: 24 };
     // herdr-core has no window of its own
-    const shares = (): boolean => settings.shares && !touch && !opened.keeps, before = left.get(opened.place);
+    const shares = (): boolean => settings.shares && !touch && !opened.keeps, before = left.get(opened.place), read = leftReading.get(opened.place);
+    if (opened.keeps && read && read.run === opened.run) this.#reads = read.reads;
     this.line = new TerminalConnection(opened.url, { show: this.#screen, print: (bytes) => this.view.write(bytes), resized: () => this.view.resized() }, this.#room, opened.keeps ? HISTORY_LINES : 0, settings.wide === "fit" && !(shares() && !isHere()) ? "always" : "alone", { hasAgent: () => opened.agent() !== null, hides: () => this.view.asks(), question: opened.question }, before?.at);
 
     this.#finder = new Finder(this.view, opened.keeps, opened.finds, { count: (found) => this.#show({ found }), behind: this.#behind });
@@ -346,6 +356,10 @@ export class TerminalBox {
     const { place, run } = this.opened, { ready, theirs } = this.#shown, { state, caught } = this.line.line();
     // nothing newer than what was left before
     if (!ready) return;
+    const reads = this.#reads ?? (this.opened.keeps ? this.view.reading() : null);
+    leftReading.delete(place);
+    if (reads && run) leftReading.set(place, { run, reads });
+    if (leftReading.size > LEFT_MOST) leftReading.delete(leftReading.keys().next().value!);
     // what it shows while it is away may be over by now, as a question that was answered elsewhere
     const screen = state === "live" && caught ? this.view.screen() : null;
     left.delete(place);
@@ -369,6 +383,7 @@ export class TerminalBox {
   pressed(): void { this.#show({ latch: releaseLatched(this.#shown.latch) }); }
   /** Back to the newest line, whatever still glides. */
   toEnd(): void {
+    this.#reads = null;
     this.#touch?.stop();
     this.#long?.drop();
     this.view.toEnd();
@@ -557,7 +572,7 @@ export class TerminalBox {
   #typed(bytes: Uint8Array<ArrayBuffer>, mouse: boolean, whole: boolean): void {
     if (this.#closed) return void this.line.type(bytes, false);
     // who types looks at the newest line, and what still glides would leave it
-    if (!mouse) { this.#touch?.stop(); this.#finder.drop(); }
+    if (!mouse) { this.#reads = null; this.#touch?.stop(); this.#finder.drop(); }
     const said = new TextDecoder().decode(bytes);
     this.#long?.drop();
     if (!mouse || WHEEL.test(said)) this.#forget();
@@ -571,19 +586,24 @@ export class TerminalBox {
     this.#look();
   }
 
-  #screen = async (...screen: Parameters<Screen["show"]>): Promise<void> => {
-    await this.#put(...screen);
+  #screen = async (...[grid, whose, bytes, kept]: Parameters<Screen["show"]>): Promise<void> => {
+    await this.#put(grid, whose, bytes, kept, () => {
+      const reads = this.#reads;
+      this.#reads = null;
+      // who is asked something is to see that
+      return typeof this.opened.question() === "string" ? null : reads;
+    });
     if (!this.#shown.ready) this.#show({ ready: true });
   };
   /** Puts one up: what the PC shows, or what was left here before it says so. */
-  async #put(grid: Grid, whose: "yours" | "theirs" | null, bytes: Uint8Array, kept = false): Promise<void> {
+  async #put(grid: Grid, whose: "yours" | "theirs" | null, bytes: Uint8Array, kept = false, reads = (): Reads | null => null): Promise<void> {
     this.#show({ grid, theirs: whose === "theirs" });
     this.#mine = whose === "yours";
     this.#taken = -Infinity;
     if (!this.#jumped) this.#up = 0;
     this.#fit();
     this.#touch?.replaced();
-    await this.view.show({ ...grid, bytes, history: this.opened.keeps ? settings.history : 0, kept: kept && this.opened.keeps });
+    await this.view.show({ ...grid, bytes, history: this.opened.keeps ? settings.history : 0, kept: kept && this.opened.keeps, reads });
   }
 
   #draw(size: number): void { if (size !== this.#size) this.view.look({ size: this.#size = size }); }
