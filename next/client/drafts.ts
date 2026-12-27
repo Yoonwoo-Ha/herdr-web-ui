@@ -57,6 +57,8 @@ async function forgetOld(place?: string): Promise<boolean> {
 
 /** Says where words are that no box shows. */
 export const useLeft = later(() => import("./left.tsx"));
+/** Opens them, over the pane that they may go into. */
+export const ASK_UNSENT = "ovis:ask-unsent", askUnsent = (chat: string): void => { dispatchEvent(new CustomEvent(ASK_UNSENT, { detail: chat })); };
 
 /** The drafts of this device, by pane. They are read before the first screen, so a box never fills under one's hands. */
 export class Drafts {
@@ -75,7 +77,7 @@ export class Drafts {
   #turn = new Map<string, number>();
   /** Until the old client's sending is over, which ends by itself where that client was closed over it. */
   #until = 0;
-  #saved: Promise<unknown> = Promise.resolve();
+  #saved: Promise<boolean> = Promise.resolve(true);
 
   private constructor(own: Map<string, Own>) {
     this.#own = own;
@@ -155,8 +157,8 @@ export class Drafts {
   #settle(address: string, old: Map<string, Own>, title: (pane: string) => string | undefined, again = false): void {
     import("./earlier.ts").then(async ({ inWords, settle }) => {
       const texts = await Promise.all([...old].map(async ([id, own]) => {
-        const pane = id.split(RAN)[0]!, line = pane.endsWith(LINE);
-        return { pane: pane.slice(address.length + 1).replace(/\|(?:line|card)$/, ""), text: { kind: line ? "line" as const : "message" as const, text: await inWords(own) }, left: () => { old.delete(id); this.#save(id); } };
+        const [pane = "", ran] = id.split(RAN), line = pane.endsWith(LINE);
+        return { pane: pane.slice(address.length + 1).replace(/\|(?:line|card)$/, ""), text: { kind: line ? "line" as const : "message" as const, text: await inWords(own) }, ran, left: () => { old.delete(id); this.#save(id); } };
       }));
       const { left, were, all } = await settle(address, () => this.#runs.get(address)!, texts, title);
       // of those that were there before, this page has said so by the second time
@@ -219,6 +221,11 @@ export class Drafts {
     const now = this.of(pane), all = [now.text, text].filter(Boolean).join("\n");
     // with files alone the words stay what they were begun as
     this.put(pane, { text: all, files: [...now.files, ...files], ...!text && { to: now.to } }, keeps(all));
+  }
+  /** Whether this device's disk has the words that were just put into this box; undefined where it takes long to say so. */
+  stands(pane: string): Promise<boolean | undefined> {
+    const place = this.#place(pane);
+    return this.#own.get(this.#id(pane))?.text ? inTime(this.#saved) : Promise.resolve(place !== null && recall(place) !== null);
   }
   /** The same for words that come later, as from a terminal that closes: where another run has the pane by then, they go where all of the earlier one went. */
   late(pane: string): (draft: Draft, keeps?: (all: string) => boolean) => void {

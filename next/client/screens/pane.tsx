@@ -1,4 +1,4 @@
-import { Bot, CircleHelp, Ellipsis, FolderOpen, GitBranch, GitCompare, GitPullRequest, Globe, Link, type LucideIcon, Menu, MessageCircle, Monitor, Search, SquareTerminal } from "lucide-react";
+import { ArchiveRestore, Bot, CircleHelp, Ellipsis, FolderOpen, GitBranch, GitCompare, GitPullRequest, Globe, Link, type LucideIcon, Menu, MessageCircle, Monitor, Search, SquareTerminal } from "lucide-react";
 import { type ComponentType, type MouseEvent, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { panesIn } from "../../protocol/shape.ts";
 import { COLLIE, type Pane } from "../../protocol/v1-first.ts";
@@ -9,7 +9,9 @@ import { agentAt, BROWSER, change, type Open, opens, placeOf, same, useOpen, wit
 import { useChanges } from "../box/use-changes.ts";
 import { Awaited } from "../awaited.tsx";
 import { copyTold } from "../copy.ts";
-import { useLeft } from "../drafts.ts";
+import { oldName } from "../remember.ts";
+import { hasUnsent } from "../whose.ts";
+import { ASK_UNSENT, askUnsent, useLeft } from "../drafts.ts";
 import { go, isOver } from "../go.ts";
 import { Held } from "../held.tsx";
 import { inFront, isHere, onUse } from "../here.ts";
@@ -39,6 +41,7 @@ import { Strip, useLayout } from "./tabs.tsx";
 
 /** What a right click has for a tab and a pane; main.tsx fetches it after the first picture. */
 export const usePaneMenu = later(() => import("./pane-menu.tsx"));
+const useUnsent = later(() => import("../unsent.tsx"));
 export const useBoxes = later(() => import("../box/boxes.tsx"));
 const useLoad = later(() => import("../load.tsx"));
 const useSteps = later(() => import("../steps.ts"));
@@ -91,6 +94,8 @@ export function PaneScreen(props: ScreenProps) {
   useSyncExternalStore(subscribeSettings, settingsVersion);
   const narrow = useNarrow(), roomy = useRoomy(), load = useLoad(!narrow && settings.pcLoad), updates = useUpdates(!narrow && pcs.some((one) => one.connection === "live" && !one.watch)), why = useAway(), alerts = useAlerts(), seen = useSyncExternalStore(read.subscribe, read.panes);
   const gone = useSyncExternalStore(drafts.subscribe, () => drafts.left(address)), left = useLeft(gone !== false);
+  const holdsUnsent = useSyncExternalStore(drafts.subscribe, () => hasUnsent(`${address}|${at["pane"] ?? ""}`, (machine) => pcs.some((one) => oldName(one.address) === machine))), [unsentOf, askFor] = useState<string | null>(null), unsent = useUnsent(unsentOf !== null);
+  useEffect(() => { const ask = (event: Event): void => askFor((event as CustomEvent<string>).detail); addEventListener(ASK_UNSENT, ask); return () => removeEventListener(ASK_UNSENT, ask); }, []);
   const [offered, offer] = useState<readonly Choice[]>([]);
   useAwake(settings.staysLit && pane !== undefined && !covered);
 
@@ -148,7 +153,7 @@ export function PaneScreen(props: ScreenProps) {
     });
   }
 
-  const menu = usePaneMenu(false);
+  const menu = usePaneMenu(false), unsentPane = pc && unsentOf?.startsWith(`${address}|`) ? paneOf(pc, unsentOf.slice(address.length + 1)) : undefined;
 
   const changes = useChanges(pc, pc?.watch || covered || collie ? undefined : pane, ""), changed = changes && "files" in changes ? changes.files.length : 0;
   const other = FACES.find(({ face }) => face !== shown)!;
@@ -205,6 +210,7 @@ export function PaneScreen(props: ScreenProps) {
       // up to here as in the earlier screens, and then what is new
       ...narrow ? changesOf : [],
       ...offered.filter(({ id }) => id !== "find"),
+      ...holdsUnsent ? [{ icon: ArchiveRestore, label: t.recoverUnsent, act: () => askUnsent(`${address}|${pane.id}`) }] : [],
       ...collie ? [] : [{ icon: Globe, label: t.webPage, href: linkTo(pc, pane.id, BROWSER) }],
       ...workspace && !pc.watch ? [{ icon: Bot, label: t.newAgentTab, href: linkToNew(pc, workspace.id) }] : [],
       ...narrow && pulls ? pullChoices(pulls, pc.watch ? undefined : (url) => openPulls({ of: home, url })) : [],
@@ -232,10 +238,11 @@ export function PaneScreen(props: ScreenProps) {
       {menu && pc && pane && workspace && <menu.PaneMenu key={`menu ${home}`} {...{ pc, workspace, layout, offered }} shown={pane} />}
       {steps && !covered && pc && pane && workspace && <steps.Steps {...{ pcs, pc, workspace, pane, layout }} />}
       <Restarted pcs={pcs} />
+      {unsent && unsentOf?.startsWith(`${address}|`) && <unsent.Unsent key={unsentOf} {...{ pcs, drafts }} here={pc && unsentPane && { pc, pane: unsentPane }} onClose={() => askFor(null)} />}
       {narrow && strip}
       {narrow && pc && pane && shown !== "terminal" && why && <why.Trouble pcs={pcs} pc={pc} />}
       {layout.said}
-      {gone && left && <left.Gone kind={gone} href={today(address, at["pane"], shown || "chat")} close={() => drafts.readLeft(address)} />}
+      {gone && (gone === "restarted" || holdsUnsent) && left && <left.Gone kind={gone} look={() => askUnsent(`${address}|${at["pane"]}`)} close={() => drafts.readLeft(address)} />}
       {pc && pane ? <div data-beside={!narrow && home ? home : undefined} data-panes={(tab ? panesIn(tab.shape) : [pane.id]).map((id) => `${address}|${id}`).join("\n")} className="flex min-h-0 flex-1 wide:bg-chrome">
         <div className="flex min-w-0 flex-1 flex-col wide:bg-chrome wide:px-0.75"><Panes key={address} pc={pc} tab={tab} shown={pane} layout={layout}
           beside={boxed ? { from: open.map(({ pane }) => pane), draw: (size, resize) => loaded && <loaded.Boxes pc={pc} pane={pane} workspace={home} boxes={open} agent={agentOf} busy={busy} size={size} resize={resize} /> } : null}

@@ -7,7 +7,7 @@ import { cardOf } from "./chat/card.tsx";
 import { goWith, MOST, useComments, usePassage, went, withComments } from "./chat/comments.ts";
 import { isPicture } from "./chat/rows.ts";
 import { attach as come, drop, isReading, pass, sendOnceRead, useComing } from "./coming.ts";
-import { type Drafts, isSame, useLeft } from "./drafts.ts";
+import { askUnsent, type Drafts, isSame, useLeft } from "./drafts.ts";
 import { cameAlone, go } from "./go.ts";
 import { composes, useKey } from "./keys.ts";
 import { onceWhole } from "./once-whole.ts";
@@ -16,13 +16,13 @@ import { later } from "./later.ts";
 import { type ModelControl, ModelPill, type Part } from "./model.tsx";
 import { act, isTrouble, PASTED, type Sent, stopsWith, uuid } from "./outbox.ts";
 import { shortOf, TOOL } from "./parts.tsx";
-import { isTaken, oldPane, recall, unsentIn } from "./remember.ts";
+import { leftIn } from "./remember.ts";
 import { isHeic, numberedPictures } from "./photo.ts";
 import { chatSettings as settings, useOffers } from "./chat/settings.ts";
 import { settings as app } from "./settings.ts";
 import { fitting } from "./upload.ts";
 import { shows, use, used } from "./used.ts";
-import { fetch, isOwn, today } from "./way.ts";
+import { fetch, isOwn } from "./way.ts";
 import { t } from "./chat/words.ts";
 import "./written.css";
 
@@ -34,9 +34,6 @@ const LONG_SIGNS = 1_500, LONG_LINES = 25;
 const TWICE_MS = 1_000, WAITS_MS = 5_000;
 /** So near the limit the box says how much fits. */
 const FEW_LEFT = 200;
-
-/** How many messages of this pane the old client could not send, or does not know to have arrived. */
-const leftIn = (chat: string): number => (["pending", "queue"] as const).flatMap((name) => unsentIn(name, recall(`ovis:${name}:${oldPane(chat)}`))).length + (isTaken(`ovis:composer-draft:${oldPane(chat)}`) ? 1 : 0);
 
 /** Where a keyboard is at hand a pane is opened to write to it. */
 const typing = matchMedia("(pointer: fine) and (min-width: 769px)");
@@ -454,7 +451,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
         {suggested && <button type="button" {...use("composer_suggestion")} className={chips} onClick={() => put(suggested)}><ChevronsRight size={14} className="flex-none text-accent" /><span className="truncate">{suggested}</span></button>}
         {replies.map((text, i) => <button key={i} type="button" {...use("composer_quick_reply")} className={chips} onClick={() => chip(text)}>{text}</button>)}
       </div>}
-      {many > 0 && old && <old.Left many={many} href={today(address, pane.id, "chat")} />}
+      {many > 0 && old && <old.Left many={many} look={() => askUnsent(draftKey)} />}
       {comments.length > 0 && passage && <div className="px-1 pb-2"><passage.Comments chat={draftKey} comments={comments} wait={carried.length === 0} /></div>}
       {trouble && <p className="px-3 pb-2 text-xs text-notice" role="alert">{trouble}</p>}
       {aside && <aside.Sides chat={draftKey} drafts={drafts} />}

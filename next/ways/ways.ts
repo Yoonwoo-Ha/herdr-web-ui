@@ -801,6 +801,12 @@ export const WAYS: Ways = {
     await expires(page, "one", "From another tab");
     await until(() => page.evaluate<boolean>("Object.entries(localStorage).some(([key, one]) => key.startsWith('ovis:unsent:') && JSON.parse(one).text === 'From another tab')"));
     await see(page.getByRole("status").getByText("was not sent"));
+    // the pane is gone with its PC, and no box is at hand: the words are to be had all the same
+    await tap(page.getByRole("status").getByRole("button", { name: "Recover unsent text" }));
+    await see(recovery(page).getByText("From another tab"));
+    deepEqual(await recovery(page).getByRole("listitem").getByRole("button").allInnerTexts(), ["Copy", "Discard"]);
+    await tap(recovery(page).getByRole("button", { name: "Close", exact: true }));
+    await gone(recovery(page));
     // it has kept the next one already, and says that another may have arrived, which this tab has not heard of yet
     await page.evaluate(`localStorage["ovis:unsent:two"] = JSON.stringify({ machine_id: "mini", pane_id: "flag", at: Date.now(), kind: "pending", text: "The next one", message_id: "two", copy: true }); localStorage["ovis:next-gone-pc"] = "u"`);
     await expires(page, "two", "The next one");
@@ -8777,7 +8783,7 @@ export const WAYS: Ways = {
     await tap(option(page, 1));
     await gone(card(page));
     equal(await box(page).inputValue(), "half a");
-    ok((await page.locator("p", { hasText: "may not have arrived" }).getByRole("link", { name: "Look there" }).getAttribute("href"))!.includes("pane=pay"));
+    await see(page.locator("p", { hasText: "may not have arrived" }).getByRole("button", { name: "Recover unsent text" }));
     const kept = (): Promise<unknown> => page.evaluate("[localStorage['ovis:composer-draft:pay'], localStorage['ovis:composer-thread:ovis:composer-draft:pay'], localStorage['ovis:composer-draft:export'], localStorage['ovis:view:pay']].map((text) => text ?? null)");
     await box(page).fill("half a sentence");
     deepEqual(await kept(), ["half a sentence", null, null, "terminal"]);
@@ -12646,10 +12652,204 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     equal(await old("pay"), "from there");
   } },
 
+  "what was not sent is found again, and goes into the message box, to the clipboard or away, but never by itself": { async walk({ page, pc, pcs, open }) {
+    const at = Date.now() - 3_600_000, line = unsent("local", "retry", "npm test", { kind: "line", pane_title: "a shell", at });
+    await leaves(page, {
+      "ovis:unsent:b": line, "ovis:unsent:a": unsent("mini", "flag", "to the other PC", { run: "first", at: at + 2, unsure: true, copy: true }), "ovis:unsent:c": unsent("mini", "flag", "of a pane before it", { run: "zeroth", at: at + 1 }),
+      "ovis:pending:export": JSON.stringify({ version: 1, messages: [{ id: "one", text: "did it arrive?", agent_only: true }] }),
+    });
+    const over = recovery(page), row = (text: string): Locator => over.getByRole("listitem").filter({ hasText: text });
+    const ask = async (): Promise<void> => { await tap(page.locator("main > header").getByRole("button", { name: "More", exact: true })); await tap(page.getByRole("menuitem", { name: "Recover unsent text" }).or(page.getByRole("dialog").getByRole("button", { name: "Recover unsent text" })).first()); await see(over); };
+    await open("/pane/export");
+    await tap(page.locator("p", { hasText: "may not have arrived" }).getByRole("button", { name: "Recover unsent text" }));
+    await see(over);
+    // those of this pane first and apart, and each says for whom it was
+    deepEqual(await over.getByRole("region", { name: "Of this pane" }).locator("pre").allInnerTexts(), ["did it arrive?"]);
+    deepEqual(await over.getByRole("region", { name: "From elsewhere" }).locator("pre").allInnerTexts(), ["to the other PC", "of a pane before it", "npm test"]);
+    await see(row("to the other PC").getByText("For: --retry 옵션 · 맥미니 · Held message"));
+    await see(row("to the other PC").getByText("1h ago"));
+    await see(row("to the other PC").getByText("May have arrived already"));
+    equal(await row("npm test").getByText("May have arrived already").count(), 0);
+    // its pane is there still; of the others nobody can say so, though an id is the same
+    equal(await row("to the other PC").getByRole("button").first().innerText(), "Go there and put it in");
+    equal(await over.getByRole("button", { name: "Go there and put it in" }).count(), 1);
+    // away, and back as it was
+    await tap(row("npm test").getByRole("button", { name: "Discard" }));
+    await until(async () => await storedAs(page, "ovis:unsent:b") === null);
+    await tap(row("npm test").getByRole("button", { name: "Undo" }));
+    await until(async () => await storedAs(page, "ovis:unsent:b") === line);
+    // into the box. The earlier client, which has the message still, does not count it any more
+    await tap(row("did it arrive?").getByRole("button", { name: "Put in message box" }));
+    await gone(over);
+    equal(await box(page).inputValue(), "did it arrive?");
+    deepEqual(JSON.parse((await storedAs(page, "ovis:pending:export"))!), { version: 1, messages: [{ id: "one", text: "did it arrive?", agent_only: true }], dismissed: ["one"] });
+    equal(await storedAs(page, "ovis:composer-agent-only:export"), "1");
+    await gone(page.getByText("may not have arrived"));
+    // a terminal has another box than that
+    await open("/pane/export/terminal");
+    await ask();
+    await tap(row("npm test").getByRole("button", { name: "Put in this message box" }));
+    await until(async () => await box(page).inputValue() === "did it arrive?\nnpm test");
+    await ask();
+    await tap(row("to the other PC").getByRole("button", { name: "Go there and put it in" }));
+    await until(() => new URL(page.url()).pathname === "/pc/mini/pane/flag");
+    await until(async () => await box(page).inputValue() === "to the other PC");
+    await ask();
+    await tap(row("of a pane before it").getByRole("button", { name: "Discard" }));
+    await tap(over.getByRole("button", { name: "Close", exact: true }));
+    await gone(over);
+    await tap(page.locator("main > header").getByRole("button", { name: "More", exact: true }));
+    await see(page.getByText("Copy link"));
+    equal(await page.getByText("Recover unsent text").count(), 0);
+    deepEqual([pc.typed, pcs.get("mini")!.typed], [[], []]);
+  } },
+
+  "a text that two windows have before them goes into the box of one": { async walk({ page, open }) {
+    await leaves(page, { "ovis:unsent:a": unsent("local", "log", "only once", {}) });
+    await open("/pane/export");
+    const other = await page.context().newPage();
+    await other.goto(new URL("/pane/retry", page.url()).href);
+    // whoever takes such a text waits for whoever moves one: both have asked before the first one has it
+    const holds = await page.context().newPage();
+    await holds.goto(new URL("/v1/load", page.url()).href);
+    for (const one of [page, other]) {
+      await one.bringToFront();
+      await tap(one.locator("main > header").getByRole("button", { name: "More", exact: true }));
+      await tap(one.getByRole("dialog").getByRole("button", { name: "Recover unsent text" }));
+      await see(recovery(one));
+    }
+    await holds.evaluate(`new Promise((has) => { void navigator.locks.request("ovis-earlier", () => new Promise((done) => { window.ends = done; has(); })); })`);
+    for (const one of [page, other]) { await one.bringToFront(); await tap(recovery(one).getByRole("button", { name: "Put in this message box" })); }
+    await until(() => holds.evaluate<boolean>("navigator.locks.query().then(({ pending }) => pending.filter(({ name }) => name === 'ovis-earlier').length === 2)"));
+    await holds.evaluate("window.ends()");
+    await gone(recovery(page));
+    await until(async () => await box(page).inputValue() === "only once");
+    await see(recovery(other).getByText("Nothing is left here."));
+    equal(await box(other).inputValue(), "");
+    equal(await storedAs(page, "ovis:unsent:a"), null);
+  } },
+
+  "a text stays where it is found again while this browser has no room for it in a box": { async walk({ page, open }) {
+    const text = unsent("local", "log", "nowhere else", {});
+    await leaves(page, { "ovis:unsent:a": text });
+    await open("/pane/export");
+    await tap(page.locator("main > header").getByRole("button", { name: "More", exact: true }));
+    await tap(page.getByRole("dialog").getByRole("button", { name: "Recover unsent text" }));
+    await see(recovery(page));
+    await page.evaluate(`{
+      globalThis.room = [Storage.prototype.setItem, IDBObjectStore.prototype.put];
+      Storage.prototype.setItem = () => { throw new DOMException("", "QuotaExceededError"); };
+      // a store says so later, and takes nothing of all that was asked together: as with a key that is there already
+      IDBObjectStore.prototype.put = function () { this.add(0, "full"); return this.add(0, "full"); };
+    }`);
+    await tap(recovery(page).getByRole("button", { name: "Put in this message box" }));
+    await see(recovery(page).getByText("This browser has no room to keep it. Copy it first."));
+    await see(recovery(page).getByText("nowhere else"));
+    equal(await storedAs(page, "ovis:unsent:a"), text);
+    equal(await box(page).inputValue(), "");
+    await page.evaluate("[Storage.prototype.setItem, IDBObjectStore.prototype.put] = globalThis.room");
+    await tap(recovery(page).getByRole("button", { name: "Put in this message box" }));
+    await gone(recovery(page));
+    equal(await box(page).inputValue(), "nowhere else");
+    equal(await storedAs(page, "ovis:unsent:a"), null);
+  } },
+
+  "what the earlier screens keep of a pane while a text is taken out of it is not written over": { async walk({ page, open }) {
+    const kept = (...texts: string[]): string => JSON.stringify({ version: 1, messages: texts.map((text) => ({ id: text, text })) }), later = kept("the first", "written meanwhile");
+    await leaves(page, { "ovis:pending:export": kept("the first") });
+    await open("/pane/export");
+    await tap(page.locator("p", { hasText: "may not have arrived" }).getByRole("button", { name: "Recover unsent text" }));
+    await see(recovery(page));
+    // another tab writes there right after this one has looked
+    await page.evaluate(`{ const { put } = IDBObjectStore.prototype; IDBObjectStore.prototype.put = function (value, key) { if (String(key).startsWith("unsent-taken:")) { IDBObjectStore.prototype.put = put; localStorage["ovis:pending:export"] = ${JSON.stringify(later)}; } return put.call(this, value, key); }; }`);
+    await tap(recovery(page).getByRole("button", { name: "Put in message box" }));
+    await see(recovery(page).getByText("written meanwhile"));
+    equal(await storedAs(page, "ovis:pending:export"), later);
+    equal(await box(page).inputValue(), "");
+    await tap(recovery(page).getByRole("listitem").filter({ hasText: "the first" }).getByRole("button", { name: "Put in message box" }));
+    await until(async () => await box(page).inputValue() === "the first");
+    deepEqual(JSON.parse((await storedAs(page, "ovis:pending:export"))!), { ...JSON.parse(later) as object, dismissed: ["the first"] });
+  } },
+
+  "a text that was written under one account is found again by that one alone": { async walk({ page, pc, open }) {
+    // as the hosted shell and the apps hand it in; the page of a PC has no accounts
+    await page.addInitScript("globalThis.ovisWay = (near) => ({ ...near, account: () => globalThis.asWhom = localStorage.who ?? null });");
+    await leaves(page, { who: "ana", "ovis:unsent:old": unsent("a-pc-of-before", "p", "of nobody knows whom", {}) });
+    const line = page.getByRole("status").filter({ hasText: "Recover unsent text" });
+    /** What the pane says and has in its menu, and what the window shows where that can be opened. */
+    const finds = async (who: string | null): Promise<string[]> => {
+      await page.evaluate((who) => { if (who === null) localStorage.removeItem("who"); else localStorage["who"] = who; }, who);
+      await open("/pane/export");
+      await see(box(page));
+      // the page has asked whose it is, and was told of this one
+      await until(() => page.evaluate((who) => (globalThis as { asWhom?: string | null }).asWhom === who, who));
+      await tap(page.locator("main > header").getByRole("button", { name: "More", exact: true }));
+      const more = page.getByRole("dialog").getByRole("button", { name: "Recover unsent text" });
+      await see(page.getByText("Copy link"));
+      if (await more.count() === 0) { equal(await line.count(), 0); return []; }
+      await tap(more);
+      await see(recovery(page));
+      return recovery(page).locator("pre").allInnerTexts();
+    };
+    await open("/pane/export");
+    await box(page).fill("ana wrote this");
+    await until(async () => await storedAs(page, "ovis:composer-draft:export") === "ana wrote this");
+    pc.put({ ...pc.entities.get("pc") as Pc, run: "second" });
+    await see(line);
+    deepEqual(await finds("ana"), ["ana wrote this"]);
+    deepEqual(await finds(null), []);
+    deepEqual(await finds("ben"), []);
+    deepEqual(await finds("ana"), ["ana wrote this"]);
+  } },
+
+  "words leave a pane only once it is known under which account they were written": { async walk({ page, pc, open }) {
+    await page.addInitScript("globalThis.ovisWay = (near) => ({ ...near, account: () => globalThis.whoIsIn });");
+    await leaves(page, {});
+    await open("/pane/export");
+    await box(page).fill("ana wrote this");
+    await until(async () => await storedAs(page, "ovis:composer-draft:export") === "ana wrote this");
+    pc.put({ ...pc.entities.get("pc") as Pc, run: "second" });
+    await until(async () => await box(page).inputValue() === "");
+    const texts = (): Promise<{ text: string; account?: string }[]> => page.evaluate("Object.entries(localStorage).filter(([key]) => key.startsWith('ovis:unsent:')).map(([, one]) => JSON.parse(one))");
+    deepEqual([await texts(), await storedAs(page, "ovis:composer-draft:export")], [[], "ana wrote this"]);
+    await page.evaluate("globalThis.whoIsIn = 'ana'; window.dispatchEvent(new StorageEvent('storage'))");
+    await until(async () => (await texts()).length === 1);
+    deepEqual((await texts()).map(({ text, account }) => ({ text, account })), [{ text: "ana wrote this", account: "ana" }]);
+    equal(await storedAs(page, "ovis:composer-draft:export"), null);
+  } },
+
+  "a text that was not sent is not shown to whoever is signed out, as a draft is not": { async walk({ page, pc, open }) {
+    await leaves(page, { "ovis:unsent:a": unsent("local", "log", "for no other eyes", {}), "ovis:composer-draft:export": "a draft as well" });
+    await open("/pane/export");
+    await tap(page.locator("main > header").getByRole("button", { name: "More", exact: true }));
+    await tap(page.getByRole("dialog").getByRole("button", { name: "Recover unsent text" }));
+    await see(recovery(page).getByText("for no other eyes"));
+    // it was signed out in another window
+    pc.dev.signedOut = true;
+    await page.evaluate("dispatchEvent(new Event('ovis:next-out'))");
+    await see(page.getByText("Have an access token instead?"));
+    for (const words of ["for no other eyes", "a draft as well", "Recover unsent text"]) equal(await page.getByText(words).count(), 0);
+    await page.reload();
+    await see(page.getByText("Have an access token instead?"));
+    for (const words of ["for no other eyes", "a draft as well", "Recover unsent text"]) equal(await page.getByText(words).count(), 0);
+  } },
+
+  "a message that the earlier screens were sending as they closed is found again, and frees the box": { async walk({ page, open }) {
+    await page.addInitScript(`if (location.protocol !== "about:" && !localStorage.seeded) Object.assign(localStorage, { seeded: "1", "ovis:pane-lifetime:local": "first", "ovis:composer-draft:export": "did it go?", "ovis:composer-command:ovis:composer-draft:export": "x:1" })`);
+    await open("/pane/export");
+    await tap(page.locator("p", { hasText: "may not have arrived" }).getByRole("button", { name: "Recover unsent text" }));
+    await tap(page.getByRole("dialog", { name: "Recover unsent text" }).getByRole("button", { name: "Put in message box" }));
+    await until(async () => await box(page).inputValue() === "did it go?");
+    await gone(page.getByText("may not have arrived"));
+    // the box is that of both clients again
+    await box(page).fill("did it go? once more");
+    await until(() => page.evaluate<boolean>("localStorage['ovis:composer-draft:export'] === 'did it go? once more' && !localStorage['ovis:composer-command:ovis:composer-draft:export']"));
+  } },
+
   "words for terminals of an earlier run leave them, and stand where the old client keeps such": { async walk({ page, pc, open }) {
     await page.addInitScript(`if (!localStorage.seeded) Object.assign(localStorage, { seeded: "1", "ovis:pane-lifetime:local": "zeroth", "ovis:pane-lifetime:hatch": "first", "ovis:composer-draft:export": "> a quote\\n\\nof before", "ovis:composer-agent-only:export": "1", "ovis:terminal-line:log": "npm test", "ovis:view:export": "terminal", "ovis:composer-draft:remote:hatch:copy": "of the other PC", "ovis:pending:retry": JSON.stringify({ version: 1, messages: [{ id: "a", text: "did it arrive?" }, { id: "b", text: "put away" }], dismissed: ["b"] }), "ovis:queue:log": "a message, as it was kept long ago" })`);
-    const kept = async (): Promise<unknown[]> => (await page.evaluate("Object.entries(localStorage).filter(([key]) => key.startsWith('ovis:unsent:')).map(([, text]) => JSON.parse(text))") as { at?: number; text: string }[])
-      .map(({ at, ...rest }) => { equal(typeof at, "number"); return rest; }).sort((a, b) => a.text < b.text ? -1 : 1);
+    const kept = async (): Promise<unknown[]> => (await page.evaluate("Object.entries(localStorage).filter(([key]) => key.startsWith('ovis:unsent:')).map(([, text]) => JSON.parse(text))") as { at?: number; run?: string; text: string }[])
+      .map(({ at, run, ...rest }) => { equal(typeof at, "number"); equal(typeof run, "string"); return rest; }).sort((a, b) => a.text < b.text ? -1 : 1);
     await open("/pane/export");
     const line = page.getByText(/Recover unsent text/);
     await see(line);
@@ -16593,6 +16793,13 @@ const keptSent = (page: Page): Promise<{ state: string; left?: true }[]> => page
   const got = target.result.transaction("kept").objectStore("kept").getAll(IDBKeyRange.bound("sent:", "sent:\uffff"));
   got.onsuccess = () => { target.result.close(); done(got.result.map(({ state, left }) => ({ state, left }))); };
 }; })`);
+/** The window in which texts are found again that were not sent. */
+const recovery = (page: Page): Locator => page.getByRole("dialog", { name: "Recover unsent text" });
+/** What this browser had kept before it opens Ovis for the first time here. */
+const leaves = (page: Page, kept: Record<string, string>): Promise<unknown> => page.context().addInitScript(`if (location.protocol !== "about:" && !localStorage.seeded) Object.assign(localStorage, ${JSON.stringify({ seeded: "1", "ovis:pane-lifetime:local": "first", "ovis:pane-lifetime:mini": "first", ...kept })})`);
+const unsent = (machine_id: string, pane_id: string, text: string, more: object): string => JSON.stringify({ machine_id, pane_id, kind: "pending", text, at: Date.now() - 60_000, ...more });
+const storedAs = (page: Page, key: string): Promise<string | null> => page.evaluate<string | null>(`localStorage[${JSON.stringify(key)}] ?? null`);
+
 /** Another tab writes this of the message with these words, and no tab has heard of it yet. */
 const changes = (on: Page, words: string, how: { state: string; settled: number }): Promise<unknown> => on.evaluate(`new Promise((done) => { indexedDB.open("ovis-next").onsuccess = ({ target }) => {
   const all = target.result.transaction("kept", "readwrite"), store = all.objectStore("kept"), got = store.getAll(IDBKeyRange.bound("sent:", "sent:\uffff"));

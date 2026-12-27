@@ -46,3 +46,6 @@ export function unsentIn(name: "pending" | "queue", raw: string | null): { id?: 
 }
 /** It sends this one, or has sent it and was not told that it arrived: only the old client may send that again, by the number it has kept for it. */
 export const isTaken = (draft: string): boolean => recall(`ovis:composer-command:${draft}`) !== null || leased(draft) !== null;
+
+/** How many messages of this pane the old client could not send, or does not know to have arrived. */
+export const leftIn = (chat: string): number => (["pending", "queue"] as const).flatMap((name) => unsentIn(name, recall(`ovis:${name}:${oldPane(chat)}`))).length + (isTaken(`ovis:composer-draft:${oldPane(chat)}`) && recall(`ovis:composer-draft:${oldPane(chat)}`) ? 1 : 0);

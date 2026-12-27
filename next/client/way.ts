@@ -60,6 +60,8 @@ export interface Way {
   signedInAs?: () => Promise<string | null>;
   /** The sign-in to an account that is over here though nobody signed out, or because the account `removed` this device: by the name under which this device keeps that its notice was put away. */
   ended?: () => Promise<{ readonly id: string; readonly removed: boolean } | null>;
+  /** The account somebody is signed in to on this device, null for none, undefined while that is not known yet; a change comes as a `storage` event. Without it there are none here, as on the page of a PC. */
+  account?: () => string | null | undefined;
   /** Shows a file in a tab of its own. Without it that is not offered. */
   openAlone?: (url: string) => void;
   /** The address of a pane in today's Ovis; without one, of today's list with that PC in it, and without a PC of today's Ovis as it was left. */
@@ -100,7 +102,7 @@ const browsers: Way = {
 };
 
 const way = typeof handed === "function" ? handed(browsers) : app ?? browsers;
-export const { home: HOME, app: APP, served: SERVED, page: PAGE, pcs: reached, openSocket, address, choosePc, download, shows, openAlone, today, troubled, joins, signedInAs, ended } = way;
+export const { home: HOME, app: APP, served: SERVED, page: PAGE, pcs: reached, openSocket, address, choosePc, download, shows, openAlone, today, troubled, joins, signedInAs, ended, account } = way;
 /** Where these screens stood on the page of a PC before they came first. */
 export const FORMER = "/next";
 /** Whether `href`, as a link has it, leads to one of these screens and not to a file or to today's. */
