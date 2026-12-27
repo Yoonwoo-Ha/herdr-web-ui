@@ -2,6 +2,7 @@ import { ChevronDown, Columns2, Ellipsis, Pencil, Plus, Rows2, SquareTerminal, T
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { panesIn } from "../../protocol/shape.ts";
 import type { Change, Cuts, Pane, Pc, Tab, Workspace } from "../../protocol/v1.ts";
+import { useBackMeanwhile } from "../back.ts";
 import { tellClosed } from "../closed.ts";
 import type { Drafts } from "../drafts.ts";
 import { go } from "../go.ts";
@@ -28,6 +29,7 @@ const useSure = later(() => import("../sure.tsx"));
 const useAhead = later(() => import("../typed-ahead.ts"));
 export function Ask(asked: ComponentProps<NonNullable<ReturnType<typeof useSure>>["Sure"]>) {
   const part = useSure();
+  useBackMeanwhile(asked.onClose, !part);
   return part && <part.Sure {...asked} />;
 }
 

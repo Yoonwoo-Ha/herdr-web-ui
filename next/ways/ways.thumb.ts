@@ -383,6 +383,60 @@ export const THUMB_WAYS: Ways = {
     await see(page.getByRole("log"));
   } },
 
+  "a phone's back calls off what was chosen in a menu and is not here yet, and stays in the chat": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const pane = "/next/pane/pay/chat", more = page.getByRole("dialog", { name: "More" }), asked: string[] = [];
+    const held = Promise.withResolvers<void>();
+    // what the service worker fetches cannot be held back
+    await page.addInitScript("delete Navigator.prototype.serviceWorker");
+    await page.route(/\/(search|close)-[^/]+\.js$/, async (route) => { asked.push(route.request().url()); await held.promise; await route.continue().catch(() => {}); });
+    await open(pane);
+    for (const [at, choice] of ["Search conversation", "Close workspace"].entries()) {
+      await tap(page.locator("main > header").getByRole("button", { name: "More", exact: true }));
+      await tap(more.getByRole("button", { name: choice }));
+      await gone(more);
+      await until(() => asked.length > at);
+      await page.goBack();
+      await Bun.sleep(300);
+      equal(path(page), pane);
+      await see(page.getByRole("log"));
+    }
+    // it does not come after that either, and once it is here it has the one place that was kept for it
+    held.resolve();
+    await Bun.sleep(500);
+    equal(await page.getByRole("dialog").count() + await page.getByRole("alertdialog").count(), 0);
+    await tap(page.locator("main > header").getByRole("button", { name: "More", exact: true }));
+    await tap(more.getByRole("button", { name: "Search conversation" }));
+    const search = page.getByRole("dialog", { name: "Search conversation" });
+    await see(search);
+    await page.goBack();
+    await gone(search);
+    equal(path(page), pane);
+  } },
+
+  "a window that gets as narrow as a phone while the search is on its way has a back that calls it off, and a wide one none": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const pane = "/next/pane/pay/chat", held = Promise.withResolvers<void>(), asked = Promise.withResolvers<void>(), lies = (): Promise<unknown> => page.evaluate("history.state?.over ?? 0");
+    await page.addInitScript("delete Navigator.prototype.serviceWorker");
+    await page.route(/\/search-[^/]+\.js$/, async (route) => { asked.resolve(); await held.promise; await route.continue().catch(() => {}); });
+    await open(pane);
+    await see(page.getByRole("log"));
+    await page.locator("main > header").getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Search conversation" }).click();
+    await asked.promise;
+    equal(await lies(), 0);
+    for (const [width, places] of [[390, 1], [1200, 0], [390, 1]] as const) {
+      await page.setViewportSize({ width, height: 800 });
+      await until(async () => await lies() === places);
+    }
+    await page.goBack();
+    await until(async () => await lies() === 0);
+    held.resolve();
+    await Bun.sleep(500);
+    equal(path(page), pane);
+    equal(await page.getByRole("dialog", { name: "Search conversation" }).count(), 0);
+  } },
+
   "a tablet's back closes what runs beside the answer and stays in the chat": { size: { width: 1024, height: 768 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.work.set("pay", { plan: [], tasks: [{ id: "t1", title: "bun test --watch", state: "runs", began: Date.now() - 1_000, ended: null }] });

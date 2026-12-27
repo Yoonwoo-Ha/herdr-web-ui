@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { cover, isLeaving, isOver, overlays, uncover } from "./go.ts";
+import { useNarrow } from "./parts.tsx";
 import { touch } from "./settings.ts";
 
 /** What lies over the screen, each with what closes it; the last one opened is the last. */
@@ -44,6 +45,12 @@ export const isCovered = (): boolean => isOver() || overlays() > lies.filter(({ 
 
 /** Whether there is a way back at hand that everybody uses: that of a phone or a tablet. */
 export const handy = (): boolean => touch || matchMedia("(max-width: 768px)").matches;
+
+/** For what somebody asked for and what is `awaited`, as its part is still on its way: a phone's back calls it off, and it gets this place once it is here. Without one the back leads out of the screen. A window may cross the width of a phone meanwhile, and nothing else draws anew then. */
+export function useBackMeanwhile(off: () => void, awaited: boolean): void {
+  const narrow = useNarrow();
+  useBack(off, awaited && (touch || narrow));
+}
 
 /** For what lies over a screen: a phone's back closes it, and the last one opened first. `close` says false where it stays for now. `on`: whether it lies there, and does so. `beside`: next to what is read, and not over it. */
 export function useBack(close: () => void | false, on = true, beside = false): void {

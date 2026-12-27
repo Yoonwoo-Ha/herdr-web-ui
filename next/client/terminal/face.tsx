@@ -64,7 +64,8 @@ export function TerminalFace({ pcs, pc, pane, outbox, drafts, front, offer }: Fa
   const sent = useSyncExternalStore(outbox.subscribe, outbox.items).filter((item) => item.address === address && item.pane === id), opened = openedIn(sent);
   // what a new agent was started with and nobody has seen it take: it may have ended before. Not every PC tells at once that an agent runs there
   const handed = useHanded(pc, pane), /** Put away here. */ [past, setPast] = useState<number>();
-  const now = useNow(), unheard = pane.agent === null ? sent.find(({ what, state, entry, settled }) => what.kind === "message" && what.begun && state === "delivered" && entry === undefined && now - settled! > GONE_MS) : undefined;
+  // counted from the start, which had the words: the PC's word that it has them may come much later
+  const now = useNow(), unheard = pane.agent === null ? sent.find(({ what, state, entry, made }) => what.kind === "message" && what.begun && state === "delivered" && entry === undefined && now - made > GONE_MS) : undefined;
   const isShown = useShown();
   useViewEnds(`${address}/v1/panes/${encodeURIComponent(id)}`, opened?.request, front && pc.connection === "live" && isShown, (request, written) => {
     // who was brought here for it goes back to what they were at; who came by themselves stays, and who has begun something here

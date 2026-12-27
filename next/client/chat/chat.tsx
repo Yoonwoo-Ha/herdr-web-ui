@@ -3,6 +3,7 @@ import { type ComponentProps, memo, type MouseEvent, type PointerEvent, type Ref
 import { flushSync } from "react-dom";
 import { COLLIE, type Entry, type Pane } from "../../protocol/v1.ts";
 import { nameOf as lastOf } from "../box/files.ts";
+import { useBackMeanwhile } from "../back.ts";
 import type { Drafts } from "../drafts.ts";
 import { isOpen, isTrouble, type Sent } from "../outbox.ts";
 import { Mark, shortOf } from "../parts.tsx";
@@ -264,6 +265,7 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
   const [searching, setSearching] = useState(0), [marked, setMarked] = useState<string | null>(null), search = useSearch(searching > 0), left = useRef<Element | null>(null);
   useEffect(() => putsKeyboardAway(scroller.current!), []);
   const find = useCallback((): void => { left.current = document.activeElement; setSearching((asked) => asked + 1); }, []);
+  useBackMeanwhile(() => setSearching(0), searching > 0 && !search);
   useKey("find", offer && front ? find : undefined);
   // a page less two lines, to read on from
   const turnPage = (by: -1 | 1) => (): void => { const box = scroller.current; box?.scrollBy({ top: by * Math.max(box.clientHeight - 48, box.clientHeight / 2), behavior: "instant" }); };

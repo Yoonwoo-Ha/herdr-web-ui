@@ -189,11 +189,13 @@ export function hasBegun(pcs: readonly PcView[]): void {
 }
 /** A chat needs somebody to talk with: a pane that has no agent is a terminal, whatever face its address names. */
 export const isShell = (address: string, { id, agent }: Pane): boolean => agent === null && beginsFor(address, id) === 0;
+/** A restart ended an agent there, also where this page never saw it. */
+const isStopped = (pc: PcView, id: string): boolean => !!pcOf(pc)?.stopped?.panes.some(({ pane }) => pane === id);
+const hadAgent = (pc: PcView, id: string): boolean => talked.has(`${pc.address}|${id}`) || isStopped(pc, id);
 /** Whether it was one all along. Where an agent ended its chat is there again with the next one; in a shell the terminal stays when somebody starts one. */
-export function wasShell(address: string, pane: Pane): boolean {
-  const key = `${address}|${pane.id}`;
-  if (pane.agent) talked.add(key);
-  return isShell(address, pane) && !talked.has(key);
+export function wasShell(pc: PcView, pane: Pane): boolean {
+  if (pane.agent || isStopped(pc, pane.id)) talked.add(`${pc.address}|${pane.id}`);
+  return isShell(pc.address, pane) && !hadAgent(pc, pane.id);
 }
 export function seenWith(address: string, pane: string, face: string): void {
   const chat = `${address}|${pane}`;
@@ -202,7 +204,7 @@ export function seenWith(address: string, pane: string, face: string): void {
 }
 /** As the old client opens one that was not looked at yet: with what was `chosen` for it, by the setting, or an agent's chat on a phone and the terminal on a PC. */
 export const agentsFace = (chosen: string | null = null): string => (chosen ?? settings.opensWith ?? (touch ? "chat" : "terminal")) === "chat" ? "" : "terminal";
-const firstFace = (pc: PcView, pane: string): string => paneOf(pc, pane)?.agent !== null ? agentsFace(fits(pc.address, runOf(pc)) ? recall(CHOSEN + oldPane(`${pc.address}|${pane}`)) : null) : "terminal";
+const firstFace = (pc: PcView, pane: string): string => paneOf(pc, pane)?.agent !== null || hadAgent(pc, pane) ? agentsFace(fits(pc.address, runOf(pc)) ? recall(CHOSEN + oldPane(`${pc.address}|${pane}`)) : null) : "terminal";
 
 /** Collie has a chat alone. */
 export const faceOf = (pc: PcView, pane: string): string => pane === COLLIE ? "" : faces.get(`${pc.address}|${pane}`) ?? firstFace(pc, pane);

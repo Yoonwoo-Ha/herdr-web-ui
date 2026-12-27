@@ -10020,6 +10020,31 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await gone(line);
   } },
 
+  "what an agent was started with is there in its terminal at once also where the PC was slow to say that it has it": { async walk({ page, pc, open }) {
+    const [claude, ...others] = pc.agents;
+    pc.agents = [{ ...claude!, first: true }, ...others];
+    // no answer comes for it until the page is left
+    const held = Promise.withResolvers<void>();
+    await page.route(/\/v1\/panes\/[^/]+\/message/, async (route) => { await held.promise; await route.continue().catch(() => {}); });
+    await page.clock.install();
+    await open("/next/new");
+    await picks(page, "Claude Code");
+    await page.getByRole("textbox", { name: "First message (optional)" }).fill("Fix the login");
+    await page.getByRole("button", { name: "Start", exact: true }).tap();
+    await see(page.getByRole("heading", { name: "Claude Code" }));
+    const pane = decodeURIComponent(new URL(page.url()).pathname.split("/").at(-1)!);
+    await see(page.getByText("Fix the login"));
+    await page.clock.fastForward("01:00");
+    await see(page.getByText("Fix the login"));
+    held.resolve();
+    pc.change(pane, { agent: null, title: "sh" });
+    await open(`/next/pane/${encodeURIComponent(pane)}/terminal`);
+    const line = page.getByRole("status").filter({ hasText: "It was started with: Fix the login" });
+    await see(line);
+    await line.getByRole("button", { name: "Dismiss" }).tap();
+    await gone(line);
+  } },
+
   "an agent starts as the settings of today's client say, unless somebody chooses otherwise this once": { async walk({ page, pc, open }) {
     const folder = "/home/me/notes", begins = async (more: object) => {
       await until(() => pc.typed.at(-1) === JSON.stringify({ do: "new_workspace", folder, ...more }));
@@ -10355,13 +10380,16 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await page.locator("main a[href='/next/pane/export']").first().tap();
     await see(page.getByRole("heading", { name: "내보내기 버튼" }));
     await gone(page.getByText(/ran here until the restart/));
-    await page.locator("main a[href='/next/pane/pay/terminal']").first().tap();
+    // whose agent had a chat, and has it again when it is back
+    await page.locator("main a[href='/next/pane/pay']").first().tap();
     // and stays in sight while it starts
     pc.delayMs = 1_500;
     await page.getByRole("button", { name: "Restore", exact: true }).tap();
     await see(page.getByRole("button", { name: "Restoring…" }));
     await gone(page.getByText(/ran here until the restart/));
     equal(pc.typed.at(-1), "start pay");
+    await see(page.getByRole("combobox", { name: "Message Claude…" }));
+    equal(new URL(page.url()).pathname, "/next/pane/pay");
   } },
 
   "new work says where it starts, also when only one PC of several can be reached": { async walk({ page, pcs, open }) {
