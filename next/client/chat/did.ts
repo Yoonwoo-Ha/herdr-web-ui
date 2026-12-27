@@ -44,7 +44,7 @@ export function pathsOf({ name, summary }: Tool): string[] {
 export const workOf = (tool: Tool): Kind => serverOf(tool.name) !== null && pathsOf(tool).length === 0 ? "other" : kindOf(tool.name);
 
 /** What some steps did, as a person counts it. `others`: how many of the rest there are by each name, for those of a server by that. */
-export interface Did { edited: number; read: number; searched: number; looked: number; ran: number; asked: boolean; planned: boolean; others: [string, number][] }
+export interface Did { edited: number; read: number; searched: number; looked: number; ran: number; asked: boolean; planned: boolean; helped: number; others: [string, number][] }
 
 /** So many files are among these paths. An agent names one from its folder here, and by its whole path there. */
 function filesIn(paths: readonly string[]): number {
@@ -54,13 +54,15 @@ function filesIn(paths: readonly string[]): number {
 /** Files by how many they are, however often one was read or changed, and none that is not yet, or could not be. */
 export function didOf(tools: readonly Tool[]): Did {
   const files = { edit: [] as string[], read: [] as string[] }, many = { search: 0, web: 0, command: 0, plan: 0, ask: 0 }, others = new Map<string, number>();
-  let waited = false;
+  let waited = false, helped = 0;
   for (const tool of tools) {
     const kind = workOf(tool), paths = pathsOf(tool), own = ownName(tool.name);
     if (kind === "command" && GOES_ON.test(own)) waited = true;
     else if ((kind === "edit" || kind === "read") && paths.length > 0) { if (tool.ok) files[kind].push(...paths); }
+    // by its whole name: a server that is called "agent" is no helper
+    else if (HELPS.test(tool.name)) helped += 1;
     else if (kind === "edit" || kind === "read" || kind === "other") { const name = serverOf(tool.name) ?? /^browser(?=_)/.exec(own)?.[0] ?? own; others.set(name, (others.get(name) ?? 0) + 1); }
     else many[kind] += 1;
   }
-  return { edited: filesIn(files.edit), read: filesIn(files.read), searched: many.search, looked: many.web, ran: many.command || Number(waited), asked: many.ask > 0, planned: many.plan > 0, others: [...others] };
+  return { edited: filesIn(files.edit), read: filesIn(files.read), searched: many.search, looked: many.web, ran: many.command || Number(waited), asked: many.ask > 0, planned: many.plan > 0, helped, others: [...others] };
 }

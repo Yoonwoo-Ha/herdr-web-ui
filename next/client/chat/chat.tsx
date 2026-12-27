@@ -16,7 +16,7 @@ import { chatSettings as settings } from "./settings.ts";
 import { t } from "./words.ts";
 import { Answer, Unfolded } from "./code.tsx";
 import { Drawing } from "./drawing.tsx";
-import { type Acts, type Live, RowView, Working } from "./entries.tsx";
+import { Carded, type Acts, type Live, RowView, Working } from "./entries.tsx";
 import type { ChatReader } from "./reader.ts";
 import type { Place, Revealed } from "./search.tsx";
 import { aboveOf, begunAt, found, GONE_MS, isAbove, isAside, isBack, isEnd, isJoined, isMissing, isPersons, isUnwritten, lastTold, MANY, printedBy, type Row, rowsOf, shown, spent, steady } from "./rows.ts";
@@ -411,7 +411,7 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
               return <Box key={`${conversation}|${nameOf(row)}`} comes={row.kind !== "foot" && (within === undefined ? looksOn && behind < SCREEN : isThere.current && i - turnAt <= screen.height / STEP)} rests={rests && behind >= OFF} high={() => heightOf(row, content.current?.clientWidth || innerWidth)} data-id={row.id} data-within={within} data-out={out} data-part={part} data-over={near === part || undefined} aria-busy={row.id === writing?.id || undefined} data-found={`${conversation}|${row.id}` === marked || undefined} className={`${row.kind === "foot" ? `ends ${inFoot && row === newestRow ? `flow-root ${ROOM}` : ""}` : within ? "ml-2.5 border-l border-line pt-3 pl-3" : i === 0 ? "" : mine && first ? "mt-8" : row.kind === "unread" ? "" : isUnread(row) ? "mt-1.5" : "mt-3"}`}>
                 {names && !unnamed && who}
                 {view?.from === "screen" && row.kind === "entry" && row.entry.type === "text" ? <pre className="wrap-anywhere whitespace-pre-wrap text-xs/normal"><Drawing text={row.entry.text} /></pre>
-                  : <Answer.Provider value={`${conversation}|${nameOf(row)}`}><Unfolded.Provider value={row.id === writing?.id}><RowView row={row} live={i === liveAt ? live : null} agent={pane.agent ? shortOf(pane.agent) : undefined} reader={reader} act={act} within={within !== undefined} onFold={toggle} /></Unfolded.Provider></Answer.Provider>}
+                  : <Answer.Provider value={`${conversation}|${nameOf(row)}`}><Unfolded.Provider value={row.id === writing?.id}><Carded.Provider value={carded !== undefined && i === liveAt}><RowView row={row} live={i === liveAt ? live : null} agent={pane.agent ? shortOf(pane.agent) : undefined} reader={reader} act={act} within={within !== undefined} onFold={toggle} /></Carded.Provider></Unfolded.Provider></Answer.Provider>}
               </Box>;
             })}
             {/* where a row of work has it, which may stand here next. An agent can be done a moment before its answer is there: that finds its name and its room, until nobody waits for one any more */}

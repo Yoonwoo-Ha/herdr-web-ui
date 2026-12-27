@@ -43,6 +43,8 @@ it("tells the others by their names, and all of a server by that of it", () => {
   expect(did(["Skill", "review"], ["Skill", "verify"], ["mcp__brave__navigate_page"], ["mcp__brave__click", "e12"], ["browser_click"], ["browser_type"])).toEqual({ others: [["Skill", 2], ["brave", 2], ["browser", 2]] });
   // what it read is no file that one could count
   expect(did(["mcp__shop__read_order", "42"], ["Read", "/shop/a.ts"], ["skill_view"])).toEqual({ read: 1, others: [["shop", 1], ["skill_view", 1]] });
+  // whoever helps is counted apart, and a server that is called so is no helper
+  expect(did(["Agent", "Find the total"], ["Task", "Find the coupon"], ["mcp__agent__read_order", "42"], ["mcp__shop__Task", "7"])).toEqual({ helped: 2, others: [["agent", 1], ["shop", 1]] });
   expect(did(["TaskUpdate"], ["TaskUpdate"], ["AskUserQuestion", "Which store?"])).toEqual({ asked: true, planned: true });
 });
 

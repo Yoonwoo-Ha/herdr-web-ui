@@ -1406,6 +1406,27 @@ export const TERMINAL_WAYS: Ways = {
     // up and down once for each
     equal(went.length, 5, went.join());
     equal(terminal.sizes.length, sizes);
+    // one that grows while it is open, by what another tab has sent, takes the line along
+    const history = page.locator(".terminal").getByRole("button", { name: "Sent before", exact: true }), sent = page.locator(".terminal").getByRole("group", { name: "Sent before", exact: true });
+    await history.evaluate((one) => (one as HTMLElement).scrollIntoView({ block: "nearest", inline: "nearest" }));
+    await history.click();
+    await see(sent);
+    const low = await edge(sent, "top");
+    await page.evaluate(() => {
+      const kept = JSON.stringify([{ machine: "local", lines: Array.from({ length: 5 }, (_, i) => `make step${i}`) }]);
+      localStorage.setItem("ovis:sent-history", kept);
+      dispatchEvent(new StorageEvent("storage", { key: "ovis:sent-history", newValue: kept }));
+    });
+    await until(async () => await edge(sent, "top") < low - 100);
+    await until(async () => await edge(typed, "bottom") <= await edge(sent, "top") + 1);
+    // it is back with the panel gone, though the program hides its cursor and is not done drawing
+    terminal.print("\x1b[?2026h\x1b[?25l");
+    await Bun.sleep(100);
+    equal(await page.evaluate(() => new Promise<string>((done) => {
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      requestAnimationFrame(() => requestAnimationFrame(() => done(document.querySelector<HTMLElement>(".pane-terminal")!.style.transform || "back")));
+    })), "back");
+    terminal.print("\x1b[?25h\x1b[?2026l");
     // an empty screen needs none of it
     terminal.print("\x1b[2J\x1b[H$ new");
     await shows(page, "$ new");

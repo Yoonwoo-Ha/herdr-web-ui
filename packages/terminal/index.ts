@@ -214,7 +214,7 @@ export function openTerminal(host: HTMLElement, options: TerminalOptions) {
     boundInput();
   };
   /** What lies over the foot of the terminal, and so far the terminal went up for it: no size changes, so that its program hears of nothing. */
-  let covers: HTMLElement | null = null, raised = 0;
+  let covers: HTMLElement | null = null, raised = 0, anew = false;
   const raise = (): void => {
     let by = 0;
     // whoever reads further up stays there
@@ -223,8 +223,9 @@ export function openTerminal(host: HTMLElement, options: TerminalOptions) {
       const { cursor, row } = (fold.active && fold.edges(last)) || { cursor: at.top - box.top + host.scrollTop + (text.cursorY + 1) * line, row: at.top - box.top + host.scrollTop + (last + 1) * line };
       const top = box.top + raised - host.scrollTop, needs = Math.ceil(top + row - covers.getBoundingClientRect().top);
       // the line with the cursor stays in the box, and the text where it is while the cursor goes about in it
-      by = Math.max(0, Math.min(Math.max(raised, needs), Math.floor(cursor - line - host.scrollTop)));
+      by = Math.max(0, Math.min(anew ? needs : Math.max(raised, needs), Math.floor(cursor - line - host.scrollTop)));
     }
+    anew = false;
     if (by === raised) return;
     raised = by;
     host.style.transform = by > 0 ? `translateY(${-by}px)` : "";
@@ -460,9 +461,12 @@ export function openTerminal(host: HTMLElement, options: TerminalOptions) {
       fold.sync();
       follow();
     },
-    /** Keeps the line with the cursor in sight over `panel`, which lies over the foot of the terminal, until that is gone. */
+    /** Keeps the line with the cursor in sight over `panel`, which lies over the foot of the terminal, until that is gone. Told anew when its size is another one. */
     lift: (panel: HTMLElement | null): void => {
       covers = panel;
+      anew = true;
+      // where the cursor is matters no more, also to a program that hides it now
+      if (!panel) raise();
       follow();
     },
     /** Whether a grid wider than the box is drawn with its lines broken to the box's width. */

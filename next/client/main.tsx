@@ -127,6 +127,8 @@ function App({ all, useNews, outbox, drafts, read }: { all: Pcs; useNews: Later<
     for (const type of ["pointerdown", "keydown"]) addEventListener(type, over, { capture: true, signal: heard.signal });
     return () => { clearTimeout(timer); heard.abort(); };
   }, [isFresh, path]);
+  // a list that somebody has come back to, or was left at, is no app just opened when it is loaded again: its place in the history says so
+  useEffect(() => { if (!isFresh && path === "/" && set === undefined && history.state === null) history.replaceState({}, ""); }, [isFresh, path, set]);
   useLayoutEffect(() => {
     // its keyboard is for who types nowhere else, nor had begun to in the one before it
     if (last !== undefined) return go(opened.current = last, true, came || cameAlone() || document.activeElement !== document.body);

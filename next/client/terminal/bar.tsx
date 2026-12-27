@@ -102,7 +102,15 @@ export function KeyBar({ box, shown, pc, does }: { box: TerminalBox; shown: Show
   const whole = useRef<HTMLDivElement>(null), [most, setMost] = useState(0);
   useLayoutEffect(() => { if (open) setMost(Math.min(innerHeight * 0.45, whole.current!.getBoundingClientRect().top - whole.current!.closest("section")!.getBoundingClientRect().top - 8)); }, [open, up]);
   const panel = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { box.view.lift(panel.current); return () => box.view.lift(null); }, [box, open, most]);
+  // from one panel to the next it goes at once, and with one that grows, as by what another tab has sent
+  useLayoutEffect(() => {
+    box.view.lift(panel.current);
+    if (!panel.current) return;
+    const size = new ResizeObserver(() => box.view.lift(panel.current));
+    size.observe(panel.current);
+    return () => size.disconnect();
+  }, [box, open]);
+  useLayoutEffect(() => () => box.view.lift(null), [box]);
   useEffect(() => {
     if (!open) return;
     // before the terminal takes it for its program

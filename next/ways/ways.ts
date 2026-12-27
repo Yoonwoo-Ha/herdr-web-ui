@@ -314,7 +314,7 @@ export const WAYS: Ways = {
     const list = page.getByRole("listbox", { name: "Commands" }), shut = page.getByRole("button", { name: "Close the list" });
     await see(list);
     const [first, close, field, menu] = await Promise.all([list.getByRole("option").first(), shut, form, list].map(async (one) => (await one.boundingBox())!)) as [DOMRect, DOMRect, DOMRect, DOMRect];
-    ok(close.y + close.height <= first.y + 1 && field.y - menu.y - menu.height < 16);
+    ok(close.y + close.height <= first.y + 1 && field.y - menu.y - menu.height < 16 && field.y - menu.y - menu.height >= -1);
   } },
 
   "the app opens on a phone in the chat one was in last, and the list one goes to stays, with that chat lit": { async walk({ page, open }) {
@@ -323,6 +323,15 @@ export const WAYS: Ways = {
     await open("/next/");
     await see(list);
     await Bun.sleep(300);
+    equal(at(), "/next/");
+    // the list that somebody has gone back to is there when it is loaded again
+    await tap(page.locator(".agents").getByRole("link", { name: "결제 중복 막기" }));
+    await until(() => at().startsWith("/next/pane/pay"));
+    await page.goBack();
+    await until(() => at() === "/next/");
+    await page.reload();
+    await see(list);
+    await Bun.sleep(500);
     equal(at(), "/next/");
     await open("/next/pane/export");
     await see(box(page));
@@ -350,6 +359,9 @@ export const WAYS: Ways = {
     await card(page).getByRole("button", { name: "Whole question" }).tap();
     await gone(card(page).getByText("Scope", { exact: true }));
     ok(await card(page).getByRole("heading", { name: "Which parts?" }).isVisible());
+    // where no card has it, as in what a helper did, the line does
+    pc.gone("question:q1");
+    await until(async () => (await page.locator(".work").textContent())!.includes("Which parts?"));
   } },
 
   "a pane without an agent is a terminal by any address, and stays one when somebody starts an agent in it": { async walk({ page, pc, open }) {
@@ -8601,11 +8613,16 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
       };
     }`);
     pc.files.set("/home/me/shop/logo.svg", '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"/>');
+    const before = "data:text/html,before";
+    await page.goto(before);
     await open("/next/app/");
     await page.getByRole("link", { name: /^landing/ }).tap();
     await page.getByRole("link", { name: /^Back/ }).tap();
-    // the list the app began with is the one that leads back, and no second one
-    await until(() => page.evaluate<boolean>("history.state === null"));
+    await until(() => !page.url().includes("/pane/"));
+    // that is the list the app began with, and no second one: one step back from it is out of the app
+    await page.goBack();
+    equal(page.url(), before);
+    await page.goForward();
     await page.getByRole("link", { name: /^landing/ }).tap();
     await write(page, "이어서 해줘");
     // that folder is on another PC

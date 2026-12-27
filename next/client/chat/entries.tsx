@@ -1,5 +1,5 @@
 import { Brain, Check, ChevronRight, FileDiff, FilePenLine, FileText, Globe, Images, ListChecks, LoaderCircle, MessageCircleQuestion, Search, SquareTerminal, Wrench, X, type LucideIcon } from "lucide-react";
-import { Fragment, memo, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, Fragment, memo, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { asksToAllow } from "../../protocol/plain.ts";
 import type { Detail, Entry, Receipt } from "../../protocol/v1.ts";
 import { SIGNS } from "../box/files.ts";
@@ -156,11 +156,13 @@ function told(tool: Tool, working: boolean): { icon: LucideIcon; tint: string; w
   return { icon: SIGN[kind], tint: kind === "edit" || kind === "command" ? "text-accent" : "", words: (what && said[what as keyof typeof said]) ?? called };
 }
 
+/** The card below asks what this row waits for. */
+export const Carded = createContext(false);
+
 /** What a tool did and what it was given: a file or a folder by its name, where `shared` has the ends of those beside it. */
 function Given({ words, tool, shared = "" }: { words: string; tool: Tool; shared?: string }) {
-  const paths = pathsOf(tool), { name, summary } = tool, kind = kindOf(name);
-  // the card has what it asks
-  if (kind === "ask" && tool.ok === null) return <span className="min-w-0 flex-1 truncate">{words}</span>;
+  const paths = pathsOf(tool), { name, summary } = tool, kind = kindOf(name), carded = useContext(Carded);
+  if (carded && kind === "ask" && tool.ok === null) return <span className="min-w-0 flex-1 truncate">{words}</span>;
   // the folder that it looks through: where there is no room for all of it, the first ones go
   if (paths.length === 0 && kind === "search" && /^[^\s:]*[\\/][^\s:]*$/.test(summary)) return <span className="flex min-w-0 flex-1 items-baseline gap-1"><span className="max-w-full flex-none truncate">{words}</span> <span className="truncate font-mono text-xs [direction:rtl]"><bdi dir="ltr">{summary}</bdi></span></span>;
   // words are read as words, and only what a program was given is code
@@ -188,10 +190,10 @@ export function Working({ since, says, tool, counts }: { since: number | undefin
 
 /** What some steps did, each part in words. */
 function counted(tools: readonly Tool[]): string[] {
-  const { edited, read, searched, looked, ran, asked, planned, others } = didOf(tools), known = [
-    (edited > 0 || read > 0) && t.files(edited, read), searched > 0 && t.searches(searched), looked > 0 && t.lookups(looked), ran > 0 && t.commands(ran), asked && t.did.ask, planned && t.did.plan,
+  const { edited, read, searched, looked, ran, asked, planned, helped, others } = didOf(tools), known = [
+    (edited > 0 || read > 0) && t.files(edited, read), searched > 0 && t.searches(searched), looked > 0 && t.lookups(looked), ran > 0 && t.commands(ran), asked && t.did.ask, planned && t.did.plan, helped > 0 && t.helpers(helped),
   ].filter((part) => part !== false);
-  return [...known, ...others.length > 2 ? [t.tools(others.reduce((all, [, n]) => all + n, 0), known.length > 0)] : others.map(([name, n]) => HELPS.test(name) ? t.helpers(n) : n > 1 ? t.times(name, n) : name)];
+  return [...known, ...others.length > 2 ? [t.tools(others.reduce((all, [, n]) => all + n, 0), known.length > 0)] : others.map(([name, n]) => n > 1 ? t.times(name, n) : name)];
 }
 
 /** Where the browser's own search opens what it finds, words that are folded away can stand in the page for it. */
