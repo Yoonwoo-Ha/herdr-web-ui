@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { join, normalize, resolve, sep } from "node:path";
 import { accountServiceOrigin, CSP_DIRECTIVES, DEFAULT_ACCOUNT_SERVICE, IMMUTABLE_CACHE, parseFrameAncestors, REVALIDATE, shellContentSecurityPolicy } from "../../../packages/protocol/web-policy.ts";
 import { GLOBAL_RELAY, REGIONAL_RELAYS } from "../../../packages/protocol/relay-regions.ts";
-import { FIRST, NEW_FIRST } from "../../../next/protocol/first.ts";
+import { FIRST, NEW_FIRST, TODAY } from "../../../next/protocol/first.ts";
 import { ASSETS } from "../platform/entries.ts";
 
 export { accountServiceOrigin, DEFAULT_ACCOUNT_SERVICE, IMMUTABLE_CACHE, parseFrameAncestors, REVALIDATE, shellContentSecurityPolicy };
@@ -224,13 +224,20 @@ async function isRegularFile(file: BunFile): Promise<boolean> {
   }
 }
 
+/**
+ * The worker of 0.5.19, which answers the first start after an update, keeps the page it gets in the place of its own, once it
+ * has every file that names itself this way, and somebody who goes back to 0.5.19 would find these screens there while the
+ * PC is off, without their files. It cannot have this one, and so keeps its own. To a browser it is a comment.
+ */
+const NOT_KEPT = '<!-- <link href="/assets/not-kept.css"> -->';
+
 /** The web client built into `dist`: this checkout's dist/ unless a server names another (ServerOptions.distDir). */
-export function staticSite(named = DIST_DIR): (pathname: string, acceptEncoding?: string | null, origin?: string) => Promise<Response> {
+export function staticSite(named = DIST_DIR): (pathname: string, acceptEncoding?: string | null, origin?: string, search?: string) => Promise<Response> {
   // absolute once, from where the server started: join() drops a leading "./", and a sibling such as dist-old is not inside
   const dist = resolve(named);
   // the new client (next/client) is built into dist/next, and its page stands for all its screens
   const nextPath = join(dist, "next", "index.html");
-  return async (pathname, acceptEncoding, origin) => {
+  return async (pathname, acceptEncoding, origin, search = "") => {
     const indexPath = join(dist, "index.html");
     if (!existsSync(indexPath)) {
       return new Response(
@@ -259,8 +266,8 @@ export function staticSite(named = DIST_DIR): (pathname: string, acceptEncoding?
           }
           return new Response(null, { status: 406, headers: { vary: "Accept-Encoding", ...cspHeader() } });
         }
-      } else if (candidate !== nextPath && await isRegularFile(file)) {
-        const kind = pathname === "/manifest.webmanifest" ? "manifest" : candidate === indexPath ? "shell" : null;
+      } else if (candidate !== nextPath && candidate !== indexPath && await isRegularFile(file)) {
+        const kind = pathname === "/manifest.webmanifest" ? "manifest" : null;
         return new Response(await body(file, kind, nextPath, origin), {
           headers: { "content-type": contentTypeFor(candidate, file), "cache-control": cacheControlFor(pathname), ...cspHeader(origin) },
         });
@@ -271,9 +278,11 @@ export function staticSite(named = DIST_DIR): (pathname: string, acceptEncoding?
     if (pathname.startsWith("/assets/") || pathname.startsWith("/icons/") || pathname.startsWith("/next/assets/")) {
       return new Response(null, { status: 404, headers: { "cache-control": REVALIDATE, ...cspHeader() } });
     }
-    if (/^\/next(?:\/|$)/.test(pathname) && existsSync(nextPath)) {
+    // the earlier screens open for what only they have (TODAY), and take the return of a sign-in that they began
+    const earlier = pathname === "/callback" || new URLSearchParams(search).has(TODAY);
+    if (!earlier && (newFirst() || !/^\/(?:index\.html)?$/.test(pathname)) && existsSync(nextPath)) {
       const name = appName(), page = await Bun.file(nextPath).text();
-      return new Response(firstPage(name ? renameShell(page, name) : page), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": REVALIDATE, ...cspHeader(origin) } });
+      return new Response(firstPage(accountShell(name ? renameShell(page, name) : page)).replace("</body>", `${NOT_KEPT}</body>`), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": REVALIDATE, ...cspHeader(origin) } });
     }
     return new Response(await body(Bun.file(indexPath), "shell", nextPath), {
       // a sign-in's return carries its code in the address (apps/web/src/lib/account/ownWindow.ts): no cache keeps that page, and nothing may frame it

@@ -1,4 +1,4 @@
-import { HOME, pcIn, screenAt } from "./way.ts";
+import { HOME, leadsIn, pcIn, screenAt } from "./way.ts";
 
 /** The screen this one was opened from, kept with its place in the browser's history: to go there is to go back, so that a phone's own back leads out and not through the list again. */
 export const cameFrom = (): string | undefined => place().from;
@@ -178,7 +178,7 @@ export const removed = new Set<string>();
 
 /** A link to a screen is a plain `<a href={`${HOME}/…`}>`: it changes the address and not the page. `data-replace` replaces it. Whoever is quick presses one before the screens listen (`onNavigate`). */
 addEventListener("click", (event: MouseEvent) => {
-  const link = (event.target as Element).closest?.<HTMLAnchorElement>("a[href]"), leadsOut = !link?.getAttribute("href")!.startsWith(`${HOME}/`);
+  const link = (event.target as Element).closest?.<HTMLAnchorElement>("a[href]"), leadsOut = !leadsIn(link?.getAttribute("href") ?? "");
   if (!link || (leadsOut && (!overlays() || !link.matches("[href^='/']:not([target], [download])"))) || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
   if (leadsOut) exit(link.href); else go(link.href, link.dataset["replace"] !== undefined, false, undefined, true);

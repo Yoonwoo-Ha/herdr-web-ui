@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, expect, it } from "bun:test";
-import { SCREENS } from "../../../../next/protocol/first.ts";
-import { endVisit, goOn, guided, leadTo, newFirst, openNew, toGuide, visiting } from "./newScreens.ts";
+import { begin, endVisit, guided, leadTo, toGuide, visiting } from "./newScreens.ts";
 import { countBack, goOnToNext, nextAddress, nextPane, nextShows, setReady } from "../../../../next/bridge/lib/nextShell.ts";
 
 const PC = "a".repeat(32), OTHER = "b".repeat(32), at = `https://app.test/s/${PC}/`;
@@ -107,7 +106,7 @@ it("leads back from the settings to the new page they were opened from, also fro
   for (const to of ["", "//elsewhere.test/"]) for (const mark of ["#", "?"]) {
     todays(`${mark}${new URLSearchParams({ today: to }).toString()}`);
     (await load()).openNext();
-    goOn();
+    begin();
     expect(visiting()).toBe(false);
   }
 });
@@ -126,20 +125,6 @@ it("leads whoever opened the first run's guide from the settings to the pane it 
   toGuide();
   guided("w1:p9");
   expect(went).toEqual([`/s/${PC}/next/#/pc/${PC}/pane/w1%3Ap9`]);
-});
-
-it("opens today's page at each start where somebody chose that on this device, until they want the new one again, also of a PC that did not join the account", async () => {
-  localStorage.setItem(SCREENS, "today");
-  const went = todays("#machine=local&pane=w1%3Ap2"), page = await load();
-  page.openNext();
-  await page.goOnToNext(PC, { fetch: async () => new Response("", { status: 404 }) }, "");
-  expect(newFirst()).toBe(false);
-  await page.goOnToNext(PC, has, null);
-  expect([went, newFirst()]).toEqual([[], true]);
-  openNew();
-  (await load()).openNext();
-  await (await load()).goOnToNext(PC, has, null);
-  expect(went).toEqual(Array(2).fill(`/s/${PC}/next/#/pc/${PC}/pane/w1%3Ap2`));
 });
 
 it("stays with today's page that somebody asked for also in a browser that keeps nothing", async () => {

@@ -27,12 +27,12 @@ it("tells the folder of a file, also of one that stands at the root", () => {
 
 it("shows the chat whatever a file in it is called", () => {
   const pc = { address: "" } as PcView;
-  expect(addressOf(pc, "p", "a/bad\uD800.ts")).toBe(`/next/pane/p/file/${encodeURIComponent("a/bad\uFFFD.ts")};${encodeURIComponent("a/bad\uFFFD.ts")}`);
+  expect(addressOf(pc, "p", "a/bad\uD800.ts")).toBe(`/pane/p/file/${encodeURIComponent("a/bad\uFFFD.ts")};${encodeURIComponent("a/bad\uFFFD.ts")}`);
   // how it wrote a name goes along, where it may have left out folders, and stays there once the pane's own is known
-  expect([addressOf(pc, "p", "b.ts:3", "/x/docs"), addressOf(pc, "p", "/x/b.ts:3", "/x/docs")]).toEqual(["/next/pane/p/file/%2Fx%2Fdocs%2Fb.ts%3A3;b.ts", "/next/pane/p/file/%2Fx%2Fb.ts%3A3"]);
+  expect([addressOf(pc, "p", "b.ts:3", "/x/docs"), addressOf(pc, "p", "/x/b.ts:3", "/x/docs")]).toEqual(["/pane/p/file/%2Fx%2Fdocs%2Fb.ts%3A3;b.ts", "/pane/p/file/%2Fx%2Fb.ts%3A3"]);
   expect([fixed({ folder: "/x" } as Pane, "file/b.ts%3A3;b.ts"), fixed({ folder: "/x" } as Pane, "file/b.ts"), fixed({ folder: "/x" } as Pane, "web/a%3Bb")]).toEqual(["file/%2Fx%2Fb.ts%3A3;b.ts", "file/%2Fx%2Fb.ts", "web/a%3Bb"]);
   // up from the folder of the text, not from the pane's
-  expect(addressOf(pc, "p", "..", "/x/docs")).toBe("/next/pane/p/file/%2Fx%2Fdocs%2F..;..");
+  expect(addressOf(pc, "p", "..", "/x/docs")).toBe("/pane/p/file/%2Fx%2Fdocs%2F..;..");
   expect(placed(decodeURIComponent(linkToFile(pc, "p", "report:12").split("/").at(-1)!)).path).toBe("report:12");
   expect(nameOf(`${"/".repeat(100_000)}a.ts`)).toBe("a.ts");
 });

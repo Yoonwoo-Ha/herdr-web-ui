@@ -183,6 +183,8 @@ describe("a registration at the start of a page", () => {
       return answered(url, init);
     }) as typeof fetch;
     page.window.document.head.innerHTML = `<meta name="${NAMES.FIRST}" content="1">`;
+    // only a place on this PC counts
+    page.setGlobals({ location: page.window.location });
     // where a browser keeps nothing it stands on the page
     page.window.document.documentElement.dataset["visit"] = "/settings";
     await show(true);

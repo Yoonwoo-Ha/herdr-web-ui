@@ -4,7 +4,7 @@ import { fingers, middle } from "./ways.terminal.ts";
 import { gone, see, until, type Ways } from "./ways.ts";
 
 const DESKTOP = { size: { width: 1300, height: 900 }, device: { platform: "Linux x86_64", touch: 0 } } as const;
-const EDITOR = "/next/settings/key-bar";
+const EDITOR = "/settings/key-bar";
 const sheet = (page: Page) => page.getByRole("dialog", { name: "Settings", exact: true });
 const preview = (page: Page) => sheet(page).getByRole("group", { name: "Key bar preview" });
 const keyIn = (page: Page, name: string) => preview(page).locator("[data-key]").and(page.getByRole("button", { name, exact: true }));
@@ -22,11 +22,11 @@ export const KEY_BAR_WAYS: Ways = {
   "the keys of the bar are chosen in the settings, kept as today's client keeps them, and stand in a terminal at once": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     await page.addInitScript(() => { if (!localStorage.getItem("ovis:settings")) localStorage.setItem("ovis:settings", JSON.stringify({ theme: "dark", darkTheme: "codex", lightTheme: "amber" })); });
-    await open("/next/pane/log/terminal");
+    await open("/pane/log/terminal");
     const terminal = page.getByRole("group", { name: "Terminal keys" }), own = page;
     await see(terminal);
     const other = await page.context().newPage();
-    await other.goto(new URL("/next/settings/terminal", page.url()).href);
+    await other.goto(new URL("/settings/terminal", page.url()).href);
     await sheet(other).getByRole("link", { name: "Edit key bar" }).click();
     await see(sheet(other).getByRole("heading", { name: "Key bar", exact: true }));
     await until(() => sheet(other).getByRole("link", { name: "Back to settings" }).evaluate((one) => one === document.activeElement));
@@ -138,7 +138,7 @@ export const KEY_BAR_WAYS: Ways = {
 
   "whoever made no bar yet makes one where they choose Custom": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    await open("/next/settings/terminal");
+    await open("/settings/terminal");
     await sheet(page).getByRole("radiogroup", { name: "Key bar layout" }).getByRole("radio", { name: "Custom" }).click();
     await see(sheet(page).getByRole("heading", { name: "Key bar", exact: true }));
     await see(preview(page));

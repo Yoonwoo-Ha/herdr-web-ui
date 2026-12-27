@@ -39,7 +39,7 @@ const words = (page: Page, text: string): Locator => main(page).getByText(text);
 
 /** As somebody comes to Collie: the list, the switch, the row. */
 async function openCollie({ page, ovis }: Walk): Promise<void> {
-  await page.goto(`${ovis.url}/next/`);
+  await page.goto(`${ovis.url}/`);
   const button = page.getByRole("button", { name: "콜리", exact: true });
   await see(button, "the switch 작업 / 콜리");
   await button.click();
@@ -196,7 +196,7 @@ const WAYS: Way[] = [
 
   { name: "4d Stop takes back a claude that is only starting, and leaves neither it nor its terminal", async walk(walk) {
     const { page, ovis, heard, step } = walk, work = await page.context().newPage();
-    await work.goto(`${ovis.url}/next/`);
+    await work.goto(`${ovis.url}/`);
     step("Collie is opened"); await openCollie(walk);
     const sees = await watched(work, /Collie/);
     step("the first message"); await write(page, "이 말은 하지 마");
@@ -230,7 +230,7 @@ const WAYS: Way[] = [
     const lost = heard().find(({ lost }) => lost);
     if (lost) wrong(`claude was started with a conversation that is not there: ${lost.lost}`);
     step("Work is open in another window"); const work = await page.context().newPage();
-    await work.goto(`${ovis.url}/next/`);
+    await work.goto(`${ovis.url}/`);
     await see(work.getByText("가게"), "the terminal of Work");
     step("claude asks something"); await write(page, "build 폴더를 지워 줘 [ask]");
     await see(card(page), "the card");
@@ -380,7 +380,7 @@ const WAYS: Way[] = [
     const { page, ovis, file, heard, step } = walk;
     step("a terminal of Work is there"); await ovis.terminal("가게");
     const [work, today] = [await page.context().newPage(), await page.context().newPage()];
-    await Promise.all([work.goto(`${ovis.url}/next/`), today.goto(`${ovis.url}/`)]);
+    await Promise.all([work.goto(`${ovis.url}/`), today.goto(`${ovis.url}/`)]);
     step("today's screens are open"); await see(today.getByText("가게"), "the terminal of Work in today's screens", 30_000);
     await see(work.getByText("가게"), "the terminal of Work");
     const seen = [["Work", await watched(work, /Collie/)], ["Today's screens", await watched(today, /Collie/)]] as const;
@@ -437,7 +437,7 @@ const WAYS: Way[] = [
   { name: "15 the switch turns the screen beside the list too, and back to what stood there; a phone's list alone", async walk({ page, ovis, step }) {
     const turns = (to: string): Promise<void> => page.getByRole("button", { name: to, exact: true }).click(), at = (): string => new URL(page.url()).pathname;
     step("a terminal of Work is there"); await ovis.terminal("가게");
-    await page.goto(`${ovis.url}/next/`);
+    await page.goto(`${ovis.url}/`);
     await until(() => /\/pane\//.test(at()), "the terminal of Work stands beside the list");
     const work = at();
     step("the switch is turned to Collie"); await turns("콜리");
@@ -450,20 +450,20 @@ const WAYS: Way[] = [
     await page.goBack();
     await until(async () => at() === work && await page.getByRole("button", { name: "작업", exact: true }).getAttribute("aria-pressed") === "true", "Work stands on both sides");
     step("on a phone"); await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("about:blank"); await page.goto(`${ovis.url}/next/`);
+    await page.goto("about:blank"); await page.goto(`${ovis.url}/`);
     await until(() => /\/pane\//.test(at()), "the phone opens what was looked at last");
     step("the phone's list is opened"); await page.getByRole("link", { name: /^뒤로/ }).click();
-    await until(() => at() === "/next/", "the phone shows its list");
+    await until(() => at() === "/", "the phone shows its list");
     step("the phone's switch is turned"); await turns("콜리");
     await see(page.getByRole("link", { name: /콜리/ }), "Collie's row");
-    same("The phone stays at its list", at(), "/next/");
+    same("The phone stays at its list", at(), "/");
   } },
 
   { name: "12 without OVIS_COLLIE there is nothing of it", env: { OVIS_COLLIE: "" }, async walk({ page, ovis, heard, step }) {
     step("a terminal of Work is there"); await ovis.terminal("가게");
     const loaded: string[] = [];
     page.on("request", (request) => loaded.push(new URL(request.url()).pathname));
-    await page.goto(`${ovis.url}/next/`);
+    await page.goto(`${ovis.url}/`);
     await see(page.getByText("가게"), "the terminal of Work");
     await Bun.sleep(3_000);
     same("So often stands 콜리 on the screen", await page.getByText("콜리").count(), 0);

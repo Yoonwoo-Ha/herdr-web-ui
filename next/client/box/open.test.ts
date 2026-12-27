@@ -77,7 +77,7 @@ test("a box that was opened by a short name goes on to the file, and one that wa
 });
 
 test("only the address of a box is one", () => {
-  expect(placeOf("/next/pc/mini/pane/w1%3Ap2/file/src%2Fa.ts")).toEqual({ pc: "/pc/mini", pane: "w1:p2", at: "file/src%2Fa.ts" });
-  expect(placeOf("/next/pane/p/changes")).toEqual({ pc: "", pane: "p", at: "changes" });
-  expect(placeOf("/next/pane/p/terminal")).toBeNull();
+  expect(placeOf("/pc/mini/pane/w1%3Ap2/file/src%2Fa.ts")).toEqual({ pc: "/pc/mini", pane: "w1:p2", at: "file/src%2Fa.ts" });
+  expect(placeOf("/pane/p/changes")).toEqual({ pc: "", pane: "p", at: "changes" });
+  expect(placeOf("/pane/p/terminal")).toBeNull();
 });

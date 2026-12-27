@@ -21,8 +21,8 @@ export const NEXT_META = "ovis-next";
  * leads on once it has reached the PC.
  */
 const READY = "ovis:next-ready";
-/** Somebody asked for today's Ovis: in this tab, until it is closed or they are done with what it was for and go back to the new page that this names; or on this device from then on ("today"). Both are read and written in newScreens.ts too. */
-const STAY = "ovis:next-stay", SCREENS = "ovis:screens";
+/** Somebody asked for today's Ovis: in this tab, until it is closed or they are done with what it was for and go back to the new page that this names. It is read and written in newScreens.ts too. */
+const STAY = "ovis:next-stay";
 /** The address of a new page, of whichever PC. */
 export const NEW_PAGE = /^\/s\/[0-9a-f]{32}\/next\/#\//;
 /** Whoever has not seen a pane in today's screens knows no earlier ones, and is not to be told of them (next/client/screens/list.tsx). Today's page shows one of its own accord while it pairs: this is how it was before. */
@@ -72,9 +72,10 @@ function open(next: string): void {
 }
 /** To the new page, also from today's in its place, as the worker shows that where there is no network: there only the fragment is another, which loads nothing. */
 export function goTo(next: string, replace: boolean): void {
-  const here = location.pathname;
+  const here = location.pathname + location.search;
   if (replace) location.replace(next); else location.assign(next);
-  if (new URL(next, location.href).pathname === here) location.reload();
+  const { pathname, search, hash } = new URL(next, location.href);
+  if (hash && pathname + search === here) location.reload();
 }
 
 /** Today's page shows its PC. From the first press on it is in use, and not taken from under somebody's hands: the new one opens at the next start. */
@@ -116,7 +117,7 @@ export function nextAddress(url: string, isReady: (serverId: string) => boolean)
   return nextHome(id) + (pane ? nextPane(id, want.get("machine") ?? "local", pane, file ? null : want.get("view")) + (file ? `/file/${encodeURIComponent(file)}` : "") : "/");
 }
 
-const stays = (): boolean => { try { return sessionStorage.getItem(STAY) !== null || localStorage.getItem(SCREENS) === "today"; } catch { return false; } };
+const stays = (): boolean => { try { return sessionStorage.getItem(STAY) !== null; } catch { return false; } };
 
 /** The PC of this page of today's, where it has the new screens. */
 export function newHere(): string | null {

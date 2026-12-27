@@ -184,7 +184,7 @@ async function opened(browser: Browser, { size, touch, slow }: Surface, url: str
 async function start(browser: Browser, pc: ScriptedPc, surface: Surface, input: Input, origin: string, runs: number, rows: Row[]): Promise<void> {
   const first: number[] = [], all: number[] = [], task: number[] = [], script: number[] = [], requests: number[] = [], counts: Counts[] = [];
   for (let round = -1; round < runs; round++) {
-    const came = pc.came.length, { context, page, cdp, shows } = await opened(browser, surface, `${origin}/next/${input.entries ? "pane/pay" : ""}`, input.entries ? `pay ${input.entries - 1}:` : "New work"), cost = await costOf(cdp, pc), counted = await page.evaluate(() => ({ ...window.__counts }));
+    const came = pc.came.length, { context, page, cdp, shows } = await opened(browser, surface, `${origin}/${input.entries ? "pane/pay" : ""}`, input.entries ? `pay ${input.entries - 1}:` : "New work"), cost = await costOf(cdp, pc), counted = await page.evaluate(() => ({ ...window.__counts }));
     await context.close();
     if (round < 0) continue;
     first.push(shows.first);
@@ -301,12 +301,12 @@ async function actions(scene: Scene): Promise<void> {
     return at - began;
   }, { before: rests });
   await measure(scene, "from the chat to its terminal", () => pressed(page.locator("header a[href$='/pane/pay/terminal']").first(), { where: "section.terminal", text: "ready-to-go" }), { after: async () => {
-    await goes(page, "/next/pane/pay");
+    await goes(page, "/pane/pay");
     await line.waitFor();
     await rested(cdp, pc);
   } });
   if (surface.name === "phone") await measure(scene, "the list is opened", () => pressed(page.locator("a.back"), { where: ".list", text: "환불" }), { after: async () => {
-    await goes(page, "/next/pane/pay");
+    await goes(page, "/pane/pay");
     await page.locator(".list").waitFor({ state: "hidden" });
     await rested(cdp, pc);
   } });
@@ -317,7 +317,7 @@ async function actions(scene: Scene): Promise<void> {
     });
     // the list leads to the face of a pane that was open last, and to the terminal of one that never was
     for (const [pane, words] of [["export", `export ${input.entries - 1}:`], ["flag", `flag ${input.entries - 1}:`], ["pay", "News"]] as const) {
-      await page.evaluate((to) => { history.pushState(null, "", to); dispatchEvent(new PopStateEvent("popstate")); }, `/next/${pane === "flag" ? "pc/mini/" : ""}pane/${pane}`);
+      await page.evaluate((to) => { history.pushState(null, "", to); dispatchEvent(new PopStateEvent("popstate")); }, `/${pane === "flag" ? "pc/mini/" : ""}pane/${pane}`);
       await page.getByRole("log").getByText(words).last().waitFor();
     }
     await rested(cdp, pc);
@@ -333,8 +333,8 @@ async function actions(scene: Scene): Promise<void> {
         return await new Promise<number>((resolve) => requestAnimationFrame(() => resolve(performance.now() - began)));
       }, { path, last });
     const ends = { pay: "News", export: `export ${input.entries - 1}:`, flag: `flag ${input.entries - 1}:` };
-    await measure(scene, "list: to another chat", (round) => round % 2 ? toChat("/next/pane/pay", ends.pay) : toChat("/next/pane/export", ends.export));
-    await measure(scene, "list: to a chat of another PC", () => toChat("/next/pc/mini/pane/flag", ends.flag), { after: async () => { await toChat("/next/pane/pay", ends.pay); } });
+    await measure(scene, "list: to another chat", (round) => round % 2 ? toChat("/pane/pay", ends.pay) : toChat("/pane/export", ends.export));
+    await measure(scene, "list: to a chat of another PC", () => toChat("/pc/mini/pane/flag", ends.flag), { after: async () => { await toChat("/pane/pay", ends.pay); } });
   }
 }
 
@@ -366,7 +366,7 @@ async function rarer(scene: Scene): Promise<void> {
   const { page, pc, cdp, surface, input } = scene, line = page.locator(".composer [role=combobox]").first();
   await rested(cdp, pc);
   const back = async (): Promise<void> => {
-    await goes(page, "/next/pane/pay");
+    await goes(page, "/pane/pay");
     await line.waitFor();
     await rested(cdp, pc);
   };
@@ -415,7 +415,7 @@ async function rarer(scene: Scene): Promise<void> {
     await rested(cdp, pc);
   } });
   await measure(scene, "a new tab is opened", () => pressed(page.getByRole("button", { name: "New tab", exact: true }).first(), { where: "section.terminal textarea" }), { after: async () => {
-    const made = decodeURIComponent(new URL(page.url()).pathname.split("/")[3] ?? "");
+    const made = decodeURIComponent(/\/pane\/([^/]+)/.exec(new URL(page.url()).pathname)![1]!);
     await back();
     pc.gone(`pane:${made}`, `tab:${made}-tab`);
     await rested(cdp, pc);
@@ -442,7 +442,7 @@ async function rarer(scene: Scene): Promise<void> {
   web.put({ url: "https://jobs.example.com/apply", title: "Apply", driven: true });
   web.draw(picture);
   pc.change("pay", { status: "working", page: { url: "https://jobs.example.com/apply", at: Date.now(), driven: "pay" } });
-  await goes(page, "/next/pane/pay/web/-");
+  await goes(page, "/pane/pay/web/-");
   await page.locator("canvas[role=img]").waitFor();
   await measure(scene, "web page: a picture shows", async () => {
     const seen = web.seen, began = clock(), deadline = Date.now() + 10_000;
@@ -489,7 +489,7 @@ async function rarest(scene: Scene): Promise<void> {
   await measure(scene, "the models are opened", () => pressed(page.locator(".composer").getByRole("button", { name: /Opus/ }), { where: "[role=dialog]", text: "Haiku" }), { after: () => closes(models) });
 
   const terminal = page.getByRole("search").getByRole("searchbox");
-  await goes(page, "/next/pane/pay/terminal");
+  await goes(page, "/pane/pay/terminal");
   await page.locator("section.terminal", { hasText: "ready-to-go" }).first().waitFor();
   await page.getByRole("button", { name: "More", exact: true }).first().click();
   await page.getByText("Find in terminal").click();
@@ -503,19 +503,19 @@ async function rarest(scene: Scene): Promise<void> {
   await closes(terminal);
 
   // beside the list of a desktop stands a chat: a terminal would take the Escape that closes what is over it
-  const list = surface.name === "phone" ? "/next/" : "/next/pane/pay", strip = page.getByRole("button", { name: /^Subscription usage/ }).first();
+  const list = surface.name === "phone" ? "/" : "/pane/pay", strip = page.getByRole("button", { name: /^Subscription usage/ }).first();
   await goes(page, list);
   const usage = page.getByRole("dialog", { name: "Subscription usage" }), settings = page.getByRole("dialog", { name: "Settings", exact: true });
   await measure(scene, "the accounts are opened", () => pressed(strip, { where: "[role=dialog]", text: "sam@example.com" }), { before: async () => {
     await strip.focus();
     await rests();
   }, after: () => closes(usage) });
-  await measure(scene, "the settings are opened", () => pressed(page.locator("a[href='/next/settings']").first(), { where: "[role=dialog]", text: "Appearance" }), { after: async () => {
+  await measure(scene, "the settings are opened", () => pressed(page.locator("a[href='/settings']").first(), { where: "[role=dialog]", text: "Appearance" }), { after: async () => {
     await goes(page, list);
     await settings.waitFor({ state: "hidden" });
     await rests();
   } });
-  await goes(page, "/next/settings");
+  await goes(page, "/settings");
   const search = settings.getByRole("searchbox", { name: "Search settings" });
   await search.waitFor();
   await measure(scene, "settings: a word is looked for", () => toldUntil(page, "Tokyo Night", () => done(search.fill("tokyo"))), { before: async () => {
@@ -524,7 +524,7 @@ async function rarest(scene: Scene): Promise<void> {
     await rests();
   } });
   await search.fill("");
-  await goes(page, "/next/settings/devices");
+  await goes(page, "/settings/devices");
   const code = page.getByRole("dialog", { name: "Add a connection" });
   await measure(scene, "a pairing code is made", () => pressed(code.getByRole("button", { name: "Get a pairing code" }), { where: "[role=dialog] output" }), { before: async () => {
     await page.getByRole("button", { name: "Add a connection" }).click();
@@ -551,7 +551,7 @@ async function idle(scene: Scene): Promise<void> {
   }, `least ${round}`));
   await measure(scene, "nothing is done: a chat is open", rests);
   if (surface.name === "desktop") return;
-  await goes(page, "/next/");
+  await goes(page, "/");
   await page.locator(".agents").waitFor();
   await rested(cdp, pc);
   await measure(scene, "nothing is done: list is open", rests);
@@ -584,7 +584,7 @@ async function main(): Promise<void> {
   const browser = await chromium.launch(process.env["CHROME_PATH"] ? { executablePath: process.env["CHROME_PATH"] } : {});
   try {
     for (const surface of surfaces) for (const input of inputs) {
-      for (const [what, path, text, act] of [["start", "", "", null], ["actions", "/next/pane/pay", `pay ${input.entries - 1}:`, actions], ["terminal", "/next/pane/pay/terminal", "ready-to-go", terminal], ["rarer", "/next/pane/pay", `pay ${input.entries - 1}:`, rarer], ["rarest", "/next/pane/pay", `pay ${input.entries - 1}:`, rarest], ["idle", "/next/pane/pay", `pay ${input.entries - 1}:`, idle]] as const) {
+      for (const [what, path, text, act] of [["start", "", "", null], ["actions", "/pane/pay", `pay ${input.entries - 1}:`, actions], ["terminal", "/pane/pay/terminal", "ready-to-go", terminal], ["rarer", "/pane/pay", `pay ${input.entries - 1}:`, rarer], ["rarest", "/pane/pay", `pay ${input.entries - 1}:`, rarest], ["idle", "/pane/pay", `pay ${input.entries - 1}:`, idle]] as const) {
         if ((values.only ?? what) !== what || (input.entries === 0 && what !== "start")) continue;
         const pcs = shopOf(input), pc = pcs.get("")!, server = serve(() => pcs, dist), origin = server.url.origin;
         pc.terminal("pay").print("ready-to-go\r\n");

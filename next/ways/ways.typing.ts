@@ -139,7 +139,7 @@ export const TYPING_WAYS: Ways = {
       // where a page may not write there, a copy takes the focus for a moment
       await page.addInitScript("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => {} } })");
       terminal.print("한글 프롬프트 deploy\r\n$ ");
-      await open("/next/pane/pay/terminal");
+      await open("/pane/pay/terminal");
       // a phone folds the lines, and shows them in place of the terminal's own
       await field(page).waitFor({ state: "attached" });
       await until(async () => await page.locator("section.terminal").innerText().then((text) => text.includes("한글 프롬프트")));
@@ -158,7 +158,7 @@ export const TYPING_WAYS: Ways = {
       const terminal = pc.terminal("pay");
       terminal.print("한글 프롬프트\r\n$ ");
       await page.clock.install();
-      await open("/next/pane/pay/terminal");
+      await open("/pane/pay/terminal");
       await field(page).waitFor({ state: "attached" });
       await until(async () => await page.locator("section.terminal").innerText().then((text) => text.includes("한글 프롬프트")));
       const cdp: CDPSession = await page.context().newCDPSession(page);
@@ -262,7 +262,7 @@ export const TYPING_WAYS: Ways = {
       await field(page).focus();
       await compose(["ㄱ", "그", "긑"]);
       await chord("KeyJ", "긑");
-      await page.waitForURL((url) => url.pathname === "/next/pane/pay");
+      await page.waitForURL((url) => url.pathname === "/pane/pay");
       const composer = page.locator(".composer textarea");
       await see(composer);
       await page.waitForTimeout(150);
@@ -283,11 +283,11 @@ export const TYPING_WAYS: Ways = {
       await composer.focus();
       await compose(["ㅎ", "하"]);
       await chord("KeyJ", "하", 15);
-      await page.waitForURL((url) => url.pathname === "/next/pane/pay/terminal");
+      await page.waitForURL((url) => url.pathname === "/pane/pay/terminal");
       await page.waitForTimeout(150);
       equal(lineOf(terminal.typed), "전환한글⏎글⏎봄별긑");
       await page.keyboard.press("Control+Shift+KeyJ");
-      await page.waitForURL((url) => url.pathname === "/next/pane/pay");
+      await page.waitForURL((url) => url.pathname === "/pane/pay");
       equal(await composer.inputValue(), "안녕하");
     },
   },

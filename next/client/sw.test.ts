@@ -42,7 +42,7 @@ const tap = (at: number, action = "") => happen("notificationclick", { notificat
 const standing = () => shown.filter(({ closed }) => !closed).map(({ tag, body }) => `${tag}: ${body}`);
 const call = (tag: string, mark: string, since?: number): Alert => ({ kind: "call", since, language: "en", tag, mark, pane: tag, title: "Fix", text: `Run ${mark}?`, question: `q-${mark}`, buttons: [{ option: "0", label: "Yes" }, { option: "2", label: "No" }] });
 /** Somebody opens these screens, and sees this. */
-const visit = async () => await (await new Promise<Response>((given) => { void happen("fetch", { request: { method: "GET", mode: "navigate", url: "https://pc/next/" }, respondWith: given }); })).text();
+const visit = async () => await (await new Promise<Response>((given) => { void happen("fetch", { request: { method: "GET", mode: "navigate", url: "https://pc/" }, respondWith: given }); })).text();
 const over = (tag: string, mark: string): Alert => ({ kind: "over", language: "en", tag, mark });
 
 it("takes back only the call that is over, and shows a push that would leave nothing a word of its own for a while", async () => {
@@ -88,27 +88,27 @@ it("answers with the button's option, the same request again where nobody replie
 
 it("opens the pane in the window that is there, and never in one of today's Ovis", async () => {
   const page = (url: string) => ({ url, visibilityState: "hidden", focused: false, heard: [] as unknown[], postMessage(said: unknown) { this.heard.push(said); }, focus: async () => {} });
-  pages = [page("https://pc/")];
+  pages = [page("https://pc/?settings=agents&today=1")];
   await push(call("a", "1"));
   answer = () => new Response(null, { status: 204 });
   await tap(0);
-  expect(opened).toEqual(["/next/pane/a"]);
+  expect(opened).toEqual(["/pane/a"]);
   // sent while nothing was counted, a tap on it is told nobody
   expect(asked).toEqual([]);
-  pages.push(page("https://pc/next"));
+  pages.push(page("https://pc/pane/b"));
   await push(call("a", "2", 4));
   await tap(1);
   expect(asked).toEqual([{ path: "/v1/alerts/opened", body: { since: 4 } }]);
-  expect([opened.length, pages[0]!.heard.length, pages[1]!.heard[0]]).toEqual([1, 0, { open: "/next/pane/a" }]);
+  expect([opened.length, pages[0]!.heard.length, pages[1]!.heard[0]]).toEqual([1, 0, { open: "/pane/a", type: "select-pane", pane_id: "a", machine_id: "local", workspace_id: null, view: "chat" }]);
   // one of another PC opens and is answered there
   await push({ ...call("b a", "3"), pc: "b", pane: "a" } as Alert);
   await tap(2);
   await tap(2, "0");
-  expect([pages[1]!.heard.at(-1), asked.at(-1)?.path]).toEqual([{ open: "/next/pc/b/pane/a" }, "/pc/b/v1/panes/a/answer"]);
+  expect([(pages[1]!.heard.at(-1) as { open: string }).open, asked.at(-1)?.path]).toEqual(["/pc/b/pane/a", "/pc/b/v1/panes/a/answer"]);
   // and one for a page that an agent handed over in that page
   await push({ kind: "call", language: "en", tag: "b a", mark: "page 1", pc: "b", pane: "a", title: "Apply", text: "“Press Apply”", page: true });
   await tap(shown.length - 1);
-  expect(pages[1]!.heard.at(-1)).toEqual({ open: "/next/pc/b/pane/a/web/-" });
+  expect(pages[1]!.heard.at(-1)).toMatchObject({ open: "/pc/b/pane/a/web/-" });
 });
 
 it("tells the PC the new address a browser gave this device, with the wishes it had, and nothing where alerts are off", async () => {
@@ -139,8 +139,8 @@ it("gives the page a file as it comes, and does not hold it back until it is kep
 /** A page of one version of the client, which names these files. */
 const page = (...names: string[]) => new Response(names.map((name) => `<script src="/next/assets/${name}"></script>`).join(""), { headers: { "content-type": "text/html" } });
 const GONE = () => new Response(null, { status: 502 });
-const isPage = () => asked.at(-1)!.path === "/next/";
-const keptPage = async () => await files.get("/next/")!.clone().text();
+const isPage = () => asked.at(-1)!.path === "/";
+const keptPage = async () => await files.get("/~screens")!.clone().text();
 
 it("keeps a page once it says that it stands, two files at a time and none that is here, goes on where the PC went away, and lets go of those of the one before", async () => {
   let now = 0, most = 0, names = ["a.js"], left = 5;
@@ -154,7 +154,7 @@ it("keeps a page once it says that it stands, two files at a time and none that 
     if (path.endsWith("/cut.js")) return new Response(new ReadableStream({ start: (line) => { line.enqueue(new Uint8Array(3)); line.error(new Error("cut")); } }));
     return path.endsWith("/none.js") ? new Response(null, { status: 404 }) : new Response(path.endsWith("/a.js") ? '"./engine-1.wasm" "./1.js" "./2.js" "./3.js" "./4.js" "./diagram-1.js"' : path.endsWith("/b.js") ? '"./lost.js" "./cut.js" "./5.js"' : "");
   };
-  const keep = async () => { asked = []; await happen("message", { data: { keep: "/next/" } }); while (now) await Bun.sleep(1); return asked.map(({ path }) => path.split("/").at(-1)); };
+  const keep = async () => { asked = []; await happen("message", { data: { keep: "/" } }); while (now) await Bun.sleep(1); return asked.map(({ path }) => path.split("/").at(-1)); };
   // at a first visit it opens without a connection as soon as its own files are here
   expect((await keep()).slice(0, 6)).toEqual(["", "a.js", "1.js", "2.js", "3.js", "4.js"]);
   expect(await keptPage()).toMatch(/a\.js.* $/);
@@ -173,14 +173,14 @@ it("keeps a page once it says that it stands, two files at a time and none that 
   expect(await keptPage()).toContain("a.js");
   left = 99;
   await keep();
-  expect([...files.keys()]).toEqual(["/next/", "/next/assets/b.js", "/next/assets/5.js"]);
+  expect([...files.keys()]).toEqual(["/~screens", "/next/assets/b.js", "/next/assets/5.js"]);
   // without a file of its own a page is none to keep
   names = ["b.js", "none.js"];
   await keep();
   expect(await keptPage()).not.toContain("none.js");
   files.clear();
   await keep();
-  expect(files.has("/next/")).toBe(false);
+  expect(files.has("/~screens")).toBe(false);
 });
 
 it("shows the page that is kept where the PC is off or slow, one that is not all here only once it is as good as off, and none for good that never says that it stands", async () => {
@@ -188,12 +188,12 @@ it("shows the page that is kept where the PC is off or slow, one that is not all
   answer = async () => { const what = isPage() ? there : () => new Response(""); await Bun.sleep(4); return what(); };
   // a second is a thousandth of one
   speed = 1_000;
-  files.set("/next/", page("a.js"));
+  files.set("/~screens", page("a.js"));
   expect(await visit()).toContain("a.js");
   there = () => page("b.js");
   expect(await visit()).toContain("a.js");
   while (!(await keptPage()).includes("b.js")) await Bun.sleep(1);
-  files.set("/next/", new Response(`${await page("a.js").text()} `));
+  files.set("/~screens", new Response(`${await page("a.js").text()} `));
   expect(await visit()).toContain("b.js");
   there = () => new Promise(() => {});
   expect(await visit()).toContain("a.js");
@@ -212,15 +212,14 @@ it("drops old woff2 fonts when a new page is kept, keeps those named by the new 
   }
   // a LARGE chunk already cached from an earlier visit whose fonts still belong to this page
   files.set("/next/assets/maths-2.js", new Response('url(/next/assets/katex-2.woff2)'));
-  files.set("/next/", page("a.js"));
+  files.set("/~screens", page("a.js"));
 
-  await happen("message", { data: { keep: "/next/" } });
+  await happen("message", { data: { keep: "/" } });
 
   // no woff2 file was prefetched
   expect(asked.some(({ path }) => path.endsWith(".woff2"))).toBe(false);
   // old woff2 files are gone; current woff2 files (from html css, font css, and cached maths chunk) stay
   expect([...files.keys()].sort()).toEqual([
-    "/next/",
     "/next/assets/b.css",
     "/next/assets/b.js",
     "/next/assets/font-2.css",
@@ -228,5 +227,6 @@ it("drops old woff2 fonts when a new page is kept, keeps those named by the new 
     "/next/assets/maths-2.js",
     "/next/assets/mono-2.woff2",
     "/next/assets/sans-2.woff2",
+    "/~screens",
   ]);
 });

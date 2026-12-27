@@ -5,7 +5,7 @@ import type { ScriptedPc } from "./server.ts";
 import { box, see, until, type Ways } from "./ways.ts";
 
 /** An HTML file of a PC, drawn as the page it is: what it shows, and what it cannot do. */
-const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FAAhKDveksOjmAAAAAElFTkSuQmCC", REPORT = "/home/me/shop/out/report.html", AT = "/next/pane/pay/file/out%2Freport.html";
+const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FAAhKDveksOjmAAAAAElFTkSuQmCC", REPORT = "/home/me/shop/out/report.html", AT = "/pane/pay/file/out%2Freport.html";
 /** The page itself stands in a document of Ovis's own. */
 const inside = (page: Page): FrameLocator => page.frameLocator("iframe").frameLocator("iframe");
 const has = (pc: ScriptedPc, html: string, drawn = html): void => { pc.files.set(REPORT, html); pc.drawn.set(REPORT, drawn); };
@@ -102,7 +102,7 @@ look("origin", () => origin); look("cookie", () => document.cookie); look("local
 look("parent", () => parent.document.body); look("top", () => top.document.body.innerHTML); look("top storage", () => top.localStorage.token); look("address", () => top.location.href); look("element", () => frameElement);
 look("worker", () => navigator.serviceWorker.getRegistrations().then((all) => all.length)); look("caches", () => caches.keys()); look("clipboard", () => navigator.clipboard.readText()); look("opener", () => opener);
 look("database", () => new Promise((done, fail) => { const asked = indexedDB.open("x"); asked.onsuccess = () => done("open"); asked.onerror = fail; }));
-look("rtc", () => typeof RTCPeerConnection); look("window", () => open("${own}/next/?out=window") ?? "held");
+look("rtc", () => typeof RTCPeerConnection); look("window", () => open("${own}/?out=window") ?? "held");
 const LINK = ["prefetch", "preload", "modulepreload", "stylesheet", "icon", "manifest", "prerender", "next"], add = (tag, more) => document.body.append(Object.assign(document.createElement(tag), more));
 for (const [who, at] of [["own", "${own}/v1/files?path=README.md&out="], ["pane", "${own}/v1/panes/pay/message?out="], ["app", "${own}/api/health?out="], ["away", "${away}/?out="]]) {
   look(who + " fetch", () => fetch(at + "fetch", { mode: "no-cors", credentials: "include" }).then(() => "came"));
@@ -137,9 +137,9 @@ const BACK: Record<string, (own: string) => string> = {
 };
 const LEAVES: typeof BACK = {
   "leaves for Ovis": (own) => `location.href = "${own}/v1/files?path=README.md&out=self"`,
-  "leaves for Ovis by a form": (own) => `document.body.insertAdjacentHTML("beforeend", "<form id=f action='${own}/next/?out=form'></form>"); f.submit()`,
-  "leaves by a word in its head": (own) => `document.head.insertAdjacentHTML("beforeend", "<meta http-equiv=refresh content='0;url=${own}/next/?out=refresh'>")`,
-  "takes the window along": (own) => `for (const go of [() => { top.location = "${own}/next/?out=top" }, () => top.location.replace("${own}/next/?out=top"), () => { parent.location = "${own}/next/?out=parent" }, () => top.close(), () => top.stop(), () => { top.name = "x" }, () => top.eval("1"), () => open("${own}/next/?out=open", "_top"), () => { location = "javascript:top.location='/x'" }]) try { go() } catch { }`,
+  "leaves for Ovis by a form": (own) => `document.body.insertAdjacentHTML("beforeend", "<form id=f action='${own}/?out=form'></form>"); f.submit()`,
+  "leaves by a word in its head": (own) => `document.head.insertAdjacentHTML("beforeend", "<meta http-equiv=refresh content='0;url=${own}/?out=refresh'>")`,
+  "takes the window along": (own) => `for (const go of [() => { top.location = "${own}/?out=top" }, () => top.location.replace("${own}/?out=top"), () => { parent.location = "${own}/?out=parent" }, () => top.close(), () => top.stop(), () => { top.name = "x" }, () => top.eval("1"), () => open("${own}/?out=open", "_top"), () => { location = "javascript:top.location='/x'" }]) try { go() } catch { }`,
   "loads itself again": () => "location.reload()",
   "asks and prints": () => "alert(1); confirm(1); prompt(1); print(); document.documentElement.requestFullscreen?.().catch(() => {})",
 };
@@ -226,7 +226,7 @@ async function tries({ page, pc, open }: Way, scripts: typeof BACK): Promise<voi
     // whatever ran in a page of its own had no more than the page
     deepEqual((await page.evaluate<string[][]>("heard")).filter(([word, what]) => word === "word" || (word === "ran" && what !== "undefined")), []);
     // not back: the page may have made places of its own in the same history
-    await page.evaluate(`history.pushState(null, "", "/next/pane/pay"); dispatchEvent(new PopStateEvent("popstate"))`);
+    await page.evaluate(`history.pushState(null, "", "/pane/pay"); dispatchEvent(new PopStateEvent("popstate"))`);
     await see(box(page));
   }
   deepEqual([asks, pc.came.filter((url) => url.includes("out="))], [0, []]);
@@ -292,8 +292,8 @@ export const PAGE_WAYS: Ways = {
     const past: string[] = [];
     page.on("request", (request) => { const { pathname, search } = new URL(request.url()); if (/^\/(?:v1|api)\//.test(pathname) && !search.includes("handed")) past.push(pathname); });
     await page.addInitScript(`{ const handed = (url, init) => fetch(url + (url.includes("?") ? "&" : "?") + "handed", init);
-      globalThis.ovisWay = { home: "/next/app/#", app: "android", served: false, page: "0123", drawsIn: "/s/0123/~render", fetch: handed, openSocket: () => { throw new Error("none here"); }, address: async (url) => url, today: () => "/" }; }`);
-    await open(AT.replace("/next/", "/next/app/#/"));
+      globalThis.ovisWay = { home: "/app/#", app: "android", served: false, page: "0123", drawsIn: "/s/0123/~render", fetch: handed, openSocket: () => { throw new Error("none here"); }, address: async (url) => url, today: () => "/" }; }`);
+    await open(AT.replace("/", "/app/#/"));
     const it = inside(page);
     await see(it.getByText("as written"));
     await see(page.getByText(`Scripts in this page are off.${SENDS}`, { exact: true }));

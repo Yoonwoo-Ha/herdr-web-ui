@@ -1,5 +1,6 @@
 import "./old.ts";
 import "./typed-whole.ts";
+import { arrivalOf, leaving } from "./arrival.ts";
 import { Plus, SquareTerminal } from "lucide-react";
 import { type ComponentType, type ReactNode, StrictMode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
@@ -35,7 +36,7 @@ import { LAST, OUT, recall, remember } from "./remember.ts";
 import { Restarted } from "./restarted.tsx";
 import { followPc, followTheme, settings, subscribeSettings } from "./settings.ts";
 import { soon } from "./soon.ts";
-import { HOME, pcIn, screenAt, SERVED, shows } from "./way.ts";
+import { HOME, leadsIn, pcIn, screenAt, SERVED, shows } from "./way.ts";
 import { language, learn, t } from "./words.ts";
 import { worker } from "./worker.ts";
 import { say } from "./writing.ts";
@@ -386,21 +387,24 @@ async function start(): Promise<void> {
   /** To the pane that an alert or a link names, which may be another one by now: once the PCs are known. */
   let named: [string, string | null] | undefined, lead = (...to: [string, string | null]): void => { named = to; };
   // somebody tapped an alert, which may be while this still starts
-  navigator.serviceWorker?.addEventListener("message", ({ data }: MessageEvent<{ open?: string }>) => { if (data.open?.startsWith(`${HOME}/`)) {
-    const { pathname, searchParams } = new URL(data.open, location.href), ws = searchParams.get("ws");
+  navigator.serviceWorker?.addEventListener("message", ({ data }: MessageEvent<{ open?: string }>) => { const to = data.open && (SERVED ? arrivalOf(data.open) : data.open); if (to && leadsIn(to)) {
+    const { pathname, searchParams } = new URL(to, location.href), ws = searchParams.get("ws");
     arrive();
     go(pathname);
     lead(pathname, ws);
   } });
   // and a phone app that shows this page says it so, as it does to today's. Whoever hands in the way hears it themselves
-  if (SERVED) window.addEventListener("ovis-select-pane", (event) => {
-    const { pane_id: pane, machine_id: pc, workspace_id: ws } = (event as MessageEvent<{ pane_id: string; machine_id?: string; workspace_id?: string }>).data;
+  const select = (event: Event): void => {
+    const { type, pane_id: pane, machine_id: pc, workspace_id: ws } = ((event as MessageEvent<{ type?: string; pane_id?: string; machine_id?: string; workspace_id?: string } | null>).data ?? {});
+    if (type !== undefined && type !== "select-pane" || !pane) return;
     event.preventDefault();
     arrive();
     const path = `${HOME}${pc && pc !== "local" ? `/pc/${encodeURIComponent(pc)}` : ""}/pane/${encodeURIComponent(pane)}`;
     go(path);
     lead(path, ws ?? null);
-  });
+  };
+  // the worker of an earlier Ovis says so of an alert too, until this page has brought its own
+  if (SERVED) { window.addEventListener("ovis-select-pane", select); navigator.serviceWorker?.addEventListener("message", (event) => { const data = event.data as { type?: unknown; open?: unknown } | null; if (data?.type === "select-pane" && data.open === undefined) select(event); }); }
   const draftsReady = Drafts.open();
   const [before, outbox, drafts, read] = await Promise.all([
     soon(keptUnder<PcKept>("pc:"), STORE_MS, "store").then((all) => all ?? new Map<string, PcKept>()),
@@ -498,7 +502,7 @@ const first = learned.then(() => {
   const drawn = opened ? useChat.get() : match("/pane/:pane/terminal", at) && useTerminal.get().then(({ engine }) => engine);
   return drawn && Promise.race([drawn.catch(() => {}), wait(10_000)]);
 });
-start().catch(async (error: unknown) => { console.error(error); await learned; root.render(<Broke as="page" error={error} />); });
+if (!leaving) start().catch(async (error: unknown) => { console.error(error); await learned; root.render(<Broke as="page" error={error} />); });
 // they come beside a chat. Until they are here, or without a connection, the browser draws them with the device's own
 const typed = (opened ? learned : first).then(letters).catch(() => {});
 // a font somebody chose may be on the PC alone; until it is here the words are drawn as on a device without it

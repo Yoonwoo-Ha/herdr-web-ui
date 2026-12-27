@@ -45,7 +45,7 @@ export const RECORDED_WAYS: Ways = Object.fromEntries(readdirSync(FOLDER).map((f
   walk: async ({ page, pc, pcs, open }) => {
     const { size: { cols, rows }, screen, events } = JSON.parse(gunzipSync(await Bun.file(join(FOLDER, file)).bytes()).toString()) as Recording, herdr1 = file.includes("herdr1");
     // on a PC with herdr-core the old lines and the pictures are kept here
-    const [terminal, address] = herdr1 ? [pc.terminal("pay"), "/next/pane/pay/terminal"] : [pcs.get("mini")!.terminal("flag"), "/next/pc/mini/pane/flag/terminal"];
+    const [terminal, address] = herdr1 ? [pc.terminal("pay"), "/pane/pay/terminal"] : [pcs.get("mini")!.terminal("flag"), "/pc/mini/pane/flag/terminal"];
     terminal.grid = { columns: cols, rows };
     // another size meanwhile is a whole new screen for who looks, and no output: only the last one counts
     const output = events.flatMap(([, kind, data]) => kind === "o" ? [data] : []);

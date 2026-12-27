@@ -208,7 +208,7 @@ async function dispatch(route: RouteRequest): Promise<Response | undefined> {
 
   // static client - public even when the API is gated, so the login UI can load
   setRequestRoute("static");
-  return (options.distDir === undefined ? serveStatic : staticSite(options.distDir))(route.pathname, request.headers.get("accept-encoding"), requestOrigin(request));
+  return (options.distDir === undefined ? serveStatic : staticSite(options.distDir))(route.pathname, request.headers.get("accept-encoding"), requestOrigin(request), new URL(request.url).search);
 }
 
 /** The account and the relay. */

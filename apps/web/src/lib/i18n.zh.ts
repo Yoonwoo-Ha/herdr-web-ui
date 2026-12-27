@@ -666,7 +666,6 @@ const BASE: Record<string, string> = {
   "Next": "下一个",
   "Setup: {count} left": "剩余设置 {count} 项",
   "Hide setup reminder": "隐藏设置提醒",
-  "Open the new screens": "打开新界面",
   "Connect your phone": "连接手机",
   "Turn on alerts": "开启提醒",
   "Open a workspace": "打开工作区",

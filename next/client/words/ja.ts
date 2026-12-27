@@ -15,7 +15,7 @@ export const words: Words = {
   muted: "通知ミュート中", planOf: (done, total) => `計画: ${total} 件中 ${done} 件完了`, detached: "分離した HEAD",
   orders: { state: "優先度順", workspace: "ワークスペース別", waiting: "応答待ちを先頭", activity: "アクティビティ順", name: "名前順" },
   gone: "このターミナルはもう開いていません。", pick: "左でエージェントを選んでください。", noneOpen: "この PC では何も開いていません。", toLast: "最後に見ていたものを開く",
-  more: "その他", chosen: "選択中", nextWaiting: "次の応答待ちを開く", toFace: { terminal: "ターミナルに切り替え", chat: "チャットに切り替え" }, copyLink: "リンクをコピー", openInOld: "以前の Ovis で開く", toEarlier: "以前の画面に戻る",
+  more: "その他", chosen: "選択中", nextWaiting: "次の応答待ちを開く", toFace: { terminal: "ターミナルに切り替え", chat: "チャットに切り替え" }, copyLink: "リンクをコピー", openInOld: "以前の Ovis で開く",
   pullRequests: "プルリクエスト", pulls: (n, state) => `プルリクエスト ${n} 件、先頭: ${state}`, pullState: { failing: "チェック失敗", changes: "変更要求あり", pending: "チェック実行中", open: "オープン", draft: "ドラフト", other: "状態不明", merged: "マージ済み", closed: "クローズ済み" },
   needYou: (n) => `応答待ち ${n} 件`,
   sending: "送信中…", answerGone: "間に合いませんでした。質問はもう消えていたため、何も入力していません。", dismiss: "閉じる",

@@ -659,7 +659,6 @@ const BASE: Record<string, string> = {
   "Next": "다음",
   "Setup: {count} left": "남은 설정 {count}개",
   "Hide setup reminder": "남은 설정 숨기기",
-  "Open the new screens": "새 화면 열기",
   "Connect your phone": "폰 연결하기",
   "Turn on alerts": "알림 켜기",
   "Open a workspace": "워크스페이스 열기",

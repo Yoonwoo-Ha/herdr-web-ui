@@ -37,32 +37,32 @@ const NONE = { platform: "linux", agents: [["claude", "Claude Code"], ["opencode
 async function look({ page, open }: Way, wide: number, language: keyof typeof LARGE): Promise<string[]> {
   const faults: string[] = [], add = (where: string, all: readonly string[]): void => { faults.push(...all.map((one) => `${where}, ${wide}: ${one}`)); }, narrow = wide < 700;
   const at = async (where: string, path: string, root = DIALOG, least = 60): Promise<void> => { await open(path); await see(page.locator(root)); await until(async () => (await page.locator(root).filter({ visible: true }).last().innerText()).length > least); await Bun.sleep(150); add(where, await wrong(page, root)); };
-  await at("new work", "/next/new");
+  await at("new work", "/new");
   // it asks there where the work begins
   equal(await page.getByRole("dialog").getByRole("group").filter({ has: page.locator("button:nth-child(3):last-child") }).count() > 0, true);
   // the part of the path that says where one is
   add("new work", await page.getByRole("dialog").locator("input.font-mono").evaluate((field: HTMLInputElement) => field.scrollLeft >= field.scrollWidth - field.clientWidth - 2) ? [] : ["the end of the folder"]);
-  await at("key bar", "/next/settings/key-bar");
-  await at("agents", "/next/settings/agents");
+  await at("key bar", "/settings/key-bar");
+  await at("agents", "/settings/agents");
   await page.locator("[data-agent=opencode]").waitFor({ state: "attached" });
   await page.locator("details").evaluateAll((all) => { for (const one of all) (one as HTMLDetailsElement).open = true; });
   await see(page.locator("[data-agent=opencode]"));
   add("agents", await wrong(page, DIALOG));
-  await at("devices", "/next/settings/devices");
+  await at("devices", "/settings/devices");
   // beside a button the text is no narrow column
   add("devices", await page.getByRole("dialog").locator("[data-row]").evaluateAll((rows) => rows.flatMap((row) => { const note = row.firstElementChild!, { width, height } = note.getBoundingClientRect(); return width < 150 && height > 90 ? [`squeezed: ${note.textContent}`] : []; })));
-  await at("about", "/next/settings/about");
+  await at("about", "/settings/about");
   await page.locator("details summary").click();
   await see(page.locator("details pre"));
   add("about", [...await wrong(page, DIALOG), ...await page.locator("details pre").evaluate((all) => all.getBoundingClientRect().right <= document.documentElement.clientWidth) ? [] : ["outside: what is sent"]]);
   if (narrow) {
-    await at("a file", "/next/pane/pay/file/README.md", ".box header", 8);
-    await at("the changes", "/next/pane/pay/changes", ".box");
+    await at("a file", "/pane/pay/file/README.md", ".box header", 8);
+    await at("the changes", "/pane/pay/changes", ".box");
     add("the changes", await page.locator(".box div:has(> nav)").first().evaluate((row) => {
       const lines = [...row.querySelectorAll("button")].filter((one) => !one.closest("nav")).map((one) => Math.round(one.getBoundingClientRect().y));
       return lines.length === 3 && new Set(lines).size === 1;
     }) ? [] : ["one of the three signs alone in a line"]);
-    await open("/next/pane/retry/terminal");
+    await open("/pane/retry/terminal");
     await see(page.locator("canvas, .ghostty-row, .pane-terminal"));
     const all = page.locator("main.pane > header button[aria-haspopup]").last();
     // it is among them once the PC has said how large the terminal is
@@ -126,7 +126,7 @@ export const ROOM_WAYS: Ways = Object.fromEntries(LANGUAGES.flatMap((language): 
   pc.gone("question:q1");
   const folder = "/srv/projects/northern-region/shop";
   pc.put({ ...pc.entities.get("workspace:checkout") as Workspace, folder }, { ...pc.entities.get("pane:pay") as Pane, folder });
-  await open("/next/new");
+  await open("/new");
   const field = page.getByRole("textbox", { name: "Directory" }), atEnd = (): Promise<boolean> => field.evaluate((one: HTMLInputElement) => one.scrollLeft > 0 && one.scrollWidth - one.clientWidth - one.scrollLeft <= 2);
   await see(field);
   equal(await field.inputValue(), folder);
@@ -137,7 +137,7 @@ export const ROOM_WAYS: Ways = Object.fromEntries(LANGUAGES.flatMap((language): 
   pc.gone("question:q1");
   // Safari has it since 17.4 only
   await page.addInitScript("delete Element.prototype.checkVisibility");
-  await open("/next/pane/pay");
+  await open("/pane/pay");
   const title = page.getByRole("heading", { level: 1 }), said = page.getByRole("status").filter({ hasText: /^(?:Link copied|Not copied)/ });
   await see(title);
   const { x } = (await title.boundingBox())!;

@@ -1,6 +1,5 @@
-import { Bot, CircleHelp, Ellipsis, ExternalLink, FolderOpen, GitBranch, GitCompare, GitPullRequest, Globe, Link, type LucideIcon, Menu, MessageCircle, Monitor, Search, SquareTerminal, Undo2 } from "lucide-react";
+import { Bot, CircleHelp, Ellipsis, FolderOpen, GitBranch, GitCompare, GitPullRequest, Globe, Link, type LucideIcon, Menu, MessageCircle, Monitor, Search, SquareTerminal } from "lucide-react";
 import { type ComponentType, type MouseEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { SCREENS } from "../../protocol/first.ts";
 import { panesIn } from "../../protocol/shape.ts";
 import { COLLIE, type Pane } from "../../protocol/v1-first.ts";
 import { AlertButton, useAlerts } from "../alert-switch.tsx";
@@ -25,11 +24,10 @@ import type { PcView } from "../pc.ts";
 import { beginsFor, faceOf, halts, isAway, isHeld, isOn, isShell, lastLooked, linkTo, linkToNew, ownOf, paneOf, tabsOf, waitingAfter, wasShell, workspacesOf } from "../pcs.ts";
 import { type Asked, pullChoices, PullFoot, useOpens } from "../pull.tsx";
 import { standOf } from "../read.ts";
-import { remember } from "../remember.ts";
 import { Restarted } from "../restarted.tsx";
 import { settings, settingsVersion, subscribeSettings } from "../settings.ts";
 import { shows, use, used, viewed } from "../used.ts";
-import { FIRST_HERE, HOME, isOwn, screenAt, today } from "../way.ts";
+import { HOME, isOwn, screenAt, today } from "../way.ts";
 import { None, useAway } from "../why.tsx";
 import { t } from "../words.ts";
 import { onOf } from "../workspaces.ts";
@@ -194,8 +192,6 @@ export function PaneScreen(props: ScreenProps) {
       ...offered.filter(({ id }) => id !== "find"),
       ...collie ? [] : [{ icon: Globe, label: t.webPage, href: linkTo(pc, pane.id, BROWSER) }],
       ...workspace && !pc.watch ? [{ icon: Bot, label: t.newAgentTab, href: linkToNew(pc, workspace.id) }] : [],
-      // from then on this device stays with those
-      ...collie ? [] : [FIRST_HERE ? { icon: Undo2, label: t.toEarlier, href: today(address, pane.own ?? pane.id, shown || "chat"), act: () => remember(SCREENS, "today") } : { icon: ExternalLink, label: t.openInOld, href: today(address, pane.own ?? pane.id, shown || "chat") }],
       ...narrow && pulls ? pullChoices(pulls, pc.watch ? undefined : (url) => openPulls({ of: home, url })) : [],
     ]} />;
   return (

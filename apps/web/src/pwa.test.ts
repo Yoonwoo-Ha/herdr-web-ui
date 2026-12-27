@@ -155,6 +155,17 @@ describe("a service worker under a new cache name", () => {
     expect(await worker.get("/assets/PretendardVariable.subset.91-old.woff2")).toBe("old chunk");
   });
 
+  it("keeps the page and files of before when the PC hands out the new screens, for whoever goes back to an Ovis without them", async () => {
+    const before = { "/": "old shell", "/assets/index-1.js": "1" };
+    const worker = serviceWorker({ "ovis-v6-sheep-aaaaaaaaaaaa": before }, stampServiceWorker(sw, "bbbbbbbbbbbb", []).replace("const HAS_SCREENS = false;", "const HAS_SCREENS = true;"));
+    await worker.update();
+    worker.network.shell = '<script type="module" src="/next/assets/index-2.js"></script>';
+    expect(await worker.navigate("/?today=1")).toBe(worker.network.shell);
+    expect(worker.entries("ovis-v6-sheep-aaaaaaaaaaaa")).toEqual(expect.arrayContaining(Object.keys(before)));
+    worker.network.online = false;
+    expect(await worker.navigate("/?today=1")).toBe("old shell");
+  });
+
   it("gives the page its shell without waiting for the copy to be kept", async () => {
     const worker = serviceWorker(old());
     await worker.update();
@@ -498,7 +509,7 @@ describe("a PC's worker in the hosted shell", () => {
   });
 
   it("shows and opens an alert of either screens once, by the part it is for, in the worker that a build makes of both", async () => {
-    const next = windowAt("/next/");
+    const next = windowAt("/pane/p");
     const worker = scoped([next], "/", withNewScreens(today));
     const theirs = { kind: "call", language: "en", tag: "w1:p1", mark: "m", pane: "w1:p1", title: "Fix", text: "Run?", buttons: [] };
     await worker.push();
@@ -506,20 +517,21 @@ describe("a PC's worker in the hosted shell", () => {
     expect(worker.shown.map(({ body }) => body)).toEqual(["", "Run?"]);
     await worker.click("w1:p2");
     await worker.tap(theirs);
-    expect({ opened: worker.opened, told: next.told }).toEqual({ opened: ["/?machine=local&pane=w1%3Ap2&view=chat"], told: [{ open: "/next/pane/w1%3Ap1" }, { open: "/next/pane/w1%3Ap1" }] });
+    expect(worker.opened).toEqual([]);
+    expect([next.told[0], next.told.at(-1)]).toMatchObject([{ type: "select-pane", pane_id: "w1:p2" }, { open: "/pane/w1%3Ap1" }]);
   });
 
   it("answers in that worker for the pages of either screens, and never for a file, an API or the return from a sign-in", async () => {
     const worker = scoped([], "/", withNewScreens(today));
-    const pages = ["/next/", "/next/pane/p"], others = ["/api/fs/file?path=a.pdf", "/v1/files?path=a.pdf", "/pc/b/v1/files?path=a.pdf", "/callback?code=1"];
-    expect(await Promise.all([...pages, ...others].map(worker.answers))).toEqual([true, true, false, false, false, false]);
+    const pages = ["/", "/pane/p", "/next/pane/p", "/?settings=agents&today=1"], others = ["/api/fs/file?path=a.pdf", "/v1/files?path=a.pdf", "/pc/b/v1/files?path=a.pdf", "/callback?code=1"];
+    expect(await Promise.all([...pages, ...others].map(worker.answers))).toEqual([true, true, true, true, false, false, false, false]);
   });
 
-  it("does not take a window of the new Ovis for one of its own", async () => {
-    const next = windowAt("/next/", "visible");
-    const worker = scoped([next], "/");
+  it("opens an alert of before in the window that shows the new screens", async () => {
+    const next = windowAt("/pane/p", "visible"), worker = scoped([next], "/");
     await worker.push();
     await worker.click("w1:p1");
-    expect({ silent: worker.shown[0]!.silent, told: next.told, opened: worker.opened }).toEqual({ silent: false, told: [], opened: ["/?machine=local&pane=w1%3Ap1&view=chat"] });
+    expect([worker.shown[0]!.silent, worker.opened]).toEqual([true, []]);
+    expect(next.told[0]).toMatchObject({ type: "select-pane", pane_id: "w1:p1" });
   });
 });

@@ -21,7 +21,7 @@ export const ACCESS_WAYS: Ways = {
   "all devices are revoked only by a yes, and where the PC cannot save that it says that none was, and can be asked again": { ...DESKTOP, async walk({ page, pc, open }) {
     paired(pc);
     const sent = asked(page, "POST", /\/revoke-all$/), sure = page.getByRole("alertdialog"), all = page.getByRole("button", { name: "Revoke all" }), yes = sure.getByRole("button", { name: "Revoke all" });
-    await open("/next/settings/devices");
+    await open("/settings/devices");
     await see(page.getByText("Old phone"));
     await page.getByText("More settings").click();
     await all.click();
@@ -46,7 +46,7 @@ export const ACCESS_WAYS: Ways = {
   "devices that only the account lets in say so, and alone offer no Revoke all": { ...DESKTOP, async walk({ page, pc, open }) {
     paired(pc);
     pc.dev.devices = [device(3, "Galaxy S25", { through_account: true }), device(4, "Office PC", { through_account: true })];
-    await open("/next/settings/devices");
+    await open("/settings/devices");
     await see(page.getByText("Galaxy S25"));
     equal(await page.getByText("Through your account").count(), 2);
     await page.getByText("More settings").click();
@@ -59,7 +59,7 @@ export const ACCESS_WAYS: Ways = {
   "whoever does not sign out after all stays signed in, and the PC hears nothing of it": { ...DESKTOP, async walk({ page, pc, open }) {
     paired(pc);
     const sent = asked(page, "DELETE", /^\/(?:api\/auth|v1\/alerts)$/), sure = page.getByRole("alertdialog"), out = page.getByRole("button", { name: "Sign out of this PC" });
-    await open("/next/settings/devices");
+    await open("/settings/devices");
     await page.getByText("More settings").click();
     for (const no of [() => sure.getByRole("button", { name: "Cancel" }).click(), () => page.keyboard.press("Escape")]) {
       await out.click();
@@ -75,7 +75,7 @@ export const ACCESS_WAYS: Ways = {
     pc.gone("question:q1");
     const sent = asked(page, "DELETE", /^\/api\/machines\//), sure = page.getByRole("alertdialog"), yes = sure.getByRole("button", { name: "Remove PC" }), remove = page.getByRole("button", { name: "Remove PC 맥미니" });
     const go = pc.hold(/^\/api\/machines\/mini$/);
-    await open("/next/settings/devices");
+    await open("/settings/devices");
     await remove.click();
     await sure.getByRole("button", { name: "Cancel" }).click();
     await gone(sure);
@@ -98,7 +98,7 @@ export const ACCESS_WAYS: Ways = {
     pc.gone("question:q1");
     // the second one is not here any more, and counts for none
     await page.addInitScript(() => { if (!localStorage.getItem("ovis:hidden-pcs")) localStorage.setItem("ovis:hidden-pcs", '["mini","gone-long-ago"]'); });
-    await open("/next/settings/devices");
+    await open("/settings/devices");
     await page.getByText("More settings").click();
     const shows = (name: string): Locator => page.getByRole("switch", { name: `Show ${name} in sidebar` }), all = page.getByRole("switch", { name: /^Show .+ in sidebar$/ });
     await see(shows("맥미니"));
@@ -108,15 +108,15 @@ export const ACCESS_WAYS: Ways = {
     await until(async () => await last.count() === 1);
     equal(await last.isDisabled(), true);
     ok(!(await page.evaluate(() => localStorage.getItem("ovis:hidden-pcs")))!.includes("gone-long-ago"));
-    await page.goto(new URL("/next/pc/mini/pane/flag/terminal", page.url()).href);
+    await page.goto(new URL("/pc/mini/pane/flag/terminal", page.url()).href);
     await see(page.getByRole("heading", { level: 1 }));
-    await until(() => new URL(page.url()).pathname === "/next/pc/mini/pane/flag/terminal");
+    await until(() => new URL(page.url()).pathname === "/pc/mini/pane/flag/terminal");
   } },
 
   "whoever hides the PC they look at in the settings stands at another one, also once these are closed and after a reload": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const path = (): string => new URL(page.url()).pathname;
-    await open("/next/pc/mini/pane/flag/terminal");
+    await open("/pc/mini/pane/flag/terminal");
     await see(page.getByRole("heading", { level: 1 }));
     await page.keyboard.press("Control+Shift+Comma");
     const sheet = page.getByRole("dialog", { name: "Settings", exact: true });
@@ -127,10 +127,10 @@ export const ACCESS_WAYS: Ways = {
     await until(async () => await page.evaluate(() => localStorage.getItem("ovis:hidden-pcs")) === '["mini"]');
     if (await sheet.isVisible()) await sheet.getByRole("button", { name: "Close settings" }).click();
     await gone(sheet);
-    ok(!path().startsWith("/next/pc/mini"), path());
+    ok(!path().startsWith("/pc/mini"), path());
     await page.reload();
     await see(page.locator(".agents li, .pc").first());
-    ok(!path().startsWith("/next/pc/mini"), path());
+    ok(!path().startsWith("/pc/mini"), path());
     equal(await page.locator('[data-menu^="pc:/pc/mini|"]').count(), 0);
   } },
 
@@ -138,7 +138,7 @@ export const ACCESS_WAYS: Ways = {
     paired(pc);
     Object.assign(pc.dev, { accountId: "0123456789abcdef", accountProvider: "github" });
     const go = pc.hold(/account\/status$/), row = page.getByText("Old phone", { exact: true }), top = async (): Promise<number> => (await row.boundingBox())!.y;
-    await open("/next/settings/devices");
+    await open("/settings/devices");
     await see(row);
     // it is on its way still, and says so
     const loading = page.getByText("Loading…", { exact: true }).first(), account = page.getByText("0123456789ab");
@@ -156,7 +156,7 @@ export const ACCESS_WAYS: Ways = {
     pc.usage = { providers: [{ id: "claude", key: "claude:work", account: "work@example.com", plan: "max", problem: "expired" }], removed: [] };
     pc.signInRefusal = { code: "cli_unavailable", message: "Claude Code is not installed on this PC" };
     const again = page.getByRole("button", { name: "Sign in again to Claude · work@example.com" }), dialog = page.getByRole("dialog", { name: "Sign in to Claude Code" });
-    await open("/next/settings/usage");
+    await open("/settings/usage");
     await again.click();
     await see(dialog.getByText("Claude Code is not installed on this PC"));
     await dialog.getByRole("button", { name: "Done" }).click();
@@ -173,7 +173,7 @@ export const ACCESS_WAYS: Ways = {
     const strip = page.getByRole("button", { name: /^Subscription usage/ }), all = asked(page, "GET", /^\/(?:v1\/limits|api\/(?:usage|cliproxy))/);
     pc.preferences = { showUsage: false };
     pc.put({ ...pc.entities.get("pc") as Pc, usage: false });
-    await open("/next/");
+    await open("/");
     await see(page.locator(".agents li").first());
     // the news of a PC comes all at once: what it tells next has come after the limits it had
     pc.put({ ...pc.entities.get("pane:pay") as Pane, title: "All is there" });
@@ -187,7 +187,7 @@ export const ACCESS_WAYS: Ways = {
     pc.gone("question:q1");
     pc.watch = true;
     pc.put({ ...pc.entities.get("limit:claude|sam@example.com|") as Limit, problem: "signed_out", renew: "claude:one" });
-    await open("/next/");
+    await open("/");
     await page.getByRole("button", { name: /^Subscription usage/ }).click();
     await see(page.getByRole("listitem", { name: "Claude · sam@example.com" }));
     equal(await page.getByRole("button", { name: /^Sign in again to/ }).count(), 0);

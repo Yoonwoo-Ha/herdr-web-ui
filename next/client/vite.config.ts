@@ -119,7 +119,7 @@ const pdfFiles = (): Plugin => {
 };
 
 /**
- * The new client, built into the old one's folder and served by the same host at /next. `bun --bun vite next/client`
+ * The new client, built into the old one's folder, whose files stand at /next while its page is that of the PC. `bun --bun vite next/client`
  * shows it while it is written, on the terminals of the Ovis that runs on this PC (OVIS_URL names another).
  */
 export default defineConfig({

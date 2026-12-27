@@ -13,9 +13,12 @@ it.each(["chromium", "webkit"] as const)("the parts that CI walks on %s are all 
   expect(Math.max(...parts.map(({ length }) => length)) - Math.min(...parts.map(({ length }) => length))).toBeLessThanOrEqual(1);
 });
 
-it("knows each file of ways", async () => {
-  const all = await Bun.file(join(import.meta.dirname, "all.ts")).text(), files = [...new Bun.Glob("ways*.ts").scanSync(import.meta.dirname)];
-  expect(files.filter((file) => !new RegExp(`^import \\{ [A-Z_]+ \\} from "\\./${file}";$`, "m").test(all))).toEqual([]);
+it("walks the ways of each file, by itself", async () => {
+  const walked = new Set(["chromium", "webkit"].flatMap((engine) => waysOf(engine as "chromium").map(({ name }) => name)));
+  for (const file of new Bun.Glob("ways*.ts").scanSync(import.meta.dirname)) {
+    const given = Object.entries(await import(`./${file}`) as Record<string, object>).filter(([named]) => /(?:^|_)WAYS$/.test(named)).flatMap(([, ways]) => Object.keys(ways));
+    expect([file, given.length > 0, given.filter((name) => !walked.has(name))]).toEqual([file, true, []]);
+  }
 });
 
 it("divides what is asked for by name, too, and takes no part that there is not", () => {

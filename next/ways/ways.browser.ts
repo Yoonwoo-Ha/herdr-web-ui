@@ -8,7 +8,7 @@ import { box, gone, see, tap, until, type Ways } from "./ways.ts";
 import { DEVICES, type } from "./ways.typing.ts";
 
 const PC = { size: { width: 1440, height: 900 }, device: { platform: "Linux x86_64", touch: 0 } };
-const SITE = "https://jobs.example.com/apply", PLACE = "/next/pane/pay/web/-";
+const SITE = "https://jobs.example.com/apply", PLACE = "/pane/pay/web/-";
 
 /** The keys that go to the page, and what shows it. */
 const field = (page: Page): Locator => page.getByRole("textbox", { name: /^The page\. What you type goes there/ });
@@ -173,7 +173,7 @@ export const BROWSER_WAYS: Ways = {
     await see(page.getByText("Claude Code is using it"));
     // the chat stays beside it, and has nothing more to say of that until the box is closed: then the line leads there again
     await see(box(page));
-    equal(new URL(page.url()).pathname, "/next/pane/pay");
+    equal(new URL(page.url()).pathname, "/pane/pay");
     await until(async () => await page.getByText("Using a browser").count() === 0);
     await button(page, "Close").last().click();
     await page.getByRole("link", { name: "Show it" }).click();
@@ -353,7 +353,7 @@ export const BROWSER_WAYS: Ways = {
 
   "a web page beside a chat: an agent that hands its page over waits for an answer wherever somebody is, until they are done there": { ...PC, async walk({ page, pc, open }) {
     const browser = await atWork(page, pc), did = news(browser);
-    await open("/next/pane/export");
+    await open("/pane/export");
     await see(page.locator(".agents").getByRole("link", { name: "결제 중복 막기" }));
     equal(await waits(page).count(), 0);
     handsOver(pc, browser, REASON);
@@ -930,7 +930,7 @@ export const BROWSER_WAYS: Ways = {
   "a web page beside a chat: over the terminal of its agent it says so too, and what is typed there goes to the terminal": { ...PC, async walk({ page, pc, open }) {
     const browser = await atWork(page, pc), terminal = pc.terminal("pay"), reason = page.getByRole("status").getByText(quoted);
     terminal.print("$ ");
-    await open("/next/pane/pay/terminal");
+    await open("/pane/pay/terminal");
     await until(() => terminal.opened > 0);
     handsOver(pc, browser, REASON);
     await see(reason);
@@ -954,13 +954,13 @@ export const BROWSER_WAYS: Ways = {
 
   "a web page beside a chat: a phone says that one which waits does so at a computer, and leads to nothing it cannot show": { size: { width: 390, height: 760 }, device: { platform: "iPhone", touch: 5 }, async walk({ page, pc, open }) {
     const browser = await atWork(page, pc);
-    await open("/next/pane/export");
+    await open("/pane/export");
     await see(page.getByRole("heading", { name: "내보내기 버튼" }));
     handsOver(pc, browser, REASON);
     await see(note(page).getByText(quoted));
     await see(note(page).getByText(AT_COMPUTER));
     await tap(note(page).getByRole("link", { name: "View", exact: true }));
-    await until(() => new URL(page.url()).pathname === "/next/pane/pay");
+    await until(() => new URL(page.url()).pathname === "/pane/pay");
     await see(line(page).getByText(quoted));
     await see(line(page).getByText(AT_COMPUTER));
     equal(await page.getByRole("link", { name: "Show it" }).count(), 0);
@@ -976,7 +976,7 @@ export const BROWSER_WAYS: Ways = {
   "a web page beside a chat: who may only watch reads what an agent asks for there, and is sent nowhere for it": { ...PC, async walk({ page, pc, open }) {
     const browser = await atWork(page, pc);
     pc.watch = true;
-    await open("/next/pane/export");
+    await open("/pane/export");
     await see(page.locator(".agents").getByRole("link", { name: "결제 중복 막기" }));
     handsOver(pc, browser, REASON);
     await see(note(page).getByText(quoted));
@@ -987,7 +987,7 @@ export const BROWSER_WAYS: Ways = {
   } },
 
   "a web page beside a chat: what only another PC reaches opens in the browser of that PC, unless a page is there": { ...PC, async walk({ page, pcs, open }) {
-    const mini = pcs.get("mini")!, browser = mini.browser("flag"), url = "http://localhost:5173/", at = `/next/pc/mini/pane/flag/web/${encodeURIComponent(url)}`, opens = button(page, "Open it in the browser of 맥미니"), only = page.getByText("Only 맥미니 itself reaches this page.");
+    const mini = pcs.get("mini")!, browser = mini.browser("flag"), url = "http://localhost:5173/", at = `/pc/mini/pane/flag/web/${encodeURIComponent(url)}`, opens = button(page, "Open it in the browser of 맥미니"), only = page.getByText("Only 맥미니 itself reaches this page.");
     await open(at);
     await see(only);
     // the Ovis there is older
@@ -1002,7 +1002,7 @@ export const BROWSER_WAYS: Ways = {
     await see(page.getByText("No page is open here yet"));
     await button(page, "Close").last().click();
     await gone(address(page));
-    await open("/next/pc/mini/pane/flag/web/-");
+    await open("/pc/mini/pane/flag/web/-");
     await see(page.getByText("No page is open here yet"));
     // one that somebody has there is not sent away
     browser.put({ url: SITE, title: "Mine", taken: true });
@@ -1020,7 +1020,7 @@ export const BROWSER_WAYS: Ways = {
   "the last press on a web page is the person's until they say otherwise in the settings, of a PC that shows such a page": { ...PC, async walk({ page, pc, open }) {
     const row = page.getByRole("switch", { name: "I press the last button myself" }), here = page.getByRole("switch", { name: "OpenCode · Run without asking" });
     pc.gone("question:q1");
-    await open("/next/settings/permissions");
+    await open("/settings/permissions");
     await see(here);
     equal(await row.count(), 0);
     browses(pc);
@@ -1057,7 +1057,7 @@ export const BROWSER_WAYS: Ways = {
     const own = pc.browser("log"), done = news(own);
     own.put({ url: SITE, title: "Mine", taken: true });
     own.draw(await shot(page, { width: 600, height: 800 }));
-    await open("/next/pane/log/web/-");
+    await open("/pane/log/web/-");
     await see(picture(page));
     equal(await page.getByText("You opened this page").count(), 0);
     await button(page, "Close").last().click();
@@ -1127,7 +1127,7 @@ export const BROWSER_WAYS: Ways = {
     browser.draw(await shot(page, { width: 600, height: 800 }));
     pc.held = [{ id: "page1", url: SITE, title: "Apply for the job" }];
     pc.put({ ...pc.entities.get("pc") as Pc, browses: true, pages: [{ id: "page1", pane: "gone" }] });
-    await open("/next/pane/pay");
+    await open("/pane/pay");
     const row = page.getByRole("link", { name: "Apply for the job" });
     await see(row);
     await see(row.getByText("jobs.example.com"));
@@ -1135,7 +1135,7 @@ export const BROWSER_WAYS: Ways = {
     const its = async (): Promise<void> => {
       await see(picture(page));
       await see(page.getByText("The terminal it was opened from is closed"));
-      equal(new URL(page.url()).pathname, "/next/pane/page1/web/-");
+      equal(new URL(page.url()).pathname, "/pane/page1/web/-");
       // there is no agent any more to give it back to
       equal(await button(page, "Give back").count(), 0);
     };
@@ -1154,7 +1154,7 @@ export const BROWSER_WAYS: Ways = {
     // who only watches is told of none
     pc.watch = true;
     pc.put({ ...pc.entities.get("pc") as Pc, pages: [{ id: "page1", pane: "gone" }] });
-    await open("/next/pane/pay");
+    await open("/pane/pay");
     await see(page.locator(".agents").getByRole("link", { name: "결제 중복 막기" }));
     equal(await page.getByRole("link", { name: /Apply|jobs|Web page/ }).count(), 0);
   } },
@@ -1163,7 +1163,7 @@ export const BROWSER_WAYS: Ways = {
     const mini = pcs.get("mini")!, row = (name: string): Locator => page.getByRole("link", { name });
     mini.held = [{ id: "page1", url: SITE, title: "Apply for the job" }];
     mini.put({ ...mini.entities.get("pc") as Pc, browses: true, pages: [{ id: "page1", pane: "gone" }] });
-    await open("/next/pane/pay");
+    await open("/pane/pay");
     await see(row("Apply for the job"));
     // what a PC told is written up to a second later, and as a page goes only where its browser lets it
     await until(() => page.evaluate<boolean>(`new Promise((done) => { indexedDB.open("ovis-next").onsuccess = ({ target }) => {
@@ -1177,7 +1177,7 @@ export const BROWSER_WAYS: Ways = {
     mini.off = false;
     await see(row("Apply for the job"));
     await row("Apply for the job").click();
-    await until(() => new URL(page.url()).pathname === "/next/pc/mini/pane/page1/web/-");
+    await until(() => new URL(page.url()).pathname === "/pc/mini/pane/page1/web/-");
     mini.held = [{ id: "page1", url: "https://jobs.example.com/thanks", title: "Thank you" }];
     await page.locator(".agents").getByRole("link", { name: "결제 중복 막기" }).click();
     await see(row("Thank you"));
@@ -1189,21 +1189,21 @@ export const BROWSER_WAYS: Ways = {
       await page.getByRole("menuitem", { name: "Web page" }).click();
     };
     pc.gone("question:q1");
-    await open("/next/pc/mini/pane/flag");
+    await open("/pc/mini/pane/flag");
     await menu();
     await see(page.getByText("The Ovis of 맥미니 is too old to show web pages here. Update it there first."));
     // this one still shows what it serves itself
-    await open("/next/pane/pay");
+    await open("/pane/pay");
     await menu();
     await see(asks);
     browses(pc);
     await see(page.getByText("No page is open here yet"));
     // whoever opened it is about to say where to go
-    await open("/next/pane/export");
+    await open("/pane/export");
     await menu();
     await until(() => address(page).evaluate((field) => field === field.ownerDocument.activeElement));
     pc.watch = true;
-    await open("/next/pane/export/web/-");
+    await open("/pane/export/web/-");
     await see(asks);
     equal(pc.browser("export").did.length, 0);
   } },

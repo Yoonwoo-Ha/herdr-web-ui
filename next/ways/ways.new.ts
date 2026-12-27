@@ -25,7 +25,7 @@ export const NEW_WAYS: Ways = {
     withTrees(pc);
     pc.gone("question:q1");
     pc.chats.set("pay", talk(...Array.from({ length: 120 }, (_, i) => ({ type: "text" as const, text: `Turn line ${i} with enough words to take space.` }))));
-    await open("/next/pane/pay");
+    await open("/pane/pay");
     const log = page.locator("[role=log]"), popup = page.getByRole("dialog", { name: /^New worktree/ });
     await see(log.getByText("Turn line 119"));
     await box(page).fill("half a message");
@@ -36,7 +36,7 @@ export const NEW_WAYS: Ways = {
     const stays = async (): Promise<void> => { equal(await kept(log), true, "the chat was made anew"); equal(await leftBelow(log), place); equal(await box(page).inputValue(), "half a message"); };
     const opens = async (): Promise<void> => { await menuOf(page, row(page, "workspace", "|checkout")); await entry(page, "New worktree").click(); await see(popup); await until(() => active(field(page, "Branch"))); };
     await opens();
-    equal(path(page), "/next/new/checkout/worktree");
+    equal(path(page), "/new/checkout/worktree");
     await see(popup.getByRole("heading", { name: /^New worktree · checkout-api/ }));
     await stays();
     // in the middle, as wide as today's
@@ -52,7 +52,7 @@ export const NEW_WAYS: Ways = {
       await field(page, "Branch").fill(`fix/${name.replace(/\W/g, "-")}`);
       await out();
       await gone(popup);
-      equal(path(page), "/next/pane/pay", name);
+      equal(path(page), "/pane/pay", name);
       await stays();
       await opens();
       equal(await field(page, "Branch").inputValue(), `fix/${name.replace(/\W/g, "-")}`, name);
@@ -64,7 +64,7 @@ export const NEW_WAYS: Ways = {
     // only who says so is without it
     await popup.getByRole("button", { name: "Cancel", exact: true }).click();
     await gone(popup);
-    equal(path(page), "/next/pane/pay");
+    equal(path(page), "/pane/pay");
     await opens();
     ok(/^worktree\//.test(await field(page, "Branch").inputValue()));
     equal(pc.layouts.length, 0);
@@ -73,8 +73,8 @@ export const NEW_WAYS: Ways = {
   "new work lies over a terminal, which goes on, and leads to what was begun, whose Back is the pane before": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const terminal = pc.terminal("pay");
-    await open("/next/");
-    await open("/next/pane/pay/terminal");
+    await open("/");
+    await open("/pane/pay/terminal");
     const screen = page.locator("section.terminal").first(), popup = page.getByRole("dialog", { name: /^New tab/ });
     await until(() => terminal.sizes.length > 0);
     await Bun.sleep(500);
@@ -114,7 +114,7 @@ export const NEW_WAYS: Ways = {
     await gone(popup);
     deepEqual(pc.layouts.at(-1), { do: "new_tab", workspace: "checkout", folder: "/home/me/shop", start: { agent: "codex" } });
     await page.goBack();
-    await until(() => path(page) === "/next/pane/pay/terminal");
+    await until(() => path(page) === "/pane/pay/terminal");
     equal(await popup.count(), 0);
     // who was started last is there the next time
     await menuOf(page, row(page, "tab", "pay-tab"));
@@ -137,15 +137,15 @@ export const NEW_WAYS: Ways = {
     };
     const starts = async (one: string): Promise<void> => {
       id = one;
-      await open("/next/new/checkout");
+      await open("/new/checkout");
       await picks(page, "Codex");
       await page.getByRole("button", { name: "Start", exact: true }).tap();
-      await until(() => path(page) === `/next/pane/${one}`);
+      await until(() => path(page) === `/pane/${one}`);
     }, chat = page.getByRole("link", { name: "Chat", exact: true }), terminal = page.locator("section.terminal");
     await starts("brief");
     // they leave before the PC tells of the agent, which ends before they are back
     await page.locator("a.back").tap();
-    await until(() => path(page) === "/next/");
+    await until(() => path(page) === "/");
     pc.put({ kind: "pane", id, title: "Codex", folder: "/work", agent: { id: "codex", name: "Codex" }, status: "idle" });
     await see(page.locator(".agents").getByRole("link", { name: "Codex" }));
     shell();
@@ -163,7 +163,7 @@ export const NEW_WAYS: Ways = {
   "new work opened by its address lies over the list, and leads out to it": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const popup = page.getByRole("dialog", { name: /^New workspace/ });
-    await open("/next/new");
+    await open("/new");
     await see(popup);
     await see(page.locator(".list"));
     ok(await whole(popup));
@@ -171,26 +171,26 @@ export const NEW_WAYS: Ways = {
     await page.keyboard.press("Escape");
     await gone(popup);
     // beside the list a wide window shows what was looked at last
-    await until(() => path(page).startsWith("/next/pane/"));
-    await open("/next/new");
+    await until(() => path(page).startsWith("/pane/"));
+    await open("/new");
     equal(await field(page, "Optional workspace label").inputValue(), "shelf");
     // the terminal under it ends, and it stays
-    await open("/next/pane/retry");
+    await open("/pane/retry");
     await see(page.locator("[role=log], section.terminal"));
     await page.keyboard.press("Control+Shift+O");
     await see(popup);
     pc.gone("pane:retry");
     await Bun.sleep(500);
-    equal(path(page), "/next/new");
+    equal(path(page), "/new");
     ok(await active(popup));
     await page.keyboard.press("Escape");
     await gone(popup);
-    ok(path(page).startsWith("/next/pane/") && path(page) !== "/next/pane/retry", path(page));
+    ok(path(page).startsWith("/pane/") && path(page) !== "/pane/retry", path(page));
   } },
 
   "new work on a phone is a sheet from below that is pulled down, and its Back closes the list of agents first": { size: { width: 390, height: 844 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    await open("/next/pane/pay");
+    await open("/pane/pay");
     await tap(page.locator("a.back"));
     const list = page.locator(".list"), popup = page.getByRole("dialog", { name: /^New workspace/ });
     await see(list);
@@ -202,20 +202,20 @@ export const NEW_WAYS: Ways = {
     await see(page.getByRole("option", { name: "Codex" }));
     await page.goBack();
     await gone(page.getByRole("option", { name: "Codex" }));
-    equal(path(page), "/next/new");
+    equal(path(page), "/new");
     await picks(page, "Claude Code");
     await field(page, "Optional workspace label").fill("shelf");
     // the list of the agents gives its place in the history back a moment after it has gone
     await until(() => page.evaluate<boolean>("!history.state.over"));
     await page.goBack();
     await gone(popup);
-    equal(path(page), "/next/");
+    equal(path(page), "/");
     ok(await kept(list), "the list was made anew");
     await opens();
     equal(await field(page, "Optional workspace label").inputValue(), "shelf");
     // an alert leads out of it, and Back in again: over the list, which comes back with it
-    await page.evaluate("navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { open: '/next/pane/count' } }))");
-    await until(() => path(page) === "/next/pane/count");
+    await page.evaluate("navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { open: '/pane/count' } }))");
+    await until(() => path(page) === "/pane/count");
     await page.goBack();
     await see(popup);
     await until(() => active(popup));
@@ -224,15 +224,15 @@ export const NEW_WAYS: Ways = {
     const { y } = (await popup.boundingBox())!;
     await fingers(page, Array.from({ length: 12 }, (_, i) => ({ 1: [195, y + 14 + i * 40] as [number, number] })));
     await gone(popup);
-    equal(path(page), "/next/");
+    equal(path(page), "/");
     await page.goBack();
-    await until(() => path(page) === "/next/pane/pay");
+    await until(() => path(page) === "/pane/pay");
   } },
 
   "that new work may have begun is told again to whoever closes its form and comes back, whatever was written there": { ...PC, async walk({ page, pc, open }) {
     withTrees(pc);
     pc.gone("question:q1");
-    await open("/next/pane/pay");
+    await open("/pane/pay");
     const popup = page.getByRole("dialog").filter({ has: page.getByRole("heading", { level: 1 }) }), warned = popup.getByText(/It may have started all the same/), start = popup.getByRole("button", { name: "Start", exact: true });
     const opens = async (name: string): Promise<void> => { await menuOf(page, name === "New worktree" ? row(page, "workspace", "|checkout") : row(page, "tab", "pay-tab")); await entry(page, name).click(); await see(popup); };
     const loses = async (button: Locator): Promise<void> => { pc.loseNext = 1; await button.click(); await see(popup.getByRole("button", { name: "Start all the same" })); await see(warned); };
@@ -282,19 +282,19 @@ export const NEW_WAYS: Ways = {
 
   "that new work may have begun is told after the page was thrown away while an untouched form began": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    await open("/next/new");
+    await open("/new");
     pc.delayMs = 3_000;
     await page.getByRole("button", { name: "Start", exact: true }).click();
     await see(page.getByText("Starting…"));
     await until(() => pc.came.includes("/v1/layout"));
     pc.delayMs = 0;
-    await open("/next/new");
+    await open("/new");
     await see(page.getByText(/It may have started all the same/));
   } },
 
   "whoever leaves new work before the PC answers is told of it when they come back, until it does": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    await open("/next/pane/pay");
+    await open("/pane/pay");
     const popup = page.getByRole("dialog").filter({ has: page.getByRole("heading", { level: 1 }) }), warned = popup.getByText(/It may have started all the same/), start = popup.getByRole("button", { name: "Start", exact: true }), first = field(page, "First message (optional)");
     const opens = async (): Promise<void> => { await page.keyboard.press("Control+Shift+O"); await see(popup); await see(start); };
     /** Presses `button`, and is out again with Back while the PC takes its time. */
@@ -345,7 +345,7 @@ export const NEW_WAYS: Ways = {
 
   "the keyboard does not get into the list of a phone while new work still loads over it": { size: { width: 390, height: 844 }, async walk({ page, pc, open }) {
     const bring = pc.hold(/\/new-.*\.js$/);
-    await open("/next/");
+    await open("/");
     const list = page.locator(".list"), link = page.getByRole("link", { name: "New work · 쓰래드리퍼" });
     await see(link);
     await tap(link);
@@ -363,9 +363,9 @@ export const NEW_WAYS: Ways = {
   "that an earlier conversation can be gone on with stays in sight on a phone, however many fields an agent has": { size: { width: 390, height: 640 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.agents = pc.agents.map((one) => one.id === "claude" ? { ...one, first: true } : one);
-    for (const path of ["/next/new/checkout", "/next/new"]) {
+    for (const path of ["/new/checkout", "/new"]) {
       await open(path);
-      if (path === "/next/new") await field(page, "Directory").fill("/home/me/shop");
+      if (path === "/new") await field(page, "Directory").fill("/home/me/shop");
       await picks(page, "Claude Code");
       const line = page.getByRole("button", { name: "Go on with an earlier conversation" });
       await see(field(page, "First message (optional)"));
@@ -384,7 +384,7 @@ export const NEW_WAYS: Ways = {
 
   "an earlier session says how it began and when, and goes on with one press": { size: { width: 390, height: 844 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    await open("/next/new/checkout/earlier");
+    await open("/new/checkout/earlier");
     const popup = page.getByRole("dialog", { name: /^Earlier sessions/ }), mail = popup.getByRole("button", { name: /환불 메일 문구/ });
     await see(mail.getByText("환불이 끝났을 때 보내는 메일의 말을 더 짧게 고쳐 줘."));
     ok(/\d{1,2}:\d{2}/.test((await mail.locator("time").textContent())!));
@@ -402,7 +402,7 @@ export const NEW_WAYS: Ways = {
     const deep = `/home/me/${"projects/customers/northern-region/".repeat(2)}checkout`;
     pc.files.set(`${deep}/src/a.ts`, "a");
     pc.files.set(`${deep}/docs/a.md`, "a");
-    await open("/next/new");
+    await open("/new");
     const folder = field(page, "Directory"), find = page.getByRole("searchbox", { name: "Filter folders" }), use = page.getByRole("button", { name: "Use this folder" }), one = (name: string): Locator => page.getByRole("button", { name, exact: true });
     const atEnd = (): Promise<boolean> => folder.evaluate((el) => el.scrollWidth > el.clientWidth && el.scrollLeft >= el.scrollWidth - el.clientWidth - 2);
     await folder.fill(deep);
@@ -437,7 +437,7 @@ export const NEW_WAYS: Ways = {
 
   "whoever looks for a folder on a computer types at once, and Enter begins nothing": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    await open("/next/new");
+    await open("/new");
     const find = page.getByRole("searchbox", { name: "Filter folders" }), popup = page.getByRole("dialog", { name: /^New workspace/ });
     await field(page, "Directory").fill("/home/me/shop");
     await page.getByRole("button", { name: "Browse", exact: true }).click();
@@ -457,9 +457,9 @@ export const NEW_WAYS: Ways = {
 
   "an agent that is not there yet is added from the list of agents, and what was written waits": { size: { width: 390, height: 844 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    await open("/next/pane/pay");
+    await open("/pane/pay");
     await see(page.locator("[role=log]"));
-    await open("/next/new/checkout");
+    await open("/new/checkout");
     const name = field(page, "Tab name (optional)");
     await see(name);
     // what it is called without one
@@ -468,10 +468,10 @@ export const NEW_WAYS: Ways = {
     const before = await agent(page).textContent();
     await tap(agent(page));
     await tap(page.getByRole("option", { name: "Add another agent…" }));
-    await until(() => path(page) === "/next/settings/agents");
+    await until(() => path(page) === "/settings/agents");
     await gone(name);
     await page.goBack();
-    await until(async () => path(page) === "/next/new/checkout" && await name.inputValue() === "refunds");
+    await until(async () => path(page) === "/new/checkout" && await name.inputValue() === "refunds");
     equal(await agent(page).textContent(), before);
     equal(pc.layouts.length, 0);
   } },
@@ -481,7 +481,7 @@ export const NEW_WAYS: Ways = {
     const [address, other] = [...pcs].find(([at]) => at !== "")!, claude = pc.agents.find(({ id }) => id === "claude")!;
     other.agents = [{ ...claude, first: true, permissions: ["acceptEdits", "plan"], efforts: ["low", "high"], models: true }];
     other.offers.set("claude", { models: [{ id: "opus", name: "Opus 5.6", efforts: ["low", "high"], usual: "high" }] });
-    await open("/next/new");
+    await open("/new");
     const name = page.getByRole("group", { name: "PC", exact: true }).getByRole("button", { name: (other.entities.get("pc") as { name: string }).name, exact: true });
     await tap(name);
     await picks(page, "Claude Code");
@@ -492,7 +492,7 @@ export const NEW_WAYS: Ways = {
     await effort.selectOption("low");
     await tap(agent(page));
     await tap(page.getByRole("option", { name: "Add another agent…" }));
-    await until(() => path(page) === "/next/settings/agents");
+    await until(() => path(page) === "/settings/agents");
     other.agents = [...other.agents, { id: "pi", name: "Pi" }];
     pc.came.length = 0;
     await page.goBack();
@@ -513,7 +513,7 @@ export const NEW_WAYS: Ways = {
     };
     await tap(agent(page));
     await tap(page.getByRole("option", { name: "Add another agent…" }));
-    await until(() => path(page) === "/next/settings/agents");
+    await until(() => path(page) === "/settings/agents");
     await page.reload();
     await see(page.getByRole("dialog"));
     pc.came.length = 0;
@@ -524,12 +524,12 @@ export const NEW_WAYS: Ways = {
     await stands();
     await tap(page.getByRole("button", { name: "Close", exact: true }));
     await gone(may);
-    await open("/next/new");
+    await open("/new");
     await stands();
     // only who throws it away is without it
     await tap(page.getByRole("button", { name: "Cancel", exact: true }));
     await gone(may);
-    await open("/next/new");
+    await open("/new");
     await see(agent(page));
     equal(await name.getAttribute("aria-pressed"), "false");
     await tap(name);
@@ -561,7 +561,7 @@ export const NEW_WAYS: Ways = {
     // the home folder, as a PC says where it is
     pc.files.set("/~/shop/a.ts", "a");
     pc.files.set("/home/me/late-one/inside/a.ts", "a");
-    await open("/next/new");
+    await open("/new");
     const folder = field(page, "Directory"), use = page.getByRole("button", { name: "Use this folder" }), one = (name: string): Locator => page.getByRole("button", { name, exact: true });
     await folder.fill("");
     await tap(one("Browse"));
@@ -596,7 +596,7 @@ export const NEW_WAYS: Ways = {
     const found = { kind: "pr", host: "github", host_name: "github.com", repo: "acme/web", repo_name: "web", clone_url: "https://github.com/acme/web.git", ssh_url: null, suggested_dir: dir, existing: null as object | null, number: 42, title: said, url, branch: "fix/cart", base_branch: "main", fetch_ref: "refs/pull/42/head", author: "mina", checks_state: "fail", cli_warning: null };
     pc.gits.set(url, found);
     pc.agents = pc.agents.map((one) => one.id === "claude" ? { ...one, first: true } : one);
-    await open("/next/new");
+    await open("/new");
     const popup = page.getByRole("dialog", { name: /^New workspace/ }), begin = popup.getByRole("button", { name: "Clone & start", exact: true }), address = field(page, "Repository, issue, or PR URL");
     // an address in the field of the folder is taken for one
     await comes(page);
@@ -643,9 +643,9 @@ export const NEW_WAYS: Ways = {
     const { start, ...tree } = pc.layouts.at(-1) as { start: { agent: string; first: { text: string } } };
     deepEqual([tree, start.agent, start.first.text], [{ do: "new_worktree", workspace: "checkout", branch: "fix/cart", base: "refs/pull/42/head" }, "claude", "Finish it"]);
     // what was begun comes back with a page that is loaded before its message has gone
-    await until(async () => path(page).startsWith("/next/pane/") && !await page.evaluate<boolean>("/\"goes\"/.test(sessionStorage.getItem('ovis:next-new-work') ?? '')"));
+    await until(async () => path(page).startsWith("/pane/") && !await page.evaluate<boolean>("/\"goes\"/.test(sessionStorage.getItem('ovis:next-new-work') ?? '')"));
     // whose branch is open already gets a tab there: git makes no second checkout of it
-    await open("/next/new");
+    await open("/new");
     await comes(page);
     await field(page, "Directory").fill(url);
     await see(popup.getByText(/^fix\/cart is open here already/));
@@ -659,7 +659,7 @@ export const NEW_WAYS: Ways = {
     pc.gone("question:q1");
     const url = "https://github.com/acme/web", none = "git is not installed on this PC.";
     pc.gits.set(url, { kind: "repo", host: "github", host_name: "github.com", repo: "acme/web", repo_name: "web", clone_url: `${url}.git`, ssh_url: null, suggested_dir: "~/work/web", existing: null, cli_warning: null });
-    await open("/next/new");
+    await open("/new");
     const popup = page.getByRole("dialog", { name: /^New workspace/ }), begin = popup.getByRole("button", { name: "Clone & start", exact: true });
     await comes(page);
     await field(page, "Directory").fill(url);
@@ -670,11 +670,11 @@ export const NEW_WAYS: Ways = {
     // by the form itself: what the address leads to is looked up anew then, and says it too
     await see(popup.locator("[role=status]:not(#git-address)").getByText(none, { exact: true }));
     // and before that nobody has to press anything to hear of it
-    await open("/next/new");
+    await open("/new");
     await comes(page);
     await field(page, "Directory").fill(url);
     await see(popup.getByText(none, { exact: true }));
-    await open("/next/pane/pay/changes");
+    await open("/pane/pay/changes");
     await see(page.getByText(none, { exact: true }));
   } },
 
@@ -683,7 +683,7 @@ export const NEW_WAYS: Ways = {
     const { others = [], ...desk } = pc.entities.get("pc") as Pc, url = "https://github.com/acme/web", mini = pcs.get("mini")!;
     pc.put({ ...desk, others: others.map((other) => other.id === "mini" ? { ...other, way: "hc" } : other) });
     mini.gits.set(url, { kind: "repo", host: "github", host_name: "github.com", repo: "acme/web", repo_name: "web", clone_url: `${url}.git`, ssh_url: null, suggested_dir: "~/web", existing: null, cli_warning: null });
-    await open("/next/new");
+    await open("/new");
     const popup = page.getByRole("dialog", { name: /^New workspace/ }), address = popup.getByRole("button", { name: "Git / Issue / PR", exact: true });
     await see(address);
     await popup.getByRole("button", { name: "맥미니", exact: true }).click();
@@ -704,7 +704,7 @@ export const NEW_WAYS: Ways = {
     const found = (number: number, existing: typeof there | null) => ({ kind: "pr", host: "github", host_name: "github.com", repo: "acme/web", repo_name: "web", clone_url: "https://github.com/acme/web.git", ssh_url: null, suggested_dir: "~/web", existing, number, title: `Number ${number}`, url: one, branch: `b${number}`, base_branch: "main", fetch_ref: `refs/pull/${number}/head`, author: "mina", checks_state: "none", cli_warning: null });
     pc.gits.set(one, found(7, there));
     pc.gits.set(other, found(8, null));
-    await open("/next/new");
+    await open("/new");
     const popup = page.getByRole("dialog", { name: /^New workspace/ }), address = field(page, "Repository, issue, or PR URL");
     await popup.getByRole("button", { name: "Git / Issue / PR", exact: true }).click();
     await address.fill(one);
@@ -734,7 +734,7 @@ export const NEW_WAYS: Ways = {
     const repo = { kind: "repo", host: "github", host_name: "github.com", repo: "acme/web", repo_name: "web", clone_url: "https://github.com/acme/web.git", ssh_url: null, suggested_dir: "~/web", existing: null };
     pc.gits.set("acme/web", repo);
     pc.gits.set("acme/web#7", { ...repo, kind: "issue", number: 7, title: "Issue #7", url: "https://github.com/acme/web/issues/7", branch: "issue-7", cli_warning: { code: "gh_signed_out", message: "" } });
-    await open("/next/new");
+    await open("/new");
     await tap(page.getByRole("button", { name: "Git / Issue / PR", exact: true }));
     const address = field(page, "Repository, issue, or PR URL"), begin = page.getByRole("button", { name: "Clone & start", exact: true });
     ok((await address.boundingBox())!.height >= 44);
@@ -756,12 +756,12 @@ export const NEW_WAYS: Ways = {
     await until(() => pc.layouts.length > 0);
     const { do: what, folder } = pc.layouts.at(-1) as { do: string; folder: string };
     deepEqual([what, folder], ["new_workspace", "/home/me/work/web"]);
-    await until(() => path(page).startsWith("/next/pane/"));
+    await until(() => path(page).startsWith("/pane/"));
   } },
 
   "the address of a repository that holds a name and a password is refused at once, and nothing of it stays": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    await open("/next/new");
+    await open("/new");
     const address = field(page, "Repository, issue, or PR URL"), held = (): Promise<string> => page.evaluate<string>("JSON.stringify([{ ...sessionStorage }, { ...localStorage }, document.body.innerHTML, [...document.querySelectorAll('input, textarea')].map((one) => one.value)])");
     const refuses = async (): Promise<void> => { await see(page.getByText("An address with a name or a password in it is not taken.", { exact: false })); equal(await address.inputValue(), ""); ok(!/s3cret|alice/.test(await held())); };
     await comes(page);

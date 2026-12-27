@@ -10,7 +10,7 @@ import type { PcView } from "./pc.ts";
 import { pcOf, shownOf } from "./pcs.ts";
 import { recall, remember } from "./remember.ts";
 import { saved } from "./settings.ts";
-import { APP, devicesAt, ended, fetch, HOME, joins, leaveFor, PAGE, SERVED, today, visitAt } from "./way.ts";
+import { APP, devicesAt, ended, fetch, HOME, joins, PAGE, SERVED, visitAt } from "./way.ts";
 import { clock, language, t } from "./words.ts";
 
 const WORDS = {
@@ -32,7 +32,7 @@ const WORDS = {
     install: { ios: "To get alerts on this device, add Ovis to its Home Screen: Share > Add to Home Screen.", android: "Install Ovis as an app, with alerts and a window of its own: browser menu > Install app." },
     older: "Ovis was updated. This page is still the old version.", reload: "Load again",
     devices: "Connect devices", again: "Turn alerts on again", turning: "Turning alerts on…", alerts: "Alerts", news: "What's new",
-    before: "New screens. ", back: "The earlier ones", after: " are also in the ⋯ menu at the top right.", dismiss: "Dismiss",
+    dismiss: "Dismiss",
   },
   ja: {
     open: (address: string) => `同じネットワークで ${address} に接続できる人は誰でも、すべてのペインに入力できます。アクセストークンが設定されておらず、ペアリング済みのデバイスもまだありません。`,
@@ -52,7 +52,7 @@ const WORDS = {
     install: { ios: "このデバイスで通知を受け取るには、Ovis をホーム画面に追加してください: 共有 > ホーム画面に追加。", android: "Ovis をアプリとしてインストールすると、通知を受け取れ、専用のウィンドウで使えます: ブラウザーのメニュー > アプリをインストール。" },
     older: "Ovis は更新されましたが、このページはまだ古いバージョンです。", reload: "再読み込み",
     devices: "デバイスを接続", again: "通知をもう一度オンにする", turning: "通知をオンにしています…", alerts: "通知", news: "更新内容",
-    before: "新しい画面です。", back: "以前の画面", after: "は、右上の ⋯ メニューからも開けます。", dismiss: "閉じる",
+    dismiss: "閉じる",
   },
   zh: {
     open: (address: string) => `同一网络上任何能访问 ${address} 的人都可以向所有窗格输入内容：尚未设置访问 Token，也没有已配对的设备。`,
@@ -72,7 +72,7 @@ const WORDS = {
     install: { ios: "要在此设备上接收提醒，请将 Ovis 添加到主屏幕：共享 > 添加到主屏幕。", android: "将 Ovis 安装为应用，即可接收提醒并在独立窗口中使用：浏览器菜单 > 安装应用。" },
     older: "Ovis 已更新，但此页面仍是旧版本。", reload: "重新加载",
     devices: "连接设备", again: "重新开启提醒", turning: "正在开启提醒…", alerts: "提醒", news: "更新内容",
-    before: "这是新版界面。", back: "旧版界面", after: "也可以从右上角的 ⋯ 菜单打开。", dismiss: "关闭",
+    dismiss: "关闭",
   },
   ko: {
     open: (address: string) => `같은 네트워크에서 ${address}에 닿는 사람은 누구나 모든 패널에 입력할 수 있어요. 접속 토큰도, 페어링된 기기도 아직 없어요.`,
@@ -92,15 +92,15 @@ const WORDS = {
     install: { ios: "이 기기에서 알림을 받으려면 Ovis를 홈 화면에 추가하세요: 공유 > 홈 화면에 추가.", android: "Ovis를 앱으로 설치하면 알림을 받고 따로 열어 쓸 수 있어요: 브라우저 메뉴 > 앱 설치." },
     older: "Ovis가 업데이트됐는데 이 화면은 아직 그 전 버전이에요.", reload: "다시 불러오기",
     devices: "기기 연결", again: "알림 다시 켜기", turning: "알림을 켜는 중…", alerts: "알림", news: "업데이트 내용",
-    before: "새 화면이에요. ", back: "이전 화면", after: "은 오른쪽 위 ⋯ 메뉴에도 있어요.", dismiss: "닫기",
+    dismiss: "닫기",
   },
 }[language];
 
 /** What asks this PC's own window to let it in gives up after two minutes. */
 const HERE = SERVED && /^(?:localhost|127\.|\[::1\])/.test(location.hostname);
-const ASK_MS = HERE ? 15_000 : 60_000, SEEN_MS = 2_000, LOST_MS = 24 * 3_600_000;
+const ASK_MS = HERE ? 15_000 : 60_000, LOST_MS = 24 * 3_600_000;
 /** What was put away on this device, by the names of its lines: each for as long as it is so, and told again when it comes back. */
-const AWAY = `ovis:next-put-away${PAGE === null ? "" : `:${PAGE}`}`, NEW = "new", TOLD = "ovis:next-told";
+const AWAY = `ovis:next-put-away${PAGE === null ? "" : `:${PAGE}`}`;
 const putAway = (): string[] => { const kept = saved(AWAY); return Array.isArray(kept) ? kept : []; };
 
 type Found = Notices & { alerts: Awaited<ReturnType<typeof alertTrouble>> };
@@ -141,7 +141,7 @@ function phone(): "ios" | "android" | null {
 /** Whether the new page is on its way. The worker (sw.js) shows the page it keeps where the PC takes long, and that is this one still. */
 async function loadAnew(): Promise<boolean> {
   if (!await pageIsThere()) return false;
-  await globalThis.caches?.open("ovis-next").then((all) => all.delete(`${HOME}/`)).catch(() => {});
+  await globalThis.caches?.open("ovis-next").then((all) => all.delete("/~screens")).catch(() => {});
   location.reload();
   return true;
 }
@@ -151,11 +151,11 @@ const LINK = "relative font-medium text-accent touch:before:absolute touch:befor
 
 /**
  * What whoever uses this PC or this device ought to know and no row of the list tells: one line at its foot, the
- * weightiest first, and the next one once that is put away. That this PC is open to its network stays above it. `newHere`: they know the earlier screens, and not yet that these are new.
+ * weightiest first, and the next one once that is put away. That this PC is open to its network stays above it.
  */
-export function Notice({ pc, pcs, newHere }: { pc: PcView; pcs: readonly PcView[]; newHere: boolean }) {
+export function Notice({ pc, pcs }: { pc: PcView; pcs: readonly PcView[] }) {
   const { address } = pc, live = pc.connection === "live", account = useAccount();
-  const [found, setFound] = useState<Found | null>(null), [away, setAway] = useState(() => newHere && recall(TOLD) === null ? putAway() : [...putAway(), NEW]);
+  const [found, setFound] = useState<Found | null>(null), [away, setAway] = useState(putAway);
   const [turning, setTurning] = useState(false), [newer, setNewer] = useState<string>(), [loading, setLoading] = useState(false), [asked, ask] = useState(0);
   useEffect(() => {
     if (!live) return;
@@ -179,7 +179,7 @@ export function Notice({ pc, pcs, newHere }: { pc: PcView; pcs: readonly PcView[
       // A device and a version come once. Another window may not be told of that device, and while a newer one is looked for there is none; a PC may be away, and does not always say which page it has
       const holds = (name: string): boolean => told.has(name) || /^(?:device|version|lost|logout|join|ended|older):/.test(name) || (alerts === undefined && name.startsWith("alerts:")) || (now.relay?.why === "other" && name.startsWith("relay:")), still = kept.filter(holds);
       if (still.length < kept.length) remember(AWAY, JSON.stringify(still));
-      setAway((put) => [...new Set([...still, ...put.filter((name) => name === NEW || name === INSTALL || holds(name))])]);
+      setAway((put) => [...new Set([...still, ...put.filter((name) => name === INSTALL || holds(name))])]);
     };
     const looks = (): void => { look().catch((error: unknown) => { console.warn(error); }); }, timer = setInterval(looks, ASK_MS);
     looks();
@@ -190,7 +190,6 @@ export function Notice({ pc, pcs, newHere }: { pc: PcView; pcs: readonly PcView[
   }, [live, address, asked]);
 
   const putDown = ({ name, device }: Pick<Line, "name" | "device">): void => {
-    if (name === NEW) return remember(TOLD, "1");
     if (name === INSTALL) return remember(HINTED, "1");
     // today's screens keep it so too
     if (/^(?:join|ended):/.test(name)) return remember(name.slice(name.indexOf(":") + 1), "1");
@@ -221,7 +220,6 @@ export function Notice({ pc, pcs, newHere }: { pc: PcView; pcs: readonly PcView[
   }}>{turning ? WORDS.turning : WORDS.again}</button> : settings(WORDS.alerts, "alerts");
   /** Both are asked by a card that only today's screens have. */
   const answer = <a className={LINK} {...settingsLink(live, undefined, undefined, visitAt())}>{WORDS.answer}</a>;
-  const earlier = (words: string): ReactNode => <a className={LINK} href={today()} onClick={(event) => { event.preventDefault(); leaveFor(event.currentTarget.href); }}>{words}</a>;
   const shown = shownOf(pcs), whose = ({ name }: PcView): string => shown.length > 1 ? `${name}: ` : "";
   function linesOf({ open, devices, waits, relay, version, alerts }: Found): Line[] {
     return [
@@ -242,16 +240,9 @@ export function Notice({ pc, pcs, newHere }: { pc: PcView; pcs: readonly PcView[
   }
 
   const [kind] = useState(phone);
-  // that these screens are new waits until it is known that nothing weightier is there. This PC says nothing while it is away, and others may
-  const all: Line[] = found ? [...linesOf(found), { name: NEW, text: <>{WORDS.before}{earlier(WORDS.back)}{WORDS.after}</> }, ...kind ? [{ name: INSTALL, text: WORDS.install[kind] }] : []] : live ? [] : linesOf({ devices: [], alerts: null });
+  // this PC says nothing while it is away, and others may
+  const all: Line[] = found ? [...linesOf(found), ...kind ? [{ name: INSTALL, text: WORDS.install[kind] }] : []] : live ? [] : linesOf({ devices: [], alerts: null });
   const open = all.find(({ stays }) => stays), line = all.find(({ name, stays }) => !stays && !away.includes(name)), { isMeant } = useMeant(line?.name);
-  // once it has stood there for a moment it does not come again
-  const isNew = line?.name === NEW;
-  useEffect(() => {
-    if (!isNew) return;
-    const timer = setInterval(() => { if (!document.hidden) { remember(TOLD, "1"); clearInterval(timer); } }, SEEN_MS);
-    return () => clearInterval(timer);
-  }, [isNew]);
   // a press meant for the line before it does not put this one away unread; the button is at the foot, where it stays though the next line is shorter
   return <>{open && <p role="status" className="flex-none border-t border-hair px-3 py-2 text-xs/normal text-dim wrap-anywhere">{open.text} {open.does}</p>}{line && <p role="status" className="flex flex-none items-end gap-2 border-t border-hair px-3 py-1 text-xs/normal text-dim" onClickCapture={(event) => { if (!isMeant()) { event.preventDefault(); event.stopPropagation(); } }}>
     <span className="min-w-0 flex-1 self-center py-1 wrap-anywhere">{line.text}{line.does && <> {line.does}</>}</span>

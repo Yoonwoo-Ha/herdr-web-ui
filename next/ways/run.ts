@@ -9,8 +9,7 @@ import type { Ways } from "./ways.ts";
 
 /**
  * `bun next/ways/run.ts [word…]`: every way of ways.ts whose name has the words, on Chromium and WebKit at the size of a
- * phone, against the built client (`bun run build`) and scripted PCs that open these screens first (next/protocol/first.ts).
- * Those that say `both` are walked with a PC that opens today's first as well. OVIS_WAYS_BROWSER names one of the two browsers,
+ * phone, against the built client (`bun run build`) and scripted PCs. OVIS_WAYS_BROWSER names one of the two browsers,
  * OVIS_WAYS_PART such as 1/2 one of so many parts of them.
  */
 export interface Way {
@@ -52,8 +51,8 @@ function noonZone(): string {
   return `Etc/GMT${ahead > 0 ? "-" : "+"}${Math.abs(ahead)}`;
 }
 
-async function walk(browser: Browser, way: Ways[string], first: boolean): Promise<void> {
-  const pcs = shop(), server = serve(() => pcs, DIST, 0, first);
+async function walk(browser: Browser, way: Ways[string]): Promise<void> {
+  const pcs = shop(), server = serve(() => pcs, DIST);
   const { device } = way, touch = device?.touch !== 0;
   const context = await browser.newContext({ viewport: way.size ?? { width: 390, height: 844 }, hasTouch: touch, isMobile: touch, locale: "en-US", ...way.noon ? { timezoneId: noonZone() } : {}, ...device?.userAgent ? { userAgent: device.userAgent } : {} });
   if (device) await context.addInitScript(({ platform, touch }) => {
@@ -73,7 +72,7 @@ async function walk(browser: Browser, way: Ways[string], first: boolean): Promis
     // a CI runner opens a dozen pages at once, and then a tap alone can take five seconds
     context.setDefaultTimeout(10_000);
     page.on("pageerror", (error) => { if (!NOISE.test(error.message) && !way.noise?.test(error.message)) faults.push(String(error)); });
-    const walked = way.walk({ page, first, pc: pcs.get("")!, pcs, open: async (path = "/next/pane/pay") => { await page.goto(server.url.origin + path); } });
+    const walked = way.walk({ page, pc: pcs.get("")!, pcs, open: async (path = "/pane/pay") => { await page.goto(server.url.origin + path); } });
     await Promise.race([walked, Bun.sleep(LIMIT_MS).then(() => { throw new Error(`Took more than ${LIMIT_MS / 1000} s`); })]);
     if (faults.length > 0) throw new Error(faults.join("\n"));
   } finally {
@@ -88,8 +87,8 @@ await Promise.all(browsers.map(async ({ engine, type, queue }) => {
   const browser = await type.launch(engine === "chromium" && process.env["CHROME_PATH"] ? { executablePath: process.env["CHROME_PATH"] } : {});
   await Promise.all(Array.from({ length: AT_ONCE }, async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
-      const { name, way, first } = next, start = performance.now();
-      const fault = await walk(browser, way, first).then(() => null, (error: unknown) => error instanceof Error ? error : new Error(JSON.stringify(error)));
+      const { name, way } = next, start = performance.now();
+      const fault = await walk(browser, way).then(() => null, (error: unknown) => error instanceof Error ? error : new Error(JSON.stringify(error)));
       walked += 1;
       if (fault) failed += 1;
       console.log(`${fault ? "FAIL" : "ok  "} ${engine.padEnd(8)} ${name} (${((performance.now() - start) / 1000).toFixed(1)} s)${fault ? `\n${fault.stack}` : ""}`);

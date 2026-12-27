@@ -34,11 +34,11 @@ const deaf = async (page: Page): Promise<void> => { await page.context().addInit
 const tells = (pc: ScriptedPc, settings: Record<string, unknown>): void => { pc.gone("question:q1"); pc.preferences = settings; pc.put({ ...pc.entities.get("pc") as Pc, settings }); };
 
 export const SETTINGS_WAYS: Ways = {
-  "the settings have the rows of today's that do something here, in their order and their fold": { ...DESKTOP, both: true, async walk({ page, pc, open }) {
+  "the settings have the rows of today's that do something here, in their order and their fold": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const drawn: Record<string, string[]> = {}, wanted: Record<string, string[]> = {};
     for (const each of PAGES) {
-      await open(`/next/settings/${each}`);
+      await open(`/settings/${each}`);
       await see(sheet(page).locator("[data-row]").first());
       const rows = await sheet(page).locator("[data-row]").evaluateAll((all) => all.map((row) => ({ fold: row.closest("details") !== null, label: row.querySelector(":scope > div:first-child > span > span:not([aria-hidden])")?.firstChild?.textContent?.trim() ?? "" })));
       // a picture under a row, or a line of buttons, is no row of its own
@@ -53,7 +53,7 @@ export const SETTINGS_WAYS: Ways = {
     // five in English that nobody chose stand in every record of today's client
     await page.addInitScript(`localStorage.setItem("ovis:settings", JSON.stringify({ language: "ko" }))`);
     pc.put({ ...pc.entities.get("pc") as Pc, settings: { language: "ko", showQuickReplies: true, quickReplies: ["continue", "yes", "no", "commit and push", "retry"] } });
-    await open("/next/settings/chat");
+    await open("/settings/chat");
     const first = page.getByRole("textbox", { name: "빠른 답장 1", exact: true });
     equal(await first.inputValue(), "계속");
     await first.fill("계속해");
@@ -62,7 +62,7 @@ export const SETTINGS_WAYS: Ways = {
 
   "a browser whose first language Ovis has not is shown its next one, and asks for the words of that alone": { ...DESKTOP, async walk({ page, open }) {
     await page.addInitScript(`Object.defineProperty(Navigator.prototype, "language", { get: () => "fr-FR" }); Object.defineProperty(Navigator.prototype, "languages", { get: () => ["fr-FR", "ja-JP", "en-US"] })`);
-    await open("/next/settings/appearance");
+    await open("/settings/appearance");
     await see(page.locator('html[lang="ja"]'));
     await see(page.getByRole("combobox", { name: "言語" }));
     equal(await page.locator("link[hreflang]:not([rel=words])").evaluateAll((all) => all.map((link) => (link as HTMLLinkElement).hreflang).join()), "ja");
@@ -70,7 +70,7 @@ export const SETTINGS_WAYS: Ways = {
 
   "a fold of the settings says how much in it was changed": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    await open("/next/settings/chat");
+    await open("/settings/chat");
     const fold = sheet(page).locator("summary", { hasText: "More settings" });
     await see(fold);
     equal(await fold.innerText(), "More settings");
@@ -83,7 +83,7 @@ export const SETTINGS_WAYS: Ways = {
 
   "the search of the settings shows what stands under a row with it, and leads the keyboard there": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    await open("/next/settings/alerts");
+    await open("/settings/alerts");
     const search = sheet(page).getByRole("searchbox", { name: "Search settings" });
     await search.fill("tokyo");
     await see(results(page).getByRole("radio", { name: "Tokyo Night", exact: true }));
@@ -134,7 +134,7 @@ export const SETTINGS_WAYS: Ways = {
     pc.gone("question:q1");
     // as the answer to a request that had to wait: the settings are told of anew before the field's own page hears of the letter
     await page.addInitScript(() => { document.addEventListener("input", () => { dispatchEvent(new StorageEvent("storage", { key: "ovis:settings" })); }, true); });
-    await open("/next/settings/alerts");
+    await open("/settings/alerts");
     const search = sheet(page).getByRole("searchbox", { name: "Search settings" });
     await search.click();
     await page.keyboard.type("tkyo");
@@ -161,7 +161,7 @@ export const SETTINGS_WAYS: Ways = {
     const agent = (id: string, name: string) => ({ id, name, detect: { binaries: [id] }, sign_in: null, install: null, no_install: null, min_version: null, state: { installed: true, binary: `/usr/local/bin/${id}`, on_path: true, version: "1.0.0", version_error: null, meets_min_version: true } });
     pc.catalog = { platform: "linux", agents: [agent("claude", "Claude Code"), agent("codex", "Codex")] };
     pc.integrations = { integrations: [{ target: "codex", label: "codex", command: "codex", available: true, state: "outdated" }] };
-    await open("/next/settings/alerts");
+    await open("/settings/alerts");
     const search = sheet(page).getByRole("searchbox", { name: "Search settings" }), claude = results(page).getByText("/usr/local/bin/claude"), codex = results(page).getByText("/usr/local/bin/codex");
     await search.fill("executable");
     await see(claude);
@@ -182,7 +182,7 @@ export const SETTINGS_WAYS: Ways = {
     pc.gone("question:q1");
     const has = (...there: string[]): void => { pc.catalog = catalogOf(there); };
     has("claude");
-    await open("/next/settings/agents");
+    await open("/settings/agents");
     const press = (name: string) => sheet(page).getByRole("button", { name, exact: true }), others = (count: number) => sheet(page).getByText(`Install another agent (${count})`, { exact: true });
     await others(2).click();
     pc.installRefusal = { code: "platform_unsupported", message: "Ovis has no install commands for this operating system" };
@@ -217,7 +217,7 @@ export const SETTINGS_WAYS: Ways = {
   "a PC without an agent shows at once what can be installed, and goes on showing it as one comes": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.catalog = catalogOf([]);
-    await open("/next/settings/agents");
+    await open("/settings/agents");
     const press = (name: string) => sheet(page).getByRole("button", { name, exact: true });
     await see(press("Install Codex"));
     await see(sheet(page).getByText("Install an agent (3)", { exact: true }));
@@ -228,7 +228,7 @@ export const SETTINGS_WAYS: Ways = {
     await see(sheet(page).getByRole("button", { name: /^Claude/ }));
     ok(await press("Install Codex").isVisible());
     // whoever comes back finds it folded, as with any agent there
-    await open("/next/settings/agents");
+    await open("/settings/agents");
     await see(sheet(page).getByText("Install another agent (2)", { exact: true }));
     equal(await press("Install Codex").isVisible(), false);
   } },
@@ -237,14 +237,14 @@ export const SETTINGS_WAYS: Ways = {
     pc.gone("question:q1");
     pc.silent = true;
     for (const name of ["agents", "permissions", "models", "runtime", "experimental", "github", "devices"]) {
-      await open(`/next/settings/${name}`);
+      await open(`/settings/${name}`);
       const said = sheet(page).getByRole("status").filter({ hasText: /Connecting|Cannot reach|offline/ }).first();
       await see(said);
       equal(await said.innerText(), "Connecting…", name);
     }
     // one that does not answer is said to be so, once that is known
     pc.silent = false;
-    await open("/next/settings/permissions");
+    await open("/settings/permissions");
     await until(async () => await sheet(page).getByRole("combobox").first().isEnabled());
     pc.off = true;
     pc.cut();
@@ -255,7 +255,7 @@ export const SETTINGS_WAYS: Ways = {
     pc.gone("question:q1");
     const mini = pcs.get("mini")!;
     mini.catalog = catalogOf(["claude"]);
-    await open("/next/settings/agents");
+    await open("/settings/agents");
     await sheet(page).getByRole("group", { name: "PC", exact: true }).getByRole("button", { name: /^맥미니/ }).click();
     const press = (name: string) => sheet(page).getByRole("button", { name, exact: true }), unsure = (why: string) => sheet(page).getByRole("alert").getByText(`It is not certain whether Codex is installed. ${why}`);
     await sheet(page).getByText("Install another agent (2)", { exact: true }).click();
@@ -296,7 +296,7 @@ export const SETTINGS_WAYS: Ways = {
     pc.gone("question:q1");
     pc.catalog = catalogOf(["claude"]);
     await page.clock.install();
-    await open("/next/settings/agents");
+    await open("/settings/agents");
     const press = (name: string) => sheet(page).getByRole("button", { name, exact: true });
     await sheet(page).getByText("Install another agent (2)", { exact: true }).click();
     await press("Install Codex").click();
@@ -315,7 +315,7 @@ export const SETTINGS_WAYS: Ways = {
   "what somebody was writing in the settings is still there after a search": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.dev.devices = [{ id: "0000000000000001", label: "Chrome (Mac)", role: "drive", created_at: "2026-12-20T00:00:00Z", last_seen_at: "2026-12-20T00:00:00Z", current: true }];
-    await open("/next/settings/devices");
+    await open("/settings/devices");
     await sheet(page).getByRole("button", { name: "Rename Chrome (Mac)" }).click();
     const name = sheet(page).getByRole("textbox", { name: "Device name" }), search = sheet(page).getByRole("searchbox", { name: "Search settings" });
     await name.fill("Desk");
@@ -332,7 +332,7 @@ export const SETTINGS_WAYS: Ways = {
     pc.gone("question:q1");
     pc.runtimeHealth = { runtime: "herdr", herdr: { version: "0.9.0", runtime: "herdr" }, herdr_core: { version: "0.1.24", session: "default", running: false }, herdr_runtime: { serving: "herdr", source: "saved", tui: { installed: true, running: true }, app_installed: true, switch_to: "herdr-core", locked: null, fallback: null, default_runtime: "herdr-core" } } as unknown as typeof pc.runtimeHealth;
     pc.runtimeMove = "fails";
-    await open("/next/settings/runtime");
+    await open("/settings/runtime");
     await until(() => pc.moveAsks === 1);
     await see(sheet(page).getByRole("button", { name: "Use this" }));
     pc.off = true;
@@ -345,7 +345,7 @@ export const SETTINGS_WAYS: Ways = {
 
   "a key that is chosen in the settings works at once, and stands beside what it does": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.onChange = () => null;
-    await open("/next/pane/pay");
+    await open("/pane/pay");
     const plus = page.getByRole("button", { name: "New tab", exact: true });
     await see(plus);
     equal(await plus.getAttribute("title"), "New tab");
@@ -383,7 +383,7 @@ export const SETTINGS_WAYS: Ways = {
 
   "a key that programs in a terminal use is kept only once somebody says so, and one of the browser is told of": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    await open("/next/settings/shortcuts");
+    await open("/settings/shortcuts");
     const record = sheet(page).getByRole("button", { name: "Record shortcut for Rename tab" }), warning = sheet(page).getByRole("status").filter({ hasText: "Ctrl+R is a terminal key" }), button = (name: string) => sheet(page).getByRole("button", { name, exact: true });
     await record.click();
     await page.keyboard.press("Control+KeyR");
@@ -422,7 +422,7 @@ export const SETTINGS_WAYS: Ways = {
     pc.gone("question:q1");
     // today's list of keys has neither the one for who waits nor the one to what one said
     await page.addInitScript(() => { if (!localStorage.getItem("ovis:settings")) localStorage.setItem("ovis:settings", JSON.stringify({ shortcutOverrides: { palette: "1", "focus-input": "m" } })); });
-    await open("/next/settings/shortcuts");
+    await open("/settings/shortcuts");
     for (const lost of ["Open next waiting pane", "Jump to my message"]) await see(sheet(page).locator("[data-row]").filter({ hasText: lost }).getByText("Off", { exact: true }));
     await see(sheet(page).getByRole("combobox", { name: "Command palette" }).getByText("Ctrl+⇧+1"));
     const record = sheet(page).getByRole("button", { name: "Record shortcut for Rename tab" });
@@ -451,7 +451,7 @@ export const SETTINGS_WAYS: Ways = {
     await page.addInitScript(() => { if (!localStorage.getItem("ovis:settings")) localStorage.setItem("ovis:settings", JSON.stringify({ shortcutOverrides: { "quote-chat": "ctrl+r", "reopen-panel": "ctrl+y" } })); });
     const terminal = pc.terminal("pay");
     terminal.print("$ ");
-    await open("/next/pane/pay/terminal");
+    await open("/pane/pay/terminal");
     const face = page.locator("section.terminal").first();
     await until(async () => (await face.textContent())!.includes("$"));
     await face.locator(".pane-canvas").click();
@@ -464,12 +464,12 @@ export const SETTINGS_WAYS: Ways = {
 
   "a key can be turned off and all of them reset, also from another window": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    await open("/next/pane/pay");
+    await open("/pane/pay");
     const find = page.locator(".list input[type=search]"), is = (on: boolean): Promise<void> => until(async () => { await find.evaluate((one) => (one as HTMLElement).blur()); await page.keyboard.press("Control+Shift+KeyK"); return on === await find.evaluate((one) => one === document.activeElement); });
     await see(find);
     await is(true);
     const other = await page.context().newPage(), palette = sheet(other).getByRole("combobox", { name: "Command palette" });
-    await other.goto(new URL("/next/settings/shortcuts", page.url()).href);
+    await other.goto(new URL("/settings/shortcuts", page.url()).href);
     await palette.click();
     await other.getByRole("option", { name: "Off", exact: true }).click();
     await see(palette.getByText("Off"));
@@ -490,7 +490,7 @@ export const SETTINGS_WAYS: Ways = {
     pc.gone("question:q1");
     pc.preferences = { theme: "dark", darkTheme: "codex" };
     pc.put({ ...(pc.entities.get("pc") as Pc), settings: { theme: "dark", darkTheme: "codex" } });
-    await open("/next/settings/appearance");
+    await open("/settings/appearance");
     const strip = (side: string) => sheet(page).getByRole("radiogroup", { name: `${side} theme` }), card = (side = "Dark") => strip(side).getByRole("radio", { name: "Night shop" }), drawn = (palette: string) => see(page.locator(`html[data-palette="${palette}"]`));
     const bring = (text: string): Promise<void> => sheet(page).locator("input[type=file]").setInputFiles({ name: "night.json", mimeType: "application/json", buffer: Buffer.from(text) }), custom = () => pc.preferences["customThemes"] as { themes: { name: string }[]; dark: string | null; light: string | null };
     await see(strip("Dark").getByRole("radio", { name: "Codex", checked: true }));
@@ -535,7 +535,7 @@ export const SETTINGS_WAYS: Ways = {
     const theirs = { id: "0a1b2c3d", name: "Theirs", dark: Object.fromEntries(Array.from("0123456789ABCDEF", (digit) => [`base0${digit}`, digit === "0" ? "#101418" : "#c0c8d0"])) };
     pc.preferences = { theme: "dark", customThemes: { themes: [theirs], dark: theirs.id, light: null } };
     pc.put({ ...(pc.entities.get("pc") as Pc), settings: { theme: "dark", customThemes: { dark: theirs.id, light: null } } });
-    await open("/next/settings/appearance");
+    await open("/settings/appearance");
     await see(page.locator('html[data-palette="own-dark"]'));
     const strip = sheet(page).getByRole("radiogroup", { name: "Dark theme" });
     await see(strip.getByRole("radio", { name: "Theirs", checked: true }));

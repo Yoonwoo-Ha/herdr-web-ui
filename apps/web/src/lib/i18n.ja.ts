@@ -661,7 +661,6 @@ const BASE: Record<string, string> = {
   "Next": "次へ",
   "Setup: {count} left": "残りの設定 {count}",
   "Hide setup reminder": "残りの設定を隠す",
-  "Open the new screens": "新しい画面を開く",
   "Connect your phone": "スマートフォンをつなぐ",
   "Turn on alerts": "通知をオンにする",
   "Open a workspace": "ワークスペースを開く",

@@ -35,9 +35,6 @@ Ovis runs on the computer where your agents work, and your phone or any browser 
 
 ## Install
 
-In 0.6 a PC opens the new screens by default. Use **More → Back to the earlier screens** in a
-pane to switch back. [Switching screens, saved drafts and exceptions](docs/guide.md#switching-screens-in-06)
-
 **In a terminal,** in three steps:
 
 1. **Install:** `curl -fsSL https://ovis.sh/install.sh | sh` on Linux or macOS, or `irm https://ovis.sh/install.ps1 | iex` in PowerShell on Windows.

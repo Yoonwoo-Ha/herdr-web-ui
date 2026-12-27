@@ -115,7 +115,7 @@ export function Door({ open, asked, wake, enters }: { open: boolean; asked: RefO
     <p className="text-dim">{asksToken ? door.either : door.how}</p>
     <form aria-labelledby="door" className="flex flex-col gap-3" onSubmit={byCode}>
       <label className="flex flex-col gap-1 font-medium">{door.code}
-        <input ref={codeField} className={`${FIELD} text-center font-mono text-xl tracking-[.2em]`} inputMode="numeric" autoComplete="one-time-code" placeholder="000 000" autoFocus aria-describedby={failed?.of === "code" ? "door-failed" : undefined} value={code} onChange={({ target }) => { setCode(digitsOf(target.value)); }} />
+        <input ref={codeField} className={`${FIELD} text-center font-mono text-xl tracking-[.2em]`} inputMode="numeric" autoComplete="one-time-code" placeholder="000 000" autoFocus={!byAddress} aria-describedby={failed?.of === "code" ? "door-failed" : undefined} value={code} onChange={({ target }) => { setCode(digitsOf(target.value)); }} />
       </label>
       {why("code")}
       <button type="submit" className={BTN_PRIMARY} disabled={busy !== null}>{busy === "code" ? door.pairing : door.pair}</button>
@@ -123,7 +123,7 @@ export function Door({ open, asked, wake, enters }: { open: boolean; asked: RefO
     <details className="text-dim" open={byAddress}>
       <summary className="min-h-7 cursor-pointer touch:min-h-11">{door.other}</summary>
       <form className="mt-2 flex flex-col gap-3" onSubmit={byToken}>
-        <label className="flex flex-col gap-1 font-medium">{door.token}<input ref={tokenField} className={`${FIELD} text-field`} type="password" name="token" autoComplete="current-password" aria-describedby={failed?.of === "token" ? "door-failed" : undefined} /></label>
+        <label className="flex flex-col gap-1 font-medium">{door.token}<input ref={tokenField} className={`${FIELD} text-field`} type="password" name="token" autoComplete="current-password" autoFocus={byAddress} aria-describedby={failed?.of === "token" ? "door-failed" : undefined} /></label>
         {why("token")}
         <button type="submit" className={BTN_PRIMARY} disabled={busy !== null}>{busy === "token" ? door.unlocking : door.unlock}</button>
       </form>

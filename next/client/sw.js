@@ -4,7 +4,12 @@
  *
  * It opens the page while its PC is off or far: keeps the newest one and its own files, and nothing of /v1.
  */
-const PAGE = "/next/", OURS = /^\/next(?:\/|$)/;
+const PAGE = "/";
+/** The page is kept under a name that no address has: the worker of an earlier Ovis, which somebody may go back to, looks for its own at `/`. */
+const KEPT = "/~screens";
+const SCREEN = /^\/(?:next(?:\/.*)?|index\.html|(?:pc\/[^/]+\/)*(?:(?:pane|settings|new)(?:\/.*)?)?)$/;
+/** The earlier page opens for a moment for what only that has, and says so in its address. */
+const isScreen = ({ pathname, searchParams }) => SCREEN.test(pathname) && !searchParams.has("today");
 /** So long the PC may take before the kept page is shown instead. Longer where that is not all here yet: what it lacks may be gone from a PC that is only slow. */
 const PATIENCE_MS = 1_500, HALF_MS = 10_000;
 /** So long a kept page may take to say that it stands. */
@@ -26,15 +31,18 @@ self.addEventListener("message", (event) => {
 });
 
 self.addEventListener("fetch", (event) => {
-  const { request } = event, { origin, pathname } = new URL(request.url);
+  const { request } = event, url = new URL(request.url), { origin, pathname } = url;
   if (request.method !== "GET" || origin !== location.origin) return;
   // a file that is opened alone or drawn in a frame is a page of its own, and so is the way back from a sign-in
-  if (request.mode === "navigate") { if (OURS.test(pathname)) event.respondWith(page(event)); }
+  if (request.mode === "navigate") { if (isScreen(url)) event.respondWith(page(event)); }
   else if (pathname.startsWith("/next/assets/")) event.respondWith(file(event));
 });
 
 async function page(event) {
-  const kept = await (await cache).match(PAGE), fresh = fetch(event.request), said = opened = fresh.then((answer) => answer.clone()), before = standing;
+  const kept = await (await cache).match(KEPT);
+  // until there is one the earlier page opens as it did, where the PC still has that at `/`
+  if (!kept && typeof earlierPage === "function") return earlierPage(event);
+  const fresh = fetch(event.request), said = opened = fresh.then((answer) => answer.clone()), before = standing;
   said.catch(() => {});
   if (!kept) return fresh;
   // what stands between here and the PC says 502 and the like when the PC is off
@@ -71,7 +79,7 @@ const keep = (answer) => keeping = keeping.then(() => keepPage(answer)).catch(()
 /** Keeps a page once its files are here too, and lets go of those of the page before it. */
 async function keepPage(answer) {
   if (!answer.ok || answer.redirected || !answer.headers.get("content-type")?.includes("text/html")) return;
-  const all = await cache, before = await (await all.match(PAGE))?.text(), html = await answer.clone().text();
+  const all = await cache, before = await (await all.match(KEPT))?.text(), html = await answer.clone().text();
   const files = [...html.matchAll(/"(\/next\/assets\/[^"]+)"/g)].map(([, path]) => path);
   // another page than ours, as one to sign in, or the one that is kept
   if (files.length === 0 || html === before) return;
@@ -88,16 +96,16 @@ async function keepPage(answer) {
   // its pictures and the parts it fetches later came before this was there to keep them; only its code names them. Where one of its own files is not here this ends: nothing opens without them
   const code = await Promise.all(files.map(async (path) => (await all.match(path)).text()));
   // the first one opens without a connection from here on. The blank says that some of its parts are not here yet
-  if (before === undefined) await all.put(PAGE, new Response(`${html} `, answer));
+  if (before === undefined) await all.put(KEPT, new Response(`${html} `, answer));
   const named = [...new Set([...code.join().matchAll(/(?:assets|[`"']\.)\/([\w.-]+\.(?:png|svg|js|css|wasm))/g)].map(([, name]) => `/next/assets/${name}`))];
   // what draws terminals is as large as all of these together, and the last
   await take(named.filter((path) => !LARGE.test(path)).sort((a, b) => a.endsWith(".wasm") - b.endsWith(".wasm")));
   const more = await Promise.all(named.filter((path) => /\.(?:css|js)$/.test(path)).map(async (path) => (await all.match(path))?.text() ?? ""));
   // fonts are kept as the browser asks for them, and dropped once no file of this page names them any more
   const fonts = [...[...code, ...more].join().matchAll(/(?:assets|[(`"']\.)\/([\w.-]+\.woff2)/g)].map(([, name]) => `/next/assets/${name}`);
-  const kept = new Set([PAGE, DEVICE, ...files, ...named, ...fonts]);
+  const kept = new Set([KEPT, DEVICE, ...files, ...named, ...fonts]);
   // without the address it came by, which may have had a code in it
-  await all.put(PAGE, new Response(html, answer));
+  await all.put(KEPT, new Response(html, answer));
   for (const { url } of await all.keys()) if (!kept.has(new URL(url).pathname)) await all.delete(url);
 }
 
@@ -166,7 +174,7 @@ function newId() {
   return [...bytes].map((byte, i) => (i === 4 || i === 6 || i === 8 || i === 10 ? "-" : "") + byte.toString(16).padStart(2, "0")).join("");
 }
 
-const windows = async () => (await self.clients.matchAll({ type: "window", includeUncontrolled: true })).filter(({ url }) => `${new URL(url).pathname}/`.startsWith(PAGE));
+const windows = async () => (await self.clients.matchAll({ type: "window", includeUncontrolled: true })).filter(({ url }) => isScreen(new URL(url)));
 const watched = async () => (await windows()).some(({ visibilityState }) => visibilityState === "visible");
 
 async function call(alert) {
@@ -211,10 +219,12 @@ const tapped = async ({ since }) => since !== undefined && fetch("/v1/alerts/ope
 let taps = 0;
 async function open(alert) {
   const tap = ++taps;
-  const there = alert.pane ? `/next${behind(alert)}/pane/${encodeURIComponent(alert.pane)}${alert.page ? "/web/-" : ""}${alert.ws ? `?ws=${encodeURIComponent(alert.ws)}` : ""}` : PAGE, all = await windows();
+  const there = alert.pane ? `${behind(alert)}/pane/${encodeURIComponent(alert.pane)}${alert.page ? "/web/-" : ""}${alert.ws ? `?ws=${encodeURIComponent(alert.ws)}` : ""}` : PAGE, all = await windows();
+  // a window from before an update may still show the earlier page, which knows a pane by these names, or these screens at /next
+  const said = (to) => ({ open: new URL(to.url).pathname.startsWith("/next") ? `/next${there}` : there, ...alert.pane && { type: "select-pane", pane_id: alert.pane, machine_id: alert.pc ?? "local", workspace_id: alert.ws ?? null, view: "chat" } });
   const window = all.find(({ focused }) => focused) ?? all[0];
   if (!window) return self.clients.openWindow(there);
   // before it is in front, for a phone may refuse that; and after, for a page that slept did not hear it
-  window.postMessage({ open: there });
-  await window.focus().then(() => tap === taps && window.postMessage({ open: there }), () => tap === taps && self.clients.openWindow(there));
+  window.postMessage(said(window));
+  await window.focus().then(() => tap === taps && window.postMessage(said(window)), () => tap === taps && self.clients.openWindow(there));
 }

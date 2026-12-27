@@ -66,7 +66,7 @@ const SIGNS = { classic: "Classic", earlier: "Earlier Ovis", herdr: "Herdr app",
 const latin = (page: Page): Promise<void> => until(() => page.evaluate<boolean>(`[...document.fonts].some(({ family, status, unicodeRange }) => family.includes("Ovis Sans") && status === "loaded" && /^U\\+(?:0+-|0*20)/i.test(unicodeRange))`));
 /** Chooses how the signs are drawn, in the settings, and what is there of them afterwards behind those. */
 async function signed(page: Page, name: string): Promise<void> {
-  await page.goto(`${new URL(page.url()).origin}/next/settings/appearance`);
+  await page.goto(`${new URL(page.url()).origin}/settings/appearance`);
   await unfolded(page);
   const all = sheet(page).getByRole("radiogroup", { name: "Status indicators" });
   await all.getByRole("radio", { name, exact: true }).click();
@@ -128,7 +128,7 @@ export const AGENT_WAYS: Ways = {
     pc.gone("question:q1");
     pc.change("retry", { background: true });
     pc.change("count", { failed: true });
-    await open("/next/pane/pay");
+    await open("/pane/pay");
     const agents = page.locator(".agents section").first().locator("xpath=.."), tabs = page.getByRole("navigation", { name: "checkout-api" }), head = page.locator("header").filter({ hasText: "결제 중복 막기" }).last();
     // who needs somebody, of whom one has stopped; what is done; who works, one of them with only a command left
     const looks = {
@@ -147,7 +147,7 @@ export const AGENT_WAYS: Ways = {
         await signed(page, SIGNS[signs]);
         // the list behind the settings has them at once
         await until(async () => { const now = await drawn(agents); return [`Done: ${is.done}`, `Question: ${is.blocked}`, `Working: ${is.working}`].every((one) => now.includes(one)); });
-        await open("/next/pane/pay");
+        await open("/pane/pay");
       }
       await all();
       await draws(head, [`Question: ${is.blocked}`], signs);
@@ -159,10 +159,10 @@ export const AGENT_WAYS: Ways = {
     pc.put({ ...pc.entities.get("pane:export") as Pane, agent: null, status: "unknown" });
     await draws(tabs, ["Question: ×", "-: ○"]);
     await signed(page, SIGNS.herdr);
-    await open("/next/pane/pay");
+    await open("/pane/pay");
     await draws(tabs, ["Question: !", "-: ring faint"]);
     await signed(page, SIGNS.classic);
-    await open("/next/pane/pay");
+    await open("/pane/pay");
     await draws(tabs, ["Question: ?"]);
   } },
 
@@ -178,7 +178,7 @@ export const AGENT_WAYS: Ways = {
     const list = page.locator(".list"), working = list.getByRole("img", { name: "Working" }), background = list.getByRole("img", { name: "Background" }), { looks } = ringsOf(page);
     const strong = async (signs: Locator): Promise<number[]> => (await looks(signs, "--behind")).map(({ middle }) => middle);
     const seen: number[] = [];
-    await open("/next/");
+    await open("/");
     if (theme === "own") await see(page.locator('html[data-palette="own-dark"]'));
     // in rows that have their places
     await until(async () => (await strong(working)).length > 1);
@@ -203,7 +203,7 @@ export const AGENT_WAYS: Ways = {
   "the signs of earlier Ovis are one of five choices that nothing cuts off on a phone 360 px wide, in two lines at most, and hold as those of the Herdr app do": { size: { width: 360, height: 780 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     for (const [language, label, wanted] of [["en", "Status indicators", Object.values(SIGNS)], ["ko", "상태 표시", ["기본", "이전 Ovis", "Herdr 앱", "점", "기호"]]] as const) {
-      await open("/next/settings/appearance");
+      await open("/settings/appearance");
       await latin(page);
       await page.evaluate((language) => localStorage.setItem("ovis:settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("ovis:settings") ?? "{}"), language })), language);
       await page.reload();
@@ -237,7 +237,7 @@ export const AGENT_WAYS: Ways = {
   "with the signs of the Herdr app a workspace leaves it to the list of the agents to say how they stand, and says it itself where there is none; a row says that it needs somebody where no heading does": { ...DESK, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     await page.addInitScript(() => { if (localStorage.getItem("ovis:herdr-signs") === null) localStorage.setItem("ovis:herdr-signs", '"classic"'); });
-    await open("/next/pane/export");
+    await open("/pane/export");
     const pay = rowOf(page, "결제 중복 막기"), checkout = page.locator(".workspace").first().locator("div").first(), heading = page.locator(".agents h3").filter({ hasText: /^Done/ });
     const needs = page.locator(".agents").getByRole("img", { name: "Question" });
     await draws(pay, ["Question: !"]);
@@ -269,7 +269,7 @@ export const AGENT_WAYS: Ways = {
   "with the signs of the Herdr app a workspace still says that a message to one of its agents is not sent or not delivered, also where that one is folded away": { ...DESK, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     await page.addInitScript(() => localStorage.setItem("ovis:herdr-signs", '"classic"'));
-    await open("/next/pane/count");
+    await open("/pane/count");
     await see(box(page));
     pc.off = true;
     pc.cut();
@@ -292,7 +292,7 @@ export const AGENT_WAYS: Ways = {
   "the signs of the Herdr app hold until the page is closed where the browser stores nothing": { ...DESK, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     await page.addInitScript(() => { Storage.prototype.setItem = () => { throw new DOMException("full", "QuotaExceededError"); }; });
-    await open("/next/pane/export");
+    await open("/pane/export");
     await signed(page, SIGNS.herdr);
     const pay = rowOf(page, "결제 중복 막기");
     await draws(pay, ["Question: !"]);
@@ -302,12 +302,12 @@ export const AGENT_WAYS: Ways = {
 
   "the signs of the Herdr app stay when today's Ovis writes its settings down, and go once somebody chooses others there": { ...DESK, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    await open("/next/pane/export");
+    await open("/pane/export");
     await signed(page, SIGNS.herdr);
     // it knows nothing of that choice: with each setting it writes all of them, and those it does not know as they are by themselves
     const writes = (signs: string): Promise<void> => page.evaluate((signs) => localStorage.setItem("ovis:settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("ovis:settings") ?? "{}"), statusIndicators: signs })), signs);
     await writes("classic");
-    await open("/next/pane/export");
+    await open("/pane/export");
     const pay = rowOf(page, "결제 중복 막기");
     await draws(pay, ["Question: !"]);
     await writes("symbols");
@@ -322,12 +322,12 @@ export const AGENT_WAYS: Ways = {
     pc.change("refund", { context: { used: 158_000, window: 200_000 }, title: "환불 단추를 만들고 그 단추가 하는 일을 적기" });
     pc.change("count", { status: "working", title: "영수증과 재고를 함께 세는 작업" });
     pcs.get("mini")!.change("flag", { context: { used: 40_000, window: 1_000_000 } });
-    await open("/next/pane/pay");
+    await open("/pane/pay");
     const pay = rowOf(page, "결제 중복 막기"), retry = rowOf(page, "재시도 테스트"), all = page.locator(".agents").getByRole("img", { name: /^Context / });
     await see(pay);
     equal(await all.count(), 0);
     const widths = (): Promise<number[]> => page.locator(".agents .title").evaluateAll((all) => all.map((one) => one.getBoundingClientRect().width)), before = await widths();
-    await open("/next/settings/appearance");
+    await open("/settings/appearance");
     await unfolded(page);
     const turn = sheet(page).getByRole("switch", { name: "Context left on agent rows" });
     equal(await turn.getAttribute("aria-checked"), "false");
@@ -335,7 +335,7 @@ export const AGENT_WAYS: Ways = {
     equal(await page.evaluate("localStorage.getItem('ovis:sidebar-context')"), "true");
     // the list behind the settings has them at once
     await until(async () => await page.locator(".agents [aria-label^='Context ']").count() === 4);
-    await open("/next/pane/pay");
+    await open("/pane/pay");
     await see(leftOf(pay));
     equal(await leftOf(pay).getAttribute("aria-label"), "Context 38% left · 124k of 200k tokens");
     // so does whoever rests on the row, and a screen reader with the name of the agent
@@ -371,7 +371,7 @@ export const AGENT_WAYS: Ways = {
     pc.gone("question:q1");
     pc.change("pay", { context: { used: 170_000, window: 200_000 } });
     pcs.get("mini")!.change("flag", { context: { used: 3_000, window: 1_000_000 } });
-    await open("/next/");
+    await open("/");
     const all = page.locator(".agents").getByRole("img", { name: /^Context / });
     await until(async () => await all.count() === 2);
     // all of it is one number, which takes no more room than another
@@ -390,7 +390,7 @@ export const AGENT_WAYS: Ways = {
     pc.change("count", { parent: "retry" });
     shares(pc, GROUPS);
     const groups = (): unknown => pc.preferences["agentGroupOf"], pick = async (id: string, does: string): Promise<void> => { await menuOf(page, row(page, "agent", id)); await entry(page, does).click(); };
-    await open("/next/pane/pay");
+    await open("/pane/pay");
     // within a group the order is the one that was chosen: who waits for somebody first, and a helper stands under its agent
     await stand(page, "Tasks: 환불 단추 만들기", "No group: 결제 중복 막기, 내보내기 버튼, --retry 옵션, 재시도 테스트, 재고 세기, 첫 화면 문구");
     ok((await menuOf(page, row(page, "agent", "|pay"))).join().includes("Move to Tasks,Move to Replies,Mute alerts"));
@@ -458,7 +458,7 @@ export const AGENT_WAYS: Ways = {
     pc.gone("question:q1");
     pc.preferences = { agentNamedGroups: false };
     await page.addInitScript(() => { if (!localStorage.getItem("ovis:agent-group-by-folder")) localStorage.setItem("ovis:agent-group-by-folder", JSON.stringify({ "local\n/home/me/shop": "Tasks" })); });
-    await open("/next/settings/experimental");
+    await open("/settings/experimental");
     const own = sheet(page), names = own.getByRole("textbox", { name: /^Group name: / }), fresh = own.getByRole("textbox", { name: "New group" }), kept = (): unknown => pc.preferences["agentGroupNames"];
     const turn = own.getByRole("switch", { name: "Named agent groups" }), listed = async (...wanted: string[]): Promise<void> => { await until(async () => JSON.stringify(await names.evaluateAll((all) => all.map((one) => (one as HTMLInputElement).value))) === JSON.stringify(wanted) && JSON.stringify(kept()) === JSON.stringify(wanted)); };
     const at = (name: string): Promise<void> => until(() => own.getByRole("button", { name, exact: true }).evaluate((one) => one === document.activeElement));
@@ -567,10 +567,10 @@ export const AGENT_WAYS: Ways = {
     const start = async (): Promise<string> => {
       const { length } = pc.typed;
       await page.getByRole("button", { name: "Start", exact: true }).click();
-      await until(() => pc.typed.length > length && /^\/next\/pane\/[^/]+/.test(new URL(page.url()).pathname));
-      return decodeURIComponent(new URL(page.url()).pathname.split("/")[3]!);
+      await until(() => pc.typed.length > length && /^\/pane\/[^/]+/.test(new URL(page.url()).pathname));
+      return decodeURIComponent(new URL(page.url()).pathname.split("/")[2]!);
     };
-    await open("/next/new");
+    await open("/new");
     await folder.fill("/home/me/shop");
     deepEqual(await group.locator("option").allTextContents(), ["No group", "Tasks", "Replies"]);
     equal(await group.inputValue(), "");
@@ -579,18 +579,18 @@ export const AGENT_WAYS: Ways = {
     const first = await start();
     await until(() => groups()[`local:${first}`] === "Replies");
     await until(async () => (await heads(page)).some((one) => /^Replies: \S/.test(one)));
-    await open("/next/new");
+    await open("/new");
     // of another folder nothing is known, and that of this one is chosen
     await folder.fill("/home/me/shop/src");
     equal(await group.inputValue(), "");
     await folder.fill("/home/me/shop/");
     equal(await group.inputValue(), "Replies");
     // a new tab goes the same way
-    await open("/next/new/checkout");
+    await open("/new/checkout");
     await until(async () => await group.inputValue() === "Replies");
     await group.selectOption("");
     const second = await start();
-    await open("/next/new/checkout");
+    await open("/new/checkout");
     await see(group);
     equal(await group.inputValue(), "");
     equal(groups()[`local:${second}`], undefined);
@@ -599,14 +599,14 @@ export const AGENT_WAYS: Ways = {
     pc.preferencesFail = true;
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Hide workspace list" }).click();
-    await open("/next/new/checkout");
+    await open("/new/checkout");
     await group.selectOption("Tasks");
     await start();
     await page.waitForTimeout(500);
     await page.getByRole("button", { name: "Show workspace list" }).click();
     await see(page.getByRole("alert").getByText("Tasks: Not done. save failed"));
     pc.preferencesFail = false;
-    await open("/next/new/checkout");
+    await open("/new/checkout");
     await see(group);
     // where nobody splits them there is nothing to choose
     shares(pc, { agentNamedGroups: false });
@@ -616,7 +616,7 @@ export const AGENT_WAYS: Ways = {
   "a phone has the groups as well, and moves an agent by a finger that rests on it": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     shares(pc, GROUPS);
-    await open("/next/");
+    await open("/");
     await stand(page, "Tasks: 환불 단추 만들기", "No group: 결제 중복 막기, 내보내기 버튼, --retry 옵션, 재시도 테스트, 재고 세기, 첫 화면 문구");
     ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await come(page);
@@ -631,14 +631,14 @@ export const AGENT_WAYS: Ways = {
     pc.gone("question:q1");
     pc.watch = true;
     shares(pc, GROUPS);
-    await open("/next/pane/pay");
+    await open("/pane/pay");
     await stand(page, "Tasks: 환불 단추 만들기", "No group: 결제 중복 막기, 내보내기 버튼, --retry 옵션, 재시도 테스트, 재고 세기, 첫 화면 문구");
     // what is folded is its own affair
     await page.locator(".agents").getByRole("button", { name: /^Tasks/ }).click();
     await stand(page, "Tasks: ", "No group: 결제 중복 막기, 내보내기 버튼, --retry 옵션, 재시도 테스트, 재고 세기, 첫 화면 문구");
     await come(page);
     equal(await page.locator(".agents [data-menu]").count(), 0);
-    await open("/next/settings/experimental");
+    await open("/settings/experimental");
     await see(sheet(page).getByRole("textbox", { name: "Group name: Tasks" }));
     deepEqual(await sheet(page).locator("ol").first().locator("input, button").evaluateAll((all) => all.filter((one) => !one.matches(":disabled")).length), 0);
     ok(await sheet(page).getByRole("textbox", { name: "New group" }).isDisabled());
@@ -649,7 +649,7 @@ export const AGENT_WAYS: Ways = {
     pc.gone("question:q1");
     crowd(pc);
     const all = page.locator(".agents"), own = sheet(page), under = own.getByRole("switch", { name: "Agents under workspaces" }), hides = own.getByRole("switch", { name: "Hide the Agents list" });
-    await open("/next/settings/appearance");
+    await open("/settings/appearance");
     await unfolded(page);
     equal(await under.getAttribute("aria-checked"), "false");
     equal(await hides.count(), 0);
@@ -663,13 +663,13 @@ export const AGENT_WAYS: Ways = {
     await hides.click();
     await gone(all);
     deepEqual(await page.evaluate("[localStorage.getItem('ovis:sidebar-agent-tree'), localStorage.getItem('ovis:sidebar-hide-agents-list')]"), ["true", "true"]);
-    await open("/next/pane/export");
+    await open("/pane/export");
     await grows(page, ...tree);
     equal(await page.getByRole("separator", { name: "Height of the agents" }).count(), 0);
     // one row is lit: that of the agent, and of a plain terminal that of its worktree
     const lit = page.locator(".pc [aria-current=page] .title");
     deepEqual(await lit.allTextContents(), ["내보내기 버튼"]);
-    await open("/next/pane/log");
+    await open("/pane/log");
     await until(async () => (await lit.allTextContents()).join() === "brave-valley");
     // the row of a worktree tells its name behind that of its agent, which it opens
     const refund = page.locator(".pc").getByRole("link", { name: /^환불 단추 만들기/ });
@@ -705,7 +705,7 @@ export const AGENT_WAYS: Ways = {
     pc.gone("question:q1");
     await planted(page, true);
     await page.addInitScript(() => { localStorage.setItem("ovis:workspace-agents-folded:local", JSON.stringify(["checkout"])); });
-    await open("/next/pane/export");
+    await open("/pane/export");
     await see(page.getByRole("button", { name: "Agents of checkout-api", expanded: false }));
     await grows(page, "checkout-api +2 Question", "- 내보내기 버튼 Done", "cli-tools", "- --retry 옵션 Working", "landing", "- 첫 화면 문구");
     await page.getByRole("button", { name: "Agents of checkout-api" }).click();
@@ -718,7 +718,7 @@ export const AGENT_WAYS: Ways = {
     pc.put({ ...pc.entities.get("pc") as Pc, pins: [] });
     shares(pc, GROUPS);
     await planted(page, false);
-    await open("/next/pane/pay");
+    await open("/pane/pay");
     const tree = page.locator(".pc"), within = (part: Locator, menu: string): Locator => part.locator(`[data-menu="${menu}"]`).first();
     const listed = await menuOf(page, within(page.locator(".agents"), "agent:|export"));
     await page.keyboard.press("Escape");
@@ -750,7 +750,7 @@ export const AGENT_WAYS: Ways = {
   "where the list of all agents is hidden their order and who waits stay in reach, and no row goes from under the pointer": { ...DESK, async walk({ page, pc, open }) {
     pc.put({ ...pc.entities.get("pc") as Pc, pins: [] });
     await planted(page, true);
-    await open("/next/pane/export");
+    await open("/pane/export");
     const shop = async (...wanted: string[]): Promise<void> => { let now: string[] = []; await until(async () => { now = (await page.locator(".workspace").first().locator("ul .title").allTextContents()); return now.join() === wanted.join(); }).catch(() => deepEqual(now, wanted)); };
     const sorts = async (name: string, more = name): Promise<void> => { await page.getByRole("button", { name: /^Sort agents/ }).click(); await page.getByRole("menuitemradio", { name, exact: true }).or(page.getByRole("menuitem", { name, exact: true })).click(); await see(page.getByRole("button", { name: `Sort agents: ${more}` })); };
     await shop("결제 중복 막기", "내보내기 버튼", "재시도 테스트", "재고 세기", "환불 단추 만들기");
@@ -794,7 +794,7 @@ export const AGENT_WAYS: Ways = {
     pc.ends("report");
     pc.change("export", { status: "idle" });
     await planted(page, true);
-    await open("/next/pane/export");
+    await open("/pane/export");
     const rest = ["- 환불 단추 만들기 #482 Working", "cli-tools", "- --retry 옵션 Working", "landing", "- 첫 화면 문구"], shop = ["checkout-api +2", "- 결제 중복 막기 Question", "- 내보내기 버튼", "- 재시도 테스트 Working"];
     await grows(page, ...shop, "- 재고 세기 #471", "- - 나사 세기 Done", ...rest);
     await menuOf(page, stock);
@@ -841,7 +841,7 @@ export const AGENT_WAYS: Ways = {
     pc.put({ ...now(), pins: [] });
     mini.put({ ...far, workspaces: [] });
     await planted(page, true);
-    await open("/next/pane/export");
+    await open("/pane/export");
     await stand("checkout-api");
     const last = page.locator('.pc [data-menu="workspace:|refund"]').first(), below = page.locator(".pc").last(), places = async (): Promise<number[]> => [(await last.boundingBox())!.y, (await below.boundingBox())!.y];
     await see(below.getByText("첫 화면 문구"));
@@ -884,7 +884,7 @@ export const AGENT_WAYS: Ways = {
     pc.change("export", { status: "idle" });
     crowd(pc);
     await planted(page, false);
-    await open("/next/pane/export");
+    await open("/pane/export");
     const tree = ["checkout-api +2", "- 결제 중복 막기 Question", "- 내보내기 버튼", "- 재시도 테스트 Working", "- brave-valley #471", "- - 재고 세기", "- - - 나사 세기 Done", "- - 재고 보고서", "- 환불 단추 만들기 #482 Working", "cli-tools", "- --retry 옵션 Working", "landing", "- 첫 화면 문구"];
     await grows(page, ...tree);
     const listed = await heads(page), search = page.getByRole("searchbox", { name: "Search" });
@@ -904,9 +904,9 @@ export const AGENT_WAYS: Ways = {
     pc.gone("question:q1");
     await planted(page, true);
     await page.addInitScript(() => { localStorage.setItem("ovis:settings", JSON.stringify({ shortcutOverrides: { "next-workspace": "ctrl+alt+j" } })); });
-    await open("/next/pane/export");
+    await open("/pane/export");
     await see(page.locator('.pc [data-menu="workspace:|stock"]').getByText("재고 세기"));
-    const pane = (): string => new URL(page.url()).pathname.split("/")[3]!;
+    const pane = (): string => new URL(page.url()).pathname.split("/")[2]!;
     // what the key does comes a moment after the pane
     await until(async () => { if (pane() === "export") await page.keyboard.press("Control+Alt+KeyJ"); await Bun.sleep(100); return pane() !== "export"; });
     equal(pane(), "count");
@@ -917,7 +917,7 @@ export const AGENT_WAYS: Ways = {
   "a phone has the agents under their workspaces, their menus for a finger that rests, and their order without the list": { async walk({ page, pc, open }) {
     await planted(page, true);
     crowd(pc);
-    await open("/next/");
+    await open("/");
     await grows(page, "checkout-api +2", "- 결제 중복 막기 Question", "- 내보내기 버튼 Done", "- 재시도 테스트 Working", "- brave-valley #471", "- - 재고 세기", "- - - 나사 세기 Done", "- - 재고 보고서", "- 환불 단추 만들기 #482 Working", "cli-tools", "- --retry 옵션 Working", "landing", "- 첫 화면 문구");
     equal(await page.locator(".agents").count(), 0);
     ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -944,7 +944,7 @@ export const AGENT_WAYS: Ways = {
   "agents of one name that come to ask while a phone lists those who do have a row each, over the one that was there": { async walk({ page, pc, open }) {
     await planted(page, true);
     crowd(pc);
-    await open("/next/");
+    await open("/");
     await tap(page.getByRole("button", { name: "1 needs you", exact: true }));
     const menu = page.getByRole("dialog", { name: /needs? you$/ }), rows = (): Promise<string[]> => menu.locator("a").evaluateAll((all) => all.map((one) => one.getAttribute("href")!.split("/").at(-1)!));
     await until(async () => (await rows()).join() === "pay");

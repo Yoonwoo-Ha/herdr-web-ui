@@ -79,6 +79,8 @@ const pageOf = (pathname) => RELAY_RESOURCES && /^\/s\/[^/]+\/next\/$/.test(path
  */
 async function keepShell(response, spare, page = "/") {
   const html = await response.clone().text();
+  // the new screens' part keeps their page itself; this app's own stays for whoever goes back to an Ovis that opens with it
+  if (HAS_SCREENS && html.includes('"/next/assets/')) return;
   const cache = await caches.open(CACHE);
   for (const path of shellFiles(html)) {
     if (await cache.match(path)) continue;
@@ -241,8 +243,42 @@ async function relayResourceResponse(event, target) {
   return new Response("Open this PC in Ovis to load its files.", { status: 503, headers: { "cache-control": "no-store" } });
 }
 
-/** The new Ovis (next/) on the same address, and its files of this PC or another: neither its pages nor its windows are this app's. */
+/** This app's page. The new screens' part of this worker asks for it too, until it keeps one of theirs (next/client/sw.js). */
+async function earlierPage(event) {
+  const { request } = event, url = new URL(request.url);
+  const page = pageOf(url.pathname);
+  let kept = null;
+  try {
+    const fresh = RELAY_RESOURCES ? await takeFreshRequest() : false;
+    kept = RELAY_RESOURCES && !fresh ? await keptShell(page) : null;
+  } catch (err) { }
+  if (kept && keptRecently(kept.response)) {
+    event.waitUntil(fetch(request)
+      .then((response) => (response.ok ? keepShell(response, kept.cache, page) : undefined))
+      .catch(() => undefined));
+    return kept.response;
+  }
+  let response;
+  try {
+    response = await fetch(request);
+  } catch (err) {
+    // today's page stands in for the new one where that is not kept yet
+    return (await cachedShell(page)) || (await cachedShell("/")) || Response.error();
+  }
+  if (response.ok) {
+    // not awaited: the page gets its shell as it comes, and the worker lives until the
+    // copy is kept (a put reads the whole body).
+    event.waitUntil(keepShell(response.clone(), undefined, page).catch(() => undefined));
+  }
+  return response;
+}
+
+/** What the new Ovis (next/) asks of this PC or another. */
 const NEW_OVIS = /^\/(?:next|(?:pc\/[^/]+\/)?v1)(?:\/|$)/;
+/** Whether a build put the new screens' part of this worker behind it (scripts/service-worker-build.ts). */
+const HAS_SCREENS = false;
+/** The screens of the new Ovis on the page of a PC, which its part of this worker opens (next/client/sw.js). */
+const SCREEN = /^\/(?:next(?:\/.*)?|index\.html|(?:pc\/[^/]+\/)*(?:(?:pane|settings|new)(?:\/.*)?)?)$/;
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;
@@ -267,36 +303,9 @@ self.addEventListener("fetch", (event) => {
 
   // a sign-in's return carries its code in the address: never answered or kept by this worker
   if (request.mode === "navigate" && url.pathname === "/callback") return;
+  if (HAS_SCREENS && request.mode === "navigate" && SCREEN.test(url.pathname) && !url.searchParams.has("today")) return;
   if (request.mode === "navigate") {
-    event.respondWith(
-      (async () => {
-        const page = pageOf(url.pathname);
-        let kept = null;
-        try {
-          const fresh = RELAY_RESOURCES ? await takeFreshRequest() : false;
-          kept = RELAY_RESOURCES && !fresh ? await keptShell(page) : null;
-        } catch (err) { }
-        if (kept && keptRecently(kept.response)) {
-          event.waitUntil(fetch(request)
-            .then((response) => (response.ok ? keepShell(response, kept.cache, page) : undefined))
-            .catch(() => undefined));
-          return kept.response;
-        }
-        let response;
-        try {
-          response = await fetch(request);
-        } catch (err) {
-          // today's page stands in for the new one where that is not kept yet
-          return (await cachedShell(page)) || (await cachedShell("/")) || Response.error();
-        }
-        if (response.ok) {
-          // not awaited: the page gets its shell as it comes, and the worker lives until the
-          // copy is kept (a put reads the whole body).
-          event.waitUntil(keepShell(response.clone(), undefined, page).catch(() => undefined));
-        }
-        return response;
-      })(),
-    );
+    event.respondWith(earlierPage(event));
     return;
   }
 
@@ -338,7 +347,7 @@ function shellServerId() {
 function ofThisPc(url) {
   try {
     const { pathname } = new URL(url);
-    return shellServerId() === null ? !NEW_OVIS.test(pathname) : pathname.startsWith(`/s/${shellServerId()}/`);
+    return shellServerId() === null ? SCREEN.test(pathname) : pathname.startsWith(`/s/${shellServerId()}/`);
   } catch { return false; }
 }
 

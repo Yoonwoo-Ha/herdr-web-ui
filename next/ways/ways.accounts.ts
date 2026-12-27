@@ -26,7 +26,7 @@ function told(page: Page, meant: string): () => Promise<string> {
 export const ACCOUNT_WAYS: Ways = {
   "an account is taken off the list of the settings only once somebody said so, comes back, and is signed in to again": { ...DESKTOP, async walk({ page, pc, open }) {
     has(pc, account("claude", "work"), account("codex", "home", { problem: "expired" }), account("claude", "cliproxy:7", { account: "lent@example.com" }));
-    await open("/next/settings/usage");
+    await open("/settings/usage");
     const list = card(page), sure = page.getByRole("alertdialog", { name: "Remove Claude · work@example.com?" }), button = (name: string): Locator => list.getByRole("button", { name, exact: true });
     await see(list.getByText("Claude · max · Signed in", { exact: true }));
     await see(list.getByText("Claude · max · Hub · Signed in", { exact: true }));
@@ -53,7 +53,7 @@ export const ACCOUNT_WAYS: Ways = {
     await until(() => pc.signIns.length === 1);
     deepEqual(pc.signIns, ["codex codex:home true"]);
     pc.watch = true;
-    await open("/next/settings/usage");
+    await open("/settings/usage");
     await see(list.getByText("home@example.com"));
     equal(await list.getByRole("button").count(), 0);
   } },
@@ -61,7 +61,7 @@ export const ACCOUNT_WAYS: Ways = {
   "another account is added in the settings to its end, one that is left is ended once, and the code stays nowhere": { ...DESKTOP, async walk({ page, pc, open }) {
     has(pc);
     const secret = "never-kept-9f3a#state", all = told(page, "/api/usage/login/code");
-    await open("/next/settings/usage");
+    await open("/settings/usage");
     const adds = page.getByRole("dialog", { name: "Add account" }), name = adds.getByRole("textbox", { name: "Account name", exact: true }), start = adds.getByRole("button", { name: "Start sign-in" }), begin = (): Promise<void> => card(page).getByRole("button", { name: "Add account" }).click();
     await begin();
     await adds.getByRole("radio", { name: "Codex" }).click();
@@ -97,7 +97,7 @@ export const ACCOUNT_WAYS: Ways = {
     const more = ["a", "b", "c", "d", "e", "f", "g", "h"].map((name) => account("claude", name));
     has(pc, account("codex", "home", { key: "codex@0123456789ab", whose: "one" }), ...more);
     pc.hub = { configured: true, url: "http://a.local:8317", ok: true, problem: null };
-    await open("/next/settings/usage");
+    await open("/settings/usage");
     const list = card(page), sure = page.getByRole("alertdialog"), yes = sure.getByRole("button", { name: "Remove", exact: true }), changed = list.getByRole("alert").getByText("It was changed meanwhile");
     await list.getByRole("button", { name: "Remove Codex · home@example.com" }).click();
     await see(sure);
@@ -122,7 +122,7 @@ export const ACCOUNT_WAYS: Ways = {
   "an older Ovis of the PC is asked to take an account off as it knows it, and where it cannot is said to need an update": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.accountsOld = true;
     has(pc, account("claude", "work"), account("codex", "home", { key: "codex@0123456789ab", whose: "one" }));
-    await open("/next/settings/usage");
+    await open("/settings/usage");
     const list = card(page), yes = page.getByRole("alertdialog").getByRole("button", { name: "Remove", exact: true });
     await list.getByRole("button", { name: "Remove Claude · work@example.com" }).click();
     await yes.click();
@@ -141,7 +141,7 @@ export const ACCOUNT_WAYS: Ways = {
     pc.hubKey = "old";
     // Playwright does not see in WebKit what the worker of the page asks for
     await page.addInitScript("const asks = fetch; let lost = 0; globalThis.fetch = (of, how) => { const said = asks(of, how); return how?.method === 'PUT' && String(of?.url ?? of).endsWith('/api/cliproxy') && ++lost < 3 ? said.then(() => { if (lost === 1) throw new TypeError('lost'); return new Response('Bad Gateway', { status: 502 }); }) : said; }");
-    await open("/next/settings/usage");
+    await open("/settings/usage");
     await see(card(page).getByText("http://hub.local:8317 · Connected"));
     const search = page.getByRole("searchbox", { name: "Search settings" }), form = page.getByRole("dialog", { name: "Connect a hub" }), key = form.getByLabel("Management key", { exact: true }), go = form.getByRole("button", { name: "Connect", exact: true }), unknown = /it is not known whether it saved the new key/;
     await search.fill("hub");
@@ -178,7 +178,7 @@ export const ACCOUNT_WAYS: Ways = {
   "accounts and a hub that could not be read say so, and are read again for whoever asks": { ...DESKTOP, async walk({ page, pc, open }) {
     has(pc, account("claude", "work"));
     pc.accountsUnread = true;
-    await open("/next/settings/usage");
+    await open("/settings/usage");
     const list = card(page);
     await see(list.getByRole("alert").getByText("Could not read this PC's accounts."));
     equal(await list.getByText("Loading…").count(), 0);
@@ -192,7 +192,7 @@ export const ACCOUNT_WAYS: Ways = {
   "a hub is connected with its key, changed without it and removed, and the key stays nowhere on the page": { ...DESKTOP, async walk({ page, pc, open }) {
     has(pc);
     const secret = "never-kept-51c7", all = told(page, "/api/cliproxy"), list = card(page), form = page.getByRole("dialog", { name: "Connect a hub" }), url = form.getByRole("textbox", { name: "Hub URL" }), key = form.getByLabel("Management key", { exact: true }), go = form.getByRole("button", { name: "Connect" });
-    await open("/next/settings/usage");
+    await open("/settings/usage");
     await list.getByRole("button", { name: "Hub: Connect" }).click();
     pc.hubProblem = "The hub refused the key.";
     await url.fill("http://hub.local:8317");

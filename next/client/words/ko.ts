@@ -15,7 +15,7 @@ export const words: Words = {
   muted: "알림 꺼짐", planOf: (done, total) => `계획: ${total}개 중 ${done}개 완료`, detached: "분리된 HEAD",
   orders: { state: "급한 순", workspace: "워크스페이스별", waiting: "응답 필요 먼저", activity: "활동순", name: "이름순" },
   gone: "이 터미널은 이제 없어요.", pick: "왼쪽에서 에이전트를 고르세요.", noneOpen: "이 PC에 열린 것이 없어요.", toLast: "마지막에 보던 것 열기",
-  more: "더 보기", chosen: "선택됨", nextWaiting: "다음 응답 필요 패널 열기", toFace: { terminal: "터미널로 바꾸기", chat: "채팅으로 바꾸기" }, copyLink: "링크 복사", openInOld: "이전 Ovis에서 열기", toEarlier: "이전 화면으로 돌아가기",
+  more: "더 보기", chosen: "선택됨", nextWaiting: "다음 응답 필요 패널 열기", toFace: { terminal: "터미널로 바꾸기", chat: "채팅으로 바꾸기" }, copyLink: "링크 복사", openInOld: "이전 Ovis에서 열기",
   pullRequests: "풀 리퀘스트", pulls: (n, state) => `PR ${n}개, 먼저 볼 것: ${state}`, pullState: { failing: "검사 실패", changes: "수정 요청됨", pending: "검사 중", open: "열림", draft: "초안", other: "상태 모름", merged: "병합됨", closed: "닫힘" },
   needYou: (n) => `응답 필요 ${n}개`,
   sending: "보내는 중…", answerGone: "늦었어요. 질문이 이미 사라져서 아무것도 입력하지 않았어요.", dismiss: "닫기",

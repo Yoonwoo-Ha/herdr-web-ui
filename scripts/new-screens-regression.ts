@@ -1,13 +1,12 @@
 /**
- * The way from today's screens to the new ones (next/client) and back, on a PC that opens the new ones first
- * (next/protocol/first.ts) and on one that does not: where `/` and today's links lead, the choice a device keeps, the
- * settings, its alerts, a start without the PC, and letting a device in.
+ * The new screens (next/client) at the root of a PC, with the earlier page behind them for what only that has: where `/`,
+ * links of before and `/next` lead, the settings, alerts, a start without the PC, and letting a device in.
  */
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Page } from "playwright-core";
+import type { Page, Request } from "playwright-core";
 import { ensureBuiltClient } from "./built-client.ts";
 import { withLiveBrowser, type LiveBrowserSession } from "./live-browser-harness.ts";
 
@@ -34,12 +33,12 @@ const at = (page: Page, path: string): Promise<void> => page.waitForURL((url) =>
 // the way to today's settings: the new ones, then "Other settings"
 const todays = async (page: Page, origin: string): Promise<void> => {
   // a phone that has looked at a pane begins there and not at the list, whose foot leads here
-  await page.goto(`${origin}/next/settings`);
+  await page.goto(`${origin}/settings`);
   await page.getByRole("link", { name: "Other settings" }).tap();
 };
 /** The new screens are drawn: the list, or the pane that this phone looked at last. */
 const isNew = async (page: Page): Promise<void> => {
-  await page.waitForURL(({ pathname }) => pathname === "/next/" || pathname.startsWith("/next/pane/"));
+  await page.waitForURL(({ pathname }) => pathname === "/" || pathname.startsWith("/pane/"));
   await page.getByRole("link", { name: "Settings", exact: true }).or(page.locator("a.back")).first().waitFor();
 };
 /** Today's app is there, and at this pane, which it has also written down for the next time. */
@@ -58,13 +57,6 @@ await withLiveBrowser({ tempPrefix: "ovis-new-screens-", ensureClient: () => Pro
   await phone(session, true, async (page) => {
     await page.goto(`${origin}${old}&view=terminal`);
     await today(page, pane);
-    await page.locator("#drawer-toggle").tap();
-    await page.locator(".sidebar-footer-settings").waitFor();
-    assert.equal(await page.getByRole("button", { name: "Open the new screens" }).count(), 0, "off: today's screens offer no other ones");
-    await page.goto(`${origin}/next/settings`);
-    await page.getByRole("button", { name: "Close settings" }).tap();
-    await page.getByRole("link", { name: "Settings", exact: true }).waitFor();
-    assert.equal(await page.getByText("New screens.").count(), 0, "off: the new screens say nothing of today's");
   });
 
   // Exercise the same default as an installation, including when the lane asked for the earlier screens.
@@ -73,30 +65,31 @@ await withLiveBrowser({ tempPrefix: "ovis-new-screens-", ensureClient: () => Pro
     const sockets: string[] = [];
     page.on("websocket", (socket) => sockets.push(new URL(socket.url()).pathname));
     await page.goto(`${origin}/`);
-    await at(page, "/next/");
-    await page.getByText("New screens.").waitFor();
+    await at(page, "/");
+    await page.getByRole("link", { name: "Settings", exact: true }).waitFor();
     await session.shot(page, "new-screens-list.png");
     assert.deepEqual([...new Set(sockets)], ["/v1/events"], "today's app does not start on the way");
     assert.equal(await page.evaluate(() => sessionStorage.getItem("ovis:client")), "next");
-    // it stood there long enough to be read
-    await page.waitForFunction(() => localStorage.getItem("ovis:next-told") === "1");
-    for (const [link, screen] of [/* it has no agent to chat with */ [`${old}&view=chat`, `/next/pane/${name}/terminal`], [`${old}&view=terminal`, `/next/pane/${name}/terminal`], [`/?pane=${name}`, `/next/pane/${name}/terminal`], /* the pane looked at last */ ["/?sidebar=shown", `/next/pane/${name}/terminal`], [`${old}&file=notes%2Fa.md`, `/next/pane/${name}/file/`]]) {
+    const earlier: string[] = [], hears = (request: Request): void => { const { pathname } = new URL(request.url()); if (pathname.startsWith("/assets/")) earlier.push(pathname); };
+    page.on("request", hears);
+    for (const [link, screen] of [/* it has no agent to chat with */ [`${old}&view=chat`, `/pane/${name}/terminal`], [`${old}&view=terminal`, `/pane/${name}/terminal`], [`/?pane=${name}`, `/pane/${name}/terminal`], /* the pane looked at last */ ["/?sidebar=shown", `/pane/${name}/terminal`], [`${old}&file=notes%2Fa.md`, `/pane/${name}/file/`], [`/next/pane/${name}/terminal`, `/pane/${name}/terminal`]]) {
       await page.goto(origin + link!);
       // the file's whole path comes into the address once the PC has told it
       if (link!.includes("&file=")) await page.waitForURL(({ pathname }) => pathname.startsWith(screen!) && pathname.endsWith("notes%2Fa.md"));
       else await at(page, screen!);
     }
-    assert.equal(await page.getByText("New screens.").count(), 0, "it is said once");
+    page.off("request", hears);
+    assert.deepEqual(earlier, [], "a saved link loads nothing of today's app");
 
     await page.goto(`${origin}/?settings=environments`);
-    await at(page, "/next/settings/devices");
+    await at(page, "/settings/devices");
     await page.getByRole("heading", { name: "PCs & devices", level: 1 }).waitFor();
     await page.goto(`${origin}${old}&view=terminal&settings=alerts`);
-    await at(page, "/next/settings/alerts");
+    await at(page, "/settings/alerts");
     await page.getByRole("button", { name: "Close settings" }).tap();
-    await at(page, `/next/pane/${name}/terminal`);
+    await at(page, `/pane/${name}/terminal`);
     await page.goto(`${origin}/?new=workspace`);
-    await at(page, "/next/new");
+    await at(page, "/new");
     await page.getByRole("heading", { name: "New workspace" }).waitFor();
 
     // the new screens have settings of their own; today's, for what these lack, are opened from there and lead back there, by their button and by the phone's Back
@@ -105,7 +98,7 @@ await withLiveBrowser({ tempPrefix: "ovis-new-screens-", ensureClient: () => Pro
       await page.locator(".settings-dialog").waitFor();
       await page.getByRole("tab", { name: "Appearance" }).waitFor();
       await close();
-      await at(page, "/next/settings");
+      await at(page, "/settings");
       await page.getByRole("link", { name: "Other settings" }).waitFor();
     }
     // a reload in them closes them, and the setup guide is opened from them in today's, whose end leads back
@@ -114,29 +107,17 @@ await withLiveBrowser({ tempPrefix: "ovis-new-screens-", ensureClient: () => Pro
     // they have an entry of their own by then, and the one under it no longer asks for them
     await page.waitForFunction(() => (history.state as Record<string, unknown> | null)?.["ovis:settings"] !== undefined && !location.search.includes("settings="));
     await page.reload();
-    await at(page, "/next/settings");
+    await at(page, "/settings");
     await todays(page, origin);
     await page.getByRole("tab", { name: "Agents" }).tap();
     await page.getByRole("button", { name: "Setup guide" }).tap();
     await page.getByRole("button", { name: "Close setup" }).tap();
-    await at(page, "/next/settings");
+    await at(page, "/settings");
     await page.getByRole("link", { name: "Other settings" }).waitFor();
-    assert.equal(await page.evaluate(() => localStorage.getItem("ovis:screens")), null, "the settings are no choice of today's screens");
-
-    // today's by choice, from then on, and the new ones again
-    await page.goto(`${origin}/next/pane/${name}/terminal`);
-    await page.getByRole("button", { name: "More", exact: true }).tap();
-    await page.getByRole("button", { name: "Back to the earlier screens" }).or(page.getByRole("menuitem", { name: "Back to the earlier screens" })).tap();
-    await today(page, pane);
+    // whoever chose the earlier screens before they went has the new ones too
+    await page.evaluate(() => localStorage.setItem("ovis:screens", "today"));
     await page.goto(`${origin}/`);
-    await today(page, pane);
-    await page.locator("#drawer-toggle").tap();
-    await page.getByRole("button", { name: "Open the new screens" }).waitFor();
-    await session.shot(page, "todays-list.png");
-    await page.getByRole("button", { name: "Open the new screens" }).tap();
-    await page.waitForURL((url) => url.pathname.startsWith(`/next/pane/${name}`));
-    await page.goto(`${origin}/`);
-    await at(page, `/next/pane/${name}/terminal`);
+    await isNew(page);
   });
   // one worker for both, one address at the push service, and the PC alerts it for the screens that were opened last
   await phone(session, true, async (page) => {
@@ -158,7 +139,7 @@ await withLiveBrowser({ tempPrefix: "ovis-new-screens-", ensureClient: () => Pro
     };
     /** The bell of a phone, in the menu of a pane. */
     const alerts = async (now: "On" | "Off") => {
-      await page.goto(`${origin}/next/pane/${name}/terminal`);
+      await page.goto(`${origin}/pane/${name}/terminal`);
       await page.getByRole("button", { name: "More", exact: true }).tap();
       const bell = page.getByRole("button", { name: `Alerts on this device ${now}` });
       await bell.waitFor();
@@ -167,18 +148,18 @@ await withLiveBrowser({ tempPrefix: "ovis-new-screens-", ensureClient: () => Pro
     // today's, as it was before the update: its alerts are on
     await page.goto(`${origin}/?today=1`);
     await alerted({ today: 1, next: 0 });
-    await page.goto(`${origin}/next/`);
+    await page.goto(`${origin}/`);
     await alerted({ today: 1, next: 1 });
     await alerts("On");
-    await page.goto(`${origin}/next/`);
+    await page.goto(`${origin}/`);
     assert.deepEqual(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).map(({ scope }) => new URL(scope).pathname)), ["/"]);
     // who only looks into the settings changes nothing of who tells them
     const [heard] = await Promise.all([page.waitForResponse((answer) => answer.url().endsWith("/api/push/subscribe")), todays(page, origin)]);
     assert.equal(heard.status(), 204);
     await alerted({ today: 1, next: 1 });
     await page.getByRole("button", { name: "Close settings" }).tap();
-    await at(page, "/next/settings");
-    await page.goto(`${origin}/next/`);
+    await at(page, "/settings");
+    await page.goto(`${origin}/`);
     // off in one is off in both
     await (await alerts("On")).tap();
     await page.getByText("Alerts are off.").waitFor();
@@ -192,15 +173,15 @@ await withLiveBrowser({ tempPrefix: "ovis-new-screens-", ensureClient: () => Pro
     await alerted({ today: 1, next: 1 });
     await page.goto(`${origin}/?today=1`);
     await alerted({ today: 1, next: 0 });
-    await page.goto(`${origin}/next/`);
+    await page.goto(`${origin}/`);
     await alerted({ today: 1, next: 1 });
 
     // without the PC both ways lead to the page that was kept
-    await page.waitForFunction(async () => (await (await caches.open("ovis-next")).match("/next/")) !== undefined);
+    await page.waitForFunction(async () => (await (await caches.open("ovis-next")).match("/~screens")) !== undefined);
     await page.goto(`${origin}/`);
     await isNew(page);
     await page.context().setOffline(true);
-    for (const path of ["/next/", "/"]) {
+    for (const path of ["/", `/pane/${name}/terminal`, "/next/"]) {
       await page.goto(`${origin}${path}`);
       await isNew(page);
     }
@@ -210,21 +191,18 @@ await withLiveBrowser({ tempPrefix: "ovis-new-screens-", ensureClient: () => Pro
   // in a browser that keeps nothing, today's screens stay for the page that asked for them and lead back
   await session.openPage({ contextOptions: AT_REST, url: undefined, phone: true, timeoutMs: 15_000, checkErrors: false }, async ({ page }) => {
     await page.addInitScript(() => { for (const name of ["localStorage", "sessionStorage"]) Object.defineProperty(window, name, { get() { throw new DOMException("denied", "SecurityError"); } }); });
-    await page.goto(`${origin}/next/pane/${name}/terminal`);
-    await page.getByRole("button", { name: "More", exact: true }).tap();
-    await page.getByRole("button", { name: "Back to the earlier screens" }).or(page.getByRole("menuitem", { name: "Back to the earlier screens" })).tap();
-    await today(page, pane);
     await todays(page, origin);
     await page.getByRole("button", { name: "Close settings" }).tap();
-    await at(page, "/next/settings");
+    await at(page, "/settings");
   });
-  // Today's page consumes a pairing code once and passes on the destination alone.
+  // a pairing code is used once, and the destination stays
   await phone(session, true, async (page) => {
     await page.goto(`${origin}/?pair=000000`);
-    await page.waitForURL(({ pathname }) => pathname.startsWith("/next/"));
+    await page.waitForURL(({ search }) => !search.includes("pair="));
+    await isNew(page);
     const [tried] = await Promise.all([page.waitForResponse((answer) => answer.url().endsWith("/api/devices/pair")), page.goto(`${origin}/?pair=000000&settings=alerts`)]);
     await tried.finished();
-    await at(page, "/next/settings/alerts");
+    await at(page, "/settings/alerts");
     await page.goto(`${origin}/?pair=000000&settings=environments&section=account`);
     await page.locator(".settings-dialog").waitFor();
     assert.equal(new URL(page.url()).pathname, "/");
@@ -237,12 +215,6 @@ await withLiveBrowser({ tempPrefix: "ovis-new-screens-", ensureClient: () => Pro
       if (guide) await page.getByRole("button", { name: "Close setup" }).tap();
       await isNew(page);
     }
-    // a link that is opened there meanwhile stays
-    await page.evaluate(() => { localStorage.removeItem("ovis:setup-guide"); sessionStorage.setItem("ovis:next-stay", "/"); });
-    await page.goto(origin + old);
-    await today(page, pane);
-    await page.waitForLoadState("networkidle");
-    await today(page, pane);
   });
   // A proxy can hide /v1 while the PC still hands out both pages. Only then does the fallback need a visit marker.
   for (const rollback of [false, true]) await phone(session, true, async (page) => {
@@ -252,7 +224,7 @@ await withLiveBrowser({ tempPrefix: "ovis-new-screens-", ensureClient: () => Pro
     }, { times: 1 });
     await page.addInitScript(() => { window.WebSocket = class extends WebSocket { constructor(url: string | URL, of?: string | string[]) { if (String(url).includes("/v1/events")) throw new Error("no such socket"); super(url, of); } }; });
     try {
-      await page.goto(`${origin}/next/pane/${name}/terminal`);
+      await page.goto(`${origin}/pane/${name}/terminal`);
       // The new page has to hand off first. Check that navigation separately from the earlier client's connection.
       await page.waitForURL((url) => url.pathname === "/" && url.searchParams.get("pane") === pane);
       await today(page, pane);
@@ -261,27 +233,8 @@ await withLiveBrowser({ tempPrefix: "ovis-new-screens-", ensureClient: () => Pro
     } finally { delete process.env["OVIS_NEW_FIRST"]; }
     if (rollback) {
       await page.reload();
-      await at(page, `/next/pane/${name}/terminal`);
+      await at(page, `/pane/${name}/terminal`);
     }
-  });
-  // Switching back to the new screens replaces the entry that would immediately forward to them again.
-  for (const narrow of [false, true]) await session.openPage({ contextOptions: AT_REST, url: undefined, ...narrow ? { phone: true } : { viewport: { width: 1280, height: 860 } }, timeoutMs: 15_000, checkErrors: true }, async ({ page }) => {
-    await page.goto(`${origin}/build.json`);
-    await page.goto(`${origin}${old}&today=1`);
-    await today(page, pane);
-    const open = page.getByRole("button", { name: "Open the new screens" });
-    if (narrow) { await page.locator("#drawer-toggle").tap(); await open.tap(); }
-    else await open.click();
-    await isNew(page);
-    await page.goBack();
-    await at(page, "/build.json");
-  });
-  // whoever never saw the earlier screens hears nothing of them
-  await phone(session, false, async (page) => {
-    await page.goto(`${origin}/`);
-    await at(page, "/next/");
-    await page.getByRole("link", { name: "Settings", exact: true }).waitFor();
-    assert.equal(await page.getByText("New screens.").count(), 0);
   });
 });
 
@@ -301,25 +254,25 @@ await withLiveBrowser({ tempPrefix: "ovis-new-screens-token-", ensureClient: () 
   await phone(session, false, async (page) => {
     // of a link's workspace and pane the workspace counts, as in today's
     await letIn(page, `/?ws=${other.workspace.workspace_id}-ovis-test-new-screens-other&pane=${name}`);
-    await at(page, `/next/pane/${encodeURIComponent(other.root_pane.pane_id)}/terminal`);
+    await at(page, `/pane/${encodeURIComponent(other.root_pane.pane_id)}/terminal`);
     await page.goto(`${origin}/?ws=${workspace}`);
-    await at(page, `/next/pane/${name}/terminal`);
+    await at(page, `/pane/${name}/terminal`);
     await page.goto(`${origin}/?pane=${name}`);
-    await at(page, `/next/pane/${name}`);
+    await at(page, `/pane/${name}`);
   });
   // A page of the new settings, through the door.
   await phone(session, false, async (page) => {
     await letIn(page, "/?settings=alerts");
-    await at(page, "/next/settings/alerts");
+    await at(page, "/settings/alerts");
     await page.getByRole("heading", { name: "Alerts", level: 1 }).waitFor();
   });
   // The same page over a pane keeps the pane too.
   await phone(session, false, async (page) => {
     await letIn(page, `/?pane=${name}&ws=${workspace}&view=terminal&settings=alerts`);
-    await at(page, "/next/settings/alerts");
+    await at(page, "/settings/alerts");
     await page.getByRole("heading", { name: "Alerts", level: 1 }).waitFor();
     await page.getByRole("button", { name: "Close settings" }).tap();
-    await at(page, `/next/pane/${name}/terminal`);
+    await at(page, `/pane/${name}/terminal`);
   });
   // what only today's screens have is there once it is let in
   await phone(session, false, async (page) => {
@@ -337,7 +290,7 @@ await withLiveBrowser({ tempPrefix: "ovis-new-screens-token-", ensureClient: () 
     await isNew(page);
     assert.equal(new URL(page.url()).hash, "");
     await page.goto(`${origin}/?pane=${name}#auth=new-screens-token`);
-    await at(page, `/next/pane/${name}/terminal`);
+    await at(page, `/pane/${name}/terminal`);
   });
 });
-console.log("The new screens and today's lead to each other, and only where the PC opens the new ones first.");
+console.log("The new screens stand at the root of a PC, and lead to the earlier page and back for what only that has.");
