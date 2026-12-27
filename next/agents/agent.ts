@@ -90,6 +90,8 @@ export interface Agent {
    * too, which nobody waits for: the record leaves that out.
    */
   background?: { told?(words: string): boolean; shown?(screen: Screen): boolean | null };
+  /** The runtime can report work across several turns. Consult the prompt only where the record has no answer. */
+  activity?(screen: Screen): { working: boolean; count?: number } | null;
   /** How many questions it says on its screen, while it works, that it goes on without, and that a message answers; null where what covers that, or cuts it off, leaves it open. */
   asides?(screen: Screen): number | null;
   /** Whether its terminal counts commands that it left running, by its last lines without colours: they end with it, and nobody waits for them. */
@@ -245,7 +247,7 @@ export interface Records {
    */
   read(record: string, from?: ({ before?: string } | { after: string }) & { files?: boolean }): Promise<Stretch | null>;
   /** What goes on beside its answers, since its last turn began, or with `far` as far back as somebody looks. It may be asked every few seconds: who is asked again reads only what is new. */
-  work?(record: string, far?: boolean): Promise<Pick<Work, "goesOn" | "tasks" | "plan" | "made" | "calls" | "queue" | "rings">>;
+  work?(record: string, far?: boolean): Promise<Pick<Work, "goesOn" | "tasks" | "plan" | "made" | "calls" | "queue" | "rings" | "activity">>;
   /** Whether it left commands running, since then, whose end it does not tell: only that nobody knows. */
   leaves?(record: string, since: number): Promise<boolean>;
   /** The pages it has put on the web, the last one first. All of a record is read for them, once. */

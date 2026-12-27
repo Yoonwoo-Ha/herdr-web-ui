@@ -215,6 +215,26 @@ export class Chats {
     return chat && { record: chat.record, title: words && !/^[/!]/.test(words) ? words : null };
   }
 
+  /** For a program that reports the same status across turns. Follow only a record known to be this pane's.
+   * When the process names it directly we need neither terminal history nor a page of chat at each reading. */
+  async activity(pane: string, agent: Agent) {
+    const records = agent.records!;
+    const running = !this.runtime.elsewhere && records.holds && records.own ? await this.runtime.running(pane).catch(() => null) : null;
+    const held = running ? await records.own!(running, []) : undefined;
+    const found = held === undefined ? await this.find(pane) : null;
+    const proven = found?.agent?.id === agent.id && found.chat?.sure ? found.chat : undefined;
+    const record = typeof held === "string" ? held : held && "path" in held ? held.path : proven?.record;
+    const conversation = typeof held === "object" ? nameOf("as" in held ? held.as : held.begun) : proven?.conversation ?? (record ? nameOf(record) : undefined);
+    const work = record ? await records.work?.(record).catch(() => undefined) : undefined;
+    const state = work?.activity;
+    if (!state || !record) return { conversation, terminal: found?.terminal };
+    const start = await this.#startOf(pane, found?.processes ?? running!.processes);
+    // On resume its last step and running jobs can belong to the previous process.
+    if (state.at !== null && state.at < start) return { conversation, terminal: found?.terminal };
+    const count = state.count ?? work.tasks(start).filter((task) => task.state === "runs").length;
+    return { state, count, conversation, terminal: found?.terminal, words: () => records.read(record) };
+  }
+
   /** The end of its record, with `work` what goes on there too; no entries where no record agrees with its terminal, which leaves that open. */
   async last(pane: string, work: boolean): Promise<{ entries: readonly Entry[] } & GoesOn> {
     const { processes, chat } = await this.find(pane);

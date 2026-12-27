@@ -152,6 +152,12 @@ export const Pane = z.object({
   status: Status,
   /** Told with `working`: its turn has ended, and what it started in the background goes on, which wakes it when it ends. It has not finished before that. */
   background: z.optional(z.boolean()),
+  /** Jobs left running independently of the turn at the prompt. */
+  backgroundCount: z.optional(z.number()),
+  /** A watch woke it after the last finished turn, with no further message from the person. */
+  continued: z.optional(z.literal(true)),
+  /** A completion that predates the first reading, even if its record arrived later. */
+  previous: z.optional(z.literal(true)),
   /** What somebody called it or its tab, else what its agent calls the conversation, else its folder's name. */
   title: z.string(),
   /** Somebody gave the pane itself its title, which a change `name` to "" takes away again. */

@@ -1,6 +1,7 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { agentOf } from "../agents/index.ts";
-import type { Entry, Pane } from "../protocol/v1.ts";
+import type { Pane } from "../protocol/v1.ts";
+import { activity, type Activity, lineOf } from "./activity.ts";
 import type { Chats } from "./chats.ts";
 import type { Runtime } from "./runtime.ts";
 
@@ -41,6 +42,7 @@ interface Known {
   seen: boolean;
   /** Its turn is over, though its runtime tells it as working: helpers that it started are at it. */
   over: boolean;
+  activity?: Activity | undefined;
 }
 /** `only`: for the questions it goes on without, which its screen alone tells. */
 interface Due { pane: Pane; known: Known; only: boolean; looked: () => void }
@@ -63,8 +65,8 @@ export class Rests {
 
   /** Somebody looked at the work of `pane` that ended at `since`; of work that ended later it says nothing. */
   async seen(pane: string, since: number | null): Promise<void> {
-    if (await this.runtime.seen(pane, since)) return;
     const known = this.#known?.get(pane);
+    if (await this.runtime.seen(pane, since) && !known?.activity) return;
     if (known?.told.has(since)) known.seen = true;
   }
 
@@ -94,12 +96,15 @@ export class Rests {
     for (const pane of panes) {
       if (!pane.agent) { all.delete(pane.id); continue; }
       const resting = pane.status === "idle" || pane.status === "done", mark = marks.get(pane.id) ?? pane.status, before = all.get(pane.id), same = before?.mark === mark && before?.agent === pane.agent.id;
-      const known: Known = same ? before! : { mark, agent: pane.agent.id, looks: 0, looking: false, looked: false, more: before?.agent === pane.agent.id && before.more.asks && pane.status === "working" ? { asks: before.more.asks } : {}, at: 0, from: now, began: before?.agent !== pane.agent.id || before.rests ? now : before.began, rested: before?.agent === pane.agent.id ? before.rested : undefined, rests: resting, busy: 0, old: old && pane.status !== "working", told: new Set(), seen: false, over: false };
+      const known: Known = same ? before! : { mark, agent: pane.agent.id, looks: 0, looking: false, looked: false, more: before?.agent === pane.agent.id && before.more.asks && pane.status === "working" ? { asks: before.more.asks } : {}, at: 0, from: now, began: before?.agent !== pane.agent.id || before.rests ? now : before.began, rested: before?.agent === pane.agent.id ? before.rested : undefined, rests: resting, busy: 0, old: old && (pane.status !== "working" || !!agentOf(pane.agent.id)?.activity), told: new Set(), seen: false, over: false, activity: before?.agent === pane.agent.id ? before.activity : undefined };
       all.set(pane.id, known);
-      const works = pane.status === "working" && !pane.background, asks = works && agentOf(pane.agent.id)?.background && now - known.at >= (known.over ? BEGINS_MS : ENDS_MS);
-      const wanted = asks || (known.looks < LOOKS ? resting || (works && !pane.since) : goesOn(known) && now - known.at >= AGAIN_MS);
+      const agent = agentOf(pane.agent.id);
+      // A watch can begin the next turn under exactly the same runtime mark. An ordinary idle pane costs nothing.
+      const follows = agent?.activity && pane.status !== "blocked" && (!known.looked || ((now - known.at >= BEGINS_MS || now < known.at) && (!resting || known.activity?.shown.status === "working" || !!known.activity?.shown.backgroundCount)));
+      const works = pane.status === "working" && !pane.background, asks = works && agent?.background && now - known.at >= (known.over ? BEGINS_MS : ENDS_MS);
+      const wanted = agent?.activity ? follows : asks || (known.looks < LOOKS ? resting || (works && !pane.since) : goesOn(known) && now - known.at >= AGAIN_MS);
       // it may ask at any time while it works
-      const only = !wanted && pane.status === "working" && now - known.at >= AGAIN_MS && agentOf(pane.agent.id)?.asides !== undefined;
+      const only = !wanted && pane.status === "working" && now - known.at >= AGAIN_MS && agent?.asides !== undefined;
       if (known.looking || !(wanted || only)) continue;
       const { promise, resolve } = Promise.withResolvers<void>();
       due.push({ pane, known, only, looked: resolve });
@@ -113,12 +118,14 @@ export class Rests {
       const known = pane.agent ? all.get(pane.id) : undefined;
       // one that asks waits, whatever goes on beside that
       if (!known || pane.status === "blocked") return pane;
-      if (goesOn(known) || (pane.status === "working" && known.over)) return { ...pane, status: "working", background: true };
+      if (!known.activity && (goesOn(known) || (pane.status === "working" && known.over))) return { ...pane, status: "working", background: true };
       // that it has finished is told only once somebody looked, unless that takes too long
       if (pane.status === "done" && !known.looked && !known.old && agentOf(pane.agent!.id)?.background && Date.now() - known.from < WAKES_MS) return { ...pane, status: "working" };
-      const told = { ...known.more, ...pane };
+      const told = { ...known.more, ...pane, ...known.activity?.shown };
+      // Another client can mark the runtime's own completion as seen without changing its turn.
+      if (known.activity && pane.status === "idle" && pane.since !== undefined && pane.since === told.since && told.status === "done") told.status = "idle";
       known.told.add(told.since ?? null);
-      return this.#wasSeen(pane.id, pane.status, known, told.since) ? { ...told, status: "idle" } : told;
+      return this.#wasSeen(pane.id, told.status, known, told.since) ? { ...told, status: "idle" } : told;
     });
   }
 
@@ -144,6 +151,18 @@ export class Rests {
   }
 
   async #read(pane: Pane, known: Known): Promise<void> {
+    const follows = agentOf(pane.agent!.id);
+    if (follows?.activity) {
+      const next = await activity(this.runtime, this.chats, pane, follows, known.activity, known.mark);
+      // A slow first look can finish after the initial list has already gone out.
+      if (known.old && !known.looked && next.shown.status === "done" && next.shown.since !== undefined && next.shown.since < known.from) next.shown.previous = true;
+      if (known.activity?.shown.since !== next.shown.since || known.activity?.shown.status !== next.shown.status) {
+        known.told.clear();
+        known.seen = false;
+      }
+      known.activity = next;
+      return;
+    }
     const { id, agent, status } = pane, resting = status !== "working", program = agentOf(agent!.id), background = resting && this.runtime.tellsBackground && program?.background?.told ? undefined : program?.background;
     const [{ entries, background: started, wakes, over }, screen] = await Promise.all([this.chats.last(id, background !== undefined), (resting && (program?.suggestion || background?.shown)) || (!resting && program?.asides) ? this.runtime.screen(id) : null]);
     const last = entries.findLast(({ type }) => type !== "files"), failed = resting && last?.type === "note" && last.failed === true;
@@ -173,8 +192,3 @@ export class Rests {
     if (known.old && !shown && !goesOn(known) && (failed || last?.type === "text")) known.looks = LOOKS;
   }
 }
-
-/** The last line of what was said, without its Markdown. */
-const lineOf = (entry: Entry | undefined): string | undefined => entry && "text" in entry
-  ? entry.text.replace(/^```[^]*?^```/gm, "").split("\n").map((line) => line.replace(/^\s*(?:#+|[-*+>]|\d+\.)\s+/, "").replace(/\*\*|__|`/g, "").replace(/!?\[((?:\\.|[^\]\\])+)\]\((?:<[^>]*>|[^)]*)\)/g, (_, name: string) => name.replace(/\\(.)/g, "$1")).trim()).findLast((line) => /[\p{L}\p{N}]/u.test(line))?.slice(0, 300)
-  : undefined;

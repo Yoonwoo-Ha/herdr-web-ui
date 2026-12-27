@@ -83,6 +83,18 @@ export function input(screen: Screen): "empty" | "draft" | null {
   return !/^❯(?: |$)/.test(inner[0] ?? "") || question(screen) ? null : inner.join("").trim() === "❯" ? "empty" : "draft";
 }
 
+/** The interrupt hint belongs to the rule above the prompt. A memory spinner below it is independent. */
+export function activity(screen: Screen): { working: boolean; count: number } | null {
+  const lines = linesOf(screen), end = lines.findLastIndex((line) => RULE.test(line));
+  const top = lines.findLastIndex((line, at) => at < end && RULE.test(line));
+  if (top < 0 || !/^❯(?: |$)/.test(lines[top + 1] ?? "")) return null;
+  const footer = lines.slice(end + 1).findLast(Boolean) ?? "";
+  if (!/OmO Native/.test(footer)) return null;
+  const count = [...footer.matchAll(/\b(?:terminal-(?:background-sessions|monitors)|children): (\d+)/g)].reduce((sum, match) => sum + Number(match[1]), 0);
+  if (/esc to interrupt/.test(lines[top]!)) return { working: true, count };
+  return /\b(?:waiting_background|waiting_children|waiting_human|done|idle|reflecting)\b/.test(footer) ? { working: false, count } : null;
+}
+
 export const fails = (terminal: string): boolean => /^ *Error: /m.test(terminal);
 
 /** The line at its foot counts how much of the model's memory is full: nothing yet. What went wrong all the same is to be read; what it only warns of as it starts, as that it is offline, keeps nobody from beginning. */

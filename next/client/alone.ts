@@ -47,6 +47,7 @@ export function begin(news: News, pcs: Pcs): void {
       if (up.get(tag) !== one || alertsNow() !== "page" || (await navigator.locks.query()).held?.some(({ name }) => name === SEEN)) return;
       one.shown = true;
       await show(item, tag, pcs.views().find(({ address }) => address === item.address));
+      if (up.get(tag) === one) news.reached(item);
     }), waits(item) || item.pane.failed ? SHORT_MS : LONG_MS) };
     clearTimeout(up.get(tag)?.timer);
     up.set(tag, one);

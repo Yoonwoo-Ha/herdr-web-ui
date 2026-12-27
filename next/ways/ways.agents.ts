@@ -124,6 +124,47 @@ async function omoEffort({ page, pc, open }: Way): Promise<void> {
 export const AGENT_WAYS: Ways = {
   "OmO shows its thoughts and keeps the chosen effort at the box and in the picker on a phone": { walk: omoEffort },
   "OmO shows its thoughts and keeps the chosen effort at the box and in the picker on a PC": { ...DESK, walk: omoEffort },
+  "a resting agent has a separate background count, a blue sign and no Stop until it wakes": { ...DESK, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.another("pay", [{ type: "user", id: "ask", at: Date.now(), text: "Watch the build", files: [] }]);
+    pc.change("pay", { agent: { id: "omo", name: "OmO" }, status: "working", since: Date.now() });
+    await open();
+    const row = rowOf(page, "결제 중복 막기"), tabs = page.getByRole("navigation", { name: "checkout-api" });
+    const stop = page.getByRole("button", { name: "Stop", exact: true }), line = page.getByText("Working…");
+    await see(stop);
+    await see(line);
+    pc.change("pay", { status: "done", since: Date.now(), backgroundCount: 2 });
+    await gone(stop);
+    await gone(line);
+    await see(row.getByText("2", { exact: true }));
+    await see(row.getByRole("img", { name: "Background" }));
+    await see(tabs.getByRole("img", { name: "Background" }));
+    await gone(row.getByRole("img", { name: "Working", exact: true }));
+    await gone(page.locator('.agents section[aria-label="Working"]').getByText("결제 중복 막기"));
+    pc.change("pay", { status: "working", since: Date.now(), backgroundCount: 1 });
+    await see(stop);
+    await see(line);
+    await see(row.getByRole("img", { name: "Working", exact: true }));
+  } },
+
+  "on a phone Antigravity reports its finish once across a watch, and still reports an error": { async walk({ page, pc, open }) {
+    const agent = { id: "agy", name: "Antigravity" }, title = "Watch the build";
+    pc.change("retry", { agent, title, status: "working", since: Date.now() - 120_000 });
+    await open("/pane/count");
+    await see(page.getByRole("heading", { name: "재고 세기" }));
+    const news = page.getByRole("region", { name: "News from other panes" });
+    pc.change("retry", { status: "done", backgroundCount: 2, since: Date.now() });
+    await see(news.getByText(title));
+    pc.change("retry", { status: "working", since: Date.now() - 90_000 });
+    await gone(news);
+    pc.change("retry", { status: "done", continued: true, backgroundCount: 1, since: Date.now() });
+    pc.change("count", { title: "Checks" });
+    await see(page.getByRole("heading", { name: "Checks" }));
+    equal(await news.count(), 0);
+    pc.change("retry", { failed: true });
+    await see(news.getByText("Stopped on an error"));
+  } },
+
   "the signs of the agents are drawn as somebody chose in the list, on the tabs and in the head, at once and after a reload, and are heard as the same words": { ...DESK, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.change("retry", { background: true });

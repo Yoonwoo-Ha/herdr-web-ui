@@ -1,5 +1,6 @@
 import { asksToAllow } from "../protocol/plain.ts";
 import type { Pane, Question } from "../protocol/v1.ts";
+import { alertsNow } from "./alerts.ts";
 import { answerTo, type Outbox } from "./outbox.ts";
 import type { PcView } from "./pc.ts";
 import { isAway, isOn, type Pcs, paneOf, pcOf, questionIn, workspacesOf } from "./pcs.ts";
@@ -17,10 +18,10 @@ const SILENT_MS = 4_000;
 
 const placeOf = ({ address, pane }: Item): string => `${address}|${pane.id}`;
 /** What a pane came to rest on. Its `since` is no part of that: the PC may mend it later. */
-const restOf = ({ status, failed }: Pane): "failed" | "done" | null => failed ? "failed" : status === "done" ? "done" : null;
+const restOf = ({ status, failed, previous }: Pane): "failed" | "done" | null => previous ? null : failed ? "failed" : status === "done" ? "done" : null;
 
 /** What was known of a pane before: since when it works, over the questions asked meanwhile, or worked until its rest, null where nobody saw it begin; and what of its rest is told: `failed` leaves nothing to tell, after `done` an error is still news. */
-interface Known { busy: boolean; working: number | null; told: ReturnType<typeof restOf>; /** The same for what a screen reader said of it. */ said: ReturnType<typeof restOf> }
+interface Known { /** Whether the finish of what somebody asked for reached them, here or by an alert: what goes on by itself after that ends without a word. */ notified: boolean; /** The same for its sound, which may come before the alert. */ sounded: boolean; spoken: boolean; busy: boolean; working: number | null; told: ReturnType<typeof restOf>; /** The same for what a screen reader said of it. */ said: ReturnType<typeof restOf> }
 
 /**
  * What happened in the panes nobody looks at, since the page is looked at. What was there before is no news, nor what
@@ -41,8 +42,9 @@ export class News {
   #back = 0;
   #looked: string | undefined;
 
-  /** Hears of what comes while nobody sees the page. */
+  /** Hears of what comes while nobody sees the page. Once it has shown that, it says so by `reached`. */
   unseen: ((item: Item) => void) | undefined;
+  reached({ address, pane }: Item): void { const known = this.#known.get(address)?.get(pane.id); if (known) known.notified = true; }
 
   /**
    * `say` has a screen reader tell of each once, with where that is: also of short work, and while the alerts are off.
@@ -120,18 +122,22 @@ export class News {
       // what its screen asks comes first, and the page that waits is told again after that
       if (question && page) for (const told of [this.#asked, this.#said]) told.delete(page);
       const isNew = (told: Known["told"] | undefined): boolean => rest !== null && (told === null || (rest === "failed" && told === "done"));
-      const news = asked ? !this.#asked.has(asked) && wantsQuestion(question) : isNew(before?.told) && wantsRest(pane, working);
-      const aloud = asked ? !this.#said.has(asked) && wantsQuestion(question, alertsOf) : isNew(before?.said) && wantsRest(pane, null, alertsOf);
+      // Remember what reached somebody across automatic turns. A short first turn may not have qualified.
+      const repeats = rest === "done" && pane.continued;
+      const news = asked ? !this.#asked.has(asked) && wantsQuestion(question) : !(repeats && before?.notified) && isNew(before?.told) && wantsRest(pane, working);
+      const aloud = asked ? !this.#said.has(asked) && wantsQuestion(question, alertsOf) : !(repeats && before?.spoken) && isNew(before?.said) && wantsRest(pane, null, alertsOf);
       // one that cannot be read yet may turn out to ask for something they do want to hear of
       if (asked && (first || news || question?.options.length !== 0)) this.#asked.add(asked);
       if (asked && (first || aloud || question?.options.length !== 0)) this.#said.add(asked);
       const tells = (news: boolean, told: Known["told"] | undefined): Known["told"] => rest && (first || told === undefined ? "failed" : news || pane.finish === "told" ? rest : told);
-      known.set(pane.id, { busy, working, told: tells(news, before?.told), said: tells(aloud, before?.said) });
+      const carried = (was: boolean | undefined, sent: boolean, beforeTold: Known["told"] | undefined): boolean =>
+        rest !== "done" ? !!was : !!((repeats && was) || (beforeTold === rest && was) || (!asked && sent && !first && !pane.quiet && !silent));
+      known.set(pane.id, { busy, working, notified: carried(before?.notified, news && (!old || alertsNow() === "on"), before?.told), sounded: carried(before?.sounded, news, before?.told), spoken: carried(before?.spoken, aloud && !old, before?.said), told: tells(news, before?.told), said: tells(aloud, before?.said) });
       if ((!news && !aloud) || first || pane.quiet || silent) continue;
       const key = asked ?? `${address}|${pane.id} ${rest} ${pane.since}`, shown = !document.hidden && `${address}|${pane.id}` === this.#looked;
       if (aloud && !old && !this.#sees({ key, address, pane, question })) this.say({ key, address, pane, question }, [workspacesOf(view).find(({ panes }) => panes.includes(pane.id))?.name, this.pcs.views().length > 1 && view.name].filter(Boolean).join(" · "));
       if (!news) continue;
-      if (!shown || document.hasFocus()) void this.#sound()?.then((loaded) => { loaded?.sound(asked || pane.failed ? "question" : "done", key, shown, asked !== undefined || pane.since !== undefined); });
+      if (!(repeats && before?.sounded) && (!shown || document.hasFocus())) void this.#sound()?.then((loaded) => { loaded?.sound(asked || pane.failed ? "question" : "done", key, shown, asked !== undefined || pane.since !== undefined); });
       if (!old) found.push({ key, address, pane, question });
       else this.unseen?.({ key, address, pane, question });
     }

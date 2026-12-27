@@ -25,7 +25,7 @@ export async function mayClose(wanted: Change, runtime: Pick<Runtime, "elsewhere
   const agents = agentsNow();
   const cuts = await Promise.all(agents.map(async (pane) => list.isStale ? "unknown" : await cutOff(pane, runtime, chats).catch(() => "unknown" as const)));
   // meanwhile somebody may have said something to one of them, or it handed a page over
-  if (agents.some(({ id, status, handed }) => { const now = list.pane(id); return now?.status !== status || now.handed?.at !== handed?.at; })) cuts.push("unknown");
+  if (agents.some(({ id, status, handed, backgroundCount }) => { const now = list.pane(id); return now?.status !== status || now?.backgroundCount !== backgroundCount || now.handed?.at !== handed?.at; })) cuts.push("unknown");
   if (isWritten || agents.some(({ id }) => turns.isTaken(id))) cuts.push("works");
   const worst = CUTS.find((one) => cuts.includes(one));
   if (worst) throw new Refusal(`${WHY[worst]}.`, `cuts ${worst}`);
@@ -46,10 +46,11 @@ export async function mayEnd(wanted: Change, list: Pick<List, "news" | "pane" | 
 export const UNREAD = "The terminals of this PC could not be read just now, and an agent there may be locked. Try again.";
 export const LOCKED = "An agent there is locked. Unlock it in its menu first.";
 
-async function cutOff({ id, agent, status, background, handed }: Pane, runtime: Pick<Runtime, "elsewhere">, chats: Pick<Chats, "closes">): Promise<Cuts | null> {
+async function cutOff({ id, agent, status, background, backgroundCount, handed }: Pane, runtime: Pick<Runtime, "elsewhere">, chats: Pick<Chats, "closes">): Promise<Cuts | null> {
   if (handed) return "asks";
   if (background) return "goes_on";
   if (status !== "idle" && status !== "done") return status === "working" ? "works" : status === "blocked" ? "asks" : "unknown";
+  if (backgroundCount) return "goes_on";
   const { goesOn, record, unsaid } = await chats.closes(id);
   if (goesOn) return goesOn === true ? "goes_on" : "unknown";
   // where nobody has said anything there is nothing to go on with

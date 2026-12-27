@@ -32,7 +32,7 @@ export function Head({ pc, workspace, tab, pane, on, status, turn, layout, asks 
       {layout.naming === key ? <Naming label={t.renamePane} name={pane.title} onName={(name) => { layout.name(null); if (name !== null) void layout.change({ do: "name", pane: pane.id, name }); }} /> : <>
         <a href={linkTo(pc, pane.id)} data-replace className="flex h-full min-w-0 flex-1 items-center gap-2" onDoubleClick={layout.may ? () => layout.name(key) : undefined}>
           <b className="truncate font-semibold tracking-tight">{pane.title}</b>{place && <small className="min-w-0 shrink-[99] truncate text-xs text-dim" title={pane.folder}>{place}</small>}</a>
-        {status && <span className="mx-1 grid flex-none place-items-center empty:hidden"><StatusSign status={status} failed={pane.failed} background={pane.background} /></span>}
+        {status && <span className="mx-1 grid flex-none place-items-center empty:hidden"><StatusSign status={status} failed={pane.failed} background={pane.background} count={pane.backgroundCount} /></span>}
         {turn}
         {layout.may && <span className="flex flex-none">
           {/* the menu of a right click, with what its face offers and what else has no button here; until that has come, what has no room in the head */}

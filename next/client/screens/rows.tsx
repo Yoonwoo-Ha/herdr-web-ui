@@ -46,5 +46,5 @@ export function State({ place, status, sent, said = false }: { place: Place; sta
   if (troubleIn(sent, place)) return <small className={`flex-none text-blocked ${SMALL}`}>{t.notHandedOver}</small>;
   if (openIn(sent, place)) return <small className={`flex-none ${SMALL}`}>{t.unsent}</small>;
   // nobody tells the status of a plain terminal
-  return place.pane.agent && <span className={`grid flex-none place-items-center ${pill ? "" : "w-3"}`}><StatusSign pill={pill} status={status} failed={place.pane.failed} background={place.pane.background} /></span>;
+  return place.pane.agent && <span className={`grid flex-none place-items-center ${pill || place.pane.backgroundCount ? "" : "w-3"}`}><StatusSign pill={pill} status={status} failed={place.pane.failed} background={place.pane.background} count={place.pane.backgroundCount} /></span>;
 }

@@ -34,5 +34,23 @@ function answered(line: Json, content: unknown): Told[] | null {
   return user(line, words.reduce((text, word, at) => at % 2 === 0 ? text.replace(`(see ${word} below)`, () => words[at + 1] ?? "") : text, framed));
 }
 
+const WAKES = new Set(["goal-continuation", "omo-senpi:wake", "senpi-monitor:notification", "senpi-terminal:notification", "senpi-codemode:notification", "senpi.todo-owed"]);
+/** A lifecycle snapshot counts children separately. Delivery and goal bookkeeping can describe the same job again. */
+function activity(line: Json): Told[] {
+  const { type, customType, data, message } = line, at = timeOf(line);
+  if (type === "custom" && customType === "session-lifecycle" && data) {
+    const { state, waitingOn, since } = data;
+    if (!["running", "waiting_background", "waiting_children", "waiting_human", "paused", "failed", "done", "idle"].includes(state)) return [];
+    const jobs: Json[] = Array.isArray(waitingOn?.background) ? waitingOn.background : [];
+    const number = (n: number): number => Number.isSafeInteger(n) && n > 0 ? n : 0;
+    const count = jobs.reduce((sum, job) => sum + (/^(?:terminal-monitors|terminal-background-sessions|senpi-codemode)$/.test(job?.["source"]) ? number(job["activeCount"]) : 0), number(waitingOn?.children));
+    return [{ type: "activity", source: state === "waiting_human" ? "waiting" : "lifecycle", working: data.runActive === true || state === "running", failed: state === "failed", at: Date.parse(since) || at, count }];
+  }
+  if (type === "custom_message" && WAKES.has(customType)) return [{ type: "activity", working: true, at, wake: true }];
+  if (type !== "message") return [];
+  if (message?.role === "user" || message?.role === "toolResult") return [{ type: "activity", working: true, at }];
+  return message?.role === "assistant" && message.stopReason ? [{ type: "activity", source: "reply", working: message.stopReason === "toolUse", failed: message.stopReason === "error", at }] : [];
+}
+
 /** Each process of OmO notes which conversation it has open, and takes that back as it leaves it for another. */
-export const records: Records = { ...piRecords(".omo", own), holds: true, own: async (running) => running.held?.(), crowded: (running) => running.crowded?.() === true };
+export const records: Records = { ...piRecords(".omo", (line) => [...own(line), ...activity(line)]), holds: true, own: async (running) => running.held?.(), crowded: (running) => running.crowded?.() === true };

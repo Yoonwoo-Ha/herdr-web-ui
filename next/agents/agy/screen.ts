@@ -136,6 +136,15 @@ export function input(screen: Screen): "empty" | "draft" | null {
   return typed === null ? null : typed === "" ? "empty" : "draft";
 }
 
+/** Only the hints under the current prompt count. A command may print the very same words. */
+export function activity(screen: Screen): { working: boolean; count: number } | null {
+  const lines = linesOf(screen);
+  if (!place(lines)) return null;
+  const hint = lines.slice(lines.findLastIndex((line) => /^─{8,}$/.test(line)) + 1).find(Boolean)?.trim() ?? "";
+  if (!/^(?:\? for shortcuts|esc to cancel|Press up to edit queued messages)\b/.test(hint)) return null;
+  return { working: !hint.startsWith("?"), count: Number(/ · (\d+) task\(s\) · \/tasks\b/.exec(hint)?.[1] ?? 0) };
+}
+
 /** All that somebody typed into its line; null where that is not on the screen. */
 export function written(screen: Screen): string | null {
   const lines = linesOf(screen), at = place(lines);

@@ -41,6 +41,8 @@ export type Told =
   | { type: "over" }
   /** Its model is asked something, which may stand nowhere else in what is told: where the turn was over one begins. */
   | { type: "asked" }
+  /** The agent reports the foreground turn separately from its background jobs. */
+  | { type: "activity"; working: boolean; at: number | null; count?: number; failed?: boolean; wake?: boolean; /** A lifecycle snapshot, or a reply that can end a turn only without such snapshots. */ source?: "lifecycle" | "waiting" | "reply" | "checkpoint" }
   /** That, or all of it, and how, where not well. */
   | { type: "ended"; background: string | null; at?: number | null; how?: Exclude<Task["state"], "runs"> | undefined; /** Only a timer that rang: one that comes back goes on. */ rang?: true }
   /** All of its plan. */
@@ -311,7 +313,7 @@ export function stretch(lines: readonly Line[], tell: (line: Json) => Told[], be
       if (item.type === "over" && words) words.ends = true;
       if (item.type === "queued" && item.text) if (item.out) leaves(item.text); else waits.push(item.text);
       if (item.type === "failed") { const asked = open.get(item.what) ?? [...open.values()].at(-1); if (asked) asked.failed = true; continue; }
-      if (item.type === "over" || item.type === "asked" || item.type === "edited" || item.type === "ended" || item.type === "wakes" || item.type === "schedule" || item.type === "queued" || item.type === "began" || item.type === "plan" || item.type === "step") continue;
+      if (item.type === "activity" || item.type === "over" || item.type === "asked" || item.type === "edited" || item.type === "ended" || item.type === "wakes" || item.type === "schedule" || item.type === "queued" || item.type === "began" || item.type === "plan" || item.type === "step") continue;
       // its place is there before its words are
       if (item.type === "text" && !item.text.trim() && !item.pictures) continue;
       if (item.type === "answer") {

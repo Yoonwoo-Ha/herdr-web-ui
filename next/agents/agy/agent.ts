@@ -4,7 +4,7 @@ import { commands } from "./commands.ts";
 import { limits } from "./limits.ts";
 import { models, runs } from "./models.ts";
 import { records } from "./records.ts";
-import { input, press, question, unsaid, written } from "./screen.ts";
+import { activity, input, press, question, unsaid, written } from "./screen.ts";
 
 export const agy: Agent = {
   id: "agy", name: "Antigravity", reportedAs: ["antigravity"],
@@ -12,5 +12,5 @@ export const agy: Agent = {
   first: ["--prompt-interactive"],
   permissions: { on: ["--dangerously-skip-permissions"] },
   efforts: option("--effort", "low", "medium", "high", "xhigh", "max"),
-  question, press, input, unsaid, written, background: {}, commands, aside, records, limits, models, runs,
+  question, press, input, unsaid, written, activity, commands, aside, records, limits, models, runs,
 };

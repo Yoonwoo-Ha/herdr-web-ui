@@ -117,7 +117,7 @@ export function useLayout(own: PcView, pc: PcView | undefined, workspace: Worksp
     const all = panesIn(tab.shape).filter((id) => id === pane || !isGoing(id)), whole = pane === undefined || all.length === 1, ending = whole ? all : [pane], last = whole && tabs.length === 1;
     const agents = ending.flatMap((id) => paneOf(pc, id) ?? []).filter(({ agent }) => agent), are = (status: Pane["status"]): boolean => agents.some((one) => one.status === status && !one.background);
     // whether one that rests can be closed the PC says, if it is not too old for that
-    const asks = are("working") ? t.cuts.works : are("blocked") ? t.cuts.asks : agents.some(({ background }) => background) ? t.cuts.goes_on
+    const asks = are("working") ? t.cuts.works : are("blocked") ? t.cuts.asks : agents.some(({ background, backgroundCount }) => background || backgroundCount) ? t.cuts.goes_on
       : are("unknown") || (agents.length > 0 && !looks) ? t.cuts.unknown : null;
     // what somebody pinned is closed by no stray press
     const pinned = whole && isPinned(pc, tab) && t.closesPinned(pane !== undefined);
@@ -235,7 +235,8 @@ export function Strip({ pc, away, workspace, pane, read, layout, asks }: { pc: P
     if (!front) return [];
     const states = panes.filter(({ agent }) => agent).map((one) => standOf(seen, `${pc.address}|${one.id}`, one));
     const agent = front.agent ? front : panes.find((one) => one.agent), background = panes.every((one) => one.status !== "working" || one.background);
-    return [{ tab, ids, on, panes, front, agent, pinned: isPinned(pc, tab), label: nameOfTab(pc, tab, counted.indexOf(tab), agent), sign: away || states.length === 0 ? null : <StatusSign status={PRESSING.find((state) => states.includes(state)) ?? (states.includes("idle") ? "idle" : "unknown")} failed={panes.some((one) => one.failed)} background={background} /> }];
+    const count = panes.reduce((sum, one) => sum + (one.backgroundCount ?? 0), 0);
+    return [{ tab, ids, on, panes, front, agent, pinned: isPinned(pc, tab), label: nameOfTab(pc, tab, counted.indexOf(tab), agent), sign: away || states.length === 0 ? null : <StatusSign status={PRESSING.find((state) => states.includes(state)) ?? (states.includes("idle") ? "idle" : "unknown")} failed={panes.some((one) => one.failed)} background={background} count={count} /> }];
   });
   /** The tab that the middle button closes, which took the focus, and those beside it, the next one first: that has it once this one is gone. */
   const leaves = useRef<{ tab: string; to: readonly string[] } | null>(null);
