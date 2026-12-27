@@ -147,6 +147,43 @@ export const SETTINGS_WAYS: Ways = {
     equal(pc.installs.length, 2);
   } },
 
+  "a PC without an agent shows at once what can be installed, and goes on showing it as one comes": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.catalog = catalogOf([]);
+    await open("/next/settings/agents");
+    const press = (name: string) => sheet(page).getByRole("button", { name, exact: true });
+    await see(press("Install Codex"));
+    await see(sheet(page).getByText("Install an agent (3)", { exact: true }));
+    // above what is no agent
+    ok((await press("Install Codex").boundingBox())!.y < (await sheet(page).getByText("Agent skills", { exact: true }).boundingBox())!.y);
+    pc.catalog = catalogOf(["claude"]);
+    await press("Check again").click();
+    await see(sheet(page).getByRole("button", { name: /^Claude/ }));
+    ok(await press("Install Codex").isVisible());
+    // whoever comes back finds it folded, as with any agent there
+    await open("/next/settings/agents");
+    await see(sheet(page).getByText("Install another agent (2)", { exact: true }));
+    equal(await press("Install Codex").isVisible(), false);
+  } },
+
+  "a page of the settings that only waits for its PC does not say that this cannot be reached": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.silent = true;
+    for (const name of ["agents", "permissions", "models", "runtime", "experimental", "github", "devices"]) {
+      await open(`/next/settings/${name}`);
+      const said = sheet(page).getByRole("status").filter({ hasText: /Connecting|Cannot reach|offline/ }).first();
+      await see(said);
+      equal(await said.innerText(), "Connecting…", name);
+    }
+    // one that does not answer is said to be so, once that is known
+    pc.silent = false;
+    await open("/next/settings/permissions");
+    await until(async () => await sheet(page).getByRole("combobox").first().isEnabled());
+    pc.off = true;
+    pc.cut();
+    await see(sheet(page).getByRole("status").filter({ hasText: /^Cannot reach .+\. Changes cannot be saved while this PC is offline\.$/ }));
+  } },
+
   "an install that may have begun is looked for before it is tried again, on another PC as well": { ...DESKTOP, async walk({ page, pc, pcs, open }) {
     pc.gone("question:q1");
     const mini = pcs.get("mini")!;

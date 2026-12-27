@@ -650,6 +650,26 @@ export const NEW_WAYS: Ways = {
     deepEqual([pc.layouts.at(-1)!.do, (pc.layouts.at(-1) as { base?: string }).base], ["new_tab", "refs/pull/42/head"]);
   } },
 
+  "without git on the PC new work at an address and the changes say so": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const url = "https://github.com/acme/web", none = "git is not installed on this PC.";
+    pc.gits.set(url, { kind: "repo", host: "github", host_name: "github.com", repo: "acme/web", repo_name: "web", clone_url: `${url}.git`, ssh_url: null, suggested_dir: "~/work/web", existing: null, cli_warning: null });
+    await open("/next/new");
+    const popup = page.getByRole("dialog", { name: /^New workspace/ }), begin = popup.getByRole("button", { name: "Clone & start", exact: true });
+    await field(page, "Directory").fill(url);
+    await see(begin);
+    // it went after the address was looked up
+    pc.noGit = true;
+    await begin.click();
+    await see(popup.getByText(none, { exact: true }).first());
+    // and before that nobody has to press anything to hear of it
+    await open("/next/new");
+    await field(page, "Directory").fill(url);
+    await see(popup.getByText(none, { exact: true }));
+    await open("/next/pane/pay/changes");
+    await see(page.getByText(none, { exact: true }));
+  } },
+
   "what begins at an address stays described as it was sent, also where the PC is looked at anew meanwhile": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const [one, other] = [7, 8].map((number) => `https://github.com/acme/web/pull/${number}`) as [string, string], there = { workspace_id: "checkout", label: "checkout-api", cwd: "~/shop" };

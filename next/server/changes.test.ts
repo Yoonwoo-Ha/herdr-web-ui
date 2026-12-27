@@ -106,3 +106,9 @@ it("shows no change of a secret, by no name, and runs nothing the repository nam
   await expect(changes(join(shop, "door"), "files", new Files([shop]))).rejects.toMatchObject({ code: "secret" });
   await expect(changes("/", "files", files)).rejects.toMatchObject({ code: "no_repository" });
 });
+
+it("says that there is no git, and not that a file is missing", async () => {
+  const run = Bun.spawnSync([process.execPath, "-e", `const [{ changes }, { Files }] = await Promise.all([import(${JSON.stringify(join(import.meta.dir, "changes.ts"))}), import(${JSON.stringify(join(import.meta.dir, "files.ts"))})]);
+    console.log(await changes(${JSON.stringify(shop)}, "files", new Files([])).catch(({ code }) => code));`], { env: { ...process.env, PATH: join(shop, "nothing") }, stdout: "pipe", stderr: "pipe" });
+  expect(run.stdout.toString().trim()).toBe("git_unavailable");
+});

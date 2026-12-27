@@ -95,7 +95,7 @@ function Earlier({ pc, pane }: Offer) {
 
 /** Of all PCs in one line, on top of what is open. */
 export function StoppedAll({ pcs, inList }: { pcs: readonly PcView[]; inList?: boolean | undefined }) {
-  const { offers, busy, said, forget, act } = useOffers(shownOf(pcs).flatMap(offersOf)), [choosing, setChoosing] = useState(false), many = pcs.length > 1;
+  const { offers, busy, said, forget, act } = useOffers(shownOf(pcs).flatMap(offersOf)), [choosing, setChoosing] = useState(false), /** Of this PC alone it goes without saying which. */ named = offers.some(({ pc }) => !isOwn(pc.address));
   if (offers.length === 0) return said && <Line inList={inList}><span className="min-w-0 flex-1">{said}</span><button type="button" className={TOOL} aria-label={t.dismiss} onClick={forget}><X size={16} /></button></Line>;
   return <Line inList={inList} {...offers.some(({ pc }) => isOwn(pc.address)) && { "data-own": "", ...shows("stopped_sessions") }}>
     <span className="min-w-48 flex-1">{WORDS.stopped(offers.length)}</span>
@@ -106,7 +106,7 @@ export function StoppedAll({ pcs, inList }: { pcs: readonly PcView[]; inList?: b
     </span>
     {said && <p className="basis-full text-blocked" role="alert">{said}</p>}
     {choosing && <ul className="max-h-[40vh] basis-full overflow-y-auto overscroll-contain" aria-label={WORDS.list}>{offers.map((one) => <li key={`${one.pc.address}|${one.pane}`} className="flex flex-wrap items-center gap-x-2 py-0.5">
-      <Mark agent={one.agent} /><span className="flex min-w-40 flex-1 flex-wrap items-baseline gap-x-2"><span>{many && `${one.pc.name} · `}{WORDS.in(one.agent.name, nameOf(paneOf(one.pc, one.pane)!.folder))}</span><small className="text-xs text-dim">{WORDS.about(clock(one.at))}</small></span>
+      <Mark agent={one.agent} /><span className="flex min-w-40 flex-1 flex-wrap items-baseline gap-x-2"><span>{named && `${one.pc.name} · `}{WORDS.in(one.agent.name, nameOf(paneOf(one.pc, one.pane)!.folder))}</span><small className="text-xs text-dim">{WORDS.about(clock(one.at))}</small></span>
       <Earlier {...one} /><button type="button" className={FIRST} disabled={busy} onClick={() => void act("start", [one])}>{WORDS.restore}</button>
     </li>)}</ul>}
   </Line>;

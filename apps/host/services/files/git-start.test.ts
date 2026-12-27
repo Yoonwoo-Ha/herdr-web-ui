@@ -175,4 +175,14 @@ describe("open pull requests on a PC without gh (#7535)", () => {
       { env: { ...process.env, PATH: scratch }, stdout: "pipe", stderr: "pipe" });
     expect(JSON.parse(read.stdout.toString())).toEqual({ code: "git_unavailable", message: "git is not installed on this PC." });
   });
+
+  it("says so too at an address, and before anything is made for a clone", async () => {
+    const target = join(scratch, "no-git/web");
+    const run = Bun.spawnSync([process.execPath, "-e", `const { resolveGitTarget, cloneRepository } = await import(${JSON.stringify(join(import.meta.dir, "git-start.ts"))});
+      const why = ({ code, status }) => [code, status];
+      console.log(JSON.stringify([await resolveGitTarget("acme/web", []).catch(why), await cloneRepository({ clone_url: "https://github.com/acme/web.git", target_dir: ${JSON.stringify(target)} }).catch(why)]));`],
+    { env: { ...process.env, PATH: scratch }, stdout: "pipe", stderr: "pipe" });
+    expect(JSON.parse(run.stdout.toString())).toEqual([["git_unavailable", 409], ["git_unavailable", 409]]);
+    expect(existsSync(join(target, ".."))).toBe(false);
+  });
 });

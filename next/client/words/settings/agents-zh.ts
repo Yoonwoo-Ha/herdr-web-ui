@@ -20,7 +20,7 @@ export const agentsWords: AgentsSettingsWords = {
     needsAttention: "账号需要处理", someNeedAttention: (total, probs) => `${total} 个账号 · ${probs} 个需要处理`,
     signInAgain: "重新登录", inAgentSignIn: (agent, how) => `${agent} 在 Agent 内部登录（${how}）。Ovis 无法读取该登录信息，因此这里不显示。`,
     unreadableSignIn: (agent) => `Ovis 无法读取 ${agent} 的登录信息，因此这里不显示。`,
-    otherIntegrations: (n) => `herdr 支持的其他 Agent（${n}）`, installAnother: (n) => `安装其他 Agent（${n}）`,
+    otherIntegrations: (n) => `herdr 支持的其他 Agent（${n}）`, installFirst: (n) => `安装 Agent（${n}）`, installAnother: (n) => `安装其他 Agent（${n}）`,
     install: "安装", installOne: (agent) => `安装 ${agent}`, installAgain: (agent) => `重新安装 ${agent}`, installing: (agent) => `正在安装 ${agent}…`, installingOpen: (agent) => `正在安装 ${agent}… 打开终端`,
     notCome: (agent, why) => `${agent} 未能安装。${why}`, unsure: (agent, why) => `无法确定 ${agent} 是否已安装。${why}`,
     tooLong: "耗时过长。重试之前请先查看它的终端。", elsewhere: "此电脑上已经在安装它了。", noStart: "它在此电脑上，但无法启动。", openTerminal: "打开终端",
@@ -54,7 +54,7 @@ export const agentsWords: AgentsSettingsWords = {
     metersNote: "所有账号的实时用量可从工作区列表底部的“套餐用量”打开查看。", notRead: (pcs) => `离线或不可用：${pcs}`,
   },
   runtime: {
-    thisPc: "此电脑", otherPcs: "其他电脑", inUse: "使用中", useThis: "切换到这个",
+    thisPc: "此电脑", itself: "此电脑", otherPcs: "其他电脑", inUse: "使用中", useThis: "切换到这个",
     coreDesc: "Herdr 应用的核心：不打开 herdr 窗口也能运行终端。", tuiDesc: "herdr 自带的终端应用：Ovis 显示它运行的终端。",
     tuiNotRunning: "herdr 的 TUI 服务器未运行。", keepLastScreen: "保留最后的画面",
     keepLastScreenDesc: "终端意外停止时，在新的 Shell 上方保留之前的画面。也会应用到 Herdr 应用。",

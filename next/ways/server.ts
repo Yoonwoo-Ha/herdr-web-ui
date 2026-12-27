@@ -131,6 +131,8 @@ export class ScriptedPc {
   readonly cloned: unknown[] = [];
   cloning: Promise<void> = Promise.resolve();
   noClone: string | null = null;
+  /** There is no git on it. */
+  noGit = false;
   /** What the routes of today's screens answer about its pull requests, by route and number, and by the job of a log; and what was asked. */
   readonly pulls = new Map<string, unknown>();
   readonly pullsAsked: string[] = [];
@@ -223,6 +225,8 @@ export class ScriptedPc {
   onAgentUpdate: ((agent: string) => void | Promise<void>) | null = null;
   /** Hung: nothing is answered or said, and nothing closes either. */
   hung = false;
+  /** Its news does not begin yet, as over a slow line, and all else is answered. */
+  silent = false;
   /** Its news comes over a request alone, as through a proxy that knows no WebSockets. */
   requests = false;
   /** Loses the next so many: the answer to one that types or opens something, after it was carried out, or the word that a pane was looked at. */
@@ -380,7 +384,7 @@ export class ScriptedPc {
 
   async fetch(request: Request, path: string, query: URLSearchParams, behind: ReadonlyMap<string, ScriptedPc>): Promise<Response> {
     if (this.off) return new Response(null, { status: 502 });
-    if (this.hung) return new Promise(() => {});
+    if (this.hung || (this.silent && path === "/v1/events")) return new Promise(() => {});
     if (path === "/v1/events") return this.events(query, behind);
     if (path === "/v1/look") {
       const { reader, panes } = Look.parse(await request.json());
@@ -480,6 +484,7 @@ export class ScriptedPc {
       return entry ? Response.json(this.details.get(decodeURIComponent(entry)) ?? { given: {}, answer: null }) : this.#chat(helper === null ? pane : `${pane}/${helper}`, query, helper, task);
     }
     if (what === "changes") await this.part(path);
+    if (what === "changes" && this.noGit) return Response.json({ error: { code: "git_unavailable", message: "git is not installed on this PC" } }, { status: 409 });
     if (what === "changes") return query.has("path") ? new Response(this.patches.get(query.get("path")!)) : Response.json(this.compared.get([query.get("of"), query.get("base")].filter(Boolean).join(" ")) ?? this.changes);
     if (what === "aside") {
       const asked = await request.json() as AsideQuestion;
@@ -805,7 +810,7 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
       if (pathname === "/" && pcs().get("")!.old) return new Response("<!doctype html><title>Ovis</title>The earlier screens", { headers: { "content-type": "text/html" } });
       if (path && pcs().get("")!.old) return new Response("<!doctype html>", { headers: { "content-type": "text/html" } });
       const news = path === "/v1/events" && request.headers.has("upgrade") ? pcs().get(other ?? "") : undefined;
-      if (news && !news.hung) return !news.off && !news.requests && server.upgrade(request, { data: telling(news.events(searchParams, pcs())) }) ? undefined : new Response(null, { status: 502 });
+      if (news && !news.hung && !news.silent) return !news.off && !news.requests && server.upgrade(request, { data: telling(news.events(searchParams, pcs())) }) ? undefined : new Response(null, { status: 502 });
       if (path) return await pcs().get(other ?? "")?.fetch(request, path, searchParams, pcs()) ?? new Response(null, { status: 502 });
       // the first one hands out the page too. One that is an earlier Ovis now is there again
       if (pcs().get("")!.off && !pcs().get("")!.old) return new Response(null, { status: 502 });
@@ -852,6 +857,7 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
       const [, gitPc = "local", gitSub] = /^\/api\/(?:machines\/([^/]+)\/)?workspace\/(git-resolve|clone)$/.exec(pathname) ?? [], ofGit = gitSub && pcs().get(gitPc === "local" ? "" : gitPc);
       if (ofGit) {
         const asked = await request.json() as { input: string; target_dir: string }, no = (code: string, status: number): Response => Response.json({ error: { code, message: code } }, { status });
+        if (ofGit.noGit) return no("git_unavailable", 409);
         if (gitSub === "git-resolve") { ofGit.gitsAsked.push(asked.input); const found = ofGit.gits.get(asked.input); return found ? Response.json(found) : no("invalid_git_target", 400); }
         ofGit.cloned.push(asked);
         await ofGit.cloning;

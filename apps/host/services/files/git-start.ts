@@ -90,6 +90,12 @@ async function readCapped(stream: ReadableStream<Uint8Array>, maxBytes: number):
   return Buffer.concat(chunks).toString("utf8");
 }
 
+const NO_GIT = { code: "git_unavailable", message: "git is not installed on this PC." };
+/** Without git nothing can be cloned or begun at an address, and a failed start of it would tell nobody why. */
+function needsGit(): void {
+  if (Bun.which("git") === null) throw new GitStartError(NO_GIT.code, NO_GIT.message, 409);
+}
+
 async function runCmd(argv: string[], cwd: string, deadlineMs: number): Promise<{ code: number; stdout: string; stderr: string; timedOut: boolean }> {
   const proc = Bun.spawn(argv, { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", env: cliEnv() });
   let timedOut = false;
@@ -329,6 +335,7 @@ export async function resolveGitTarget(input: string, workspaces: readonly OpenW
   if (parsed === null) {
     throw new GitStartError("invalid_git_target", "Enter owner/repo or a valid GitHub, GitLab, or Git URL.", 400);
   }
+  needsGit();
 
   // Match against already-open workspaces on this PC (prefer main checkout over linked worktree)
   const sortedWs = [...workspaces].sort((a, b) => Number(a.is_linked_worktree) - Number(b.is_linked_worktree));
@@ -500,6 +507,7 @@ export async function cloneRepository(req: WorkspaceCloneRequest): Promise<Works
   const sshUrl = typeof req.ssh_url === "string" && req.ssh_url.trim() ? req.ssh_url.trim() : null;
   if (!isValidCloneUrl(httpsUrl)) throw new GitStartError("invalid_clone_url", "Only HTTPS or SSH git repository URLs are allowed.", 400);
   if (sshUrl && !isValidCloneUrl(sshUrl)) throw new GitStartError("invalid_clone_url", "Invalid SSH clone URL.", 400);
+  needsGit();
 
   const absTarget = expandedPath(req.target_dir.trim(), "chosen");
   if (!absTarget) throw new GitStartError("invalid_target_dir", "Choose a valid destination folder on this PC.", 400);
@@ -654,7 +662,7 @@ function mapGhPrRow(repo: string, repo_name: string, row: Record<string, unknown
 export async function listOpenPullRequests(workspaces: readonly OpenWorkspaceContext[], refresh = false, gh: string | null = Bun.which("gh")): Promise<PullRequestsOverviewResponse> {
   const nothing = (code: string, message: string): PullRequestsOverviewResponse => ({ items: [], repos_checked: 0, cli_warning: { code, message } });
   const withoutGh = nothing("gh_missing", "GitHub CLI (gh) is not installed on this PC.");
-  if (Bun.which("git") === null) return nothing("git_unavailable", "git is not installed on this PC.");
+  if (Bun.which("git") === null) return nothing(NO_GIT.code, NO_GIT.message);
   // Group open workspaces by GitHub repo and collect current branch per workspace
   const repoMainWs = new Map<string, { repo: string; repo_name: string; workspace_id: string }>();
   const branchToWs = new Map<string, { repo: string; repo_name: string; branch: string; workspace_id: string; pane_id: string | null }>();

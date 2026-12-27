@@ -19,7 +19,7 @@ export const agentsWords = {
     needsAttention: "Its account needs attention", someNeedAttention: (total: number, probs: number) => `${total} accounts · ${probs} need attention`,
     signInAgain: "Sign in again", inAgentSignIn: (agent: string, how: string) => `${agent} signs in inside the agent (${how}). Ovis cannot read that sign-in, so it shows none here.`,
     unreadableSignIn: (agent: string) => `Ovis cannot read ${agent}'s sign-in, so it shows none here.`,
-    otherIntegrations: (n: number) => `Other agents herdr knows (${n})`, installAnother: (n: number) => `Install another agent (${n})`,
+    otherIntegrations: (n: number) => `Other agents herdr knows (${n})`, installFirst: (n: number) => `Install an agent (${n})`, installAnother: (n: number) => `Install another agent (${n})`,
     install: "Install", installOne: (agent: string) => `Install ${agent}`, installAgain: (agent: string) => `Try installing ${agent} again`, installing: (agent: string) => `Installing ${agent}…`, installingOpen: (agent: string) => `Installing ${agent}… Open terminal`,
     notCome: (agent: string, why: string) => `${agent} did not install. ${why}`, unsure: (agent: string, why: string) => `It is not certain whether ${agent} is installed. ${why}`,
     tooLong: "It takes too long. Look at its terminal before you try again.", elsewhere: "An install of it was running on this PC already.", noStart: "It is on this PC, but it does not start.", openTerminal: "Open terminal",
@@ -53,7 +53,7 @@ export const agentsWords = {
     metersNote: "Live meters for every account open from Plan limits at the foot of the list of workspaces.", notRead: (pcs: string) => `Offline or unavailable: ${pcs}`,
   },
   runtime: {
-    thisPc: "This PC", otherPcs: "Other PCs", inUse: "In use", useThis: "Use this",
+    thisPc: "This PC", /** Within a sentence, before its name is known. */ itself: "this PC", otherPcs: "Other PCs", inUse: "In use", useThis: "Use this",
     coreDesc: "The Herdr app's core: terminals run with no herdr window open.", tuiDesc: "herdr's own terminal app: Ovis shows the terminals it runs.",
     tuiNotRunning: "herdr's TUI server is not running.", keepLastScreen: "Keep the last screen",
     keepLastScreenDesc: "When a crash stops the terminals, each comes back as a shell under what it showed. The Herdr app's setting too.",

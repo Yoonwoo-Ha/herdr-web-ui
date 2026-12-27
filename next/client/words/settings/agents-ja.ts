@@ -20,7 +20,7 @@ export const agentsWords: AgentsSettingsWords = {
     needsAttention: "アカウントの確認が必要", someNeedAttention: (total, probs) => `アカウント ${total} 個 · ${probs} 個は確認が必要`,
     signInAgain: "もう一度サインイン", inAgentSignIn: (agent, how) => `${agent} はエージェントの中でサインインします（${how}）。Ovis はそのサインインを読み取れないため、ここには表示しません。`,
     unreadableSignIn: (agent) => `Ovis は ${agent} のサインインを読み取れないため、ここには表示しません。`,
-    otherIntegrations: (n) => `herdr が対応するほかのエージェント（${n}）`, installAnother: (n) => `ほかのエージェントをインストール（${n}）`,
+    otherIntegrations: (n) => `herdr が対応するほかのエージェント（${n}）`, installFirst: (n) => `エージェントをインストール（${n}）`, installAnother: (n) => `ほかのエージェントをインストール（${n}）`,
     install: "インストール", installOne: (agent) => `${agent} をインストール`, installAgain: (agent) => `${agent} をもう一度インストール`, installing: (agent) => `${agent} をインストール中…`, installingOpen: (agent) => `${agent} をインストール中… ターミナルを開く`,
     notCome: (agent, why) => `${agent} をインストールできませんでした。${why}`, unsure: (agent, why) => `${agent} がインストールされたかどうかわかりません。${why}`,
     tooLong: "時間がかかりすぎています。もう一度試す前に、ターミナルを確認してください。", elsewhere: "この PC では、すでにインストールが進んでいました。", noStart: "この PC にはありますが、起動しません。", openTerminal: "ターミナルを開く",
@@ -54,7 +54,7 @@ export const agentsWords: AgentsSettingsWords = {
     metersNote: "すべてのアカウントの現在の使用量は、ワークスペース一覧の下にある「プランの使用量」から開けます。", notRead: (pcs) => `オフラインまたは利用不可: ${pcs}`,
   },
   runtime: {
-    thisPc: "この PC", otherPcs: "ほかの PC", inUse: "使用中", useThis: "これに切り替える",
+    thisPc: "この PC", itself: "この PC", otherPcs: "ほかの PC", inUse: "使用中", useThis: "これに切り替える",
     coreDesc: "Herdr アプリのコアです。herdr のウィンドウを開かなくてもターミナルが動きます。", tuiDesc: "herdr 本体のターミナルアプリです。Ovis はそのターミナルを表示します。",
     tuiNotRunning: "herdr の TUI サーバーは動いていません。", keepLastScreen: "最後の画面を残す",
     keepLastScreenDesc: "ターミナルが突然止まったとき、新しいシェルの上に直前の画面を残します。Herdr アプリにも適用されます。",

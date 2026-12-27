@@ -10,7 +10,7 @@ import { isAway, isOn, ownOf, pcOf } from "./pcs.ts";
 import { LAST, recall, remember } from "./remember.ts";
 import { Rename } from "./rename.tsx";
 import { dw } from "./settings-devices-words.ts";
-import { AlertBox, Badge, BTN, BTN_DANGER, BTN_PRIMARY, Card, Fold, formatBytes, formatCountdown, INPUT, pcApi, readError, Row, Toggle } from "./settings-parts.tsx";
+import { AlertBox, Badge, BTN, BTN_DANGER, BTN_PRIMARY, Card, Fold, formatBytes, formatCountdown, INPUT, pcApi, readError, Row, Toggle, Unreached } from "./settings-parts.tsx";
 import { hideOnly, onHidden, settings } from "./settings.ts";
 import { Sure } from "./sure.tsx";
 import { fetch, HOME, isReached, letOut, screenAt } from "./way.ts";
@@ -298,7 +298,7 @@ export function DevicesSettings({ pcs, watchOnly, on, load, children }: { pcs: r
 
   if (out) return <p role="status" className="px-4 py-3 text-sm text-dim">{dw.devices.signOutDone}</p>;
   return <>
-    {!ownLive && <p role="status" className="rounded-lg border border-hair bg-frame px-4 py-2.5 text-xs text-dim">{dw.devices.awayPc(own.name || t.host)}</p>}
+    <Unreached pc={own} gone={dw.devices.awayPc} itself={t.host} />
 
     <Card title={dw.account.title}>
       {watchOnly ? <Row icon={UserRound} label={dw.account.title} note={dw.account.watchNote} />

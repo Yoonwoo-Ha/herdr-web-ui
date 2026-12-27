@@ -21,7 +21,7 @@ export const agentsWords: AgentsSettingsWords = {
     needsAttention: "계정 확인 필요", someNeedAttention: (total, probs) => `계정 ${total}개 · ${probs}개 확인 필요`,
     signInAgain: "다시 로그인", inAgentSignIn: (agent, how) => `${agent}는 에이전트 안에서 로그인합니다(${how}). Ovis는 그 로그인을 읽을 수 없어 여기에 표시하지 않습니다.`,
     unreadableSignIn: (agent) => `Ovis는 ${agent}의 로그인을 읽을 수 없어 여기에 표시하지 않습니다.`,
-    otherIntegrations: (n) => `herdr가 아는 다른 에이전트 (${n})`, installAnother: (n) => `다른 에이전트 설치 (${n})`,
+    otherIntegrations: (n) => `herdr가 아는 다른 에이전트 (${n})`, installFirst: (n) => `에이전트 설치 (${n})`, installAnother: (n) => `다른 에이전트 설치 (${n})`,
     install: "설치", installOne: (agent) => `${agent} 설치`, installAgain: (agent) => `${agent} 다시 설치하기`, installing: (agent) => `${agent} 설치 중…`, installingOpen: (agent) => `${agent} 설치 중… 터미널 열기`,
     notCome: (agent, why) => `${agent} 설치를 마치지 못했어요. ${why}`, unsure: (agent, why) => `${agent} 설치가 끝났는지 알 수 없어요. ${why}`,
     tooLong: "너무 오래 걸려요. 다시 시도하기 전에 터미널을 확인해 주세요.", elsewhere: "이 PC에서 이미 설치하고 있었어요.", noStart: "이 PC에 있지만 실행되지 않아요.", openTerminal: "터미널 열기",
@@ -55,7 +55,7 @@ export const agentsWords: AgentsSettingsWords = {
     metersNote: "각 계정의 실시간 사용량 미터는 워크스페이스 목록 맨 아래의 요금제 사용량 표시에서 바로 열 수 있습니다.", notRead: (pcs) => `오프라인 또는 사용 불가: ${pcs}`,
   },
   runtime: {
-    thisPc: "이 PC", otherPcs: "다른 PC", inUse: "사용 중", useThis: "이걸로 바꾸기",
+    thisPc: "이 PC", itself: "이 PC", otherPcs: "다른 PC", inUse: "사용 중", useThis: "이걸로 바꾸기",
     coreDesc: "Herdr 앱의 코어입니다. herdr 창을 열지 않아도 터미널이 돌아갑니다.", tuiDesc: "herdr 자체 터미널 앱입니다. Ovis는 그 앱이 돌리는 터미널을 보여 줍니다.",
     tuiNotRunning: "herdr의 TUI 서버가 실행 중이 아닙니다.", keepLastScreen: "마지막 화면 남기기",
     keepLastScreenDesc: "터미널이 갑자기 멈추면 새 셸 위에 직전 화면을 남겨 둡니다. Herdr 앱에도 적용됩니다.",
