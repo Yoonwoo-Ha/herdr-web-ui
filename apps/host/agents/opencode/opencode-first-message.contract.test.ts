@@ -246,13 +246,23 @@ it("sends a first message while the folder's opencode.json is a FIFO no one writ
   const fifo = join(folder, "opencode.json");
   expect(await Bun.spawn(["mkfifo", fifo]).exited).toBe(0);
   const opening = join(root, "fifo-opening");
-  const writer = Bun.spawn(["sh", "-c", `sleep 30; touch '${opening}'; printf '{}' > '${fifo}'`]);
+  // A separate process can unblock even a synchronous FIFO read. Keep the timer in that
+  // process so stopping it also ends the wait and closes the test runner's output.
+  const writer = Bun.spawn([process.execPath, "-e", `
+    const { writeFileSync } = require("node:fs");
+    setTimeout(() => {
+      writeFileSync(process.argv[1], "");
+      writeFileSync(process.argv[2], "{}");
+    }, 30_000);
+  `, opening, fifo]);
   try {
     const sent = await firstMessage("fifo", null, folder);
+    expect(writer.exitCode).toBeNull();
     expect(existsSync(opening)).toBe(false);
     expect(sent.typed).toBe("\u001b[200~@effect apply it\u001b[201~\r");
   } finally {
     writer.kill();
+    await writer.exited;
     rmSync(fifo, { force: true });
   }
 }, 60_000);

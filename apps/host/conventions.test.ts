@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "bun:test";
 import { existsSync } from "node:fs";
 import { join, posix } from "node:path";
 import * as ts from "typescript/ast";
@@ -16,9 +16,27 @@ const everywhere = (role: string, path: string): string[] => folders(role).map((
 /** The server's code: the host's own files (the integrations nested in it are a role of their own), hc's and the CLI's entry. */
 const serverCode = (): string[] => [...ofRoles([host, hc], "**/*.{ts,mjs,js}"), within(scripts, "main.ts")].sort().filter((file) => !/\.test\.ts$|\.fake\.ts$/.test(file));
 
+// Several rules scan the same source. Key by the text, since the self-checks also
+// give the same path different contents. Scans that blank strings still run separately.
+const uncommented = new Map<string, string>();
+afterAll(() => { uncommented.clear(); });
+function codeOf(text: string): string {
+  let code = uncommented.get(text);
+  if (code === undefined) {
+    code = stripComments(text);
+    uncommented.set(text, code);
+  }
+  return code;
+}
+
+// Stripping comments only replaces characters with whitespace. A rule that needs
+// one unbroken word can skip that work if the original source never contained it.
+const needs = (word: string, pattern: RegExp) => Object.assign(pattern, { word });
+
 /** Every match of `pattern` in `text` with its comments removed. */
 function matchesIn(file: string, text: string, pattern: RegExp): { file: string; at: string; index: number; code: string }[] {
-  const code = stripComments(text);
+  if ("word" in pattern && typeof pattern.word === "string" && !text.includes(pattern.word)) return [];
+  const code = codeOf(text);
   return [...code.matchAll(new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`))].map((match) => {
     const line = lineOf(code, match.index);
     return { file, index: match.index, code, at: `${file}:${line}: ${code.split("\n")[line - 1]!.trim().slice(0, 160)}` };
@@ -41,18 +59,18 @@ function scan(files: readonly string[], source: (file: string) => string, patter
 /** The files of `offenders` (each `file:line: text`), once each, in order. */
 const filesOf = (offenders: readonly string[]): string[] => [...new Set(offenders.map((offender) => offender.slice(0, offender.indexOf(":"))))];
 
-const SEND_NOTIFICATION = /\bsendNotification\b/;
-const FAKE_IMPORT = /(?:from|import)\s*\(?\s*["'][^"']*account-service-fake(?:\.ts)?["']/;
+const SEND_NOTIFICATION = needs("sendNotification", /\bsendNotification\b/);
+const FAKE_IMPORT = needs("account-service-fake", /(?:from|import)\s*\(?\s*["'][^"']*account-service-fake(?:\.ts)?["']/);
 const RAW_JSON = /\bResponse\.json\s*\(|new Response\s*\(\s*JSON\.stringify/;
 const HERDR_RPC = /\bherdrRpc\b/;
 const SUBSCRIBE = /\bsubscribeEvents\b/;
-const RAW_SUBSCRIBE = /["']events\.subscribe["']/;
+const RAW_SUBSCRIBE = needs("events.subscribe", /["']events\.subscribe["']/);
 const FOCUS_SEND = /["']pane\.focus["']/;
 const FOCUS_CALL = /\bpaneFocus\s*\(/;
 
 describe("PTY sidecar boundary", () => {
   // node-pty panics Bun (oven-sh/bun#18546); terminals run on the Rust PTY host instead
-  const LOAD = /\bfrom\s*["'](?:@lydell\/)?node-pty[^"']*["']|\bimport\s*\(?\s*["'](?:@lydell\/)?node-pty[^"']*["']|\b(?:require|createRequire\s*\([^()]*(?:\([^()]*\))?[^()]*\))\s*\(\s*["'](?:@lydell\/)?node-pty[^"']*["']/;
+  const LOAD = needs("node-pty", /\bfrom\s*["'](?:@lydell\/)?node-pty[^"']*["']|\bimport\s*\(?\s*["'](?:@lydell\/)?node-pty[^"']*["']|\b(?:require|createRequire\s*\([^()]*(?:\([^()]*\))?[^()]*\))\s*\(\s*["'](?:@lydell\/)?node-pty[^"']*["']/);
 
   // every folder that runs under Bun, by role, so a move of the host, the hc package or the plugin keeps them scanned
   const scanned = (): string[] => [...under([host, hc, web, shared, scripts, site, telemetry], "**/*.{ts,tsx,mjs,cjs,js}"), `${posix.dirname(web)}/vite.config.ts`]
@@ -244,7 +262,7 @@ describe("herdr-core's socket transport", () => {
   function processStarts(entry: string, source: (path: string) => string | undefined): string[] {
     const { reached, offenders } = importClosure(entry, source, (path) => !RUNS_HC_OR_HERDR.has(path));
     const starts = reached.filter((file) => /\.(?:ts|tsx|mjs|js)$/.test(file)).flatMap((file) => {
-      const code = stripComments(source(file) ?? "");
+      const code = codeOf(source(file) ?? "");
       // `Bun` inside a string counts too: a template literal's `${...}` is code
       const offsets = [...code.matchAll(PROCESS_START), ...code.matchAll(OTHER_BUN)].map((match) => match.index + match[0].search(/\S/));
       return [...new Set(offsets.map((at) => lineOf(code, at)))].sort((a, b) => a - b).map((line) => `${file}:${line}: ${code.split("\n")[line - 1]!.trim().slice(0, 160)}`);
@@ -293,7 +311,7 @@ describe("herdr socket", () => {
   };
 
   it(`opens herdr's socket only in ${host}/herdr/legacy/socket.ts`, () => {
-    const uses = serverCode().flatMap((file) => unixConnects(file, stripComments(read(file))));
+    const uses = serverCode().flatMap((file) => unixConnects(file, codeOf(read(file))));
     expect(uses.map((use) => use.file)).toContain(`${host}/herdr/legacy/socket.ts`);
     fail(uses.filter((use) => !(use.file in (use.bun ? UNIX_CONNECT_ALLOWED : NET_CONNECT_ALLOWED))).map((use) => use.at),
       `Call herdr through the typed wrappers in ${host}/herdr/client.ts: one connection per call, never a pooled or second client. A unix socket that is not herdr's gets an entry with its reason in UNIX_CONNECT_ALLOWED (Bun.connect) or NET_CONNECT_ALLOWED (node:net) in ${host}/conventions.test.ts. A TCP connection (\`{ host, port }\`) is not flagged.`);
@@ -887,7 +905,7 @@ describe("herdr update", () => {
 
   it("builds a HerdrUpdater for the real herdr only in the server's own start", () => {
     const code = ofRoles([host, hc, web, shared, scripts], "**/*.{ts,tsx,mjs,js}").filter((file) => file !== REAL && file !== `${host}/conventions.test.ts`);
-    const builds = matches(code, /new HerdrUpdater\(/).filter((build) => !STAND_IN.test(build.code.slice(build.index, build.index + 400)));
+    const builds = matches(code, needs("HerdrUpdater", /new HerdrUpdater\(/)).filter((build) => !STAND_IN.test(build.code.slice(build.index, build.index + 400)));
     fail(builds.map((build) => build.at),
       `A test never runs the real \`herdr update\`: it would update the herdr of whoever runs the tests. Give the updater a stand-in, \`new HerdrUpdater({ bin: <a script the test wrote> })\`, as ${host}/services/updates/herdr-update.test.ts does. Only ${host}/index.ts builds one for the real herdr.`);
   });
@@ -925,7 +943,9 @@ describe("test servers", () => {
     return own;
   }
 
-  function serverCalls(file: string, code: string): { at: string; isolated: boolean }[] {
+  function serverCalls(file: string, text: string): { at: string; isolated: boolean }[] {
+    if (!text.includes("createServer")) return [];
+    const code = codeOf(text);
     if (!FROM_INDEX.test(code)) return [];
     return [...code.matchAll(CALL)].map((match) => {
       const open = match.index + match[0].length - 1;
@@ -944,7 +964,7 @@ describe("test servers", () => {
   }
 
   const openServers = (files: readonly string[], source: (file: string) => string) => {
-    const open = files.flatMap((file) => serverCalls(file, stripComments(source(file))).filter((call) => !call.isolated).map((call) => ({ file, at: call.at })));
+    const open = files.flatMap((file) => serverCalls(file, source(file)).filter((call) => !call.isolated).map((call) => ({ file, at: call.at })));
     const counts = new Map<string, number>();
     for (const call of open) counts.set(call.file, (counts.get(call.file) ?? 0) + 1);
     return {
@@ -997,16 +1017,16 @@ describe("message writers carry the unified target guard", () => {
   });
 
   it("enforces targetGuard across every InputController write sink and covers all session-bound agents in target-guard.ts", () => {
-    const controller = stripComments(read(CONTROLLER));
+    const controller = codeOf(read(CONTROLLER));
     for (const sink of ["sendText", "sendKeys", "promptAgent"]) {
       const body = controller.slice(controller.indexOf(`${sink}(`), controller.indexOf(`${sink}(`) + 450);
       expect([sink, /\bguardWrite\s*\(/.test(body) && /\bconfirmWrite\s*\(/.test(body)]).toEqual([sink, true]);
     }
-    const ledger = stripComments(read(LEDGER));
+    const ledger = codeOf(read(LEDGER));
     const liveReq = ledger.slice(ledger.indexOf("liveRequest("), ledger.indexOf("liveRequest(") + 300);
     expect(/\btargetGuard\?\.stillCurrent\b/.test(liveReq)).toBe(true);
 
-    const guard = stripComments(read(TARGET_GUARD));
+    const guard = codeOf(read(TARGET_GUARD));
     for (const invariant of ["confirmCodexMessage", "servedSelection", "verifyLiveOmoOwner", "omoSessionOf", "windowsShellIdle", "agySelection", "agyVisit", "claudeWriteTarget", "stillInFront", "piConflict", "checkPiTarget"]) {
       expect([invariant, guard.includes(invariant)]).toEqual([invariant, true]);
     }
