@@ -12,6 +12,8 @@ import { push, talk } from "./shop.ts";
 /** `device`: what the page takes itself to be on, over a phone; `on`: the one browser that has it; `both`: something in it differs where the PC opens today's screens and not these `first`; `noise`: faults that are not Ovis's. */
 export type Ways = Record<string, { size?: { width: number; height: number }; on?: "chromium" | "webkit"; device?: Device; noise?: RegExp; /** It is about noon where the page is: a time some minutes from now is of the same day. */ noon?: true } & ({ both?: never; walk(way: Way): Promise<void> } | { both: true; walk(way: Way & { first: boolean }): Promise<void> })>;
 export interface Device { userAgent?: string; platform: string; touch: number }
+/** Chrome on a phone with Android. */
+export const ANDROID: Device = { userAgent: "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Mobile Safari/537.36", platform: "Linux armv81", touch: 5 };
 /** The last words of a chat, looked at after every frame: before it is drawn they may still be put back. */
 async function still({ page, pc, open }: Way): Promise<void> {
   pc.gone("question:q1");
@@ -1974,6 +1976,48 @@ export const WAYS: Ways = {
     await enters(box(page), { keyCode: 229 });
     await until(() => pc.typed.length === 2);
     equal(pc.typed[1], "pay gets 다시");
+  } },
+
+  "on Android one Enter sends the message with the Korean syllable that is still open in it, and leaves none in the box": { on: "chromium", device: ANDROID, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await page.addInitScript(() => { localStorage.setItem("ovis:enter-sends", "true"); });
+    await open();
+    await box(page).focus();
+    await asGboard(page, "안녕", "글");
+    await until(() => pc.typed.length === 1);
+    deepEqual(pc.typed, ["pay gets 안녕글"]);
+    equal(await box(page).inputValue(), "");
+    // to a question it answers
+    pc.put({ ...push("q3"), options: [], write: true });
+    const words = card(page).getByRole("textbox");
+    await see(words);
+    await Bun.sleep(1_000);
+    await words.focus();
+    await asGboard(page, "다", "시");
+    await until(() => pc.typed.length === 2);
+    equal(pc.typed[1], "pay answers q3: 다시");
+  } },
+
+  "on Android one Enter opens what the list finds, and makes a folder, with a Korean syllable still open": { on: "chromium", device: ANDROID, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open("/next/new");
+    await tap(page.getByRole("button", { name: "Browse", exact: true }));
+    const find = page.getByRole("searchbox", { name: "Filter folders" }), name = page.getByRole("textbox", { name: "New folder" });
+    // the one that looks for a folder begins no work
+    await find.focus();
+    await asGboard(page, "없", "음");
+    await Bun.sleep(500);
+    deepEqual(pc.layouts, []);
+    equal(await find.inputValue(), "없음");
+    await find.press("Escape");
+    await tap(page.getByRole("button", { name: "New folder" }));
+    await name.focus();
+    await asGboard(page, "사", "진");
+    await gone(name);
+    await open("/next");
+    await page.getByRole("searchbox", { name: "Search" }).focus();
+    await asGboard(page, "재", "고");
+    await page.waitForURL("**/next/pane/count");
   } },
 
   "chips, the menu behind a slash, files and stop": { async walk({ page, pc, open }) {
@@ -15444,6 +15488,16 @@ export const enters = (field: Locator, how: { isComposing?: true; keyCode?: numb
   if (ended) field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
   return field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...how }));
 }, [how, ended] as const);
+
+/** Writes in the field that has the keyboard and presses Enter once as Gboard does it: `last` is still open then, and is written for good right behind the key. */
+export async function asGboard(page: Page, words: string, last: string): Promise<void> {
+  const keys = await page.context().newCDPSession(page);
+  await page.keyboard.insertText(words);
+  await keys.send("Input.imeSetComposition", { text: last, selectionStart: last.length, selectionEnd: last.length });
+  await page.keyboard.down("Enter");
+  await keys.send("Input.insertText", { text: last });
+  await page.keyboard.up("Enter");
+}
 
 /** Opens a pane at rest, and waits until what is there already is no news. */
 async function elsewhere(page: Page, open: Way["open"]): Promise<void> {

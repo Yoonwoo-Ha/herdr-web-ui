@@ -7,7 +7,7 @@ import type { Way } from "./run.ts";
 import { push, talk } from "./shop.ts";
 import type { ScriptedPc } from "./server.ts";
 import type { ScriptedTerminal } from "./terminal.ts";
-import { box, gone, see, show, sleepy, tap, until, type Ways } from "./ways.ts";
+import { ANDROID, asGboard, box, gone, see, show, sleepy, tap, until, type Ways } from "./ways.ts";
 
 /** The program under it wants the mouse, as herdr always does. */
 const MOUSE = "\x1b[?1000h\x1b[?1006h";
@@ -2545,6 +2545,17 @@ export const TERMINAL_WAYS: Ways = {
     await Bun.sleep(300);
     await asks.getByRole("button", { name: "Close" }).click();
     await until(() => pc.layouts.length === 2);
+  } },
+
+  "on Android one Enter looks in a terminal for a Korean word whose last syllable is still open": { on: "chromium", device: ANDROID, async walk({ page, pcs, open }) {
+    pcs.get("mini")!.terminal("flag").print(`the one\r\n${"line\r\n".repeat(60)}부산 항구\r\n${"line\r\n".repeat(60)}부산 항구\r\n$ `);
+    await open("/next/pc/mini/pane/flag/terminal");
+    await shows(page, "항구");
+    const count = await findIn(page, "the one");
+    await until(async () => await count() === "1/1");
+    await page.getByRole("search").getByRole("searchbox").fill("");
+    await asGboard(page, "항", "구");
+    await until(async () => await count() === "2/2");
   } },
 
   "a text is found in the old lines, the newest first, and its mark lies on it": { async walk({ page, pcs, open }) {

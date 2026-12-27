@@ -15,6 +15,7 @@ import { assign, goneIn, groupIn, keepGroup } from "./group-edit.ts";
 import { groupsNow, machineOf } from "./groups.ts";
 import { Held } from "./held.tsx";
 import { composes } from "./keys.ts";
+import { onceWhole } from "./once-whole.ts";
 import { change as ask } from "./layout.ts";
 import type { ScreenProps } from "./main.tsx";
 import { type Outbox, uuid, within } from "./outbox.ts";
@@ -552,8 +553,9 @@ function Browse({ pc, at, naming, setNaming, making, unname, onPick, onDone }: {
     </div>
     {folder && !why && <div className="flex flex-none items-center gap-2 p-1">
       <input type="search" autoFocus={!touch} className={FIELD} value={words} aria-label={WORDS.findFolder} placeholder={WORDS.findFolder} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} onChange={({ target }) => find(target.value)} onKeyDown={(event) => {
-        if (composes(event.nativeEvent)) return;
+        // Enter begins no work here, also with a syllable open
         if (event.key === "Enter") event.preventDefault();
+        if (composes(event.nativeEvent)) return;
         if (event.key === "Escape" && words) { event.preventDefault(); event.stopPropagation(); find(""); }
       }} />
       <button type="button" className={`${BUTTON} bg-primary text-on-primary`} disabled={part !== "" || naming !== null} onClick={() => onDone(/^(?:~(?:[\\/]|$)|\/|[a-z]:[\\/]|\\\\)/i.test(at) ? at : folder.path)}>{WORDS.useFolder}</button>
@@ -562,9 +564,10 @@ function Browse({ pc, at, naming, setNaming, making, unname, onPick, onDone }: {
       <input autoFocus value={naming.name} readOnly={naming.making} aria-label={files.newFolder} placeholder={files.nameOfNew} maxLength={1000} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} enterKeyHint="done"
         className="h-7 min-w-0 flex-1 rounded-sm border border-line-strong bg-input px-1.5 text-sm text-strong outline-none focus:border-accent touch:h-11 touch:text-field"
         onChange={({ target }) => setNaming({ name: target.value })} onKeyDown={(event) => {
-          if (composes(event.nativeEvent)) return;
           // Enter begins no work here
-          if (event.key === "Enter") { event.preventDefault(); void store(); }
+          if (event.key === "Enter") event.preventDefault();
+          if (composes(event.nativeEvent)) return void onceWhole(event.nativeEvent);
+          if (event.key === "Enter") void store();
           if (event.key === "Escape") { event.stopPropagation(); unname(() => null); }
         }} />
       {naming.name.trim() && <button type="button" className={`${TOOL} text-accent disabled:opacity-50`} disabled={naming.making} aria-label={files.make} title={files.make} onClick={() => void store()}><Check size={16} /></button>}

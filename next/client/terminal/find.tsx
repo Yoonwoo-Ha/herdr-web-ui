@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Find } from "../../protocol/old-lines.ts";
 import { useBack } from "../back.ts";
 import { composes } from "../keys.ts";
+import { onceWhole } from "../once-whole.ts";
 import { TOOL } from "../parts.tsx";
 import { touch } from "../settings.ts";
 import { t } from "./words.ts";
@@ -34,9 +35,9 @@ export function FindBar({ box, over, asked, close }: { box: TerminalBox; over: b
       <input autoFocus type="search" enterKeyHint="search" autoComplete="off" autoCapitalize="off" spellCheck={false} maxLength={1024} value={text} placeholder={t.findInTerminal} aria-label={t.findInTerminal}
         className="h-8.5 min-w-0 flex-1 bg-transparent px-1.5 text-sm text-text outline-none [&::-webkit-search-cancel-button]:hidden touch:h-11 touch:text-[16px]"
         onKeyDown={(event) => {
-          if (event.key !== "Enter" || !(event.shiftKey || composes(event.nativeEvent))) return;
+          if (event.key !== "Enter") return;
           event.preventDefault();
-          if (!composes(event.nativeEvent)) go("down");
+          if (composes(event.nativeEvent)) onceWhole(event.nativeEvent); else go(event.shiftKey ? "down" : "up");
         }}
         onChange={({ target }) => change(target.value)} />
       {text && <button type="button" className="grid size-7 flex-none place-items-center rounded-sm text-dim hover:text-strong touch:size-11" aria-label={t.emptySearch} title={t.emptySearch} onMouseDown={(event) => event.preventDefault()} onClick={() => { change(""); bar.current!.querySelector("input")!.focus(); }}><X size={14} /></button>}

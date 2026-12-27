@@ -10,6 +10,7 @@ import { attach as come, drop, isReading, pass, sendOnceRead, useComing } from "
 import { type Drafts, useLeft } from "./drafts.ts";
 import { cameAlone, go } from "./go.ts";
 import { composes, useKey } from "./keys.ts";
+import { onceWhole } from "./once-whole.ts";
 import { Kind } from "./kind.tsx";
 import { later } from "./later.ts";
 import { type ModelControl, ModelPill, type Part } from "./model.tsx";
@@ -326,8 +327,11 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (composes(event.nativeEvent)) return;
     const sends = event.key === "Enter" && !event.shiftKey && !event.altKey && (settings.enterSends || event.metaKey || event.ctrlKey);
+    if (composes(event.nativeEvent)) {
+      if (sends && onceWhole(event.nativeEvent)) event.preventDefault();
+      return;
+    }
     // held, a key does no more than its first press did: Enter that took a command from the list, or Escape that closed it
     if (event.repeat && (sends || event.key === "Escape")) return event.preventDefault();
     if (menu.length > 0) {

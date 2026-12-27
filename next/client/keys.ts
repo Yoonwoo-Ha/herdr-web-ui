@@ -1,5 +1,6 @@
 import { useLayoutEffect } from "react";
 import { isOver } from "./go.ts";
+import { onceWhole } from "./once-whole.ts";
 import { settings, subscribeSettings } from "./settings.ts";
 import { used } from "./used.ts";
 
@@ -126,6 +127,8 @@ export function onKey(event: KeyboardEvent): void {
   // the Enter that an input method took for a syllable or a character sends no form with what is written by then. The keyboard of an
   // Android phone leaves it to the page with its own number, 13, also with a syllable open: what that sends stands there whole
   if (event.key === "Enter" && event.keyCode === 229 && composes(event) && event.target instanceof HTMLInputElement) event.preventDefault();
+  // a form it sends by itself; to a field without one it is none while it composes
+  if (event.target instanceof HTMLInputElement && !event.target.form) onceWhole(event);
   if (choosing.now) return;
   const key = keyIn(event), act = key && acts.get(key);
   // what somebody chose is not typed into a program either while there is nothing for it to do. Only the one that quotes goes on to it: without marked words it is the program's, as in today's screens
