@@ -51,8 +51,10 @@ export async function change(runtime: Runtime, wanted: Change, turns: Turns, acc
   return pane;
 }
 
-/** For the first message of a new agent: `place` is a folder of this Ovis alone, where it waits for the shell, and `went` is told whether it stands on the agent's command line. */
-interface Tells { place: string | null; went: (request: string, went: boolean) => void }
+/** The first message of a new agent. */
+export type First = NonNullable<Start["first"]>;
+/** For it: `place` is a folder of this Ovis alone, where it waits for the shell, and `went` is told what comes of it: it stands on the agent's command line, it is to be sent `later`, once the agent has its line, or this one takes none. */
+export interface Tells { place: string | null; went: (first: First, how: "told" | "later" | "refused") => void }
 /** Its shell reads it within a moment. What is older was read, or never will be. */
 const READ_MS = 60_000;
 /** So much one word of a command line has room for on every system. */
@@ -80,17 +82,18 @@ export function sweepFirsts(place: string): void {
 export function told(shell: string, program: string, { agent, resume, first }: Start, tells: Tells | undefined): string {
   const before = resume === undefined ? agentOf(agent)?.first : undefined;
   if (!first || !tells) return "";
+  if (!before) { tells.went(first, "refused"); return ""; }
   // an agent would take what begins with a hyphen for an option, with an @ for a file, and a single word, as "logout", for a command of its own
   const text = first.text.trimEnd().replace(/^(?=[-@]|[^\s/]\S*$)/, " "), path = tells.place && join(tells.place, first.request), fish = /^fish\b/i.test(shell);
   // a batch file, as npm makes them, cuts a message at the end of its first line and reads its % and &
   const power = /^(?:pwsh|powershell)\b/i.test(shell) && !/\.(?:cmd|bat|ps1)$/i.test(program), kept = /^powershell\b/i.test(shell) ? escaped(text) : text;
   const fits = Buffer.byteLength(text) <= MOST_BYTES && (process.platform !== "win32" || kept.length <= MOST_ON_WINDOWS);
-  if (!before || !path || !fits || !(fish || power || /^(?:ba|z|da|a|k|mk)?sh$/i.test(shell))) { tells.went(first.request, false); return ""; }
+  if (!path || !fits || !(fish || power || /^(?:ba|z|da|a|k|mk)?sh$/i.test(shell))) { tells.went(first, "later"); return ""; }
   mkdirSync(tells.place!, { recursive: true, mode: 0o700 });
   sweep(tells.place!);
   writePrivate(path, kept);
   setTimeout(() => rmSync(path, { force: true }), READ_MS).unref();
-  tells.went(first.request, true);
+  tells.went(first, "told");
   // `command`: many have another program under the name of cat
   const read = power ? `Get-Content -Raw -Encoding UTF8 -LiteralPath '${path.replaceAll("'", "''")}'` : `command cat '${path.replaceAll("'", fish ? "\\'" : "'\\''")}'`;
   return ` ${[...before, power ? `(${read})` : fish ? `(${read} | string collect)` : `"$(${read})"`].join(" ")}`;

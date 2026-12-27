@@ -10,6 +10,8 @@ import type { Turns } from "./turns.ts";
 
 /** How long an answer may take from its first key to its last, and how long a program may take to draw what a key did. */
 const ANSWER_MS = 10_000, DRAWN_MS = 1_000, TAKEN_MS = 3_000, LOOK_MS = 30;
+/** So long a new agent gets until its line for messages is there, how often that is looked for, and for so many looks in a row it stands: one that starts draws more than once. */
+const STARTS_MS = 60_000, STARTED_MS = 200, STANDS = 3;
 /** So long after a stop an agent may take to put into its line what it had not begun on. */
 const BACK_MS = 500;
 /** A view of a command's own comes within this time, and has no line for so many looks in a row: a program that draws itself anew has it back sooner. */
@@ -151,6 +153,31 @@ export class Talk {
     this.receipts.tell(request, went ? { result: "delivered" } : { result: "refused", why: "failed" });
   }
 
+  #ended = false;
+  /** Ovis ends: a first message that still waits for its agent is not sent. One that is being typed goes on to its Enter. */
+  end(): void { this.#ended = true; }
+
+  /**
+   * The first message of a new agent whose command could not take it: as any other, once its line is there. Whoever sends the
+   * same one waits for this. Where the agent asks something first, as whether to trust the folder, it is not sent. Until then
+   * others may type there, as for the answer to that.
+   */
+  first(pane: string, given: Message, access: AbortSignal, begins?: Begins): Promise<Receipt> {
+    return this.receipts.once(given.request, async () => {
+      try {
+        let look: Look | null = null, stands = 0;
+        for (const end = Date.now() + STARTS_MS; stands < STANDS; await Bun.sleep(STARTED_MS)) {
+          if (access.aborted || this.#ended) return { result: "refused", why: "failed" };
+          look = await this.questions.look(pane).catch(() => null);
+          if (look?.question) return { result: "refused", why: "question" };
+          stands = look && !look.early && line(look) ? stands + 1 : 0;
+          if (stands < STANDS && Date.now() > end) return { result: "refused", why: look ? "no_input" : "no_agent" };
+        }
+      } catch { return { result: "refused", why: "failed" }; }
+      return this.#inTurn(pane, async () => this.#ended ? { result: "refused", why: "failed" } : this.#message(pane, given, access), begins);
+    });
+  }
+
   stop(pane: string, { request }: Stop, access?: AbortSignal, begins?: Begins): Promise<Receipt> {
     return this.#once(pane, request, () => this.#stop(pane, request, access), begins);
   }
@@ -210,11 +237,14 @@ export class Talk {
   }
 
   #once(pane: string, request: string, act: () => Promise<Result>, begins?: Begins): Promise<Receipt> {
-    return this.receipts.once(request, () => this.turns.take(pane, async () => {
+    return this.receipts.once(request, () => this.#inTurn(pane, act, begins));
+  }
+  #inTurn(pane: string, act: () => Promise<Result>, begins?: Begins): Promise<Result> {
+    return this.turns.take(pane, async () => {
       const ends = begins?.(), result = await act();
       ends?.(result);
       return result;
-    }));
+    });
   }
 
   async #answer(pane: string, { question: id, options, text, over }: Answer, access?: AbortSignal): Promise<Result> {

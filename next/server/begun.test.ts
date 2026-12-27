@@ -13,13 +13,13 @@ const PROGRAM = process.platform === "win32" ? "whoami" : "expr";
 Object.assign(claude, { start: () => [PROGRAM] });
 afterAll(() => { Object.assign(claude, was); rmSync(root, { recursive: true }); });
 
-/** Starts an agent with `text` where the shell calls itself so, and sends the same message as the page does. */
-async function begin(shell: string, text: string) {
+/** Starts an agent with `text` where the shell calls itself so, and sends the same message as the page does. `shows`: what stands there after so many times of typing, of an agent from the first on. */
+async function begin(shell: string, text: string, shows: (typed: number) => string = () => "$") {
   const typed: string[] = [], folder = mkdtempSync(join(root, "pc-")), none = (): never => { throw new Error("Nothing else is asked for"); };
   const runtime = {
-    kind: "herdr", history: none, open: none, watched: none, seen: none, state: async () => ({ agent: null, status: "idle", mark: "1", since: null }),
+    kind: "herdr", history: none, open: none, watched: none, seen: none, state: async () => ({ agent: typed.length ? "claude" : null, status: typed.length > 2 ? "working" : "idle", mark: `${typed.length}`, since: null }),
     read: async () => ({ version: "1", workspaces: [], tabs: [], marks: new Map(), panes: [{ kind: "pane", id: "p", agent: null, status: "idle", given: null, titled: null, terminal: "1", folder: root }] }),
-    screen: async () => "$", change: async () => "p", running: async () => ({ folder: root, processes: [{ pid: 2 ** 30, argv: [shell] }], session: null }),
+    screen: async () => shows(typed.length), change: async () => "p", running: async () => ({ folder: root, processes: [{ pid: 2 ** 30, argv: [shell] }], session: null }),
     type: async (_: string, input: Parameters<Runtime["type"]>[1]) => { typed.push("command" in input ? input.command! : JSON.stringify(input)); },
   } as unknown as Runtime;
   const next = createNext(runtime, folder), request = crypto.randomUUID();
@@ -36,9 +36,15 @@ it("starts an agent with its first message in every shell that is known to hand 
     expect([shell, made, receipt.result, typed.length, words]).toEqual([shell, { pane: "p" }, "delivered", 1, "Fix the login\nand its tests"]);
     expect(typed[0]).toMatch(shell === "-fish" ? /(?:expr|whoami\.exe'?) \(command cat '[^']+' \| string collect\)$/ : /(?:expr|whoami\.exe'?) "\$\(command cat '[^']+'\)"$/);
   }
-  const { receipt, typed, words } = await begin("nu", "Fix the login");
-  expect([receipt, words, typed.length]).toEqual([expect.objectContaining({ result: "refused", why: "failed" }), null, 1]);
-  expect(typed[0]).not.toContain("Fix");
+}, 30_000);
+
+it("types the first message into the line of its agent once that is there, where the command could not take it, and into no question", async () => {
+  const [line, trust] = await Promise.all(["2.1.354-input-draft.ansi", "2.1.356-trust.txt"].map((name) => Bun.file(join(import.meta.dir, "../agents/claude/recordings", name)).text())) as [string, string];
+  const text = "Fix 로그인\nand 100% of its tests", sent = await begin("nu", text, (typed) => typed === 0 ? "$" : line.replace("leftover 글", typed === 2 ? text.replace("\n", "\n  ") : ""));
+  expect([sent.receipt.result, sent.words, sent.typed.slice(1)]).toEqual(["delivered", null, [JSON.stringify({ text }), JSON.stringify({ key: "enter" })]]);
+  expect(sent.typed[0]).not.toContain("Fix");
+  const asked = await begin("cmd.exe", text, (typed) => typed === 0 ? "$" : trust);
+  expect([asked.receipt, asked.words, asked.typed.length]).toEqual([expect.objectContaining({ result: "refused", why: "question" }), null, 1]);
 }, 30_000);
 
 it("lets no agent take the words for an option, a file or a command of its own", async () => {

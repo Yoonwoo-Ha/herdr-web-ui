@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Chats } from "./chats.ts";
 import type { Found, Runtime } from "./runtime.ts";
 import { Turns } from "./turns.ts";
-import { change, conversations, installed, told } from "./work.ts";
+import { change, conversations, installed, type Tells, told } from "./work.ts";
 
 it("offers the conversations of a folder by what they were about, and says which is open", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "work-"))), before = process.env["CLAUDE_CONFIG_DIR"];
@@ -53,14 +53,14 @@ it("offers the conversations of a folder by what they were about, and says which
 });
 
 it("hands the first message to an agent by the shells of Windows too, but not to a batch file, which would cut it", () => {
-  const root = mkdtempSync(join(tmpdir(), "it's first-")), went: boolean[] = [], tells = { place: root, went: (_: string, stands: boolean) => { went.push(stands); } };
+  const root = mkdtempSync(join(tmpdir(), "it's first-")), went: string[] = [], tells: Tells = { place: root, went: (_, how) => { went.push(how); } };
   const text = `-it's "here" $HOME \`ls\` %PATH% & !! 한글\n  second \\"line\\" C:\\shop\\`, start = (words = text) => ({ agent: "claude", first: { request: crypto.randomUUID(), text: words } });
   try {
     const one = start(), typed = told("pwsh.exe", "C:\\bin\\claude.exe", one, tells);
     expect(typed).toBe(` (Get-Content -Raw -Encoding UTF8 -LiteralPath '${join(root, one.first.request).replaceAll("'", "''")}')`);
     expect(readFileSync(join(root, one.first.request), "utf8")).toBe(` ${text}`);
     expect([told("pwsh.exe", "C:\\bin\\claude.cmd", start(), tells), told("cmd.exe", "C:\\bin\\claude.exe", start(), tells)]).toEqual(["", ""]);
-    expect(went).toEqual([true, false, false]);
+    expect(went).toEqual(["told", "later", "later"]);
     if (process.platform !== "win32") return;
     // all of a command has less room there than anywhere else
     expect(told("pwsh.exe", "C:\\bin\\claude.exe", start("long ".repeat(7_000)), tells)).toBe("");
