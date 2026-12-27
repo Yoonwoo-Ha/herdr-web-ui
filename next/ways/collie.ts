@@ -487,6 +487,8 @@ async function walk(browser: Browser, way: Way): Promise<string[]> {
   const ovis = await startOvis(runtime, way.claude === "missing" ? null : programs, way.env);
   try { return await walkIn(ovis, browser, way); } finally { await ovis.end(); }
 }
+/** WebKit alone says this of a page that is left while it asks its cache for something, also where the page has caught that. */
+const LEFT = "Cache API operation failed: Context is stopped";
 async function walkIn(ovis: Ovis, browser: Browser, way: Way): Promise<string[]> {
   const faults: string[] = [], context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "ko-KR", colorScheme: "dark" });
   const heard = (): Heard[] => { try { return readFileSync(join(ovis.home, "stand-in.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as Heard); } catch { return []; } };
@@ -496,7 +498,7 @@ async function walkIn(ovis: Ovis, browser: Browser, way: Way): Promise<string[]>
     if (way.claude === "signed out") file("signed-out");
     context.setDefaultTimeout(10_000);
     const page = await context.newPage();
-    page.on("pageerror", (error) => { if (!/access control checks|ResizeObserver loop/.test(error.message)) faults.push(`On the page: ${error}`); });
+    page.on("pageerror", (error) => { if (!/access control checks|ResizeObserver loop/.test(error.message) && !(browser.browserType().name() === "webkit" && String(error) === LEFT)) faults.push(`On the page: ${error}`); });
     const walked = way.walk({ page, ovis, heard, file, wrong: (fault) => faults.push(`${now}: ${fault}`), step: (name) => { now = name; } });
     await Promise.race([walked, Bun.sleep(LIMIT_MS).then(() => { throw new Error(`Took more than ${LIMIT_MS / 1000} s`); })]).catch(async (error: unknown) => {
       faults.push(`${now}: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);

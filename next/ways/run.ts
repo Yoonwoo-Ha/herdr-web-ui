@@ -25,6 +25,8 @@ const DIST = join(import.meta.dirname, "../../dist");
 const LIMIT_MS = 45_000;
 /** What WebKit reports though the page did nothing wrong: a request that a reload ended, and heights that settle a frame later. */
 const NOISE = /access control checks|ResizeObserver loop/;
+/** WebKit alone says this of a page that is left while it asks its cache for something, also where the page has caught that. */
+const LEFT = "Cache API operation failed: Context is stopped";
 /**
  * So many bytes (gzip) may come before the page shows anything: the page, what it starts with, and its style. What only
  * some screens need is fetched later (next/client/later.ts). About 163,000 on 26 December 2026, a seventh of the earlier
@@ -71,7 +73,7 @@ async function walk(browser: Browser, way: Ways[string]): Promise<void> {
     page.reload = async (...how) => { await given(); return reload(...how); };
     // a CI runner opens a dozen pages at once, and then a tap alone can take five seconds
     context.setDefaultTimeout(10_000);
-    page.on("pageerror", (error) => { if (!NOISE.test(error.message) && !way.noise?.test(error.message)) faults.push(String(error)); });
+    page.on("pageerror", (error) => { if (!NOISE.test(error.message) && !(browser.browserType().name() === "webkit" && String(error) === LEFT) && !way.noise?.test(error.message)) faults.push(String(error)); });
     const walked = way.walk({ page, pc: pcs.get("")!, pcs, open: async (path = "/pane/pay") => { await page.goto(server.url.origin + path); } });
     await Promise.race([walked, Bun.sleep(LIMIT_MS).then(() => { throw new Error(`Took more than ${LIMIT_MS / 1000} s`); })]);
     if (faults.length > 0) throw new Error(faults.join("\n"));
