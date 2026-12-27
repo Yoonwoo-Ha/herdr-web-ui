@@ -14537,6 +14537,41 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     equal(await page.evaluate("localStorage.getItem('ovis:next-alerts')"), null);
   } },
 
+  "what somebody asks for beside a watch is told at its end, after an error they did not want to hear of and where nobody saw it begin": { size: { width: 1280, height: 800 }, async walk({ page, pc, open }) {
+    const agent = { id: "agy", name: "Antigravity" }, title = "Watch the build", news = note(page).getByText(title);
+    pc.gone("question:q1");
+    await page.addInitScript(played);
+    await page.addInitScript(`localStorage.setItem("ovis:alert-filters", '{"error":false}')`);
+    pc.change("retry", { agent, title, status: "working", since: Date.now() - 1_000 });
+    await elsewhere(page, open);
+    await wakes(page);
+    let step = 0;
+    const comes = async (change: Parameters<ScriptedPc["change"]>[1]): Promise<void> => {
+      pc.change("retry", { since: Date.now(), continued: undefined, failed: undefined, ...change });
+      pc.change("count", { title: `Step ${++step}` });
+      await see(page.getByRole("heading", { name: `Step ${step}`, exact: true }));
+    };
+    /** It has sounded so often, and does not once more: another sound would come a second later, and stay where a note goes away by itself. */
+    const notes = async (times: number): Promise<void> => { await until(async () => (await heard(page)).length >= 2 * times); await Bun.sleep(1_500); equal((await heard(page)).length, 2 * times); };
+    await comes({ status: "done", backgroundCount: 1 });
+    await see(news);
+    await notes(1);
+    // between two readings of the list somebody asked for something, and it ended
+    await comes({ status: "done", backgroundCount: 1 });
+    await notes(2);
+    // the watch did that alone here, which is no news
+    await comes({ status: "done", continued: true, backgroundCount: 1 });
+    await notes(2);
+    await comes({ status: "working", backgroundCount: 1 });
+    await gone(news);
+    await comes({ status: "done", failed: true, backgroundCount: 1 });
+    await notes(2);
+    await comes({ status: "working", backgroundCount: 1 });
+    await comes({ status: "done", continued: true, backgroundCount: 1 });
+    await see(news);
+    await notes(3);
+  } },
+
   "a page that is open shows its alerts by itself where no push brings them, and takes them back": { size: { width: 1280, height: 800 }, async walk({ page, pc, pcs, open }) {
     const mini = pcs.get("mini")!, context = page.context();
     await context.addInitScript(alone, false);

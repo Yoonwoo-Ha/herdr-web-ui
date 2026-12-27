@@ -238,7 +238,16 @@ it("lets the OmO lifecycle end a retry and still reports a terminal failure", as
   reply("error");
   life("waiting_human");
   await read();
-  expect(await read()).toMatchObject({ status: "done", failed: true, said: "Limit" });
+  const failed = await read();
+  expect(failed).toMatchObject({ status: "done", failed: true, said: "Limit" });
+  // an error on what was asked for just now, and one on the way of a watch after that
+  expect(failed.continued).toBeUndefined();
+  life("running");
+  expect((await read()).status).toBe("working");
+  reply("error");
+  life("waiting_human");
+  await read();
+  expect(await read()).toMatchObject({ status: "done", failed: true, continued: true });
 });
 
 it("takes the turn from the record that OmO's process holds, whatever its file is called, and asks no terminal for it", async () => {

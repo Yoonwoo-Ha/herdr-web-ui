@@ -99,7 +99,9 @@ class Caller {
     if (status === "blocked" && !question && before?.question && !onlyForPage(pane)) return;
     const ended = status === "done" && !pane.previous ? pane.failed ? "failed" : "finished" : null;
     const kind = question || handed ? "question" : ended, mark = question ? markOf(question) : handed ? `page ${handed.at}` : ended;
-    if (before && before.mark === mark && (kind === "question" || (pane.since ?? 0) - (before.pane.since ?? 0) < MENDED_MS)) {
+    // beside a watch each end keeps its time: a later one is of what somebody asked for since, though nobody saw it begin
+    const isNext = ended !== null && !!before?.pane.backgroundCount && !pane.continued && (pane.since ?? 0) > (before.pane.since ?? Infinity);
+    if (before && !isNext && before.mark === mark && (kind === "question" || (pane.since ?? 0) - (before.pane.since ?? 0) < MENDED_MS)) {
       // who wants to hear of it again hears of what comes from now on
       if (before.pane.quiet && !pane.quiet) before.due = Infinity;
       Object.assign(before, { pane, question, told: before.told || pane.finish === "told" });
@@ -109,6 +111,8 @@ class Caller {
     if (!kind || !mark) return;
     // a finish that stood there already when Ovis was started is old news; a question is not
     const worked = kind === "finished" && began !== undefined ? now - began : 0, old = kind !== "question" && now < this.begun;
+    // nothing was told of what somebody asked for since: its own end may come only out of a watch
+    if (kind === "failed" && !pane.continued) for (const all of [this.#delivered, this.#pending]) all.delete(id);
     const has = kind === "finished" && pane.continued ? this.#delivered.get(id) ?? [] : [];
     const pending = kind === "finished" && pane.continued ? this.#pending.get(id) ?? [] : [];
     if (kind === "finished") { this.#delivered.set(id, has); this.#pending.set(id, pending); }

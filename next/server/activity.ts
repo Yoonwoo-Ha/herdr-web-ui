@@ -59,7 +59,7 @@ export async function activity(runtime: Runtime, chats: Chats, pane: Pane, agent
   const end = entries.findLast(({ type }) => type !== "files");
   const failed = state?.failed || pane.failed || (end?.type === "note" && end.failed && (!state?.at || !end.at || end.at >= state.at));
   const said = lineOf(failed ? end : entries.findLast((entry) => entry.type === "text" && entry.text !== ""));
-  const continued = !failed && finished !== undefined && prompt === finished;
+  const continued = finished !== undefined && prompt === finished;
   const since = confirmed ? now : reported ? state?.at ?? pause : pane.since ?? state?.at ?? end?.at ?? undefined;
   return { ...current, finished: prompt, shown: {
     status: reported || was?.status === "working" ? "done" : status,

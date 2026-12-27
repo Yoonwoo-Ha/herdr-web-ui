@@ -154,7 +154,7 @@ export const Pane = z.object({
   background: z.optional(z.boolean()),
   /** Jobs left running independently of the turn at the prompt. */
   backgroundCount: z.optional(z.number()),
-  /** A watch woke it after the last finished turn, with no further message from the person. */
+  /** A watch woke it after the last finished turn, with no further message from the person. Also of a turn that an error ended. */
   continued: z.optional(z.literal(true)),
   /** A completion that predates the first reading, even if its record arrived later. */
   previous: z.optional(z.literal(true)),

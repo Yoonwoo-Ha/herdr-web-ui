@@ -21,7 +21,7 @@ const placeOf = ({ address, pane }: Item): string => `${address}|${pane.id}`;
 const restOf = ({ status, failed, previous }: Pane): "failed" | "done" | null => previous ? null : failed ? "failed" : status === "done" ? "done" : null;
 
 /** What was known of a pane before: since when it works, over the questions asked meanwhile, or worked until its rest, null where nobody saw it begin; and what of its rest is told: `failed` leaves nothing to tell, after `done` an error is still news. */
-interface Known { /** Whether the finish of what somebody asked for reached them, here or by an alert: what goes on by itself after that ends without a word. */ notified: boolean; /** The same for its sound, which may come before the alert. */ sounded: boolean; spoken: boolean; busy: boolean; working: number | null; told: ReturnType<typeof restOf>; /** The same for what a screen reader said of it. */ said: ReturnType<typeof restOf> }
+interface Known { /** The end it rests on, where a watch ran beside it. */ end: number | undefined; /** Whether the finish of what somebody asked for reached them, here or by an alert: what goes on by itself after that ends without a word. */ notified: boolean; /** The same for its sound, which may come before the alert. */ sounded: boolean; spoken: boolean; busy: boolean; working: number | null; told: ReturnType<typeof restOf>; /** The same for what a screen reader said of it. */ said: ReturnType<typeof restOf> }
 
 /**
  * What happened in the panes nobody looks at, since the page is looked at. What was there before is no news, nor what
@@ -100,6 +100,8 @@ export class News {
       if (this.#sees(item) || !now(item)) continue;
       // who waits for an answer comes before what is done, but never in the place of what somebody reads
       const done = waits(item) ? items.findIndex((one, i) => i > 0 && !waits(one)) : -1;
+      // the end before it says nothing more
+      if (!waits(item)) { const before = items.findIndex((one) => !waits(one) && placeOf(one) === placeOf(item)); if (before >= 0) { items[before] = item; continue; } }
       items.splice(done < 0 ? items.length : done, 0, item);
     }
     this.#set(items);
@@ -117,22 +119,25 @@ export class News {
       if (pane.kind !== "pane" || !pane.agent) continue;
       const question = questions.get(pane.id), rest = restOf(pane), before = all?.get(pane.id), busy = question !== undefined || pane.status === "working" || pane.status === "blocked";
       // kept while it rests: the PC may learn only later when the turn really ended
-      const working = busy ? before?.busy ? before.working : pane.status === "working" ? pane.since ?? null : null : rest && before ? before.working : null;
+      // what somebody asked for beside a watch may begin and end between two readings of the list: then only this end is a later one
+      const isNext = rest !== null && !pane.continued && before?.end !== undefined && (pane.since ?? 0) > before.end, told = isNext ? null : before?.told, said = isNext ? null : before?.said;
+      const working = isNext ? pane.since! : busy ? before?.busy ? before.working : pane.status === "working" ? pane.since ?? null : null : rest && before ? before.working : null;
       const page = pane.handed && `${address}|${pane.id} page ${pane.handed.at}`, asked = question ? `${address}|${question.id}` : page;
       // what its screen asks comes first, and the page that waits is told again after that
       if (question && page) for (const told of [this.#asked, this.#said]) told.delete(page);
       const isNew = (told: Known["told"] | undefined): boolean => rest !== null && (told === null || (rest === "failed" && told === "done"));
       // Remember what reached somebody across automatic turns. A short first turn may not have qualified.
       const repeats = rest === "done" && pane.continued;
-      const news = asked ? !this.#asked.has(asked) && wantsQuestion(question) : !(repeats && before?.notified) && isNew(before?.told) && wantsRest(pane, working);
-      const aloud = asked ? !this.#said.has(asked) && wantsQuestion(question, alertsOf) : !(repeats && before?.spoken) && isNew(before?.said) && wantsRest(pane, null, alertsOf);
+      const news = asked ? !this.#asked.has(asked) && wantsQuestion(question) : !(repeats && before?.notified) && isNew(told) && wantsRest(pane, working);
+      const aloud = asked ? !this.#said.has(asked) && wantsQuestion(question, alertsOf) : !(repeats && before?.spoken) && isNew(said) && wantsRest(pane, null, alertsOf);
       // one that cannot be read yet may turn out to ask for something they do want to hear of
       if (asked && (first || news || question?.options.length !== 0)) this.#asked.add(asked);
       if (asked && (first || aloud || question?.options.length !== 0)) this.#said.add(asked);
       const tells = (news: boolean, told: Known["told"] | undefined): Known["told"] => rest && (first || told === undefined ? "failed" : news || pane.finish === "told" ? rest : told);
       const carried = (was: boolean | undefined, sent: boolean, beforeTold: Known["told"] | undefined): boolean =>
-        rest !== "done" ? !!was : !!((repeats && was) || (beforeTold === rest && was) || (!asked && sent && !first && !pane.quiet && !silent));
-      known.set(pane.id, { busy, working, notified: carried(before?.notified, news && (!old || alertsNow() === "on"), before?.told), sounded: carried(before?.sounded, news, before?.told), spoken: carried(before?.spoken, aloud && !old, before?.said), told: tells(news, before?.told), said: tells(aloud, before?.said) });
+        // an error that ended what somebody asked for since: nothing was told of that, and its own end may come out of a watch
+        rest === "failed" && !pane.continued ? false : rest !== "done" ? !!was : !!((repeats && was) || (beforeTold === rest && was) || (!asked && sent && !first && !pane.quiet && !silent));
+      known.set(pane.id, { end: rest && pane.backgroundCount ? pane.since : undefined, busy, working, notified: carried(before?.notified, news && (!old || alertsNow() === "on"), told), sounded: carried(before?.sounded, news, told), spoken: carried(before?.spoken, aloud && !old, said), told: tells(news, told), said: tells(aloud, said) });
       if ((!news && !aloud) || first || pane.quiet || silent) continue;
       const key = asked ?? `${address}|${pane.id} ${rest} ${pane.since}`, shown = !document.hidden && `${address}|${pane.id}` === this.#looked;
       if (aloud && !old && !this.#sees({ key, address, pane, question })) this.say({ key, address, pane, question }, [workspacesOf(view).find(({ panes }) => panes.includes(pane.id))?.name, this.pcs.views().length > 1 && view.name].filter(Boolean).join(" · "));
