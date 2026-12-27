@@ -1,4 +1,4 @@
-// `bun scripts/bench/next-client.ts [--runs 10] [--surface desktop|phone] [--input empty|usual|heavy] [--only start|actions|terminal|rarer] [--dist <folder>] [--out <file>]` measures what the page of the new screens (next/client) does
+// `bun scripts/bench/next-client.ts [--runs 10] [--surface desktop|phone] [--input empty|usual|heavy] [--only start|actions|terminal|rarer|rarest] [--dist <folder>] [--out <file>]` measures what the page of the new screens (next/client) does
 // for what people do most, built as a PC serves it (`bun run build`), in Chromium against the scripted PCs of next/ways.
 // The PC and the page share one clock, so a time goes from the moment the PC said something, or somebody pressed, to the
 // start of the frame after the one that shows it. Beside it stand the main thread's work, how often the page was laid out,
@@ -456,6 +456,83 @@ async function rarer(scene: Scene): Promise<void> {
   });
 }
 
+/** What people do least often: the lists behind / and @, a question beside the chat, the model, the settings, the accounts, a pairing code, and a search in the terminal. */
+async function rarest(scene: Scene): Promise<void> {
+  const { page, pc, cdp, surface } = scene, line = page.locator(".composer [role=combobox]").first(), offers = page.locator("#commands");
+  const done = (doing: Promise<unknown>): void => { doing.catch((error: unknown) => console.error(error)); };
+  const rests = (): Promise<unknown> => rested(cdp, pc);
+  const closes = async (what: Locator): Promise<void> => {
+    await page.keyboard.press("Escape");
+    await what.waitFor({ state: "hidden" });
+    await rests();
+  };
+  await rests();
+  const empties = async (): Promise<void> => {
+    await line.fill("");
+    await offers.waitFor({ state: "detached" });
+    await rests();
+  };
+  await measure(scene, "message box: the commands", () => toldUntil(page, "clear", () => done(line.fill("/cl"))), { after: empties });
+  await measure(scene, "message box: the files", () => toldUntil(page, "payments.ts", () => done(line.fill("see @pay"))), { after: empties });
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  await measure(scene, "a question beside the chat", (round) => toldUntil(page, `Beside ${round} here`, () => done(send.evaluate((button) => { if (button instanceof HTMLElement) button.click(); }))), { before: async (round) => {
+    pc.aside = { answer: `Beside ${round} here` };
+    await line.fill(`/btw what is ${round}?`);
+    await rests();
+  }, after: async () => {
+    const side = page.locator("section.side");
+    await side.getByRole("button", { name: "Close", exact: true }).first().click();
+    await side.waitFor({ state: "detached" });
+    await rests();
+  } });
+  const models = page.getByRole("dialog", { name: "Model and reasoning" });
+  await measure(scene, "the models are opened", () => pressed(page.locator(".composer").getByRole("button", { name: /Opus/ }), { where: "[role=dialog]", text: "Haiku" }), { after: () => closes(models) });
+
+  const terminal = page.getByRole("search").getByRole("searchbox");
+  await goes(page, "/next/pane/pay/terminal");
+  await page.locator("section.terminal", { hasText: "ready-to-go" }).first().waitFor();
+  await page.getByRole("button", { name: "More", exact: true }).first().click();
+  await page.getByText("Find in terminal").click();
+  await terminal.waitFor();
+  await measure(scene, "terminal: a word is looked for", (round) => toldUntil(page, `/${100 + round}`, () => done(terminal.press("Enter"))), { before: async (round) => {
+    pc.onFind = () => ({ total: 100 + round, at: null, behind: 0 });
+    await terminal.fill(`door ${round}`);
+    await rests();
+  } });
+  // on a phone it gives its place in the history back as it goes, and that is to be over before the page goes on
+  await closes(terminal);
+
+  // beside the list of a desktop stands a chat: a terminal would take the Escape that closes what is over it
+  const list = surface.name === "phone" ? "/next/" : "/next/pane/pay", strip = page.getByRole("button", { name: /^Subscription usage/ }).first();
+  await goes(page, list);
+  const usage = page.getByRole("dialog", { name: "Subscription usage" }), settings = page.getByRole("dialog", { name: "Settings", exact: true });
+  await measure(scene, "the accounts are opened", () => pressed(strip, { where: "[role=dialog]", text: "sam@example.com" }), { before: async () => {
+    await strip.focus();
+    await rests();
+  }, after: () => closes(usage) });
+  await measure(scene, "the settings are opened", () => pressed(page.locator("a[href='/next/settings']").first(), { where: "[role=dialog]", text: "Appearance" }), { after: async () => {
+    await goes(page, list);
+    await settings.waitFor({ state: "hidden" });
+    await rests();
+  } });
+  await goes(page, "/next/settings");
+  const search = settings.getByRole("searchbox", { name: "Search settings" });
+  await search.waitFor();
+  await measure(scene, "settings: a word is looked for", () => toldUntil(page, "Tokyo Night", () => done(search.fill("tokyo"))), { before: async () => {
+    await search.fill("");
+    await settings.getByRole("region", { name: "Search results" }).waitFor({ state: "detached" });
+    await rests();
+  } });
+  await search.fill("");
+  await goes(page, "/next/settings/devices");
+  const code = page.getByRole("dialog", { name: "Add a connection" });
+  await measure(scene, "a pairing code is made", () => pressed(code.getByRole("button", { name: "Get a pairing code" }), { where: "[role=dialog] output" }), { before: async () => {
+    await page.getByRole("button", { name: "Add a connection" }).click();
+    await code.waitFor();
+    await rests();
+  }, after: () => closes(code) });
+}
+
 /** What a page fetches before it shows anything, packed as it is sent: as the walks weigh it (next/ways/run.ts), without its words. */
 async function firstLoad(dist: string): Promise<number> {
   const page = await Bun.file(join(dist, "next/index.html")).text();
@@ -478,12 +555,12 @@ async function main(): Promise<void> {
   if (surfaces.length === 0 || inputs.length === 0) throw new Error("--surface is desktop or phone, --input is empty, usual or heavy");
   const runs = Number(values.runs);
   if (!Number.isInteger(runs) || runs < 1) throw new Error(`--runs takes a positive whole number, not ${values.runs}`);
-  if (!["start", "actions", "terminal", "rarer", undefined].includes(values.only)) throw new Error("--only is start, actions, terminal or rarer");
+  if (!["start", "actions", "terminal", "rarer", "rarest", undefined].includes(values.only)) throw new Error("--only is start, actions, terminal, rarer or rarest");
   const build = await buildOf(dist), before = load1(), rows: Row[] = [], failed: { surface: string; input: string; what: string; reason: string }[] = [];
   const browser = await chromium.launch(process.env["CHROME_PATH"] ? { executablePath: process.env["CHROME_PATH"] } : {});
   try {
     for (const surface of surfaces) for (const input of inputs) {
-      for (const [what, path, text, act] of [["start", "", "", null], ["actions", "/next/pane/pay", `pay ${input.entries - 1}:`, actions], ["terminal", "/next/pane/pay/terminal", "ready-to-go", terminal], ["rarer", "/next/pane/pay", `pay ${input.entries - 1}:`, rarer]] as const) {
+      for (const [what, path, text, act] of [["start", "", "", null], ["actions", "/next/pane/pay", `pay ${input.entries - 1}:`, actions], ["terminal", "/next/pane/pay/terminal", "ready-to-go", terminal], ["rarer", "/next/pane/pay", `pay ${input.entries - 1}:`, rarer], ["rarest", "/next/pane/pay", `pay ${input.entries - 1}:`, rarest]] as const) {
         if ((values.only ?? what) !== what || (input.entries === 0 && what !== "start")) continue;
         const pcs = shopOf(input), pc = pcs.get("")!, server = serve(() => pcs, dist), origin = server.url.origin;
         pc.terminal("pay").print("ready-to-go\r\n");
