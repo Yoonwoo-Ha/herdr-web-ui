@@ -39,7 +39,7 @@ export function PointMenu({ x, y, title, place, keys, onClose, onClickCapture, .
 }
 
 /** The menu of `More` at its button, for a mouse. */
-export function PcMenu({ button, tapped, align = "end", ...rows }: Rows & { tapped: boolean; align?: "start" | "end" | undefined; button: ReactElement }) {
+export function PcMenu({ button, head, tapped, align = "end", ...rows }: Rows & { tapped: boolean; align?: "start" | "end" | undefined; button: ReactElement; head?: ReactNode }) {
   const [open, setOpen] = useState(tapped);
   useBack(() => setOpen(false), open && handy());
   return (
@@ -47,7 +47,7 @@ export function PcMenu({ button, tapped, align = "end", ...rows }: Rows & { tapp
       <Menu.Trigger render={button} />
       <Menu.Portal>
         <Menu.Positioner align={align} sideOffset={1}>
-          <Menu.Popup className={POPUP}><Items {...rows} /></Menu.Popup>
+          <Menu.Popup className={POPUP}>{head && <p className="-mx-1 mb-1 border-b border-hair px-3 pt-1 pb-2 font-mono text-xs text-dim wrap-anywhere">{head}</p>}<Items {...rows} /></Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>
     </Menu.Root>

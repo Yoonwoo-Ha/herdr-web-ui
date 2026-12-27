@@ -24,7 +24,7 @@ const NOTHING = /^(?:4b825dc642cb6eb9a060e54bf8d69288fbee4904|6ef19b41225c5369f1
 const MOST = 2_000;
 
 /** What stands before the note in the message, in the words of today's Ovis. A name is a JSON string, so that it is one line whatever it holds. */
-export function quoteOf({ n, what, text: all }: Line, path: string, pc: string, { root, main, from }: Pick<Changes, "root" | "main" | "from">): string {
+export function quoteOf({ n, what, text: all }: Line, path: string, pc: string, { root, main, from, to }: Pick<Changes, "root" | "main" | "from" | "to">): string {
   const text = all.slice(0, MOST);
   const named = (name: string): string => JSON.stringify(name).replace(/[\u2028\u2029\u0085]/g, (sign) => `\\u${sign.charCodeAt(0).toString(16).padStart(4, "0")}`);
   // longer than any run of them in the line, which so cannot end it
@@ -34,7 +34,7 @@ export function quoteOf({ n, what, text: all }: Line, path: string, pc: string, 
   return [
     `Diff note on ${named(path)}, ${what === "removed" ? "deletions" : "additions"} side, line ${n} (${what})`,
     `PC ${named(pc)}, repository ${named(root)}`,
-    `Compared as captured: working tree ${NOTHING.test(from) ? "before the first commit" : main === null ? `on HEAD ${from}` : `since ${from}, where the branch left ${named(main)}`}`,
+    `Compared as captured: ${to !== undefined && to !== "staged" ? `commits ${from}..${to}` : `${to ?? "working tree"} ${NOTHING.test(from) ? "before the first commit" : main === null ? `on HEAD ${from}` : `since ${from}, where the branch left ${named(main)}`}`}`,
     ...blank ? ["The line holds only whitespace, written below as a JSON string."] : [],
     ...all.length > MOST ? [`Only the first ${MOST} of its ${all.length} characters follow.`] : [],
     fence, blank ? named(text) : text, fence,

@@ -99,6 +99,8 @@ export const settings = {
   get fileUi() { const size = fileSize(); return size === null ? null : size / 14; },
   /** A long line of a file goes on below. */
   get wraps() { return all["wrapCode"] === true; },
+  /** What changed in a file stands beside what it was, where there is room for both. */
+  get besides() { return all["diffStyle"] === "split"; },
   get uiFont() { return font(saved("ovis:ui-font")); },
   get chatFont() { return font(all["chatFontFamily"]); },
   get chatWidth() { return oneOf("chatWidth", ["narrow", "wide", "full"]); },

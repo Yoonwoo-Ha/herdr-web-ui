@@ -23,7 +23,7 @@ export interface BoxProps { pc: PcView; pane: Pane; ends: Ends; covered?: boolea
 
 /** A box that hangs on a pane: what it shows, by name and place, and its tools. */
 export const Frame = ({ icon: Icon, name, place, whole, tools, said, before, after, onPointerDown, children }: Pick<Ends, "before" | "after"> & { icon: LucideIcon; name: string; place?: ReactNode; /** All of the path that `place` is a part of. */ whole?: string; tools?: ReactNode; said?: string | null; onPointerDown?: PointerEventHandler | undefined; children: ReactNode }) => (
-  <section className={`box h-full min-w-0 ${CARD}`} aria-label={name} onPointerDown={onPointerDown}>
+  <section className={`box h-full min-h-0 min-w-0 flex-1 ${CARD}`} aria-label={name} onPointerDown={onPointerDown}>
     <header className="flex-none border-b border-hair bg-chrome pt-safe wide:pt-0">
       <div className="flex h-12.75 items-center gap-1 px-safe-3 wide:h-8 wide:pr-0.75 wide:pl-2.5 wide:text-xs wide:touch:h-11">
         {before || <Icon size={16} className="mr-1 flex-none text-dim wide:size-3.5" />}
@@ -39,5 +39,5 @@ export const Frame = ({ icon: Icon, name, place, whole, tools, said, before, aft
 export const Note = ({ children }: { children: ReactNode }) => <p className="m-auto min-h-0 max-w-full overflow-y-auto p-8 text-center text-dim">{children}</p>;
 /** The two or more faces of one box, one tap apart. */
 export const Switch = ({ label, children }: { label: string; children: ReactNode }) => <nav aria-label={label} className="flex flex-none gap-0.5 rounded-md bg-key p-0.5 shadow-[inset_0_0_0_1px_var(--hair)]">{children}</nav>;
-export const PART_OF_SWITCH = "flex h-6 items-center gap-1.5 rounded-sm px-3 text-xs font-semibold tracking-tight text-dim aria-pressed:bg-tab aria-pressed:text-strong aria-pressed:shadow-[inset_0_0_0_1px_var(--hair-strong)] touch:h-9";
+export const PART_OF_SWITCH = "flex h-6 items-center gap-1.5 rounded-sm px-3 text-xs font-semibold tracking-tight whitespace-nowrap text-dim aria-pressed:bg-tab aria-pressed:text-strong aria-pressed:shadow-[inset_0_0_0_1px_var(--hair-strong)] touch:h-9";
 export const ROW = "flex min-h-7 w-full items-center gap-2 rounded-md pr-2 text-left text-sm hover:bg-row-hover touch:min-h-11 touch:text-base";

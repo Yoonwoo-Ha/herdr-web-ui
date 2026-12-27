@@ -41,6 +41,11 @@ it("finds the files somebody means, in a repository without what it ignores, and
   expect([await plain.find(home, "id_rsa"), await named.find(folder, "next.md")]).toEqual([[], []]);
   named.forget();
   expect(await named.find(folder, "next.md")).toEqual(["next.md"]);
+  expect(await named.documents(folder, true)).toEqual({ files: ["docs/how to order.md", "next.md"], more: false });
+  // whoever looks for a document is told that not all of them were looked at
+  write(...Array.from({ length: 1_000 }, (_, i) => `shop/many/${i}.md`));
+  named.forget();
+  expect(await named.documents(folder, true)).toMatchObject({ files: { length: 1_000 }, more: true });
 });
 
 it("finds a file by the end of its path, whole names only, also one that Git ignores and one a Mac has named", async () => {

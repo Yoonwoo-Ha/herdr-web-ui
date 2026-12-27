@@ -3,7 +3,7 @@ import type { Hunk } from "../../protocol/patch.ts";
 /** From which sign of a line to which it is another one than before. */
 export type Mark = readonly [from: number, to: number];
 /** With less in common the two lines are not one that was changed, and all of it would be marked. */
-const COMMON = 1 / 3;
+const COMMON = 1 / 5;
 const isWord = (sign: string | undefined): boolean => sign !== undefined && /[\p{L}\p{M}\p{N}_]/u.test(sign);
 
 /** Where a changed line and the one it was differ, in whole words; null where they have little in common. */

@@ -11,12 +11,12 @@ import type { PcView } from "../pc.ts";
 import { goneOf, isHeld, paneOf } from "../pcs.ts";
 import { t } from "./words.ts";
 import { FileBox } from "./file.tsx";
-import { fixed } from "./files.ts";
+import { fixed, nameOf as fileName, placed } from "./files.ts";
 import { ChangesBox } from "./changes.tsx";
 import { Awaited } from "../awaited.tsx";
 import { type BoxProps, Frame, Note, TOOL } from "./frame.tsx";
 import { withBack, withNext } from "./back.ts";
-import { boxWidth, BROWSER, change, type Open, type Place, thingAt } from "./open.ts";
+import { boxWidth, BROWSER, change, frontOf, type Open, type Place, tabsIn, thingAt, withFront } from "./open.ts";
 import { WebBox } from "./web.tsx";
 
 const useHelper = later(() => import("../chat/helper.tsx"));
@@ -37,17 +37,32 @@ export function Box({ at, ...given }: BoxProps & Pick<Place, "at">) {
 
 /** The boxes beside a pane, one under the other, and the edge between them and it. `size`: how wide that one is to be. */
 export function Boxes({ pc, pane: beside, workspace, boxes, busy, size, resize }: { pc: PcView; pane: Pane; workspace: string; boxes: readonly Open[]; busy: RefObject<Set<number>>; size: number | null; resize: (size: number | null) => void }) {
+  const tabs = tabsIn(boxes), front = frontOf(boxes);
   return <>
     <Edge way="across" label={t.widthOfBoxes} size={size} least={(room) => room / 4} most={(room) => room * 3 / 4} resize={resize}
       className="peer pointer-events-auto relative z-10 w-0 flex-none cursor-col-resize outline-none before:absolute before:inset-y-0 before:-left-1 before:w-2 after:absolute after:top-1/2 after:-left-0.5 after:h-9 after:w-1 after:-translate-y-1/2 after:rounded-full hover:after:bg-accent focus-visible:after:bg-accent active:after:bg-accent" />
     {/* a page in a box would take the pointer from the edge */}
     <div style={{ width: boxWidth(size) }} className="pointer-events-auto flex flex-none flex-col overflow-x-hidden overflow-y-auto bg-chrome peer-active:pointer-events-none">
-      {boxes.map((box) => <OneBox key={`${workspace} ${box.id}`} pc={pc} pane={paneOf(pc, box.pane) ?? (isHeld(pc, box.pane) ? goneOf(box.pane) : beside)} workspace={workspace} box={box} busy={busy} />)}
+      {boxes.map((box, at) => <OneBox key={`${workspace} ${box.id}`} pc={pc} pane={paneOf(pc, box.pane) ?? (isHeld(pc, box.pane) ? goneOf(box.pane) : beside)} workspace={workspace} box={box} busy={busy}
+        tabs={tabs.includes(box) ? tabs : null} on={box === front || !tabs.includes(box)} order={tabs.includes(box) ? boxes.indexOf(tabs[0]!) : at} />)}
     </div>
   </>;
 }
 
-function OneBox({ pc, pane, workspace, box, busy }: { pc: PcView; pane: Pane; workspace: string; box: Open; busy: RefObject<Set<number>> }) {
+/** The files that stand in one place, by their names. */
+const Tabs = ({ workspace, tabs, box }: { workspace: string; tabs: readonly Open[]; box: Open }) => <nav aria-label={t.openFiles} className="flex flex-none gap-0.5 overflow-x-auto px-0.5 pb-0.75">{tabs.map(({ id, at }) => {
+  const name = at === "changes" ? t.changesTab : fileName(placed(decodeURIComponent(thingAt(at).slice("file/".length))).path), on = id === box.id;
+  return <div key={id} className={`group flex h-7 max-w-48 min-w-20 items-center rounded-md text-xs touch:h-11 ${on ? "bg-tab text-strong shadow-[inset_0_0_0_1px_var(--hair-strong)]" : "text-dim hover:bg-hover"}`}>
+    <button type="button" className="h-full min-w-0 flex-1 truncate pl-2.5 text-left font-medium" aria-current={on || undefined} title={name} onClick={() => change(workspace, (all) => withFront(all, id))}>{name}</button>
+    <button type="button" className="grid h-full w-6 flex-none place-items-center touch:w-9" aria-label={t.closeFile(name)} title={t.closeFile(name)} onClick={() => change(workspace, (all) => all.filter((box) => box.id !== id))}><X size={13} /></button>
+  </div>;
+})}</nav>;
+
+/** `tabs`: those it shares its place with, null where it has one alone; `on`: it is in sight. */
+function OneBox({ pc, pane, workspace, box, busy, tabs, on, order }: { pc: PcView; pane: Pane; workspace: string; box: Open; busy: RefObject<Set<number>>; tabs: readonly Open[] | null; on: boolean; order: number }) {
+  // what nobody has looked at since the page came is not read
+  const met = useRef(false);
+  if (on) met.current = true;
   const { id, at, pinned, was } = box;
   const editing = useCallback((on: boolean): void => { if (on) busy.current.add(id); else busy.current.delete(id); }, [id]);
   const pin = pinned ? t.unpin : t.pin, leaves = useRef<(() => void) | null>(null);
@@ -55,8 +70,10 @@ function OneBox({ pc, pane, workspace, box, busy }: { pc: PcView; pane: Pane; wo
     <button type="button" className={`${TOOL} aria-pressed:text-accent`} aria-label={pin} title={pin} aria-pressed={!!pinned} onClick={() => change(workspace, (all) => all.map((box) => box.id === id ? { ...box, pinned: !pinned } : box))}><Pin size={16} className={pinned ? "fill-current" : ""} /></button>
     <button type="button" className={TOOL} aria-label={t.close} title={t.close} onClick={() => { leaves.current?.(); change(workspace, (all) => all.filter((box) => box.id !== id)); }}><X size={18} /></button>
   </>;
-  return <div ref={stands} data-box={id} className="flex min-h-48 flex-1 basis-0 flex-col rounded-md p-0.75">
-    <Held of={nameOf({ at, pc, pane })} instead={(again, error) => <section className={`box h-full ${CARD}`}><div className="flex justify-end p-0.75">{after}</div><Broken again={again} error={error} /></section>}><Box pc={pc} pane={pane} at={at} ends={{
+  if (!met.current) return null;
+  return <div ref={stands} data-box={id} hidden={!on} style={{ order }} className="flex min-h-48 flex-1 basis-0 flex-col rounded-md p-0.75 [&[hidden]]:hidden">
+    {tabs && tabs.length > 1 && <Tabs workspace={workspace} tabs={tabs} box={box} />}
+    <Held of={nameOf({ at, pc, pane })} instead={(again, error) => <section className={`box h-full min-h-0 flex-1 ${CARD}`}><div className="flex justify-end p-0.75">{after}</div><Broken again={again} error={error} /></section>}><Box pc={pc} pane={pane} at={at} ends={{
       editing, leaves: (does) => { leaves.current = does; }, show: (to, meant) => change(workspace, (all) => withNext(all, box, to, meant)),
       before: was.length > 0 && <button type="button" className={`${TOOL} -ml-1.5`} aria-label={t.back} title={t.back} onClick={() => change(workspace, (all) => withBack(all, id))}><ChevronLeft size={18} /></button>,
       after,

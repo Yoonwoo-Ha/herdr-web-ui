@@ -2,7 +2,7 @@ import { type Dirent, promises } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { git } from "./changes.ts";
 
-const KEPT_MS = 10_000, FRESH_MS = 1_000, FOLDERS = 8, MOST_ENDING = 30, MOST_LIST = 16 * 1024 * 1024, MOST_FILES = 100_000, GIT_MS = 3_000;
+const KEPT_MS = 10_000, FRESH_MS = 1_000, FOLDERS = 8, MOST_ENDING = 30, MOST_DOCUMENTS = 1_000, MOST_LIST = 16 * 1024 * 1024, MOST_FILES = 100_000, GIT_MS = 3_000;
 /** Where no Git tells which files are somebody's: so many, so deep and so long at most, and nothing of these. */
 const WALK = { files: 20_000, deep: 8, ms: 1_500 }, SKIPPED = new Set([".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "target", ".next", ".cache", "Library", ".ssh", ".aws", ".gnupg", ".claude", ".codex"]);
 
@@ -30,6 +30,12 @@ export class Named {
       best.length = Math.min(best.length, most);
     }
     return best.map(({ path }) => path);
+  }
+
+  /** Those that are Markdown, by their paths, and whether there are more. */
+  async documents(folder: string, plain: boolean): Promise<{ files: string[]; more: boolean }> {
+    const all = (await this.#of(folder, false)).filter(({ path, lower }) => /\.(?:md|markdown|mdx)$/.test(lower) && !(plain && /(?:^|\/)\./.test(path))).map(({ path }) => path);
+    return { files: all.slice(0, MOST_DOCUMENTS), more: all.length > MOST_DOCUMENTS };
   }
 
   /**

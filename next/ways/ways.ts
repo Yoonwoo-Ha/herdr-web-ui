@@ -73,7 +73,7 @@ async function colours({ page, pc, open }: Way): Promise<void> {
   }
   await goes("/next/pane/pay/changes");
   for (const [, path, word] of codes) {
-    await page.getByRole("button", { name: path }).tap();
+    await page.locator(`button[aria-label="${path}"]`).tap();
     await seen(page.getByLabel(path, { exact: true }).locator('[data-s="+"]'), word);
   }
 }
@@ -8413,7 +8413,7 @@ export const WAYS: Ways = {
     await page.setViewportSize({ width: 1280, height: 800 });
     await open("/next/pane/pay");
     await page.getByRole("link", { name: "Files", exact: true }).click();
-    const box = page.locator("[data-box]");
+    const box = page.locator("[data-box]:not([hidden])");
     await box.getByRole("button", { name: "More" }).click();
     await page.getByText("New file", { exact: true }).click();
     await file.fill("wide.md");
@@ -8548,11 +8548,13 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     deepEqual([pc.files.get(below), pc.files.get(path)], ["mine", text]);
 
     await page.setViewportSize({ width: 1280, height: 800 });
-    const boxes = page.locator("[data-box]"), at = (line: string): string => `/next/pane/pay/file/${encodeURIComponent(path + line)}`;
+    const boxes = page.locator("[data-box]:not([hidden])"), at = (line: string): string => `/next/pane/pay/file/${encodeURIComponent(path + line)}`;
+    await see(boxes);
     await open(at(""));
     await page.getByRole("button", { name: "Keep it here" }).click();
     await boxes.getByRole("button", { name: "Edit" }).click();
-    await field.fill("first");
+    // the other file of that name, which somebody still writes in, has kept its tab
+    await field.nth(1).fill("first");
     await written(page);
     await open(at("#L1"));
     await field.nth(1).fill("second");
@@ -8865,7 +8867,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     for (const path of [root, other, deep]) pc.files.set(path, `this is ${path}`);
     pc.writes("pay", "See `refund.ts` and `notes.md`.");
     await open("/next/pane/pay/chat");
-    const chat = page.getByRole("log"), boxes = page.locator("[data-box]"), refund = chat.getByRole("link", { name: "refund.ts" }), notes = chat.getByRole("link", { name: "notes.md" });
+    const chat = page.getByRole("log"), boxes = page.locator("[data-box]:not([hidden])"), refund = chat.getByRole("link", { name: "refund.ts" }), notes = chat.getByRole("link", { name: "notes.md" });
     for (let n = 0; n < 2; n++) { await tap(refund); await see(boxes.getByText(`this is ${deep}`)); await Bun.sleep(200); }
     deepEqual([await boxes.count(), await boxes.getByRole("button", { name: "Back" }).count()], [1, 0]);
     await tap(boxes.getByRole("button", { name: "Keep it here" }));
@@ -8902,28 +8904,42 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     pc.change("pay", { status: "working" });
     await until(async () => await field.inputValue() === "mine");
   } },
-  "boxes beside a pane on a PC: the next file takes the place of the last, never that of a pinned one, and all stand there after a reload": { size: { width: 1280, height: 800 }, async walk({ page, open }) {
-    const boxes = page.locator("[data-box]"), names = () => page.locator("[data-box] h2 > span").allTextContents(), stand = (...wanted: string[]) => until(async () => String(await names()) === String(wanted));
+  "boxes beside a pane on a PC: each file has a tab, a pinned one a place of its own, and all stand there after a reload": { size: { width: 1280, height: 800 }, async walk({ page, open }) {
+    const boxes = page.locator("[data-box]:not([hidden])"), names = () => boxes.locator("h2 > span").allTextContents(), stand = (...wanted: string[]) => until(async () => String(await names()) === String(wanted));
+    const tabs = boxes.getByRole("navigation", { name: "Open files" }), files = (...wanted: string[]) => until(async () => String(await tabs.locator("button:not([aria-label])").allTextContents()) === String(wanted)), tab = (name: string) => tabs.getByRole("button", { name, exact: true });
     const openChanges = async (): Promise<void> => { await page.locator("main > header").getByRole("button", { name: "More", exact: true }).click(); await page.getByRole("menuitem", { name: /^Changed files/ }).click(); };
     using served = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("<h1>Payments</h1><input aria-label=note>", { headers: { "content-type": "text/html" } }) });
     await open("/next/pane/pay");
     await page.getByRole("link", { name: "Files", exact: true }).click();
+    // a single one needs no tabs
+    await stand("shop");
+    equal(await tabs.count(), 0);
     await boxes.getByRole("link", { name: "README.md" }).click();
     await stand("README.md");
+    await files("shop", "README.md");
     ok(page.url().endsWith("/next/pane/pay"));
-    await page.getByRole("button", { name: "Keep it here" }).click();
+    // pinned it stands beside the others, and what is opened from it is one of them
+    await boxes.getByRole("button", { name: "Keep it here" }).click();
+    await stand("shop", "README.md");
     await boxes.getByRole("link", { name: "처음 답" }).click();
     await stand("README.md", "idempotency.ts");
-    // the next one takes the place of the one that is not pinned, and the arrow brings that back
     await openChanges();
     await stand("README.md", "Changed files 3");
-    await boxes.nth(1).getByRole("button", { name: "Back" }).click();
+    await files("shop", "idempotency.ts", "Changes");
+    // from one to the other nothing is lost
+    await tab("idempotency.ts").click();
     await stand("README.md", "idempotency.ts");
-    // one that is being written in stays too
     await boxes.nth(1).getByRole("button", { name: "Edit" }).click();
+    await boxes.getByRole("textbox", { name: "idempotency.ts" }).fill("half a thought");
     await openChanges();
-    await stand("README.md", "idempotency.ts", "Changed files 3");
-    await boxes.nth(2).getByRole("button", { name: "Close" }).click();
+    await stand("README.md", "Changed files 3");
+    await tab("idempotency.ts").click();
+    equal(await boxes.getByRole("textbox", { name: "idempotency.ts" }).inputValue(), "half a thought");
+    // the one that was looked at before comes once this one is closed
+    await tabs.getByRole("button", { name: "Close idempotency.ts" }).click();
+    await stand("README.md", "Changed files 3");
+    await tabs.getByRole("button", { name: "Close shop" }).click();
+    await until(async () => await tabs.count() === 0);
     // a page the PC serves, which is not loaded anew because another box closes
     await page.getByRole("button", { name: "More" }).first().click();
     await page.getByText("Web page").click();
@@ -8931,7 +8947,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await page.keyboard.press("Enter");
     const frame = page.frameLocator("iframe");
     await frame.getByRole("textbox", { name: "note" }).fill("kept");
-    await boxes.nth(1).getByRole("button", { name: "Close" }).click();
+    await boxes.nth(1).getByRole("button", { name: "Close", exact: true }).click();
     equal(await frame.getByRole("textbox", { name: "note" }).inputValue(), "kept");
     await stand("README.md", `localhost:${served.port}`);
     // their edge follows the mouse over the page too, which would keep the mouse for itself
@@ -8946,15 +8962,139 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await see(frame.getByRole("heading", { name: "Payments" }));
     await stand("README.md", `localhost:${served.port}`);
     equal(await width(), before - 90);
-    // each pane opens its own changes box from More, pressing it again leaves it open, and its Close button closes it
+    // each pane opens its own changes box from More, and pressing it again leaves it open
     await openChanges();
     await page.locator("main > header").getByRole("link", { name: "내보내기 버튼" }).click();
     await openChanges();
     await stand("README.md", `localhost:${served.port}`, "Changed files 3");
+    await files("Changes", "Changes");
     await openChanges();
+    await files("Changes", "Changes");
+    // after a reload the tabs are there, and one of them is read once somebody looks at it
+    await page.reload();
+    await files("Changes", "Changes");
+    await tabs.getByRole("button", { name: "Changes", exact: true }).first().click();
     await stand("README.md", `localhost:${served.port}`, "Changed files 3");
-    await boxes.nth(2).getByRole("button", { name: "Close" }).click();
+    for (const left of [1, 0]) { await boxes.nth(2).getByRole("button", { name: "Close", exact: true }).click(); await until(async () => await page.locator("[data-box] h2", { hasText: "Changed files" }).count() === left); }
     await stand("README.md", `localhost:${served.port}`);
+    // the list of the files that stands there already becomes that of the documents, where what changed leads to those
+    await page.locator("main > header").getByRole("link", { name: "Files", exact: true }).click();
+    const list = boxes.filter({ has: page.locator("h2", { hasText: "shop" }) }), face = (name: string) => list.getByRole("button", { name, exact: true });
+    await list.getByRole("button", { name: "Keep it here" }).click();
+    equal(await face("Files").getAttribute("aria-pressed"), "true");
+    await openChanges();
+    await boxes.getByRole("link", { name: "Documents", exact: true }).click();
+    await until(async () => await face("Documents").getAttribute("aria-pressed") === "true");
+  } },
+
+  "what changed: also what is staged and what lies between two commits, without the tests, found, copied and side by side": { size: { width: 1700, height: 900 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1", "tab:export-tab");
+    const box = page.locator("[data-box]"), button = (name: string | RegExp): Locator => box.getByRole("button", { name, exact: typeof name === "string" }), all = pc.changes!;
+    pc.changes = { ...all, files: [...all.files, { path: "tests/payments.test.ts", was: null, what: "changed", added: 1, removed: 1, now: "t1" }] };
+    pc.files.set("/home/me/shop/src/lib/idempotency.ts", "export const one = 1;\r\nexport const two = 2;\r\n");
+    await page.addInitScript("navigator.clipboard.writeText = async (text) => { globalThis.copied = text; };");
+    await open("/next/pane/pay");
+    await page.locator("main > header").getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("menuitem", { name: /^Changed files/ }).click();
+    await see(box.getByRole("heading", { name: /^Changed files 4/ }));
+    await see(box.getByText("feat/idempotency", { exact: true }));
+    // the files stand under their folders
+    await button(/^routes 2$/).click();
+    await gone(button("src/routes/payments.ts"));
+    await button("Open all folders").click();
+    await see(button("src/routes/payments.ts"));
+    await button("Hide test files").click();
+    await see(box.getByRole("heading", { name: /^Changed files 3/ }));
+    await see(box.getByText("1 test file hidden"));
+    equal(await button("tests/payments.test.ts").count(), 0);
+    // what is looked for is shown, one after the other
+    await button("src/routes/payments.ts").click();
+    await box.locator(".lines").focus();
+    await page.keyboard.press("Control+f");
+    await page.keyboard.type("cached");
+    await see(box.getByText(/^1 of \d$/));
+    equal(await box.locator("[data-mark] mark").textContent(), "cached");
+    await page.keyboard.press("Enter");
+    await see(box.getByText(/^2 of \d$/));
+    await page.keyboard.press("Escape");
+    equal(await box.getByRole("search").count(), 0);
+    await button("Copy patch").click();
+    await until(async () => await page.evaluate("globalThis.copied") === pc.patches.get("src/routes/payments.ts"));
+    // of a new file with the ends its lines have on the PC, which nobody sees
+    await button("src/lib/idempotency.ts").click();
+    await see(box.getByText("export const two"));
+    await button("Copy patch").click();
+    await until(async () => (await page.evaluate<string>("globalThis.copied")).endsWith("@@ -0,0 +1,2 @@\n+export const one = 1;\r\n+export const two = 2;\r\n"));
+    await button("src/routes/payments.ts").click();
+    // what went stands left of what came, with the numbers of then and now
+    await page.getByRole("separator", { name: /^Width of the boxes/ }).press("ArrowLeft");
+    await button("Side by side").click();
+    const [was, now] = [await box.locator('.beside [data-s="-"]').first().boundingBox(), await box.locator('.beside [data-s="+"]').first().boundingBox()];
+    ok(was!.x + was!.width <= now!.x + 1);
+    await see(box.locator("[data-old]").first());
+    await page.reload();
+    await see(box.locator(".beside").first());
+    // an older PC would answer with the files as they are
+    await button("Staged").click();
+    await see(box.getByText("The Ovis on this PC is too old to compare these. Update it there first."));
+    pc.compared.set("staged", { ...all, to: "staged", files: [all.files[1]!] });
+    await button("Read the list again").click();
+    await see(box.getByRole("heading", { name: /^Changed files 1/ }));
+    pc.compared.set("commits HEAD~2", { ...all, to: "77aa", files: all.files.slice(1) });
+    await button("Commits").click();
+    await box.getByRole("textbox", { name: "From commit" }).fill("HEAD~2");
+    await page.keyboard.press("Enter");
+    await see(box.getByRole("heading", { name: /^Changed files 2/ }));
+  } },
+
+  "files: the documents alone, how large each is, the folder above and that of the person": { async walk({ page, pc, open }) {
+    pc.files.set("/home/me/shop/docs/refunds.md", "# Refunds");
+    pc.files.set("/home/me/todo.md", "later");
+    await open(`/next/pane/pay/file/${encodeURIComponent("/home/me/shop")}`);
+    await see(page.getByRole("link", { name: /^README\.md ?\d+ B$/ }));
+    await page.getByRole("button", { name: "Documents", exact: true }).tap();
+    await see(page.getByRole("link", { name: /^refunds\.md/ }));
+    equal(await page.getByRole("link", { name: /\.ts/ }).count(), 0);
+    await page.getByRole("searchbox", { name: "Find a file by its name" }).fill("read");
+    await gone(page.getByRole("link", { name: /^refunds\.md/ }));
+    await see(page.getByRole("link", { name: /^README\.md/ }));
+    // from what changed back to the documents, by the same row
+    await page.getByRole("link", { name: "Changes", exact: true }).tap();
+    await see(page.getByRole("heading", { name: /^Changed files 3/ }));
+    await page.getByRole("link", { name: "Files", exact: true }).tap();
+    await see(page.getByRole("button", { name: "src" }));
+    await page.getByRole("link", { name: "Folder above" }).tap();
+    await see(page.getByRole("link", { name: /^todo\.md/ }));
+    await page.getByRole("link", { name: "Back", exact: true }).tap();
+    await see(page.getByRole("button", { name: "src" }));
+    await see(page.getByRole("link", { name: "Home folder" }));
+  } },
+
+  "a file is written in the colours it is read in, and each letter stands on its own": { async walk({ page, pc, open }) {
+    const path = "/home/me/shop/src/long.ts", text = Array.from({ length: 300 }, (_, i) => `const line${i} = "${"가나 abc ".repeat(i % 7)}";`).join("\n");
+    pc.files.set(path, text);
+    await open(`/next/pane/pay/file/${encodeURIComponent(path)}`);
+    await page.getByRole("button", { name: "Edit" }).tap();
+    const field = page.getByRole("textbox", { name: "long.ts" }), drawn = field.locator("xpath=preceding-sibling::div");
+    await see(drawn.locator(".c-kwd").first());
+    // lines that go on below do so at the same letter in both: they are as high to the pixel
+    const highs = (): Promise<[number, number]> => field.evaluate((field: HTMLTextAreaElement) => { const { height } = field.previousElementSibling!.getBoundingClientRect(); const own = field.style.height; field.style.height = "0"; const high = field.scrollHeight; field.style.height = own; return [Math.round(height), high] as [number, number]; });
+    const [one, other] = await highs();
+    ok(Math.abs(one - other) <= 1, `${one} ${other}`);
+    await field.evaluate((field: HTMLTextAreaElement) => { field.focus(); field.setSelectionRange(field.value.length, field.value.length); });
+    await page.keyboard.type("\nlet last = 1;");
+    await until(async () => (await drawn.textContent())!.endsWith("\nlet last = 1;\n"));
+    await until(async () => (await drawn.locator(".c-kwd").last().textContent()) === "let");
+    // where somebody writes stays in sight
+    ok(await field.evaluate((field) => { const box = field.parentElement!.parentElement!; return box.scrollHeight - box.scrollTop - box.clientHeight; }) < 30);
+    // grown too long for its colours it shows its own letters, in the same field, and scrolls by itself; and has them again once it is short
+    const looks = (): Promise<unknown> => field.evaluate((field: HTMLTextAreaElement) => [document.activeElement === field, getComputedStyle(field).webkitTextFillColor === getComputedStyle(field).color, field.scrollHeight > field.clientHeight + 1]);
+    await field.fill(`${"word ".repeat(50)}\n`.repeat(260));
+    await until(async () => await drawn.count() === 0);
+    deepEqual(await looks(), [true, true, true]);
+    await field.fill("let short = 1;");
+    await see(drawn.locator(".c-kwd"));
+    deepEqual(await looks(), [true, false, false]);
   } },
 
   "files on a PC: they share the room of their pane alone, a name can be typed at once, and what changed has a dot": { size: { width: 1440, height: 900 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
@@ -8989,7 +9129,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await box.getByRole("link", { name: "README.md" }).click();
     await see(box.getByRole("heading", { name: /^README\.md ?\d+ B$/ }));
     // one that stands there from before takes the keys from nobody
-    await box.getByRole("button", { name: "Back" }).click();
+    await box.getByRole("button", { name: "Close README.md" }).click();
     await page.reload();
     await see(find);
     equal(await find.evaluate((field) => field === document.activeElement), false);
@@ -10940,7 +11080,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await file("payments\\.ts").tap();
     await until(async () => (await page.locator(".lines mark").allTextContents()).join() === "count,amount");
     // the scroll bar of a Mac, which comes with each scroll, has a place beside the signs and not over them
-    equal(await page.locator("ul").filter({ has: tick("payments.ts") }).evaluate((list) => getComputedStyle(list, "::-webkit-scrollbar").width), "8px");
+    equal(await page.getByRole("list", { name: "Changed files" }).evaluate((list) => getComputedStyle(list, "::-webkit-scrollbar").width), "8px");
     await tick("payments.ts").tap();
     await see(page.getByText("1 of 3 viewed"));
     // the next one is there to be read
@@ -12876,7 +13016,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await more.click();
     await page.getByRole("menuitem", { name: "Changed files", exact: true }).click();
     await see(box.getByRole("heading", { name: "Changed files", exact: true }));
-    await see(box.getByRole("button", { name: "Whole branch", exact: true }));
+    await see(box.getByRole("button", { name: "Branch", exact: true }));
     await box.getByRole("button", { name: "Close", exact: true }).click();
     await gone(box);
     // watch-only has neither + nor New tab with agent nor Changed files

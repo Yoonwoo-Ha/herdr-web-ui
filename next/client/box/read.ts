@@ -25,8 +25,8 @@ function endOf(text: string, whole: boolean): number {
   return end;
 }
 
-/** `named`: the path as a text of the pane has it, by which the PC looks for it where nothing is. `before`: what was read of it last, which is the answer while it is still that, or the PC has none, as in the moment in which a file is replaced. `anew`: it is sent all the same. It throws where the PC gave no answer. */
-export async function read(pc: string, pane: string | null, path: string, { signal, named, before, anew = false }: { signal?: AbortSignal; named?: string | undefined; before?: Opened | null; anew?: boolean } = {}): Promise<Opened> {
+/** `named`: the path as a text of the pane has it, by which the PC looks for it where nothing is. `before`: what was read of it last, which is the answer while it is still that, or the PC has none, as in the moment in which a file is replaced. `anew`: it is sent all the same. `raw`: with the ends its lines have on the PC. It throws where the PC gave no answer. */
+export async function read(pc: string, pane: string | null, path: string, { signal, named, before, anew = false, raw: asIs = false }: { signal?: AbortSignal; named?: string | undefined; before?: Opened | null; anew?: boolean; raw?: boolean } = {}): Promise<Opened> {
   const ask = (headers: Record<string, string>): Promise<Response> => fetch(urlOf(pc, pane, path, { letters: "any", ...named !== undefined && { named } }), { headers, ...signal && { signal } });
   const known = !anew && before && "tag" in before && before.tag ? { "if-none-match": before.tag } : {};
   let answer = await ask(known);
@@ -47,7 +47,7 @@ export async function read(pc: string, pane: string | null, path: string, { sign
   }
   const bytes = await answer.arrayBuffer(), came = bytes.byteLength, all = Number(/\/(\d+)$/.exec(answer.headers.get("content-range") ?? "")?.[1] ?? came);
   // the mark some programs begin a text with is part of one that may be edited: `text()` would lose it
-  const raw = new TextDecoder(letters, { ignoreBOM: puts }).decode(bytes), text = raw.replace(/\r\n?/g, "\n"), ends = raw.includes("\r\n") ? "\r\n" : "\n";
+  const raw = new TextDecoder(letters, { ignoreBOM: puts || asIs }).decode(bytes), text = asIs ? raw : raw.replace(/\r\n?/g, "\n"), ends = raw.includes("\r\n") ? "\r\n" : "\n";
   const end = endOf(text, came === all), part = came < all || end < text.length;
   // with ends of both kinds every line would change by one that is edited
   return { kind: "text", text: text.slice(0, end), tag, size: all, ends, editable: puts && !part && raw === text.replace(/\n/g, ends), ...part && { of: [came * end / text.length, all] as const } };

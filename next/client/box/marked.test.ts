@@ -11,6 +11,7 @@ it("marks the words in which a changed line differs, whole, and none where two l
   expect(cut("so good 😀!", "so good 😁!")).toEqual(["😀", "😁"]);
   expect(cut("यह किताब है", "यह किताबें है")).toEqual(["किताब", "किताबें"]);
   expect(cut("                    done();", "done();")).toEqual(["                    ", ""]);
+  expect(cut("  return items.length === 0;", "  return items.every(({ count }) => count === 0);")).toEqual(["length === 0", "every(({ count }) => count === 0)"]);
   expect(cut("same", "same")).toEqual(["", ""]);
   expect(cut("        return null;", "        throw new Error(why);")).toBeNull();
 });

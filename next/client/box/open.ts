@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { recall, remember } from "../remember.ts";
 import { HOME } from "../way.ts";
+import { placed } from "./first.ts";
 
 /**
  * What a box shows: the end of its address (`file/…`, `changes`, `web/…`, `helper/…`), of the pane it was opened from.
@@ -11,8 +12,8 @@ export interface Place { pane: string; at: string }
 export const NO_PAGE = "-", BROWSER = `web/${NO_PAGE}`;
 /** Where the browser of a PC is to go as its box comes, by `address|pane`: somebody asked for it in the box before that. */
 export const wanted = new Map<string, string>();
-/** A box beside a pane, on a PC. `was`: what stood in it before, the last one last. */
-export interface Open extends Place { id: number; pinned?: boolean; was: readonly Place[] }
+/** A box beside a pane, on a PC. `was`: what stood in it before, the last one last. `seen`: the higher, the later it was looked at. */
+export interface Open extends Place { id: number; pinned?: boolean; seen?: number; was: readonly Place[] }
 
 const BOX = /^((?:\/pc\/[^/]+)*)\/pane\/([^/]+)\/(file\/[^/]+|changes|web\/[^/]+|helper\/[^/]+)$/;
 /** The box an address leads to, and the address of its PC. */
@@ -24,21 +25,42 @@ export function placeOf(path: string): Place & { pc: string } | null {
 /** What it shows, however it was named. */
 export const thingAt = (at: string): string => at.split(";")[0]!;
 export const same = (one: Place, other: Place): boolean => thingAt(one.at) === thingAt(other.at) && one.pane === other.pane;
-/** Boxes of one kind take each other's place. */
-const kindOf = ({ at }: Place): string => at === "changes" ? "file" : at.split("/")[0]!;
+const kindOf = ({ at }: Place): string => at.split("/")[0]!;
+/** A file, a folder or what changed: each has a box of its own, and those that nobody pinned stand in one place, as tabs. */
+export const isFile = ({ at }: Place): boolean => at === "changes" || at.startsWith("file/");
+/** As many tabs stand there at most: one more takes the place of the one looked at longest ago. */
+const MOST_TABS = 8;
+export const tabsIn = (all: readonly Open[]): readonly Open[] => all.filter((box) => isFile(box) && !box.pinned);
+/** The tab that is in sight. */
+export const frontOf = (all: readonly Open[]): Open | undefined => tabsIn(all).reduce<Open | undefined>((front, box) => front && (front.seen ?? 0) > (box.seen ?? 0) ? front : box, undefined);
+/** The boxes with `id` in sight. */
+export function withFront(all: readonly Open[], id: number): readonly Open[] {
+  const box = all.find((box) => box.id === id);
+  return !box || !isFile(box) || box.pinned || frontOf(all) === box ? all : all.map((one) => one === box ? { ...one, seen: laterThan(all) } : one);
+}
+const laterThan = (all: readonly Open[]): number => Math.max(0, ...all.map(({ seen = 0 }) => seen)) + 1;
+/** The file, whichever line of it. */
+const fileAt = (at: string): string => { const thing = thingAt(at); return thing.startsWith("file/") ? placed(decodeURIComponent(thing)).path : thing; };
 
 /**
- * The boxes once `place` is open: where it stands already; else in the place of a box of its kind, the one the click came
- * from (`from`) before the last; else in a new one. One that is pinned or being edited (`busy`) keeps what it shows.
+ * The boxes once `place` is open: where it stands already; a file in a tab of its own; a page or a helper in the place of
+ * the one before it, which is the one the click came from (`from`) before the last. One that is pinned or being edited
+ * (`busy`) keeps what it shows.
  */
-export function withOpen(all: readonly Open[], { pane, at }: Place, { from, busy = [], instead = false }: { from?: number | undefined; busy?: readonly number[]; /** The other face of what it shows: no step to go back to. */ instead?: boolean } = {}): readonly Open[] {
-  const place = { pane, at };
+export function withOpen(all: readonly Open[], { pane, at }: Place, { from, busy = [], instead = false, within = false }: { from?: number | undefined; busy?: readonly number[]; /** The other face of what it shows: no step to go back to. */ instead?: boolean; /** The same list one folder on: it stays in its box, and one can go back. */ within?: boolean } = {}): readonly Open[] {
+  const place = { pane, at }, there = all.find((box) => same(box, place));
   // where it found nothing it looks again for the name that was pressed now
-  if (all.some((box) => same(box, place))) return at.includes(";") && !all.some((box) => box.at === at) ? all.map((box) => same(box, place) ? { ...box, at } : box) : all;
-  const free = all.filter((box) => kindOf(box) === kindOf(place) && !box.pinned && !busy.includes(box.id));
-  const into = free.find(({ id }) => id === from) ?? free.at(-1);
-  if (!into) return [...all, { ...place, id: Math.max(0, ...all.map(({ id }) => id)) + 1, was: [] }];
-  return all.map((box) => box === into ? { ...box, ...place, was: instead ? box.was : [...box.was, { pane: box.pane, at: box.at }].slice(-20) } : box);
+  if (there) return withFront(at.includes(";") && there.at !== at ? all.map((box) => box === there ? { ...box, at } : box) : all, there.id);
+  const free = all.filter((box) => !box.pinned && !busy.includes(box.id)), file = isFile(place);
+  const isIt = (box: Open): boolean => !box.pinned && box.pane === pane && fileAt(box.at) === fileAt(at), open = file ? all.find(isIt) : undefined;
+  // whoever writes in it goes on, wherever the link leads in it
+  if (open && busy.includes(open.id)) return withFront(all, open.id);
+  const own = free.filter((box) => file ? isFile(box) : kindOf(box) === kindOf(place)), came = own.find(({ id }) => id === from);
+  const into = file ? open ?? (instead || within ? came : undefined) : came ?? own.at(-1);
+  if (into) return withFront(all.map((box) => box === into ? { ...box, ...place, was: instead ? box.was : [...box.was, { pane: box.pane, at: box.at }].slice(-20) } : box), into.id);
+  const id = Math.max(0, ...all.map(({ id }) => id)) + 1, tabs = tabsIn(all);
+  const [last] = !file || tabs.length < MOST_TABS ? [] : tabs.filter((box) => !busy.includes(box.id)).sort((one, other) => (one.seen ?? 0) - (other.seen ?? 0));
+  return [...last ? all.filter((box) => box !== last) : all, { ...place, id, was: [], ...file && { seen: laterThan(all) } }];
 }
 
 /** The saved width of the pane beside its boxes, and the boxes of each workspace, on this device: the one that was changed last is last. */

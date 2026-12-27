@@ -73,6 +73,8 @@ export class ScriptedPc {
   readonly locked = new Set<string>();
   made = 0;
   changes: Changes | null = null;
+  /** By `staged`, or `commits` and the first of them. Without one it is an older PC, which answers with `changes`. */
+  readonly compared = new Map<string, Changes>();
   agents: Agents["agents"] = [];
   /** What each of those offers before it is started. */
   readonly offers = new Map<string, Models>();
@@ -467,7 +469,7 @@ export class ScriptedPc {
       return entry ? Response.json(this.details.get(decodeURIComponent(entry)) ?? { given: {}, answer: null }) : this.#chat(helper === null ? pane : `${pane}/${helper}`, query, helper, task);
     }
     if (what === "changes") await this.part(path);
-    if (what === "changes") return query.has("path") ? new Response(this.patches.get(query.get("path")!)) : Response.json(this.changes);
+    if (what === "changes") return query.has("path") ? new Response(this.patches.get(query.get("path")!)) : Response.json(this.compared.get([query.get("of"), query.get("base")].filter(Boolean).join(" ")) ?? this.changes);
     if (what === "aside") {
       const asked = await request.json() as AsideQuestion;
       this.asides.push(asked);

@@ -136,7 +136,7 @@ export function PaneScreen(props: ScreenProps) {
     const from = link.closest<HTMLElement>("[data-box]")?.dataset["box"];
     const to = { pane: place.pane, at: of ? fixed(of, at) : at };
     change(home, (all) => {
-      const then = withOpen(all, to, { from: from === undefined ? undefined : Number(from), busy: [...busy.current], instead: link.dataset["replace"] !== undefined });
+      const then = withOpen(all, to, { from: from === undefined ? undefined : Number(from), busy: [...busy.current], instead: link.dataset["replace"] !== undefined, within: link.dataset["within"] !== undefined });
       if (from === undefined) opens(link, then.find((box) => same(box, to))?.id);
       return then;
     });
@@ -148,7 +148,7 @@ export function PaneScreen(props: ScreenProps) {
   // it asks about the workspace that is shown, and of nobody who may only watch
   if (closing !== null && (closing !== home || pc?.watch)) setClosing(null);
 
-  const changes = useChanges(pc, pc?.watch || covered || collie ? undefined : pane, false), changed = changes && "files" in changes ? changes.files.length : 0;
+  const changes = useChanges(pc, pc?.watch || covered || collie ? undefined : pane, ""), changed = changes && "files" in changes ? changes.files.length : 0;
   const other = FACES.find(({ face }) => face !== shown)!;
   const boxed = !narrow && open.length > 0 && (loaded !== null || !noBoxes.current);
   const layout = useLayout(ownOf(pcs), pc, workspace, pane, drafts);

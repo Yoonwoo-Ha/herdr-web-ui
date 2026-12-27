@@ -64,6 +64,6 @@ function OnPhone(props: MoreProps) {
 }
 
 function OnPc(props: MoreProps) {
-  const menu = useMenu(), { choices, align } = props, { tapped, held, button, early } = useEarly(props);
-  return menu && choices.length > 0 && !held ? <menu.PcMenu {...{ button, choices, row, inside, tapped, align }} /> : early;
+  const menu = useMenu(), { choices, align, head } = props, { tapped, held, button, early } = useEarly(props);
+  return menu && choices.length > 0 && !held ? <menu.PcMenu {...{ button, choices, row, inside, tapped, align, head }} /> : early;
 }

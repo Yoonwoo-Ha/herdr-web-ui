@@ -1,46 +1,74 @@
 import { expect, test } from "bun:test";
 import { withBack, withNext } from "./back.ts";
-import { type Open, placeOf, withOpen } from "./open.ts";
+import { frontOf, type Open, placeOf, tabsIn, withOpen } from "./open.ts";
 
 const at = (name: string) => ({ pane: "p", at: `file/${name}` });
 const shown = (all: readonly Open[]) => all.map((box) => box.at);
 
-test("a box shows the next file in its place and leads back, and one that is pinned or being edited keeps its own", () => {
-  let all = withOpen([], at("a"));
-  all = withOpen(all, at("b"));
-  expect(shown(all)).toEqual(["file/b"]);
+test("each file has a tab of its own, and the one looked at last is in sight", () => {
+  const front = (all: readonly Open[]) => frontOf(all)?.at;
+  let all = withOpen(withOpen([], at("a")), at("b"));
+  expect([shown(all), front(all)]).toEqual([["file/a", "file/b"], "file/b"]);
   expect(withOpen(all, at("b"))).toBe(all);
-  expect(shown(withBack(all, 1))).toEqual(["file/a"]);
-  expect(withBack(withBack(all, 1), 1)).toEqual(withOpen([], at("a")));
+  all = withOpen(all, at("a"));
+  expect([shown(all), front(all)]).toEqual([["file/a", "file/b"], "file/a"]);
+  // once it is closed the one before it comes
+  expect(front(all.filter((box) => box.at !== "file/a"))).toBe("file/b");
 
-  const pinned = all.map((box) => ({ ...box, pinned: true }));
-  expect(shown(withOpen(pinned, at("c")))).toEqual(["file/b", "file/c"]);
-  expect(shown(withOpen(all, at("c"), { busy: [1] }))).toEqual(["file/b", "file/c"]);
+  // another line of a file is no other file, and one can go back to the first; whoever writes in it is left alone
+  const line = withOpen(all, at("a%23L12"));
+  expect(shown(line)).toEqual(["file/a%23L12", "file/b"]);
+  expect(shown(withBack(line, 1))).toEqual(["file/a", "file/b"]);
+  expect(withOpen(all, at("a%23L12"), { busy: [1] })).toBe(all);
 
-  // a page takes no file's place, and a click in a box leads on in that box
-  const two = withOpen(withOpen(all, { pane: "p", at: "web/x" }), at("c"), { busy: [1] });
-  expect(shown(two)).toEqual(["file/b", "web/x", "file/c"]);
-  expect(shown(withOpen(two, at("d"), { from: 1 }))).toEqual(["file/d", "web/x", "file/c"]);
-  expect(withOpen(all, { pane: "p", at: "changes" }, { instead: true })[0]!.was).toEqual(all[0]!.was);
+  // nor are lines written in another way, but `a:12` with a line of its own is a file of that name
+  expect(shown(withOpen(all, at("a%3A3-9")))).toEqual(["file/a%3A3-9", "file/b"]);
+  expect(shown(withOpen(all, at("a%3A3%23L1")))).toEqual(["file/a", "file/b", "file/a%3A3%23L1"]);
+
+  // one that is pinned stands alone, and keeps what it shows
+  const pinned = all.map((box) => ({ ...box, pinned: box.at === "file/a" }));
+  expect([shown(tabsIn(pinned)), front(pinned)]).toEqual([["file/b"], "file/b"]);
+  expect(shown(withOpen(pinned, at("a%23L12")))).toEqual(["file/a", "file/b", "file/a%23L12"]);
+
+  // the same list a folder on, and the other face of it, stay in their box
+  expect(shown(withOpen(all, at("c"), { from: 2, within: true }))).toEqual(["file/a", "file/c"]);
+  expect(withOpen(all, { pane: "p", at: "changes" }, { from: 2, instead: true })[1]).toMatchObject({ at: "changes", was: [] });
+  expect(shown(withOpen(all, at("c"), { from: 2 }))).toEqual(["file/a", "file/b", "file/c"]);
+});
+
+test("the ninth tab takes the place of the one looked at longest ago, and never of one that is being written in", () => {
+  const eight = "abcdefgh".split("").reduce<readonly Open[]>((all, name) => withOpen(all, at(name)), []), looked = withOpen(eight, at("a"));
+  expect(shown(withOpen(looked, at("i")))).toEqual("acdefghi".split("").map((name) => `file/${name}`));
+  expect(shown(withOpen(looked, at("i"), { busy: [2] }))).toEqual("abdefghi".split("").map((name) => `file/${name}`));
+});
+
+test("a page takes the place of the page before it, and one that is pinned keeps its own", () => {
+  const page = (name: string) => ({ pane: "p", at: `web/${name}` }), one = withOpen(withOpen([], at("a")), page("x"));
+  expect(shown(withOpen(one, page("y")))).toEqual(["file/a", "web/y"]);
+  expect(shown(withBack(withOpen(one, page("y")), 2))).toEqual(["file/a", "web/x"]);
+  expect(shown(withOpen(one.map((box) => ({ ...box, pinned: true })), page("y")))).toEqual(["file/a", "web/x", "web/y"]);
 });
 
 test("a box that was opened by a short name goes on to the file, and one that was there already stays the only one", () => {
   const short = at("x%2Fb;b"), real = "file/x%2Fsrc%2Fb", found = (all: readonly Open[], box = all.at(-1)!) => withNext(all, box, real, true), first = found(withOpen([], short));
   expect(shown(first)).toEqual([real]);
-  // it hears that a short name was pressed again, and what it goes back to stays
+  // it hears that a short name was pressed again
   const again = withOpen(first, at("x%2Fsrc%2Fb;src%2Fb"));
-  expect([again, withOpen(again, at("x%2Fsrc%2Fb;src%2Fb")) === again]).toEqual([[{ ...first[0]!, at: `${real};src%2Fb` }], true]);
+  expect([shown(again), withOpen(again, at("x%2Fsrc%2Fb;src%2Fb")) === again]).toEqual([[`${real};src%2Fb`], true]);
   expect(withOpen(first, at("x%2Fsrc%2Fb"))).toBe(first);
-  // pressed once more: no step back to the same file
-  expect(found(withOpen(first, short))).toEqual(first);
-  // in another box, which keeps what it shows
+  // pressed once more: the tab of the short name goes, and the file's is in sight
+  const two = withOpen(first, at("c")), both = found(withOpen(two, short));
+  expect([shown(both), frontOf(both)?.at]).toEqual([[real, "file/c"], real]);
+  // where somebody went on to another tab meanwhile, that one stays in sight
+  const gone = withOpen(withOpen(two, short), at("c"));
+  const late = withNext(gone, gone.find((box) => box.at === "file/x%2Fb;b")!, real, true);
+  expect([shown(late), frontOf(late)?.at]).toEqual([[real, "file/c"], "file/c"]);
+  // in a box that is pinned
   const pinned = first.map((box) => ({ ...box, pinned: true }));
   expect(found(withOpen(pinned, short))).toEqual(pinned);
-  const two = withOpen(pinned, at("c"));
-  expect(found(withOpen(two, short))).toEqual(two);
   // what it finds once something else was opened in its place changes nothing there
-  const opened = withOpen(first, short), other = withOpen(opened, { pane: "p", at: "changes" });
-  expect([found(other, opened[0]), withNext(other, opened[0]!, real)]).toEqual([other, other]);
+  const opened = withOpen(first, short), other = withOpen(opened, { pane: "p", at: "changes" }, { from: 2, instead: true });
+  expect([found(other, opened[1]), withNext(other, opened[1]!, real)]).toEqual([other, other]);
 });
 
 test("only the address of a box is one", () => {
