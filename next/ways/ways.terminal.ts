@@ -2599,7 +2599,7 @@ export const TERMINAL_WAYS: Ways = {
     terminal.grid = { columns: 40, rows: 20 };
     // as herdr-core tells who comes: each row by itself, also of a line that takes two
     terminal.print(`${Array.from({ length: 150 }, (_, i) => line(i + 1).trimEnd().match(/.{1,40}/g)!.map((row) => `${row}\r\n`).join("")).join("")}$ `);
-    await open("/next/pc/mini/pane/flag/terminal");
+    await open("/pc/mini/pane/flag/terminal");
     await shows(page, "line 150 of 150");
     /** The first line that shows from its beginning. */
     const first = (): Promise<number> => face(page).evaluate((face) => {
@@ -2674,7 +2674,7 @@ export const TERMINAL_WAYS: Ways = {
     // its status comes later than its question
     mini.change("flag", { agent: omo, status: "working" });
     kept.print(`${Array.from({ length: 150 }, (_, i) => `line ${i + 1} of 150\r\n`).join("")}${MOUSE}$ `);
-    await open("/next/pc/mini/pane/flag/terminal");
+    await open("/pc/mini/pane/flag/terminal");
     await shows(page, "line 150 of 150");
     await canvas(page).hover();
     await page.mouse.wheel(0, -100);
@@ -2773,7 +2773,7 @@ export const TERMINAL_WAYS: Ways = {
     mini.change("flag", { agent: { ...(pc.entities.get("pane:pay") as Pane).agent!, id: "omo", name: "OmO" } });
     terminal.grid = { columns: 40, rows: 20 };
     terminal.print(`${Array.from({ length: 150 }, (_, i) => `line ${i + 1} of 150\r\n`).join("")}${MOUSE}$ `);
-    await open("/next/pc/mini/pane/flag/terminal");
+    await open("/pc/mini/pane/flag/terminal");
     await shows(page, "line 150 of 150");
     const { x, y, width, height } = (await canvas(page).boundingBox())!, at = x + width / 2, from = y + height / 4;
     await fingers(page, Array.from({ length: 12 }, (_, i) => ({ 1: [at, from + 15 * i] })));

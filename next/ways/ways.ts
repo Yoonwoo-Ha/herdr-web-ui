@@ -13070,7 +13070,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
       globalThis.setTimeout = ((done: () => void, ms?: number) => wait(done, ms === 6_000 ? 60_000 : ms)) as typeof setTimeout;
       globalThis.WebSocket = class extends WebSocket { constructor(url: string) { super(url.replace("/v1/", "/none/")); } } as typeof WebSocket;
     });
-    await open("/next/settings/appearance");
+    await open("/settings/appearance");
     const dark = page.getByRole("radiogroup", { name: "Theme", exact: true }).getByRole("radio", { name: "Dark" });
     await see(dark);
     await until(() => news === 1);

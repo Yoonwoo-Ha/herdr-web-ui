@@ -99,7 +99,7 @@ export const SETTINGS_WAYS: Ways = {
 
   "nothing that somebody does is told once the counts are off, in the page that is open and after it was loaded again": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    await open("/next/pane/pay");
+    await open("/pane/pay");
     const told = (from: number): string[] => pc.told.slice(from).flatMap(({ used, shown }) => [...used ?? [], ...shown ?? []]);
     /** Does what is counted, and has the page tell of it at once, as when somebody leaves it. */
     const goesOn = async (): Promise<void> => {
@@ -580,8 +580,8 @@ export const SETTINGS_WAYS: Ways = {
     pc.gone("question:q1");
     await deaf(page);
     const other = await page.context().newPage();
-    await open("/next/settings/chat");
-    await other.goto(new URL("/next/settings/appearance", page.url()).href);
+    await open("/settings/chat");
+    await other.goto(new URL("/settings/appearance", page.url()).href);
     await see(radio(page, "Chat width", "Wide"));
     await see(radio(other, "Theme", "Dark"));
     await other.bringToFront();
@@ -599,7 +599,7 @@ export const SETTINGS_WAYS: Ways = {
 
   "a setting that is changed right before the page is loaded anew is at the PC, and stands there after it": { ...DESKTOP, async walk({ page, pc, open }) {
     tells(pc, { theme: "light", darkTheme: "codex", lightTheme: "codex" });
-    await open("/next/settings/appearance");
+    await open("/settings/appearance");
     await until(async () => await radio(page, "Theme", "Light").getAttribute("aria-checked") === "true");
     // it would be sent only a moment later
     await radio(page, "Theme", "Dark").click();
@@ -612,8 +612,8 @@ export const SETTINGS_WAYS: Ways = {
     tells(pc, { theme: "light", darkTheme: "codex", lightTheme: "codex" });
     // the PC tells them, and not the browser alone
     await deaf(page);
-    await open("/next/settings/appearance");
-    const others = await Promise.all(Array.from({ length: 7 }, async () => { const one = await page.context().newPage(); await one.goto(new URL("/next/pane/count", page.url()).href, { waitUntil: "commit" }); return one; }));
+    await open("/settings/appearance");
+    const others = await Promise.all(Array.from({ length: 7 }, async () => { const one = await page.context().newPage(); await one.goto(new URL("/pane/count", page.url()).href, { waitUntil: "commit" }); return one; }));
     for (const one of others) await one.locator("html[data-theme=light]").waitFor({ state: "attached" });
     await page.bringToFront();
     await radio(page, "Theme", "Dark").click();
@@ -624,7 +624,7 @@ export const SETTINGS_WAYS: Ways = {
     pc.gone("question:q1");
     const check = sheet(page).getByRole("button", { name: "Check for updates" }), known = { managed: true, revision_bound_install: true, available: false, latest_revision: null, latest_version: null };
     pc.releases = { ...known, phase: "error", error: "GitHub did not answer." };
-    await open("/next/settings/about");
+    await open("/settings/about");
     await see(sheet(page).getByRole("alert").getByText("GitHub did not answer."));
     equal(await sheet(page).getByRole("button", { name: "Update and restart" }).count(), 0);
     pc.releases = { ...known, checked_at: "2026-12-27T00:00:00Z" };
@@ -636,7 +636,7 @@ export const SETTINGS_WAYS: Ways = {
 
   "a theme comes from the example of its guide and from a scheme in YAML, and one that is mended takes the place it had": { ...DESKTOP, async walk({ page, pc, open }) {
     tells(pc, { theme: "dark", darkTheme: "codex", lightTheme: "codex" });
-    await open("/next/settings/appearance");
+    await open("/settings/appearance");
     const bring = (name: string, text: string): Promise<void> => sheet(page).locator("input[type=file]").setInputFiles({ name, mimeType: "", buffer: Buffer.from(text) }), list = sheet(page).getByRole("list", { name: "Imported themes" });
     const all = async (): Promise<string[]> => (await list.getByRole("listitem").allInnerTexts()).map((text) => text.replaceAll("\n", " ")), themes = (): { id: string; name: string }[] => (pc.preferences["customThemes"] as { themes: { id: string; name: string }[] } | undefined)?.themes ?? [];
     const guide = await Bun.file(new URL("../../docs/themes.md", import.meta.url)).text(), json = /```json\n([\s\S]*?)```/.exec(guide)?.[1] ?? "";
@@ -662,7 +662,7 @@ export const SETTINGS_WAYS: Ways = {
     pc.gone("question:q1");
     const agent = (id: string, name: string, installed: boolean) => ({ id, name, detect: { binaries: [id] }, sign_in: null, install: { primary: { command: `install ${id}` } }, no_install: null, min_version: null, state: { installed, binary: installed ? `/usr/bin/${id}` : null, on_path: installed, version: installed ? "1.0.0" : null, version_error: null, meets_min_version: installed ? true : null } });
     pc.catalog = { platform: "linux", agents: [agent("claude", "Claude Code", true), agent("codex", "Codex", false)] };
-    await open("/next/settings/agents");
+    await open("/settings/agents");
     await sheet(page).getByText("Install another agent (1)").click();
     await see(sheet(page).getByRole("button", { name: "Install Codex" }));
     pc.watch = true;
@@ -677,7 +677,7 @@ export const SETTINGS_WAYS: Ways = {
     pc.notices = { devices: [] };
     await page.addInitScript(() => { const real = globalThis.matchMedia.bind(globalThis); globalThis.matchMedia = (query) => query.includes("display-mode: standalone") ? Object.assign(real("all"), {}) : real(query); });
     const asked = page.waitForResponse(/\/v1\/notices/);
-    await open("/next/");
+    await open("/");
     await (await asked).finished();
     await see(page.getByText("Home Screen").or(page.locator(".agents li").first()));
     equal(await page.getByText("add Ovis to its Home Screen").count(), 0);
@@ -689,7 +689,7 @@ export const SETTINGS_WAYS: Ways = {
     // what draws a terminal is long on its way
     const { promise, resolve: go } = Promise.withResolvers<void>();
     await page.context().route(/\/assets\/(?:face|box|terminal)-[^/]*\.js/, async (route) => { await promise; await route.continue(); });
-    await open("/next/pane/pay/terminal");
+    await open("/pane/pay/terminal");
     await strip.click();
     await see(limits);
     await limits.getByRole("button", { name: "Refresh" }).focus();

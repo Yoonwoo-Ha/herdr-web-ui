@@ -95,11 +95,11 @@ async function ready({ page, pc }: Way, language: string): Promise<void> {
 /** Every page of the settings, and what of it is folded, on the smallest phone. */
 async function lookThrough({ page, open }: Way): Promise<string[]> {
   const faults: string[] = [];
-  await open("/next/settings");
+  await open("/settings");
   await see(page.locator(`${DIALOG} nav a[href*='/settings/']`));
   const paths = await page.locator(`${DIALOG} nav a[href*='/settings/']`).evaluateAll((all) => all.map((one) => new URL((one as HTMLAnchorElement).href).pathname));
   ok(paths.length >= 12, `only ${paths.length} pages`);
-  for (const path of [...paths, "/next/settings/key-bar"]) {
+  for (const path of [...paths, "/settings/key-bar"]) {
     await open(path);
     await until(async () => (await page.locator(DIALOG).filter({ visible: true }).last().innerText()).length > 60);
     await page.locator(`${DIALOG} details`).evaluateAll((all) => { for (const one of all) (one as HTMLDetailsElement).open = true; });

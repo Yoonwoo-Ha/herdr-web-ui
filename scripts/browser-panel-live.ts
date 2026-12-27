@@ -165,7 +165,7 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
   // from the first listener on its browser leaves the picking of a file to this script, some time after: a key pressed at once was too early
   page.on("filechooser", () => undefined);
   const paneOf = async (label: string): Promise<string> => (await hub.post<{ pane_id: string }>("/api/workspace/create", { cwd: hub.home, label, agent: null })).pane_id;
-  const pane = await paneOf("apply"), other = await paneOf("other"), screenOf = (pane: string): string => `${hub.origin}/next/pane/${encodeURIComponent(pane)}/web/-`;
+  const pane = await paneOf("apply"), other = await paneOf("other"), screenOf = (pane: string): string => `${hub.origin}/pane/${encodeURIComponent(pane)}/web/-`;
   const sdk = createOvisClient({ url: hub.origin });
   let driver!: Awaited<ReturnType<typeof sdk.browser.control>>["driver"], id = "", asked = 0;
   /** What the last picture is of that they have before them: the `document` that the PC had named as it sent that. */
@@ -295,7 +295,7 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
   });
   await check("a page that the agent hands over waits for the person who is at another pane, also once its turn is over", async () => {
     const terminal = sdk.terminals.get(pane), group = page.locator(".agents h3", { hasText: /^응답 필요\s*1$/ }), note = page.getByRole("region", { name: "다른 패널의 소식" }), done = page.locator(".agents h3", { hasText: /^완료/ });
-    await page.goto(`${hub.origin}/next/pane/${encodeURIComponent(other)}`);
+    await page.goto(`${hub.origin}/pane/${encodeURIComponent(other)}`);
     await page.locator(".agents h3", { hasText: /^작업 중\s*1$/ }).waitFor();
     const from = performance.now();
     await driver.handOver("확인하고 지원하기를 눌러 주세요");
@@ -763,7 +763,7 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await page.getByText("내가 쓰고 있어요").waitFor();
     await sdk.terminals.get(pane).close();
     const second = await (await appContext(browser, SCREEN)).newPage();
-    await second.goto(`${hub.origin}/next/pane/${encodeURIComponent(other)}`);
+    await second.goto(`${hub.origin}/pane/${encodeURIComponent(other)}`);
     await second.getByRole("link", { name: "지원서" }).click();
     await second.getByText("이 페이지를 연 터미널은 닫혔어요").waitFor();
     await until("a picture of its size", () => sharp(second));

@@ -226,7 +226,7 @@ export const ACCOUNT_WAYS: Ways = {
     await context.route("https://hub.example/**", (route) => route.fulfill({ contentType: "text/html", body: "Who are you?" }));
     const through = async (whose: string): Promise<void> => { await card(page).getByRole("button", { name: "Add account" }).click(); await adds.getByRole("radio", { name: whose }).click(); await adds.getByRole("radio", { name: "Through the hub" }).click(); };
     const begins = async (): Promise<Page> => { const [tab] = await Promise.all([context.waitForEvent("page"), start.click()]); await tab.waitForURL(/^https:\/\/hub\.example\/authorize/); return tab; };
-    await open("/next/settings/usage");
+    await open("/settings/usage");
     // without a hub there is one to connect first, and then one goes on where one was
     await through("Codex");
     equal(await start.count(), 0);
