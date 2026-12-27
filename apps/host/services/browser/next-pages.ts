@@ -98,6 +98,8 @@ export function nextPages(controls: BrowserControls): Pages {
   /** By page, as by each window of one: what was sent to it last, and what is read there now, for which the next waits. */
   const sent = new WeakMap<PageWindow, Promise<unknown>>(), read = new WeakMap<PageWindow, Promise<unknown>>();
   const mice = new WeakMap<PageWindow, Mouse>(), fields = new WeakMap<PageWindow, Field>();
+  /** By whose mouse it is, the buttons of it that are down since a press on the picture of a page that was gone by then, as the bits of `buttons`. */
+  const missed = new WeakMap<object, number>();
   let found = 0;
   /** The field that is open there now. */
   const openIn = (page: PageWindow | undefined): { readonly id: string; readonly open: OpenField } | undefined => {
@@ -111,6 +113,17 @@ export function nextPages(controls: BrowserControls): Pages {
     pictures.set(frame, known);
     return known;
   };
+  /**
+   * What of that is for the page that is there by now: not a press on a picture of the one before, nor the button of that press
+   * until the same mouse lets go of it. What did go down in a page comes up in the next one, too.
+   */
+  function meant(page: PageWindow, deed: Extract<Deed, { type: "pointer" }>, by: object): typeof deed | undefined {
+    const { do: does, button, document } = deed, bit = does === "move" ? 0 : 1 << DOWN.indexOf(BUTTONS[button]!), before = missed.get(by) ?? 0, now = before & ~bit;
+    // an older client does not say what its picture is of
+    const misses = does === "down" && document !== undefined && document !== page.document();
+    missed.set(by, misses ? now | bit : now);
+    return misses || (does === "up" && now !== before) ? undefined : { ...deed, buttons: deed.buttons & ~now };
+  }
   /** Asks what the mouse looks like where it is by now, once at a time. */
   async function look(page: PageWindow, at: NonNullable<Mouse["at"]>): Promise<void> {
     const mouse = mice.get(page) ?? {};
@@ -163,13 +176,16 @@ export function nextPages(controls: BrowserControls): Pages {
     read.set(page, text);
     return text;
   }
-  async function done(pane: string, deed: Deed, within?: string): Promise<Answer | undefined> {
+  async function done(pane: string, deed: Deed, by: object, within?: string): Promise<Answer | undefined> {
     const id = controls.beside(pane)?.id ?? "", whole = controls.takenBy(id);
     const page = within === undefined || !whole ? whole?.front() : [whole, ...whole.windows()].find(({ targetId }) => targetId === within);
-    if (page && passes(deed)) {
+    const acts = (): void => {
+      if (!page || !passes(deed)) return;
       closes(page);
       whole!.reads();
-    }
+    };
+    // whether a press is for this page is seen once its turn comes
+    if (deed.type !== "pointer") acts();
     if (deed.type === "open") { await controls.openBeside(pane, deed.url); return; }
     switch (deed.type) {
       case "take": controls.take(id); return;
@@ -194,7 +210,10 @@ export function nextPages(controls: BrowserControls): Pages {
     if (page && read.has(page)) await read.get(page);
     // they may have given it back meanwhile
     if (!page || controls.takenBy(id) !== whole) return;
-    const { width, height } = page.size(), given = page.input([inputOf(deed, { width, height })]).catch(() => undefined);
+    const its = deed.type === "pointer" ? meant(page, deed, by) : deed;
+    if (!its) return;
+    if (deed.type === "pointer") acts();
+    const { width, height } = page.size(), given = page.input([inputOf(its, { width, height })]).catch(() => undefined);
     sent.set(page, given);
     // whoever presses or writes hears no answer: what came of it is what the page shows
     await given;
@@ -205,12 +224,12 @@ export function nextPages(controls: BrowserControls): Pages {
     of(pane) {
       const beside = controls.beside(pane);
       if (!beside) return null;
-      const { id, page, frame, drawnAt, drawnIn, taken, held, driven, reason } = beside, { url, title } = nameOf(page), front = page?.front();
+      const { id, page, frame, drawnAt, drawnIn, drawnOf, taken, held, driven, reason } = beside, { url, title } = nameOf(page), front = page?.front();
       const pictured = drawnAt === undefined || named(drawnAt) === named(url) ? undefined : named(drawnAt), shape = taken && front ? mice.get(front)?.shape : undefined;
       const field = taken ? openIn(front) : undefined, pick = field && { id: field.id, ...field.open.pick }, file = taken ? page?.file() : undefined;
       // one that is being opened is on its way
       const way = front?.way() ?? { loading: true, back: false, forward: false }, window = page && front !== page ? true : undefined;
-      return { id, held, page: { url, title, pictured, ...way, taken, driven, reason, shape, front: front?.targetId, window, dialog: page?.dialog(), pick, file, note: page?.note(), blank: frame ? undefined : true }, picture: frame && bytes(frame), drawnIn };
+      return { id, held, page: { url, title, pictured, document: drawnOf, ...way, taken, driven, reason, shape, front: front?.targetId, window, dialog: page?.dialog(), pick, file, note: page?.note(), blank: frame ? undefined : true }, picture: frame && bytes(frame), drawnIn };
     },
     left: () => controls.left().map(({ id, pane, page }) => ({ id, pane, ...nameOf(page) })),
     listen(hear) {
@@ -225,6 +244,6 @@ export function nextPages(controls: BrowserControls): Pages {
       return controls.resize(page, room);
     },
     gives: async (pane, ...what) => await controls.takenBy(controls.beside(pane)?.id ?? "")?.gives(...what) ?? false,
-    does: (pane, deed, within) => done(pane, deed, within).catch((error: unknown) => ({ type: "failed", why: error instanceof BrowserPanelRefused ? WHY[error.code] ?? "failed" : "failed" })),
+    does: (...what) => done(...what).catch((error: unknown) => ({ type: "failed", why: error instanceof BrowserPanelRefused ? WHY[error.code] ?? "failed" : "failed" })),
   };
 }

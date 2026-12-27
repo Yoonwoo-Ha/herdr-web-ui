@@ -40,6 +40,7 @@ import { openField, type OpenField } from "./page-fields.ts";
 import { PageFiles } from "./page-files.ts";
 import { Frames } from "./page-frames.ts";
 import { Notes, type PageNote } from "./page-notes.ts";
+import { isOf } from "./page-pictures.ts";
 
 /** A window's size in CSS pixels, and how many dots of its screen are one of them across. */
 export interface PageView { readonly width: number; readonly height: number; readonly sharpness: number }
@@ -134,8 +135,8 @@ export interface ControlledPage extends PageWindow {
 }
 
 export interface PageEvents {
-  /** each frame the browser draws of the one in front, and the address that this had then, or null where it has drawn none yet, as its page takes long to come */
-  readonly onFrame: (frame: ControlFrame | null, at?: string) => void;
+  /** each frame the browser draws of the one in front, the address that this had then and the `document` it is of, or null while it has drawn none yet */
+  readonly onFrame: (frame: ControlFrame | null, at?: string, document?: string) => void;
   /** its address, its title or its way changed, another one stands in front, a dialog has opened or closed, a field asks for a file or does no more, or there is another note */
   readonly onChange?: (() => void) | undefined;
   /** The page opened a window. Whoever is to see it begin has it wait for that at once (waitsFor). */
@@ -182,6 +183,8 @@ const MOST_DOTS = 4_000_000;
 const ASK_MS = 200;
 /** How long after another page has come a picture of the one before may still come (measured: 124 ms); every second one never does. */
 const LATE_MS = 500;
+/** So long after a page has come Chrome may draw the one before, by its own time: a 60th of a second (measured: 15 ms; the new one from 14 on, mostly later). */
+const STILL_MS = 17;
 /** How long the page has to say where it is scrolled to (a very busy one: 120 ms), before its last frame is taken at its word. */
 const SAYS_MS = 200;
 /** How long a browser asked to close has to write its profile out before it is killed. */
@@ -242,14 +245,6 @@ function inDots(method: string, params: Record<string, unknown>, dots: number): 
   const point = <Part extends Record<string, unknown>>({ x, y, ...rest }: Part): Record<string, unknown> => ({ ...rest, ...(typeof x === "number" ? { x: x * dots } : {}), ...(typeof y === "number" ? { y: y * dots } : {}) });
   const { touchPoints } = params;
   return { ...point(params), ...(Array.isArray(touchPoints) ? { touchPoints: touchPoints.map(point) } : {}) };
-}
-/** The width and height of a JPEG by its header. */
-function sizeOf(data: string): [number, number] | null {
-  const header = Buffer.from(data.slice(0, 2_048), "base64");
-  for (let at = 2; at + 9 <= header.length && header[at] === 0xff; at += 2 + header.readUInt16BE(at + 2)) {
-    if (header[at + 1]! >= 0xc0 && header[at + 1]! <= 0xc2) return [header.readUInt16BE(at + 7), header.readUInt16BE(at + 5)];
-  }
-  return null;
 }
 /** The page's own size and sharpness, while no window gives it another. */
 const OWN_VIEW: PageView = { ...CONTROL_VIEWPORT, sharpness: 1 };
@@ -654,7 +649,7 @@ function drive(pipe: Pipe, came: Came, common: Common, first: PageView, mac: boo
       const { id, loaderId } = frame as { id: string; loaderId: string };
       if (id !== targetId) return;
       for (const over of under) over(false);
-      document = loaderId;
+      [former, document, until] = [document, loaderId, Date.now() + STILL_MS];
       files.comes(document);
       changed();
       scrolled = undefined;
@@ -673,24 +668,23 @@ function drive(pipe: Pipe, came: Came, common: Common, first: PageView, mac: boo
     pipe.on("Page.frameRequestedNavigation", ({ disposition }) => { if (disposition === "newTab" || disposition === "newWindow") onAsk(); }, sessionId),
   );
   let last = "";
-  /** its newest picture, in front or not, and where it was then */
-  let drawn: ControlFrame | undefined, at = "";
+  /** its newest picture, in front or not, where it was then, and the document it is of */
+  let drawn: ControlFrame | undefined, at = "", of = "";
+  /** the document before, and until when Chrome may draw that one still */
+  let former = "", until = 0;
   /** how long the page is to rest before it is taken as it is: longer each time that has shown nothing new */
   let patience = REST_MS;
-  const show = (data: string, { width, height }: { width: number; height: number } = view): void => {
-    if (data === last) return;
+  const show = (data: string, its = document, { width, height }: { width: number; height: number } = view): void => {
+    if (data === last && its === of) return;
     last = data;
     patience = REST_MS;
     drawn = { data: `data:image/jpeg;base64,${data}`, width, height };
-    at = url;
-    if (front) onFrame(drawn, at);
+    [at, of] = [its === document ? url : at, its];
+    if (front) onFrame(drawn, at, of);
     soon();
   };
-  /** Whether a picture is of the size a window gave the page, up to a dot: as that changes, and as a tool takes a picture of its own, others come between. */
-  const fits = (data: string): boolean => {
-    const [width, height] = sizeOf(data) ?? [0, 0], is = (dots: number, pixels: number): boolean => Math.abs(dots - pixels * view.sharpness) < 2;
-    return view === OWN_VIEW || (is(width, view.width) && is(height, view.height));
-  };
+  /** Whether a picture is of the size a window gave the page: as that changes, and as a tool takes a picture of its own, others come between. */
+  const fits = (data: string): boolean => view === OWN_VIEW || isOf(data, view);
   /** how many in a row were not, though the page has long had that size */
   let astray = 0;
   /** the frames that wait for their acknowledgement, and whether Chrome may have dropped what it drew after them */
@@ -708,21 +702,22 @@ function drive(pipe: Pipe, came: Came, common: Common, first: PageView, mac: boo
   const catchUp = (): void => {
     crowded = false;
     const before = last;
-    let had = view;
+    let had = view, its = document;
     patience = Math.min(2 * patience, MOST_REST_MS);
-    void taken(() => { had = view; return FRAME; }).then(({ data }) => {
-      if (had !== view) return;
+    void taken(() => { [had, its] = [view, document]; return FRAME; }).then(({ data }) => {
+      if (had !== view || its !== document) return;
       astray = fits(data) ? 0 : astray + 1;
       if (!astray) { if (last === before) show(data); return; }
       // a Chrome that took it and yet draws the page no sharper
       if (astray > 1 && view.sharpness > 1) plain();
       crowded = true;
       rests();
-    }, () => undefined);
+    }, () => { if (!gone.signal.aborted) rests(); });
   };
   const rests = (): void => {
     clearTimeout(rest);
-    if (crowded && front && scrolled) rest = setTimeout(catchUp, patience);
+    // its only frame may have been taken for one of the page before
+    if ((crowded || of !== document) && front && scrolled) rest = setTimeout(catchUp, patience);
   };
   /**
    * There is something to see of the page. Chrome may lose the only frame of one that is there at once: it is taken as it is
@@ -738,14 +733,15 @@ function drive(pipe: Pipe, came: Came, common: Common, first: PageView, mac: boo
   offs.push(() => { clearTimeout(rest); clearTimeout(late); });
   offs.push(pipe.on("Page.screencastFrame", (params) => {
     const data = params["data"] as string;
-    const metadata = params["metadata"] as { deviceWidth: number; deviceHeight: number; scrollOffsetX: number; scrollOffsetY: number };
-    // one may be of the page before still, or empty while the page is on its way
+    const metadata = params["metadata"] as Record<"deviceWidth" | "deviceHeight" | "scrollOffsetX" | "scrollOffsetY" | "timestamp", number>;
+    const its = metadata.timestamp * 1_000 < until ? former : document;
+    // one of the page before says nothing of this one, nor an empty one
     if (scrolled || !document) scrolled = { x: metadata.scrollOffsetX, y: metadata.scrollOffsetY };
     waiting += 1;
     // frames that show nothing new take their places too; a busy server may never see three wait at once
     crowded ||= waiting === FRAMES_AHEAD || (waiting > 1 && data !== last);
-    if (view === OWN_VIEW) show(data, { width: metadata.deviceWidth, height: metadata.deviceHeight });
-    else if (fits(data)) show(data);
+    if (view === OWN_VIEW) show(data, its, { width: metadata.deviceWidth, height: metadata.deviceHeight });
+    else if (fits(data)) show(data, its);
     const acknowledge = (): void => {
       waiting -= 1;
       ask("Page.screencastFrameAck", { sessionId: params["sessionId"] });
@@ -865,7 +861,7 @@ function drive(pipe: Pipe, came: Came, common: Common, first: PageView, mac: boo
       ask("Page.bringToFront");
       for (const acknowledge of owed.splice(0)) acknowledge();
       // what it looked like, until it is drawn anew: Chrome draws nothing of one that rests. Most that are new have a picture in less than a moment
-      if (drawn) onFrame(drawn, at); else late = setTimeout(() => { if (!drawn) onFrame(null); }, REST_MS);
+      if (drawn) onFrame(drawn, at, of); else late = setTimeout(() => { if (!drawn) onFrame(null); }, REST_MS);
       crowded = true;
       patience = REST_MS;
       rests();

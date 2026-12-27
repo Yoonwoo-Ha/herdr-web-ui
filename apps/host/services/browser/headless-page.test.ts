@@ -43,7 +43,8 @@ it("refuses at once a browser that cannot be started, rather than waiting on it,
  * is the number of times it changes the page (`5`) or has it drawn again as it was (`5 same`), each a frame of its own:
  * as Chrome was measured to do, it drops those it draws while three wait for their acknowledgement, and a screenshot has
  * it draw the page as it is once more. A page given another size than its first is drawn as a JPEG that says so in its
- * header, one change of it in a size of its own as a script asks (`1 900x600`).
+ * header, one change of it in a size of its own as a script asks (`1 900x600`). Each frame says when it was drawn: `1 still` has one
+ * drawn so soon after the page came that it may be of the one before.
  * It writes each call on a session to `asked.log` too, as JSON: when, the session, the method and what it named.
  * As Chrome does: a page or a window of one comes with a session on it, and waits for the word to run. The script `window`
  * opens one, `window slow` one whose page takes long to come and that shows nothing before, and `window left` one that names
@@ -67,7 +68,8 @@ it("refuses at once a browser that cannot be started, rather than waiting on it,
  * left, of which nothing more is told than that it came. A wheel of 404 pixels and a size as wide get no answer, as some that is under way as another page
  * comes, nor does one that is sent to the address `404`, as by a server that says nothing, nor the text `404` in a prompt. A picture
  * of a page whose address says `long` is taken until the next script, ends with the page in the size it began in, and is
- * never answered where another page comes first.
+ * never answered where another page comes first, unless that one's address says `overlaps`. The first one of a page whose address says
+ * `unable` fails.
  * The script `cookie` and a list as JSON has a site give those. Several come in together or not at all, and none that is `odd`.
  * OVIS_FAKE_BROWSER: `no-sandbox` and `leaves` end it as it starts, whatever lock is there; `hangs` keeps it running when
  * it is asked to close or sent a SIGTERM; `plain` draws no page sharper than one dot to a pixel, as an older one; `loses` has
@@ -122,7 +124,7 @@ let ratio = 1;
  */
 const pages = new Map(), on = new Map();
 const make = (targetId, url, openerId) => {
-  const page = { targetId, openerId, changes: 0, room: [1280, 800], past: { currentIndex: 0, entries: [{ id: 1, url }] }, title: "", casts: new Map(), taking: [], hear: new Set(), first: new Set() };
+  const page = { targetId, openerId, changes: 0, room: [1280, 800], past: { currentIndex: 0, entries: [{ id: 1, url }] }, title: "", came: 0, casts: new Map(), taking: [], hear: new Set(), first: new Set() };
   pages.set(targetId, page);
   return page;
 };
@@ -136,23 +138,25 @@ const comes = (page) => {
 };
 const sized = (text) => { const [w, h] = text.split("x").map(Number); return Buffer.from([255, 216, 255, 192, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255]); };
 const picture = (sessionId, as = dots(on.get(sessionId))) => Buffer.concat([...(as === "1280x800" ? [] : [sized(as)]), Buffer.from(sessionId + (on.get(sessionId).changes > 0 ? " change " + on.get(sessionId).changes : "") + (how === "loses" ? " at " + info(on.get(sessionId)).targetInfo.url : ""))]).toString("base64");
-const draw = (sessionId, as) => {
-  const { casts } = on.get(sessionId), waiting = casts.get(sessionId);
+const draw = (sessionId, as, still = false) => {
+  const { casts, came } = on.get(sessionId), waiting = casts.get(sessionId);
   if (waiting === 3) return;
   casts.set(sessionId, waiting + 1);
-  send({ method: "Page.screencastFrame", params: { data: picture(sessionId, as), sessionId: 1, metadata: { deviceWidth: 1280, deviceHeight: 800, scrollOffsetX: 0, scrollOffsetY: 200 } }, sessionId });
+  send({ method: "Page.screencastFrame", params: { data: picture(sessionId, as), sessionId: 1, metadata: { deviceWidth: 1280, deviceHeight: 800, scrollOffsetX: 0, scrollOffsetY: 200, timestamp: (came + (still ? 15 : 10_000)) / 1_000 } }, sessionId });
 };
 const say = (page, method, params) => { for (const sessionId of page.hear) send({ method, params, sessionId }); };
 const paint = (sessions, frameId) => { for (const sessionId of sessions) send({ method: "Page.lifecycleEvent", params: { frameId, name: "firstPaint" }, sessionId }); };
 const arrive = (page, named, kept = false) => {
   const { url } = page.past.entries[page.past.currentIndex], frameId = page.targetId, over = () => say(page, "Page.frameStoppedLoading", { frameId });
+  const taking = page.taking.splice(0);
   page.title = named;
-  page.taking.length = 0;
+  page.came = Date.now();
   send({ method: "Target.targetInfoChanged", params: info(page, url) });
   say(page, "Page.frameStartedLoading", { frameId });
   if (url.includes("slow")) return;
   if (kept) over();
   say(page, "Page.frameNavigated", { frame: { id: frameId, loaderId: "document-" + ++documents, url }, type: kept ? "BackForwardCacheRestore" : "Navigation" });
+  if (url.includes("overlaps")) for (const done of taking) done(false);
   if (kept || url.includes("held")) return;
   if (!url.includes("endless")) over();
   if (!url.includes("empty")) paint(page.first, frameId);
@@ -237,12 +241,17 @@ input.on("data", (chunk) => {
     if (method === "Runtime.enable" && sessionId) send({ method: "Runtime.executionContextCreated", params: { context: { id: 1 } }, sessionId });
     // a call Chrome leaves unanswered, as a promise that never settles leaves Runtime.awaitPromise
     if (method === "Runtime.awaitPromise") continue;
+    if (method === "Page.captureScreenshot" && url.includes("unable") && !page.failed) {
+      page.failed = true;
+      send({ id, error: { code: -32000, message: "Unable to capture screenshot" } });
+      continue;
+    }
     if (method === "Page.captureScreenshot") {
-      const before = page.room;
-      taking.push(() => {
+      const before = page.room, data = picture(sessionId);
+      taking.push((draws = true) => {
         page.room = before;
-        for (const session of casts.keys()) draw(session);
-        send({ id, result: { data: picture(sessionId) } });
+        if (draws) for (const session of casts.keys()) draw(session);
+        send({ id, result: { data } });
       });
     }
     if (page && (method === "Runtime.evaluate" || !url.includes("long"))) for (const done of taking.splice(0)) done();
@@ -331,7 +340,7 @@ input.on("data", (chunk) => {
       const [times, as] = params.expression.split(" ");
       for (let left = Number(times); left > 0; left--) {
         if (as !== "same") page.changes += 1;
-        for (const session of casts.keys()) draw(session, as === "same" ? undefined : as);
+        for (const session of casts.keys()) draw(session, as?.includes("x") ? as : undefined, as === "still");
       }
     }
     if (method === "Browser.close") closed();
@@ -573,6 +582,50 @@ it.skipIf(process.platform === "win32")("shows each page as it is once there is 
   expect(taken()).toBe(before + 1);
   page.close();
   other.close();
+  await gone();
+}), 20_000);
+
+it.skipIf(process.platform === "win32")("says of which document each picture is and where that was, by when Chrome drew it, and says it anew once the page rests", () => withFakeBrowser("loses", async ({ browser, asked, gone }) => {
+  const told: (string | undefined)[][] = [], page = await browser.openPage({ ...EVENTS, onFrame: (frame, at, document) => { if (frame) told.push([drawn(frame), at, document]); } });
+  const at = (name: string): string => `https://example.com/${name}`, looks = (name: string, changes: number): string => `session-1${changes ? ` change ${changes}` : ""} at ${at(name)}`;
+  const come = async (...pictures: string[][]): Promise<void> => { await until(() => told.length >= pictures.length); expect(told.splice(0)).toEqual(pictures); };
+  const all = (kind: string): number => asked(kind).length;
+  // one that looks the same is another one
+  for (const document of ["document-1", "document-2"]) {
+    await page.go({ url: at("first") });
+    await come([looks("first", 0), at("first"), document]);
+  }
+  // the page before may be drawn still after the load of the next one has ended, and after one that Chrome had kept is there
+  for (const [to, looked, before, after] of [[{ url: at("empty") }, looks("empty", 1), [at("first"), "document-2"], [at("empty"), "document-3"]], ["back", looks("first", 2), [at("empty"), "document-3"], [at("first"), "document-4"]]] as const) {
+    // no frame waits, so that none counts as dropped, for which the page is taken as it is too
+    await until(() => all("Page.screencastFrameAck") === all("Page.captureScreenshot") + all("Runtime.evaluate"));
+    await page.go(to);
+    await page.evaluate("1 still");
+    await come([looked, ...before], [looked, ...after]);
+  }
+  // and not for long, though nothing is told of what there is to see
+  await page.go({ url: at("held") });
+  await page.evaluate("1 still");
+  await page.evaluate("1");
+  await come([looks("held", 3), at("first"), "document-4"], [looks("held", 4), at("held"), "document-5"]);
+  // one that went on while a window stood in front is shown as it was, and then as it is
+  await page.evaluate("window");
+  await until(() => page.windows().length === 1);
+  await page.go({ url: at("behind") });
+  page.windows()[0]!.close();
+  await come([looks("held", 4), at("held"), "document-5"], [looks("behind", 4), at("behind"), "document-6"]);
+  // a picture that was asked for of the page before may come after the next one
+  const taken = all("Page.captureScreenshot");
+  await page.go({ url: at("long") });
+  await until(() => all("Page.captureScreenshot") > taken);
+  await page.go({ url: at("overlaps") });
+  await come([looks("overlaps", 4), at("overlaps"), "document-8"]);
+  // and one that fails is taken once more
+  await until(() => all("Page.screencastFrameAck") >= all("Runtime.evaluate"));
+  await page.go({ url: at("unable") });
+  await page.evaluate("1 still");
+  await come([looks("unable", 5), at("overlaps"), "document-8"], [looks("unable", 5), at("unable"), "document-9"]);
+  page.close();
   await gone();
 }), 20_000);
 

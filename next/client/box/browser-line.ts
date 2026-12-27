@@ -5,7 +5,7 @@ import { openSocket } from "../way.ts";
 type Said<T extends BrowserWord["type"]> = Extract<BrowserWord, { type: T }>;
 export type Page = NonNullable<Said<"page">["page"]>;
 /** What somebody has before them, as each word says that begins something there; null where nothing is drawn. */
-export type Seen = Pick<Page, "front"> | null;
+export type Seen = Pick<Page, "front" | "document"> | null;
 /** The room there is for a page: its sides as the page counts them, and how many dots of the screen go into one. */
 export type Room = Omit<Extract<BrowserInput, { type: "size" }>, "type">;
 /** What a person does with the page as a whole. */
@@ -116,7 +116,7 @@ export class BrowserLine {
     this.#socket.send(JSON.stringify(word));
     return true;
   };
-  readonly seen = (): Seen => { const { drawn } = this.#shown; return drawn && { front: drawn.front }; };
+  readonly seen = (): Seen => { const { drawn } = this.#shown; return drawn && { front: drawn.front, document: drawn.document }; };
   /** Says so itself of what it was not asked for, or null that this is read. */
   readonly fails = (failed: Shown["failed"]): void => this.#show({ failed });
   /** As `say`. An address goes out all the same, once there is a connection, and so do files, also once more, where the field still asks for them then. */
@@ -133,7 +133,7 @@ export class BrowserLine {
   /** The text that is marked in the page: "" where none is, null where it could not be read. */
   readonly copied = (): Promise<string | null> => new Promise((give) => {
     const n = this.#asked += 1, seen = this.seen();
-    if (!seen || !this.say({ type: "copy", n, ...seen })) return give(null);
+    if (!seen || !this.say({ type: "copy", n, front: seen.front })) return give(null);
     const late = setTimeout(() => this.#copies.get(n)?.(null), COPIED_MS);
     this.#copies.set(n, (text) => { clearTimeout(late); this.#copies.delete(n); give(text); });
   });

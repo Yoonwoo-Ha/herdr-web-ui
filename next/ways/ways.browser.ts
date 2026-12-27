@@ -115,7 +115,7 @@ function news(browser: ScriptedBrowser): (...all: string[]) => Promise<void> {
 function meant(browser: ScriptedBrowser): (...all: string[]) => Promise<void> {
   let from = 0;
   const short = (word: BrowserInput): string[] => {
-    return "front" in word ? [`${word.front}: ${word.type === "text" ? word.text : word.type === "composing" ? `${word.text}…` : word.type === "pointer" ? word.do : word.type}`] : [];
+    return "front" in word ? [`${word.front}: ${word.type === "text" ? word.text : word.type === "composing" ? `${word.text}…` : word.type === "pointer" ? `${word.do}${word.document ? ` on ${word.document}` : ""}` : word.type}`] : [];
   };
   return async (...all) => {
     const now = (): string[] => browser.did.slice(from).flatMap(short);
@@ -835,7 +835,7 @@ export const BROWSER_WAYS: Ways = {
     equal(await page.getByText("report.pdf").count(), 0);
   } },
 
-  "a web page beside a chat: what somebody does there is meant for the window whose picture is before them, also where the connection is lost, and a word for the one that they began it in": { ...PC, async walk({ page, pc, open }) {
+  "a web page beside a chat: what somebody does there is meant for the window whose picture is before them, and a press for the page, also where the connection is lost, and a word for the one that they began it in": { ...PC, async walk({ page, pc, open }) {
     const browser = await atWork(page, pc), text = "hunter2", closes = button(page, "Close window");
     browser.put({ taken: true });
     await open(PLACE);
@@ -881,10 +881,19 @@ export const BROWSER_WAYS: Ways = {
     browser.put({ ...LOGIN, blank: true });
     await gone(picture(page));
     await pastes(text);
-    browser.put({ blank: undefined });
+    browser.put({ blank: undefined, document: "first" });
     await fills(page, browser, "#3d4f9f");
     await page.mouse.click(...at(0.5, 0.5));
-    await did("login: down");
+    // another page has come there, which they do not see yet: they type on in that one, and press none but the one that they see
+    browser.put({ document: "next", title: "Welcome back" });
+    await see(page.getByRole("heading", { name: "Welcome back" }));
+    await page.keyboard.press("a");
+    await page.mouse.click(...at(0.5, 0.5));
+    const { seen } = browser;
+    await fills(page, browser);
+    await until(() => browser.seen > seen);
+    await page.mouse.click(...at(0.5, 0.5));
+    await did("login: down on first", "login: key", "login: down on first", "login: down on next");
   } },
 
   "a web page beside a chat: over the terminal of its agent it says so too, and what is typed there goes to the terminal": { ...PC, async walk({ page, pc, open }) {

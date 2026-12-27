@@ -165,8 +165,8 @@ async function uses(way: string, origin: string, path: string): Promise<Window> 
     await until("the page is there", () => told("here").length === 1);
     await window.is("its address and title", ({ url, title, loading }) => url === at("/") && title === "Sign in" && !loading);
     await window.fits();
-    const { front, ...page } = window.page()!;
-    assert.ok(front, "what stands in front has a name");
+    const { front, document, ...page } = window.page()!;
+    assert.ok(front && document, "what stands in front has a name, and what the picture is of");
     assert.deepEqual(page, { url: at("/"), title: "Sign in", loading: false, back: false, forward: false, taken: true, driven: false });
     assert.deepEqual(told("here")[0]!.room, [700, 500, 2]);
     keep(`${way.replace(/\W+/g, "-")}.jpg`, window);
@@ -441,7 +441,7 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("page-far
     assert.deepEqual([await code(driver.read()), await code(driver.screenshot()), await code(driver.click("#go"))], Array(3).fill("browser_control_paused"));
     // one that only watches is told that somebody has it, and neither what it shows nor where it is
     await watching.is("somebody has it", ({ taken }) => taken);
-    const { front: _, ...was } = mine.page()!;
+    const { front: _, document: __, ...was } = mine.page()!;
     assert.deepEqual([watching.page(), watching.got.length, watching.words[0]], [{ loading: false, back: false, forward: false, taken: true, driven: true }, 0, { type: "page", uses: false, page: { ...was, taken: false } }]);
     watching.close();
     mine.says({ type: "give" });

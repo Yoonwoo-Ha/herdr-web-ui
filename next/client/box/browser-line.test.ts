@@ -266,6 +266,13 @@ it("says whose picture is drawn, and not of what the last one is that came, nor 
   await shows(PAGE, "again");
   await draws();
   expect(line.seen()).toEqual({ front: "page" });
+  // another page has come there, which nobody sees yet
+  await shows({ ...PAGE, document: "first" }, "first");
+  await draws();
+  await shows({ ...PAGE, document: "next" }, "next");
+  expect(line.seen()).toEqual({ front: "page", document: "first" });
+  await draws();
+  expect(line.seen()).toEqual({ front: "page", document: "next" });
   // an older PC names nothing, and is told nothing of that
   await shows({ ...PAGE, front: undefined }, "older");
   await draws();

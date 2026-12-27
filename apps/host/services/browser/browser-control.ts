@@ -136,9 +136,10 @@ export interface PageBeside {
   /** null while it is being opened */
   readonly page: ControlledPage | null;
   readonly frame: ControlFrame | null;
-  /** the address of what `frame` shows, as it was drawn, and which target that is */
+  /** the address of what `frame` shows, as it was drawn, which target that is, and which document of it */
   readonly drawnAt?: string | undefined;
   readonly drawnIn?: string | undefined;
+  readonly drawnOf?: string | undefined;
   /** by a person, until they give it back; `held`: by one at all, today's short hold included */
   readonly taken: boolean;
   readonly held: boolean;
@@ -148,7 +149,7 @@ export interface PageBeside {
   readonly reason?: string | undefined;
 }
 
-interface Watched extends Pick<PageBeside, "drawnAt" | "drawnIn"> { seq: number; frame: ControlFrame | null; waiters: Set<() => void> }
+interface Watched extends Pick<PageBeside, "drawnAt" | "drawnIn" | "drawnOf"> { seq: number; frame: ControlFrame | null; waiters: Set<() => void> }
 
 const hash = (key: string): Buffer => createHash("sha256").update(key).digest();
 const sameAgent = (a: ControlAgent, b: ControlAgent): boolean =>
@@ -334,10 +335,10 @@ export class BrowserControls {
     let page: ControlledPage;
     try {
       page = await this.options.openPage({
-        onFrame: (frame, at) => {
+        onFrame: (frame, at, drawnOf) => {
           if (this.controls.get(panelId) !== control) return;
           const front = frame ? control.page?.front() : undefined;
-          Object.assign(this.watch(panelId), { frame, drawnAt: at ?? front?.url(), drawnIn: front?.targetId });
+          Object.assign(this.watch(panelId), { frame, drawnAt: at ?? front?.url(), drawnIn: front?.targetId, drawnOf });
           this.changed(panelId);
         },
         onChange: () => { if (this.controls.get(panelId) === control) this.changed(panelId); },
@@ -406,10 +407,10 @@ export class BrowserControls {
   }
 
   beside(paneId: string): PageBeside | undefined {
-    const control = this.at(paneId), { frame = null, drawnAt, drawnIn } = control && this.watched.get(control.panelId) || {};
+    const control = this.at(paneId), { frame = null, drawnAt, drawnIn, drawnOf } = control && this.watched.get(control.panelId) || {};
     return control && {
       // its first one may come before the page is known here
-      id: control.panelId, page: control.page, frame, drawnAt, drawnIn: drawnIn ?? (frame ? control.page?.targetId : undefined),
+      id: control.panelId, page: control.page, frame, drawnAt, drawnIn: drawnIn ?? (frame ? control.page?.targetId : undefined), drawnOf,
       taken: taken(control), held: this.heldByPerson(control.panelId), driven: control.keyHash !== null, reason: asked(control)?.reason,
     };
   }
@@ -827,7 +828,7 @@ export class BrowserControls {
       this.looks = undefined;
     }
     control.page?.close();
-    Object.assign(this.watch(control.panelId), { frame: null, drawnAt: undefined, drawnIn: undefined });
+    Object.assign(this.watch(control.panelId), { frame: null, drawnAt: undefined, drawnIn: undefined, drawnOf: undefined });
     this.changed(control.panelId);
     if (asked(control)) this.asks(control, false);
   }
