@@ -528,6 +528,64 @@ export const THUMB_WAYS: Ways = {
     equal(await foot(), "0px");
     await keyboard(page, false);
     equal(await foot(), "34px");
+    // in the app of the home screen the page gets lower with what is seen of it
+    const lower = (by: number): Promise<void> => page.evaluate((by) => {
+      Object.defineProperty(document.documentElement, "clientHeight", { configurable: true, get: () => innerHeight - by });
+      Object.defineProperty(visualViewport, "height", { configurable: true, get: () => innerHeight - by });
+      visualViewport!.dispatchEvent(new Event("resize"));
+    }, by);
+    const field = page.locator(".composer textarea");
+    await field.focus();
+    await lower(396);
+    equal(await foot(), "0px");
+    await lower(0);
+    equal(await foot(), "34px");
+    // and a window that is made lower while nobody writes has no keyboard over it
+    await field.evaluate((field) => { (field as unknown as { blur(): void }).blur(); });
+    await lower(300);
+    equal(await foot(), "34px");
+  } },
+
+  "the message box stays over the keyboard of an iPhone that was turned with it, whatever height that tells of from then on": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await page.addInitScript(() => { Object.defineProperty(navigator, "standalone", { get: () => true }); });
+    await open();
+    const field = page.locator(".composer textarea"), root = page.locator("#root");
+    await see(field);
+    /** What the app of a home screen was told on one, by its page and by what is seen of it. */
+    const tells = (width: number, all: number, seen = all): Promise<void> => page.evaluate(([width, page, seen]) => {
+      Object.defineProperty(document.documentElement, "clientWidth", { configurable: true, get: () => width });
+      Object.defineProperty(document.documentElement, "clientHeight", { configurable: true, get: () => page });
+      Object.defineProperty(visualViewport, "height", { configurable: true, get: () => seen });
+      visualViewport!.dispatchEvent(new Event("resize"));
+    }, [width, all, seen]);
+    const high = (): Promise<number> => root.evaluate((root) => root.clientHeight), leaves = (): Promise<void> => field.evaluate((field) => { (field as unknown as { blur(): void }).blur(); });
+    await tells(402, 812);
+    await field.focus();
+    // keys of one's own: only the bar over those of the phone is there
+    await tells(402, 744);
+    equal(await high(), 744);
+    await tells(402, 416);
+    await Bun.sleep(1_100);
+    // turned there and back
+    await tells(874, 6);
+    await tells(874, 334);
+    await tells(402, 520);
+    await tells(402, 874, -62);
+    equal(await high(), 416);
+    await tells(402, 416);
+    for (const [all, seen] of [[744, 744], [874, -62]] as const) {
+      await leaves();
+      await tells(402, 812);
+      equal(await high(), 812);
+      await field.focus();
+      await tells(402, all, seen);
+      equal(await high(), 416);
+      ok(await field.evaluate((field) => field.getBoundingClientRect().bottom <= 416));
+    }
+    await leaves();
+    await tells(402, 812);
+    equal(await high(), 812);
   } },
 
   "a finger that reads back in a chat, or taps on it, puts the phone's keyboard away, and what was written stays": { async walk({ page, pc, open }) {
