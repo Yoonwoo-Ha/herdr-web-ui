@@ -1,5 +1,6 @@
 import type { Cell, Range, TerminalView } from "../../../packages/terminal/index.ts";
 import { type Find, Found } from "../../protocol/old-lines.ts";
+import { within } from "../outbox.ts";
 import { fetch } from "../way.ts";
 
 /** What came of it: so many places, and which of them one is at, from 1, the oldest. */
@@ -7,6 +8,8 @@ export type Count = { total: number; number: number } | "looking" | "failed" | n
 
 /** While a program prints, its text is looked through so often. */
 const AGAIN_MS = 250;
+/** Nobody waits longer for the newest lines, or no turn of the wheel would go out meanwhile. */
+const END_MS = 3_000;
 const before = (one: Cell, other: Cell): boolean => one.row < other.row || (one.row === other.row && one.col < other.col);
 const isAt = (one: Range, other: Range): boolean => one.start.row === other.start.row && one.start.col === other.start.col;
 /** Whether `there` is what was looked for. Spaces do not count: a row may end in one because the next letter takes two cells. */
@@ -113,11 +116,10 @@ export class Finder {
     this.tells.count(null);
   }
 
-  /** The runtime shows the newest lines again. */
-  toEnd(): void { void this.#ask({ text: null, to: "down", from: null, columns: this.view.columns }); }
+  /** The runtime shows the newest lines again. Settles also where it does not answer. */
+  async toEnd(): Promise<void> { await this.#ask({ text: null, to: "down", from: null, columns: this.view.columns }, within(END_MS, this.#over.signal)); }
 
-  #ask(asked: Find): Promise<Found | null> {
-    const { signal } = this.#over;
+  #ask(asked: Find, signal = this.#over.signal): Promise<Found | null> {
     this.#open++;
     const answer = this.#asked.then(async () => {
       try {

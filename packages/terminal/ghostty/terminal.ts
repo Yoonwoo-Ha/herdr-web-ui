@@ -15,7 +15,8 @@ import { fitCompositionView } from "../terminalGlyphs.ts";
 import { wheelPansGrid } from "../terminalWheel.ts";
 import type { PictureLimits } from "../itermPictures.ts";
 import { GHOSTTY_DREW_EVENT, GHOSTTY_VIEW_EVENT, ownView } from "./viewMoved.ts";
-import { activeBuffer, type GhosttyBuffer } from "./screenRows.ts";
+import { activeBuffer, type GhosttyBuffer, ghosttyRows } from "./screenRows.ts";
+import { clearTail, type Painted, type Place, placeIn, rowOfPlace, shows } from "./painted.ts";
 import { hookedStream, ParserHooks, type OscStringState } from "./hooks.ts";
 import { itermPictureWriter } from "./itermPictureWriter.ts";
 import { cellDimensions, measureChar, proposeGrid, type CellDimensions } from "./cellMetrics.ts";
@@ -193,6 +194,8 @@ export class GhosttyTerminal {
   );
   private dims: CellDimensions | null = null;
   private fromBottom = 0;
+  /** the screen is empty for a paint that is on its way (makeRoom): the last frame stays */
+  private unpainted = false;
   private historyRevision = 0;
   get searchRevision(): number { return this.historyRevision; }
   get scrollOffsetPixels(): number { return this.subRow; }
@@ -306,6 +309,11 @@ export class GhosttyTerminal {
     } else {
       this.renderer?.setNativeScroll(false);
     }
+    this.drawAtOnce();
+  }
+
+  /** In this very task where that can be, else in the next frame that can. */
+  private drawAtOnce(): void {
     if (this.vt && this.renderer && this.dims && !this.syncOutputMode() && (typeof document === "undefined" || !document.hidden)) {
       this.flushDraw();
     } else {
@@ -645,6 +653,9 @@ export class GhosttyTerminal {
     if (!this.pending) this.queue.drainSoon();
   }
 
+  /** Within the callback of a write: before all that waits, and before the browser shows anything. */
+  writeNow(data: Uint8Array, callback: () => void): void { if (!this.disposed) this.parseWrite(data, callback); }
+
   private parseWrite(data: string | Uint8Array, callback: (() => void) | undefined): void {
     if (this.failed !== null) { callback?.(); return; }
     if (typeof data === "string") this.glyphWarmup?.noteText(data);
@@ -783,12 +794,59 @@ export class GhosttyTerminal {
       const cell = this.pixelCell();
       vt.resize(this.cols, this.rows, cell.width, cell.height);
       renderer.fit(this.cols, this.rows, dims.cell.width, dims.cell.height, cell);
-      this.clampView();
+      this.keepView();
     } catch (error) {
       this.fail(error);
     }
     this.inputLayer?.cursorMoved();
     this.schedule();
+  }
+
+  /** Lines broken at another width are other rows, and rows go above the screen or come back from there: libghostty keeps its view on the one that was first. */
+  private keepView(): void {
+    const { vt } = this;
+    if (!vt || this.fromBottom === 0 || vt.alternate()) return this.clampView();
+    const { scrollback, viewportTop } = vt.history();
+    this.moveView(Math.max(0, Math.min(scrollback, vt.scrollback, scrollback - viewportTop)));
+    this.viewTop = this.fromBottom > 0 ? viewportTop : null;
+  }
+
+  /**
+   * Takes another size, for which the runtime has painted its screen. false: it shows the same already. Else there is room for that
+   * paint now, under all that it does not show. Nothing is drawn from here until `paintDone`.
+   */
+  makeRoom(painted: Painted | null, cols: number, rows: number): boolean {
+    this.unpainted = true;
+    this.resize(cols, rows);
+    const { vt } = this;
+    if (!vt || this.failed !== null) return true;
+    try {
+      if (painted && shows(vt, painted)) return false;
+      if (painted) {
+        const cell = this.pixelCell();
+        clearTail(vt, painted, (rows) => vt.resize(cols, rows, cell.width, cell.height));
+        this.historyRevision++;
+        this.keepView();
+      }
+    } catch (error) { this.fail(error); }
+    return true;
+  }
+  /** What somebody reads who has scrolled up, to find it again in other lines (`readOn`). */
+  reads(): Place | null {
+    if (!this.vt || this.failed !== null) return null;
+    try { return placeIn(ghosttyRows(this.vt)); } catch (error) { this.fail(error); return null; }
+  }
+  readOn(place: Place): void {
+    if (!this.vt || this.failed !== null) return;
+    try {
+      const screen = ghosttyRows(this.vt), row = rowOfPlace(screen, place);
+      if (row !== null) this.scrollLines(row - screen.baseY);
+    } catch (error) { this.fail(error); }
+  }
+
+  paintDone(): void {
+    this.unpainted = false;
+    this.drawAtOnce();
   }
 
   /** the cell in the device pixels the engine is given: what its size reports tell the program */
@@ -1050,7 +1108,7 @@ export class GhosttyTerminal {
     const { vt, renderer } = this;
     if (!vt || !renderer || this.disposed || this.failed !== null) return;
     // a redraw's hold keeps the last frame whatever asks for one (the selection asks on every write): its end draws
-    if (this.redraw.open) return;
+    if (this.redraw.open || this.unpainted) return;
     const began = performance.now();
     // a flood's frame is told what it cost once the browser laid it out, in the task after this frame
     const { pace } = this.frames;

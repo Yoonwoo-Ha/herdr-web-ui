@@ -361,6 +361,36 @@ for (const { name, here, start } of [...LIVE, LIVE_ON_WINDOWS]) describe.skipIf(
     expect(one.bytes).toBeLessThan(2_000_000);
   }, 20_000);
 
+  it("leaves the lines above the screen with who has them when its size changes, also for one who only watches", async () => {
+    const pane = await shell(), history = "5000", keeps = live.runtime.kind === "herdr-core", all = Array.from({ length: 150 }, (_, i) => `line ${i + 1} of 150;`);
+    const one = look(terminals, pane, { fit: "always", history }), guest = look(terminals, pane, { history, watches: "1" });
+    await using _ = { [Symbol.asyncDispose]: async () => { one.leave(); guest.leave(); } };
+    await Promise.all([one.size(), guest.size()]);
+    one.type("i=0; while [ $i -lt 150 ]; do i=$((i+1)); echo \"line $i of 150;\"; done; echo e''nd\r");
+    await Promise.all([one.shows("end"), guest.shows("end")]);
+    const late = look(terminals, pane, { history });
+    await late.size();
+    const has = (line: string): boolean => Bun.stripANSI(late.text).includes(line);
+    if (keeps) expect(all.filter(has)).toEqual(all);
+    for (const [wish, [columns, rows]] of ([[53, 37], [200, 120], [118, 35]] as const).entries()) {
+      one.say({ type: "size", columns, rows, wish: wish + 1 });
+      for (const viewer of [one, guest, late]) {
+        await until(viewer.size, (size) => size === `${columns}x${rows}`);
+        expect(viewer.words.findLast((word): word is Say => word.type === "screen")!.kept).toBe(keeps ? true : undefined);
+        // the screen alone comes, and nothing twice
+        expect(viewer.text).toContain("line 150 of 150;");
+        expect(viewer.text).not.toContain("line 1 of 150;");
+      }
+    }
+    // whoever comes anew has none, and gets them all
+    const anew = look(terminals, pane, { history });
+    await anew.size();
+    expect(anew.words.find((word): word is Say => word.type === "screen")!.kept).toBeUndefined();
+    if (keeps) expect(all.filter((line) => Bun.stripANSI(anew.text).includes(line))).toEqual(all);
+    anew.leave();
+    late.leave();
+  }, 30_000);
+
   it("lets one who may only look do nothing else, also behind another PC, and tells them that it is there", async () => {
     const pane = await shell();
     for (const [mark, own, may] of [["first", {}, false], ["second", { watches: "1" }, true]] as const) {

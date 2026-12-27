@@ -2586,6 +2586,201 @@ export const TERMINAL_WAYS: Ways = {
     await see(face(page));
   } },
 
+  ...Object.fromEntries((["a PC", "a phone"] as const).map((device) => [`on ${device} the old lines of a terminal stay when its size changes, and so does the line that is read`, { ...device === "a PC" && { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 } }, async walk({ page, pcs, open }) {
+    const terminal = pcs.get("mini")!.terminal("flag"), line = (n: number): string => `line ${n} of 150 ${"and so on ".repeat(4)}`, newest = page.getByRole("button", { name: "To the newest" });
+    /** The screen alone, as its runtime paints it: the last lines in rows of that width, and a prompt. */
+    const paint = (columns: number, rows: number): string => {
+      const all = Array.from({ length: 150 }, (_, i) => line(i + 1).trimEnd()).flatMap((text) => text.match(new RegExp(`.{1,${columns}}`, "g"))!);
+      return `\x18\x1b[!p\x1b[H\x1b[2J\x1b[H${[...all.slice(1 - rows), "$ "].join("\r\n")}`;
+    };
+    const turns = (columns: number, rows: number): void => terminal.turns({ columns, rows }, paint(columns, rows));
+    // on a phone each has room, or its lines are folded for it
+    const sizes = device === "a PC" ? [[90, 30], [45, 30], [30, 12], [120, 40], [60, 20]] as const : [[48, 34], [45, 30], [30, 12], [50, 35], [40, 20]] as const;
+    terminal.grid = { columns: 40, rows: 20 };
+    // as herdr-core tells who comes: each row by itself, also of a line that takes two
+    terminal.print(`${Array.from({ length: 150 }, (_, i) => line(i + 1).trimEnd().match(/.{1,40}/g)!.map((row) => `${row}\r\n`).join("")).join("")}$ `);
+    await open("/next/pc/mini/pane/flag/terminal");
+    await shows(page, "line 150 of 150");
+    /** The first line that shows from its beginning. */
+    const first = (): Promise<number> => face(page).evaluate((face) => {
+      const top = face.querySelector(".pane-terminal")!.getBoundingClientRect().top, rows = face.querySelector(".terminal-fold:not([hidden])") ?? face.querySelector(".ghostty-text")!;
+      // what a graphics card draws has its letters on the page only once it is quiet, or somebody comes to it
+      rows.dispatchEvent(new Event("focusin"));
+      const texts = rows.ownerDocument.createTreeWalker(rows, 4), range = rows.ownerDocument.createRange();
+      for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+        const at = /line (\d+) of/.exec(text.textContent!);
+        range.selectNodeContents(text);
+        if (at && range.getBoundingClientRect().top >= top - 4) return Number(at[1]);
+      }
+      return 0;
+    });
+    const up = async (rows: number): Promise<void> => {
+      if (device === "a PC") {
+        await canvas(page).hover();
+        for (let i = 0; i < rows / 5; i++) await page.mouse.wheel(0, -100);
+        return;
+      }
+      await face(page).locator(".ghostty-text").evaluate((box, rows) => { box.scrollTop -= rows * box.querySelector(".ghostty-row")!.getBoundingClientRect().height; }, rows);
+    };
+    /** That line once nothing glides any more. */
+    const rests = async (): Promise<number> => { let at = -1, since = 0; await until(async () => { const now = await first(); if (now !== at) [at, since] = [now, Date.now()]; await Bun.sleep(50); return Date.now() - since > 400; }); return at; };
+    // who follows the newest line goes on to
+    turns(sizes[0][0], sizes[0][1]);
+    await until(async () => await first() > 110);
+    await gone(newest);
+    // WebKit takes many turns at once as one
+    let read = await rests();
+    for (let tries = 0; read >= 105 && tries < 20; tries++) { await up(15); read = await rests(); }
+    ok(read > 20 && read < 105, `it reads line ${read}`);
+    await see(newest);
+    // looked at once each frame is on the page; what a graphics card draws has its letters on the page only later
+    await page.evaluate(() => {
+      const seen = (globalThis as unknown as { bare: number }), there = new MessageChannel(), look = (): void => { requestAnimationFrame(look); there.port2.postMessage(0); };
+      seen.bare = 0;
+      there.port1.onmessage = () => { if (!document.querySelector('[data-renderer-kind="webgl2"]') && ![...document.querySelectorAll(".ghostty-text .ghostty-row, .terminal-fold > *")].some((row) => row.textContent!.trim() && row.checkVisibility({ visibilityProperty: true }))) seen.bare++; };
+      look();
+    });
+    for (const [columns, rows] of sizes.slice(1)) {
+      turns(columns, rows);
+      await until(async () => Math.abs(await first() - read) <= 1);
+      await Bun.sleep(150);
+      ok(Math.abs(await first() - read) <= 1, `at ${columns} x ${rows} it shows line ${await first()} in place of ${read}`);
+      ok(await newest.isVisible());
+    }
+    equal(await page.evaluate("globalThis.bare"), 0);
+    // what is printed meanwhile takes nobody away, and all is there once and in its order
+    terminal.print("line 151 of 150\r\n$ ");
+    ok(Math.abs(await rests() - read) <= 1);
+    // nor does a connection that was away for so long that all comes anew
+    const { opened } = terminal;
+    terminal.cut();
+    await until(() => terminal.opened > opened);
+    await Bun.sleep(300);
+    await until(async () => Math.abs(await first() - read) <= 1);
+    ok(await newest.isVisible());
+    await until(async () => { await up(200); return await first() === 1; });
+    await newest.click();
+    await shows(page, "line 151 of 150");
+    await gone(newest);
+    equal(terminal.typed.replace(REPORTS, "").replaceAll(/\p{Cc}\[[IO]/gu, ""), "");
+    // a runtime that sends the lines along has the word
+    terminal.redraw();
+    await shows(page, "line 150 of 150");
+  } } satisfies Ways[string]])),
+
+  "while OmO waits with a question that took the mouse, the wheel moves the old lines": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, pcs, open }) {
+    const wheels = (terminal: ScriptedTerminal): number => (terminal.typed.match(/\p{Cc}\[<6[45];/gu) ?? []).length, newest = page.getByRole("button", { name: "To the newest" });
+    const mini = pcs.get("mini")!, kept = mini.terminal("flag"), omo = { ...(pc.entities.get("pane:pay") as Pane).agent!, id: "omo", name: "OmO" };
+    // its status comes later than its question
+    mini.change("flag", { agent: omo, status: "working" });
+    kept.print(`${Array.from({ length: 150 }, (_, i) => `line ${i + 1} of 150\r\n`).join("")}${MOUSE}$ `);
+    await open("/next/pc/mini/pane/flag/terminal");
+    await shows(page, "line 150 of 150");
+    await canvas(page).hover();
+    await page.mouse.wheel(0, -100);
+    await see(newest);
+    equal(wheels(kept), 0);
+    // on a screen of its own it heeds the wheel
+    kept.print("\x1b[?1049hits own screen");
+    await shows(page, "its own screen");
+    await until(async () => { await page.mouse.wheel(0, -100); return wheels(kept) > 0; });
+
+    // where the runtime keeps them it is asked, a few rows for a step
+    const { now, draw } = await oldLines(page, pc), asked = pc.terminal("pay");
+    pc.change("pay", { agent: omo, status: "blocked" });
+    await open(TERMINAL);
+    await shows(page, "row 199");
+    await canvas(page).hover();
+    await page.mouse.wheel(0, -100);
+    await until(() => now.behind > 0);
+    await see(newest);
+    equal(now.behind % 3, 0);
+    equal(wheels(asked), 0);
+    await page.mouse.wheel(0, 100);
+    await until(() => now.behind === 0);
+    await gone(newest);
+
+    // who types while a step is still on its way is at the newest line in the end
+    const fetch = pc.fetch.bind(pc), step = Promise.withResolvers<void>(), away = Promise.withResolvers<void>();
+    pc.onFind = () => { now.behind = 0; draw(); return { total: 0, at: null, behind: 0 }; };
+    pc.fetch = async (request, path, query, behind) => { if (path.endsWith("/lines")) { step.resolve(); await away.promise; } return fetch(request, path, query, behind); };
+    await page.mouse.wheel(0, -100);
+    await step.promise;
+    await page.mouse.wheel(0, -100);
+    await canvas(page).click();
+    await page.keyboard.type("y");
+    away.resolve();
+    await until(() => pc.finds.at(-1)?.text === null && now.behind === 0);
+    await Bun.sleep(200);
+    equal(now.behind, 0);
+    await gone(newest);
+    await shows(page, "row 199");
+
+    // the button pressed twice on a slow line leads back once, and the next step goes up again
+    pc.fetch = fetch;
+    await page.mouse.wheel(0, -100);
+    await see(newest);
+    const goes = Promise.withResolvers<void>(), finds = Promise.withResolvers<void>(), asks = Promise.withResolvers<void>(), found = Promise.withResolvers<void>();
+    pc.fetch = async (request, path, query, behind) => {
+      if (path.endsWith("/lines")) { goes.resolve(); await asks.promise; }
+      if (path.endsWith("/find")) { finds.resolve(); await found.promise; }
+      return fetch(request, path, query, behind);
+    };
+    await page.mouse.wheel(0, -100);
+    await goes.promise;
+    await newest.click();
+    asks.resolve();
+    await finds.promise;
+    await newest.click();
+    found.resolve();
+    await gone(newest);
+    await shows(page, "row 199");
+
+    // one that is never answered holds the wheel up for no longer than a moment
+    const never = Promise.withResolvers<void>(), once = Promise.withResolvers<void>();
+    let returns = 0, steps = 0;
+    pc.fetch = async (request, path, query, behind) => {
+      if (path.endsWith("/lines") && steps++ === 1) await once.promise;
+      if (path.endsWith("/find") && returns++ === 0) await never.promise;
+      return fetch(request, path, query, behind);
+    };
+    await canvas(page).hover();
+    await page.mouse.wheel(0, -100);
+    await until(() => now.behind > 0);
+    await see(newest);
+    await page.mouse.wheel(0, -100);
+    await until(() => steps === 2);
+    await newest.click();
+    once.resolve();
+    await until(() => returns === 1);
+    const stood = now.behind;
+    await canvas(page).hover();
+    await page.mouse.wheel(0, -100);
+    await until(() => now.behind > stood);
+    never.resolve();
+    now.behind = 0;
+    draw();
+    pc.fetch = fetch;
+    await canvas(page).hover();
+    await page.mouse.wheel(0, -100);
+    await see(newest);
+    await Bun.sleep(300);
+    ok(now.behind > 0);
+  } },
+
+  "while OmO waits with a question that took the mouse, a finger moves the old lines": { async walk({ page, pc, pcs, open }) {
+    const mini = pcs.get("mini")!, terminal = mini.terminal("flag");
+    mini.change("flag", { agent: { ...(pc.entities.get("pane:pay") as Pane).agent!, id: "omo", name: "OmO" } });
+    terminal.grid = { columns: 40, rows: 20 };
+    terminal.print(`${Array.from({ length: 150 }, (_, i) => `line ${i + 1} of 150\r\n`).join("")}${MOUSE}$ `);
+    await open("/next/pc/mini/pane/flag/terminal");
+    await shows(page, "line 150 of 150");
+    const { x, y, width, height } = (await canvas(page).boundingBox())!, at = x + width / 2, from = y + height / 4;
+    await fingers(page, Array.from({ length: 12 }, (_, i) => ({ 1: [at, from + 15 * i] })));
+    await see(page.getByRole("button", { name: "To the newest" }));
+    ok(!/\p{Cc}\[<6[45];/u.test(terminal.typed));
+  } },
+
   "where herdr keeps the old lines it finds them, and shows them": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const terminal = pc.terminal("pay");

@@ -71,6 +71,16 @@ export class ScriptedTerminal {
     this.late = false;
   }
 
+  /** Somebody has given it another size: everybody gets the screen alone, as `paint` has it, and keeps the lines above. */
+  turns(grid: { columns: number; rows: number }, paint: string, kept = true): void {
+    this.grid = grid;
+    for (const wire of this.#wires.keys()) {
+      wire.send(JSON.stringify({ type: "screen", ...grid, yours: false, ...kept && { kept: true } } satisfies TerminalWord));
+      this.#tell(wire, paint);
+      wire.send(JSON.stringify({ type: "shown" } satisfies TerminalWord));
+    }
+  }
+
   /** Its program is over. */
   end(): void { for (const wire of this.#wires.keys()) wire.send(JSON.stringify({ type: "end", why: "exited" } satisfies TerminalWord)); }
 

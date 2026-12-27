@@ -200,12 +200,15 @@ export class LongMark {
     this.#drawn = JSON.stringify(this.view.range);
   }
 
-  async #ask(asked: Lines, signal = within(PATIENCE_MS, this.#over.signal)): Promise<Lined | null> {
-    try {
-      const answer = await fetch(this.url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(asked), signal });
-      return answer.ok ? Lined.parse(await answer.json()) : null;
-    } catch { return null; }
-  }
+  #ask(asked: Lines, signal = within(PATIENCE_MS, this.#over.signal)): Promise<Lined | null> { return askLines(this.url, asked, signal); }
+}
+
+/** null where the PC does not answer. */
+export async function askLines(url: string, asked: Lines, signal: AbortSignal): Promise<Lined | null> {
+  try {
+    const answer = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(asked), signal });
+    return answer.ok ? Lined.parse(await answer.json()) : null;
+  } catch { return null; }
 }
 
 const isBefore = (one: Cell, other: Cell): boolean => one.row < other.row || (one.row === other.row && one.col < other.col);

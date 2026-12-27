@@ -117,6 +117,8 @@ export function coreTerminal(socket: string, terminal: string, now: Grid, wanted
       let unread = 0, old = 0;
       /** What it reads, until `next` begins to show the screen: that is refused where the program is over, and then the rest is still read here. */
       let attached: Promise<Channel>, next: Promise<Channel> | undefined;
+      /** The attachment whose first paint has been read whole: the lines above the screen came with that, and with no later one. */
+      let whole: Promise<Channel> | undefined;
       const end = (why?: "exited"): void => { if (!left) { left = true; reader.end(why); } };
       const took: Took = (kind, payload) => {
         if (kind === CLOSE) return end(EXITED.test(payload.toString()) ? "exited" : undefined);
@@ -126,17 +128,27 @@ export function coreTerminal(socket: string, terminal: string, now: Grid, wanted
           painting = true;
           tail = "";
           if (taken && given && !same(grid, given)) void inTurn(see).catch(() => {});
-          return reader.screen(grid);
+          return reader.screen(grid, false, whole === attached);
         }
         if (kind !== DATA) return;
         unread += payload.length;
-        reader.print(payload);
         if (painting) {
-          const seen = tail + payload.toString("latin1");
-          painting = !PAINTED.test(seen);
-          tail = seen.slice(-8);
-          if (!painting) reader.shown();
-        } else if (!next && !old && unread >= BEHIND) {
+          const seen = tail + payload.toString("latin1"), end = PAINTED.exec(seen);
+          if (!end) {
+            tail = seen.slice(-8);
+            return reader.print(payload);
+          }
+          painting = false;
+          whole = attached;
+          // what the program printed right behind it is none of the paint
+          const to = end.index + end[0].length - tail.length;
+          reader.print(payload.subarray(0, to));
+          reader.shown();
+          if (to < payload.length) reader.print(payload.subarray(to));
+          return;
+        }
+        reader.print(payload);
+        if (!next && !old && unread >= BEHIND) {
           // one that says only now and then what it has read is still behind when as much more waited for that
           if (caught && Date.now() - caught > AT_ONCE_MS) behind = 0;
           caught = 0;

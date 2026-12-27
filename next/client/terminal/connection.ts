@@ -8,8 +8,8 @@ export const same = (a: Grid | null, b: Grid | null): boolean => a?.columns === 
 
 /** Where what the PC tells is shown. Each says when that is done. */
 export interface Screen {
-  /** A whole screen in place of the one before, in one step. `whose`: the terminal has this size because it is wanted here, or by another program, which alone can change it. */
-  show(grid: Grid, whose: "yours" | "theirs" | null, bytes: Uint8Array): Promise<void>;
+  /** A whole screen in place of the one before, in one step. `whose`: the terminal has this size because it is wanted here, or by another program, which alone can change it. `kept`: only its size is new, and the lines above it stay. */
+  show(grid: Grid, whose: "yours" | "theirs" | null, bytes: Uint8Array, kept: boolean): Promise<void>;
   print(bytes: Uint8Array): Promise<void>;
   /** The terminal was asked for another size: what its program draws next is all of its screen. */
   resized(): void;
@@ -113,7 +113,7 @@ export class TerminalConnection {
   /** Reads what the PC has packed on this connection. */
   #unpack = (bytes: Uint8Array): Uint8Array => bytes;
   /** A screen that is on its way. */
-  #whole: { grid: Grid; whose: "yours" | "theirs" | null; parts: Uint8Array[] } | null = null;
+  #whole: { grid: Grid; whose: "yours" | "theirs" | null; kept: boolean; parts: Uint8Array[] } | null = null;
 
   /** Bytes the PC has said to have typed, and what came after them. */
   #typed = 0;
@@ -418,14 +418,14 @@ export class TerminalConnection {
       if (this.#whole) this.#shown += this.#whole.parts.length + 1;
       this.#came++;
       this.#has = { grid: { columns: word.columns, rows: word.rows }, yours: word.yours === true };
-      this.#whole = { grid: word, whose: word.yours ? "yours" : word.theirs ? "theirs" : null, parts: [] };
+      this.#whole = { grid: word, whose: word.yours ? "yours" : word.theirs ? "theirs" : null, kept: word.kept === true, parts: [] };
     }
     if (word?.type === "shown" && this.#whole) {
-      const { grid, whose, parts } = this.#whole;
+      const { grid, whose, kept, parts } = this.#whole;
       this.#whole = null;
       // the word that opened it and this one are shown with it
       this.#came++;
-      this.#account(this.screen.show(grid, whose, joined(parts)), parts.length + 2, 0);
+      this.#account(this.screen.show(grid, whose, joined(parts), kept), parts.length + 2, 0);
       // where the PC goes on, more of what was missed may come behind it
       if (this.#missed === "screen") this.#catch();
     }

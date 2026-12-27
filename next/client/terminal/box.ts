@@ -11,7 +11,7 @@ import { type Grid, isHere, same, type Screen, TerminalConnection } from "./conn
 import { type Count, Finder } from "./finder.ts";
 import { keyboardIsUp, keyboardTakes } from "./keyboard.ts";
 import { addKorean } from "./korean.ts";
-import { type Ended, LongMark } from "./long.ts";
+import { askLines, type Ended, LongMark } from "./long.ts";
 import { Place, type Write, write } from "./place.ts";
 import { colorsNow, keepSize, keepWrap, SIZES, smallScreen, terminalSettings as settings } from "./settings.ts";
 import { attachTouch } from "./touch.ts";
@@ -68,6 +68,8 @@ export interface Opened {
   question: () => string | null | undefined;
   /** Nothing is above what its agent shows (`Pane.whole`). */
   whole: () => boolean;
+  /** Its agent waits with a question. */
+  asks: () => boolean;
   link: (target: Link) => void;
   /** What its agent has said last. */
   said: (over: AbortSignal) => Promise<readonly string[]>;
@@ -83,6 +85,8 @@ const RESIZED_MS = 1_000;
 const SAID_MS = 1_000;
 /** So soon after a button is let go of nobody has copied anything else. */
 const SOON_MS = 500;
+/** A PC that has not moved the old lines by then does not do so any more. */
+const LINES_MS = 3_000;
 /** Lines of the history asked for at once. */
 const HISTORY_LINES = 5_000;
 /** What moves the old lines where herdr 1 keeps them: a step of the wheel as a program is told of it, 64 up and 65 down, or a whole screen with a key. */
@@ -170,6 +174,10 @@ export class TerminalBox {
   #up = 0;
   /** It went there to show what was found, and goes back at once. */
   #jumped = false;
+  /** So many rows it is still to go, whether something goes there, and whether somebody has gone back to the newest line meanwhile. */
+  #by = 0;
+  #moves = false;
+  #returns = false;
   #marking = false;
   #said: readonly string[] = [];
   /** What it says now, on its way; null once that is here. */
@@ -199,7 +207,7 @@ export class TerminalBox {
   constructor(private readonly box: HTMLElement, private readonly host: HTMLElement, private readonly opened: Opened) {
     this.view = openTerminal(host, {
       font: settings.font, size: this.#size, lineHeight: settings.lineHeight, colors: colorsNow(), wheelSpeed: settings.wheelSpeed, pictures: settings.pictures ?? opened.keeps, touch,
-      pc: opened.pc, pane: opened.pane, agent: opened.agent, whole: opened.whole, marksItself: this.#marksItself,
+      pc: opened.pc, pane: opened.pane, agent: opened.agent, whole: opened.whole, asks: opened.asks, lines: this.#lines, marksItself: this.#marksItself,
       key: () => true,
       held: () => this.#shown.latch.held,
       used: () => this.pressed(),
@@ -231,14 +239,9 @@ export class TerminalBox {
     const shares = (): boolean => settings.shares && !touch && !opened.keeps, before = left.get(opened.place);
     this.line = new TerminalConnection(opened.url, { show: this.#screen, print: (bytes) => this.view.write(bytes), resized: () => this.view.resized() }, this.#room, opened.keeps ? HISTORY_LINES : 0, settings.wide === "fit" && !(shares() && !isHere()) ? "always" : "alone", { hasAgent: () => opened.agent() !== null, hides: () => this.view.asks(), question: opened.question }, before?.at);
 
-    const behind = (lines: number): void => {
-      this.#up = Math.ceil(lines / HERDR_MOUSE_SCROLL_LINES);
-      this.#jumped = lines > 0;
-      this.#look();
-    };
-    this.#finder = new Finder(this.view, opened.keeps, opened.finds, { count: (found) => this.#show({ found }), behind });
+    this.#finder = new Finder(this.view, opened.keeps, opened.finds, { count: (found) => this.#show({ found }), behind: this.#behind });
     this.#place = touch ? null : new Place(host);
-    this.#long = opened.keeps || touch ? null : new LongMark(host, this.view, opened.lines, (event) => this.view.holds(event) && this.line.line().types && (event.shiftKey || event.altKey || !this.#marksItself()), behind, () => this.#place?.now());
+    this.#long = opened.keeps || touch ? null : new LongMark(host, this.view, opened.lines, (event) => this.view.holds(event) && this.line.line().types && (event.shiftKey || event.altKey || !this.#marksItself()), this.#behind, () => this.#place?.now());
 
     const boxes = new ResizeObserver(this.#fit);
     boxes.observe(box);
@@ -369,7 +372,9 @@ export class TerminalBox {
     this.#touch?.stop();
     this.#long?.drop();
     this.view.toEnd();
-    if (this.#finder.drop() || this.#jumped) return this.#finder.toEnd();
+    const finds = this.#finder.drop();
+    if (this.#moves) return this.#return();
+    if (finds || this.#jumped) return void this.#finder.toEnd();
     const { left, top, width, height } = this.box.getBoundingClientRect(), at = { clientX: left + width / 2, clientY: top + height / 2 };
     for (let left = this.#up; left > 0; left--) this.view.wheel(1, at);
     this.#up = 0;
@@ -384,6 +389,38 @@ export class TerminalBox {
     if (view.swipes === "nothing") return view.press(by < 0 ? "PageUp" : "PageDown", NO_MODIFIER_LATCH.held);
     if (view.swipes !== "wheel") return void view.scroll(by * page);
     for (let steps = Math.max(1, Math.floor(page / view.wheelStep)); steps > 0; steps--) view.wheel(by, { clientX: left + width / 2, clientY: top + height / 2 });
+  }
+  /** So many rows are further down than what the runtime shows now. */
+  #behind = (lines: number): void => {
+    this.#up = Math.ceil(lines / HERDR_MOUSE_SCROLL_LINES);
+    this.#jumped = lines > 0;
+    this.#look();
+  };
+  /** Moves the old lines that the runtime keeps, for all who look, as fast as it answers. */
+  #lines = async (more: number): Promise<void> => {
+    if (!this.line.line().types) return;
+    this.#by += more;
+    if (this.#moves) return;
+    this.#moves = true;
+    while ((this.#by || this.#returns) && !this.#closed) {
+      if (this.#returns) {
+        this.#returns = false;
+        await this.#finder.toEnd();
+        continue;
+      }
+      const by = this.#by;
+      this.#by = 0;
+      const said = await askLines(this.opened.lines, { by }, within(LINES_MS));
+      // a step that was on its way as somebody went back has moved the lines all the same
+      if (this.#returns) continue;
+      // what was turned while nobody answered is not made up for later
+      if (said) this.#behind(said.behind); else this.#by = 0;
+    }
+    this.#moves = false;
+  };
+  #return(): void {
+    this.#by = 0;
+    this.#returns = this.#moves;
   }
   /** Goes to the next place of `text`, up from what shows or from the last one, or down. */
   find(text: string, to: "up" | "down"): void { void this.#finder.go(text, to); }
@@ -530,7 +567,7 @@ export class TerminalBox {
     const [, turned, page] = this.opened.keeps ? [] : WHEEL.exec(said) ?? [];
     if (turned || page) this.#up = Math.max(0, this.#up + (turned === "4" || page === "5" ? 1 : -1) * (page ? Math.ceil(this.view.rows / (this.view.oneRow ? 1 : HERDR_MOUSE_SCROLL_LINES)) : 1));
     // who types is taken to the newest line by the runtime too
-    else if (bytes[0] !== 0x1b) { this.#up = 0; this.#jumped = false; }
+    else if (bytes[0] !== 0x1b) { this.#up = 0; this.#jumped = false; this.#return(); }
     this.#look();
   }
 
@@ -539,14 +576,14 @@ export class TerminalBox {
     if (!this.#shown.ready) this.#show({ ready: true });
   };
   /** Puts one up: what the PC shows, or what was left here before it says so. */
-  async #put(grid: Grid, whose: "yours" | "theirs" | null, bytes: Uint8Array): Promise<void> {
+  async #put(grid: Grid, whose: "yours" | "theirs" | null, bytes: Uint8Array, kept = false): Promise<void> {
     this.#show({ grid, theirs: whose === "theirs" });
     this.#mine = whose === "yours";
     this.#taken = -Infinity;
     if (!this.#jumped) this.#up = 0;
     this.#fit();
     this.#touch?.replaced();
-    await this.view.show({ ...grid, bytes, history: this.opened.keeps ? settings.history : 0 });
+    await this.view.show({ ...grid, bytes, history: this.opened.keeps ? settings.history : 0, kept: kept && this.opened.keeps });
   }
 
   #draw(size: number): void { if (size !== this.#size) this.view.look({ size: this.#size = size }); }

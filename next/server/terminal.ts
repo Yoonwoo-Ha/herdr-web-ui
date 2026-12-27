@@ -8,8 +8,8 @@ export interface Looks { text: string; back: string; cursor: string; cell: [numb
 
 /** One who looks at a terminal, and puts on a screen what it is given, in this order. */
 export interface Reader {
-  /** A whole new screen begins, of this size. What was shown until now may stand until `shown`. `theirs`: another program gives it that size, and nobody here can. */
-  screen(grid: Grid, theirs?: boolean): void;
+  /** A whole new screen begins, of this size. What was shown until now may stand until `shown`. `theirs`: another program gives it that size, and nobody here can. `kept`: only its size is new, and the lines above it stay with the reader. */
+  screen(grid: Grid, theirs?: boolean, kept?: boolean): void;
   print(bytes: Uint8Array): void;
   shown(): void;
   /**

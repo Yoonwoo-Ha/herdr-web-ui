@@ -340,7 +340,7 @@ export class Terminals {
       if (!isHere()) return;
       showing.look = terminal.look({
         // on herdr-core somebody at the PC may have given it another one
-        screen: (grid, theirs) => tellWord({ type: "screen", ...grid, yours: !theirs && room.sizing.at(-1) === place && same(grid, place.grid), ...theirs && { theirs: true as const } }),
+        screen: (grid, theirs, kept) => tellWord({ type: "screen", ...grid, yours: !theirs && room.sizing.at(-1) === place && same(grid, place.grid), ...theirs && { theirs: true as const }, ...kept && { kept: true as const } }),
         print: (bytes) => { if (parts.push(bytes) === 1) queueMicrotask(flush); },
         shown: () => tellWord({ type: "shown" }),
         end: (why) => void over(why),

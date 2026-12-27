@@ -562,3 +562,40 @@ test("a native scroll read before the frame that lays out new output counts the 
   expect(priv.fromBottom).toBe(0);
   term.dispose();
 });
+
+test("while a screen is painted anew the last frame stays, and an engine that breaks down then holds nothing up", async () => {
+  const t = await framedTerminal(40, 6), { term } = t, painted = { text: "another one", letters: 3, empty: 0 };
+  term.write("one\r\ntwo");
+  t.until(64);
+  expect(term.makeRoom(painted, 40, 6)).toBe(true);
+  const drawn = t.drawn.length;
+  t.until(160);
+  expect(t.drawn.length).toBe(drawn);
+  term.write("one", () => term.paintDone());
+  t.until(256);
+  expect(t.drawn.length).toBeGreaterThan(drawn);
+
+  // nor while it takes the size, which moves the view of who has scrolled up
+  term.write("\r\nrow".repeat(40), () => { term.scrollLines(-10); });
+  t.until(320);
+  const before = t.drawn.length, resize = spyOn(term, "resize").mockImplementation(() => { term.scrollLines(-1); t.until(400); });
+  term.makeRoom(painted, 40, 6);
+  resize.mockRestore();
+  expect(t.drawn.length).toBe(before);
+  term.paintDone();
+  t.until(464);
+  expect(t.drawn.length).toBeGreaterThan(before);
+
+  const breaks = spyOn(GhosttyVt.prototype, "history").mockImplementation(() => { throw new Error("trapped"); });
+  let went = false;
+  try {
+    expect(term.makeRoom(painted, 40, 6)).toBe(true);
+    expect(term.reads()).toBeNull();
+    term.write("more", () => { went = true; });
+    t.until(528);
+    expect(went).toBe(true);
+  } finally {
+    breaks.mockRestore();
+    term.dispose();
+  }
+});
