@@ -11,26 +11,13 @@ const PAGES = Object.keys(TODAYS_ROWS) as (keyof typeof TODAYS_ROWS)[];
 const ONLY_HERE = ["Within a state", "Open next waiting pane", "Jump to my message"];
 /** Today's have them as well, beside a PC that runs herdr-core; the list is of one that does not. */
 const OF_HERDR_CORE = ["Scrollback", "Show pictures in the terminal"];
-/** Today's settings leave it out as well where the new screens open first. */
-const NOT_WHERE_FIRST = "Sidebar rows";
-/** Of those that the new screens do not go by yet. What is not here can be changed, or is always as it shows. */
-const NOT_YET = {
-  appearance: ["Chat Markdown", "Show the sidebar on hover", "Background workspaces apart", "List switch atop the sidebar"],
-  chat: ["Show delegated tasks", "Reuse tab for external links"], terminal: ["Predictive echo (experimental)"], shortcuts: ["Reopen closed panel", "Hold message in chat", "Use herdr's prefix keys"],
-  experimental: ["Collie", "OMP: side conversations chip"],
-} as const satisfies Record<keyof typeof TODAYS_ROWS, readonly string[]>;
+/** What the new screens do not do, or always do in one way: it has no row here, and stays as today's settings left it. */
+const NOT_HERE: ReadonlySet<string> = new Set(["Chat Markdown", "Sidebar rows", "Name tabs from the first message", "Sidebar filter", "Show the sidebar on hover", "Background workspaces apart", "List switch atop the sidebar", "Fold helpers under their agent", "Agent logos", "Working indicator",
+  "Collapse work", "Show delegated tasks", "Open files", "Web links", "Send queued messages automatically", "Edit text files", "Reopen files on return", "Reuse tab for external links", "Predictive echo (experimental)", "Ghostty config", "Reopen closed panel", "Hold message in chat", "Use herdr's prefix keys", "Collie", "OMP: side conversations chip"]);
 const sheet = (page: Page) => page.getByRole("dialog", { name: "Settings", exact: true });
 const results = (page: Page) => sheet(page).getByRole("region", { name: "Search results" });
-const still = (page: Page) => sheet(page).locator("[data-row=yet], [data-row=always]");
-const unfold = (page: Page) => sheet(page).locator("details").evaluateAll((all) => { for (const one of all) one.setAttribute("open", ""); });
 /** The keys somebody chose, as both clients keep them. */
 const keysOf = (page: Page): Promise<unknown> => page.evaluate(() => (JSON.parse(localStorage.getItem("ovis:settings") ?? "{}") as { shortcutOverrides?: unknown }).shortcutOverrides);
-/** What this browser keeps, but for what a PC says of itself once it is reached, and what it asked the PC to change. */
-async function written(page: Page): Promise<() => Promise<{ kept: string; asked: string[] }>> {
-  const asked: string[] = [];
-  page.on("request", (request) => { const { pathname } = new URL(request.url()); if (["PUT", "POST", "PATCH", "DELETE"].includes(request.method()) && !["/v1/here", "/v1/counts"].includes(pathname)) asked.push(`${request.method()} ${pathname}`); });
-  return async () => ({ kept: await page.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([key]) => !/^ovis:(?:next-runtime|pane-lifetime):/.test(key)).sort(([one], [other]) => one.localeCompare(other)))), asked: [...asked] });
-}
 
 /** What agents a PC has: those `there`, those that are and do not start, and the rest can be installed. */
 const catalogOf = (there: readonly string[], broken: readonly string[] = []): AgentCatalogResponse => ({ platform: "linux", agents: [["claude", "Claude Code"], ["codex", "Codex"], ["pi", "pi"]].map(([id, name]) => {
@@ -39,73 +26,18 @@ const catalogOf = (there: readonly string[], broken: readonly string[] = []): Ag
 }) });
 
 export const SETTINGS_WAYS: Ways = {
-  "the settings have every row of today's, in its order and its fold": { ...DESKTOP, both: true, async walk({ page, pc, first, open }) {
+  "the settings have the rows of today's that do something here, in their order and their fold": { ...DESKTOP, both: true, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    const drawn: Record<string, string[]> = {}, wanted: Record<string, string[]> = {}, dimmed: Record<string, string[]> = {};
+    const drawn: Record<string, string[]> = {}, wanted: Record<string, string[]> = {};
     for (const each of PAGES) {
       await open(`/next/settings/${each}`);
       await see(sheet(page).locator("[data-row]").first());
-      const rows = await sheet(page).locator("[data-row]").evaluateAll((all) => all.map((row) => ({ fold: row.closest("details") !== null, yet: (row as HTMLElement).dataset["row"] === "yet", label: row.querySelector(":scope > div:first-child > span > span:not([aria-hidden])")?.firstChild?.textContent?.trim() ?? "" })));
+      const rows = await sheet(page).locator("[data-row]").evaluateAll((all) => all.map((row) => ({ fold: row.closest("details") !== null, label: row.querySelector(":scope > div:first-child > span > span:not([aria-hidden])")?.firstChild?.textContent?.trim() ?? "" })));
       // a picture under a row, or a line of buttons, is no row of its own
       drawn[each] = rows.filter(({ label }) => label && ![...ONLY_HERE, ...OF_HERDR_CORE].includes(label)).map(({ fold, label }) => `${fold ? "> " : ""}${label}`);
-      dimmed[each] = rows.filter(({ yet }) => yet).map(({ label }) => label);
-      wanted[each] = TODAYS_ROWS[each].filter((label) => !first || label !== NOT_WHERE_FIRST);
+      wanted[each] = TODAYS_ROWS[each].filter((label) => !NOT_HERE.has(label.replace("> ", "")));
     }
     deepEqual(drawn, wanted);
-    deepEqual(dimmed, NOT_YET);
-  } },
-
-  "a row that the new settings do not go by yet shows what is kept, says why, and no mouse and no key changes it": { ...DESKTOP, async walk({ page, pc, open }) {
-    pc.gone("question:q1");
-    await page.addInitScript(() => localStorage.setItem("ovis:show-delegated-tasks", "true"));
-    const now = await written(page);
-    let rows = 0;
-    for (const each of PAGES) {
-      await open(`/next/settings/${each}`);
-      await see(still(page).first());
-      await unfold(page);
-      const before = await now();
-      // a press on one is nothing that was used
-      equal(await still(page).locator("[data-use]").count(), 0);
-      for (const row of await still(page).all()) {
-        rows++;
-        const why = row.getByText(await row.getAttribute("data-row") === "yet" ? "The new screens cannot use this yet." : "The new screens always show it like this.").first(), sign = row.getByRole("button", { name: /^(?:Not yet|Always)$/ });
-        const controls = row.locator("fieldset").locator("button, input, select");
-        ok(await controls.count() > 0);
-        deepEqual(await controls.evaluateAll((all) => all.filter((one) => !one.matches(":disabled")).length), 0);
-        await row.scrollIntoViewIfNeeded();
-        for (const at of await row.locator("fieldset button").evaluateAll((all) => all.map((one) => { const { left, top, width, height } = one.getBoundingClientRect(); return [left + width / 2, top + height / 2] as const; }))) await page.mouse.click(...at);
-        if (await sign.getAttribute("aria-expanded") === "false") await sign.press("Enter");
-        equal(await sign.getAttribute("aria-expanded"), "true");
-        await see(why);
-        // from the sign the keyboard goes past what it cannot change
-        await page.keyboard.press("Tab");
-        equal(await row.locator("fieldset :focus").count(), 0);
-      }
-      deepEqual(await now(), before, each);
-    }
-    ok(rows > 20, `${rows} rows`);
-    await open("/next/settings/chat");
-    equal(await sheet(page).getByRole("switch", { name: "Show delegated tasks" }).getAttribute("aria-checked"), "true");
-  } },
-
-  "a finger on a row that the new settings do not go by yet reads why, and changes nothing": { async walk({ page, pc, open }) {
-    pc.gone("question:q1");
-    const now = await written(page);
-    await open("/next/settings/chat");
-    await see(still(page).first());
-    await unfold(page);
-    const before = await now();
-    for (const row of await still(page).all()) {
-      const control = row.locator("fieldset"), sign = row.getByRole("button", { name: /^(?:Not yet|Always)$/ });
-      await control.scrollIntoViewIfNeeded();
-      const { x, y, width, height } = (await control.boundingBox())!;
-      await page.touchscreen.tap(x + width / 2, y + height / 2);
-      await see(sign.and(page.locator("[aria-expanded=true]")));
-      await sign.tap();
-      await see(sign.and(page.locator("[aria-expanded=false]")));
-    }
-    deepEqual(await now(), before);
   } },
 
   "the settings list the quick replies that the chat sends, also where nobody wrote one": { ...DESKTOP, async walk({ page, pc, open }) {
@@ -131,20 +63,6 @@ export const SETTINGS_WAYS: Ways = {
     await see(fold.getByText("1 changed"));
     await sheet(page).getByRole("button", { name: "Restore defaults: Wrap long lines" }).click();
     await gone(fold.getByText("1 changed"));
-  } },
-
-  "the search of the settings finds a row that the new screens do not go by yet": { ...DESKTOP, async walk({ page, pc, open }) {
-    pc.gone("question:q1");
-    await open("/next/settings");
-    const search = sheet(page).getByRole("searchbox", { name: "Search settings" });
-    for (const [asked, label] of [["delegated", "Show delegated tasks"], ["prefix", "Use herdr's prefix keys"], ["indicator", "Working indicator"]] as const) {
-      await search.fill(asked);
-      const row = results(page).locator("[data-row=yet], [data-row=always]").filter({ hasText: label });
-      await see(row);
-      equal(await row.locator("fieldset").evaluate((one) => (one as HTMLFieldSetElement).disabled), true);
-    }
-    await search.fill("no such row");
-    await gone(results(page).locator("[data-row=yet], [data-row=always]").first());
   } },
 
   "the search of the settings shows what stands under a row with it, and leads the keyboard there": { ...DESKTOP, async walk({ page, pc, open }) {

@@ -1,20 +1,19 @@
-import { Command } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { choosing, composes, type Key, KEYS, MAC, nameOf, ownKey, usualOf, whole, withChord, written } from "./keys.ts";
-import { BTN, Card, Choice, Fold, Row, StillRow } from "./settings-parts.tsx";
-import { all, set, settings } from "./settings.ts";
+import { BTN, Card, Choice, Row } from "./settings-parts.tsx";
+import { set, settings } from "./settings.ts";
 import { keptAs, LISTED, riskOf } from "./shortcut-rules.ts";
 import { t } from "./words.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
 
-/** In the order of today's settings, and then what only these screens do. `null`: the one that holds a message back, which has its key for good. */
-const ORDER: readonly (Key | null)[] = ["search", "find", "face", "write", "quote", "up", "down", "list", "begin", "newTab", "renameTab", "splitRight", "splitDown", "zoom", "closePane", "closeTab", "reopen", "paneBefore", "paneAfter", "tabBefore", "tabAfter", "workspaceBefore", "workspaceAfter", "agentBefore", "agentAfter", "settings", null, "waiting", "mine"];
+/** In the order of today's settings, and then what only these screens do. */
+const ORDER: readonly Key[] = ["search", "find", "face", "write", "quote", "up", "down", "list", "begin", "newTab", "renameTab", "splitRight", "splitDown", "zoom", "closePane", "closeTab", "paneBefore", "paneAfter", "tabBefore", "tabAfter", "workspaceBefore", "workspaceAfter", "agentBefore", "agentAfter", "settings", "waiting", "mine"];
 const NAMES: Readonly<Record<string, string>> = MAC ? { ctrl: "⌃", alt: "⌥", meta: "⌘", shift: "Shift" } : { ctrl: "Ctrl", alt: "Alt", meta: "Meta", shift: "Shift" };
 const SHORT: Readonly<Record<string, string>> = { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Shift: "⇧" };
 /** The keys of a chord as they are written, ⌘ before Shift. */
 const partsOf = (chord: string): string[] => chord.replace(/^shift\+meta\+/, "meta+shift+").split("+").map((key) => NAMES[key] ?? (key.length === 1 ? key.toUpperCase() : key));
 const short = (chord: string): string => partsOf(chord).map((key) => SHORT[key] ?? key).join("+");
-const HOLD = "alt+Enter", HELD_ALONE = new Set(["Shift", "Control", "Meta", "Alt", "AltGraph", "OS"]);
+const HELD_ALONE = new Set(["Shift", "Control", "Meta", "Alt", "AltGraph", "OS"]);
 /** Programs in a terminal have no use for this one where it does something: it needs a mark in a chat. */
 const riskFor = (key: Key, value: string): "terminal" | "browser" | null => { const risk = riskOf(value, MAC); return risk === "terminal" && key === "quote" ? null : risk; };
 const isTaken = (key: Key, chord: string): boolean => { const by = withChord(chord); return by !== undefined && by !== key; };
@@ -56,24 +55,23 @@ export function ShortcutsPage({ w }: { w: SettingsWords }) {
     const on = asks?.key === key, waits = sure?.key === key ? sure.value : null, caps = its === null || waits !== null ? null : <Caps chord={its} />;
     // only these screens have it, so there is no name to keep another key under. Today's settings, which do not know it, may have given its key away
     if (KEYS[key][1] === null) return <Row key={key} label={label} wide>{its === null ? <span className="text-sm text-dim">{w.off}</span> : <Caps chord={its} said />}</Row>;
-    const still = key === "reopen", note = on ? asks.problem ?? s.press : waits !== null ? warns(key, waits) : own && !still ? warns(key, own) : undefined;
-    const options = still ? [] : [
+    const note = on ? asks.problem ?? s.press : waits !== null ? warns(key, waits) : own ? warns(key, own) : undefined;
+    const options = [
       { value: "default", label: usual === null ? w.off : short(usual), disabled: lost },
       ...usual === null ? [] : [{ value: "off", label: w.off }],
       ...own && !LISTED.includes(own) ? [{ value: own, label: short(whole(own)) }] : [],
       ...LISTED.map((one) => { const taken = isTaken(key, whole(one)), label = short(whole(one)); return { value: one, label: taken ? `${label} — ${s.taken}` : label, disabled: taken }; }),
     ];
-    return <Row key={key} label={label} wide still={still ? "yet" : undefined} note={note && <span role="status">{note}</span>} keywords={own && !still ? warns(key, own) : undefined} undo={own !== undefined && !lost && !still && (() => choose(key, undefined))}>
+    return <Row key={key} label={label} wide note={note && <span role="status">{note}</span>} keywords={own ? warns(key, own) : undefined} undo={own !== undefined && !lost && (() => choose(key, undefined))}>
       <span data-whole="" className={`flex min-w-0 items-center gap-2 sheet:w-full sheet:flex-wrap ${waits !== null ? "justify-end" : ""}`}>{caps}
       <button type="button" ref={(button) => { if (button) buttons.current.set(key, button); else buttons.current.delete(key); }} aria-pressed={on} aria-label={s.recordFor(label)} className={`${BTN} aria-pressed:border-accent aria-pressed:text-strong`} onClick={() => { setSure(null); setAsks(on ? null : { key }); }}>{on ? s.pressing : o.record}</button>
       {waits !== null ? <><button type="button" className={BTN} onClick={() => sureOf(key, waits)}>{s.saveAnyway}</button><button type="button" className={BTN} onClick={() => settle(key)}>{t.cancel}</button></>
-        : <span className="w-38 sheet:flex-1"><Choice label={label} value={still ? its === null ? w.off : short(its) : own ?? (usual === null || its !== null ? "default" : "off")} options={options} stretch onChange={(value) => choose(key, value === "default" ? undefined : value === "off" ? null : value)} /></span>}</span>
+        : <span className="w-38 sheet:flex-1"><Choice label={label} value={own ?? (usual === null || its !== null ? "default" : "off")} options={options} stretch onChange={(value) => choose(key, value === "default" ? undefined : value === "off" ? null : value)} /></span>}</span>
     </Row>;
   };
   return <>
-    <Card>{ORDER.map((key) => key ? row(key) : <Row key="hold" label={o.hold} wide still="yet"><Caps chord={HOLD} /><span className="w-38 sheet:flex-1"><Choice label={o.hold} value={short(HOLD)} options={[]} stretch onChange={() => {}} /></span></Row>)}</Card>
+    <Card>{ORDER.map(row)}</Card>
     <div><button type="button" className={BTN} onClick={() => { setSure(null); setAsks(null); set("shortcutOverrides", {}); }}>{o.resetShortcuts}</button></div>
-    <Fold title={w.more}><Card title={o.prefixKeys}><StillRow of="prefix" icon={Command} value={all["herdrPrefixKeys"] === true} help={undefined} note={w.rows.prefix.help} /></Card></Fold>
   </>;
 }
 

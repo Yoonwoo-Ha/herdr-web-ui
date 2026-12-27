@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "bun:test";
-import { type Attached, Outbox, type Sent } from "./outbox.ts";
+import { type Attached, Outbox, type Sent, within } from "./outbox.ts";
 import { uploadTo } from "./upload.ts";
 
 Object.assign(globalThis, { matchMedia: globalThis.matchMedia ?? (() => ({ matches: false })) });
@@ -242,4 +242,19 @@ it("tries again by itself to keep the words of a message to a gone PC, where the
     Date.now = now;
     globalThis.setTimeout = later;
   }
+});
+
+it("keeps nothing of a request at what ends all of them, once it has had its time", async () => {
+  const listening = new Set<unknown>();
+  class Counted extends EventTarget {
+    override addEventListener(...args: Parameters<EventTarget["addEventListener"]>): void { listening.add(args[1]); super.addEventListener(...args); }
+    override removeEventListener(...args: Parameters<EventTarget["removeEventListener"]>): void { listening.delete(args[1]); super.removeEventListener(...args); }
+  }
+  const all = new Counted() as AbortSignal;
+  const short = within(5, all), long = within(60_000, all);
+  expect(listening.size).toBe(2);
+  await Bun.sleep(50);
+  expect([short.aborted, long.aborted, listening.size]).toEqual([true, false, 1]);
+  all.dispatchEvent(new Event("abort"));
+  expect([long.aborted, listening.size]).toEqual([true, 0]);
 });

@@ -9,4 +9,5 @@
 - New screens: Settings says again where a new pairing code comes from after you sign out, that revoking every device
   keeps Tailscale devices out too, and where to get Tailscale.
 - New screens: the button that empties a search, in the list and in the files, is large enough for a finger.
-- New screens: Fit to screen says Not yet on a phone, and the help for quick replies says when they are not shown. The list of quick replies there is the one the chat sends.
+- New screens: the help for quick replies says when they are not shown, and the list of quick replies in Settings is
+  the one the chat sends.

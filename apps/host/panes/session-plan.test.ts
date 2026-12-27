@@ -581,11 +581,15 @@ describe("SessionPlans", () => {
       records[1]!.create("New", 4);
       await until("p1 3");
     } finally { plans.stop(); }
+    const told = [...changes];
     using reads = spyOn(fs, "readSync");
     // whoever still read would have had its turn many times
     for (let turn = 0; turn < 50; turn++) await piece(() => undefined);
     expect(reads).not.toHaveBeenCalled();
-    expect(changes).toEqual(["p1 2", "p1 3"]);
+    // a fast disk may have the long one read to its end before the short one has more
+    expect(changes.filter((change) => change !== "p0 2")).toEqual(["p1 2", "p1 3"]);
+    expect(changes.filter((change) => change === "p0 2").length).toBeLessThanOrEqual(1);
+    expect(changes).toEqual(told);
   });
 
   it("looks at all that have a little new at once, and stands in no line for that", () => {

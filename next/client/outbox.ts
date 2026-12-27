@@ -439,7 +439,8 @@ export async function act(url: string, body: { request: string; [more: string]: 
 
 /** Ends a request after so long: `AbortSignal.timeout`, also where a browser does not have it yet (Safari before 16). And once `left` says that nobody waits for it. */
 export function within(ms: number, left?: AbortSignal): AbortSignal {
-  const over = new AbortController(), end = (): void => over.abort();
+  // one `left` serves every request of a page that asks again and again, and keeps none of them longer than it may take
+  const over = new AbortController(), end = (): void => { left?.removeEventListener("abort", end); over.abort(); };
   setTimeout(end, ms);
   left?.addEventListener("abort", end);
   return over.signal;
