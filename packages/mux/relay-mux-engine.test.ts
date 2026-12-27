@@ -1048,16 +1048,42 @@ describe("credit and receipts", () => {
 });
 
 describe("scheduling and isolation", () => {
-  it("fairness", async () => {
+  it("the list over a socket gets a turn with the terminal but leaves its reserved space alone", async () => {
     const p = pair();
-    const terminal = await socket(p);
+    for (const path of ["/v1/events?others", "/pc/peer/v1/events"]) {
+      const { local, remote } = await socket(p, path);
+      for (const ws of [local, remote]) expect([ws.traffic, ws.terminal]).toEqual(["interactive", false]);
+    }
+  });
+
+  it("gives no priority to file, browser, lookalike or wrong-method requests", () => {
+    const { client } = pair();
+    for (const target of ["/ws-other", "/v1/panes/p/browser", "/v1/panes/p/terminal/more", "/pc/a/pc/b/v1/panes/p/terminal"]) {
+      const ws = client.openWs({ target, headers: [], protocols: [] });
+      expect([ws.traffic, ws.terminal]).toEqual(["bulk", false]);
+    }
+    for (const [method, target] of [["POST", "/v1/events"], ["GET", "/v1/events/more"], ["GET", "/pc/a/v1/files"], ["GET", "/v1/panes/p/terminal"]] as const) {
+      const stream = client.openHttp({ method, target, headers: [], body: "none" });
+      expect([stream.traffic, stream.terminal, stream.sse]).toEqual(["bulk", false, false]);
+    }
+  });
+
+  for (const [target, events] of [
+    ["/ws?machine_id=pc", "/api/machines/events?pc=1"],
+    ["/v1/panes/w1%3Ap1/terminal?viewer=a", "/v1/events?from=1"],
+    ["/pc/peer/v1/panes/w1%3Ap1/terminal", "/pc/peer/v1/events"],
+  ] as const) it(`fairness on ${target} and ${events}`, async () => {
+    const p = pair();
+    const terminal = await socket(p, target);
+    expect([terminal.local.terminal, terminal.remote.terminal]).toEqual([true, true]);
     terminal.local.onMessage = () => undefined;
-    const sse = p.client.openHttp({ method: "GET", target: "/api/machines/events?pc=1", headers: [], body: "none" });
+    const sse = p.client.openHttp({ method: "GET", target: events, headers: [], body: "none" });
     const bulk1 = p.client.openHttp({ method: "GET", target: "/download/one", headers: [], body: "none" });
     const bulk2 = p.client.openHttp({ method: "GET", target: "/download/two", headers: [], body: "none" });
     const upload = p.client.openHttp({ method: "POST", target: "/upload", headers: [], body: "stream" });
     await p.flush();
-    const eventSource = required(p.http.find((s) => s.request.target.startsWith("/api/machines/events")));
+    const eventSource = required(p.http.find((s) => s.request.target === events));
+    expect([sse.sse, eventSource.sse, sse.terminal, eventSource.terminal]).toEqual([true, true, false, false]);
     const file1 = required(p.http.find((s) => s.request.target === "/download/one"));
     const file2 = required(p.http.find((s) => s.request.target === "/download/two"));
     const uploadSink = required(p.http.find((s) => s.request.target === "/upload"));

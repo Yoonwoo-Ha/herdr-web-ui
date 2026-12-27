@@ -875,7 +875,8 @@ A phone has one connection to the PC, so the mux shares it out:
   These values are set in [`packages/mux/relay-mux.ts`](../packages/mux/relay-mux.ts) and
   [`packages/mux/relay-mux-engine.ts`](../packages/mux/relay-mux-engine.ts).
 - **Scheduling.** Control frames go first, at most 8 in a row while data waits. Interactive streams
-  (WebSockets such as the terminal's `/ws`, and the PC list's event stream) and bulk streams
+  (terminal sockets at `/ws` or `/v1/panes/<pane>/terminal`, and GET event streams at
+  `/api/machines/events` or `/v1/events`, also over a socket for the latter, including the `/v1` paths behind `/pc/<id>`) and bulk streams
   (everything else) then take turns, four interactive frames to one bulk, round robin within each.
 - **Queues.** A sender queues at most 4 MiB, and at most 3 MiB of that for streams other than
   terminals, so terminal output always has room.

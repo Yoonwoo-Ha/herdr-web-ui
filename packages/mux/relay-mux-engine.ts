@@ -92,10 +92,13 @@ function contentLength(headers: HeaderList): bigint | undefined {
 function isSse(headers: HeaderList): boolean {
   return headers.some(([name, value]) => name === "content-type" && value.split(";")[0]?.trim().toLowerCase() === "text/event-stream");
 }
-function classify(request: HttpRequest | WsRequest): "interactive" | "bulk" {
-  const path = request.target.split("?")[0];
-  return path?.startsWith("/ws") || ("method" in request && request.method === "GET" && path === "/api/machines/events")
-    ? "interactive" : "bulk";
+/** A PC served through another PC has one /pc/<id> prefix. Only terminals also get the reserved queue space. */
+function classify(request: HttpRequest | WsRequest): "terminal" | "events" | "bulk" {
+  const path = request.target.split("?", 1)[0]!;
+  const events = /^(?:\/pc\/[^/]+)?\/v1\/events$/.test(path);
+  if ("method" in request) return request.method === "GET" && (events || path === "/api/machines/events") ? "events" : "bulk";
+  if (events) return "events";
+  return path === "/ws" || /^(?:\/pc\/[^/]+)?\/v1\/panes\/[^/]+\/terminal$/.test(path) ? "terminal" : "bulk";
 }
 
 interface Entry {
@@ -182,8 +185,9 @@ abstract class MuxStream {
 
   constructor(readonly engine: MuxEngine, readonly request: HttpRequest | WsRequest) {
     this.generation = engine.generation;
-    this.traffic = classify(request);
-    this.terminal = request.target.split("?")[0]?.startsWith("/ws") ?? false;
+    const kind = classify(request);
+    this.traffic = kind === "bulk" ? "bulk" : "interactive";
+    this.terminal = kind === "terminal";
   }
   get live(): boolean {
     return !this.cancelled && !this.retired && this.engine.generation === this.generation && this.engine.active;
@@ -759,7 +763,7 @@ export class MuxEngine {
   }
   private admit(stream: MuxStream, metadata: number): boolean {
     const ws = stream instanceof WsStream;
-    const sse = stream instanceof HttpStream && stream.request.method === "GET" && stream.request.target.split("?")[0] === "/api/machines/events";
+    const sse = stream instanceof HttpStream && stream.traffic === "interactive";
     const reservation = ws ? LIMITS_V1.ws_window_bytes : LIMITS_V1.http_window_bytes;
     if (this.streams.size >= this.limits.max_streams
       || ws && [...this.streams].filter((s) => s instanceof WsStream).length >= this.limits.max_ws_streams
@@ -778,8 +782,7 @@ export class MuxEngine {
   private touch(stream: MuxStream): void {
     if (!(stream instanceof HttpStream) || stream.sse || !stream.live) return;
     stream.routeTimer?.();
-    const timeout = this.options.requestTimeoutMs?.(stream.request)
-      ?? (stream.request.target.split("?")[0] === "/api/machines/events" ? 0 : 60_000);
+    const timeout = this.options.requestTimeoutMs?.(stream.request) ?? 60_000;
     if (timeout > 0) stream.routeTimer = this.timer(() => this.reset(stream, "upstream_lost"), timeout);
   }
   admitSse(stream: HttpStream): boolean {
