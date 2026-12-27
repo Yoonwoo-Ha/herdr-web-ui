@@ -313,7 +313,9 @@ export function write(name: string, value: unknown, pc?: { address: string; watc
     remember("ovis:alert-filters", JSON.stringify(heard));
   } else if (name === "terminalFontSize") {
     const num = typeof value === "number" ? value : null;
-    remember("ovis:terminal-font-size", JSON.stringify({ value: num, mirrored: num ?? (smallScreen.matches ? 13 : 14) })); if (num !== null) change({ terminalFontSize: num });
+    // the record says the same as the key of its own, or what stood there counts as an older tab's choice
+    const mirrored = num ?? (smallScreen.matches ? 13 : 14);
+    remember("ovis:terminal-font-size", JSON.stringify({ value: num, mirrored })); change({ terminalFontSize: mirrored });
   } else if (name === "terminalLineHeight") remember("ovis:terminal-line-height", JSON.stringify(value === 1.1 ? { value } : value));
   else if (name in SEPARATE) {
     remember(SEPARATE[name]!, value === null ? null : JSON.stringify(value));
