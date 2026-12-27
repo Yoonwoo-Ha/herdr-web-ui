@@ -7,6 +7,7 @@ import { t } from "./words.ts";
 import { isDrawing } from "./drawing.tsx";
 import { Linked } from "./linked.tsx";
 import { Markdown } from "./markdown.tsx";
+import { useOpened } from "./left-open.ts";
 import type { ChatReader } from "./reader.ts";
 import type { Failed } from "./rows.ts";
 
@@ -23,8 +24,8 @@ const wraps = (text: string): string => isDrawing(text) ? "whitespace-pre" : "br
 
 /** A line that opens to more. Until a press, the browser's own search or a tool opens it only its words stand there, for that search to find: drawn, the summary of a conversation alone is as long as 40 answers. */
 export function Folded({ line, look, words, open = false, children }: { line: ReactNode; look: string; words: string; open?: boolean; children: ReactNode }) {
-  const [opened, setOpened] = useState(open), draw = (): void => setOpened(true);
-  return <details className={`group ${look}`} open={open} onClick={draw} onToggle={({ currentTarget }) => { if (currentTarget.open) draw(); }}>{line}{opened ? children : <span>{words}</span>}</details>;
+  const [isOpen, setOpen] = useOpened(words, open), [opened, setOpened] = useState(isOpen), draw = (): void => setOpened(true);
+  return <details className={`group ${look}`} open={isOpen} onClick={draw} onToggle={({ currentTarget }) => { if (currentTarget.open) draw(); if (currentTarget.open !== isOpen) setOpen(currentTarget.open); }}>{line}{opened ? children : <span>{words}</span>}</details>;
 }
 
 /** Requests that failed and were tried again: one line, for the agent went on. */

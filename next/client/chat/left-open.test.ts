@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { keepLast, shortOf } from "./left-open.ts";
+import { keepLast, hashOf } from "./left-open.ts";
 
 it("keeps the last ones, and those that somebody came to again", () => {
   const all = new Map<string, boolean>();
@@ -10,7 +10,7 @@ it("keeps the last ones, and those that somebody came to again", () => {
 });
 
 it("knows a long text again by a few signs, and another one as another, also of the same length", () => {
-  const file = (changed = -1): string => Array.from({ length: 5_000 }, (_, i) => `const line_${i} = ${i === changed ? "8" : "7"};`).join("\n"), names = new Set(Array.from({ length: 5_000 }, (_, i) => shortOf(file(i % 50 === 0 ? i : -1))));
+  const file = (changed = -1): string => Array.from({ length: 5_000 }, (_, i) => `const line_${i} = ${i === changed ? "8" : "7"};`).join("\n"), names = new Set(Array.from({ length: 5_000 }, (_, i) => hashOf(file(i % 50 === 0 ? i : -1))));
   expect(names.size).toBe(101);
-  expect(shortOf(file(3)).length).toBeLessThan(30);
+  expect(hashOf(file(3)).length).toBeLessThan(30);
 });
