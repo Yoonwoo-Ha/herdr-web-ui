@@ -510,7 +510,15 @@ function drive(pipe: Pipe, came: Came, common: Common, first: PageView, mac: boo
   /** Chrome for it and its frames: a call fails at once where it has closed, as Chrome does not answer what comes as it closes. */
   const chrome = { on: pipe.on.bind(pipe), call: async (...given: Parameters<Pipe["call"]>) => { gone.signal.throwIfAborted(); return pipe.call(...given); } };
   const files = new PageFiles(chrome, targetId, (params, on) => does("DOM.setFileInputFiles", params, Infinity, on), () => onChange?.());
-  const frames = new Frames(chrome, targetId, sessionId, (on) => [...files.hears(on), pipe.on("Page.downloadWillBegin", onDownload, on)]);
+  const frames = new Frames(chrome, targetId, sessionId, (on) => {
+    const heard = [
+      ...files.hears(on), pipe.on("Page.downloadWillBegin", onDownload, on),
+      // the load of the page may never end, and all that it shows may stand in a frame of it
+      pipe.on("Page.lifecycleEvent", ({ name, frameId }) => { if (name === "firstPaint" && (frameId === targetId || !scrolled)) paints(); }, on),
+    ];
+    void chrome.call("Page.setLifecycleEventsEnabled", { enabled: true }, on).catch(() => undefined);
+    return heard;
+  });
   const offs: (() => void)[] = [() => frames.ends(), () => files.ends()];
   const call = (method: string, params?: Record<string, unknown>, waitMs?: number): Promise<Record<string, unknown>> => chrome.call(method, params, sessionId, waitMs);
   /** a call whose answer nobody waits for */
@@ -638,21 +646,21 @@ function drive(pipe: Pipe, came: Came, common: Common, first: PageView, mac: boo
     changed();
     if (now) return;
     asks();
-    // Chrome may lose the only frame of a page that is there at once
-    if (document && !scrolled) {
-      scrolled = { x: 0, y: 0 };
-      crowded = true;
-      rests();
-    }
+    // an empty one paints nothing
+    if (document && !scrolled) paints();
   };
   offs.push(
-    pipe.on("Page.frameNavigated", ({ frame }) => {
+    pipe.on("Page.frameNavigated", ({ frame, type }) => {
       const { id, loaderId } = frame as { id: string; loaderId: string };
       if (id !== targetId) return;
       for (const over of under) over(false);
       document = loaderId;
       files.comes(document);
       changed();
+      scrolled = undefined;
+      rests();
+      // one that Chrome had kept is there as it was, and nothing more is told of it
+      if (type === "BackForwardCacheRestore") paints();
     }, sessionId),
     pipe.on("Page.javascriptDialogOpening", (params) => {
       const dialog = dialogOf(params);
@@ -691,7 +699,7 @@ function drive(pipe: Pipe, came: Came, common: Common, first: PageView, mac: boo
   /** the acknowledgements of those that came while another one stood in front: without them Chrome draws no fourth */
   const owed: (() => void)[] = [];
   let rest: ReturnType<typeof setTimeout> | undefined;
-  /** where the page was scrolled to in its last frame: before the first one, or all of its page, that has not come, and it answers nothing */
+  /** where the page was scrolled to in its last frame, at first to its top: undefined until there is something to see of it, as it answers nothing before */
   let scrolled: { x: number; y: number } | undefined;
   /**
    * What Chrome dropped of a page that rests by now never comes by itself: shows the page as it is, unless a frame comes
@@ -716,13 +724,23 @@ function drive(pipe: Pipe, came: Came, common: Common, first: PageView, mac: boo
     clearTimeout(rest);
     if (crowded && front && scrolled) rest = setTimeout(catchUp, patience);
   };
+  /**
+   * There is something to see of the page. Chrome may lose the only frame of one that is there at once: it is taken as it is
+   * unless one comes. A busy PC takes a while for that, so it has longer where there is a picture and none was dropped.
+   */
+  const paints = (): void => {
+    scrolled ??= { x: 0, y: 0 };
+    clearTimeout(rest);
+    if (front) rest = setTimeout(catchUp, drawn && !crowded ? 2 * REST_MS : REST_MS);
+  };
   /** so long what stood in front before may still be seen */
   let late: ReturnType<typeof setTimeout> | undefined;
   offs.push(() => { clearTimeout(rest); clearTimeout(late); });
   offs.push(pipe.on("Page.screencastFrame", (params) => {
     const data = params["data"] as string;
     const metadata = params["metadata"] as { deviceWidth: number; deviceHeight: number; scrollOffsetX: number; scrollOffsetY: number };
-    scrolled = { x: metadata.scrollOffsetX, y: metadata.scrollOffsetY };
+    // one may be of the page before still, or empty while the page is on its way
+    if (scrolled || !document) scrolled = { x: metadata.scrollOffsetX, y: metadata.scrollOffsetY };
     waiting += 1;
     // frames that show nothing new take their places too; a busy server may never see three wait at once
     crowded ||= waiting === FRAMES_AHEAD || (waiting > 1 && data !== last);

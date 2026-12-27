@@ -62,14 +62,16 @@ it("refuses at once a browser that cannot be started, rather than waiting on it,
  * `saves ads a.zip` begins to save that file for the frame, or `saves here a.zip` for the page, into the folder that it was told, and is
  * done with it by `saved a.zip`. An address that says `file` leads to one, and the page stays where it is.
  * As Chrome does, too: a page whose address says `slow` stays on its way until it is stopped, and does not say meanwhile where
- * it is scrolled to. A wheel of 404 pixels and a size as wide get no answer, as some that is under way as another page
+ * it is scrolled to. One that says `endless` loads for ever, one that says `empty` paints nothing, and one that says `held` does both, as it waits
+ * for its style sheet. The script `paints ads` paints for the first time in the frame `ads`. Whoever goes back finds a page as it was
+ * left, of which nothing more is told than that it came. A wheel of 404 pixels and a size as wide get no answer, as some that is under way as another page
  * comes, nor does one that is sent to the address `404`, as by a server that says nothing, nor the text `404` in a prompt. A picture
  * of a page whose address says `long` is taken until the next script, ends with the page in the size it began in, and is
  * never answered where another page comes first.
  * The script `cookie` and a list as JSON has a site give those. Several come in together or not at all, and none that is `odd`.
  * OVIS_FAKE_BROWSER: `no-sandbox` and `leaves` end it as it starts, whatever lock is there; `hangs` keeps it running when
  * it is asked to close or sent a SIGTERM; `plain` draws no page sharper than one dot to a pixel, as an older one; `loses` has
- * no frame of a page by itself, as happens to the first one of a page that is there at once; `brings back` has pages open in it
+ * no frame of a page by itself, as happens to the only one of a page that is there at once, and its pictures say where that is; `brings back` has pages open in it
  * as it starts that were open in it last, beside its own empty one; a call's name ends it at that call, as a crash would.
  */
 const FAKE_BROWSER = String.raw`
@@ -116,11 +118,11 @@ let ratio = 1;
 /**
  * A page: its changes, how large it is shown, where it was and is, and its title, which Chrome tells by itself only as the page comes: its
  * address, that is. By each session, its screencast by the frames that wait for their acknowledgement; the pictures that are being taken;
- * and the sessions that asked to hear of it.
+ * and the sessions that asked to hear of it, and of what is painted first.
  */
 const pages = new Map(), on = new Map();
 const make = (targetId, url, openerId) => {
-  const page = { targetId, openerId, changes: 0, room: [1280, 800], past: { currentIndex: 0, entries: [{ id: 1, url }] }, title: "", casts: new Map(), taking: [], hear: new Set() };
+  const page = { targetId, openerId, changes: 0, room: [1280, 800], past: { currentIndex: 0, entries: [{ id: 1, url }] }, title: "", casts: new Map(), taking: [], hear: new Set(), first: new Set() };
   pages.set(targetId, page);
   return page;
 };
@@ -133,7 +135,7 @@ const comes = (page) => {
   send({ method: "Target.attachedToTarget", params: { sessionId: attach(page), waitingForDebugger: true, ...info(page) } });
 };
 const sized = (text) => { const [w, h] = text.split("x").map(Number); return Buffer.from([255, 216, 255, 192, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255]); };
-const picture = (sessionId, as = dots(on.get(sessionId))) => Buffer.concat([...(as === "1280x800" ? [] : [sized(as)]), Buffer.from(sessionId + (on.get(sessionId).changes > 0 ? " change " + on.get(sessionId).changes : ""))]).toString("base64");
+const picture = (sessionId, as = dots(on.get(sessionId))) => Buffer.concat([...(as === "1280x800" ? [] : [sized(as)]), Buffer.from(sessionId + (on.get(sessionId).changes > 0 ? " change " + on.get(sessionId).changes : "") + (how === "loses" ? " at " + info(on.get(sessionId)).targetInfo.url : ""))]).toString("base64");
 const draw = (sessionId, as) => {
   const { casts } = on.get(sessionId), waiting = casts.get(sessionId);
   if (waiting === 3) return;
@@ -141,14 +143,19 @@ const draw = (sessionId, as) => {
   send({ method: "Page.screencastFrame", params: { data: picture(sessionId, as), sessionId: 1, metadata: { deviceWidth: 1280, deviceHeight: 800, scrollOffsetX: 0, scrollOffsetY: 200 } }, sessionId });
 };
 const say = (page, method, params) => { for (const sessionId of page.hear) send({ method, params, sessionId }); };
-const arrive = (page, named) => {
-  const { url } = page.past.entries[page.past.currentIndex], frameId = page.targetId;
+const paint = (sessions, frameId) => { for (const sessionId of sessions) send({ method: "Page.lifecycleEvent", params: { frameId, name: "firstPaint" }, sessionId }); };
+const arrive = (page, named, kept = false) => {
+  const { url } = page.past.entries[page.past.currentIndex], frameId = page.targetId, over = () => say(page, "Page.frameStoppedLoading", { frameId });
   page.title = named;
   page.taking.length = 0;
   send({ method: "Target.targetInfoChanged", params: info(page, url) });
   say(page, "Page.frameStartedLoading", { frameId });
-  say(page, "Page.frameNavigated", { frame: { id: frameId, loaderId: "document-" + ++documents, url } });
-  if (!url.includes("slow")) say(page, "Page.frameStoppedLoading", { frameId });
+  if (url.includes("slow")) return;
+  if (kept) over();
+  say(page, "Page.frameNavigated", { frame: { id: frameId, loaderId: "document-" + ++documents, url }, type: kept ? "BackForwardCacheRestore" : "Navigation" });
+  if (kept || url.includes("held")) return;
+  if (!url.includes("endless")) over();
+  if (!url.includes("empty")) paint(page.first, frameId);
 };
 /** a page that is closed: its sessions end, and what they were asked last is not answered */
 const ends = (page) => {
@@ -221,6 +228,7 @@ input.on("data", (chunk) => {
     if (method === "Target.getTargetInfo") { if (pages.has(params.targetId)) send({ id, result: info(pages.get(params.targetId)) }); else send({ id, error: { code: -32602, message: "No target with given id found" } }); continue; }
     if (method === "Emulation.setVisibleSize" || (method === "Emulation.setDeviceMetricsOverride" && !params.dontSetVisibleSize)) page.room = [params.width, params.height];
     if (method === "Page.enable") page.hear.add(sessionId);
+    if (method === "Page.setLifecycleEventsEnabled") page.first.add(sessionId);
     const { past, casts, taking } = page ?? {}, url = past?.entries[past.currentIndex].url ?? "";
     if (method === "Page.getNavigationHistory") { send({ id, result: past }); continue; }
     if (params?.deltaY === 404 || params?.width === 404 || params?.promptText === "404" || params?.url === "https://example.com/404" || (method === "Browser.close" && how === "hangs")) continue;
@@ -283,6 +291,10 @@ input.on("data", (chunk) => {
       frames.set(frame, { sessionId, under });
       send({ method: "Target.attachedToTarget", params: { sessionId, targetInfo: { targetId: frame, type: "iframe", url: "https://ads.example/", attached: true }, waitingForDebugger: false }, sessionId: under });
     }
+    if (method === "Runtime.evaluate" && params.expression.startsWith("paints")) {
+      const frame = params.expression.split(" ")[1], { sessionId } = frames.get(frame);
+      if (page.first.has(sessionId)) paint([sessionId], frame);
+    }
     if (method === "Runtime.evaluate" && params.expression.startsWith("leaves")) {
       const { sessionId, under } = frames.get(params.expression.split(" ")[1]);
       send({ method: "Target.detachedFromTarget", params: { sessionId }, sessionId: under });
@@ -310,7 +322,7 @@ input.on("data", (chunk) => {
     }
     if (method === "Page.navigateToHistoryEntry") {
       past.currentIndex = past.entries.findIndex((entry) => entry.id === params.entryId);
-      arrive(page, "Back at " + past.entries[past.currentIndex].url);
+      arrive(page, "Back at " + past.entries[past.currentIndex].url, true);
     }
     if (method === "Page.stopLoading") say(page, "Page.frameStoppedLoading", { frameId: page.targetId });
     if (method === "Page.startScreencast") { casts.set(sessionId, 0); if (!url.includes("slow") && how !== "loses") draw(sessionId); }
@@ -529,14 +541,40 @@ const sizes = (asked: FakeBrowser["asked"]) => asked("Emulation.").slice(2).map(
 const screens = (asked: FakeBrowser["asked"]) => asked("Emulation.updateScreen", "browser").map(({ params }) => params);
 const screen = (devicePixelRatio: number) => ({ screenId: "screen at 1280", width: 1280 * devicePixelRatio, height: 800 * devicePixelRatio, devicePixelRatio });
 
-it.skipIf(process.platform === "win32")("asks for a picture of a page that is there and rests though no frame of it has come", () => withFakeBrowser("loses", async ({ browser, gone }) => {
+it.skipIf(process.platform === "win32")("shows each page as it is once there is something to see of it, though Chrome lost the only frame of it, and asks for no picture before", () => withFakeBrowser("loses", async ({ browser, asked, gone }) => {
   const frames: string[] = [], page = await browser.openPage({ ...EVENTS, onFrame: (frame) => { if (frame) frames.push(drawn(frame)); } });
-  await page.go({ url: "https://example.com/" });
-  await until(() => frames.length > 0);
-  expect(frames).toEqual(["session-1"]);
+  const at = (name: string): string => `https://example.com/${name}`;
+  const shows = async (name: string): Promise<void> => {
+    await until(() => frames.at(-1)?.endsWith(` at ${at(name)}`) === true);
+    expect(frames.at(-1)).toEndWith(` at ${at(name)}`);
+  };
+  for (const name of ["first", "next", "endless", "empty"]) {
+    await page.go({ url: at(name) });
+    await shows(name);
+  }
+  await page.go("back");
+  await shows("endless");
+  // Chrome would give none of one that is held up: neither frames of the page before that it may have dropped have it asked for one, nor its own, which are empty
+  const other = await browser.openPage(EVENTS), taken = (session?: string): number => asked("Page.captureScreenshot", session).length, before = taken();
+  await page.evaluate("2");
+  await page.go({ url: at("held") });
+  for (const own of ["0", "2"]) {
+    await page.evaluate(own);
+    const others = taken("session-2");
+    // rests from later on
+    await other.evaluate("2");
+    await until(() => taken("session-2") > others);
+    expect([taken("session-2"), taken()]).toEqual([others + 1, before]);
+  }
+  await page.evaluate("frame ads session-1");
+  await until(() => asked("Page.setLifecycleEventsEnabled", "session-3").length > 0);
+  await page.evaluate("paints ads");
+  await until(() => taken() > before);
+  expect(taken()).toBe(before + 1);
   page.close();
+  other.close();
   await gone();
-}));
+}), 20_000);
 
 it.skipIf(process.platform === "win32")("gives the page the size of the window that shows it, on a screen as sharp as that one's, and its own again", () => withFakeBrowser("", async ({ browser, asked, gone }) => {
   const frames: ControlFrame[] = [];
@@ -736,7 +774,7 @@ it.skipIf(process.platform === "win32")("shows a window that the page opens in f
   await until(() => drawn(frames.at(-1)!) === "session-2");
   // it stands still until its last word, and with it the page that opened it: it was asked nothing whose answer is waited for
   const calls = heard().filter((line) => line.endsWith(" @session-2")).map((line) => line.split(" ")[0]);
-  expect(calls.slice(0, 7)).toEqual(["Page.enable", "Page.setInterceptFileChooserDialog", "Target.setAutoAttach", "Emulation.setFocusEmulationEnabled", "Emulation.setDeviceMetricsOverride", "Page.startScreencast", "Runtime.runIfWaitingForDebugger"]);
+  expect(calls.slice(0, 8)).toEqual(["Page.enable", "Page.setInterceptFileChooserDialog", "Page.setLifecycleEventsEnabled", "Target.setAutoAttach", "Emulation.setFocusEmulationEnabled", "Emulation.setDeviceMetricsOverride", "Page.startScreencast", "Runtime.runIfWaitingForDebugger"]);
   expect(asked("Emulation.setDeviceMetricsOverride", "session-2").map(({ method, params }) => ({ method, params }))).toEqual([metrics(700, 500, 2)]);
   // the page behind goes on and is not shown; its pictures are not acknowledged either, for which Chrome draws three more at most
   const acknowledged = asked("Page.screencastFrameAck").length;
