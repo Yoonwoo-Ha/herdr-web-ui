@@ -1,7 +1,7 @@
 import { beforeEach, expect, it } from "bun:test";
-import { accountDeviceId } from "../../../../../packages/crypto/account-records.ts";
-import { fakeIndexedDB } from "../indexedDB.fake.ts";
-import { indexedDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
+import { accountDeviceId } from "../../../../packages/crypto/account-records.ts";
+import { fakeIndexedDB } from "../../../../apps/web/src/lib/indexedDB.fake.ts";
+import { indexedDeviceStore } from "../relay/device.ts";
 import { accountDevice, AccountRowImmutableError, withAccountDevice } from "./accountDevice.ts";
 
 const offer = { v: 1 as const, server_id: "0123456789abcdef0123456789abcdef", server_public_key: "pc-key", relay: "wss://relay.ovis.sh", name: "Desk" };

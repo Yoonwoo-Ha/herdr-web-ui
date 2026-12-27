@@ -108,7 +108,7 @@ public class OvisPushPlugin extends Plugin {
     }
 
     /**
-     * The account's doorbell (apps/web/src/lib/account/doorbell.ts): this phone at the relay for the account
+     * The account's doorbell (next/bridge/lib/account/doorbell.ts): this phone at the relay for the account
      * service's key (`applicationServerKey`), kept apart from every PC's endpoint. It never asks for
      * notifications: it answers `permission` unless they are allowed. Any page with the bridge may call
      * it, as subscribe: what it hands back is an endpoint pinned to the key the page named and the

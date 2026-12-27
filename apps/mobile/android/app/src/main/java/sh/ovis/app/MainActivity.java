@@ -1355,7 +1355,7 @@ public class MainActivity extends BridgeActivity implements PcPage {
 
     /**
      * A tapped ring of the account's doorbell (OvisMessagingService.ACTION_OPEN_RING): the shell
-     * answers it (apps/web/src/lib/account/doorbell.ts) by opening the PC where a join waits, read from the
+     * answers it (next/bridge/lib/account/doorbell.ts) by opening the PC where a join waits, read from the
      * account service, never from the ring. A page of the shell on screen is told at once; any other
      * screen gives way to the shell's first screen, the current PC kept to go back to (true: reopen).
      * The shell's page also takes the ring as it starts (OvisPush takeRing), so before the bridge is
@@ -1372,7 +1372,7 @@ public class MainActivity extends BridgeActivity implements PcPage {
         WebView view = bridge.getWebView();
         String url = view == null ? null : view.getUrl();
         if (openingView == null && url != null && !url.equals(bridge.getErrorUrl()) && PCStore.sameOrigin(url, BuildConfig.APP_ORIGIN)) {
-            // ACCOUNT_RING_EVENT in apps/web/src/lib/account/doorbell.ts
+            // ACCOUNT_RING_EVENT in next/bridge/lib/account/doorbell.ts
             view.evaluateJavascript("window.dispatchEvent(new Event('ovis-account-ring'))", null);
             return false;
         }

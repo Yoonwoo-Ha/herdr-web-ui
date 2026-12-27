@@ -244,7 +244,7 @@
   "apps/web/src/lib/account/account.test.ts": 3,
   "apps/web/src/lib/account/addThisPc.test.ts": 8,
   "apps/web/src/lib/account/deleteAccount.test.ts": 4,
-  "apps/web/src/lib/account/doorbell.test.ts": 3,
+  "next/bridge/lib/account/doorbell.test.ts": 3,
   "apps/web/src/lib/account/pcEnrollment.test.ts": 3,
   "apps/web/src/lib/agentMark.ts": 1,
   "apps/web/src/lib/api.test.ts": 11,

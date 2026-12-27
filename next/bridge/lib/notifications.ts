@@ -1,8 +1,8 @@
-import { isAgentBusy } from "../../../../packages/protocol/agent-status.ts";
-import type { AgentStatus } from "../../../../packages/protocol/protocol.ts";
-import { alertBodyIn, blockedAlertKind, ENDED_NOTIFICATION_BODY, ERROR_NOTIFICATION_BODY, paneNotificationTag, pcNotificationTag, PERMISSION_NOTIFICATION_BODY, statusNotificationBody, TERMINALS_LOST_NOTIFICATION_BODY, type AlertKind } from "../../../../packages/protocol/notify-policy.ts";
-import { currentLanguage } from "../../../../next/bridge/lib/i18n/current.ts";
-import { callNative, hasNativeMethod, hasNativePlugin, PUSH_PLUGIN } from "../../../../next/bridge/lib/nativeApp.ts";
+import { isAgentBusy } from "../../../packages/protocol/agent-status.ts";
+import type { AgentStatus } from "../../../packages/protocol/protocol.ts";
+import { alertBodyIn, blockedAlertKind, ENDED_NOTIFICATION_BODY, ERROR_NOTIFICATION_BODY, paneNotificationTag, pcNotificationTag, PERMISSION_NOTIFICATION_BODY, statusNotificationBody, TERMINALS_LOST_NOTIFICATION_BODY, type AlertKind } from "../../../packages/protocol/notify-policy.ts";
+import { currentLanguage } from "./i18n/current.ts";
+import { callNative, hasNativeMethod, hasNativePlugin, PUSH_PLUGIN } from "./nativeApp.ts";
 
 /**
  * Tab alerts: Web Notifications for pane status transitions while this page is open
@@ -15,7 +15,7 @@ import { callNative, hasNativeMethod, hasNativePlugin, PUSH_PLUGIN } from "../..
  * through its push plugin (next/bridge/lib/nativeApp.ts), and the app shows the server's pushes itself.
  */
 
-export { alertPcAllowed, alertStatus, alertsAllow, paneAlertsMuted, shouldNotifyStatus } from "../../../../packages/protocol/notify-policy.ts";
+export { alertPcAllowed, alertStatus, alertsAllow, paneAlertsMuted, shouldNotifyStatus } from "../../../packages/protocol/notify-policy.ts";
 
 export type NotificationState = "unsupported" | "default" | "granted" | "denied";
 

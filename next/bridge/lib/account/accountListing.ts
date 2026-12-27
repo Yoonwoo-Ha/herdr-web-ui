@@ -1,9 +1,9 @@
-import { accountNow, AccountService } from "../../../../../packages/account/service.ts";
-import { indexedAccountStore, type AccountSession, type AccountStore } from "../../../../../packages/account/store.ts";
-import { myPcs, type MyPc } from "../../../../../next/bridge/lib/account/myPcs.ts";
+import { accountNow, AccountService } from "../../../../packages/account/service.ts";
+import { indexedAccountStore, type AccountSession, type AccountStore } from "../../../../packages/account/store.ts";
+import { myPcs, type MyPc } from "./myPcs.ts";
 import { pcListKey } from "./signInKey.ts";
-import { thisDeviceLabel } from "../../../../../next/bridge/lib/phone.ts";
-import { clearPcRemoved, readRemovals, supersededBy } from "../../../../../next/bridge/lib/relay/removedPcs.ts";
+import { thisDeviceLabel } from "../phone.ts";
+import { clearPcRemoved, readRemovals, supersededBy } from "../relay/removedPcs.ts";
 
 /** One of the account's PCs as the sidebar lists it. */
 export type ListedAccountPc = MyPc;

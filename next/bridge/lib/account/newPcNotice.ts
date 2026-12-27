@@ -1,4 +1,4 @@
-import type { DirectoryPc } from "../../../../../packages/account/service-wire.ts";
+import type { DirectoryPc } from "../../../../packages/account/service-wire.ts";
 
 /**
  * Where this device keeps that it closed the notice of one PC a sign-in code listed unconfirmed (UnconfirmedPcNotices.tsx),

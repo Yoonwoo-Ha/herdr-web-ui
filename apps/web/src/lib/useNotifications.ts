@@ -4,7 +4,7 @@ import type { AlertPrefs } from "../../../../packages/protocol/notify-policy.ts"
 import type { Settings } from "./settings-model.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { sendTestPush } from "./api.ts";
-import { notificationState, refreshNotificationState, requestNotificationPermission, type NotificationState } from "./notifications.ts";
+import { notificationState, refreshNotificationState, requestNotificationPermission, type NotificationState } from "../../../../next/bridge/lib/notifications.ts";
 import { ensurePushSubscription, heldPushSubscription, pushStillStands, pushSupported, registeredPushEndpoint, removeOtherPushSubscriptions, removePushSubscription } from "./push.ts";
 import { refreshPushHealth, resetPushHealth, runPushAction, type PushActionOutcome, type PushActionResult } from "./pushHealth.ts";
 import { hasNativePlugin, PUSH_PLUGIN } from "../../../../next/bridge/lib/nativeApp.ts";
@@ -32,7 +32,7 @@ export function repairOutcome(result: PushActionResult): PushActionOutcome {
 
 export function useNotificationState() {
   const [notifications, setNotifications] = useState<NotificationState>(() => notificationState());
-  // in the phone app the permission is the app's (lib/notifications.ts): read from the app at load,
+  // in the phone app the permission is the app's (next/bridge/lib/notifications.ts): read from the app at load,
   // and again whenever the page comes back, as it may have been changed in the phone's Settings
   // meanwhile. A browser page hears a permission taken back (in the site's settings: alerts are then not on,
   // #3907 review), when it comes back and while it stays in view. A grant there is not taken as alerts on: it

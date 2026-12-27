@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { FakeAccountService } from "../../../../../packages/mux/account-service-fake.ts";
-import { newRecordId, signAccountRecord } from "../../../../../packages/crypto/account-records.ts";
+import { FakeAccountService } from "../../../../packages/mux/account-service-fake.ts";
+import { newRecordId, signAccountRecord } from "../../../../packages/crypto/account-records.ts";
 const PAIR_APPROVAL_MS = 90_000;
-import { generateKeyPair } from "../../../../../packages/mux/relay-e2ee.ts";
-import { deriveServerId } from "../../../../../packages/crypto/relay-server-proof.ts";
+import { generateKeyPair } from "../../../../packages/mux/relay-e2ee.ts";
+import { deriveServerId } from "../../../../packages/crypto/relay-server-proof.ts";
 import { answerAccountRing, syncAccountDoorbell } from "./doorbell.ts";
-import { AccountService } from "../../../../../packages/account/service.ts";
-import { sameSignIn } from "../../../../../packages/account/service-wire.ts";
-import { memoryAccountStore, memoryLock, newKey, type AccountStore } from "../../../../../packages/account/store.ts";
+import { AccountService } from "../../../../packages/account/service.ts";
+import { sameSignIn } from "../../../../packages/account/service-wire.ts";
+import { memoryAccountStore, memoryLock, newKey, type AccountStore } from "../../../../packages/account/store.ts";
 
 const SERVICE = "https://account.example";
 const ACCOUNT = "acct_doorbell";

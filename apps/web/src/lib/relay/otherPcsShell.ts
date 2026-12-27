@@ -1,7 +1,7 @@
 import { LOCAL_MACHINE } from "../../../../../packages/protocol/machines.ts";
 import type { TelemetryOpenWay } from "../../../../../packages/protocol/telemetry.ts";
 import { usageCounters } from "../usageCounters.ts";
-import { accountDevice, withAccountDevice } from "../account/accountDevice.ts";
+import { accountDevice, withAccountDevice } from "../../../../../next/bridge/lib/account/accountDevice.ts";
 import type { SignInKey } from "../../../../../packages/account/store.ts";
 import type { PcNameSources } from "../../../../../next/bridge/lib/pcNames.ts";
 import { serverIdOfPath } from "../../../../../next/bridge/lib/shellMode.ts";

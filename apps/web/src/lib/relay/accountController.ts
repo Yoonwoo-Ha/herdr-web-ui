@@ -2,7 +2,7 @@ import { importPublicKey } from "../../../../../packages/mux/relay-e2ee.ts";
 import type { RelayOffer } from "../../../../../packages/mux/relay-offer.ts";
 import { dropKnownPcs, keepKnownPcs } from "../account/knownPcs.ts";
 import { myPcs } from "../../../../../next/bridge/lib/account/myPcs.ts";
-import { trySignInKey } from "../account/signInKey.ts";
+import { trySignInKey } from "../../../../../next/bridge/lib/account/signInKey.ts";
 import { accountNow, AccountService, indexedAccountService } from "../../../../../packages/account/service.ts";
 import { AccountServiceError, accountProvidersOf, offeredProviders, sameSignIn, shellAccountServiceOf, SignedOutError, type DirectoryPc } from "../../../../../packages/account/service-wire.ts";
 import { indexedAccountStore } from "../../../../../packages/account/store.ts";
@@ -13,7 +13,7 @@ import { sendQueuedAdds } from "../account/join.ts";
 import { deleteAccount as deleteAccountOf, holdingSessionStore, installSignInAgain } from "../account/deleteAccount.ts";
 import type { LeaveOutcome, Shown } from "../account/hostedSignIn.ts";
 import { leaveAccount } from "../account/leave.ts";
-import { watchAccountDoorbell } from "../account/doorbell.ts";
+import { watchAccountDoorbell } from "../../../../../next/bridge/lib/account/doorbell.ts";
 import { serverIdOfPath, serverScopePath } from "../../../../../next/bridge/lib/shellMode.ts";
 import { nativeSignIn, nativeSignInAvailable, SignInNotWanted } from "../account/native.ts";
 import { deviceOs, thisDeviceLabel } from "../../../../../next/bridge/lib/phone.ts";
@@ -82,7 +82,7 @@ export function createAccountController(mount: RelayShellMount, view: {
     : new AccountService({ store: accountStore, ...(mount.accountFetch ? { fetch: mount.accountFetch } : {}) });
   const label = mount.label ?? thisDeviceLabel();
   const open = mount.open ?? openRelayTransport;
-  // the account's doorbell on this phone, from the shell's own pages (account/doorbell.ts); a tapped ring opens its PC
+  // the account's doorbell on this phone, from the shell's own pages (next/bridge/lib/account/doorbell.ts); a tapped ring opens its PC
   // here, and from the moment one is being answered the page opens nothing by itself (`ringing`, shell.tsx's launch)
   let ringing = false;
   let stopDoorbell: (() => void) | undefined;
@@ -724,7 +724,7 @@ export function createAccountController(mount: RelayShellMount, view: {
   const listedNow = (): Promise<readonly AccountProvider[]> => answered().then((said) => said.listed);
   return { dispose, get state() { return accountView; }, get directory() { return directory; },
     get openKey() { return accountView?.kind === "signed-in" && listedFor?.epoch === generation ? listedFor.openKey : null; },
-     get signedInAs() { return accountView?.kind === "signed-in" ? shownFor : undefined; }, /** a tapped ring of the account is answered on this page (account/doorbell.ts) */ get ringing() { return ringing; }, enabled: accountService !== null, providers, offered: offeredNow, listed: listedNow, load, refresh, refreshNow, redraw, reread, stored, signIn, signInAgain, signOut, leave, deleteAccount, signOutEverywhere, freshSignIn, prepare, enroll, cancelEnrollment, armRefresh,
+     get signedInAs() { return accountView?.kind === "signed-in" ? shownFor : undefined; }, /** a tapped ring of the account is answered on this page (next/bridge/lib/account/doorbell.ts) */ get ringing() { return ringing; }, enabled: accountService !== null, providers, offered: offeredNow, listed: listedNow, load, refresh, refreshNow, redraw, reread, stored, signIn, signInAgain, signOut, leave, deleteAccount, signOutEverywhere, freshSignIn, prepare, enroll, cancelEnrollment, armRefresh,
     methods: methods.methods, addMethod: (provider: AccountProvider, shown: AccountSession, pc?: string) => methods.addMethod(provider, shown, pc === undefined ? undefined : { pc }), removeMethod: methods.removeMethod, signInAgainForMethod: methods.signInAgain,
     get methodsChange() { return methods.last; } };
 }

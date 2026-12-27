@@ -1,7 +1,7 @@
 import { indexedAccountService } from "../../packages/account/service.ts";
 import { accountLabel } from "../../packages/protocol/account-asker.ts";
 import type { Way } from "../client/way.ts";
-import { addableUntil, pcNoticeClosed, unconfirmedPcNoticeKey } from "../../apps/web/src/lib/account/newPcNotice.ts";
+import { addableUntil, pcNoticeClosed, unconfirmedPcNoticeKey } from "./lib/account/newPcNotice.ts";
 
 /** So long the account's service may take to answer. */
 const PATIENCE_MS = 15_000;

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from "bun:test";
 import { act, createElement } from "react";
 import { DEFAULT_ALERTS } from "../../../../packages/protocol/notify-policy.ts";
 import { openPage, type Page } from "./page.fixture.ts";
-import { refreshNotificationState } from "./notifications.ts";
+import { refreshNotificationState } from "../../../../next/bridge/lib/notifications.ts";
 import { ensurePushSubscription } from "./push.ts";
 import { readPushHealth, refreshPushHealth, resetPushHealth } from "./pushHealth.ts";
 import { useNotificationSwitch } from "./useNotifications.ts";

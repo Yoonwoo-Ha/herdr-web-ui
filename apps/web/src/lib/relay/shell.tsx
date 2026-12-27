@@ -3,7 +3,7 @@ import { createElement, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { encodeOffer, type RelayOffer } from "../../../../../packages/mux/relay-offer.ts";
 import { RelayShell } from "../../components/RelayShell.tsx";
-import { withAccountDevice } from "../account/accountDevice.ts";
+import { withAccountDevice } from "../../../../../next/bridge/lib/account/accountDevice.ts";
 import { directoryProbeTargets } from "../../../../../next/bridge/lib/account/myPcs.ts";
 import { keptAbsence, keptOpenFailure } from "./keptPcFacts.ts";
 import { knownPcs } from "../account/knownPcs.ts";

@@ -37,7 +37,7 @@ public enum Alert {
 
     /// Whether `plain` is the ring of the account's doorbell (docs/account.md, "Push (the doorbell)"): the account
     /// service's one generic line, tagged `ovis-account`, naming no pane. Its tap is the shell's to answer
-    /// (apps/web/src/lib/account/doorbell.ts), which opens the PC where a join waits.
+    /// (next/bridge/lib/account/doorbell.ts), which opens the PC where a join waits.
     public static func accountRing(_ plain: Data) -> Bool {
         struct Ring: Decodable {
             let tag: String?

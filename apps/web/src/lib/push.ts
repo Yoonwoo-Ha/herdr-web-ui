@@ -3,7 +3,7 @@ import { ApiError } from "@ovis/sdk/host";
 import { host } from "./host.ts";
 import { callNative, hasNativePlugin, PUSH_PLUGIN } from "../../../../next/bridge/lib/nativeApp.ts";
 import { visiting } from "./newScreens.ts";
-import { notificationState } from "./notifications.ts";
+import { notificationState } from "../../../../next/bridge/lib/notifications.ts";
 import { recordConfirmation, recordTestFailure } from "./pushConfirm.ts";
 import { endOtherSubscriptions } from "./pushElsewhere.ts";
 import { browserStorage } from "./firstHints.ts";

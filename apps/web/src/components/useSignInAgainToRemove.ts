@@ -3,7 +3,7 @@ import type { RegisteredDevice } from "../../../../packages/account/registeredDe
 import { blockAccountDevice } from "../lib/account/removeDevice.ts";
 import { indexedAccountService } from "../../../../packages/account/service.ts";
 import { AccountServiceError } from "../../../../packages/account/service-wire.ts";
-import { signInKey } from "../lib/account/signInKey.ts";
+import { signInKey } from "../../../../next/bridge/lib/account/signInKey.ts";
 import { indexedAccountStore, type AccountSession } from "../../../../packages/account/store.ts";
 import { thisDeviceLabel } from "../../../../next/bridge/lib/phone.ts";
 import { useSignInAgainHere } from "./useSignInAgainHere.ts";

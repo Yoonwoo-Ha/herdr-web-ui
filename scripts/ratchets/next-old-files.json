@@ -1,10 +1,4 @@
 [
-  "apps/web/src/lib/account/accountDevice.ts",
-  "apps/web/src/lib/account/accountListing.ts",
-  "apps/web/src/lib/account/browserPcOpen.ts",
-  "apps/web/src/lib/account/doorbell.ts",
-  "apps/web/src/lib/account/newPcNotice.ts",
-  "apps/web/src/lib/account/signInKey.ts",
   "apps/web/src/lib/alertFilters.ts",
   "apps/web/src/lib/api-request-id.ts",
   "apps/web/src/lib/builtins.ts",
@@ -19,7 +13,6 @@
   "apps/web/src/lib/nextKept.ts",
   "apps/web/src/lib/nextShell.ts",
   "apps/web/src/lib/notificationTarget.ts",
-  "apps/web/src/lib/notifications.ts",
   "apps/web/src/lib/osc52Clipboard.ts",
   "apps/web/src/lib/otherClient.ts",
   "apps/web/src/lib/push.ts",

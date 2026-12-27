@@ -81,8 +81,9 @@ const styleWithin: Plugin = {
 /** Vite brings the files of a part beside it and lets it fail with them. Here it waits for them (bring.ts). */
 const partsWhole: Plugin = {
   name: "next-parts-whole", apply: "build", enforce: "pre",
-  // Vite takes a `then` right behind an `import()` in with it, and what that does where the part does not come would never hear of files that did not
-  transform: { filter: { id: /\/next\/(?:client|bridge)\/[^?]+\.tsx?$/, code: /import\("[^"]+"\)\.then\(/ }, handler: (code) => ({ code: code.replace(/import\("[^"]+"\)(?=\.then\()/g, "Promise.resolve($&)"), map: null }) },
+  // Vite takes a `then` right behind an `import()` in with it, and what that does where the part does not come would never hear of files that did not.
+  // One that only takes a name out of the part has nothing to do then, and stays: the bundler sees by it what of the part is needed
+  transform: { filter: { id: /\/next\/(?:client|bridge)\/[^?]+\.tsx?$/, code: /import\("[^"]+"\)\.then\(/ }, handler: (code) => ({ code: code.replace(/import\("[^"]+"\)(?=\.then\()(?!\.then\((\w+) => \1\.\w+\))/g, "Promise.resolve($&)"), map: null }) },
   load: { filter: { id: /^\0vite\/preload-helper\.js$/ }, handler: () => `import { bring } from ${JSON.stringify(`${import.meta.dirname}/bring.ts`)}; export const __vitePreload = (load, files = []) => bring(load, files.map((file) => ${JSON.stringify(base)} + file));` },
 };
 

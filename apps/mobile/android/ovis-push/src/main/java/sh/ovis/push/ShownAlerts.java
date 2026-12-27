@@ -18,7 +18,7 @@ import org.json.JSONObject;
 
 /**
  * The PCs' alerts up on this phone, for the page of a PC to close those that are over, as a browser's page does with its
- * worker's (apps/web/src/lib/notifications.ts closeAlerts). Each carries in its extras what it is about and the endpoint it
+ * worker's (next/bridge/lib/notifications.ts closeAlerts). Each carries in its extras what it is about and the endpoint it
  * was sent to, so a page is told of its own PC's alone; one that names none (an older PC, an older app) stays.
  */
 final class ShownAlerts {

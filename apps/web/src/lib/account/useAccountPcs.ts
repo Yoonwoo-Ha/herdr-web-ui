@@ -2,10 +2,10 @@ import { useEffect, useReducer, useRef, useState } from "react";
 
 import { SignedOutError } from "../../../../../packages/account/service-wire.ts";
 import { ACCOUNT_SESSION_EVENT, indexedAccountStore, type LinkSignIn } from "../../../../../packages/account/store.ts";
-import { type AccountListing, type AccountPcsSource, type BrowserMode, signedInAccount } from "./accountListing.ts";
+import { type AccountListing, type AccountPcsSource, type BrowserMode, signedInAccount } from "../../../../../next/bridge/lib/account/accountListing.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT } from "../../../../../next/bridge/lib/account/myPcs.ts";
 import { useOwnWindowRedirect } from "./ownWindow.ts";
-export { type AccountListing, type AccountPcsSource, type ListedAccountPc, signedInAccount } from "./accountListing.ts";
+export { type AccountListing, type AccountPcsSource, type ListedAccountPc, signedInAccount } from "../../../../../next/bridge/lib/account/accountListing.ts";
 
 /**
  * Reads the signed-in account's PC directory. With `expect`, only that account's listing is exposed.

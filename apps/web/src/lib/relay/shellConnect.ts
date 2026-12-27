@@ -1,5 +1,5 @@
 import type { RelayOffer } from "../../../../../packages/mux/relay-offer.ts";
-import { accountDevice, withAccountDevice } from "../account/accountDevice.ts";
+import { accountDevice, withAccountDevice } from "../../../../../next/bridge/lib/account/accountDevice.ts";
 import { noteSession, SEEN_PCS_MAX } from "../account/seenPcs.ts";
 import { keepFinding } from "./keptPcFacts.ts";
 import { importPublicKey } from "../../../../../packages/mux/relay-e2ee.ts";

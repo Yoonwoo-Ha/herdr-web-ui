@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { ensurePushSubscription, pushStillStands, pushSupported, registerPendingPush, removePushSubscription, testDevicePush } from "./push.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { confirmation } from "./pushConfirm.ts";
-import { notificationState, refreshNotificationState, requestNotificationPermission } from "./notifications.ts";
+import { notificationState, refreshNotificationState, requestNotificationPermission } from "../../../../next/bridge/lib/notifications.ts";
 import { useNotificationSwitch } from "./useNotifications.ts";
 import { fakeIndexedDB } from "./indexedDB.fake.ts";
 import type { FakeIndexedDB } from "./indexedDB.fake.ts";

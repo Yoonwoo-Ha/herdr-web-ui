@@ -7,7 +7,7 @@ import { alertPaneTitle } from "../components/SidebarParts.tsx";
 import type { Settings } from "./settings-model.ts";
 import { loadSeen } from "./seenFinishes.ts";
 import type { SelectionMark } from "./selectionMark.ts";
-import { alertIsOver, alertPcAllowed, closeAlerts, dismissedAlertStatus, dismissPaneNotifications, alertStatus, alertsAllow, paneAlertsMuted, showPaneEndedNotification, showPaneStatusNotification, showTerminalsLostNotification } from "./notifications.ts";
+import { alertIsOver, alertPcAllowed, closeAlerts, dismissedAlertStatus, dismissPaneNotifications, alertStatus, alertsAllow, paneAlertsMuted, showPaneEndedNotification, showPaneStatusNotification, showTerminalsLostNotification } from "../../../../next/bridge/lib/notifications.ts";
 import { AgentPanes } from "../../../../packages/protocol/agent-panes.ts";
 import { isAgentBusy } from "../../../../packages/protocol/agent-status.ts";
 import { toldStatus } from "./rosterStore.ts";

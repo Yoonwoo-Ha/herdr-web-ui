@@ -1102,7 +1102,7 @@ describe("the hosted shell's front page", () => {
       await browser.accountStore.set("last_pc", b);
       const went: string[] = [];
       let ring = true;
-      // the phone app, its ring tapped (src/lib/account/doorbell.ts); its notifications are off, so it puts no doorbell
+      // the phone app, its ring tapped (next/bridge/lib/account/doorbell.ts); its notifications are off, so it puts no doorbell
       Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
         isNativePlatform: () => true, getPlatform: () => "android",
         PluginHeaders: [{ name: "OvisPush", methods: ["checkPermissions", "subscribeAccount", "unsubscribeAccount", "takeRing"].map((name) => ({ name })) }],

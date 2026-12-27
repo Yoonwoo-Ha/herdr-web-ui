@@ -11,9 +11,9 @@ import { pagePcDeps } from "../relay/pagePcDeps.ts";
 import { PC_RECHECK_MS } from "../../../../../next/bridge/lib/relay/pcHub.ts";
 import type { PcRemoval } from "../../../../../next/bridge/lib/relay/removedPcs.ts";
 import { useSavedPairings } from "../relay/useSavedPairings.ts";
-import { browserCandidates, browserPcOpen } from "./browserPcOpen.ts";
+import { browserCandidates, browserPcOpen } from "../../../../../next/bridge/lib/account/browserPcOpen.ts";
 import type { usePageAccountCheck } from "./useAccountPcs.ts";
-export { browserCandidates, browserPcOpen } from "./browserPcOpen.ts";
+export { browserCandidates, browserPcOpen } from "../../../../../next/bridge/lib/account/browserPcOpen.ts";
 
 interface LegacyRelayPcWire {
   readonly id: string;

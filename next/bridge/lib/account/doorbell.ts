@@ -1,7 +1,7 @@
-import { callNative, hasNativeMethod, PUSH_PLUGIN } from "../../../../../next/bridge/lib/nativeApp.ts";
+import { callNative, hasNativeMethod, PUSH_PLUGIN } from "../nativeApp.ts";
 import { onNotificationsGranted, refreshNotificationState } from "../notifications.ts";
-import type { AccountService } from "../../../../../packages/account/service.ts";
-import { ACCOUNT_SESSION_EVENT } from "../../../../../packages/account/store.ts";
+import type { AccountService } from "../../../../packages/account/service.ts";
+import { ACCOUNT_SESSION_EVENT } from "../../../../packages/account/store.ts";
 
 /** How long a doorbell ring's join admission is considered live after its timestamp. */
 const PAIR_APPROVAL_MS = 90_000;

@@ -7,7 +7,7 @@ import * as RemoveDevice from "../lib/account/removeDevice.ts";
 import type { RegisteredDevice } from "../../../../packages/account/registeredDevices.ts";
 import { AccountService } from "../../../../packages/account/service.ts";
 import { AccountServiceError } from "../../../../packages/account/service-wire.ts";
-import * as SignInKey from "../lib/account/signInKey.ts";
+import * as SignInKey from "../../../../next/bridge/lib/account/signInKey.ts";
 import { indexedAccountStore, type AccountSession, type SignInKey as Key } from "../../../../packages/account/store.ts";
 import { ApiError } from "@ovis/sdk/host";
 import * as Api from "../lib/api.ts";

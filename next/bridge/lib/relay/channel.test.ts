@@ -14,7 +14,7 @@ import { KEEPALIVE_PING, KEEPALIVE_PONG } from "../../../../apps/relay/room-wire
 import type { MuxFrame } from "../../../../packages/mux/relay-mux.ts";
 import { MuxEngine } from "../../../../packages/mux/relay-mux-engine.ts";
 import type { RelayChannelOptions } from "../../../../packages/mux/relay-channel.ts";
-import { withAccountDevice } from "../../../../apps/web/src/lib/account/accountDevice.ts";
+import { withAccountDevice } from "../account/accountDevice.ts";
 import type { RelayDevice, RelayDeviceStore } from "./device.ts";
 import { ACCOUNT_OPENS_ALL_FEATURE } from "../../../../packages/mux/relay-mux.ts";
 import { ADMISSION_MS, ASSIGNMENT_MS, openRelayChannel, PC_ANSWER_MS, RelayAdmissionTimeoutError, RelayNewSessionsRefusedError, RelayPcOfflineError, RelayRefusedError, RelayUnreachableError } from "./channel.ts";

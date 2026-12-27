@@ -17,7 +17,7 @@ import { useSettings } from "../lib/settings.ts";
 import type { Settings } from "../lib/settings-model.ts";
 import { useAlertFilters } from "../lib/alertFilters.ts";
 import { alertMeWhenChips } from "./AlertChips.tsx";
-import { pageNotifications, showTestNotification, type NotificationState } from "../lib/notifications.ts";
+import { pageNotifications, showTestNotification, type NotificationState } from "../../../../next/bridge/lib/notifications.ts";
 import { refreshPushHealth, usePushHealth, type PushActionResult } from "../lib/pushHealth.ts";
 import { pickTheme, rowFor, THEME_IDS, type Mode, type ThemeId } from "../lib/themes.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";

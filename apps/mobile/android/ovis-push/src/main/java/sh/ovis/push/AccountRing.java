@@ -3,7 +3,7 @@ package sh.ovis.push;
 /**
  * A ring of the account's doorbell tapped and not answered yet (OvisPushPlugin.takeRing), in memory
  * only: MainActivity marks it when its tap arrives; the shell's page looks at it, and takes it once
- * its answer is decided (apps/web/src/lib/account/doorbell.ts).
+ * its answer is decided (next/bridge/lib/account/doorbell.ts).
  */
 public final class AccountRing {
     private static boolean tapped;

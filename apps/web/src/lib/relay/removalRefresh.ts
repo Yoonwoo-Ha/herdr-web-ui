@@ -1,4 +1,4 @@
-import { accountDevice } from "../account/accountDevice.ts";
+import { accountDevice } from "../../../../../next/bridge/lib/account/accountDevice.ts";
 import type { MyPc } from "../../../../../next/bridge/lib/account/myPcs.ts";
 import type { SignInKey } from "../../../../../packages/account/store.ts";
 import type { Transport } from "../../../../../next/bridge/lib/transport.ts";

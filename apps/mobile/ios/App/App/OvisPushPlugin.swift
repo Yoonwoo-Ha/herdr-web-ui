@@ -157,7 +157,7 @@ public class OvisPushPlugin: CAPPlugin, CAPBridgedPlugin, NotificationHandlerPro
         }
     }
 
-    /// The account's doorbell (apps/web/src/lib/account/doorbell.ts): this phone at the relay for the account service's key, kept
+    /// The account's doorbell (next/bridge/lib/account/doorbell.ts): this phone at the relay for the account service's key, kept
     /// apart from every PC's endpoint. It never asks for notifications: it answers `permission` unless they are allowed.
     /// Any page with the bridge may call it, as `subscribe`: what it hands back is an endpoint pinned to the key the page
     /// named and the phone's one key pair, which every PC this phone subscribed for holds already.
@@ -190,7 +190,7 @@ public class OvisPushPlugin: CAPPlugin, CAPBridgedPlugin, NotificationHandlerPro
     }
 
     /// A ring tapped and not answered yet (HerdrBridgeViewController.openRing), in memory only: the shell's page looks at
-    /// it (`keep`), and takes it once its answer is decided (apps/web/src/lib/account/doorbell.ts).
+    /// it (`keep`), and takes it once its answer is decided (next/bridge/lib/account/doorbell.ts).
     static var ringTapped = false
 
     @objc func takeRing(_ call: CAPPluginCall) {
@@ -265,7 +265,7 @@ public class OvisPushPlugin: CAPPlugin, CAPBridgedPlugin, NotificationHandlerPro
     }
 
     /// { alerts: [{ id, pane_id, machine_id, kind }] }: the open PC's pane alerts up on this phone, never another PC's, for
-    /// its page to close those that are over (apps/web/src/lib/notifications.ts closeAlerts). An alert that does not say
+    /// its page to close those that are over (next/bridge/lib/notifications.ts closeAlerts). An alert that does not say
     /// which PC sent it (an older PC) is not listed, and stays.
     @objc func listAlerts(_ call: CAPPluginCall) {
         Task { @MainActor in

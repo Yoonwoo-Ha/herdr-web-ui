@@ -2,8 +2,8 @@
 import "../../apps/web/src/lib/builtins.ts";
 import { SignedOutError } from "../../packages/account/service-wire.ts";
 import { ACCOUNT_SESSION_EVENT, indexedAccountStore, watchAccountWrites } from "../../packages/account/store.ts";
-import { type AccountListing, signedInAccount } from "../../apps/web/src/lib/account/accountListing.ts";
-import { browserCandidates, browserPcOpen } from "../../apps/web/src/lib/account/browserPcOpen.ts";
+import { type AccountListing, signedInAccount } from "./lib/account/accountListing.ts";
+import { browserCandidates, browserPcOpen } from "./lib/account/browserPcOpen.ts";
 import { indexedDeviceStore, SAVED_PCS_CHANGED_EVENT, watchSavedDeviceWrites } from "./lib/relay/device.ts";
 import { LISTED } from "../../apps/web/src/lib/nextKept.ts";
 import { stillReady } from "../../apps/web/src/lib/nextShell.ts";

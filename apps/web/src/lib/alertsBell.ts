@@ -1,5 +1,5 @@
 import type { Translate } from "./i18n.ts";
-import type { NotificationState } from "./notifications.ts";
+import type { NotificationState } from "../../../../next/bridge/lib/notifications.ts";
 import { pushSupported } from "./push.ts";
 
 export interface AlertsBellParams {
