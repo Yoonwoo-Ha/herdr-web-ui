@@ -212,6 +212,7 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     shows(pc, "123456");
     await open("/pane/count?pair=123456");
     await see(page.getByText("Could not confirm this browser is paired."));
+    equal(pc.dev.pendingCode, null);
   } },
 
   "settings devices and account manage devices, pairing codes, PCs, relay, audit, and sign out": { ...DESKTOP, async walk({ page, pc, pcs, open }) {

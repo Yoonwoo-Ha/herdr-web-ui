@@ -110,6 +110,7 @@ async function renderFixtureHtml(width: number, height: number, combo: Combo): P
       id: `tailnet-${i}`,
       label: `Phone ${i + 1}`,
       digits: `node-${i + 1}`,
+      asked_at: "2026-12-28T00:00:00.000Z",
       login: "owner@example.com",
       own_window: "tailnet" as const,
     }));

@@ -82,7 +82,8 @@ document.addEventListener("visibilitychange", () => { seek().catch(warn); });
   },
   // where nobody is signed in and no pairing is kept, nothing is loaded to ask
   joins: async () => await (await import("./reaches.ts")).reachesAny() ? await (await import("./joins.ts")).joins() : [],
-  ended: async () => await (await import("./reaches.ts")).ended(),
+  signedInAs: async () => await (await import("./joins.ts")).signedInAs(),
+  ended: async () => { const { ended, hearOthers } = await import("./reaches.ts"); hearOthers(); return ended(); },
   // today's Ovis keeps such a PC under a name of its own (shown.ts)
   today: (pc = "", ...pane) => near.today(isItself(`${pc}/`) ? pc.replace("/pc/", "/pc/shell-pc-") : pc, ...pane),
 });

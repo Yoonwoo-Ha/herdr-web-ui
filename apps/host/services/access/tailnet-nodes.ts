@@ -415,9 +415,11 @@ export async function handleTailnetNodeRequest(request: Request, pathname: strin
   }
   // an Allow lets a node back in: never while the lock stands, whatever the window
   if (input.locked) return fail("locked", "Unlock this PC before you let a device back in.", 423);
-  const { id, decision } = body;
+  const { id, decision, asked_at: asked } = body;
   if (typeof id !== "string" || (decision !== "allow" && decision !== "decline")) return fail("request_invalid", "Send the node's id and a decision of allow or decline", 400);
-  if (nodes.prompt()?.id !== id) return fail("tailnet_node_gone", "That device is no longer waiting.", 404);
+  // the ask that the card showed, where it says so: a page of an earlier release names the node alone
+  const prompt = nodes.prompt();
+  if (prompt?.id !== id || (asked !== undefined && asked !== prompt.asked_at)) return fail("tailnet_node_gone", "That device is no longer waiting.", 404);
   if (decision === "decline") nodes.decline(id);
   else {
     rows.allowTailnetNode(id);

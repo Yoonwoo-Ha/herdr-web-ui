@@ -42,7 +42,7 @@ const settings: NonNullable<Way["settings"]> = (back, at, section) => {
 };
 // before they were looked after at this start, the PC may not know this device yet
 const troubled = async () => { const pc = tried ? await (await (await pcs).find(page))?.connected() : undefined; return pc && (await import("./alerts.ts")).troubled(pc); };
-Object.assign(globalThis, { ovisWay: { ...nextWay(shown, pcs), settings, troubled, ...inNativeApp() && { choosePc: () => { chooseAnotherPc().catch(warn); } }, joins: async () => (await import("./joins.ts")).joins(), ended: async () => (await import("./reaches.ts")).ended(), shows: (now) => { latest = now; tidy().catch(warn); } } } satisfies { ovisWay: Way });
+Object.assign(globalThis, { ovisWay: { ...nextWay(shown, pcs), settings, troubled, ...inNativeApp() && { choosePc: () => { chooseAnotherPc().catch(warn); } }, joins: async () => (await import("./joins.ts")).joins(), signedInAs: async () => (await import("./joins.ts")).signedInAs(), ended: async () => (await import("./reaches.ts")).ended(), shows: (now) => { latest = now; tidy().catch(warn); } } } satisfies { ovisWay: Way });
 stillReady(page);
 
 // an alert was tapped: the worker, and in the Android app the app itself, tells the page that is open
@@ -79,7 +79,7 @@ const stay = async (): Promise<void> => {
 };
 const lookAfter = async (): Promise<void> => { if (settled && !document.hidden && (!stayed || await (await import("./alerts.ts")).isAmiss())) await stay(); };
 const warn = (error: unknown): void => { console.warn("Ovis: this device's alerts were not looked after", error); };
-void pcs.then(async () => { (await import("./alerts.ts")).answerRings((serverId) => { location.assign(todays(serverId, "", undefined, undefined, "today")); }); }).catch(warn);
+void pcs.then(async () => { (await import("./alerts.ts")).answerRings((serverId) => { location.assign(`${nextHome(serverId)}/`); }); }).catch(warn);
 // after what somebody came to see
 setTimeout(() => { settled = true; tidy().catch(warn); lookAfter().catch(warn); }, 5_000);
 setInterval(() => { if (!stayed) lookAfter().catch(warn); }, 30_000);

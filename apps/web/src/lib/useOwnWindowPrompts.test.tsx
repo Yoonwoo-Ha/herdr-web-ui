@@ -47,7 +47,7 @@ afterEach(async () => {
 it("puts a removed Tailscale device on this PC's own window alone, with its node id and login", async () => {
   await page.render(createElement(Probe, {}));
   await settle();
-  expect(prompts.find((prompt) => prompt.own_window === "tailnet")).toMatchObject({ id: "nPhone1CNTRL", label: "pixel", digits: "nPhone1CNTRL", login: "owner@example.com" });
+  expect(prompts.find((prompt) => prompt.own_window === "tailnet")).toMatchObject({ id: `nPhone1CNTRL-${TAILNET.pending.asked_at}`, label: "pixel", digits: "nPhone1CNTRL", login: "owner@example.com" });
   await page.render(createElement(Probe, { ownWindow: false }));
   expect(prompts.filter((prompt) => prompt.own_window === "tailnet")).toEqual([]);
 });

@@ -48,7 +48,7 @@ export async function troubled(pc: Transport): ReturnType<NonNullable<Way["troub
   return problem === null || problem === "permission" ? null : problem === "rejected" ? "refused" : "unmade";
 }
 
-/** As every page of the shell in an app: this phone's doorbell of the account follows the sign-in, and one that somebody tapped opens the PC where a device waits to be let in. Today's page has the card for that. */
+/** As every page of the shell in an app: this phone's doorbell of the account follows the sign-in, and one that somebody tapped opens the PC where a device waits. Every page has the card for a PC that waits. */
 export function answerRings(open: (serverId: string) => void): void {
   watchAccountDoorbell({ service: indexedAccountService, devices: () => indexedDeviceStore.list(), here: () => null, open });
 }

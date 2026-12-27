@@ -19,6 +19,9 @@ export interface PcDevicesState {
   authVia: "local" | "tailscale" | "device" | "token" | "open" | "relay";
   authBearer: boolean;
   ownWindow: boolean;
+  /** A device that was removed here and asks to come back over Tailscale, and what was answered. */
+  returning: { id: string; hostname: string; login: string | null; asked_at: string } | null;
+  returningAnswers: string[];
   tokenConfigured: boolean;
   /** The access token that lets a browser in. */
   readonly token: string;
@@ -83,7 +86,7 @@ export interface PcDevicesState {
 
 export function createDevicesState(): PcDevicesState {
   return {
-    authVia: "local", authBearer: false, ownWindow: true, tokenConfigured: false, token: "a token/of the PC", signedOut: false, signOutFail: false, gateClosed: false, machineProfile: false,
+    authVia: "local", authBearer: false, ownWindow: true, returning: null, returningAnswers: [], tokenConfigured: false, token: "a token/of the PC", signedOut: false, signOutFail: false, gateClosed: false, machineProfile: false,
     accountId: null, accountProvider: null, accountAddRequired: false, accountGone: false, accountWaiting: false, accountStrict: null, accountFail: false,
     devices: [], devicesFail: false, deviceMutateFail: false, revokeFail: false, revokeAllLocalOnly: false, deviceChecks: 0, deviceLists: 0, checkTakes: Promise.resolve(), checkComes: Promise.resolve(), listTakes: Promise.resolve(),
     pendingCode: null, pairCancels: [], usesAtOnce: null, pairTtlMs: 600_000, pairFail: false, pairRefused: false, pairInVain: false, pairRateLimited: false, pairCounter: 0, relayApprover: true,
@@ -263,6 +266,18 @@ export async function handleDevicesApi(request: Request, pathname: string, query
 
   if (pathname === "/api/devices" || pathname.startsWith("/api/devices/")) {
     if (pathname === "/api/devices/joins/seen") return null; // handled by server.ts
+    if (pathname.startsWith("/api/devices/tailnet-nodes")) {
+      // as apps/host/services/access/tailnet-nodes.ts: on this PC's own window alone, and only for the one that asks now
+      if (!d.ownWindow) return fail(403, "local_required", "Manage Tailscale devices on this PC's own screen.");
+      if (pathname.endsWith("/answer")) {
+        if (!hasMachine) return fail(403, "invalid_origin", "Manage devices from this app");
+        const { id, decision, asked_at: asked } = await request.json() as { id: string; decision: string; asked_at?: string };
+        if (d.returning?.id !== id || (asked !== undefined && asked !== d.returning.asked_at)) return fail(404, "tailnet_node_gone", "That device is no longer waiting.");
+        d.returningAnswers.push(`${decision} ${id}`);
+        d.returning = null;
+      }
+      return Response.json({ pending: d.returning, nodes: [] }, { headers: NO_STORE });
+    }
     if (pathname === "/api/devices" && request.method === "GET") {
       if (d.devicesFail) return fail(503, "device_store_unavailable", "Device store unavailable");
       if (query.get("check") === "1" && !own.watch) d.deviceChecks += 1;
@@ -278,7 +293,7 @@ export async function handleDevicesApi(request: Request, pathname: string, query
       const b = await request.json().catch(() => null) as { code?: unknown; label?: unknown } | null;
       if (!b || typeof b.code !== "string") return fail(400, "missing_code", "code is required");
       if (!d.pendingCode || d.pendingCode.code !== b.code || d.pendingCode.expiresAt <= Date.now()) return fail(401, "invalid_code", "the code is wrong, spent or expired; start a new pairing on the PC");
-      if (d.pairInVain) return new Response(null, { status: 204 });
+      if (d.pairInVain) { d.pendingCode = null; return new Response(null, { status: 204 }); }
       if (d.pairRefused) return fail(503, "device_store_unavailable", "Device store unavailable");
       d.pendingCode = null; d.authVia = "device"; d.gateClosed = true; d.signedOut = false;
       const id = String(d.devices.length + 1).padStart(16, "a");

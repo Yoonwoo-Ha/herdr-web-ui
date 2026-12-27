@@ -24,6 +24,7 @@ const request = (over: Partial<TailnetPrompt> = {}): TailnetPrompt => ({
   label: "Hako's iPhone",
   digits: "n1",
   login: "hako@example.com",
+  asked_at: new Date(AT).toISOString(),
   own_window: "tailnet",
   ...over,
 });
@@ -348,11 +349,11 @@ describe("the PC's prompt for a removed Tailscale device waiting for approval", 
     await act(async () => { click(prompts(root)[1]!.querySelectorAll("button")[0]!, KEY); });
     expect(decided).toEqual([]);
     await act(async () => { click(approve(), KEY); });
-    expect(decided).toEqual([["/api/devices/tailnet-nodes/answer", { id: "n1", decision: "allow" }]]);
+    expect(decided).toEqual([["/api/devices/tailnet-nodes/answer", { id: "n1", decision: "allow", asked_at: new Date(AT).toISOString() }]]);
     // a pointer's click waits too, but not as long: it is aimed by sight
     await act(async () => { jest.advanceTimersByTime(APPROVE_POINTER_GUARD_MS); });
     await act(async () => { click(prompts(root)[1]!.querySelectorAll("button")[0]!, POINTER); });
-    expect(decided[1]).toEqual(["/api/devices/tailnet-nodes/answer", { id: "n2", decision: "allow" }]);
+    expect(decided[1]).toEqual(["/api/devices/tailnet-nodes/answer", { id: "n2", decision: "allow", asked_at: new Date(AT).toISOString() }]);
   });
 
   it("does not allow by a key in the first second after the focus was handed to the prompt", async () => {
@@ -511,6 +512,21 @@ describe("the PC's prompt for a removed Tailscale device waiting for approval", 
     expect(scrollCalls.get(prompts(root)[0]!) ?? 0).toBe(0);
   });
 
+  it("lets a device that asks anew in the place of its last ask in by no press that was meant for that one", async () => {
+    const node = { id: "n1", hostname: "desk", login: null, asked_at: new Date(AT).toISOString() }, later = { ...node, asked_at: new Date(AT + 1_000).toISOString() };
+    const root = await show(tailnetPrompts(node));
+    await act(async () => { jest.advanceTimersByTime(APPROVE_KEY_GUARD_MS); });
+    await draw(element(tailnetPrompts(later)));
+    const allow = () => prompts(root)[0]!.querySelectorAll("button")[0]!;
+    // its name is read out by the id of its sentence, which a space would cut in two
+    expect(document.getElementById(prompts(root)[0]!.getAttribute("aria-labelledby")!)?.textContent).toContain("desk");
+    await act(async () => { click(allow(), POINTER); });
+    expect(decided).toEqual([]);
+    await act(async () => { jest.advanceTimersByTime(APPROVE_KEY_GUARD_MS); });
+    await act(async () => { click(allow(), POINTER); });
+    expect(decided).toEqual([["/api/devices/tailnet-nodes/answer", { id: "n1", decision: "allow", asked_at: later.asked_at }]]);
+  });
+
   it("allows and declines through answerTailnetNode and notifies onDecided", async () => {
     let notified = 0;
     const root = await show([request(), request({ id: "n2", label: "desk2", digits: "n2" })], () => { notified += 1; });
@@ -520,8 +536,8 @@ describe("the PC's prompt for a removed Tailscale device waiting for approval", 
     await act(async () => { jest.advanceTimersByTime(APPROVE_POINTER_GUARD_MS); });
     await act(async () => { click(first!.querySelectorAll("button")[0]!, POINTER); });
     expect(decided).toEqual([
-      ["/api/devices/tailnet-nodes/answer", { id: "n2", decision: "decline" }],
-      ["/api/devices/tailnet-nodes/answer", { id: "n1", decision: "allow" }],
+      ["/api/devices/tailnet-nodes/answer", { id: "n2", decision: "decline", asked_at: new Date(AT).toISOString() }],
+      ["/api/devices/tailnet-nodes/answer", { id: "n1", decision: "allow", asked_at: new Date(AT).toISOString() }],
     ]);
     expect(notified).toBe(2);
   });

@@ -18,10 +18,12 @@ import { failureText } from "../lib/useRelay.ts";
  * its login, so nothing is compared.
  */
 export interface TailnetPrompt {
+  /** this ask of it: one that asks anew is a prompt of its own, with a wait of its own */
   readonly id: string;
   readonly label: string;
   readonly digits: string;
   readonly login: string | null;
+  readonly asked_at: string;
   readonly own_window: "tailnet";
 }
 
@@ -29,7 +31,7 @@ export type PromptPairing = TailnetPrompt;
 
 /** The removed Tailscale device waiting on this PC's own window, as a prompt of this layer. */
 export function tailnetPrompts(prompt: TailnetNodePrompt | null): TailnetPrompt[] {
-  return prompt === null ? [] : [{ id: prompt.id, label: prompt.hostname, digits: prompt.id, own_window: "tailnet", login: prompt.login }];
+  return prompt === null ? [] : [{ id: `${prompt.id}-${prompt.asked_at}`, label: prompt.hostname, digits: prompt.id, own_window: "tailnet", login: prompt.login, asked_at: prompt.asked_at }];
 }
 
 export function secondsLeft(at: number, now: number): number {
@@ -93,7 +95,7 @@ export function RelayPairingPrompt({ pairings, onDecided }: { pairings: readonly
   const decide = async (pairing: TailnetPrompt, decision: "approve" | "decline") => {
     setBusy({ id: pairing.id, decision });
     setFailure(null);
-    try { await answerTailnetNode(pairing.id, decision === "approve" ? "allow" : "decline"); }
+    try { await answerTailnetNode(pairing.digits, decision === "approve" ? "allow" : "decline", pairing.asked_at); }
     catch (error) {
       setFailure({ id: pairing.id, text: failureText(error instanceof Error ? error : new Error(String(error))) });
     }

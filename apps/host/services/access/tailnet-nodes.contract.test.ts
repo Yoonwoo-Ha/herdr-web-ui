@@ -200,6 +200,27 @@ describe("the tailnet node list", () => {
     expect(allowed).toEqual(["nPhone1CNTRL"]);
   });
 
+  it("takes an answer for the ask that the card showed alone, and one of an earlier page, which names none, as before", async () => {
+    let at = Date.parse("2026-12-28T00:00:00Z");
+    const nodes = new TailnetNodes(stateDir("ask"), null, () => at), allowed: string[] = [];
+    const rows = { noteTailnetNode() {}, tailnetRowsOf: () => [], keepOutTailnetNodes: () => [], allowTailnetNode: (id: string) => { allowed.push(id); nodes.allow(id); } };
+    const answer = async (body: object) => { const said = await handleTailnetNodeRequest(new Request("http://127.0.0.1/api/devices/tailnet-nodes/answer", { method: "POST", headers: guard, body: JSON.stringify({ id: "nPhone1CNTRL", ...body }) }), "/api/devices/tailnet-nodes/answer", { nodes, rows, ownWindow: true, locked: false }); return said.status; };
+    const asks = (): string => { nodes.ask({ id: "nPhone1CNTRL", hostname: "pixel", login: OWNER }); return nodes.prompt()!.asked_at; };
+    nodes.block([{ id: "nPhone1CNTRL", hostname: "pixel" }]);
+    const first = asks();
+    nodes.settle("nPhone1CNTRL");
+    at += 1_000;
+    const second = asks();
+    for (const asked_at of [first, null, 1]) expect(await answer({ decision: "allow", asked_at })).toBe(404);
+    expect(await answer({ decision: "decline", asked_at: first })).toBe(404);
+    expect([allowed, nodes.prompt()?.asked_at]).toEqual([[], second]);
+    expect(await answer({ decision: "allow", asked_at: second })).toBe(200);
+    nodes.block([{ id: "nPhone1CNTRL", hostname: "pixel" }]);
+    asks();
+    expect(await answer({ decision: "allow" })).toBe(200);
+    expect(allowed).toEqual(["nPhone1CNTRL", "nPhone1CNTRL"]);
+  });
+
   it("asks about one node at a time", () => {
     const nodes = new TailnetNodes(stateDir("one"));
     nodes.block([{ id: "nPhone1CNTRL" }, { id: "nTablet2CNTRL" }]);
