@@ -8,7 +8,7 @@ import { Find, type Found, type Lined, Lines } from "../protocol/old-lines.ts";
 import { Again, type Agents, type AgentUpdates, AlertDevice, type AlertKey, AllowsChange, Answer, AsideQuestion, type Begun, Change, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Event, type Failure, type Finds, type HeldPages, Late, Later as Wish, type Load, Look, Message, ModelChange, type Models, MOST_BYTES, Mute, type NamedFiles, Now, type OtherPc, type Pane, type Pc, type Piece, type Pin, PinChange, type Receipt, RunAgentUpdate, Seen, Stop, type Stopped, Tapped, Told, type Uploaded, type Work, type Worktrees, type Writing as Written, type Viewing, type Workspace } from "../protocol/v1.ts";
 import { carried } from "./carried.ts";
 import { changes, patch, type Compared } from "./changes.ts";
-import { cutsOf, mayClose } from "./closing.ts";
+import { cutsOf, mayClose, mayEnd } from "./closing.ts";
 import { agentOf } from "../agents/index.ts";
 import { Alerts, type Source } from "./alerts.ts";
 import { Asides } from "./aside.ts";
@@ -294,8 +294,9 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
   /** Changes the tabs one after the other: each change finds what the last one left. None waits for an agent that another one starts, nor for git. */
   const inOrder: Runtime = { ...runtime, change(wanted, access) {
     if ((wanted.do === "new_worktree" || wanted.do === "new_tab") && wanted.base) return fromBase(wanted, wanted.base, access);
-    if (wanted.do === "new_worktree" || wanted.do === "delete_worktree") return runtime.change(wanted, access);
-    const done = changing.then(async () => { if (access?.aborted) throw revoked(); await mayClose(wanted, runtime, list, chats, turns); return runtime.change(wanted, access); });
+    if (wanted.do === "new_worktree") return runtime.change(wanted, access);
+    if (wanted.do === "delete_worktree") return mayEnd(wanted, list, host?.pins).then(() => runtime.change(wanted, access));
+    const done = changing.then(async () => { if (access?.aborted) throw revoked(); await mayClose(wanted, runtime, list, chats, turns); await mayEnd(wanted, list, host?.pins); return runtime.change(wanted, access); });
     changing = done.catch(() => {});
     return done;
   } };

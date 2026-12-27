@@ -1,8 +1,11 @@
-import { frontOf, type Open, same, tabsIn, withFront } from "./open.ts";
+import { agentAt, frontOf, type Open, type Place, same, tabsIn, withFront } from "./open.ts";
 
-/** The box `id` as it was a step before. */
-export const withBack = (all: readonly Open[], id: number): readonly Open[] =>
-  all.map((box) => box.id === id && box.was.length > 0 ? { ...box, ...box.was.at(-1)!, was: box.was.slice(0, -1) } : box);
+/** The box `id` as it was a step before. An agent that has another box by now is passed over, and so is one of which `stays` says that it is no more. */
+export const withBack = (all: readonly Open[], id: number, stays: (was: Place) => boolean = () => true): readonly Open[] => all.map((box) => {
+  if (box.id !== id) return box;
+  const at = box.was.findLastIndex((was) => !agentAt(was.at) || (stays(was) && !all.some((other) => other !== box && same(other, was))));
+  return at < 0 ? box.was.length > 0 ? { ...box, was: [] } : box : { ...box, ...box.was[at]!, was: box.was.slice(0, at) };
+});
 
 /**
  * What stands in `box` goes on to `at`, unless something else was opened there meanwhile, of which it may not know yet.

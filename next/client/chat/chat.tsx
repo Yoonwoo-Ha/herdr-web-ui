@@ -69,6 +69,8 @@ const isAcross = (row: AnyRow): boolean => row.kind === "entry" && row.entry.typ
 const isAsked = (row: AnyRow | undefined): boolean => isOutside(row) || (row?.kind === "sent" ? isMine(row) && row.sent.state === "delivered" && !isUnwritten(row.sent) : row !== undefined && (isUnread(row) || (row.kind === "entry" && row.entry.type === "user")));
 /** By chat, the newest that was seen of it, and what went wrong there, which may go further up: what came while somebody was elsewhere is new too. */
 const seen = new Map<string, { newest: string | undefined; wrong: readonly string[] }>();
+/** It waits for a person, and what the agent is at goes on above it. */
+const isHeld = (row: AnyRow): boolean => row.kind === "sent" && row.sent.waits !== undefined;
 const isWrong = (row: AnyRow): boolean => row.kind === "sent" && isTrouble(row.sent);
 /** For so long what is new may be on its way before anybody is told. Where what is still to come is as new as `SOON_MS` the chat has caught up, though a busy agent always has more. */
 const LATE_MS = 5_000, SOON_MS = 2_000;
@@ -244,7 +246,7 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
   useLayoutEffect(() => { isThere.current = view !== null && isWhole; });
   // they may have older ones on the screen too, and what is marked in a row is lost in WebKit once it is not drawn
   const rests = atEnd && getSelection()?.isCollapsed !== false;
-  const newest = rows.findLast((row) => row.kind !== "foot" && row.kind !== "queued" && row.kind !== "unread" && !isWrong(row)), wrong = rows.filter(isWrong).map(({ id }) => id);
+  const newest = rows.findLast((row) => row.kind !== "foot" && row.kind !== "queued" && row.kind !== "unread" && !isWrong(row) && !isHeld(row)), wrong = rows.filter(isWrong).map(({ id }) => id);
   // at the end all of it is seen: as it comes, and by whoever comes down to there, but not while the place that was left is looked for
   const see = (): void => { if (key !== null && rows.length > 0) seen.set(key, { newest: newest?.id, wrong }); };
   if (key !== null && ((atEnd && !held.current && !returns()) || !seen.has(key))) see();
@@ -412,14 +414,15 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
     : pc.update === "runs" ? t.updatesOvis : connection === "lost" || connection === "off" ? t.noPc : connection === "update" || connection === "refused" ? `${pc.name} · ${t.connection[connection]}` : t.connection[connection];
   // where the row of its work stands last, that says it, and nothing moves
   // since when it makes its conversation shorter nothing tells, and what somebody said last may be long ago
-  const live: Live = !status ? null : known ? { status, ...status === "working" && view?.compacts ? { since: undefined, says: t.compactsNow } : { since: over ? pane.since : isWoken ? undefined : turn?.at ?? pane.since } } : cut && stand.at(-1)?.kind === "work" ? { status: "cut", since: undefined, says: cut } : null;
+  const newestAt = stand.findLastIndex((row) => !isHeld(row)), newestRow = stand[newestAt];
+  const live: Live = !status ? null : known ? { status, ...status === "working" && view?.compacts ? { since: undefined, says: t.compactsNow } : { since: over ? pane.since : isWoken ? undefined : turn?.at ?? pane.since } } : cut && newestRow?.kind === "work" ? { status: "cut", since: undefined, says: cut } : null;
   // where the line below the rows said last that it works, its room stays when it goes: nobody's words drop while they read them
-  const newestRow = stand.at(-1), isTold = live?.status === "working" && newestRow !== undefined && newestRow.kind !== "work", line = isTold ? `${key}|${newestRow.kind}` : null, [told, setTold] = useState<string | null>(null);
+  const isTold = live?.status === "working" && newestRow !== undefined && newestRow.kind !== "work", line = isTold ? `${key}|${newestRow.kind}` : null, [told, setTold] = useState<string | null>(null);
   if (live && told !== line) setTold(line);
   // the line with the copies that came for it takes of that room
   const isKept = !live && told !== null && told.startsWith(`${key}|`), inFoot = isKept && !cut && newestRow?.kind === "foot" && told !== `${key}|foot`;
   // the line that says so: the work it does now, or what led to its question
-  const liveAt = live?.status === "blocked" ? stand.findLastIndex((row) => row.kind === "work" || (isMine(row) && !isUnread(row))) : stand.length - 1;
+  const liveAt = live?.status === "blocked" ? stand.findLastIndex((row) => row.kind === "work" || (isMine(row) && !isUnread(row) && !isHeld(row))) : newestAt;
   // it waits for the first word of who may say it. A question of its own comes first
   const empty = view && rows.length === 0, begins = empty && status !== "blocked" && drafts ? pane.agent : null, isCollie = pane.id === COLLIE;
   const who = pane.agent && <p data-who className="mb-2 flex h-4.5 items-center gap-2 pl-1 text-xs font-medium tracking-tight text-dim"><Mark agent={pane.agent} size={13} tint="text-text" />{shortOf(pane.agent)}</p>;

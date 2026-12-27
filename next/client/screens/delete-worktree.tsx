@@ -3,6 +3,7 @@ import type { Workspace } from "../../protocol/v1.ts";
 import { change } from "../layout.ts";
 import { useNeedsList } from "../list-live.ts";
 import type { PcView } from "../pc.ts";
+import { panesOf } from "../pcs.ts";
 import { Sure } from "../sure.tsx";
 import { words } from "./menu-words.ts";
 
@@ -11,6 +12,7 @@ export function DeleteWorktree({ pc, workspace, onClose }: { pc: PcView; workspa
   useNeedsList(true);
   // what somebody was asked about is what goes, whatever becomes of the workspace meanwhile
   const [{ id, name, checkout: folder = "" }] = useState(workspace), [sent, setSent] = useState(false), [dirty, setDirty] = useState(false), [failed, setFailed] = useState<string | null>(null), [waits, setWaits] = useState(false);
+  const agents = panesOf(pc, workspace).filter(({ agent }) => agent).length;
   const remove = async (): Promise<void> => {
     if (sent) return;
     setSent(true);
@@ -26,5 +28,5 @@ export function DeleteWorktree({ pc, workspace, onClose }: { pc: PcView; workspa
     setFailed("unsure" in outcome ? words.maybeDeleted : outcome.code === "dirty" ? words.hasChanges : outcome.failed);
     setSent(false);
   };
-  return <Sure title={words.deleteWhat(name)} text={words.deletes(folder)} said={failed} yes={sent ? words.deleting : dirty ? words.deleteAnyway : words.delete} busy={sent || waits} act={() => void remove()} onClose={onClose} />;
+  return <Sure title={words.deleteWhat(name)} text={[words.deletes(folder), agents > 0 && words.endsAgents(agents)].filter(Boolean).join(" ")} said={failed} yes={sent ? words.deleting : dirty ? words.deleteAnyway : words.delete} busy={sent || waits} act={() => void remove()} onClose={onClose} />;
 }

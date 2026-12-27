@@ -549,7 +549,9 @@ export const THUMB_WAYS: Ways = {
     // a place made for it without a press would have the browser pass by all of this page at the next back
     deepEqual([path(page), await asks.isVisible(), await page.evaluate("history.state?.over ?? 0")], [here, true, 0]);
     await gone(asks);
-    await until(() => path(page) === "/");
+    // it went on to its end
+    deepEqual(pc.layouts.map((change) => change.do === "close_workspace" && change.workspace), ["stock", "refund", "checkout"]);
+    equal(path(page), "/");
   } },
 
   "Android's back, which it tells to the list, closes what lies over the list first": { on: "chromium", device: { platform: "Linux armv8l", touch: 5, userAgent: "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36" }, async walk({ page, open }) {
@@ -892,6 +894,8 @@ export const THUMB_WAYS: Ways = {
     await until(async () => { await fingers(page, [{ 1: at }, { 1: at }], 300); return await sheet.isVisible(); });
     equal(await kept(), true);
     deepEqual(await parts(sheet), ["Copy link,Open link,Share link"]);
+    // its title may stand under the finger now, and is not marked by that
+    equal(await sheet.getByText("the docs", { exact: true }).last().evaluate((title) => getComputedStyle(title).webkitUserSelect), "none");
     await tap(sheet.getByRole("button", { name: "Share link" }));
     await until(() => page.evaluate("globalThis.shared === 'https://docs.test/guide'"));
     await gone(sheet);

@@ -9,6 +9,7 @@ import { Mark, useNow } from "../parts.tsx";
 import { linkTo, questionIn } from "../pcs.ts";
 import { saved, subscribeSettings } from "../settings.ts";
 import { age, t } from "../words.ts";
+import { usePicks } from "./picks.ts";
 import { Asks, Behind, keyOf, type Place, ROW, SMALL, State, Time } from "./rows.tsx";
 
 /** How agents stand, as they are grouped: who waits for somebody first. */
@@ -27,10 +28,10 @@ const showsContext = (): boolean => saved("ovis:sidebar-context") === true;
 
 /** What all rows of agents go by. */
 export interface Given { statusOf: (place: Place) => Status; chosen: string | undefined; sent: readonly Sent[]; menuOf: (place: Place) => string | undefined; /** That menu is here. */ asks: boolean }
-type Rows = Given & { now: number; shares: boolean; told: ReturnType<typeof useTold> };
+type Rows = Given & { now: number; shares: boolean; told: ReturnType<typeof useTold>; picks: ReturnType<typeof usePicks> };
 export function useRows(given: Given): Rows {
   const now = useNow(), shares = useSyncExternalStore(subscribeSettings, showsContext);
-  return { ...given, now, shares, told: useTold(shares) };
+  return { ...given, now, shares, told: useTold(shares), picks: usePicks() };
 }
 
 /** What it waits for, in a few lines. */
@@ -50,12 +51,12 @@ export function AgentRow({ rows, place, of = "agent", step = 0, helps = false, f
   rows: Rows; place: Place; /** Begins the name of its link, which no other row has. */ of?: string; step?: 0 | 1 | 2 | 3; /** Another one has started it. */ helps?: boolean; faint?: boolean; behind?: readonly (string | false | null | undefined)[]; lit?: boolean; /** That of its worktree, whose row this is as well: the menu has the choices of both. */ menu?: string | undefined;
   /** It has helpers under it, which that folds away. */ folds?: { open: boolean; turn: () => void } | undefined; /** The heading above it says that it needs somebody. */ said?: boolean; /** Signs of its workspace. */ children?: ReactNode;
 }) {
-  const { pane, pc } = place, { now, shares, told, sent } = rows, status = rows.statusOf(place), own = rows.menuOf(place), id = `${of}-${encodeURIComponent(keyOf(place))}`;
+  const { pane, pc } = place, { now, shares, told, sent } = rows, status = rows.statusOf(place), picked = rows.picks.has(keyOf(place)), own = rows.menuOf(place), id = `${of}-${encodeURIComponent(keyOf(place))}`;
   const about = behind.filter((text) => text && text !== pane.title).join(" · "), time = pane.since !== undefined && status !== "unknown" && age(now - pane.since), context = shares ? pane.context : undefined, left = context && leftOf(context);
   // the link lies over all of the row, and under the button in it
-  return <div data-menu={menu ?? own} data-agent={menu && pane.id} className={`group/row ${ROW} relative touch:min-h-11 ${lit ? "bg-row font-semibold text-strong" : "hover:bg-row-hover"} ${STEPS[step]}`}>
+  return <div data-menu={menu ?? own} data-agent={menu && pane.id} data-row={keyOf(place)} className={`group/row ${ROW} relative data-drawn:opacity-55 touch:min-h-11 ${picked ? "bg-accent-soft text-strong shadow-[inset_0_0_0_1px_var(--accent)]" : lit ? "bg-row font-semibold text-strong" : "hover:bg-row-hover"} ${STEPS[step]}`}>
     <a id={id} href={linkTo(pc, pane.id)} aria-labelledby={`${id} ${id}-now`} aria-current={lit ? "page" : undefined} title={[[pane.title, about, time].filter(Boolean).join(" · "), pane.plan && [t.planOf(pane.plan.done, pane.plan.total), pane.plan.current].filter(Boolean).join(" · "), context && told?.says(context), asksOf(place)].filter(Boolean).join("\n")} className={`flex min-w-0 flex-1 items-center gap-2 rounded-md after:absolute after:inset-0 after:rounded-md [&>small]:relative [&>small]:z-1 ${lit ? "" : faint ? "text-name" : "text-text"}`}>
-      <Mark agent={pane.agent} size={step > 0 ? 14 : 16} tint="text-text" /><span className="title min-w-0 truncate leading-5">{pane.title}</span><Behind lit={lit} time={shares && !helps && time}>{!helps && about}</Behind>{children}
+      {picked && <span className="sr-only">{t.picked} · </span>}<Mark agent={pane.agent} size={step > 0 ? 14 : 16} tint="text-text" /><span className="title min-w-0 truncate leading-5">{pane.title}</span><Behind lit={lit} time={shares && !helps && time}>{!helps && about}</Behind>{children}
     </a>
     {rows.asks && own && <Asks name={pane.title} />}
     {folds && <button type="button" className="relative -mx-1 grid size-6 flex-none place-items-center rounded-sm text-dim hover:bg-hover touch:size-11" aria-label={t.helpersOf(pane.title)} aria-expanded={folds.open} onClick={folds.turn}>{folds.open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</button>}

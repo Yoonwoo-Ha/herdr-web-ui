@@ -38,7 +38,8 @@ export const words: Words = {
   quickReplies: ["계속", "yes", "no", "커밋하고 푸시", "다시"],
   tab: (n) => `탭 ${n}`, newTab: "새 탭", moreTabs: (n) => `탭 ${n}개 더 보기`, renameTab: "탭 이름 바꾸기", closeTab: "탭 닫기", closePane: "패널 닫기", renamePane: "패널 이름 바꾸기", splitRight: "오른쪽으로 분할", splitDown: "아래로 분할", zoomPane: "패널 확대", unzoomPane: "패널 확대 해제", resizeSplit: "분할 경계 크기 조절",
   tabActions: (name) => `${name} 메뉴`, paneActions: (name) => `${name} 패널 메뉴`, notDone: "하지 못했어요.", maybeDone: "PC가 답하지 않았어요. 그래도 됐을 수 있어요.",
-  losesUnsent: "아직 보내지 않은 글이나 파일이 있어요. 닫으면 사라져요.",
+  picked: "선택됨",
+  isLocked: (name) => `${name} 에이전트는 잠겨 있어요. 메뉴에서 먼저 잠금을 해제하세요.`, losesUnsent: "아직 보내지 않은 글이나 파일이 있어요. 닫으면 사라져요.",
   cuts: {
     works: "에이전트가 작업 중이에요. 닫으면 하던 일과 그 안에서 실행 중인 명령도 함께 끝나요.", asks: "에이전트가 답을 기다리고 있어요. 닫으면 함께 끝나요.",
     unknown: "에이전트가 지금 무엇을 하는지 알 수 없어요. 닫으면 실행 중인 명령까지 함께 끝나요.", goes_on: "에이전트가 시작한 일이 아직 돌고 있거나, 나중에 이어서 하기로 되어 있어요. 닫으면 함께 끝나요.",

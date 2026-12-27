@@ -62,7 +62,7 @@ it("takes the runtime's word where git's files say nothing", async () => {
   const { root } = here, repo = { id: "/gone/.git", linked: true };
   mkdirSync(join(root, "odd"));
   writeFileSync(join(root, "odd/.git"), "gitdir: //elsewhere/share\n");
-  expect(told(await new Repos().place([workspace("gone", join(root, "gone"), { repo }), workspace("odd", join(root, "odd"))]))).toEqual([["gone", repo, undefined], ["odd", undefined, undefined]]);
+  expect(told(await new Repos().place([workspace("gone", join(root, "gone"), { repo }), workspace("odd", join(root, "odd"))]))).toEqual([["gone", { ...repo, told: true }, undefined], ["odd", undefined, undefined]]);
 });
 
 it("begins a branch at the pull request its base names, and not at another branch of that name", async () => {

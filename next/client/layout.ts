@@ -13,8 +13,15 @@ const PATIENCE_MS = 30_000;
 /** Git writes a large checkout, or deletes one, as long as a PC lets one request take. */
 const GIT_MS = 60_000;
 
+/** Why a change is not even asked for, or null. */
+let refuses = (_address: string, _wanted: Change): string | null => null;
+export const guardWith = (by: typeof refuses): void => { refuses = by; };
+
 /** Asks a PC for a change to its workspaces. It is never sent again by itself: the list tells what was done. */
 export async function change(address: string, wanted: Change): Promise<Outcome> {
+  // whichever way it was asked for
+  const why = refuses(address, wanted);
+  if (why !== null) return { failed: why };
   try {
     const answer = await fetch(`${address}/v1/layout`, { method: "POST", body: JSON.stringify(wanted), signal: within(wanted.do.endsWith("_worktree") || "base" in wanted ? GIT_MS : PATIENCE_MS) });
     // no PC has heard of it

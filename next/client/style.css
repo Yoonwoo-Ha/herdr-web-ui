@@ -96,6 +96,9 @@ code, pre { font-family: --theme(--font-mono); font-variant-ligatures: none; }
 :where(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* a workspace that is drawn to another place in the list, where it still stands (screens/lift.ts) */
 li[data-drawn] { opacity: .4; }
+/* where what a mouse draws would go: into a workspace of the list, or beside the pane */
+[data-menu^="workspace:"][data-onto] { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+[data-pane][data-onto]::after { content: ""; position: absolute; inset: 0 0 0 50%; z-index: 20; border: 2px solid var(--accent); border-radius: 6px; background: var(--accent-soft); pointer-events: none; }
 /* quieter than the browser's own blue, and the words in it stay as strong as they were */
 ::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); color: var(--strong); }
 ::placeholder { color: var(--dim); opacity: 1; }

@@ -1,3 +1,4 @@
+import { isHeldFor } from "./holds.ts";
 import { inTime, kept, keptUnder, onKept, STORE_MS, write } from "./kept.ts";
 import { later } from "./later.ts";
 import { uuid } from "./outbox.ts";
@@ -183,9 +184,9 @@ export class Drafts {
   /** This page goes away: what waits for its files to be read is not sent any more, and stays in its box. */
   leaves = false;
 
-  /** Whether something is written for `pane` that nobody has sent: a message with its files, an answer, a line for its terminal, or what is said on a passage, saved or half written. */
+  /** Whether something is written for `pane` that nobody has sent: a message with its files, one that is held in its chat, an answer, a line for its terminal, or what is said on a passage, saved or half written. */
   holds(pane: string): boolean {
-    if (this.comes(pane) || ["", LINE, "|card"].some((what) => { const { text, files } = this.of(pane + what); return text.trim() || files[0]; })) return true;
+    if (this.comes(pane) || isHeldFor(pane) || ["", LINE, "|card"].some((what) => { const { text, files } = this.of(pane + what); return text.trim() || files[0]; })) return true;
     // as chat/comments.ts and chat/passage.tsx keep them. The old client may be sending them just now
     const said = `ovis:reply-comments:${oldPane(pane)}`;
     if ((recall(said) ?? "[]") !== "[]" && !isTaken(placeOf(pane))) return true;

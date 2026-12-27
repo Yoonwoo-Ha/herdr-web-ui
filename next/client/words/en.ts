@@ -44,7 +44,8 @@ export const words = {
   // tabs and splits
   tab: (n: number) => `Tab ${n}`, newTab: "New tab", moreTabs: (n: number) => `${n} more tabs`, renameTab: "Rename tab", closeTab: "Close tab", closePane: "Close pane", renamePane: "Rename pane", splitRight: "Split right", splitDown: "Split down", zoomPane: "Zoom pane", unzoomPane: "Unzoom pane", resizeSplit: "Resize split",
   tabActions: (name: string) => `Actions for ${name}`, paneActions: (name: string) => `Pane actions for ${name}`, notDone: "Not done.", maybeDone: "No answer from the PC. It may have been done all the same.",
-  losesUnsent: "Something there is not sent yet and is lost with it.",
+  picked: "Picked",
+  isLocked: (name: string) => `${name} is locked. Unlock it in its menu first.`, losesUnsent: "Something there is not sent yet and is lost with it.",
   cuts: {
     works: "Its agent is working. What it is doing, and every command still running in it, ends with it.", asks: "Its agent waits for your answer, and ends with it.",
     unknown: "Nobody can say what its agent is doing now. It ends with it, and so does every command still running in it.", goes_on: "Something its agent started still runs, or it is to go on by itself. That ends with it.",

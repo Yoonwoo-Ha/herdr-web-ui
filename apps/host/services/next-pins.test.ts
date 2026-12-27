@@ -39,6 +39,14 @@ test("one that is pinned goes before another or behind all, and only while both 
   expect(kept.pins).toEqual(["no pin", "local:w1:p1", "local:workspace:w1", "far:workspace:w1"]);
 });
 
+test("an agent of another PC is not locked here, and its pin can be taken away with the lock that today's Ovis kept", () => {
+  const kept: SharedPreferences = { revision: 1, settings: { agentLocks: true, lockedAgents: ["far:w1:p1", "local:w1:p1"] }, pins: ["far:w1:p1", "local:w1:p1"] };
+  const pins = nextPins({ get: () => kept, set: ({ settings, pins }) => { if (pins) kept.pins = pins; Object.assign(kept.settings, settings); } });
+  expect(pins.all()).toEqual([{ pc: "far", kind: "pane", id: "w1:p1" }, { kind: "pane", id: "w1:p1", locked: true }]);
+  pins.pin({ pc: "far", kind: "pane", id: "w1:p1" }, false, () => false);
+  expect([kept.pins, kept.settings.lockedAgents]).toEqual([["local:w1:p1"], ["local:w1:p1"]]);
+});
+
 test("an agent stays pinned and locked under the id it gets, and no other is by that", () => {
   const kept: SharedPreferences = { revision: 1, settings: { lockedAgents: ["local:w1:p1"] }, pins: ["local:workspace:w1", "local:w1:p1", "far:w1:p1"] };
   const carry = (pc: string, from: string, to: string) => { carryPin({ get: () => kept, set: ({ settings, pins }) => { if (pins) kept.pins = pins; Object.assign(kept.settings, settings); } }, pc, from, to); return [kept.pins, kept.settings.lockedAgents]; };

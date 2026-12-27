@@ -30,7 +30,7 @@ export class Repos {
     clearTimeout(timer);
     // git's word comes before the runtime's, so that one repository has one id
     return workspaces.map(({ worktrees, ...workspace }) => {
-      const found = this.#repos.get(workspace.id), repo = found && workspace.repo ? { ...found, told: true as const } : found ?? workspace.repo, checkout = workspace.checkout ?? this.#checkouts.get(workspace.id)?.checkout?.top;
+      const found = this.#repos.get(workspace.id), repo = workspace.repo ? { ...found ?? workspace.repo, told: true as const } : found, checkout = workspace.checkout ?? this.#checkouts.get(workspace.id)?.checkout?.top;
       // the runtime said the most it does there
       const can = !worktrees || !repo ? {} : !repo.linked ? { worktrees: "starts" as const } : worktrees === "deletes" && checkout ? { worktrees, checkout } : {};
       const branch = this.#branches.get(workspace.id);

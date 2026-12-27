@@ -99,7 +99,7 @@ export interface Seen { isAtWork: boolean; rests: boolean; follows: boolean; loo
 export function watched(rows: readonly Row[], before: Watched | null, { isAtWork, rests, follows, looks }: Seen, at: (entry: string) => number): Watched {
   // another record stands there now
   const had = before && before.from !== null && at(before.from) < 0 ? null : before;
-  const tail = rows.findLast(({ kind }) => kind !== "unread"), first = beginOf(rows, rows.findLastIndex((row) => !isBeside(row))), word = rows[first];
+  const tail = rows.findLast((row) => row.kind !== "unread" && !(row.kind === "sent" && row.sent.waits)), first = beginOf(rows, rows.findLastIndex((row) => !isBeside(row))), word = rows[first];
   const last = lastIn(rows.findLast((row) => row.kind === "work" || (row.kind === "entry" && (row.entry.type === "text" || isWord(row)))));
   const sent = tail?.kind === "sent" && tail.sent.what.kind === "message" && !isTrouble(tail.sent) ? tail.id : had?.sent, isSaid = had !== null && sent !== had.sent;
   // a turn whose beginning comes in from further up is the same one

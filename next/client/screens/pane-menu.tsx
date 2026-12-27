@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowLeftRight, ArrowRight, ArrowRightToLine, Bot, CopyX, Eraser, Maximize2, Minimize2, Pencil, Pin, PinOff, SquareTerminal, X } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, ArrowRight, ArrowRightToLine, Bot, CopyX, Eraser, LockOpen, Maximize2, Minimize2, Pencil, Pin, PinOff, SquareTerminal, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { panesIn } from "../../protocol/shape.ts";
 import type { Pane, Tab, Workspace } from "../../protocol/v1.ts";
@@ -15,6 +15,7 @@ import { isPinned, mayPin, rowOf } from "../tab-pins.ts";
 import { screenAt } from "../way.ts";
 import { t } from "../words.ts";
 import { lastOf } from "../workspaces.ts";
+import { lockedBy, pinOf } from "../locks.ts";
 import { words } from "./menu-words.ts";
 import { bringTo, toWorkspace } from "./moves.tsx";
 import { type Layout, nameOfTab, splits } from "./tabs.tsx";
@@ -25,6 +26,7 @@ export function PaneMenu({ pc, workspace, shown, layout, offered }: { pc: PcView
   const [, kind, id = ""] = /^([a-z]+):(.*)$/s.exec(asked?.key ?? "") ?? [], tabs = tabsOf(pc, workspace), narrow = useNarrow();
   const at = tabs.findIndex((one) => kind === "tab" ? one.id === id : panesIn(one.shape).includes(id)), tab = tabs[at], pane = kind === "pane" ? paneOf(pc, id) : undefined;
 
+  const hasLocked = ({ id }: Tab): boolean => lockedBy(pc.address, { do: "close_tab", tab: id }) !== undefined;
   const subject = (): Subject | null => {
     if (!tab || !layout.may) return null;
     // a link has a menu of its own. The title over a pane is one only for the pane itself
@@ -32,7 +34,7 @@ export function PaneMenu({ pc, workspace, shown, layout, offered }: { pc: PcView
     if (link) return ofLink(link);
     if (kind === "tab") {
       const several = (label: string, icon: Choice["icon"], those: Tab[]): Choice[] => those.length === 0 ? [] : [{ icon, label, ends: true, act: () => end({ tabs: those.map(({ id }) => id), stays: tab }) }];
-      const row = rowOf(pc, workspace), pinned = isPinned(pc, tab), loose = (those: Tab[]): Tab[] => those.filter((one) => one !== tab && !isPinned(pc, one));
+      const row = rowOf(pc, workspace), pinned = isPinned(pc, tab), loose = (those: Tab[]): Tab[] => those.filter((one) => one !== tab && !isPinned(pc, one) && !hasLocked(one));
       // where somebody else says which tab a terminal is in, there is no order to change here; and the pinned ones stand before the others
       const moved = row.filter((one) => !one.fixed && isPinned(pc, one) === pinned), from = moved.indexOf(tab);
       const place = (icon: Choice["icon"], label: string, to: number): Choice[] => from < 0 || !moved[to] ? [] : [{ icon, label, act: () => layout.place(id, moved[to > from ? to + 1 : to]?.id ?? null) }];
@@ -47,6 +49,8 @@ export function PaneMenu({ pc, workspace, shown, layout, offered }: { pc: PcView
         // a PC that does not say which terminals are in it gets no new pin, and loses one it has
         ...layout.pin && (pinned || mayPin(pc, tab)) ? [{ id: "pin", icon: pinned ? PinOff : Pin, label: pinned ? words.unpinTab : words.pinTab, act: () => layout.pin!(tab, !pinned) }] : [],
         ...narrow || tab.fixed || !front ? [] : splits(front.id, layout),
+        // also of an agent that has ended since, whose terminal stands there: a phone has no other menu for that
+        ...ids.flatMap((id) => { const one = paneOf(pc, id), pin = one && pinOf(pc, one); return pin?.locked && layout.lock ? [{ id: `unlock ${id}`, icon: LockOpen, label: words.unlockAgent, ...ids.length > 1 && { hint: one!.title }, act: () => layout.lock!(pin, false) }] : []; }),
         { icon: X, label: t.closeTab, ends: true, act: () => layout.close(tab) },
         ...several(words.closeOthers, CopyX, loose(row)), ...several(words.closeRight, ArrowRightToLine, loose(row.slice(row.indexOf(tab)))),
       ];
@@ -57,7 +61,7 @@ export function PaneMenu({ pc, workspace, shown, layout, offered }: { pc: PcView
         ...ofTab.map((choice, i) => i > 0 ? choice : { ...choice, part: "" }),
       ] };
     }
-    const whole = tab.alone !== null;
+    const whole = tab.alone !== null, pin = pane && pinOf(pc, pane);
     return pane ? { title: pane.title, choices: [
       ...pane.id === shown.id ? offered : [],
       // where it stands in a head it is written there
@@ -68,7 +72,7 @@ export function PaneMenu({ pc, workspace, shown, layout, offered }: { pc: PcView
         ...splits(pane.id, layout), ...bringTo(pc, layout, workspace, tab, pane),
       ],
       ...tab.fixed || panesIn(tab.shape).length < 2 ? [] : [{ id: "zoom", icon: whole ? Minimize2 : Maximize2, label: whole ? t.unzoomPane : t.zoomPane, act: () => void zoom(pane.id, !whole) }],
-      { icon: X, label: t.closePane, ends: true, act: () => layout.close(tab, pane.id) },
+      ...pin?.locked && layout.lock ? [{ icon: LockOpen, label: words.unlockAgent, act: () => layout.lock!(pin, false) }] : [{ icon: X, label: t.closePane, ends: true as const, act: () => layout.close(tab, pane.id) }],
     ] } : null;
   };
 
@@ -78,7 +82,7 @@ export function PaneMenu({ pc, workspace, shown, layout, offered }: { pc: PcView
     if (await layout.change({ do: "alone", pane: id, on }) && on && id !== shown.id && screenAt(location.href) === from) go(linkTo(pc, id), true);
   };
   // what is closed is what was asked about, as far as it is still there and nobody has pinned it since
-  const going = ending ? tabs.filter((tab) => ending.tabs.includes(tab.id) && !isPinned(pc, tab)) : [], agents = going.filter(({ shape }) => panesIn(shape).some((id) => paneOf(pc, id)?.agent)).length;
+  const going = ending ? tabs.filter((tab) => ending.tabs.includes(tab.id) && !isPinned(pc, tab) && !hasLocked(tab)) : [], agents = going.filter(({ shape }) => panesIn(shape).some((id) => paneOf(pc, id)?.agent)).length;
   // where nothing is left of it, the question does not come back with a tab that is pinned no more
   const over = ending !== null && going.length === 0;
   useEffect(() => { if (over) end(null); }, [over]);
@@ -86,7 +90,7 @@ export function PaneMenu({ pc, workspace, shown, layout, offered }: { pc: PcView
     end(null);
     if (going.some(({ shape }) => panesIn(shape).includes(shown.id))) go(linkTo(pc, lastOf(pc.address, panesIn(stays.shape))!), true);
     // where one is not closed the others stay too, and it is said why. One that another device pins meanwhile stays
-    for (const tab of going) if (!isPinned(pc, tab) && !await layout.change({ do: "close_tab", tab: tab.id })) return;
+    for (const tab of going) if (!isPinned(pc, tab) && !hasLocked(tab) && !await layout.change({ do: "close_tab", tab: tab.id })) return;
   };
   return <>
     {asked?.open && <AskedMenu asked={asked} subject={subject()} onClose={close} />}

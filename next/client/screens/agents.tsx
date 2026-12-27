@@ -16,6 +16,7 @@ import { t } from "../words.ts";
 import { nameOf } from "../workspaces.ts";
 import { AgentRow, type Group, groupIn, GROUPS, rankIn, URGENCY, urgentIn, useRows } from "./agent-row.tsx";
 import { useHold } from "./hold.ts";
+import { drop } from "./picks.ts";
 import { BUTTON, keyOf, type Place, ROW, SMALL, State, TREE } from "./rows.tsx";
 
 const INK: Record<Group, string> = { blocked: "text-blocked", done: "text-done", working: "text-working", unknown: "text-dim", idle: "text-dim" };
@@ -49,6 +50,9 @@ export function Agents({ places, pinned, statusOf, chosen, searching, sent, open
     addEventListener(REGROUPED, went);
     return () => removeEventListener(REGROUPED, went);
   }, []);
+  // what nobody sees any more is not closed by a key
+  useEffect(() => { if (!shown) drop(); }, [shown]);
+  useEffect(() => drop, []);
   const { held, free, part, over } = useHold((): Held => ({
     at: new Map(parts.flatMap(({ part, those }) => those.map((family, at) => [keyOf(family.agent), { part, at, seen: isSeen(part, family) }] as const))), next: places.length, heads: new Set(parts.map(({ part }) => part)),
     known: new Set(byKey.keys()), asking: new Set(places.filter((place) => groupOf(place) === "blocked").map(keyOf)), chosen,

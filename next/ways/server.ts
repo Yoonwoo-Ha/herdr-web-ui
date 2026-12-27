@@ -95,6 +95,10 @@ export class ScriptedPc {
   preferences: Record<string, unknown> = {};
   preferencesRev = 0;
   preferencesFail = false;
+  /** Panes that it knows to be locked, though its list has not told of it. */
+  readonly guards = new Set<string>();
+  /** Its list tells of a new lock only once the way puts it there. */
+  pinsLate = false;
   preferences403 = false;
   readonly preferencesPut: Record<string, unknown>[] = [];
   readonly preferencesPuts: { settings: Record<string, unknown>; expected_revision?: number | undefined }[] = [];
@@ -467,6 +471,7 @@ export class ScriptedPc {
       await this.part(path);
       const change = Change.parse(await request.json());
       this.layouts.push(change);
+      if (this.guards.has("pane" in change ? change.pane : "tab" in change ? change.tab.replace(/-tab$/, "") : "") && change.do.startsWith("close")) return Response.json({ error: { code: "not_done", message: "An agent there is locked. Unlock it in its menu first." } }, { status: 409 });
       if (this.cuts && "resting" in change) return Response.json({ error: { code: this.cuts, message: "Refused" } }, { status: 409 });
       if (this.refuses && change.do === "order_workspaces") return Response.json({ error: { code: this.because, message: this.refuses } }, { status: 409 });
       const made = this.onChange ? Response.json({ pane: await this.onChange(change) } satisfies Changed) : this.#layout(change);
@@ -1030,7 +1035,10 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
           const entity = target.entities.get("pc") as Pc | undefined;
           if (entity) {
             const showUsage = target.preferences["showUsage"];
-            target.put({ ...entity, settings: projectNextSettings(target.preferences), ...typeof showUsage === "boolean" && { usage: showUsage } });
+            // as apps/host/services/next-pins.ts tells them
+            const { agentLocks, lockedAgents } = target.preferences, locks = agentLocks === true && Array.isArray(lockedAgents) ? lockedAgents : [];
+            const pins = target.pinsLate ? undefined : entity.pins?.map(({ pc, kind, id }) => ({ ...pc !== undefined && { pc }, kind, id, ...pc === undefined && kind === "pane" && locks.includes(`local:${id}`) && { locked: true } }));
+            target.put({ ...entity, ...pins && { pins }, settings: projectNextSettings(target.preferences), ...typeof showUsage === "boolean" && { usage: showUsage } });
           }
           return Response.json({ revision: target.preferencesRev, settings: target.preferences });
         }

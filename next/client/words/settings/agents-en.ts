@@ -72,7 +72,7 @@ export const agentsWords = {
   experimental: {
     groupName: (group: string) => `Group name: ${group}`, newGroup: "New group", addGroup: "Add group", removeGroup: (group: string) => `Remove group ${group}`, groupUp: (group: string) => `Move group ${group} up`, groupDown: (group: string) => `Move group ${group} down`,
     agentsHeading: "Agents", agentLocks: "Lock pinned agents",
-    agentLocksDesc: "Adds Lock agent to a pinned agent's menu. Ovis then offers no way to close a locked agent's pane, tab or workspace, on any device; herdr itself or a script can still close it.",
+    agentLocksDesc: "Adds Lock agent to a pinned agent's menu. Ovis then offers no way to close a locked agent's pane, tab or workspace, on any device; herdr itself or a script can still close it. Agents on other PCs cannot be locked yet.",
     opencodeParentEnds: "OpenCode: subagent ends from their session",
     opencodeParentEndsDesc: "On every device, an OpenCode subagent counts as running until the session that started it is told it has ended, not just until it goes idle. When off, the subagent's own state decides.",
     ompHeldFiles: "OMP on macOS herdr-core: chat from the session it holds open",

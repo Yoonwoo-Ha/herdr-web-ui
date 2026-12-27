@@ -13,3 +13,5 @@ export const runOf = ({ entities }: PcView): string | undefined => (entities.get
 export const keptRun = (address: string, key = RUN): string | undefined => recall(key + oldName(address)) ?? undefined;
 /** Whether that is `run`. */
 export const fits = (address: string, run: string | undefined): boolean => run !== undefined && keptRun(address) === run;
+/** Whether its panes got their ids anew since `run`; not while either is not known. */
+export const isAnother = (pc: PcView, run: string | undefined): boolean => { const now = runOf(pc); return run !== undefined && now !== undefined && now !== run; };

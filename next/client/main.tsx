@@ -20,6 +20,7 @@ import { type Later, later } from "./later.ts";
 import { letters } from "./letters.ts";
 import { follow } from "./linked.ts";
 import type { News } from "./news.ts";
+import { followLocks } from "./locks.ts";
 import { Outbox } from "./outbox.ts";
 import { Logo, UNDER, useMarks, useNarrow } from "./parts.tsx";
 import type { PcKept, PcView } from "./pc.ts";
@@ -424,6 +425,7 @@ async function start(): Promise<void> {
   const all = new Pcs(before, settings.usage), begun = screenAt(location.href);
   const query = new URLSearchParams(location.search);
   drafts.follow(all.views());
+  followLocks(all.views());
 
   let live = "", knownPcs: string | null = null, leaving = false, wasOut = recall(OUT) !== null, onIcon: number | undefined, taken: object | undefined;
   all.subscribe(() => {
@@ -435,6 +437,7 @@ async function start(): Promise<void> {
     if (told && told !== taken) { taken = told; import("./taken.ts").then(({ take }) => { if (told === taken) take(told); }, () => { taken = undefined; }).catch((error: unknown) => { console.warn(error); }); }
     read.follow(pcs);
     drafts.follow(pcs);
+    followLocks(pcs);
     hasBegun(pcs);
     shows?.(pcs);
     const active = pcs.filter(({ twin }) => !twin).map(({ address }) => address), known = own.connection === "live" ? [...active].sort().join("\0") : null;

@@ -134,6 +134,6 @@ export function AskedMenu({ asked, subject, onClose }: { asked: Asked; subject: 
   if (over) return null;
   const { title } = into ?? subject, choices = (into ?? subject).choices.map((choice) => choice.into ? { ...choice, act: () => { since.current = performance.now(); choose({ asked, label: choice.label }); } } : choice);
   const stands = into ? undefined : subject.stands?.map((line) => <span key={line} className="block truncate">{line}</span>), place = stands ?? (into ? null : subject.place);
-  if (below) return sheet && <sheet.PhoneMenu label={title} head={<><span className="font-sans text-sm font-medium text-strong">{title}</span>{place && <span className="block font-sans whitespace-normal text-dim wrap-anywhere">{place}</span>}</>} {...{ choices, row, inside, onClose, onClickCapture }} />;
+  if (below) return sheet && <sheet.PhoneMenu label={title} head={<>{/* it may rise under the finger that asked for it, which rests there still: an iPhone would mark it */}<span className="font-sans text-sm font-medium text-strong select-none [-webkit-touch-callout:none]">{title}</span>{place && <span className="block font-sans whitespace-normal text-dim wrap-anywhere">{place}</span>}</>} {...{ choices, row, inside, onClose, onClickCapture }} />;
   return menu && <menu.PointMenu key={`${asked.x} ${asked.y} ${into ? 1 : 0}`} x={asked.x} y={asked.y} keys={into !== undefined || asked.by === "keys"} {...{ title, place, choices, row, inside, onClose, onClickCapture }} />;
 }

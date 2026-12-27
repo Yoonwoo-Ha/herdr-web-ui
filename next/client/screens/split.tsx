@@ -75,7 +75,7 @@ export function Panes({ pc, tab, shown, layout, head, face, beside }: { pc: PcVi
 function Frame({ pc, pane, on, only, may, style, head, children }: { pc: PcView; pane: Pane; on: boolean; /** It has its tab to itself: nobody asks which one is in use. */ only: boolean; may: boolean; style: CSSProperties; head: ReactNode; children: ReactNode }) {
   const choose = (): void => { if (!on) go(linkTo(pc, pane.id), true); };
   return (
-    <section style={style} aria-label={pane.title} data-menu={may ? `pane:${pane.id}` : undefined} onPointerDownCapture={(event) => { if (!asksMenu(event)) choose(); }} onFocus={choose} className="absolute flex flex-col wide:p-0.75">
+    <section style={style} aria-label={pane.title} data-pane={pane.id} data-in-use={on || undefined} data-menu={may ? `pane:${pane.id}` : undefined} onPointerDownCapture={(event) => { if (!asksMenu(event)) choose(); }} onFocus={choose} className="absolute flex flex-col wide:p-0.75">
       <div ref={stands} data-on={(head && on && !only) || undefined} className={CARD}>{head}{children}</div>
     </section>
   );

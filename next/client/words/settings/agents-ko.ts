@@ -74,7 +74,7 @@ export const agentsWords: AgentsSettingsWords = {
   experimental: {
     groupName: (group) => `그룹 이름: ${group}`, newGroup: "새 그룹", addGroup: "그룹 추가", removeGroup: (group) => `${group} 그룹 삭제`, groupUp: (group) => `${group} 그룹 위로 이동`, groupDown: (group) => `${group} 그룹 아래로 이동`,
     agentsHeading: "에이전트", agentLocks: "에이전트 메뉴에 닫기 방지 추가",
-    agentLocksDesc: "고정한 에이전트의 메뉴에 '에이전트 잠금'을 더합니다. 잠근 에이전트의 패널·탭·워크스페이스는 어느 기기의 Ovis에서도 닫을 수 없게 되지만, herdr에서 직접 닫거나 스크립트로 닫는 것은 막지 않습니다.",
+    agentLocksDesc: "고정한 에이전트의 메뉴에 '에이전트 잠금'을 더합니다. 잠근 에이전트의 패널·탭·워크스페이스는 어느 기기의 Ovis에서도 닫을 수 없게 되지만, herdr에서 직접 닫거나 스크립트로 닫는 것은 막지 않습니다. 다른 PC의 에이전트는 아직 잠글 수 없습니다.",
     opencodeParentEnds: "OpenCode 완료 확인을 상위 세션에서 받기",
     opencodeParentEndsDesc: "모든 기기에서, OpenCode의 하위 에이전트를 그것을 시작한 세션이 끝났다고 전달받을 때까지 실행 중으로 보며, 쉬기 시작했다고 끝난 것으로 보지 않습니다. 끄면 하위 에이전트 자신의 상태로 판단합니다.",
     ompHeldFiles: "OMP (macOS herdr-core): 열어 둔 세션에서 채팅 읽기",

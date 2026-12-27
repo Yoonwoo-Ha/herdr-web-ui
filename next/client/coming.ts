@@ -7,14 +7,14 @@ import { afresh, whole } from "./whole.ts";
 export interface Coming { readonly file: File; readonly read?: File; readonly failed?: number; readonly plain?: boolean }
 interface One extends Coming { readonly put: (draft: Draft) => void; /** Nobody waits for it any more. */ readonly left: Promise<void>; readonly leave: () => void }
 /** `waits`: the message of the box goes once they are read. */
-interface Box { readonly files: readonly One[]; readonly waits: boolean }
+interface Box { readonly files: readonly One[]; readonly waits: "goes" | "held" | false }
 const NONE: Box = { files: [], waits: false };
 /** By `address|pane`, in the order in which they were chosen. */
 const all = new Map<string, Box>(), wishes = new Map<string, { stop: () => void; go: () => void }>(), busy = new Set<string>(), readers = new Set<() => void>();
 const of = (pane: string): Box => all.get(pane) ?? NONE;
 const change = (pane: string, how: Partial<Box>): void => { all.set(pane, { ...of(pane), ...how }); for (const changed of readers) changed(); };
 const subscribe = (changed: () => void): (() => void) => { readers.add(changed); return () => { readers.delete(changed); }; };
-export const useComing = (pane: string): { readonly files: readonly Coming[]; readonly waits: boolean } => useSyncExternalStore(subscribe, () => of(pane));
+export const useComing = (pane: string): Box => useSyncExternalStore(subscribe, () => of(pane));
 const isComing = (pane: string): boolean => of(pane).files.some(({ failed }) => failed === undefined);
 export const isReading = ({ read, failed }: Coming): boolean => !read && failed === undefined;
 
@@ -65,11 +65,11 @@ function end(pane: string): void {
   if (wishes.delete(pane)) change(pane, { waits: false });
 }
 /** Has `go` send what is in the box once all is read, wherever somebody is by then; but not once anything else came into it. */
-export function sendOnceRead(drafts: Drafts, pane: string, go: () => void): void {
+export function sendOnceRead(drafts: Drafts, pane: string, go: () => void, holds = false): void {
   const before = drafts.of(pane);
   end(pane);
   // they came into the box between the press and this
   if (!busy.has(pane)) return go();
   wishes.set(pane, { stop: drafts.subscribe(() => { if (!isSame(drafts.of(pane), before)) end(pane); }), go: () => { if (!drafts.leaves) go(); } });
-  change(pane, { waits: true });
+  change(pane, { waits: holds ? "held" : "goes" });
 }

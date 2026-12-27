@@ -3,12 +3,13 @@ import type { ReactNode } from "react";
 import type { Pane, Tab, Workspace } from "../../protocol/v1.ts";
 import { nameOf } from "../box/first.ts";
 import { go } from "../go.ts";
+import { isLocked } from "../locks.ts";
 import { type Choice, More } from "../more.tsx";
 import { Mark, SMALL, StatusSign } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
 import { linkTo } from "../pcs.ts";
 import { t } from "../words.ts";
-import { type Layout, Naming, splits, useWhole } from "./tabs.tsx";
+import { type Layout, Locked, Naming, splits, useWhole } from "./tabs.tsx";
 
 /** Where a pane is: its folder, unless it is called after that, and the branch where that is known, in the folder of the workspace itself. */
 function placeOf({ folder, title }: Pane, { branch, folder: opened }: Workspace): string {
@@ -39,7 +40,7 @@ export function Head({ pc, workspace, tab, pane, on, status, turn, layout, asks 
             { icon: Pencil, label: t.renamePane, act: () => layout.name(key) }, ...only ? shapes.slice(0, 2) : shapes, { icon: X, label: t.closePane, ends: true, act: () => layout.close(tab, pane.id) },
           ]} />}
           {shapes.map(({ icon: Icon, label, act }, i) => <button key={i} type="button" className={`${SMALL} ${i < 2 ? "@max-[26rem]:hidden" : LAST} ${only && i === 2 ? "invisible" : ""}`} aria-label={label} title={label} onClick={(event) => { if (event.detail < 2) act?.(); }}><Icon size={14} /></button>)}
-          <button type="button" className={`${SMALL} ${LAST}`} aria-label={t.closePane} title={t.closePane} onClick={(event) => { if (event.detail < 2) layout.close(tab, pane.id); }}><X size={14} /></button>
+          {isLocked(pc, pane) ? <Locked name={pane.title} /> : <button type="button" className={`${SMALL} ${LAST}`} aria-label={t.closePane} title={t.closePane} onClick={(event) => { if (event.detail < 2) layout.close(tab, pane.id); }}><X size={14} /></button>}
         </span>}
       </>}
     </header>

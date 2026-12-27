@@ -59,12 +59,12 @@ export function useRead(content: string) {
 }
 
 /** What became of an answer, in words; null while there is nothing to say. */
-export function saidOf({ state, what, unsure, held, pane }: Sent): string | null {
+export function saidOf({ state, what, unsure, held, waits, pane }: Sent): string | null {
   const answer = what.kind === "answer";
   switch (state) {
     case "sending": return t.sending;
     case "waiting": return answer ? t.waitsForConnection : unsure ? t.messageUnsure : what.conversation === null ? t.messageWaitsBriefly : t.messageWaits;
-    case "expired": return answer ? t.answerExpired : unsure ? t.messageExpiredUnsure : held ? t.messageHeld : t.messageExpired;
+    case "expired": return waits ? waits === "before" ? t.messageKeptBefore : t.messageKept : answer ? t.answerExpired : unsure ? t.messageExpiredUnsure : held ? t.messageHeld : t.messageExpired;
     case "gone": return t.answerGone;
     case "refused": return t.answerRefused;
     case "unclear": return pane === COLLIE ? t.unheard : answer ? t.answerUnclear : t.messageUnclear;

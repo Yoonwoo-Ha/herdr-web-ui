@@ -21,7 +21,7 @@ export function nextPins(kept: Kept): Pins {
   const now = (): readonly string[] => kept.get().pins ?? [];
   const all = (): Pin[] => {
     const { agentLocks, lockedAgents } = kept.get().settings, locked: readonly unknown[] = agentLocks === true && Array.isArray(lockedAgents) ? lockedAgents : [];
-    return now().flatMap((key) => { const pin = pinOf(key); return pin ? { ...pin, ...locked.includes(key) && { locked: true } } : []; });
+    return now().flatMap((key) => { const pin = pinOf(key); /* that of another PC could be ended there all the same, by who opens that one */ return pin ? { ...pin, ...pin.pc === undefined && locked.includes(key) && { locked: true } } : []; });
   };
   return {
     all,

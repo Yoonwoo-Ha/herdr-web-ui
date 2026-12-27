@@ -31,6 +31,8 @@ export interface Sent {
   stop?: string | undefined;
   /** This page hands it over now: its words may be with the PC. Without it, it waits for one before it. */
   turn?: true | undefined;
+  /** Of none that is on its way: somebody holds it (holds.ts), and it goes once they say so. `before`: its terminal is another one since. */
+  waits?: "now" | "before";
   /** Stopped because an earlier message for the same conversation expired before it. */
   held?: true | undefined;
   /** Its files are there and its words went after them, maybe from another tab: from then on nobody can take it back. */
@@ -78,7 +80,7 @@ export const PASTED = /^pasted-text(?:-\d+)?\.txt$/;
 
 export const isOpen = ({ state }: Pick<Sent, "state">): boolean => state === "sending" || state === "waiting";
 /** It did not arrive, or nobody knows: something a person has to be told. */
-export const isTrouble = ({ state }: Sent): boolean => state === "expired" || state === "missing" || state === "gone" || state === "refused" || state === "unclear";
+export const isTrouble = ({ state, waits }: Sent): boolean => (state === "expired" && !waits) || state === "missing" || state === "gone" || state === "refused" || state === "unclear";
 /**
  * How much is known of a message, from nothing on: it is on its way, or the store has not said yet that it ended. It ran out of time.
  * Its words were kept for recovery, too. Its PC answered. It was delivered. The record goes on without it. This is its entry there.
@@ -138,14 +140,34 @@ export class Outbox {
     return () => { this.#changed.delete(changed); };
   };
 
+  #begin(address: string, pane: string, what: Sent["what"], request: string): Sent {
+    const stop = what.kind === "message" ? gaveBack(`${address}|${pane}`) : undefined;
+    this.#own.add(request);
+    try { sessionStorage.setItem(OWN, [...this.#own].slice(-MOST_OWN).join(" ")); } catch { /* until the page is loaded again */ }
+    return { request, address, pane, made: Date.now(), what, state: "sending", noted: true, ...stop !== undefined && { stop } };
+  }
+  /** Sends what was held in the store under `held`, if it still `isFree`. It goes from there and is written down here in one moment, so that one window alone sends it and none loses it. */
+  async release(held: string, isFree: (kept: unknown) => boolean, address: string, pane: string, what: Sent["what"]): Promise<void> {
+    const sent = this.#begin(address, pane, what, uuid());
+    let mine = false;
+    // it has its place before whatever is said meanwhile, which waits for it
+    this.#writing.add(sent.request);
+    this.#items = [...this.#items, sent];
+    this.#tell();
+    const done = await atOnce([held], (now) => { mine = isFree(now.get(held)); return new Map<string, unknown>(mine ? [[held, undefined], [`sent:${sent.request}`, sent]] : []); });
+    this.#writing.delete(sent.request);
+    if (!done || !mine) {
+      this.#items = this.#items.filter((one) => one !== sent);
+      this.#tell();
+    }
+    this.#work();
+  }
+
   /** It is over once the message cannot go with this page any more: it is written down, or where it cannot be, settled. */
   send(address: string, pane: string, what: Sent["what"], /** Of one that its PC has already, or that another window may send as well. */ request = uuid()): Promise<void> {
     // the other window was first
     if (this.#items.some((sent) => sent.request === request)) return Promise.resolve();
-    const stop = what.kind === "message" ? gaveBack(`${address}|${pane}`) : undefined;
-    const sent: Sent = { request, address, pane, made: Date.now(), what, state: "sending", noted: true, ...stop !== undefined && { stop } };
-    this.#own.add(request);
-    try { sessionStorage.setItem(OWN, [...this.#own].slice(-MOST_OWN).join(" ")); } catch { /* until the page is loaded again */ }
+    const sent = this.#begin(address, pane, what, request);
     this.#items = [...this.#items, sent];
     this.#tell();
     // on its way only once it is written down, or a page that dies now would forget it

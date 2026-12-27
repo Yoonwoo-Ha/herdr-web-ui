@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Workspace } from "../../protocol/v1.ts";
 import { change } from "../layout.ts";
 import { useNeedsList } from "../list-live.ts";
+import { lockedBy } from "../locks.ts";
 import type { PcView } from "../pc.ts";
 import { panesOf } from "../pcs.ts";
 import { Sure } from "../sure.tsx";
@@ -16,6 +17,9 @@ export function CloseWorkspace({ pc, workspace, layout, under, stays, onClose }:
   const all = [...under, workspace], ends = all.flatMap((one) => panesOf(pc, one));
   const close = async (): Promise<void> => {
     if (sent) return;
+    // somebody may have locked one since: then none of them goes
+    const locked = lockedBy(pc.address, ...all.map(({ id }) => ({ do: "close_workspace" as const, workspace: id })));
+    if (locked) return setFailed(t.isLocked(locked.title));
     setSent(true);
     setFailed(null);
     // those of the worktrees first: the PC keeps one that would take others with it unasked
