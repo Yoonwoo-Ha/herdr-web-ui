@@ -31,7 +31,7 @@ export const words: Words = {
   what: { new: "새 파일", added: "추가됨", changed: "바뀜", renamed: "이름 바뀜", deleted: "지워짐", conflict: "충돌" },
   copyAll: "전체 복사",
   changedFiles: (n) => `바뀐 파일 ${n}`,
-  newWork: "새 작업", newAgentTab: "에이전트로 새 탭…", startedAndGone: "시작했지만 터미널이 보이지 않아요. 바로 끝났을 수 있어요.",
+  newWork: "새 작업", installAgent: "에이전트 설치", connectPhone: "폰 연결", newAgentTab: "에이전트로 새 탭…", startedAndGone: "시작했지만 터미널이 보이지 않아요. 바로 끝났을 수 있어요.",
   closeWorkspace: "워크스페이스 닫기", closeWhat: (name) => `${name} 닫기`,
   close: "닫기",
   webPage: "웹 페이지",

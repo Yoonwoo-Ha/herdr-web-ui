@@ -6,7 +6,7 @@ export const agentsWords = {
   scopeNewSessions: (pc: string) => `Saved on ${pc} for all devices. Applies to new sessions started from Ovis; a running agent is not changed.`,
   scopeAllDevices: (pc: string) => `Saved on ${pc} for all devices.`,
   agents: {
-    onThisPc: "On this PC", pcPicker: "PC", setupGuide: "Setup guide", checkAgain: "Check again", checking: "Checking…",
+    onThisPc: "On this PC", pcPicker: "PC", checkAgain: "Check again", checking: "Checking…",
     executable: "Executable", sessionResume: "Session resume", installed: "Installed", notInstalled: "Not installed",
     outdatedIntegration: "Installed, but older than this herdr: run this to update it",
     integrationDesc: "herdr's own integration for resuming this agent's session. Installing it changes the agent's settings, so Ovis shows the command to run and does not install it itself.",

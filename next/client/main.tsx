@@ -28,7 +28,7 @@ import { LAST, recall, remember } from "./remember.ts";
 import { Restarted } from "./restarted.tsx";
 import { followPc, followTheme, settings, subscribeSettings } from "./settings.ts";
 import { soon } from "./soon.ts";
-import { FIRST_HERE, HOME, isOwn, pcIn, screenAt, SERVED, shows, unlock } from "./way.ts";
+import { FIRST_HERE, HOME, pcIn, screenAt, SERVED, shows, unlock } from "./way.ts";
 import { language, learn, t } from "./words.ts";
 import { worker } from "./worker.ts";
 import { say } from "./writing.ts";
@@ -320,7 +320,7 @@ async function start(): Promise<void> {
   const all = new Pcs(before, settings.usage), begun = screenAt(location.href);
   drafts.follow(all.views());
 
-  let live = "", knownPcs: string | null = null, found = false, leaving = false, onIcon: number | undefined, taken: object | undefined;
+  let live = "", knownPcs: string | null = null, leaving = false, onIcon: number | undefined, taken: object | undefined;
   all.subscribe(() => {
     const pcs = all.views(), own = ownOf(pcs);
     followPc(own);
@@ -339,8 +339,6 @@ async function start(): Promise<void> {
     const waiting = inNeed(pcs);
     // today's Ovis asks who this is, and leads back here. Whoever hands in the way sees to it themselves
     if (FIRST_HERE && SERVED && own.connection === "signed_out") unlock();
-    // as the page found it: whoever closes the last one later is at work
-    if (!found && own.connection === "live" && !pcOf(own)?.problem) { found = true; if (FIRST_HERE && SERVED && !own.watch && workspacesOf(own).length === 0 && isOwn(pcIn(begun.slice(HOME.length)))) void withOld().then(({ guide }) => { guide(); }).catch(() => {}); }
     if (SERVED && own.connection === "update" && !leaving) {
       leaving = true;
       // nothing more can be begun here, and what was typed into a terminal goes into its line

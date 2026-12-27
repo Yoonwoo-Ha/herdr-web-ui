@@ -5,10 +5,9 @@ import { go, isLeaving } from "./go.ts";
 import { inTime, STORE_MS } from "./kept.ts";
 import { isOpen, type Outbox, PASTED } from "./outbox.ts";
 import { linkTo, ownOf, paneOf, pcOf, type Pcs, toldBy, workspacesOf } from "./pcs.ts";
-import { recall, remember } from "./remember.ts";
 import { soon } from "./soon.ts";
 import { say } from "./spoken.tsx";
-import { HOME, screenAt, today, visit } from "./way.ts";
+import { HOME, screenAt, today } from "./way.ts";
 import { language } from "./words.ts";
 
 const CLOSED = { en: "The terminal of this link is closed. This is another one of its workspace.", ko: "이 링크의 터미널은 닫혔어요. 같은 워크스페이스의 다른 터미널이에요." }[language];
@@ -105,13 +104,4 @@ export async function leave(outbox: Outbox, drafts: Drafts): Promise<void> {
   // one window does it for all: two would write over each other in the box of one pane
   await ("locks" in navigator ? navigator.locks.request("ovis-leave", hand) : hand());
   toEarlier();
-}
-
-const GUIDED = "ovis:next-guided";
-/** Nothing is open on this PC, and nothing was chosen on this device: the guide for the first run, which today's screens have, and which leads back here. Once, for it may see no need to open. */
-export function guide(): void {
-  // one that begins there as somebody is let in, and is led away from, goes on
-  if (["ovis:settings", GUIDED].some((name) => recall(name) !== null) || recall("ovis:setup-guide")?.includes('"open"') === false) return;
-  remember(GUIDED, "1");
-  if (recall(GUIDED) !== null) visit();
 }

@@ -7501,16 +7501,21 @@ export const WAYS: Ways = {
     equal(await page.evaluate("document.documentElement.style.getPropertyValue('--own-bg')"), "");
   } },
 
-  "on a PC where nothing was begun yet, the guide for the first run comes once, from today's screens": { both: true, async walk({ page, pc, first, open }) {
+  "on a PC where nothing is open, what a first start needs stands in the list": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, both: true, async walk({ page, pc, open }) {
     pc.gone(...[...pc.entities.keys()].filter((key) => !key.startsWith("pc")));
-    const asked: string[] = [];
-    // right after somebody was let in there
-    await page.addInitScript("sessionStorage['ovis:next-unlock'] ??= Date.now()");
-    await page.route("**/?today=*", (route) => { asked.push(new URL(route.request().url()).search); return route.fulfill({ contentType: "text/html", body: "The guide" }); });
+    // a first start knows of no other PC yet
+    pc.put({ ...pc.entities.get("pc") as Pc, workspaces: [], others: [] });
+    const settings = page.getByRole("dialog", { name: "Settings", exact: true });
     await open("/next/");
-    if (first) { await see(page.getByText("The guide")); await open("/next/"); }
     await see(page.getByText("Nothing is open on this PC."));
-    deepEqual(asked, first ? ["?today=%2F"] : []);
+    for (const [step, heading] of [["Install an agent", "Agents"], ["Connect your phone", "PCs & devices"]] as const) {
+      await page.getByRole("link", { name: step }).click();
+      await see(settings.getByRole("heading", { name: heading, level: 1 }));
+      await page.keyboard.press("Escape");
+      await gone(settings);
+    }
+    await page.locator(".list").getByText("New work", { exact: true }).click();
+    await see(page.getByRole("heading", { name: "New workspace" }));
   } },
 
   "a PC that went back to an Ovis from before these screens opens its own, with what still waits here in the message box": { async walk({ page, pc, open }) {
@@ -10469,8 +10474,6 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
 
   "a PC with nothing open says how to begin, also where a pane was open the last time": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, pcs, open }) {
     await open("/next/pane/count/terminal");
-    // the guide of today's screens is for the first run alone
-    await page.evaluate(() => { localStorage.setItem("ovis:settings", "{}"); });
     await see(page.getByRole("link", { name: /landing/ }).first());
     await written(page);
     await page.goto("about:blank");
@@ -14363,7 +14366,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await until(async () => (await lockSwitch.getAttribute("aria-checked")) === "true");
     await gone(page.getByRole("alert"));
 
-    // Watch-only: hides Use this / Setup guide / skills actions and disables Experimental toggles
+    // Watch-only: hides Use this / skills actions and disables Experimental toggles
     pc.watch = true;
     await open("/next/settings/runtime");
     await see(page.getByText("This device can only watch."));

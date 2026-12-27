@@ -8,7 +8,7 @@ export const agentsWords: AgentsSettingsWords = {
   scopeNewSessions: (pc) => `${pc}에 저장되어 모든 기기에 적용됩니다. Ovis에서 새로 시작하는 세션부터 적용되며 이미 실행 중인 에이전트는 바뀌지 않습니다.`,
   scopeAllDevices: (pc) => `${pc}에 저장되어 모든 기기에 적용됩니다.`,
   agents: {
-    onThisPc: "이 PC", pcPicker: "PC", setupGuide: "에이전트 설치·연결", checkAgain: "다시 확인", checking: "확인 중…",
+    onThisPc: "이 PC", pcPicker: "PC", checkAgain: "다시 확인", checking: "확인 중…",
     executable: "실행 파일", sessionResume: "세션 재개", installed: "설치됨", notInstalled: "설치되지 않음",
     outdatedIntegration: "설치되어 있지만 이 herdr보다 오래되었습니다. 이 명령으로 업데이트하세요",
     integrationDesc: "이 에이전트의 세션 재개를 위한 herdr의 통합 기능입니다. 설치하면 에이전트의 설정이 바뀌므로 Ovis가 대신 설치하지 않고, 실행할 명령만 보여 줍니다.",
