@@ -332,6 +332,9 @@ export class CompositionHelper {
     return true;
   }
 
+  /** A commit that still waits to read the textarea sends what stands behind its syllable as well: text put in meanwhile goes with it. */
+  public get commitsPending(): boolean { return this._pendingSends.length > 0; }
+
   /** The textarea now holds the terminal's selection for a native copy, which the pty never got. */
   public stageSelection(): void {
     this._staged = this._textarea.value;

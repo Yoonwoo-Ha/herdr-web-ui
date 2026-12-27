@@ -1156,6 +1156,25 @@ export const TERMINAL_WAYS: Ways = {
     equal(terminal.typed, "");
   } },
 
+  "what an emoji panel puts in right as a syllable ends is typed behind it, and once": { on: "chromium", async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const terminal = pc.terminal("pay"), keys = await page.context().newCDPSession(page);
+    terminal.print("$ ");
+    await open(TERMINAL);
+    await shows(page, "$");
+    await tap(canvas(page));
+    await until(() => typing(page));
+    // the browser itself puts it in, with no key, before the syllable has gone out
+    await page.evaluate(() => { document.activeElement!.addEventListener("compositionend", () => queueMicrotask(() => { document.execCommand("insertText", false, "😀"); }), { once: true }); });
+    await keys.send("Input.imeSetComposition", { text: "한", selectionStart: 1, selectionEnd: 1 });
+    await keys.send("Input.insertText", { text: "한" });
+    await until(() => terminal.typed.includes("한") && terminal.typed.includes("😀"));
+    await Bun.sleep(200);
+    equal(terminal.typed, "한😀");
+    await keys.send("Input.insertText", { text: "!" });
+    await until(() => terminal.typed === "한😀!");
+  } },
+
   "a syllable that is being composed is typed once, and as what it was begun": { on: "chromium", async walk({ page, pc, open }) {
     const terminal = pc.terminal("pay"), keys = await page.context().newCDPSession(page), ctrl = page.getByRole("button", { name: /^Ctrl(, locked)?$/ });
     const compose = (text: string): Promise<unknown> => keys.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });

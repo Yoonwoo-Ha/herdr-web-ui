@@ -444,6 +444,68 @@ for (const lateInsert of [true, false]) {
   });
 }
 
+for (const [when, late] of [["in the same moment", false], ["a moment later", true]] as const) it(`text put in without a key behind a syllable goes out behind it, and once (${when})`, () => {
+  const e = fixture();
+  editors.push(e);
+  const { textarea } = e.term;
+  const value = (text: string) => {
+    textarea.value = text;
+    textarea.selectionStart = textarea.selectionEnd = text.length;
+  };
+  const put = (text: string) => {
+    dispatch(textarea, "beforeinput", { inputType: "insertText", data: text });
+    value(textarea.value + text);
+    dispatch(textarea, "input", { inputType: "insertText", data: text });
+  };
+  const syllable = (text: string) => {
+    const head = textarea.value;
+    dispatch(textarea, "keydown", { key: "Process", keyCode: 229 });
+    dispatch(textarea, "compositionstart");
+    dispatch(textarea, "compositionupdate", { data: text });
+    dispatch(textarea, "beforeinput", { inputType: "insertCompositionText", data: text, isComposing: true });
+    value(head + text);
+    dispatch(textarea, "input", { inputType: "insertCompositionText", data: text, isComposing: true });
+    dispatch(textarea, "keyup", { key: "Process", keyCode: 229 });
+    jest.runOnlyPendingTimers();
+    dispatch(textarea, "compositionend", { data: text });
+  };
+  syllable("\ud55c");
+  if (late) jest.runAllTimers();
+  put("')");
+  put("\u{1f600}");
+  jest.runAllTimers();
+  expect(e.sent.join("")).toBe("\ud55c')\u{1f600}");
+  syllable("\uae00");
+  jest.runAllTimers();
+  put("!");
+  jest.runAllTimers();
+  expect(e.sent.join("")).toBe("\ud55c')\u{1f600}\uae00!");
+});
+
+for (const [how, after] of [["the field is left", ""], ["something is pasted", "pasted"]] as const) it(`a syllable that has just ended, and text put in behind it, is not lost as ${how}`, () => {
+  const e = fixture();
+  editors.push(e);
+  const { textarea } = e.term;
+  const value = (text: string) => {
+    textarea.value = text;
+    textarea.selectionStart = textarea.selectionEnd = text.length;
+  };
+  dispatch(textarea, "keydown", { key: "Process", keyCode: 229 });
+  dispatch(textarea, "compositionstart");
+  dispatch(textarea, "compositionupdate", { data: "\ud55c" });
+  value("\ud55c");
+  dispatch(textarea, "input", { inputType: "insertCompositionText", data: "\ud55c", isComposing: true });
+  dispatch(textarea, "keyup", { key: "Process", keyCode: 229 });
+  jest.runOnlyPendingTimers();
+  dispatch(textarea, "compositionend", { data: "\ud55c" });
+  dispatch(textarea, "beforeinput", { inputType: "insertText", data: "!" });
+  value("\ud55c!");
+  dispatch(textarea, "input", { inputType: "insertText", data: "!" });
+  if (after) e.term.paste(after); else dispatch(textarea, "blur");
+  jest.runAllTimers();
+  expect(e.sent.join("")).toBe(`\ud55c!${after}`);
+});
+
 // Recorded on macOS 27, Chrome 158 (#5122): an input method that pairs symbols commits （） for ( and puts the caret between
 // them with no key of its own (Chrome's second keydown carries the move, only selectionchange shows it). Then Pinyin
 // composes 你好 in the pair and its comma goes out from its keypress. Main sent （）好），.
