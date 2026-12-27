@@ -939,6 +939,13 @@ const SURFACE_SPECS = [
     schema: BROWSER_DRIVER_SCHEMA,
   },
   {
+    name: "browser.close_window",
+    category: "browser",
+    access: "write",
+    description: "Close the window that the controlled page opened, as for a sign-in. While one is open, the newest stands in front of the page: every call reads and drives that one, and says window: true.",
+    schema: BROWSER_DRIVER_SCHEMA,
+  },
+  {
     name: "browser.hand_over",
     category: "browser",
     access: "write",

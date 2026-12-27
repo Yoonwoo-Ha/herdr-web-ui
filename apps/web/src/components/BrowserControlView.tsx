@@ -6,6 +6,9 @@
  * Typing goes through a hidden text field, so committed IME text and pasted text reach the page as the person wrote
  * them, once each. The field and the page keep their keys: the panel's own Escape and Tab handling skip them
  * (`data-remote-keys`).
+ *
+ * A page may open a window, which stands in front of it until it closes. So what the person does says which of them it is
+ * meant for, by the picture that was there to be seen as they did it: a password is not to land in another one.
  */
 import { useRef, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
 
@@ -15,7 +18,8 @@ import { cn } from "./ui/cn.ts";
 
 export interface BrowserControlViewProps {
   state: ControlState;
-  onInput: (input: PersonInput) => void;
+  /** `seen`: the page or the window that they had before them as they did it, by its `target_id`. */
+  onInput: (input: PersonInput, seen: string) => void;
   onHandBack: () => void;
 }
 
@@ -29,6 +33,7 @@ function said(t: Translate, action: ControlAction): string {
     case "press": return t("Pressed {key}", { key: target });
     case "scroll": return t("Scrolled the page");
     case "screenshot": return t("Took a screenshot");
+    case "close-window": return t("Closed a window of the page");
     case "take-over": return t("You took over the page");
     case "hand-back": return t("You handed the page back");
     case "hand-over": return t("The agent handed you the page: “{reason}”", { reason: action.reason ?? "" });
@@ -40,8 +45,16 @@ const KEYS: ReadonlySet<string> = new Set(NAMED_KEYS);
 export function BrowserControlView({ state, onInput, onHandBack }: BrowserControlViewProps) {
   const t = useT();
   const typing = useRef<HTMLTextAreaElement>(null);
+  /** The picture that was drawn last. A page and each window of it have one of their own, which goes with them. */
+  const drawn = useRef<HTMLImageElement>(null);
+  /** The word that an input method writes, until it is sent, and what they had before them as they began it. */
+  const word = useRef<{ seen: string | null; open: boolean } | null>(null);
   const { control, frame } = state;
   if (control === null) return null;
+  const front = control.target_id;
+  // a page that never showed anything here is taken over by a press all the same
+  const seen = (): string | null => (drawn.current === null ? !control.window : drawn.current.isConnected) ? front : null;
+  const does = (input: PersonInput, at = seen()): void => { if (at !== null) onInput(input, at); };
   const person = control.holder === "person";
   // a window of the new screens may have given the page another size
   const { width, height } = frame ?? CONTROL_VIEWPORT;
@@ -56,11 +69,13 @@ export function BrowserControlView({ state, onInput, onHandBack }: BrowserContro
   // what the field holds is sent and cleared, so it goes once: after compositionend the send waits a task, since WebKit
   // updates the field with an input event after compositionend (as components/TerminalInput.tsx does)
   const sendTyped = (): void => {
-    const field = typing.current;
+    const field = typing.current, at = word.current === null ? seen() : word.current.seen;
+    // another word may have been begun while the last one waited here
+    if (word.current?.open === false) word.current = null;
     if (field === null || field.value === "") return;
     const text = field.value;
     field.value = "";
-    for (let from = 0; from < text.length; from += MAX_TYPED_TEXT) onInput({ kind: "text", text: text.slice(from, from + MAX_TYPED_TEXT) });
+    for (let from = 0; from < text.length; from += MAX_TYPED_TEXT) does({ kind: "text", text: text.slice(from, from + MAX_TYPED_TEXT) }, at);
   };
   const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
     if (event.button !== 0) return;
@@ -69,14 +84,14 @@ export function BrowserControlView({ state, onInput, onHandBack }: BrowserContro
       event.preventDefault();
       typing.current?.focus({ preventScroll: true });
     }
-    onInput({ kind: "click", ...at(event) });
+    does({ kind: "click", ...at(event) });
   };
-  const onWheel = (event: WheelEvent<HTMLDivElement>): void => onInput({ kind: "scroll", dx: event.deltaX, dy: event.deltaY });
+  const onWheel = (event: WheelEvent<HTMLDivElement>): void => does({ kind: "scroll", dx: event.deltaX, dy: event.deltaY });
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
     if (event.nativeEvent.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey || !KEYS.has(event.key)) return;
     event.preventDefault();
     sendTyped();
-    onInput({ kind: "press", key: event.key });
+    does({ kind: "press", key: event.key });
   };
   const done = control.last_action === null ? null : said(t, control.last_action);
   return (
@@ -98,6 +113,7 @@ export function BrowserControlView({ state, onInput, onHandBack }: BrowserContro
           {person ? t("You have this page. The agent waits.") : t("An agent is using this page")}
         </span>
         {done !== null && <span className="browser-control-action min-w-0 flex-[1_1_8rem] truncate text-text-dim" title={done}>{done}</span>}
+        {control.window && <button type="button" className="btn browser-control-window ms-auto min-w-0 max-w-full" onClick={() => onInput({ kind: "close-window" }, front)}><span className="min-w-0 truncate">{t("Close the window")}</span></button>}
         {person && <button type="button" className="btn browser-control-back ms-auto min-w-0 max-w-full" onClick={onHandBack}><span className="min-w-0 truncate">{t("Let the agent continue")}</span></button>}
       </div>
       <div className="browser-control-page relative w-full flex-none cursor-default overflow-hidden bg-[var(--pdf-page)] focus-within:[outline:var(--ring)]" data-remote-keys=""
@@ -105,10 +121,12 @@ export function BrowserControlView({ state, onInput, onHandBack }: BrowserContro
         onPointerDown={onPointerDown} onWheel={onWheel}>
         <textarea ref={typing} className="absolute top-0 left-0 h-px w-px resize-none overflow-hidden border-0 p-0 opacity-0" aria-label={t("The agent's page. Click, scroll or type here to take it over.")}
           autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
-          onKeyDown={onKeyDown} onInput={(event) => { if (!(event.nativeEvent as InputEvent).isComposing) sendTyped(); }} onCompositionEnd={() => setTimeout(sendTyped)} />
+          onKeyDown={onKeyDown} onInput={(event) => { if (!(event.nativeEvent as InputEvent).isComposing) sendTyped(); }}
+          onCompositionStart={() => { word.current = { seen: word.current === null ? seen() : word.current.seen, open: true }; }}
+          onCompositionEnd={() => { if (word.current !== null) word.current.open = false; setTimeout(sendTyped); }} />
         {frame === null
-          ? <p className="m-0 p-[var(--space-4)] text-sm text-text-dim">{t("Starting the agent's browser…")}</p>
-          : <img className="block h-full w-full select-none" src={frame.data} alt="" draggable={false} />}
+          ? <p className="m-0 p-[var(--space-4)] text-sm text-text-dim">{control.window ? t("Loading…") : t("Starting the agent's browser…")}</p>
+          : <img key={front} className="block h-full w-full select-none" src={frame.data} alt="" draggable={false} onLoad={(event) => { drawn.current = event.currentTarget; }} />}
       </div>
     </div>
   );

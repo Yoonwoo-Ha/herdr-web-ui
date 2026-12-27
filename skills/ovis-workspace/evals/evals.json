@@ -153,6 +153,7 @@
     { "file": "packages/sdk/surface.ts", "contains": "\"browser.navigate\"" },
     { "file": "packages/sdk/surface.ts", "contains": "\"browser.screenshot\"" },
     { "file": "packages/sdk/surface.ts", "contains": "\"browser.state\"" },
+    { "file": "packages/sdk/surface.ts", "contains": "\"browser.close_window\"" },
     { "file": "packages/sdk/surface.ts", "contains": "\"browser.hand_over\"" },
     { "file": "packages/sdk/surface.ts", "contains": "handOver: HAND_OVER[lastPress]" },
     { "file": "packages/sdk/surface.ts", "contains": "\"browser.end\"" },

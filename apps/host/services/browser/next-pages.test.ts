@@ -3,9 +3,10 @@ import { join } from "node:path";
 import type { Deed, Pages } from "../../../../next/server/browser.ts";
 import type { ControlFrame } from "../../../../packages/protocol/browser-control.ts";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
+import { pagesAs } from "../../herdr-core/next.ts";
 import { BrowserControls } from "./browser-control.ts";
 import { BrowserPanels } from "./browser-panels.ts";
-import type { ControlledPage, InputCall, OpenPage } from "./headless-page.ts";
+import type { ControlledPage, InputCall, OpenPage, PageWindow } from "./headless-page.ts";
 import { inputOf, nextPages } from "./next-pages.ts";
 import { fakePage } from "./page-wire.test-helpers.ts";
 import { pane, roster } from "./roster.test-helpers.ts";
@@ -80,7 +81,7 @@ async function pcOf(dir: string, open?: OpenPage) {
   return { panels, controls, sent, calls, pages: nextPages(controls), draws: (picture: string) => draw?.({ data: `data:image/jpeg;base64,${Buffer.from(picture).toString("base64")}`, width: 1280, height: 800 }) };
 }
 /** Why it could not be done; anything else that was answered as it was. */
-const why = async (pages: Pages, deed: Deed, pane = "w1:p1") => { const answer = await pages.does(pane, deed); return answer?.type === "failed" ? answer.why : answer; };
+const why = async (pages: Pages, deed: Deed, pane = "w1:p1", within?: string) => { const answer = await pages.does(pane, deed, within); return answer?.type === "failed" ? answer.why : answer; };
 const turns = async (): Promise<void> => { for (let turn = 0; turn < 50; turn++) await Promise.resolve(); };
 
 it("shows the page beside a pane as it is, its picture once for all, and one that is being opened as on its way", () => withTempDir("ovis-pages-", async (dir) => {
@@ -98,13 +99,14 @@ it("shows the page beside a pane as it is, its picture once for all, and one tha
   expect(pages.of("w1:p1")).toBeNull();
   expect(await why(pages, { type: "open", url: SITE })).toBeUndefined();
   const { id } = pages.of("w1:p1")!;
-  expect(pages.of("w1:p1")).toEqual({ id, held: true, page: { url: SITE, title: "App", loading: false, back: true, forward: false, taken: true, driven: false, shape: undefined }, picture: null });
+  expect(pages.of("w1:p1")).toEqual({ id, held: true, page: { url: SITE, title: "App", loading: false, back: true, forward: false, taken: true, driven: false, shape: undefined, front: "target-1", blank: true }, picture: null });
   expect(pages.of("w1:p2")).toBeNull();
   const before = changes;
   draws("one");
   expect(changes).toBeGreaterThan(before);
   const { picture } = pages.of("w1:p1")!;
   expect(Buffer.from(picture!).toString()).toBe("one");
+  expect(pages.of("w1:p1")).toMatchObject({ page: { front: "target-1", blank: undefined }, drawnIn: "target-1" });
   expect(pages.of("w1:p1")!.picture).toBe(picture);
   draws("two");
   expect(Buffer.from(pages.of("w1:p1")!.picture!).toString()).toBe("two");
@@ -135,6 +137,58 @@ it("does in a page a person took what they do there, and in one its agent has no
   expect(pages.of("w1:p1")).toMatchObject({ id, held: false, page: { taken: false, driven: true } });
   await why(pages, { type: "close" });
   expect([pages.of("w1:p1"), panels.list()]).toEqual([null, []]);
+}));
+
+it("shows the window that a page opened, and has it do what a person does there, or the one that is named", () => withTempDir("ovis-pages-", async (dir) => {
+  const windows: PageWindow[] = [], did: string[] = [], tells: { changes?: (() => void) | undefined } = {};
+  const does = (name: string): Partial<ControlledPage> => ({ targetId: name, go: async (to) => { did.push(`${name} goes ${typeof to === "string" ? to : to.url}`); }, input: async (calls) => { for (const [method, { type = method, text = "" }] of calls) did.push(`${name} ${type as string} ${text as string}`.trim()); } });
+  const { pages } = await pcOf(dir, async ({ onChange }) => { tells.changes = onChange; const page = fakePage(SITE, () => undefined, { ...does("page"), windows: () => windows, front: () => windows.at(-1) ?? page }); return page; });
+  const opens = (name: string, url: string): void => {
+    const window = fakePage(url, () => undefined, { ...does(name), title: () => url, way: () => ({ loading: true, back: false, forward: false }), close: () => { did.push(`${name} closed`); windows.splice(windows.indexOf(window), 1); tells.changes?.(); } });
+    windows.push(window);
+  };
+  await why(pages, { type: "open", url: SITE });
+  const front = (): [string | undefined, true | undefined] => { const { front, window } = pages.of("w1:p1")!.page; return [front, window]; };
+  const press = { ...pointer, do: "down", buttons: 1, clicks: 1 } as const, lifts = { ...pointer, do: "up", buttons: 0, clicks: 1 } as const;
+  // there is none, and it is not the page that closes
+  await why(pages, { type: "close_window", window: "page" });
+  await why(pages, press);
+  did.length = 0;
+  opens("window", "about:blank");
+  // it has the name that it has, though it is empty yet
+  expect(pages.of("w1:p1")!.page).toMatchObject({ url: "about:blank", title: "about:blank", front: "window", window: true, loading: true, back: false, taken: true });
+  // the button went down before
+  for (const deed of [{ ...pointer, do: "move", buttons: 1 }, lifts] as const) expect(await why(pages, deed, "w1:p1", "page")).toBeUndefined();
+  for (const deed of [{ ...pointer, do: "move" }, press, lifts, { type: "text", text: "Kim" }, { type: "reload" }, { type: "open", url: SITE }] as const) expect(await why(pages, deed)).toBeUndefined();
+  expect(did.splice(0)).toEqual(["page mouseMoved", "page mouseReleased", "window mouseMoved", "window mousePressed", "window mouseReleased", "window Input.insertText Kim", "window goes reload", `window goes ${SITE}`]);
+  opens("another", "https://accounts.example/");
+  expect(pages.of("w1:p1")!.page).toMatchObject({ url: "https://accounts.example/", front: "another", window: true });
+  // whoever saw the one before means that one, and nobody closes it twice
+  await why(pages, { type: "close_window", window: "window" });
+  await why(pages, { type: "close_window", window: "window" });
+  expect([did.splice(0), front()]).toEqual([["window closed"], ["another", true]]);
+  opens("third", "https://accounts.example/");
+  for (const within of ["another", "third", "page", "window"]) await why(pages, lifts, "w1:p1", within);
+  // the last of them is closed by now
+  expect(did.splice(0)).toEqual(["another mouseReleased", "third mouseReleased", "page mouseReleased"]);
+  for (const window of ["third", "another"]) await why(pages, { type: "close_window", window });
+  expect([did.splice(0), front()]).toEqual([["third closed", "another closed"], ["page", undefined]]);
+  // nor does anybody close one who does not have the page
+  opens("window", "about:blank");
+  await why(pages, { type: "give" });
+  await why(pages, { type: "close_window", window: "window" });
+  expect(did).toEqual([]);
+}));
+
+it("does all of it in the pane that is meant where the panes are told by other ids than the runtime has", () => withTempDir("ovis-pages-", async (dir) => {
+  const { pages } = await pcOf(dir), asked: unknown[] = [];
+  const told = pagesAs({ ...pages, of: (pane) => { asked.push(pane); return null; }, does: async (...what) => { asked.push(what); return undefined; }, left: () => [{ id: "bp_1", pane: "w2:p5", url: SITE, title: "App" }] },
+    { own: (pane) => pane === "w1:p1" ? "w2:p5" : pane, told: (own) => own === "w2:p5" ? "w1:p1" : own });
+  const up = { ...pointer, do: "up" } as const;
+  told.of("w1:p1");
+  await told.does("w1:p1", up, "w-1");
+  expect(asked).toEqual(["w2:p5", ["w2:p5", up, "w-1"]]);
+  expect(told.left().map(({ pane }) => pane)).toEqual(["w1:p1"]);
 }));
 
 it("is done with what a person asks of a page only once its browser has taken it, its size too", () => withTempDir("ovis-pages-", async (dir) => {

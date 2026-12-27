@@ -11,7 +11,10 @@
  * - `profile`: `agent`, the agent browser's own profile, one per PC in Ovis's state folder: what an agent signs in to
  *   stays signed in for the next control. `fresh`: an empty profile asked for at the start, gone with the control.
  *   Neither the viewer's cookies and sign-ins nor the PC user's own browser profile are used, and the agent never
- *   reaches another tab: one control is one page (`target_id`).
+ *   reaches another tab: one control is one page, with the windows that it opens.
+ * - `window`: such a window stands in front of the page, the newest of those that are open. It is what the panel shows and
+ *   whoever has the page uses, as they would the page (`target_id`, `url` and `title` are its own), until it closes, or one
+ *   of them closes it.
  * - `agent`: the pane that started it. Only the key that start returned drives it (the server keeps its sha256).
  * - `holder`: who has the page now. `person` from the moment the person uses the page in the panel until they hand it
  *   back or leave it alone for `PERSON_HOLD_MS`, or from the moment they take it, or the agent hands it over with a
@@ -25,7 +28,7 @@
  *   not through the relay (`browser_control_elsewhere`), as agents run here. The pane it names is taken at its word,
  *   as everywhere in Ovis; the key ties every later action to the start.
  * - The page may be any web page: `navigate` takes any http(s) address without a user name or password
- *   (`browser_not_web` for any other), and the page follows links, redirects and the windows it opens anywhere.
+ *   (`browser_not_web` for any other), and the page follows links and redirects, and opens windows, anywhere.
  * - The person's side (input, hand-back) is answered only for a request with an Origin header, as an Ovis window's
  *   are, or one through the relay, and never one that carries the agent's key or names an SDK caller
  *   (`browser_control_person_only`). A program that forges a window's request is not told apart from a window. A device
@@ -40,9 +43,10 @@
  * (Playwright's `connectOverCDP`): the start answers `cdp`, a WebSocket address on this PC's loopback, a listener of
  * the server's own that neither the relay nor any other device reaches. It is let in as the agent's side is, from
  * this PC itself, with the key in KEY_HEADER and no Origin. The connection sees one browser holding one page, the
- * control's, on a session of its own beside the server's (apps/host/services/browser/agent-cdp.ts): its cookie reads
- * are refused and network events reach it without cookies (a script it runs in the page sees what `document.cookie`
- * shows), it sends no file, opens no other page and does not size the one it has. While the person holds the page
+ * control's, and the windows of that, on sessions of its own beside the server's (apps/host/services/browser/agent-cdp.ts):
+ * its cookie reads are refused and network events reach it without cookies (a script it runs in the page sees what
+ * `document.cookie` shows), it sends no file, opens no page of its own, does not size the one it has, and gives input to
+ * none that another one stands in front of. While the person holds the page
  * every command is answered with an error naming `browser_control_paused`, the ones under way included, no event comes
  * and a new connection is refused. It closes once the page is the agent's again, as what the tool knew of the page is
  * old by then and it connects anew, and when the control ends.
@@ -50,8 +54,8 @@
 import { browserPanelUrl } from "./browser-panel.ts";
 
 /**
- * `<panel>/control`: GET reads (`?after=<seq>` waits for a change; `?frame=0` leaves the image out), POST starts,
- * DELETE ends.
+ * `<panel>/control`: GET reads (`?after=<seq>` waits for a change; `?frame=0` leaves the image out; `?watches=1`, as an Ovis
+ * says that asks for a device of its own that only watches, answers what that may see), POST starts, DELETE ends.
  */
 export const CONTROL_SEGMENT = "control";
 /** `<panel>/control/act`: one agent action, with the key in KEY_HEADER. */
@@ -93,7 +97,7 @@ export interface ControlAgent {
 /** What was last done to the page, and by whom: the panel says it. Typed text is never repeated, only its length. */
 export interface ControlAction {
   by: ControlHolder;
-  kind: "navigate" | "read" | "click" | "type" | "press" | "scroll" | "screenshot" | "take-over" | "hand-over" | "hand-back";
+  kind: "navigate" | "read" | "click" | "type" | "press" | "scroll" | "screenshot" | "close-window" | "take-over" | "hand-over" | "hand-back";
   /** the element clicked or typed into, as the page names it (its label or text), or the address opened */
   target?: string;
   chars?: number;
@@ -108,8 +112,10 @@ export interface BrowserControl {
   runs_in: "pc";
   profile: "agent" | "fresh";
   agent: ControlAgent;
-  /** the one page (a CDP target) the control drives */
+  /** the page the control drives, or the window of it in front (a CDP target) */
   target_id: string;
+  /** whether a window stands in front of the page; absent from an Ovis that shows none, and to an agent while a person holds the page */
+  window?: boolean;
   holder: ControlHolder;
   /**
    * while the person uses it: when the page goes back to the agent unless they act again (server clock, ms); absent for
@@ -122,7 +128,7 @@ export interface BrowserControl {
   started_at: number;
 }
 
-/** The newest frame of the page, a JPEG as a data URL, with the page's size it was drawn at. */
+/** The newest frame of the page, or of the window in front of it, a JPEG as a data URL, with the size it was drawn at. */
 export interface ControlFrame {
   data: string;
   width: number;
@@ -181,6 +187,8 @@ export interface PageRead {
   /** the text was cut at MAX_READ_TEXT characters */
   cut: boolean;
   elements: PageElement[];
+  /** it is a window in front of the page */
+  window?: true;
 }
 
 export type AgentAction =
@@ -191,19 +199,28 @@ export type AgentAction =
   | { kind: "type"; text: string; selector?: string; submit?: boolean }
   | { kind: "press"; key: string }
   | { kind: "scroll"; dx?: number; dy: number }
-  | { kind: "screenshot" };
+  | { kind: "screenshot" }
+  | { kind: "close-window" };
 
 export type ActionResult =
   | { kind: "read"; page: PageRead }
-  | { kind: "screenshot"; mime: "image/png"; data: string }
-  | { kind: "done"; url: string; title: string };
+  /** `window` where it is of a window in front of the page, or led there */
+  | { kind: "screenshot"; mime: "image/png"; data: string; window?: true }
+  | { kind: "done"; url: string; title: string; window?: true };
 
 /** The person's input in the panel, as on a page of CONTROL_VIEWPORT. */
 export type PersonInput =
   | { kind: "click"; x: number; y: number }
   | { kind: "scroll"; dx: number; dy: number }
   | { kind: "press"; key: string }
-  | { kind: "text"; text: string };
+  | { kind: "text"; text: string }
+  | { kind: "close-window" };
+/**
+ * POST `<panel>/control/input`. `target_id`: the control's, of the page or the window whose picture they had before them as
+ * they did it, or as they began the word that an input method wrote. It goes to no other that has come in front since. Without
+ * it, as an older window sends it, it goes to whichever is in front. An Ovis that says nothing of a `window` takes none.
+ */
+export interface ControlInputRequest { input: PersonInput; target_id?: string }
 
 /** Keys `press` sends by name; any other key is one character. */
 export const NAMED_KEYS = ["Enter", "Tab", "Space", "Backspace", "Delete", "Escape", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"] as const;
@@ -222,11 +239,14 @@ const only = (value: Record<string, unknown>, keys: readonly string[]): boolean 
 /** An address the agent may open: any web page, as a panel's page is (browserPanelUrl). */
 export const controlUrl = (given: unknown): string | null => typeof given === "string" ? browserPanelUrl(given) : null;
 
+/** What shows nothing itself, and all of that but what makes another letter or sign of those around it, as Persian and emoji need it. */
+const JOINS = /[\u200c\u200d\p{Variation_Selector}]/gu, HIDES = /(?![\u200c\u200d\p{Variation_Selector}])[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+
 /** Why an agent hands its page over, as one line of plain text. The devices' alerts carry it too, and are not to say where the page is. */
 export function handOverReason(given: unknown): string | null {
-  // what does not show is taken out first: it hides an address from the check below, or turns what follows around
-  const reason = typeof given === "string" ? given.replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "").replace(/\s+/gu, " ").trim() : "";
-  return isText(reason, MAX_REASON) && !/\p{Cc}|:\/\/|\bwww\./iu.test(reason) ? reason : null;
+  // what does not show hides an address from the check below, or turns what follows around
+  const reason = typeof given === "string" ? given.replace(HIDES, "").replace(/\s+/gu, " ").trim() : "", seen = reason.replace(JOINS, "").trim();
+  return seen && isText(reason, MAX_REASON) && !/\p{Cc}|:\/\/|\bwww\./iu.test(seen) ? reason : null;
 }
 
 export const NO_REASON = `A page is handed over with a reason: what the person is to do there, in up to ${MAX_REASON} characters of plain text and without an address.`;
@@ -252,7 +272,7 @@ export function agentAction(value: unknown): AgentAction | null {
       const { dx = 0, dy } = action;
       return only(action, ["kind", "dx", "dy"]) && isDelta(dx) && isDelta(dy) ? { kind: "scroll", dx, dy } : null;
     }
-    case "screenshot": return only(action, ["kind"]) ? { kind: "screenshot" } : null;
+    case "screenshot": case "close-window": return only(action, ["kind"]) ? { kind: action["kind"] } : null;
     default: return null;
   }
 }
@@ -265,6 +285,7 @@ export function personInput(value: unknown): PersonInput | null {
     case "scroll": return only(input, ["kind", "dx", "dy"]) && isDelta(input["dx"]) && isDelta(input["dy"]) ? { kind: "scroll", dx: input["dx"], dy: input["dy"] } : null;
     case "press": return only(input, ["kind", "key"]) && isKey(input["key"]) ? { kind: "press", key: input["key"] } : null;
     case "text": return only(input, ["kind", "text"]) && isText(input["text"], MAX_TYPED_TEXT) ? { kind: "text", text: input["text"] } : null;
+    case "close-window": return only(input, ["kind"]) ? { kind: "close-window" } : null;
     default: return null;
   }
 }

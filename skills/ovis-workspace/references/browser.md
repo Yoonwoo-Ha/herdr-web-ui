@@ -42,6 +42,10 @@ Identify your own pane with the workspace skill first.
    character), `browser.scroll` (`"dy"`, down when positive), `browser.navigate` (`"url"`, any `http` or `https`
    address) and `browser.screenshot` (a PNG, base64 in `data`). Use only selectors from your latest read, and read
    again after an action that changes the page.
+
+   A page may open a window, as "Sign in with ..." does. It stands in front of the page, and every call is of that window:
+   the answers say `"window":true`. It mostly closes by itself, and the page is in front again. `browser.close_window`
+   closes one that you are done with. The person sees the one in front as well, and gets it with the page in step 4.
 4. **Hand the page over** for what is the person's to do there:
    - every sign-in, code and password, unless they told you otherwise in this conversation;
    - the last press that pays, sends an application, posts or deletes. A task that asks for just that, as to apply for a
@@ -110,7 +114,8 @@ await browser.close(); // ends this connection only: the page and your control s
 OVIS_CDP_URL='CDP_URL' OVIS_BROWSER_KEY='KEY' node drive.mjs
 ```
 
-The one page there is the panel's. It is 1280x800, or as large as the window that shows it to the person. A new
+The one page there is the panel's. It is 1280x800, or as large as the window that shows it to the person. A window that
+it opens comes as `page.waitForEvent("popup")`; until that closes, input to the page behind it is refused. A new
 page, another size, cookie reads and file uploads are refused. While the person holds the page every command fails
 with `browser_control_paused`, reads too, and a new connection is refused with it: stop, and do step 5. No event
 comes meanwhile, so a wait for one alone, such as `page.waitForURL`, says nothing until the connection closes.

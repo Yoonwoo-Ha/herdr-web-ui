@@ -67,7 +67,9 @@ export function BrowserPanelSlot({ covered = false, inView = true, ...options }:
   const named = pcPage ? { source: facts.pc } : {};
   if (remote === null && driven.state?.control) {
     const agentDetails = (className: string, modal: boolean): ReactNode => <BrowserPanelDetails facts={{ ...facts, agent: true }} className={className} modal={modal} />;
-    return <WebPanel key={page} url={site || pcPage ? panel.address : page} {...named} details={agentDetails} covered={covered} onClose={() => close()}
+    // a window in front of the page may be another site's sign-in: it says its own address, as in any browser
+    const control = driven.state.control, address = control.window ? control.url || "about:blank" : site || pcPage ? panel.address : page;
+    return <WebPanel key={page} url={address} {...named} details={agentDetails} covered={covered} onClose={() => close()}
       notice={<BrowserControlView state={driven.state} onInput={driven.input} onHandBack={driven.handBack} />} />;
   }
   if (site) {

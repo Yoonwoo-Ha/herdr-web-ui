@@ -8,7 +8,7 @@ type Deed = Exclude<BrowserInput, { type: "size" | "seen" | "there" }>;
 export interface Browsing { browser: ScriptedBrowser; query: URLSearchParams }
 interface Wire { data: Browsing; send(message: string | Uint8Array<ArrayBuffer>): unknown; terminate(): void }
 
-const NEW: Page = { url: "", title: "", loading: false, back: false, forward: false, taken: false, driven: false };
+const NEW: Page = { url: "", title: "", loading: false, back: false, forward: false, taken: false, driven: false, front: "page" };
 
 /** The web page that stands beside one pane in the browser of a scripted PC: a test says which one is open and what it looks like, and reads what was done there. */
 export class ScriptedBrowser {
@@ -36,10 +36,10 @@ export class ScriptedBrowser {
     for (const wire of this.#wires) this.#tell(wire);
   }
 
-  /** What it looks like from now on, as a JPEG. */
-  draw(picture: Uint8Array): void {
-    this.#picture = Uint8Array.from(picture);
-    if (this.uses) for (const wire of this.#wires) wire.send(this.#picture);
+  /** What it looks like from now on, as a JPEG; null while there is no picture of that yet. */
+  draw(picture: Uint8Array | null): void {
+    this.#picture = picture && Uint8Array.from(picture);
+    if (this.#picture && this.uses) for (const wire of this.#wires) wire.send(this.#picture);
   }
 
   say(word: BrowserWord): void { for (const wire of this.#wires) wire.send(JSON.stringify(word)); }

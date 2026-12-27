@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { createHostClient } from "@ovis/sdk/host";
 import { BROWSER_REFUSALS, type BrowserPanel, type BrowserRefusal } from "../protocol/browser-panel.ts";
-import { KEY_HEADER, NO_REASON } from "../protocol/browser-control.ts";
+import { KEY_HEADER, NO_REASON, type BrowserControl } from "../protocol/browser-control.ts";
 import { createNativeClient } from "./core.ts";
 import { createOvisClient } from "./index.ts";
 import { invokeSurface } from "./surface.ts";
@@ -144,7 +144,7 @@ describe("the app's host client", () => {
 });
 
 describe("client.browser control", () => {
-  const CONTROL = {
+  const CONTROL: BrowserControl = {
     panel_id: PANEL.id, machine_id: "local", runs_in: "pc", profile: "agent", agent: { tab_id: "w1:t1", pane_id: "w1:p1" }, target_id: "t-1",
     holder: "agent", url: "http://localhost:5173/", title: "App", last_action: null, started_at: 1,
   };
@@ -219,7 +219,7 @@ describe("client.browser control", () => {
     expect(lastPress).toBe("agent");
     // that start alone says it, by the PC whose page it is: the settings of another one are not to be read from here
     expect("lastPress" in createNativeClient({ transport }, "desk").browser).toBe(false);
-    for (const reason of ["", "a".repeat(161), "Sign in at https://bank.test/", "At https:\u200b//bank.test/", "one\u0007"]) await expect(driver.handOver(reason)).rejects.toMatchObject({ kind: "usage", code: "invalid_arguments", message: NO_REASON });
+    for (const reason of ["", "a".repeat(161), "Sign in at https://bank.test/", "At https:\u200b//bank.test/", "At https:/\u200d/bank.test/", "one\u0007"]) await expect(driver.handOver(reason)).rejects.toMatchObject({ kind: "usage", code: "invalid_arguments", message: NO_REASON });
     expect(await driver.handOver(" Sign in,\n please ")).toEqual(held as never);
     expect((await driver.state({ after: 6 })).seq).toBe(7);
 
@@ -236,6 +236,24 @@ describe("client.browser control", () => {
       started, { path: `${at}/hand-over`, method: "POST", body: { reason: "Sign in, please" }, key: "k-secret" }, { path: `${at}?after=6&frame=0`, method: "GET", body: undefined, key: null },
       started, started, { path: `${at}/hand-over`, method: "POST", body: { reason: "Sign in, please" }, key: "k-3" }, { path: `${at}?after=8&frame=0`, method: "GET", body: undefined, key: null },
     ]);
+  });
+
+  it("closes the window in front of the page, and says of what it reads and does there that it is one", async () => {
+    const DATA = { mime: "image/png", data: "AA==", window: true }, page = { url: "u", title: "t", text: "x", cut: false, elements: [], window: true };
+    const { calls, browser, transport } = wire(Response.json({ result: { kind: "read", page } }), Response.json({ result: { kind: "screenshot", ...DATA } }), Response.json(DONE), Response.json(DONE));
+    const driver = browser.driver(PANEL.id, "k-secret");
+    expect([await driver.read(), await driver.screenshot(), await driver.closeWindow()]).toEqual([page, DATA, DONE.result] as never);
+    await using client = createOvisClient({ transport });
+    const keyed = { panelId: PANEL.id, controlKey: "k-secret" };
+    expect(await invokeSurface(client, "browser.close_window", keyed)).toEqual(DONE.result);
+    await expect(invokeSurface(client, "browser.close_window", keyed, { readOnly: true })).rejects.toMatchObject({ code: "read_only" });
+    expect(calls.slice(2)).toEqual(Array(2).fill({ path: `/api/browser-panels/${PANEL.id}/control/act`, method: "POST", body: { action: { kind: "close-window" } }, key: "k-secret" }));
+  });
+
+  it("names the page or the window that a person means as they press there, where it is told which", async () => {
+    const { calls, app } = fixture(...Array.from({ length: 2 }, () => Response.json({ control: CONTROL }))), input = { kind: "text", text: "Kim" } as const;
+    for (const meant of ["t-1", undefined]) await app.input(PANEL.id, input, meant);
+    expect(calls.map(({ body }) => body)).toEqual([{ input, target_id: "t-1" }, { input }]);
   });
 
   it("passes a refusal on under its own code", async () => {

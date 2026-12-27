@@ -33,6 +33,8 @@ export const BROWSER_JA: Record<string, string> = {
   "Pressed {key}": "{key} を押しました",
   "Scrolled the page": "ページをスクロールしました",
   "Took a screenshot": "スクリーンショットを撮りました",
+  "Closed a window of the page": "ページが開いたウィンドウを閉じました",
+  "Close the window": "ウィンドウを閉じる",
   "You took over the page": "ページを引き継ぎました",
   "You handed the page back": "ページをエージェントに戻しました",
   "The agent handed you the page: “{reason}”": "エージェントがページを渡しました: 「{reason}」",

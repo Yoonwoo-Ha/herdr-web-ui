@@ -43,10 +43,11 @@ export interface ControlStateOptions extends BrowserPanelOptions {
 /**
  * Where a tool that speaks the Chrome DevTools Protocol connects to the controlled page, on this PC's loopback:
  * `chromium.connectOverCDP(cdp.url, { headers: cdp.headers })` in Playwright. The connection sees one browser holding
- * this one page; its cookie reads are refused (a script it runs in the page sees what `document.cookie` shows), it
- * sends no file, opens no other page and does not size this one: it is 1280x800, or as large as the window that shows it
- * to the person. While the person holds the page every command fails with `browser_control_paused`, a read too, and no
- * event comes. It closes once the page is the agent's again, to be connected anew, and when the control ends.
+ * this one page and the windows that it opens; its cookie reads are refused (a script it runs in the page sees what
+ * `document.cookie` shows), it sends no file, opens no page of its own and does not size this one: it is 1280x800, or as
+ * large as the window that shows it to the person. A page that a window stands in front of gets no input. While the person
+ * holds the page every command fails with `browser_control_paused`, a read too, and no event comes. It closes once the page
+ * is the agent's again, to be connected anew, and when the control ends.
  */
 export interface BrowserCdp {
   readonly url: string;
@@ -57,6 +58,7 @@ export interface BrowserCdp {
 /**
  * An agent's control of one panel's page (packages/protocol/browser-control.ts): the page is a tab of the agent's
  * browser on this PC, on the agent profile (or a fresh one), and every call names the key the control started with.
+ * While a window that the page opened is open, every call is of the newest one, and says `window`.
  * While the person holds the page every call but `state` is refused with `browser_control_paused`, `read`, `screenshot`
  * and one that was under way included. Once the control has ended (its pane or the panel is gone) every call is refused
  * with `browser_control_ended`.
@@ -78,7 +80,9 @@ export interface BrowserDriver {
   press(key: string, options?: BrowserPanelOptions): Promise<ActionResult>;
   scroll(dy: number, options?: BrowserPanelOptions & { readonly dx?: number | undefined }): Promise<ActionResult>;
   /** The page's view as a PNG, base64. */
-  screenshot(options?: BrowserPanelOptions): Promise<{ mime: "image/png"; data: string }>;
+  screenshot(options?: BrowserPanelOptions): Promise<{ mime: "image/png"; data: string; window?: true }>;
+  /** Closes the window in front of the page, never the page. */
+  closeWindow(options?: BrowserPanelOptions): Promise<ActionResult>;
   /** Who holds the page and what was last done; no image (`screenshot` takes one), and no address or title while the person holds it. */
   state(options?: ControlStateOptions): Promise<ControlState>;
   /**
@@ -218,8 +222,9 @@ export function createBrowserApi(transport: OvisTransport, machineId = "local"):
       async screenshot(options) {
         const result = await act({ kind: "screenshot" }, checked(options, SIGNAL_KEYS, "browser.screenshot")?.signal);
         if (result.kind !== "screenshot") throw new OvisError({ kind: "protocol", code: "unexpected_response", message: "browser.screenshot got no image back." });
-        return { mime: result.mime, data: result.data };
+        return { mime: result.mime, data: result.data, ...(result.window && { window: true }) };
       },
+      closeWindow: (options) => act({ kind: "close-window" }, checked(options, SIGNAL_KEYS, "browser.closeWindow")?.signal),
       state: (options) => state(panelId, options, "browser.state"),
       async handOver(given, options) {
         const { signal } = checked(options, SIGNAL_KEYS, "browser.handOver") ?? {}, reason = handOverReason(given);

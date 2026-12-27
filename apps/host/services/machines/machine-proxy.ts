@@ -123,8 +123,12 @@ export async function forwardMachineRequest(manager: Pick<MachineManager, "endpo
   const watchedPrompt = readOnly && path === "pane/prompt";
   const target = new URL(`${endpoint.url}/api/${passiveRoster ? "session/passive" : path}${url.search}`);
   if (watchedPrompt) target.searchParams.set("plan", "0");
-  // nor a browser panel's page: only who holds it and what was done there (packages/protocol/browser-control.ts)
-  if (readOnly && /^browser-panels\/[^/]+\/control$/.test(path)) target.searchParams.set("frame", "0");
+  // nor a browser panel's page: only who holds it and what was done there (packages/protocol/browser-control.ts).
+  // An older PC knows only how to leave the picture out
+  if (readOnly && /^browser-panels\/[^/]+\/control$/.test(path)) {
+    target.searchParams.set("frame", "0");
+    target.searchParams.set("watches", "1");
+  }
   // nor has it the PC run its shell profile again: the PC sees this server's full token, not the watch
   if (readOnly && (path === "agent-catalog" || path === "agents")) {
     target.searchParams.delete("recheck");

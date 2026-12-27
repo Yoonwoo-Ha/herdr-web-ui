@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { AgentCdp } from "./agent-cdp.ts";
-import { fakeWire } from "./page-wire.test-helpers.ts";
+import type { ControlledPage, PageWindow } from "./headless-page.ts";
+import { fakePage, fakeWire } from "./page-wire.test-helpers.ts";
 
 interface Message {
   id?: number;
@@ -18,7 +19,19 @@ function connection() {
   const closes: string[] = [];
   const did: Record<string, unknown>[] = [];
   const waiting = new Map<number, (message: Message) => void>();
-  const agent = new AgentCdp(fake.wire, {
+  const windows: PageWindow[] = [];
+  const page: ControlledPage = fakePage("http://localhost:5173/", () => undefined, { targetId: "page-1", wire: fake.wire, windows: () => windows, front: () => windows.at(-1) ?? page });
+  /** the page opens a window, which `closed` counts the closes of */
+  const opens = (targetId: string) => {
+    const wired = fakeWire(targetId, targetId), its: { closed: number; gone: boolean } = { closed: 0, gone: false };
+    // it has no address before its page has come
+    const info = async () => { if (its.gone) throw new Error("No target with given id found"); return { ...await wired.wire.info(), title: "", url: "", openerId: "page-1", openerFrameId: "frame-1", canAccessOpener: true }; };
+    const window: PageWindow = fakePage("https://accounts.example/", () => undefined, { targetId, wire: { ...wired.wire, info }, close: () => { its.closed += 1; windows.splice(windows.indexOf(window), 1); } });
+    windows.push(window);
+    agent.came(window);
+    return { ...wired, its };
+  };
+  const agent = new AgentCdp(page, {
     did: (kind, extra) => { did.push({ kind, ...extra }); },
   }, {
     send: (text) => {
@@ -44,7 +57,7 @@ function connection() {
     return attached?.params?.["sessionId"] as string;
   };
   const events = (): Message[] => sent.filter((message) => message.id === undefined);
-  return { fake, agent, sent, closes, did, call, attach, events };
+  return { fake, agent, sent, closes, did, call, attach, events, opens };
 }
 
 describe("what an agent's connection sees: one browser that holds one page", () => {
@@ -145,6 +158,103 @@ describe("what an agent's connection sees: one browser that holds one page", () 
     expect((await call("Page.close", {}, again)).result).toEqual({});
     expect(fake.detached).toEqual([session, again]);
     expect(fake.forwarded).toEqual([]);
+  });
+});
+
+describe("the windows that the page opens", () => {
+  const INFO = { targetId: "window-1", type: "page", title: "", url: "about:blank", attached: true, canAccessOpener: true, browserContextId: "context-1", openerId: "page-1", openerFrameId: "frame-1" };
+  const settled = async (): Promise<void> => { for (let turn = 0; turn < 50; turn++) await Promise.resolve(); };
+  const session = (events: Message[], targetId: string) => events.find(({ method, params }) => method === "Target.attachedToTarget" && (params!["targetInfo"] as { targetId: string }).targetId === targetId)?.params?.["sessionId"] as string;
+
+  it("are brought to a tool as they come, and to one that connects later, with who opened them", async () => {
+    const { call, events, opens, attach } = connection();
+    await call("Target.setDiscoverTargets", { discover: true });
+    await attach();
+    const { attached } = opens("window-1");
+    await settled();
+    expect(events().slice(2)).toEqual([
+      { method: "Target.targetCreated", params: { targetInfo: INFO } },
+      { method: "Target.attachedToTarget", params: { sessionId: attached[0], targetInfo: INFO, waitingForDebugger: false } },
+    ]);
+    expect((await call("Target.getTargets")).result).toMatchObject({ targetInfos: [{ targetId: "page-1", canAccessOpener: false }, INFO] });
+    expect((await call("Target.getTargetInfo", { targetId: "window-1" })).result).toEqual({ targetInfo: INFO });
+    expect((await call("Target.attachToTarget", { targetId: "window-1", flatten: true })).result).toEqual({ sessionId: attached[1] });
+
+    const later = connection();
+    later.opens("window-1");
+    later.opens("window-2");
+    expect(later.events()).toEqual([]);
+    await later.attach();
+    expect(later.events().map(({ params }) => (params!["targetInfo"] as { targetId: string }).targetId)).toEqual(["page-1", "window-1", "window-2"]);
+    // both are let go of again
+    await later.call("Target.setAutoAttach", { autoAttach: false, waitForDebuggerOnStart: false, flatten: true });
+    expect(later.events().slice(3).map(({ method, params }) => [method, params!["targetId"]])).toEqual(["page-1", "window-1", "window-2"].map((id) => ["Target.detachedFromTarget", id]));
+  });
+
+  it("stand in front of the page: what is behind takes no input and goes nowhere, but what began there ends", async () => {
+    const { fake, call, events, opens, attach, did } = connection(), page = await attach();
+    const first = opens("window-1"), second = opens("window-2");
+    await settled();
+    const press = { type: "mousePressed", x: 1, y: 2, button: "left", clickCount: 1 }, [behind, front] = [session(events(), "window-1"), session(events(), "window-2")];
+    for (const [method, params] of [
+      ["Input.dispatchMouseEvent", press], ["Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 2 }], ["Input.dispatchMouseEvent", { type: "mouseWheel", x: 1, y: 2, deltaX: 0, deltaY: 9 }],
+      ["Input.dispatchKeyEvent", { type: "keyDown", key: "a" }], ["Input.insertText", { text: "a" }], ["Input.imeSetComposition", { text: "a", selectionStart: 1, selectionEnd: 1 }],
+      ["Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [] }], ["Page.navigate", { url: "https://example.com/" }], ["Page.reload", {}], ["Page.navigateToHistoryEntry", { entryId: 1 }],
+    ] as const) for (const on of [page, behind]) expect([method, (await call(method, params, on)).error?.message]).toEqual([method, "A window that the page opened stands in front of this one. Use that, or close it first."]);
+    expect([fake.forwarded, first.forwarded, did]).toEqual([[], [], []]);
+    const ends = [["Input.dispatchMouseEvent", { type: "mouseReleased", x: 1, y: 2 }], ["Input.dispatchKeyEvent", { type: "keyUp", key: "a" }], ["Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }], ["Input.setInterceptDrags", { enabled: false }], ["Runtime.evaluate", { expression: "1" }]] as const;
+    for (const [method, params] of ends) expect((await call(method, params, page)).error).toBeUndefined();
+    expect(fake.forwarded.map(({ method }) => method)).toEqual(ends.map(([method]) => method));
+    expect((await call("Input.dispatchMouseEvent", press, front)).error).toBeUndefined();
+    expect(second.forwarded).toEqual([{ method: "Input.dispatchMouseEvent", params: press, sessionId: front }]);
+
+    // closed by its session or by its name, and never the page
+    expect((await call("Page.close", {}, front)).result).toEqual({});
+    expect((await call("Input.dispatchMouseEvent", press, behind)).error).toBeUndefined();
+    expect((await call("Target.closeTarget", { targetId: "window-1" })).result).toEqual({ success: true });
+    expect((await call("Input.dispatchMouseEvent", press, page)).error).toBeUndefined();
+    expect([first.its.closed, second.its.closed, did.map(({ kind }) => kind)]).toEqual([1, 1, ["click", "close-window", "click", "close-window", "click"]]);
+    expect((await call("Target.getTargetInfo", { targetId: "window-1" })).error?.message).toBe("No target with given id found");
+  });
+
+  it("are gone for the tool as Chrome says so, and one that closes while it is asked for keeps none of the others from it", async () => {
+    const { fake, agent, call, events, opens, attach } = connection();
+    await call("Target.setDiscoverTargets", { discover: true });
+    await attach();
+    const { attached } = opens("window-1");
+    await settled();
+    const ends = [{ method: "Target.detachedFromTarget", params: { sessionId: attached[0]!, targetId: "window-1" } }, { method: "Target.targetDestroyed", params: { targetId: "window-1" } }];
+    const before = events().length;
+    for (const event of [...ends, { method: "Target.targetDestroyed", params: { targetId: "of-another-control" } }]) fake.event(event);
+    expect(events().slice(before)).toEqual(ends);
+    // and nothing of it is kept
+    expect([...agent["autoAttached"]!.keys()]).toEqual(["page-1"]);
+
+    const later = connection();
+    later.opens("window-1").its.gone = true;
+    later.opens("window-2");
+    expect((await later.call("Target.getTargets")).result).toMatchObject({ targetInfos: [{ targetId: "page-1" }, { targetId: "window-2" }] });
+    expect((await later.call("Target.setDiscoverTargets", { discover: true })).result).toEqual({});
+    await later.attach();
+    expect(later.events().map(({ method, params }) => [method!.slice("Target.".length), (params!["targetInfo"] as { targetId: string }).targetId])).toEqual([["targetCreated", "page-1"], ["targetCreated", "window-2"], ["attachedToTarget", "page-1"], ["attachedToTarget", "window-2"]]);
+  });
+
+  it("are the person's as they take the page: what is on its way in one stops, and of one that comes then the tool hears nothing", async () => {
+    const { fake, agent, call, events, opens, attach } = connection();
+    await call("Target.setDiscoverTargets", { discover: true });
+    await attach();
+    const window = opens("window-1");
+    await settled();
+    window.hold("Page.navigate");
+    const going = call("Page.navigate", { url: "https://example.com/" }, session(events(), "window-1"));
+    agent.pause();
+    expect((await going).error?.data).toBe("browser_control_paused");
+    expect([window.stops(), fake.stops(), window.detached]).toEqual([1, 0, window.attached]);
+    const heard = events().length;
+    opens("window-2");
+    fake.event({ method: "Target.targetDestroyed", params: { targetId: "window-1" } });
+    await settled();
+    expect(events().slice(heard)).toEqual([]);
   });
 });
 

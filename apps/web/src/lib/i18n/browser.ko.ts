@@ -33,6 +33,8 @@ export const BROWSER_KO: Record<string, string> = {
   "Pressed {key}": "{key} 키 누름",
   "Scrolled the page": "페이지 스크롤",
   "Took a screenshot": "스크린샷 찍음",
+  "Closed a window of the page": "페이지가 연 창 닫음",
+  "Close the window": "창 닫기",
   "You took over the page": "페이지를 넘겨받았습니다",
   "You handed the page back": "페이지를 에이전트에게 돌려줬습니다",
   "The agent handed you the page: “{reason}”": "에이전트가 페이지를 넘겨줬습니다: “{reason}”",

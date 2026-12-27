@@ -272,6 +272,11 @@ that forges a window's request, on the new screens' connection to the page too, 
 browser keeps one profile in Ovis's state folder, so sign-ins last from one control to the next; `fresh` gives a control
 an empty profile of its own.
 
+A page may open windows of its own, as for a sign-in with another account. The newest stands in front of the page until it
+closes: the panel shows it, every call reads and drives it, and what the calls answer says `window: true`. Whoever has the
+page has its windows, up to five at a time. `browser.close_window` closes the one in front and leads back to the page, as the
+person's own button does.
+
 `browser.hand_over` gives the page to the person for what is theirs to do there, with a `reason`: one line of plain text of
 up to 160 characters, without an address. The page is theirs as if they had taken it, until they give it back or close it.
 Meanwhile the agent's pane waits for them as with a question: in the list, in its count and in their devices' alerts, which
@@ -296,11 +301,12 @@ ovis sdk follow bp_...
 The `browser.control` answer's `cdp` is the same page's Chrome DevTools Protocol, a WebSocket on this PC's loopback
 that takes the control's key in the `x-ovis-browser-key` header, for Playwright's
 `chromium.connectOverCDP(url, { headers })` and other tools that speak it (`driver.cdp` in the SDK, with the header
-filled in). The tool sees one browser that holds that one page: its cookie reads are refused and the cookies requests
-carry are left out of the network events it hears (a script it runs in the page still sees what `document.cookie`
-shows), it sends no file, opens no other page and does not size this one: it is 1280x800, or as large as the window that
-shows it to the person. While the person holds the page every command fails with `browser_control_paused`, reads too, and
-no event comes. The connection closes once the page is the agent's again, and the tool connects anew; it also closes when
+filled in). The tool sees one browser that holds that one page and the windows that it opens: its cookie reads are refused
+and the cookies requests carry are left out of the network events it hears (a script it runs in the page still sees what
+`document.cookie` shows), it sends no file, opens no page of its own and does not size this one: it is 1280x800, or as large
+as the window that shows it to the person. A page that a window stands in front of gets no input: the tool drives the window,
+or closes it first. While the person holds the page every command fails with `browser_control_paused`, reads too, and no
+event comes. The connection closes once the page is the agent's again, and the tool connects anew; it also closes when
 the control ends.
 
 The ovis-workspace skill's [browser guide](../skills/ovis-workspace/references/browser.md) walks an agent through it, refusals included.

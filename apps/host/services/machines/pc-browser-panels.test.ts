@@ -84,7 +84,7 @@ describe("a paired PC's own panels, as this server passes them on", () => {
       { method: "GET", path: "/api/browser-panels", search: "", authorization: "Bearer pc-credential" },
       { method: "GET", path: "/api/browser-panels", search: "", authorization: "Bearer pc-credential" },
       { method: "GET", path: `/api/browser-panels/${ID}/control`, search: "", authorization: "Bearer pc-credential" },
-      { method: "GET", path: `/api/browser-panels/${ID}/control`, search: "?after=2&frame=0", authorization: "Bearer pc-credential" },
+      { method: "GET", path: `/api/browser-panels/${ID}/control`, search: "?after=2&frame=0&watches=1", authorization: "Bearer pc-credential" },
       { method: "POST", path: `/api/browser-panels/${ID}/control/input`, search: "", authorization: "Bearer pc-credential" },
       { method: "POST", path: `/api/browser-panels/${ID}/control/hand-back`, search: "", authorization: "Bearer pc-credential" },
       { method: "DELETE", path: `/api/browser-panels/${ID}`, search: "?tab_id=t", authorization: "Bearer pc-credential" },

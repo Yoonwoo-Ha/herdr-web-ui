@@ -4,7 +4,7 @@ import {
 } from "../protocol/browser-panel.ts";
 import {
   ACT_SEGMENT, CONTROL_SEGMENT, HAND_BACK_SEGMENT, HAND_OVER_SEGMENT, INPUT_SEGMENT, KEY_HEADER,
-  type ActionResult, type AgentAction, type BrowserControl, type ControlStarted, type ControlState, type PersonInput,
+  type ActionResult, type AgentAction, type BrowserControl, type ControlInputRequest, type ControlStarted, type ControlState, type PersonInput,
 } from "../protocol/browser-control.ts";
 import type { SdkCallName } from "./calls.ts";
 
@@ -58,7 +58,7 @@ export function browserRequests(ask: Ask, base: string = BROWSER_PANELS_PATH) {
       return ask<ControlStarted>(one(id, `/${CONTROL_SEGMENT}`), post({ pane_id: paneId, ...(fresh ? { fresh } : {}) }, {}, signal), "browser.control");
     },
     async act(id: string, key: string, action: AgentAction, signal?: AbortSignal): Promise<ActionResult> {
-      return (await ask<{ result: ActionResult }>(one(id, `/${CONTROL_SEGMENT}/${ACT_SEGMENT}`), post({ action }, { [KEY_HEADER]: key }, signal), `browser.${action.kind}`)).result;
+      return (await ask<{ result: ActionResult }>(one(id, `/${CONTROL_SEGMENT}/${ACT_SEGMENT}`), post({ action }, { [KEY_HEADER]: key }, signal), action.kind === "close-window" ? "browser.close_window" : `browser.${action.kind}`)).result;
     },
     async handOver(id: string, key: string, reason: string, signal?: AbortSignal): Promise<BrowserControl> {
       return (await ask<{ control: BrowserControl }>(one(id, `/${CONTROL_SEGMENT}/${HAND_OVER_SEGMENT}`), post({ reason }, { [KEY_HEADER]: key }, signal), "browser.hand_over")).control;
@@ -66,8 +66,10 @@ export function browserRequests(ask: Ask, base: string = BROWSER_PANELS_PATH) {
     async endControl(id: string, key: string, signal?: AbortSignal): Promise<void> {
       await ask<unknown>(one(id, `/${CONTROL_SEGMENT}`), { method: "DELETE", headers: { ...FROM_APP, [KEY_HEADER]: key }, ...(signal && { signal }) }, "browser.end");
     },
-    async input(id: string, input: PersonInput, signal?: AbortSignal): Promise<BrowserControl> {
-      return (await ask<{ control: BrowserControl }>(one(id, `/${CONTROL_SEGMENT}/${INPUT_SEGMENT}`), post({ input }, {}, signal))).control;
+    /** `meant`: the page or the window that it is for (`ControlInputRequest`). */
+    async input(id: string, input: PersonInput, meant?: string, signal?: AbortSignal): Promise<BrowserControl> {
+      const request: ControlInputRequest = { input, ...(meant !== undefined && { target_id: meant }) };
+      return (await ask<{ control: BrowserControl }>(one(id, `/${CONTROL_SEGMENT}/${INPUT_SEGMENT}`), post(request, {}, signal))).control;
     },
     async handBack(id: string, signal?: AbortSignal): Promise<BrowserControl> {
       return (await ask<{ control: BrowserControl }>(one(id, `/${CONTROL_SEGMENT}/${HAND_BACK_SEGMENT}`), post(undefined, {}, signal))).control;

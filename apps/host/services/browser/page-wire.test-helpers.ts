@@ -23,23 +23,26 @@ export const inputLines = (calls: readonly InputCall[]): string[] => calls.flatM
   }
 });
 
-/** A page of `url` that does nothing but tell `sent` what it was given to do, but for what `given` has it do. */
+/** A page of `url` that does nothing but tell `sent` what it was given to do, but for what `given` has it do. It opens no window. */
 export function fakePage(url: string, sent: (line: string) => void, given: Partial<ControlledPage> = {}): ControlledPage {
   let view: PageView | null = null;
   const size = () => ({ width: (view ?? CONTROL_VIEWPORT).width, height: (view ?? CONTROL_VIEWPORT).height });
-  return {
+  const page: ControlledPage = {
     targetId: "target-1", wire: fakeWire("target-1").wire, url: () => url, title: () => "App", way: () => ({ loading: false, back: false, forward: false }), size,
     view: async (next) => { view = next; sent(next === null ? "view its own" : `view ${next.width}x${next.height}@${next.sharpness}`); },
     input: async (calls) => { for (const line of inputLines(calls)) sent(line); },
     go: async (to) => sent(typeof to === "string" ? to : `go ${to.url}`), navigate: async (to) => sent(`navigate ${to}`), look: async () => undefined,
     evaluate: async () => ({ url, title: "App", text: "", cut: false, elements: [] }), screenshot: async () => ({ data: "", ...size() }), close: () => sent("closed"),
+    windows: () => [], front: () => page,
     ...given,
   };
+  return page;
 }
 
 export interface Forwarded { method: string; params: Record<string, unknown>; sessionId: string }
 
-export function fakeWire(targetId = "page-1") {
+/** Its sessions are named by `session` and a number: another one for a window beside its page. */
+export function fakeWire(targetId = "page-1", session = "agent-session") {
   const forwarded: Forwarded[] = [];
   const cancelled: string[] = [];
   const attached: string[] = [];
@@ -52,7 +55,7 @@ export function fakeWire(targetId = "page-1") {
   let attachFails = false;
   const wire: PageWire = {
     targetId,
-    attach: async () => {
+    attach: async (begins) => {
       if (attachFails) {
         attachFails = false;
         throw new Error("Target.attachToTarget got no answer");
@@ -61,9 +64,9 @@ export function fakeWire(targetId = "page-1") {
       attachGate = null;
       gate?.asked.resolve();
       await gate?.opened.promise;
-      const id = `agent-session-${attached.length + 1}`;
+      const id = `${session}-${attached.length + 1}`;
       attached.push(id);
-      return id;
+      return begins(id);
     },
     detach: (id) => { detached.push(id); },
     forward: (method, params, sessionId, answer) => {

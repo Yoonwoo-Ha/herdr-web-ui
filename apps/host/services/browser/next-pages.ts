@@ -7,7 +7,7 @@ import type { Answer, Deed, Pages } from "../../../../next/server/browser.ts";
 import { type ControlFrame, ONE_CHARACTER } from "../../../../packages/protocol/browser-control.ts";
 import type { BrowserControls } from "./browser-control.ts";
 import { BrowserPanelRefused, type PanelRefusal } from "./browser-panels.ts";
-import type { ControlledPage, InputCall } from "./headless-page.ts";
+import type { ControlledPage, InputCall, PageWindow } from "./headless-page.ts";
 import { markedScript, shapeScript } from "./page-scripts.ts";
 
 const WHY: Partial<Record<PanelRefusal, Extract<Answer, { type: "failed" }>["why"]>> = {
@@ -83,14 +83,18 @@ interface Mouse { shape?: string | undefined; at?: readonly [x: number, y: numbe
 
 /** The empty page that every one begins as has no name. Its title stays for a while once the address of the first one is told. */
 const named = (name = ""): string => name === "about:blank" ? "" : name;
-const nameOf = (page: ControlledPage | null): { url: string; title: string } => ({ url: named(page?.url()), title: named(page?.title()) });
+/** What stands in front, by its name: a window has one also while it is empty. */
+const nameOf = (page: ControlledPage | null): { url: string; title: string } => {
+  const front = page?.front() ?? null, url = front?.url() ?? "", title = front?.title() ?? "";
+  return front === page ? { url: named(url), title: named(title) } : { url, title };
+};
 
 export function nextPages(controls: BrowserControls): Pages {
   /** Told of what the controls do not know: the shape of a mouse. */
   let changed = (): void => {};
-  /** By page: what was sent to it last, and what is read there now, for which the next waits. */
-  const sent = new WeakMap<ControlledPage, Promise<unknown>>(), read = new WeakMap<ControlledPage, Promise<unknown>>();
-  const mice = new WeakMap<ControlledPage, Mouse>();
+  /** By page, as by each window of one: what was sent to it last, and what is read there now, for which the next waits. */
+  const sent = new WeakMap<PageWindow, Promise<unknown>>(), read = new WeakMap<PageWindow, Promise<unknown>>();
+  const mice = new WeakMap<PageWindow, Mouse>();
   /** Each picture once, for all who are shown it. */
   const pictures = new WeakMap<ControlFrame, Uint8Array>();
   const bytes = (frame: ControlFrame): Uint8Array => {
@@ -99,7 +103,7 @@ export function nextPages(controls: BrowserControls): Pages {
     return known;
   };
   /** Asks what the mouse looks like where it is by now, once at a time. */
-  async function look(page: ControlledPage, at: NonNullable<Mouse["at"]>): Promise<void> {
+  async function look(page: PageWindow, at: NonNullable<Mouse["at"]>): Promise<void> {
     const mouse = mice.get(page) ?? {};
     mice.set(page, mouse);
     if (mouse.asked) { mouse.at = at; return; }
@@ -121,12 +125,13 @@ export function nextPages(controls: BrowserControls): Pages {
   /** Nobody has a mouse there any more. */
   function leaves(id: string): void {
     const page = controls.takenBy(id);
-    if (!page) return;
-    clearTimeout(mice.get(page)?.again);
-    mice.delete(page);
+    for (const one of page ? [page, ...page.windows()] : []) {
+      clearTimeout(mice.get(one)?.again);
+      mice.delete(one);
+    }
   }
   /** What is marked in the page once all that was sent to it before is there. */
-  function copied(page: ControlledPage): Promise<string | null> {
+  function copied(page: PageWindow): Promise<string | null> {
     const before = Promise.all([sent.get(page), read.get(page)]);
     // once nobody waits for it any more the page hears of no copy: what came after that one is done there by then
     let over = false;
@@ -134,20 +139,22 @@ export function nextPages(controls: BrowserControls): Pages {
     read.set(page, text);
     return text;
   }
-  async function done(pane: string, deed: Deed): Promise<Answer | undefined> {
+  async function done(pane: string, deed: Deed, within?: string): Promise<Answer | undefined> {
     if (deed.type === "open") { await controls.openBeside(pane, deed.url); return; }
-    const id = controls.beside(pane)?.id ?? "", page = controls.takenBy(id);
+    const id = controls.beside(pane)?.id ?? "", whole = controls.takenBy(id);
+    const page = within === undefined || !whole ? whole?.front() : [whole, ...whole.windows()].find(({ targetId }) => targetId === within);
     switch (deed.type) {
       case "take": controls.take(id); return;
       case "give": leaves(id); controls.handBack(id); return;
       case "close": leaves(id); controls.close(id); return;
+      case "close_window": whole?.windows().find(({ targetId }) => targetId === deed.window)?.close(); return;
       case "back": case "forward": case "reload": await page?.go(deed.type); return;
       case "copy": return { type: "copied", n: deed.n, text: page ? await copied(page) : null };
       case "pointer": case "wheel": case "key": case "text": case "composing":
     }
     if (page && read.has(page)) await read.get(page);
     // they may have given it back meanwhile
-    if (!page || controls.takenBy(id) !== page) return;
+    if (!page || controls.takenBy(id) !== whole) return;
     const { width, height } = page.size(), given = page.input([inputOf(deed, { width, height })]).catch(() => undefined);
     sent.set(page, given);
     // whoever presses or writes hears no answer: what came of it is what the page shows
@@ -158,10 +165,11 @@ export function nextPages(controls: BrowserControls): Pages {
     of(pane) {
       const beside = controls.beside(pane);
       if (!beside) return null;
-      const { id, page, frame, drawnAt, taken, held, driven, reason } = beside, { url, title } = nameOf(page);
-      const pictured = drawnAt === undefined || named(drawnAt) === url ? undefined : named(drawnAt);
+      const { id, page, frame, drawnAt, drawnIn, taken, held, driven, reason } = beside, { url, title } = nameOf(page), front = page?.front();
+      const pictured = drawnAt === undefined || named(drawnAt) === named(url) ? undefined : named(drawnAt), shape = taken && front ? mice.get(front)?.shape : undefined;
       // one that is being opened is on its way
-      return { id, held, page: { url, title, pictured, ...page?.way() ?? { loading: true, back: false, forward: false }, taken, driven, reason, shape: taken && page ? mice.get(page)?.shape : undefined }, picture: frame && bytes(frame) };
+      const way = front?.way() ?? { loading: true, back: false, forward: false }, window = page && front !== page ? true : undefined;
+      return { id, held, page: { url, title, pictured, ...way, taken, driven, reason, shape, front: front?.targetId, window, blank: frame ? undefined : true }, picture: frame && bytes(frame), drawnIn };
     },
     left: () => controls.left().map(({ id, pane, page }) => ({ id, pane, ...nameOf(page) })),
     listen(hear) {
@@ -172,6 +180,6 @@ export function nextPages(controls: BrowserControls): Pages {
       if (!room) leaves(page);
       return controls.resize(page, room);
     },
-    does: (pane, deed) => done(pane, deed).catch((error: unknown) => ({ type: "failed", why: error instanceof BrowserPanelRefused ? WHY[error.code] ?? "failed" : "failed" })),
+    does: (pane, deed, within) => done(pane, deed, within).catch((error: unknown) => ({ type: "failed", why: error instanceof BrowserPanelRefused ? WHY[error.code] ?? "failed" : "failed" })),
   };
 }

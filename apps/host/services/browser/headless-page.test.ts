@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { ControlFrame } from "../../../../packages/protocol/browser-control.ts";
 import { withEnv, withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { AgentCdp } from "./agent-cdp.ts";
-import { AgentBrowser, wheeled } from "./headless-page.ts";
+import { AgentBrowser, wheeled, type PageWindow } from "./headless-page.ts";
 
 it("refuses at once a browser that cannot be started, rather than waiting on it, and tries again for the next page", () => withTempDir("ovis-headless-", async (dir) => {
   const chrome = join(dir, "chrome");
@@ -43,7 +43,11 @@ it("refuses at once a browser that cannot be started, rather than waiting on it,
  * it draw the page as it is once more. A page given another size than its first is drawn as a JPEG that says so in its
  * header, one change of it in a size of its own as a script asks (`1 900x600`).
  * It writes each call on a session to `asked.log` too, as JSON: when, the session, the method and what it named.
- * As Chrome does: a page whose address says `slow` stays on its way until it is stopped, and does not say meanwhile where
+ * As Chrome does: a page or a window of one comes with a session on it, and waits for the word to run. The script `window`
+ * opens one, `window slow` one whose page takes long to come and that shows nothing before, and `window left` one that names
+ * nobody as its opener, as a click with Ctrl does; `end` closes the one it runs in. Each has pictures and an address of its own.
+ * `window Target.attachToTarget` opens one that closes with the answer to that call, both in one go.
+ * As Chrome does, too: a page whose address says `slow` stays on its way until it is stopped, and does not say meanwhile where
  * it is scrolled to. A wheel of 404 pixels and a size as wide get no answer, as some that is under way as another page
  * comes, nor does one that is sent to the address `404`, as by a server that says nothing. A picture
  * of a page whose address says `long` is taken until the next script, ends with the page in the size it began in, and is
@@ -82,45 +86,59 @@ const closed = () => {
 };
 process.on("SIGTERM", () => { note("SIGTERM"); if (how !== "hangs") process.exit(0); });
 const answers = {
-  "Target.createTarget": { targetId: "page-1" },
   "Browser.getVersion": { protocolVersion: "1.3", product: (how === "shell" ? "Headless" : "") + "Chrome/159.0.8154.6", revision: "@1", userAgent: "HeadlessChrome/159.0.0.0", jsVersion: "15.9" },
   "Runtime.evaluate": { result: { type: "undefined" } },
   "Page.getLayoutMetrics": { cssVisualViewport: { pageX: 0, pageY: 300 } },
 };
 let sessions = 0;
-const send = (message) => writeSync(4, JSON.stringify(message) + "\0");
-let changes = 0;
-/** how large the page is shown, and how many dots its screen has to a pixel of that */
-let room = [1280, 800], ratio = 1;
-const dots = () => room.map((pixels) => Math.ceil(pixels * ratio)).join("x");
-/** where the page was, and is, and its title, which Chrome tells by itself only as the page comes: its address, that is */
-const past = { currentIndex: 0, entries: [{ id: 1, url: "about:blank" }] };
-let title = "";
-const info = (as = title) => ({ targetInfo: { targetId: "page-1", type: "page", url: past.entries[past.currentIndex].url, title: as, attached: true, browserContextId: "context-1" } });
+let together = null;
+const send = (message) => { const text = JSON.stringify(message) + "\0"; if (together === null) writeSync(4, text); else together += text; };
+/** how many dots the screen has to a pixel */
+let ratio = 1;
+/**
+ * A page: its changes, how large it is shown, where it was and is, and its title, which Chrome tells by itself only as the page comes: its
+ * address, that is. By each session, its screencast by the frames that wait for their acknowledgement; the pictures that are being taken;
+ * and the sessions that asked to hear of it.
+ */
+const pages = new Map(), on = new Map();
+const make = (targetId, url, openerId) => {
+  const page = { targetId, openerId, changes: 0, room: [1280, 800], past: { currentIndex: 0, entries: [{ id: 1, url }] }, title: "", casts: new Map(), taking: [], hear: new Set() };
+  pages.set(targetId, page);
+  return page;
+};
+const attach = (page) => { const sessionId = "session-" + ++sessions; on.set(sessionId, page); return sessionId; };
+const dots = (page) => page.room.map((pixels) => Math.ceil(pixels * ratio)).join("x");
+const info = (page, as = page.title) => ({ targetInfo: { targetId: page.targetId, type: "page", url: page.past.entries[page.past.currentIndex].url, title: as, attached: true, browserContextId: "context-1", ...(page.openerId && { openerId: page.openerId }) } });
+/** as Chrome does with Target.setAutoAttach, which has it wait */
+const comes = (page) => {
+  send({ method: "Target.targetCreated", params: info(page) });
+  send({ method: "Target.attachedToTarget", params: { sessionId: attach(page), waitingForDebugger: true, ...info(page) } });
+};
 const sized = (text) => { const [w, h] = text.split("x").map(Number); return Buffer.from([255, 216, 255, 192, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255]); };
-const picture = (sessionId, as = dots()) => Buffer.concat([...(as === "1280x800" ? [] : [sized(as)]), Buffer.from(sessionId + (changes > 0 ? " change " + changes : ""))]).toString("base64");
-// each session's screencast, by the frames that wait for their acknowledgement
-const casts = new Map();
+const picture = (sessionId, as = dots(on.get(sessionId))) => Buffer.concat([...(as === "1280x800" ? [] : [sized(as)]), Buffer.from(sessionId + (on.get(sessionId).changes > 0 ? " change " + on.get(sessionId).changes : ""))]).toString("base64");
 const draw = (sessionId, as) => {
-  const waiting = casts.get(sessionId);
+  const { casts } = on.get(sessionId), waiting = casts.get(sessionId);
   if (waiting === 3) return;
   casts.set(sessionId, waiting + 1);
   send({ method: "Page.screencastFrame", params: { data: picture(sessionId, as), sessionId: 1, metadata: { deviceWidth: 1280, deviceHeight: 800, scrollOffsetX: 0, scrollOffsetY: 200 } }, sessionId });
 };
-/** the pictures that are being taken */
-const taking = [];
-// the sessions that asked to hear of the page
-const hear = new Set();
-const say = (method, params) => { for (const sessionId of hear) send({ method, params, sessionId }); };
-const arrive = (named) => {
-  const { url } = past.entries[past.currentIndex];
-  title = named;
-  taking.length = 0;
-  send({ method: "Target.targetInfoChanged", params: info(url) });
-  say("Page.frameStartedLoading", { frameId: "page-1" });
-  say("Page.frameNavigated", { frame: { id: "page-1", url } });
-  if (!url.includes("slow")) say("Page.frameStoppedLoading", { frameId: "page-1" });
+const say = (page, method, params) => { for (const sessionId of page.hear) send({ method, params, sessionId }); };
+const arrive = (page, named) => {
+  const { url } = page.past.entries[page.past.currentIndex], frameId = page.targetId;
+  page.title = named;
+  page.taking.length = 0;
+  send({ method: "Target.targetInfoChanged", params: info(page, url) });
+  say(page, "Page.frameStartedLoading", { frameId });
+  say(page, "Page.frameNavigated", { frame: { id: frameId, url } });
+  if (!url.includes("slow")) say(page, "Page.frameStoppedLoading", { frameId });
 };
+/** a page that is closed: its sessions end, and what they were asked last is not answered */
+const ends = (page) => {
+  if (!pages.delete(page.targetId)) return;
+  for (const [sessionId, its] of on) if (its === page) { on.delete(sessionId); send({ method: "Target.detachedFromTarget", params: { sessionId, targetId: page.targetId } }); }
+  send({ method: "Target.targetDestroyed", params: { targetId: page.targetId } });
+};
+let made = 0;
 let buffer = "";
 const input = createReadStream(null, { fd: 3, encoding: "utf8" });
 input.on("data", (chunk) => {
@@ -130,48 +148,70 @@ input.on("data", (chunk) => {
     buffer = buffer.slice(at + 1);
     // a call on a session names it, and a detach the session it ends
     note(method + (sessionId ? " @" + sessionId : "") + (method === "Target.detachFromTarget" ? " " + params.sessionId : ""));
-    if (sessionId || /^Emulation|createTarget/.test(method)) appendFileSync(join(dirname(profile), "asked.log"), JSON.stringify([Date.now(), sessionId ?? "browser", method, params]) + "\n");
+    if (sessionId || /^(Emulation|Target)/.test(method)) appendFileSync(join(dirname(profile), "asked.log"), JSON.stringify([Date.now(), sessionId ?? "browser", method, params]) + "\n");
     if (method === how && !method.endsWith("Screen")) process.kill(process.pid, "SIGKILL");
     if (method === how || (how === "Emulation.addScreen" && method === "Emulation.updateScreen")) { send({ id, error: { code: -32601, message: "'" + method + "' wasn't found" } }); continue; }
     if (method === "Emulation.addScreen") { send({ id, result: { screenInfo: { id: "screen at " + params.left } } }); continue; }
     if (method === "Emulation.updateScreen" && how !== "blurred") ratio = params.devicePixelRatio;
-    if (method === "Emulation.setVisibleSize" || (method === "Emulation.setDeviceMetricsOverride" && !params.dontSetVisibleSize)) room = [params.width, params.height];
-    if (method === "Page.enable") hear.add(sessionId);
+    const page = on.get(sessionId);
+    if (sessionId && !page) { send({ id, error: { code: -32001, message: "Session with given id not found." } }); continue; }
+    if (method === "Target.createTarget") { const { targetId } = make("page-" + ++made, "about:blank"); comes(pages.get(targetId)); send({ id, result: { targetId } }); continue; }
+    if (method === "Target.closeTarget") { send({ id, result: { success: true } }); if (pages.has(params.targetId)) ends(pages.get(params.targetId)); continue; }
+    const brief = pages.get(params?.targetId);
+    if (brief?.past.entries[0].url === method) {
+      together = "";
+      send({ id, result: method === "Target.attachToTarget" ? { sessionId: attach(brief) } : info(brief) });
+      ends(brief);
+      writeSync(4, together);
+      together = null;
+      continue;
+    }
+    if (method === "Target.attachToTarget") { send({ id, result: { sessionId: attach(pages.get(params.targetId)) } }); continue; }
+    if (method === "Target.getTargetInfo") { if (pages.has(params.targetId)) send({ id, result: info(pages.get(params.targetId)) }); else send({ id, error: { code: -32602, message: "No target with given id found" } }); continue; }
+    if (method === "Emulation.setVisibleSize" || (method === "Emulation.setDeviceMetricsOverride" && !params.dontSetVisibleSize)) page.room = [params.width, params.height];
+    if (method === "Page.enable") page.hear.add(sessionId);
+    const { past, casts, taking } = page ?? {}, url = past?.entries[past.currentIndex].url ?? "";
     if (method === "Page.getNavigationHistory") { send({ id, result: past }); continue; }
-    if (method === "Target.getTargetInfo") { send({ id, result: info() }); continue; }
     if (params?.deltaY === 404 || params?.width === 404 || params?.url === "https://example.com/404" || (method === "Browser.close" && how === "hangs")) continue;
-    if (method === "Page.getLayoutMetrics" && past.entries[past.currentIndex].url.includes("slow")) continue;
+    if (method === "Page.getLayoutMetrics" && url.includes("slow")) continue;
     // each session's events come with its ID: a frame for a screencast, a context for Runtime.enable before its answer
     if (method === "Runtime.enable" && sessionId) send({ method: "Runtime.executionContextCreated", params: { context: { id: 1 } }, sessionId });
     // a call Chrome leaves unanswered, as a promise that never settles leaves Runtime.awaitPromise
     if (method === "Runtime.awaitPromise") continue;
     if (method === "Page.captureScreenshot") {
-      const before = room;
+      const before = page.room;
       taking.push(() => {
-        room = before;
+        page.room = before;
         for (const session of casts.keys()) draw(session);
         send({ id, result: { data: picture(sessionId) } });
       });
     }
-    if (method === "Runtime.evaluate" || !past.entries[past.currentIndex].url.includes("long")) for (const done of taking.splice(0)) done();
+    if (page && (method === "Runtime.evaluate" || !url.includes("long"))) for (const done of taking.splice(0)) done();
     if (method === "Page.captureScreenshot") continue;
-    send({ id, result: method === "Target.attachToTarget" ? { sessionId: "session-" + ++sessions } : answers[method] ?? {} });
+    // what a script does that closes its window is not answered any more
+    if (method === "Runtime.evaluate" && params.expression === "end") { ends(page); continue; }
+    if (method === "Runtime.evaluate" && params.expression.startsWith("window")) {
+      const kind = params.expression.split(" ")[1];
+      if (kind === "left") say(page, "Page.frameRequestedNavigation", { frameId: page.targetId, disposition: "newTab", url: "https://example.com/left" });
+      comes(make("window-" + ++made, kind ?? "", kind === "left" ? undefined : page.targetId));
+    }
+    send({ id, result: answers[method] ?? {} });
     // a navigation of any session changes the page's target, its address and its title
     if (method === "Page.navigate") {
       past.entries.splice(++past.currentIndex, Infinity, { id: past.entries.length + 1, url: params.url });
-      arrive("Opened " + params.url);
+      arrive(page, "Opened " + params.url);
     }
     if (method === "Page.navigateToHistoryEntry") {
       past.currentIndex = past.entries.findIndex((entry) => entry.id === params.entryId);
-      arrive("Back at " + past.entries[past.currentIndex].url);
+      arrive(page, "Back at " + past.entries[past.currentIndex].url);
     }
-    if (method === "Page.stopLoading") say("Page.frameStoppedLoading", { frameId: "page-1" });
-    if (method === "Page.startScreencast") { casts.set(sessionId, 0); draw(sessionId); }
+    if (method === "Page.stopLoading") say(page, "Page.frameStoppedLoading", { frameId: page.targetId });
+    if (method === "Page.startScreencast") { casts.set(sessionId, 0); if (!url.includes("slow")) draw(sessionId); }
     if (method === "Page.screencastFrameAck" && casts.has(sessionId)) casts.set(sessionId, casts.get(sessionId) - 1);
     if (method === "Runtime.evaluate") {
       const [times, as] = params.expression.split(" ");
       for (let left = Number(times); left > 0; left--) {
-        if (as !== "same") changes += 1;
+        if (as !== "same") page.changes += 1;
         for (const session of casts.keys()) draw(session, as === "same" ? undefined : as);
       }
     }
@@ -249,9 +289,9 @@ it.skipIf(process.platform === "win32")("closes the browser over its pipe, with 
 
 it.skipIf(process.platform === "win32")("gives an agent's own connection a session of its own on the page: it hears none of the panel's frames, and the panel none of its events", () => withFakeBrowser("", async ({ browser, heard, gone }) => {
   const frames: ControlFrame[] = [];
-  const page = await browser.openPage({ onFrame: (frame) => frames.push(frame), onExit: () => undefined });
+  const page = await browser.openPage({ onFrame: (frame) => frames.push(frame!), onExit: () => undefined });
   const sent: { id?: number; method?: string; sessionId?: string; result?: unknown; error?: { code: number } }[] = [];
-  const agent = new AgentCdp(page.wire, { did: () => undefined }, { send: (text) => sent.push(JSON.parse(text)), close: () => undefined });
+  const agent = new AgentCdp(page, { did: () => undefined }, { send: (text) => sent.push(JSON.parse(text)), close: () => undefined });
   /** waits, for at most 2 s, until `done` says the agent was sent what it waits for */
   const told = async (done: () => boolean): Promise<void> => {
     for (let tries = 0; tries < 200 && !done(); tries++) await Bun.sleep(10);
@@ -286,9 +326,27 @@ it.skipIf(process.platform === "win32")("gives an agent's own connection a sessi
   expect(calls).not.toContain("Page.stopScreencast @session-1");
 }));
 
+it.skipIf(process.platform === "win32")("tells an agent's tool of no window that has closed by then, and of the end of one that closed as soon as it had a session there", () => withFakeBrowser("", async ({ browser, gone }) => {
+  const sent: { id?: number; method?: string; params?: { targetInfo?: { targetId: string }; targetId?: string } }[] = [];
+  const page = await browser.openPage({ ...EVENTS, onWindow: (window) => agent.came(window) });
+  const agent = new AgentCdp(page, { did: () => undefined }, { send: (text) => sent.push(JSON.parse(text)), close: () => undefined });
+  const told = (targetId: string): string[] => sent.flatMap(({ method, params }) => method && (params?.targetInfo?.targetId ?? params?.targetId) === targetId ? [method] : []);
+  agent.handle(JSON.stringify({ id: 1, method: "Target.setDiscoverTargets", params: { discover: true } }));
+  await until(() => sent.some(({ id }) => id === 1));
+  await page.evaluate("window Target.getTargetInfo");
+  agent.handle(JSON.stringify({ id: 2, method: "Target.setAutoAttach", params: { autoAttach: true, waitForDebuggerOnStart: true, flatten: true } }));
+  await until(() => sent.some(({ id }) => id === 2));
+  await page.evaluate("window Target.attachToTarget");
+  await until(() => told("window-3").includes("Target.detachedFromTarget"));
+  expect([page.windows(), told("window-2"), told("window-3")]).toEqual([[], [], ["Target.targetCreated", "Target.attachedToTarget", "Target.detachedFromTarget", "Target.targetDestroyed"]]);
+  agent.close();
+  page.close();
+  await gone();
+}));
+
 it.skipIf(process.platform === "win32")("shows a page that rests as it is, though Chrome dropped its last changes, and asks for it only after frames that came close together", () => withFakeBrowser("", async ({ browser, heard, gone }) => {
   const frames: string[] = [];
-  const page = await browser.openPage({ onFrame: ({ data }) => frames.push(Buffer.from(data.slice("data:image/jpeg;base64,".length), "base64").toString()), onExit: () => undefined });
+  const page = await browser.openPage({ onFrame: (frame) => frames.push(Buffer.from(frame!.data.slice("data:image/jpeg;base64,".length), "base64").toString()), onExit: () => undefined });
   const calls = (method: string): number => heard().filter((line) => line === `${method} @session-1`).length;
   /** waits until the browser heard `count` acknowledgements, and what the server sent with the last of them */
   const acknowledged = async (count: number): Promise<void> => {
@@ -329,7 +387,7 @@ const screen = (devicePixelRatio: number) => ({ screenId: "screen at 1280", widt
 
 it.skipIf(process.platform === "win32")("gives the page the size of the window that shows it, on a screen as sharp as that one's, and its own again", () => withFakeBrowser("", async ({ browser, asked, gone }) => {
   const frames: ControlFrame[] = [];
-  const page = await browser.openPage({ ...EVENTS, onFrame: (frame) => frames.push(frame) });
+  const page = await browser.openPage({ ...EVENTS, onFrame: (frame) => frames.push(frame!) });
   const shown = () => frames.map((frame) => [frame.width, frame.height, drawn(frame)]);
   await until(() => frames.length === 1);
   void page.view({ width: 700, height: 500, sharpness: 2 });
@@ -370,7 +428,7 @@ it.skipIf(process.platform === "win32")("gives each page a window on a screen of
 }));
 
 it.skipIf(process.platform === "win32")("draws a very large window less sharp, shown smaller on its screen, and takes a picture for the page's that Chrome made a dot larger", () => withFakeBrowser("", async ({ browser, asked, gone }) => {
-  const frames: ControlFrame[] = [], page = await browser.openPage({ ...EVENTS, onFrame: (frame) => frames.push(frame) });
+  const frames: ControlFrame[] = [], page = await browser.openPage({ ...EVENTS, onFrame: (frame) => frames.push(frame!) });
   for (const view of [{ width: 2000, height: 500, sharpness: 3 }, { width: 4000, height: 4000, sharpness: 2 }, { width: 1000, height: 900, sharpness: 0.75 }, { width: 561, height: 705, sharpness: 1.25 }]) {
     void page.view(view);
     await until(() => frames.at(-1)?.width === view.width);
@@ -384,7 +442,7 @@ it.skipIf(process.platform === "win32")("draws a very large window less sharp, s
 }));
 
 it.skipIf(process.platform === "win32")("shows the page smaller on a screen sharper than the window where that has to have a whole number, as on a Mac, and never larger", () => withFakeBrowser("mac", async ({ browser, asked, gone }) => {
-  const frames: ControlFrame[] = [], page = await browser.openPage({ ...EVENTS, onFrame: (frame) => frames.push(frame) });
+  const frames: ControlFrame[] = [], page = await browser.openPage({ ...EVENTS, onFrame: (frame) => frames.push(frame!) });
   void page.view({ width: 700, height: 500, sharpness: 1.5 });
   await until(() => frames.at(-1)?.width === 700);
   await page.input([["Input.dispatchMouseEvent", { type: "mouseMoved", x: 10, y: 20 }]]);
@@ -399,7 +457,7 @@ it.skipIf(process.platform === "win32")("shows the page smaller on a screen shar
 
 it.skipIf(process.platform === "win32")("draws none sharper than one dot to a pixel where Chrome gives no screen, cannot make it sharper, or takes that and draws it as before", async () => {
   for (const [how, asks, window] of [["shell", 0, false], ["Emulation.addScreen", 0, false], ["Emulation.updateScreen", 1, true], ["blurred", 2, true]] as const) await withFakeBrowser(how, async ({ browser, asked, gone }) => {
-    const frames: ControlFrame[] = [], page = await browser.openPage({ ...EVENTS, onFrame: (frame) => frames.push(frame) });
+    const frames: ControlFrame[] = [], page = await browser.openPage({ ...EVENTS, onFrame: (frame) => frames.push(frame!) });
     for (const [width, height] of [[700, 500], [800, 500], [4000, 4000]] as const) {
       void page.view({ width, height, sharpness: 2 });
       await until(() => frames.at(-1)?.width === width);
@@ -416,7 +474,7 @@ it.skipIf(process.platform === "win32")("draws none sharper than one dot to a pi
 
 it.skipIf(process.platform === "win32")("gives the page a size that comes while a picture is taken of it only after that, as Chrome sets it back then, and counts input in the one it has", () => withFakeBrowser("mac", async ({ browser, asked, gone }) => {
   const frames: ControlFrame[] = [];
-  const page = await browser.openPage({ ...EVENTS, onFrame: (frame) => frames.push(frame) });
+  const page = await browser.openPage({ ...EVENTS, onFrame: (frame) => frames.push(frame!) });
   void page.go({ url: "https://example.com/long" });
   await until(() => page.url() !== "about:blank");
   void page.view({ width: 700, height: 500, sharpness: 1.5 });
@@ -472,7 +530,7 @@ it.skipIf(process.platform === "win32")("gives up a picture that another page le
 
 it.skipIf(process.platform === "win32")("lets an agent's own connection count in the page's pixels while a window shows the page sharper, and not take its size from it", () => withFakeBrowser("mac", async ({ browser, asked, gone }) => {
   const page = await browser.openPage(EVENTS);
-  const session = await page.wire.attach();
+  const session = await page.wire.attach((id) => id);
   const ask = (method: string, params: Record<string, unknown> = {}) => new Promise<unknown>((resolve) => page.wire.forward(method, params, session, resolve));
   const point = { type: "mouseMoved", x: 10, y: 20 }, touch = { type: "touchStart", touchPoints: [{ x: 1, y: 2, force: 1 }] }, drag = { type: "drop", x: 10, y: 20, data: {} };
   // as it asks for them, while no window does
@@ -509,6 +567,143 @@ it.skipIf(process.platform === "win32")("takes a picture for an agent in a windo
   await page.screenshot();
   expect(asked("Page.captureScreenshot").map(({ params }) => params).find(({ format }) => format === "png")).toEqual({ format: "png", clip: { x: 0, y: 200, width: 700, height: 500, scale: 0.5 } });
   page.close();
+  await gone();
+}));
+
+it.skipIf(process.platform === "win32")("shows a window that the page opens in front of it, in the page's size from before it runs, until it closes: then the page is shown as it is by then", () => withFakeBrowser("", async ({ browser, asked, heard, gone }) => {
+  const frames: ControlFrame[] = [], opened: PageWindow[] = [];
+  const page = await browser.openPage({ ...EVENTS, onFrame: (frame) => frames.push(frame!), onWindow: (window) => opened.push(window) });
+  void page.view({ width: 700, height: 500, sharpness: 2 });
+  await page.evaluate("1");
+  await until(() => drawn(frames.at(-1)!) === "session-1 change 1");
+  await page.evaluate("window");
+  await until(() => page.front() !== page);
+  const window = page.front();
+  expect([opened, page.windows()]).toEqual([[window], [window]]);
+  await until(() => drawn(frames.at(-1)!) === "session-2");
+  // it stands still until its last word, and with it the page that opened it: it was asked nothing whose answer is waited for
+  const calls = heard().filter((line) => line.endsWith(" @session-2")).map((line) => line.split(" ")[0]);
+  expect(calls.slice(0, 5)).toEqual(["Page.enable", "Emulation.setFocusEmulationEnabled", "Emulation.setDeviceMetricsOverride", "Page.startScreencast", "Runtime.runIfWaitingForDebugger"]);
+  expect(asked("Emulation.setDeviceMetricsOverride", "session-2").map(({ method, params }) => ({ method, params }))).toEqual([metrics(700, 500, 2)]);
+  // the page behind goes on and is not shown; its pictures are not acknowledged either, for which Chrome draws three more at most
+  const acknowledged = asked("Page.screencastFrameAck").length;
+  for (let change = 0; change < 9; change++) await page.evaluate("1");
+  await window.evaluate("1");
+  await until(() => drawn(frames.at(-1)!) === "session-2 change 1");
+  await until(() => asked("Page.screencastFrameAck", "session-2").length === 2);
+  expect(frames.map(drawn).filter((shown) => shown.startsWith("session-1"))).toEqual(["session-1", "session-1 change 1"]);
+  expect(asked("Page.screencastFrameAck").length - acknowledged).toBe(0);
+  // what it was asked as it closed is over
+  void page.view({ width: 800, height: 600, sharpness: 2 });
+  const input = window.input([wheeled(1, 1, 0, 404)]);
+  expect(await window.evaluate("end").catch(({ message }: Error) => message)).toBe("the window closed");
+  await input;
+  expect([page.front(), page.windows()]).toEqual([page, []]);
+  await until(() => drawn(frames.at(-1)!) === "session-1 change 10" && frames.at(-1)!.width === 800);
+  expect([drawn(frames.at(-1)!), page.size()]).toEqual(["session-1 change 10", { width: 800, height: 600 }]);
+  page.close();
+  await gone();
+}));
+
+it.skipIf(process.platform === "win32")("says that a window whose page takes long to come shows nothing yet, and shows the one that is in front once that closed", () => withFakeBrowser("", async ({ browser, asked, gone }) => {
+  const frames: (string | null)[] = [], page = await browser.openPage({ ...EVENTS, onFrame: (frame) => frames.push(frame && drawn(frame)) });
+  await until(() => frames.length === 1);
+  await page.evaluate("window");
+  await until(() => frames.at(-1) === "session-2");
+  await page.evaluate("window slow");
+  await until(() => frames.at(-1) === null);
+  // it would say nothing before its page has come, and everything after that would wait for it
+  expect(asked("Page.captureScreenshot", "session-3")).toEqual([]);
+  expect(page.windows().map(({ targetId }) => targetId)).toEqual(["window-2", "window-3"]);
+  page.front().close();
+  expect(frames).toEqual(["session-1", "session-2", null, "session-2"]);
+  page.windows()[0]!.close();
+  expect(frames.at(-1)).toBe("session-1");
+  await until(() => asked("Target.closeTarget", "browser").length === 2);
+  expect(asked("Target.closeTarget", "browser").map(({ params }) => params["targetId"])).toEqual(["window-3", "window-2"]);
+  page.close();
+  await gone();
+}));
+
+it.skipIf(process.platform === "win32")("shows no picture of the page any more for a window that has drawn none of its own size yet, however many others that draws", () => withFakeBrowser("", async ({ browser, gone }) => {
+  const frames: (ControlFrame | null)[] = [], page = await browser.openPage({ ...EVENTS, onFrame: (frame) => frames.push(frame) });
+  void page.view({ width: 700, height: 500, sharpness: 1 });
+  await until(() => frames.at(-1)?.width === 700);
+  await page.evaluate("window slow");
+  await until(() => page.front() !== page);
+  // they come one after another, as while somebody makes the panel larger
+  for (let tries = 0; tries < 200 && frames.at(-1) !== null; tries++) { await page.front().evaluate("1 900x600"); await Bun.sleep(10); }
+  expect(frames.at(-1)).toBeNull();
+  await page.front().evaluate("1");
+  await until(() => frames.at(-1) !== null);
+  expect(frames.at(-1)?.width).toBe(700);
+  page.close();
+  await gone();
+}));
+
+it.skipIf(process.platform === "win32")("shows a window where Chrome draws none sharper, whether it came before that was found out or after", () => withFakeBrowser("blurred", async ({ browser, gone }) => {
+  const frames: (string | null)[] = [], page = await browser.openPage({ ...EVENTS, onFrame: (frame) => frames.push(frame && drawn(frame)) });
+  void page.view({ width: 700, height: 500, sharpness: 2 });
+  for (const session of ["session-2", "session-3"]) {
+    await page.evaluate("window");
+    await until(() => frames.at(-1) === session);
+    expect(frames.at(-1)).toBe(session);
+  }
+  page.close();
+  await gone();
+}));
+
+it.skipIf(process.platform === "win32")("says where the page was as its picture was drawn that is shown again once a window has closed", () => withFakeBrowser("", async ({ browser, gone }) => {
+  const frames: [shown: string | null, at?: string | undefined][] = [], page = await browser.openPage({ ...EVENTS, onFrame: (frame, at) => frames.push([frame && drawn(frame), at]) });
+  const goes = async (url: string): Promise<void> => { void page.go({ url }); await until(() => page.url() === url); }, [first, next] = ["https://example.com/", "https://example.com/signed-in"];
+  await goes(first);
+  await page.evaluate("1");
+  await until(() => frames.at(-1)![0] === "session-1 change 1");
+  await page.evaluate("window");
+  await until(() => page.front() !== page);
+  await goes(next);
+  page.front().close();
+  expect([page.front().url(), frames.at(-1)]).toEqual([next, ["session-1 change 1", first]]);
+  page.close();
+  await gone();
+}));
+
+it.skipIf(process.platform === "win32")("keeps nothing of a window that has closed", () => withFakeBrowser("", async ({ browser, gone }) => {
+  const page = await browser.openPage(EVENTS), { pipe, tabs } = (await browser["current"])!, kept = (): number[] => [pipe["listeners"].size, ...[...tabs].map(({ known }) => known.size)], before = kept();
+  for (let times = 0; times < 3; times++) {
+    await page.evaluate("window");
+    await until(() => page.front() !== page);
+    expect(kept()[0]).toBeGreaterThan(before[0]!);
+    jest.useFakeTimers();
+    page.front().close();
+    // what it opened last may still come for a while
+    jest.advanceTimersByTime(2_000);
+    jest.useRealTimers();
+    expect(kept()).toEqual(before);
+  }
+  page.close();
+  await gone();
+}));
+
+it.skipIf(process.platform === "win32")("gives a window that names no page to the only one that has just asked for one, and closes one that may be another's, or one too many, only once it runs", () => withFakeBrowser("", async ({ browser, heard, asked, gone }) => {
+  const [first, second] = [await browser.openPage(EVENTS), await browser.openPage(EVENTS)];
+  const refused = (): string[] => asked("Target.closeTarget", "browser").map(({ params }) => params["targetId"] as string);
+  await first.evaluate("window left");
+  await until(() => first.windows().length === 1);
+  // of these two it is not known whose it is
+  await second.evaluate("window left");
+  await until(() => refused().length === 1);
+  expect([first.windows().length, second.windows().length, refused()]).toEqual([1, 0, ["window-4"]]);
+  // what one of its windows opens is the page's too
+  await first.front().evaluate("window");
+  for (let more = 0; more < 4; more++) await first.evaluate("window");
+  await until(() => refused().length === 2);
+  expect([first.windows().length, second.windows().length, refused()]).toEqual([5, 0, ["window-4", "window-9"]]);
+  // closed while it stands still, it would leave the page that opened it so for good
+  expect(heard().filter((line) => line.startsWith("Target.closeTarget") || line.endsWith("@session-9"))).toEqual(["Target.closeTarget", "Runtime.runIfWaitingForDebugger @session-9", "Target.closeTarget"]);
+  first.close();
+  await until(() => asked("Target.closeTarget", "browser").length === 8);
+  second.close();
   await gone();
 }));
 
@@ -571,7 +766,7 @@ it.skipIf(process.platform === "win32")("counts what a person asked for as under
 
 it.skipIf(process.platform === "win32")("takes a page that draws the same picture again and again less and less often, and loses no last one by that", () => withFakeBrowser("", async ({ browser, asked, gone }) => {
   const frames: string[] = [];
-  const page = await browser.openPage({ ...EVENTS, onFrame: (frame) => frames.push(drawn(frame)) });
+  const page = await browser.openPage({ ...EVENTS, onFrame: (frame) => frames.push(drawn(frame!)) });
   /** how long after these scripts the page was taken as it is, as the browser saw it */
   const taken = async (...scripts: string[]): Promise<number> => {
     const [before, from] = [asked("Page.captureScreenshot").length, asked("Runtime.evaluate").length];
@@ -594,7 +789,7 @@ it.skipIf(process.platform === "win32")("takes a page that draws the same pictur
 
 it.skipIf(process.platform === "win32")("follows the page's address as Chrome tells of it, after a navigation of an agent's own connection too, and asks for the title it then has", () => withFakeBrowser("", async ({ browser, gone }) => {
   const page = await browser.openPage(EVENTS);
-  const session = await page.wire.attach();
+  const session = await page.wire.attach((id) => id);
   const answered = Promise.withResolvers<void>();
   page.wire.forward("Page.navigate", { url: "https://example.com/next" }, session, () => answered.resolve());
   await answered.promise;
@@ -607,7 +802,7 @@ it.skipIf(process.platform === "win32")("follows the page's address as Chrome te
 
 it.skipIf(process.platform === "win32")("drops an agent's call it was told to cancel: no answer comes for it, not even the browser's end", () => withFakeBrowser("", async ({ browser, gone }) => {
   const page = await browser.openPage(EVENTS);
-  const session = await page.wire.attach();
+  const session = await page.wire.attach((id) => id);
   const heard: string[] = [];
   const cancel = page.wire.forward("Runtime.awaitPromise", { promiseObjectId: "1" }, session, () => heard.push("cancelled"));
   page.wire.forward("Runtime.awaitPromise", { promiseObjectId: "2" }, session, (reply) => heard.push("error" in reply ? reply.error.message : "answered"));

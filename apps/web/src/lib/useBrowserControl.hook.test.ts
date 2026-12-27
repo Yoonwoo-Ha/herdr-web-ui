@@ -1,16 +1,16 @@
 import { afterEach, expect, it } from "bun:test";
 import { ApiError } from "@ovis/sdk/host";
 import { act, createElement, useState } from "react";
-import type { ControlState } from "../../../../packages/protocol/browser-control.ts";
+import type { BrowserControl, ControlState, PersonInput } from "../../../../packages/protocol/browser-control.ts";
 import { openPage, type Page } from "./page.fixture.ts";
 import { useBrowserControl, type BrowserControlView } from "./useBrowserControl.ts";
 
 let page: Page | undefined;
 afterEach(async () => { await page?.close(); page = undefined; });
 
-const driven = (seq: number): ControlState => ({
-  seq, frame: { data: "data:image/jpeg;base64,AA", width: 1280, height: 800 },
-  control: { panel_id: "p1", machine_id: "local", runs_in: "pc", profile: "agent", agent: { tab_id: "t1", pane_id: "t1:p1" }, target_id: "x", holder: "agent", url: "https://example.com/", title: "", last_action: null, started_at: 1 },
+const driven = (seq: number, more: Partial<BrowserControl> = {}, frame: ControlState["frame"] = { data: "data:image/jpeg;base64,AA", width: 1280, height: 800 }): ControlState => ({
+  seq, frame,
+  control: { panel_id: "p1", machine_id: "local", runs_in: "pc", profile: "agent", agent: { tab_id: "t1", pane_id: "t1:p1" }, target_id: "x", holder: "agent", url: "https://example.com/", title: "", last_action: null, started_at: 1, ...more },
 });
 
 /** a panel's control reads as the server gets them: each waits until the test answers it */
@@ -22,7 +22,7 @@ function server() {
       reads.push({ after, signal, answer });
       return answer.promise;
     },
-    input: async () => { throw new Error("not asked"); },
+    input: async (_id: string, _input: PersonInput, _meant?: string): Promise<BrowserControl> => { throw new Error("not asked"); },
     handBack: async () => { throw new Error("not asked"); },
   };
   return { reads, requests };
@@ -43,6 +43,7 @@ async function mount(requests: ReturnType<typeof server>["requests"], pauseHidde
   await page.render(createElement(Probe));
   return {
     get state() { return view?.state ?? null; },
+    input(given: PersonInput, seen: string) { view!.input(given, seen); },
     async show(panelId: string | null) { await act(async () => { show(panelId); }); },
     async hide(now: boolean) { hidden = now; await act(async () => { page!.window.document.dispatchEvent(new page!.window.Event("visibilitychange")); }); },
   };
@@ -87,4 +88,33 @@ it("keeps reading while the window is hidden where not asked to pause", async ()
   await act(async () => { reads[0]!.answer.resolve(driven(1)); });
   await mounted.hide(true);
   expect(reads[1]!.signal?.aborted).toBe(false);
+});
+
+it("says with each input what somebody saw as they did it, whatever stands in front by then, but to an Ovis that says nothing of windows", async () => {
+  const { reads, requests } = server(), asked: [string, string | undefined][] = [];
+  requests.input = async (_id, given, meant) => { asked.push([given.kind, meant]); return driven(1).control!; };
+  const mounted = await mount(requests);
+  mounted.input({ kind: "press", key: "a" }, "page");
+  await act(async () => { reads[0]!.answer.resolve(driven(1, { target_id: "page" })); });
+  mounted.input({ kind: "press", key: "a" }, "page");
+  await act(async () => { reads[1]!.answer.resolve(driven(2, { target_id: "window", window: true })); });
+  for (const input of [{ kind: "click", x: 1, y: 2 }, { kind: "text", text: "secret" }, { kind: "scroll", dx: 0, dy: 1 }] as const) mounted.input(input, "page");
+  mounted.input({ kind: "close-window" }, "window");
+  expect(asked).toEqual([["press", undefined], ["click", "page"], ["text", "page"], ["scroll", "page"], ["close-window", "window"]]);
+});
+
+it("turns the wheel in the page or the window that it was turned over, and in no other", async () => {
+  const { reads, requests } = server(), seen: [unknown, string | undefined][] = [], waiting: (() => void)[] = [];
+  requests.input = async (_id, given, meant) => { seen.push([given.kind === "scroll" && given.dy, meant]); await new Promise<void>((done) => { waiting.push(done); }); return driven(1).control!; };
+  const mounted = await mount(requests), turns = (dy: number, over: string): void => mounted.input({ kind: "scroll", dx: 0, dy }, over), taken = async (): Promise<void> => { await act(async () => { waiting.shift()!(); }); };
+  await act(async () => { reads[0]!.answer.resolve(driven(1, { target_id: "page", window: false })); });
+  for (const far of [1, 2, 3]) turns(far, "page");
+  await taken();
+  turns(4, "page");
+  await act(async () => { reads[1]!.answer.resolve(driven(2, { target_id: "window", window: true })); });
+  turns(10, "window");
+  turns(20, "window");
+  await taken();
+  await taken();
+  expect(seen).toEqual([[1, "page"], [5, "page"], [30, "window"]]);
 });

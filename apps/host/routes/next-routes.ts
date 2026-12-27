@@ -127,7 +127,7 @@ function pageDone(message: string | Uint8Array): PageFrame["type"] | undefined {
     case "open": case "take": case "give": case "close": return `browser-${word.type}`;
     // a mouse on its way over it is no action, as on a terminal
     case "pointer": return word.do === "move" ? undefined : "browser-input";
-    case "back": case "forward": case "reload": case "key": case "text": case "composing": case "copy": return "browser-input";
+    case "back": case "forward": case "reload": case "close_window": case "key": case "text": case "composing": case "copy": return "browser-input";
   }
 }
 

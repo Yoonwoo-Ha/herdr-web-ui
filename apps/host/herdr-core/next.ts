@@ -17,8 +17,14 @@ export function nextOvis(stateDir: string, { lost, ...given }: Omit<Host, "kept"
   const own = runtime() === "herdr-core" ? core(coreSocketPath(), openingEnv, null, lost) : herdr(dialAddress(herdrSocketPath()), undefined, undefined, join(stateDir, "next-moved.json"), join(stateDir, "next-ended.json"));
   // today's Ovis knows a pane that went to another workspace by the id herdr gave it there
   const now = (pane: string): string => own.own?.(pane) ?? pane, { counts, stopped } = host;
-  return createNext(own, stateDir, { ...host, muted: (pane, pc) => host.muted(pc === undefined ? now(pane) : pane, pc), finish: (pane) => host.finish(now(pane)), typed: (pane) => host.typed(now(pane)), seen: (pane) => host.seen(now(pane)), ...host.starter && { starter: (pane) => { const by = host.starter?.(now(pane)); return by === undefined || !own.told ? by : own.told(by); } }, ...host.context && { context: (pane) => host.context?.(now(pane)) }, ...host.page && { page: (pane) => host.page?.(now(pane)) }, ...host.handed && { handed: (pane) => host.handed?.(now(pane)) }, ...host.pages && { pages: { ...host.pages, of: (pane) => host.pages!.of(now(pane)), does: (pane, deed) => host.pages!.does(now(pane), deed), left: () => host.pages!.left().map((page) => ({ ...page, pane: own.told?.(page.pane) ?? page.pane })) } }, ...counts && { counts: { ...counts, answering: (pane) => counts.answering(now(pane)) } }, ...stopped && { stopped: stoppedAs(stopped, own) } });
+  return createNext(own, stateDir, { ...host, muted: (pane, pc) => host.muted(pc === undefined ? now(pane) : pane, pc), finish: (pane) => host.finish(now(pane)), typed: (pane) => host.typed(now(pane)), seen: (pane) => host.seen(now(pane)), ...host.starter && { starter: (pane) => { const by = host.starter?.(now(pane)); return by === undefined || !own.told ? by : own.told(by); } }, ...host.context && { context: (pane) => host.context?.(now(pane)) }, ...host.page && { page: (pane) => host.page?.(now(pane)) }, ...host.handed && { handed: (pane) => host.handed?.(now(pane)) }, ...host.pages && { pages: pagesAs(host.pages, own) }, ...counts && { counts: { ...counts, answering: (pane) => counts.answering(now(pane)) } }, ...stopped && { stopped: stoppedAs(stopped, own) } });
 }
+
+/** The pages beside the panes, where these are told by other ids than the runtime has. */
+export const pagesAs = (pages: NonNullable<Host["pages"]>, runtime: Pick<Runtime, "own" | "told">): NonNullable<Host["pages"]> => {
+  const own = (pane: string): string => runtime.own?.(pane) ?? pane;
+  return { ...pages, of: (pane) => pages.of(own(pane)), does: (pane, ...what) => pages.does(own(pane), ...what), left: () => pages.left().map((page) => ({ ...page, pane: runtime.told?.(page.pane) ?? page.pane })) };
+};
 
 /** What a restart stopped, where the panes are told by other ids than the runtime has: one that went to another workspace. */
 export const stoppedAs = (stopped: NonNullable<Host["stopped"]>, runtime: Pick<Runtime, "own" | "told">): NonNullable<Host["stopped"]> => ({

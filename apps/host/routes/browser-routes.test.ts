@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { BrowserInput, BrowserWord } from "../../../next/protocol/v1.ts";
 import { HcConnection } from "../../../packages/hc/connection.ts";
 import { FakeHcCore } from "../../../packages/hc/core.fake.ts";
-import { KEY_HEADER, type ControlFrame, type ControlState } from "../../../packages/protocol/browser-control.ts";
+import { KEY_HEADER, type BrowserControl, type ControlFrame, type ControlState } from "../../../packages/protocol/browser-control.ts";
 import { BROWSER_PANELS_PATH } from "../../../packages/protocol/browser-panel.ts";
 import { withEnv, withTempDir } from "../../../packages/protocol/fs-test-helpers.ts";
 import { createHttpTransport, createNativeClient, type NativeClient } from "../../../packages/sdk/core.ts";
@@ -246,12 +246,14 @@ it("drives a panel's page for the agent of its tab with the key alone, gives it 
       call(`${at}/act`, { method: "POST", body: { action: { kind: "evaluate", script: "1" } }, key }),
       call(`${at}/act`, { method: "POST", body: { action: { kind: "click", x: 5_000, y: 1 } }, key }),
       call(`${at}/input`, { method: "POST", body: { input: { kind: "text", text: "" } } }),
+      call(`${at}/input`, { method: "POST", body: { input: { kind: "press", key: "a" }, target_id: 5 } }),
+      call(`${at}/input`, { method: "POST", body: { input: { kind: "press", key: "a" }, target: "page-1" } }),
       call(`${at}?after=soon`),
       call(at, { method: "PUT" }),
       call(`${at}/act`, { key }),
       call(`${at}/elsewhere`, { method: "POST" }),
     ]).then((answers) => answers.map(code))).toEqual([
-      "403 browser_control_not_yours", "403 browser_control_not_yours", "400 invalid_body", "400 invalid_body", "400 invalid_body", "400 invalid_body",
+      "403 browser_control_not_yours", "403 browser_control_not_yours", ...Array(6).fill("400 invalid_body"),
       "400 invalid_query", "405 method_not_allowed", "405 method_not_allowed", "404 not_found",
     ]);
     expect(sent).toEqual([]);
@@ -259,10 +261,14 @@ it("drives a panel's page for the agent of its tab with the key alone, gives it 
     expect(code(await call(`${at}/act`, { method: "POST", body: click, key }))).toBe("200 ok");
     expect(code(await call(`${at}/input`, { method: "POST", body: { input: { kind: "click", x: 1, y: 2 } }, as: `Device ${watcher.token}` }))).toBe("403 read_only");
     expect((await call(`${at}/input`, { method: "POST", body: { input: { kind: "click", x: 1, y: 2 } } })).body["control"]).toMatchObject({ holder: "person" });
+    // what was meant for a window that has closed since goes nowhere
+    const { target_id } = (await call(at)).body["control"] as BrowserControl, press = (target_id: string) => call(`${at}/input`, { method: "POST", body: { input: { kind: "press", key: "Tab" }, target_id } });
+    expect([await press("a-window"), await press(target_id)].map(code)).toEqual(["422 browser_action_failed", "200 ok"]);
     expect(code(await call(`${at}/act`, { method: "POST", body: click, key }))).toBe("409 browser_control_paused");
     expect((await call(`${at}/hand-back`, { method: "POST" })).body["control"]).toMatchObject({ holder: "agent" });
+    expect(code(await call(`${at}/act`, { method: "POST", body: { action: { kind: "close-window" } }, key }))).toBe("422 browser_action_failed");
     expect(code(await call(`${at}/act`, { method: "POST", body: { action: { kind: "type", text: "hi", submit: true } }, key }))).toBe("200 ok");
-    expect(sent).toEqual(["click 10,20", "click 1,2", "type hi", "press Enter"]);
+    expect(sent).toEqual(["click 10,20", "click 1,2", "press Tab", "type hi", "press Enter"]);
     expect((await call(at)).body).toMatchObject({ control: { holder: "agent", last_action: { by: "agent", kind: "type", chars: 2 } } });
 
     expect(code(await call(`${BROWSER_PANELS_PATH}/${panel.id}`, { method: "DELETE" }))).toBe("200 ok");
@@ -394,28 +400,36 @@ const agents: readonly (readonly [string, Who])[] = [
 const windows: readonly (readonly [string, Who])[] = [
   // a read carries no Origin, and Safari before 16.4 does not say which site it is from: the app's client numbers it
   ["a window", { headers: { "x-request-id": "0d5e3a52-7c1f-4f0b-9a53-2f1f6f0c9f11" } }],
-  ["a window through the relay", relay],
+  ["a window through the relay", { ...relay, headers: { "x-request-id": "0d5e3a52-7c1f-4f0b-9a53-2f1f6f0c9f12" } }],
+  // which passes no number on
   ["a window of another Ovis", { address: "100.64.0.7" }],
 ];
 
 it("tells an agent of a page the person holds nothing but that they hold it, and still shows it to their windows", () =>
   served(async (server) => {
-    const { at, show, call } = await controlled(server);
+    const { context } = server, { at, show, call } = await controlled(server);
     await call(at, {}, { method: "POST", body: { pane_id: "t1" } });
     show({ data: "data:image/jpeg;base64,AAAA", width: 1280, height: 800 });
-    const told = async (who: Who) => {
-      const { control, frame } = (await call(at, who)).body as unknown as ControlState;
+    const told = async (who: Who, path = at) => {
+      const { control, frame } = (await call(path, who)).body as unknown as ControlState;
       return { holder: control?.holder, url: control?.url, title: control?.title, framed: frame !== null };
     };
     const page = { url: PAGE, title: "App", framed: true };
-    const nothing = { url: "", title: "", framed: false };
+    const nothing = { url: "", title: "", framed: false }, watcher = context.services.devices.pair(context.services.devices.startPairing().code, "Viewer", "watch")!;
+    /** who only watches: here, or in another Ovis, which says so of them. One of before asks no more than without the picture */
+    const watching: readonly (readonly [string, Who, string])[] = [["a device", { auth: `Device ${watcher.token}` }, at], ["a device of another Ovis", { address: "100.64.0.7" }, `${at}?frame=0&watches=1`], ["a device of an older Ovis", { address: "100.64.0.7" }, `${at}?frame=0`]];
 
     for (const [name, who] of [...agents, ...windows]) expect([name, await told(who)]).toEqual([name, { holder: "agent", ...page }]);
     expect(code(await call(`${at}/input`, { window: true }, click))).toBe("200 ok");
     for (const [name, who] of agents) expect([name, await told(who)]).toEqual([name, { holder: "person", ...nothing }]);
     for (const [name, who] of windows) expect([name, await told(who)]).toEqual([name, { holder: "person", ...page }]);
+    // it is who asks that counts, and not whether they ask for the picture: no window of another Ovis asks without it
+    for (const [name, who] of windows.filter(([, { headers }]) => headers)) expect([name, await told(who, `${at}?frame=0`)]).toEqual([name, { holder: "person", ...page, framed: false }]);
+    for (const [name, who] of agents) expect([name, await told(who, `${at}?frame=0`)]).toEqual([name, { holder: "person", ...nothing }]);
+    for (const [name, who, path] of watching) expect([name, await told(who, path)]).toEqual([name, { holder: "person", ...nothing }]);
     expect(code(await call(`${at}/hand-back`, { window: true }, { method: "POST" }))).toBe("200 ok");
     for (const [name, who] of agents) expect([name, await told(who)]).toEqual([name, { holder: "agent", ...page }]);
+    for (const [name, who, path] of watching) expect([name, await told(who, path)]).toEqual([name, { holder: "agent", ...page, framed: false }]);
   }));
 
 it("lets no agent hand back or close a page the person holds; their window does both", () =>
@@ -444,16 +458,16 @@ it("takes a page that its agent hands over with a reason from that agent alone, 
     const { context } = server;
     const { at, call } = await controlled(server), { devices } = context.services;
     const { key } = (await call(at, {}, { method: "POST", body: { pane_id: "t1" } })).body as { key: string };
-    const over = (who: Who, body: unknown, by = key) => call(`${at}/hand-over`, who, { method: "POST", body, key: by }), please = { reason: "Sign in, please" };
+    const over = (who: Who, body: unknown, by = key) => call(`${at}/hand-over`, who, { method: "POST", body, key: by }), please = { reason: "Sign in, please \u26a0\ufe0f \u0645\u06cc\u200c\u0631\u0648\u0645" };
     expect(await Promise.all([over(relay, please), over({ address: "100.64.0.7" }, please), over({}, please, "not-the-key"), call(`${at}/hand-over`, {}, { method: "GET", key })]).then((all) => all.map(code)))
       .toEqual(["403 browser_control_elsewhere", "403 browser_control_elsewhere", "403 browser_control_not_yours", "405 method_not_allowed"]);
     // one line of plain words, and none that says where the page is
-    for (const reason of [undefined, 1, "", " \n ", "a".repeat(161), "Sign in at https://bank.test/reset?token=1", "See www.bank.test", "\u001b[31mSign in", "At https:\u200b//bank.test", "See w\u00adww\u2060.bank.test", "\u200b\u3164"]) {
+    for (const reason of [undefined, 1, "", " \n ", "a".repeat(161), "Sign in at https://bank.test/reset?token=1", "See www.bank.test", "\u001b[31mSign in", "At https:\u200b//bank.test", "See w\u00adww\u2060.bank.test", "At https:\u200d//bank.test", "See w\ufe0fww.bank.test", "\u200b\u3164", "\u200c \ufe0f"]) {
       expect([reason, code(await over({}, { reason }))]).toEqual([reason, "400 invalid_body"]);
     }
     expect(code(await over({}, { ...please, url: PAGE }))).toBe("400 invalid_body");
-    // what does not show is taken out: what turns the words around, and what only a machine would read
-    expect((await over({}, { reason: " \u202eSign\u200b in,\n  please\u{e0041}\ufe0f " })).body["control"]).toMatchObject({ holder: "person", url: "", title: "", last_action: { by: "agent", kind: "hand-over", ...please } });
+    // what does not show is taken out: what turns the words around, and what only a machine would read. What a sign or a language needs stays
+    expect((await over({}, { reason: " \u202eSign\u200b in,\n  please\u{e0041} \u26a0\ufe0f \u0645\u06cc\u200c\u0631\u0648\u0645\u200e " })).body["control"]).toMatchObject({ holder: "person", url: "", title: "", last_action: { by: "agent", kind: "hand-over", ...please } });
     expect(code(await over({}, please))).toBe("409 browser_control_paused");
 
     const watcher = devices.pair(devices.startPairing().code, "Viewer", "watch")!;
@@ -502,25 +516,27 @@ it("shows the page beside a pane on a line of its own to a person's window alone
     await mine.heard(() => mine.words.length === 1 && watches.words.length === 1);
     expect([mine.words, watches.words]).toEqual([[{ type: "page", uses: true, page: null }], [{ type: "page", uses: false, page: null }]]);
     mine.says({ type: "open", url: PAGE });
-    const page = { loading: false, back: false, forward: false, taken: true, driven: false };
+    const page = { loading: false, back: false, forward: false, taken: true, driven: false }, front = "target-1";
     await mine.heard(() => frame !== null && mine.words.length > 2);
-    expect(mine.words.at(-1)).toEqual({ type: "page", uses: true, page: { ...page, url: PAGE, title: "App" } });
+    expect(mine.words.at(-1)).toEqual({ type: "page", uses: true, page: { ...page, url: PAGE, title: "App", front, blank: true } });
     frame!({ data: `data:image/jpeg;base64,${Buffer.from("a picture").toString("base64")}`, width: 700, height: 500 });
     await mine.heard(() => mine.pictures.length === 1);
     expect(mine.pictures).toEqual([9]);
     mine.says({ type: "pointer", do: "move", x: 0.5, y: 0.5, buttons: 0 });
-    mine.says({ type: "wheel", x: 0.5, y: 0.5, across: 0, down: 120 });
+    mine.says({ type: "wheel", x: 0.5, y: 0.5, across: 0, down: 120, front });
+    // they saw another one as they wrote this
+    mine.says({ type: "text", text: "secret", front: "target-0" });
     mine.says({ type: "text", text: "hunter2" });
     // it asks for nothing of its own there: what it says is not done, and goes into the log as that
     watches.says({ type: "text", text: "not mine" });
     watches.says({ type: "take" });
     mine.says({ type: "give" });
-    await mine.heard(() => logged.length === 5);
+    await mine.heard(() => logged.length === 6);
     expect(sent.filter((line) => !line.startsWith("view "))).toEqual([`go ${PAGE}`, "scroll 0,120", "type hunter2"]);
     expect(new Set(sent.filter((line) => line.startsWith("view ")))).toEqual(new Set(["view 700x500@2"]));
     const told = watches.words.filter((word) => word.type === "page" && word.page?.taken === true);
     expect([told.at(-1), JSON.stringify(told).includes("localhost"), watches.pictures]).toEqual([{ type: "page", uses: false, page }, false, []]);
-    expect(logged.filter(([, , , watching]) => watching !== true)).toEqual([["browser-open", "t1", false, false], ["browser-input", "t1", false, false], ["browser-give", "t1", false, false]]);
+    expect(logged.filter(([, , , watching]) => watching !== true)).toEqual([["browser-open", "t1", false, false], ["browser-input", "t1", false, false], ["browser-input", "t1", false, false], ["browser-give", "t1", false, false]]);
     expect(logged.filter(([, , , watching]) => watching === true)).toEqual([["browser-input", "t1", false, true], ["browser-take", "t1", false, true]]);
     recorder.mockRestore();
     mine.close();

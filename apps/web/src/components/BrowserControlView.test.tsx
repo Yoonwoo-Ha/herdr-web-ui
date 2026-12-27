@@ -37,3 +37,91 @@ it("draws the page in its own proportions, as a window of the new screens may ha
   // the middle of it, on a page that has 1280 by 800 for this panel
   expect(inputs).toEqual([{ kind: "click", x: 640, y: 400 }]);
 });
+
+it("lets the window in front of the page be closed while there is one, and waits for its picture", async () => {
+  const inputs: PersonInput[] = [], shown = (window: boolean) => page.render(<SettingsProvider><BrowserControlView state={{ seq: 1, control: { ...control!, window }, frame: null }} onInput={(input) => inputs.push(input)} onHandBack={() => undefined} /></SettingsProvider>);
+  await shown(false);
+  expect([page.container.querySelectorAll(".browser-control-window").length, page.one(".browser-control-page").textContent]).toEqual([0, "Starting the agent's browser…"]);
+  await shown(true);
+  expect(page.one(".browser-control-page").textContent).toBe("Loading…");
+  await act(async () => { page.one(".browser-control-window").click(); });
+  expect(inputs).toEqual([{ kind: "close-window" }]);
+});
+
+/** What a frame is that is drawn, and one that is not yet. */
+const FRAMES = { drawn: "data:image/jpeg;base64,", late: "blob:still-read" };
+
+/** What somebody does in the panel, each with what they had before them, as the PC is told it. */
+function person() {
+  const told: string[] = [], field = (): HTMLTextAreaElement => page.one("textarea");
+  const fire = (target: Element, event: object): Promise<void> => act(async () => { target.dispatchEvent(event as Event); });
+  const composes = (what: "start" | "end") => fire(field(), new page.window.CompositionEvent(`composition${what}`, { bubbles: true }));
+  return {
+    told: (): string[] => told.splice(0),
+    /** The PC says that this stands in front, and has such a picture of it, or none. */
+    sees: async (front: string, picture: keyof typeof FRAMES | null = "drawn"): Promise<void> => {
+      await page.render(<SettingsProvider><BrowserControlView
+        state={{ seq: 1, control: { ...control!, target_id: front, window: front !== "page-1" }, frame: picture && { data: FRAMES[picture], width: 1280, height: 800 } }} onHandBack={() => undefined}
+        onInput={(input, seen) => told.push(`${seen}: ${input.kind === "text" ? input.text : input.kind === "press" ? input.key : input.kind}`)} /></SettingsProvider>);
+      // the page of these tests says it while React renders, which then does not hear of it
+      if (picture === "drawn") await fire(page.one("img"), new page.window.Event("load"));
+    },
+    does: async (): Promise<void> => {
+      await fire(page.one(".browser-control-page"), new page.window.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" }));
+      await fire(page.one(".browser-control-page"), new page.window.WheelEvent("wheel", { bubbles: true, deltaY: 1 }));
+      await fire(field(), new page.window.KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+      await page.type(field(), "Kim");
+    },
+    begins: () => composes("start"),
+    /** The field has the word before the browser says that it has ended, and nothing once it was sent. */
+    ends: async (word: string): Promise<void> => {
+      field().value = word;
+      await composes("end");
+      for (const deadline = Date.now() + 5_000; field().value !== "";) {
+        if (Date.now() > deadline) throw new Error(`${word} was not sent`);
+        await act(() => Bun.sleep(1));
+      }
+    },
+  };
+}
+
+it("says with all that somebody does whose picture they had before them, and does nothing where another one's is not drawn yet", async () => {
+  const { told, sees, does } = person(), all = ["click", "scroll", "Enter", "Kim"];
+  // one that shows nothing yet can be taken over all the same
+  await sees("page-1", null);
+  await does();
+  await sees("page-1");
+  await does();
+  expect(told()).toEqual([...all, ...all].map((what) => `page-1: ${what}`));
+  // what came is not to be seen before it is drawn; nor is the one behind it any more
+  for (const picture of [null, "late"] as const) { await sees("login", picture); await does(); }
+  expect(told()).toEqual([]);
+  await sees("login");
+  await does();
+  expect(told()).toEqual(all.map((what) => `login: ${what}`));
+  // it closed, and a password that is pasted now was meant for it
+  for (const picture of [null, "late"] as const) { await sees("page-1", picture); await does(); }
+  expect(told()).toEqual([]);
+  await sees("page-1");
+  await does();
+  expect(told()).toEqual(all.map((what) => `page-1: ${what}`));
+});
+
+it("has a word that an input method writes be meant for what they saw as they began it, whatever came in front meanwhile", async () => {
+  const { told, sees, begins, ends } = person();
+  await sees("page-1");
+  await begins();
+  await sees("login");
+  await ends("한");
+  expect(told()).toEqual(["page-1: 한"]);
+  await begins();
+  await ends("글");
+  // where nothing was to be seen as they began it, it was meant for nothing
+  await sees("another", "late");
+  await begins();
+  await sees("another");
+  await ends("비밀");
+  await begins();
+  await ends("값");
+  expect(told()).toEqual(["login: 글", "another: 값"]);
+});

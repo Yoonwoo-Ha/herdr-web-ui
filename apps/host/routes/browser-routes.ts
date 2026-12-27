@@ -71,10 +71,14 @@ async function control(route: RouteRequest, controls: BrowserControls, id: strin
       const after = url.searchParams.get("after");
       const seq = after === null ? undefined : Number(after);
       if (seq !== undefined && !Number.isSafeInteger(seq)) return fail("invalid_query", "after is a whole number", 400);
-      // a device that only watches sees who holds the page and what was done, never the page, nor where it is while a person holds it
-      const state = await controls.state(id, seq, request.signal, agentCaller(route) || permissions.readOnly);
-      const framed = url.searchParams.get("frame") !== "0" && !permissions.readOnly;
-      return jsonResponse((framed ? state : { ...state, frame: null }) satisfies ControlState, 200, NO_STORE);
+      // a device that only watches, here or in another Ovis, which says so of it (machine-proxy.ts), sees who holds the page and
+      // what was done, never the page, nor where it is while a person holds it. An Ovis of before that word only leaves the
+      // picture out for one; a window that does so numbers its request
+      const agent = agentCaller(route), bare = url.searchParams.get("frame") === "0";
+      const watches = permissions.readOnly || url.searchParams.has("watches") || (bare && !agent && !request.headers.has("x-request-id"));
+      const state = await controls.state(id, seq, request.signal, agent || watches);
+      if (watches || bare) state.frame = null;
+      return jsonResponse(state satisfies ControlState, 200, NO_STORE);
     }
     if (method === "POST") {
       agentHere();
@@ -100,9 +104,9 @@ async function control(route: RouteRequest, controls: BrowserControls, id: strin
   const given = await body();
   if (rest[0] === INPUT_SEGMENT) {
     person();
-    const input = personInput(given?.["input"]);
-    if (input === null || Object.keys(given ?? {}).length !== 1) return fail("invalid_body", "Expected { input }", 400);
-    return jsonResponse({ control: await controls.input(id, input) } satisfies { control: BrowserControl }, 200, NO_STORE);
+    const input = personInput(given?.["input"]), meant = given?.["target_id"];
+    if (input === null || Object.keys(given ?? {}).some((field) => field !== "input" && field !== "target_id") || (meant !== undefined && typeof meant !== "string")) return fail("invalid_body", "Expected { input } and, optionally, target_id", 400);
+    return jsonResponse({ control: await controls.input(id, input, meant) } satisfies { control: BrowserControl }, 200, NO_STORE);
   }
   agentHere();
   if (rest[0] === HAND_OVER_SEGMENT) {

@@ -1,5 +1,6 @@
 import type { BrowserInput } from "../../protocol/v1.ts";
 import { asksMenu, MAC, nameOf } from "../keys.ts";
+import type { Seen } from "./browser-line.ts";
 
 type Key = Extract<BrowserInput, { type: "key" }>;
 type Pointer = Extract<BrowserInput, { type: "pointer" }>;
@@ -9,6 +10,8 @@ type Held = NonNullable<Key["held"]>;
 export interface Hands {
   /** Whether the page was told of it: it is not where nobody here has it. */
   say: (word: BrowserInput) => boolean;
+  /** What is drawn of it now. */
+  seen: () => Seen;
   /** What the buttons over the page do as well. */
   ask: (what: { type: "back" | "forward" | "reload" }) => void;
   /** To the address of the page. */
@@ -45,30 +48,41 @@ const heldOf = ({ altKey, ctrlKey, metaKey, shiftKey }: MouseEvent | KeyboardEve
  * Takes the mouse over `canvas`, which shows a page of the PC, and the keys of `field`, which nobody sees: an input method
  * needs one to write in, and the browser one to paste into. The page is told all of it as this browser would tell it.
  */
-export function drives(canvas: HTMLElement, field: HTMLTextAreaElement, { say, ask, leave, copy, tooLong, scale }: Hands): () => void {
+export function drives(canvas: HTMLElement, field: HTMLTextAreaElement, { say, seen, ask, leave, copy, tooLong, scale }: Hands): () => void {
   const over = new AbortController(), { signal } = over;
   const on = <K extends keyof HTMLElementEventMap>(target: EventTarget, type: K, hear: (event: HTMLElementEventMap[K]) => void): void => { target.addEventListener(type, hear as EventListener, { signal, passive: false }); };
 
+  /** Says what they begin there, for what they see: where that is nothing there is nothing to press, nor to write in. */
+  const begin = (word: Extract<BrowserInput, { type: "pointer" | "wheel" | "key" | "text" | "composing" }>, at = seen()): boolean => at !== null && say({ ...word, ...at });
   /** What the page shows as still being written, and how much of what stands in the field it has for good. */
   let open = "", has = 0;
+  /** What they saw as they began the word that is being written. */
+  let began: Seen | undefined;
   /** An input method writes in the field; `done`: the page has what it writes, as something else came before it had ended that. */
   let composes = false, done = false;
-  const write = (text: string): void => { if (text !== open && say({ type: "composing", text })) open = text; };
+  const write = (text: string): void => {
+    if (text && began === undefined) began = seen();
+    if (text !== open && begin({ type: "composing", text }, began)) open = text;
+    if (!text) began = undefined;
+  };
   const put = (text: string): void => {
+    const at = began;
     open = "";
+    began = undefined;
     for (let from = 0, to = 0; from < text.length; from = to) {
       to = from + PIECE;
       // not between the two halves of one letter
       if (/[\ud800-\udbff]/.test(text[to - 1] ?? "")) to -= 1;
-      say({ type: "text", text: text.slice(from, to) });
+      begin({ type: "text", text: text.slice(from, to) }, at);
     }
   };
   /** What is being written stays there as it is: something else comes now. */
   const settle = (): void => {
     if (open) put(open);
+    began = undefined;
     if (composes) done = true; else { field.value = ""; has = 0; }
   };
-  on(field, "compositionstart", () => { if (open) put(open); composes = true; done = false; });
+  on(field, "compositionstart", () => { if (open) put(open); began = undefined; composes = true; done = false; });
   on(field, "compositionupdate", ({ data }) => { if (!done) write(data); });
   on(field, "compositionend", ({ data }) => { composes = false; if (!done) if (data) put(data); else write(""); });
   on(field, "beforeinput", (event) => {
@@ -98,7 +112,7 @@ export function drives(canvas: HTMLElement, field: HTMLTextAreaElement, { say, a
   function press({ key, code, number, ...how }: Omit<Key, "type" | "do">): void {
     // with one of these somebody goes on writing the same syllable
     if (!/^(?:Shift|Control|Alt)$/.test(key)) settle();
-    if (say({ type: "key", do: "down", key, code, number, ...MAC && { mac: true as const }, ...how })) down.set(code || key, { key, code, number });
+    if (begin({ type: "key", do: "down", key, code, number, ...MAC && { mac: true as const }, ...how })) down.set(code || key, { key, code, number });
   }
   function release(name: string, held: Held): void {
     const key = down.get(name);
@@ -163,7 +177,7 @@ export function drives(canvas: HTMLElement, field: HTMLTextAreaElement, { say, a
     return { x: part(clientX - left, width), y: part(clientY - top, height) };
   };
   const point = (what: Pointer["do"], event: MouseEvent, button = 0): void => {
-    say({ type: "pointer", do: what, ...at(event), button, buttons: [...buttons.values()].reduce((all, one) => all | BITS[one]!, 0), clicks: what === "move" ? 0 : event.detail, held: heldOf(event) });
+    (what === "down" ? begin : say)({ type: "pointer", do: what, ...at(event), button, buttons: [...buttons.values()].reduce((all, one) => all | BITS[one]!, 0), clicks: what === "move" ? 0 : event.detail, held: heldOf(event) });
   };
   const goDown = (event: MouseEvent): void => {
     const button = asksMenu(event) ? 2 : event.button;
@@ -198,7 +212,7 @@ export function drives(canvas: HTMLElement, field: HTMLTextAreaElement, { say, a
   on(canvas, "contextmenu", (event) => event.preventDefault());
   on(canvas, "wheel", (event) => {
     const by = [1, LINE_PX, innerHeight][event.deltaMode]! * scale(), far = (delta: number): number => Math.max(-FAR_PX, Math.min(FAR_PX, delta * by));
-    if (say({ type: "wheel", ...at(event), across: far(event.deltaX), down: far(event.deltaY), held: heldOf(event) })) event.preventDefault();
+    if (begin({ type: "wheel", ...at(event), across: far(event.deltaX), down: far(event.deltaY), held: heldOf(event) })) event.preventDefault();
   });
   return () => { letGo(); over.abort(); };
 }

@@ -15,12 +15,13 @@ type Requests = Pick<typeof host.browser, "controlState" | "input" | "handBack">
 
 const RETRY_MS = 3_000;
 
-interface Wheel { dx: number; dy: number; sending: boolean; live: boolean }
-const newWheel = (): Wheel => ({ dx: 0, dy: 0, sending: false, live: true });
+interface Wheel { dx: number; dy: number; meant: string | undefined; sending: boolean; live: boolean }
+const newWheel = (): Wheel => ({ dx: 0, dy: 0, meant: undefined, sending: false, live: true });
 
 export interface BrowserControlView {
   state: ControlState | null;
-  input: (input: PersonInput) => void;
+  /** `seen`: the page or the window that they had before them as they did it (BrowserControlView.tsx). */
+  input: (input: PersonInput, seen: string) => void;
   handBack: () => void;
 }
 
@@ -59,30 +60,33 @@ export function useBrowserControl(panelId: string | null, requests: Requests = h
 
   // the page as a read made since reading last started answered it: input goes to no page that is not shown
   const shown = read !== null && read.panelId === reading ? read : null;
-  const target = shown?.panelId ?? null;
-  const input = useCallback((given: PersonInput): void => {
-    if (target === null) return;
-    const panelId = target;
+  const target = shown?.panelId ?? null, state = shown?.state ?? null;
+  const input = useCallback((given: PersonInput, seen: string): void => {
+    if (target === null || state === null) return;
+    // an Ovis that says nothing of windows takes no name of one
+    const panelId = target, meant = state.control?.window === undefined ? undefined : seen;
     if (given.kind !== "scroll") {
-      void requests.input(panelId, given).catch(() => undefined);
+      void requests.input(panelId, given, meant).catch(() => undefined);
       return;
     }
     const buffer = wheel.current;
+    // what is left of the steps over another one goes nowhere
+    if (buffer.meant !== meant) Object.assign(buffer, { dx: 0, dy: 0, meant });
     buffer.dx += given.dx;
     buffer.dy += given.dy;
     if (buffer.sending) return;
     const send = (): void => {
-      const { dx, dy } = buffer;
+      const { dx, dy, meant } = buffer;
       buffer.dx = 0;
       buffer.dy = 0;
       buffer.sending = true;
-      void requests.input(panelId, { kind: "scroll", dx, dy }).catch(() => undefined).finally(() => {
+      void requests.input(panelId, { kind: "scroll", dx, dy }, meant).catch(() => undefined).finally(() => {
         buffer.sending = false;
         if (buffer.live && (buffer.dx !== 0 || buffer.dy !== 0)) send();
       });
     };
     send();
-  }, [target, requests]);
+  }, [target, state, requests]);
 
   const handBack = useCallback((): void => {
     if (target === null) return;
@@ -92,5 +96,5 @@ export function useBrowserControl(panelId: string | null, requests: Requests = h
     void requests.handBack(target).catch(() => undefined);
   }, [target, requests]);
 
-  return { state: shown?.state ?? null, input, handBack };
+  return { state, input, handBack };
 }

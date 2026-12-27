@@ -32,6 +32,7 @@ export const SDK_CALLS = {
   "asks.withdraw": never("asks.list shows whether the question is still open."),
   "browser.click": PAGE,
   "browser.close": PAGE,
+  "browser.close_window": PAGE,
   "browser.control": PAGE,
   "browser.display": PAGE,
   "browser.end": PAGE,

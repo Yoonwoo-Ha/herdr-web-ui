@@ -29,6 +29,18 @@ async function shot(page: Page, { width, height, colour = "#2f6f4e" }: { width: 
   await other.close();
   return jpeg;
 }
+/** A window that the page opened stands in front of it. */
+const LOGIN = { front: "login", window: true } as const;
+/** Pastes what a way says, and not what all pages of the machine share. */
+async function clipboard(page: Page): Promise<(text: string) => Promise<void>> {
+  await page.evaluate(`addEventListener("paste", (event) => { Object.defineProperty(event, "clipboardData", { value: data }); }, true)`);
+  return async (text) => {
+    await page.evaluate((text) => { const data = new DataTransfer(); data.setData("text/plain", text); Object.assign(globalThis, { data }); }, text);
+    await page.keyboard.press("Control+v");
+  };
+}
+/** What an input method says as somebody writes a word with it. */
+const composes = (page: Page, what: "start" | "update" | "end", data: string): Promise<void> => field(page).evaluate((field, [what, data]) => { field.dispatchEvent(new CompositionEvent(`composition${what}`, { bubbles: true, data: data! })); }, [what, data]);
 /** The agent of a pane has a page there, and is at work on it. */
 async function atWork(page: Page, pc: ScriptedPc, pane = "pay"): Promise<ScriptedBrowser> {
   const browser = pc.browser(pane);
@@ -66,6 +78,8 @@ async function fills(page: Page, browser: ScriptedBrowser, colour?: string): Pro
   const [width, height, sharpness] = room.split(/[x@]/).map(Number) as [number, number, number], round = (side: number): number => Math.round(side * sharpness);
   browser.draw(await shot(page, { width: round(width), height: round(height), ...colour && { colour } }));
   await until(() => picture(page).evaluate((canvas, width) => (canvas as unknown as { width: number }).width === width, round(width)));
+  // it is hidden until the first one of a window is there, whose size may be the one of before
+  await see(picture(page));
   return { width, height, sharpness };
 }
 interface Room { width: number; height: number; sharpness: number }
@@ -83,11 +97,25 @@ function news(browser: ScriptedBrowser): (...all: string[]) => Promise<void> {
     if (word.type === "pointer") return `${word.do} ${held}${word.x.toFixed(2)},${word.y.toFixed(2)} ${word.button} of ${word.buttons} x${word.clicks}`;
     if (word.type === "wheel") return `wheel ${held}${word.across},${word.down}`;
     if (word.type === "text" || word.type === "composing") return `${word.type} ${word.text}`;
-    return word.type;
+    return word.type === "close_window" ? `${word.type} ${word.window}` : word.type;
   };
   return async (...all) => {
     await until(() => browser.did.length >= from + all.length).catch(() => {});
     deepEqual(browser.did.slice(from).map(short), all);
+    from = browser.did.length;
+  };
+}
+
+/** What was begun there since it was asked last, each with what it says that it was meant for, and nothing else. */
+function meant(browser: ScriptedBrowser): (...all: string[]) => Promise<void> {
+  let from = 0;
+  const short = (word: BrowserInput): string[] => {
+    return "front" in word ? [`${word.front}: ${word.type === "text" ? word.text : word.type === "composing" ? `${word.text}…` : word.type === "pointer" ? word.do : word.type}`] : [];
+  };
+  return async (...all) => {
+    const now = (): string[] => browser.did.slice(from).flatMap(short);
+    await until(() => now().length >= all.length).catch(() => {});
+    deepEqual(now(), all);
     from = browser.did.length;
   };
 }
@@ -217,18 +245,14 @@ export const BROWSER_WAYS: Ways = {
     await see(page.getByText("Not copied: too long, or in a part of another site"));
     await did("down command+Control", "copy", "down command+c", "up command+c", "up Control");
     deepEqual(await took(), ["한빛소프트\nPayments", "cut"]);
-    // the browser pastes what this says, and not what all pages of the machine share
-    const has = (text: string): Promise<void> => page.evaluate((text) => { const data = new DataTransfer(); data.setData("text/plain", text); Object.assign(globalThis, { data }); }, text);
-    await page.evaluate(`addEventListener("paste", (event) => { Object.defineProperty(event, "clipboardData", { value: data }); }, true)`);
-    await has("여러 줄\n둘째 줄");
-    await page.keyboard.press("Control+v");
+    const pastes = await clipboard(page);
+    await pastes("여러 줄\n둘째 줄");
     await did("down command+Control", "text 여러 줄\n둘째 줄", "up Control");
     // it goes nowhere by itself: Linux pastes with the middle button of a mouse too
     await page.evaluate(`document.activeElement.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true }))`);
     await page.keyboard.press("a");
     await did("down a", "up a");
-    await has("가".repeat(500_001));
-    await page.keyboard.press("Control+v");
+    await pastes("가".repeat(500_001));
     await see(page.getByText("Too long to paste"));
     await did("down command+Control", "up Control");
   } },
@@ -368,6 +392,102 @@ export const BROWSER_WAYS: Ways = {
     await see(box.getByText("You have this page"));
     await see(button(page, "Give back"));
     equal(await waits(page).count(), 0);
+  } },
+
+  "a web page beside a chat: a window that the page opens stands in its place until it closes, and whoever has the page closes it": { ...PC, async walk({ page, pc, open }) {
+    const browser = await atWork(page, pc), did = news(browser), closes = button(page, "Close window"), boxOf = (name: string): Locator => page.getByRole("region", { name });
+    handsOver(pc, browser, REASON);
+    await open(PLACE);
+    await fills(page, browser);
+    await see(boxOf("Apply for the job").getByRole("status").getByText(quoted));
+    equal(await closes.count(), 0);
+    const before = { url: SITE, title: "Apply for the job", back: true, loading: false, front: "page", window: undefined, blank: undefined }, its = await address(page).inputValue();
+    // it can be closed as soon as it comes. What is still to be seen of the one behind it has the name and the address of that
+    browser.put({ url: "https://accounts.example.com/login", title: "", back: false, loading: true, ...LOGIN });
+    await see(closes);
+    await see(boxOf("Apply for the job"));
+    equal(await address(page).inputValue(), its);
+    // its page takes long to come: nothing of the one behind it is shown any more
+    browser.put({ blank: true });
+    await gone(picture(page));
+    await see(page.getByText("Opening…"));
+    equal(await address(page).inputValue(), "accounts.example.com/login");
+    browser.put({ title: "Sign in", loading: false, blank: undefined });
+    await fills(page, browser, "#3d4f9f");
+    // what the agent asked for stands there still
+    await see(boxOf("Sign in").getByRole("status").getByText(quoted));
+    await page.mouse.click(...(await within(page))(0.25, 0.5));
+    await page.keyboard.type("k");
+    await did("move 0.25,0.50 0 of 0 x0", "down 0.25,0.50 0 of 1 x1", "up 0.25,0.50 0 of 0 x1", "down k", "up k");
+    await closes.click();
+    await did("close_window login");
+    // once it has closed, what is still to be seen is it
+    browser.put(before);
+    await gone(closes);
+    equal(await address(page).inputValue(), "accounts.example.com/login");
+    await fills(page, browser);
+    await see(boxOf("Apply for the job").getByRole("status").getByText(quoted));
+    equal(await address(page).inputValue(), its);
+    // the keys go on there
+    await typesThere(page);
+    // while the agent has it, its windows are the agent's
+    hasBack(pc, browser);
+    browser.put({ url: "https://accounts.example.com/login", title: "Sign in", ...LOGIN });
+    await fills(page, browser, "#3d4f9f");
+    await see(boxOf("Sign in").getByText("Claude Code is using it"));
+    equal(await closes.count(), 0);
+  } },
+
+  "a web page beside a chat: what somebody does there is meant for the window whose picture is before them, also where the connection is lost, and a word for the one that they began it in": { ...PC, async walk({ page, pc, open }) {
+    const browser = await atWork(page, pc), text = "hunter2", closes = button(page, "Close window");
+    browser.put({ taken: true });
+    await open(PLACE);
+    await fills(page, browser);
+    const at = await within(page), did = meant(browser), pastes = await clipboard(page);
+    /** The connection is lost, and another one follows, on which no picture has come yet. */
+    const comesBack = async (): Promise<void> => {
+      const { length } = browser.viewers;
+      browser.draw(null);
+      browser.cut();
+      await until(() => browser.viewers.length > length);
+    };
+    await page.mouse.click(...at(0.5, 0.5));
+    await typesThere(page);
+    await page.mouse.wheel(0, 100);
+    await page.keyboard.press("a");
+    await did("page: down", "page: wheel", "page: key");
+    // they write a word as the window comes, which has it end where they began it, whatever they see by then
+    await composes(page, "start", "");
+    await composes(page, "update", "ㅎ");
+    browser.put(LOGIN);
+    await composes(page, "update", "하");
+    await fills(page, browser, "#3d4f9f");
+    await comesBack();
+    browser.put({ title: "Sign in" });
+    await see(page.getByRole("heading", { name: "Sign in" }));
+    await composes(page, "end", "한");
+    await composes(page, "start", "");
+    await composes(page, "update", "ㄱ");
+    await composes(page, "end", "글");
+    await did("page: ㅎ…", "page: 하…", "page: 한", "login: ㄱ…", "login: 글");
+    // the window has closed since, and there is no picture yet of what is behind it: they see it still
+    await comesBack();
+    browser.put({ front: "page", window: undefined });
+    await gone(closes);
+    await pastes(text);
+    await page.mouse.click(...at(0.5, 0.5));
+    await did("login: key", `login: ${text}`, "login: down");
+    await fills(page, browser);
+    await pastes(text);
+    await did("page: key", `page: ${text}`);
+    // where nothing is to be seen there is nothing to paste it into
+    browser.put({ ...LOGIN, blank: true });
+    await gone(picture(page));
+    await pastes(text);
+    browser.put({ blank: undefined });
+    await fills(page, browser, "#3d4f9f");
+    await page.mouse.click(...at(0.5, 0.5));
+    await did("login: down");
   } },
 
   "a web page beside a chat: over the terminal of its agent it says so too, and what is typed there goes to the terminal": { ...PC, async walk({ page, pc, open }) {
