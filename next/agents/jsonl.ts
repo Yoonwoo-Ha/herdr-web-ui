@@ -54,7 +54,7 @@ export type Told =
   /** A person's words wait in its own queue, or are `out` of it again; null: something else, or it does not say what. */
   | { type: "queued"; at: number | null; text: string | null; out?: true }
   /** What it runs from here on. */
-  | { type: "runs"; runs: Runs };
+  | { type: "runs"; runs: Runs; /** A selection for the next request, even if a reply to an earlier one follows it. */ choice?: true };
 
 /**
  * Where a line stands in its conversation, for programs that go back to an earlier message and on from there in the same
@@ -390,13 +390,15 @@ export const newestOf = (record: string, end: number | undefined, wanted: (line:
 export const beside = (path: string): Promise<string> => reading(path, async (file, size) => { if (size > 1_000_000) throw new Error("This is too large"); return await file.readFile("utf8"); });
 
 /** `about`: what the first and the last lines of a file say of it. Without a title it is called by the first words of the person's. */
-export function jsonlRecords({ of, tell: told, place: placed = () => null, about = () => null, steers = false, copied, leans = () => false }: {
+export function jsonlRecords({ of, tell: told, place: placed = () => null, about = () => null, steers = false, copied, leans = () => false, choices = false }: {
   of: Records["of"]; /** Its lines do not say of a message that it got in on the way of a turn. */ steers?: boolean; tell: (line: Json) => Told[]; place?: (line: Json) => Place | null;
   about?: (record: string, lines: readonly Json[]) => Promise<Named | null> | Named | null;
   /** By the first line of a record, whether another one is of a conversation that it was given a copy of, before its own lines. */
   copied?: (first: Json, line: Json) => boolean;
   /** Whether other lines have a say in what this one tells, so that it is asked for that each time. */
   leans?: (told: readonly Told[]) => boolean;
+  /** The program can change its model or effort while a reply is in flight. */
+  choices?: boolean;
 }): Omit<Records, "work"> & { work(record: string, far?: boolean): Promise<Work> } {
   /** A line of a shape that is not known tells nothing, and keeps nobody from reading the others. */
   const tell = (line: Json): Told[] => { try { return told(line); } catch { return []; } };
@@ -404,6 +406,24 @@ export function jsonlRecords({ of, tell: told, place: placed = () => null, about
   /** A line as it is kept: what it tells, as an agent writes much more in it. */
   const taken: Take = ({ at, end, value }) => { const told = tell(value); return { at, end, value: { place: place(value), ...leans(told) ? { line: value } : { told } } }; };
   const toldBy = ({ line, told }: Json): Told[] => line ? tell(line) : told, placeBy = (value: Json): Place | null => value["place"];
+  /** A selection wins over the level used by a reply. On a delta, look also in the lines already
+   * read before its cursor. A footer that caught up with a model switch may be the only change. */
+  const selected = (page: Stretch, lines: readonly Line[]): Stretch => {
+    if (!choices) return page;
+    let reply: Runs | undefined, switched: Runs | undefined;
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const item = toldBy(lines[i]!.value).find((one) => one.type === "runs");
+      if (!item) continue;
+      // A level for the new model can be written just before the switch itself.
+      if (switched && (!item.choice || item.runs.model?.id !== switched.model?.id)) break;
+      if (!item.choice) { reply ??= item.runs; continue; }
+      if (item.runs.effort !== undefined) return { ...page, runs: { ...page.runs, ...item.runs } };
+      switched = item.runs;
+    }
+    // A model change alone leaves its level to a reply made with that model or to its footer.
+    if (!switched) return page;
+    return { ...page, runs: reply && reply.model?.id === switched.model?.id ? reply : switched };
+  };
   /** By record, where its own lines begin. */
   const begins = new Map<string, number>();
   const beginOf = async (record: string, file: FileHandle, size: number): Promise<number> => {
@@ -498,8 +518,9 @@ export function jsonlRecords({ of, tell: told, place: placed = () => null, about
         let window = WINDOW, all = await near(Math.max(0, after - window));
         while (window < after && !all.some(({ at }) => at < after)) all = await near(Math.max(0, after - (window *= 4)));
         const lines = standing(all, placeBy, after);
-        const next = lines?.filter(({ at }) => at >= Math.max(after, begin));
-        return next ? stretch(next, toldBy, null, all.at(-1)?.end ?? after, await begun(file, begin, next, from)) : null;
+        if (!lines) return null;
+        const next = lines.filter(({ at }) => at >= Math.max(after, begin));
+        return selected(stretch(next, toldBy, null, all.at(-1)?.end ?? after, await begun(file, begin, next, from)), lines);
       }
       const end = from.before === undefined ? size : Number(from.before);
       for (let window = WINDOW; ; window *= 4) {
@@ -509,7 +530,7 @@ export function jsonlRecords({ of, tell: told, place: placed = () => null, about
         if (!lines) continue;
         const first = whole ? 0 : closed(lines, toldBy);
         const cut = whole ? null : String(first > 0 ? lines[first - 1]!.end : lines[0]?.at ?? start);
-        const own = lines.slice(first), read = (earlier: Earlier | null): Stretch => stretch(own, toldBy, cut, all.at(-1)?.end ?? start, earlier);
+        const own = lines.slice(first), read = (earlier: Earlier | null): Stretch => selected(stretch(own, toldBy, cut, all.at(-1)?.end ?? start, earlier), lines);
         if (whole) return read(from.files ? NOTHING : null);
         const page = read(null);
         if (page.entries.length >= PAGE) return from.files ? read(await begun(file, begin, own, from)) : page;

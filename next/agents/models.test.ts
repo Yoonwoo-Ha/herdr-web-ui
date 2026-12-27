@@ -53,6 +53,7 @@ it("reads what pi, OmO and Antigravity run under their boxes", async () => {
   expect(piRuns(await recorded("pi/recordings/1.4.0-changed.ansi"), {})).toEqual({ model: model("stub-plain"), effort: null, context: { used: 0, window: 200_000 } });
   expect(piRuns(at("0.0%/128k (auto)", "(stub) stub-small • medium"), {})).toEqual({ model: model("stub/stub-small", "stub-small"), effort: "medium", context });
   expect(piRuns(at("↑1 ↓1 12.5%/1.0M (auto)", "stub-small • thinking off"), {})).toEqual({ model: model("stub-small"), effort: "off", context: { used: 125_000, window: 1_000_000 } });
+  for (const file of ["5.1.193-effort-100", "5.1.195-effort-69"]) expect(omoRuns(await recorded(`omo/recordings/${file}.txt`), {})).toEqual({ model: model("stub/stub-large", "stub-large"), effort: "medium" });
   expect(omoRuns(await recorded("omo/recordings/5.1.188-changed.ansi"), {})).toEqual({ model: model("stub-plain"), effort: null });
   expect(omoRuns(await recorded("omo/recordings/5.1.188-working-56.ansi"), {})).toEqual({ model: model("stub-small"), effort: "medium" });
   expect(omoRuns(at("~/work • 0/200K (0.0%) (auto)", "stub-large • effort max (shift+tab)"), {})).toEqual({ model: model("stub-large"), effort: "max" });
@@ -66,6 +67,22 @@ it("reads what pi, OmO and Antigravity run under their boxes", async () => {
   expect([piRuns(at("0.0%/128k (auto)", "x • high"), known), piRuns(at("?/128k (auto)", "x • high"), null)]).toEqual([{ ...known, context }, { context: null }]);
   // a narrow pane cuts the name first. What cannot be read any more, or has no model, is not as full as it was
   expect([piRuns(at("↑12k ↓3k 62.5%/128k (auto)", "  a-long-na"), null), piRuns(at("↑12k ↓3k R1.2M W20k $0.12 62.5%/1…", ""), null), piRuns(at("0.0%/0 (auto)", "no-model"), null)]).toEqual([{ context: { used: 80_000, window: 128_000 } }, { context: null }, { context: null }]);
+});
+
+it("fills only what OmO's record leaves out from the current model's footer", () => {
+  const foot = (right: string) => `~/work • 42/128K (0.0%) (auto)    ${right}`, model = { id: "lab/team/large:v2", name: "team/large:v2" };
+  const wide = foot("(lab) team/large:v2 • effort xhigh (shift+tab)"), narrow = foot("(lab) team/large:v2:off");
+  for (const cut of ["… (1.2%) (auto)  stub-large:medium", "…  stub-large:medium"]) expect(omoRuns(`────────\n${cut}`, {})).toEqual({ model: { id: "stub-large", name: "stub-large" }, effort: "medium" });
+  expect(omoRuns(wide, {})).toEqual({ model, effort: "xhigh" });
+  expect(omoRuns(narrow, { model })).toEqual({ model, effort: "off" });
+  expect(omoRuns(narrow, { effort: "high" })).toEqual({ model, effort: "high" });
+  expect(omoRuns(wide, { model, effort: "low" })).toEqual({ model, effort: "low" });
+  expect(omoRuns(foot("(lab) team/large:v2"), {})).toEqual({ model, effort: null });
+  expect(omoRuns(foot("team/large:v2:high"), {})).toEqual({ model: { id: model.name, name: model.name }, effort: "high" });
+  expect(omoRuns(foot("(other) team/large:v2:low"), { model })).toEqual({ model });
+  for (const cut of ["(lab) team/lar…", "(lab) team/large:v2 • effort m…", "(lab)"]) {
+    expect(omoRuns(`${wide}\n${foot(cut)}`, {})).toEqual({});
+  }
 });
 
 it("takes no line for its own where a question of OmO's waits for the next words, and leaves out the sign an extension of pi's puts there", async () => {

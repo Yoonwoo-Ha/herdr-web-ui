@@ -75,6 +75,13 @@ const AHEAD_MS = 2_000;
 /** So long at most a PC that could not give older entries is not asked for them again by itself. */
 const LONGEST_REST_MS = 30_000;
 
+/** A model switch can reach the record before its level appears in the footer. The old level belongs to the old ID. */
+function runsWith(previous: Runs | undefined, next: Runs | undefined): Runs {
+  const runs = { ...previous, ...next };
+  if (previous?.model && next?.model && previous.model.id !== next.model.id && next.effort === undefined) delete runs.effort;
+  return runs;
+}
+
 /** The conversation in one pane, read from what the device kept and then from the PC; or that of a `helper` of its agent, which the device does not keep. */
 export class ChatReader {
   #view: ChatView | null = null;
@@ -282,7 +289,7 @@ export class ChatReader {
       // what stood apart may have been left meanwhile
       const here = this.#view;
       this.#show(!here ? this.#anew(chat) : chat.fresh ? onto(here, since, this.#anew(chat))
-        : { ...here, entries: joined(here.entries, chat.entries), after: chat.after, runs: { ...here.runs, ...chat.runs }, program: chat.program, waits: chat.waits, queue: chat.queue, now: chat.now, later: chat.later, task: chat.task });
+        : { ...here, entries: joined(here.entries, chat.entries), after: chat.after, runs: runsWith(here.runs, chat.runs), program: chat.program, waits: chat.waits, queue: chat.queue, now: chat.now, later: chat.later, task: chat.task });
       if (chat.fresh) {
         if (this.#view!.round !== here?.round) this.#cuts.clear();
         this.#mark(chat.entries, chat.before);
@@ -358,7 +365,7 @@ export class ChatReader {
   #anew({ from, conversation, entries, before, after, runs, program, waits, queue, now, later, task }: Chat): ChatView {
     // a terminal does not always show what the program runs
     const same = program && this.#view?.program === program && this.#view.conversation === conversation ? this.#view.runs : undefined;
-    return { from, conversation, entries, before, after, runs: { ...same, over: undefined, ...runs }, program, waits, queue, now, later, task, round: (this.#view?.round ?? 0) + 1 };
+    return { from, conversation, entries, before, after, runs: runsWith(same, { over: undefined, ...runs }), program, waits, queue, now, later, task, round: (this.#view?.round ?? 0) + 1 };
   }
 
   get #key(): string { return keptAs(this.address, this.pane); }

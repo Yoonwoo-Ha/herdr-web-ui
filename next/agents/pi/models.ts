@@ -8,6 +8,13 @@ const LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 export const modelOf = (provider: unknown, id: unknown): Runs["model"] =>
   typeof provider === "string" && typeof id === "string" && provider && id ? { id: `${provider}/${id}`, name: id } : undefined;
 
+/** Fill gaps only for the same model. The last frame can still show the one that was just replaced. */
+export function withFooter(recorded: Runs, provider: string | undefined, id: string, level: string | undefined): Runs {
+  const model = modelOf(provider, id) ?? { id, name: id };
+  if (recorded.model && (provider ? model.id !== recorded.model.id : id !== recorded.model.name)) return recorded;
+  return { ...recorded, model: recorded.model ?? model, effort: recorded.effort ?? level ?? null };
+}
+
 /** In so many lines at the end stands what it says of itself, with those of its extensions. */
 const FOOT = 6;
 const SIZES: Readonly<Record<string, number>> = { "": 1, k: 1e3, M: 1e6 };
@@ -22,10 +29,7 @@ export function runs(screen: Screen, recorded: Runs | null): Runs {
   // what cannot be read any more is not what it was
   const context = used === "?" || !(size > 0) ? null : { used: Math.round(parseFloat(used) / 100 * size), window: size };
   const [, provider, id, level] = [...foot.matchAll(/^(?:.* )?(?:[\d.]+%|\?)\/[\d.]+[kM]? .* {2,}(?:\(([^() ]+)\) )?(\S+)(?: • (?:thinking )?(off|minimal|low|medium|high|xhigh|max))?\s*$/gm)].at(-1) ?? [];
-  if (!id) return { ...recorded, context };
-  // the record says nothing new of them, or all there is
-  if (!recorded || (recorded.model && recorded.effort !== undefined)) return { ...recorded, context };
-  return { model: modelOf(provider, id) ?? { id, name: id }, effort: level ?? null, ...recorded, context };
+  return { ...id && recorded ? withFooter(recorded, provider, id, level) : recorded, context };
 }
 
 /** What pi and the programs made from it are asked, and what they do for it. */

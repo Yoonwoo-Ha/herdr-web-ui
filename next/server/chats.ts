@@ -365,7 +365,8 @@ const programOf = (agent: Agent | null | undefined, pid: number | undefined): st
 
 /** `whole`: `recorded` is all that the record says, and not only what is new in it. */
 const ran = (agent: Agent | undefined, terminal: string, recorded: Runs = {}, whole = true): { runs?: Runs } => {
-  const runs = whole ? agent?.runs?.(terminal, recorded) ?? recorded : { ...recorded, ...agent?.runs?.(terminal, null) };
+  // A model choice can reach the record before its effort is shown in the footer.
+  const runs = whole || (recorded.model && recorded.effort === undefined) ? agent?.runs?.(terminal, recorded) ?? recorded : { ...recorded, ...agent?.runs?.(terminal, null) };
   return Object.keys(runs).length > 0 ? { runs } : {};
 };
 

@@ -19,6 +19,23 @@ it("joins the part that stood apart to the rest only where nothing is left out i
   expect(of(said("a"), said("x"), { before: null as unknown as string, after: null })).toBe("a|x null");
 });
 
+it.each([true, false])("keeps an effort only for the same model when the footer is late (fresh: %s)", async (fresh) => {
+  const fetched = globalThis.fetch, reader = new ChatReader("", "p", "h");
+  const model = (id: string) => ({ id, name: "Large" });
+  const read = async (runs: object): Promise<string | null | undefined> => {
+    globalThis.fetch = (async () => Response.json({ from: "record", conversation: "c", fresh: !reader.view() || fresh, entries: [], before: null, after: "1", program: "one", helper: "h", runs })) as unknown as typeof fetch;
+    await reader.read();
+    return reader.view()?.runs?.effort;
+  };
+  try {
+    expect(await read({ model: model("a/large"), effort: "low" })).toBe("low");
+    expect(await read({ model: model("a/large") })).toBe("low");
+    expect(await read({ model: model("b/large") })).toBeUndefined();
+    expect(await read({ effort: "high" })).toBe("high");
+    expect(await read({ model: model("a/large"), effort: "off" })).toBe("off");
+  } finally { globalThis.fetch = fetched; }
+});
+
 it("keeps what stands before the newest page where the PC tells that anew, but for what was taken back, and says where nothing of it is known to be there", async () => {
   const fetched = globalThis.fetch, said = (from: number, to: number, more = ""): object[] => Array.from({ length: to - from }, (_, n) => ({ type: "text", id: `${from + n}${more}`, at: 1, text: "Words" }));
   const answers: object[] = [], tells = (entries: object[], fresh: boolean, before: string | null, program = "one"): void => { answers.push({ from: "record", conversation: "c", fresh, entries, before, after: "end", program, helper: "h" }); };

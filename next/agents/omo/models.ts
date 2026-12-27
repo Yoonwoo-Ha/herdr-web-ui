@@ -1,12 +1,19 @@
 import type { Runs } from "../../protocol/v1.ts";
 import type { Screen } from "../agent.ts";
-import { modelsOf } from "../pi/models.ts";
+import { modelsOf, withFooter } from "../pi/models.ts";
+import { linesOf } from "../screen.ts";
 
-/** Its record says all of it, but only once there is an answer. Under its box stands `stub-large • effort medium (shift+tab)`, or `stub-large:medium`. */
+/** OmO drops the provider and then the counts on the left as its pane narrows. Only the last footer counts. */
 export function runs(screen: Screen, recorded: Runs | null): Runs {
-  if (!recorded || (recorded.model && recorded.effort !== undefined)) return recorded ?? {};
-  const [, id, level] = [...Bun.stripANSI(screen).matchAll(/ • .*%\).* {2,}(\S+?)(?:(?::| • effort )(off|minimal|low|medium|high|xhigh|max)(?: \(\S+\))?)?\s*$/gm)].at(-1) ?? [];
-  return id ? { model: { id, name: id }, effort: level ?? null, ...recorded } : recorded;
+  if (!recorded || (recorded.model && recorded.effort != null)) return recorded ?? {};
+  const lines = linesOf(screen.trimEnd()).slice(-6), rule = lines.findLastIndex((line) => /^─{8,}$/.test(line));
+  const foot = rule < 0 ? lines.findLast((line) => line.includes(" • ") && line.includes("%)")) : lines[rule + 1];
+  if (!foot || !(foot.includes("%)") || foot.startsWith("…"))) return recorded;
+  // The last gap separates the counts from "(provider) name • effort high (shift+tab)" or "name:high".
+  const label = foot.split(/ {2,}/).at(-1)!;
+  const [, provider, id, level] = /^(?:\(([^()\s]+)\) )?([^()\s…]+?)(?:(?::| • effort )(off|minimal|low|medium|high|xhigh|max)(?: \(\S+\))?)?$/.exec(label) ?? [];
+  if (!id || id.endsWith("...")) return recorded;
+  return withFooter(recorded, provider, id, level);
 }
 
 export const models = modelsOf("omo");
