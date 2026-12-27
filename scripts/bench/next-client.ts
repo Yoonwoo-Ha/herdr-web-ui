@@ -1,4 +1,4 @@
-// `bun scripts/bench/next-client.ts [--runs 10] [--surface desktop|phone] [--input empty|usual|heavy] [--only start|actions|terminal|rarer|rarest] [--dist <folder>] [--out <file>]` measures what the page of the new screens (next/client) does
+// `bun scripts/bench/next-client.ts [--runs 10] [--surface desktop|phone] [--input empty|usual|heavy] [--only start|actions|terminal|rarer|rarest|idle] [--dist <folder>] [--out <file>]` measures what the page of the new screens (next/client) does
 // for what people do most, built as a PC serves it (`bun run build`), in Chromium against the scripted PCs of next/ways.
 // The PC and the page share one clock, so a time goes from the moment the PC said something, or somebody pressed, to the
 // start of the frame after the one that shows it. Beside it stand the main thread's work, how often the page was laid out,
@@ -533,6 +533,30 @@ async function rarest(scene: Scene): Promise<void> {
   }, after: () => closes(code) });
 }
 
+/** So long nothing is done, each time. */
+const IDLE_MS = 20_000;
+/** What a page costs while nobody does anything, for so long as `IDLE_MS`; and the least that any time here can be: words put into the page itself, without a PC and without React. */
+async function idle(scene: Scene): Promise<void> {
+  const { page, pc, cdp, surface } = scene, rests = async (): Promise<number> => {
+    for (const end = Date.now() + IDLE_MS; Date.now() < end; await Bun.sleep(250)) if (page.isClosed()) throw new Error("the page went away while nothing was done");
+    return IDLE_MS;
+  };
+  await rested(cdp, pc);
+  await measure(scene, "the least: words in the page", (round) => page.evaluate(async (text) => {
+    const shown = window.__shown(text), began = performance.timeOrigin + performance.now(), words = Object.assign(document.createElement("p"), { textContent: text });
+    document.body.append(words);
+    const at = await shown;
+    words.remove();
+    return at - began;
+  }, `least ${round}`));
+  await measure(scene, "nothing is done: a chat is open", rests);
+  if (surface.name === "desktop") return;
+  await goes(page, "/next/");
+  await page.locator(".agents").waitFor();
+  await rested(cdp, pc);
+  await measure(scene, "nothing is done: list is open", rests);
+}
+
 /** What a page fetches before it shows anything, packed as it is sent: as the walks weigh it (next/ways/run.ts), without its words. */
 async function firstLoad(dist: string): Promise<number> {
   const page = await Bun.file(join(dist, "next/index.html")).text();
@@ -555,12 +579,12 @@ async function main(): Promise<void> {
   if (surfaces.length === 0 || inputs.length === 0) throw new Error("--surface is desktop or phone, --input is empty, usual or heavy");
   const runs = Number(values.runs);
   if (!Number.isInteger(runs) || runs < 1) throw new Error(`--runs takes a positive whole number, not ${values.runs}`);
-  if (!["start", "actions", "terminal", "rarer", "rarest", undefined].includes(values.only)) throw new Error("--only is start, actions, terminal, rarer or rarest");
+  if (!["start", "actions", "terminal", "rarer", "rarest", "idle", undefined].includes(values.only)) throw new Error("--only is start, actions, terminal, rarer, rarest or idle");
   const build = await buildOf(dist), before = load1(), rows: Row[] = [], failed: { surface: string; input: string; what: string; reason: string }[] = [];
   const browser = await chromium.launch(process.env["CHROME_PATH"] ? { executablePath: process.env["CHROME_PATH"] } : {});
   try {
     for (const surface of surfaces) for (const input of inputs) {
-      for (const [what, path, text, act] of [["start", "", "", null], ["actions", "/next/pane/pay", `pay ${input.entries - 1}:`, actions], ["terminal", "/next/pane/pay/terminal", "ready-to-go", terminal], ["rarer", "/next/pane/pay", `pay ${input.entries - 1}:`, rarer], ["rarest", "/next/pane/pay", `pay ${input.entries - 1}:`, rarest]] as const) {
+      for (const [what, path, text, act] of [["start", "", "", null], ["actions", "/next/pane/pay", `pay ${input.entries - 1}:`, actions], ["terminal", "/next/pane/pay/terminal", "ready-to-go", terminal], ["rarer", "/next/pane/pay", `pay ${input.entries - 1}:`, rarer], ["rarest", "/next/pane/pay", `pay ${input.entries - 1}:`, rarest], ["idle", "/next/pane/pay", `pay ${input.entries - 1}:`, idle]] as const) {
         if ((values.only ?? what) !== what || (input.entries === 0 && what !== "start")) continue;
         const pcs = shopOf(input), pc = pcs.get("")!, server = serve(() => pcs, dist), origin = server.url.origin;
         pc.terminal("pay").print("ready-to-go\r\n");
