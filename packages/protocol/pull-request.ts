@@ -38,6 +38,8 @@ export type PullRequestMergeMethod = "merge" | "squash" | "rebase";
 export interface PullRequestView {
   number: number;
   title: string;
+  /** who opened it; an older server does not say */
+  author?: string | null;
   url: string;
   state: "open" | "closed" | "merged";
   draft: boolean;

@@ -72,6 +72,8 @@ export const settings = {
   /** What is left of the accounts is shown on this device, where nobody said it for all of them. */
   get usage() { return all["showUsage"] === true; },
   get pcLoad() { return saved("ovis:pc-load") !== false; },
+  /** The pull requests are shown, where nobody said otherwise for all devices. */
+  get pulls() { return all["showPullRequests"] !== false; },
   /** The screen of this device stays lit while somebody looks at an agent or a terminal. */
   get staysLit() { return all["keepScreenOn"] === true; },
   /** What a pane shows that was not looked at yet; null as the device is. */

@@ -1425,8 +1425,7 @@ export const MENU_WAYS: Ways = {
     equal(await marks(), usual);
   } },
 
-  "a pointer that rests on the mark of the pull requests sees each of them, and a press on it does what it did": { ...PC, async walk({ page, open }) {
-    await page.context().route("https://github.com/**", (route) => route.fulfill({ contentType: "text/html", body: "<title>GitHub</title>" }));
+  "a pointer that rests on the mark of the pull requests sees each of them, and a press on it lists them": { ...PC, async walk({ page, open }) {
     await open("/next/pane/refund");
     const mark = row(page, "workspace", "|checkout").locator("small"), foot = page.locator("main footer"), link = (name: string): Locator => page.getByRole("link", { name, exact: true });
     const running = link("#484 Same key, same answer Checks are running"), merged = link("#479 A retry waits longer each time Merged"), fails = link("#482 A page for refunds Checks fail");
@@ -1441,18 +1440,23 @@ export const MENU_WAYS: Ways = {
     ok(at.x > x + width);
     await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2, { steps: 10 });
     await Bun.sleep(400);
-    const opens = page.waitForEvent("popup");
+    // a press shows one here, and nothing is left over that
     await merged.click();
-    equal((await opens).url(), "https://github.com/me/shop/pull/479");
-    await (await opens).close();
-    await leaves();
-    // the mark itself still goes to its workspace, and nothing is left over that
+    await see(page.getByRole("dialog", { name: "Pull request #479" }));
+    equal(await merged.count(), 0);
+    await out(page);
+    // the mark itself lists those of its workspace, which stays where it was
     await mark.hover();
     await see(merged);
     await mark.click();
+    const all = page.getByRole("dialog", { name: "Pull requests · checkout-api" });
+    await see(all.getByRole("button", { name: /A retry waits longer each time/ }));
+    await until(async () => await merged.count() === 0);
+    ok(page.url().endsWith("/pane/refund"));
+    // from there one is a step to its worktree
+    await all.getByRole("link", { name: "Open worktree" }).first().click();
     await until(() => page.url().includes("/pane/pay"));
-    await Bun.sleep(400);
-    equal(await merged.count(), 0);
+    await gone(all);
     // at the foot it is a button: a press lists them where the card was, also long after that has come, and they stay until the next one
     const several = foot.getByRole("button", { name: "2 pull requests, first: Checks are running" });
     await several.hover();
@@ -1571,16 +1575,90 @@ export const MENU_WAYS: Ways = {
     equal(await page.locator(`button[data-asks][data-menu="workspace:|tools"]`).count(), 0);
   } },
 
-  "a finger on the mark of the pull requests opens the workspace, and finds them in the menu there": { async walk({ page, open }) {
+  "a finger on the mark of a pull request opens it: how it stands, what failed first with the end of its log, and its worktree": { async walk({ page, pc, open }) {
+    pc.pulls.set("pr 482", { title: "A page for <b>refunds</b>", author: "mina", state: "open", draft: false, head_ref: "feat/refund-page", base_ref: "main", checks: [{ name: "unit", workflow: "CI", state: "fail", url: "https://github.com/me/shop/actions/runs/1/job/7", job_id: "7" }, { name: "lint", workflow: "CI", state: "pass", url: null, job_id: null }] });
+    pc.pulls.set("pr/log 7", { job_id: "7", text: "expected 3\n<img src=x onerror=alert(1)>\n1 fail", truncated: true });
     await open("/next/");
     await come(page);
-    const checkout = row(page, "workspace", "|checkout");
-    await tap(checkout.locator("small"));
-    await stands(page, "/next/pane/pay");
-    await Bun.sleep(400);
-    equal(await page.getByRole("link", { name: /^#479/ }).count(), 0);
+    await tap(row(page, "workspace", "|refund").locator("small"));
+    const one = page.getByRole("dialog", { name: "Pull request #482" });
+    // what GitHub has is a text, and no page
+    await see(one.getByText("A page for <b>refunds</b>"));
+    await see(one.getByText("feat/refund-page → main"));
+    await see(one.getByText("by @mina"));
+    await until(async () => await one.getByLabel("End of the log of unit").textContent() === "expected 3\n<img src=x onerror=alert(1)>\n1 fail");
+    deepEqual(await one.getByRole("img").evaluateAll((signs) => signs.map((sign) => sign.getAttribute("aria-label"))), ["Failed", "Passed"]);
+    equal(await one.getByRole("link", { name: "Open on GitHub", exact: true }).getAttribute("href"), "https://github.com/me/shop/pull/482");
+    ok(pc.pullsAsked[0]!.includes("pane_id=refund") && pc.pullsAsked[0]!.includes("pr_repo=me%2Fshop"));
+    // read again is anew, of what the PC kept too, and with the log
+    const logs = (): number => pc.pullsAsked.filter((asked) => asked.startsWith("pr/log")).length, before = logs();
+    pc.pulls.set("pr/log 7", { job_id: "7", text: "expected 4", truncated: false });
+    await tap(one.getByRole("button", { name: "Read again" }));
+    await see(one.getByText("expected 4"));
+    deepEqual([logs(), pc.pullsAsked.filter((asked) => asked.startsWith("pr?") && asked.includes("refresh=1")).length], [before + 1, 1]);
+    // a phone's back closes it, and leaves the list
+    await page.goBack();
+    await gone(one);
+    await see(row(page, "workspace", "|refund"));
+    await tap(row(page, "workspace", "|refund").locator("small"));
+    await tap(one.getByRole("link", { name: "Open worktree" }));
+    await stands(page, "/next/pane/refund");
+    await gone(one);
+    // there it is in the menu of the screen
     await tap(page.locator("main > header").getByRole("button", { name: "More", exact: true }));
-    await see(page.getByRole("dialog", { name: "More" }).getByRole("button", { name: /^#479 A retry waits longer each time/ }));
+    await tap(page.getByRole("dialog", { name: "More" }).getByRole("button", { name: /^#482 A page for refunds/ }));
+    await see(one);
+    await page.goBack();
+    await gone(one);
+    // among several each is one step in, and back leads out of it first
+    await tap(page.getByRole("link", { name: /^Back/ }));
+    await tap(row(page, "workspace", "|checkout").locator("small"));
+    const all = page.getByRole("dialog", { name: "Pull requests · checkout-api" });
+    await tap(all.getByRole("button", { name: /A retry waits longer each time/ }));
+    // the PC of a way has gh signed out for whatever it was not told
+    await see(page.getByRole("alert").filter({ hasText: "gh on this PC is not signed in to GitHub." }));
+    await see(page.getByRole("link", { name: "GitHub in the settings" }));
+    await page.goBack();
+    await see(all);
+    await page.goBack();
+    await gone(all);
+  } },
+
+  "the pull requests of a workspace can still be read once the last pane of its PC has closed": { ...PC, async walk({ page, pc, open }) {
+    pc.pulls.set("pr 484", { title: "Same key, same answer", author: "mina", state: "open", draft: false, head_ref: "same-key", base_ref: "main", checks: [] });
+    await open("/next/");
+    await row(page, "workspace", "|checkout").locator("small").click();
+    const all = page.getByRole("dialog", { name: "Pull requests · checkout-api" });
+    await see(all.getByRole("button", { name: /Same key, same answer/ }));
+    const none = { ...pc.entities.get("pc") as Pc, workspaces: [] };
+    pc.gone(...[...pc.entities.keys()].filter((key) => /^(?:pane|tab|workspace|question):/.test(key)));
+    pc.put(none);
+    await gone(row(page, "workspace", "|checkout"));
+    await all.getByRole("button", { name: /Same key, same answer/ }).click();
+    await see(page.getByText("same-key → main"));
+    equal(await page.getByRole("link", { name: "Open worktree" }).count(), 0);
+    ok(!pc.pullsAsked.at(-1)!.includes("pane_id=") && pc.pullsAsked.at(-1)!.includes("directory="));
+  } },
+
+  "all open pull requests of a PC are found in the menu, by what needs somebody": { ...PC, async walk({ page, pc, open }) {
+    const item = { repo: "me/shop", repo_name: "shop", host: "github", head_ref: "a", base_ref: "main", state: "open", draft: false, author: "mina", checks_state: "none", checks_label: "", review_decision: null, pane_id: null, workspace_id: null, repo_workspace_id: null };
+    const items = [{ ...item, number: 1, title: "Ready one" }, { ...item, number: 2, title: "Draft one", draft: true }, { ...item, number: 3, title: "Failing one", checks_state: "fail", checks_label: "2 failing", pane_id: "refund" }, { ...item, number: 4, title: "Running one", checks_state: "pending", checks_label: "1 running" }, { ...item, number: 5, title: "Merged one", state: "merged" }];
+    pc.pulls.set("prs", { items: items.map((one) => ({ ...one, url: `https://github.com/me/shop/pull/${one.number}` })), repos_checked: 1, cli_warning: null });
+    await open("/next/pane/pay");
+    const all = page.getByRole("dialog", { name: /^Pull requests/ }), opens = async (): Promise<void> => { await page.locator("main > header").getByRole("button", { name: "More", exact: true }).click(); await page.getByRole("menuitem", { name: "Pull requests" }).click(); };
+    await opens();
+    await see(all.getByText("Failing one"));
+    deepEqual(await all.getByRole("region").evaluateAll((parts) => parts.map((part) => `${part.getAttribute("aria-label")}: ${part.querySelectorAll("li").length}`)), ["Needs attention: 1", "Ready: 1", "Checks running: 1", "Draft: 1"]);
+    await see(all.getByText("shop · 2 failing"));
+    await all.getByRole("button", { name: "Read again" }).click();
+    await until(() => pc.pullsAsked.some((asked) => asked === "prs?refresh=1"));
+    await all.getByRole("link", { name: "Open worktree" }).click();
+    await until(() => page.url().includes("/pane/refund"));
+    await gone(all);
+    // nothing to show is said
+    pc.pulls.set("prs", { items: [], repos_checked: 1, cli_warning: null });
+    await opens();
+    await see(all.getByText("No open pull requests in your open repositories."));
   } },
 
   "a device that may only watch has no menu that changes something": { ...PC, async walk({ page, pc, open }) {
@@ -1589,6 +1667,11 @@ export const MENU_WAYS: Ways = {
     await see(page.getByRole("link", { name: /checkout-api/ }));
     await Bun.sleep(4_000);
     equal(await page.locator("[data-menu]:not([data-menu^='pc:'])").count(), 0);
+    // it would be refused what is in a pull request
+    await page.locator("main > header").getByRole("button", { name: "More", exact: true }).click();
+    await see(page.getByRole("menuitem", { name: "Copy link" }));
+    equal(await page.getByRole("menuitem", { name: "Pull requests" }).count(), 0);
+    await out(page);
     // which PCs this device lists is its own affair
     deepEqual(await menuOf(page, row(page, "pc", "/pc/mini|")), ["Hide on this device"]);
     equal(await row(page, "pc", "|").count(), 0);

@@ -1,4 +1,4 @@
-import { Bot, CircleHelp, Ellipsis, ExternalLink, FolderOpen, GitBranch, GitCompare, Globe, Link, type LucideIcon, Menu, MessageCircle, Monitor, Search, SquareTerminal, Undo2, X } from "lucide-react";
+import { Bot, CircleHelp, Ellipsis, ExternalLink, FolderOpen, GitBranch, GitCompare, GitPullRequest, Globe, Link, type LucideIcon, Menu, MessageCircle, Monitor, Search, SquareTerminal, Undo2, X } from "lucide-react";
 import { type ComponentType, type MouseEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { SCREENS } from "../../protocol/first.ts";
 import { panesIn } from "../../protocol/shape.ts";
@@ -24,7 +24,7 @@ import { useBackMeanwhile } from "../back.ts";
 import { Mark, SMALL, TOOL, useNarrow, useRoomy, useUpdates } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
 import { beginsFor, faceOf, halts, isAway, isHeld, isOn, isShell, lastLooked, linkTo, linkToNew, ownOf, paneOf, tabsOf, waitingAfter, wasShell, workspacesOf } from "../pcs.ts";
-import { pullChoices, PullFoot } from "../pull.tsx";
+import { type Asked, pullChoices, PullFoot, useOpens } from "../pull.tsx";
 import { standOf } from "../read.ts";
 import { remember } from "../remember.ts";
 import { Restarted } from "../restarted.tsx";
@@ -151,6 +151,7 @@ export function PaneScreen(props: ScreenProps) {
   const changes = useChanges(pc, pc?.watch || covered || collie ? undefined : pane, ""), changed = changes && "files" in changes ? changes.files.length : 0;
   const other = FACES.find(({ face }) => face !== shown)!;
   const boxed = !narrow && open.length > 0 && (loaded !== null || !noBoxes.current);
+  const showPulls = useOpens(), openPulls = (asked: Asked): void => { showPulls(asked); if (isOwn(address)) used("pull_requests_open"); };
   const layout = useLayout(ownOf(pcs), pc, workspace, pane, drafts);
   const steps = useSteps(), strip = pc && pane && workspace && <Strip pc={pc} away={away} workspace={workspace} pane={pane} read={read} layout={layout} asks={menu !== null} />;
   const toOther = pc && pane && !collie && !isShell(address, pane) && linkTo(pc, pane.id, other.face), kind = (face: string) => face === "terminal" ? "terminal" as const : "chat" as const;
@@ -191,12 +192,13 @@ export function PaneScreen(props: ScreenProps) {
       ...!roomy && alerts.can ? [{ icon: alerts.icon, label: t.alerts, hint: t.alertsNow(alerts.is), act: alerts.turn }] : [],
       // the list's search field is gone while folded
       ...!narrow && folded ? [{ icon: Search, label: t.search, keys: written("search"), act: () => press("search") }] : [],
+      ...!collie && settings.pulls && isOn(pc) && !pc.watch ? [{ icon: GitPullRequest, label: t.pullRequests, act: () => openPulls({ of: `${pc.address}|` }) }] : [],
       ...collie ? [] : [{ icon: Globe, label: t.webPage, href: linkTo(pc, pane.id, BROWSER) }],
       ...workspace && !pc.watch ? [{ icon: Bot, label: t.newAgentTab, href: linkToNew(pc, workspace.id) }] : [],
       { icon: Link, label: t.copyLink, act: () => void copyTold(location.href, "link") },
       // from then on this device stays with those
       ...collie ? [] : [FIRST_HERE ? { icon: Undo2, label: t.toEarlier, href: today(address, pane.own ?? pane.id, shown || "chat"), act: () => remember(SCREENS, "today") } : { icon: ExternalLink, label: t.openInOld, href: today(address, pane.own ?? pane.id, shown || "chat") }],
-      ...narrow && pulls ? pullChoices(pulls) : [],
+      ...narrow && pulls ? pullChoices(pulls, pc.watch ? undefined : (url) => openPulls({ of: home, url })) : [],
       ...workspace && !workspace.loose && !pc.watch ? [{ icon: X, label: t.closeWorkspace, part: "", ends: true as const, act: () => setClosing(home) }] : [],
     ]} />;
   return (
@@ -238,7 +240,7 @@ export function PaneScreen(props: ScreenProps) {
       {!narrow && pc && <footer ref={stands} {...shows("status_bar")} className="flex h-7 flex-none items-center gap-3 bg-chrome px-3 text-xs text-text">
         <span className="flex min-w-0 items-center gap-1"><Monitor size={14} className="flex-none text-dim" /><b className="truncate font-medium">{pc.name}</b>{workspace && <span className="truncate">› {workspace.name}</span>}</span>
         {workspace && onOf(workspace) && <span className="flex min-w-0 items-center gap-1"><GitBranch size={12} className="flex-none text-dim" /><span className="truncate" title={onOf(workspace)}>{onOf(workspace)}</span></span>}
-        {pulls && <PullFoot key={home} pulls={pulls} />}
+        {pulls && <PullFoot key={home} pulls={pulls} of={pc.watch ? undefined : home} />}
         {settings.pcLoad && load && <load.PcLoad pc={pc} />}
         <div className="ml-auto flex min-w-0 items-center gap-2.5">
           {/* the one that is open is counted as in the list, but there is nowhere to go for it */}

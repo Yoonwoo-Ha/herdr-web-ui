@@ -68,7 +68,7 @@ test("leaves out nothing that is counted on a page, except the ways in", () => {
     const line = Object.values(screens([{ side: "phone", client: "today", install: "one", first: 1, used: `:1,${name}:1` }]).at(-1)!.rows).filter((row) => Number(row["todays_used"]) > 0 || Number(row["todays_saw"]) > 0);
     expect([name, line.length > 0]).toEqual([name, true]);
   }
-  // shown in the new ones too, though what it opens is not there
+  // a mark that was seen in the new ones, and not pressed
   const row = screens([{ side: "phone", client: "new", install: "one", first: 1, used: ":1,+pr_badge:1" }]).at(-1)!.rows.find(({ feature }) => feature === "Pull requests: opened");
-  expect(row).toMatchObject({ new_has_it: "no", new_saw: 1, new_used: "-" });
+  expect(row).toMatchObject({ new_has_it: "yes", new_saw: 1, new_used: 0 });
 });

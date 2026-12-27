@@ -1,10 +1,12 @@
 import { GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, type LucideIcon } from "lucide-react";
-import { memo, type PointerEvent, type ReactElement, useState } from "react";
+import { createContext, memo, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, useContext, useState } from "react";
 import type { Workspace } from "../protocol/v1.ts";
 import { later } from "./later.ts";
 import { type Choice, useEarly, usePressed } from "./more.tsx";
 import { matching } from "./parts.tsx";
-import { shows } from "./used.ts";
+import type { PcView } from "./pc.ts";
+import { shows, used } from "./used.ts";
+import { isOwn } from "./way.ts";
 import { t } from "./words.ts";
 
 export type Pulls = NonNullable<Workspace["pulls"]>;
@@ -13,18 +15,39 @@ type State = Pulls[number]["state"];
 export const ICONS: Record<State, LucideIcon> = { merged: GitMerge, closed: GitPullRequestClosed, draft: GitPullRequestDraft, failing: GitPullRequest, changes: GitPullRequest, pending: GitPullRequest, open: GitPullRequest, other: GitPullRequest };
 export const TINTS: Record<State, string> = { merged: "[--soft:var(--merged-soft)] text-merged", closed: "[--soft:var(--raised)] text-dim", other: "[--soft:var(--raised)] text-dim", draft: "[--soft:var(--raised)] text-dim", failing: "[--soft:var(--blocked-soft)] text-blocked", changes: "[--soft:var(--blocked-soft)] text-blocked", pending: "[--soft:var(--notice-soft)] text-notice", open: "[--soft:var(--done-soft)] text-done" };
 
+/** Those of which workspace, as `address|id`, and the one of them by its url; without a workspace all that are open on that PC. */
+export interface Asked { of: string; url?: string | undefined }
+const Opens = createContext<(asked: Asked) => void>(() => {}), useWindow = later(() => import("./pull-window.tsx"));
+/** What opens the window of pull requests from anywhere in it, over what stands there. */
+export const useOpens = (): (asked: Asked) => void => useContext(Opens);
+export function PullsHere({ pcs, children }: { pcs: readonly PcView[]; children: ReactNode }) {
+  const [asked, ask] = useState<Asked | null>(null), part = useWindow(asked !== null);
+  return <Opens.Provider value={ask}>{children}{asked && part && <part.PullWindow key={`${asked.of} ${asked.url}`} {...{ pcs, asked }} onClose={() => ask(null)} />}</Opens.Provider>;
+}
+/** What a press on a mark or a link to GitHub does instead of what it would. Nothing where this device may only watch, which is told none of it (`of` is not given), nor where somebody wants another tab. */
+export function usePress(of: string | undefined, then?: () => void): (url?: string) => (event: MouseEvent) => void {
+  const opens = useOpens();
+  return (url) => (event) => {
+    if (of === undefined || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    then?.();
+    if (isOwn(of.split("|")[0]!)) used("pull_requests_open");
+    opens({ of, url });
+  };
+}
+
 /** What tells more of them, and whether anything here can rest on their mark without a press. */
 const useCard = later(() => import("./pull-card.tsx")), useRests = matching("(any-hover: hover)");
 /** A mark, or a link with it, that has the card of its pull requests; and until that is here, or for a finger alone, `told` in the browser's own way. */
-function Carded({ pulls, side, told, mark }: { pulls: Pulls; side: "right" | "top"; told: string; mark: (given: { title: string; onPointerDown?: (event: PointerEvent) => void; onFocus?: () => void; onBlur?: () => void }) => ReactElement }) {
+function Carded({ pulls, of, side, told, mark }: { pulls: Pulls; of: string | undefined; side: "right" | "top"; told: string; mark: (given: { title: string; onPointerDown?: (event: PointerEvent) => void; onFocus?: () => void; onBlur?: () => void }) => ReactElement }) {
   const card = useCard(useRests()), [pressed, press] = usePressed(), [focused, setFocused] = useState(false);
   // it is another link with the card, which would have neither the press nor the keyboard; and an empty title keeps that of the row it is in away
-  return card && !pressed && !focused ? <card.PullCard {...{ pulls, side }} mark={mark({ title: "" })} /> : mark({ title: told, onPointerDown: press, onFocus: () => setFocused(true), onBlur: () => setFocused(false) });
+  return card && !pressed && !focused ? <card.PullCard {...{ pulls, of, side }} mark={mark({ title: "" })} /> : mark({ title: told, onPointerDown: press, onFocus: () => setFocused(true), onBlur: () => setFocused(false) });
 }
 
 /** The pull requests of a workspace, in the colour of the one that most needs somebody: by its number, or how many there are. The list is drawn anew with every word of an agent, and one that is as it was is not. */
-export const PullMark = memo(function PullMark({ pulls, small = false }: { pulls: Pulls; /** In a row with little room: its number goes when it does not fit, and the sign stays. */ small?: boolean }) {
-  const [first, ...others] = pulls;
+export const PullMark = memo(function PullMark({ pulls, of, small = false }: { pulls: Pulls; /** Its workspace, where a press opens them. */ of?: string | undefined; /** In a row with little room: its number goes when it does not fit, and the sign stays. */ small?: boolean }) {
+  const [first, ...others] = pulls, press = usePress(of);
   if (!first) return null;
   const { number, state } = first, Icon = ICONS[state], says = others.length > 0 ? t.pulls(others.length + 1, t.pullState[state]) : t.pullState[state], text = others.length > 0 ? `+${others.length + 1}` : `#${number}`;
   // the tint lies on a ground of its own, or on some rows of a light theme the number could hardly be read
@@ -32,16 +55,18 @@ export const PullMark = memo(function PullMark({ pulls, small = false }: { pulls
   if (!small) return <small {...shows("pr_badge")} className={`flex h-5 flex-none px-1.5 font-mono text-xs font-semibold ${ground}`}>{inside}</small>;
   // as wide as the sign and every letter; where the row leaves it any less, the ground ends behind the sign
   const width = `calc(23px + ${text.length}ch)`;
-  return <Carded pulls={pulls} side="right" told={says} mark={(given) => <small {...shows("pr_badge")} {...given} className="flex min-w-4.75 flex-[0_9999_auto] justify-end font-mono text-[.846em]/4 font-semibold" style={{ width }}><span className={`flex h-4.5 overflow-hidden px-1 ${ground}`} style={{ maxWidth: `max(19px, (100% - ${width} + 1px) * 999)` }}>{inside}</span></small>} />;
+  return <Carded {...{ pulls, of }} side="right" told={says} mark={(given) => <small {...shows("pr_badge")} {...given} onClick={press(others.length > 0 ? undefined : first.url)} className="relative flex min-w-4.75 flex-[0_9999_auto] justify-end font-mono touch:before:absolute touch:before:-inset-x-1 touch:before:-inset-y-3 text-[.846em]/4 font-semibold" style={{ width }}><span className={`flex h-4.5 overflow-hidden px-1 ${ground}`} style={{ maxWidth: `max(19px, (100% - ${width} + 1px) * 999)` }}>{inside}</span></small>} />;
 });
 
 const AT_FOOT = "relative flex-none rounded-sm hover:opacity-85 touch:before:absolute touch:before:-inset-x-2 touch:before:-top-3 touch:before:bottom-0";
-/** Their mark at the foot of a pane: one opens on GitHub, and several are listed. */
-export const PullFoot = ({ pulls }: { pulls: Pulls }) => pulls.length > 1 ? <Several pulls={pulls} /> : pulls.map(({ url, title, state }) =>
-  <Carded key={url} pulls={pulls} side="top" told={`${title} · ${t.pullState[state]}`} mark={(given) => <a href={url} target="_blank" rel="noreferrer" className={AT_FOOT} {...given}><PullMark pulls={pulls} /></a>} />);
-function Several({ pulls }: { pulls: Pulls }) {
+/** Their mark at the foot of a pane: one opens, and several are listed. */
+export function PullFoot({ pulls, of }: { pulls: Pulls; of: string | undefined }) {
+  const press = usePress(of);
+  return pulls.length > 1 ? <Several {...{ pulls, of }} /> : pulls.map(({ url, title, state }) => <Carded key={url} {...{ pulls, of }} side="top" told={`${title} · ${t.pullState[state]}`} mark={(given) => <a href={url} target="_blank" rel="noreferrer" className={AT_FOOT} {...given} onClick={press(url)}><PullMark pulls={pulls} /></a>} />);
+}
+function Several({ pulls, of }: { pulls: Pulls; of: string | undefined }) {
   const card = useCard(), trigger = <PullMark pulls={pulls} />, label = t.pulls(pulls.length, t.pullState[pulls[0]!.state]), { tapped, held, early } = useEarly({ label, trigger, look: AT_FOOT, choices: [] });
-  return card && !held ? <card.PullList {...{ pulls, label, tapped }} look={AT_FOOT}>{trigger}</card.PullList> : early;
+  return card && !held ? <card.PullList {...{ pulls, of, label, tapped }} look={AT_FOOT}>{trigger}</card.PullList> : early;
 }
 
 /** Of which repository one is, where they are of several. */
@@ -50,8 +75,8 @@ export function reposOf(pulls: Pulls): (url: string) => string {
   return (url) => several ? repo(url) : "";
 }
 
-/** Each of them in a menu, which opens it on GitHub. */
-export function pullChoices(pulls: Pulls): Choice[] {
+/** Each of them in a menu, which opens it here or, without `opens`, on GitHub. */
+export function pullChoices(pulls: Pulls, opens?: (url: string) => void): Choice[] {
   const repo = reposOf(pulls);
-  return pulls.map(({ number, title, state, url }) => ({ id: url, icon: ICONS[state], label: `${repo(url)}#${number} ${title}`, hint: t.pullState[state], act: () => { window.open(url, "_blank", "noopener"); } }));
+  return pulls.map(({ number, title, state, url }) => ({ id: url, icon: ICONS[state], label: `${repo(url)}#${number} ${title}`, hint: t.pullState[state], act: () => { if (opens) opens(url); else window.open(url, "_blank", "noopener"); } }));
 }

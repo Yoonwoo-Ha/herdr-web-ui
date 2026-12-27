@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testGitEnv } from "../../../../scripts/test-git.ts";
@@ -87,6 +87,13 @@ describe("open pull requests on a PC without gh (#7535)", () => {
     expect(await warning(plain, gitee, workspace("git@github.com:acme/widgets.git"))).toBe("gh_missing");
     // a pull request an agent spoke of is on GitHub whatever its workspace is
     expect(await warning({ ...plain, session_prs: [{ repo: "acme/widgets", number: 3 }] })).toBe("gh_missing");
+  });
+
+  it("leads nobody to an address of gh that is none of the web", async () => {
+    const gh = join(scratch, "gh"), row = (number: number, url: string) => ({ number, url, title: "One", headRefName: "fix", baseRefName: "main", state: "OPEN", isDraft: false });
+    writeFileSync(gh, `#!/bin/sh\ncat <<'EOF'\n${JSON.stringify([row(1, "javascript:alert(1)"), row(2, "https://github.com/acme/linked/pull/2")])}\nEOF\n`, { mode: 0o755 });
+    const { items } = await listOpenPullRequests([workspace("https://github.com/acme/linked.git")], true, gh);
+    expect(items.map(({ url }) => url).sort()).toEqual(["https://github.com/acme/linked/pull/1", "https://github.com/acme/linked/pull/2"]);
   });
 
   it("names a repository that git does not trust instead of finding none", async () => {

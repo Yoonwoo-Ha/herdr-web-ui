@@ -10,9 +10,9 @@ import { t } from "./words.ts";
 const useNarrow = matching(NARROW);
 
 /** A window over what is open, which it darkens: in the middle of a PC's screen, and on a phone from below, as in today's Ovis. It goes with Escape, a tap beside it, a swipe and a phone's back; not while it is `busy`. */
-export function Window({ title, asks, wide = false, busy = false, finalFocus, foot, onClose, children }: {
+export function Window({ title, asks, wide = false, busy = false, finalFocus, before, tools, foot, onClose, children }: {
   title: string; /** It is a question, and this its button that says no: it has the keyboard, and stands in for the ×. */ asks?: RefObject<HTMLButtonElement | null>; wide?: boolean; busy?: boolean;
-  finalFocus?: ComponentProps<typeof Drawer.Popup>["finalFocus"]; foot?: ReactNode; onClose: () => void; children: ReactNode;
+  finalFocus?: ComponentProps<typeof Drawer.Popup>["finalFocus"]; /** Beside its title: what leads back in it, and what it can do. */ before?: ReactNode; tools?: ReactNode; foot?: ReactNode; onClose: () => void; children: ReactNode;
 }) {
   const narrow = useNarrow(), popup = useRef<HTMLDivElement>(null), leave = (): void | false => { if (busy) return false; onClose(); };
   useBack(leave, handy());
@@ -27,8 +27,8 @@ export function Window({ title, asks, wide = false, busy = false, finalFocus, fo
             className={`flex max-h-full w-full min-w-0 flex-col overflow-hidden border-hair-strong bg-panel text-sm text-text outline-none ${narrow ? `rounded-t-xl border-t pb-safe shadow-drawer transition-transform [transform:translateY(var(--drawer-swipe-movement-y))] starting:[transform:translateY(100%)] data-ending-style:[transform:translateY(100%)] ${EASE}` : `rounded-xl border shadow-dialog ${wide ? "max-w-130" : "max-w-105"}`}`}>
             {narrow && <i className="mx-auto mt-2 block h-1 w-9 flex-none rounded-full bg-line-strong" />}
             <header className={`flex flex-none items-center justify-between gap-2 pr-3 pl-5 ${asks ? "pt-4 pb-1" : "py-2"}`}>
-              <Drawer.Title className="min-w-0 text-title font-semibold text-strong wrap-anywhere">{title}</Drawer.Title>
-              {!asks && <Drawer.Close className={`${TOOL} text-dim`} disabled={busy} aria-label={t.close}><X size={18} aria-hidden="true" /></Drawer.Close>}
+              {before}<Drawer.Title className="min-w-0 flex-1 text-title font-semibold text-strong wrap-anywhere">{title}</Drawer.Title>
+              {tools}{!asks && <Drawer.Close className={`${TOOL} text-dim`} disabled={busy} aria-label={t.close}><X size={18} aria-hidden="true" /></Drawer.Close>}
             </header>
             {children}
             {foot && <footer className="flex flex-none items-center justify-end gap-2 border-t border-hair bg-well px-5 py-3">{foot}</footer>}

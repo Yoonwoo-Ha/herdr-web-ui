@@ -17,6 +17,7 @@ import type {
 } from "../../../../packages/protocol/pull-request.ts";
 import { expandedPath } from "./directories.ts";
 import { folderToTrust, NOT_TRUSTED } from "./git-refusal.ts";
+import { httpUrl } from "./pull-request.ts";
 import type { SessionPullRequestRef } from "./session-prs.ts";
 
 export class GitStartError extends Error {
@@ -611,7 +612,7 @@ function mapGhPrRow(repo: string, repo_name: string, row: Record<string, unknown
     host: "github" as const,
     number: num,
     title: typeof row.title === "string" ? row.title : `#${num}`,
-    url: typeof row.url === "string" ? row.url : `https://github.com/${repo}/pull/${num}`,
+    url: httpUrl(row.url) ?? `https://github.com/${repo}/pull/${num}`,
     head_ref: typeof row.headRefName === "string" ? row.headRefName : "",
     base_ref: typeof row.baseRefName === "string" ? row.baseRefName : "main",
     state,

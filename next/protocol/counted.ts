@@ -13,7 +13,7 @@ export const DONE = [
 ] as const;
 /** What only the page knows: it was pressed there, and nothing is asked of the server. `to_next`: somebody came from today's page. */
 export const PRESSED = [
-  "agent_group", "agent_pin", "composer_attach", "composer_quick_reply", "composer_slash", "composer_suggestion", "files_by_button", "files_by_menu", "in_app_alert", "key_bar_own_key", "own_shortcut",
+  "agent_group", "agent_pin", "composer_attach", "composer_quick_reply", "composer_slash", "composer_suggestion", "files_by_button", "files_by_menu", "in_app_alert", "key_bar_own_key", "own_shortcut", "pull_requests_open",
   "settings_by_button", "sidebar_by_button", "sidebar_filter", "status_bar_waiting", "tab_pin", "terminal_attach", "terminal_double_tap_paste", "terminal_password_field", "theme_file", "to_next", "usage_open", "workspace_pin",
 ] as const;
 /** The agents a switch of the view is told of by name. Any other is `other`: a name somebody gave theirs goes nowhere. */

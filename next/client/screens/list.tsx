@@ -132,7 +132,7 @@ export function List({ pcs: all, outbox, drafts, read, chosen, covered, hide }: 
       {more > 0 && <small className={`flex-none tabular-nums ${SMALL} ${lit ? "text-dim" : "text-faint"}`}>+{more}</small>}
       <Behind lit={lit}>{workspace.detached ? t.detached : branchNote(workspace)}</Behind>
       {pinnedOn(pc).includes(workspace.id) && <Pin size={12} className="flex-none text-faint" role="img" aria-label={t.pinned} />}
-      {workspace.pulls && <PullMark pulls={workspace.pulls} small />}
+      {workspace.pulls && <PullMark pulls={workspace.pulls} of={pc.watch ? undefined : `${pc.address}|${workspace.id}`} small />}
       {/* a mark that a pointer rests on does not go from under it, nor as the menu comes */}
       {ofRow !== undefined && !words && (asks || workspace.pulls) && <span className={`w-4 flex-none touch:hidden ${workspace.pulls ? "" : "hidden group-hover/row:block group-has-focus-visible/row:block"}`} />}
       {/* its place is kept, so that what stands before it stands in one line */}

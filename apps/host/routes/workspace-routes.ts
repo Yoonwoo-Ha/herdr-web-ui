@@ -264,7 +264,7 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
       };
       const body = pathname.endsWith("/log")
         ? await pullRequestLog(cwd, url.searchParams.get("job_id") ?? "", url.searchParams.get("host") ?? "github.com", prOptions)
-        : await pullRequestView(cwd, prOptions);
+        : await pullRequestView(cwd, { ...prOptions, refresh: url.searchParams.get("refresh") === "1" });
       return jsonResponse(body, 200, { "cache-control": "private, no-store" });
     } catch (error) {
       if (error instanceof PullRequestError) return jsonResponse({ error: { code: error.code, message: error.message } }, error.status);

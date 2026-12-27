@@ -15,6 +15,8 @@ export interface PullRequestOptions {
   deadlineMs?: number;
   prNumber?: number | undefined;
   prRepo?: string | undefined;
+  /** Somebody asked for it anew: what was kept is no answer. */
+  refresh?: boolean;
 }
 
 const PR_REPO_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/;
@@ -56,7 +58,7 @@ const JOB_ID = /^[0-9]{1,20}$/;
 const HOST = /^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(?::[0-9]{1,5})?$/;
 const MERGEABLE_STATES = new Set(["clean", "unstable", "has_hooks"]);
 const MERGE_QUEUE_QUERY = "query($owner:String!,$name:String!,$base:String!){repository(owner:$owner,name:$name){mergeQueue(branch:$base){id}}}";
-const PR_FIELDS = "number,title,url,state,isDraft,headRefName,baseRefName,headRefOid,mergeStateStatus,statusCheckRollup";
+const PR_FIELDS = "number,title,url,state,isDraft,headRefName,baseRefName,headRefOid,mergeStateStatus,statusCheckRollup,author";
 /** resolved threads are only skipped here: GitHub filters none, so pages are read until enough open ones are found */
 const THREAD_PAGES = 10;
 const THREADS_QUERY = `query($owner:String!,$name:String!,$number:Int!,$base:String!,$after:String){repository(owner:$owner,name:$name){viewerDefaultMergeMethod mergeQueue(branch:$base){id} pullRequest(number:$number){reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{isResolved isOutdated path line comments(first:1){totalCount nodes{author{login} body url}}}}}}}`;
@@ -185,7 +187,8 @@ async function withoutGh(cwd: string, error: unknown): Promise<unknown> {
 
 const record = (value: unknown): Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const text = (value: unknown): string | null => typeof value === "string" && value !== "" ? value : null;
-const httpUrl = (value: unknown): string | null => { const url = text(value); return url !== null && /^https?:\/\//.test(url) ? url : null; };
+/** What gh gives as an address, where a browser may be led there. */
+export const httpUrl = (value: unknown): string | null => { const url = text(value); return url !== null && /^https?:\/\//.test(url) ? url : null; };
 
 function checkState(item: Record<string, unknown>): PullRequestCheckState {
   if (item["__typename"] === "StatusContext") {
@@ -337,6 +340,7 @@ async function fetchPullRequestView(cwd: string, options: PullRequestOptions): P
   return {
     number,
     title: text(pr["title"]) ?? "",
+    author: text(record(pr["author"])["login"]),
     url,
     state: state === "merged" ? "merged" : state === "closed" ? "closed" : "open",
     draft,
@@ -376,7 +380,7 @@ function startPullRequestFetch(key: string, repoKey: string, cwd: string, option
 export async function pullRequestView(cwd: string, options: PullRequestOptions = {}): Promise<PullRequestView> {
   const { key, repoKey } = pullRequestCacheIdentity(cwd, options);
   const now = Date.now();
-  const cached = prCache.get(key);
+  const cached = options.refresh === true ? undefined : prCache.get(key);
   if (cached !== undefined) {
     const age = now - cached.cachedAt;
     if (age < prFreshTtlMs) {
