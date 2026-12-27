@@ -208,11 +208,12 @@ export class Talk {
         if (this.questions.shownFor(id) < FRESH_MS || (last?.ends && Date.now() - last.at < FRESH_MS)) continue;
         access?.throwIfAborted();
         const still = "last" in press ? this.questions.hand(id) : null;
+        const before = last;
         last = { press, at: Date.now(), ends: question.ends !== undefined };
         // from here on its like is another question, asked anew
         if (still) this.questions.writing.delete(pane);
         else if (text || over?.text) this.questions.writing.add(pane);
-        await this.runtime.type(pane, "text" in press ? { text: press.text } : { key: press.key });
+        if (!await this.#begin(pane, "text" in press ? { text: press.text } : { key: press.key }, access)) return before ? { result: "unclear" } : { result: "refused", why: "failed" };
         last.at = Date.now();
         if (!still) continue;
         // it is gone, or its like is asked anew: without our words or ticks. One that only is not drawn over yet stands there while the agent works
@@ -239,7 +240,8 @@ export class Talk {
       if (!input) return { result: "refused", why: "failed" };
       access?.throwIfAborted();
       typed = true;
-      await this.runtime.type(pane, input);
+      typed = await this.#begin(pane, input, access);
+      if (!typed) return { result: "refused", why: "failed" };
       const { seen, look: now } = await this.#see(pane, (now) => !stands(now));
       another = seen && Boolean(now?.question?.screen);
       return { result: seen ? "delivered" : "unclear" };
@@ -282,10 +284,15 @@ export class Talk {
       this.writes(pane);
       const command = words.startsWith("/"), prev = this.#said.get(pane);
       const sameTurn = prev !== undefined && (!rests(state) || (prev.before !== null && prev.before === state.mark));
-      this.#said.set(pane, { before: sameTurn ? prev.before : null, at: sameTurn ? prev.at : 0, items: [...sameTurn ? prev.items : [], { request, text: words }] });
+      const note = { before: sameTurn ? prev.before : null, at: sameTurn ? prev.at : 0, items: [...sameTurn ? prev.items : [], { request, text: words }] };
+      this.#said.set(pane, note);
       this.#put.delete(pane);
       this.chats.sent.set(pane, { text: words, at: Date.now() });
-      await this.runtime.type(pane, { text: words });
+      if (!await this.#begin(pane, { text: words }, access)) {
+        // a stop looks for all that was said in what the agent gives back
+        if (this.#said.get(pane) === note) { if (prev) this.#said.set(pane, prev); else this.#said.delete(pane); }
+        return { result: "refused", why: "failed" };
+      }
       // Enter only where these words stand in the line: in a dialog that came up meanwhile it would be an answer
       const old = shown(before.screen, words, true), [held0, began0] = rows(before.screen, words);
       const stands = (now: Look): boolean => {
@@ -397,7 +404,7 @@ export class Talk {
       access?.throwIfAborted();
       typed = true;
       this.writes(pane);
-      await this.runtime.type(pane, { text: change.words });
+      if (!await this.#begin(pane, { text: change.words }, access)) return { result: "refused", why: "failed" };
       // Enter only for these words and nothing else in the line of this program, while it still rests
       const still = async (): Promise<boolean> => await this.chats.program(pane) === to.program;
       const stands = (now: Look | null): boolean => now?.agent === agent && !now!.question && quiet(now!) && line(now!) === "draft" && squeeze(agent!.written!(now!.screen)) === squeeze(change.words);
@@ -525,6 +532,14 @@ export class Talk {
       }, 1);
       if (over === 2) return true;
       if (draws < 2) return false;
+    }
+  }
+
+  /** Types at once; false where the access ended while this waited for the runtime, and nothing was typed. */
+  async #begin(pane: string, input: Input, access?: AbortSignal): Promise<boolean> {
+    try { await this.runtime.type(pane, input, access); return true; } catch (error) {
+      if (access?.aborted && error === access.reason) return false;
+      throw error;
     }
   }
 

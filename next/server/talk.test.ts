@@ -14,17 +14,17 @@ import { Turns } from "./turns.ts";
 /** A pane whose agent shows and is, after so many keys and pastes, what these say; `typed` keeps them. */
 /** No process has it: what one was given would tell where its records are. */
 const NOBODY = 2 ** 30;
-function pane(agent: string, screen: (typed: number) => string, state: (typed: number) => Partial<State> = () => ({}), history?: (typed: number) => string, takes = { key: 0, look: 0 }) {
+function pane(agent: string, screen: (typed: number) => string, state: (typed: number) => Partial<State> = () => ({}), history?: (typed: number) => string, takes: { key: number; look: number; /** A runtime that has other calls before this one. */ waits?: () => void } = { key: 0, look: 0 }) {
   const typed: Input[] = [], written: string[] = [];
   const none = (): never => { throw new Error("Nobody asks for this"); };
   const runtime: Runtime = {
     kind: "herdr", read: none, history: history ? async () => history(typed.length) : none, running: history ? async () => ({ folder: "/none", processes: [{ pid: NOBODY, argv: [agent] }], session: null }) : none, open: none, change: none, watched: none, seen: none, screen: async () => { const shown = screen(typed.length); await Bun.sleep(takes.look); return shown; },
-    state: async () => ({ agent, status: "idle", mark: "1", since: null, ...state(typed.length) }), type: async (_, input) => { await Bun.sleep(takes.key); typed.push(input); },
+    state: async () => ({ agent, status: "idle", mark: "1", since: null, ...state(typed.length) }), type: async (_, input, access) => { takes.waits?.(); await Bun.sleep(takes.key); access?.throwIfAborted(); typed.push(input); },
   };
   const chats = new Chats(runtime), questions = new Questions(runtime, chats), talk = new Talk(runtime, questions, chats, new Receipts(null), new Turns(), (pane) => { written.push(pane); });
   let program = "";
   return {
-    typed, written, talk, look: async () => { program = (await chats.program("p"))!; }, change: async (to: { model: string } | { effort: string }) => await talk.model("p", { request: crypto.randomUUID(), program, ...to }), stop: async () => (await talk.stop("p", { request: crypto.randomUUID() })).result,
+    typed, written, talk, asked: async () => (await questions.look("p"))!.question!.id, look: async () => { program = (await chats.program("p"))!; }, change: async (to: { model: string } | { effort: string }) => await talk.model("p", { request: crypto.randomUUID(), program, ...to }), stop: async () => (await talk.stop("p", { request: crypto.randomUUID() })).result,
     message: async (text: string, over?: string) => (await talk.message("p", { request: crypto.randomUUID(), text, files: [], conversation: null, over })).result,
     answer: async (text: string | null, more: Partial<Pick<Answer, "back" | "options" | "over">> = {}) => (await talk.answer("p", { request: crypto.randomUUID(), question: (await questions.look("p"))!.question!.id, options: [], text, ...more })).result,
   };
@@ -405,6 +405,28 @@ it("types nothing into an agent called blocked whose dialog is not drawn yet, an
   expect(await Promise.all([asks.message("Go on"), went.message("Go on")])).toEqual(["refused", "delivered"]);
   expect([asks.typed, went.typed]).toEqual([[], [{ text: "Go on" }, { key: "enter" }]]);
 });
+
+it("types nothing that still waits for its runtime as the access of who sent it ends, and says so", async () => {
+  const [draft, asks, back] = await Promise.all(["2.1.354-input-draft.ansi", "2.1.357-ask-back-own.ansi", "2.1.357-ask-back-many.ansi"].map((name) => recorded(`claude/recordings/${name}`))) as [string, string, string];
+  const line = (words: string): string => draft.replace("leftover 글", words), request = () => crypto.randomUUID();
+  const ends = (screen: string, status: State["status"]) => { const over = new AbortController(), one = pane("claude", () => screen, () => ({ status }), undefined, { key: 0, look: 0, waits: () => { over.abort(new Error("no access")); } }); return { ...one, access: over.signal }; };
+  const sends = ends(line(""), "idle"), picks = ends(asks, "blocked"), goesBack = ends(back, "blocked");
+  const results = [
+    await sends.talk.message("p", { request: request(), text: "Go on", files: [], conversation: null }, sends.access),
+    await picks.talk.answer("p", { request: request(), question: await picks.asked(), text: null, options: ["1"] }, picks.access),
+    await goesBack.talk.answer("p", { request: request(), question: await goesBack.asked(), text: null, options: [], back: true }, goesBack.access),
+  ];
+  expect([results.map(({ result }) => result), sends.typed, picks.typed, goesBack.typed]).toEqual([["refused", "refused", "refused"], [], [], []]);
+  // what another person said before is given back by a stop all the same
+  const over = new AbortController(), first = request();
+  let ending = false;
+  const { talk } = pane("claude", (after) => after === 0 ? line("") : after === 1 ? line("The first one") : after === 2 ? `❯ The first one\n${line("")}` : line("The first one"),
+    (after) => after < 2 ? { status: "idle", mark: "1" } : after === 2 ? { status: "working", mark: "2" } : { status: "idle", mark: "3" }, undefined, { key: 0, look: 0, waits: () => { if (ending) over.abort(new Error("no access")); } });
+  expect((await talk.message("p", { request: first, text: "The first one", files: [], conversation: null })).result).toBe("delivered");
+  ending = true;
+  expect((await talk.message("p", { request: request(), text: "Not typed", files: [], conversation: null }, over.signal)).result).toBe("refused");
+  expect(await talk.stop("p", { request: request() })).toMatchObject({ result: "delivered", back: [{ request: first, text: "The first one" }] });
+}, 20_000);
 
 it("counts what was done, once for a request that is made again, and not what was refused", async () => {
   const used: string[] = [], request = new Request("http://pc/v1/panes/p/stop"), counts = { used: (_, names) => { used.push(...names); } } as Partial<Counts> as Counts;
