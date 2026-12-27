@@ -5,12 +5,13 @@
  * reach.
  *
  * The browser keeps one profile, the agent profile, in a folder of Ovis's state (AGENT_BROWSER_DIR), never the PC
- * user's own browser profile: what an agent signs in to there stays signed in for the next control. A control may ask
- * for a fresh profile instead: its page then opens in a browser context of its own (`Target.createBrowserContext`),
- * empty, kept in memory and gone with the control. The browser runs while a control has a page in it, and is asked to
- * close over that pipe (`Browser.close`, so it writes its profile out and takes its lock off it) once the last one
- * ends. The next one is given again what sites had given that one until it closes, as many do with a sign-in: Chrome
- * forgets it then, and nobody but this server closed that browser. It is kept in this server's memory alone.
+ * user's own browser profile, and does not take over their account of this PC there: what an agent signs in to stays
+ * signed in for the next control. A control may ask for a fresh profile instead: its page then opens in a browser
+ * context of its own (`Target.createBrowserContext`), empty, kept in memory and gone with the control. The browser runs
+ * while a control has a page in it, and is asked to close over that pipe (`Browser.close`, so it writes its profile out
+ * and takes its lock off it) once the last one ends. The next one is given again what sites had given that one until it
+ * closes, as many do with a sign-in: Chrome forgets it then, and nobody but this server closed that browser. It is kept
+ * in this server's memory alone.
  *
  * Each page has a headless screen of its own in Chrome, with its windows, which is made as sharp as the one that a person sees it on.
  *
@@ -18,7 +19,7 @@
  * control is refused unless the person running Ovis set OVIS_BROWSER_NO_SANDBOX=1.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readlinkSync, rmdirSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
@@ -60,6 +61,32 @@ export function findChrome(env: NodeJS.ProcessEnv = process.env): string | null 
       : [];
   return places.find((place) => existsSync(place)) ?? null;
 }
+
+/**
+ * What is off in it, by the one switch for that: of several only the last one counts. Each page has a window (openTab), and nobody
+ * sees the buttons and the menu for which Chrome runs a page of its own in each. Edge takes over the account of the computer by
+ * itself: it signs a new profile in with that, has one without an account use it at the sites of Microsoft, and on Linux asks for it
+ * even then. No other browser knows those names.
+ */
+const OFF = ["WebUIReloadButton", "WebUIOmniboxPopup", "msImplicitSignin", "msAutoToggleAADPrtSSOForNonAADProfile", "msAutoToggleMSAPrtSSOForNonMSAProfile", "msEnableAADSignInOnLinux"];
+
+/**
+ * The folder of its profile: the one that all of them share, but for Edge, and for each of them where Edge has had that. It may stand
+ * signed in there with that account, from before this was off: so that one stays as it is, and nobody uses it any more. Whoever has
+ * begun one of its own stays there, also once the other is deleted.
+ */
+function folderOf(program: string, shared: string): string {
+  let file = program;
+  // the name of a link may say nothing of whom it leads to
+  try { file = realpathSync(program); } catch { /* as it is named */ }
+  const files = `${basename(program)} ${basename(file)}`.toLowerCase(), name = ["edge", "brave", "chromium"].find((one) => files.includes(one)) ?? "chrome", own = `${shared}-${name}`;
+  if (name === "edge" || existsSync(own)) return own;
+  // in what a browser keeps of itself there, Edge has a part of that name
+  try { if ("edge" in (JSON.parse(readFileSync(join(shared, "Local State"), "utf8")) as object)) return own; } catch { /* none has run there */ }
+  return shared;
+}
+/** In such a folder, that somebody has read that they have to sign in to sites once more. */
+const READ = "ovis-read";
 
 /** The agent's browser while it runs. */
 interface Running extends Browser {
@@ -132,10 +159,11 @@ class OwnScreen implements Screen {
   }
 }
 
-/** The browser on that profile, with those `cookies` in it. Its pages save into the folder `saves`, and `holds` keeps it for as long as one is under way there. */
-async function startBrowser(profile: string, mac: boolean, saves: string, holds: () => () => void, cookies: readonly Cookie[]): Promise<Running> {
+/** The browser on its profile, in the folder `shared` or beside that, with those `cookies` in it. Its pages save into the folder `saves`, and `holds` keeps it for as long as one is under way there. */
+async function startBrowser(shared: string, mac: boolean, saves: string, holds: () => () => void, cookies: readonly Cookie[]): Promise<Running> {
   const chrome = findChrome();
   if (chrome === null) throw new Error("no Chrome, Chromium, Edge or Brave found (set OVIS_CHROME_PATH)");
+  const profile = folderOf(chrome, shared), read = join(profile, READ);
   // the profile holds the agent's sign-ins: this user's alone, a folder made by an earlier release or by hand included
   mkdirSync(profile, { recursive: true, mode: 0o700 });
   if (process.platform !== "win32") chmodSync(profile, 0o700);
@@ -144,8 +172,7 @@ async function startBrowser(profile: string, mac: boolean, saves: string, holds:
     "--disable-extensions", "--disable-background-networking", "--disable-sync", "--disable-component-update", "--mute-audio",
     // every agent's page stays a page in front, whatever windows it opens: none of its input or drawing is held back
     "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "--disable-background-timer-throttling",
-    // each page has a window (openTab), and nobody sees the buttons and the menu for which Chrome runs a page of its own in each
-    "--disable-features=WebUIReloadButton,WebUIOmniboxPopup",
+    `--disable-features=${OFF.join(",")}`,
     `--window-size=${CONTROL_VIEWPORT.width},${CONTROL_VIEWPORT.height}`,
     // On Linux Chrome asks the desktop keyring for the key it locks cookies with, and starts no request until it has an
     // answer: a keyring that is locked, or that no one can unlock on a PC with no screen, held every page at about:blank
@@ -275,7 +302,18 @@ async function startBrowser(profile: string, mac: boolean, saves: string, holds:
       throw error;
     }
   };
-  return { cdp, gone, exits, tabs, downloads, makes, passing, close };
+  const running: Running = { cdp, gone, exits, tabs, downloads, makes, passing, close };
+  // somebody may have signed in to sites in the one before
+  if (profile !== shared && existsSync(join(shared, "Local State")) && !existsSync(read)) running.news = {
+    // each thing that a page did has a number
+    note: { id: "anew", kind: "anew" },
+    read() {
+      running.news = undefined;
+      try { writeFileSync(read, ""); } catch { /* it is told once more */ }
+      for (const tab of tabs) tab.hears();
+    },
+  };
+  return running;
 }
 
 /**

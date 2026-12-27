@@ -23,7 +23,7 @@ const en = {
   did: {
     saving: ({ name }: Did) => `Saving ${name}…`, saved: ({ name, folder, pc }: Did) => `${name} is saved in ${folder} on ${pc}`, unsaved: ({ name, pc }: Did) => `${name} could not be saved on ${pc}`,
     large: ({ name, most }: Did) => `${name} is larger than ${most / 2 ** 30} GB and was not saved`, many: ({ most }: Did) => `A page may save ${most} files at a time. For more, press there again`,
-    windows: ({ most }: Did) => `A page may have ${most} windows open. Close one before it opens another`,
+    windows: ({ most }: Did) => `A page may have ${most} windows open. Close one before it opens another`, anew: ({ pc }: Did) => `The Ovis browser on ${pc} has a new profile. Sign in to your sites once more`,
   },
   terminalClosed: "The terminal it was opened from is closed",
   noPage: "No page is open here yet", opensOn: (pc: string) => `Type an address above, and it opens in the browser of ${pc}.`, showsToo: (agent: string) => `A page that ${agent} opens shows here, too.`,
@@ -57,7 +57,7 @@ const ko: Words = {
   did: {
     saving: ({ name }) => `${name} 파일을 저장하는 중…`, saved: ({ name, folder, pc }) => `${name} 파일을 ${pc}의 ${folder}에 저장했어요`, unsaved: ({ name, pc }) => `${name} 파일을 ${pc}에 저장하지 못했어요`,
     large: ({ name, most }) => `${name} 파일은 ${most / 2 ** 30}GB보다 커서 저장하지 않았어요`, many: ({ most }) => `페이지는 파일을 한 번에 ${most}개까지 저장할 수 있어요. 더 받으려면 페이지에서 다시 눌러 주세요`,
-    windows: ({ most }) => `페이지는 창을 ${most}개까지 열 수 있어요. 더 열려면 먼저 하나를 닫아 주세요`,
+    windows: ({ most }) => `페이지는 창을 ${most}개까지 열 수 있어요. 더 열려면 먼저 하나를 닫아 주세요`, anew: ({ pc }) => `${pc}의 Ovis 브라우저를 새로 만들었어요. 로그인해 둔 사이트에는 한 번 더 로그인해 주세요`,
   },
   terminalClosed: "이 페이지를 연 터미널은 닫혔어요",
   noPage: "아직 열린 페이지가 없어요", opensOn: (pc) => `위에 주소를 적으면 ${pc}의 브라우저에서 열려요.`, showsToo: (agent) => `${does(agent)} 여는 페이지도 여기에 보여요.`,

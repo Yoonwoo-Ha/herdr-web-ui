@@ -270,7 +270,8 @@ the page nor read it: every call fails with `browser_control_paused`, one that w
 says who holds the page and nothing of what is on it. That keeps out whoever asks as an agent does: a program on this PC
 that forges a window's request, on the new screens' connection to the page too, is not told apart from a window. The agent
 browser keeps one profile in Ovis's state folder, so sign-ins last from one control to the next; `fresh` gives a control
-an empty profile of its own. A sign-in that its site keeps only until the browser closes lasts until Ovis is started again.
+an empty profile of its own. It does not take over the account of the computer either, as Edge would by itself in a new
+profile. A sign-in that its site keeps only until the browser closes lasts until Ovis is started again.
 
 A page that nobody uses for three hours is closed, so that it takes no more memory and processor: its control ends, the
 panel stays, and `browser.control` opens it again at the panel's address. Sign-ins stay, except with `fresh`. What stood in a

@@ -21,7 +21,7 @@ import { openField, type OpenField } from "./page-fields.ts";
 import { PageFiles } from "./page-files.ts";
 import { Frames } from "./page-frames.ts";
 import { inDots, type InputCall } from "./page-input.ts";
-import { Notes, type PageNote } from "./page-notes.ts";
+import { type News, Notes, type PageNote } from "./page-notes.ts";
 import { isOf } from "./page-pictures.ts";
 
 /** A window's size in CSS pixels, and how many dots of its screen are one of them across. */
@@ -184,6 +184,8 @@ export interface Tab extends Saves {
   /** when it asked last for a window that names no opener, as a link does that is pressed with Ctrl or the middle button */
   asked: number;
   takes(came: Came): void;
+  /** its browser has news, or none any more */
+  hears(): void;
 }
 
 /** What a page is drawn on, with its windows. */
@@ -207,7 +209,7 @@ export interface Made {
 }
 
 /** A browser as its pages need it. */
-export interface Browser {
+export interface Browser extends News {
   readonly cdp: Cdp;
   readonly tabs: Set<Tab>;
   /** what is told as it ends on its own */
@@ -734,11 +736,13 @@ export async function openTab(browser: Browser, { onFrame, onChange, onWindow, o
     let view = OWN_VIEW;
     /** the files that it began to save since somebody did something there */
     let saves = 0;
-    const notes = new Notes(() => onChange?.());
+    // nobody was signed in to anything in an empty profile
+    const notes = new Notes(() => onChange?.(), fresh ? undefined : browser);
     const tab: Tab = {
       known, asked: -Infinity, context: made.context,
       begins: () => ++saves,
       notes: (note) => notes.tells(note),
+      hears: () => onChange?.(),
       takes(window) {
         if (pages.size > MOST_WINDOWS) {
           notes.tells({ kind: "windows", most: MOST_WINDOWS });

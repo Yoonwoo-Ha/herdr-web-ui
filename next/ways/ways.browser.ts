@@ -860,8 +860,9 @@ export const BROWSER_WAYS: Ways = {
     await says({ kind: "large", name: "film.iso", most: 2 * 1024 ** 3 }, "film.iso is larger than 2 GB and was not saved");
     await says({ kind: "many", name: "11.txt", most: 10 }, "A page may save 10 files at a time. For more, press there again");
     await says({ kind: "windows", most: 5 }, "A page may have 5 windows open. Close one before it opens another");
+    await says({ kind: "anew" }, "The Ovis browser on 쓰래드리퍼 has a new profile. Sign in to your sites once more");
     // what only a newer PC has words for
-    browser.put({ note: { id: "8", kind: "moved" as "saved", name: "report.pdf" } });
+    browser.put({ note: { id: "9", kind: "moved" as "saved", name: "report.pdf" } });
     await gone(read);
     equal(await page.getByText("report.pdf").count(), 0);
   } },
