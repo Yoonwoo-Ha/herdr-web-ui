@@ -40,8 +40,10 @@ function Invoke-WebRequest($Uri, $Method, $Body) {
             $revision = if ($state.version -eq $latest) { 'bbb' } else { 'aaa' }
             @{ Content = (@{ ok = $true; web_ui = @{ revision = $revision } } | ConvertTo-Json -Compress) }
         }
-        '/' { @{ StatusCode = 200; Content = '<script src="/assets/index-a.js"></script>' } }
-        '/assets/index-a.js' { @{ StatusCode = 200 } }
+        # the release before the new screens has its files at the root, the one with them under /next
+        '/' { @{ StatusCode = 200; Content = if ($state.version -eq $latest) { '<script type="module" crossorigin src="/next/assets/index-b.js"></script>' } else { '<script src="/assets/index-a.js"></script>' } } }
+        '/assets/index-a.js' { if ($state.version -eq $latest) { throw 'The new page has no such script' }; @{ StatusCode = 200 } }
+        '/next/assets/index-b.js' { @{ StatusCode = 200 } }
         '/api/session' {
             $state.checked += $state.version
             @{ Content = '{"snapshot":{"version":"0.9.5"}}' }

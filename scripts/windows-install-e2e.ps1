@@ -129,9 +129,10 @@ function Assert-App([string]$Expected) {
         Assert ("v$($updates.current_version)" -eq $Expected) "The app runs $($updates.current_version), not $Expected"
     }
     $page = Invoke-WebRequest "$origin/" -UseBasicParsing -TimeoutSec 10
-    $bundle = [regex]::Match($page.Content, 'assets/index-[^"]+\.js').Value
+    # the new screens' files stand under /next, those of a release before them do not
+    $bundle = [regex]::Match($page.Content, '(?<=")/(?:next/)?assets/index-[^"]+\.js').Value
     Assert ($page.StatusCode -eq 200 -and $bundle) 'The app page is not the built app'
-    Assert ((Invoke-WebRequest "$origin/$bundle" -UseBasicParsing -TimeoutSec 30).StatusCode -eq 200) 'The app page cannot load its script'
+    Assert ((Invoke-WebRequest "$origin$bundle" -UseBasicParsing -TimeoutSec 30).StatusCode -eq 200) 'The app page cannot load its script'
     $session = Get-Json '/api/session'
     Assert ([bool]$session.snapshot.version) 'The app does not reach herdr'
     Write-Host "PASS Ovis $($updates.current_version) ($($health.web_ui.revision)) runs with herdr $($session.snapshot.version)"
