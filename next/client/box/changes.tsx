@@ -74,7 +74,8 @@ export function ChangesBox({ pc, pane, ends }: BoxProps) {
 
   const shown = waits ? <Note>{t.nameCommit}</Note> : !answer ? <Note>{t.opening}</Note> : !changes || !files ? <Note>{why("why" in answer ? answer.why : "failed")}</Note>
     : !file ? <Note>{hidden > 0 ? t.onlyTests : t.nothingChanged}</Note> : <>
-      <ul ref={list} className="max-h-[38%] min-h-0 flex-initial scrolls border-b border-hair px-safe-2 pb-1.5" aria-label={t.changes}>{rows(tree)}{changes.cut && <li className="p-2 text-sm text-dim">{t.andMore}</li>}</ul>
+      {/* beside a phone's keyboard the search leaves room for it or for what is found */}
+      <ul ref={list} className="max-h-[38%] min-h-0 flex-initial scrolls border-b border-hair px-safe-2 pb-1.5 sheet:[&:has(+div_input[type=search])]:hidden" aria-label={t.changes}>{rows(tree)}{changes.cut && <li className="p-2 text-sm text-dim">{t.andMore}</li>}</ul>
       <Patch key={JSON.stringify([changes.from, changes.to, file.was, file.path])} pc={pc} pane={pane} changes={changes} file={file} />
   </>;
   const tests = hides ? t.showTests : t.hideTests, folds = open ? t.foldAll : t.unfoldAll;
