@@ -125,6 +125,8 @@ export function refresh(keepPending = true): void {
   const fresh = fields(saved("ovis:settings")), filters = fields(saved("ovis:alert-filters"));
   for (const k of Object.keys(all)) if (!(k in fresh) && (!keepPending || !pending.has(k))) delete all[k];
   for (const [k, v] of Object.entries(fresh)) if (!keepPending || !pending.has(k)) all[k] = v;
+  // another window may keep older replies there for a moment. What is written from those would bring them back beside the new ones
+  if ("quickReplies" in said.byPc && !(keepPending && pending.has("quickReplies"))) all["quickReplies"] = said.byPc["quickReplies"];
   for (const k of Object.keys(heard)) if (!(k in filters)) delete heard[k];
   Object.assign(heard, filters);
 }

@@ -600,6 +600,42 @@ it("goes back to what the PC took last, and not to what stood here before that, 
   expect(settingsMod.chosen("dark")).toBe("amber");
 });
 
+it("goes on from the replies that the PC has, though another window keeps older ones on this device", async () => {
+  const pc = pcWith({ quickReplies: ["alpha"] });
+  store.set("ovis:settings", JSON.stringify({ quickReplies: ["alpha"] }));
+  settingsMod.refresh(false);
+  settingsMod.set("quickReplies", ["hello"], { address: "", watch: false });
+  await advance(650);
+  expect(pc.settings["quickReplies"]).toEqual(["hello"]);
+  // it hears of that only later, and keeps what it was told before
+  store.set("ovis:settings", JSON.stringify({ quickReplies: ["alpha"] }));
+  globalThis.dispatchEvent(Object.assign(new Event("storage"), { key: "ovis:settings" }));
+  expect([settingsMod.all["quickReplies"], chatMod.chatSettings.quickReplies]).toEqual([["hello"], ["hello"]]);
+  settingsMod.set("quickReplies", ["hello world"]);
+  await advance(650);
+  expect(pc.settings["quickReplies"]).toEqual(["hello world"]);
+});
+
+it("goes back to the replies that another device has made meanwhile when the PC refuses those of this one", async () => {
+  let refuse!: () => void;
+  const held = new Promise<void>((go) => { refuse = go; });
+  const pc = pcWith({ quickReplies: ["alpha"] }, async (method) => { if (method !== "PUT") return null; await held; return Response.json({ error: { code: "preferences_unwritable", message: "save failed" } }, { status: 500 }); });
+  store.set("ovis:settings", JSON.stringify({ quickReplies: ["alpha"] }));
+  settingsMod.refresh(false);
+  takenMod.take({ quickReplies: ["alpha"] });
+  // the settings were open, and have what the PC answered
+  syncMod.loadPreferences({ address: "", watch: false });
+  await advance(10);
+  settingsMod.set("quickReplies", ["mine"], { address: "", watch: false });
+  await advance(650);
+  pc.settings = { quickReplies: ["alpha", "theirs"] };
+  takenMod.take({ quickReplies: ["alpha", "theirs"] });
+  expect(settingsMod.all["quickReplies"]).toEqual(["mine"]);
+  refuse();
+  await advance(50);
+  expect([settingsMod.all["quickReplies"], chatMod.chatSettings.quickReplies, syncMod.sharedValue("quickReplies"), kept("ovis:settings")["quickReplies"]]).toEqual(Array(4).fill(["alpha", "theirs"]));
+});
+
 it("keeps the reply another device added while the settings of the PC were still on their way here", async () => {
   let release!: () => void;
   const held = new Promise<void>((go) => { release = go; });

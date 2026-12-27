@@ -14939,8 +14939,23 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await other.goto(new URL("/next/pane/pay", page.url()).href);
     await see(other.locator("[role=log]"));
     const firstBox = page.getByRole("textbox", { name: "Quick reply 1" });
+    await page.evaluate(() => {
+      const real = globalThis.fetch;
+      globalThis.fetch = Object.assign(async (...given: Parameters<typeof fetch>) => {
+        const answer = await real(...given);
+        // the page has gone on with what the answer says before the next task begins
+        if (given[1]?.method === "PUT" && given[0] === "/api/preferences") { const json = answer.json.bind(answer); answer.json = () => { const said = json(); void said.then(() => setTimeout(() => { document.documentElement.dataset["saved"] = ""; })); return said; }; }
+        return answer;
+      }, real);
+    });
     await firstBox.fill("hello");
     await until(() => (pc.preferences["quickReplies"] as string[] | undefined)?.[0] === "hello");
+    // window B hears of that late, and keeps what stood there before
+    await until(() => page.evaluate(() => "saved" in document.documentElement.dataset));
+    await page.evaluate(() => { addEventListener("storage", () => { document.documentElement.dataset["older"] = JSON.parse(localStorage.getItem("ovis:settings")!).quickReplies[0]; }); });
+    await other.evaluate(() => localStorage.setItem("ovis:settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("ovis:settings") ?? "{}"), quickReplies: ["alpha"] })));
+    await until(() => page.evaluate(() => document.documentElement.dataset["older"] === "alpha"));
+    equal(await firstBox.inputValue(), "hello");
     const holdSecond = pc.hold(/\/api\/preferences/);
     await firstBox.fill("hello world");
     // PC echoes older "hello" (from before "hello world"); window B has nothing pending and writes it to storage
