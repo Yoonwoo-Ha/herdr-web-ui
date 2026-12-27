@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { AgentCdp } from "./agent-cdp.ts";
-import type { ControlledPage, PageWindow } from "./headless-page.ts";
+import type { ControlledPage, PageWindow } from "./controlled-page.ts";
 import { coming, fakePage, fakeWire, type Forwarded } from "./page-wire.test-helpers.ts";
 
 interface Message {

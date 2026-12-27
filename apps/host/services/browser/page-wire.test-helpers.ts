@@ -1,5 +1,5 @@
 /**
- * A page as its controls meet it (headless-page.ts ControlledPage), for tests of what drives one: `fakePage`.
+ * A page as its controls meet it (controlled-page.ts ControlledPage), for tests of what drives one: `fakePage`.
  *
  * And its DevTools Protocol as an agent's connection meets it (PageWire), for tests of agent-cdp.ts
  * and of the controls that hand it out: `fakeWire`. It records each call sent on, each call cancelled and each session opened and
@@ -8,8 +8,9 @@
  * `open` is called; `failAttach` makes the next one fail. `stops` counts the pages on their way that were stopped.
  */
 import { CONTROL_VIEWPORT } from "../../../../packages/protocol/browser-control.ts";
-import type { CdpEvent, CdpReply } from "./chrome-pipe.ts";
-import type { ControlledPage, InputCall, PageView, PageWire } from "./headless-page.ts";
+import type { CdpEvent, CdpReply } from "./chrome-cdp.ts";
+import type { ControlledPage, PageView, PageWire } from "./controlled-page.ts";
+import type { InputCall } from "./page-input.ts";
 
 /** Input as a test reads it, one line for each thing done: `click 5,6`, `scroll 0,120`, `type hi`, `press Enter`. */
 export const inputLines = (calls: readonly InputCall[]): string[] => calls.flatMap(([method, params]) => {

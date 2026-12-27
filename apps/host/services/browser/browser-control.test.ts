@@ -8,8 +8,9 @@ import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/p
 import { CLOSE_ENDED, fromElsewhere } from "./agent-cdp-server.ts";
 import { ActionFailed, BrowserControls } from "./browser-control.ts";
 import { BrowserPanels, type PanelRefusal } from "./browser-panels.ts";
-import { type ControlledPage, type InputCall, IsFile, type OpenPage, type PageView, type PageWindow } from "./headless-page.ts";
+import { type ControlledPage, IsFile, type OpenPage, type PageView, type PageWindow } from "./controlled-page.ts";
 import { DialogOpen } from "./page-dialogs.ts";
+import type { InputCall } from "./page-input.ts";
 import { coming, fakePage, fakeWire, inputLines } from "./page-wire.test-helpers.ts";
 import { pane, roster } from "./roster.test-helpers.ts";
 

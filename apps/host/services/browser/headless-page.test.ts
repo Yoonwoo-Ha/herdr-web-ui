@@ -5,9 +5,11 @@ import { join } from "node:path";
 import type { ControlFrame } from "../../../../packages/protocol/browser-control.ts";
 import { withEnv, withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { AgentCdp } from "./agent-cdp.ts";
-import type { CdpReply } from "./chrome-pipe.ts";
-import { AgentBrowser, clicked, type ControlledPage, type InputCall, IsFile, wheeled, type PageWindow } from "./headless-page.ts";
+import type { CdpReply } from "./chrome-cdp.ts";
+import { type ControlledPage, IsFile, type PageWindow } from "./controlled-page.ts";
+import { AgentBrowser } from "./headless-page.ts";
 import { DialogOpen } from "./page-dialogs.ts";
+import { clicked, type InputCall, wheeled } from "./page-input.ts";
 
 it("refuses at once a browser that cannot be started, rather than waiting on it, and tries again for the next page", () => withTempDir("ovis-headless-", async (dir) => {
   const chrome = join(dir, "chrome");
@@ -1025,7 +1027,7 @@ it.skipIf(process.platform === "win32")("says where the page was as its picture 
 }));
 
 it.skipIf(process.platform === "win32")("keeps nothing of a window that has closed", () => withFakeBrowser("", async ({ browser, gone }) => {
-  const page = await browser.openPage(EVENTS), { pipe, tabs } = (await browser["current"])!, kept = (): number[] => [pipe["listeners"].size, ...[...tabs].map(({ known }) => known.size)], before = kept();
+  const page = await browser.openPage(EVENTS), { cdp, tabs } = (await browser["current"])!, kept = (): number[] => [cdp["listeners"].size, ...[...tabs].map(({ known }) => known.size)], before = kept();
   for (let times = 0; times < 3; times++) {
     await page.evaluate("window");
     await until(() => page.front() !== page);
@@ -1140,7 +1142,7 @@ it.skipIf(process.platform === "win32")("stays for a file that is still coming a
   expect([isClosed(), browser["current"] === null]).toEqual([false, false]);
   // no page is left to ask for it
   writeFileSync(join(saves, "guid of a.zip"), "all");
-  session.pipe["receive"]({ method: "Browser.downloadProgress", params: { guid: "guid of a.zip", state: "completed", receivedBytes: 3, totalBytes: 3 } });
+  session.cdp.hears(JSON.stringify({ method: "Browser.downloadProgress", params: { guid: "guid of a.zip", state: "completed", receivedBytes: 3, totalBytes: 3 } }));
   await until(isClosed);
   expect([isClosed(), readdirSync(saves)]).toEqual([true, ["a.zip"]]);
   await gone();

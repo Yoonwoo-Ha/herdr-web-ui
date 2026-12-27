@@ -6,9 +6,10 @@ import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { pagesAs } from "../../herdr-core/next.ts";
 import { BrowserControls } from "./browser-control.ts";
 import { BrowserPanels } from "./browser-panels.ts";
-import type { ControlledPage, InputCall, OpenPage, PageWindow } from "./headless-page.ts";
+import type { ControlledPage, OpenPage, PageWindow } from "./controlled-page.ts";
 import { inputOf, nextPages } from "./next-pages.ts";
 import type { OpenField, PagePick } from "./page-fields.ts";
+import type { InputCall } from "./page-input.ts";
 import { fakePage } from "./page-wire.test-helpers.ts";
 import { pane, roster } from "./roster.test-helpers.ts";
 

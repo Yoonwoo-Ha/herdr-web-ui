@@ -7,9 +7,10 @@ import type { Answer, Deed, Pages } from "../../../../next/server/browser.ts";
 import { type ControlFrame, ONE_CHARACTER } from "../../../../packages/protocol/browser-control.ts";
 import type { BrowserControls } from "./browser-control.ts";
 import { BrowserPanelRefused, type PanelRefusal } from "./browser-panels.ts";
-import { inTime } from "./chrome-pipe.ts";
-import type { ControlledPage, InputCall, PageWindow } from "./headless-page.ts";
+import { inTime } from "./chrome-cdp.ts";
+import type { ControlledPage, PageWindow } from "./controlled-page.ts";
 import type { OpenField } from "./page-fields.ts";
+import type { InputCall } from "./page-input.ts";
 import { markedScript, shapeScript } from "./page-scripts.ts";
 
 const WHY: Partial<Record<PanelRefusal, Extract<Answer, { type: "failed" }>["why"]>> = {

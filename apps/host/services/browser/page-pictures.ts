@@ -1,4 +1,4 @@
-import type { PageView } from "./headless-page.ts";
+import type { PageView } from "./controlled-page.ts";
 
 /** Whether a JPEG is of that view, up to a dot, as its header says. */
 export function isOf(data: string, { width, height, sharpness }: PageView): boolean {

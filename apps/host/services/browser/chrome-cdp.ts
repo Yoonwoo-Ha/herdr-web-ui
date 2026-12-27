@@ -1,6 +1,6 @@
 /**
- * Chrome on the pipe that it opens on two of its file descriptors (headless-page.ts): its DevTools Protocol, as calls that
- * it answers and events that it tells.
+ * Chrome over its DevTools Protocol, whatever carries that: calls that it answers, and events that it tells. The agent's browser
+ * has it on a pipe (overPipe).
  */
 import type { Readable, Writable } from "node:stream";
 
@@ -22,35 +22,22 @@ export async function inTime<T>(given: Promise<T>, ms: number): Promise<T> {
 interface Message { id?: number; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown>; error?: { code?: number; message: string; data?: unknown }; sessionId?: string }
 type Listener = (params: Record<string, unknown>) => void;
 
-/** The DevTools Protocol over Chrome's pipe: messages are JSON, each ended by a NUL byte; an event is heard by its session. */
-export class Pipe {
+/** Each message is JSON; an event is heard by its session. */
+export class Cdp {
   private next = 0;
-  private buffer = "";
   private readonly waiting = new Map<number, { answer(message: Message): void; timer: ReturnType<typeof setTimeout> | undefined; sessionId: string | undefined }>();
   private readonly listeners = new Map<string, Set<Listener>>();
   /** what hears every event, whatever its session (PageWire.listen) */
   private readonly taps = new Set<(event: CdpEvent) => void>();
   private ended: Error | null = null;
 
-  constructor(private readonly output: Writable, input: Readable) {
-    // a write to a browser that is already gone fails. Its end, heard next, is what refuses the calls: the failed write
-    // is no error of the host's own
-    output.on("error", () => undefined);
-    input.setEncoding("utf8");
-    input.on("data", (chunk: string) => {
-      this.buffer += chunk;
-      for (let at = this.buffer.indexOf("\0"); at >= 0; at = this.buffer.indexOf("\0")) {
-        const text = this.buffer.slice(0, at);
-        this.buffer = this.buffer.slice(at + 1);
-        let message: Message;
-        // Chrome is trusted, but one bad message must not take the host down: it is left out
-        try { message = JSON.parse(text) as Message; } catch { continue; }
-        this.receive(message);
-      }
-    });
-  }
+  constructor(/** has a message go to the browser */ private readonly sends: (message: string) => void) {}
 
-  private receive(message: Message): void {
+  /** A message has come from the browser. */
+  hears(text: string): void {
+    let message: Message;
+    // Chrome is trusted, but one bad message must not take the host down: it is left out
+    try { message = JSON.parse(text) as Message; } catch { return; }
     if (message.id !== undefined) {
       const call = this.waiting.get(message.id);
       if (call === undefined) return;
@@ -80,7 +67,7 @@ export class Pipe {
       answer({ error: { message: `${method} got no answer` } });
     }, waitMs);
     this.waiting.set(id, { answer, timer, sessionId });
-    this.output.write(`${JSON.stringify({ id, method, params, ...(sessionId === undefined ? {} : { sessionId }) })}\0`);
+    this.sends(JSON.stringify({ id, method, params, ...(sessionId === undefined ? {} : { sessionId }) }));
     return id;
   }
 
@@ -141,4 +128,23 @@ export class Pipe {
     this.ended ??= error;
     this.drop(error);
   }
+}
+
+/** Chrome on the pipe that it opens on two of its file descriptors: each message is ended by a NUL byte. */
+export function overPipe(output: Writable, input: Readable): Cdp {
+  // a write to a browser that is already gone fails. Its end, heard next, is what refuses the calls: the failed write
+  // is no error of the host's own
+  output.on("error", () => undefined);
+  const cdp = new Cdp((message) => { output.write(`${message}\0`); });
+  let buffer = "";
+  input.setEncoding("utf8");
+  input.on("data", (chunk: string) => {
+    buffer += chunk;
+    for (let at = buffer.indexOf("\0"); at >= 0; at = buffer.indexOf("\0")) {
+      const text = buffer.slice(0, at);
+      buffer = buffer.slice(at + 1);
+      cdp.hears(text);
+    }
+  });
+  return cdp;
 }

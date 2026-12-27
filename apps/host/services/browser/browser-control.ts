@@ -9,7 +9,7 @@
  * actions run one at a time per page, in the order they came. What the person does waits for none of them, nor for a page
  * on its way: it is sent as it comes, after what was sent to the page last.
  *
- * Whoever has the page has the windows that it opened (headless-page.ts), and uses the one in front. What an agent's action
+ * Whoever has the page has the windows that it opened (controlled-page.ts), and uses the one in front. What an agent's action
  * began in one it does in that one to its end, though another has come in front of it: nothing meant for one goes to another.
  *
  * A page that has a dialog open stands still until whoever has it answers that (page-dialogs.ts), and waits for them however
@@ -49,8 +49,9 @@ import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/p
 import { AgentCdp, type CdpSocket } from "./agent-cdp.ts";
 import { AgentCdpServer, type CdpConnection } from "./agent-cdp-server.ts";
 import { BrowserPanelRefused, type BrowserPanels } from "./browser-panels.ts";
-import { clicked, type ControlledPage, type InputCall, IsFile, type OpenPage, type PageView, type PageWindow, pressed, typed, wheeled } from "./headless-page.ts";
+import { type ControlledPage, IsFile, type OpenPage, type PageView, type PageWindow } from "./controlled-page.ts";
 import { DialogOpen } from "./page-dialogs.ts";
+import { clicked, type InputCall, pressed, typed, wheeled } from "./page-input.ts";
 import { findElementScript, readPageScript } from "./page-scripts.ts";
 
 /** Characters typed at once, and pixels scrolled at once: the person's input is honoured between two of them. */

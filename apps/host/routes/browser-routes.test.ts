@@ -12,7 +12,7 @@ import { invokeSurface } from "../../../packages/sdk/surface.ts";
 import { startCoreWire } from "../herdr-core/core-wire.ts";
 import { withTestServer } from "../server-test-helpers.ts";
 import { BrowserControls } from "../services/browser/browser-control.ts";
-import type { ControlledPage } from "../services/browser/headless-page.ts";
+import type { ControlledPage } from "../services/browser/controlled-page.ts";
 import { fakePage } from "../services/browser/page-wire.test-helpers.ts";
 import { handleRequest, type ServerContext } from "./dispatch.ts";
 

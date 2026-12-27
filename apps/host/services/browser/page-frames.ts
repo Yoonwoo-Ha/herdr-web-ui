@@ -1,4 +1,4 @@
-/** Chrome over its DevTools Protocol (chrome-pipe.ts): a call or an event is the browser's, or with `sessionId` that of a page or a frame. */
+/** Chrome over its DevTools Protocol (chrome-cdp.ts): a call or an event is the browser's, or with `sessionId` that of a page or a frame. */
 export interface Chrome {
   call(method: string, params?: Record<string, unknown>, sessionId?: string): Promise<Record<string, unknown>>;
   on(method: string, listener: (params: Record<string, unknown>) => void, sessionId?: string): () => void;
