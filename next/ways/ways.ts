@@ -12818,6 +12818,48 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     equal(new URL(page.url()).pathname, "/pane/count");
   } },
 
+  "a note stands between the bar of a phone and its keyboard, and is pressed there; where they leave no room it waits": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open("/pane/pay");
+    let n = 0;
+    for (const [width, height, top, keyboard, fits] of [[390, 844, 59, 336, true], [844, 390, 24, 200, false]] as const) for (const covers of [0, keyboard]) {
+      await page.setViewportSize({ width, height });
+      await see(page.locator("[role=log]"));
+      // what the phone keeps for itself, and what its keyboard leaves of the page to somebody who writes
+      await page.evaluate((top) => { document.documentElement.style.setProperty("--top", `${top}px`); }, top);
+      const cover = (by: number): Promise<void> => page.evaluate((by) => {
+        Object.defineProperty(visualViewport, "height", { configurable: true, get: () => innerHeight - by });
+        visualViewport!.dispatchEvent(new Event("resize"));
+      }, by);
+      if (covers) await box(page).tap();
+      await cover(covers);
+      const words = `Delete refund ${++n}?`, view = note(page).getByRole("link", { name: "View", exact: true });
+      asks(pc, "refund", { id: `note ${n}`, text: words, about: null, options: [] });
+      if (covers && !fits) {
+        // what is told after the question has come, so that has too, and nothing of it lies over the message or the bar
+        pc.change("pay", { title: `After ${words}` });
+        await until(async () => await page.getByRole("heading", { level: 1 }).first().textContent() === `After ${words}`);
+        await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+        equal(await note(page).count(), 0);
+        await cover(0);
+      }
+      await see(note(page).getByText(words));
+      await see(view);
+      const stands = await note(page).evaluate(async (one, seen) => {
+        // it comes down from above the bar: where it stands is told once it has arrived
+        await Promise.all(one.getAnimations().map(({ finished }) => finished));
+        const { top, bottom, left, right } = one.getBoundingClientRect(), hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+        return { top, bottom, seen, bar: document.querySelector("main.pane > header")!.getBoundingClientRect().bottom, isOnTop: hit !== null && one.contains(hit) };
+      }, height - (fits ? covers : 0));
+      ok(stands.bar > top && stands.top >= stands.bar && stands.bottom <= stands.seen && stands.isOnTop, JSON.stringify([width, height, stands]));
+      await tap(view);
+      await until(() => new URL(page.url()).pathname === "/pane/refund");
+      pc.gone(`question:note ${n}`);
+      pc.change("refund", { status: "working" });
+      await page.goto(new URL("/pane/pay", page.url()).href);
+    }
+  } },
+
   "a note covers what stands in the page, but not what somebody chooses from or writes in, and is pressed in its very middle": { size: { width: 1280, height: 800 }, async walk({ page, pc, open }) {
     pc.gone("question:q1", "tab:export-tab");
     pc.put({ kind: "workspace", id: "checkout", name: "checkout-api", panes: ["pay", "export", "retry"], tabs: ["pay-tab", "retry-tab"] },
@@ -13195,6 +13237,52 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     pc.change("export", { status: "done", since: Date.now() });
     await Bun.sleep(2_500);
     deepEqual(await heard(page, other), [660, 880]);
+  } },
+
+  "nothing sounds before somebody touched the page, and two agents that ask at the same moment sound once": { async walk({ page, pc, pcs, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "working" });
+    await page.context().addInitScript(played);
+    await open("/");
+    await see(page.getByText("landing"));
+    asks(pcs.get("mini")!, "flag");
+    await until(async () => (await page.title()).startsWith("(1)"));
+    await Bun.sleep(1_500);
+    // there is not even anything made yet that could sound
+    deepEqual([await heard(page), await page.evaluate("globalThis.woken === true")], [[], false]);
+    pcs.get("mini")!.gone("question:flag?");
+    pcs.get("mini")!.change("flag", { status: "working" });
+    await wakes(page);
+    asks(pcs.get("mini")!, "flag", { id: "again" });
+    asks(pc, "export");
+    await until(async () => (await heard(page)).length > 0);
+    await Bun.sleep(2_000);
+    deepEqual(await heard(page), [660, 880]);
+  } },
+
+  "an agent whose alerts are muted makes no sound as it asks, one of the same name on another PC does, and the muted one again with the next question after it is heard again": { async walk({ page, pc, pcs, open }) {
+    const mini = pcs.get("mini")!, name = "Same name";
+    pc.gone("question:q1");
+    await page.context().addInitScript(played);
+    await open("/");
+    await see(page.getByText("landing"));
+    pc.change("export", { title: name, quiet: true, status: "working" });
+    mini.change("flag", { title: name, status: "working" });
+    await wakes(page);
+    asks(pc, "export");
+    await Bun.sleep(2_000);
+    deepEqual(await heard(page), []);
+    asks(mini, "flag");
+    await until(async () => (await heard(page)).length === 2);
+    // to hear it again tells nothing of what it has asked already
+    pc.change("export", { quiet: false });
+    await Bun.sleep(2_000);
+    deepEqual(await heard(page), [660, 880]);
+    pc.gone("question:export?");
+    pc.change("export", { status: "working" });
+    await Bun.sleep(300);
+    asks(pc, "export", { id: "next" });
+    await until(async () => (await heard(page)).length === 4);
   } },
 
   "a window that was open before sounds were turned on in another one sounds after the next press": { async walk({ page, pcs, open }) {

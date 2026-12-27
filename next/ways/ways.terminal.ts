@@ -343,6 +343,29 @@ export const TERMINAL_WAYS: Ways = {
     equal(await page.locator("[data-box]").count(), 1);
   } },
 
+  "a picture and a PDF that come beside a terminal take no key from it": { size: { width: 1280, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    const terminal = pc.terminal("pay"), files = { "chart.svg": '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"/>', "report.pdf": "%PDF-1.4\n1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n2 0 obj\n<</Type/Pages/Count 1/Kids[3 0 R]>>\nendobj\n3 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]>>\nendobj\ntrailer<</Root 1 0 R>>\n%%EOF" };
+    terminal.print("$ ");
+    let typed = "";
+    for (const [name, text] of Object.entries(files)) {
+      pc.files.set(`/home/me/shop/${name}`, text);
+      await page.addInitScript((name) => { localStorage.setItem("ovis:next-boxes", JSON.stringify([["|checkout", [{ id: 1, pane: "pay", at: `file/${name}`, was: [] }]]])); }, name);
+      const { promise, resolve: go } = Promise.withResolvers<void>();
+      pc.reading = promise;
+      await open(TERMINAL);
+      await shows(page, "$");
+      await canvas(page).click();
+      await page.keyboard.type("one ");
+      await until(() => terminal.typed === `${typed}one `);
+      go();
+      await see(page.locator("[data-box]").locator("img, iframe, canvas").first());
+      await Bun.sleep(300);
+      await page.keyboard.type("two ");
+      typed += "one two ";
+      await until(() => terminal.typed === typed);
+    }
+  } },
+
   "a terminal beside a box takes its final width from the start, without resizing twice": { size: { width: 1280, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
     const terminal = pc.terminal("pay");
     terminal.print("ready\r\n");
