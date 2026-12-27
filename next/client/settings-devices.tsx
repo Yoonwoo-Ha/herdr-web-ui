@@ -79,15 +79,15 @@ export function DevicesSettings({ pcs, watchOnly, on, load, children }: { pcs: r
 
   /** This browser is let in no more: nothing of before stays here, and the page goes where today's does, to the sign-in. */
   const leave = useCallback(() => { setOut(true); letOut(); }, []);
-  /** Whether this browser is still let in; null where the PC did not say. */
-  const loadHealth = useCallback(async (): Promise<boolean | null> => {
+  /** Whether this browser is still let in; null where the PC did not say. Where nobody `pressed` to end it, the line to the PC is what shuts the door: something before the PC may let that through alone. */
+  const loadHealth = useCallback(async (pressed = false): Promise<boolean | null> => {
     if (!ownLive) return null;
     const untold = (): null => { setRelay((c) => c ?? null); return null; };
     try {
       const r = await fetch(`${own.address}/api/health?scope=bridge`, { cache: "no-store" });
       if (!r.ok) return untold();
       const h = await r.json() as BridgeHealth;
-      if (h.auth?.required && !h.auth.authenticated) { leave(); return false; }
+      if (h.auth?.required && !h.auth.authenticated) { if (pressed) leave(); return false; }
       setHealth(h); setRelay((c) => h.relay ?? c ?? null);
       return true;
     } catch { return untold(); }
@@ -132,7 +132,7 @@ export function DevicesSettings({ pcs, watchOnly, on, load, children }: { pcs: r
   }, [own.address, ownLive, loadHealth]);
   /** After what may have ended this browser's own way in. `ends`: it has, where the PC does not say otherwise. */
   const lookAgain = async (ends: boolean): Promise<void> => {
-    const isIn = await loadHealth();
+    const isIn = await loadHealth(true);
     if (isIn) { void loadAccount(); await loadDevices(); } else if (isIn === null && ends) leave();
   };
 
@@ -275,7 +275,7 @@ export function DevicesSettings({ pcs, watchOnly, on, load, children }: { pcs: r
     } catch {
       fail(t.maybeDone);
       // the answer may have been lost after it was done
-      if (await loadHealth()) void (confirm.kind === "signOut" ? stayOn().catch(() => {}) : loadDevices());
+      if (await loadHealth(true)) void (confirm.kind === "signOut" ? stayOn().catch(() => {}) : loadDevices());
     }
   };
 

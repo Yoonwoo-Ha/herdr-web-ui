@@ -70,6 +70,11 @@ Out of scope, as documented in [Access and safety](docs/guide.md#access-and-safe
   every encrypted message, keystroke timing included
   ([the relay's trust model](docs/relay.md#trust-model)), and the relay or its host dropping,
   delaying or refusing connections;
+- what a device had kept to show while its PC is off (the list, and the chats that were open on it): a
+  device that is revoked while its browser is closed shows that until it hears the refusal, and hides
+  it in every tab from then on until it is let in anew. It gets nothing new meanwhile. This is more than
+  v0.5.19 showed, which drew only its start screen until the PC had answered. Seeing it after
+  the refusal, or anything the PC sent after the revocation, is in scope;
 - people you gave drive access to (a driving paired device, the token or your tailnet login) using it,
   including through a terminal: reading the server's environment or state files, or keeping a way in
   after their access ends;

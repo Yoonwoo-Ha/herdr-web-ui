@@ -17,6 +17,9 @@ export function oldPane(chat: string): string {
   return address ? `remote:${encodeURIComponent(oldName(address))}:${encodeURIComponent(pane!)}` : pane!;
 }
 
+/** The PC let this device in no more, and has not since. */
+export const OUT = "ovis:next-out";
+
 /** The last screen beside the list, on this device: what a phone shows behind its list. */
 export const LAST = "ovis:next-last";
 

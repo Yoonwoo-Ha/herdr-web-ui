@@ -13,12 +13,11 @@ function bare(pc: ScriptedPc): void {
   pc.put({ ...pc.entities.get("pc") as Pc, workspaces: [], others: [] });
 }
 
-/** Today's Ovis stands in for its sign-in; every address of it that the page went to. */
-async function signIn(page: Page): Promise<string[]> {
-  const came: string[] = [];
-  await page.route(({ pathname }) => pathname === "/", (route) => { came.push(new URL(route.request().url()).search); return route.fulfill({ contentType: "text/html", body: "Who is this?" }); });
-  return came;
-}
+/** What stands in place of all else while the PC does not let this browser in. */
+const door = (page: Page): Locator => page.getByRole("heading", { name: "Pair this device" });
+/** The six digits as somebody reads them off the PC. */
+const type = async (page: Page, code: string): Promise<void> => { await page.getByRole("textbox", { name: "Pairing code" }).fill(code); await page.getByRole("button", { name: "Pair this device" }).click(); };
+const shows = (pc: ScriptedPc, code: string): void => { pc.dev.pendingCode = { code, id: "0".repeat(32), expiresAt: Date.now() + 60_000 }; };
 
 /** A browser of a device that gets alerts, through a push service of its own; what it told the PC of the end of them and of itself. */
 async function withAlerts(page: Page): Promise<{ told: string[]; signOut: () => Promise<void>; wish: () => Promise<string | null> }> {
@@ -40,16 +39,176 @@ async function withAlerts(page: Page): Promise<{ told: string[]; signOut: () => 
 }
 
 export const SETTINGS_DEVICES_WAYS: Ways = {
-  "closing the settings of a bookmark leaves only the pane for a later sign-in": { ...PHONE, async walk({ page, pc, open }) {
-    const came = await signIn(page);
+  "whoever is let in no more stands at the door, and is where they were once a code of the PC lets them in": { ...PHONE, async walk({ page, pc, open }) {
     await open("/next/pane/count?ws=stock&settings=terminal");
     await see(page.getByRole("heading", { name: "Terminal", level: 1 }));
     await page.getByRole("button", { name: "Close settings" }).tap();
     await until(() => page.url().endsWith("/next/pane/count"));
     pc.dev.signedOut = true;
     pc.cut();
-    await see(page.getByText("Who is this?"));
-    deepEqual(came, ["?today=%2Fpane%2Fcount"]);
+    await see(door(page));
+    equal(await page.locator(".pane, .list").count(), 0);
+    // nor is anything of before shown where the PC is off at the next start
+    const asks = /\/(?:v1|api)\//;
+    await page.route(asks, (route) => route.abort());
+    await page.reload();
+    await see(door(page));
+    equal(await page.locator(".pane, .list").count(), 0);
+    await page.unroute(asks);
+    await page.reload();
+    await see(door(page));
+    await type(page, "12 3");
+    await see(page.getByText("Enter all 6 digits of the pairing code."));
+    await type(page, "111 111");
+    const why = page.getByText("That code is wrong, used up or expired.");
+    await see(why);
+    // the keyboard of a phone covers what stands under the button
+    ok((await why.boundingBox())!.y < (await page.getByRole("button", { name: "Pair this device" }).boundingBox())!.y);
+    shows(pc, "123456");
+    await type(page, "123 456");
+    await gone(door(page));
+    await see(page.locator(".pane"));
+    ok(page.url().endsWith("/next/pane/count"));
+    equal(pc.dev.devices.length, 1);
+  } },
+
+  "the code of a QR code and the token of a bookmark let a browser in at once, and stay out of the address": { ...PHONE, async walk({ page, pc, open }) {
+    pc.dev.signedOut = true;
+    shows(pc, "123456");
+    await open("/next/pane/count?pair=123456");
+    await see(page.locator(".pane"));
+    ok(page.url().endsWith("/next/pane/count"));
+    equal(pc.dev.pendingCode, null);
+    // it is in by a pairing of its own now, and spends no other code
+    shows(pc, "654321");
+    await open("/next/pane/count?pair=654321");
+    await see(page.locator(".pane"));
+    ok(await page.evaluate(() => fetch("/api/devices/pair", { method: "POST", headers: { "x-herdr-machine": "1" }, body: JSON.stringify({ code: "654321" }) }).then((answer) => answer.ok)), "the code is still good");
+
+    pc.dev.signedOut = true;
+    await open(`/next/settings/devices#auth=${encodeURIComponent(pc.dev.token)}`);
+    await see(page.getByRole("heading", { name: "PCs & devices", level: 1 }));
+    ok(page.url().endsWith("/next/settings/devices"));
+    // one that is spent leads to the door, which says so
+    pc.dev.signedOut = true;
+    await open("/next/pane/pay?pair=999999");
+    await see(page.getByText("That code is wrong, used up or expired."));
+    await page.getByText("Have an access token instead?").tap();
+    const token = page.getByLabel("Access token"), unlock = page.getByRole("button", { name: "Unlock" });
+    await token.fill("no such token");
+    await unlock.tap();
+    await see(page.getByText("Token does not match."));
+    await token.fill(pc.dev.token);
+    await unlock.tap();
+    await gone(door(page));
+    await see(page.locator(".pane"));
+  } },
+
+  "whoever signs out in one window is out in the others too, and none of them keeps the name of a pane": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.dev.authVia = "token";
+    await open("/next/pane/count");
+    await until(async () => (await page.title()).includes("재고 세기"));
+    const other = await page.context().newPage();
+    await other.goto(new URL("/next/settings/devices", page.url()).href);
+    await other.getByText("More settings").click();
+    await other.getByRole("button", { name: "Sign out of this PC" }).click();
+    await other.getByRole("alertdialog").getByRole("button", { name: "Sign out" }).click();
+    // the PC does not end what a window had open, which would go on telling it
+    for (const at of [other, page]) { await see(door(at)); await until(async () => await at.title() === "Ovis"); }
+    equal(await page.locator(".pane, .list").count(), 0);
+    // one of them is let in, and with it the other
+    shows(pc, "123456");
+    await type(other, "123456");
+    await gone(door(other));
+    equal(await page.locator(".pane").count(), 0);
+    await page.getByRole("button", { name: "Open Ovis" }).click();
+    await see(page.locator(".pane"));
+    await other.close();
+  } },
+
+  "a token that is typed at the door goes nowhere else when another window lets the browser in meanwhile": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.dev.signedOut = true;
+    await open("/next/pane/count");
+    await page.getByText("Have an access token instead?").click();
+    await page.getByLabel("Access token").pressSequentially("half a to");
+    const other = await page.context().newPage();
+    shows(pc, "123456");
+    await other.goto(new URL("/next/pane/pay?pair=123456", page.url()).href);
+    await see(other.locator(".pane"));
+    const enters = page.getByRole("button", { name: "Open Ovis" });
+    await see(enters);
+    await page.keyboard.type("ken");
+    await page.keyboard.press("Enter");
+    deepEqual(pc.typed, []);
+    await enters.click();
+    await see(page.locator(".pane"));
+    equal(await page.locator(".composer [role=combobox]").inputValue(), "");
+    await other.close();
+  } },
+
+  "a window whose door is still on its way as another one lets the browser in waits for a press too": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open("/next/pane/count");
+    await see(page.locator(".pane"));
+    let come = (): void => {};
+    const held = new Promise<void>((done) => { come = done; });
+    await page.context().route(/\/next\/assets\/door-[^/]*\.js/, async (route) => { await held; await route.continue(); });
+    pc.dev.signedOut = true;
+    pc.cut();
+    await gone(page.locator(".pane"));
+    shows(pc, "123456");
+    ok(await page.evaluate(() => fetch("/api/devices/pair", { method: "POST", headers: { "content-type": "application/json", "x-herdr-machine": "1" }, body: JSON.stringify({ code: "123456" }) }).then((answer) => answer.ok)));
+    const enters = page.getByRole("button", { name: "Open Ovis" });
+    await see(enters);
+    equal(await page.locator(".pane").count(), 0);
+    come();
+    await enters.click();
+    await see(page.locator(".pane"));
+  } },
+
+  "a token put behind the address of a page that stands is taken off it, and lets the browser in": { ...PHONE, async walk({ page, pc, open }) {
+    pc.dev.signedOut = true;
+    await open("/next/pane/count");
+    await see(door(page));
+    await page.evaluate(() => { location.hash = "auth=another"; });
+    await see(page.getByText("Token does not match."));
+    ok(page.url().endsWith("/next/pane/count"));
+    await page.evaluate((token) => { location.hash = `auth=${encodeURIComponent(token)}`; }, pc.dev.token);
+    await gone(door(page));
+    await see(page.locator(".pane"));
+    ok(page.url().endsWith("/next/pane/count"));
+  } },
+
+  "a link that is opened at the door leads to its own workspace, though its pane has another one's number by now": { ...PHONE, async walk({ page, pc, open }) {
+    pc.dev.signedOut = true;
+    await open("/next/pane/log?ws=refund");
+    await see(door(page));
+    shows(pc, "123456");
+    await page.getByRole("textbox", { name: "Pairing code" }).pressSequentially("123456");
+    await page.keyboard.press("Enter");
+    await until(() => page.url().endsWith("/next/pane/refund"));
+  } },
+
+  "a refusal that was heard once holds though the line breaks right after it": { ...PHONE, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open("/next/pane/count");
+    await see(page.locator(".pane"));
+    await until(() => page.evaluate<boolean>(`new Promise((done) => { indexedDB.open("ovis-next").onsuccess = ({ target }) => { const got = target.result.transaction("kept").objectStore("kept").get("pc:"); got.onsuccess = () => { target.result.close(); done(got.result !== undefined); }; }; })`));
+    pc.dev.signedOut = true;
+    let asked = 0;
+    await page.route(/\/(?:v1|api)\//, (route) => new URL(route.request().url()).pathname === "/api/health" && ++asked === 1 ? route.continue() : route.abort());
+    await open("/next/pane/count?pair=123456");
+    await see(door(page));
+    equal(await page.locator(".pane, .list").count(), 0);
+  } },
+
+  "a code that a browser cannot keep is said to have been in vain": { ...PHONE, async walk({ page, pc, open }) {
+    pc.dev.signedOut = true;
+    await page.route("**/api/devices/pair", (route) => route.fulfill({ json: {} }));
+    await open("/next/pane/count?pair=123456");
+    await see(page.getByText("Could not confirm this browser is paired."));
   } },
 
   "settings devices and account manage devices, pairing codes, PCs, relay, audit, and sign out": { ...DESKTOP, async walk({ page, pc, pcs, open }) {
@@ -186,11 +345,9 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
 
     // Sign out of this PC asks confirmation first
     await page.getByRole("button", { name: "Sign out of this PC" }).click();
-    const came = await signIn(page);
     await page.getByRole("alertdialog").getByRole("button", { name: "Sign out" }).click();
-    await see(page.getByText("Who is this?"));
+    await see(door(page));
     equal(pc.dev.signedOut, true);
-    deepEqual(came, ["?today=%2Fsettings%2Fenvironments"]);
     void pcs;
   } },
 
@@ -363,9 +520,8 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     await see(page.getByRole("alertdialog").getByText("Sign-out failed"));
     equal(pc.dev.signedOut, false);
     pc.dev.signOutFail = false;
-    await signIn(page);
     await page.getByRole("alertdialog").getByRole("button", { name: "Sign out" }).click();
-    await see(page.getByText("Who is this?"));
+    await see(door(page));
 
     // Watch-only mode hides all write actions and never sends forbidden writes
     pc.dev.signedOut = false;
@@ -1014,21 +1170,20 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     await gone(sheet.locator("output"));
   } },
 
-  "whoever ends the way in of this browser in the settings' devices comes to the sign-in, with nothing left of before": { ...DESKTOP, both: true, async walk({ page, pc, first, open }) {
+  "whoever ends the way in of this browser in the settings' devices comes to the sign-in, with nothing left of before": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    const came = await signIn(page), own = page.getByText("Chrome (Mac)"), sure = page.getByRole("alertdialog");
+    const own = page.getByText("Chrome (Mac)"), sure = page.getByRole("alertdialog");
     const begin = async (via: "device" | "local"): Promise<void> => {
       Object.assign(pc.dev, { signedOut: false, authVia: via });
       pc.dev.devices = ["Chrome (Mac)", "iPad"].map((label, i) => ({ id: `000000000000000${i + 1}`, label, role: "drive", created_at: "2026-12-20T00:00:00Z", last_seen_at: new Date().toISOString(), current: via === "device" && i === 0 }));
-      came.length = 0;
       await open("/next/settings/devices");
       await see(own);
       await page.getByText("More settings").click();
     };
     const out = async (): Promise<void> => {
-      await see(page.getByText("Who is this?"));
+      await see(door(page));
       equal(await own.count(), 0);
-      ok(came.length > 0 && came.every((search) => search === (first ? "?today=%2Fsettings%2Fdevices" : "")), JSON.stringify(came));
+      ok(page.url().endsWith("/next/settings/devices"));
     };
     // this one is taken off the PC
     await begin("device");
@@ -1058,7 +1213,7 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     await sure.getByRole("button", { name: "Revoke all" }).click();
     await see(page.getByText("Every paired device was revoked, and the Tailscale devices this PC has seen are kept out."));
     await see(page.getByText("No devices paired yet."));
-    deepEqual(came, []);
+    equal(await door(page).count(), 0);
   } },
 
   "no alert comes to a browser any more that was signed out in the settings' devices, and they are wanted as before": { ...DESKTOP, async walk({ page, pc, open }) {
@@ -1066,7 +1221,6 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     pc.dev.authVia = "device";
     pc.dev.devices = [{ id: "0000000000000001", label: "Chrome (Mac)", role: "drive", created_at: "2026-12-20T00:00:00Z", last_seen_at: new Date().toISOString(), current: true }];
     const { told, signOut, wish } = await withAlerts(page);
-    await signIn(page);
     await open("/next/settings/devices");
     const before = await wish(), other = await page.context().newPage();
     await other.goto(new URL("/next/settings/chat", page.url()).href);
@@ -1077,7 +1231,7 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     await until(() => pc.parts.includes("/api/auth"));
     equal(await mayTurn(), false);
     goOn();
-    await see(page.getByText("Who is this?"));
+    await see(door(page));
     deepEqual(told, ["/v1/alerts", "/api/auth"]);
     equal(await wish(), before);
     await other.close();
@@ -1126,13 +1280,12 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     pc.dev.authVia = "device";
     pc.dev.devices = [{ id: "0000000000000001", label: "Chrome (Mac)", role: "drive", created_at: "2026-12-20T00:00:00Z", last_seen_at: new Date().toISOString(), current: true }];
     const { told, signOut } = await withAlerts(page), other = await page.context().newPage();
-    await signIn(page);
     await open("/next/settings/devices");
     await other.goto(new URL("/next/settings/chat", page.url()).href);
     await other.evaluate(() => { void navigator.locks.request("ovis-next-alerts", () => new Promise(() => {})); });
     await until(() => other.evaluate(() => navigator.locks.request("ovis-next-alerts", { ifAvailable: true }, (turn) => turn === null)));
     await signOut();
-    await see(page.getByText("Who is this?"));
+    await see(door(page));
     deepEqual(told, ["/v1/alerts", "/api/auth"]);
     await other.close();
   } },

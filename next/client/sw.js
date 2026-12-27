@@ -96,7 +96,8 @@ async function keepPage(answer) {
   // fonts are kept as the browser asks for them, and dropped once no file of this page names them any more
   const fonts = [...[...code, ...more].join().matchAll(/(?:assets|[(`"']\.)\/([\w.-]+\.woff2)/g)].map(([, name]) => `/next/assets/${name}`);
   const kept = new Set([PAGE, DEVICE, ...files, ...named, ...fonts]);
-  await all.put(PAGE, answer);
+  // without the address it came by, which may have had a code in it
+  await all.put(PAGE, new Response(html, answer));
   for (const { url } of await all.keys()) if (!kept.has(new URL(url).pathname)) await all.delete(url);
 }
 

@@ -56,6 +56,8 @@ export function follow(all: Pcs, opened: string, ws: string | null): void {
   };
   // whoever has begun to write is where they want to be, also after a reload
   const stay = (event: Event): void => {
+    // who writes there is not in yet
+    if ((event.target as Element | null)?.closest?.("[data-door]")) return;
     if (isOver() || (!pane && event.type === "keydown")) return;
     end();
     if (screenAt(location.href) === opened) history.replaceState(history.state, "", opened);

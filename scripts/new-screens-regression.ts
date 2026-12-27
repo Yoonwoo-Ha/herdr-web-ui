@@ -293,11 +293,10 @@ await withLiveBrowser({ tempPrefix: "ovis-new-screens-token-", ensureClient: () 
   const name = encodeURIComponent(pane);
   const letIn = async (page: Page, address: string): Promise<void> => {
     await page.goto(origin + address);
-    await page.getByTestId("token-gate").waitFor();
     await page.getByText("Have an access token instead?").tap();
     await page.getByLabel("Access token").fill("new-screens-token");
     await page.getByLabel("Access token").press("Enter");
-    await page.getByTestId("token-gate").waitFor({ state: "detached" });
+    await page.getByLabel("Access token").waitFor({ state: "detached" });
   };
   await phone(session, false, async (page) => {
     // of a link's workspace and pane the workspace counts, as in today's
@@ -308,7 +307,7 @@ await withLiveBrowser({ tempPrefix: "ovis-new-screens-token-", ensureClient: () 
     await page.goto(`${origin}/?pane=${name}`);
     await at(page, `/next/pane/${name}`);
   });
-  // A page of the new settings, through the earlier access gate.
+  // A page of the new settings, through the door.
   await phone(session, false, async (page) => {
     await letIn(page, "/?settings=alerts");
     await at(page, "/next/settings/alerts");
