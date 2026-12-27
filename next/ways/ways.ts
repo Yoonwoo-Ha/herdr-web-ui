@@ -8469,7 +8469,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await field.fill("mine");
     pc.put(known);
     // the box tells the folder of its file once that is another than the pane's
-    await see(page.locator("header").getByText("src", { exact: true }));
+    await see(page.locator("header").getByText(/^\d+ B · src$/));
     // what was not finished meanwhile is no reason to close it
     const sent = Promise.withResolvers<void>();
     pc.saving = sent.promise;
@@ -8745,7 +8745,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await until(() => chat.getByRole("button", { name: "The page" }).locator("img").evaluate((picture) => (picture as unknown as { naturalWidth: number }).naturalWidth === 40));
     await tap(named("refund.ts"));
     await see(box.getByText("// this is src/orders/refund.ts"));
-    await see(box.getByText("src/orders", { exact: true }));
+    await see(box.getByText(/^\d+ B · src\/orders$/));
     ok(decodeURIComponent(page.url()).endsWith("/file//home/me/shop/src/orders/refund.ts#L2"));
     // back is the chat, and not the place where nothing was
     await tap(back);
@@ -8886,6 +8886,88 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await stand("README.md", `localhost:${served.port}`, "Changed files 3");
     await boxes.nth(2).getByRole("button", { name: "Close" }).click();
     await stand("README.md", `localhost:${served.port}`);
+  } },
+
+  "files on a PC: they share the room of their pane alone, a name can be typed at once, and what changed has a dot": { size: { width: 1440, height: 900 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1", "tab:export-tab");
+    pc.put({ kind: "workspace", id: "checkout", name: "checkout-api", panes: ["pay", "export", "retry"], tabs: ["pay-tab", "retry-tab"] },
+      { kind: "tab", id: "pay-tab", name: "Both", shape: { split: "right", share: 0.6, first: { pane: "pay" }, second: { pane: "export" } }, alone: null });
+    await open("/next/pane/pay");
+    const wide = async (what: Locator): Promise<number> => (await what.boundingBox())!.width, pane = (name: string): Locator => page.locator(`section[data-menu='pane:${name}']`), box = page.locator("[data-box]");
+    await see(pane("export"));
+    const [own, other] = [await wide(pane("pay")), await wide(pane("export"))], files = page.getByRole("link", { name: "Files", exact: true });
+    await files.click();
+    const find = box.getByRole("searchbox", { name: "Find a file by its name" }), stands = async (): Promise<void> => {
+      ok(Math.abs(await wide(pane("export")) - other) < 1, "the other pane keeps its width");
+      ok(Math.abs(await wide(pane("pay")) - own / 2) < 1 && Math.abs(await wide(box) - own / 2) < 1, "and its own shares with it");
+    };
+    await until(() => find.evaluate((field) => field === document.activeElement));
+    await stands();
+    // nor does it go to the other one with who works there
+    await pane("export").getByRole("textbox").first().click();
+    await page.waitForURL(/\/pane\/export(\/|$)/);
+    await stands();
+    // what is new and what changed, in the folders and among what was found
+    await box.getByRole("button", { name: "src" }).click();
+    await box.getByRole("button", { name: "lib" }).click();
+    await see(box.getByRole("link", { name: "idempotency.ts" }).getByRole("img", { name: "New file" }));
+    equal(await box.getByRole("link", { name: "README.md" }).getByRole("img").count(), 0);
+    await find.fill("payments");
+    await see(box.getByRole("link", { name: /payments\.ts/ }).getByRole("img", { name: "Changed since the last commit" }));
+    await box.getByRole("button", { name: "Clear search" }).click();
+    equal(await find.inputValue(), "");
+    ok(await find.evaluate((field) => field === document.activeElement));
+    await box.getByRole("link", { name: "README.md" }).click();
+    await see(box.getByRole("heading", { name: /^README\.md ?\d+ B$/ }));
+    // one that stands there from before takes the keys from nobody
+    await box.getByRole("button", { name: "Back" }).click();
+    await page.reload();
+    await see(find);
+    equal(await find.evaluate((field) => field === document.activeElement), false);
+  } },
+
+  "a file that did not come while the PC is there is not said to have no connection": { async walk({ page, open }) {
+    // in the page itself: what its worker asks for in Safari no route of Playwright meets
+    await page.addInitScript(`{ const { fetch } = window; window.lost = true; window.fetch = (...of) => window.lost && /\\/v1\\/files/.test(of[0].url ?? of[0]) ? Promise.reject(new TypeError("Load failed")) : fetch(...of); }`);
+    await open("/next/pane/pay/file/README.md");
+    await see(page.getByText("This could not be read."));
+    equal(await page.getByText("No connection").count(), 0);
+    await page.evaluate("window.lost = false");
+    await page.getByRole("button", { name: "Try again" }).tap();
+    await see(page.getByRole("heading", { name: "checkout-api" }));
+  } },
+
+  "files: what is new in a folder that stands there has its dot, a file has the size it has on the PC, and a search that a cut ended says so": { async walk({ page, pc, open }) {
+    const shop = "/home/me/shop", text = `${shop}/ends.txt`;
+    pc.change("pay", { status: "idle" });
+    pc.files.set(text, "old\r\n");
+    pc.files.set(`${shop}/a\\b.txt`, "one");
+    pc.changes = { ...pc.changes!, files: [...pc.changes!.files, { path: "a/b.txt", was: null, what: "changed", added: 1, removed: 1 }] };
+    await page.addInitScript(`{ const { fetch } = window; window.fetch = (...of) => window.lost && /[?&]named=/.test(of[0].url ?? of[0]) ? Promise.reject(new TypeError("Load failed")) : fetch(...of); }`);
+    await open(`/next/pane/pay/file/${encodeURIComponent(shop)}`);
+    await see(page.getByRole("link", { name: "a\\b.txt" }));
+    pc.files.set(`${shop}/built.txt`, "one");
+    pc.changes = { ...pc.changes, files: [...pc.changes.files, { path: "built.txt", was: null, what: "new", added: null, removed: null }] };
+    await see(page.getByRole("link", { name: "built.txt" }).getByRole("img", { name: "New file" }));
+    // another file by that name on Linux
+    equal(await page.getByRole("link", { name: "a\\b.txt" }).getByRole("img").count(), 0);
+    // somebody else has saved the same words meanwhile, with other ends of the lines
+    await page.getByRole("link", { name: "ends.txt" }).tap();
+    await page.getByRole("button", { name: "Edit" }).tap();
+    await page.getByRole("textbox", { name: "ends.txt" }).fill("new\n");
+    pc.files.set(text, "new\n");
+    await page.getByRole("button", { name: "Save" }).tap();
+    await see(page.getByRole("button", { name: "Edit" }));
+    await see(page.getByRole("heading", { name: /^ends\.txt ?4 B$/ }));
+    await page.getByRole("link", { name: "Back", exact: true }).tap();
+    // the request fails before anybody knows that the connection is gone
+    await page.evaluate("window.lost = true");
+    await page.getByRole("searchbox", { name: "Find a file by its name" }).fill("read");
+    await see(page.getByText("This could not be read."));
+    pc.off = true;
+    pc.cut();
+    await gone(page.getByText("This could not be read."));
+    await see(page.getByText("No connection").first());
   } },
 
   "who followed links in the box of a web page gets out of it at once, and everything still leads somewhere": { async walk({ page, open }) {

@@ -6,8 +6,8 @@ export type Opened =
   /** `takes`: new files and folders may be made in it from this pane. `tag` is empty from an older PC, which has none for a folder. */
   | { kind: "folder"; folder: Folder; tag: string; takes: boolean }
   /** `ends`: how its lines end on the PC; here each ends in "\n", as in the field where it is edited. `of`: so many bytes are here of so many, where that is not all of it. */
-  | { kind: "text"; text: string; tag: string; ends: "\n" | "\r\n"; editable: boolean; of?: readonly [here: number, all: number] }
-  | { kind: "image" | "video" | "audio" | "pdf" | "other"; tag: string }
+  | { kind: "text"; text: string; tag: string; size: number; ends: "\n" | "\r\n"; editable: boolean; of?: readonly [here: number, all: number] }
+  | { kind: "image" | "video" | "audio" | "pdf" | "other"; tag: string; /** In bytes, where the PC says it. */ size?: number }
   /** `files`: those that may be meant by a name where nothing is; `more`: there may be more of them. */
   | { kind: "none"; why: string; files?: readonly string[]; more?: boolean };
 
@@ -43,12 +43,12 @@ export async function read(pc: string, pane: string | null, path: string, { sign
     // to WebKit it is an error that nobody waits for it any more
     answer.body?.cancel().catch(() => {});
     const [kind] = type.split("/");
-    return { kind: type === "application/pdf" ? "pdf" : kind === "image" || kind === "video" || kind === "audio" ? kind : "other", tag };
+    return { kind: type === "application/pdf" ? "pdf" : kind === "image" || kind === "video" || kind === "audio" ? kind : "other", tag, ...answer.headers.has("content-length") && !answer.headers.has("content-encoding") && { size: Number(answer.headers.get("content-length")) } };
   }
   const bytes = await answer.arrayBuffer(), came = bytes.byteLength, all = Number(/\/(\d+)$/.exec(answer.headers.get("content-range") ?? "")?.[1] ?? came);
   // the mark some programs begin a text with is part of one that may be edited: `text()` would lose it
   const raw = new TextDecoder(letters, { ignoreBOM: puts }).decode(bytes), text = raw.replace(/\r\n?/g, "\n"), ends = raw.includes("\r\n") ? "\r\n" : "\n";
   const end = endOf(text, came === all), part = came < all || end < text.length;
   // with ends of both kinds every line would change by one that is edited
-  return { kind: "text", text: text.slice(0, end), tag, ends, editable: puts && !part && raw === text.replace(/\n/g, ends), ...part && { of: [came * end / text.length, all] as const } };
+  return { kind: "text", text: text.slice(0, end), tag, size: all, ends, editable: puts && !part && raw === text.replace(/\n/g, ends), ...part && { of: [came * end / text.length, all] as const } };
 }

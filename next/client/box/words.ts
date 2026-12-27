@@ -5,6 +5,7 @@ const megabytes = (bytes: number, round: (n: number) => number): string => `${ro
 
 /** The words of the boxes: files, what changed, a page of the PC, fetched with it. */
 const en = {
+  marks: { new: "New file", changed: "Changed since the last commit" },
   findFile: "Find a file by its name", newFile: "New file", newFolder: "New folder", make: "Make", nameOfNew: "Name, or folder/name", showHidden: "Show hidden files", hideHidden: "Hide hidden files", onlyHidden: "Only hidden files",
   notMade: "This could not be made.", noneNamed: "No matching files.", severalNamed: (name: string, isFolder: boolean) => `Several ${isFolder ? "folders" : "files"} are named ${name}:`, moreNamed: "There are more.", bestNamed: (n: number) => `Only the best ${n} are looked at. Type more of the name.`, emptyFolder: "Empty",
   openFile: (name: string) => `Open ${name}`, notCommitted: "Not committed", wholeBranch: "Whole branch", comparedWith: (main: string) => `Compared with ${main}`, viewed: "Viewed", viewedFile: (name: string) => `Viewed: ${name}`, seenOf: (n: number, all: number) => `${n} of ${all} viewed`, nothingChanged: "Nothing has changed.", reading: "Read", source: "Source", noWrap: "Do not wrap lines",
@@ -32,6 +33,7 @@ const en = {
 type Words = typeof en;
 
 const ko: Words = {
+  marks: { new: "새 파일", changed: "마지막 커밋 뒤에 바뀜" },
   findFile: "파일 이름으로 찾기", newFile: "새 파일", newFolder: "새 폴더", make: "만들기", nameOfNew: "이름, 또는 폴더/이름", showHidden: "숨김 파일 보기", hideHidden: "숨김 파일 숨기기", onlyHidden: "숨김 파일만 있음", notMade: "만들지 못했어요.", noneNamed: "맞는 파일이 없어요.", severalNamed: (name, isFolder) => `이름이 ${name}인 ${isFolder ? "폴더가" : "파일이"} 여러 개예요:`, moreNamed: "더 있어요.",
   bestNamed: (n) => `가장 잘 맞는 ${n}개까지만 봐요. 이름을 더 적어 보세요.`, emptyFolder: "비어 있음", openFile: (name) => `${name} 열기`, notCommitted: "커밋 전", wholeBranch: "브랜치 전체", comparedWith: (main) => `비교 기준: ${main}`, viewed: "확인함", viewedFile: (name) => `확인함: ${name}`, seenOf: (n, all) => `${all}개 중 ${n}개 확인`, nothingChanged: "바뀐 것이 없어요.", reading: "읽기", source: "원문",
   page: "페이지", scriptsOff: "이 페이지의 스크립트는 꺼져 있어요.", scriptsSend: "실행되는 동안에는 이 페이지가 자기 내용과 폴더에 있는 파일을 밖으로 보낼 수 있어요.", runScripts: "스크립트 실행", tookKeyboard: "이 페이지가 키보드를 가져가서 스크립트를 다시 껐어요.",

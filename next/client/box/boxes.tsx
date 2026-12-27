@@ -2,7 +2,7 @@ import { Bot, ChevronLeft, Pin, X } from "lucide-react";
 import { type RefObject, useCallback, useRef } from "react";
 import type { Pane } from "../../protocol/v1.ts";
 import { Broken } from "../broken.tsx";
-import { Edge, useSize } from "../edge.tsx";
+import { Edge } from "../edge.tsx";
 import { Held } from "../held.tsx";
 import { later } from "../later.ts";
 import { stands } from "../moves.ts";
@@ -16,7 +16,7 @@ import { ChangesBox } from "./changes.tsx";
 import { Awaited } from "../awaited.tsx";
 import { type BoxProps, Frame, Note, TOOL } from "./frame.tsx";
 import { withBack, withNext } from "./back.ts";
-import { BOX_SIZE, BROWSER, change, type Open, type Place, thingAt } from "./open.ts";
+import { boxWidth, BROWSER, change, type Open, type Place, thingAt } from "./open.ts";
 import { WebBox } from "./web.tsx";
 
 const useHelper = later(() => import("../chat/helper.tsx"));
@@ -35,14 +35,13 @@ export function Box({ at, ...given }: BoxProps & Pick<Place, "at">) {
   return kind === "file" ? <FileBox key={key} {...given} at={what} named={named} /> : kind === "web" ? <WebBox key={key} {...given} at={what} /> : kind === "helper" ? <HelperBox key={key} {...given} at={what} /> : <ChangesBox key={key} {...given} />;
 }
 
-/** The boxes beside a pane, one under the other, and the edge between them and it. */
-export function Boxes({ pc, pane: beside, workspace, boxes, busy }: { pc: PcView; pane: Pane; workspace: string; boxes: readonly Open[]; busy: RefObject<Set<number>> }) {
-  const [size, resize] = useSize(BOX_SIZE);
+/** The boxes beside a pane, one under the other, and the edge between them and it. `size`: how wide that one is to be. */
+export function Boxes({ pc, pane: beside, workspace, boxes, busy, size, resize }: { pc: PcView; pane: Pane; workspace: string; boxes: readonly Open[]; busy: RefObject<Set<number>>; size: number | null; resize: (size: number | null) => void }) {
   return <>
-    <Edge way="across" label={t.widthOfBoxes} size={size} least={280} most={(room) => room * 3 / 4} resize={resize}
-      className="peer relative z-10 w-0 flex-none cursor-col-resize outline-none before:absolute before:inset-y-0 before:-left-1 before:w-2 after:absolute after:top-1/2 after:-left-0.5 after:h-9 after:w-1 after:-translate-y-1/2 after:rounded-full hover:after:bg-accent focus-visible:after:bg-accent active:after:bg-accent" />
+    <Edge way="across" label={t.widthOfBoxes} size={size} least={(room) => room / 4} most={(room) => room * 3 / 4} resize={resize}
+      className="peer pointer-events-auto relative z-10 w-0 flex-none cursor-col-resize outline-none before:absolute before:inset-y-0 before:-left-1 before:w-2 after:absolute after:top-1/2 after:-left-0.5 after:h-9 after:w-1 after:-translate-y-1/2 after:rounded-full hover:after:bg-accent focus-visible:after:bg-accent active:after:bg-accent" />
     {/* a page in a box would take the pointer from the edge */}
-    <div style={{ width: size === null ? "50%" : `clamp(25%, 100% - ${size}px, 75%)` }} className="flex flex-none flex-col overflow-x-hidden overflow-y-auto bg-chrome pr-0.75 peer-active:pointer-events-none">
+    <div style={{ width: boxWidth(size) }} className="pointer-events-auto flex flex-none flex-col overflow-x-hidden overflow-y-auto bg-chrome peer-active:pointer-events-none">
       {boxes.map((box) => <OneBox key={`${workspace} ${box.id}`} pc={pc} pane={paneOf(pc, box.pane) ?? (isHeld(pc, box.pane) ? goneOf(box.pane) : beside)} workspace={workspace} box={box} busy={busy} />)}
     </div>
   </>;

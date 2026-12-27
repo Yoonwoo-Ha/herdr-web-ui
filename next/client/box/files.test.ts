@@ -5,7 +5,7 @@ import type { PcView } from "../pc.ts";
 // it belongs to a browser: what it reads of one while it loads
 Object.assign(globalThis, { matchMedia: globalThis.matchMedia ?? (() => ({ matches: false })) });
 Object.defineProperty(navigator, "language", { value: "en", configurable: true });
-const { addressOf, fixed, folderOf, linkToFile, nameOf, placed, wholePath, withoutPart } = await import("./files.ts"), { read } = await import("./read.ts");
+const { addressOf, alike, fixed, folderOf, linkToFile, nameOf, placed, wholePath, withoutPart } = await import("./files.ts"), { read } = await import("./read.ts");
 
 const asked = spyOn(globalThis, "fetch");
 afterEach(() => { asked.mockReset(); });
@@ -42,7 +42,7 @@ it("lets nobody edit a text whose lines end in more than one way, as saving it w
     asked.mockResolvedValueOnce(new Response(text, { headers: { "content-type": "text/plain; charset=utf-8", etag: '"1"', allow: "GET, PUT" } }));
     return read("", "p", "a.txt");
   };
-  expect(await opened("\ufeffone\r\ntwo\r\n")).toEqual({ kind: "text", text: "\ufeffone\ntwo\n", tag: '"1"', ends: "\r\n", editable: true });
+  expect(await opened("\ufeffone\r\ntwo\r\n")).toEqual({ kind: "text", text: "\ufeffone\ntwo\n", tag: '"1"', size: 13, ends: "\r\n", editable: true });
   expect(await opened("one\r\ntwo\n")).toMatchObject({ editable: false });
   expect(await opened("one\rtwo")).toMatchObject({ editable: false });
 });
@@ -54,7 +54,7 @@ describe("a long text", () => {
   it("is asked for by its beginning, which ends with a whole line and says how much it is of", async () => {
     refused();
     answers("one\ntwo\nthr", { "content-range": `bytes 0-10/${3 * MOST}` }, 206);
-    expect(await read("", "p", "a.log")).toEqual({ kind: "text", text: "one\ntwo\n", tag: '"1"', ends: "\n", editable: false, of: [8, 3 * MOST] });
+    expect(await read("", "p", "a.log")).toEqual({ kind: "text", text: "one\ntwo\n", tag: '"1"', size: 3 * MOST, ends: "\n", editable: false, of: [8, 3 * MOST] });
     expect(asked.mock.calls.map(([, init]) => (init!.headers as Record<string, string>)["range"])).toEqual([undefined, `bytes=0-${MOST - 1}`]);
   });
 
@@ -117,4 +117,9 @@ it("reads the letters the PC names, without the mark before them, and none again
   expect(await read("", "p", "a.txt", { before: old })).toBe(old);
   moved();
   expect(await read("", "p", "a.txt")).toMatchObject({ kind: "none", why: "moved" });
+});
+
+it("a path of Windows is the same with either slash, and on Linux a backslash is a letter of a name", () => {
+  expect(["C:\\shop\\a.ts", "C:/shop//a.ts", "\\\\nas\\shop\\a.ts", "//nas/shop/a.ts"].map(alike)).toEqual(["C:/shop/a.ts", "C:/shop/a.ts", "/nas/shop/a.ts", "/nas/shop/a.ts"]);
+  expect([alike("/shop/a\\b.ts"), alike("/shop//a/b.ts")]).toEqual(["/shop/a\\b.ts", "/shop/a/b.ts"]);
 });

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Pane } from "../../protocol/v1.ts";
 import type { PcView } from "../pc.ts";
+import { lostBy } from "./first.ts";
 import { type Opened, read } from "./read.ts";
 
 const EVERY_MS = 5_000, MOST_MS = 60_000;
@@ -27,7 +28,11 @@ export function useOpened(pc: PcView, pane: Pane, path: string | null, reads: nu
       // whether it may be edited goes with the pane's folder, of which its tag says nothing
       const { opened: before, named } = now.current, anew = last.current.folder !== pane.folder;
       let answered = true;
-      const found = await read(pc.address, pane.id, path, { signal, named, before, anew }).catch((): Opened => { answered = false; return before ?? { kind: "none", why: "connection" }; });
+      const found = await read(pc.address, pane.id, path, { signal, named, before, anew }).catch((error: unknown): Opened => {
+        answered = false;
+        const why = lostBy(pc, error);
+        return before && !(before.kind === "none" && before.why !== why && /^(?:connection|failed)$/.test(before.why)) ? before : { kind: "none", why };
+      });
       reading = false;
       if (signal.aborted) return;
       // what somebody asked for and did not get is asked for again

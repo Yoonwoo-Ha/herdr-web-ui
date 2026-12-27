@@ -43,6 +43,18 @@ export function withOpen(all: readonly Open[], { pane, at }: Place, { from, busy
 
 /** The saved width of the pane beside its boxes, and the boxes of each workspace, on this device: the one that was changed last is last. */
 export const BOX_SIZE = "ovis:next-beside-boxes";
+/** How wide the boxes are in the `room` they share with their pane, where that one was given `size` pixels: as much as it, until somebody draws the line between them. */
+export const boxWidth = (size: number | null, room = "100%"): string => size === null ? `calc(${room} / 2)` : `clamp(${room} / 4, ${room} - ${size}px, ${room} * .75)`;
+/** The link outside of all boxes that was pressed last to open one, until that is there: whoever has gone nowhere else since goes on in it. */
+let pressed: { link: Element; box: number } | null = null;
+export const opens = (link: Element, box: number | undefined): void => { pressed = box === undefined ? null : { link, box }; };
+/** Whether that was the box in which `part` stands. */
+export function wasOpened(part: Element): boolean {
+  const from = pressed, { activeElement: at } = document;
+  if (!from || part.closest<HTMLElement>("[data-box]")?.dataset["box"] !== String(from.box)) return false;
+  pressed = null;
+  return at === null || at === document.body || at === from.link;
+}
 const KEPT = "ovis:next-boxes", MOST = 50;
 const NONE: readonly Open[] = [];
 const changed = new Set<() => void>();

@@ -37,6 +37,16 @@ export const editOf = (pc: PcView, pane: Pane, path: string): string => `edit:${
 
 /** The folder of a file as its pane sees it: without what is before the pane's own. */
 export const placeIn = (pane: Pane, path: string): string => { const folder = folderOf(path); return folder === pane.folder ? "" : pane.folder && folder.startsWith(`${pane.folder}/`) ? folder.slice(pane.folder.length + 1) : folder; };
+/** By which two paths of one PC are the same: Git writes one of Windows with other slashes. On Linux a `\` is a letter of a name. */
+export const alike = (path: string): string => (/^(?:[a-z]:[\\/]|\\\\)/i.test(path) ? path.replace(/\\/g, "/") : path).replace(/\/{2,}/g, "/");
+/** So large is a file, as today's screens say it. */
+export function sizeOf(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const megabytes = bytes / 2 ** 20;
+  return megabytes < 1 ? `${Math.round(bytes / 1024)} KB` : `${Math.round(megabytes * (megabytes < 10 ? 10 : 1)) / (megabytes < 10 ? 10 : 1)} MB`;
+}
+/** What stands behind the name of a file: its size, once that is known, and its folder. */
+export const about = (pane: Pane, path: string, size?: number): { place: string; whole: string } => ({ place: [size !== undefined && sizeOf(size), placeIn(pane, path)].filter(Boolean).join(" · "), whole: wholePath(pane, path) });
 /** The whole of it so. */
 export const shortOf = (pane: Pane, path: string): string => { const folder = placeIn(pane, path); return `${folder}${folder && !/[\\/]$/.test(folder) ? "/" : ""}${nameOf(path)}`; };
 
