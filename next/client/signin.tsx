@@ -47,9 +47,12 @@ async function end(login: string): Promise<boolean> {
 /** The sign-ins that nobody could end, by whose they are: the next one to the same account ends them first. The host ends them after half an hour. */
 const left = new Map<string, string>();
 
-/** Signs the program on this PC in again to `account`, whose page may be on any device. To close it ends it. */
-export function SignIn({ agent, account, done, close }: { agent: string; account: string; done: () => void; close: () => void }) {
-  const name = agent === "claude" ? "Claude Code" : serviceOf(agent);
+/** To an account the PC lists, by its key, or to a new one, by the name its place gets. */
+export type Whose = { readonly account: string } | { readonly name: string };
+
+/** Signs the program on this PC in, and the page for it may be on any device. To close it ends it. */
+export function SignIn({ agent, whose, done, close }: { agent: string; whose: Whose; done: () => void; close: () => void }) {
+  const name = agent === "claude" ? "Claude Code" : serviceOf(agent), to = JSON.stringify([agent, whose]);
   /** The one that runs, until it is known to be over; whether it is still looked at; and whether this window is gone. */
   const run = useRef({ login: null as string | null, followed: true, closed: false }).current;
   const [step, setStep] = useState<z.infer<typeof Step> | null>(null), [failed, setFailed] = useState<string | null>(null), [moving, setMoving] = useState(false);
@@ -62,13 +65,13 @@ export function SignIn({ agent, account, done, close }: { agent: string; account
       run.followed = false;
       const { login } = run;
       if (!login) return;
-      if (await end(login)) run.login = null; else left.set(account, login);
+      if (await end(login)) run.login = null; else left.set(to, login);
     };
     const follow = async (): Promise<void> => {
-      const before = left.get(account);
-      if (before) { if (!await end(before)) throw new Error(t.signInLost); left.delete(account); }
+      const before = left.get(to);
+      if (before) { if (!await end(before)) throw new Error(t.signInLost); left.delete(to); }
       if (!run.followed) return;
-      const { login_id: id } = z.object({ login_id: z.string() }).parse(await ask("", { provider: agent, account, follow: true }));
+      const { login_id: id } = z.object({ login_id: z.string() }).parse(await ask("", { provider: agent, ...whose, follow: true }));
       run.login = id;
       if (!run.followed) return stop();
       for (let misses = 0, until = Date.now() + LONGEST_MS; run.followed;) {
@@ -110,7 +113,7 @@ export function SignIn({ agent, account, done, close }: { agent: string; account
       if (run.login && !await end(run.login)) throw new Refused(t.signInLost, 0, "");
       run.login = null;
       if (run.closed) return;
-      const { pane_id: pane } = z.object({ pane_id: z.string() }).parse(await ask("", { provider: agent, account }));
+      const { pane_id: pane } = z.object({ pane_id: z.string() }).parse(await ask("", { provider: agent, ...whose }));
       if (run.closed) return;
       close();
       go(`${HOME}${ownAddress()}/pane/${encodeURIComponent(pane)}/terminal`);

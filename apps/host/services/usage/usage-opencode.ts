@@ -39,7 +39,7 @@ function opencodeOauth(entry: Json, row: { id: string | null; label: string | nu
   const verifiedShared = Boolean(accountIdPart && org);
   return {
     token, expiresAt: number(entry["expires"]), opencodeOrg: publicConsole ? org : null,
-    account: accountId ? { id: accountId, label: text(metadata["email"]) ?? row.label, ...(!verifiedShared ? { localOnly: true } : {}) } : null,
+    account: accountId ? { id: accountId, label: text(metadata["email"]) ?? row.label, ...(!verifiedShared ? { localOnly: true, ...(accountIdPart || text(metadata["email"]) ? { person: true } : {}) } : {}) } : null,
   };
 }
 

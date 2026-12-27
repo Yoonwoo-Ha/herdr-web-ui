@@ -15,7 +15,7 @@
  * MIN_REFRESH_MS. A provider that answered 429 is not asked again before it said to.
  */
 
-import { createHash } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { STALE_MS } from "../../agents/claude/statusline.ts";
@@ -58,6 +58,8 @@ interface Entry {
   askedAt: number | null;
   /** pre-upgrade key (e.g. `grok:default` or `codex:<workspace>`) for a now place-keyed local-only credential */
   legacyKey?: string;
+  /** the sign-in says which person it is, so that a renewed token is told from another sign-in at the same place */
+  person?: boolean;
   /** opaque cross-source identity hash (email + Codex workspace) used to match duplicates in the same report */
   sameAccount?: string;
   gone?: true;
@@ -172,6 +174,45 @@ export class UsageService {
   skipAccounts(keys: () => ReadonlySet<string>, legacyExempt?: () => ReadonlySet<string>): void {
     this.skipped = keys;
     this.legacyExempt = legacyExempt ?? (() => new Set());
+  }
+
+  /**
+   * Whether the place an account is listed by (accountKey) still holds the sign-in it was read from, as its files say: no
+   * provider is asked. One that holds another, or none, by now is forgotten, so that the next report says how it is. True
+   * for an account listed by its own id, which names the same one wherever it is signed in. `justRead`: a report was made
+   * since it was last asked.
+   */
+  async stands(key: string, justRead = false): Promise<boolean> {
+    // a report that began before may still write down what it found then
+    while (this.pending) await this.pending.catch(() => undefined);
+    const [source, entry] = [...this.entries].find(([, held]) => held.usage?.key === key && key.startsWith(`${held.usage.id}@`)) ?? [];
+    const provider = this.providers.find(({ id }) => id === entry?.usage?.id);
+    if (source === undefined || !entry || !provider) return true;
+    // its CLI alone knows whose sign-in it holds (usage-antigravity.ts): the next report asks it again
+    if (provider.forget) { if (!justRead) this.invalidate(provider.id); return true; }
+    let found: Found[];
+    try { found = await provider.signIns(this.ctx); } catch { return true; }
+    const now = found.find((signIn) => `${provider.id}|${signIn.source}` === source);
+    // a locked keychain says nothing of another account (collect), and one that stays locked must not keep its row for good
+    if (now && "locked" in now) return true;
+    // the workspace stands beside the token in Codex's file, so that one token can be there for another one; and a token
+    // that was only renewed is told by who it is, as others sign in to the same workspace: where nothing says that, it is another one
+    const place = now ? legacyKeyOf(provider.id, now) : null;
+    if (now && holderOf(now) === entry.holder && (place === null || place === entry.legacyKey)) return true;
+    if (entry.person && now?.account?.person && now.account.label === entry.usage?.account && place === entry.legacyKey) return true;
+    this.searches.delete(provider.id);
+    this.entries.delete(source);
+    return false;
+  }
+
+  private readonly secret = randomBytes(32);
+  /**
+   * Whose sign-in was read last at the place of `key` (ProviderUsage.whose): the person and the workspace, or the token
+   * where nothing says which person it is; only this server can tell either from it. Undefined for an account listed by its own id.
+   */
+  whose(key: string): string | undefined {
+    const entry = [...this.entries.values()].find((held) => held.usage?.key === key && key.startsWith(`${held.usage.id}@`));
+    return entry && createHmac("sha256", this.secret).update(JSON.stringify([entry.person ? "person" : "token", entry.person ? entry.usage?.account : entry.holder, entry.legacyKey])).digest("hex").slice(0, 16);
   }
 
   /** Maps discovered place-keyed local-only keys (`grok@<hash>`, `codex@<hash>`, `opencode@<hash>`) to their legacy pre-upgrade keys. */
@@ -379,7 +420,12 @@ export class UsageService {
       }
       for (const key of named) this.dropped.delete(key);
     }
-    for (const [source, entry] of read) this.entries.set(source, entry);
+    read.forEach(([source, entry], i) => {
+      const signIn = found[i]!;
+      // what the CLI alone knows comes with its reading; a locked keychain leaves it as it was
+      entry.person = provider.forget ? entry.usage?.account != null : "locked" in signIn ? this.entries.get(source)?.person === true : signIn.account?.person === true;
+      this.entries.set(source, entry);
+    });
     const sources = read.map(([source]) => source);
     const timed = read.filter(([, entry]) => !this.isSkippedEntry(entry.usage, entry.legacyKey, this.lastSkipped, this.lastExempt));
     this.searches.set(provider.id, { readAt: now, nextAt: Math.min(now + FRESH_MS, ...timed.map(([, entry]) => entry.nextAt)), sources });
@@ -776,7 +822,7 @@ export async function handleSharedUsageRequest(
   const rank = new Map(order.map((key, index) => [key, index]));
   const providers = fetched.report.providers
     .filter((account) => known.has(account.id) && !excludedAfter.has(account.key))
-    .map(({ statusline_offer: _offer, ...account }): ProviderUsage => account)
+    .map(({ statusline_offer: _offer, whose: _whose, ...account }): ProviderUsage => account)
     .sort((a, b) => {
       const left = rank.get(a.key);
       const right = rank.get(b.key);

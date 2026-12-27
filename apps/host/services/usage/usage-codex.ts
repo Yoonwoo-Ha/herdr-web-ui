@@ -23,7 +23,7 @@ export function codexSignIn(source: string | null): SignIn | null {
   const legacyId = accountUser ?? (user || workspace ? [user, workspace].filter(Boolean).join("__") : email);
   const verifiedShared = Boolean(accountUser || (user && workspace));
   const account: Account | null = legacyId
-    ? { id: legacyId, label: email, ...(verifiedShared ? {} : { localOnly: true as const }) }
+    ? { id: legacyId, label: email, ...(verifiedShared ? {} : { localOnly: true as const, ...(user || email ? { person: true as const } : {}) }) }
     : null;
   return { token, expiresAt: jwtExpiry(token), plan: text(auth["chatgpt_plan_type"]), chatgptAccount: workspace, account };
 }

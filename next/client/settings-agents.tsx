@@ -1,8 +1,9 @@
-import { ArrowUpDown, BookOpen, Bot, Box, CalendarClock, Check, ChevronDown, Gauge, Hand, History, Lock, type LucideIcon, MessageSquare, Monitor, MousePointer2, Plus, RotateCw, ShieldOff, SignalHigh, SquareTerminal, Tags, Users } from "lucide-react";
+import { ArrowUpDown, BookOpen, Bot, Box, CalendarClock, Check, ChevronDown, Gauge, Hand, History, Lock, type LucideIcon, MessageSquare, Monitor, MousePointer2, RotateCw, ShieldOff, SignalHigh, SquareTerminal, Tags } from "lucide-react";
 import { type ComponentProps, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { UPDATE_HEADER } from "../protocol/preferences.ts";
 import { AGENT_PERMISSIONS, agentDisplayName, ALL_USAGE_MACHINES, CLAUDE_LAUNCH_MODES, CODEX_LAUNCH_MODES, MIN_HC_VERSION, MODEL_ALIASES, MODEL_NAME, modelCapability, PERMISSION_ON, skipPermission, SUPPORTED_AGENT_KINDS, supportedHcVersion, type AgentCatalogResponse, type AgentCatalogRow, type AgentIntegration, type AgentModelsResponse, type AgentSkillsChange, type AgentSkillsResponse, type RuntimeHealth, type RuntimeName, type StatuslineState } from "../protocol/settings-agents.ts";
 import type { Limit } from "../protocol/v1.ts";
+import { Awaited } from "./awaited.tsx";
 import { copy } from "./copy.ts";
 import { agentRuns, InstallButton, InstallTile, NotInstalled, useInstalls } from "./install.tsx";
 import { later } from "./later.ts";
@@ -22,7 +23,7 @@ import type { AgentsSettingsWords } from "./words/settings/agents-en.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
 
 export type AgentSettingsPageId = "agents" | "permissions" | "models" | "usage" | "runtime" | "experimental";
-const useSignIn = later(() => import("./signin.tsx"));
+const useSignIn = later(() => import("./signin.tsx")), useAccounts = later(() => import("./settings-accounts.tsx"));
 const useWords = later(async () => (language === "ko" ? await import("./words/settings/agents-ko.ts") : await import("./words/settings/agents-en.ts")).agentsWords);
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v), rawText = (v: unknown): string => typeof v === "string" ? v : JSON.stringify(v);
 const barePc = (id: string): string => id.replace(/^(?:account|shell-pc)-(?=[0-9a-f]{32}$)/, "");
@@ -163,7 +164,7 @@ function AgentsPage({ pcs, own, watchOnly, w }: { pcs: readonly PcView[]; own: P
       <div className="grid grid-cols-2 gap-2">{installable.map((a) => <Found key={a.id} text={[a.name, w.agents.install]}><InstallTile pc={target} agent={a} is={installs.of(a.id)} onInstall={() => installs.begin(a.id)} w={w} /></Found>)}</div>
     </Fold>}
     {!watchOnly && catalog && <NotInstalled pc={target} agents={catalog.agents} of={installs.of} w={w} />}
-    {renew?.renew && signInMod && <signInMod.SignIn agent={renew.agent} account={renew.renew} done={() => void fetch(`${own.address}/v1/limits`, { cache: "no-store" })} close={() => setRenew(null)} />}
+    {renew?.renew && signInMod && <signInMod.SignIn agent={renew.agent} whose={{ account: renew.renew }} done={() => void fetch(`${own.address}/v1/limits`, { cache: "no-store" })} close={() => setRenew(null)} />}
   </>;
 }
 
@@ -293,8 +294,8 @@ function ModelsPage({ own, watchOnly, w }: { own: PcView; watchOnly: boolean; w:
   </>;
 }
 
-function UsagePage({ pcs, own, watchOnly, on, said, w }: { pcs: readonly PcView[]; own: PcView; watchOnly: boolean; on: boolean; said: SettingsWords; w: AgentsSettingsWords }) {
-  const pcName = own.name || w.runtime.thisPc, disabled = watchOnly || own.connection !== "live", scope = w.scopeAllDevices(pcName);
+function UsagePage({ pcs, own, watchOnly, said, w }: { pcs: readonly PcView[]; own: PcView; watchOnly: boolean; said: SettingsWords; w: AgentsSettingsWords }) {
+  const accounts = useAccounts(), pcName = own.name || w.runtime.thisPc, disabled = watchOnly || own.connection !== "live", scope = w.scopeAllDevices(pcName);
   const usageOn = pending.has("showUsage") ? settings.usage : (sharedValue("showUsage") ?? pcOf(own)?.usage ?? settings.usage) === true;
   const count = sharedValue("usageCount") === "used" ? "used" : "left", glance = sharedValue("usageGlance") === "week" ? "week" : "session";
   const rawSort = sharedValue("usageSort"), sort = rawSort === "remaining" || rawSort === "used" ? rawSort : "manual";
@@ -333,7 +334,7 @@ function UsagePage({ pcs, own, watchOnly, on, said, w }: { pcs: readonly PcView[
     </Card>
     {usageOn && away.length > 0 && <p className="px-4 text-xs text-dim">{w.usage.notRead(away.join(", "))}</p>}
     {usageOn && <p className="px-4 text-xs text-dim">{w.usage.metersNote}</p>}
-    <Card><Row icon={Users} label={w.usage.otherAccounts} help={w.usage.otherAccountsDesc}><a className={BTN_GHOST} {...settingsLink(on, "usage", "other-accounts")}><Plus size={16} aria-hidden="true" />{said.old.addAccount}</a></Row></Card>
+    {accounts ? <accounts.Accounts own={own} watchOnly={watchOnly} lists={usageOn} /> : <Awaited part={useAccounts} />}
   </>;
 }
 
@@ -422,7 +423,7 @@ export function AgentSettingsPages({ page, pcs, own, watchOnly, on, said }: { pa
   if (page === "agents") return <AgentsPage pcs={pcs} own={own} watchOnly={watchOnly} w={w} />;
   if (page === "permissions") return <PermissionsPage own={own} watchOnly={watchOnly} w={w} />;
   if (page === "models") return <ModelsPage own={own} watchOnly={watchOnly} w={w} />;
-  if (page === "usage") return <UsagePage pcs={pcs} own={own} watchOnly={watchOnly} on={on} said={said} w={w} />;
+  if (page === "usage") return <UsagePage pcs={pcs} own={own} watchOnly={watchOnly} said={said} w={w} />;
   if (page === "runtime") return <RuntimePage pcs={pcs} own={own} watchOnly={watchOnly} on={on} w={w} />;
   return <ExperimentalPage own={own} watchOnly={watchOnly} said={said} w={w} />;
 }

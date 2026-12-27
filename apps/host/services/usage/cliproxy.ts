@@ -228,7 +228,9 @@ export class CLIProxyService {
     return this.status();
   }
 
-  remove(): CLIProxyStatus {
+  /** `shown`: the address that was named to whoever confirmed it. The key of another Hub does not go with it. */
+  remove(shown?: string): CLIProxyStatus {
+    if (shown !== undefined && this.config !== null && shown !== this.config.url) throw new CLIProxyError("cliproxy_changed", 409, "The Hub was changed meanwhile, and was not removed");
     this.persist(null);
     return this.status();
   }

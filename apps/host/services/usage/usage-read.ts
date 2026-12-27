@@ -29,6 +29,8 @@ interface UsageAccount {
   legacyId?: string;
   /** When true, key by credential place (`id@hash`) so workspace-only or ambiguous claims stay local. */
   localOnly?: true;
+  /** With `localOnly`: the id or the label says which person it is, and not only a workspace or what somebody called the row. */
+  person?: true;
 }
 
 export type Account = UsageAccount;

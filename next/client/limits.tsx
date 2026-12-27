@@ -70,7 +70,7 @@ export function Limits({ pcs, services, chosen, change, now, children }: Shown &
         </Popover.Positioner>
       </Popover.Portal>
     </Popover.Root>
-    {renewed?.renew && <SignIn agent={renewed.agent} account={renewed.renew} done={() => { again.current(); setTimeout(() => again.current(), QUIET_MS); }} close={() => { renew(null); button.current?.focus(); }} />}
+    {renewed?.renew && <SignIn agent={renewed.agent} whose={{ account: renewed.renew }} done={() => { again.current(); setTimeout(() => again.current(), QUIET_MS); }} close={() => { renew(null); button.current?.focus(); }} />}
   </>;
 }
 

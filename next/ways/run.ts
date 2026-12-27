@@ -4,6 +4,7 @@ import { gzipSync } from "node:zlib";
 import { type Browser, chromium, type Page, webkit } from "playwright-core";
 import { type ScriptedPc, serve } from "./server.ts";
 import { shop } from "./shop.ts";
+import { ACCOUNT_WAYS } from "./ways.accounts.ts";
 import { AGENT_WAYS } from "./ways.agents.ts";
 import { BROWSER_WAYS } from "./ways.browser.ts";
 import { KEY_BAR_WAYS } from "./ways.key-bar.ts";
@@ -50,7 +51,7 @@ async function firstLoad(): Promise<number> {
   return [...files, words].reduce((sum, size) => sum + size, gzipSync(page).length);
 }
 const words = process.argv.slice(2);
-const ways = Object.entries({ ...WAYS, ...TERMINAL_WAYS, ...TYPING_WAYS, ...MENU_WAYS, ...NEW_WAYS, ...AGENT_WAYS, ...THUMB_WAYS, ...PAGE_WAYS, ...BROWSER_WAYS, ...RECORDED_WAYS, ...SETTINGS_WAYS, ...KEY_BAR_WAYS, ...SETTINGS_DEVICES_WAYS }).flatMap(([name, way]) => [{ name, way, first: true }, ...way.both ? [{ name: `${name}, today's screens first`, way, first: false }] : []])
+const ways = Object.entries({ ...WAYS, ...TERMINAL_WAYS, ...TYPING_WAYS, ...MENU_WAYS, ...NEW_WAYS, ...AGENT_WAYS, ...THUMB_WAYS, ...PAGE_WAYS, ...BROWSER_WAYS, ...RECORDED_WAYS, ...SETTINGS_WAYS, ...KEY_BAR_WAYS, ...SETTINGS_DEVICES_WAYS, ...ACCOUNT_WAYS }).flatMap(([name, way]) => [{ name, way, first: true }, ...way.both ? [{ name: `${name}, today's screens first`, way, first: false }] : []])
   .filter(({ name }) => words.every((word) => name.includes(word)));
 const only = process.env["OVIS_WAYS_BROWSER"];
 if (!["chromium", "webkit", undefined].includes(only)) throw new Error("OVIS_WAYS_BROWSER is chromium, webkit, or both without it");

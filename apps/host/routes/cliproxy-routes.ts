@@ -32,7 +32,14 @@ export class CLIProxyRoutes {
             this.sessions.clear();
             return reply(result);
           }
-          case "DELETE": this.sessions.clear(); return reply(this.service.remove());
+          case "DELETE": {
+            // a page from before names no address, and sends no body
+            const text = await request.text(), body: unknown = text ? JSON.parse(text) : {};
+            if (!isJsonObject(body) || (body["url"] !== undefined && typeof body["url"] !== "string")) throw proxyInvalid();
+            const result = this.service.remove(body["url"]);
+            this.sessions.clear();
+            return reply(result);
+          }
         }
       }
       if (path === "/api/cliproxy/login") {

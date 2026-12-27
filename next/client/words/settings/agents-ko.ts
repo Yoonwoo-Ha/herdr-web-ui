@@ -53,7 +53,6 @@ export const agentsWords: AgentsSettingsWords = {
     savedOrder: "기본 순서", mostLeft: "여유 순", mostUsed: "사용량 순", statusline: "Claude 상태 줄에서 한도 읽기",
     statuslineDesc: "Claude 사용량 서비스가 막힌 네트워크를 위한 설정으로, 이 PC의 Claude Code 상태 줄을 감싸서 거기에 표시되는 한도를 읽습니다. 쓰던 상태 줄은 그대로 보이며, 끄면 Claude 설정을 원래대로 돌려놓습니다.",
     metersNote: "각 계정의 실시간 사용량 미터는 워크스페이스 목록 맨 아래의 요금제 사용량 표시에서 바로 열 수 있습니다.", notRead: (pcs) => `오프라인 또는 사용 불가: ${pcs}`,
-    otherAccounts: "다른 계정", otherAccountsDesc: "허브 연결, 계정 추가·제거, 계정 순서 및 숨김 관리는 다른 설정에서 열 수 있습니다.",
   },
   runtime: {
     thisPc: "이 PC", otherPcs: "다른 PC", inUse: "사용 중", useThis: "이걸로 바꾸기",

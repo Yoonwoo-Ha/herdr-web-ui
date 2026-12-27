@@ -171,7 +171,7 @@ export const words: SettingsWords = {
     speed: { label: "이 기기의 응답 속도" },
   },
   old: {
-    sidebar: "사이드바", fileFormat: "파일 형식", import: "가져오기", record: "키 입력", resetShortcuts: "단축키 초기화", editKeyBar: "키 바 편집", sendTest: "테스트 보내기", copy: "복사", addAccount: "계정 추가", install: "설치",
+    sidebar: "사이드바", fileFormat: "파일 형식", import: "가져오기", record: "키 입력", resetShortcuts: "단축키 초기화", editKeyBar: "키 바 편집", sendTest: "테스트 보내기", copy: "복사", install: "설치",
     offHere: "이 기기에서 꺼짐", alertsOff: "알림 꺼짐", sent: "테스트 알림을 보냈습니다. 이 기기에 알림이 도착했는지 확인하세요.", sendFailed: "테스트 알림을 보내지 못했습니다. 다시 시도하세요.", missing: "이 기기의 푸시 구독이 없습니다. 알림을 다시 켜세요.",
     gone: "이 기기의 알림 연결이 만료됐습니다.", onAgain: "알림 다시 켜기", onlyWatches: "이 기기는 보기만 할 수 있습니다.", sending: "보내는 중…",
     fileSizeHelp: "열어 본 파일의 글자 크기입니다(미리보기와 소스 모두). 여기서 정하기 전까지는 채팅 글자 크기를 따릅니다.",

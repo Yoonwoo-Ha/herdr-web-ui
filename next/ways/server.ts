@@ -3,6 +3,7 @@ import { FIRST } from "../protocol/first.ts";
 import { pickSharedSettings, preferencesConflict, projectNextSettings, UPDATE_HEADER } from "../protocol/preferences.ts";
 import { statuslineRefusal, type AgentCatalogResponse, type AgentModelsResponse, type AgentSkillsChange, type AgentSkillsResponse, type AgentTabStarted, type IntegrationsResponse, type RuntimeHealth, type RuntimeName, type StatuslineState } from "../protocol/settings-agents.ts";
 import type { Counts, Updates } from "../protocol/updates.ts";
+import type { Hub, UsageAccount, UsageReport } from "../protocol/usage.ts";
 import { panesIn } from "../protocol/shape.ts";
 import { NO_CONNECTION, PAGE_HOST, PAGE_POLICY } from "../protocol/page.ts";
 import { Find, type Found, type Lined, Lines } from "../protocol/old-lines.ts";
@@ -525,6 +526,41 @@ export class ScriptedPc {
     return Response.json(receipt);
   }
 
+  /** What this PC is signed in to as its settings list it, and what was asked for that list: taken off, or put back. */
+  usage: UsageReport = { providers: [], removed: [] };
+  readonly accountAsks: string[] = [];
+  /** An older Ovis: whoever takes an account off its list may name the account, and nothing else. */
+  accountsOld = false;
+  /** Neither its accounts nor its hub are read. */
+  accountsUnread = false;
+  /** The hub that this PC knows, its key, and why it does not answer; what was asked of it, without a key but with whether there was one. */
+  hub: Hub = { configured: false, url: "http://localhost:8317", ok: false, problem: null };
+  hubKey: string | null = null;
+  hubProblem: string | null = null;
+  readonly hubAsks: string[] = [];
+  /** As apps/host/services/usage/usage-account-list.ts keeps it: one that is taken off the list stays signed in. */
+  async accounts(request: Request): Promise<Response> {
+    const asked = await request.json() as { account: string; shown?: string }, { account, shown } = asked, gone = request.method === "DELETE", { providers, removed = [] } = this.usage, one = [...providers, ...removed].find(({ key }) => key === account);
+    this.accountAsks.push(`${request.method} ${account}`);
+    if (this.accountsOld && Object.keys(asked).length !== 1) return Response.json({ error: { code: "invalid_account", message: "Name one listed account" } }, { status: 400 });
+    if (!one) return Response.json({ error: { code: "account_not_found", message: "This PC no longer lists that account." } }, { status: 404 });
+    if (gone && shown !== undefined && shown !== one.whose) return Response.json({ error: { code: "account_changed", message: "Another account is signed in there now, and was not removed" } }, { status: 409 });
+    const rest = (all: readonly UsageAccount[]): UsageAccount[] => all.filter((other) => other !== one);
+    this.usage = { providers: gone ? rest(providers) : [...rest(providers), one], removed: gone ? [...rest(removed), one] : rest(removed) };
+    return new Response(null, { status: 204 });
+  }
+  /** As apps/host/routes/cliproxy-routes.ts: another address needs the key again, and the key is never told. */
+  async throughHub(request: Request): Promise<Response> {
+    if (request.method === "GET") return this.accountsUnread ? new Response(null, { status: 503 }) : Response.json(this.hub);
+    const body = await request.text(), { url = this.hub.url, management_key: given } = (body ? JSON.parse(body) : {}) as { url?: string; management_key?: string }, key = given ?? (this.hub.url === url ? this.hubKey : null);
+    this.hubAsks.push([request.method, url, given && "key"].filter(Boolean).join(" "));
+    if (request.method === "PUT" && !key) return Response.json({ error: { code: "cliproxy", message: "Invalid Hub request" } }, { status: 400 });
+    if (request.method === "DELETE" && url !== this.hub.url) return Response.json({ error: { code: "cliproxy_changed", message: "The Hub was changed meanwhile, and was not removed" } }, { status: 409 });
+    this.hubKey = request.method === "DELETE" ? null : key;
+    this.hub = request.method === "DELETE" ? { ...this.hub, configured: false, ok: false, problem: null } : { configured: true, url, ok: this.hubProblem === null, problem: this.hubProblem };
+    return Response.json(this.hub);
+  }
+
   async login(request: Request, path: string): Promise<Response> {
     if (request.method === "GET") return Response.json(this.signIn);
     const asked = await request.json() as Record<string, unknown>;
@@ -790,6 +826,9 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
         if (family === "") return Response.json({ fonts: [...fonts].map(([family, { size }]) => ({ file: `${family}.woff2`, family, weight: 400, style: "normal", bytes: size, version: String(size) })) });
         return fonts.has(family) ? new Response(fonts.get(family)) : new Response(null, { status: 404 });
       }
+      if (pathname === "/api/usage") return pcs().get("")!.accountsUnread ? new Response(null, { status: 503 }) : Response.json(pcs().get("")!.usage);
+      if (pathname === "/api/usage/accounts") return await pcs().get("")!.accounts(request);
+      if (pathname === "/api/cliproxy") return await pcs().get("")!.throughHub(request);
       if (pathname.startsWith("/api/usage/login")) return await pcs().get("")!.login(request, pathname.slice("/api/usage/login".length));
       const [installs, onPc = ""] = /^\/api\/(?:machines\/([^/]+)\/)?agent-catalog\/install$/.exec(pathname) ?? [];
       if (installs !== undefined) return await pcs().get(onPc)!.install(request);

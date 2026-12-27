@@ -85,6 +85,25 @@ describe("CLIProxyAPI v8", () => {
     } finally { await app.stop(); }
   });
 
+  it("removes the hub that was confirmed and no other, and for a page that names none whichever there is", async () => {
+    const remove = (body?: string) => call("", { method: "DELETE", ...body !== undefined && { body } }), kept = () => JSON.parse(readFileSync(join(dir, "cliproxy.json"), "utf8"));
+    await configure();
+    const refused = await remove(JSON.stringify({ url: "http://before.example.test:8317" }));
+    expect(refused.status).toBe(409);
+    expect((await refused.json()).error.code).toBe("cliproxy_changed");
+    for (const body of ["no json", "[]", JSON.stringify({ url: 3 })]) expect((await remove(body)).status).toBe(400);
+    expect(kept()).toEqual({ url: fake.server.url.origin, management_key: KEY });
+    expect(await (await call()).json()).toMatchObject({ configured: true, ok: true });
+    const removed = await remove(JSON.stringify({ url: fake.server.url.origin }));
+    expect(removed.status).toBe(200);
+    expect(await removed.json()).toMatchObject({ configured: false });
+    expect(kept()).toEqual({});
+    // it is gone already, as was wished
+    expect((await remove(JSON.stringify({ url: fake.server.url.origin }))).status).toBe(200);
+    await configure();
+    expect(await (await remove()).json()).toMatchObject({ configured: false });
+  });
+
   it("checks saved and reloaded connections without fetching provider usage", async () => {
     await configure();
     expect(await (await call()).json()).toMatchObject({ configured: true, ok: true });

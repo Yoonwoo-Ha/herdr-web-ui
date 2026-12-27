@@ -152,6 +152,13 @@ export interface ProviderUsage {
    * from older servers.
    */
   readonly same_account?: string;
+  /**
+   * GET /api/usage, on an account whose `key` names only where it was found: opaque, and another one once somebody else,
+   * or the same person in another workspace, is signed in there. A renewed token leaves it as it is where the sign-in
+   * says whose it is; a restart of the server does not. Sent back to remove just that account
+   * (UsageAccountRemoval.shown). Never shared with another PC.
+   */
+  readonly whose?: string;
 }
 
 /** GET and POST /api/usage/statusline: whether Claude's limits are read from its status line on this PC. */
