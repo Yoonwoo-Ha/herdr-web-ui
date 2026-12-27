@@ -86,6 +86,21 @@ it("answers with the button's option, the same request again where nobody replie
   expect(standing().at(-1)).toBe("b: The answer may not have arrived. Tap to see the question.");
 });
 
+it("leads to the second of two alerts that are tapped one right after the other, though the window comes to the front for the first one later", async () => {
+  const comes: (() => void)[] = [], heard: unknown[] = [];
+  pages = [{ url: "https://pc/pane/z", visibilityState: "hidden", focused: false, heard, postMessage(said: unknown) { heard.push(said); }, focus: () => new Promise<void>((done) => { comes.push(done); }) }];
+  await push(call("a", "1"));
+  await push(call("b", "2"));
+  const first = tap(0), second = tap(1);
+  while (comes.length < 2) await Bun.sleep(1);
+  comes[1]!();
+  await second;
+  comes[0]!();
+  await first;
+  expect(heard.at(-1)).toMatchObject({ open: "/pane/b" });
+  expect(opened).toEqual([]);
+});
+
 it("opens the pane in the window that is there, and never in one of today's Ovis", async () => {
   const page = (url: string) => ({ url, visibilityState: "hidden", focused: false, heard: [] as unknown[], postMessage(said: unknown) { this.heard.push(said); }, focus: async () => {} });
   pages = [page("https://pc/?settings=agents&today=1")];
