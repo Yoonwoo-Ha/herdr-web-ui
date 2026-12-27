@@ -367,6 +367,58 @@ async function clonesTwo(lost: boolean, { page, pc, open }: Parameters<Ways[stri
   }
 }
 
+/** A pull request is begun whose start nobody answers for: its answer `comes` late or was lost before. Another one is begun meanwhile. */
+async function unanswered(comes: "late, and well" | "late, and lost" | "lost before", { page, pc, open }: Parameters<Ways[string]["walk"]>[0]): Promise<void> {
+  const urls = twoPulls(pc), popup = page.getByRole("dialog", { name: /^New workspace/ }), address = page.getByLabel("Repository, issue, or PR URL"), of = page.getByText(/^No answer from the PC/), start = popup.getByRole("button", { name: "Start", exact: true }), words = page.getByLabel("First message (optional)");
+  const answered = (): Promise<void> => until(async () => !await page.evaluate<boolean>("/\"goes\"/.test(sessionStorage.getItem('ovis:next-new-work') ?? '')"));
+  const starts = async (number: number): Promise<void> => {
+    const at = pc.layouts.length;
+    await see(page.getByText(new RegExp(`^Makes a worktree of b${number}`)));
+    await start.click();
+    await until(() => pc.layouts.length > at);
+  };
+  const leaves = async (): Promise<void> => { await page.keyboard.press("Escape"); await gone(popup); };
+  const { promise, resolve } = Promise.withResolvers<string>();
+  await open("/pane/pay");
+  await beginsPull(page, "Number 1");
+  await picks(page, "Claude Code");
+  await writesFirst(page, "About 1");
+  if (comes === "lost before") pc.loseNext = 1; else pc.onChange = () => promise;
+  await starts(1);
+  pc.onChange = null;
+  if (comes === "lost before") { await see(of); await leaves(); } else { await page.goBack(); await gone(popup); }
+  // the other one is answered at once, and leaves nothing in the form
+  await beginsPull(page, "Number 2");
+  await writesFirst(page, "About 2");
+  await starts(2);
+  await gone(popup);
+  if (comes === "late, and well") {
+    await beginsPull(page, "Number 1");
+    await see(of);
+    await leaves();
+    resolve("pay");
+    await answered();
+    await beginsPull(page, "Number 1");
+    await see(address);
+    equal(await of.count(), 0);
+    await leaves();
+    return;
+  }
+  if (comes === "late, and lost") { pc.loseNext = 1; resolve("pay"); }
+  await answered();
+  // also by somebody who writes its address there
+  if (comes === "lost before") {
+    await beginsPull(page, "Number 2");
+    await address.fill(urls[0]!);
+    await see(of);
+    await leaves();
+  }
+  await beginsPull(page, "Number 1");
+  await see(of);
+  deepEqual([await address.inputValue(), await words.inputValue()], [urls[0], "About 1"]);
+  await leaves();
+}
+
 export const MENU_WAYS: Ways = {
   "a right click on a workspace has what can be done with it, and a group closes with its worktrees first": { ...PC, async walk({ page, pc, open }) {
     await open("/pane/pay");
@@ -2156,58 +2208,9 @@ export const MENU_WAYS: Ways = {
     }
   } },
 
-  "a pull request whose start nobody answered for says so again after another one was begun, whenever its answer comes": { ...PC, async walk({ page, pc, open }) {
-    const urls = twoPulls(pc), popup = page.getByRole("dialog", { name: /^New workspace/ }), address = page.getByLabel("Repository, issue, or PR URL"), of = page.getByText(/^No answer from the PC/), start = popup.getByRole("button", { name: "Start", exact: true }), words = page.getByLabel("First message (optional)");
-    const answered = (): Promise<void> => until(async () => !await page.evaluate<boolean>("/\"goes\"/.test(sessionStorage.getItem('ovis:next-new-work') ?? '')"));
-    const starts = async (number: number): Promise<void> => {
-      const at = pc.layouts.length;
-      await see(page.getByText(new RegExp(`^Makes a worktree of b${number}`)));
-      await start.click();
-      await until(() => pc.layouts.length > at);
-    };
-    const leaves = async (): Promise<void> => { await page.keyboard.press("Escape"); await gone(popup); };
-    for (const comes of ["late, and well", "late, and lost", "lost before"] as const) {
-      const { promise, resolve } = Promise.withResolvers<string>();
-      await open("/pane/pay");
-      await beginsPull(page, "Number 1");
-      await picks(page, "Claude Code");
-      await writesFirst(page, "About 1");
-      if (comes === "lost before") pc.loseNext = 1; else pc.onChange = () => promise;
-      await starts(1);
-      pc.onChange = null;
-      if (comes === "lost before") { await see(of); await leaves(); } else { await page.goBack(); await gone(popup); }
-      // the other one is answered at once, and leaves nothing in the form
-      await beginsPull(page, "Number 2");
-      await writesFirst(page, "About 2");
-      await starts(2);
-      await gone(popup);
-      if (comes === "late, and well") {
-        await beginsPull(page, "Number 1");
-        await see(of);
-        await leaves();
-        resolve("pay");
-        await answered();
-        await beginsPull(page, "Number 1");
-        await see(address);
-        equal(await of.count(), 0);
-        await leaves();
-        continue;
-      }
-      if (comes === "late, and lost") { pc.loseNext = 1; resolve("pay"); }
-      await answered();
-      // also by somebody who writes its address there
-      if (comes === "lost before") {
-        await beginsPull(page, "Number 2");
-        await address.fill(urls[0]!);
-        await see(of);
-        await leaves();
-      }
-      await beginsPull(page, "Number 1");
-      await see(of);
-      deepEqual([await address.inputValue(), await words.inputValue()], [urls[0], "About 1"]);
-      await leaves();
-    }
-  } },
+  "a pull request whose start nobody answered for is forgotten once its late answer is a good one": { ...PC, walk: (tools) => unanswered("late, and well", tools) },
+  "a pull request whose start nobody answered for says so again after another one was begun, once its late answer is lost": { ...PC, walk: (tools) => unanswered("late, and lost", tools) },
+  "a pull request whose start nobody answered for says so again after another one was begun, also to somebody who writes its address there": { ...PC, walk: (tools) => unanswered("lost before", tools) },
 
   "the end of a clone changes nothing of what was written meanwhile for another pull request, and gives back only its own": { ...PC, walk: (tools) => clonesBeside("pull", ["begins", "refused"], tools) },
   "the end of a clone changes nothing of what was written meanwhile for work in a folder, and gives back only its own": { ...PC, walk: (tools) => clonesBeside("folder", ["begins", "refused", "lost"], tools) },
