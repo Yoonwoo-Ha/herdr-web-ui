@@ -8,7 +8,7 @@ export const zh: Words = {
   foldAll: "折叠所有文件夹", unfoldAll: "展开所有文件夹", oneColumn: "上下显示", twoColumns: "并排显示", noRoom: "并排显示需要更宽的区域", findInLines: "在这些行中查找", previous: "上一个匹配", nextMatch: "下一个匹配", closeSearch: "关闭搜索", noMatch: "无匹配", matchOf: (n, all) => `${n} / ${all}`, copyPatch: "复制补丁", emptyFile: "此文件为空。",
   findFile: "按名称查找文件", newFile: "新建文件", newFolder: "新建文件夹", make: "创建", nameOfNew: "名称，或 文件夹/名称", showHidden: "显示隐藏文件", hideHidden: "不显示隐藏文件", onlyHidden: "只有隐藏文件",
   notMade: "无法创建。", noneNamed: "没有匹配的文件。", severalNamed: (name, isFolder) => `有多个名为 ${name} 的${isFolder ? "文件夹" : "文件"}：`, moreNamed: "还有更多。", bestNamed: (n) => `只查看最匹配的 ${n} 个。请输入更多名称内容。`, emptyFolder: "空",
-  openFile: (name) => `打开 ${name}`, notCommitted: "工作区更改", comparedWith: (main) => `与 ${main} 比较`, viewed: "已查看", viewedFile: (name) => `已查看：${name}`, seenOf: (n, all) => `已查看 ${n} / ${all}`, nothingChanged: "没有任何更改。", reading: "阅读", source: "源代码", noWrap: "不自动换行",
+  openFile: (name) => `打开 ${name}`, notCommitted: "工作区更改", comparedWith: (main) => `与 ${main} 比较`, viewed: "已查看", viewedFile: (name) => `已查看：${name}`, seenOf: (n, all) => `已查看 ${n} / ${all}`, nothingChanged: "没有任何更改。", reading: "阅读", source: "源代码", contents: "目录", longToRead: "排版耗时过长，因此显示源文本。", noWrap: "不自动换行",
   page: "页面", scriptsOff: "此页面的脚本已关闭。", scriptsSend: "脚本运行时，此页面可以把自身内容及其文件夹中的文件发送出去。", runScripts: "运行脚本", tookKeyboard: "此页面抢占了键盘输入，脚本已再次关闭。",
   onlyBeginning: (here, all) => `仅显示 ${megabytes(all, Math.ceil)} 中的前 ${megabytes(here, Math.round)}。要阅读全部内容，请下载文件。`,
   noLine: (line, all) => `此文件共 ${all} 行，没有第 ${line} 行。`, notShownHere: (line) => `第 ${line} 行不在这里显示的部分中。`,
@@ -27,6 +27,6 @@ export const zh: Words = {
   noFile: {
     connection: "没有连接。", failed: "无法读取。", not_found: "没有这个文件。", secret: "Ovis 不会打开密钥、密码及其自身的记录。", too_large: "文本太长，无法在这里显示。",
     not_allowed: "电脑不允许此操作。", exists: "已有同名的内容。", invalid: "这个名称不能用于文件或文件夹。", linked: "此文件在磁盘上还有另一个名称，因此 Ovis 不会打开它。", older: "此电脑上的 Ovis 版本太旧，无法比较。请先更新它。", no_commit: "此仓库中没有这个提交。", no_file: "这不是普通文件。", moved: "文件刚刚被替换。请重试。",
-    outside: "只能编辑此终端文件夹之内的文件。", git_unavailable: "此电脑未安装 git。", no_repository: "此文件夹不在 Git 仓库中。", not_trusted: "此文件夹属于其他用户，因此 Git 不信任它。", no_base: "此仓库没有可供比较的主分支。", too_slow: "Git 未能及时响应。", read_only: "此设备只能查看。", drive_only: "只有已登录的设备才能执行此操作。",
+    outside: "只能编辑此终端文件夹之内的文件。", git_unavailable: "此电脑未安装 git。", no_repository: "此文件夹不在 Git 仓库中。", not_trusted: "此文件夹属于其他用户，因此 Git 不信任它。", no_base: "此仓库没有可供比较的主分支。", too_slow: "Git 未能及时响应。", read_only: "此设备只能查看。", drive_only: "只有已登录的设备才能执行此操作。", elsewhere: "这台电脑通过 herdr-core 连接：无法在此打开其文件。",
   },
 };

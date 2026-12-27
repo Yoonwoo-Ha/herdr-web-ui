@@ -1,0 +1,166 @@
+import { deepEqual, equal, ok } from "node:assert/strict";
+import type { Page } from "playwright-core";
+import type { Way } from "./run.ts";
+import { talk } from "./shop.ts";
+import { gone, see, until, type Ways } from "./ways.ts";
+
+/** What a person does with one file: reads a long one, goes to a heading in it, takes a picture along. */
+const SHOP = "/home/me/shop", PC = { size: { width: 1280, height: 800 }, device: { platform: "Linux x86_64", touch: 0 } } as const;
+const part = (i: number): string => `## Part ${i}\n\nWords with \`src/a.ts:${i}\` and **strong** ones, [a link](docs/b.md).\n\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n`;
+const parts = (count: number): string => Array.from({ length: count }, (_, i) => part(i)).join("");
+/** Writes down how many blocks came to the text in each turn of the page. */
+const watched = "{ let there = 0; window.turns = []; new MutationObserver(() => { const now = document.querySelectorAll('article > .some > *').length; if (now > there) window.turns.push(now - there); there = now; }).observe(document, { childList: true, subtree: true }); }";
+const top = (page: Page, name: string): Promise<number> => page.locator("article").getByRole("heading", { name, exact: true }).evaluate((heading) => { const one = heading as unknown as Element; return one.getBoundingClientRect().top - one.closest("article")!.parentElement!.getBoundingClientRect().top; });
+
+const contents = async ({ page, pc, open }: Way): Promise<void> => {
+  pc.files.set(`${SHOP}/plan.md`, `<p align="center">A plan</p>\n\n# <img src="logo.svg" alt=""> The \`plan\` & more <name>\n\n## Use <time> or <b>not</b>\n\n> ## Not one of them\n\n${parts(100)}<details><summary>Folded</summary>\n\n### Part 7\n\nThe end.\n\n</details>\n\nBehind it.\n`);
+  pc.files.set(`${SHOP}/note.md`, "# Alone\n\nWords.");
+  await open("/pane/pay/file/plan.md");
+  const button = page.getByRole("button", { name: "Contents" }), row = page.getByRole("menu").or(page.getByRole("dialog"));
+  await see(page.locator("article").getByRole("heading", { name: "Use <time> or not" }));
+  await button.click();
+  await see(row.getByText("The plan & more <name>", { exact: true }));
+  equal(await row.getByText("Not one of them").count(), 0);
+  // as the page has it: a tag that nothing closes stands there as it was written
+  await see(row.getByText("Use <time> or not", { exact: true }));
+  await row.getByText("Part 90", { exact: true }).click();
+  await until(async () => { const at = await top(page, "Part 90"); return at >= 0 && at < 60; });
+  await gone(row);
+  // of two with one name each leads to its own
+  await button.click();
+  await row.getByText("Part 7", { exact: true }).last().click();
+  await see(page.getByText("The end."));
+  await until(() => page.getByText("The end.").evaluate((end) => { const { bottom } = (end as unknown as Element).getBoundingClientRect(); return bottom <= innerHeight; }));
+  // a phone's back closes the list, and the file stays; a mouse has no such step
+  await button.click();
+  await see(row.getByText("Part 3", { exact: true }));
+  if (page.viewportSize()!.width < 768) await page.goBack(); else await page.keyboard.press("Escape");
+  await gone(row);
+  await see(page.getByText("The end."));
+  // its source has none, nor has a file with one heading
+  await page.getByRole("button", { name: "Source" }).click();
+  equal(await button.count(), 0);
+  await open("/pane/pay/file/note.md");
+  await see(page.getByRole("heading", { name: "Alone" }));
+  equal(await button.count(), 0);
+};
+
+export const FILE_WAYS: Ways = {
+  "a file with many headings has a list of them, and a press goes there": { size: { width: 360, height: 780 }, walk: contents },
+  "a file with many headings has a list of them, and a press goes there, also on a PC": { ...PC, walk: contents },
+  "a long Markdown file is drawn part by part, all of it and in its order": { async walk({ page, pc, open }) {
+    // with tags at both of its ends, as a README has them
+    pc.files.set(`${SHOP}/long.md`, `<p align="center"><b>Logo</b></p>\n\n<p align="center">\n\n**In the middle**\n\n</p>\n\n<div>\n\nIt grew.[^1]\n\n${parts(700)}See [the source][here].\n\n[^1]: From the office\n\n<details><summary>More</summary>\n\nWithin\n\n</details>\n\nLast words.\n\n[here]: https://example.com/\n`);
+    await page.addInitScript(watched);
+    await open("/pane/pay/file/long.md");
+    await see(page.getByRole("heading", { name: "Part 0", exact: true }));
+    await see(page.getByText("Last words."));
+    equal(await page.getByText("In the middle").evaluate((words) => getComputedStyle(words as unknown as Element).textAlign), "center");
+    // where one part ends and the next begins nothing is seen
+    deepEqual(await page.locator("article h4").evaluateAll((all) => { const gaps = (all as unknown as Element[]).slice(1).map((one) => Math.round(one.getBoundingClientRect().top - (one.previousElementSibling ?? one.parentElement!.previousElementSibling!.lastElementChild!).getBoundingClientRect().bottom)); return [...new Set(gaps)]; }), [20]);
+    const names = await page.locator("article h4").allTextContents();
+    deepEqual(names, Array.from({ length: 700 }, (_, i) => `Part ${i}`));
+    equal(await page.getByRole("link", { name: "the source" }).getAttribute("href"), "https://example.com/");
+    equal(await page.getByText("Within", { exact: true }).isVisible(), false);
+    // a footnote leads from the first part to the last one, and back
+    const note = page.locator(".footnote"), inView = (one: typeof note): Promise<boolean> => one.evaluate((one) => { const { top, bottom } = (one as unknown as Element).getBoundingClientRect(); return top >= 0 && bottom <= innerHeight; });
+    await page.getByLabel("Footnote 1", { exact: true }).press("Enter");
+    await until(() => inView(note));
+    await page.getByLabel("Back to footnote 1 in the text").press("Enter");
+    await until(() => inView(page.getByLabel("Footnote 1", { exact: true })));
+    // the page is free for whoever scrolls or presses between two of them
+    const turns = await page.evaluate("window.turns") as number[];
+    ok(turns.length > 10 && Math.max(...turns) <= 200, `so many blocks came at once: ${turns.join()}`);
+    // what an agent wrote meanwhile takes the place of it, and what stands there is read on until then
+    await page.evaluate("{ let before = 0; window.anew = []; window.least = Infinity; new MutationObserver(() => { const all = [...document.querySelectorAll('article h4')], now = all.filter((one) => one.textContent.startsWith('Step')).length; window.least = Math.min(window.least, all.length); if (now > before) window.anew.push(now - before); before = now; }).observe(document.querySelector('article'), { childList: true, subtree: true, characterData: true }); }");
+    pc.files.set(`${SHOP}/long.md`, `# New\n\n${parts(700).replaceAll("## Part", "## Step")}`);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await see(page.getByRole("heading", { name: "New", exact: true }));
+    await until(async () => await page.getByText("Last words.").count() === 0);
+    deepEqual(await page.locator("article h4").allTextContents(), Array.from({ length: 700 }, (_, i) => `Step ${i}`));
+    // that comes part by part too, and the text gets no shorter meanwhile, which would take the reader's place from them
+    const anew = await page.evaluate("window.anew") as number[];
+    ok(anew.length > 10 && Math.max(...anew) <= 60, `so many came at once: ${anew.join()}`);
+    ok(await page.evaluate("window.least") as number >= 690);
+  } },
+  "a footnote of a long file leads to its other end also before that is drawn, and never into the text that stood there before": { async walk({ page, pc, open }) {
+    // pressed in the turn in which it comes, when the other end cannot be there yet
+    await page.addInitScript(`{ window.press = null; window.early = []; new MutationObserver(() => {
+      const one = window.press && document.querySelector(window.press.what);
+      if (!one) return;
+      window.early.push(document.querySelector(window.press.lacks) === null);
+      window.press = null;
+      one.click();
+    }).observe(document, { childList: true, subtree: true, characterData: true, attributes: true }); window.press = { what: ".footnote-ref[data-note]", lacks: ".footnote" }; }`);
+    const at = (what: string): Promise<boolean> => page.evaluate(`(() => { const one = document.activeElement, { top, bottom } = one.getBoundingClientRect(); return one.matches(${JSON.stringify(what)}) && !one.closest("[data-was]") && top >= 0 && bottom <= innerHeight; })()`);
+    pc.files.set(`${SHOP}/long.md`, `It grew.[^1]\n\n${parts(300)}[^1]: From the office`);
+    await open("/pane/pay/file/long.md");
+    await until(() => at(".footnote"));
+    await page.getByLabel("Back to footnote 1 in the text").press("Enter");
+    await until(() => at(".footnote-ref"));
+    // the note stands first here, and its number last: whoever goes back while the text is replaced comes to the new one
+    pc.files.set(`${SHOP}/note.md`, `[^1]: The old office\n\n${parts(300)}It grew.[^1]`);
+    await open("/pane/pay/file/note.md");
+    await page.getByLabel("Footnote 1", { exact: true }).press("Enter");
+    await until(() => at(".footnote"));
+    await page.evaluate("window.early = []; window.gone = []; document.addEventListener('focusin', ({ target }) => { window.gone.push(target.closest('[data-was]') !== null); }); new MutationObserver(() => { if (window.press === null && window.early.length === 0 && document.querySelector('.footnote')?.textContent.includes('new office')) window.press = { what: '.footnote-back', lacks: '.some:not([data-was]) .footnote-ref' }; }).observe(document.querySelector('article'), { childList: true, subtree: true, characterData: true }); undefined");
+    pc.files.set(`${SHOP}/note.md`, `[^1]: The new office\n\n${parts(300).replaceAll("## Part", "## Step")}It grew again.[^1]`);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await see(page.getByText("It grew again."));
+    await until(() => at(".footnote-ref"));
+    deepEqual(await page.evaluate("[window.early, window.gone.includes(true)]"), [[true], false]);
+    // and what was wanted in a text that is gone leads nowhere in the ones after it: its last number is pressed as its note is gone already
+    await page.evaluate("window.early = []; document.activeElement.blur(); window.press = { what: '[data-was] .footnote-ref', lacks: '[data-was] .footnote' }; undefined");
+    for (const name of ["Third", "Fourth"]) {
+      pc.files.set(`${SHOP}/note.md`, `It grew.[^1]\n\n${parts(300).replaceAll("## Part", `## ${name}`)}[^1]: The ${name} office`);
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await see(page.getByText(`The ${name} office`));
+      await until(async () => await page.locator("[data-was]").count() === 0);
+    }
+    deepEqual(await page.evaluate("[window.early, document.activeElement.matches('.footnote')]"), [[true], false]);
+  } },
+  "whoever goes on in the chat is not brought back to the footnote of a file that comes only then": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.chats.set("pay", talk({ type: "user", text: "Why?" }, { type: "text", text: "It fell.[^1] See docs/long.md.\n\n[^1]: From the shop" }));
+    await open();
+    await see(page.getByText("From the shop"));
+    // both are pressed as a screen reader does it, in the turn in which the file's number comes
+    await page.evaluate("window.both = false; new MutationObserver(() => { const one = document.querySelector('.of-file .footnote-ref[data-note]'); if (!one || window.both) return; window.both = document.querySelector('.of-file .footnote') === null; one.click(); document.querySelector('.chat .footnote-ref').click(); }).observe(document, { childList: true, subtree: true }); undefined");
+    pc.files.set(`${SHOP}/docs/long.md`, `It grew.[^1]\n\n${parts(300)}[^1]: From the office`);
+    await page.getByRole("log").getByRole("link", { name: "long.md" }).click();
+    await see(page.locator(".of-file").getByText("From the office"));
+    deepEqual(await page.evaluate("[window.both, document.activeElement.matches('.chat .footnote')]"), [true, true]);
+  } },
+  "a Markdown file that takes too long to read shows its source, and the page goes on": { async walk({ page, pc, open }) {
+    // the reader needs half a minute for the first, and the second is one paragraph
+    pc.files.set(`${SHOP}/sums.md`, "$$ a\n".repeat(20_000));
+    pc.files.set(`${SHOP}/log.md`, "2026-12-28 01:02:03 [info] src/server/a.ts:12 did _y_\n".repeat(1_500));
+    for (const [name, line] of [["sums.md", "$$ a"], ["log.md", /^2026-12-28/]] as const) {
+      await open(`/pane/pay/file/${name}`);
+      await see(page.getByText("This text takes too long to lay out, so its source is shown."));
+      await see(page.getByText(line));
+      equal(await page.getByRole("button", { name: "Source" }).getAttribute("aria-pressed"), "true");
+    }
+    // whoever wants it all the same has it
+    await page.getByRole("button", { name: "Read" }).tap();
+    await see(page.locator("article").getByText("2026-12-28"));
+  } },
+  "a picture in a file box is copied with one press": { on: "chromium", async walk({ page, pc, open }) {
+    pc.files.set(`${SHOP}/chart.svg`, '<svg xmlns="http://www.w3.org/2000/svg" width="210" height="100"><rect width="210" height="100" fill="teal"/></svg>');
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await open("/pane/pay/file/chart.svg");
+    await until(() => page.getByRole("img", { name: "chart.svg" }).evaluate((image) => (image as unknown as HTMLImageElement).naturalWidth === 210));
+    // all pages share the clipboard, and another one may copy at any time: what the browser took from this one is looked at
+    await page.evaluate("{ const { clipboard } = navigator, { write } = clipboard; clipboard.write = async (all) => { if (globalThis.refuses) throw new Error('no'); await write.call(clipboard, all); globalThis.took = all; }; }");
+    await page.getByRole("button", { name: "Copy image" }).tap();
+    await see(page.getByText("Image copied."));
+    equal(await page.evaluate(`took[0].getType("image/png").then(createImageBitmap).then(({ width }) => width)`), 210);
+    await page.evaluate("globalThis.refuses = true");
+    await page.getByRole("button", { name: "Copy image" }).tap();
+    await see(page.getByText("The image could not be copied."));
+    // a text has no such button
+    await open("/pane/pay/file/README.md");
+    await see(page.getByRole("button", { name: "Edit", exact: true }));
+    equal(await page.getByRole("button", { name: "Copy image" }).count(), 0);
+  } },
+};

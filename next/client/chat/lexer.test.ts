@@ -1,0 +1,34 @@
+import { expect, it } from "bun:test";
+import type { Token } from "marked";
+import { partsOf, reader, tokensOf } from "./lexer.ts";
+
+/** Each part by what stands in it, a part of HTML in brackets; those of blank lines alone are left out. */
+const said = (text: string, size: number): string[] => { const tokens = reader.lexer(text); return partsOf(tokens, size).map(({ from, to, html }) => { const raw = tokens.slice(from, to).map(({ raw }) => raw.trim()).filter(Boolean).join(" "); return html ? `[${raw}]` : raw; }).filter(Boolean); };
+
+it("draws a long text in parts, of which none ends within a tag that is closed further on", () => {
+  // a blank line is a block too
+  expect(said("a\n\nb\n\nc\n\nd", 4)).toEqual(["a b", "c d"]);
+  expect(said('a\n\n<div align="center">\n\nb\n\n<p>\n\nc\n\n</p>\n\n</div>\n\nd', 2)).toEqual(["a", '[<div align="center"> b <p> c </p> </div>]', "d"]);
+  // what needs no end, or has none, takes nothing along
+  expect(said("<!-- <div> -->\n\na\n\n<br>\n\nb\n\n<div>\n\nc\n\n<b>d</b>", 2)).toEqual(["[<!-- <div> -->]", "a", "[<br>]", "b", "[<div>]", "c", "<b>d</b>"]);
+  expect(said("</div>\n\na\n\n<div>\n\nb\n\n</div>", 2)).toEqual(["[</div>]", "a", "[<div> b </div>]"]);
+  // an answer in a chat is one
+  expect(said("a\n\n<div>\n\nb", Infinity)).toEqual(["[a <div> b]"]);
+});
+
+it("ends an address before a footnote that the text has, or that may still come while it grows", () => {
+  const links = (text: string, grows?: boolean): string[] => { const all: string[] = []; void reader.walkTokens(tokensOf(text, grows), (token: Token) => { if (token.type === "link") all.push(String(token["href"])); }); return all; };
+  // and nothing of that is left for a few words that are read by themselves after it
+  const alone = (): unknown => (reader.Lexer.lexInline("https://a.example/x[^1]", reader.defaults)[0] as Token & { href: string }).href;
+  links("https://a.example/x[^1]", true);
+  expect(alone()).toBe("https://a.example/x[^1]");
+  expect([links("https://a.example/x[^1]\n\n[^1]: Here"), links("https://a.example/x[^1]", true), links("https://a.example/x[^1]")]).toEqual([["https://a.example/x"], ["https://a.example/x"], ["https://a.example/x[^1]"]]);
+});
+
+it("looks for the ends of a hundred thousand tags at once, and not anew for each", () => {
+  const tokens = Array.from({ length: 200_000 }, (_, i) => i % 2 ? { type: "paragraph", raw: "a" } : { type: "html", raw: "<div>" });
+  let looks = 0;
+  const seen = new Proxy(tokens, { get: (all, at) => { if (typeof at === "string" && /^\d+$/.test(at)) looks += 1; return Reflect.get(all, at) as unknown; } });
+  expect(partsOf(seen as never, 100)).toHaveLength(200_000);
+  expect(looks).toBeLessThan(2_000_000);
+});

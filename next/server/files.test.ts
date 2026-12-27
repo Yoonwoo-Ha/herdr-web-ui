@@ -198,7 +198,7 @@ it("answers over /v1 with the tag to save with, refuses a stale one with the new
   expect((await files.read(shop, join(root, "gone"))).headers.get("allow")).toBe("GET");
   // the files of the folder that is shown, by a part of their name
   const found = async (more: string) => (await next.fetch(new Request(`http://pc/v1/panes/p/files?named=pa&${more}`)))!.json();
-  expect([await found("below=src"), await found("below=..&most=-1"), await found("below=../.ssh")]).toEqual([{ files: ["pay.ts"] }, { files: [expect.any(String)] }, { error: expect.objectContaining({ code: "not_found" }) }]);
+  expect([await found("below=src"), await found("below=..&most=-1"), await found("below=../.ssh")]).toEqual([{ files: ["pay.ts"] }, { files: [expect.any(String)] }, { error: expect.objectContaining({ code: "secret" }) }]);
   // who lost the right to it while they waited reads and writes nothing
   const ends = async (init: RequestInit): Promise<number> => (await next.fetch(new Request("http://pc/v1/files?pane=p&path=src/pay.ts", init), (end) => { end(); return () => {}; }))!.status;
   expect([await ends({}), await ends({ method: "PUT", headers: { "if-match": saved.headers.get("etag")! }, body: "late\n" }), readFileSync(pay, "utf8")]).toEqual([403, 403, "new\n"]);

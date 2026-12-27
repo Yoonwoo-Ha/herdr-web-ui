@@ -37,6 +37,10 @@
 .says li > * + *, .says li + li, .says li > :is(ul, ol) { margin-top: .25rem; }
 .says :is(h3, h4, h5, h6) { color: var(--strong); font-weight: 600; line-height: 1.25; letter-spacing: -.01em; }
 .says * + :is(h3, h4, h5, h6) { margin-top: 1.25rem; }
+/* the parts of a long file stand as if they were one */
+.says > .some + .some { margin-top: 0; }
+.says > .some > * + *, .says > .some + .some > :first-child { margin-top: .75rem; }
+.says > .some > * + :is(h3, h4, h5, h6), .says > .some + .some > :is(h3, h4, h5, h6):first-child { margin-top: 1.25rem; }
 .says h3 { font-size: calc(1.5rem * var(--chat)); }
 .says h4 { font-size: calc(1.1875rem * var(--chat)); }
 .says :is(ul, ol) { padding-left: 1.25rem; }

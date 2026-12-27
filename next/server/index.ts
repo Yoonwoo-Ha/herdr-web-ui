@@ -1,3 +1,5 @@
+import { constants } from "node:fs";
+import { access as reads } from "node:fs/promises";
 import { homedir, hostname, tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import type { Context } from "../protocol/context.ts";
@@ -572,8 +574,15 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
       if (what === "model" && request.method === "GET") return models(pane, searchParams.get("program"));
       if (what === "files" && request.method === "GET") {
         const words = searchParams.get("named") ?? "", below = searchParams.get("below"), documents = searchParams.has("documents"), how = { most: Math.min(Math.max(Math.trunc(Number(searchParams.get("most"))) || 20, 1), 100), plain: searchParams.has("plain") };
-        const found = await runtime.running(pane).then(async ({ folder }) => below === null && !isAbsolute(folder) ? { files: [] } : files.reach(below ?? folder, folder).then((real) => documents ? named.documents(real, how.plain) : named.find(real, words, how).then((files) => ({ files })))).catch(() => null);
-        return found ? Response.json(found satisfies NamedFiles) : failure(404, "not_found", `Nobody knows the files of ${pane}`);
+        const running = await runtime.running(pane).catch(() => null);
+        if (!running) return failure(404, "not_found", `Nobody knows the files of ${pane}`);
+        const { folder } = running, find = async (): Promise<NamedFiles> => {
+          if (below === null && !isAbsolute(folder)) return { files: [] };
+          const real = await files.reach(below ?? folder, folder);
+          await reads(real, constants.R_OK);
+          return documents ? named.documents(real, how.plain) : { files: await named.find(real, words, how) };
+        };
+        return find().then((found) => Response.json(found), refusal);
       }
       const refused = use("POST");
       if (refused) return refused;

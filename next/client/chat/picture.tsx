@@ -6,6 +6,7 @@ import { TOOL } from "../parts.tsx";
 import { t as files } from "../box/words.ts";
 import { download } from "../way.ts";
 import { t } from "../words.ts";
+import { COPIES, copyPicture } from "./copy-picture.ts";
 import { more } from "./more-words.ts";
 
 export const root = document.documentElement;
@@ -62,15 +63,6 @@ export function Picture({ src, label, children }: { src: string; label: string |
   );
 }
 
-/** The clipboard takes a picture only as PNG, and only on a page that came by a safe way. */
-const COPIES = typeof ClipboardItem !== "undefined" && typeof navigator.clipboard?.write === "function";
-async function png(image: HTMLImageElement): Promise<Blob> {
-  const canvas = document.createElement("canvas");
-  [canvas.width, canvas.height] = [image.naturalWidth, image.naturalHeight];
-  canvas.getContext("2d")!.drawImage(image, 0, 0);
-  return await new Promise((made, failed) => { canvas.toBlob((blob) => { if (blob) made(blob); else failed(new Error("No picture came of it")); }, "image/png"); });
-}
-
 const STEP = 1.5, EDGE = 16, PAN = 80, TWICE_MS = 400;
 
 /**
@@ -81,8 +73,7 @@ export function Viewer({ src, name, at, file, nearby, lost, close }: { src: stri
   const stage = useRef<HTMLDivElement>(null), image = useRef<HTMLImageElement>(null), fingers = useRef(new Map<number, Point>());
   const [view, setView] = useState<View | null>(null), [told, setTold] = useState<string | null>(null), moved = useRef(false), [opened] = useState(Date.now);
   const keep = (): void => { setTold(files.downloading); void download!(file!).then((end) => setTold(end && files.downloaded[end])); };
-  // Safari takes it only if it is asked for in the press itself, and the picture may come after that
-  const copy = (): void => { void navigator.clipboard.write([new ClipboardItem({ "image/png": png(image.current!) })]).then(() => setTold(more.pictureCopied), () => setTold(more.pictureNotCopied)); };
+  const copy = (): void => { void copyPicture(image.current!).then((done) => setTold(done ? more.pictureCopied : more.pictureNotCopied)); };
   const go = (by: number): void => { setTold(null); nearby!.go(by); };
   const fitted = useCallback((): View => {
     const { clientWidth: width, clientHeight: height } = stage.current!, { naturalWidth: w, naturalHeight: h } = image.current!, scale = Math.min((width - 2 * EDGE) / w, (height - 2 * EDGE) / h, 2);

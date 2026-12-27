@@ -8,7 +8,7 @@ export const ja: Words = {
   foldAll: "すべてのフォルダーを閉じる", unfoldAll: "すべてのフォルダーを開く", oneColumn: "上下に並べる", twoColumns: "左右に並べる", noRoom: "左右に並べるには、もっと広い枠が必要です", findInLines: "この行の中を検索", previous: "前の一致", nextMatch: "次の一致", closeSearch: "検索を閉じる", noMatch: "一致なし", matchOf: (n, all) => `${n} / ${all}`, copyPatch: "パッチをコピー", emptyFile: "空のファイルです。",
   findFile: "ファイル名で検索", newFile: "新しいファイル", newFolder: "新しいフォルダー", make: "作成", nameOfNew: "名前、またはフォルダー/名前", showHidden: "隠しファイルを表示", hideHidden: "隠しファイルを非表示", onlyHidden: "隠しファイルのみ",
   notMade: "作成できませんでした。", noneNamed: "一致するファイルはありません。", severalNamed: (name, isFolder) => `${name} という名前の${isFolder ? "フォルダー" : "ファイル"}が複数あります:`, moreNamed: "ほかにもあります。", bestNamed: (n) => `一致度の高い ${n} 件だけを調べています。名前をもっと入力してください。`, emptyFolder: "空",
-  openFile: (name) => `${name} を開く`, notCommitted: "作業ツリー", comparedWith: (main) => `${main} との比較`, viewed: "確認済み", viewedFile: (name) => `確認済み: ${name}`, seenOf: (n, all) => `${all} 件中 ${n} 件を確認済み`, nothingChanged: "変更はありません。", reading: "読む", source: "ソース", noWrap: "行を折り返さない",
+  openFile: (name) => `${name} を開く`, notCommitted: "作業ツリー", comparedWith: (main) => `${main} との比較`, viewed: "確認済み", viewedFile: (name) => `確認済み: ${name}`, seenOf: (n, all) => `${all} 件中 ${n} 件を確認済み`, nothingChanged: "変更はありません。", reading: "読む", source: "ソース", contents: "目次", longToRead: "レイアウトに時間がかかりすぎるため、ソースを表示しています。", noWrap: "行を折り返さない",
   page: "ページ", scriptsOff: "このページのスクリプトはオフです。", scriptsSend: "実行中は、このページがその内容やフォルダー内のファイルを外部に送信できます。", runScripts: "スクリプトを実行", tookKeyboard: "このページがキーボード入力を奪ったため、スクリプトを再びオフにしました。",
   onlyBeginning: (here, all) => `${megabytes(all, Math.ceil)} のうち最初の ${megabytes(here, Math.round)} だけを表示しています。すべて読むにはファイルをダウンロードしてください。`,
   noLine: (line, all) => `このファイルは ${all} 行です。${line} 行目はありません。`, notShownHere: (line) => `${line} 行目は、ここに表示されている部分にはありません。`,
@@ -27,6 +27,6 @@ export const ja: Words = {
   noFile: {
     connection: "接続がありません。", failed: "読み取れませんでした。", not_found: "そのファイルはありません。", secret: "Ovis は鍵、パスワード、自身の記録を開きません。", too_large: "テキストが長すぎて、ここには表示できません。",
     not_allowed: "PC が許可していません。", exists: "同じ名前のものがすでにあります。", invalid: "ファイルやフォルダーに使えない名前です。", linked: "このファイルはディスク上に別の名前も持つため、Ovis は開きません。", older: "この PC の Ovis が古いため、比較できません。先に更新してください。", no_commit: "このリポジトリにそのコミットはありません。", no_file: "通常のファイルではありません。", moved: "ファイルがちょうど置き換えられました。もう一度お試しください。",
-    outside: "編集できるのは、このターミナルのフォルダーの中にあるファイルだけです。", git_unavailable: "この PC に git がインストールされていません。", no_repository: "このフォルダーは Git リポジトリではありません。", not_trusted: "ほかのユーザーのフォルダーのため、Git が信頼していません。", no_base: "このリポジトリには比較できるメインブランチがありません。", too_slow: "Git が時間内に応答しませんでした。", read_only: "このデバイスは閲覧のみできます。", drive_only: "サインインしたデバイスだけができます。",
+    outside: "編集できるのは、このターミナルのフォルダーの中にあるファイルだけです。", git_unavailable: "この PC に git がインストールされていません。", no_repository: "このフォルダーは Git リポジトリではありません。", not_trusted: "ほかのユーザーのフォルダーのため、Git が信頼していません。", no_base: "このリポジトリには比較できるメインブランチがありません。", too_slow: "Git が時間内に応答しませんでした。", read_only: "このデバイスは閲覧のみできます。", drive_only: "サインインしたデバイスだけができます。", elsewhere: "herdr-core 経由で接続している PC です。ここではファイルを開けません。",
   },
 };
