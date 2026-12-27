@@ -19,6 +19,16 @@ function take(settings: Kept, keys: readonly SharedPreferenceKey[]): void {
 }
 
 /**
+ * Asks the PC, with what it answers. `ahead`: the keys of which it told something else than `from` meanwhile. It tells
+ * every change in its order, also the one asked for here, so an answer that comes after that is the older of the two.
+ */
+async function ask<T>(url: string, keys: readonly SharedPreferenceKey[], from: Kept, init: RequestInit = {}): Promise<{ answer: Response; body: T; ahead: ReadonlySet<string> }> {
+  const ahead = new Set<string>(), look = (): void => { for (const key of keys) if (key in said.byPc && JSON.stringify(said.byPc[key]) !== JSON.stringify(from[key])) ahead.add(key); };
+  addEventListener(TOOK, look);
+  try { const answer = await fetch(url, { ...init, signal: within(REQ_MS) }); return { answer, body: await answer.json() as T, ahead }; } finally { removeEventListener(TOOK, look); }
+}
+
+/**
  * Changes those of the settings that hold for all devices that are called `keys`, at the PC that keeps them, `own`: `to`
  * makes the new ones from those it has now, and anew where another device or today's Ovis was first, so that neither loses
  * what the other did. Nothing is changed where it says null, as it is so already, or false, as it cannot be. Answers why
@@ -28,16 +38,17 @@ export async function editShared(own: PcView, keys: readonly SharedPreferenceKey
   const url = `${own.address}/api/preferences`;
   if (own.watch) return t.onlyWatches;
   try {
-    let answer = await fetch(url, { signal: within(REQ_MS) });
-    if (!answer.ok) return `${t.notDone} ${(await refused(await answer.json())).message}`;
-    let doc = await answer.json() as SharedPreferencesDoc;
+    const now = await ask<SharedPreferencesDoc>(url, keys, said.byPc);
+    if (!now.answer.ok) return `${t.notDone} ${(await refused(now.body)).message}`;
+    let doc = now.body, { ahead } = now;
+    const taken = (settings: Kept): void => take(settings, keys.filter((key) => !ahead.has(key)));
     for (let left = TRIES; ; left--) {
       // what nobody changed yet for all of them is as this device has it
       const settings = to({ ...all, ...doc.settings });
-      if (!settings) { take(doc.settings, keys); return settings === false ? t.notDone : null; }
-      answer = await fetch(url, { method: "PUT", headers: { "content-type": "application/json" }, signal: within(REQ_MS), body: JSON.stringify({ settings, expected_revision: doc.revision }) });
-      const body = await answer.json() as SharedPreferencesDoc & { current?: SharedPreferencesDoc };
-      if (answer.ok) { take(body.settings, keys); return null; }
+      if (!settings) { taken(doc.settings); return settings === false ? t.notDone : null; }
+      const { answer, body, ...put } = await ask<SharedPreferencesDoc & { current?: SharedPreferencesDoc }>(url, keys, doc.settings, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ settings, expected_revision: doc.revision }) });
+      ({ ahead } = put);
+      if (answer.ok) { taken(body.settings); return null; }
       if (answer.status !== 409 || !body.current || left <= 1) return `${t.notDone} ${(await refused(body)).message}`;
       doc = body.current;
     }

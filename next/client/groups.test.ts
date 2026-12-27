@@ -12,18 +12,19 @@ const given = {
   addEventListener: events.addEventListener.bind(events), removeEventListener: events.removeEventListener.bind(events), dispatchEvent: events.dispatchEvent.bind(events),
 };
 Object.assign(globalThis, given);
-const { foldedGroups, groupNameOf, groupsIn, groupsNow, keyIn, NOT_REGROUPED, REGROUPED, unread } = await import("./groups.ts"), { add, assign, goneIn, groupIn, keepGroup, move, rename } = await import("./group-edit.ts"), { all } = await import("./settings.ts");
+const { foldedGroups, groupNameOf, groupsIn, groupsNow, keyIn, NOT_REGROUPED, REGROUPED, unread } = await import("./groups.ts"), { add, assign, goneIn, groupIn, keepGroup, move, rename } = await import("./group-edit.ts"), { all, said, UNSAID } = await import("./settings.ts");
 await (await import("./words.ts")).learn();
 afterAll(() => { for (const key of Object.keys(given)) if (key in before) Object.assign(globalThis, { [key]: before[key] }); else Reflect.deleteProperty(globalThis, key); });
 
 /** What the PC keeps, and what others do between a reading here and the change made from it. */
-const pc = { revision: 1, settings: {} as Record<string, unknown>, puts: 0, meanwhile: [] as (() => void)[] };
+const pc = { revision: 1, settings: {} as Record<string, unknown>, puts: 0, meanwhile: [] as (() => void)[], late: [] as (() => void)[] };
 const fetched = spyOn(globalThis, "fetch");
 beforeEach(() => {
   store.clear();
   fetched.mockClear();
   for (const key of Object.keys(all)) delete all[key];
-  Object.assign(pc, { revision: 1, settings: { agentNamedGroups: true, agentGroupNames: ["Agents", "Tasks"], agentGroupOf: { "local:w1:p1": "Tasks", "mini:w1:p1": "Agents" } }, puts: 0, meanwhile: [] });
+  said.byPc = UNSAID;
+  Object.assign(pc, { revision: 1, settings: { agentNamedGroups: true, agentGroupNames: ["Agents", "Tasks"], agentGroupOf: { "local:w1:p1": "Tasks", "mini:w1:p1": "Agents" } }, puts: 0, meanwhile: [], late: [] });
   fetched.mockImplementation((async (_url: string, init?: RequestInit) => {
     if (init?.method !== "PUT") return Response.json({ revision: pc.revision, settings: pc.settings });
     pc.meanwhile.shift()?.();
@@ -31,7 +32,9 @@ beforeEach(() => {
     if (expected_revision !== pc.revision) return Response.json(preferencesConflict({ revision: pc.revision, settings: pc.settings }), { status: 409 });
     pc.puts++; pc.revision++;
     Object.assign(pc.settings, settings);
-    return Response.json({ revision: pc.revision, settings: pc.settings });
+    const answer = Response.json({ revision: pc.revision, settings: pc.settings });
+    pc.late.shift()?.();
+    return answer;
   }) as unknown as typeof fetch);
 });
 afterAll(() => fetched.mockRestore());
@@ -112,6 +115,24 @@ it("renames, orders, adds and removes a group from what the PC has now, and its 
   for (let i = 0; i < 10; i++) expect(await add(desk, `G${i}`)).toBeNull();
   expect(await add(desk, "One more")).toBe("Not done.");
   expect(pc.settings["agentGroupNames"]).toHaveLength(12);
+});
+
+it("stays with what the PC told after it had made a change, though the answer to that comes later", async () => {
+  const desk = view(""), { take } = await import("./taken.ts"), tells = (): void => take({ ...pc.settings }), names = (): unknown => all["agentGroupNames"];
+  tells();
+  // another device adds one at once
+  pc.late = [() => { tells(); change({ agentGroupNames: ["Agents", "Work", "Answers"] })(); tells(); }];
+  expect(await rename(desk, "Tasks", "Work")).toBeNull();
+  expect(names()).toEqual(["Agents", "Work", "Answers"]);
+  // or takes back what was done here
+  pc.late = [() => { tells(); change({ agentGroupNames: ["Agents", "Work", "Answers"] })(); tells(); }];
+  expect(await add(desk, "More")).toBeNull();
+  expect(names()).toEqual(["Agents", "Work", "Answers"]);
+  // what it tells late, of before the change, does not count
+  const before = { ...pc.settings };
+  pc.late = [() => take(before)];
+  expect(await add(desk, "More")).toBeNull();
+  expect(names()).toEqual(["Agents", "Work", "Answers", "More"]);
 });
 
 it("changes nothing for a device that may only watch, and says why something was not done", async () => {
