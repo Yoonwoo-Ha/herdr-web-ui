@@ -15,6 +15,7 @@ import { ensureBuiltClient, runClientDir } from "./built-client.ts";
 
 const serial = process.env.ANDROID_IME_SERIAL;
 assert(serial && /^emulator-\d+$/.test(serial), "Set ANDROID_IME_SERIAL to an owned emulator (physical devices are deliberately refused)");
+process.env["OVIS_NEW_FIRST"] = "0";
 await ensureBuiltClient("android-ime-regression");
 await import("./test-herdr.ts");
 const adb = process.env.ANDROID_ADB ?? "adb";

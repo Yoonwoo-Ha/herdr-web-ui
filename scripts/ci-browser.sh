@@ -9,6 +9,9 @@ if [ "${BROWSER_PARALLEL:-}" = "1" ]; then
 fi
 # the hosted shell just built, for the scripts that serve it (scripts/relay-shell-qa-harness.ts)
 export SHELL_DIR="$PWD/dist-shell"
+# Like ci-browser-parallel.ts, run the earlier UI's scripts there even with both clients built.
+# new-screens-regression.ts checks the override and then unsets it for the default.
+export OVIS_NEW_FIRST=0
 timings=""
 HERDR_DEMO_BUILD=""
 finish() {

@@ -2,7 +2,7 @@ import { AppWindow, ArrowDownUp, ArrowLeft, Bell, BellRing, Bot, Brain, CheckChe
 import { Fragment, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { DEFAULT_KEY_BAR_LAYOUT, editKeyBar, type KeyBarEdit, keyBarEditRefusal, keyBarItemId, keyBarItemLabel, type KeyBarLayout, keyBarLayoutOf } from "../../packages/terminal/index.ts";
 import { isOrdered, keepOrder, type Order, orderNow } from "./agent-order.ts";
-import { alertsNow, canAlert, type Tried, tryAlert, TURNED, turnOff, turnOn, turnOnAnew } from "./alerts.ts";
+import { alertsNow, appAlerts, canAlert, type Tried, tryAlert, TURNED, turnOff, turnOn, turnOnAnew } from "./alerts.ts";
 import { Awaited } from "./awaited.tsx";
 import { chatSettings, DEFAULT_REPLIES } from "./chat/settings.ts";
 import { go } from "./go.ts";
@@ -333,6 +333,7 @@ export function SettingsView({ pcs, at, w, close }: ScreenProps & { w: SettingsW
   const pageOf = (id: Group): ReactNode => id === "appearance" ? <AppearancePage w={w} own={own} watchOnly={watchOnly} />
     : id === "chat" ? <ChatPage w={w} own={own} watchOnly={watchOnly} phone={phone} />
     : id === "terminal" ? <TerminalPage w={w} own={own} pcs={pcs} phone={phone} found={() => setQuery("")} />
+    : id === "alerts" && appAlerts ? <Card><Row icon={BellRing} label={w.alerts.device}><Leads on={on} page="alerts">{w.groups.alerts}</Leads></Row></Card>
     : id === "alerts" ? <AlertsPage w={w} own={own} pcs={pcs} />
     : id === "shortcuts" ? <Shortcuts w={w} />
     : id === "devices" ? <LazyDevices pcs={pcs} watchOnly={watchOnly} on={on} load={<Card><SwitchRow label={w.appearance.pcLoad} note={w.help.pcLoad} usual checked={settings.pcLoad} onChange={(v) => set("pcLoad", v, own)} /></Card>}>

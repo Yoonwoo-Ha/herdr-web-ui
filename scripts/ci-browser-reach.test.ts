@@ -100,6 +100,7 @@ describe("a pull request's reach into the browser jobs", () => {
     "next/x": ["scripts/check.ts", "scripts/composer-draft-demo-regression.ts", "scripts/terminal-sync-output-regression.ts", "scripts/pwa-update-browser-qa.ts", "scripts/new-screens-regression.ts"],
     // opens the new client from today's: a change to next/ alone is walked by next/ways, and by this once a day (full-ci.yml)
     "next/client/x": ["scripts/new-screens-regression.ts"],
+    "next/bridge/vite.config.ts": ["scripts/new-screens-regression.ts"],
   };
 
   it("reads a path a script names relative to its own folder, `../` included", () => {

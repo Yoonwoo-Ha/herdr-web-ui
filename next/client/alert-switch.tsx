@@ -1,6 +1,6 @@
 import { Bell, BellOff, BellRing } from "lucide-react";
 import { useSyncExternalStore } from "react";
-import { alertsNow as pushed, canAlert, TURNED, turnOff, turnOn } from "./alerts.ts";
+import { alertsNow as pushed, appAlerts, canAlert, TURNED, turnOff, turnOn } from "./alerts.ts";
 import { TOOL } from "./parts.tsx";
 import { alertsOff, setAlerts } from "./settings.ts";
 import { SERVED } from "./way.ts";
@@ -38,7 +38,7 @@ async function turn(): Promise<void> {
 export function useAlerts() {
   const { is, said } = useSyncExternalStore(listen, () => now);
   // an app that shows this page has its own, and nothing of them can be turned here
-  return { can: SERVED && !("Capacitor" in window), icon: is === "off" ? BellOff : is === "on" ? BellRing : Bell, is, turn: () => void turn(), said };
+  return { can: SERVED && !appAlerts, icon: is === "off" ? BellOff : is === "on" ? BellRing : Bell, is, turn: () => void turn(), said };
 }
 
 export const AlertButton = ({ can, icon: Icon, is, turn }: ReturnType<typeof useAlerts>) => can && <button type="button" className={TOOL} aria-label={t.alerts} title={`${t.alerts} · ${t.alertsNow(is)}`} aria-pressed={is === "page" || is === "here" ? "mixed" : is === "on"} onClick={turn}><Icon size={16} /></button>;

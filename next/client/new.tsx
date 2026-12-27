@@ -24,7 +24,7 @@ import { agentsFace, beginsIn, isOn, linkTo, linkToNew, ownOf, paneOf, pcOf, pan
 import { recall, remember } from "./remember.ts";
 import { saved, settingsVersion, subscribeSettings, touch } from "./settings.ts";
 import { startsWith } from "./starts.ts";
-import { fetch, HOME, isOwn, NARROW } from "./way.ts";
+import { fetch, HOME, isOwn, NARROW, SERVED, today } from "./way.ts";
 import { language, t } from "./words.ts";
 import { viewed } from "./workspaces.ts";
 import { draftOf, keepDraft, newTree, TreeFields, treeName, Trees, treeWords, type Tree } from "./worktree.tsx";
@@ -147,6 +147,10 @@ function Beginning({ pcs, at, outbox, open, setBusy, setTitle }: ScreenProps & A
   const choice = at["workspace"] === undefined && offered.length > 0 && (!pc || may.length > 1) && <Field label={WORDS.pc}><div className="flex flex-wrap gap-2" role="group" aria-label={WORDS.pc}>
     {offered.map((one) => <button key={one.address} type="button" aria-pressed={one === pc} className={`${CHOICE} rounded-md`} onClick={() => { setAddress(one.address); keepChosen(place, { pc: one.address, tree: picked }); }}>{one.name || one.address}</button>)}
   </div></Field>;
+  // An earlier bookmark may name a PC that cannot open this form yet. Leave the choice of PC in reach.
+  if (SERVED && pc?.connection === "update" && pc.address && at["workspace"] === undefined) {
+    return <div className="px-5 pt-2 pb-6">{choice}<a className="inline-block py-3 text-accent" href={`${today(pc.address)}&new=workspace`}>{t.openInOld}</a></div>;
+  }
   // its folders are known once it has told them
   if (pc && pc.seen !== null && named) return <Form key={pc.address} place={place} pcs={pcs} pc={pc} own={ownOf(pcs)} {...{ workspace, earlier, tree, setTree, outbox, open, setBusy }}>{choice}</Form>;
   return <div className="px-5 pt-2 pb-6">{choice && pcs[0]!.seen !== null ? choice

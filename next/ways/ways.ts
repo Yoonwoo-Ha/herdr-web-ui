@@ -7842,13 +7842,14 @@ export const WAYS: Ways = {
     equal(await page.evaluate("document.documentElement.style.getPropertyValue('--own-bg')"), "");
   } },
 
-  "on a PC where nothing is open, what a first start needs stands in the list": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, both: true, async walk({ page, pc, open }) {
+  "on a PC where nothing is open, what a first start needs stands in the list": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, both: true, async walk({ page, pc, first, open }) {
     pc.gone(...[...pc.entities.keys()].filter((key) => !key.startsWith("pc")));
     // a first start knows of no other PC yet
     pc.put({ ...pc.entities.get("pc") as Pc, workspaces: [], others: [] });
     const settings = page.getByRole("dialog", { name: "Settings", exact: true });
     await open("/next/");
     await see(page.getByText("Nothing is open on this PC."));
+    equal(await page.getByRole("link", { name: "Back to the earlier screens" }).count(), first ? 1 : 0);
     for (const [step, heading] of [["Install an agent", "Agents"], ["Connect your phone", "PCs & devices"]] as const) {
       await page.getByRole("link", { name: step }).click();
       await see(settings.getByRole("heading", { name: heading, level: 1 }));
@@ -7985,13 +7986,57 @@ export const WAYS: Ways = {
     deepEqual([...(await box(page).inputValue()).split("\n"), ...pc.typed.map((typed) => typed.replace("export gets ", ""))].sort(), ["one", "three", "two"]);
   } },
 
+  "a link of the old client resolves the workspace before restoring the last pane or opening settings": { size: { width: 1200, height: 800 }, async walk({ page, open }) {
+    await open("/next/pane/export");
+    await written(page);
+    await open("/next/?ws=stock");
+    await until(() => page.url().endsWith("/next/pane/count"));
+    // The shell called log is in another workspace. Switching it to its terminal must not take the link away.
+    await open("/next/pane/log?ws=refund&settings=alerts");
+    await see(page.getByRole("heading", { name: "Alerts", level: 1 }));
+    await page.getByRole("button", { name: "Close settings" }).click();
+    await until(() => page.url().endsWith("/next/pane/refund"));
+    await open("/next/?ws=gone");
+    await see(page.getByText("This workspace is not open any more."));
+    equal(new URL(page.url()).pathname, "/next/");
+  } },
+
+  "a link of the old client opens settings even while herdr is down and checks the workspace underneath": { async walk({ page, pc, open }) {
+    const desk = pc.entities.get("pc") as Pc;
+    pc.put({ ...desk, problem: "session.snapshot: Failed to connect", off: true });
+    await open("/next/pane/count?ws=refund&settings=runtime");
+    await see(page.getByRole("heading", { name: "Runtime", level: 1 }));
+    await page.keyboard.press("Tab");
+    pc.put(desk);
+    await page.getByRole("button", { name: "Close settings" }).tap();
+    await until(() => page.url().endsWith("/next/pane/refund"));
+  } },
+
+  "a link of the old client from a native alert checks the workspace even with the app open": { async walk({ page, open }) {
+    await open("/next/pane/export");
+    await written(page);
+    await page.evaluate(() => {
+      window.dispatchEvent(new MessageEvent("ovis-select-pane", { data: { machine_id: "local", pane_id: "log", workspace_id: "refund" }, cancelable: true }));
+    });
+    await until(() => page.url().endsWith("/next/pane/refund"));
+  } },
+
+  "a link of the old client for new work on an older PC keeps that PC in reach": { async walk({ page, pcs, open }) {
+    pcs.get("hatch")!.old = true;
+    await open("/next/pc/hatch/new");
+    const link = page.getByRole("dialog", { name: /^New workspace/ }).getByRole("link", { name: "Open in the old Ovis" });
+    await see(link);
+    const at = new URL((await link.getAttribute("href"))!, page.url());
+    deepEqual(["machine", "today", "new"].map((key) => at.searchParams.get(key)), ["hatch", "1", "workspace"]);
+  } },
+
   "a link of the old client to a PC with an Ovis from before these screens opens it there": { async walk({ page, pcs, open }) {
     pcs.get("hatch")!.old = true;
     await page.context().route(/\/\?machine=/, (route) => route.fulfill({ contentType: "text/html", body: "The earlier screens" }));
     await open("/next/pc/hatch/pane/flag/terminal?ws=landing");
     await see(page.getByText("The earlier screens"));
     const { searchParams } = new URL(page.url());
-    deepEqual(["machine", "pane", "view"].map((name) => searchParams.get(name)), ["hatch", "flag", "terminal"]);
+    deepEqual(["machine", "pane", "view", "ws"].map((name) => searchParams.get(name)), ["hatch", "flag", "terminal", "landing"]);
   } },
 
   "what somebody left in the old client goes on here, and what they leave here goes on there": { async walk({ page, open }) {
@@ -12868,7 +12913,6 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     });
     await open("/next/");
     const line = page.getByRole("status").filter({ has: page.getByRole("button", { name: "Dismiss" }) });
-    const back = first ? "&today=%2F" : "";
     const putAway = async (text: string | RegExp, action?: string, href?: string): Promise<void> => {
       await see(line.getByText(text));
       equal(await line.count(), 1);
@@ -12886,7 +12930,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await putAway(/Alerts come only while this page is open|The alerts could not be turned on/, "Turn alerts on again");
     // who was looked at here is looked at on every device
     equal(pc.notices.devices.length, 0);
-    await putAway("Ovis v0.6.1 is available.", "What's new", `/?settings=about${back}`);
+    await putAway("Ovis v0.6.1 is available.", "What's new", "/next/settings/about");
     if (first) await putAway("New screens.");
     equal(await line.count(), 0);
     const told = page.waitForResponse(/\/v1\/notices/);
@@ -13275,6 +13319,16 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await page.reload();
     await see(page.getByRole("heading", { name: "재고 세기" }));
     equal(await bell.count(), 0);
+  } },
+
+  "a PC's own page in the phone app leads to the native alert switch": { async walk({ page, open }) {
+    await page.addInitScript(`globalThis.ovisWay = (near) => ({ ...near, served: true, troubled: () => Promise.resolve("unmade") });`);
+    await open("/next/");
+    await see(page.getByText("This device gets no alerts: its push subscription could not be made."));
+    const alerts = page.getByRole("link", { name: "Alerts", exact: true });
+    equal(await alerts.getAttribute("href"), "/?settings=alerts&today=%2F");
+    await open("/next/settings/alerts");
+    equal(await page.getByRole("dialog").getByRole("link", { name: "Alerts", exact: true }).getAttribute("href"), "/?settings=alerts&today=%2Fsettings%2Falerts");
   } },
 
   "where another page looks after the alerts, what is wrong with them is not told of this one": { async walk({ page, open }) {

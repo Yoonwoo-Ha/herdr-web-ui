@@ -19,7 +19,7 @@ import { Restarted } from "../restarted.tsx";
 import { saved, touch } from "../settings.ts";
 import sheep from "../sheep.svg?no-inline";
 import { use, used } from "../used.ts";
-import { choosePc, devicesAt, FIRST_HERE, HOME, isOwn, PAGE, today } from "../way.ts";
+import { choosePc, devicesAt, FIRST_HERE, HOME, isOwn, leaveFor, PAGE, SERVED, today } from "../way.ts";
 import { useAway } from "../why.tsx";
 import { t } from "../words.ts";
 import { type Branch, branchNote, nameOf, onOf, pinnedFirst, treeOf, viewed } from "../workspaces.ts";
@@ -250,6 +250,8 @@ export function List({ pcs: all, outbox, drafts, read, chosen, covered, hide }: 
       <footer className="flex-none border-t border-line pb-safe">
         <div className="relative flex h-9.5 items-center pr-2 pl-1.75 touch:h-14 touch:pl-1">
           <SettingsLink size={16} on={all.some(({ connection }) => connection === "live")} />
+          {/* A first start has no pane menu, and the notice for an upgrade is shown only once. */}
+          {SERVED && FIRST_HERE && (covered || !chosen || isCollies) && <a className={`${TOOL} text-dim`} aria-label={t.toEarlier} title={t.toEarlier} href={today()} onClick={(event) => { event.preventDefault(); leaveFor(event.currentTarget.href); }}><Undo2 size={16} /></a>}
           <PcButton {...{ all, pcs, on, own }} backAt={(pc) => lastOf(workspacesOf(pc).flatMap((workspace) => allOf(pc, workspace)))} />
           <div className="relative flex h-full min-w-0 flex-1 items-center justify-end">{why && <why.Connection pc={own} />}{usage && <usage.Usage pcs={all.filter(({ twin }) => !twin)} />}</div>
         </div>

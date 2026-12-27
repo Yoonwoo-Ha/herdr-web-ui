@@ -82,7 +82,7 @@ export async function withLiveStack<T>(label: string, run: (stack: LiveStack) =>
       cwd: tree, stdin: "ignore", stdout: "pipe", stderr: "inherit",
       env: {
         ...core.env, TMPDIR: scratch, OVIS_STATE_DIR: stateDir, OVIS_HC_BIN: bin, OVIS_RUNTIME: "herdr-core",
-        OVIS_ASSETS: assetsFor(dist), OVIS_ACCOUNT_SERVICE_URL: "off", OVIS_TELEMETRY: "0", HOST: "127.0.0.1", PORT: "0",
+        OVIS_ASSETS: assetsFor(dist), OVIS_NEW_FIRST: "0", OVIS_ACCOUNT_SERVICE_URL: "off", OVIS_TELEMETRY: "0", HOST: "127.0.0.1", PORT: "0",
         // the Chrome an agent's browser control starts, where the run names one (and runs it without a sandbox in a container)
         ...(process.env["OVIS_CHROME_PATH"] ? { OVIS_CHROME_PATH: process.env["OVIS_CHROME_PATH"] } : {}),
         ...(process.env["OVIS_BROWSER_NO_SANDBOX"] ? { OVIS_BROWSER_NO_SANDBOX: process.env["OVIS_BROWSER_NO_SANDBOX"] } : {}),

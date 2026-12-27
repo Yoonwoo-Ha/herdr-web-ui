@@ -20,6 +20,7 @@ async function measure(name: string, probe: Sampler) {
   console.log(JSON.stringify({ runtime: name, echoMs: summarize(values) }));
 }
 
+if (import.meta.main) process.env["OVIS_NEW_FIRST"] = "0";
 if (import.meta.main) await withLiveBrowser({ tempPrefix: "ovis-echo-", server: { registerBridge: false } }, async session => {
   const { browser, origin, root } = session;
   const { root_pane } = await session.createWorkspace({ cwd: root, label: "ovis-test-echo" });

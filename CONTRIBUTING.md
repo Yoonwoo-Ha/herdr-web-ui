@@ -78,6 +78,10 @@ bun scripts/browser-checks.ts
 bun scripts/verify-ui.ts
 ```
 
+The browser lanes and `test:ui` run the earlier UI with `OVIS_NEW_FIRST=0`. Set it also when running
+one of those scripts directly against a full build. `scripts/new-screens-regression.ts` checks both
+that override and the installation default, including the way back to the earlier UI.
+
 In CI, a PR's own run leaves out the integration tests, and takes the UI suites and the browser scripts that
 relate to its change ([scripts/ci-browser-select.ts](scripts/ci-browser-select.ts)). The merge queue runs the
 integration tests and every script before it merges. A change to `next/` alone leaves both to the

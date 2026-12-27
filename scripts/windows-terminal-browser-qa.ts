@@ -11,6 +11,8 @@ import { ensureBuiltClient, runClientDir } from "./built-client.ts";
 
 assert.equal(process.platform, "win32", "this regression requires native Windows");
 assert.notEqual(process.env["HERDR_TEST_LIVE"], "1", "this regression requires an isolated test session");
+// This script measures the earlier client's mirrored rows, including when given a build with both clients.
+process.env["OVIS_NEW_FIRST"] = "0";
 await ensureBuiltClient("windows-terminal-browser-qa");
 await import("./test-herdr.ts");
 const { createServer } = await import("../apps/host/index.ts");

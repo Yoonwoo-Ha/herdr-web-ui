@@ -1,0 +1,69 @@
+import { meant } from "../protocol/old-link.ts";
+import { drawn, go, isLeaving, isOver } from "./go.ts";
+import { linkTo, ownOf, paneOf, pcOf, type Pcs, toldBy, workspacesOf } from "./pcs.ts";
+import { HOME, screenAt, SERVED, today } from "./way.ts";
+
+/** Looks, once the PC's list is there, whether `opened`, the pane the page was opened at, is the one that its link meant, and goes to that one, in today's screens where these cannot show it. */
+export function follow(all: Pcs, opened: string, ws: string): void {
+  const link = /^((?:\/pc\/[^/]+)?)\/(?:pane\/([^/]+)|$)/.exec(opened.slice(HOME.length));
+  if (!link) return;
+  const [, address = "", pane] = link;
+  // The settings work even if this PC's runtime is stopped. Resolve the place beneath them independently.
+  const page = new URLSearchParams(location.search).get("settings");
+  if (page && /^[a-z-]+$/.test(page) && screenAt(location.href) === opened) {
+    history.replaceState(history.state, "", opened);
+    go(page === "menu" ? `${HOME}/settings` : `${HOME}/settings/${page}`);
+  }
+  const look = (): void => {
+    // what lay over the screen goes first, and then it is opened
+    if (screenAt(location.href) !== opened && isLeaving()) return addEventListener("popstate", look, { once: true });
+    const pcs = all.views(), pc = pcs.find((one) => one.address === address);
+    // an alert, say, of a PC with an older Ovis: only today's screens show its panes. Where that is the page's own, `leave` has more to do first
+    if (pc?.connection === "update") {
+      if (isOver() && drawn() === opened) return addEventListener("popstate", look, { once: true });
+      end();
+      if (pc !== ownOf(pcs) && screenAt(location.href) === opened) toEarlier(ws);
+      return;
+    }
+    // one whose runtime has not answered yet still tells what was there before
+    if (pc?.connection !== "live" || pcOf(pc)?.problem) return;
+    end();
+    if (drawn() !== opened) return;
+    const id = pane ? decodeURIComponent(pane) : "", other = meant(workspacesOf(pc), id, ws);
+    // it may only have gone to another workspace: it keeps the id it was told by first, and herdr's own of it is another one then
+    const kept = paneOf(pc, id), moved = kept && (other === id || kept.own !== undefined) ? id : toldBy(pc, id);
+    const target = moved ?? other;
+    const at = target && target !== id ? linkTo(pc, target) : opened;
+    if (at !== opened) go(at, true);
+    else if (target && !isOver()) history.replaceState(history.state, "", opened);
+    const closed = pane ? other !== id && moved === undefined : !target;
+    if (!closed) return;
+    // Never put a late hint on a pane somebody went on to while it was loading.
+    void import("./with-old.ts").then(({ tellClosed }) => {
+      const show = (): void => {
+        if (isLeaving() || (isOver() && drawn() === at)) return addEventListener("popstate", show, { once: true });
+        if (screenAt(location.href) === at) tellClosed(!pane);
+      };
+      show();
+    }).catch((error: unknown) => { console.warn(error); });
+  };
+  // whoever has begun to write is where they want to be, also after a reload
+  const stay = (): void => { if (isOver()) return; end(); if (screenAt(location.href) === opened) history.replaceState(history.state, "", opened); };
+  const stop = all.subscribe(look), end = (): void => { stop(); removeEventListener("popstate", look); for (const kind of ["input", "keydown"]) removeEventListener(kind, stay, true); };
+  for (const kind of ["input", "keydown"]) addEventListener(kind, stay, true);
+  look();
+}
+
+/** The PC has only today's screens now: to the same one of them. */
+export function toEarlier(ws?: string): void {
+  const [, pc = "", pane, face, file] = /^((?:\/pc\/[^/]+)?)\/(?:pane\/([^/]+)(?:\/([^/]+)(?:\/([^/]+))?)?|$)/.exec(screenAt(location.href).slice(HOME.length)) ?? [];
+  const href = today(pc, pane && decodeURIComponent(pane), face === "terminal" ? face : "chat");
+  // A shell keeps these names in the fragment. Only a PC's own page uses a query string.
+  if (!SERVED) return location.replace(href);
+  const to = new URL(href, location.href), asked = new URLSearchParams(location.search);
+  const workspace = ws ?? asked.get("ws"), page = asked.get("settings");
+  if (workspace) to.searchParams.set("ws", workspace);
+  if (page) to.searchParams.set("settings", page);
+  if (face === "file" && file) to.searchParams.set("file", decodeURIComponent(file));
+  location.replace(to.href);
+}

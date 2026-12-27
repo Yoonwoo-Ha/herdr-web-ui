@@ -12,6 +12,7 @@ bun() {
     scripts/*)
       [ "\${CHROME_PATH:-}" = /stub/chrome ] || return 91
       [ "\${FFMPEG:-}" = /stub/ffmpeg ] || return 92
+      [ "\${OVIS_NEW_FIRST:-}" = 0 ] || return 93
       printf 'PASS stubbed browser step\\nFAIL stubbed browser marker\\nSERVER listening on http://127.0.0.1:3000\\nSTEP=%s EVIDENCE=%s\\n' "$1" "\${UI_EVIDENCE_DIR:-}";;
   esac
   if [ "$1" = "\${FAIL_SCRIPT:-}" ]; then return 7; fi

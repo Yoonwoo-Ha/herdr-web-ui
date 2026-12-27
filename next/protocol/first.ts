@@ -1,8 +1,8 @@
 /**
  * Whether a PC opens the new screens first: `/`, and every link of today's that they can show, for each device where
- * nobody chose today's. Release 0.6 turns it on. OVIS_NEW_FIRST=1 or =0 says otherwise for one server.
+ * nobody chose today's. OVIS_NEW_FIRST=0 or =1 overrides the default for one server.
  */
-export const NEW_FIRST = false;
+export const NEW_FIRST = true;
 /** The `<meta>` by which a page knows that its PC does. */
 export const FIRST = "ovis-new-first";
 

@@ -17,10 +17,12 @@ it("knows the new screen of every link of today's that one can show", () => {
     // an alert, a link that was copied, a bookmark from before links had a view
     "/?machine=local&ws=w1&pane=w1%3Ap2&view=chat", "/?machine=build%20box&ws=w1-shop&pane=w1%3Ap2&view=terminal", "/?pane=w1%3Ap2",
     "/?pane=w1%3Ap2&view=chat&file=notes%2Fa%20b.md",
+    "/?ws=w1-shop", "/?machine=desk&pane=w1%3Ap2", "/?ws=w1-shop&pane=w1%3Ap2&settings=alerts",
   ].map(shows)).toEqual([
     "/next/", "/next/", "/next/", "/next/",
     "/next/pane/w1%3Ap2?ws=w1", "/next/pc/build%20box/pane/w1%3Ap2/terminal?ws=w1-shop", "/next/pane/w1%3Ap2",
     "/next/pane/w1%3Ap2/file/notes%2Fa%20b.md",
+    "/next/?ws=w1-shop", "/next/pc/desk/pane/w1%3Ap2?ws=", "/next/pane/w1%3Ap2?ws=w1-shop&settings=alerts",
   ]);
 });
 
@@ -48,8 +50,25 @@ it("means the pane that these screens would open, also where a number was given 
   expect(linkSearch({ ...readLink("?pane=w12%3Ap2"), workspace: "w12", workspaceSlug: "a-very-long-name-of-a" })).toContain("ws=w12-a-very-long-name-of-a");
 });
 
+it("opens the corresponding settings page, including its old names, and an empty workspace form", () => {
+  expect(["menu", "alerts", "integrations", "environments", "devices", "about&section=updates"].map((page) => shows(`/?settings=${page}`))).toEqual([
+    "/next/settings", "/next/settings/alerts", "/next/settings/agents", "/next/settings/devices", "/next/settings/devices", "/next/settings/about",
+  ]);
+  expect(shows("/?new=workspace")).toBe("/next/new");
+  expect(shows("/?new=workspace&machine=home")).toBe("/next/pc/home/new");
+  stand("sessionStorage", { getItem: (key: string) => key === "ovis:new-session-draft:\nlocal\nworkspace" ? "draft" : null });
+  expect(shows("/?new=workspace")).toBeNull();
+});
+
+it("keeps the app's native alert switch available on a PC's page", () => {
+  stand("Capacitor", { isNativePlatform: () => true });
+  expect(shows("/?settings=alerts")).toBeNull();
+  expect(shows("/?pane=w1%3Ap1&settings=alerts")).toBeNull();
+  expect(shows("/?settings=terminal")).toBe("/next/settings/terminal");
+});
+
 it("leaves to today's screens what only those have", () => {
-  for (const address of ["/?settings=alerts", "/?pane=w1%3Ap2&settings=usage&section=plan-limits", "/?new=workspace&cwd=%2Fsrv", "/?read=%2Fa.md&machine=local", "/?pair=123456", "/?file=%2Fa.md", "/#auth=secret", "/?pane=w1%3Ap2#auth=secret", "/#offer=x", "/callback?code=1&state=2", "/?machine=shell-pc-0123456789abcdef0123456789abcdef&pane=w1%3Ap2", "/s/0123456789abcdef0123456789abcdef/"])
+  for (const address of ["/?settings=environments&section=account", "/?settings=remote", "/?settings=about&section=about", "/?settings=unknown", "/?pane=w1%3Ap2&settings=usage&section=plan-limits", "/?new=workspace&cwd=%2Fsrv", "/?new=workspace&agent=shell", "/?new=tab&ws=w1", "/?read=%2Fa.md&machine=local", "/?pair=123456", "/?file=%2Fa.md", "/#auth=secret", "/?pane=w1%3Ap2#auth=secret", "/#offer=x", "/callback?code=1&state=2", "/?machine=shell-pc-0123456789abcdef0123456789abcdef&pane=w1%3Ap2", "/s/0123456789abcdef0123456789abcdef/"])
     expect([address, shows(address)]).toEqual([address, null]);
 });
 
@@ -77,5 +96,5 @@ it("leads whoever came from the new screens for the settings back to them, and t
   expect(ends()).toBe("/next/pane/w1%3Ap4/terminal");
   kept.set(NAMES.VISIT, "/pane/w1%3Ap2");
   expect(leadTo("build box", "w1:p4")).toBe(true);
-  expect(ends()).toBe("/next/pc/build%20box/pane/w1%3Ap4/terminal");
+  expect(ends()).toBe("/next/pc/build%20box/pane/w1%3Ap4/terminal?ws=");
 });

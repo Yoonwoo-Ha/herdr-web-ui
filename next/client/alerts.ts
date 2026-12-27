@@ -16,8 +16,10 @@ export const alertsNow = (): "on" | "page" | "off" => { const failed = recall(FA
 let refused = false;
 // another window has got a new address, or tries to
 window.addEventListener("storage", ({ key }) => { if (key === FAILED) refused = false; });
+/** A PC's own page inside the phone app uses the app's plugin, even where a browser API is present. */
+export const appAlerts = SERVED && (troubled !== undefined || "Capacitor" in window);
 /** An iPhone can only as an app on the home screen, and a page without https nowhere. */
-export const canAlert = (): boolean => SERVED && "Notification" in window && "PushManager" in window && "serviceWorker" in navigator && "locks" in navigator;
+export const canAlert = (): boolean => SERVED && !appAlerts && "Notification" in window && "PushManager" in window && "serviceWorker" in navigator && "locks" in navigator;
 
 /** Only Chrome and what is built from it, on Android and on a PC, may show less after a push than before. */
 const TAKES_BACK = "userAgentData" in navigator;

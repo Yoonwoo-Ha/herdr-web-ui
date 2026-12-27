@@ -12,7 +12,7 @@
  * Anything else fails: text left in the box with no Enter, a duplicate, or changed text. The agents answer from a local
  * model stub (send-conformance/model-stub.ts), so a run spends no tokens and needs no login.
  *
- *   bun run build && OVIS_TEST_CLIENT_DIR=dist bun scripts/send-conformance.ts
+ *   bun run build && OVIS_NEW_FIRST=0 OVIS_TEST_CLIENT_DIR=dist bun scripts/send-conformance.ts
  *
  * SEND_CONFORMANCE_AGENTS (comma-separated: claude,codex,pi,opencode), SEND_CONFORMANCE_WIDTHS (desktop,phone,narrow)
  * and SEND_CONFORMANCE_CASES (a substring of case names) narrow a run; a name none of them knows, or a filter that
