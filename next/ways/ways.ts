@@ -5105,6 +5105,141 @@ export const WAYS: Ways = {
     ok(Math.abs(await rest(page.getByText("The first")) - at) < 2);
   } },
 
+  "a button beside the one to the end leads to the last that one sent, also from further up and where that is not here yet, and not to what others said": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.page = 12;
+    const long = (name: string, n: number): { type: "text"; text: string }[] => Array.from({ length: n }, (_, i) => ({ type: "text", text: `${name} ${i}. ${"many words ".repeat(30)}` }));
+    pc.another("pay", talk({ type: "user", text: "The first" }, ...long("One", 20), { type: "user", text: "The last" }, ...long("Two", 30), { type: "note", of: "session", text: "From another" }, ...long("Three", 4), { type: "note", of: "summary", text: "All of it in short" }, ...long("Four", 8)));
+    // what is further up comes only when it is let
+    let gate = Promise.withResolvers<void>();
+    const fetch = pc.fetch.bind(pc);
+    pc.fetch = async (request, path, query, behind) => { if (path.endsWith("/chat") && query.has("before")) await gate.promise; return fetch(request, path, query, behind); };
+    await open();
+    const log = page.getByRole("log"), mine = page.getByRole("button", { name: "To my last message" }), end = page.getByRole("button", { name: "To the newest" }), last = page.getByText("The last", { exact: true });
+    const below = (): Promise<number> => log.locator(".row", { hasText: "The last" }).evaluate((row) => row.getBoundingClientRect().top - row.closest(".scroller")!.getBoundingClientRect().top);
+    const stands = (): Promise<void> => until(async () => await last.count() === 1 && Math.abs(await below() - 80) < 2);
+    const by = (y: number): Promise<void> => log.evaluate((box, y) => { box.scrollBy(0, y); }, y);
+    await see(page.getByText("Four 7."));
+    equal(await mine.count(), 0);
+    await by(-600);
+    await see(mine);
+    const [one, other] = [(await mine.boundingBox())!, (await end.boundingBox())!];
+    deepEqual([one.y === other.y, one.width, one.height, one.x + one.width < other.x], [true, 44, 44, true]);
+    // it is fetched, and meanwhile they stay where they are. Whoever reads on is not led there any more
+    const read = page.getByText("Four 4."), at = await rest(read);
+    await mine.tap();
+    await until(async () => await mine.getAttribute("aria-busy") === "true");
+    await Bun.sleep(300);
+    ok(Math.abs(await rest(read) - at) < 2);
+    await page.mouse.move(200, 300);
+    await log.dispatchEvent("wheel", { deltaY: -1 });
+    await until(async () => await mine.getAttribute("aria-busy") === "false");
+    await mine.tap();
+    gate.resolve();
+    await stands();
+    equal(await mine.getAttribute("aria-busy"), "false");
+    // once more it stays there
+    await mine.tap();
+    await Bun.sleep(400);
+    await stands();
+    // from further up it leads down to it
+    await until(async () => { await by(-900); return await page.getByText("The first", { exact: true }).count() === 1; });
+    await show(page.getByText("The first", { exact: true }));
+    await mine.tap();
+    await stands();
+    await end.tap();
+    await gone(mine);
+    equal(await leftBelow(log), 0);
+    // where nobody has said anything there is none
+    pc.another("pay", talk({ type: "note", of: "session", text: "From another" }, ...long("Alone", 11)));
+    await see(page.getByText("Alone 10."));
+    await by(-600);
+    await see(end);
+    equal(await mine.count(), 0);
+    // nor is one there before the agent has it
+    const sends = Promise.withResolvers<void>(), answers = pc.fetch.bind(pc);
+    pc.fetch = async (request, path, query, behind) => { if (path.endsWith("/message")) await sends.promise; return answers(request, path, query, behind); };
+    await write(page, "And now this");
+    await until(() => inView(log.getByText("And now this")));
+    await by(-600);
+    await see(end);
+    equal(await mine.count(), 0);
+    sends.resolve();
+    await see(mine);
+  } },
+
+  "after a search the button to the last that one sent leads to that: the one that was found, or a later one in what is left out": { async walk({ page, pc, open }) {
+    const { mine, find, stands } = await searched(page, pc, open, [["Paint it grey", 20], ["Paint it green", 60]]);
+    await find("paint it green");
+    await mine.tap();
+    await stands("Paint it green");
+    pc.another("pay", shed(["Paint it white", 20], ["Paint it red", 60], ["Paint it blue", 60]));
+    await see(page.getByText("blue 59."));
+    await find("paint it red");
+    await mine.tap();
+    await stands("Paint it blue");
+  } },
+
+  "after a search the button to the last that one sent leads to the one that is here where the rest cannot be read": { async walk({ page, pc, open }) {
+    const { mine, find, stands, breaks } = await searched(page, pc, open, [["Paint it grey", 20], ["Paint it green", 60]]);
+    await find("paint it green");
+    breaks();
+    await mine.tap();
+    await stands("Paint it green");
+    // and so each time
+    await page.getByRole("log").evaluate((box) => { box.scrollBy(0, 300); });
+    await mine.tap();
+    await stands("Paint it green");
+  } },
+
+  "a chat that is behind its PC says so after a while, and for how long, until it has caught up; not at a short wait, nor under a busy agent": { async walk({ page, pc, open }) {
+    const { late, times, says, reads, watched } = behind(page, pc), busy = async (name: string, times: number): Promise<void> => { for (let i = 0; i < times; i++) { reads(() => Bun.sleep(400)); says(`${name} ${i}`); await Bun.sleep(250); } };
+    await watched;
+    await open();
+    await see(page.getByText("Line 29."));
+    await busy("quick", 24);
+    await see(page.getByText("News quick 23."));
+    equal(times(), 0);
+    const held = Promise.withResolvers<void>(), line = page.getByText("News quick 23."), at = await rest(line), since = Date.now();
+    reads(() => held.promise);
+    says("late");
+    await see(late);
+    ok(Date.now() - since >= 4_900, `after ${Date.now() - since} ms`);
+    match((await late.textContent())!, /^The chat is behind· [4-9]s$/);
+    // nothing moved for it, and it is over nothing
+    ok(Math.abs(await rest(line) - at) < 2);
+    ok(await late.evaluate((late) => { const { left, top, height } = late.getBoundingClientRect(); return late.contains(document.elementFromPoint(left + 40, top + height / 2)); }));
+    // once it has caught up that is over, though there is always more to come
+    held.resolve();
+    await busy("again", 8);
+    equal(await late.count(), 0);
+    await see(page.getByText("News again 7."));
+    equal(times(), 1);
+  } },
+
+  "a chat that is behind its PC says nothing of that where the PC is gone, or could not tell it": { async walk({ page, pc, open }) {
+    const { late, times, says, reads, watched } = behind(page, pc), held = Promise.withResolvers<void>();
+    await watched;
+    await open();
+    await see(page.getByText("Line 29."));
+    reads(() => held.promise);
+    says("held");
+    await see(late);
+    pc.off = true;
+    pc.cut();
+    await gone(late);
+    pc.off = false;
+    reads(async () => {});
+    held.resolve();
+    await see(page.getByText("News held."));
+    equal(await late.count(), 0);
+    reads(async () => new Response(null, { status: 500 }));
+    says("lost");
+    await page.getByText("The conversation could not be read.").waitFor({ state: "attached" });
+    await Bun.sleep(5_500);
+    equal(times(), 1);
+  } },
+
   "the key to what one said above is there with the first that comes in, also where that stands in the middle of the screen": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.change("pay", { status: "working", since: Date.now() - 600_000 });
@@ -5180,6 +5315,9 @@ export const WAYS: Ways = {
     equal(await at(), `Order ${first}.`);
     later.resolve();
     await leads(`Order ${first - 1}.`);
+    // the button leads past all that to the last of them
+    await page.getByRole("button", { name: "To my last message" }).tap();
+    await leads("The long one");
   } },
 
   "what is opened at the end of a chat is seen clear of the button that leads there, or the chat is at its end with it": { async walk({ page, pc, open }) {
@@ -14868,6 +15006,52 @@ export const gone = (what: Locator): Promise<void> => what.first().waitFor({ sta
 /** Who is to work there, chosen from the list of the form of new work. */
 export const picks = async (page: Page, agent: string): Promise<void> => { await page.getByRole("combobox", { name: "Agent", exact: true }).click(); await page.getByRole("option", { name: agent, exact: true }).click(); };
 const chosenAgent = (page: Page): Promise<string | null> => page.getByRole("combobox", { name: "Agent", exact: true }).textContent();
+
+/** What somebody said each time, and so many answers to it, which begin with its last word. In the end another session wakes the agent: so far the chat reads its newest turn by itself. */
+const shed = (...said: [words: string, answers: number][]): Entry[] => talk(...said.flatMap(([words, answers]) => [{ type: "user" as const, text: words }, ...Array.from({ length: answers }, (_, i) => ({ type: "text" as const, text: `${words.split(" ").at(-1)} ${i}. ${"many words ".repeat(20)}` }))]), { type: "note", of: "session", text: "From another" }, ...Array.from({ length: 8 }, (_, i) => ({ type: "text" as const, text: `Woken ${i}. ${"many words ".repeat(20)}` })));
+/** A long chat of which only the end is here, with none of one's own messages. `find` goes to one, and a little on from there; `stands`: it was brought to the reader; `breaks`: from now on its PC gives no older entries. */
+async function searched(page: Page, pc: ScriptedPc, open: Way["open"], said: [string, number][]) {
+  pc.gone("question:q1");
+  pc.page = 12;
+  pc.another("pay", shed(...said));
+  const fetch = pc.fetch.bind(pc), log = page.getByRole("log");
+  let isBroken = false;
+  pc.fetch = async (request, path, query, behind) => isBroken && path.endsWith("/chat") && query.has("before") ? new Response(null, { status: 502 }) : fetch(request, path, query, behind);
+  await open();
+  await see(page.getByText("Woken 7."));
+  return {
+    mine: page.getByRole("button", { name: "To my last message" }), breaks: (): void => { isBroken = true; },
+    find: async (words: string): Promise<void> => {
+      await page.keyboard.press("ControlOrMeta+Shift+KeyF");
+      const field = page.getByRole("combobox", { name: "Search conversation" });
+      await field.fill(words);
+      await see(page.getByRole("option"));
+      await field.press("Enter");
+      await gone(field);
+      await page.keyboard.press("Escape");
+      await until(async () => await page.locator("[data-gap]").count() === 1);
+      await log.evaluate((box) => { box.scrollBy(0, 300); });
+    },
+    stands: async (words: string): Promise<void> => {
+      let tops: string[] = [];
+      await until(async () => (tops = await log.evaluate((log) => [...log.querySelectorAll(".row")].flatMap((row) => { const own = row.querySelector(".me")?.textContent; return own ? [`${Math.round(row.getBoundingClientRect().top - log.getBoundingClientRect().top)} ${own.slice(0, 14)}`] : []; }))).some((top) => Math.abs(parseInt(top) - 80) < 3 && top.includes(words))).catch(() => { throw new Error(`"${words}" does not stand there: ${tops.join(", ")}`); });
+    },
+  };
+}
+
+/** The chat of an agent at work, whose PC answers for it only after what `reads` was given last, or with that. `times`: how often it was said that it is behind, however short. */
+function behind(page: Page, pc: ScriptedPc) {
+  pc.gone("question:q1");
+  pc.change("pay", { status: "working", since: Date.now() - 600_000 });
+  pc.chats.set("pay", talk({ type: "user", text: "Go" }, ...Array.from({ length: 30 }, (_, i) => ({ type: "text" as const, text: `Line ${i}.` }))));
+  const fetch = pc.fetch.bind(pc), late = page.locator("[data-late]");
+  let first: () => Promise<Response | void> = async () => {}, times = 0;
+  pc.fetch = async (request, path, query, behind) => (path.endsWith("/chat") && await first()) || fetch(request, path, query, behind);
+  const watched = page.exposeFunction("isLate", () => { times += 1; }).then(() => page.addInitScript(() => {
+    new MutationObserver((changes) => { for (const { addedNodes } of changes) for (const node of addedNodes) if (node instanceof Element && (node.matches("[data-late]") || node.querySelector("[data-late]"))) (window as unknown as { isLate(): void }).isLate(); }).observe(document, { subtree: true, childList: true });
+  }));
+  return { late, watched, times: () => times, reads: (now: typeof first): void => { first = now; }, says: (id: string): void => pc.say("pay", { type: "text", id, at: Date.now(), text: `News ${id}.`, update: true }) };
+}
 
 /** Until a screen reader was told this, `times` times. */
 const said = (page: Page, words: string, times = 1): Promise<void> => page.locator("[aria-live=polite]").getByText(words, { exact: true }).nth(times - 1).waitFor({ state: "attached" });

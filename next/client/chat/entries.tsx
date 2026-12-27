@@ -172,7 +172,7 @@ function Given({ words, tool, shared = "" }: { words: string; tool: Tool; shared
 }
 
 /** How long the agent has been at it, by the second. */
-const Elapsed = ({ since }: { since: number }) => <span className="flex-none tabular-nums">· {spent(useNow(1000) - since)}</span>;
+export const Elapsed = ({ since }: { since: number }) => <span className="flex-none tabular-nums">· {spent(useNow(1000) - since)}</span>;
 
 /** In the place of its sign while a tool runs, which may be for minutes: a turn in eight steps. */
 const Turning = () => <i className="flex-none animate-[spin_1.6s_steps(8)_infinite] text-working" aria-hidden><LoaderCircle size={13} /></i>;

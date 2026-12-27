@@ -53,7 +53,7 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer }
   const known = isOn(pc), ofPc = useOfPc(pc);
   useEffect(() => { if (!known) reader.cut(); }, [reader, known]);
   // at first, with each connection, and whenever the PC says that there is more
-  useEffect(() => { if (connected) void reader.read(); }, [reader, connected, pane.chat, pane.status]);
+  useEffect(() => { if (connected) void reader.news(); }, [reader, connected, pane.chat, pane.status]);
   const all = useSyncExternalStore(outbox.subscribe, outbox.items);
   const sent = useMemo(() => all.filter((item) => item.address === address && item.pane === pane.id), [all, address, pane.id]);
   // once its record says that the turn is over, nothing here says any more that it works

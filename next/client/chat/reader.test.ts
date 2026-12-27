@@ -43,6 +43,47 @@ it("keeps what stands before the newest page where the PC tells that anew, but f
   } finally { globalThis.fetch = fetched; }
 });
 
+it("knows since when the PC has something that is not here: until a reading that began after that is answered, and through one that fails", async () => {
+  const fetched = globalThis.fetch, asked: PromiseWithResolvers<Response>[] = [];
+  globalThis.fetch = (() => { const answer = Promise.withResolvers<Response>(); asked.push(answer); return answer.promise; }) as unknown as typeof fetch;
+  const gives = async (): Promise<void> => { while (asked.length === 0) await Promise.resolve(); asked.shift()!.resolve(Response.json({ from: "record", conversation: "c", fresh: false, entries: [], before: null, after: "1", helper: "h" })); };
+  try {
+    setSystemTime(1_000);
+    const reader = new ChatReader("", "p", "h"), told: (number | null)[] = [];
+    reader.subscribe(() => { if (told.at(-1) !== reader.owed()) told.push(reader.owed()); });
+    const first = reader.news();
+    while (asked.length === 0) await Promise.resolve();
+    // what it tells now that reading may not have, and what it tells after that is not older
+    setSystemTime(2_000);
+    void reader.news();
+    setSystemTime(3_000);
+    const second = reader.news();
+    expect(reader.owed()).toBe(1_000);
+    await gives();
+    await first;
+    expect(reader.owed()).toBe(2_000);
+    await gives();
+    await second;
+    expect(reader.owed()).toBeNull();
+    // who only looks again was told of nothing
+    const look = reader.read();
+    expect(reader.owed()).toBeNull();
+    await gives();
+    await look;
+    setSystemTime(4_000);
+    const lost = reader.news();
+    while (asked.length === 0) await Promise.resolve();
+    setSystemTime(30_000);
+    asked.shift()!.reject(new Error("The PC says nothing"));
+    await lost;
+    expect([reader.failed(), reader.owed()]).toEqual([true, 4_000]);
+    const again = reader.read();
+    await gives();
+    await again;
+    expect(told).toEqual([1_000, 2_000, null, 4_000, null]);
+  } finally { setSystemTime(); globalThis.fetch = fetched; }
+});
+
 it("does not know what is new until it was read again, though what failed without its PC is no trouble any more", async () => {
   const fetched = globalThis.fetch;
   let isThere = false;
