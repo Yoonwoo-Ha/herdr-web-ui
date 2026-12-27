@@ -277,6 +277,8 @@ export class ScriptedPc {
   /** So many times more it does not hear that somebody is there. */
   hereFails = 0;
 
+  /** Why no sign-in begins. */
+  signInRefusal: { code: string; message: string } | null = null;
   /** What the sign-in that somebody follows shows now, and all that was asked of it. */
   signIn = { url: null as string | null, user_code: null as string | null, wants_code: false, ended: false, succeeded: undefined as boolean | undefined, account: null as string | null };
   readonly signIns: string[] = [];
@@ -590,6 +592,7 @@ export class ScriptedPc {
   async login(request: Request, path: string): Promise<Response> {
     if (request.method === "GET") return Response.json(this.signIn);
     const asked = await request.json() as Record<string, unknown>;
+    if (path === "" && this.signInRefusal) return Response.json({ error: this.signInRefusal }, { status: 409 });
     this.signIns.push([path, ...Object.values(asked)].filter(Boolean).join(" "));
     if (path === "/code") await this.part("usage/login/code");
     return path || !asked["follow"] ? path ? new Response(null, { status: 204 }) : Response.json({ pane_id: "pay" }) : Response.json({ login_id: "one" });
@@ -839,11 +842,12 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
         if (request.headers.get("x-herdr-machine") !== "1") return Response.json({ error: { code: "invalid_machine_request", message: "Use PC controls from this app" } }, { status: 403 });
         if (request.headers.get(UPDATE_HEADER) !== "1") return Response.json({ error: { code: "forbidden", message: "Only the owner's own signed-in or paired devices can change this PC's PCs, from this app's own page." } }, { status: 403 });
         if (own.watch) return Response.json({ error: { code: "read_only", message: "this device can only watch" } }, { status: 403 });
+        await own.part(pathname);
         if (own.dev.machineFail) return Response.json({ error: { code: "machine_request_failed", message: own.dev.machineFail } }, { status: 500 });
         own.keeps.push([kept, request.method, await request.json().catch(() => null)]);
         return Response.json({ ok: true });
       }
-      if (/^\/api\/(?:machines\/address$|devices(?:\/|$)|relay\/|auth$)/.test(pathname)) await pcs().get("")!.part(pathname);
+      if (/^\/api\/(?:machines\/address$|devices(?:\/|$)|relay\/|auth$|account\/status$)/.test(pathname)) await pcs().get("")!.part(pathname);
       const devicesAnswer = await handleDevicesApi(request, pathname, searchParams, pcs());
       if (devicesAnswer) return devicesAnswer;
       if (pathname.startsWith("/api/fonts")) {

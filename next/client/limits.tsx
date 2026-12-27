@@ -8,6 +8,7 @@ import { within } from "./outbox.ts";
 import { SignIn } from "./signin.tsx";
 import { Mark } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
+import { ownOf } from "./pcs.ts";
 import { fetch } from "./way.ts";
 import { clock, language, percent, since, until } from "./words.ts";
 import { ageOf, hubProblemsOf, noteOf, t } from "./limits-words.ts";
@@ -62,7 +63,7 @@ export function Limits({ pcs, services, chosen, change, now, children }: Shown &
               {services.length === 0 && <p className="py-4 text-center text-xs text-dim">{t.noAccounts}</p>}
               {services.map(([agent, accounts]) => <section key={agent} className="flex flex-col gap-2">
                 <h3 className="flex items-center gap-1.5 px-0.5 text-xs/none font-semibold tracking-tight text-strong"><Mark agent={{ id: agent, name: serviceOf(agent) }} size={15} />{serviceOf(agent)}</h3>
-                <ul className="flex flex-col gap-2.5">{accounts.map((account) => <Card key={account.id} {...{ account, chosen, now, renew }} />)}</ul>
+                <ul className="flex flex-col gap-2.5">{accounts.map((account) => <Card key={account.id} {...{ account, chosen, now }} renew={ownOf(pcs).watch ? undefined : renew} />)}</ul>
               </section>)}
             </div>
             {read > 0 && <p className="flex flex-none items-center gap-1 border-t border-hair px-3 py-1.5 text-2xs text-dim"><Clock size={11} />{since(read, now)}</p>}
@@ -95,7 +96,7 @@ function Source({ pcs, source, change }: { pcs: readonly PcView[]; source: strin
   );
 }
 
-function Card({ account: whole, chosen: { count }, now, renew }: { account: Account; chosen: Choice; now: number; renew: (account: Account) => void }) {
+function Card({ account: whole, chosen: { count }, now, renew }: { account: Account; chosen: Choice; now: number; renew: ((account: Account) => void) | undefined }) {
   const { agent, account, plan, windows, extra, spare, problem, pc, off, read, renew: name } = whole;
   const label = account || t.hubAccount, [open, folded] = foldable(windows, now), [unfolded, setUnfolded] = useState(false), at = label.lastIndexOf("@"), old = off || !isCurrent(whole, now), note = noteOf(whole, now), age = ageOf(whole, now);
   // the first of them is over by now, where nothing newer came
@@ -116,7 +117,7 @@ function Card({ account: whole, chosen: { count }, now, renew }: { account: Acco
       {off && pc !== null && read !== null && <p className="text-xs text-dim">{t.readOn(pc, since(read, now))}</p>}
       {showNote && <p className={`text-xs ${note.quiet ? "text-dim" : "text-blocked"}`}>{note.quiet && age ? `${note.text} · ${age}` : note.text}</p>}
       {age && !(showNote && note.quiet) && <p className="text-xs text-dim">{age}</p>}
-      {name && problem === "signed_out" && <Popover.Close className="relative min-h-7 self-start rounded-md border border-line-strong bg-raised px-3 text-xs font-medium text-strong hover:bg-hover touch:min-h-9 touch:after:absolute touch:after:-inset-1 touch:after:content-['']" aria-label={t.signInAgainTo(`${serviceOf(agent)} · ${label}`)} onClick={() => renew(whole)}>{t.signInAgain}</Popover.Close>}
+      {name && renew && problem === "signed_out" && <Popover.Close className="relative min-h-7 self-start rounded-md border border-line-strong bg-raised px-3 text-xs font-medium text-strong hover:bg-hover touch:min-h-9 touch:after:absolute touch:after:-inset-1 touch:after:content-['']" aria-label={t.signInAgainTo(`${serviceOf(agent)} · ${label}`)} onClick={() => renew(whole)}>{t.signInAgain}</Popover.Close>}
       {open.map((window) => row(window))}
       {folded.length > 0 && <div className="flex flex-col gap-1.5 border-t border-hair pt-1.5">
         <button type="button" aria-expanded={unfolded} aria-label={t.modelLimits} className={`${SMALL} -mx-1 min-w-0 gap-1 px-1 text-left`} onClick={() => setUnfolded(!unfolded)}>{unfolded ? <ChevronDown size={12} className="flex-none" /> : <ChevronRight size={12} className="flex-none" />}

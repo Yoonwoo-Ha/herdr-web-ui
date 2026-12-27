@@ -4463,6 +4463,7 @@ describe("token auth", () => {
     type HealthBody = { auth: HealthAuth; lan_exposure?: LanExposure };
     const health = async (port: number, headers: Record<string, string> = {}): Promise<HealthBody> =>
       (await (await fetch(`http://127.0.0.1:${port}/api/health`, { headers })).json()) as HealthBody;
+    const told = async (port: number): Promise<unknown> => ((await (await fetch(`http://127.0.0.1:${port}/v1/notices`)).json()) as { open?: string }).open;
     const bound = (hostname: string) => {
       const stateDir = mkdtempSync(join(tmpdir(), "herdr-lan-"));
       const instance = createServer({ port: 0, hostname, token: "", stateDir });
@@ -4471,6 +4472,7 @@ describe("token auth", () => {
     const open = bound("0.0.0.0");
     try {
       // bound past this PC, no token, nothing paired: the one state the warning is for
+      expect(await told(open.port)).toBe("0.0.0.0");
       expect((await health(open.port)).lan_exposure).toEqual({ host: "0.0.0.0" });
       // a request that did not get in is told nothing, whatever the server's state: Funnel is the
       // public internet, which is never "open" (apps/host/services/access/access.ts)
@@ -4487,13 +4489,14 @@ describe("token auth", () => {
       expect((await health(open.port, { cookie })).auth).toMatchObject({ authenticated: true, via: "device" });
       expect((await health(open.port)).auth).toMatchObject({ authenticated: true, via: "local" });
       expect((await health(open.port)).lan_exposure).toBeUndefined();
+      expect(await told(open.port)).toBeUndefined();
     } finally {
       await open.stop();
     }
     // the same empty configuration on a loopback bind is unreachable from the network
     const loopback = bound("127.0.0.1");
     try {
-      expect((await health(loopback.port)).lan_exposure).toBeUndefined();
+      expect([(await health(loopback.port)).lan_exposure, await told(loopback.port)]).toEqual([undefined, undefined]);
     } finally {
       await loopback.stop();
     }
