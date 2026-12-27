@@ -2298,7 +2298,9 @@ export const WAYS: Ways = {
     await see(box(other));
     await page.getByRole("button", { name: "Stop" }).tap();
     await until(async () => await box(page).inputValue() === "Theirs");
-    // that tab may not have taken those words into its box yet, as while somebody composes there
+    await until(async () => await box(other).inputValue() === "Theirs");
+    // that tab may not have taken those words into its box yet, as while somebody composes there. And whichever tab is first hands over what waits: here it is the one that stopped the agent
+    await handsNothingOver(other);
     const before = pc.typed.length;
     await write(other, "Mine");
     const clears = other.locator(".mine", { hasText: "Mine" }).getByRole("button", { name: "Clear it and send" });
@@ -2307,6 +2309,23 @@ export const WAYS: Ways = {
     await clears.tap();
     await until(() => pc.typed.length === before + 2);
     deepEqual(pc.typed.slice(before), ["pay clears Theirs", "pay gets Mine"]);
+  } },
+
+  "what a stop gave back goes from the line of the agent with the next message of its tab, also where another tab hands that over": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "working" });
+    pc.back.push({ request: crypto.randomUUID(), text: "Theirs" });
+    await open();
+    const other = await page.context().newPage();
+    await other.goto(page.url());
+    await see(box(other));
+    await page.getByRole("button", { name: "Stop" }).tap();
+    await until(async () => await box(page).inputValue() === "Theirs");
+    await handsNothingOver(page);
+    const before = pc.typed.length;
+    await write(page, "Theirs and mine");
+    await until(() => pc.typed.length === before + 2);
+    deepEqual(pc.typed.slice(before), ["pay clears Theirs", "pay gets Theirs and mine"]);
   } },
 
   "what a stop gave back goes from the box also once the page was loaded again": { async walk({ page, pc, open }) {
@@ -2322,6 +2341,24 @@ export const WAYS: Ways = {
     await page.getByRole("button", { name: "Send", exact: true }).tap();
     await until(() => pc.typed.length === before + 2);
     deepEqual(pc.typed.slice(before), ["pay clears Theirs", "pay gets Theirs"]);
+  } },
+
+  "what a stop gave back goes from the line of the agent with a message that waited for it, also once the page was loaded again": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "working" });
+    pc.back.push({ request: crypto.randomUUID(), text: "Theirs" });
+    await open();
+    await handsNothingOver(page);
+    await write(page, "Mine");
+    await see(page.locator(".mine", { hasText: "Mine" }));
+    // longer than a second tap on the same place would take
+    await Bun.sleep(1_200);
+    await page.getByRole("button", { name: "Stop" }).tap();
+    await until(async () => await box(page).inputValue() === "Theirs");
+    const before = pc.typed.length;
+    await page.reload();
+    await until(() => pc.typed.length === before + 2);
+    deepEqual(pc.typed.slice(before), ["pay clears Theirs", "pay gets Mine"]);
   } },
 
   "what a stop gives back is in the box again with its files, before what was begun since": { async walk({ page, pc, open }) {
@@ -3527,7 +3564,9 @@ export const WAYS: Ways = {
     ok(said.y + said.height <= before[4]!.y && await trouble.evaluate((words: HTMLElement) => words.scrollWidth <= words.clientWidth), "all of it above the box");
     deepEqual(await places(), before);
     // nor while it stops, which a screen reader hears, and which stands there in words where there is room. The keyboard stays away
-    pc.delayMs = 400;
+    const fetch = pc.fetch.bind(pc);
+    let measured = Promise.withResolvers<void>();
+    pc.fetch = async (request, path, query, behind) => { if (path.endsWith("/stop")) await measured.promise; return fetch(request, path, query, behind); };
     await box(page).evaluate((field) => field.blur());
     for (const width of [360, 900]) {
       await page.setViewportSize({ width, height: 740 });
@@ -3535,11 +3574,13 @@ export const WAYS: Ways = {
       await see(stop);
       await rest(all[2]!);
       before = await places();
+      measured = Promise.withResolvers();
       await stop.tap();
       const stopping = page.locator("[role=status]", { hasText: "Stopping…" });
       await stopping.waitFor({ state: "attached" });
       equal((await stopping.boundingBox())!.width > 40, width === 900);
       deepEqual(await places(), before);
+      measured.resolve();
       await gone(stop);
       await gone(trouble);
       deepEqual(await places(), before);
@@ -4688,36 +4729,27 @@ export const WAYS: Ways = {
   "a PC that cannot give the older entries of a chat is left alone for a while, whatever is new, and a press still asks it": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.chats.set("pay", talk(...Array.from({ length: 120 }, (_, i) => ({ type: "text" as const, text: `Line ${i}.` }))));
-    let asked = 0, gives = false;
-    const fetch = pc.fetch.bind(pc);
-    pc.fetch = async (request, path, query, behind) => {
-      if (!path.endsWith("/chat") || !query.has("before") || gives) return fetch(request, path, query, behind);
-      asked += 1;
-      return Response.json({ error: { code: "failed", message: "It cannot be read" } }, { status: 500 });
-    };
+    const older = givesNone(page, pc);
     await open();
     await see(page.getByText("Line 119."));
-    await until(() => asked === 2);
-    for (let i = 0; i < 6; i += 1) {
+    await until(() => older.asked() >= 2);
+    for (let i = 0; i < 9; i += 1) {
       pc.say("pay", ...talk({ type: "text", text: `News ${i}.` }).map((entry) => ({ ...entry, id: `news${i}` })));
       await see(page.getByText(`News ${i}.`));
     }
-    ok(asked <= 4, `asked ${asked} times while six pieces of news came`);
-    gives = true;
-    await page.getByRole("button", { name: "Show earlier messages" }).evaluate((button) => { (button as HTMLElement).click(); });
-    await page.getByText("Line 20.").waitFor({ state: "attached" });
+    older.rested();
+    older.gives = true;
+    // on a slow machine its rest may be over just now, and it has asked by itself
+    const press = page.getByRole("button", { name: "Show earlier messages" }), there = page.getByText("Line 20.");
+    await until(async () => await press.count() + await there.count() > 0);
+    await press.evaluateAll((all) => { (all[0] as HTMLElement | undefined)?.click(); });
+    await there.waitFor({ state: "attached" });
   } },
 
   "a PC that cannot give the older entries is left alone for a while also where the place that somebody left is looked for": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.chats.set("pay", talk(...Array.from({ length: 120 }, (_, i) => ({ type: "text" as const, text: `Line ${i}.` }))));
-    let asked = 0;
-    const fetch = pc.fetch.bind(pc);
-    pc.fetch = async (request, path, query, behind) => {
-      if (!path.endsWith("/chat") || !query.has("before")) return fetch(request, path, query, behind);
-      asked += 1;
-      return Response.json({ error: { code: "failed", message: "It cannot be read" } }, { status: 500 });
-    };
+    const older = givesNone(page, pc);
     await open();
     await see(page.getByText("Line 119."));
     await page.locator(".scroller").evaluate((box) => { box.scrollTop -= 600; });
@@ -4725,17 +4757,17 @@ export const WAYS: Ways = {
     await until(async () => (places = await page.evaluate(() => sessionStorage.getItem("ovis:next-places")) ?? "") !== "");
     // the row they left is further up than what the PC still tells
     await page.addInitScript((places) => { sessionStorage.setItem("ovis:next-places", places); }, places.replace(/"row":"[^"]*"/, '"row":"e3"'));
-    asked = 0;
     await page.reload();
     await see(page.getByText("Line 119."));
-    await until(() => asked >= 2);
-    for (let i = 0; i < 8; i += 1) {
+    await until(() => older.asked() >= 2);
+    for (let i = 0; i < 9; i += 1) {
       pc.say("pay", ...talk({ type: "text", text: `News ${i}.` }).map((entry) => ({ ...entry, id: `news${i}` })));
       await page.getByText(`News ${i}.`).waitFor({ state: "attached" });
       await Bun.sleep(100);
     }
-    // twice and once more for the place, each time with a second try, and on a busy PC again after a while; not for each piece of news
-    ok(asked <= 8, `asked ${asked} times while eight pieces of news came`);
+    // once more for the place
+    await until(() => older.asked() >= 4);
+    older.rested(1);
   } },
 
   "whoever goes up to where a chat begins is shown what is before that, however much an agent did in between": { async walk({ page, pc, open }) {
@@ -15385,6 +15417,25 @@ export const gone = (what: Locator): Promise<void> => what.first().waitFor({ sta
 export const picks = async (page: Page, agent: string): Promise<void> => { await page.getByRole("combobox", { name: "Agent", exact: true }).click(); await page.getByRole("option", { name: agent, exact: true }).click(); };
 const chosenAgent = (page: Page): Promise<string | null> => page.getByRole("combobox", { name: "Agent", exact: true }).textContent();
 
+/** A PC that fails to give older entries until it `gives`. `asked`: how often this page has asked for them. `rested`: no more than it may by now, and `more` times beside that. */
+function givesNone(page: Page, pc: ScriptedPc) {
+  const asks: number[] = [], fetch = pc.fetch.bind(pc), older = {
+    gives: false, asked: (): number => asks.length,
+    // each time with a second try, and after that a rest of 2 s, of 4 s and so on (next/client/chat/reader.ts). A machine that is slow comes to the next time meanwhile
+    rested: (more = 0): void => {
+      const since = Date.now() - asks[0]!;
+      let most = 2 * (1 + more);
+      for (let rest = 2_000, over = rest; over < since; over += rest) { most += 2; rest *= 2; }
+      ok(asks.length <= most, `asked ${asks.length} times in ${since} ms, and not ${most} at most`);
+    },
+  };
+  // what the page before it still asked for is not of this one
+  page.on("framenavigated", () => { asks.length = 0; });
+  page.on("request", (asked) => { const { pathname, searchParams } = new URL(asked.url()); if (pathname.endsWith("/chat") && searchParams.has("before")) asks.push(Date.now()); });
+  pc.fetch = async (request, path, query, behind) => older.gives || !path.endsWith("/chat") || !query.has("before") ? fetch(request, path, query, behind) : Response.json({ error: { code: "failed", message: "It cannot be read" } }, { status: 500 });
+  return older;
+}
+
 /** What somebody said each time, and so many answers to it, which begin with its last word. In the end another session wakes the agent: so far the chat reads its newest turn by itself. */
 const shed = (...said: [words: string, answers: number][]): Entry[] => talk(...said.flatMap(([words, answers]) => [{ type: "user" as const, text: words }, ...Array.from({ length: answers }, (_, i) => ({ type: "text" as const, text: `${words.split(" ").at(-1)} ${i}. ${"many words ".repeat(20)}` }))]), { type: "note", of: "session", text: "From another" }, ...Array.from({ length: 8 }, (_, i) => ({ type: "text" as const, text: `Woken ${i}. ${"many words ".repeat(20)}` })));
 /** A long chat of which only the end is here, with none of one's own messages. `find` goes to one, and a little on from there; `stands`: it was brought to the reader; `breaks`: from now on its PC gives no older entries. */
@@ -15587,6 +15638,8 @@ const blocks = async (on: Page): Promise<unknown> => (on.url() === "about:blank"
   const all = target.result.transaction("kept", "readwrite").objectStore("kept"), more = () => { begun(); if (!ends) all.get("none").onsuccess = more; };
   more();
 }; })`)), letsGo = (on: Page): Promise<unknown> => on.evaluate("ends = true");
+/** The messages of this tab go out by another one that is open: its own never leave it. */
+const handsNothingOver = (page: Page): Promise<unknown> => page.evaluate("{ const { fetch } = window; window.fetch = (to, ...how) => /\\/message$/.test(String(to)) ? new Promise(() => {}) : fetch(to, ...how); }");
 async function write(page: Page, text: string): Promise<void> {
   await box(page).fill(text);
   await page.getByRole("button", { name: "Send", exact: true }).tap();
