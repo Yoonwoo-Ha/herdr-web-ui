@@ -1,6 +1,7 @@
 {
  "question": {
   "text": "The shop opens on Monday, and two ways to pay for a basket are ready.\n\nWhich of them should the new storefront have?",
+  "topic": "Paying",
   "about": null,
   "many": false,
   "write": true,

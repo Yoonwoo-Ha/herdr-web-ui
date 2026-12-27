@@ -54,8 +54,8 @@ const secondsOf = (time: string): number => time.match(/\d+(?:\.\d+)?/g)!.reduce
 const CLOCK_S = 2, LONG_S = 15;
 /** What of a screen counts, as it was at a look: `times` go on by themselves, but by no more than the time that passed. */
 interface Drawn { like: string; times: number[]; at: number }
-/** It is the same question wherever its pointer stands, whatever is chosen, and however long it still waits. */
-const PASSING = { back: undefined, given: undefined, left: undefined };
+/** It is the same question wherever its pointer stands, whatever is chosen, however long it still waits, and however much of its heading a narrow pane shows. */
+const PASSING = { back: undefined, given: undefined, left: undefined, topic: undefined };
 /** `words` without what goes on by itself; the times in them go to `times`. */
 const still = (words: string, times: number[]): string => words.replace(TURNS, "~").replace(TIME, (time) => { times.push(secondsOf(time)); return "~"; });
 /** The same of a question, whose command counts to the letter. Where that is not told apart from the rest, a time may be one of its words: `goesOnly` is for others. */

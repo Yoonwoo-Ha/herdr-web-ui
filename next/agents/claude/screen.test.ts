@@ -114,7 +114,7 @@ it("tells that it asks where its pane has no room for all of the answers, and re
 it("reads what is asked in plan mode as it is asked in any other", () => {
   const [wide, ...others] = [110, 88, 45].map((columns) => question(recorded(`2.1.357-ask-in-plan-${columns}.ansi`)));
   expect(wide).toEqual({
-    text: "The shop opens on Monday, and two ways to pay for a basket are ready.\n\nWhich of them should the new storefront have?", about: null, many: false, write: true, prose: true,
+    text: "The shop opens on Monday, and two ways to pay for a basket are ready.\n\nWhich of them should the new storefront have?", topic: "Paying", about: null, many: false, write: true, prose: true,
     options: [{ id: "1", label: "Guest checkout", detail: "People buy without an account." }, { id: "2", label: "Accounts only", detail: "People sign up first." }],
   });
   for (const other of others) expect(other).toEqual(wide!);

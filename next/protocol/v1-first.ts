@@ -202,6 +202,8 @@ export const Question = z.object({
   command: z.optional(z.string()),
   /** It asks whether to go on with the plan that `about` is, in Markdown. */
   plan: z.optional(z.literal(true)),
+  /** What it is about in a word or two, as the agent calls it: a heading for `text`. */
+  topic: z.optional(z.string()),
   /** Which one it is of several that are asked together, such as `1/2`. */
   place: z.optional(z.string()),
   /** It comes behind the last of those: its one option sends the answers, which `about` tells, also where some have none. */

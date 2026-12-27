@@ -280,12 +280,106 @@ export const WAYS: Ways = {
     await see(page.locator(".answered", { hasText: "Yes · cat > notes.txt" }));
   } },
 
+  "the quick replies stay while one writes, attaches and quotes, a finger high, and whoever was at the end of the chat is there still": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.put({ ...pc.entities.get("pc") as Pc, settings: { showQuickReplies: true } });
+    pc.chats.set("pay", talk(...Array.from({ length: 30 }, (_, i) => ({ type: "text" as const, text: `Line ${i}. More words of it.` }))));
+    await open();
+    const reply = page.getByRole("button", { name: "continue", exact: true }), log = page.locator(".scroller"), stands = async (): Promise<void> => {
+      ok((await reply.boundingBox())!.height >= 44);
+      await until(async () => await leftBelow(log) < 4);
+      equal(await page.getByRole("button", { name: "To the newest" }).count(), 0);
+    };
+    await see(page.getByText("Line 29."));
+    await stands();
+    await page.evaluate(`{ const all = document.createTreeWalker(document.querySelector(".scroller"), NodeFilter.SHOW_TEXT); while (all.nextNode() && !all.currentNode.data.includes("Line 29.")); getSelection().setBaseAndExtent(all.currentNode, 0, all.currentNode, 8); }`);
+    await page.getByRole("button", { name: "Quote", exact: true }).tap();
+    equal(await box(page).inputValue(), "> Line 29.\n\n");
+    await Bun.sleep(300);
+    await stands();
+    await page.locator("input[type=file]").setInputFiles({ name: "shot.png", mimeType: "image/png", buffer: Buffer.from("12345") });
+    await see(page.getByText("shot.png"));
+    await stands();
+    // a file that is dragged over the box shows there while somebody writes in it, too
+    await box(page).focus();
+    const form = page.locator(".composer form"), ring = (): Promise<string> => form.evaluate((form) => getComputedStyle(form).boxShadow), before = await ring();
+    await form.evaluate((form) => { const event = new Event("dragover", { bubbles: true, cancelable: true }); Object.assign(event, { dataTransfer: { types: ["Files"], files: [] } }); form.dispatchEvent(event); });
+    await until(async () => await ring() !== before);
+    // it goes at once, and what is written waits
+    await reply.tap();
+    await until(() => pc.typed.length === 1);
+    deepEqual([pc.typed, await box(page).inputValue()], [["pay gets continue"], "> Line 29.\n\n"]);
+    // the list of commands lies over them, with its heading and the way to close it over the first row
+    await box(page).fill("/");
+    const list = page.getByRole("listbox", { name: "Commands" }), shut = page.getByRole("button", { name: "Close the list" });
+    await see(list);
+    const [first, close, field, menu] = await Promise.all([list.getByRole("option").first(), shut, form, list].map(async (one) => (await one.boundingBox())!)) as [DOMRect, DOMRect, DOMRect, DOMRect];
+    ok(close.y + close.height <= first.y + 1 && field.y - menu.y - menu.height < 16);
+  } },
+
+  "the app opens on a phone in the chat one was in last, and the list one goes to stays, with that chat lit": { async walk({ page, open }) {
+    const list = page.locator(".list"), at = (): string => new URL(page.url()).pathname;
+    // nobody has looked at anything on this device
+    await open("/next/");
+    await see(list);
+    await Bun.sleep(300);
+    equal(at(), "/next/");
+    await open("/next/pane/export");
+    await see(box(page));
+    await open("/next/");
+    await until(() => at() === "/next/pane/export");
+    await see(box(page));
+    await page.locator("a.back").tap();
+    await see(list.locator("[aria-current]").first());
+    equal(at(), "/next/");
+    await page.reload();
+    await see(list);
+    await Bun.sleep(500);
+    equal(at(), "/next/");
+  } },
+
+  "what an agent asks in its own words stands under what it is about, and the line of its step does not say it again": { async walk({ page, pc, open }) {
+    pc.another("pay", talk({ type: "user", text: "Ship it" }, { type: "tool", name: "AskUserQuestion", summary: "Which parts?", ok: null }));
+    pc.gone("question:q1");
+    asks(pc, "pay", inWords({ topic: "Scope", place: "1/2" }));
+    await open();
+    const [topic, asked] = await Promise.all([card(page).getByText("Scope", { exact: true }), card(page).getByRole("heading", { name: "Which parts?" })].map(async (one) => { await see(one); return (await one.boundingBox())!; }));
+    ok(topic!.y + topic!.height <= asked!.y + 1);
+    await until(async () => await page.locator(".work").textContent() === "Needs you ·Question");
+    // down to one line, that is the question
+    await card(page).getByRole("button", { name: "Whole question" }).tap();
+    await gone(card(page).getByText("Scope", { exact: true }));
+    ok(await card(page).getByRole("heading", { name: "Which parts?" }).isVisible());
+  } },
+
+  "a pane without an agent is a terminal by any address, and stays one when somebody starts an agent in it": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const agent = (pc.entities.get("pane:pay") as Pane).agent!, terminal = page.locator("section.terminal"), at = (): string => new URL(page.url()).pathname;
+    pc.change("pay", { agent: null, status: "unknown", folder: "/home/me/shop" });
+    await open();
+    await see(terminal);
+    await until(() => at() === "/next/pane/pay/terminal");
+    // the bar says its folder, and offers no chat that would lead back here
+    await see(page.getByRole("heading", { name: "shop", exact: true }));
+    equal(await page.getByRole("link", { name: "Chat", exact: true }).count(), 0);
+    pc.change("pay", { agent, status: "idle" });
+    await see(page.getByRole("link", { name: "Chat", exact: true }));
+    ok(await terminal.isVisible());
+    // an agent that ends under its chat leaves the terminal, and one that is back its chat
+    await page.getByRole("link", { name: "Chat", exact: true }).tap();
+    await see(box(page));
+    pc.change("pay", { agent: null });
+    await see(terminal);
+    pc.change("pay", { agent });
+    await see(box(page));
+  } },
+
   "a plan is read on its card as it was written, and named in the row of the answer": { async walk({ page, pc, open }) {
     pc.put({ ...push(), text: "Would you like to proceed?", about: `# Faster **builds**\n\n1. Read \`src/shop/app.ts\`\n2. Take [the usual one](https://example.com/other) and https://example.com/told\n3. Delete [the old rows](~/shop/orders.csv)\n\n| Step | Time | Where | Needs | Then | Undone by |\n| --- | ---: | --- | --- | --- | --- |\n| Install | 12 s | packages/storefront | a-lock-file-that-is-there | drop_the_old_orders_table | restore_the_backup |\n\n\`\`\`sh\n${"echo one\n".repeat(40)}rm -rf ${"a-long-folder/".repeat(12)}\n\`\`\`\n`, plan: true });
     pc.onAnswer = () => {};
     await open();
     const card = page.locator(".card");
-    await Promise.all([card.getByRole("heading", { name: "Faster builds" }), card.getByRole("cell", { name: "12 s" })].map(see));
+    await Promise.all([card.getByText("Ready to code?"), card.getByRole("heading", { name: "Faster builds" }), card.getByRole("cell", { name: "12 s" })].map(see));
     // the whole of what somebody says yes to can be read: folders, where a link leads, each line of code to its end and each table to its right side
     equal(await card.locator(".file .whole").first().evaluate((part) => part.getBoundingClientRect().width > 40), true);
     deepEqual(await card.locator("[data-to]").evaluateAll((links) => links.map((link) => getComputedStyle(link, "::after").content.replaceAll('" "', ""))), ['" (https://example.com/other)"', '" (~/shop/orders.csv)"']);
@@ -4313,7 +4407,7 @@ export const WAYS: Ways = {
     await see(answer);
     equal(await work.locator("li button[aria-expanded]").count(), 0);
     asks(pc, "pay");
-    await until(async () => await line.textContent() === "Needs you ·Bash bun test");
+    await until(async () => await line.textContent() === "Needs you ·Command bun test");
     ok(await answer.isVisible());
     // it runs, ends, and the next one waits for a yes: now each has a line of its own
     pc.say("pay", { ...test!, ok: true } as Entry, { type: "tool", id: "next", at: Date.now(), name: "Edit", summary: "/home/me/shop/src/a.ts", ok: null, detail: true });
@@ -7502,10 +7596,10 @@ export const WAYS: Ways = {
     // and has the mark of the agent there
     equal(await row("brave-valley").locator(".mark").count(), 1);
     await open("/next/pane/log");
-    await see(page.getByRole("heading", { name: "로그" }));
-    await open("/next/");
+    await see(page.locator(".pane-terminal"));
+    await page.locator("a.back").tap();
     await see(row("brave-valley"));
-    equal(await row("brave-valley").getAttribute("href"), "/next/pane/log");
+    equal(await row("brave-valley").getAttribute("href"), "/next/pane/log/terminal");
     equal(await row("brave-valley").locator(".mark").count(), 0);
     pc.gone("question:q1");
     pc.change("pay", { status: "idle" });
@@ -7518,7 +7612,7 @@ export const WAYS: Ways = {
     equal(await row("brave-valley").count(), 1);
     await open("/next/pane/pay");
     await see(page.getByRole("heading", { name: "결제 중복 막기" }));
-    await open("/next/");
+    await page.locator("a.back").tap();
     await see(row("checkout-api").getByText("+2"));
     equal(await row("brave-valley").count(), 0);
     const working = row("checkout-api").getByRole("img", { name: "Working" });
@@ -10052,7 +10146,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await page.locator("main a[href='/next/pane/export']").first().tap();
     await see(page.getByRole("heading", { name: "내보내기 버튼" }));
     await gone(page.getByText(/ran here until the restart/));
-    await page.locator("main a[href='/next/pane/pay']").first().tap();
+    await page.locator("main a[href='/next/pane/pay/terminal']").first().tap();
     // and stays in sight while it starts
     pc.delayMs = 1_500;
     await page.getByRole("button", { name: "Restore", exact: true }).tap();
@@ -10081,7 +10175,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
   "a file that was open last stands behind the list of a phone as it was left": { async walk({ page, open }) {
     await open("/next/pane/pay/changes");
     await see(page.getByText("payments.ts").first());
-    await open("/next/");
+    await openList(page, open);
     await see(page.getByRole("dialog"));
     await see(page.getByText("payments.ts").first());
     equal(await page.getByText("This terminal is not open any more.").count(), 0);
@@ -10869,7 +10963,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     // also where one of its files lies over it
     await open("/next/pane/pay/file/README.md");
     await until(async () => await page.title() === "(1) 결제 중복 막기 · Ovis");
-    await open("/next/");
+    await openList(page, open);
     await says(1);
     pc.change("count", { failed: true });
     await says(2);
@@ -11568,6 +11662,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     const other = await context.newPage();
     await other.goto(new URL("/next/", page.url()).href);
     for (const each of [page, other]) { await see(each.locator("body")); await wakes(each); }
+    // it opens in the chat of the first one, and somebody goes to the list there
+    await other.locator("a.back").click();
     await see(other.getByText("landing"));
     asks(pcs.get("mini")!, "flag");
     await until(async () => (await heard(page, other)).length > 0);
@@ -12106,7 +12202,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await page.getByRole("button", { name: "More", exact: true }).tap();
     await see(page.getByRole("button", { name: "Alerts on this device On in the app" }));
     told.length = 0;
-    await open("/next/");
+    await openList(page, open);
     const line = page.getByRole("status").getByText("The push service refused the last alert to this device.");
     await see(line);
     deepEqual(told, ["PUT https://push.example/1"]);
@@ -14272,6 +14368,13 @@ function limitOf(page: Page, pc: ScriptedPc) {
   return { card, button, says, reached };
 }
 const option = (page: Page, nth: number): Locator => card(page).locator(".option").nth(nth - 1);
+/** Opens the app as on a device that has looked at nothing yet: a phone begins at its list there, and else in the chat one was in last. */
+export async function openList(page: Page, open: Way["open"]): Promise<void> {
+  // the page that is left may still write down what it shows
+  await page.addInitScript(() => { if (window.name === "anew") { window.name = ""; localStorage.removeItem("ovis:next-viewed"); } });
+  await page.evaluate(() => { window.name = "anew"; });
+  await open("/next/");
+}
 export const box = (page: Page): Locator => page.locator(".composer textarea");
 /** As if somebody had turned on in today's settings what stands over the message box. */
 const offers = (page: Page): Promise<unknown> => page.addInitScript(`localStorage.setItem("ovis:settings", '{"showQuickReplies":true,"suggestionChip":true}')`);

@@ -14,7 +14,7 @@ import { chatSettings as settings } from "./settings.ts";
 import { spent, t } from "./words.ts";
 import { attachedIn, NAMED, PICTURE, sentAs } from "./attached.ts";
 import { answerOf } from "./card.tsx";
-import { didOf, kindOf, LISTS, ownName, pathsOf, serverOf, workOf } from "./did.ts";
+import { didOf, HELPS, kindOf, LISTS, ownName, pathsOf, serverOf, workOf } from "./did.ts";
 import { FileName } from "./file-name.tsx";
 import { BoxAddress } from "./linked.tsx";
 import { Markdown, Own, PictureAddress, Words } from "./markdown.tsx";
@@ -148,17 +148,19 @@ function Files({ names, of = {}, open = false, called }: { names: readonly strin
 }
 
 const SIGN = { edit: FilePenLine, read: FileText, search: Search, web: Globe, command: SquareTerminal, plan: ListChecks, ask: MessageCircleQuestion, other: Wrench };
-/** A tool in the words of a person: what it did or, while the agent is at it, does, where that is plain from its name. One that waits for a yes did nothing yet: it has only its name. */
+/** A tool in the words of a person: what it did or, while the agent is at it, does, where that is plain from its name. One that waits for a yes did nothing yet, and is called what it is. */
 function told(tool: Tool, working: boolean): { icon: LucideIcon; tint: string; words: string } {
-  const { name, summary, ok } = tool, kind = workOf(tool), own = ownName(name), server = serverOf(name), called = server ? `${server}: ${own}` : name, said = ok !== null ? t.did : working ? t.does : null;
+  const { name, summary, ok } = tool, kind = workOf(tool), own = ownName(name), server = serverOf(name), called = server ? `${server}: ${own}` : name, said = ok !== null ? t.did : working ? t.does : t.waits;
   // of what nobody says what it was given, a word alone would tell nothing
-  const what = kind === "other" || LISTS.test(own) || (summary === name && kind !== "plan" && kind !== "ask") ? null : kind === "edit" && /write|create/i.test(own) ? "write" : kind === "web" ? /search/i.test(own) ? "search" : "read" : kind;
-  return { icon: SIGN[kind], tint: kind === "edit" || kind === "command" ? "text-accent" : "", words: (what && said?.[what]) ?? called };
+  const what = HELPS.test(name) ? "helper" : kind === "other" || LISTS.test(own) || (summary === name && kind !== "plan" && kind !== "ask" && said !== t.waits) ? null : /^exit_?plan/i.test(name) && said === t.waits ? "plan" : kind === "edit" && /write|create/i.test(own) ? "write" : kind === "web" ? /search/i.test(own) ? "search" : "read" : kind;
+  return { icon: SIGN[kind], tint: kind === "edit" || kind === "command" ? "text-accent" : "", words: (what && said[what as keyof typeof said]) ?? called };
 }
 
 /** What a tool did and what it was given: a file or a folder by its name, where `shared` has the ends of those beside it. */
 function Given({ words, tool, shared = "" }: { words: string; tool: Tool; shared?: string }) {
   const paths = pathsOf(tool), { name, summary } = tool, kind = kindOf(name);
+  // the card has what it asks
+  if (kind === "ask" && tool.ok === null) return <span className="min-w-0 flex-1 truncate">{words}</span>;
   // the folder that it looks through: where there is no room for all of it, the first ones go
   if (paths.length === 0 && kind === "search" && /^[^\s:]*[\\/][^\s:]*$/.test(summary)) return <span className="flex min-w-0 flex-1 items-baseline gap-1"><span className="max-w-full flex-none truncate">{words}</span> <span className="truncate font-mono text-xs [direction:rtl]"><bdi dir="ltr">{summary}</bdi></span></span>;
   // words are read as words, and only what a program was given is code
@@ -189,7 +191,7 @@ function counted(tools: readonly Tool[]): string[] {
   const { edited, read, searched, looked, ran, asked, planned, others } = didOf(tools), known = [
     (edited > 0 || read > 0) && t.files(edited, read), searched > 0 && t.searches(searched), looked > 0 && t.lookups(looked), ran > 0 && t.commands(ran), asked && t.did.ask, planned && t.did.plan,
   ].filter((part) => part !== false);
-  return [...known, ...others.length > 2 ? [t.tools(others.reduce((all, [, n]) => all + n, 0), known.length > 0)] : others.map(([name, n]) => n > 1 ? t.times(name, n) : name)];
+  return [...known, ...others.length > 2 ? [t.tools(others.reduce((all, [, n]) => all + n, 0), known.length > 0)] : others.map(([name, n]) => HELPS.test(name) ? t.helpers(n) : n > 1 ? t.times(name, n) : name)];
 }
 
 /** Where the browser's own search opens what it finds, words that are folded away can stand in the page for it. */

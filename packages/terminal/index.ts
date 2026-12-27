@@ -199,7 +199,8 @@ export function openTerminal(host: HTMLElement, options: TerminalOptions) {
     // for what the graphics card draws (webgl/place.ts). Today's screens set only the first one, also each time their window is left: their letters would jump with it
     host.toggleAttribute("data-larger-grid", loose);
     term.setNativeScroll(options.touch && !loose && !fold.active);
-    if (moved || !settled.ready()) return;
+    if (moved) return raise();
+    if (!settled.ready()) return;
     let top = 0;
     if (fold.active || loose) {
       const last = lastRow(), line = grid.offsetHeight / term.rows, edge = (row: number): number => grid.offsetTop + (row + 1) * line;
@@ -209,7 +210,24 @@ export function openTerminal(host: HTMLElement, options: TerminalOptions) {
       stood = { ...at, top, at: text.cursorY, words: wordsOf(text.cursorY) };
     }
     if (Math.abs(host.scrollTop - top) >= 1) layoutScroll(host, () => { host.scrollTop = top; });
+    raise();
     boundInput();
+  };
+  /** What lies over the foot of the terminal, and so far the terminal went up for it: no size changes, so that its program hears of nothing. */
+  let covers: HTMLElement | null = null, raised = 0;
+  const raise = (): void => {
+    let by = 0;
+    // whoever reads further up stays there
+    if (covers && !moved && text.viewportY === text.baseY) {
+      const box = host.getBoundingClientRect(), at = grid.getBoundingClientRect(), line = at.height / term.rows, last = lastRow();
+      const { cursor, row } = (fold.active && fold.edges(last)) || { cursor: at.top - box.top + host.scrollTop + (text.cursorY + 1) * line, row: at.top - box.top + host.scrollTop + (last + 1) * line };
+      const top = box.top + raised - host.scrollTop, needs = Math.ceil(top + row - covers.getBoundingClientRect().top);
+      // the line with the cursor stays in the box, and the text where it is while the cursor goes about in it
+      by = Math.max(0, Math.min(Math.max(raised, needs), Math.floor(cursor - line - host.scrollTop)));
+    }
+    if (by === raised) return;
+    raised = by;
+    host.style.transform = by > 0 ? `translateY(${-by}px)` : "";
   };
   const settled = new SettledCursor(term, () => follow());
   const fold = createTerminalFold(term, host, {
@@ -440,6 +458,11 @@ export function openTerminal(host: HTMLElement, options: TerminalOptions) {
       if (look.lineHeight !== undefined) lineHeight = look.lineHeight;
       fitLineHeight(term, lineHeight);
       fold.sync();
+      follow();
+    },
+    /** Keeps the line with the cursor in sight over `panel`, which lies over the foot of the terminal, until that is gone. */
+    lift: (panel: HTMLElement | null): void => {
+      covers = panel;
       follow();
     },
     /** Whether a grid wider than the box is drawn with its lines broken to the box's width. */

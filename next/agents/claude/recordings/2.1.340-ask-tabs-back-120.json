@@ -1,6 +1,7 @@
 {
  "question": {
   "text": "Which branch should the release come from?",
+  "topic": "Branch",
   "about": null,
   "many": false,
   "write": true,

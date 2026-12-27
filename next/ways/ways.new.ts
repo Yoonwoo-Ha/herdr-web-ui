@@ -118,6 +118,44 @@ export const NEW_WAYS: Ways = {
     await until(async () => await agent(page).textContent() === "Codex");
   } },
 
+  "an agent that was started and ended while nobody looked leaves a terminal, and so does one that never came": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const home = { kind: "workspace" as const, id: "checkout", name: "checkout-api", panes: ["pay", "export", "retry"], tabs: ["pay-tab", "export-tab", "retry-tab"] };
+    let id = "";
+    const shell = (): void => { pc.put({ kind: "pane", id, title: "sh", folder: "/work", agent: null, status: "idle" }); };
+    pc.onChange = (change) => {
+      if (change.do !== "new_tab") return null;
+      home.panes = [...home.panes, id];
+      home.tabs = [...home.tabs, `${id}-tab`];
+      shell();
+      pc.put({ kind: "tab", id: `${id}-tab`, name: null, shape: { pane: id }, alone: null }, home);
+      return id;
+    };
+    const starts = async (one: string): Promise<void> => {
+      id = one;
+      await open("/next/new/checkout");
+      await picks(page, "Codex");
+      await page.getByRole("button", { name: "Start", exact: true }).tap();
+      await until(() => path(page) === `/next/pane/${one}`);
+    }, chat = page.getByRole("link", { name: "Chat", exact: true }), terminal = page.locator("section.terminal");
+    await starts("brief");
+    // they leave before the PC tells of the agent, which ends before they are back
+    await page.locator("a.back").tap();
+    await until(() => path(page) === "/next/");
+    pc.put({ kind: "pane", id, title: "Codex", folder: "/work", agent: { id: "codex", name: "Codex" }, status: "idle" });
+    await see(page.locator(".agents").getByRole("link", { name: "Codex" }));
+    shell();
+    await gone(page.locator(".agents").getByRole("link", { name: "Codex" }));
+    await page.goBack();
+    // at once, and not when the time for one that never comes is over
+    await terminal.waitFor({ timeout: 3_000 });
+    equal(await chat.count(), 0);
+    // of one that the PC never tells of nobody waits for longer than this
+    await starts("never");
+    await terminal.waitFor({ timeout: 15_000 });
+    equal(await chat.count(), 0);
+  } },
+
   "new work opened by its address lies over the list, and leads out to it": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const popup = page.getByRole("dialog", { name: /^New workspace/ });

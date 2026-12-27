@@ -16,7 +16,7 @@ import type { News } from "./news.ts";
 import { Outbox } from "./outbox.ts";
 import { Logo, UNDER, useMarks, useNarrow } from "./parts.tsx";
 import type { PcKept, PcView } from "./pc.ts";
-import { besideOf, canBegin, inNeed, isAway, isOn, lastLooked, linkTo, ownOf, paneOf, pcOf, Pcs, seenWith, shownOf, toldBy, waitingAfter, workspacesOf } from "./pcs.ts";
+import { besideOf, canBegin, hasBegun, inNeed, isAway, isOn, lastLooked, linkTo, ownOf, paneOf, pcOf, Pcs, seenWith, shownOf, toldBy, waitingAfter, workspacesOf } from "./pcs.ts";
 import { ReadMarks } from "./read.ts";
 import { useArrange } from "./screens/agents.tsx";
 import { BoxScreen } from "./screens/box.tsx";
@@ -106,16 +106,26 @@ function App({ all, useNews, outbox, drafts, read }: { all: Pcs; useNews: Later<
   const gone = leads || (pc && missing && (was?.key === key || was?.next === key)) ? was : undefined, pcs = gone && here ? gone.views : views;
   // where nothing stands beside the list of a wide window, what was looked at last does; and what was before that, where its PC now says that it has ended, or does not answer while others do
   const opened = useRef<string>(undefined), came = opened.current === HOME + path;
-  const seeks = !narrow && (!shown || (came && (missing || isAway(views, pc!))));
+  // and the app that is opened on a phone begins there too, until somebody touches it: the list they go to later, or load again there, is what they want
+  const [isFresh, setFresh] = useState(() => path === "/" && set === undefined && history.state === null);
+  const seeks = narrow ? isFresh : !shown || (came && (missing || isAway(views, pc!)));
   const [waited, setWaited] = useState(false);
-  const last = seeks ? lastLooked(views, !waited) : undefined;
-  const waits = seeks && last === undefined && !waited && lastLooked(views, false) !== undefined;
+  const last = seeks ? lastLooked(views, narrow || !waited, !narrow) : undefined;
+  const waits = seeks && !narrow && last === undefined && !waited && lastLooked(views, false) !== undefined;
   useEffect(() => {
     if (!waits) return;
     const timer = setTimeout(() => setWaited(true), WAIT_PC_MS);
     return () => clearTimeout(timer);
   }, [waits]);
   useEffect(() => { if (!seeks && waited) setWaited(false); }, [seeks, waited]);
+  useEffect(() => {
+    if (!isFresh) return;
+    const over = (): void => setFresh(false);
+    if (path !== "/") return over();
+    const timer = setTimeout(over, WAIT_PC_MS), heard = new AbortController();
+    for (const type of ["pointerdown", "keydown"]) addEventListener(type, over, { capture: true, signal: heard.signal });
+    return () => { clearTimeout(timer); heard.abort(); };
+  }, [isFresh, path]);
   useLayoutEffect(() => {
     // its keyboard is for who types nowhere else, nor had begun to in the one before it
     if (last !== undefined) return go(opened.current = last, true, came || cameAlone() || document.activeElement !== document.body);
@@ -177,7 +187,7 @@ function App({ all, useNews, outbox, drafts, read }: { all: Pcs; useNews: Later<
   useEffect(stands, []);
   useKey("waiting", waiting === undefined ? undefined : () => go(waiting));
   // before the list is drawn, whose link to this pane leads to the face one sees
-  if (shown?.Screen === PaneScreen) seenWith(address, at["pane"]!, at["face"] ?? "");
+  if (shown?.Screen === PaneScreen && !(of && at["face"] !== "terminal" && paneOf(of, at["pane"]!)?.agent === null)) seenWith(address, at["pane"]!, at["face"] ?? "");
   const list = (hide?: () => void) => <Held as="list"><List {...given} chosen={chosen} hide={hide} /></Held>;
   const screen = shown ? <Held of={`${!here} ${shown.path}`} as="screen"><shown.Screen {...given} /></Held> : <main className="pane flex h-full bg-panel"><p className="m-auto p-8 text-center text-dim"><Nothing pcs={pcs} /></p></main>;
   // under the open list of a phone it waits: the list itself tells who asks
@@ -303,6 +313,7 @@ async function start(): Promise<void> {
     if (told && told !== taken) { taken = told; import("./taken.ts").then(({ take }) => { if (told === taken) take(told); }, () => { taken = undefined; }).catch((error: unknown) => { console.warn(error); }); }
     read.follow(pcs);
     drafts.follow(pcs);
+    hasBegun(pcs);
     shows?.(pcs);
     const active = pcs.filter(({ twin }) => !twin).map(({ address }) => address), known = own.connection === "live" ? [...active].sort().join("\0") : null;
     if (known !== knownPcs) { knownPcs = known; outbox.know(known === null ? null : new Set(active)); }

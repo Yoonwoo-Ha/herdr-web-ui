@@ -152,8 +152,8 @@ export function besideOf(was: PcView, now: PcView, pane: string): string | undef
   const left = [...tabs.slice(at), ...tabs.slice(0, at).reverse(), newer].map((panes) => panes.filter((id) => paneOf(now, id)));
   return lastOf(now.address, left.find((panes) => panes.length > 0) ?? []);
 }
-/** Where a window goes that was not told where: to the pane that was looked at last on this device, of those there are; where these screens are new to it, to the one today's showed last; else to the first agent of its own PC, or its first terminal. `waits`: wait for a PC that is still connecting instead of skipping to an earlier one. */
-export function lastLooked(pcs: readonly PcView[], waits = true): string | undefined {
+/** Where a window goes that was not told where: to the pane that was looked at last on this device, of those there are; where these screens are new to it, to the one today's showed last; else to the first agent of its own PC, or its first terminal. `waits`: wait for a PC that is still connecting instead of skipping to an earlier one. `guesses`: false for whoever has a list to choose from where nothing was looked at yet. */
+export function lastLooked(pcs: readonly PcView[], waits = true, guesses = true): string | undefined {
   // the page's own PC comes back first, and says a moment later how the others do
   const page = ownOf(pcs), shown = shownOf(pcs), on = shown.filter((pc) => !isAway(pcs, pc) || (pc.connection === "lost" && page.connection === "live"));
   // on app.ovis.sh somebody chose this PC: a pane of another one is not to stand in its place
@@ -168,7 +168,7 @@ export function lastLooked(pcs: readonly PcView[], waits = true): string | undef
   const kept = (saved("ovis:selection") ?? {}) as { machine_id?: string; pane_id?: string; page?: string }, there = kept.page === undefined && kept.pane_id ? held.find(({ address }) => oldName(address) === (kept.machine_id ?? "local")) : undefined;
   // that PC says what it has a moment after this one
   if (waits && there?.connection === "connecting") return undefined;
-  const found = all.find(({ pc, pane }) => pc === there && [pane.id, pane.own].includes(kept.pane_id)) ?? own.find(({ pane }) => pane.agent) ?? own[0];
+  const found = all.find(({ pc, pane }) => pc === there && [pane.id, pane.own].includes(kept.pane_id)) ?? (guesses ? own.find(({ pane }) => pane.agent) ?? own[0] : undefined);
   return found && linkTo(found.pc, found.pane.id);
 }
 /** What a restart ended there, and this device may start again: a terminal that is gone, or in which an agent runs again, offers none. */
@@ -176,6 +176,23 @@ export const stoppedIn = (pc: PcView): Stopped["panes"] => pc.watch || !isOn(pc)
 
 /** The face each pane was looked at with last, since the page was opened. Another one is somebody's choice, and kept where the old client keeps it. */
 const faces = new Map<string, string>(), CHOSEN = "ovis:view:";
+/** Where this page began an agent that the list does not show yet, and until when that is waited for; and where it has shown one. */
+const begun = new Map<string, number>(), talked = new Set<string>(), BEGINS_MS = 10_000;
+export const beginsIn = (address: string, pane: string): void => { begun.set(`${address}|${pane}`, Date.now() + BEGINS_MS); };
+/** So long an agent that was begun there may still come. */
+export const beginsFor = (address: string, pane: string): number => Math.max(0, (begun.get(`${address}|${pane}`) ?? 0) - Date.now());
+/** Where one has come nobody waits for it any more, whichever pane is looked at: it may end before somebody is back. */
+export function hasBegun(pcs: readonly PcView[]): void {
+  for (const key of begun.keys()) { const pc = pcAt(pcs, key); if (pc && paneOf(pc, key.slice(pc.address.length + 1))?.agent) begun.delete(key); }
+}
+/** A chat needs somebody to talk with: a pane that has no agent is a terminal, whatever face its address names. */
+export const isShell = (address: string, { id, agent }: Pane): boolean => agent === null && beginsFor(address, id) === 0;
+/** Whether it was one all along. Where an agent ended its chat is there again with the next one; in a shell the terminal stays when somebody starts one. */
+export function wasShell(address: string, pane: Pane): boolean {
+  const key = `${address}|${pane.id}`;
+  if (pane.agent) talked.add(key);
+  return isShell(address, pane) && !talked.has(key);
+}
 export function seenWith(address: string, pane: string, face: string): void {
   const chat = `${address}|${pane}`;
   if ((faces.get(chat) ?? face) !== face) remember(CHOSEN + oldPane(chat), face || "chat");

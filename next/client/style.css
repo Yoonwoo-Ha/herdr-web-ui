@@ -94,6 +94,8 @@ li[data-drawn] { opacity: .55; }
 li[data-line] { position: relative; z-index: 1; }
 li[data-line="before"] > a, li[data-line="before"] > div > a { box-shadow: inset 0 2px 0 var(--accent); }
 li[data-line="after"] { box-shadow: 0 2px 0 var(--accent); }
+/* quieter than the browser's own blue, and the words in it stay as strong as they were */
+::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); color: var(--strong); }
 ::placeholder { color: var(--dim); opacity: 1; }
 /* with no layer of its own Safari draws a hint anew only where the words stood that were sent */
 textarea::placeholder { transform: translateZ(0); }

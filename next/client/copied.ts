@@ -11,7 +11,7 @@ let line: HTMLElement | undefined, timer: ReturnType<typeof setTimeout>;
 /** Says it over whatever is open, for a moment. The line stands there without a word before: a screen reader reads what is said in it, and not what comes with it. */
 export function tell(what: keyof typeof WORDS): void {
   // a dialog that opens hides what is behind it from a screen reader, but nothing that says so of itself
-  line ??= document.body.appendChild(Object.assign(document.createElement("p"), { role: "status", ariaLive: "polite", className: "pointer-events-none fixed inset-x-0 bottom-28 z-50 mx-auto w-max max-w-[90%] rounded-full border border-hair-strong bg-raised px-3 py-1.5 text-sm shadow-card empty:opacity-0" }));
+  line ??= document.body.appendChild(Object.assign(document.createElement("p"), { role: "status", ariaLive: "polite", className: "pointer-events-none fixed inset-x-0 top-[calc(var(--top)+.375rem)] z-50 mx-auto w-max max-w-[90%] rounded-full border border-hair-strong bg-raised px-3 py-1.5 text-sm shadow-card empty:opacity-0" }));
   const said = line;
   clearTimeout(timer);
   said.textContent = "";

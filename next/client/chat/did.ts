@@ -8,6 +8,8 @@ export type Kind = "edit" | "read" | "search" | "web" | "command" | "plan" | "as
 export const ownName = (name: string): string => /^mcp__.+?__(.+)$/.exec(name)?.[1] ?? name.split("__").at(-1)!;
 export const serverOf = (name: string): string | null => /^mcp__(.+?)__/.exec(name)?.[1]!.replace(/^claude_ai_(?=.)/, "").replace(/^plugin_(.+)$/, (_, own: string) => /^(.+)_\1$/.exec(own)?.[1] ?? own) ?? null;
 
+/** It hands work to a helper, by the names Claude Code, Oh My Pi and OpenCode give that. */
+export const HELPS = /^(?:agent|task)$/i;
 /** It lists a folder. */
 export const LISTS = /^(?:ls|list(?:_dir|_directory|_files)?)$/i;
 /** With these an agent goes on with a command that runs: it types into it, or waits for what it prints. */

@@ -1,6 +1,7 @@
 {
  "question": {
   "text": "Which parts should I build first?",
+  "topic": "Parts",
   "about": null,
   "many": true,
   "write": true,

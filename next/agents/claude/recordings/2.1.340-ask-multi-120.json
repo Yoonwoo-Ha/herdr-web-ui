@@ -1,6 +1,7 @@
 {
  "question": {
   "text": "Which checks should run before the release?",
+  "topic": "Checks",
   "about": null,
   "many": true,
   "write": true,

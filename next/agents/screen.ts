@@ -148,11 +148,11 @@ export function dedented(lines: readonly string[]): string {
 /** `color`, and `back` behind it, as the terminal was told them; empty for its own. */
 export interface Cell { char: string; bold: boolean; dim: boolean; italic: boolean; inverse: boolean; color: string; back: string }
 
-/** How many tabs stand in a row, and how many before the one that is shown, which only its colours tell, or else that it is bold; null where none is. */
-export function tabsIn(row: readonly Cell[]): { before: number; all: number } | null {
+/** How many tabs stand in a row, how many before the one that is shown, and its name, which only its colours tell, or else that it is bold; null where none is. */
+export function tabsIn(row: readonly Cell[]): { before: number; all: number; name: string } | null {
   const own = row.findIndex(({ inverse, back }) => inverse || back !== row[0]!.back), shown = own < 0 ? row.findIndex(({ bold }) => bold) : own;
-  const count = (cells: readonly Cell[]): number => cells.map(({ char }) => char).join("").split(/ {2,}/).filter((name) => name.trim()).length;
-  return shown < 0 ? null : { before: count(row.slice(0, shown)), all: count(row) };
+  const names = (cells: readonly Cell[]): string[] => cells.map(({ char }) => char).join("").split(/ {2,}/).flatMap((name) => name.trim() || []), before = names(row.slice(0, shown)).length, all = names(row);
+  return shown < 0 ? null : { before, all: all.length, name: all[before] ?? "" };
 }
 
 /** Which of `all` questions the one at `at` is, from 1 on. One alone has no place, nor has what stands behind the last. */

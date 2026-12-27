@@ -1,6 +1,7 @@
 {
  "question": {
   "text": "Should the nightly backup also copy the uploaded photos to the second disk, so a failed disk loses nothing that users added since the last full copy?",
+  "topic": "Backups",
   "about": null,
   "many": false,
   "write": true,

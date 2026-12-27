@@ -1,6 +1,7 @@
 {
  "question": {
   "text": "Which **database** should the shop use?\n\n- It must run on *one* machine, also where nobody has set up anything beside it and there is little room\n- It must keep `backups`\n- It must be fast",
+  "topic": "Database",
   "about": null,
   "many": false,
   "write": true,

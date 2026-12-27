@@ -2,7 +2,7 @@ import { deepEqual, equal, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
 import type { Pc } from "../protocol/v1.ts";
 import { fingers, keyboard, middle, wordAt } from "./ways.terminal.ts";
-import { gone, see, tap, until, type Ways } from "./ways.ts";
+import { gone, openList, see, tap, until, type Ways } from "./ways.ts";
 
 type At = [x: number, y: number];
 const list = (page: Page): Locator => page.getByRole("dialog", { name: "Workspaces" });
@@ -407,7 +407,7 @@ export const THUMB_WAYS: Ways = {
     await until(() => path(page) === pane);
     await see(more);
     ok(!await sheet.isVisible());
-    await open("/next/");
+    await openList(page, open);
     await tap(page.getByRole("button", { name: /^PCs/ }));
     await tap(page.getByRole("button", { name: "Add a PC" }));
     // the devices have a page here
@@ -460,7 +460,7 @@ export const THUMB_WAYS: Ways = {
     ok(!await back());
     await until(() => path(page) === "/next/pane/pay/chat");
     // also where the list is the first place, before which there is no page of Ovis
-    await open("/next/");
+    await openList(page, open);
     await tap(page.locator(".agents").getByRole("link", { name: "결제 중복 막기" }));
     await until(async () => path(page).startsWith("/next/pane/pay") && await away(page));
     await ready(page);
@@ -622,7 +622,7 @@ export const THUMB_WAYS: Ways = {
     await name.press("Enter");
     await until(() => pc.layouts.length === 1);
     deepEqual(pc.layouts[0], { do: "name", pane: "pay", name: "Paying" });
-    await open("/next/");
+    await openList(page, open);
     await tap(list(page).getByRole("button", { name: "Actions for checkout-api" }).first());
     await see(page.getByRole("dialog", { name: "checkout-api" }).getByText("Rename workspace", { exact: true }));
     equal(path(page), "/next/");
@@ -740,7 +740,7 @@ export const THUMB_WAYS: Ways = {
     pc.change("pay", { agent: null, status: "unknown" });
     pc.put({ ...pc.entities.get("pc") as Pc, stopped: { restart: "r1", panes: [{ pane: "pay", agent: { id: "claude", name: "Claude" }, at: Date.now() - 60_000 }] } });
     await page.setViewportSize({ width: 390, height: 844 });
-    await open("/next/");
+    await openList(page, open);
     await see(page.locator(".list").getByText("1 agent session was stopped by the restart."));
     deepEqual(await safeInsideList(), []);
   } },
