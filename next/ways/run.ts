@@ -58,10 +58,16 @@ const browsers = ([["chromium", chromium], ["webkit", webkit]] as const).filter(
 /** Of each engine; more than the processor has room for, and taps come late. */
 const AT_ONCE = Math.min(6, Math.ceil(availableParallelism() / browsers.length));
 
+/** The zone where it is about noon now. The sign of its name is the other way round: Etc/GMT-3 is three hours ahead. */
+function noonZone(): string {
+  const ahead = 12 - new Date().getUTCHours();
+  return `Etc/GMT${ahead > 0 ? "-" : "+"}${Math.abs(ahead)}`;
+}
+
 async function walk(browser: Browser, way: Ways[string], first: boolean): Promise<void> {
   const pcs = shop(), server = serve(() => pcs, DIST, 0, first);
   const { device } = way, touch = device?.touch !== 0;
-  const context = await browser.newContext({ viewport: way.size ?? { width: 390, height: 844 }, hasTouch: touch, isMobile: touch, locale: "en-US", ...device?.userAgent ? { userAgent: device.userAgent } : {} });
+  const context = await browser.newContext({ viewport: way.size ?? { width: 390, height: 844 }, hasTouch: touch, isMobile: touch, locale: "en-US", ...way.noon ? { timezoneId: noonZone() } : {}, ...device?.userAgent ? { userAgent: device.userAgent } : {} });
   if (device) await context.addInitScript(({ platform, touch }) => {
     Object.defineProperty(navigator, "platform", { get: () => platform });
     Object.defineProperty(navigator, "maxTouchPoints", { get: () => touch });

@@ -10,7 +10,7 @@ import { push, talk } from "./shop.ts";
 
 /** The ways people use the client. Each stands for a promise somebody relies on; the faults they once met are in the names. */
 /** `device`: what the page takes itself to be on, over a phone; `on`: the one browser that has it; `both`: something in it differs where the PC opens today's screens and not these `first`; `noise`: faults that are not Ovis's. */
-export type Ways = Record<string, { size?: { width: number; height: number }; on?: "chromium" | "webkit"; device?: Device; noise?: RegExp } & ({ both?: never; walk(way: Way): Promise<void> } | { both: true; walk(way: Way & { first: boolean }): Promise<void> })>;
+export type Ways = Record<string, { size?: { width: number; height: number }; on?: "chromium" | "webkit"; device?: Device; noise?: RegExp; /** It is about noon where the page is: a time some minutes from now is of the same day. */ noon?: true } & ({ both?: never; walk(way: Way): Promise<void> } | { both: true; walk(way: Way & { first: boolean }): Promise<void> })>;
 export interface Device { userAgent?: string; platform: string; touch: number }
 /** The last words of a chat, looked at after every frame: before it is drawn they may still be put back. */
 async function still({ page, pc, open }: Way): Promise<void> {
@@ -1664,7 +1664,7 @@ export const WAYS: Ways = {
     ok(inside);
   } },
 
-  "a usage limit is told in plain words with the time it opens, and an agent goes on after it once, where somebody asked for that": { async walk({ page, pc, open }) {
+  "a usage limit is told in plain words with the time it opens, and an agent goes on after it once, where somebody asked for that": { noon: true, async walk({ page, pc, open }) {
     const { card, button, says, reached } = limitOf(page, pc);
     reached(Date.now() + 170_000);
     await open();
@@ -1715,7 +1715,7 @@ export const WAYS: Ways = {
     deepEqual(pc.typed.slice(3), ["pay gets continue"]);
   } },
 
-  "of the card of a usage limit no press is taken for another one, and what did not come of one is told until it is known": { async walk({ page, pc, open }) {
+  "of the card of a usage limit no press is taken for another one, and what did not come of one is told until it is known": { noon: true, async walk({ page, pc, open }) {
     const { card, button, says, reached } = limitOf(page, pc), alert = card.getByRole("alert"), click = (name: string): Promise<void> => button(name).evaluate((element) => { (element as unknown as { click(): void }).click(); });
     pc.gone("question:q1");
     reached(Date.now() + 170_000);
@@ -1795,7 +1795,7 @@ export const WAYS: Ways = {
     equal(pc.typed.length, 3);
   } },
 
-  "a device that may only watch sees how a usage limit stands, and no button": { async walk({ page, pc, open }) {
+  "a device that may only watch sees how a usage limit stands, and no button": { noon: true, async walk({ page, pc, open }) {
     pc.watch = true;
     pc.gone("question:q1");
     const { card, reached } = limitOf(page, pc);
