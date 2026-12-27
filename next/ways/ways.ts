@@ -2286,6 +2286,27 @@ export const WAYS: Ways = {
     deepEqual(pc.typed, ["pay clears half a thought", "pay gets Fix it"]);
   } },
 
+  "what a stop in another tab gave back goes from the line of the agent only once somebody here says so": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "working" });
+    pc.back.push({ request: crypto.randomUUID(), text: "Theirs" });
+    await open();
+    const other = await page.context().newPage();
+    await other.goto(page.url());
+    await see(box(other));
+    await page.getByRole("button", { name: "Stop" }).tap();
+    await until(async () => await box(page).inputValue() === "Theirs");
+    // that tab may not have taken those words into its box yet, as while somebody composes there
+    const before = pc.typed.length;
+    await write(other, "Mine");
+    const clears = other.locator(".mine", { hasText: "Mine" }).getByRole("button", { name: "Clear it and send" });
+    await see(clears);
+    deepEqual(pc.typed.slice(before), []);
+    await clears.tap();
+    await until(() => pc.typed.length === before + 2);
+    deepEqual(pc.typed.slice(before), ["pay clears Theirs", "pay gets Mine"]);
+  } },
+
   "what a stop gave back goes from the box also once the page was loaded again": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.change("pay", { status: "working" });

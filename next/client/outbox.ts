@@ -388,17 +388,27 @@ export class Outbox {
  * They come into the box, and what goes there after them takes their place. Where its answer was lost nobody saw them, and they stay.
  */
 const stops = new Map<string, Promise<string | undefined>>();
-/** The last of them, for a page that is loaded again: the words are still in its box then. Its PC takes it once, so an old one does nothing. */
+/**
+ * The last of them, for a page that is loaded again: the words are still in its box then. Its PC takes it once, so an old one does nothing.
+ * No other tab that is open hears of it: it may not have taken those words into its box yet, and is asked before they go from the line.
+ * One that is duplicated later has it too, and is as a page that is loaded again.
+ */
 const STOP = "ovis:next-stop";
 function lastStop(chat: string): string | undefined {
-  const [of, request] = recall(STOP)?.split(" ") ?? [];
-  return of === encodeURIComponent(chat) ? request : undefined;
+  try {
+    const [of, request] = sessionStorage.getItem(STOP)?.split(" ") ?? [];
+    return of === encodeURIComponent(chat) ? request : undefined;
+  } catch { return undefined; }
 }
 export const stopOf = async (chat: string): Promise<string | undefined> => stops.has(chat) ? stops.get(chat) : lastStop(chat);
 /** `gave`: whether that stop put words back. One that did not leaves those of the one before in the box. */
 export function stopsWith(chat: string, request: string, gave: Promise<boolean>): void {
   const before = stopOf(chat);
-  stops.set(chat, gave.then((has) => { if (has) remember(STOP, `${encodeURIComponent(chat)} ${request}`); return has ? request : before; }));
+  stops.set(chat, gave.then((has) => {
+    if (!has) return before;
+    try { sessionStorage.setItem(STOP, `${encodeURIComponent(chat)} ${request}`); } catch { /* until the page is closed */ }
+    return request;
+  }));
 }
 
 /**
