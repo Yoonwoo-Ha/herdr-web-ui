@@ -6,7 +6,7 @@ import { alertsNow, alertTrouble, stayOn, TURNED } from "./alerts.ts";
 import { Beside } from "./beside.tsx";
 import { askAhead } from "./chat/ahead.ts";
 import { Drafts } from "./drafts.ts";
-import { cameAlone, drawn, go, isLeaving, led, onNavigate, removed } from "./go.ts";
+import { cameAlone, drawn, go, isLeaving, isOver, led, onNavigate, removed } from "./go.ts";
 import { Broke, Held, useBroken } from "./held.tsx";
 import { arrive, tellHere } from "./here.ts";
 import { keptUnder, STORE_MS } from "./kept.ts";
@@ -90,7 +90,7 @@ window.addEventListener("keydown", (event) => {
 let stands!: () => void;
 const standing = new Promise<void>((resolve) => { stands = resolve; });
 
-function App({ all, useNews, outbox, drafts, read }: { all: Pcs; useNews: Later<News> } & Pick<ScreenProps, "outbox" | "drafts" | "read">) {
+function App({ all, useNews, outbox, drafts, read, workspaceLink }: { all: Pcs; useNews: Later<News>; workspaceLink: boolean } & Pick<ScreenProps, "outbox" | "drafts" | "read">) {
   const views = useSyncExternalStore(all.subscribe, all.views);
   // `set`: the address of what lies over the screen at `path`, the settings or new work
   const [path, set] = useSyncExternalStore(onNavigate, () => [...new Set([drawn(), screenAt(location.href)])].map((at) => at.slice(HOME.length)).join(" ")).split(" ") as [string, string?];
@@ -111,8 +111,14 @@ function App({ all, useNews, outbox, drafts, read }: { all: Pcs; useNews: Later<
   const opened = useRef<string>(undefined), came = opened.current === HOME + path;
   // and the app that is opened on a phone begins there too, until somebody touches it: the list they go to later, or load again there, is what they want
   const [isFresh, setFresh] = useState(() => path === "/" && set === undefined && history.state === null);
-  // An earlier bookmark can name just a workspace. Wait for its front pane before restoring another one.
-  const seeks = (narrow ? isFresh : !shown || (came && (missing || isAway(views, pc!)))) && !new URLSearchParams(location.search).has("ws");
+  // Settings take the query out of the address before the PC may have answered. A workspace bookmark owns the
+  // initial selection until its pane opens or somebody picks another one. A closed workspace stays on the list.
+  const finding = useRef(workspaceLink);
+  // A pane in the address can be gone. Only a pane the PC confirms ends the wait.
+  useLayoutEffect(() => {
+    if (finding.current && here && pc?.connection === "live" && !pcOf(pc)?.problem && paneOf(pc, here.at["pane"]!)) finding.current = false;
+  });
+  const seeks = !finding.current && (narrow ? isFresh : !shown || (came && (missing || isAway(views, pc!))));
   const [waited, setWaited] = useState(false);
   const last = seeks ? lastLooked(views, narrow || !waited, !narrow) : undefined;
   const waits = seeks && !narrow && last === undefined && !waited && lastLooked(views, false) !== undefined;
@@ -324,13 +330,13 @@ async function start(): Promise<void> {
   // an iPad, which may have an app in a window
   if ("ongesturestart" in window && navigator.maxTouchPoints > 1) import("./window-buttons.ts").catch(() => {});
   /** To the pane that an alert or a link names, which may be another one by now: once the PCs are known. */
-  let named: [string, string] | undefined, lead = (...to: [string, string]): void => { named = to; };
+  let named: [string, string | null] | undefined, lead = (...to: [string, string | null]): void => { named = to; };
   // somebody tapped an alert, which may be while this still starts
   navigator.serviceWorker?.addEventListener("message", ({ data }: MessageEvent<{ open?: string }>) => { if (data.open?.startsWith(`${HOME}/`)) {
     const { pathname, searchParams } = new URL(data.open, location.href), ws = searchParams.get("ws");
     arrive();
     go(pathname);
-    if (ws !== null) lead(pathname, ws);
+    lead(pathname, ws);
   } });
   // and a phone app that shows this page says it so, as it does to today's. Whoever hands in the way hears it themselves
   if (SERVED) window.addEventListener("ovis-select-pane", (event) => {
@@ -339,7 +345,7 @@ async function start(): Promise<void> {
     arrive();
     const path = `${HOME}${pc && pc !== "local" ? `/pc/${encodeURIComponent(pc)}` : ""}/pane/${encodeURIComponent(pane)}`;
     go(path);
-    if (ws) lead(path, ws);
+    lead(path, ws ?? null);
   });
   const draftsReady = Drafts.open();
   const [before, outbox, drafts, read] = await Promise.all([
@@ -357,7 +363,8 @@ async function start(): Promise<void> {
   ]);
   const all = new Pcs(before, settings.usage), begun = screenAt(location.href);
   // Opening settings moves the pane into history. An access gate loads a different page and needs both pieces.
-  const query = new URLSearchParams(location.search), bookmark = query.has("settings") ? begun.slice(HOME.length) + location.search : undefined;
+  const query = new URLSearchParams(location.search);
+  let bookmark = query.has("settings") ? begun.slice(HOME.length) + location.search : undefined;
   drafts.follow(all.views());
 
   let live = "", knownPcs: string | null = null, leaving = false, onIcon: number | undefined, taken: object | undefined;
@@ -378,7 +385,9 @@ async function start(): Promise<void> {
     if (now !== live) { live = now; outbox.wake(); void first.then(fetchChat); }
     const waiting = inNeed(pcs);
     // today's Ovis asks who this is, and leads back here. Whoever hands in the way sees to it themselves
-    if (FIRST_HERE && SERVED && own.connection === "signed_out") unlock(bookmark && drawn() === begun ? bookmark : undefined);
+    // Only the initial access gate needs the bookmark. Later sign-ins return to the current screen.
+    if (bookmark && (own.connection === "live" || !isOver() || drawn() !== begun)) bookmark = undefined;
+    if (FIRST_HERE && SERVED && own.connection === "signed_out") unlock(bookmark);
     if (SERVED && own.connection === "update" && !leaving) {
       leaving = true;
       // nothing more can be begun here, and what was typed into a terminal goes into its line
@@ -424,7 +433,7 @@ async function start(): Promise<void> {
   const ask = (): void => { if (SERVED && !document.hidden) alertTrouble().catch(warn); };
   void stayOn().catch(warn).then(ask);
   document.addEventListener("visibilitychange", ask);
-  root.render(<StrictMode><Held as="page"><App all={all} useNews={useNews} outbox={outbox} drafts={drafts} read={read} /></Held></StrictMode>);
+  root.render(<StrictMode><Held as="page"><App all={all} useNews={useNews} outbox={outbox} drafts={drafts} read={read} workspaceLink={ws !== null} /></Held></StrictMode>);
 }
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const at = screenAt(location.href).slice(HOME.length), opened = match("/pane/:pane", at);

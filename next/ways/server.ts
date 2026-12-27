@@ -802,6 +802,7 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
       const [, looksAt, what] = /^\/v1\/panes\/([^/]+)\/(terminal|browser)$/.exec(path ?? "") ?? [], pc = looksAt && pcs().get(other ?? ""), pane = decodeURIComponent(looksAt ?? "");
       if (pc) return !pc.off && server.upgrade(request, { data: { ...what === "browser" ? { browser: pc.browser(pane) } : { terminal: pc.terminal(pane) }, query: searchParams } }) ? undefined : new Response(null, { status: 502 });
       // an Ovis from before these screens answers with its page whatever it does not know
+      if (pathname === "/" && pcs().get("")!.old) return new Response("<!doctype html><title>Ovis</title>The earlier screens", { headers: { "content-type": "text/html" } });
       if (path && pcs().get("")!.old) return new Response("<!doctype html>", { headers: { "content-type": "text/html" } });
       const news = path === "/v1/events" && request.headers.has("upgrade") ? pcs().get(other ?? "") : undefined;
       if (news && !news.hung) return !news.off && !news.requests && server.upgrade(request, { data: telling(news.events(searchParams, pcs())) }) ? undefined : new Response(null, { status: 502 });

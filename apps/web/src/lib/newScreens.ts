@@ -106,10 +106,12 @@ export function goOn(): boolean {
 }
 
 /** Somebody pressed for the new screens: at the pane that is shown, and from now on. */
-export function openNew(): void {
+export function openNew(replace = (url: string): void => goTo(url, true)): void {
   keep(device, SCREENS, null);
   setVisit(null);
-  goTo(there(), false);
+  // Replace only an entry that would send Back straight to the new screens again.
+  const forwards = served() && !chosen() ? newAddress(location) : null;
+  if (forwards) replace(forwards); else goTo(there(), false);
 }
 
 /** The new screen that somebody came from for something, and goes back to when that is done. In the shell its page may be that of another PC. */

@@ -223,13 +223,13 @@ export function onHistoryEntryMade(listener: (over: string | undefined) => void)
 }
 
 /** The page a sheet's item leaves for (leavePageFromSheet), loaded once no step of a closing sheet is to come or on its way. */
-let departure: string | null = null;
+let departure: { url: string; replace: boolean } | null = null;
 
 function depart(): void {
   if (departure === null || stepping !== null || leaving.size > 0) return;
-  const url = departure;
+  const { url, replace } = departure;
   departure = null;
-  if (owned(window.history.state)) window.location.replace(url);
+  if (replace || owned(window.history.state)) window.location.replace(url);
   else window.location.assign(url);
 }
 
@@ -241,9 +241,10 @@ function depart(): void {
  * new page, which brings this one back. With no sheet's entry here, nor a step on its way, it loads at once. Where the
  * entry is still a sheet's that stays up under the closed one (a terminal peek), the new page takes that entry: pushed
  * over it, Back would land on a copy of this page with nothing up, and one more Back on this page again.
+ * With `replace`, also replace the underlying page once the sheet has gone, as when switching clients.
  */
-export function leavePageFromSheet(url: string): void {
-  departure = url;
+export function leavePageFromSheet(url: string, replace = false): void {
+  departure = { url, replace };
   if (!owned(window.history.state)) depart();
 }
 

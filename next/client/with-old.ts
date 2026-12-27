@@ -1,11 +1,12 @@
+import { FIRST } from "../protocol/first.ts";
 import type { Drafts } from "./drafts.ts";
 import { inWords } from "./earlier.ts";
 import { inTime, STORE_MS } from "./kept.ts";
 import { toEarlier } from "./linked.ts";
-import { isOpen, type Outbox, PASTED } from "./outbox.ts";
+import { isOpen, type Outbox, PASTED, within } from "./outbox.ts";
 import { soon } from "./soon.ts";
 import { say } from "./spoken.tsx";
-import { screenAt } from "./way.ts";
+import { askPage, screenAt } from "./way.ts";
 import { language } from "./words.ts";
 
 const CLOSED = { en: "The terminal of this link is closed. This is another one of its workspace.", ko: "이 링크의 터미널은 닫혔어요. 같은 워크스페이스의 다른 터미널이에요." }[language];
@@ -40,6 +41,11 @@ const MOST = 20_000;
 /** Somebody went back to an Ovis of before. It does not know what still waits here: that stands in the message box of its pane there, and is never sent by itself. */
 export async function leave(outbox: Outbox, drafts: Drafts): Promise<void> {
   drafts.leaves = true;
+  // A pre-switch page would keep today=1 in the address through the next update. A PC still serving the new
+  // default (for example behind a proxy that blocked /v1) needs it to prevent a redirect loop.
+  const rolledBack = askPage("/", within(1_500)).then(async (page) =>
+    page.ok && page.headers.get("content-type")?.includes("text/html") === true && !(await page.text()).includes(`name="${FIRST}"`),
+  ).catch(() => false);
   // what the screens have still to write down as they go
   await new Promise((resolve) => { setTimeout(resolve, 100); });
   const hand = async (): Promise<void> => {
@@ -68,5 +74,5 @@ export async function leave(outbox: Outbox, drafts: Drafts): Promise<void> {
   };
   // one window does it for all: two would write over each other in the box of one pane
   await ("locks" in navigator ? navigator.locks.request("ovis-leave", hand) : hand());
-  toEarlier();
+  toEarlier(undefined, await rolledBack);
 }

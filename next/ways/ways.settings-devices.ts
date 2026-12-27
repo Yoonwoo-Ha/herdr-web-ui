@@ -32,6 +32,18 @@ async function withAlerts(page: Page): Promise<{ told: string[]; signOut: () => 
 }
 
 export const SETTINGS_DEVICES_WAYS: Ways = {
+  "closing the settings of a bookmark leaves only the pane for a later sign-in": { ...PHONE, async walk({ page, pc, open }) {
+    const came = await signIn(page);
+    await open("/next/pane/count?ws=stock&settings=terminal");
+    await see(page.getByRole("heading", { name: "Terminal", level: 1 }));
+    await page.getByRole("button", { name: "Close settings" }).tap();
+    await until(() => page.url().endsWith("/next/pane/count"));
+    pc.dev.signedOut = true;
+    pc.cut();
+    await see(page.getByText("Who is this?"));
+    deepEqual(came, ["?today=%2Fpane%2Fcount"]);
+  } },
+
   "settings devices and account manage devices, pairing codes, PCs, relay, audit, and sign out": { ...DESKTOP, async walk({ page, pc, pcs, open }) {
     pc.gone("question:q1");
     // whoever came with the access token stays in as every device is revoked, and is out once signed out

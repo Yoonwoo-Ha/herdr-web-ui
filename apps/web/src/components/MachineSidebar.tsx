@@ -452,7 +452,7 @@ export function MachineSidebar(props: Props) {
     {!hideAgentsList && !settings.agentGroups && !workspacesOnly && !agentsOnly && <SidebarSplit shell={shell} order={order} split={splits[order]} controls={listId} onSplit={changeSplit} onFold={foldSections} />}
     {!hideAgentsList && !settings.agentGroups && !workspacesOnly && !agentsOnly && agentList}
     <footer className="sidebar-footer">
-      <NewScreensRow />
+      <NewScreensRow closeDrawer={drawerOpen ? props.closeDrawer : undefined} />
       {props.footerStart}
       {/* no Install app here: a page knows it is installed only in the app's own window, so a row kept
           showing in every tab. */}

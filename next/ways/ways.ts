@@ -8018,6 +8018,57 @@ export const WAYS: Ways = {
     deepEqual([...(await box(page).inputValue()).split("\n"), ...pc.typed.map((typed) => typed.replace("export gets ", ""))].sort(), ["one", "three", "two"]);
   } },
 
+  "a rollback to the earlier client leaves no request to stay there on the next update": { async walk({ page, pc, open }) {
+    await open("/next/pane/export");
+    await written(page);
+    pc.old = true;
+    pc.cut();
+    await see(page.getByText("The earlier screens"));
+    const link = new URL(page.url());
+    equal(link.searchParams.get("pane"), "export");
+    equal(link.searchParams.has("today"), false);
+    equal(await page.evaluate(() => localStorage.getItem("ovis:screens")), null);
+  } },
+
+  "a closed workspace in an old link never guesses a pane on a wide window or a phone": { async walk({ page, open }) {
+    for (const width of [1200, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const settings of ["", "&settings=terminal"]) {
+        await open(`/next/pane/w2%3Ap1?ws=w2-gone${settings}`);
+        if (settings) await page.getByRole("button", { name: "Close settings" }).click();
+        await see(page.getByText("This workspace is not open any more."));
+        equal(new URL(page.url()).pathname, "/next/");
+        await see(page.locator("section.list"));
+      }
+    }
+  } },
+
+  "a closed workspace in an old link is named even if the link includes a pane": { async walk({ page, open }) {
+    await open("/next/pane/export");
+    await written(page);
+    await open("/next/?ws=w2-gone");
+    await see(page.getByText("This workspace is not open any more."));
+    equal(new URL(page.url()).pathname, "/next/");
+    await open("/next/pane/w2%3Ap1?ws=w2-gone");
+    await see(page.getByText("This workspace is not open any more."));
+    equal(new URL(page.url()).pathname, "/next/pane/export");
+  } },
+
+  "a workspace bookmark with settings takes precedence over the last pane while the runtime starts": { size: { width: 1200, height: 800 }, async walk({ page, pc, open }) {
+    await open("/next/pane/export");
+    await written(page);
+    const desk = pc.entities.get("pc") as Pc;
+    pc.put({ ...desk, problem: "session.snapshot: Failed to connect", off: true });
+    await open("/next/?ws=stock&settings=terminal");
+    await see(page.getByRole("heading", { name: "Terminal", level: 1 }));
+    await page.getByRole("button", { name: "Close settings" }).click();
+    await gone(page.getByRole("dialog", { name: "Settings" }));
+    // Moving focus on the list while herdr is down does not choose a different workspace.
+    await page.keyboard.press("Tab");
+    pc.put(desk);
+    await until(() => page.url().endsWith("/next/pane/count"));
+  } },
+
   "a link of the old client resolves the workspace before restoring the last pane or opening settings": { size: { width: 1200, height: 800 }, async walk({ page, open }) {
     await open("/next/pane/export");
     await written(page);
@@ -8051,6 +8102,25 @@ export const WAYS: Ways = {
       window.dispatchEvent(new MessageEvent("ovis-select-pane", { data: { machine_id: "local", pane_id: "log", workspace_id: "refund" }, cancelable: true }));
     });
     await until(() => page.url().endsWith("/next/pane/refund"));
+  } },
+
+  "the last native alert wins when two name the same pane in different workspaces while the PC is away": { async walk({ page, pc, open }) {
+    const desk = pc.entities.get("pc") as Pc;
+    await open("/next/pane/export");
+    await written(page);
+    const away = page.locator("main p[role=status]").filter({ hasText: "herdr is not running. Start it on the PC." });
+    pc.put({ ...desk, problem: "session.snapshot: Failed to connect", off: true });
+    await see(away);
+    await page.evaluate(() => {
+      for (const workspace_id of ["refund", "stock"]) {
+        window.dispatchEvent(new MessageEvent("ovis-select-pane", { data: { machine_id: "local", pane_id: "count", workspace_id }, cancelable: true }));
+      }
+    });
+    await until(() => page.url().endsWith("/next/pane/count"));
+    await see(away);
+    pc.put(desk);
+    await gone(away);
+    equal(new URL(page.url()).pathname, "/next/pane/count");
   } },
 
   "a link of the old client for new work on an older PC keeps that PC in reach": { async walk({ page, pcs, open }) {

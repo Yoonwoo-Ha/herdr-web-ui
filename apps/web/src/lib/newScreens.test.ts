@@ -5,7 +5,7 @@ import * as first from "../../../../next/protocol/first.ts";
 import { meant } from "../../../../next/protocol/old-link.ts";
 import type { Workspace } from "../../../../next/protocol/v1.ts";
 import { linkSearch, readLink, resolveLink } from "./deepLink.ts";
-import { endVisit, leadTo, NAMES, newAddress, spoken } from "./newScreens.ts";
+import { endVisit, leadTo, NAMES, newAddress, openNew, spoken } from "./newScreens.ts";
 
 const shows = (address: string): string | null => newAddress(new URL(address, "https://pc.example"));
 
@@ -81,6 +81,15 @@ it("is one app on a home screen with them: either page names the same manifest, 
 const were = new Map<string, PropertyDescriptor | undefined>();
 const stand = (name: string, value: unknown): void => { if (!were.has(name)) were.set(name, Object.getOwnPropertyDescriptor(globalThis, name)); Object.defineProperty(globalThis, name, { value, configurable: true, writable: true }); };
 afterEach(() => { for (const [name, was] of were) if (was) Object.defineProperty(globalThis, name, was); else Reflect.deleteProperty(globalThis, name); were.clear(); });
+
+it("keeps a useful Back entry when the earlier address would stay open", () => {
+  const went: string[] = [];
+  stand("navigator", { languages: ["en"] });
+  stand("document", { querySelector: (what: string) => what.includes(NAMES.FIRST) ? {} : null, documentElement: { dataset: {} } });
+  stand("location", Object.assign(new URL("https://pc.example/?settings=environments&section=account"), { assign: (url: string) => went.push(url) }));
+  openNew(() => { throw new Error("The account page would not forward"); });
+  expect(went).toEqual(["/next/"]);
+});
 
 it("leads whoever came from the new screens for the settings back to them, and to the terminal of a sign-in that was begun there", () => {
   const kept = new Map<string, string>(), store = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); }, removeItem: (key: string) => { kept.delete(key); } };

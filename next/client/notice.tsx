@@ -32,7 +32,7 @@ const WORDS = {
     install: { ios: "To get alerts on this device, add Ovis to its Home Screen: Share > Add to Home Screen.", android: "Install Ovis as an app, with alerts and a window of its own: browser menu > Install app." },
     older: "Ovis was updated. This page is still the old version.", reload: "Load again",
     devices: "Connect devices", again: "Turn alerts on again", turning: "Turning alerts on…", alerts: "Alerts", news: "What's new",
-    before: "New screens. ", back: "The earlier ones", after: " are in the ⋯ menu of a pane, too.", dismiss: "Dismiss",
+    before: "New screens. ", back: "The earlier ones", after: " are also in the ⋯ menu at the top right.", dismiss: "Dismiss",
   },
   ko: {
     open: (address: string) => `같은 네트워크에서 ${address}에 닿는 사람은 누구나 모든 패널에 입력할 수 있어요. 접속 토큰도, 페어링된 기기도 아직 없어요.`,
@@ -52,7 +52,7 @@ const WORDS = {
     install: { ios: "이 기기에서 알림을 받으려면 Ovis를 홈 화면에 추가하세요: 공유 > 홈 화면에 추가.", android: "Ovis를 앱으로 설치하면 알림을 받고 따로 열어 쓸 수 있어요: 브라우저 메뉴 > 앱 설치." },
     older: "Ovis가 업데이트됐는데 이 화면은 아직 그 전 버전이에요.", reload: "다시 불러오기",
     devices: "기기 연결", again: "알림 다시 켜기", turning: "알림을 켜는 중…", alerts: "알림", news: "업데이트 내용",
-    before: "새 화면이에요. ", back: "이전 화면", after: "은 패널 위 ⋯ 메뉴에도 있어요.", dismiss: "닫기",
+    before: "새 화면이에요. ", back: "이전 화면", after: "은 오른쪽 위 ⋯ 메뉴에도 있어요.", dismiss: "닫기",
   },
 }[language];
 

@@ -150,6 +150,16 @@ describe("a phone's sheet in the history", () => {
     expect(fake.at()).toBe(start);
   });
 
+  it("replaces the page beneath the drawer only after its entry has gone", async () => {
+    const start = fake.at();
+    const leave = hooks.enter(() => {});
+    sheetHistory.leavePageFromSheet("/next/", true);
+    leave();
+    expect(fake.loads).toEqual([]);
+    await settled();
+    expect(fake.loads.splice(0)).toEqual([{ url: "/next/", how: "replace", at: start, pending: false }]);
+  });
+
   it("sends it in place of the entry of a sheet that stays up under the closing one (a terminal peek), so no entry of that sheet is left under the new page", async () => {
     const start = fake.at();
     const leavePeek = hooks.enter(() => {}, true);
