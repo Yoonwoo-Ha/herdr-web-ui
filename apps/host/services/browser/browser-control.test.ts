@@ -1,6 +1,9 @@
 import { describe, expect, it, jest } from "bun:test";
 import { createHash } from "node:crypto";
+import { mkdtemp } from "node:fs/promises";
 import { connect } from "node:net";
+import { join } from "node:path";
+import { runInNewContext } from "node:vm";
 import { KEY_HEADER, PERSON_HOLD_MS, type AgentAction, type ControlFrame, type PageDialog, type PageFile } from "../../../../packages/protocol/browser-control.ts";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
@@ -11,6 +14,7 @@ import { BrowserPanels, type PanelRefusal } from "./browser-panels.ts";
 import { type ControlledPage, IsFile, type OpenPage, type PageView, type PageWindow } from "./controlled-page.ts";
 import { DialogOpen } from "./page-dialogs.ts";
 import type { InputCall } from "./page-input.ts";
+import { secretScript } from "./page-scripts.ts";
 import { coming, fakePage, fakeWire, inputLines } from "./page-wire.test-helpers.ts";
 import { pane, roster } from "./roster.test-helpers.ts";
 
@@ -44,7 +48,8 @@ function pages() {
       evaluate: async (script: string) => {
         still();
         await step("evaluate", "");
-        return script.includes("elementFromPoint") ? { x: 40, y: 60, name: "Go" } : { url: at(), title, text: "hello", cut: false, elements: [] };
+        if (script === secretScript) return false;
+        return script.includes("elementFromPoint") ? { x: 40, y: 60, name: "Go", secret: false } : { url: at(), title, text: "hello", cut: false, elements: [] };
       },
       input: async (calls: readonly InputCall[], waitMs?: number) => {
         still();
@@ -1765,5 +1770,69 @@ describe("review round 3", () => {
     } finally {
       controls.stop();
     }
+  }));
+});
+
+describe("whoever asks what was last done hears of a secret field that something was written there, and nothing that depends on what", () => {
+  /** The page's own scripts find this field, and it has the keyboard. */
+  const has = (fake: ReturnType<typeof pages>, attributes: Record<string, string>): OpenPage => async (...given) => {
+    const page = await fake.open(...given), others = page.evaluate.bind(page), side = { left: 10, top: 10, right: 110, bottom: 30, width: 100, height: 20 };
+    const field = { localName: "input", tagName: "INPUT", id: "", type: "text", placeholder: "", labels: [], ...attributes, isContentEditable: false, getAttribute: (name: string) => attributes[name] ?? null, matches: () => true, contains: () => true, scrollIntoView: () => undefined, getBoundingClientRect: () => side };
+    const seen = { document: { activeElement: field, body: {}, querySelector: () => field, elementFromPoint: () => field }, getComputedStyle: () => ({}), innerWidth: 200, innerHeight: 100 };
+    return Object.assign(page, { evaluate: async (script: string) => /isSecret/.test(script) ? JSON.parse(JSON.stringify(runInNewContext(script, seen))) as unknown : others(script) });
+  };
+  type Tool = (method: string, params: Record<string, unknown>) => Promise<void>;
+  type Way = (text: string, act: (action: AgentAction) => Promise<void>, tool: Tool) => Promise<void>;
+  const down = (tool: Tool, key: string, more: object = {}): Promise<void> => tool("Input.dispatchKeyEvent", { type: "keyDown", key, ...more });
+  const WAYS: Record<string, Way> = {
+    "typed at once": (text, act) => act({ kind: "type", text }),
+    "typed into it by its selector": (text, act) => act({ kind: "type", text, selector: "#field", submit: true }),
+    "pressed one by one": async (text, act) => { for (const key of text) await act({ kind: "press", key }); },
+    "typed, and taken away again one by one": async (text, act) => { await act({ kind: "type", text }); for (const _ of text) await act({ kind: "press", key: "Backspace" }); },
+    "put in by a tool": (text, _, tool) => tool("Input.insertText", { text }),
+    "pressed one by one by a tool": async (text, _, tool) => { for (const key of text) { await down(tool, key, { text: key }); await tool("Input.dispatchKeyEvent", { type: "char", text: key }); } },
+    "taken away again one by one by a tool": async (text, _, tool) => { await tool("Input.insertText", { text }); for (const _ of text) await down(tool, "Backspace"); },
+    "pasted by a tool": async (text, _, tool) => { await down(tool, "v", { modifiers: 2, commands: ["paste"] }); await tool("Input.insertText", { text }); },
+    "written with an input method by a tool": async (text, _, tool) => { for (let n = 1; n <= text.length; n++) await tool("Input.imeSetComposition", { text: text.slice(0, n), selectionStart: n, selectionEnd: n }); await tool("Input.insertText", { text }); },
+  };
+  /** All that anybody is told while `text` is written there, each thing once after another. */
+  const leaves = (dir: string, attributes: Record<string, string>, way: Way, text: string): Promise<string[]> => mkdtemp(join(dir, "one-")).then(async (own) => {
+    const { controls, panelId, tick } = await setup(own, has(pages(), attributes)), { key } = await controls.start(panelId, "w1:p1"), told: string[] = [];
+    const tells = (what: unknown): void => { const now = JSON.stringify(what); if (now !== told.at(-1)) told.push(now); };
+    const looks = async (): Promise<void> => {
+      for (let turn = 0; turn < 20; turn++) await Promise.resolve();
+      const { control } = await controls.state(panelId), { control: own } = await controls.state(panelId, undefined, undefined, true);
+      tells([control?.last_action, own?.last_action]);
+      tick(10);
+    };
+    const answers = new Map<number, () => void>();
+    let session: unknown, id = 0;
+    const cdp = controls.connectCdp(panelId, key, { close: () => undefined, send: (said) => {
+      const message = JSON.parse(said) as CdpMessage;
+      if (message.method === "Target.attachedToTarget") session = message.params?.["sessionId"];
+      if (message.id !== undefined) answers.get(message.id)?.();
+    } });
+    const tool: Tool = async (method, params) => { const n = ++id, { promise, resolve } = Promise.withResolvers<void>(); answers.set(n, resolve); cdp.handle(JSON.stringify({ id: n, method, params, ...session !== undefined && { sessionId: session } })); await promise; await looks(); };
+    await tool("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+    told.length = 0;
+    await way(text, async (action) => { await controls.act(panelId, key, action); await looks(); }, tool);
+    cdp.closed();
+    controls.stop();
+    return told;
+  });
+
+  for (const [name, attributes] of Object.entries({ "a password": { type: "password" }, "a code": { autocomplete: "one-time-code" }, "the number of a card": { autocomplete: "cc-number" }, "the code of a card": { autocomplete: "cc-csc" } }))
+    it(`${name}, whatever way it is written`, () => withTempDir("ovis-control-", async (dir) => {
+      for (const [how, way] of Object.entries(WAYS)) {
+        const [short, long] = [await leaves(dir, attributes, way, "hunter2"), await leaves(dir, attributes, way, "correct horse battery")];
+        expect([how, long]).toEqual([how, short]);
+        expect([how, short.length > 0, short.filter((said) => /"(?:chars|name|target)":|Backspace/.test(said))]).toEqual([how, true, []]);
+      }
+    }));
+
+  it("and of any other field how long that is, never which letters", () => withTempDir("ovis-control-", async (dir) => {
+    const told = (await leaves(dir, { "aria-label": "City" }, WAYS["typed into it by its selector"]!, "Gwangju")).join();
+    expect([told.includes('"chars":7'), told.includes("City"), told.includes("Gwangju")]).toEqual([true, true, false]);
+    expect((await leaves(dir, { "aria-label": "City" }, WAYS["pressed one by one"]!, "Q")).join()).not.toContain('"Q"');
   }));
 });

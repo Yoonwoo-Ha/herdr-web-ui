@@ -167,7 +167,7 @@ const dragsFiles = (params: Record<string, unknown>): boolean => {
 /** What the control is told by the connection (browser-control.ts). */
 export interface AgentGate {
   /** what the agent did, as the panel says it (ControlAction) */
-  did(kind: ControlAction["kind"], extra?: { target?: string; chars?: number }): void;
+  did(kind: ControlAction["kind"], extra?: { target?: string }): void;
 }
 
 /** The connection's socket. */
@@ -573,17 +573,17 @@ export class AgentCdp {
     this.emit({ method, params: scrubbed(method, params), sessionId });
   }
 
-  /** What the agent did, for the panel: typed text is never repeated, only its length (ControlAction). */
+  /** What the agent did, for the panel: neither what was typed nor how long that is, as nobody asks a tool's page which field it is. */
   private note(method: string, params: Record<string, unknown>): void {
     const { type, url, text, key } = params;
     if (method === "Page.navigate" && typeof url === "string") this.gate.did("navigate", { target: url });
     else if (method === "Page.reload") this.gate.did("navigate");
     else if (method === "Input.dispatchMouseEvent" && type === "mousePressed") this.gate.did("click");
     else if (method === "Input.dispatchMouseEvent" && type === "mouseWheel") this.gate.did("scroll");
-    else if (method === "Input.insertText" && typeof text === "string") this.gate.did("type", { chars: text.length });
+    else if ((method === "Input.insertText" || method === "Input.imeSetComposition") && typeof text === "string") this.gate.did("type");
     else if (method === "Input.dispatchKeyEvent" && (type === "keyDown" || type === "rawKeyDown")) {
       if (typeof key === "string" && (NAMED_KEYS as readonly string[]).includes(key)) this.gate.did("press", { target: key });
-      else this.gate.did("type", { chars: 1 });
+      else this.gate.did("type");
     }
   }
 

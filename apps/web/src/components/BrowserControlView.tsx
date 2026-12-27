@@ -29,8 +29,8 @@ function said(t: Translate, action: ControlAction): string {
     case "navigate": return t("Opened {address}", { address: target });
     case "read": return t("Read the page");
     case "click": return target === "" ? t("Clicked the page") : t("Clicked “{name}”", { name: target });
-    case "type": return target === "" ? t("Typed {count} characters", { count: action.chars ?? 0 }) : t("Typed {count} characters into “{name}”", { count: action.chars ?? 0, name: target });
-    case "press": return t("Pressed {key}", { key: target });
+    case "type": return action.chars === undefined ? t("Typed into the page") : target === "" ? t("Typed {count} characters", { count: action.chars ?? 0 }) : t("Typed {count} characters into “{name}”", { count: action.chars ?? 0, name: target });
+    case "press": return target === "" ? t("Pressed a key") : t("Pressed {key}", { key: target });
     case "scroll": return t("Scrolled the page");
     case "screenshot": return t("Took a screenshot");
     case "close-window": return t("Closed a window of the page");

@@ -40,7 +40,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { hasOngoingWork, paneStatus } from "../../../../packages/protocol/agent-status.ts";
 import {
-  CONTROL_VIEWPORT, CONTROL_WAIT_MS, KEY_HEADER, MAX_READ_ELEMENTS, MAX_READ_TEXT, PERSON_HOLD_MS, controlUrl,
+  CONTROL_VIEWPORT, CONTROL_WAIT_MS, KEY_HEADER, MAX_READ_ELEMENTS, MAX_READ_TEXT, NAMED_KEYS, PERSON_HOLD_MS, controlUrl,
   type ActionResult, type AgentAction, type BrowserControl, type ControlAction, type ControlAgent, type ControlFrame,
   type ControlHolder, type ControlStarted, type ControlState, type PageRead, type PersonInput,
 } from "../../../../packages/protocol/browser-control.ts";
@@ -49,10 +49,11 @@ import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/p
 import { AgentCdp, type CdpSocket } from "./agent-cdp.ts";
 import { AgentCdpServer, type CdpConnection } from "./agent-cdp-server.ts";
 import { BrowserPanelRefused, type BrowserPanels } from "./browser-panels.ts";
+import { inTime } from "./chrome-cdp.ts";
 import { type ControlledPage, IsFile, type OpenPage, type PageView, type PageWindow } from "./controlled-page.ts";
 import { DialogOpen } from "./page-dialogs.ts";
 import { clicked, type InputCall, pressed, typed, wheeled } from "./page-input.ts";
-import { findElementScript, readPageScript } from "./page-scripts.ts";
+import { findElementScript, readPageScript, secretScript } from "./page-scripts.ts";
 
 /** Characters typed at once, and pixels scrolled at once: the person's input is honoured between two of them. */
 const TYPE_CHUNK = 32;
@@ -60,6 +61,8 @@ const SCROLL_STEP = 120;
 const MAX_SCROLL_STEPS = 100;
 /** How long the page has to take what an agent sent it, or today's screen. */
 const TAKES_MS = 30_000;
+/** How long it has to say whether the keyboard is in a secret field. */
+const SAYS_MS = 1_000;
 /** Each page is looked at so often, and closed once so many looks in a row have found nobody who uses it: three hours, without those in which this PC slept. */
 const LOOK_MS = 60_000, MOST_UNUSED = 180;
 
@@ -107,6 +110,8 @@ interface Control {
   /** the change with which it became theirs: the last one its agent hears of until it has the page back */
   heldAt: number;
   lastAction: ControlAction | null;
+  /** the field that `lastAction` was done to, where that is the agent's */
+  field: Field | null;
   /** so many looks in a row have found nobody who uses the page, nor has anybody asked for it or done something there since */
   unused: number;
   /** whether the person was called for a page that is handed over: not yet, where the kept roster does not show its agent (`askedBy`) */
@@ -160,6 +165,16 @@ const scrolled = (page: PageWindow, dx: number, dy: number): InputCall => wheele
 /** The window that stands in front of the page, if one does. */
 const windowOf = (page: ControlledPage | null): PageWindow | undefined => page?.front() === page ? undefined : page?.front();
 const agentIn = ({ tab_id, pane_id, terminal_id }: HerdrPane): ControlAgent => ({ tab_id, pane_id, ...(terminal_id ? { terminal_id } : {}) });
+/** What an agent did something to. `secret`: a password, a code, a card, or one of which nobody knows by now that it is none. `since`: when it began to write there. */
+interface Field { secret: boolean; since: number }
+const isNamed = (key: string): boolean => (NAMED_KEYS as readonly string[]).includes(key);
+const writes = (kind: ControlAction["kind"]): boolean => kind === "type" || kind === "press";
+/**
+ * What was last done to the page, as anybody is told of it. Of a secret field that is only that something was, whatever way an
+ * agent did it: not how much was written, nor with which keys, how many of them or for how long.
+ */
+const lastOf = ({ lastAction, field }: Control): ControlAction | null =>
+  lastAction?.by === "agent" && lastAction.kind !== "hand-over" && field?.secret ? { by: "agent", kind: lastAction.kind, at: field.since } : lastAction;
 /** Whether a person has the page until they give it back: it ends for nothing but them, or its browser. */
 const taken = ({ personUntil }: Control): boolean => personUntil === Infinity;
 /** Why its agent handed the page over and when, for as long as the person has it: one they took themselves has no reason. */
@@ -309,7 +324,7 @@ export class BrowserControls {
   private keep(panelId: string, pane: Pick<Control, "agent" | "kind">, given: Partial<Control>): Control {
     const control: Control = {
       panelId, ...pane, fresh: false, keyHash: null, opened: null, listed: true, startedAt: this.now(), page: null, window: null, seen: CONTROL_VIEWPORT, holder: "agent", personUntil: 0, heldAt: this.changes + 1,
-      lastAction: null, unused: 0, called: false, lane: Promise.resolve(), sent: Promise.resolve(), turn: 0, inflight: null, ended: false, release: undefined, cdp: new Map(), ...given,
+      lastAction: null, field: null, unused: 0, called: false, lane: Promise.resolve(), sent: Promise.resolve(), turn: 0, inflight: null, ended: false, release: undefined, cdp: new Map(), ...given,
     };
     this.controls.set(panelId, control);
     this.looks ??= setInterval(() => this.look(), LOOK_MS).unref();
@@ -478,7 +493,7 @@ export class BrowserControls {
       panel_id: control.panelId, machine_id: LOCAL_MACHINE, runs_in: "pc", profile: control.fresh ? "fresh" : "agent", agent: control.agent,
       target_id: (front ?? control.page)?.targetId ?? "", ...(hidden ? {} : { window: windowOf(control.page) !== undefined }), ...(dialog && { dialog }), ...(file && { file }), holder: control.holder,
       ...(control.holder === "person" && control.personUntil !== Infinity ? { person_until: control.personUntil } : {}),
-      url: front?.url() ?? "", title: front?.title() ?? "", last_action: control.lastAction, started_at: control.startedAt,
+      url: front?.url() ?? "", title: front?.title() ?? "", last_action: lastOf(control), started_at: control.startedAt,
     };
   }
 
@@ -588,10 +603,14 @@ export class BrowserControls {
     return result;
   }
 
-  private did(control: Control, kind: ControlAction["kind"], extra: Omit<ControlAction, "by" | "kind" | "at"> = {}): void {
+  private did(control: Control, kind: ControlAction["kind"], extra: Omit<ControlAction, "by" | "kind" | "at"> = {}, field: Field = { secret: writes(kind), since: 0 }): void {
     // one the person interrupted is not shown as done: their take-over is what was last done
     if (control.inflight?.signal.aborted) return;
-    control.lastAction = { by: "agent", kind, ...extra, at: this.now() };
+    const { lastAction: before, field: last } = control, at = this.now();
+    // one key after another there is one thing that is done
+    field.since = writes(kind) && last?.secret && before?.by === "agent" && writes(before.kind) ? last.since : at;
+    control.lastAction = { by: "agent", kind, ...extra, at };
+    control.field = field;
   }
 
   private async perform(control: Control, action: AgentAction, admitted: Admitted, signal: AbortSignal): Promise<ActionResult> {
@@ -613,6 +632,14 @@ export class BrowserControls {
       await page.look().catch(() => undefined);
       if (whole.front() !== page) await whole.front().look().catch(() => undefined);
       return done();
+    };
+    const field: Field = { secret: writes(action.kind), since: 0 };
+    /** Asked before anything is sent there, and nobody waits for the answer. */
+    const asksField = (): void => {
+      void inTime(page.evaluate(secretScript), SAYS_MS).then((secret) => secret !== false, () => true).then((secret) => {
+        field.secret = secret;
+        if (control.field === field && !secret) this.changed(control.panelId);
+      });
     };
     switch (action.kind) {
       case "read": {
@@ -649,8 +676,8 @@ export class BrowserControls {
         return done();
       case "click": {
         if ("selector" in action) {
-          const name = await this.clickElement(page, action.selector, send);
-          this.did(control, "click", { target: name });
+          const name = await this.clickElement(page, action.selector, send, field);
+          this.did(control, "click", { target: name }, field);
         } else {
           const { width, height } = page.size();
           if (window !== control.seen.window) throw new ActionFailed("A window has opened or closed since. Take a screenshot, and click by that one.");
@@ -663,17 +690,20 @@ export class BrowserControls {
         return led();
       }
       case "type": {
-        const name = action.selector === undefined ? undefined : await this.clickElement(page, action.selector, send);
+        const name = action.selector === undefined ? undefined : await this.clickElement(page, action.selector, send, field);
+        if (action.selector === undefined) asksField();
         // a dialog that it opens is what it answers with, and what it had left to do is not done
         let chars = 0;
         for (; chars < action.text.length && !whole.dialog(); chars = Math.min(chars + TYPE_CHUNK, action.text.length)) await send(typed(action.text.slice(chars, chars + TYPE_CHUNK)));
         if (action.submit === true && !whole.dialog()) await send(...pressed("Enter"));
-        this.did(control, "type", { chars, ...(name === undefined ? {} : { target: name }) });
+        this.did(control, "type", { chars, ...(name === undefined ? {} : { target: name }) }, field);
         return led();
       }
       case "press":
+        asksField();
         await send(...pressed(action.key));
-        this.did(control, "press", { target: action.key });
+        // a letter is what was typed
+        this.did(control, "press", isNamed(action.key) ? { target: action.key } : {}, field);
         return led();
       case "scroll": {
         const dx = action.dx ?? 0;
@@ -686,9 +716,10 @@ export class BrowserControls {
   }
 
   /** Clicks the element `selector` names, at its centre once it is scrolled into view and nothing covers it; its name. */
-  private async clickElement(page: PageWindow, selector: string, send: (...calls: InputCall[]) => Promise<void>): Promise<string> {
-    const found = await page.evaluate(findElementScript(selector)) as { x: number; y: number; name: string } | { error: string };
+  private async clickElement(page: PageWindow, selector: string, send: (...calls: InputCall[]) => Promise<void>, field: Field): Promise<string> {
+    const found = await page.evaluate(findElementScript(selector)) as { x: number; y: number; name: string; secret: boolean } | { error: string };
     if ("error" in found) throw new ActionFailed(found.error === "covered" ? `Another element covers ${selector}.` : found.error === "hidden" ? `${selector} is not shown.` : `No element matches ${selector}.`);
+    field.secret = found.secret !== false;
     await send(...clicked(found.x, found.y));
     return found.name;
   }

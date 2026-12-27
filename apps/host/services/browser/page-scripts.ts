@@ -31,6 +31,26 @@ const HELPERS = String.raw`
   };
 `;
 
+/** What is told of the element that an agent acts on. */
+const FIELDS = String.raw`
+  // as nameOf has it, but for what is written in a field
+  const labelOf = (element) => {
+    if (!element.isContentEditable && !element.matches("input:not([type=submit], [type=button]), textarea, select")) return nameOf(element);
+    const said = element.getAttribute("aria-label") ?? (element.labels && element.labels[0] ? element.labels[0].innerText : null) ?? (element.placeholder || element.getAttribute("title") || "");
+    return said.replace(/\s+/g, " ").trim().slice(0, 80);
+  };
+  // for a password, a code or a card, by whatever the page says of the field: rather one too many
+  const SECRET = /passw|passphrase|one-?time|\botp|\bcvc|\bcvv|\bcsc\b|(?:^|[^a-z])pin(?:$|[^a-z])|\bcc-|card[\s_-]*n(?:o|um)|code(?:$|[^a-z])|코드|인증|비밀\s*번호|카드\s*번호|コード|認証|暗証番号|カード番号|パスワード|验证码|驗證碼|校验码|密码|密碼|卡号|卡號/i;
+  const isSecret = (element) => {
+    // what stands in a frame cannot be asked
+    if (/^i?frame$/.test(element.localName)) return true;
+    const field = element.localName === "label" ? element.control ?? element : element;
+    if (!field.isContentEditable && !field.matches("input, textarea")) return false;
+    if (field.type === "password" || (getComputedStyle(field).webkitTextSecurity ?? "none") !== "none") return true;
+    return SECRET.test([...["name", "id", "autocomplete", "placeholder", "aria-label", "title"].map((name) => field.getAttribute(name) ?? ""), ...[...field.labels ?? []].map((label) => label.innerText)].join("\n"));
+  };
+`;
+
 const QUERY = "a[href], button, input:not([type=hidden]), textarea, select, summary, [role=button], [role=link], [role=checkbox], [role=tab], [role=menuitem], [contenteditable=''], [contenteditable=true]";
 
 /** The page's text and the elements that can be clicked or typed into, under `selector` or the whole body. */
@@ -57,9 +77,10 @@ export const readPageScript = (selector: string | null, maxText: number, maxElem
   return { url: location.href, title: document.title, text: text.slice(0, ${maxText}), cut: text.length > ${maxText}, elements };
 })()`;
 
-/** Where to click the element `selector` names: its centre, once scrolled into view, unless it is hidden or covered. */
+/** Where to click the element `selector` names: its centre, once scrolled into view, unless it is hidden or covered. With what is told of it: its name, and whether it is a `secret` one. */
 export const findElementScript = (selector: string): string => `(() => {
   ${HELPERS}
+  ${FIELDS}
   let element;
   try { element = document.querySelector(${JSON.stringify(selector)}); } catch { return { error: "not_found" }; }
   if (element === null) return { error: "not_found" };
@@ -70,7 +91,16 @@ export const findElementScript = (selector: string): string => `(() => {
   const y = Math.min(Math.max(box.top + box.height / 2, 0), innerHeight - 1);
   const top = document.elementFromPoint(x, y);
   if (top === null || (top !== element && !element.contains(top))) return { error: "covered" };
-  return { x, y, name: nameOf(element) };
+  return { x, y, name: labelOf(element), secret: isSecret(element) };
+})()`;
+
+/** Whether what has the keyboard is a secret field. */
+export const secretScript = `(() => {
+  ${HELPERS}
+  ${FIELDS}
+  let element = document.activeElement;
+  while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+  return element !== null && element !== document.body && isSecret(element);
 })()`;
 
 /**

@@ -11,6 +11,7 @@ import { CONTROL_VIEWPORT } from "../../../../packages/protocol/browser-control.
 import type { CdpEvent, CdpReply } from "./chrome-cdp.ts";
 import type { ControlledPage, PageView, PageWire } from "./controlled-page.ts";
 import type { InputCall } from "./page-input.ts";
+import { secretScript } from "./page-scripts.ts";
 
 /** Input as a test reads it, one line for each thing done: `click 5,6`, `scroll 0,120`, `type hi`, `press Enter`. */
 export const inputLines = (calls: readonly InputCall[]): string[] => calls.flatMap(([method, params]) => {
@@ -34,7 +35,7 @@ export function fakePage(url: string, sent: (line: string) => void, given: Parti
     view: async (next) => { view = next; sent(next === null ? "view its own" : `view ${next.width}x${next.height}@${next.sharpness}`); },
     input: async (calls) => { for (const line of inputLines(calls)) sent(line); },
     go: async (to) => sent(typeof to === "string" ? to : `go ${to.url}`), navigate: async (to) => sent(`navigate ${to}`), look: async () => undefined,
-    evaluate: async () => ({ url, title: "App", text: "", cut: false, elements: [] }), screenshot: async () => ({ data: "", ...size() }), opened: async () => null, file: () => undefined, gives: async () => false, close: () => sent("closed"),
+    evaluate: async (script) => script === secretScript ? false : { url, title: "App", text: "", cut: false, elements: [] }, screenshot: async () => ({ data: "", ...size() }), opened: async () => null, file: () => undefined, gives: async () => false, close: () => sent("closed"),
     windows: () => [], front: () => page, dialog: () => undefined, answer: async () => false, isSaving: () => false, note: () => undefined, reads: () => undefined, waitsFor: () => false,
     ...given,
   };
