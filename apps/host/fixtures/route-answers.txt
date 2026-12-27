@@ -391,10 +391,6 @@ machines/ssh-candidates  GET
   wrong  405 method_not_allowed "Use GET"
   beside 1 50 50 5 2 2 1 1 1 50 50 2 4 5 50
 
-machines/update-all  POST
-  wrong  405 method_not_allowed "Use POST"
-  beside 1 50 50 5 2 2 1 1 1 50 50 2 27 28 50
-
 native-tasks  GET
   lists  pc=no local=no held=80 slow=no watch=read_only/read_only/read_only hub=read_only panel=no
   hub    watch: GET HEAD OPTIONS: 403 read_only | POST PUT PATCH DELETE: 403 forbidden

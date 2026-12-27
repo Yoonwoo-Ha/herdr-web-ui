@@ -45,7 +45,8 @@ describe("the update routes", () => {
   const ask = (pcs: MachineManager, path: string, owner: boolean, headers: Record<string, string> = { "x-herdr-update": "1" }, method = "POST") =>
     handleMachineRequest(new Request(`http://localhost:7317/api/machines/${path}`, { method, headers: { origin: "http://localhost:7317", "x-herdr-machine": "1", ...headers } }),
       pcs, { readOnly: false, owner });
-  for (const path of ["update-all", "00000000-0000-4000-8000-000000000001/update"]) it(`refuses ${path} to anyone but the owner, and without its update header or with a query`, async () => {
+  it("refuses the update of a PC to anyone but the owner, and without its update header or with a query", async () => {
+    const path = "00000000-0000-4000-8000-000000000001/update";
     const pcs = manager();
     const refused = await ask(pcs, path, false);
     expect(refused.status).toBe(403);
@@ -61,9 +62,11 @@ describe("the update routes", () => {
     // on loopback only: a visitor of an open install is told by the forwarded address it comes from (access.ts)
     const open = createServer({ port: 0, hostname: "127.0.0.1", stateDir: state, token: "", tailscaleOwner: null, sidecar: false, registerBridge: false });
     cleanups.push(async () => { await open.stop(); rmSync(state, { recursive: true, force: true }); });
-    const post = (headers: Record<string, string>) => fetch(`http://127.0.0.1:${open.port}/api/machines/update-all`, { method: "POST", headers: { "x-herdr-machine": "1", "x-herdr-update": "1", ...headers } });
+    const post = (headers: Record<string, string>) => fetch(`http://127.0.0.1:${open.port}/api/machines/00000000-0000-4000-8000-000000000001/update`, { method: "POST", headers: { "x-herdr-machine": "1", "x-herdr-update": "1", ...headers } });
     expect((await post({ "x-forwarded-for": "192.168.0.20" })).status).toBe(403);
-    expect((await post({})).status).toBe(202);
+    // let in, and told that there is no such PC
+    const known = await post({});
+    expect([known.status, (await known.json() as { error: { message: string } }).error.message]).toEqual([400, "PC not found"]);
     const as = (path: string, method: string, body: unknown) => fetch(`http://127.0.0.1:${open.port}/api/machines/${path}`, { method, headers: { "x-herdr-machine": "1", "x-herdr-update": "1", "content-type": "application/json", "x-forwarded-for": "192.168.0.20" }, body: JSON.stringify(body) });
     expect((await as("00000000-0000-4000-8000-000000000001", "PATCH", { enabled: true })).status).toBe(403);
     expect((await as("address", "POST", { address: "https://pc.invalid", code: "123456" })).status).toBe(403);

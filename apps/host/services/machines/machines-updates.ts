@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import type { PcUpdateAll, PcUpdateOffer } from "../../../../packages/protocol/machines.ts";
-import { OWN_UPDATES_AT_ONCE, PcUpdateRefused, type Runtime } from "./machines-parts.ts";
+import type { PcUpdateOffer } from "../../../../packages/protocol/machines.ts";
+import { PcUpdateRefused, type Runtime } from "./machines-parts.ts";
 import type { MachineManager } from "./machines.ts";
-import { CHANGED_OFFER, followOwnUpdate, offerFromStatus, OwnUpdateCancelled, readOwnStatus } from "./pc-update.ts";
+import { followOwnUpdate, offerFromStatus, OwnUpdateCancelled, readOwnStatus } from "./pc-update.ts";
 
 /**
  * The MachineManager this group belongs to, as far as the group uses it. Each member is read or called on the manager
@@ -10,14 +10,14 @@ import { CHANGED_OFFER, followOwnUpdate, offerFromStatus, OwnUpdateCancelled, re
  * writes the group makes are open to it.
  */
 export type UpdateManager = Readonly<Pick<MachineManager,
-  | "stopped" | "ownOfferMs" | "ownUpdatePollMs" | "ownUpdateStartMs" | "ownUpdateCheckMs" | "updateQueued" | "ownWaiting"
-  | "updateRunning" | "mayStartOwn" | "ownRunning" | "queueOwn" | "nextOwn" | "updateOffer" | "updateOwn" | "emit">> & {
+  | "stopped" | "ownOfferMs" | "ownUpdatePollMs" | "ownUpdateStartMs" | "ownUpdateCheckMs"
+  | "updateRunning" | "updateOffer" | "updateOwn" | "emit">> & {
   readonly machines: ReadonlyMap<string, Runtime>;
 };
 
 /**
- * The updates group of MachineManager: the update of its own Ovis each PC is offered and who may take it, the Update tap
- * and Update all, the queue of those updates, and cancel. It holds no state of its own: the manager's public names
+ * The updates group of MachineManager: the update of its own Ovis each PC is offered and who may take it, the Update tap,
+ * and cancel. It holds no state of its own: the manager's public names
  * delegate here.
  */
 export class MachineUpdates {
@@ -63,45 +63,11 @@ export class MachineUpdates {
     if (shown !== undefined && typeof offer.revision === "string" && shown !== offer.revision) throw new PcUpdateRefused("That PC offers another release now than the one shown. Look at it again, then update.");
     return { job_id: this.manager.updateOwn(runtime, shown ?? offer.revision ?? undefined) };
   }
-  updateAll(): PcUpdateAll {
-    const result: PcUpdateAll = { started: [], queued: [], skipped: [] };
-    for (const runtime of this.manager.machines.values()) {
-      const id = runtime.machine.id;
-      const offer = this.manager.updateOffer(runtime);
-      if (!offer) continue;
-      if (this.manager.updateRunning(runtime)) { result.skipped.push({ machine_id: id, reason: "This PC is already updating." }); continue; }
-      if (!offer.updatable) { result.skipped.push({ machine_id: id, reason: offer.reason ?? "This PC cannot take its update from here." }); continue; }
-      const shown = offer.revision ?? undefined;
-      try {
-        if (this.manager.mayStartOwn()) { result.started.push({ machine_id: id, job_id: this.manager.updateOwn(runtime, shown) }); continue; }
-        this.manager.queueOwn(runtime, shown);
-        result.queued.push(id);
-      } catch (error) { result.skipped.push({ machine_id: id, reason: error instanceof Error ? error.message : String(error) }); }
-    }
-    this.manager.emit();
-    return result;
-  }
   cancelUpdate(id: string): boolean {
     const runtime = this.manager.machines.get(id);
     if (!runtime) throw new Error("PC not found");
     if (runtime.ownJob) { runtime.ownJob.asked = true; runtime.ownJob.abort.abort(); return true; }
-    if (this.manager.updateQueued.delete(id)) { runtime.machine.updating = null; this.manager.emit(); return true; }
     return false;
-  }
-  nextOwn(): void {
-    while (!this.manager.stopped && this.manager.ownRunning() < OWN_UPDATES_AT_ONCE && this.manager.ownWaiting.length > 0) {
-      const { id, shown, token } = this.manager.ownWaiting.shift()!;
-      const runtime = this.manager.machines.get(id);
-      if (this.manager.updateQueued.get(id) !== token || !runtime) continue;
-      this.manager.updateQueued.delete(id);
-      runtime.machine.updating = null;
-      const offer = this.manager.updateOffer(runtime);
-      if (!offer?.updatable || this.manager.updateRunning(runtime)) continue;
-      // the release it was queued for: another one on offer by its turn is told, never installed unseen
-      if (shown !== undefined && typeof offer.revision === "string" && offer.revision !== shown) { runtime.machine.update_error = CHANGED_OFFER; continue; }
-      try { this.manager.updateOwn(runtime, shown); } catch (error) { runtime.machine.update_error = error instanceof Error ? error.message : String(error); }
-    }
-    this.manager.emit();
   }
   updateOwn(runtime: Runtime, shown?: string): string {
     const id = randomUUID();
@@ -133,7 +99,6 @@ export class MachineUpdates {
       runtime.ownJob = undefined;
       runtime.machine.updating = null;
       this.manager.emit();
-      this.manager.nextOwn();
     });
     runtime.ownJob.finished = finished;
     return id;

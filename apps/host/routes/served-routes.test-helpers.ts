@@ -85,7 +85,6 @@ export const SERVED: Readonly<Record<RoutePath, string>> = {
   "machines/runtime/move-all": "POST",
   "machines/settings": "GET",
   "machines/ssh-candidates": "GET",
-  "machines/update-all": "POST",
   "native-tasks": "GET",
   "native-tasks/assign": "POST",
   "native-tasks/cancel": "POST",

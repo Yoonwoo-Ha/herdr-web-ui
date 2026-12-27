@@ -122,7 +122,6 @@ export const ROUTES = {
   "machines/runtime/move-all": { pc: null, local: false, watcher: "passes" },
   "machines/settings": { pc: null, local: false, watcher: "passes" },
   "machines/ssh-candidates": { pc: null, local: false, watcher: "passes" },
-  "machines/update-all": { pc: null, local: false, watcher: "passes" },
   "native-tasks": { pc: null, local: false, watcher: "refused" },
   "native-tasks/assign": { pc: null, local: false, watcher: "passes" },
   "native-tasks/cancel": { pc: null, local: false, watcher: "passes" },

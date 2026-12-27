@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, join } from "node:path";
-import { LOCAL_MACHINE, pcServerId, type HerdrIdentity, type Machine, type MachineEvent, type MachineSettings, type PcUpdateAll, type PcUpdateOffer } from "../../../../packages/protocol/machines.ts";
+import { LOCAL_MACHINE, pcServerId, type HerdrIdentity, type Machine, type MachineEvent, type MachineSettings, type PcUpdateOffer } from "../../../../packages/protocol/machines.ts";
 import type { ServerMessage, SessionSnapshot, HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import type { PushService } from "../notify/push-payload.ts";
 import { questionMarks } from "../notify/question-book.ts";
@@ -30,9 +30,9 @@ import { addressBootId, addressOrigin, AddressPcError, AddressPcRefused, checkAd
 import { predatesFinish, snapshotAfterStatus } from "../../../../packages/protocol/pane-status.ts";
 import { RemoteFailures } from "./remote-failures.ts";
 import { deleteLegacyRelayPc, readLegacyRelayPcs, readLegacyRelayPcsSnapshot, type LegacyRelayPc, type LegacyRelayPcsSnapshot } from "./legacy-relay-pcs.ts";
-import { DEMANDED_RETRY_INTERVAL_MS, forAlerts, HC_MACHINE_MANAGED, MOVE_OFFER_MS, olderOrderRead, OWN_CHECK_WAIT_MS, OWN_UPDATE_POLL_MS, OWN_UPDATE_START_MS, OWN_UPDATES_AT_ONCE, QUICK_TRIES, type Runtime, savedOrigin, SOURCE_CHECK_INTERVAL_MS, type SourceCheck, type SourceProof, type StoredMachine } from "./machines-parts.ts";
+import { DEMANDED_RETRY_INTERVAL_MS, forAlerts, HC_MACHINE_MANAGED, MOVE_OFFER_MS, olderOrderRead, OWN_CHECK_WAIT_MS, OWN_UPDATE_POLL_MS, OWN_UPDATE_START_MS, QUICK_TRIES, type Runtime, savedOrigin, SOURCE_CHECK_INTERVAL_MS, type SourceCheck, type SourceProof, type StoredMachine } from "./machines-parts.ts";
 
-export { DEMANDED_RETRY_INTERVAL_MS, olderOrderRead, OWN_UPDATE_START_MS, OWN_UPDATES_AT_ONCE, PcUpdateRefused, type Runtime, SOURCE_CHECK_INTERVAL_MS, type SourceProof } from "./machines-parts.ts";
+export { DEMANDED_RETRY_INTERVAL_MS, olderOrderRead, OWN_UPDATE_START_MS, PcUpdateRefused, type Runtime, SOURCE_CHECK_INTERVAL_MS, type SourceProof } from "./machines-parts.ts";
 export { AgentNews, bridgeAgentNews } from "./agent-news.ts";
 
 const pcLabel = (): string => `Ovis on ${hostname()}`.slice(0, 64);
@@ -77,9 +77,6 @@ export class MachineManager {
   /** @internal */ readonly ownUpdateStartMs: number;
   /** @internal */ readonly ownUpdateCheckMs: number;
   /** @internal */ readonly ownOfferMs: number;
-  /** @internal */ readonly ownWaiting: { id: string; shown?: string | undefined; token: symbol }[] = [];
-  /** @internal places in the update queue, by PC: a cancel deletes the place, so a turn whose token is gone starts nothing */
-  readonly updateQueued = new Map<string, symbol>();
   private moveOfferMs: { idle: number; active: number };
   private serverId?: (() => string | undefined) | undefined;
   private readonly sshCandidateOptions: SshCandidatesOptions;
@@ -334,22 +331,11 @@ export class MachineManager {
   deleteLegacyRelayPc(id?: string): { readonly removed: boolean; readonly remaining: number; readonly failed?: true } { return deleteLegacyRelayPc(this.stateDir, id); }
   settings(): MachineSettings { return this.setAside.length > 0 ? { set_aside: [...this.setAside] } : {}; }
   update(id: string, shown?: string): { job_id: string } { return this.updates.update(id, shown); }
-  updateAll(): PcUpdateAll { return this.updates.updateAll(); }
   cancelUpdate(id: string): boolean { return this.updates.cancelUpdate(id); }
   private dropUpdate(runtime: Runtime): void {
     runtime.ownJob?.abort.abort();
-    if (this.updateQueued.delete(runtime.machine.id)) runtime.machine.updating = null;
   }
-  /** @internal */ updateRunning(runtime: Runtime): boolean { return !!runtime.ownJob || this.updateQueued.has(runtime.machine.id); }
-  /** @internal */ mayStartOwn(): boolean { return this.ownRunning() < OWN_UPDATES_AT_ONCE; }
-  /** @internal */ ownRunning(): number { let running = 0; for (const runtime of this.machines.values()) if (runtime.ownJob) running++; return running; }
-  /** @internal */ queueOwn(runtime: Runtime, shown?: string): void {
-    const token = Symbol(runtime.machine.id);
-    this.updateQueued.set(runtime.machine.id, token);
-    this.ownWaiting.push({ id: runtime.machine.id, shown, token });
-    runtime.machine.updating = { job_id: "", step: "Waiting for the PCs before it to finish updating…", queued: true };
-  }
-  /** @internal */ nextOwn(): void { this.updates.nextOwn(); }
+  /** @internal */ updateRunning(runtime: Runtime): boolean { return !!runtime.ownJob; }
   /** @internal */ updateOwn(runtime: Runtime, shown?: string): string { return this.updates.updateOwn(runtime, shown); }
   endpoint(id: string): { url: string; token: string } | undefined {
     const runtime = this.machines.get(id);

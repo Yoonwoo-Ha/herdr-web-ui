@@ -10,15 +10,15 @@ import type { CompletionTracker } from "../../panes/completion.ts";
 import type { PushService } from "../notify/push-payload.ts";
 import { MachineManager } from "./machines.ts";
 import { PcUpdateRefused, type Runtime } from "./machines-parts.ts";
-import { cancelledWords, CHANGED_OFFER } from "./pc-update.ts";
+import { cancelledWords } from "./pc-update.ts";
 
 const R = (c: string) => c.repeat(40);
 const OWN_URL = "http://own.invalid";
 
 type Inside = {
-  machines: Map<string, Runtime>; updateQueued: Map<string, symbol>; ownWaiting: { id: string; shown?: string | undefined; token: symbol }[]; stopped: boolean;
+  machines: Map<string, Runtime>; stopped: boolean;
   runtime(machine: Machine): Runtime; updateOffer(runtime: Runtime): PcUpdateOffer | null; watchOwnOffer(runtime: Runtime, generation: number): void;
-  updateOwn(runtime: Runtime, shown?: string): string; nextOwn(): void;
+  updateOwn(runtime: Runtime, shown?: string): string;
 };
 
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -189,15 +189,12 @@ describe("update: the Update tap on one PC", () => {
   }
   const refusal = (run: () => unknown): Error => { try { run(); } catch (error) { return error as Error; } throw new Error("not refused"); };
 
-  it("refuses a PC already updating, waiting its turn or not, with nothing started", () => {
-    const { manager, inside, add, own } = tapped();
-    add("queued", { state: "connected" }, { ownOffer: offered() }); inside.updateQueued.set("queued", Symbol("queued"));
+  it("refuses a PC already updating, with nothing started", () => {
+    const { manager, add, own } = tapped();
     add("own", { state: "connected" }, { ownOffer: offered(), ownJob: { id: "o", abort: new AbortController() } });
-    for (const id of ["queued", "own"]) {
-      const error = refusal(() => manager.update(id));
-      expect(error).toBeInstanceOf(PcUpdateRefused);
-      expect(error.message).toBe("This PC is already updating.");
-    }
+    const error = refusal(() => manager.update("own"));
+    expect(error).toBeInstanceOf(PcUpdateRefused);
+    expect(error.message).toBe("This PC is already updating.");
     expect(() => manager.update("missing")).toThrow("PC not found");
     expect(own).not.toHaveBeenCalled();
   });
@@ -218,7 +215,7 @@ describe("update: the Update tap on one PC", () => {
   });
 
   it("asks the PC's own Ovis, bound to the release shown", () => {
-    const { manager, inside, add, own } = tapped();
+    const { manager, add, own } = tapped();
     const lab = add("lab", { state: "connected" }, { ownOffer: offered(), offerRevision: R("a") });
     // an offer that names no release takes the one shown as it is
     const unnamed = add("unnamed", { state: "connected" }, { ownOffer: offered() });
@@ -226,130 +223,18 @@ describe("update: the Update tap on one PC", () => {
     expect(manager.update("lab", R("a"))).toEqual({ job_id: "own-1" });
     expect(manager.update("unnamed", R("e"))).toEqual({ job_id: "own-1" });
     expect(own.mock.calls).toEqual([[lab, R("a")], [lab, R("a")], [unnamed, R("e")]]);
-    expect(inside.updateQueued.size).toBe(0);
-  });
-});
-
-describe("updateAll", () => {
-  function all() {
-    const f = fixture();
-    const own = restored(spyOn(f.inside, "updateOwn").mockImplementation((runtime: Runtime) => {
-      if (runtime.machine.id === "broken") throw new Error("no way to ask it");
-      runtime.ownJob = { id: `own-${runtime.machine.id}`, abort: new AbortController() };
-      return `own-${runtime.machine.id}`;
-    }));
-    return { ...f, own };
-  }
-
-  it("starts or skips each PC with an offer, saying why, and tells the list once", () => {
-    const { manager, inside, events, add, own } = all();
-    add("nothing", { state: "connected" });
-    const lab = add("lab", { state: "connected" }, { ownOffer: offered(), offerRevision: R("a") });
-    add("busy", { state: "connected" }, { ownOffer: offered() }); inside.updateQueued.set("busy", Symbol("busy"));
-    add("stuck", { state: "connected" }, { ownOffer: offered({ updatable: false, reason: "its own words" }) });
-    const broken = add("broken", { state: "connected" }, { ownOffer: offered() });
-    expect(manager.updateAll()).toEqual({
-      started: [{ machine_id: "lab", job_id: "own-lab" }],
-      queued: [],
-      skipped: [
-        { machine_id: "busy", reason: "This PC is already updating." },
-        { machine_id: "stuck", reason: "its own words" },
-        { machine_id: "broken", reason: "no way to ask it" },
-      ],
-    });
-    expect(own.mock.calls).toEqual([[lab, R("a")], [broken, undefined]]);
-    expect(events).toHaveLength(1);
-  });
-
-  it("lets four own updates run at once, queueing the rest in order", () => {
-    const { manager, inside, add, own } = all();
-    for (const id of ["a", "b", "c", "d", "e", "f"]) add(id, { state: "connected" }, { ownOffer: offered(), offerRevision: R("a") });
-    const first = manager.updateAll();
-    expect(first.started.map((s) => s.machine_id)).toEqual(["a", "b", "c", "d"]);
-    expect(first.queued).toEqual(["e", "f"]);
-    expect(inside.ownWaiting.map((w) => [w.id, w.shown])).toEqual([["e", R("a")], ["f", R("a")]]);
-    expect(inside.machines.get("e")!.machine.updating).toEqual({ job_id: "", step: "Waiting for the PCs before it to finish updating…", queued: true });
-    expect(own).toHaveBeenCalledTimes(4);
-  });
-});
-
-describe("nextOwn: the own updates waiting their turn", () => {
-  function waiting() {
-    const f = fixture();
-    const calls: { id: string; shown?: string | undefined; queued: boolean; updating: unknown }[] = [];
-    restored(spyOn(f.inside, "updateOwn").mockImplementation((runtime: Runtime, shown?: string) => {
-      calls.push({ id: runtime.machine.id, shown, queued: f.inside.updateQueued.has(runtime.machine.id), updating: runtime.machine.updating });
-      runtime.ownJob = { id: `own-${runtime.machine.id}`, abort: new AbortController() };
-      return `own-${runtime.machine.id}`;
-    }));
-    const queue = (id: string, shown?: string) => { const token = Symbol(id); f.inside.updateQueued.set(id, token); f.inside.ownWaiting.push({ id, shown, token }); f.inside.machines.get(id)!.machine.updating = { job_id: "", step: "Waiting", queued: true }; return token; };
-    return { ...f, calls, queue };
-  }
-
-  it("starts a waiting PC once there is room, cleared of its place first, at the release it was queued for", () => {
-    const { inside, events, add, calls, queue } = waiting();
-    const lab = add("lab", { state: "connected" }, { ownOffer: offered(), offerRevision: R("a") });
-    queue("lab", R("a"));
-    inside.nextOwn();
-    expect(calls).toEqual([{ id: "lab", shown: R("a"), queued: false, updating: null }]);
-    expect(inside.ownWaiting).toHaveLength(0);
-    expect(lab.ownJob?.id).toBe("own-lab");
-    expect(events).toHaveLength(1);
-  });
-
-  it("drops a PC whose place was cancelled, whose offer changed or went, telling a changed release", () => {
-    const { inside, add, calls, queue } = waiting();
-    add("cancelled", { state: "connected" }, { ownOffer: offered(), offerRevision: R("a") });
-    queue("cancelled", R("a")); inside.updateQueued.delete("cancelled");
-    const changed = add("changed", { state: "connected" }, { ownOffer: offered(), offerRevision: R("b") });
-    queue("changed", R("a"));
-    const gone = add("gone", { state: "connected" });
-    queue("gone");
-    const refused = add("refused", { state: "connected" }, { ownOffer: offered({ updatable: false, reason: "no" }) });
-    queue("refused");
-    add("removed", { state: "connected" }, { ownOffer: offered() });
-    queue("removed"); inside.machines.delete("removed");
-    inside.nextOwn();
-    expect(calls).toEqual([]);
-    expect(inside.ownWaiting).toHaveLength(0);
-    expect(inside.machines.get("cancelled")!.machine.updating).toMatchObject({ queued: true });
-    expect(changed.machine.update_error).toBe(CHANGED_OFFER);
-    expect(changed.machine.updating).toBeNull();
-    expect(gone.machine.update_error ?? null).toBeNull();
-    expect(gone.machine.updating).toBeNull();
-    expect(refused.machine.updating).toBeNull();
-    expect([...inside.updateQueued.keys()]).toEqual(["removed"]);
-  });
-
-  it("tells why a waiting PC could not start", () => {
-    const { inside, add, queue } = waiting();
-    restored(spyOn(inside, "updateOwn").mockImplementation(() => { throw new Error("no way to ask it"); }));
-    const lab = add("lab", { state: "connected" }, { ownOffer: offered() });
-    queue("lab");
-    inside.nextOwn();
-    expect(lab.machine.update_error).toBe("no way to ask it");
   });
 });
 
 describe("cancelUpdate", () => {
-  it("stops the PC's own update first, then a place in the queue", () => {
-    const { manager, inside, events, add } = fixture();
+  it("stops the PC's own update, and says where there is none", () => {
+    const { manager, add } = fixture();
     const own = add("own", {}, { ownJob: { id: "o", abort: new AbortController() } });
-    inside.updateQueued.set("own", Symbol("own"));
-    const queued = add("queued", {});
-    queued.machine.updating = { job_id: "", step: "Waiting", queued: true };
-    inside.updateQueued.set("queued", Symbol("queued"));
     add("plain", {});
     expect(() => manager.cancelUpdate("missing")).toThrow("PC not found");
     expect(manager.cancelUpdate("own")).toBe(true);
     expect(own.ownJob).toMatchObject({ asked: true });
     expect(own.ownJob!.abort.signal.aborted).toBe(true);
-    expect(inside.updateQueued.has("own")).toBe(true);
-    events.length = 0;
-    expect(manager.cancelUpdate("queued")).toBe(true);
-    expect(inside.updateQueued.has("queued")).toBe(false);
-    expect(queued.machine.updating).toBeNull();
-    expect(events).toHaveLength(1);
     expect(manager.cancelUpdate("plain")).toBe(false);
   });
 });
@@ -387,7 +272,6 @@ describe("updateOwn: a PC's own Ovis updating itself, asked from here", () => {
 
   it("asks the PC's own Ovis for the release it offered, shows each step, and ends with the offer taken", async () => {
     const { inside, events, runtime, ovisThere } = own(R("a"));
-    const next = restored(spyOn(inside, "nextOwn"));
     const id = inside.updateOwn(runtime);
     expect(id).toMatch(/^[0-9a-f-]{36}$/);
     expect(runtime.ownJob?.id).toBe(id);
@@ -401,7 +285,6 @@ describe("updateOwn: a PC's own Ovis updating itself, asked from here", () => {
     expect(runtime.ownJob).toBeUndefined();
     expect(runtime.machine.updating).toBeNull();
     expect(runtime.machine.update_error).toBeNull();
-    expect(next).toHaveBeenCalledTimes(1);
   });
 
   it("installs the release shown, keeping the offer of another one", async () => {
@@ -484,7 +367,6 @@ describe("updateOwn: a PC's own Ovis updating itself, asked from here", () => {
 
   it("leaves a newer update of the same PC alone when an older one ends", async () => {
     const { inside, runtime } = own(R("a"));
-    const next = restored(spyOn(inside, "nextOwn"));
     const id = inside.updateOwn(runtime);
     const finished = runtime.ownJob!.finished!;
     const newer = { id: "newer", abort: new AbortController() };
@@ -492,6 +374,5 @@ describe("updateOwn: a PC's own Ovis updating itself, asked from here", () => {
     await within(finished, "the update did not end");
     expect(runtime.ownJob).toBe(newer);
     expect(runtime.machine.updating).toMatchObject({ job_id: id });
-    expect(next).not.toHaveBeenCalled();
   });
 });

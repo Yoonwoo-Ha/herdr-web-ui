@@ -34,7 +34,6 @@ const ROUTES: [string, string, unknown][] = [
   ["DELETE", PC, undefined],
   ["POST", `${PC}/update`, undefined],
   ["DELETE", `${PC}/update`, undefined],
-  ["POST", "update-all", undefined],
   ["POST", "relay", { link: "x" }],
   ["POST", "relay/code", { code: "x" }],
   ["POST", "tailnet", { url: "x" }],

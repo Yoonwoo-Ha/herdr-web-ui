@@ -52,7 +52,6 @@ export interface Runtime {
   moveWatch?: { timer?: ReturnType<typeof setTimeout>; reading: boolean; again: boolean } | undefined;
 }
 export class PcUpdateRefused extends Error {}
-export const OWN_UPDATES_AT_ONCE = 4;
 export function savedOrigin(value: unknown): value is string {
   try { return addressOrigin(value) === value; } catch { return false; }
 }

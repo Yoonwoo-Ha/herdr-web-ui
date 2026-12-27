@@ -5,7 +5,7 @@ import { DELEGATION_REFUSALS } from "../../../packages/protocol/delegation.ts";
 import { ACCOUNT_OWNER_ONLY, mutatingMethod, proxyReadNeedsDrive } from "../services/access/permission-manager.ts";
 import { subscribeMachineEvents, type MachineEventDocument } from "../services/machines/machine-events.ts";
 import { rosterWire, UNASKED_ROSTER_WIRE, wireMachine, wireMachineEvent, type WireMachine } from "../../../packages/protocol/compact-agents.ts";
-import type { MachineRoster, PcUpdateAll, PcUpdateStarted } from "../../../packages/protocol/machines.ts";
+import type { MachineRoster, PcUpdateStarted } from "../../../packages/protocol/machines.ts";
 import { MachineManager, PcUpdateRefused } from "../services/machines/machines.ts";
 import { canSendSecret, sameOrigin } from "../services/access/machine-security.ts";
 import { isJsonObject, jsonResponse, setRequestRoute } from "../platform/http.ts";
@@ -272,11 +272,6 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
       setRequestRoute("/api/machines/settings");
       if (request.method !== "GET") return fail("method_not_allowed", "Use GET", 405);
       return jsonResponse(manager.settings());
-    }
-    if (parts[0] === "update-all" && parts.length === 1) {
-      setRequestRoute("/api/machines/update-all");
-      if (request.method !== "POST") return fail("method_not_allowed", "Use POST", 405);
-      return jsonResponse(manager.updateAll() satisfies PcUpdateAll, 202);
     }
     if (parts[0] === "runtime" && parts[1] === "move-all" && parts.length === 2) {
       setRequestRoute("/api/machines/runtime/move-all");
