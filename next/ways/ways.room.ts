@@ -18,8 +18,8 @@ const wrong = (page: Page, root: string): Promise<string[]> => page.locator(root
       const { textOverflow, webkitLineClamp } = getComputedStyle(at);
       if ((textOverflow === "ellipsis" && at.scrollWidth > at.clientWidth) || (webkitLineClamp !== "none" && at.scrollHeight > at.clientHeight + 1)) { found.push(`cut: ${said}`); break; }
     }
-    if (range.getBoundingClientRect().right > wide + 1 && !own.closest("pre")) found.push(`outside: ${said}`);
-    for (const { 0: word, index } of said.matchAll(/[A-Za-z]{2,}/g)) {
+    if (range.getBoundingClientRect().right > wide + 1 && !own.closest("pre, .overflow-x-auto, [aria-hidden=true]")) found.push(`outside: ${said}`);
+    for (const { 0: word, index } of said.matchAll(/(?<![\w/.])[A-Za-z]{2,}/g)) {
       range.setStart(text, index);
       range.setEnd(text, index + word.length);
       if (new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size > 1) found.push(`broken: ${word}`);
@@ -92,9 +92,35 @@ async function ready({ page, pc }: Way, language: string): Promise<void> {
   }, language);
 }
 
+/** Every page of the settings, and what of it is folded, on the smallest phone. */
+async function lookThrough({ page, open }: Way): Promise<string[]> {
+  const faults: string[] = [];
+  await open("/next/settings");
+  await see(page.locator(`${DIALOG} nav a[href*='/settings/']`));
+  const paths = await page.locator(`${DIALOG} nav a[href*='/settings/']`).evaluateAll((all) => all.map((one) => new URL((one as HTMLAnchorElement).href).pathname));
+  ok(paths.length >= 12, `only ${paths.length} pages`);
+  for (const path of [...paths, "/next/settings/key-bar"]) {
+    await open(path);
+    await until(async () => (await page.locator(DIALOG).filter({ visible: true }).last().innerText()).length > 60);
+    await page.locator(`${DIALOG} details`).evaluateAll((all) => { for (const one of all) (one as HTMLDetailsElement).open = true; });
+    await Bun.sleep(150);
+    // a row that goes past the edge moves the page sideways under a finger
+    const wide = await page.locator(DIALOG).filter({ visible: true }).last().evaluate((one) => [one.ownerDocument.documentElement, one, ...one.querySelectorAll(".overflow-y-auto")].filter((at) => at.scrollWidth > at.clientWidth + 1).map((at) => `sideways: ${at.tagName} ${at.className.toString().slice(0, 60)}`));
+    // the name of a field stands over it: from the top they take turns
+    if (path.endsWith("/models")) wide.push(...await page.locator(DIALOG).filter({ visible: true }).last().evaluate((all) => {
+      const tops = (row: Element, what: string): number[] => [...row.querySelectorAll<HTMLElement>(what)].filter((one) => one.getClientRects().length > 0).map((one) => one.getBoundingClientRect().top).sort((a, b) => a - b);
+      const rows = [...all.querySelectorAll("[data-row]")].map((row) => [tops(row, ".grid > span[aria-hidden]"), tops(row, ".grid button, .grid input:not([aria-hidden])")] as const).filter(([names]) => names.length > 0);
+      return [...rows.length > 0 ? [] : ["no names of fields"], ...rows.flatMap(([names, fields], n) => names.length === fields.length && names.every((top, i) => top < fields[i]! && (i === 0 || top > fields[i - 1]!)) ? [] : [`a name away from its field in row ${n}`])];
+    }));
+    faults.push(...[...wide, ...await wrong(page, DIALOG)].map((one) => `${path}: ${one}`));
+  }
+  return faults;
+}
+
 export const ROOM_WAYS: Ways = Object.fromEntries(LANGUAGES.flatMap((language): [string, Ways[string]][] => [
   // one width each: a busy runner takes half a minute for two
   ...([["a phone", 390], ["a folded phone", 344]] as const).map(([what, width]): [string, Ways[string]] => [`the words of the app have room on ${what}, ${language}`, { size: { width, height: 844 }, async walk(way) { await ready(way, language); deepEqual(await look(way, width, language), []); } }]),
+  [`every page of the settings has room on the smallest phone, ${language}`, { size: { width: 320, height: 568 }, async walk(way) { await ready(way, language); deepEqual(await lookThrough(way), []); } }],
   [`the words of the app have room on a PC, ${language}`, { size: { width: 1440, height: 900 }, device: { platform: "Linux x86_64", touch: 0 }, async walk(way) { await ready(way, language); deepEqual(await look(way, 1440, language), []); } }],
 ]).concat([["the end of a long folder stays in sight on a phone as its field gets narrower", { async walk({ page, pc, open }) {
   pc.gone("question:q1");

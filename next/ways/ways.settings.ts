@@ -97,6 +97,39 @@ export const SETTINGS_WAYS: Ways = {
     ok(await page.evaluate(() => document.activeElement!.closest("section")?.querySelector("h2")?.textContent === "Quick replies"));
   } },
 
+  "nothing that somebody does is told once the counts are off, in the page that is open and after it was loaded again": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open("/next/pane/pay");
+    const told = (from: number): string[] => pc.told.slice(from).flatMap(({ used, shown }) => [...used ?? [], ...shown ?? []]);
+    /** Does what is counted, and has the page tell of it at once, as when somebody leaves it. */
+    const goesOn = async (): Promise<void> => {
+      for (const [name, there] of [["Terminal", "/terminal"], ["Chat", "/pay"]] as const) {
+        await page.locator("main > header").getByRole("link", { name, exact: true }).click();
+        await until(() => new URL(page.url()).pathname.endsWith(there));
+      }
+      const before = pc.told.length;
+      await page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      await until(() => pc.told.length > before);
+    };
+    await until(() => pc.told.length > 0);
+    await goesOn();
+    ok(told(0).includes("view_terminal_by_header"), "nothing was counted at all");
+    // the PC counts no more, and the page hears so with the answer to what it tells next
+    const last = pc.told.length;
+    pc.counting = { untold: false, since: null };
+    await goesOn();
+    equal(pc.told[last]!.since, 1);
+    await page.waitForLoadState("networkidle");
+    const from = pc.told.length;
+    await goesOn();
+    await goesOn();
+    await page.reload();
+    await goesOn();
+    await goesOn();
+    const after = pc.told.slice(from);
+    ok(after.length > 3);
+    deepEqual([told(from), after.filter(({ since }) => since !== undefined)], [[], []]);
+  } },
   "what somebody types stays in its field though the page is drawn anew in that very moment": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     // as the answer to a request that had to wait: the settings are told of anew before the field's own page hears of the letter
