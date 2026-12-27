@@ -696,7 +696,9 @@ export const SETTINGS_WAYS: Ways = {
     // it was held in truth: a worker that has the page may go past a route
     equal(await page.locator(".terminal").count(), 0);
     go();
-    await see(page.locator(".terminal").first());
+    // the section stands there before the terminal in it, which then takes the keyboard or leaves it
+    await page.locator("textarea.xterm-helper-textarea").first().waitFor({ state: "attached" });
+    await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
     equal(await limits.isVisible(), true);
     equal(await limits.evaluate((one) => one.contains(document.activeElement)), true);
   } },

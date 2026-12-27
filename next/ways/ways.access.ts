@@ -76,6 +76,8 @@ export const ACCESS_WAYS: Ways = {
     const sent = asked(page, "DELETE", /^\/api\/machines\//), sure = page.getByRole("alertdialog"), yes = sure.getByRole("button", { name: "Remove PC" }), remove = page.getByRole("button", { name: "Remove PC 맥미니" });
     const go = pc.hold(/^\/api\/machines\/mini$/);
     await open("/settings/devices");
+    // on a busy runner this page alone takes up to ten seconds, and a press has to have its own
+    await remove.waitFor({ timeout: 30_000 });
     await remove.click();
     await sure.getByRole("button", { name: "Cancel" }).click();
     await gone(sure);
