@@ -117,6 +117,25 @@ describe.skipIf(process.platform !== "linux")("a Linux start from the stat line"
   const boot = { "/proc/stat": "cpu 1 2 3\nbtime 1790000000\n", "/proc/uptime": "100.00 50.00\n" };
   const readings = () => [processStartedAt, processStartIdentity, processStartUpperBound, processStartLowerBound].map((read) => read(PID));
 
+  it("asks when the host started once, and again only where the clock and the uptime say another time", () => {
+    // the host started at 1 790 000 000.9 by the clock, and is up for 100 s
+    const files = (boot: string | { code: string }) => procFiles({ "/proc/stat": boot, "/proc/uptime": "100.00 50.00\n", [STAT]: statLine() });
+    using now = spyOn(Date, "now").mockReturnValue(1_790_000_100_900);
+    { using _files = files("btime 1790000000\n"); expect(processStartedAt(PID)).toBe(1_790_000_042_420); }
+    // it is not asked for, or this could not tell
+    { using _files = files({ code: "EIO" }); expect(processStartedAt(PID)).toBe(1_790_000_042_420); }
+    // the clock is set, on or back, by however little: no start is told later than it was
+    // the last of them by a part of a tick, which the uptime does not tell
+    for (const [set, boot] of [[3_600_000, 1_790_003_600], [-2_900, 1_789_999_998], [-1_000, 1_789_999_999], [1_000, 1_790_000_001], [-895, 1_789_999_999]] as const) {
+      now.mockReturnValue(1_790_000_100_900);
+      { using _files = files("btime 1790000000\n"); expect(processStartedAt(PID)).toBe(1_790_000_042_420); }
+      now.mockReturnValue(1_790_000_100_900 + set);
+      { using _files = files(`btime ${boot}\n`); expect([set, processStartedAt(PID)]).toEqual([set, boot * 1000 + 42_420]); }
+    }
+    // where the uptime cannot be read, the start is told all the same
+    { using _files = procFiles({ "/proc/stat": "btime 1790000007\n", "/proc/uptime": { code: "EACCES" }, [STAT]: statLine() }); expect(processStartedAt(PID)).toBe(1_790_000_049_420); }
+  });
+
   it("is read after the last ') ' of a name that holds one", () => {
     using _now = spyOn(Date, "now").mockReturnValue(1_790_000_100_000);
     for (const name of ["codex", ODD_NAME]) {

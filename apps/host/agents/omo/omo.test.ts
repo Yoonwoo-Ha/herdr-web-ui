@@ -610,6 +610,39 @@ it("fails closed on distinct holder claims while duplicates of one claim still b
   expect(selectOmoTranscript("a", [fileA], [pending], 20_000)).toBeNull();
 });
 
+it("opens a record of another project in its folder once, and one that is still being written until it can be read", () => withTempDir("omo-held-cost-", (rawFolder) => {
+  const home = realpathSync(rawFolder), cwd = process.cwd(), dir = join(home, ".omo", "agent", "sessions", omoSessionFolder(cwd)), held = () => omoHeldRecord(cwd, [{ pid: process.pid, argv: ["omo"] }], home);
+  const mine = writeSession(dir, "mine", cwd), foreign = writeSession(dir, "foreign", "/another/project"), late = join(dir, "late.jsonl"), header = JSON.stringify({ type: "session", id: "mine-too", cwd });
+  writeFileSync(late, header.slice(0, 20));
+  holdSession(dir, "mine", process.pid, cwd);
+  expect(held()).toBe(mine);
+  const opens = spyOn(fs, "openSync"), opened = (path: string): number => opens.mock.calls.filter(([one]) => one === path).length;
+  try {
+    expect(held()).toBe(mine);
+    expect([opened(foreign), opened(late)]).toEqual([0, 1]);
+    writeFileSync(late, `${header}\n`);
+    rmSync(join(dir, "session-holders", "mine"), { recursive: true });
+    holdSession(dir, "mine-too", process.pid, cwd);
+    expect(held()).toMatchObject({ path: late });
+    // one of this project comes in the place of the other one's, under its name
+    rmSync(join(dir, "session-holders", "mine-too"), { recursive: true });
+    holdSession(dir, "moved-here", process.pid, cwd);
+    expect(held()).toMatchObject({ begun: expect.any(String) });
+    writeFileSync(`${foreign}.new`, `${JSON.stringify({ type: "session", id: "moved-here", cwd })}\n`);
+    renameSync(`${foreign}.new`, foreign);
+    expect(held()).toMatchObject({ path: foreign });
+    // or it is written over that one, as long as it was, and the time of its words is put back
+    const over = writeSession(dir, "over", "/another/project-of-mine"), { size } = fs.statSync(over), when = new Date(1_790_000_000_000), put = JSON.stringify({ type: "session", id: "over-here", cwd });
+    fs.utimesSync(over, when, when);
+    rmSync(join(dir, "session-holders", "moved-here"), { recursive: true });
+    holdSession(dir, "over-here", process.pid, cwd);
+    expect(held()).toMatchObject({ begun: expect.any(String) });
+    writeFileSync(over, `${put.padEnd(size - 1)}\n`);
+    fs.utimesSync(over, when, when);
+    expect(held()).toMatchObject({ path: over });
+  } finally { opens.mockRestore(); }
+}));
+
 it("proves the one record a pane's OmO holds, and nothing where anything about it is open", () => withTempDir("omo-held-record-", async (rawFolder) => {
   const home = realpathSync(rawFolder), cwd = process.cwd(), dir = join(home, ".omo", "agent", "sessions", omoSessionFolder(cwd));
   const omo = { pid: process.pid, argv: ["/opt/omo"] }, held = (...more: { pid: number; argv: string[] }[]) => omoHeldRecord("/elsewhere", [omo, ...more], home), leave = (id: string) => rmSync(join(dir, "session-holders", id), { recursive: true });

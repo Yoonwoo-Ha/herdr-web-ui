@@ -28,12 +28,30 @@ export function processStartedAt(pid: number): number | null {
 /** Linux: a start in ticks after boot, NaN when it cannot be read. */
 const startTicks = (pid: number): number => Number(statOf(pid)?.[19]);
 
-/** Linux: /proc/stat's `btime` and the start's ticks after boot. */
+/** `btime` in ms, as it was read last. */
+let boot = NaN;
+/** The uptime leaves out the part of its last tick, and `btime` that of a second. */
+const TICK_MS = 10, BOOT_EARLY_MS = 1_000 + 2 * TICK_MS;
+/**
+ * Linux: when this host started, by /proc/stat, which has a line for each core and interrupt: 17 kB on 128 cores, for one
+ * number. It is kept while the clock and the uptime say the same, never one that is too late: after the clock was set a
+ * process would seem to have started later than what it noted right then.
+ */
+function bootTime(): number {
+  // the clock before the uptime, so that a pause between them never keeps a late one; and not that of node:os, which rounds it up to a second
+  const early = Date.now() - uptimeMs() - boot;
+  if (!(early >= TICK_MS && early <= BOOT_EARLY_MS)) boot = Number(readFileSync("/proc/stat", "utf8").match(/^btime (\d+)$/m)?.[1]) * 1000;
+  return boot;
+}
+/** NaN where it cannot be read: then nothing kept can be checked. */
+function uptimeMs(): number { try { return Number(readFileSync("/proc/uptime", "utf8").split(" ")[0]) * 1000; } catch { return NaN; } }
+
+/** Linux: the boot and the start's ticks after it. */
 function linuxBirth(pid: number): number | null {
   try {
     const ticks = startTicks(pid);
-    const boot = Number(readFileSync("/proc/stat", "utf8").match(/^btime (\d+)$/m)?.[1]);
-    return Number.isFinite(ticks) && Number.isFinite(boot) ? boot * 1000 + ticks * 10 : null;
+    const booted = bootTime();
+    return Number.isFinite(ticks) && Number.isFinite(booted) ? booted + ticks * 10 : null;
   } catch {
     return null;
   }
