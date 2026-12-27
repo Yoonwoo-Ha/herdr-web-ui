@@ -7,7 +7,7 @@ const keyOf = (line: Element): string => line.querySelector<HTMLElement>(ROWS)?.
 
 /**
  * The workspaces in `list` are drawn to another place with a mouse, or go there with Alt and an arrow: `peers` names those
- * among which one goes, and `put` places it before another, or behind them all. For a finger its menu has the same.
+ * among which one goes, and `put` places it before another, or behind them all.
  */
 export function ordersRows(list: HTMLElement, peers: (key: string) => readonly string[], put: (key: string, before: string | null) => void): () => void {
   const stop = new AbortController(), { signal } = stop;

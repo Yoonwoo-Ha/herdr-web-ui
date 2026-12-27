@@ -117,7 +117,9 @@ export function List({ pcs: all, outbox, drafts, read, chosen, covered, hide }: 
     // that a message did not arrive is no sign of how one stands, and the list of the agents may have that one folded away
     const first = silent ? those.find((each) => troubleIn(sent, each)) ?? those.find((each) => openIn(sent, each)) : those[0];
     const lit = !twig?.here && own.some((each) => keyOf(each) === chosen), sign = `flex-none ${lit ? "text-strong" : "text-dim"}`;
-    const ofRow = menuOf("workspace", pc, workspace.id), asks = menu !== null && ofRow !== undefined;
+    const ofRow = menuOf("workspace", pc, workspace.id);
+    // for terminals that are in no workspace its menu may have nothing
+    const asks = menu !== null && ofRow !== undefined && (!workspace.loose || pinnedOn(pc).includes(workspace.id) || !!tree && own.some(({ pane }) => pane.agent));
     /** Words at its end, or nothing, in place of the small sign that "…" stands before. */
     const words = silent && !first || first !== undefined && (troubleIn(sent, first) || openIn(sent, first) || herdr && !first.pane.failed && statusOf(first) === "blocked");
     if (writes?.at === `${pc.address}|${workspace.id}`) return <div className={`${ROW} ${place === "under" ? "min-h-6.5 pl-8" : "min-h-7"}`}><span className={place === "under" ? "w-3.5 flex-none" : SIGN} /><Naming {...writes} /></div>;

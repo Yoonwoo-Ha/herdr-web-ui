@@ -2,7 +2,7 @@ import { language } from "../words.ts";
 
 /** The words of the menus of a right click, which come after the first picture. Those today's Ovis has are the same here. */
 const en = {
-  pinWorkspace: "Pin workspace", unpinWorkspace: "Unpin workspace", moveUp: "Move up", moveDown: "Move down", pinAgent: "Pin agent", unpinAgent: "Unpin agent", moveToGroup: (group: string) => `Move to ${group}`, leaveGroup: (group: string) => `Remove from ${group}`, mute: "Mute alerts", unmute: "Unmute alerts", earlier: "Earlier sessions…", newWorkspace: "New workspace", sortWorkspaces: "Sort workspaces by name", rename: "Rename…", renamePc: "Rename PC", pcName: "PC name", connect: "Connect", disconnect: "Disconnect", hidePc: "Hide on this device",
+  pinWorkspace: "Pin workspace", unpinWorkspace: "Unpin workspace", pinAgent: "Pin agent", unpinAgent: "Unpin agent", moveToGroup: (group: string) => `Move to ${group}`, leaveGroup: (group: string) => `Remove from ${group}`, mute: "Mute alerts", unmute: "Unmute alerts", newWorkspace: "New workspace", sortWorkspaces: "Sort workspaces by name", rename: "Rename…", renamePc: "Rename PC", pcName: "PC name", connect: "Connect", disconnect: "Disconnect", hidePc: "Hide on this device",
   on: "On", cut: "Disconnected", byAddress: "by its address", byRelay: "through the relay", direct: "Direct connection", runtime: (name: string) => `Runtime: ${name}`,
   removePc: "Remove PC", removeWhat: (pc: string) => `Remove PC ${pc}?`, removes: "Removes this PC here. To end its access too, revoke it under Settings → PCs & devices on that PC.", renameWorkspace: "Rename workspace", workspaceName: "Workspace name", fold: "Collapse", unfold: "Expand",
   closeGroup: "Close group", withWorktrees: (n: number) => `${n === 1 ? "The workspace of 1 worktree closes" : `The workspaces of ${n} worktrees close`} with it; the checkouts stay.`,
@@ -16,7 +16,7 @@ const en = {
 };
 type Words = typeof en;
 const ko: Words = {
-  pinWorkspace: "워크스페이스 고정", unpinWorkspace: "워크스페이스 고정 해제", moveUp: "위로 이동", moveDown: "아래로 이동", pinAgent: "에이전트 고정", unpinAgent: "에이전트 고정 해제", moveToGroup: (group) => `${group}(으)로 옮기기`, leaveGroup: (group) => `${group}에서 빼기`, mute: "알림 끄기", unmute: "알림 켜기", earlier: "이전 세션…", newWorkspace: "새 워크스페이스", sortWorkspaces: "워크스페이스 이름순 정렬", rename: "이름 바꾸기…", renamePc: "PC 이름 바꾸기", pcName: "PC 이름", connect: "연결", disconnect: "연결 끊기", hidePc: "이 기기에서 숨기기",
+  pinWorkspace: "워크스페이스 고정", unpinWorkspace: "워크스페이스 고정 해제", pinAgent: "에이전트 고정", unpinAgent: "에이전트 고정 해제", moveToGroup: (group) => `${group}(으)로 옮기기`, leaveGroup: (group) => `${group}에서 빼기`, mute: "알림 끄기", unmute: "알림 켜기", newWorkspace: "새 워크스페이스", sortWorkspaces: "워크스페이스 이름순 정렬", rename: "이름 바꾸기…", renamePc: "PC 이름 바꾸기", pcName: "PC 이름", connect: "연결", disconnect: "연결 끊기", hidePc: "이 기기에서 숨기기",
   on: "켜짐", cut: "연결 끊김", byAddress: "주소로 연결", byRelay: "릴레이 경유", direct: "직접 연결", runtime: (name) => `런타임: ${name}`,
   removePc: "PC 제거", removeWhat: (pc) => `${pc} PC를 제거할까요?`, removes: "이 PC에서만 지웁니다. 접근까지 끊으려면 그 PC의 설정 → PC와 기기에서 취소하세요.", renameWorkspace: "워크스페이스 이름 바꾸기", workspaceName: "워크스페이스 이름", fold: "접기", unfold: "펼치기",
   closeGroup: "그룹 닫기", withWorktrees: (n) => `워크트리 워크스페이스 ${n}개도 함께 닫혀요. 체크아웃한 폴더는 남아요.`,

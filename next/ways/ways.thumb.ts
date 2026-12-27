@@ -811,7 +811,7 @@ export const THUMB_WAYS: Ways = {
     await tap(list(page).getByRole("button", { name: "Actions for checkout-api" }).first());
     await see(page.getByRole("dialog", { name: "checkout-api" }).getByText(/\/home\/me\/shop/));
     // what closes stands beside nothing harmless
-    deepEqual((await parts(page.getByRole("dialog", { name: "checkout-api" }))).slice(0, 3), ["New tab with agent…,Rename workspace,Earlier sessions…", "Close group", "Collapse"]);
+    deepEqual((await parts(page.getByRole("dialog", { name: "checkout-api" }))).slice(0, 3), ["Rename workspace", "Close group", "Collapse"]);
     await tap(page.getByRole("button", { name: "Cancel" }));
     await gone(page.getByRole("dialog", { name: "checkout-api" }));
     const agent = page.locator('[data-menu^="agent:"][data-menu$="|export"]').first(), sheet = page.getByRole("dialog", { name: "내보내기 버튼" });

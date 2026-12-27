@@ -76,7 +76,7 @@ export const NEW_WAYS: Ways = {
     await Bun.sleep(500);
     await keep(screen);
     const before = [terminal.opened, terminal.sizes.join()];
-    await menuOf(page, row(page, "workspace", "|checkout"));
+    await menuOf(page, row(page, "tab", "pay-tab"));
     await entry(page, "New tab with agent…").click();
     await see(popup);
     terminal.print("said meanwhile\r\n");
@@ -113,7 +113,7 @@ export const NEW_WAYS: Ways = {
     await until(() => path(page) === "/next/pane/pay/terminal");
     equal(await popup.count(), 0);
     // who was started last is there the next time
-    await menuOf(page, row(page, "workspace", "|checkout"));
+    await menuOf(page, row(page, "tab", "pay-tab"));
     await entry(page, "New tab with agent…").click();
     await until(async () => await agent(page).textContent() === "Codex");
   } },
@@ -230,7 +230,7 @@ export const NEW_WAYS: Ways = {
     pc.gone("question:q1");
     await open("/next/pane/pay");
     const popup = page.getByRole("dialog").filter({ has: page.getByRole("heading", { level: 1 }) }), warned = popup.getByText(/It may have started all the same/), start = popup.getByRole("button", { name: "Start", exact: true });
-    const opens = async (name: string): Promise<void> => { await menuOf(page, row(page, "workspace", "|checkout")); await entry(page, name).click(); await see(popup); };
+    const opens = async (name: string): Promise<void> => { await menuOf(page, name === "New worktree" ? row(page, "workspace", "|checkout") : row(page, "tab", "pay-tab")); await entry(page, name).click(); await see(popup); };
     const loses = async (button: Locator): Promise<void> => { pc.loseNext = 1; await button.click(); await see(popup.getByRole("button", { name: "Start all the same" })); await see(warned); };
     const away = async (): Promise<void> => { await page.keyboard.press("Escape"); await gone(popup); };
     // a form that nobody touched
@@ -354,6 +354,28 @@ export const NEW_WAYS: Ways = {
     await gone(agent(page));
     await tap(link);
     await see(agent(page));
+  } },
+
+  "that an earlier conversation can be gone on with stays in sight on a phone, however many fields an agent has": { size: { width: 390, height: 640 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.agents = pc.agents.map((one) => one.id === "claude" ? { ...one, first: true } : one);
+    for (const path of ["/next/new/checkout", "/next/new"]) {
+      await open(path);
+      if (path === "/next/new") await field(page, "Directory").fill("/home/me/shop");
+      await picks(page, "Claude Code");
+      const line = page.getByRole("button", { name: "Go on with an earlier conversation" });
+      await see(field(page, "First message (optional)"));
+      await see(line);
+      // whole, above what starts it, and nothing lies over it
+      ok(await line.evaluate((line) => { const { left, top, bottom } = line.getBoundingClientRect(); return top > 0 && [top + 4, bottom - 4].every((y) => line.contains(document.elementFromPoint(left + 40, y))); }));
+      ok((await line.boundingBox())!.height >= 44);
+      // the last field can be read whole above it
+      const last = field(page, "First message (optional)");
+      await last.evaluate((last) => last.scrollIntoView({ block: "end" }));
+      ok((await last.boundingBox())!.y + (await last.boundingBox())!.height <= (await line.boundingBox())!.y + 1);
+      await tap(line);
+      await see(page.getByRole("button", { name: /환불 메일 문구/ }));
+    }
   } },
 
   "an earlier session says how it began and when, and goes on with one press": { size: { width: 390, height: 844 }, async walk({ page, pc, open }) {
