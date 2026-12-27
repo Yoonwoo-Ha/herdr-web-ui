@@ -1,4 +1,4 @@
-import { BellOff, ChevronDown, ChevronRight } from "lucide-react";
+import { BellOff, ChevronDown, ChevronRight, ListChecks } from "lucide-react";
 import { type ReactNode, useSyncExternalStore } from "react";
 import { leftOf } from "../../protocol/context.ts";
 import type { Status } from "../../protocol/v1.ts";
@@ -39,6 +39,9 @@ function asksOf({ pc, pane }: Place): string {
   return text.length > 300 ? `${text.slice(0, 299)}…` : text;
 }
 
+/** How far it is with its plan, under the link of its row: that says the rest where a pointer rests. */
+const Plan = ({ done, total }: NonNullable<Place["pane"]["plan"]>) => <small role="img" aria-label={t.planOf(done, total)} className={`flex flex-none items-center gap-1 text-dim tabular-nums ${SMALL}`}><ListChecks size={12} className={done === total ? "text-done" : "text-working"} />{done}/{total}</small>;
+
 /** Where a row begins: at the edge, or one, two or three steps in. */
 const STEPS = ["min-h-7", "min-h-6.5 pl-8", "min-h-6.5 pl-14", "min-h-6.5 pl-20"] as const;
 
@@ -50,14 +53,14 @@ export function AgentRow({ rows, place, of = "agent", step = 0, helps = false, f
   const { pane, pc } = place, { now, shares, told, sent } = rows, status = rows.statusOf(place), own = rows.menuOf(place), id = `${of}-${encodeURIComponent(keyOf(place))}`;
   const about = behind.filter((text) => text && text !== pane.title).join(" · "), time = pane.since !== undefined && status !== "unknown" && age(now - pane.since), context = shares ? pane.context : undefined, left = context && leftOf(context);
   // the link lies over all of the row, and under the button in it
-  return <div data-menu={menu ?? own} data-agent={menu && pane.id} className={`${ROW} relative touch:min-h-11 ${lit ? "bg-row font-semibold text-strong" : "hover:bg-row-hover"} ${STEPS[step]}`}>
-    <a id={id} href={linkTo(pc, pane.id)} aria-labelledby={`${id} ${id}-now`} aria-current={lit ? "page" : undefined} title={[[pane.title, about, time].filter(Boolean).join(" · "), context && told?.says(context), asksOf(place)].filter(Boolean).join("\n")} className={`flex min-w-0 flex-1 items-center gap-2 rounded-md after:absolute after:inset-0 after:rounded-md [&>small]:relative [&>small]:z-1 ${lit ? "" : faint ? "text-name" : "text-text"}`}>
+  return <div data-menu={menu ?? own} data-agent={menu && pane.id} className={`group/row ${ROW} relative touch:min-h-11 ${lit ? "bg-row font-semibold text-strong" : "hover:bg-row-hover"} ${STEPS[step]}`}>
+    <a id={id} href={linkTo(pc, pane.id)} aria-labelledby={`${id} ${id}-now`} aria-current={lit ? "page" : undefined} title={[[pane.title, about, time].filter(Boolean).join(" · "), pane.plan && [t.planOf(pane.plan.done, pane.plan.total), pane.plan.current].filter(Boolean).join(" · "), context && told?.says(context), asksOf(place)].filter(Boolean).join("\n")} className={`flex min-w-0 flex-1 items-center gap-2 rounded-md after:absolute after:inset-0 after:rounded-md [&>small]:relative [&>small]:z-1 ${lit ? "" : faint ? "text-name" : "text-text"}`}>
       <Mark agent={pane.agent} size={step > 0 ? 14 : 16} tint="text-text" /><span className="title min-w-0 truncate leading-5">{pane.title}</span><Behind lit={lit} time={shares && !helps && time}>{!helps && about}</Behind>{children}
     </a>
+    {rows.asks && own && <Asks name={pane.title} />}
     {folds && <button type="button" className="relative -mx-1 grid size-6 flex-none place-items-center rounded-sm text-dim hover:bg-hover touch:size-11" aria-label={t.helpersOf(pane.title)} aria-expanded={folds.open} onClick={folds.turn}>{folds.open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</button>}
-    <span id={`${id}-now`} className="contents">{pane.quiet && <BellOff size={12} className="flex-none text-faint" role="img" aria-label={t.muted} />}{!shares && !helps && time && <Time lit={lit}>{time}</Time>}
+    <span id={`${id}-now`} className="contents">{pane.quiet && <BellOff size={12} className="flex-none text-faint" role="img" aria-label={t.muted} />}{pane.plan && <Plan {...pane.plan} />}{!shares && !helps && time && <Time lit={lit}>{time}</Time>}
       {/* behind a time its place is kept where nobody knows it, so that those stand in one line */}
       {shares && (left !== undefined || (!helps && time)) && <small className={`flex-none text-right tabular-nums ${SMALL} ${!helps && time ? "min-w-[2.85em]" : ""} ${left !== undefined && left <= 20 ? "text-blocked" : "text-dim"}`} {...context && { role: "img", "aria-label": told?.says(context) }}>{left !== undefined && `${left}%`}</small>}<State place={place} status={status} sent={sent} said={said} /></span>
-    {rows.asks && own && <Asks name={pane.title} />}
   </div>;
 }

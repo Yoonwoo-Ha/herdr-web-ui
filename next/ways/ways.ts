@@ -10563,6 +10563,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await open("/next/");
     const begins = page.getByRole("main").getByRole("link", { name: "New work" });
     await see(begins);
+    await see(page.getByRole("main").getByText("Nothing is open on this PC."));
     // a connection that is gone only just now has closed nothing
     pc.off = true;
     pc.cut();

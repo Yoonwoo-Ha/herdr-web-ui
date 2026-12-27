@@ -81,6 +81,8 @@ export interface Host {
   starter?(pane: string): string | undefined;
   /** How full the memory of its agent's conversation is, where that and its size are known. It is asked for each pane at each reading of the list: whoever answers has it at hand. */
   context?(pane: string): Context | undefined;
+  /** How far its agent is with its plan, where it has one. As for `context`, it is at hand. */
+  plan?(pane: string): Pane["plan"];
   /** The page that the pane's agent drives, or else the one it opened last, while it is open. */
   page?(pane: string): Pane["page"];
   /** What a person is to do in a page that the pane's agent handed over, while it waits for that. */
@@ -149,7 +151,7 @@ const PANE = /^\/v1\/panes\/([^/]+)\/(?:(answer|message|stop|now|later|files|pie
  * The new Ovis on this PC. The old host serves it at its own port and decides who gets in (apps/host/routes/next-routes.ts).
  * `folder` is where it keeps what must outlive it; without one nothing does. Alerts need it and the `host`.
  */
-export function createNext(runtime: Runtime, folder: string | null = null, host: Host | null = null, chats = new Chats(runtime), questions = new Questions(runtime, chats), list = new List(runtime, runtime.elsewhere ?? hostname(), 1_000, chats, questions, new Rests(runtime, chats, folder && join(folder, "next-seen.json")), folder && host ? new Limits(folder, () => host.usage() ?? list.wantsLimits ? host.hidden() : null, () => host.order()) : null, host ? (pane) => ({ ...host.muted(pane) && { quiet: true }, finish: host.finish(pane), parent: host.starter?.(pane), context: host.context?.(pane), page: host.page?.(pane), handed: host.handed?.(pane) }) : undefined, host ? () => ({ run: host.run(), server: host.server(), others: host.others(), usage: host.usage(), stopped: host.stopped?.offers(), settings: host.settings?.(), pins: host.pins?.all(), ...host.pages && { browses: true, pages: held(host.pages) } }) : undefined, () => host?.pulls?.() ?? true)): Next {
+export function createNext(runtime: Runtime, folder: string | null = null, host: Host | null = null, chats = new Chats(runtime), questions = new Questions(runtime, chats), list = new List(runtime, runtime.elsewhere ?? hostname(), 1_000, chats, questions, new Rests(runtime, chats, folder && join(folder, "next-seen.json")), folder && host ? new Limits(folder, () => host.usage() ?? list.wantsLimits ? host.hidden() : null, () => host.order()) : null, host ? (pane) => ({ ...host.muted(pane) && { quiet: true }, finish: host.finish(pane), parent: host.starter?.(pane), context: host.context?.(pane), plan: host.plan?.(pane), page: host.page?.(pane), handed: host.handed?.(pane) }) : undefined, host ? () => ({ run: host.run(), server: host.server(), others: host.others(), usage: host.usage(), stopped: host.stopped?.offers(), settings: host.settings?.(), pins: host.pins?.all(), ...host.pages && { browses: true, pages: held(host.pages) } }) : undefined, () => host?.pulls?.() ?? true)): Next {
   const counts = host?.counts, files = new Files([...folder ? [folder] : [], ...host?.kept ?? []]);
   const browsers = host?.pages && new Browsers(host.pages);
   const writing = new Writing(runtime, chats, list);

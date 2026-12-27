@@ -213,11 +213,14 @@ export const linkToNew = (pc: PcView, workspace: string): string => `${HOME}${pc
 export const showsPages = (pc: PcView): boolean => !touch && !pc.watch && pcOf(pc)?.browses === true;
 /** Its agent waits for an answer, though it may go on meanwhile. */
 export const needs = ({ status, asks }: Pane): boolean => status === "blocked" || !!asks;
+/** It goes no further until somebody looks: it asks, or its turn failed. */
+export const halts = (pane: Pane): boolean => needs(pane) || pane.failed === true;
 /** How many agents go no further until somebody looks, as the title and the icon of the app say it: one that asks, and one whose turn failed. */
-export const inNeed = (pcs: readonly PcView[]): number => shownOf(pcs).filter((pc) => isOn(pc) || pc.connection !== "connecting" && !isAway(pcs, pc)).flatMap((pc) => workspacesOf(pc).flatMap((workspace) => panesOf(pc, workspace))).filter((pane) => pane.agent && (needs(pane) || pane.failed)).length;
-/** Where agents wait for an answer, from `place` (`address|pane`) on and round again, so that one after the other has its turn. On a PC that is hidden they do while somebody is there. */
+export const inNeed = (pcs: readonly PcView[]): number => shownOf(pcs).filter((pc) => isOn(pc) || pc.connection !== "connecting" && !isAway(pcs, pc)).flatMap((pc) => workspacesOf(pc).flatMap((workspace) => panesOf(pc, workspace))).filter((pane) => pane.agent && halts(pane)).length;
+/** Where agents wait for an answer, and after those the ones whose turn failed, from `place` (`address|pane`) on and round again, so that one after the other has its turn. On a PC that is hidden they do while somebody is there. */
 export function waitingAfter(pcs: readonly PcView[], place: string | undefined): string[] {
   const there = pcs.find(({ address }) => place?.startsWith(`${address}|`)), other = there?.twin && !isAway(pcs, there) ? there.server : undefined, shown = shownOf(pcs).filter(({ server }) => !other || server !== other);
   const all = pcs.filter((pc) => (pc === there || shown.includes(pc)) && !isAway(pcs, pc)).flatMap((pc) => workspacesOf(pc).flatMap((workspace) => panesOf(pc, workspace)).map((pane) => ({ pc, pane }))), here = all.findIndex(({ pc, pane }) => `${pc.address}|${pane.id}` === place);
-  return [...all.slice(here + 1), ...all.slice(0, Math.max(0, here))].filter(({ pane }) => pane.agent && needs(pane)).map(({ pc, pane }) => linkTo(pc, pane.id));
+  const round = [...all.slice(here + 1), ...all.slice(0, Math.max(0, here))].filter(({ pane }) => pane.agent && halts(pane));
+  return [...round.filter(({ pane }) => needs(pane)), ...round.filter(({ pane }) => !needs(pane))].map(({ pc, pane }) => linkTo(pc, pane.id));
 }

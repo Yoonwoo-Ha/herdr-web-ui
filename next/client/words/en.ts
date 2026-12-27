@@ -12,7 +12,7 @@ export const words = {
   minutes: (n: number) => `${n}m`, hours: (n: number) => `${n}h`, days: (n: number) => `${n}d`,
   working: "Working", background: "Background", pinned: "Pinned", groups: { blocked: "Needs you", done: "Done", working: "Working", unknown: "Status unknown", idle: "Ready" }, noGroup: "No group", helpersOf: (name: string) => `Helpers of ${name}`,
   pcs: "PCs", pcsNow: (name: string) => `PCs: ${name}`, addPc: "Add a PC", managePcs: "Manage PCs", otherPcs: "Other PCs in the app", sortAgents: "Sort agents",
-  muted: "Alerts muted", detached: "Detached HEAD",
+  muted: "Alerts muted", planOf: (done: number, total: number) => `Plan: ${done} of ${total} done`, detached: "Detached HEAD",
   orders: { state: "Priority", workspace: "Grouped by workspace", waiting: "Waiting first", activity: "Activity", name: "Name" },
   gone: "This terminal is not open any more.", pick: "Pick an agent on the left.", noneOpen: "Nothing is open on this PC.", toLast: "Open the last one",
   more: "More", chosen: "Chosen", nextWaiting: "Open the next one that waits", toFace: { terminal: "Switch to the terminal", chat: "Switch to the chat" }, copyLink: "Copy link", openInOld: "Open in the old Ovis", toEarlier: "Back to the earlier screens",
@@ -37,7 +37,7 @@ export const words = {
   changedFiles: (n: number) => `Changed files ${n}`,
   // new work
   newWork: "New work", installAgent: "Install an agent", connectPhone: "Connect your phone", newAgentTab: "New tab with agent…", startedAndGone: "It started, but its terminal is not there. It may have ended at once.",
-  closeWorkspace: "Close workspace", closeWhat: (name: string) => `Close ${name}?`,
+  closeWorkspace: "Close workspace", closeWhat: (name: string, _what: "workspace" | "tab" | "pane") => `Close ${name}?`,
   close: "Close",
   webPage: "Web page",
   quickReplies: ["continue", "yes", "no", "commit and push", "retry"],

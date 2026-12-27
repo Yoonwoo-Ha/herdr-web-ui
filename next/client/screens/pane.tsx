@@ -22,7 +22,7 @@ import icon from "../icon.png?no-inline";
 import { useAwake } from "../awake.ts";
 import { Mark, SMALL, TOOL, useNarrow, useRoomy, useUpdates } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
-import { beginsFor, faceOf, isAway, isHeld, isOn, isShell, lastLooked, linkTo, linkToNew, needs, ownOf, paneOf, tabsOf, waitingAfter, wasShell, workspacesOf } from "../pcs.ts";
+import { beginsFor, faceOf, halts, isAway, isHeld, isOn, isShell, lastLooked, linkTo, linkToNew, ownOf, paneOf, tabsOf, waitingAfter, wasShell, workspacesOf } from "../pcs.ts";
 import { pullChoices, PullFoot } from "../pull.tsx";
 import { standOf } from "../read.ts";
 import { remember } from "../remember.ts";
@@ -115,7 +115,7 @@ export function PaneScreen(props: ScreenProps) {
 
   const last = !pane && isOn(pc ?? ownOf(pcs)) ? lastLooked(pcs, false) : undefined;
   const away = pc !== undefined && isAway(pcs, pc), elsewhere = waitingAfter(pcs, `${address}|${at["pane"]}`);
-  const waiting = elsewhere.length + (pane?.agent && needs(pane) && !away ? 1 : 0);
+  const waiting = elsewhere.length + (pane?.agent && halts(pane) && !away ? 1 : 0);
   /** The PC answers, but not what runs the terminals there: with the list folded away nothing else tells that. */
   const stuck = pc && isOn(pc) && why ? why.troubleOf(pc) : "";
   // the open list and the foot of a wide window say it themselves
@@ -194,7 +194,7 @@ export function PaneScreen(props: ScreenProps) {
       // from then on this device stays with those
       FIRST_HERE ? { icon: Undo2, label: t.toEarlier, href: today(address, pane.own ?? pane.id, shown || "chat"), act: () => remember(SCREENS, "today") } : { icon: ExternalLink, label: t.openInOld, href: today(address, pane.own ?? pane.id, shown || "chat") },
       ...narrow && pulls ? pullChoices(pulls) : [],
-      ...workspace && !workspace.loose && !pc.watch ? [{ icon: X, label: t.closeWorkspace, ends: true as const, act: () => setClosing(home) }] : [],
+      ...workspace && !workspace.loose && !pc.watch ? [{ icon: X, label: t.closeWorkspace, part: "", ends: true as const, act: () => setClosing(home) }] : [],
     ]} />;
   return (
     <main data-away={isOwn(address) ? undefined : ""} className="pane flex h-full min-w-0 flex-col bg-panel max-wide:has-[.composer.over]:not-has-[.opened]:[--over:2rem]" onClick={openBeside}>
@@ -238,7 +238,9 @@ export function PaneScreen(props: ScreenProps) {
         {pulls && <PullFoot key={home} pulls={pulls} />}
         {settings.pcLoad && load && <load.PcLoad pc={pc} />}
         <div className="ml-auto flex min-w-0 items-center gap-2.5">
-          {waiting > 0 && <a className="flex h-6 flex-none items-center gap-1 rounded-full bg-blocked-soft px-2 font-medium text-strong" href={elsewhere[0]} {...elsewhere[0] && use("status_bar_waiting")} title={elsewhere[0] && t.nextWaiting}><CircleHelp size={12} className="text-blocked" />{t.needYou(waiting)}</a>}
+          {/* the one that is open is counted as in the list, but there is nowhere to go for it */}
+          {elsewhere[0] ? <a className="flex h-6 flex-none items-center gap-1 rounded-full bg-blocked-soft px-2 font-medium text-strong" href={elsewhere[0]} {...use("status_bar_waiting")} title={t.nextWaiting}><CircleHelp size={12} className="text-blocked" />{t.needYou(waiting)}</a>
+            : waiting > 0 && <span className="flex flex-none items-center gap-1"><CircleHelp size={12} className="text-blocked" />{t.needYou(waiting)}</span>}
           {updates && <updates.UpdatesPill pcs={pcs} current={pc} />}
           <span className={`flex min-w-0 items-center gap-1 text-dim ${stuck ? "" : "flex-none"} ${waiting ? "before:mr-1.5 before:h-3 before:w-px before:bg-hair" : ""}`}><i className={`size-1.5 flex-none rounded-full ${isOn(pc) && !stuck ? "bg-done" : "bg-notice"}`} />{stuck ? <span className="truncate text-notice" title={stuck}>{stuck}</span> : t.connection[isOn(pc) ? "live" : pc.connection]}</span>
         </div>

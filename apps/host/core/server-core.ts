@@ -193,7 +193,7 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
     paneGone: (paneId) => { delegations.paneGone(paneId); void asks.settle(); workers.left(paneId); started.gone(paneId); }, workers });
   // the hub's one herdr lifetime: a pane ID the herdr before used names no pane of the next one
   sessions.lifetime.onReplace(() => { watchedOpenCode = new OpenCodePromptState(); watchedOmp = new Map(); promptWatch.replaced(); delegations.runtimeReplaced(); asks.runtimeReplaced(); workers.clear(); started.clear(); });
-  const { push, finishRead, inUse, usedTill, lostAt, currentHerdrLifetime, countVisit, machines, broadcastAll, logPushError, collector, hookTurn, contextChanged, contextOf, handedChanged } = status;
+  const { push, finishRead, inUse, usedTill, lostAt, currentHerdrLifetime, countVisit, machines, broadcastAll, logPushError, collector, hookTurn, contextChanged, contextOf, planOf, handedChanged } = status;
   function batchUntilReadStarts(read: () => Promise<SessionSnapshot>) {
     let queued: Promise<SessionSnapshot> | undefined;
     return () => queued ??= setImmediate().then(() => {
@@ -252,7 +252,7 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
 
   return {
     readPaneServices: () => { sessions.lifetime.observe(); return status; },
-    sessions, agents, delegations, workers, started, asks, nativeTasks, jobs, collies, sidecar, serialize, settleAfterTyping, personTyped, push, finishRead, inUse, usedTill, lostAt, logPushError, clientSnapshot, passiveSnapshot, machines, broadcastAll, collector, websocket, contextOf, countVisit, queueFirstMessage, askFirstMessage, hookTurn, handedChanged,
+    sessions, agents, delegations, workers, started, asks, nativeTasks, jobs, collies, sidecar, serialize, settleAfterTyping, personTyped, push, finishRead, inUse, usedTill, lostAt, logPushError, clientSnapshot, passiveSnapshot, machines, broadcastAll, collector, websocket, contextOf, planOf, countVisit, queueFirstMessage, askFirstMessage, hookTurn, handedChanged,
     /**
      * Readies an agent's input box before typing a command (such as Claude Code's `/model` switch).
      */

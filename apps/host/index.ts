@@ -756,6 +756,10 @@ export function createServer(
         const context = core.contextOf(pane);
         return context?.window ? { used: context.used, window: context.window } : undefined;
       },
+      plan(pane) {
+        const { done, total, current } = core.planOf(pane) ?? { done: 0, total: 0, current: null };
+        return total > 0 ? { done, total, ...current && { current } } : undefined;
+      },
       page: (pane) => browserControls?.drivenBy(pane) ?? browserPanels?.openedByAgent(pane),
       ...browserControls ? { pages: nextPages(browserControls), handed: (pane) => browserControls.askedBy(pane) } : {},
       typed: core.personTyped,

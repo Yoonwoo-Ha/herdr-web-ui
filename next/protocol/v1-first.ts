@@ -172,6 +172,8 @@ export const Pane = z.object({
   parent: z.optional(id),
   /** How many tokens the conversation of its agent takes of the `window` there is for it, in steps of one percent of that, where both are known. */
   context: z.optional(z.object({ used: z.number(), window: z.number() })),
+  /** How many of the steps of its agent's plan are done, and what it says of the one it is at. */
+  plan: z.optional(z.object({ done: z.number(), total: z.number(), current: z.optional(z.string()) })),
   /** The page that its agent opened last and that is still open, and when it did that. `driven`: one that it presses and types in now, since then, in a browser of its own, as /v1/panes/:pane/browser shows it, and today's Ovis beside the pane with this id there. */
   page: z.optional(z.object({ url: z.string(), at: time, driven: z.optional(id) })),
   /** Its agent handed a page beside it to a person at a computer, for this `reason` in words of its own, and hears nothing of that page until it has it back: the pane is `blocked` for so long, whether its turn goes on or has ended, and `since` then, unless its screen asks something too. */

@@ -14,7 +14,11 @@ import { fetch, HOME, isReached, screenAt } from "../way.ts";
 import { t } from "../words.ts";
 import { nameOf, treeOf } from "../workspaces.ts";
 import { words } from "./menu-words.ts";
+import type { Written } from "./list-menu.tsx";
 import { Failed, type Layout } from "./tabs.tsx";
+
+/** So many letters the name of a PC can have. */
+const MOST = 100;
 
 /** Nobody stays at a screen of the other PC at `address`, which is hidden, nor comes back to it from the list of a phone. */
 function leave(address: string): void {
@@ -22,8 +26,8 @@ function leave(address: string): void {
   if (screenAt(location.href).startsWith(`${HOME}${address}/`)) go(`${HOME}/`, true);
 }
 
-/** What can be done with a PC, and what that asks. The PC the page belongs to keeps those behind it, and is told by today's address for it; one that this device reaches by itself is not among them. */
-export function usePcChoices(pcs: readonly PcView[], layout: Layout): [choices: (pc: PcView) => Choice[], tell: (path: string, method: string, what?: object) => Promise<boolean>, asks: ReactNode] {
+/** What can be done with a PC, and what that asks. The PC the page belongs to keeps those behind it, and is told by today's address for it; one that this device reaches by itself is not among them. `write` has its name written in its row, where there is room for that. */
+export function usePcChoices(pcs: readonly PcView[], layout: Layout, write: ((name: Written | null) => void) | undefined): [choices: (pc: PcView) => Choice[], tell: (path: string, method: string, what?: object) => Promise<boolean>, asks: ReactNode] {
   const [asks, ask] = useState<{ pc: PcView; name?: string } | null>(null), [failed, setFailed] = useState<string | null>(null);
   /** Tells a PC something, and says why where it did not do so. */
   const tell = async (path: string, method: string, what?: object): Promise<boolean> => {
@@ -39,6 +43,11 @@ export function usePcChoices(pcs: readonly PcView[], layout: Layout): [choices: 
   /** What went wrong with it the layout says. A move before it that is not done takes along what went on from there, but this is an order of its own. */
   const sort = (pc: PcView, workspaces: string[], again = true): void => void orderAll(pc, workspaces, async () => { const done = await layout.change({ do: "order_workspaces", workspaces }); return done ? { pane: null } : done === null ? { unsure: true } : { failed: "" }; }).then((outcome) => { if (outcome === null && again) sort(pc, workspaces, false); });
   const pathOf = ({ id }: PcView): string => `/api/machines/${encodeURIComponent(id!)}`;
+  const rename = (pc: PcView, name: string): void => void tell(pathOf(pc), "PATCH", { name });
+  const renames = (pc: PcView): void => {
+    const name = pcOf(ownOf(pcs))?.others?.find(({ id }) => id === pc.id)?.name ?? pc.name;
+    if (write) write({ at: `${pc.address}|`, label: words.pcName, name, most: MOST, onName: (name) => { write(null); if (name) rename(pc, name); } }); else ask({ pc, name });
+  };
   const choices = (pc: PcView): Choice[] => {
     const own = workspacesOf(pc), byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }), shown = shownOf(pcs), begins = isOn(pc) && canBegin(pcs, pc), kept = !isReached(pc.address) && pc.way !== "hc" && !ownOf(pcs).watch;
     const inOrder = treeOf(own).map(({ workspace, under }) => [workspace, ...[...under].sort((a, b) => byName.compare(nameOf(a), nameOf(b)))]).sort(([a], [b]) => byName.compare(nameOf(a!), nameOf(b!))).flat();
@@ -48,7 +57,7 @@ export function usePcChoices(pcs: readonly PcView[], layout: Layout): [choices: 
         ...own.length > 1 && mayOrder(pcs, pc) ? [{ icon: ArrowDownAZ, label: words.sortWorkspaces, act: () => sort(pc, inOrder.map(({ id }) => id)) }] : [],
       ] : [],
       ...kept ? [
-        { ...begins && { part: "" }, icon: Pencil, label: words.rename, act: () => ask({ pc, name: pcOf(ownOf(pcs))?.others?.find(({ id }) => id === pc.id)?.name ?? pc.name }) },
+        { ...begins && { part: "" }, icon: Pencil, label: words.rename, act: () => renames(pc) },
         { id: "cut", icon: pc.cut ? Plug : Unplug, label: pc.cut ? words.connect : words.disconnect, act: () => void tell(pathOf(pc), "PATCH", { enabled: pc.cut === true }) },
       ] : [],
       ...pc.id !== null && shown.includes(pc) && shown.length > 1 ? [{ ...begins && !kept && { part: "" }, icon: EyeOff, label: words.hidePc, act: () => { leave(pc.address); hidePc(pc.id!, shown.map(({ id }) => id ?? "local")); } }] : [],
@@ -57,7 +66,7 @@ export function usePcChoices(pcs: readonly PcView[], layout: Layout): [choices: 
   };
   return [choices, tell, <>
     {failed !== null && <Failed why={failed} onClose={() => setFailed(null)} />}
-    {asks?.name !== undefined && <Rename title={words.renamePc} label={words.pcName} save={words.save} name={asks.name} most={100} onName={(name) => void tell(pathOf(asks.pc), "PATCH", { name })} onClose={() => ask(null)} />}
+    {asks?.name !== undefined && <Rename title={words.renamePc} label={words.pcName} save={words.save} name={asks.name} most={MOST} onName={(name) => rename(asks.pc, name)} onClose={() => ask(null)} />}
     {asks && asks.name === undefined && <Sure title={words.removeWhat(asks.pc.name)} text={words.removes} yes={words.removePc} act={() => { ask(null); removed.add(asks.pc.address); void tell(pathOf(asks.pc), "DELETE"); }} onClose={() => ask(null)} />}
   </>];
 }

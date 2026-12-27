@@ -17,6 +17,9 @@ export const partsOf = (choices: readonly Choice[]): (readonly [Choice, ...Choic
   return parts;
 }, []);
 
+/** What closes or deletes gets a part of its own among the others, in the order they have. */
+export const apart = (choices: readonly Choice[]): Choice[] => choices.map((choice, at) => at > 0 && choice.part === undefined && choice.ends !== choices[at - 1]!.ends ? { ...choice, part: "" } : choice);
+
 /** A button with a list of things to do: a menu at the button with a mouse, a sheet from below on a phone. */
 export const More = (props: MoreProps) => useNarrow() ? <OnPhone {...props} /> : <OnPc {...props} />;
 

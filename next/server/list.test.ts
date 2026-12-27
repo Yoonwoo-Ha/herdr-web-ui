@@ -418,6 +418,22 @@ it("takes an agent that says its commands still run as one at work in the backgr
   for (const said of [read("claude-code"), read("claude-code", "Fixing the login"), read("codex", "2 shells still running")]) expect(said).toEqual({ status: "working", since: 5 });
 });
 
+it("tells how far an agent is with its plan, also while the runtime does not answer, and that it has none any more", async () => {
+  const now: { reading: Reading | null } = { reading };
+  let plan: Pane["plan"] = { done: 1, total: 3, current: "Write the test" };
+  const list = new List(fake(now), "desk", 1_000, undefined, undefined, undefined, null, () => ({ plan })), told: unknown[] = [];
+  const end = await list.listen((event) => { if (event.type === "change") told.push(...event.put.flatMap((entity) => entity.kind === "pane" ? [entity.plan] : [])); });
+  expect(list.pane("p")?.plan).toEqual({ done: 1, total: 3, current: "Write the test" });
+  now.reading = null;
+  plan = { done: 2, total: 3 };
+  await list.refresh();
+  now.reading = reading;
+  plan = undefined;
+  await list.refresh();
+  expect(told).toEqual([{ done: 2, total: 3 }, undefined]);
+  end();
+});
+
 it("tells how much of a context is left in steps of one percent, also while the runtime does not answer, and that nobody knows it any more", async () => {
   const now: { reading: Reading | null } = { reading };
   let context: Pane["context"] = { used: 76_100, window: 200_000 };

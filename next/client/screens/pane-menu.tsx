@@ -7,7 +7,7 @@ import { copyTold } from "../copy.ts";
 import { go } from "../go.ts";
 import type { Choice } from "../more.tsx";
 import type { PcView } from "../pc.ts";
-import { useNarrow } from "../parts.tsx";
+import { Mark, useNarrow } from "../parts.tsx";
 import { linkTo, linkToNew, paneOf, tabsOf } from "../pcs.ts";
 import { Rename } from "../rename.tsx";
 import { Sure } from "../sure.tsx";
@@ -34,19 +34,24 @@ export function PaneMenu({ pc, workspace, shown, layout, offered }: { pc: PcView
       const moved = row.filter((one) => !one.fixed && isPinned(pc, one) === pinned), from = moved.indexOf(tab);
       const place = (icon: Choice["icon"], label: string, to: number): Choice[] => from < 0 || !moved[to] ? [] : [{ icon, label, act: () => layout.place(id, moved[to > from ? to + 1 : to]?.id ?? null) }];
       // a phone shows one pane of it at a time, and none of them has a head there
-      const ids = panesIn(tab.shape), panes = narrow ? ids.flatMap((id) => paneOf(pc, id) ?? []) : [], front = narrow ? paneOf(pc, ids.includes(shown.id) ? shown.id : lastOf(pc.address, ids)!) : undefined;
-      return { title: nameOfTab(pc, tab, at), choices: [
-        ...panes.length > 1 ? panes.map((one, at): Choice => ({ id: one.id, icon: SquareTerminal, label: one.title, hint: `${at + 1}/${panes.length}`, href: linkTo(pc, one.id), replace: true })) : [],
+      const ids = panesIn(tab.shape), panes = narrow ? ids.flatMap((id) => paneOf(pc, id) ?? []) : [], front = paneOf(pc, ids.includes(shown.id) ? shown.id : lastOf(pc.address, ids)!), its = narrow ? front : undefined;
+      const ofTab: Choice[] = [
         ...place(ArrowLeft, words.moveLeft, from - 1), ...place(ArrowRight, words.moveRight, from + 1),
         ...toWorkspace(pc, layout, workspace, tab, nameOfTab(pc, tab, at)),
         { icon: Bot, label: t.newAgentTab, href: linkToNew(pc, workspace.id) },
-        { icon: Pencil, label: t.renameTab, act: () => rename(tab) },
+        ...narrow || tab.fixed || !front ? [] : splits(front.id, layout),
+        // where there is room for it, the name is written in the tab
+        { icon: Pencil, label: t.renameTab, act: () => { if (narrow) rename(tab); else layout.name(`tab:${tab.id}`); } },
         // a PC that does not say which terminals are in it gets no new pin, and loses one it has
         ...layout.pin && (pinned || mayPin(pc, tab)) ? [{ id: "pin", icon: pinned ? PinOff : Pin, label: pinned ? words.unpinTab : words.pinTab, act: () => layout.pin!(tab, !pinned) }] : [],
-        ...front ? [{ icon: Pencil, label: t.renamePane, act: () => rename(front) }] : [],
-        ...front && panes.length > 1 ? [{ icon: X, label: t.closePane, ends: true as const, act: () => layout.close(tab, front.id) }] : [],
         { icon: X, label: t.closeTab, ends: true, act: () => layout.close(tab) },
         ...several(words.closeOthers, CopyX, loose(row)), ...several(words.closeRight, ArrowRightToLine, loose(row.slice(row.indexOf(tab)))),
+      ];
+      return { title: nameOfTab(pc, tab, at), choices: [
+        ...panes.length > 1 ? panes.map((one, at): Choice => ({ id: one.id, icon: one.agent ? () => <Mark agent={one.agent} /> : SquareTerminal, label: one.title, on: one.id === shown.id, hint: `${at + 1}/${panes.length}`, href: linkTo(pc, one.id), replace: true })) : [],
+        ...its ? [{ icon: Pencil, label: t.renamePane, part: "", act: () => rename(its) }] : [],
+        ...its && panes.length > 1 ? [{ icon: X, label: t.closePane, ends: true as const, act: () => layout.close(tab, its.id) }] : [],
+        ...ofTab.map((choice, i) => i > 0 ? choice : { ...choice, part: "" }),
       ] };
     }
     // the title over a pane is one only for the pane itself

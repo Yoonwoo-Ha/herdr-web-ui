@@ -42,6 +42,13 @@ it("goes round the agents that wait from where somebody is, and past those that 
   expect(after(undefined, [own, { ...far, connection: "lost" }])).toEqual(["a", "b"]);
 });
 
+it("leads to those whose turn failed after all that ask, and as often as the title counts them", () => {
+  const own = pc("", null, { shop: ["a", "b", "c", "d"] }, { a: { status: "done", failed: true }, b: { status: "blocked" }, c: { status: "blocked", failed: true }, d: { status: "idle", failed: true, agent: null } });
+  const after = waitingAfter([own], undefined).map((link) => /pane\/([^/]+)/.exec(link)![1]!);
+  expect(after).toEqual(["b", "c", "a"]);
+  expect(after).toHaveLength(inNeed([own]));
+});
+
 it("counts for the title who asks and whose turn failed, but no terminal without an agent and none of a PC that is away", () => {
   const own = pc("", null, { shop: ["a", "b", "c", "d"] }, { a: { status: "blocked" }, b: { status: "done", failed: true }, c: { status: "blocked", agent: null } }), far = pc("/pc/far", "far", { yard: ["y"] }, { y: { status: "blocked" } });
   expect([inNeed([own]), inNeed([own, far]), inNeed([own, { ...far, connection: "lost" }]), inNeed([own, { ...far, connection: "lost", brief: true }])]).toEqual([2, 3, 2, 3]);

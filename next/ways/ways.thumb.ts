@@ -2,6 +2,7 @@ import { deepEqual, equal, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
 import type { Pc } from "../protocol/v1.ts";
 import { fingers, keyboard, middle, wordAt } from "./ways.terminal.ts";
+import { rest } from "./ways.menus.ts";
 import { gone, openList, see, tap, until, type Ways } from "./ways.ts";
 
 type At = [x: number, y: number];
@@ -11,6 +12,8 @@ const list = (page: Page): Locator => page.getByRole("dialog", { name: "Workspac
  * itself: as that ends, WebKit may say between two frames that it stands somewhere else, though every frame shows it right.
  */
 const out = (page: Page): Promise<number | null> => page.locator("[role=dialog]:has(.list)").evaluateAll(([list]) => { const { right, width } = list?.getBoundingClientRect() ?? { right: 0, width: 0 }; return !width ? null : list!.getAnimations().length > 0 ? -1 : right / width; });
+/** The names of what a menu from below offers, a line for each part of it. */
+const parts = (sheet: Locator): Promise<string[]> => sheet.locator(".overflow-y-auto > div").evaluateAll((all) => all.map((part) => [...part.querySelectorAll("a > span:first-of-type, button > span:first-of-type")].map((name) => name.textContent).join()));
 const path = (page: Page): string => new URL(page.url()).pathname;
 /** So many pixels of it are in sight. */
 const shown = (page: Page): Promise<number> => page.locator("[role=dialog]:has(.list)").evaluateAll(([list]) => Math.round(Math.max(0, list?.getBoundingClientRect().right ?? 0)));
@@ -662,6 +665,27 @@ export const THUMB_WAYS: Ways = {
     }
   } },
 
+  "on a phone each menu says under the name where that is, and what closes a workspace stands apart": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open("/next/");
+    await tap(list(page).getByRole("button", { name: "Actions for checkout-api" }).first());
+    await see(page.getByRole("dialog", { name: "checkout-api" }).getByText(/\/home\/me\/shop/));
+    // what closes stands beside nothing harmless
+    deepEqual((await parts(page.getByRole("dialog", { name: "checkout-api" }))).slice(0, 3), ["New tab with agent…,Rename workspace,Earlier sessions…", "Close group", "Collapse"]);
+    await tap(page.getByRole("button", { name: "Cancel" }));
+    await gone(page.getByRole("dialog", { name: "checkout-api" }));
+    const agent = page.locator('[data-menu^="agent:"][data-menu$="|export"]').first(), sheet = page.getByRole("dialog", { name: "내보내기 버튼" });
+    await agent.scrollIntoViewIfNeeded();
+    await rest(page, agent, 700);
+    await see(sheet.getByText(/^쓰래드리퍼 · checkout-api · Tab 2$/));
+    deepEqual(await parts(sheet), ["Mute alerts", "Move to workspace…,New tab with agent…,Rename tab", "Close tab"]);
+    await tap(sheet.getByRole("button", { name: "Cancel" }));
+    await open("/next/pane/pay/chat");
+    await tap(page.getByRole("button", { name: "More", exact: true }));
+    await see(page.getByRole("button", { name: "Close workspace" }));
+    equal((await parts(page.getByRole("dialog"))).at(-1), "Close workspace");
+  } },
+
   "three dots at a tab and at a row of the list open all that can be done with it": { async walk({ page, pc, open }) {
     pc.gone("question:q1", "tab:export-tab");
     pc.put({ kind: "workspace", id: "checkout", name: "checkout-api", panes: ["pay", "export", "retry"], tabs: ["pay-tab", "retry-tab"] },
@@ -671,8 +695,12 @@ export const THUMB_WAYS: Ways = {
     const ofTab = page.locator("[data-asks]").and(page.getByRole("button", { name: "Actions for Both" })), sheet = page.getByRole("dialog", { name: "Both" });
     await tap(ofTab);
     for (const name of ["Move tab right", "New tab with agent…", "Rename tab", "Rename pane", "Close pane", "Close tab", "Close other tabs"]) await see(sheet.getByText(name, { exact: true }));
-    // the other pane of it is there too
+    // the other pane of it is there too, each with the mark of its agent, and the one that is shown is told from it
     await see(sheet.getByText("내보내기 버튼"));
+    equal(await sheet.locator("a .mark svg").count(), 2);
+    equal(await sheet.getByRole("img", { name: "Chosen" }).count(), 1);
+    // what is for the panes, for the one that is shown and for the tab stand apart: no two that close follow each other over that
+    deepEqual(await parts(sheet), ["결제 중복 막기,내보내기 버튼", "Rename pane,Close pane", "Move tab right,New tab with agent…,Rename tab,Close tab,Close other tabs,Close tabs to the right"]);
     await tap(sheet.getByText("Rename pane", { exact: true }));
     const name = page.getByRole("textbox", { name: "Pane name" });
     await see(name);

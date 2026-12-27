@@ -5,7 +5,7 @@ import { handy, useBack } from "./back.ts";
 import type { PcView } from "./pc.ts";
 import { isOn } from "./pcs.ts";
 import { fetch } from "./way.ts";
-import { age, language } from "./words.ts";
+import { language, until } from "./words.ts";
 
 const WORDS = {
   en: { memory: "Memory", disk: "Disk", load: "Load", loadOf: (name: string) => `What ${name} has to do`, loadAverage: "On average over 1, 5 and 15 minutes", cores: (n: number) => n === 1 ? "1 core" : `${n} cores`, upFor: (time: string) => `up for ${time}` },
@@ -66,7 +66,7 @@ export function PcLoad({ pc }: { pc: PcView }) {
         {load.cpu !== null && <Bar name="CPU" part={load.cpu} note={WORDS.cores(load.cores)} />}
         {load.memory && memory !== null && <Bar name={WORDS.memory} part={memory} note={`${bytes(load.memory.used)} / ${bytes(load.memory.size)}`} />}
         {disks.map(({ path, part, note }) => <Bar key={path} name={disks.length > 1 ? `${WORDS.disk} ${path}` : WORDS.disk} part={part} note={note} />)}
-        <p className="flex flex-wrap gap-x-3 border-t border-hair pt-2 text-dim tabular-nums">{load.waiting && <span title={WORDS.loadAverage}>{WORDS.load} {load.waiting.map((one) => one.toFixed(2)).join(" · ")}</span>}<span>{WORDS.upFor(age(Date.now() - load.since))}</span></p>
+        <p className="flex flex-wrap gap-x-3 border-t border-hair pt-2 text-dim tabular-nums">{load.waiting && <span title={WORDS.loadAverage}>{WORDS.load} {load.waiting.map((one) => one.toFixed(2)).join(" · ")}</span>}<span>{WORDS.upFor(until(Date.now() - load.since, 0))}</span></p>
       </Popover.Popup>
     </Popover.Positioner></Popover.Portal>
   </Popover.Root>;

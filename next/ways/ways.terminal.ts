@@ -2565,6 +2565,15 @@ export const TERMINAL_WAYS: Ways = {
     await canvas(page).click();
     await page.keyboard.press("Control+Shift+F");
     await see(page.getByRole("search"));
+    // with nothing to look for there is no way on, and what empties the field leaves one in it
+    const bar = page.getByRole("search"), field = bar.getByRole("searchbox"), on = bar.getByRole("button", { name: "Next match" });
+    ok(await on.isDisabled());
+    equal(await bar.getByRole("button", { name: "Clear search" }).count(), 0);
+    await field.fill("zz");
+    ok(!await on.isDisabled());
+    await bar.getByRole("button", { name: "Clear search" }).click();
+    equal(await field.inputValue(), "");
+    ok(await field.evaluate((field) => field === document.activeElement));
     await page.keyboard.press("Escape");
     await gone(page.getByRole("search"));
     const count = await findIn(page, "harbour");
