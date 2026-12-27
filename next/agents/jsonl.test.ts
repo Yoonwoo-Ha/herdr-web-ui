@@ -40,6 +40,43 @@ it("reads a long record page by page, no call apart from its answer", async () =
   expect(words(pages.flat())).toEqual([...Array.from({ length: 300 }, (_, at) => `${at} true`), "Which one?"]);
 });
 
+it("shares a whole read and drops it when the transcript is replaced", async () => {
+  const file = record(line(said("first"))), handle = await open(file);
+  const files = Object.getPrototypeOf(handle) as { read: (...args: any[]) => Promise<unknown> };
+  const spy = spyOn(files, "read");
+  try {
+    expect((await Promise.all([records.read(file), records.read(file)])).map((page) => words(page!.entries))).toEqual([["first"], ["first"]]);
+    expect(spy).toHaveBeenCalledTimes(1);
+    writeFileSync(file, line(said("second")));
+    expect(words((await records.read(file))!.entries)).toEqual(["second"]);
+    expect(spy.mock.calls.length).toBeGreaterThan(1);
+  } finally {
+    spy.mockRestore();
+    await handle.close();
+  }
+});
+
+it("reuses a settled stable record on a later whole look", async () => {
+  const file = record(line(said("stable"))), handle = await open(file), files = Object.getPrototypeOf(handle) as { read: (...args: any[]) => Promise<unknown> }, spy = spyOn(files, "read"), clock = spyOn(Date, "now").mockReturnValue(Date.now() + 3_000);
+  try {
+    await records.read(file);
+    await records.read(file);
+    expect(spy).toHaveBeenCalledTimes(1);
+  } finally { clock.mockRestore(); spy.mockRestore(); await handle.close(); }
+});
+
+it("does not keep a rejected whole read or a same-sized rewrite", async () => {
+  const file = record(line(said("first")));
+  expect(words((await records.read(file))!.entries)).toEqual(["first"]);
+  writeFileSync(file, readFileSync(file, "utf8").replace("first", "other"));
+  expect(words((await records.read(file))!.entries)).toEqual(["other"]);
+  const missing = record(line(said("missing"))), pending = records.read(missing);
+  rmSync(missing);
+  await expect(pending).rejects.toThrow();
+  writeFileSync(missing, line(said("back")));
+  expect(words((await records.read(missing))!.entries)).toEqual(["back"]);
+});
+
 it("follows a record that grows, and tells a call again once it is answered", async () => {
   const file = record(line(said("go")), line(call("build")));
   const first = (await records.read(file))!;
@@ -58,6 +95,22 @@ it("follows a record that grows, and tells a call again once it is answered", as
 
 it("reads on over a line it does not know", async () => {
   expect(words((await records.read(record(line(said("one")), line({ type: "new" }), line(said("two")))))!.entries)).toEqual(["one", "two"]);
+});
+
+it("returns no delta when a record was cut behind its cursor", async () => {
+  const file = record(line(said("first"))), first = (await records.read(file))!;
+  appendFileSync(file, line(said("discarded"), "missing"));
+  appendFileSync(file, line(said("new branch"), "0"));
+  expect(await records.read(file, { after: first.after })).toBeNull();
+});
+
+it("re-evaluates rows whose parser marks them dynamic", async () => {
+  let text = "first";
+  const dynamic = jsonlRecords({ of: () => Promise.resolve([]), leans: () => true, tell: () => [{ type: "text", at: null, text }] as Told[] });
+  const file = record(line(said("ignored")));
+  expect((await dynamic.read(file))!.entries[0]).toMatchObject({ text: "first" });
+  text = "other";
+  expect((await dynamic.read(file))!.entries[0]).toMatchObject({ text: "other" });
 });
 
 it("tells what herdr-core typed into an agent as notes, and leaves a person's words as they are", async () => {
