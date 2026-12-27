@@ -11,3 +11,5 @@
 .mark-end { position: absolute; z-index: 5; display: flex; width: 44px; height: 44px; justify-content: center; transform: translate(-50%, -4px); touch-action: none; }
 .mark-end::before { content: ""; width: 14px; height: 14px; border: 2px solid var(--raised); border-radius: 50% 50% 50% 0; background: var(--accent); box-shadow: var(--shadow-card); transform: rotate(135deg); }
 .mark-end[data-mark="start"]::before { border-radius: 50% 0 50% 50%; transform: rotate(-45deg); }
+
+.pane-canvas[data-finger] .xterm-helper-textarea { pointer-events: none; }
