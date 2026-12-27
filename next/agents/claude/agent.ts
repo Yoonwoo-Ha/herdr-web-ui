@@ -1,5 +1,5 @@
 import { type Agent, behindAt, option } from "../agent.ts";
-import { says, turnOn } from "../screen.ts";
+import { says, steadyOn, turnOn } from "../screen.ts";
 import { aside } from "./aside.ts";
 import { commands } from "./commands.ts";
 import { limits } from "./limits.ts";
@@ -15,5 +15,5 @@ export const claude: Agent = {
   permissions: option("--permission-mode", "acceptEdits", "auto", "plan", "dontAsk", "bypassPermissions"),
   efforts: option("--effort", "low", "medium", "high", "xhigh", "max"),
   signIn: ["claude", "auth", "login"],
-  names: behindAt, question, press, input, staysPut, readsNow, unsaid, written, suggestion, background, writes, compacts: says(/^[·✢✳✶✻✽*] Compacting conversation…/), turn: turnOn(WORKS, /^[∷⎿\s]*Interrupted · /, covers), runs, models, commands, limits, aside, records, staysAtWork: true,
+  names: behindAt, question, press, input, staysPut, readsNow, unsaid, written, suggestion, background, writes, compacts: says(/^[·✢✳✶✻✽*] Compacting conversation…/), turn: turnOn(WORKS, /^[∷⎿\s]*Interrupted · /, covers), steady: steadyOn(WORKS), runs, models, commands, limits, aside, records, staysAtWork: true,
 };

@@ -49,6 +49,16 @@ it("says of a step that a command failed in it, though its script is over and sa
   expect(oks((await records.read(file, { after: after! }))!)).toEqual([false, false]);
 });
 
+it("tells of a long turn what it began with too: by its words a fork is known from what it was made of", async () => {
+  const file = join(folder, "fork.jsonl"), line = (type: string, payload: object): string => `${JSON.stringify({ type, payload })}\n`, message = (role: string, text: string): string => line("response_item", { type: "message", role, content: [{ type: "text", text }] });
+  writeFileSync(file, [
+    line("turn_context", { model: "gpt-6.2-astra", effort: "high" }), line("event_msg", { type: "task_started", collaboration_mode_kind: "plan" }), message("user", "Now try it the other way"),
+    ...Array.from({ length: 60 }, (_, i) => line("response_item", { type: "function_call", call_id: `${i}`, name: "write_stdin", arguments: '{"session_id":7,"chars":""}' }) + line("response_item", { type: "function_call_output", call_id: `${i}`, output: "x".repeat(5_000) })),
+    message("assistant", "It works that way too."),
+  ].join(""));
+  expect(await records.read(file)).toMatchObject({ shown: ["Now try it the other way", "It works that way too."], runs: { model: { id: "gpt-6.2-astra" }, effort: "high", plans: true } });
+});
+
 it("says of its last answer that the turn ends with it, and of no word on the way", async () => {
   const file = join(folder, "phases.jsonl");
   writeFileSync(file, ["commentary", "final_answer"].map((phase) => `${JSON.stringify({ type: "response_item", payload: { type: "message", role: "assistant", phase, content: [{ type: "output_text", text: phase }] } })}\n`).join(""));

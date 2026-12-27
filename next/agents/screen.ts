@@ -10,6 +10,16 @@ export const turnOn = (works: RegExp, stopped: RegExp, open?: (screen: Screen) =
   return { seconds: seconds === undefined ? null : (Number(hours) * 60 + Number(minutes)) * 60 + Number(seconds), stops: lines.filter((line) => stopped.test(line)).length, ...open && { open: open(screen) } };
 };
 
+/**
+ * `Agent.steady` of one that says in a line like `works` that it works, behind a sign that turns and with `(1m 5s · ↓ 9 tokens)`
+ * at its end: without the sign, the time and the number of tokens. All else of the line stays, as its words may be about
+ * anything: "✻ Reviewing PR #12…".
+ */
+export const steadyOn = (works: RegExp): NonNullable<Agent["steady"]> => (screen) => {
+  const lines = linesOf(screen), at = lines.findLastIndex((line) => works.test(line)), line = lines[at];
+  return line === undefined ? screen : lines.with(at, line.replace(/^\S+/, "").replace(/\([^()]*\)$/, (end) => end.replace(/(?:\d+h )?(?:\d+m )?\d+s\b|\d[\d.]*k?(?= tokens\b)/g, ""))).join("\n");
+};
+
 /** Whether a line like `words` stands on it, as `Agent.compacts` of one that says so in a line of its own. */
 export const says = (words: RegExp) => (screen: Screen): boolean => linesOf(screen).some((line) => words.test(line));
 

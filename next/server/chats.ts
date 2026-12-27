@@ -40,8 +40,8 @@ const CLOSE_MS = 3_000;
 export class Chats {
   /** What agreed with a pane's terminal last and the runtime's mark at that time, and how the pane was at the last look. `wants`: the one it was not believed to be in. */
   #known = new Map<string, { record: string | undefined; sure: boolean; wants: string | undefined; pid: number | undefined; mark: string; busy: boolean; at: number }>();
-  /** By pane, how all that tells its record stood at the last look, since when, and what was found: only where that was certain. */
-  #still = new Map<string, { stands: string; from: number; at: number; chat: NonNullable<Found["chat"]> }>();
+  /** By pane, how all that tells its record stood at the last look, since when, and what was found: only where that was certain. `shows`: what may change within a turn. */
+  #still = new Map<string, { stands: string; from: number; shows: string; at: number; chat: NonNullable<Found["chat"]> }>();
   /** The lines a record is known by, as long as it has not changed. */
   #lines = new Map<string, { mark: string; lines: string[] }>();
   /** By pane, the end of its record as it was read last. */
@@ -83,10 +83,13 @@ export class Chats {
       }
     }
     // to look through all that an agent has written is much work, and most panes stand still. A record may come later than what the
-    // screen shows of it, so each second counts after a change, and before something is typed. A clock that was put back counts as one
-    const stands = known === undefined || said || fresh || beside ? undefined : [known, state.agent, mark, status, background, JSON.stringify(running), await records.mark(known).catch(() => at), this.writes.get(known), terminal].join("\0");
+    // screen shows of it, so each second counts after a change, and before something is typed. A clock that was put back counts as one.
+    // One that stays in its conversation while it works changes all the time: once it is in a turn, one look at each change is enough
+    const isKept = known !== undefined && !said && !fresh && !beside, inTurn = busy && agent.staysAtWork === true;
+    const shows = isKept ? [await records.mark(known).catch(() => at), this.writes.get(known), inTurn ? agent.steady?.(terminal) ?? terminal : terminal].join("\0") : "";
+    const stands = isKept ? [known, state.agent, mark, status, background, JSON.stringify(running), inTurn || shows].join("\0") : undefined;
     const still = this.#still.get(pane), stood = still && still.stands === stands && still.at <= at ? still.from : at;
-    if (last && still && at - stood >= STILL_MS && at - still.at < STILL_MS) {
+    if (last && still && still.shows === shows && at - stood >= STILL_MS && at - still.at < STILL_MS) {
       last.at = Math.max(last.at, at);
       return { terminal, folder: running.folder, processes: running.processes, agent, program, chat: still.chat };
     }
@@ -126,7 +129,7 @@ export class Chats {
     const chat = record ? { conversation: nameOf(record), records, record, agrees: agreed, sure } : null;
     // one that looked later may be done before this one, and have doubted it
     const kept = this.#still.get(pane), isNewest = kept === still || (kept !== undefined && kept.at <= at);
-    if (stands === undefined || !agreed || chat?.record !== known) this.#still.delete(pane); else if (isNewest) this.#still.set(pane, { stands, from: stood, at, chat: chat! });
+    if (stands === undefined || !agreed || chat?.record !== known) this.#still.delete(pane); else if (isNewest) this.#still.set(pane, { stands, from: stood, shows, at, chat: chat! });
     return { terminal, folder: running.folder, processes: running.processes, agent, program, ...!record && since !== null && { unsaid: true as const }, chat };
   }
 

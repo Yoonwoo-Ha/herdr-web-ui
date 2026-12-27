@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { sameQuestion } from "./index.ts";
+import { agentOf, sameQuestion } from "./index.ts";
 import { asProse, paragraphs } from "./screen.ts";
 
 /** As a terminal shows `text` at `columns`, with the room its program leaves at the left. */
@@ -34,4 +34,16 @@ it("keeps a heading, the rows of a table and the points of a list apart, also be
 it("takes two that read the same for two where another part of the words is the command", () => {
   const asks = (command: string) => ({ text: "Do you want to proceed?", about: "Bash command\nEmpty it\n\nls dist\n\nrm -rf dist", command, many: false, write: false, options: [{ id: "1", label: "Yes", detail: null }] });
   expect([sameQuestion(asks("ls dist"), asks("ls dist")), sameQuestion(asks("ls dist"), asks("ls dist\n\nrm -rf dist"))]).toEqual([true, false]);
+});
+
+it("leaves out of the line of an agent at work what counts on there, and nothing of its words or of any other line", () => {
+  const same = (agent: string, one: string, other: string): boolean => { const drawn = (line: string): string => agentOf(agent)!.steady!(`● Step 1 is done\n\n${line}\n\n──────────\n❯ \n`); return drawn(one) === drawn(other); };
+  for (const [agent, one, other] of [
+    ["claude", "✻ Baking… (9s · ↓ 9 tokens)", "* Baking… (1m 0s · ↓ 1.2k tokens)"], ["claude", "· Reading PR #12… (59m 59s · ↑ 12.1k tokens)", "✢ Reading PR #12… (1h 0m 1s · ↑ 12.2k tokens)"], ["codex", "• Working (9s • esc to interrupt)", "◦ Working (1m 0s • esc to interrupt)"],
+    ["claude", "✻ Step… (9s)\n\n✻ Baking… (9s)", "✻ Step… (9s)\n\n✻ Baking… (10s)"],
+  ] as const) expect([one, same(agent, one, other)]).toEqual([one, true]);
+  for (const [agent, one, other] of [
+    ["claude", "✻ Reading PR #12… (9s · ↓ 9 tokens)", "✻ Reading PR #13… (9s · ↓ 9 tokens)"], ["claude", "✻ Reading (1)… (9s)", "✻ Reading (2)… (9s)"], ["claude", "✻ Baking… (step 1)", "✻ Baking… (step 2)"], ["claude", "✻ Baking… (9s · thinking)", "✻ Baking… (9s · step 2)"],
+    ["claude", "● Baking… (9s)", "● Baking… (10s)"], ["claude", "  ✻ Baking… (9s)", "  ✻ Baking… (10s)"], ["claude", "✻ Baked for 9s", "✻ Baked for 10s"], ["claude", "✻ Step… (9s)\n\n✻ Baking… (9s)", "✻ Step… (10s)\n\n✻ Baking… (9s)"], ["codex", "• Ran 9 tests (9s)", "• Ran 9 tests (10s)"], ["codex", "• Reading 1 (9s • esc to interrupt)", "• Reading 2 (9s • esc to interrupt)"],
+  ] as const) expect([one, same(agent, one, other)]).toEqual([one, false]);
 });

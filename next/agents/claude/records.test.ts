@@ -107,6 +107,16 @@ it.each([
   expect(await shown(...lines())).toEqual({ notes: [card], background: undefined });
 });
 
+it("shows the report of a subagent once, also to somebody who had read of it before it was there", async () => {
+  const file = join(folder, `${crypto.randomUUID()}.jsonl`), write = (value: Json): void => appendFileSync(file, `${JSON.stringify(value)}\n`), notes = async (): Promise<object[]> => (await records.read(file))!.entries.filter(({ type }) => type === "note").map((entry) => ({ ...entry, id: undefined, at: undefined }));
+  const as = (value: Json, name: string): Json => JSON.parse(JSON.stringify(value).replaceAll("a1", name));
+  write(user("go", { promptSource: "typed", permissionMode: "default" }));
+  write(as(user(pointer), "late"));
+  expect(await notes()).toEqual([{ ...card, text: "" }]);
+  write(as(handback(), "late"));
+  expect(await notes()).toEqual([card]);
+});
+
 it("leaves the first line of a report set in as it was", async () => {
   const code = "    const x = 1;\n\nThat is all.", origin = { kind: "peer", senderTaskId: "a1", body: `[Subagent hand-back] The text below is its report.\n${code.replace(/^/gm, "  ")}` };
   expect((await shown(user(notice('Agent "Look" finished', `\n${code}\n`)))).notes).toMatchObject([{ text: code }]);
