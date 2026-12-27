@@ -1,220 +1,125 @@
 /**
- * Never run with HERDR_TEST_LIVE=1. */
+ * A PowerShell on native Windows in the new screens (next/client): what it prints, its history under a wheel and a
+ * finger, typed keys, a composed Hangul word, and the size of its console. There Ovis holds a terminal by
+ * `herdr terminal session control` (next/server/herdr-holds.ts), as Windows has no attach.
+ * Never run with HERDR_TEST_LIVE=1.
+ */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Request } from "playwright-core";
-import { waitUntil, withBrowser, withBrowserPage } from "./browser-page.ts";
-import { shownRow, shownRows } from "./shown-rows.ts";
-import { ensureBuiltClient, runClientDir } from "./built-client.ts";
+import type { Browser, BrowserContext, Page } from "playwright-core";
+import { waitUntil, withBrowser, withBrowserPage, type BrowserPageOptions } from "./browser-page.ts";
+import { ensureNewClient } from "./built-client.ts";
 
 assert.equal(process.platform, "win32", "this regression requires native Windows");
 assert.notEqual(process.env["HERDR_TEST_LIVE"], "1", "this regression requires an isolated test session");
-// This script measures the earlier client's mirrored rows, including when given a build with both clients.
-process.env["OVIS_NEW_FIRST"] = "0";
-await ensureBuiltClient("windows-terminal-browser-qa");
+const client = await ensureNewClient("windows-terminal-browser-qa");
 await import("./test-herdr.ts");
 const { createServer } = await import("../apps/host/index.ts");
-const { workspaceCreate, workspaceClose, paneSendText, paneSendKeys, paneRead, paneScrollInfo, paneScroll } = await import("../apps/host/herdr/client.ts");
+const { workspaceCreate, workspaceClose, paneSendText, paneSendKeys, paneRead } = await import("../apps/host/herdr/client.ts");
 const root = mkdtempSync(join(tmpdir(), "herdr-windows-terminal-"));
 let workspace: string | undefined;
+let pane = "";
 let server: ReturnType<typeof createServer> | undefined;
+
+const PROMPT = "P".repeat(100), LAST = "WIN-HISTORY-120";
+/** The rows of the terminal as they are drawn, without the breaks a narrow page folds them at. */
+const shown = async (page: Page): Promise<string> => (await page.locator("section.terminal").first().textContent()) ?? "";
+const shows = (page: Page, text: string, label: string): Promise<void> => waitUntil(async () => (await shown(page)).includes(text), label);
+/** A command that writes a value of PowerShell's into a file, which no drawing of the screen can change. */
+let files = 0;
+const intoFile = (value: string): { path: string; command: string } => {
+  const path = join(root, `answer-${files++}.txt`);
+  return { path, command: `[IO.File]::WriteAllText('${path.replaceAll("'", "''")}', ${value})` };
+};
+const answered = async (path: string, label: string): Promise<string> => {
+  await waitUntil(() => existsSync(path) && readFileSync(path, "utf8") !== "", label)
+    .catch(async (error: unknown) => { throw new Error(`${String(error)}; the terminal shows ${JSON.stringify((await paneRead({ paneId: pane, source: "visible", format: "text" })).text.slice(-900))}`); });
+  return readFileSync(path, "utf8");
+};
+const open = (browser: Browser, options: BrowserPageOptions, run: (page: Page, context: BrowserContext) => Promise<void>): Promise<void> =>
+  withBrowserPage(browser, { ...options, timeoutMs: 15_000, checkErrors: true, url: `http://127.0.0.1:${server!.port}/pane/${encodeURIComponent(pane)}/terminal` }, ({ page, context }) => run(page, context));
+
 try {
   const created = await workspaceCreate({ cwd: root, label: "ovis-test-windows-terminal" });
   workspace = created.workspace.workspace_id;
-  const pane = created.root_pane.pane_id;
-  // Exercise the fixed fallback independently of the installed CLI's control-stream support.
-  server = createServer({ distDir: runClientDir(), port: 0, hostname: "127.0.0.1", token: "", terminalAttach: false, stateDir: join(root, "state") });
-  // The long native prompt places the mirror's hidden cursor outside a phone's viewport.
+  pane = created.root_pane.pane_id;
+  server = createServer({ distDir: client, port: 0, hostname: "127.0.0.1", token: "", stateDir: join(root, "state") });
   await paneSendText(pane, 'function prompt { ("P" * 100) + "> " }; 1..120 | ForEach-Object { Write-Output ("WIN-HISTORY-{0:D3}" -f $_) }');
   await paneSendKeys(pane, ["Enter"]);
-  await waitUntil(async () => (await paneRead({ paneId: pane, source: "visible", format: "text" })).text.includes("WIN-HISTORY-120"), "PowerShell output");
-  await withBrowser(undefined, async (browser) => {
-    let scrollWrites = 0;
-    const requestStarts = new Map<Request, number>();
-    await withBrowserPage(browser, {
-      viewport: { width: 1440, height: 1200 },
-      contextOptions: { hasTouch: true },
-      settings: { terminalWheelSpeed: 1 },
-      storage: { "ovis:mirror-wrap": JSON.stringify(false) },
-      url: `http://127.0.0.1:${server!.port}/?pane=${encodeURIComponent(pane)}`,
-      checkErrors: true,
-      beforeGoto: async (page) => {
-        page.on("pageerror", (error) => console.error(error));
-        page.on("request", (request) => {
-          requestStarts.set(request, requestStarts.size + 1);
-          if (request.method() === "POST" && new URL(request.url()).pathname === "/api/pane/scroll") scrollWrites++;
-        });
-      },
-    }, async ({ context, page }) => {
-      const host = page.locator(".pane-terminal");
-      const text = () => page.locator(shownRow()).evaluateAll((rows) => rows.map((row) => row.textContent ?? "").join("\n"));
-      await waitUntil(async () => (await text()).includes("WIN-HISTORY-120"), "mirrored output");
-      await host.hover();
-      await page.mouse.wheel(0, -350);
-      await waitUntil(async () => ((await paneScrollInfo(pane))?.offset_from_bottom ?? 0) > 0, "wheel scrolls native history");
-      await waitUntil(async () => !(await text()).includes("WIN-HISTORY-120"), "mirror paints older history");
-      console.log("PASS native Windows PowerShell wheel scrolls history and repaints the mirror");
+  await waitUntil(async () => (await paneRead({ paneId: pane, source: "visible", format: "text" })).text.includes(LAST), "PowerShell output");
 
-      const jump = page.locator(".terminal-jump-bottom");
-      await jump.click();
-      await jump.waitFor({ state: "detached" });
-      await waitUntil(async () => (await text()).includes("P".repeat(100)), "native prompt returns before resizing");
-      // The desktop viewport holds the whole grid, so the mount rests at its top: only the follow after
-      // the short mount settles can bring the prompt's rows into view. A position written once
-      // setViewportSize returns raced that follow, which may already have run (a slow resize on a VM).
-      assert.equal(await host.evaluate((element) => element.scrollTop), 0, "the whole grid fits before resizing");
-      await page.setViewportSize({ width: 390, height: 500 });
-      await waitUntil(async () => await host.evaluate((element) => {
-        const layer = element.querySelector<HTMLElement>(".ghostty-layer");
-        return layer !== null && Number.parseFloat(getComputedStyle(layer).fontSize) === 13;
-      }), "phone viewport applies compact 13px terminal default");
-      await waitUntil(async () => await host.evaluate((element) => element.scrollWidth > element.clientWidth), "the native grid at its original width overflows a phone");
-      await waitUntil(async () => await host.evaluate((element) => element.scrollTop > 100), "settled short mount follows the native prompt");
-      const beforeWheelPan = await host.evaluate((element) => element.scrollTop);
-      await host.hover();
-      await page.mouse.wheel(0, -100);
-      await waitUntil(async () => await host.evaluate((element) => element.scrollTop) < beforeWheelPan - 30, "wheel pans the oversized native grid");
-      await paneSendText(pane, "Q");
-      await waitUntil(async () => (await text()).includes("> Q"), "new native output after wheel pan");
-      assert.ok(await host.evaluate((element) => element.scrollTop) < beforeWheelPan - 30, "new output does not undo local wheel panning");
-      console.log("PASS native Windows mirror preserves local wheel panning across output");
-      await page.setViewportSize({ width: 390, height: 1200 });
-      await waitUntil(async () => await host.evaluate((element) => element.scrollHeight <= element.clientHeight + 1),
-        "the phone-width grid fits vertically so the wheel reaches native history");
-      await waitUntil(async () => (await text()).includes("P".repeat(100)), "long native prompt");
-      const cdp = await context.newCDPSession(page);
-      const box = (await host.boundingBox())!;
-      const x = box.x + box.width / 2;
-      const y = box.y + box.height / 2;
-      const writesBeforeTap = scrollWrites;
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      // A real wheel request is the positive control: the same history writer must run before
-      // checking the tap's absence of writes, rather than passing after an arbitrary frame count.
-      await host.hover();
-      const scrollUrl = new URL("/api/pane/scroll", page.url()).href;
-      const beforeWheelRequest = requestStarts.size;
-      // Speed 1 moves three native history lines. A tap's earlier request cannot be the control,
-      // even when its response arrives after the wheel; the pane and changed target must also match.
-      const wheelWritten = page.waitForEvent("requestfinished", {
-        predicate: (request) => (requestStarts.get(request) ?? 0) > beforeWheelRequest
-          && request.method() === "POST" && request.url() === scrollUrl
-          && request.postData() === JSON.stringify({ pane_id: pane, offset_from_bottom: 3 }),
-        timeout: 15_000,
-      });
-      await page.mouse.wheel(0, -1);
-      const wheelRequest = await wheelWritten;
-      assert.ok((await wheelRequest.response())?.ok(), "the positive-control wheel writes native history");
-      // Only a reader started after the control's entire response completed can fence the writer.
-      // requestfinished bounds body completion too; an old in-flight GET cannot satisfy this wait.
-      const afterWheelRequest = requestStarts.size;
-      const metricsRead = await page.waitForEvent("requestfinished", {
-        predicate: (request) => (requestStarts.get(request) ?? 0) > afterWheelRequest
-          && request.method() === "GET" && request.url() === `${scrollUrl}?pane_id=${encodeURIComponent(pane)}`,
-        timeout: 15_000,
-      });
-      assert.ok((await metricsRead.response())?.ok(), "fresh native history metrics complete after the control");
-      assert.equal(scrollWrites, writesBeforeTap + 1, "only the wheel, not the unmoved tap, writes shared native history");
-      await paneScroll(pane, 0);
-      await waitUntil(async () => (await text()).includes("P".repeat(100)), "return to prompt after the control wheel");
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
-      for (let step = 1; step <= 8; step++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y + step * 12 }] });
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      await waitUntil(async () => ((await paneScrollInfo(pane))?.offset_from_bottom ?? 0) > 0, "touch scrolls native history");
-      console.log("PASS native Windows PowerShell touch scrolls history");
-      await page.waitForFunction(() => document.querySelector("[data-touch-fling]") === null, undefined, { polling: 50, timeout: 15_000 });
-      await page.setViewportSize({ width: 390, height: 844 });
-      await paneScroll(pane, 0);
-      await waitUntil(async () => (await text()).includes("P".repeat(100)), "return to prompt");
-      await page.locator(".xterm-helper-textarea").focus();
-      const pan = async (left: number) => {
-        await host.evaluate((element, value) => new Promise<void>((resolve, reject) => {
-          if (element.scrollLeft === value) { resolve(); return; }
-          // Registered after the app's scroll listener: resolving proves bounds were published.
-          const onScroll = () => { clearTimeout(timer); resolve(); };
-          const timer = setTimeout(() => {
-            element.removeEventListener("scroll", onScroll);
-            reject(new Error("Timed out waiting for horizontal pan scroll event"));
-          }, 15_000);
-          element.addEventListener("scroll", onScroll, { once: true });
-          element.scrollLeft = value;
-        }), left);
-        return host.evaluate((element) => element.scrollLeft);
+  await withBrowser(undefined, async (browser) => {
+    await open(browser, { viewport: { width: 1440, height: 900 } }, async (page) => {
+      const canvas = page.locator("section.terminal .pane-canvas").first(), newest = page.getByRole("button", { name: "To the newest" });
+      await shows(page, LAST, "the PC page draws the output");
+      await canvas.hover();
+      await page.mouse.wheel(0, -700);
+      await waitUntil(async () => !(await shown(page)).includes(LAST), "the wheel reads back in the history");
+      await newest.click();
+      await shows(page, LAST, "the way back to the newest line");
+      console.log("PASS a wheel reads PowerShell's history and the button leads back");
+
+      const typed = intoFile('"typed-" + "here"');
+      await canvas.click();
+      await page.keyboard.type(typed.command);
+      await page.keyboard.press("Enter");
+      assert.equal(await answered(typed.path, "PowerShell runs what was typed"), "typed-here");
+      console.log("PASS typed keys and Enter reach PowerShell");
+
+      const columns = async (label: string): Promise<number> => {
+        const size = intoFile("[string][Console]::WindowWidth");
+        await page.keyboard.type(size.command);
+        await page.keyboard.press("Enter");
+        return Number(await answered(size.path, label));
       };
-      for (const left of [0, 70, 0]) {
-        const before = await pan(left);
-        await cdp.send("Input.insertText", { text: "x" });
-        assert.equal(await host.evaluate((element) => element.scrollLeft), before, "text insertion preserves manual horizontal pan");
+      const wide = await columns("the console's width in a wide window");
+      await page.setViewportSize({ width: 900, height: 900 });
+      let narrow = wide;
+      await waitUntil(async () => (narrow = await columns("the console's width in a narrow window")) < wide, "the console follows the window's size");
+      console.log(`PASS the console follows the window (${wide} and ${narrow} columns)`);
+    });
+
+    await open(browser, { phone: true }, async (page, context) => {
+      const canvas = page.locator("section.terminal .pane-canvas").first(), cdp = await context.newCDPSession(page);
+      await shows(page, `${PROMPT}> `, "a phone draws all of a prompt that is wider than it");
+      const { x, y, width, height } = (await canvas.boundingBox())!, at = { x: x + width / 2, y: y + height / 3 };
+      const before = (await paneRead({ paneId: pane, source: "visible", format: "text" })).text;
+      const touch = (type: "touchStart" | "touchMove" | "touchEnd", down?: number) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: down === undefined ? [] : [{ x: at.x, y: at.y + down }] });
+      const newest = page.getByRole("button", { name: "To the newest" });
+      await touch("touchStart", 0);
+      for (let step = 1; step <= 10; step++) await touch("touchMove", step * 25);
+      await touch("touchEnd");
+      await newest.waitFor();
+      await newest.tap();
+      await newest.waitFor({ state: "detached" });
+      await waitUntil(async () => (await paneRead({ paneId: pane, source: "visible", format: "text" })).text === before, "PowerShell's screen is as it was before the swipe");
+      // what a swipe had typed would be echoed a moment later
+      for (const until = Date.now() + 1_500; Date.now() < until; await Bun.sleep(150)) assert.equal((await paneRead({ paneId: pane, source: "visible", format: "text" })).text, before, "a swipe types nothing into PowerShell");
+      console.log("PASS a finger reads PowerShell's history and types nothing");
+
+      // PSReadLine itself fails at the first key on a long prompt that was drawn for another width: it gets a short one first
+      const short = async (): Promise<boolean> => /(?:^|\n)>\s*$/u.test((await paneRead({ paneId: pane, source: "visible", format: "text" })).text);
+      for (let tries = 0; tries < 3 && !await short(); tries++) {
+        await paneSendText(pane, 'function prompt { "> " }; Clear-Host');
+        await paneSendKeys(pane, ["Enter"]);
+        await waitUntil(short, "a short prompt", 5_000).catch(() => undefined);
       }
-      const beforeComposition = await pan(0);
-      for (const value of ["한", "한글입력테스트"]) {
-        await cdp.send("Input.imeSetComposition", { text: value, selectionStart: value.length, selectionEnd: value.length });
-        assert.equal(await host.evaluate((element) => element.scrollLeft), beforeComposition, "IME composition preserves manual horizontal pan");
-      }
-      await cdp.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
-      await paneSendKeys(pane, ["Escape"]);
-      // The caret's whole cell must lie inside the phone's visible box (a cell the edge cuts counts as off
-      // screen and moves the anchor), one column short of the edge, wherever this PC's font puts the columns:
-      // the cell width is read from the long prompt's run of P's.
-      await pan(0);
-      // the mirrored rows are redrawn from herdr's read, so the prompt's run of P's can be between draws at any
-      // instant: it is found and measured in the same callback, at once and again after each redraw, until it is drawn
-      const { cellWidth, visibleWidth } = await host.evaluate((element, drawn) => new Promise<{ cellWidth: number; visibleWidth: number }>((resolve, reject) => {
-        const measure = () => {
-          const walker = document.createTreeWalker(element.querySelector(drawn)!, NodeFilter.SHOW_TEXT);
-          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-            if (!node.textContent?.startsWith("P".repeat(100))) continue;
-            const range = document.createRange();
-            range.setStart(node, 0);
-            range.setEnd(node, 100);
-            const screen = element.querySelector(".xterm-screen")!.getBoundingClientRect();
-            const box = element.getBoundingClientRect();
-            return { cellWidth: range.getBoundingClientRect().width / 100, visibleWidth: box.left + element.clientLeft + element.clientWidth - screen.left };
-          }
-          return null;
-        };
-        const now = measure();
-        if (now) { resolve(now); return; }
-        const observer = new MutationObserver(() => {
-          const found = measure();
-          if (found) { observer.disconnect(); clearTimeout(timer); resolve(found); }
-        });
-        const timer = setTimeout(() => { observer.disconnect(); reject(new Error("no rendered run of the long prompt's P's to measure a cell by, within 15 s")); }, 15_000);
-        observer.observe(element, { childList: true, subtree: true, characterData: true });
-      }), shownRows());
-      const vs = Math.floor(visibleWidth / cellWidth) - 4;
-      await paneSendText(pane, `function prompt { ("V" * ${vs}) + "> " }`);
-      await paneSendKeys(pane, ["Enter"]);
-      await waitUntil(async () => (await text()).includes("V".repeat(vs) + ">"), "visible cursor near the phone's right edge");
-      const edgePan = await pan(0);
-      const helper = page.locator(".xterm-helper-textarea");
-      const edgeAnchor = (await helper.boundingBox())!;
-      const visibleBox = (await host.boundingBox())!;
-      assert.ok(edgeAnchor.x > visibleBox.x + visibleBox.width / 2 && edgeAnchor.x + cellWidth < visibleBox.x + visibleBox.width,
-        `the native prompt puts a wholly visible caret near the right edge (caret ${edgeAnchor.x}, cell ${cellWidth}, box ${visibleBox.x}+${visibleBox.width})`);
-      await cdp.send("Input.imeSetComposition", { text: "한글입력테스트".repeat(8), selectionStart: 56, selectionEnd: 56 });
-      assert.equal(await host.evaluate((element) => element.scrollLeft), edgePan, "long composition at a visible edge preserves horizontal pan");
-      const composed = (await helper.boundingBox())!;
-      assert.ok(Math.abs(composed.x - edgeAnchor.x) <= 1, `a visible cursor keeps its composition anchor (${edgeAnchor.x} -> ${composed.x})`);
-      assert.ok(composed.x + composed.width <= visibleBox.x + visibleBox.width + 1, "long preedit stays within the visible scrollport");
-      await cdp.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
-      const screenHeight = await page.locator(".xterm-screen").evaluate((element) => element.getBoundingClientRect().height);
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x - 50, y }, { x: x + 50, y }] });
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x - 75, y }, { x: x + 75, y }] });
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      await waitUntil(async () => await page.locator(".xterm-screen").evaluate((element) => element.getBoundingClientRect().height) > screenHeight,
-        "pinch changes the fixed grid's font metrics");
-      await pan(0);
-      const resizedHost = (await host.boundingBox())!;
-      const resizedHelper = (await helper.boundingBox())!;
-      assert.ok(resizedHelper.y + resizedHelper.height <= resizedHost.y + resizedHost.height + 1,
-        "the IME anchor follows changed fixed-grid font metrics");
-      assert.ok(resizedHelper.y + resizedHelper.height >= resizedHost.y + resizedHost.height - 2,
-        "a clipped bottom-row cursor anchors at the current visible edge, not the old font bounds");
-      await cdp.detach();
-      console.log("PASS native Windows mirror text insertion and IME preserve the phone viewport");
+      await waitUntil(short, "PowerShell draws a short prompt");
+
+      const word = "\ud55c\uae00\uc785\ub825", composed = intoFile(`'${word}'`), [start, end] = composed.command.split(word) as [string, string];
+      await canvas.tap();
+      await page.locator("textarea.xterm-helper-textarea:focus").waitFor({ state: "attached" });
+      await page.keyboard.insertText(start);
+      for (let length = 1; length <= word.length; length++) await cdp.send("Input.imeSetComposition", { text: word.slice(0, length), selectionStart: length, selectionEnd: length });
+      await cdp.send("Input.insertText", { text: word });
+      // the engine sends a finished word a moment later, and a keyboard names a key before what follows it, which insertText does not
+      await page.locator("section.terminal [data-commits-pending]").waitFor({ state: "detached" });
+      await page.keyboard.insertText(end);
+      await page.keyboard.press("Enter");
+      assert.equal(await answered(composed.path, "PowerShell runs the composed line"), word);
+      console.log("PASS a composed Hangul word reaches PowerShell once");
     });
   });
 } catch (error) {

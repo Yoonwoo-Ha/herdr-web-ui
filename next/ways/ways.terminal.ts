@@ -1227,6 +1227,81 @@ export const TERMINAL_WAYS: Ways = {
     equal(await page.getByRole("textbox", { name: "Input line" }).inputValue(), "");
   } },
 
+  "on a Mac Cmd and an arrow go to the ends of the line, right behind Hangul too, and with one key more they are the browser's": { on: "chromium", size: { width: 1200, height: 800 }, device: { platform: "MacIntel", touch: 0 }, async walk({ page, pc, open }) {
+    const terminal = pc.terminal("pay");
+    terminal.print("$ ");
+    await open(TERMINAL);
+    await shows(page, "$");
+    await canvas(page).click();
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.imeSetComposition", { text: "\ud55c", selectionStart: 1, selectionEnd: 1 });
+    await cdp.send("Input.insertText", { text: "\ud55c" });
+    await page.evaluate("globalThis.kept = []; addEventListener('keydown', ({ key, defaultPrevented }) => { if (key.startsWith('Arrow')) kept.push(defaultPrevented); })");
+    for (const key of ["Meta+ArrowLeft", "Meta+ArrowRight", "Meta+Shift+ArrowLeft", "Meta+Alt+ArrowRight", "Control+ArrowLeft"]) await page.keyboard.press(key);
+    // the last one goes to the program everywhere: once it is there, all before it has gone where it goes
+    await until(() => terminal.typed.endsWith("\x1b[1;5D"));
+    equal(terminal.typed, "\ud55c\x01\x05\x1b[1;5D");
+    deepEqual(await page.evaluate("kept.slice(0, 4)"), [true, true, false, false]);
+  } },
+
+  "an arrow of the keys that is held goes on until it is let go of, with the Ctrl that was held for it, and a tap is one": { async walk({ page, pc, open }) {
+    const terminal = pc.terminal("pay"), bar = page.locator(".terminal"), pad = bar.getByRole("button", { name: "Arrow pad", exact: true }), arrow = (name: string): Locator => bar.locator(`[data-key="pad:${name}"]`);
+    const held = async (many: number, sequence: string): Promise<void> => {
+      terminal.typed = "";
+      await page.mouse.move(...await middle(arrow("ArrowLeft")));
+      await page.mouse.down();
+      await until(() => terminal.typed.length >= many * sequence.length);
+      await page.mouse.up();
+      // what comes after it says that nothing of it was still to come
+      await tap(arrow("ArrowRight"));
+      await until(() => terminal.typed.endsWith("\x1b[C"));
+      equal(terminal.typed.slice(0, -"\x1b[C".length).replaceAll(sequence, ""), "");
+    };
+    terminal.print("$ ");
+    await open(TERMINAL);
+    await shows(page, "$");
+    await tap(pad);
+    await tap(arrow("ArrowLeft"));
+    await tap(arrow("ArrowRight"));
+    await until(() => terminal.typed.endsWith("\x1b[C"));
+    equal(terminal.typed, "\x1b[D\x1b[C");
+    await held(3, "\x1b[D");
+    // with the pad open a tap beside it closes that, and does nothing else
+    await page.touchscreen.tap(...await middle(pad));
+    await gone(arrow("ArrowLeft"));
+    await tap(bar.getByRole("button", { name: "Ctrl", exact: true }));
+    await tap(pad);
+    await held(3, "\x1b[1;5D");
+  } },
+
+  "a key of the bar leaves a phone's keyboard as it is, down or up, and no field of a terminal asks it to offer words": { async walk({ page, pc, open }) {
+    await chosen(page, { settings: { terminalInputMode: "line" } });
+    const terminal = pc.terminal("pay"), field = face(page).locator("textarea.xterm-helper-textarea"), line = page.getByRole("textbox", { name: "Input line" }), escape = page.locator(".terminal").getByRole("button", { name: "Esc", exact: true });
+    const has = (): Promise<boolean> => line.evaluate((line) => line === line.ownerDocument.activeElement);
+    terminal.print("$ ");
+    await open(TERMINAL);
+    await shows(page, "$");
+    for (const [one, capitals] of [[field, "off"], [line, "none"]] as const) deepEqual(await one.evaluate((one) => ["autocomplete", "autocorrect", "autocapitalize", "spellcheck"].map((name) => one.getAttribute(name))), ["off", "off", capitals, "false"]);
+    await tap(escape);
+    await until(() => terminal.typed === "\x1b");
+    equal(await page.evaluate("document.activeElement.tagName"), "BODY");
+    // Android's Back puts the keyboard away and leaves the field the focus: any tap would bring it again, but for a field that wants none as the click comes
+    await line.focus();
+    await page.evaluate("globalThis.wants = []; document.addEventListener('click', () => wants.push(document.activeElement.inputMode), true)");
+    await tap(escape);
+    await until(() => terminal.typed === "\x1b\x1b");
+    deepEqual(await page.evaluate("wants"), ["none"]);
+    ok(await has(), "the line lost the focus");
+    await until(async () => await line.evaluate((line) => (line as HTMLTextAreaElement).inputMode) === "");
+    // and while it is up nothing is changed at the field, which would put it away
+    await keyboard(page, true);
+    await page.evaluate("globalThis.changed = 0; new MutationObserver(() => { changed += 1; }).observe(document.activeElement, { attributes: true, attributeFilter: ['inputmode'] })");
+    await tap(escape);
+    await until(() => terminal.typed === "\x1b\x1b\x1b");
+    ok(await has(), "the line lost the focus");
+    deepEqual(await page.evaluate("[wants.at(-1), changed]"), ["", 0]);
+  } },
+
   "a PC's window has the terminal at its own size, unless somebody chose another way": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
     const terminal = pc.terminal("pay");
     terminal.print("$ ");

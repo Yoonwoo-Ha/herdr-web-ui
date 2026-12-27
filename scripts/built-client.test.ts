@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assetsFor, ensureBuiltClient, runClientDir } from "./built-client.ts";
+import { assetsFor, ensureBuiltClient, hasNewScreens, runClientDir } from "./built-client.ts";
 
 const made: string[] = [];
 afterEach(() => { for (const path of made.splice(0)) rmSync(path, { recursive: true, force: true }); });
@@ -100,6 +100,16 @@ describe("ensureBuiltClient", () => {
     expect(await ensureBuiltClient("named", { root, env: fixtureEnv({ OVIS_ASSETS: root }), tmp: temp("ovis-built-client-tmp-") })).toBe(join(root, "dist"));
     expect(runs()).toBe(0);
   }, 60_000);
+
+  it("takes a client for one with the new screens only where every bundle their page names is there", () => {
+    const dist = temp("ovis-built-client-next-"), bundle = join(dist, "next", "assets", "index-1.js");
+    expect(hasNewScreens(dist)).toBe(false);
+    mkdirSync(join(dist, "next", "assets"), { recursive: true });
+    writeFileSync(join(dist, "next", "index.html"), SHELL.replace("/assets/", "/next/assets/"));
+    expect(hasNewScreens(dist)).toBe(false);
+    writeFileSync(bundle, "");
+    expect(hasNewScreens(dist)).toBe(true);
+  });
 
   it("refuses a named client without the service worker or the manifest a build always writes", async () => {
     for (const missing of ["sw.js", "manifest.webmanifest"]) {

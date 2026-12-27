@@ -118,7 +118,8 @@ function claudeProfile(root: string, cwd: string, stub: string): AgentProfile {
       .filter((record) => record["type"] === "user" && record["isMeta"] !== true)
       .flatMap((record) => {
         const text = textOf((record["message"] as { content?: unknown } | undefined)?.content, "text");
-        return text === undefined ? [] : [text];
+        // Claude writes down by itself that a dialog was left, a moment later, and puts a long paste in tags of its own
+        return text === undefined || text.startsWith("[Request interrupted by user") ? [] : [text.replace(/\n*<pasted_content id="([^"]+)">\n([\s\S]*?)\n<\/pasted_content id="\1">\n*/g, "$2")];
       })),
   };
 }

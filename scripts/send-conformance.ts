@@ -1,18 +1,20 @@
 /**
  * Send conformance: Chat sends generated messages to the real Claude Code, Codex, Pi and OpenCode CLIs in the isolated
- * test herdr session, through the page's composer and the host's real send path, at desktop and phone widths and into a
- * 40-column pane. Every send must end in one of two outcomes:
+ * test herdr session, through the message box of the new screens (next/client) and the PC's real send path (/v1), at
+ * desktop and phone widths and into a 40-column pane. Every send must end in one of two outcomes:
  *
  * - sent: the agent's own transcript records the text once, as it records the same text pasted into its terminal
  *   (the control), and its box is empty. A terminal control closes a final
  *   @file suggestion with a space so Enter submits the text;
- * - not sent: no transcript record, the composer still holds the text, and the agent's box shows what it showed
- *   before the send.
+ * - not sent: no transcript record, the chat says so and gives the text back into the message box, and the agent's box
+ *   shows what it showed before the send.
  *
- * Anything else fails: text left in the box with no Enter, a duplicate, or changed text. The agents answer from a local
+ * Anything else fails: text left in the box with no Enter, a duplicate, or changed text. Over somebody's draft the chat
+ * says whose words stand there, and "Clear it and send" puts the message in their place. Only behind a space that the
+ * terminal does not show may the PC say that it does not know: then nothing was sent, and the text stands in the box. The agents answer from a local
  * model stub (send-conformance/model-stub.ts), so a run spends no tokens and needs no login.
  *
- *   bun run build && OVIS_NEW_FIRST=0 OVIS_TEST_CLIENT_DIR=dist bun scripts/send-conformance.ts
+ *   bun run build && OVIS_TEST_CLIENT_DIR=dist bun scripts/send-conformance.ts
  *
  * SEND_CONFORMANCE_AGENTS (comma-separated: claude,codex,pi,opencode), SEND_CONFORMANCE_WIDTHS (desktop,phone,narrow)
  * and SEND_CONFORMANCE_CASES (a substring of case names) narrow a run; a name none of them knows, or a filter that
@@ -24,10 +26,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Locator, Page } from "playwright-core";
 import { agentPrompt, layoutSetSplitRatio, paneRead, paneSendKeys, paneSendText, paneSplit, sessionSnapshot, workspaceClose, workspaceCreate } from "../apps/host/herdr/client.ts";
+import { ensureNewClient } from "./built-client.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
 import { isAgentAtRest, isAgentBusy } from "../packages/protocol/agent-status.ts";
 import { AGENT_KINDS, agentProfile, type AgentKind, type AgentProfile } from "./send-conformance/agents.ts";
-import { DRAFT_TEXT, NARROW_CASE_NAMES, STATE_CASES, textCases, withheldCase, type SendCase } from "./send-conformance/cases.ts";
+import { DRAFT_TEXT, NARROW_CASE_NAMES, STATE_CASES, textCases, type SendCase } from "./send-conformance/cases.ts";
 import { startModelStub, type ModelStub } from "./send-conformance/model-stub.ts";
 import { boxText } from "./send-conformance/screen.ts";
 
@@ -44,7 +47,7 @@ interface CaseResult {
   recorded: string[];
   composer: string;
   note: string | null;
-  /** The host's own answers to this case's sends: each submit-result frame's code and message. */
+  /** What the PC said became of this case's sends: each receipt's result, and why. */
   host: string[];
   boxBefore: string | null;
   boxAfter: string | null;
@@ -97,7 +100,7 @@ class AgentPane {
       const answer = this.profile.startupAnswer(await this.plain());
       if (answer) await paneSendKeys(this.pane, answer);
       return await this.ready();
-    }, `${this.kind} ready`, 60_000);
+    }, `${this.kind} ready`, 60_000).catch(async (error: unknown) => { throw new Error(`${String(error)}; herdr reports ${await this.status()} over ${JSON.stringify((await this.plain()).trimEnd())}`); });
   }
 
   /** A pane split off the right of the tab's only pane, then sized to 40 columns. */
@@ -180,62 +183,42 @@ class AgentPane {
     }
     await until(() => this.ready(), `${this.kind} idle after the control`, 15_000);
     const recorded = this.profile.userMessages().slice(before);
-    if (recorded.length !== 1) throw new Error(`${this.kind} recorded ${recorded.length} messages for one control paste`);
+    if (recorded.length !== 1) throw new Error(`${this.kind} recorded ${recorded.length} messages for one control paste: ${JSON.stringify(recorded.map((one) => one.slice(0, 80)))}`);
     return recorded[0]!;
   }
 }
 
-/** Every submit-result frame the page's sockets receive, as `ok` or `code: message`. */
+/** What the PC answers to each message of the page, as `delivered`, `unclear` or `refused: draft`. */
 const hostAnswers: string[] = [];
 function watchHostAnswers(page: Page): void {
-  page.on("websocket", (socket) => socket.on("framesent", ({ payload }) => {
-    if (process.env["SEND_CONFORMANCE_FRAMES"]) console.log(`SENT ${(typeof payload === "string" ? payload : payload.toString("utf8")).slice(0, 300)}`);
-  }).on("framereceived", ({ payload }) => {
-    const text = typeof payload === "string" ? payload : payload.toString("utf8");
-    if (process.env["SEND_CONFORMANCE_FRAMES"]) console.log(`FRAME ${text.slice(0, 300)}`);
-    if (!text.includes("submit-result")) return;
-    try {
-      const frame = JSON.parse(text) as { type?: string; ok?: boolean; code?: string; message?: string; pending?: { state: string } };
-      if (frame.type === "submit-result") {
-        const result = frame.pending ? `pending: ${frame.pending.state}` : "ok";
-        hostAnswers.push(frame.ok ? result : `${frame.code}: ${frame.message}`);
-      }
-    } catch { /* another frame */ }
-  }));
+  page.on("response", (response) => {
+    if (response.request().method() !== "POST" || !/\/v1\/panes\/[^/]+\/message$/u.test(new URL(response.url()).pathname)) return;
+    void response.json().then((answer: { result?: string; why?: string; error?: { code: string } }) => {
+      const said = [answer.result ?? `status ${response.status()}`, answer.why ?? answer.error?.code].filter(Boolean).join(": ");
+      if (process.env["SEND_CONFORMANCE_FRAMES"]) console.log(`ANSWER ${said}`);
+      hostAnswers.push(said);
+    }, () => { /* the page went on before the answer was read; the page asks again */ });
+  });
 }
 
-/** The pane's composer: its text box, Send button and notes. */
+/** The pane's message box and its Send button, and what the chat says of messages that did not go. */
 function composerOf(page: Page) {
-  const box: Locator = page.getByRole("textbox", { name: "Message", exact: true });
+  const composer = page.locator(".composer").filter({ visible: true }), box: Locator = composer.locator("textarea"), rows = page.locator(".mine").filter({ visible: true });
   return {
     box,
-    send: page.getByRole("button", { name: "Send message", exact: true }),
-    status: page.locator(".pane-frame.is-current .composer-status"),
-    notes: page.locator(".composer-note-text"),
-    action: (name: string) => page.locator(".composer-note").getByRole("button", { name, exact: true }),
+    send: composer.getByRole("button", { name: "Send", exact: true }),
+    action: (name: string) => rows.last().getByRole("button", { name, exact: true }),
+    asText: composer.getByRole("button", { name: "Paste as text: pasted-text.txt", exact: true }),
+    /** Nothing is written or attached, and nothing is said of an earlier message. */
+    async clear(): Promise<void> {
+      for (const button of [rows.getByRole("button", { name: "Dismiss", exact: true }), composer.getByRole("button", { name: /^Remove /u })]) while (await button.count() > 0) await button.first().click();
+      await box.fill("");
+    },
     async note(): Promise<string | null> {
-      const texts = await this.notes.allTextContents();
+      const texts = [...await composer.getByRole("alert").allTextContents(), ...await rows.locator("p[role=status].text-blocked").allTextContents()].filter((text) => text !== "");
       return texts.length > 0 ? texts.join(" | ") : null;
     },
   };
-}
-
-/** A terminal control starts a real turn. Its working frame can still be
- * reaching the page after the CLI has gone idle. A click then requests a
- * queue, a different contract from an immediate send over a draft. Observe
- * both ends of the bridge before testing the requested delivery state. */
-async function waitForDeliveryState(agent: AgentPane, composer: ReturnType<typeof composerOf>, item: SendCase): Promise<void> {
-  const expected = item.state === "busy" ? "working" : item.state === "approval" ? "blocked" : "rest";
-  const matches = (value: string | null) => expected === "rest" ? isAgentAtRest(value) : value === expected;
-  let runtime = "", shown: string | null = null, observations = 0;
-  await until(async () => {
-    runtime = await agent.status();
-    shown = await composer.status.getAttribute("data-status");
-    observations = matches(runtime) && matches(shown) ? observations + 1 : 0;
-    return observations >= 2;
-  }, `${agent.kind} and Chat agree on ${expected}`, 15_000).catch((error: unknown) => {
-    throw new Error(`${String(error)} (runtime ${runtime}, composer ${shown})`);
-  });
 }
 
 async function prepare(agent: AgentPane, item: SendCase, stub: ModelStub): Promise<void> {
@@ -253,7 +236,7 @@ async function prepare(agent: AgentPane, item: SendCase, stub: ModelStub): Promi
     await until(async () => (await agent.status()) === "blocked", `${agent.kind} at its approval dialog`, 20_000)
       .catch(async (error: unknown) => { throw new Error(`${String(error)}; herdr reports ${await agent.status()} over ${JSON.stringify((await agent.plain()).trimEnd().split("\n").slice(-14).join("\n"))}`); });
     await stub.setMode("reply");
-  } else if (withheldCase(item.state)) {
+  } else if (item.state === "unseen-space") {
     // herdr trims trailing spaces. Check the space before a visible character, then erase just the character.
     await paneSendText(agent.pane, " x");
     await until(async () => (await agent.box())?.replaceAll("\u00a0", " ") === " x", "Claude draws the space before x", 5_000);
@@ -267,78 +250,81 @@ async function prepare(agent: AgentPane, item: SendCase, stub: ModelStub): Promi
   }
 }
 
-/** A long paste may become a file reference. Compare the file to the
- * generated text before treating its reference as the send payload. */
-async function fillCase(composer: ReturnType<typeof composerOf>, item: SendCase): Promise<string> {
-  await composer.box.fill(item.text);
-  let text = "", still = 0;
-  await until(async () => {
-    const next = await composer.box.inputValue();
-    still = next !== "" && next === text ? still + 1 : 0;
-    text = next;
-    return still >= 6;
-  }, "the composer holds a stable message", 10_000);
-  if (text !== item.text) {
-    const file = /(\/\S+\.txt)\b/.exec(text)?.[1];
-    if (file === undefined || readFileSync(file, "utf8") !== item.text) throw new Error("The composer changed the generated message or its attachment");
+/** Types the message as a person would find it in the box, or pastes it, which makes a file of a long text. */
+async function fillCase(composer: ReturnType<typeof composerOf>, item: SendCase): Promise<void> {
+  if (!item.pasted) {
+    await composer.box.fill(item.text);
+    if (await composer.box.inputValue() !== item.text) throw new Error("The message box changed the generated message");
+    return;
   }
-  return text;
+  await composer.box.fill("");
+  await composer.box.evaluate((box, text) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", text);
+    box.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  }, item.text);
+  await composer.box.page().getByRole("button", { name: "Remove pasted-text.txt", exact: true }).waitFor();
+  if (item.pasted === "file") return;
+  await composer.asText.click();
+  await until(async () => (await composer.box.inputValue()) === item.text, "the pasted text stands in the box", 5_000);
+}
+
+/** A message that is only the file its paste became: its path as the agent has it, whose content is what was pasted. With anything beside it, it is the message itself. */
+function fileText(message: string): string {
+  const path = /^@?(["']?)(\/\S+\.txt)\1\s*$/u.exec(message)?.[2];
+  return path === undefined ? message : readFileSync(path, "utf8");
 }
 
 async function runCase(page: Page, agent: AgentPane, width: Width, item: SendCase, controls: Map<string, string | null>, stub: ModelStub): Promise<CaseResult> {
   const started = Date.now();
-  // The first paste needs a viewer on Codex and can create a session on
-  // OpenCode. Select the new binding before preparing any Chat draft.
-  if (controls.size === 0) {
-    controls.set(item.text, await agent.control(item.text, stub));
-    await showPane(page, agent.pane);
-  }
   const composer = composerOf(page);
   const problems: string[] = [];
-  let text = await fillCase(composer, item);
-  for (let attempt = 0;; attempt++) {
-    const paneShown = agent.pane;
-    if (!controls.has(text)) controls.set(text, await agent.control(text, stub));
-    await prepare(agent, item, stub);
-    if (agent.pane === paneShown) break;
-    // Reset can restart the test CLI. Re-select it and verify the new
-    // file's contents and control paste too. No Chat send has happened yet.
+  // plain words that were pasted into Chat are recorded as they are, and need no control
+  const first = controls.size === 0;
+  if (!item.pasted && !controls.has(item.text)) controls.set(item.text, await agent.control(item.text, stub));
+  await agent.reset(stub);
+  // The first control makes the session on OpenCode, and a reset can start the test CLI anew in another pane.
+  if (first || !decodeURIComponent(page.url()).endsWith(`/pane/${agent.pane}`)) await showPane(page, agent.pane);
+  const asks = async (): Promise<boolean> => !(await composer.box.getAttribute("aria-label"))?.startsWith("Message ");
+  // what is written while the chat still shows an earlier question belongs to that
+  await until(async () => !await asks(), "the chat shows no question", 15_000);
+  await composer.clear();
+  await fillCase(composer, item);
+  const paneShown = agent.pane;
+  await prepare(agent, item, stub);
+  if (agent.pane !== paneShown) {
+    // a reset can start the test CLI anew, in another pane
     await showPane(page, agent.pane);
-    const next = await fillCase(composer, item);
-    if (next === text) break;
-    if (attempt > 0) throw new Error("The agent restarted again while checking the attachment");
-    text = next;
+    await fillCase(composer, item);
   }
   // A trailing backslash can continue a line. Then the original text is the control.
-  const expected = controls.get(text) ?? text;
-  await waitForDeliveryState(agent, composer, item);
-  if (await composer.box.inputValue() !== text) throw new Error("The draft changed before the click");
+  const expected = item.pasted ? item.text : controls.get(item.text) ?? item.text;
+  // the box takes the answer from the moment its question is there
+  if (item.state === "approval") await until(asks, "the chat shows the question", 15_000);
+  if (item.state === "after-reply") await until(async () => await page.getByRole("button", { name: "Stop", exact: true }).filter({ visible: true }).count() === 0, "the chat shows the end of the turn", 15_000);
+  /** Since when the chat has shown what the press is for. */
+  const shown = Date.now();
   hostAnswers.length = 0;
   const before = agent.profile.userMessages().length;
   const boxBefore = await agent.box();
   const screenBefore = await agent.plain();
   const noteBefore = await composer.note();
 
+  // For a second after a question came, or a turn ended, a press is taken for one that was meant for what stood there before (TWICE_MS in next/client/composer.tsx)
+  while ((item.state === "approval" || item.state === "after-reply") && Date.now() - shown < 1_100) await sleep(50);
   await composer.send.click();
-  // A note about a long paste saved as a file can precede the click. Only
-  // an empty composer or a new note says anything about this send.
-  await until(async () => {
-    if (await composer.box.inputValue() === "") return true;
-    const note = await composer.note();
-    return note !== null && note !== noteBefore;
-  }, "the send settles", 30_000)
-    .catch(() => problems.push("the send did not settle in 30 s"));
-  if (withheldCase(item.state)) await withheldSteps(agent, item, composer, problems);
+  const settled = async (): Promise<boolean> => hostAnswers.length > 0 || (await composer.note()) !== noteBefore;
+  // the box is empty at once: what became of the message the PC answers, or the box says why it sent none
+  await until(settled, "the send settles", 30_000)
+    .catch(async () => problems.push(`the send did not settle in 30 s: the box is ${JSON.stringify(await composer.box.getAttribute("aria-label"))} and holds ${JSON.stringify(await composer.box.inputValue())}, Send is ${await composer.send.isEnabled() ? "on" : "off"}`));
+  if (item.state === "draft") await clearAndSend(agent, composer, problems);
   if (item.state === "busy") {
-    await until(async () => hostAnswers.length > 0, "host acknowledges the busy send", 5_000)
-      .catch(() => problems.push("the host did not acknowledge the busy send"));
     stub.release();
     await stub.setMode("reply");
   }
-  const composerAfterSend = await composer.box.inputValue();
   const recordedSinceSend = () => agent.profile.userMessages().slice(before)
     .filter((message) => item.state !== "busy" || message !== "start a long turn");
-  if (composerAfterSend === "") {
+  if (hostAnswers.at(-1) === "delivered") {
     await until(async () => recordedSinceSend().length > 0, "the transcript records the send", 20_000).catch(() => undefined);
   }
   await until(async () => (await agent.status()) !== "working", "the agent finishes its turn", 20_000).catch(() => undefined);
@@ -348,73 +334,55 @@ async function runCase(page: Page, agent: AgentPane, width: Width, item: SendCas
   while (Date.now() < deadline && recordedSinceSend().length === count) await sleep(100);
 
   const recorded = recordedSinceSend();
-  const composerAfter = await composer.box.inputValue();
   const note = await composer.note();
+  if (hostAnswers.at(-1)?.startsWith("refused")) await composer.action("Edit").click({ timeout: 5_000 }).catch(() => problems.push("the chat offers no way to have the message back"));
+  const composerAfter = await composer.box.inputValue(), unsure = hostAnswers.at(-1) === "unclear";
   const boxAfter = await agent.box();
   let outcome: Outcome;
   if (recorded.length === 0) {
     outcome = "not sent";
     // an idle agent with an empty box, or one showing only its own suggestion, takes any text
     if (item.state === "idle" || item.state === "after-reply") problems.push(`an idle agent refused the send: ${note ?? "no note"}`);
-    if (composerAfter !== text) problems.push(`the composer holds ${JSON.stringify(composerAfter)}, not the text`);
-    if (item.state === "approval" ? (await agent.plain()) !== screenBefore && (await agent.status()) !== "blocked" : boxAfter !== boxBefore) {
+    if (unsure) {
+      if (item.state !== "unseen-space") problems.push("the PC does not know what became of it");
+      if (!boxAfter?.includes(item.text)) problems.push(`the box holds ${JSON.stringify(boxAfter)}, where the text was typed`);
+    } else if (item.pasted !== "file" && composerAfter !== item.text) problems.push(`the message box holds ${JSON.stringify(composerAfter)}, not the text`);
+    if (item.state === "approval" ? (await agent.plain()) !== screenBefore && (await agent.status()) !== "blocked" : !unsure && boxAfter !== boxBefore) {
       problems.push(`the box changed from ${JSON.stringify(boxBefore)} to ${JSON.stringify(boxAfter)}`);
     }
-    // the user took it back: nothing more to say
-    if (note === null && item.state !== "withheld-take-back") problems.push("no note says why it was not sent");
+    if (note === null) problems.push("no note says why it was not sent");
   } else {
     outcome = "sent";
     if (recorded.length > 1) problems.push(`recorded ${recorded.length} times`);
-    // Whitespace that ends a message says nothing: Ovis drops trailing line breaks by design (submitFraming) and adds a
-    // space that closes an agent's @ popup (closeMention), and Claude, Codex and Pi drop it from a paste themselves.
-    if (recorded[0]!.trimEnd() !== expected.trimEnd()) problems.push(`recorded ${JSON.stringify(recorded[0])}, where a paste records ${JSON.stringify(expected)}`);
-    // over a draft, a send may leave the draft as it was (an agent that queued the message), but nothing else
-    if (boxAfter !== "" && !(item.state === "draft" && boxAfter === DRAFT_TEXT)) problems.push(`the box still holds ${JSON.stringify(boxAfter)}`);
+    if (hostAnswers.at(-1) !== "delivered") problems.push(`it was sent, and the PC said ${hostAnswers.at(-1) ?? "nothing"}`);
+    // Whitespace that ends a message says nothing: Ovis drops it and adds a space that closes an agent's @ popup
+    // (next/server/talk.ts), and Claude, Codex and Pi drop it from a paste themselves.
+    const said = item.pasted === "file" ? fileText(recorded[0]!) : item.state === "unseen-space" ? recorded[0]!.replace(/^[ \u00a0]/u, "") : recorded[0]!;
+    if (said.trimEnd() !== expected.trimEnd()) problems.push(`recorded ${JSON.stringify(recorded[0])}, where a paste records ${JSON.stringify(expected)}`);
+    if (boxAfter !== "") problems.push(`the box still holds ${JSON.stringify(boxAfter)}`);
     if (composerAfter !== "") problems.push(`the composer still holds ${JSON.stringify(composerAfter)}`);
   }
   if (problems.length > 0) outcome = "fail";
-  // clear the composer and any note for the next case: a withheld note outlasts edits to the composer
-  await composer.box.fill("");
-  if ((await composer.notes.count()) > 0) {
-    await page.reload();
-    await composer.box.waitFor();
-  }
   return { agent: agent.kind, width, case: item.name, state: item.state, outcome, expected, recorded, composer: composerAfter, note, host: [...hostAnswers], boxBefore, boxAfter, problems, ms: Date.now() - started };
 }
 
-/**
- * After a withheld Enter: Send it (or Take it back) while Claude's box still holds the stray space presses nothing; once
- * the space is deleted in the terminal, Send it sends the text and Take it back empties the box, the text kept in Chat.
- */
-async function withheldSteps(agent: AgentPane, item: SendCase, composer: ReturnType<typeof composerOf>, problems: string[]): Promise<void> {
-  const name = item.state === "withheld-send" ? "Send it" : "Take it back";
-  const withheld = await composer.note();
-  if (!(await composer.action(name).isVisible())) {
-    problems.push(`no ${name} after the send: ${withheld ?? "no note"}`);
-    return;
-  }
-  const held = await agent.box();
-  const answers = hostAnswers.length;
-  await composer.action(name).tap().catch(() => composer.action(name).click());
-  await until(async () => hostAnswers.length > answers, `${name} answered`, 15_000).catch(() => problems.push(`${name} got no answer`));
-  if (!hostAnswers.at(-1)?.startsWith("input_changed")) problems.push(`${name} over a changed box answered ${hostAnswers.at(-1) ?? "nothing"}`);
-  if ((await agent.box()) !== held) problems.push(`${name} over a changed box changed it to ${JSON.stringify(await agent.box())}`);
-  // herdr names no Delete or Backspace key: the space is the box's first character, deleted from after it with DEL
-  await paneSendKeys(agent.pane, ["ctrl+a"]);
-  await paneSendKeys(agent.pane, ["right"]);
-  await paneSendText(agent.pane, "\u007f");
-  await until(async () => (await agent.box()) === item.text, "the stray space deleted", 5_000)
-    .catch(async () => problems.push(`the box holds ${JSON.stringify(await agent.box())} after deleting the space`));
-  await composer.action(name).tap().catch(() => composer.action(name).click());
-  await until(async () => hostAnswers.length > answers + 1, `${name} answered again`, 15_000).catch(() => problems.push(`${name} got no second answer`));
-  if (hostAnswers.at(-1) !== "ok") problems.push(`${name} answered ${hostAnswers.at(-1) ?? "nothing"}`);
+/** Over somebody's draft nothing was typed, and the chat shows their words; "Clear it and send" puts the message in their place. */
+async function clearAndSend(agent: AgentPane, composer: ReturnType<typeof composerOf>, problems: string[]): Promise<void> {
+  const note = await composer.note(), held = await agent.box();
+  if (hostAnswers[0] !== "refused: draft") return void problems.push(`over a draft the PC said ${hostAnswers[0] ?? "nothing"}`);
+  if (held !== DRAFT_TEXT) problems.push(`the refused send changed the draft to ${JSON.stringify(held)}`);
+  if (agent.kind !== "opencode" && !note?.includes(DRAFT_TEXT)) problems.push(`the chat does not show the draft: ${note ?? "no note"}`);
+  // Ovis cannot take words out of OpenCode's line: there the chat offers to try again, and the message counts as not sent
+  if (agent.kind === "opencode") return;
+  await composer.action("Clear it and send").click();
+  await until(async () => hostAnswers.length > 1, "Clear it and send answered", 15_000).catch(() => problems.push("Clear it and send got no answer"));
+  if (hostAnswers.length > 1 && hostAnswers.at(-1) !== "delivered") problems.push(`Clear it and send: the PC said ${hostAnswers.at(-1)}`);
 }
 
 let origin = "";
+const chatOf = (pane: string): string => `${origin}/pane/${encodeURIComponent(pane)}`;
 async function showPane(page: Page, pane: string): Promise<void> {
-  await page.evaluate((id) => localStorage.setItem(`ovis:view:${id}`, "chat"), pane);
-  await page.goto(`${origin}/?pane=${encodeURIComponent(pane)}`);
-  await page.locator(".conn-live").waitFor();
+  await page.goto(chatOf(pane));
   await composerOf(page).box.waitFor();
 }
 
@@ -425,7 +393,7 @@ const results: CaseResult[] = [];
 const versions: Record<string, string> = {};
 let outDir = "";
 
-await withLiveBrowser({ tempPrefix: "ovis-send-conformance-", args: ["--no-sandbox", "--accept-lang=en-US"] }, async (live) => {
+await withLiveBrowser({ tempPrefix: "ovis-send-conformance-", ensureClient: () => ensureNewClient("send-conformance"), args: ["--no-sandbox", "--accept-lang=en-US"] }, async (live) => {
   const { root } = live;
   origin = live.origin;
   // never the run's own temporary folder, which the harness deletes before the path is printed
@@ -453,10 +421,8 @@ await withLiveBrowser({ tempPrefix: "ovis-send-conformance-", args: ["--no-sandb
             contextOptions: { isMobile: phone, hasTouch: phone },
             language: "en",
             preserveSettings: true,
-            storage: { [`ovis:view:${agent.pane}`]: "chat" },
             timeoutMs: 15_000,
-            url: `${origin}/?pane=${encodeURIComponent(agent.pane)}`,
-            waitForLive: true,
+            url: chatOf(agent.pane),
             beforeGoto: async (page) => { watchHostAnswers(page); },
           }, async ({ page }) => {
             await composerOf(page).box.waitFor();
@@ -465,7 +431,7 @@ await withLiveBrowser({ tempPrefix: "ovis-send-conformance-", args: ["--no-sandb
               .filter((item) => width !== "narrow" || NARROW_CASE_NAMES.has(item.name))
               .filter((item) => item.name.includes(caseFilter))
               .filter((item) => item.state !== "approval" || agent.profile.asksApproval)
-              .filter((item) => !withheldCase(item.state) || (kind === "claude" && width !== "narrow"));
+              .filter((item) => item.state !== "unseen-space" || (kind === "claude" && width !== "narrow"));
             console.log(`Testing ${kind} at ${width} (${columns} columns, ${cases.length} cases)`);
             for (const item of cases) {
               const paneBefore = agent.pane;

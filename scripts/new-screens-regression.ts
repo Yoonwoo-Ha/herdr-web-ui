@@ -3,26 +3,13 @@
  * links of before and `/next` lead, the settings, alerts, a start without the PC, and letting a device in.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page, Request } from "playwright-core";
-import { ensureBuiltClient } from "./built-client.ts";
+import { ensureNewClient } from "./built-client.ts";
 import { withLiveBrowser, type LiveBrowserSession } from "./live-browser-harness.ts";
 
-/** Both clients, as `bun run build` leaves them: the lane has built only today's. */
-async function bothClients(): Promise<string> {
-  const today = await ensureBuiltClient("new-screens-regression");
-  if (existsSync(join(today, "next", "index.html"))) return today;
-  const dist = join(mkdtempSync(join(tmpdir(), "ovis-both-clients-")), "dist");
-  process.on("exit", () => rmSync(join(dist, ".."), { recursive: true, force: true }));
-  mkdirSync(dist);
-  for (const file of readdirSync(today)) if (file !== "next") symlinkSync(join(today, file), join(dist, file));
-  const built = Bun.spawnSync([process.execPath, "--bun", "node_modules/vite/bin/vite.js", "build", "next/client", "--config", "next/bridge/vite.config.ts", "--outDir", join(dist, "next"), "--emptyOutDir", "--bypass-lock"], { cwd: join(import.meta.dir, ".."), stdout: "inherit", stderr: "inherit" });
-  assert.equal(built.exitCode, 0, "the new client did not build");
-  return dist;
-}
-const client = await bothClients();
+const client = await ensureNewClient("new-screens-regression");
 
 /** Today's sheets slide in for a third of a second. On a busy machine they stand still for their first pictures, which Playwright takes for rest: its press then goes to where the button was. */
 const AT_REST = { reducedMotion: "reduce" } as const;

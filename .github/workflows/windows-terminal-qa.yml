@@ -1,6 +1,6 @@
 name: Windows terminal QA
-# A mirrored pane on native Windows (scripts/windows-terminal-browser-qa.ts): there the browser
-# draws a pane from pane.read instead of attaching to it.
+# A PowerShell on native Windows in the new screens (scripts/windows-terminal-browser-qa.ts): there Ovis holds a
+# terminal by `herdr terminal session control` instead of attaching to it.
 # GitHub-hosted only: a fork's pull request never reaches the self-hosted runners.
 on:
   pull_request:
@@ -10,23 +10,11 @@ on:
       - 'scripts/test-shell.ts'
       - 'scripts/chrome-path.ts'
       - 'packages/terminal/**'
-      - 'apps/web/src/lib/*erminal*'
-      - 'apps/web/src/lib/usePane*'
-      - 'apps/web/src/lib/*[Vv]iewport*'
-      - 'apps/web/src/lib/*[Ww]heel*'
-      - 'apps/web/src/lib/pinchFontSize.ts'
-      - 'apps/web/src/lib/settings.ts'
-      - 'apps/web/src/lib/settings-model.ts'
-      - 'apps/web/src/lib/settings-sanitize.ts'
-      - 'apps/web/src/styles.css'
-      - 'apps/web/src/components/PaneCanvas.*'
-      - 'apps/web/src/components/PaneTerminal.*'
-      - 'apps/web/src/components/TerminalInput.*'
-      - 'apps/web/src/components/TerminalViewportTools.*'
-      - 'apps/host/terminal/mirror.ts'
-      - 'apps/host/terminal/mirror-input.ts'
-      - 'apps/host/core/terminal*.ts'
-      - 'apps/host/routes/pane-routes.ts'
+      - 'scripts/browser-page.ts'
+      - 'scripts/built-client.ts'
+      - 'next/client/terminal/**'
+      - 'next/server/herdr*.ts'
+      - 'next/server/terminal*.ts'
       - 'apps/host/herdr-host/windows-herdr-start.ts'
       - 'apps/host/herdr/client.ts'
       - 'package.json'
@@ -83,7 +71,9 @@ jobs:
           key: playwright-workspace-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright-version.outputs.version }}
       - run: bun node_modules/playwright-core/cli.js install chromium
       - run: bun run build
-      - name: Mirrored terminal QA
+      - name: PowerShell in the new screens
+        env:
+          OVIS_TEST_CLIENT_DIR: dist
         run: bun scripts/windows-terminal-browser-qa.ts
       - name: Keep the test herdr's log
         if: failure()

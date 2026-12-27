@@ -11,12 +11,11 @@ import { join } from "node:path";
 import { _android } from "playwright-core";
 import { createServer } from "../apps/host/index.ts";
 import { workspaceCreate, workspaceClose, paneSendText } from "../apps/host/herdr/client.ts";
-import { ensureBuiltClient, runClientDir } from "./built-client.ts";
+import { ensureNewClient } from "./built-client.ts";
 
 const serial = process.env.ANDROID_IME_SERIAL;
 assert(serial && /^emulator-\d+$/.test(serial), "Set ANDROID_IME_SERIAL to an owned emulator (physical devices are deliberately refused)");
-process.env["OVIS_NEW_FIRST"] = "0";
-await ensureBuiltClient("android-ime-regression");
+const client = await ensureNewClient("android-ime-regression");
 await import("./test-herdr.ts");
 const adb = process.env.ANDROID_ADB ?? "adb";
 const evidence = process.env.UI_EVIDENCE_DIR;
@@ -29,7 +28,7 @@ const script = join(root, "capture.cjs");
 const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
 writeFileSync(received, "");
 writeFileSync(script, `const fs=require('node:fs'); process.stdin.setRawMode(true); process.stdout.write('Native IME capture ready\\r\\n'); fs.writeFileSync(${JSON.stringify(ready)},'ready'); process.stdin.on('data',b=>fs.appendFileSync(${JSON.stringify(received)},b));`);
-const server = createServer({ distDir: runClientDir(), port: 0, hostname: "127.0.0.1", token: "", stateDir: join(root, "state") });
+const server = createServer({ distDir: client, port: 0, hostname: "127.0.0.1", token: "", stateDir: join(root, "state") });
 let workspace: string | undefined;
 let context: Awaited<ReturnType<typeof device.launchBrowser>> | undefined;
 const results: Array<{ name: string; text: string }> = [];
@@ -73,15 +72,14 @@ try {
   await adbRun("reverse", `tcp:${server.port}`, `tcp:${server.port}`);
   context = await device.launchBrowser({ hasTouch: true, viewport: null, args: ["--no-first-run", "--disable-fre"] });
   const page = await context.newPage();
-  await page.addInitScript((pane) => {
+  await page.addInitScript(() => {
     localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", terminalInputMode: "line" }));
-    localStorage.setItem(`ovis:view:${pane}`, "terminal");
     (window as any).nativeImeEvents = [];
     for (const type of ["compositionstart", "compositionupdate", "compositionend", "keydown", "input"]) document.addEventListener(type, (event: any) => {
       if (event.target?.tagName === "TEXTAREA") (window as any).nativeImeEvents.push({ type, data: event.data, key: event.key, composing: event.isComposing, value: event.target.value });
     }, true);
-  }, pane);
-  await page.goto(`http://localhost:${server.port}/?pane=${encodeURIComponent(pane)}`);
+  });
+  await page.goto(`http://localhost:${server.port}/pane/${encodeURIComponent(pane)}/terminal`);
   const keyboardReady = async () => {
     let previous = 0, stable = 0;
     await until(async () => {
@@ -91,7 +89,7 @@ try {
       return stable >= 5;
     }, "keyboard viewport did not settle");
   };
-  const line = page.locator(".terminal-input-text");
+  const line = page.getByRole("textbox", { name: "Input line", exact: true });
   await line.waitFor();
   // A plain DOM editor is the control: a missing Gboard language model must not be blamed on xterm.
   await page.evaluate(() => {
@@ -116,7 +114,7 @@ try {
   writeFileSync(received, "");
   await tap("gksrmf");
   await until(async () => (await line.inputValue()) === "한글", "native input-line composition without a space failed");
-  await page.getByRole("button", { name: "Send to the terminal", exact: true }).tap();
+  await page.getByRole("button", { name: "Send", exact: true }).tap();
   await expectBytes("한글\r");
   await until(async () => (await line.inputValue()) === "", "the sent line was not cleared");
   results.push({ name: "input line send during composition", text: readFileSync(received, "utf8") });

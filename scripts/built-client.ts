@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { assetsRoot } from "../apps/host/platform/entries.ts";
@@ -18,6 +18,14 @@ export function completeClient(dist: string): boolean {
   const named = [...shell.matchAll(/(?:src|href)="\.?\/(assets\/[^"?#]+)/g)].map((match) => match[1]!);
   return /<script\b[^>]*\btype="module"[^>]*\bsrc="\.?\/assets\//.test(shell)
     && [...named, "sw.js", "manifest.webmanifest"].every((file) => isFile(join(dist, file)));
+}
+
+/** Whether it holds the new screens in its next/, with every bundle their page names. */
+export function hasNewScreens(dist: string): boolean {
+  let page: string;
+  try { page = readFileSync(join(dist, "next", "index.html"), "utf8"); } catch { return false; }
+  const named = [...page.matchAll(/(?:src|href)="\/(next\/assets\/[^"?#]+)/g)].map((match) => match[1]!);
+  return named.length > 0 && named.every((file) => isFile(join(dist, file)));
 }
 
 async function tee(stream: ReadableStream<Uint8Array>, to: NodeJS.WriteStream): Promise<string> {
@@ -148,6 +156,33 @@ export function ensureBuiltClient(what: string, options: EnsureClientOptions = {
     run.then((dir) => built.set(root, dir), () => {});
   }
   return run;
+}
+
+const whole = new Map<string, Promise<string>>();
+
+/**
+ * ensureBuiltClient's client with the new screens (next/client) in its next/, as `bun run build` leaves both. One that
+ * lacks them is not written: a copy of this run's own gets the new screens built into it.
+ */
+export function ensureNewClient(what: string): Promise<string> {
+  let run = whole.get(what);
+  if (!run) whole.set(what, run = withNewScreens(what));
+  return run;
+}
+
+async function withNewScreens(what: string): Promise<string> {
+  const earlier = await ensureBuiltClient(what);
+  if (hasNewScreens(earlier)) return earlier;
+  const folder = mkdtempSync(join(tmpdir(), "ovis-both-clients-")), dist = join(folder, "dist");
+  own(folder);
+  cpSync(earlier, dist, { recursive: true });
+  const child = Bun.spawn([process.execPath, "--bun", join(repo, "node_modules", "vite", "bin", "vite.js"), "build", "next/client", "--config", "next/bridge/vite.config.ts", "--outDir", join(dist, "next"), "--emptyOutDir", "--bypass-lock"], { cwd: repo, stdin: "ignore", stdout: "inherit", stderr: "inherit" });
+  builds.add(child);
+  const code = await child.exited;
+  builds.delete(child);
+  if (code !== 0) throw new Error(`${what}: the new screens did not build (exit ${code})`);
+  built.set(repo, dist);
+  return dist;
 }
 
 /** The client ensureBuiltClient made ready for this run, for each server's distDir; an error before it has. */

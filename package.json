@@ -47,7 +47,7 @@
     "generate:case-folding": "bun run scripts/generate-case-folding.ts",
     "generate:confusables": "bun run scripts/generate-confusables.ts",
     "build:site": "bun scripts/build-site.ts",
-    "test:send": "bun scripts/no-heavy-here.ts 'bun run test:send' && bun run build && OVIS_NEW_FIRST=0 OVIS_TEST_CLIENT_DIR=dist bun scripts/send-conformance.ts"
+    "test:send": "bun scripts/no-heavy-here.ts 'bun run test:send' && bun run build && OVIS_TEST_CLIENT_DIR=dist bun scripts/send-conformance.ts"
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",
