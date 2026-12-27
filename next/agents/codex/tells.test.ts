@@ -9,7 +9,8 @@ const until = async (done: () => boolean): Promise<void> => { while (!done()) aw
 
 const [OPEN, OTHER] = ["01a2a78c-6142-79b1-835e-d7bb8b0ce212", "01a2a78c-64d1-7bc0-9d7c-92460d25c2c6"] as const;
 
-it("tells what is written in its conversation, and asks for none that Codex does not have open", async () => {
+// a socket of Windows does not say whose it is, so none is listened to there
+it.skipIf(process.platform === "win32")("tells what is written in its conversation, and asks for none that Codex does not have open", async () => {
   const home = mkdtempSync(join(tmpdir(), "codex-")), asked: string[] = [];
   mkdirSync(join(home, "app-server-control"));
   using server = Bun.serve({

@@ -4,7 +4,6 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { accountServiceUrl } from "../account/mailbox.ts";
-import { capabilities } from "../runtime/capabilities.ts";
 import { accountServiceOrigin, accountShell, appName, CONTENT_SECURITY_POLICY, contentSecurityPolicy, manifestBody, parseFrameAncestors, renameManifest, renameShell, requestOrigin, shellContentSecurityPolicy, staticSite } from "./static.ts";
 
 // The sources Vite builds from: apps/web/public/ is copied into dist/ as it is, and the meta survives the build.
@@ -302,8 +301,7 @@ it("says in both pages that the new screens come first, before their first scrip
     writeFileSync(join(dir, "next", "index.html"), page);
     expect(await said()).toEqual([true, true, true]);
     delete process.env["OVIS_NEW_FIRST"];
-    const opens = process.platform !== "win32" || capabilities().attach !== "pty-cli";
-    expect(await said()).toEqual([opens, opens, opens]);
+    expect(await said()).toEqual([true, true, true]);
     process.env["OVIS_NEW_FIRST"] = "0";
     expect(await said()).toEqual([false, false, false]);
   } finally { if (before === undefined) delete process.env["OVIS_NEW_FIRST"]; else process.env["OVIS_NEW_FIRST"] = before; }

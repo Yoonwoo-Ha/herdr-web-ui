@@ -16,7 +16,7 @@ import { Turns } from "./turns.ts";
 
 /** A program that was given this folder, once it stands there. */
 async function given(home: string): Promise<Bun.Subprocess> {
-  const one = Bun.spawn(["sleep", "60"], { env: { ...process.env, CLAUDE_CONFIG_DIR: home } });
+  const one = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 60_000)"], { env: { ...process.env, CLAUDE_CONFIG_DIR: home } });
   while (process.platform === "linux" && !readFileSync(`/proc/${one.pid}/environ`, "utf8")) await Bun.sleep(5);
   return one;
 }
@@ -578,8 +578,8 @@ it("tells what waits for Claude, and whether it can read that now", async () => 
       kind: "herdr", read: none, type: none, open: none, change: none, watched: none, seen: none, screen: none, state: async () => ({ agent: "claude", status: "working", background: false, mark, since: 1 }),
       history: async () => screen, running: async () => ({ folder: "/shop", processes: [{ pid: program.pid, argv: ["claude"] }], session: null }),
     }, chats = new Chats(runtime), marked = async (): Promise<string | undefined> => (await chats.marks(["p"])).get("p"), told = async (by = chats): Promise<unknown[]> => { const { queue, now } = await by.read("p"); return [queue, now]; };
-    // what waited in the program before this one is gone
-    waits("lost", "enqueue", Date.now() - 86_400_000);
+    // what waited in the program before this one is gone; on Windows nobody knows when that began
+    if (process.platform !== "win32") waits("lost", "enqueue", Date.now() - 86_400_000);
     expect(await told()).toEqual([undefined, undefined]);
     waits("and the tests too");
     expect(await told()).toEqual([["and the tests too"], undefined]);

@@ -12,11 +12,21 @@ afterEach(() => { for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive:
 
 const specOf = (id: string) => SPECS.find((spec) => spec.id === id)!;
 
+const WINDOWS = process.platform === "win32";
+
 /** Creates a stand-in CLI script whose `--version` reads a version file and whose `update` follows `mode`. */
 function standIn(dir: string, name: string, initial: string, mode: "ok" | "noop" | "fail" | "prompt", next = "2.1.357"): { bin: string; versionFile: string; logFile: string } {
-  const bin = join(dir, name), versionFile = join(dir, `${name}.version`), logFile = join(dir, `${name}.log`);
+  const bin = join(dir, WINDOWS ? `${name}.cmd` : name), versionFile = join(dir, `${name}.version`), logFile = join(dir, `${name}.log`);
   writeFileSync(versionFile, `${initial}\n`);
   writeFileSync(logFile, "");
+  if (WINDOWS) {
+    const does = {
+      ok: [`>"${versionFile}" echo ${next}`, `echo Updated to ${next}`, "exit /b 0"], noop: ["echo Already done", "exit /b 0"],
+      fail: [">&2 echo \x1b[31mnetwork error\x1b[0m", ">&2 echo line 2", "exit /b 1"], prompt: ['<nul set /p "=Install anyways? "', "ping -n 31 127.0.0.1 >nul"],
+    }[mode];
+    writeFileSync(bin, ["@echo off", `>>"${logFile}" echo %~1`, `if "%~1"=="--version" (type "${versionFile}" & exit /b 0)`, ...does, ""].join("\r\n"));
+    return { bin, versionFile, logFile };
+  }
   const body = mode === "ok"
     ? `echo "${next}" > "${versionFile}"; echo "Updated to ${next}"; exit 0`
     : mode === "noop"
@@ -146,7 +156,7 @@ describe("AgentUpdatesService with stand-in executables", () => {
       await waitUntil(async () => (await service.list(false)).updates.find((u) => u.id === "claude")?.state === "done");
       const doneRow = (await service.list(false)).updates.find((u) => u.id === "claude")!;
       expect(doneRow.installed).toBe("2.1.357");
-      expect(readFileSync(claude.logFile, "utf8")).toContain("update\n--version");
+      expect(readFileSync(claude.logFile, "utf8").replaceAll("\r", "")).toContain("update\n--version");
 
       // failing stand-in update captures plain error and ANSI-stripped tail
       expect((await service.start("codex")).status).toBe(202);
@@ -339,7 +349,7 @@ describe("AgentUpdatesService with stand-in executables", () => {
         return Response.json({ version: "1.6.4" });
       },
       run: async (exe, args) => {
-        const who = exe.endsWith("/claude") ? "claude" : exe.endsWith("/codex") ? "codex" : "agy";
+        const who = exe === claude.bin ? "claude" : exe === codex.bin ? "codex" : "agy";
         if (args[0] === "--version") return { exitCode: 0, stdout: who === "claude" ? "2.1.357" : who === "codex" ? "0.179.0" : "1.6.4", stderr: "" };
         started.push(who);
         active += 1;

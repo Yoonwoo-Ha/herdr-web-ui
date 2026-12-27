@@ -57,7 +57,7 @@ it("shows the files that Claude handed over among its words, and none that did n
   const hands = (id: string, input: unknown, ok = true): Json[] => [line({ type: "assistant", cwd: "/shop", message: { content: [{ type: "tool_use", id, name: "SendUserFile", input }] } }), user([{ type: "tool_result", tool_use_id: id, content: "", ...!ok && { is_error: true } }])];
   writeFileSync(file, [...hands("t1", { files: ["out/new page.png", "/tmp/100% #1 [__a__].pdf"], caption: " Both of them " }), ...hands("t2", { files: ["gone.png"] }, false), ...hands("t3", { files: 3 }), ...hands("t4", null)].map((value) => `${JSON.stringify(value)}\n`).join(""));
   expect((await records.read(file))!.entries).toMatchObject([
-    { type: "tool", name: "SendUserFile", ok: true }, { type: "text", update: true, text: "Both of them\n\n![new page.png](</shop/out/new page.png>)\n\n[100% #1 \\[\\_\\_a\\_\\_\\].pdf](</tmp/100%25 %231 [__a__].pdf>)" },
+    { type: "tool", name: "SendUserFile", ok: true }, { type: "text", update: true, text: `Both of them\n\n![new page.png](<${process.platform === "win32" ? "%5Cshop%5Cout%5C" : "/shop/out/"}new page.png>)\n\n[100% #1 \\[\\_\\_a\\_\\_\\].pdf](</tmp/100%25 %231 [__a__].pdf>)` },
     { type: "tool", ok: false }, { type: "tool", ok: true }, { type: "tool", ok: true },
   ]);
 });
@@ -132,9 +132,9 @@ it("takes a task for ended by its notice, whatever its report quotes", async () 
 });
 
 it("says how full its memory is only by the size Claude Code told for this conversation and this model", async () => {
-  const home = process.env["HOME"], project = join(folder, "projects", "p"), kept = join(folder, ".herdr", "statusline-context"), session = crypto.randomUUID(), file = join(project, `${session}.jsonl`);
+  const HOME = process.platform === "win32" ? "USERPROFILE" : "HOME", home = process.env[HOME], project = join(folder, "projects", "p"), kept = join(folder, ".herdr", "statusline-context"), session = crypto.randomUUID(), file = join(project, `${session}.jsonl`);
   for (const place of [project, kept]) mkdirSync(place, { recursive: true });
-  process.env["HOME"] = folder;
+  process.env[HOME] = folder;
   try {
     const answer = (model: string, input: number): Json => line({ type: "assistant", message: { model, content: [{ type: "text", text: "ok" }], usage: { input_tokens: 2, cache_creation_input_tokens: 1_000, cache_read_input_tokens: input, output_tokens: 900 } } });
     let after = "0", known = {};
@@ -160,7 +160,7 @@ it("says how full its memory is only by the size Claude Code told for this conve
     expect(await read(line({ type: "user", message: { role: "user", content: "<local-command-stdout>Set model to `claude-opus-5-6` and saved as your default for new sessions</local-command-stdout>" } }))).toMatchObject({ model: { id: "claude-opus-5-6" }, context: null });
     // after it was shortened nobody knows until the next answer
     expect(await read(answer("claude-opus-5-6", 50_000), line({ type: "system", subtype: "compact_boundary", content: "Conversation compacted" }))).toMatchObject({ context: null });
-  } finally { process.env["HOME"] = home; }
+  } finally { process.env[HOME] = home; }
 });
 
 it("tells the words of a team's agents without what frames them, in the chat of the one that leads it too", async () => {

@@ -344,7 +344,8 @@ there("keeps the last numbers and quiet time over a restart by digest only, and 
   const readAt = first.now()[0]!.read!;
   // persisted file has mode 0600 and holds no address, account id or key
   const savedPath = join(state, "next-limits.json"), raw = readFileSync(savedPath, "utf8");
-  expect(statSync(savedPath).mode & 0o777).toBe(0o600);
+  // Windows keeps no such mode
+  if (process.platform !== "win32") expect(statSync(savedPath).mode & 0o777).toBe(0o600);
   for (const secret of ["one@example.com", "key-one", "claude:one", "http://"]) expect(raw).not.toContain(secret);
 
   // restart within FRESH_MS: serves saved numbers without asking

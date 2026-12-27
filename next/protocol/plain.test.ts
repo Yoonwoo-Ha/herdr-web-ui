@@ -29,7 +29,7 @@ test("what the agents really asked: the yes grants once, wherever one is found",
     const answers = question && plain(question);
     if (!answers) continue;
     const label = (id: string): string => question.options.find((option) => option.id === id)!.label;
-    const agent = path.split("/")[0]!;
+    const agent = path.split(/[\\/]/)[0]!;
     found.set(agent, [...new Set([...found.get(agent) ?? [], `${label(answers.yes)} / ${label(answers.no)}`])].sort((a, b) => a.localeCompare(b)));
   }
   expect(Object.fromEntries(found)).toEqual({

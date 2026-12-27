@@ -47,7 +47,7 @@ export async function change(runtime: Runtime, wanted: Change, turns: Turns, acc
   // a worktree's folder is known only by now
   const folder = async (): Promise<string | undefined> => "folder" in wanted ? wanted.folder : (await runtime.read()).workspaces.find(({ panes }) => panes.includes(pane!))?.folder;
   // what somebody else types there already comes after it, and not into the same line
-  if (pane && path) await turns.take(pane, () => begin(runtime, pane, (shell) => `${typed(shell, path, rest)}${start ? told(shell, start, tells) : ""}`, folder, access));
+  if (pane && path) await turns.take(pane, () => begin(runtime, pane, (shell) => `${typed(shell, path, rest)}${start ? told(shell, path, start, tells) : ""}`, folder, access));
   return pane;
 }
 
@@ -57,6 +57,8 @@ interface Tells { place: string | null; went: (request: string, went: boolean) =
 const READ_MS = 60_000;
 /** So much one word of a command line has room for on every system. */
 const MOST_BYTES = 100_000;
+/** All of a command there has at most 32,767 characters. */
+const MOST_ON_WINDOWS = 30_000;
 
 /** Takes away what waits there no more. Nothing else fails where that cannot be done. */
 function sweep(place: string): void {
@@ -75,21 +77,26 @@ export function sweepFirsts(place: string): void {
  * The first message as the last words of the command. It is not typed itself: a shell would read some of its signs, and each
  * of its lines as a command. It is read from a file, by the shells that are known to hand it on as it is.
  */
-function told(shell: string, { agent, resume, first }: Start, tells: Tells | undefined): string {
+export function told(shell: string, program: string, { agent, resume, first }: Start, tells: Tells | undefined): string {
   const before = resume === undefined ? agentOf(agent)?.first : undefined;
   if (!first || !tells) return "";
   // an agent would take what begins with a hyphen for an option, with an @ for a file, and a single word, as "logout", for a command of its own
   const text = first.text.trimEnd().replace(/^(?=[-@]|[^\s/]\S*$)/, " "), path = tells.place && join(tells.place, first.request), fish = /^fish\b/i.test(shell);
-  if (!before || !path || Buffer.byteLength(text) > MOST_BYTES || !(fish || /^(?:ba|z|da|a|k|mk)?sh$/i.test(shell))) { tells.went(first.request, false); return ""; }
+  // a batch file, as npm makes them, cuts a message at the end of its first line and reads its % and &
+  const power = /^(?:pwsh|powershell)\b/i.test(shell) && !/\.(?:cmd|bat|ps1)$/i.test(program), kept = /^powershell\b/i.test(shell) ? escaped(text) : text;
+  const fits = Buffer.byteLength(text) <= MOST_BYTES && (process.platform !== "win32" || kept.length <= MOST_ON_WINDOWS);
+  if (!before || !path || !fits || !(fish || power || /^(?:ba|z|da|a|k|mk)?sh$/i.test(shell))) { tells.went(first.request, false); return ""; }
   mkdirSync(tells.place!, { recursive: true, mode: 0o700 });
   sweep(tells.place!);
-  writePrivate(path, text);
+  writePrivate(path, kept);
   setTimeout(() => rmSync(path, { force: true }), READ_MS).unref();
   tells.went(first.request, true);
   // `command`: many have another program under the name of cat
-  const read = `command cat '${path.replaceAll("'", fish ? "\\'" : "'\\''")}'`;
-  return ` ${[...before, fish ? `(${read} | string collect)` : `"$(${read})"`].join(" ")}`;
+  const read = power ? `Get-Content -Raw -Encoding UTF8 -LiteralPath '${path.replaceAll("'", "''")}'` : `command cat '${path.replaceAll("'", fish ? "\\'" : "'\\''")}'`;
+  return ` ${[...before, power ? `(${read})` : fish ? `(${read} | string collect)` : `"$(${read})"`].join(" ")}`;
 }
+/** Windows PowerShell puts a word with a blank into quotes, and leaves those that are in it as they are: the program would lose them, and what stands behind them. */
+const escaped = (text: string): string => (/\s/.test(text) ? text.replace(/\\+$/, "$&$&") : text).replace(/(\\*)"/g, '$1$1\\"');
 
 export async function begin(runtime: Runtime, pane: string, command: (shell: string) => string, goes: () => Promise<string | undefined>, access: AbortSignal): Promise<void> {
   let typing = false;

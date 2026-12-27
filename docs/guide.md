@@ -22,8 +22,8 @@ built-in theme is unavailable, the new view uses Codex and keeps your earlier ch
 
 Links that need the earlier view still open there, including a prefilled form, a specific settings
 row and a file in a separate tab. Pairing codes and sign-in links go through the existing access
-screen first. Windows PCs running herdr 1 and browsers using Japanese or Chinese still start in the
-earlier view. You can open `/next/` directly. The screenshots below show the earlier screens.
+screen first. Browsers using Japanese or Chinese still start in the earlier view. You can open
+`/next/` directly. The screenshots below show the earlier screens.
 
 ## A look around
 
@@ -831,7 +831,7 @@ The `HERDR_WEB_*` names these settings had before Ovis took its name (`HERDR_WEB
 | `OVIS_RELAY_APP_URL` | `https://app.ovis.sh` | The address the relay's QR codes open on a phone: an `https://` address with no path. Set it when you [host the app yourself](#running-your-own-relay). A value that is not such an address keeps the server from starting |
 | `OVIS_STATE_DIR` | `~/.config/ovis` | Push keys, device subscriptions, PC registrations, update builds and the relay identity |
 | `OVIS_AUTO_UPDATE` | `0` | `1` installs new releases without asking |
-| `OVIS_NEW_FIRST` | unset (new screens first except on Windows with herdr 1) | Set `0` to start with the earlier screens on this PC, or `1` to enable the new default even on Windows with herdr 1. The browser's language and saved choice still apply. |
+| `OVIS_NEW_FIRST` | unset (new screens first) | Set `0` to start with the earlier screens on this PC, or `1` for the new screens. The browser's language and saved choice still apply. |
 | `OVIS_UPDATE_CHANNEL` | unset (`stable`) | `beta` also offers the [beta builds](#beta-builds) made from main; `stable` turns them off whatever the state dir's `update-channel` file says |
 | `OVIS_CODEX_APP_SERVER` | unset (off) | Set to `1` on the Ovis host to use a private app server for supported new Codex launches on local herdr-core on Linux and macOS. This lets Chat send turns and answer approvals directly, and finish `$skill`, `/review`, `/rename`, `/goal`, `/status`, `/usage`, `/mcp` and `/skills` without the terminal. Codex's own remote control (`/rc`) is unavailable in these panes. |
 | `OVIS_CODEX_THREAD_ID` | unset (on) | Set to `0` before the first local Codex launch to skip [automatic thread ID setup](sdk-sessions.md#identify-a-local-codex-conversation). It leaves an ID already on the status line in place. |

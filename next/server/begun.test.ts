@@ -9,7 +9,8 @@ import type { Runtime } from "./runtime.ts";
 
 const root = mkdtempSync(join(tmpdir(), "ovis-begun-")), claude = agentOf("claude")!, was = { ...claude };
 // one that is on every PC
-Object.assign(claude, { start: () => ["expr"] });
+const PROGRAM = process.platform === "win32" ? "whoami" : "expr";
+Object.assign(claude, { start: () => [PROGRAM] });
 afterAll(() => { Object.assign(claude, was); rmSync(root, { recursive: true }); });
 
 /** Starts an agent with `text` where the shell calls itself so, and sends the same message as the page does. */
@@ -33,7 +34,7 @@ it("starts an agent with its first message in every shell that is known to hand 
   for (const shell of ["-zsh", "-bash", "/bin/sh", "-fish"]) {
     const { made, receipt, typed, words } = await begin(shell, "Fix the login\nand its tests");
     expect([shell, made, receipt.result, typed.length, words]).toEqual([shell, { pane: "p" }, "delivered", 1, "Fix the login\nand its tests"]);
-    expect(typed[0]).toMatch(shell === "-fish" ? /expr \(command cat '[^']+' \| string collect\)$/ : /expr "\$\(command cat '[^']+'\)"$/);
+    expect(typed[0]).toMatch(shell === "-fish" ? /(?:expr|whoami\.exe'?) \(command cat '[^']+' \| string collect\)$/ : /(?:expr|whoami\.exe'?) "\$\(command cat '[^']+'\)"$/);
   }
   const { receipt, typed, words } = await begin("nu", "Fix the login");
   expect([receipt, words, typed.length]).toEqual([expect.objectContaining({ result: "refused", why: "failed" }), null, 1]);

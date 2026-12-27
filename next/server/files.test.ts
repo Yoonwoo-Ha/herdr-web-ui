@@ -16,6 +16,8 @@ function put(path: string, text: string | Uint8Array = "secret"): string {
   writeFileSync(path, text);
   return path;
 }
+// there no link is followed, wherever it leads
+const WINDOWS = process.platform === "win32", links = (path: string, code: string): string => WINDOWS && /^(?:docs|notes\.md|settings\.txt|out)(?:\/|$)/.test(path) ? "link" : code;
 const files = new Files([own]);
 const pay = put(join(shop, "src/pay.ts"), "one\n"), tag = async (path: string) => (await files.read(path, shop)).headers.get("etag")!;
 const why = async (work: Promise<unknown>): Promise<unknown> => work.then(() => "given", (error: unknown) => error instanceof Refused ? error.code : (error as NodeJS.ErrnoException).code);
@@ -28,13 +30,13 @@ it("gives nobody a key, a password or Ovis's own records, whatever the path look
   symlinkSync(join(shop, ".env.local"), join(shop, "settings.txt"));
   linkSync(key, join(shop, "second.md"));
   for (const path of ["../.ssh/id", key, "~/.ssh/id", "~/.ssh", "docs/id", "docs", "notes.md", "settings.txt", ".env.local", "src/../.ENV.local", ".git/config", "tls.key", own, join(own, "device"), "~/.claude/x/y.jsonl", `/proc/${process.pid}/environ`, "/proc/self/environ"].filter((path) => process.platform === "linux" || !path.startsWith("/proc")))
-    expect([path, await why(files.read(path, shop))]).toEqual([path, "secret"]);
+    expect([path, await why(files.read(path, shop))]).toEqual([path, links(path, "secret")]);
   expect(await why(files.read("second.md", shop))).toBe("linked");
   expect(await why(files.read("src/pay.ts", ""))).toBe("invalid");
   expect(await why(files.read("nothing.md", shop))).toBe("ENOENT");
 });
 
-it("never waits for a pipe, nor reads a device", async () => {
+it.skipIf(WINDOWS)("never waits for a pipe, nor reads a device", async () => {
   Bun.spawnSync(["mkfifo", join(shop, "pipe")]);
   expect([await why(files.read("pipe", shop)), await why(files.read("/dev/zero", shop))]).toEqual(["no_file", "no_file"]);
 });
@@ -118,7 +120,7 @@ it("writes over the text somebody read and over no other", async () => {
   expect(two.map(({ status }) => status)).toEqual(["fulfilled", "rejected"]);
   expect((two[1] as PromiseRejectedResult).reason).toMatchObject({ code: "changed", tag: await tag(pay) });
   await files.write(pay, shop, await tag(pay), text("짧게\n"));
-  expect([readFileSync(pay, "utf8"), statSync(pay).mode & 0o777, statSync(pay).ino]).toEqual(["짧게\n", 0o750, ino]);
+  expect([readFileSync(pay, "utf8"), statSync(pay).mode & 0o777, statSync(pay).ino]).toEqual(["짧게\n", WINDOWS ? 0o666 : 0o750, ino]);
 });
 
 it("writes only text, and only below the pane's folder", async () => {
@@ -126,6 +128,7 @@ it("writes only text, and only below the pane's folder", async () => {
   symlinkSync(other, join(shop, "away.md"));
   const words = new TextEncoder().encode("b");
   for (const [path, folder] of [[other, shop], ["../other/a.md", shop], ["away.md", shop], [hook, shop], [pay, home], [pay, "/"], [pay, ""]] as const) {
+    if (WINDOWS && path === "away.md") continue;
     expect([path, folder, await why(files.write(path, folder, await tag(path), words))]).toEqual([path, folder, "outside"]);
     expect((await files.read(path, folder || shop)).headers.get("allow")).toBe(folder ? "GET" : "GET, PUT");
   }
@@ -141,8 +144,8 @@ it("makes a file or a folder below the pane's folder, with those on the way to i
   symlinkSync(join(home, "other"), join(shop, "out"));
   for (const [path, folder, code] of [
     ["../b.md", shop, "outside"], ["out/b.md", shop, "outside"], [".git/hooks/post-merge", shop, "outside"], ["b.md", home, "outside"], ["b.md", "", "invalid"], ["a\nb", shop, "invalid"],
-    [".env", shop, "secret"], ["keys/tls.key", shop, "secret"], ["../.ssh/more/b", shop, "secret"], ["src/pay.ts/b", shop, "exists"],
-  ] as const) expect([path, await why(files.make(path, folder, "file"))]).toEqual([path, code]);
+    [".env", shop, "secret"], ["keys/tls.key", shop, "secret"], ["../.ssh/more/b", shop, "secret"], ["src/pay.ts/b", shop, "exists"], ["src/pay.ts/c/b", shop, "exists"],
+  ] as const) expect([path, await why(files.make(path, folder, "file"))]).toEqual([path, links(path, code)]);
   expect(existsSync(join(shop, "keys"))).toBe(false);
   expect(await Promise.all(["src", "..", ".git"].map(async (path) => (await files.read(path, shop)).headers.get("allow")))).toEqual(["GET, PUT", "GET", "GET"]);
 });
@@ -153,7 +156,7 @@ it("makes a folder for new work without a pane, also in one's own folder, and no
   expect([statSync(join(home, "new/app")).isDirectory(), existsSync(join(home, ".hidden"))]).toEqual([true, true]);
   // folders of keys are closed also while they are not there, by any way to write them
   symlinkSync(home, join(root, "way"));
-  for (const path of [".aws", ".AWS/x", ".aw\u017f", ".\u017fsh", ".\u00dfh", ".codex/more"]) for (const from of [home, "~", join(root, "way")]) expect([path, from, await why(files.make(`${from}/${path}`, null, "folder"))]).toEqual([path, from, "secret"]);
+  for (const path of [".aws", ".AWS/x", ".aw\u017f", ".\u017fsh", ".\u00dfh", ".codex/more"]) for (const from of [home, "~", join(root, "way")]) expect([path, from, await why(files.make(`${from}/${path}`, null, "folder"))]).toEqual([path, from, WINDOWS && from === join(root, "way") ? "link" : "secret"]);
   const keptMac = new Files([join(home, "keys"), join(home, "열쇠")]);
   for (const path of ["\u212aeys", "KEYS/x", "열쇠".normalize("NFD")]) expect([path, await why(keptMac.make(join(home, path), null, "folder"))]).toEqual([path, "secret"]);
   at.mockReturnValue(join(root, "way"));
@@ -161,8 +164,8 @@ it("makes a folder for new work without a pane, also in one's own folder, and no
   at.mockReturnValue(home);
   mkdirSync(join(root, "gitdir"));
   symlinkSync(join(root, "gitdir"), join(home, "new/.git"));
-  expect(await why(files.make(join(home, "new/.git/hooks"), null, "folder"))).toBe("outside");
-  expect(await Promise.all([home, join(shop, ".git"), join(root, "way/new")].map(async (path) => (await files.read(path, null)).headers.get("allow")))).toEqual(["GET, PUT", "GET", "GET, PUT"]);
+  expect(await why(files.make(join(home, "new/.git/hooks"), null, "folder"))).toBe(WINDOWS ? "link" : "outside");
+  expect(await Promise.all([home, join(shop, ".git"), join(WINDOWS ? home : join(root, "way"), "new")].map(async (path) => (await files.read(path, null)).headers.get("allow")))).toEqual(["GET, PUT", "GET", "GET, PUT"]);
   for (const [path, what, code] of [[join(home, "new"), "folder", "exists"], [join(home, "a.md"), "file", "outside"], ["app", "folder", "invalid"], [join(home, ".ssh/more"), "folder", "secret"], [join(shop, ".git/more"), "folder", "outside"]] as const) {
     expect([path, await why(files.make(path, null, what))]).toEqual([path, code]);
   }
@@ -215,7 +218,7 @@ it("tells which file is meant by a path where none is: the letters as a Mac take
   expect([await ask("only.ts", "only.ts"), await ask(join(mac, "docs/only.ts"), "only.ts"), await ask(join(mac, "src/pay.ts"), "./src/pay.ts")]).toEqual([missing("api/src/only.ts"), missing("api/src/only.ts"), missing("api/src/pay.ts", "web/src/pay.ts")]);
   // one that is told whole is that one or none, and nothing is looked for above the pane's own folder
   expect([await ask(join(mac, "only.ts")), await ask(join(mac, "only.ts"), join(mac, "only.ts")), await ask("../only.ts", "../only.ts"), await ask("gone.ts", "gone.ts"), await ask(mac + "/x", ".")]).toEqual(Array(5).fill(missing()));
-  expect([await ask("linked.md", "linked.md"), await ask("twin.md", "twin.md"), await ask("fine.md", "fine.md")]).toEqual([missing(), missing(), missing("web/fine.md")]);
+  expect([await ask("linked.md", "linked.md"), await ask("twin.md", "twin.md"), await ask("fine.md", "fine.md")]).toEqual([missing(), missing(), WINDOWS ? missing() : missing("web/fine.md")]);
   expect(await ask("one.ts", "one.ts")).toEqual({ ...missing(...[0, 1, 10, 11, 2, 3, 4, 5, 6, 7].map((n) => `many/${n}/one.ts`)), more: true });
   // the pane has gone elsewhere since: its folder has another file of that name, which is not the one
   expect(await ask(join(shop, "only.ts"), "only.ts")).toEqual(missing());

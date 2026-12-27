@@ -171,8 +171,9 @@ export class Files {
       if (what === "folder") await mkdir(real); else await (await open(real, "wx")).close();
       return what === "folder" ? null : tagOf(new Uint8Array());
     } catch (error) {
-      // a file on the way to it, or one of its own name
-      if (["EEXIST", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) throw new Refused(409, "exists", "Something of this name is there already");
+      // a file on the way to it, of which Windows says that nothing is there, or one of its own name
+      const { code = "" } = error as NodeJS.ErrnoException, blocked = WINDOWS && code === "ENOENT" && (await lstat(above).catch(() => null))?.isFile();
+      if (blocked || ["EEXIST", "ENOTDIR"].includes(code)) throw new Refused(409, "exists", "Something of this name is there already");
       throw error;
     }
   }

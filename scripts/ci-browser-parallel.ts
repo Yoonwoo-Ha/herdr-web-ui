@@ -4,7 +4,7 @@
  * process tree is stopped, its last log lines are printed at once, and it is not run again.
  */
 import { availableParallelism } from "node:os";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { QUARANTINE, QUARANTINE_MAX_DAYS, type QuarantineEntry } from "./ci-browser-quarantine.ts";
@@ -94,7 +94,7 @@ export function importClosure(root: string, entry: string, cache = new Map<strin
         // a URL may name a folder (vite.config.ts's own, the shared folder's), which loads nothing by itself
         if (target === undefined && urls.some((url) => url.path === written) && existsSync(base) && statSync(base).isDirectory()) continue;
         if (target === undefined) { whole = false; continue; }
-        found.push(relative(root, target));
+        found.push(relative(root, target).replaceAll(sep, "/"));
       }
       known = { imports: found, whole };
       cache.set(file, known);

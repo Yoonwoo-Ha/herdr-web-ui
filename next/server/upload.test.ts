@@ -13,7 +13,7 @@ it("keeps an attached file beside the work, under a name of its own that cannot 
     const bytes = new TextEncoder().encode("one");
     const paths = [await keep(folder, "../../나의 그림.png", body(bytes)), await keep(folder, "../../나의 그림.png", body(bytes))];
     for (const path of paths) {
-      expect(path!.slice(folder.length)).toMatch(/^\/\.ovis\/[\da-f]{8}-나의_그림\.png$/);
+      expect(path!.slice(folder.length)).toMatch(/^[\\/]\.ovis[\\/][\da-f]{8}-나의_그림\.png$/);
       expect(readFileSync(path!, "utf8")).toBe("one");
     }
     expect(paths[0]).not.toBe(paths[1]);

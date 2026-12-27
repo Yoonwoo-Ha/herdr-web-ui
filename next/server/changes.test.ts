@@ -95,7 +95,7 @@ it("shows no change of a secret, by no name, and runs nothing the repository nam
   for (const [path, was] of [["kept/token.txt", null], ["config/.env", null], ["config/a.txt", "config/.env"], ["config/a.txt", "kept/token.txt"]] as const)
     await expect(patch(shop, from, path, was, files)).rejects.toMatchObject({ code: "secret" });
   // a whole folder has the secret in it; a name that leads out, and what is no commit
-  for (const path of ["config", "config/", ".", ":/config/a.txt"]) await expect(patch(shop, from, path, null, files)).rejects.toMatchObject({ code: "not_found" });
+  for (const path of ["config", "config/", ".", ":/config/a.txt"]) await expect(patch(shop, from, path, null, files)).rejects.toMatchObject({ code: path.startsWith(":") && process.platform === "win32" ? "invalid" : "not_found" });
   for (const path of ["", "../x", "config/../../x", "/etc/passwd"]) await expect(patch(shop, from, path, null, files)).rejects.toMatchObject({ code: "invalid" });
   await expect(patch(shop, "--output=ran", "config/a.txt", null, files)).rejects.toMatchObject({ code: "invalid" });
   // gone from the disk its name still says what it was

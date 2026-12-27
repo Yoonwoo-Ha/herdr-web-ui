@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { beforeEach, expect, it } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { Json } from "../jsonl.ts";
 import { records } from "./records.ts";
 
@@ -35,10 +35,10 @@ it("tells a call again under its id once it has ended, beside another that still
 it("tells which files a turn changed once it is over, wherever reading began", async () => {
   const edit = (name: string, input: Json, status = "completed", metadata: Json = {}): Json => ({ type: "tool", id: `${name}${status}`, name, state: { status, input, metadata, content: [] } });
   row(2, "assistant", { time: { completed: 5 }, finish: "tool-calls", content: [{ ...edit("write", {}), state: { status: "completed", input: { path: "/shop/a.ts" }, content: [{ type: "text", text: "Created file successfully: a.ts" }] } }, edit("edit", { path: "/shop/not.ts" }, "error"), edit("patch", { patchText: "*** Begin Patch\n*** Update File: old.ts\n*** Move to: b.ts\n*** Update File: older.ts\n*** Move to: by.ts\n*** Delete File: by.ts\n" }, "completed", { files: [{ file: "b.ts", status: "modified" }, { file: "by.ts", status: "modified" }, { file: "by.ts", status: "deleted" }, { file: "src/c.ts", status: "added" }] })] });
-  const { entries, after } = (await records.read(record, { files: true }))!;
+  const { entries, after } = (await records.read(record, { files: true }))!, inShop = (path: string): string => resolve("/shop", path);
   expect(entries.some(({ type }) => type === "files")).toBe(false);
   row(3, "assistant", { time: { completed: 6 }, finish: "stop", content: [{ type: "text", text: "Done" }] });
-  expect((await records.read(record, { after, files: true }))!.entries).toMatchObject([{ text: "Done" }, { type: "files", changed: ["/shop/a.ts", "/shop/old.ts", "/shop/b.ts", "/shop/older.ts", "/shop/src/c.ts"], added: ["/shop/a.ts", "/shop/b.ts", "/shop/src/c.ts"], deleted: ["/shop/old.ts", "/shop/older.ts"] }]);
+  expect((await records.read(record, { after, files: true }))!.entries).toMatchObject([{ text: "Done" }, { type: "files", changed: ["a.ts", "old.ts", "b.ts", "older.ts", "src/c.ts"].map(inShop), added: ["a.ts", "b.ts", "src/c.ts"].map(inShop), deleted: ["old.ts", "older.ts"].map(inShop) }]);
 });
 
 it("has another mark after each change, also of a row or of what was taken back, and else the same", async () => {

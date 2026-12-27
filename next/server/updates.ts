@@ -5,7 +5,7 @@
 import { constants, existsSync } from "node:fs";
 import { access, readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { locate } from "../agents/homes.ts";
 import type { AgentUpdate, AgentUpdates } from "../protocol/v1.ts";
 
@@ -100,7 +100,7 @@ function killTree(pid: number): void {
 /** Child environment: on Windows leave inherited Path untouched (as the detector does) instead of adding a duplicate PATH key. */
 export function updateEnv(executable: string, { path, platform = process.platform, env = process.env }: { path?: string | undefined; platform?: NodeJS.Platform; env?: Record<string, string | undefined> } = {}): Record<string, string | undefined> {
   if (platform === "win32") return { ...env, NO_COLOR: "1", CI: "1" };
-  const PATH = [dirname(executable), path ?? env["PATH"] ?? ""].filter(Boolean).join(delimiter);
+  const PATH = [dirname(executable), path ?? env["PATH"] ?? ""].filter(Boolean).join(":");
   return { ...env, PATH, NO_COLOR: "1", CI: "1" };
 }
 

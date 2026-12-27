@@ -12,7 +12,6 @@ import { accountServiceOrigin, CSP_DIRECTIVES, DEFAULT_ACCOUNT_SERVICE, IMMUTABL
 import { GLOBAL_RELAY, REGIONAL_RELAYS } from "../../../packages/protocol/relay-regions.ts";
 import { FIRST, NEW_FIRST } from "../../../next/protocol/first.ts";
 import { ASSETS } from "../platform/entries.ts";
-import { capabilities } from "../runtime/capabilities.ts";
 
 export { accountServiceOrigin, DEFAULT_ACCOUNT_SERVICE, IMMUTABLE_CACHE, parseFrameAncestors, REVALIDATE, shellContentSecurityPolicy };
 
@@ -188,8 +187,6 @@ export function accountShell(html: string): string {
 export function newFirst(): boolean {
   const told = process.env["OVIS_NEW_FIRST"];
   if (told === "1" || told === "0") return told === "1";
-  // nobody has tried the new terminal on Windows with herdr 1's own attach command yet: this line goes once somebody has
-  if (process.platform === "win32" && capabilities().attach === "pty-cli") return false;
   return NEW_FIRST;
 }
 
