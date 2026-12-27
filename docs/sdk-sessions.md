@@ -270,7 +270,13 @@ the page nor read it: every call fails with `browser_control_paused`, one that w
 says who holds the page and nothing of what is on it. That keeps out whoever asks as an agent does: a program on this PC
 that forges a window's request, on the new screens' connection to the page too, is not told apart from a window. The agent
 browser keeps one profile in Ovis's state folder, so sign-ins last from one control to the next; `fresh` gives a control
-an empty profile of its own.
+an empty profile of its own. A sign-in that its site keeps only until the browser closes lasts until Ovis is started again.
+
+A page that nobody uses for three hours is closed, so that it takes no more memory and processor: its control ends, the
+panel stays, and `browser.control` opens it again at the panel's address. Sign-ins stay, except with `fresh`. What stood in a
+form is gone. A page stays open for as long as a person has it or is to have it, a window of Ovis shows it, its agent works,
+asks something or waits for work of its own, or it saves a file, and hours in which the PC sleeps do not count. Each call
+begins the three hours anew.
 
 A page may open windows of its own, as for a sign-in with another account. The newest stands in front of the page until it
 closes: the panel shows it, every call reads and drives it, and what the calls answer says `window: true`. Whoever has the
@@ -284,6 +290,19 @@ rest of a long text: `dialog` has its `id`, its `kind`, the site it is `from` an
 `browser.answer_dialog` answers it by that `id`, with `accept` and for a prompt `text`. Until then any other call that would
 act on the page or read it fails with `browser_dialog_open`, and so does a new connection of a tool. A person who has the
 page is shown the dialog and answers it themselves.
+
+A field of the page, or of a window of it, may ask for a file, as one for a CV does. The call that it asked on answers with
+`file`, as `browser.state` does: the site it is `from`, the kinds that it `takes`, and whether that may be `many` or a whole
+`folder`. It asks on though a window comes in front of it or a dialog opens. An agent gives a page no file, nor does a tool
+through `cdp`: it hands the page over, and in the new Ovis screens the person picks one on their own device or on this PC.
+The page does not stand still meanwhile, and whoever goes on with something else there leaves the field without one. Once the
+agent has the page again it can read what the person put into it, a file too.
+
+A file that a page saves goes into this PC's folder for downloads: `~/Downloads`, or on Linux the one that its desktop has
+for them. It has its own name there, or one beside it where that is taken, whoever has the page and also with `fresh`. The new
+Ovis screens say so to the person in one line, and nothing opens or runs it. A file may have 2 GB, and ten may come between
+two things that somebody does in the page. An address that leads to a file fails with `browser_leads_to_file` in
+`browser.navigate`: the file is saved, and the page stays where it was.
 
 `browser.hand_over` gives the page to the person for what is theirs to do there, with a `reason`: one line of plain text of
 up to 160 characters, without an address. The page is theirs as if they had taken it, until they give it back or close it.

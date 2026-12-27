@@ -4,7 +4,7 @@
  * own screen shows it, and the page gets what they choose there.
  */
 import type { Frames } from "./page-frames.ts";
-import { chooseScript, closeFieldScript, openFieldScript } from "./page-scripts.ts";
+import { chooseScript, closeFieldScript, openFieldScript, WORLD } from "./page-scripts.ts";
 
 export interface PagePick {
   /** a list, or the type of an `input` */
@@ -30,8 +30,6 @@ export interface OpenField {
   choose(value: string): Promise<void>;
 }
 
-/** The scripts have a world of their own beside the page's, which sees nothing of it. */
-const WORLD = "ovis";
 const part = (at: number, of: number): number => Math.min(1, Math.max(0, at / of));
 
 /** What is open in the frame that has the keyboard, on a page of that size; null where nothing is. */

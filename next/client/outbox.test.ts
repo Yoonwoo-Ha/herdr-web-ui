@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from "bun:test";
 import { type Attached, Outbox, type Sent, within } from "./outbox.ts";
-import { uploadTo } from "./upload.ts";
+import { carry, uploadTo } from "./upload.ts";
 
 Object.assign(globalThis, { matchMedia: globalThis.matchMedia ?? (() => ({ matches: false })) });
 
@@ -33,6 +33,16 @@ it("gives up a file of which no piece goes through, though the PC answers", asyn
   server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: ({ url }) => new URL(url).searchParams.has("at") ? (pieces++, new Response("", { status: 503 })) : Response.json({ there: 0 }) });
   expect(await uploadTo(server.url.origin, [attached()], "of-one-file", () => pieces < 9, () => {})).toBe(null);
   expect(pieces).toBe(2);
+});
+
+it("says no more of how far a file is once nobody wants it, though a piece of it was on its way", async () => {
+  const far: number[] = [];
+  let wanted = true;
+  server = Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(request) {
+    if (new URL(request.url).searchParams.has("at")) wanted = false;
+    return Response.json({ there: (await request.arrayBuffer()).byteLength });
+  } });
+  expect([await carry(server.url.origin, [attached()], () => wanted, (part) => far.push(part)), wanted, far]).toEqual([false, false, []]);
 });
 
 it("says how far the files are until the words go, which nobody can take back", async () => {

@@ -100,6 +100,8 @@ function news(browser: ScriptedBrowser): (...all: string[]) => Promise<void> {
     if (word.type === "text" || word.type === "composing") return `${word.type} ${word.text}`;
     if (word.type === "answer") return `answer ${word.dialog} ${word.accept}${word.text === undefined ? "" : ` ${word.text}`}`;
     if (word.type === "pick") return `pick ${word.pick}${word.value === undefined ? "" : ` ${word.value}`}`;
+    if (word.type === "files") return ["files", word.file, ...word.files].join(" ");
+    if (word.type === "read") return `read ${word.note}`;
     return word.type === "close_window" ? `${word.type} ${word.window}` : word.type;
   };
   return async (...all) => {
@@ -470,13 +472,36 @@ export const BROWSER_WAYS: Ways = {
     await did("answer 2 true lee");
     await typesThere(page);
     // a key that they hold down there since before it came answers nothing, and Escape says no
-    await page.keyboard.down("Enter");
-    browser.put({ dialog: { id: "3", kind: "confirm", from: "jobs.example.com", says: "Once more?" } });
+    for (const [id, key] of [["3", "Enter"], ["7", "Escape"]] as const) {
+      await page.keyboard.down(key);
+      browser.put({ dialog: { id, kind: "confirm", from: "jobs.example.com", says: "Once more?" } });
+      await has("OK");
+      await page.keyboard.down(key);
+      await page.keyboard.up(key);
+      await page.keyboard.press("Escape");
+      await did(`down ${key}`, `up ${key}`, `answer ${id} false`);
+      await typesThere(page);
+    }
+    // it may go without them, as where they have answered it on another device
+    browser.put({ dialog: { id: "8", kind: "confirm", from: "jobs.example.com", says: "Once more?" } });
     await has("OK");
-    await page.keyboard.down("Enter");
-    await page.keyboard.up("Enter");
-    await page.keyboard.press("Escape");
-    await did("down Enter", "up Enter", "answer 3 false");
+    browser.put({ dialog: undefined });
+    await gone(asked);
+    await typesThere(page);
+    // given back there too, and theirs again later, it takes the keyboard from nobody who writes elsewhere by then
+    browser.put({ dialog: { id: "9", kind: "confirm", from: "jobs.example.com", says: "Once more?" } });
+    await has("OK");
+    browser.put({ taken: false, dialog: undefined });
+    await gone(asked);
+    await box(page).click();
+    browser.put({ taken: true });
+    await see(button(page, "Give back"));
+    await page.keyboard.type("wait");
+    equal(await box(page).inputValue(), "wait");
+    await box(page).fill("");
+    await did();
+    await page.mouse.click(...(await within(page))(0.5, 0.5));
+    await did("move 0.50,0.50 0 of 0 x0", "down 0.50,0.50 0 of 1 x1", "up 0.50,0.50 0 of 0 x1");
     // the page's own words are not asked where it may be left
     browser.put({ dialog: { id: "4", kind: "leave", from: "jobs.example.com", says: "" } });
     await says("jobs.example.com", "Leave this page?\nWhat you wrote there may be lost.", "Stay", "Leave");
@@ -506,6 +531,16 @@ export const BROWSER_WAYS: Ways = {
     /** the options as they stand there, with the one that the keys are at */
     const says = async (...all: string[]): Promise<void> => { const now = (): Promise<string[]> => list.locator("li").evaluateAll((rows) => rows.map((row) => `${row.hasAttribute("data-at") ? "> " : ""}${row.textContent}`)); await until(async () => (await now()).join() === all.join()).catch(async () => deepEqual(await now(), all)); };
     const has = (what: Locator): Promise<void> => until(() => what.evaluate((one) => one === one.ownerDocument.activeElement));
+    /** What they do while there is no connection. */
+    const without = async (does: () => Promise<void>): Promise<void> => {
+      const lost = page.getByText("Connection lost. Coming back…");
+      pc.off = true;
+      pc.cut();
+      await see(lost);
+      await does();
+      pc.off = false;
+      await gone(lost);
+    };
     browser.put({ taken: true });
     await open();
     await page.getByRole("link", { name: "Show it" }).click();
@@ -541,6 +576,15 @@ export const BROWSER_WAYS: Ways = {
     await page.keyboard.press("Enter");
     await gone(list);
     await did("down Enter", "up Enter", "pick 2");
+    // what the page is not told of is not chosen
+    browser.put({ pick: { id: "9", ...where } });
+    await has(list);
+    await without(async () => { for (const key of ["ArrowDown", "Enter"]) await page.keyboard.press(key); });
+    await says("Where to", "Near", "Seoul", "> Suwon", "Far", "Busan", "Jeju", "Sokcho");
+    await page.keyboard.press("Enter");
+    await gone(list);
+    await typesThere(page);
+    await did("pick 9 2");
 
     // with the mouse: what cannot be had stays, and one press is a choice
     browser.put({ pick: { id: "3", ...where } });
@@ -579,7 +623,8 @@ export const BROWSER_WAYS: Ways = {
     deepEqual([await date.getAttribute("type"), await date.inputValue(), await date.getAttribute("min"), await shown.jsonValue()], ["date", "2026-12-27", "2026-12-01", ["date"]]);
     await date.fill("2026-12-31");
     await did("pick 7 2026-12-31");
-    await see(date);
+    await without(() => date.fill("2026-12-30"));
+    equal(await date.inputValue(), "2026-12-31");
     await page.keyboard.press("Enter");
     await gone(date);
     await typesThere(page);
@@ -591,6 +636,203 @@ export const BROWSER_WAYS: Ways = {
     await page.keyboard.type("go on");
     equal(await box(page).inputValue(), "go on");
     await did();
+  } },
+
+  "a web page beside a chat: a file that the page asks for is picked on this device or found on its PC, and goes there as it is, or none does": { ...PC, async walk({ page, pc, open }) {
+    const browser = await atWork(page, pc), did = news(browser), card = page.getByRole("dialog", { name: "jobs.example.com" }), picker = card.locator("input[type=file]"), search = card.getByRole("combobox");
+    const has = (what: Locator): Promise<void> => until(() => what.evaluate((one) => one === one.ownerDocument.activeElement)), asks = (id: string, more: object = {}): void => browser.put({ file: { id, from: "jobs.example.com", ...more } });
+    /** the files of the PC that are named there, with the one that the keys are at */
+    const says = async (...all: string[]): Promise<void> => { const now = (): Promise<string[]> => card.getByRole("option").evaluateAll((rows) => rows.map((row) => `${row.hasAttribute("data-at") ? "> " : ""}${[...row.children].map(({ textContent }) => textContent).filter(Boolean).join(" ")}`)); await until(async () => (await now()).join() === all.join()).catch(async () => deepEqual(await now(), all)); };
+    /** the next piece is on its way until this is called */
+    const holds = (): () => void => { const { promise, resolve } = Promise.withResolvers<boolean>(); pc.takes = () => promise; return () => { pc.takes = async () => true; resolve(true); }; };
+    const chooses = (...files: (readonly [name: string, size: number])[]): Promise<void> => picker.evaluate((input, files) => {
+      const all = new DataTransfer();
+      for (const [name, size] of files) all.items.add(new File([new Uint8Array(size)], name));
+      Object.assign(input, { files: all.files }).dispatchEvent(new Event("change", { bubbles: true }));
+    }, files);
+    for (const name of ["cv.pdf", "old/cv.pdf", "cover.pdf"]) pc.files.set(`/home/me/shop/docs/${name}`, "");
+    browser.put({ taken: true });
+    await open();
+    await page.getByRole("link", { name: "Show it" }).click();
+    await fills(page, browser);
+
+    asks("1", { takes: ".pdf,image/*", many: true });
+    await see(card.getByText("Choose files", { exact: true }));
+    await has(button(page, "From this device…"));
+    deepEqual(await picker.evaluate((input) => { const { accept, multiple } = input as unknown as { accept: string; multiple: boolean }; return [accept, multiple]; }), [".pdf,image/*", true]);
+    // a picture stays as it is, of which an agent would get a smaller one
+    const photo = await shot(page, { width: 900, height: 600 });
+    let goesOn = holds();
+    await picker.setInputFiles([{ name: "cv.pdf", mimeType: "application/pdf", buffer: Buffer.from("12345") }, { name: "me.jpg", mimeType: "image/jpeg", buffer: photo }]);
+    await see(card.getByText("Uploading… 0 %"));
+    await has(button(page, "Cancel"));
+    goesOn();
+    await did("files 1 /lent/cv.pdf /lent/me.jpg");
+    deepEqual(pc.uploads, [{ name: "cv.pdf", size: 5 }, { name: "me.jpg", size: photo.length }]);
+    await gone(card);
+    await typesThere(page);
+
+    // all of them or none
+    asks("2", { many: true });
+    await see(card);
+    await chooses(["a.txt", 1], ["film.mov", 33 * 1024 * 1024]);
+    await see(card.getByText("Too large: film.mov (33 MB). A file may have 32 MB."));
+    await chooses(...Array.from({ length: 21 }, (_, n) => [`${n}.txt`, 1] as const));
+    await see(card.getByText("A page can be given 20 files at a time."));
+    // of those on the PC none goes that nobody has read here yet
+    pc.delayMs = 1_500;
+    await search.fill("cv");
+    await page.keyboard.press("Enter");
+    pc.delayMs = 0;
+    await says("> cv.pdf docs", "cv.pdf docs/old");
+    await did();
+    await page.keyboard.press("ArrowDown");
+    await says("cv.pdf docs", "> cv.pdf docs/old");
+    await page.keyboard.press("Enter");
+    await did("files 2 /home/me/shop/docs/old/cv.pdf");
+    await gone(card);
+    await typesThere(page);
+
+    // the PC could not give it: they may pick another one, also by a path of what nobody lists
+    browser.stands = true;
+    asks("3");
+    await see(card.getByText("Choose a file", { exact: true }));
+    await search.fill("cover");
+    await card.getByRole("option", { name: /cover\.pdf/ }).click();
+    await did("files 3 /home/me/shop/docs/cover.pdf");
+    browser.say({ type: "failed", why: "file" });
+    await see(page.getByText("The page did not get that file."));
+    await search.fill("nothing");
+    await see(card.getByText("No matching files."));
+    await search.fill("~/Downloads/cv 2.pdf");
+    await says("> cv 2.pdf ~/Downloads");
+    await page.keyboard.press("Enter");
+    await did("files 3 ~/Downloads/cv 2.pdf");
+    browser.stands = false;
+    browser.put({ file: undefined });
+    await gone(card);
+
+    // the connection is lost as they are handed in, and the PC may have none of them: they are once more, and where that fails too others can be picked
+    browser.stands = true;
+    asks("9");
+    await see(card);
+    await chooses(["a.txt", 1]);
+    await did("files 9 /lent/a.txt");
+    browser.cut();
+    await did("files 9 /lent/a.txt");
+    await see(card.getByText("Uploading… 100 %"));
+    browser.say({ type: "failed", why: "file" });
+    await see(page.getByText("The page did not get that file."));
+    await see(button(page, "From this device…"));
+    browser.stands = false;
+    browser.put({ file: undefined });
+    await gone(card);
+
+    // nobody waits for the rest of one once they want none
+    asks("4");
+    await see(card);
+    goesOn = holds();
+    await chooses(["a.txt", 1]);
+    await see(card.getByText("Uploading… 0 %"));
+    await page.keyboard.press("Escape");
+    await did("files 4");
+    await gone(card);
+    goesOn();
+    asks("5", { folder: true });
+    await see(card.getByText("The page wants a whole folder, which Ovis cannot give it."));
+    equal(await picker.count(), 0);
+    await has(button(page, "Cancel"));
+    await page.keyboard.press("Enter");
+    await did("files 5");
+    await typesThere(page);
+
+    // what a script says there comes first, and what they chose goes on its way behind that, as behind a window
+    asks("6");
+    await see(card);
+    goesOn = holds();
+    await chooses(["a.txt", 1]);
+    await see(card.getByText("Uploading… 0 %"));
+    browser.put({ front: "window", window: true, dialog: { id: "7", kind: "alert", from: "jobs.example.com", says: "Only PDF" } });
+    await see(page.getByRole("alertdialog"));
+    equal(await card.count(), 0);
+    await button(page, "OK").click();
+    await did("answer 7 true");
+    await see(card.getByText("Uploading… 0 %"));
+    await has(button(page, "Cancel"));
+    // the two are numbered each by itself, and nothing of the one that goes first is left
+    browser.put({ dialog: { id: "6", kind: "alert", from: "jobs.example.com", says: "Really" } });
+    await see(page.getByRole("alertdialog"));
+    goesOn();
+    await did("files 6 /lent/a.txt");
+    await button(page, "OK").click();
+    await did("answer 6 true");
+    await typesThere(page);
+    equal(await page.locator(".box [role=dialog]").count(), 0);
+    // it may go without them, with the page that asked
+    asks("8");
+    await search.fill("cover");
+    browser.put({ file: undefined });
+    await gone(card);
+    await typesThere(page);
+
+    // whoever presses one twice, as in a list of files, presses nothing in the page that it lay over
+    asks("9");
+    await search.fill("cover");
+    await card.getByRole("option", { name: /cover\.pdf/ }).click();
+    await did("files 9 /home/me/shop/docs/cover.pdf");
+    await gone(card);
+    await page.mouse.move(...(await within(page))(0.5, 0.5));
+    for (const clickCount of [2, 1]) { await page.mouse.down({ clickCount }); await page.mouse.up({ clickCount }); }
+    await did("move 0.50,0.50 0 of 0 x0", "down 0.50,0.50 0 of 1 x1", "up 0.50,0.50 0 of 0 x1");
+    await box(page).click();
+    asks("10");
+    await see(card);
+    await page.keyboard.type("go on");
+    equal(await box(page).inputValue(), "go on");
+    await did();
+  } },
+
+  "a web page beside a chat: where a file went that the page saved, or why it saved none, is said over the end of it until somebody has read that": { ...PC, async walk({ page, pc, open }) {
+    const browser = await atWork(page, pc), did = news(browser), read = page.locator(".box").getByRole("button", { name: "Dismiss" });
+    let last = 0;
+    const says = async (note: Omit<NonNullable<NonNullable<ScriptedBrowser["page"]>["note"]>, "id">, words: string): Promise<void> => {
+      browser.put({ note: { id: `${++last}`, ...note } });
+      await see(page.getByText(words, { exact: true }));
+    };
+    await open(PLACE);
+    await fills(page, browser);
+    equal(await read.count(), 0);
+    // its agent has the page, and goes on with it
+    await says({ kind: "saving", name: "report.pdf" }, "Saving report.pdf…");
+    await says({ kind: "saved", name: "report.pdf", folder: "~/Downloads" }, "report.pdf is saved in ~/Downloads on 쓰래드리퍼");
+    await read.click();
+    await gone(read);
+    await did("read 2");
+    await see(button(page, "Take over"));
+
+    // whoever writes there goes on writing, and the last row of the page is under it only until then
+    browser.put({ taken: true });
+    const at = await within(page);
+    await page.mouse.click(...at(0.5, 0.5));
+    await typesThere(page);
+    await did("move 0.50,0.50 0 of 0 x0", "down 0.50,0.50 0 of 1 x1", "up 0.50,0.50 0 of 0 x1");
+    const long = `${"a very long name ".repeat(12)}(final).tar.gz`;
+    await says({ kind: "saved", name: long, folder: "~/Downloads" }, `${long} is saved in ~/Downloads on 쓰래드리퍼`);
+    equal(await read.locator("..").evaluate(({ scrollWidth, clientWidth }) => scrollWidth <= clientWidth), true);
+    await read.click();
+    await gone(read);
+    await did("read 3");
+    await typesThere(page);
+    await page.mouse.click(...at(0.5, 0.99));
+    await did("move 0.50,0.99 0 of 0 x0", "down 0.50,0.99 0 of 1 x1", "up 0.50,0.99 0 of 0 x1");
+    await says({ kind: "unsaved", name: "report.pdf" }, "report.pdf could not be saved on 쓰래드리퍼");
+    await says({ kind: "large", name: "film.iso", most: 2 * 1024 ** 3 }, "film.iso is larger than 2 GB and was not saved");
+    await says({ kind: "many", name: "11.txt", most: 10 }, "A page may save 10 files at a time. For more, press there again");
+    await says({ kind: "windows", most: 5 }, "A page may have 5 windows open. Close one before it opens another");
+    // what only a newer PC has words for
+    browser.put({ note: { id: "8", kind: "moved" as "saved", name: "report.pdf" } });
+    await gone(read);
+    equal(await page.getByText("report.pdf").count(), 0);
   } },
 
   "a web page beside a chat: what somebody does there is meant for the window whose picture is before them, also where the connection is lost, and a word for the one that they began it in": { ...PC, async walk({ page, pc, open }) {

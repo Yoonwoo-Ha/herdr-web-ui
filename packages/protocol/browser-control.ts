@@ -17,6 +17,7 @@
  *   of them closes it.
  * - `dialog`: a script of the page has opened one (`alert`, `confirm`, `prompt`), or the page asks whether it may be left. It
  *   stands still until whoever has it answers: an agent is told so (`browser_dialog_open`) rather than kept waiting.
+ * - `file`: a field of the page asks for one. An agent gives none: it hands the page over, or goes on, and the field gets none.
  * - `agent`: the pane that started it. Only the key that start returned drives it (the server keeps its sha256).
  * - `holder`: who has the page now. `person` from the moment the person uses the page in the panel until they hand it
  *   back or leave it alone for `PERSON_HOLD_MS`, or from the moment they take it, or the agent hands it over with a
@@ -122,6 +123,20 @@ export interface PageDialog {
   value?: string;
 }
 
+/** A file that a field of the page asks for, or of a window of it. The page goes on meanwhile. */
+export interface PageFile {
+  /** another one each time */
+  id: string;
+  /** the site that asks, as with a dialog */
+  from: string;
+  /** the kinds that the field takes, as its `accept` names them; absent where that is any */
+  takes?: string;
+  /** it takes several */
+  many?: true;
+  /** it wants a whole folder */
+  folder?: true;
+}
+
 export interface BrowserControl {
   panel_id: string;
   machine_id: string;
@@ -134,6 +149,8 @@ export interface BrowserControl {
   window?: boolean;
   /** the dialog that is open; absent where none is, and to an agent while a person holds the page */
   dialog?: PageDialog;
+  /** the file that a field asks for, the first of several; absent as a dialog is */
+  file?: PageFile;
   holder: ControlHolder;
   /**
    * while the person uses it: when the page goes back to the agent unless they act again (server clock, ms); absent for
@@ -228,8 +245,8 @@ export type ActionResult =
   | { kind: "read"; page: PageRead }
   /** `window` where it is of a window in front of the page, or led there */
   | { kind: "screenshot"; mime: "image/png"; data: string; window?: true }
-  /** `dialog`: one is open, mostly for what was done just then */
-  | { kind: "done"; url: string; title: string; window?: true; dialog?: PageDialog };
+  /** `dialog`: one is open, mostly for what was done just then, as `file` is asked for */
+  | { kind: "done"; url: string; title: string; window?: true; dialog?: PageDialog; file?: PageFile };
 
 /** The person's input in the panel, as on a page of CONTROL_VIEWPORT. */
 export type PersonInput =

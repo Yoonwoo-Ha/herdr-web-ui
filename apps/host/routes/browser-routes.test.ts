@@ -312,7 +312,8 @@ const click = { method: "POST", body: { input: { kind: "click", x: 1, y: 1 } } }
 async function controlled({ origin, token, context, sdk }: Served) {
   const navigated: string[] = [];
   let frame: ((shown: ControlFrame) => void) | null = null, dialog: PageDialog | undefined;
-  const page = (): ControlledPage => fakePage(PAGE, () => undefined, { navigate: async (to) => { navigated.push(to); }, dialog: () => dialog });
+  // a page that has a dialog open wants a file as well
+  const page = (): ControlledPage => fakePage(PAGE, () => undefined, { navigate: async (to) => { navigated.push(to); }, dialog: () => dialog, file: () => dialog && { id: "8", from: dialog.from, takes: ".pdf" } });
   const { browserPanels, core } = context.services;
   const controls = new BrowserControls({ panels: browserPanels!, machines: () => core.machines!.list(), localSnapshot: core.passiveSnapshot,
     openPage: async ({ onFrame }) => { frame = onFrame; return page(); } });
@@ -413,9 +414,9 @@ it("tells an agent of a page the person holds nothing but that they hold it, and
     asks({ id: "7", kind: "alert", from: "localhost:5173", says: "Your balance is 30" });
     const told = async (who: Who, path = at) => {
       const { control, frame } = (await call(path, who)).body as unknown as ControlState;
-      return { holder: control?.holder, url: control?.url, title: control?.title, framed: frame !== null, ...(control?.dialog && { says: control.dialog.says }) };
+      return { holder: control?.holder, url: control?.url, title: control?.title, framed: frame !== null, ...(control?.dialog && { says: control.dialog.says }), ...(control?.file && { wants: control.file.takes }) };
     };
-    const page = { url: PAGE, title: "App", framed: true, says: "Your balance is 30" };
+    const page = { url: PAGE, title: "App", framed: true, says: "Your balance is 30", wants: ".pdf" };
     const nothing = { url: "", title: "", framed: false }, watcher = context.services.devices.pair(context.services.devices.startPairing().code, "Viewer", "watch")!;
     /** who only watches: here, or in another Ovis, which says so of them. One of before asks no more than without the picture */
     const watching: readonly (readonly [string, Who, string])[] = [["a device", { auth: `Device ${watcher.token}` }, at], ["a device of another Ovis", { address: "100.64.0.7" }, `${at}?frame=0&watches=1`], ["a device of an older Ovis", { address: "100.64.0.7" }, `${at}?frame=0`],
@@ -529,6 +530,8 @@ it("shows the page beside a pane on a line of its own to a person's window alone
     // they saw another one as they wrote this
     mine.says({ type: "text", text: "secret", front: "target-0" });
     mine.says({ type: "text", text: "hunter2" });
+    // this does nothing in the page
+    mine.says({ type: "read", note: "1" });
     // it asks for nothing of its own there: what it says is not done, and goes into the log as that
     watches.says({ type: "text", text: "not mine" });
     watches.says({ type: "take" });

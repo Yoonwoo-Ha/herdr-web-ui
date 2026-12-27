@@ -40,7 +40,8 @@ import {
   CONTROL_VIEWPORT, NAMED_KEYS, controlUrl, type ControlAction,
 } from "../../../../packages/protocol/browser-control.ts";
 import { BROWSER_REFUSALS, type BrowserRefusal } from "../../../../packages/protocol/browser-panel.ts";
-import type { CdpEvent, CdpReply, ControlledPage, PageWindow } from "./headless-page.ts";
+import type { CdpEvent, CdpReply } from "./chrome-pipe.ts";
+import type { ControlledPage, PageWindow } from "./headless-page.ts";
 
 /** Commands that act on the page: the panel says what they did (note). */
 const ACTS: ReadonlySet<string> = new Set([

@@ -60,10 +60,11 @@ export interface BrowserCdp {
  * browser on this PC, on the agent profile (or a fresh one), and every call names the key the control started with.
  * While a window that the page opened is open, every call is of the newest one, and says `window`. While a dialog of the page
  * is open it stands still: the call that it opened on answers with it, and any other than `answerDialog`, `closeWindow`,
- * `handOver`, `state` and `end` is refused with `browser_dialog_open`.
+ * `handOver`, `state` and `end` is refused with `browser_dialog_open`. Where a field of the page asks for a file, the call that
+ * it asked on answers with `file`: the person alone gives one, once they have the page.
  * While the person holds the page every call but `state` is refused with `browser_control_paused`, `read`, `screenshot`
- * and one that was under way included. Once the control has ended (its pane or the panel is gone) every call is refused
- * with `browser_control_ended`.
+ * and one that was under way included. Once the control has ended (its pane or the panel is gone, or nobody used the page
+ * for three hours) every call is refused with `browser_control_ended`.
  */
 export interface BrowserDriver {
   readonly panelId: string;
@@ -90,9 +91,9 @@ export interface BrowserDriver {
   /** Who holds the page and what was last done; no image (`screenshot` takes one), and no address or title while the person holds it. */
   state(options?: ControlStateOptions): Promise<ControlState>;
   /**
-   * Gives the page to the person, for what is theirs to do there: a sign-in, a code, the last press. `reason` tells them what, on
-   * their devices' alerts too: a line of plain text, without an address. The page is theirs until they give it back or close it,
-   * which `state` with `after` waits for.
+   * Gives the page to the person, for what is theirs to do there: a sign-in, a code, a file, the last press. `reason` tells them
+   * what, on their devices' alerts too: a line of plain text, without an address. The page is theirs until they give it back or
+   * close it, which `state` with `after` waits for.
    */
   handOver(reason: string, options?: BrowserPanelOptions): Promise<BrowserControl>;
   end(options?: BrowserPanelOptions): Promise<void>;

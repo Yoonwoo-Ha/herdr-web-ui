@@ -183,12 +183,13 @@ it("shows the window that a page opened, and has it do what a person does there,
 
 it("does all of it in the pane that is meant where the panes are told by other ids than the runtime has", () => withTempDir("ovis-pages-", async (dir) => {
   const { pages } = await pcOf(dir), asked: unknown[] = [];
-  const told = pagesAs({ ...pages, of: (pane) => { asked.push(pane); return null; }, does: async (...what) => { asked.push(what); return undefined; }, left: () => [{ id: "bp_1", pane: "w2:p5", url: SITE, title: "App" }] },
+  const told = pagesAs({ ...pages, of: (pane) => { asked.push(pane); return null; }, does: async (...what) => { asked.push(what); return undefined; }, gives: async (...what) => { asked.push(what); return true; }, left: () => [{ id: "bp_1", pane: "w2:p5", url: SITE, title: "App" }] },
     { own: (pane) => pane === "w1:p1" ? "w2:p5" : pane, told: (own) => own === "w2:p5" ? "w1:p1" : own });
-  const up = { ...pointer, do: "up" } as const;
+  const up = { ...pointer, do: "up" } as const, gone = (): void => {};
   told.of("w1:p1");
   await told.does("w1:p1", up, "w-1");
-  expect(asked).toEqual(["w2:p5", ["w2:p5", up, "w-1"]]);
+  expect(await told.gives("w1:p1", "3", ["/a"], gone)).toBe(true);
+  expect(asked).toEqual(["w2:p5", ["w2:p5", up, "w-1"], ["w2:p5", "3", ["/a"], gone]]);
   expect(told.left().map(({ pane }) => pane)).toEqual(["w1:p1"]);
 }));
 
@@ -203,6 +204,35 @@ it("tells of the dialog that a page has open, and answers it for whoever has the
   expect([await why(pages, answer), answers]).toEqual([undefined, []]);
   await pages.does("w1:p1", { type: "take" });
   expect([await why(pages, answer), answers, pages.of("w1:p1")!.page.dialog]).toEqual([undefined, [["7", true, "Lee"]], undefined]);
+}));
+
+it("tells what the page did also while its agent has it, until a person has read that, whoever has the page, or goes on in it", () => withTempDir("ovis-pages-", async (dir) => {
+  const read: (string | undefined)[] = [], note = { id: "4", kind: "saved", name: "report.pdf", folder: "~/Downloads" } as const;
+  const { controls, panels, pages } = await pcOf(dir, async () => fakePage(SITE, () => undefined, { note: () => note, reads: (id) => { read.push(id); } }));
+  const { id } = await panels.open({ machineId: "local", paneId: "w1:p1", url: SITE }), { key } = await controls.start(id, "w1:p1");
+  await controls.act(id, key, { kind: "press", key: "Enter" });
+  expect([pages.of("w1:p1")!.page.note, read]).toEqual([note, []]);
+  // the agent is told of it neither here nor there
+  expect(JSON.stringify(await controls.state(id, undefined, undefined, true))).not.toContain("report");
+  const down = { ...pointer, do: "down", buttons: 1, clicks: 1 } as const, up = { ...pointer, do: "up" } as const;
+  for (const deed of [{ type: "read", note: "4" }, down, { type: "take" }] as const) await why(pages, deed);
+  expect(read.splice(0)).toEqual(["4"]);
+  // what goes on or ends there, and a copy, begin nothing
+  for (const deed of [{ type: "read", note: "4" }, down, up, { ...pointer, do: "move" }, { type: "copy", n: 1 }, { type: "text", text: "a" }] as const) await pages.does("w1:p1", deed);
+  expect(read).toEqual(["4", undefined, undefined]);
+}));
+
+it("tells only a person who has the page of the file that a field there asks for, and gives it none of anybody else", () => withTempDir("ovis-pages-", async (dir) => {
+  const file = { id: "3", from: "jobs.example", takes: ".pdf", many: true as const }, given: unknown[][] = [], gone = (): void => {};
+  // whichever window of it asks, another one may stand in front
+  const window = fakePage(SITE, () => undefined, { targetId: "window" }), { controls, panels, pages } = await pcOf(dir, async () => fakePage(SITE, () => undefined, { front: () => window, file: () => file, gives: async (...what) => { given.push(what); return what[0] === file.id; } }));
+  const { id } = await panels.open({ machineId: "local", paneId: "w1:p1", url: SITE }), gives = (asked: string, pane = "w1:p1") => pages.gives(pane, asked, ["/a.pdf"], gone);
+  await controls.start(id, "w1:p1");
+  expect([pages.of("w1:p1")!.page.file, await gives("3"), given]).toEqual([undefined, false, []]);
+  await pages.does("w1:p1", { type: "take" });
+  expect(pages.of("w1:p1")!.page.file).toEqual(file);
+  expect([await gives("2"), await gives("3"), await gives("3", "w1:p2")]).toEqual([false, true, false]);
+  expect(given).toEqual([["2", ["/a.pdf"], gone], ["3", ["/a.pdf"], gone]]);
 }));
 
 it("tells whoever has the page what a press or a key there has open, until they do something else, and gives the field what they choose", () => withTempDir("ovis-pages-", async (dir) => {
@@ -406,11 +436,12 @@ it("asks what the mouse looks like no more once nobody shows the page, or has it
     }
     // nor does it count what the page says of it only then
     await why(pages, { type: "open", url: SITE });
+    const timers = jest.getTimerCount();
     await why(pages, { ...pointer, do: "move" });
     await pages.size(pages.of("w1:p1")!.id, null);
     says("text");
     await turns();
-    expect([shape(), jest.getTimerCount()]).toEqual([undefined, 0]);
+    expect([shape(), jest.getTimerCount() - timers]).toEqual([undefined, 0]);
   } finally { jest.useRealTimers(); }
 }));
 

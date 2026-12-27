@@ -27,7 +27,7 @@ export function nextAction(method: string, { pathname, searchParams }: URL): Nex
   // what a file or a change of one says is an action, as today; what is open, or was said, is none
   if (method === "GET" || method === "HEAD" ? !opens : QUIET.has(at)) return null;
   // of a file that comes in pieces the first one is the action, by its place as the route reads it. Without a place it only asks
-  if (at === "pieces" && !(searchParams.has("at") && Number(searchParams.get("at")) === 0)) return null;
+  if (/^(?:browser\/)?pieces$/.test(at) && !(searchParams.has("at") && Number(searchParams.get("at")) === 0)) return null;
   const says = SAYS.get(at);
   return {
     says: says !== undefined,

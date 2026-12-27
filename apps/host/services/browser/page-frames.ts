@@ -1,4 +1,4 @@
-/** Chrome over its DevTools Protocol (headless-page.ts): a call or an event is the browser's, or with `sessionId` that of a page or a frame. */
+/** Chrome over its DevTools Protocol (chrome-pipe.ts): a call or an event is the browser's, or with `sessionId` that of a page or a frame. */
 export interface Chrome {
   call(method: string, params?: Record<string, unknown>, sessionId?: string): Promise<Record<string, unknown>>;
   on(method: string, listener: (params: Record<string, unknown>) => void, sessionId?: string): () => void;
@@ -14,7 +14,7 @@ export class Frames {
   /** by the frame that each is of, the page's own among them */
   private readonly joined = new Map<string, Joined>();
 
-  constructor(readonly chrome: Chrome, /** its own frame */ readonly page: string, sessionId: string) { this.joins(page, sessionId); }
+  constructor(readonly chrome: Chrome, /** its own frame */ readonly page: string, sessionId: string, /** what hears each of its sessions, until all that it returns are called */ private readonly hears: (sessionId: string) => readonly (() => void)[]) { this.joins(page, sessionId); }
 
   session(frameId: string): string | undefined { return this.joined.get(frameId)?.sessionId; }
 
@@ -23,6 +23,7 @@ export class Frames {
   private joins(frameId: string, sessionId: string, under?: string): void {
     const { chrome } = this;
     this.joined.set(frameId, { sessionId, under, offs: [
+      ...this.hears(sessionId),
       chrome.on("Target.attachedToTarget", ({ sessionId: its, targetInfo }) => this.joins((targetInfo as { targetId: string }).targetId, its as string, sessionId), sessionId),
       chrome.on("Target.detachedFromTarget", ({ sessionId: its }) => this.leaves(its as string), sessionId),
     ] });

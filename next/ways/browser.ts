@@ -71,6 +71,8 @@ export class ScriptedBrowser {
     if (word.type === "open") this.put({ url: word.url, title: "", ...!this.page && { taken: true } });
     if (word.type === "close") this.put(null);
     if (word.type === "answer" && word.dialog === this.page?.dialog?.id) this.put({ dialog: undefined });
+    if (word.type === "files" && word.file === this.page?.file?.id) this.put({ file: undefined });
+    if (word.type === "read" && word.note === this.page?.note?.id) this.put({ note: undefined });
     if (word.type === "pick" && word.pick === this.page?.pick?.id && (word.value === undefined || this.page.pick.options)) this.put({ pick: undefined });
   }
 

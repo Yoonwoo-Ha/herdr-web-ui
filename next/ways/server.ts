@@ -458,7 +458,7 @@ export class ScriptedPc {
     if (path === "/v1/page") return this.pageHost();
     if (path === "/v1/pages") return Response.json({ pages: this.held } satisfies HeldPages);
     if (path === "/v1/files") return this.#file(request, query);
-    const [, id, what, entry] = /^\/v1\/panes\/([^/]+)\/(answer|message|stop|now|files|pieces|chat|commands|aside|seen|changes|model|later|find|work|lines|view)(?:\/(.+))?$/.exec(path) ?? [];
+    const [, id, what, entry] = /^\/v1\/panes\/([^/]+)\/(answer|message|stop|now|files|(?:browser\/)?pieces|chat|commands|aside|seen|changes|model|later|find|work|lines|view)(?:\/(.+))?$/.exec(path) ?? [];
     if (!what) return new Response(null, { status: 404 });
     const pane = decodeURIComponent(id!);
     if (this.delayMs) await Bun.sleep(this.delayMs);
@@ -513,7 +513,7 @@ export class ScriptedPc {
       if (status === "done" && (since ?? null) === seen.since) this.change(pane, { status: "idle" });
       return new Response(null, { status: 204 });
     }
-    if (what === "pieces") {
+    if (what.endsWith("pieces")) {
       const [name, of, by, at, size] = ["name", "of", "by", "at", "size"].map((key) => query.get(key)!) as [string, string, string, string | null, string], known = this.#pieces.get(of) ?? { bytes: Buffer.alloc(0), by, until: 0 }, wait = known.until - Date.now();
       if (known.by !== by && wait > 0) return Response.json({ there: known.bytes.length, waits: Math.min(wait, 200) } satisfies Piece);
       this.#pieces.set(of, Object.assign(known, { by, until: Infinity }));
@@ -528,7 +528,7 @@ export class ScriptedPc {
       if (at === null || there < Number(size)) return Response.json({ there } satisfies Piece);
       this.uploaded = known.bytes;
       this.uploads.push({ name, size: there });
-      return Response.json({ there, path: `/shop/.ovis/${name}` } satisfies Piece);
+      return Response.json({ there, path: `${what === "pieces" ? "/shop/.ovis" : "/lent"}/${name}` } satisfies Piece);
     }
     const receipt = this.#act(pane, what, await request.json() as { request: string });
     if (what === "model") await this.changing;

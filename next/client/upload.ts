@@ -21,9 +21,10 @@ const WINDOW = uuid(), ASKS_MS = 5_000;
  * Sends the files that have no path yet, one after another, and says whether the PC has them all: false where it does not
  * take one, null where it was not reached twice in turn or nobody wants it any more (`wanted`). With the same `id` another
  * try goes on where the last one ended, also one after the page was loaded again. `far` hears which part of all is there.
+ * Each goes as `as` makes it.
  */
-export async function uploadTo(at: string, files: readonly Attached[], id: string, wanted: () => boolean, far: (part: number) => void): Promise<boolean | null> {
-  const bodies = await Promise.all(files.map(async ({ file, path }) => path === undefined ? photo(file) : file)), all = bodies.reduce((sum, { size }) => sum + size, 0) || 1;
+export async function uploadTo(at: string, files: readonly Attached[], id: string, wanted: () => boolean, far: (part: number) => void, as: (file: File) => File | Promise<File> = photo): Promise<boolean | null> {
+  const bodies = await Promise.all(files.map(async ({ file, path }) => path === undefined ? as(file) : file)), all = bodies.reduce((sum, { size }) => sum + size, 0) || 1;
   let before = 0;
   for (const [i, attached] of files.entries()) {
     const body = bodies[i]!;
@@ -37,6 +38,25 @@ export async function uploadTo(at: string, files: readonly Attached[], id: strin
     before += body.size;
   }
   return true;
+}
+
+/** So long after the last of it that arrived an upload is given up, and so long after a miss it is tried again. */
+const GIVEN_UP_MS = 60_000, AGAIN_MS = 1_500;
+
+/** The same for somebody who looks on, and whether the PC has them all then: a cut costs only what was on its way. `far` hears nothing any more once nobody wants it. */
+export async function carry(at: string, files: readonly Attached[], wanted: () => boolean, far: (part: number) => void, as?: (file: File) => File): Promise<boolean> {
+  const id = uuid();
+  let done: boolean | null = null, most = 0;
+  for (let last = Date.now(); done === null && wanted() && Date.now() - last < GIVEN_UP_MS;) {
+    done = await uploadTo(at, files, id, wanted, (part) => {
+      if (part <= most || !wanted()) return;
+      most = part;
+      last = Date.now();
+      far(part);
+    }, as);
+    if (done === null) await new Promise((resolve) => setTimeout(resolve, AGAIN_MS));
+  }
+  return done === true;
 }
 
 /** The same for the same bytes; `crypto.subtle` is only there with https. */

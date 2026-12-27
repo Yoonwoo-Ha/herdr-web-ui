@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeEach, expect, it, jest } from "bun:test";
 import type { BrowserInput, BrowserWord } from "../../protocol/v1.ts";
-import { BrowserLine, type Page } from "./browser-line.ts";
+import { type Ask, BrowserLine, type Page } from "./browser-line.ts";
 
 /** What the PC does with a new connection: greets it, lets it stand, or does not take it. */
 let does: "greets" | "waits" | "refuses", sockets: Socket[], drawn: string[], /** The pictures that take no room any more. */ closed: string[], reads: (() => void)[] | null, line: BrowserLine, stop: (() => void) | null;
@@ -60,8 +60,7 @@ it("sends an address that was asked for before the PC was there once it is, and 
   does = "waits";
   stop = line.start({ width: 600, height: 700, sharpness: 2 }, () => {});
   line.ask({ type: "open", url: "https://example.com/" });
-  line.ask({ type: "reload" });
-  expect(line.say({ type: "text", text: "late" })).toBe(false);
+  expect([line.ask({ type: "files", file: "3", files: ["/shop/cv.pdf"] }), line.say({ type: "text", text: "late" })]).toEqual([false, false]);
   expect(await line.copied()).toBeNull();
   line.size({ width: 500, height: 700, sharpness: 2 });
   last().says({ type: "page", uses: true, page: null });
@@ -71,8 +70,29 @@ it("sends an address that was asked for before the PC was there once it is, and 
   expect(last().heard.length).toBe(2);
 });
 
+it("gives a field its files once there is a connection, and once more on the next one, for as long as it asks for them and the PC has not said what became of these", async () => {
+  const says = (file?: string): void => last().says({ type: "page", uses: true, page: { ...PAGE, ...file && { file: { id: file, from: "jobs.example.com" } } } }), files = (file: string): Ask => ({ type: "files", file, files: ["/lent/cv.pdf"] });
+  /** what is said on the next connection, on which that one asks, once `meanwhile` is done without any */
+  const next = async (file: string, meanwhile?: () => void): Promise<BrowserInput[]> => { last().cut(); meanwhile?.(); await after(4_000); says(file); return last().heard; };
+  does = "waits";
+  says("1");
+  line.ask(files("1"));
+  expect([await next("1"), await next("1")]).toEqual([[files("1")], [files("1")]]);
+  // it has them
+  says();
+  says("2");
+  expect(await next("2")).toEqual([]);
+  // it got none, and somebody picks others
+  line.ask(files("2"));
+  last().says({ type: "failed", why: "file" });
+  expect(await next("2")).toEqual([]);
+  expect(await next("2", () => { line.ask(files("2")); })).toEqual([files("2")]);
+  // another one asks by then
+  expect([await next("3"), await next("2")]).toEqual([[], []]);
+});
+
 it("names where the page was sent until it has left, or rests there after all, and no longer than the connection that this went out on", async () => {
-  const to = "https://example.com/next", opens = (): void => line.ask({ type: "open", url: to }), says = (page: Partial<Page>): void => last().says({ type: "page", uses: true, page: { ...PAGE, ...page } });
+  const to = "https://example.com/next", opens = (): boolean => line.ask({ type: "open", url: to }), says = (page: Partial<Page>): void => last().says({ type: "page", uses: true, page: { ...PAGE, ...page } });
   opens();
   says({ loading: true });
   expect(line.now().sent).toBe(to);

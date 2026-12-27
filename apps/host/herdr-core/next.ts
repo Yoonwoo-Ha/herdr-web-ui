@@ -48,7 +48,7 @@ export function collieOn(own: Runtime, stateDir: string, kept: readonly string[]
 /** The pages beside the panes, where these are told by other ids than the runtime has. */
 export const pagesAs = (pages: NonNullable<Host["pages"]>, runtime: Pick<Runtime, "own" | "told">): NonNullable<Host["pages"]> => {
   const own = (pane: string): string => runtime.own?.(pane) ?? pane;
-  return { ...pages, of: (pane) => pages.of(own(pane)), does: (pane, ...what) => pages.does(own(pane), ...what), left: () => pages.left().map((page) => ({ ...page, pane: runtime.told?.(page.pane) ?? page.pane })) };
+  return { ...pages, of: (pane) => pages.of(own(pane)), does: (pane, ...what) => pages.does(own(pane), ...what), gives: (pane, ...what) => pages.gives(own(pane), ...what), left: () => pages.left().map((page) => ({ ...page, pane: runtime.told?.(page.pane) ?? page.pane })) };
 };
 
 /** What a restart stopped, where the panes are told by other ids than the runtime has: one that went to another workspace. */

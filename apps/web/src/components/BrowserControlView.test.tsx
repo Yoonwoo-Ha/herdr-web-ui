@@ -64,8 +64,8 @@ it("has whoever types into the page answer its dialog with the keyboard, and typ
   expect(again.defaultPrevented).toBe(true);
   await shown();
   expect([page.window.document.activeElement === (field as unknown), inputs]).toEqual([true, []]);
-  // an input method that writes there still is not cut short, and whoever is somewhere else stays there
-  field.value = "ㅎ";
+  // an input method that has only begun to write there is not cut short, and whoever is somewhere else stays there
+  await act(async () => { field.dispatchEvent(new page.window.CompositionEvent("compositionstart", { bubbles: true }) as unknown as Event); });
   await shown({ ...asks, id: "3", kind: "confirm" });
   expect(focused()).toBe("textarea");
   page.one("#elsewhere").focus();

@@ -32,7 +32,7 @@ import { Talk } from "./talk.ts";
 import { Terminals, type Wired } from "./terminals.ts";
 import { Turns } from "./turns.ts";
 import { AgentUpdatesService, type DetectedAgent } from "./updates.ts";
-import { keep, Pieces } from "./upload.ts";
+import { keep, Lent, Pieces } from "./upload.ts";
 import { baseOf, standsAt } from "./worktrees.ts";
 import { asking, change as begin, conversations, installed, sweepFirsts, type Tells } from "./work.ts";
 import { FarWriting, type Source as Writes, telling, Writing } from "./writing.ts";
@@ -147,7 +147,7 @@ const BY_GIT = [["no_commits", /invalid reference: HEAD$/m], ["bad_branch", /is 
 const HOSTS = { "content-type": "text/html; charset=utf-8", "content-security-policy": PAGE_POLICY, [NO_CONNECTION[0]]: NO_CONNECTION[1], "cache-control": "no-cache", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin" };
 /** What is read or written on this PC's own disk. */
 const DISK = /^\/v1\/(?:worktrees|files|load|limits|updates|panes\/[^/]+\/(?:files|pieces|changes|commands|model))$/;
-const PANE = /^\/v1\/panes\/([^/]+)\/(?:(answer|message|stop|now|later|files|pieces|seen|terminal|browser|find|lines|commands|changes|model|aside|writing|work|view)|chat(?:\/([^/]+)(?:\/(\d+))?)?)$/;
+const PANE = /^\/v1\/panes\/([^/]+)\/(?:(answer|message|stop|now|later|files|pieces|seen|terminal|browser(?:\/pieces)?|find|lines|commands|changes|model|aside|writing|work|view)|chat(?:\/([^/]+)(?:\/(\d+))?)?)$/;
 
 /**
  * The new Ovis on this PC. The old host serves it at its own port and decides who gets in (apps/host/routes/next-routes.ts).
@@ -155,7 +155,14 @@ const PANE = /^\/v1\/panes\/([^/]+)\/(?:(answer|message|stop|now|later|files|pie
  */
 export function createNext(runtime: Runtime, folder: string | null = null, host: Host | null = null, chats = new Chats(runtime), questions = new Questions(runtime, chats), list = new List(runtime, runtime.elsewhere ?? hostname(), 1_000, chats, questions, new Rests(runtime, chats, folder && join(folder, "next-seen.json")), folder && host ? new Limits(folder, () => host.usage() ?? list.wantsLimits ? host.hidden() : null, () => host.order()) : null, host ? (pane) => ({ ...host.muted(pane) && { quiet: true }, finish: host.finish(pane), parent: host.starter?.(pane), context: host.context?.(pane), plan: host.plan?.(pane), page: host.page?.(pane), handed: host.handed?.(pane) }) : undefined, host ? () => ({ run: host.run(), server: host.server(), others: host.others(), usage: host.usage(), stopped: host.stopped?.offers(), settings: host.settings?.(), pins: host.pins?.all(), ...host.pages && { browses: true, pages: held(host.pages) } }) : undefined, () => host?.pulls?.() ?? true), collie: Collie | null = null): Next {
   const counts = host?.counts, files = new Files([...folder ? [folder] : [], ...host?.kept ?? []]);
-  const browsers = host?.pages && new Browsers(host.pages);
+  const lent = host?.pages && folder ? new Lent(join(folder, "next-page-files")) : null;
+  const browsers = host?.pages && new Browsers(host.pages, async (pane, path) => {
+    const mine = lent?.takes(path);
+    if (mine) return mine;
+    if (runtime.elsewhere) throw new Error("The files of that machine are not on this PC");
+    // a page may stand here though its pane is gone
+    return { path: await files.handed(path, await runtime.running(pane).then(({ folder }) => folder, () => "")) };
+  });
   const writing = new Writing(runtime, chats, list, collie?.agentIn);
   collie?.follow(() => void list.news());
   const pieces = new Pieces(join(folder ?? join(tmpdir(), "ovis"), "next-pieces"));
@@ -536,7 +543,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
       }
       const [found, id, what, entry, n] = PANE.exec(pathname) ?? [];
       if (!found) return failure(404, "not_found", `There is no ${pathname}`);
-      if (what === "browser" && !browsers) return failure(404, "not_found", "No web pages are shown on this PC");
+      if (what === "browser" && !browsers || what === "browser/pieces" && !lent) return failure(404, "not_found", "No web pages are shown on this PC");
       if (what === "terminal" || what === "browser") return failure(426, "upgrade_required", "This is a WebSocket, whose address says who looks and with what room");
       const pane = decodeURIComponent(id!);
       if (what === "changes") return use("GET") ?? changed(pane, searchParams);
@@ -560,15 +567,16 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
         return path ? Response.json({ path } satisfies Uploaded)
           : path === null ? failure(413, "too_large", "A file may have 32 MB") : failure(500, "failed", "The file could not be kept");
       }
-      if (what === "pieces") {
+      if (what === "pieces" || what === "browser/pieces") {
         const [name, of, by, sum] = ["name", "of", "by", "sum"].map((key) => searchParams.get(key) ?? "") as [string, string, string, string], at = Number(searchParams.get("at")), size = Number(searchParams.get("size")), wrong = (): Response => failure(400, "invalid", "This is no piece of a file");
         if (size > MOST_BYTES) return failure(413, "too_large", "A file may have 32 MB");
         if (!/^[\w-]{8,100}$/.test(of) || !/^\w{0,20}$/.test(sum) || !Number.isInteger(size) || !Number.isInteger(at) || at < 0) return wrong();
+        if (what === "browser/pieces") lent!.stays(of);
         const ends = pieces.begins(of, by), waits = typeof ends === "number" ? { waits: ends } : {};
         try {
           const piece = typeof ends === "number" || !searchParams.has("at") ? null : new Uint8Array(await request.arrayBuffer());
           if (at + (piece?.byteLength ?? 0) > size) return wrong();
-          const there = await (piece ? pieces.add(of, sum, size, at, piece, async (whole) => keep((await runtime.running(pane)).folder, name, whole)) : pieces.there(of, sum, size));
+          const there = await (piece ? pieces.add(of, sum, size, at, piece, async (whole) => what === "pieces" ? keep((await runtime.running(pane)).folder, name, whole) : lent!.keep(name, whole, of)) : pieces.there(of, sum, size));
           if (there !== null) return Response.json((typeof there === "number" ? { there, ...waits } : { there: size, path: there }) satisfies Piece);
         } catch { /* as where it is not kept */ } finally { if (typeof ends === "function") ends(); }
         return failure(500, "failed", "The file could not be kept");

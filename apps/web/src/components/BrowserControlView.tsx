@@ -45,15 +45,15 @@ function said(t: Translate, action: ControlAction): string {
  * A dialog that the page has open: its words, and whose they are. An answer takes the page over as a click on it does.
  * Whoever was typing into the page by its `typing` answers with the keyboard, and types there again after that.
  */
-function PageAsks({ dialog, onAnswer, typing }: { dialog: PageDialog; onAnswer: (answer: AnswerDialog) => void; typing: RefObject<HTMLTextAreaElement | null> }) {
+function PageAsks({ dialog, onAnswer, typing, word }: { dialog: PageDialog; onAnswer: (answer: AnswerDialog) => void; typing: RefObject<HTMLTextAreaElement | null>; /** What an input method writes there. */ word: RefObject<object | null> }) {
   const t = useT(), id = useId(), form = useRef<HTMLFormElement>(null);
   useLayoutEffect(() => {
     const page = typing.current, asks = form.current;
-    // an input method that still writes there is not cut short
-    if (page === null || asks === null || document.activeElement !== page || page.value !== "") return;
+    // one that still writes there is not cut short, though nothing of its word is there yet
+    if (page === null || asks === null || document.activeElement !== page || word.current !== null) return;
     asks.querySelector<HTMLElement>("input, [type=submit]")?.focus({ preventScroll: true });
     return () => { if (asks.contains(document.activeElement)) page.focus({ preventScroll: true }); };
-  }, [typing]);
+  }, [typing, word]);
   const [text, setText] = useState(dialog.value ?? "");
   const { kind, from } = dialog, prompt = kind === "prompt", leave = kind === "leave";
   const answer = (accept: boolean): void => onAnswer({ kind: "answer-dialog", dialog: dialog.id, accept, ...(accept && prompt ? { text } : {}) });
@@ -151,7 +151,7 @@ export function BrowserControlView({ state, onInput, onHandBack }: BrowserContro
         {control.window && <button type="button" className="btn browser-control-window ms-auto min-w-0 max-w-full" onClick={() => onInput({ kind: "close-window" }, front)}><span className="min-w-0 truncate">{t("Close the window")}</span></button>}
         {person && <button type="button" className="btn browser-control-back ms-auto min-w-0 max-w-full" onClick={onHandBack}><span className="min-w-0 truncate">{t("Let the agent continue")}</span></button>}
       </div>
-      {control.dialog && <PageAsks key={control.dialog.id} dialog={control.dialog} onAnswer={(answer) => onInput(answer, undefined)} typing={typing} />}
+      {control.dialog && <PageAsks key={control.dialog.id} dialog={control.dialog} onAnswer={(answer) => onInput(answer, undefined)} typing={typing} word={word} />}
       <div className="browser-control-page relative w-full flex-none cursor-default overflow-hidden bg-[var(--pdf-page)] focus-within:[outline:var(--ring)]" data-remote-keys=""
         style={{ aspectRatio: `${width} / ${height}` }}
         onPointerDown={onPointerDown} onWheel={onWheel}>

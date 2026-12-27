@@ -890,7 +890,7 @@ const SURFACE_SPECS = [
     name: "browser.click",
     category: "browser",
     access: "write",
-    description: "Click an element of the controlled page by selector, or a point { x, y } of it as the latest browser.screenshot shows it.",
+    description: "Click an element of the controlled page by selector, or a point { x, y } of it as the latest browser.screenshot shows it. Where the answer has file, the page asks for one: only the person can give it, after browser.hand_over.",
     schema: z.strictObject({
       ...BROWSER_DRIVER_FIELDS,
       selector: NON_EMPTY.optional(),
@@ -961,7 +961,7 @@ const SURFACE_SPECS = [
     name: "browser.hand_over",
     category: "browser",
     access: "write",
-    description: "Give the controlled page to the person for what is theirs to do: a sign-in, a code, a password, the last press that pays, sends an application, posts or deletes. They are told on their devices. You can neither act on the page nor read it until they give it back: then wait with the shell command `ovis sdk follow PANEL_ID`, or browser.state with after.",
+    description: "Give the controlled page to the person for what is theirs to do: a sign-in, a code, a password, a file that the page asks for, the last press that pays, sends an application, posts or deletes. They are told on their devices. You can neither act on the page nor read it until they give it back: then wait with the shell command `ovis sdk follow PANEL_ID`, or browser.state with after.",
     schema: z.strictObject({
       ...BROWSER_DRIVER_FIELDS,
       reason: NON_EMPTY.max(MAX_REASON).meta({ description: "What the person is to do, in their language: one line of plain text, without an address. Their alerts show it." }),

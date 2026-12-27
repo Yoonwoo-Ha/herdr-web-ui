@@ -7,10 +7,11 @@ import { More } from "../more.tsx";
 import { Clear, SEARCH, TOOL, useNarrow } from "../parts.tsx";
 import { t } from "./words.ts";
 import { type Face, Faces, next } from "./faces.tsx";
-import { alike, documentsIn, editOf, folderOf, linkToFile, lostBy, lostNow, madeNow, MOST_NAMED, make, nameOf, namedIn, sizeOf } from "./files.ts";
+import { alike, editOf, folderOf, linkToFile, lostBy, lostNow, madeNow, MOST_NAMED, make, nameOf, sizeOf } from "./files.ts";
 import { type BoxProps, Frame, ROW } from "./frame.tsx";
 import { wasOpened } from "./open.ts";
 import { useChanges } from "./use-changes.ts";
+import { useNamed } from "./use-named.ts";
 import { useOpened } from "./use-opened.ts";
 
 /** How somebody left a folder: a file was opened from it, and they come back. */
@@ -122,14 +123,7 @@ const Line = ({ depth = 0, children }: { depth?: number; children: ReactNode }) 
 
 /** What has `words` in its name below the folder, the likeliest first; of its `documents` all that have them in their path. `entered`: the words that Enter was pressed for before this was known. */
 function Found({ pc, pane, folder, words, documents, reads, hidden, list, entered, markOf }: Pick<BoxProps, "pc" | "pane"> & { markOf: Tree["markOf"]; folder: Folder; words: string; documents: boolean; reads: number; hidden: boolean; list: RefObject<HTMLUListElement | null>; entered: RefObject<string> }) {
-  const [found, setFound] = useState<{ of: string; files: readonly string[] | string; /** Not all documents were looked at, but so many. */ first?: number | undefined } | null>(null);
-  useEffect(() => {
-    const over = new AbortController(), tell = (files: readonly string[] | string, first?: number): void => { if (!over.signal.aborted) setFound({ of: words, files, first }); };
-    const asked = documents ? () => documentsIn(pc.address, pane.id, folder.path, !hidden, over.signal).then((all) => typeof all === "string" ? tell(all) : tell(all.files.filter((path) => path.normalize("NFC").toLowerCase().includes(words.normalize("NFC").toLowerCase())), all.more ? all.files.length : undefined))
-      : () => namedIn(pc.address, pane.id, folder.path, words, !hidden, over.signal).then((files) => tell(files));
-    const wait = setTimeout(() => void asked().catch((error: unknown) => tell(lostBy(pc, error))), words ? 150 : 0);
-    return () => { clearTimeout(wait); over.abort(); };
-  }, [pc.address, pane.id, folder, words, hidden, documents, reads]);
+  const found = useNamed(pc, pane.id, folder.path, words, !hidden, documents, folder, reads);
   useEffect(() => {
     if (!words || found?.of !== words || entered.current !== words) return;
     entered.current = "";

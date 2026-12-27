@@ -17,7 +17,7 @@ function put(path: string, text: string | Uint8Array = "secret"): string {
   return path;
 }
 // there no link is followed, wherever it leads
-const WINDOWS = process.platform === "win32", links = (path: string, code: string): string => WINDOWS && /^(?:docs|notes\.md|settings\.txt|out)(?:\/|$)/.test(path) ? "link" : code;
+const WINDOWS = process.platform === "win32", links = (path: string, code: string): string => WINDOWS && /^(?:docs|notes\.md|settings\.txt|out|(?:newest|harmless)\.pdf)(?:\/|$)/.test(path) ? "link" : code;
 const files = new Files([own]);
 const pay = put(join(shop, "src/pay.ts"), "one\n"), tag = async (path: string) => (await files.read(path, shop)).headers.get("etag")!;
 const why = async (work: Promise<unknown>): Promise<unknown> => work.then(() => "given", (error: unknown) => error instanceof Refused ? error.code : (error as NodeJS.ErrnoException).code);
@@ -34,6 +34,16 @@ it("gives nobody a key, a password or Ovis's own records, whatever the path look
   expect(await why(files.read("second.md", shop))).toBe("linked");
   expect(await why(files.read("src/pay.ts", ""))).toBe("invalid");
   expect(await why(files.read("nothing.md", shop))).toBe("ENOENT");
+});
+
+it("hands a program no file that it would not give somebody to read, and names any other by where it really lies", async () => {
+  const cv = put(join(home, "docs/cv.pdf"), "%PDF"), key = put(join(home, ".ssh/id"));
+  symlinkSync(cv, join(shop, "newest.pdf"));
+  symlinkSync(key, join(shop, "harmless.pdf"));
+  for (const path of ["newest.pdf", "../docs/cv.pdf", "~/docs/cv.pdf", cv]) expect([path, await files.handed(path, shop).catch(({ code }: Refused) => code)]).toEqual([path, links(path, cv)]);
+  // of a pane that is gone nobody knows the folder: a whole path is one all the same
+  expect([await files.handed(cv, ""), await why(files.handed("docs/cv.pdf", ""))]).toEqual([cv, "invalid"]);
+  for (const [path, code] of [["harmless.pdf", "secret"], ["~/.ssh/id", "secret"], [join(own, "device"), "secret"], ["../docs", "no_file"], ["none.pdf", "ENOENT"]] as const) expect([path, await why(files.handed(path, shop))]).toEqual([path, links(path, code)]);
 });
 
 it.skipIf(WINDOWS)("never waits for a pipe, nor reads a device", async () => {

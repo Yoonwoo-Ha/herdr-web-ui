@@ -10,7 +10,7 @@ export type Seen = Pick<Page, "front"> | null;
 export type Room = Omit<Extract<BrowserInput, { type: "size" }>, "type">;
 /** What a person does with the page as a whole. */
 export type Act = "take" | "give" | "close" | "back" | "forward" | "reload";
-export type Ask = { type: Act } | Extract<BrowserInput, { type: "open" | "close_window" | "answer" | "pick" }>;
+export type Ask = { type: Act } | Extract<BrowserInput, { type: "open" | "close_window" | "answer" | "pick" | "files" | "read" }>;
 
 /** What a person is shown of the page beside a pane, and of the connection. */
 export interface Shown {
@@ -55,6 +55,8 @@ export class BrowserLine {
   #losing: ReturnType<typeof setTimeout> | undefined;
   /** Asked for before there was a connection: the one thing that waits for it. */
   #wants: Ask | null = null;
+  /** The files that a field was given last, until the PC says what became of that: they may not have come there. */
+  #given: Extract<Ask, { type: "files" }> | null = null;
   /** Where the page was as it was sent elsewhere, whether it has rested there, and whether it has begun to go since: it may only load on what was there. */
   #left = { url: "", rested: false, goes: false };
   /** Who waits for what is marked, by the number that was asked with, and the last one of these: each goes with its answer. */
@@ -117,13 +119,16 @@ export class BrowserLine {
   readonly seen = (): Seen => { const { drawn } = this.#shown; return drawn && { front: drawn.front }; };
   /** Says so itself of what it was not asked for, or null that this is read. */
   readonly fails = (failed: Shown["failed"]): void => this.#show({ failed });
-  readonly ask = (what: Ask): void => {
+  /** As `say`. An address goes out all the same, once there is a connection, and so do files, also once more, where the field still asks for them then. */
+  readonly ask = (what: Ask): boolean => {
     this.fails(null);
+    if (what.type === "files") this.#given = what;
     const said = this.say(what), { page } = this.#shown;
-    if (what.type !== "open") return;
+    if (what.type !== "open") return said;
     this.#wants = said ? null : what;
     this.#left = { url: page?.url ?? "", rested: page?.loading === false, goes: false };
     this.#show({ sent: what.url });
+    return said;
   };
   /** The text that is marked in the page: "" where none is, null where it could not be read. */
   readonly copied = (): Promise<string | null> => new Promise((give) => {
@@ -188,8 +193,12 @@ export class BrowserLine {
     }
     const word = BrowserWord.safeParse(JSON.parse(data)).data;
     if (word?.type === "copied") this.#copies.get(word.n)?.(word.text);
-    if (word?.type === "failed") this.#show({ failed: word.why });
+    if (word?.type === "failed") {
+      this.#show({ failed: word.why });
+      if (word.why === "file") this.#given = null;
+    }
     if (word?.type !== "page") return;
+    if (word.page?.file?.id !== this.#given?.file) this.#given = null;
     clearTimeout(this.#losing);
     this.#losing = undefined;
     const blank = !word.page || word.page.blank;
@@ -203,7 +212,7 @@ export class BrowserLine {
     if (this.#greeted !== null) return;
     this.#greeted = Date.now();
     this.size(this.#room);
-    if (this.#wants) this.ask(this.#wants);
+    for (const what of [this.#given, this.#wants]) if (what) this.ask(what);
   }
   #hasLeft({ url, loading }: Page): boolean {
     const left = this.#left;

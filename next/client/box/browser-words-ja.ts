@@ -10,6 +10,14 @@ export const ja: Words = {
   says: (site) => `${site} からのメッセージ`, thisPage: "このページ", yourAnswer: "回答", ok: "OK",
   leavesPage: "このページを離れますか？", mayBeLost: "入力した内容が失われる可能性があります。", stay: "とどまる", leave: "離れる",
   yourChoice: "選択", notListed: (more) => `ほかに ${more} 件あります。リストを閉じ、先頭の文字を入力して選んでください`,
+  chooseFile: "ファイルを選択", chooseFiles: "ファイルを選択（複数可）", chooseFolder: "フォルダーを選択", noFolder: "ページがフォルダー全体を求めていますが、Ovis はフォルダーを渡せません。",
+  fromDevice: "このデバイスから…", onPc: (pc) => `または ${pc} にあるファイルの名前かパス`,
+  uploading: "アップロード中…", notUploaded: "アップロードできませんでした。もう一度お試しください。", tooLarge: (files) => `大きすぎます: ${files}。1 ファイル 32 MB までです。`, onlySoMany: (n) => `ページに一度に渡せるファイルは ${n} 件までです。`,
+  did: {
+    saving: ({ name }) => `${name} を保存中…`, saved: ({ name, folder, pc }) => `${name} を ${pc} の ${folder} に保存しました`, unsaved: ({ name, pc }) => `${name} を ${pc} に保存できませんでした`,
+    large: ({ name, most }) => `${name} は ${most / 2 ** 30} GB を超えるため保存しませんでした`, many: ({ most }) => `ページが一度に保存できるファイルは ${most} 件までです。続けて保存するには、ページでもう一度押してください`,
+    windows: ({ most }) => `ページが開けるウィンドウは ${most} 個までです。さらに開くには、先に 1 つ閉じてください`,
+  },
   terminalClosed: "このページを開いたターミナルは閉じています",
   noPage: "まだ開いているページはありません", opensOn: (pc) => `上にアドレスを入力すると、${pc} のブラウザーで開きます。`, showsToo: (agent) => `${agent} が開いたページもここに表示されます。`,
   pageClosed: "このページは閉じています。", onlyWatches: "このデバイスは閲覧のみのため、ページは表示されません。",
@@ -17,6 +25,6 @@ export const ja: Words = {
   lost: "接続が切れました。再接続中…",
   failed: {
     browser: "その PC でブラウザーを起動できませんでした。Chrome、Edge、Brave のいずれかがインストールされているか確認してください。", full: "その PC で開けるページ数の上限です。先に 1 つ閉じてください。", address: "ウェブページのアドレスではありません。例: example.com",
-    gone: "ページは閉じられました。", stuck: "ページが応答しないため、今は何も送っていません。", failed: "うまくいきませんでした。もう一度お試しください。",
+    gone: "ページは閉じられました。", stuck: "ページが応答しないため、今は何も送っていません。", file: "ページにそのファイルを渡せませんでした。ファイルがあるか、Ovis が開けるファイルか確認してください。", failed: "うまくいきませんでした。もう一度お試しください。",
   },
 };

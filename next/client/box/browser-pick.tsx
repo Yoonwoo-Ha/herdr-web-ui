@@ -5,7 +5,7 @@ import type { Page } from "./browser-line.ts";
 import { t } from "./browser-words.ts";
 
 type Pick = NonNullable<Page["pick"]>;
-interface Picks { pick: Pick; takes: Takes; /** With what they choose, or without a value once it closes. */ picks: (value?: string) => void; /** The keyboard is the page's again. */ back: () => void }
+interface Picks { pick: Pick; takes: Takes; /** With what they choose, or without a value once it closes. Whether the page is told of it: without a connection it is not. */ picks: (value?: string) => boolean; /** The keyboard is the page's again. */ back: () => void }
 
 const LOOK = "absolute border border-hair-strong bg-pop text-sm outline-none", parts = (part: number): string => `${part * 100}%`;
 /** Letters that follow each other within that time are of one word. */
@@ -25,20 +25,23 @@ function useKeys(one: RefObject<HTMLElement | null>, { takes, picks, back }: Pic
 
 /** What a field of the page would open. Its browser shows that in a window of its own, which is in no picture: so it stands here, where the field is, over the picture that it lies in. */
 export function PagePick({ picks, ...given }: Picks) {
-  const [over, setOver] = useState(false), done = useRef(false), ends = (value?: string): void => {
-    if (done.current) return;
+  const [over, setOver] = useState(false), done = useRef(false), ends = (value?: string): boolean => {
+    // it stays there for whoever chooses while there is no connection
+    if (done.current || !picks(value)) return false;
     done.current = true;
     setOver(true);
-    picks(value);
+    return true;
   };
-  return over ? null : given.pick.kind === "list" ? <List {...given} picks={ends} /> : <Field {...given} picks={(value) => { if (value === undefined) ends(); else picks(value); }} />;
+  return over ? null : given.pick.kind === "list" ? <List {...given} picks={ends} /> : <Field {...given} picks={(value) => value === undefined ? ends() : picks(value)} />;
 }
 
 /** A date, a time or a colour, as the browser of this device has one chosen. The page gets each that is whole, as it would there. */
 function Field(given: Picks) {
   const { pick: { kind, value, min, max, step, x, y, width, height }, picks, back } = given, input = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
-    const field = input.current!, chosen = (): void => picks(field.value);
+    let has = value;
+    // what the page is not told of is not shown as if it had it
+    const field = input.current!, chosen = (): void => { if (picks(field.value)) has = field.value; else field.value = has; };
     field.addEventListener("change", chosen);
     return () => field.removeEventListener("change", chosen);
   }, []);

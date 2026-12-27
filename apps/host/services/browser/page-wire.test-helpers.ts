@@ -8,7 +8,8 @@
  * `open` is called; `failAttach` makes the next one fail. `stops` counts the pages on their way that were stopped.
  */
 import { CONTROL_VIEWPORT } from "../../../../packages/protocol/browser-control.ts";
-import type { CdpEvent, CdpReply, ControlledPage, InputCall, PageView, PageWire } from "./headless-page.ts";
+import type { CdpEvent, CdpReply } from "./chrome-pipe.ts";
+import type { ControlledPage, InputCall, PageView, PageWire } from "./headless-page.ts";
 
 /** Input as a test reads it, one line for each thing done: `click 5,6`, `scroll 0,120`, `type hi`, `press Enter`. */
 export const inputLines = (calls: readonly InputCall[]): string[] => calls.flatMap(([method, params]) => {
@@ -32,8 +33,8 @@ export function fakePage(url: string, sent: (line: string) => void, given: Parti
     view: async (next) => { view = next; sent(next === null ? "view its own" : `view ${next.width}x${next.height}@${next.sharpness}`); },
     input: async (calls) => { for (const line of inputLines(calls)) sent(line); },
     go: async (to) => sent(typeof to === "string" ? to : `go ${to.url}`), navigate: async (to) => sent(`navigate ${to}`), look: async () => undefined,
-    evaluate: async () => ({ url, title: "App", text: "", cut: false, elements: [] }), screenshot: async () => ({ data: "", ...size() }), opened: async () => null, close: () => sent("closed"),
-    windows: () => [], front: () => page, dialog: () => undefined, answer: async () => false, waitsFor: () => false,
+    evaluate: async () => ({ url, title: "App", text: "", cut: false, elements: [] }), screenshot: async () => ({ data: "", ...size() }), opened: async () => null, file: () => undefined, gives: async () => false, close: () => sent("closed"),
+    windows: () => [], front: () => page, dialog: () => undefined, answer: async () => false, isSaving: () => false, note: () => undefined, reads: () => undefined, waitsFor: () => false,
     ...given,
   };
   return page;

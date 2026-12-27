@@ -189,9 +189,14 @@ export function drives(canvas: HTMLElement, field: HTMLTextAreaElement, { say, s
     const button = buttons.get(event.button);
     if (buttons.delete(event.button)) point("up", event, button);
   };
+  /** The last press was on something else. One that follows it at once belongs to that, as to a file in a list that lay over the page. */
+  let elsewhere = false;
+  on(window, "mousedown", ({ detail, target }) => { if (detail < 2) elsewhere = target !== canvas; });
+  on(window, "blur", () => { elsewhere = false; });
   on(canvas, "mousedown", (event) => {
     // or the field would lose the keyboard. An input method shows what it offers beside that
     event.preventDefault();
+    if (elsewhere && event.detail > 1) return;
     const { left, top } = field.offsetParent!.getBoundingClientRect();
     Object.assign(field.style, { left: `${event.clientX - left}px`, top: `${event.clientY - top}px` });
     field.focus({ preventScroll: true });

@@ -15,7 +15,7 @@ import { copyTold } from "../copy.ts";
 import { cameAlone, go, overlays } from "../go.ts";
 import { useHanded } from "../handed.ts";
 import { press, useKey, written } from "../keys.ts";
-import { type Attached, openedIn, uuid } from "../outbox.ts";
+import { type Attached, openedIn } from "../outbox.ts";
 import { useNow } from "../parts.tsx";
 import { isOn, linkTo, pcOf, questionIn } from "../pcs.ts";
 import { isHeic } from "../photo.ts";
@@ -24,7 +24,7 @@ import { oldName } from "../remember.ts";
 import { runOf } from "../run.ts";
 import type { FaceProps } from "../screens/pane.tsx";
 import { subscribeSettings, touch } from "../settings.ts";
-import { fitting, uploadTo } from "../upload.ts";
+import { carry, fitting } from "../upload.ts";
 import { afresh, whole } from "../whole.ts";
 import { type Use, used } from "../used.ts";
 import { brought, useViewEnds } from "../view.ts";
@@ -194,8 +194,6 @@ const Said = ({ children }: { children: ReactNode }) =>
 
 /** A short cut is over before anybody could read of it. */
 const SAY_MS = 1_500, DIM_MS = 4_000;
-/** So long after the last piece of a file that arrived it is given up. */
-const UPLOADS_MS = 60_000;
 
 /** What stands between a person and the terminal, over its first lines, one under another: nothing here moves it. */
 function Notices({ children, ...given }: Parameters<typeof said>[0] & { children: ReactNode }) {
@@ -343,22 +341,12 @@ function Under({ box, at, pc, drafts, draftKey, room, keys, front, finding, quot
     const { fit, large } = fitting(files), tell = (trouble = "", same = ""): void => box.note([trouble, large && t.tooLarge(large), same && t.unchanged(same)].filter(Boolean).join(" · ") || null);
     if (fit.length === 0) return tell();
     box.note(t.uploading, true);
-    const all: Attached[] = [], unread: string[] = [], id = uuid();
+    const all: Attached[] = [], unread: string[] = [];
     afresh();
     for (const file of fit) await whole(file).then((file) => { all.push({ name: file.name, file }); }, () => { unread.push(file.name); });
     const left = unread.length > 0 ? t.unread(unread.join(", ")) : "";
     if (all.length === 0) return tell(left);
-    let done: boolean | null = null, most = 0;
-    // a cut costs only what was on its way then
-    for (let last = Date.now(); done === null && Date.now() - last < UPLOADS_MS;) {
-      done = await uploadTo(at, all, id, () => true, (part) => {
-        if (part <= most) return;
-        most = part;
-        last = Date.now();
-        box.note(`${t.uploading} ${Math.floor(part * 100)} %`, true);
-      });
-      if (done === null) await new Promise((resolve) => setTimeout(resolve, SAY_MS));
-    }
+    const done = await carry(at, all, () => true, (part) => box.note(`${t.uploading} ${Math.floor(part * 100)} %`, true));
     // a line break in it would be an Enter
     if (!done || all.some(({ path }) => CONTROL.test(path!))) return tell(t.notUploaded);
     tell(left, all.filter(({ file, path }) => isHeic(file) && !path!.endsWith(".jpg")).map(({ name }) => name).join(", "));

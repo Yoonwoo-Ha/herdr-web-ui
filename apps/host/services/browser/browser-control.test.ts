@@ -1,14 +1,14 @@
 import { describe, expect, it, jest } from "bun:test";
 import { createHash } from "node:crypto";
 import { connect } from "node:net";
-import { KEY_HEADER, PERSON_HOLD_MS, type AgentAction, type ControlFrame, type PageDialog } from "../../../../packages/protocol/browser-control.ts";
+import { KEY_HEADER, PERSON_HOLD_MS, type AgentAction, type ControlFrame, type PageDialog, type PageFile } from "../../../../packages/protocol/browser-control.ts";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import { CLOSE_ENDED, fromElsewhere } from "./agent-cdp-server.ts";
 import { ActionFailed, BrowserControls } from "./browser-control.ts";
 import { BrowserPanels, type PanelRefusal } from "./browser-panels.ts";
-import type { ControlledPage, InputCall, OpenPage, PageView, PageWindow } from "./headless-page.ts";
+import { type ControlledPage, type InputCall, IsFile, type OpenPage, type PageView, type PageWindow } from "./headless-page.ts";
 import { DialogOpen } from "./page-dialogs.ts";
 import { coming, fakePage, fakeWire, inputLines } from "./page-wire.test-helpers.ts";
 import { pane, roster } from "./roster.test-helpers.ts";
@@ -712,6 +712,77 @@ describe("the control ends", () => {
   }));
 });
 
+describe("a page that nobody uses", () => {
+  const MINUTE = 60_000, HOUR = 60 * MINUTE;
+  /** one that an agent drives, and the time in the test's hands */
+  const driven = (run: (test: Awaited<ReturnType<typeof setup>> & { key: string; fake: ReturnType<typeof pages>; closed: () => boolean }) => Promise<void>) => withTempDir("ovis-control-", async (dir) => {
+    jest.useFakeTimers();
+    try {
+      const fake = pages(), test = await setup(dir, fake.open), { key } = await test.controls.start(test.panelId, "w1:p1");
+      await run({ ...test, key, fake, closed: () => fake.opened[0]!.closed });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+  const ofIts = (more: Partial<HerdrPane>): HerdrPane[] => [{ ...TWO_TABS[0]!, ...more }, ...TWO_TABS.slice(1)];
+
+  it("is closed after three hours. Its panel stays, where its agent starts anew once it has heard that", () => driven(async ({ controls, panels, panelId, key, fake, closed }) => {
+    jest.advanceTimersByTime(3 * HOUR - 1);
+    expect(closed()).toBe(false);
+    jest.advanceTimersByTime(1);
+    expect([closed(), jest.getTimerCount()]).toEqual([true, 0]);
+    await refused(controls.act(panelId, key, { kind: "read" }), "browser_control_ended");
+    expect(panels.get(panelId).url).toBe("http://localhost:5173/");
+    await controls.start(panelId, "w1:p1");
+    expect([fake.opened[1]!.closed, fake.opened[1]!.url()]).toEqual([false, "http://localhost:5173/"]);
+    // the hours of the one before are not its own
+    jest.advanceTimersByTime(3 * HOUR - 1);
+    expect(fake.opened[1]!.closed).toBe(false);
+  }));
+
+  for (const [when, begins] of [
+    ["a person has it", async ({ controls, panelId }) => { controls.take(panelId); return () => { controls.handBack(panelId); }; }],
+    ["it waits for a person", async ({ controls, panelId, key }) => { await controls.handOver(panelId, key, "Sign in"); return () => { controls.handBack(panelId); }; }],
+    ["a window shows it", async ({ controls, panelId }) => { await controls.resize(panelId, { width: 700, height: 500, sharpness: 1 }); return () => { void controls.resize(panelId, null); }; }],
+    ["its agent works", async ({ roster }) => { roster(ofIts({ agent_status: "working" })); return () => { roster(TWO_TABS); }; }],
+    ["its agent asks something", async ({ roster }) => { roster(ofIts({ agent_status: "blocked" })); return () => { roster(TWO_TABS); }; }],
+    ["its agent waits for what it has begun", async ({ roster }) => { roster(ofIts({ background_wait: true })); return () => { roster(TWO_TABS); }; }],
+    ["nobody knows what its agent does", async ({ roster }) => { roster(null); return () => { roster(TWO_TABS); }; }],
+    ["it saves a file, though it has saved another one since", async ({ fake }) => { const page = fake.opened[0]!; page.isSaving = () => true; page.note = () => ({ id: "2", kind: "saved", name: "b.zip" }); return () => { page.isSaving = () => false; }; }],
+  ] satisfies [string, (test: Parameters<Parameters<typeof driven>[0]>[0]) => Promise<() => void>][]) it(`stays for as long as ${when}, and for three hours after`, () => driven(async (test) => {
+    const ends = await begins(test);
+    jest.advanceTimersByTime(24 * HOUR);
+    ends();
+    jest.advanceTimersByTime(3 * HOUR - 1);
+    expect(test.closed()).toBe(false);
+    jest.advanceTimersByTime(1);
+    expect(test.closed()).toBe(true);
+  }));
+
+  it("stays for three hours after what an agent or a tool did there last, or a window that showed it for a moment", () => driven(async ({ controls, panelId, key, closed }) => {
+    const tool = controls.connectCdp(panelId, key, { send: () => undefined, close: () => undefined });
+    const uses: (() => unknown)[] = [
+      () => controls.act(panelId, key, { kind: "read" }), () => tool.handle(JSON.stringify({ id: 1, method: "Browser.getVersion" })), () => controls.state(panelId),
+      async () => { await controls.resize(panelId, { width: 700, height: 500, sharpness: 1 }); await controls.resize(panelId, null); },
+    ];
+    for (const use of [...uses, () => undefined]) {
+      jest.advanceTimersByTime(3 * HOUR - MINUTE);
+      expect(closed()).toBe(false);
+      await use();
+    }
+    jest.advanceTimersByTime(MINUTE);
+    expect(closed()).toBe(true);
+  }));
+
+  it("stays while its agent waits to hear of it, though that began to only just before the three hours were over", () => driven(async ({ controls, panelId, closed }) => {
+    const { seq } = await controls.state(panelId, undefined, undefined, true);
+    jest.advanceTimersByTime(3 * HOUR - 1);
+    const waits = controls.state(panelId, seq, undefined, true);
+    jest.advanceTimersByTime(25_000);
+    expect([closed(), (await waits).control?.holder]).toEqual([false, "agent"]);
+  }));
+});
+
 describe("the page's size", () => {
   const WINDOW: PageView = { width: 900, height: 600, sharpness: 2 };
 
@@ -1218,6 +1289,12 @@ describe("review round 2", () => {
     }
   }));
 
+  it("says of an address that leads to a file that it is one, and not that the page failed", () => withTempDir("ovis-control-", async (dir) => {
+    const fake = pages(), { controls, panelId } = await setup(dir, fake.open), { key } = await controls.start(panelId, "w1:p1");
+    fake.opened[0]!.navigate = async () => { throw new IsFile(); };
+    await refused(controls.act(panelId, key, { kind: "navigate", url: "https://example.com/report.zip" }), "browser_leads_to_file");
+  }));
+
   it("drives a panel of a site", () => withTempDir("ovis-control-", async (dir) => {
     const fake = pages();
     const { controls, panels } = await setup(dir, fake.open);
@@ -1348,11 +1425,13 @@ describe("a window that the page opens", () => {
       const tools = [await tool(cdp!.url, key), await tool(cdp!.url, key)];
       expect(page.opens(SIGN_IN).ready).toBeUndefined();
       for (const one of tools) await one.attached();
-      const { targetId, ready } = page.opens(SIGN_IN), before = (which: number) => Promise.race([ready!.then(() => "ready"), Promise.resolve(which)]);
-      for (const [nth, one] of tools.entries()) {
+      const { targetId, ready } = page.opens(SIGN_IN);
+      let isReady = false;
+      void ready!.then(() => { isReady = true; });
+      for (const one of tools) {
         const session = () => one.messages.findLast(({ method }) => method === "Target.attachedToTarget")!.params!;
         await soon(() => (session()["targetInfo"] as { targetId: string }).targetId === targetId);
-        expect([await before(nth), session()["waitingForDebugger"]]).toEqual([nth, true]);
+        expect([isReady, session()["waitingForDebugger"]]).toEqual([false, true]);
         await one.call("Runtime.runIfWaitingForDebugger", {}, session()["sessionId"] as string);
       }
       await ready;
@@ -1420,6 +1499,20 @@ describe("a window that the page opens", () => {
     expect(known()).toEqual(["the page", "http://localhost:5173/", "target-1"]);
   }));
 });
+
+it("tells the agent that a field asks for a file now, and nobody but the person of one in a page that they have", () => withTempDir("ovis-control-", async (dir) => {
+  const fake = pages(), { controls, panelId } = await setup(dir, fake.open), { key } = await controls.start(panelId, "w1:p1"), page = fake.opened[0]!;
+  const file: PageFile = { id: "3", from: "jobs.example", takes: ".pdf" }, control = async (agent: boolean) => (await controls.state(panelId, undefined, undefined, agent)).control!;
+  page.file = () => file;
+  expect(await controls.act(panelId, key, { kind: "click", selector: "#cv" })).toEqual({ kind: "done", url: "http://localhost:5173/", title: "Test page", file });
+  expect((await control(true)).file).toEqual(file);
+  await controls.handOver(panelId, key, "Choose your CV");
+  expect(["file" in await control(true), (await control(false)).file]).toEqual([false, file]);
+  controls.handBack(panelId);
+  // as of a dialog, it hears of it whichever window stands in front
+  page.opens("https://accounts.example/");
+  expect(await control(true)).toMatchObject({ window: true, file });
+}));
 
 describe("a dialog that the page opens", () => {
   const confirm: PageDialog = { id: "7", kind: "confirm", from: "shop.example", says: "Pay 30?" }, prompt: PageDialog = { id: "8", kind: "prompt", from: "shop.example", says: "Your name?", value: "" };

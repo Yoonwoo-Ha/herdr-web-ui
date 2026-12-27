@@ -93,6 +93,13 @@ export class Files {
     } finally { if (!streams) await file.close(); }
   }
 
+  /** Where the file at `path` stands, for a program that reads it as the person has asked it to: none that `read` would not give. */
+  async handed(path: string, folder: string): Promise<string> {
+    const real = await this.reach(path, folder);
+    await (await this.#open(real, constants.O_RDONLY)).close();
+    return real;
+  }
+
   /** The page at `path`, as `read` gives a file and as a text too, with what it shows from its own folder put into it: nothing that `read` would not give, and nothing that only a link leads to. */
   async page(path: string, folder: string | null, known: string | null = null): Promise<Response> {
     const page = await this.reach(path, folder ?? ""), bytes = await this.#whole(page, MOST_TEXT);

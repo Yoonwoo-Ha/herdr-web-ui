@@ -10,6 +10,14 @@ export const zh: Words = {
   says: (site) => `来自 ${site} 的消息`, thisPage: "此页面", yourAnswer: "回答", ok: "确定",
   leavesPage: "要离开此页面吗？", mayBeLost: "你填写的内容可能会丢失。", stay: "留下", leave: "离开",
   yourChoice: "选择", notListed: (more) => `还有 ${more} 项未显示。请关闭列表，输入开头的文字来选择`,
+  chooseFile: "选择文件", chooseFiles: "选择文件（可多选）", chooseFolder: "选择文件夹", noFolder: "页面需要整个文件夹，而 Ovis 无法提供文件夹。",
+  fromDevice: "从此设备选择…", onPc: (pc) => `或输入 ${pc} 上文件的名称或路径`,
+  uploading: "正在上传…", notUploaded: "未能上传。请重试。", tooLarge: (files) => `文件太大：${files}。单个文件最大 32 MB。`, onlySoMany: (n) => `一次最多可以给页面 ${n} 个文件。`,
+  did: {
+    saving: ({ name }) => `正在保存 ${name}…`, saved: ({ name, folder, pc }) => `${name} 已保存到 ${pc} 的 ${folder}`, unsaved: ({ name, pc }) => `无法将 ${name} 保存到 ${pc}`,
+    large: ({ name, most }) => `${name} 超过 ${most / 2 ** 30} GB，未保存`, many: ({ most }) => `页面一次最多可以保存 ${most} 个文件。要继续保存，请在页面上再按一次`,
+    windows: ({ most }) => `页面最多可以打开 ${most} 个窗口。要再打开，请先关闭一个`,
+  },
   terminalClosed: "打开此页面的终端已关闭",
   noPage: "这里还没有打开页面", opensOn: (pc) => `在上方输入地址，就会在 ${pc} 的浏览器中打开。`, showsToo: (agent) => `${agent} 打开的页面也会显示在这里。`,
   pageClosed: "此页面已关闭。", onlyWatches: "此设备只能查看，因此不显示页面。",
@@ -17,6 +25,6 @@ export const zh: Words = {
   lost: "连接已断开。正在恢复…",
   failed: {
     browser: "无法在那台电脑上启动浏览器。请检查是否安装了 Chrome、Edge 或 Brave。", full: "那台电脑打开的页面已达上限。请先关闭一个。", address: "这不是网页地址。例如 example.com。",
-    gone: "页面已关闭。", stuck: "页面没有响应，因此暂时不再向它发送内容。", failed: "未能成功。请重试。",
+    gone: "页面已关闭。", stuck: "页面没有响应，因此暂时不再向它发送内容。", file: "未能把该文件交给页面。请检查文件是否存在，以及 Ovis 是否可以打开它。", failed: "未能成功。请重试。",
   },
 };

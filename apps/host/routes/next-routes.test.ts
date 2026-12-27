@@ -121,6 +121,15 @@ it("tells what the pages are that a person has to a window of Ovis alone, and to
   expect((await ask(window, "PUT"))[0]).toBe(405);
 }));
 
+it("lets a window of Ovis alone hand over a file for a web page, and no program", () => withTestServer({ token: "secret", machines: false }, async ({ port, context: { services: { devices } } }) => {
+  const send = (headers: Record<string, string>) => fetch(`http://127.0.0.1:${port}/v1/panes/p/browser/pieces?${new URLSearchParams({ name: "cv.pdf", of: "of-one-file", by: "w", size: "3", at: "0" })}`, { method: "POST", headers: { authorization: "Bearer secret", ...headers }, body: "one" }).then(async (answer) => [answer.status, await answer.json()] as const);
+  const window = { origin: `http://127.0.0.1:${port}` };
+  for (const program of [{}, { ...window, "x-ovis-client": "sdk" }]) expect(await send(program)).toMatchObject([403, { error: { code: "browser_control_person_only" } }]);
+  expect(await send({ ...window, authorization: `Device ${devices.pair(devices.startPairing().code, "Viewer", "watch")!.token}` })).toMatchObject([403, { error: { code: "read_only" } }]);
+  // this PC shows no pages
+  expect(await send(window)).toMatchObject([404, { error: { code: "not_found" } }]);
+}));
+
 it("says in words that a line is one, and that a PC without a browser of its own shows no page", () => withTestServer({ token: "secret", machines: false }, async ({ port }) => {
   const ask = async (what: string): Promise<unknown[]> => {
     const answer = await fetch(`http://127.0.0.1:${port}/v1/panes/p/${what}`, { headers: { authorization: "Bearer secret" } });

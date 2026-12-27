@@ -6,6 +6,9 @@
  */
 import { MAX_SELECTOR } from "../../../../packages/protocol/browser-control.ts";
 
+/** Those that keep something there, or are asked in a frame, have a world of their own beside the page's, which sees nothing of it. They keep it under the same name. */
+export const WORLD = "ovis";
+
 const HELPERS = String.raw`
   // an ID that would make a selector longer than an action takes is passed over for the element's place
   const unique = (id) => ("#" + CSS.escape(id)).length <= 200 && document.querySelectorAll("#" + CSS.escape(id)).length === 1;
@@ -178,3 +181,8 @@ export const chooseScript = (value: string): string => `(() => {
   }
   for (const type of ["input", "change"]) field.dispatchEvent(new Event(type, { bubbles: true, composed: type === "input" }));
 })()`;
+
+/** What a field wants that asks for a file (page-files.ts), and whose site it is on. */
+export const fileFieldScript = "function () { return { from: location.host, takes: this.accept, many: this.multiple, folder: this.webkitdirectory }; }";
+/** Tells it that nobody picked one, as a browser does. */
+export const noFileScript = `function () { this.dispatchEvent(new Event("cancel", { bubbles: true })); }`;

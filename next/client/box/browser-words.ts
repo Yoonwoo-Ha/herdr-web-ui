@@ -3,6 +3,9 @@ import { t as all } from "./words.ts";
 import { ja } from "./browser-words-ja.ts";
 import { zh } from "./browser-words-zh.ts";
 
+/** What a page did, on which PC. */
+interface Did { name: string; folder: string; most: number; pc: string }
+
 /** The words of a web page in the browser of a PC, fetched with it. */
 const en = {
   address: "Address", addressSuch: "example.com or localhost:5173", pageBack: "Previous page", pageForward: "Next page", anAgent: "An agent",
@@ -14,6 +17,14 @@ const en = {
   says: (site: string) => `${site} says`, thisPage: "This page", yourAnswer: "Your answer", ok: "OK",
   leavesPage: "Leave this page?", mayBeLost: "What you wrote there may be lost.", stay: "Stay", leave: "Leave",
   yourChoice: "Your choice", notListed: (more: number) => `${more} more do not fit here. Close the list and type the first letters of one`,
+  chooseFile: "Choose a file", chooseFiles: "Choose files", chooseFolder: "Choose a folder", noFolder: "The page wants a whole folder, which Ovis cannot give it.",
+  fromDevice: "From this device…", onPc: (pc: string) => `Or one on ${pc}, by name or path`,
+  uploading: "Uploading…", notUploaded: "Not uploaded. Try again.", tooLarge: (files: string) => `Too large: ${files}. A file may have 32 MB.`, onlySoMany: (n: number) => `A page can be given ${n} files at a time.`,
+  did: {
+    saving: ({ name }: Did) => `Saving ${name}…`, saved: ({ name, folder, pc }: Did) => `${name} is saved in ${folder} on ${pc}`, unsaved: ({ name, pc }: Did) => `${name} could not be saved on ${pc}`,
+    large: ({ name, most }: Did) => `${name} is larger than ${most / 2 ** 30} GB and was not saved`, many: ({ most }: Did) => `A page may save ${most} files at a time. For more, press there again`,
+    windows: ({ most }: Did) => `A page may have ${most} windows open. Close one before it opens another`,
+  },
   terminalClosed: "The terminal it was opened from is closed",
   noPage: "No page is open here yet", opensOn: (pc: string) => `Type an address above, and it opens in the browser of ${pc}.`, showsToo: (agent: string) => `A page that ${agent} opens shows here, too.`,
   pageClosed: "This page is closed.", onlyWatches: "This device may only watch, and is not shown the page.",
@@ -21,7 +32,7 @@ const en = {
   lost: "Connection lost. Coming back…",
   failed: {
     browser: "No browser started there. Check that Chrome, Edge or Brave is installed on that PC.", full: "That PC has as many pages open as it can. Close one first.", address: "This is no address of a web page. One is example.com.",
-    gone: "The page was closed.", stuck: "The page does not answer, so nothing more is sent to it just now.", failed: "That did not work. Try again.",
+    gone: "The page was closed.", stuck: "The page does not answer, so nothing more is sent to it just now.", file: "The page did not get that file. Check that it is there and that Ovis may open it.", failed: "That did not work. Try again.",
   },
 };
 export type Words = typeof en;
@@ -40,6 +51,14 @@ const ko: Words = {
   says: (site) => `${site}의 메시지`, thisPage: "이 페이지", yourAnswer: "답", ok: "확인",
   leavesPage: "이 페이지에서 나갈까요?", mayBeLost: "적어 둔 내용이 사라질 수 있어요.", stay: "머무르기", leave: "나가기",
   yourChoice: "고르기", notListed: (more) => `${more}개가 더 있어요. 목록을 닫고 앞 글자를 입력해 고르세요`,
+  chooseFile: "파일 고르기", chooseFiles: "파일 고르기(여러 개도 돼요)", chooseFolder: "폴더 고르기", noFolder: "페이지가 폴더를 통째로 달라고 해요. Ovis는 폴더를 줄 수 없어요.",
+  fromDevice: "이 기기에서…", onPc: (pc) => `또는 ${pc}에 있는 파일의 이름이나 경로`,
+  uploading: "올리는 중…", notUploaded: "올리지 못했어요. 다시 해 보세요.", tooLarge: (files) => `너무 커요: ${files}. 파일 하나는 32MB까지예요.`, onlySoMany: (n) => `페이지에 한 번에 ${n}개까지 줄 수 있어요.`,
+  did: {
+    saving: ({ name }) => `${name} 파일을 저장하는 중…`, saved: ({ name, folder, pc }) => `${name} 파일을 ${pc}의 ${folder}에 저장했어요`, unsaved: ({ name, pc }) => `${name} 파일을 ${pc}에 저장하지 못했어요`,
+    large: ({ name, most }) => `${name} 파일은 ${most / 2 ** 30}GB보다 커서 저장하지 않았어요`, many: ({ most }) => `페이지는 파일을 한 번에 ${most}개까지 저장할 수 있어요. 더 받으려면 페이지에서 다시 눌러 주세요`,
+    windows: ({ most }) => `페이지는 창을 ${most}개까지 열 수 있어요. 더 열려면 먼저 하나를 닫아 주세요`,
+  },
   terminalClosed: "이 페이지를 연 터미널은 닫혔어요",
   noPage: "아직 열린 페이지가 없어요", opensOn: (pc) => `위에 주소를 적으면 ${pc}의 브라우저에서 열려요.`, showsToo: (agent) => `${does(agent)} 여는 페이지도 여기에 보여요.`,
   pageClosed: "닫힌 페이지예요.", onlyWatches: "이 기기는 보기만 할 수 있어서 페이지를 보여 주지 않아요.",
@@ -47,7 +66,7 @@ const ko: Words = {
   lost: "연결이 끊겼어요. 다시 잇는 중…",
   failed: {
     browser: "그 PC에서 브라우저를 시작하지 못했어요. Chrome, Edge, Brave 중 하나가 설치되어 있는지 확인해 주세요.", full: "그 PC에서 열 수 있는 페이지를 다 썼어요. 먼저 다른 페이지를 닫아 주세요.", address: "웹 페이지의 주소가 아니에요. 예: example.com",
-    gone: "페이지가 닫혔어요.", stuck: "페이지가 대답하지 않아서 지금은 더 보내지 않아요.", failed: "하지 못했어요. 다시 해 보세요.",
+    gone: "페이지가 닫혔어요.", stuck: "페이지가 대답하지 않아서 지금은 더 보내지 않아요.", file: "페이지에 그 파일을 주지 못했어요. 파일이 있는지, Ovis가 열 수 있는 파일인지 확인해 주세요.", failed: "하지 못했어요. 다시 해 보세요.",
   },
 };
 

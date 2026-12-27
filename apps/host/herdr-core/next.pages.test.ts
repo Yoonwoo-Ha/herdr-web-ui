@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Deed, Pages } from "../../../next/server/browser.ts";
+import type { Pages } from "../../../next/server/browser.ts";
 import { nextOvis } from "./next.ts";
 import { setRuntime } from "./runtime.ts";
 
@@ -23,10 +23,11 @@ afterEach(() => {
 
 it("shows and drives the page beside a pane that went to another workspace, which the host knows by another id than the screens", async () => {
   writeFileSync(join(folder, "next-moved.json"), JSON.stringify([{ id: "w1:p1", own: "w2:p5", terminal: "t1" }]));
-  const asked: string[] = [], done: [string, Deed["type"]][] = [], words: string[] = [];
+  const asked: string[] = [], done: [string, string][] = [], words: string[] = [];
   const pages: Pages = {
     of: (pane) => { asked.push(pane); return pane === "w2:p5" ? { id: "bp_1", held: false, picture: null, page: { url: "https://example.com/", title: "Shop", loading: false, back: false, forward: false, taken: false, driven: false } } : null; },
     does: async (pane, deed) => { done.push([pane, deed.type]); return undefined; },
+    gives: async (pane, file) => { done.push([pane, file]); return true; },
     size: async () => {}, listen: () => {}, left: () => [],
   };
   const next = nextOvis(folder, {
@@ -37,9 +38,9 @@ it("shows and drives the page beside a pane that went to another workspace, whic
     const wired = next.socket(new URL("http://ovis/v1/panes/w1%3Ap1/browser?viewer=a&width=700&height=500&sharpness=1"), true)!;
     wired.bind({ send: (word) => { if (typeof word === "string") words.push(word); }, close: () => {} });
     expect(words.map((word) => JSON.parse(word) as unknown)).toMatchObject([{ type: "page", page: { title: "Shop" } }]);
-    wired.message(JSON.stringify({ type: "reload" }));
-    for (let turn = 0; turn < 50 && done.length === 0; turn++) await Promise.resolve();
-    expect([[...new Set(asked)], done]).toEqual([["w2:p5"], [["w2:p5", "reload"]]]);
+    for (const word of [{ type: "reload" }, { type: "files", file: "its field", files: [] }]) wired.message(JSON.stringify(word));
+    for (let turn = 0; turn < 50 && done.length < 2; turn++) await Promise.resolve();
+    expect([[...new Set(asked)], done]).toEqual([["w2:p5"], [["w2:p5", "reload"], ["w2:p5", "its field"]]]);
     wired.close(1000);
   } finally { await next.stop(); }
 });
