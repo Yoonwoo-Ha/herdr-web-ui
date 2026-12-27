@@ -93,7 +93,8 @@ it("expires a message without a known conversation or to a gone PC after 10 minu
     await Bun.sleep(50);
     expect(outbox.items().find(({ pane }) => pane === "p1")).toMatchObject({ state: "expired" });
     expect(outbox.items().find(({ pane }) => pane === "p2")).toMatchObject({ state: "delivered" });
-    expect(typed).toEqual(["Known chat", "Gone pc"]);
+    // they are for two panes, and neither waits for the other
+    expect(typed.toSorted()).toEqual(["Gone pc", "Known chat"]);
     // now send one to a PC that leaves the list while offline, and verify it expires and is recovered once
     status = 503;
     const before = clock;
@@ -121,12 +122,12 @@ it("expires a message without a known conversation or to a gone PC after 10 minu
     outbox.wake();
     await Bun.sleep(50);
     expect(outbox.items().find(({ pane }) => pane === "p5")).toMatchObject({ state: "waiting" });
-    expect(typed).toEqual(["Known chat", "Gone pc"]);
+    expect(typed.toSorted()).toEqual(["Gone pc", "Known chat"]);
     outbox.know(new Set([""]));
     await Bun.sleep(50);
     expect(outbox.items().find(({ pane }) => pane === "p5")).toMatchObject({ state: "expired", left: true });
     expect(recovered.map(({ what }) => what.kind === "message" ? what.text : "")).toEqual(["No record", "Removed pc", "Wait for list"]);
-    expect(typed).toEqual(["Known chat", "Gone pc"]);
+    expect(typed.toSorted()).toEqual(["Gone pc", "Known chat"]);
   } finally {
     Date.now = now;
   }
