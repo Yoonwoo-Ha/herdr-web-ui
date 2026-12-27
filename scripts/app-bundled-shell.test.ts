@@ -95,21 +95,6 @@ describe("packing a dist-shell into the app", () => {
     }
   });
 
-  it("lets the page ask 127.0.0.1 only in an app that has the way to a PC from any network, and lets no script come from there", () => {
-    const from = distShell(), assets = mkdtempSync(join(tmpdir(), "app-shell-assets-"));
-    try {
-      packShell(from, assets, { source: "checkout" }, { floor: 0, door: true });
-      const policies = JSON.parse(readFileSync(join(assets, "shell-policy.json"), "utf8")) as ReturnType<typeof shellPolicies>;
-      expect(policies.render).toBe(shellPolicies().render);
-      const with127 = policies.page.split(";").filter((directive) => directive.includes("127.0.0.1")).map((directive) => directive.trim().split(" ")[0]!);
-      expect(with127.sort()).toEqual(["connect-src", "frame-src", "img-src", "media-src"]);
-      expect(policies.page.replaceAll(/ (?:http|ws):\/\/127\.0\.0\.1:\*/g, "")).toBe(shellPolicies().page);
-    } finally {
-      rmSync(from, { recursive: true, force: true });
-      rmSync(assets, { recursive: true, force: true });
-    }
-  });
-
   it("leaves out sidecars and Pages' files by name", () => {
     for (const path of ["a.js.gz", "assets/b.css.br", "_headers", "_redirects", ".well-known", ".well-known/assetlinks.json"]) expect(carried(path)).toBe(false);
     for (const path of ["index.html", "assets/a.js", "assets/_headers.js", "s/_redirects", "well-known.txt"]) expect(carried(path)).toBe(true);

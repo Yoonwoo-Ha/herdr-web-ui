@@ -12,37 +12,20 @@ export { binaryName };
 const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
 /**
- * The program that opens a PC from any network (next/connection), packed, for apps/host/routes/tunnel.ts to unpack.
- * It needs Go. None for Windows, where the server does not start it.
- */
-export async function buildTunnel(platform: ServerPlatform, dir: string): Promise<string[]> {
-  const [system, processor] = platform.split("-") as [string, string], program = join(dir, "ovis-tunnel");
-  if (system === "windows") return [];
-  const build = Bun.spawn([join(root, "next/connection/build.sh"), program], { env: { ...process.env, GOOS: system, GOARCH: processor === "x64" ? "amd64" : processor }, stdin: "ignore", stdout: "inherit", stderr: "inherit" });
-  if (await build.exited !== 0) throw new Error(`next/connection/build.sh for ${platform} exited with ${build.exitCode}`);
-  writeFileSync(`${program}.gz`, Bun.gzipSync(readFileSync(program), { level: 9 }));
-  rmSync(program);
-  return [`${program}.gz`];
-}
-
-/** Whether a built server has that program in it: where Bun keeps a file that a server carries. */
-export const carriesTunnel = (binary: string): boolean => readFileSync(binary).includes("/$bunfs/root/ovis-tunnel-");
-
-/**
  * `bun build --compile` of apps/cli/main.ts for `platform` into `outfile`: minified JavaScript and Bun bytecode, no
  * source maps. The source is not published with it, but anyone who unpacks the file can read that code.
  * `--format=esm` because the entries await at top level, which bytecode allows only in an ES module. It reads no
  * bunfig.toml or .env from the folder it runs in: an agent runs `ovis-server approval-hook` in the project, where a
- * model may write files, and a preload there could answer for the hook. `carried`: files that it has in itself (Bun.embeddedFiles).
+ * model may write files, and a preload there could answer for the hook.
  */
-export async function buildBinary(platform: ServerPlatform, outfile: string, entry = "apps/cli/main.ts", carried: string[] = []): Promise<void> {
+export async function buildBinary(platform: ServerPlatform, outfile: string, entry = "apps/cli/main.ts"): Promise<void> {
   const statusline = Object.fromEntries(["apps/host/agents/claude/statusline-context.ts", "apps/host/agents/claude/statusline-capture.ts"].map((file) => [basename(file), readFileSync(join(root, file), "utf8")]));
   const build = Bun.spawn([
     process.execPath, "build", "--compile", "--minify", "--bytecode", "--format=esm", `--target=bun-${platform}`,
     // threadEntry resolves the worker beside the compiled dispatcher, not in its source folder.
     "--entry-naming", "[name].[ext]", "--no-compile-autoload-bunfig", "--no-compile-autoload-dotenv",
     "--define", `OVIS_STATUSLINE_SOURCES=${JSON.stringify(statusline)}`,
-    entry, "apps/host/file-worker.ts", ...carried, "--outfile", outfile,
+    entry, "apps/host/file-worker.ts", "--outfile", outfile,
   ], { cwd: root, env: process.env, stdin: "ignore", stdout: "inherit", stderr: "inherit" });
   const code = await build.exited;
   if (code !== 0) throw new Error(`bun build --compile for ${platform} exited with ${code}`);

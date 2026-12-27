@@ -13,7 +13,7 @@
  * build takes), a folder (OVIS_APP_SHELL_DIR) or one built from this checkout into apps/mobile/bundled-shell, where the native
  * builds take it from; OVIS_APP_SHELL=hosted, the default with OVIS_APP_URL, loads it from the network instead.
  */
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildDemoApp } from "../../../scripts/demo-build.ts";
@@ -54,7 +54,7 @@ if (shell === "bundled") {
   try {
     if (source.kind === "release") unpackRelease(source.archive, source.sha256, from);
     else if (source.kind === "checkout") buildShell(from);
-    const packed = packShell(from, shellAssets, provenanceOf(source), { door: ["android/app/libs/ovis-way.aar", "ios/OvisWay/Phone.xcframework"].some((core) => existsSync(join(app, core))) });
+    const packed = packShell(from, shellAssets, provenanceOf(source));
     const named = source.kind === "release" ? `release ${source.tag}` : source.kind === "folder" ? source.dir : "this checkout";
     console.log(`The apps carry the shell of ${named}: ${packed.files} files, ${(packed.bytes / 1048576).toFixed(1)} MB`);
   } finally {

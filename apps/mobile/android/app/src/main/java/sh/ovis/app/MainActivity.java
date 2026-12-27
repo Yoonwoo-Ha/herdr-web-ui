@@ -386,7 +386,6 @@ public class MainActivity extends BridgeActivity implements PcPage {
         registerPlugin(SaveImagePlugin.class);
         registerPlugin(OvisDirectPlugin.class);
         registerPlugin(OvisSshPlugin.class);
-        registerPlugins(ThisBuild.plugins());
         String link = takeAppLink(getIntent(), savedInstanceState == null);
         if (link != null) openAppLink(link);
         else if (!openAlert(getIntent(), savedInstanceState == null)) openRing(getIntent(), savedInstanceState == null);

@@ -82,11 +82,6 @@ public final class PushPhone {
         return slot == null ? null : slot.endpoint;
     }
 
-    /** The app's way to its PCs from now on; null for the one that this build has. */
-    public static void way(PcWay way) {
-        AlertAnswers.way = way;
-    }
-
     public static void newToken(Context context, String token) {
         new Service(context).onNewToken(token);
     }

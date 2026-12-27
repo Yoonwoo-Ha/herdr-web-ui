@@ -27,7 +27,7 @@ interface PairedDevice {
   via_relay?: true; through_account?: true; not_me_waiting?: true; remote_revoke?: "allowed" | "older" | "unorderable" | "read_only";
   connection?: { route: "lan" | "tailscale" | "relay"; rtt_ms: number | null };
 }
-interface PairingCode { code: string; expires_at: string; for_pc?: string }
+interface PairingCode { code: string; expires_at: string }
 interface RelayOffer { url: string; expires_at: string; pairing?: { id: string } }
 interface AuditInfo { path: string; last_error?: { code?: string } | null }
 interface RelayUsage { session: { sent: number; received: number; seconds: number }; today: { sent: number; received: number }; last_7_days: { sent: number; received: number } }
@@ -448,7 +448,7 @@ function ConnectDialog({ own, phone, relay, relayDirect, openGate, closesGate, o
   const [tab, setTab] = useState<"code" | "address">("code");
   const [code, setCode] = useState<PairingCode | null>(null), [expired, setExpired] = useState<"code" | "link" | null>(null), [offer, setOffer] = useState<RelayOffer | null>(null);
   const [busy, setBusy] = useState<"code" | "link" | "cancel" | "relay" | null>(null), [failed, setFailed] = useState<{ of: "code" | "link" | "relay"; message: string } | null>(null);
-  const [copied, setCopied] = useState<"link" | "pc" | "relay" | null>(null), [selfPaired, setSelfPaired] = useState(false), [other, setOther] = useState(false);
+  const [copied, setCopied] = useState<"link" | "relay" | null>(null), [selfPaired, setSelfPaired] = useState(false), [other, setOther] = useState(false);
   const [addr, setAddr] = useState(""), [addrBusy, setAddrBusy] = useState(false), [addrError, setAddrError] = useState<string | null>(null), [addrDone, setAddrDone] = useState<string | null>(null);
   /** What is made without another press: whatever a phone can scan, or the link once the relay is on. */
   const wanted = useRef<"any" | "link" | null>(phone ? "any" : null);
@@ -462,7 +462,7 @@ function ConnectDialog({ own, phone, relay, relayDirect, openGate, closesGate, o
   const [tickNow, setTickNow] = useState(() => Date.now()), codeInputRef = useRef<HTMLInputElement>(null), asked = useRef<string | null>(null);
   /** The devices from before the code was made: any other one has used it. */
   const before = useRef<ReadonlySet<string>>(new Set()), held = useRef<Held | null>(null), turn = useRef(0);
-  const secure = window.isSecureContext, wholeCode = addr.trim().startsWith("ovis-pc:");
+  const secure = window.isSecureContext;
 
   /** Off the page. */
   const clear = useCallback(() => { held.current = null; setCode(null); setOffer(null); }, []);
@@ -599,11 +599,9 @@ function ConnectDialog({ own, phone, relay, relayDirect, openGate, closesGate, o
           {left && <p className="text-xs text-dim">{dw.devices.expiresIn(left)}</p>}
           <div className="flex flex-wrap gap-2">
             {qrLink && <button type="button" className={BTN} onClick={() => void copy(qrLink).then((ok) => { if (ok) setCopied("link"); })}><Copy size={14} aria-hidden="true" />{copied === "link" ? dw.devices.copied : dw.devices.copyLink}</button>}
-            {code.for_pc && <button type="button" className={BTN} onClick={() => void copy(code.for_pc!).then((ok) => { if (ok) setCopied("pc"); })}><Copy size={14} aria-hidden="true" />{copied === "pc" ? dw.devices.copied : dw.devices.copyForPc}</button>}
             <button type="button" className={BTN} disabled={busy !== null} onClick={() => void make("code")}><RefreshCw size={14} aria-hidden="true" />{dw.devices.newCode}</button>
             <button type="button" className={BTN_DANGER} disabled={busy !== null} onClick={() => void cancel({ code: code.code })}>{dw.devices.cancelCode}</button>
           </div>
-          {copied === "pc" && <p className="text-xs text-dim">{dw.devices.copiedForPc}</p>}
         </div>
       )}
       {failed?.of === "code" && <p role="alert" className="text-xs text-blocked">{failed.message}</p>}
@@ -647,8 +645,8 @@ function ConnectDialog({ own, phone, relay, relayDirect, openGate, closesGate, o
           <form className="flex flex-col gap-2.5" onSubmit={(e) => void submitAddress(e)}>
             <p className="text-xs text-dim">{dw.devices.addressDesc}</p>
             <label className="flex flex-col gap-1 text-xs font-medium text-strong">{dw.devices.pcAddress}<input className={INPUT} type="url" inputMode="url" value={addr} placeholder="https://my-pc.example.com" autoComplete="off" spellCheck={false} autoCapitalize="off" autoCorrect="off" onChange={(e) => { if (codeInputRef.current) codeInputRef.current.value = ""; asked.current = null; setAddrError(null); setAddrDone(null); setAddr(e.target.value); }} /></label>
-            {!wholeCode && <label className="flex flex-col gap-1 text-xs font-medium text-strong">{dw.devices.pairingCode}<input ref={codeInputRef} className={`${INPUT} font-mono`} type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={7} placeholder="000000" required pattern="\d{3} ?\d{3}" spellCheck={false} disabled={addrBusy || !secure} /></label>}
-            {!wholeCode && <p className="text-xs text-dim">{dw.devices.codeLocation}</p>}
+            <label className="flex flex-col gap-1 text-xs font-medium text-strong">{dw.devices.pairingCode}<input ref={codeInputRef} className={`${INPUT} font-mono`} type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={7} placeholder="000000" required pattern="\d{3} ?\d{3}" spellCheck={false} disabled={addrBusy || !secure} /></label>
+            <p className="text-xs text-dim">{dw.devices.codeLocation}</p>
             {!secure && <p className="text-xs text-dim">{dw.devices.needsHttps}</p>}
             <div className="pt-1"><button type="submit" className={BTN_PRIMARY} disabled={!addr.trim() || addrBusy || !secure}>{addrBusy ? dw.devices.connectingPc : dw.devices.connectPc}</button></div>
             {addrDone && <p role="status" className="text-xs text-done">{addrDone}</p>}

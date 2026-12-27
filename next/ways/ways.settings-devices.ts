@@ -105,7 +105,6 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
 
     // Pairing code: never in localStorage, URL, or console; leaves page on expiry and on use
     pc.dev.pairTtlMs = 700;
-    pc.dev.pairForPc = "ovis-pc:secret-token-xyz";
     await page.getByRole("button", { name: "Add a connection" }).click();
     const sheet = page.getByRole("dialog", { name: "Add a connection" });
     // it lies over the settings and goes alone
@@ -119,9 +118,9 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     await sheet.getByRole("button", { name: "Get a pairing code" }).click();
     const shownCode = (await sheet.locator("output").textContent())?.replace(/\s/g, "") ?? "";
     equal(shownCode.length, 6);
-    const leaked = await page.evaluate((code) => Object.values(localStorage).some((v) => v.includes(code) || v.includes("secret-token-xyz")) || location.href.includes(code), shownCode);
+    const leaked = await page.evaluate((code) => Object.values(localStorage).some((v) => v.includes(code)) || location.href.includes(code), shownCode);
     equal(leaked, false);
-    equal(logs.some((l) => l.includes(shownCode) || l.includes("secret-token-xyz")), false);
+    equal(logs.some((l) => l.includes(shownCode)), false);
     // Code leaves the page once expired
     await see(sheet.getByText("This code expired."));
     equal(await sheet.locator("output").count(), 0);

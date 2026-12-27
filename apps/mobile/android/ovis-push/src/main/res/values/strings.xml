@@ -8,12 +8,4 @@
     <!-- FCM gave the phone another token (OvisMessagingService.onNewToken) -->
     <string name="ovis_push_moved">Open your PCs once in Ovis</string>
     <string name="ovis_push_moved_body">This phone got a new address for alerts. Each PC sends its alerts here again once you open it.</string>
-    <!-- the buttons of an alert (AlertAnswers) -->
-    <string name="ovis_push_answer_sending">Sending your answer… If this stays here, tap to see the question.</string>
-    <string name="ovis_push_answer_locked">Unlock your phone, then answer.</string>
-    <string name="ovis_push_answer_gone">This question changed or was already answered. Tap to open it.</string>
-    <string name="ovis_push_answer_unsure">The answer may not have arrived. Tap to open the question.</string>
-    <string name="ovis_push_answer_more">Expand to read all of it</string>
-    <string name="ovis_push_answer_refused">Your PC does not take answers from this phone. Tap to open the question.</string>
-    <string name="ovis_push_answer_unsent">The answer did not reach your PC. Tap to open the question.</string>
 </resources>

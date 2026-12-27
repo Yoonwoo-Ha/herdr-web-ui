@@ -111,7 +111,6 @@ import { holdCommandHistory } from "./agents/claude/claude-command-history.ts";
 import { holdFilePool } from "./platform/file-pool.ts";
 import { alertAccess, choicesOf, deviceOf, wishesOf } from "./routes/next-routes.ts";
 import { handleRequest, type RequestServices, type ServerContext } from "./routes/dispatch.ts";
-import { type OpenTunnel, openTunnel } from "./routes/tunnel.ts";
 import type { ServerOptions } from "./routes/server-options.ts";
 import { catalogLocate, startSideQuestions } from "./panes/side-question.ts";
 import { lanHttpsCertificate, lanHttpsConfig, privateLanAddresses, privateLanPeer } from "./services/access/lan-https.ts";
@@ -564,7 +563,7 @@ export function createServer(
   const carry = (pc: string, from: string, to: string): void => { try { carryPin(preferences, pc, from, to); } catch (error) { console.warn(`preferences: could not carry the pin of ${from} to ${to}:`, error); } };
   /** made below, once there are panels: the core asks it which agents wait for their person in a page */
   let browserControls: BrowserControls | null = null;
-  const core = createCore({ shellAgents, options: { ...options, codexServers, stateDir, openCodeState, orderSequence, ...(options.profile === "machine" ? { herdrFailure: machineFailure } : {}), serverId: () => ovisRelay.serverId(), answersAlone: (id) => tunnel?.knows(id) === true, seenMoved: (from, to, renumber) => { carry(LOCAL_MACHINE, from, to); void seen.moved(LOCAL_MACHINE, from, to, renumber).catch((error) => console.warn("seen: could not carry local reads:", error)); },
+  const core = createCore({ shellAgents, options: { ...options, codexServers, stateDir, openCodeState, orderSequence, ...(options.profile === "machine" ? { herdrFailure: machineFailure } : {}), serverId: () => ovisRelay.serverId(), seenMoved: (from, to, renumber) => { carry(LOCAL_MACHINE, from, to); void seen.moved(LOCAL_MACHINE, from, to, renumber).catch((error) => console.warn("seen: could not carry local reads:", error)); },
     hookContextOf: (paneId, kind) => approvals.contextOf(paneId, kind),
     observeHookAgent: (paneId, kind) => approvals.observeContextAgent(paneId, kind),
     resetLocalPaneBindings: () => { approvals.forgetPanes(); codexServers.forgetPanes(); },
@@ -719,9 +718,7 @@ export function createServer(
   // what a restart of the runtime stops is recorded from the first roster on, so it can be offered after the next one
   const stoppedSessions = new StoppedSessions(serverPorts(stateDir, core));
   stoppedSessions.start();
-  let tunnel: OpenTunnel | null = null;
   const services: RequestServices = {
-    get tunnel() { return tunnel; },
     next: next = nextOvis(stateDir, {
       usage() {
         const { showUsage } = preferences.get().settings;
@@ -816,9 +813,6 @@ export function createServer(
     drop: (endpoint) => { newAlerts.drop(endpoint); },
   });
   ovisRelay.resume(services, server.port ?? DEFAULT_PORT);
-  if (options.profile !== "machine" && !options.bridgeOnly) tunnel = openTunnel(stateDir, devices, { services, port: server.port }, () => ovisRelay.serverId(), handleRequest, { websocket: core.websocket, maxRequestBodySize: BUN_BODY_CEILING }, process.env,
-    { known: (id) => machines?.kindOf(id) !== undefined, back: (id) => { machines?.wayBack(id); } });
-  if (machines) machines.ways = tunnel;
   accountMove?.resume();
   accountMailbox.start();
 
@@ -906,13 +900,12 @@ export function createServer(
       useTerminalCommandDeps(null);
       stopRelayAccountWatch?.();
       recoverySocket?.stop();
-      const parted = tunnel?.stop();
       for (const listener of lanListeners) void listener.stop(true);
       releaseFilePool();
       releaseCommandHistory();
       requestLog.close();
       auditLog.close();
-      return Promise.all([stopped, parted]).then(() => undefined);
+      return stopped;
     },
   };
 }

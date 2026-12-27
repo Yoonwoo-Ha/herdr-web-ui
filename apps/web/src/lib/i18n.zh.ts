@@ -213,7 +213,6 @@ const BASE: Record<string, string> = {
   "The health check failed": "状态检查失败",
   "Start herdr on this PC, or check HERDR_SOCKET.": "请在此电脑上启动 herdr，或检查 HERDR_SOCKET。",
   "That PC removed this PC's access. Add it again with a new pairing link.": "对方电脑已撤销此电脑的访问权限。请使用新的配对链接重新添加。",
-  "That PC does not answer. If it took this PC off its list, make a new code there and add it here again.": "那台电脑没有应答。如果它已将这台电脑从列表中移除，请在那台电脑上生成新代码，并在这里重新添加。",
   "That PC no longer accepts this one. Remove it here and add it again with a new code from that PC.": "那台电脑不再接受这台电脑。请先在这里移除它，再用那台电脑生成的新代码重新添加。",
   "The other PC's answer was larger than this app accepts": "另一台电脑的响应超出了此应用可接受的大小",
   "The other PC's answer could not be read": "无法读取另一台电脑的响应",

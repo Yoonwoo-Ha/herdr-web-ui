@@ -17,8 +17,3 @@ App/App/config.xml
 OvisSshCore/.build
 OvisHomeCore/.build
 OvisSshCore/.swiftpm
-
-# next/connection/build-ios.sh
-OvisWay/Phone.xcframework
-OvisWay/.build
-OvisWay/.swiftpm

@@ -110,7 +110,6 @@ export function machineErrorText(words: string, translateIn: Translate): string 
   const t = translateIn;
   const known: ReadonlyArray<[string, string]> = [
     ["That PC removed this PC's access. Add it again with a new pairing link.", t("That PC removed this PC's access. Add it again with a new pairing link.")],
-    ["That PC does not answer. If it took this PC off its list, make a new code there and add it here again.", t("That PC does not answer. If it took this PC off its list, make a new code there and add it here again.")],
     ["That PC no longer accepts this one. Remove it here and add it again with a new code from that PC.", t("That PC no longer accepts this one. Remove it here and add it again with a new code from that PC.")],
     ["The other PC's answer was larger than this app accepts", t("The other PC's answer was larger than this app accepts")],
     ["The other PC's answer could not be read", t("The other PC's answer could not be read")],

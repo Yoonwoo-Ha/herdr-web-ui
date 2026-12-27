@@ -28,18 +28,14 @@ enum OvisSsh {
     /// The web view's rule that no page loads anything from this phone's 127.0.0.1 but the saved SSH PCs' ports: cookies
     /// do not separate ports, so a request there would carry every SSH PC's gate to whatever else listens on it (a
     /// picture a PC's page shows included, which no navigation rule sees). Made again as SSH PCs come and go.
-    private static var rules: (ports: Set<Int>, doors: Set<Int>, list: WKContentRuleList)?
+    private static var rules: (ports: Set<Int>, list: WKContentRuleList)?
 
     /// The rule for the next web view: every saved SSH PC listens first, and only the ports this app holds now are let
     /// through; a port another app took stays blocked, and its PC opens nothing.
     @MainActor
     static func loopbackRules() async -> WKContentRuleList? {
-        let now = doors, ports = await tunnels.listenAll().union(now)
-        guard now == doors else { return await loopbackRules() }
-        if let made = rules, made.ports == ports {
-            rules = (ports, now, made.list)
-            return made.list
-        }
+        let ports = await tunnels.listenAll()
+        if let rules, rules.ports == ports { return rules.list }
         // WebKit's rule patterns have no alternation: each case is a rule of its own, and a URL always has "/" after its host
         // web schemes only: the app's own pages are capacitor://localhost, which must load
         var json: [[String: Any]] = []
@@ -61,27 +57,8 @@ enum OvisSsh {
             NSLog("Ovis: the loopback rule did not compile: %@ %@", String(describing: error), text)
             return nil
         }
-        // a door came or went meanwhile
-        guard now == doors else { return await loopbackRules() }
         guard let list else { return nil }
-        rules = (ports, now, list)
-        return list
-    }
-
-    /// Where the way to PCs from any network listens on this phone (OvisWayPlugin). It asks for a secret in the path and
-    /// passes no cookie on. Written on the main thread, in the order that the core says it, whichever web view hears.
-    static var doors: Set<Int> = []
-
-    /// The rule made last, for a web view that is built now.
-    static var latest: WKContentRuleList? { rules?.list }
-
-    /// The rule with which a page may ask at the doors of now too, and at no others: `has`, which its web view was given last,
-    /// where that is still the one. Nil where none is needed. Throws where it cannot be made: the next word of a door tries again.
-    @MainActor
-    static func rule(_ has: WKContentRuleList?) async throws -> WKContentRuleList? {
-        guard let rules else { return nil }
-        if let has, has === rules.list, rules.doors == doors { return has }
-        guard let list = await loopbackRules() else { throw CocoaError(.featureUnsupported) }
+        rules = (ports, list)
         return list
     }
 

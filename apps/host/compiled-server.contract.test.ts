@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { version } from "../../package.json";
-import { binaryName, buildBinary, carriesTunnel } from "../../scripts/server-artifact.ts";
+import { binaryName, buildBinary } from "../../scripts/server-artifact.ts";
 import type { ServerPlatform } from "../../scripts/server-manifest.ts";
 
 const platform = `${process.platform === "win32" ? "windows" : process.platform}-${process.arch}` as ServerPlatform;
@@ -13,9 +13,6 @@ const binary = join(root, "bin", binaryName(platform));
 const probe = join(root, "probe", binaryName(platform));
 const children: ReturnType<typeof Bun.spawn>[] = [];
 
-/** Stands in for the one that a release carries, as far as this test needs it: it notes what it is told first. */
-const PROGRAM = '#!/bin/sh\nread -r line\nprintf %s "$line" > "$HOME/told.tmp"\nmv "$HOME/told.tmp" "$HOME/told"\nexec cat > /dev/null\n';
-
 beforeAll(async () => {
   mkdirSync(join(root, "probe-src"), { recursive: true });
   const entry = join(root, "probe-src", "terminal-env.ts");
@@ -24,9 +21,7 @@ beforeAll(async () => {
     `import { loginTerminalEnv } from ${JSON.stringify(join(import.meta.dir, "herdr-core", "terminal-env.ts"))};`,
     `console.log(JSON.stringify({ compiled: COMPILED, env: await loginTerminalEnv({ shell: "/bin/sh" }) }));`,
   ].join("\n"));
-  const carried = join(root, "ovis-tunnel.gz");
-  writeFileSync(carried, Bun.gzipSync(PROGRAM));
-  await Promise.all([buildBinary(platform, binary, undefined, posix ? [carried] : []), buildBinary(platform, probe, entry)]);
+  await Promise.all([buildBinary(platform, binary), buildBinary(platform, probe, entry)]);
 }, 180_000);
 
 afterAll(async () => {
@@ -39,12 +34,12 @@ function isolatedEnv(home: string): Record<string, string> {
   return { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, "x"), XDG_STATE_HOME: join(home, "state"), SHELL: "/bin/sh" };
 }
 
-async function serve(home: string, env: Record<string, string> = {}): Promise<string> {
+async function serve(home: string): Promise<string> {
   const herdrSocket = process.env["HERDR_SOCKET"];
   if (!herdrSocket) throw new Error("HERDR_SOCKET names no isolated herdr session: run this file through bun run check");
   const child = Bun.spawn([binary, "serve"], {
     cwd: home, stdin: "ignore", stdout: "pipe", stderr: "inherit",
-    env: { ...isolatedEnv(home), HOST: "127.0.0.1", PORT: "0", OVIS_STATE_DIR: join(home, "state-dir"), HERDR_SOCKET: herdrSocket, ...env },
+    env: { ...isolatedEnv(home), HOST: "127.0.0.1", PORT: "0", OVIS_STATE_DIR: join(home, "state-dir"), HERDR_SOCKET: herdrSocket },
   });
   children.push(child);
   const reader = child.stdout.getReader();
@@ -85,34 +80,6 @@ describe("the compiled server", () => {
     expect(result.exitCode).toBe(0);
     expect(result.stdout.toString()).toBe("");
   });
-
-  it.skipIf(!posix)("starts the program for a PC from any network that it carries, and only where that is turned on", async () => {
-    const [without, home] = [mkdtempSync(join(root, "h-")), mkdtempSync(join(root, "h-"))], name = `ovis-tunnel-${new Bun.CryptoHasher("sha256").update(PROGRAM).digest("hex").slice(0, 16)}`;
-    const unpacked = (of: string): string[] => readdirSync(join(of, "state-dir")).filter((file) => file.startsWith("ovis-tunnel")).sort(), program = join(home, "state-dir", name), other = `ovis-tunnel-${"0".repeat(16)}`;
-    await serve(without);
-    expect(unpacked(without)).toEqual([]);
-    // one that was damaged, which cannot be run either; and that of another release, which may still run it
-    mkdirSync(join(home, "state-dir"), { recursive: true, mode: 0o700 });
-    for (const file of [name, other]) writeFileSync(join(home, "state-dir", file), "#!/bin/sh\nexit 1\n", { mode: 0o600 });
-    await serve(home, { OVIS_TUNNEL: "1" });
-    const started = async (of: string): Promise<void> => {
-      const deadline = Date.now() + 20_000;
-      while (!existsSync(join(of, "told"))) { if (Date.now() > deadline) throw new Error("the program was not started"); await Bun.sleep(20); }
-    };
-    await started(home);
-    expect(JSON.parse(readFileSync(join(home, "told"), "utf8"))).toMatchObject({ relays: ["free"], keys: [] });
-    expect(statSync(program).mode & 0o777).toBe(0o700);
-    expect(unpacked(home)).toEqual([other, name].sort());
-    // a link that somebody left at its place, to a file that says the same as yet
-    const linked = mkdtempSync(join(root, "h-")), elsewhere = join(linked, "elsewhere");
-    writeFileSync(elsewhere, PROGRAM, { mode: 0o700 });
-    mkdirSync(join(linked, "state-dir"), { mode: 0o700 }); symlinkSync(elsewhere, join(linked, "state-dir", name));
-    await serve(linked, { OVIS_TUNNEL: "1" });
-    await started(linked);
-    expect([lstatSync(join(linked, "state-dir", name)).isFile(), readFileSync(elsewhere, "utf8")]).toEqual([true, PROGRAM]);
-    // what a release is held to before it is signed
-    expect([carriesTunnel(binary), carriesTunnel(probe)]).toEqual([true, false]);
-  }, 60_000);
 
   it("refuses an entry it does not have with exit status 2", () => {
     const result = Bun.spawnSync([binary, "nosuch"], { stdout: "pipe", stderr: "pipe" });

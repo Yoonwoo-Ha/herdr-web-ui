@@ -1,6 +1,6 @@
 import { badRequest, isJsonObject, jsonResponse, setRequestRoute } from "../../platform/http.ts";
 import { deviceKindFromUserAgent, inferDeviceKind, isDeviceKind } from "../../../../packages/protocol/access.ts";
-import type { DeviceConnection, DevicePairToken, DevicesRevokedAll, PairingCode } from "../../../../packages/protocol/protocol.ts";
+import type { DeviceConnection, DevicePairToken, DevicesRevokedAll } from "../../../../packages/protocol/protocol.ts";
 import type { Access } from "./access.ts";
 import { DEVICE_COOKIE_CLEARED, deviceCookie, isSecureRequest, noContent } from "./auth.ts";
 import { DeviceGoneError, normalizeLabel, PairingRateLimitedError, streamKeys, type DeviceStore } from "./devices.ts";
@@ -25,9 +25,8 @@ const CHECK_MS = 3_000;
  * needs the app's own mutation guard (same origin + X-Herdr-Machine), like the other mutations.
  * `onRevoked` is told the id of every device a request revoked, once the registry says so: the
  * cleanup that follows (push subscriptions, page media) works from those ids, never from the path.
- * `forPc`: what a code is for another PC (apps/host/routes/tunnel.ts).
  */
-export async function handleDeviceRequest(request: Request, pathname: string, store: DeviceStore, access: Access, relayKey: string | null, onRevoked?: (ids: string[]) => void, lanHttps = false, connections?: DeviceConnections, ownWindow = false, forPc?: (code: string) => string | undefined): Promise<Response> {
+export async function handleDeviceRequest(request: Request, pathname: string, store: DeviceStore, access: Access, relayKey: string | null, onRevoked?: (ids: string[]) => void, lanHttps = false, connections?: DeviceConnections, ownWindow = false): Promise<Response> {
   // its list gone, this PC starts a new one when a person pairs a device at the PC itself, and for nobody else
   if (pathname === "/api/devices/pair/start" && request.method === "POST" && ownWindow && sameOrigin(request) && request.headers.get("x-herdr-machine") === "1") store.startOver();
   if (store.error !== null) return jsonResponse({ error: { code: "device_store_unavailable", message: access.level === "full" ? store.error : "Device pairing is unavailable; ask the owner to check Settings → Devices on the host." } }, 503);
@@ -109,8 +108,7 @@ export async function handleDeviceRequest(request: Request, pathname: string, st
       // the paired device that asks, through the relay or at this PC's own address: the code goes when it is revoked
       const by = access.level === "full" ? access.device?.id ?? null : null;
       const open = access.level === "full" && access.via === "open";
-      const started = store.startPairing(Date.now(), { remote, startedBy, memberRequired: remote && store.account() !== null, ownPc: ownWindow, by, ...(open ? { open } : {}) }), for_pc = forPc?.(started.code);
-      return jsonResponse({ ...started, ...for_pc === undefined ? {} : { for_pc } } satisfies PairingCode, 200, { "cache-control": "no-store" });
+      return jsonResponse(store.startPairing(Date.now(), { remote, startedBy, memberRequired: remote && store.account() !== null, ownPc: ownWindow, by, ...(open ? { open } : {}) }), 200, { "cache-control": "no-store" });
     } catch (error) {
       if (error instanceof PairingRateLimitedError) return jsonResponse({ error: { code: error.code, message: error.message } }, 429, { "retry-after": String(error.retryAfter), "cache-control": "no-store" });
       if (error instanceof DeviceGoneError) return jsonResponse({ error: { code: error.code, message: error.message } }, 401, { "cache-control": "no-store" });

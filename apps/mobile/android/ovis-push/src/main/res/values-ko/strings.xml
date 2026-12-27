@@ -5,12 +5,4 @@
     <!-- FCM gave the phone another token (OvisMessagingService.onNewToken) -->
     <string name="ovis_push_moved">Ovis에서 PC를 한 번씩 열어 주세요</string>
     <string name="ovis_push_moved_body">이 휴대폰의 알림 주소가 바뀌었습니다. PC를 한 번 열면 그 PC의 알림이 다시 옵니다.</string>
-    <!-- the buttons of an alert (AlertAnswers) -->
-    <string name="ovis_push_answer_sending">답을 보내고 있어요. 이대로 멈춰 있으면 눌러서 질문을 확인하세요.</string>
-    <string name="ovis_push_answer_locked">휴대폰 잠금을 풀고 답해 주세요.</string>
-    <string name="ovis_push_answer_gone">질문이 바뀌었거나 이미 답했어요. 눌러서 확인하세요.</string>
-    <string name="ovis_push_answer_unsure">답이 전달되지 않았을 수 있어요. 눌러서 질문을 확인하세요.</string>
-    <string name="ovis_push_answer_more">펼치면 전부 보여요</string>
-    <string name="ovis_push_answer_refused">PC가 이 휴대폰의 답을 받지 않아요. 눌러서 질문을 확인하세요.</string>
-    <string name="ovis_push_answer_unsent">답이 PC에 전달되지 않았어요. 눌러서 질문을 확인하세요.</string>
 </resources>

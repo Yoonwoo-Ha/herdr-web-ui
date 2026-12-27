@@ -24,8 +24,8 @@ export const proxyReadNeedsDrive = (path: string): boolean => REFUSED_AT_HUB.tes
 
 const readNeedsDrive = (path: string): boolean => REFUSED_AT_ADMISSION.test(path) || DRIVE_STARTS.test(path);
 
-/** What a watching device reads of the new Ovis (next/): what is open, what is said there, what is left of the accounts, what the PC has to do, what one ought to know, its own alerts, and its own way here. The files, and whatever comes next, need a driving one. */
-const NEXT_WATCHED = /^\/v1\/(?:(?:events|look|limits|load|notices|alerts|here|counts|way)$|panes\/[^/]+\/(?:chat(?:\/|$)|(?:terminal|browser|writing)$))/;
+/** What a watching device reads of the new Ovis (next/): what is open, what is said there, what is left of the accounts, what the PC has to do, what one ought to know, and its own alerts. The files, and whatever comes next, need a driving one. */
+const NEXT_WATCHED = /^\/v1\/(?:(?:events|look|limits|load|notices|alerts|here|counts)$|panes\/[^/]+\/(?:chat(?:\/|$)|(?:terminal|browser|writing)$))/;
 
 export interface PermissionRefusal {
   route: "watch-refusal" | "drive-refusal" | "owner-refusal" | "open-refusal";
@@ -115,7 +115,7 @@ export class PermissionManager {
     // the new Ovis of this PC or of another one behind it: a watcher here watches there too
     const next = nextPath(pathname);
     // Watchers may change their own alert preferences and report connection metadata.
-    const ownPreferences = pathname === "/api/auth" || pathname === "/api/push/subscribe" || pathname === "/api/push/status" || pathname === "/api/connection-diagnostics" || pathname === "/v1/alerts" || pathname === "/v1/here" || pathname === "/v1/look" || pathname === "/v1/counts" || pathname === "/v1/way";
+    const ownPreferences = pathname === "/api/auth" || pathname === "/api/push/subscribe" || pathname === "/api/push/status" || pathname === "/api/connection-diagnostics" || pathname === "/v1/alerts" || pathname === "/v1/here" || pathname === "/v1/look" || pathname === "/v1/counts";
     const ownLink = facts.provisional && method === "POST" && pathname === "/api/account/link";
     if (this.readOnly && (readNeedsDrive(path) || next !== null && !NEXT_WATCHED.test(next) || mutating && !ownPreferences && !ownLink)) {
       return { route: "watch-refusal", code: "read_only", message: "this device can only watch" };

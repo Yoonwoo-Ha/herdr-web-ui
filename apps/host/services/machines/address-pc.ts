@@ -40,12 +40,7 @@ export const ADDRESS_PC_WORDS: Record<AddressPcFailure, [string, number]> = {
   not_ovis: ["No Ovis that pairs devices answered at that address. Update Ovis there, or check the address.", 502],
   added: ["That PC is already added.", 409],
   self: ["That address is this PC's own Ovis.", 400],
-  no_answer: ["That PC did not answer. A code works once, for ten minutes: make a new one there, and see that both PCs are online.", 502],
-  no_way: ["This PC cannot use such a code. Add the other one by its https address.", 400],
 };
-
-/** Of a PC that is reached from any network: one that took this PC off its list does not say so, it is just silent to it. */
-export const SILENT_PC = "That PC does not answer. If it took this PC off its list, make a new code there and add it here again.";
 
 /** That PC turned this one away for good (revoked it): trying again could only fail the same way. */
 export class AddressPcRefused extends Error {
@@ -190,8 +185,7 @@ export function openAddressPcForward(origin: string, deviceToken: string, onLost
       const value = from.get(name);
       if (value !== null && name !== "content-length") headers.set(name, value);
     }
-    // the way to a PC from any network says itself who asks
-    if (deviceToken) headers.set("authorization", `Device ${deviceToken}`);
+    headers.set("authorization", `Device ${deviceToken}`);
     return headers;
   };
   let closed = false;

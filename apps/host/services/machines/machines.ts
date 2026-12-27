@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, join } from "node:path";
-import { LOCAL_MACHINE, PC_CODE, pcServerId, type HerdrIdentity, type Machine, type MachineEvent, type MachineSettings, type PcUpdateAll, type PcUpdateOffer } from "../../../../packages/protocol/machines.ts";
+import { LOCAL_MACHINE, pcServerId, type HerdrIdentity, type Machine, type MachineEvent, type MachineSettings, type PcUpdateAll, type PcUpdateOffer } from "../../../../packages/protocol/machines.ts";
 import type { ServerMessage, SessionSnapshot, HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import type { PushService } from "../notify/push-payload.ts";
 import { questionMarks } from "../notify/question-book.ts";
@@ -26,9 +26,7 @@ import { sshCandidates, type SshCandidatesOptions } from "./ssh-candidates.ts";
 import { readMoveOffer } from "./remote-move.ts";
 import { MachineUpdates } from "./machines-updates.ts";
 import type { HcMachine, MachineBridge } from "../../herdr-core/machine-bridge.ts";
-import { addressBootId, addressOrigin, AddressPcError, type AddressPcForward, AddressPcRefused, checkAddressTarget, loadAddressPcToken, openAddressPcForward, pairAddressPc, removeAddressPcToken, saveAddressPcToken, SILENT_PC } from "./address-pc.ts";
-import { isWay, type PcWays, wayAddress } from "./way-pc.ts";
-import { readPcCode } from "../../../../next/server/pc-code.ts";
+import { addressBootId, addressOrigin, AddressPcError, AddressPcRefused, checkAddressTarget, loadAddressPcToken, openAddressPcForward, pairAddressPc, removeAddressPcToken, saveAddressPcToken } from "./address-pc.ts";
 import { predatesFinish, snapshotAfterStatus } from "../../../../packages/protocol/pane-status.ts";
 import { RemoteFailures } from "./remote-failures.ts";
 import { deleteLegacyRelayPc, readLegacyRelayPcs, readLegacyRelayPcsSnapshot, type LegacyRelayPc, type LegacyRelayPcsSnapshot } from "./legacy-relay-pcs.ts";
@@ -37,9 +35,6 @@ import { DEMANDED_RETRY_INTERVAL_MS, forAlerts, HC_MACHINE_MANAGED, MOVE_OFFER_M
 export { DEMANDED_RETRY_INTERVAL_MS, olderOrderRead, OWN_UPDATE_START_MS, OWN_UPDATES_AT_ONCE, PcUpdateRefused, type Runtime, SOURCE_CHECK_INTERVAL_MS, type SourceProof } from "./machines-parts.ts";
 export { AgentNews, bridgeAgentNews } from "./agent-news.ts";
 
-function assertName(name: unknown): void {
-  if (name !== undefined && (typeof name !== "string" || !name.trim() || name.length > 100)) throw new Error("Enter a PC name (1–100 characters)");
-}
 const pcLabel = (): string => `Ovis on ${hostname()}`.slice(0, 64);
 
 /**
@@ -87,8 +82,6 @@ export class MachineManager {
   readonly updateQueued = new Map<string, symbol>();
   private moveOfferMs: { idle: number; active: number };
   private serverId?: (() => string | undefined) | undefined;
-  /** The ways to PCs in any network (way-pc.ts); null where that is not turned on, and while this server starts. */
-  ways: PcWays | null = null;
   private readonly sshCandidateOptions: SshCandidatesOptions;
 
   constructor(readonly stateDir: string, private push: PushService, private completions: CompletionTracker, private readLocal: () => Promise<SessionSnapshot> = () => this.completions.readSnapshot(sessionSnapshot, labelOmoPanes),
@@ -565,8 +558,7 @@ export class MachineManager {
   private lost(runtime: Runtime, generation: number, error: unknown): void {
     if (generation !== runtime.generation || !runtime.machine.enabled || this.stopped) return;
     this.remoteDiagnostics.failed(runtime.machine.id, "connection_lost", { operation: "bridge", machine_id: runtime.machine.id });
-    const silent = isWay(runtime.machine.address) && runtime.machine.state !== "connected" && !(error instanceof AddressPcRefused) && this.ways?.stands(runtime.machine.id) === false;
-    const message = silent ? SILENT_PC : error instanceof Error ? error.message : String(error);
+    const message = error instanceof Error ? error.message : String(error);
     // a session that was up and is lost may come back on the first try again; a try that failed has said something
     if (runtime.machine.state === "connected") runtime.failingSince = undefined;
     else runtime.failingSince ??= this.now();
@@ -594,26 +586,9 @@ export class MachineManager {
     clearTimeout(runtime.retry); runtime.retry = undefined;
     void this.reconnect(runtime);
   }
-  /** The way to that PC stands again. */
-  wayBack(id: string): void {
-    const runtime = this.machines.get(id);
-    if (runtime?.retry !== undefined) this.again(runtime);
-  }
-  private again(runtime: Runtime): void {
-    clearTimeout(runtime.retry); runtime.retry = undefined;
-    void this.reconnect(runtime);
-  }
-  private forwardTo(runtime: Runtime, generation: number): AddressPcForward {
-    const { id, address } = runtime.machine, lost = (error: Error): void => { this.lost(runtime, generation, error); };
-    if (!isWay(address)) return openAddressPcForward(address!, loadAddressPcToken(this.addressTokenPath(id)), lost);
-    // an older Ovis does not know of what it gets in with, and leaves it out of the file
-    if (this.ways?.has(id) === false) throw new AddressPcRefused();
-    const door = this.ways?.door(id);
-    if (door === undefined) throw new Error("There is no way to that PC now");
-    return openAddressPcForward(door, "", lost);
-  }
   private async reconnect(runtime: Runtime): Promise<void> {
-    if (this.stopped || !runtime.machine.enabled) return;
+    // a PC that a build of main before 0.6 reached over keep/tailcat-line: it stays in the list, and nothing leads there
+    if (this.stopped || !runtime.machine.enabled || runtime.machine.address?.endsWith(".tunnel.invalid")) return;
     this.disconnect(runtime);
     runtime.triedAt = this.now();
     runtime.machine.state = "reconnecting"; this.emit();
@@ -638,9 +613,9 @@ export class MachineManager {
     }
     try {
       delete runtime.machine.herdr;
-      if (!isWay(runtime.machine.address)) await checkAddressTarget(runtime.machine.address!);
+      await checkAddressTarget(runtime.machine.address!);
       if (generation !== runtime.generation || this.stopped) return;
-      runtime.forward = this.forwardTo(runtime, generation);
+      runtime.forward = openAddressPcForward(runtime.machine.address!, loadAddressPcToken(this.addressTokenPath(runtime.machine.id)), (error) => this.lost(runtime, generation, error));
       runtime.endpoint = runtime.forward.endpoint;
       await this.observe(runtime); this.emit();
     } catch (e) { this.lost(runtime, generation, e); }
@@ -800,7 +775,6 @@ export class MachineManager {
     this.dropUpdate(runtime);
     // the key goes first: a registration saved without the PC must not leave its credential behind
     removeAddressPcToken(this.addressTokenPath(id));
-    this.ways?.leave(id);
     this.machines.delete(id); this.agentChanges.forget(id); this.persist();
     // nobody is to be told of its panes any more, nor by the next run of this server
     this.push.seed([], id, undefined, undefined, { reconcileDeferrals: true });
@@ -813,10 +787,9 @@ export class MachineManager {
    */
   async addAddress(address: unknown, code: unknown, name?: unknown): Promise<Machine> {
     if (this.stopped) throw new Error("Server stopping");
-    if (typeof address === "string" && address.trim().startsWith(PC_CODE)) return this.addByCode(address, name);
     const origin = addressOrigin(address);
     if (typeof code !== "string" || !/^\d{6}$/.test(code.trim())) throw new AddressPcError("code");
-    assertName(name);
+    if (name !== undefined && (typeof name !== "string" || !name.trim() || name.length > 100)) throw new Error("Enter a PC name (1–100 characters)");
     const added = (): boolean => [...this.machines.values()].some(({ machine }) => machine.address === origin);
     if (added()) throw new AddressPcError("added");
     await checkAddressTarget(origin);
@@ -830,54 +803,21 @@ export class MachineManager {
       id, name: typeof name === "string" ? name.trim() : new URL(origin).hostname, kind: "address", address: origin,
       enabled: true, state: "connecting", error: null, snapshot: null,
     });
-    return this.take(runtime, () => { saveAddressPcToken(tokenPath, deviceToken); }, () => { removeAddressPcToken(tokenPath); });
-  }
-  /** As addAddress, with the code that a PC shows for another one: it is reached from any network then (way-pc.ts). */
-  private async addByCode(text: string, name: unknown): Promise<Machine> {
-    assertName(name);
-    const { ways } = this, code = readPcCode(text);
-    if (!ways || !code) throw new AddressPcError(ways ? "wrong_code" : "no_way");
-    const at = ways.at(code.addresses);
-    if (at === null) throw new AddressPcError("self");
-    const known = at && this.machines.get(at);
-    // one that is silent may have taken this PC off its list: it is let in there anew
-    const before = known && known.machine.enabled && !ways.stands(at) ? known : undefined;
-    // by its other ways in, or through this PC's herdr-core. What a code says of itself changes no PC that is here
-    const added = at !== undefined || [...this.machines.values()].some(({ machine }) => code.server !== "" && machine.server_id === code.server);
-    if (added && !before) throw new AddressPcError("added");
-    // an address says whose it is: that PC is asked at its own alone, whichever others the code names beside them
-    const id = before?.machine.id ?? randomUUID(), failure = await ways.join(id, before ? { ...code, addresses: code.addresses.filter((one) => ways.at([one]) === id) } : code, pcLabel());
-    if (failure !== null) throw new AddressPcError(failure);
-    if (before) {
-      // taken off the list meanwhile, it stays off
-      if (this.machines.get(id) !== before) { ways.leave(id); throw new Error("PC not found"); }
-      this.again(before);
-      return before.machine;
-    }
-    const runtime = this.runtime({
-      id, name: (typeof name === "string" ? name.trim() : code.name.trim().slice(0, 100)) || "PC", kind: "address", address: wayAddress(id), ...code.server === "" ? {} : { server_id: code.server },
-      enabled: true, state: "connecting", error: null, snapshot: null,
-    });
-    return this.take(runtime, () => {}, () => { ways.leave(id); });
-  }
-  /** Adds a PC that let this one in. `save` keeps what this one gets in with, which `drop` takes back. */
-  private async take(runtime: Runtime, save: () => void, drop: () => void): Promise<Machine> {
-    const { generation, machine: { id } } = runtime;
+    const generation = runtime.generation;
     // the PC is added only once its registration is on disk: a save that fails leaves no PC, connection or token behind
     try {
-      save();
       this.machines.set(id, runtime);
-      this.persist();
+      saveAddressPcToken(tokenPath, deviceToken); this.persist();
     } catch (error) {
       this.machines.delete(id);
       runtime.machine.enabled = false; this.disconnect(runtime);
-      drop();
+      removeAddressPcToken(tokenPath);
       throw new Error(`This PC could not be saved (${error instanceof Error ? error.message : String(error)}). That PC already lists it under Phone & devices as ${pcLabel()}: revoke it there.`, { cause: error });
     }
     this.emit();
     // it has let this one in: whatever is in the way now is tried again
     try {
-      runtime.forward = this.forwardTo(runtime, generation);
+      runtime.forward = openAddressPcForward(origin, deviceToken, (error) => this.lost(runtime, generation, error));
       runtime.endpoint = runtime.forward.endpoint;
       await this.observe(runtime); this.emit();
     } catch (e) { this.lost(runtime, generation, e); }

@@ -16,13 +16,13 @@ import { readRemovals, subscribeRemovals } from "./lib/relay/removedPcs.ts";
 import { revokeResourceUrl } from "./lib/relay/resources.ts";
 import { RelayUnreachableError } from "./lib/relay/channel.ts";
 import { failureOf } from "./lib/relay/shellState.ts";
-import { openRelayTransport } from "./lib/relay/transport.ts";
+import { compareVersions, parseVersion } from "./lib/relay/skew.ts";
+import { openRelayTransport, type RelayTransport } from "./lib/relay/transport.ts";
 import { CarrierDownError } from "./lib/transport.ts";
 import type { Reached } from "../client/way.ts";
 import { ready, sleep } from "./ready.ts";
 import { kept, remember, says, type Shown, until } from "./shown.ts";
 import { holdBack } from "./socket.ts";
-import { isBefore, onlyTunnels, type Opens, OtherWay, withTunnel } from "./tunnel.ts";
 
 /** After an open that failed, and longer after each one more: until then who asks hears at once that the PC is away. Whoever looks at the page again asks anew. */
 const AGAIN_MS = 1_500, LONGEST_MS = 60_000;
@@ -30,6 +30,8 @@ const AGAIN_MS = 1_500, LONGEST_MS = 60_000;
 const SOON_MS = 100, TRIES = 5;
 /** So long a PC that this device does not know is looked for in the account, whose service may be slow; and so soon this device's records are read again after they could not be. */
 const ACCOUNT_MS = 10_000, RECORDS_MS = 5_000;
+/** The last release without the new screens. What is built from main says it is this one too, so it is asked. */
+const WITHOUT = parseVersion("0.5.19")!;
 
 type Why = ReturnType<typeof failureOf>;
 /** One of the two is too old for the other, and this device is not let in, or not before somebody has said so. All else is a PC that is not there. */
@@ -47,11 +49,12 @@ const openedWith = ({ relay, browser, saved }: OtherPcCandidate, open: boolean):
   browser && [browser.account, browser.signInId, browser.serverPublicKey, relay], saved && [saved.deviceId, saved.publicSpki, saved.serverPublicKey, open || saved.relay],
 ]);
 
+type Opens = (away: (yes: boolean) => void) => OpenOtherPc;
 /** As today's shell opens the PCs beside the page's own: by the account where it lists the PC, else by the pairing, and in an app also without the relay. `away` hears what the relay says of the PC long before the wait for it is over. */
-const opens: Opens = withTunnel((away) => browserPcOpen(undefined, (offer, options) => {
+const opens: Opens = (away) => browserPcOpen(undefined, (offer, options) => {
   const direct = nativeDirectSocket();
   return openRelayTransport(offer, { ...options, onAssigned: (online) => { away(online === false); }, ...direct ? { directSocket: direct, directTailnet: nativeDirectTailnet() } : {} });
-}));
+});
 
 /** One PC this device reaches by itself. Its connection is opened by the first request, and then held by the transport. */
 export class PhonePc {
@@ -132,7 +135,7 @@ export class PhonePc {
     const lost = (error: unknown): void => {
       if (this.#closed.signal.aborted) return;
       const pause = Math.min(this.#failed ? this.#failed.pause * 2 : AGAIN_MS, LONGEST_MS);
-      this.#failed = error instanceof OtherWay ? undefined : { error, until: Date.now() + pause, pause };
+      this.#failed = { error, until: Date.now() + pause, pause };
       this.#nobody = false;
       this.#gone();
       this.because();
@@ -171,12 +174,10 @@ export class PhonePc {
       const transport = this.#transport ?? await ready(this.#up(signal), init);
       if (transport instanceof Response) return transport;
       try {
-        if (listens && !await this.#carrier(transport, signal)) {
-          // over to another way: that one is asked at once, or whoever listens rests first though it stands
-          if (this.#closed.signal.aborted || this.#failed || --tries === 0) return says(503, "machine_offline");
-          continue;
-        }
-        if (isBefore(transport)) return this.#tooOld();
+        if (listens && !await this.#carrier(transport, signal)) return says(503, "machine_offline");
+        const version = parseVersion((transport as Partial<RelayTransport>).server?.version ?? "");
+        // the oldest of them would end the connection over a header it does not know
+        if (version && compareVersions(version, WITHOUT) < 0) return this.#tooOld();
         const answer = await transport.fetch(target, init);
         if (!listens || !answer.ok || answer.headers.get("content-type")?.startsWith("text/event-stream")) return answer;
         // an Ovis from before the new screens answers with its own page
@@ -319,7 +320,6 @@ export class PhonePcs {
     const listing = kept<AccountListing>(LISTED), account = listing && session?.account === listing.account && session.sign_in_id === listing.browserSignInId ? listing : null;
     const others = this.otherwise();
     const candidates = browserCandidates(account?.pcs ?? [], [], "", account?.account ?? "", account?.browserSignInId ?? "", readRemovals(), devices).filter(({ server_id }) => !others.has(server_id));
-    onlyTunnels(candidates);
     const were = [...this.#pcs.keys()];
     for (const [id, pc] of this.#pcs) if (!candidates.some((now) => now.server_id === id && pc.isStill(now))) { this.#pcs.delete(id); pc.close(); this.shown.because(id, undefined); }
     for (const candidate of candidates) if (!this.#pcs.has(candidate.server_id)) {

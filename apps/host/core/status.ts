@@ -108,8 +108,6 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     alertTiming?: Partial<AlertTiming>;
     serverId?: () => string | undefined;
     pushLoopbackHttp?: boolean;
-    /** whether it is a phone whose app answers from an alert by itself */
-    answersAlone?: (deviceId: string) => boolean;
     backgroundWait?: { grace: number; limit: number };
     statusNow?: () => number;
     openCodeState?: OpenCodePromptState;
@@ -165,7 +163,6 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     canDeliver,
     // a device paired to watch gets the alert, never its answer buttons
     canAnswer: (id) => id === null || (id === undefined ? !devices.gated : devices.canDrive(id)),
-    answersAlone: options.answersAlone,
     lookupPrompt: (paneId, signal) => currentPrompt(paneId, { codexHome: options.codexHome, openCodeStateDir: options.openCodeStateDir, openCodeState: options.openCodeState, signal }),
     inUse: () => present.size > 0 || Date.now() < usedUntil,
     endsShown: () => present.size > 0,

@@ -209,7 +209,6 @@ const BASE: Record<string, string> = {
   "The health check failed": "상태 확인에 실패했습니다",
   "Start herdr on this PC, or check HERDR_SOCKET.": "이 PC에서 herdr를 시작하거나 HERDR_SOCKET을 확인하세요.",
   "That PC removed this PC's access. Add it again with a new pairing link.": "상대 PC가 이 PC의 접근을 해제했습니다. 새 페어링 링크로 다시 추가하세요.",
-  "That PC does not answer. If it took this PC off its list, make a new code there and add it here again.": "그 PC가 답하지 않아요. 그 PC에서 이 PC를 목록에서 지웠다면, 거기서 새 코드를 만들어 여기에 다시 추가하세요.",
   "That PC no longer accepts this one. Remove it here and add it again with a new code from that PC.": "그 PC가 더는 이 PC를 받아들이지 않아요. 여기서 삭제한 뒤, 그 PC에서 만든 새 코드로 다시 추가하세요.",
   "The other PC's answer was larger than this app accepts": "다른 PC의 응답이 이 앱이 받을 수 있는 크기보다 큽니다",
   "The other PC's answer could not be read": "다른 PC의 응답을 읽을 수 없습니다",

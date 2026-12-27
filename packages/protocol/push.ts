@@ -30,13 +30,10 @@ export interface PushPayload {
   /**
    * The prompt the pane shows, when its alert can answer it: the id POST /api/pane/prompt/answer
    * checks, and the options its buttons pick. Only for a single-choice approval or question of at
-   * most two short options, or the plain yes and no of more on a phone whose app answers by itself, to a
-   * device that may answer it; any other alert opens the pane.
+   * most two short options, to a device that may answer it; any other alert opens the pane.
    */
   prompt_id?: string;
   actions?: PushAction[];
-  /** With `actions`: so many of the body's first lines say all that they allow. A phone, which cuts an alert off, offers them only where it shows these. */
-  allows?: number;
   /**
    * The subscription endpoint this push was sent to, and this PC's relay ID where it has one. Only in
    * a pane alert to the phone app's push relay: the app keeps one endpoint per PC, so its tap opens

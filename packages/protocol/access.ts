@@ -189,8 +189,6 @@ export interface DeviceConnection {
 export interface PairingCode {
   readonly code: string;
   readonly expires_at: string;
-  /** the same code for another PC, to be pasted there: it reaches this one from any network then (next/server/pc-code.ts) */
-  readonly for_pc?: string;
 }
 
 /**

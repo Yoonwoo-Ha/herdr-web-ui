@@ -13,11 +13,6 @@
             </intent-filter>
         </service>
 
-        <!-- the buttons of an alert -->
-        <receiver
-            android:name=".AlertAnswers"
-            android:exported="false" />
-
         <!-- registers OvisPushPlugin with Capacitor's activity before its bridge starts -->
         <provider
             android:name=".OvisPushInitializer"

@@ -20,21 +20,11 @@ final class BridgeGateTests: XCTestCase {
             for frame: Frame in [(false, "https", "app.ovis.sh", 0), (false, "capacitor", "app.ovis.sh", 0), (false, "capacitor", "localhost", 0),
                                  (false, "http", "localhost", 5173), (false, "https", "desk.tail1e211e.ts.net", 0), (false, "", "", 0)] {
                 for (plugin, method) in [("HerdrShell", "open"), ("HerdrShell", "forget"), ("HerdrShell", "disconnect"), ("HerdrShell", "openSshSetup"), ("HerdrShell", "getState"),
-                                         ("OvisPush", "subscribe"), ("OvisAuth", "authenticate"), ("OvisSsh", "add"), ("OvisSsh", "list"), ("OvisDirect", "open"), ("OvisWay", "open"),
+                                         ("OvisPush", "subscribe"), ("OvisAuth", "authenticate"), ("OvisSsh", "add"), ("OvisSsh", "list"), ("OvisDirect", "open"),
                                          ("CapacitorBarcodeScanner", "scanBarcode"), ("SystemBars", "setStyle")] {
                     XCTAssertEqual(decide(frame, plugin, method, shell: shell), .drop, "\(frame) \(plugin).\(method)")
                 }
             }
-        }
-    }
-
-    func testOvisWayAnswersTheShellAlone() {
-        for method in ["key", "open", "addListener"] {
-            XCTAssertEqual(decide(inAppShell, "OvisWay", method, shell: inApp), .init(pass: true, approve: false, record: false), method)
-            for frame in [ownPage, pcPage, hostedShell] { XCTAssertEqual(decide(frame, "OvisWay", method, shell: inApp), .drop, "\(frame) \(method)") }
-            for name in ["OvisWayPlugin", "App.OvisWayPlugin"] { XCTAssertEqual(decide(pcPage, name, method, shell: inApp), .drop, name) }
-            // a message may name a plugin twice, and by the one of this gate is decided
-            XCTAssertEqual(BridgeGate.decide(mainFrame: true, scheme: "https", host: "desk.tail1e211e.ts.net", port: 0, plugins: ["OvisWay", "HerdrShell"], type: "message", method: method, callback: true, shell: inApp), .drop, method)
         }
     }
 

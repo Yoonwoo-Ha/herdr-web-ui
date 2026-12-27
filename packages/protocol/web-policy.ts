@@ -219,11 +219,3 @@ export function shellPoliciesOf(headers: string): { page: string; render: string
   }
   return { page: page[0], render: render[0] };
 }
-
-/** `page`, the policy of a shell that an app carries, where the app also carries the way to a PC from any network: it hands the page what a PC has on 127.0.0.1 (next/connection/phone/door.go). */
-export function withDoor(page: string): string {
-  return page.split(";").map((directive) => {
-    const name = directive.trim().split(" ")[0]!;
-    return name === "connect-src" ? `${directive} http://127.0.0.1:* ws://127.0.0.1:*` : ["img-src", "media-src", "frame-src"].includes(name) ? `${directive} http://127.0.0.1:*` : directive;
-  }).join(";");
-}

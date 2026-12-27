@@ -143,12 +143,6 @@ export class DeviceMatching {
     return null;
   }
 
-  /** The device `id` is here now, over a way that has no sign-in of its own. */
-  seen(id: string): void {
-    const device = this.state.devices.find((d) => d.id === id);
-    if (device) this.noteSeen(device, Date.now());
-  }
-
   private noteSeen(device: StoredDevice, now: number): void {
     const seen = device.last_seen_at === null ? 0 : Date.parse(device.last_seen_at);
     const before = device.before_move;

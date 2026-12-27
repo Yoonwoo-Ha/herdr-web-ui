@@ -97,7 +97,6 @@ import {
   statusNotificationBody,
   parseAlerts,
 } from "../../../../packages/protocol/notify-policy.ts";
-import { plain } from "../../../../next/protocol/plain.ts";
 import { cleanLine, isDivider, parsedByPublicPrompt } from "../../dialogs/shared.ts";
 import { isLoopbackHost } from "../access/access.ts";
 import type { AlertClock } from "./alert-run.ts";
@@ -136,8 +135,6 @@ export interface SeedOptions {
 }
 /** The most of a prompt an alert with buttons shows whole: the lines of its body, and its length in all. A longer one gets no buttons. */
 const PROMPT_SUMMARY_LINES = 4;
-/** Only the phone app gets the alerts of more than two options (`answersAlone`). It has no buttons where they do not fit what it shows (AlertAnswers.java). */
-const PHONE_SUMMARY_LINES = 8;
 const PROMPT_SUMMARY_MAX = 300;
 export const DEFAULT_SUBJECT = "https://github.com/ovis-sh/ovis";
 /**
@@ -333,8 +330,6 @@ export interface PushServiceOptions {
   cardOf?: (paneId: string) => string | undefined;
   /** whether a subscription's device may answer a prompt (not one paired to watch only): only it gets the buttons */
   canAnswer?: (deviceId: string | null | undefined) => boolean;
-  /** whether it is a phone whose app answers from the alert by itself: only that gets the plain yes and no of a question with more options */
-  answersAlone?: ((deviceId: string) => boolean) | undefined;
   localName?: string;
   serverId?: (() => string | undefined) | undefined;
   timing?: Partial<AlertTiming> | undefined;
@@ -497,10 +492,8 @@ export function statusMessage(paneId: string, title: string, status: AgentStatus
 /**
  * The buttons an alert for `prompt` carries: each option, when the prompt is one choice between at
  * most two short options (Allow / Deny, Yes / No) that nothing else goes with, and `screen` shows
- * all of what it is about (shownWhole). Of more options only the plain yes and the plain no, as on the
- * alerts of the new screens (next/protocol/plain.ts): the others grant more than this once. A plan, a
- * menu, a form of several questions, a typed answer, a queued question, or a prompt not read off a
- * screen opens the pane instead.
+ * all of what it is about (shownWhole). A plan, a menu, a form of several questions, a typed answer,
+ * a queued question, or a prompt not read off a screen opens the pane instead.
  */
 export function promptActions(prompt: InteractivePrompt | null, screen?: string): PushAction[] | null {
   if (!prompt || (prompt.kind !== "approval" && prompt.kind !== "question")) return null;
@@ -510,18 +503,14 @@ export function promptActions(prompt: InteractivePrompt | null, screen?: string)
   if (prompt.steps !== undefined || prompt.answers !== undefined || prompt.can_step_back || prompt.can_step_next) return null;
   // a sign that nobody sees may make it read as something else
   if (/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u.test([prompt.title, prompt.question, prompt.body ?? ""].join("").replaceAll("\n", ""))) return null;
-  if (prompt.options.length > 2) {
-    const answer = plain({ about: prompt.body || null, many: false, write: false, options: prompt.options.map(({ label, description }, index) => ({ id: String(index), label, detail: description })) });
-    return answer && [{ option_index: Number(answer.yes), label: "Yes" }, { option_index: Number(answer.no), label: "No" }];
-  }
-  if (prompt.options.length === 0) return null;
+  if (prompt.options.length === 0 || prompt.options.length > 2) return null;
   // an option whose meaning is in its description is not answered by its label alone
   if (prompt.options.some((option) => option.label.trim() === "" || option.label.length > ACTION_LABEL_MAX || option.description)) return null;
   return prompt.options.map((option, index) => ({ option_index: index, label: option.label.trim() }));
 }
 
-/** A row of the screen without its frame. `barred`: it began with a bar, which Claude Code puts before each row of a command that takes more than one. `own`: from the first column, where Claude Code draws its own rules and never what it shows. `inset`: how far in it stands, behind its bar. */
-interface ScreenRow { text: string; barred: boolean; own: boolean; inset: number }
+/** A row of the screen without its frame. `barred`: it began with a bar, which Claude Code puts before each row of a command that takes more than one. `own`: from the first column, where Claude Code draws its own rules and never what it shows. */
+interface ScreenRow { text: string; barred: boolean; own: boolean }
 const isDashed = ({ text, barred }: ScreenRow): boolean => !barred && /^╌{3,}$/.test(text);
 const linesOf = (text: string | null): string[] => (text ?? "").split("\n").map((line) => line.trim()).filter((line) => line !== "");
 const closed = (text: string): string => text.replace(/\s+/g, "");
@@ -534,31 +523,23 @@ const closed = (text: string): string => text.replace(/\s+/g, "");
  * line a reader dropped, filtered, joined or cut fails this, whichever agent's reader it is: a button
  * must approve only what the alert shows. Null where it fails, else the `lines` in the order an alert says
  * them: some show only the first, so for something to allow that is never the question, nor words that the
- * agent chose for what it does. `allows`: so many of the first say all that a yes allows, none where that is not sure.
+ * agent chose for what it does.
  */
-export function shownWhole(prompt: InteractivePrompt, screen: string): { lines: string[]; allows: number } | null {
-  const rows = Bun.stripANSI(screen).split(/\r?\n/).map((line): ScreenRow => ({ text: cleanLine(line), barred: /^\s*│/.test(line), own: isDivider(line) && !/^[\s│]/.test(line), inset: line.replace(/^\s*│/, "").search(/\S/) })).filter(({ text }) => text !== "");
+export function shownWhole(prompt: InteractivePrompt, screen: string): string[] | null {
+  const rows = Bun.stripANSI(screen).split(/\r?\n/).map((line): ScreenRow => ({ text: cleanLine(line), barred: /^\s*│/.test(line), own: isDivider(line) && !/^[\s│]/.test(line) })).filter(({ text }) => text !== "");
   const body = linesOf(prompt.body), title = prompt.title.trim(), question = prompt.question.trim(), asks = questionIn(rows, question);
   if (!asks || !optionsUnder(prompt, rows.slice(asks.end))) return null;
   // of a subagent's, the title goes on: "Bash command · from the general-purpose agent"
   const { at } = asks, head = title === question || title === "" ? [question] : [title, question], [what] = title.split(" · "), ofFile = / (?:file|notebook)$/i.test(what!);
-  const told = (allowed: string[], rest: string[]): { lines: string[]; allows: number } | null => {
-    const counts = allowed.length ? allowed : rest;
-    // many blanks push what follows them out of sight; those after a file's number are its own
-    if (counts.some((line) => /\S\s{8,}\S/.test(ofFile ? line.replace(/^\d+\s*[+-]?\s*/, "") : line))) return null;
-    // Android makes one of several, which may be a part of what is asked for
-    return { lines: [...allowed, ...rest], allows: counts.some((line) => /\s{2}/.test(line)) ? 0 : counts.length };
-  };
+  // many blanks push what follows them out of sight; those after a file's number are its own
+  const told = (allowed: string[], rest: string[]): string[] | null =>
+    (allowed.length ? allowed : rest).some((line) => /\S\s{8,}\S/.test(ofFile ? line.replace(/^\d+\s*[+-]?\s*/, "") : line)) ? null : [...allowed, ...rest];
   if (!rows.slice(0, at).some(isDashed)) {
     const start = at - body.length, over = rows[start - 1];
     // the screen's first line has nothing over it to say it is where the prompt begins
     if (!over || !body.every((line, index) => rows[start + index]!.text === line)) return null;
     if (!(over.text === title ? rows[start - 2] : over)?.own) return null;
-    if (prompt.kind !== "approval") return told([], [...head, ...body]);
-    const said = told(body, head);
-    // without the dashes nothing says for sure where it begins: Antigravity goes on in the first column with what it breaks over
-    // several rows, so what it shows may draw a dialog like its own
-    return said && { ...said, allows: 0 };
+    return prompt.kind === "approval" ? told(body, head) : told([], [...head, ...body]);
   }
   // Claude Code: a rule, the title, what it or the agent says of it, then between two dashed rules what is to be allowed. Dashes
   // over the title say that the title is itself a part of what another dialog shows
@@ -570,11 +551,7 @@ export function shownWhole(prompt: InteractivePrompt, screen: string): { lines: 
   if (asked.length === 0 || [...about, ...asked, ...notes].join("\n") !== body.join("\n")) return null;
   // over a change is the file it goes to, and over what is handed to a tool its name. What the agent words stands apart from what
   // is asked for, or it would read as the end of it
-  const said = ofFile || what === "Tool use" ? told([...about, ...asked], [...notes, ...head]) : told(asked, [title, ...about, ...notes, ...head.slice(1)]);
-  // and takes away how far in a row stands. That is nothing to a shell, but may be to what a command hands on over several
-  // rows, as to Python. A file's rows are as far in as their numbers are long
-  const handsOn = asked.some((row) => row.includes("<<") || ["'", '"'].some((quote) => row.split(quote).length % 2 === 0));
-  return said && !ofFile && handsOn && new Set(within.slice(first! + 1, last).map(({ inset }) => inset)).size > 1 ? { ...said, allows: 0 } : said;
+  return ofFile || what === "Tool use" ? told([...about, ...asked], [...notes, ...head]) : told(asked, [title, ...about, ...notes, ...head.slice(1)]);
 }
 
 /** The rows `at` to `end` that ask `question`, the last ones that do. A narrow screen breaks it over several. */
@@ -608,10 +585,10 @@ function optionsUnder({ options }: InteractivePrompt, rows: ScreenRow[]): boolea
  * What an alert with buttons says: what the prompt shows (the command, the file), its title and its question.
  * Null when that does not fit an alert whole: a button must not approve what the alert cut off.
  */
-export function promptSummary(prompt: InteractivePrompt, screen: string): { text: string; allows: number } | null {
-  const told = shownWhole(prompt, screen), text = told?.lines.join("\n") ?? "";
+export function promptSummary(prompt: InteractivePrompt, screen: string): string | null {
+  const told = shownWhole(prompt, screen), text = told?.join("\n") ?? "";
   // every line of what is approved stays, a repeated one too
-  return !told || linesOf(prompt.body).length > (prompt.options.length > 2 ? PHONE_SUMMARY_LINES : PROMPT_SUMMARY_LINES) || text.length > PROMPT_SUMMARY_MAX ? null : { text, allows: told.allows };
+  return !told || linesOf(prompt.body).length > PROMPT_SUMMARY_LINES || text.length > PROMPT_SUMMARY_MAX ? null : text;
 }
 
 export function endedMessage(paneId: string, title: string): PushPayload {
@@ -622,8 +599,8 @@ export function failedMessage(paneId: string, title: string): PushPayload {
   return { pane_id: paneId, title: alertTitle(title), body: ERROR_NOTIFICATION_BODY, tag: paneNotificationTag(paneId), kind: "error" };
 }
 
-/** What the question a pane asks says, and the buttons that answer it; null where it has none. `allows`: as in PushPayload; `ofMore`: it has other options too. */
-export async function readActions(lookupPrompt: PushServiceOptions["lookupPrompt"], paneId: string): Promise<{ promptId: string; body: string; allows: number; actions: PushAction[]; ofMore: boolean } | null> {
+/** What the question a pane asks says, and the buttons that answer it; null where it has none. */
+export async function readActions(lookupPrompt: PushServiceOptions["lookupPrompt"], paneId: string): Promise<{ promptId: string; body: string; actions: PushAction[] } | null> {
   if (!lookupPrompt) return null;
   const signal = AbortSignal.timeout(PROMPT_LOOKUP_MS);
   try {
@@ -634,7 +611,7 @@ export async function readActions(lookupPrompt: PushServiceOptions["lookupPrompt
     const prompt = read?.prompt ?? null;
     const actions = promptActions(prompt, read?.screen);
     const said = prompt && actions ? promptSummary(prompt, read!.screen!) : null;
-    return prompt && actions && said ? { promptId: prompt.id, body: said.text, allows: said.allows, actions, ofMore: prompt.options.length > actions.length } : null;
+    return prompt && actions && said ? { promptId: prompt.id, body: said, actions } : null;
   } catch {
     return null;
   }

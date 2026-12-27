@@ -43,7 +43,7 @@ export function deviceRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAn
           // and every page media address its renders were given
           forgetPageMedia({ device: id });
         }
-      }, ctx.lanHttps === true, { list: () => ctx.services.relay.connections(), check: (ms) => ctx.services.relay.checkConnections(ms) }, ownWindow && !funnel, (code) => ctx.services.tunnel?.invite(code));
+      }, ctx.lanHttps === true, { list: () => ctx.services.relay.connections(), check: (ms) => ctx.services.relay.checkConnections(ms) }, ownWindow && !funnel);
     } catch (error) { return errorResponse(error); }
   })();
   return NO_ROUTE;

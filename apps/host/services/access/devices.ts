@@ -384,7 +384,6 @@ export class DeviceStore {
 
   /** The matching group's members (device-matching.ts). */
   sessionRow(id: string): { role: DeviceRole; key: string | undefined; provisional: boolean } | null { return this.core.matching.sessionRow(id); }
-  seen(id: string): void { this.core.matching.seen(id); }
 
   /**
    * Step 2 (S2-25): the account-joined rows (server/account/account-devices.ts), set only while Step 2 is on.
@@ -526,10 +525,6 @@ export class DeviceStore {
 
   /** When the row `id` was added here (an account row: when it was confirmed), or undefined for none. */
   addedAt(id: string): string | undefined { return this.core.anyRow(id)?.created_at; }
-
-  labelOf(id: string): string | undefined { return this.core.anyRow(id)?.label; }
-  /** The key this PC knows the device by, also one it knows from the account alone (`relayKeyOf` does not). Asking leaves no trace. */
-  keyOf(id: string): string | undefined { return this.core.anyRow(id)?.relay_public_key; }
 
   /** When the row `id` was paired here, undefined for an imported row or one whose time this store does not trust. */
   pairedAt(id: string): string | undefined {

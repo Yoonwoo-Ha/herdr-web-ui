@@ -4,7 +4,6 @@ import android.app.Notification;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.os.Bundle;
-import android.os.SystemClock;
 import android.service.notification.StatusBarNotification;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
@@ -13,6 +12,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -33,8 +33,9 @@ final class ShownAlerts {
 
     private ShownAlerts() {}
 
-    /** Shows the alert under `tag` as `id`, a new one; `about` is the PC's decrypted alert, null for one that could not be read. */
-    static synchronized void show(Context context, String tag, String id, JSONObject about, NotificationCompat.Builder notification) {
+    /** Shows the alert under `tag`; `about` is the PC's decrypted alert, null for one that could not be read. */
+    static synchronized void show(Context context, String tag, JSONObject about, NotificationCompat.Builder notification) {
+        String id = UUID.randomUUID().toString();
         Bundle extras = new Bundle();
         extras.putString(ID, id);
         extras.putString(ENDPOINT, field(about, "endpoint"));
@@ -64,52 +65,6 @@ final class ShownAlerts {
             String id = extras == null ? null : extras.getString(ID);
             if (sentBy(pc, extras) && ids.contains(id) && isLatest(shown.getTag(), id)) NotificationManagerCompat.from(context).cancel(shown.getTag(), shown.getId());
         }
-    }
-
-    /** The alert that is up under `tag`, or null. */
-    static StatusBarNotification under(Context context, String tag) {
-        for (StatusBarNotification shown : context.getSystemService(NotificationManager.class).getActiveNotifications()) {
-            if (tag.equals(shown.getTag()) && isLatest(tag, idOf(shown.getNotification()))) return shown;
-        }
-        return null;
-    }
-
-    static String idOf(Notification alert) {
-        return String.valueOf(alert.extras.getString(ID));
-    }
-
-    /** Says `text` in place of what `alert` says, without its buttons. It opens what it did. */
-    static void say(Context context, String tag, Notification alert, int text, boolean silent) {
-        String said = context.getString(text);
-        again(context, tag, alert, new NotificationCompat.Builder(context, alert).setContentText(said).setStyle(new NotificationCompat.BigTextStyle().bigText(said)).setSubText(null).clearActions(), silent);
-    }
-
-    /**
-     * `say`, as an alert of its own, for whoever pressed may look elsewhere by now; and until it stands there: Android drops
-     * what an app says too often in a second, and nothing else follows.
-     */
-    static void sayLast(Context context, String tag, Notification alert, int text) {
-        for (int tries = 0; tries < 4; tries++) {
-            say(context, tag, alert, text, false);
-            SystemClock.sleep(250);
-            StatusBarNotification up = under(context, tag);
-            if (up == null || !idOf(up.getNotification()).equals(idOf(alert)) || context.getString(text).contentEquals(up.getNotification().extras.getCharSequence(Notification.EXTRA_TEXT, ""))) return;
-        }
-    }
-
-    /** Says `text` over what `alert` says, and leaves the rest as it is: whoever answers from it has to read the question. */
-    static void hint(Context context, String tag, Notification alert, int text) {
-        again(context, tag, alert, new NotificationCompat.Builder(context, alert).setSubText(context.getString(text)), true);
-    }
-
-    /** Unless a newer one took its place. */
-    private static synchronized void again(Context context, String tag, Notification alert, NotificationCompat.Builder now, boolean silent) {
-        if (isLatest(tag, idOf(alert))) NotificationManagerCompat.from(context).notify(tag, 0, now.setOnlyAlertOnce(silent).setSilent(silent).build());
-    }
-
-    /** Closes `alert`, and none that took its place. */
-    static synchronized void close(Context context, String tag, Notification alert) {
-        if (isLatest(tag, idOf(alert))) NotificationManagerCompat.from(context).cancel(tag, 0);
     }
 
     static synchronized boolean isLatest(String tag, String id) {

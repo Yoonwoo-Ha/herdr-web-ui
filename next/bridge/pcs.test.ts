@@ -5,7 +5,6 @@ import { CarrierDownError } from "./lib/transport.ts";
 import { PhonePc, PhonePcs } from "./pcs.ts";
 import { Shown } from "./shown.ts";
 import { holdBack, LateSocket } from "./socket.ts";
-import { OtherWay } from "./tunnel.ts";
 
 /** A PC over a transport whose connection the test takes away and gives back. */
 function reached(answer: (target: string) => Response, version = "0.6.0") {
@@ -35,29 +34,6 @@ it("lets what only listens wait for the connection, and says of all else at once
   route("relay");
   expect((await events).status).toBe(200);
   expect(asked).toEqual(["/v1/events"]);
-});
-
-it("asks on at once over the other way where the first was left for it, and not where the PC was lost", async () => {
-  const asked: string[] = [];
-  let lose: (error: Error) => void = () => {};
-  // each is listened to once as it is opened, and once more by who waits for it
-  let left = 2, waited = Promise.withResolvers<void>();
-  const way = (name: string, route?: "relay") => ({ route, server: { version: "0.6.0" }, onRouteChange: () => { if (--left === 0) waited.resolve(); return () => {}; }, fetch: async () => { asked.push(name); return stream(); }, close: () => {} }) as unknown as OtherPcTransport;
-  const opened = [way("first"), way("second", "relay"), way("third")];
-  const pc = new PhonePc({ server_id: "a".repeat(32) } as OtherPcCandidate, () => {}, () => async (_, __, fatal) => { lose = fatal; return opened.shift()!; });
-  await pc.connected();
-  const events = pc.fetch("/v1/events");
-  await waited.promise;
-  [left, waited] = [4, Promise.withResolvers()];
-  lose(new OtherWay());
-  expect((await events).status).toBe(200);
-  expect(asked).toEqual(["second"]);
-  lose(new OtherWay());
-  const more = pc.fetch("/v1/events");
-  await waited.promise;
-  lose(new RelayPcOfflineError());
-  expect((await more).status).toBe(503);
-  expect(asked).toEqual(["second"]);
 });
 
 it("opens a socket once the connection is back, and closes one to a PC that is off", async () => {

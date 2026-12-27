@@ -4,7 +4,7 @@ import { X } from "lucide-react";
 import "./ConnectPhoneDialog.css";
 import "./DevicesPanel.css";
 import { segmentedClasses } from "./ui/segmented.ts";
-import { ADDRESS_PC_FAILURES, PC_CODE, type AddressPcFailure, type Machine } from "../../../../packages/protocol/machines.ts";
+import { ADDRESS_PC_FAILURES, type AddressPcFailure, type Machine } from "../../../../packages/protocol/machines.ts";
 import { type AccountProvider } from "../../../../packages/account/store.ts";
 import { type PcAccountStatus } from "../lib/account/join.ts";
 import type { AddConnectionTab } from "../lib/addConnectionRequest.ts";
@@ -223,8 +223,6 @@ function addressFailureText(t: ReturnType<typeof useT>, error: unknown): string 
     case "not_ovis": return t("No Ovis that pairs devices answered at that address. Update Ovis there, or check the address.");
     case "added": return t("That PC is already added.");
     case "self": return t("That address is this PC's own Ovis.");
-    case "no_answer": return t("That PC did not answer. A code works once, for ten minutes: make a new one there, and see that both PCs are online.");
-    case "no_way": return t("This PC cannot use such a code. Add the other one by its https address.");
     case undefined:
     default: return t("That PC could not be added. Try again.");
   }
@@ -249,8 +247,6 @@ function AddressPcForm({ onConnectMachine }: { onConnectMachine: (machine: Machi
   // the code admits whoever holds it: it is typed only where it cannot cross the network in clear
   const secretAllowed = window.isSecureContext;
   const address = typed.trim();
-  // the code that a PC shows for another one has the six digits in it
-  const whole = address.startsWith(PC_CODE);
   const add = (event: FormEvent) => {
     event.preventDefault();
     const code = codeRef.current;
@@ -278,12 +274,12 @@ function AddressPcForm({ onConnectMachine }: { onConnectMachine: (machine: Machi
         setFailure(null);
         setTyped(event.target.value);
       }} />
-      <label className="settings-label" htmlFor={`${id}-code`} hidden={whole}>{t("Pairing code")}</label>
+      <label className="settings-label" htmlFor={`${id}-code`}>{t("Pairing code")}</label>
       <div className="connect-address-field flex gap-2 [&>.input]:flex-1 [&>.input]:min-w-0">
-        <input ref={codeRef} id={`${id}-code`} className="input connect-address-code" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={7} placeholder="000000" hidden={whole} required={!whole} pattern="\d{3} ?\d{3}" spellCheck={false} disabled={adding || !secretAllowed} />
+        <input ref={codeRef} id={`${id}-code`} className="input connect-address-code" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={7} placeholder="000000" required pattern="\d{3} ?\d{3}" spellCheck={false} disabled={adding || !secretAllowed} />
         <button type="submit" className="btn" disabled={address === "" || adding || !secretAllowed}>{t("Connect")}</button>
       </div>
-      {!whole && <p className="settings-hint" data-address-kind="ovis">{t("The code is on that PC under Pair with a code.")}</p>}
+      <p className="settings-hint" data-address-kind="ovis">{t("The code is on that PC under Pair with a code.")}</p>
       {!secretAllowed && <p className="settings-hint">{t("Needs HTTPS or localhost.")}</p>}
       {failure !== null && <p className="settings-hint" role="alert">{failure}</p>}
     </form>

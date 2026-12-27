@@ -15,7 +15,7 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import { SHELL_META } from "../../../scripts/shell-build.ts";
-import { shellPoliciesOf, withDoor } from "../../../packages/protocol/web-policy.ts";
+import { shellPoliciesOf } from "../../../packages/protocol/web-policy.ts";
 
 export type AppShell = "bundled" | "hosted";
 
@@ -130,10 +130,9 @@ function filesIn(dir: string): string[] {
  * Copies the dist-shell `from` into `assets` (SHELL_ASSETS), after clearing it: its files the app carries into `shell/`,
  * the policies of its `_headers` into `shell-policy.json`, and where it came from (`provenance`, with the copy's own
  * build.json revision) into `shell-provenance.json`. Throws, leaving `assets` as it found it, when `from` is not a whole
- * dist-shell (a file index.html starts with is missing) or the copy is over `budget` or under `floor` bytes. `door`:
- * the app has the way to a PC from any network, which the page asks on 127.0.0.1.
+ * dist-shell (a file index.html starts with is missing) or the copy is over `budget` or under `floor` bytes.
  */
-export function packShell(from: string, assets: string, provenance: Provenance, { budget = SHELL_BUDGET_BYTES, floor = SHELL_FLOOR_BYTES, door = false } = {}): { files: number; bytes: number } {
+export function packShell(from: string, assets: string, provenance: Provenance, { budget = SHELL_BUDGET_BYTES, floor = SHELL_FLOOR_BYTES } = {}): { files: number; bytes: number } {
   for (const file of ["index.html", "render.html", "manifest.webmanifest", "_headers"]) {
     if (!existsSync(join(from, file))) throw new Error(`${from} is not a dist-shell: it holds no ${file} (bun run build:shell makes one)`);
   }
@@ -158,7 +157,7 @@ export function packShell(from: string, assets: string, provenance: Provenance, 
   const into = join(assets, "shell");
   mkdirSync(into, { recursive: true });
   for (const file of files) cpSync(join(from, file), join(into, file));
-  writeFileSync(join(assets, "shell-policy.json"), `${JSON.stringify(door ? { ...policies, page: withDoor(policies.page) } : policies)}\n`);
+  writeFileSync(join(assets, "shell-policy.json"), `${JSON.stringify(policies)}\n`);
   writeFileSync(join(assets, "shell-provenance.json"), `${JSON.stringify(written)}\n`);
   return { files: files.length, bytes };
 }

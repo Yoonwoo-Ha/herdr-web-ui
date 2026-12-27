@@ -10,10 +10,8 @@ export const drivenHere = (pc: Pick<Machine, "view_only">): boolean => pc.view_o
 export const BRIDGE_PROTOCOL = 1;
 export interface PaneTarget { machine_id: string; pane_id: string }
 export type MachineState = "connecting" | "connected" | "reconnecting" | "disconnected" | "error";
-/** What the code begins with that a PC shows for another PC: POST /api/machines/address takes it as the `address`, with no `code` beside it. */
-export const PC_CODE = "ovis-pc:";
 /** Why POST /api/machines/address added no PC, answered as `address_pc_<failure>`: the app words each one. */
-export const ADDRESS_PC_FAILURES = ["address", "target", "code", "wrong_code", "waiting", "unreachable", "not_ovis", "added", "self", "no_answer", "no_way"] as const;
+export const ADDRESS_PC_FAILURES = ["address", "target", "code", "wrong_code", "waiting", "unreachable", "not_ovis", "added", "self"] as const;
 export type AddressPcFailure = typeof ADDRESS_PC_FAILURES[number];
 /** A PC this server is paired with as one of its devices (relay, address): it runs its own Ovis, which it is revoked on. */
 export function pairedPc(machine: Pick<Machine, "kind">): boolean { return machine.kind === "relay" || machine.kind === "address"; }

@@ -3,7 +3,7 @@ import { ApiError } from "@ovis/sdk/host";
 import { errorFrom, fetchSession } from "./api.ts";
 import { withChatReadDeadline } from "./chatReadDeadline.ts";
 import { setCurrentLanguage, translate } from "./i18n.ts";
-import { AddressPcRefused, SILENT_PC } from "../../../host/services/machines/address-pc.ts";
+import { AddressPcRefused } from "../../../host/services/machines/address-pc.ts";
 import { RemoteResponseInvalid, RemoteResponseTooLarge } from "../../../host/platform/remote-json.ts";
 import { failureReason, machineErrorText, offersRetry, saidReason, saysHerdrAway, uploadFailure, userErrorMessage, userFailure } from "./userError.ts";
 
@@ -100,7 +100,7 @@ describe("machineErrorText", () => {
   const inKorean = (key: string) => translate("ko", key);
 
   it("shows the server's sentences for an unusable PC answer in the UI language", () => {
-    for (const sentence of [new RemoteResponseTooLarge().message, new RemoteResponseInvalid().message, SILENT_PC, new AddressPcRefused().message]) {
+    for (const sentence of [new RemoteResponseTooLarge().message, new RemoteResponseInvalid().message, new AddressPcRefused().message]) {
       const shown = machineErrorText(sentence, inKorean);
       expect(shown).toBe(translate("ko", sentence));
       expect(shown).not.toBe(sentence);

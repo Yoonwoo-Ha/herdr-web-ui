@@ -31,7 +31,7 @@ public enum BridgeGate {
     ///   Capacitor would let it call every plugin. Capacitor puts its own script in the main frame alone.
     /// - OvisSsh (an SSH PC's keys, host keys and setup) answers the app's own pages; one call of the shell's goes
     ///   on, `add`, which there only hands over to the setup sheet.
-    /// - OvisDirect and OvisWay, their listener methods included, answer the shell alone.
+    /// - OvisDirect, its listener methods included, answers the shell alone.
     public static func decide(mainFrame: Bool, scheme: String, host: String, port: Int, plugins: Set<String>, type: String?, method: String?, callback: Bool, shell: URL?) -> Decision {
         guard mainFrame else { return .drop }
         let own = scheme == Home.appScheme && host == Home.bundledHost && port == 0
@@ -45,8 +45,6 @@ public enum BridgeGate {
             guard fromShell else { return .drop }
             return Decision(pass: true, approve: call && method.map(directMethods.contains) == true, record: false)
         }
-        // by the name of its class too, by which Capacitor makes one of its own
-        if plugins.contains(where: { $0.contains("OvisWay") }) { return fromShell ? Decision(pass: true, approve: false, record: false) : .drop }
         if plugins.contains("OvisClipboard"), method == "read" || method == "readText" {
             return Decision(pass: call, approve: false, record: call)
         }

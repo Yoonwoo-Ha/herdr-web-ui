@@ -1,12 +1,11 @@
 name: Dependency audit
-# bun audit against scripts/deps-audit.json, and govulncheck for the Go of next/connection: daily, and on pull requests
-# that change what is installed. Not on every pull request, so a newly published advisory turns this run red instead of
-# every lane's checks. Never required.
+# bun audit against scripts/deps-audit.json: daily, and on pull requests that change what is installed. Not on every
+# pull request, so a newly published advisory turns this run red instead of every lane's checks. Never required.
 on:
   schedule:
     - cron: '41 5 * * *'
   pull_request:
-    paths: ['bun.lock', 'package.json', 'apps/*/package.json', 'packages/*/package.json', 'scripts/deps-audit.*', 'next/connection/go.*', 'next/connection/audit.sh', '.github/workflows/deps.yml']
+    paths: ['bun.lock', 'package.json', 'apps/*/package.json', 'packages/*/package.json', 'scripts/deps-audit.*', '.github/workflows/deps.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,13 +26,3 @@ jobs:
           cache: none
       - run: bun install --frozen-lockfile
       - run: bun scripts/deps-audit.ts
-  go:
-    name: Go audit
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # GitHub's image has a Go, which fetches the version in go.mod by itself
-      - run: next/connection/audit.sh

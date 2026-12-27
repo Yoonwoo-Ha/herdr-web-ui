@@ -1,5 +1,4 @@
-/** What is read here of a question (v1.ts Question). */
-interface Asked { readonly about: string | null; readonly many: boolean; readonly write: boolean; readonly options: readonly { readonly id: string; readonly label: string; readonly detail: string | null }[] }
+import type { Question } from "./v1.ts";
 
 const YES = /^(?:(?:yes|allow|approve)(?: once)?|yes, (?:proceed|run (?:it|command)|accept this change|allow(?: once| creation)?))$/;
 const NO = /^(?:no|deny|reject|no, (?:cancel|reject(?: this change)?|deny(?: creation)?|and tell \w+ what to do differently))$/;
@@ -12,7 +11,7 @@ const HOW = / \((?:esc|type to add feedback)\)$/;
  * agents use and never guessed: any others, two of a kind, or a question that takes more than one word have none. Nor has
  * one that comes without the command or the file it is about: nobody can say yes to what is not told.
  */
-export function plain({ about, options, many, write }: Asked): { yes: string; no: string } | null {
+export function plain({ about, options, many, write }: Question): { yes: string; no: string } | null {
   if (about === null || many || write) return null;
   // what stands under a "Yes" may grant more than the word does
   const said = options.filter(({ detail }) => detail === null).map(({ id, label }) => ({ id, words: label.trim().toLowerCase().replace(HOW, "") }));
@@ -37,4 +36,4 @@ export function grants(labels: readonly string[]): (Grant | null)[] {
 /** Whether a pane that is `blocked` waits only for the page that its agent handed over: its screen asks nothing. */
 export const onlyForPage = ({ since, handed }: { readonly since?: number | undefined; readonly handed?: { readonly at: number } | undefined }): boolean => handed !== undefined && since === handed.at;
 /** Not only what to do: whether it may. */
-export const asksToAllow = ({ options }: Pick<Asked, "options">): boolean => grants(options.map(({ label }) => label)).includes("deny");
+export const asksToAllow = ({ options }: Pick<Question, "options">): boolean => grants(options.map(({ label }) => label)).includes("deny");

@@ -53,6 +53,8 @@ it("lists another PC and answers its /v1, to who may ask, until it is off", asyn
   expect(told.settings).toEqual({ codexLaunchMode: "readOnly" });
   expect((await fetch(`${a.base}/pc/nobody/v1/load`, { headers: signedIn })).status).toBe(404);
   expect([await status("/v1/alerts"), await status("/v1/here", { method: "POST" }), await status("/v1/counts", { method: "POST" }), await status("/v1/alerts/opened", { method: "POST" })]).toEqual([404, 404, 404, 404]);
+  // refused here, whatever that PC would say: an older one takes a key for a way of its own there
+  for (const method of ["GET", "POST"]) expect(await (await ask("/v1/way", { method })).json()).toEqual({ error: { code: "not_found", message: "Only this PC itself has that" } });
 
   const watcher = { authorization: `Device ${a.devices.pair(a.devices.startPairing().code, "Viewer", "watch")!.token}` };
   expect([

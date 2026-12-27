@@ -90,8 +90,6 @@ describe("Connect a phone on a phone", () => {
   /** the next success body of POST /api/machines/address, when not the added PC */
   let addressAnswer: unknown;
   let pending: string;
-  /** the code for another PC beside it, which a PC that is reached from any network gives */
-  let forPc: string | null;
   let pairStarts: { code: string; gate: Promise<void>; refused?: true }[];
   /** what each POST /api/relay/offer said it is for (x-ovis-no-account-only), in the order the PC got them */
   let offersAsked: (string | null)[];
@@ -113,7 +111,6 @@ describe("Connect a phone on a phone", () => {
     serveReply = () => Response.json({ error: { code: "tailscale_serve_refused", message: "refused" } }, { status: 409 });
     openReply = () => new Response(null, { status: 204 });
     pending = "482913";
-    forPc = null;
     pairStarts = [];
     offersAsked = [];
     pendingOwn = false;
@@ -159,7 +156,7 @@ describe("Connect a phone on a phone", () => {
       }
       if (path === "/api/devices/pair/start") {
         const held = pairStarts.shift();
-        if (held === undefined) return Response.json({ code: pending, expires_at, ...(forPc !== null && { for_pc: forPc }) });
+        if (held === undefined) return Response.json({ code: pending, expires_at });
         await held.gate;
         if (held.refused) return Response.json({ error: { code: "pairing_unavailable", message: "refused" } }, { status: 503 });
         return Response.json({ code: held.code, expires_at });
@@ -644,22 +641,6 @@ describe("Connect a phone on a phone", () => {
       await until(() => /\d{3} \d{3}/.test(text(code())), "the relay tab's code");
     });
 
-    it("beside the six digits is the code for another PC, to copy, where this PC is reached from any network", async () => {
-      const copied: string[] = [];
-      Object.defineProperty(page.window.navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { copied.push(value); } } });
-      const panel = await mountDialog({ tab: "relay" }), code = () => one('[data-testid="pair-with-code"]', panel());
-      await act(async () => { matchingButton("Get a pairing code", code()).click(); });
-      await until(() => text(code()).includes("482 913"), "the code");
-      expect(text(code())).not.toContain("Copy it for another PC");
-      forPc = "ovis-pc:eyJhIjoxfQ";
-      pending = "246813";
-      await act(async () => { matchingButton("Refresh", code()).click(); });
-      await until(() => text(code()).includes("246 813"), "the next code");
-      await act(async () => { matchingButton("Copy it for another PC", code()).click(); });
-      await until(() => text(code()).includes("On the other PC, paste it under Add a connection → Address."), "what to do with it");
-      expect(copied).toEqual([forPc]);
-    });
-
     it("with no relay tab, Pair with a code sits under Address instead, and makes its code on a press", async () => {
       const panel = await mountDialog({ relay: { ...relayState(), unsupported: true } });
       const code = () => one('[data-testid="pair-with-code"]', panel());
@@ -768,16 +749,6 @@ describe("Connect a phone on a phone", () => {
     expect(one<HTMLInputElement>('input[autocomplete="one-time-code"]').value).toBe("");
   });
 
-  it("takes the code that a PC shows for another one by itself, with no digits beside it", async () => {
-    const connected: Machine[] = [];
-    await addressTab((machine) => { connected.push(machine); });
-    await typeAddress(" ovis-pc:eyJhIjoxfQ ");
-    expect(one<HTMLInputElement>('input[autocomplete="one-time-code"]').hidden).toBe(true);
-    await submitAddress();
-    expect(addressAsked).toEqual([{ address: "ovis-pc:eyJhIjoxfQ", code: "" }]);
-    expect(connected).toHaveLength(1);
-  });
-
   it("words every refusal of an address in the app's language, and pairs once however often Connect is pressed", async () => {
     await addressTab();
     await typeAddress("https://desk.tail.ts.net");
@@ -793,8 +764,6 @@ describe("Connect a phone on a phone", () => {
       address_pc_not_ovis: "No Ovis that pairs devices answered at that address. Update Ovis there, or check the address.",
       address_pc_added: "That PC is already added.",
       address_pc_self: "That address is this PC's own Ovis.",
-      address_pc_no_answer: "That PC did not answer. A code works once, for ten minutes: make a new one there, and see that both PCs are online.",
-      address_pc_no_way: "This PC cannot use such a code. Add the other one by its https address.",
       invalid_body: "That PC could not be added. Try again.",
     };
     for (const [refusal, said] of Object.entries(words)) {

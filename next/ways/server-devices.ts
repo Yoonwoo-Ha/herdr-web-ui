@@ -48,13 +48,12 @@ export interface PcDevicesState {
   checkComes: Promise<void>;
   /** Who only wants the list has it as it is once this is over. */
   listTakes: Promise<void>;
-  pendingCode: { code: string; id: string; expiresAt: number; for_pc?: string } | null;
+  pendingCode: { code: string; id: string; expiresAt: number } | null;
   /** What pages asked it to end, as they named it. */
   pairCancels: { code?: string; id?: string }[];
   /** A device that uses the next code before the page has even shown it. */
   usesAtOnce: MockPairedDevice | null;
   pairTtlMs: number;
-  pairForPc: string | null;
   pairFail: boolean;
   pairRefused: boolean;
   pairRateLimited: boolean;
@@ -83,7 +82,7 @@ export function createDevicesState(): PcDevicesState {
     authVia: "local", authBearer: false, ownWindow: true, tokenConfigured: false, signedOut: false, signOutFail: false, gateClosed: false, machineProfile: false,
     accountId: null, accountProvider: null, accountAddRequired: false, accountGone: false, accountWaiting: false, accountStrict: null, accountFail: false,
     devices: [], devicesFail: false, deviceMutateFail: false, revokeFail: false, revokeAllLocalOnly: false, deviceChecks: 0, deviceLists: 0, checkTakes: Promise.resolve(), checkComes: Promise.resolve(), listTakes: Promise.resolve(),
-    pendingCode: null, pairCancels: [], usesAtOnce: null, pairTtlMs: 600_000, pairForPc: null, pairFail: false, pairRefused: false, pairRateLimited: false, pairCounter: 0, relayApprover: true,
+    pendingCode: null, pairCancels: [], usesAtOnce: null, pairTtlMs: 600_000, pairFail: false, pairRefused: false, pairRateLimited: false, pairCounter: 0, relayApprover: true,
     relayStatus: { phase: "off", blocked: null, error: null, sessions: 0, direct: { on: false } }, relayFail: false, relayStartError: null, relayWaits: false,
     relayUsage: { session: { sent: 0, received: 0, seconds: 0 }, today: { sent: 0, received: 0 }, last_7_days: { sent: 0, received: 0 } },
     auditPath: "/home/me/.ovis/audit.jsonl", auditError: null,
@@ -100,7 +99,7 @@ const ADDR_ERR: Readonly<Record<string, [string, number]>> = {
   code: ["Type the six-digit code that PC shows.", 400], wrong_code: ["That code is wrong, spent or expired. Show a new code on that PC and type it.", 400],
   waiting: ["That PC refuses codes for a while after wrong ones. Wait a minute, then try again.", 429], unreachable: ["No PC answered at that address. Check it, and that Ovis runs there.", 502],
   not_ovis: ["No Ovis that pairs devices answered at that address. Update Ovis there, or check the address.", 502], added: ["That PC is already added.", 409],
-  self: ["That address is this PC's own Ovis.", 400], no_answer: ["That PC did not answer.", 502], no_way: ["This PC cannot use such a code.", 400],
+  self: ["That address is this PC's own Ovis.", 400],
 };
 
 /** What /api/health says of who asks and how they got in; `owner`: whether they are told of the runtime too, as apps/host/routes/health-routes.ts has it. */
@@ -203,10 +202,10 @@ export async function handleDevicesApi(request: Request, pathname: string, query
     const body = await request.json().catch(() => null) as { address?: unknown; code?: unknown } | null;
     if (!body || typeof body.address !== "string") return fail(400, "invalid_body", "Expected an address and a code");
     if (d.addressPcRefusal) { const [msg, st] = ADDR_ERR[d.addressPcRefusal] ?? ["Failed", 400]; return fail(st, `address_pc_${d.addressPcRefusal}`, msg); }
-    const addr = body.address.trim(), code = typeof body.code === "string" ? body.code.trim() : "", no = addr.startsWith("ovis-pc:") ? null : addressRefusal(addr, code);
+    const addr = body.address.trim(), code = typeof body.code === "string" ? body.code.trim() : "", no = addressRefusal(addr, code);
     if (no) { const [msg, st] = ADDR_ERR[no]!; return fail(st, `address_pc_${no}`, msg); }
     d.addressPcAdds.push({ address: addr, code });
-    const host = addr.startsWith("ovis-pc:") ? "remote-pc" : new URL(addr).hostname.split(".")[0] || "remote-pc";
+    const host = new URL(addr).hostname.split(".")[0] || "remote-pc";
     const id = `addr-${d.addressPcAdds.length}`, pcEntity = own.entities.get("pc") as Pc | undefined;
     if (pcEntity) own.put({ ...pcEntity, others: [...(pcEntity.others ?? []), { id, name: host, way: "address" }] });
     return Response.json({ machine: { id, name: host, kind: "remote", state: "connected" } }, { status: 201 });
@@ -282,7 +281,7 @@ export async function handleDevicesApi(request: Request, pathname: string, query
       if (d.pairRateLimited) return fail(429, "rate_limited", "Too many pairing attempts", { "retry-after": "60" });
       if (d.pairFail) return fail(500, "internal_error", "Could not start pairing");
       const { code, expiresAt } = begin(d);
-      return Response.json({ code, expires_at: new Date(expiresAt).toISOString(), ...(d.pairForPc ? { for_pc: d.pairForPc } : {}) }, { headers: NO_STORE });
+      return Response.json({ code, expires_at: new Date(expiresAt).toISOString() }, { headers: NO_STORE });
     }
     if (pathname === "/api/devices/pair/cancel" && request.method === "POST") {
       const b = await request.json().catch(() => ({})) as { code?: string; id?: string };
