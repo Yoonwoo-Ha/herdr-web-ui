@@ -397,6 +397,7 @@ it("keeps the apart slice and its cursors when the reading place is only in apar
   } finally { globalThis.fetch = fetched; }
 });
 
+const GONE = "The PC is gone";
 /** A PC whose answers wait until each is let go; one tells what was there as it was asked. */
 function slowPc() {
   const fetched = globalThis.fetch, answers: PromiseWithResolvers<void>[] = [], entries: object[] = [], now = { isGone: false };
@@ -404,7 +405,7 @@ function slowPc() {
     const turn = Promise.withResolvers<void>(), had = [...entries];
     answers.push(turn);
     await turn.promise;
-    if (now.isGone) throw new Error("The PC is gone");
+    if (now.isGone) throw new Error(GONE);
     return Response.json({ from: "record", conversation: "c", fresh: true, entries: had, before: null, after: "1", helper: "h" });
   }, { preconnect: fetched.preconnect });
   return {
@@ -532,7 +533,9 @@ it("reads on after one who listens has thrown", async () => {
 it("keeps this in every order of six steps: news, somebody who asks, an answer and a failure", async () => {
   const steps = ["news", "ask", "answer", "fail"] as const, { warn } = console, settles = async (): Promise<void> => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
   let orders = 0;
-  console.warn = () => {};
+  const others: unknown[] = [];
+  // it is told of the failures that are made here, and of nothing else
+  console.warn = (...said: unknown[]) => { if (!(said[0] instanceof Error && said[0].message === GONE)) others.push(said); };
   try {
     for (let order = 0; order < steps.length ** 6; order++) {
       using pc = slowPc();
@@ -559,7 +562,7 @@ it("keeps this in every order of six steps: news, somebody who asks, an answer a
       if (pc.answers.length === answered) wrong.push("nobody reads any more");
       while (answered < pc.answers.length) await answer(false);
       if (here() !== news || reader.failed() || reader.told() !== reader.asked()) wrong.push("the last one who asked does not have all of it");
-      expect({ order, wrong }).toEqual({ order, wrong: [] });
+      expect({ order, wrong, others }).toEqual({ order, wrong: [], others: [] });
       orders += 1;
     }
   } finally { console.warn = warn; }
