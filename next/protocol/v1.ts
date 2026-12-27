@@ -509,7 +509,7 @@ export type BrowserQuery = z.input<typeof BrowserQuery>;
  *   failed  what this viewer asked for last could not be done: no `browser` starts on the PC, it is `full`, as it keeps
  *           only so many pages at a time, that is no `address` of a web page, or the page or its pane is `gone`. Or it is
  *           `stuck`: the page has not answered for so long, and so much waits for it, that nothing more is taken just now. `file`: the
- *           page has none of the files that it was given last
+ *           page has none of the files that this viewer gave for the `file` of that id, which an older PC does not name
  *   copied  the answer to the `copy` with its number `n`: "" where nothing is marked, null where that could not be read, as it
  *           is longer than a `text` may be or stands in a frame of another site
  */
@@ -523,7 +523,7 @@ const PageFile = z.object({ id, from: z.string(), takes: z.optional(z.string()),
 const PageNote = z.object({ id, kind: word(["saving", "saved", "unsaved", "large", "many", "windows"], undefined), name: z.optional(z.string()), folder: z.optional(z.string()), most: z.optional(z.number()) });
 export const BrowserWord = z.discriminatedUnion("type", [
   z.object({ type: z.literal("page"), uses: z.boolean(), page: z.nullable(z.object({ url: z.optional(z.string()), title: z.optional(z.string()), pictured: z.optional(z.string()), document: z.optional(z.string()), loading: z.boolean(), back: z.boolean(), forward: z.boolean(), taken: z.boolean(), driven: z.boolean(), reason: z.optional(z.string()), shape: z.optional(z.string()), front: z.optional(z.string()), window: z.optional(z.literal(true)), dialog: z.optional(PageDialog), pick: z.optional(PagePick), file: z.optional(PageFile), note: z.optional(PageNote), blank: z.optional(z.literal(true)) })) }),
-  z.object({ type: z.literal("failed"), why: word(["browser", "full", "address", "gone", "stuck", "file", "failed"], "failed") }),
+  z.object({ type: z.literal("failed"), why: word(["browser", "full", "address", "gone", "stuck", "file", "failed"], "failed"), file: z.optional(z.string()) }),
   z.object({ type: z.literal("copied"), n: z.int(), text: z.nullable(z.string()) }),
 ]);
 export type BrowserWord = z.infer<typeof BrowserWord>;

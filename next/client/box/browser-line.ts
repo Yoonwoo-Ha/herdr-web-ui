@@ -57,6 +57,8 @@ export class BrowserLine {
   #wants: Ask | null = null;
   /** The files that a field was given last, until the PC says what became of that: they may not have come there. */
   #given: Extract<Ask, { type: "files" }> | null = null;
+  /** Which field that was, by the id of its `file`, also once that is said. */
+  #gave: string | undefined;
   /** Where the page was as it was sent elsewhere, whether it has rested there, and whether it has begun to go since: it may only load on what was there. */
   #left = { url: "", rested: false, goes: false };
   /** Who waits for what is marked, by the number that was asked with, and the last one of these: each goes with its answer. */
@@ -122,7 +124,7 @@ export class BrowserLine {
   /** As `say`. An address goes out all the same, once there is a connection, and so do files, also once more, where the field still asks for them then. */
   readonly ask = (what: Ask): boolean => {
     this.fails(null);
-    if (what.type === "files") this.#given = what;
+    if (what.type === "files") this.#gave = (this.#given = what).file;
     const said = this.say(what), { page } = this.#shown;
     if (what.type !== "open") return said;
     this.#wants = said ? null : what;
@@ -194,8 +196,13 @@ export class BrowserLine {
     const word = BrowserWord.safeParse(JSON.parse(data)).data;
     if (word?.type === "copied") this.#copies.get(word.n)?.(word.text);
     if (word?.type === "failed") {
-      this.#show({ failed: word.why });
-      if (word.why === "file") this.#given = null;
+      const { why, file = this.#gave } = word;
+      if (why === "file") {
+        // what became of files that were given before the last ones, or before another field asked, is nothing to that one
+        if (file !== this.#gave || this.#asksElse(this.#shown.page)) return;
+        this.#given = null;
+      }
+      this.#show({ failed: why });
     }
     if (word?.type !== "page") return;
     if (word.page?.file?.id !== this.#given?.file) this.#given = null;
@@ -208,12 +215,14 @@ export class BrowserLine {
       if (this.#next) this.say({ type: "seen", frames: this.#came });
       this.#next = null;
     }
-    this.#show({ page: word.page, uses: word.uses, lost: false, ...blank && { drawn: null }, ...word.page && this.#hasLeft(word.page) && { sent: null } });
+    this.#show({ page: word.page, uses: word.uses, lost: false, ...blank && { drawn: null }, ...word.page && this.#hasLeft(word.page) && { sent: null }, ...this.#shown.failed === "file" && this.#asksElse(word.page) && { failed: null } });
     if (this.#greeted !== null) return;
     this.#greeted = Date.now();
     this.size(this.#room);
     for (const what of [this.#given, this.#wants]) if (what) this.ask(what);
   }
+  /** Whether a field asks there that is another one than was given files last. */
+  #asksElse(page: Shown["page"]): boolean { return page?.file !== undefined && page.file.id !== this.#gave; }
   #hasLeft({ url, loading }: Page): boolean {
     const left = this.#left;
     if (url !== left.url || (left.goes && !loading)) return true;

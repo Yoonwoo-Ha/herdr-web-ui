@@ -21,20 +21,20 @@ type Done = [pane: string, deed: Deed, within?: string];
 function host(first: Partial<Beside> | null = {}) {
   let now: Beside | null = first && { id: "one", held: false, page: PAGE, picture: null, ...first }, changed = (): void => {}, waiting: (() => void)[] | undefined;
   const sizes: [string, Room | null][] = [], deeds: Done[] = [], hands: object[] = [], taken = (): Promise<void> | undefined => waiting && new Promise((done) => { waiting!.push(done); });
-  const files = { has: true, given: [] as [string, string, readonly string[]][], gone: [] as string[], over: (): void => {} };
+  const files = { has: true, waits: undefined as Promise<boolean> | undefined, given: [] as [string, string, readonly string[]][], gone: [] as string[], over: (): void => {} };
   const pages: Pages = {
     of: (pane) => pane === "p" || pane === "before" ? now : null,
     listen: (hear) => { changed = hear; },
     size: async (page, room) => { sizes.push([page, room]); await taken(); },
     does: async (pane, deed, by, within) => { hands.push(by); deeds.push(within === undefined ? [pane, deed] : [pane, deed, within]); await taken(); return deed.type === "open" ? { type: "failed", why: "address" } : deed.type === "copy" ? { type: "copied", n: deed.n, text: "marked" } : undefined; },
-    gives: async (pane, file, paths, over) => { files.given.push([pane, file, paths]); files.over = over; return files.has; },
+    gives: async (pane, file, paths, over) => { files.given.push([pane, file, paths]); files.over = over; return files.waits ?? files.has; },
     left: () => [],
   };
   const handed = async (pane: string, path: string): Promise<Handed> => { if (path.includes("secret")) throw new Error("Nobody is given that"); return { path: `${pane}:${path}`, gone: () => { files.gone.push(path); } }; };
   return {
     browsers: new Browsers(pages, handed), sizes, deeds,
     /** With whose mouse and keyboard each of those was done. */ hands,
-    /** The files that the page was given, whether it `has` them, and those that are not needed any more: it is told so of all of the last ones with `over`. */ files,
+    /** The files that the page was given, whether it `has` them, or `waits` until that is known, and those that are not needed any more: it is told so of all of the last ones with `over`. */ files,
     /** Its browser takes nothing any more, but for so many as it `takes` then, the oldest first. */
     stops: (): void => { waiting = []; },
     takes: async (count = Infinity): Promise<void> => { for (const done of waiting!.splice(0, count)) done(); await answered(); },
@@ -197,7 +197,21 @@ it("gives the page all of the files that somebody picked for it, or none, and sa
   // it has none all the same where that was all that they wanted
   await gives();
   expect(files.given).toEqual([["p", "3", []]]);
-  expect([one.words.slice(1), other.words.length]).toEqual([Array(2).fill({ type: "failed", why: "file" }), 1]);
+  expect([one.words.slice(1), other.words.length]).toEqual([Array(2).fill({ type: "failed", why: "file", file: "3" }), 1]);
+});
+
+it("names the field that got none of its files, and knows still what another one was given meanwhile", async () => {
+  const { browsers, files } = host(), one = open(browsers, "a"), gives = async (file: string, path: string): Promise<void> => { one.says({ type: "files", file, files: [path] }); await answered(); };
+  const slow = Promise.withResolvers<boolean>();
+  files.waits = slow.promise;
+  await gives("1", "a.pdf");
+  files.waits = undefined;
+  await gives("2", "b.pdf");
+  slow.resolve(false);
+  await answered();
+  // pressed twice
+  await gives("2", "b.pdf");
+  expect([files.given.map(([, file]) => file), one.words.slice(1), files.gone]).toEqual([["1", "2"], [{ type: "failed", why: "file", file: "1" }], ["a.pdf"]]);
 });
 
 it("gives a page a file of somebody's own device, sent as one for a message is, and one of the folder of its pane, but no key", async () => {
@@ -224,7 +238,7 @@ it("gives a page a file of somebody's own device, sent as one for a message is, 
     // nobody has it a second time, nor by its path what Ovis keeps there
     await says("p", path);
     await says("p", ".env");
-    expect([given, words.splice(0)]).toEqual([[], Array(2).fill({ type: "failed", why: "file" })]);
+    expect([given, words.splice(0)]).toEqual([[], Array(2).fill({ type: "failed", why: "file", file: "3" })]);
     over[0]!();
     await until(() => !existsSync(path));
     expect(existsSync(join(shop, "cv.pdf"))).toBe(true);

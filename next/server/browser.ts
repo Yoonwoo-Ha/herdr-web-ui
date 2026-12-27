@@ -241,9 +241,10 @@ export class Browsers {
       if (await this.pages.gives(pane, file, had.map(({ path }) => path), gone)) return;
     } catch { /* it is told of below */ }
     gone();
-    viewer.gave = undefined;
+    // it may have given another one some meanwhile
+    if (viewer.gave === file) viewer.gave = undefined;
     // that it gets none is so by then, whatever became of it
-    if (files.length > 0) viewer.wire?.send(JSON.stringify({ type: "failed", why: "file" } satisfies BrowserWord));
+    if (files.length > 0) viewer.wire?.send(JSON.stringify({ type: "failed", why: "file", file } satisfies BrowserWord));
   }
 
   #way(what: "does" | "goes" | "size", page: string): Underway {

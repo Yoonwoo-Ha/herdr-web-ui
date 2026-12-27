@@ -91,6 +91,53 @@ it("gives a field its files once there is a connection, and once more on the nex
   expect([await next("3"), await next("2")]).toEqual([[], []]);
 });
 
+it("tells that a field got none of the files it was given for as long as that one asks, and nothing of it once another one does", async () => {
+  const says = (file?: string): void => last().says({ type: "page", uses: true, page: { ...PAGE, ...file && { file: { id: file, from: "jobs.example.com" } } } }), files = (file: string): Ask => ({ type: "files", file, files: [`/lent/${file}.pdf`] });
+  const fails = (file?: string): void => last().says({ type: "failed", why: "file", ...file && { file } }), failed = () => line.now().failed;
+  // it asks no more while it is given them, and does again once it got none, whichever of the two is heard first
+  for (const heard of [[(): void => says("1"), (): void => fails("1")], [(): void => fails("1"), (): void => says("1")]]) {
+    says("1");
+    line.ask(files("1"));
+    says();
+    for (const hears of heard) hears();
+    expect(failed()).toBe("file");
+  }
+  // told, and then another one asks
+  says("2");
+  expect(failed()).toBeNull();
+  // told only then
+  line.ask(files("2"));
+  says("3");
+  fails("2");
+  expect(failed()).toBeNull();
+  // told once that one was given its own, which go out once more all the same where the connection is lost
+  line.ask(files("3"));
+  fails("2");
+  expect(failed()).toBeNull();
+  last().cut();
+  does = "waits";
+  await after(4_000);
+  says("3");
+  expect(last().heard).toEqual([files("3")]);
+  // and once that has them
+  says();
+  fails("2");
+  expect(failed()).toBeNull();
+  // an older PC does not say which it was: it is taken for the one that was given files last
+  says("4");
+  line.ask(files("4"));
+  says("5");
+  fails();
+  expect(failed()).toBeNull();
+  line.ask(files("5"));
+  fails();
+  expect(failed()).toBe("file");
+  // that the page does not answer is no matter of a field
+  last().says({ type: "failed", why: "stuck" });
+  says("6");
+  expect(failed()).toBe("stuck");
+});
+
 it("names where the page was sent until it has left, or rests there after all, and no longer than the connection that this went out on", async () => {
   const to = "https://example.com/next", opens = (): boolean => line.ask({ type: "open", url: to }), says = (page: Partial<Page>): void => last().says({ type: "page", uses: true, page: { ...PAGE, ...page } });
   opens();

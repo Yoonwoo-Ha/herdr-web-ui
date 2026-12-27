@@ -77,8 +77,8 @@ async function fills(page: Page, browser: ScriptedBrowser, colour?: string): Pro
   await until(async () => { const was = room; room = browser.rooms.at(-1) ?? ""; await Bun.sleep(150); return room !== "" && room === was; });
   const [width, height, sharpness] = room.split(/[x@]/).map(Number) as [number, number, number], round = (side: number): number => Math.round(side * sharpness);
   browser.draw(await shot(page, { width: round(width), height: round(height), ...colour && { colour } }));
-  await until(() => picture(page).evaluate((canvas, width) => (canvas as unknown as { width: number }).width === width, round(width)));
-  // it is hidden until the first one of a window is there, whose size may be the one of before
+  // the one before may have had the same size, and is hidden once another window is there
+  await until(() => browser.seen === browser.sent);
   await see(picture(page));
   return { width, height, sharpness };
 }
@@ -697,11 +697,18 @@ export const BROWSER_WAYS: Ways = {
     browser.stands = true;
     asks("3");
     await see(card.getByText("Choose a file", { exact: true }));
+    await chooses(["film.mov", 33 * 1024 * 1024]);
+    await see(card.getByText("Too large: film.mov (33 MB). A file may have 32 MB."));
     await search.fill("cover");
     await card.getByRole("option", { name: /cover\.pdf/ }).click();
     await did("files 3 /home/me/shop/docs/cover.pdf");
+    // a dialog that has come meanwhile hides the card, and not what became of the file
+    browser.put({ dialog: { id: "1", kind: "alert", from: "jobs.example.com", says: "Only PDF" } });
+    await see(page.getByRole("alertdialog"));
     browser.say({ type: "failed", why: "file" });
-    await see(page.getByText("The page did not get that file."));
+    await see(page.getByRole("status").getByText("The page did not get that file."));
+    browser.put({ dialog: undefined });
+    await see(card.getByText("The page did not get that file."));
     await search.fill("nothing");
     await see(card.getByText("No matching files."));
     await search.fill("~/Downloads/cv 2.pdf");
@@ -722,8 +729,32 @@ export const BROWSER_WAYS: Ways = {
     await did("files 9 /lent/a.txt");
     await see(card.getByText("Uploading… 100 %"));
     browser.say({ type: "failed", why: "file" });
-    await see(page.getByText("The page did not get that file."));
+    await see(card.getByText("The page did not get that file."));
     await see(button(page, "From this device…"));
+
+    // another field asks before that is told of the one before: it is not told so of the new one, and what they send there goes on. What is told of a field is gone with it
+    const failed = page.getByText("The page did not get that file.");
+    asks("11");
+    await gone(failed);
+    await chooses(["a.txt", 1]);
+    await did("files 11 /lent/a.txt");
+    asks("12");
+    await see(button(page, "From this device…"));
+    goesOn = holds();
+    await chooses(["b.txt", 1]);
+    await see(card.getByText("Uploading… 0 %"));
+    browser.say({ type: "failed", why: "file", file: "11" });
+    browser.put({ title: "Second step" });
+    await see(page.getByRole("img", { name: "Second step" }));
+    await see(card.getByText("Uploading… 0 %"));
+    equal(await failed.count(), 0);
+    goesOn();
+    await did("files 12 /lent/b.txt");
+    browser.say({ type: "failed", why: "file", file: "12" });
+    await see(card.getByText("The page did not get that file."));
+    asks("13", { many: true });
+    await see(card.getByText("Choose files", { exact: true }));
+    equal(await failed.count(), 0);
     browser.stands = false;
     browser.put({ file: undefined });
     await gone(card);
@@ -1134,6 +1165,11 @@ export const BROWSER_WAYS: Ways = {
     mini.put({ ...mini.entities.get("pc") as Pc, browses: true, pages: [{ id: "page1", pane: "gone" }] });
     await open("/next/pane/pay");
     await see(row("Apply for the job"));
+    // what a PC told is written up to a second later, and as a page goes only where its browser lets it
+    await until(() => page.evaluate<boolean>(`new Promise((done) => { indexedDB.open("ovis-next").onsuccess = ({ target }) => {
+      const asked = target.result.transaction("kept").objectStore("kept").get("pc:/pc/mini");
+      asked.onsuccess = () => { target.result.close(); done(JSON.stringify(asked.result ?? null).includes('"page1"')); };
+    }; })`));
     mini.off = true;
     mini.cut();
     await page.reload();

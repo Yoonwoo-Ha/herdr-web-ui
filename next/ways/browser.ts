@@ -19,7 +19,8 @@ export class ScriptedBrowser {
   readonly rooms: string[] = [];
   /** Who looked, each time they came. */
   readonly viewers: string[] = [];
-  /** How many of the pictures of their connection they say to have shown. */
+  /** How many pictures went out on their connection, and how many of these they say to have shown. */
+  sent = 0;
   seen = 0;
   /** What is marked in it. */
   marked: string | null = "";
@@ -39,7 +40,9 @@ export class ScriptedBrowser {
   /** What it looks like from now on, as a JPEG; null while there is no picture of that yet. */
   draw(picture: Uint8Array | null): void {
     this.#picture = picture && Uint8Array.from(picture);
-    if (this.#picture && this.uses) for (const wire of this.#wires) wire.send(this.#picture);
+    if (!this.#picture || !this.uses || !this.#wires.size) return;
+    this.sent += 1;
+    for (const wire of this.#wires) wire.send(this.#picture);
   }
 
   say(word: BrowserWord): void { for (const wire of this.#wires) wire.send(JSON.stringify(word)); }
@@ -53,10 +56,12 @@ export class ScriptedBrowser {
     const { viewer, width, height, sharpness } = BrowserQuery.parse(Object.fromEntries(wire.data.query));
     this.viewers.push(viewer);
     this.rooms.push(`${width}x${height}@${sharpness}`);
-    this.seen = 0;
+    this.sent = this.seen = 0;
     this.#wires.add(wire);
     this.#tell(wire);
-    if (this.page && this.#picture && this.uses) wire.send(this.#picture);
+    if (!this.page || !this.#picture || !this.uses) return;
+    this.sent = 1;
+    wire.send(this.#picture);
   }
 
   message(wire: Wire, message: string | Uint8Array): void {
