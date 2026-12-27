@@ -160,16 +160,40 @@ export const shapeScript = (x: number, y: number): string => `(() => {
 
 /** So many options of a list are told at most, and so many letters of each. */
 const MOST_OPTIONS = 1_000, MOST_LABEL = 100;
+/** `finds` what has the keyboard, `at`, and which one of those is `open`: in a shadow root only one that has the keyboard. */
+const FINDS = `const finds = (which) => {
+    let at = document.activeElement;
+    while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+    return { at, open: document.querySelector(which + ":open") ?? (at?.matches(which + ":open") ? at : null) };
+  };`;
+/**
+ * On a Mac a list is a menu of the system, which closes by itself where no window shows the page, before anybody can ask for it.
+ * So each frame notes the one that a press or a key has opened as soon as all is done that this does, by Chrome or by the page,
+ * and forgets it as that loses the keyboard: Chrome closes it then, and a page may give the keyboard back.
+ */
+export const noteListsScript = `(() => {
+  ${FINDS}
+  const looks = () => {
+    const { at, open } = finds("select");
+    if (!open) return;
+    (globalThis.ovis ??= {}).noted = { list: open, at };
+    at?.addEventListener("blur", () => { ovis.noted = undefined; }, { once: true });
+  };
+  for (const type of ["mousedown", "mouseup", "click", "keydown", "keypress", "keyup"]) addEventListener(type, () => {
+    if (type.endsWith("down") && globalThis.ovis) ovis.noted = undefined;
+    scheduler.postTask(looks, { priority: "user-blocking" });
+  }, true);
+})()`;
 /**
  * The field whose list or picker is open (page-fields.ts PagePick), or the frame that has the keyboard, by where it is and how
  * much larger the page shows it than it is; null where there is neither. The next scripts find it as `ovis`. A list that is
  * drawn in the page itself is in its pictures, and stays as it is: one of the page's own, and any of which several can be chosen.
  */
 export const openFieldScript = `(() => {
-  const OPEN = ":is(select, input):open";
-  let at = document.activeElement;
-  while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
-  const field = document.querySelector(OPEN) ?? (at?.matches(OPEN) ? at : null), it = field ?? (at?.localName === "iframe" || at?.localName === "frame" ? at : null);
+  ${FINDS}
+  const { at, open } = finds(":is(select, input)");
+  // one that was noted is taken for open once, and only while nothing else has got the keyboard
+  const noted = globalThis.ovis?.noted, field = open ?? (noted?.at === at ? noted.list : null), it = field ?? (at?.localName === "iframe" || at?.localName === "frame" ? at : null);
   if (!it || (it.localName === "select" && (it.multiple || getComputedStyle(it, "::picker(select)").appearance === "base-select"))) return null;
   const { x, y, width, height } = it.getBoundingClientRect();
   if (!field) {

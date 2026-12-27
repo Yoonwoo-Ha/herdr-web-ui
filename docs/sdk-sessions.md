@@ -335,7 +335,8 @@ and the cookies requests carry are left out of the network events it hears (a sc
 as the window that shows it to the person. A page that a window stands in front of gets no input: the tool drives the window,
 or closes it first. It answers a dialog as in any Chrome, unless somebody has done so already. A window that the page opens
 waits for the tool as it does there, and for each of several, so that they hear also what the window asks at once, but for
-five seconds at most.
+five seconds at most. Chrome does not hold a window that a press with Ctrl or the middle button opens: what the first script
+of its page asks may come before the tool is ready there, which then waits for good. `browser.state` says what is asked.
 While the person holds the page every command fails with `browser_control_paused`, reads too, and no event comes. The
 connection closes once the page is the agent's again, and the tool connects anew; it also closes when the control ends.
 

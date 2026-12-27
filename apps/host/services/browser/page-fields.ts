@@ -3,8 +3,8 @@
  * own, which is in no picture of the page. So it is closed again, and what there is to choose from is told instead: their
  * own screen shows it, and the page gets what they choose there.
  */
-import type { Frames } from "./page-frames.ts";
-import { chooseScript, closeFieldScript, openFieldScript, WORLD } from "./page-scripts.ts";
+import type { Chrome, Frames } from "./page-frames.ts";
+import { chooseScript, closeFieldScript, noteListsScript, openFieldScript, WORLD } from "./page-scripts.ts";
 
 export interface PagePick {
   /** a list, or the type of an `input` */
@@ -32,8 +32,13 @@ export interface OpenField {
 
 const part = (at: number, of: number): number => Math.min(1, Math.max(0, at / of));
 
+/** On a Mac: has every frame of that session note its lists as they open. */
+export function notesLists(chrome: Chrome, sessionId: string): void {
+  void chrome.call("Page.addScriptToEvaluateOnNewDocument", { source: noteListsScript, worldName: WORLD, runImmediately: true }, sessionId).catch(() => undefined);
+}
+
 /** What is open in the frame that has the keyboard, on a page of that size; null where nothing is. */
-export async function openField(frames: Frames, { width, height }: { width: number; height: number }): Promise<OpenField | null> {
+export async function openField(frames: Frames, { width, height }: { width: number; height: number }, mac: boolean): Promise<OpenField | null> {
   const { chrome, page } = frames, whole = frames.session(page)!;
   let frameId = page, sessionId = whole, x = 0, y = 0, wide = 1, high = 1;
   for (;;) {
@@ -43,20 +48,22 @@ export async function openField(frames: Frames, { width, height }: { width: numb
       return exceptionDetails === undefined ? result as { value?: unknown; objectId?: string } : null;
     };
     // a Chrome before 133 does not know what is open
-    const found = (await runs(openFieldScript))?.value as PagePick | { x: number; y: number; wide: number; high: number } | null | undefined;
-    if (!found) return null;
-    x += found.x * wide;
-    y += found.y * high;
-    if ("kind" in found) {
-      // the page hears of no key: what is open has the keyboard
-      await chrome.call("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, whole);
-      await runs(closeFieldScript);
-      const [left, right] = [part(x, width), part(x + found.width * wide, width)], [top, bottom] = [part(y, height), part(y + found.height * high, height)];
-      const pick = { ...found, x: left, y: top, width: right - left, height: bottom - top };
+    const field = (await runs(openFieldScript))?.value as PagePick | { x: number; y: number; wide: number; high: number } | null | undefined;
+    if (!field) return null;
+    x += field.x * wide;
+    y += field.y * high;
+    if ("kind" in field) {
+      if (!mac || field.kind !== "list") {
+        // the page hears of no key: what is open has the keyboard
+        await chrome.call("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, whole);
+        await runs(closeFieldScript);
+      }
+      const [left, right] = [part(x, width), part(x + field.width * wide, width)], [top, bottom] = [part(y, height), part(y + field.height * high, height)];
+      const pick = { ...field, x: left, y: top, width: right - left, height: bottom - top };
       return { pick, choose: async (value) => { await runs(chooseScript(value)); } };
     }
-    wide *= found.wide;
-    high *= found.high;
+    wide *= field.wide;
+    high *= field.high;
     const { node } = await chrome.call("DOM.describeNode", { objectId: (await runs("ovis.frame", false))?.objectId }, on);
     ({ frameId } = node as { frameId: string });
     sessionId = frames.session(frameId) ?? on;

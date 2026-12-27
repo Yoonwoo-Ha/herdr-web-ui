@@ -11,7 +11,7 @@ function browserOf() {
     queueMicrotask(() => cdp.hears(JSON.stringify({ id, result: {} })));
   });
   const browser: Browser = {
-    cdp, tabs: new Set(), exits: new Set(), downloads: { begins: () => undefined, saves: () => false },
+    cdp, mac: false, tabs: new Set(), exits: new Set(), downloads: { begins: () => undefined, saves: () => false },
     makes: async () => ({ page: { targetId: "page", sessionId: "on page" }, screen: { sharp: false, ratio: 1, shows: () => undefined }, context: undefined, leaves: (windows) => { left.push(windows.length); } }),
   };
   return { browser, asked, left, tells: (method: string, params: Record<string, unknown>, sessionId?: string) => cdp.hears(JSON.stringify({ method, params, sessionId })) };

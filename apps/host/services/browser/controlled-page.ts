@@ -15,9 +15,9 @@
  */
 import { CONTROL_VIEWPORT, type ControlFrame, type PageDialog, type PageFile } from "../../../../packages/protocol/browser-control.ts";
 import { AGENT_CALL_WAIT_MS, CALL_WAIT_MS, type Cdp, type CdpEvent, type CdpReply, inTime } from "./chrome-cdp.ts";
-import { DialogOpen, dialogOf, Dialogs } from "./page-dialogs.ts";
+import { DialogOpen, Dialogs, WindowDialogs } from "./page-dialogs.ts";
 import type { Downloads, Saves } from "./page-downloads.ts";
-import { openField, type OpenField } from "./page-fields.ts";
+import { notesLists, openField, type OpenField } from "./page-fields.ts";
 import { PageFiles } from "./page-files.ts";
 import { Frames } from "./page-frames.ts";
 import { inDots, type InputCall } from "./page-input.ts";
@@ -211,6 +211,8 @@ export interface Made {
 /** A browser as its pages need it. */
 export interface Browser extends News {
   readonly cdp: Cdp;
+  /** runs on a Mac */
+  readonly mac: boolean;
   readonly tabs: Set<Tab>;
   /** what is told as it ends on its own */
   readonly exits: Set<() => void>;
@@ -240,7 +242,7 @@ function loaded(cdp: Cdp, sessionId: string, signal?: AbortSignal): { promise: P
 }
 
 /** What the windows of a page have in common. */
-interface Common { readonly screen: Screen; readonly dialogs: Dialogs }
+interface Common extends Pick<Browser, "mac"> { readonly screen: Screen; readonly dialogs: Dialogs }
 
 /** A window as its page has it, and what a field in it asks for. */
 interface Driven extends PageWindow, Pick<ControlledPage, "file" | "gives"> {
@@ -272,13 +274,14 @@ interface Hears extends Pick<PageEvents, "onFrame" | "onChange"> {
 export class IsFile extends Error {}
 
 /** Lets a page that came run, in front and in the size `first`, and does there what is asked. It tells what it looks like and where it is for as long as it stands in front. */
-function drive(cdp: Cdp, came: Came, { screen, dialogs }: Common, first: PageView, { onFrame, onChange, onAsk, onDownload, onAct, onClose }: Hears): Driven {
+function drive(cdp: Cdp, came: Came, { screen, dialogs, mac }: Common, first: PageView, { onFrame, onChange, onAsk, onDownload, onAct, onClose }: Hears): Driven {
   const { targetId, sessionId, apart } = came;
   const gone = new AbortController();
   /** Chrome for it and its frames: a call fails at once where it has closed, as Chrome does not answer what comes as it closes. */
   const chrome = { on: cdp.on.bind(cdp), call: async (...given: Parameters<Cdp["call"]>) => { gone.signal.throwIfAborted(); return cdp.call(...given); } };
   const files = new PageFiles(chrome, targetId, (params, on) => does("DOM.setFileInputFiles", params, Infinity, on), () => onChange?.());
   const frames = new Frames(chrome, targetId, sessionId, (on) => {
+    if (mac) notesLists(chrome, on);
     const heard = [
       ...files.hears(on), cdp.on("Page.downloadWillBegin", onDownload, on),
       // the load of the page may never end, and all that it shows may stand in a frame of it
@@ -291,6 +294,7 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs }: Common, first: PageVie
   const call = (method: string, params?: Record<string, unknown>, waitMs?: number): Promise<Record<string, unknown>> => chrome.call(method, params, sessionId, waitMs);
   /** a call whose answer nobody waits for */
   const ask = (method: string, params?: Record<string, unknown>): void => { void call(method, params).catch(() => undefined); };
+  const questions = new WindowDialogs(dialogs, targetId, call, (method, listener) => cdp.on(method, listener, sessionId));
   let front = true;
   const changed = (): void => { if (front) onChange?.(); };
   /** what the page was asked and has not answered yet: Chrome says nothing of some that is under way as another page comes, or as this one is closed, nor while a `dialog` is open */
@@ -364,10 +368,10 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs }: Common, first: PageVie
   let document = "";
   let loading = false;
   let past: { currentIndex: number; entries: readonly { id: number; url: string }[] } = { currentIndex: 0, entries: [] };
-  const beside = (step: -1 | 1): number | undefined => {
+  const beside = (step: -1 | 1): { id: number; url: string } | undefined => {
     const entry = past.entries[past.currentIndex + step];
     // the empty page that the tab began on is none to go back to
-    return entry === undefined || (step < 0 && past.currentIndex === 1 && entry.url === "about:blank") ? undefined : entry.id;
+    return step < 0 && past.currentIndex === 1 && entry?.url === "about:blank" ? undefined : entry;
   };
   const way = () => ({ loading, back: beside(-1) !== undefined, forward: beside(1) !== undefined });
   const look = async (): Promise<void> => {
@@ -426,12 +430,7 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs }: Common, first: PageVie
       // one that Chrome had kept is there as it was, and nothing more is told of it
       if (type === "BackForwardCacheRestore") paints();
     }, sessionId),
-    cdp.on("Page.javascriptDialogOpening", (params) => {
-      const dialog = dialogOf(params);
-      // Of what the page wrote into the field of a prompt only so much is told. All of it goes back where nobody changed it; Chrome would give nothing
-      dialogs.opens(targetId, dialog, (accept, text = dialog.value) => call("Page.handleJavaScriptDialog", { accept, ...(text !== undefined && { promptText: text === dialog.value ? params["defaultPrompt"] : text }) }, Infinity));
-    }, sessionId),
-    cdp.on("Page.javascriptDialogClosed", () => dialogs.closes(targetId), sessionId),
+    ...questions.offs,
     cdp.on("Page.frameStartedLoading", loads(true), sessionId), cdp.on("Page.frameStoppedLoading", loads(false), sessionId),
     cdp.on("Page.navigatedWithinDocument", ({ frameId }) => { if (frameId === targetId) soon(); }, sessionId),
     cdp.on("Page.frameRequestedNavigation", ({ disposition }) => { if (disposition === "newTab" || disposition === "newWindow") onAsk(); }, sessionId),
@@ -555,16 +554,19 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs }: Common, first: PageVie
         answer({ result: {} });
         return () => undefined;
       }
-      const answers = method === "Page.handleJavaScriptDialog";
-      if (!answers && (method !== "Page.captureScreenshot" || !tools.has(session))) return cdp.forward(method, inDots(method, params, dots()), session, answer);
+      const answers = method === "Page.handleJavaScriptDialog", { frameId = targetId, url: to, entryId } = params;
+      const left = /^Page\.(?:navigate|reload)/.test(method) && frameId === targetId ? questions.leaves(url, typeof to === "string" ? to : past.entries.find(({ id }) => id === entryId)?.url ?? url) : undefined;
+      if (!answers && !left && (method !== "Page.captureScreenshot" || !tools.has(session))) return cdp.forward(method, inDots(method, params, dots()), session, answer);
       // heard to its end though nobody waits for it any more
       let waits = true;
       const hear = (reply: CdpReply): void => { if (waits) answer(reply); };
       if (answers) {
         const over = dialogs.answering(targetId);
         if (over) cdp.forward(method, params, session, (reply) => { over("result" in reply); hear(reply); }, Infinity);
-        // in Chrome's own words
+        // in Chrome's own words, here and below
         else hear({ error: { code: -32602, message: "No dialog is showing" } });
+      } else if (left) {
+        void left.then((comes) => { if (comes) cdp.forward(method, params, session, hear); else hear({ result: { frameId, errorText: "net::ERR_ABORTED" } }); });
       // one on the tool's own session leaves the page no size but Chrome's own, one on this server's leaves it the window's
       } else if (wanted === OWN_VIEW) cdp.forward(method, params, session, (reply) => {
         hear(reply);
@@ -607,7 +609,8 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs }: Common, first: PageVie
     async runs() {
       const run = (): Promise<unknown> => call("Runtime.runIfWaitingForDebugger");
       if (waits.length > 0) {
-        // Chrome answers nobody in a window apart before its page has come, which may ask something at once: it goes there, and stands still before its first script
+        // Chrome answers nobody in a window apart before its page has come, which may ask something at once: it goes there, and stands still before its first
+        // script. That is surely so where the page opened it. One that a press with Ctrl opens Chrome does not hold, though it says so: now and then its script is first
         if (apart) {
           const comes = run();
           ask("Page.waitForDebugger");
@@ -653,7 +656,7 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs }: Common, first: PageVie
     ends() {
       for (const off of offs) off();
       for (const over of under) over(false);
-      dialogs.closes(targetId);
+      questions.ends();
       gone.abort(new Error("the window closed"));
       const over = shut(cdp, came);
       cdp.leave(sessionId);
@@ -666,15 +669,18 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs }: Common, first: PageVie
     },
     async go(to) {
       onAct();
-      if (typeof to === "object") return does("Page.navigate", { url: to.url });
-      if (to === "reload") return does("Page.reload");
-      const entryId = beside(to === "back" ? -1 : 1);
-      if (entryId !== undefined) await does("Page.navigateToHistoryEntry", { entryId });
+      const entry = to === "back" ? beside(-1) : to === "forward" ? beside(1) : undefined, next = typeof to === "object" ? to.url : to === "reload" ? url : entry?.url;
+      // there is none that way, and this one is not left
+      if (next === undefined) return;
+      const left = questions.leaves(url, next);
+      if (left && !await left) return;
+      if (entry) return does("Page.navigateToHistoryEntry", { entryId: entry.id });
+      return to === "reload" ? does("Page.reload") : does("Page.navigate", { url: next });
     },
     look,
     async navigate(to, given) {
       onAct();
-      const signal = given ? AbortSignal.any([given, gone.signal]) : gone.signal, load = loaded(cdp, sessionId, signal);
+      const signal = given ? AbortSignal.any([given, gone.signal]) : gone.signal;
       // the person took the page: the load is stopped, and its answer (a slow server's headers) is not waited for
       const stopped = new Promise<never>((_, reject) => {
         const stop = (): void => { ask("Page.stopLoading"); reject(new Error("the wait for the page was stopped")); };
@@ -682,6 +688,11 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs }: Common, first: PageVie
         else signal.addEventListener("abort", stop, { once: true });
       });
       stopped.catch(() => undefined);
+      await said(async () => {
+        // none is open by now, but the page may be on its way out of one still
+        if (await Promise.race([questions.leaves(url, to), stopped]) === false) throw new Error("net::ERR_ABORTED");
+      });
+      const load = loaded(cdp, sessionId, signal);
       await said(async () => {
         const answer = await Promise.race([call("Page.navigate", { url: to }), stopped]);
         if (typeof answer["errorText"] === "string" && answer["errorText"] !== "") {
@@ -699,7 +710,7 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs }: Common, first: PageVie
       return (answer["result"] as { value?: unknown }).value;
     },
     screenshot: () => seen({ format: "png" }),
-    opened: () => said(() => openField(frames, view)),
+    opened: () => said(() => openField(frames, view, mac)),
     file: () => files.asked(),
     gives: (id, paths, gone) => files.gives(id, paths, document, gone),
     close: onClose,
@@ -731,7 +742,7 @@ export async function openTab(browser: Browser, { onFrame, onChange, onWindow, o
       for (const window of pages.values()) window.stands(open);
       onChange?.();
     });
-    const common: Common = { screen: made.screen, dialogs };
+    const common: Common = { screen: made.screen, dialogs, mac: browser.mac };
     /** how large the one in front is to be */
     let view = OWN_VIEW;
     /** the files that it began to save since somebody did something there */

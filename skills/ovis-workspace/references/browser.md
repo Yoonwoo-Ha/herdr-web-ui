@@ -134,10 +134,12 @@ OVIS_CDP_URL='CDP_URL' OVIS_BROWSER_KEY='KEY' node drive.mjs
 ```
 
 The one page there is the panel's. It is 1280x800, or as large as the window that shows it to the person. A window that
-it opens comes as `page.waitForEvent("popup")`; until that closes, input to the page behind it is refused. A new
-page, another size, cookie reads and file uploads are refused. While the person holds the page every command fails
-with `browser_control_paused`, reads too, and a new connection is refused with it: stop, and do step 5. No event
-comes meanwhile, so a wait for one alone, such as `page.waitForURL`, says nothing until the connection closes.
+it opens comes as `page.waitForEvent("popup")`; until that closes, input to the page behind it is refused. One that
+a press with Ctrl opens may ask something before Playwright hears it, and then does not come: `browser.state` has the
+`dialog`, answer it as in step 3. A new page, another size, cookie reads and file uploads are refused. While the person
+holds the page every command fails with `browser_control_paused`, reads too, and a new connection is refused with it:
+stop, and do step 5. No event comes meanwhile, so a wait for one alone, such as `page.waitForURL`, says nothing until the
+connection closes.
 
 The connection closes once the page is yours again, and when your control ends (`Target page, context or browser has
 been closed`): `browser.state` says which. Connect again in the first case, read the page, and set again what your

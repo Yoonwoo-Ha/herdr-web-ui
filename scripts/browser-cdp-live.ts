@@ -303,13 +303,21 @@ const report = await withBrowser(undefined, (browser) => withScene({ browser, tr
     assert.equal(await site.locator("#says").innerText(), "Paid");
   });
 
-  await check("it hears what a window asks before anything else, whether a link or a script opened that", async () => {
+  await check("it hears what a window asks before anything else, whether a link or a script opened that, or the agent finds it in browser.state", async () => {
     assert.ok(site !== null);
     const its = site;
-    for (const opens of [() => its.click("#terms"), () => its.click("#terms", { modifiers: ["ControlOrMeta"] }), () => its.evaluate(() => { void open("/terms"); })]) {
-      const came = its.context().waitForEvent("page"), asked = its.context().waitForEvent("dialog"), opened = failure(opens()), dialog = await asked;
-      assert.equal(`${dialog.type()} ${dialog.message()}`, "confirm 약관에 동의할까요?");
-      await dialog.accept();
+    for (const [opens, held] of [[() => its.click("#terms"), true], [() => its.click("#terms", { modifiers: ["ControlOrMeta"] }), false], [() => its.evaluate(() => { void open("/terms"); }), true]] as const) {
+      const came = its.context().waitForEvent("page"), asked = its.context().waitForEvent("dialog", { timeout: held ? 30_000 : 3_000 }), opened = failure(opens());
+      const dialog = await asked.catch((error: unknown) => { if (held) throw error; return null; });
+      if (dialog) {
+        assert.equal(`${dialog.type()} ${dialog.message()}`, "confirm 약관에 동의할까요?");
+        await dialog.accept();
+      } else {
+        // Chrome lets go of one that is opened with Ctrl: now and then its page asks before the tool is ready there, and the agent answers it by itself
+        const missed = (await sdk.browser.controlState(panelId)).control?.dialog;
+        assert.equal(`${missed?.kind} ${missed?.says}`, "confirm 약관에 동의할까요?");
+        await driver.answerDialog(missed!.id, true);
+      }
       const terms = await came;
       await terms.getByText("Agreed", { exact: true }).waitFor();
       await terms.close();

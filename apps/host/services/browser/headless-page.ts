@@ -302,7 +302,7 @@ async function startBrowser(shared: string, mac: boolean, saves: string, holds: 
       throw error;
     }
   };
-  const running: Running = { cdp, gone, exits, tabs, downloads, makes, passing, close };
+  const running: Running = { cdp, mac, gone, exits, tabs, downloads, makes, passing, close };
   // somebody may have signed in to sites in the one before
   if (profile !== shared && existsSync(join(shared, "Local State")) && !existsSync(read)) running.news = {
     // each thing that a page did has a number

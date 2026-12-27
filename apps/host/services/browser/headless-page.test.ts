@@ -10,6 +10,7 @@ import { type ControlledPage, IsFile, type PageWindow } from "./controlled-page.
 import { AgentBrowser } from "./headless-page.ts";
 import { DialogOpen } from "./page-dialogs.ts";
 import { clicked, type InputCall, wheeled } from "./page-input.ts";
+import { noteListsScript, WORLD } from "./page-scripts.ts";
 
 it("refuses at once a browser that cannot be started, rather than waiting on it, and tries again for the next page", () => withTempDir("ovis-headless-", async (dir) => {
   const chrome = join(dir, "chrome");
@@ -57,7 +58,8 @@ it("refuses at once a browser that cannot be started, rather than waiting on it,
  * As Chrome does, `dialog confirm Really?` is not answered before that dialog is closed, nor is anything else that was asked
  * meanwhile of its page or of a window of that, but where it has been. Another address closes it. An answer from a session that
  * did not enable `Page` finds none. A page whose address says
- * `unsaved` asks whether it may be left. What had to wait is written down as `held`.
+ * `unsaved` asks whether it may be left. What had to wait is written down as `held`. The script `dialogs alert Hello` asks on, `Hello 1`
+ * and the next one as that is closed, until it is ended (`Runtime.terminateExecution`); `dialogs alert Hello 200` hears that 200 ms later.
  * The script `frame ads session-1` puts a frame `ads` of another site into what that session is on, with a session of its own, and
  * `leaves ads` takes it away. `open` and a list as JSON says what the scripts of another world find open, one after the other,
  * and which frame each finds that is none: they are asked in one named by its frame. `asks ads` and what a field says of itself,
@@ -190,7 +192,7 @@ const closes = (page, accept, text = "") => {
   dialogs.delete(page);
   say(page, "Page.javascriptDialogClosed", { frameId: page.targetId, result: accept, userInput: text });
   over(accept, text);
-  goOn();
+  if (!dialogs.has(page)) goOn();
 };
 const input = createReadStream(null, { fd: 3, encoding: "utf8" });
 input.on("data", (chunk) => {
@@ -199,7 +201,7 @@ input.on("data", (chunk) => {
     const text = buffer.slice(0, at + 1), { id, method, params, sessionId } = JSON.parse(text.slice(0, -1));
     buffer = buffer.slice(at + 1);
     const its = on.get(sessionId), open = its && [...dialogs.keys()].find((one) => family(one) === family(its));
-    if (open && !["Page.handleJavaScriptDialog", "Page.getNavigationHistory", "Page.navigate", "Page.navigateToHistoryEntry"].includes(method)) { if (!open.closes) note("held " + method); late.push(text); continue; }
+    if (open && !["Page.handleJavaScriptDialog", "Page.getNavigationHistory", "Page.navigate", "Page.navigateToHistoryEntry", "Runtime.terminateExecution"].includes(method)) { if (!open.closes) note("held " + method); late.push(text); continue; }
     // a call on a session names it, and a detach the session it ends
     note(method + (sessionId ? " @" + sessionId : "") + (method === "Target.detachFromTarget" ? " " + params.sessionId : ""));
     if (method === "Browser.setDownloadBehavior") folderOf = params.downloadPath;
@@ -265,13 +267,19 @@ input.on("data", (chunk) => {
       continue;
     }
     if (method === "Runtime.evaluate" && params.expression.startsWith("dialog")) {
-      const [, type, message] = /^dialog (\w+) (.*)$/s.exec(params.expression);
-      asks(page, type, message, (accept, text) => send({ id, result: { result: { type: "string", value: accept + " " + text } } }));
+      const [, on, type, message] = /^dialog(s?) (\w+) (.*)$/s.exec(params.expression), says = (value) => send({ id, result: { result: { type: "string", value } } });
+      const [words, later = 0] = message.split(" ");
+      let nth = 0;
+      const next = () => { if (Date.now() - page.ended >= later) says("ended"); else asks(page, type, words + " " + ++nth, next); };
+      delete page.ended;
+      if (on) next(); else asks(page, type, message, (accept, text) => says(accept + " " + text));
       continue;
     }
+    if (method === "Runtime.terminateExecution") page.ended ??= Date.now();
     if (method === "Page.navigate" && params.url.includes("file")) { send({ id, result: { frameId: page.targetId, errorText: "net::ERR_ABORTED", isDownload: true } }); continue; }
     if (/^Page\.navigate/.test(method)) {
       if (dialogs.has(page)) closes(page, false);
+      if (dialogs.delete(page)) goOn();
       if (url.includes("unsaved") && page.leaves !== id) {
         asks(page, "beforeunload", "", (accept) => { if (accept) { page.leaves = id; late.unshift(text); } else send({ id, result: { frameId: page.targetId, errorText: "net::ERR_ABORTED" } }); });
         continue;
@@ -283,7 +291,7 @@ input.on("data", (chunk) => {
     if (method === "Page.createIsolatedWorld") { send({ id, result: { executionContextId: params.frameId } }); continue; }
     if (method === "DOM.describeNode") { send({ id, result: { node: { frameId: params.objectId } } }); continue; }
     if (params?.contextId) {
-      const { expression } = params, found = /^\(\(\) => \{\s+const OPEN/.test(expression) ? finds.shift() : undefined;
+      const { expression } = params, found = /^\(\(\) => \{\s+const finds/.test(expression) ? finds.shift() : undefined;
       if (found?.frame) page.at = found.frame;
       send({ id, result: { result: expression === "ovis.frame" ? { objectId: page.at } : { value: found ?? null } } });
       continue;
@@ -1283,6 +1291,68 @@ it.skipIf(process.platform === "win32")("asks whether a page may be left, which 
   await gone();
 }));
 
+it.skipIf(process.platform === "win32")("leaves a page that asks something with no for an answer, as Chrome does, and ends a script that asks on after that: it would never hear that it is left", () => withFakeBrowser("", async ({ browser, heard, gone }) => {
+  const told: string[] = [], page = await browser.openPage({ ...EVENTS, onChange: () => { told.push(page.dialog()?.says ?? ""); } }), other = await browser.openPage(EVENTS);
+  const tool = await page.wire.attach((id) => id), { signal } = new AbortController(), [first, next, elsewhere] = ["https://example.com/first", "https://example.com/next", "https://shop.example/"];
+  const [no, ends] = ["Page.handleJavaScriptDialog", "Runtime.terminateExecution"], asks = async (script: string): Promise<void> => { void came(page.evaluate(script)); await until(() => page.dialog() !== undefined); };
+  /** what Chrome is told as somebody leaves so a page that asks that: nobody hears of what it asks then, but of what the next one does */
+  const left = async (script: string, way: () => unknown, before = first): Promise<string> => {
+    for (const url of [before, `${first}?${script}`]) await page.navigate(url, signal);
+    await asks(script);
+    const from = heard().length;
+    told.length = 0;
+    await way();
+    await until(() => page.url() !== `${first}?${script}` || heard().slice(from).some((line) => line.startsWith("Page.reload")));
+    expect([told.filter(Boolean), page.dialog(), await came(page.evaluate("1"))]).toEqual([[], undefined, "done"]);
+    const calls = heard().slice(from).flatMap((line) => /^(?:held )?(?:Page\.(?:handle|navigate|reload)\w*|Runtime\.terminateExecution)/.exec(line) ?? []);
+    return calls.join(" ").replace(new RegExp(`(?: ${ends} ${no})+`), " and on");
+  };
+  const asked = (method: string, params = {}) => new Promise<Record<string, unknown>>((resolve) => { page.wire.forward(method, params, tool, (reply) => { resolve({ ...("result" in reply && reply.result) }); }); });
+  const goes = (url: string) => () => page.go({ url }), wired = (url: string) => () => asked("Page.navigate", { url }), wiredBack = async () => {
+    const { currentIndex, entries } = await asked("Page.getNavigationHistory") as { currentIndex: number; entries: { id: number }[] };
+    return asked("Page.navigateToHistoryEntry", { entryId: entries[currentIndex - 1]!.id });
+  };
+  for (const [call, way] of [["Page.navigate", goes(next)], ["Page.navigateToHistoryEntry", () => page.go("back")], ["Page.reload", () => page.go("reload")], ["Page.navigate", wired(next)]] as const) {
+    // one that asks once goes on to its end: it may be gone back to
+    expect(await left("dialog confirm Really?", way)).toBe(`${no} ${call}`);
+    expect(await left("dialogs alert Hello", way)).toBe(`${no} and on ${call}`);
+  }
+  // however long that takes, the next page of its own site would never come before
+  expect(await left("dialogs alert Hello 400", () => page.go("reload"))).toBe(`${no} and on Page.reload`);
+  // one of another site does, also where that end never comes
+  for (const way of [goes(elsewhere), wired(elsewhere)]) expect(await left("dialogs alert Hello Infinity", way)).toStartWith(`${no} and on Page.navigate`);
+  for (const way of [() => page.go("back"), wiredBack]) expect(await left("dialogs alert Hello Infinity", way, elsewhere)).toStartWith(`${no} and on Page.navigateToHistoryEntry`);
+  // whoever leaves it once more meanwhile comes after that, or before it, and the page that was asked for first comes no more
+  const opened = (url: string) => () => came(page.navigate(url, signal));
+  for (const [before, answer] of [[goes(next), undefined], [wired(next), "net::ERR_ABORTED"], [opened(next), "net::ERR_ABORTED"]] as const) for (const [url, way] of [[first, goes], [elsewhere, goes], [elsewhere, wired], [elsewhere, opened]] as const) {
+    let said: { errorText?: string } | string | undefined;
+    const calls = await left("dialogs alert Hello 400", async () => {
+      const one = page.go({ url: next });
+      await until(() => page.dialog() === undefined);
+      const two = before();
+      await way(url)();
+      await one;
+      said = await two as typeof said;
+    });
+    expect([calls.match(/Page\.navigate/g), page.url(), typeof said === "object" ? said.errorText : said]).toEqual([["Page.navigate"], url, answer]);
+  }
+  // nobody leaves it to where there is nothing
+  await asks("dialog confirm Really?");
+  const from = heard().length;
+  await page.go("forward");
+  expect([heard().slice(from), page.dialog()?.says]).toEqual([[], "Really?"]);
+  await page.answer(page.dialog()!.id, false);
+  /** what Chrome hears first */
+  const hears = async (does: () => unknown): Promise<string | undefined> => { const from = heard().length; does(); await until(() => heard().length > from); return heard()[from]; };
+  // a tool that sends a frame of it elsewhere does not leave the page
+  await asks("dialog confirm Really?");
+  expect(await hears(() => page.wire.forward("Page.navigate", { url: elsewhere, frameId: "ads" }, tool, () => undefined))).toBe(`Page.navigate @${tool}`);
+  await asks("dialogs alert Hello");
+  expect(await hears(() => page.close())).toBe(`${ends} @session-1`);
+  other.close();
+  await gone();
+}));
+
 it.skipIf(process.platform === "win32")("takes a page and its windows to wait for a dialog of any of them, and that to be gone with the one that asked, or as another page comes there", () => withFakeBrowser("", async ({ browser, heard, gone }) => {
   const page = await browser.openPage(EVENTS), other = await browser.openPage(EVENTS);
   await page.evaluate("window");
@@ -1345,6 +1415,19 @@ it.skipIf(process.platform === "win32")("tells of the field whose list is open a
   void came(page.evaluate("dialog alert Hello"));
   await until(() => page.dialog() !== undefined);
   expect(await came(page.opened())).toBe("a dialog is open");
+  expect(asked("Page.addScript")).toEqual([]);
+  page.close();
+  await gone();
+}));
+
+it.skipIf(process.platform === "win32")("has each frame note its lists on a Mac, where they close by themselves: the page would hear of a key that closed one, as it does not of one that closes a calendar", () => withFakeBrowser("mac", async ({ browser, asked, gone }) => {
+  const page = await browser.openPage(EVENTS), of = { x: 160, y: 100, width: 320, height: 50, value: "" }, closing = (): unknown[] => asked("Input.").map(({ params }) => params["key"]);
+  await page.evaluate("frame ads session-1");
+  await until(() => asked("Page.addScript", "session-2").length > 0);
+  for (const session of ["session-1", "session-2"]) expect(asked("Page.addScript", session).map(({ params }) => [params["source"], params["worldName"], params["runImmediately"]])).toEqual([[noteListsScript, WORLD, true]]);
+  const opened = async (kind: string) => { await page.evaluate(`open ${JSON.stringify([{ ...of, kind }])}`); return (await page.opened())?.pick.kind; };
+  expect([await opened("list"), closing()]).toEqual(["list", []]);
+  expect([await opened("date"), closing()]).toEqual(["date", ["Escape"]]);
   page.close();
   await gone();
 }));
