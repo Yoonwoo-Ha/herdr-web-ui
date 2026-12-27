@@ -20,7 +20,7 @@ runs("sends each line whole and one after the other: one that has begun first, t
   program.says(init);
   const first = channel.say(long);
   await Bun.sleep(60);
-  program.says(program.asks("ask", "Bash", { command: "ls" }));
+  program.says(program.asks("ask", "Bash", { command: "rm a" }));
   await until(() => channel.asks.length === 1);
   const second = channel.say("second"), answer = channel.answer(channel.asks[0]!, { behavior: "allow" }), stop = channel.stop();
   expect((await program.hears(4)).map(told)).toEqual(["long. ", "interrupt", "ask", "second"]);
@@ -150,7 +150,7 @@ runs("knows a terminal for its own until that is closed, also where the runtime 
 
 runs("takes each file away that it has read, also while words go on and a question is open, and an Ovis that starts anew knows all of it", async () => {
   const program = there(), channel = channelIn(program), part = (event: object): object => ({ type: "stream_event", event }), names = () => program.files().map((path) => path.split("/").at(-1)!);
-  program.says(init, part({ type: "content_block_start", content_block: { type: "text" } }), part({ type: "content_block_delta", delta: { type: "text_delta", text: "One " } }), program.asks("ask", "Bash", { command: "ls" }), program.asks("more", "Write", { file_path: "/a" }), '{"type":"stream_event",');
+  program.says(init, part({ type: "content_block_start", content_block: { type: "text" } }), part({ type: "content_block_delta", delta: { type: "text_delta", text: "One " } }), program.asks("ask", "Bash", { command: "rm a" }), program.asks("more", "Write", { file_path: "/a" }), '{"type":"stream_event",');
   await until(() => channel.asks.length === 2);
   await Promise.all([channel.answer(channel.asks[0]!, { behavior: "deny" }), program.hears(1)]);
   // a line that goes on in the next file: the one it began in is needed until it is whole
@@ -378,7 +378,7 @@ runs("waits for nobody any more once the program has ended, and says nothing to 
   const [ask] = channel.asks;
   program.ends();
   await until(() => channel.status === "done");
-  expect([channel.asks, channel.pid, await channel.answer(ask!, { behavior: "allow" })]).toEqual([[], null, "none"]);
+  expect([channel.asks, channel.pid, await channel.answer(ask!, { behavior: "allow" })]).toEqual([[], null, "gone"]);
 });
 
 runs("takes for its own the workspace alone that has the mark of this start and its one terminal, from the first moment, and no other after that has ended", async () => {

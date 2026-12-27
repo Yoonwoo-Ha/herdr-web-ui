@@ -25,7 +25,7 @@ import { fetch, isOwn, today } from "./way.ts";
 import { t } from "./chat/words.ts";
 import "./written.css";
 
-const useAside = later(() => import("./chat/aside.tsx")), useShots = later(() => import("./chat/shots.tsx")), useGoing = later(() => import("./chat/going.tsx"));
+const useAside = later(() => import("./chat/aside.tsx")), useShots = later(() => import("./chat/shots.tsx")), useGoing = later(() => import("./chat/going.tsx")), useAllows = later(() => import("./allows.tsx"));
 
 /** So much pasted text comes as a file, which `PASTED` tells from others: that can be put into the box after all. */
 const LONG_SIGNS = 1_500, LONG_LINES = 25;
@@ -100,7 +100,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
   /** Why what was typed to a question went nowhere. */
   const [refused, setRefused] = useState<string | null>(null);
   const empty = !draft.text.trim() && draft.files.length === 0;
-  const comments = useComments(draftKey), passage = usePassage(), shots = useShots(draft.files.some((file) => isPicture(file) || isHeic(file))), going = useGoing(pane.agent !== null);
+  const comments = useComments(draftKey), passage = usePassage(), shots = useShots(draft.files.some((file) => isPicture(file) || isHeic(file))), going = useGoing(pane.agent !== null), allows = useAllows(pane.allows !== undefined);
   // none goes before somebody could see that it waits
   const waiting = (text: string) => asked || !passage ? [] : goWith(draftKey, text), carried = waiting(draft.text);
   const { files: coming, waits } = useComing(draftKey), reads = coming.filter(isReading).length > 0, unread = coming.filter(({ failed }) => failed), nothing = empty && !reads && carried.length === 0;
@@ -456,6 +456,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
           <span className="min-w-0 truncate text-xs text-dim empty:sr-only" role="status">{left > FEW_LEFT ? null : left > 0 ? t.signsLeft(left) : t.noneLeft(MOST)}</span>
           {/* the free room, which is all these words may have, so that nothing moves for them */}
           <span className="min-w-0 flex-1 truncate text-right text-xs text-dim"><span className="@max-[32rem]:sr-only" role="status">{stopping && stopped}</span></span>
+          {allows && pane.allows && <allows.AllowsPill address={address} pane={pane.id} allows={pane.allows} />}
           <ModelPill control={model} pane={pane} />
           {/* one of the two, as in today's box: with something written Escape still stops */}
           {does === "stop" ? <button key="stop" ref={button} type="button" {...shows("composer_stop")} className={ROUND} aria-label={t.stop} title={t.stop} aria-disabled={stopping} onMouseDown={(event) => event.preventDefault()} onClick={(event) => { if (isFor(event)) void stop(); }}><i>{stopping ? <LoaderCircle size={16} className="animate-spin" /> : <Square size={16} />}</i></button>

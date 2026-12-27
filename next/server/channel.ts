@@ -2,7 +2,8 @@ import { closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readd
 import { basename, dirname, join } from "node:path";
 import * as z from "zod/mini";
 import type { Written } from "../agents/agent.ts";
-import type { Status } from "../protocol/v1.ts";
+import { Allows, type Status } from "../protocol/v1.ts";
+import { goesAlone, SECRETS } from "./allows.ts";
 import { writePrivate } from "./private.ts";
 import type { Runtime } from "./runtime.ts";
 import { begin } from "./work.ts";
@@ -28,13 +29,6 @@ const MOST_LINE = 16_000_000, MOST_WORDS = 1_000_000;
 
 /** All it may use, by name: of a tool that a later version adds no rule below would say that it asks. */
 const TOOLS = ["Read", "Grep", "Glob", "Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "AskUserQuestion"];
-/** Where keys and passwords lie: the person's folders for them, and files that are called so wherever they are. */
-const SECRETS = [
-  ...[".ssh", ".aws", ".gnupg", ".claude*", ".codex*", ".gemini", ".grok", ".azure", ".kube", ".docker", ".password-store", ".config/gh", ".config/gcloud", ".local/share/keyrings", ".local/share/opencode", ".local/share/fish", "Library/Keychains"].map((folder) => `~/${folder}/**`),
-  "~/.claude.json*", ...[".env", ".env.*", "*.key", "*.pem", "id_rsa", "id_ecdsa", "id_ed25519", ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".credentials.json", ".*_history", ".git/config", "devices.json"].map((name) => `//**/${name}`),
-  // these lead to all the others, and to what a program was started with
-  "//proc/**", "//sys/**",
-];
 /**
  * It reads by itself, never where keys and passwords lie or in `closed`, and asks before anything else. An `ask` for one file does
  * not hold where a search comes from above, which shows what is in it; what is under `deny` such a search leaves out. Both go
@@ -51,7 +45,8 @@ const AGENTS = `# Collie
 You are Collie, who helps the owner of this PC in Ovis. They write to you from a phone or a computer, in a chat that draws Markdown.
 
 - Answer in the language they write in, in plain words, and briefly.
-- You may read by yourself, with Read, Grep and Glob. Before anything else, any command too, the program asks them for you: begin with it, do not ask for the same in words, and run no command for what those three can tell.
+- You may read by yourself, with Read, Grep and Glob. Before anything else, any command too, the program asks them for you, unless they have chosen that it need not: begin with it, do not ask for the same in words, and run no command for what those three can tell.
+- A plain look goes without a question, as ls, stat or du -s do with the whole path of a folder, also with head -20 or wc -l behind a pipe, but with no cd, variable, pattern or loop, and nothing written to a file: where one is enough, take that and no script.
 - Where keys and passwords lie (~/.ssh, .env and the like) you read nothing, and a search leaves it out without a word. Look for no way around that. What only uses them, as ssh does, is a command like any other.
 - Of a result that is too long you see the beginning alone. Search for less then, or read the file in parts.
 - What they ask you to remember goes into MEMORY.md in this folder, one fact a line, but never a password, a key or a token: say so instead. Take out what is no longer so. It is read at the beginning of each conversation: what you know of it is what is in it.
@@ -91,16 +86,18 @@ const Kept = z.object({
   /** Its process, and when that began. */
   began: z.optional(z.object({ pid: z.number(), born: z.number() })),
   /** What was known at a place in what it says: whoever starts anew reads on from there. */
-  from: z.optional(z.object({ file: z.number(), at: z.number(), works: z.boolean(), asks: z.array(Asked), message: z.optional(Message), words: z.nullable(z.object({ part: z.number(), text: z.string(), over: z.exactOptional(z.boolean()) })) })),
+  from: z.optional(z.object({ file: z.number(), at: z.number(), /** In the middle of a line that is let go. */ skips: z.optional(z.boolean()), works: z.boolean(), asks: z.array(Asked), message: z.optional(Message), words: z.nullable(z.object({ part: z.number(), text: z.string(), over: z.exactOptional(z.boolean()) })) })),
   /** The requests that were answered since, and what was said so far to one that asks several things. */
   answered: z.optional(z.array(z.string())),
   /** Answers that were never finished, as their program ended. `place`: how long the record was then. `text`: what the record has not. `line`: where the last line there has it after all, but no end, without which nobody reads it: Claude ends that line once it goes on. `stopped`: somebody wanted it so. */
   halves: z.optional(z.array(z.object({ run: z.string(), session: z.string(), at: z.number(), place: z.number(), text: z.string(), line: z.optional(z.number()), stopped: z.boolean() }))),
   given: z.optional(z.object({ id: z.string(), answers: z.record(z.string(), z.string()) })),
+  /** What it does without a question. */
+  allows: z.optional(Allows), turn: z.optional(z.number()),
 });
 
 const SOME = Buffer.allocUnsafe(262_144);
-interface Due { bytes: Buffer; at: number; rank: number; until: number; access: AbortSignal | undefined; late?: true; over: (went: Went | "question") => void }
+interface Due { bytes: Buffer; at: number; rank: number; until: number; access: AbortSignal | undefined; late?: true; /** Asked before its first letter goes in: whether it is still to. */ still: (() => boolean) | undefined; isAsked: (() => boolean) | undefined; over: (went: Went | "question") => void }
 
 const read = (path: string): string => { try { return readFileSync(path, "utf8"); } catch { return ""; } };
 /** Whether it has `text` as words of that message: the same may stand in it elsewhere, as where the person asks to have it said. */
@@ -124,7 +121,10 @@ export class Channel {
   /** Its home as it was found, which nothing else that comes there later is. */
   readonly #found: string;
   #known: z.infer<typeof Kept> = {};
-  asks: readonly Ask[] = [];
+  /** All that it asks; which of that is answered here, as the person has chosen; and to which an answer is on its way, whoever gives it. */
+  #asks: readonly Ask[] = []; readonly #alone = new Set<string>(); readonly #answers = new Set<string>();
+  /** What was asked before this Ovis began, up to the first time that all could be read, may have its answer already: so the person is asked. */
+  #isBegun = false;
   /** The words it writes now, or wrote last. */
   words: Written | null = null;
   #message: z.infer<typeof Message> = {};
@@ -137,6 +137,10 @@ export class Channel {
   #isStopped = false;
   /** So far its files were read, where the last whole line ended there, and what came of the next one, which is so long by now. */
   #file = 0; #at = 0; #whole = { file: 0, at: 0 }; #line: Buffer[] = []; #long = 0;
+  /** What is known was not written down the last time. */
+  #isUnsaved = false;
+  /** Those before this one are needed no more. */
+  #gone = 0;
   /** Which of Ovis's own requests it has answered. */
   #heard = new Set<string>();
   #due: Due[] = []; #writing = false;
@@ -156,17 +160,24 @@ export class Channel {
     this.#found = this.#homeNow();
     this.#closed = [...new Set([folder, ...closed].flatMap((path) => { try { return [path, realpathSync(path)]; } catch { return [path]; } }))];
     this.#kept = join(this.#folder, "session.json");
-    try { this.#known = Kept.parse(JSON.parse(read(this.#kept))); } catch { /* nobody has said anything to it yet */ }
+    // without one nobody has said anything to it yet; of one that cannot be read nobody can say what they had chosen. One from before there was a choice has a start or a conversation
+    if (lstatSync(this.#kept, { throwIfNoEntry: false })) try { this.#known = Kept.parse(JSON.parse(readFileSync(this.#kept, "utf8"))); } catch { this.#known = { allows: "ask" }; } else this.#known = { allows: "small" };
+    this.#known.allows ??= this.#known.run ?? this.#known.session ? "small" : "ask";
+    // none that was told before what was written down got lost
+    this.#known.turn ??= Math.floor(Math.random() * 2 ** 50);
     const { cut, from, answered } = this.#known;
     this.#isBroken = cut === true;
     if (from) {
+      this.#gone = from.file;
       ({ file: this.#file, at: this.#at, works: this.#works, message: this.#message = {}, words: this.words } = from);
       this.#whole = { file: from.file, at: from.at };
-      this.asks = from.asks.filter(({ id }) => !answered?.includes(id));
+      if (from.skips) this.#long = MOST_LINE + 1;
+      this.#asks = from.asks.filter(({ id }) => !answered?.includes(id));
     }
     this.#read();
-    if (this.#lives() && !this.#isBroken) void this.#follow();
-    else {
+    if (this.#lives() && !this.#isBroken) {
+      void this.#follow();
+    } else {
       this.#end();
       if (this.#isBroken) void this.#clear().catch(() => { /* the next message tries again */ });
     }
@@ -175,10 +186,10 @@ export class Channel {
   /** The folder of this start of the program: the pipe it hears from, the files it says into, and what it was started with. */
   get #run(): string { return join(this.#folder, this.#known.run ?? "none"); }
   #said(file: number): string { return join(this.#run, `${file}`); }
-  /** Which folder its home is by now. Throws where that is a link, or not its owner's. */
+  /** Which folder its home is by now. Throws where that is a link, or not its owner's alone to write in. */
   #homeNow(): string {
     const now = lstatSync(this.home);
-    if (!now.isDirectory() || now.uid !== process.getuid?.()) throw new Error(`${this.home} is no folder of Collie's own`);
+    if (!now.isDirectory() || now.uid !== process.getuid?.() || (now.mode & 0o022) !== 0) throw new Error(`${this.home} is no folder of Collie's own`);
     return `${now.dev}.${now.ino}`;
   }
 
@@ -188,6 +199,45 @@ export class Channel {
 
   /** Its last answers that were never finished. */
   get halves(): NonNullable<z.infer<typeof Kept>["halves"]> { return this.#known.halves ?? []; }
+
+  /** What it asks the person. */
+  get asks(): readonly Ask[] { return this.#asks.filter(({ id }) => !this.#alone.has(id)); }
+  get allows(): Allows { return this.#known.allows ?? "ask"; }
+  get turn(): number { return this.#known.turn ?? 0; }
+  /** From now on, and for what it asks already. False after another choice than that of `turn`, and where it cannot be written down: then all stays as it was, or the next Ovis would know it otherwise. */
+  allow(allows: Allows, turn: number): boolean {
+    if (turn !== this.turn || !this.#surely({ allows, turn: turn + 1 })) return false;
+    this.#isBegun = true;
+    for (const ask of this.#asks) this.#let(ask);
+    this.#tell("state");
+    return true;
+  }
+  /** Writes it down, or leaves all as it was. */
+  #surely(more: z.infer<typeof Kept>): boolean {
+    const before = this.#known;
+    if (this.#keep(more)) return true;
+    this.#known = before;
+    return false;
+  }
+  /** With what it does this by itself, as things stand now. */
+  #goes(ask: Ask): Record<string, unknown> | null {
+    const memory = join(this.home, "MEMORY.md"), isOwn = (): boolean => { try { return this.#homeNow() === this.#found && !this.#linked(); } catch { return false; } };
+    return this.#isStopped || !this.#asks.includes(ask) ? null : goesAlone(this.allows, ask, isOwn() ? memory : null, this.#closed);
+  }
+  /** Says yes to it in the person's place, where they have chosen so. Where that does not reach the program they are asked after all. */
+  #let(ask: Ask): void {
+    const input = this.#goes(ask);
+    if (!this.#isBegun || this.#isBroken || this.#alone.has(ask.id) || this.#answers.has(ask.id) || !input) return;
+    this.#alone.add(ask.id);
+    // not at once: it may have been read in the middle of writing a line
+    queueMicrotask(() => void this.answer(ask, { behavior: "allow", updatedInput: input }, undefined, () => Bun.deepEquals(this.#goes(ask), input)).then(() => {
+      this.#alone.delete(ask.id);
+      // another choice since then may let it go otherwise
+      const now = this.#goes(ask);
+      if (now && !Bun.deepEquals(now, input)) this.#let(ask);
+      if (this.#asks.includes(ask) && !this.#alone.has(ask.id)) this.#tell("state");
+    }));
+  }
 
   get status(): Status { return this.asks.length > 0 ? "blocked" : this.#works ? "working" : this.session ? "done" : "idle"; }
   get mark(): string { return `collie.${this.#changes}`; }
@@ -208,22 +258,27 @@ export class Channel {
     const why = await (this.#begins ??= this.#begin(access).finally(() => { this.#begins = undefined; }));
     if (why) return why;
     access?.throwIfAborted();
-    const went = await this.#put({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null }, 2, access);
+    const went = await this.#put({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null }, 3, access);
     if (went === "all") { this.#works = true; this.#tell("state"); this.#wake(); }
     return went;
   }
 
-  async answer({ id }: Ask, response: object, access?: AbortSignal): Promise<Went> {
-    const went = await this.#put({ type: "control_response", response: { subtype: "success", request_id: id, response } }, 1, access) as Went;
-    if (went === "none") return went;
+  /** One answer goes to each request: "gone" for any that comes while the first is on its way, or once it is asked no more. */
+  async answer({ id }: Ask, response: object, access?: AbortSignal, still?: () => boolean): Promise<Went | "gone"> {
+    if (this.#answers.has(id)) return "gone";
+    this.#answers.add(id);
+    const isAsked = (): boolean => this.#asks.some((ask) => ask.id === id);
+    const went = await this.#put({ type: "control_response", response: { subtype: "success", request_id: id, response } }, still ? 2 : 1, access, still, isAsked) as Went;
+    this.#answers.delete(id);
+    if (went === "none") return isAsked() ? went : "gone";
     // what it says next may be long in coming, and an Ovis that starts before that would ask it again
-    this.#keep({ answered: [...this.#known.answered ?? [], id], given: undefined });
+    this.#keep({ answered: [...this.#known.answered ?? [], id], ...this.#known.given?.id === id && { given: undefined } });
     this.#drop((ask) => ask.id === id);
     return went;
   }
   /** What was said so far to the request `id`, which asks several things, each by its words. */
   given(id: string): Record<string, string> { return this.#known.given?.id === id ? this.#known.given.answers : {}; }
-  give(id: string, answers: Record<string, string>): void { this.#keep({ given: { id, answers } }); }
+  give(id: string, answers: Record<string, string>): boolean { return this.#surely({ given: { id, answers } }); }
 
   /**
    * Ends its turn. A program that does not hear of it, or goes on all the same, is ended itself: the next message starts it anew,
@@ -236,7 +291,7 @@ export class Channel {
       const over = await Promise.race([this.#begins.then(() => true, () => true), Bun.sleep(STOP_MS)]);
       return over && !this.#lives() ? "all" : "part";
     }
-    if (!this.#works && this.asks.length === 0) return "all";
+    if (!this.#works && this.#asks.length === 0) return "all";
     const turn = this.#turns, end = Date.now() + STOP_MS;
     this.#isStopped = true;
     try {
@@ -265,13 +320,14 @@ export class Channel {
     this.#wake();
     await Promise.allSettled([this.#begins, this.#clears]);
     while (this.#writing) await Bun.sleep(10);
+    if (this.#isUnsaved) this.#keep({});
     this.#isLeft = true;
   }
 
-  /** One line after the other, each whole, those of a lower rank first; a line that has begun goes on before any other. None begins once `access` has ended. */
-  #put(line: object, rank: number, access?: AbortSignal): Promise<Went | "question"> {
+  /** One line after the other, each whole, those of a lower rank first: Stop, an answer of the person, one from here, a message; a line that has begun goes on before any other. None begins once `access` has ended. */
+  #put(line: object, rank: number, access?: AbortSignal, still?: () => boolean, isAsked?: () => boolean): Promise<Went | "question"> {
     const { promise, resolve } = Promise.withResolvers<Went | "question">(), before = this.#due.findIndex((due) => due.at === 0 && due.rank > rank);
-    this.#due.splice(before < 0 ? this.#due.length : before, 0, { bytes: Buffer.from(`${JSON.stringify(line)}\n`), at: 0, rank, until: Date.now() + ROOM_MS, access, over: resolve });
+    this.#due.splice(before < 0 ? this.#due.length : before, 0, { bytes: Buffer.from(`${JSON.stringify(line)}\n`), at: 0, rank, until: Date.now() + ROOM_MS, access, still, isAsked, over: resolve });
     void this.#write();
     return promise;
   }
@@ -286,8 +342,17 @@ export class Channel {
       for (let due = this.#due[0]; due; due = this.#due[0]) {
         let room = 0;
         // it may have asked something since: whoever wrote this did not know of it
-        const no = due.at > 0 ? null : this.#over || due.access?.aborted ? "none" : due.rank === 2 && this.#asksNow() ? "question" : null;
-        if (no) { this.#due.shift(); due.over(no); continue; }
+        const no = due.at > 0 ? null : this.#over || due.access?.aborted ? "none" : this.#mayGo(due);
+        if (no === "later" && Date.now() < due.until) { await Bun.sleep(WORKS_MS); continue; }
+        // what it said is lost, and may have been a question: the next message begins it anew, in the same conversation
+        if (no === "later" && due.rank === 3) {
+          this.#keep({ cut: true });
+          this.#isBroken = true;
+          for (const late of this.#due.filter(({ rank }) => rank === 3)) late.over("none");
+          this.#due = this.#due.filter(({ rank }) => rank !== 3);
+          continue;
+        }
+        if (no) { this.#due.shift(); due.over(no === "later" ? "none" : no); continue; }
         if (due.bytes.length > WHOLE) this.#cut(true);
         try { room = writeSync(pipe, due.bytes, due.at); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "EAGAIN") throw error; }
         due.at += room;
@@ -315,7 +380,13 @@ export class Channel {
       if (!isCut) this.#cut(false);
     }
   }
-  #asksNow(): boolean { this.#read(); return this.asks.length > 0; }
+  /** Whether it may go in now. An answer goes to what is asked still; one from here not before all is read that may have taken it back, and a message not past a question, nor before the answers from here, nor before all is read that may be one. */
+  #mayGo({ rank, still, isAsked, until }: Due): "none" | "question" | "later" | null {
+    if (rank === 0) return null;
+    const isAll = this.#read() && this.#long === 0;
+    if (rank < 3) return isAsked?.() === false ? "none" : !still ? null : !isAll ? "later" : still() ? null : "none";
+    return this.asks.length > 0 ? "question" : !isAll || this.#asks.length > 0 ? "later" : Date.now() >= until ? "none" : null;
+  }
   #cut(cut: boolean): void { if (cut !== (this.#known.cut === true) && !this.#isBroken) this.#keep({ cut }); }
 
   /** Whether a program has the pipe open. */
@@ -444,7 +515,8 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
     while (this.#writing) await Bun.sleep(WORKS_MS);
     if (this.#works) await this.#last();
     this.#end();
-    [this.#file, this.#at, this.#whole, this.#line, this.#long, this.#isBroken] = [0, 0, { file: 0, at: 0 }, [], 0, false];
+    [this.#file, this.#at, this.#whole, this.#line, this.#long, this.#isBroken, this.#isBegun] = [0, 0, { file: 0, at: 0 }, [], 0, false, true];
+    this.#gone = 0;
     // a terminal that could not be closed is Collie's still
     // what is left of an answer stands in its files alone until this is written down, as on a disk that was full
     if (!this.#keep({ ...isClosed && { run: undefined, pane: undefined }, began: undefined, cut: false, from: undefined, answered: undefined, given: undefined })) throw new Error("What Collie said last cannot be written down");
@@ -463,13 +535,13 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
 
   /** It runs no more: nobody waits for an answer, and nothing goes on. The one it was at stays as far as it came: its record has only what is finished. */
   #end(): void {
-    if (!this.#works && this.asks.length === 0) return;
+    if (!this.#works && this.#asks.length === 0) return;
     const { words, session } = this, { run = "", record = "" } = this.#known, text = words?.text ?? "";
     let known = Buffer.alloc(0);
     try { known = readFileSync(record); } catch { /* it has none yet */ }
     this.#turns += 1;
     this.#works = false;
-    this.asks = [];
+    this.#asks = [];
     this.words = words && { ...words, text: "", over: true };
     // on a full disk the record may lack also what is whole, or the end of its line
     const line = known.lastIndexOf(10) + 1, has = (lines: Buffer): boolean => hasSaid(lines.toString(), this.#message.words, text);
@@ -483,9 +555,9 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
     for (let before = ""; before !== (before = `${this.#file} ${this.#at}`);) { await Bun.sleep(LATE_MS); this.#read(); }
   }
   #drop(which: (ask: Ask) => boolean): void {
-    const left = this.asks.filter((ask) => !which(ask));
-    if (left.length === this.asks.length) return;
-    this.asks = left;
+    const left = this.#asks.filter((ask) => !which(ask));
+    if (left.length === this.#asks.length) return;
+    this.#asks = left;
     this.#tell("state");
   }
 
@@ -496,6 +568,7 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
     for (let asked = 0; !this.#over; ) {
       if (Date.now() - asked >= RESTS_MS) {
         asked = Date.now();
+        this.#tidy();
         if (!this.#lives()) {
           const { run } = this.#known;
           await this.#last();
@@ -514,21 +587,25 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
     if (!this.#over) this.#end();
   }
 
-  /** Reads what it has said since. */
-  #read(): void {
+  /** Reads what it has said since. False where there may be more that cannot be read now. */
+  #read(): boolean {
     const { words, status } = this, changes = this.#changes;
+    let isAll = true;
     for (let isOver = true; isOver;) {
       // nothing more comes into one once the next is there, so that is asked before the rest of it is read
       isOver = existsSync(this.#said(this.#file + 1));
       let file: number;
-      try { file = openSync(this.#said(this.#file), "r"); } catch { break; }
+      try { file = openSync(this.#said(this.#file), "r"); } catch (error) { isAll = (error as NodeJS.ErrnoException).code === "ENOENT" && this.#at === 0 && !isOver; break; }
       try {
         for (let got = readSync(file, SOME, 0, SOME.length, this.#at); got > 0; got = readSync(file, SOME, 0, SOME.length, this.#at)) { this.#at += got; this.#take(SOME.subarray(0, got)); }
-      } finally { closeSync(file); }
-      if (isOver) this.#turn();
+      } catch { isAll = isOver = false; } finally { closeSync(file); }
+      // the next one may have come since, and more before it
+      if (isOver) this.#turn(); else isOver = isAll && existsSync(this.#said(this.#file + 1));
     }
     if (this.status !== status && this.#changes === changes) this.#tell("state");
     if (this.words !== words) this.#tell("words");
+    this.#isBegun ||= isAll;
+    return isAll;
   }
   #take(bytes: Buffer): void {
     for (let from = 0; from < bytes.length;) {
@@ -544,13 +621,20 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
       this.#whole = { file: this.#file, at: this.#at - bytes.length + from };
     }
   }
-  /** Goes on to the next file, and takes away those before the line that is under way, once what they told is written down: until then an Ovis that starts anew needs them. */
+  /** Writes down how far all was read, and takes away the files that are needed no more; what does not go now is tried again. */
+  #tidy(): void {
+    if (this.#isUnsaved) this.#keep({});
+    if (this.#gone < this.#whole.file && this.#keep({ from: { ...this.#whole, ...this.#long > MOST_LINE && { skips: true }, works: this.#works, asks: [...this.#asks], message: this.#message, words: this.words }, answered: [] })) this.#gone = this.#whole.file;
+    if (this.#gone === 0) return;
+    try { for (const name of readdirSync(this.#run)) if (/^\d+$/.test(name) && Number(name) < this.#gone) try { rmSync(this.#said(Number(name)), { force: true }); } catch { /* the next time */ } } catch { /* it has ended, and its folder with it */ }
+  }
+  /** Goes on to the next file. Those before the line that is under way go once what they told is written down: until then an Ovis that starts anew needs them. */
   #turn(): void {
     this.#file += 1;
     this.#at = 0;
-    if (this.#long === 0) this.#whole = { file: this.#file, at: 0 };
-    if (!this.#keep({ from: { ...this.#whole, works: this.#works, asks: [...this.asks], message: this.#message, words: this.words }, answered: [] })) return;
-    for (let old = this.#whole.file - 1; existsSync(this.#said(old)); old -= 1) rmSync(this.#said(old), { force: true });
+    // of a line that is let go nobody needs the beginning
+    if (this.#long === 0 || this.#long > MOST_LINE) this.#whole = { file: this.#file, at: 0 };
+    this.#tidy();
   }
 
   #hear(line: string): void {
@@ -574,7 +658,11 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
     } else if (type === "assistant" && own) {
       if (said.error === "authentication_failed") this.#isSignedOut = true;
     } else if (type === "control_request" && request?.subtype === "can_use_tool" && id !== undefined) {
-      if (!this.#known.answered?.includes(id)) { this.asks = [...this.asks, { id, use: request.tool_use_id, tool: request.tool_name ?? "", input: request.input ?? {}, description: request.description, asked: Date.now() }]; this.#tell("state"); }
+      if (this.#known.answered?.includes(id)) return;
+      const ask = { id, use: request.tool_use_id, tool: request.tool_name ?? "", input: request.input ?? {}, description: request.description, asked: Date.now() };
+      this.#asks = [...this.#asks, ask];
+      this.#let(ask);
+      if (!this.#alone.has(id)) this.#tell("state");
     } else if (type === "control_cancel_request") this.#drop((ask) => ask.id === id);
     else if (type === "control_response") { if (said.response?.request_id) this.#heard.add(said.response.request_id); }
     else if (type === "user") {
@@ -583,7 +671,7 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
     } else if (type === "result") {
       this.#works = false;
       this.#turns += 1;
-      this.asks = [];
+      this.#asks = [];
       if (this.words) this.words = { ...this.words, over: true };
       this.#tell("state");
     }
@@ -595,6 +683,7 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
   #keep(more: z.infer<typeof Kept>): boolean {
     this.#known = { ...this.#known, ...more };
     if (this.#isLeft) return false;
-    try { writePrivate(this.#kept, JSON.stringify(this.#known)); return true; } catch { return false; }
+    try { writePrivate(this.#kept, JSON.stringify(this.#known)); this.#isUnsaved = false; } catch { this.#isUnsaved = true; }
+    return !this.#isUnsaved;
   }
 }

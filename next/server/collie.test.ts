@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "bun:test";
-import { appendFileSync, statSync } from "node:fs";
+import { appendFileSync, chmodSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { COLLIE } from "../protocol/v1.ts";
 import { Collie } from "./collie.ts";
@@ -10,6 +10,8 @@ import { Turns } from "./turns.ts";
 // it runs in a pipe with a name, which Windows has otherwise
 const runs = it.skipIf(process.platform === "win32"), open: (() => unknown)[] = [];
 afterEach(async () => { await Promise.all(open.splice(0).reverse().map((close) => close())); });
+/** The number of the choice that holds. */
+const turnOf = ({ runtime }: Collie): Promise<number> => runtime.read().then(({ panes }) => panes.find(({ id }) => id === COLLIE)!.allows!.turn);
 function there(...workspaces: Parameters<typeof runtimeOf>) {
   const program = collieFolder();
   program.ranIn(`w${workspaces.length}:0`);
@@ -144,6 +146,123 @@ runs("tells an answer once that was cut off when it was whole, whether its recor
     expect([...shown.values()]).toEqual([...cut, "Go on"]);
   }
 });
+
+runs("answers small things itself, all of them once it is told so, and knows that after a restart", async () => {
+  const { program, collie, talk, anew, question, first } = there(), allows = (is: { runtime: typeof collie.runtime }) => is.runtime.read().then(({ panes }) => panes.find(({ id }) => id === COLLIE)!.allows!.now);
+  const turn = await turnOf(collie);
+  expect(await allows(collie)).toBe("small");
+  program.says(program.asks("a", "Bash", { command: "ls -la /usr" }));
+  expect(await program.hears(1)).toMatchObject([{ response: { request_id: "a", response: { behavior: "allow", updatedInput: { command: expect.stringMatching(/^'\/bin\/sh' '-c' .*bin\/ls/) } } } }]);
+  expect(await question()).toBeNull();
+  program.says(program.asks("b", "Bash", { command: "rm -r build" }));
+  expect(await first()).toMatchObject({ command: "rm -r build" });
+  // what waits already is meant too
+  expect(await talk.allow(COLLIE, { request: "all", allows: "all", turn })).toMatchObject({ result: "delivered" });
+  expect(await program.hears(1)).toMatchObject([{ response: { request_id: "b", response: { behavior: "allow" } } }]);
+  await until(async () => await question() === null);
+  // one that was on its way for long undoes none that was made since
+  expect(await talk.allow(COLLIE, { request: "late", allows: "ask", turn })).toMatchObject({ result: "refused" });
+  const next = await anew();
+  expect(await allows(next)).toBe("all");
+  // what is written down there and cannot be read any more may have been a wish to be asked
+  await next.stop();
+  for (const broken of ["{", "", "{}"]) {
+    writeFileSync(join(program.folder, "session.json"), broken);
+    const last = new Collie(runtimeOf(), program.place);
+    open.push(() => last.stop());
+    expect(await allows(last)).toBe("ask");
+    await last.stop();
+  }
+});
+
+runs("says so where a choice cannot be kept, and goes on as before", async () => {
+  const { program, collie, talk, question, first } = there();
+  program.says(program.asks("a", "Bash", { command: "rm -r build" }));
+  const { id } = await first();
+  chmodSync(program.folder, 0o500);
+  try { expect(await talk.allow(COLLIE, { request: "one", allows: "all", turn: await turnOf(collie) })).toMatchObject({ result: "refused" }); } finally { chmodSync(program.folder, 0o700); }
+  expect((await question())?.id).toBe(id);
+});
+
+runs("lets nothing go that was asked before a restart where a choice since then cannot be kept", async () => {
+  const { program, collie } = there();
+  await collie.stop();
+  program.notes({ allows: "all", turn: 1 });
+  program.says(program.asks("a", "Bash", { command: "rm -r build" }));
+  const next = new Collie(runtimeOf([program.called(), program.home]), program.place), talk = next.talk(next.runtime, next.questions, next.chats, new Receipts(null), new Turns());
+  open.push(() => next.stop());
+  chmodSync(program.folder, 0o500);
+  try { expect(await talk.allow(COLLIE, { request: "one", allows: "ask", turn: 1 })).toMatchObject({ result: "refused" }); } finally { chmodSync(program.folder, 0o700); }
+  await expect(program.hears(1)).rejects.toThrow("Only 0 of 1");
+  expect((await next.questions.look(COLLIE))!.question).toMatchObject({ command: "rm -r build" });
+}, 15_000);
+
+runs("notes by itself what it is to remember, but not where a link has come in the place of its notes", async () => {
+  const { program, first } = there(), notes = join(program.home, "MEMORY.md"), edit = { file_path: notes, old_string: "", new_string: "a" };
+  writeFileSync(notes, "");
+  program.says(program.asks("a", "Edit", edit));
+  expect(await program.hears(1)).toMatchObject([{ response: { request_id: "a", response: { behavior: "allow", updatedInput: edit } } }]);
+  rmSync(notes);
+  symlinkSync(join(program.folder, "session.json"), notes);
+  program.says(program.asks("b", "Edit", edit));
+  expect(await first()).toMatchObject({ tool: "Edit" });
+});
+
+runs("sends what the choice of now lets go, not that of before, and the answers to several things stay beside it", async () => {
+  const { program, collie, talk, first } = there(), options = [{ label: "Red" }, { label: "Blue" }], allow = async (allows: "small" | "all") => talk.allow(COLLIE, { request: allows, allows, turn: await turnOf(collie) });
+  program.says({ type: "system", subtype: "init", session_id: "one" }, program.asks("q", "AskUserQuestion", { questions: [{ question: "Which colour?", options }, { question: "Where?", options }] }));
+  await talk.answer(COLLIE, { request: "1", question: (await first()).id, options: ["1"], text: null });
+  await allow("all");
+  program.says(program.asks("a", "Bash", { command: "ls /usr" }));
+  expect(await program.hears(1)).toMatchObject([{ response: { request_id: "a", response: { updatedInput: { command: "ls /usr" } } } }]);
+  expect(await first()).toMatchObject({ text: "Where?", place: "2/2" });
+  await allow("small");
+  program.says(program.asks("b", "Bash", { command: "ls /usr" }));
+  expect(await program.hears(1)).toMatchObject([{ response: { request_id: "b", response: { updatedInput: { command: expect.stringContaining("bin/ls") } } } }]);
+});
+
+runs("leaves to the person what was asked before this Ovis began, as it may be answered already, and shows all fields of a call", async () => {
+  const { program, collie } = there();
+  await collie.stop();
+  program.says(program.asks("a", "Bash", { command: "ls /usr" }), program.asks("b", "Write", { file_path: "/a", content: "{", query: "q" }));
+  const next = new Collie(runtimeOf([program.called(), program.home]), program.place);
+  open.push(() => next.stop());
+  expect((await next.questions.look(COLLIE))!.question).toMatchObject({ about: "ls /usr" });
+  const { id } = (await next.questions.look(COLLIE))!.question!;
+  await next.questions.answer({ request: "1", question: id, options: ["yes"], text: null });
+  expect((await next.questions.look(COLLIE))!.question).toMatchObject({ about: '/a\n+ {\nquery: "q"' });
+});
+
+runs("writes an answer that waits anew where another choice was made since", async () => {
+  const { program, collie, talk, first } = there(), allow = async (allows: "small" | "all") => talk.allow(COLLIE, { request: allows, allows, turn: await turnOf(collie) });
+  program.says({ type: "system", subtype: "init", session_id: "one" });
+  await until(() => collie.runtime.state(COLLIE).then((state) => state!.status === "working"));
+  await allow("all");
+  void talk.message(COLLIE, { request: "long", text: "long. ".repeat(40_000), files: [] });
+  await until(() => JSON.parse(readFileSync(join(program.folder, "session.json"), "utf8")).cut === true);
+  program.says(program.asks("a", "Bash", { command: "ls /usr" }), program.asks("b", "Bash", { command: "rm -r build" }), program.asks("q", "AskUserQuestion", { questions: [{ question: "Which colour?", options: [] }] }));
+  expect(await first()).toMatchObject({ text: "Which colour?" });
+  await allow("small");
+  expect((await program.hears(2))[1]).toMatchObject({ response: { request_id: "a", response: { updatedInput: { command: expect.stringContaining("bin/ls") } } } });
+  await until(async () => (await first()).command === "rm -r build");
+}, 15_000);
+
+runs("sends no answer of its own that Stop has overtaken", async () => {
+  const { program, collie, talk, first } = there();
+  program.says({ type: "system", subtype: "init", session_id: "one" });
+  await until(() => collie.runtime.state(COLLIE).then((state) => state!.status === "working"));
+  // the pipe is full, and what comes after it waits
+  void talk.message(COLLIE, { request: "long", text: "long. ".repeat(40_000), files: [] });
+  await until(() => JSON.parse(readFileSync(join(program.folder, "session.json"), "utf8")).cut === true);
+  // once the second is asked the first was read, and its answer waits
+  program.says(program.asks("a", "Bash", { command: "ls /usr" }), program.asks("b", "Bash", { command: "rm -r build" }));
+  expect(await first()).toMatchObject({ command: "rm -r build" });
+  const stopped = talk.stop(COLLIE, { request: "stop" }), heard = await program.hears(2);
+  expect(heard.map(({ request, message }) => request?.subtype ?? message.content.slice(0, 5))).toEqual(["long.", "interrupt"]);
+  program.says({ type: "result", subtype: "success" });
+  expect(await stopped).toMatchObject({ result: "delivered" });
+  await expect(program.hears(1)).rejects.toThrow("Only 0 of 1");
+}, 15_000);
 
 runs("does nothing for a device that has no access any more", async () => {
   const { program, talk, question, first } = there(), access = AbortSignal.abort();

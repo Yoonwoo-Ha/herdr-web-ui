@@ -1,6 +1,6 @@
 import type { Press } from "../agents/agent.ts";
 import { effortsNow } from "../protocol/models.ts";
-import { type Answer, KEYS, type Message, type ModelChange, type Receipt, type Stop } from "../protocol/v1.ts";
+import { type AllowsChange, type Answer, KEYS, type Message, type ModelChange, type Receipt, type Stop } from "../protocol/v1.ts";
 import type { Chats } from "./chats.ts";
 import type { Begins } from "./counts.ts";
 import { alike, type Look, type Questions } from "./questions.ts";
@@ -442,6 +442,9 @@ export class Talk {
     const now = await this.#look(pane);
     return now?.screen === look.screen && now.state.mark === look.state.mark ? now : null;
   }
+
+  /** What Collie does without a question, and no other agent is told by this. */
+  allow(_pane: string, { request }: AllowsChange, _access?: AbortSignal): Promise<Receipt> { return Promise.resolve({ request, result: "refused", why: "no_agent" }); }
 
   /** Takes another model or effort, with the program's own words at its own line, and only while it rests. */
   model(pane: string, to: ModelChange, access?: AbortSignal, begins?: Begins): Promise<Receipt> {

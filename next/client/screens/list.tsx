@@ -10,7 +10,7 @@ import { type Choice, More } from "../more.tsx";
 import { joins } from "../moves.ts";
 import { Clear, Mark, SEARCH, SettingsLink, TOOL, useNarrow, useSigns } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
-import { canBegin, halts, isAway, isOn, linkTo, ownOf, paneOf, panesOf as panesNow, pcAt, pcOf, pinsIn, shownOf, tabOf, todays, workspacesOf } from "../pcs.ts";
+import { canBegin, halts, isAway, isOn, lastLooked, linkTo, ownOf, paneOf, panesOf as panesNow, pcAt, pcOf, pinsIn, shownOf, tabOf, todays, workspacesOf } from "../pcs.ts";
 import { placings } from "../placing.ts";
 import { askForPhone } from "../phone-asked.ts";
 import { PullMark } from "../pull.tsx";
@@ -84,6 +84,16 @@ export function List({ pcs: all, outbox, drafts, read, chosen, covered, hide }: 
   const collies = pcs.filter((pc) => paneOf(pc, COLLIE)), collie = useCollie(collies.length > 0);
   /** Which half somebody turned to since the pane beside the list was opened: that has it turned to its own. What is looked for is in Work. */
   const [half, turnTo] = useState<{ at: string | undefined; collie: boolean } | null>(null), isCollies = collies.length > 0 && collie !== null && !word && (half && half.at === chosen ? half.collie : chosen?.endsWith(`|${COLLIE}`) === true);
+  /** Beside the list stands what the half has that somebody turns to, as they left it. A phone has the list alone. */
+  const turn = (collie: boolean): void => {
+    // what is looked for is in Work
+    if (collie) setWanted(null);
+    if (narrow) return turnTo({ at: chosen, collie });
+    const last = viewed().find((key) => collies.some((pc) => key === `${pc.address}|${COLLIE}`)), to = collie ? linkTo(pcAt(collies, last) ?? collies[0]!, COLLIE) : lastLooked(all, false);
+    // the half is that of what stands there then, also for whoever goes back
+    turnTo(to ? null : { at: chosen, collie });
+    if (to) go(to);
+  };
   // what is found is read from the top
   useLayoutEffect(() => { if (word) for (const half of list.current?.querySelectorAll(".scrolls") ?? []) half.scrollTop = 0; }, [word, list]);
   const branchesOf = (pc: PcView): Branch[] => treeOf(workspacesOf(pc).filter((workspace) => panesOf(pc, workspace).length > 0));
@@ -203,7 +213,7 @@ export function List({ pcs: all, outbox, drafts, read, chosen, covered, hide }: 
         {plus}
         {hides}
       </div>
-      {collie && collies.length > 0 && <collie.Halves isCollies={isCollies} turn={(collie) => turnTo({ at: chosen, collie })} />}
+      {collie && collies.length > 0 && <collie.Halves isCollies={isCollies} turn={turn} />}
       {collie && isCollies && <collie.Collies {...{ pcs: all, collies, sent, statusOf, chosen }} />}
       <div ref={part} {...tree && over} hidden={isCollies} className="flex min-h-0 flex-1 basis-0 flex-col" style={height && agents && tree !== "alone" ? { flex: `0 1 ${height}px` } : undefined}>
         <div className={`scrolls min-h-0 flex-1 pb-2 pl-2 ${tree && held ? "[overflow-anchor:none]" : ""}`}>

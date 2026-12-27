@@ -10,7 +10,7 @@ import { promisify } from "node:util";
  * any other, but for `is_error`). It keeps the conversation where the real one does, and goes on with it by --resume.
  *
  * A word in brackets says what it is to do with a message: [half] waits in the middle of its answer for ~/go-on, [long] talks for a
- * minute, [deaf] too and reads nothing before ~/hears is there, [dead] says half and does nothing any more, not even for a signal, [ask] asks for one permission, [two] for two at once, [die] asks and
+ * minute, [deaf] too and reads nothing before ~/hears is there, [dead] says half and does nothing any more, not even for a signal, [ask] asks for one permission, [look] for one to look at a folder, [two] for two at once, [die] asks and
  * ends once ~/die is there, [choose] asks two things of its own, [first] says what it was told first. What it hears and does goes
  * into ~/stand-in.jsonl.
  */
@@ -131,6 +131,7 @@ async function ask(over: AbortSignal, tools: { name: string; input: object; desc
 }
 
 const REMOVES = { name: "Bash", input: { command: "rm -r build", description: "Delete the build folder" }, description: "Delete the build folder" };
+const LOOKS = { name: "Bash", input: { command: "ls -la /usr", description: "See the folder" }, description: "See the folder" };
 const reads = (which: string) => ({ name: "WebFetch", input: { url: `https://${which}.example/`, prompt: "read" }, description: `https://${which}.example/` });
 const CHOICE = { name: "AskUserQuestion", description: "", input: { questions: [
   { question: "무슨 색으로 할까요?", header: "색", multiSelect: false, options: [{ label: "빨강", description: "눈에 잘 띄어요" }, { label: "파랑", description: "차분해요" }] },
@@ -172,6 +173,10 @@ async function answer(text: string, over: AbortSignal): Promise<void> {
     const may = await ask(over, [REMOVES]);
     if (!may) return;
     said = may[0] ? "허락을 받아 지웠습니다." : "허락하지 않아 그대로 두었습니다.";
+  } else if (does("look")) {
+    const may = await ask(over, [LOOKS]);
+    if (!may) return;
+    said = may[0] ? "폴더를 봤습니다." : "폴더를 못 봤습니다.";
   } else if (does("two")) {
     const may = await ask(over, [reads("one"), reads("two")]);
     if (!may) return;

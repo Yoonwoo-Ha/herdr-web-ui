@@ -20,7 +20,7 @@ export const ja: Words = {
     not_installed: "送信していません。コリーが使う Claude Code がこの PC にありません。インストールしてから、もう一度送信してください。", signed_out: "送信していません。この PC の Claude Code にサインインしていません。ターミナルで「claude auth login」を実行してから、もう一度送信してください。",
     linked: "送信していません。ovis-collie フォルダーの MEMORY.md など、コリーが最初に読むファイルが、リンクかほかのユーザーのものです。通常のファイルに置き換えてから、もう一度送信してください。",
   },
-  asksCollie: "コリーに何を頼みますか？", collieMay: "コリーは読むことは自分で行い、それ以外は先に確認します。覚えておくよう頼んだことは、新しい会話（/clear）でも覚えています。", stopUnheard: "コリーはまだ作業中かもしれません。停止の指示はまだ届いていません。",
+  asksCollie: "コリーに何を頼みますか？", allowsWhat: "コリーが確認せずに行うこと", allowsAbout: "選ぶと、いま確認中のものにもすぐ適用されます。鍵のある場所は必ず確認します。記憶は「先に確認」以外では自分で書きます。", allowsFailed: "変更できませんでした", allowsUnsure: "変更を確認できません", allows: { ask: { name: "先に確認", label: "読むこと以外はすべて先に確認" }, small: { name: "重要なときだけ", label: "変更とネット利用だけ確認" }, all: { name: "確認しない", label: "確認せずにすべて実行" } }, collieMay: "どこまで確認するかは、下の盾のボタンで選べます。覚えておくよう頼んだことは、新しい会話（/clear）でも覚えています。", stopUnheard: "コリーはまだ作業中かもしれません。停止の指示はまだ届いていません。",
   modelAndEffort: "モデルと推論", changeModel: "モデルを変更", chooseModel: "モデルを選択", effort: (level) => `推論レベル: ${level}`,
   changing: { model: "モデルを変更中…", effort: "推論レベルを変更中…" }, model: "モデル", reasoning: "推論", searchModels: "モデルを検索", clearSearch: "モデル検索をクリア", allModels: "すべてのモデル",
   favorites: "お気に入り", filterModels: "モデルの絞り込み", noFavorites: "モデルの横の星を押すと、ここに表示されます。", star: (name) => `${name} をお気に入りに追加`, unstar: (name) => `${name} をお気に入りから削除`,

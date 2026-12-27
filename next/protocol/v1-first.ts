@@ -134,6 +134,9 @@ export type Tab = z.infer<typeof Tab>;
  * like any other and no terminal, stands in no workspace, and nothing of it waits or is counted among what does there.
  */
 export const COLLIE = "collie";
+/** What Collie does without asking the person: nothing but reading; `small` things too, which only look, or note what it is to remember; or `all`, but where keys and passwords lie. */
+export const Allows = z.enum(["ask", "small", "all"]);
+export type Allows = z.infer<typeof Allows>;
 
 export const Pane = z.object({
   kind: z.literal("pane"),
@@ -188,6 +191,8 @@ export const Pane = z.object({
   whole: z.optional(z.boolean()),
   /** herdr 1 could not bring it back when it was started anew, and says so why: there is no terminal in it, and nobody can type there. */
   unrestored: z.optional(z.string()),
+  /** Told of Collie alone. One that only a later version knows is as if it were not told. */
+  allows: z.optional(z.object({ now: word(["ask", "small", "all"], "other"), /** So often it was chosen. */ turn: z.number() })),
 });
 export type Pane = z.infer<typeof Pane>;
 

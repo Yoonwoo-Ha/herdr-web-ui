@@ -3,7 +3,7 @@ import { basename } from "node:path";
 import * as z from "zod/mini";
 import type { Agent, Records } from "../agents/agent.ts";
 import { agentOf } from "../agents/index.ts";
-import { type Answer, COLLIE, type Message, type Question, type Receipt, type Stop } from "../protocol/v1.ts";
+import { type AllowsChange, type Answer, COLLIE, type Message, type Question, type Receipt, type Stop } from "../protocol/v1.ts";
 import { type Ask, Channel, NAME, type Place, type Went } from "./channel.ts";
 import { Chats, type Found, nameOf } from "./chats.ts";
 import type { Begins } from "./counts.ts";
@@ -22,13 +22,19 @@ const Several = z.object({ questions: z.array(z.object({
 
 const told = (value: unknown): string => typeof value === "string" ? value : "";
 const lines = (sign: string, text: string): string[] => text === "" ? [] : text.replace(/\n$/, "").split("\n").map((line) => `${sign}${line}`);
-/** All of what it wants to do, which is never shortened: nobody says yes to what they could not read. */
+/** All of what it wants to do, which is never shortened: nobody says yes to what they could not read. What there are no words for here stands below by its name. */
 function aboutOf({ tool, input, description }: Ask): Pick<Question, "about" | "command"> {
-  const command = told(input["command"]), path = told(input["file_path"] ?? input["notebook_path"]);
-  if (tool === "Bash" && command) return { about: [description === command ? "" : description, command].filter(Boolean).join("\n"), command };
-  if (tool === "WebFetch") return { about: [told(input["prompt"]), told(input["url"])].filter(Boolean).join("\n"), command: told(input["url"]) };
-  if (tool === "WebSearch") return { about: told(input["query"]) };
-  if (path) return { about: [path, ...lines("- ", told(input["old_string"])), ...lines("+ ", told(input["new_string"] ?? input["content"] ?? input["new_source"])), ...input["replace_all"] === true ? ["replace_all"] : []].join("\n") };
+  const shown = new Set(tool === "Bash" && input["description"] === description ? ["description"] : []);
+  const say = (...keys: string[]): string => { const key = keys.find((key) => typeof input[key] === "string" && input[key] !== ""); if (key === undefined) return ""; shown.add(key); return told(input[key]); };
+  const all = (...said: string[]): string => [...said, ...Object.entries(input).filter(([key]) => !shown.has(key)).map(([key, value]) => `${key}: ${JSON.stringify(value)}`)].filter(Boolean).join("\n");
+  if (tool === "Bash" && told(input["command"])) { const command = say("command"); return { about: all(description === command ? "" : told(description), command), command }; }
+  if (tool === "WebFetch") { const prompt = say("prompt"), url = say("url"); return { about: all(prompt, url), command: url }; }
+  if (tool === "WebSearch") return { about: all(say("query")) };
+  if (told(input["file_path"]) || told(input["notebook_path"])) {
+    const path = say("file_path", "notebook_path"), changes = [...lines("- ", say("old_string")), ...lines("+ ", say("new_string", "content", "new_source"))];
+    if (typeof input["replace_all"] === "boolean") shown.add("replace_all");
+    return { about: all(path, ...changes, input["replace_all"] === true ? "replace_all" : "") };
+  }
   return { about: JSON.stringify(input, null, 1) };
 }
 
@@ -79,7 +85,7 @@ export class Collie {
         const all = await own.read(), out = all.workspaces.filter(({ name, panes }) => channel.owns(name, panes)), panes = new Set(out.flatMap(({ panes }) => panes)), tabs = new Set(out.flatMap(({ tabs }) => tabs));
         return {
           ...all, workspaces: all.workspaces.filter((workspace) => !out.includes(workspace)), tabs: all.tabs.filter(({ id }) => !tabs.has(id)),
-          panes: [...all.panes.filter(({ id }) => !panes.has(id)), { kind: "pane", id: COLLIE, agent: { id: COLLIE, name: NAME }, status: channel.status, folder: channel.home, given: NAME, titled: null, terminal: `collie.${channel.session}` }],
+          panes: [...all.panes.filter(({ id }) => !panes.has(id)), { kind: "pane", id: COLLIE, agent: { id: COLLIE, name: NAME }, status: channel.status, folder: channel.home, given: NAME, titled: null, terminal: `collie.${channel.session}`, allows: { now: channel.allows, turn: channel.turn } }],
           marks: new Map([...all.marks, [COLLIE, channel.mark]]),
         };
       },
@@ -135,8 +141,6 @@ class CollieChats extends Chats {
 export class CollieQuestions extends Questions {
   readonly #channel: Channel;
   readonly #runtime: Runtime;
-  /** The request whose answer is on its way: one of two that come at once is the answer, whatever the other says. */
-  #under: string | undefined;
 
   constructor(runtime: Runtime, chats: Chats, channel: Channel) { super(runtime, chats); this.#channel = channel; this.#runtime = runtime; }
 
@@ -150,7 +154,9 @@ export class CollieQuestions extends Questions {
   asked(): { ask: Ask; question: Question; key: string | undefined; last: boolean } | null {
     const [ask] = this.#channel.asks;
     if (!ask) return null;
-    const { id, tool, asked } = ask, all = tool === "AskUserQuestion" ? Several.safeParse(ask.input).data?.questions : undefined;
+    const { id, tool, asked } = ask, several = tool === "AskUserQuestion" ? Several.safeParse(ask.input).data?.questions : undefined;
+    // each is answered by its words
+    const all = several && new Set(several.map(({ question }) => question)).size === several.length ? several : undefined;
     const is = { kind: "question" as const, pane: COLLIE, asked };
     if (!all) return { ask, key: undefined, last: true, question: {
       ...is, id: `${COLLIE}:${id}`, text: `Allow ${tool}?`, tool, ...aboutOf(ask), many: false, write: false,
@@ -166,7 +172,6 @@ export class CollieQuestions extends Questions {
   async answer({ question: id, options, text }: Answer, access?: AbortSignal): Promise<Result> {
     const now = this.asked();
     if (now?.question.id !== id) return { result: "gone", now: now?.question ?? null };
-    if (now.ask.id === this.#under) return { result: "gone", now: null };
     access?.throwIfAborted();
     const { ask, key, last, question } = now, chosen = question.options.filter((option) => options.includes(option.id)), words = [...chosen.map(({ label }) => label), ...text?.trim() ? [text.trim()] : []];
     if (key === undefined) {
@@ -177,12 +182,11 @@ export class CollieQuestions extends Questions {
     if (words.length === 0) return { result: "refused", why: "failed" };
     const answers = { ...this.#channel.given(ask.id), [key]: words.join(", ") };
     if (last) return this.#hand(ask, { behavior: "allow", updatedInput: { ...ask.input, answers } }, access);
-    this.#channel.give(ask.id, answers);
-    return { result: "delivered" };
+    return this.#channel.give(ask.id, answers) ? { result: "delivered" } : { result: "refused", why: "failed" };
   }
   async #hand(ask: Ask, response: object, access: AbortSignal | undefined): Promise<Result> {
-    this.#under = ask.id;
-    try { return became(await this.#channel.answer(ask, response, access)); } finally { this.#under = undefined; }
+    const went = await this.#channel.answer(ask, response, access);
+    return went === "gone" ? { result: "gone", now: null } : became(went);
   }
 }
 
@@ -220,6 +224,9 @@ class CollieTalk extends Talk {
   }
   override stop(pane: string, given: Stop, access?: AbortSignal, begins?: Begins): Promise<Receipt> {
     return pane === COLLIE ? this.#once(given.request, async () => became(await this.channel.stop(access)), begins) : super.stop(pane, given, access, begins);
+  }
+  override allow(pane: string, { request, allows, turn }: AllowsChange, access?: AbortSignal): Promise<Receipt> {
+    return pane !== COLLIE ? super.allow(pane, { request, allows, turn }) : this.#once(request, async () => { access?.throwIfAborted(); return this.channel.allow(allows, turn) ? { result: "delivered" } : { result: "refused", why: "failed" }; });
   }
   // nothing of the sort is offered of an agent that says nothing of its models and its queue
   override model(...[pane, to, ...how]: Parameters<Talk["model"]>): Promise<Receipt> {

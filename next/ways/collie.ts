@@ -414,6 +414,51 @@ const WAYS: Way[] = [
     await stands("after a restart");
   } },
 
+  { name: "14 what only looks is not asked, and nothing is once that is chosen in the message box, also after a restart", async walk(walk) {
+    const { page, ovis, heard, step } = walk, pill = (now: string): Locator => page.getByRole("button", { name: `콜리가 묻지 않고 하는 일: ${now}` });
+    step("Collie is opened"); await openCollie(walk);
+    await see(pill("중요할 때만"), "how much it asks");
+    step("claude looks at a folder"); await write(page, "폴더를 봐 줘 [look]");
+    await see(words(page, "폴더를 봤습니다."), "what claude says once it has looked");
+    step("claude wants to delete"); await write(page, "build 폴더를 지워 줘 [ask]");
+    await (await asked(walk, "rm -r build"))(NO);
+    await see(words(page, "허락하지 않아 그대로 두었습니다."), "what claude says after No");
+    step("nothing is to be asked"); await pill("중요할 때만").click();
+    await page.getByRole("menuitem", { name: "묻지 않고 모두 실행" }).click();
+    await see(pill("묻지 않기"), "that nothing is asked");
+    step("claude wants to delete again"); await write(page, "그래도 지워 줘 [ask]");
+    await see(words(page, "허락을 받아 지웠습니다."), "what claude says once it has deleted");
+    same("What claude was answered", answers(heard()), ["ls -la /usr: allow", "rm -r build: deny", "rm -r build: allow"]);
+    await ovis.restart();
+    step("Ovis was started again"); await openCollie(walk);
+    await see(pill("묻지 않기"), "that nothing is asked, after a restart");
+  } },
+
+  { name: "15 the switch turns the screen beside the list too, and back to what stood there; a phone's list alone", async walk({ page, ovis, step }) {
+    const turns = (to: string): Promise<void> => page.getByRole("button", { name: to, exact: true }).click(), at = (): string => new URL(page.url()).pathname;
+    step("a terminal of Work is there"); await ovis.terminal("가게");
+    await page.goto(`${ovis.url}/next/`);
+    await until(() => /\/pane\//.test(at()), "the terminal of Work stands beside the list");
+    const work = at();
+    step("the switch is turned to Collie"); await turns("콜리");
+    await until(() => at().endsWith("/pane/collie"), "Collie's chat stands beside the list");
+    await see(box(page), "Collie's message box");
+    step("and back"); await turns("작업");
+    await until(() => at() === work, "the terminal of Work stands there again");
+    step("back by the browser"); await turns("콜리");
+    await until(() => at().endsWith("/pane/collie"), "Collie's chat stands there once more");
+    await page.goBack();
+    await until(async () => at() === work && await page.getByRole("button", { name: "작업", exact: true }).getAttribute("aria-pressed") === "true", "Work stands on both sides");
+    step("on a phone"); await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("about:blank"); await page.goto(`${ovis.url}/next/`);
+    await until(() => /\/pane\//.test(at()), "the phone opens what was looked at last");
+    step("the phone's list is opened"); await page.getByRole("link", { name: /^뒤로/ }).click();
+    await until(() => at() === "/next/", "the phone shows its list");
+    step("the phone's switch is turned"); await turns("콜리");
+    await see(page.getByRole("link", { name: /콜리/ }), "Collie's row");
+    same("The phone stays at its list", at(), "/next/");
+  } },
+
   { name: "12 without OVIS_COLLIE there is nothing of it", env: { OVIS_COLLIE: "" }, async walk({ page, ovis, heard, step }) {
     step("a terminal of Work is there"); await ovis.terminal("가게");
     const loaded: string[] = [];
