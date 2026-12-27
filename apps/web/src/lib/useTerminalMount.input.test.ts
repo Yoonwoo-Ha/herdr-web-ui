@@ -311,7 +311,7 @@ describe("useTerminalMount input controllers", () => {
       expect(draftRow!).toBeLessThan(9);
 
       // Real Codex Ultra fixture (40-col screen with `» Ask Codex to do anything` at row 11, rows 0..10 transcript)
-      const ultraLines = readFileSync(new URL("./fixtures-input-rows/codex-0.167.0/composer-ultra-empty-40.txt", import.meta.url), "utf8").split("\n");
+      const ultraLines = readFileSync(new URL("../../../host/fixtures/input-rows/codex-0.167.0/composer-ultra-empty-40.txt", import.meta.url), "utf8").split("\n");
       const ultraRecord: Record<number, { text: string }> = {};
       ultraLines.forEach((text, i) => { ultraRecord[i] = { text }; });
       const ultraComposerRow = ultraLines.findIndex((line) => line.startsWith("» "));

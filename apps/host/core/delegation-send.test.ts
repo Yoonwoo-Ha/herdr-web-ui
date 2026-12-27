@@ -140,7 +140,7 @@ function realHost(options: { holdTurns?: boolean } = {}) {
   });
   spyOn(processStart, "processStartedAtAsync").mockResolvedValue(1000);
   spyOn(herdr, "agentGet").mockResolvedValue(null as never);
-  spyOn(herdr, "paneRead").mockResolvedValue({ text: readFileSync(new URL("../../web/src/lib/fixtures-input-rows/codex-0.167.0/composer-ultra-empty-100.ansi", import.meta.url), "utf8") } as never);
+  spyOn(herdr, "paneRead").mockResolvedValue({ text: readFileSync(new URL("../fixtures/input-rows/codex-0.167.0/composer-ultra-empty-100.ansi", import.meta.url), "utf8") } as never);
   spyOn(codex, "servedStatus").mockImplementation(() => ({ threadId: "thread-1", model: null, context: null }));
   spyOn(codex, "servedSelection").mockImplementation(() => ({ threadId: "thread-1", selection: "thread-1" }));
   spyOn(codex, "servedConnection").mockImplementation(() => ({ selection: () => ({ threadId: "thread-1", selection: "thread-1" }), confirmsSelection: async (s: string) => s === "thread-1" }) as never);

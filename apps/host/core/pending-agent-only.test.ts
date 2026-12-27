@@ -807,7 +807,7 @@ it("presses nothing at Send now while Grok's prompt holds text typed in the term
 
 it("presses nothing at Send now into Grok's approval card drawn right after the read the Enter was decided on", async () => {
   const d = delivery({ pid: 41001, name: "grok" }, "working", undefined, "grok");
-  const card = readFileSync(join(import.meta.dir, "../../web/src/lib/fixtures-input-rows/grok-1.0.77/permission-119.txt"), "utf8");
+  const card = readFileSync(join(import.meta.dir, "../fixtures/input-rows/grok-1.0.77/permission-119.txt"), "utf8");
   let reads = 0;
   const grok = grokStandIn(d, { onQueued: () => { d.hooks.read = () => { if (++reads < 2) return; d.hooks.read = undefined; d.screen(card); }; } });
   await d.submit(1, "hold");

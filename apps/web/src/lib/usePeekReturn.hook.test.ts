@@ -65,7 +65,7 @@ describe("a screen opened over the agent's row outside a peek", () => {
   });
 
   it("raises nothing when Codex takes a message and writes before herdr reports it working, and holds for its /model", async () => {
-    const shown = (name: string) => inputRowState("codex", screenFromAnsi(readFileSync(join(import.meta.dir, "fixtures-input-rows/codex-0.179.0", `${name}.ansi`), "utf8")))!;
+    const shown = (name: string) => inputRowState("codex", screenFromAnsi(readFileSync(join(import.meta.dir, "../../../host/fixtures/input-rows/codex-0.179.0", `${name}.ansi`), "utf8")))!;
     const pane = await at({ agent: "codex", agentStatus: "done", chatMounted: true });
     await pane.frame("ready");
     await pane.frame("draft");

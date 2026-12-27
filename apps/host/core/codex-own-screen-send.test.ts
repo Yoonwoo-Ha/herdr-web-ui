@@ -7,7 +7,7 @@ import { HerdrError } from "../herdr/client.ts";
 import { createSubmitText } from "./composer.ts";
 
 /**
- * A Chat send to a Codex pane with one of Codex's own screens up (recorded: apps/web/src/lib/fixtures-input-rows/codex,
+ * A Chat send to a Codex pane with one of Codex's own screens up (recorded: apps/host/fixtures/input-rows/codex,
  * Codex 0.163.0, and ./fixtures-codex-screens, 0.167.0): herdr still reports the agent idle, so agent.prompt
  * would paste the message into the list and send the Enter that takes the row under the cursor.
  */
@@ -19,8 +19,8 @@ let screen: string;
 let colored: string | undefined;
 let agent: string;
 
-const recorded = (name: string): string => stripVTControlCharacters(readFileSync(new URL(`../../web/src/lib/fixtures-input-rows/codex/${name}.ansi`, import.meta.url), "utf8"));
-const recorded167 = (name: string): string => readFileSync(new URL(`../../web/src/lib/fixtures-input-rows/codex-0.167.0/${name}.txt`, import.meta.url), "utf8");
+const recorded = (name: string): string => stripVTControlCharacters(readFileSync(new URL(`../fixtures/input-rows/codex/${name}.ansi`, import.meta.url), "utf8"));
+const recorded167 = (name: string): string => readFileSync(new URL(`../fixtures/input-rows/codex-0.167.0/${name}.txt`, import.meta.url), "utf8");
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "ovis-codex-screen-send-"));
@@ -110,7 +110,7 @@ it("sends into Codex's composer: at rest, after a screen closed, and with a draf
 
 it("refuses a Chat send over text typed in Codex's composer, typing nothing", async () => {
   for (const shown of ["codex/mention-closed-120", "codex-0.167.0/composer-ultra-draft-100"]) {
-    colored = readFileSync(new URL(`../../web/src/lib/fixtures-input-rows/${shown}.ansi`, import.meta.url), "utf8");
+    colored = readFileSync(new URL(`../fixtures/input-rows/${shown}.ansi`, import.meta.url), "utf8");
     screen = stripVTControlCharacters(colored);
     calls = [];
     expect(await send(), shown).toMatchObject({ code: "input_draft" });

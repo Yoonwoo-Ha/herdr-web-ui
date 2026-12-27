@@ -21,7 +21,7 @@ reviews:
     - '!dist/**'
     - '!apps/web/public/icons/*.png'
     - '!bun.lock'
-    - '!apps/web/src/lib/fixtures-input-rows/**'
+    - '!apps/host/fixtures/input-rows/**'
   path_instructions:
     - path: '{apps/host,apps/cli,server,packages/hc}/**'
       instructions: >-

@@ -14,7 +14,7 @@ import { sessionBinding } from "../../../packages/protocol/live-session.ts";
 import { noteCodexChat } from "../panes/codex-chat-shown.ts";
 import { createSubmitText } from "./composer.ts";
 
-const FIXTURES = join(import.meta.dir, "../../web/src/lib/fixtures-input-rows");
+const FIXTURES = join(import.meta.dir, "../fixtures/input-rows");
 const recorded = (path: string): string => readFileSync(join(FIXTURES, path), "utf8");
 
 let root: string;

@@ -36,8 +36,8 @@ it("records the send in the input ledger as the composer's, from the connection 
 });
 
 it.each([
-  ["cline", "../../../apps/web/src/lib/fixtures-input-rows/cline/draft-empty-119.ansi", "../fixtures/agy-1.5.6-trust.txt"],
-  ["codex", "../../../apps/web/src/lib/fixtures-input-rows/codex-0.167.0/composer-empty-100.txt", "../../../apps/web/src/lib/fixtures-input-rows/codex-0.167.0/model-effort-40.txt"],
+  ["cline", "../fixtures/input-rows/cline/draft-empty-119.ansi", "../fixtures/agy-1.5.6-trust.txt"],
+  ["codex", "../fixtures/input-rows/codex-0.167.0/composer-empty-100.txt", "../fixtures/input-rows/codex-0.167.0/model-effort-40.txt"],
 ])("withholds the fallback Enter when a %s menu appears after the paste", async (agent, composerFile, menuFile) => {
   const { prompt, typed, keys } = herdr();
   spyOn(client, "paneGet").mockResolvedValue({ pane_id: "w:p1", agent, agent_status: "idle", cwd: "/tmp", terminal_id: `${agent}-test` } as Awaited<ReturnType<typeof client.paneGet>>);
@@ -125,7 +125,7 @@ it("refuses a chat message over an agent's folder trust and writes nothing", asy
 it("types no chat message after a refused prompt once an agent's folder trust came up", async () => {
   const { prompt, typed, keys } = herdr();
   spyOn(client, "paneGet").mockResolvedValue({ pane_id: "w:p1", agent: "cline", agent_status: "idle", cwd: "/tmp", terminal_id: "cline-test" } as Awaited<ReturnType<typeof client.paneGet>>);
-  const composer = readFileSync(new URL("../../../apps/web/src/lib/fixtures-input-rows/cline/draft-empty-119.ansi", import.meta.url), "utf8");
+  const composer = readFileSync(new URL("../fixtures/input-rows/cline/draft-empty-119.ansi", import.meta.url), "utf8");
   const trust = readFileSync(new URL("../fixtures/agy-1.5.6-trust.txt", import.meta.url), "utf8");
   let screen = composer;
   spyOn(client, "paneRead").mockImplementation(async () => ({ text: screen }) as Awaited<ReturnType<typeof client.paneRead>>);

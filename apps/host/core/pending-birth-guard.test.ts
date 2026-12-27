@@ -134,13 +134,13 @@ type Mode = "cline" | "claude" | "pi" | "codex" | "codex-queued" | "codex-first"
 interface Pane { birth: number | null; screen: string; foreground: Array<{ pid: number; name: string; argv: string[] }>; onProcessRead?: () => void; onScreenRead?: () => void }
 
 it("holds a queued message rather than pasting it over text typed in Cline's box (composer.ts freeAgentInput)", async () => {
-  const typedBox = readFileSync(join(import.meta.dir, "../../web/src/lib/fixtures-input-rows/cline/draft-typed-119.ansi"), "utf8");
+  const typedBox = readFileSync(join(import.meta.dir, "../fixtures/input-rows/cline/draft-typed-119.ansi"), "utf8");
   expect(await drain({ screen: typedBox })).toEqual([]);
   expect(listed()[0]?.slice(0, 2)).toEqual(["held", "input_draft"]);
 });
 
 it("holds a queued message with an OpenCode skill rather than typing it over text typed in Cline's box", async () => {
-  const typedBox = readFileSync(join(import.meta.dir, "../../web/src/lib/fixtures-input-rows/cline/draft-typed-119.ansi"), "utf8");
+  const typedBox = readFileSync(join(import.meta.dir, "../fixtures/input-rows/cline/draft-typed-119.ansi"), "utf8");
   expect(await drain({ mode: "skill", boxCheck: true, screen: typedBox })).toEqual([]);
   expect(listed()[0]?.slice(0, 2)).toEqual(["held", "input_draft"]);
 });
@@ -248,7 +248,7 @@ it("queues a message again when such a prompt comes up during the last checks be
 it.each(["0.167.0 at 40 columns", "0.177.4 at startup"])("holds a message when the folder question opens while herdr reports Codex at rest (%s)", async (version) => {
   // At rest there is no status event when the person answers this screen.
   const asked = version === "0.177.4 at startup" ? CODEX_STARTUP_TRUST
-    : readFileSync(join(import.meta.dir, "../../web/src/lib/fixtures-input-rows/codex-0.167.0/trust-40.txt"), "utf8");
+    : readFileSync(join(import.meta.dir, "../fixtures/input-rows/codex-0.167.0/trust-40.txt"), "utf8");
   expect(await drain({ mode: "codex-queued", screen: CODEX_COMPOSER, beforeDrain: (pane) => { pane.screen = asked; },
     afterDrain: async (pane, turn) => { pane.screen = CODEX_COMPOSER; await turn(); } })).toEqual([]);
   expect(listed()).toEqual(HELD_FOR_SCREEN);
@@ -300,7 +300,7 @@ it("answers a held message's Send now over one of Codex's own screens with the r
 });
 
 it("holds a message queued over /model's levels, a card of a list the user opened, as over any screen of Codex's own", async () => {
-  const levels = readFileSync(join(import.meta.dir, "../../web/src/lib/fixtures-input-rows/codex-0.167.0/model-effort-100.txt"), "utf8");
+  const levels = readFileSync(join(import.meta.dir, "../fixtures/input-rows/codex-0.167.0/model-effort-100.txt"), "utf8");
   expect(await drain({ mode: "codex-queued", screen: CODEX_COMPOSER, beforeDrain: (pane) => { pane.screen = levels; } })).toEqual([]);
   expect(listed()).toEqual(HELD_FOR_SCREEN);
 });
@@ -319,7 +319,7 @@ it("types no queued message into a screen of Codex's own that opens during the l
 // a folder trust (drawn as Antigravity 1.5.6 does) of an agent no reader knows, which herdr reports at rest: a paste and its
 // Enter would pick "Yes, I trust"
 const FOLDER_TRUST = readFileSync(join(import.meta.dir, "../fixtures/agy-1.5.6-trust.txt"), "utf8");
-const CLINE_COMPOSER = readFileSync(join(import.meta.dir, "../../web/src/lib/fixtures-input-rows/cline/draft-empty-119.ansi"), "utf8");
+const CLINE_COMPOSER = readFileSync(join(import.meta.dir, "../fixtures/input-rows/cline/draft-empty-119.ansi"), "utf8");
 const HELD_FOR_PICKER: ReturnType<typeof listed> = [["held", "agent_blocked", composer.AGENT_PICKER_MESSAGE]];
 
 it("pastes a queued message into Cline's composer and sends it", async () => {

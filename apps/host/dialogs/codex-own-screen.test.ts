@@ -5,10 +5,10 @@ import { stripVTControlCharacters } from "node:util";
 
 import { codexBoxShown, codexOwnScreenOpen } from "./codex.ts";
 
-// Screens recorded from a real Codex in an isolated herdr session (apps/web/src/lib/fixtures-input-rows/README.md): 0.163.0 as
+// Screens recorded from a real Codex in an isolated herdr session (apps/host/fixtures/input-rows/README.md): 0.163.0 as
 // `herdr pane read --format ansi` gave them, and 0.167.0 as the text the bridge reads before a send.
-const RECORDED = join(import.meta.dir, "../../web/src/lib/fixtures-input-rows/codex");
-const RECORDED_167 = join(import.meta.dir, "../../web/src/lib/fixtures-input-rows/codex-0.167.0");
+const RECORDED = join(import.meta.dir, "../fixtures/input-rows/codex");
+const RECORDED_167 = join(import.meta.dir, "../fixtures/input-rows/codex-0.167.0");
 const HOST_FIXTURES = join(import.meta.dir, "../fixtures");
 const COMPOSER = "› Ask Codex to do anything\n  GPT-6-Astra default fast · main · Context 100% left · 0 in · 0 out\n  ← for agents · ? for shortcuts";
 const under = (...rows: string[]): string => ["  >_ OpenAI Codex (v0.167.0)", "     /tmp/proj", "", ...rows].join("\n");

@@ -344,7 +344,7 @@ describe("useTerminalMount follow-cursor typing re-engagement (#3329)", () => {
 
   it("keeps the viewport and history of the primary buffer through a full-screen erase and repaint", async () => {
     const { term, receivePty } = await mountTerminal({ fixed: true, mirrorWrap: false, cols: 120, rows: 30 });
-    const frames = readFileSync(new URL("./fixtures-input-rows/agy/model-40.frames.jsonl", import.meta.url), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { data: string });
+    const frames = readFileSync(new URL("../../../host/fixtures/input-rows/agy/model-40.frames.jsonl", import.meta.url), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { data: string });
     await receivePty("\x1b[26;1H$ ");
     const before = viewRows(term);
     const base = { baseY: before.baseY, viewportY: before.viewportY };

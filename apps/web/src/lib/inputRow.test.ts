@@ -8,7 +8,7 @@ import { drawsColour, screenFromAnsi, typedDraft } from "../../../../packages/pr
 import { openCodeEditor } from "../../../../packages/protocol/opencode-input.ts";
 import { SCREEN_AUTO_RETURN, watchReturn } from "./terminalPeek.ts";
 
-const FIXTURES = join(import.meta.dir, "fixtures-input-rows");
+const FIXTURES = join(import.meta.dir, "../../../host/fixtures/input-rows");
 const CLAUDE = join(import.meta.dir, "../../../host/fixtures");
 
 const parse = (term: TestTerminal, data: string): Promise<void> => new Promise((resolve) => term.write(data, resolve));

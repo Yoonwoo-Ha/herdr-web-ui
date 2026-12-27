@@ -144,7 +144,7 @@ it("sends into a Claude-labelled omo pane without Claude's draft refusal, and st
 });
 
 it("refuses a send to a Claude-labelled omo pane over text typed in OmO's box, typing nothing", async () => {
-  screens["w:p1"] = readFileSync(join(import.meta.dir, "../../web/src/lib/fixtures-input-rows/omo/draft-typed-119.ansi"), "utf8");
+  screens["w:p1"] = readFileSync(join(import.meta.dir, "../fixtures/input-rows/omo/draft-typed-119.ansi"), "utf8");
   panes["w:p1"] = { agent: "claude", process: [await heldOmo()] };
   const refused = await submitter()("w:p1", "hello", "hello", Date.now()).catch((error: unknown) => error);
   expect((refused as HerdrError).code).toBe("input_draft");
@@ -152,7 +152,7 @@ it("refuses a send to a Claude-labelled omo pane over text typed in OmO's box, t
 });
 
 it("refuses a send to a pi-labelled omo pane over text typed in OmO's box, typing nothing, and sends over its empty box", async () => {
-  const recorded = (file: string): string => readFileSync(join(import.meta.dir, "../../web/src/lib/fixtures-input-rows/omo", file), "utf8");
+  const recorded = (file: string): string => readFileSync(join(import.meta.dir, "../fixtures/input-rows/omo", file), "utf8");
   screens["w:p1"] = recorded("draft-typed-119.ansi");
   panes["w:p1"] = { agent: "pi", process: [await heldOmo()] };
   const refused = await submitter()("w:p1", "hello", "hello", Date.now(), false, undefined, { nonPiOnly: true }).catch((error: unknown) => error);

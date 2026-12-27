@@ -18,7 +18,7 @@ import { attachedQueue } from "./pending.fake.ts";
 type Process = { pid: number; name: string; argv: string[]; cwd: string };
 const ID = "w:p1", SESSION = "omo-session-1", OTHER = "omo-session-2";
 const FED = ["claude", "--output-format", "stream-json", "--verbose", "--input-format", "stream-json"];
-const EMPTY = readFileSync(join(import.meta.dir, "../../web/src/lib/fixtures-input-rows/omo/draft-empty-119.ansi"), "utf8");
+const EMPTY = readFileSync(join(import.meta.dir, "../fixtures/input-rows/omo/draft-empty-119.ansi"), "utf8");
 const RULE = "\u2500".repeat(60);
 const CLAUDE_EMPTY = ["", RULE, "\u276f ", RULE, "  \u23f5\u23f5 auto mode on"].join("\r\n");
 

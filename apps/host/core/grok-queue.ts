@@ -1,7 +1,7 @@
 /**
  * Send now to a working Grok. Grok queues an Enter on typed text while a turn runs; one more Enter on its empty
  * prompt sends the top queued row now, cancelling the turn at work. What Grok's live screen shows of that queue is read
- * here from the screens recorded in apps/web/src/lib/fixtures-input-rows/grok-1.0.77 (README there).
+ * here from the screens recorded in apps/host/fixtures/input-rows/grok-1.0.77 (README there).
  */
 import { inputRowState, screenFromAnsi } from "../../../packages/protocol/input-row.ts";
 import { GROK_QUEUED_MESSAGE, GROK_SEND_NOW_UNCONFIRMED_MESSAGE, GROK_SEND_UNCONFIRMED_MESSAGE, grokQueuedBehindMessage } from "../../../packages/protocol/submit-outcome.ts";

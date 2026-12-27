@@ -137,7 +137,7 @@ it.each([
   ["while it writes an answer", "composer-streaming-120"], ["in a narrow pane", "composer-empty-53"],
 ])("gives a follow-up to Codex's own queue %s", async (_when, recorded) => {
   const d = pane();
-  d.now.screen = readFileSync(new URL(`../../web/src/lib/fixtures-input-rows/codex-0.179.0/${recorded}.ansi`, import.meta.url), "utf8");
+  d.now.screen = readFileSync(new URL(`../fixtures/input-rows/codex-0.179.0/${recorded}.ansi`, import.meta.url), "utf8");
   await d.delivery.pendingFrames.submit(d.page as never, { type: "submit", id: 1, pane_id: "p", text: "later", payload: "later",
     delivery: "queue", agent_only: true, queue_agent: "codex" });
   expect(d.typed).toEqual(["paste:later", "Tab"]);
