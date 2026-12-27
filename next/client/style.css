@@ -90,6 +90,8 @@ button { touch-action: manipulation; cursor: pointer; }
 code, pre { font-family: --theme(--font-mono); font-variant-ligatures: none; }
 /* a finger that rests on a row asks for its menu, and marks or drags nothing */
 [data-menu]:not([data-menu^="pane:"]) { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-user-drag: none; }
+/* the page has a menu of its own for these (link-menu.tsx) */
+[data-links] .says a[href] { -webkit-touch-callout: none; }
 /* weighs nothing, so that a class can take it away */
 :where(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* a workspace that is drawn to another place in the list, where it still stands (screens/lift.ts) */

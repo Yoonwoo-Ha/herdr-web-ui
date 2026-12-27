@@ -154,11 +154,19 @@ export function useKey(key: Key, act: (() => void) | undefined): void {
   useLayoutEffect(() => {
     if (!act) return;
     acts.set(key, act);
+    if (awaited === key) { awaited = undefined; act(); }
     return () => { if (acts.get(key) === act) acts.delete(key); };
   });
 }
-/** Does what the key does. */
-export const press = (key: Key): void => acts.get(key)?.();
+/** What was pressed before what does it was here. */
+let awaited: Key | undefined;
+/** Does what the key does; false where nothing does it now. With `waits` that does it as it comes. */
+export function press(key: Key, waits = false): boolean {
+  const act = acts.get(key);
+  awaited = act || !waits ? undefined : key;
+  act?.();
+  return act !== undefined;
+}
 
 /** The key as it is written on a keyboard: `Ctrl+Shift+K`, or `⇧⌘K` on a Mac. None is, where somebody chose it for another one. With `label`, that label with the key beside it. */
 export function written(key: Key): string | undefined;

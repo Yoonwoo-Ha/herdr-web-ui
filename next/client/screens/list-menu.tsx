@@ -15,7 +15,7 @@ import { Rename } from "../rename.tsx";
 import { used } from "../used.ts";
 import { isOwn, isReached, isRelayed } from "../way.ts";
 import { t } from "../words.ts";
-import { nameOf, onOf, treeOf } from "../workspaces.ts";
+import { closesAlone, nameOf, onOf, treeOf } from "../workspaces.ts";
 import { CloseWorkspace } from "./close.tsx";
 import { DeleteWorktree } from "./delete-worktree.tsx";
 import { words } from "./menu-words.ts";
@@ -36,7 +36,7 @@ function standsAt(pc: PcView): string[] {
 
 /** The menu of a row of the list: a workspace, an agent or a PC; and what puts the workspaces of the `list` in another order. `isOpen` says whether the worktrees under a row show, and nothing while somebody looks for something. `write` has the name of a workspace or PC written in its row, where there is room for that. */
 export function ListMenu({ pcs, list, drafts, chosen, isOpen, fold, tree, write }: { pcs: readonly PcView[]; list: RefObject<HTMLElement | null>; drafts: Drafts; chosen: string | undefined; isOpen: ((pc: PcView, workspace: Workspace) => boolean) | undefined; fold: (key: string, open: boolean) => void; tree: ReturnType<typeof treeNow>; write: ((name: Written | null) => void) | undefined }) {
-  const [asked, close] = useAsked("pc", "workspace", "agent"), [renamed, rename] = useState<Tab | Workspace | null>(null), [closes, setCloses] = useState<string | null>(null), [deletes, setDeletes] = useState<string | null>(null);
+  const [asked, close] = useAsked("pc", "workspace", "agent"), [renamed, rename] = useState<Tab | Workspace | null>(null), [closes, setCloses] = useState<{ key: string; /** Its worktrees go with it. */ group: boolean } | null>(null), [deletes, setDeletes] = useState<string | null>(null);
   const [, kind, address, id = ""] = /^([a-z]+):([^|]*)\|(.*)$/s.exec(asked?.key ?? "") ?? [], key = `${address}|${id}`;
   // a worktree may have one row with an agent, and one menu: that of the agent that the row showed
   const pc = pcs.find((one) => one.address === address), agent = kind === "agent" ? id : asked?.agent, pane = pc && agent !== undefined ? paneOf(pc, agent) : undefined, tab = pc && pane && tabOf(pc, pane);
@@ -94,7 +94,8 @@ export function ListMenu({ pcs, list, drafts, chosen, isOpen, fold, tree, write 
       ...pinned("workspace", workspace.id, words.pinWorkspace, words.unpinWorkspace),
       // nor is it named here where somebody else says which tab a terminal is in
       ...workspace.loose || tabsOf(pc, workspace).every(({ fixed }) => fixed) ? [] : [{ icon: Pencil, label: words.renameWorkspace, act: () => renames(workspace) }],
-      ...workspace.loose ? [] : [{ id: "close", icon: X, label: under.length > 0 ? words.closeGroup : t.closeWorkspace, ends: true as const, act: () => setCloses(key) }],
+      ...workspace.loose ? [] : [{ id: "close", icon: X, label: under.length > 0 ? words.closeGroup : t.closeWorkspace, ends: true as const, act: () => setCloses({ key, group: under.length > 0 }) }],
+      ...!workspace.loose && under.length > 0 && closesAlone(workspace, workspacesOf(pc), pcOf(pc)?.runtime) ? [{ id: "close alone", icon: X, label: t.closeWorkspace, ends: true as const, act: () => setCloses({ key, group: false }) }] : [],
       ...workspace.worktrees === "starts" ? [{ icon: GitBranch, label: words.newWorktree, href: `${linkToNew(pc, workspace.id)}/worktree` }, { icon: FolderOpen, label: words.openWorktree, href: `${linkToNew(pc, workspace.id)}/worktrees` }] : [],
       ...workspace.worktrees === "deletes" ? [{ icon: Trash2, label: words.deleteWorktree, ends: true as const, act: () => setDeletes(key) }] : [],
       // a pinned one stands elsewhere
@@ -130,7 +131,7 @@ export function ListMenu({ pcs, list, drafts, chosen, isOpen, fold, tree, write 
     {asksOfPc}
     {renamed && <Rename {...renamed.kind === "tab" ? { title: t.renameTab, label: words.tabName } : { title: words.renameWorkspace, label: words.workspaceName }} save={words.save} name={renamed.name ?? pane?.title ?? ""}
       onName={(name) => void layout.change(renamed.kind === "tab" ? { do: "name_tab", tab: renamed.id, name } : { do: "name_workspace", workspace: renamed.id, name })} onClose={() => rename(null)} />}
-    {closes === key && pc && workspace && <CloseWorkspace key={key} {...{ pc, workspace, layout, under }} onClose={() => setCloses(null)} />}
+    {closes?.key === key && pc && workspace && <CloseWorkspace key={key} {...{ pc, workspace, layout }} under={closes.group ? under : []} stays={closes.group ? 0 : under.length} onClose={() => setCloses(null)} />}
     {deletes === key && pc && workspace && <DeleteWorktree key={key} {...{ pc, workspace }} onClose={() => setDeletes(null)} />}
   </>;
 }

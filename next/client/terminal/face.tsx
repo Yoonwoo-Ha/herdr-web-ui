@@ -161,7 +161,7 @@ function Offers({ box, offer, finds }: { box: TerminalBox; offer: NonNullable<Fa
   const [{ foreign, theirs, asked, wraps }, { types }] = useBox(box);
   useEffect(() => {
     offer([
-      ...finds ? [{ icon: Search, label: t.findInTerminal, keys: written("find"), act: () => press("find") }] : [],
+      ...finds ? [{ id: "find", icon: Search, label: t.findInTerminal, keys: written("find"), act: () => press("find") }] : [],
       ...touch && types && !theirs && (foreign || asked) ? [asked ? { icon: Minimize2, label: t.ownSize, act: () => box.ownSize() } : { icon: Maximize2, label: t.fitHere, hint: t.forAll, act: () => box.fitHere() }] : [],
       ...touch && foreign ? [{ icon: wraps ? MoveHorizontal : WrapText, label: wraps ? t.ownWidth : t.wraps, act: () => box.wrap(!wraps) }] : [],
     ]);

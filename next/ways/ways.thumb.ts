@@ -373,8 +373,8 @@ export const THUMB_WAYS: Ways = {
     await tap(more);
     await tap(sheet.getByRole("button", { name: "Cancel" }));
     await stays(sheet);
-    await tap(more);
-    await tap(sheet.getByRole("button", { name: "Close workspace" }));
+    await tap(page.getByRole("button", { name: "Actions for 결제 중복 막기", exact: true }));
+    await tap(page.getByRole("dialog").getByRole("button", { name: "Close tab", exact: true }));
     await see(asks);
     await page.goBack();
     await stays(asks);
@@ -458,18 +458,16 @@ export const THUMB_WAYS: Ways = {
     const held = Promise.withResolvers<void>();
     // what the service worker fetches cannot be held back
     await page.addInitScript("delete Navigator.prototype.serviceWorker");
-    await page.route(/\/(search|close)-[^/]+\.js$/, async (route) => { asked.push(route.request().url()); await held.promise; await route.continue().catch(() => {}); });
+    await page.route(/\/search-[^/]+\.js$/, async (route) => { asked.push(route.request().url()); await held.promise; await route.continue().catch(() => {}); });
     await open(pane);
-    for (const [at, choice] of ["Search conversation", "Close workspace"].entries()) {
-      await tap(page.locator("main > header").getByRole("button", { name: "More", exact: true }));
-      await tap(more.getByRole("button", { name: choice }));
-      await gone(more);
-      await until(() => asked.length > at);
-      await page.goBack();
-      await Bun.sleep(300);
-      equal(path(page), pane);
-      await see(page.getByRole("log"));
-    }
+    await tap(page.locator("main > header").getByRole("button", { name: "More", exact: true }));
+    await tap(more.getByRole("button", { name: "Search conversation" }));
+    await gone(more);
+    await until(() => asked.length > 0);
+    await page.goBack();
+    await Bun.sleep(300);
+    equal(path(page), pane);
+    await see(page.getByRole("log"));
     // it does not come after that either, and once it is here it has the one place that was kept for it
     held.resolve();
     await Bun.sleep(500);
@@ -553,13 +551,12 @@ export const THUMB_WAYS: Ways = {
     pc.gone("question:q1");
     const asks = page.getByRole("alertdialog");
     await open("/next/");
-    await tap(page.locator(".agents").getByRole("link", { name: "결제 중복 막기" }));
-    await tap(page.locator("main > header").getByRole("button", { name: "More", exact: true }));
-    await tap(page.getByRole("dialog", { name: "More" }).getByRole("button", { name: "Close workspace" }));
+    await tap(list(page).getByRole("button", { name: "Actions for checkout-api" }).first());
+    await tap(page.getByRole("dialog", { name: "checkout-api" }).getByRole("button", { name: "Close group" }));
     await see(asks);
     pc.delayMs = 1_500;
     const here = path(page);
-    await tap(asks.getByRole("button", { name: "Close workspace", exact: true }));
+    await tap(asks.getByRole("button", { name: "Close group", exact: true }));
     await see(asks.getByText("Closing…"));
     await page.goBack();
     await Bun.sleep(100);
@@ -822,8 +819,9 @@ export const THUMB_WAYS: Ways = {
     await tap(sheet.getByRole("button", { name: "Cancel" }));
     await open("/next/pane/pay/chat");
     await tap(page.getByRole("button", { name: "More", exact: true }));
-    await see(page.getByRole("button", { name: "Close workspace" }));
-    equal((await parts(page.getByRole("dialog"))).at(-1), "Close workspace");
+    await see(page.getByRole("dialog", { name: "More" }).getByText("Copy link", { exact: true }));
+    // what ends a whole workspace is with that workspace in the list alone
+    equal(await page.getByText(/^Close/).count(), 0);
   } },
 
   "three dots at a tab and at a row of the list open all that can be done with it": { async walk({ page, pc, open }) {
@@ -889,6 +887,44 @@ export const THUMB_WAYS: Ways = {
     pc.watch = true;
     await open();
     await rested(link);
+  } },
+
+  "on an iPhone's home screen a link that a finger rests on is copied, opened or shared, and not opened as the finger goes": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.another("pay", [{ id: "e1", at: Date.now(), type: "text", text: "See [the docs](https://docs.test/guide) for it." }]);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "standalone", { value: true });
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: (text: string) => { (globalThis as { copied?: string }).copied = text; return Promise.resolve(); } } });
+      Object.defineProperty(navigator, "share", { value: (what: ShareData) => { (globalThis as { shared?: unknown }).shared = what.url; return Promise.reject(new DOMException("closed", "AbortError")); } });
+    });
+    await open("/next/pane/pay/chat");
+    const link = page.getByRole("log").getByRole("link", { name: "the docs" }), sheet = page.getByRole("dialog", { name: "the docs" });
+    await see(link);
+    // a browser presses what a finger is lifted from, unless the page has kept it from that
+    await page.evaluate("addEventListener('touchend', (event) => { globalThis.kept = event.defaultPrevented; })");
+    const at = await middle(link), kept = (): Promise<unknown> => page.evaluate("globalThis.kept");
+    await until(async () => { await fingers(page, [{ 1: at }, { 1: at }], 300); return await sheet.isVisible(); });
+    equal(await kept(), true);
+    deepEqual(await parts(sheet), ["Copy link,Open link,Share link"]);
+    await tap(sheet.getByRole("button", { name: "Share link" }));
+    await until(() => page.evaluate("globalThis.shared === 'https://docs.test/guide'"));
+    await gone(sheet);
+    equal(page.context().pages().length, 1);
+    // one that scrolls over it, or only taps it, asks for nothing
+    await fingers(page, [{ 1: at }, { 1: [at[0], at[1] - 30] }, { 1: [at[0], at[1] - 30] }], 300);
+    await fingers(page, [{ 1: at }], 50);
+    equal(await kept(), false);
+    await Bun.sleep(600);
+    equal(await sheet.isVisible(), false);
+    equal(await link.evaluate((one) => one.style.webkitUserSelect), "");
+    await until(async () => { await fingers(page, [{ 1: at }, { 1: at }], 300); return await sheet.isVisible(); });
+    await tap(sheet.getByRole("button", { name: "Copy link" }));
+    await until(() => page.evaluate("globalThis.copied === 'https://docs.test/guide'"));
+    await gone(sheet);
+    await until(async () => { await fingers(page, [{ 1: at }, { 1: at }], 300); return await sheet.isVisible(); });
+    await page.context().route("https://docs.test/**", (route) => route.fulfill({ contentType: "text/html", body: "<h1>Guide</h1>" }));
+    const [opened] = await Promise.all([page.waitForEvent("popup"), tap(sheet.getByRole("button", { name: "Open link" }))]);
+    await see(opened.getByRole("heading", { name: "Guide" }));
   } },
 
   "a page opened again with a menu open is one step from what was before it, also where Safari has one key for two places": { async walk({ page, pc, open }) {

@@ -889,7 +889,9 @@ export const AGENT_WAYS: Ways = {
     await tap(asked.getByRole("button", { name: "Cancel" }));
     await gone(asked);
     await tap(page.getByRole("button", { name: /^Sort agents/ }));
-    await see(page.getByRole("dialog", { name: /^Sort agents/ }));
+    const orders = page.getByRole("dialog", { name: /^Sort agents/ });
+    await see(orders);
+    deepEqual((await orders.locator("button > span:first-of-type").allInnerTexts()).slice(0, 5), ["Waiting first", "Grouped by workspace", "Activity", "Name", "Priority"]);
     await tap(page.getByRole("dialog", { name: /^Sort agents/ }).getByText("Name", { exact: true }));
     // a worktree with several goes by its own name
     await grows(page, "checkout-api +2", "- brave-valley #471", "- - 재고 보고서", "- - 재고 세기", "- - - 나사 세기 Done", "- 결제 중복 막기 Question", "- 내보내기 버튼 Done", "- 재시도 테스트 Working", "- 환불 단추 만들기 #482 Working", "cli-tools", "- --retry 옵션 Working", "landing", "- 첫 화면 문구");

@@ -52,3 +52,10 @@ export const view = (key: string): void => remember(VIEWED, JSON.stringify([key,
 /** Which of these panes of a PC was open last; the first where none was. */
 export const lastOf = (address: string, panes: readonly string[], keys = viewed()): string | undefined =>
   keys.find((key) => panes.some((pane) => key === `${address}|${pane}`))?.slice(address.length + 1) ?? panes[0];
+
+/** Whether the PC of `all` closes a workspace whose worktrees stay open. herdr keeps the last one of a repository's own folder while it knows of any (`keepsWorktrees` in server/herdr.ts). */
+export function closesAlone({ id, repo }: Workspace, all: readonly Workspace[], runtime: string | undefined): boolean {
+  if (runtime === "herdr-core" || !repo?.told) return true;
+  const others = all.filter((one) => one.id !== id && one.repo?.told && one.repo.id === repo.id);
+  return others.length === 0 || others.some((one) => !one.repo!.linked);
+}

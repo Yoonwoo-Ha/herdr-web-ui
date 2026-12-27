@@ -4,7 +4,7 @@ import { type Choice, inside, row, useMenu, useSheet } from "./more.tsx";
 import { useNarrow } from "./parts.tsx";
 
 /** A finger that rests as long on a row as in today's Ovis asks for its menu, and one that went this far scrolls. */
-const RESTS_MS = 450, SLOP = 8;
+export const RESTS_MS = 450, SLOP = 8;
 /** Two presses that are closer are one double press. */
 const DOUBLE_MS = 400;
 

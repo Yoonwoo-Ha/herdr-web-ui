@@ -5,9 +5,10 @@ import type { Choice } from "../more.tsx";
 import { Mark } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
 import { paneOf, tabsOf, workspacesOf } from "../pcs.ts";
+import { t } from "../words.ts";
 import { nameOf } from "../workspaces.ts";
 import { words } from "./menu-words.ts";
-import { type Layout, nameOfTab } from "./tabs.tsx";
+import type { Layout } from "./tabs.tsx";
 
 /** A tab with one pane goes to another workspace. herdr moves no other. */
 export function toWorkspace(pc: PcView, layout: Layout, from: Workspace, { shape }: Tab, name: string): Choice[] {
@@ -20,7 +21,7 @@ export function toWorkspace(pc: PcView, layout: Layout, from: Workspace, { shape
 export function bringTo(pc: PcView, layout: Layout, own: Workspace, tab: Tab, beside: Pane): Choice[] {
   const all = workspacesOf(pc);
   const choices = [own, ...all.filter((workspace) => workspace !== own)].flatMap((workspace) => tabsOf(pc, workspace).flatMap((one, at, tabs) => one.id === tab.id ? [] : panesIn(one.shape).flatMap((id): Choice[] => {
-    const pane = paneOf(pc, id), agent = pane?.agent, place = [...workspace === own ? [] : [nameOf(workspace)], ...workspace !== own && tabs.length === 1 ? [] : [nameOfTab(pc, one, at)]].join(" · ");
+    const pane = paneOf(pc, id), agent = pane?.agent, place = [...workspace === own ? [] : [nameOf(workspace)], ...workspace !== own && tabs.length === 1 ? [] : [one.name ?? t.tab(at + 1)]].join(" · ");
     return pane ? [{ id, icon: agent ? () => <Mark agent={agent} size={16} /> : SquareTerminal, label: pane.title, hint: place, act: () => void layout.change({ do: "bring", pane: id, beside: beside.id }) }] : [];
   })));
   return choices.length === 0 ? [] : [{ icon: Import, label: words.bring, into: { title: words.bringTo(beside.title), choices } }];

@@ -1906,15 +1906,18 @@ export const TERMINAL_WAYS: Ways = {
     const bar = page.locator(".pane > header nav").filter({ has: switches }), faces = async (): Promise<(string | null)[]> => [await bar.locator("[aria-current]").getAttribute("aria-label"), ...await Promise.all([left, right].map((pane) => pane.getByRole("link", { name: /^Switch to/ }).getAttribute("aria-label")))];
     const [toChat, toTerminal] = ["Switch to the chat", "Switch to the terminal"];
     deepEqual(await faces(), ["Terminal", toChat, toChat]);
-    // Changed files lives in More, not the header bar: when it arrives late, nothing in the bar moves and it appears first in More
+    // Changed files lives in More, not the header bar: when it arrives late, nothing in the bar moves, nor does any row in More
     const more = page.locator(".pane > header").getByRole("button", { name: "More", exact: true }).last(), end = async (): Promise<number> => { const { x, width } = (await bar.boundingBox())!; return x + width; }, before = await end();
     equal(await page.locator(".pane > header").getByRole("link", { name: /^Changed files/ }).count(), 0);
     await more.click();
     // before the PC has told how many, the row stands there without a count, so that no other one moves
     await see(page.getByRole("menuitem", { name: "Changed files", exact: true }));
+    // it comes with the terminal, whose letters take their time
+    await see(page.getByRole("menuitem", { name: /^Find in terminal/ }));
+    const rows = async (): Promise<string[]> => (await page.getByRole("menuitem").allTextContents()).map((row) => row.trim()), those = await rows();
     known();
     await see(page.getByRole("menuitem", { name: "Changed files 3", exact: true }));
-    equal((await page.getByRole("menuitem").first().textContent())?.trim(), "Changed files 3");
+    deepEqual(await rows(), those.map((row) => row === "Changed files" ? "Changed files 3" : row));
     await page.keyboard.press("Escape");
     equal(await page.locator(".pane > header").getByRole("link", { name: /^Changed files/ }).count(), 0);
     equal(await end(), before);

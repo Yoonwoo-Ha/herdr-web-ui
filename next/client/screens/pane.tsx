@@ -1,4 +1,4 @@
-import { Bot, CircleHelp, Ellipsis, ExternalLink, FolderOpen, GitBranch, GitCompare, GitPullRequest, Globe, Link, type LucideIcon, Menu, MessageCircle, Monitor, Search, SquareTerminal, Undo2, X } from "lucide-react";
+import { Bot, CircleHelp, Ellipsis, ExternalLink, FolderOpen, GitBranch, GitCompare, GitPullRequest, Globe, Link, type LucideIcon, Menu, MessageCircle, Monitor, Search, SquareTerminal, Undo2 } from "lucide-react";
 import { type ComponentType, type MouseEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { SCREENS } from "../../protocol/first.ts";
 import { panesIn } from "../../protocol/shape.ts";
@@ -20,7 +20,6 @@ import { type Choice, More } from "../more.tsx";
 import { stands } from "../moves.ts";
 import icon from "../icon.png?no-inline";
 import { useAwake } from "../awake.ts";
-import { useBackMeanwhile } from "../back.ts";
 import { Mark, SMALL, TOOL, useNarrow, useRoomy, useUpdates } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
 import { beginsFor, faceOf, halts, isAway, isHeld, isOn, isShell, lastLooked, linkTo, linkToNew, ownOf, paneOf, tabsOf, waitingAfter, wasShell, workspacesOf } from "../pcs.ts";
@@ -40,7 +39,6 @@ import { Strip, useLayout } from "./tabs.tsx";
 
 /** What a right click has for a tab and a pane; main.tsx fetches it after the first picture. */
 export const usePaneMenu = later(() => import("./pane-menu.tsx"));
-const useClose = later(() => import("./close.tsx"));
 export const useBoxes = later(() => import("../box/boxes.tsx"));
 const useLoad = later(() => import("../load.tsx"));
 const useSteps = later(() => import("../steps.ts"));
@@ -142,11 +140,7 @@ export function PaneScreen(props: ScreenProps) {
     });
   }
 
-  /** The workspace somebody was asked about, whether to close it. */
-  const [closing, setClosing] = useState<string | null>(null), close = useClose(closing !== null), menu = usePaneMenu(false);
-  useBackMeanwhile(() => setClosing(null), closing !== null && !close);
-  // it asks about the workspace that is shown, and of nobody who may only watch
-  if (closing !== null && (closing !== home || pc?.watch)) setClosing(null);
+  const menu = usePaneMenu(false);
 
   const changes = useChanges(pc, pc?.watch || covered || collie ? undefined : pane, ""), changed = changes && "files" in changes ? changes.files.length : 0;
   const other = FACES.find(({ face }) => face !== shown)!;
@@ -182,24 +176,27 @@ export function PaneScreen(props: ScreenProps) {
   };
   // a device that may only watch is given no files
   const files = pc && pane && !collie && !pc.watch ? { icon: FolderOpen, label: t.files, href: linkToFile(pc, pane.id, pane.folder || "."), uses: isOwn(address) && use(narrow ? "files_by_menu" : "files_by_button") } : null;
+  // with nothing uncommitted as well: from there the whole branch is compared
+  const changesOf: Choice[] = pc && pane && !pc.watch && !collie ? [{ id: "changes", icon: GitCompare, label: changed > 0 ? t.changedFiles(changed) : t.changes, href: linkTo(pc, pane.id, "changes") }] : [];
   const more = pc && pane && <More label={t.more} head={collie ? undefined : pane.folder} trigger={<><Ellipsis size={18} />{count > 0 && <b className="absolute top-0.5 right-0.5 min-w-4 rounded-full bg-blocked px-1 text-center text-xs/4 font-semibold text-bg">{count}</b>}</>}
     choices={[
-      // with nothing uncommitted as well: from there the whole branch is compared
-      ...!pc.watch && !collie ? [{ id: "changes", icon: GitCompare, label: changed > 0 ? t.changedFiles(changed) : t.changes, href: linkTo(pc, pane.id, "changes") }] : [],
       ...elsewhere[0] ? [{ icon: CircleHelp, label: t.nextWaiting, hint: String(elsewhere.length), keys: written("waiting"), href: elsewhere[0] }] : [],
-      ...offered,
+      // the list's search field is out of sight
+      ...narrow || folded ? [{ icon: Search, label: t.search, keys: written("search"), act: () => { /* the list of a phone may still be on its way */ if (!press("search", narrow) && narrow) go(`${HOME}/`); } }] : [],
+      ...offered.filter(({ id }) => id === "find"),
       ...narrow && files ? [files] : [],
-      ...!roomy && alerts.can ? [{ icon: alerts.icon, label: t.alerts, hint: t.alertsNow(alerts.is), act: alerts.turn }] : [],
-      // the list's search field is gone while folded
-      ...!narrow && folded ? [{ icon: Search, label: t.search, keys: written("search"), act: () => press("search") }] : [],
+      ...narrow ? [] : changesOf,
       ...!collie && settings.pulls && isOn(pc) && !pc.watch ? [{ icon: GitPullRequest, label: t.pullRequests, act: () => openPulls({ of: `${pc.address}|` }) }] : [],
+      { icon: Link, label: t.copyLink, act: () => void copyTold(location.href, "link") },
+      ...!roomy && alerts.can ? [{ icon: alerts.icon, label: t.alerts, hint: t.alertsNow(alerts.is), act: alerts.turn }] : [],
+      // up to here as in the earlier screens, and then what is new
+      ...narrow ? changesOf : [],
+      ...offered.filter(({ id }) => id !== "find"),
       ...collie ? [] : [{ icon: Globe, label: t.webPage, href: linkTo(pc, pane.id, BROWSER) }],
       ...workspace && !pc.watch ? [{ icon: Bot, label: t.newAgentTab, href: linkToNew(pc, workspace.id) }] : [],
-      { icon: Link, label: t.copyLink, act: () => void copyTold(location.href, "link") },
       // from then on this device stays with those
       ...collie ? [] : [FIRST_HERE ? { icon: Undo2, label: t.toEarlier, href: today(address, pane.own ?? pane.id, shown || "chat"), act: () => remember(SCREENS, "today") } : { icon: ExternalLink, label: t.openInOld, href: today(address, pane.own ?? pane.id, shown || "chat") }],
       ...narrow && pulls ? pullChoices(pulls, pc.watch ? undefined : (url) => openPulls({ of: home, url })) : [],
-      ...workspace && !workspace.loose && !pc.watch ? [{ icon: X, label: t.closeWorkspace, part: "", ends: true as const, act: () => setClosing(home) }] : [],
     ]} />;
   return (
     <main data-away={isOwn(address) ? undefined : ""} className="pane flex h-full min-w-0 flex-col bg-panel max-wide:has-[.composer.over]:not-has-[.opened]:[--over:2rem]" onClick={openBeside}>
@@ -221,7 +218,6 @@ export function PaneScreen(props: ScreenProps) {
           {more}
         </div>
       </header>
-      {closing !== null && close && pc && workspace && <close.CloseWorkspace key={home} {...{ pc, workspace, layout }} onClose={() => setClosing(null)} />}
       {menu && pc && pane && workspace && <menu.PaneMenu key={`menu ${home}`} {...{ pc, workspace, layout, offered }} shown={pane} />}
       {steps && !covered && pc && pane && workspace && <steps.Steps {...{ pcs, pc, workspace, pane, layout }} />}
       <Restarted pcs={pcs} />

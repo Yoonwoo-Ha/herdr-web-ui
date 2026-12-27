@@ -347,7 +347,7 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
   useKey("mine", offer && front ? () => void toMine() : undefined);
   useEffect(() => {
     if (!offer || !pane.agent) return;
-    offer([{ icon: TextSearch, label: t.findInChat, keys: front ? written("find") : undefined, act: find }, { icon: ArrowUp, label: t.toMine, keys: front ? written("mine") : undefined, act: () => void toMine() }]);
+    offer([{ id: "find", icon: TextSearch, label: t.findInChat, keys: front ? written("find") : undefined, act: find }, { icon: ArrowUp, label: t.toMine, keys: front ? written("mine") : undefined, act: () => void toMine() }]);
     return () => offer([]);
   }, [offer, front, pane.agent, find, toMine]);
   /** Brings an entry that is here to the reader, out of the turn it is folded in where it has no row of its own. */

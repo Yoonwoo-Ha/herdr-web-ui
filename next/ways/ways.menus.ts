@@ -44,6 +44,17 @@ const listens = (on: Locator): Promise<boolean> => on.evaluate((on) => {
   probe.remove();
   return heard;
 });
+/** `checkout` is closed and nothing under it: `press` presses that entry of its menu. */
+async function closesAlone(page: Page, pc: ScriptedPc, press: (name: string) => Promise<void>): Promise<void> {
+  await press("Close workspace");
+  await see(asks(page).getByText("The workspaces of its 2 worktrees stay open."));
+  await asks(page).getByRole("button", { name: "Close workspace", exact: true }).click();
+  await gone(asks(page));
+  deepEqual(pc.layouts, [{ do: "close_workspace", workspace: "checkout" }]);
+  await gone(row(page, "workspace", "|checkout"));
+  await see(row(page, "workspace", "|stock"));
+  await see(row(page, "workspace", "|refund"));
+}
 /** Out of what lies over the screen. */
 const out = async (page: Page): Promise<void> => { await page.keyboard.press("Escape"); await gone(page.getByRole("dialog")); };
 /** What is in the menu of `on`. */
@@ -85,10 +96,10 @@ export async function rest(page: Page, on: Locator, ms: number, by = 0): Promise
 }
 
 const FOLDER = "/home/me/.herdr/worktrees/shop/feat-refund-page";
-const SHOP = { kind: "workspace" as const, id: "checkout", name: "checkout-api", panes: ["pay", "export", "retry"], tabs: ["pay-tab", "export-tab", "retry-tab"], folder: "/home/me/shop", repo: { id: "/home/me/shop/.git", linked: false }, worktrees: "starts" as const };
+const SHOP = { kind: "workspace" as const, id: "checkout", name: "checkout-api", panes: ["pay", "export", "retry"], tabs: ["pay-tab", "export-tab", "retry-tab"], folder: "/home/me/shop", repo: { id: "/home/me/shop/.git", linked: false, told: true as const }, worktrees: "starts" as const };
 /** A repository with a worktree that is open and others that are not. */
 export function withTrees(pc: ScriptedPc): void {
-  pc.put(SHOP, { kind: "workspace", id: "refund", name: "환불 화면", panes: ["refund"], tabs: ["refund-tab"], folder: `${FOLDER}/web`, checkout: FOLDER, repo: { id: "/home/me/shop/.git", linked: true }, worktrees: "deletes" });
+  pc.put(SHOP, { kind: "workspace", id: "refund", name: "환불 화면", panes: ["refund"], tabs: ["refund-tab"], folder: `${FOLDER}/web`, checkout: FOLDER, repo: { id: "/home/me/shop/.git", linked: true, told: true }, worktrees: "deletes" });
   pc.trees = [{ path: "/home/me/shop", branch: "main", open: "checkout" }, { path: FOLDER, branch: "feat/refund-page", open: "refund" }, { path: "/home/me/old", branch: null, detached: true }, { path: "/home/me/lost", branch: "lost", gone: true }];
 }
 const make = (page: Page): Locator => page.getByRole("button", { name: "Create worktree" });
@@ -355,6 +366,38 @@ export const MENU_WAYS: Ways = {
     deepEqual(pc.layouts, ["stock", "refund", "checkout"].map((workspace) => ({ do: "close_workspace", workspace })));
     // nobody stays at a pane that is gone
     await until(() => new URL(page.url()).pathname === "/next/");
+  } },
+
+  "on herdr-core a workspace is closed alone and its worktrees stay, or all of them as a group": { ...PC, async walk({ page, pc, open }) {
+    await open("/next/pane/count");
+    await come(page);
+    const checkout = row(page, "workspace", "|checkout");
+    // herdr closes it alone only where another one stands in the same folder of the repository
+    const { repo } = pc.entities.get("workspace:checkout") as Workspace, has = async (): Promise<boolean> => { const has = (await menuOf(page, checkout)).includes("Close workspace"); await page.keyboard.press("Escape"); await gone(menu(page)); return has; };
+    equal(await has(), false);
+    const own = pc.entities.get("pc") as Pc;
+    pc.put({ kind: "workspace", id: "again", name: "again", panes: ["again"], tabs: ["again-tab"], repo: { ...repo!, linked: false } }, { kind: "tab", id: "again-tab", name: null, shape: { pane: "again" }, alone: null },
+      { kind: "pane", id: "again", agent: null, status: "idle", title: "sh", folder: "/home/me/shop" }, { ...own, workspaces: [...own.workspaces, "again"] });
+    await until(has);
+    pc.put(own);
+    pc.gone("workspace:again");
+    await until(async () => !await has());
+    // and where only git knows that the others are its worktrees
+    const trees = ["stock", "refund"].map((id) => pc.entities.get(`workspace:${id}`) as Workspace);
+    pc.put(...trees.map((tree) => ({ ...tree, repo: { id: tree.repo!.id, linked: true } })));
+    await until(has);
+    pc.put(...trees);
+    await until(async () => !await has());
+    pc.put({ ...pc.entities.get("pc") as Pc, runtime: "herdr-core" });
+    await until(async () => { const has = (await menuOf(page, checkout)).join(); await page.keyboard.press("Escape"); await gone(menu(page)); return has === "Rename workspace,Close group,Close workspace,Collapse"; });
+    await closesAlone(page, pc, async (name) => { await menuOf(page, checkout); await entry(page, name).click(); });
+    equal(new URL(page.url()).pathname.startsWith("/next/pane/count"), true);
+  } },
+
+  "on a phone too a workspace is closed alone on herdr-core, from the list, and its worktrees stay": { async walk({ page, pc, open }) {
+    pc.put({ ...pc.entities.get("pc") as Pc, runtime: "herdr-core" });
+    await openList(page, open);
+    await closesAlone(page, pc, async (name) => { await tap(page.locator(".list").getByRole("button", { name: "Actions for checkout-api" }).first()); await tap(page.getByRole("dialog", { name: "checkout-api" }).getByRole("button", { name, exact: true })); });
   } },
 
   "a worktree is made and opened from the menu of its workspace, and what was written waits for whoever looks something up": { ...PC, async walk({ page, pc, open }) {
@@ -806,7 +849,7 @@ export const MENU_WAYS: Ways = {
     await menuOf(page, page.getByRole("log").first().or(page.locator(".scroller").first()));
     await entry(page, "Bring pane here…").click();
     await see(menu(page).getByText("Bring a pane right of 결제 중복 막기"));
-    deepEqual((await menu(page).getByRole("menuitem").allInnerTexts()).map((text) => text.replace(/\s*\n\s*/, ": ")), ["재고 세기: 재고 세기", "내보내기 버튼: checkout-api · 내보내기 버튼", "재시도 테스트: checkout-api · 재시도 테스트", "환불 단추 만들기: 환불 화면"]);
+    deepEqual((await menu(page).getByRole("menuitem").allInnerTexts()).map((text) => text.replace(/\s*\n\s*/, ": ")), ["재고 세기: Tab 1", "내보내기 버튼: checkout-api · Tab 1", "재시도 테스트: checkout-api · Tab 2", "환불 단추 만들기: 환불 화면"]);
     // a press that comes at once is taken for the second one of a double press, and chooses nothing
     await until(async () => { await entry(page, "내보내기 버튼").click({ timeout: 1_000 }).catch(() => {}); return pc.layouts.length === 2; });
     await menuOf(page, row(page, "pane", "log"));
@@ -856,11 +899,114 @@ export const MENU_WAYS: Ways = {
     await page.mouse.up();
   } },
 
+  "a tab that the middle button closes gives the keyboard to the next one, and the last one to that before it": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.put({ ...pc.entities.get("pc") as Pc, looks: true });
+    for (const id of ["pay", "export", "retry"]) pc.change(id, { status: "idle", background: undefined });
+    const tabs = ["pay-tab", "export-tab", "retry-tab"], tab = (id: string): Locator => row(page, "tab", `${id}-tab`);
+    pc.onChange = (change) => { if (change.do === "close_tab") { tabs.splice(tabs.indexOf(change.tab), 1); pc.put({ kind: "workspace", id: "checkout", name: "checkout-api", panes: tabs.map((id) => id.slice(0, -4)), tabs: [...tabs] }); } return null; };
+    await open("/next/pane/pay/chat");
+    await has(page.getByRole("combobox"));
+    await tab("export").getByRole("link").click({ button: "middle" });
+    await gone(tab("export"));
+    await has(tab("retry"));
+    await tab("retry").getByRole("link").click({ button: "middle" });
+    await gone(tab("retry"));
+    await has(tab("pay"));
+    equal(new URL(page.url()).pathname, "/next/pane/pay/chat");
+  } },
+
+  "whoever does something else while a tab closes is not brought back to the tabs": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.put({ ...pc.entities.get("pc") as Pc, looks: true });
+    pc.change("export", { status: "idle", background: undefined });
+    const answer = Promise.withResolvers<void>(), tab = row(page, "tab", "export-tab");
+    pc.onChange = () => answer.promise.then(() => { pc.put({ kind: "workspace", id: "checkout", name: "checkout-api", panes: ["pay", "retry"], tabs: ["pay-tab", "retry-tab"] }); return null; });
+    await open("/next/pane/pay/chat");
+    await tab.getByRole("link").click({ button: "middle" });
+    await until(() => pc.layouts.length === 1);
+    await page.getByRole("button", { name: "Hide workspace list" }).click();
+    await page.evaluate("document.activeElement?.blur()");
+    answer.resolve();
+    await gone(tab);
+    await Bun.sleep(100);
+    equal(await page.locator("[data-tab] a").evaluateAll((links) => links.includes(document.activeElement as HTMLAnchorElement)), false);
+  } },
+
+  "a tab that somebody chose not to close takes the keyboard nowhere when it goes later, and is asked about by the name it has": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.put({ kind: "tab", id: "retry-tab", name: null, shape: { pane: "retry" }, alone: null });
+    pc.change("retry", { agent: null, status: "idle", title: "zsh" });
+    pc.change("export", { status: "working" });
+    await open("/next/pane/pay/chat");
+    const tab = (id: string): Locator => row(page, "tab", `${id}-tab`);
+    await tab("export").getByRole("link").click({ button: "middle" });
+    await see(asks(page));
+    await asks(page).getByRole("button", { name: "Cancel" }).click();
+    await gone(asks(page));
+    await page.evaluate("document.activeElement?.blur()");
+    pc.put({ kind: "workspace", id: "checkout", name: "checkout-api", panes: ["pay", "retry"], tabs: ["pay-tab", "retry-tab"] });
+    pc.gone("tab:export-tab");
+    await gone(tab("export"));
+    await Bun.sleep(100);
+    equal(await page.evaluate("document.activeElement === document.body"), true);
+    pc.put({ kind: "workspace", id: "checkout", name: "checkout-api", panes: ["retry"], tabs: ["retry-tab"] });
+    pc.gone("tab:pay-tab");
+    await open("/next/pane/retry/terminal");
+    // what was kept of before has it as the third one still
+    const name = "Tab 1";
+    await see(tab("retry").getByText(name, { exact: true }));
+    await menuOf(page, tab("retry"));
+    await entry(page, "Close tab").click();
+    await see(asks(page).getByText(`Close ${name}?`));
+    await asks(page).getByRole("button", { name: "Cancel" }).click();
+    await gone(asks(page));
+    // of two agents the row has the name of the one that is open
+    pc.put({ kind: "tab", id: "retry-tab", name: null, shape: { split: "right", share: 0.5, first: { pane: "export" }, second: { pane: "pay" } }, alone: null }, { kind: "workspace", id: "checkout", name: "checkout-api", panes: ["export", "pay"], tabs: ["retry-tab"] });
+    await open("/next/pane/pay/chat");
+    await see(tab("retry").getByText("결제 중복 막기"));
+    await menuOf(page, tab("retry"));
+    await see(menu(page).getByText("결제 중복 막기"));
+    await entry(page, "Close tab").click();
+    await see(asks(page).getByText("Close 결제 중복 막기?"));
+  } },
+
+  "the last pane of a workspace is asked about by the word that was pressed, and what ends something is red with its sign": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.put({ kind: "workspace", id: "checkout", name: "checkout-api", panes: ["pay"], tabs: ["pay-tab"] }, { kind: "tab", id: "pay-tab", name: "Payments", shape: { pane: "pay" }, alone: null });
+    await open("/next/pane/pay/chat");
+    for (const [kind, id, what, name] of [["pane", "pay", "pane", "결제 중복 막기"], ["tab", "pay-tab", "tab", "Payments"]] as const) {
+      await menuOf(page, row(page, kind, id));
+      const ends = entry(page, `Close ${what}`), ink = (one: Locator): Promise<string> => one.first().evaluate((one) => getComputedStyle(one).color);
+      const red = await page.evaluate<string>("(() => { const one = document.body.appendChild(document.createElement('i')); one.style.color = 'var(--blocked)'; const { color } = getComputedStyle(one); one.remove(); return color; })()");
+      deepEqual([await ink(ends.locator("svg")), await ink(ends.locator("span"))], [red, red]);
+      await ends.click();
+      await see(asks(page).getByText(`Close ${name}?`));
+      await see(asks(page).getByRole("button", { name: `Close ${what}`, exact: true }));
+      await asks(page).getByRole("button", { name: "Cancel" }).click();
+      await gone(asks(page));
+    }
+  } },
+
+  "More begins with the one that waits, then has what today's Ovis has, and ends no workspace; that is in the list": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open("/next/pane/export/chat");
+    await come(page);
+    await page.locator("main > header").getByRole("button", { name: "More", exact: true }).click();
+    await has(menu(page));
+    // each of them comes in its own time
+    for (const late of ["Changed files 3", "To my message above"]) await see(entry(page, late));
+    const rows = (await menu(page).getByRole("menuitem").locator("span:first-of-type").allInnerTexts()).filter((name) => name && !/^(?:Back to the earlier|Open in the old)/.test(name));
+    deepEqual(rows, ["Open the next one that waits", "Search conversation", "Changed files 3", "Pull requests", "Copy link", "To my message above", "Web page", "New tab with agent…"]);
+    await page.keyboard.press("Escape");
+    ok((await menuOf(page, row(page, "workspace", "|checkout"))).some((name) => /^Close (?:workspace|group)$/.test(name)));
+  } },
+
   "closing the other tabs asks, leaves nobody at one that is gone, and stops where one is not closed": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.onChange = (change) => { if (change.do === "close_tab") pc.put({ kind: "workspace", id: "checkout", name: "checkout-api", panes: ["export", "retry"], tabs: ["export-tab", "retry-tab"] }); pc.loseNext = pc.layouts.length === 2 ? 1 : 0; return null; };
     await open("/next/pane/pay");
-    deepEqual(await menuOf(page, row(page, "tab", "retry-tab")), ["Move tab left", "Move to workspace…", "New tab with agent…", "Split right", "Split down", "Rename tab", "Close tab", "Close other tabs"]);
+    deepEqual(await menuOf(page, row(page, "tab", "retry-tab")), ["Move tab left", "Move to workspace…", "New tab with agent…", "Rename tab", "Split right", "Split down", "Close tab", "Close other tabs"]);
     await page.keyboard.press("Escape");
     ok((await menuOf(page, row(page, "tab", "pay-tab"))).includes("Close tabs to the right"));
     await page.keyboard.press("Escape");
@@ -889,7 +1035,7 @@ export const MENU_WAYS: Ways = {
     const tab = (id: string): Locator => row(page, "tab", `${id}-tab`), pins = (): unknown => pc.preferences["pinnedTabs"];
     await open("/next/pane/pay");
     const wide = (await tab("retry").boundingBox())!.width;
-    ok((await menuOf(page, tab("retry"))).join().includes("Rename tab,Pin tab,Close tab"));
+    ok((await menuOf(page, tab("retry"))).join().includes("Rename tab,Pin tab,Split right,Split down,Close tab"));
     await entry(page, "Pin tab").click();
     // under the key today's Ovis has for it, so that it is pinned there too
     await tabs("retry-tab!", "pay-tab", "export-tab");

@@ -72,9 +72,9 @@ export function shop(): Map<string, ScriptedPc> {
   const desk = new ScriptedPc(), mini = new ScriptedPc(), hatch = new ScriptedPc();
   desk.put(
     { kind: "pc", name: "쓰래드리퍼", runtime: "herdr", version: "1.0", run: "first", problem: null, workspaces: ["checkout", "stock", "refund"], others: [{ id: "mini", name: "맥미니", way: "address" }, { id: "hatch", name: "호스트해치", way: "address" }], usage: true },
-    ...workspace("checkout", "checkout-api", ["pay", "export", "retry"], { folder: "/home/me/shop", repo: { id: "/home/me/shop/.git", linked: false }, branch: "main", pulls: [{ number: 484, url: "https://github.com/me/shop/pull/484", title: "Same key, same answer", state: "pending" }, { number: 479, url: "https://github.com/me/shop/pull/479", title: "A retry waits longer each time", state: "merged" }] }),
-    ...workspace("stock", "worktree-brave-valley-7fc6", ["count", "log"], { front: "count", repo: { id: "/home/me/shop/.git", linked: true }, branch: "worktree/brave-valley-7fc6", pulls: [{ number: 471, url: "https://github.com/me/shop/pull/471", title: "Count the stock at night", state: "merged" }] }),
-    ...workspace("refund", "환불 화면", ["refund"], { repo: { id: "/home/me/shop/.git", linked: true }, branch: "feat/refund-page", pulls: [{ number: 482, url: "https://github.com/me/shop/pull/482", title: "A page for refunds", state: "failing" }] }),
+    ...workspace("checkout", "checkout-api", ["pay", "export", "retry"], { folder: "/home/me/shop", repo: { id: "/home/me/shop/.git", linked: false, told: true }, branch: "main", pulls: [{ number: 484, url: "https://github.com/me/shop/pull/484", title: "Same key, same answer", state: "pending" }, { number: 479, url: "https://github.com/me/shop/pull/479", title: "A retry waits longer each time", state: "merged" }] }),
+    ...workspace("stock", "worktree-brave-valley-7fc6", ["count", "log"], { front: "count", repo: { id: "/home/me/shop/.git", linked: true, told: true }, branch: "worktree/brave-valley-7fc6", pulls: [{ number: 471, url: "https://github.com/me/shop/pull/471", title: "Count the stock at night", state: "merged" }] }),
+    ...workspace("refund", "환불 화면", ["refund"], { repo: { id: "/home/me/shop/.git", linked: true, told: true }, branch: "feat/refund-page", pulls: [{ number: 482, url: "https://github.com/me/shop/pull/482", title: "A page for refunds", state: "failing" }] }),
     // its pane has a name of its own
     { kind: "tab", id: "refund-tab", name: "영수증", shape: { pane: "refund" }, alone: null },
     pane("pay", claude, "blocked", "결제 중복 막기", { since: now - 20_000 }),
