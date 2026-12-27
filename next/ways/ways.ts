@@ -13791,10 +13791,29 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     // nobody types any more: what another device saves shows
     told({ codexLaunchModel: "other-2", codexLaunchEffort: "low" });
     await until(async () => await model.inputValue() === "other-2");
+    // the name from before is typed again on purpose, though another device saved one meanwhile
+    await model.fill("other-");
+    told({ codexLaunchModel: "other-3", codexLaunchEffort: "high" });
+    await until(async () => (await effort.textContent())?.trim() === "high");
+    await model.fill("other-2");
+    const again = page.waitForResponse((answer) => answer.request().method() === "PUT" && answer.url().endsWith("/api/preferences"));
+    await model.press("Enter");
+    await again;
+    equal(pc.preferences["codexLaunchModel"], "other-2");
+    equal(await model.inputValue(), "other-2");
+    // but who takes back what they typed and leaves has chosen nothing
+    await model.fill("other-22");
+    await model.fill("other-2");
+    told({ codexLaunchModel: "other-4", codexLaunchEffort: "low" });
+    await until(async () => (await effort.textContent())?.trim() === "low");
+    equal(await model.inputValue(), "other-2");
+    await model.blur();
+    equal(await model.inputValue(), "other-4");
+    equal(pc.preferences["codexLaunchModel"], "other-4");
     // and what somebody gives up is that again
     await model.fill("never");
     await model.press("Escape");
-    equal(await model.inputValue(), "other-2");
+    equal(await model.inputValue(), "other-4");
   } },
 
   "a field for a model that somebody opens and leaves as it is saves nothing over what another device saved meanwhile": { size: { width: 1280, height: 860 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
