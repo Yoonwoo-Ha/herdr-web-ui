@@ -171,6 +171,8 @@ it("counts a moved pane's finishes above what a reused new ID had, and renumbers
   finishes.status("w1:p1", "working");
   expect(finishes.status("w1:p1", "done").finish_id).toBe(1);
   const renumber = finishes.moved("w1:p1", "w2:p1");
+  // SeenStore uses the new number before another status frame can advance the counter.
+  expect(finishes.current("w2:p1")).toBe(5);
   expect(finishes.status("w2:p1", "done").finish_id).toBe(5);
   expect(renumber(1)).toBe(5);
   expect(renumber(0)).toBe(0);

@@ -437,6 +437,16 @@ describe("one phone, held by two sign-ins", () => {
     expect(kept()).toEqual([]);
   });
 
+  it("keeps both phone addresses and their new alert choices across restart and revocation of the former pairing", () => {
+    const push = both();
+    push.subscribe(phoneEndpoint("a"), all, "former");
+    push.subscribe(phoneEndpoint("b"), all, "former");
+    push.subscribe(phoneEndpoint("a"), none, "again");
+    const restarted = both();
+    restarted.revokeDevice("former");
+    expect(kept()).toEqual([["b", "again", "off"], ["a", "again", "off"]]);
+  });
+
   it("takes over what the pairing before it left when the phone paired again at the same address", () => {
     const push = both();
     push.subscribe(phoneEndpoint("a"), all, "former");

@@ -88,6 +88,16 @@ it("asks whether it may go on in every later check of a write that waited, also 
   expect(await redraw.passes(async () => "ready", still)).toBe(false);
 });
 
+it("uses the last look before a paste to decide whether hidden rows can count towards Enter", () => {
+  const { redraw } = clocked();
+  redraw.untyped("❯ run the tests");
+  expect(redraw.intoBox).toBe(true);
+  redraw.untyped(null);
+  redraw.pasted();
+  redraw.shows("❯ run the tests", true);
+  expect(redraw.intoBox).toBe(false);
+});
+
 it("takes a folded paste for ours only while its box showed no other words", () => {
   const { redraw } = clocked();
   redraw.untyped('❯ Try "fix lint errors"');

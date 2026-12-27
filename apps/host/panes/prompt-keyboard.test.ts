@@ -119,6 +119,23 @@ test("on Windows, where nobody can say what is in front, no card is offered that
 });
 
 describe("a card is offered only while its agent has the keyboard", () => {
+  test.skipIf(process.platform === "win32")("an old answer cannot press a key on an identical fallback card after the shell had the keyboard", async () => {
+    await withPane("hermes", "blocked", menu(RESUME), async (pane) => {
+      inFront("hermes", "agent");
+      const first = (await card())!;
+      expect(first.fallback).toBe(true);
+      inFront("hermes", "shell");
+      expect(await card()).toBeNull();
+      inFront("hermes", "agent");
+      const next = (await card())!;
+      expect(next.id).not.toBe(first.id);
+      const enter = first.options.findIndex(({ label }) => label === "Enter");
+      expect(enter).toBeGreaterThanOrEqual(0);
+      expect(await answer(first.id, { option_index: enter })).toMatchObject({ status: 409, code: "prompt_changed" });
+      expect(pane.sent).toEqual([]);
+    });
+  });
+
   test.each(TABLE)("%s, %s", async (agent, status, screen, name, linux, windows) => {
     for (const [os, offered] of [["linux", linux], ["win32", windows]] as const) for (const front of FRONTS) {
       inFront(agent, front);
