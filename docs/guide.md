@@ -7,7 +7,11 @@ Install, connect and use Ovis on your desktop and phone.
 ## Switching screens in 0.6
 
 Open the same PC address, bookmark or home screen icon as before. A new install starts with
-**New work** and **Install an agent** in the list. On a PC you can also choose **Connect your phone**.
+**New work** and **Install an agent** in the list. On a PC you can also choose **Connect your phone**:
+it shows a QR code where this PC has an address that a phone can open or its relay is on (in a
+browser on another device that is not paired yet, choose **Get a pairing code** first). Where it has
+neither, it offers to [turn on the Ovis relay](#through-the-ovis-relay), and **Use Tailscale or Wi-Fi
+instead** leads through the steps for Tailscale.
 If you updated from 0.5.19 in an open tab, finish typing and choose **Reload app** when the update
 is ready. Other tabs keep their current page until you reload them.
 

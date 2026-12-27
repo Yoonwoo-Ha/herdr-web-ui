@@ -113,6 +113,13 @@ export class ScriptedPc {
   /** The herdr of this PC as the host tells of it; null where it cannot be updated from here. */
   herdrUpdate: { phase: "idle" | "updating" | "error"; output: string | null; finished_at?: string } | null = null;
   tailscale: "missing" | "stopped" | "running" = "running";
+  /** The PC as its system calls it; the address that Tailscale has for it, or the command that would give it one, and why it refuses that. */
+  platform = "linux";
+  servingUrl: string | null = null;
+  serveCommand: string | null = null;
+  serveRefusal: { code: string; operator?: true } | null = null;
+  /** What was asked of Tailscale. */
+  readonly tailscaleAsks: string[] = [];
   /** Host-typed settings page answers and refusals for Agents, Models, Usage and Runtime. */
   catalog: AgentCatalogResponse | null = null;
   catalogFail = false;
@@ -881,7 +888,7 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
         }
         return target.integrationsFail ? Response.json({ error: { code: "failed", message: "integrations failed" } }, { status: target.integrationsFail === 404 ? 404 : 503 }) : Response.json(target.integrations satisfies IntegrationsResponse);
       }
-      const [, apiPc, apiPath] = /^(?:\/pc\/([^/]+))?(\/api\/(?:preferences|telemetry|updates(?:\/(?:check|install))?|herdr\/update|access|agent-catalog|integrations|agent-skills|agents\/models|usage\/statusline|health|runtime\/move|runtime))$/.exec(pathname) ?? [];
+      const [, apiPc, apiPath] = /^(?:\/pc\/([^/]+))?(\/api\/(?:preferences|telemetry|updates(?:\/(?:check|install))?|herdr\/update|access(?:\/tailscale\/(?:serve|open))?|agent-catalog|integrations|agent-skills|agents\/models|usage\/statusline|health|runtime\/move|runtime))$/.exec(pathname) ?? [];
       if (apiPath) {
         const target = pcs().get(apiPc ?? "");
         if (!target || (target.off && !target.old)) return new Response(null, { status: 502 });
@@ -892,7 +899,17 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
           target.updateAsks.push({ path: apiPath, body: await request.json().catch(() => null) });
           return target.updateRefusal ? Response.json({ error: target.updateRefusal }, { status: 409 }) : Response.json({ accepted: true }, { status: 202 });
         }
-        if (apiPath === "/api/access") return Response.json({ port: 7317, platform: "linux", tailscale: { state: target.tailscale } });
+        const access = (): object => ({ port: 7317, platform: target.platform, tailscale: { state: target.tailscale, dns_name: null, serving_url: target.servingUrl, serve_command: target.servingUrl ? null : target.serveCommand, serve_url: null } });
+        if (apiPath === "/api/access") return Response.json(access());
+        if (apiPath.startsWith("/api/access/tailscale/")) {
+          if (request.headers.get("x-herdr-machine") !== "1") return Response.json({ error: { code: "invalid_origin", message: "Use controls from this app" } }, { status: 403 });
+          const what = apiPath.slice("/api/access/tailscale/".length);
+          target.tailscaleAsks.push(what);
+          if (what === "open") return target.platform === "linux" ? Response.json({ error: { code: "tailscale_app_unavailable", message: "This PC has no Tailscale app to open." } }, { status: 409 }) : new Response(null, { status: 204 });
+          if (target.serveRefusal) return Response.json({ error: { ...target.serveRefusal, message: "Tailscale did not serve Ovis here." } }, { status: 409 });
+          target.servingUrl = "https://workstation.tail1234.ts.net";
+          return Response.json(access());
+        }
         if (apiPath === "/api/herdr/update") {
           if (request.method === "POST") {
             if (request.headers.get(UPDATE_HEADER) !== "1") return Response.json({ error: { code: "invalid_update_request", message: "Use the update controls from this app." } }, { status: 403 });

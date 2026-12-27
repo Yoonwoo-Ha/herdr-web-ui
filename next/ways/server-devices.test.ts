@@ -99,3 +99,19 @@ it("refuses a browser that was signed out every way to every PC, the terminals t
     expect([own.dev.signedOut, (await statuses())[0], await opens(LOOKS)]).toEqual([false, 200, true]);
   } finally { await server.stop(true); }
 });
+
+it("starts its relay as the host does: off with the reason where it cannot, and out goes whoever was let in without a device", async () => {
+  const { own, pcs } = makePcs(), update = { "x-herdr-update": "1" };
+  const start = async () => { const r = await ask(pcs, "/api/relay/start", { method: "POST", headers: update }); return [r.status, ((await r.json()) as { phase: string }).phase, own.dev.relayStatus?.error]; };
+  own.dev.authVia = "open";
+  own.dev.relayStartError = "no key store";
+  expect(await start()).toEqual([500, "off", "no key store"]);
+  expect(own.dev.signedOut).toBe(false);
+  own.dev.relayStartError = null;
+  own.dev.relayWaits = true;
+  expect(await start()).toEqual([200, "connecting", null]);
+  expect([own.dev.signedOut, own.dev.gateClosed]).toEqual([true, true]);
+  own.dev.relayWaits = false;
+  own.dev.signedOut = false;
+  expect(await (await ask(pcs, "/api/relay")).json()).toMatchObject({ phase: "online" });
+});

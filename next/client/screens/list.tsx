@@ -12,6 +12,7 @@ import { Clear, Mark, SEARCH, SettingsLink, TOOL, useNarrow, useSigns } from "..
 import type { PcView } from "../pc.ts";
 import { canBegin, halts, isAway, isOn, linkTo, ownOf, paneOf, panesOf as panesNow, pcAt, pcOf, pinsIn, shownOf, tabOf, todays, workspacesOf } from "../pcs.ts";
 import { placings } from "../placing.ts";
+import { askForPhone } from "../phone-asked.ts";
 import { PullMark } from "../pull.tsx";
 import { standOf } from "../read.ts";
 import { oldName, recall, remember } from "../remember.ts";
@@ -208,7 +209,7 @@ export function List({ pcs: all, outbox, drafts, read, chosen, covered, hide }: 
         <div className={`scrolls min-h-0 flex-1 pb-2 pl-2 ${tree && held ? "[overflow-anchor:none]" : ""}`}>
           {(word || !many) && nothing && !pcs.some(holds) && pcs.some((pc) => pc.seen !== null && (word || !isOn(pc) || !pcOf(pc)?.problem)) && <p className="p-2 text-dim">{word ? t.nothingFound : t.nothingOpen}</p>}
           {/* all that a first start needs */}
-          {!word && !many && nothing && plus && ([[Plus, t.newWork, "new"], [Download, t.installAgent, "settings/agents"], [Smartphone, t.connectPhone, "settings/devices"]] as const).map(([Icon, text, to]) => <a key={to} className={`${ROW} ${OPENS} min-h-7 touch:min-h-11 ${Icon === Smartphone ? "touch:hidden" : ""}`} href={`${HOME}/${to}`}><span className={SIGN}><Icon size={16} className="text-dim" /></span>{text}</a>)}
+          {!word && !many && nothing && plus && ([[Plus, t.newWork, "new"], [Download, t.installAgent, "settings/agents"], [Smartphone, t.connectPhone, "settings/devices"]] as const).map(([Icon, text, to]) => <a key={to} className={`${ROW} ${OPENS} min-h-7 touch:min-h-11 ${Icon === Smartphone ? "touch:hidden" : ""}`} href={`${HOME}/${to}`} onClick={Icon === Smartphone ? ({ metaKey, ctrlKey, shiftKey, altKey }) => { if (!metaKey && !ctrlKey && !shiftKey && !altKey) askForPhone(); } : undefined}><span className={SIGN}><Icon size={16} className="text-dim" /></span>{text}</a>)}
           {trees.map(({ pc, branches: there }) => {
             const as = tree && heldIn(pc, there), branches = standing(pc, there, as);
             // as it was folded in the old client, until somebody turns it here

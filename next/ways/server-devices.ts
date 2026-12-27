@@ -8,7 +8,10 @@ export interface MockPairedDevice {
   via_relay?: true; through_account?: true; not_me_waiting?: true; remote_revoke?: "allowed" | "older" | "unorderable" | "read_only";
   connection?: { route: "lan" | "tailscale" | "relay"; rtt_ms: number | null; since: string };
 }
-export interface MockRelayStatus { phase: "off" | "connecting" | "online" | "error"; blocked: "serve_only" | "identity_unreadable" | null; error: string | null; sessions: number; direct?: { on: boolean } }
+export interface MockRelayStatus {
+  phase: "off" | "connecting" | "online" | "error"; blocked: "serve_only" | "identity_unreadable" | null; error: string | null; sessions: number; direct?: { on: boolean };
+  pass?: { state: "ok" | "no_account" | "not_listed" | "limit" | "unavailable"; relay: string | null; enforce_at: string | null; refused: boolean };
+}
 export interface MockRelayUsage { session: { sent: number; received: number; seconds: number }; today: { sent: number; received: number }; last_7_days: { sent: number; received: number } }
 export type MockGitHubStatus = { gh: "missing" } | { gh: "found"; accounts: { host: string; login: string; active: boolean }[] };
 
@@ -59,6 +62,10 @@ export interface PcDevicesState {
   relayApprover: boolean;
   relayStatus: MockRelayStatus | null;
   relayFail: boolean;
+  /** Why it does not start, as the host tells it: off, with the reason, and answer 500. */
+  relayStartError: string | null;
+  /** It answers before its relay is there, which is until this is false. */
+  relayWaits: boolean;
   relayUsage: MockRelayUsage;
   auditPath: string;
   auditError: { code: string } | null;
@@ -77,7 +84,7 @@ export function createDevicesState(): PcDevicesState {
     accountId: null, accountProvider: null, accountAddRequired: false, accountGone: false, accountWaiting: false, accountStrict: null, accountFail: false,
     devices: [], devicesFail: false, deviceMutateFail: false, revokeFail: false, revokeAllLocalOnly: false, deviceChecks: 0, deviceLists: 0, checkTakes: Promise.resolve(), checkComes: Promise.resolve(), listTakes: Promise.resolve(),
     pendingCode: null, pairCancels: [], usesAtOnce: null, pairTtlMs: 600_000, pairForPc: null, pairFail: false, pairRefused: false, pairRateLimited: false, pairCounter: 0, relayApprover: true,
-    relayStatus: { phase: "off", blocked: null, error: null, sessions: 0, direct: { on: false } }, relayFail: false,
+    relayStatus: { phase: "off", blocked: null, error: null, sessions: 0, direct: { on: false } }, relayFail: false, relayStartError: null, relayWaits: false,
     relayUsage: { session: { sent: 0, received: 0, seconds: 0 }, today: { sent: 0, received: 0 }, last_7_days: { sent: 0, received: 0 } },
     auditPath: "/home/me/.ovis/audit.jsonl", auditError: null,
     machineFail: null, addressPcRefusal: null, addressPcAdds: [],
@@ -109,7 +116,7 @@ export function accessOf({ dev: d, watch: watches, preferences403 }: ScriptedPc)
 const notOfMachine = (path: string, method: string): boolean => path === "/api/machines" || path === "/api/pc-links" ? method !== "GET"
   : /^\/api\/(?:herdr\/update$|runtime(?:\/|$)|access\/tailscale\/|fleet(?:\/|$)|machines(?:\/|$)|devices\/pair(?:\/start)?$|agent-skills$|audit$|relay\/direct$)/.test(path);
 /** The device that asks is let in no more: what it had open ends, as the PC does with whoever is revoked. */
-function gone(own: ScriptedPc): void { if (own.dev.authVia === "device" || own.dev.authVia === "relay") { own.dev.signedOut = true; own.cut(); } }
+function gone(own: ScriptedPc): void { if (own.dev.authVia === "device" || own.dev.authVia === "relay" || own.dev.authVia === "open") { own.dev.signedOut = true; own.cut(); } }
 /** Six digits as the PC makes them, and the name it has for them itself, by which a page that got a link ends it. */
 function begin(d: PcDevicesState): NonNullable<PcDevicesState["pendingCode"]> {
   d.pairCounter += 1;
@@ -206,6 +213,7 @@ export async function handleDevicesApi(request: Request, pathname: string, query
   }
 
   if (pathname === "/api/relay" || pathname.startsWith("/api/relay/")) {
+    if (pathname === "/api/relay" && request.method === "GET" && d.relayStatus?.phase === "connecting" && !d.relayWaits) d.relayStatus = { ...d.relayStatus, phase: "online" };
     if (pathname === "/api/relay" && request.method === "GET") return d.relayStatus ? Response.json(d.relayStatus, { headers: NO_STORE }) : fail(404, "not_found", "no relay");
     if (request.method !== "POST") return fail(405, "method_not_allowed", "Use GET for status and POST for relay actions.");
     if (!hasUpdate) return fail(403, "invalid_relay_request", "Use the relay controls from this app.");
@@ -216,7 +224,11 @@ export async function handleDevicesApi(request: Request, pathname: string, query
     const op = pathname.slice("/api/relay/".length);
     if (op === "start") {
       if (d.relayStatus.blocked) return Response.json(d.relayStatus, { status: 409, headers: NO_STORE });
-      d.relayStatus = { ...d.relayStatus, phase: "online", error: null }; return Response.json(d.relayStatus, { headers: NO_STORE });
+      if (d.relayStartError !== null) { d.relayStatus = { ...d.relayStatus, phase: "off", error: d.relayStartError }; return Response.json(d.relayStatus, { status: 500, headers: NO_STORE }); }
+      d.gateClosed = true;
+      // whoever was let in only while no device was paired is out
+      if (d.authVia === "open") gone(own);
+      d.relayStatus = { ...d.relayStatus, phase: d.relayWaits ? "connecting" : "online", error: null }; return Response.json(d.relayStatus, { headers: NO_STORE });
     }
     if (op === "stop") { d.relayStatus = { ...d.relayStatus, phase: "off", sessions: 0 }; return Response.json(d.relayStatus, { headers: NO_STORE }); }
     if (op === "direct") {

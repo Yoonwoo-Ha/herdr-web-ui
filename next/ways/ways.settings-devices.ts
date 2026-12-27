@@ -1,9 +1,17 @@
 import { deepEqual, equal, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
+import type { Pc } from "../protocol/v1.ts";
+import type { ScriptedPc } from "./server.ts";
 import { gone, see, until, type Ways } from "./ways.ts";
 
 const DESKTOP = { size: { width: 1280, height: 860 }, device: { platform: "Linux x86_64", touch: 0 } } as const;
 const PHONE = { size: { width: 390, height: 844 } } as const;
+
+/** A first start: nothing is open on this PC, and it knows of no other. */
+function bare(pc: ScriptedPc): void {
+  pc.gone(...[...pc.entities.keys()].filter((key) => !key.startsWith("pc")));
+  pc.put({ ...pc.entities.get("pc") as Pc, workspaces: [], others: [] });
+}
 
 /** Today's Ovis stands in for its sign-in; every address of it that the page went to. */
 async function signIn(page: Page): Promise<string[]> {
@@ -556,6 +564,199 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     await page.touchscreen.tap(size.width / 2, 100);
     await gone(asked);
     await see(settings.getByText("My Phone"));
+    equal(pc.dev.devices.length, 1);
+  } },
+
+  "a PC that no phone can open yet offers the relay for it with its warnings, and shows the QR code by itself once it is on": { ...DESKTOP, async walk({ page, pc, open }) {
+    bare(pc);
+    pc.tailscale = "missing";
+    pc.dev.relayWaits = true;
+    await open("/next/");
+    const sheet = page.getByRole("dialog", { name: "Add a connection" }), qr = sheet.getByRole("img", { name: "QR code that pairs a phone through the relay" }), turnOn = sheet.getByRole("button", { name: "Turn on" });
+    await page.getByRole("link", { name: "Connect your phone" }).click();
+    // what it is for, what it closes and what it may cost stand there before anything is on
+    await see(sheet.getByText("Reach this PC from anywhere."));
+    await see(sheet.getByText("New browsers will then need a code."));
+    const warning = sheet.getByText("Keep SSH or a screen working on this PC");
+    await see(warning);
+    equal(pc.dev.relayStatus?.phase, "off");
+    equal(pc.dev.pendingCode, null);
+    // nor is a code that leads nowhere said to be a phone's
+    await see(sheet.getByText("Type it on the other device where it opens this PC's Ovis"));
+    equal(await sheet.getByText("On the other device, open this PC's address").count(), 0);
+
+    await turnOn.click();
+    await see(sheet.getByText("Connecting…"));
+    equal(await qr.count(), 0);
+    // while it closes the gate no other way is begun
+    ok(await sheet.getByRole("button", { name: "Use Tailscale or Wi-Fi instead" }).isDisabled());
+    pc.dev.relayWaits = false;
+    await see(qr);
+    await see(sheet.getByText("Scan with your phone's camera."));
+    ok(pc.dev.pendingCode);
+
+    // the phone is in, which the window says, and the page as well once that is closed
+    pc.dev.devices = [{ id: "0000000000000009", label: "Ovis app (iPhone)", role: "drive", created_at: new Date().toISOString(), last_seen_at: null, current: false, via_relay: true }];
+    await gone(qr);
+    await see(sheet.getByText("Paired: Ovis app (iPhone)."));
+    // it is put away on this device, for today's screens as well
+    await sheet.getByRole("button", { name: "Dismiss" }).click();
+    await gone(warning);
+    equal(await page.evaluate(() => localStorage.getItem("ovis:relay-only-warning-dismissed")), "1");
+    await sheet.getByRole("button", { name: "Close" }).click();
+    await gone(sheet);
+    await see(page.getByText("Paired: Ovis app (iPhone)."));
+
+    // on already, it takes no other press; and the page loaded anew asks the PC for nothing
+    pc.dev.pendingCode = null;
+    await page.goto("about:blank");
+    await open("/next/");
+    await page.getByRole("link", { name: "Connect your phone" }).click();
+    await see(qr);
+    equal(await warning.count(), 0);
+    const made = pc.dev.pairCounter;
+    await page.reload();
+    await see(page.getByRole("button", { name: "Add a connection" }));
+    equal(await sheet.count(), 0);
+    equal(pc.dev.pairCounter, made);
+  } },
+
+  "an address that Tailscale has for this PC comes first for a phone, and the relay after it": { ...DESKTOP, async walk({ page, pc, open }) {
+    bare(pc);
+    pc.servingUrl = "https://workstation.tail1234.ts.net";
+    await open("/next/");
+    await page.getByRole("link", { name: "Connect your phone" }).click();
+    const sheet = page.getByRole("dialog", { name: "Add a connection" }), qr = sheet.getByRole("img", { name: "QR code that pairs a device with this PC" });
+    await see(qr);
+    await see(sheet.getByText("https://workstation.tail1234.ts.net"));
+    const turnOn = sheet.getByRole("button", { name: "Turn on" }), above = (await qr.boundingBox())!, below = (await turnOn.boundingBox())!;
+    ok(above.y + above.height <= below.y);
+    equal(await sheet.getByRole("button", { name: "Use Tailscale or Wi-Fi instead" }).count(), 0);
+    // what the relay ends as it comes on leaves the page with it
+    const first = pc.dev.pendingCode!.code;
+    await turnOn.click();
+    await see(sheet.getByRole("img", { name: "QR code that pairs a phone through the relay" }));
+    equal(await qr.count(), 0);
+    ok(pc.dev.pairCancels.some(({ code }) => code === first));
+    // the button that had the keyboard is gone, and Escape closes the window all the same
+    await page.keyboard.press("Escape");
+    await gone(sheet);
+  } },
+
+  "whoever wants a phone here without the relay is led through each step of Tailscale, down to a QR code": { ...DESKTOP, async walk({ page, pc, open }) {
+    bare(pc);
+    pc.tailscale = "missing";
+    await open("/next/");
+    await page.getByRole("link", { name: "Connect your phone" }).click();
+    const sheet = page.getByRole("dialog", { name: "Add a connection" });
+    await sheet.getByRole("button", { name: "Use Tailscale or Wi-Fi instead" }).click();
+    equal(await sheet.getByRole("link", { name: "Get Tailscale" }).getAttribute("href"), "https://tailscale.com/download/linux");
+    await see(sheet.getByText("No Wi-Fi address to show here."));
+    // it is asked again while the step stands there: it was installed, turned on and signed in to elsewhere
+    pc.platform = "darwin";
+    pc.tailscale = "stopped";
+    await sheet.getByRole("button", { name: "Open Tailscale" }).click();
+    await until(() => pc.tailscaleAsks.join() === "open");
+    pc.tailscale = "running";
+    pc.serveCommand = "tailscale serve --bg --https=443 http://127.0.0.1:7317";
+    pc.serveRefusal = { code: "tailscale_refused", operator: true };
+    const serve = sheet.getByRole("button", { name: "Open with Tailscale" });
+    await serve.click();
+    await see(sheet.getByText(pc.serveCommand));
+    await see(sheet.getByText("sudo tailscale set --operator=$USER"));
+    pc.serveRefusal = null;
+    await serve.click();
+    // there is an address now, and with it what somebody came for
+    await see(sheet.getByText("https://workstation.tail1234.ts.net"));
+    await see(sheet.getByRole("img", { name: "QR code that pairs a device with this PC" }));
+    equal(pc.dev.relayStatus?.phase, "off");
+  } },
+
+  "a PC that can offer a phone no way says why, and gives no code as if it were one": { ...DESKTOP, async walk({ page, pc, open }) {
+    bare(pc);
+    pc.tailscale = "missing";
+    const sheet = page.getByRole("dialog", { name: "Add a connection" }), start = async (): Promise<void> => {
+      await page.goto("about:blank");
+      await open("/next/");
+      await page.getByRole("link", { name: "Connect your phone" }).click();
+      await see(sheet);
+    };
+    const code = sheet.getByRole("button", { name: "Get a pairing code" });
+    // only `tailscale serve` leads in: that is the way that stands there, with no press before it, and no code, which could be typed nowhere
+    pc.dev.relayStatus = { phase: "off", blocked: "serve_only", error: null, sessions: 0 };
+    await start();
+    await see(sheet.getByText("OVIS_TAILSCALE_SERVE_ONLY says tailscale serve is the only way in."));
+    await see(sheet.getByRole("link", { name: "Get Tailscale" }));
+    equal(await sheet.getByRole("button", { name: "Turn on" }).count(), 0);
+    equal(await code.count() + await sheet.getByRole("img").count() + pc.dev.pairCounter, 0);
+    // once it does there is a place for one
+    pc.tailscale = "running";
+    pc.serveCommand = "tailscale serve --bg --https=443 http://127.0.0.1:7317";
+    await sheet.getByRole("button", { name: "Open with Tailscale" }).click();
+    await see(sheet.getByRole("img", { name: "QR code that pairs a device with this PC" }));
+    pc.tailscale = "missing";
+    pc.servingUrl = pc.serveCommand = null;
+    pc.dev.pairCounter = 0;
+    // the relay lets the PC in by an account alone; a proxy or another PC may still lead here
+    pc.dev.relayStatus = { phase: "error", blocked: null, error: "refused", sessions: 0, pass: { state: "no_account", relay: "missing", enforce_at: null, refused: true } };
+    await start();
+    await see(sheet.getByText("The Ovis relay needs an Ovis account."));
+    await see(sheet.getByRole("link", { name: "Sign in to Ovis" }));
+    await see(code);
+    equal(await sheet.getByRole("img").count() + pc.dev.pairCounter, 0);
+    // it does not start
+    pc.dev.relayStatus = { phase: "off", blocked: null, error: null, sessions: 0 };
+    pc.dev.relayStartError = "no key store";
+    await start();
+    await sheet.getByRole("button", { name: "Turn on" }).click();
+    await see(sheet.getByRole("alert").getByText("Couldn't turn it on: no key store"));
+    equal(await sheet.getByRole("alert").count(), 1);
+    pc.dev.relayStartError = null;
+    await sheet.getByRole("button", { name: "Retry" }).click();
+    await see(sheet.getByRole("img", { name: "QR code that pairs a phone through the relay" }));
+    // whoever only watches is sent to the PC
+    pc.watch = true;
+    await page.goto("about:blank");
+    await open("/next/settings/devices");
+    await see(page.getByText("Open Ovis on the PC itself to add a connection."));
+    equal(await page.getByRole("button", { name: "Add a connection" }).count(), 0);
+  } },
+
+  "a press for a phone while this PC is away for a moment opens the window as it is back": { ...DESKTOP, async walk({ page, pc, open }) {
+    bare(pc);
+    // the settings were open before: a PC that is away gives no part of them either
+    await open("/next/settings/devices");
+    const link = page.getByRole("link", { name: "Connect your phone" }), sheet = page.getByRole("dialog", { name: "Add a connection" }), add = page.getByRole("button", { name: "Add a connection" });
+    await see(add);
+    await page.getByRole("button", { name: "Close settings" }).click();
+    await gone(add);
+    pc.off = true;
+    pc.cut();
+    await link.click();
+    await see(add);
+    await until(() => add.isDisabled());
+    equal(await sheet.count(), 0);
+    pc.off = false;
+    await see(sheet.getByText("Reach this PC from anywhere."));
+  } },
+
+  "a browser that is let in only while no device is paired stays in as the relay is turned on for a phone": { ...DESKTOP, async walk({ page, pc, open }) {
+    bare(pc);
+    pc.dev.authVia = "open";
+    pc.dev.ownWindow = false;
+    await open("/next/settings/devices");
+    await page.getByRole("button", { name: "Add a connection" }).click();
+    const sheet = page.getByRole("dialog", { name: "Add a connection" });
+    // cookies are off: it would be out, so nothing is turned on
+    pc.dev.pairRefused = true;
+    await sheet.getByRole("button", { name: "Turn on" }).click();
+    await see(sheet.getByRole("alert"));
+    equal(pc.dev.relayStatus?.phase, "off");
+    pc.dev.pairRefused = false;
+    await sheet.getByRole("button", { name: "Turn on" }).click();
+    await see(sheet.getByRole("img", { name: "QR code that pairs a phone through the relay" }));
+    await see(sheet.getByText("This browser is connected first."));
+    equal(pc.dev.signedOut, false);
     equal(pc.dev.devices.length, 1);
   } },
 

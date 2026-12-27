@@ -7,8 +7,10 @@ import { go, removed } from "./go.ts";
 import { settingsLink, SMALL, TOOL, useNow } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { isAway, isOn, ownOf, pcOf } from "./pcs.ts";
+import { phoneAsked } from "./phone-asked.ts";
 import { LAST, recall, remember } from "./remember.ts";
 import { Rename } from "./rename.tsx";
+import { isStep, phoneAddress, type RelayStatus, relayText, RelayWay, TailscaleStep, useAccess } from "./settings-connect.tsx";
 import { dw } from "./settings-devices-words.ts";
 import { AlertBox, Badge, BTN, BTN_DANGER, BTN_PRIMARY, Card, Fold, formatBytes, formatCountdown, INPUT, pcApi, readError, Row, Toggle, Unreached } from "./settings-parts.tsx";
 import { hideOnly, onHidden, settings } from "./settings.ts";
@@ -18,8 +20,7 @@ import { Window } from "./window.tsx";
 import { language, lasted, since, t } from "./words.ts";
 
 interface HealthAuth { required?: boolean; authenticated: boolean; via?: string; role?: "drive" | "watch"; bearer?: true; own_window?: true }
-interface RelayStatus { phase: "off" | "connecting" | "online" | "error"; blocked: "serve_only" | "identity_unreadable" | null; error: string | null; sessions: number; direct?: { on: boolean } }
-interface BridgeHealth { auth?: HealthAuth; security?: { token_configured: boolean; pairing_gate: string }; relay?: RelayStatus }
+interface BridgeHealth { auth?: HealthAuth; security?: { token_configured: boolean; pairing_gate: string; bind_scope?: string; observed_ingress?: string }; relay?: RelayStatus }
 interface AccountStatus { account: string | null; account_provider?: string; pc_add_required?: boolean; account_gone?: boolean; waiting_for_add?: boolean }
 interface PairedDevice {
   id: string; label: string; role: "drive" | "watch"; created_at: string; last_seen_at: string | null; current: boolean;
@@ -46,7 +47,6 @@ const whyNot = async (r: Response, fallback: string): Promise<string> => { const
 type Held = { code: string } | { id: string };
 const endAtPc = (address: string, what: Held): Promise<Response> => fetch(`${address}/api/devices/pair/cancel`, { method: "POST", keepalive: true, headers: MUTATE_HEADERS, body: JSON.stringify(what) });
 const canSignOut = (auth: HealthAuth | null): boolean => auth?.authenticated === true && (auth.via === "device" || (auth.via === "token" && auth.bearer !== true));
-const isLoopback = (host: string): boolean => /^(?:localhost|127\.0\.0\.1|\[::1\]|::1)$/.test(host);
 
 function kindOf(label: string): string | null {
   const m = / \(([A-Za-z]+)\)$/.exec(label)?.[1];
@@ -59,11 +59,6 @@ function deviceLine(d: PairedDevice, watching: boolean, now: number): string {
   if (d.via_relay && !watching && (d.last_seen_at === null || now - Date.parse(d.last_seen_at) >= 120_000)) return dw.devices.offlineSeen(when);
   return dw.devices.lastSeen(when);
 }
-function relayText(s: RelayStatus): string {
-  if (s.blocked === "serve_only") return dw.devices.relayServeOnly;
-  if (s.blocked === "identity_unreadable") return dw.devices.relayIdentityUnreadable;
-  return s.phase === "off" ? dw.devices.relayOff : s.phase === "connecting" ? dw.devices.relayConnecting : s.phase === "online" ? dw.devices.relayOnline(s.sessions) : dw.devices.relayError(s.error ?? t.notDone);
-}
 
 /** Settings → PCs & devices (with Account card at top, matching today's SettingsDevicesPage order). */
 export function DevicesSettings({ pcs, watchOnly, on, load, children }: { pcs: readonly PcView[]; watchOnly: boolean; on: boolean; /** the rows of this device, which the settings keep */ load?: ReactNode; children?: ReactNode }) {
@@ -75,9 +70,9 @@ export function DevicesSettings({ pcs, watchOnly, on, load, children }: { pcs: r
   const [devError, setDevError] = useState<string | null>(null), [checking, setChecking] = useState(false), [pairedNote, setPairedNote] = useState<string | null>(null), [pairingSelf, setPairingSelf] = useState(false);
   const [renamingDev, setRenamingDev] = useState<{ id: string; label: string; busy: boolean; error: string | null } | null>(null);
   const [renamingPc, setRenamingPc] = useState<PcView | null>(null), [pcBusy, setPcBusy] = useState<string | null>(null), [pcError, setPcError] = useState<Retryable | null>(null);
-  const [confirm, setConfirm] = useState<Confirm | null>(null), [connectOpen, setConnectOpen] = useState(false);
+  const [confirm, setConfirm] = useState<Confirm | null>(null), [connectOpen, setConnectOpen] = useState<"any" | "phone" | null>(null);
   const [revokedAllNote, setRevokedAllNote] = useState(false), [signedOutNote, setSignedOutNote] = useState(false);
-  const [audit, setAudit] = useState<AuditInfo | null | undefined>(undefined), [relay, setRelay] = useState<RelayStatus | null>(null);
+  const [audit, setAudit] = useState<AuditInfo | null | undefined>(undefined), [relay, setRelay] = useState<RelayStatus | null>();
   const [relayBusy, setRelayBusy] = useState(false), [relayError, setRelayError] = useState<Retryable | null>(null);
   const hidden = useSyncExternalStore(onHidden, () => settings.hiddenPcs), [relayUsages, setRelayUsages] = useState<Readonly<Record<string, RelayUsage>>>({});
   const knownIds = useRef<Set<string> | null>(null), [out, setOut] = useState(false);
@@ -87,14 +82,15 @@ export function DevicesSettings({ pcs, watchOnly, on, load, children }: { pcs: r
   /** Whether this browser is still let in; null where the PC did not say. */
   const loadHealth = useCallback(async (): Promise<boolean | null> => {
     if (!ownLive) return null;
+    const untold = (): null => { setRelay((c) => c ?? null); return null; };
     try {
       const r = await fetch(`${own.address}/api/health?scope=bridge`, { cache: "no-store" });
-      if (!r.ok) return null;
+      if (!r.ok) return untold();
       const h = await r.json() as BridgeHealth;
       if (h.auth?.required && !h.auth.authenticated) { leave(); return false; }
-      setHealth(h); if (h.relay) setRelay(h.relay);
+      setHealth(h); setRelay((c) => h.relay ?? c ?? null);
       return true;
-    } catch { return null; }
+    } catch { return untold(); }
   }, [own.address, ownLive, leave]);
 
   const loadAccount = useCallback(async () => {
@@ -142,7 +138,20 @@ export function DevicesSettings({ pcs, watchOnly, on, load, children }: { pcs: r
 
   useEffect(() => { void loadHealth(); void loadAccount(); void loadDevices(); }, [loadHealth, loadAccount, loadDevices]);
   // what was open to change something goes, and a code in it with it. To sign out is for whoever watches as well
-  useEffect(() => { if (watchOnly) { setConnectOpen(false); setRenamingDev(null); setRenamingPc(null); setPcError(null); setRelayError(null); setConfirm((c) => c?.kind === "signOut" ? c : null); } }, [watchOnly]);
+  useEffect(() => { if (watchOnly) { setConnectOpen(null); setRenamingDev(null); setRenamingPc(null); setPcError(null); setRelayError(null); setConfirm((c) => c?.kind === "signOut" ? c : null); } }, [watchOnly]);
+  const connect = useCallback((what: "any" | "phone") => { setPairedNote(null); setConnectOpen(what); }, []);
+  /** Somebody came for a phone, and this PC does not answer yet. */
+  const comes = useRef(false);
+  // the settings may be here still, on their way out, as somebody comes back for it
+  useEffect(() => { if (phoneAsked()) comes.current = true; if (comes.current && ownLive && !watchOnly) { comes.current = false; connect("phone"); } });
+  /** The PC answers before its relay is there, and one that is lost comes back by itself. */
+  const asksRelay = !ownLive || !relay || relay.blocked !== null ? 0 : relay.phase === "connecting" ? 1500 : relay.phase === "error" ? 5000 : 0;
+  useEffect(() => {
+    if (!asksRelay) return;
+    let live = true;
+    const timer = setInterval(() => { if (!document.hidden) void fetch(`${own.address}/api/relay`, { cache: "no-store" }).then(async (r) => { if (r.ok) { const told = await r.json() as RelayStatus; if (live) setRelay(told); } }).catch(() => {}); }, asksRelay);
+    return () => { live = false; clearInterval(timer); };
+  }, [own.address, asksRelay]);
   useEffect(() => {
     if (!ownLive) return;
     let live = true;
@@ -178,21 +187,24 @@ export function DevicesSettings({ pcs, watchOnly, on, load, children }: { pcs: r
     } catch { setRenamingDev((c) => c ? { ...c, busy: false, error: dw.devices.renameFailed } : null); }
   };
 
-  const pairThisBrowser = async (): Promise<void> => {
-    if (watchOnly || pairingSelf) return;
+  /** Why it is not, or null once it is. */
+  const pairThisBrowser = async (): Promise<string | null> => {
+    if (watchOnly || pairingSelf) return t.notDone;
     setPairingSelf(true); setDevError(null);
     let unused: string | null = null;
+    const failed = (message: string): string => { setDevError(message); return message; };
     try {
       const start = await fetch(`${own.address}/api/devices/pair/start`, { method: "POST", headers: MUTATE_HEADERS, body: "{}" });
-      if (!start.ok) return setDevError(await whyNot(start, dw.devices.pairSelfFailed));
+      if (!start.ok) return failed(await whyNot(start, dw.devices.pairSelfFailed));
       const { code } = await start.json() as PairingCode;
       unused = code;
       const pair = await fetch(`${own.address}/api/devices/pair`, { method: "POST", headers: MUTATE_HEADERS, body: JSON.stringify({ code, label: navigator.userAgent.includes("Mobile") ? "Phone" : "Browser" }) });
-      if (!pair.ok) return setDevError((await readError(pair, dw.devices.pairSelfFailed)).message);
+      if (!pair.ok) return failed((await readError(pair, dw.devices.pairSelfFailed)).message);
       unused = null;
-      if (!(await loadDevices())?.some((d) => d.current)) return setDevError(dw.devices.pairSelfFailed);
+      if (!(await loadDevices())?.some((d) => d.current)) return failed(dw.devices.pairSelfFailed);
       void loadHealth();
-    } catch { setDevError(dw.devices.pairSelfFailed); } finally {
+      return null;
+    } catch { return failed(dw.devices.pairSelfFailed); } finally {
       // nobody ever saw it
       if (unused) void endAtPc(own.address, { code: unused }).catch(() => {});
       setPairingSelf(false);
@@ -219,9 +231,9 @@ export function DevicesSettings({ pcs, watchOnly, on, load, children }: { pcs: r
     setRelayBusy(true);
     try {
       const r = await fetch(`${own.address}/api/relay/${path}`, { method: "POST", headers: UPDATE_HEADERS, ...(body ? { body: JSON.stringify(body) } : {}) });
-      const data = await r.json().catch(() => null) as (RelayStatus & { error?: { code?: string; message?: string } }) | null;
+      const data = await r.json().catch(() => null) as RelayStatus | { error?: { code?: string; message?: string } } | null;
       if (data && typeof data === "object" && "phase" in data) { setRelay(data); if (r.ok) { setRelayError(null); return null; } }
-      const msg = data?.error?.code === "machine_profile" ? dw.devices.machineProfile : data?.error?.message ?? t.notDone;
+      const why = data?.error, msg = typeof why === "string" ? why : why?.code === "machine_profile" ? dw.devices.machineProfile : why?.message ?? t.notDone;
       if (!r.ok && storeError) setRelayError({ message: msg, retry: () => void relayAction(path, body, true) });
       return r.ok ? null : msg;
     } catch {
@@ -282,7 +294,6 @@ export function DevicesSettings({ pcs, watchOnly, on, load, children }: { pcs: r
   const onPaired = useCallback(() => void loadDevices(), [loadDevices]);
   const auth = health?.auth ?? null, openGate = auth?.via === "open", relayDirect = auth?.via !== "relay";
   const closesGate = health?.security?.pairing_gate === "open" && !health.security.token_configured;
-  const pairUrl = location.protocol === "https:" && window.isSecureContext && !isLoopback(location.hostname) ? location.origin : null;
   const canCheck = !watchOnly && ownLive && (devices?.some((d) => d.via_relay) ?? false);
   const shownSidebarCount = allPcs.filter((p) => !hidden.includes(p.id ?? "local")).length || allPcs.length;
   const ownRuntime = [pcOf(own)?.runtime === "herdr-core" ? "herdr-core" : pcOf(own)?.runtime ? "herdr TUI" : null, pcOf(own)?.version].filter(Boolean).join(" ");
@@ -317,7 +328,7 @@ export function DevicesSettings({ pcs, watchOnly, on, load, children }: { pcs: r
         {canCheck && <button type="button" className={BTN} disabled={checking} onClick={() => void loadDevices(true)}>{checking ? dw.devices.checking : dw.devices.checkNow}</button>}
       </Row>
       {devError && <AlertBox message={devError} retryLabel={dw.github.retry} onRetry={() => void loadDevices()} />}
-      {pairedNote && <p role="status" className="px-4 py-2 text-xs text-done">{pairedNote}</p>}
+      {pairedNote && !connectOpen && <p role="status" className="px-4 py-2 text-xs text-done">{pairedNote}</p>}
       {devices === null ? <p role="status" className="px-4 py-3 text-xs text-dim">{dw.devices.loading}</p>
         : devices.length === 0 ? (!openGate && <p className="px-4 py-3 text-xs text-dim">{dw.devices.none}</p>)
         : <div className="px-3 py-2"><div className="rounded-md border border-hair divide-y divide-hair">{[...devices].sort((a, b) => Number(b.current) - Number(a.current)).map((d) => {
@@ -364,7 +375,7 @@ export function DevicesSettings({ pcs, watchOnly, on, load, children }: { pcs: r
         })}
       </>}
 
-      {!watchOnly && <div className="px-4 py-3"><button type="button" className={`${BTN_PRIMARY} w-full`} disabled={!ownLive} onClick={() => setConnectOpen(true)}><Plus size={15} aria-hidden="true" />{dw.devices.addConnection}</button></div>}
+      {watchOnly ? <p className="px-4 py-3 text-xs text-dim">{dw.devices.onPc}</p> : <div className="px-4 py-3"><button type="button" className={`${BTN_PRIMARY} w-full`} disabled={!ownLive} onClick={() => connect("any")}><Plus size={15} aria-hidden="true" />{dw.devices.addConnection}</button></div>}
     </Card>
 
     <Fold title={dw.devices.moreSettings}>
@@ -416,27 +427,38 @@ export function DevicesSettings({ pcs, watchOnly, on, load, children }: { pcs: r
       )}
     </Fold>
 
-    {connectOpen && <ConnectDialog own={own} pairUrl={pairUrl} relayOnline={relay?.phase === "online" && relayDirect} onPaired={onPaired} onClose={() => setConnectOpen(false)} />}
+    {connectOpen && <ConnectDialog own={own} phone={connectOpen === "phone"} {...{ relay, relayDirect, openGate, closesGate, onPaired }} news={pairedNote} onlyRelay={health?.security?.bind_scope === "loopback" && health.security.observed_ingress === "direct"} pairSelf={pairThisBrowser}
+      startRelay={async () => { const why = await relayAction("start", undefined, false); void loadHealth(); return why; }} onClose={() => setConnectOpen(null)} />}
     {renamingPc && <Rename title={dw.devices.renamePc} label={dw.devices.pcName} save={dw.devices.save} name={renamingPc.name} most={100} onName={(name) => void mutatePc(renamingPc, "PATCH", { name }, true)} onClose={() => setRenamingPc(null)} />}
     {confirmDialog && confirm && <Sure title={confirmDialog.title} text={confirmDialog.text} said={confirmDialog.said} yes={confirmDialog.yes} busy={confirm.busy} act={() => void runConfirm()} onClose={() => setConfirm(null)} />}
   </>;
 }
 
-/** Add a connection: a six-digit code or a link through the relay, whichever was made last, as the PC keeps one; and a PC by its address. */
-function ConnectDialog({ own, pairUrl, relayOnline, onPaired, onClose }: { own: PcView; pairUrl: string | null; relayOnline: boolean; onPaired: () => void; onClose: () => void }) {
+interface ConnectProps {
+  own: PcView; /** Somebody came to connect a phone: what one can scan is made at once. */ phone: boolean;
+  /** null: the PC has none, or does not tell; undefined: it has not told yet. */ relay: RelayStatus | null | undefined;
+  /** This page is not here through the relay itself, which alone may turn it on. */ relayDirect: boolean;
+  /** This browser is let in only because no device is paired yet. */ openGate: boolean; closesGate: boolean; onlyRelay: boolean;
+  /** Which device has used the code. */ news: string | null;
+  /** Each says why it was not done, or null. */ pairSelf: () => Promise<string | null>; startRelay: () => Promise<string | null>;
+  onPaired: () => void; onClose: () => void;
+}
+/** Add a connection: a six-digit code or a link through the relay, whichever was made last, as the PC keeps one; and a PC by its address. What a phone can open comes first: an address of this PC, and without one the relay. */
+function ConnectDialog({ own, phone, relay, relayDirect, openGate, closesGate, onlyRelay, news, pairSelf, startRelay, onPaired, onClose }: ConnectProps) {
   const [tab, setTab] = useState<"code" | "address">("code");
-  const [code, setCode] = useState<PairingCode | null>(null), [codeExpired, setCodeExpired] = useState(false), [offer, setOffer] = useState<RelayOffer | null>(null);
-  const [busy, setBusy] = useState<"code" | "link" | "cancel" | null>(null), [failed, setFailed] = useState<{ of: "code" | "link"; message: string } | null>(null);
-  const [copied, setCopied] = useState<"link" | "pc" | "relay" | null>(null);
+  const [code, setCode] = useState<PairingCode | null>(null), [expired, setExpired] = useState<"code" | "link" | null>(null), [offer, setOffer] = useState<RelayOffer | null>(null);
+  const [busy, setBusy] = useState<"code" | "link" | "cancel" | "relay" | null>(null), [failed, setFailed] = useState<{ of: "code" | "link" | "relay"; message: string } | null>(null);
+  const [copied, setCopied] = useState<"link" | "pc" | "relay" | null>(null), [selfPaired, setSelfPaired] = useState(false), [other, setOther] = useState(false);
   const [addr, setAddr] = useState(""), [addrBusy, setAddrBusy] = useState(false), [addrError, setAddrError] = useState<string | null>(null), [addrDone, setAddrDone] = useState<string | null>(null);
-  /** Without it this PC has no address that a phone reaches from everywhere. */
-  const [tailscale, setTailscale] = useState<{ platform?: string; tailscale?: { state: string } } | null>(null), noTailscale = tailscale?.tailscale?.state;
-  useEffect(() => {
-    if (tab !== "address") return;
-    let live = true;
-    void fetch(`${own.address}/api/access`, { cache: "no-store" }).then(async (r) => { if (r.ok) { const told = await r.json() as typeof tailscale; if (live) setTailscale(told); } }).catch(() => {});
-    return () => { live = false; };
-  }, [tab, own.address]);
+  /** What is made without another press: whatever a phone can scan, or the link once the relay is on. */
+  const wanted = useRef<"any" | "link" | null>(phone ? "any" : null);
+  const [watched, setWatched] = useState(false), [access, setAccess] = useAccess(own.address, watched);
+  const address = phoneAddress(access), told = address !== undefined && relay !== undefined, leads = address === null;
+  /** Only `tailscale serve` leads in, and it does not yet: a code could be typed nowhere. */
+  const shut = leads && relay?.blocked === "serve_only";
+  /** Nothing else is left but Tailscale, or somebody asked for it. */
+  const step = told && leads && relayDirect && (other || !relay || relay.blocked !== null), steps = tab === "code" ? step : isStep(access);
+  useEffect(() => setWatched(steps), [steps]);
   const [tickNow, setTickNow] = useState(() => Date.now()), codeInputRef = useRef<HTMLInputElement>(null), asked = useRef<string | null>(null);
   /** The devices from before the code was made: any other one has used it. */
   const before = useRef<ReadonlySet<string>>(new Set()), held = useRef<Held | null>(null), turn = useRef(0);
@@ -457,7 +479,7 @@ function ConnectDialog({ own, pairUrl, relayOnline, onPaired, onClose }: { own: 
     if (!code && !offer) return;
     const tick = () => {
       const now = Date.now(); setTickNow(now);
-      if (Date.parse((code ?? offer)!.expires_at) <= now) { clear(); setCodeExpired(code !== null); }
+      if (Date.parse((code ?? offer)!.expires_at) <= now) { clear(); setExpired(code ? "code" : "link"); }
     };
     tick();
     const id = setInterval(tick, 250);
@@ -478,7 +500,7 @@ function ConnectDialog({ own, pairUrl, relayOnline, onPaired, onClose }: { own: 
         if (!active) return;
         // the page finds out itself that this device is let in no more
         if (now instanceof Response) return now.status === 401 ? onPaired() : undefined;
-        if ([...now].some((id) => !before.current.has(id))) { drop(); setCodeExpired(false); onPaired(); }
+        if ([...now].some((id) => !before.current.has(id))) { drop(); setExpired(null); onPaired(); }
       } catch { /* retry next tick */ }
     };
     const timer = setInterval(() => void poll(), 1000);
@@ -486,10 +508,20 @@ function ConnectDialog({ own, pairUrl, relayOnline, onPaired, onClose }: { own: 
     return () => { active = false; clearInterval(timer); };
   }, [code, offer, paired, drop, onPaired]);
 
+  /** A browser that is let in only while no device is paired pairs itself before the first one. */
+  const staysIn = async (of: "code" | "link" | "relay"): Promise<boolean> => {
+    if (!openGate || selfPaired) return true;
+    const why = await pairSelf();
+    if (why !== null) setFailed({ of, message: why }); else setSelfPaired(true);
+    return why === null;
+  };
   const make = async (what: "code" | "link"): Promise<void> => {
     const mine = turn.current;
-    setBusy(what); setFailed(null); setCodeExpired(false);
+    wanted.current = null;
+    setBusy(what); setFailed(null); setExpired(null);
     try {
+      // the device that uses it ends what lets this browser in
+      if (!await staysIn(what)) return;
       // before it is made: whoever uses it at once is among them otherwise
       const known = await paired();
       if (known instanceof Response) return setFailed({ of: what, message: await whyNot(known, dw.devices.loadFailed) });
@@ -509,6 +541,25 @@ function ConnectDialog({ own, pairUrl, relayOnline, onPaired, onClose }: { own: 
     setBusy("cancel"); setFailed(null);
     try { const r = await endAtPc(own.address, what); if (r.ok) clear(); else setFailed({ of: "code", message: await whyNot(r, t.notDone) }); } catch { setFailed({ of: "code", message: t.maybeDone }); } finally { setBusy(null); }
   };
+
+  const turnOn = async (): Promise<void> => {
+    // as it comes on the PC closes its gate, and takes a code from before no longer
+    drop();
+    setBusy("relay"); setFailed(null); setExpired(null);
+    try {
+      if (!await staysIn("relay")) return;
+      const why = await startRelay();
+      if (why === null) wanted.current = "link"; else setFailed({ of: "relay", message: why });
+    } finally { setBusy(null); }
+  };
+  const isOnline = relay?.phase === "online" && relay.blocked === null && relayDirect;
+  useEffect(() => {
+    if (busy !== null || tab !== "code" || !told || wanted.current === null) return;
+    // before this browser pairs itself somebody reads what that ends
+    if (wanted.current === "any" && !leads) { if (openGate) wanted.current = null; else void make("code"); }
+    else if (isOnline) void make("link");
+  }, [busy, tab, told, leads, openGate, isOnline]);
+  const turnTo = (to: "code" | "address"): void => { if (to !== tab) wanted.current = null; setTab(to); };
 
   const submitAddress = async (e: FormEvent) => {
     e.preventDefault();
@@ -533,52 +584,66 @@ function ConnectDialog({ own, pairUrl, relayOnline, onPaired, onClose }: { own: 
   };
 
   const left = code ? formatCountdown(code.expires_at, tickNow) : null, offerLeft = offer ? formatCountdown(offer.expires_at, tickNow) : null;
-  const qrLink = code && pairUrl ? `${pairUrl.replace(/\/$/, "")}/?pair=${code.code}` : null;
+  const qrLink = code && address ? `${address.replace(/\/$/, "")}/?pair=${code.code}` : null;
+  const codeWay = (
+    <div className="flex flex-col gap-3">
+      {leads && !relayDirect && <p className="text-sm text-strong">{dw.devices.onPc}</p>}
+      {leads && <p className="text-xs font-semibold text-strong">{dw.devices.pairingCode}</p>}
+      <p className="text-xs text-dim">{leads ? dw.devices.typeCode : dw.devices.enterCodeHint}</p>
+      {address && <p className="font-mono text-xs text-strong select-all wrap-anywhere">{address}</p>}
+      {openGate && !selfPaired && <p className="text-xs text-dim">{dw.devices.gateThen}</p>}
+      {code === null ? <div className="flex flex-wrap items-center gap-2"><button type="button" className={leads ? BTN : BTN_PRIMARY} disabled={busy !== null} onClick={() => void make("code")}>{busy === "code" ? dw.devices.gettingCode : dw.devices.getCode}</button>{expired === "code" && <span role="status" className="text-xs text-dim">{dw.devices.codeExpired}</span>}</div> : (
+        <div className="flex flex-col gap-3 rounded-lg border border-hair bg-frame p-3" role="status">
+          {qrLink && <QrSvg value={qrLink} label={dw.devices.qrLabel} />}
+          <output className="font-mono text-2xl font-semibold tracking-widest text-strong select-all">{`${code.code.slice(0, 3)} ${code.code.slice(3)}`}</output>
+          {left && <p className="text-xs text-dim">{dw.devices.expiresIn(left)}</p>}
+          <div className="flex flex-wrap gap-2">
+            {qrLink && <button type="button" className={BTN} onClick={() => void copy(qrLink).then((ok) => { if (ok) setCopied("link"); })}><Copy size={14} aria-hidden="true" />{copied === "link" ? dw.devices.copied : dw.devices.copyLink}</button>}
+            {code.for_pc && <button type="button" className={BTN} onClick={() => void copy(code.for_pc!).then((ok) => { if (ok) setCopied("pc"); })}><Copy size={14} aria-hidden="true" />{copied === "pc" ? dw.devices.copied : dw.devices.copyForPc}</button>}
+            <button type="button" className={BTN} disabled={busy !== null} onClick={() => void make("code")}><RefreshCw size={14} aria-hidden="true" />{dw.devices.newCode}</button>
+            <button type="button" className={BTN_DANGER} disabled={busy !== null} onClick={() => void cancel({ code: code.code })}>{dw.devices.cancelCode}</button>
+          </div>
+          {copied === "pc" && <p className="text-xs text-dim">{dw.devices.copiedForPc}</p>}
+        </div>
+      )}
+      {failed?.of === "code" && <p role="alert" className="text-xs text-blocked">{failed.message}</p>}
+    </div>
+  );
+  const link = offer === null ? <div className="flex flex-wrap items-center gap-2"><button type="button" className={leads ? BTN_PRIMARY : BTN} disabled={busy !== null} onClick={() => void make("link")}>{busy === "link" ? dw.devices.gettingCode : dw.devices.relayOfferBtn}</button>{expired === "link" && <span role="status" className="text-xs text-dim">{dw.devices.codeExpired}</span>}</div> : (
+    <div className="flex flex-col gap-2.5 self-stretch rounded-lg border border-hair bg-frame p-3" role="status">
+      <p className="text-sm text-strong">{dw.devices.scan}</p>
+      <QrSvg value={offer.url} label={dw.devices.relayQrLabel} size={196} />
+      {offerLeft && <p className="text-xs text-dim">{dw.devices.expiresIn(offerLeft)}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={BTN} onClick={() => void copy(offer.url).then((ok) => { if (ok) setCopied("relay"); })}><Copy size={14} aria-hidden="true" />{copied === "relay" ? dw.devices.copied : dw.devices.copyLink}</button>
+        <button type="button" className={BTN} disabled={busy !== null} onClick={() => void make("link")}><RefreshCw size={14} aria-hidden="true" />{dw.devices.newCode}</button>
+      </div>
+    </div>
+  );
+  // one that is blocked is told only where nothing else leads here
+  const offers = told && relay && relayDirect && (relay.blocked === null || leads) ? relay : null;
+  const relayWay = (offers || step) && (
+    <div className="flex flex-col items-start gap-2.5">
+      {(!leads || isOnline) && <p className="text-xs font-semibold text-strong">{dw.devices.relayOfferTitle}</p>}
+      {offers && <RelayWay relay={offers} first={leads} {...{ closesGate }} only={onlyRelay} busy={busy !== null} failed={failed?.of === "relay" ? failed.message : null} turnOn={() => void turnOn()}>{link}</RelayWay>}
+      {failed?.of === "link" && <p role="alert" className="text-xs text-blocked">{failed.message}</p>}
+      {/* as the relay comes on it ends the code of another way */}
+      {leads && !step && <button type="button" className="py-1 text-xs text-accent hover:underline disabled:opacity-50 touch:min-h-11" disabled={busy !== null || relay?.phase === "connecting"} onClick={() => setOther(true)}>{dw.devices.otherWays}</button>}
+      {step && <TailscaleStep at={own.address} access={access ?? null} onAccess={setAccess} />}
+      {step && other && <p className="text-xs text-dim">{dw.devices.noWifi}</p>}
+    </div>
+  );
 
   return (
     <Window title={dw.devices.addConnection} wide onClose={onClose}>
-      <div className="flex-none px-5 pt-1"><div role="tablist" className="flex gap-0.5 rounded-md border border-hair bg-input p-0.5">{(["code", "address"] as const).map((id) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`min-h-8 flex-1 rounded-sm px-2.5 text-xs touch:min-h-10 ${tab === id ? "bg-tab font-medium text-strong shadow-card" : "text-dim hover:text-text"}`}>{id === "code" ? dw.devices.tabCode : dw.devices.tabAddress}</button>)}</div></div>
+      <div className="flex-none px-5 pt-1"><div role="tablist" className="flex gap-0.5 rounded-md border border-hair bg-input p-0.5">{(["code", "address"] as const).map((id) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => turnTo(id)} className={`min-h-8 flex-1 rounded-sm px-2.5 text-xs touch:min-h-10 ${tab === id ? "bg-tab font-medium text-strong shadow-card" : "text-dim hover:text-text"}`}>{id === "code" ? dw.devices.tabCode : dw.devices.tabAddress}</button>)}</div></div>
       <div className="scrolls flex flex-1 flex-col gap-4 px-5 py-4">
         {tab === "code" ? <>
-          <div className="flex flex-col gap-3">
-            <p className="text-xs text-dim">{dw.devices.enterCodeHint}</p>
-            {code === null ? <div className="flex flex-wrap items-center gap-2"><button type="button" className={BTN_PRIMARY} disabled={busy !== null} onClick={() => void make("code")}>{busy === "code" ? dw.devices.gettingCode : dw.devices.getCode}</button>{codeExpired && <span role="status" className="text-xs text-dim">{dw.devices.codeExpired}</span>}</div> : (
-              <div className="flex flex-col gap-3 rounded-lg border border-hair bg-frame p-3" role="status">
-                {qrLink && <QrSvg value={qrLink} label={dw.devices.qrLabel} />}
-                <output className="font-mono text-2xl font-semibold tracking-widest text-strong select-all">{`${code.code.slice(0, 3)} ${code.code.slice(3)}`}</output>
-                {left && <p className="text-xs text-dim">{dw.devices.expiresIn(left)}</p>}
-                <div className="flex flex-wrap gap-2">
-                  {qrLink && <button type="button" className={BTN} onClick={() => void copy(qrLink).then((ok) => { if (ok) setCopied("link"); })}><Copy size={14} aria-hidden="true" />{copied === "link" ? dw.devices.copied : dw.devices.copyLink}</button>}
-                  {code.for_pc && <button type="button" className={BTN} onClick={() => void copy(code.for_pc!).then((ok) => { if (ok) setCopied("pc"); })}><Copy size={14} aria-hidden="true" />{copied === "pc" ? dw.devices.copied : dw.devices.copyForPc}</button>}
-                  <button type="button" className={BTN} disabled={busy !== null} onClick={() => void make("code")}><RefreshCw size={14} aria-hidden="true" />{dw.devices.newCode}</button>
-                  <button type="button" className={BTN_DANGER} disabled={busy !== null} onClick={() => void cancel({ code: code.code })}>{dw.devices.cancelCode}</button>
-                </div>
-                {copied === "pc" && <p className="text-xs text-dim">{dw.devices.copiedForPc}</p>}
-              </div>
-            )}
-            {failed?.of === "code" && <p role="alert" className="text-xs text-blocked">{failed.message}</p>}
-          </div>
-          {relayOnline && (
-            <div className="flex flex-col gap-2.5 border-t border-hair pt-3">
-              <p className="text-xs font-semibold text-strong">{dw.devices.relayOfferTitle}</p>
-              {offer === null ? <div><button type="button" className={BTN} disabled={busy !== null} onClick={() => void make("link")}>{busy === "link" ? dw.devices.gettingCode : dw.devices.relayOfferBtn}</button></div> : (
-                <div className="flex flex-col gap-2.5 rounded-lg border border-hair bg-frame p-3" role="status">
-                  <QrSvg value={offer.url} label={dw.devices.relayQrLabel} size={132} />
-                  {offerLeft && <p className="text-xs text-dim">{dw.devices.expiresIn(offerLeft)}</p>}
-                  <div className="flex flex-wrap gap-2">
-                    <button type="button" className={BTN} onClick={() => void copy(offer.url).then((ok) => { if (ok) setCopied("relay"); })}><Copy size={14} aria-hidden="true" />{copied === "relay" ? dw.devices.copied : dw.devices.copyLink}</button>
-                    <button type="button" className={BTN} disabled={busy !== null} onClick={() => void make("link")}><RefreshCw size={14} aria-hidden="true" />{dw.devices.newCode}</button>
-                  </div>
-                </div>
-              )}
-              {failed?.of === "link" && <p role="alert" className="text-xs text-blocked">{failed.message}</p>}
-            </div>
-          )}
+          {news && !code && !offer && <p role="status" className="text-xs text-done">{news}</p>}
+          {!told ? <p role="status" className="text-xs text-dim">{dw.devices.loading}</p> : leads ? <>{relayWay}{!shut && <>{relayWay && <hr className="border-hair" />}{codeWay}</>}</> : <>{codeWay}{relayWay && <hr className="border-hair" />}{relayWay}</>}
+          {selfPaired && <p role="status" className="text-xs text-done">{dw.devices.selfFirst}</p>}
         </> : <>
-          {(noTailscale === "missing" || noTailscale === "stopped") && <div className="flex flex-col items-start gap-2 border-b border-hair pb-4">
-            <p className="text-xs text-dim">{noTailscale === "missing" ? dw.devices.noTailscale : dw.devices.tailscaleOff}</p>
-            {noTailscale === "missing" && <a className={BTN} href={`https://tailscale.com/download${({ darwin: "/mac", win32: "/windows", linux: "/linux" } as Record<string, string>)[tailscale?.platform ?? ""] ?? ""}`} target="_blank" rel="noreferrer">{dw.devices.getTailscale}</a>}
-          </div>}
+          {isStep(access) && <div className="flex flex-col items-start gap-2 border-b border-hair pb-4"><TailscaleStep at={own.address} access={access!} onAccess={setAccess} /></div>}
           <form className="flex flex-col gap-2.5" onSubmit={(e) => void submitAddress(e)}>
             <p className="text-xs text-dim">{dw.devices.addressDesc}</p>
             <label className="flex flex-col gap-1 text-xs font-medium text-strong">{dw.devices.pcAddress}<input className={INPUT} type="url" inputMode="url" value={addr} placeholder="https://my-pc.example.com" autoComplete="off" spellCheck={false} autoCapitalize="off" autoCorrect="off" onChange={(e) => { if (codeInputRef.current) codeInputRef.current.value = ""; asked.current = null; setAddrError(null); setAddrDone(null); setAddr(e.target.value); }} /></label>

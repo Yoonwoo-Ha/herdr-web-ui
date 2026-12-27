@@ -7894,6 +7894,13 @@ export const WAYS: Ways = {
     equal(await page.getByRole("link", { name: "Back to the earlier screens" }).count(), first ? 1 : 0);
     for (const [step, heading] of [["Install an agent", "Agents"], ["Connect your phone", "PCs & devices"]] as const) {
       await page.getByRole("link", { name: step }).click();
+      if (step === "Connect your phone") {
+        // the window for it is open already, over the page it belongs to
+        const connect = page.getByRole("dialog", { name: "Add a connection" });
+        await see(connect);
+        await page.keyboard.press("Escape");
+        await gone(connect);
+      }
       await see(settings.getByRole("heading", { name: heading, level: 1 }));
       await page.keyboard.press("Escape");
       await gone(settings);
