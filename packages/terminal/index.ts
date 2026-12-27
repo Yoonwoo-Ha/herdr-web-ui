@@ -77,6 +77,8 @@ export interface TerminalOptions extends Look, TypingOptions {
   whole: () => boolean;
   /** the agent waits with a question, as its status tells: all that is known of its mouse where the runtime keeps the old lines */
   asks: () => boolean;
+  /** to let go of a mark copies it; else it stays there, and no move of the mouse takes it away */
+  copiesMarks: () => boolean;
   /** moves the old lines where the runtime keeps them, so many rows down, or up with a minus */
   lines: (by: number) => unknown;
   /** whether the program marks text under the mouse by itself (OpenCode, within the panel a drag begins in) */
@@ -325,6 +327,10 @@ export function openTerminal(host: HTMLElement, options: TerminalOptions) {
     pressed = { cell: cellAt(event), click: reads && !forced && !link && !text.hasSelection() ? { ctrlKey, metaKey, altKey, shiftKey } : null };
     if (reads) Object.defineProperty(event, mac ? "altKey" : "shiftKey", { value: true });
   }, { capture: true });
+  // a program that hears of each move, as herdr 1 does, takes the mark away with the first
+  // what the browser's own menu has copied is done with, and the next Ctrl+C is the program's; not in the midst of a mark
+  on(host, "copy", () => { if (!options.copiesMarks() && !pressed) setTimeout(() => term.clearSelection()); });
+  on(host, "mousemove", (event) => { if (event.buttons === 0 && !options.copiesMarks() && text.hasSelection() && holds(event)) event.stopPropagation(); }, { capture: true });
   on(window, "blur", () => { pressed = null; });
   on(window, "mouseup", (event) => {
     const press = pressed;

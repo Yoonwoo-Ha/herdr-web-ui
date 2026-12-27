@@ -70,6 +70,8 @@ export interface Opened {
   whole: () => boolean;
   /** Its agent waits with a question. */
   asks: () => boolean;
+  /** To let go of a mark copies it; else it stays there until somebody does. */
+  copies: () => boolean;
   link: (target: Link) => void;
   /** What its agent has said last. */
   said: (over: AbortSignal) => Promise<readonly string[]>;
@@ -216,7 +218,7 @@ export class TerminalBox {
   constructor(private readonly box: HTMLElement, private readonly host: HTMLElement, private readonly opened: Opened) {
     this.view = openTerminal(host, {
       font: settings.font, size: this.#size, lineHeight: settings.lineHeight, colors: colorsNow(), wheelSpeed: settings.wheelSpeed, pictures: settings.pictures ?? opened.keeps, touch,
-      pc: opened.pc, pane: opened.pane, agent: opened.agent, whole: opened.whole, asks: opened.asks, lines: this.#lines, marksItself: this.#marksItself,
+      pc: opened.pc, pane: opened.pane, agent: opened.agent, whole: opened.whole, asks: opened.asks, copiesMarks: opened.copies, lines: this.#lines, marksItself: this.#marksItself,
       key: () => true,
       held: () => this.#shown.latch.held,
       used: () => this.pressed(),
@@ -448,7 +450,7 @@ export class TerminalBox {
     if (touch || !this.opened.agent() || !this.line.line().types) return;
     this.#show({ marked });
     // it came later than the mouse went on
-    if (this.view.markEnds === null) this.#moved = setTimeout(() => this.#forget(), MOVED_MS);
+    if (this.view.markEnds === null && this.opened.copies()) this.#moved = setTimeout(() => this.#forget(), MOVED_MS);
     void late?.then((now) => { if (this.#shown.marked === marked) this.#show({ marked: now }); });
   }
   #forget(): void {
@@ -472,11 +474,17 @@ export class TerminalBox {
     // only of several lines can one be a part of another
     const late = text.includes("\n") ? this.#hearing?.then(as) : undefined;
     this.#offer(text, late);
-    void this.copy(text, late);
+    if (copying || this.opened.copies()) void this.copy(text, late);
   }
   /** Not all of it shows, and the PC has the rest: `text` is what is copied where that does not come. */
   async #markedLong(text: string, { text: comes, moved, keep }: Ended, copying: boolean): Promise<void> {
     const whole = comes.then(async (said) => said && this.view.taken(said.text, said.col)(await (this.#hearing ?? this.#said)));
+    if (!copying && !this.opened.copies()) {
+      this.#offer(text, whole.then((all) => all ?? text));
+      const all = await whole;
+      if (all !== null) keep(all);
+      return;
+    }
     // Safari gives up what is still to come once anything touches the clipboard, as the browser's own copy does at its end
     if (copying) await new Promise((done) => setTimeout(done));
     const done = this.copy(text, whole.then((all) => all ?? text)), mine = this.#copied, copied = await done, all = await whole;
@@ -577,7 +585,7 @@ export class TerminalBox {
     this.#long?.drop();
     if (!mouse || WHEEL.test(said)) this.#forget();
     // where the program hears of each move of the mouse, as herdr 1 does, that takes the mark away: on the way to the button too
-    else if (this.#shown.marked) this.#moved ??= setTimeout(() => this.#forget(), MOVED_MS);
+    else if (this.#shown.marked && this.opened.copies()) this.#moved ??= setTimeout(() => this.#forget(), MOVED_MS);
     if (!this.line.type(bytes, this.#shown.question !== null, whole)) return;
     const [, turned, page] = this.opened.keeps ? [] : WHEEL.exec(said) ?? [];
     if (turned || page) this.#up = Math.max(0, this.#up + (turned === "4" || page === "5" ? 1 : -1) * (page ? Math.ceil(this.view.rows / (this.view.oneRow ? 1 : HERDR_MOUSE_SCROLL_LINES)) : 1));

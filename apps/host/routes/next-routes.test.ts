@@ -1,4 +1,7 @@
 import { expect, it, spyOn } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { relayConnection, relayDevice, relayFixture } from "../relay/test-helpers.ts";
 import type { RelayStatus } from "../../../packages/protocol/protocol.ts";
 import { withTestServer } from "../server-test-helpers.ts";
@@ -18,6 +21,23 @@ it("lets nobody into /v1 without signing in, nor from another page, and answers 
   const { value } = await events.body!.getReader().read();
   expect(new TextDecoder().decode(value)).toContain('data: {"type":"all","entities":[{"kind":"pc"');
 }));
+
+it("tells that herdr copies no mark by itself, as its own settings have it by now", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "ovis-only-marks-")), config = join(folder, "config.toml");
+  writeFileSync(config, "[ui]\ncopy_on_select = false\n");
+  try {
+    await withTestServer({ token: "secret", machines: false, herdrConfigPath: config }, async ({ port }) => {
+      const first = async (): Promise<string> => {
+        const { body } = await fetch(`http://127.0.0.1:${port}/v1/events`, { headers: { authorization: "Bearer secret" } }), reader = body!.getReader(), { value } = await reader.read();
+        await reader.cancel();
+        return new TextDecoder().decode(value);
+      };
+      expect(await first()).toContain('"only_marks":true');
+      writeFileSync(config, "[ui]\ncopy_on_select = true\n");
+      expect(await first()).not.toContain("only_marks");
+    });
+  } finally { rmSync(folder, { recursive: true, force: true }); }
+});
 
 it("tells who is let in which devices are new here, and nobody else, nor of another PC", () => withTestServer({ token: "secret", machines: false }, async ({ port }) => {
   const ask = (path: string, headers: Record<string, string> = {}) => fetch(`http://127.0.0.1:${port}${path}`, { headers });
