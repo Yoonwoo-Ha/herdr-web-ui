@@ -1,7 +1,7 @@
 import type { Way } from "../client/way.ts";
 import { APP_BACK_EVENT, chooseAnotherPc, inNativeApp } from "./lib/nativeApp.ts";
 import { countBack, nextHome, nextPane, nextPc, nextShows, setReady, stillReady } from "../../apps/web/src/lib/nextShell.ts";
-import { notificationTargets } from "../../apps/web/src/lib/notificationTarget.ts";
+import { notificationTargets } from "./lib/notificationTarget.ts";
 import { nobodyChanged } from "../../apps/web/src/lib/otherClient.ts";
 import { serverIdOfPath } from "./lib/shellMode.ts";
 import { Shown } from "./shown.ts";

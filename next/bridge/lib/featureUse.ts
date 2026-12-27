@@ -5,7 +5,7 @@
  *
  * It imports none of the counters, which reach the server through the fetch that calls this.
  */
-import type { TelemetryCounter } from "../../../../packages/protocol/telemetry.ts";
+import type { TelemetryCounter } from "../../../packages/protocol/telemetry.ts";
 
 /** POST to each path; `:id` stands for one segment. */
 export const FEATURE_REQUESTS: Readonly<Record<string, TelemetryCounter>> = {

@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { ArrowUp, Copy, Pencil, X } from "lucide-react";
 import type { AgentStatus } from "../../../../packages/protocol/protocol.ts";
 import type { PendingMessageView } from "../lib/pendingMessages.ts";
-import { copyText } from "../lib/clipboard.ts";
+import { copyText } from "../../../../next/bridge/lib/clipboard.ts";
 import { grokQueueNote, openCodeRefusalNote, startingName, submitNote } from "../lib/compose.ts";
 import { useT, type Vars } from "../lib/i18n.ts";
 import { CHAT_BUBBLE_BASE_CLS } from "./chatClasses.ts";

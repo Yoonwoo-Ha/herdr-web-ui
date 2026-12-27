@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ComponentType } from "react";
 import { ExternalLink as ExternalLinkIcon, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from "lucide-react";
 import type { PullRequestOverviewItem } from "../../../../packages/protocol/pull-request.ts";
-import { ExternalLink } from "../lib/externalLink.ts";
+import { ExternalLink } from "../../../../next/bridge/lib/externalLink.ts";
 import { useT } from "../lib/i18n.ts";
 import { useMachineId } from "../lib/machineContext.tsx";
 import { useShownCount } from "../lib/usageCounters.ts";

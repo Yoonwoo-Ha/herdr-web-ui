@@ -4,7 +4,7 @@ import { useLocale, useT } from "../lib/i18n.ts";
 import { SignInError } from "../../../../packages/account/signin.ts";
 import type { AccountSession } from "../../../../packages/account/store.ts";
 import { useLinkPageSignIn } from "../lib/account/useLinkPageSignIn.ts";
-import { ExternalLink } from "../lib/externalLink.ts";
+import { ExternalLink } from "../../../../next/bridge/lib/externalLink.ts";
 import { PROVIDER_NAMES, providerChoice } from "../lib/account/providerNames.ts";
 import { AccountSignIn } from "./AccountPcs.tsx";
 import { linkAddress } from "./AccountSection.tsx";

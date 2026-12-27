@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { act } from "react";
 
 import type { ConversationPart, ConversationTurn, OmoTaskResult } from "../../../../packages/protocol/protocol.ts";
-import * as clipboard from "../lib/clipboard.ts";
+import * as clipboard from "../../../../next/bridge/lib/clipboard.ts";
 import { ChatRowMemoryContext, chatRowMemory, type ChatRowMemory } from "../lib/chatRowState.tsx";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { SettingsProvider } from "../lib/settings.ts";

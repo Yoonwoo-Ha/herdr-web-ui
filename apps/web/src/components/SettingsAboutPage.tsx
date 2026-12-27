@@ -18,7 +18,7 @@ import { useRuntimeMove } from "./RuntimeMove.tsx";
 import { HerdrUpdateControls, PreviewAppUpdate, UpdateControls } from "./UpdateControls.tsx";
 import { TelemetryControls } from "./TelemetryControls.tsx";
 import { DeviceTimingRow } from "./DeviceTimingRow.tsx";
-import { ExternalLink } from "../lib/externalLink.ts";
+import { ExternalLink } from "../../../../next/bridge/lib/externalLink.ts";
 
 const RUNTIME_HELP = "https://github.com/ovis-sh/ovis/blob/main/docs/guide.md#herdr-app-terminals";
 

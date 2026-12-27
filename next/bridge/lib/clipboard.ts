@@ -1,7 +1,7 @@
-import { CLIPBOARD_PLUGIN, callNative, hasNativeMethod } from "../../../../next/bridge/lib/nativeApp.ts";
+import { CLIPBOARD_PLUGIN, callNative, hasNativeMethod } from "./nativeApp.ts";
 import type { Osc52Reservation } from "./osc52Clipboard.ts";
-import type { Translate } from "../../../../next/bridge/lib/i18n/translate.ts";
-import { getTransport } from "../../../../next/bridge/lib/transport.ts";
+import type { Translate } from "./i18n/translate.ts";
+import { getTransport } from "./transport.ts";
 
 /**
  * OS and runtime clipboard adapters. Native iOS and Android shells expose `OvisClipboard`

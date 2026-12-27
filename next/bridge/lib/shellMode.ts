@@ -32,7 +32,7 @@ export function shellServiceWorker(pathname: string): { script: string; scope: s
   return { script: `${scope}sw.js`, scope };
 }
 
-/** apps/web/public/sw.js's FILES, the one cache its keepShell never retires (any other is deleted), and the one the page fills itself (lib/userFonts.ts) */
+/** apps/web/public/sw.js's FILES, the one cache its keepShell never retires (any other is deleted), and the one the page fills itself (apps/web/src/lib/userFonts.ts) */
 export const FILES_CACHE = "ovis-files-v1";
 
 /**

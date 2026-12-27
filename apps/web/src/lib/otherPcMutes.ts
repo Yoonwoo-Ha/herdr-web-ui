@@ -5,7 +5,7 @@
  */
 import { machinePath, paneStorageId, type Machine } from "../../../../packages/protocol/machines.ts";
 import { parsePreferencesConflict, type PreferencesPut, type SharedPreferences } from "../../../../packages/protocol/preferences.ts";
-import { apiFetch } from "./host.ts";
+import { apiFetch } from "../../../../next/bridge/lib/host.ts";
 import { currentPaneMutes, prunePaneMutes, setPaneMutes, subscribePaneMutes, togglePaneMute } from "./paneMutes.ts";
 import { otherPcServer } from "./relay/otherPcs.ts";
 

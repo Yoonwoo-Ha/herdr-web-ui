@@ -7,12 +7,12 @@ import { ExternalLink, Link2, Share2 } from "lucide-react";
 
 import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
 import { LONG_PRESS_CLICK_MS, LONG_PRESS_MS, LONG_PRESS_SLOP } from "./TabStrip.tsx";
-import { copyText } from "../lib/clipboard.ts";
+import { copyText } from "../../../../next/bridge/lib/clipboard.ts";
 import { useT } from "../lib/i18n.ts";
 import { inAndroidApp } from "../../../../next/bridge/lib/nativeApp.ts";
-import { inIosHomeScreenApp } from "../lib/safariLinks.ts";
+import { inIosHomeScreenApp } from "../../../../next/bridge/lib/safariLinks.ts";
 import { useSettingsSelector } from "../lib/settingsSelectors.ts";
-import { openExternal } from "../lib/externalLink.ts";
+import { openExternal } from "../../../../next/bridge/lib/externalLink.ts";
 
 export function pressedLink(event: MouseEvent): HTMLAnchorElement | null {
   // Android ends a dragged text selection with a contextmenu typed "mouse": that is the selection's, not the link's

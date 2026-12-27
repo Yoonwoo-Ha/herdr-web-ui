@@ -3,7 +3,7 @@ import { Copy, RefreshCw } from "lucide-react";
 
 import "./CompactPair.css";
 
-import { copyText } from "../lib/clipboard.ts";
+import { copyText } from "../../../../next/bridge/lib/clipboard.ts";
 import { useT } from "../lib/i18n.ts";
 import { QrCode } from "./QrCode.tsx";
 

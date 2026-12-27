@@ -5,7 +5,7 @@ import "./TerminalInput.css";
 import { readTerminalDraft, writeTerminalDraft, TERMINAL_LINE_LIMIT, subscribeTerminalDraft, terminalDraftSending, setTerminalDraftSending, acknowledgeTerminalDraft, terminalDraftVersion } from "../lib/terminalDraft.ts";
 
 import { AttachmentTooLargeError, assertAttachable } from "../lib/api.ts";
-import { canReadClipboardFiles, canReadClipboardText, clipboardReadRefusal, readClipboardContent } from "../lib/clipboard.ts";
+import { canReadClipboardFiles, canReadClipboardText, clipboardReadRefusal, readClipboardContent } from "../../../../next/bridge/lib/clipboard.ts";
 import { useT } from "../lib/i18n.ts";
 import { CONTROL_CHARACTER, plainError } from "../lib/paneTerminalShared.ts";
 

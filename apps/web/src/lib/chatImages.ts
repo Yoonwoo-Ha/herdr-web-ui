@@ -1,6 +1,6 @@
 import { machinePath } from "../../../../packages/protocol/machines.ts";
 import type { ConversationPart } from "../../../../packages/protocol/protocol.ts";
-import { host } from "./host.ts";
+import { host } from "../../../../next/bridge/lib/host.ts";
 import type { Translate } from "./i18n.ts";
 import { attachmentFileName, mentionFileName } from "./imageViewer.ts";
 import { folderPattern, pasteFolder } from "./pasteFolders.ts";

@@ -3,7 +3,7 @@
  * server, as with hidden PCs (lib/hiddenMachines.ts): each device keeps its own order.
  */
 
-import { createKept } from "./kept.ts";
+import { createKept } from "../../../../next/bridge/lib/kept.ts";
 import { serverIdOfPath, shellMode } from "../../../../next/bridge/lib/shellMode.ts";
 
 interface HasId { id: string }

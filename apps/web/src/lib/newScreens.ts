@@ -11,7 +11,7 @@ import { LANGUAGE_SETTINGS, resolveLanguage } from "../../../../next/bridge/lib/
 import { inNativeApp } from "../../../../next/bridge/lib/nativeApp.ts";
 import { SHOWN } from "./nextKept.ts";
 import { goTo, inBuild, NEW_PAGE, newHere, nextAddress, nextHome } from "./nextShell.ts";
-import { SETTINGS_STORAGE_KEY } from "./settingsKey.ts";
+import { SETTINGS_STORAGE_KEY } from "../../../../next/bridge/lib/settingsKey.ts";
 
 /** As the new screens name them (next/protocol/first.ts). */
 export const NAMES = { FIRST: "ovis-new-first", SCREENS: "ovis:screens", VISIT: "ovis:next-stay", TODAY: "today" } as const;

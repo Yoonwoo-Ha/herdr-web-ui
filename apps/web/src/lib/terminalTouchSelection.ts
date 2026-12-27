@@ -1,4 +1,4 @@
-import { copyText } from "./clipboard.ts";
+import { copyText } from "../../../../next/bridge/lib/clipboard.ts";
 import { cancelPulseSelection, pulseSelection } from "./copyPulse.ts";
 import { fitLineHeight } from "../../../../packages/terminal/terminalLineHeight.ts";
 import { pinchFontSize } from "./pinchFontSize.ts";

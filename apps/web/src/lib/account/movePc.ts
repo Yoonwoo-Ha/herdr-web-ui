@@ -1,7 +1,7 @@
 import { bytesToHex } from "@noble/hashes/utils.js";
 import type { AccountMoveAnswer, AccountMoveRequest, AccountMoveStatus } from "../../../../../packages/protocol/protocol.ts";
 import { importPublicKey } from "../../../../../packages/mux/relay-e2ee.ts";
-import { apiFetch } from "../host.ts";
+import { apiFetch } from "../../../../../next/bridge/lib/host.ts";
 import { pcAccountStatus } from "./join.ts";
 import { ownPcProof } from "../../../../../packages/account/pcProof.ts";
 import { type AccountService, indexedAccountService } from "../../../../../packages/account/service.ts";

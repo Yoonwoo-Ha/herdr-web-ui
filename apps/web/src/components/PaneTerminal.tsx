@@ -10,7 +10,7 @@ import { useMachineSessions } from "../lib/machineSessionContext.tsx";
 import { ViewportIntentGate } from "../lib/viewportIntent.ts";
 import { PaneCachedContext, PaneWatchedContext, PanePresentedContext, PaneFollowContext, PaneShownContext, PaneTerminalContext, PaneSubmitContext } from "../lib/paneSubmitContext.ts";
 import { NO_MODIFIER_LATCH, NO_STICKY_MODIFIERS, releaseLatched, type ModifierLatch, type StickyModifiers } from "../../../../packages/terminal/keys.ts";
-import { copyText } from "../lib/clipboard.ts";
+import { copyText } from "../../../../next/bridge/lib/clipboard.ts";
 import { EMPTY_DRAFT, draftIsEmpty, type InputDraft } from "../lib/draft.ts";
 import { useReconnectGrace } from "../lib/reconnectGrace.ts";
 import { messageQueues } from "../lib/messageQueue.ts";

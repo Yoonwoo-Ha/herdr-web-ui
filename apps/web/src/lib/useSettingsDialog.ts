@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AppLink } from "./deepLink.ts";
+import type { AppLink } from "../../../../next/bridge/lib/deepLink.ts";
 import { keyboardTypingField } from "../../../../packages/terminal/keyboard.ts";
 import { takeMoveProgress } from "./moveProgressRequest.ts";
 import { endVisit, leadTo, stayHere, toGuide, visiting } from "./newScreens.ts";

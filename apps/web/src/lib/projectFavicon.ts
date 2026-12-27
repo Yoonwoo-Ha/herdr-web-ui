@@ -1,5 +1,5 @@
 import { ApiError } from "@ovis/sdk/host";
-import { host } from "./host.ts";
+import { host } from "../../../../next/bridge/lib/host.ts";
 
 export function faviconKey(machineId: string, root: string): string {
   return `${machineId}\u0000${root}`;

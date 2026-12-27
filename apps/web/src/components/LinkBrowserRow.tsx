@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Compass } from "lucide-react";
 
-import { linkBrowsers, type LinkBrowserChoices } from "../lib/externalLink.ts";
+import { linkBrowsers, type LinkBrowserChoices } from "../../../../next/bridge/lib/externalLink.ts";
 import { useT } from "../lib/i18n.ts";
 import { SettingsRow, SettingsSelect } from "./SettingsControls.tsx";
 

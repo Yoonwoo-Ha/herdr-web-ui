@@ -1,7 +1,7 @@
-import { isMachinePath } from "../../../../packages/protocol/machines.ts";
+import { isMachinePath } from "../../../packages/protocol/machines.ts";
 import type { OvisTransport } from "@ovis/sdk/host";
 import { countRequest } from "./featureUse.ts";
-import { getTransport, type Transport } from "../../../../next/bridge/lib/transport.ts";
+import { getTransport, type Transport } from "./transport.ts";
 
 /** Scope request metadata to the current server. Native and relay pages both change transports at runtime. */
 function request(page: Transport, url: string, init?: RequestInit): Promise<Response> {

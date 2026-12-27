@@ -3,7 +3,7 @@ import { ACCOUNT_SIGN_OUT_EVENT } from "../../../../../packages/account/service.
 import { ACCOUNT_SESSION_EVENT, indexedAccountStore, watchAccountWrites } from "../../../../../packages/account/store.ts";
 import { fromBase64Url } from "../../../../../packages/crypto/base64url.ts";
 import type { Machine } from "../../../../../packages/protocol/machines.ts";
-import { apiFetch } from "../host.ts";
+import { apiFetch } from "../../../../../next/bridge/lib/host.ts";
 import { usePageVisible } from "../visibility.ts";
 import { OtherPcs } from "../relay/otherPcs.ts";
 import { notifySavedDeviceWrite, type ShellDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";

@@ -8,7 +8,7 @@
  * hyphen and the workspace's name as a short slug: readable, and a check, since herdr's ids are
  * short counters a new session can hand out again.
  */
-import type { SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
+import type { SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 
 export type LinkView = "chat" | "terminal";
 

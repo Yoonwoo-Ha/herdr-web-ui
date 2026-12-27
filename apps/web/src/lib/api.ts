@@ -15,7 +15,7 @@ import { t } from "./i18n.ts";
 import { chatReadDeadlineMs, withChatReadDeadline } from "./chatReadDeadline.ts";
 import { movingHerdrFocus } from "./followFocus.ts";
 import { observeWaitingClock, waitingKey } from "./sentWaiting.ts";
-import { host } from "./host.ts";
+import { host } from "../../../../next/bridge/lib/host.ts";
 import { ApiError, conversationUrl, type ConversationPage } from "@ovis/sdk/host";
 
 export const { getJson, postJson, sendJson, errorFrom } = host.http;

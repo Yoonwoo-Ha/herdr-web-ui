@@ -23,7 +23,7 @@ import { CommandToCopy } from "./CommandToCopy.tsx";
 import { RelayTab, type RelayAccount } from "./ConnectPhoneRelayTab.tsx";
 import { PhonePanel } from "./PhonePanel.tsx";
 import { SettingsQuery } from "./SettingsControls.tsx";
-import { ExternalLink } from "../lib/externalLink.ts";
+import { ExternalLink } from "../../../../next/bridge/lib/externalLink.ts";
 import { TOUCH_QUERY, type SharedCode, CodeRoute } from "./ConnectPhoneParts.tsx";
 import { UiDialog, UiDialogBody, UiDialogHeader } from "./ui/Dialog.tsx";
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Gauge } from "lucide-react";
 import { LOCAL_MACHINE } from "../../../../packages/protocol/machines.ts";
-import { copyText } from "../lib/clipboard.ts";
+import { copyText } from "../../../../next/bridge/lib/clipboard.ts";
 import { readDeviceTimingReport, subscribeDeviceTimings } from "../lib/deviceTimings.ts";
 import { useT } from "../lib/i18n.ts";
 import { tally, usageCounters, useShownCount } from "../lib/usageCounters.ts";

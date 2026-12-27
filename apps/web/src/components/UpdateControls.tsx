@@ -17,7 +17,7 @@ import { SettingsBare, SettingsRow, Toggle } from "./SettingsControls.tsx";
 import "./Machines.css";
 import "./UpdateControls.css";
 import { useLocale, useT, type Translate } from "../lib/i18n.ts";
-import { ExternalLink } from "../lib/externalLink.ts";
+import { ExternalLink } from "../../../../next/bridge/lib/externalLink.ts";
 
 const BLOCKED_REASONS: ReadonlyArray<{ is: (reason: string) => boolean; words: (t: Translate) => string }> = [
   { is: (reason) => reason === "Start with bun run start or the herdr plugin to enable updates.", words: (t) => t("Start with bun run start or the herdr plugin to enable updates.") },

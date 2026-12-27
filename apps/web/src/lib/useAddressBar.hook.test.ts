@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, jest, mock } fr
 import { act, createElement, Fragment, useLayoutEffect, useReducer } from "react";
 import { flushSync } from "react-dom";
 import { openPage, type Page } from "./page.fixture.ts";
-import { readLink } from "./deepLink.ts";
+import { readLink } from "../../../../next/bridge/lib/deepLink.ts";
 import { FILE_PREVIEW_KEY, sheetStep as sheetTraversal } from "./historyKeys.ts";
 import * as settingsHistory from "./settingsHistory.ts";
 import * as sheetHistory from "./sheetHistory.ts";

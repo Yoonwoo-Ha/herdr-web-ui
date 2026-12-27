@@ -118,7 +118,7 @@ public class OvisPushPlugin: CAPPlugin, CAPBridgedPlugin, NotificationHandlerPro
         return Home.alertsPc(shown.webView?.url, current: PCStore.current, appOrigin: PCStore.shellOrigin)
     }
 
-    /// `renew`: the page has its PC drop the endpoints it had before (`earlier` in the answer, apps/web/src/lib/push.ts
+    /// `renew`: the page has its PC drop the endpoints it had before (`earlier` in the answer, next/bridge/lib/push.ts
     /// subscribeApp), so one that grows old is replaced before the relay drops it. A page that does not say so keeps the
     /// old one: its PC would ring twice.
     @objc func subscribe(_ call: CAPPluginCall) {

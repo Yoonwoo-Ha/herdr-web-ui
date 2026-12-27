@@ -1,7 +1,7 @@
 import { Popover } from "@base-ui/react/popover";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { browserStorage as storage, finishHints, FIRST_HINTS_KEY, hintsPending } from "../lib/firstHints.ts";
+import { browserStorage as storage, finishHints, FIRST_HINTS_KEY, hintsPending } from "../../../../next/bridge/lib/firstHints.ts";
 import { useT } from "../lib/i18n.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";

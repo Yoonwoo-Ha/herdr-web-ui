@@ -4,7 +4,7 @@ import { join } from "node:path";
 import * as first from "../../../../next/protocol/first.ts";
 import { meant } from "../../../../next/protocol/old-link.ts";
 import type { Workspace } from "../../../../next/protocol/v1.ts";
-import { linkSearch, readLink, resolveLink } from "./deepLink.ts";
+import { linkSearch, readLink, resolveLink } from "../../../../next/bridge/lib/deepLink.ts";
 import { endVisit, leadTo, NAMES, newAddress, openNew, spoken } from "./newScreens.ts";
 
 const shows = (address: string): string | null => newAddress(new URL(address, "https://pc.example"));

@@ -6,7 +6,7 @@ import { newRecordId, signSafetyRecord } from "../../../../../packages/crypto/ac
 import { drivenHere, LOCAL_MACHINE, machinePath } from "../../../../../packages/protocol/machines.ts";
 import type { PairedDevice } from "../../../../../packages/protocol/protocol.ts";
 import { fetchMachines } from "../api.ts";
-import { apiFetch } from "../host.ts";
+import { apiFetch } from "../../../../../next/bridge/lib/host.ts";
 import { shellAccountActions } from "./hostedSignIn.ts";
 import type { RegisteredDevice } from "../../../../../packages/account/registeredDevices.ts";
 import { indexedAccountService, type AccountService } from "../../../../../packages/account/service.ts";

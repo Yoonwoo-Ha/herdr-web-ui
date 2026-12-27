@@ -13,7 +13,7 @@ import { refreshConnectedPcs, removableInAccount } from "../lib/account/removeDe
 import { indexedAccountService } from "../../../../packages/account/service.ts";
 import { AccountServiceError, sameSignIn, SignedOutError } from "../../../../packages/account/service-wire.ts";
 import { indexedAccountStore, type AccountSession } from "../../../../packages/account/store.ts";
-import { ExternalLink } from "../lib/externalLink.ts";
+import { ExternalLink } from "../../../../next/bridge/lib/externalLink.ts";
 import { currentLocale, useT } from "../lib/i18n.ts";
 import { useIntervalRead } from "../lib/useIntervalRead.ts";
 import { availableFrom } from "../lib/account/methodSettling.ts";

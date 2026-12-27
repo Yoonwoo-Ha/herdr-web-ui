@@ -3,7 +3,7 @@ import { useMemo, type Dispatch, type SetStateAction } from "react";
 import type { SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import { LOCAL_MACHINE, paneStorageId, type Machine } from "../../../../packages/protocol/machines.ts";
 import { ApiError } from "@ovis/sdk/host";
-import { host } from "./host.ts";
+import { host } from "../../../../next/bridge/lib/host.ts";
 import { layoutActions } from "./layoutActions.ts";
 import { storedBackgroundFolded, storedWorktreeCollapsed } from "../components/SidebarParts.tsx";
 import type { PaneActions } from "../components/PaneCanvas.tsx";

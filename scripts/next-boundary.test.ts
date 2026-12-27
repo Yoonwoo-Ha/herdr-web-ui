@@ -14,7 +14,7 @@ import { fail, files, importClosure, isTestCode, read, repo, stripComments } fro
  * What both clients load stands in next/bridge/lib/: packages and itself, so that it stays as the old client goes. Its
  * tests hold it against the PC and the relay it talks to.
  */
-const TERMINAL = "packages/terminal/index.ts", BRIDGE = "next/bridge/", BRIDGE_PACKAGES = ["account", "protocol"], LIB = `${BRIDGE}lib/`, LIB_PACKAGES = [...BRIDGE_PACKAGES, "crypto", "mux"];
+const TERMINAL = "packages/terminal/index.ts", BRIDGE = "next/bridge/", BRIDGE_PACKAGES = ["account", "protocol"], LIB = `${BRIDGE}lib/`, LIB_PACKAGES = [...BRIDGE_PACKAGES, "crypto", "mux", "sdk"];
 const MAY_IMPORT: Record<string, readonly string[]> = { protocol: [], agents: ["protocol"], server: ["protocol", "agents"], client: ["protocol"], ways: ["protocol"], bridge: ["client", "protocol"] };
 
 /** What the new screens still need of the old web client, types too, which cannot be deleted before this list is empty. */
@@ -25,6 +25,8 @@ const { dependencies, devDependencies } = JSON.parse(read("package.json")) as Re
 const PACKAGES = Object.keys({ ...dependencies, ...devDependencies });
 
 function allowed(file: string, specifier: string): boolean {
+  const workspace = /^@ovis\/([^/]+)\//.exec(specifier)?.[1];
+  if (workspace) return file.startsWith(LIB) && LIB_PACKAGES.includes(workspace);
   if (!specifier.startsWith(".")) return /^(?:node|bun):/.test(specifier) || PACKAGES.some((name) => specifier === name || specifier.startsWith(`${name}/`));
   const own = file.split("/")[1]!;
   const path = posix.normalize(posix.join(posix.dirname(file), specifier)), [root, folder] = path.split("/");
@@ -120,7 +122,8 @@ it("tells an import that stays from one that reaches over", () => {
   expect(["next/client/main.tsx", "next/server/list.ts"].map((file) => allowed(file, "../bridge/pcs.ts"))).toEqual([false, false]);
   // what both clients load knows neither of them, nor the rest of the bridge
   const lib = (specifier: string) => allowed(`${LIB}relay/transport.ts`, specifier);
-  expect(["./channel.ts", "../phone.ts", "../../../../packages/mux/relay-mux.ts"].map(lib)).toEqual([true, true, true]);
-  expect([`../../../../${still[0]!}`, "../../pcs.ts", "../../../client/way.ts", "../../../protocol/v1.ts", "../../../../packages/terminal/index.ts", "../../../../apps/host/relay/session.ts"].map(lib)).toEqual(Array(6).fill(false));
+  expect(["./channel.ts", "../phone.ts", "../../../../packages/mux/relay-mux.ts", "@ovis/sdk/host"].map(lib)).toEqual([true, true, true, true]);
+  expect([`../../../../${still[0]!}`, "../../pcs.ts", "../../../client/way.ts", "../../../protocol/v1.ts", "../../../../packages/terminal/index.ts", "../../../../apps/host/relay/session.ts", "@ovis/hc/snapshot"].map(lib)).toEqual(Array(7).fill(false));
+  expect([bridge("@ovis/sdk/host"), from("@ovis/sdk/host")]).toEqual([false, false]);
   expect(["../../../../apps/host/relay/session.ts", "../../../../apps/relay/bun.ts", "../../../../apps/web/src/App.tsx", "../../pcs.ts"].map((specifier) => allowed(`${LIB}relay/transport.test.ts`, specifier))).toEqual([true, true, false, false]);
 });

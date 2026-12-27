@@ -1,5 +1,5 @@
-// first: every module below may call a built-in older browsers lack (lib/builtins.ts)
-import "./lib/builtins.ts";
+// first: every module below may call a built-in older browsers lack (next/bridge/lib/builtins.ts)
+import "../../../next/bridge/lib/builtins.ts";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";

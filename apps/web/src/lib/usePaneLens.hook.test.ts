@@ -7,7 +7,7 @@ import { DEFAULT_SETTINGS, type Settings } from "./settings-model.ts";
 import { paneLifetimes } from "./paneLifetime.ts";
 import { usePaneLens, usePaneLensState } from "./usePaneLens.ts";
 import type { PaneView } from "./actions.ts";
-import type { NotificationTarget } from "./notificationTarget.ts";
+import type { NotificationTarget } from "../../../../next/bridge/lib/notificationTarget.ts";
 import type { TerminalPeek } from "./terminalPeek.ts";
 import { clearViewStorageCache, writeStoredView } from "./viewStorageCache.ts";
 

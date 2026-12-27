@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import type { PDFDocumentProxy, PDFPageProxy, PDFWorker, TextLayer } from "pdfjs-dist/legacy/build/pdf.mjs";
 
 import { useT } from "../lib/i18n.ts";
-import { apiFetch } from "../lib/host.ts";
+import { apiFetch } from "../../../../next/bridge/lib/host.ts";
 import { relayResourceBlobAt } from "../../../../next/bridge/lib/relay/resources.ts";
-import { ExternalLink } from "../lib/externalLink.ts";
+import { ExternalLink } from "../../../../next/bridge/lib/externalLink.ts";
 import { pageLinks, type PdfLink } from "../lib/pdfLinks.ts";
 import { PDFJS_WASM_DIR } from "../../../../packages/protocol/pdfjs-assets.ts";
 

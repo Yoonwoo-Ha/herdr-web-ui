@@ -6,7 +6,7 @@
 import { useLayoutEffect } from "react";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import type { HerdrPane, HerdrWorkspace } from "../../../../packages/protocol/protocol.ts";
-import type { AppLink, CreateDraft } from "./deepLink.ts";
+import type { AppLink, CreateDraft } from "../../../../next/bridge/lib/deepLink.ts";
 import type { SelectionMark } from "./selectionMark.ts";
 import { useAddressBar } from "./useAddressBar.ts";
 

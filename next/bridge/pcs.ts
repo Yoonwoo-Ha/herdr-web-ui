@@ -1,5 +1,5 @@
 // a page that a PC has served begins without it
-import "../../apps/web/src/lib/builtins.ts";
+import "./lib/builtins.ts";
 import { SignedOutError } from "../../packages/account/service-wire.ts";
 import { ACCOUNT_SESSION_EVENT, indexedAccountStore, watchAccountWrites } from "../../packages/account/store.ts";
 import { type AccountListing, signedInAccount } from "./lib/account/accountListing.ts";

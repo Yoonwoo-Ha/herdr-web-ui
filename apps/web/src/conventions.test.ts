@@ -226,11 +226,11 @@ describe("regular expressions", () => {
 });
 
 describe("opening outside the app", () => {
-  // apps/web/src/lib/externalLink.ts is the one way out: the place that will decide which browser a link opens in
-  const OWNER = `${web}/lib/externalLink.ts`;
+  // next/bridge/lib/externalLink.ts is the one way out: the place that will decide which browser a link opens in
+  const OWNER = within(web, "lib/externalLink.ts");
   const RAW = /["'\x60]_blank["'\x60]|\bwindow\s*\.\s*open\s*(?:\?\.\s*)?\(/gi;
 
-  it(`goes through ${web}/lib/externalLink.ts, never a raw new tab or window.open`, () => {
+  it(`goes through ${OWNER}, never a raw new tab or window.open`, () => {
     const offenders = under([web], "**/*.{ts,tsx}").filter((name) => name !== OWNER && !/\.test\./.test(name)).flatMap((file) => {
       const code = stripComments(read(file));
       return [...code.matchAll(RAW)].map((match) => `${file}:${lineOf(code, match.index)}: ${match[0]}`);

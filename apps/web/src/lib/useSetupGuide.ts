@@ -7,7 +7,7 @@ import { onSetupGuideRequest } from "./setupGuide.ts";
 import { autoOpen, otherDevice, GUIDE_STORAGE_KEY, guideStep, readGuide, readSignedIn, REOPENED, saveGuide, FIRST_RUN, type GuideEvent, type GuideState } from "./setupGuideFlow.ts";
 import { SETTINGS_STORAGE_KEY } from "./themeBoot.ts";
 import { tally, usageCounters } from "./usageCounters.ts";
-import { setupRowOn, setupRowState, USAGE_ARMED_KEY } from "./firstHints.ts";
+import { setupRowOn, setupRowState, USAGE_ARMED_KEY } from "../../../../next/bridge/lib/firstHints.ts";
 
 const storage = (): Storage | null => {
   try { return window.localStorage; } catch { return null; }

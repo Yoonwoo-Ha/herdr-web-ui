@@ -13,7 +13,7 @@ import { UiDialog } from "./ui/Dialog.tsx";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
 import type { RepoDiffFilePatch } from "../../../../packages/protocol/protocol.ts";
 import { ApiError } from "@ovis/sdk/host";
-import { copyText } from "../lib/clipboard.ts";
+import { copyText } from "../../../../next/bridge/lib/clipboard.ts";
 import { composerDrafts } from "../lib/composerDraft.ts";
 import { capturedComparison, diffNoteQuote, lineAtRow, noteOverflows } from "../lib/diffLineNotes.ts";
 import { readDiffLineDraft, readDiffTargetDraft, writeDiffLineDraft, writeDiffTargetDraft, type Writing } from "../lib/diffNoteDrafts.ts";

@@ -21,7 +21,7 @@
  */
 import { ApiError, routeMissing } from "@ovis/sdk/host";
 import { isBrowserRefusal, pcPanels, type BrowserPanel, type BrowserRefusal } from "../../../../packages/protocol/browser-panel.ts";
-import { host } from "./host.ts";
+import { host } from "../../../../next/bridge/lib/host.ts";
 
 const OTHER_FAILURES = ["pane_not_found", "machine_not_found", "read_only"] as const;
 /**

@@ -5,7 +5,7 @@ import { tempFolders } from "../../../packages/protocol/fs-test-helpers.ts";
 import type { PendingMessage } from "../../../packages/protocol/socket-frames.ts";
 import type { TelemetryCounts } from "../../../packages/protocol/telemetry.ts";
 import { NOTICE_VERSION } from "../../../packages/protocol/telemetry-notice.ts";
-import { FEATURE_REQUESTS } from "../../web/src/lib/featureUse.ts";
+import { FEATURE_REQUESTS } from "../../../next/bridge/lib/featureUse.ts";
 import { SERVED } from "../routes/served-routes.test-helpers.ts";
 import { HOST_USE_ROUTES } from "./telemetry-host-use.ts";
 import { Telemetry } from "./telemetry.ts";

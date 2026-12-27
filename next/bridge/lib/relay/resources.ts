@@ -74,7 +74,7 @@ export function resourceWorker(serverId: string): Promise<boolean> {
 
 /**
  * The file behind each blob URL relayResourceUrl gave out and revokeResourceUrl has not taken back. The app's
- * CSP (connect-src) lets no page fetch a blob: URL, so a view that reads the bytes (components/PdfView.tsx)
+ * CSP (connect-src) lets no page fetch a blob: URL, so a view that reads the bytes (apps/web/src/components/PdfView.tsx)
  * takes them from here rather than reading the file across the relay a second time.
  */
 const blobs = new Map<string, Blob>();

@@ -2,7 +2,7 @@ import { AppWindow, Brain, ClipboardPaste, CornerDownLeft, ExternalLink as Exter
 
 import { FILE_OPEN_TARGETS } from "../lib/filePresentation.ts";
 import { WEB_LINK_TARGETS } from "../lib/webPanel.ts";
-import { canReuseExternalLinkTab } from "../lib/externalLink.ts";
+import { canReuseExternalLinkTab } from "../../../../next/bridge/lib/externalLink.ts";
 import { enterSendsOn, useSettings, forgetPaneViews } from "../lib/settings.ts";
 import { CHAT_WIDTHS, DEFAULT_SETTINGS } from "../lib/settings-model.ts";
 import { QUICK_REPLIES_MAX, QUICK_REPLY_MAX_CHARS } from "../lib/settings-sanitize.ts";

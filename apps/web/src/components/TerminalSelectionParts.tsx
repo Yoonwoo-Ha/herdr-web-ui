@@ -4,7 +4,7 @@ import type { GhosttyTerminal } from "../../../../packages/terminal/ghostty/term
 import { MAX_COMPOSER_CHARS } from "../lib/compose.ts";
 import { composerDrafts } from "../lib/composerDraft.ts";
 import { appendQuote, formatTerminalQuote } from "../lib/terminalQuote.ts";
-import { copyText } from "../lib/clipboard.ts";
+import { copyText } from "../../../../next/bridge/lib/clipboard.ts";
 import { pulseSelection } from "../lib/copyPulse.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
 import type { TerminalSelectionOffer } from "../lib/useTerminalMount.ts";

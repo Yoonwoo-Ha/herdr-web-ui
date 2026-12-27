@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, spyOn } from "bun:test";
 import { act, createElement } from "react";
 import { browserPanels } from "./browserPanels.ts";
-import { host } from "./host.ts";
+import { host } from "../../../../next/bridge/lib/host.ts";
 import { openPage, type Page } from "./page.fixture.ts";
 import { DEFAULT_SETTINGS } from "./settings-model.ts";
 import { useFilePanels } from "./useFilePanels.ts";

@@ -7,7 +7,7 @@ import { AppLayoutContext, appLayoutOf } from "../lib/machineContext.tsx";
 import { SettingsProvider } from "../lib/settings.ts";
 import { TabStrip } from "./TabStrip.tsx";
 import { paneDrag } from "../lib/paneDrag.ts";
-import { host } from "../lib/host.ts";
+import { host } from "../../../../next/bridge/lib/host.ts";
 
 const TUI = appLayoutOf({ version: "0.9.5", protocol: 22 });
 

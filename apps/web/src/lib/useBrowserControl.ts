@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError } from "@ovis/sdk/host";
 import type { ControlState, PersonInput } from "../../../../packages/protocol/browser-control.ts";
-import { host } from "./host.ts";
+import { host } from "../../../../next/bridge/lib/host.ts";
 import { usePageVisible } from "./visibility.ts";
 
 type Requests = Pick<typeof host.browser, "controlState" | "input" | "handBack">;

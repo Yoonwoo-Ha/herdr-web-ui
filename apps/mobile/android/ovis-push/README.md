@@ -8,7 +8,7 @@ nor Google can read a push.
 
 ## What is here
 
-The `OvisPush` Capacitor plugin (`OvisPushPlugin`) answers the client's `apps/web/src/lib/push.ts` like a
+The `OvisPush` Capacitor plugin (`OvisPushPlugin`) answers the client's `next/bridge/lib/push.ts` like a
 browser's push manager, as the iOS app's plugin does (`apps/mobile/ios/App/App/OvisPushPlugin.swift`). `OvisMessagingService` receives the FCM data messages,
 decrypts them (`WebPushDecrypt`, RFC 8291 / RFC 8188 `aes128gcm`) and shows them at the time they were sent.
 

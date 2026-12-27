@@ -39,7 +39,7 @@ import { OpenFileContext } from "../lib/filePaths.ts";
 import { formatCompactCount, splitDisplayPath, turnChangedFiles } from "../lib/toolMeta.ts";
 import { toolPathLabel } from "../lib/workspacePath.ts";
 import { turnSkills } from "../lib/skillActivity.ts";
-import { copyText } from "../lib/clipboard.ts";
+import { copyText } from "../../../../next/bridge/lib/clipboard.ts";
 import { plainText } from "../lib/plainText.ts";
 import { answerItems, formatWorkDuration, runNames, splitTurn, turnSegments, type WorkSegment, visibleWorkParts, workBlockStartsOpen } from "../lib/workBlocks.ts";
 import { formatGoalTime, goalWaitSources, goalWaitUntil, turnGoal, type GoalState, type GoalStatus } from "../lib/goals.ts";

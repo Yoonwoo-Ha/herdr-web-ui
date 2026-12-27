@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { TelemetryCounter } from "../../../../packages/protocol/telemetry.ts";
+import type { TelemetryCounter } from "../../../packages/protocol/telemetry.ts";
 import { countRequest, onFeatureUse } from "./featureUse.ts";
 
 test("a feature is counted once this PC's server did it: not when refused, only looked at, or asked of another PC", () => {

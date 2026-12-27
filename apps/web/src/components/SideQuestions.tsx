@@ -8,7 +8,7 @@ import { badgeClasses, UiBadge } from "./ui/Badge.tsx";
 import { UiMenu, UiMenuContent, UiMenuItem, UiMenuTrigger } from "./ui/Menu.tsx";
 import { cn } from "./ui/cn.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
-import { copyText } from "../lib/clipboard.ts";
+import { copyText } from "../../../../next/bridge/lib/clipboard.ts";
 import { useT } from "../lib/i18n.ts";
 import { useMachineId } from "../lib/machineContext.tsx";
 import { PaneShownContext } from "../lib/paneSubmitContext.ts";

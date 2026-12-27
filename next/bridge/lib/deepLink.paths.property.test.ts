@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { fc } from "../../../../packages/protocol/property.test-helpers.ts";
+import { fc } from "../../../packages/protocol/property.test-helpers.ts";
 import { linkSearch, readLink } from "./deepLink.ts";
 
 const name = fc.string({ unit: fc.constantFrom("a", "Z", "7", "한", "字", "é", "+", "&", "#", "%"), minLength: 1, maxLength: 12 });

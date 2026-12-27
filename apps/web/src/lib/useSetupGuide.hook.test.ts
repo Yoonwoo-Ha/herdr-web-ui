@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { act, createElement } from "react";
 import { openPage, type Page } from "./page.fixture.ts";
 import { GUIDE_STORAGE_KEY, FIRST_RUN, REOPENED, type GuideState } from "./setupGuideFlow.ts";
-import { SETUP_ROW_KEY, USAGE_ARMED_KEY } from "./firstHints.ts";
+import { SETUP_ROW_KEY, USAGE_ARMED_KEY } from "../../../../next/bridge/lib/firstHints.ts";
 import { SETTINGS_STORAGE_KEY } from "./themeBoot.ts";
 import { useOtherDevice, useSetupGuide, useSetupRowShown, type SetupGuideFacts } from "./useSetupGuide.ts";
 

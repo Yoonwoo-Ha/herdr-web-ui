@@ -4,7 +4,7 @@ import { act, useState, type ReactNode } from "react";
 import type { RemoteAccess } from "../../../../packages/protocol/protocol.ts";
 import * as join from "../lib/account/join.ts";
 import * as api from "../lib/api.ts";
-import { host } from "../lib/host.ts";
+import { host } from "../../../../next/bridge/lib/host.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { INSTALL_GIVE_UP_MS } from "../lib/setupGuideFlow.ts";

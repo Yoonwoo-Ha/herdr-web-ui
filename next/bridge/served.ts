@@ -41,7 +41,7 @@ const bring = async (): Promise<NonNullable<typeof far>> => {
 const inApp = (globalThis as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.() === true, onHome = (navigator as { standalone?: boolean }).standalone === true, linksSave = !inApp && !onHome;
 if (onHome) import("./safari.ts").then(({ linksToSafari }) => { linksToSafari(); }).catch(failed);
 const app = inApp ? import("./app.ts") : undefined;
-app?.then(({ lookAfterAlerts, useAppsClipboard }) => { useAppsClipboard(); lookAfterAlerts(); }).catch(failed);
+app?.then(({ lookAfterAlerts, startsAnew, useAppsClipboard }) => { startsAnew(); useAppsClipboard(); lookAfterAlerts(); }).catch(failed);
 
 const isItself = (url: string): boolean => ITSELF.test(url);
 /** As one that is refused: whoever opened it tries again. */

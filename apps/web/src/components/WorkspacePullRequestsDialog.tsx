@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, ExternalLink as ExternalLinkIcon, GitPullRequest, X } from "lucide-react";
 
 import type { PullRequestOverviewItem } from "../../../../packages/protocol/pull-request.ts";
-import { ExternalLink } from "../lib/externalLink.ts";
+import { ExternalLink } from "../../../../next/bridge/lib/externalLink.ts";
 import { useT } from "../lib/i18n.ts";
 import type { WorkspacePrSelection } from "../lib/useSidebarPullRequests.ts";
 import { PullRequestPanel } from "./PullRequestPanel.tsx";

@@ -6,7 +6,7 @@ import "./DevicesPanel.css";
 
 import { ApiError } from "@ovis/sdk/host";
 import { blockTailnetNodes, fetchDevices, renameDevice, revokeAllDevices, revokeDevice } from "../lib/api.ts";
-import { localizedError } from "../lib/host.ts";
+import { localizedError } from "../../../../next/bridge/lib/host.ts";
 import { useMachineSessions } from "../lib/machineSessionContext.tsx";
 import { useTailnetNodes } from "../lib/useTailnetNodes.ts";
 import { ownWindowHere } from "../lib/account/addThisPc.ts";
@@ -25,7 +25,7 @@ import { SettingsRow } from "./SettingsControls.tsx";
 import { currentLocale, useT, type Translate } from "../lib/i18n.ts";
 import { lastSeen } from "../lib/lastSeen.ts";
 import { pairThisBrowser, UnconfirmedPairing } from "../lib/pairing.ts";
-import { ExternalLink } from "../lib/externalLink.ts";
+import { ExternalLink } from "../../../../next/bridge/lib/externalLink.ts";
 import { badgeClasses } from "./ui/Badge.tsx";
 import { UiFrame, UiFramePanel } from "./ui/Frame.tsx";
 import { usePageVisible } from "../lib/visibility.ts";

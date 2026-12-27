@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { relayResourcePath, relayResourceTarget } from "../../../../../packages/mux/relay-mux.ts";
-import { host } from "../host.ts";
+import { host } from "../../../../../next/bridge/lib/host.ts";
 import { toolGalleryImage, userMessageImages } from "../chatImages.ts";
 import { readerHref } from "../fileReader.ts";
 

@@ -1,6 +1,6 @@
 import { BellOff, X } from "lucide-react";
 import { useT, type Translate } from "../lib/i18n.ts";
-import { dismissPushNotice, repairFailed, usePushHealth, type PushActionResult } from "../lib/pushHealth.ts";
+import { dismissPushNotice, repairFailed, usePushHealth, type PushActionResult } from "../../../../next/bridge/lib/pushHealth.ts";
 
 import "./UpdateControls.css";
 import "./PushHealthNotice.css";

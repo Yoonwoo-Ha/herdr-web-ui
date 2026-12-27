@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { DEFAULT_ALERTS } from "../../../../packages/protocol/notify-policy.ts";
-import { dismissPushNotice, refreshPushHealth, resetPushHealth, runPushAction } from "../lib/pushHealth.ts";
+import { dismissPushNotice, refreshPushHealth, resetPushHealth, runPushAction } from "../../../../next/bridge/lib/pushHealth.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { repairOutcome, useNotificationSwitch } from "../lib/useNotifications.ts";
 import { PushHealthNotice } from "./PushHealthNotice.tsx";
@@ -58,7 +58,7 @@ describe("the alerts notice", () => {
 
   it.each([false, true])("keeps reload advice and the Settings repair button after a real worker-ready timeout (prior fault: %s)", async (priorFault) => {
     if (!priorFault) resetPushHealth();
-    let enable: (() => Promise<import("../lib/pushHealth.ts").PushActionResult>) | undefined;
+    let enable: (() => Promise<import("../../../../next/bridge/lib/pushHealth.ts").PushActionResult>) | undefined;
     function Harness() {
       enable = useNotificationSwitch({
         updateSettings: () => undefined, locked: false, notifications: "granted", setNotifications: () => undefined,

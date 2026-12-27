@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useState } from "react";
 
-import { apiFetch } from "./host.ts";
+import { apiFetch } from "../../../../next/bridge/lib/host.ts";
 
 /** Each request belongs to one immutable pane/history/tool target. Aborting saves
  * work; identity checks also reject responses whose transport ignores cancellation. */

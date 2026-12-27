@@ -1,26 +1,5 @@
 [
-  "apps/web/src/lib/alertFilters.ts",
-  "apps/web/src/lib/api-request-id.ts",
-  "apps/web/src/lib/builtins.ts",
-  "apps/web/src/lib/clipboard.ts",
-  "apps/web/src/lib/deepLink.ts",
-  "apps/web/src/lib/externalLink.ts",
-  "apps/web/src/lib/featureUse.ts",
-  "apps/web/src/lib/firstHints.ts",
-  "apps/web/src/lib/host.ts",
-  "apps/web/src/lib/kept.ts",
-  "apps/web/src/lib/newScreens.ts",
   "apps/web/src/lib/nextKept.ts",
   "apps/web/src/lib/nextShell.ts",
-  "apps/web/src/lib/notificationTarget.ts",
-  "apps/web/src/lib/osc52Clipboard.ts",
-  "apps/web/src/lib/otherClient.ts",
-  "apps/web/src/lib/push.ts",
-  "apps/web/src/lib/pushConfirm.ts",
-  "apps/web/src/lib/pushElsewhere.ts",
-  "apps/web/src/lib/pushHealth.ts",
-  "apps/web/src/lib/safariLinks.ts",
-  "apps/web/src/lib/saveImage.ts",
-  "apps/web/src/lib/settingsKey.ts",
-  "apps/web/src/pwa.ts"
+  "apps/web/src/lib/otherClient.ts"
 ]

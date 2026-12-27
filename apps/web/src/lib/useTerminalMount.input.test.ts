@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { act } from "react";
 import * as api from "./api.ts";
-import * as clipboard from "./clipboard.ts";
+import * as clipboard from "../../../../next/bridge/lib/clipboard.ts";
 import { applyToDraft, EMPTY_DRAFT, type InputDraft } from "./draft.ts";
 import { TERMINAL_FAILED_EVENT } from "../../../../packages/terminal/ghostty/terminal.ts";
 import * as herdrUi from "./herdrUi.ts";

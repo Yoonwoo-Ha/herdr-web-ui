@@ -13,7 +13,7 @@ import { SignInError } from "../../../../packages/account/signin.ts";
 import type { AccountSession } from "../../../../packages/account/store.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
 import { pairThisBrowser, UnconfirmedPairing } from "../lib/pairing.ts";
-import { ExternalLink } from "../lib/externalLink.ts";
+import { ExternalLink } from "../../../../next/bridge/lib/externalLink.ts";
 import { statusText } from "./RelayPanel.tsx";
 import type { SignInAgain } from "./useSignInAgainHere.ts";
 

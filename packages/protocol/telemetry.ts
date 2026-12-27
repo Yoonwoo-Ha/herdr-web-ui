@@ -459,7 +459,7 @@ export const TELEMETRY_HOST_COUNTERS = [
   "queue_sent", "queue_stuck", "queue_unsure", "queue_wait", "queue_withdrawn", "sdk_call", "sdk_program", "task_delegate", "task_report", "task_start", "watching_open",
 ] as const;
 
-/** The use of a feature in the app, once it did what was asked (apps/web/src/lib/featureUse.ts, or its own control). */
+/** The use of a feature in the app, once it did what was asked (next/bridge/lib/featureUse.ts, or its own control). */
 export const TELEMETRY_FEATURE_COUNTERS = [
   "agent_ask_answer", "agent_install", "agent_pin", "agent_skills", "beside_open", "browser_takeover", "commit_compare", "conversation_search", "deepseek_send",
   "device_timing_copy", "github_start", "herdr_focus_followed", "html_page", "in_app_alert", "letta_send", "minimap_jump", "model_change", "own_shortcut",

@@ -1,6 +1,6 @@
 /**
  * Safari and iOS Safari write the clipboard only during a user gesture, and a pane program's
- * OSC 52 (lib/osc52.ts) answers a click a round trip after it ended. So the click itself starts
+ * OSC 52 (apps/web/src/lib/osc52.ts) answers a click a round trip after it ended. So the click itself starts
  * the write, with a clipboard item whose text is still a promise, and the program's copy fills it
  * in. Nothing fills it within the time limit, or it is cancelled: the write fails and the
  * clipboard keeps what it had.

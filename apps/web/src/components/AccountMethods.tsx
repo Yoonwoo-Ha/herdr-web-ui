@@ -5,7 +5,7 @@ import type { HostedSignIn } from "../lib/account/hostedSignIn.ts";
 import { availableFrom, settlingUntil, useSettlingDeadline } from "../lib/account/methodSettling.ts";
 import type { AccountIdentity, AccountIdentityChange, AccountIdentityList } from "../../../../packages/account/identityAnswers.ts";
 import type { AccountProvider, AccountSession } from "../../../../packages/account/store.ts";
-import { ExternalLink } from "../lib/externalLink.ts";
+import { ExternalLink } from "../../../../next/bridge/lib/externalLink.ts";
 import { useLocale, useT, type Translate } from "../lib/i18n.ts";
 import { PROVIDER_NAMES } from "../lib/account/providerNames.ts";
 import { ProviderMark } from "./AccountPcs.tsx";

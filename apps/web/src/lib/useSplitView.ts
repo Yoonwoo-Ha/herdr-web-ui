@@ -5,7 +5,7 @@ import { fetchSession } from "./api.ts";
 import type { HealthInfo } from "@ovis/sdk/host";
 import { activateSlot as activatedSlot, besideSide, MAX_SPLIT_SLOTS, closeSlots, dockPane, draggedPane, dropZone, pickInSlot, PANE_DRAG_TYPE, replaceSlotPane, resizeSplit, sameTarget, sideZone, slotRects, slotsOf, splitDividers, storedSplit, storeSplit, withoutSlots, zoneRect, type DropZone, type SplitChange, type SplitRect, type SplitSide, type SplitSlot, type SplitState, type SplitTarget } from "./split.ts";
 import { paneDrag, type PaneDrag } from "./paneDrag.ts";
-import { noteAfterSelection, type LinkNote } from "./deepLink.ts";
+import { noteAfterSelection, type LinkNote } from "../../../../next/bridge/lib/deepLink.ts";
 import { otherPcServer } from "./relay/otherPcs.ts";
 import { serverIdOfPath, shellMode } from "../../../../next/bridge/lib/shellMode.ts";
 import { startPaneTiming } from "./deviceTimings.ts";

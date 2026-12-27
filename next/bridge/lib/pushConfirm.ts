@@ -1,6 +1,6 @@
 /**
  * Kept for where the PC cannot say (the open LAN signs in as no device and gets no delivery record, an older server
- * has no record at all): the setup guide's rule then reads it (lib/setupGuideFlow.ts alertsHere).
+ * has no record at all): the setup guide's rule then reads it (apps/web/src/lib/setupGuideFlow.ts alertsHere).
  */
 import { ApiError } from "@ovis/sdk/host";
 import { browserStorage } from "./firstHints.ts";

@@ -9,7 +9,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { LOCAL_MACHINE, type Machine } from "../../../../packages/protocol/machines.ts";
 import type { StoppedSession, StoppedSessionsOutcome, StoppedSessionsRequest } from "../../../../packages/protocol/stopped-sessions.ts";
 import { routeMissing } from "@ovis/sdk/host";
-import { host } from "./host.ts";
+import { host } from "../../../../next/bridge/lib/host.ts";
 import { tally, usageCounters, useShownCount } from "./usageCounters.ts";
 
 export interface StoppedOnPc {

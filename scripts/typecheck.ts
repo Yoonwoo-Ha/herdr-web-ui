@@ -31,7 +31,7 @@ const run = async (args: readonly string[]): Promise<number> =>
 
 // One composite project per environment, checked with `bun check -b` (tsconfig.build.json lists them). The
 // browser code (apps/web/tsconfig.web.json) has no Bun or Node types: what runs in a browser must not call them; its
-// ES2024.Promise is Promise.withResolvers, which apps/web/src/lib/builtins.ts fills in where Safari lacks it. The
+// ES2024.Promise is Promise.withResolvers, which next/bridge/lib/builtins.ts fills in where Safari lacks it. The
 // server (tsconfig.server.json) has no DOM library: what runs on Bun must not use document or window. A package file is checked once per environment that imports it: each package has a
 // project per environment it runs in, <package>/tsconfig.web.json and tsconfig.bun.json (packages/hc runs on Bun alone,
 // packages/account, packages/ghostty-wasm and packages/terminal in the browser alone), and an app reaches a package only through its environment's project. A file

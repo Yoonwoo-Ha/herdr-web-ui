@@ -24,7 +24,7 @@ import { SignInError } from "../../../../packages/account/signin.ts";
 import { indexedAccountStore, type AccountProvider, type AccountSession, type AccountStore } from "../../../../packages/account/store.ts";
 import { currentLocale, useT, type Translate } from "../lib/i18n.ts";
 import { deviceOs, thisDeviceLabel } from "../../../../next/bridge/lib/phone.ts";
-import { ExternalLink } from "../lib/externalLink.ts";
+import { ExternalLink } from "../../../../next/bridge/lib/externalLink.ts";
 import { PROVIDER_NAMES, providerChoice } from "../lib/account/providerNames.ts";
 import { AccountPcList, AccountSignIn } from "./AccountPcs.tsx";
 import { AccountHead, ManageAccountSheet } from "./AccountHead.tsx";

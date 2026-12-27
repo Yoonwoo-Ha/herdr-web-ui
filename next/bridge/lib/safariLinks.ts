@@ -4,7 +4,7 @@
  * instead on iOS and iPadOS 17 and later; Apple does not document it.
  * https://christiantietze.de/posts/2023/05/safari-for-mac-url-scheme/
  */
-import { inNativeApp, onIos } from "../../../../next/bridge/lib/nativeApp.ts";
+import { inNativeApp, onIos } from "./nativeApp.ts";
 
 export interface LinkEnvironment {
   userAgent: string;

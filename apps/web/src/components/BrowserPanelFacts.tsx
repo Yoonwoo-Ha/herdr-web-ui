@@ -7,7 +7,7 @@
 import { Globe, Info, Lock, TriangleAlert, WifiOff } from "lucide-react";
 
 import type { PanelFailure } from "../lib/browserPanels.ts";
-import { ExternalLink } from "../lib/externalLink.ts";
+import { ExternalLink } from "../../../../next/bridge/lib/externalLink.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
 import { UiPopover, UiPopoverContent, UiPopoverTrigger } from "./ui/Popover.tsx";
 

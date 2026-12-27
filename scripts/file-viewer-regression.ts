@@ -129,7 +129,7 @@ async function activateWithPaneDiagnostic(page: Page, link: Locator, linkText: s
  * controlled stayed on "Loading Ovis" because a module preload it was answering failed (net::ERR_ABORTED, cancelled by
  * a cause the trace does not show) and the module graph never ran. No check here is about the worker
  * (scripts/pwa-update-browser-qa.ts is), so these pages take the app's no-worker paths, as on a plain-http address
- * (apps/web/src/pwa.ts). Playwright's `serviceWorkers: "block"` is no substitute: its init script reads navigator.serviceWorker,
+ * (next/bridge/lib/pwa.ts). Playwright's `serviceWorkers: "block"` is no substitute: its init script reads navigator.serviceWorker,
  * which throws in the viewer's sandboxed frames, a page error.
  */
 async function withoutWorker(context: BrowserContext): Promise<BrowserContext> {

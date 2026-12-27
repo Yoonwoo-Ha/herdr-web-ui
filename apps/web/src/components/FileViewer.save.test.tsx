@@ -7,7 +7,7 @@ import { FileViewer } from "./FileViewer.tsx";
 import type { FileInfo } from "../../../../packages/protocol/files.ts";
 import { PREVIEW_BUDGET_MS } from "../lib/markdownPreview.ts";
 import { relayResourceUrl } from "../../../../next/bridge/lib/relay/resources.ts";
-import { SAVE_MAX_BYTES, SAVE_PLUGIN } from "../lib/saveImage.ts";
+import { SAVE_MAX_BYTES, SAVE_PLUGIN } from "../../../../next/bridge/lib/saveImage.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { nativeTransport, setTransport, type Transport } from "../../../../next/bridge/lib/transport.ts";
 

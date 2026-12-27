@@ -14,8 +14,8 @@ import { isPhoneDevice, pairedSince, phoneBoxMode, phoneBoxStays, phoneWay, rela
 import { failureText, inRelayShell, useRelay, type RelayState } from "../lib/useRelay.ts";
 import { userErrorMessage, userFailure } from "../lib/userError.ts";
 import { QrCode } from "./QrCode.tsx";
-import { copyText } from "../lib/clipboard.ts";
-import { ExternalLink } from "../lib/externalLink.ts";
+import { copyText } from "../../../../next/bridge/lib/clipboard.ts";
+import { ExternalLink } from "../../../../next/bridge/lib/externalLink.ts";
 import { RelayPairing, statusText } from "./RelayPanel.tsx";
 import { RelayOnlyWarning } from "./RelayOnlyWarning.tsx";
 import { cn } from "./ui/cn.ts";

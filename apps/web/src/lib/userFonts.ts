@@ -1,5 +1,5 @@
 import { USER_FONTS_PATH, type UserFont, type UserFontList } from "../../../../packages/protocol/user-fonts.ts";
-import { apiFetch } from "./host.ts";
+import { apiFetch } from "../../../../next/bridge/lib/host.ts";
 import { faceArrived } from "./fontFaces.ts";
 import { sanitizeFontFamily } from "./fontFamily.ts";
 import { FILES_CACHE, serverIdOfPath, serverScopePath } from "../../../../next/bridge/lib/shellMode.ts";

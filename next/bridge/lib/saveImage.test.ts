@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { downloadLeavesApp, fileSaveRoute, imageFile, pcFile, SAVE_MAX_BYTES, SAVE_PLUGIN, saveInApp, saveRoute, shareFile } from "./saveImage.ts";
-import { nativeTransport, setTransport, type Transport } from "../../../../next/bridge/lib/transport.ts";
+import { nativeTransport, setTransport, type Transport } from "./transport.ts";
 
 const saved = new Map(["navigator", "Capacitor", "isSecureContext"].map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
 

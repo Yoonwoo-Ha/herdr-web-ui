@@ -5,10 +5,10 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { Check, ChevronLeft, ChevronRight, Copy, Download, ImageOff, Minus, Plus, Scan, X } from "lucide-react";
 
-import { canCopyImage, copyImage } from "../lib/clipboard.ts";
+import { canCopyImage, copyImage } from "../../../../next/bridge/lib/clipboard.ts";
 import { useT } from "../lib/i18n.ts";
 import { actualSizeFactor, arrowAction, wrapIndex, zoomPercent, type GalleryImage } from "../lib/imageViewer.ts";
-import { imageFile, saveInApp, saveRoute, shareFile } from "../lib/saveImage.ts";
+import { imageFile, saveInApp, saveRoute, shareFile } from "../../../../next/bridge/lib/saveImage.ts";
 import { nativeModalOver } from "../lib/useFocusTrap.ts";
 import { useResourceUrl } from "../lib/useResourceUrl.ts";
 import { usesRelay } from "../../../../next/bridge/lib/transport.ts";

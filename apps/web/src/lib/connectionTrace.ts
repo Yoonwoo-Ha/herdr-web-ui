@@ -1,4 +1,4 @@
-import { apiFetch } from "./host.ts";
+import { apiFetch } from "../../../../next/bridge/lib/host.ts";
 import type { ClientConnectionEvent, ClientConnectionEventKind, ClientConnectionTrace } from "../../../../packages/protocol/protocol.ts";
 
 type Context = Pick<ClientConnectionEvent, "connection" | "socket_state" | "visibility" | "online">;

@@ -8,7 +8,7 @@ import { AccountService } from "../../../../packages/account/service.ts";
 import { ACCOUNT_QR_ALONE_MS, ACCOUNT_QR_POLL_MS, ACCOUNT_QR_WATCH_EVENT, accountQrFindings, accountQrPending, addedBy, holdAccountQrNotice, resetAccountQrWatch, stopAccountQrWatch, takeAccountQrNotice, watchEndedAccountQr, type AccountQrBaseline, type AccountQrStray } from "../lib/accountQrWatch.ts";
 import { ApiError, type RelayOffer } from "@ovis/sdk/host";
 import { endPairing, fetchDevices, revokeAllDevices, revokeDevice } from "../lib/api.ts";
-import { apiFetch } from "../lib/host.ts";
+import { apiFetch } from "../../../../next/bridge/lib/host.ts";
 import { useT } from "../lib/i18n.ts";
 import { useIntervalRead } from "../lib/useIntervalRead.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";

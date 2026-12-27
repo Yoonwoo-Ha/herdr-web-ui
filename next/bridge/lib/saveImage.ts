@@ -8,8 +8,8 @@
  * viewer's Download takes the same routes for any file (`fileSaveRoute`).
  */
 import { drawnPng } from "./clipboard.ts";
-import { callNative, hasNativeMethod, hasNativePlugin, inAndroidApp, inNativeApp } from "../../../../next/bridge/lib/nativeApp.ts";
-import { getTransport } from "../../../../next/bridge/lib/transport.ts";
+import { callNative, hasNativeMethod, hasNativePlugin, inAndroidApp, inNativeApp } from "./nativeApp.ts";
+import { getTransport } from "./transport.ts";
 
 export function downloadLeavesApp(): boolean {
   if (typeof navigator === "undefined") return false;

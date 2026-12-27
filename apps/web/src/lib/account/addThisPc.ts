@@ -9,7 +9,7 @@ import { importPublicKey } from "../../../../../packages/mux/relay-e2ee.ts";
 import type { RelayOffer } from "../../../../../packages/mux/relay-offer.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { fetchBridgeHealth, fetchHealth, fetchRelay } from "../api.ts";
-import { apiFetch } from "../host.ts";
+import { apiFetch } from "../../../../../next/bridge/lib/host.ts";
 import { tailedName } from "../../../../../next/bridge/lib/pcNames.ts";
 import { deviceOs, isLoopbackHost } from "../../../../../next/bridge/lib/phone.ts";
 import { serverIdOfPath } from "../../../../../next/bridge/lib/shellMode.ts";

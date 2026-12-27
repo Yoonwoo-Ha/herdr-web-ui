@@ -24,7 +24,7 @@ import {
   useAlertFilters,
   updateAlertFilters,
   withAlertFilters,
-} from "./alertFilters.ts";
+} from "../../../../next/bridge/lib/alertFilters.ts";
 
 let page: Page | null = null;
 

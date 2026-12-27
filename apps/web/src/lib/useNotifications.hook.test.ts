@@ -3,8 +3,9 @@ import { act, createElement } from "react";
 import { DEFAULT_ALERTS } from "../../../../packages/protocol/notify-policy.ts";
 import { openPage, type Page } from "./page.fixture.ts";
 import { refreshNotificationState } from "../../../../next/bridge/lib/notifications.ts";
-import { ensurePushSubscription } from "./push.ts";
-import { readPushHealth, refreshPushHealth, resetPushHealth } from "./pushHealth.ts";
+import { NAMES } from "./newScreens.ts";
+import { ensurePushSubscription } from "../../../../next/bridge/lib/push.ts";
+import { readPushHealth, refreshPushHealth, resetPushHealth } from "../../../../next/bridge/lib/pushHealth.ts";
 import { useNotificationSwitch } from "./useNotifications.ts";
 
 const PC = "https://app.test/s/0123456789abcdef0123456789abcdef/";
@@ -175,6 +176,22 @@ describe("a registration in the phone app that fails", () => {
 });
 
 describe("a registration at the start of a page", () => {
+  it("tells the PC that the new screens go on telling this device only where the page was opened from them for something", async () => {
+    const told: (boolean | undefined)[] = [], answered = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url === "/api/push/subscribe" && init?.method === "POST") told.push((JSON.parse(init.body as string) as { stays?: boolean }).stays);
+      return answered(url, init);
+    }) as typeof fetch;
+    page.window.document.head.innerHTML = `<meta name="${NAMES.FIRST}" content="1">`;
+    // where a browser keeps nothing it stands on the page
+    page.window.document.documentElement.dataset["visit"] = "/settings";
+    await show(true);
+    page.window.document.documentElement.dataset["visit"] = "1";
+    own.endpoint = null;
+    await comeBack();
+    expect(told).toEqual([true, undefined]);
+  });
+
   it("that fails for a subscription an earlier page made and the PC never took leaves the page to tell", async () => {
     own.endpoint = "https://push.example/never-taken";
     answer = 502;

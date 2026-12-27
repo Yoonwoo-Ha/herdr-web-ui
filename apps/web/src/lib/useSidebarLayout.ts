@@ -1,5 +1,5 @@
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
-import type { AppLink } from "./deepLink.ts";
+import type { AppLink } from "../../../../next/bridge/lib/deepLink.ts";
 import { cancelDrawerSwipeSettle, watchDrawerSwipe } from "./edgeSwipe.ts";
 import { DOC_PANEL_QUERY, sidebar, storedWidth } from "./panelWidth.ts";
 import { useMediaQuery } from "./useMediaQuery.ts";

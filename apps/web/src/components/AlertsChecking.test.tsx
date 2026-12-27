@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { AGENT_CATALOG, catalogRow } from "../../../../packages/protocol/agent-catalog.ts";
 import type { PairedDevice } from "../../../../packages/protocol/protocol.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
-import { resetPushHealth } from "../lib/pushHealth.ts";
+import { resetPushHealth } from "../../../../next/bridge/lib/pushHealth.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { CHECK_SETTLE_MS, REOPENED } from "../lib/setupGuideFlow.ts";
 import { AlertsChecking, ALERTS_CHECK_GIVE_UP_MS, useLongerThan } from "./AlertsChecking.tsx";

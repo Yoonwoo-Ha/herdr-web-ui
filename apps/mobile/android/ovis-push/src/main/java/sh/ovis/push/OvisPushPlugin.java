@@ -81,7 +81,7 @@ public class OvisPushPlugin extends Plugin {
      * one while its FCM token and PC key are unchanged. `applicationServerKey`: the PC's VAPID public
      * key (its GET /api/push), base64url, as a browser's pushManager.subscribe takes it; the relay pins
      * the endpoint to it. `renew`: the page has its PC drop the endpoints it had before (`earlier` in the answer,
-     * apps/web/src/lib/push.ts subscribeApp), so one that grows old is replaced before the relay drops it.
+     * next/bridge/lib/push.ts subscribeApp), so one that grows old is replaced before the relay drops it.
      * A page that does not say so keeps the old one: its PC would ring twice.
      */
     @PluginMethod

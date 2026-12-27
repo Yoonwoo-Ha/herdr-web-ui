@@ -1,5 +1,5 @@
 {
-  "target": "apps/web/src/lib/pushElsewhere.ts",
+  "target": "next/bridge/lib/pushElsewhere.ts",
   "mutants": [
     {
       "name": "alerts-on-again-are-ended-too",

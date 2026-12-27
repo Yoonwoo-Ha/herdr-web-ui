@@ -27,7 +27,7 @@ import { formatBytes } from "../lib/formatBytes.ts";
 import { LOCAL_MACHINE, paneStorageId } from "../../../../packages/protocol/machines.ts";
 import { useOpeningPaneLane } from "../lib/chatLane.ts";
 import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
-import { copyText, selectContents } from "../lib/clipboard.ts";
+import { copyText, selectContents } from "../../../../next/bridge/lib/clipboard.ts";
 import { hasDraft } from "../lib/fileDrafts.ts";
 import { fileLineTarget, pathParts } from "../lib/filePaths.ts";
 import { lineRequest, readBudget, shownSource, sourceLayout, virtualHighlightable } from "../lib/sourcePreview.ts";
@@ -36,7 +36,7 @@ import { useLocale, useT } from "../lib/i18n.ts";
 import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
 import { MAX_INLINE_IMAGE_BYTES, markdownImagePreview } from "../lib/markdownImages.ts";
 import { useAppWindow } from "../lib/install.ts";
-import { fileFromResponse, FileSaveTooLargeError, fileSaveRoute, pcFile, SAVE_MAX_BYTES, saveInApp, shareFile } from "../lib/saveImage.ts";
+import { fileFromResponse, FileSaveTooLargeError, fileSaveRoute, pcFile, SAVE_MAX_BYTES, saveInApp, shareFile } from "../../../../next/bridge/lib/saveImage.ts";
 import type { MarkdownBlock } from "../../../../packages/protocol/markdown.ts";
 import { knownPreview, parsePreviewOffThread } from "../lib/markdownPreview.ts";
 import { outlineOf } from "../lib/markdownOutline.ts";
@@ -47,12 +47,12 @@ import { readFilePreviewText, SOURCE_PREVIEW_LINES, type FilePreviewText } from 
 import { readerHref } from "../lib/fileReader.ts";
 import type { ViewedKind } from "../lib/filePresentation.ts";
 import { keepScripts, scriptsKept } from "../lib/pageScripts.ts";
-import { apiFetch } from "../lib/host.ts";
+import { apiFetch } from "../../../../next/bridge/lib/host.ts";
 import { getTransport, usesRelay } from "../../../../next/bridge/lib/transport.ts";
 import { useResourceUrl, useResourceUrlState } from "../lib/useResourceUrl.ts";
 import { RelayResourceTooLargeError } from "../../../../next/bridge/lib/relay/resources.ts";
 import { fileFailure, fileFailureText, type FileFailure } from "../lib/fileFailure.ts";
-import { ExternalLink } from "../lib/externalLink.ts";
+import { ExternalLink } from "../../../../next/bridge/lib/externalLink.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { useWideEnough } from "../lib/useWideEnough.ts";
 import PdfView from "./PdfView.tsx";
@@ -440,7 +440,7 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
   // Where a download link saves nothing (the Android app's WebView drops it) or would load the file
   // over the app (the iOS app, a home-screen app), Download is a button: the file is read through
   // the transport, then saved by the Android app to Downloads or handed to the share sheet, as the
-  // image viewer's Download does (lib/saveImage.ts). Its bytes cross the app's bridge at once, so a
+  // image viewer's Download does (next/bridge/lib/saveImage.ts). Its bytes cross the app's bridge at once, so a
   // file past SAVE_MAX_BYTES is not offered there: the viewer says to download it on the PC.
   const savePath = info?.path ?? null;
   const saveSrc = info === null ? null : fileUrl(info.path, paneId, false);

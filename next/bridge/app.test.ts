@@ -1,10 +1,8 @@
 import { afterAll, expect, it, jest } from "bun:test";
 import type { Way } from "../client/way.ts";
 import type { Entity } from "../protocol/v1.ts";
-// before there is a location here: with one it is of a page
-import "../../apps/web/src/lib/newScreens.ts";
 
-const given = globalThis as unknown as Record<string, unknown>, names = ["Capacitor", "document", "localStorage", "navigator", "location", "ovisWay", "fetch"], before = names.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
+const given = globalThis as unknown as Record<string, unknown>, names = ["Capacitor", "window", "document", "localStorage", "navigator", "location", "ovisWay", "fetch"], before = names.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
 afterAll(() => { for (const [name, was] of before) { delete given[name]; if (was) Object.defineProperty(globalThis, name, was); } });
 
 const plugin = (name: string, ...methods: string[]) => ({ name, methods: methods.map((name) => ({ name })) });
@@ -15,7 +13,10 @@ it("saves a file, and pastes and copies, through the app, on a page that a PC se
   const answers: Record<string, unknown> = { saveFile: { saved: "downloads" }, readText: { text: "ls -la" }, read: { image: { type: "image/png", data: btoa("a picture") } } };
   stand("document", { hidden: true, addEventListener: () => {}, activeElement: null });
   stand("localStorage", { getItem: () => null, setItem: () => {} });
-  stand("location", new URL("http://10.0.0.2:7317/next/pane/p"));
+  let loads = 0;
+  stand("location", Object.assign(new URL("http://10.0.0.2:7317/next/pane/p"), { reload: () => { loads++; } }));
+  const page = new EventTarget();
+  stand("window", page);
   // as on a plain address: the WebView has no clipboard
   stand("navigator", { userAgent: "Android", languages: ["en"], maxTouchPoints: 5, userActivation: { isActive: true } });
   stand("Capacitor", { isNativePlatform: () => true, getPlatform: () => "android", PluginHeaders: [plugin("OvisClipboard", "readText", "writeText", "read"), plugin("OvisSave", "saveFile")],
@@ -33,6 +34,9 @@ it("saves a file, and pastes and copies, through the app, on a page that a PC se
   const deadline = Date.now() + 10_000;
   while (!("clipboard" in navigator)) { if (Date.now() > deadline) throw new Error("It has no clipboard"); await Bun.sleep(25); }
   stand("setTimeout", real);
+  // WebKit kept the page as it was left: the app answers nothing there any more
+  for (const persisted of [false, true]) page.dispatchEvent(Object.assign(new Event("pageshow"), { persisted }));
+  expect(loads).toBe(1);
   await navigator.clipboard.writeText("mine");
   expect(asked.pop()).toEqual(["OvisClipboard.writeText", { text: "mine" }]);
   expect(await navigator.clipboard.readText()).toBe("ls -la");

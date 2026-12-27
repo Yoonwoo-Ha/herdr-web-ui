@@ -4,7 +4,7 @@ import { useT } from "../lib/i18n.ts";
 import { pageLabel } from "../lib/webPanel.ts";
 import { nativeModalOver, useFocusTrap } from "../lib/useFocusTrap.ts";
 import { useSheetSwipe } from "../lib/sheets.ts";
-import { ExternalLink } from "../lib/externalLink.ts";
+import { ExternalLink } from "../../../../next/bridge/lib/externalLink.ts";
 import { cn } from "./ui/cn.ts";
 
 export interface WebPanelProps {

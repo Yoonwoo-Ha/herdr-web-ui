@@ -5,7 +5,7 @@ import type { SetupStep } from "./agentSetup.ts";
 import type { ProviderUsage } from "../../../../packages/protocol/usage.ts";
 import { isSignIn } from "./usage.ts";
 import type { NotificationState } from "../../../../next/bridge/lib/notifications.ts";
-import type { PushHealth } from "./pushHealth.ts";
+import type { PushHealth } from "../../../../next/bridge/lib/pushHealth.ts";
 
 export interface GuideState {
   step: "welcome" | "setup";

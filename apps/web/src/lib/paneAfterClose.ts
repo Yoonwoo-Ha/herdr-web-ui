@@ -1,5 +1,5 @@
 import type { SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
-import { workspacePane } from "./deepLink.ts";
+import { workspacePane } from "../../../../next/bridge/lib/deepLink.ts";
 
 type Roster = Pick<SessionSnapshot, "workspaces" | "tabs" | "panes" | "layouts">;
 type Viewed = (scope: "tab" | "workspace", id: string) => string | null | undefined;

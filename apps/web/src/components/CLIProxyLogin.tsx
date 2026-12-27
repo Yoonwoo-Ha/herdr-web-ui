@@ -3,7 +3,7 @@ import { Network } from "lucide-react";
 import type { CLIProxyLogin, CLIProxyLoginStatus, CLIProxyProvider } from "../../../../packages/protocol/protocol.ts";
 import { cliProxyRequest } from "../lib/api.ts";
 import { useT } from "../lib/i18n.ts";
-import { ExternalLink, reserveTab } from "../lib/externalLink.ts";
+import { ExternalLink, reserveTab } from "../../../../next/bridge/lib/externalLink.ts";
 import { Button } from "./ui/Button.tsx";
 
 type Pending = CLIProxyLogin & { readonly provider: CLIProxyProvider };

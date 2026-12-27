@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { act, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { openPage, type Page } from "../lib/page.fixture.ts";
-import * as clipboard from "../lib/clipboard.ts";
+import * as clipboard from "../../../../next/bridge/lib/clipboard.ts";
 import * as diff from "../lib/diff.ts";
 
 import type { ConversationPart, ConversationTurn } from "../../../../packages/protocol/protocol.ts";

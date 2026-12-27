@@ -6,7 +6,7 @@ import type { Machine } from "../../../../packages/protocol/machines.ts";
 import type { AppActions } from "../lib/actions.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { usePressMenu } from "../lib/usePressMenu.ts";
-import { ExternalLink } from "../lib/externalLink.ts";
+import { ExternalLink } from "../../../../next/bridge/lib/externalLink.ts";
 import { PagePcs } from "./PagePcs.tsx";
 import { MachineSidebar } from "./MachineSidebar.tsx";
 import { MachineOffLine, RECHECK_HOLD_MS, retryDeadline, useRecheck } from "./MachineOffLine.tsx";

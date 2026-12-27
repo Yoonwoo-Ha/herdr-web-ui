@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "bun:test";
-import { host } from "../host.ts";
+import { host } from "../../../../../next/bridge/lib/host.ts";
 import { deviceLabel } from "../../../../../next/bridge/lib/phone.ts";
 import { withProperties } from "../test-helpers.ts";
 // as today's page has them (main.tsx, settings.ts)

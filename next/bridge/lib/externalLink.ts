@@ -10,8 +10,8 @@
  */
 import { createElement, type AnchorHTMLAttributes, type MouseEvent, type ReactElement, type Ref } from "react";
 
-import { isWebLink } from "../../../../packages/protocol/terminal-links.ts";
-import { inMacApp, inNativeApp } from "../../../../next/bridge/lib/nativeApp.ts";
+import { isWebLink } from "../../../packages/protocol/terminal-links.ts";
+import { inMacApp, inNativeApp } from "./nativeApp.ts";
 import { safariAddress } from "./safariLinks.ts";
 
 export type ExternalLinkKind = "link" | "sign-in" | "ovis";

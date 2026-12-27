@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { copyText } from "../lib/clipboard.ts";
+import { copyText } from "../../../../next/bridge/lib/clipboard.ts";
 import { useT } from "../lib/i18n.ts";
 import { cn } from "./ui/cn.ts";
 

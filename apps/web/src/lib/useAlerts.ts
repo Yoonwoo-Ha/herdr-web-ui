@@ -3,7 +3,7 @@ import type { AgentStatus } from "../../../../packages/protocol/protocol.ts";
 import type { Language } from "./i18n.ts";
 import { alertPrefs } from "./settings.ts";
 import type { Settings } from "./settings-model.ts";
-import { useAlertFilters, withAlertFilters } from "./alertFilters.ts";
+import { useAlertFilters, withAlertFilters } from "../../../../next/bridge/lib/alertFilters.ts";
 
 export function useAlertPrefs({ settings, resolvedLanguage }: { settings: Settings; resolvedLanguage: Language }) {
   const filters = useAlertFilters();

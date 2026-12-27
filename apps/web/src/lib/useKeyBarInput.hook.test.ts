@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { act, createElement, useRef } from "react";
-import * as clipboard from "./clipboard.ts";
+import * as clipboard from "../../../../next/bridge/lib/clipboard.ts";
 import { openPage, type Page } from "./page.fixture.ts";
 import { useKeyBarInput } from "./useKeyBarInput.ts";
 import type { HerdrSocket } from "./ws.ts";

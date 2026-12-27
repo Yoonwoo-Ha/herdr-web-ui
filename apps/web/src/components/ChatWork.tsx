@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Brain, Check, ChevronDown, ChevronRight, Circle, CircleAlert, CircleCheck, CircleDot, CircleSlash, Copy, FilePenLine, FilePlus2, FileText, GitBranch, Globe, ListChecks, LoaderCircle, Search, SquareTerminal, Wrench, type LucideProps } from "lucide-react";
 
 import { legacyEditText } from "../../../../packages/protocol/edit-output.ts";
-import { copyText } from "../lib/clipboard.ts";
+import { copyText } from "../../../../next/bridge/lib/clipboard.ts";
 import { activeWorkStep, formatCompactCount, splitDisplayPath, toolDiffStats, toolIconKind, type DiffStats, type ToolIconKind } from "../lib/toolMeta.ts";
 import { AnimatedHeight } from "./AnimatedHeight.tsx";
 import { Markdown, ReservedImage, type InlineImages } from "./Markdown.tsx";

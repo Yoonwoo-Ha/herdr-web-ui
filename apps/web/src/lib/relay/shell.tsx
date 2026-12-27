@@ -13,9 +13,9 @@ import { indexedAccountStore, type AccountProvider, type AccountSession, type Pe
 import { SIGN_IN_MS, signInReturn } from "../../../../../packages/account/signin.ts";
 import { APP_BACK_EVENT, inNativeApp } from "../../../../../next/bridge/lib/nativeApp.ts";
 import { thisDeviceLabel } from "../../../../../next/bridge/lib/phone.ts";
-import { registerPendingPush } from "../push.ts";
+import { registerPendingPush } from "../../../../../next/bridge/lib/push.ts";
 import { alertPrefs, loadSettings, SettingsProvider } from "../settings.ts";
-import { readAlertFilters, withAlertFilters } from "../alertFilters.ts";
+import { readAlertFilters, withAlertFilters } from "../../../../../next/bridge/lib/alertFilters.ts";
 import { onLazyChunkFailure } from "../lazyChunk.ts";
 import { serverScopePath } from "../../../../../next/bridge/lib/shellMode.ts";
 import { takeEntryUrl, watchNavigation } from "./boot.ts";

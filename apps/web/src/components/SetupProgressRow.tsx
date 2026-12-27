@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import { Bell, FolderPlus, Palette, Smartphone, X } from "lucide-react";
-import { browserStorage as storage, hideSetupRow } from "../lib/firstHints.ts";
+import { browserStorage as storage, hideSetupRow } from "../../../../next/bridge/lib/firstHints.ts";
 import { useT } from "../lib/i18n.ts";
 import { setupLeft, type SetupFacts } from "../lib/setupGuideFlow.ts";
 import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";

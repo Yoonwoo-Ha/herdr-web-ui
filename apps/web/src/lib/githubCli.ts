@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import type { GitHubCliAccount, GitHubCliStatus } from "../../../../packages/protocol/pull-request.ts";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
-import { host } from "./host.ts";
+import { host } from "../../../../next/bridge/lib/host.ts";
 
 /** Settings → GitHub asks only the PCs it can reach now: one offline has no gh to read */
 export function githubCliPcs(machines: readonly Pick<Machine, "id" | "name" | "state">[]): { id: string; name: string }[] {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type Ref } from "react";
-import { copyText } from "../lib/clipboard.ts";
+import { copyText } from "../../../../next/bridge/lib/clipboard.ts";
 import { crashProbe, type CrashRegion } from "../lib/crashProbe.ts";
 import { readDeviceTimingReport } from "../lib/deviceTimings.ts";
 import { resolveLanguage, t, translate, useT, type Language } from "../lib/i18n.ts";

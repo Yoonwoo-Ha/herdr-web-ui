@@ -184,7 +184,7 @@ The sidebar's label filter (`src/lib/sidebarFilter.ts`) adapts the idea of
 `web/src/components/sidebar/filterGroups.ts` at revision
 `b3141c8a310338dedf87ebbd13a0d67ecd69030d`, that a sidebar row survives a typed filter when it, a
 header over it or a row under it matches; its substring matcher, facets and sunk/trash semantics are
-not taken over. `src/lib/pushHealth.ts` adapts its push health classifier (`web/src/lib/pushHealth.ts`)
+not taken over. `next/bridge/lib/pushHealth.ts` adapts its push health classifier (`web/src/lib/pushHealth.ts`)
 at the same revision. Under the MIT License printed above, with this copyright notice:
 
 ```
@@ -230,7 +230,7 @@ Copyright (c) 2026 T3 Tools Inc.
 - `src/lib/paletteFolders.ts`, `src/components/CommandPalette.tsx` <-
   `apps/web/src/components/CommandPalette.logic.ts`,
   `packages/client-runtime/src/state/filesystem.ts`
-- `src/components/ImageLightbox.tsx`, `src/lib/imageViewer.ts`, `src/lib/clipboard.ts` <-
+- `src/components/ImageLightbox.tsx`, `src/lib/imageViewer.ts`, `next/bridge/lib/clipboard.ts` <-
   `apps/web/src/components/chat/ZoomableImage.tsx`,
   `apps/web/src/components/chat/ExpandedImageDialog.tsx`,
   `apps/web/src/components/chat/ExpandedImagePreview.ts`,

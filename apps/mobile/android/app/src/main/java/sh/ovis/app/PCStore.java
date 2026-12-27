@@ -275,7 +275,7 @@ final class PCStore {
     /**
      * The script MainActivity runs in the open page with an AlertTap's `selection`, which goes in as a
      * JSON value, never as code. It is dispatched on the page's window as "ovis-select-pane"
-     * (SELECT_PANE_EVENT in apps/web/src/lib/notificationTarget.ts), which a page on plain http, with no
+     * (SELECT_PANE_EVENT in next/bridge/lib/notificationTarget.ts), which a page on plain http, with no
      * navigator.serviceWorker, hears too; that page cancels it.
      */
     static String selectionScript(String selection) {

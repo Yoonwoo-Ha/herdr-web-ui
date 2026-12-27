@@ -5,7 +5,7 @@ import type { Settings } from "./settings-model.ts";
 import type { Translate } from "./i18n.ts";
 import type { TerminalInputHandle } from "../components/TerminalInput.tsx";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
-import { canReadClipboardFiles, canReadClipboardText, clipboardReadRefusal, readClipboardContent } from "./clipboard.ts";
+import { canReadClipboardFiles, canReadClipboardText, clipboardReadRefusal, readClipboardContent } from "../../../../next/bridge/lib/clipboard.ts";
 import { KEY_BAR_SHOWN_QUERY, keyBarFloats, keyBarLayoutOf, type KeyBarTextItem } from "../../../../packages/terminal/keyBar.ts";
 import { readTerminalDraft, TERMINAL_LINE_LIMIT, writeTerminalDraft } from "./terminalDraft.ts";
 import { sentHistory, setSentHistoryRecording, subscribeSentHistory } from "../../../../packages/terminal/sentHistory.ts";

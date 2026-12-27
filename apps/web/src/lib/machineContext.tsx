@@ -1,7 +1,7 @@
 import { createContext, useContext, useMemo } from "react";
 import * as api from "./api.ts";
 import type { PullRequestTarget, RepoDiffQuery } from "@ovis/sdk/host";
-import { host } from "./host.ts";
+import { host } from "../../../../next/bridge/lib/host.ts";
 import type { HerdrIdentity } from "../../../../packages/protocol/machines.ts";
 import type { CreateTabRequest, CreateWorkspaceRequest, CreateWorktreeRequest, OpenWorktreeRequest, PaneDirection, PluginActionRequest, RemoveWorktreeRequest, SessionHistoryAgent, SessionResumeRequest, SplitPaneDirection } from "../../../../packages/protocol/protocol.ts";
 import type { ZoomMode } from "./layoutMap.ts";

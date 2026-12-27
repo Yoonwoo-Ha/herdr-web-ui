@@ -1,4 +1,4 @@
-import { readClipboardContent, readClipboardText } from "../../apps/web/src/lib/clipboard.ts";
+import { readClipboardContent, readClipboardText } from "./lib/clipboard.ts";
 import { callNative, CLIPBOARD_PLUGIN, hasNativeMethod, tellAppWhichPc } from "./lib/nativeApp.ts";
 import { nextPc } from "../../apps/web/src/lib/nextShell.ts";
 import { nativeTransport } from "./lib/transport.ts";
@@ -25,6 +25,9 @@ export function useAppsClipboard(): void {
   const write = async (items: readonly ClipboardItem[]): Promise<void> => { for (const item of items) await writeText(await (await item.getType("text/plain")).text()); };
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText: readClipboardText, writeText, write, ...has("read") && { read } } });
 }
+
+/** As boot.ts: WebKit shows a page that somebody comes back to as it was left, and nothing that it waits for of the app comes any more. */
+export function startsAnew(): void { window.addEventListener("pageshow", ({ persisted }) => { if (persisted) location.reload(); }); }
 
 const warn = (error: unknown): void => { console.warn("Ovis: this device's alerts were not looked after", error); };
 /** How an alert names a PC, and where that stands on a page a PC serves itself. */

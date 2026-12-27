@@ -1,5 +1,5 @@
 import { CheckCheck, ListChecks, MessageCircleQuestionMark, OctagonX, ShieldAlert, Timer, type LucideIcon } from "lucide-react";
-import { updateAlertFilters, type AlertFilters } from "../lib/alertFilters.ts";
+import { updateAlertFilters, type AlertFilters } from "../../../../next/bridge/lib/alertFilters.ts";
 import type { Translate } from "../lib/i18n.ts";
 import type { Settings } from "../lib/settings-model.ts";
 

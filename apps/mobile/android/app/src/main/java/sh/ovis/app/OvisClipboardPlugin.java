@@ -19,7 +19,7 @@ import java.io.InputStream;
 import java.util.Locale;
 
 /**
- * Native Android clipboard bridge for the terminal and input line (apps/web/src/lib/clipboard.ts).
+ * Native Android clipboard bridge for the terminal and input line (next/bridge/lib/clipboard.ts).
  * Android WebView refuses navigator.clipboard on plain-HTTP LAN addresses and across async
  * OSC 52 round trips; ClipboardManager reads and writes the device clipboard directly for
  * text and image URIs. The iOS twin: apps/mobile/ios/App/App/OvisClipboardPlugin.swift.

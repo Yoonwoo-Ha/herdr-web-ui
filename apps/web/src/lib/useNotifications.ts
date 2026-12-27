@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
-import { recordConfirmation } from "./pushConfirm.ts";
+import { recordConfirmation } from "../../../../next/bridge/lib/pushConfirm.ts";
 import type { AlertPrefs } from "../../../../packages/protocol/notify-policy.ts";
 import type { Settings } from "./settings-model.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { sendTestPush } from "./api.ts";
 import { notificationState, refreshNotificationState, requestNotificationPermission, type NotificationState } from "../../../../next/bridge/lib/notifications.ts";
-import { ensurePushSubscription, heldPushSubscription, pushStillStands, pushSupported, registeredPushEndpoint, removeOtherPushSubscriptions, removePushSubscription } from "./push.ts";
-import { refreshPushHealth, resetPushHealth, runPushAction, type PushActionOutcome, type PushActionResult } from "./pushHealth.ts";
+import { visiting } from "./newScreens.ts";
+import { ensurePushSubscription, heldPushSubscription, pushStillStands, pushSupported, registeredPushEndpoint, removeOtherPushSubscriptions, removePushSubscription } from "../../../../next/bridge/lib/push.ts";
+import { refreshPushHealth, resetPushHealth, runPushAction, type PushActionOutcome, type PushActionResult } from "../../../../next/bridge/lib/pushHealth.ts";
 import { hasNativePlugin, PUSH_PLUGIN } from "../../../../next/bridge/lib/nativeApp.ts";
 
 /**
@@ -100,7 +101,7 @@ export function useNotificationSwitch({ updateSettings, locked, notifications, s
     try {
       let endpoint: string | null;
       try {
-        endpoint = await ensurePushSubscription(alertsRef.current);
+        endpoint = await ensurePushSubscription(alertsRef.current, visiting);
       } catch (err) {
         console.warn("web push unavailable, alerts stay tab-only", err);
         return subscribeFailure(err);
@@ -137,7 +138,7 @@ export function useNotificationSwitch({ updateSettings, locked, notifications, s
   }, [enableNotifications]);
 
   // Alerts off leaves no subscription behind: the switch is one for the site, so another PC's page may have been the
-  // one to turn it, and in the phone app a PC that could not be told keeps the app's endpoint (lib/push.ts). What
+  // one to turn it, and in the phone app a PC that could not be told keeps the app's endpoint (next/bridge/lib/push.ts). What
   // could not be ended is tried again when the page is back in view.
   useEffect(() => {
     if (locked !== false || alertsOn) return;
@@ -168,7 +169,7 @@ export function useNotificationSwitch({ updateSettings, locked, notifications, s
     let again: ReturnType<typeof setTimeout> | undefined;
     const register = (): void => {
       clearTimeout(again);
-      ensurePushSubscription(alerts)
+      ensurePushSubscription(alerts, visiting)
         .then((endpoint) => {
           failed = false;
           if (!cancelled) setPushOn(endpoint !== null);

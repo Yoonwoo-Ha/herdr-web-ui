@@ -1,5 +1,5 @@
 import { fetchPaneConversation, fetchPaneScroll, fetchPaneSelection, scrollPane } from "./api.ts";
-import { copyText, hasNativeClipboardWrite } from "./clipboard.ts";
+import { copyText, hasNativeClipboardWrite } from "../../../../next/bridge/lib/clipboard.ts";
 import { cancelPulseSelection, pulseSelection } from "./copyPulse.ts";
 import { unwrapAgentRows } from "../../../../packages/terminal/agentCopy.ts";
 import { trimCopiedText } from "../../../../packages/terminal/trimCopiedText.ts";

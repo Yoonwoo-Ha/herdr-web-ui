@@ -5,7 +5,7 @@
 
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 
-import { createKept } from "./kept.ts";
+import { createKept } from "../../../../next/bridge/lib/kept.ts";
 import { orderMachines, useMachineOrder } from "./machineOrder.ts";
 
 interface HasId { id: string }

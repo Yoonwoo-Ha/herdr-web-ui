@@ -12,7 +12,7 @@ import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { useSettingsSelector } from "../lib/settingsSelectors.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { PaneShownContext } from "../lib/paneSubmitContext.ts";
-import { ExternalLink } from "../lib/externalLink.ts";
+import { ExternalLink } from "../../../../next/bridge/lib/externalLink.ts";
 import { tally, usageCounters, useShownCount } from "../lib/usageCounters.ts";
 import type { AgentStatus, ClaudeArtifact } from "../../../../packages/protocol/protocol.ts";
 

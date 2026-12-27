@@ -7,15 +7,15 @@ import { SettingsDialog } from "./components/lazySurfaces.ts";
 import { installAppGlobals } from "./lib/appWindow.fixture.ts";
 import { DeviceNoticeWire, NOTICE_SNAPSHOT } from "./lib/deviceNoticeWire.fixture.ts";
 import { GhosttyTerminal } from "../../../packages/terminal/ghostty/terminal.ts";
-import * as targets from "./lib/notificationTarget.ts";
+import * as targets from "../../../next/bridge/lib/notificationTarget.ts";
 import { holdIntervals, openPage, type Page } from "./lib/page.fixture.ts";
 import { SettingsProvider } from "./lib/settings.ts";
 import { storeSelection } from "./lib/useSplitView.ts";
 
-// The page hears of a tapped alert from the service worker, read when lib/notificationTarget.ts loads. None exists in
+// The page hears of a tapped alert from the service worker, read when next/bridge/lib/notificationTarget.ts loads. None exists in
 // a test, so the app listens to this one instead.
 const worker = new EventTarget();
-await mock.module("./lib/notificationTarget.ts", () => ({
+await mock.module("../../../next/bridge/lib/notificationTarget.ts", () => ({
   ...targets,
   onNotificationTarget: targets.notificationTargets(worker),
 }));

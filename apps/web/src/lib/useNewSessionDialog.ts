@@ -3,7 +3,7 @@ import type { SessionHistoryAgent } from "../../../../packages/protocol/protocol
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import type { DialogFields, NewTabTarget } from "../components/NewSessionDialog.tsx";
 import type { WorktreeRequest } from "../components/WorktreeDialog.tsx";
-import type { CreateDraft } from "./deepLink.ts";
+import type { CreateDraft } from "../../../../next/bridge/lib/deepLink.ts";
 import { useRecentResumes } from "./useRecentResumes.ts";
 import { forgetSessionHistoryProbesOfPcsAway } from "./useSessionHistoryOffered.ts";
 

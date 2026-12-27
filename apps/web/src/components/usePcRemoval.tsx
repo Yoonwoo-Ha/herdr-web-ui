@@ -8,7 +8,7 @@ import { AccountServiceError, listingChanged } from "../../../../packages/accoun
 import type { AccountSession } from "../../../../packages/account/store.ts";
 import { currentLocale, useT } from "../lib/i18n.ts";
 import { availableFrom } from "../lib/account/methodSettling.ts";
-import { ExternalLink } from "../lib/externalLink.ts";
+import { ExternalLink } from "../../../../next/bridge/lib/externalLink.ts";
 import { useSignInAgainHere } from "./useSignInAgainHere.ts";
 
 /** PCR-1: the account service removes a PC only for this device's own sign-in made in the last ten minutes. */

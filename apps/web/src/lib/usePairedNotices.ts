@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { markJoinSeen } from "./api.ts";
-import { browserStorage } from "./firstHints.ts";
+import { browserStorage } from "../../../../next/bridge/lib/firstHints.ts";
 import { hiddenJoins, hideJoin } from "./pairedNotices.ts";
 import type { DevicePairedEvent, DeviceRemovedEvent } from "../../../../packages/protocol/machines.ts";
 

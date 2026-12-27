@@ -93,7 +93,7 @@ export const BROWSER_SURFACES: readonly BrowserSurface[] = [
   {
     id: "files",
     summary: "Files dialog, a pane's document panel, Markdown/source/media viewer, in-app text editor and local web panel",
-    sources: /^(?:apps\/web\/src\/components\/(?:Files|FileViewer|DocPanel|DirectoryBrowser|TextFile|HighlightedCode|MarkdownOutline)|apps\/web\/src\/lib\/(?:file|docPanels|saveImage|sourcePreview|textPreview|highlight|i18n\/files)|server\/(?:(?:platform|herdr-host|terminal|agents|panes|services|routes)\/(?:[\w-]+\/)*)?(?:fs|files)[^/]*$|packages\/protocol\/files)/,
+    sources: /^(?:apps\/web\/src\/components\/(?:Files|FileViewer|DocPanel|DirectoryBrowser|TextFile|HighlightedCode|MarkdownOutline)|(?:apps\/web\/src|next\/bridge)\/lib\/(?:file|docPanels|saveImage|sourcePreview|textPreview|highlight|i18n\/files)|server\/(?:(?:platform|herdr-host|terminal|agents|panes|services|routes)\/(?:[\w-]+\/)*)?(?:fs|files)[^/]*$|packages\/protocol\/files)/,
     scripts: /^scripts\/(?:files-|file-viewer-|doc-panel-|file-preview-|markdown-outline-|file-text-size-|text-file-edit-|file-link-|web-panel-|palette-local-page-|artifacts-browser-|virtual-source-)/,
   },
   {
@@ -111,7 +111,7 @@ export const BROWSER_SURFACES: readonly BrowserSurface[] = [
   {
     id: "settings",
     summary: "Settings dialog pages, segmented controls, search, interface/chat fonts and synced preferences",
-    sources: /^(?:apps\/web\/src\/components\/(?:Settings|AgentsSettings|Font)|apps\/web\/src\/lib\/(?:settings|preferencesSync|i18n\/settings))/,
+    sources: /^(?:apps\/web\/src\/components\/(?:Settings|AgentsSettings|Font)|(?:apps\/web\/src|next\/bridge)\/lib\/(?:settings|preferencesSync|i18n\/settings))/,
     scripts: /^scripts\/(?:settings-|setup-row-|cliproxy-settings-|interface-font-|preferences-sync-|agent-entry-points-|agents-sign-in-|setup-dialog-)/,
   },
   {
@@ -141,7 +141,7 @@ export const BROWSER_SURFACES: readonly BrowserSurface[] = [
   {
     id: "alerts",
     summary: "Web Push notifications, sound alerts and droplet notices",
-    sources: /^(?:apps\/push-relay\/|apps\/web\/src\/components\/(?:Alert|Push|Droplet)|apps\/web\/src\/lib\/(?:push|alerts)|server\/(?:(?:platform|herdr-host|terminal|agents|panes|services|routes)\/(?:[\w-]+\/)*)?(?:push|alerts)[^/]*$)/,
+    sources: /^(?:apps\/push-relay\/|apps\/web\/src\/components\/(?:Alert|Push|Droplet)|(?:apps\/web\/src|next\/bridge)\/lib\/(?:push|alerts)|server\/(?:(?:platform|herdr-host|terminal|agents|panes|services|routes)\/(?:[\w-]+\/)*)?(?:push|alerts)[^/]*$)/,
     scripts: /^scripts\/(?:push-health-|alert-|droplet-|notification-startup-)/,
   },
   {
@@ -153,13 +153,13 @@ export const BROWSER_SURFACES: readonly BrowserSurface[] = [
   {
     id: "updates",
     summary: "Release update notices, PWA install hints, service worker and usage quotas",
-    sources: /^(?:apps\/web\/src\/components\/(?:Update|Install|Usage)|apps\/web\/src\/(?:pwa\.ts|sw\.ts)|apps\/web\/src\/lib\/(?:i18n\/(?:updates|usage))|server\/(?:(?:platform|herdr-host|terminal|agents|panes|services|routes)\/(?:[\w-]+\/)*)?(?:supervisor|updater|usage)[^/]*$|packages\/protocol\/(?:update|usage))/,
+    sources: /^(?:apps\/web\/src\/components\/(?:Update|Install|Usage)|(?:apps\/web\/src|next\/bridge\/lib)\/(?:pwa\.ts|sw\.ts)|apps\/web\/src\/lib\/(?:i18n\/(?:updates|usage))|server\/(?:(?:platform|herdr-host|terminal|agents|panes|services|routes)\/(?:[\w-]+\/)*)?(?:supervisor|updater|usage)[^/]*$|packages\/protocol\/(?:update|usage))/,
     scripts: /^scripts\/(?:update-notice-|pwa-update-|install-state-|revision-bound-update-|install-hint-|usage-)/,
   },
   {
     id: "shell",
     summary: "App shell layout, split panes, tabs, mobile viewport/keyboard, sheets, Back navigation and Safari polyfills",
-    sources: /^(?:apps\/web\/index\.html$|apps\/web\/src\/(?:App\.tsx|main\.tsx)|apps\/web\/src\/components\/(?:AppCrash|Header|Pane|Split|Tab|Sheet)|apps\/web\/src\/lib\/(?:sheet|viewport|externalLink))/,
+    sources: /^(?:apps\/web\/index\.html$|apps\/web\/src\/(?:App\.tsx|main\.tsx)|apps\/web\/src\/components\/(?:AppCrash|Header|Pane|Split|Tab|Sheet)|(?:apps\/web\/src|next\/bridge)\/lib\/(?:sheet|viewport|externalLink))/,
     scripts: /^scripts\/(?:ui-regression|ui-queue-|ui-uploads-|ui-contexts-|reconnect-header-|header-context-|drawer-modal-|phone-split-grid-|touch-long-press-|context-menu-|deep-link-|health-flap-|boot-loading-|render-crash-|old-safari-|keyboard-viewport-|mobile-viewport-|phone-safe-area-|phone-back-|phone-glass-header-|sheet-outside-tap-|narrow-pane-|tab-|pane-lifetime-|pane-mute-|header-lens-|link-menu-|external-link-|wake-lock-|tap-targets-)/,
   },
 ];

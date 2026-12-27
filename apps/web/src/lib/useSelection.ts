@@ -2,8 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatc
 import { paneStorageId, type Machine } from "../../../../packages/protocol/machines.ts";
 import { currentOtherPcs, otherPcServer } from "./relay/otherPcs.ts";
 import { fetchSession } from "./api.ts";
-import { fileFromLink, noteAfterSelection, resolveLink, type AppLink, type LinkNote } from "./deepLink.ts";
-import { machineGone, notificationLanding, notificationTargetFromSearch, sameLink, onNotificationTarget, type NotificationTarget } from "./notificationTarget.ts";
+import { fileFromLink, noteAfterSelection, resolveLink, type AppLink, type LinkNote } from "../../../../next/bridge/lib/deepLink.ts";
+import { machineGone, notificationLanding, notificationTargetFromSearch, sameLink, onNotificationTarget, type NotificationTarget } from "../../../../next/bridge/lib/notificationTarget.ts";
 import { pageSearch } from "./pageQuery.ts";
 import type { TerminalPeek } from "./terminalPeek.ts";
 import { markSelection, type SelectionMark } from "./selectionMark.ts";
@@ -440,7 +440,7 @@ export function useMachineGone({ machines, pendingLink, pendingFile, pendingCrea
   machines: Machine[];
   pendingLink: RefObject<AppLink | null>;
   pendingFile: RefObject<string | null>;
-  pendingCreate: RefObject<import("./deepLink.ts").CreateDraft | null>;
+  pendingCreate: RefObject<import("../../../../next/bridge/lib/deepLink.ts").CreateDraft | null>;
   selectedMachineRef: RefObject<string>;
   linkSince: RefObject<number>;
   selectionSince: RefObject<number>;

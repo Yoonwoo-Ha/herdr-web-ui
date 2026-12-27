@@ -5,7 +5,7 @@ import { useT, type Translate } from "../lib/i18n.ts";
 import { useSettings } from "../lib/settings.ts";
 import { tally, usageCounters } from "../lib/usageCounters.ts";
 import type { Mode } from "../lib/themes.ts";
-import { ExternalLink } from "../lib/externalLink.ts";
+import { ExternalLink } from "../../../../next/bridge/lib/externalLink.ts";
 import { SettingsRow } from "./SettingsControls.tsx";
 import { Button } from "./ui/Button.tsx";
 

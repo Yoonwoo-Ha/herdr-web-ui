@@ -4,7 +4,7 @@ import { openPage, type Page } from "../lib/page.fixture.ts";
 
 import type { ConversationPart, ConversationTurn } from "../../../../packages/protocol/protocol.ts";
 import { SettingsProvider } from "../lib/settings.ts";
-import * as clipboard from "../lib/clipboard.ts";
+import * as clipboard from "../../../../next/bridge/lib/clipboard.ts";
 import { Turn } from "./ChatTurn.tsx";
 
 const ARRIVING = "Read **the guide";

@@ -115,7 +115,7 @@ public enum Alert {
     }
 
     /// The script that hands the page on screen a Link's `selection`, which goes in as a JSON value, never as code: it
-    /// is dispatched on the page's window as "ovis-select-pane" (SELECT_PANE_EVENT in apps/web/src/lib/notificationTarget.ts),
+    /// is dispatched on the page's window as "ovis-select-pane" (SELECT_PANE_EVENT in next/bridge/lib/notificationTarget.ts),
     /// which a page on plain http, with no navigator.serviceWorker, hears too, and which that page cancels; a page from
     /// an older Ovis gets it as its worker's message. It answers true once it ran: a page that could not run it (its
     /// web content process gone) gets the alert's address instead.

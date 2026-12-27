@@ -99,7 +99,7 @@ let traversal: (() => void) | null = null;
 
 /** goToShell's reload leaves the entry it left in the new document's history: Back to it (the list a launch left) or
  * Forward past it is a traversal within this document to an address it does not draw. That address loads its own page,
- * so the screen is always the address's. Every other popstate listener still hears the traversal (src/conventions.test.ts),
+ * so the screen is always the address's. Every other popstate listener still hears the traversal (apps/web/src/conventions.test.ts),
  * and what they write to the entry (the address bar's replaceState) does not stop the load. `drawn`: the PC this
  * document draws now, null for the front page.
  */

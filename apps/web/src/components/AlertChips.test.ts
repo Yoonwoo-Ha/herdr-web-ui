@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
-import { readAlertFilters } from "../lib/alertFilters.ts";
+import { readAlertFilters } from "../../../../next/bridge/lib/alertFilters.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../lib/settings-model.ts";
 import { alertMeWhenChips } from "./AlertChips.tsx";

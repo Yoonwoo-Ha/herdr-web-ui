@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { GitPullRequest, Monitor } from "lucide-react";
 
 import type { Machine } from "../../../../packages/protocol/machines.ts";
-import { ExternalLink } from "../lib/externalLink.ts";
+import { ExternalLink } from "../../../../next/bridge/lib/externalLink.ts";
 import { githubCliPcs, shownAccounts, startGitHubSignIn, useGitHubCliStatus } from "../lib/githubCli.ts";
 import { useSettings } from "../lib/settings.ts";
 import { useT } from "../lib/i18n.ts";
