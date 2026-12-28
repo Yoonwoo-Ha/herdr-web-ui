@@ -2470,6 +2470,48 @@ export const WAYS: Ways = {
     deepEqual(pc.typed, ["pay gets one thought", "pay gets and another"]);
   } },
 
+  "who writes or dictates a message as the connection is lost keeps the keyboard, the words as they were corrected last and the files, and all of it goes once with Send": { size: { width: 1280, height: 800 }, device: { platform: "MacIntel", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open();
+    const field = box(page), has = (): Promise<boolean> => field.evaluate((one) => one === one.ownerDocument.activeElement), chosen = page.locator(".composer").getByText("notes.txt");
+    /** As Safari gives what it hears: each time in the place of what it gave before. */
+    const hears = (words: readonly string[], had: number): Promise<void> => field.evaluate(async (one, { words, had }) => {
+      const field = one as unknown as { value: string; setSelectionRange(from: number, to: number): void; setRangeText(text: string, from: number, to: number, mode: string): void; dispatchEvent(event: Event): boolean }, from = field.value.length - had;
+      for (const data of words) {
+        field.setSelectionRange(from, field.value.length);
+        field.dispatchEvent(new InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertReplacementText", data }));
+        field.setRangeText(data, from, field.value.length, "end");
+        field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText", data }));
+        await new Promise((done) => { requestAnimationFrame(done); });
+      }
+    }, { words, had });
+    await field.click();
+    await page.keyboard.type("First: ");
+    await hears(["thi", "this"], 0);
+    await page.locator(".composer input[type=file], input[type=file]").first().setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("notes") });
+    await see(chosen);
+    await field.focus();
+    pc.off = true;
+    pc.cut();
+    await hears(["this is", "This is a test."], 4);
+    await page.locator(".connection").getByText(/No answer/).waitFor({ timeout: 15_000 });
+    ok(await has(), "the box has lost the keyboard");
+    await page.keyboard.type(" And more");
+    equal(await field.inputValue(), "First: This is a test. And more");
+    await see(chosen);
+    pc.off = false;
+    await until(async () => { pc.change("pay", { title: "It is back" }); return await page.getByText("It is back").count() > 0; });
+    ok(await has(), "the box has lost the keyboard as the connection came back");
+    await page.keyboard.type("!");
+    equal(await field.inputValue(), "First: This is a test. And more!");
+    deepEqual(pc.typed, []);
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await until(() => pc.typed.length > 0);
+    await until(async () => await field.inputValue() === "" && await chosen.count() === 0);
+    equal(pc.typed.length, 1);
+    match(pc.typed[0]!, /^pay gets First: This is a test\. And more! \S*notes\.txt$/);
+  } },
+
   "what is written while the connection is cut stays in the box, and nothing sends it as that comes back": { size: { width: 1280, height: 800 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     await open();
@@ -9952,6 +9994,104 @@ export const WAYS: Ways = {
     await page.getByRole("link", { name: /^Back/ }).tap();
     await see(agents.getByRole("button", { name: /^Ready\s*3/ }));
     equal(await page.getByRole("img", { name: "Done" }).count(), 0);
+  } },
+
+  "the back of a phone skips no place: none is added to the history without a touch since it last moved, whatever opens, ends or comes by itself": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    // Chrome's own back passes over each place that a page added with no touch since the last move
+    await page.addInitScript(() => {
+      const of = globalThis as unknown as { touches: number; places: { at: string; touches: number }[] }, push = history.pushState.bind(history);
+      Object.assign(of, { touches: 0, places: [] });
+      for (const kind of ["pointerup", "touchend", "keydown"]) window.addEventListener(kind, (event) => { if (event.isTrusted) of.touches++; }, { capture: true });
+      window.addEventListener("popstate", () => { of.touches = 0; }, { capture: true });
+      history.pushState = (state, unused, to) => { of.places.push({ at: String(to), touches: of.touches }); push(state, unused, to); of.touches = 0; };
+    });
+    const places = (): Promise<{ at: string; touches: number }[]> => page.evaluate("globalThis.places"), path = (): string => new URL(page.url()).pathname, list = page.getByRole("dialog", { name: "Workspaces" });
+    /** Whatever adds a place from here on needs a touch of its own. */
+    const none = async (step: string): Promise<void> => { await page.waitForTimeout(300); deepEqual([step, (await places()).filter(({ touches }) => touches === 0)], [step, []]); await page.evaluate("globalThis.touches = 0"); };
+    await open("/");
+    await page.getByRole("link", { name: /^내보내기 버튼/ }).first().tap();
+    await until(() => path().startsWith("/pane/export"));
+    await none("a pane is opened");
+    // a menu, and what is chosen in it
+    await tap(page.locator("main > header").getByRole("button", { name: /^(More|Actions)/ }).first());
+    await see(page.getByRole("menu").or(page.getByRole("dialog")).first());
+    await none("a menu is opened");
+    await page.goBack();
+    await until(() => path().startsWith("/pane/export"));
+    await none("a menu is closed by the phone's back");
+    // what comes by itself
+    pc.say("export", { type: "text", id: "by-itself", at: Date.now(), text: "It ends by itself." });
+    pc.change("export", { status: "done", since: Date.now() });
+    pc.change("pay", { status: "blocked" });
+    pc.change("export", { title: "another name" });
+    await none("something is told by itself");
+    await tap(page.locator("main > header").getByRole("link", { name: /^Back/ }));
+    await see(list);
+    await none("the list is gone to");
+    await list.getByRole("link", { name: /환불 화면/ }).first().tap();
+    await until(() => path() !== "/" && !path().startsWith("/pane/export"));
+    const at = path();
+    pc.ends("refund");
+    await until(() => path() !== at);
+    await none("a pane ends under who looks at it");
+    ok((await places()).length > 0);
+    // the app that is opened anew goes by itself to the chat one was in last
+    await open("/pane/export/chat");
+    await until(async () => await page.evaluate("localStorage.getItem('ovis:next-last')") !== null);
+    await page.waitForTimeout(300);
+    const anew = await page.context().newPage();
+    try {
+      await anew.addInitScript(() => {
+        // so many places it had as its first page came, also where that was loaded again since
+        sessionStorage.setItem("places", sessionStorage.getItem("places") ?? String(history.length));
+      });
+      await anew.goto(new URL("/", page.url()).href);
+      await until(() => new URL(anew.url()).pathname.startsWith("/pane/export"));
+      await anew.waitForTimeout(300);
+      equal(await anew.evaluate("history.length - Number(sessionStorage.getItem('places'))"), 0);
+    } finally { await anew.close(); }
+  } },
+
+  "an answer that ends behind the list of a phone, or behind something that lies over the chat, is not read by that, and is once somebody is at it again": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const status = (): string => (pc.entities.get("pane:export") as { status: string }).status, log = page.getByRole("log");
+    const ends = async (text: string): Promise<void> => {
+      pc.change("export", { status: "working", since: Date.now() });
+      pc.say("export", { type: "text", id: text, at: Date.now(), text });
+      pc.change("export", { status: "done", since: Date.now() });
+    };
+    /** Somebody does something there, and it stays as it is. */
+    const unread = async (why: string): Promise<void> => {
+      await page.keyboard.press("Shift");
+      await Bun.sleep(700);
+      deepEqual([why, status(), pc.looked], [why, "done", 0]);
+    };
+    const read = async (): Promise<void> => { await until(async () => { await page.keyboard.press("Shift"); return status() === "idle"; }); pc.looked = 0; };
+    pc.chats.set("export", talk({ type: "text", text: "All of it." }));
+    await open("/pane/export/chat");
+    await see(log.getByText("All of it."));
+    await ends("It ends in sight.");
+    await read();
+    // the list lies over it
+    const list = page.getByRole("dialog", { name: "Workspaces" });
+    await tap(page.locator("main > header").getByRole("link", { name: /^Back/ }));
+    await see(list);
+    await ends("It ends behind the list.");
+    await unread("behind the list");
+    await list.getByRole("link", { name: /^내보내기 버튼/ }).first().tap();
+    await gone(list);
+    await see(log.getByText("It ends behind the list."));
+    await read();
+    // the settings do
+    await page.evaluate(() => { history.pushState(null, "", "/settings/appearance"); dispatchEvent(new PopStateEvent("popstate")); });
+    await see(page.getByRole("dialog", { name: "Settings" }));
+    await ends("It ends behind the settings.");
+    await unread("behind the settings");
+    await page.goBack();
+    await gone(page.getByRole("dialog", { name: "Settings" }));
+    await see(log.getByText("It ends behind the settings."));
+    await read();
   } },
 
   "what has finished counts as read once its chat could be read and the end of the answer was in sight, over the chat and the terminal": { size: { width: 1280, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {

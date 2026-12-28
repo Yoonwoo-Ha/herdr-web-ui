@@ -362,7 +362,7 @@ for (const { name, here, start } of LIVE) it.skipIf(!here)(`${name}: deletes no 
   try {
     const main = (await act({ do: "new_workspace", folder: shop }))!, till = (await act({ do: "new_workspace", folder: root, name: "Till" }))!;
     const pane = (await act({ do: "new_worktree", workspace: (await of(main)).id, branch: "fix/pay" }))!, tree = await of(pane), folder = join(root, ".herdr/worktrees/shop/fix-pay");
-    await runtime.type(pane, { command: "while sleep 0.1; do date > at-work; done" });
+    await runtime.type(pane, { command: `while [ ! -e ${join(root, "stop")} ]; do date > at-work; sleep 0.1; done; echo > ${join(root, "stopped")}` });
     await until(() => existsSync(join(folder, "at-work")));
     writeFileSync(join(folder, "notes.md"), "kept nowhere else");
     // the worktree's workspace stays, with a shell of its own
@@ -372,9 +372,8 @@ for (const { name, here, start } of LIVE) it.skipIf(!here)(`${name}: deletes no 
     if (runtime.kind === "herdr") await ask(socket, "pane.report_agent", { pane_id: runtime.own!(pane), source: "test", agent: "claude", state: "working" });
     const remove = { do: "delete_worktree", workspace: tree.id, folder } as const;
     expect(await said({ ...remove, force: true })).toMatch(runtime.kind === "herdr" ? /also open in Till \(Backup\)\. Close that first$/ : /also open in Till\b/);
-    // nobody is asked first whether its changes may go
-    if (runtime.kind === "herdr") expect(await said(remove)).toMatch(/also open in Till/);
-    else expect(await said(remove)).not.toBe("done");
+    // herdr-core looks at the changes first
+    expect(await said(remove)).toMatch(runtime.kind === "herdr" ? /also open in Till/ : /contains modified or untracked files/);
     rmSync(join(folder, "at-work"));
     await until(() => existsSync(join(folder, "at-work")));
     expect(existsSync(join(folder, "notes.md"))).toBe(true);
@@ -383,14 +382,23 @@ for (const { name, here, start } of LIVE) it.skipIf(!here)(`${name}: deletes no 
     await runtime.type(waits, { command: `(cd / && echo > ${join(root, "elsewhere")} && exec sleep 600)` });
     await until(() => existsSync(join(root, "elsewhere")));
     await act({ do: "to_workspace", pane: waits, workspace: (await of(till)).id });
+    // what it wrote last is there before anything is taken away
+    writeFileSync(join(root, "stop"), "");
+    await until(() => existsSync(join(root, "stopped")));
     await act({ do: "close", pane });
     await until(async () => !(await runtime.read()).panes.some(({ id }) => id === pane));
     if (runtime.kind === "herdr") await until(async () => (await runtime.read()).panes.find(({ id }) => id === waits)?.folder === "/");
     expect(await said({ ...remove, force: true })).toMatch(/also open in Till\. Close that first$/);
     expect(existsSync(join(folder, "notes.md"))).toBe(true);
+    // with nothing changed in it somebody is there all the same
+    rmSync(join(folder, "at-work"), { force: true });
+    rmSync(join(folder, "notes.md"));
+    expect(Bun.spawnSync(["git", "-C", folder, "status", "--porcelain"]).stdout.toString()).toBe("");
+    expect(await said(remove)).toMatch(/also open in Till\. Close that first$/);
+    expect(existsSync(folder)).toBe(true);
     // once all have gone the folder may
     await act({ do: "close", pane: waits });
-    await until(async () => await said({ ...remove, force: true }) === "done");
+    await until(async () => await said(remove) === "done");
     expect(existsSync(folder)).toBe(false);
   } finally {
     if (home === undefined) delete process.env["HOME"]; else process.env["HOME"] = home;
