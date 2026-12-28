@@ -28,9 +28,10 @@ export function tellClosed(workspace: boolean): void {
   const timer = setInterval(() => { if (Date.now() > over || screenAt(location.href) !== at) end(); }, 250);
   line.addEventListener("click", end);
   // inside #root before Note so a note lies over this passive hint (both on main and with #8196's z-order); wait for React's first commit so createRoot does not clear it
-  if (root === document.body || root.firstElementChild) root.prepend(line);
+  const drawn = (): boolean => root.querySelector(":scope > :not(.boot)") !== null;
+  if (root === document.body || drawn()) root.prepend(line);
   else {
-    watch = new MutationObserver(() => { if (!gone && root.firstElementChild) { watch?.disconnect(); root.prepend(line); } });
+    watch = new MutationObserver(() => { if (!gone && drawn()) { watch?.disconnect(); root.prepend(line); } });
     watch.observe(root, { childList: true });
   }
   say(text);

@@ -346,8 +346,9 @@ describe("why an address did not open", () => {
   it("keeps the loading spinner the native apps wait on in index.html's root", () => {
     // MainActivity (PAGE_SCRIPT) lifts its cover once #root no longer holds .boot: a page whose
     // root starts without it would lift the cover before the client is up
-    const page = readFileSync(join(import.meta.dir, "../apps/web/index.html"), "utf8");
-    expect(page).toMatch(/<div id="root">\s*<div class="boot"/);
+    for (const page of ["apps/web/index.html", "next/client/index.html"]) {
+      expect([page, readFileSync(join(import.meta.dir, "..", page), "utf8")]).toEqual([page, expect.stringMatching(/<div id="root">\s*<div class="boot"/)]);
+    }
   });
 
   it("says nothing for a cancelled open and something for every other refusal", () => {
