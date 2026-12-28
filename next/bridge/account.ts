@@ -1,7 +1,7 @@
 import { accountNow, indexedAccountService } from "../../packages/account/service.ts";
 import { AccountServiceError, accountProvidersOf, AccountServiceUnreachableError, listingChanged, type OfferedProviders, offeredProviders, pcAccountServiceOf, shellAccountServiceOf, SignedOutError } from "../../packages/account/service-wire.ts";
 import { startDeviceSignIn, startLinkPageSignIn } from "../../packages/account/deviceSignIn.ts";
-import { ACCOUNT_SESSION_EVENT, ACCOUNT_PROVIDERS, type AccountProvider, type AccountSession, type AccountStore, indexedAccountStore, watchAccountWrites } from "../../packages/account/store.ts";
+import { ACCOUNT_SESSION_EVENT, ACCOUNT_PROVIDERS, type AccountProvider, type AccountSession, type AccountStore, indexedAccountStore, type PendingPairing, watchAccountWrites } from "../../packages/account/store.ts";
 import { beginSignIn, SignInError } from "../../packages/account/signin.ts";
 import { ACCOUNT_OS_NAMES, accountLabel } from "../../packages/protocol/account-asker.ts";
 import type { Account, AccountRefusal, SignedIn, SignInEnd } from "../client/way.ts";
@@ -12,6 +12,7 @@ import { nativeSignIn, nativeSignInAvailable } from "./lib/account/native.ts";
 import { ownWindowRedirect, ownWindowSignIn } from "./lib/account/ownWindow.ts";
 import { SIGN_IN_KEY_REGISTERED_EVENT, trySignInKey } from "./lib/account/signInKey.ts";
 import { reserveTab } from "./lib/externalLink.ts";
+import { asOf } from "./joins.ts";
 import { inNativeApp } from "./lib/nativeApp.ts";
 import { deviceOs, thisDeviceLabel } from "./lib/phone.ts";
 import { nameTails, tailedName } from "./lib/pcNames.ts";
@@ -53,7 +54,7 @@ async function signedIn(session: AccountSession, hosted: boolean, isOwnWindow: b
   /** Whether this sign-in may remove something: not one made with a code, nor one by a way that was only just added to the account, or of which the service says nothing. */
   const removes = async (): Promise<boolean> => { const [isOwn, ways] = await Promise.all([own, service.identities().catch(() => null)]); return isOwn && isSettled(session.provider, ways, accountNow()); };
   return {
-    provider: session.provider, account: session.account,
+    provider: session.provider, account: session.account, as: asOf(session),
     devices: async () => {
       const [listed, key, may] = await Promise.all([service.registeredDevices(), store.get("signin_key"), removes()]);
       if (listed === null) return null;
@@ -107,7 +108,7 @@ function ended(error: unknown, signal: AbortSignal): SignInEnd {
 const OFFERED_MS = 5_000;
 
 /** The account as this page may use it: null where it cannot sign in, as a page that a PC hands out without https. */
-export async function account(eachPc: EachPc = async () => {}): Promise<Account | null> {
+export async function account(eachPc: EachPc = async () => {}, pairing: () => PendingPairing | undefined = () => undefined): Promise<Account | null> {
   const hosted = shellMode() === "relay", app = hosted && inNativeApp() && nativeSignInAvailable();
   const service = hosted ? shellAccountServiceOf(document, location.origin, inNativeApp()) : inNativeApp() ? null : pcAccountServiceOf(document, isSecureContext);
   if (service === null) return null;
@@ -144,8 +145,9 @@ export async function account(eachPc: EachPc = async () => {}): Promise<Account 
         }
         if (provider === undefined) return "failed";
         if (hosted && !app) {
-          // it comes back at the root of this address, which leads here again (first.ts)
-          const url = await beginSignIn(provider, { store, service, redirectUri: `${location.origin}/`, pc: serverIdOfPath(location.pathname) ?? "" });
+          // it comes back at the root of this address, which leads here again (first.ts), also to a link that waits for it
+          const waits = pairing();
+          const url = await beginSignIn(provider, { store, service, redirectUri: `${location.origin}/`, ...waits ? { pairing: waits } : { pc: serverIdOfPath(location.pathname) ?? "" } });
           signal.throwIfAborted();
           location.assign(url);
           return "leaves";

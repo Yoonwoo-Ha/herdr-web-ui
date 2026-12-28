@@ -14,13 +14,17 @@ window.addEventListener("beforeinstallprompt", (event) => { event.preventDefault
 /** How long an address that a tab was given stays, for a browser that begins to read it only later. */
 const HELD_MS = 60_000;
 
+/** Whether this build carries the client of 0.5.19 as well, at an address of its own under that of each PC. It is what a PC whose Ovis is that old is used with. */
+export const hasBefore = (): boolean => document.querySelector('meta[name="ovis-before"]') !== null;
+export const beforeAt = (serverId: string, hash = ""): string => `/s/${serverId}/before/${hash}`;
+
 /** The page of today's Ovis for the PC at `address`, or for that of `page`, and the pane there. `how`: "today", and it does not lead on to the new screens again. */
 export function todays(page: string, address = "", pane?: string, view?: string, how?: "today"): string {
   const [, id = page, behind = "local"] = /^\/pc\/([0-9a-f]{32})(?:\/pc\/([^/]+))?$/.exec(address) ?? [];
   // with it today's page opens another pane there where this one is closed by now
   const workspace = /^(.+):/.exec(pane ?? "")?.[1];
-  const place = new URLSearchParams({ ...how && { [how]: "" }, ...behind === "local" ? {} : { machine: decodeURIComponent(behind) }, ...pane === undefined ? how && address ? { sidebar: "shown" } : {} : { ...workspace && { ws: workspace }, pane }, ...view ? { view } : {} }).toString();
-  return `/s/${id}/${place && `#${place}`}`;
+  const place = new URLSearchParams({ ...how && !hasBefore() && { [how]: "" }, ...behind === "local" ? {} : { machine: decodeURIComponent(behind) }, ...pane === undefined ? how && address ? { sidebar: "shown" } : {} : { ...workspace && { ws: workspace }, pane }, ...view ? { view } : {} }).toString();
+  return hasBefore() ? beforeAt(id, place && `#${place}`) : `/s/${id}/${place && `#${place}`}`;
 }
 
 /**

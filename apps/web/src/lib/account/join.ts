@@ -2,41 +2,15 @@
  * Every call goes through the PC's own session (`fetch` is that PC's transport), so the PC sees which of
  * its devices is asking.
  */
-import { ACCOUNT_ENROLL_MAX, AccountRecordError, isAccountKeyEncoding, newRecordId, readAccountRecord, signAccountRecord } from "../../../../../packages/crypto/account-records.ts";
-import type { AddRecord, LinkRecord, RemoveRecord } from "../../../../../packages/crypto/account-records.ts";
+import { ACCOUNT_ENROLL_MAX, AccountRecordError, isAccountKeyEncoding, readAccountRecord } from "../../../../../packages/crypto/account-records.ts";
+import type { AddRecord, RemoveRecord } from "../../../../../packages/crypto/account-records.ts";
 import { isSignInMethod, type SignInMethod } from "../../../../../packages/protocol/account-devices-api.ts";
-import type { RelayDevice, RelayDeviceStore } from "../../../../../next/bridge/lib/relay/device.ts";
+import type { RelayDevice } from "../../../../../next/bridge/lib/relay/device.ts";
+import { AccountPcError, type PcFetch, post, refusal } from "../../../../../next/bridge/lib/account/link.ts";
 import type { AccountService } from "../../../../../packages/account/service.ts";
-import type { AccountKey, AccountStore } from "../../../../../packages/account/store.ts";
+import type { AccountStore } from "../../../../../packages/account/store.ts";
 
-export type PcFetch = (input: string, init?: RequestInit) => Promise<Response>;
-
-/** The PC refused an account request; `code` is its error code, never its words; `retryAfterMs`: the wait its `retry-after` named. */
-export class AccountPcError extends Error {
-  /** `firstLink`: the PC turned a marked pairing's first link away, and ended its row (firstLinkRefusal) */
-  constructor(readonly status: number, readonly code: string, readonly retryAfterMs: number | null = null, readonly firstLink = false) {
-    super(`The PC answered ${status} (${code})`);
-    this.name = "AccountPcError";
-  }
-}
-
-async function refusal(response: Response): Promise<AccountPcError> {
-  let code = "http_error";
-  try {
-    const body = await response.json() as { error?: { code?: unknown } };
-    if (typeof body.error?.code === "string" && /^[a-z_]{1,40}$/.test(body.error.code)) code = body.error.code;
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error;
-  }
-  const seconds = Number(response.headers.get("retry-after") ?? Number.NaN);
-  return new AccountPcError(response.status, code, Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : null);
-}
-
-export async function post(fetch: PcFetch, path: string, body: unknown): Promise<Response> {
-  const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json", "x-herdr-machine": "1" }, body: JSON.stringify(body) });
-  if (!response.ok) throw await refusal(response);
-  return response;
-}
+export { AccountPcError, linkThisDevice, type PcFetch, post } from "../../../../../next/bridge/lib/account/link.ts";
 
 export interface PcAccountStatus {
   readonly pcAddFromAccount?: true | "unavailable";
@@ -89,31 +63,6 @@ export function needsLink(status: PcAccountStatus, device: RelayDevice, account:
   // a PC of another account keeps this pairing as it is: the account cannot reach it
   if (status.account !== null && status.account !== account) return false;
   return status.account === null || status.unlinked.includes(device.device_id);
-}
-
-/**
- * Makes this device's row on the PC an account member: a `link` signed by the account key proves
- * both keys, and the PC swaps the row's key in one write. The device then signs in with the
- * account key there, so the saved pairing takes it too.
- */
-export async function linkThisDevice(options: { fetch: PcFetch; device: RelayDevice; key: AccountKey; account: string; store: RelayDeviceStore; now?: () => number }): Promise<RelayDevice> {
-  const { device, key } = options;
-  if (device.device_id === null) throw new TypeError("Only a device the PC admitted can be linked");
-  const record: LinkRecord = await signAccountRecord({
-    v: 1, kind: "link", account: options.account, key: key.public_spki, server_id: device.server_id, device_id: device.device_id,
-    old_key: device.public_spki, issued_at: new Date((options.now ?? Date.now)()).toISOString(), id: newRecordId(), signer: key.public_spki,
-  }, key.private_key);
-  // kept before sending: if the answer is lost after the PC swapped the key, the next sign-in tries this one
-  await options.store.update(device.server_id, (current) => current === undefined ? device : { ...current, pending_key: { private_key: key.private_key, public_spki: key.public_spki } });
-  await post(options.fetch, "/api/account/link", { record });
-  return options.store.update(device.server_id, (current) => {
-    // only the pairing the link was signed for takes the key: one changed meanwhile is left as it is
-    if (current === undefined || current.device_id !== device.device_id || current.public_spki !== device.public_spki || current.server_public_key !== device.server_public_key) {
-      throw new TypeError("This PC's pairing changed while it was being linked");
-    }
-    const { pending_key: _sent, ...rest } = current;
-    return { ...rest, private_key: key.private_key, public_spki: key.public_spki, account: options.account };
-  });
 }
 
 type KnownDevices = Readonly<Record<string, AddRecord | RemoveRecord>>;

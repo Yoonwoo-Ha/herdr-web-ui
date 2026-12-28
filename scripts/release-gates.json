@@ -16,6 +16,10 @@
         {
           "path": "apps/web/src/components/RelayShellScreens.tsx",
           "contains": "state.kind === \"offer-changed\""
+        },
+        {
+          "path": "next/client/first.tsx",
+          "contains": "data-offer-changed={blocked.blocked}"
         }
       ]
     }

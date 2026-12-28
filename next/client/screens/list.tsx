@@ -20,7 +20,7 @@ import { Restarted } from "../restarted.tsx";
 import { saved, touch } from "../settings.ts";
 import sheep from "../sheep.svg?no-inline";
 import { use, used } from "../used.ts";
-import { choosePc, devicesAt, HOME, isOwn, PAGE, today } from "../way.ts";
+import { choosePc, devicesAt, DOOR, HOME, isOwn, PAGE, today } from "../way.ts";
 import { useAway } from "../why.tsx";
 import { t } from "../words.ts";
 import { type Branch, branchNote, nameOf, onOf, pinnedFirst, treeOf, viewed } from "../workspaces.ts";
@@ -280,7 +280,7 @@ function PcButton({ all, pcs, on, own, backAt }: { all: readonly PcView[]; pcs: 
       }),
       ...isOn(on) && canBegin(all, on) ? [{ icon: Plus, label: t.newWork, part: "", href: `${HOME}${on.address}/new` }] : [],
       ...choosePc ? [{ icon: Undo2, label: t.otherPcs, part: "", act: choosePc }] : [],
-      ...own.watch ? [] : [{ icon: Plus, label: t.addPc, part: "", href: devicesAt() }, { icon: Settings, label: t.managePcs, href: devicesAt() }],
+      ...own.watch ? [] : [{ icon: Plus, label: t.addPc, part: "", href: DOOR ?? devicesAt() }, { icon: Settings, label: t.managePcs, href: devicesAt() }],
     ]} />;
 }
 

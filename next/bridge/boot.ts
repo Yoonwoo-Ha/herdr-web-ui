@@ -1,11 +1,11 @@
 import type { Way } from "../client/way.ts";
 import { APP_BACK_EVENT, chooseAnotherPc, inNativeApp } from "./lib/nativeApp.ts";
-import { countBack, nextHome, nextPane, nextPc, nextShows, setReady, stillReady } from "./lib/nextShell.ts";
+import { countBack, leaveBlocked, nextHome, nextPane, nextPc, nextShows, setReady, stillReady } from "./lib/nextShell.ts";
 import { notificationTargets } from "./lib/notificationTarget.ts";
 import { nobodyChanged } from "./lib/otherClient.ts";
 import { serverIdOfPath } from "./lib/shellMode.ts";
 import { Shown } from "./shown.ts";
-import { nextWay, todays } from "./way.ts";
+import { beforeAt, nextWay, todays } from "./way.ts";
 import { accountHere } from "./reaches.ts";
 
 /** Before the new client starts: the page at `/s/<server_id>/next/` hands it the way to the PCs of this device. */
@@ -21,29 +21,36 @@ window.addEventListener("pageshow", ({ persisted }) => { if (persisted) location
 
 let leaving = false;
 /** Today's page updates that PC, pairs with it anew or says what is wrong, and leads here again once it can: to the pane that is open now. */
-const opensToday = (serverId: string): void => {
+const opensToday = (serverId: string, blocked?: "relay" | "network"): void => {
   setReady(serverId);
   if (serverId !== page || leaving) return;
+  if (blocked) leaveBlocked(page, blocked);
   leaving = true;
   countBack(page, false);
   nobodyChanged();
   const [, pc, pane, view] = /^#((?:\/pc\/[^/]+)+)\/pane\/([^/]+)(?:\/(terminal))?/.exec(location.hash) ?? [];
-  location.replace(pc?.startsWith(`/pc/${page}`) ? todays(page, pc, decodeURIComponent(pane!), view) : todays(page));
+  const there = pc?.startsWith(`/pc/${page}`) ? todays(page, pc, decodeURIComponent(pane!), view) : todays(page);
+  // the first page of that PC says what is wrong, and leads on to the earlier client where the PC is as old as that
+  location.replace(there.replace(beforeAt(page), `/s/${page}/`));
 };
 const pcs = import("./pcs.ts").then(({ PhonePcs }) => new PhonePcs(shown, opensToday));
 // this device may have been told to forget the PC since
 void pcs.then((all) => all.find(page)).then((pc) => { if (!pc) opensToday(page); }, () => { opensToday(page); });
+/** Whether another PC is connected on the first page of these screens. */
+const door = document.querySelector('meta[name="ovis-door"]') !== null;
 let latest: Parameters<NonNullable<Way["shows"]>>[0] = [], settled = false;
 const tidy = async (): Promise<void> => { if (settled) await (await import("./alerts.ts")).tidyAlerts((machine) => nextPc(page, machine), () => latest); };
 /** Today's page has settings only of a PC that is on. */
 const isOn = (id: string): boolean => latest.some(({ address, connection }) => address === `/pc/${id}` && connection === "live");
 const settings: NonNullable<Way["settings"]> = (back, at, section) => {
+  // with a first page of its own there are no earlier settings: these screens have them, and that page all that a PC needs that is not reached
+  if (door) return at ? `${nextHome(page)}/settings${at === "environments" ? section === "account" ? "/account" : "/devices" : ""}` : `/s/${page}/`;
   const on = isOn(page) ? page : shown.list().map(({ address }) => address.slice("/pc/".length)).find(isOn) ?? page;
   return `/s/${on}/#${new URLSearchParams({ ...at && { settings: at }, ...section && { section }, today: nextHome(page) + back }).toString()}`;
 };
 // before they were looked after at this start, the PC may not know this device yet
 const troubled = async () => { const pc = tried ? await (await (await pcs).find(page))?.connected() : undefined; return pc && (await import("./alerts.ts")).troubled(pc); };
-Object.assign(globalThis, { ovisWay: { ...nextWay(shown, pcs), settings, troubled, account: accountHere(), ...inNativeApp() && { choosePc: () => { chooseAnotherPc().catch(warn); } }, joins: async () => (await import("./joins.ts")).joins(), signedInAs: async () => (await import("./joins.ts")).signedInAs(), ended: async () => (await import("./reaches.ts")).ended(), accountPage: async () => (await import("./account.ts")).account(async (act) => (await pcs).each(act)), shows: (now) => { latest = now; tidy().catch(warn); } } } satisfies { ovisWay: Way });
+Object.assign(globalThis, { ovisWay: { ...nextWay(shown, pcs), settings, troubled, ...door && { door: "/#pcs" }, account: accountHere(), ...inNativeApp() && { choosePc: () => { chooseAnotherPc().catch(warn); } }, joins: async () => (await import("./joins.ts")).joins(), signedInAs: async () => (await import("./joins.ts")).signedInAs(), ended: async () => (await import("./reaches.ts")).ended(), accountPage: async () => (await import("./account.ts")).account(async (act) => (await pcs).each(act)), shows: (now) => { latest = now; tidy().catch(warn); } } } satisfies { ovisWay: Way });
 stillReady(page);
 
 // an alert was tapped: the worker, and in the Android app the app itself, tells the page that is open

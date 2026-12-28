@@ -104,6 +104,8 @@ export const RENDER_DOCUMENT = "/render";
 
 /** The page of the new screens, in a build that has them. */
 export const NEXT_PAGE = "next.html";
+/** And the one before any PC is known: signing in and pairing (next/bridge/first.ts). */
+export const FIRST_PAGE = "first.html";
 
 /**
  * Pages `_redirects`: a PC's scope is the shell, its manifest and its worker under its own path.

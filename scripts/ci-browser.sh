@@ -277,3 +277,4 @@ run_script scripts/relay-two-relays-regression.ts
 run_script scripts/relay-offline-reasons-regression.ts
 run_script scripts/relay-media-browser-qa.ts
 run_script scripts/new-screens-regression.ts
+run_script scripts/next-first-door-trial.ts

@@ -20,7 +20,7 @@ import { askAgain, discardFailed, editThemes, RENDERER_CHOICES, RENDERER_KEY, re
 import { ThemeFile, useBrought } from "./settings-theme-files.tsx";
 import { CountsRow, VersionRow } from "./settings-update.tsx";
 import { barNow, HISTORY_MB, keepBar, SIZES, smallScreen, terminalSettings } from "./terminal/settings.ts";
-import { HOME, NARROW } from "./way.ts";
+import { DOOR, HOME, NARROW } from "./way.ts";
 import { isOutdated, t } from "./words.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
 type Group = keyof SettingsWords["groups"];
@@ -382,7 +382,7 @@ export function SettingsView({ pcs, at, w, close }: ScreenProps & { w: SettingsW
         {!(narrow && searching) && <div className={`flex flex-none flex-col ${narrow ? "gap-4" : "gap-2"}`} onKeyDown={walk}>
           {narrow && banners}
           {PAGES.map(([heading, pages], i) => group(i, heading && w.sections[heading], pages.filter(([id]) => groups.some(([one]) => one === id)).map(navLink)))}
-          {group("other", null, <a {...settingsLink(on)} className={`flex items-center ${line} font-medium text-text hover:bg-row-hover`}>{inside(ExternalLink, w.otherSettings)}</a>)}
+          {DOOR === undefined && group("other", null, <a {...settingsLink(on)} className={`flex items-center ${line} font-medium text-text hover:bg-row-hover`}>{inside(ExternalLink, w.otherSettings)}</a>)}
         </div>}
       </nav>}
       {/* under a search the page stays as it was, with what somebody was writing there */}

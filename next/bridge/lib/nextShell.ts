@@ -99,6 +99,17 @@ export function nextPane(serverId: string, machine: string, pane: string, view?:
   return `${nextPc(serverId, machine)}/pane/${encodeURIComponent(pane)}${view === "terminal" ? "/terminal" : ""}`;
 }
 
+/** That a changed security offer kept this device from a PC goes along to the page that says so, which does not try again by itself (docs/relay.md). */
+const BLOCKED = "ovis:next-blocked:";
+export function leaveBlocked(serverId: string, by: "relay" | "network"): void { try { sessionStorage.setItem(BLOCKED + serverId, by); } catch { /* it is tried once more there */ } }
+export function takeBlocked(serverId: string): "relay" | "network" | null {
+  try {
+    const by = sessionStorage.getItem(BLOCKED + serverId);
+    sessionStorage.removeItem(BLOCKED + serverId);
+    return by === "relay" || by === "network" ? by : null;
+  } catch { return null; }
+}
+
 export const nextHome = (serverId: string): string => `/s/${serverId}/next/#`;
 
 const asked = ({ search, hash }: Pick<URL, "search" | "hash">): URLSearchParams => new URLSearchParams(search.length > 1 ? search : hash.slice(1));

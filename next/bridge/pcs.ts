@@ -17,7 +17,7 @@ import { asEventStream } from "./lib/relay/relayStreams.ts";
 import { keyAgain, SIGN_IN_KEY_REGISTERED_EVENT } from "./lib/account/signInKey.ts";
 import { readRemovals, subscribeRemovals } from "./lib/relay/removedPcs.ts";
 import { revokeResourceUrl } from "./lib/relay/resources.ts";
-import { RelayPcOfflineError, RelayUnreachableError } from "./lib/relay/channel.ts";
+import { RelayPcOfflineError, RelayUnreachableError, SecurityOfferChangedError } from "./lib/relay/channel.ts";
 import { failureOf } from "./lib/relay/shellState.ts";
 import { compareVersions, parseVersion } from "./lib/relay/skew.ts";
 import { openRelayTransport, type RelayTransport } from "./lib/relay/transport.ts";
@@ -113,6 +113,12 @@ export class PhonePc {
     if (why === "relay-unreachable") return error instanceof RelayUnreachableError ? "relay" : undefined;
     return why === "pc-offline" || why === "pc-unresponsive" ? "pc" : "other";
   }
+
+  /** Why the last try failed, in all that is known of it; undefined while none has. */
+  get why(): Why | undefined { return this.#failed && failureOf(this.#failed.error, { code: false, paired: true }); }
+
+  /** On which way what the two agree on for their security was changed, where that is why the last try ended. */
+  get blocked(): "relay" | "network" | undefined { const error = pcRefusal(this.candidate.server_id) ?? this.#failed?.error; return error instanceof SecurityOfferChangedError ? error.path : undefined; }
 
   /** What it sends goes through a relay just now, and not straight to this device. */
   get relayed(): boolean { return this.#transport?.route === "relay"; }
@@ -278,7 +284,7 @@ export class PhonePcs {
   #answered = 0;
   #again: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private readonly shown: Shown<string | null>, private readonly told: (serverId: string) => void, private readonly from: { devices: Pick<typeof indexedDeviceStore, "list">; accounts: Pick<typeof indexedAccountStore, "get">; account: () => Pick<ReturnType<typeof signedInAccount>, "list">; registers?: () => Promise<void> } = RECORDS, private readonly otherwise: () => ReadonlySet<string> = () => new Set()) {
+  constructor(private readonly shown: Shown<string | null>, private readonly told: (serverId: string, blocked?: PhonePc["blocked"]) => void, private readonly from: { devices: Pick<typeof indexedDeviceStore, "list">; accounts: Pick<typeof indexedAccountStore, "get">; account: () => Pick<ReturnType<typeof signedInAccount>, "list">; registers?: () => Promise<void> } = RECORDS, private readonly otherwise: () => ReadonlySet<string> = () => new Set()) {
     this.#account = from.account();
     shown.again = (serverId) => { this.#pcs.get(serverId)?.again(); };
     this.#known = this.look();
@@ -356,7 +362,7 @@ export class PhonePcs {
     const were = [...this.#pcs.keys()];
     for (const [id, pc] of this.#pcs) if (!candidates.some((now) => now.server_id === id && pc.isStill(now))) { this.#pcs.delete(id); pc.close(); this.shown.because(id, undefined); }
     for (const candidate of candidates) if (!this.#pcs.has(candidate.server_id)) {
-      const pc: PhonePc = new PhonePc(candidate, () => { this.told(candidate.server_id); }, undefined, () => { if (this.#pcs.get(candidate.server_id) === pc) this.shown.because(candidate.server_id, pc.cause, pc.relayed); });
+      const pc: PhonePc = new PhonePc(candidate, () => { this.told(candidate.server_id, pc.blocked); }, undefined, () => { if (this.#pcs.get(candidate.server_id) === pc) this.shown.because(candidate.server_id, pc.cause, pc.relayed); });
       this.#pcs.set(candidate.server_id, pc);
     }
     // by the name it was paired under, which the PC itself sent, and not by that of the account (next/bridge/lib/pcNames.ts)

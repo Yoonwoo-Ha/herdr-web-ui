@@ -26,7 +26,7 @@ export interface AccountDevice extends Removes { readonly id: string; readonly n
 export interface AccountPc extends Removes { readonly id: string; readonly name: string; readonly seen: number | null; /** It was signed in with a code, and nobody has added it. */ readonly waits: boolean }
 /** Whoever is signed in: what is asked and done by it is so for this sign-in alone. */
 export interface SignedIn {
-  readonly provider: string; readonly account: string;
+  readonly provider: string; readonly account: string; /** This very sign-in, as `Way.signedInAs` names it. */ readonly as: string;
   /** null: the service does not tell. */
   readonly devices: () => Promise<readonly AccountDevice[] | null>; readonly pcs: () => Promise<readonly AccountPc[]>;
   readonly signOut: () => Promise<void>;
@@ -78,6 +78,8 @@ export interface Way {
   troubled?: () => Promise<"unmade" | "refused" | null | undefined>;
   /** Leads to the PCs that the app keeps, of which this page shows only its own and those it reaches: there somebody opens another one. */
   choosePc?: () => void;
+  /** The page on which somebody connects another PC, where these screens have one of their own: then there are no earlier ones. */
+  door?: string;
   /** The PCs that wait to be added to the account somebody is signed in to here. Without it nobody asks. */
   joins?: () => Promise<readonly Joining[]>;
   /** Who is signed in on this device, or null. */
@@ -128,7 +130,7 @@ const browsers: Way = {
 };
 
 const way = typeof handed === "function" ? handed(browsers) : app ?? browsers;
-export const { home: HOME, app: APP, served: SERVED, page: PAGE, pcs: reached, openSocket, address, choosePc, download, shows, openAlone, today, troubled, joins, signedInAs, ended, account, accountPage } = way;
+export const { home: HOME, app: APP, served: SERVED, page: PAGE, pcs: reached, openSocket, address, choosePc, door: DOOR, download, shows, openAlone, today, troubled, joins, signedInAs, ended, account, accountPage } = way;
 /** Where these screens stood on the page of a PC before they came first. */
 export const FORMER = "/next";
 /** Whether `href`, as a link has it, leads to one of these screens and not to a file or to today's. */

@@ -69,7 +69,7 @@ export interface Seeded { server_id: string; server_public_key: string; name: st
 export interface Opened { context: BrowserContext; page: Page; bridge: Bridge }
 
 /** The shared servers, relay, built shell and page helpers, started in the order the checks rely on. */
-/** `next`: the shell has the new screens in it (OVIS_NEXT_SHELL=1), which the one that a lane built has not. */
+/** `next`: the shell has the new screens and their first page in it (OVIS_NEXT_SHELL=1, OVIS_NEXT_DOOR=1), which the one that a lane built has not. */
 export async function relayShellHarness(tree: RelayServerTree, { next = false }: { next?: boolean } = {}) {
   const { createServer, RelayService } = tree;
   const repo = join(import.meta.dir, "..");
@@ -84,7 +84,7 @@ export async function relayShellHarness(tree: RelayServerTree, { next = false }:
   const laneShell = process.env["SHELL_DIR"];
   if (!next && laneShell && existsSync(join(laneShell, "index.html"))) cpSync(laneShell, shellDir, { recursive: true });
   else {
-    const built = Bun.spawnSync([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "apps/web", "--mode", "shell", "--outDir", shellDir, "--emptyOutDir", "--bypass-lock", "--logLevel", "warn"], { cwd: repo, stdout: "inherit", stderr: "inherit", env: { ...process.env, ...next && { OVIS_NEXT_SHELL: "1" } } });
+    const built = Bun.spawnSync([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "apps/web", "--mode", "shell", "--outDir", shellDir, "--emptyOutDir", "--bypass-lock", "--logLevel", "warn"], { cwd: repo, stdout: "inherit", stderr: "inherit", env: { ...process.env, ...next && { OVIS_NEXT_SHELL: "1", OVIS_NEXT_DOOR: "1" } } });
     // nothing else runs yet that would have to be ended
     if (built.exitCode !== 0) {
       rmSync(shellDir, { recursive: true, force: true });
@@ -373,6 +373,14 @@ export async function relayShellHarness(tree: RelayServerTree, { next = false }:
   };
   const pairFrom = async (page: Page, offer: RelayOffer): Promise<void> => {
     await page.goto(offerUrl(offer));
+    if (next) {
+      await page.getByRole("heading", { name: `Connect this device to “${offer.name ?? "this PC"}”?` }).waitFor();
+      assert.ok(!(await page.evaluate(() => location.href)).includes("#offer"), "the offer left the address before the question");
+      // a press counts only once the question could be read (useMeant)
+      await page.waitForFunction((from) => performance.now() - from > 900, await page.evaluate(() => performance.now()));
+      await page.getByRole("button", { name: "Connect", exact: true }).click();
+      return;
+    }
     await state(page, "confirm").waitFor();
     await page.getByRole("heading", { name: `Pair with ${offer.name ?? "this PC"}?` }).waitFor();
     assert.ok(!(await page.evaluate(() => location.href)).includes("#offer"), "the offer left the address before the question");

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en" data-theme="dark" translate="no">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="google" content="notranslate" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#111316" />
+    <!-- One app with today's page (apps/web/index.html): the same manifest, by the same address, and the same icons -->
+    <link rel="manifest" href="/manifest.webmanifest?v=2" crossorigin="use-credentials" />
+    <link rel="icon" href="/favicon.ico?v=sheep2" sizes="32x32" />
+    <link rel="icon" type="image/png" href="/favicon.png?v=sheep2" sizes="64x64" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=sheep2" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Ovis" />
+    <title>Ovis</title>
+  </head>
+  <body>
+    <!-- the phone apps keep their cover over the page until .boot is gone (MainActivity.java, HerdrBridgeViewController.swift) -->
+    <div id="root"><div class="boot"></div></div>
+    <script type="module" src="../bridge/first.ts"></script>
+  </body>
+</html>

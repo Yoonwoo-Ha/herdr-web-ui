@@ -51,10 +51,11 @@ const facesEarly: Plugin = {
     if (errors.length) throw new Error(`the early script: ${errors.map(({ message }) => message).join()}`);
     this.emitFile({ type: "asset", name: "early.js", source: code });
   },
-  transformIndexHtml: { order: "post", handler(html, { bundle }) {
+  transformIndexHtml: { order: "post", handler(html, { bundle, path }) {
     const files = Object.values(bundle!), parts = files.filter((file) => file.type === "chunk");
     const partOf = (path: string) => parts.find(({ facadeModuleId }) => facadeModuleId?.endsWith(`/next/client/${path}`)), assetOf = (name: string) => files.find((file) => file.type === "asset" && file.names.includes(name))?.fileName;
-    const faces = ["chat", "terminal"].map((name) => ({ name, part: partOf(`${name}/face.tsx`) })), early = assetOf("early.js"), palettes = assetOf("palettes.css");
+    // where no PC is known yet there is nothing to show of one (first.html)
+    const faces = path.endsWith("/first.html") ? [] : ["chat", "terminal"].map((name) => ({ name, part: partOf(`${name}/face.tsx`) })), early = assetOf("early.js"), palettes = assetOf("palettes.css");
     if (!faces.every(({ part }) => part) || !early || !palettes) throw new Error("next/client/chat/face.tsx, next/client/terminal/face.tsx or next/client/palettes.css is no part of its own any more");
     const languages = parts.flatMap(({ fileName, facadeModuleId }) => { const language = /\/next\/client\/words\/(\w+)\.ts$/.exec(facadeModuleId ?? "")?.[1]; return language ? [[fileName, { rel: "words", hreflang: language }] as const] : []; });
     // a file that both faces need stands there once: public/sw.js keeps none of a page that names one twice
@@ -89,6 +90,8 @@ const styleOfFirst: Plugin = {
   name: "next-style-of-first", apply: "build", enforce: "post",
   // once the page and its files have their names
   generateBundle: { order: "post", handler(_options, bundle) {
+    // the first page of the hosted shell, which is built by itself and small, keeps its style in one
+    if ("first.html" in bundle) return;
     const page = bundle["index.html"], [, at] = /<link rel="stylesheet"[^>]* href="([^"]+)"/.exec(page?.type === "asset" ? String(page.source) : "") ?? [], name = at && Object.keys(bundle).find((file) => at.endsWith(`/${file}`)), whole = name && bundle[name];
     if (page?.type !== "asset" || !whole || whole.type !== "asset") throw new Error("the page of next/client names no style of its own any more");
     const drawing = new Set(Object.values(bundle).flatMap((file) => file.type === "chunk" && (file.isEntry || (file.isDynamicEntry && /\/next\/client\/[^?]+\.ts$/.test(file.facadeModuleId ?? "") && /\bclass(?:Name|List)\b/.test(file.code))) ? file.fileName : []));

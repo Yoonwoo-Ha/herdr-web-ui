@@ -303,6 +303,8 @@ self.addEventListener("fetch", (event) => {
 
   // a sign-in's return carries its code in the address: never answered or kept by this worker
   if (request.mode === "navigate" && url.pathname === "/callback") return;
+  // the client of an earlier release (next/bridge/way.ts), which this cache's pages are not
+  if (request.mode === "navigate" && /^\/s\/[^/]+\/before\//.test(url.pathname)) return;
   if (HAS_SCREENS && request.mode === "navigate" && SCREEN.test(url.pathname) && !url.searchParams.has("today")) return;
   if (request.mode === "navigate") {
     event.respondWith(earlierPage(event));

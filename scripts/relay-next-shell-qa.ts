@@ -200,8 +200,8 @@ await runOnOwnHerdr("the new screens over a relay", async () => {
       const before = bridge.sockets.length;
       await page.goto("about:blank");
       await page.goto(`${at}/terminal`);
-      // it ends on the page that lets a device in, and not on its way there
-      await page.locator('main[data-relay-state="revoked"], main[data-relay-state="empty"]').waitFor();
+      // it ends on the page that lets a device in, and not on its way there. Its key went while the PC was open, so that page may know of no PC
+      await page.getByRole("heading", { name: "Connect your PC" }).or(page.getByRole("alert").getByText("That PC has removed this device.")).first().waitFor();
       assert.ok(!(await page.locator("body").innerText()).includes("Private Plans"), "a revoked device still sees the PC");
       // the pages of the two PCs below are looked at by themselves
       h.csp.splice(0);
