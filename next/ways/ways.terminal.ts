@@ -3456,7 +3456,7 @@ export const TERMINAL_WAYS: Ways = {
     await page.keyboard.type("more");
     await until(() => pc.terminal("new1").typed === "ls -la \r\x1b[Amore");
     equal(pc.layouts.length, 1);
-    // from a menu, which gives the keyboard back to where it was: the one of a right click, by a click and by a key, and the one of a button
+    // from a menu, which gives the keyboard back to where it was: the one of a right click, by a click and by a key, and the one of a tab, asked for by the keys
     const split = page.getByRole("menuitem", { name: "Split right" }), tab = page.locator(".pane nav [data-on]");
     // one press is enough also before the part that has the menu is here: it is kept, and a second one would meet the menu that comes for the first
     const menu = async (): Promise<void> => { await page.locator(".pane-canvas").click({ button: "right" }); await see(split); };
@@ -3471,7 +3471,7 @@ export const TERMINAL_WAYS: Ways = {
     await page.keyboard.type("who\n");
     await at("new3");
     await until(() => pc.terminal("new3").typed === "who\r");
-    await tab.locator("[aria-haspopup=menu]").press("Enter");
+    await tab.getByRole("link").press("Shift+F10");
     await split.click();
     await page.keyboard.type("id\n");
     await at("new4");

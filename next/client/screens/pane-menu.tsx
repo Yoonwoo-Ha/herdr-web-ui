@@ -28,7 +28,8 @@ export function PaneMenu({ pc, workspace, shown, layout, offered }: { pc: PcView
 
   const hasLocked = ({ id }: Tab): boolean => lockedBy(pc.address, { do: "close_tab", tab: id }) !== undefined;
   const subject = (): Subject | null => {
-    if (!tab || !layout.may) return null;
+    // who may only watch goes from one pane of a tab to another, where a phone shows one at a time
+    if (!tab || (!layout.may && kind !== "tab")) return null;
     // a link has a menu of its own. The title over a pane is one only for the pane itself
     const link = kind === "pane" ? asked?.on.closest<HTMLAnchorElement>("a[href]:not(header *)") : null;
     if (link) return ofLink(link);
@@ -56,9 +57,11 @@ export function PaneMenu({ pc, workspace, shown, layout, offered }: { pc: PcView
       ];
       return { title, choices: [
         ...panes.length > 1 ? panes.map((one, at): Choice => ({ id: one.id, icon: one.agent ? () => <Mark agent={one.agent} /> : SquareTerminal, label: one.title, on: one.id === shown.id, hint: `${at + 1}/${panes.length}`, href: linkTo(pc, one.id), replace: true })) : [],
-        ...its ? [{ icon: Pencil, label: t.renamePane, part: "", act: () => rename(its) }] : [],
-        ...its && panes.length > 1 ? [{ icon: X, label: t.closePane, ends: true as const, act: () => layout.close(tab, its.id) }] : [],
-        ...ofTab.map((choice, i) => i > 0 ? choice : { ...choice, part: "" }),
+        ...layout.may ? [
+          ...its ? [{ icon: Pencil, label: t.renamePane, part: "", act: () => rename(its) }] : [],
+          ...its && panes.length > 1 ? [{ icon: X, label: t.closePane, ends: true as const, act: () => layout.close(tab, its.id) }] : [],
+          ...ofTab.map((choice, i) => i > 0 ? choice : { ...choice, part: "" }),
+        ] : [],
       ] };
     }
     const whole = tab.alone !== null;

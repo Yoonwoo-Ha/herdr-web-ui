@@ -5,7 +5,8 @@
 - The search in a terminal has a button that empties the field, and marks the field one types in.
 
 ### Changed
-- In the new screens "…" on a tab opens the same menu as a right click, which can split the tab too.
+- In the new screens "…" on a tab, which stands there on touch screens, opens the same menu as a right click, which can
+  split the tab too.
 - In the new screens on a PC, a PC is renamed in its row and a tab in the tab, without a dialog.
 - In the new screens a PC with nothing open says so by its name, above a button for new work.
 - The details of a PC's load say in days and hours how long it has been on.

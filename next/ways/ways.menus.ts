@@ -7,7 +7,15 @@ import { enters, gone, openList, picks, see, tap, until, type Ways } from "./way
 import { chosen, fingers, middle, typing } from "./ways.terminal.ts";
 
 const PC = { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 } };
+/** As wide as a PC, and used by fingers. */
+const TABLET = { size: PC.size };
 const menu = (page: Page): Locator => page.getByRole("menu");
+/** Presses the three dots of a tab, which stand there under a finger, or with the focus in it. */
+const tapsDots = async (tab: Locator): Promise<void> => {
+  const dots = tab.getByRole("button", { name: /^Actions for/ });
+  await dots.focus();
+  await dots.tap();
+};
 /** Its terminals begin anew, and count from the first again; undefined: nobody knows which run it is. It is over once the page shows what came with it. */
 const beginsAnew = async (page: Page, pc: ScriptedPc, run: string | undefined): Promise<void> => {
   const name = `anew ${++begun}`;
@@ -1755,14 +1763,14 @@ export const MENU_WAYS: Ways = {
     deepEqual(pc.layouts, [{ do: "alone", pane: "retry", on: true }]);
   } },
 
-  "three dots come to a row of the list and to a tab under the mouse, and open what a right click does": { ...PC, async walk({ page, pc, open }) {
+  "three dots come to a row of the list under the mouse, and open what a right click does": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.onChange = () => null;
     pc.put({ ...pc.entities.get("pane:export") as Pane, plan: { done: 1, total: 3, current: "Write the test" } });
     await open("/pane/pay");
     await come(page);
     const said = (): Promise<string[]> => menu(page).getByRole("menuitem").evaluateAll((all) => all.map((one) => one.textContent));
-    for (const [on, around] of [[row(page, "workspace", "|checkout"), ".."], [row(page, "agent", "|export"), "xpath=."], [row(page, "pc", "/pc/mini|"), "xpath=."], [row(page, "tab", "export-tab"), "xpath=."]] as const) {
+    for (const [on, around] of [[row(page, "workspace", "|checkout"), ".."], [row(page, "agent", "|export"), "xpath=."], [row(page, "pc", "/pc/mini|"), "xpath=."]] as const) {
       const dots = on.locator(around).locator("[data-asks]"), seen = (): Promise<boolean> => dots.evaluate((dots) => { const { width } = dots.parentElement!.getBoundingClientRect(); return width > 0 && dots.getBoundingClientRect().width > 0 && Number(getComputedStyle(dots).opacity) > .9; });
       await page.mouse.move(900, 500);
       await until(async () => !await seen());
@@ -2765,7 +2773,7 @@ export const MENU_WAYS: Ways = {
     equal(await row(page, "pc", "|").count(), 0);
   } },
 
-  "a tab under the mouse has its close beside its menu, gets no wider by that, and closes though another one is open": { ...PC, async walk({ page, pc, open }) {
+  "a tab under the mouse has its close, gets no wider by that, and closes though another one is open": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.put({ ...pc.entities.get("pc") as Pc, looks: true });
     for (const id of ["pay", "export", "retry"]) pc.change(id, { status: "idle", background: undefined });
@@ -2777,7 +2785,7 @@ export const MENU_WAYS: Ways = {
     const before = await sizes(), close = tab.locator("button[title='Close tab']");
     // nor does the open one, which would push the next from under the mouse
     await page.mouse.move(...await middle(row(page, "tab", "pay-tab")));
-    await see(row(page, "tab", "pay-tab").locator("[data-asks]"));
+    await settles(page);
     equal(await sizes(), before);
     await page.mouse.move(...await middle(tab));
     await until(async () => (await close.boundingBox())!.width > 20 && await close.evaluate((close) => { const { x, y, width, height } = close.getBoundingClientRect(); return close.contains(document.elementFromPoint(x + width / 2, y + height / 2)); }));
@@ -2786,6 +2794,54 @@ export const MENU_WAYS: Ways = {
     await gone(tab);
     deepEqual(pc.layouts, [{ do: "close_tab", tab: "export-tab", resting: true }]);
     equal(new URL(page.url()).pathname, "/pane/pay/chat");
+  } },
+
+  "a tab has no three dots under a mouse, whose right button opens its menu as the keys do, and has them again for a finger": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open("/pane/pay/chat");
+    await come(page);
+    const tab = row(page, "tab", "export-tab"), dots = page.locator("[data-tab]").getByRole("button", { name: /^Actions for/ });
+    for (const id of ["pay-tab", "export-tab"]) { await row(page, "tab", id).hover(); equal(await dots.count(), 0); }
+    const whole = await menuOf(page, tab);
+    ok(["Rename tab", "Split right", "Split down", "Close tab"].every((name) => whole.includes(name)), whole.join());
+    await page.keyboard.press("Escape");
+    await gone(menu(page));
+    // with the focus on the tab, which a press of the mouse does not give it
+    const link = tab.getByRole("link");
+    equal(await link.getAttribute("aria-keyshortcuts"), "Shift+F10");
+    for (const key of ["Shift+F10", "ContextMenu"]) {
+      await link.focus();
+      await page.keyboard.press(key);
+      await until(async () => (await menu(page).getByRole("menuitem").locator("span").allInnerTexts()).join() === whole.join());
+      await page.keyboard.press("Escape");
+      await gone(menu(page));
+      await until(() => link.evaluate((link) => link === document.activeElement));
+    }
+    // a computer that is touched as well: no tab moves before the finger has pressed. The mouse lies elsewhere
+    await page.mouse.move(700, 500);
+    const told = (type: string, by: string): Promise<void> => tab.evaluate((tab, [type, by]) => { tab.dispatchEvent(new PointerEvent(type!, { pointerType: by!, bubbles: true })); }, [type, by]);
+    await told("pointerover", "touch");
+    await settles(page);
+    equal(await dots.count(), 0);
+    await told("click", "touch");
+    await until(async () => await dots.count() === 3);
+    equal(await link.getAttribute("aria-keyshortcuts"), null);
+    await told("pointerover", "mouse");
+    await gone(dots);
+  } },
+
+  "who may only watch goes to another pane of a tab by the right button in a narrow window, and is offered no more there": { size: { width: 700, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1", "tab:export-tab");
+    pc.watch = true;
+    pc.put({ kind: "workspace", id: "checkout", name: "checkout-api", panes: ["pay", "export", "retry"], tabs: ["pay-tab", "retry-tab"] },
+      { kind: "tab", id: "pay-tab", name: "Both", shape: { split: "right", share: 0.5, first: { pane: "pay" }, second: { pane: "export" } }, alone: null });
+    await open("/pane/pay/chat");
+    const items = await menuOf(page, row(page, "tab", "pay-tab"));
+    ok(items.includes("내보내기 버튼") && !items.some((name) => /^(?:Rename|Close|Move|New|Pin|Split)/.test(name)), items.join());
+    await entry(page, "내보내기 버튼").click();
+    await until(() => new URL(page.url()).pathname.startsWith("/pane/export"));
+    // one with a single pane has none
+    equal(await page.locator("[data-tab='retry-tab'][data-menu]").count(), 0);
   } },
 
   "a tab that is let go of on a workspace of the list goes there, and nowhere on its own one or with two panes": { ...PC, async walk({ page, pc, open }) {
@@ -3251,14 +3307,13 @@ export const MENU_WAYS: Ways = {
     equal(await asks(page).count(), 0);
   } },
 
-  "a press on the button of a tab opens its menu, also where the whole one comes before the small one it waits for": { ...PC, async walk({ page, pc, open }) {
+  "a press on the button of a tab opens its menu, also where the whole one comes before the small one it waits for": { ...TABLET, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     // held at the PC: once the worker has the page, what it asks for goes past a route of the browser
     const small = pc.hold(/\/menu-(?!words-)/), whole = pc.hold(/\/pane-menu-/);
     await open("/pane/pay/chat");
     const tab = page.locator("[data-tab='export-tab']"), waits = tab.locator("button[aria-busy=true]");
-    await tab.hover();
-    await tab.getByRole("button", { name: /^Actions for/ }).click();
+    await tapsDots(tab);
     await see(waits);
     whole();
     // it is drawn by then, and the press still waits
@@ -3268,32 +3323,31 @@ export const MENU_WAYS: Ways = {
     await see(menu(page));
   } },
 
-  "a press on the button of a tab that is called off leaves it to the whole menu, as soon as that is here": { ...PC, async walk({ page, pc, open }) {
+  "a press on the button of a tab that is called off leaves it to the whole menu, as soon as that is here": { ...TABLET, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const small = pc.hold(/\/menu-(?!words-)/), whole = pc.hold(/\/pane-menu-/);
     await open("/pane/pay/chat");
     const tab = page.locator("[data-tab='export-tab']"), dots = tab.getByRole("button", { name: /^Actions for/ });
-    await tab.hover();
-    await page.mouse.move(...await middle(dots));
-    await page.mouse.down();
+    const finger = (on: Locator, type: string): Promise<void> => on.evaluate((on, type) => { on.dispatchEvent(new PointerEvent(type, { pointerType: "touch", pointerId: 7, isPrimary: true, bubbles: true })); }, type);
+    await finger(dots, "pointerdown");
     whole();
     await until(() => page.evaluate<boolean>("performance.getEntriesByType('resource').some(({ name, responseEnd }) => name.includes('/pane-menu-') && responseEnd > 0)"));
     // it is let go of elsewhere, or by itself after a while: nothing else is drawn anew here
-    await page.mouse.move(700, 500);
-    await page.mouse.up();
+    await finger(page.locator("body"), "pointerup");
     await until(async () => await tab.locator("[data-asks]").count() === 1);
     equal(await menu(page).count(), 0);
     small();
   } },
 
-  "the middle button on the first small menu of a tab closes nothing": { ...PC, async walk({ page, pc, open }) {
+  "the middle button on the first small menu of a tab closes nothing": { ...TABLET, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     // the whole menu does not come: held at the PC, as the worker asks past a route of the browser
     pc.hold(/\/pane-menu-/);
     await open("/pane/pay/chat");
     const tab = row(page, "tab", "export-tab");
-    await page.locator("[data-tab='export-tab']").hover();
-    await page.locator("[data-tab='export-tab']").getByRole("button", { name: /^Actions for/ }).click();
+    // the button that has the menu takes the place of the one before it, and the focus from that
+    await see(page.locator("[data-tab='export-tab'] button[aria-haspopup=menu]"));
+    await tapsDots(page.locator("[data-tab='export-tab']"));
     await see(menu(page));
     await menu(page).getByRole("menuitem").last().click({ button: "middle" });
     await settles(page);
