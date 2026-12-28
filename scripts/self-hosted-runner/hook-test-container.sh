@@ -70,15 +70,16 @@ grep -q '^PROOFS-DONE$' "$out/log.txt" 2>/dev/null || { echo "STOP: the containe
 proofs=$(sed '/^PROOFS-DONE$/q' "$out/log.txt")
 box_ns=$(printf '%s\n' "$proofs" | sed -n 's/^pidns=//p')
 echo "host pidns: $host_ns; container pidns: $box_ns"
+# read from a here string: grep -q ends at its first match, and what still wrote into a pipe then would fail the check (pipefail)
 fail() { echo "STOP: $1; the tests do not start, and the container ends itself within 60 s"; exit 1; }
-printf '%s\n' "$proofs" | grep -qx 'init=docker-init' || fail "PID 1 is not docker-init"
+grep -qx 'init=docker-init' <<< "$proofs" || fail "PID 1 is not docker-init"
 [[ $box_ns =~ ^pid:\[[0-9]+\]$ ]] || fail "no PID namespace shown"
 [ "$box_ns" != 'pid:[4026531836]' ] || fail "the container is in the host's initial PID namespace"
 [ "$box_ns" != "$host_ns" ] || fail "the container's PID namespace is this host's"
-printf '%s\n' "$proofs" | grep -q '^docker.sock: .*No such file or directory' || fail "the docker socket may be there"
-for cap in CapPrm CapEff CapBnd; do printf '%s\n' "$proofs" | grep -Eq "^$cap:[[:space:]]+0+\$" || fail "$cap is not empty"; done
-printf '%s\n' "$proofs" | grep -Eq '^net: lo ?$' || fail "a network interface other than lo"
-printf '%s\n' "$proofs" | grep -Eq ' /src [^ ]+ ro[ ,]' || fail "/src is not mounted read-only"
+grep -q '^docker.sock: .*No such file or directory' <<< "$proofs" || fail "the docker socket may be there"
+for cap in CapPrm CapEff CapBnd; do grep -Eq "^$cap:[[:space:]]+0+\$" <<< "$proofs" || fail "$cap is not empty"; done
+grep -Eq '^net: lo ?$' <<< "$proofs" || fail "a network interface other than lo"
+grep -Eq ' /src [^ ]+ ro[ ,]' <<< "$proofs" || fail "/src is not mounted read-only"
 touch "$out/go"
 echo "go given: every proof checked"
 # the container's own bound is 60 + 120 + 300 s: wait for its status file, at most 600 polls of 1 s
