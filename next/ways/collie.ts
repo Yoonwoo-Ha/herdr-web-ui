@@ -840,6 +840,39 @@ const WAYS: Way[] = [
     await until(async () => await newest.count() === 0, "that the button has gone");
   } },
 
+  { name: "24 what a program draws in one go is shown in one go, and never two halves of it", env: { OVIS_COLLIE: "" }, async walk({ page, ovis, step }) {
+    const { pane } = await (await fetch(`${ovis.url}/v1/layout`, { method: "POST", headers: { origin: ovis.url }, body: JSON.stringify({ do: "new_workspace", folder: join(ovis.home, "shop"), name: "가게" }) })).json() as { pane: string };
+    const canvas = page.locator("section.terminal .pane-canvas"), program = join(ovis.home, "draws");
+    // each row is written by itself, and all of them between the marks of one update
+    writeFileSync(program, `i=0
+while [ $i -lt 120 ]; do i=$((i+1)); printf '\\033[?2026h\\033[H'; n=0
+while [ $n -lt 12 ]; do n=$((n+1)); printf 'frame %s of it\\033[K\\r\\n' $i; done
+printf '\\033[?2026l'; sleep 0.03; done
+printf 'all drawn'; exec cat\n`);
+    await page.addInitScript(() => { localStorage.setItem("ovis:renderer", JSON.stringify("dom")); });
+    await page.goto(`${ovis.url}/pane/${encodeURIComponent(pane)}/terminal`);
+    await until(async () => /[$#]/.test(await canvas.innerText()), "its prompt");
+    await page.evaluate(() => {
+      const seen = { looks: 0, frames: new Set<string>(), mixed: [] as string[] }, canvas = document.querySelector("section.terminal .pane-canvas")!;
+      Object.assign(window, { seen });
+      new MutationObserver(() => {
+        const frames = new Set([...canvas.querySelectorAll(".ghostty-row")].flatMap((row) => /^frame (\d+) of it/.exec(row.textContent!)?.[1] ?? []));
+        if (frames.size === 0) return;
+        seen.looks += 1;
+        for (const frame of frames) seen.frames.add(frame);
+        if (frames.size > 1) seen.mixed.push([...frames].join("+"));
+      }).observe(canvas, { subtree: true, childList: true, characterData: true });
+    });
+    step("it draws");
+    await canvas.click();
+    await page.keyboard.type(`clear; exec sh ${program}`);
+    await page.keyboard.press("Enter");
+    await until(async () => (await canvas.innerText()).includes("all drawn"), "its end");
+    const { frames, mixed } = await page.evaluate(() => { const { frames, mixed } = (window as unknown as { seen: { frames: Set<string>; mixed: string[] } }).seen; return { frames: frames.size, mixed }; });
+    if (frames < 20) throw new Error(`only ${frames} of 120 were looked at`);
+    same("Those that were shown in halves", mixed.join(", "), "");
+  } },
+
   // herdr alone gives a terminal another number as it goes to another workspace
   { name: "22 a terminal that somebody takes to another workspace in herdr itself keeps who looks at it and what they wrote", on: "herdr", env: { OVIS_COLLIE: "" }, async walk({ page, ovis, step }) {
     const made = async (name: string): Promise<string> => (await (await fetch(`${ovis.url}/v1/layout`, { method: "POST", headers: { origin: ovis.url }, body: JSON.stringify({ do: "new_workspace", folder: join(ovis.home, "shop"), name }) })).json() as { pane: string }).pane;

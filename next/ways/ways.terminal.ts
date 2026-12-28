@@ -293,6 +293,97 @@ export const TERMINAL_WAYS: Ways = {
     await gone(face(page));
   } },
 
+  "from the chat of a phone one comes back to the newest line of a long terminal, though another device has given it another size meanwhile": { async walk({ page, pcs, open }) {
+    const terminal = pcs.get("mini")!.terminal("flag"), newest = page.getByRole("button", { name: "To the newest" });
+    // the last ones take one row there, and two or more here
+    terminal.print(`${Array.from({ length: 20_000 }, (_, i) => `long ${i}\r\n`).join("")}${Array.from({ length: 200 }, (_, i) => `wide ${i} ${"w".repeat(70)}\r\n`).join("")}at the end`);
+    await open("/pc/mini/pane/flag/terminal");
+    await shows(page, "at the end");
+    for (let round = 0; round < 4; round++) {
+      await tap(page.getByRole("link", { name: "Chat" }).first());
+      await until(() => !page.url().endsWith("/terminal"));
+      terminal.grid = { columns: 120, rows: 42 };
+      terminal.redraw();
+      await tap(page.getByRole("link", { name: "Terminal" }).first());
+      await see(canvas(page));
+      terminal.print(`\r\nnew in round ${round}`);
+      await until(async () => (await wordAt(page, `new in round ${round}`).catch(() => null)) !== null);
+      await page.waitForTimeout(300);
+      deepEqual([round, await newest.count(), await wordAt(page, `new in round ${round}`).then(() => true, () => false)], [round, 0, true]);
+    }
+  } },
+
+  "in the size that another device gave a terminal a program draws its frame anew over the one before, and none of that is left": { size: { width: 1400, height: 900 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    const terminal = pc.terminal("pay"), frame = (n: number, columns: number): string => `${"=".repeat(columns)}\r\nframe ${n}\r\n`;
+    const rows = async (): Promise<string[]> => (await canvas(page).locator(".ghostty-row").allTextContents()).map((row) => row.trim()).filter((row) => /=|frame/.test(row));
+    await chosen(page, { renderer: "dom" });
+    terminal.print("$ ");
+    await open(TERMINAL);
+    await shows(page, "$");
+    terminal.theirs = true;
+    for (const columns of [60, 90]) {
+      terminal.turns({ columns, rows: 20 }, `\x1b[H\x1b[2J${frame(1, columns)}`, false);
+      await shows(page, "frame 1");
+      // it climbs over its two rows, and draws them again
+      for (const n of [2, 3]) terminal.print(`\x1b[2A\r\x1b[J${frame(n, columns)}`);
+      await shows(page, "frame 3");
+      deepEqual([columns, await rows()], [columns, ["=".repeat(columns), "frame 3"]]);
+    }
+  } },
+
+  "a small move on a trackpad moves the old lines of a terminal by less than a row, and those of a program on a screen of its own not at all": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pcs, open }) {
+    const terminal = pcs.get("mini")!.terminal("flag");
+    terminal.print(`${Array.from({ length: 300 }, (_, i) => `row ${i} end\r\n`).join("")}$ `);
+    await open("/pc/mini/pane/flag/terminal");
+    await shows(page, "row 299 end");
+    /** How far the rows stand from where whole ones do, and how high one is. */
+    const stands = (): Promise<{ off: number; high: number }> => canvas(page).evaluate((canvas) => {
+      const { top } = canvas.querySelector(".xterm-screen")!.getBoundingClientRect(), row = [...canvas.querySelectorAll(".ghostty-row")].find((row) => row.textContent!.trim())!.getBoundingClientRect(), off = Math.abs(row.top - top) % row.height;
+      return { off: Math.min(off, row.height - off), high: row.height };
+    });
+    ok((await stands()).off < 0.6);
+    await canvas(page).hover();
+    await page.mouse.wheel(0, -7);
+    await until(async () => { const { off } = await stands(); return off > 2; });
+    // a program has a screen of its own, which has no line above
+    terminal.print("\x1b[?1049h\x1b[Hits own screen");
+    await shows(page, "its own screen");
+    await until(async () => (await stands()).off < 0.6);
+    await page.mouse.wheel(0, -7);
+    await page.waitForTimeout(300);
+    ok((await stands()).off < 0.6);
+  } },
+
+  "a terminal draws the colour that a program gives a cell, and a picture where it is put, until it is taken away": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pcs, open }) {
+    const terminal = pcs.get("mini")!.terminal("flag");
+    /** The colour in the middle of a cell, as it is seen. */
+    const at = async (column: number, row: number): Promise<number[]> => {
+      const { x, y, width, height } = (await canvas(page).locator(".xterm-screen").boundingBox())!, { columns, rows } = terminal.grid, clip = { x: Math.round(x + (column + 0.5) * width / columns) - 1, y: Math.round(y + (row + 0.5) * height / rows) - 1, width: 2, height: 2 };
+      const picture = (await page.screenshot({ clip })).toString("base64");
+      return page.evaluate(async (picture) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${picture}`;
+        await image.decode();
+        const drawn = document.createElement("canvas").getContext("2d")!;
+        drawn.drawImage(image, 0, 0);
+        return [...drawn.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+      }, picture);
+    };
+    const isLike = (seen: number[], wanted: number[]): boolean => seen.every((part, i) => Math.abs(part - wanted[i]!) < 12);
+    terminal.print("\x1b[2J\x1b[H\x1b[48;2;20;180;60m          \x1b[0m\r\n$ ");
+    await open("/pc/mini/pane/flag/terminal");
+    await shows(page, "$");
+    await until(async () => isLike(await at(4, 0), [20, 180, 60]));
+    const ground = await at(6, 6);
+    // one point of it, drawn over ten cells and four rows
+    terminal.print(`\x1b[5;3H\x1b_Ga=T,f=24,s=1,v=1,c=10,r=4,i=7;${Buffer.from([220, 30, 40]).toString("base64")}\x1b\\`);
+    await until(async () => isLike(await at(6, 6), [220, 30, 40]));
+    ok(isLike(await at(16, 6), ground));
+    terminal.print("\x1b_Ga=d,d=I,i=7\x1b\\");
+    await until(async () => isLike(await at(6, 6), ground));
+    ok(isLike(await at(4, 0), [20, 180, 60]));
+  } },
+
   "the old lines of a terminal are there once after the line was cut and came back twice, with what came meanwhile, and one goes on reading where one was": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pcs, open }) {
     const terminal = pcs.get("mini")!.terminal("flag"), lines = (from: number, to: number): string => Array.from({ length: to - from }, (_, i) => `row ${from + i} end\r\n`).join("");
     terminal.print(`${lines(100, 400)}$ `);
@@ -4555,13 +4646,14 @@ export const TERMINAL_WAYS: Ways = {
     // the cells of its first two letters and of its last one
     for (const at of [0, 1, 2, 3, word.length * 2 - 2, word.length * 2 - 1]) {
       const finger: At = [screen.x + (first + at + 0.5) * cell, screen.y + (row + 0.5) * line];
-      await fingers(page, [{ 1: finger }], 700);
-      await see(copy);
-      // to let go of it may have copied it already
-      await page.evaluate("taken.length = 0");
-      await tap(copy);
-      await until(async () => await page.evaluate<number>("taken.length") > 0);
-      deepEqual([at, await page.evaluate("taken.at(-1)")], [at, word]);
+      // to let go of it copies it, and so does the button
+      for (const copies of [() => fingers(page, [{ 1: finger }], 700), () => tap(copy)]) {
+        await page.evaluate("taken.length = 0");
+        await copies();
+        await until(async () => await page.evaluate<number>("taken.length") > 0);
+        deepEqual([at, await page.evaluate("taken")], [at, [word]]);
+        await see(copy);
+      }
       // the mark stays for whoever wants more of it, until a finger touches elsewhere
       await fingers(page, [{ 1: [screen.x + 20 * cell, screen.y + 9.5 * line] }]);
       await gone(copy);
