@@ -1147,6 +1147,27 @@ export const MENU_WAYS: Ways = {
     equal(await page.locator("[data-tab] a").evaluateAll((links) => links.includes(document.activeElement as HTMLAnchorElement)), false);
   } },
 
+  "a new name that is being written in the head of a pane goes to none of another PC that has the same number": { ...PC, async walk({ page, pc, pcs, open }) {
+    pc.gone("question:q1");
+    pc.put({ kind: "tab", id: "pay-tab", name: null, shape: { split: "right", share: 0.5, first: { pane: "pay" }, second: { pane: "retry" } }, alone: null }, { kind: "workspace", id: "checkout", name: "checkout-api", panes: ["pay", "retry", "export"], tabs: ["pay-tab", "export-tab"] });
+    pc.gone("tab:retry-tab");
+    const mini = pcs.get("mini")!, field = page.getByRole("textbox", { name: "Rename pane" });
+    mini.put(...["pane:pay", "pane:export", "pane:retry", "tab:pay-tab", "tab:export-tab", "workspace:checkout"].map((key) => pc.entities.get(key)!), { ...mini.entities.get("pc") as Pc, workspaces: ["cli", "checkout"] });
+    await open("/pane/pay/chat");
+    // where the menu is asked for in the head, the name is written there
+    await menuOf(page, page.locator("header").filter({ has: page.getByRole("button", { name: "Pane actions for 결제 중복 막기" }) }).last().locator("b").first());
+    await entry(page, "Rename pane").click();
+    await see(field);
+    await field.fill("for this one");
+    await page.evaluate(() => { history.pushState(null, "", "/pc/mini/pane/pay/chat"); dispatchEvent(new PopStateEvent("popstate")); });
+    await until(() => page.url().endsWith("/pc/mini/pane/pay/chat"));
+    // the page of the other PC is drawn
+    await see(page.locator("main[data-away]"));
+    await gone(field);
+    await Bun.sleep(300);
+    deepEqual([pc.layouts, mini.layouts], [[], []]);
+  } },
+
   "what is asked about a tab goes with whoever goes to another PC, and closes none there that has the same name": { ...PC, async walk({ page, pc, pcs, open }) {
     pc.gone("question:q1");
     const mini = pcs.get("mini")!;

@@ -195,6 +195,8 @@ export class ScriptedPc {
   watch = false;
   /** Off: every request ends without an answer. */
   off = false;
+  /** It cannot read a chat now: how often it has said so, and null where it can. */
+  chatsLost: number | null = null;
   /** The files of its page that it has no more, as after an update. */
   lacks: RegExp | null = null;
   /** The fonts somebody put on it for its devices, each by its family, and what was asked of them. */
@@ -485,6 +487,7 @@ export class ScriptedPc {
     if (!what) return new Response(null, { status: 404 });
     const pane = decodeURIComponent(id!);
     if (this.delayMs) await Bun.sleep(this.delayMs);
+    if (what === "chat" && this.chatsLost !== null) { this.chatsLost += 1; return new Response(null, { status: 503 }); }
     const picture = entry && /^.+\/(\d+)$/.exec(entry) && this.pictures.get(entry);
     if (picture) return new Response(Buffer.from(picture, "base64"), { headers: { "content-type": "image/png" } });
     if (what === "chat" && entry === "search") {
