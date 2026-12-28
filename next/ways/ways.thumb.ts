@@ -632,7 +632,7 @@ export const THUMB_WAYS: Ways = {
     // no browser of these has such a bar: its room is in the padding by this alone
     ok(await box.evaluate((box) => {
       const rulesOf = (rules: CSSRuleList): CSSStyleRule[] => [...rules].flatMap((rule) => rule instanceof CSSStyleRule ? [rule] : rule instanceof CSSGroupingRule ? rulesOf(rule.cssRules) : []);
-      return [...document.styleSheets].flatMap((sheet) => rulesOf(sheet.cssRules)).some((rule) => /padding-bottom: var\(--foot, ?env\(safe-area-inset-bottom/.test(rule.style.cssText) && box.matches(rule.selectorText));
+      return [...document.styleSheets, ...document.adoptedStyleSheets].flatMap((sheet) => rulesOf(sheet.cssRules)).some((rule) => /padding-bottom: var\(--foot, ?env\(safe-area-inset-bottom/.test(rule.style.cssText) && box.matches(rule.selectorText));
     }));
     equal(await foot(), "34px");
     await keyboard(page, true);
@@ -1016,7 +1016,7 @@ export const THUMB_WAYS: Ways = {
     pc.notices = { open: "10.0.0.1:7421", devices: [], version: { id: "v9", name: "9.0.0" } };
     const safeInsideList = (): Promise<string[]> => page.locator(".list").evaluate((list) => {
       const rules: CSSStyleRule[] = [];
-      for (const sheet of document.styleSheets) {
+      for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) {
         let listRules: CSSRuleList;
         try { listRules = sheet.cssRules; } catch { continue; }
         for (const rule of listRules) if (rule instanceof CSSStyleRule) rules.push(rule);

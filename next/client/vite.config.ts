@@ -5,6 +5,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, minifySync, type Plugin } from "vite";
 import { ONE_SIDED } from "./one-sided.ts";
+import { styleParts } from "./style-parts.ts";
 import { turning } from "./turning.ts";
 
 /**
@@ -37,6 +38,7 @@ const KEPT = `{
  */
 const EARLY = `const at = /\\/pane\\/[^/]+(\\/terminal)?$/.exec(location.pathname + location.hash), face = at && (at[1] ? "terminal" : "chat");
 for (const link of document.querySelectorAll("link[rel~=chat], link[rel~=terminal]")) if (link.relList.contains(face)) ahead(link); else link.remove();
+if (/\\/(?:settings|new|pane)(?:\\/|$)/.test(location.pathname + location.hash)) document.querySelector("link[data-rest]").rel = "preload";
 `;
 let base = "";
 const facesEarly: Plugin = {
@@ -75,6 +77,29 @@ const styleWithin: Plugin = {
   load: { filter: { id: /^\0.+\.css\.js$/ }, handler(id) {
     const [style, settings] = [`${id.slice(1, -3)}?inline`, `${import.meta.dirname}/settings.ts`].map((file) => JSON.stringify(file));
     return `import css from ${style}; import { addStyle } from ${settings}; addStyle(css);`;
+  } },
+};
+
+/**
+ * The page begins with the style of what it can draw by then, and names the rest of it (style-parts.ts). What a part draws that is loaded
+ * later waits for that by `later`; a small one that is no screen, whose file is a `.ts`, waits for nothing, so what it names is there too.
+ */
+const styleOfFirst: Plugin = {
+  name: "next-style-of-first", apply: "build", enforce: "post",
+  // once the page and its files have their names
+  generateBundle: { order: "post", handler(_options, bundle) {
+    const page = bundle["index.html"], [, at] = /<link rel="stylesheet"[^>]* href="([^"]+)"/.exec(page?.type === "asset" ? String(page.source) : "") ?? [], name = at && Object.keys(bundle).find((file) => at.endsWith(`/${file}`)), whole = name && bundle[name];
+    if (page?.type !== "asset" || !whole || whole.type !== "asset") throw new Error("the page of next/client names no style of its own any more");
+    const drawing = new Set(Object.values(bundle).flatMap((file) => file.type === "chunk" && (file.isEntry || (file.isDynamicEntry && /\/next\/client\/[^?]+\.ts$/.test(file.facadeModuleId ?? "") && /\bclass(?:Name|List)\b/.test(file.code))) ? file.fileName : []));
+    // with what they cannot run without
+    for (const file of drawing) { const part = bundle[file]; if (part?.type === "chunk") for (const other of part.imports) drawing.add(other); }
+    const code = [...drawing].flatMap((file) => { const part = bundle[file]; return part?.type === "chunk" ? part.code : []; });
+    const { first, rest } = styleParts(String(whole.source), code.join("\n"));
+    const [start, more] = [["start.css", first], ["rest.css", rest]].map(([name, source]) => `${base}${this.getFileName(this.emitFile({ type: "asset", name: name!, source: source! }))}`);
+    delete bundle[name];
+    page.source = String(page.source).replace(at, start!).replace(/<head>\n?/, (head) => `${head}    <link rel="rest" data-rest as="fetch" href="${more}">\n`);
+    // what comes later lists the style of the page among its files, which is here by then (bring.ts); public/sw.js would look for one of that name
+    for (const file of Object.values(bundle)) if (file.type === "chunk") file.code = file.code.replaceAll(name.replace(/^.*(?=assets\/)/, ""), "");
   } },
 };
 
@@ -125,7 +150,7 @@ const pdfFiles = (): Plugin => {
 export default defineConfig({
   root: import.meta.dirname,
   base: "/next/",
-  plugins: [styleWithin, tailwindcss(), turning, react(), pdfFiles(), facesEarly, partsWhole, plainSigns, shapesAlone],
+  plugins: [styleWithin, tailwindcss(), turning, react(), pdfFiles(), facesEarly, styleOfFirst, partsWhole, plainSigns, shapesAlone],
   // the sign-in to an account again is the old host's
   server: { proxy: Object.fromEntries(["/v1", "/api/usage/login"].map((path) => [path, { target: process.env["OVIS_URL"] ?? "http://localhost:7317", changeOrigin: false, ws: true }])) },
   // the phones the apps can be put on today, from iOS 15 on, and the other browsers of that year

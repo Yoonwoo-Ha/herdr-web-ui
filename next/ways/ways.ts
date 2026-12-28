@@ -1659,6 +1659,42 @@ export const WAYS: Ways = {
     await see(box(page));
   } },
 
+  "what is opened later is drawn with its style from its first moment on, however late that comes, and a press waits for it": { async walk({ page, pc, open }) {
+    const comes = pc.hold(/\/rest-/);
+    // in each frame: whether the settings are there, and all of the style
+    await page.addInitScript(() => {
+      const seen = Object.assign(globalThis, { bare: 0, styled: 0 }), look = (): void => {
+        if (document.querySelector("[role=dialog][aria-label=Settings] nav")) seen[document.adoptedStyleSheets.some(({ cssRules }) => cssRules.length > 700) ? "styled" : "bare"] += 1;
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    await open("/");
+    await see(page.getByText("cli-tools").first());
+    await page.getByRole("link", { name: "Settings" }).first().tap();
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await see(settings.getByText("Opening…"));
+    await Bun.sleep(600);
+    equal(await settings.locator("nav").count(), 0);
+    comes();
+    await see(settings.locator("nav").getByText("Appearance"));
+    await until(() => page.evaluate("styled > 0"));
+    equal(await page.evaluate("bare"), 0);
+    equal(pc.typed.length, 0);
+  } },
+
+  "the style of what is opened later says that it is missing once an update took it away, and comes with the new page": { async walk({ page, pc, open }) {
+    pc.lacks = /\/rest-/;
+    await open("/");
+    await see(page.getByText("cli-tools").first());
+    await page.getByRole("link", { name: "Settings" }).first().tap();
+    const again = page.getByRole("alert").getByRole("button", { name: "Try again" });
+    await see(again);
+    page.once("framenavigated", () => { pc.lacks = null; });
+    await again.tap();
+    await see(page.getByRole("dialog", { name: "Settings" }).getByText("Appearance").first());
+  } },
+
   "what draws a terminal is asked for as somebody begins to press what leads to one, and no word in the chat moves meanwhile": { size: { width: 1280, height: 700 }, async walk({ page, pc, open }) {
     let asked = false;
     const scripts: string[] = [];
