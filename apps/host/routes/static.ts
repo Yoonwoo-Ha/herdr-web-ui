@@ -278,16 +278,14 @@ export function staticSite(named = DIST_DIR): (pathname: string, acceptEncoding?
     if (pathname.startsWith("/assets/") || pathname.startsWith("/icons/") || pathname.startsWith("/next/assets/")) {
       return new Response(null, { status: 404, headers: { "cache-control": REVALIDATE, ...cspHeader() } });
     }
-    // the earlier screens open for what only they have (TODAY), and take the return of a sign-in that they began
-    const earlier = pathname === "/callback" || new URLSearchParams(search).has(TODAY);
-    if (!earlier && (newFirst() || !/^\/(?:index\.html)?$/.test(pathname)) && existsSync(nextPath)) {
+    // a sign-in's return carries its code in the address (next/bridge/returned.ts): no cache keeps that page, and nothing may frame it
+    const isReturn = pathname === "/callback", headers = { "content-type": "text/html; charset=utf-8", "cache-control": isReturn ? "no-store" : REVALIDATE, ...cspHeader(origin, { allowFrameAncestors: !isReturn }) };
+    // the earlier screens open for what only they have (TODAY)
+    if (!new URLSearchParams(search).has(TODAY) && (newFirst() || !/^\/(?:index\.html)?$/.test(pathname)) && existsSync(nextPath)) {
       const name = appName(), page = await Bun.file(nextPath).text();
-      return new Response(firstPage(accountShell(name ? renameShell(page, name) : page)).replace("</body>", `${NOT_KEPT}</body>`), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": REVALIDATE, ...cspHeader(origin) } });
+      return new Response(firstPage(accountShell(name ? renameShell(page, name) : page)).replace("</body>", `${NOT_KEPT}</body>`), { headers });
     }
-    return new Response(await body(Bun.file(indexPath), "shell", nextPath), {
-      // a sign-in's return carries its code in the address (apps/web/src/lib/account/ownWindow.ts): no cache keeps that page, and nothing may frame it
-      headers: { "content-type": "text/html; charset=utf-8", "cache-control": pathname === "/callback" ? "no-store" : REVALIDATE, ...cspHeader(origin, { allowFrameAncestors: pathname !== "/callback" }) },
-    });
+    return new Response(await body(Bun.file(indexPath), "shell", nextPath), { headers });
   };
 }
 

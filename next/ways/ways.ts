@@ -15816,6 +15816,34 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     equal(await cover.count(), 0);
   } },
 
+  "a sign-in comes back to a tab of its own, which hands it to the window that began it, and keeps its code in no address": { async walk({ page, open }) {
+    await open("/");
+    await see(page.getByRole("link", { name: /^landing/ }));
+    // the window that began it, which is told of by its state alone (next/bridge/lib/account/ownWindow.ts)
+    await page.evaluate(`{ const channel = new BroadcastChannel("ovis-account-sign-in"); channel.onmessage = ({ data }) => { window.came = data.params; window.take = () => { channel.postMessage({ kind: "taken", state: "s-1" }); }; }; }`);
+    const tab = await page.context().newPage(), line = tab.getByRole("status");
+    await tab.addInitScript("window.close = () => { window.went = true; }; if (navigator.serviceWorker) navigator.serviceWorker.register = () => { window.begun = true; return new Promise(() => {}); };");
+    const asked: string[] = [];
+    tab.on("request", (request) => { asked.push(new URL(request.url()).pathname); });
+    await tab.clock.install();
+    await tab.goto(new URL("/callback?code=c-1&state=s-1", page.url()).href);
+    await see(line.getByText("Finishing the sign-in in the Ovis tab that started it…"));
+    equal(await tab.evaluate("location.pathname + location.search"), "/callback");
+    await until(() => page.evaluate<boolean>("window.came === '?code=c-1&state=s-1'"));
+    await page.evaluate("window.take()");
+    await see(line.getByText("Signed in. Close this tab and go back to Ovis."));
+    ok(await tab.evaluate<boolean>("window.went === true"), "it closes by itself");
+    await tab.reload();
+    await see(line.getByText("Nothing to finish here. Close this tab and go back to Ovis."));
+    // however long it stays, and whoever comes back to it: nothing is counted, kept for later or looked for from here
+    await tab.clock.runFor(20_000);
+    await tab.evaluate("document.dispatchEvent(new Event('visibilitychange'))");
+    await tab.clock.runFor(5_000);
+    equal(await tab.evaluate("window.begun"), undefined);
+    deepEqual(asked.filter((path) => /^\/v1\/counts|\/(?:count|reaches|far)-/.test(path)), []);
+    ok(await page.getByRole("link", { name: /^landing/ }).isVisible(), "the other window is as it was");
+  } },
+
   "a PC's own page in the phone app leads to the native alert switch": { async walk({ page, open }) {
     await page.addInitScript(`globalThis.ovisWay = (near) => ({ ...near, served: true, troubled: () => Promise.resolve("unmade") });`);
     await open("/");

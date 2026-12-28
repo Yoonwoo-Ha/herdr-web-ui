@@ -314,7 +314,7 @@ it("opens the new screens at the root and wherever they stand, and the earlier p
     const { pathname, search } = new URL(address, "http://pc"), html = await (await site(pathname, null, undefined, search)).text();
     return `${/<title>(\w+)/.exec(html)![1]}${/<\/title>\s*<meta name="ovis-new-first"[^>]*><script/.test(html) ? " first" : ""}`;
   }));
-  const screens = ["/", "/index.html", "/pane/p", "/pc/b/pane/p", "/settings/devices", "/next/pane/p", "/next/index.html", "/?pane=p"], kept = ["/?settings=agents&today=1", "/callback?code=1"];
+  const screens = ["/", "/index.html", "/pane/p", "/pc/b/pane/p", "/settings/devices", "/next/pane/p", "/next/index.html", "/?pane=p", "/callback?code=1"], kept = ["/?settings=agents&today=1"];
   writeFileSync(join(dir, "index.html"), page("earlier"));
   try {
     delete process.env["OVIS_NEW_FIRST"];
@@ -322,7 +322,9 @@ it("opens the new screens at the root and wherever they stand, and the earlier p
     mkdirSync(join(dir, "next"));
     writeFileSync(join(dir, "next", "index.html"), page("new"));
     expect(await shown(...screens)).toEqual(screens.map(() => "new first"));
-    expect(await shown(...kept)).toEqual(["earlier first", "earlier first"]);
+    expect(await shown(...kept)).toEqual(["earlier first"]);
+    const returned = await site("/callback", null, "http://pc", "?code=1");
+    expect([returned.headers.get("cache-control"), returned.headers.get("content-security-policy")]).toEqual(["no-store", expect.stringContaining("frame-ancestors 'none'")]);
     process.env["OVIS_NEW_FIRST"] = "0";
     expect(await shown("/", "/?pane=p", "/next/", "/pane/p")).toEqual(["earlier", "earlier", "new", "new"]);
   } finally { if (before === undefined) delete process.env["OVIS_NEW_FIRST"]; else process.env["OVIS_NEW_FIRST"] = before; }

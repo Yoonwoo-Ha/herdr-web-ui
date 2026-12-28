@@ -32,8 +32,8 @@ export function arrivalOf(href: string): string | null {
 // a place in the history that somebody goes back to names others as they were called then
 const stateNow = (): unknown => history.state && JSON.parse(JSON.stringify(history.state), (_, value: unknown) => typeof value === "string" ? value.replace(FORMERLY, "") : value);
 
-/** This page is on its way to the earlier one: nothing is begun here, so that a code or a token in the address is used once, there. */
-export let leaving = false;
+/** This page is on its way to the earlier one: nothing is begun here, so that a code or a token in the address is used once, there. Nor in a tab that only takes a sign-in back (next/bridge/returned.ts). */
+export let leaving = SERVED && location.pathname === "/callback";
 if (SERVED) {
   // Back may lead to a place from before the update, which loads nothing. This is heard before the screens look where they are (go.ts)
   addEventListener("popstate", () => { if (FORMERLY.test(location.pathname)) history.replaceState(stateNow(), "", arrivalOf(location.href) ?? "/"); }, true);

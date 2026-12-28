@@ -391,7 +391,7 @@ function Inside({ all, children }: { all: Pcs; children: ReactNode }) {
 /** What is only done where these screens and today's meet. It is here before it is needed: a PC that went back to an Ovis of before has it no more. */
 const withOld = () => import("./with-old.ts");
 /** Other parts read them while they are loaded, so none is fetched before. */
-const learned = learn();
+const learned = leaving ? new Promise<never>(() => {}) : learn();
 /** Without a chat on the screen it comes after the list, for the first tap on a row, and to be there while the PC is off. */
 const fetchChat = (): void => { learned.then(useChat.get).catch(() => {}); };
 
@@ -523,8 +523,8 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const at = screenAt(location.href).slice(HOME.length), opened = match("/pane/:pane", at);
 // opened at a chat, as from an alert: what is said in it comes beside what draws it
 if (opened) askAhead(opened["pc"]!, opened["pane"]!);
-/** What draws the chat or the terminal that was opened has the line to itself, for so long at most: all that nobody waits for comes after it. */
-const first = learned.then(() => {
+/** What draws the chat or the terminal that was opened has the line to itself, for so long at most: all that nobody waits for comes after it, and never on a page that begins nothing (arrival.ts). */
+const first = leaving ? new Promise<never>(() => {}) : learned.then(() => {
   const drawn = opened ? useChat.get() : match("/pane/:pane/terminal", at) && useTerminal.get().then(({ engine }) => engine);
   return drawn && Promise.race([drawn.catch(() => {}), wait(10_000)]);
 });
@@ -544,7 +544,7 @@ void first.then(async () => {
   for (const part of [useNote, useListMenu, useSpaces, useUsage, usePaneMenu, useArrange, useBroken, useBoxes, useNotice, useMarks]) await part.get().catch(part.want);
 });
 // it keeps this page for a time without a connection, but none that broke; after the fonts, lest they share a slow line
-if (import.meta.env.PROD && SERVED && "serviceWorker" in navigator) void worker().then(async ({ active }) => {
+if (import.meta.env.PROD && SERVED && !leaving && "serviceWorker" in navigator) void worker().then(async ({ active }) => {
   await standing; await first;
   // one frame lets the drawn screen begin its font files before fonts.ready settles; a hanging sheet does not hold caching for ever
   await Promise.race([typed.then<unknown>(() => document.hidden || new Promise<number>(requestAnimationFrame)).then(() => { void document.body.offsetWidth; return document.fonts.ready; }), wait(10_000)]);

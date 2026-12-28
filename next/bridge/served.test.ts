@@ -1,13 +1,14 @@
 import { afterAll, expect, it, jest } from "bun:test";
 import type { Handed, Way } from "../client/way.ts";
 
-const STUDIO = "a".repeat(32), GONE = "b".repeat(32), given = globalThis as unknown as { ovisWay?: Handed; document?: unknown; localStorage?: unknown };
-const before = { document: given.document, localStorage: given.localStorage };
+const STUDIO = "a".repeat(32), GONE = "b".repeat(32), given = globalThis as unknown as { ovisWay?: Handed; document?: unknown; localStorage?: unknown; location?: unknown };
+const before = { document: given.document, localStorage: given.localStorage, location: given.location };
 afterAll(() => { jest.useRealTimers(); Object.assign(globalThis, before); delete given.ovisWay; });
 
 it("sends what is of the page's PC, and of those it passes on to, the browser's own way, and only the rest another one", async () => {
   // one PC from last time, on a page that nobody looks at yet: the way to it is not loaded
   Object.assign(globalThis, {
+    location: { pathname: "/" },
     document: { hidden: true, addEventListener: () => {} },
     localStorage: { getItem: (key: string) => key === "ovis:next-pcs" ? JSON.stringify([{ server_id: STUDIO, name: "Studio" }]) : null, setItem: () => {} },
   });
