@@ -30,6 +30,30 @@ export async function blockAccountDevice(service: AccountService, account: strin
   catch (error) { if (!(error instanceof AccountServiceError && error.status === 409 && error.code === "target_removed")) throw error; }
 }
 
+/**
+ * Deletes the account of `session` for good, at the service that `service` asks for that sign-in alone, and forgets here what was that account's:
+ * the sign-in, its key and its records. What was paired with a PC stays, with its own copy of the key. Nothing of it goes where another sign-in took its place meanwhile.
+ * From the service's yes on it is deleted, whatever this device can still write. What could not be forgotten opens nothing, and goes at the next start (leftovers.ts).
+ */
+export async function deleteAccount(service: AccountService, store: AccountStore, session: AccountSession, later: (left: Gone) => void): Promise<void> {
+  await service.deleteAccount();
+  try { await forgetAccount(store, session); } catch (error) {
+    console.warn("Ovis: the account is deleted, and not all of it could be forgotten on this device yet", error instanceof Error ? error.name : "");
+    later({ account: session.account, sign_in_id: session.sign_in_id });
+  }
+}
+
+/** The sign-in whose account is deleted. */
+export type Gone = Pick<AccountSession, "account" | "sign_in_id">;
+export async function forgetAccount(store: AccountStore, gone: Gone): Promise<void> {
+  const isIts = (one: Gone | undefined): boolean => one !== undefined && one.account === gone.account && one.sign_in_id === gone.sign_in_id;
+  // where nobody is signed in any more the rest is its own only if it was the last one here: whoever came after it may have left something too
+  const [key, ended] = await Promise.all([store.get("signin_key"), store.get("ended_signin")]), wasLast = isIts(key) || ended?.account === gone.account;
+  // a key that cannot be read is not cleared on a guess
+  if (await store.key().then(() => true, () => false)) await store.clear(undefined, { only: (current) => current === undefined ? wasLast : isIts(current), spare: ["pending", "generation"] });
+  await store.updateMany(["session", "signin_key", "ended_signin"], (now) => ({ session: isIts(now.session) ? undefined : now.session, signin_key: isIts(now.signin_key) ? undefined : now.signin_key, ended_signin: now.ended_signin?.account === gone.account ? undefined : now.ended_signin }));
+}
+
 /** `Waiting`: this sign-in was made with a code, so another device of the account has to say yes. */
 export type Added = "done" | "relay_off" | "refused" | Waiting;
 /** The one request that somebody made here, for as long as it can be answered. */

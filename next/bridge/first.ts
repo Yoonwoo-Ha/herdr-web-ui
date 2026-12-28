@@ -22,6 +22,7 @@ import { firstTabVisit, markTabVisited } from "./lib/relay/shellRoute.ts";
 import { iosBrowserTab, keyIdOf, shellEntry, signInEntry } from "./lib/relay/shellState.ts";
 import { asOf } from "./joins.ts";
 import { lasts } from "./lasting.ts";
+import { tidyUp } from "./lib/account/leftovers.ts";
 import { PhonePcs } from "./pcs.ts";
 import { Shown, until } from "./shown.ts";
 import { sleep } from "./ready.ts";
@@ -205,4 +206,5 @@ async function start(): Promise<void> {
   });
 }
 start().catch((error: unknown) => { warn("the first page did not start", error); });
+tidyUp().catch((error: unknown) => { warn("what is left of a deleted account was not taken away", error); });
 answerRings((id) => { go(`${nextHome(id)}/`); });

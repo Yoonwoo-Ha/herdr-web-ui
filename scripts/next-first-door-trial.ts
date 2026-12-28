@@ -554,6 +554,38 @@ try {
     note("and by one that carries the client of 0.5.19 it is opened in that, also from the address of the new screens");
   }
 
+  // no PC is on, and none is needed for it
+  const last = await device();
+  await last.page.goto(`${APP}/`);
+  await button(last.page, "Sign in with GitHub").tap();
+  await button(last.page, "Manage account").tap();
+  await button(last.page, "Delete account").tap();
+  const sure = last.page.getByRole("alertdialog", { name: "Delete account for good?" });
+  await sure.getByText("It cannot be undone.").waitFor();
+  // what stands here longer than a finger is quick
+  const stood = (of: ReturnType<Page["getByRole"]>): Promise<void> => of.evaluate(() => new Promise<void>((done) => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 650))); }));
+  await stood(sure);
+  await shot(last.page, "delete");
+  await sure.getByRole("button", { name: "Cancel" }).tap();
+  await sure.waitFor({ state: "hidden" });
+  await shot(last.page, "manage");
+  assert.ok(fake.pcs("acct_mine").length > 0, "nothing is deleted by the first press");
+  await button(last.page, "Back").tap();
+  note("the account is looked after on the first page too, and nothing is deleted without a second answer");
+  await button(last.page, "Manage account").tap();
+  await button(last.page, "Delete account").tap();
+  await sure.waitFor();
+  await stood(sure);
+  await sure.getByRole("button", { name: "Delete account" }).tap();
+  await last.page.getByText("Your account was deleted.").waitFor();
+  await button(last.page, "Sign in with GitHub").waitFor();
+  assert.deepEqual(fake.pcs("acct_mine"), [], "the service has it still");
+  await last.page.reload();
+  await button(last.page, "Sign in with GitHub").waitFor();
+  assert.equal(await button(last.page, "Sign out").count(), 0, "this device is still signed in to it");
+  assert.equal(await last.page.getByText("This browser no longer has your Ovis sign-in or pairings").count(), 0, "no browser cleared it");
+  note("the account is deleted at its service and forgotten here");
+
   if (process.env["SHOTS"]) {
     // for whoever looks at them, in their language, on a phone and on a PC
     const shown = await device({ locale: "ko-KR" }), looks = async (name: string): Promise<void> => {

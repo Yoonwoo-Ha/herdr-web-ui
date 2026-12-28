@@ -66,7 +66,10 @@ async function seek(): Promise<void> {
 }
 if (!returns) {
   // one of last time is asked for at once, and brings it; to look for others comes after what somebody came to see
-  setTimeout(() => { seek().catch(warn); }, 1_000);
+  setTimeout(() => {
+    seek().catch(warn);
+    import("./lib/account/leftovers.ts").then(({ tidyUp }) => tidyUp()).catch(failed);
+  }, 1_000);
   // somebody signs in on today's page, and comes back
   document.addEventListener("visibilitychange", () => { seek().catch(warn); });
 }

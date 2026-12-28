@@ -6,18 +6,21 @@ import { beginSignIn, SignInError } from "../../packages/account/signin.ts";
 import { ACCOUNT_OS_NAMES, accountLabel } from "../../packages/protocol/account-asker.ts";
 import type { Account, AccountRefusal, SignedIn, SignInEnd } from "../client/way.ts";
 import { signInFor } from "./lib/account/heldSignIn.ts";
-import { addPc, blockAccountDevice, isSettled, readAnew, signsHere, soon, takeAdded } from "./lib/account/manage.ts";
+import { addPc, blockAccountDevice, deleteAccount, isSettled, readAnew, signsHere, soon, takeAdded } from "./lib/account/manage.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT, accountSilentSince } from "./lib/account/myPcs.ts";
 import { nativeSignIn, nativeSignInAvailable } from "./lib/account/native.ts";
 import { ownWindowRedirect, ownWindowSignIn } from "./lib/account/ownWindow.ts";
 import { SIGN_IN_KEY_REGISTERED_EVENT, trySignInKey } from "./lib/account/signInKey.ts";
 import { reserveTab } from "./lib/externalLink.ts";
 import { asOf } from "./joins.ts";
+import { forgetLater } from "./lib/account/leftovers.ts";
 import { inNativeApp } from "./lib/nativeApp.ts";
 import { deviceOs, thisDeviceLabel } from "./lib/phone.ts";
 import { nameTails, tailedName } from "./lib/pcNames.ts";
 import { serverIdOfPath, shellMode } from "./lib/shellMode.ts";
 
+/** So long the account's service may take to say by whom one signs in. */
+const OFFERED_MS = 5_000;
 const store = indexedAccountStore, patience = (): AbortSignal => AbortSignal.timeout(15_000);
 const os = () => deviceOs(navigator.userAgent, navigator.maxTouchPoints);
 /** Only what kind of fault it was: what a service says may have more in it. */
@@ -30,7 +33,8 @@ function refusal(error: unknown): AccountRefusal {
   if (error instanceof AccountServiceUnreachableError) return "unreachable";
   switch (error instanceof AccountServiceError ? error.code : "") {
     case "reauth_required": case "session_not_fresh": return "old_sign_in";
-    case "own_sign_in_required": return "other_sign_in";
+    case "own_sign_in_required": case "web_sign_in_required": return "other_sign_in";
+    case "subscription_active": return "renews";
     case "method_settling": return "new_way_in";
     case "pc_add_cap": return "too_many";
     default: return "failed";
@@ -52,7 +56,7 @@ type EachPc = (act: (fetch: (target: string, init?: RequestInit) => Promise<Resp
 async function signedIn(session: AccountSession, hosted: boolean, isOwnWindow: boolean, eachPc: EachPc): Promise<SignedIn> {
   const service = indexedAccountService.forSignIn(session), own = service.ownSignIn(patience()).catch(() => false);
   /** Whether this sign-in may remove something: not one made with a code, nor one by a way that was only just added to the account, or of which the service says nothing. */
-  const removes = async (): Promise<boolean> => { const [isOwn, ways] = await Promise.all([own, service.identities().catch(() => null)]); return isOwn && isSettled(session.provider, ways, accountNow()); };
+  const removes = async (): Promise<boolean> => { const [isOwn, ways] = await Promise.all([own, soon(service.identities(), OFFERED_MS).catch(() => null)]); return isOwn && isSettled(session.provider, ways, accountNow()); };
   return {
     provider: session.provider, account: session.account, as: asOf(session),
     devices: async () => {
@@ -91,6 +95,16 @@ async function signedIn(session: AccountSession, hosted: boolean, isOwnWindow: b
       // this device is out at once; that the service ends the sign-in too may fail, and it runs out by itself
       try { await service.signOut(() => { isOut = true; }); } catch (error) { if (!isOut) throw error; warn("the service did not hear of the sign-out", error); }
     },
+    ends: async () => {
+      // where the service says nothing of it, it says no itself as it is asked
+      const [isOwn, ways] = await Promise.all([service.ownSignIn(AbortSignal.timeout(OFFERED_MS)).catch(() => true), soon(service.identities(), OFFERED_MS).catch(() => null)]);
+      if (!isOwn) return "elsewhere";
+      if (ways && !isSettled(session.provider, ways, accountNow())) return "later";
+      return {
+        signOutEverywhere: () => tried("not every device was signed out", () => service.signOutEverywhere()),
+        deleteAccount: () => tried("the account was not deleted", async () => { await deleteAccount(service, store, session, forgetLater); changed(); }),
+      };
+    },
     ...!isOwnWindow ? {} : { addThisPc: async () => {
       try {
         const added = await addPc(service, store, session, os(), ask);
@@ -110,9 +124,6 @@ function ended(error: unknown, signal: AbortSignal): SignInEnd {
   if (error instanceof SignInError) return error.code === "denied" || error.code === "expired" ? error.code : "failed";
   return error instanceof TypeError || (error instanceof AccountServiceError && error.status >= 500) ? "unreachable" : "failed";
 }
-
-/** So long the account's service may take to say by whom one signs in. */
-const OFFERED_MS = 5_000;
 
 /** The account as this page may use it: null where it cannot sign in, as a page that a PC hands out without https. */
 export async function account(eachPc: EachPc = async () => {}, pairing: () => PendingPairing | undefined = () => undefined): Promise<Account | null> {

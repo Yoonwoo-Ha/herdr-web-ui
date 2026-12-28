@@ -1,4 +1,4 @@
-import { Laptop, QrCode } from "lucide-react";
+import { ArrowLeft, Laptop, QrCode } from "lucide-react";
 import { type FormEvent, type ReactNode, StrictMode, useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useAsks, wantSignIn } from "./asks.ts";
@@ -8,7 +8,7 @@ import { FRESH_MS, useMeant } from "./card.tsx";
 import { useOn } from "./first-on.ts";
 import { w } from "./first-words.ts";
 import { followTheme } from "./settings.ts";
-import { SignInWays } from "./settings-account.tsx";
+import { AccountCard, SignInWays } from "./settings-account.tsx";
 import { PROVIDERS, w as accountWords } from "./settings-account-words.ts";
 import type { Account, SignedIn, SignInEnd } from "./way.ts";
 import { language, learn, t } from "./words.ts";
@@ -54,12 +54,13 @@ const SHUT_MS = 8_000;
 
 function First({ to }: { to: Entrance }) {
   const [account, setAccount] = useState<Account | null>(), { again: renews } = useAsks(), [who, setWho] = useState<SignedIn | null>(), [pcs, setPcs] = useState(to.pcs), [asked, setAsked] = useState(to.asked);
-  const [busy, setBusy] = useState<string | null>(null), [why, setWhy] = useState<Refused | null>(to.damaged ? "damaged" : null), [blocked, setBlocked] = useState<Blocked & { readonly again: () => void } | null>(() => to.blocked && { ...to.blocked, again: () => comes() }), under = useRef<AbortController>(null), field = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState<string | null>(null), [why, setWhy] = useState<Refused | null>(to.damaged ? "damaged" : null), [blocked, setBlocked] = useState<Blocked & { readonly again: () => void } | null>(() => to.blocked && { ...to.blocked, again: () => comes() }), [manages, setManages] = useState(false), under = useRef<AbortController>(null), field = useRef<HTMLInputElement>(null);
   const [cleared, setCleared] = useState(false);
   useEffect(() => { void to.cleared.then(setCleared); }, [to]);
   // what somebody takes away here themselves was not cleared
   useEffect(() => { if (who || pcs.length > 0) setCleared(false); }, [who, pcs]);
   const look = useCallback(() => { if (account !== undefined) void (account?.who() ?? Promise.resolve(null)).then(setWho, () => setWho(null)); }, [account]);
+  const manage = useCallback(() => to.account, [to]);
   useEffect(() => { void to.account.then(setAccount); to.follow(() => setPcs(to.pcs())); }, [to]);
   useEffect(() => { look(); return account?.follow(look); }, [account, look]);
 
@@ -121,6 +122,10 @@ function First({ to }: { to: Entrance }) {
       <div className="flex flex-wrap justify-end gap-2"><button type="button" className={BTN} onClick={() => { to.drop(); setAsked(null); setBlocked(null); }}>{w.others}</button><button type="button" className={BTN_PRIMARY} onClick={blocked.again}>{t.tryAgain}</button></div>
     </>);
   }
+  if (manages && account) return <main className="flex min-h-full justify-center bg-panel px-4 pt-safe pb-safe text-sm text-text"><div className="flex w-full max-w-140 flex-col gap-5 py-4">
+    <div className="flex items-center gap-2"><button type="button" className={BTN} onClick={() => { setManages(false); look(); }}><ArrowLeft size={16} aria-hidden="true" />{t.back}</button><h1 className={HEAD}>{accountWords.title}</h1></div>
+    <AccountCard inAccount={undefined} changed={look} load={manage} />
+  </div><AsksCard pcs={null} /></main>;
   if (asked) {
     const wants = asked.wantsAccount && !who, again = why === "sign_in";
     return frame(<>
@@ -144,7 +149,7 @@ function First({ to }: { to: Entrance }) {
     {to.here && why && <button type="button" className={BTN_PRIMARY} disabled={busy !== null} onClick={() => void run(to.here!, (signal) => to.visit(to.here!, signal))}>{t.tryAgain}</button>}
     {pcs.length > 0 && <ul className="flex flex-col gap-2">{pcs.map(({ id, name }) => <li key={id} className="relative"><button type="button" className={`${BTN} w-full justify-start pr-24`} disabled={busy !== null} onClick={() => void run(id, (signal) => to.visit(id, signal))}><Laptop size={16} aria-hidden="true" /><span className="min-w-0 truncate">{name}</span></button><span role="status" className="pointer-events-none absolute inset-y-0 right-3 flex items-center gap-1.5 text-xs text-dim">{busy === id ? t.connection.connecting : on.has(id) && <><i aria-hidden="true" className={`size-2 rounded-full ${on.get(id) ? "bg-done" : "bg-faint"}`} />{on.get(id) ? w.on : w.off}</>}</span></li>)}</ul>}
     {account && who !== undefined && <section className="flex flex-col gap-2 border-t border-hair pt-4">
-      {who ? <div className="flex items-center gap-3"><p className="min-w-0 flex-1">{accountWords.signedIn(PROVIDERS[who.provider] ?? who.provider)}{none && <span className={`block ${NOTE}`}>{w[none]}</span>}</p><button type="button" className={BTN} onClick={() => { who.signOut().catch(() => { setWhy("failed"); }); }}>{accountWords.signOut}</button></div>
+      {who ? <div className="flex flex-wrap items-center gap-x-2 gap-y-3"><p className="min-w-0 flex-[1_1_100%]">{accountWords.signedIn(PROVIDERS[who.provider] ?? who.provider)}{none && <span className={`block ${NOTE}`}>{w[none]}</span>}</p><button type="button" className={BTN} onClick={() => setManages(true)}>{accountWords.manage}</button><button type="button" className={BTN} onClick={() => { who.signOut().catch(() => { setWhy("failed"); }); }}>{accountWords.signOut}</button></div>
         : <p>{w.account}</p>}
       {(!who || renews || none === "shut") && signIn}
     </section>}
