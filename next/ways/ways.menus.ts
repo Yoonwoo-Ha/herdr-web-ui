@@ -4014,6 +4014,8 @@ export const MENU_WAYS: Ways = {
     await until(async () => await box.inputValue() === "" && await proposes() === words);
     await page.locator(".mine", { hasText: "something else" }).getByRole("button", { name: "Send", exact: true }).click();
     await until(async () => await proposes() !== words);
+    // the proposal goes with the press, and the message is still on its way
+    await until(() => pc.typed.length === 2);
     pc.change("pay", { status: "working" });
     await settles(page);
     pc.change("pay", { status: "done", suggestion: words });

@@ -133,16 +133,23 @@ function Base({ pc, pane, asked, onAsk }: Pick<BoxProps, "pc" | "pane"> & { aske
 
 /** The lines of one file that came and went. A long one is folded: what is cut off at the right is lost to whoever reads. */
 function Patch({ pc, pane, changes, file }: Pick<BoxProps, "pc" | "pane"> & { changes: Changes; file: Changed }) {
-  const [found, setFound] = useState<{ patch: string } | { why: string } | null>(null), path = `${changes.root}/${file.path}`;
+  const [found, setFound] = useState<{ patch: string } | { why: string } | null>(null), [again, setAgain] = useState(0), path = `${changes.root}/${file.path}`;
   const whole = useCallback(async (signal?: AbortSignal, raw = false): Promise<string | null> => { const now = await read(pc.address, pane.id, path, { raw, ...signal && { signal } }); return now.kind === "text" && !now.of ? now.text : null; }, [pc.address, pane.id, path]);
   useEffect(() => {
     const stop = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     // Git knows no lines of a file it was never told of: all of them are new, and end in a copied patch as they do in the file
     const asked = file.what === "new" ? whole(stop.signal, true).then((text) => text === null ? { why: "" } : { patch: patchOfNew(file.path, text) }) : patchOf(pc.address, pane.id, changes, file, stop.signal).then((patch) => ({ patch }));
-    asked.then(setFound, (error: Error) => { if (!stop.signal.aborted) setFound({ why: error.message in t.noFile ? error.message : lostBy(pc, error) }); });
-    return () => stop.abort();
+    asked.then((now) => { if (!stop.signal.aborted) setFound(now); }, (error: Error) => {
+      if (stop.signal.aborted) return;
+      if (error.message !== "connection" && error.message in t.noFile) return setFound({ why: error.message });
+      // it was lost on its way: as with the list, what was read stands, and is asked for again
+      setFound((before) => before && "patch" in before ? before : { why: lostBy(pc, error) });
+      if (pc.connection === "live") timer = setTimeout(() => setAgain((n) => n + 1), 15_000);
+    });
+    return () => { stop.abort(); clearTimeout(timer); };
     // read anew with each list, as the number of its lines may be the same after another change
-  }, [changes, whole]);
+  }, [changes, whole, again]);
   if (!found) return <Note>{t.opening}</Note>;
   if ("why" in found) return <Note>{found.why ? why(lostNow(pc, found.why)) : t.notShown}</Note>;
   // what is staged or lies between two commits is not the file as it stands there now

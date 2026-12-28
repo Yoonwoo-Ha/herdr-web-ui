@@ -3,7 +3,7 @@ import type { PcView } from "../pc.ts";
 import { linkTo } from "../pcs.ts";
 import { PICTURE } from "../image-name.ts";
 import { fetch } from "../way.ts";
-import { bare, nameOf, part, placed, WHOLE, wholePath, whyOf } from "./first.ts";
+import { bare, nameOf, part, placed, refusedBy, WHOLE, wholePath, whyOf } from "./first.ts";
 import { isLocalPage } from "./pages.ts";
 export * from "./first.ts";
 
@@ -89,6 +89,6 @@ export async function branchesOf(pc: string, pane: string, signal: AbortSignal):
 
 export async function patchOf(pc: string, pane: string, { from, to }: Pick<Changes, "from" | "to">, { path, was }: Changes["files"][number], signal: AbortSignal): Promise<string> {
   const answer = await fetch(`${pc}/v1/panes/${encodeURIComponent(pane)}/changes?${new URLSearchParams({ from, path, ...to !== undefined && { to }, ...was === null ? {} : { was } })}`, { signal });
-  if (!answer.ok) throw new Error(await whyOf(answer));
+  if (!answer.ok) throw new Error(await refusedBy(answer));
   return answer.text();
 }

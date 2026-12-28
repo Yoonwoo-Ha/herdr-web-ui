@@ -64,10 +64,17 @@ export const lostBy = (pc: PcView, error?: unknown): "connection" | "failed" => 
 /** The same as it is told later: that the connection is gone may be known only after the request has failed. `why` is empty where nobody knows more. */
 export const lostNow = (pc: PcView, why: string): string => (why === "" || why === "failed") && pc.connection !== "live" ? "connection" : why;
 
+/** Why the PC refused it. Throws where that is no word of the PC, which is not there: what was read stands until it is back. A 504 with a reason is its own. */
+export async function refusedBy(answer: Response): Promise<string> {
+  const { code } = await refusalOf(answer);
+  if (answer.status === 502 || answer.status === 503 || (answer.status === 504 && !code)) throw new Error("connection");
+  return code ?? "failed";
+}
+
 /** `of`: what is compared, as the address says it; empty for the files with the last commit. */
 export async function changesOf(pc: string, pane: string, of: string, signal: AbortSignal): Promise<Changes | { why: string }> {
   const answer = await fetch(`${pc}/v1/panes/${encodeURIComponent(pane)}/changes${of && `?${of}`}`, { signal });
-  if (!answer.ok) return { why: await whyOf(answer) };
+  if (!answer.ok) return { why: await refusedBy(answer) };
   const changes = await answer.json() as Changes;
   // an older PC knows nothing of these, and answers with the files as they are
   return /^of=(?:staged|commits)/.test(of) && changes.to === undefined ? { why: "older" } : changes;

@@ -5489,6 +5489,27 @@ export const TERMINAL_WAYS: Ways = {
     await taken(2);
     equal(pc.reached.filter(({ read }) => read).length, asked);
   } },
+  "where the PC has nothing any more of the lines of a long mark in a terminal, what shows of it is copied, and never nothing": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    const { all, now, taken } = await oldLines(page, pc), told = pc.onReach!;
+    await open(TERMINAL);
+    await shows(page, "row 199");
+    const screen = (await face(page).locator(".xterm-screen").boundingBox())!, x = screen.x + 4.2 * screen.width / 60, asked = pc.reached.length;
+    await page.mouse.move(x, screen.y + 15.5 * screen.height / 20);
+    await page.mouse.down();
+    await until(() => pc.reached.length > asked);
+    await page.mouse.move(x, screen.y - 30);
+    await until(() => now.behind >= 5);
+    // its program has cleared the old lines before they were read
+    let empty = 0;
+    pc.onReach = (lines) => { if (lines.read) empty += 1; return { ...told(lines), ...lines.read && { text: "" } }; };
+    await page.mouse.up();
+    const copied = (await taken(1)).split("\n");
+    ok(empty > 0, "the PC was asked for no line");
+    ok(copied.length > 5 && copied.every((line) => line === "row" || all.includes(line)), JSON.stringify(copied));
+    await page.waitForTimeout(500);
+    equal(await page.evaluate("taken.length"), 1);
+  } },
+
   "a mark over the edge of a terminal is copied as it stands in the end, on a slow line and while the program prints, and says where it is only a part": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
     const { all, now, taken, print, draw } = await oldLines(page, pc);
     await open(TERMINAL);

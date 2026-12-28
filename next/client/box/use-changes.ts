@@ -13,12 +13,14 @@ export function useChanges(pc: PcView | undefined, pane: Pane | undefined, how: 
     const look = async (): Promise<void> => {
       asked = new AbortController();
       timer = setTimeout(() => asked.abort(), 90_000);
-      const changes = await changesOf(pc.address, pane.id, how, asked.signal).catch(() => null);
+      let lost: unknown;
+      const changes = await changesOf(pc.address, pane.id, how, asked.signal).catch((error: unknown) => { lost = error; return null; });
       if (closed) return;
-      setFound((before) => changes ? { of, changes } : before?.of === of && "files" in before.changes ? before : { of, changes: { why: lostBy(pc) } });
-      later();
+      setFound((before) => changes ? { of, changes } : before?.of === of && "files" in before.changes ? before : { of, changes: { why: lostBy(pc, lost) } });
+      later(!changes);
     };
-    const later = (): void => { clearTimeout(timer); if (pane.status === "working") timer = setTimeout(() => { if (document.hidden) later(); else void look(); }, 15_000); };
+    // one that was lost while the PC is there is asked for again: nothing else tells that it could be read by now. Where it is known to be away the next look comes as it is back
+    const later = (again = false): void => { clearTimeout(timer); if (pc.connection === "live" && (pane.status === "working" || again)) timer = setTimeout(() => { if (document.hidden) later(again); else void look(); }, 15_000); };
     void look();
     return () => { closed = true; asked.abort(); clearTimeout(timer); };
   }, [of, reads, pane?.id, pane?.status, pc?.connection === "live"]);
