@@ -3268,11 +3268,15 @@ export const TERMINAL_WAYS: Ways = {
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x - 120, y, { steps: 6 });
+    // the last of the moves may not be drawn yet as the mouse has made it
+    const line = async (): Promise<number> => { const { x, width } = (await page.getByRole("separator", { name: "Resize split" }).boundingBox())!; return x + width / 2; }, isThere = async (): Promise<boolean> => Math.abs(await line() - (x - 120)) < 3;
+    await until(isThere);
     const { width } = (await left.boundingBox())!;
     await page.mouse.up();
     await until(() => pc.layouts.length > 0);
     await Bun.sleep(300);
     equal(pc.layouts.length, 1);
+    ok(await isThere());
     ok(Math.abs((await left.boundingBox())!.width - width) < 3);
     // who may only watch has nothing to press there
     pc.watch = true;
@@ -3884,6 +3888,20 @@ export const TERMINAL_WAYS: Ways = {
     written.resolve("lined");
     await until(() => page.evaluate("document.activeElement?.closest('.terminal') && document.activeElement.value === 'ls -la\\nset '"));
     equal(pc.terminal("lined").typed, "");
+  } },
+
+  "on a phone the terminal that comes after a closed one calls no keyboard": { async walk({ page, pc, open }) {
+    await chosen(page, { settings: { defaultView: "terminal" } });
+    pc.gone("question:q1");
+    for (const pane of ["pay", "export", "retry"]) pc.terminal(pane).print(`$ ${pane}`);
+    await open("/pane/export/terminal");
+    await shows(page, "$ export");
+    equal(await typing(page), false);
+    pc.ends("export");
+    await until(() => !page.url().includes("/pane/export") && page.url().includes("/pane/"));
+    await until(async () => await page.locator("section.terminal").count() > 0);
+    await page.waitForTimeout(700);
+    equal(await page.evaluate("document.activeElement?.matches('textarea, input') ?? false"), false);
   } },
 
   "from a tab that is new, and from the one beside a closed one, a phone's own back leads to the list": { async walk({ page, pc, open }) {

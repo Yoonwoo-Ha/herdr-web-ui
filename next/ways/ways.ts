@@ -1734,6 +1734,28 @@ export const WAYS: Ways = {
     equal(await page.evaluate("askedFor.filter((key) => key === 'chat:|pay').length"), 1);
   } },
 
+  "a diagram whose part does not come stands as it was written, and is drawn once that is there, and one that is written wrongly stays as it is": { async walk({ page, pc, open }) {
+    const asked: string[] = [], says = page.locator(".says"), drawn = page.getByRole("button", { name: "Enlarge diagram" }), code = (text: string): Locator => says.locator("code", { hasText: text });
+    page.on("request", (request) => { const { pathname } = new URL(request.url()); if (/\/diagram-/.test(pathname)) asked.push(pathname); });
+    pc.gone("question:q1");
+    pc.lacks = /\/diagram-/;
+    pc.chats.set("pay", talk({ type: "text", text: "```mermaid\nflowchart LR\n  Order --> Paid\n```\n\nAnd one that is wrong:\n\n```mermaid\nflowchart LR\n  Broken -->|\n```" }));
+    await open("/pane/pay/chat");
+    await see(code("Order --> Paid"));
+    await until(() => asked.length > 0);
+    await page.waitForTimeout(500);
+    ok(await code("Order --> Paid").isVisible(), "the diagram is gone while its part does not come");
+    ok(await code("Broken -->|").isVisible());
+    equal(await drawn.count(), 0);
+    pc.lacks = null;
+    // it is asked for again by itself
+    await drawn.first().waitFor({ timeout: 25_000 });
+    await until(async () => await code("Order --> Paid").count() === 0);
+    equal(await drawn.count(), 1);
+    ok(await code("Broken -->|").isVisible(), "the wrong one is gone");
+    equal(await page.getByRole("alert").count(), 0);
+  } },
+
   "what draws a formula comes with the first one, and where it does not come the formula stands as it was written until it does": { async walk({ page, pc, open }) {
     const asked: string[] = [], says = page.locator(".says");
     page.on("request", (request) => { const { pathname } = new URL(request.url()); if (/\/maths-|katex/i.test(pathname)) asked.push(pathname); });
