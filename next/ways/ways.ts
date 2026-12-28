@@ -8831,6 +8831,88 @@ export const WAYS: Ways = {
     equal(await page.getByRole("img", { name: "Done" }).count(), 0);
   } },
 
+  "what has finished counts as read once its chat could be read and the end of the answer was in sight, over the chat and the terminal": { size: { width: 1280, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    const status = (): string => (pc.entities.get("pane:export") as { status: string }).status, log = page.getByRole("log"), fetch = pc.fetch.bind(pc), row = rowOf(page.locator(".agents"), "내보내기 버튼");
+    /** Somebody is there and does something, and it stays as it is. */
+    const unread = async (why: string): Promise<void> => {
+      await page.keyboard.press("Shift");
+      await Bun.sleep(700);
+      deepEqual([why, status(), pc.looked], [why, "done", 0]);
+      await see(row.getByRole("img", { name: "Done" }));
+    };
+    const read = async (): Promise<void> => {
+      await until(async () => { await page.keyboard.press("Shift"); return status() === "idle"; });
+      await gone(row.getByRole("img", { name: "Done" }));
+      pc.looked = 0;
+    };
+    const finishes = async (id: string): Promise<void> => {
+      pc.say("export", { type: "text", id, at: Date.now(), text: `It begins: ${id}.\n\n${Array.from({ length: 60 }, (_, i) => `${id}, part ${i}.`).join("\n\n")}` });
+      pc.change("export", { status: "done", since: Date.now() });
+      await see(row.getByRole("img", { name: "Done" }));
+    };
+    pc.chats.set("export", talk(...Array.from({ length: 60 }, (_, i) => ({ type: "text" as const, text: `Line ${i}. ${"More words of it. ".repeat(20)}` }))));
+    let answers = Promise.withResolvers<"fails" | "comes">();
+    pc.fetch = async (request, path, query, behind) => path.endsWith("/panes/export/chat") && await answers.promise === "fails" ? new Response(null, { status: 502 }) : fetch(request, path, query, behind);
+    // on a PC an agent opens in its terminal, where nobody has said otherwise
+    await page.addInitScript(`localStorage.setItem("ovis:settings", '{"defaultView":"chat"}')`);
+    await open("/pane/pay/chat");
+    await row.click();
+    await until(() => page.url().includes("/pane/export"));
+    await unread("the chat loads");
+    answers.resolve("fails");
+    await see(page.getByText("The conversation could not be read."));
+    await unread("the chat could not be read");
+    answers = Promise.withResolvers();
+    answers.resolve("comes");
+    await page.getByRole("button", { name: "Try again" }).click();
+    await see(log.getByText("Line 59."));
+    await read();
+    // somebody reads further up as it ends
+    pc.change("export", { status: "working", since: Date.now() });
+    await log.hover();
+    // one turn may end on its way, as the chat puts right where it stands
+    await until(async () => { await page.mouse.wheel(0, -4_000); return await leftBelow(log) > 2_000; });
+    await finishes("the first");
+    await unread("its end is far below");
+    // its beginning is not its end
+    await log.getByText("It begins: the first.").evaluate((line) => { line.scrollIntoView({ block: "start" }); });
+    await until(() => inView(log.getByText("It begins: the first.")));
+    ok(await leftBelow(log) > 500);
+    await unread("only its beginning is in sight");
+    const elsewhere = await page.context().browser()!.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
+    try {
+      const other = await elsewhere.newPage(), done = rowOf(other.locator(".agents"), "내보내기 버튼").getByRole("img", { name: "Done" });
+      await other.goto(`${new URL(page.url()).origin}/pane/pay/chat`);
+      await see(done);
+      await log.hover();
+      await until(async () => { await page.mouse.wheel(0, 4_000); return await leftBelow(log) === 0; });
+      await read();
+      await gone(done);
+    } finally { await elsewhere.close(); }
+    // and over the terminal
+    const terminal = pc.terminal("export");
+    terminal.print(Array.from({ length: 300 }, (_, i) => `row ${i}`).join("\r\n"));
+    await open("/pane/export/terminal");
+    const canvas = page.locator("section.terminal .pane-canvas"), newest = page.getByRole("button", { name: "To the newest" });
+    await until(async () => (await canvas.textContent())!.includes("row 299"));
+    pc.change("export", { status: "working", since: Date.now() });
+    await canvas.click();
+    await page.keyboard.press("PageUp");
+    await see(newest);
+    pc.looked = 0;
+    await finishes("the second");
+    await unread("the terminal stands further up");
+    await newest.click();
+    await gone(newest);
+    await read();
+    // one with nothing to scroll is seen as a whole
+    pc.chats.set("export", talk({ type: "text", text: "All of it." }));
+    pc.change("export", { status: "done", since: Date.now() });
+    await open("/pane/export/chat");
+    await see(log.getByText("All of it."));
+    await read();
+  } },
+
   "what was read here is read on every device, also when its PC was away then": { async walk({ page, pc, open }) {
     const status = (): string => (pc.entities.get("pane:export") as { status: string }).status;
     await open("/pane/pay");

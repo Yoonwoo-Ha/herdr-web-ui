@@ -34,7 +34,7 @@ export function HelperBox({ pc, pane, at, covered, ends }: BoxProps & { at: stri
   const itself = useMemo((): Pane => ({ ...pane, status: runs ? "working" : "done", background: undefined, since: began ?? undefined }), [pane, runs, began]);
   return <Frame icon={Bot} name={task?.title ?? t.helper} place={task && !failed && isOn(pc) && <span className="font-sans tabular-nums"><Stands of={task} /></span>} {...ends}>
     <div className="flex min-h-0 flex-1 flex-col max-wide:[--over:env(safe-area-inset-bottom,0px)]"><Reaches pc={pc} pane={pane}>
-      <ChatBox reader={reader} pc={useOfPc(pc)} pane={itself} sent={NOTHING} carded={undefined} act={NONE} drafts={null} draftKey={`${address}|${pane.id}|${at}`} front={false} inSight={!covered} offer={undefined} />
+      <ChatBox reader={reader} pc={useOfPc(pc)} pane={itself} sent={NOTHING} carded={undefined} act={NONE} drafts={null} draftKey={`${address}|${pane.id}|${at}`} front={false} inSight={!covered} offer={undefined} ends={undefined} />
     </Reaches></div>
   </Frame>;
 }

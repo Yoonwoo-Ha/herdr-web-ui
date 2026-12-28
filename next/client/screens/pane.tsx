@@ -1,5 +1,5 @@
 import { ArchiveRestore, Bot, CircleHelp, Ellipsis, FolderOpen, GitBranch, GitCompare, GitPullRequest, Globe, Link, type LucideIcon, Menu, MessageCircle, Monitor, Search, SquareTerminal } from "lucide-react";
-import { type ComponentType, type MouseEvent, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ComponentType, type MouseEvent, type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { panesIn } from "../../protocol/shape.ts";
 import { COLLIE, type Pane } from "../../protocol/v1-first.ts";
 import { AlertButton, useAlerts } from "../alert-switch.tsx";
@@ -50,8 +50,8 @@ const useSteps = later(() => import("../steps.ts"));
 /** It has no room for a head over one pane, also where it is held on its side and is as wide as a tablet. */
 const PHONE = Math.min(screen.width, screen.height) < 500 && matchMedia("(pointer: coarse)").matches;
 
-/** What a face of a pane is given. `front`: it is the one shown of the pane the address names, and so what somebody types into. `behind`: the other face covers it. `offer` puts what else can be done with it into the pane's menu. */
-export interface FaceProps extends ScreenProps { pc: PcView; pane: Pane; front: boolean; behind: boolean; terminalStatus?: (text: string) => void; /** Where its terminal says what is wrong: null for nowhere now, and left out where that lies over the terminal. */ noticeAt?: HTMLElement | null | undefined; offer: ((choices: readonly Choice[]) => void) | undefined }
+/** What a face of a pane is given. `front`: it is the one shown of the pane the address names, and so what somebody types into. `behind`: the other face covers it. `offer` puts what else can be done with it into the pane's menu. `ends` is told how to ask whether the end of what its agent said is in sight, anew whenever that may have changed, and null where nothing is there to be read. */
+export interface FaceProps extends ScreenProps { pc: PcView; pane: Pane; front: boolean; behind: boolean; terminalStatus?: (text: string) => void; /** Where its terminal says what is wrong: null for nowhere now, and left out where that lies over the terminal. */ noticeAt?: HTMLElement | null | undefined; offer: ((choices: readonly Choice[]) => void) | undefined; ends: ((inSight: (() => boolean) | null) => void) | undefined }
 
 /** The engine that draws a terminal is as large as all the rest: it comes with the first terminal somebody opens. It is asked for with its letters as they begin to press: to read them takes about as long as a press. */
 export const useTerminal = later(() => import("../terminal/face.tsx"));
@@ -100,21 +100,30 @@ export function PaneScreen(props: ScreenProps) {
   const [offered, offer] = useState<readonly Choice[]>([]);
   useAwake(settings.staysLit && pane !== undefined && !covered);
 
-  // read is what somebody comes to, or touches the page at: one that merely stands open says nothing of a person, and the alert is still to come
+  // read is what somebody comes to, or touches the page at, once its end is in sight: one that merely stands open says nothing of a person, and the alert is still to come
   const came = useRef<{ place: string; at: number }>(undefined), done = pane?.status === "done";
+  /** The last touch since it finished: what they went on to may come into sight a moment later. */
+  const touched = useRef<{ place: string; since: number | undefined; at: number }>(undefined);
+  const inSight = useRef<(() => boolean) | null>(null), seesEnd = useRef(() => {});
+  const ends = useCallback((ask: (() => boolean) | null): void => { inSight.current = ask; if (ask) seesEnd.current(); }, []);
   useEffect(() => {
     const place = pane && `${address}|${pane.id}`;
-    const add = (): void => { if (place && done && !covered && !isOver()) read.add(place, pane); };
+    const add = (): void => { if (place && done && !covered && !isOver() && inSight.current?.()) read.add(place, pane); };
+    const use = (): void => { if (place && done) touched.current = { place, since: pane.since, at: Date.now() }; add(); };
     const look = (): void => {
       if (!place || covered || isOver() || !inFront()) { came.current = undefined; return; }
       if (came.current?.place !== place) came.current = { place, at: Date.now() };
-      if (isHere() && Date.now() - came.current.at < CAME_MS) add();
+      const { current: last } = touched, at = last && last.place === place && last.since === pane.since ? Math.max(last.at, came.current.at) : came.current.at;
+      if (isHere() && Date.now() - at < CAME_MS) add();
     };
+    seesEnd.current = look;
     look();
-    const leave = onUse(add);
+    const leave = onUse(use);
     document.addEventListener("visibilitychange", look);
     for (const kind of ["focus", "blur"]) window.addEventListener(kind, look);
     return () => {
+      // a face that is drawn with this one tells of itself first, and knows another pane by then
+      seesEnd.current = () => {};
       leave();
       document.removeEventListener("visibilitychange", look);
       for (const kind of ["focus", "blur"]) window.removeEventListener(kind, look);
@@ -171,7 +180,7 @@ export function PaneScreen(props: ScreenProps) {
   const headed = !narrow && tab !== undefined && !(PHONE && "pane" in tab.shape);
   const faceShown = (one: Pane): string => one === pane ? shown : faceIn(pc!, one);
   /** What a pane shows, or why it shows nothing. `noticeAt`: where its terminal has room for a note; over itself without one, as in a box beside, which has no such head. */
-  const drawn = (on: PcView, one: Pane, face: string, front: boolean, noticeAt?: HTMLElement | null): ReactNode => one.unrestored ? why ? <why.Unrestored pane={one} /> : <Awaited part={useAway} /> : <Faces {...props} terminalStatus={tellTerminal} noticeAt={noticeAt} pc={on} pane={one} shown={face} front={front} offer={front || one === pane ? offer : undefined} />;
+  const drawn = (on: PcView, one: Pane, face: string, front: boolean, noticeAt?: HTMLElement | null): ReactNode => one.unrestored ? why ? <why.Unrestored pane={one} /> : <Awaited part={useAway} /> : <Faces {...props} terminalStatus={tellTerminal} noticeAt={noticeAt} pc={on} pane={one} shown={face} front={front} offer={front || one === pane ? offer : undefined} ends={one === pane ? ends : undefined} />;
   const agentOf = (box: Open): Beside | undefined => {
     const it = agentIn(box), space = it && workspacesOf(it.pc).find(({ panes }) => panes.includes(it.pane.id));
     return it && { key: `${it.pc.address}|${it.pane.id}`, pane: it.pane, where: [space && spaceOf(space), it.pc !== pc && it.pc.name].filter(Boolean).join(" · "), shell: isShell(it.pc.address, it.pane), face: faceIn(it.pc, it.pane), turns: (face) => { for (const one of [faceIn(it.pc, it.pane), face]) seenWith(it.pc.address, it.pane.id, one); }, draw: (face) => drawn(it.pc, it.pane, face, false) };
@@ -274,10 +283,10 @@ export function PaneScreen(props: ScreenProps) {
 }
 
 /** The face shown of a pane, and behind it those that stay. */
-function Faces({ shown, front, offer, ...given }: Omit<FaceProps, "behind"> & { shown: string }) {
+function Faces({ shown, front, offer, ends, ...given }: Omit<FaceProps, "behind"> & { shown: string }) {
   const [opened, setOpened] = useState<readonly string[]>([shown]);
   if (!opened.includes(shown)) setOpened([...opened, shown]);
   return <div className="relative min-h-0 flex-1">{FACES.map(({ face, Face, stays }) => (face === shown || stays && opened.includes(face)) && (
-    <div key={face} className={`absolute inset-0 flex flex-col ${face === shown ? "" : "invisible"}`}><Held of={face === shown}><Face {...given} front={front && face === shown} behind={face !== shown} offer={face === shown ? offer : undefined} /></Held></div>
+    <div key={face} className={`absolute inset-0 flex flex-col ${face === shown ? "" : "invisible"}`}><Held of={face === shown}><Face {...given} front={front && face === shown} behind={face !== shown} offer={face === shown ? offer : undefined} ends={face === shown ? ends : undefined} /></Held></div>
   ))}</div>;
 }

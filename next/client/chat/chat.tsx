@@ -115,7 +115,7 @@ function Late({ reader }: { reader: ChatReader }) {
 }
 
 /** The conversation of a pane. `carded` is the question that stands below on its card, whose answer the card shows. */
-export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, carded, act, drafts, draftKey, front, inSight, offer }: Pick<FaceProps, "front" | "offer"> & { ref?: Ref<Shown>; reader: ChatReader; pc: OfPc; pane: Pane; /** Nothing on this page covers it. */ inSight: boolean; sent: readonly Sent[]; carded: string | undefined; act: Acts; /** null where nobody can write. */ drafts: Drafts | null; draftKey: string }) {
+export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, carded, act, drafts, draftKey, front, inSight, offer, ends }: Pick<FaceProps, "front" | "offer" | "ends"> & { ref?: Ref<Shown>; reader: ChatReader; pc: OfPc; pane: Pane; /** Nothing on this page covers it. */ inSight: boolean; sent: readonly Sent[]; carded: string | undefined; act: Acts; /** null where nobody can write. */ drafts: Drafts | null; draftKey: string }) {
   useSyncExternalStore(subscribeSettings, settingsVersion);
   // what the PC said of the pane still holds for a moment after a cut
   const connected = pc.connection === "live", known = isOn(pc);
@@ -134,6 +134,12 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
     wasAtEnd.current = { key, atEnd };
     if (moved) reader.keep();
   }, [reader, key, atEnd]);
+  // not where it could not be read, nor while something of it is still on its way or being written. Where nobody knows whether more comes, it is all there is
+  useEffect(() => {
+    if (!ends || !view) return;
+    ends(() => atEnd && !returns() && reader.heard() && !reader.failed() && reader.owed() === null && (!view.writing || !!view.unsure));
+    return () => ends(null);
+  }, [ends, reader, view, atEnd, returns, failed, heard, reads]);
   useLayoutEffect(() => { settled.current = settle; }, [settle]);
   const toNewest = useCallback((): void => {
     const wasLeft = key !== null && isLeft(key) !== undefined;
