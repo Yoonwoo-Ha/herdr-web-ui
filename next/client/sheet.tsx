@@ -4,7 +4,7 @@ import { type MouseEvent, type ReactElement, type ReactNode, useEffect, useLayou
 import { closeLast, useBack } from "./back.ts";
 import { go } from "./go.ts";
 import { useListLive } from "./list-live.ts";
-import { type Choice, partsOf, usePressed } from "./more.tsx";
+import { type Choice, partsOf, usePressed, useKeeps } from "./more.tsx";
 import { Rests, UNDER } from "./parts.tsx";
 import { restingAt, restingOnceGone } from "./resting.ts";
 import { clear, EDGE, GOES_BACK, underFinger } from "./swipe.ts";
@@ -41,7 +41,9 @@ export function useSideFree(shown: boolean): void {
 
 /** A panel that comes in over the page from below. It goes with a swipe, a tap beside it, Escape, and a phone's back. */
 export function Sheet({ label, trigger, tapped, open, onClose, focus, children }: { label: string; children: ReactNode } & ({ trigger: ReactElement; tapped: boolean; open?: never; onClose?: never; focus?: never } | { trigger?: never; tapped?: never; open: true; onClose: () => void; focus: () => HTMLElement | null })) {
-  const [own, setOwn] = useState(tapped === true), shown = open ?? own, show = (now: boolean): void => { if (!open) setOwn(now); else if (!now) onClose(); };
+  const [own, setOwn] = useState(tapped === true);
+  useKeeps(own);
+  const shown = open ?? own, show = (now: boolean): void => { if (!open) setOwn(now); else if (!now) onClose(); };
   useBack(() => show(false), shown);
   useSideFree(shown);
   return (

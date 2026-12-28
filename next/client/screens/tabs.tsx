@@ -11,7 +11,7 @@ import { composes, written } from "../keys.ts";
 import { later } from "../later.ts";
 import { change as ask, type Outcome } from "../layout.ts";
 import type { ScreenProps } from "../main.tsx";
-import { type Choice, More } from "../more.tsx";
+import { type Choice, More, useKept } from "../more.tsx";
 import { joins } from "../moves.ts";
 import { Mark, SMALL, StatusSign, TOOL, useNarrow } from "../parts.tsx";
 import { isLocked, lock, lockedBy } from "../locks.ts";
@@ -213,10 +213,10 @@ const PRESSING = ["blocked", "working", "done"] as const;
 /** What puts the tabs in another order, with a mouse and by the keys: it comes with the first of them that is near. */
 const useOrder = later(() => import("./order.ts"));
 
-/** Whether a button opens the menu of a right click, once that is here (`asks`). The first menu it had is not taken away while it is open. */
+/** Whether a button opens the menu of a right click, once that is here (`asks`). The first menu it had is not taken away while it is open, nor while a press waits for it (more.tsx). */
 export function useWhole(asks: boolean): boolean {
-  const whole = useRef(asks);
-  if (asks && !whole.current && !document.querySelector("[aria-haspopup][aria-expanded=true]")) whole.current = true;
+  const whole = useRef(asks), kept = useKept();
+  if (asks && !whole.current && !kept && !document.querySelector("[aria-haspopup][aria-expanded=true]")) whole.current = true;
   return whole.current;
 }
 

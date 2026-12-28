@@ -2815,10 +2815,45 @@ export const MENU_WAYS: Ways = {
     equal(await asks(page).count(), 0);
   } },
 
+  "a press on the button of a tab opens its menu, also where the whole one comes before the small one it waits for": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    // held at the PC: once the worker has the page, what it asks for goes past a route of the browser
+    const small = pc.hold(/\/menu-(?!words-)/), whole = pc.hold(/\/pane-menu-/);
+    await open("/pane/pay/chat");
+    const tab = page.locator("[data-tab='export-tab']"), waits = tab.locator("button[aria-busy=true]");
+    await tab.hover();
+    await tab.getByRole("button", { name: /^Actions for/ }).click();
+    await see(waits);
+    whole();
+    // it is drawn by then, and the press still waits
+    await until(() => page.evaluate<boolean>("performance.getEntriesByType('resource').some(({ name, responseEnd }) => name.includes('/pane-menu-') && responseEnd > 0)"));
+    await page.waitForTimeout(300);
+    small();
+    await see(menu(page));
+  } },
+
+  "a press on the button of a tab that is called off leaves it to the whole menu, as soon as that is here": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const small = pc.hold(/\/menu-(?!words-)/), whole = pc.hold(/\/pane-menu-/);
+    await open("/pane/pay/chat");
+    const tab = page.locator("[data-tab='export-tab']"), dots = tab.getByRole("button", { name: /^Actions for/ });
+    await tab.hover();
+    await page.mouse.move(...await middle(dots));
+    await page.mouse.down();
+    whole();
+    await until(() => page.evaluate<boolean>("performance.getEntriesByType('resource').some(({ name, responseEnd }) => name.includes('/pane-menu-') && responseEnd > 0)"));
+    // it is let go of elsewhere, or by itself after a while: nothing else is drawn anew here
+    await page.mouse.move(700, 500);
+    await page.mouse.up();
+    await until(async () => await tab.locator("[data-asks]").count() === 1);
+    equal(await menu(page).count(), 0);
+    small();
+  } },
+
   "the middle button on the first small menu of a tab closes nothing": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    // the whole menu does not come
-    await page.route(/\/(pane-menu|asked)-[^/]+\.js$/, () => {});
+    // the whole menu does not come: held at the PC, as the worker asks past a route of the browser
+    pc.hold(/\/pane-menu-/);
     await open("/pane/pay/chat");
     const tab = row(page, "tab", "export-tab");
     await page.locator("[data-tab='export-tab']").hover();

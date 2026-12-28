@@ -1,5 +1,5 @@
 import { Check } from "lucide-react";
-import { type ComponentType, type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ComponentType, type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { later } from "./later.ts";
 import { TOOL, useNarrow } from "./parts.tsx";
 import { t } from "./words.ts";
@@ -58,12 +58,24 @@ export function useEarly({ label, trigger, look = TOOL }: MoreProps) {
   return { tapped, held: pressed && !tapped, button: <button type="button" className={look} aria-label={label} title={label}>{trigger}</button>, early: <button type="button" className={look} aria-label={label} title={label} aria-busy={tapped} onPointerDown={press} onClick={() => setTapped(true)}>{trigger}</button> };
 }
 
+/** How many buttons keep a press until their menu is here. */
+let keeping = 0;
+const heard = new Set<() => void>(), keep = (by: 1 | -1): void => { keeping += by; for (const tell of heard) tell(); };
+const hear = (tell: () => void): (() => void) => { heard.add(tell); return () => { heard.delete(tell); }; };
+/** Whether a button keeps a press, or its menu is open: another one in its place would lose that. */
+export const useKept = (): boolean => useSyncExternalStore(hear, () => keeping > 0);
+export function useKeeps(keeps: boolean): void { useLayoutEffect(() => { if (!keeps) return; keep(1); return () => { keep(-1); }; }, [keeps]); }
+/** A press is kept until its menu is here, which goes on with that while it is open, or could not be had. */
+const waitsFor = ({ held, tapped }: { held: boolean; tapped: boolean }, { choices }: MoreProps, isHere: boolean, isLost: boolean): boolean => choices.length > 0 && (held || (tapped && !isHere && !isLost));
+
 function OnPhone(props: MoreProps) {
-  const sheet = useSheet(), { label, head, choices } = props, { tapped, held, button, early } = useEarly(props);
+  const sheet = useSheet(), { label, head, choices } = props, press = useEarly(props), { tapped, held, button, early } = press;
+  useKeeps(waitsFor(press, props, sheet !== null, useSheet.useFailed()));
   return sheet && choices.length > 0 && !held ? <sheet.PhoneMenu {...{ label, head, button, choices, row, inside, tapped }} /> : early;
 }
 
 function OnPc(props: MoreProps) {
-  const menu = useMenu(), { choices, align, head } = props, { tapped, held, button, early } = useEarly(props);
+  const menu = useMenu(), { choices, align, head } = props, press = useEarly(props), { tapped, held, button, early } = press;
+  useKeeps(waitsFor(press, props, menu !== null, useMenu.useFailed()));
   return menu && choices.length > 0 && !held ? <menu.PcMenu {...{ button, choices, row, inside, tapped, align, head }} /> : early;
 }
