@@ -279,6 +279,9 @@ const toKeep = ({ account, pcs, browserSignInId = null }: AccountListing, at?: n
 /** Where this device keeps its pairings and its sign-in, and whom it asks for the account's PCs. */
 const RECORDS = { devices: indexedDeviceStore, accounts: indexedAccountStore, account: signedInAccount, registers: () => keyAgain(indexedAccountStore, indexedAccountService, thisDeviceLabel()) };
 
+/** One very pairing: a PC that is paired anew has another. */
+interface Paired { readonly deviceId: string; readonly publicSpki: string }
+
 /** The PCs this device reaches by itself: those it was paired with, and those of the account somebody is signed in to. `shown` is told of them, and `told` of one that only today's screens can open, or that this device was told to forget. Those that `otherwise` names are reached by the PC that has served the page, and `look` is for when it names others. */
 export class PhonePcs {
   readonly #pcs = new Map<string, PhonePc>();
@@ -329,6 +332,13 @@ export class PhonePcs {
     if (!this.#pcs.has(serverId)) await (this.#sought ?? this.#seek());
     return this.#pcs.get(serverId);
   };
+  /** What this device was paired with, as its records have it now: a PC may be open by the account, or by what it was paired with before. */
+  #paired: ReadonlyMap<string, Paired> = new Map();
+  readonly #pairings = new Set<() => void>();
+  /** The pairing of this device with that PC, if there is one: the account may list it too. */
+  readonly pairing = (serverId: string): Paired | undefined => this.#paired.get(serverId);
+  /** Hears of each pairing that comes, goes or is made anew, also where the list stays as it was. */
+  readonly followPairings = (changed: () => void): void => { this.#pairings.add(changed); };
   /** Does `act` with each of them, as far as it goes. */
   async each(act: (fetch: PhonePc["fetch"]) => Promise<void>): Promise<void> { await this.#known; await Promise.allSettled([...this.#pcs.values()].map((pc) => act((target, init) => pc.fetch(target, init)))); }
   #seek(): Promise<void> { return this.#sought = Promise.race([this.#ask(), sleep(ACCOUNT_MS)]); }
@@ -380,6 +390,9 @@ export class PhonePcs {
     }
     // by the name it was paired under, which the PC itself sent, and not by that of the account (next/bridge/lib/pcNames.ts)
     this.shown.set(candidates.map(({ server_id, name, saved }) => ({ server_id, name: saved ? devices.find((device) => device.server_id === server_id)?.name ?? null : name })));
+    const pairedBefore = JSON.stringify([...this.#paired]);
+    this.#paired = new Map(devices.flatMap(({ server_id: id, device_id: deviceId, public_spki: publicSpki }) => deviceId === null ? [] : [[id, { deviceId, publicSpki }] as const]));
+    if (JSON.stringify([...this.#paired]) !== pairedBefore) for (const changed of this.#pairings) changed();
     for (const id of were) if (!this.#pcs.has(id)) this.told(id);
     if (before !== undefined && before !== this.#signIn) void this.#seek();
   }

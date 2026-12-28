@@ -9,7 +9,7 @@ import { type Blocked, type Entrance, FAILURES, type Refused, showFirst } from "
 import { nextAddress, nextHome, setReady, takeBlocked } from "./lib/nextShell.ts";
 import { account } from "./account.ts";
 import { answerRings } from "./alerts.ts";
-import { forgetPairing, pairHere, type RelayOffer, takePendingKey } from "./lib/account/first.ts";
+import { forgetHere, forgetPairing, pairHere, type RelayOffer, takePendingKey } from "./lib/account/first.ts";
 import { signInFor } from "./lib/account/heldSignIn.ts";
 import { linkOf } from "./lib/account/links.ts";
 import { trySignInKey } from "./lib/account/signInKey.ts";
@@ -198,8 +198,13 @@ async function start(): Promise<void> {
     here: serverId === null ? last !== undefined && await pcs.find(last) ? last : null : !asked && !damaged && (blocked || mayVisit(serverId)) ? serverId : null,
     asked: () => asked instanceof URL ? { name: addressLabel(asked), id: null, wantsAccount: false } : asked && { name: nameOf(asked.offer), id: asked.offer.server_id, wantsAccount: asked.offer.admission === 1 },
     drop: () => { asked = null; },
-    pcs: () => shown.list().flatMap(({ server, name }) => server ? [{ id: server, name: name || server.slice(0, 8) }] : []),
-    follow: (changed) => { shown.follow(changed); },
+    pcs: () => shown.list().flatMap(({ server, name }) => {
+      if (!server) return [];
+      const saved = pcs.pairing(server);
+      return [{ id: server, name: name || server.slice(0, 8), ...saved && { forget: async () => { const isGone = await forgetHere(server, saved); await pcs.look(); return isGone; } } }];
+    }),
+    // the list may be last time's, before it is known which of them this device was paired with
+    follow: (changed) => { shown.follow(changed); pcs.followPairings(changed); },
     isOn, visit, pair, open,
     ...platform && { store: STORE_PAGES[platform] },
     ...hasNativePlugin(SCANNER) && { scan },

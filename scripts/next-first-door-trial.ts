@@ -554,6 +554,44 @@ try {
     note("and by one that carries the client of 0.5.19 it is opened in that, also from the address of the new screens");
   }
 
+  const barn = await startPc("Barn"), shed = await startPc("Shed"), forgets = await device(), ids: string[] = [];
+  running.push(barn, shed);
+  for (const pc of [barn, shed]) {
+    const offer = await pc.offer();
+    await forgets.page.goto(links(offer));
+    await read(forgets.page);
+    await button(forgets.page, "Connect").tap();
+    await inNew(forgets.page, offer.server_id);
+    ids.push(offer.server_id);
+  }
+  await forgets.page.goto(`${APP}/#pcs`);
+  // it goes also where that PC is gone for good
+  await barn.off();
+  const goes = forgets.page.getByRole("alertdialog", { name: "Forget Barn?" });
+  await button(forgets.page, "Forget Barn").tap();
+  await goes.getByText("the PC keeps listing this device until it is removed there").waitFor();
+  await goes.evaluate(() => new Promise<void>((done) => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 650))); }));
+  await shot(forgets.page, "forget");
+  await goes.getByRole("button", { name: "Cancel" }).tap();
+  await goes.waitFor({ state: "hidden" });
+  await shot(forgets.page, "forget-list");
+  await button(forgets.page, "Barn").waitFor();
+  await button(forgets.page, "Forget Barn").tap();
+  await goes.waitFor();
+  await goes.evaluate(() => new Promise<void>((done) => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 650))); }));
+  await goes.getByRole("button", { name: "Forget" }).tap();
+  // what lies under the question has no name for anybody as long as that stands
+  await goes.waitFor({ state: "hidden" });
+  await button(forgets.page, "Forget Shed").waitFor();
+  assert.equal(await forgets.page.getByText("Barn", { exact: true }).count(), 0, "it stands there still");
+  await forgets.page.reload();
+  await button(forgets.page, "Forget Shed").waitFor();
+  assert.equal(await button(forgets.page, "Barn").count(), 0, "it came back");
+  assert.equal(enrolled(barn), 1, "the PC lists this device until it is removed there");
+  await button(forgets.page, "Shed").tap();
+  await inNew(forgets.page, ids[1]!);
+  note("a PC is forgotten by a second answer, also one that is off, and the others stay");
+
   // no PC is on, and none is needed for it
   const last = await device();
   await last.page.goto(`${APP}/`);

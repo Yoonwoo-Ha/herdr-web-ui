@@ -31,6 +31,9 @@ export async function takePendingKey(serverId: string, { deviceId, publicSpki }:
   return has;
 }
 
+/** Somebody forgets a PC here: this device's key for it goes, and the PC lists this device until it is removed there. False where it was paired anew meanwhile, which stays. */
+export const forgetHere = (serverId: string, { deviceId, publicSpki }: Row, devices: Pick<ShellDeviceStore, "removeRow"> = indexedDeviceStore): Promise<boolean> => devices.removeRow(serverId, deviceId ?? null, publicSpki);
+
 /** The PC has said that it removed this device: what is kept of that pairing goes, as it would open nothing. False where it is another one by now. */
 export async function forgetPairing(serverId: string, { deviceId, publicSpki }: Row, name: string | null, devices: Pick<ShellDeviceStore, "removeRow"> = indexedDeviceStore): Promise<boolean> {
   if (deviceId === undefined || !await devices.removeRow(serverId, deviceId, publicSpki)) return false;

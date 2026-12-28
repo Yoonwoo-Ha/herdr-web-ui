@@ -364,6 +364,24 @@ it("asks the account anew once a PC came to it or left it on this page", async (
   expect(shown.list().length).toBe(1);
 });
 
+it("says which PCs this device is paired with by its records, and of each change though the list stays as it was", async () => {
+  jest.useFakeTimers();
+  const session = { account: "me", sign_in_id: "i1" }, join = { relay: "wss://relay.test", server_public_key: "k" }, row = { server_id: OTHER, device_id: "d1", name: "Studio", relay: "wss://relay.test", server_public_key: "k", public_spki: "p1" };
+  let rows: object[] = [], heard = 0;
+  const shown = new Shown(ME), pcs = new PhonePcs(shown, () => {}, { devices: { list: async () => rows as never }, accounts: { get: (async () => session) as never }, account: () => ({ list: async () => ({ account: "me", browserSignInId: "i1", pcs: [{ server_id: OTHER, name: "Studio", joined: true, accountOpen: true, join }] }) as never }) });
+  pcs.followPairings(() => { heard += 1; });
+  const open = (await pcs.find(OTHER))!, list = shown.list();
+  // it is open by the account, and goes on so as another tab pairs with it
+  open.isStill = () => true;
+  expect(pcs.pairing(OTHER)).toBeUndefined();
+  for (const [now, says] of [[[row], { deviceId: "d1", publicSpki: "p1" }], [[row], { deviceId: "d1", publicSpki: "p1" }], [[{ ...row, public_spki: "p2" }], { deviceId: "d1", publicSpki: "p2" }], [[{ ...row, device_id: null }], undefined]] as const) {
+    rows = [...now];
+    await pcs.look();
+    expect(pcs.pairing(OTHER)).toEqual(says);
+  }
+  expect([heard, shown.list() === list, await pcs.find(OTHER) === open]).toEqual([3, true, true]);
+});
+
 it("takes no list that was asked for before a later one that is there already", async () => {
   jest.useFakeTimers();
   const session = { account: "me", sign_in_id: "i1" }, join = { relay: "wss://relay.test", server_public_key: "k" }, asks: PromiseWithResolvers<never>[] = [];

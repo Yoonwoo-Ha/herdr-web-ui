@@ -1,4 +1,4 @@
-import { ArrowLeft, Laptop, QrCode } from "lucide-react";
+import { ArrowLeft, Laptop, QrCode, X } from "lucide-react";
 import { type FormEvent, type ReactNode, StrictMode, useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useAsks, wantSignIn } from "./asks.ts";
@@ -9,6 +9,7 @@ import { useOn } from "./first-on.ts";
 import { w } from "./first-words.ts";
 import { followTheme } from "./settings.ts";
 import { AccountCard, SignInWays } from "./settings-account.tsx";
+import { Sure } from "./sure.tsx";
 import { PROVIDERS, w as accountWords } from "./settings-account-words.ts";
 import type { Account, SignedIn, SignInEnd } from "./way.ts";
 import { language, learn, t } from "./words.ts";
@@ -39,7 +40,7 @@ export interface Entrance {
   /** The PC of the address, which is opened at once. */ readonly here: string | null;
   /** The PC that a link or a QR code wants to pair with. Nothing is done before somebody says so. */ readonly asked: () => { readonly name: string; /** null for one that is opened by its address. */ readonly id: string | null; readonly wantsAccount: boolean } | null;
   readonly drop: () => void;
-  readonly pcs: () => readonly { readonly id: string; readonly name: string }[]; readonly follow: (changed: () => void) => void;
+  /** `forget`: of one that this device was paired with. False where that is another pairing by now. */ readonly pcs: () => readonly { readonly id: string; readonly name: string; readonly forget?: () => Promise<boolean> }[]; readonly follow: (changed: () => void) => void;
   /** Whether that PC answers just now, without anything of it being opened; null where nobody can tell. */ readonly isOn: (id: string, signal: AbortSignal) => Promise<boolean | null>;
   /** Each leads on, or says why not. `as` is the sign-in that the card named, or null for none. */
   readonly visit: (id: string, signal: AbortSignal) => Promise<Ended>; readonly pair: (as: string | null, signal: AbortSignal) => Promise<Ended>; readonly open: (text: string, signal: AbortSignal) => Promise<Ended>;
@@ -54,14 +55,14 @@ const SHUT_MS = 8_000;
 
 function First({ to }: { to: Entrance }) {
   const [account, setAccount] = useState<Account | null>(), { again: renews } = useAsks(), [who, setWho] = useState<SignedIn | null>(), [pcs, setPcs] = useState(to.pcs), [asked, setAsked] = useState(to.asked);
-  const [busy, setBusy] = useState<string | null>(null), [why, setWhy] = useState<Refused | null>(to.damaged ? "damaged" : null), [blocked, setBlocked] = useState<Blocked & { readonly again: () => void } | null>(() => to.blocked && { ...to.blocked, again: () => comes() }), [manages, setManages] = useState(false), under = useRef<AbortController>(null), field = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState<string | null>(null), [why, setWhy] = useState<Refused | null>(to.damaged ? "damaged" : null), [blocked, setBlocked] = useState<Blocked & { readonly again: () => void } | null>(() => to.blocked && { ...to.blocked, again: () => comes() }), [manages, setManages] = useState(false), [forgets, setForgets] = useState<{ readonly name: string; readonly forget: () => Promise<boolean>; readonly busy: boolean } | null>(null), under = useRef<AbortController>(null), field = useRef<HTMLInputElement>(null);
   const [cleared, setCleared] = useState(false);
   useEffect(() => { void to.cleared.then(setCleared); }, [to]);
   // what somebody takes away here themselves was not cleared
   useEffect(() => { if (who || pcs.length > 0) setCleared(false); }, [who, pcs]);
   const look = useCallback(() => { if (account !== undefined) void (account?.who() ?? Promise.resolve(null)).then(setWho, () => setWho(null)); }, [account]);
   const manage = useCallback(() => to.account, [to]);
-  useEffect(() => { void to.account.then(setAccount); to.follow(() => setPcs(to.pcs())); }, [to]);
+  useEffect(() => { void to.account.then(setAccount); const now = (): void => setPcs(to.pcs()); to.follow(now); now(); }, [to]);
   useEffect(() => { look(); return account?.follow(look); }, [account, look]);
 
   /** Of an account that has none here: that it has none at all, or that this device cannot open them, as where its key was not registered. */
@@ -141,13 +142,22 @@ function First({ to }: { to: Entrance }) {
     </>);
   }
   if (busy === to.here && busy !== null) return frame(<><p role="status">{t.connection.connecting}</p><button type="button" className={BTN} onClick={stop}>{w.others}</button></>);
+  const forget = async (): Promise<void> => {
+    if (!forgets || forgets.busy) return;
+    setForgets({ ...forgets, busy: true }); setWhy(null);
+    const isGone = await forgets.forget().catch((error: unknown) => { console.warn("Ovis: the PC was not forgotten", error instanceof Error ? error.name : ""); return false; });
+    setForgets(null);
+    // one that the account has too stays
+    setPcs(to.pcs());
+    if (!isGone) setWhy("failed");
+  };
   const submit = (event: FormEvent): void => { event.preventDefault(); const text = field.current?.value.trim(); if (text) void run("open", (signal) => to.open(text, signal)); else field.current?.focus(); };
   return frame(<>
     <h1 className={HEAD}>{pcs.length > 0 ? w.pcs : w.title}</h1>
     {cleared && pcs.length === 0 && who === null && <p role="status" className={NOTE}>{w.cleared}</p>}
     {said}
     {to.here && why && <button type="button" className={BTN_PRIMARY} disabled={busy !== null} onClick={() => void run(to.here!, (signal) => to.visit(to.here!, signal))}>{t.tryAgain}</button>}
-    {pcs.length > 0 && <ul className="flex flex-col gap-2">{pcs.map(({ id, name }) => <li key={id} className="relative"><button type="button" className={`${BTN} w-full justify-start pr-24`} disabled={busy !== null} onClick={() => void run(id, (signal) => to.visit(id, signal))}><Laptop size={16} aria-hidden="true" /><span className="min-w-0 truncate">{name}</span></button><span role="status" className="pointer-events-none absolute inset-y-0 right-3 flex items-center gap-1.5 text-xs text-dim">{busy === id ? t.connection.connecting : on.has(id) && <><i aria-hidden="true" className={`size-2 rounded-full ${on.get(id) ? "bg-done" : "bg-faint"}`} />{on.get(id) ? w.on : w.off}</>}</span></li>)}</ul>}
+    {pcs.length > 0 && <ul className="flex flex-col gap-2">{pcs.map(({ id, name, forget }) => <li key={id} className="flex gap-2"><div className="relative min-w-0 flex-1"><button type="button" className={`${BTN} w-full justify-start pr-24`} disabled={busy !== null} onClick={() => void run(id, (signal) => to.visit(id, signal))}><Laptop size={16} aria-hidden="true" /><span className="min-w-0 truncate">{name}</span></button><span role="status" className="pointer-events-none absolute inset-y-0 right-3 flex items-center gap-1.5 text-xs text-dim">{busy === id ? t.connection.connecting : on.has(id) && <><i aria-hidden="true" className={`size-2 rounded-full ${on.get(id) ? "bg-done" : "bg-faint"}`} />{on.get(id) ? w.on : w.off}</>}</span></div>{forget && <button type="button" className={`${BTN} flex-none`} aria-label={w.forgetOne(name)} title={w.forgetOne(name)} disabled={busy !== null} onClick={() => setForgets({ name, forget, busy: false })}><X size={16} aria-hidden="true" /></button>}</li>)}</ul>}
     {account && who !== undefined && <section className="flex flex-col gap-2 border-t border-hair pt-4">
       {who ? <div className="flex flex-wrap items-center gap-x-2 gap-y-3"><p className="min-w-0 flex-[1_1_100%]">{accountWords.signedIn(PROVIDERS[who.provider] ?? who.provider)}{none && <span className={`block ${NOTE}`}>{w[none]}</span>}</p><button type="button" className={BTN} onClick={() => setManages(true)}>{accountWords.manage}</button><button type="button" className={BTN} onClick={() => { who.signOut().catch(() => { setWhy("failed"); }); }}>{accountWords.signOut}</button></div>
         : <p>{w.account}</p>}
@@ -158,6 +168,7 @@ function First({ to }: { to: Entrance }) {
       {to.scan && <button type="button" className={BTN_PRIMARY} disabled={busy !== null} onClick={() => void run("open", async (signal) => { const text = await to.scan!(w.point).catch(() => undefined); return text === undefined ? "camera" : text === null ? null : to.open(text, signal); })}><QrCode size={16} aria-hidden="true" />{w.scan}</button>}
       <div className="flex gap-2"><input id="to" ref={field} className={FIELD} type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false} placeholder="https://" /><button type="submit" className={`${BTN} flex-none`} disabled={busy !== null}>{w.open}</button></div>
     </form>
+    {forgets && <Sure title={w.forgetTitle(forgets.name)} text={w.forgetText} yes={w.forget} busy={forgets.busy} act={() => void forget()} onClose={() => setForgets(null)} />}
   </>);
 }
 
