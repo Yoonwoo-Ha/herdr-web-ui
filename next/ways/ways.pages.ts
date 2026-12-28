@@ -259,6 +259,65 @@ export const PAGE_WAYS: Ways = {
     ok(await picture.getAttribute("src") !== before);
   } },
 
+  "a finger that begins on a wide table, on code or on a picture that is not there scrolls the file it is in, and the table still goes sideways": { on: "chromium", size: { width: 390, height: 844 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const wide = Array.from({ length: 9 }, (_, i) => `column number ${i + 1}`), row = (words: readonly string[]): string => `| ${words.join(" | ")} |`;
+    pc.files.set("/home/me/shop/wide.md", ["# Wide", row(wide), row(wide.map(() => "---")), ...Array.from({ length: 6 }, () => row(wide)), "", "```ts", ...Array.from({ length: 8 }, (_, i) => `const line${i} = "${"long ".repeat(30)}";`), "```", "", "![not there](./gone.png)", "", ...Array.from({ length: 90 }, (_, i) => `Paragraph ${i + 1}.\n`)].join("\n"));
+    await open(`/pane/pay/file/${encodeURIComponent("/home/me/shop/wide.md")}`);
+    const file = page.locator("article.of-file"), touch = await page.context().newCDPSession(page);
+    const parts = { table: file.locator("table"), code: file.locator("pre").first(), picture: file.getByText("not there") };
+    await see(parts.table);
+    // a picture is asked for only near to where somebody reads, and its name stands there once it did not come
+    await file.getByText("Paragraph 1.", { exact: true }).scrollIntoViewIfNeeded();
+    await see(parts.picture);
+    // a phone, and no small window of a PC
+    equal(await page.evaluate(() => matchMedia("(pointer: coarse)").matches && navigator.maxTouchPoints > 0), true);
+    const top = (): Promise<number> => file.evaluate((file) => { let box: HTMLElement | null = file as HTMLElement; while (box && !(box.scrollHeight > box.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement; return box!.scrollTop; });
+    const swipes = async (on: Locator, x: number, y: number): Promise<void> => {
+      const { x: left, y: above, width, height } = (await on.boundingBox())!, from = { x: Math.min(left + width / 2, 250), y: Math.min(above + height / 2, 700) }, at = (part: number) => [{ x: from.x + x * part, y: from.y + y * part }];
+      await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
+      for (let step = 1; step <= 10; step++) { await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(step / 10) }); await Bun.sleep(16); }
+      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    };
+    for (const [name, part] of Object.entries(parts)) {
+      await part.scrollIntoViewIfNeeded();
+      const before = await top();
+      await swipes(part, 0, -200);
+      await until(async () => await top() > before + 100).catch(() => { throw new Error(`the file stands still under a finger on the ${name}`); });
+      // it glides on a little: the next one begins on what has stood for half a second
+      let at = -1, since = 0;
+      await until(async () => { const now = await top(); if (now !== at) [at, since] = [now, Date.now()]; await Bun.sleep(50); return Date.now() - since > 500; });
+    }
+    await parts.table.scrollIntoViewIfNeeded();
+    const aside = (): Promise<number> => parts.table.evaluate((table) => table.parentElement!.scrollLeft);
+    equal(await aside(), 0);
+    await swipes(parts.table, -200, 0);
+    await until(async () => await aside() > 100);
+  } },
+
+  "a file that the PC may not read says so in words, is told from one that is gone, and is there once it may be read; a name without an ending that is a folder lists what is in it": { size: { width: 1280, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const inBox = page.locator("[data-box]:not([hidden])"), words = async (): Promise<string> => (await inBox.innerText()).replace(/\s+/g, " "), fetch = pc.fetch.bind(pc);
+    pc.files.set("/home/me/shop/LICENSE", "what one may do with it\n");
+    pc.files.set("/home/me/shop/scripts/run.sh", "echo run\n");
+    let refuses = true;
+    pc.fetch = async (request, path, query, behind) => refuses && path === "/v1/files" && query.get("path")?.endsWith("LICENSE") ? Response.json({ error: { code: "not_allowed", message: "EACCES: permission denied, open" } }, { status: 403 }) : fetch(request, path, query, behind);
+    await open(`/pane/pay/file/${encodeURIComponent("/home/me/shop/LICENSE")}`);
+    await see(inBox.getByRole("button", { name: "Try again" }));
+    const refused = await words();
+    ok(refused.includes("The PC does not allow it.") && !/[{}]|EACCES|not_allowed/.test(refused), refused);
+    refuses = false;
+    await inBox.getByRole("button", { name: "Try again" }).click();
+    await see(page.getByText("what one may do with it"));
+    await open(`/pane/pay/file/${encodeURIComponent("/home/me/shop/GONE")}`);
+    await see(inBox.getByText("There is no such file."));
+    const gone_ = await words();
+    ok(gone_.includes("GONE") && !/[{}]|not_found|what one may do/.test(gone_), gone_);
+    // it has no ending, and is a folder
+    await open(`/pane/pay/file/${encodeURIComponent("/home/me/shop/scripts")}`);
+    await see(inBox.getByText("run.sh"));
+  } },
+
   "a box that is closed closes nothing on the PC, and its agent works on": { size: { width: 1280, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.change("pay", { status: "working" });

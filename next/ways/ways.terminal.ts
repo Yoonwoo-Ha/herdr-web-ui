@@ -437,8 +437,8 @@ export const TERMINAL_WAYS: Ways = {
     equal(await page.locator("[data-box]").count(), 1);
   } },
 
-  "a picture and a PDF that come beside a terminal take no key from it": { size: { width: 1280, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
-    const terminal = pc.terminal("pay"), files = { "chart.svg": '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"/>', "report.pdf": "%PDF-1.4\n1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n2 0 obj\n<</Type/Pages/Count 1/Kids[3 0 R]>>\nendobj\n3 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]>>\nendobj\ntrailer<</Root 1 0 R>>\n%%EOF" };
+  "a picture, a PDF and a text that come beside a terminal take no key from it": { size: { width: 1280, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    const terminal = pc.terminal("pay"), files = { "chart.svg": '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"/>', "report.pdf": "%PDF-1.4\n1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n2 0 obj\n<</Type/Pages/Count 1/Kids[3 0 R]>>\nendobj\n3 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]>>\nendobj\ntrailer<</Root 1 0 R>>\n%%EOF", "notes.txt": "what stands in the file\n" };
     terminal.print("$ ");
     let typed = "";
     for (const [name, text] of Object.entries(files)) {
@@ -452,10 +452,10 @@ export const TERMINAL_WAYS: Ways = {
       await page.keyboard.type("one ");
       await until(() => terminal.typed === `${typed}one `);
       go();
-      await see(page.locator("[data-box]").locator("img, iframe, canvas").first());
-      await Bun.sleep(300);
-      await page.keyboard.type("two ");
-      typed += "one two ";
+      await see(name.endsWith(".txt") ? page.getByText("what stands in the file") : page.locator("[data-box]").locator("img, iframe, canvas").first());
+      // for a while, as somebody writes: what takes the keyboard a moment later is met too, and not only what does at once
+      await page.keyboard.type("two, three and four ", { delay: 100 });
+      typed += "one two, three and four ";
       await until(() => terminal.typed === typed);
     }
   } },
@@ -2915,7 +2915,6 @@ export const TERMINAL_WAYS: Ways = {
     await until(() => terminal.typed === "xy");
   } },
 
-
   "with a menu open nothing goes to the terminal": { size: { width: 1200, height: 800 }, async walk({ page, pc, open }) {
     const terminal = pc.terminal("pay");
     terminal.print("$ ");
@@ -4885,6 +4884,54 @@ export const TERMINAL_WAYS: Ways = {
     await Bun.sleep(1_000);
     equal(terminal.typed, "");
     await nowhereIn(page, "it is there again on the line that is well");
+  } },
+
+  "Send with a word still composed in the input line presses no Enter without it, neither on a line that is well nor on one that is lost, and the words go once": { on: "chromium", async walk({ page, pc, open }) {
+    await chosen(page, { settings: { terminalInputMode: "line" } });
+    const shell = pc.terminal("log"), line = page.getByRole("textbox", { name: "Input line" }), send = page.getByRole("button", { name: "Send", exact: true }), keys = await page.context().newCDPSession(page);
+    const composes = async (): Promise<void> => {
+      await line.fill("");
+      await tap(line);
+      await page.keyboard.type("rm ");
+      await keys.send("Input.imeSetComposition", { text: "옛", selectionStart: 1, selectionEnd: 1 });
+      await until(async () => await line.inputValue() === "rm 옛");
+      // it is open as Send is pressed, and what ends it comes behind that press
+      await line.evaluate((line) => {
+        const all: string[] = (globalThis as unknown as { order: string[] }).order = [];
+        line.addEventListener("compositionend", () => all.push("ends"), { once: true });
+        document.addEventListener("click", () => all.push("pressed"), { capture: true, once: true });
+      });
+    };
+    const order = (): Promise<string[]> => page.evaluate(() => (globalThis as unknown as { order: string[] }).order);
+    shell.print("$ ");
+    await open("/pane/log/terminal");
+    await shows(page, "$");
+    await composes();
+    await tap(send);
+    await until(() => shell.typed.includes("\r"));
+    await Bun.sleep(400);
+    deepEqual([shell.typed, await line.inputValue(), await order()], ["rm 옛\r", "", ["pressed", "ends"]]);
+    // the line goes while the word is open
+    shell.typed = "";
+    await composes();
+    pc.off = true;
+    pc.cut();
+    await see(page.getByText(/Connection lost|Connecting|No connection/).first());
+    await tap(send);
+    // it is seen whole while it waits
+    await see(page.getByText("rm 옛⏎"));
+    deepEqual(await order(), ["pressed", "ends"]);
+    equal(shell.typed, "");
+    pc.off = false;
+    // the words go by themselves, and what would run them is left to the person
+    const goes = page.getByRole("button", { name: "Type it now" });
+    await see(goes);
+    await Bun.sleep(700);
+    equal(shell.typed, "rm 옛");
+    await tap(goes);
+    await until(() => shell.typed.includes("\r"));
+    await Bun.sleep(400);
+    deepEqual([shell.typed, await line.inputValue()], ["rm 옛\r", ""]);
   } },
 
   "a file that arrives once somebody is at another terminal goes into none there": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
