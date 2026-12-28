@@ -12,5 +12,5 @@ export const agy: Agent = {
   first: ["--prompt-interactive"],
   permissions: { on: ["--dangerously-skip-permissions"] },
   efforts: option("--effort", "low", "medium", "high", "xhigh", "max"),
-  question, press, input, unsaid, written, activity, commands, aside, records, limits, models, runs,
+  shell: " ", question, press, input, unsaid, written, activity, commands, aside, records, limits, models, runs,
 };

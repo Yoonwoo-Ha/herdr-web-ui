@@ -394,15 +394,18 @@ describe("Ovis-origin Pi transcript receipts", () => {
     await f.queue(906, "/thinking high");
     await f.state("idle");
     await f.waitBytes(`${paste("/thinking high")}\r`);
+    // one that begins with the sign of its shell goes as words, behind a sign that nobody sees: Pi records that, so it has one
     f.socket.send({ type: "submit", id: 908, pane_id: f.pane, text: "!git status", payload: "!git status", delivery: "immediate" });
     expect((await f.socket.result(908)).ok).toBe(true);
-    await f.waitBytes(`${paste("!git status")}\r`);
+    await f.waitBytes(`${paste("\u200b!git status")}\r`);
+    await f.socket.wait((frame) => frame.type === "pending-messages" && frame.pane_id === f.pane
+      && frame.messages.some((item: PendingMessage) => item.request_id === 908 && item.text === "!git status" && item.error?.code === "pi_transcript_pending"), from);
     f.socket.send({ type: "submit", id: 907, pane_id: f.pane, text: "/not-a-pi-command", payload: "/not-a-pi-command", delivery: "immediate" });
     expect((await f.socket.result(907)).ok).toBe(true);
     await f.socket.wait((frame) => frame.type === "pending-messages" && frame.pane_id === f.pane
       && frame.messages.some((item: PendingMessage) => item.request_id === 907 && item.error?.code === "pi_transcript_pending"), from);
     const receipts = f.socket.seen.slice(from).flatMap((frame) => frame.type === "pending-messages" ? frame.messages as PendingMessage[] : []);
-    expect(receipts.filter((item) => ["/model", "/thinking high", "!git status"].includes(item.text) && item.error?.code?.includes("transcript"))).toEqual([]);
+    expect(receipts.filter((item) => ["/model", "/thinking high"].includes(item.text) && item.error?.code?.includes("transcript"))).toEqual([]);
   }, 20_000);
 
   it("confirms a receipt queued behind a Pi command once its record lands, each sent once and in order", async () => {

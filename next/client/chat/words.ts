@@ -19,7 +19,7 @@ const en = {
   sent: "Sent", sending: "Sending…", waitsForOne: "Waits for the one before it", waitsTurn: (n: number) => n === 1 ? "Waits its turn" : `${n} messages wait their turn`, notRead: (agent: string, n: number) => n === 1 ? `${agent} has not read this yet` : `${agent} has not read ${n} messages yet`, clearAndSend: "Clear it and send", opensThere: "It goes on in the terminal.", answersThere: "Its answer is in the terminal.",
   why: {
     question: "Not sent: a question waits for an answer.", draft: "Not sent: somebody's words stand in the terminal's input line.", no_input: "Not sent: the terminal shows another view.",
-    no_agent: "Not sent: no agent runs here.", conversation: "Not sent: the terminal went on to another conversation.", working: "Not done: the agent works. Try again when it rests.", failed: "Not sent.",
+    no_agent: "Not sent: no agent runs here.", conversation: "Not sent: the terminal went on to another conversation.", working: "Not done: the agent works. Try again when it rests.", failed: "Not sent.", command: "Not sent: this agent might run a message that begins with “!” as a command. Put a word before it.",
     not_installed: "Not sent: Collie works with Claude Code, which is not on this PC. Install it, then send this again.", signed_out: "Not sent: nobody is signed in to Claude Code on this PC. Run “claude auth login” in a terminal there, then send this again.",
     linked: "Not sent: a file that Collie reads at its start, as MEMORY.md in its folder ovis-collie, is a link or somebody else's. Put an ordinary file in its place, then send this again.",
   },
@@ -50,7 +50,7 @@ const ko: Words = {
   discard: "버리기", notHeld: "이 기기에 저장하지 못해 붙잡아 두지 않았어요.", stop: "멈추기", stopping: "멈추는 중…", stopUnclear: "아직 일하고 있을 수 있어요. 터미널을 보세요.", notStopped: "못 멈췄어요. PC에 연결할 수 없어요.", sent: "보냈어요", sending: "보내는 중…", waitsForOne: "앞 메시지를 기다려요", waitsTurn: (n) => n === 1 ? "차례를 기다려요" : `메시지 ${n}개가 차례를 기다려요`, notRead: (agent, n) => n === 1 ? `${agent}가 아직 읽지 않았어요` : `${agent}가 메시지 ${n}개를 아직 읽지 않았어요`, clearAndSend: "지우고 보내기", opensThere: "터미널에서 이어져요.", answersThere: "답은 터미널에 있어요.",
   why: {
     question: "못 보냈어요. 답을 기다리는 질문이 있어요.", draft: "못 보냈어요. 터미널 입력 줄에 누가 쓰던 글이 있어요.", no_input: "못 보냈어요. 터미널에 다른 화면이 떠 있어요.",
-    no_agent: "못 보냈어요. 여기에 에이전트가 없어요.", conversation: "못 보냈어요. 터미널이 다른 대화로 넘어갔어요.", working: "못 바꿨어요. 에이전트가 일하는 중이에요. 쉴 때 다시 하세요.", failed: "못 보냈어요.",
+    no_agent: "못 보냈어요. 여기에 에이전트가 없어요.", conversation: "못 보냈어요. 터미널이 다른 대화로 넘어갔어요.", working: "못 바꿨어요. 에이전트가 일하는 중이에요. 쉴 때 다시 하세요.", failed: "못 보냈어요.", command: "못 보냈어요. “!”로 시작하는 메시지를 이 에이전트가 명령으로 실행할 수 있어요. 앞에 말을 넣어 주세요.",
     not_installed: "못 보냈어요. 콜리가 쓰는 Claude Code가 이 PC에 없어요. 설치한 뒤 다시 보내세요.", signed_out: "못 보냈어요. 콜리가 쓰는 Claude Code에 로그인되어 있지 않아요. 터미널에서 claude auth login을 실행한 뒤 다시 보내세요.",
     linked: "못 보냈어요. ovis-collie 폴더의 MEMORY.md처럼 콜리가 처음에 읽는 파일이 링크이거나 다른 사용자의 것이에요. 보통 파일로 바꾼 뒤 다시 보내세요.",
   },

@@ -210,6 +210,14 @@ export function claudePrints(argv: readonly string[] | null | undefined): boolea
   return false;
 }
 
+/** Whether this is a Claude that somebody types to, by its own name, its version's path, or its package behind node or bun. next/agents/claude/program.ts says the same for the new screens. */
+export function claudeOwnsTerminal(argv: readonly string[]): boolean {
+  const [program = "", ...rest] = argv;
+  if (claudeFedByProgram(argv) || claudePrints(argv)) return false;
+  return /(?:^|[\\/])claude(?:\.exe)?$|[\\/]claude[\\/]versions[\\/][^\\/]+$/i.test(program)
+    || (/(?:^|[\\/])(?:node|bun)(?:\.exe)?$/i.test(program) && isClaudeCliScript(rest.find((word) => !word.startsWith("-"))));
+}
+
 /**
  * Whether this Claude is an MCP server on its stdin (`claude mcp serve`), read as claudeAttachArgs reads a subcommand.
  * An argv that cannot be read says no.

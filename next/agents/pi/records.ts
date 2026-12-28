@@ -31,7 +31,11 @@ const of = (sessions: string): Records["of"] => async ({ folder, session, past }
 
 export const note = (line: Json, text: unknown, kind: NoteKind = {}): Told[] =>
   typeof text === "string" && text.trim() ? [{ type: "note", at: timeOf(line), text: text.trim(), ...kind }] : [];
-export const user = (line: Json, text: string, held: ReturnType<typeof picturesOf> = {}): Told[] => text.trim() || held.pictures ? [{ type: "user", at: timeOf(line), text: text.trim(), files: [], ...held }] : [];
+/** Pi and OmO cut blanks off before they look for the "!" of a command. This before it nobody sees, and it stays: so a message goes as words. */
+export const UNSEEN = "\u200b";
+/** The same as somebody wrote it. */
+export const seen = (text: string): string => text.startsWith(`${UNSEEN}!`) ? text.slice(UNSEEN.length) : text;
+export const user = (line: Json, text: string, held: ReturnType<typeof picturesOf> = {}): Told[] => text.trim() || held.pictures ? [{ type: "user", at: timeOf(line), text: seen(text.trim()), files: [], ...held }] : [];
 export const timeOf = (line: Json): number | null => Date.parse(line["timestamp"]) || null;
 
 export const textOf = (content: unknown): string => typeof content === "string" ? content

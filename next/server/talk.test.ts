@@ -2,6 +2,7 @@ import { expect, it, setSystemTime, spyOn } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { AGENTS, whoRuns } from "../agents/index.ts";
 import type { Answer } from "../protocol/v1.ts";
 import { Chats } from "./chats.ts";
 import { type Counts, delivered } from "./counts.ts";
@@ -14,11 +15,11 @@ import { Turns } from "./turns.ts";
 /** A pane whose agent shows and is, after so many keys and pastes, what these say; `typed` keeps them. */
 /** No process has it: what one was given would tell where its records are. */
 const NOBODY = 2 ** 30;
-function pane(agent: string, screen: (typed: number) => string, state: (typed: number) => Partial<State> = () => ({}), history?: (typed: number) => string, takes: { key: number; look: number; /** A runtime that has other calls before this one. */ waits?: () => void; /** The terminal in the pane at each reading, null where nobody can see it. */ term?: () => string | null } = { key: 0, look: 0 }) {
+function pane(agent: string, screen: (typed: number) => string, state: (typed: number) => Partial<State> = () => ({}), history?: (typed: number) => string, takes: { key: number; look: number; /** A runtime that has other calls before this one. */ waits?: () => void; /** The program in front, where the runtime calls the pane by another one's name. */ runs?: string; /** The terminal in the pane at each reading, null where nobody can see it. */ term?: () => string | null } = { key: 0, look: 0 }) {
   const typed: Input[] = [], written: string[] = [];
   const none = (): never => { throw new Error("Nobody asks for this"); };
   const runtime: Runtime = {
-    kind: "herdr", read: takes.term ? async () => { const term = takes.term!(); if (term === null) throw new Error("herdr is not there"); return { panes: [{ id: "p", term }] } as unknown as Awaited<ReturnType<Runtime["read"]>>; } : none, history: history ? async () => history(typed.length) : none, running: history ? async () => ({ folder: "/none", processes: [{ pid: NOBODY, argv: [agent] }], session: null }) : none, open: none, change: none, watched: none, seen: none, screen: async () => { const shown = screen(typed.length); await Bun.sleep(takes.look); return shown; },
+    kind: "herdr", read: takes.term ? async () => { const term = takes.term!(); if (term === null) throw new Error("herdr is not there"); return { panes: [{ id: "p", term }] } as unknown as Awaited<ReturnType<Runtime["read"]>>; } : none, history: history ? async () => history(typed.length) : none, running: async () => ({ folder: "/none", processes: [{ pid: NOBODY, argv: [takes.runs ?? agent] }], session: null }), open: none, change: none, watched: none, seen: none, screen: async () => { const shown = screen(typed.length); await Bun.sleep(takes.look); return shown; },
     state: async () => ({ agent, status: "idle", mark: "1", since: null, ...state(typed.length) }), type: async (_, input, access) => { takes.waits?.(); await Bun.sleep(takes.key); access?.throwIfAborted(); typed.push(input); },
   };
   const chats = new Chats(runtime), questions = new Questions(runtime, chats), talk = new Talk(runtime, questions, chats, new Receipts(null), new Turns(), (pane) => { written.push(pane); });
@@ -408,12 +409,49 @@ it("presses no Enter into a dialog that comes up while its conversation is looke
   }
 }, 10_000);
 
-it("sends a long command of the shell where the sign for it stands before what is folded, and nobody else's sign", async () => {
+it("gives each agent a message that begins with the sign of its shell as words, wherever that stands, and nothing before any other", async () => {
+  const words = async (agent: string, empty: string, draft: string, text: string): Promise<[result: string, typed: Input | undefined]> => {
+    // the program draws what it was given, with what was put before it
+    const { message, typed } = pane(agent, (after) => after === 1 ? draft.replace("leftover 글", (typed[0] as { text: string }).text.replaceAll("\n", "\n  ")) : empty, (after) => ({ mark: after > 1 ? "3" : "1" }));
+    return [await message(text), typed[0]];
+  };
+  const draft = await recorded("claude/recordings/2.1.354-input-draft.ansi"), [idle, codex] = await Promise.all(["idle", "draft"].map((name) => recorded(`codex/recordings/0.179.0-input-${name}.ansi`)));
+  for (const [agent, ...screens] of [["claude", draft.replace("leftover 글", ""), draft], ["codex", idle!, codex!]] as const) {
+    for (const [text, typed] of [["!important: check the tests", " !important: check the tests"], ["  !!ls -la /shop", " !!ls -la /shop"], ["Look at this one:\n!ls", "Look at this one:\n!ls"]] as const) expect([agent, await words(agent, ...screens, text)]).toEqual([agent, ["delivered", { text: typed }]]);
+  }
+  // the first look may not know yet which agent that is
+  let looks = 0;
+  const late = pane("claude", (after) => after === 1 ? draft.replace("leftover 글", " !ls -la /shop") : draft.replace("leftover 글", ""), (after) => ({ ...looks++ === 0 && { agent: "newcomer" }, mark: after > 1 ? "3" : "1" }));
+  expect([await late.message("!ls -la /shop"), late.typed[0]]).toEqual(["delivered", { text: " !ls -la /shop" }]);
+  // herdr calls OmO "claude" while that asks Claude: what runs there decides, and not the name
+  const called = pane("claude", (after) => after === 1 ? draft.replace("leftover 글", "!ls -la /shop") : draft.replace("leftover 글", ""), (after) => ({ mark: after > 1 ? "3" : "1" }), undefined, { key: 0, look: 0, runs: "/usr/bin/omo" });
+  await called.message("!ls -la /shop");
+  expect(called.typed[0]).toEqual({ text: "\u200b!ls -la /shop" });
+  const claude = AGENTS.find(({ id }) => id === "claude")!, who = (...programs: string[][]): string | undefined => whoRuns(claude, programs)?.id;
+  expect([who(["omo"], ["claude"]), who(["sh", "x.sh"], ["/opt/bin/omo"]), who(["claude", "--resume"], ["omo"]), who(["node", "--no-warnings", "/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js"]), who(["C:\\bin\\claude.exe"]), who(["/home/sam/.local/share/claude/versions/2.1.358"]), who(["Claude", "42"]), who(["bash", "work.sh"], ["claude"]), who(["claude", "--", "--print it"]), who(["claude", "--", "--print"])]).toEqual(["omo", "omo", ...Array<string>(8).fill("claude")]);
+  // the Claude that another program feeds tells nothing of who has the terminal
+  expect(who(["bun", "/x/launcher.ts"], ["claude", "--output-format", "stream-json", "--input-format", "stream-json"])).toBeUndefined();
+  // where no program can be seen nobody knows, and nothing is typed
+  expect([who(), who(["sh"])]).toEqual([undefined, undefined]);
+  const unseen = pane("claude", () => draft.replace("leftover 글", ""), undefined, undefined, { key: 0, look: 0, runs: "sh" });
+  expect([await unseen.message("!ls"), unseen.typed]).toEqual(["refused", []]);
+  // those with the sign that nobody sees cut the blank off, and OpenCode runs nothing that is put in at once
+  expect(Object.fromEntries(AGENTS.map(({ id, shell }) => [id, shell]))).toEqual({ claude: " ", codex: " ", agy: " ", grok: " ", opencode: "", pi: "\u200b", omo: "\u200b", omp: "\u200b", hermes: "\u200b", copilot: "\u200b", cursor: undefined });
+  // of any other nobody knows whether it runs that: it is told so, and nothing is typed. Other words go
+  for (const id of ["cursor", "newcomer"]) {
+    const other = pane(id, () => ""), receipt = await other.talk.message("p", { request: crypto.randomUUID(), text: "\n !ls", files: [], conversation: null });
+    expect([id, receipt, other.typed]).toMatchObject([id, { result: "refused", why: "command" }, []]);
+    await other.message("ls!");
+    expect(other.typed[0]).toEqual({ text: "ls!" });
+  }
+}, 10_000);
+
+it("presses no Enter where the sign of the shell stands before what is folded, whatever the message begins with", async () => {
   const paste = await recorded("claude/recordings/2.1.354-input-paste.ansi");
   const lines = "cat > notes.txt <<'EOF'\n" + "a line\n".repeat(11) + "EOF", empty = paste.replace("[Pasted text #1 +12 lines]", ""), folded = paste.replace("❯\u00a0[P", "!\u00a0[P");
-  for (const [words, result] of [[`!${lines}`, "delivered"], [lines, "unclear"], [`${lines} if (![1].length)`, "unclear"]] as const) {
+  for (const words of [`!${lines}`, lines, `${lines} if (![1].length)`]) {
     const { message, typed } = pane("claude", (after) => after === 1 ? folded : empty, (after) => ({ mark: after > 1 ? "3" : "1" }));
-    expect([await message(words), typed.length]).toEqual([result, result === "delivered" ? 2 : 1]);
+    expect([await message(words), typed.length]).toEqual(["unclear", 1]);
   }
 }, 10_000);
 
@@ -538,6 +576,10 @@ it("types nothing that still waits for its runtime as the access of who sent it 
   ending = true;
   expect((await talk.message("p", { request: request(), text: "Not typed", files: [], conversation: null }, over.signal)).result).toBe("refused");
   expect(await talk.stop("p", { request: request() })).toMatchObject({ result: "delivered", back: [{ request: first, text: "The first one" }] });
+  // and as they wrote it, whatever was put before it to make it words
+  const bang = pane("claude", (after) => after === 0 ? line("") : after === 1 ? line(" !!say it") : after === 2 ? `❯  !!say it\n${line("")}` : line(" !!say it"), (after) => after < 2 ? { status: "idle", mark: "1" } : after === 2 ? { status: "working", mark: "2" } : { status: "idle", mark: "3" });
+  expect((await bang.talk.message("p", { request: first, text: "   !!say it", files: [], conversation: null })).result).toBe("delivered");
+  expect(await bang.talk.stop("p", { request: request() })).toMatchObject({ result: "delivered", back: [{ request: first, text: "   !!say it" }] });
 }, 20_000);
 
 it("counts what was done, once for a request that is made again, and not what was refused", async () => {

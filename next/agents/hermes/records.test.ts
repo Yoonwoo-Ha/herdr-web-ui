@@ -79,6 +79,11 @@ it("tells a picture by its name, and a skill by the words that called it", async
   expect((await records.read(record))!.entries).toMatchObject([{ text: "What is this?", files: ["cart.png"] }, { text: "/tidy only the cart", files: [] }]);
 });
 
+it("tells a message that went as words though it begins with the sign of its shell as it was written", async () => {
+  for (const text of ["\u200b!important: check it", "Look:\n!ls"]) row("user", text);
+  expect((await records.read(record))!.entries).toMatchObject([{ text: "!important: check it" }, { text: "Look:\n!ls" }]);
+});
+
 it("tells what was called by way of another tool, and which service failed", async () => {
   const deferred = (id: string, calls: unknown): string => JSON.stringify([{ id, function: { name: "tool_call", arguments: JSON.stringify({ calls }) } }]);
   row("assistant", "", null, deferred("a", JSON.stringify([{ name: "terminal", arguments: { command: "make" } }])));

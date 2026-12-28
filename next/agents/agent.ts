@@ -22,6 +22,8 @@ export interface Agent {
   reportedAs?: readonly string[];
   /** The agent it is built on, where a runtime takes it for that one, and how its own command is told from that one's. */
   builtOn?: { id: string; runs(argv: readonly string[]): boolean };
+  /** herdr calls a pane by this other one as well, while that works for it there. `owns`: whether such a program has the terminal itself. */
+  alsoCalled?: { id: string; owns(argv: readonly string[]): boolean };
 
   /** The command that starts it, or goes on with the conversation `resume` names. */
   start?(how: { model?: string; resume?: string }): string[];
@@ -146,6 +148,9 @@ export interface Agent {
 
   /** How it is asked something beside its conversation. */
   aside?: Aside;
+
+  /** What makes words of a message that starts with "!", which many run in the shell of their pane and ask nobody; "" where it is words by itself. Tried with the program: without this nobody knows, and none is sent. */
+  shell?: string;
 
   /** What it does for a message that starts with `/` and one of these names, in `folder`. The pane's `processes`, and its conversation where that is known, tell which of a person's settings they have. */
   commands?(folder: string, processes: Running["processes"], record?: string): Promise<Command[]>;

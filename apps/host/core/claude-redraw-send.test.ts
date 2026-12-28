@@ -362,6 +362,16 @@ describe.each(runtimes)("on %s", (name, serve) => {
     return result?.ok ? "sent" : String(result?.code);
   };
 
+  it.each<[string, (text: string) => Promise<string>]>([["at once", (text) => send(text)], ["queued", (text) => queue(text)]])("types a message that starts with ! as words, not as Claude's shell mode: %s", async (_how, go) => {
+    let typed: unknown;
+    onCall = (method, params) => { if (method === "pane.send_text") typed = params["text"]; };
+    // Claude's box after the paste: shell mode where the paste starts with `!`
+    shown = () => writes.length === 0 ? EMPTY : String(typed).includes("~!") ? drawn("! important") : drawn("❯  !important", "❯  !important", COLOURED);
+    expect(await go("!important")).toBe("sent");
+    expect(typed).toBe("\u001b[200~ !important\u001b[201~");
+    expect(writes).toEqual(["paste", "Enter"]);
+  });
+
   // `claude --ax-screen-reader` draws no box: these are its screens in 2.1.354, on both runtimes
   describe("with a Claude that draws for a screen reader", () => {
     const REST = reader("$");

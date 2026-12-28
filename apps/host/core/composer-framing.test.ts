@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { AGENTS } from "../../../next/agents/index.ts";
 import { HerdrError } from "../herdr/client.ts";
 import { PendingInputError } from "../panes/pending-input.ts";
 import { typingLeases } from "../terminal/typing-lease.ts";
-import { closeBackslash, createSubmitText, pendingFault, pendingText, showsLive, submitFraming } from "./composer.ts";
+import { closeBackslash, createSubmitText, messageForBox, pendingFault, pendingText, showsLive, submitFraming } from "./composer.ts";
 
 let root: string;
 let listener: ReturnType<typeof Bun.listen>;
@@ -187,6 +188,26 @@ it("separates a final backslash from Enter once, inside the paste frame if prese
         expect(closeBackslash(agent, wrap(text + "x"))).toBe(wrap(text + "x"));
       }
     }
+  }
+});
+
+it("puts before a leading ! what makes it words for that agent, inside the paste frame if present, and the same as the new screens (#7779)", () => {
+  const typed = (agent: string | null, text: string): string => { try { return messageForBox(agent, text); } catch (error) { return (error as HerdrError).code; } };
+  // GitHub Copilot has no driver on this way
+  for (const { id, shell } of AGENTS) expect([id, typed(id, "!ls")]).toEqual([id, shell === undefined || id === "copilot" ? "invalid_submit_text" : `${shell}!ls`]);
+  // of one that nobody knows none is sent, and any other as before
+  for (const agent of [null, "newcomer"]) for (const text of ["!ls", "\n!ls", "\x1b[200~ !ls\x1b[201~", "wow!"]) expect([agent, typed(agent, text)]).toEqual([agent, text === "wow!" ? text : "invalid_submit_text"]);
+  for (const wrap of [(body: string) => body, (body: string) => `\x1b[200~${body}\x1b[201~`]) {
+    for (const [agent, before] of [["claude", " "], ["codex", " "], ["pi", "\u200b"], ["omo", "\u200b"], ["opencode", ""]] as const) {
+      for (const text of ["!", "!!", "!ls", "!important: check the tests", "!first\rsecond"]) {
+        const typed = messageForBox(agent, wrap(text));
+        expect([agent, typed]).toEqual([agent, wrap(before + text)]);
+        expect(messageForBox(agent, typed)).toBe(typed);
+      }
+      for (const text of ["wow!", "first\r!second", "/model"]) expect(messageForBox(agent, wrap(text))).toBe(wrap(text));
+    }
+    expect(messageForBox("pi", wrap("  !ls"))).toBe(wrap("\u200b!ls"));
+    expect(messageForBox("claude", wrap("!echo \\"))).toBe(wrap(" !echo \\ "));
   }
 });
 

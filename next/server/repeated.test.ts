@@ -40,7 +40,7 @@ it("only a single new user entry in the same proven record can confirm a repeat"
   expect(await confirm!()).toBe(false);
 });
 
-it.each(["one", "both", "second lost", "first late", "switch", "terminal first"])("a long text on an unchanged screen is sent once per request (%s)", async (which) => {
+it.each(["one", "both", "both with a !", "second lost", "first late", "switch", "terminal first"])("a long text on an unchanged screen is sent once per request (%s)", async (which) => {
   const box = await Bun.file(new URL("../agents/claude/recordings/2.1.354-input-paste.ansi", import.meta.url)).text();
   const empty = box.replace("[Pasted text #1 +12 lines]", ""), paste = box.replace("[Pasted text #1 +12 lines]", `[Pasted Content ${text.length} chars]`);
   const typed: Input[] = [], entries: Entry[] = [answer];
@@ -58,12 +58,15 @@ it.each(["one", "both", "second lost", "first late", "switch", "terminal first"]
       turns++;
       if (which === "first late") {
         if (turns === 2) entries.push(user("first"));
-      } else if (which !== "second lost" || turns === 1) entries.push(user(String(turns)));
+      } else if (which !== "second lost" || turns === 1) entries.push({ ...user(String(turns)), ...which === "both with a !" && { text: `!${text}` } } as Entry);
     }
   };
   using _read = reading(entries);
   const chats = new Chats(pc), talk = new Talk(pc, new Questions(pc, chats), chats, new Receipts(null), new Turns());
-  const send = (request: string) => talk.message("p", { request, conversation, text, files: [] });
+  // as an agent has it whose record tells such a message without the sign that made words of it
+  const claude = agentOf("claude")!, { shell } = claude, bang = which === "both with a !", sent = bang ? `!${text}` : text, goes = bang ? `\u200b!${text}` : text;
+  if (bang) claude.shell = "\u200b";
+  const send = (request: string) => talk.message("p", { request, conversation, text: sent, files: [] });
   // Only the polling delay moves this clock. There is no new status to wait for.
   let now = Date.now();
   using _sleep = spyOn(Bun, "sleep").mockImplementation(async (ms) => { now += Number(ms); setSystemTime(now); });
@@ -84,12 +87,12 @@ it.each(["one", "both", "second lost", "first late", "switch", "terminal first"]
       return;
     }
     expect(first.result).toBe("delivered");
-    const once = [{ text }, { key: "enter" }];
+    const once = [{ text: goes }, { key: "enter" }];
     expect(typed).toEqual(once);
     if (which === "one") return;
     const second = await send("second");
-    expect(second.result).toBe(which === "both" ? "delivered" : "unclear");
+    expect(second.result).toBe(which === "both" || bang ? "delivered" : "unclear");
     expect(second).not.toHaveProperty("noEnter");
     expect(typed).toEqual([...once, ...once]);
-  } finally { setSystemTime(); }
+  } finally { setSystemTime(); if (shell !== undefined) claude.shell = shell; }
 });

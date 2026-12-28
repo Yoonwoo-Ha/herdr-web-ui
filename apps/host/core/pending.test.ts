@@ -917,6 +917,20 @@ it("keeps a held receipt's ten-minute expiry after a resend that typed nothing p
   } finally { clock.mockRestore(); }
 });
 
+it("shows a message to Pi that begins with ! as it was written, and knows it by the record of what was typed", async () => {
+  const root = mkdtempSync(join(tmpdir(), "ovis-pi-words-")); roots.push(root);
+  const path = join(root, "session.jsonl"); paths.set("p", path);
+  writeFileSync(path, JSON.stringify({ type: "session", version: 3, id: "session" }) + "\n"
+    + JSON.stringify({ type: "message", id: "base", parentId: null, message: { role: "assistant", content: [] } }) + "\n");
+  const { frames, clients, connect } = browsers(), first = connect("device", ["p"], crypto.randomUUID()), { serialize } = serialLane();
+  const delivery = testDelivery({ clients, serialize, sight: readySighting, submitText: async () => { throw new Error("Pi bypassed the guarded writer"); },
+    clientSnapshot: async () => ({ panes: [{ pane_id: "p", terminal_id: "p", agent: "pi", agent_status: "idle" }] }) as SessionSnapshot });
+  await delivery.pendingFrames.submit(first, { type: "submit", id: 1, pane_id: "p", text: "!ls", payload: "!ls", delivery: "immediate" });
+  await serialize("p", () => {});
+  const waits = () => frames.get(first)!.flatMap((frame) => frame.type === "pending-messages" ? [frame.messages] : []).at(-1);
+  expect(waits()).toMatchObject([{ text: "!ls", error: { code: "pi_transcript_pending" } }]);
+});
+
 it.each(["before close", "after close", "overlapping reload", "same live browser", "no device", "read-only", "detach", "wrong browser", "wrong device", "revoked", "expired", "pending cap", "completed cap", "confirmation budget"] as const)(
   "resumes only exact, authorized Pi presentation receipts: %s", async (when) => {
     const root = mkdtempSync(join(tmpdir(), "ovis-pi-resume-")); roots.push(root);

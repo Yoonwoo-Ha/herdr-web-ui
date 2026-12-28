@@ -12,7 +12,7 @@ import { codexDisagrees, confirmCodexMessage } from "../agents/codex/codex-send.
 import { closeMention, type HarnessTask } from "../agents/common/command-driver.ts";
 import { agyInputEmpty } from "../agents/agy/agy-input.ts";
 import { claudePasteDrawn, ClaudeDialogRefusal, freeClaudeBox, InputDraftError } from "./claude-live-box.ts";
-import { closeBackslash, freeAgentInput, freeHermesInput, modelSwitchText, ompStartingUntil, pendingFault, refusedFirstWrite, untilOmpReported } from "./composer.ts";
+import { freeAgentInput, freeHermesInput, messageForBox, modelSwitchText, ompStartingUntil, pendingFault, refusedFirstWrite, runsBang, untilOmpReported } from "./composer.ts";
 import { maskedPrompt } from "./masked-prompt.ts";
 import { ClaudeRedraw } from "./claude-redraw.ts";
 import { keyedBox } from "./keyed-box.ts";
@@ -200,8 +200,8 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
       if (agentOnly && context.collapsed) throw new HerdrError("agent_blocked", "The agent is waiting for an answer in the terminal");
       const agent = context.identity.agent;
       const native = queue === "native" && isQueueAgent(agent);
-      const sent = closeBackslash(context.identity.agent, modelSwitchText(context.identity.agent, text));
-      const piTracked = context.identity.agent !== "pi" || !piRunsCommand(text);
+      const sent = messageForBox(context.identity.agent, modelSwitchText(context.identity.agent, text), await runsBang(paneId, context.identity.agent, text));
+      const piTracked = context.identity.agent !== "pi" || !piRunsCommand(sent);
       piReservation = piTracked ? reservePiReceipt(owner, context.identity) : null;
       const receiptText = piTracked ? piReceiptText(context.identity, text) : undefined;
       const piTemplate = piTracked && piListsTemplate(context.pane, text);

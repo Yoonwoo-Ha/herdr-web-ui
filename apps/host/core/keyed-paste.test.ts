@@ -540,7 +540,8 @@ describe("a message to Codex on Windows", () => {
       "gets its Enter once the box shows what the server cannot take (%j, %s)", async (text, delivery) => {
         using rig = served();
         expect(await rig.send(text, delivery)).toMatchObject({ ok: true });
-        expect([rig.codex.sent.map((sent) => sent.trimEnd()), rig.codex.text, rig.codex.keys]).toEqual([[text], "", ["Enter"]]);
+        // one that begins with "!" goes as words, behind a space
+        expect([rig.codex.sent.map((sent) => sent.trimEnd()), rig.codex.text, rig.codex.keys]).toEqual([[text === "!dir" ? " !dir" : text], "", ["Enter"]]);
         expect([rig.prompted, rig.asked]).toEqual([[], []]);
       });
 
@@ -649,18 +650,18 @@ describe("a message to Codex on Windows", () => {
       ["as it was", LONG, () => {}],
       ["with the view scrolled up", LONG, (codex: WindowsCodex) => { codex.scrolled = "an earlier answer\nof some rows"; }],
       ["without colours", LONG, (codex: WindowsCodex) => { codex.plain = true; }],
-      ["as a shell command", "!dir", () => {}],
+      ["with the mark of a shell command", "!dir", () => {}],
       ["with a number", "1. do this", () => {}],
     ] as const)("is refused while it is still there (%s), and goes once after the box was cleared", async (_, text, look) => {
       using rig = setup({ speed: 8 });
-      const again = await leftThere(rig, text);
+      const again = await leftThere(rig, text), typed = text === "!dir" ? " !dir" : text;
       look(rig.codex);
       for (const id of [2, 3]) expect(await again(id)).toMatchObject({ ok: false, code: "input_draft" });
-      expect(rig.codex.text).toBe(text);
+      expect(rig.codex.text).toBe(typed);
       expect(rig.codex.keys).toEqual(["Enter"]);
       rig.codex.text = "";
       expect(await again(4)).toMatchObject({ ok: true });
-      expect(rig.codex.sent).toEqual([text]);
+      expect(rig.codex.sent).toEqual([typed]);
     });
   });
 

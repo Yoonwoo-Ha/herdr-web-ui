@@ -37,6 +37,15 @@ it("leaves the level unknown when an omp reply has no thinking level", async () 
   expect(page?.runs).toEqual({ model: { id: "handoff-fixture/handoff", name: "handoff" } });
 });
 
+it.each(["omo", "pi", "omp"])("shows a message to %s that went as words though it begins with the sign of its shell as it was written", async (id) => {
+  const dir = mkdtempSync(join(tmpdir(), "words-")), path = join(dir, "session.jsonl"), { shell, records } = agentOf(id)!;
+  const said = (text: string) => JSON.stringify({ type: "message", id: text, message: { role: "user", content: [{ type: "text", text }] } }) + "\n";
+  try {
+    writeFileSync(path, said(`${shell}!important: check it`) + said(`${shell}no sign`) + said("Look:\n!ls"));
+    expect((await records!.read(path))!.entries).toMatchObject([{ text: "!important: check it" }, { text: `${shell}no sign` }, { text: "Look:\n!ls" }]);
+  } finally { rmSync(dir, { recursive: true }); }
+});
+
 it("knows a limit by its words, and when it is over where they say so", () => {
   const at = "2026-12-24T12:00:00.000Z", said = (errorMessage: string) => tell({ type: "message", timestamp: at, message: { role: "assistant", content: [], stopReason: "error", errorMessage } })[0];
   expect(["You have hit your ChatGPT usage limit (plus plan). Try again in ~90 min.", "429: The usage limit has been reached", "Overloaded"].map(said)).toMatchObject([

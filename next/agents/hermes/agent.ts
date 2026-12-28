@@ -1,5 +1,6 @@
 import { type Agent, option } from "../agent.ts";
 import { commands } from "./commands.ts";
+import { UNSEEN } from "../pi/records.ts";
 import { records } from "./records.ts";
 import { input, press, question, stop } from "./screen.ts";
 
@@ -7,7 +8,7 @@ export const hermes: Agent = {
   id: "hermes", name: "Hermes",
   start: ({ model, resume }) => ["hermes", ...model ? ["--model", model] : [], ...resume ? ["--resume", resume] : []],
   efforts: option("--reasoning", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"),
-  question, press, input, commands, stop,
+  shell: UNSEEN, question, press, input, commands, stop,
   // before 0.23 it stays in the line: only `/queue` keeps one there
   queueKey: "tab", records,
   // "<name> · <model> · <folder>"

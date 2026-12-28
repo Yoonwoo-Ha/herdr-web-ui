@@ -11,7 +11,7 @@ export const grok: Agent = {
   permissions: option("--permission-mode", "default", "acceptEdits", "auto", "dontAsk", "bypassPermissions", "plan"),
   signIn: ["grok", "login"],
   // Enter keeps a message for after the turn; a second one, on the emptied line, sends it at once
-  question, press, input, unsaid, commands, stop, suggestion, records, limits,
+  shell: " ", question, press, input, unsaid, commands, stop, suggestion, records, limits,
   // "<name> - grok", at work "⠋ - Responding - <name> - grok", and where it waits it says that action is required
   topic: (title) => /^(?:(?:- |.{0,6}action required).*? - )?(?:(.+) - )?grok$/i.exec(title)?.[1] ?? null,
 };

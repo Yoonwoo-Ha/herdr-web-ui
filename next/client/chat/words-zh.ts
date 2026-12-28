@@ -16,7 +16,7 @@ export const zh: Words = {
   sent: "已发送", sending: "正在发送…", waitsForOne: "正在等待上一条消息", waitsTurn: (n) => n === 1 ? "正在排队" : `${n} 条消息正在排队`, notRead: (agent, n) => n === 1 ? `${agent} 还没有读取` : `${agent} 还有 ${n} 条消息没有读取`, clearAndSend: "清除并发送", opensThere: "请在终端中继续。", answersThere: "回答在终端中。",
   why: {
     question: "未发送：有问题在等待回答。", draft: "未发送：终端输入行里有未发送的文字。", no_input: "未发送：终端正显示其他画面。",
-    no_agent: "未发送：这里没有运行 Agent。", conversation: "未发送：终端已转到其他对话。", working: "未执行：Agent 正在工作。请等它空闲后重试。", failed: "未能发送。",
+    no_agent: "未发送：这里没有运行 Agent。", conversation: "未发送：终端已转到其他对话。", working: "未执行：Agent 正在工作。请等它空闲后重试。", failed: "未能发送。", command: "未发送：此 Agent 可能会把以“!”开头的消息当作命令运行。请在前面加上文字。",
     not_installed: "未发送：柯利需要 Claude Code，而此电脑上没有。请安装后重新发送。", signed_out: "未发送：此电脑上的 Claude Code 尚未登录。请在终端中运行“claude auth login”，然后重新发送。",
     linked: "未发送：柯利启动时读取的文件（如 ovis-collie 文件夹中的 MEMORY.md）是链接，或属于其他用户。请换成普通文件后重新发送。",
   },

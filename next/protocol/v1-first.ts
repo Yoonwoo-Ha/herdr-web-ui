@@ -383,7 +383,8 @@ const Place = z.object({ conversation: id, after: z.nullable(id) });
  *   refused    nothing of it was typed, and why: a question waits; somebody's own words stand in the line for messages; that
  *              line is not on the screen, as another view is open in the terminal; no agent runs there; the pane has gone
  *              on with another conversation; the agent works, and takes a change only at rest; Collie's program is not
- *              on this PC, nobody is signed in with it, or a file that it reads at its start is a link. `draft` are those words,
+ *              on this PC, nobody is signed in with it, or a file that it reads at its start is a link; it begins with
+ *              "!", and nobody knows that this agent would not run it as a command. `draft` are those words,
  *              where a message can take their place
  *   unclear    it was typed and nothing shows that it was taken: look at the terminal. `place` as above.
  *              `noEnter`: the PC stopped before the submit key. Restore the draft without retrying it.
@@ -391,7 +392,7 @@ const Place = z.object({ conversation: id, after: z.nullable(id) });
 export const Receipt = z.discriminatedUnion("result", [
   z.object({ request, result: z.literal("delivered"), back: z.optional(z.array(z.object({ request, text: z.string() }))), opened: z.optional(z.literal(true)), place: z.optional(Place) }),
   z.object({ request, result: z.literal("gone"), now: z.catch(z.nullable(Question), null) }),
-  z.object({ request, result: z.literal("refused"), why: word(["question", "draft", "no_input", "no_agent", "conversation", "working", "not_installed", "signed_out", "linked", "failed"], "failed"), draft: z.optional(z.string()) }),
+  z.object({ request, result: z.literal("refused"), why: word(["question", "draft", "no_input", "no_agent", "conversation", "working", "not_installed", "signed_out", "linked", "command", "failed"], "failed"), draft: z.optional(z.string()) }),
   z.object({ request, result: z.literal("unclear"), place: z.optional(Place), noEnter: z.optional(z.literal(true)) }),
 ]);
 export type Receipt = z.infer<typeof Receipt>;

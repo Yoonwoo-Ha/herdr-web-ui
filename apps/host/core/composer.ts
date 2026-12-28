@@ -25,7 +25,7 @@ import type { CommandSend } from "../panes/outcome.ts";
 import { commandDataRoute, sendCommandAsData } from "../panes/command-data-send.ts";
 import { processStartedAt } from "../platform/process-start.ts";
 import { isOmpProcess, ompLoadsIntegration } from "../agents/omp/omp.ts";
-import { omoHoldsNow } from "../agents/omo/omo.ts";
+import { isOmoProcess, omoHoldsNow } from "../agents/omo/omo.ts";
 import { OMO_PANE_LABELS, otherAgentProgram, otherReaderBeside } from "./omo-target.ts";
 import { processEnviron } from "../platform/process-env.ts";
 import { CLAUDE_CLEAR_INPUT_KEYS, claudeClearableDraft, claudeInputDraft, claudeInputEmpty, claudeSendAnywayBox } from "../agents/claude/claude-input.ts";
@@ -82,6 +82,28 @@ export const modelSwitchText = (agent: string | null, text: string): string =>
  */
 export const closeBackslash = (agent: string | null, text: string): string =>
   agentDriver(agent).backslashContinuesLine ? text.replace(/\\(\u001b\[201~)?$/, "\\ $1") : text;
+
+const PASTE_OPEN = "\u001b[200~";
+/** A chat or queued message, or a task, as it is typed: one that begins with "!" is words, and no command for the agent's shell, or refused where nobody knows how. `runs`: the agent that takes it, where the pane's label is another one's. In a framed payload it stands behind the opening paste marker. */
+export function messageForBox(agent: string | null, text: string, runs = agent): string {
+  const closed = closeBackslash(agent, text), open = closed.startsWith(PASTE_OPEN) ? PASTE_OPEN : "", words = closed.slice(open.length).trimStart(), before = agentDriver(runs).bangAsWords;
+  if (!words.startsWith("!")) return closed;
+  if (before === undefined) throw new HerdrError("invalid_submit_text", "Not sent: a message that begins with \"!\" may be run as a command here. Put a word before it.");
+  return before === "" ? closed : open + before + words;
+}
+
+/** The agent that would run a message which begins with "!": herdr labels an OmO `claude` while that asks Claude. null where one may be there and nothing tells. */
+export async function runsBang(paneId: string, agent: string | null, text: string, roots?: Awaited<ReturnType<typeof paneProcessRoots>> | null): Promise<string | null> {
+  const { ownsTerminal } = agentDriver(agent);
+  if (!ownsTerminal || !text.trimStart().startsWith("!")) return agent;
+  const { omo, processes } = roots ?? await paneProcessRoots(paneId, agent), own = processes?.foreground_process_group_id;
+  // its own record tells of an OmO that goes by another name
+  if (omo?.held) return "omo";
+  // the one that has the terminal first
+  const programs = [...processes?.foreground_processes ?? []].sort((a, b) => Number(b.pid === own) - Number(a.pid === own)).map(({ argv, argv0, name }) => argv?.length ? argv : [argv0 ?? name ?? ""]);
+  const front = programs.find((argv) => isOmoProcess(argv) || ownsTerminal(argv));
+  return !front ? null : isOmoProcess(front) ? "omo" : agent;
+}
 
 /** How long after its process starts an omp that has not reported is waited for: from cold it takes up to about 20 s. */
 export const OMP_STARTUP_MS = 30_000;
@@ -734,9 +756,11 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
           agent = resolveAgent(pane, typingRoots(roots)).agent;
         }
         const switched = modelSwitchText(agent, text);
-        const sent = closeBackslash(agent, switched);
+        const runs = fromTerminal ? agent : await runsBang(paneId, agent, switched, labelledClaude);
+        inTime();
+        const boxed = (body: string): string => fromTerminal ? closeBackslash(agent, body) : messageForBox(agent, body, runs), sent = boxed(switched);
         sentText = sent;
-        payload = switched === text ? closeBackslash(agent, payload) : sent;
+        payload = switched === text ? boxed(payload) : sent;
         if (pane && agent === "omp") {
           pane = await untilOmpReported(paneId, pane, inTime, options);
           // the last look waited on herdr: the device may have lost its access meanwhile

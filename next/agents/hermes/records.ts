@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import type { Records } from "../agent.ts";
+import { seen } from "../pi/records.ts";
 import { closed, type Json, type Line, PAGE, patched, rowsBefore, stretch, titled, type Told } from "../jsonl.ts";
 
 /** Hermes keeps all conversations in one database, a row for each message. A record is named `<database>#<conversation>`. */
@@ -70,7 +71,7 @@ function typed(content: string, at: number): Told[] {
   const [, skill] = /^\[IMPORTANT: The user has invoked the "([^"\n]+)" skill/.exec(words) ?? [];
   const more = words.split("\n\nThe user has provided the following instruction alongside the skill invocation: ").slice(1).at(-1) ?? /\n\nUser instruction: ([^]*?)\n\n\[Loaded as part of /.exec(words)?.[1] ?? "";
   const files = Array.from(pictures.matchAll(/^\[Image attached at: (.+)\]$/gm), ([, path]) => basename(path!));
-  return content ? [{ type: "user", at, text: skill ? `/${skill} ${more}`.trim() : words, files }] : [];
+  return content ? [{ type: "user", at, text: skill ? `/${skill} ${more}`.trim() : seen(words), files }] : [];
 }
 
 /** What `/undo` took back is not active any more; what was summarized was said all the same. */

@@ -21,7 +21,7 @@ import { agySelectionToSend } from "./agy-redraw.ts";
 import { agyVisit } from "../agents/agy/agy-store.ts";
 import { CLAUDE_DIALOG_POLL_MS, CLAUDE_DIALOG_WAIT_MS, claudeDialogClosed } from "./claude-live-box.ts";
 import { createClaudeStart, type PaneInput } from "./claude-start.ts";
-import { AGENT_PICKER_MESSAGE, type createSubmitText, modelSwitchText, OMP_REPORT_POLL_MS, OMP_STARTUP_MS, ompStartingUntil, pendingFault, pendingIdentity, pendingText } from "./composer.ts";
+import { AGENT_PICKER_MESSAGE, type createSubmitText, messageForBox, modelSwitchText, OMP_REPORT_POLL_MS, OMP_STARTUP_MS, ompStartingUntil, pendingFault, pendingIdentity, pendingText } from "./composer.ts";
 import { maskedPrompt } from "./masked-prompt.ts";
 import { type Client, connectionOf, send } from "./connections.ts";
 import { personConnection } from "./connection-kinds.ts";
@@ -436,8 +436,8 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
     prunePi();
     const receipt: PiTypedReceipt = {
       owner, resumeKey: receiptKey ?? resumeKey(owner, paneId), identity: { ...identity }, anchor,
-      // Pi expands pasted tabs and trims its record, including closeMention's space (#2454).
-      match: piRecordText(text), template,
+      // Pi expands pasted tabs and trims its record, including closeMention's space (#2454), and keeps what makes a "!" words.
+      match: piRecordText(messageForBox(identity.agent, text)), template,
       message: { id: `pi:${crypto.randomUUID()}`, request_id: requestId, text, state: "uncertain", created_at: new Date().toISOString(),
         error: anchor === null
           ? { code: "transcript_unconfirmed", message: "Pi's exact transcript could not be resolved before Enter" }
