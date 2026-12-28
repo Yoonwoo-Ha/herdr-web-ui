@@ -1,5 +1,5 @@
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { coloured, type Token, unmarked } from "../chat/colours.ts";
+import { coloured, onceUnmarked, type Token } from "../chat/colours.ts";
 import { nameOf } from "./files.ts";
 import { byLine, type Line, Lines, Parts } from "./lines.tsx";
 import { t } from "./words.ts";
@@ -10,13 +10,10 @@ export const languageOf = (path: string): string => { const name = nameOf(path).
 export function useColours(path: string, texts: readonly string[], own: RefObject<HTMLElement | null>): Token[][][] | null {
   const [done, setDone] = useState<{ of: readonly string[]; lines: Token[][][] } | null>(null);
   useEffect(() => {
-    const over = new AbortController(), { signal } = over;
-    Promise.all(texts.map((text) => coloured(text, languageOf(path)))).then(async (all) => {
+    const over = new AbortController();
+    Promise.all(texts.map((text) => coloured(text, languageOf(path)))).then((all) => {
       const lines = all.flatMap((tokens) => tokens ? [byLine(tokens)] : []);
-      if (signal.aborted || lines.length !== texts.length) return;
-      await unmarked(() => own.current, signal);
-      if (!signal.aborted) setDone({ of: texts, lines });
-      over.abort();
+      if (lines.length === texts.length) onceUnmarked(() => own.current, over, () => { setDone({ of: texts, lines }); });
     }).catch(() => {});
     return () => { over.abort(); };
   }, [path, texts]);

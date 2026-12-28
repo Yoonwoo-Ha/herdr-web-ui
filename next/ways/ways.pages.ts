@@ -576,6 +576,35 @@ export const PAGE_WAYS: Ways = {
     }
   } },
 
+  "what is marked in a file right as its colours come stays marked, however long the page takes to draw": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    // React draws what it was asked for once a word of its own has come: on a busy machine that is later
+    await page.addInitScript(`{
+      delete Navigator.prototype.serviceWorker;
+      const { postMessage } = MessagePort.prototype;
+      MessagePort.prototype.postMessage = function (...what) { if (window.slow) setTimeout(() => { postMessage.apply(this, what); }, 700); else postMessage.apply(this, what); };
+    }`);
+    let go: (() => void) | undefined;
+    await page.route(/\/assets\/ts-[^/]+\.js$/, async (route) => { await new Promise<void>((done) => { go = done; }); await route.continue(); });
+    const path = "/home/me/shop/first.ts", marked = (): Promise<string> => page.evaluate(() => getSelection()!.toString());
+    pc.files.set(path, "return first;\n\n  color: red;\n\n\nreturn last;\n");
+    await open(fileAt(path));
+    await see(page.locator('[data-n="6"]'));
+    await until(() => go !== undefined);
+    await page.evaluate(() => { Object.assign(window, { slow: true }); });
+    go!();
+    await until(() => page.evaluate(() => performance.getEntriesByType("resource").some((one) => /\/assets\/ts-[^/]+\.js$/.test(one.name) && (one as PerformanceResourceTiming).responseEnd > 0)));
+    await page.waitForTimeout(200);
+    await linesOf(page).evaluate((box) => { const line = (n: number): Text => document.createTreeWalker(box.querySelector(`[data-n="${n}"]`)!, 4).nextNode() as Text; getSelection()!.setBaseAndExtent(line(1), 3, line(6), 3); });
+    const was = await marked();
+    ok(was.startsWith("urn first;") && was.endsWith("ret"), was);
+    await page.waitForTimeout(1_000);
+    equal(await marked(), was);
+    // where they were not found by the time it was marked, they come once it is not
+    await page.evaluate(() => { getSelection()!.removeAllRanges(); });
+    await until(async () => await linesOf(page).locator("span").count() > 0);
+  } },
+
   "code in an answer that is marked before its colours come stays marked": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     await page.addInitScript(() => { Reflect.deleteProperty(Navigator.prototype, "serviceWorker"); });

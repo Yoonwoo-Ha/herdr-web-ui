@@ -1,3 +1,5 @@
+import { flushSync } from "react-dom";
+
 /** The highlighter's word for a language that people name otherwise. */
 const NAMES: Record<string, string> = {
   javascript: "js", jsx: "js", mjs: "js", cjs: "js", typescript: "ts", tsx: "ts", mts: "ts", python: "py", rust: "rs", golang: "go", sh: "bash", shell: "bash", zsh: "bash",
@@ -26,16 +28,19 @@ export async function coloured(code: string, language: string): Promise<Token[] 
 }
 
 /**
- * Once nothing is marked in `own`, nor being marked there. As the colours come its text is drawn anew, and what is marked would then begin
- * and end elsewhere, at the beginning of a line: other text would be copied.
+ * Has `draws` put the colours in once nothing is marked in `own`, nor being marked there. Its text is drawn anew then, and what is marked would begin
+ * and end elsewhere, at the beginning of a line: other text would be copied. It is drawn at once, before anybody can mark something. Not once `over` has ended.
  */
-export const unmarked = (own: () => Element | null, signal: AbortSignal): Promise<void> => new Promise((done) => {
+export function onceUnmarked(own: () => Element | null, over: AbortController, draws: () => void): void {
+  const { signal } = over;
   const look = (): void => {
     const there = own(), chosen = getSelection();
-    if (!there || !(there.matches(":active") || (chosen && !chosen.isCollapsed && chosen.rangeCount > 0 && chosen.getRangeAt(0).intersectsNode(there)))) done();
+    if (signal.aborted || (there && (there.matches(":active") || (chosen && !chosen.isCollapsed && Array.from({ length: chosen.rangeCount }, (_, n) => chosen.getRangeAt(n)).some((range) => range.intersectsNode(there)))))) return;
+    over.abort();
+    flushSync(draws);
   };
-  look();
   document.addEventListener("selectionchange", look, { signal });
   // it is pressed until this is over
   for (const end of ["pointerup", "pointercancel"]) addEventListener(end, () => { setTimeout(look); }, { signal });
-});
+  look();
+}

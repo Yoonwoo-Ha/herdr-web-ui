@@ -4,7 +4,7 @@ import { copy } from "../copy.ts";
 import { Kind, Language } from "../kind.tsx";
 import { SMALL } from "../parts.tsx";
 import { t } from "./words.ts";
-import { coloured, MOST, type Token, unmarked } from "./colours.ts";
+import { coloured, MOST, onceUnmarked, type Token } from "./colours.ts";
 import { later } from "../later.ts";
 import { isDrawing } from "./drawing.tsx";
 import { Linked } from "./linked.tsx";
@@ -58,13 +58,10 @@ function Listing({ code: whole, language, title }: Written) {
   const [wrap, setWrap] = useState(false);
   useEffect(() => {
     if (!language || drawn) return;
-    const over = new AbortController(), { signal } = over;
-    coloured(code, language).then(async (tokens) => {
+    const over = new AbortController();
+    coloured(code, language).then((tokens) => {
       // a language it does not know stays plain
-      if (signal.aborted || !tokens) return;
-      await unmarked(() => box.current, signal);
-      if (!signal.aborted) setDone({ code, tokens });
-      over.abort();
+      if (tokens) onceUnmarked(() => box.current, over, () => { setDone({ code, tokens }); });
     }).catch(() => {});
     return () => { over.abort(); };
   }, [code, language, drawn]);
