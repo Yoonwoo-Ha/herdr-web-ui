@@ -1,8 +1,7 @@
 import { expect, it } from "bun:test";
-import { arrival, type Known } from "./earlier-link.ts";
+import { arrival } from "./earlier-link.ts";
 
-const known: Known = { listed: () => false };
-const shows = (address: string, knows: Partial<Known> = {}): string => arrival(new URL(address, "https://pc.example").search, { ...known, ...knows });
+const shows = (address: string): string => arrival(new URL(address, "https://pc.example").search);
 
 it("knows the new screen of every link of today's that one can show", () => {
   expect([
@@ -12,16 +11,16 @@ it("knows the new screen of every link of today's that one can show", () => {
     "/?pane=w1%3Ap2&view=chat&file=notes%2Fa%20b.md",
     "/?ws=w1-shop", "/?machine=desk&pane=w1%3Ap2", "/?ws=w1-shop&pane=w1%3Ap2&settings=alerts",
   ].map((address) => shows(address))).toEqual([
-    "/", "/", "/", "/",
+    "/", "/", "/", "/pc/hatch/",
     "/pane/w1%3Ap2?ws=w1", "/pc/build%20box/pane/w1%3Ap2/terminal?ws=w1-shop", "/pane/w1%3Ap2",
     "/pane/w1%3Ap2/file/notes%2Fa%20b.md",
     "/?ws=w1-shop", "/pc/desk/pane/w1%3Ap2?ws=", "/pane/w1%3Ap2?ws=w1-shop&settings=alerts",
   ]);
 });
 
-it("opens a PC of the browser's own account or pairings there once their list has it", () => {
-  const [nas, desk] = ["0123456789abcdef0123456789abcdef", "f".repeat(32)] as const, to = (id: string) => shows(`/?machine=shell-pc-${id}&ws=w1-shop&pane=w1%3Ap2&view=terminal`, { listed: (server) => server === nas });
-  expect([to(nas), to(desk)]).toEqual([`/pc/${nas}/pane/w1%3Ap2/terminal?ws=w1-shop`, "/"]);
+it("leads to the PC of the browser's own account or pairings that a link names, whether the list has it or not", () => {
+  const nas = "0123456789abcdef0123456789abcdef";
+  expect(["&ws=w1-shop&pane=w1%3Ap2&view=terminal", "&pane=w1%3Ap2", "&new=workspace&cwd=%2Fsrv"].map((rest) => shows(`/?machine=shell-pc-${nas}${rest}`))).toEqual([`/pc/${nas}/pane/w1%3Ap2/terminal?ws=w1-shop`, `/pc/${nas}/pane/w1%3Ap2?ws=`, `/pc/${nas}/new?cwd=%2Fsrv`]);
 });
 
 it("opens the corresponding settings page, including its old names, and an empty workspace form", () => {
@@ -46,7 +45,7 @@ it("leads to the group of the settings that a link names, also where it has anot
 });
 
 it("opens a file in a page of its own, at its line and on its PC", () => {
-  expect(["/?read=%2Fsrv%2Fa%20b.md&machine=local", "/?read=~%2Fa.ts%23L12&machine=hatch", `/?read=%2Fa.md&machine=shell-pc-${"f".repeat(32)}`, "/?read=+&machine=local", /* a name may end so */ "/?read=%2Fa.md+"].map((address) => shows(address))).toEqual(["/file/%2Fsrv%2Fa%20b.md", "/pc/hatch/file/~%2Fa.ts%23L12", "/", "/", "/file/%2Fa.md%20"]);
+  expect(["/?read=%2Fsrv%2Fa%20b.md&machine=local", "/?read=~%2Fa.ts%23L12&machine=hatch", `/?read=%2Fa.md&machine=shell-pc-${"f".repeat(32)}`, "/?read=+&machine=local", /* a name may end so */ "/?read=%2Fa.md+"].map((address) => shows(address))).toEqual(["/file/%2Fsrv%2Fa%20b.md", "/pc/hatch/file/~%2Fa.ts%23L12", `/pc/${"f".repeat(32)}/file/%2Fa.md`, "/", "/file/%2Fa.md%20"]);
 });
 
 it("opens a file that a link names by its whole path, also without a pane", () => {

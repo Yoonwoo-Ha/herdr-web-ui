@@ -23,12 +23,6 @@ function placeOf(section: string): { page: string; group?: string } | null {
 }
 const OWN = "shell-pc-";
 
-/** What this device knows of what a link names. */
-export interface Known {
-  /** Whether the list has this PC, which the browser reaches by itself. */
-  listed: (server: string) => boolean;
-}
-
 /** Whether `search` is that of a link of the earlier client. */
 export const isEarlier = (search: string): boolean => { const want = new URLSearchParams(search); return NAMES.some((name) => want.has(name)); };
 
@@ -41,10 +35,9 @@ function newWork(want: URLSearchParams): string | null {
 }
 
 /** The screen that shows what a link of the earlier client did, or the nearest one. With the workspace that it names beside the pane, by which the screens see whether it is still the same one (next/client/linked.ts). */
-export function arrival(search: string, { listed }: Known): string {
+export function arrival(search: string): string {
   const want = new URLSearchParams(search);
   const named = want.get("machine") || "local", machine = named.startsWith(OWN) ? named.slice(OWN.length) : named, pane = want.get("pane"), file = want.get("file");
-  if (machine !== named && !listed(machine)) return "/";
   const pc = machine === "local" ? "" : `/pc/${encodeURIComponent(machine)}`, ws = want.get("ws"), settings = want.get("settings"), create = want.get("new");
   const read = want.get("read");
   if (read?.trim()) return `${pc}/file/${encodeURIComponent(read)}`;
@@ -59,7 +52,7 @@ export function arrival(search: string, { listed }: Known): string {
   }
   // by its whole path a file needs no pane
   if (!pane && file && /^(?:\/|[A-Za-z]:[\\/])/.test(file)) return `${pc}/file/${encodeURIComponent(file)}`;
-  if (!pane && !ws) return "/";
+  if (!pane && !ws) return `${pc}/`;
   // Resolve the workspace before laying settings over it. Even without a workspace name, a remote pane may need
   // the earlier screens if its PC is still on an older Ovis.
   const at = pane ? `pane/${encodeURIComponent(pane)}${file ? `/file/${encodeURIComponent(file)}` : want.get("view") === "terminal" ? "/terminal" : ""}` : "";

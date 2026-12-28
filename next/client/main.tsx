@@ -116,8 +116,11 @@ function App({ all, useNews, outbox, drafts, read, workspaceLink }: { all: Pcs; 
   useSyncExternalStore(subscribeSettings, keysNow);
   const narrow = useNarrow();
   const find = (path: string) => SCREENS.flatMap(([pattern, Screen]) => { const at = match(pattern, path); return at ? [{ Screen, at, path }] : []; })[0];
-  const here = find(path), begins = set === undefined ? null : NEW.reduce<Record<string, string> | null>((at, pattern) => at ?? match(pattern, set), null);
-  const shown = here ?? (narrow ? find(recall(LAST) ?? "") : undefined);
+  /** The address names a PC that the list does not have, or not yet: nothing of another one comes in its place. */
+  const unlisted = pcIn(path) !== "" && !views.some(({ address }) => address === pcIn(path));
+  // that of the PC alone says so as that of a pane there does, once the list is here
+  const here = find(path) ?? (unlisted && ownOf(views).seen !== null ? find(`${pcIn(path)}/pane/-`) : undefined), begins = set === undefined ? null : NEW.reduce<Record<string, string> | null>((at, pattern) => at ?? match(pattern, set), null);
+  const shown = here ?? (narrow && !unlisted ? find(recall(LAST) ?? "") : undefined);
 
   // whoever looks at a pane when it ends goes to the one beside it, or to the next if that ends before they are there. The browser may take a moment, in which the pane is drawn as it was whatever else is told: or all that stands around it would be taken away and made anew
   const stood = useRef<{ key: string; views: readonly PcView[]; pc: PcView; pane: string; /** Where it leads, once it does, and whether that is somebody's own doing. */ next?: string; mine?: boolean }>(undefined), [, again] = useState(0);
@@ -136,7 +139,7 @@ function App({ all, useNews, outbox, drafts, read, workspaceLink }: { all: Pcs; 
   useLayoutEffect(() => {
     if (finding.current && here && pc?.connection === "live" && !pcOf(pc)?.problem && paneOf(pc, here.at["pane"]!)) finding.current = false;
   });
-  const seeks = !finding.current && (narrow ? isFresh : !shown || (came && (missing || isAway(views, pc!))));
+  const seeks = !finding.current && !unlisted && (narrow ? isFresh : !shown || (came && (missing || isAway(views, pc!))));
   const [waited, setWaited] = useState(false);
   const last = seeks ? lastLooked(views, narrow || !waited, !narrow) : undefined;
   const waits = seeks && !narrow && last === undefined && !waited && lastLooked(views, false) !== undefined;
@@ -202,7 +205,8 @@ function App({ all, useNews, outbox, drafts, read, workspaceLink }: { all: Pcs; 
   const [ready, setReady] = useState(false);
   useEffect(() => { const timer = setTimeout(() => setReady(true), 1_000); return () => clearTimeout(timer); }, []);
   const address = at["pc"] ?? "", chosen = at["pane"] === undefined ? undefined : `${address}|${at["pane"]}`;
-  useEffect(() => { if (here && chosen !== undefined) view(chosen); });
+  // of a PC that is not in the list nothing was looked at
+  useEffect(() => { if (here && pc && chosen !== undefined) view(chosen); });
   // today's Ovis and its alerts have herdr's own id of a pane that went to another workspace: the address is made that of the pane. Once it has shown a pane it is that one's, also when that is closed
   const [had] = useState(() => new Set<string>()), of = pcs.find((pc) => pc.address === address), asked = here && of && at["pane"];
   useLayoutEffect(() => {
@@ -228,7 +232,7 @@ function App({ all, useNews, outbox, drafts, read, workspaceLink }: { all: Pcs; 
     if (turns && of) go(linkTo(of, at["pane"]!), true);
   });
   // before the list is drawn, whose link to this pane leads to the face one sees
-  if (!turns && shown?.Screen === PaneScreen && !(of && at["face"] !== "terminal" && paneOf(of, at["pane"]!)?.agent === null)) seenWith(address, at["pane"]!, at["face"] ?? "");
+  if (!turns && of && shown?.Screen === PaneScreen && !(at["face"] !== "terminal" && paneOf(of, at["pane"]!)?.agent === null)) seenWith(address, at["pane"]!, at["face"] ?? "");
   const newSpace = usePlus(pcs, chosen);
   const list = (hide?: () => void) => <Held as="list"><PullsHere pcs={pcs}><List {...given} chosen={chosen} hide={hide} newSpace={newSpace} /></PullsHere></Held>;
   const screen = shown ? <Held of={`${!here} ${shown.path}`} as="screen"><PullsHere pcs={pcs}><shown.Screen {...given} /></PullsHere></Held> : <main className="pane flex h-full bg-panel"><p className="m-auto p-8 text-center text-dim"><Nothing pcs={pcs} /></p></main>;

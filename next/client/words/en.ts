@@ -14,7 +14,7 @@ export const words = {
   pcs: "PCs", pcsNow: (name: string) => `PCs: ${name}`, addPc: "Add a PC", managePcs: "Manage PCs", otherPcs: "Other PCs in the app", sortAgents: "Sort agents",
   muted: "Alerts muted", planOf: (done: number, total: number) => `Plan: ${done} of ${total} done`, detached: "Detached HEAD",
   orders: { state: "Priority", workspace: "Grouped by workspace", waiting: "Waiting first", activity: "Activity", name: "Name" },
-  gone: "This terminal is not open any more.", pick: "Pick an agent on the left.", noneOpen: "Nothing is open on this PC.", toLast: "Open the last one",
+  noPc: "This link's PC is not set up here.", gone: "This terminal is not open any more.", pick: "Pick an agent on the left.", noneOpen: "Nothing is open on this PC.", toLast: "Open the last one",
   more: "More", chosen: "Chosen", nextWaiting: "Open the next one that waits", toFace: { terminal: "Switch to the terminal", chat: "Switch to the chat" }, copyLink: "Copy link", openInOld: "Open in the old Ovis", recoverUnsent: "Recover unsent text",
   pullRequests: "Pull requests", pulls: (n: number, state: string) => `${n} pull requests, first: ${state}`, pullState: { failing: "Checks fail", changes: "Changes requested", pending: "Checks are running", open: "Open", draft: "Draft", other: "State not known", merged: "Merged", closed: "Closed" },
   needYou: (n: number) => n === 1 ? "1 needs you" : `${n} need you`,

@@ -1974,9 +1974,9 @@ export const MENU_WAYS: Ways = {
     without(pc, "hatch");
     await gone(hatch);
     await stands(page, "/pane/count/terminal");
-    // who opens it later, as from an alert, is told
+    // who opens it later, as from an alert, is told, and by what is so: the PC is gone, whatever its terminals do
     await page.evaluate("document.body.append(Object.assign(document.createElement('a'), { id: 'to', href: '/pc/hatch/pane/copy/terminal' })); document.getElementById('to').click()");
-    await see(page.getByText("This terminal is not open any more."));
+    await see(page.getByText("This link's PC is not set up here."));
     await stands(page, "/pc/hatch/pane/copy/terminal");
   } },
 

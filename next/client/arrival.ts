@@ -1,13 +1,9 @@
 import { TODAY, VISIT } from "../protocol/first.ts";
 import { arrival, isEarlier } from "./earlier-link.ts";
-import { recall } from "./remember.ts";
 import { FORMER, leadsIn, SERVED } from "./way.ts";
 
 const FORMERLY = new RegExp(`^${FORMER}(?=/|$)`);
 const kept = (key: string): string | null => { try { return sessionStorage.getItem(key); } catch { return null; } };
-const known = {
-  listed: (server: string): boolean => recall("ovis:next-pcs")?.includes(`"server_id":"${server}"`) === true,
-};
 
 /**
  * Where these screens show what stands at `href`: they stood at /next before, and links, bookmarks and alerts of the
@@ -22,7 +18,7 @@ export function arrivalOf(href: string): string {
     said.delete(TODAY);
     return `/${asks ? said.size > 0 ? `?${said.toString()}` : "" : search}${hash}`;
   }
-  const to = arrival(search, known), code = new URLSearchParams(search).get("pair");
+  const to = arrival(search), code = new URLSearchParams(search).get("pair");
   return `${to}${code === null ? "" : `${to.includes("?") ? "&" : "?"}pair=${encodeURIComponent(code)}`}${hash}`;
 }
 

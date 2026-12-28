@@ -14,7 +14,7 @@ export const words: Words = {
   pcs: "电脑", pcsNow: (name) => `电脑：${name}`, addPc: "添加电脑", managePcs: "管理电脑", otherPcs: "应用中的其他电脑", sortAgents: "排序 Agent",
   muted: "提醒已静音", planOf: (done, total) => `计划：已完成 ${done}/${total}`, detached: "游离 HEAD",
   orders: { state: "按优先级", workspace: "按工作区分组", waiting: "等待的优先", activity: "按活动", name: "按名称" },
-  gone: "此终端已不再打开。", pick: "请在左侧选择一个 Agent。", noneOpen: "此电脑上没有打开任何内容。", toLast: "打开上次查看的内容",
+  noPc: "此处未设置该链接指定的电脑。", gone: "此终端已不再打开。", pick: "请在左侧选择一个 Agent。", noneOpen: "此电脑上没有打开任何内容。", toLast: "打开上次查看的内容",
   more: "更多", chosen: "已选择", nextWaiting: "打开下一个需要回应的窗格", toFace: { terminal: "切换到终端", chat: "切换到聊天" }, copyLink: "复制链接", openInOld: "在旧版 Ovis 中打开", recoverUnsent: "恢复未发送的文本",
   pullRequests: "拉取请求", pulls: (n, state) => `${n} 个拉取请求，首个：${state}`, pullState: { failing: "检查失败", changes: "已请求更改", pending: "正在检查", open: "进行中", draft: "草稿", other: "状态未知", merged: "已合并", closed: "已关闭" },
   needYou: (n) => `${n} 个需回应`,
