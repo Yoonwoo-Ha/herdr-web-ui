@@ -8,7 +8,7 @@ import { AskedMenu, type Subject, useAsked } from "../asked.tsx";
 import type { Drafts } from "../drafts.ts";
 import { assign, goneIn } from "../group-edit.ts";
 import { groupNameOf, groupsNow, keyIn, NOT_REGROUPED, unread } from "../groups.ts";
-import { asSettled, lockedBy } from "../locks.ts";
+import { isLocked, keepsLocks, lockedBy } from "../locks.ts";
 import { apart, type Choice } from "../more.tsx";
 import type { PcView } from "../pc.ts";
 import { isOn, linkToNew, ownOf, paneOf, panesOf, pcOf, pinsIn, tabOf, tabsOf, todays, workspacesOf } from "../pcs.ts";
@@ -53,7 +53,7 @@ export function ListMenu({ pcs, list, drafts, chosen, isOpen, fold, tree, write 
   const workspace = pc && workspacesOf(pc).find((one) => kind === "agent" ? one.panes.includes(id) : one.id === id), folds = tree && !pane && pc && workspace && panesOf(pc, workspace).some((one) => one.agent);
   const shown = chosen?.startsWith(`${address}|`) ? chosen.slice(address!.length + 1) : undefined, layout = useLayout(ownOf(pcs), pc, workspace, pc && shown !== undefined ? paneOf(pc, shown) : undefined, drafts);
   const [ofPc, tell, asksOfPc] = usePcChoices(pcs, layout, write), picked = usePicked(pcs, list, chosen, drafts);
-  const pins = pinsIn(pcs).filter(({ on }) => on === pc).map(asSettled), under = pc && workspace ? treeOf(workspacesOf(pc)).find((branch) => branch.workspace === workspace)?.under ?? [] : [], open = pc && workspace && isOpen?.(pc, workspace);
+  const pins = pinsIn(pcs).filter(({ on }) => on === pc), under = pc && workspace ? treeOf(workspacesOf(pc)).find((branch) => branch.workspace === workspace)?.under ?? [] : [], open = pc && workspace && isOpen?.(pc, workspace);
 
   const [failed, setFailed] = useState<string | null>(null), given = useRef<{ peers: Parameters<typeof ordersRows>[1]; put: Parameters<typeof ordersRows>[2] }>(undefined), searching = isOpen === undefined;
   const placeOf = (menu: string): [pc: PcView, id: string] | null => { const [, address, id] = /^workspace:([^|]*)\|(.*)$/s.exec(menu) ?? [], on = pcs.find((one) => one.address === address); return on ? [on, id!] : null; };
@@ -129,8 +129,8 @@ export function ListMenu({ pcs, list, drafts, chosen, isOpen, fold, tree, write 
       ...its !== undefined && groups.names.includes(its) ? [{ icon: FolderOutput, label: words.leaveGroup(its), act: () => regroup(null) }] : [],
     ];
     // a PC calls for those behind it too, and knows each pane as today's Ovis does
-    const itself = isReached(pc.address), lockable = pins.find((one) => (one.pc === undefined || one.locked) && one.kind === "pane" && one.id === todays(pane)), own = pane.agent ? [...pinned("pane", todays(pane), words.pinAgent, words.unpinAgent),
-      ...lockable && layout.lock && (lockable.locked || all["agentLocks"] === true) ? [{ id: "lock", icon: lockable.locked ? LockOpen : Lock, label: lockable.locked ? words.unlockAgent : words.lockAgent, act: () => layout.lock!(lockable, !lockable.locked) }] : [], ...moves, { id: "quiet", icon: pane.quiet ? Bell : BellOff, label: pane.quiet ? words.unmute : words.mute, act: () => void tell(`${itself ? pc.address : ""}/v1/mute`, "POST", { pane: todays(pane), on: !pane.quiet, ...!itself && { pc: pc.id! } } satisfies Mute) }] : [];
+    const itself = isReached(pc.address), locked = isLocked(pc, pane), isPinned = pins.some((one) => one.kind === "pane" && one.id === todays(pane)), own = pane.agent ? [...pinned("pane", todays(pane), words.pinAgent, words.unpinAgent),
+      ...layout.may && (locked || (isPinned && all["agentLocks"] === true)) ? [{ id: "lock", icon: locked ? LockOpen : Lock, label: locked ? words.unlockAgent : words.lockAgent, ...!locked && !keepsLocks(pc) && { off: true, hint: words.olderOvis }, act: () => layout.lock(pane, !locked) }] : [], ...moves, { id: "quiet", icon: pane.quiet ? Bell : BellOff, label: pane.quiet ? words.unmute : words.mute, act: () => void tell(`${itself ? pc.address : ""}/v1/mute`, "POST", { pane: todays(pane), on: !pane.quiet, ...!itself && { pc: pc.id! } } satisfies Mute) }] : [];
     const ofTab: Choice[] = tab ? [
       ...pane.agent ? picked.beside(`${pc.address}|${pane.id}`) : [],
       ...toWorkspace(pc, layout, workspace, tab, pane.title),

@@ -31,7 +31,7 @@ export class Names {
     this.#topics = topics;
     const bare = new Map<string, string>();
     this.bare = bare;
-    return found.map(({ given, titled: _titled, terminal, ...pane }) => {
+    return found.map(({ given, titled: _titled, terminal, made: _made, ...pane }) => {
       const topic = topics.get(pane.id)?.topic, tab = tabs.find(({ shape }) => panesIn(shape).includes(pane.id));
       // beside an agent a terminal is not what its tab was named for
       const byTab = tab && (pane.agent || "pane" in tab.shape) ? tab.name : null;

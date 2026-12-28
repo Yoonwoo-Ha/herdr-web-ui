@@ -7,6 +7,7 @@ import { Called } from "./called.ts";
 import { Chats } from "./chats.ts";
 import { Names } from "./names.ts";
 import type { Limits } from "./limits.ts";
+import { Locks } from "./locks.ts";
 import { Pulls } from "./pulls.ts";
 import { Questions } from "./questions.ts";
 import { Rests } from "./rests.ts";
@@ -48,10 +49,10 @@ export class List {
   /** By pane, until when it is looked at because something was typed into it. */
   #expected = new Map<string, number>();
 
-  constructor(private readonly runtime: Runtime, name: string, private readonly everyMs = 1_000, private readonly chats = new Chats(runtime), private readonly questions = new Questions(runtime, chats), private readonly rests = new Rests(runtime, chats), private readonly limits: Limits | null = null, private readonly known: (pane: string) => Pick<Pane, "quiet" | "finish" | "parent" | "context" | "plan" | "page" | "handed"> = () => ({}), private readonly told: () => Pick<Pc, "run" | "server" | "others" | "usage" | "stopped" | "settings" | "only_marks" | "browses" | "pages"> = () => ({}), private readonly asksPulls: () => boolean = () => true) {
+  constructor(private readonly runtime: Runtime, name: string, private readonly everyMs = 1_000, private readonly chats = new Chats(runtime), private readonly questions = new Questions(runtime, chats), private readonly rests = new Rests(runtime, chats), private readonly limits: Limits | null = null, private readonly known: (pane: string) => Pick<Pane, "quiet" | "finish" | "parent" | "context" | "plan" | "page" | "handed"> = () => ({}), private readonly told: () => Pick<Pc, "run" | "server" | "others" | "usage" | "stopped" | "settings" | "only_marks" | "browses" | "pages"> = () => ({}), private readonly asksPulls: () => boolean = () => true, readonly locks: Locks = new Locks(null)) {
     this.#pulls = new Pulls(chats);
     this.#called = new Called(chats);
-    this.#pc = { kind: "pc", name, runtime: runtime.kind, version: null, problem: null, workspaces: [], looks: true };
+    this.#pc = { kind: "pc", name, runtime: runtime.kind, version: null, problem: null, workspaces: [], looks: true, locks: true };
   }
 
   /** Somebody who is told now has the accounts shown. */
@@ -156,17 +157,18 @@ export class List {
       }
       const [placed, rested, chats] = await Promise.all([this.runtime.elsewhere ? workspaces.map((workspace) => ({ ...workspace, worktrees: undefined })) : this.#repos.place(workspaces), this.#ask(this.#called.of(named, bare, turns), marks).then((panes) => this.rests.of(panes, turns)), this.chats.marks(found.map(({ id }) => id))]), first = this.#pc.version === null;
       this.#pc = { ...this.#pc, version, problem: null, off: undefined, workspaces: workspaces.map(({ id }) => id), logout, lost, front, ...this.told() };
+      this.locks.reads(found, (id) => [...tabs.filter(({ shape }) => panesIn(shape).includes(id)), ...workspaces.filter(({ panes }) => panes.includes(id))].map((one) => one.id));
       const here = new Set(found.map(({ id }) => id));
       // herdr tells of a closed tab, not of its panes: the host may still name one that ended with it
-      const known = ({ id, parent }: Pane): Partial<Pane> => {
-        const { parent: opened, ...all } = this.#hears(id);
-        return { ...all, ...!parent && opened && here.has(opened) ? { parent: opened } : {} };
+      const known = (pane: Pane): Partial<Pane> => {
+        const { id, parent } = pane, { parent: opened, ...all } = this.#hears(id);
+        return { ...all, ...this.locks.has(pane) && { locked: true as const }, ...!parent && opened && here.has(opened) ? { parent: opened } : {} };
       };
       this.#take([this.#pc, ...this.runtime.elsewhere || !this.asksPulls() ? placed : this.#pulls.place(placed, new Map(found.flatMap(({ id, agent, terminal }) => agent ? [[id, `${marks.get(id)} ${terminal}`]] : []))), ...tabs, ...rested.map((pane) => ({ ...pane, ...chats.has(pane.id) ? { chat: chats.get(pane.id)! } : {}, ...known(pane) })), ...this.#asking.values(), ...this.limits?.now() ?? []], first);
     } catch (error) {
       // what was known stays: a runtime that restarts must not empty anybody's list
       this.#pc = { ...this.#pc, problem: error instanceof Error ? error.message : String(error), off: this.#isOff(error) || undefined, ...this.told() };
-      const now = (pane: Pane): Pane => { const { quiet, finish, context, plan, page, handed } = this.#hears(pane.id); return { ...pane, quiet, finish, context, plan, page, handed }; };
+      const now = (pane: Pane): Pane => { const { quiet, finish, context, plan, page, handed } = this.#hears(pane.id); return { ...pane, quiet, finish, context, plan, page, handed, locked: this.locks.has(pane) || undefined }; };
       this.#take([this.#pc, ...[...this.#entities.values()].map(({ entity }) => entity.kind === "pane" ? now(entity) : entity).filter(({ kind }) => kind !== "pc" && kind !== "limit"), ...this.limits?.now() ?? []]);
     }
   }

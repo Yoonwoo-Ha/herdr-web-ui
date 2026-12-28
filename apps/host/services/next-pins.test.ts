@@ -1,22 +1,20 @@
 import { expect, test } from "bun:test";
 import { LOCAL_MACHINE } from "../../../packages/protocol/machines.ts";
 import type { SharedPreferences } from "../../../packages/protocol/preferences.ts";
-import { carryPin, nextPins } from "./next-pins.ts";
+import { carryPin, lockedBefore, nextPins } from "./next-pins.ts";
 
-test("a pin keeps its place until it is taken away, and what is gone or locked is told apart", () => {
+test("a pin keeps its place until it is taken away, and what is gone is told apart", () => {
   const kept: SharedPreferences = { revision: 1, settings: { agentLocks: true, lockedAgents: ["local:w1:p1", "local:w5:p1"] }, pins: ["far:workspace:w1", "local:w1:p1", "no pin", "local:w9:p9"] };
   const pins = nextPins({ get: () => kept, set: ({ settings, pins }) => { kept.pins = pins!; Object.assign(kept.settings, settings); } }), gone = ({ id }: { id: string }) => id === "w9:p9";
   pins.pin({ kind: "workspace", id: "w2" }, true, () => false);
   pins.pin({ kind: "pane", id: "w1:p1" }, true, gone);
-  expect(pins.all()).toEqual([{ pc: "far", kind: "workspace", id: "w1" }, { kind: "pane", id: "w1:p1", locked: true }, { kind: "workspace", id: "w2" }]);
+  expect(pins.all()).toEqual([{ pc: "far", kind: "workspace", id: "w1" }, { kind: "pane", id: "w1:p1" }, { kind: "workspace", id: "w2" }]);
   pins.pin({ pc: "far", kind: "workspace", id: "w1" }, false, gone);
   // what this one cannot read is somebody else's
   expect(kept.pins).toEqual(["local:w1:p1", "no pin", "local:workspace:w2"]);
   // whoever has the pane w5:p1 now was never locked
   expect(kept.settings.lockedAgents).toEqual(["local:w1:p1"]);
-  expect(() => { pins.pin({ kind: "pane", id: "w1:p1" }, false, gone); }).toThrow("locked");
   // one that is pinned again is not locked by what it was before
-  kept.settings.agentLocks = false;
   pins.pin({ kind: "pane", id: "w1:p1" }, false, gone);
   pins.pin({ kind: "pane", id: "w1:p1" }, true, gone);
   expect([pins.all(), kept.settings.lockedAgents]).toEqual([[{ kind: "workspace", id: "w2" }, { kind: "pane", id: "w1:p1" }], []]);
@@ -39,12 +37,11 @@ test("one that is pinned goes before another or behind all, and only while both 
   expect(kept.pins).toEqual(["no pin", "local:w1:p1", "local:workspace:w1", "far:workspace:w1"]);
 });
 
-test("an agent of another PC is not locked here, and its pin can be taken away with the lock that today's Ovis kept", () => {
-  const kept: SharedPreferences = { revision: 1, settings: { agentLocks: true, lockedAgents: ["far:w1:p1", "local:w1:p1"] }, pins: ["far:w1:p1", "local:w1:p1"] };
-  const pins = nextPins({ get: () => kept, set: ({ settings, pins }) => { if (pins) kept.pins = pins; Object.assign(kept.settings, settings); } });
-  expect(pins.all()).toEqual([{ pc: "far", kind: "pane", id: "w1:p1" }, { kind: "pane", id: "w1:p1", locked: true }]);
-  pins.pin({ pc: "far", kind: "pane", id: "w1:p1" }, false, () => false);
-  expect([kept.pins, kept.settings.lockedAgents]).toEqual([["local:w1:p1"], ["local:w1:p1"]]);
+test("of what today's Ovis has locked only pinned agents of this PC are taken over, while its setting is on", () => {
+  const kept: SharedPreferences = { revision: 1, settings: { agentLocks: true, lockedAgents: ["far:w1:p1", "local:w1:p1", "local:w3:p1", 1] }, pins: ["far:w1:p1", "local:w1:p1"] }, before = () => lockedBefore({ get: () => kept, set: () => {} });
+  expect(before()).toEqual(["w1:p1"]);
+  kept.settings.agentLocks = false;
+  expect(before()).toEqual([]);
 });
 
 test("an agent stays pinned and locked under the id it gets, and no other is by that", () => {

@@ -62,6 +62,8 @@ export const Pc = z.object({
   stopped: z.optional(Stopped),
   /** It looks itself whether closing something cuts anything off (`Change.resting`), which an older one does not. */
   looks: z.optional(z.literal(true)),
+  /** It keeps itself which of its agents are locked (`Pane.locked`), which an older one does not. */
+  locks: z.optional(z.literal(true)),
   /** What somebody chose there for all their devices, by the names today's settings have. What nobody chose is not among it. */
   settings: z.optional(z.looseObject({})),
   /** The pane that herdr's own window has in front. */
@@ -181,6 +183,8 @@ export const Pane = z.object({
   suggestion: z.optional(z.string()),
   /** The person wants no alerts of it, on any device. */
   quiet: z.optional(z.boolean()),
+  /** Somebody locked its agent: this PC ends it for no device. */
+  locked: z.optional(z.literal(true)),
   /**
    * Whose its finish is, where another agent has part in it. `held`: that one gave it the work and has its report, and is
    * to finish later. `told`: it has finished too, so nobody need hear of this one. `long`: this one finishes for those it

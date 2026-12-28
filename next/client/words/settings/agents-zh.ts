@@ -73,7 +73,7 @@ export const agentsWords: AgentsSettingsWords = {
   experimental: {
     groupName: (group) => `分组名称：${group}`, newGroup: "新分组", addGroup: "添加分组", removeGroup: (group) => `删除分组“${group}”`, groupUp: (group) => `将分组“${group}”上移`, groupDown: (group) => `将分组“${group}”下移`,
     agentsHeading: "Agent", agentLocks: "锁定已固定的 Agent",
-    agentLocksDesc: "在已固定 Agent 的菜单中添加“锁定 Agent”。之后在任何设备上，Ovis 都无法关闭已锁定 Agent 的窗格、标签页或工作区；通过 herdr 本身或脚本仍可关闭。暂时无法锁定其他电脑上的 Agent。",
+    agentLocksDesc: "在已固定 Agent 的菜单中添加“锁定 Agent”。之后在任何设备上，Ovis 都无法关闭已锁定 Agent 的窗格、标签页或工作区；通过 herdr 本身或使用 herdr 的脚本仍可关闭。herdr 或电脑重新启动后，锁定即解除。要锁定其他电脑上的 Agent，那台电脑上的 Ovis 也需要支持此功能。",
     opencodeParentEnds: "OpenCode：由父会话判断子 Agent 是否结束",
     opencodeParentEndsDesc: "在所有设备上，OpenCode 的子 Agent 会一直算作运行中，直到启动它的会话得知它已结束，而不是一空闲就算结束。关闭时，由子 Agent 自身的状态决定。",
     ompHeldFiles: "OMP（macOS 上的 herdr-core）：从打开的会话读取聊天",

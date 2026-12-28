@@ -7,7 +7,7 @@ import type { Hub, UsageAccount, UsageReport } from "../protocol/usage.ts";
 import { panesIn } from "../protocol/shape.ts";
 import { NO_CONNECTION, PAGE_HOST, PAGE_POLICY } from "../protocol/page.ts";
 import { Find, type Found, type Lined, Lines } from "../protocol/old-lines.ts";
-import { Again, type Agents, type AgentUpdate, type AgentUpdates, type AlertKey, Answer, type AsideAnswer, type AsideQuestion, type Begun, Change, type Cuts, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Entity, type Entry, type Event, type Failure, type Finds, type Folder, type HeldPages, isSaid, keyOf, Late, Later, limitIn, type Load, Look, Message, type ModelChange, type Models, Mute, type NamedFiles, type Notices, type Pane, type Pc, type Pin, type Piece, PinChange, type Question, type Receipt, RunAgentUpdate, type Runs, type Shape, type Tab, type Task, Told, type Work, type Workspace, type Worktrees, type Writing, type Viewing as OfView } from "../protocol/v1.ts";
+import { Again, type Agents, type AgentUpdate, type AgentUpdates, type AlertKey, Answer, type AsideAnswer, type AsideQuestion, type Begun, Change, type Cuts, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Entity, type Entry, type Event, type Failure, type Finds, type Folder, type HeldPages, isSaid, keyOf, Late, LockChange, Later, limitIn, type Load, Look, Message, type ModelChange, type Models, Mute, type NamedFiles, type Notices, type Pane, type Pc, type Pin, type Piece, PinChange, type Question, type Receipt, RunAgentUpdate, type Runs, type Shape, type Tab, type Task, Told, type Work, type Workspace, type Worktrees, type Writing, type Viewing as OfView } from "../protocol/v1.ts";
 import { type Browsing, ScriptedBrowser } from "./browser.ts";
 import { ScriptedTerminal, type Viewing } from "./terminal.ts";
 import { accessOf, createDevicesState, handleDevicesApi } from "./server-devices.ts";
@@ -98,7 +98,9 @@ export class ScriptedPc {
   /** Panes that it knows to be locked, though its list has not told of it. */
   readonly guards = new Set<string>();
   /** Its list tells of a new lock only once the way puts it there. */
-  pinsLate = false;
+  locksLate = false;
+  /** What it was asked to lock, and to let go of. */
+  readonly lockings: LockChange[] = [];
   preferences403 = false;
   readonly preferencesPut: Record<string, unknown>[] = [];
   readonly preferencesPuts: { settings: Record<string, unknown>; expected_revision?: number | undefined }[] = [];
@@ -449,6 +451,13 @@ export class ScriptedPc {
       if (on && before !== undefined && (at < 0 || others.length === now.pins!.length)) return Response.json({ error: { code: "failed", message: "This is not pinned any more" } }, { status: 500 });
       this.put({ ...now, pins: on ? others.toSpliced(at, 0, pin) : others });
       return before === undefined ? new Response(null, { status: 204 }) : Response.json({ placed: true });
+    }
+    if (path === "/v1/lock") {
+      const { pane, on } = LockChange.parse(await request.json());
+      this.lockings.push({ pane, on });
+      if (on) this.guards.add(pane); else this.guards.delete(pane);
+      if (!this.locksLate) this.change(pane, { locked: on || undefined });
+      return new Response(null, { status: 204 });
     }
     if (path === "/v1/mute") {
       const { pane, pc = "", on } = Mute.parse(await request.json());
@@ -1042,9 +1051,9 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
           const entity = target.entities.get("pc") as Pc | undefined;
           if (entity) {
             const showUsage = target.preferences["showUsage"];
-            // as apps/host/services/next-pins.ts tells them
+            // as an older PC tells them, which keeps the locks with its settings
             const { agentLocks, lockedAgents } = target.preferences, locks = agentLocks === true && Array.isArray(lockedAgents) ? lockedAgents : [];
-            const pins = target.pinsLate ? undefined : entity.pins?.map(({ pc, kind, id }) => ({ ...pc !== undefined && { pc }, kind, id, ...pc === undefined && kind === "pane" && locks.includes(`local:${id}`) && { locked: true } }));
+            const pins = entity.locks ? undefined : entity.pins?.map(({ pc, kind, id }) => ({ ...pc !== undefined && { pc }, kind, id, ...pc === undefined && kind === "pane" && locks.includes(`local:${id}`) && { locked: true } }));
             target.put({ ...entity, ...pins && { pins }, settings: projectNextSettings(target.preferences), ...typeof showUsage === "boolean" && { usage: showUsage } });
           }
           return Response.json({ revision: target.preferencesRev, settings: target.preferences });

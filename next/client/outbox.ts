@@ -154,13 +154,21 @@ export class Outbox {
     this.#writing.add(sent.request);
     this.#items = [...this.#items, sent];
     this.#tell();
-    const done = await atOnce([held], (now) => { mine = isFree(now.get(held)); return new Map<string, unknown>(mine ? [[held, undefined], [`sent:${sent.request}`, sent]] : []); });
+    const all = atOnce([held], (now) => { mine = isFree(now.get(held)); return new Map<string, unknown>(mine ? [[held, undefined], [`sent:${sent.request}`, sent]] : []); });
+    const done = await inTime(all);
     this.#writing.delete(sent.request);
     if (!done || !mine) {
       this.#items = this.#items.filter((one) => one !== sent);
       this.#tell();
     }
     this.#work();
+    // what comes behind it does not wait for a store that gives no answer; where that took it from there after all, it goes then
+    // unless somebody took the message back meanwhile
+    if (done === undefined && await all && mine && !this.#forgotten.has(sent.request)) {
+      this.#items = [...this.#items, sent];
+      this.#tell();
+      this.#work();
+    }
   }
 
   /** It is over once the message cannot go with this page any more: it is written down, or where it cannot be, settled. */

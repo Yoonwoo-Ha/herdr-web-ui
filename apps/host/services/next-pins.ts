@@ -19,16 +19,11 @@ function pinOf(key: string): Pin | null {
 /** The pins that today's list keeps for all devices, for the new client (next/). */
 export function nextPins(kept: Kept): Pins {
   const now = (): readonly string[] => kept.get().pins ?? [];
-  const all = (): Pin[] => {
-    const { agentLocks, lockedAgents } = kept.get().settings, locked: readonly unknown[] = agentLocks === true && Array.isArray(lockedAgents) ? lockedAgents : [];
-    return now().flatMap((key) => { const pin = pinOf(key); /* that of another PC could be ended there all the same, by who opens that one */ return pin ? { ...pin, ...pin.pc === undefined && locked.includes(key) && { locked: true } } : []; });
-  };
+  const all = (): Pin[] => now().flatMap((key) => pinOf(key) ?? []);
   return {
     all,
     pin(pin, on, gone, ahead) {
       const key = keyOf(pin), before = now(), stays = (one: string): boolean => { const other = pinOf(one); return one === key || !other || !gone(other); }, others = before.filter(stays);
-      // as today's list, which does not offer it: this page had not heard of the lock yet
-      if (!on && all().some((one) => one.locked && keyOf(one) === key)) throw new Error("This agent is locked in the list of agents");
       const rest = before.filter((one) => one !== key), at = ahead ? rest.indexOf(keyOf(ahead)) : rest.length;
       // somebody took it, or the one it is to stand before, away meanwhile. One that is only gone keeps the place until here
       if (on && ahead !== undefined && (at < 0 || !before.includes(key))) throw new Error("This is not pinned any more");
@@ -42,6 +37,12 @@ export function nextPins(kept: Kept): Pins {
       kept.set({ ...wanted, settings: Array.isArray(lockedAgents) && locks.length < lockedAgents.length ? { lockedAgents: locks } : {} });
     },
   };
+}
+
+/** The panes of this PC that today's Ovis has locked, as its new screens take them over once (next/server/locks.ts). */
+export function lockedBefore(kept: Kept): string[] {
+  const { settings: { agentLocks, lockedAgents }, pins = [] } = kept.get();
+  return agentLocks === true && Array.isArray(lockedAgents) ? lockedAgents.flatMap((key) => { const pin = pins.includes(key as string) && pinOf(key as string); return pin && pin.kind === "pane" && pin.pc === undefined ? [pin.id] : []; }) : [];
 }
 
 /** An agent keeps its pin, its lock and its group where herdr gives it another id. What was kept under that id was of a pane that is gone. */

@@ -58,7 +58,7 @@ const HOST_ERROR_CODES: ReadonlySet<string> = new Set([
   "machine_offline", "watch_roster_unsupported", "pc_update_required", "invalid_query", "invalid_arguments",
   "method_not_allowed", "stale_revision", "file_busy", "pane_not_found", "workspace_not_found", "conflict", "layout_not_saved",
   // the SDK's own name for a terminal refusal that came without a code
-  "submit_refused", "agent_not_ready", "agent_blocked", "pasted_not_sent", "submit_changed", "pending_target_changed", "session_target_unsupported",
+  "submit_refused", "agent_not_ready", "agent_blocked", "agent_locked", "pasted_not_sent", "submit_changed", "pending_target_changed", "session_target_unsupported",
   "prompt_changed", "invalid_answer", "reply_unconfirmed",
   "no_model_control", "model_in_terminal", "invalid_model_choice", "model_change_failed", "session_history_busy", "session_in_use",
   "invalid_job", "job_target_changed", "job_busy", "job_missing", "job_unavailable", "job_limit", "job_starting", "job_key_reused",

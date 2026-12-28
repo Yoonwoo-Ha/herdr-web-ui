@@ -486,6 +486,7 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
         return badRequest("invalid_expected_git_id", "expected_git_id must be a non-empty string");
       }
       const confirmed = { ...(expected_checkout === undefined ? {} : { expected_checkout }), ...(expected_git_id === undefined ? {} : { expected_git_id }) };
+      await sessions.mayEnd({ workspaceId: payload.workspace_id, group: false });
       const removed = await worktreeRemove(payload.workspace_id, payload.force === true, undefined, Object.keys(confirmed).length === 0 ? undefined : confirmed);
       broadcastAll({ type: "session-changed" });
       return jsonResponse({ ok: true, path: removed.path, forced: removed.forced });

@@ -15,7 +15,7 @@ import { isPinned, mayPin, rowOf } from "../tab-pins.ts";
 import { screenAt } from "../way.ts";
 import { t } from "../words.ts";
 import { lastOf } from "../workspaces.ts";
-import { lockedBy, pinOf } from "../locks.ts";
+import { isLocked, lockedBy } from "../locks.ts";
 import { words } from "./menu-words.ts";
 import { bringTo, toWorkspace } from "./moves.tsx";
 import { type Layout, nameOfTab, splits } from "./tabs.tsx";
@@ -50,7 +50,7 @@ export function PaneMenu({ pc, workspace, shown, layout, offered }: { pc: PcView
         ...layout.pin && (pinned || mayPin(pc, tab)) ? [{ id: "pin", icon: pinned ? PinOff : Pin, label: pinned ? words.unpinTab : words.pinTab, act: () => layout.pin!(tab, !pinned) }] : [],
         ...narrow || tab.fixed || !front ? [] : splits(front.id, layout),
         // also of an agent that has ended since, whose terminal stands there: a phone has no other menu for that
-        ...ids.flatMap((id) => { const one = paneOf(pc, id), pin = one && pinOf(pc, one); return pin?.locked && layout.lock ? [{ id: `unlock ${id}`, icon: LockOpen, label: words.unlockAgent, ...ids.length > 1 && { hint: one!.title }, act: () => layout.lock!(pin, false) }] : []; }),
+        ...ids.flatMap((id) => { const one = paneOf(pc, id); return one && isLocked(pc, one) ? [{ id: `unlock ${id}`, icon: LockOpen, label: words.unlockAgent, ...ids.length > 1 && { hint: one.title }, act: () => layout.lock(one, false) }] : []; }),
         { icon: X, label: t.closeTab, ends: true, act: () => layout.close(tab) },
         ...several(words.closeOthers, CopyX, loose(row)), ...several(words.closeRight, ArrowRightToLine, loose(row.slice(row.indexOf(tab)))),
       ];
@@ -61,7 +61,7 @@ export function PaneMenu({ pc, workspace, shown, layout, offered }: { pc: PcView
         ...ofTab.map((choice, i) => i > 0 ? choice : { ...choice, part: "" }),
       ] };
     }
-    const whole = tab.alone !== null, pin = pane && pinOf(pc, pane);
+    const whole = tab.alone !== null;
     return pane ? { title: pane.title, choices: [
       ...pane.id === shown.id ? offered : [],
       // where it stands in a head it is written there
@@ -72,7 +72,7 @@ export function PaneMenu({ pc, workspace, shown, layout, offered }: { pc: PcView
         ...splits(pane.id, layout), ...bringTo(pc, layout, workspace, tab, pane),
       ],
       ...tab.fixed || panesIn(tab.shape).length < 2 ? [] : [{ id: "zoom", icon: whole ? Minimize2 : Maximize2, label: whole ? t.unzoomPane : t.zoomPane, act: () => void zoom(pane.id, !whole) }],
-      ...pin?.locked && layout.lock ? [{ icon: LockOpen, label: words.unlockAgent, act: () => layout.lock!(pin, false) }] : [{ icon: X, label: t.closePane, ends: true as const, act: () => layout.close(tab, pane.id) }],
+      ...isLocked(pc, pane) ? [{ icon: LockOpen, label: words.unlockAgent, act: () => layout.lock(pane, false) }] : [{ icon: X, label: t.closePane, ends: true as const, act: () => layout.close(tab, pane.id) }],
     ] } : null;
   };
 

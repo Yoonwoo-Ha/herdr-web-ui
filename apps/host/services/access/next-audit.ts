@@ -1,4 +1,4 @@
-import { Again, Answer, Change, Later, Mute, type Pin, PinChange, RunAgentUpdate } from "../../../../next/protocol/v1.ts";
+import { Again, Answer, Change, Later, LockChange, Mute, type Pin, PinChange, RunAgentUpdate } from "../../../../next/protocol/v1.ts";
 
 /**
  * What the remote action log (./audit-log.ts) writes of a request to the new Ovis (next/protocol/v1.ts), of this PC or,
@@ -16,7 +16,7 @@ const ASKED = /^(?:\/pc\/([^/]+))?\/v1\/(?:panes\/([^/]+)\/)?(.+)$/;
 /** The page's own bookkeeping, and where a pane's view is scrolled to. */
 const QUIET = new Set(["look", "here", "counts", "late", "alerts/opened", "seen", "find", "lines", "pages"]);
 /** Read as the route reads them: what else somebody puts there means nothing, and is not to stand in the log as if it did. */
-const SAYS = new Map<string, typeof Change | typeof Again | typeof Answer | typeof Mute | typeof PinChange | typeof Later | typeof RunAgentUpdate>([["layout", Change], ["stopped", Again], ["answer", Answer], ["later", Later], ["mute", Mute], ["pin", PinChange], ["updates", RunAgentUpdate]]);
+const SAYS = new Map<string, typeof Change | typeof Again | typeof Answer | typeof Mute | typeof LockChange | typeof PinChange | typeof Later | typeof RunAgentUpdate>([["layout", Change], ["stopped", Again], ["answer", Answer], ["later", Later], ["mute", Mute], ["lock", LockChange], ["pin", PinChange], ["updates", RunAgentUpdate]]);
 const HANDLED = new Set(["answer", "message", "stop", "now", "later", "model", "allows", "conversation", "stopped", "aside"]);
 
 /** null for one that leaves no line, and undefined for one that is none of the new Ovis. */

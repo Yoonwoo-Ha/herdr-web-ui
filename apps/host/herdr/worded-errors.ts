@@ -32,6 +32,7 @@ function herdrErrorStatus(code: string): number {
     case "invalid_request":
       return 400;
     case "agent_blocked":
+    case "agent_locked":
     case "cancelled":
     case "conflict":
     case "layout_not_saved":

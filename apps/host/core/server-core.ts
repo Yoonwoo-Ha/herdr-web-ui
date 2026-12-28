@@ -59,6 +59,8 @@ type CoreOptions = Parameters<typeof createTerminalRegistry>[0]["options"] & Con
     attachHeldRetryMs?: number;
     /** has the new screens of this Ovis let go of a pane they hold: whether they did (next/server/terminals.ts) */
     giveWay?: (paneId: string) => Promise<boolean>;
+    /** why these are not to be ended, as one of them is locked (next/server/locks.ts) */
+    refusesEnd?: ConstructorParameters<typeof SessionManager>[1];
     /** what the pane's agent asks its person to do in a web page that it handed over, for as long as it waits for that (browser-control.ts `askedBy`) */
     handedOver?: (paneId: string) => string | undefined;
     attachRelookupForMs?: number;
@@ -83,7 +85,7 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
   DRAFT_CLEAR_POLL_MS: number;
 }) {
   const sidecar = typeof options.sidecar === "function" ? options.sidecar() : options.sidecar ?? (options.terminalAttach === undefined ? sidecarAvailable() : options.terminalAttach !== false);
-  const sessions = new SessionManager(options.herdrIdentity);
+  const sessions = new SessionManager(options.herdrIdentity, options.refusesEnd);
   const agents = new AgentController(options, sessions, shellAgents, () => preferences.get().settings);
   const { terminalAttach, terminalAttachKnown } = sessions.attachSupport(options.terminalAttach, sidecar);
   const retryFor = options.attachRetryForMs ?? ATTACH_RETRY_FOR_MS;

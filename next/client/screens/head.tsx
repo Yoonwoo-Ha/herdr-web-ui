@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import type { Pane, Tab, Workspace } from "../../protocol/v1.ts";
 import { nameOf } from "../box/first.ts";
 import { go } from "../go.ts";
-import { isLocked } from "../locks.ts";
+import { isLocked, useLocks } from "../locks.ts";
 import { type Choice, More } from "../more.tsx";
 import { Mark, NoticePlace, SMALL, StatusSign, TO_ACTS, TO_NOTE, TO_TWO } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
@@ -22,6 +22,7 @@ const LAST = "@max-[17rem]:hidden touch:@max-[26rem]:hidden";
 
 /** The head of a pane on a PC: what it is, where, how it stands, and what is done with it. One that is alone in its tab has it too, with the same at the same places. */
 export function Head({ pc, workspace, tab, pane, on, status, turn, layout, asks, tell }: { /** Whom it tells where its terminal has room for a note, on a touch screen. */ tell: Parameters<typeof NoticePlace>[0]["tell"] | undefined; pc: PcView; workspace: Workspace; tab: Tab; pane: Pane; on: boolean; /** How it stands for who looks at it; null where nobody can say. */ status: Pane["status"] | null; /** To its other face. */ turn: ReactNode; layout: Layout; /** The menu of a pane is here, with all that can be done with it. */ asks: boolean }) {
+  useLocks();
   const key = `pane:${pane.id}`, only = "pane" in tab.shape, whole = tab.alone !== null, place = placeOf(pane, workspace), all = useWhole(asks);
   const shapes: Choice[] = tab.fixed ? [] : [...splits(pane.id, layout), { id: "zoom", icon: whole ? Minimize2 : Maximize2, label: whole ? t.unzoomPane : t.zoomPane, act: () => { if (!on) go(linkTo(pc, pane.id), true); void layout.change({ do: "alone", pane: pane.id, on: !whole }); } }];
   return (

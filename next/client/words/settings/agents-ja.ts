@@ -73,7 +73,7 @@ export const agentsWords: AgentsSettingsWords = {
   experimental: {
     groupName: (group) => `グループ名: ${group}`, newGroup: "新しいグループ", addGroup: "グループを追加", removeGroup: (group) => `グループ「${group}」を削除`, groupUp: (group) => `グループ「${group}」を上に移動`, groupDown: (group) => `グループ「${group}」を下に移動`,
     agentsHeading: "エージェント", agentLocks: "固定したエージェントをロック",
-    agentLocksDesc: "固定したエージェントのメニューに「エージェントをロック」を追加します。ロックしたエージェントのペイン、タブ、ワークスペースは、どのデバイスの Ovis からも閉じられなくなりますが、herdr 本体やスクリプトからは閉じられます。ほかの PC のエージェントはまだロックできません。",
+    agentLocksDesc: "固定したエージェントのメニューに「エージェントをロック」を追加します。ロックしたエージェントのペイン、タブ、ワークスペースは、どのデバイスの Ovis からも閉じられなくなりますが、herdr 本体や herdr を使うスクリプトからは閉じられます。herdr または PC を再起動すると、ロックは解除されます。ほかの PC のエージェントをロックするには、その PC の Ovis もこの機能に対応している必要があります。",
     opencodeParentEnds: "OpenCode: サブエージェントの終了を親セッションから読む",
     opencodeParentEndsDesc: "すべてのデバイスで、OpenCode のサブエージェントを、それを開始したセッションに終了が伝えられるまで実行中として扱い、アイドルになっただけでは終了とみなしません。オフのときは、サブエージェント自身の状態で判断します。",
     ompHeldFiles: "OMP（macOS の herdr-core）: 開いているセッションからチャットを読む",

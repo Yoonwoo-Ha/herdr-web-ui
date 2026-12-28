@@ -25,6 +25,8 @@ const SENTENCES: readonly (readonly [RegExp, string, string, string])[] = [
     "その中のエージェントはロックされています。先にメニューでロックを解除してください。", "其中有已锁定的 Agent。请先在它的菜单中解锁。"],
   [/^The terminals of this PC could not be read just now, and an agent there may be locked\. Try again\.$/, "지금 이 PC의 터미널을 읽지 못했고, 그 안에 잠긴 에이전트가 있을 수 있어요. 다시 시도하세요.",
     "この PC のターミナルを今読み取れず、ロックされたエージェントが含まれる可能性があります。もう一度お試しください。", "暂时无法读取此电脑的终端，其中可能有已锁定的 Agent。请重试。"],
+  [/^Which agents are locked could not be read\. Look why this folder cannot be opened: (.+)$/s, "어느 에이전트가 잠겨 있는지 읽지 못했어요. 이 폴더가 왜 열리지 않는지 확인하세요: $1",
+    "どのエージェントがロックされているか読み取れませんでした。このフォルダーを開けない理由を確認してください: $1", "无法读取哪些 Agent 已锁定。请检查此文件夹为何无法打开：$1"],
   // worktrees
   [/^Worktrees are made only on the PC that runs Ovis$/, "워크트리는 Ovis가 도는 PC에서만 만들 수 있어요.",
     "ワークツリーは Ovis が動いている PC でのみ作成できます。", "只能在运行 Ovis 的电脑上创建工作树。"],

@@ -21,7 +21,7 @@ const Terminal = z.object({
   address: z.string(), state: z.string(), cwd: z.string(), name: text, title: text, parent: text, die_with_parent: z.optional(z.boolean()),
   turn: z.nullish(z.number()), labels: z._default(z.record(z.string(), z.string()), {}),
   status: z.nullish(Report), records: z._default(z.record(z.string(), Report), {}), status_ms: z.nullish(z.number()),
-  pid: z.nullish(z.number()), foreground: z.nullish(z.object({ name: text, cwd: text, pid: z.nullish(z.number()) })),
+  pid: z.nullish(z.number()), created_ms: z.nullish(z.number()), foreground: z.nullish(z.object({ name: text, cwd: text, pid: z.nullish(z.number()) })),
 });
 type Terminal = z.infer<typeof Terminal>;
 const Terminals = z.object({ terminals: z.array(Terminal) });
@@ -69,7 +69,7 @@ function paneOf(terminal: Terminal, first: FirstTurns): Found {
   const background = agent && report?.state === "working" && agentOf(agent.id)?.background?.told?.(report.msg ?? "");
   // Antigravity leaves its terminal the shell's title and names its conversation in its reports. Where it is known what an agent's title says, that counts
   const titled = agent && !agentOf(agent.id)?.topic && report?.title || title;
-  return { kind: "pane", id, term: id, agent, status: statusOf(terminal, report?.state, first), folder, given: labels["ovis.pane"] || name || null, ...labels["ovis.pane"] ? { named: true as const } : {}, titled: titled || null, terminal: `${id}.${foreground?.pid}`, ...background ? { background } : since ? { since } : {}, ...agent && report?.state === "error" ? { failed: true as const } : {} };
+  return { kind: "pane", id, term: id, agent, status: statusOf(terminal, report?.state, first), folder, given: labels["ovis.pane"] || name || null, ...labels["ovis.pane"] ? { named: true as const } : {}, titled: titled || null, terminal: `${id}.${foreground?.pid}`, made: terminal.created_ms ?? undefined, ...background ? { background } : since ? { since } : {}, ...agent && report?.state === "error" ? { failed: true as const } : {} };
 }
 
 /** null for a terminal without an agent. */
