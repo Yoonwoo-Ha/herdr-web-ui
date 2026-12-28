@@ -1388,7 +1388,9 @@ for (const [whose, before, answer] of [["a person", "goes", undefined], ["a tool
 }));
 
 it.skipIf(process.platform === "win32")("does not leave a page that asks something to where there is nothing, nor as a frame of it goes elsewhere, and ends its script as it is closed", () => withFakeBrowser("", async (fake) => {
-  const { page, tool, asks } = await asking(fake), other = await fake.browser.openPage(EVENTS), { heard } = fake;
+  const { page, tool, asks } = await asking(fake), other = await fake.browser.openPage(EVENTS);
+  // but for the word that a picture has come, which goes whenever it is due
+  const heard = (): string[] => fake.heard().filter((line) => !line.includes("Page.screencastFrameAck"));
   /** what Chrome hears first of that */
   const hears = async (does: () => unknown): Promise<string | undefined> => { const from = heard().length; does(); await until(() => heard().length > from); return heard()[from]; };
   await asks("dialog confirm Really?");

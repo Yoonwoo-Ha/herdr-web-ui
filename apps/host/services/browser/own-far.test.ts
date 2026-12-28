@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { hostname } from "node:os";
 import { join } from "node:path";
@@ -252,18 +253,22 @@ ${there ? `${passes} | /bin/sh` : `/bin/sh | ${passes}`}'`;
     try { expect(await whyOf(reaches())).toBe("silent"); } finally { late.mockRestore(); }
   }));
 
-  test.skipIf(!has("ip", "ifconfig"))("after it had long been there", () => withSsh(`sleep 0.2 &\n${REACHES}`, async ({ reaches }) => {
-    const there = await reaches(), asked: Promise<unknown>[] = [], deadline = Date.now() + 10_000;
+  // something else has its output open still, until it is let go
+  test.skipIf(!has("ip", "ifconfig"))("after it had long been there", () => withSsh(`mkfifo "$0.holds"\ncat "$0.holds" &\necho $$ > "$0.pid"\n${REACHES}`, async ({ dir, reaches }) => {
+    const there = await reaches(), asked: Promise<unknown>[] = [], ssh = join(dir, "bin", "ssh"), pid = Number(readFileSync(`${ssh}.pid`, "utf8")), deadline = Date.now() + 10_000;
+    const asks = (): void => { asked.push(whyOf(there.looks()), whyOf(there.hands(["x".repeat(200_000)]))); }, runs = (): boolean => { try { return process.kill(pid, 0); } catch { return false; } };
     let over = false;
     void there.ended.then(() => { over = true; });
     there.close();
-    // something else has its output open still
-    while (!over && Date.now() < deadline) {
-      asked.push(whyOf(there.looks()), whyOf(there.hands(["x".repeat(200_000)])));
-      await Bun.sleep(5);
-    }
-    expect(asked.length).toBeGreaterThan(4);
-    expect([...new Set(await Promise.all(asked))]).toEqual(["silent"]);
+    asks();
+    while (runs() && Date.now() < deadline) await Bun.sleep(5);
+    asks();
+    expect([runs(), over]).toEqual([false, false]);
+    await writeFile(`${ssh}.holds`, "");
+    asks();
+    await there.ended;
+    asks();
+    expect(await Promise.all(asked)).toEqual(asked.map(() => "silent"));
   }));
 });
 
