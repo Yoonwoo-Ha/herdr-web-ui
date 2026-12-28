@@ -8834,6 +8834,11 @@ export const WAYS: Ways = {
     await see(link);
     const at = new URL((await link.getAttribute("href"))!, page.url());
     deepEqual(["machine", "today", "new"].map((key) => at.searchParams.get(key)), ["hatch", "1", "workspace"]);
+    // with all that a link says of it
+    await open("/pc/hatch/new?cwd=%2Fsrv&name=Fix&agent=shell&first=Go");
+    await see(link);
+    const { searchParams } = new URL((await link.getAttribute("href"))!, page.url());
+    deepEqual(["machine", "new", "cwd", "name", "agent", "first"].map((key) => searchParams.get(key)), ["hatch", "workspace", "/srv", "Fix", "shell", "Go"]);
   } },
 
   "a link of the old client to a PC with an Ovis from before these screens opens it there": { async walk({ page, pcs, open }) {

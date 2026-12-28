@@ -146,7 +146,8 @@ export const width = (): "narrow" | "wide" => matchMedia(NARROW).matches ? "narr
 /** The address of the screen that `href` leads to, which begins with HOME; `location.href` has that of the one shown. */
 export function screenAt(href: string): string {
   const { pathname, hash } = new URL(href, location.href);
-  return HOME.includes("#") ? pathname + (hash || "#/") : pathname;
+  // what a link says of new work stands behind a `?` there too (new-link.ts)
+  return HOME.includes("#") ? pathname + (hash.replace(/\?.*$/, "") || "#/") : pathname;
 }
 
 /** Where the PC stands that the page belongs to. */

@@ -30,7 +30,14 @@ it("opens the corresponding settings page, including its old names, and an empty
   ]);
   expect(shows("/?new=workspace")).toBe("/new");
   expect(shows("/?new=workspace&machine=home")).toBe("/pc/home/new");
-  expect(shows("/?new=workspace", { drafted: (machine) => machine === "local" })).toBeNull();
+  // what a link says goes with it, also one that the earlier form wrote while a pane stood under it
+  expect(shows("/?new=workspace&cwd=%2Fsrv%2Fa+b&name=Fix&agent=codex&first=Go&machine=home")).toBe("/pc/home/new?cwd=%2Fsrv%2Fa+b&name=Fix&agent=codex&first=Go");
+  expect(["/?ws=w2-shop&pane=w2%3Ap1&new=tab&agent=shell", "/?pane=w2%3Ap1&new=tab", "/?ws=&pane=w2%3Ap1&new=tab", "/?new=tab", "/?new=workspace&name=a&name=b"].map((address) => shows(address))).toEqual(["/new/w2-shop?agent=shell", "/new/w2", "/new/w2", "/new", "/new?name=a&name=b"]);
+  expect(shows("/?new=workspace", { drafted: (machine, tab) => machine === "local" && tab === null })).toBeNull();
+  // half of a tab is another form's
+  const asked: (string | null)[] = [], half = { drafted: (_: string, tab: string | null) => { asked.push(tab); return tab !== null; } };
+  expect(["/?new=tab&ws=w2-shop&name=Logs", "/?new=tab&pane=w2%3Ap1", "/?new=tab", "/?new=workspace&name=Logs"].map((address) => shows(address, half))).toEqual([null, null, null, "/new?name=Logs"]);
+  expect(asked).toEqual(["w2-shop", "w2", "", null]);
 });
 
 it("leads to the group of the settings that a link names, also where it has another name or page now, and over a pane", () => {
@@ -50,7 +57,7 @@ it("keeps the app's native alert switch available on a PC's page", () => {
 });
 
 it("leaves to today's screens what only those have", () => {
-  for (const address of ["/?settings=environments&section=account", "/?settings=remote", "/?settings=about&section=about", "/?settings=about&section=plugins", "/?settings=agents&section=guide", "/?settings=chat&section=constructor", "/?settings=unknown", "/?new=workspace&cwd=%2Fsrv", "/?new=workspace&agent=shell", "/?new=tab&ws=w1", "/?read=%2Fa.md&machine=local", "/?file=%2Fa.md", "/?machine=shell-pc-0123456789abcdef0123456789abcdef&pane=w1%3Ap2"])
+  for (const address of ["/?settings=environments&section=account", "/?settings=remote", "/?settings=about&section=about", "/?settings=about&section=plugins", "/?settings=agents&section=guide", "/?settings=chat&section=constructor", "/?settings=unknown", "/?new=window&cwd=%2Fsrv", "/?new=workspace&settings=usage", "/?new=workspace&file=%2Fa.md", "/?read=%2Fa.md&machine=local", "/?file=%2Fa.md", "/?machine=shell-pc-0123456789abcdef0123456789abcdef&pane=w1%3Ap2"])
     expect([address, shows(address)]).toEqual([address, null]);
 });
 

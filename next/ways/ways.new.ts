@@ -1,5 +1,5 @@
 import { deepEqual, equal, ok } from "node:assert/strict";
-import type { Locator, Page } from "playwright-core";
+import type { Locator, Page, Request } from "playwright-core";
 import type { Pc, Workspace } from "../protocol/v1.ts";
 import { talk } from "./shop.ts";
 import { box, gone, leftBelow, picks, see, tap, until, type Ways } from "./ways.ts";
@@ -11,6 +11,8 @@ const PC = { size: { width: 1440, height: 900 }, device: { platform: "Linux x86_
 const path = (page: Page): string => new URL(page.url()).pathname;
 const field = (page: Page, name: string): Locator => page.getByRole("textbox", { name, exact: true });
 const agent = (page: Page): Locator => page.getByRole("combobox", { name: "Agent", exact: true });
+/** The PC has told of its agents, and this one is chosen. */
+const does = (page: Page, name: string): Promise<void> => until(async () => await agent(page).innerText() === name);
 const keep = (on: Locator): Promise<void> => on.evaluate((el) => { Object.assign(el, { kept: true }); });
 const kept = (on: Locator): Promise<boolean> => on.evaluate((el) => (el as unknown as { kept?: boolean }).kept === true);
 const active = (on: Locator): Promise<boolean> => on.evaluate((el) => el.contains(el.ownerDocument.activeElement));
@@ -158,6 +160,135 @@ export const NEW_WAYS: Ways = {
     await starts("never");
     await terminal.waitFor({ timeout: 15_000 });
     equal(await chat.count(), 0);
+  } },
+
+  "a link fills the form of new work, says so, and begins nothing": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const popup = page.getByRole("dialog", { name: /^New workspace/ }), name = field(page, "Optional workspace label"), folder = field(page, "Directory"), told = popup.getByRole("status"), begun = (): number => pc.layouts.length;
+    await open("/new");
+    await name.fill("shelf");
+    await page.keyboard.press("Escape");
+    await gone(popup);
+    const before = begun();
+    pc.agents = pc.agents.map((one) => ({ ...one, first: true }));
+    await open("/new?cwd=%2Fhome%2Fme%2Fshop&name=Fix+backup&agent=codex&first=Look+at+the+backup");
+    await see(told.filter({ hasText: "Filled in by a link." }));
+    await does(page, "Codex");
+    deepEqual([await folder.inputValue(), await name.inputValue(), await agent(page).innerText(), await field(page, "First message (optional)").inputValue()], ["/home/me/shop", "Fix backup", "Codex", "Look at the backup"]);
+    equal(new URL(page.url()).search, "");
+    // an Enter that was meant for the page before begins nothing
+    await name.press("Enter");
+    await see(popup);
+    equal(begun(), before);
+    // it is the person's from then on, also after the page was loaded again, and then Enter begins it
+    await name.fill("Fix the nightly backup");
+    await page.reload();
+    await see(popup);
+    equal(await name.inputValue(), "Fix the nightly backup");
+    await does(page, "Codex");
+    equal(begun(), before);
+    await name.fill("Fix it tonight");
+    await name.press("Enter");
+    await until(() => begun() === before + 1);
+    // so does what they choose
+    await open("/new?name=Chosen");
+    await see(told.filter({ hasText: "Filled in by a link." }));
+    await until(async () => !(await agent(page).innerText()).startsWith("Looking"));
+    await name.press("Enter");
+    equal(begun(), before + 1);
+    await picks(page, "Codex");
+    await name.press("Enter");
+    await until(() => begun() === before + 2);
+  } },
+  "a link for new work says what does not fit this PC": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const popup = page.getByRole("dialog", { name: /^New workspace/ }), name = field(page, "Optional workspace label"), folder = field(page, "Directory"), told = popup.getByRole("status"), begun = (): number => pc.layouts.length, before = begun();
+    // an agent that takes no first message: the words of the link are not dropped in silence
+    pc.agents = pc.agents.map(({ id, name }) => ({ id, name }));
+    await open("/new?agent=codex&first=Look");
+    await see(told.filter({ hasText: "was left out" }));
+    // a folder that is not there, an agent that is not, and a folder of another host
+    await open("/new?cwd=%2Fgone&agent=nope");
+    await see(told.filter({ hasText: "The link's folder cannot be opened on this PC." }).filter({ hasText: "The link asks for nope, which is not on this PC." }));
+    await open(`/new?cwd=${encodeURIComponent("//host/share")}`);
+    await see(told.filter({ hasText: "was left out" }));
+    ok(!(await folder.inputValue()).includes("host"));
+    // one that says nothing opens the form alone, and an Enter begins there what somebody has written
+    for (const _ of ["the link's", "what stood there before it"]) {
+      await popup.getByRole("button", { name: "Cancel", exact: true }).click();
+      await gone(popup);
+      await open("/new");
+      await see(popup);
+    }
+    await until(async () => !(await agent(page).innerText()).startsWith("Looking"));
+    await name.press("Enter");
+    await see(popup);
+    equal(begun(), before);
+    // one for a PC that is not set up opens no form for another one
+    await open("/pc/removed/new?agent=codex");
+    await see(popup.getByText("This link's PC is not set up here."));
+    equal(await popup.getByRole("button", { name: "Start", exact: true }).count(), 0);
+  } },
+  "a link for new work hides nothing that somebody had written, and begins on the PC they choose": { ...PC, async walk({ page, pc, pcs, open }) {
+    pc.gone("question:q1");
+    const popup = page.getByRole("dialog", { name: /^New workspace/ }), name = field(page, "Optional workspace label"), folder = field(page, "Directory"), told = popup.getByRole("status");
+    await open("/new");
+    await see(popup);
+    // what somebody had written for the same folder is there again once they put the link away
+    await name.fill("Mine");
+    await page.keyboard.press("Escape");
+    await gone(popup);
+    await open("/new?name=Theirs&first=Look");
+    await see(told.filter({ hasText: "Filled in by a link." }));
+    // also after the form was closed and the page loaded again
+    await page.keyboard.press("Escape");
+    await gone(popup);
+    await page.reload();
+    await open("/new");
+    await see(popup);
+    equal(await name.inputValue(), "Theirs");
+    await popup.getByRole("button", { name: "Cancel", exact: true }).click();
+    await gone(popup);
+    await open("/new");
+    await see(popup);
+    equal(await name.inputValue(), "Mine");
+    await popup.getByRole("button", { name: "Cancel", exact: true }).click();
+    await gone(popup);
+    await open("/new");
+    await see(popup);
+    equal(await name.inputValue(), "");
+    // whoever chooses another PC has chosen something: an Enter begins there
+    await open("/new?name=Logs");
+    await see(told.filter({ hasText: "Filled in by a link." }));
+    await popup.getByRole("group", { name: "PC", exact: true }).getByRole("button", { pressed: false }).first().click();
+    await gone(told.filter({ hasText: "Filled in by a link." }));
+    await until(async () => !(await agent(page).innerText()).startsWith("Looking"));
+    const all = (): number => [...pcs.values()].reduce((sum, one) => sum + one.layouts.length, 0), were = all();
+    await folder.focus();
+    await folder.press("Enter");
+    await until(() => all() === were + 1);
+  } },
+  "a link for a new tab opens it in the workspace it names, unless one is half written in the earlier screens": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const begun = (): number => pc.layouts.length, before = begun();
+    await open("/");
+    // what somebody wrote for a tab in the earlier screens is there, and not behind the link's form
+    const { id, name: called } = [...pc.entities.values()].find((one) => one.kind === "workspace") as Workspace;
+    const draft = `ovis:new-session-draft:\nlocal\ntab:${id}`, asked: string[] = [], hears = (request: Request): void => { if (request.isNavigationRequest()) asked.push(new URL(request.url()).search); };
+    await page.evaluate((draft) => sessionStorage.setItem(draft, "{}"), draft);
+    page.on("request", hears);
+    await open(`/?new=tab&ws=${encodeURIComponent(id)}-shop&name=Logs`);
+    await until(() => asked.some((search) => search.includes("today=1")));
+    page.off("request", hears);
+    await page.evaluate((draft) => sessionStorage.removeItem(draft), draft);
+    // a tab in the workspace it names, by its number and its name
+    await open(`/new/${encodeURIComponent(id)}?name=Logs&agent=shell`);
+    await see(page.getByRole("dialog", { name: `New tab \u00b7 ${called}` }));
+    equal(await field(page, "Tab name (optional)").inputValue(), "Logs");
+    equal(begun(), before);
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await until(() => begun() === before + 1);
+    deepEqual(pc.layouts.at(-1), { do: "new_tab", workspace: id, ...pc.layouts.at(-1)!.do === "new_tab" && "folder" in pc.layouts.at(-1)! ? { folder: (pc.layouts.at(-1) as { folder: string }).folder } : {}, name: "Logs" });
   } },
 
   "new work opened by its address lies over the list, and leads out to it": { ...PC, async walk({ page, pc, open }) {

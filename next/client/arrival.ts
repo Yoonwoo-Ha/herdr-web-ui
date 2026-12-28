@@ -7,7 +7,12 @@ const FORMERLY = new RegExp(`^${FORMER}(?=/|$)`);
 const kept = (key: string): string | null => { try { return sessionStorage.getItem(key); } catch { return null; } };
 const known = {
   listed: (server: string): boolean => recall("ovis:next-pcs")?.includes(`"server_id":"${server}"`) === true,
-  drafted: (machine: string): boolean => kept(`ovis:new-session-draft:\n${machine}\nworkspace`) !== null,
+  // by the workspace's id alone, behind which a link has the name too (next/protocol/old-link.ts)
+  drafted: (machine: string, tab: string | null): boolean => {
+    const drafts = `ovis:new-session-draft:\n${machine}\n`;
+    if (tab === null) return kept(`${drafts}workspace`) !== null;
+    try { return Object.keys(sessionStorage).some((key) => { const id = key.startsWith(drafts) && /^(?:tab|collie):([^]+)$/.exec(key.slice(drafts.length))?.[1]; return id && (tab === "" || tab === id || tab.startsWith(`${id}-`)); }); } catch { return false; }
+  },
   inApp: "Capacitor" in globalThis,
 };
 

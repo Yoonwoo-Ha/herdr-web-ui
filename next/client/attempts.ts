@@ -7,15 +7,17 @@ export interface Attempt { form: string; /** The address or the folder it is abo
 /** What an address was called that is not known any more: no form is about that. */
 const ADDRESS = "git:";
 const WRITTEN = "ovis:next-new-work";
-const stored = ((): { forms?: [string, Written][]; attempts?: [string, Attempt][] } => { try { return JSON.parse(sessionStorage.getItem(WRITTEN) ?? "{}"); } catch { return {}; } })();
-const written = new Map(stored.forms), attempts = new Map(stored.attempts);
+/** What stood in a form when links filled it in, the last one last, until the form is empty again; `said`: what the link itself put there, while that is what the form is about. */
+interface Under { said?: string | undefined; wrote: Written[] }
+const stored = ((): { forms?: [string, Written][]; under?: [string, Under][]; attempts?: [string, Attempt][] } => { try { return JSON.parse(sessionStorage.getItem(WRITTEN) ?? "{}"); } catch { return {}; } })();
+const written = new Map(stored.forms), under = new Map(stored.under), attempts = new Map(stored.attempts);
 export const writtenIn = (form: string): Written | undefined => written.get(form);
 /** What work is about: the address it begins at, or else its folder; empty for the usual one. */
 export const subject = (one: Written | null | undefined): string => one?.git ? `git:${one.git}` : one?.folder ?? "";
 /** What two wrote for the same work: none of the words is lost, and else the newer goes. */
 const joined = (was: Written | null, since: Written | null | undefined): Written => ({ ...was, ...since, first: [...new Set([was?.first, since?.first])].filter(Boolean).join("\n\n") });
 /** What an agent may do and what it runs at. */
-const runsOf = (was: Written): Written => ({ ...was.may && { may: was.may }, ...was.how && { how: was.how }, ...was.agent && { agent: was.agent } });
+const runsOf = (was: Written): Written => ({ ...was.may && { may: was.may }, ...was.how && { how: was.how }, ...was.agent !== undefined && { agent: was.agent } });
 /** A first message goes with those of its agent. */
 export const wordsOf = (was: Written): Written => was.first?.trim() ? { first: was.first, ...runsOf(was) } : {};
 /** Without the name where nobody knows whether the start came through: it would leak into the next work. */
@@ -35,11 +37,11 @@ function save(): void {
     if (at) return one.told || one.state === "there" || !isOut(one) ? [] : [[id, { ...one, of: ADDRESS, wrote: null }]];
     return [[id, { ...one, state, wrote: one.wrote && withoutAddress(state === "refused" ? one.wrote : nameless(one.wrote)!) }]];
   });
-  try { sessionStorage.setItem(WRITTEN, JSON.stringify({ forms: [...written].map(([form, one]) => [form, withoutAddress(one)]), attempts: kept })); } catch { /* until the page is closed */ }
+  try { sessionStorage.setItem(WRITTEN, JSON.stringify({ forms: [...written].map(([form, one]) => [form, withoutAddress(one)]), under: [...under].map(([form, one]) => [form, { ...one, wrote: one.wrote.map(withoutAddress) }]), attempts: kept })); } catch { /* until the page is closed */ }
 }
 const changed = (): void => { save(); for (const tell of listeners) tell(); };
 export function write(form: string, now: Written | null): void {
-  const all = Object.entries({ ...now && written.get(form), ...now }).filter(([, value]) => value);
+  const all = Object.entries({ ...now && written.get(form), ...now }).filter(([name, value]) => value || /* a plain terminal, where that was chosen */ (name === "agent" && value === ""));
   if (all.length > 0) written.set(form, Object.fromEntries(all)); else written.delete(form);
   changed();
 }
@@ -58,19 +60,29 @@ export function giveBack(form: string, of: string): Written | null {
   }
   return back;
 }
-/** What stands in a form that is opened: what was written there, with what came back for the same work. One that is empty takes the last that came back. */
+/** What stands in a form that is opened: what was written there, with what came back for the same work. One that is empty takes the last that came back, or else what stood there before a link. */
 export function opens(form: string): void {
   const now = written.get(form), of = now ? subject(now) : ofForm(form).findLast((one) => !one.told && hasBack(one))?.of, back = of === undefined ? null : giveBack(form, of);
-  if (back) written.set(form, joined(back, now));
+  if (back) written.set(form, joined(back, now)); else if (!now) uncover(form);
   save();
 }
-/** Also what is on its way with the same work: it does not come back when the PC refuses that. */
-export function throwAway(form: string): void {
+/** What stood there before a link is there again. */
+function uncover(form: string): void {
+  const was = under.get(form)?.wrote.pop();
+  if (was) written.set(form, was);
+  if (under.get(form)?.wrote.length) under.get(form)!.said = undefined; else under.delete(form);
+}
+/** Also what is on its way with the same work: it does not come back when the PC refuses that. True where a link had filled the form in, also one that was begun and refused since: what somebody had written before it is there again. */
+export function throwAway(form: string): boolean {
+  const isLink = under.has(form);
   for (const [id, one] of attempts) if (one.form === form && one.of === subject(written.get(form))) if (one.state === "refused") attempts.delete(id); else one.wrote = null;
-  write(form, null);
+  written.delete(form);
+  uncover(form);
+  changed();
+  return isLink;
 }
 /** Whether anything of that form waits for somebody. */
-export const waits = (form: string): boolean => written.has(form) || ofForm(form).some(({ told, state }) => !told && state !== "there");
+export const waits = (form: string): boolean => written.has(form) || !!under.get(form)?.wrote.length || ofForm(form).some(({ told, state }) => !told && state !== "there");
 /** What is to begin at an address takes the place of what stands in the form. What was written for it comes back, and else that stays; its own address keeps it too. */
 export function turnTo(form: string, git: string): void {
   const was = written.get(form), of = subject(was);
@@ -82,12 +94,24 @@ export function turnTo(form: string, git: string): void {
   }
   write(form, { git, folder: undefined });
 }
+/** What a link says takes the place of what stands in the form, which is there again once that was begun or put away. */
+export function fillIn(form: string, now: Written): void {
+  opens(form);
+  const was = written.get(form), { said, wrote } = under.get(form) ?? { wrote: [] }, back = giveBack(form, subject(now));
+  // words of a link that nobody has touched are nobody's
+  under.set(form, { wrote: [...back ? [back] : [], ...wrote, ...was && JSON.stringify(was) !== said ? [was] : []] });
+  written.delete(form);
+  write(form, now);
+  under.get(form)!.said = JSON.stringify(written.get(form) ?? {});
+  save();
+}
 export interface Taken { id: string; own: Attempt; /** Those for the same work that nobody had answered for by then: who began this was told of them. */ warned: readonly string[] }
 /** Takes what stands in a form out of it for what `agent` begins now. */
 export function take(form: string, agent: string | null): Taken {
   const stood = written.get(form), of = subject(stood), own: Attempt = { form, of, state: "goes", wrote: stood ? { ...stood, ...agent && { agent } } : null }, warned: string[] = [], id = uuid();
   for (const [id, one] of attempts) if (one.form === form && isOut(one)) if (one.of !== of) one.told = true; else if (one.state === "unsure") warned.push(id);
   attempts.set(id, own);
+  if (under.has(form)) under.get(form)!.said = undefined;
   write(form, null);
   return { id, own, warned };
 }

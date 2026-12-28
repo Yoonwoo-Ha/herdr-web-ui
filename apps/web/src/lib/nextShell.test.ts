@@ -14,6 +14,15 @@ it("leads from today's address of a pane to the same one on the new screens, whi
   expect(nextPane(PC, "build-box", "p1")).toBe(`/pc/${PC}/pc/build-box/pane/p1`);
 });
 
+it("leads a link for new work to the form there, with all that it says", () => {
+  expect(leads(`${at}?new=workspace&cwd=%2Fsrv&name=Fix&agent=codex&first=Go`)).toBe(`/s/${PC}/next/#/pc/${PC}/new?cwd=%2Fsrv&name=Fix&agent=codex&first=Go`);
+  expect(leads(`${at}#machine=shell-pc-${OTHER}&ws=w2-shop&pane=w2%3Ap1&view=chat&new=tab&agent=shell`)).toBe(`/s/${PC}/next/#/pc/${OTHER}/new/w2-shop?agent=shell`);
+  expect(leads(`${at}?new=tab&ws=&pane=w2%3Ap1`)).toBe(`/s/${PC}/next/#/pc/${PC}/new/w2`);
+  // whoever has begun to write one here goes on here, on that machine of that PC
+  stand("sessionStorage", { [`ovis:new-session-draft:${PC}\nlocal\ntab:w2`]: "{}", [`ovis:new-session-draft:${OTHER}\nbox\nworkspace`]: "{}" });
+  expect(["?new=tab&ws=w2-shop&name=Logs", "?new=workspace&machine=local", "?new=workspace&machine=", "?new=workspace&machine=box"].map((link) => leads(at + link))).toEqual([null, null, null, `/s/${PC}/next/#/pc/${PC}/pc/box/new`]);
+});
+
 it("leaves today's page what only that can do, and the PCs without the new screens", () => {
   for (const own of ["#offer=x", "#settings=devices", "?file=a.md", "#read=a.md", "#new=1", "?pane=p1#offer=x"]) expect(leads(at + own)).toBeNull();
   expect(leads(`https://app.test/s/${OTHER}/`)).toBeNull();
@@ -125,6 +134,12 @@ it("leads whoever opened the first run's guide from the settings to the pane it 
   toGuide();
   guided("w1:p9");
   expect(went).toEqual([`/s/${PC}/next/#/pc/${PC}/pane/w1%3Ap9`]);
+});
+
+it("leads a link for new work to its form also where today's page had to ask the PC first", async () => {
+  const went = todays("#new=workspace&name=Fix");
+  await (await load()).goOnToNext(PC, has, "");
+  expect(went).toEqual([`/s/${PC}/next/#/pc/${PC}/new?name=Fix`]);
 });
 
 it("stays with today's page that somebody asked for also in a browser that keeps nothing", async () => {

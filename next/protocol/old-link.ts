@@ -1,7 +1,7 @@
 import type { Workspace } from "./v1.ts";
 
 /** A workspace's name as the links of the old client have it, behind its id: `w1-shop`. */
-const slug = (name: string): string => {
+export const slug = (name: string): string => {
   const words = name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   if (words.length <= 24) return words;
   const cut = words.slice(0, 25), end = cut.lastIndexOf("-");
