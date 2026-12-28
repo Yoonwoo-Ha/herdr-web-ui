@@ -32,10 +32,11 @@ it.skipIf(process.platform === "win32")("offers what its first version brings al
     expect(await names({ OPENCODE_CONFIG_DIR: join(home, "moved") })).toEqual(["customize-opencode", "elsewhere", "of-claude", "shared"]);
     if (process.platform === "linux") {
       const runs = Bun.spawn(["sleep", "60"], { env: { PATH: before["PATH"], [OFF[0]!]: "true" } });
-      await offered();
       // the shell that started it so has nothing of that in its own surroundings
       const shell = Bun.spawn(["sleep", "60"], { env: { PATH: before["PATH"] } }), others = async (argv: string[]): Promise<boolean> => (await commands(join(home, "shop"), [{ pid: shell.pid, argv: ["sh", "-c", "OPENCODE_DISABLE_EXTERNAL_SKILLS=true opencode"] }, { pid: runs.pid, argv }])).some(({ name }) => name === "of-claude" || name === "shared");
-      try { expect([await others(["opencode"]), await others(["node", "/usr/bin/opencode"]), await others(["another"])]).toEqual([false, false, true]); } finally { for (const one of [runs, shell]) { one.kill(); await one.exited; } }
+      // nothing of what a program was given is told until it stands
+      const stands = async ({ pid }: { pid: number }): Promise<void> => { while (!(await Bun.file(`/proc/${pid}/environ`).text()).includes("PATH=")) await Bun.sleep(1); };
+      try { await Promise.all([runs, shell].map(stands)); await offered(); expect([await others(["opencode"]), await others(["node", "/usr/bin/opencode"]), await others(["another"])]).toEqual([false, false, true]); } finally { for (const one of [runs, shell]) { one.kill(); await one.exited; } }
     }
     // the person's own of that name goes before
     skill(".config/opencode/skills/customize-opencode");
