@@ -126,8 +126,11 @@ function without(own: ScriptedPc, id: string): void {
   const pc = own.entities.get("pc") as Pc;
   own.put({ ...pc, others: pc.others!.filter((other) => other.id !== id) });
 }
-/** What the browser itself does with a right click there: its own menu comes only where the page did not take it. */
-const taken = (page: Page): Promise<boolean> => page.evaluate("new Promise((done) => addEventListener('contextmenu', (event) => setTimeout(() => done(event.defaultPrevented)), { capture: true, once: true }))");
+/** Hears the next one that asks for a menu before the page does: of what it was, and whether the page has taken it. It listens once this is over; what it gives waits for that one. */
+const hears = async (page: Page): Promise<() => Promise<unknown>> => {
+  await page.evaluate("globalThis.asked = null; addEventListener('contextmenu', (event) => { const of = event.target.closest('[data-menu]')?.dataset.menu ?? null; setTimeout(() => { globalThis.asked = [of, event.defaultPrevented]; }); }, { capture: true, once: true });");
+  return async () => { await until(async () => await page.evaluate("asked !== null") === true); return page.evaluate("asked"); };
+};
 
 /** A finger that rests somewhere for so long, and is lifted. In Chromium it is one of the browser's own; WebKit has none for a script. */
 export async function rest(page: Page, on: Locator, ms: number, by = 0): Promise<void> {
@@ -1679,17 +1682,21 @@ export const MENU_WAYS: Ways = {
     await see(page.locator("section.terminal .pane-canvas"));
     // text that is marked somewhere else keeps nobody from a menu
     await page.evaluate(() => { const range = document.createRange(); range.selectNodeContents(document.querySelector(".pane header, main header")!); getSelection()!.addRange(range); });
-    const agent = page.locator('.agents [data-menu="agent:|refund"]').first(), isOurs = (): Promise<boolean> => agent.evaluate((on) => new Promise((done) => { on.addEventListener("contextmenu", (event) => { setTimeout(() => { done(event.defaultPrevented); }); }, { once: true }); }));
-    const ours = isOurs();
-    await agent.click({ button: "right" });
-    equal(await ours, true);
-    await page.locator("section.terminal .pane-canvas").first().click();
-    // and what a key asks for is not taken for a press
-    const keys = isOurs();
-    await agent.focus();
+    const agent = page.locator('.agents [data-menu="agent:|refund"]').first();
+    const canvas = page.locator("section.terminal .pane-canvas").first(), link = agent.getByRole("link").first();
+    // what a key asks for is not taken for a press, also right after one
+    await canvas.click();
+    const key = await hears(page);
+    await link.focus();
     await page.keyboard.press("ContextMenu");
-    await agent.dispatchEvent("contextmenu", { bubbles: true, cancelable: true, button: 0 });
-    equal(await keys, false);
+    // WebKit on Linux makes none of that key
+    await link.dispatchEvent("contextmenu", { bubbles: true, cancelable: true, button: 0 });
+    deepEqual(await key(), ["agent:|refund", false]);
+    const press = await hears(page);
+    await agent.click({ button: "right" });
+    deepEqual(await press(), ["agent:|refund", true]);
+    // the last thing before the part comes: nothing else takes the place of what was asked for
+    await canvas.click();
     await letGo();
     await page.waitForTimeout(700);
     equal(await menu(page).count(), 0);
@@ -1959,9 +1966,9 @@ export const MENU_WAYS: Ways = {
     await gone(menu(page));
     for (const own of [page.locator(".composer textarea"), says]) {
       if (own === says) await says.click({ clickCount: 3 });
-      const was = taken(page);
+      const was = await hears(page);
       await own.click({ button: "right", position: { x: 20, y: 10 } });
-      equal(await was, false);
+      equal((await was() as [string | null, boolean])[1], false);
       equal(await menu(page).count(), 0);
     }
   } },
