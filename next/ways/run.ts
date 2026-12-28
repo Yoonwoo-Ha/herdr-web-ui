@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { type Browser, chromium, type Page, webkit } from "playwright-core";
 import { waysOf } from "./all.ts";
+import { recorded, records } from "./record.ts";
 import { type ScriptedPc, serve } from "./server.ts";
 import { shop } from "./shop.ts";
 import type { Ways } from "./ways.ts";
@@ -61,6 +62,7 @@ async function walk(browser: Browser, way: Ways[string]): Promise<void> {
     Object.defineProperty(navigator, "platform", { get: () => platform });
     Object.defineProperty(navigator, "maxTouchPoints", { get: () => touch });
   }, device);
+  await records(context);
   const faults: string[] = [];
   try {
     const page = await context.newPage(), goto = page.goto.bind(page), reload = page.reload.bind(page);
@@ -77,6 +79,9 @@ async function walk(browser: Browser, way: Ways[string]): Promise<void> {
     const walked = way.walk({ page, pc: pcs.get("")!, pcs, open: async (path = "/pane/pay") => { await page.goto(server.url.origin + path); } });
     await Promise.race([walked, Bun.sleep(LIMIT_MS).then(() => { throw new Error(`Took more than ${LIMIT_MS / 1000} s`); })]);
     if (faults.length > 0) throw new Error(faults.join("\n"));
+  } catch (error) {
+    if (error instanceof Error) error.stack += `\n${await recorded(context.pages())}`;
+    throw error;
   } finally {
     await context.close();
     await server.stop(true);
