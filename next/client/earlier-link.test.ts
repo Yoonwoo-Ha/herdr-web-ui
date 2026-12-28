@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test";
 import { arrival, type Known } from "./earlier-link.ts";
 
-const known: Known = { listed: () => false, drafted: () => false, inApp: false };
+const known: Known = { listed: () => false, drafted: () => false };
 const shows = (address: string, knows: Partial<Known> = {}): string | null => arrival(new URL(address, "https://pc.example").search, { ...known, ...knows });
 
 it("knows the new screen of every link of today's that one can show", () => {
@@ -47,13 +47,7 @@ it("leads to the group of the settings that a link names, also where it has anot
     "/settings/chat?at=quick-replies", "/settings/chat?at=composer", "/settings/devices?at=devices", "/settings/usage", "/settings/usage?at=accounts", "/settings/models", "/settings/about",
   ]);
   expect(shows("/?pane=w1%3Ap2&settings=chat&section=quick-replies")).toBe("/pane/w1%3Ap2?ws=&settings=chat&at=quick-replies");
-  expect(shows("/?settings=appearance&section=alerts", { inApp: true })).toBeNull();
-});
-
-it("keeps the app's native alert switch available on a PC's page", () => {
-  expect(shows("/?settings=alerts", { inApp: true })).toBeNull();
-  expect(shows("/?pane=w1%3Ap1&settings=alerts", { inApp: true })).toBeNull();
-  expect(shows("/?settings=terminal", { inApp: true })).toBe("/settings/terminal");
+  expect(shows("/?settings=appearance&section=alerts")).toBe("/settings/alerts");
 });
 
 it("opens a file in a page of its own, at its line and on its PC", () => {

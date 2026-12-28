@@ -196,3 +196,23 @@ it("keeps what it knows of a new address where the PC's answer about the one bef
   await read.promise;
   expect(await pushStillStands()).toBe(true);
 }));
+
+it("tells the PC what was chosen last, also where somebody chooses twice before it has answered", () => inBrowser(async () => {
+  const { factory } = fakeIndexedDB(), had = Object.getOwnPropertyDescriptor(globalThis, "indexedDB"), choose = (alertInput: boolean): void => { localStorage.setItem("ovis:settings", JSON.stringify({ alertsOn: true, alertInput })); }, told: boolean[] = [], first = Promise.withResolvers<void>(), asked = Promise.withResolvers<void>();
+  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: factory });
+  const pc = { fetch: async (_: string, init?: RequestInit) => {
+    const { alerts } = typeof init?.body === "string" ? JSON.parse(init.body) as { alerts?: { input: boolean } } : {};
+    if (alerts) { told.push(alerts.input); asked.resolve(); if (told.length === 1) await first.promise; }
+    return Response.json({ public_key: "a2V5", ok: true });
+  } } as unknown as Transport;
+  try {
+    choose(true);
+    const one = stayRegistered(null, pc);
+    await asked.promise;
+    choose(false);
+    const two = stayRegistered(null, pc);
+    first.resolve();
+    await Promise.all([one, two]);
+    expect([told[0], told.at(-1)]).toEqual([true, false]);
+  } finally { if (had) Object.defineProperty(globalThis, "indexedDB", had); else Reflect.deleteProperty(globalThis, "indexedDB"); }
+}), 30_000);

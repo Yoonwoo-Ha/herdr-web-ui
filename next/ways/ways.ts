@@ -16396,7 +16396,6 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await page.addInitScript(() => {
       delete (globalThis as { PushManager?: unknown }).PushManager;
       if (sessionStorage.getItem("http")) Object.defineProperty(globalThis, "isSecureContext", { value: false });
-      if (sessionStorage.getItem("app")) Object.assign(globalThis, { Capacitor: {} });
     });
     const bell = page.locator(".pane header").getByRole("button", { name: "Alerts on this device" }), said = page.locator(".pane header").getByRole("status");
     await open("/pane/count");
@@ -16415,11 +16414,6 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await page.reload();
     await bell.tap();
     await see(said.getByText("Alerts need an address with https"));
-    // an app that shows this page has alerts of its own
-    await page.evaluate("sessionStorage.setItem('app', '1')");
-    await page.reload();
-    await see(page.getByRole("heading", { name: "재고 세기" }));
-    equal(await bell.count(), 0);
   } },
 
   "the phone apps, which cover a page until its .boot is gone, uncover this one once something is drawn": { async walk({ page, open }) {
@@ -16464,14 +16458,50 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     ok(await page.getByRole("link", { name: /^landing/ }).isVisible(), "the other window is as it was");
   } },
 
-  "a PC's own page in the phone app leads to the native alert switch": { async walk({ page, open }) {
-    await page.addInitScript(`globalThis.ovisWay = (near) => ({ ...near, served: true, troubled: () => Promise.resolve("unmade") });`);
+  "on a PC's own page in the phone app it is the phone that is asked for alerts, and the settings and the bell turn them on and off": { async walk({ page, open }) {
+    await page.addInitScript(`{
+      let may = sessionStorage.getItem("may") ?? "default";
+      const did = (what, is) => { sessionStorage.setItem("did", [sessionStorage.getItem("did"), what].filter(Boolean).join(" ")); return Promise.resolve(is); };
+      // a browser API may be there as well, and is not the one that counts
+      globalThis.Notification = class { static permission = "denied"; static requestPermission() { return did("browser", "denied"); } };
+      globalThis.ovisWay = (near) => ({ ...near, troubled: () => Promise.resolve(sessionStorage.getItem("off") ? "unmade" : null), alerts: { can: !sessionStorage.getItem("older"),
+        phone: { now: () => may, ask: () => { may = sessionStorage.getItem("says") ?? "granted"; sessionStorage.setItem("may", may); return did("phone", may); } },
+        on: () => did("on", true), anew: () => did("anew", true), off: () => did("off"), stay: () => did("stay"), test: () => did("test", "sent") } });
+    }`);
+    const did = (): Promise<string | null> => page.evaluate<string | null>("sessionStorage.getItem('did')"), alerts = page.getByRole("dialog"), button = (name: string): Locator => alerts.getByRole("button", { name, exact: true });
+    await page.context().addInitScript(() => { if (!sessionStorage.getItem("begun")) { sessionStorage.setItem("begun", "1"); sessionStorage.setItem("says", "denied"); } });
+    await open("/settings/alerts");
+    await button("Turn on alerts").tap();
+    await see(alerts.getByText("Allow notifications for Ovis in the phone's Settings, then try again."));
+    equal(await did(), "phone");
+    // allowed there, and back
+    await page.evaluate("sessionStorage.setItem('says', 'granted'); sessionStorage.setItem('may', 'default')");
+    await page.reload();
+    await button("Turn on alerts").tap();
+    await see(button("Alerts on this device: Turn off"));
+    await button("Send test").tap();
+    await see(alerts.getByText("Test notification sent."));
+    await button("Alerts on this device: Turn off").tap();
+    await see(button("Turn on alerts"));
+    // the button says so at once, and the switch is told a moment later
+    await until(async () => await did() === "phone phone on test off");
+    // what is wrong with them is said, and mended here
+    await page.evaluate("sessionStorage.setItem('off', '1'); localStorage.setItem('ovis:settings', '{}')");
     await open("/");
     await see(page.getByText("This device gets no alerts: its push subscription could not be made."));
-    const alerts = page.getByRole("link", { name: "Alerts", exact: true });
-    equal(await alerts.getAttribute("href"), "/?settings=alerts&today=%2F");
+    // a press right as a line comes is not meant for it
+    await tap(page.getByRole("button", { name: "Turn alerts on again" }));
+    await until(async () => / phone anew\b/.test((await did())!));
+    // an app from before it could have any says what helps, and has no bell that does nothing
+    await page.evaluate("sessionStorage.setItem('older', '1'); sessionStorage.removeItem('off')");
     await open("/settings/alerts");
-    equal(await page.getByRole("dialog").getByRole("link", { name: "Alerts", exact: true }).getAttribute("href"), "/?settings=alerts&today=%2Fsettings%2Falerts");
+    await see(alerts.getByText("Update the Ovis app to get alerts."));
+    equal(await button("Send test").isDisabled(), true);
+    equal(await button("Turn on alerts").count(), 0);
+    await open("/pane/pay");
+    await page.getByRole("button", { name: "More", exact: true }).tap();
+    await see(page.getByRole("dialog"));
+    equal(await page.getByRole("button", { name: /Alerts on this device/ }).count(), 0);
   } },
 
   "on app.ovis.sh the alerts of this device are turned on and off and tried in the settings and by the bell, and what was refused is said": { size: { width: 1280, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, open }) {
@@ -16495,6 +16525,12 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await see(button("Alerts on this device: Turn off"));
     equal(await did(), "on");
     equal(await page.evaluate("sessionStorage.getItem('early')"), null, "they are said to be on before they are");
+    // somebody takes the permission away in the browser's settings, and gives it back
+    const allows = (may: string): Promise<void> => page.evaluate((may) => { sessionStorage.setItem("may", may); dispatchEvent(new Event("focus")); }, may);
+    await see(alerts.getByRole("status").getByText("Alerts are on"));
+    await allows("denied");
+    await see(alerts.getByRole("status").getByText("Allow notifications in your browser settings, then try again."));
+    await allows("granted");
     await button("Send test").click();
     await see(alerts.getByText("Test notification sent."));
     // its push service has given the address up: another one is made

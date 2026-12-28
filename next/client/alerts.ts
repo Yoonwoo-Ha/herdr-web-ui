@@ -20,13 +20,13 @@ let asking: object | undefined;
 let refused = false;
 // another window has got a new address, or tries to
 window.addEventListener("storage", ({ key }) => { if (key === FAILED) refused = false; });
-/** A PC's own page inside the phone app uses the app's plugin, even where a browser API is present. */
-export const appAlerts = SERVED && (troubled !== undefined || "Capacitor" in window);
 /** An iPhone can only as an app on the home screen, and a page without https nowhere. */
-export const canAlert = (): boolean => alerts ? alerts.can : SERVED && !appAlerts && "Notification" in window && "PushManager" in window && "serviceWorker" in navigator && "locks" in navigator;
+export const canAlert = (): boolean => alerts ? alerts.can : SERVED && "Notification" in window && "PushManager" in window && "serviceWorker" in navigator && "locks" in navigator;
 
-/** Whether they are turned on and off here, and not on another page. */
-export const turnsHere = alerts !== undefined || (SERVED && !appAlerts);
+/** An app asks its phone, in whose settings somebody allows it. */
+export const byPhone = alerts?.phone !== undefined;
+/** Whether they are turned on and off here: not in an app from before it could have any. */
+export const turnsHere = alerts ? alerts.can || !byPhone : SERVED;
 export const permission = (): NotificationPermission => alerts?.phone ? alerts.phone.now() : Notification.permission;
 
 /** Only Chrome and what is built from it, on Android and on a PC, may show less after a push than before. */

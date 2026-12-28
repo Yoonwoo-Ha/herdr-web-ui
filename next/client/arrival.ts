@@ -13,7 +13,6 @@ const known = {
     if (tab === null) return kept(`${drafts}workspace`) !== null;
     try { return Object.keys(sessionStorage).some((key) => { const id = key.startsWith(drafts) && /^(?:tab|collie):([^]+)$/.exec(key.slice(drafts.length))?.[1]; return id && (tab === "" || tab === id || tab.startsWith(`${id}-`)); }); } catch { return false; }
   },
-  inApp: "Capacitor" in globalThis,
 };
 
 /**

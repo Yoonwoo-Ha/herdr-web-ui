@@ -33,13 +33,13 @@ export async function stayRegistered(serverId: string | null, pc: Transport): Pr
   if (serverId !== null) await registerPendingPush(serverId, indexedPendingPush, wishes(), areOn());
   await settle();
 }
-/** Does what is wished for, and whether this device has an address now. Read anew after each wait: somebody may have turned them on or off meanwhile, in another tab too, and that stands. */
+/** Does what is wished for, and whether this device has an address now. Read anew after each wait: somebody may have turned them on or off meanwhile, or chosen other ones, in another tab too, and that stands. */
 async function settle(): Promise<boolean> {
-  for (let on = areOn(); ; on = !on) {
-    const made = on && await ensurePushSubscription(wishes()) !== null;
+  for (;;) {
+    const on = areOn(), asked = wishes(), made = on && await ensurePushSubscription(asked) !== null;
     // turned off on the page of another PC, which could not tell this one
     if (!on) await end();
-    if (areOn() === on) return made;
+    if (areOn() === on && (!on || JSON.stringify(wishes()) === JSON.stringify(asked))) return made;
   }
 }
 /** A PC that is long in answering keeps no address of another one. */

@@ -2,6 +2,7 @@ import type { Handed, Way } from "../client/way.ts";
 import type { Pc } from "../protocol/v1.ts";
 import type { PhonePcs } from "./pcs.ts";
 import { ITSELF, looks, says, Shown, until } from "./shown.ts";
+import { alertSwitch } from "./switch.ts";
 import type { reach } from "./way.ts";
 
 /**
@@ -74,7 +75,7 @@ if (!returns) {
 (globalThis as { ovisWay?: Handed }).ovisWay ??= (near) => ({
   ...near,
   pcs: shown,
-  ...app ? { shows: (now) => { shows(now); app.then(({ appHears }) => { appHears(now); }).catch(failed); }, troubled: async () => (await app).troubledHere(), choosePc: () => { app.then(({ chooseAnotherPc }) => chooseAnotherPc()).catch(failed); } } : { shows },
+  ...app ? { shows: (now) => { shows(now); app.then(({ appHears }) => { appHears(now); }).catch(failed); }, troubled: async () => (await app).troubledHere(), alerts: alertSwitch(true, async () => (await app).pcHere(), async () => (await app).stayAnew()), choosePc: () => { app.then(({ chooseAnotherPc }) => chooseAnotherPc()).catch(failed); } } : { shows },
   fetch: async (url, init = {}) => {
     if (!isItself(url)) return await near.fetch(url, init);
     if (!far && !looks(init)) return says(503, "machine_offline");

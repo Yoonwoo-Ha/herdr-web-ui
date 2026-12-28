@@ -60,6 +60,9 @@ async function lookAfter(): Promise<void> {
   }
 }
 const isLive = (): boolean => latest.find(({ address }) => address === "")?.connection === "live";
+/** What somebody wishes for is otherwise now, and the PC is to know. */
+export function stayAnew(): Promise<void> { stayed = false; return lookAfter(); }
+export const pcHere = (): Promise<typeof nativeTransport> => isLive() ? Promise.resolve(nativeTransport) : Promise.reject(new Error("This PC is not reached"));
 /** Not while nobody sees the page or its PC is away: it looks anew once that is over. */
 const look = (): void => { if (settled && !document.hidden && isLive()) looking ??= lookAfter().catch(warn).finally(() => { looking = undefined; }); };
 const tidy = (): void => { if (settled) import("./alerts.ts").then(({ tidyAlerts }) => tidyAlerts(addressOf, () => latest)).catch(warn); };
