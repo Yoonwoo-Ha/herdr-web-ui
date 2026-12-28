@@ -213,7 +213,7 @@ export class Drafts {
         }
       }
       this.#again();
-      if (sure && (old.size > 0 || !fits(address, run) || !keptRun(address, RUNTIME))) this.#settle(address, old, (pane) => was && paneOf(was.pc, pane)?.title);
+      if (sure && (old.size > 0 || (was && was.run !== run) || !fits(address, run) || !keptRun(address, RUNTIME))) this.#settle(address, old, (pane) => was && paneOf(was.pc, pane)?.title);
     }
   }
   /** What was written in an earlier run leaves the panes at `address`: `old`, by `idOf`. What nothing can take stays on this device's disk, and is tried `again`. */

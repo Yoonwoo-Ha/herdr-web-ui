@@ -13,6 +13,8 @@ export const runOf = ({ entities }: PcView): string | undefined => (entities.get
 export const countOf = (pc: PcView): string | undefined => (pc.entities.get("pc") as Pc | undefined)?.runtime === "herdr-core" ? "herdr-core" : runOf(pc);
 /** The one that what is kept of the panes at `address` is of. */
 export const keptRun = (address: string, key = RUN): string | undefined => recall(key + oldName(address)) ?? undefined;
+/** Where a note on a changed line is kept while it is written: by its run too, or it would stand in a later pane of that id. Without one it is of the first that the PC tells of. */
+export const noteOf = (address: string, pane: string, run?: string): string => `note:${address}|${pane}${run === undefined ? "" : `|run ${run}`}`;
 /** Whether that is `run`. */
 export const fits = (address: string, run: string | undefined): boolean => run !== undefined && keptRun(address) === run;
 /** Whether its panes got their ids anew since `run`; not while either is not known. */

@@ -12,6 +12,7 @@ import { Faces } from "./faces.tsx";
 import { linkToFile, lostBy, lostNow, nameOf, patchOf, SIGNS } from "./files.ts";
 import { FindBar } from "./find-bar.tsx";
 import { type BoxProps, Frame, Note, PART_OF_SWITCH, Switch } from "./frame.tsx";
+import { keptRun, runOf } from "../run.ts";
 import { LineNotes } from "./line-notes.tsx";
 import { type Line, Lines, Parts } from "./lines.tsx";
 import { changedIn } from "./marked.ts";
@@ -94,7 +95,7 @@ export function ChangesBox({ pc, pane, ends }: BoxProps) {
     {scope === "commits" && <Commits asked={commits} onAsk={setCommits} />}
     {changes && <p className="flex flex-none items-center gap-2 border-y border-hair bg-chrome px-safe-3 py-1.5 font-mono text-xs text-dim"><span className="flex max-w-1/2 flex-none items-center gap-1 rounded-full border border-hair-strong px-2 py-0.5 text-strong"><GitBranch size={12} className="flex-none" /><span className="truncate">{changes.branch ?? t.noBranch}</span></span><span className="truncate" title={changes.root}>{changes.root}</span></p>}
     {/* without an agent nobody would read a note */}
-    {pane.agent && !pc.watch ? <LineNotes key={`${pc.address}|${pane.id}`} pc={pc} pane={pane} ends={ends} changes={changes} path={file?.path} was={file?.was}>{shown}</LineNotes> : shown}
+    {pane.agent && !pc.watch ? <LineNotes key={`${pc.address}|${pane.id}|${runOf(pc) ?? keptRun(pc.address)}`} pc={pc} pane={pane} ends={ends} changes={changes} path={file?.path} was={file?.was}>{shown}</LineNotes> : shown}
   </Frame>;
 }
 
