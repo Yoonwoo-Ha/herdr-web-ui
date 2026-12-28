@@ -265,7 +265,7 @@ runs("begins what was handed on once, however often that is read, asks for it in
 runs("takes a yes back with the request or the turn that it was said to", async () => {
   const { program, collie, talk, first } = there(), begun: unknown[] = [], work = { name: "Shop", agent: "codex", work: "Mend it" };
   collie.hands(async (one) => { begun.push(one); return { pane: "w9:p1", term: "tw9:p1", told: true }; });
-  for (const [id, over] of [["a", { type: "control_cancel_request", request_id: "a" }], ["b", { type: "result", subtype: "success" }]] as const) {
+  for (const [id, over] of [["a", { type: "control_cancel_request", request_id: "a" }], ["b", { type: "result", subtype: "success" }], ["c", { type: "control_cancel_request" }]] as const) {
     program.says(program.asks(id, "mcp__ovis__hand_on", work));
     await talk.answer(COLLIE, { request: `yes-${id}`, question: (await first()).id, options: ["yes"], text: null });
     await program.hears(1);

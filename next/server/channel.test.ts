@@ -173,6 +173,28 @@ runs("asks before it hands anything on while news is still on its way, also wher
   expect(channel.asks.map(({ id }) => id)).toEqual(["a"]);
 }, 20_000);
 
+runs("tells what came of a call to no other program that has begun meanwhile", async () => {
+  const program = there(), begun = Promise.withResolvers<void>(), gate = Promise.withResolvers<string>(), work = { name: "Shop", agent: "codex", work: "Mend it" };
+  program.ends();
+  program.notes({ run: undefined, allows: "all" });
+  const channel = channelIn(program, runtimeFor(program));
+  channel.calls = () => { begun.resolve(); return gate.promise; };
+  expect(await channel.say("One")).toBe("all");
+  await program.hears(1);
+  program.says(program.asks("a", HAND_ON, work));
+  await program.hears(1);
+  program.says({ type: "control_request", request_id: "call", request: { subtype: "mcp_message", server_name: "ovis", message: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "hand_on", arguments: work, _meta: { "claudecode/toolUseId": "use-a" } } } } });
+  await begun.promise;
+  program.ends();
+  await until(() => channel.status !== "working");
+  expect(await channel.say("Two")).toBe("all");
+  gate.resolve("Shop has begun");
+  await gate.promise;
+  await Bun.sleep(0);
+  expect(await channel.say("Three")).toBe("all");
+  expect(await program.hears(2)).toMatchObject([{ message: { content: "Two" } }, { message: { content: "Three" } }]);
+}, 20_000);
+
 runs("takes back a start with Stop: nothing is said, and neither the program nor its terminal is left", async () => {
   const program = there(), goes = Promise.withResolvers<void>(), runtime = runtimeFor(program, () => goes.promise), channel = channelIn(program, runtime);
   program.ends();

@@ -104,6 +104,13 @@ const SAYS: Readonly<Record<string, readonly string[]>> = {
 /** Whether a text names a place of keys, or one of these. */
 export const shut = (closed: readonly string[]) => (text: string): boolean => readings(text).some((one) => isSecret(one) || closed.some((folder) => one.toLowerCase().split(folder.toLowerCase()).slice(1).some((rest) => !/^[\w.-]/.test(rest))));
 
+/** The place that a path leads to now, where it may be read without a question, as Claude is told of its own tools (./speaks-claude.ts): no place of keys and none that `isClosed`, by its name nor by where it leads. */
+export function opens(path: string, closed: readonly string[]): string | null {
+  const isClosed = shut(closed), place = placeOf(path.replace(/^~(?=\/|$)/, homedir()));
+  if (place === null || isClosed(path) || isClosed(place)) return null;
+  try { return elsewhere().some((link) => place === link || place.startsWith(`${link}/`)) ? null : place; } catch { return null; }
+}
+
 /**
  * With what Collie does this without a question, as the person has chosen; null where they are asked. That is so wherever it names
  * a place in which keys lie, and what it wants to know from them is always theirs to say. `memory`: its own notes, null while

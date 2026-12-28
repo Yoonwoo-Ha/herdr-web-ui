@@ -257,6 +257,8 @@ const Thought = ({ id, text }: { id: string; text: string }) => <Folded look="" 
 
 /** What the last steps that were open were given and answered: whoever comes back to one reads on at once. */
 const known = new Map<string, Detail>(), KNOWN = 20;
+/** So long after what it had said by then a step that goes on is asked for more. */
+const MORE_MS = 1_000;
 
 /** A step, and what it was given and answered where that is open. `isNamed`: the line above says what it is, and what somebody opened there stays open when it gets one of its own. */
 function ToolRow({ tool, isNamed, shared, working, reader }: { tool: Tool; isNamed: boolean; shared: string; working: boolean; reader: Reader }) {
@@ -267,15 +269,22 @@ function ToolRow({ tool, isNamed, shared, working, reader }: { tool: Tool; isNam
   // a call that goes on has more to tell once it has ended
   useEffect(() => {
     if (!open) return;
-    let over = false;
+    let over = false, again: ReturnType<typeof setTimeout> | undefined, goesOn = false, waits = MORE_MS;
     const show = (more: Detail | string): void => { if (!over) { setMore(more); setAsked(false); } };
-    reader.detail(tool.id).then((all) => {
+    const look = (): void => void reader.detail(tool.id).then((all) => {
       const tells = all.answer?.trim() || Object.keys(all.given).length > 0;
       // one that comes late says less than the one that was asked for after it
       if (tells && own && !over) keepLast(known, own, all, KNOWN);
-      show(tells ? all : t.nothingMore);
-    }, () => show(t.chatFailed));
-    return () => { over = true; };
+      show(tells || all.goesOn ? all : t.nothingMore);
+      [goesOn, waits] = [all.goesOn === true, MORE_MS];
+      if (goesOn && !over) again = setTimeout(look, waits);
+    }, () => {
+      if (!goesOn) return show(t.chatFailed);
+      // what it had said so far stays, and it is asked again
+      if (!over) again = setTimeout(look, waits = Math.min(waits * 2, 15_000));
+    });
+    look();
+    return () => { over = true; clearTimeout(again); };
   }, [open, own, reader, tool.id, tool.summary, tool.ok]);
   const { icon: Icon, tint, words } = told(tool, working);
   const line = <>{working && tool.ok === null ? <Turning /> : <Icon size={13} className={`flex-none ${tint}`} />}<Given words={words} tool={tool} shared={shared} />{tool.ok === false && <b className="flex-none text-xs font-medium text-blocked">{t.failedTool}</b>}{tool.pictures && <Images size={13} className="flex-none" />}</>;

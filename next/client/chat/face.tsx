@@ -151,7 +151,7 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer, 
   // A late receipt can belong to a different conversation or a previous run with the same pane id.
   const [lacks, setLacks] = useState<string | null>(null), lost = sent.some((one) => one.what.kind === "message" && isOpen(one)) ? [] : sent.flatMap(({ request, what, state, why, noEnter }) => {
     if (what.kind !== "message") return [];
-    const refused = state === "refused" && (why === "not_installed" || why === "signed_out" || why === "linked" || (what.begun && (why === "conversation" || why === "no_agent")));
+    const refused = state === "refused" && (why === "not_installed" || why === "signed_out" || why === "linked" || why === "too_old" || why === "other_rules" || why === "other_tools" || (what.begun && (why === "conversation" || why === "no_agent")));
     const stopped = state === "unclear" && noEnter && connected && what.run === run && what.conversation === conversation;
     return refused || stopped ? [{ request, text: what.text }] : [];
   });

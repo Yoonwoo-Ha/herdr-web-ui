@@ -282,7 +282,7 @@ export interface Records {
   /** The model of its last answer and how many tokens that had to read, where `read` tells no `runs`. */
   ran?(record: string): Promise<Pick<Task, "model" | "tokens">>;
   /** All of an entry whose `detail` is true: what a tool was given, and what it answered. */
-  detail(record: string, entry: string): Promise<Detail | null>;
+  detail(record: string, entry: string): Promise<Detail & { /** Which call it was, as the program names it. */ call?: string } | null>;
   /** The picture `n` of an entry that has `pictures`, which only such records tell. */
   picture?(record: string, entry: string, n: number): Promise<Picture | null>;
   /** Another one whenever the record has changed: cheap enough to ask of every candidate, every second. */

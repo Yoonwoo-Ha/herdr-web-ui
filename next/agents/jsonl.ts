@@ -714,7 +714,7 @@ export function jsonlRecords({ of, tell: told, place: placed = () => null, about
     }),
     detail: async (record, entry) => {
       const { item, answer } = await found(record, entry);
-      return item?.type === "call" ? { given: item.input, answer: answer?.text ?? null } : null;
+      return item?.type === "call" ? { given: item.input, answer: answer?.text ?? null, call: item.call } : null;
     },
     picture: async (record, entry, n) => {
       const { item, answer } = await found(record, entry), { pictures } = answer ?? (item && "pictures" in item ? item : {});

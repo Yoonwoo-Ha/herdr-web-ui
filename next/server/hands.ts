@@ -7,7 +7,7 @@ import type { Runtime } from "./runtime.ts";
 
 /** What Claude calls the one tool that Ovis gives it, in the pipe they talk through. */
 export const HAND_ON = "mcp__ovis__hand_on";
-const Work = z.strictObject({ name: z.string().check(z.trim(), z.minLength(1), z.maxLength(60), z.regex(/^.+$/)), agent: z.enum(["claude", "codex"]), folder: z.optional(z.string().check(z.maxLength(4_096))), work: z.string().check(z.regex(/\S/), z.maxLength(20_000)) });
+export const Work = z.strictObject({ name: z.string().check(z.trim(), z.minLength(1), z.maxLength(60), z.regex(/^.+$/)), agent: z.enum(["claude", "codex"]), folder: z.optional(z.string().check(z.maxLength(4_096))), work: z.string().check(z.regex(/\S/), z.maxLength(20_000)) });
 export type Work = z.infer<typeof Work>;
 export const TOOL = {
   name: "hand_on",

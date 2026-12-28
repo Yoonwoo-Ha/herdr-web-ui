@@ -19,6 +19,7 @@ export const zh: Words = {
     no_agent: "未发送：这里没有运行 Agent。", conversation: "未发送：终端已转到其他对话。", working: "未执行：Agent 正在工作。请等它空闲后重试。", failed: "未能发送。", command: "未发送：此 Agent 可能会把以“!”开头的消息当作命令运行。请在前面加上文字。",
     not_installed: "未发送：柯利需要 Claude Code，而此电脑上没有。请安装后重新发送。", signed_out: "未发送：此电脑上的 Claude Code 尚未登录。请在终端中运行“claude auth login”，然后重新发送。",
     linked: "未发送：柯利启动时读取的文件（如 ovis-collie 文件夹中的 MEMORY.md）是链接，或属于其他用户。请换成普通文件后重新发送。",
+    too_old: "未发送：这台电脑上此柯利所用的 Agent 版本太旧。请更新后重新发送。", other_rules: "未发送：此柯利所用的 Agent 未遵守 Ovis 设定的规则，因此没有启动。", other_tools: "未发送：此柯利所用的 Agent 带有 Ovis 不认识的工具，无法事先询问你，因此没有启动。更新 Ovis 后或许可以使用。",
   },
   asksCollie: "想让柯利做什么？", allowsWhat: "柯利无需询问即可做的事", allowsAbout: "选择后立即生效，也适用于正在询问的操作。涉及密钥的位置始终会询问。除“先询问”外，记忆由它自行记录。", allowsFailed: "未能更改", allowsUnsure: "无法确认是否更改", allows: { ask: { name: "先询问", label: "除读取外都先询问" }, small: { name: "重要时才问", label: "仅在更改或联网时询问" }, all: { name: "不询问", label: "全部直接执行，不询问" } }, collieMay: "可在下方的盾牌按钮选择柯利何时询问你。你让柯利记住的事，在新对话（/clear）中仍然记得。", stopUnheard: "柯利可能仍在工作，还没有收到停止指令。",
   modelAndEffort: "模型和推理", changeModel: "更改模型", chooseModel: "选择模型", effort: (level) => `推理强度：${level}`,
