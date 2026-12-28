@@ -841,11 +841,16 @@ function startTsWorker(command: readonly string[]): { check(run: TsRun): Promise
   // read from the start, so that a full pipe never stops the worker
   const stderr = new Response(proc.stderr).text();
   const lines = linesOf(proc.stdout);
-  const exited = async (at: string): Promise<Error> => new Error(`verify-tla-ts-worker exited with code ${await proc.exited} at ${at}:\n${await stderr}`);
+  const exited = async (at: string, cause?: unknown): Promise<Error> => new Error(`verify-tla-ts-worker exited with code ${await proc.exited} at ${at}:\n${await stderr}`, { cause });
   return {
     async check(run) {
-      await proc.stdin.write(`${JSON.stringify(run)}\n`);
-      await proc.stdin.flush();
+      try {
+        await proc.stdin.write(`${JSON.stringify(run)}\n`);
+        await proc.stdin.flush();
+      } catch (error) {
+        // it ended after its last answer: that the pipe is broken does not say why
+        throw await exited(run.name, error);
+      }
       const line = await lines.next();
       if (line.done) throw await exited(run.name);
       return parseWorkerResult(line.value, run.name);

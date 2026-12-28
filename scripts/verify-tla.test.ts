@@ -422,7 +422,7 @@ describe("verify-tla helpers", () => {
     const pool = (runs: readonly string[], size: number, answer: string, look = async (ok: Promise<boolean>, log: () => string) => ({ ok: await ok, log: log() })) => withTempDir("ovis-tla-worker-", async (scratch) => {
       const [worker, log] = [join(scratch, "worker.mjs"), join(scratch, "log")];
       writeFileSync(log, "");
-      writeFileSync(worker, `import { appendFileSync, readFileSync } from "node:fs";
+      writeFileSync(worker, `import { appendFileSync, closeSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 const log = (text) => appendFileSync(${JSON.stringify(log)}, text + " ");
 const said = () => readFileSync(${JSON.stringify(log)}, "utf8").split(" ");
@@ -478,6 +478,8 @@ log("end");`);
       await expect(pool(["a"], 1, `tell(); process.exitCode = 3;`)).rejects.toThrow("exited with code 3 at its end");
       await expect(pool(["a", "b"], 2, `if (run.name === "a") process.exit(5);`)).rejects.toThrow("exited with code 5 at a");
       await expect(pool(["a", "b"], 1, `tell(); process.exit(6);`)).rejects.toThrow("exited with code 6 at b");
+      // it reads no more before it answers, so that the next run always meets a broken pipe
+      await expect(pool(["a", "b"], 1, `closeSync(0); console.error("out of memory"); tell(); process.exit(7);`)).rejects.toThrow(/exited with code 7 at b:\nout of memory/);
       await expect(pool(["a"], 1, `tell({ name: "z" });`)).rejects.toThrow("Unexpected TLA worker result for z, expected a");
     });
   });
