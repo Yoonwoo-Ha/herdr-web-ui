@@ -268,7 +268,8 @@ async function clonesBeside(other: "pull" | "folder", ends: "begins" | "refused"
   /** Opens the other work, of a pull request or in a folder. */
   const opens = async (): Promise<void> => {
     if (other === "pull") return beginsPull(page, "Number 2");
-    await page.getByRole("link", { name: /^New work/ }).first().click();
+    await page.getByRole("button", { name: /^PCs:/ }).click();
+    await entry(page, "New work").click();
     await popup.getByRole("button", { name: "Folder on PC", exact: true }).click();
     await see(folder);
   };
@@ -306,7 +307,8 @@ async function clonesBeside(other: "pull" | "folder", ends: "begins" | "refused"
     } else {
       await popup.getByRole("button", { name: "Cancel", exact: true }).click();
       await gone(popup);
-      await page.getByRole("link", { name: /^New work/ }).first().click();
+      await page.getByRole("button", { name: /^PCs:/ }).click();
+      await entry(page, "New work").click();
     }
     await until(async () => await words.inputValue() === "About 1");
     deepEqual([await address.inputValue(), await may.inputValue()], [urls[0], "plan"]);
@@ -2316,7 +2318,7 @@ export const MENU_WAYS: Ways = {
   "of two pull requests that are cloned at once only the one that got no answer says so, whichever ends first": { ...PC, walk: (tools) => clonesTwo(true, tools) },
 
   "a clone that is refused does not turn other work into its own, of which only a name was written": { ...PC, async walk({ page, pc, open }) {
-    const [url] = twoPulls(pc), popup = page.getByRole("dialog", { name: /^New workspace/ }), folder = page.getByLabel("Directory", { exact: true }), name = page.getByLabel("Optional workspace label"), opens = (): Promise<void> => page.getByRole("link", { name: /^New work/ }).first().click();
+    const [url] = twoPulls(pc), popup = page.getByRole("dialog", { name: /^New workspace/ }), folder = page.getByLabel("Directory", { exact: true }), name = page.getByLabel("Optional workspace label"), opens = async (): Promise<void> => { await page.getByRole("button", { name: /^PCs:/ }).click(); await entry(page, "New work").click(); };
     let over = (): void => {};
     pc.cloning = new Promise((done) => { over = done; });
     pc.noClone = "clone_denied";

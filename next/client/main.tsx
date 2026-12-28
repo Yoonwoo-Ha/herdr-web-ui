@@ -36,6 +36,7 @@ import { fileIn, FilePage } from "./screens/file-page.tsx";
 import { List, useListMenu, useNotice, useUsage } from "./screens/list.tsx";
 import { NewScreen } from "./screens/new.tsx";
 import { PaneScreen, useBoxes, useChat, usePaneMenu, useTerminal } from "./screens/pane.tsx";
+import { usePlus, useSpaces } from "./screens/plus.tsx";
 import { SettingsScreen } from "./screens/settings.tsx";
 import { LAST, OUT, recall, remember } from "./remember.ts";
 import { Restarted } from "./restarted.tsx";
@@ -221,13 +222,14 @@ function App({ all, useNews, outbox, drafts, read, workspaceLink }: { all: Pcs; 
   });
   // before the list is drawn, whose link to this pane leads to the face one sees
   if (!turns && shown?.Screen === PaneScreen && !(of && at["face"] !== "terminal" && paneOf(of, at["pane"]!)?.agent === null)) seenWith(address, at["pane"]!, at["face"] ?? "");
-  const list = (hide?: () => void) => <Held as="list"><PullsHere pcs={pcs}><List {...given} chosen={chosen} hide={hide} /></PullsHere></Held>;
+  const newSpace = usePlus(pcs, chosen);
+  const list = (hide?: () => void) => <Held as="list"><PullsHere pcs={pcs}><List {...given} chosen={chosen} hide={hide} newSpace={newSpace} /></PullsHere></Held>;
   const screen = shown ? <Held of={`${!here} ${shown.path}`} as="screen"><PullsHere pcs={pcs}><shown.Screen {...given} /></PullsHere></Held> : <main className="pane flex h-full bg-panel"><p className="m-auto p-8 text-center text-dim"><Nothing pcs={pcs} /></p></main>;
   // under the open list of a phone it waits: the list itself tells who asks
   const top = useNote(useSyncExternalStore(news?.subscribe ?? never, () => (news?.items().length ?? 0) > 0)), note = news && top && (here || !narrow) && <top.Note pcs={pcs} news={news} outbox={outbox} />;
   const spoken = useSpoken(), links = useLinks(NO_LINK_MENU), tip = useTip(), asks = useAsksCard();
   // the screen stands at the same place in both, so that a phone that is turned loses nothing that was begun on it
-  return <>{spoken && <spoken.Spoken />}{links && <links.LinkMenu />}{tip && <tip.LinkTip />}{asks && <asks.AsksCard pcs={views} />}<Left all={all} pcs={views} /><Beside {...{ pcs, read, chosen, folded, fold, list: narrow ? null : list }} under={set !== undefined} toList={() => { if (here) go(`${HOME}/`); else if (shown) go(`${HOME}${shown.path}`); }}><div className="relative flex h-full min-w-0 flex-col">
+  return <>{spoken && <spoken.Spoken />}{links && <links.LinkMenu />}{tip && <tip.LinkTip />}{asks && <asks.AsksCard pcs={views} />}{newSpace.part}<Left all={all} pcs={views} /><Beside {...{ pcs, read, chosen, folded, fold, newSpace, list: narrow ? null : list }} under={set !== undefined} toList={() => { if (here) go(`${HOME}/`); else if (shown) go(`${HOME}${shown.path}`); }}><div className="relative flex h-full min-w-0 flex-col">
     {/* the uppermost of both leaves the room for what lies over the top of the page */ !narrow && shown?.Screen !== PaneScreen && <div className="peer bg-chrome pt-safe empty:hidden"><Restarted pcs={pcs} /></div>}
     {shown || !narrow ? <div className="min-h-0 flex-1 peer-[:not(:empty)]:[--top:0px]">{screen}</div> : <header className="flex h-[calc(3.25rem+var(--top))] items-center border-b border-hair bg-chrome px-safe-3 pt-safe"><Logo height={24} /></header>}
     {narrow && (ready || !here) && <Over open={!here} under={set !== undefined} onClose={shown && (() => go(`${HOME}${shown.path}`))}>{list()}</Over>}{note}
@@ -537,7 +539,7 @@ void first.then(async () => {
   await withOld().catch(() => {});
   if (!navigator.serviceWorker?.controller) await wait(3_000);
   await later(() => import("./count.tsx")).get().catch(() => {});
-  for (const part of [useNote, useListMenu, useUsage, usePaneMenu, useArrange, useBroken, useBoxes, useNotice, useMarks]) await part.get().catch(part.want);
+  for (const part of [useNote, useListMenu, useSpaces, useUsage, usePaneMenu, useArrange, useBroken, useBoxes, useNotice, useMarks]) await part.get().catch(part.want);
 });
 // it keeps this page for a time without a connection, but none that broke; after the fonts, lest they share a slow line
 if (import.meta.env.PROD && SERVED && "serviceWorker" in navigator) void worker().then(async ({ active }) => {

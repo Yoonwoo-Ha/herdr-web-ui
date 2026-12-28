@@ -61,8 +61,9 @@ export async function changeCore(
   };
   const run = async (cwd: string, labels: Record<string, string>): Promise<string> => {
     const colours: Record<string, string> = process.platform === "win32" ? {} : { TERM: "xterm-256color", COLORTERM: "truecolor" };
-    // `keep`: where its program is lost with the core, a shell comes back in its place. `seen`: nothing has finished in it yet
-    return (await ask("terminal.run", { keep: true, cwd, env: { ...await env(), ...colours }, labels: { "herdr.seen": "0", ...labels } }) as { address: string }).address;
+    // `keep`: where its program is lost with the core, a shell comes back in its place. `seen`: nothing has finished in it yet.
+    // On a remote machine, "~" means its own home: omit cwd so herdr-core starts there instead of looking for a literal "~" folder.
+    return (await ask("terminal.run", { keep: true, ...(!isHere && cwd === "~" ? {} : { cwd }), env: { ...await env(), ...colours }, labels: { "herdr.seen": "0", ...labels } }) as { address: string }).address;
   };
   /** `folder`, or where that is gone, as a worktree somebody has deleted, the nearest folder above it that is there. Home where only the root of the disk is left. */
   const nearest = async (folder: string): Promise<string> => {

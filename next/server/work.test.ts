@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Chats } from "./chats.ts";
+import { changeCore } from "./core-change.ts";
 import type { Found, Runtime } from "./runtime.ts";
 import { Turns } from "./turns.ts";
 import { change, conversations, installed, type Tells, told } from "./work.ts";
@@ -74,3 +75,20 @@ it("hands the first message to an agent by the shells of Windows too, but not to
     }
   } finally { rmSync(root, { recursive: true, force: true }); }
 }, 30_000);
+
+it("omits cwd on a remote herdr-core machine when creating a workspace in home (~)", async () => {
+  const calls: { method: string; params: Record<string, unknown> }[] = [];
+  const ask = async (method: string, params: object) => {
+    calls.push({ method, params: params as Record<string, unknown> });
+    return { address: "remote/t1" };
+  };
+  const seen = { workspaces: [], tabs: [], marks: new Map(), panes: [], terminals: [], byApp: false, document: { version: 1 } };
+  await changeCore(ask, async () => seen, async () => ({}), { do: "new_workspace", folder: "~" }, false);
+  expect(calls).toHaveLength(1);
+  expect(calls[0]!.method).toBe("terminal.run");
+  expect("cwd" in calls[0]!.params).toBe(false);
+
+  calls.length = 0;
+  await changeCore(ask, async () => seen, async () => ({}), { do: "new_workspace", folder: "/srv/app" }, false);
+  expect(calls[0]!.params["cwd"]).toBe("/srv/app");
+});

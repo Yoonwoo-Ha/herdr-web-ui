@@ -2982,7 +2982,7 @@ export const TERMINAL_WAYS: Ways = {
     for (const part of ["결제 중복 막기", "shop", "Switch to", "Split right", "Split down", "Zoom pane", "Close pane"]) ok(before.some((one) => one.startsWith(part)), `${part}: ${before.join(", ")}`);
     equal(await marked(), 1);
     // the sign has a place of its own, and not one of the letters around it, which may come late and be higher
-    deepEqual(await left.getByRole("img", { name: "Question" }).evaluate((sign) => { const { width, height } = sign.getBoundingClientRect(); return [width, height]; }), [10, 13]);
+    deepEqual(await left.getByRole("img", { name: "Question" }).evaluate((sign) => { const { width, height } = sign.getBoundingClientRect(); return [width, height]; }), [14, 14]);
     await right.getByRole("button", { name: "Close pane" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Close" }).click();
     await gone(right);

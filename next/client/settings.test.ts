@@ -1355,3 +1355,30 @@ it("says why a file brings no theme, and that there is no more room", async () =
   const themes = await Promise.all(Array.from({ length: 12 }, (_, i) => themeOf(`Theme ${i}`)));
   expect(await read("base00: '101418'\nbase05: 'e0e4e8'", { themes, dark: null, light: null })).toEqual(["full", 12]);
 });
+
+it("draws the signs of the Herdr app for whoever chose none, and leaves every choice as it is", () => {
+  const drawn = (kept: string | null, own: string | null = null): string => {
+    store.clear();
+    if (kept !== null) store.set("ovis:settings", kept);
+    if (own !== null) store.set("ovis:herdr-signs", own);
+    settingsMod.refresh(false);
+    settingsMod.apply();
+    return settingsMod.settings.signs;
+  };
+  // nothing was ever changed on this device, or something else in the new screens, which write down that alone
+  expect([drawn(null), drawn("{}"), drawn(JSON.stringify({ enterSends: false }))]).toEqual(["herdr", "herdr", "herdr"]);
+  // as v0.5.19 and the new screens before this keep what was chosen
+  for (const signs of ["classic", "dots", "symbols"]) expect(drawn(JSON.stringify({ statusIndicators: signs }))).toBe(signs);
+  expect(["classic", "dots"].flatMap((beside) => [JSON.stringify(beside), JSON.stringify(`earlier:${beside}`)].map((own) => drawn(JSON.stringify({ statusIndicators: beside }), own)))).toEqual(["herdr", "earlier", "herdr", "earlier"]);
+  expect([drawn("{}", '"classic"'), drawn("{}", '"earlier:classic"')]).toEqual(["herdr", "earlier"]);
+  // an earlier screen took another one since
+  expect(drawn(JSON.stringify({ statusIndicators: "symbols" }), '"classic"')).toBe("symbols");
+  // and what is chosen here stays over a reload, whatever stood there
+  for (const signs of ["classic", "herdr", "dots", "earlier", "symbols", "classic"]) {
+    settingsMod.set("statusIndicators", signs, LIVE);
+    expect(settingsMod.settings.signs).toBe(signs as never);
+    settingsMod.refresh(false);
+    settingsMod.apply();
+    expect(settingsMod.settings.signs).toBe(signs as never);
+  }
+});

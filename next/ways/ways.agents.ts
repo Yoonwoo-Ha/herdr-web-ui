@@ -178,14 +178,14 @@ export const AGENT_WAYS: Ways = {
       symbols: { blocked: "×", failed: "!", done: "✓", working: "◐", background: "◐" }, herdr: { blocked: "!", failed: "icon", done: "point behind", working: "turns", background: "ring behind" },
     };
     await see(tabs);
-    for (const signs of ["classic", "herdr", "dots", "earlier", "symbols"] as const) {
+    for (const signs of ["herdr", "classic", "dots", "earlier", "symbols"] as const) {
       const is = looks[signs], all = async (): Promise<void> => {
         const wanted = [`Question: ${is.blocked}`, `Stopped on an error: ${is.failed}`, `Done: ${is.done}`, `Working: ${is.working}`, `Working: ${is.working}`, `Background: ${is.background}`].sort();
         let now: string[] = [];
         await until(async () => { now = (await drawn(agents)).sort(); return now.join("\n") === wanted.join("\n"); }).catch(() => deepEqual(now, wanted, signs));
         await draws(tabs, [`Question: ${is.blocked}`, `Done: ${is.done}`, `Background: ${is.background}`], signs);
       };
-      if (signs !== "classic") {
+      if (signs !== "herdr") {
         await signed(page, SIGNS[signs]);
         // the list behind the settings has them at once
         await until(async () => { const now = await drawn(agents); return [`Done: ${is.done}`, `Question: ${is.blocked}`, `Working: ${is.working}`].every((one) => now.includes(one)); });
@@ -244,7 +244,7 @@ export const AGENT_WAYS: Ways = {
 
   "the signs of earlier Ovis are one of five choices that nothing cuts off on a phone 360 px wide, in two lines at most, and hold as those of the Herdr app do": { size: { width: 360, height: 780 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    for (const [language, label, wanted] of [["en", "Status indicators", Object.values(SIGNS)], ["ko", "상태 표시", ["기본", "이전 Ovis", "Herdr 앱", "점", "기호"]]] as const) {
+    for (const [language, label, wanted] of [["en", "Status indicators", [SIGNS.herdr, SIGNS.classic, SIGNS.earlier, SIGNS.dots, SIGNS.symbols]], ["ko", "상태 표시", ["Herdr 앱", "클래식", "이전 Ovis", "점", "기호"]]] as const) {
       await open("/settings/appearance");
       await latin(page);
       await page.evaluate((language) => localStorage.setItem("ovis:settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("ovis:settings") ?? "{}"), language })), language);
@@ -278,7 +278,6 @@ export const AGENT_WAYS: Ways = {
 
   "with the signs of the Herdr app a workspace leaves it to the list of the agents to say how they stand, and says it itself where there is none; a row says that it needs somebody where no heading does": { ...DESK, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    await page.addInitScript(() => { if (localStorage.getItem("ovis:herdr-signs") === null) localStorage.setItem("ovis:herdr-signs", '"classic"'); });
     await open("/pane/export");
     const pay = rowOf(page, "결제 중복 막기"), checkout = page.locator(".workspace").first().locator("div").first(), heading = page.locator(".agents h3").filter({ hasText: /^Done/ });
     const needs = page.locator(".agents").getByRole("img", { name: "Question" });
@@ -287,6 +286,11 @@ export const AGENT_WAYS: Ways = {
     pc.change("count", { status: "done" });
     await see(heading);
     ok(await inked(heading, "text-behind"));
+    // state section headers fold and unfold like the Herdr app
+    await page.locator(".agents h3 button", { hasText: /^Needs you/ }).click();
+    await gone(pay);
+    await page.locator(".agents h3 button", { hasText: /^Needs you/ }).click();
+    await see(pay);
     // folded away, the list says nothing of them
     const fold = page.locator(".agents").getByRole("button", { name: /^Agents/ });
     await fold.click();
@@ -310,7 +314,6 @@ export const AGENT_WAYS: Ways = {
 
   "with the signs of the Herdr app a workspace still says that a message to one of its agents is not sent or not delivered, also where that one is folded away": { ...DESK, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    await page.addInitScript(() => localStorage.setItem("ovis:herdr-signs", '"classic"'));
     await open("/pane/count");
     await see(box(page));
     pc.off = true;
@@ -335,8 +338,11 @@ export const AGENT_WAYS: Ways = {
     pc.gone("question:q1");
     await page.addInitScript(() => { Storage.prototype.setItem = () => { throw new DOMException("full", "QuotaExceededError"); }; });
     await open("/pane/export");
-    await signed(page, SIGNS.herdr);
     const pay = rowOf(page, "결제 중복 막기");
+    await draws(pay, ["Question: !"]);
+    await signed(page, SIGNS.classic);
+    await draws(pay, ["Question: ?"]);
+    await sheet(page).getByRole("radio", { name: SIGNS.herdr, exact: true }).click();
     await draws(pay, ["Question: !"]);
     await sheet(page).getByRole("radio", { name: SIGNS.symbols, exact: true }).click();
     await draws(pay, ["Question: ×"]);
@@ -345,6 +351,8 @@ export const AGENT_WAYS: Ways = {
   "the signs of the Herdr app stay when today's Ovis writes its settings down, and go once somebody chooses others there": { ...DESK, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     await open("/pane/export");
+    await signed(page, SIGNS.classic);
+    await signed(page, SIGNS.herdr);
     await signed(page, SIGNS.herdr);
     // it knows nothing of that choice: with each setting it writes all of them, and those it does not know as they are by themselves
     const writes = (signs: string): Promise<void> => page.evaluate((signs) => localStorage.setItem("ovis:settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("ovis:settings") ?? "{}"), statusIndicators: signs })), signs);

@@ -13,11 +13,12 @@ import { standOf, type ReadMarks } from "./read.ts";
 import { use } from "./used.ts";
 import { HOME } from "./way.ts";
 import { t } from "./words.ts";
+import type { NewSpace } from "./screens/plus.tsx";
 
 interface StripProps { pcs: readonly PcView[]; read: ReadMarks; chosen: string | undefined }
 
 /** The list beside the screen on a PC: as wide as somebody wants it, or folded to a strip of marks. Without a list the screen has all of it. */
-export function Beside({ list, toList, folded, fold, under, children, ...strip }: StripProps & { /** The settings or new work lie over all of it: it stays in sight, and nobody gets there. */ under: boolean; /** Where there is no room beside the screen: opens the list over it, or closes it. */ toList: () => void; folded: boolean; fold: (now: boolean) => () => void; /** It has the button that folds it away. */ list: ((hide: () => void) => ReactNode) | null; children: ReactNode }) {
+export function Beside({ list, toList, folded, fold, under, newSpace, children, ...strip }: StripProps & { /** The settings or new work lie over all of it: it stays in sight, and nobody gets there. */ under: boolean; /** Where there is no room beside the screen: opens the list over it, or closes it. */ toList: () => void; folded: boolean; fold: (now: boolean) => () => void; newSpace: NewSpace; /** It has the button that folds it away. */ list: ((hide: () => void) => ReactNode) | null; children: ReactNode }) {
   const [width, resize] = useSize("ovis:next-list-width", "ovis:sidebar-width");
   // on the PC of what is open beside the list
   const { pcs, chosen } = strip, on = pcAt(pcs, chosen) ?? ownOf(pcs);
@@ -25,7 +26,7 @@ export function Beside({ list, toList, folded, fold, under, children, ...strip }
   useKey("list", list ? fold(!folded) : toList);
   useKey("begin", begins ? () => go(`${HOME}${on.address}/new`) : undefined);
   useKey("settings", () => go(`${HOME}/settings`));
-  const plus = begins && <a className={`${TOOL} text-dim`} href={`${HOME}${on.address}/new`} aria-label={t.newWork} title={t.newWork}><Plus size={16} /></a>;
+  const plus = begins && isOn(on) && <button type="button" className={`${TOOL} text-dim disabled:opacity-50`} disabled={newSpace.busy(on)} aria-label={t.newSpace} title={t.newSpace} onClick={() => newSpace.start(on)}><Plus size={16} /></button>;
   const open = <button type="button" {...use("sidebar_by_button")} className={`${TOOL} text-dim`} aria-label={t.showList} title={written("list", t.showList)} onClick={fold(false)}><PanelLeftOpen size={16} /></button>;
   return (
     <div inert={under} className="flex h-full overflow-clip bg-chrome">
@@ -38,7 +39,7 @@ export function Beside({ list, toList, folded, fold, under, children, ...strip }
           className="relative z-10 w-0 flex-none cursor-col-resize outline-none before:absolute before:inset-y-0 before:-left-0.5 before:w-2 after:absolute after:inset-y-0 after:-left-px after:w-px hover:after:bg-line-strong focus-visible:after:bg-accent active:after:bg-accent" />
       </>)}
       {/* what stands left of it keeps clear of the notch of a phone on its side */}
-      <div className={`min-w-0 flex-1 ${list ? "[--beside:0px]" : ""}`}>{children}</div>
+      <div className={`flex min-w-0 flex-1 flex-col ${list ? "[--beside:0px]" : ""}`}>{list && folded && newSpace.said}<div className="min-h-0 flex-1">{children}</div></div>
     </div>
   );
 }

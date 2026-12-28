@@ -42,7 +42,7 @@ export const alertsOf = {
   get done() { return oneOf("alertDone", ["off", "long", "always"]) ?? "long"; },
 };
 
-/** How the signs of the agents are drawn: as Ovis has them, as the terminal app of herdr in its two ways, as the Herdr app, or as Ovis had them before these screens. */
+/** How the signs of the agents are drawn: as the Herdr app, which is what somebody has who chose none, as Ovis has them, as the terminal app of herdr in its two ways, or as Ovis had them before these screens. */
 export type Signs = "classic" | "dots" | "symbols" | OwnSigns;
 export type OwnSigns = "herdr" | "earlier";
 /**
@@ -61,7 +61,7 @@ export function keepSigns(signs: OwnSigns | null): void {
   unkept = recall(OWN_KEY) === kept ? undefined : beside;
 }
 /** Asked for by every sign there is, so it is read once for each change (`apply`). */
-let signs: Signs = "classic";
+let signs: Signs = "herdr";
 
 export const settings = {
   get signs() { return signs; },
@@ -243,7 +243,9 @@ let baseFont: string | undefined;
 /** Applies sizes, fonts and chat width to the root element, at boot and on each change. */
 export function apply(): void {
   const kept = unkept === undefined ? saved(OWN_KEY) : unkept;
-  signs = (["herdr", "earlier"] as const).find((one) => wordOf(one) === kept) ?? besideOwn();
+  signs = (["herdr", "earlier"] as const).find((one) => wordOf(one) === kept)
+    // the earlier screens write down "classic" for whoever chose it and with any other setting too: nobody who may have chosen it gets others
+    ?? oneOf("statusIndicators", ["classic", "dots", "symbols"]) ?? "herdr";
   const { uiFont, chatFont, uiScale, chatScale, chatUi, fileScale, fileUi, chatWidth } = settings, { style, dataset } = document.documentElement;
   if (baseFont === undefined) { style.removeProperty("--font-ui"); baseFont = getComputedStyle(document.body).fontFamily; }
   const put = (prop: string, value: string | null): void => { if (value === null) style.removeProperty(prop); else style.setProperty(prop, value); };

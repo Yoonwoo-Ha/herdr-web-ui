@@ -31,7 +31,7 @@ export const words: Words = {
   what: { new: "新文件", added: "新增", changed: "已更改", renamed: "已重命名", deleted: "已删除", conflict: "有冲突" },
   copyAll: "全部复制",
   changedFiles: (n) => `已更改的文件 ${n}`,
-  newWork: "新建任务", installAgent: "安装 Agent", connectPhone: "连接手机", newAgentTab: "用 Agent 新建标签页…", startedAndGone: "已经启动，但找不到它的终端。它可能刚启动就结束了。",
+  newWork: "新建任务", newSpace: "新建工作区", installAgent: "安装 Agent", connectPhone: "连接手机", newAgentTab: "用 Agent 新建标签页…", startedAndGone: "已经启动，但找不到它的终端。它可能刚启动就结束了。",
   closeWorkspace: "关闭工作区", closeWhat: (name) => `关闭 ${name}？`,
   close: "关闭",
   webPage: "网页",
