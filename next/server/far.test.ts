@@ -104,6 +104,14 @@ it("tells whether a pane there is muted here, as soon as it is, and not whether 
   await until(() => !JSON.stringify(last()).includes('"quiet":true'));
 });
 
+it("tells of a terminal there that ended whether it is muted here, by the id today's Ovis has for it", async () => {
+  const there = far(), ended = [{ id: "p", own: "w2:p", at: 1, title: "Logs", agent: null }, { id: "q", at: 2, title: "Fix", agent: null, quiet: true }];
+  const next = createNext(runtime, null, { ...quiet, muted: (pane, pc) => `${pc} ${pane}` === "b w2:p", others: () => [{ id: "b", name: "far" }], ask: async (_, path, signal) => there.answer(path, signal) }), told = await reads(next);
+  await there.say({ type: "all", entities: [{ ...desk, ended }] });
+  expect(await until(() => told.findLast(({ pc }) => pc === "b"))).toMatchObject({ entities: [{ kind: "pc", ended: [{ id: "p", quiet: true }, { id: "q", title: "Fix" }] }] });
+  expect(JSON.stringify(told).split('"quiet":true').length).toBe(2);
+});
+
 it("tells of the others also while the runtime of this PC does not answer", async () => {
   const there = far(), hangs = { ...runtime, read: () => new Promise(() => {}) } as unknown as Runtime;
   const told = await reads(createNext(hangs, null, { ...quiet, others: () => [{ id: "b", name: "far" }], ask: async (_, path, signal) => there.answer(path, signal) }));

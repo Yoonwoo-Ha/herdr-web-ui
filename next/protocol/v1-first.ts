@@ -38,6 +38,10 @@ export type Stopped = z.infer<typeof Stopped>;
 export const Pin = z.object({ pc: z.optional(id), kind: z.enum(["workspace", "pane"]), id, /** Told of an agent that today's Ovis lets nobody close: with the pin it would lose that too. */ locked: z.optional(z.boolean()) });
 export type Pin = z.infer<typeof Pin>;
 
+/** A pane whose program ended by itself: nobody closed it. As it was then; a plain terminal has no `agent`. */
+export const Ended = z.object({ id, /** As that of the pane. */ own: z.optional(id), at: time, title: z.string(), agent: z.nullable(z.object({ id, name: z.string() })), quiet: z.optional(z.boolean()), finish: z.optional(word(["held", "told", "long"], undefined)) });
+export type Ended = z.infer<typeof Ended>;
+
 export const Pc = z.object({
   kind: z.literal("pc"),
   name: z.string(),
@@ -76,6 +80,8 @@ export const Pc = z.object({
   logout: z.optional(z.object({ user: z.nullable(z.string()) })),
   /** When its programs ended all at once last: what held them was killed, as Linux does where the memory is used up. */
   lost: z.optional(time),
+  /** The panes that ended by themselves within the last minute, the last one last. Where all ended at once only `lost` says so. */
+  ended: z.optional(z.pipe(z.array(z.unknown()), z.transform((all) => known(Ended, all)))),
   /** It shows the web pages beside its panes, and lets a person use them and open one (/v1/panes/:pane/browser), which an older one does not. */
   browses: z.optional(z.literal(true)),
   /** Who gives no room for such a page is shown it all the same (BrowserQuery), as a phone that only looks on. */

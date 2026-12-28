@@ -116,6 +116,8 @@ export interface Host {
   ask(pc: string, path: string, signal: AbortSignal, waits: boolean): Promise<Response>;
   /** Says of each that is reached again that it is. */
   onBack?(listener: (pc: string) => void): void;
+  /** Says of each pane whose program ended by itself that it did, by the id today's Ovis has for it, and not of one that somebody closed, nor where all ended at once. */
+  onEnded?(listener: (pane: string) => void): void;
   counts?: Counts;
   /** Whether this agent, which does everything without asking by itself, is to ask. Where nobody says so it is. */
   asks?(agent: string): boolean;
@@ -439,6 +441,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     lists.set(id + usage, known);
     return known;
   };
+  host?.onEnded?.((pane) => { list.ended(pane); });
   host?.onBack?.((pc) => { for (const usage of ["", "?usage"]) lists.get(pc + usage)?.wake(); });
 
   /** Whether somebody wants to hear of a pane, which everybody is told at once. */

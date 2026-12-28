@@ -42,6 +42,37 @@ it("keeps the list while the runtime does not answer, and says so", async () => 
   end();
 });
 
+it("tells of a pane that ended by itself for a minute, whether the runtime's list or the host said first that it is over, and of no other one", async () => {
+  try {
+    const at = 1_790_000_000_000, two: Reading = { ...reading, panes: [reading.panes[0]!, { ...reading.panes[0]!, id: "q", own: "w2:q", term: "t2", agent: null, given: "Logs" }] }, now: { reading: Reading | null } = { reading: two };
+    setSystemTime(at);
+    const list = new List(fake(now), "desk", 1_000, undefined, undefined, undefined, null, (pane) => pane === "p" ? { quiet: true, finish: "held" } : {});
+    const ended = (): unknown => (list.all() as Event & { type: "all" }).entities.flatMap((entity) => entity.kind === "pc" ? [entity.ended?.map(({ id, at, title, agent, quiet, finish }) => [id, at, title, agent?.id, quiet, finish])] : [])[0];
+    await list.refresh();
+    list.ended("p");
+    now.reading = { ...two, panes: [two.panes[1]!] };
+    await list.refresh();
+    expect(ended()).toEqual([["p", at, "Fix", "claude", true, "held"]]);
+    // the list had it first, and the host calls it as herdr does since it went to another workspace; of one that nobody knew there is nothing to tell
+    now.reading = { ...two, panes: [] };
+    setSystemTime(at + 30_000);
+    await list.refresh();
+    setSystemTime(at + 31_000);
+    for (const pane of ["w2:q", "q", "none"]) list.ended(pane);
+    // the host may say it once more
+    setSystemTime(at + 32_000);
+    list.ended("w2:q");
+    await list.refresh();
+    expect(ended()).toEqual([["p", at, "Fix", "claude", true, "held"], ["q", at + 31_000, "Logs", undefined, undefined, undefined]]);
+    setSystemTime(at + 62_000);
+    await list.refresh();
+    expect(ended()).toEqual([["q", at + 31_000, "Logs", undefined, undefined, undefined]]);
+    setSystemTime(at + 95_000);
+    await list.refresh();
+    expect(ended()).toBeUndefined();
+  } finally { setSystemTime(); }
+});
+
 it("asks how its agents are while it still looks for the chat that is open, and not only after that", async () => {
   const { promise: asked, resolve } = Promise.withResolvers<void>();
   using _rests = spyOn(Rests.prototype, "of").mockImplementation(async (panes) => { resolve(); return [...panes]; });

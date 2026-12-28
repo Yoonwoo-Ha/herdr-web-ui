@@ -10,7 +10,7 @@
  */
 import * as z from "zod/mini";
 import { Allows, id, known, MOST_LOOKS, pc, Pin, Question, request, time, word } from "./v1-first.ts";
-export { Allows, Changed, COLLIE, Entity, entitiesIn, Event, Failure, keyOf, known, Limit, MOST_LOOKS, OtherPc, Pane, Pc, Pin, Question, Receipt, Shape, Status, Stopped, Tab, Workspace, Writing } from "./v1-first.ts";
+export { Allows, Changed, COLLIE, Ended, Entity, entitiesIn, Event, Failure, keyOf, known, Limit, MOST_LOOKS, OtherPc, Pane, Pc, Pin, Question, Receipt, Shape, Status, Stopped, Tab, Workspace, Writing } from "./v1-first.ts";
 
 /** Columns or rows of a terminal, also as an address says them. */
 const cells = z.coerce.number().check(z.int(), z.gte(1), z.lte(1_000));

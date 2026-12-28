@@ -16825,6 +16825,101 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     deepEqual([await shown(), await heard(page)], [[title], [880, 660, 880, 660]]);
   } },
 
+  "a terminal that ended by itself and all of a PC that stopped at once are told as finished work is, with nothing to open, and not to who looked at it": { size: { width: 1280, height: 800 }, async walk({ page, pc, pcs, open }) {
+    const mini = pcs.get("mini")!, lost = "All terminals stopped, likely out of memory";
+    /** The program in `pane` ended: its PC says so in the same word as that it is gone, or after that. */
+    const end = (where: typeof pc, pane: string, first = true): void => {
+      const { id, title, agent, quiet } = where.entities.get(`pane:${pane}`) as Pane, tell = (): void => { const known = where.entities.get("pc") as Pc; where.put({ ...known, ended: [...known.ended ?? [], { id, at: Date.now(), title, agent, quiet }] }); };
+      if (first) tell();
+      where.ends(pane);
+      if (!first) tell();
+    };
+    await page.addInitScript(played);
+    await page.addInitScript(`localStorage.setItem("ovis:settings", JSON.stringify({ alertSound: true, alertDone: "long" }))`);
+    pc.gone("question:q1");
+    // what is over before somebody looks is no news
+    mini.put({ ...mini.entities.get("pc") as Pc, lost: Date.now() - 60_000, ended: [{ id: "old", at: Date.now() - 20_000, title: "Old one", agent: null }] });
+    pc.change("retry", { status: "working", since: Date.now() - 120_000 });
+    pc.change("export", { status: "idle", since: Date.now() - 1_000 });
+    await elsewhere(page, open);
+    await wakes(page);
+    // short work first: nobody asked to hear of that, so the first note is the one after it
+    pc.change("export", { status: "working", since: Date.now() - 1_000 });
+    await see(page.locator(".list").getByRole("img", { name: "Working" }).first());
+    end(pc, "export");
+    const long = (pc.entities.get("pane:retry") as Pane).title;
+    // when a turn ended may be mended later: what it says last counts
+    pc.change("retry", { status: "done", since: Date.now() - 90_000 });
+    await Bun.sleep(300);
+    pc.change("retry", { since: Date.now() });
+    await see(note(page));
+    await gone(note(page));
+    end(pc, "retry", false);
+    await see(note(page));
+    ok((await note(page).innerText()).includes(long), await note(page).innerText());
+    await see(note(page).getByText("Terminal ended", { exact: true }));
+    equal(await note(page).getByRole("link").count(), 0);
+    await said(page, `${long}, 쓰래드리퍼, Terminal ended`);
+    await until(async () => (await heard(page)).length > 2);
+    deepEqual(await heard(page), [880, 660, 880, 660]);
+    await gone(note(page));
+    // all at once is one word for the PC, without a sound; the same told again is no other one
+    const time = Date.now();
+    for (const at of [time, time + 300]) mini.put({ ...mini.entities.get("pc") as Pc, lost: at });
+    await see(note(page).getByText(lost, { exact: true }));
+    await see(note(page).getByText("맥미니", { exact: true }));
+    equal(await note(page).getByText(/more$/).count(), 0);
+    await said(page, `맥미니, ${lost}`);
+    // it is over, also where the PC is away right after that, as for an update; and once that is back it is told no second time
+    mini.old = true;
+    await Bun.sleep(700);
+    equal(await note(page).getByText(lost, { exact: true }).count(), 1);
+    await gone(note(page));
+    mini.old = false;
+    await Bun.sleep(700);
+    equal(await note(page).count(), 0);
+    // who looks at it sees that, and is led to another one
+    end(pc, "count", false);
+    await until(() => !page.url().includes("/pane/count"));
+    await Bun.sleep(1_500);
+    equal(await note(page).count(), 0);
+    deepEqual(await heard(page), [880, 660, 880, 660]);
+    // who wants to hear of no finished work hears of none of it
+    await page.addInitScript(`localStorage.setItem("ovis:settings", JSON.stringify({ alertDone: "off" }))`);
+    await page.reload();
+    await see(page.locator(".list"));
+    mini.put({ ...mini.entities.get("pc") as Pc, lost: Date.now() + 60_000 });
+    end(mini, "flag");
+    // an error is another choice, so the note after them is the first
+    pc.change("refund", { status: "working", since: Date.now() - 1_000 });
+    await Bun.sleep(300);
+    pc.change("refund", { status: "done", failed: true, since: Date.now() });
+    await see(note(page));
+    ok((await note(page).innerText()).includes("Stopped on an error"), await note(page).innerText());
+    equal(await note(page).getByText(/more$/).count(), 0);
+  } },
+
+  "terminals that ended while nobody sees the page are told by an alert, where no push can come": { size: { width: 1280, height: 800 }, async walk({ page, pc, pcs, open }) {
+    const mini = pcs.get("mini")!;
+    pc.gone("question:q1");
+    await page.addInitScript(alone, false);
+    await page.clock.install();
+    await elsewhere(page, open);
+    await until(async () => await page.evaluate("localStorage.getItem('ovis:next-alerts')") === "push");
+    const shown = (): Promise<Record<string, string>> => page.evaluate("navigator.serviceWorker.getRegistration('/').then((one) => one.getNotifications()).then((all) => Object.fromEntries(all.map(({ title, body }) => [title, body])))");
+    await until(async () => Object.keys(await shown()).length === 0);
+    await page.evaluate(`Object.defineProperty(document, "hidden", { configurable: true, value: true }); document.dispatchEvent(new Event("visibilitychange"));`);
+    const { title, agent } = pc.entities.get("pane:refund") as Pane;
+    pc.put({ ...pc.entities.get("pc") as Pc, ended: [{ id: "refund", at: Date.now(), title, agent }] });
+    pc.ends("refund");
+    mini.put({ ...mini.entities.get("pc") as Pc, lost: Date.now() });
+    pc.change("count", { title: "Heard" });
+    await see(page.getByRole("heading", { name: "Heard", exact: true }));
+    for (let step = 0; step < 2; step++) { await Bun.sleep(300); await page.clock.fastForward(31_000); }
+    await until(async () => Object.keys(await shown()).length === 2);
+    deepEqual(await shown(), { [title]: "Terminal ended", 맥미니: "All terminals stopped, likely out of memory" });
+  } },
+
   "where a push told of a finish that nobody saw, the page says nothing of what goes on by itself after that, but of an error": { size: { width: 1280, height: 800 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     await page.addInitScript(alone, true);

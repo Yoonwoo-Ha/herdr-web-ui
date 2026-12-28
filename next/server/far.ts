@@ -41,11 +41,14 @@ export class Far {
   /** Looks again which panes are muted: that one does not say when somebody does so here. */
   heed = (): void => {
     if (!(this.#known instanceof Map)) return;
-    const put = [...this.#known.values()].filter((entity) => entity.kind === "pane" && (entity.quiet ?? false) !== this.quiet(entity.own ?? entity.id)).map(this.#ours);
+    const put = [...this.#known.values()].filter((entity) => (entity.kind === "pane" ? [entity] : entity.kind === "pc" ? entity.ended ?? [] : []).some((pane) => (pane.quiet ?? false) !== this.quiet(pane.own ?? pane.id))).map(this.#ours);
     if (put.length > 0) this.#take({ type: "change", put, gone: [] });
   };
 
-  #ours = (entity: Entity): Entity => entity.kind === "pane" ? { ...entity, quiet: this.quiet(entity.own ?? entity.id) || undefined } : entity;
+  #ours = (entity: Entity): Entity => {
+    const heard = <Of extends { id: string; own?: string | undefined }>(pane: Of): Of & { quiet: boolean | undefined } => ({ ...pane, quiet: this.quiet(pane.own ?? pane.id) || undefined });
+    return entity.kind === "pane" ? heard(entity) : entity.kind === "pc" && entity.ended ? { ...entity, ended: entity.ended.map(heard) } : entity;
+  };
 
   #hear = (said: unknown): void => {
     const event = Event.safeParse(said).data as Event | undefined;

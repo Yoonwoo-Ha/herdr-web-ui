@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { saidOf } from "./ends.ts";
 import { type Item, waits } from "./news.ts";
 import { language } from "./words.ts";
 
@@ -26,8 +27,8 @@ export function say(words: string): void {
   over = setTimeout(() => set([]), STAYS_MS);
 }
 
-/** Something happened in a pane nobody looks at. */
-export const tell = (item: Item, where: string): void => say(WORDS[waits(item) ? "asks" : item.pane.failed ? "failed" : "done"](item.pane.title, where));
+/** Something happened in a pane nobody looks at, or a terminal ended. */
+export const tell = (item: Item, where: string): void => say(item.ends ? [item.pane?.title, where, saidOf(item)].filter(Boolean).join(", ") : WORDS[waits(item) ? "asks" : item.pane.failed ? "failed" : "done"](item.pane.title, where));
 
 /** What Ovis has a screen reader say by itself. `aria-live` on the element: an open dialog hides all else of the page from it, but not this. */
 export const Spoken = () => <div className="sr-only" aria-live="polite">{useSyncExternalStore(listen, () => lines).map(({ n, words }) => <p key={n}>{words}</p>)}</div>;

@@ -1,7 +1,7 @@
 import { agentOf } from "../agents/index.ts";
 import { inSteps } from "../protocol/context.ts";
 import { panesIn } from "../protocol/shape.ts";
-import { type Entity, type Event, keyOf, type Pane, type Pc, type Question, type Status, type Tab } from "../protocol/v1.ts";
+import { type Ended, type Entity, type Event, keyOf, type Pane, type Pc, type Question, type Status, type Tab } from "../protocol/v1.ts";
 import { Refusal } from "./ask.ts";
 import { Called } from "./called.ts";
 import { Chats } from "./chats.ts";
@@ -17,6 +17,10 @@ import type { Runtime } from "./runtime.ts";
 const EXPECTED_MS = 10_000;
 /** So long after a question was seen last, that it is gone says that it was answered just now. */
 const ANSWERED_MS = 3_000;
+/** So long it is told that a pane ended by itself: also to whoever was away for a moment. */
+const ENDED_MS = 60_000;
+/** So long after a pane is gone it may be heard that it ended by itself. */
+const LEFT_MS = 10_000;
 
 /** An agent that handed a page over waits for a person as one that asks on its screen does, and longer than its turn may last. */
 const waiting = (entity: Entity): Entity => entity.kind !== "pane" || !entity.handed || entity.status === "blocked" ? entity : { ...entity, status: "blocked", since: entity.handed.at, background: undefined, failed: undefined };
@@ -48,6 +52,9 @@ export class List {
   readonly #called: Called;
   /** By pane, until when it is looked at because something was typed into it. */
   #expected = new Map<string, number>();
+  /** The panes that ended by themselves, and those that are gone, for which that may be heard only now. */
+  #ended: readonly { told: Ended; term: string | undefined }[] = [];
+  #left = new Map<string, { pane: Pane; at: number }>();
 
   constructor(private readonly runtime: Runtime, name: string, private readonly everyMs = 1_000, private readonly chats = new Chats(runtime), private readonly questions = new Questions(runtime, chats), private readonly rests = new Rests(runtime, chats), private readonly limits: Limits | null = null, private readonly known: (pane: string) => Pick<Pane, "quiet" | "finish" | "parent" | "context" | "plan" | "page" | "handed"> = () => ({}), private readonly told: () => Pick<Pc, "run" | "server" | "others" | "usage" | "stopped" | "settings" | "only_marks" | "browses" | "pages" | "glances"> = () => ({}), private readonly asksPulls: () => boolean = () => true, readonly locks: Locks = new Locks(null)) {
     this.#pulls = new Pulls(chats);
@@ -99,6 +106,22 @@ export class List {
    */
   expect(pane: string): void {
     this.#expected.set(pane, Date.now() + EXPECTED_MS);
+  }
+
+  /** The program in the pane that the host calls `own` ended by itself. The runtime's list says only that it is gone, before this or after. */
+  ended(own: string): void {
+    const isIt = (pane: Pane): boolean => (pane.own ?? pane.id) === own, here = [...this.#entities.values()].flatMap(({ entity }) => entity.kind === "pane" ? [entity] : []);
+    const pane = here.find(isIt) ?? [...this.#left.values()].findLast(({ pane }) => isIt(pane))?.pane;
+    if (!pane) return;
+    const { id, title, agent, quiet, finish, term } = pane;
+    // the host may say so twice of one, as its list and herdr's own word of it cross; a later one with that id has another terminal
+    if (this.#ended.some((one) => one.told.id === id && one.term === term)) return;
+    this.#ended = [...this.#ended, { told: { id, own: pane.own, at: Date.now(), title, agent, quiet, finish }, term }];
+    if (this.#listeners.size > 0) void this.news();
+  }
+  #endings(): Ended[] | undefined {
+    this.#ended = this.#ended.filter(({ told }) => Date.now() - told.at < ENDED_MS);
+    return this.#ended.length > 0 ? this.#ended.map(({ told }) => told) : undefined;
   }
 
   /** Somebody looked at the work of `pane` that ended at `since`; false where that is not its last work, which nobody may have seen. */
@@ -156,7 +179,7 @@ export class List {
         if (!this.runtime.elsewhere && terminal !== undefined) bare.set(id, `${terminal} ${selection}`);
       }
       const [placed, rested, chats] = await Promise.all([this.runtime.elsewhere ? workspaces.map((workspace) => ({ ...workspace, worktrees: undefined })) : this.#repos.place(workspaces), this.#ask(this.#called.of(named, bare, turns), marks).then((panes) => this.rests.of(panes, turns)), this.chats.marks(found.map(({ id }) => id))]), first = this.#pc.version === null;
-      this.#pc = { ...this.#pc, version, problem: null, off: undefined, workspaces: workspaces.map(({ id }) => id), logout, lost, front, ...this.told() };
+      this.#pc = { ...this.#pc, version, problem: null, off: undefined, workspaces: workspaces.map(({ id }) => id), logout, lost, front, ended: this.#endings(), ...this.told() };
       this.locks.reads(found, (id) => [...tabs.filter(({ shape }) => panesIn(shape).includes(id)), ...workspaces.filter(({ panes }) => panes.includes(id))].map((one) => one.id));
       const here = new Set(found.map(({ id }) => id));
       // herdr tells of a closed tab, not of its panes: the host may still name one that ended with it
@@ -167,7 +190,7 @@ export class List {
       this.#take([this.#pc, ...this.runtime.elsewhere || !this.asksPulls() ? placed : this.#pulls.place(placed, new Map(found.flatMap(({ id, agent, terminal }) => agent ? [[id, `${marks.get(id)} ${terminal}`]] : []))), ...tabs, ...rested.map((pane) => ({ ...pane, ...chats.has(pane.id) ? { chat: chats.get(pane.id)! } : {}, ...known(pane) })), ...this.#asking.values(), ...this.limits?.now() ?? []], first);
     } catch (error) {
       // what was known stays: a runtime that restarts must not empty anybody's list
-      this.#pc = { ...this.#pc, problem: error instanceof Error ? error.message : String(error), off: this.#isOff(error) || undefined, ...this.told() };
+      this.#pc = { ...this.#pc, problem: error instanceof Error ? error.message : String(error), off: this.#isOff(error) || undefined, ended: this.#endings(), ...this.told() };
       const now = (pane: Pane): Pane => { const { quiet, finish, context, plan, page, handed } = this.#hears(pane.id); return { ...pane, quiet, finish, context, plan, page, handed, locked: this.locks.has(pane) || undefined }; };
       this.#take([this.#pc, ...[...this.#entities.values()].map(({ entity }) => entity.kind === "pane" ? now(entity) : entity).filter(({ kind }) => kind !== "pc" && kind !== "limit"), ...this.limits?.now() ?? []]);
     }
@@ -217,7 +240,9 @@ export class List {
   #take(entities: readonly Entity[], first = false): void {
     const now = new Map(entities.map((entity) => { const told = waiting(entity); return [keyOf(entity), { entity, told, json: JSON.stringify(told) }]; }));
     const put = [...now].filter(([key, { json }]) => this.#entities.get(key)?.json !== json).map(([, { told }]) => told);
-    const gone = [...this.#entities.keys()].filter((key) => !now.has(key));
+    const gone = [...this.#entities.keys()].filter((key) => !now.has(key)), at = Date.now();
+    for (const [id, left] of this.#left) if (at - left.at > LEFT_MS) this.#left.delete(id);
+    for (const key of gone) { const entity = this.#entities.get(key)!.entity; if (entity.kind === "pane") this.#left.set(entity.id, { pane: entity, at }); }
     this.#entities = now;
     if (first || put.length > 0 || gone.length > 0) for (const listener of this.#listeners) listener(first ? this.all() : { type: "change", put, gone });
   }
