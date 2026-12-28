@@ -37,11 +37,12 @@
  */
 import { randomUUID } from "node:crypto";
 import {
-  CONTROL_VIEWPORT, NAMED_KEYS, controlUrl, type ControlAction,
+  CONTROL_VIEWPORT, NAMED_KEYS, controlUrl,
 } from "../../../../packages/protocol/browser-control.ts";
 import { BROWSER_REFUSALS, type BrowserRefusal } from "../../../../packages/protocol/browser-panel.ts";
 import type { CdpEvent, CdpReply } from "./chrome-cdp.ts";
 import type { ControlledPage, PageWindow } from "./controlled-page.ts";
+import { type ActFacts, type ActKind, siteOf } from "./page-acts.ts";
 
 /** Commands that act on the page: the panel says what they did (note). */
 const ACTS: ReadonlySet<string> = new Set([
@@ -167,7 +168,7 @@ const dragsFiles = (params: Record<string, unknown>): boolean => {
 /** What the control is told by the connection (browser-control.ts). */
 export interface AgentGate {
   /** what the agent did, as the panel says it (ControlAction) */
-  did(kind: ControlAction["kind"], extra?: { target?: string }): void;
+  did(kind: ActKind, extra?: { target?: string }, facts?: ActFacts): void;
 }
 
 /** The connection's socket. */
@@ -321,7 +322,7 @@ export class AgentCdp {
     if (ACTS.has(method)) {
       // the panel says what Chrome did, not what was asked of it
       heard = (answer) => {
-        if (done(method, answer)) this.note(method, params);
+        if (done(method, answer)) this.note(method, params, on);
         forwarded(answer);
       };
     }
@@ -461,7 +462,7 @@ export class AgentCdp {
   /** Closes a window. Chrome tells the end of the sessions on it (hear). */
   private closes(window: PageWindow): void {
     window.close();
-    this.gate.did("close-window");
+    this.gate.did("close-window", {}, { front: window.targetId });
   }
 
   /** One of them as its target, in the browser context it is in: a tool leaves a page with none alone. A window that waits for its page has no address. */
@@ -573,17 +574,18 @@ export class AgentCdp {
     this.emit({ method, params: scrubbed(method, params), sessionId });
   }
 
-  /** What the agent did, for the panel: neither what was typed nor how long that is, as nobody asks a tool's page which field it is. */
-  private note(method: string, params: Record<string, unknown>): void {
-    const { type, url, text, key } = params;
-    if (method === "Page.navigate" && typeof url === "string") this.gate.did("navigate", { target: url });
-    else if (method === "Page.reload") this.gate.did("navigate");
-    else if (method === "Input.dispatchMouseEvent" && type === "mousePressed") this.gate.did("click");
-    else if (method === "Input.dispatchMouseEvent" && type === "mouseWheel") this.gate.did("scroll");
-    else if ((method === "Input.insertText" || method === "Input.imeSetComposition") && typeof text === "string") this.gate.did("type");
+  /** What the agent did, for the panel: neither what was typed nor how long that is. */
+  private note(method: string, params: Record<string, unknown>, on: PageWindow): void {
+    const { type, url, text, key, x, y, deltaX, deltaY } = params, { width, height } = on.size(), number = (value: unknown): number => typeof value === "number" ? value : 0;
+    const where = { front: on.targetId, document: on.document() }, /** Nobody asks a tool's page which field that is, so it counts as a secret one. */ typed = { ...where, secret: true as const };
+    if (method === "Page.navigate" && typeof url === "string") this.gate.did("navigate", { target: url }, { ...where, ...siteOf(url) });
+    else if (method === "Page.reload") this.gate.did("navigate", {}, { ...where, ...siteOf(on.url()) });
+    else if (method === "Input.dispatchMouseEvent" && type === "mousePressed") this.gate.did("click", {}, { ...where, box: { x: number(x) / width, y: number(y) / height, width: 0, height: 0 } });
+    else if (method === "Input.dispatchMouseEvent" && type === "mouseWheel") this.gate.did("scroll", {}, { ...where, across: number(deltaX), down: number(deltaY) });
+    else if ((method === "Input.insertText" || method === "Input.imeSetComposition") && typeof text === "string") this.gate.did("type", {}, typed);
     else if (method === "Input.dispatchKeyEvent" && (type === "keyDown" || type === "rawKeyDown")) {
-      if (typeof key === "string" && (NAMED_KEYS as readonly string[]).includes(key)) this.gate.did("press", { target: key });
-      else this.gate.did("type");
+      if (typeof key === "string" && (NAMED_KEYS as readonly string[]).includes(key)) this.gate.did("press", { target: key }, { ...typed, name: key });
+      else this.gate.did("type", {}, typed);
     }
   }
 

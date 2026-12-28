@@ -128,6 +128,15 @@ textarea::placeholder { transform: translateZ(0); }
 /* a face of a pane that the other one covers */
 .invisible *, .invisible ::after { animation-play-state: paused; }
 
+/* Whoever has a web page: the light at its edge stands still, and goes over it once as the page goes to another one. */
+.agent-edge { --tone: var(--working); border: 1px solid var(--tone); box-shadow: inset 0 0 18px -8px var(--tone); }
+/* one band, and a light one, so that the page under it does not go dark */
+.agent-sweep { --tone: var(--working); background: linear-gradient(100deg, transparent 34%, color-mix(in oklab, var(--tone) 55%, white) 50%, transparent 66%); }
+.agent-edge[data-to="person"], .agent-sweep[data-to="person"] { --tone: var(--blocked); }
+.agent-sweep[data-to="done"] { --tone: var(--done); }
+/* a ring of glass: the page under it is seen through its edge alone */
+.agent-glass { -webkit-mask: radial-gradient(closest-side, transparent 62%, #000 66%); mask: radial-gradient(closest-side, transparent 62%, #000 66%); box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / .9), inset 0 0 0 2.5px rgb(0 0 0 / .45), inset 0 6px 9px -4px #fff, inset 0 -7px 10px -5px rgb(0 0 0 / .5); }
+
 /* the note on top is black in every theme, as it was */
 .note { --bg: #000; --text: #f5f5f7; --strong: #fff; --dim: rgb(245 245 247 / .66); --raised: rgb(255 255 255 / .12); --hover: rgb(255 255 255 / .12); --key: rgb(255 255 255 / .12); --blocked: #ff8a80; --done: #9fd47a; --primary: #f5f5f7; --on-primary: #000; box-shadow: 0 0 0 1px rgb(255 255 255 / .1), 0 12px 32px rgb(0 0 0 / .35); animation: note .3s cubic-bezier(.2, .9, .3, 1); }
 @keyframes note { from { opacity: 0; transform: translateY(-1rem) scale(.96); } }

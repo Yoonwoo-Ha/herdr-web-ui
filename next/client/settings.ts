@@ -76,6 +76,8 @@ export const settings = {
   get pulls() { return all["showPullRequests"] !== false; },
   /** The screen of this device stays lit while somebody looks at an agent or a terminal. */
   get staysLit() { return all["keepScreenOn"] === true; },
+  /** How much is drawn over a web page of what an agent does there. */
+  get agentMoves() { return oneOf("agentMoves", ["quiet", "off"]) ?? "full"; },
   /** What a pane shows that was not looked at yet; null as the device is. */
   get opensWith() { return oneOf("defaultView", ["chat", "terminal"]); },
   /** The PCs by their ids, `local` the one the page came from: in the order somebody put them in, and those they do not want to see here. */

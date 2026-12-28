@@ -1,4 +1,4 @@
-import { BrowserInput, BrowserQuery, type BrowserWord } from "../protocol/v1.ts";
+import { BrowserInput, BrowserQuery, type BrowserWord, type PageAct } from "../protocol/v1.ts";
 
 type Page = NonNullable<Extract<BrowserWord, { type: "page" }>["page"]>;
 /** What somebody does there, and does not only say of themselves. */
@@ -24,6 +24,8 @@ export class ScriptedBrowser {
   seen = 0;
   /** What is marked in it. */
   marked: string | null = "";
+  /** What its agent has done there. */
+  acts: PageAct[] = [];
   /** Whoever looks may use it, and not only hear of it. */
   uses = true;
   /** What is done there is done, and changes nothing. */
@@ -47,6 +49,12 @@ export class ScriptedBrowser {
 
   say(word: BrowserWord): void { for (const wire of this.#wires) wire.send(JSON.stringify(word)); }
 
+  /** Its agent does that there, or is known to have done more of it. */
+  act(act: PageAct): void {
+    this.acts = [...this.acts.filter(({ n }) => n !== act.n), act].sort((a, b) => a.n - b.n);
+    if (this.uses) this.say({ type: "act", act });
+  }
+
   /** Every connection to it is lost. */
   cut(): void { for (const wire of [...this.#wires]) wire.terminate(); }
 
@@ -59,6 +67,7 @@ export class ScriptedBrowser {
     this.sent = this.seen = 0;
     this.#wires.add(wire);
     this.#tell(wire);
+    if (this.uses && this.acts.length) wire.send(JSON.stringify({ type: "acts", acts: this.acts } satisfies BrowserWord));
     if (!this.page || !this.#picture || !this.uses) return;
     this.sent = 1;
     wire.send(this.#picture);

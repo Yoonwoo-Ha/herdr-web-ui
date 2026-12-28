@@ -18,6 +18,12 @@ export const ja: Words = {
     large: ({ name, most }) => `${name} は ${most / 2 ** 30} GB を超えるため保存しませんでした`, many: ({ most }) => `ページが一度に保存できるファイルは ${most} 件までです。続けて保存するには、ページでもう一度押してください`,
     windows: ({ most }) => `ページが開けるウィンドウは ${most} 個までです。さらに開くには、先に 1 つ閉じてください`, anew: ({ pc }) => `${pc} の Ovis ブラウザーを新しくしました。サインインしていたサイトには、もう一度サインインしてください`,
   },
+  act: ({ kind, ends, why, name, chars, secret, box, down = 0, across = 0 }) => {
+    const what = name ? `「${name}」` : "";
+    const does = kind === "read" ? what ? `${what}を読む` : box ? "この部分を読む" : "ページを読む" : kind === "screenshot" ? "ページ全体を見る" : kind === "type" ? secret ? "保護された欄に入力" : `${what && `${what}に`}${chars ? ` ${chars} 文字` : ""}入力`
+      : kind === "press" ? name ? `${name} キーを押す` : "キーを押す" : kind === "scroll" ? Math.abs(across) > Math.abs(down) ? "横にスクロール" : down < 0 ? "上にスクロール" : "下にスクロール" : kind === "navigate" ? name ? `${name} を開く` : "ページを読み込む" : kind === "close-window" ? "ウィンドウを閉じる" : kind === "answer-dialog" ? "ページの確認に答える" : what ? `${what}を押す` : "ここを押す";
+    return ends === "failed" ? `${does}: ${why === "missing" ? "ページにありません" : why === "hidden" ? "表示されていません" : why === "covered" ? "ほかの要素に隠れています" : why === "unloaded" ? "読み込めませんでした" : why === "dialog" ? "ページが先に回答を求めています" : "できませんでした"}` : ends === "stopped" ? `${does}: 中断` : does;
+  },
   terminalClosed: "このページを開いたターミナルは閉じています",
   noPage: "まだ開いているページはありません", opensOn: (pc) => `上にアドレスを入力すると、${pc} のブラウザーで開きます。`, showsToo: (agent) => `${agent} が開いたページもここに表示されます。`,
   pageClosed: "このページは閉じています。", onlyWatches: "このデバイスは閲覧のみのため、ページは表示されません。",

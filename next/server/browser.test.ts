@@ -514,3 +514,22 @@ it("lets nobody in who does not say who looks and with what room", () => {
   const { browsers } = host(), asks = (query: Record<string, string>) => browsers.connect("p", new URLSearchParams(query), true) !== null, all = { viewer: "a", width: "700", height: "800", sharpness: "1.25" };
   expect([asks(all), asks({ width: "700", height: "800", sharpness: "1" }), asks({ ...all, width: "0" }), asks({ ...all, height: "99999" }), asks({ ...all, sharpness: "0" }), asks({ ...all, width: "7.5" })]).toEqual([true, false, false, false, false, false]);
 });
+
+it("tells whoever uses the page what its agent does there, each thing once, and all of it so far to one that comes later", async () => {
+  const click = { n: 1, at: 5, kind: "click", name: "Go" } as const, over = { ...click, ends: "done" } as const, next = { n: 2, at: 9, kind: "read" } as const;
+  const { browsers, is } = host({ acts: [] }), one = open(browsers, "a"), watches = open(browsers, "b", { watches: "1" }), said = (of: typeof one) => of.words.filter(({ type }) => type !== "page");
+  const begun = [click];
+  await is({ acts: begun });
+  await is({ acts: begun, picture: picture() });
+  await is({ acts: [over] });
+  await is({ acts: [over, next] });
+  expect(said(one)).toEqual([{ type: "act", act: click }, { type: "act", act: over }, { type: "act", act: next }]);
+  expect(said(open(browsers, "c"))).toEqual([{ type: "acts", acts: [over, next] }]);
+  expect(said(watches)).toEqual([]);
+  // its agent begins the same page anew, in one go: nothing of before stays
+  const anew = { n: 3, at: 12, kind: "navigate" } as const;
+  await is({ acts: [anew] });
+  expect(said(one).at(-1)).toEqual({ type: "acts", acts: [anew] });
+  await is({ id: "two", acts: [] });
+  expect(said(one).at(-1)).toEqual({ type: "acts", acts: [] });
+});

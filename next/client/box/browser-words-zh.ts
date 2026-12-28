@@ -18,6 +18,12 @@ export const zh: Words = {
     large: ({ name, most }) => `${name} 超过 ${most / 2 ** 30} GB，未保存`, many: ({ most }) => `页面一次最多可以保存 ${most} 个文件。要继续保存，请在页面上再按一次`,
     windows: ({ most }) => `页面最多可以打开 ${most} 个窗口。要再打开，请先关闭一个`, anew: ({ pc }) => `${pc} 的 Ovis 浏览器已重新设置。之前登录过的网站，请再登录一次`,
   },
+  act: ({ kind, ends, why, name, chars, secret, box, down = 0, across = 0 }) => {
+    const what = name ? `“${name}”` : "";
+    const does = kind === "read" ? what ? `阅读${what}` : box ? "阅读这一部分" : "阅读页面" : kind === "screenshot" ? "查看整个页面" : kind === "type" ? secret ? "填写受保护的字段" : `${what && `在${what}中`}输入${chars ? ` ${chars} 个字符` : ""}`
+      : kind === "press" ? name ? `按 ${name} 键` : "按键" : kind === "scroll" ? Math.abs(across) > Math.abs(down) ? "横向滚动" : down < 0 ? "向上滚动" : "向下滚动" : kind === "navigate" ? name ? `打开 ${name}` : "加载页面" : kind === "close-window" ? "关闭窗口" : kind === "answer-dialog" ? "回答页面的询问" : what ? `点按${what}` : "点按此处";
+    return ends === "failed" ? `${does}：${why === "missing" ? "页面上没有" : why === "hidden" ? "未显示" : why === "covered" ? "被其他内容遮挡" : why === "unloaded" ? "未能加载" : why === "dialog" ? "页面先要求回答" : "未能成功"}` : ends === "stopped" ? `${does}：已停止` : does;
+  },
   terminalClosed: "打开此页面的终端已关闭",
   noPage: "这里还没有打开页面", opensOn: (pc) => `在上方输入地址，就会在 ${pc} 的浏览器中打开。`, showsToo: (agent) => `${agent} 打开的页面也会显示在这里。`,
   pageClosed: "此页面已关闭。", onlyWatches: "此设备只能查看，因此不显示页面。",

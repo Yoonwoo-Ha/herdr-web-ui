@@ -523,6 +523,18 @@ export type BrowserQuery = z.input<typeof BrowserQuery>;
  *           page has none of the files that this viewer gave for the `file` of that id, which an older PC does not name
  *   copied  the answer to the `copy` with its number `n`: "" where nothing is marked, null where that could not be read, as it
  *           is longer than a `text` may be or stands in a frame of another site
+ *   act     what the page's agent does there, told as it begins and again with the same `n` once more is known of it, before
+ *           the picture that shows what came of it. `ends`: it is over; `stopped` is one cut short, as a person took the
+ *           page or its agent gave it up. `why` it failed: there is no such element (`missing`), it is `hidden`, or `covered` by another one, the page did
+ *           not come (`unloaded`) or a `dialog` is open. `box`: of the element, all as parts of the picture from its left and its
+ *           top, and without a size where only a point is known. `moved`: the page was scrolled to bring it into view, so that the
+ *           picture before is of another place. `seen`: a few boxes of what an agent has before it that reads the whole page.
+ *           `name`: the element's own, the key's, or the site that it goes to. `chars`: so many letters are typed. What they are
+ *           is never told, and of a `secret` field, as for a password, a code or a card, or one that cannot be asked, neither how
+ *           many nor its name: only where it is. `front` and `document`: what the boxes are of, by the names that `page` has for these. `at`: by the
+ *           clock of the PC. It is told whoever `uses` the page alone, and nothing of what a person does there is one
+ *   acts    the last ten of the page, to whoever comes later or to whom another page is shown. They are
+ *           gone with the page
  */
 const PageDialog = z.object({ id, kind: word(["alert", "confirm", "prompt", "leave"], "confirm"), from: z.string(), says: z.string(), value: z.optional(z.string()) });
 const PagePick = z.object({
@@ -532,10 +544,20 @@ const PagePick = z.object({
 });
 const PageFile = z.object({ id, from: z.string(), takes: z.optional(z.string()), many: z.optional(z.literal(true)), folder: z.optional(z.literal(true)) });
 const PageNote = z.object({ id, kind: word(["saving", "saved", "unsaved", "large", "many", "windows", "anew"], undefined), name: z.optional(z.string()), folder: z.optional(z.string()), most: z.optional(z.number()) });
+const Box = z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() });
+export const PageAct = z.object({
+  n: z.int(), at: z.number(), kind: word(["read", "screenshot", "click", "type", "press", "scroll", "navigate", "close-window", "answer-dialog"], undefined),
+  ends: z.optional(word(["done", "failed", "stopped"], "done")), why: z.optional(word(["missing", "hidden", "covered", "unloaded", "dialog"], undefined)),
+  box: z.optional(Box), moved: z.optional(z.literal(true)), seen: z.optional(z.array(Box)), name: z.optional(z.string()), chars: z.optional(z.int()), secret: z.optional(z.literal(true)),
+  across: z.optional(z.number()), down: z.optional(z.number()), front: z.optional(z.string()), document: z.optional(z.string()),
+});
+export type PageAct = z.infer<typeof PageAct>;
 export const BrowserWord = z.discriminatedUnion("type", [
   z.object({ type: z.literal("page"), uses: z.boolean(), page: z.nullable(z.object({ url: z.optional(z.string()), title: z.optional(z.string()), pictured: z.optional(z.string()), document: z.optional(z.string()), loading: z.boolean(), back: z.boolean(), forward: z.boolean(), taken: z.boolean(), driven: z.boolean(), other: z.optional(z.literal(true)), reason: z.optional(z.string()), shape: z.optional(z.string()), front: z.optional(z.string()), window: z.optional(z.literal(true)), dialog: z.optional(PageDialog), pick: z.optional(PagePick), file: z.optional(PageFile), note: z.optional(PageNote), blank: z.optional(z.literal(true)) })) }),
   z.object({ type: z.literal("failed"), why: word(["browser", "full", "address", "gone", "stuck", "file", "failed"], "failed"), file: z.optional(z.string()) }),
   z.object({ type: z.literal("copied"), n: z.int(), text: z.nullable(z.string()) }),
+  z.object({ type: z.literal("act"), act: PageAct }),
+  z.object({ type: z.literal("acts"), acts: z.array(PageAct) }),
 ]);
 export type BrowserWord = z.infer<typeof BrowserWord>;
 

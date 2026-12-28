@@ -70,6 +70,20 @@ it("sends an address that was asked for before the PC was there once it is, and 
   expect(last().heard.length).toBe(2);
 });
 
+it("knows what the agent has done there: each act as it is by now, and on the next connection only what is told on that", async () => {
+  const click = { n: 7, at: 1, kind: "click", name: "Go" } as const, over = { ...click, ends: "done" } as const, read = { n: 8, at: 2, kind: "read" } as const, acts = () => line.now().acts;
+  last().says({ type: "acts", acts: [click] });
+  last().says({ type: "act", act: over });
+  last().says({ type: "act", act: read });
+  expect(acts()).toEqual([over, read]);
+  last().cut();
+  await after(1_000);
+  expect(acts()).toEqual([]);
+  last().says({ type: "acts", acts: [read] });
+  last().says({ type: "page", uses: true, page: null });
+  expect(acts()).toEqual([]);
+});
+
 it("gives a field its files once there is a connection, and once more on the next one, for as long as it asks for them and the PC has not said what became of these", async () => {
   const says = (file?: string): void => last().says({ type: "page", uses: true, page: { ...PAGE, ...file && { file: { id: file, from: "jobs.example.com" } } } }), files = (file: string): Ask => ({ type: "files", file, files: ["/lent/cv.pdf"] });
   /** what is said on the next connection, on which that one asks, once `meanwhile` is done without any */
@@ -266,6 +280,16 @@ it("draws the newest picture, passes over those that came while one was read, an
   reads.shift()!();
   await until(() => closed.length > length);
   expect([drawn.length, closed.at(-1)]).toEqual([4, "last"]);
+});
+
+it("tells of each picture once it is drawn, also of one of the same page", async () => {
+  const told: string[] = [], over = line.watch(() => { told.push(drawn.at(-1)!); });
+  for (const name of ["one", "scrolled"]) { last().shows(name); await until(() => drawn.at(-1) === name); }
+  await until(() => told.length === 2);
+  over();
+  last().shows("more");
+  await until(() => drawn.at(-1) === "more");
+  expect(told).toEqual(["one", "scrolled"]);
 });
 
 it("shows nothing any more of what a window stands in front of that has drawn nothing yet", async () => {

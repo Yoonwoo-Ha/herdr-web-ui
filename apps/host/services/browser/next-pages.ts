@@ -225,12 +225,12 @@ export function nextPages(controls: BrowserControls): Pages {
     of(pane) {
       const beside = controls.beside(pane);
       if (!beside) return null;
-      const { id, page, frame, drawnAt, drawnIn, drawnOf, taken, held, driven, other, reason } = beside, { url, title } = nameOf(page), front = page?.front();
+      const { id, page, frame, drawnAt, drawnIn, drawnOf, taken, held, driven, other, reason, acts } = beside, { url, title } = nameOf(page), front = page?.front();
       const pictured = drawnAt === undefined || named(drawnAt) === named(url) ? undefined : named(drawnAt), shape = taken && front ? mice.get(front)?.shape : undefined;
       const field = taken ? openIn(front) : undefined, pick = field && { id: field.id, ...field.open.pick }, file = taken ? page?.file() : undefined;
       // one that is being opened is on its way
       const way = front?.way() ?? { loading: true, back: false, forward: false }, window = page && front !== page ? true : undefined;
-      return { id, held, page: { url, title, pictured, document: drawnOf, ...way, taken, driven, other: other || undefined, reason, shape, front: front?.targetId, window, dialog: page?.dialog(), pick, file, note: page?.note(), blank: frame ? undefined : true }, picture: frame && bytes(frame), drawnIn };
+      return { id, held, page: { url, title, pictured, document: drawnOf, ...way, taken, driven, other: other || undefined, reason, shape, front: front?.targetId, window, dialog: page?.dialog(), pick, file, note: page?.note(), blank: frame ? undefined : true }, acts, picture: frame && bytes(frame), drawnIn };
     },
     left: () => controls.left().map(({ id, pane, page }) => ({ id, pane, ...nameOf(page) })),
     listen(hear) {

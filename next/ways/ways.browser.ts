@@ -21,10 +21,10 @@ const typesThere = async (page: Page): Promise<void> => { await until(async () =
 /** This PC shows its web pages, as each does whose Ovis is not older. */
 const browses = (pc: ScriptedPc): void => pc.put({ ...pc.entities.get("pc") as Pc, browses: true });
 /** A picture of a page, as large as that, as the PC sends one. */
-async function shot(page: Page, { width, height, colour = "#2f6f4e" }: { width: number; height: number; colour?: string }): Promise<Buffer> {
+async function shot(page: Page, { width, height, colour = "#2f6f4e", written = false }: { width: number; height: number; colour?: string; /** All of it is full of words. */ written?: boolean }): Promise<Buffer> {
   const other = await page.context().newPage();
   await other.setViewportSize({ width, height });
-  await other.setContent(`<body style="margin:0;height:100vh;background:${colour};color:#fff;font:600 32px sans-serif"><p style="margin:0;padding:24px">Apply here</p></body>`);
+  await other.setContent(`<body style="margin:0;height:100vh;background:${colour};color:#fff;font:600 32px sans-serif"><p style="margin:0;padding:24px;word-break:break-all">${written ? "Apply".repeat(400) : "Apply here"}</p></body>`);
   const jpeg = await other.screenshot({ type: "jpeg", quality: 90 });
   await other.close();
   return jpeg;
@@ -354,6 +354,63 @@ export const BROWSER_WAYS: Ways = {
     await field.fill(`localhost:${served.port}`);
     await page.keyboard.press("Enter");
     await see(page.frameLocator("iframe").getByRole("heading", { name: "Payments" }));
+  } },
+
+  "a web page beside a chat: what its agent does there is shown over it, of a secret field only that, and nothing of it stays as a person takes the page": { ...PC, async walk({ page, pc, open }) {
+    const browser = await atWork(page, pc), at = { front: "page", document: "d1" }, step = (n: number, more: object): void => { browser.act({ n, at: Date.now(), kind: "click", ...at, ...more } as Parameters<typeof browser.act>[0]); };
+    browser.put({ document: "d1" });
+    await open(PLACE);
+    await see(picture(page));
+    const says = page.locator(".group\\/says"), opacity = (of: Locator): Promise<number> => of.evaluate((one) => Number(getComputedStyle(one).opacity));
+    const room = await picture(page).boundingBox();
+    /** What was said before that has come. */
+    const hears = async (title: string): Promise<void> => { browser.put({ title }); await see(page.getByRole("img", { name: title, exact: true })); };
+    step(1, { name: "Next", box: { x: .1, y: .5, width: .2, height: .05 } });
+    await until(async () => await opacity(says) === 1);
+    equal(await says.innerText(), "Press “Next”");
+    // beside the button, once they have come there from the pointer, and in the row over the page for whoever does not see that
+    await until(() => says.evaluate((one) => one.getAnimations().length === 0));
+    const words = (await says.boundingBox())!, pressed = { x: room!.x + room!.width * .1, y: room!.y + room!.height * .5, width: room!.width * .2, height: room!.height * .05 };
+    ok(words.x > pressed.x + pressed.width || words.x + words.width < pressed.x || words.y > pressed.y + pressed.height || words.y + words.height < pressed.y);
+    await see(page.getByRole("status").getByText("Press “Next”"));
+    // it takes no room of the page
+    deepEqual(await picture(page).boundingBox(), room);
+    step(1, { name: "Next", box: { x: .1, y: .5, width: .2, height: .05 }, ends: "failed", why: "covered" });
+    await until(async () => await says.innerText() === "Press “Next”: something covers it");
+    step(2, { kind: "type", name: "Password", secret: true, box: { x: .1, y: .7, width: .4, height: .05 }, ends: "done" });
+    await until(async () => await says.innerText() === "Fill in a protected field");
+    const full = await shot(page, { width: 600, height: 800, written: true }), empty = await shot(page, { width: 600, height: 800 }), hand = says.locator("xpath=following-sibling::div[1]");
+    step(3, { name: "Go", box: { x: .1, y: .3, width: .2, height: .05 } });
+    await until(async () => await opacity(says) === 1);
+    // nor over what has come there since on the same page: they go, and the hand stays
+    browser.draw(full);
+    await until(async () => await opacity(says) === 0 && await opacity(hand) === 1);
+    const { seen } = browser;
+    browser.draw(empty);
+    await until(() => browser.seen > seen);
+    step(4, { name: "Back", box: { x: .1, y: .3, width: .2, height: .05 } });
+    await until(async () => await opacity(says) === 1);
+    // words that stood where nothing was do not lie over another page
+    browser.put({ document: "d2" });
+    browser.draw(await shot(page, { width: 600, height: 800, colour: "#123456" }));
+    await until(async () => await opacity(says) === 0);
+    step(5, { name: "On", document: "d2", box: { x: .1, y: .3, width: .2, height: .05 } });
+    await until(async () => await opacity(says) === 1);
+    // its agent leaves the page to nobody: nothing stands over it, also of what comes late
+    browser.put({ driven: false });
+    await until(async () => await opacity(says) === 0 && await opacity(hand) === 0);
+    step(6, { name: "Late", document: "d2", box: { x: .1, y: .5, width: .2, height: .05 } });
+    await hears("Left");
+    await see(page.getByText("Nobody uses it now"));
+    deepEqual([await opacity(says), await opacity(hand)], [0, 0]);
+    browser.put({ driven: true });
+    step(7, { name: "Again", document: "d2", box: { x: .1, y: .3, width: .2, height: .05 } });
+    await until(async () => await opacity(says) === 1 && await says.innerText() === "Press “Again”");
+    await button(page, "Take over").click();
+    await until(async () => await opacity(says) === 0);
+    step(8, { name: "Never", document: "d2", box: { x: .1, y: .3, width: .2, height: .05 } });
+    await hears("Taken");
+    equal(await opacity(says), 0);
   } },
 
   "a web page beside a chat: an agent that hands its page over waits for an answer wherever somebody is, until they are done there": { ...PC, async walk({ page, pc, open }) {
