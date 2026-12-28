@@ -100,6 +100,40 @@ runs("starts anew where an Ovis before it wrote half a line: the program would e
   expect(await channelIn(program).say("more")).toBe("all");
 });
 
+runs("begins a new conversation at once where the program ends before anybody saw it, as its conversation is gone", async () => {
+  const program = there(), runtime = runtimeFor(program);
+  program.ends();
+  program.notes({ run: undefined, session: "one", title: "The one before", back: true });
+  let starts = 0;
+  const channel = channelIn(program, { ...runtime, type: async (...given) => {
+    if (++starts > 1) return runtime.type(...given);
+    const gone = Bun.spawn(["true"]);
+    await gone.exited;
+    writeFileSync(join(program.run(), "err"), "No conversation found with session ID: one\n");
+    writeFileSync(join(program.run(), "pid"), `${gone.pid}\n`);
+  } });
+  const began = performance.now();
+  expect(await channel.say("next")).toBe("all");
+  expect([starts, performance.now() - began < 10_000]).toEqual([2, true]);
+  expect(JSON.parse(readFileSync(join(program.folder, "session.json"), "utf8"))).toMatchObject({ title: "next" });
+}, 30_000);
+
+runs("takes no program for one that has ended because nobody can tell when it began", async () => {
+  const program = there(), runtime = runtimeFor(program);
+  program.ends();
+  program.notes({ run: undefined, session: "one", title: "The one before" });
+  let starts = 0;
+  const channel = channelIn({ place: { ...program.place, born: () => null } }, { ...runtime, type: async (...given) => {
+    starts += 1;
+    writeFileSync(join(program.run(), "err"), "No conversation found with session ID: one\n");
+    writeFileSync(join(program.run(), "pid"), `${process.pid}\n`);
+    // it hears only several looks later
+    void Bun.sleep(300).then(() => runtime.type(...given));
+  } });
+  expect(await channel.say("next")).toBe("all");
+  expect([starts, channel.session]).toEqual([1, "one"]);
+}, 30_000);
+
 runs("takes back a start with Stop: nothing is said, and neither the program nor its terminal is left", async () => {
   const program = there(), goes = Promise.withResolvers<void>(), runtime = runtimeFor(program, () => goes.promise), channel = channelIn(program, runtime);
   program.ends();

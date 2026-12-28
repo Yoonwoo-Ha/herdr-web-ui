@@ -43,6 +43,7 @@ import { Strip, useLayout } from "./tabs.tsx";
 export const usePaneMenu = later(() => import("./pane-menu.tsx"));
 const useUnsent = later(() => import("../unsent.tsx"));
 export const useBoxes = later(() => import("../box/boxes.tsx"));
+const useTalks = later(() => import("./talks.tsx"));
 const useLoad = later(() => import("../load.tsx"));
 const useSteps = later(() => import("../steps.ts"));
 
@@ -82,7 +83,7 @@ export function PaneScreen(props: ScreenProps) {
   const address = at["pc"]!;
   const pc = pcs.find((pc) => pc.address === address), pane = pc && paneOf(pc, at["pane"]!);
   /** Collie has a chat and nothing else: no terminal, no files of a project, and no workspace whose tabs could stand over it. */
-  const collie = pane?.id === COLLIE, shown = pane && isShell(address, pane) ? "terminal" : named(collie ? "" : at["face"]).face;
+  const collie = pane?.id === COLLIE, talks = useTalks(collie && pane.earlier !== undefined), shown = pane && isShell(address, pane) ? "terminal" : named(collie ? "" : at["face"]).face;
   const begins = pane?.agent === null && beginsFor(address, pane.id) > 0, [, look] = useState(0);
   useEffect(() => {
     if (!begins) return;
@@ -235,6 +236,7 @@ export function PaneScreen(props: ScreenProps) {
           <span className={`contents ${narrow ? TO_TWO : ""} wide:*:order-2`}>{pc && pane && !collie && (narrow
             ? !isShell(address, pane) && FACES.map(({ face, icon: Icon, label }) => face !== shown && <a key={face} className={TOOL} href={linkTo(pc, pane.id, face)} data-replace {...shows("view_switch_header")} {...views(face)} aria-label={label} title={label}><Icon size={18} /></a>)
             : <>{switchOf(pane)}{turnOf(pane, `${TOOL} @min-[38rem]:hidden`, 16)}{files && <a {...files.uses} className={TOOL} href={files.href} aria-label={files.label} title={files.label}><FolderOpen size={16} /></a>}</>)}
+          {talks && collie && pc && pane.earlier && !pc.watch && <talks.Talks key={address} address={address} pane={pane} />}
           {roomy && <AlertButton {...alerts} />}</span>
           <span className={`contents ${narrow ? TO_ACTS : ""} wide:*:order-2`}>{more}</span>
         </div>

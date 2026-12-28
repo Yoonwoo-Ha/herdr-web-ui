@@ -203,6 +203,8 @@ export const Pane = z.object({
   unrestored: z.optional(z.string()),
   /** Told of Collie alone. One that only a later version knows is as if it were not told. */
   allows: z.optional(z.object({ now: word(["ask", "small", "all"], "other"), /** So often it was chosen. */ turn: z.number() })),
+  /** Collie's conversations before this one, the last first. `title`: the first words said there, null where nobody knows them. `at`: when it was left. */
+  earlier: z.optional(z.array(z.object({ conversation: z.string(), title: z.nullable(z.string()), at: z.number() }))),
 });
 export type Pane = z.infer<typeof Pane>;
 

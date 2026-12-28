@@ -5,7 +5,7 @@ import { isAbsolute, join } from "node:path";
 import type { Context } from "../protocol/context.ts";
 import { NO_CONNECTION, PAGE_HOST, PAGE_POLICY } from "../protocol/page.ts";
 import { Find, type Found, type Lined, Lines } from "../protocol/old-lines.ts";
-import { Again, type Agents, type AgentUpdates, AlertDevice, type AlertKey, AllowsChange, Answer, AsideQuestion, type Begun, Change, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Event, type Failure, type Finds, type HeldPages, Late, Later as Wish, type Load, Look, Message, ModelChange, type Models, MOST_BYTES, Mute, type NamedFiles, Now, type OtherPc, type Pane, type Pc, type Piece, type Pin, PinChange, type Receipt, RunAgentUpdate, Seen, Stop, type Stopped, Tapped, Told, type Uploaded, type Work, type Worktrees, type Writing as Written, type Viewing, type Workspace } from "../protocol/v1.ts";
+import { Again, type Agents, type AgentUpdates, AlertDevice, type AlertKey, AllowsChange, Answer, ConversationChange, AsideQuestion, type Begun, Change, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Event, type Failure, type Finds, type HeldPages, Late, Later as Wish, type Load, Look, Message, ModelChange, type Models, MOST_BYTES, Mute, type NamedFiles, Now, type OtherPc, type Pane, type Pc, type Piece, type Pin, PinChange, type Receipt, RunAgentUpdate, Seen, Stop, type Stopped, Tapped, Told, type Uploaded, type Work, type Worktrees, type Writing as Written, type Viewing, type Workspace } from "../protocol/v1.ts";
 import { carried } from "./carried.ts";
 import { changes, patch, type Compared } from "./changes.ts";
 import { cutsOf, mayClose, mayEnd } from "./closing.ts";
@@ -154,7 +154,7 @@ const BY_GIT = [["no_commits", /invalid reference: HEAD$/m], ["bad_branch", /is 
 const HOSTS = { "content-type": "text/html; charset=utf-8", "content-security-policy": PAGE_POLICY, [NO_CONNECTION[0]]: NO_CONNECTION[1], "cache-control": "no-cache", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin" };
 /** What is read or written on this PC's own disk. */
 const DISK = /^\/v1\/(?:worktrees|files|load|limits|updates|panes\/[^/]+\/(?:files|pieces|changes|commands|model))$/;
-const PANE = /^\/v1\/panes\/([^/]+)\/(?:(answer|message|allows|stop|now|later|files|pieces|seen|terminal|browser(?:\/pieces)?|find|lines|commands|changes|model|aside|writing|work|view)|chat(?:\/([^/]+)(?:\/(\d+))?)?)$/;
+const PANE = /^\/v1\/panes\/([^/]+)\/(?:(answer|message|allows|conversation|stop|now|later|files|pieces|seen|terminal|browser(?:\/pieces)?|find|lines|commands|changes|model|aside|writing|work|view)|chat(?:\/([^/]+)(?:\/(\d+))?)?)$/;
 
 /**
  * The new Ovis on this PC. The old host serves it at its own port and decides who gets in (apps/host/routes/next-routes.ts).
@@ -186,6 +186,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     message: (pane, body, access, request) => { const given = Message.safeParse(body); return given.success ? talk.message(pane, given.data, access, spoken(pane, delivered(counts, request, ["chat_send"]))) : null; },
     model: (pane, body, access, request) => { const given = ModelChange.safeParse(body); return given.success ? talk.model(pane, given.data, access, delivered(counts, request, ["model_change"])) : null; },
     allows: (pane, body, access) => { const given = AllowsChange.safeParse(body); return given.success ? talk.allow(pane, given.data, access) : null; },
+    conversation: (pane, body, access) => { const given = ConversationChange.safeParse(body); return given.success ? talk.converse(pane, given.data, access) : null; },
     stop: (pane, body, access, request) => { const given = Stop.safeParse(body); return given.success ? talk.stop(pane, given.data, access, spoken(pane, delivered(counts, request, ["composer_stop"]))) : null; },
     now: (pane, body, access) => { const given = Now.safeParse(body); return given.success ? talk.now(pane, given.data, access) : null; },
     later: (pane, body, access, _request, owner) => { const given = Wish.safeParse(body); return given.success ? later.wish(pane, given.data, owner, access) : null; },

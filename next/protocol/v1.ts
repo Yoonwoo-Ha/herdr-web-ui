@@ -226,6 +226,9 @@ export type ModelChange = z.infer<typeof ModelChange>;
 /** POST /v1/panes/collie/allows: what it does without a question from now on, and what it asks already with it. `turn`: that of the choice it takes the place of. After another one it is refused, so none that comes late undoes a later one. */
 export const AllowsChange = z.object({ request, allows: Allows, turn: z.number() });
 export type AllowsChange = z.infer<typeof AllowsChange>;
+/** POST /v1/panes/collie/conversation: goes on with one of the pane's `earlier` ones, or with a new one for null. The one it leaves is an earlier one then. Not while it works or asks. */
+export const ConversationChange = z.object({ request, to: z.nullable(z.string()) });
+export type ConversationChange = z.infer<typeof ConversationChange>;
 
 /**
  * POST /v1/panes/:pane/aside: a question beside the conversation, which never enters it. `before`: what was asked and

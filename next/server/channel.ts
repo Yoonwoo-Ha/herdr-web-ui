@@ -92,10 +92,16 @@ const Kept = z.object({
   /** Answers that were never finished, as their program ended. `place`: how long the record was then. `text`: what the record has not. `line`: where the last line there has it after all, but no end, without which nobody reads it: Claude ends that line once it goes on. `stopped`: somebody wanted it so. */
   halves: z.optional(z.array(z.object({ run: z.string(), session: z.string(), at: z.number(), place: z.number(), text: z.string(), line: z.optional(z.number()), stopped: z.boolean() }))),
   given: z.optional(z.object({ id: z.string(), answers: z.record(z.string(), z.string()) })),
+  /** The first words said in its conversation; and those it was in before, the last first. */
+  title: z.optional(z.string()), earlier: z.optional(z.array(z.object({ conversation: z.string(), record: z.optional(z.string()), title: z.nullable(z.string()), at: z.number() }))),
+  /** It was gone back to: a message for one that had nothing in it yet is for another, however much was said here since. */
+  back: z.optional(z.boolean()),
   /** What it does without a question. */
   allows: z.optional(Allows), turn: z.optional(z.number()),
 });
 
+/** So many conversations are remembered. */
+const MOST_EARLIER = 30;
 const SOME = Buffer.allocUnsafe(262_144);
 interface Due { bytes: Buffer; at: number; rank: number; until: number; access: AbortSignal | undefined; late?: true; /** Asked before its first letter goes in: whether it is still to. */ still: (() => boolean) | undefined; isAsked: (() => boolean) | undefined; over: (went: Went | "question") => void }
 
@@ -148,6 +154,10 @@ export class Channel {
   /** Ends the start of a new program, while there is one. */
   #cancel: AbortController | undefined;
   #clears: Promise<void> | undefined;
+  /** On its way to another conversation. */
+  #moves: { to: string | null; over: ReturnType<Channel["converse"]> } | undefined;
+  /** So many messages are on their way in: until then it stays in its conversation. */
+  #says = 0;
   #follows = false; #over = false; #isLeft = false; #wake = (): void => {};
   readonly #readers = new Set<(what: "words" | "state") => void>();
 
@@ -196,6 +206,8 @@ export class Channel {
   /** Its conversation, and the record of that where it was found. */
   get session(): string | null { return this.#known.session ?? null; }
   get record(): string | undefined { return this.#known.record; }
+  /** Those before it that can still be gone on with. */
+  get earlier(): { conversation: string; title: string | null; at: number }[] { return (this.#known.earlier ?? []).filter(({ record }) => !record || existsSync(record)).map(({ conversation, title, at }) => ({ conversation, title, at })); }
 
   /** Its last answers that were never finished. */
   get halves(): NonNullable<z.infer<typeof Kept>["halves"]> { return this.#known.halves ?? []; }
@@ -251,14 +263,53 @@ export class Channel {
     for (const reader of this.#readers) reader(what);
   }
 
-  /** Says it, and starts the program first where none runs. */
-  async say(text: string, access?: AbortSignal): Promise<Went | Missing | "question" | "failed"> {
+  /** What is known of the conversations once it leaves this one for `to`. */
+  #left(to?: string): Pick<z.infer<typeof Kept>, "earlier"> {
+    const { session, record, title = null, earlier = [] } = this.#known, others = earlier.filter(({ conversation }) => conversation !== session && conversation !== to);
+    return { earlier: [...session ? [{ conversation: session, record, title, at: Date.now() }] : [], ...others].slice(0, MOST_EARLIER) };
+  }
+  /** Leaves its conversation for one before it, or for a new one: the next message begins the program there. */
+  converse(to: string | null): Promise<"all" | "working" | "question" | "conversation" | "failed"> {
+    // two that want the same get the same, and nobody is told that they are elsewhere than they asked for
+    if (this.#moves) return this.#moves.to === to ? this.#moves.over : Promise.resolve("working");
+    const over = this.#move(to).finally(() => { this.#moves = undefined; });
+    this.#moves = { to, over };
+    return over;
+  }
+  async #move(to: string | null): Promise<"all" | "working" | "question" | "conversation" | "failed"> {
+    if (this.#says > 0 || this.#begins || this.#cancel || this.#clears || this.#isStopped || this.#due.length > 0) return "working";
+    this.#read();
+    if (this.#asks.length > 0) return "question";
+    if (this.#works) return "working";
+    const next = this.#known.earlier?.find(({ conversation }) => conversation === to);
+    if (to !== null && !(next && this.earlier.some(({ conversation }) => conversation === to))) return "conversation";
+    if (to === null && !this.session) return "all";
+    await this.#clear();
+    if (!this.#surely({ session: next?.conversation, record: next?.record, title: next?.title ?? undefined, back: next && true, ...this.#left(next?.conversation) })) return "failed";
+    this.words = null;
+    this.#tell("state");
+    return "all";
+  }
+
+  /** Whether what was written for the conversation `of` is for another one than this. One that was gone back to has something in it, as long as its record is there; and one that has just begun may have its first words by now. */
+  isOther(of: string | null | undefined): boolean { return of === null ? this.#known.back === true && this.record !== undefined && existsSync(this.record) : of !== undefined && of !== this.session; }
+
+  /** Says it, and starts the program first where none runs. `of`: the conversation it is meant for, null for one that had nothing in it yet, if whoever wrote it knew. */
+  async say(text: string, access?: AbortSignal, of?: string | null): Promise<Went | Missing | "question" | "conversation" | "failed"> {
+    while (this.#moves) await this.#moves.over.catch(() => {});
+    if (this.isOther(of)) return "conversation";
+    this.#says += 1;
+    try { return await this.#say(text, access); } finally { this.#says -= 1; }
+  }
+  async #say(text: string, access?: AbortSignal): Promise<Went | Missing | "question" | "failed"> {
     // what Stop took back is gone first: this was said after it
     while (this.#cancel?.signal.aborted) await this.#begins?.catch(() => {});
     const why = await (this.#begins ??= this.#begin(access).finally(() => { this.#begins = undefined; }));
     if (why) return why;
     access?.throwIfAborted();
     const went = await this.#put({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null }, 3, access);
+    const isIn = went === "all" || went === "part";
+    if (isIn && !this.#known.title && !text.startsWith("/")) this.#keep({ title: text.split("\n", 1)[0]!.slice(0, 120) });
     if (went === "all") { this.#works = true; this.#tell("state"); this.#wake(); }
     return went;
   }
@@ -402,7 +453,10 @@ export class Channel {
     let came: Missing | "failed" | "lost" | null = "failed";
     try {
       came = await this.#come(this.session, ends);
-      if (came === "lost") came = await this.#come(null, ends);
+      if (came === "lost") {
+        this.#keep({ session: undefined, record: undefined, title: undefined, back: undefined });
+        came = await this.#come(null, ends);
+      }
     } catch (error) { if (!cancel.signal.aborted) throw error; } finally {
       if (came === null) void this.#follow(); else await this.#clear().catch(() => {});
       this.#cancel = undefined;
@@ -469,7 +523,7 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
       this.#read();
       if (this.#why) return this.#why;
       if (this.#heard.has(hello)) return null;
-      if (!this.#lives()) { if (came) return /No conversation found/.test(read(join(this.#run, "err"))) ? "lost" : "failed"; } else if (!came) {
+      if (!this.#lives()) { if (came || this.#wasThere()) return /No conversation found/.test(read(join(this.#run, "err"))) ? "lost" : "failed"; } else if (!came) {
         came = true;
         void this.#put({ type: "control_request", request_id: hello, request: { subtype: "initialize" } }, 0);
       }
@@ -477,6 +531,11 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
     return "failed";
   }
 
+  /** Whether it has begun and ended already, as it may between two looks. Only what is certain counts: when a process began cannot always be read. */
+  #wasThere(): boolean {
+    const pid = Number(read(join(this.#run, "pid")));
+    try { return pid > 0 && !process.kill(pid, 0); } catch (error) { return (error as NodeJS.ErrnoException).code === "ESRCH"; }
+  }
   /** Writes down which process it is: the number alone may be another one's later. */
   #note(): void {
     const pid = Number(read(join(this.#run, "pid"))), born = pid > 0 ? this.#born(pid) : null;
@@ -648,7 +707,7 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
       this.#works = true;
       // those of the turn before are in its record, which may be another one now
       if (this.words) this.words = { ...this.words, text: "" };
-      if (said.session_id && said.session_id !== this.session) this.keep(said.session_id);
+      if (said.session_id && said.session_id !== this.session) this.#keep({ session: said.session_id, record: undefined, ...this.session && { ...this.#left(), title: undefined, back: undefined } });
     } else if (type === "stream_event" && own && event) {
       const { words } = this, { content_block: block, delta } = event;
       if (event.type === "message_start") this.#message = { ...this.#message, now: event.message?.id };
