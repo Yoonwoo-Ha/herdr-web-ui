@@ -7,7 +7,8 @@ import { useNarrow } from "../parts.tsx";
 import { t } from "../words.ts";
 import { fetch } from "../way.ts";
 import { copy } from "../copy.ts";
-import { draftBehind, isCommand, MOST, quoted } from "./comments.ts";
+import { draftBehind, isCommand, MOST } from "./comments.ts";
+import { quoted } from "./quoted.ts";
 import { Markdown } from "./markdown.tsx";
 import { more } from "./more-words.ts";
 

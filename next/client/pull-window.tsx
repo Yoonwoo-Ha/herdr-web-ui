@@ -1,8 +1,10 @@
 import { Drawer } from "@base-ui/react/drawer";
-import { ArrowLeft, ChevronDown, ChevronRight, CircleCheck, CircleDot, CircleMinus, CircleX, ExternalLink, GitBranch, type LucideIcon, RefreshCw } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, CircleCheck, CircleDot, CircleMinus, CircleX, ExternalLink, GitBranch, type LucideIcon, MessageSquare, RefreshCw } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { handy, useBack } from "./back.ts";
 import { BTN, BTN_PRIMARY } from "./buttons.ts";
+import { draftBehind, isCommand, MOST } from "./chat/comments.ts";
+import type { Drafts } from "./drafts.ts";
 import { go } from "./go.ts";
 import { within } from "./outbox.ts";
 import { TOOL } from "./parts.tsx";
@@ -10,9 +12,14 @@ import type { PcView } from "./pc.ts";
 import { canBegin, linkTo, paneOf, panesOf, todays, toldBy, workspacesOf } from "./pcs.ts";
 import { type Asked, ICONS, type Pulls, reposOf, TINTS } from "./pull.tsx";
 import { pcApi, readError } from "./settings-parts.tsx";
+import { Merge, type Stands } from "./pull-merge.tsx";
+import { countOf } from "./run.ts";
+import { checkText, placeOf, type Thread, threadText } from "./pull-text.ts";
+import { pw } from "./pull-words.ts";
 import { fetch, HOME, SERVED } from "./way.ts";
 import { Window } from "./window.tsx";
 import { language, t } from "./words.ts";
+import { lastOf } from "./workspaces.ts";
 
 const en = {
   one: (n: number) => `Pull request #${n}`, back: "Back to the list", again: "Read again", reading: "Reading it with this PC's gh…", readingAll: "Reading the open pull requests with this PC's gh…", by: (who: string) => `by ${who}`,
@@ -55,7 +62,7 @@ const w = language === "ko" ? ko : language === "ja" ? ja : language === "zh" ? 
 type State = Pulls[number]["state"];
 /** What the host of today's screens answers (packages/protocol/pull-request.ts), as much of it as is shown. */
 interface Check { name: string; workflow: string | null; state: "pass" | "fail" | "pending" | "skipped" | "neutral"; url: string | null; job_id: string | null }
-interface View { title: string; author?: string | null; state: "open" | "closed" | "merged"; draft: boolean; head_ref: string; base_ref: string; checks: Check[] }
+interface View extends Stands { author?: string | null; checks: Check[]; /** An older PC tells of none. */ threads?: Thread[]; threads_truncated?: boolean }
 interface Item { repo_name: string; number: number; title: string; url: string; state?: View["state"]; draft: boolean; author: string | null; checks_state: "pass" | "fail" | "pending" | "none"; checks_label: string; review_decision: string | null; pane_id: string | null; workspace_id: string | null }
 interface Overview { items: Item[]; repos_checked: number; cli_warning: { code: string; message: string } | null }
 interface Why { code: string | null; message: string }
@@ -114,6 +121,30 @@ const Rows = ({ all, pc, onShow }: { all: readonly One[]; pc: PcView; onShow: (o
   </li>;
 })}</ul>;
 
+/** The agent that what somebody read of a pull request is for, and what puts words into its message box: they go out with nobody's press but there. Says why where they do not fit. */
+interface To { /** Which one: its PC, the run of herdr there, whose panes have their ids anew after it, and its pane. */ who: string; name: string; link: string; put: (words: string) => string | null }
+type Sent = "reads" | { said: string; added: boolean };
+/** Puts what `words` gives into that box, and says so under the row. */
+function useSend(to: To | null): { send: (what: string, words: () => Promise<{ text: string; lacks?: boolean }>) => ReactNode; note: ReactNode } {
+  const [sent, setSent] = useState<Sent | null>(null), here = useRef(true), by = useRef(to);
+  useEffect(() => { by.current = to; });
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+  const press = async (words: () => Promise<{ text: string; lacks?: boolean }>): Promise<void> => {
+    if (!to || sent === "reads") return;
+    setSent("reads");
+    const { text, lacks = false } = await words();
+    // whoever has gone on meanwhile finds nothing in a box that they did not see it go into
+    if (!here.current) return;
+    // nor is another agent told that has its place by then
+    const why = by.current?.who === to.who ? by.current.put(text) : pw.gone(to.name);
+    setSent({ said: why ?? (lacks ? pw.noLog(to.name) : pw.added(to.name)), added: why === null });
+  };
+  return {
+    send: (what, words) => to && <button type="button" className={`${BTN} min-h-7.5 flex-none px-2.5 text-xs touch:min-h-11 disabled:opacity-50`} disabled={sent === "reads"} aria-label={pw.sendTo(to.name, what)} title={to.name} onClick={() => void press(words)}>{pw.send}</button>,
+    note: sent && <p role="status" className={`px-3 pb-2 text-xs wrap-anywhere ${sent === "reads" || sent.added ? "text-dim" : "text-blocked"}`}>{sent === "reads" ? pw.reading : sent.said}{to && sent !== "reads" && <> <Leads to={to.link} className="font-medium whitespace-nowrap text-accent">{pw.shows}</Leads></>}</p>,
+  };
+}
+
 const SIGNS: Record<Check["state"], [LucideIcon, string]> = { fail: [CircleX, "text-blocked"], pending: [CircleDot, "text-notice"], pass: [CircleCheck, "text-done"], skipped: [CircleMinus, "text-dim"], neutral: [CircleMinus, "text-dim"] };
 /** The end of what the job wrote, as the text that it is. */
 function Log({ pc, sub, name, times }: { pc: PcView; sub: string; name: string; times: number }) {
@@ -122,17 +153,32 @@ function Log({ pc, sub, name, times }: { pc: PcView; sub: string; name: string; 
   return read?.text.trim() ? <pre ref={box} tabIndex={0} aria-label={w.logEnd(name)} className="scrolls max-h-56 border-t border-hair bg-code px-3 py-2 font-mono text-xs/5 whitespace-pre-wrap wrap-anywhere text-text">{read.text}</pre>
     : <p role="status" className="border-t border-hair px-3 py-2 text-xs text-dim">{why ? w.noLog : read ? w.emptyLog : w.readingLog}</p>;
 }
-function CheckRow({ pc, check: { name, workflow, state, url, job_id }, log, first, times }: { pc: PcView; check: Check; times: number; log: (job: string) => string; /** Its log is what somebody came for. */ first: boolean }) {
-  const has = state === "fail" && job_id !== null, [open, setOpen] = useState(first), [Icon, tint] = SIGNS[state], Turn = open ? ChevronDown : ChevronRight;
+/** The same end of it for an agent; null where it cannot be read. */
+async function readLog(pc: PcView, sub: string): Promise<string | null> {
+  try { const answer = await fetch(pcApi(pc, sub), { cache: "no-store", signal: within(PATIENCE_MS) }); return answer.ok ? (await answer.json() as { text: string }).text : null; } catch { return null; }
+}
+/** What somebody said on a line that nobody has settled: its first comment, as the text that it is. */
+function ThreadRow({ thread, number, to }: { thread: Thread; number: number; to: To | null }) {
+  const { send, note } = useSend(to), place = placeOf(thread), { author, body, comments, outdated, url } = thread;
+  return <li><div className="flex min-h-9 items-center gap-2 pr-2 pl-3 text-sm touch:min-h-11">
+    <MessageSquare size={16} aria-hidden className="flex-none text-dim" /><span className="min-w-0 flex-1 font-mono text-xs text-strong wrap-anywhere" dir="ltr">{place}</span>
+    {outdated && <span className="flex-none rounded-sm bg-raised px-1.5 py-0.5 text-xs text-dim">{pw.outdated}</span>}
+    {url && <a href={url} target="_blank" rel="noreferrer" className={`${TOOL} text-dim`} aria-label={`${pw.thread}: ${place}`} title={pw.thread}><ExternalLink size={14} /></a>}
+  </div><p className="line-clamp-6 px-3 pb-2 pl-9 text-sm whitespace-pre-wrap wrap-anywhere">{author !== null && <b className="mr-1 font-semibold text-dim">@{author}</b>}{body}</p>
+    <div className="flex items-center gap-2 pr-2 pb-2 pl-9"><p className="min-w-0 flex-1 text-xs text-dim">{comments > 1 && pw.more(comments - 1)}</p>{send(place, () => Promise.resolve({ text: threadText(number, thread) }))}</div><div className="pl-6">{note}</div></li>;
+}
+function CheckRow({ pc, check, number, to, log, first, times }: { pc: PcView; check: Check; number: number; to: To | null; times: number; log: (job: string) => string; /** Its log is what somebody came for. */ first: boolean }) {
+  const { name, workflow, state, url, job_id } = check, { send, note } = useSend(to), has = state === "fail" && job_id !== null, [open, setOpen] = useState(first), [Icon, tint] = SIGNS[state], Turn = open ? ChevronDown : ChevronRight;
   const inside = <><Icon size={16} role="img" aria-label={w.check[state]} className={`flex-none ${tint}`} /><span className="min-w-0 flex-1 truncate text-left" title={name}>{workflow !== null && <span className="text-dim">{workflow} / </span>}{name}</span></>;
   return <li><div className="flex items-center text-sm">
     {has ? <button type="button" aria-expanded={open} className="flex min-h-9 min-w-0 flex-1 items-center gap-2 px-3 hover:bg-hover touch:min-h-11" onClick={() => setOpen(!open)}>{inside}<Turn size={14} aria-hidden className="flex-none text-dim" /></button> : <span className="flex min-h-9 min-w-0 flex-1 items-center gap-2 px-3">{inside}</span>}
     {url && <a href={url} target="_blank" rel="noreferrer" className={`${TOOL} text-dim`} aria-label={`${w.onGitHub}: ${name}`} title={w.onGitHub}><ExternalLink size={14} /></a>}
-  </div>{has && open && <Log pc={pc} sub={log(job_id)} name={name} times={times} />}</li>;
+    {state === "fail" && <span className="flex-none py-1 pr-2">{send(name, async () => { const text = job_id === null ? null : await readLog(pc, log(job_id)); return { text: checkText(number, check, text), lacks: job_id !== null && text === null }; })}</span>}
+  </div><div className="pl-6">{note}</div>{has && open && <Log pc={pc} sub={log(job_id)} name={name} times={times} />}</li>;
 }
 
 /** One of them, read by the PC that has its worktree. `asks`: the pane and folder from which that is done. */
-function Detail({ pc, one, asks, times, onState }: { pc: PcView; one: One; asks: Record<string, string>; times: number; onState: (state: View["state"]) => void }) {
+function Detail({ pc, one, asks, to, times, again, onState }: { pc: PcView; one: One; asks: Record<string, string>; to: To | null; times: number; again: () => void; onState: (state: View["state"]) => void }) {
   const { hostname, host, pathname } = new URL(one.url), repo = `${hostname === "github.com" ? "" : `${host}/`}${pathname.split("/").slice(1, 3).join("/")}`;
   const query = (more: Record<string, string>): string => String(new URLSearchParams({ ...asks, pr_repo: repo, ...more }));
   const { read, why, busy } = useRead<View>(pc, `workspace/pr?${query({ pr_number: String(one.number), ...times > 0 && { refresh: "1" } })}`, times), many = (state: Check["state"]): number => read?.checks.filter((check) => check.state === state).length ?? 0;
@@ -143,7 +189,14 @@ function Detail({ pc, one, asks, times, onState }: { pc: PcView; one: One; asks:
     <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-dim"><Badge state={state} />{read && <span className="flex min-w-0 items-center gap-1 font-mono wrap-anywhere"><GitBranch size={12} aria-hidden className="flex-none" />{read.head_ref} → {read.base_ref}</span>}{author && <span>{w.by(`@${author}`)}</span>}</p>
     {why ? <Trouble why={why} /> : !read ? <Line>{w.reading}</Line> : <>
       <Heading count={read.checks.length > 0 && w.counts(many("fail"), many("pending"), many("pass"))}>{w.checks}</Heading>
-      {read.checks.length === 0 ? <p className="px-2 py-2 text-sm text-dim">{w.noChecks}</p> : <ul className={LIST}>{read.checks.map((check, i) => <CheckRow key={`${check.workflow}/${check.name} ${check.job_id ?? i}`} pc={pc} check={check} times={times} first={i === 0} log={(job) => `workspace/pr/log?${query({ job_id: job, host })}`} />)}</ul>}
+      {read.checks.length === 0 ? <p className="px-2 py-2 text-sm text-dim">{w.noChecks}</p> : <ul className={LIST}>{read.checks.map((check, i) => <CheckRow key={`${check.workflow}/${check.name} ${check.job_id ?? i}`} pc={pc} check={check} number={one.number} to={read.threads ? to : null} times={times} first={i === 0} log={(job) => `workspace/pr/log?${query({ job_id: job, host })}`} />)}</ul>}
+      {read.threads && <><Heading count={read.threads.length > 0 && read.threads.length}>{pw.threads}</Heading>
+        {read.threads.length === 0 ? <p className="px-2 py-2 text-sm text-dim">{read.threads_truncated ? pw.unread : pw.noThreads}</p> : <ul className={LIST}>{read.threads.map((thread, i) => <ThreadRow key={thread.url ?? i} {...{ thread, to }} number={one.number} />)}</ul>}
+        {read.threads_truncated && read.threads.length > 0 && <p className="px-2 py-2 text-xs text-dim">{pw.first(read.threads.length)}</p>}</>}
+      {read.head_oid !== undefined && !pc.watch && <Merge {...{ pc, repo, asks }} number={one.number} view={read} look={again} anew={async () => {
+        const answer = await fetch(pcApi(pc, `workspace/pr?${query({ pr_number: String(one.number), refresh: "1" })}`), { cache: "no-store", signal: within(PATIENCE_MS) });
+        return answer.ok ? await answer.json() as Stands : null;
+      }} />}
     </>}
   </div>;
 }
@@ -173,21 +226,31 @@ function Within({ onBack }: { onBack: () => void }) {
 }
 
 /** The pull requests of a workspace, or all that are open on its PC: over what one does, and as a sheet on a phone. */
-export function PullWindow({ pcs, asked: { of, url }, onClose }: { pcs: readonly PcView[]; asked: Asked; onClose: () => void }) {
+export function PullWindow({ pcs, drafts, asked: { of, url }, onClose }: { pcs: readonly PcView[]; drafts: Drafts; asked: Asked; onClose: () => void }) {
   // it stays what it was opened for, though its workspace is closed or has others meanwhile
   const at = of.lastIndexOf("|"), pc = pcs.find(({ address }) => address === of.slice(0, at)), now = pc && workspacesOf(pc).find(({ id }) => id === of.slice(at + 1));
   const [was] = useState(now), workspace = now ?? was, pulls = was?.pulls ?? [], repo = reposOf(pulls), opens = now?.front ?? now?.panes[0], ones = pulls.map((pull): One => ({ ...pull, pane: opens, more: repo(pull.url) }));
   const direct = ones.find((one) => one.url === url), [chosen, choose] = useState<One | null>(null), one = chosen ?? direct, [times, setTimes] = useState(0), [stands, setStands] = useState<View["state"]>("open");
-  const anyPane = pc && workspacesOf(pc).flatMap((each) => panesOf(pc, each))[0], /** Where they can still be read once the last pane there has closed. */ [before] = useState(anyPane?.folder);
+  const anyPane = pc && workspacesOf(pc).flatMap((each) => panesOf(pc, each))[0], /** Where they can still be read once the last pane there has closed. */ [before] = useState(anyPane?.folder), /** Whose panes the window tells of: in the next run the same ids are other ones. Not known right after herdr has ended, and then nothing is sent. */ [run] = useState(pc && countOf(pc));
   if (!pc) return null;
   const all = workspace ? ones : null, from = (one?.pane !== undefined && paneOf(pc, one.pane)) || anyPane, folder = from?.folder ?? before;
+  // the agent of its workspace that somebody looked at last; without one there nothing can be sent
+  const its = one?.pane === undefined ? undefined : workspacesOf(pc).find(({ panes }) => panes.includes(one.pane!)), agents = its && !pc.watch && run !== undefined && countOf(pc) === run ? panesOf(pc, its).filter(({ agent }) => agent !== null) : [], agent = agents.find(({ id }) => id === lastOf(pc.address, agents.map(({ id }) => id)));
+  const to: To | null = agent ? { who: `${pc.address}|${run}|${agent.id}`, name: agent.title || agent.agent!.name, link: linkTo(pc, agent.id, ""), put: (words) => {
+    const chat = `${pc.address}|${agent.id}`, draft = drafts.of(chat), next = draftBehind(draft, words);
+    // never cut, nor put behind a command, which would run it: then the box stays as it was
+    if (isCommand(draft.text)) return pw.command;
+    if (next.text.length > MOST) return pw.tooLong;
+    drafts.put(chat, next);
+    return null;
+  } } : null;
   const show = (next: One | null): void => { setTimes(0); setStands("open"); choose(next); };
   return <Window wide title={one ? w.one(one.number) : [t.pullRequests, workspace ? workspace.name : pcs.length > 1 && pc.name].filter(Boolean).join(" · ")} onClose={onClose}
     before={chosen && <Within onBack={() => show(null)} />}
     tools={(one || !all) && <button type="button" className={`${TOOL} text-dim`} aria-label={w.again} title={w.again} onClick={() => setTimes(times + 1)}><RefreshCw size={16} /></button>}
     foot={one && <>{/^https?:\/\//.test(one.url) && <a className={BTN} href={one.url} target="_blank" rel="noreferrer">{w.onGitHub}<ExternalLink size={14} aria-hidden /></a>}{one.pane !== undefined && <Leads to={linkTo(pc, one.pane)} className={BTN_PRIMARY}>{w.worktree}</Leads>}{one.starts && stands === "open" && canBegin(pcs, pc) && <Starts pc={pc} url={one.url} className={BTN_PRIMARY} />}</>}>
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-1 pb-5">
-      {one ? folder !== undefined ? <Detail key={one.url} {...{ pc, one, times }} onState={setStands} asks={{ ...from && { pane_id: todays(from) }, directory: folder }} /> : <Trouble why={{ code: null, message: "" }} /> : all ? <Rows all={all} pc={pc} onShow={show} /> : <All {...{ pc, times }} begins={canBegin(pcs, pc)} onShow={show} />}
+      {one ? folder !== undefined ? <Detail key={one.url} {...{ pc, one, times, to }} again={() => setTimes((times) => times + 1)} onState={setStands} asks={{ ...from && { pane_id: todays(from) }, directory: folder }} /> : <Trouble why={{ code: null, message: "" }} /> : all ? <Rows all={all} pc={pc} onShow={show} /> : <All {...{ pc, times }} begins={canBegin(pcs, pc)} onShow={show} />}
     </div>
   </Window>;
 }

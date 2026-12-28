@@ -2584,6 +2584,234 @@ export const MENU_WAYS: Ways = {
     await gone(all);
   } },
 
+  "what somebody said of a pull request, and the log of a check that failed, go into the message box of its agent, and out with nobody's press but there": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const comment = { path: "src/refund.ts", line: 41, outdated: false, author: "joon", body: "This rounds twice.\n<img src=x onerror=alert(1)>", comments: 2, url: "https://github.com/me/shop/pull/482#discussion_r1" };
+    pc.pulls.set("pr 482", { number: 482, title: "Refund button for paid orders", author: "mina", url: "https://github.com/me/shop/pull/482", state: "open", draft: false, head_ref: "refund-page", base_ref: "main", head_oid: "a".repeat(40), merge_state: "blocked", merge_queue: false, mergeable: false, merge_method: "squash", threads_truncated: false,
+      checks: [{ name: "unit", workflow: "CI", state: "fail", url: "https://github.com/me/shop/actions/runs/1/job/7", job_id: "7" }, { name: "lint", workflow: "CI", state: "pass", url: null, job_id: null }], threads: [comment, { ...comment, path: "src/button.tsx", line: null, outdated: true, author: null, body: "Keep it off", comments: 1, url: null }] });
+    pc.pulls.set("pr/log 7", { job_id: "7", text: "expected 3\n```\n1 fail", truncated: true });
+    await open("/pane/refund/chat");
+    const field = page.locator(".composer textarea"), one = page.getByRole("dialog", { name: "Pull request #482" }), said = (): Promise<string> => field.inputValue();
+    await field.fill("Look at this:");
+    await come(page);
+    await row(page, "workspace", "|refund").locator("small").click();
+    // what GitHub has is a text, and no page
+    await see(one.getByText("<img src=x onerror=alert(1)>"));
+    await see(one.getByText("1 more on GitHub"));
+    await see(one.getByText("Outdated"));
+    await see(one.getByText("Required checks or reviews have not passed yet."));
+    equal(await one.getByRole("button", { name: "Squash and merge" }).isDisabled(), true);
+    const sends = one.getByRole("button", { name: /^Put it into the message box of / });
+    equal(await sends.count(), 3);
+    await sends.nth(1).click();
+    await see(one.getByText(/^In the message box of .+ Look at it there, then press Send\./));
+    equal(await said(), "Look at this:\n\nReview comment on src/refund.ts:41 in pull request #482 from @joon (https://github.com/me/shop/pull/482#discussion_r1):\n\n> This rounds twice.\n> <img src=x onerror=alert(1)>");
+    await sends.first().click();
+    await until(async () => (await said()).includes("The check"));
+    // in a fence that nothing in the log closes
+    ok((await said()).endsWith('The check "CI / unit" failed on pull request #482 (https://github.com/me/shop/actions/runs/1/job/7).\nThe last lines of its log:\n\n````\nexpected 3\n```\n1 fail\n````'), await said());
+    // without its log it goes all the same, and that is said
+    pc.pulls.delete("pr/log 7");
+    await sends.first().click();
+    await see(one.getByText(/without its log, which could not be read\./));
+    deepEqual([pc.typed, pc.merged], [[], []]);
+    await one.getByRole("link", { name: "Show it" }).first().click();
+    await gone(one);
+    await stands(page, "/pane/refund");
+    // nor behind a command, which would run it
+    await field.fill("/compact");
+    await row(page, "workspace", "|refund").locator("small").click();
+    await sends.nth(2).click();
+    await see(one.getByText(/A command stands in the message box/));
+    equal(await said(), "/compact");
+    // herdr begins anew while the log is on its way: whoever has that pane then is told nothing
+    await field.evaluate((field) => { field.scrollTop = 0; });
+    pc.pulls.set("pr/log 7", { job_id: "7", text: "expected 3", truncated: true });
+    const log = Promise.withResolvers<void>();
+    pc.logWaits = log.promise;
+    await sends.first().click();
+    await see(one.getByText("Reading its log…").last());
+    await beginsAnew(page, pc, "another");
+    log.resolve();
+    await see(one.getByText(/ is not there any more, so it went nowhere\.$/));
+    equal(await sends.count(), 0);
+    ok(!(await page.evaluate<string>("JSON.stringify(localStorage)")).includes("expected 3"));
+    // nor does a window that is opened while nobody knows which run is there
+    await page.keyboard.press("Escape");
+    await gone(one);
+    await beginsAnew(page, pc, undefined);
+    await row(page, "workspace", "|refund").locator("small").click();
+    await see(one.getByText("1 more on GitHub"));
+    equal(await sends.count(), 0);
+    deepEqual(pc.typed, []);
+  } },
+
+  "a pull request is merged only by a yes of its own, as it stands right then, and once however often that is pressed": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const view = { number: 482, title: "Refund button for paid orders", author: "mina", url: "https://github.com/me/shop/pull/482", state: "open", draft: false, head_ref: "refund-page", base_ref: "main", head_oid: "a".repeat(40), merge_state: "clean", merge_queue: false, mergeable: true, merge_method: "squash", threads: [], threads_truncated: false, checks: [{ name: "lint", workflow: "CI", state: "pass", url: null, job_id: null }] };
+    pc.pulls.set("pr 482", view);
+    await open("/pane/refund/chat");
+    await come(page);
+    await row(page, "workspace", "|refund").locator("small").click();
+    const one = page.getByRole("dialog", { name: "Pull request #482" }), merge = one.getByRole("button", { name: "Squash and merge" }), sure = page.getByRole("alertdialog", { name: "Merge pull request #482?" }), yes = sure.getByRole("button", { name: "Squash and merge" });
+    await see(one.getByText("No open review threads."));
+    // two quick presses on the first button are no yes, wherever the second one stands
+    const { x, y, width, height } = (await merge.boundingBox())!;
+    await page.mouse.dblclick(x + width / 2, y + height / 2);
+    await see(sure);
+    await see(sure.getByText("GitHub merges refund-page into main as it stands now."));
+    // it is in order: nothing is said against it
+    equal(await sure.getByRole("alert").count(), 0);
+    await page.waitForTimeout(400);
+    deepEqual(pc.merged, []);
+    await has(sure.getByRole("button", { name: "Cancel" }));
+    await page.keyboard.press("Enter");
+    await gone(sure);
+    deepEqual(pc.merged, []);
+    // somebody has pushed since it was shown: nobody is asked about what they have not read
+    pc.pulls.set("pr 482", { ...view, head_oid: "b".repeat(40), title: "Refund button, and more" });
+    await merge.click();
+    await see(one.getByText("It has changed since it was shown. Look at it again before you merge."));
+    await see(one.getByText("Refund button, and more"));
+    equal(await sure.count(), 0);
+    // nor where GitHub would not any more
+    pc.pulls.set("pr 482", { ...view, head_oid: "b".repeat(40), mergeable: false, merge_state: "dirty" });
+    await merge.click();
+    await see(one.getByText("The branch has conflicts with its base."));
+    pc.pulls.set("pr 482", { ...view, head_oid: "b".repeat(40) });
+    await one.getByRole("button", { name: "Read again" }).click();
+    await until(() => merge.isEnabled());
+    // what is not in order and GitHub lets pass is said with the question, as it is by then
+    const check = { name: "unit", workflow: "CI", url: null, job_id: null }, thread = { path: "a.ts", line: 1, outdated: false, author: null, body: "Why?", comments: 1, url: null };
+    pc.pulls.set("pr 482", { ...view, head_oid: "b".repeat(40), merge_state: "unstable", checks: [{ ...check, state: "fail" }, { ...check, name: "build", state: "pending" }, { ...check, name: "e2e", state: "pending" }], threads: [thread] });
+    await merge.click();
+    await see(sure.getByRole("alert").getByText("1 check has failed. 2 checks still run. 1 review thread is open."));
+    await sure.getByRole("button", { name: "Cancel" }).click();
+    await gone(sure);
+    // what the PC says no to stands there
+    pc.noMerge = { code: "merge_refused", message: "At least 1 approving review is required" };
+    await merge.click();
+    await page.waitForTimeout(400);
+    await yes.click();
+    await see(one.getByText("At least 1 approving review is required"));
+    pc.noMerge = null;
+    const done = Promise.withResolvers<void>();
+    pc.merging = done.promise;
+    await until(() => merge.isEnabled());
+    await merge.click();
+    await see(sure);
+    await page.waitForTimeout(400);
+    // its pane goes to another folder meanwhile: what was asked about is what goes
+    pc.change("refund", { folder: "/elsewhere" });
+    await page.waitForTimeout(300);
+    await yes.evaluate((yes) => { for (let i = 0; i < 3; i++) (yes as HTMLButtonElement).click(); });
+    await until(() => pc.merged.length === 2);
+    await page.keyboard.press("Escape");
+    await see(sure);
+    pc.pulls.set("pr 482", { ...view, state: "merged", mergeable: false, head_oid: "b".repeat(40) });
+    done.resolve();
+    await gone(sure);
+    await see(one.getByText("Merged.", { exact: true }));
+    await gone(merge);
+    equal(pc.merged.length, 2);
+    ok(!JSON.stringify(pc.merged).includes("/elsewhere"));
+    const { head_oid, base_ref, method, number, repo } = (pc.merged as readonly unknown[]).at(-1) as Record<string, unknown>;
+    deepEqual({ head_oid, base_ref, method, number, repo }, { head_oid: "b".repeat(40), base_ref: "main", method: "squash", number: 482, repo: "me/shop" });
+  } },
+
+  "a pull request of a PC behind this one is merged by that one, and where not all threads could be read nobody is told that none is open": { ...PC, async walk({ page, pc, pcs, open }) {
+    pc.gone("question:q1");
+    const mini = pcs.get("mini")!, url = "https://github.com/me/tools/pull/9";
+    mini.put({ ...mini.entities.get("workspace:cli") as Workspace, pulls: [{ number: 9, url, title: "Retry", state: "open" }] });
+    mini.pulls.set("pr 9", { number: 9, title: "Retry", author: null, url, state: "open", draft: false, head_ref: "retry", base_ref: "main", head_oid: "c".repeat(40), merge_state: "clean", merge_queue: false, mergeable: true, merge_method: "merge", threads: [], threads_truncated: true, checks: [] });
+    await open("/pane/pay/chat");
+    await come(page);
+    await row(page, "workspace", "/pc/mini|cli").locator("small").click();
+    const one = page.getByRole("dialog", { name: "Pull request #9" }), sure = page.getByRole("alertdialog"), unread = "Not all review threads could be read; some may be open.";
+    await see(one.getByText(unread));
+    equal(await one.getByText("No open review threads.").count(), 0);
+    await one.getByRole("button", { name: "Merge pull request" }).click();
+    await see(sure.getByRole("alert").getByText(unread));
+    await page.waitForTimeout(400);
+    await sure.getByRole("button", { name: "Merge pull request" }).click();
+    await see(one.getByText("Merged.", { exact: true }));
+    deepEqual([mini.merged.length, pc.merged.length], [1, 0]);
+  } },
+
+  "a yes merges what the question named, whatever the PC has by then, and a merge under way is of that one alone": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const view = { number: 482, title: "Refund button for paid orders", author: "mina", url: "https://github.com/me/shop/pull/482", state: "open", draft: false, head_ref: "refund-page", base_ref: "main", head_oid: "a".repeat(40), merge_state: "clean", merge_queue: false, mergeable: true, merge_method: "squash", threads: [], threads_truncated: false, checks: [] };
+    pc.pulls.set("pr 482", view);
+    await open("/pane/refund/chat");
+    await come(page);
+    await row(page, "workspace", "|refund").locator("small").click();
+    const one = page.getByRole("dialog", { name: "Pull request #482" }), merge = one.getByRole("button", { name: "Squash and merge" }), sure = page.getByRole("alertdialog", { name: "Merge pull request #482?" });
+    await merge.click();
+    await see(sure.getByText("To take it back on GitHub takes a new pull request."));
+    // its workspace has another one now, another method is the usual one, and gh is signed in as somebody who may not
+    const other = { number: 500, url: "https://github.com/them/other/pull/500", title: "Another one", state: "open" as const };
+    pc.put({ ...pc.entities.get("workspace:refund") as Workspace, pulls: [other], name: "changed once" });
+    pc.pulls.set("pr 482", { ...view, merge_method: "rebase" }).set("pr 500", { ...view, number: 500, url: other.url, merge_method: "rebase" });
+    pc.noMerge = { code: "merge_refused", message: "lee does not have the correct permissions to execute `MergePullRequest`" };
+    await see(page.locator(".list").getByText("changed once"));
+    await page.waitForTimeout(400);
+    const held = Promise.withResolvers<void>();
+    pc.merging = held.promise;
+    await sure.getByRole("button", { name: "Squash and merge" }).click();
+    await until(() => pc.merged.length === 1);
+    // and once more while it is under way
+    pc.put({ ...pc.entities.get("workspace:refund") as Workspace, pulls: [{ ...other, number: 501 }], name: "changed twice" });
+    await see(page.locator(".list").getByText("changed twice"));
+    held.resolve();
+    await gone(sure);
+    await see(one.getByText("lee does not have the correct permissions"));
+    const { number, repo, method, head_oid, base_ref } = (pc.merged as readonly unknown[]).at(-1) as Record<string, unknown>;
+    deepEqual([pc.merged.length, number, repo, method, head_oid, base_ref], [1, 482, "me/shop", "squash", "a".repeat(40), "main"]);
+  } },
+
+  "the question whether to merge is of what the window shows, though that is read again before it comes or behind it": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const view = { number: 482, title: "Refund button for paid orders", author: "mina", url: "https://github.com/me/shop/pull/482", state: "open", draft: false, head_ref: "refund-page", base_ref: "main", head_oid: "a".repeat(40), merge_state: "clean", merge_queue: false, mergeable: true, merge_method: "squash", threads: [], threads_truncated: false, checks: [] };
+    const asked = (): number => pc.pullsAsked.filter((one) => one.startsWith("pr?")).length, held = (): (() => void) => { const { promise, resolve } = Promise.withResolvers<void>(); pc.pullWaits = promise; return resolve; };
+    /** Whatever comes of an answer is on the screen after it. */
+    const settles = (): Promise<unknown> => page.waitForTimeout(400);
+    pc.pulls.set("pr 482", view);
+    await open("/pane/refund/chat");
+    await come(page);
+    await row(page, "workspace", "|refund").locator("small").click();
+    const one = page.getByRole("dialog", { name: "Pull request #482" }), merge = (how: string): Locator => one.getByRole("button", { name: `${how} and merge` }), again = one.getByRole("button", { name: "Read again" }), sure = page.getByRole("alertdialog");
+    await see(merge("Squash"));
+    // the press reads it, and before that is answered the window has it as another one
+    let before = asked();
+    const late = held();
+    await merge("Squash").click();
+    await until(() => asked() === before + 1);
+    pc.pullWaits = Promise.resolve();
+    pc.pulls.set("pr 482", { ...view, merge_method: "rebase" });
+    await again.click();
+    await until(() => asked() === before + 2);
+    await settles();
+    late();
+    await see(one.getByText("It has changed since it was shown. Look at it again before you merge."));
+    equal(await sure.count(), 0);
+    await until(() => merge("Rebase").isEnabled());
+    await settles();
+    // what the window reads comes while the question stands
+    before = asked();
+    const behind = held();
+    pc.pulls.set("pr 482", { ...view, merge_method: "rebase", base_ref: "release" });
+    await again.click();
+    await until(() => asked() === before + 1);
+    pc.pullWaits = Promise.resolve();
+    pc.pulls.set("pr 482", { ...view, merge_method: "rebase" });
+    await merge("Rebase").click();
+    await see(sure);
+    behind();
+    await gone(sure);
+    await see(one.getByText("refund-page → release"));
+    deepEqual(pc.merged, []);
+  } },
+
   "a finger begins work in a worktree of a pull request that has none, from the list and from the one": { async walk({ page, pc, open }) {
     const url = "https://github.com/me/shop/pull/9";
     pc.pulls.set("prs", { items: [{ repo: "me/shop", repo_name: "shop", host: "github", url, number: 9, title: "Without one", head_ref: "a", base_ref: "main", state: "open", draft: false, author: "mina", checks_state: "none", checks_label: "", review_decision: null, pane_id: null, workspace_id: null, repo_workspace_id: null }], repos_checked: 1, cli_warning: null });

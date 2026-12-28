@@ -7,6 +7,7 @@ import { remember } from "../../platform/remember.ts";
 import { homedir } from "node:os";
 import { PULL_REQUEST_LOG_CHARS, PULL_REQUEST_LOG_LINES, PULL_REQUEST_MAX_COMMENT_CHARS, PULL_REQUEST_MAX_THREADS,
   type GitHubCliAccount, type GitHubCliStatus, type PullRequestCheck, type PullRequestCheckLog, type PullRequestCheckState, type PullRequestMergeMethod, type PullRequestThread, type PullRequestView } from "../../../../packages/protocol/pull-request.ts";
+import { HIDES } from "../../../../packages/protocol/browser-control.ts";
 import { fastGitInfo } from "./git-fast.ts";
 import { mayBeGitHub, NOT_TRUSTED, remotesOf, saysNotTrusted } from "./git-refusal.ts";
 
@@ -187,6 +188,11 @@ async function withoutGh(cwd: string, error: unknown): Promise<unknown> {
 
 const record = (value: unknown): Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const text = (value: unknown): string | null => typeof value === "string" && value !== "" ? value : null;
+/** What somebody else wrote may go into an agent's message box: without colour codes, control characters but tab and newline, and what hides or turns around what is read. */
+// those of one byte first: taken for the start of a colour code they would have the letters behind them go too
+const plain = (written: string): string => Bun.stripANSI(written.replace(/\r\n?/g, "\n").replace(/[\u0080-\u009f]/g, "")).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").replace(HIDES, "");
+/** The same of a name, which is one line. */
+const named = (value: unknown): string | null => text(plain(text(value) ?? "").replace(/\s+/g, " ").trim());
 /** What gh gives as an address, where a browser may be led there. */
 export const httpUrl = (value: unknown): string | null => { const url = text(value); return url !== null && /^https?:\/\//.test(url) ? url : null; };
 
@@ -211,8 +217,8 @@ function checksOf(rollup: unknown): PullRequestCheck[] {
     const status = item["__typename"] === "StatusContext";
     const url = httpUrl(status ? item["targetUrl"] : item["detailsUrl"]);
     return {
-      name: text(status ? item["context"] : item["name"]) ?? "check",
-      workflow: status ? null : text(item["workflowName"]),
+      name: named(status ? item["context"] : item["name"]) ?? "check",
+      workflow: status ? null : named(item["workflowName"]),
       state: checkState(item),
       url,
       job_id: status || url === null ? null : url.match(/\/actions\/runs\/\d+\/job\/(\d+)/)?.[1] ?? null,
@@ -227,11 +233,11 @@ function threadsOf(connection: Record<string, unknown>): PullRequestThread[] {
     const comments = record(node["comments"]);
     const first = record((Array.isArray(comments["nodes"]) ? comments["nodes"] : [])[0]);
     return {
-      path: text(node["path"]) ?? "",
+      path: named(node["path"]) ?? "",
       line: typeof node["line"] === "number" ? node["line"] : null,
       outdated: node["isOutdated"] === true,
-      author: text(record(first["author"])["login"]),
-      body: (text(first["body"]) ?? "").slice(0, PULL_REQUEST_MAX_COMMENT_CHARS),
+      author: named(record(first["author"])["login"]),
+      body: plain(text(first["body"]) ?? "").slice(0, PULL_REQUEST_MAX_COMMENT_CHARS),
       comments: typeof comments["totalCount"] === "number" ? comments["totalCount"] : 1,
       url: httpUrl(first["url"]),
     };
@@ -339,12 +345,12 @@ async function fetchPullRequestView(cwd: string, options: PullRequestOptions): P
   const draft = pr["isDraft"] === true;
   return {
     number,
-    title: text(pr["title"]) ?? "",
-    author: text(record(pr["author"])["login"]),
+    title: named(pr["title"]) ?? "",
+    author: named(record(pr["author"])["login"]),
     url,
     state: state === "merged" ? "merged" : state === "closed" ? "closed" : "open",
     draft,
-    head_ref: text(pr["headRefName"]) ?? "",
+    head_ref: named(pr["headRefName"]) ?? "",
     base_ref: baseRef,
     head_oid: headOid,
     merge_state: mergeState,
@@ -402,8 +408,6 @@ export async function pullRequestView(cwd: string, options: PullRequestOptions =
 
 /** GitHub's log line prefix: an ISO time, then a space */
 const TIMESTAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ?/;
-/** a sent message holds no control character but tab and newline (packages/protocol/protocol.ts) */
-const CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f]/g;
 
 /** GET /api/workspace/pr/log: the last lines of an Actions job's log, from the workspace's repository. */
 export async function pullRequestLog(cwd: string, jobId: string, host: string, options: PullRequestOptions = {}): Promise<PullRequestCheckLog> {
@@ -415,7 +419,7 @@ export async function pullRequestLog(cwd: string, jobId: string, host: string, o
   // gh api goes to github.com unless told: an Enterprise repository's path and the github.com token must not
   const run = await runGh(cwd, ["api", ...(host === "github.com" ? [] : ["--hostname", host]), `repos/${repoPath}/actions/jobs/${jobId}/logs`], options, true);
   if (run.code !== 0) throw failure(run.stderr, "gh could not read that job's log");
-  const lines = run.stdout.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n").map((line) => Bun.stripANSI(line.replace(TIMESTAMP, "")).replace(CONTROLS, ""));
+  const lines = run.stdout.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n").map((line) => plain(line.replace(TIMESTAMP, "")));
   if (run.overflow) lines.shift();
   while (lines.length > 0 && lines.at(-1)!.trim() === "") lines.pop();
   let kept = lines.slice(-PULL_REQUEST_LOG_LINES);

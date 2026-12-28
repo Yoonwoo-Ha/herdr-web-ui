@@ -1,6 +1,7 @@
 import { GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, type LucideIcon } from "lucide-react";
 import { createContext, type CSSProperties, memo, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, useContext, useState } from "react";
 import type { Workspace } from "../protocol/v1.ts";
+import type { Drafts } from "./drafts.ts";
 import { later } from "./later.ts";
 import { type Choice, useEarly, usePressed } from "./more.tsx";
 import { matching } from "./parts.tsx";
@@ -20,9 +21,9 @@ export interface Asked { of: string; url?: string | undefined }
 const Opens = createContext<(asked: Asked) => void>(() => {}), useWindow = later(() => import("./pull-window.tsx"));
 /** What opens the window of pull requests from anywhere in it, over what stands there. */
 export const useOpens = (): (asked: Asked) => void => useContext(Opens);
-export function PullsHere({ pcs, children }: { pcs: readonly PcView[]; children: ReactNode }) {
+export function PullsHere({ pcs, drafts, children }: { pcs: readonly PcView[]; drafts: Drafts; children: ReactNode }) {
   const [asked, ask] = useState<Asked | null>(null), part = useWindow(asked !== null);
-  return <Opens.Provider value={ask}>{children}{asked && part && <part.PullWindow key={`${asked.of} ${asked.url}`} {...{ pcs, asked }} onClose={() => ask(null)} />}</Opens.Provider>;
+  return <Opens.Provider value={ask}>{children}{asked && part && <part.PullWindow key={`${asked.of} ${asked.url}`} {...{ pcs, drafts, asked }} onClose={() => ask(null)} />}</Opens.Provider>;
 }
 /** What a press on a mark or a link to GitHub does instead of what it would. Nothing where this device may only watch, which is told none of it (`of` is not given), nor where somebody wants another tab. */
 export function usePress(of: string | undefined, then?: () => void): (url?: string) => (event: MouseEvent) => void {

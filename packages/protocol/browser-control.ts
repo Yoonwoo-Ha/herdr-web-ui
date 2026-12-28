@@ -289,7 +289,8 @@ function answerDialog(given: Record<string, unknown>): AnswerDialog | null {
 export const controlUrl = (given: unknown): string | null => typeof given === "string" ? browserPanelUrl(given) : null;
 
 /** What shows nothing itself, and all of that but what makes another letter or sign of those around it, as Persian and emoji need it. */
-const JOINS = /[\u200c\u200d\p{Variation_Selector}]/gu, HIDES = /(?![\u200c\u200d\p{Variation_Selector}])[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+const JOINS = /[\u200c\u200d\p{Variation_Selector}]/gu;
+export const HIDES = /(?![\u200c\u200d\p{Variation_Selector}])[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 
 /** Why an agent hands its page over, as one line of plain text. The devices' alerts carry it too, and are not to say where the page is. */
 export function handOverReason(given: unknown): string | null {

@@ -4,6 +4,7 @@ import { later } from "../later.ts";
 import type { Draft } from "../drafts.ts";
 import { numberedBeside } from "../labels.ts";
 import { isTaken, leased, LEASE_MS, oldPane, recall, remember, SENDING } from "../remember.ts";
+import { quoted } from "./quoted.ts";
 
 /** What selects, writes and shows them. */
 export const usePassage = later(() => import("./passage.tsx"));
@@ -76,6 +77,5 @@ export function went(chat: string, comments: readonly Comment[], kept: Promise<u
   void kept.then((done) => { if (done !== false) dropComments(chat, comments); for (const { id } of comments) going.delete(id); });
 }
 
-export const quoted = (text: string): string => text.replace(/\r\n?/g, "\n").replace(/^\s*\n/, "").trimEnd().split("\n").map((line) => line.trim() ? `> ${line}` : ">").join("\n");
 export const withComments = (comments: readonly Comment[], text: string): string =>
   [...comments.map(({ quote, comment }) => `${quoted(quote)}\n${comment.trim()}`), ...text.trim() ? [text] : []].join("\n\n");

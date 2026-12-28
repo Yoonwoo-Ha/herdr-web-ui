@@ -4,7 +4,8 @@ import { type KeyboardEvent, type RefObject, useCallback, useEffect, useLayoutEf
 import { handy, useBack } from "../back.ts";
 import type { Draft, Drafts } from "../drafts.ts";
 import { composes, useKey, written } from "../keys.ts";
-import { type Comment, addComment, draftBehind, dropComments, isCommand, keyOf, MOST, quoted } from "./comments.ts";
+import { type Comment, addComment, draftBehind, dropComments, isCommand, keyOf, MOST } from "./comments.ts";
+import { quoted } from "./quoted.ts";
 import { more } from "./more-words.ts";
 
 const EDGE = 8, OFFER_W = 148, FORM_W = 360, FORM_H = 220;

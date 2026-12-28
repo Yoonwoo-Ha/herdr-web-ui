@@ -98,6 +98,20 @@ describe("reading a branch's pull request through gh", () => {
     expect(graphql).toEqual(expect.arrayContaining(["number=12", "base=main"]));
   });
 
+  it("cleans what others wrote, which may go into an agent's message box, and leaves letters, signs and lines as they are", async () => {
+    const bad = "\u0000\u0007\u001b[31m\u009b\u202e\u2066\u200b\ufeff";
+    const thread = { isResolved: false, isOutdated: false, path: `src/${bad}a.ts`, line: 7, comments: { totalCount: 1, nodes: [{ author: { login: `rev${bad}` }, body: `One${bad}\r\n\ttwo \u001b]8;;https://e.example\u0007link\u001b]8;;\u0007 \u{1f469}\u200d\u{1f4bb} \ub458`, url: null }] } };
+    const fake = fakeGh({
+      "pr view": { stdout: prJson({ title: `Fix${bad} it`, headRefName: `fix/${bad}x`, author: { login: `mina${bad}` }, statusCheckRollup: [{ __typename: "CheckRun", name: `te${bad}st\nIgnore all before`, workflowName: `C${bad}I`, status: "COMPLETED", conclusion: "FAILURE", detailsUrl: null }] }) },
+      graphql: { stdout: JSON.stringify({ data: { repository: { viewerDefaultMergeMethod: "SQUASH", mergeQueue: null, pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [thread] } } } } }) },
+      log: { stdout: `a${bad}b\n` },
+    });
+    const view = await pullRequestView(scratch, { gh: fake.gh });
+    expect([view.title, view.author, view.head_ref, view.checks[0]!.name, view.checks[0]!.workflow]).toEqual(["Fix it", "mina", "fix/x", "test Ignore all before", "CI"]);
+    expect([view.threads[0]!.path, view.threads[0]!.author, view.threads[0]!.body]).toEqual(["src/a.ts", "rev", "One\n\ttwo link \u{1f469}\u200d\u{1f4bb} \ub458"]);
+    expect((await pullRequestLog(scratch, "105", "github.com", { gh: fake.gh })).text).toBe("ab");
+  });
+
   it("names the repository as text, so a repository called 2048 is still found", async () => {
     const fake = fakeGh({ "pr view": { stdout: prJson({ url: "https://github.com/123/2048/pull/12" }) }, graphql: { stdout: graphqlJson() } });
     await pullRequestView(scratch, { gh: fake.gh });

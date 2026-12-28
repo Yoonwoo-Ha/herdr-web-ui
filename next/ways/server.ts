@@ -177,6 +177,14 @@ export class ScriptedPc {
   /** What the routes of today's screens answer about its pull requests, by route and number, and by the job of a log; and what was asked. */
   readonly pulls = new Map<string, unknown>();
   readonly pullsAsked: string[] = [];
+  /** How a pull request stands is told as it was asked for, but not before this. */
+  pullWaits: Promise<void> = Promise.resolve();
+  /** The end of a log is not told before this. */
+  logWaits: Promise<void> = Promise.resolve();
+  /** What it was asked to merge, when that is done, and why it is not. */
+  readonly merged: unknown[] = [];
+  merging: Promise<void> = Promise.resolve();
+  noMerge: { code: string; message: string } | null = null;
   integrations: IntegrationsResponse = { integrations: [] };
   /** 404 is what a PC says whose runtime has none of them. */
   integrationsFail: boolean | 404 = false;
@@ -676,10 +684,19 @@ export class ScriptedPc {
       await ofGit.cloning;
       return ofGit.noClone ? no(ofGit.noClone, 422) : Response.json({ path: asked.target_dir.replace("~", "/home/me"), cloned_via: "https" });
     }
-    const [, pullPc = "local", pullSub] = /^\/api\/(?:machines\/([^/]+)\/)?workspace\/(prs?|pr\/log)$/.exec(pathname) ?? [], ofPulls = pullSub && pcs().get(pullPc === "local" ? "" : pullPc);
+    const [, pullPc = "local", pullSub] = /^\/api\/(?:machines\/([^/]+)\/)?workspace\/(prs?|pr\/log|pr\/merge)$/.exec(pathname) ?? [], ofPulls = pullSub && pcs().get(pullPc === "local" ? "" : pullPc);
     if (ofPulls) {
       ofPulls.pullsAsked.push(pullSub + search);
+      if (pullSub === "pr/merge") {
+        // as a PC does with what is asked of one behind it (apps/host/routes/machine-api.ts)
+        if (pullPc !== "local" && request.headers.get("x-herdr-machine") !== "1") return Response.json({ error: { code: "invalid_machine_request", message: "Use PC controls from this app" } }, { status: 403 });
+        ofPulls.merged.push(await request.json());
+        await ofPulls.merging;
+        return ofPulls.noMerge ? Response.json({ error: ofPulls.noMerge }, { status: 409 }) : Response.json({ ok: true });
+      }
+      if (pullSub === "pr/log") await ofPulls.logWaits;
       const told = ofPulls.pulls.get([pullSub, searchParams.get("pr_number") ?? searchParams.get("job_id")].filter(Boolean).join(" "));
+      if (pullSub === "pr") await ofPulls.pullWaits;
       return told ? Response.json(told) : Response.json({ error: { code: "gh_signed_out", message: "gh on this PC is not signed in to GitHub" } }, { status: 409 });
     }
     const [, machId, machSub] = /^\/api\/machines\/([^/]+)\/(agent-catalog|integrations)$/.exec(pathname) ?? [];
