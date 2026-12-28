@@ -3145,7 +3145,10 @@ export const WAYS: Ways = {
     for (const on of [page, stays]) { await storeSaid(on); equal(await box(on).inputValue(), "Said there"); }
     // one that is just being opened puts nothing old over what is written meanwhile, and what is written on in it stands there once
     await blocks(other);
+    await page.addInitScript("{ const { getAll } = IDBObjectStore.prototype; IDBObjectStore.prototype.getAll = function (range, ...rest) { if (String(range?.lower).startsWith('draft:')) globalThis.asksStore = true; return getAll.call(this, range, ...rest); }; }");
     await page.reload({ waitUntil: "commit" });
+    // it has read what was noted, and hears of nothing until the store has answered or taken too long
+    await until(() => page.evaluate<boolean>("globalThis.asksStore === true"));
     await box(stays).fill("And written on");
     await has("And written on");
     await box(page).fill("And written on, and more");
@@ -3160,6 +3163,164 @@ export const WAYS: Ways = {
     await see(box(page));
     await storeSaid(page);
     equal(await box(page).inputValue(), "");
+  } },
+
+  "a window that opens has what another one wrote and kept meanwhile, though what it read is from before that": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await unknownRun(page);
+    await open("/pane/pay");
+    await see(box(page));
+    await box(page).fill("Before it opened");
+    await holds(page, "draft:|pay", "Before it opened");
+    const opens = await page.context().newPage(), noted = (): Promise<boolean> => page.evaluate<boolean>("Object.keys(localStorage).some((key) => key.startsWith('ovis:next-draft-words:'))");
+    await opens.addInitScript(COMES_LATER);
+    await opens.goto(page.url(), { waitUntil: "commit" });
+    await until(() => opens.evaluate<boolean>("globalThis.hasRead === true"));
+    await box(page).fill("Kept meanwhile");
+    await holds(page, "draft:|pay", "Kept meanwhile");
+    await until(async () => !await noted());
+    // it was told of that, which takes its way between two windows
+    await until(() => opens.evaluate<boolean>("globalThis.told === true"));
+    await opens.evaluate("goesOn()");
+    await until(async () => await box(opens).inputValue() === "Kept meanwhile");
+    await storeSaid(opens);
+    equal(await box(opens).inputValue(), "Kept meanwhile");
+    // nobody could write on in what was no longer so
+    equal(await opens.evaluate<boolean>("held.includes('Before it opened')"), false);
+  } },
+
+  // a private window of WebKit, as in these ways, keeps no file for another one
+  "a window that opens has the file that another one chose meanwhile with its words, before anybody can write there": { on: "chromium", async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await unknownRun(page);
+    await open("/pane/pay");
+    await see(box(page));
+    const opens = await page.context().newPage(), holdsUp = await page.context().newPage();
+    await opens.addInitScript(COMES_LATER);
+    await opens.goto(page.url(), { waitUntil: "commit" });
+    await until(() => opens.evaluate<boolean>("globalThis.hasRead === true"));
+    // the words are noted, and the store has neither them nor the file yet
+    await blocks(holdsUp);
+    await page.locator("input[type=file]").setInputFiles({ name: "report.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(100) });
+    await see(page.locator(".composer").getByText("report.pdf"));
+    await box(page).fill("With a file");
+    await opens.evaluate("goesOn()");
+    await letsGo(holdsUp);
+    await until(async () => await box(opens).inputValue() === "With a file");
+    await see(opens.locator(".composer").getByText("report.pdf"));
+    equal(await opens.evaluate<boolean>("first"), true);
+  } },
+
+  // a private window of WebKit, as in these ways, keeps no file for another one
+  "a picture and a file that another window has kept stand once in one that opens, though somebody writes there before the store has answered it": { on: "chromium", async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await unknownRun(page);
+    await open("/pane/pay");
+    await see(box(page));
+    const pick = (name: string, mimeType: string): Promise<void> => page.locator("input[type=file]").setInputFiles({ name, mimeType, buffer: Buffer.from("12345") });
+    await pick("a.png", "image/png");
+    await until(async () => await box(page).inputValue() === "[Image #1] ");
+    await pick("report.pdf", "application/pdf");
+    await see(page.locator(".composer").getByText("report.pdf"));
+    await until(async () => !await page.evaluate<boolean>("Object.keys(localStorage).some((key) => key.startsWith('ovis:next-draft-words:'))"));
+    const opens = await page.context().newPage(), names = async (): Promise<string[]> => (await opens.locator("form li").allTextContents()).join().match(/a\.png|report\.pdf/g) ?? [];
+    await opens.addInitScript(COMES_LATER);
+    await opens.goto(page.url(), { waitUntil: "commit" });
+    await until(() => opens.evaluate<boolean>("globalThis.hasRead === true"));
+    await see(box(opens));
+    // it is told that the other one has kept more, and has read that where it does so by now
+    await box(page).press("End");
+    await page.keyboard.type("like this");
+    await until(async () => await opens.evaluate<boolean>("globalThis.told === true") && (await box(opens).inputValue()).endsWith("like this"));
+    await opens.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
+    await until(() => opens.evaluate<boolean>("globalThis.reading === 0"));
+    await box(opens).press("End");
+    await opens.keyboard.type("!");
+    await opens.evaluate("goesOn()");
+    await until(async () => (await names()).length >= 2);
+    await storeSaid(opens);
+    await until(() => opens.evaluate<boolean>("globalThis.reading === 0"));
+    deepEqual((await names()).sort(), ["a.png", "report.pdf"]);
+    ok((await box(opens).inputValue()).endsWith("like this!"));
+  } },
+
+  "a file that another window chooses while one waits for the store is not lost where somebody writes on in that one": { on: "chromium", async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await unknownRun(page);
+    await open("/pane/pay");
+    await see(box(page));
+    const pick = (name: string): Promise<void> => page.locator("input[type=file]").setInputFiles({ name, mimeType: "application/pdf", buffer: Buffer.from("12345") });
+    const kept = (): Promise<void> => until(async () => !await page.evaluate<boolean>("Object.keys(localStorage).some((key) => key.startsWith('ovis:next-draft-words:'))"));
+    await box(page).fill("Both of them");
+    await pick("first.pdf");
+    await see(page.locator(".composer").getByText("first.pdf"));
+    await kept();
+    const opens = await page.context().newPage(), holdsUp = await page.context().newPage(), names = async (): Promise<string[]> => ((await opens.locator("form li").allTextContents()).join().match(/\w+\.pdf/g) ?? []).sort();
+    await opens.addInitScript(COMES_LATER);
+    await opens.goto(page.url(), { waitUntil: "commit" });
+    await until(() => opens.evaluate<boolean>("globalThis.hasRead === true"));
+    await see(box(opens));
+    // the words come with the note, and the store has the file a moment later
+    await blocks(holdsUp);
+    await pick("second.pdf");
+    await see(page.locator(".composer").getByText("second.pdf"));
+    await until(async () => await box(opens).inputValue() === "Both of them");
+    await letsGo(holdsUp);
+    await kept();
+    await until(() => opens.evaluate<boolean>("globalThis.told === true"));
+    await box(opens).press("End");
+    await opens.keyboard.type("!");
+    await opens.evaluate("goesOn()");
+    await until(async () => (await names()).length >= 2);
+    await storeSaid(opens);
+    await until(() => opens.evaluate<boolean>("globalThis.reading === 0"));
+    deepEqual(await names(), ["first.pdf", "second.pdf"]);
+    equal(await box(opens).inputValue(), "Both of them!");
+  } },
+
+  "a window that has shown what another one noted does not go back to the older words as the store answers late": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await unknownRun(page);
+    await open("/pane/pay");
+    await see(box(page));
+    await box(page).fill("Before it opened");
+    await holds(page, "draft:|pay", "Before it opened");
+    const opens = await page.context().newPage(), holdsUp = await page.context().newPage(), noted = (): Promise<boolean> => page.evaluate<boolean>("Object.keys(localStorage).some((key) => key.startsWith('ovis:next-draft-words:'))");
+    await until(async () => !await noted());
+    await opens.addInitScript(COMES_LATER);
+    await opens.goto(page.url(), { waitUntil: "commit" });
+    await until(() => opens.evaluate<boolean>("globalThis.hasRead === true"));
+    // it waits no longer for the store, and has the words of the other window from their note
+    await see(box(opens));
+    await blocks(holdsUp);
+    await box(page).fill("Noted, then kept");
+    await until(async () => await box(opens).inputValue() === "Noted, then kept");
+    await letsGo(holdsUp);
+    await until(async () => !await noted());
+    await opens.evaluate("goesOn()");
+    await storeSaid(opens);
+    equal(await box(opens).inputValue(), "Noted, then kept");
+    equal(await opens.evaluate<boolean>("held.includes('Before it opened')"), false);
+  } },
+
+  "a key that is typed on the line of a terminal before the store said so stays there, though another window kept something for it": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.terminal("pay").print("$ ");
+    const other = await page.context().newPage(), line = page.getByRole("textbox", { name: "Input line" }), at = "/pane/pay/terminal", key = `export KEY=sk-ant-${"aB3".repeat(12)}`;
+    await page.addInitScript("localStorage['ovis:settings'] ??= JSON.stringify({ terminalInputMode: 'line' })");
+    // the store is there once the page was
+    await open(at);
+    await see(line);
+    await blocks(other);
+    await open(at);
+    await see(line);
+    await page.evaluate("{ const tabs = new BroadcastChannel('ovis-next'); tabs.onmessage = ({ data }) => { if (data === 'draft:|pay|line|run first') globalThis.told = true; }; }");
+    await other.evaluate("{ const tabs = new BroadcastChannel('ovis-next'); tabs.postMessage('draft:|pay|line|run first'); }");
+    await until(() => page.evaluate<boolean>("globalThis.told === true"));
+    await line.fill(key);
+    await letsGo(other);
+    await storeSaid(page);
+    equal(await line.inputValue(), key);
   } },
 
   "where the browser has no more room the words before stay until the store has the new ones, and words that were sent do not come back": { async walk({ page, pc, open }) {
@@ -18418,6 +18579,26 @@ const blocks = async (on: Page): Promise<unknown> => (on.url() === "about:blank"
   const all = target.result.transaction("kept", "readwrite").objectStore("kept"), more = () => { begun(); if (!ends) all.get("none").onsuccess = more; };
   more();
 }; })`)), letsGo = (on: Page): Promise<unknown> => on.evaluate("ends = true");
+/** In a page that has the answer of the store, and comes to it only once it `goesOn`, as where much is to be done at a start. */
+const COMES_LATER = `{ const { getAll } = IDBObjectStore.prototype, until = new Promise((done) => { globalThis.goesOn = done; });
+  IDBObjectStore.prototype.getAll = function (range, ...rest) {
+    if (String(range?.lower).startsWith("draft:") && !globalThis.hasRead) Object.defineProperty(this.transaction, "oncomplete", { configurable: true, set(does) { this.addEventListener("complete", (event) => { globalThis.hasRead = true; void until.then(() => does.call(this, event)); }); } });
+    return getAll.call(this, range, ...rest);
+  };
+  // what it reads once more takes a moment, and all that its box ever holds is written down
+  const { get } = IDBObjectStore.prototype;
+  IDBObjectStore.prototype.get = function (key) {
+    if (String(key).startsWith("draft:")) {
+      globalThis.reading += 1;
+      Object.defineProperty(this.transaction, "oncomplete", { configurable: true, set(does) { this.addEventListener("complete", (event) => { setTimeout(() => { does.call(this, event); globalThis.reading -= 1; }, 700); }); } });
+    }
+    return get.call(this, key);
+  };
+  globalThis.held = [];
+  globalThis.reading = 0;
+  new BroadcastChannel("ovis-next").onmessage = ({ data }) => { if (globalThis.hasRead && String(data).startsWith("draft:|pay")) globalThis.told = true; };
+  const look = () => { const field = document.querySelector(".composer textarea"); if (field && field.value !== held.at(-1)) held.push(field.value); if (field) globalThis.first ??= document.querySelector(".composer").textContent.includes("report.pdf"); requestAnimationFrame(look); };
+  requestAnimationFrame(look); }`;
 /** Once the store has answered all that this page has asked of it, and what it asks for then, and that is drawn. */
 const storeSaid = (on: Page): Promise<unknown> => on.evaluate(`(async () => { for (let i = 0; i < 2; i += 1) {
   await new Promise((done) => { indexedDB.open("ovis-next").onsuccess = ({ target }) => { const all = target.result.transaction("kept", "readwrite"); all.objectStore("kept").get("none"); all.oncomplete = () => { target.result.close(); done(); }; }; });
