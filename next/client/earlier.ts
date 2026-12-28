@@ -54,7 +54,8 @@ export const settle = async (
   // the tabs of this client hear of it at once, and what one has written another is to see
   return "locks" in navigator ? navigator.locks.request("ovis-earlier", act) : act();
 };
-const sameText = ({ machine_id, pane_id, kind, text, message_id, agent_only }: Record<string, unknown>): string => JSON.stringify([machine_id, pane_id, kind, text, message_id, agent_only === true]);
+/** A line that may have arrived is another one than the same words that never went out. */
+const sameText = ({ machine_id, pane_id, kind, text, message_id, agent_only, unsure }: Record<string, unknown>): string => JSON.stringify([machine_id, pane_id, kind, text, message_id, agent_only === true, kind === "line" && unsure === true]);
 
 /** Keeps an expired message for a PC no longer in the list where unsent texts are recovered. Answers notice flags, "" when empty, or false if storage failed. */
 export async function recover(sent: Sent, title?: string): Promise<string | false> {

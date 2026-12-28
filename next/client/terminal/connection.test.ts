@@ -405,6 +405,178 @@ it("gives what is not typed as a text to write on, in a shell only up to an Ente
 });
 
 
+it("tells after it was closed what had gone out and never arrived, as the line was dead already, and nothing of what did", async () => {
+  const told: (string | null)[] = [], closes = (): string => line.close((text) => { told.push(text); });
+  slow = [];
+  press(["r", "m", " ", "o", "l", "d"]);
+  // nobody knows yet: it is no text to write on, and nothing is said of it
+  expect([closes(), told]).toEqual(["", []]);
+  // the PC says of a part that it is there, and then the line ends
+  for (const comes of slow.splice(0, 3)) comes();
+  sockets.at(-1)!.cut();
+  expect(told.splice(0)).toEqual(["old"]);
+
+  slow = null;
+  opens();
+  await there();
+  slow = [];
+  press(["l", "s"]);
+  closes();
+  for (const comes of slow.splice(0)) comes();
+  sockets.at(-1)!.cut();
+  expect(told).toEqual([]);
+});
+
+it("tells of what went into a dead line of a shell that something did, and keeps nothing that may be a password", async () => {
+  agent = false;
+  const told: (string | null)[] = [], ends = async (before: readonly string[], shows: readonly string[], keys: readonly string[], secret = false): Promise<void> => {
+    slow = null;
+    opens();
+    await there();
+    press(before);
+    await Bun.sleep(1);
+    for (const part of shows) sockets.at(-1)!.prints(part);
+    slow = [];
+    press(keys, { secret });
+    expect(line.close((text) => { told.push(text); })).toBe("");
+    sockets.at(-1)!.cut();
+  };
+  await ends([], [], ["make"]);
+  // that some of it is not kept is told as well, but of an Enter alone nothing is
+  await ends([], [], ["sudo make\rhunter2"]);
+  await ends([], [], ["make\r"]);
+  expect(told.splice(0)).toEqual(["make", "sudo make", null, "make"]);
+  // what was begun may ask for one by then, whatever shows
+  for (const shows of [[], ["\r\n"], ["make\r\n"], ["\r\n$ "]]) await ends(["sudo make", "\r"], shows, ["hunter2"]);
+  await ends([], [], ["hunter2"], true);
+  hides = true;
+  await ends([], [], ["hunter2"]);
+  expect(told.splice(0)).toEqual([null, null, null, null, null, null]);
+
+  // and once the loss was noticed
+  [slow, hides] = [null, false];
+  opens();
+  await there();
+  press(["sudo make", "\r"]);
+  await Bun.sleep(1);
+  slow = [];
+  press(["hunter2"]);
+  up = false;
+  sockets.at(-1)!.cut();
+  expect([line.close((text) => { told.push(text); }), told.splice(0)]).toEqual(["", [null]]);
+
+  // nor is it a text to write on where the line was greeted anew, before its screen is there or as it is lost once more
+  for (const isLost of [false, true]) {
+    [slow, up] = [null, true];
+    opens();
+    await there();
+    press(["sudo make", "\r"]);
+    await Bun.sleep(1);
+    slow = [];
+    press(["hunter2"]);
+    // it has not come, and nothing is answered yet on the new line either
+    slow = [];
+    goesOn = () => {};
+    sockets.at(-1)!.cut();
+    while (line.line().state !== "live") await Bun.sleep(1);
+    if (isLost) { up = false; sockets.at(-1)!.cut(); }
+    expect([line.close((text) => { told.push(text); }), told.splice(0)]).toEqual(["", [null]]);
+    goesOn = null;
+  }
+
+  // nor where it goes out once more and an agent is there by then
+  [slow, up] = [null, true];
+  opens();
+  await there();
+  press(["claude", "\r"]);
+  await Bun.sleep(1);
+  slow = [];
+  press(["hunter2"]);
+  agent = true;
+  slow = [];
+  sockets.at(-1)!.cut();
+  await there();
+  await Bun.sleep(5);
+  expect([line.close((text) => { told.push(text); }), told]).toEqual(["", []]);
+  sockets.at(-1)!.cut();
+  expect(told.splice(0)).toEqual([null]);
+  agent = false;
+
+  // nor where the PC was quiet for so long that nothing goes out, and nobody has said that the line is gone
+  [slow, up] = [null, true];
+  opens();
+  await there();
+  press(["sudo make", "\r"]);
+  await Bun.sleep(1);
+  slow = [];
+  ahead += 11_000;
+  press(["hunter2"]);
+  expect([line.line().state, line.close((text) => { told.push(text); }), told.splice(0)]).toEqual(["live", "", [null]]);
+  // where nothing was entered before nothing can ask for one
+  [slow, up] = [null, true];
+  opens();
+  await there();
+  slow = [];
+  ahead += 11_000;
+  press(["git st"]);
+  expect([line.line().state, line.close((text) => { told.push(text); }), told.splice(0)]).toEqual(["live", "git st", []]);
+
+  // and what is shown of it over the terminal, where a line that came back leaves it to the person, are dots
+  [slow, up] = [null, true];
+  opens();
+  await there();
+  press(["sudo make", "\r"]);
+  await Bun.sleep(1);
+  slow = [];
+  press(["hunter2"]);
+  slow = null;
+  await gap(30_000);
+  await there();
+  expect(JSON.stringify(line.line())).not.toContain("hunter2");
+  line.close();
+
+  // an agent that comes there meanwhile makes no message of it
+  [slow, up] = [null, true];
+  opens();
+  await there();
+  press(["claude", "\r"]);
+  await Bun.sleep(1);
+  slow = [];
+  press(["hunter2"]);
+  agent = true;
+  line.close((text) => { told.push(text); });
+  sockets.at(-1)!.cut();
+  expect(told.splice(0)).toEqual([null]);
+  agent = false;
+
+  // what went out before the loss was noticed may have arrived, with what was written on since
+  slow = null;
+  opens();
+  await there();
+  slow = [];
+  press(["ls"]);
+  up = false;
+  sockets.at(-1)!.cut();
+  press([" -a"]);
+  expect([line.close((text) => { told.push(text); }), told.splice(0)]).toEqual(["", ["ls -a"]]);
+
+  // a shell that somebody ended lost no line, whether that is known before it is left or after
+  for (const isKnown of [true, false]) {
+    [slow, up] = [null, true];
+    opens();
+    await there();
+    press(["ls", "\r"]);
+    await Bun.sleep(1);
+    slow = [];
+    press(["exit", "\r"]);
+    if (isKnown) sockets.at(-1)!.says({ type: "end", why: "exited" });
+    line.close((text) => { told.push(text); });
+    if (!isKnown) sockets.at(-1)!.says({ type: "end", why: "exited" });
+    sockets.at(-1)!.cut();
+    expect(told).toEqual([]);
+  }
+});
+
 it("dropping the whole line held for an unknown question leaves no confirmation wait", async () => {
   question = undefined;
   await gap(2_000, "ls", "\r");

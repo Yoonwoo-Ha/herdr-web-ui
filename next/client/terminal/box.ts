@@ -342,8 +342,8 @@ export class TerminalBox {
     return () => { this.#changed.delete(changed); };
   };
 
-  /** Says what was typed and did not arrive, once the Enter of the last line is out too. */
-  async close(): Promise<string> {
+  /** Says what was typed and did not arrive, once the Enter of the last line is out too. `unsure`: as the connection says it. */
+  async close(unsure: (text: string | null) => void): Promise<string> {
     // a key that leads away takes the terminal along with the syllable Safari still composes in it
     this.view.commit();
     this.#closed = true;
@@ -360,7 +360,7 @@ export class TerminalBox {
     const { sent } = this.view;
     this.view.dispose();
     await sent();
-    return this.line.close();
+    return this.line.close(unsure);
   }
 
   #leave(): void {

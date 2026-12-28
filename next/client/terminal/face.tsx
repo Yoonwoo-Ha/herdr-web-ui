@@ -107,7 +107,7 @@ export function TerminalFace({ pcs, pc, pane, outbox, drafts, front, behind: cov
   const keys = useSyncExternalStore(onKeysShown, () => keysShown.matches), bar = box && finding > 0 && <FindBar box={box} over={keys} asked={finding} close={() => find(0)} />;
   useEffect(() => {
     let open: TerminalBox | null = null, left = false;
-    const keep = drafts.late(draftKey);
+    const keep = drafts.late(draftKey), title = pane.title;
     void fontsReady().then(() => {
       if (left) return;
       open = new TerminalBox(room.current!, host.current!, {
@@ -134,7 +134,7 @@ export function TerminalFace({ pcs, pc, pane, outbox, drafts, front, behind: cov
     return () => {
       left = true;
       // what was typed without a connection is to be found again
-      void open?.close().then((text) => { if (text) keep({ text, files: [] }, (all) => !looksLikeKey(all)); });
+      void open?.close((text) => { drafts.unsure(draftKey, text, title); }).then((text) => { if (text) keep({ text, files: [] }, (all) => !looksLikeKey(all)); });
       setBox(null);
     };
   }, [address, id, keeps, round]);

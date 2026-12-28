@@ -34,8 +34,8 @@ export interface Line {
   confirming: boolean;
 }
 
-/** The `n`th thing that was typed. `went`: it was sent on this connection, and may have arrived. `blind`: the terminal asked for a password by the time the line was back, and this may be it. */
-interface Typed { n: number; bytes: Uint8Array<ArrayBuffer>; at: number; secret: boolean; went: boolean; blind?: boolean }
+/** The `n`th thing that was typed. `went`: it was sent on this connection, and may have arrived. `blind`: the terminal asked for a password by the time the line was back, and this may be it. `unsafe`: it was typed or went out behind an Enter of a shell before a loss was said, or as the screen asked for what it hides, and may be one too. */
+interface Typed { n: number; bytes: Uint8Array<ArrayBuffer>; at: number; secret: boolean; went: boolean; blind?: boolean; unsafe?: boolean; /** No agent ran there as it was typed. */ shell?: boolean }
 
 /** After a gap this short, what was typed in it still means what it did, and goes out by itself, but for an Enter: that sets to work what nobody has looked at since. */
 const SAME_MOMENT_MS = 10_000;
@@ -120,6 +120,8 @@ export class TerminalConnection {
   /** Bytes the PC has said to have typed, and what came after them. */
   #typed = 0;
   #confirming: ReturnType<typeof setTimeout> | undefined;
+  /** An Enter went out: what it began may ask for a password, and nothing tells for certain that it does not. */
+  #entered = false;
   #typing: Typed[] = [];
   /** What the person is asked about, in the order in which it was typed. */
   #held: Typed[] = [];
@@ -180,7 +182,7 @@ export class TerminalConnection {
     const { state, types } = this.#line, goes = this.#goes(), mouse = isMouse(bytes), stops = this.#stops(bytes), ends = stops && this.#isThere();
     // there is nobody to type it to, and the screen says so; and where the mouse was is worth nothing later
     if (this.#closed || !bytes.length || !types || state === "exited" || state === "gone" || state === "taken" || state === "ended" || (mouse && !goes)) return false;
-    const typed: Typed = { n: ++this.#count, bytes, at: Date.now(), secret, went: false };
+    const typed: Typed = { n: ++this.#count, bytes, at: Date.now(), secret, went: false, shell: !this.pane.hasAgent(), unsafe: state === "live" && this.#mayBeSecret() };
     // whoever stops what runs there decides again on what was still to go in, as to an agent one line goes after the other
     if (ends) {
       this.#held = inOrder(this.#typing.filter(({ went }) => !went), this.#held);
@@ -333,17 +335,56 @@ export class TerminalConnection {
     this.#connect();
   }
 
-  /** Says what is typed here and not there, as a text to write on. Without an agent only up to an Enter: a password may stand behind that. */
-  close(): string {
-    const { state } = this.#line, all = inOrder(state === "live" ? this.#typing.filter(({ went }) => !went) : this.#typing, this.#held), left = this.pane.hasAgent() ? all : atEnter(all)[0];
+  /**
+   * Says what is typed here and not there, as a text to write on. Without an agent only up to an Enter: a password may stand
+   * behind that. `unsure` hears later of what had gone out where the PC never says that it arrived, as the line may have been dead already: null where
+   * something had, but nothing that is no password for certain.
+   */
+  close(unsure?: (text: string | null) => void): string {
+    const { state } = this.#line, isLive = state === "live", hasAgent = this.pane.hasAgent(), socket = this.#socket, keys = this.#typing.filter(({ bytes }) => !isMouse(bytes)), went = keys.filter((one) => one.went);
+    const said = (typed: readonly Typed[]): readonly Typed[] => hasAgent && !typed.some(({ shell }) => shell) ? typed : atEnter(typed)[0], isPlain = ({ secret, blind }: Typed): boolean => !secret && blind !== true;
+    /** What went out and was not told of as arrived, with what was written on behind it. */
+    const tell = (left: readonly Typed[]): void => {
+      if (!unsure || left.length === 0) return;
+      // whatever stands behind what may be a password may be the rest of it
+      const safe = said(left), n = safe.findIndex((one) => !isPlain(one) || one.unsafe === true), kept = n < 0 ? safe : safe.slice(0, n), text = asText(kept.map(({ bytes }) => bytes));
+      if (text.trim()) unsure(text);
+      const rest = LATIN1.decode(joined(left.map(({ bytes }) => bytes))).slice(kept.reduce((sum, { bytes }) => sum + bytes.length, 0));
+      if (rest.replace(ENTER, (all: string, enter?: string) => enter === undefined ? all : "").trim() || (!text.trim() && rest)) unsure(null);
+    };
     this.#closed = true;
     clearInterval(this.#asking);
     window.removeEventListener("online", this.#back);
     document.removeEventListener("visibilitychange", this.#look);
     for (const comes of COMES) window.removeEventListener(comes, this.#front);
     for (const timer of [this.#retry, this.#quiet, this.#telling, this.#deciding, this.#confirming]) clearTimeout(timer);
-    this.#socket?.close(1000);
-    return asText(left.flatMap(({ bytes, secret, blind }) => secret || blind ? [] : [bytes]));
+    // on a line that is known to be gone all of it is one text again; on one that seems to be there the PC may still tell
+    const lost = !isLive && went.length > 0 && (state === "lost" || state === "opening"), all = lost ? [] : inOrder(isLive ? keys.filter((one) => !one.went) : keys, this.#held);
+    this.#typing = went;
+    if (isLive && unsure && socket && went.length > 0) this.#hearsOn(socket, () => { tell(this.#typing); });
+    else socket?.close(1000);
+    if (lost) tell(inOrder(keys, this.#held));
+    // where the line was greeted anew, what had gone out before stands as not sent again, and may be a password still
+    const back = said(all), n = back.findIndex((one) => one.unsafe === true);
+    if (n >= 0 && (isLive || state === "lost" || state === "opening")) unsure?.(null);
+    return asText((n < 0 ? back : back.slice(0, n)).filter(isPlain).map(({ bytes }) => bytes));
+  }
+  /** Nothing goes out any more and nothing is shown: until the PC has said that all arrived or that the terminal has ended, or is gone, or was quiet for too long. */
+  #hearsOn(socket: WebSocket, over: () => void): void {
+    const ends = (): void => {
+      clearTimeout(waits);
+      socket.onmessage = socket.onclose = null;
+      socket.close(1000);
+      over();
+    }, waits = setTimeout(ends, QUIET_MS);
+    socket.onclose = ends;
+    socket.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
+      const word = typeof data === "string" ? TerminalWord.safeParse(JSON.parse(data)).data : undefined;
+      // to one that has ended nothing can arrive, and no line was lost
+      if (word?.type === "end") this.#typing = [];
+      if (word?.type === "typed") this.#hasTyped(word.bytes);
+      if (this.#typing.length === 0) ends();
+    };
   }
 
   #connect(): void {
@@ -562,15 +603,20 @@ export class TerminalConnection {
 
   /** A receipt or the PC's list may be the missing answer. Do not show what the person typed. */
   #waitForInput(): void {
-    if (this.#line.confirming || this.#confirming !== undefined) return;
+    if (this.#closed || this.#line.confirming || this.#confirming !== undefined) return;
     this.#confirming = setTimeout(() => {
       this.#confirming = undefined;
       if (this.#line.state === "live" && this.#typing.some((part) => !isMouse(part.bytes))) this.#show({ confirming: true });
     }, 400);
   }
 
+  /** Whether what is typed now may answer something that asks for a password, though nobody can say so. */
+  #mayBeSecret(): boolean { return (this.#entered && !this.pane.hasAgent()) || this.pane.hides(); }
   #send(typed: Typed): void {
     typed.went = true;
+    // as it is now: an agent that comes later makes no password a message
+    typed.unsafe ||= this.#mayBeSecret();
+    if (atEnter([typed])[1].length > 0) this.#entered = true;
     if (!isMouse(typed.bytes)) this.#waitForInput();
     this.#socket?.send(typed.bytes);
     this.#timed();
@@ -617,7 +663,7 @@ export class TerminalConnection {
   #words(all: readonly Typed[]): string | null {
     if (!all.length) return null;
     const [first, after] = this.pane.hasAgent() ? [all, []] : atEnter(all), words = ({ bytes, secret }: Typed): string => secret ? "•".repeat(bytes.length) : inWords(bytes), dots = (one: Typed): string => words(one).replace(/[^⏎]/gu, "•");
-    return [...first.map((one) => one.blind ? dots(one) : words(one)), ...after.map(dots)].join("");
+    return [...first.map((one) => one.blind || one.unsafe ? dots(one) : words(one)), ...after.map(dots)].join("");
   }
 
   #show(line: Partial<Line>): void {

@@ -28,6 +28,8 @@ const MARK = "ovis:next-draft-mark:";
 const addressOf = (pane: string): string => pane.slice(0, pane.indexOf("|"));
 
 /** What that place does not have: files, an answer, words it may not or cannot take. `secret`: the words stand on no disk. */
+/** Why words left their panes: as the runtime began anew, as a line was dead, and then also what was not kept. */
+type Why = "restarted" | "cut" | "unkept";
 export interface Own { files: readonly File[]; pictures?: Pictures | undefined; /** Another one with each other picture. */ set?: string | undefined; to?: string | undefined; text?: string; secret?: true; /** As in noted.ts: the later one is the higher one. */ n?: number }
 /** It is kept by the pane and what its PC ran then, so that what is written for a later pane of the same name is not put in its place. */
 const RAN = "|run ", idOf = (pane: string, run: string | undefined): string => run === undefined ? pane : pane + RAN + run;
@@ -82,7 +84,7 @@ export class Drafts {
   #own: Map<string, Own>;
   /** What each PC runs now, by address; `sure` once it said so itself. */
   #runs = new Map<string, { pc: PcView; run: string; sure: boolean }>();
-  #left = new Set<string>();
+  #left = new Map<string, readonly Why[]>();
   #gone = "";
   #changed = new Set<() => void>();
   /** Counts what did not come from the box itself: then the box takes the draft over. */
@@ -114,7 +116,7 @@ export class Drafts {
       // words left their panes there; a copy did not
       if (!key?.startsWith("ovis:unsent:") || !newValue) return;
       const { machine_id, copy } = JSON.parse(newValue) as { machine_id: string; copy?: true }, address = [...this.#runs.keys()].find((one) => oldName(one) === machine_id);
-      if (address !== undefined && !copy) void looked?.then(() => { if (recall(key) !== null) { this.#left.add(address); this.#tell(); } });
+      if (address !== undefined && !copy) void looked?.then(() => { if (recall(key) !== null) this.#leaves(address, "restarted"); });
     });
     window.addEventListener("pageshow", ({ persisted }) => { if (persisted) { void forgetOld(); this.#return(); this.#again(); } });
   }
@@ -190,23 +192,30 @@ export class Drafts {
     }
   }
   /** What was written in an earlier run leaves the panes at `address`: `old`, by `idOf`. What nothing can take stays on this device's disk, and is tried `again`. */
-  #settle(address: string, old: Map<string, Own>, title: (pane: string) => string | undefined, again = false): void {
+  #settle(address: string, old: Map<string, Own>, title: (pane: string) => string | undefined, again = false, why: Why = "restarted"): void {
     import("./earlier.ts").then(async ({ inWords, settle }) => {
       const texts = await Promise.all([...old].map(async ([id, own]) => {
         const [pane = "", ran] = id.split(RAN), line = pane.endsWith(LINE);
-        return { pane: pane.slice(address.length + 1).replace(/\|(?:line|card)$/, ""), text: { kind: line ? "line" as const : "message" as const, text: await inWords(own) }, ran, left: () => { old.delete(id); this.#save(id); } };
+        return { pane: pane.slice(address.length + 1).replace(/\|(?:line|card)$/, ""), text: { kind: line ? "line" as const : "message" as const, text: await inWords(own), ...why === "cut" && { unsure: true as const } }, ran, left: () => { old.delete(id); this.#save(id); } };
       }));
       const { left, were, all } = await settle(address, () => this.#runs.get(address)!, texts, title);
       // of those that were there before, this page has said so by the second time
-      if (left > 0 || (were > 0 && !again)) this.#left.add(address);
-      this.#tell();
+      if (left > 0 || (were > 0 && !again)) this.#leaves(address, why);
+      // what looks like a key to something is written down nowhere
+      else if (why === "cut" && all && were === 0) this.#leaves(address, "unkept");
+      else this.#tell();
       // all that reads what is kept by a pane reads it again
       window.dispatchEvent(new StorageEvent("storage"));
       if (!all) throw new Error("no room for what was not sent");
-    }).catch((error: unknown) => { console.warn(error); setTimeout(() => { this.#settle(address, old, title, true); }, 10_000); });
+    }).catch((error: unknown) => { console.warn(error); setTimeout(() => { this.#settle(address, old, title, true, why); }, 10_000); });
   }
-  /** Whether words left the panes at `address` as its runtime restarted, or a message for a gone PC was kept for recovery. */
-  left(address: string): string | false { return this.#left.has(address) ? "restarted" : this.#gone || false; }
+  /** Why words left the panes at `address`, as its runtime restarted or its line was gone, or whether a message for a gone PC was kept for recovery. */
+  left(address: string): string | false { return this.#left.get(address)?.join(" ") ?? (this.#gone || false); }
+  #leaves(address: string, why: Why): void {
+    const had = this.#left.get(address) ?? [];
+    if (!had.includes(why)) this.#left.set(address, [...had, why]);
+    this.#tell();
+  }
   addGone(flags: string): void {
     // another tab may have written more there, which this one is told of only later
     const all = (recall(GONE) ?? this.#gone) + flags;
@@ -264,6 +273,11 @@ export class Drafts {
     if (this.of(pane).to !== undefined) return false;
     const id = this.#id(pane), own = this.#own.get(id), place = this.#place(pane), there = place === null ? null : recall(place), labels = there === null ? null : recall(LABELS + place), { named, set } = labels === null ? {} as Partial<Labelled> : JSON.parse(labels) as Labelled, is = noted(id)[0]?.is;
     return (set !== undefined && named === there && set !== own?.set) || (is?.set !== undefined && own?.text !== undefined && is.named === own.text && is.set !== own.set);
+  }
+  /** What was typed into a terminal that was left, and may have arrived: it is kept to be looked at, and stands in no line that an Enter sends. null: it may be a password, and that something was typed is all that is told. */
+  unsure(pane: string, text: string | null, title: string): void {
+    const address = addressOf(pane);
+    if (text === null) this.#leaves(address, "unkept"); else this.#settle(address, new Map([[this.#id(pane), { text, files: [] }]]), () => title, false, "cut");
   }
   /** Whether this device's disk has the words that were just put into this box; undefined where it takes long to say so. */
   stands(pane: string): Promise<boolean | undefined> {
