@@ -56,8 +56,11 @@ You are Collie, who helps the owner of this PC in Ovis. They write to you from a
 /** Read whole when it starts; the person's own words are in the last one alone. */
 const CLAUDE = "@AGENTS.md\n\n@MEMORY.md\n";
 
+/** The person's words of it. An `@` before a path would have Claude read that file at its start. */
+const aboutFile = ({ name, about }: { name: string; about: string }): string => `# Who you are here\n\nThe person calls you ${JSON.stringify(name)}. That is your name with them.${about && ` What you are for, in their words:\n\n${about}`}\n`.replace(/@(?=\S)/g, "@ ");
+
 /** What Claude reads by itself in the folder it starts in, or takes its settings from. */
-const FIRST = ["AGENTS.md", "CLAUDE.md", "CLAUDE.local.md", "MEMORY.md", ".mcp.json", ".claude"];
+const FIRST = ["AGENTS.md", "ABOUT.md", "CLAUDE.md", "CLAUDE.local.md", "MEMORY.md", ".mcp.json", ".claude"];
 
 /** So many calls are remembered with their answers: only the last can be read again. */
 const MOST_CALLED = 50;
@@ -121,7 +124,18 @@ const MOST_EARLIER = 30;
 const SOME = Buffer.allocUnsafe(262_144);
 interface Due { bytes: Buffer; at: number; rank: number; until: number; access: AbortSignal | undefined; late?: true; /** Asked before its first letter goes in: whether it is still to. */ still: (() => boolean) | undefined; isAsked: (() => boolean) | undefined; over: (went: Went | "question") => void }
 
+/** A path as it is written, and where it leads. */
+const bothOf = (path: string): string[] => { try { return [path, realpathSync(path)]; } catch { return [path]; } };
+/** The homes in `homes` that are not this one, by patterns, as nobody knows yet what the next one is called: each differs from it in one of the signs behind `collie-`. The other signs one by one, as Claude takes `[!a]` for `a` or `!`. */
+export function strangers(homes: string, home: string): string[] {
+  const all = [...new Set([homes, join(bothOf(dirname(homes)).at(-1)!, basename(homes))])], own = basename(home), begins = own.indexOf("-") + 1;
+  return all.includes(dirname(home)) ? all.flatMap((folder) => Array.from(own.slice(begins), (sign, at) => `${folder}/${own.slice(0, begins + at)}[${"0123456789abcdef".replace(sign, "")}]*`)) : all;
+}
 const read = (path: string): string => { try { return readFileSync(path, "utf8"); } catch { return ""; } };
+/** What the workspace is called that the Collie runs in which keeps its notes of that in `folder`. */
+export function nameIn(folder: string): string | null {
+  try { return `${NAME} ${z.object({ run: z.string() }).parse(JSON.parse(read(join(folder, "session.json")))).run}`; } catch { return null; }
+}
 /** Whether it has `text` as words of that message: the same may stand in it elsewhere, as where the person asks to have it said. */
 const hasSaid = (record: string, message: string | undefined, text: string): boolean => message !== undefined && record.split("\n").some((line) => {
   try { const { id, content } = Answered.parse(line.includes(message) ? JSON.parse(line) : null).message; return id === message && content.some((part) => part.text === text); } catch { return false; }
@@ -129,7 +143,7 @@ const hasSaid = (record: string, message: string | undefined, text: string): boo
 const quoted = (path: string): string => `'${path.replaceAll("'", "'\\''")}'`;
 
 /** `folder`: where what goes between the two lies. `home`: where it works, and what it remembers; it is in none of the `closed` ones, which it never reads. `born`: when the process with a number began, which tells it from another one that has the number later; null where nobody knows. */
-export interface Place { folder: string; home: string; closed: readonly string[]; born: (pid: number) => number | null }
+export interface Place { folder: string; home: string; closed: readonly string[]; born: (pid: number) => number | null; /** The other Collies: the folder that has their homes, and those that there are now. */ others?: { homes: string; now(): readonly string[] }; /** What the person called it, and what it is for. */ about?: () => { name: string; about: string } | undefined }
 
 /**
  * Claude without a screen, in a terminal of the runtime, which outlives Ovis: what is said to it goes into a pipe, and what it
@@ -137,7 +151,7 @@ export interface Place { folder: string; home: string; closed: readonly string[]
  */
 export class Channel {
   readonly home: string;
-  readonly #folder: string; readonly #closed: readonly string[];
+  readonly #folder: string; readonly #own: readonly string[]; readonly #others: NonNullable<Place["others"]> | undefined; readonly #about: NonNullable<Place["about"]>;
   readonly #born: Place["born"];
   readonly #kept: string;
   /** Its home as it was found, which nothing else that comes there later is. */
@@ -177,14 +191,15 @@ export class Channel {
   #follows = false; #over = false; #isLeft = false; #wake = (): void => {};
   readonly #readers = new Set<(what: "words" | "state") => void>();
 
-  constructor(private readonly runtime: Runtime, { folder, home, closed, born }: Place) {
+  constructor(private readonly runtime: Runtime, { folder, home, closed, born, others, about = () => undefined }: Place) {
     this.#born = born;
     for (const made of [folder, home]) mkdirSync(made, { recursive: true, mode: 0o700 });
     this.#folder = realpathSync(folder);
     // where it was meant to be, and not where a link leads that came there since somebody looked
     this.home = join(realpathSync(dirname(home)), basename(home));
     this.#found = this.#homeNow();
-    this.#closed = [...new Set([folder, ...closed].flatMap((path) => { try { return [path, realpathSync(path)]; } catch { return [path]; } }))];
+    [this.#others, this.#about] = [others, about];
+    this.#own = [...new Set([folder, ...closed].flatMap(bothOf))];
     this.#kept = join(this.#folder, "session.json");
     // without one nobody has said anything to it yet; of one that cannot be read nobody can say what they had chosen. One from before there was a choice has a start or a conversation
     if (lstatSync(this.#kept, { throwIfNoEntry: false })) try { this.#known = Kept.parse(JSON.parse(readFileSync(this.#kept, "utf8"))); } catch { this.#known = { allows: "ask" }; } else this.#known = { allows: "small" };
@@ -208,6 +223,20 @@ export class Channel {
       this.#end();
       if (this.#isBroken) void this.#clear().catch(() => { /* the next message tries again */ });
     }
+  }
+
+  get #closed(): readonly string[] { return [...this.#own, ...this.#others?.now().flatMap(bothOf) ?? []]; }
+  /** What Claude itself is told to read nowhere: the homes of the others too, also of those that are made while it works. */
+  get #shut(): readonly string[] { return [...this.#closed, ...this.#strange]; }
+  get #strange(): readonly string[] { return this.#others ? strangers(this.#others.homes, this.home) : []; }
+  /** Whether it was started without a word of the others, as by an Ovis from before there were any, and may read in their homes therefore. */
+  #isOpen(): boolean { const told = read(join(this.#run, "settings.json")); return this.#strange.some((path) => !told.includes(JSON.stringify(`Read(/${path}/**)`))); }
+  /** Ends a program that may read in the homes of the others, unless it is at something. The next message starts it anew in the same conversation. */
+  async shuts(): Promise<"working" | null> {
+    if (!this.#lives() || !this.#isOpen()) return null;
+    if (this.#busy()) return "working";
+    await this.#clear();
+    return null;
   }
 
   /** The folder of this start of the program: the pipe it hears from, the files it says into, and what it was started with. */
@@ -294,11 +323,33 @@ export class Channel {
     this.#moves = { to, over };
     return over;
   }
-  async #move(to: string | null): Promise<"all" | "working" | "question" | "conversation" | "failed"> {
+  #busy(): "working" | "question" | null {
     if (this.#says > 0 || this.#begins || this.#cancel || this.#clears || this.#isStopped || this.#due.length > 0) return "working";
     this.#read();
-    if (this.#asks.length > 0) return "question";
-    if (this.#works) return "working";
+    return this.#asks.length > 0 ? "question" : this.#works ? "working" : null;
+  }
+  /** Ends its program for good, not in the middle of something; `begins` comes right before. Throws where it cannot be ended, and goes on then. `now`: whatever it is at. */
+  async leave({ now = false, begins = () => {} }: { now?: boolean; begins?: () => void } = {}): Promise<"working" | "question" | null> {
+    while (this.#moves) await this.#moves.over.catch(() => {});
+    const busy = now ? null : this.#busy();
+    if (busy) return busy;
+    begins();
+    // nothing begins there any more meanwhile
+    this.#over = true;
+    try {
+      await this.#clear();
+      if (this.#known.run) throw new Error("The terminal of Collie could not be closed");
+    } catch (error) {
+      this.#over = false;
+      void this.#follow();
+      throw error;
+    }
+    await this.close();
+    return null;
+  }
+  async #move(to: string | null): Promise<"all" | "working" | "question" | "conversation" | "failed"> {
+    const busy = this.#busy();
+    if (busy) return busy;
     const next = this.#known.earlier?.find(({ conversation }) => conversation === to);
     if (to !== null && !(next && this.earlier.some(({ conversation }) => conversation === to))) return "conversation";
     if (to === null && !this.session) return "all";
@@ -481,7 +532,7 @@ export class Channel {
 
   async #begin(access: AbortSignal | undefined): Promise<Missing | "failed" | "none" | null> {
     // whoever signed in since is known to a new one alone
-    if (this.#lives() && !this.#isSignedOut && !this.#isBroken) return null;
+    if (this.#lives() && !this.#isSignedOut && !this.#isBroken && (this.#works || this.#asks.length > 0 || !this.#isOpen())) return null;
     if (this.#over) return "failed";
     const cancel = this.#cancel = new AbortController(), ends = access ? AbortSignal.any([access, cancel.signal]) : cancel.signal;
     let came: Missing | "failed" | "lost" | null = "failed";
@@ -511,12 +562,14 @@ export class Channel {
     const linked = this.#linked();
     if (linked) { console.error(`Collie does not start: ${linked} is a link, or no file of its own`); return "linked"; }
     writePrivate(join(this.home, "AGENTS.md"), AGENTS);
-    writePrivate(join(this.home, "CLAUDE.md"), CLAUDE);
+    const about = this.#about();
+    if (about) writePrivate(join(this.home, "ABOUT.md"), aboutFile(about));
+    writePrivate(join(this.home, "CLAUDE.md"), about ? `@AGENTS.md\n\n@ABOUT.md\n\n@MEMORY.md\n` : CLAUDE);
     if (!existsSync(join(this.home, "MEMORY.md"))) writePrivate(join(this.home, "MEMORY.md"), "");
     const run = crypto.randomUUID().slice(0, 8);
     this.#keep({ run, cut: false, began: undefined });
     mkdirSync(this.#run, { mode: 0o700 });
-    writePrivate(join(this.#run, "settings.json"), JSON.stringify(settings(this.#closed)));
+    writePrivate(join(this.#run, "settings.json"), JSON.stringify(settings(this.#shut)));
     writePrivate(join(this.#run, "start"), `export D=${quoted(this.#run)}
 PATH=$PATH:$HOME/.local/bin:$HOME/.claude/local:/usr/local/bin:/opt/homebrew/bin
 not() { printf '{"type":"ovis","why":"%s"}\\n' "$1" > "$D/0"; exit; }
@@ -593,8 +646,11 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
     const its = this.#known;
     let isClosed = false as boolean;
     const closes = async (): Promise<void> => {
-      const { workspaces } = await this.runtime.read();
-      for (const { id, name, panes } of workspaces) if (this.owns(name, panes, its)) await this.runtime.change({ do: "close_workspace", workspace: id });
+      const left = async (): Promise<string[]> => (await this.runtime.read()).workspaces.flatMap(({ id, name, panes }) => this.owns(name, panes, its) ? [id] : []);
+      for (const id of await left()) await this.runtime.change({ do: "close_workspace", workspace: id }).catch(async (error: unknown) => {
+        // it goes by itself once its program has ended, also between the look and this
+        if ((await left()).includes(id)) throw error;
+      });
       isClosed = true;
     };
     // a runtime that is not there closes nothing, but the program can be ended all the same

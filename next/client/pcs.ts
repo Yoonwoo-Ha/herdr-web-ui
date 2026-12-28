@@ -1,5 +1,5 @@
 import { panesIn } from "../protocol/shape.ts";
-import { COLLIE } from "../protocol/v1-first.ts";
+import { isCollie } from "../protocol/v1-first.ts";
 import type { Pane, Pc, Pin, Question, Stopped, Tab, Workspace } from "../protocol/v1.ts";
 import { onClosed } from "./closed.ts";
 import { keep } from "./kept.ts";
@@ -153,6 +153,8 @@ export const goneOf = (id: string): Pane => ({ kind: "pane", id, agent: null, st
 /** The id by which the pane is told that herdr itself has as `own`, where that is another one: it went to another workspace. */
 export const toldBy = ({ entities }: PcView, own: string): string | undefined => [...entities.values()].find((entity): entity is Pane => entity.kind === "pane" && entity.own === own)?.id;
 export const panesOf = (pc: PcView, workspace: Workspace): Pane[] => workspace.panes.flatMap((id) => paneOf(pc, id) ?? []);
+/** The Collies of a PC, which stand in no workspace. */
+export const dogsOf = ({ entities }: PcView): Pane[] => [...entities.values()].filter((entity): entity is Pane => entity.kind === "pane" && isCollie(entity.id));
 const named = ({ id }: { id: string }): string => id;
 export const workspacesOf = (pc: PcView): Workspace[] => standing(`${pc.address} workspaces`, (pcOf(pc)?.workspaces ?? []).flatMap((id) => pc.entities.get(`workspace:${id}`) as Workspace | undefined ?? []), named);
 export const tabOf = ({ entities }: PcView, { id }: Pane): Tab | undefined => [...entities.values()].find((entity): entity is Tab => entity.kind === "tab" && panesIn(entity.shape).includes(id));
@@ -226,7 +228,7 @@ export const agentsFace = (chosen: string | null = null): string => (chosen ?? s
 const firstFace = (pc: PcView, pane: string): string => paneOf(pc, pane)?.agent !== null || hadAgent(pc, pane) ? agentsFace(fits(pc.address, runOf(pc)) ? recall(CHOSEN + oldPane(`${pc.address}|${pane}`)) : null) : "terminal";
 
 /** Collie has a chat alone. */
-export const faceOf = (pc: PcView, pane: string): string => pane === COLLIE ? "" : faces().get(`${pc.address}|${pane}`) ?? firstFace(pc, pane);
+export const faceOf = (pc: PcView, pane: string): string => isCollie(pane) ? "" : faces().get(`${pc.address}|${pane}`) ?? firstFace(pc, pane);
 
 export const linkTo = (pc: PcView, pane: string, face = faceOf(pc, pane)): string => `${HOME}${pc.address}/pane/${encodeURIComponent(pane)}${face && `/${face}`}`;
 /** Where new work begins in a new tab of `workspace`. */

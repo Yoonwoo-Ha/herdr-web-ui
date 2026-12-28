@@ -1,5 +1,5 @@
 import { basename, dirname, join } from "node:path";
-import { Collie } from "../../../next/server/collie.ts";
+import { Collies } from "../../../next/server/collie.ts";
 import { core } from "../../../next/server/core.ts";
 import { herdr } from "../../../next/server/herdr.ts";
 import { createNext, type Host, type Next } from "../../../next/server/index.ts";
@@ -31,13 +31,16 @@ export function nextOvis(stateDir: string, { lost, proving = (own) => own, ...gi
  * Collie, where it is wanted. It works beside the state folder and not in it: that one is closed to it. It needs a named pipe,
  * which Windows has otherwise, and one Ovis alone: servers on herdr may share a state folder, and two would write into one pipe.
  */
-export function collieOn(own: Runtime, stateDir: string, kept: readonly string[]): Collie | null {
+export function collieOn(own: Runtime, stateDir: string, kept: readonly string[]): Collies | null {
   if (process.env["OVIS_COLLIE"] !== "1" || process.platform === "win32") return null;
   let leave: (() => void) | undefined;
   try {
-    const folder = stateSubfolder(stateDir, "collie");
+    const folder = stateSubfolder(stateDir, "collie"), homes = `${basename(stateDir)}-collies`;
     leave = holdFolderForLife(folder);
-    return new Collie(own, { folder, home: stateSubfolder(dirname(stateDir), `${basename(stateDir)}-collie`), closed: [stateDir, ...kept], born: processStartIdentity }, leave);
+    return new Collies(own, { folder, home: stateSubfolder(dirname(stateDir), `${basename(stateDir)}-collie`), closed: [stateDir, ...kept], born: processStartIdentity }, leave, {
+      list: join(folder, "collies.json"), homes: join(dirname(stateDir), homes), home: (id) => join(dirname(stateDir), homes, id),
+      make: (id) => ({ folder: stateSubfolder(stateSubfolder(stateDir, "collies"), id), home: stateSubfolder(stateSubfolder(dirname(stateDir), homes), id) }),
+    });
   } catch (error) {
     leave?.();
     console.error(`Ovis runs without Collie: ${error instanceof OwnerGuardBusy ? "another one that runs on the same state folder has it" : error instanceof Error ? error.message : String(error)}`);

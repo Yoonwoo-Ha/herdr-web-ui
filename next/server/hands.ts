@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join, sep } from "node:path";
+import { isAbsolute, join, sep } from "node:path";
 import * as z from "zod/mini";
 import { shut } from "./allows.ts";
 import type { Chats } from "./chats.ts";
@@ -36,7 +36,7 @@ export function newsIn(line: string): { id: string; name: string; text: string; 
 /** Opens a workspace with the agent in it that is told the work, as the page for a new one does. `term`: the terminal in it, where that could be seen. `told`: whether the work reached it, which comes late where it asks something first. */
 export type Starts = (work: { name: string; agent: Work["agent"]; folder: string; text: string }) => Promise<{ pane: string; term?: string; run?: string; told: true | Promise<boolean> }>;
 /** Collie's side of it: what is written down, and its conversation. `keep`: whether it is written down, and nothing is changed where not; `note` holds it in any case. `say`: whether the words went in. */
-interface Own { home: string; closed: readonly string[]; session(): string | null; record(): Promise<string | undefined>; isFree(): boolean; handed(): readonly Handed[]; keep(handed: readonly Handed[]): boolean; note(handed: readonly Handed[]): void; number(): string; say(text: string, conversation: string): Promise<boolean> }
+interface Own { home: string; /** Where new folders are made, beside the home of the first Collie. */ beside: string; /** So many are at work for all of them. */ atWork(): number; closed: readonly string[]; session(): string | null; record(): Promise<string | undefined>; isFree(): boolean; handed(): readonly Handed[]; keep(handed: readonly Handed[]): boolean; note(handed: readonly Handed[]): void; number(): string; say(text: string, conversation: string): Promise<boolean> }
 
 /** So many work at once, so many are remembered, so much of an answer is told, and so often it is looked how they are. */
 const MOST_AT_WORK = 4, MOST = 30, MOST_WORDS = 4_000, LOOK_MS = 2_000;
@@ -71,7 +71,7 @@ export class Hands {
     if (!given.success) throw new Error("This is no work to hand on: it needs a name of one line, an agent (claude or codex) and the work itself.");
     const { name, agent, work } = given.data;
     if (!this.starts) throw new Error("No agent can be started here.");
-    if (this.own.handed().filter(({ works, gone }) => works && !gone).length >= MOST_AT_WORK) throw new Error(`${MOST_AT_WORK} are at work already. Wait until one of them is done.`);
+    if (this.own.atWork() >= MOST_AT_WORK) throw new Error(`${MOST_AT_WORK} are at work already. Wait until one of them is done.`);
     const folder = this.#folder(name, given.data.folder), id = crypto.randomUUID(), conversation = this.own.session(), handed = this.own.handed();
     // it has its place before it begins: others are handed on at the same time, and Ovis may end meanwhile
     const isKept = ({ works, news }: Handed, at: number): boolean => at < MOST - 1 || works === true || news !== undefined;
@@ -101,12 +101,12 @@ export class Hands {
 
   /** Where it works: not where Collie's own notes are, which it would take for its own, nor where something is closed to Collie. */
   #folder(name: string, wanted: string | undefined): string {
-    const { home, closed } = this.own, isShut = shut(closed);
+    const { home, beside, closed } = this.own, isShut = shut(closed);
     if (wanted === undefined) {
-      const base = join(dirname(home), "ovis-collie-work"), called = name.normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "work";
+      const base = join(beside, "ovis-collie-work"), called = name.normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "work";
       mkdirSync(base, { recursive: true, mode: 0o700 });
       // a link there would lead it anywhere
-      if (realpathSync.native(base) !== join(realpathSync.native(dirname(home)), "ovis-collie-work")) throw new Error(`${base} leads elsewhere, so no new folder is made there. Name one.`);
+      if (realpathSync.native(base) !== join(realpathSync.native(beside), "ovis-collie-work")) throw new Error(`${base} leads elsewhere, so no new folder is made there. Name one.`);
       for (let n = 1; ; n += 1) try { const folder = join(base, n === 1 ? called : `${called}-${n}`); mkdirSync(folder, { mode: 0o700 }); return folder; } catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
     }
     let folder: string;

@@ -10,7 +10,7 @@
  */
 import * as z from "zod/mini";
 import { Allows, id, known, MOST_LOOKS, pc, Pin, Question, request, time, word } from "./v1-first.ts";
-export { Allows, Changed, COLLIE, Ended, Entity, entitiesIn, Event, Failure, keyOf, known, Limit, MOST_LOOKS, OtherPc, Pane, Pc, Pin, Question, Receipt, Shape, Status, Stopped, Tab, Workspace, Writing } from "./v1-first.ts";
+export { Allows, Changed, COLLIE, Ended, Entity, entitiesIn, Event, Failure, isCollie, keyOf, known, Limit, MOST_LOOKS, OtherPc, Pane, Pc, Pin, Question, Receipt, Shape, Status, Stopped, Tab, Workspace, Writing } from "./v1-first.ts";
 
 /** Columns or rows of a terminal, also as an address says them. */
 const cells = z.coerce.number().check(z.int(), z.gte(1), z.lte(1_000));
@@ -241,6 +241,18 @@ export type AllowsChange = z.infer<typeof AllowsChange>;
 /** POST /v1/panes/collie/conversation: goes on with one of the pane's `earlier` ones, or with a new one for null. The one it leaves is an earlier one then. Not while it works or asks. */
 export const ConversationChange = z.object({ request, to: z.nullable(z.string()) });
 export type ConversationChange = z.infer<typeof ConversationChange>;
+/** What a person says of a Collie: its name in one line, what it is for, and which of the drawn faces it has. */
+export const CollieAbout = z.object({ name: z.string().check(z.trim(), z.minLength(1), z.maxLength(40), z.regex(/^[^\p{Cc}\u2028\u2029]+$/u)), about: z.string().check(z.trim(), z.maxLength(500)), face: z.string().check(z.regex(/^[a-z]{1,20}$/)) });
+export type CollieAbout = z.infer<typeof CollieAbout>;
+/** `POST /v1/collies` makes one and answers a `Changed`: the same `request` makes no second one. A `Failure` with `working`: another one, begun by an Ovis from before there were several, is to end its turn first. `POST /v1/collies/:id` has a `CollieAbout`, which holds from its next conversation or start. */
+export const NewCollie = z.extend(CollieAbout, { request });
+export type NewCollie = z.infer<typeof NewCollie>;
+/** What `POST /v1/collies/:id/gone` answers, or a `Failure` with `working` or `question` while it is at something: nothing of them is deleted, and `folder` has their notes. */
+export const PutAway = z.object({ id, name: z.string(), folder: z.string() });
+export type PutAway = z.infer<typeof PutAway>;
+/** What `GET /v1/collies` answers: those that were put away, the last first. The others are panes. */
+export const PutAways = z.object({ away: z.array(PutAway) });
+export type PutAways = z.infer<typeof PutAways>;
 
 /**
  * POST /v1/panes/:pane/aside: a question beside the conversation, which never enters it. `before`: what was asked and

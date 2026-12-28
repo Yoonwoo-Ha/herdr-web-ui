@@ -18,7 +18,7 @@ function there() {
   const now = { hears: true, writes: true, reads: true, looks: true, knows: true, says: "Two drafts are there.", told: true as true | Promise<boolean>, run: undefined as string | undefined, reading: () => {} };
   const anew = (): Hands => {
     const hands = new Hands({ read: async () => { if (!now.looks) throw new Error("herdr is not there"); return { panes: [...panes.values()] }; } } as unknown as Runtime, { last: async () => { now.reading(); return { entries: [{ type: "text", text: now.says }] }; } } as unknown as Pick<Chats, "last">, {
-      home, closed: [state], session: () => session, record: async () => now.knows ? record : undefined, isFree: () => isFree, handed: () => handed, keep: (next) => { if (now.writes) handed = next; return now.writes; }, note: (next) => { handed = next; },
+      home, beside: all, closed: [state], atWork: () => handed.filter(({ works, gone }) => works && !gone).length, session: () => session, record: async () => now.knows ? record : undefined, isFree: () => isFree, handed: () => handed, keep: (next) => { if (now.writes) handed = next; return now.writes; }, note: (next) => { handed = next; },
       number: () => crypto.randomUUID().replaceAll("-", "").slice(0, 16), say: async (text) => { if (!now.hears) return false; said.push(text); if (now.reads) appendFileSync(record, `${JSON.stringify({ content: text })}\n`); return true; },
     });
     hands.starts = async ({ name, folder, text }) => { begun.push({ name, folder, text }); const id = `w${begun.length}`; panes.set(id, { id, term: `t${id}`, status: "working", agent: { id: "claude" } }); return { pane: id, ...now.looks && { term: `t${id}` }, ...now.run !== undefined && { run: now.run }, told: now.told }; };

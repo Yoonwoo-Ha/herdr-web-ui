@@ -1,6 +1,6 @@
 import { ArrowUp, ChevronsRight, File as FileIcon, LoaderCircle, Plus, Square, X } from "lucide-react";
 import { type ClipboardEvent, type DragEvent, type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { COLLIE, Commands, NamedFiles, type Pane, type Question, type Receipt } from "../protocol/v1.ts";
+import { isCollie, Commands, NamedFiles, type Pane, type Question, type Receipt } from "../protocol/v1.ts";
 import { nameOf } from "./box/files.ts";
 import { askedIn, useMeant } from "./card.tsx";
 import { cardOf, nameOf as nameOfOption, shownName } from "./chat/card.tsx";
@@ -445,7 +445,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
     const receipt = await answer, back = receipt?.result === "delivered" && receipt.back;
     if (back) composed(() => { turned.current = came.current = performance.now(); returned(back); });
     // it may come when what was to end is over, and another has begun
-    if (turn.current === of) setStopped(!receipt ? t.notStopped : receipt.result === "delivered" ? null : pane.id === COLLIE ? t.stopUnheard : t.stopUnclear);
+    if (turn.current === of) setStopped(!receipt ? t.notStopped : receipt.result === "delivered" ? null : isCollie(pane.id) ? t.stopUnheard : t.stopUnclear);
   };
 
   const did = useRef(does);

@@ -409,6 +409,72 @@ const WAYS: Way[] = [
     same("Conversations by the name of the one that is gone", await page.getByRole("menuitem", { name: /^앞의 대화/ }).count(), 0);
   } },
 
+  { name: "19 a second Collie has a name, a memory and a conversation of its own, also after a restart, and is put away with its notes left", async walk(walk) {
+    const { page, ovis, step } = walk, list = page.locator(".list"), dogs = (name: string): Locator => list.getByRole("link", { name: new RegExp(name) }), shot = async (name: string): Promise<void> => { if (SHOTS) { await Bun.sleep(600); await page.screenshot({ path: join(SHOTS, `19-${name}.png`) }); } };
+    step("Collie is opened"); await openCollie(walk);
+    step("the first one is told something"); await answersStill(walk, "첫째에게");
+    step("a new one is made"); await page.getByRole("button", { name: "새 콜리", exact: true }).click();
+    const made = page.getByRole("dialog", { name: "새 콜리" });
+    await made.getByRole("button", { name: "가계부 정리" }).click(); same("The name that was chosen", await made.getByLabel("이름").inputValue(), "가계부 정리"); await made.getByLabel("회색").check({ force: true });
+    await made.getByLabel("이름").fill("홈페이지 담당"); await made.getByLabel("맡길 일").fill("가게 홈페이지와 메뉴판을 돌봐요");
+    await shot("new-pc");
+    await made.getByRole("button", { name: "만들기" }).click();
+    await see(main(page).locator("header").getByText("홈페이지 담당"), "its name over its chat");
+    step("it is told something else"); await answersStill(walk, "둘째에게");
+    same("What the first one was told stands there", await words(page, /첫째에게/).count(), 0);
+    const homes = join(ovis.home, "ovis-collies"), [id] = readdirSync(homes);
+    same("What it knows of itself", readFileSync(join(homes, id!, "ABOUT.md"), "utf8").includes("가게 홈페이지와 메뉴판을 돌봐요"), true);
+    step("it asks, and somebody goes to the first one"); await write(page, "build 폴더를 지워 줘 [ask]");
+    await see(dogs("홈페이지 담당").getByText("Delete the build folder"), "what it asks, in the list");
+    await shot("asks-pc");
+    step("a phone has the list alone"); await page.setViewportSize({ width: 390, height: 844 }); await page.goto(`${ovis.url}/`); await page.getByRole("button", { name: "콜리", exact: true }).click();
+    await see(dogs("홈페이지 담당").getByText("Delete the build folder"), "what it asks, in the list of a phone"); await shot("asks-phone");
+    await page.getByRole("button", { name: "새 콜리", exact: true }).click(); await see(made.getByLabel("이름"), "the window on a phone"); await shot("new-phone");
+    await page.keyboard.press("Escape"); await gone(made, "the window");
+    await page.setViewportSize({ width: 1280, height: 800 }); await page.goto(`${ovis.url}/pane/${id}`);
+    await dogs("콜리").first().waitFor();
+    await list.locator("a[href$='/pane/collie']").click();
+    await see(words(page, "들은 말은 이것입니다: 첫째에게"), "the conversation of the first one");
+    same("The card of the other one stands there", await card(page).count(), 0);
+    step("Ovis is started again"); await ovis.restart(); await page.reload();
+    await dogs("홈페이지 담당").click();
+    await (await asked(walk, "rm -r build"))(YES);
+    await see(words(page, "허락을 받아 지웠습니다."), "what it says after Yes");
+    step("it gets another name"); await main(page).getByRole("button", { name: "더 보기", exact: true }).click(); await page.getByRole("menuitem", { name: "이름, 맡길 일, 얼굴" }).click();
+    const change = page.getByRole("dialog", { name: "이름, 맡길 일, 얼굴" });
+    await change.getByLabel("이름").fill("가게 담당"); await change.getByRole("button", { name: "저장" }).click();
+    await see(dogs("가게 담당"), "its other name in the list");
+    step("it is put away"); await main(page).getByRole("button", { name: "더 보기", exact: true }).click(); await page.getByRole("menuitem", { name: "치우기…" }).click();
+    const sure = page.getByRole("alertdialog"); await see(sure.getByText(join("ovis-collies", id!)), "where its notes stay"); await Bun.sleep(700);
+    await sure.getByRole("button", { name: "치우기", exact: true }).click();
+    await gone(dogs("가게 담당"), "the one that was put away");
+    same("Its notes are still there", existsSync(join(homes, id!, "MEMORY.md")), true);
+    step("the first one goes on"); await list.locator("a[href$='/pane/collie']").click(); await answersStill(walk, "아직 있지?");
+  } },
+
+  { name: "19b a new Collie whose answer was lost with the connection is made once, and what one waits for is not the other's", async walk(walk) {
+    const { page, ovis, step } = walk, list = page.locator(".list"), anew = list.getByText("새 콜리", { exact: true }), made = page.getByRole("dialog", { name: "새 콜리" }), homes = join(ovis.home, "ovis-collies");
+    // what goes through that in WebKit nobody here holds back
+    await page.addInitScript("delete Navigator.prototype.serviceWorker");
+    step("Collie is opened"); await openCollie(walk); await answersStill(walk, "첫째에게");
+    step("a new one is made, and the answer is lost"); await anew.click(); await made.getByLabel("이름").fill("홈페이지 담당");
+    let isLost = false;
+    await page.route(/\/v1\/collies$/, async (route) => { if (route.request().method() !== "POST" || isLost) return route.continue(); isLost = true; await route.fetch(); await route.abort(); });
+    await made.getByRole("button", { name: "만들기" }).click(); await see(made.getByRole("alert"), "that nobody knows whether it was made");
+    step("the PC is away for a moment"); await page.context().setOffline(true); await ovis.restart(); await gone(anew, "the button of a PC that is away", 60_000); await page.context().setOffline(false); await see(anew, "the PC again", 40_000);
+    same("What was written in the window", await made.getByLabel("이름").inputValue({ timeout: 2_000 }), "홈페이지 담당");
+    step("the same is pressed again"); await made.getByRole("button", { name: "만들기" }).click(); await see(main(page).locator("header").getByText("홈페이지 담당"), "its name over its chat", 30_000);
+    same("How many were made", readdirSync(homes).length, 1);
+    step("the first one begins a new conversation, which takes long"); await list.locator("a[href$='/pane/collie']").click(); await see(words(page, "들은 말은 이것입니다: 첫째에게"), "the conversation of the first one");
+    const begins = main(page).getByRole("button", { name: "새 대화", exact: true }), over = Promise.withResolvers<void>();
+    await page.route(/\/v1\/panes\/collie\/conversation$/, async (route) => { await over.promise; await route.abort(); });
+    await begins.click(); await until(async () => await begins.isDisabled(), "the first one is at it");
+    step("somebody goes to the other one"); await list.getByRole("link", { name: /홈페이지 담당/ }).click(); await see(main(page).locator("header").getByText("홈페이지 담당"), "the other one");
+    same("Whether the other one can begin a new conversation", await begins.isEnabled(), true);
+    over.resolve(); await Bun.sleep(1_000);
+    same("What is said of the first one there", await main(page).locator("header p[role=status]").allInnerTexts().then((all) => all.filter(Boolean)), []);
+  } },
+
   { name: "11 the terminal it runs in is seen neither in Work nor in today's screens, also not for a moment", async walk(walk) {
     const { page, ovis, file, heard, step } = walk;
     step("a terminal of Work is there"); await ovis.terminal("가게");

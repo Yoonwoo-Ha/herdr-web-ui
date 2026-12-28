@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronRight, Download, GitBranch, Monitor, PanelLeft, Pin, Plus, Settings, Smartphone, Undo2 } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { COLLIE, type Pane, type Status, type Workspace } from "../../protocol/v1-first.ts";
+import { COLLIE, isCollie, type Pane, type Status, type Workspace } from "../../protocol/v1-first.ts";
 import { Edge, useSize } from "../edge.tsx";
 import { go } from "../go.ts";
 import { composes, useKey, written } from "../keys.ts";
@@ -10,7 +10,7 @@ import { type Choice, More } from "../more.tsx";
 import { joins } from "../moves.ts";
 import { Clear, Mark, SEARCH, SettingsLink, TOOL, useNarrow, useSigns } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
-import { canBegin, halts, isAway, isOn, lastLooked, linkTo, ownOf, paneOf, panesOf as panesNow, pcAt, pcOf, pinsIn, shownOf, tabOf, todays, workspacesOf } from "../pcs.ts";
+import { canBegin, halts, isAway, isOn, lastLooked, linkTo, ownOf, dogsOf, paneOf, panesOf as panesNow, pcAt, pcOf, pinsIn, shownOf, tabOf, todays, workspacesOf } from "../pcs.ts";
 import { placings } from "../placing.ts";
 import { askForPhone } from "../phone-asked.ts";
 import { PullMark } from "../pull.tsx";
@@ -82,13 +82,13 @@ export function List({ pcs: all, outbox, drafts, read, chosen, covered, hide, ne
   const word = wanted?.trim().toLowerCase() ?? "";
   const collies = pcs.filter((pc) => paneOf(pc, COLLIE)), collie = useCollie(collies.length > 0);
   /** Which half somebody turned to since the pane beside the list was opened: that has it turned to its own. What is looked for is in Work. */
-  const [half, turnTo] = useState<{ at: string | undefined; collie: boolean } | null>(null), isCollies = collies.length > 0 && collie !== null && !word && (half && half.at === chosen ? half.collie : chosen?.endsWith(`|${COLLIE}`) === true);
+  const [half, turnTo] = useState<{ at: string | undefined; collie: boolean } | null>(null), isCollies = collies.length > 0 && collie !== null && !word && (half && half.at === chosen ? half.collie : chosen !== undefined && isCollie(chosen.slice(chosen.lastIndexOf("|") + 1)));
   /** Beside the list stands what the half has that somebody turns to, as they left it. A phone has the list alone. */
   const turn = (collie: boolean): void => {
     // what is looked for is in Work
     if (collie) setWanted(null);
     if (narrow) return turnTo({ at: chosen, collie });
-    const last = viewed().find((key) => collies.some((pc) => key === `${pc.address}|${COLLIE}`)), to = collie ? linkTo(pcAt(collies, last) ?? collies[0]!, COLLIE) : lastLooked(all, false);
+    const last = viewed().find((key) => collies.some((pc) => dogsOf(pc).some(({ id }) => key === `${pc.address}|${id}`))), to = collie ? last ? linkTo(pcAt(collies, last)!, last.slice(last.lastIndexOf("|") + 1)) : linkTo(collies[0]!, COLLIE) : lastLooked(all, false);
     // the half is that of what stands there then, also for whoever goes back
     turnTo(to ? null : { at: chosen, collie });
     if (to) go(to);

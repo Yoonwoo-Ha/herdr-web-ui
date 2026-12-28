@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, LoaderCircle, MessageSquareReply, TextSearch } from "lucide-react";
 import { type ComponentProps, memo, type MouseEvent, type PointerEvent, type Ref, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import { COLLIE, type Entry, type Pane } from "../../protocol/v1.ts";
+import { isCollie, type Entry, type Pane } from "../../protocol/v1.ts";
 import { nameOf as lastOf } from "../box/files.ts";
 import { useBackMeanwhile } from "../back.ts";
 import type { Drafts } from "../drafts.ts";
@@ -433,7 +433,7 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
   // the line that says so: the work it does now, or what led to its question
   const liveAt = live?.status === "blocked" ? stand.findLastIndex((row) => row.kind === "work" || (isMine(row) && !isUnread(row) && !isHeld(row))) : newestAt;
   // it waits for the first word of who may say it. A question of its own comes first
-  const empty = view && rows.length === 0, begins = empty && status !== "blocked" && drafts ? pane.agent : null, isCollie = pane.id === COLLIE;
+  const empty = view && rows.length === 0, begins = empty && status !== "blocked" && drafts ? pane.agent : null, ofCollie = isCollie(pane.id);
   const who = pane.agent && <p data-who className="mb-2 flex h-4.5 items-center gap-2 pl-1 text-xs font-medium tracking-tight text-dim"><Mark agent={pane.agent} size={13} tint="text-text" />{shortOf(pane.agent)}</p>;
   const note = "py-2 text-center text-sm text-dim", last = key === null ? undefined : seen.get(key), news = (newest !== undefined && newest.id !== last?.newest && nameOf(newest) !== last?.newest) || wrong.some((id) => !last?.wrong.includes(id));
   const down = useRef<HTMLDivElement>(null), [fits, setFits] = useState(true);
@@ -460,7 +460,7 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
           {!view && !failed && <p className={note}>{known ? t.loading : cut ?? t.connection[connection]}</p>}
           {failed && <p className={`${note} text-blocked`} role="alert">{t.chatFailed} <button type="button" className="min-h-11 px-2 font-medium text-accent" onClick={() => void reader.read()}>{t.tryAgain}</button></p>}
           {empty && !begins && <p className={note}>{t.empty}</p>}
-          {begins && <div className="py-6 text-center text-balance"><p className="text-[calc(1.375rem*var(--ui))]/tight font-semibold tracking-tight text-strong">{isCollie ? t.asksCollie : t.begins(shortOf(begins), lastOf(pane.folder))}</p><p className="mt-2 text-sm wrap-anywhere text-dim">{isCollie ? t.collieMay : `${pc.name} · ${pane.folder}`}</p></div>}
+          {begins && <div className="py-6 text-center text-balance"><p className="text-[calc(1.375rem*var(--ui))]/tight font-semibold tracking-tight text-strong">{ofCollie ? t.asksCollie : t.begins(shortOf(begins), lastOf(pane.folder))}</p><p className="mt-2 text-sm wrap-anywhere text-dim">{ofCollie ? t.collieMay : `${pc.name} · ${pane.folder}`}</p></div>}
           <div ref={content} onClickCapture={({ target }) => press(target as Element)} onPointerOver={point} onPointerLeave={() => { if (!touch.matches) setNear(null); }} onPointerDown={() => { selecting.current = getSelection()?.isCollapsed === false; }} onClick={tap}>
             {lines.map(({ row, within, out }, i) => {
               // whether the oldest one here begins its part is not known while there are older ones

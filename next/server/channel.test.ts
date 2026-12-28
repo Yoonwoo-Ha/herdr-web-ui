@@ -1,7 +1,7 @@
 import { afterEach, expect, it, setSystemTime, spyOn } from "bun:test";
 import { chmodSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Channel, type Place } from "./channel.ts";
+import { Channel, type Place, strangers } from "./channel.ts";
 import { born, collieFolder, runtimeFor, runtimeOf, until } from "./collie.fixture.ts";
 import { HAND_ON } from "./hands.ts";
 import type { Runtime } from "./runtime.ts";
@@ -119,6 +119,25 @@ runs("begins a new conversation at once where the program ends before anybody sa
   expect(JSON.parse(readFileSync(join(program.folder, "session.json"), "utf8"))).toMatchObject({ title: "next" });
 }, 30_000);
 
+runs("begins a new conversation where the terminal of the lost one closes by itself just as it is to be closed", async () => {
+  const program = there(), runtime = runtimeFor(program);
+  program.ends();
+  program.notes({ run: undefined, session: "one", title: "The one before", back: true });
+  let starts = 0;
+  const channel = channelIn(program, { ...runtime, async change(change, ...more) {
+    const done = await runtime.change(change, ...more);
+    if (change.do === "close_workspace") throw new Error("There is no such workspace");
+    return done;
+  }, type: async (...given) => {
+    if (++starts > 1) return runtime.type(...given);
+    const gone = Bun.spawn(["true"]);
+    await gone.exited;
+    writeFileSync(join(program.run(), "err"), "No conversation found with session ID: one\n");
+    writeFileSync(join(program.run(), "pid"), `${gone.pid}\n`);
+  } });
+  expect([await channel.say("next"), starts]).toEqual(["all", 2]);
+}, 30_000);
+
 runs("takes no program for one that has ended because nobody can tell when it began", async () => {
   const program = there(), runtime = runtimeFor(program);
   program.ends();
@@ -134,6 +153,12 @@ runs("takes no program for one that has ended because nobody can tell when it be
   expect(await channel.say("next")).toBe("all");
   expect([starts, channel.session]).toEqual([1, "one"]);
 }, 30_000);
+
+it("closes the home of every other Collie by its name, also of one that is not made yet, and never its own", () => {
+  const isShut = (home: string, path: string): boolean => strangers("/p/ovis-collies", home).some((pattern) => new Bun.Glob(`${pattern}/**`).match(path)), own = "/p/ovis-collies/collie-1a2b3c4d";
+  for (const other of ["1a2b3c4e", "0a2b3c4d", "ffffffff", "1a2b4c4d"]) expect([isShut(own, `/p/ovis-collies/collie-${other}/MEMORY.md`), isShut("/p/ovis-collie", `/p/ovis-collies/collie-${other}/MEMORY.md`)]).toEqual([true, true]);
+  expect([isShut(own, `${own}/MEMORY.md`), isShut("/p/ovis-collie", "/p/ovis-collie/MEMORY.md")]).toEqual([false, false]);
+});
 
 runs("asks before it hands anything on while news is still on its way, also where the person writes meanwhile", async () => {
   const program = there(), gate = Promise.withResolvers<void>();

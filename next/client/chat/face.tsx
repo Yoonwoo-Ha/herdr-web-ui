@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { t as notices } from "../card-words.ts";
 import { Broken } from "../broken.tsx";
 import { type Back, Composer } from "../composer.tsx";
-import { COLLIE, type Pane } from "../../protocol/v1-first.ts";
+import { isCollie, type Pane } from "../../protocol/v1-first.ts";
 import { type Draft, isSame } from "../drafts.ts";
 import { isCovered } from "../back.ts";
 import { go, led } from "../go.ts";
@@ -68,7 +68,7 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer, 
   const asks = questionIn(pc, pane.id), model = useModel(address, pane, reader, asks?.id);
   // what its program asks about a change made here its PC answers itself
   const question = asks && model.asks(asks.id) ? undefined : asks;
-  const terminal = useMemo(() => pane.id === COLLIE ? null : <a className="text-accent" href={linkTo(pc, pane.id, "terminal")} data-replace {...use(...viewed("terminal", "pane", pane.agent))}>{t.seeTerminal}</a>, [pc.address, pane.id, pane.agent?.id]);
+  const terminal = useMemo(() => isCollie(pane.id) ? null : <a className="text-accent" href={linkTo(pc, pane.id, "terminal")} data-replace {...use(...viewed("terminal", "pane", pane.agent))}>{t.seeTerminal}</a>, [pc.address, pane.id, pane.agent?.id]);
   // to go on, or to try again, is nothing to say to who has not begun
   const unsaid = useSyncExternalStore(reader.subscribe, () => reader.view()?.entries.length === 0);
   const chat = useRef<Shown>(null);

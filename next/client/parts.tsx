@@ -58,7 +58,7 @@ export const useUpdates = later(() => import("./updates.tsx"));
 
 /** The agent's mark; an unknown one has its first letter in a circle, a plain terminal its icon. */
 export function Mark({ agent, size = 18, tint = "" }: { agent: { id: string; name: string } | null; size?: number; tint?: string }) {
-  const usual = agent && MARKS.get(agent.id), others = useMarks(agent !== null && !usual), svg = usual || (agent && others?.MARKS.get(agent.id));
+  const usual = agent && MARKS.get(agent.id), others = useMarks(agent !== null && !usual), svg = usual || (agent && others && others.MARKS.get(agent.id.startsWith("collie-") && !others.MARKS.has(agent.id) ? "collie" : agent.id));
   const given = { className: `mark grid flex-none place-items-center overflow-hidden not-italic ${tint}`, style: { width: size, height: size }, "aria-hidden": true };
   if (svg) return <i {...given} dangerouslySetInnerHTML={{ __html: svg }} />;
   if (agent && !others) return <i {...given} />;

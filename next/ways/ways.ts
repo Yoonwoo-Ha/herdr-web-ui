@@ -15396,7 +15396,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await open("/pane/collie");
     await anew.click();
     await until(() => anew.isDisabled());
-    await page.getByRole("link", { name: /^Talk to Collie on 맥미니/ }).click();
+    await page.getByRole("link", { name: /^Collie 맥미니/ }).click();
     await until(() => anew.isEnabled());
     await page.evaluate("lose()");
     await Bun.sleep(500);

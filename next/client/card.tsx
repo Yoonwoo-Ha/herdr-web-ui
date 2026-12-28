@@ -1,5 +1,5 @@
 import { type PointerEvent, useLayoutEffect, useRef, useState } from "react";
-import { COLLIE, type Question } from "../protocol/v1-first.ts";
+import { isCollie, type Question } from "../protocol/v1-first.ts";
 import { t } from "./card-words.ts";
 import type { Sent } from "./outbox.ts";
 
@@ -83,8 +83,8 @@ export function saidOf({ state, what, unsure, held, waits, pane }: Sent): string
     case "expired": return waits ? waits === "before" ? t.messageKeptBefore : t.messageKept : answer ? t.answerExpired : unsure ? t.messageExpiredUnsure : held ? t.messageHeld : t.messageExpired;
     case "gone": return t.answerGone;
     case "refused": return t.answerRefused;
-    case "unclear": return pane === COLLIE ? t.unheard : answer ? t.answerUnclear : t.messageUnclear;
-    case "missing": return pane === COLLIE ? t.unwritten : t.messageMissing;
+    case "unclear": return isCollie(pane) ? t.unheard : answer ? t.answerUnclear : t.messageUnclear;
+    case "missing": return isCollie(pane) ? t.unwritten : t.messageMissing;
     case "delivered": return null;
   }
 }

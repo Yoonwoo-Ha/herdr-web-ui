@@ -5,7 +5,7 @@ import { isAbsolute, join } from "node:path";
 import type { Context } from "../protocol/context.ts";
 import { NO_CONNECTION, PAGE_HOST, PAGE_POLICY } from "../protocol/page.ts";
 import { Find, type Found, type Lined, Lines } from "../protocol/old-lines.ts";
-import { Again, type Agents, type AgentUpdates, AlertDevice, type AlertKey, AllowsChange, Answer, ConversationChange, AsideQuestion, type Begun, Change, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Event, type Failure, type Finds, type Handed, type HeldPages, Late, Later as Wish, type Load, LockChange, Look, Message, ModelChange, type Models, MOST_BYTES, Mute, type NamedFiles, Now, type OtherPc, type Pane, type Pc, type Piece, type Pin, PinChange, type Receipt, RunAgentUpdate, Seen, Stop, type Stopped, TakeBack, Tapped, Told, type Uploaded, type Work, type Worktrees, type Writing as Written, type Viewing, type Workspace } from "../protocol/v1.ts";
+import { Again, type Agents, type AgentUpdates, AlertDevice, type AlertKey, AllowsChange, Answer, COLLIE, CollieAbout, ConversationChange, AsideQuestion, type Begun, Change, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Event, type Failure, type Finds, type Handed, type HeldPages, isCollie, Late, Later as Wish, type Load, LockChange, Look, Message, ModelChange, NewCollie, type Models, MOST_BYTES, Mute, type NamedFiles, Now, type OtherPc, type Pane, type Pc, type Piece, type Pin, PinChange, type PutAway, type PutAways, type Receipt, RunAgentUpdate, Seen, Stop, type Stopped, TakeBack, Tapped, Told, type Uploaded, type Work, type Worktrees, type Writing as Written, type Viewing, type Workspace } from "../protocol/v1.ts";
 import { carried } from "./carried.ts";
 import { changes, patch, type Compared } from "./changes.ts";
 import { cutsOf, mayClose, mayEnd, refusesEnd, UNREAD } from "./closing.ts";
@@ -15,7 +15,7 @@ import { Asides } from "./aside.ts";
 import { Browsers, type Pages } from "./browser.ts";
 import { Refusal } from "./ask.ts";
 import { Chats } from "./chats.ts";
-import type { Collie } from "./collie.ts";
+import type { Collies } from "./collie.ts";
 import { type Begins, BY_CHANGE, type Counts, delivered, isPressed } from "./counts.ts";
 import { Far } from "./far.ts";
 import { Files, MOST_EDITED, Refused, revoked } from "./files.ts";
@@ -163,6 +163,7 @@ const BY_GIT = [["no_commits", /invalid reference: HEAD$/m], ["bad_branch", /is 
 const HOSTS = { "content-type": "text/html; charset=utf-8", "content-security-policy": PAGE_POLICY, [NO_CONNECTION[0]]: NO_CONNECTION[1], "cache-control": "no-cache", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin" };
 /** What is read or written on this PC's own disk. */
 const DISK = /^\/v1\/(?:worktrees|files|load|limits|updates|panes\/[^/]+\/(?:files|pieces|changes|commands|model))$/;
+const COLLIES = /^\/v1\/collies(?:\/([^/]+)(\/gone)?)?$/;
 /** Between two looks whether what a new agent asked is answered. */
 const ASKED_MS = 1_000;
 const PANE = /^\/v1\/panes\/([^/]+)\/(?:(answer|message|allows|conversation|stop|now|later|files|pieces|seen|terminal|browser(?:\/pieces)?|find|lines|commands|changes|model|aside|writing|work|handed|view)|chat(?:\/([^/]+)(?:\/(\d+))?)?)$/;
@@ -171,7 +172,7 @@ const PANE = /^\/v1\/panes\/([^/]+)\/(?:(answer|message|allows|conversation|stop
  * The new Ovis on this PC. The old host serves it at its own port and decides who gets in (apps/host/routes/next-routes.ts).
  * `folder` is where it keeps what must outlive it; without one nothing does. Alerts need it and the `host`. `collie`: whose `runtime`, `chats` and `questions` those given are, where there is one.
  */
-export function createNext(runtime: Runtime, folder: string | null = null, host: Host | null = null, chats = new Chats(runtime), questions = new Questions(runtime, chats), list = new List(runtime, runtime.elsewhere ?? hostname(), 1_000, chats, questions, new Rests(runtime, chats, folder && join(folder, "next-seen.json")), folder && host ? new Limits(folder, () => host.usage() ?? list.wantsLimits ? host.hidden() : null, () => host.order()) : null, host ? (pane) => ({ ...host.muted(pane) && { quiet: true }, finish: host.finish(pane), parent: host.starter?.(pane), context: host.context?.(pane), plan: host.plan?.(pane), page: host.page?.(pane), handed: host.handed?.(pane) }) : undefined, host ? () => ({ run: host.run(), server: host.server(), others: host.others(), usage: host.usage(), stopped: host.stopped?.offers(), settings: host.settings?.(), only_marks: host.onlyMarks?.() || undefined, pins: host.pins?.all(), ...host.pages && { browses: true, pages: held(host.pages), glances: true } }) : undefined, () => host?.pulls?.() ?? true, new Locks(folder && join(folder, "next-locks"), () => host?.locked?.() ?? [])), collie: Collie | null = null): Next {
+export function createNext(runtime: Runtime, folder: string | null = null, host: Host | null = null, chats = new Chats(runtime), questions = new Questions(runtime, chats), list = new List(runtime, runtime.elsewhere ?? hostname(), 1_000, chats, questions, new Rests(runtime, chats, folder && join(folder, "next-seen.json")), folder && host ? new Limits(folder, () => host.usage() ?? list.wantsLimits ? host.hidden() : null, () => host.order()) : null, host ? (pane) => ({ ...host.muted(pane) && { quiet: true }, finish: host.finish(pane), parent: host.starter?.(pane), context: host.context?.(pane), plan: host.plan?.(pane), page: host.page?.(pane), handed: host.handed?.(pane) }) : undefined, host ? () => ({ run: host.run(), server: host.server(), others: host.others(), usage: host.usage(), stopped: host.stopped?.offers(), settings: host.settings?.(), only_marks: host.onlyMarks?.() || undefined, pins: host.pins?.all(), ...host.pages && { browses: true, pages: held(host.pages), glances: true } }) : undefined, () => host?.pulls?.() ?? true, new Locks(folder && join(folder, "next-locks"), () => host?.locked?.() ?? [])), collie: Collies | null = null): Next {
   const counts = host?.counts, files = new Files([...folder ? [folder] : [], ...host?.kept ?? []]), there = runtime.exec && new FilesThere(runtime.exec);
   const lent = host?.pages && folder ? new Lent(join(folder, "next-page-files")) : null;
   const browsers = host?.pages && new Browsers(host.pages, async (pane, path) => {
@@ -526,6 +527,34 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     return new Response(null, { status: 204 });
   }
 
+  /** The Collies: one more, another name for one, one less, and those that were put away. */
+  async function dogs(request: Request, id: string | undefined, goes: boolean, drives: boolean): Promise<Response> {
+    if (!collie) return failure(404, "not_found", "There is no Collie here");
+    if (request.method === "GET" && id === undefined) return Response.json({ away: collie.away } satisfies PutAways, { headers: { "cache-control": "no-store" } });
+    if (request.method !== "POST") return failure(405, "method_not_allowed", "Use POST");
+    if (!drives) return failure(403, "read_only", "This device can only watch");
+    const body = goes ? null : await request.json().catch(() => null);
+    try {
+      if (id === undefined) {
+        const given = NewCollie.safeParse(body);
+        if (!given.success) return failure(400, "invalid", "A Collie needs a name of one line, up to 40 signs, and a purpose of up to 500");
+        const made = await collie.make(given.data);
+        return made === "working" ? failure(409, "working", "Another Collie is at work") : Response.json(made satisfies Changed);
+      }
+      if (goes && id === COLLIE) return failure(400, "invalid", "The first Collie stays");
+      if (goes) {
+        if (!collie.has(id) && !collie.away.some((one) => one.id === id)) return failure(404, "gone", "This Collie is not there any more");
+        const went = await collie.putAway(id);
+        return typeof went === "string" ? failure(409, went, went === "working" ? "It is still working" : "It waits for an answer") : Response.json(went satisfies PutAway);
+      }
+      if (!collie.has(id)) return failure(404, "gone", "This Collie is not there any more");
+      const given = CollieAbout.safeParse(body);
+      if (!given.success) return failure(400, "invalid", "A Collie needs a name of one line, up to 40 signs, and a purpose of up to 500");
+      collie.change(id, given.data);
+      return Response.json({ pane: id } satisfies Changed);
+    } catch (error) { return failure(500, "failed", error instanceof Error ? error.message : String(error)); } finally { void list.refresh(); }
+  }
+
   /** What a page went on without, for who looks into the log. */
   async function late(request: Request, drives: boolean): Promise<Response> {
     const given = Late.safeParse(await request.json().catch(() => null)).data;
@@ -629,11 +658,14 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
         host?.here?.(here());
         return new Response(null, { status: 204 });
       }
+      const ofCollies = COLLIES.exec(pathname);
+      if (ofCollies) return dogs(request, ofCollies[1], ofCollies[2] !== undefined, types);
       const [found, id, what, entry, n] = PANE.exec(pathname) ?? [];
       if (!found) return failure(404, "not_found", `There is no ${pathname}`);
       if (what === "browser" && !browsers || what === "browser/pieces" && !lent) return failure(404, "not_found", "No web pages are shown on this PC");
       if (what === "terminal" || what === "browser") return failure(426, "upgrade_required", "This is a WebSocket, whose address says who looks and with what room");
       const pane = decodeURIComponent(id!);
+      if (isCollie(pane) && !collie?.has(pane)) return failure(404, "gone", "This Collie is not there any more");
       if (what === "changes") return use("GET") ?? changed(pane, searchParams);
       if (n !== undefined) return use("GET") ?? picture(request, pane, entry!, Number(n), searchParams);
       if (entry === "search") return use("GET") ?? search(pane, searchParams);
