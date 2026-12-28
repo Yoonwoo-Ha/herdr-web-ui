@@ -115,6 +115,7 @@ for (const { name, here, start } of LIVE) it.skipIf(!here)(`${name}: panes chang
   expect(await shown()).toEqual(["shop: (d|(c/a))", "till: b"]);
   // who looks at herdr's own window stays where they are
   expect(await inFront()).toBe(front);
+  if (runtime.kind === "herdr") expect((await runtime.read()).front).toBe(made[1]!);
   expect(await runtime.change({ do: "swap", pane: made[3]!, with: made[1]! }).then(() => null, (error: Error) => error.message)).not.toBeNull();
 
   // what runs in it goes on

@@ -20,6 +20,7 @@ export interface Reading {
   /** As in `Pc`, where the runtime knows of it. */
   logout?: Pc["logout"];
   lost?: Pc["lost"];
+  front?: Pc["front"];
 }
 
 /** What a runtime says now of the agent in one pane. */

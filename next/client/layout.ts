@@ -13,6 +13,11 @@ const PATIENCE_MS = 30_000;
 /** Git writes a large checkout, or deletes one, as long as a PC lets one request take. */
 const GIT_MS = 60_000;
 
+/** The changes that are on their way from this window, each by its PC, and the panes that they made not long ago. */
+const asked: string[] = [], made = new Set<string>();
+/** Whether `pane` of that PC may be in front in herdr's own window because of what was asked for here, whose answer leads there itself (follow-focus.ts). */
+export const isOurs = (address: string, pane: string): boolean => asked.includes(address) || made.has(`${address}|${pane}`);
+
 /** Why a change is not even asked for, or null. */
 let refuses = (_address: string, _wanted: Change): string | null => null;
 export const guardWith = (by: typeof refuses): void => { refuses = by; };
@@ -22,6 +27,19 @@ export async function change(address: string, wanted: Change): Promise<Outcome> 
   // whichever way it was asked for
   const why = refuses(address, wanted);
   if (why !== null) return { failed: why };
+  asked.push(address);
+  const outcome = await request(address, wanted), ends = (): void => void asked.splice(asked.indexOf(address), 1);
+  // the PC may do it yet
+  if ("unsure" in outcome) setTimeout(ends, 10_000); else ends();
+  if ("pane" in outcome && outcome.pane !== null) {
+    const pane = `${address}|${outcome.pane}`;
+    made.add(pane);
+    setTimeout(() => made.delete(pane), 10_000);
+  }
+  return outcome;
+}
+
+async function request(address: string, wanted: Change): Promise<Outcome> {
   try {
     const answer = await fetch(`${address}/v1/layout`, { method: "POST", body: JSON.stringify(wanted), signal: within(wanted.do.endsWith("_worktree") || "base" in wanted ? GIT_MS : PATIENCE_MS) });
     // no PC has heard of it

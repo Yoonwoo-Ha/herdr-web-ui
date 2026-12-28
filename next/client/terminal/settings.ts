@@ -100,6 +100,8 @@ export const terminalSettings = {
   get tapsPaste(): boolean { return chosen("ovis:terminal-double-tap-paste", false); },
   /** Who has herdr's own window beside Ovis gets a terminal back there while it is not used here. */
   get shares(): boolean { return all["releasePaneAway"] === true; },
+  /** And what is brought to the front in that window shows here too (follow-focus.ts). */
+  get follows(): boolean { return all["followHerdrFocus"] === true; },
   /** Codex marks and scrolls by itself what the mouse is drawn over. */
   get codexDrag(): boolean { return all["codexDrag"] === true; },
   /** With a line to type in, the key bar stands behind a button beside that line. */

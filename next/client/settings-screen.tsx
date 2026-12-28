@@ -237,7 +237,7 @@ function TerminalPage({ w, own, pcs, phone, found }: { w: SettingsWords; own: Pc
       <Found text={[w.rows.keyBar.label, w.rows.keyBar.help]}><BarPicture /></Found>
       <Row icon={Keyboard} label={w.rows.keyBar.label} help={w.rows.keyBar.help} undo={turned.length > 0 && (() => { for (const [key] of turned) set(key, false, own); })}><a href={KEY_BAR} onClick={found} className={`${BTN} flex-none whitespace-nowrap`}>{o.editKeyBar}</a></Row>
       {looksFor && touch && <BarSwitches w={w} own={own} />}
-      {hasHerdr && <Row icon={AppWindow} label={herdrWindow.label} help={herdrWindow.help} wide undo={terminalSettings.shares && (() => set("releasePaneAway", false, own))}><Segmented label={herdrWindow.label} value={terminalSettings.shares ? "alongside" : "separate"} options={(["separate", "alongside"] as const).map((value) => ({ value, label: herdrWindow.options[value] }))} onChange={(v) => { set("releasePaneAway", v === "alongside", own); set("followHerdrFocus", false, own); }} /></Row>}
+      {hasHerdr && <Row icon={AppWindow} label={herdrWindow.label} help={herdrWindow.help} wide undo={terminalSettings.shares && (() => set("releasePaneAway", false, own))}><Segmented label={herdrWindow.label} value={!terminalSettings.shares ? "separate" : terminalSettings.follows ? "follow" : "alongside"} options={(["separate", "alongside", "follow"] as const).map((value) => ({ value, label: herdrWindow.options[value] }))} onChange={(v) => { set("releasePaneAway", v !== "separate", own); set("followHerdrFocus", v === "follow", own); }} /></Row>}
     </Card>
     <Fold title={w.more}><Card group="terminal-more">
       {flip(ClipboardCopy, r.clipboard, h.clipboard, "paneClipboard", terminalSettings.copies, true)}
