@@ -3890,7 +3890,7 @@ export const TERMINAL_WAYS: Ways = {
     equal(pc.terminal("lined").typed, "");
   } },
 
-  "what is no keyboard is not taken for one while somebody types: two fingers that draw the page larger, its zoom, and a window that is shorter for a moment": { size: { width: 390, height: 844 }, async walk({ page, pc, open }) {
+  "two fingers that draw the page larger and its zoom are taken for no keyboard while somebody types, and a window that is shorter for a moment leaves the terminal as large as it is": { size: { width: 390, height: 844 }, async walk({ page, pc, open }) {
     const terminal = pc.terminal("pay"), isUp = (): Promise<boolean> => page.evaluate(() => document.documentElement.hasAttribute("data-keyboard"));
     const shows = (height: number, scale: number): Promise<void> => page.evaluate(([height, scale]) => {
       for (const [name, value] of [["height", height], ["scale", scale]] as const) Object.defineProperty(visualViewport, name, { configurable: true, get: () => value });
@@ -3913,7 +3913,7 @@ export const TERMINAL_WAYS: Ways = {
     // an iPad does so for a moment as a key of a keyboard of its own is pressed
     await shows(500, 1);
     await shows(844, 1);
-    ok(!await isUp(), "a moment is taken for it");
+    ok(!await isUp(), "a moment is still taken for it");
     await page.waitForTimeout(300);
     deepEqual(terminal.sizes, sizes);
     ok(await typing(page), "the keyboard went elsewhere");
