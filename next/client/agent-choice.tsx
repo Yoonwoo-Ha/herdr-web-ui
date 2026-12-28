@@ -14,7 +14,8 @@ export function AgentChoice({ label, plain, waits, agents, value, className, add
   useBack(() => setOpen(false), open && handy());
   return (
     <Select.Root value={value} items={all.map(({ id, name }) => ({ value: id, label: name }))} open={open} onOpenChange={setOpen} onValueChange={(next) => { if (next === ADD) add.go(); else if (next !== null) onChange(next); }}>
-      <Select.Trigger data-first aria-label={label} className={`${className} flex items-center gap-2 text-left`}>
+      {/* its words are drawn anew as the agents come: a press on them in that moment is one on the button all the same */}
+      <Select.Trigger data-first aria-label={label} className={`${className} flex items-center gap-2 text-left *:pointer-events-none`}>
         {chosen ? <>{mark(chosen)}<span className="min-w-0 flex-1 truncate">{chosen.name}</span></> : <span className="min-w-0 flex-1 truncate text-dim">{waits}</span>}
         <Select.Icon className="flex-none text-dim"><ChevronDown size={16} aria-hidden="true" /></Select.Icon>
       </Select.Trigger>

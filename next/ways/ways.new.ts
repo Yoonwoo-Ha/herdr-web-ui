@@ -162,6 +162,18 @@ export const NEW_WAYS: Ways = {
     equal(await chat.count(), 0);
   } },
 
+  "a press on the choice of the agent opens it though its words are drawn anew in that moment": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const choice = page.getByRole("combobox", { name: "Agent", exact: true });
+    await open("/new/checkout");
+    await until(async () => (await choice.innerText()).trim() === "Shell");
+    // as when the agents come right then, between the two signs that a browser gives of one press
+    await choice.evaluate((choice) => { choice.addEventListener("pointerdown", () => { for (const words of choice.children) words.replaceWith(words.cloneNode(true)); }, { once: true }); });
+    await choice.click();
+    await see(page.getByRole("option", { name: "Codex", exact: true }));
+    equal(await choice.getAttribute("aria-expanded"), "true");
+  } },
+
   "a link fills the form of new work, says so, and begins nothing": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const popup = page.getByRole("dialog", { name: /^New workspace/ }), name = field(page, "Optional workspace label"), folder = field(page, "Directory"), told = popup.getByRole("status"), begun = (): number => pc.layouts.length;
