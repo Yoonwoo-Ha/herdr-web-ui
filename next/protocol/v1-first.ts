@@ -405,6 +405,6 @@ export type Receipt = z.infer<typeof Receipt>;
 export const Changed = z.object({ pane: z.nullable(id) });
 export type Changed = z.infer<typeof Changed>;
 
-/** Every refusal of a request, with an HTTP status that fits. `message` is for a person, in English. */
-export const Failure = z.object({ error: z.object({ code: z.string(), message: z.string(), files: z.optional(z.array(z.string())), more: z.optional(z.boolean()) }) });
+/** Every refusal of a request, with an HTTP status that fits. `message` is for a person, in English. `pane`: a change made that one all the same, but could start nothing in it. */
+export const Failure = z.object({ error: z.object({ code: z.string(), message: z.string(), files: z.optional(z.array(z.string())), more: z.optional(z.boolean()), pane: z.optional(id) }) });
 export type Failure = z.infer<typeof Failure>;

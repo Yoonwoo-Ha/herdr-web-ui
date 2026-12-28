@@ -129,8 +129,8 @@ export interface Host {
   alerts?: { subscribed(device: AlertDevice, owner: string | null): void; unsubscribed(endpoint: string): void; told(endpoint: string, pane: string, pc: string | null): boolean; tell(endpoint: string, pane: string, pc: string | null): void; busy(): boolean };
 }
 
-const failure = (status: number, code: string, message: string): Response =>
-  Response.json({ error: { code, message } } satisfies Failure, { status });
+const failure = (status: number, code: string, message: string, more: Pick<Failure["error"], "pane"> = {}): Response =>
+  Response.json({ error: { code, message, ...more } } satisfies Failure, { status });
 
 /** So long after a device said that somebody uses Ovis there, nothing calls. It says so again every 30 seconds. */
 const HERE_MS = 45_000;
@@ -358,7 +358,8 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
   async function change(request: Request, until: Until | undefined): Promise<Response> {
     const access = new AbortController(), over = until?.(() => access.abort());
     // the workspace or the tab is there, also where no agent could be started in it
-    const counted: Runtime = { ...inOrder, async change(wanted, signal) { const pane = await inOrder.change(wanted, signal), use = BY_CHANGE[wanted.do]; if (use) counts?.used(request, [use]); return pane; } };
+    let made: string | null = null;
+    const counted: Runtime = { ...inOrder, async change(wanted, signal) { const pane = made = await inOrder.change(wanted, signal), use = BY_CHANGE[wanted.do]; if (use) counts?.used(request, [use]); return pane; } };
     try {
       const wanted = Change.safeParse(await request.json().catch(() => null));
       if (!wanted.success) return failure(400, "invalid", "This is no change of a layout");
@@ -381,7 +382,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
       const cuts = error instanceof Refusal ? cutsOf(error.kind) : undefined;
       if (cuts) return failure(409, cuts, (error as Refusal).message);
       const why = (error instanceof Error ? error.message : String(error)).replace(/^worktree\.\w+: /, ""), kind = error instanceof Refusal ? error.kind : undefined;
-      return failure(409, BY_GIT.find(([, words]) => words.test(why) || (kind && words.test(kind)))?.[0] ?? "not_done", why);
+      return failure(409, BY_GIT.find(([, words]) => words.test(why) || (kind && words.test(kind)))?.[0] ?? "not_done", why, made === null ? {} : { pane: made });
     } finally {
       over?.();
       // what is being read since before the change does not have it

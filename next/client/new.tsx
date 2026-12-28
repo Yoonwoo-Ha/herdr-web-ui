@@ -28,6 +28,7 @@ import { Mark, matching, shortOf, TOOL } from "./parts.tsx";
 import { isSaid, type PcView } from "./pc.ts";
 import { agentsFace, beginsIn, isOn, linkTo, linkToNew, ownOf, paneOf, pcOf, panesOf, shownOf, workspacesOf } from "./pcs.ts";
 import { recall, remember } from "./remember.ts";
+import { countOf } from "./run.ts";
 import { saved, settingsVersion, subscribeSettings, touch } from "./settings.ts";
 import { startsWith } from "./starts.ts";
 import { fetch, HOME, isOwn, NARROW, screenAt, SERVED } from "./way.ts";
@@ -43,19 +44,19 @@ const AGENT = "ovis:new-session-agent";
 const AGENT_BEFORE = "ovis:next-agent";
 const WORDS = {
   en: { allAgents: "All", newIn: (name: string) => `New tab · ${name}`, newWorkspace: "New workspace", earlierIn: (name: string) => `Earlier sessions · ${name}`, startedIn: "Sessions started in", readingSessions: "Reading sessions…", group: "Group", whereGrouped: "Where the Agents list shows it", pc: "PC", folder: "Directory", browse: "Browse", recentFolders: "Recent folders", agent: "Agent", onlyTerminal: "Shell", lookingForAgents: "Looking for the agents on this PC…", goneWorkspace: "This workspace is not open any more.", fromLink: "Filled in by a link. Look it over: nothing starts before you press Start.", linkLeft: "Some of what the link says does not fit here and was left out.", linkNoFolder: "The link's folder cannot be opened on this PC. Choose another one.", linkNoAgent: (agent: string) => `The link asks for ${agent}, which is not on this PC. Choose who is to do it.`,
-    goOnWith: "Go on with an earlier conversation", openNow: "open now", start: "Start", startAnyway: "Start all the same", starting: "Starting…", maybeStarted: "No answer from the PC. It may have started all the same: look in the list first.", startedBefore: "The start before this one got no answer from the PC. It may have begun: look in the list first.",
+    goOnWith: "Go on with an earlier conversation", openNow: "open now", start: "Start", startAnyway: "Start all the same", openThat: "Open terminal", starting: "Starting…", maybeStarted: "No answer from the PC. It may have started all the same: look in the list first.", startedBefore: "The start before this one got no answer from the PC. It may have begun: look in the list first.",
     firstMessage: "First message (optional)", tellFirst: "What should it do? It starts with this.", model: "Model", effort: "Effort", permissions: "Permissions", usual: "Agent default", once: "This launch only", startsWith: (how: string) => `Starts with ${how}, as in your settings.`, workspaceName: "Optional workspace label", tabName: "Tab name (optional)", noFolders: "No folders here.", noneSo: (part: string) => `No folder here has “${part}” in its name.`, nameFirst: "Make the new folder first, or cancel it.", home: "Home folder", findFolder: "Filter folders", useFolder: "Use this folder", addAgent: "Add another agent…",
     may: { on: "Run without asking", acceptEdits: "Accept edits", auto: "Auto", plan: "Plan", dontAsk: "Don't ask", bypassPermissions: "Bypass permissions", readOnly: "Read only", fullAccess: "Full access" } },
   ja: { allAgents: "すべて", newIn: (name: string) => `新しいタブ · ${name}`, newWorkspace: "新しいワークスペース", earlierIn: (name: string) => `以前のセッション · ${name}`, startedIn: "セッションを開始したフォルダー:", readingSessions: "セッションを読み込み中…", group: "グループ", whereGrouped: "エージェント一覧でまとめて表示するグループ", pc: "PC", folder: "作業フォルダー", browse: "参照", recentFolders: "最近のフォルダー", agent: "エージェント", onlyTerminal: "シェル", lookingForAgents: "この PC のエージェントを探しています…", goneWorkspace: "このワークスペースはもう開いていません。", fromLink: "リンクの内容を入力しました。確認してください。「開始」を押すまで何も始まりません。", linkLeft: "リンクの内容の一部は、ここに合わないため省きました。", linkNoFolder: "リンクのフォルダーをこの PC で開けません。別のフォルダーを選んでください。", linkNoAgent: (agent: string) => `リンクが指定する ${agent} はこの PC にありません。担当するエージェントを選んでください。`,
-    goOnWith: "以前の会話を続ける", openNow: "開いています", start: "開始", startAnyway: "それでも開始", starting: "開始しています…", maybeStarted: "PC から応答がありません。すでに開始している可能性があるので、先に一覧を確認してください。", startedBefore: "この前の開始に PC が応答していません。すでに開始している可能性があるので、先に一覧を確認してください。",
+    goOnWith: "以前の会話を続ける", openNow: "開いています", start: "開始", startAnyway: "それでも開始", openThat: "ターミナルを開く", starting: "開始しています…", maybeStarted: "PC から応答がありません。すでに開始している可能性があるので、先に一覧を確認してください。", startedBefore: "この前の開始に PC が応答していません。すでに開始している可能性があるので、先に一覧を確認してください。",
     firstMessage: "最初のメッセージ（任意）", tellFirst: "何を任せますか？ この内容で開始します。", model: "モデル", effort: "推論レベル", permissions: "権限", usual: "エージェントの既定", once: "今回の起動のみ", startsWith: (how: string) => `設定どおり「${how}」で開始します。`, workspaceName: "ワークスペース名（任意）", tabName: "タブ名（任意）", noFolders: "ここにはフォルダーがありません。", noneSo: (part: string) => `名前に「${part}」を含むフォルダーはここにありません。`, nameFirst: "先に新しいフォルダーを作成するか、キャンセルしてください。", home: "ホームフォルダー", findFolder: "フォルダーを絞り込む", useFolder: "このフォルダーを使用", addAgent: "別のエージェントを追加…",
     may: { on: "確認せずに実行", acceptEdits: "編集を自動で許可", auto: "自動", plan: "計画", dontAsk: "確認しない", bypassPermissions: "権限確認をスキップ", readOnly: "読み取り専用", fullAccess: "フルアクセス" } },
   zh: { allAgents: "全部", newIn: (name: string) => `新建标签页 · ${name}`, newWorkspace: "新建工作区", earlierIn: (name: string) => `之前的会话 · ${name}`, startedIn: "启动会话的文件夹：", readingSessions: "正在读取会话…", group: "分组", whereGrouped: "在 Agent 列表中归入的分组", pc: "电脑", folder: "工作目录", browse: "浏览", recentFolders: "最近的文件夹", agent: "Agent", onlyTerminal: "Shell", lookingForAgents: "正在查找此电脑上的 Agent…", goneWorkspace: "此工作区已关闭。", fromLink: "已按链接填写。请先检查：按“开始”之前不会启动任何内容。", linkLeft: "链接中的部分内容不适用于此处，已省略。", linkNoFolder: "无法在此电脑上打开链接指定的文件夹。请选择其他文件夹。", linkNoAgent: (agent: string) => `链接指定的 ${agent} 不在此电脑上。请选择由谁来执行。`,
-    goOnWith: "继续之前的对话", openNow: "已打开", start: "开始", startAnyway: "仍要开始", starting: "正在开始…", maybeStarted: "电脑没有响应。它可能已经开始，请先查看列表。", startedBefore: "电脑没有响应上一次开始。它可能已经开始，请先查看列表。",
+    goOnWith: "继续之前的对话", openNow: "已打开", start: "开始", startAnyway: "仍要开始", openThat: "打开终端", starting: "正在开始…", maybeStarted: "电脑没有响应。它可能已经开始，请先查看列表。", startedBefore: "电脑没有响应上一次开始。它可能已经开始，请先查看列表。",
     firstMessage: "第一条消息（可选）", tellFirst: "要让它做什么？它会从这条消息开始。", model: "模型", effort: "推理强度", permissions: "权限", usual: "Agent 默认", once: "仅本次启动", startsWith: (how: string) => `按你的设置，以“${how}”开始。`, workspaceName: "工作区名称（可选）", tabName: "标签页名称（可选）", noFolders: "此处没有文件夹。", noneSo: (part: string) => `此处没有名称包含“${part}”的文件夹。`, nameFirst: "请先创建新文件夹，或取消。", home: "主文件夹", findFolder: "筛选文件夹", useFolder: "使用此文件夹", addAgent: "添加其他 Agent…",
     may: { on: "不询问直接运行", acceptEdits: "自动接受编辑", auto: "自动", plan: "计划", dontAsk: "不询问", bypassPermissions: "跳过权限检查", readOnly: "只读", fullAccess: "完全访问" } },
   ko: { allAgents: "전체", newIn: (name: string) => `새 탭 · ${name}`, newWorkspace: "새 워크스페이스", earlierIn: (name: string) => `이전 세션 · ${name}`, startedIn: "세션을 시작한 폴더:", readingSessions: "세션 읽는 중…", group: "그룹", whereGrouped: "에이전트 목록에서 묶어 표시할 그룹", pc: "PC", folder: "작업 폴더", browse: "찾아보기", recentFolders: "최근 폴더", agent: "에이전트", onlyTerminal: "Shell", lookingForAgents: "이 PC에 있는 에이전트를 찾는 중…", goneWorkspace: "이 워크스페이스는 이제 없어요.", fromLink: "링크에 적힌 대로 채웠어요. 먼저 확인하세요. 시작을 누르기 전에는 아무것도 시작되지 않아요.", linkLeft: "링크에 적힌 것 중 여기에 맞지 않는 것은 뺐어요.", linkNoFolder: "링크에 적힌 폴더를 이 PC에서 열 수 없어요. 다른 폴더를 고르세요.", linkNoAgent: (agent: string) => `링크에 적힌 ${agent}이(가) 이 PC에 없어요. 누가 할지 고르세요.`,
-    goOnWith: "이전 대화 이어서 하기", openNow: "열려 있음", start: "시작", startAnyway: "그래도 시작", starting: "시작하는 중…", maybeStarted: "PC가 답하지 않았어요. 그래도 시작됐을 수 있으니 먼저 목록을 보세요.", startedBefore: "이보다 먼저 시작한 작업에 PC가 답하지 않았어요. 시작됐을 수 있으니 먼저 목록을 보세요.",
+    goOnWith: "이전 대화 이어서 하기", openNow: "열려 있음", start: "시작", startAnyway: "그래도 시작", openThat: "터미널 열기", starting: "시작하는 중…", maybeStarted: "PC가 답하지 않았어요. 그래도 시작됐을 수 있으니 먼저 목록을 보세요.", startedBefore: "이보다 먼저 시작한 작업에 PC가 답하지 않았어요. 시작됐을 수 있으니 먼저 목록을 보세요.",
     firstMessage: "첫 메시지 (선택)", tellFirst: "무엇을 시킬까요? 이 말로 바로 시작해요.", model: "모델", effort: "추론 강도", permissions: "권한", usual: "에이전트 기본값", once: "이번 실행에만", startsWith: (how: string) => `설정해 둔 대로 ${how}로 시작해요.`, workspaceName: "워크스페이스 이름 (선택)", tabName: "탭 이름 (선택)", noFolders: "여기에는 폴더가 없어요.", noneSo: (part: string) => `이름에 “${part}”이(가) 들어간 폴더가 여기에 없어요.`, nameFirst: "새 폴더를 먼저 만들거나 취소하세요.", home: "홈 폴더", findFolder: "폴더 검색", useFolder: "이 폴더 사용", addAgent: "다른 에이전트 추가…",
     may: { on: "묻지 않고 실행", acceptEdits: "편집 자동 허용", auto: "자동", plan: "계획", dontAsk: "묻지 않기", bypassPermissions: "권한 확인 건너뛰기", readOnly: "읽기 전용", fullAccess: "전체 권한" } },
 }[language];
@@ -192,7 +193,7 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
   // the one that was started last may not be on this PC, and then it is a plain terminal, as in today's Ovis; null until that is known
   const agent = picked === "" ? "" : agents === null ? null : agents.some(({ id }) => id === picked) ? picked : "";
   // `maybe`: what nobody answered for. It is begun once more only as it was, and by somebody who was told
-  const [state, setState] = useState<{ sending?: true; /** What is done just now, where that takes several. */ step?: string; pane?: string; /** Not every PC tells at once that an agent runs there. */ agent?: boolean; /** The start that what was typed since is for. */ as?: string | undefined; failed?: string; maybe?: Change }>({});
+  const [state, setState] = useState<{ sending?: true; /** What is done just now, where that takes several. */ step?: string; pane?: string; /** Not every PC tells at once that an agent runs there. */ agent?: boolean; /** The start that what was typed since is for. */ as?: string | undefined; failed?: string; /** The pane that stands open though nothing was started in it: once more would make a second one. */ open?: string | undefined; /** The count its id is of. */ run?: string | undefined; /** What that was made for. */ made?: Change; maybe?: Change }>({});
   /** What was begun here before may have been: whoever begins now is told so first, also in a form that was opened anew. */
   const unsure = useSyncExternalStore(hear, () => ofForm(begun).some((one) => isOut(one) && one.of === subject(writtenIn(begun)))), before = useSyncExternalStore(hear, () => ofForm(begun).some((one) => isOut(one) && !one.told));
   /** Somebody waits in it for the answer, and so writes nothing else there. */
@@ -228,6 +229,9 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
     const link = linkTo(pc, made!, state.agent ? agentsFace() : undefined);
     go(link, true, state.as !== undefined && ahead?.leadTo(`${pc.address}/v1/panes/${encodeURIComponent(made!)}`, state.as, screenAt(link)) === false, undefined, true);
   });
+  // a runtime that was started anew may have given its id to another one
+  const count = countOf(pc), isOver = state.open !== undefined && state.run !== undefined && count !== undefined && count !== state.run;
+  useLayoutEffect(() => { if (isOver) setState({}); }, [isOver]);
   // whoever waits for the answer sees it, as in today's Ovis: only Back leads away before
   useLayoutEffect(() => { setBusy(starting); return () => setBusy(false); }, [starting]);
   // one that ended at once is never told of
@@ -312,7 +316,7 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
     // but for what was written since, by somebody who came back meanwhile
     const kept = "pane" in outcome && draftOf(begun);
     if (kept && change.do === "new_worktree" && git === null) { if (kept.branch.trim() === change.branch) keepDraft(begun, null); } else if (kept && kept === drafted) keepDraft(begun, { ...kept, agent: undefined });
-    setState("unsure" in outcome ? { maybe: change } : "failed" in outcome ? { failed: treeWords.whyNot[outcome.code ?? ""] ?? outcome.failed, ...again } : { pane: outcome.pane ?? "", agent: "start" in change && change.start !== undefined, as });
+    setState("unsure" in outcome ? { maybe: change } : "failed" in outcome ? { failed: treeWords.whyNot[outcome.code ?? ""] ?? outcome.failed, ...outcome.open !== undefined && { open: outcome.open, run: countOf(pc), made: change }, ...again } : { pane: outcome.pane ?? "", agent: "start" in change && change.start !== undefined, as });
   };
   const begin = (chosen: Start | undefined): void => void start({ ...from && tree ? { do: "new_worktree", workspace: from.id, branch: planned.branch.trim(), ...planned.base.trim() && { base: planned.base.trim() } } : workspace ? { do: "new_tab", workspace: workspace.id, ...folder ? { folder } : {} } : { do: "new_workspace", folder }, ...(tree ? treeName(planned) : name).trim() ? { name: (tree ? treeName(planned) : name).trim() } : {}, ...chosen ? { start: chosen } : {} });
 
@@ -355,6 +359,7 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
       pressedStart.current = false;
       // one that is there is opened from its row, and not with Enter in the field of the folder
       if (tree === "open" || (tree && !from)) return;
+      if (state.open !== undefined) return isOver ? undefined : setState({ pane: state.open });
       if (maybe) return void start(maybe);
       remember(AGENT, agent!);
       (git === null ? begin : beginAt)(agent ? { agent, ...allowed, ...runs, ...hears && first.trim() && { first: { request: uuid(), text: first.trimEnd() } } } : undefined);
@@ -382,7 +387,7 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
           {tree !== "open" && !earlier && <>
             {(groups || one?.permissions) && <div className={PAIR}>
               {groups && <Field label={WORDS.group} hint={WORDS.whereGrouped}>
-                <select className={FIELD} aria-label={WORDS.group} value={group ?? ""} onChange={({ target }) => { const name = target.value || null; setGrouped(name); write(begun, { group: { name } }); }}>
+                <select className={FIELD} aria-label={WORDS.group} value={group ?? ""} onChange={({ target }) => { const name = target.value || null; setGrouped(name); setState({}); write(begun, { group: { name } }); }}>
                   <option value="">{t.noGroup}</option>{groups.names.map((name) => <option key={name} value={name}>{name}</option>)}
                 </select>
               </Field>}
@@ -409,12 +414,12 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
       </div>
       {/* no menu leads to them: below the fields, however many those are, they stay in sight */}
       <fieldset disabled={starting} className={earlier ? "min-h-0 flex-auto overflow-y-auto overscroll-contain px-5 pb-4 sheet:pb-5" : "max-h-[40dvh] min-w-0 flex-none overflow-y-auto overscroll-contain px-5 pb-3 empty:hidden"}>
-        {isOn(pc) && !tree && git === null && <Talks pc={pc} folder={folder} maybe={maybe} sought={earlier} onPick={({ agent, resume }) => begin({ agent: agent.id, resume, ...may?.agent === agent.id && permits(agent.id, may.permission) })} />}
+        {isOn(pc) && !tree && git === null && <Talks pc={pc} folder={folder} maybe={maybe ?? state.made} sought={earlier} onPick={({ agent, resume }) => begin({ agent: agent.id, resume, ...may?.agent === agent.id && permits(agent.id, may.permission) })} />}
       </fieldset>
       <p className="flex-none px-5 pb-3 text-sm text-dim empty:hidden" role="status">{starting ? tree ? treeWords[tree === "make" ? "creating" : "opening"] : state.step ?? WORDS.starting : failed || unsure ? <span className="text-blocked">{failed ?? WORDS.maybeStarted}</span> : !isOn(pc) ? t.connection[pc.connection] : unmade ? WORDS.nameFirst : tree && !from ? treeWords.notNow : before && WORDS.startedBefore}</p>
       <footer className="flex flex-none justify-end gap-2 border-t border-hair bg-well px-5 py-3">
         <button type="button" className={`${BUTTON} hover:bg-hover`} disabled={starting} onClick={() => { if (!throwAway(begun)) keepDraft(begun, null); keepChosen(place, null); closeOver(); }}>{t.cancel}</button>
-        {tree !== "open" && (!earlier || maybe) && <button type="submit" onClick={({ detail, currentTarget }) => { pressedStart.current = detail > 0 || document.activeElement === currentTarget; }} className={`${BUTTON} min-w-22 bg-primary text-on-primary`} disabled={starting || !live || long || /* its settings are not known yet */ own.connection === "connecting" || unmade || (!folder && asks) || (git !== null && !at.found) || agent === null || (tree === "make" && !(from && planned.branch.trim()))}>{maybe ? WORDS.startAnyway : tree ? treeWords.create : at.found && !at.found.existing ? gitWords.start : WORDS.start}</button>}
+        {tree !== "open" && (!earlier || maybe || state.open !== undefined) && <button type="submit" onClick={({ detail, currentTarget }) => { pressedStart.current = detail > 0 || document.activeElement === currentTarget; }} className={`${BUTTON} min-w-22 bg-primary text-on-primary`} disabled={starting || !live || (state.open === undefined && (long || /* its settings are not known yet */ own.connection === "connecting" || unmade || (!folder && asks) || (git !== null && !at.found) || agent === null || (tree === "make" && !(from && planned.branch.trim()))))}>{state.open !== undefined ? WORDS.openThat : maybe ? WORDS.startAnyway : tree ? treeWords.create : at.found && !at.found.existing ? gitWords.start : WORDS.start}</button>}
       </footer>
     </form>
   );
@@ -480,7 +485,7 @@ export async function earlierOf(pc: PcView, workspace: Workspace, { agent, folde
 }
 
 /** What was talked about in this folder before: a tap goes on with it, or to where it is open. */
-function Talks({ pc, folder, maybe, sought, onPick }: { pc: PcView; folder: string; sought: boolean; /** What may have been started already. */ maybe: Change | undefined; onPick: (earlier: Earlier) => void }) {
+function Talks({ pc, folder, maybe, sought, onPick }: { pc: PcView; folder: string; sought: boolean; /** What may have been started already, or stands open. */ maybe: Change | undefined; onPick: (earlier: Earlier) => void }) {
   const [all, setAll] = useState(sought);
   // where one is open changes with the panes
   const panes = [...pc.entities.values()].flatMap((one) => one.kind === "pane" ? [`${one.id} ${one.agent?.id}`] : []).join();

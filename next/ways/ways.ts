@@ -13610,6 +13610,99 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await see(page.locator('html[data-theme="dark"][data-palette="codex"]'));
   } },
 
+  "new work whose agent could not be started lets go of the terminal that stands open once herdr was started anew or another group is chosen, and a long first message keeps nobody from it": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const run = (run: string): void => pc.put({ ...pc.entities.get("pc") as Pc, run });
+    run("first");
+    pc.agents = pc.agents.map((one) => one.id === "codex" ? { ...one, first: true } : one);
+    const made: object[] = [], fetch = pc.fetch.bind(pc);
+    pc.fetch = async (request, path, query, behind) => {
+      if (path !== "/v1/layout") return fetch(request, path, query, behind);
+      made.push(await request.json());
+      return Response.json({ error: { code: "not_done", message: "The new terminal is open, but nothing was started in it: its shell shows no prompt yet", pane: "made" } }, { status: 409 });
+    };
+    // as the PC keeps them for every device
+    const groups = { agentNamedGroups: true, agentGroupNames: ["One", "Two"] };
+    pc.preferencesRev++;
+    Object.assign(pc.preferences, groups);
+    pc.put({ ...pc.entities.get("pc") as Pc, settings: groups });
+    await open("/new");
+    const start = page.getByRole("button", { name: "Start", exact: true }), opens = page.getByRole("button", { name: "Open terminal", exact: true });
+    await see(start);
+    await picks(page, "Codex");
+    await start.click();
+    await see(opens);
+    // its id may be another one's by now
+    run("second");
+    await see(start);
+    equal(await opens.count(), 0);
+    await start.click();
+    await see(opens);
+    // what is chosen there is for another start, as with every other field
+    await page.getByRole("combobox", { name: "Group" }).selectOption("Two");
+    await see(start);
+    await start.click();
+    await see(opens);
+    // an earlier conversation from the same form, with a message in it that would be too long for a start
+    await page.getByRole("textbox", { name: "First message (optional)", exact: true }).fill("a".repeat(20_001));
+    await until(() => start.isDisabled());
+    await page.getByRole("button", { name: "Go on with an earlier conversation" }).click();
+    const before = made.length;
+    await page.getByRole("button", { name: /환불 메일 문구/ }).click();
+    await see(opens);
+    equal(await opens.isDisabled(), false);
+    equal(made.length, before + 1);
+  } },
+
+  "new work whose agent could not be started leads to the terminal that is open for it, keeps its first message, and makes no second one": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.agents = pc.agents.map((one) => one.id === "codex" ? { ...one, first: true } : one);
+    const made: { do: string; start?: { agent: string } }[] = [], fetch = pc.fetch.bind(pc);
+    pc.fetch = async (request, path, query, behind) => {
+      if (path !== "/v1/layout") return fetch(request, path, query, behind);
+      const id = `made${made.length + 1}`;
+      made.push(await request.json());
+      // as a PC says it whose shell shows no prompt in time: next/server/work.ts
+      return Response.json({ error: { code: "not_done", message: "The new terminal is open, but nothing was started in it: its shell shows no prompt yet", pane: id } }, { status: 409 });
+    };
+    await open("/new");
+    const form = page.locator("form"), first = form.getByRole("textbox", { name: "First message (optional)", exact: true }), start = page.getByRole("button", { name: "Start", exact: true }), opens = page.getByRole("button", { name: "Open terminal", exact: true });
+    await see(start);
+    await picks(page, "Codex");
+    await first.fill("look at the refunds");
+    await start.click();
+    await see(opens);
+    await see(page.getByText(/nothing was started in it/));
+    equal(await start.count(), 0);
+    equal(await first.inputValue(), "look at the refunds");
+    // whoever changes something means another start
+    await first.fill("look at the refunds first");
+    await see(start);
+    await start.click();
+    await see(opens);
+    equal(made.length, 2);
+    // Enter in the form goes there as well, and the list tells of it only then
+    await form.getByRole("textbox").first().press("Enter");
+    pc.put({ kind: "workspace", id: "made2-w", name: "shop 2", panes: ["made2"], tabs: ["made2-tab"] }, { kind: "tab", id: "made2-tab", name: null, shape: { pane: "made2" }, alone: null }, { kind: "pane", id: "made2", title: "sh", folder: "/home/me/shop", agent: null, status: "idle", since: 1, failed: false } as Pane);
+    await until(() => new URL(page.url()).pathname.startsWith("/pane/made2"));
+    await Bun.sleep(500);
+    equal(made.length, 2);
+    await open("/new");
+    equal(await first.inputValue(), "look at the refunds first");
+    // an earlier conversation: its row makes no second one either, and the way to the terminal is there
+    await open("/new/checkout/earlier");
+    const talk = page.getByRole("button", { name: /환불 메일 문구/ });
+    await talk.click();
+    await see(opens);
+    equal(made.length, 3);
+    equal(await talk.isDisabled(), true);
+    pc.put({ kind: "workspace", id: "made3-w", name: "shop 3", panes: ["made3"], tabs: ["made3-tab"] }, { kind: "tab", id: "made3-tab", name: null, shape: { pane: "made3" }, alone: null }, { kind: "pane", id: "made3", title: "sh", folder: "/home/me/shop", agent: null, status: "idle", since: 1, failed: false } as Pane);
+    await opens.click();
+    await until(() => new URL(page.url()).pathname.startsWith("/pane/made3"));
+    equal(made.length, 3);
+  } },
+
+
   "new work that nobody answered for is not called a failure, and whoever left it stays where they went": { async walk({ page, pc, open }) {
     await open("/");
     await page.getByRole("button", { name: /^PCs:/ }).tap();

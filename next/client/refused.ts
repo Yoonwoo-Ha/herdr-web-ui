@@ -6,6 +6,6 @@ export const inWords = async (why: string): Promise<string> => language === "en"
 
 /** What a PC answers instead of doing it. */
 export async function refused(said: unknown): Promise<Failure["error"]> {
-  const { code, message } = Failure.parse(said).error;
-  return { code, message: await inWords(message) };
+  const { code, message, pane } = Failure.parse(said).error;
+  return { code, message: await inWords(message), ...pane !== undefined && { pane } };
 }

@@ -1,9 +1,10 @@
 import { expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createNext } from "./index.ts";
 import type { Reading, Runtime } from "./runtime.ts";
+import { installed } from "./work.ts";
 
 /** A clone whose forge has pull request 42, in a workspace that was opened a moment ago. */
 function opened() {
@@ -59,6 +60,27 @@ for (const [what, folder] of [["that the list does not have yet", null], ["whose
     expect(done).toEqual([]);
   });
 }
+
+it("names the terminal that stands open where the agent could not be started in it, and none where nothing was opened", async () => {
+  const bin = realpathSync(mkdtempSync(join(tmpdir(), "agents-"))), path = process.env["PATH"], done: string[] = [];
+  writeFileSync(join(bin, "claude"), "#!/bin/sh\n", { mode: 0o755 });
+  process.env["PATH"] = `${bin}:${path}`;
+  // its shell went elsewhere by itself, which is no place to start an agent in
+  const runtime = { kind: "herdr", read: async () => ({ version: "1", marks: new Map(), tabs: [], workspaces: [], panes: [] }), change: async (change: { do: string }) => { done.push(change.do); return "w9:p1"; },
+    screen: async () => "$ ", running: async () => ({ folder: tmpdir(), session: null, processes: [{ pid: process.pid, argv: ["-zsh"] }] }) } as unknown as Runtime;
+  const next = createNext(runtime);
+  try {
+    await installed(runtime, true);
+    const change = async (body: object): Promise<unknown> => { const answer = (await next.fetch(new Request("http://pc/v1/layout", { method: "POST", body: JSON.stringify(body) })))!; return { status: answer.status, ...await answer.json() as object }; };
+    expect(await change({ do: "new_workspace", folder: bin, start: { agent: "claude" } })).toMatchObject({ status: 409, error: { message: expect.stringContaining("nothing was started in it"), pane: "w9:p1" } });
+    expect(done).toEqual(["new_workspace"]);
+    expect(await change({ do: "new_workspace", folder: join(bin, "nowhere"), start: { agent: "claude" } })).toEqual({ status: 409, error: { code: "not_done", message: `There is no folder ${join(bin, "nowhere")}` } });
+  } finally {
+    process.env["PATH"] = path;
+    await next.stop();
+    rmSync(bin, { recursive: true, force: true });
+  }
+});
 
 it("begins nothing at a pull request where no folder is known, and says so", async () => {
   await using here = opened();

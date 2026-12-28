@@ -6,7 +6,7 @@ import { fetch, isOwn, SERVED } from "./way.ts";
 import { t } from "./words.ts";
 
 /** What became of a change: the pane it made, or why it was not done. `unsure`: it may have been done. */
-export type Outcome = { pane: string | null } | { failed: string; /** Of a worktree, why git refused. */ code?: string } | { unsure: true };
+export type Outcome = { pane: string | null } | { failed: string; /** Of a worktree, why git refused. */ code?: string; /** It stands open all the same: only nothing was started in it. */ open?: string } | { unsure: true };
 
 /** A new terminal may take ten seconds until something can be typed into it. */
 const PATIENCE_MS = 30_000;
@@ -47,9 +47,9 @@ async function request(address: string, wanted: Change): Promise<Outcome> {
     const said: unknown = await answer.json();
     if (answer.ok) return Changed.parse(said);
     // what stands before a PC may have lost it with the change on its way, and a PC the program that makes it
-    const { code, message } = await refused(said);
+    const { code, message, pane } = await refused(said);
     // the PC that serves the page knows all that the page asks for
     if (code === "invalid" && !(SERVED && isOwn(address))) return { failed: t.tooOld };
-    return answer.status >= 500 && code !== "machine_refused" ? { unsure: true } : { failed: message, code };
+    return answer.status >= 500 && code !== "machine_refused" ? { unsure: true } : { failed: message, code, ...pane !== undefined && { open: pane } };
   } catch { return { unsure: true }; }
 }
