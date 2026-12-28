@@ -17774,9 +17774,11 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
 
   "who opens the settings from the message box and leaves before they have come writes on in it": { size: { width: 1300, height: 900 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    let come = (): void => {};
+    let come = (): void => {}, asked = 0;
     const held = new Promise<void>((done) => { come = done; });
-    await page.route(/\/settings-dialog-[^/]+\.js$/, async (route) => { await held; await route.continue(); });
+    // what the worker of the page fetches goes past a route of the page
+    await page.addInitScript("delete Navigator.prototype.serviceWorker");
+    await page.route(/\/settings-dialog-[^/]+\.js$/, async (route) => { asked += 1; await held; await route.continue(); });
     await open("/pane/pay");
     const settings = page.getByRole("dialog", { name: "Settings" }), writes = (): Promise<boolean> => box(page).evaluate((field) => field === field.ownerDocument.activeElement), opens = async (): Promise<void> => { await page.keyboard.press("Control+Shift+Comma"); await see(settings); };
     await box(page).focus();
@@ -17789,6 +17791,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     // who waits for them has the keyboard in them
     await opens();
     await box(page).evaluate((field) => { field.addEventListener("focus", () => { Object.assign(field, { taken: true }); }); });
+    ok(asked > 0, "the settings have another name now, so nothing is shown");
     come();
     await see(settings.getByRole("heading", { name: "Appearance", level: 1 }));
     await until(() => settings.evaluate((el) => el.contains(el.ownerDocument.activeElement)));

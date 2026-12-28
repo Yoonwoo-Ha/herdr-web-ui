@@ -150,11 +150,13 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
 
   "a window whose door is still on its way as another one lets the browser in waits for a press too": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
+    // what the worker of the page fetches goes past a route in WebKit
+    await page.addInitScript("delete Navigator.prototype.serviceWorker");
     await open("/pane/count");
     await see(page.locator(".pane"));
-    let come = (): void => {};
+    let come = (): void => {}, asked = 0;
     const held = new Promise<void>((done) => { come = done; });
-    await page.context().route(/\/next\/assets\/door-[^/]*\.js/, async (route) => { await held; await route.continue(); });
+    await page.context().route(/\/next\/assets\/door-[^/]*\.js/, async (route) => { asked += 1; await held; await route.continue(); });
     pc.dev.signedOut = true;
     pc.cut();
     await gone(page.locator(".pane"));
@@ -163,6 +165,7 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     const enters = page.getByRole("button", { name: "Open Ovis" });
     await see(enters);
     equal(await page.locator(".pane").count(), 0);
+    ok(asked > 0, "the door has another name now, so nothing is shown");
     come();
     await enters.click();
     await see(page.locator(".pane"));

@@ -416,7 +416,8 @@ function withFakeBrowser(how: string, run: (fake: FakeBrowser) => Promise<void>)
     const log = join(dir, "heard.log"), lock = join(profile, "SingletonLock"), saves = join(dir, "Downloads");
     mkdirSync(saves);
     const browser = new AgentBrowser(profile, how === "mac", saves, () => chrome);
-    const lines = (path: string): string[] => existsSync(path) ? readFileSync(path, "utf8").split("\n").filter((line) => line !== "") : [];
+    // what stands behind the last end of a line is one that is being written
+    const lines = (path: string): string[] => existsSync(path) ? readFileSync(path, "utf8").split("\n").slice(0, -1) : [];
     const heard = (): string[] => lines(log);
     // nothing of it is in the environment, which the other tests share: one that runs over its time is still there as the next ones run
     return run({

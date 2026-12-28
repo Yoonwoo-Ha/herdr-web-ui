@@ -667,6 +667,8 @@ export const AGENT_WAYS: Ways = {
     pc.gone("question:q1");
     shares(pc, GROUPS);
     let refused = 0;
+    // what the worker of the page fetches goes past a route in WebKit, and on a slow day it has the page before the PC says anything
+    await page.addInitScript("delete Navigator.prototype.serviceWorker");
     await page.context().route(/\/taken[^/]*\.js/, (route) => { if (refused >= 2) return route.continue(); refused += 1; return route.abort(); });
     await open("/");
     // the PC says nothing more

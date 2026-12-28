@@ -5107,6 +5107,8 @@ export const TERMINAL_WAYS: Ways = {
       const rows = (): Promise<Record<string, number>> => menu.locator("button, a").evaluateAll((all) => Object.fromEntries(all.map((one) => [one.textContent, Math.round(one.getBoundingClientRect().top)])));
       await see(menu.getByRole("button", { name: "Find in terminal" }));
       await see(menu.getByText("Copy link"));
+      // it comes up from below: two looks at it may find it where it stood still for a moment
+      await until(() => menu.evaluate((menu) => menu.getAnimations().length === 0 && Math.round(menu.getBoundingClientRect().bottom) === innerHeight));
       const before = await until(async () => { const one = await rows(); await Bun.sleep(100); return JSON.stringify(one) === JSON.stringify(await rows()); }).then(rows);
       equal(await late.count(), 0);
       let stood = before;
