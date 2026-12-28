@@ -13,7 +13,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
-import { importClosure, type FileImports } from "./ci-browser-parallel.ts";
+import { importClosure, type FileImports } from "./import-closure.ts";
 import { readTestTimings, suiteTestFiles, testFiles } from "./ci-test-timings.ts";
 import { refuseHeavyHere } from "./no-heavy-here.ts";
 import { planUnitBatches } from "./unit-batch.ts";

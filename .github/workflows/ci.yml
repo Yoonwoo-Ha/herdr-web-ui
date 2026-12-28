@@ -46,7 +46,6 @@ jobs:
       pull-requests: read
     outputs:
       code: ${{ steps.filter.outputs.code }}
-      browser: ${{ steps.filter.outputs.browser }}
       integration: ${{ steps.filter.outputs.integration || steps.queue.outputs.integration }}
       next_only: ${{ steps.filter.outputs.next_only }}
       installer: ${{ steps.filter.outputs.installer }}
@@ -157,18 +156,18 @@ jobs:
           fi
           # the commit a merge queue run passed (above): nothing runs again
           if [ -n "$COVERED" ]; then
-            printf '%s\n' code=false browser=false server=false >> "$GITHUB_OUTPUT"
+            printf '%s\n' code=false server=false >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # A change to the new Ovis (next/) alone leaves the old one's own tests to full-ci.yml, which runs everything on
-          # main once a day (next_only): in the merge queue the Browser regression jobs and the integration tests, there and
+          # main once a day (next_only): in the merge queue the integration tests, there and
           # on the pull request's own run the jobs that read nothing of next/, the models, and the unit tests that read
           # nothing of it (scripts/ci-next-tests.ts). What such a change can break in the old one still runs: the host
           # starts with it and answers under /v1 (Fast checks' apps/host/routes/next-routes.test.ts), and on a real
           # herdr and hc it does what it promises and what the old Ovis does (herdr-core live contract). Main's push run
           # takes a queue run for its own only by the same script (scripts/ci-queue-covered.ts).
           if [ "$EVENT_NAME" = merge_group ] && bash scripts/ci-next-only.sh "$QUEUE_BASE" HEAD; then
-            printf '%s\n' code=true browser=false integration=false next_only=true >> "$GITHUB_OUTPUT"
+            printf '%s\n' code=true integration=false next_only=true >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # Only a pull request may skip the heavy jobs as docs-only. Every other event validates in
@@ -177,7 +176,6 @@ jobs:
           # not skip release validation.
           if [ "$EVENT_NAME" != "pull_request" ] || [ -z "$BASE_SHA" ]; then
             echo "code=true" >> "$GITHUB_OUTPUT"
-            echo "browser=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # github.event.pull_request.base.sha is the base branch as the pull request last saw it. Once the base has
@@ -188,7 +186,6 @@ jobs:
           CHANGED=$(git diff --no-renames --name-only "$BASE_SHA" HEAD || echo "")
           if [ -z "$CHANGED" ]; then
             echo "code=true" >> "$GITHUB_OUTPUT"
-            echo "browser=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if bash scripts/ci-next-only.sh "$BASE_SHA" HEAD; then printf '%s\n' integration=false next_only=true >> "$GITHUB_OUTPUT"; fi
@@ -198,9 +195,6 @@ jobs:
             echo "code=false" >> "$GITHUB_OUTPUT"
             echo "Only documentation changes detected, skipping heavy tests"
           fi
-          # Only a pull request may skip the Browser regression jobs, and only when none of its paths can
-          # reach them (scripts/ci-browser-reach.sh, which keeps them for any path it does not name).
-          printf '%s\n' "$CHANGED" | bash scripts/ci-browser-reach.sh >> "$GITHUB_OUTPUT"
           # A pull request that changes the Windows installer, or what it runs and checks it with, runs it for real in
           # Native Windows install at its head (installer: that commit); the Windows install workflow runs the published
           # one on a schedule. Not a fork's: its head is not among this repository's refs, which herdr's plugin install clones
@@ -715,10 +709,10 @@ jobs:
             .ci/config/herdr/sessions/*/test-server.log
           include-hidden-files: true
           if-no-files-found: ignore
-  browser-main:
-    name: Browser regression (ui-regression)
+  browser:
+    name: Browser regression
     needs: changes
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.browser != 'false'
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.linux) }}
     # a wait for a slot counts against it
     timeout-minutes: 50
@@ -734,7 +728,7 @@ jobs:
       - name: Skip heavy tests on draft PRs
         if: needs.changes.outputs.draft == 'true'
         run: |
-          echo "Draft PR detected, skipping browser-main tests"
+          echo "Draft PR detected, skipping the browser tests"
           exit 0
       - uses: ./.github/actions/setup-ci
         if: needs.changes.outputs.draft != 'true'
@@ -755,118 +749,21 @@ jobs:
         with:
           path: .ci-cache/playwright
           key: playwright-workspace-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright-version.outputs.version }}
-      - name: Browser regression (UI suites)
+      - name: Browser regression
         if: needs.changes.outputs.draft != 'true'
         env:
-          # the page of a PC on a real host and herdr; the hosted shell and the relay run with the other scripts
-          BROWSER_SCRIPTS: scripts/new-screens-regression.ts
-          BROWSER_WORKERS: 2
-          # the lane builds the client its scripts serve, for them alone: no quality 11 on the entry chunk, half a build's
-          # time (scripts/compressed-assets.ts)
+          # the lane builds the client and the hosted shell its scripts serve, for them alone: no quality 11 on the entry
+          # chunk, half a build's time (scripts/compressed-assets.ts)
           OVIS_BUILD_COMPRESSION: fast
-        run: bun run check run -- bun scripts/ci-browser-parallel.ts
+        run: bun run check run -- bash scripts/ci-browser.sh
       - name: Preserve browser logs and evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: browser-main-${{ github.run_id }}-${{ github.run_attempt }}
+          name: browser-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             .ci/report.json
-            .ci/browser-logs/**
-            .ci/browser-evidence/**/*.png
-            .ci/browser-evidence/**/*.json
-            .ci/browser-evidence/**/*.zip
-          include-hidden-files: true
-          if-no-files-found: ignore
-  browser-other:
-    name: Browser regression (other scripts${{ strategy.job-total > 1 && format(' {0}/{1}', matrix.shard, strategy.job-total) || '' }})
-    needs: changes
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.browser != 'false'
-    runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.linux) }}
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
-    # a wait for a slot counts against it
-    timeout-minutes: 50
-    env:
-      CHECK_DIR: ${{ github.workspace }}/.ci
-      CHECK_MAX_RUNS: 6
-      CHECK_WAIT_SECONDS: 2400
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Skip heavy tests on draft PRs
-        if: needs.changes.outputs.draft == 'true'
-        run: |
-          echo "Draft PR detected, skipping browser-other tests"
-          exit 0
-      - uses: ./.github/actions/setup-ci
-        if: needs.changes.outputs.draft != 'true'
-        with:
-          node: 'true'
-          pty-host: 'true'
-          herdr: 'true'
-          cache: ${{ inputs.hosted_only && 'none' || 'save' }}
-      - run: bun install --frozen-lockfile
-        if: needs.changes.outputs.draft != 'true'
-      - name: Get Playwright version
-        if: needs.changes.outputs.draft != 'true'
-        id: playwright-version
-        run: echo "version=$(bun -e 'console.log(require("playwright-core/package.json").version)')" >> "$GITHUB_OUTPUT"
-      - name: Cache Playwright browser
-        if: needs.changes.outputs.draft != 'true' && runner.environment != 'self-hosted' && !inputs.hosted_only
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .ci-cache/playwright
-          key: playwright-workspace-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright-version.outputs.version }}
-      - name: Pinned ffmpeg for the relay media run
-        if: needs.changes.outputs.draft != 'true'
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          FFMPEG_PREBAKED: /opt/ffmpeg-static/b6.1.1/ffmpeg.gz
-        run: bash scripts/ci-ffmpeg.sh --pinned
-      - name: Verify pinned ffmpeg for the relay media run
-        if: needs.changes.outputs.draft != 'true'
-        run: |
-          set -euo pipefail
-          ffmpeg="$(bash scripts/ci-ffmpeg.sh --verify-pinned)"
-          echo "FFMPEG=$ffmpeg" >> "$GITHUB_ENV"
-      - name: Browser regression (parallel)
-        if: needs.changes.outputs.draft != 'true'
-        env:
-          BROWSER_BUILD_SHELL: '1'
-          BROWSER_EXCLUDE: scripts/new-screens-regression.ts
-          BROWSER_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
-          # a hosted runner (4 CPUs) starved at three: all workers went silent together for 14 to 29 s and every failure
-          # fell inside those windows (run 48573212176); self-hosted runners keep their own count (CHECK_HOST_BROWSER_WORKERS)
-          BROWSER_WORKERS: ${{ runner.environment == 'self-hosted' && '6' || '2' }}
-          # the lane builds the client and the hosted shell side by side, each only when one of its scripts
-          # reads it and for them alone: no quality 11 on the entry chunk (scripts/compressed-assets.ts)
-          OVIS_BUILD_COMPRESSION: fast
-        run: bun run check run -- bun scripts/ci-browser-parallel.ts
-      # About 2,000 screenshots of a green run cost ~50 s to upload on the job that ends a run last,
-      # so they go up only when the job failed; the report and every script's log always do.
-      - name: Preserve browser logs
-        if: success()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: browser-other-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            .ci/report.json
-            .ci/browser-logs/**
-          include-hidden-files: true
-          if-no-files-found: ignore
-      - name: Preserve browser logs and evidence
-        if: failure() || cancelled()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: browser-other-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            .ci/report.json
-            .ci/browser-logs/**
+            .ci/**/*.log
             .ci/browser-evidence/**/*.png
             .ci/browser-evidence/**/*.json
             .ci/browser-evidence/**/*.zip
@@ -874,7 +771,7 @@ jobs:
           if-no-files-found: ignore
   integration-browser:
     name: Integration and browser
-    needs: [changes, integration, browser-main, browser-other]
+    needs: [changes, integration, browser]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -882,12 +779,10 @@ jobs:
       - name: Check results
         env:
           CODE: ${{ needs.changes.outputs.code }}
-          BROWSER: ${{ needs.changes.outputs.browser }}
           INTEGRATION: ${{ needs.changes.outputs.integration }}
           DRAFT: ${{ needs.changes.outputs.draft }}
           INTEGRATION_RESULT: ${{ needs.integration.result }}
-          BROWSER_MAIN_RESULT: ${{ needs.browser-main.result }}
-          BROWSER_OTHER_RESULT: ${{ needs.browser-other.result }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
         run: |
           if [ "$CODE" = "false" ]; then
             echo "Skipped: only documentation changes"
@@ -906,22 +801,8 @@ jobs:
             exit 1
           fi
           if [ "$INTEGRATION" = "false" ]; then echo "Integration tests skipped: the merge queue runs them, or for a change to next/ alone the daily run"; fi
-          # A change that cannot reach the browser jobs skipped them (Detect changes): only a skip counts
-          # then, never a job that failed or was cancelled.
-          if [ "$BROWSER" = "false" ]; then
-            if [ "$BROWSER_MAIN_RESULT" != "skipped" ] || [ "$BROWSER_OTHER_RESULT" != "skipped" ]; then
-              echo "Browser regression was to be skipped and ended as $BROWSER_MAIN_RESULT and $BROWSER_OTHER_RESULT"
-              exit 1
-            fi
-            echo "Browser regression skipped: the change cannot reach it"
-            exit 0
-          fi
-          if [ "$BROWSER_MAIN_RESULT" != "success" ]; then
-            echo "Browser regression (ui-regression) failed"
-            exit 1
-          fi
-          if [ "$BROWSER_OTHER_RESULT" != "success" ]; then
-            echo "Browser regression (other scripts) failed: it ended as $BROWSER_OTHER_RESULT"
+          if [ "$BROWSER_RESULT" != "success" ]; then
+            echo "Browser regression failed: it ended as $BROWSER_RESULT"
             exit 1
           fi
           echo "All tests passed"

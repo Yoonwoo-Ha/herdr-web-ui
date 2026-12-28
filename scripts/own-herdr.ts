@@ -4,7 +4,7 @@ import { refuseHeavyHere } from "./no-heavy-here.ts";
 
 /**
  * Runs `run` on a herdr session, config and state of its own, and stops that session after: a browser script
- * that runs beside another in the lane (BROWSER_WORKERS) then shares no session, workspace label or socket with
+ * that runs beside another then shares no session, workspace label or socket with
  * it, though both inherit the lane's one `check run` session. `what` names the run in its errors. Call it before
  * anything imports scripts/test-herdr.ts, which starts the session the environment names.
  */

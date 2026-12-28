@@ -120,7 +120,7 @@ export interface EnsureClientOptions {
  * The web client this run's servers serve, ready before the script starts a test session, a server or a browser, after
  * refusing on a PC marked no-heavy-here. A client named to the run is served as it is when it is complete, and refused,
  * never written, when it is not: OVIS_TEST_CLIENT_DIR, the dist/ a run built for its browser scripts (check.ts, `bun run
- * test:ui`, ci-browser-parallel.ts for its workers), read by this alone, then OVIS_ASSETS, where the server is told its
+ * test:ui`), read by this alone, then OVIS_ASSETS, where the server is told its
  * install is. Otherwise no dist/ is taken on trust, whatever it holds: the client is built once per process into a
  * folder of the run's, removed when the process ends, and the checkout's dist/ is never written. Throws the build's own
  * output when it fails.

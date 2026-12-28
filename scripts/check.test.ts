@@ -948,10 +948,10 @@ describe("slots", () => {
   });
 
   it("lets a CI host's own limits replace the workflow's, and leaves them when the host names none", () => {
-    const workflow = { CHECK_MAX_RUNS: "3", HERDR_TEST_SHARDS: "4", BROWSER_WORKERS: "6", UNIT_TEST_WORKERS: "4" };
-    const host: Record<string, string | undefined> = { ...workflow, CHECK_HOST_MAX_RUNS: "6", CHECK_HOST_TEST_SHARDS: "8", CHECK_HOST_BROWSER_WORKERS: "12", CHECK_HOST_UNIT_WORKERS: "" };
+    const workflow = { CHECK_MAX_RUNS: "3", HERDR_TEST_SHARDS: "4", UNIT_TEST_WORKERS: "4" };
+    const host: Record<string, string | undefined> = { ...workflow, CHECK_HOST_MAX_RUNS: "6", CHECK_HOST_TEST_SHARDS: "8", CHECK_HOST_UNIT_WORKERS: "" };
     applyHostLimits(host);
-    expect(host).toMatchObject({ CHECK_MAX_RUNS: "6", HERDR_TEST_SHARDS: "8", BROWSER_WORKERS: "12", UNIT_TEST_WORKERS: "4" });
+    expect(host).toMatchObject({ CHECK_MAX_RUNS: "6", HERDR_TEST_SHARDS: "8", UNIT_TEST_WORKERS: "4" });
     expect(maxRuns(host, 4)).toBe(6);
     const plain: Record<string, string | undefined> = { ...workflow };
     applyHostLimits(plain);

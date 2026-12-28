@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 import { ALSO, isNextAlone, nextReader, nextTests, NOT } from "./ci-next-tests.ts";
-import { importClosure } from "./ci-browser-parallel.ts";
+import { importClosure } from "./import-closure.ts";
 import { suiteTestFiles, testFiles } from "./ci-test-timings.ts";
 import { repo } from "./source-scan.ts";
 

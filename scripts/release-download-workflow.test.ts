@@ -18,7 +18,6 @@ const allowed: Record<string, string> = {
     'chmod +x "$RUNNER_TEMP/herdr-bin/herdr"',
     'echo "$RUNNER_TEMP/herdr-bin" >> "$GITHUB_PATH"',
   ].join("\n"),
-  "ci.yml/browser-other/Pinned ffmpeg for the relay media run": "bash scripts/ci-ffmpeg.sh --pinned",
   "windows-terminal-qa.yml/qa/Install checksum-pinned herdr 0.9.3": [
     "$zip = Join-Path $env:RUNNER_TEMP 'herdr-windows-x86_64.zip'",
     "$dir = Join-Path $env:RUNNER_TEMP 'herdr-bin'",
@@ -64,9 +63,6 @@ test("the GitHub job token given to release downloads is step-local and runs onl
             REPOSITORY: "${{ github.repository }}",
             PTY_TREE: "${{ steps.pty-trees.outputs.pty }}",
             LAUNCHER_TREE: "${{ steps.pty-trees.outputs.launcher }}",
-          } : {}),
-          ...(label === "ci.yml/browser-other/Pinned ffmpeg for the relay media run" ? {
-            FFMPEG_PREBAKED: "/opt/ffmpeg-static/b6.1.1/ffmpeg.gz",
           } : {}),
         });
         actual.push([label, step.run?.trim()]);

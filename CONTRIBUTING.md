@@ -76,7 +76,7 @@ bash scripts/ci-browser.sh
 ```
 
 In CI, a PR's own run leaves out the integration tests, which the merge queue runs before it merges. A change to
-`next/` alone leaves them, and in the merge queue the browser scripts too, to the [daily run](.github/workflows/full-ci.yml)
+`next/` alone leaves them to the [daily run](.github/workflows/full-ci.yml)
 on `main`, and there and on its PR also the unit tests that read nothing of `next/`
 ([scripts/ci-next-tests.ts](scripts/ci-next-tests.ts)) and the jobs and models that cannot. To run them all on a branch first: `gh workflow run ci.yml --ref <branch>`.
 

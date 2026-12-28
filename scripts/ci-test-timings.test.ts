@@ -2,8 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { lastAttemptArtifacts } from "./ci-browser-timings.ts";
-import { CHECK_ARTIFACT, suiteTestFiles, testFiles } from "./ci-test-timings.ts";
+import { CHECK_ARTIFACT, lastAttemptArtifacts, longestFirst, shardFiles, suiteTestFiles, testFiles } from "./ci-test-timings.ts";
 
 const repo = join(import.meta.dir, "..");
 
@@ -58,10 +57,53 @@ describe("the unit and integration file list", () => {
   });
 });
 
+describe("the order and the shards", () => {
+  it("starts the longest files first and keeps the listed order on a tie", () => {
+    const timings = { "a.ts": 10, "b.ts": 300, "c.ts": 50, "d.ts": 50, "e.ts": 0 };
+    expect(longestFirst(["e.ts", "a.ts", "d.ts", "b.ts", "c.ts"], timings)).toEqual(["b.ts", "d.ts", "c.ts", "a.ts", "e.ts"]);
+    expect(longestFirst(["a.ts", "b.ts"], {})).toEqual(["a.ts", "b.ts"]);
+  });
+
+  it("starts a file the table does not hold before the longest one it does", () => {
+    const timings = { "a.ts": 10, "b.ts": 300, "c.ts": 50 };
+    expect(longestFirst(["a.ts", "new.ts", "c.ts", "b.ts"], timings)).toEqual(["new.ts", "b.ts", "c.ts", "a.ts"]);
+    expect(longestFirst(["a.ts", "new-1.ts", "b.ts", "new-2.ts", "c.ts", "new-3.ts"], timings))
+      .toEqual(["new-1.ts", "new-2.ts", "new-3.ts", "b.ts", "c.ts", "a.ts"]);
+    expect(longestFirst(["a.ts", "odd.ts", "b.ts"], { ...timings, "odd.ts": Number.NaN })).toEqual(["odd.ts", "b.ts", "a.ts"]);
+  });
+
+  it("splits the files by estimated time into disjoint shards that together hold every file once", () => {
+    const files = ["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"];
+    const timings = { "a.ts": 200, "b.ts": 100, "c.ts": 100, "d.ts": 90, "e.ts": 10 };
+    expect(shardFiles(files, timings, "1/2", { setting: "SHARD" })).toEqual(["a.ts", "d.ts"]);
+    expect(shardFiles(files, timings, "2/2", { setting: "SHARD" })).toEqual(["b.ts", "c.ts", "e.ts"]);
+  });
+
+  it("counts a file the table does not hold as the median in a shard's load, and deals it out in that place", () => {
+    const timings = { "a.ts": 300, "b.ts": 100, "c.ts": 20 };
+    expect(shardFiles(["new.ts", "a.ts", "b.ts", "c.ts"], timings, "1/2", { setting: "SHARD" })).toEqual(["a.ts"]);
+    expect(shardFiles(["new.ts", "a.ts", "b.ts", "c.ts"], timings, "2/2", { setting: "SHARD" })).toEqual(["new.ts", "b.ts", "c.ts"]);
+    const even = { "a.ts": 100, "b.ts": 100, "c.ts": 100 };
+    expect(shardFiles(["new-1.ts", "new-2.ts", "a.ts"], even, "1/2", { setting: "SHARD" })).toEqual(["new-1.ts", "a.ts"]);
+    expect(shardFiles(["new-1.ts", "new-2.ts", "a.ts"], even, "2/2", { setting: "SHARD" })).toEqual(["new-2.ts"]);
+  });
+
+  it("deals the files out in turn without timings, and keeps every file without a shard", () => {
+    expect(shardFiles(["a.ts", "b.ts", "c.ts"], {}, "2/2", { setting: "SHARD" })).toEqual(["b.ts"]);
+    expect(shardFiles(["a.ts", "b.ts"], {}, "1/1", { setting: "SHARD" })).toEqual(["a.ts", "b.ts"]);
+    expect(shardFiles(["a.ts", "b.ts"], {}, undefined, { setting: "SHARD" })).toEqual(["a.ts", "b.ts"]);
+    expect(shardFiles(["a.ts", "b.ts"], {}, " ", { setting: "SHARD" })).toEqual(["a.ts", "b.ts"]);
+  });
+
+  it("refuses a shard that is not k/n with 1 <= k <= n", () => {
+    for (const shard of ["0/2", "3/2", "1/0", "2", "a/b", "1/2/3"]) expect(() => shardFiles(["a.ts"], {}, shard, { setting: "SHARD" })).toThrow("SHARD");
+  });
+});
+
 it("refreshes file timings from every shard's latest attempt and from older unsharded runs", () => {
   expect(lastAttemptArtifacts([
     "check-fast-22-1", "integration-logs-22-1", "integration-logs-1-23-1",
-    "integration-logs-1-23-2", "integration-logs-2-23-1", "browser-other-1-23-1",
+    "integration-logs-1-23-2", "integration-logs-2-23-1", "windows-logs-1-23-1",
   ], CHECK_ARTIFACT)).toEqual([
     "check-fast-22-1", "integration-logs-1-23-2", "integration-logs-2-23-1", "integration-logs-22-1",
   ]);

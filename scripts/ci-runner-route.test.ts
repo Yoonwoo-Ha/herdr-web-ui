@@ -271,7 +271,6 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
     const ci = Bun.YAML.parse(readFileSync(fileURLToPath(new URL("../.github/workflows/ci.yml", import.meta.url)), "utf8")) as { jobs: Record<string, CiJob> };
     const count = Object.entries(ci.jobs).filter(([id]) => !["changes", "integration-browser", "verdict"].includes(id))
       .reduce((sum, [, job]) => {
-        // the browser scripts' parts as a run that takes every script has them: one that takes fewer leaves room it was counted for
         const parts = evaluateValue(job.strategy?.matrix?.shard, { needs: { changes: { outputs: {} } } });
         return sum + (Array.isArray(parts) ? parts.length : 1);
       }, 0);

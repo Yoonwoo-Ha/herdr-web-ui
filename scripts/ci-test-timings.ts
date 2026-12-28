@@ -7,8 +7,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
-import { longestFirst, shardScripts } from "./ci-browser-parallel.ts";
-import { gh, lastAttemptArtifacts, refreshRequest, refreshTimings } from "./ci-browser-timings.ts";
+import { parseArgs } from "node:util";
 
 const repo = join(import.meta.dir, "..");
 const TABLE = "scripts/ci-test-timings.json";
@@ -23,6 +22,96 @@ const WHOLE_CHECKOUT_TYPE_CHECKS: ReadonlySet<string> = new Set(["scripts/typech
 // check-fast-<shard>-<run>-<attempt> and integration-logs-<shard>-<run>-<attempt>, and <name>-<run>-<attempt> of the runs before the shards
 export const CHECK_ARTIFACT = /^((?:check-fast|integration-logs)(?:-\d+)?-\d+)-(\d+)$/;
 
+function mostFirst(files: string[], seconds: (file: string) => number): string[] {
+  return files.map((file, index) => ({ file, index, seconds: seconds(file) }))
+    .sort((a, b) => (a.seconds === b.seconds ? 0 : b.seconds - a.seconds) || a.index - b.index)
+    .map(({ file }) => file);
+}
+
+export function longestFirst(files: string[], timings: Record<string, number>): string[] {
+  return mostFirst(files, (file) => Number.isFinite(timings[file]) ? timings[file]! : Infinity);
+}
+
+export function timingEstimate(timings: Record<string, number>): (file: string) => number {
+  const known = Object.values(timings).filter((seconds) => Number.isFinite(seconds)).sort((a, b) => a - b);
+  const middle = Math.floor(known.length / 2);
+  const typical = known.length === 0 ? 0 : known.length % 2 === 1 ? known[middle]! : (known[middle - 1]! + known[middle]!) / 2;
+  return (file) => Number.isFinite(timings[file]) ? timings[file]! : typical;
+}
+
+/**
+ * Longest first by `timings`, each file goes to the shard with the least estimated time so far
+ * (at least a second a file, so an empty table still deals them out in turn), so the shards end
+ * near the same time. A file `notFirst` names goes to a shard other than the first, where there is one.
+ */
+export function shardFiles(
+  files: string[], timings: Record<string, number>, shard: string | undefined,
+  { setting, firstShardSeconds = 0, notFirst = () => false }: { setting: string; firstShardSeconds?: number; notFirst?: (file: string) => boolean },
+): string[] {
+  if (shard === undefined || shard.trim() === "") return files;
+  const match = shard.trim().match(/^(\d+)\/(\d+)$/);
+  const index = Number(match?.[1]);
+  const total = Number(match?.[2]);
+  if (!match || !(total >= 1 && index >= 1 && index <= total)) throw new Error(`${setting} must be "k/n" with 1 <= k <= n, not "${shard}"`);
+  const estimate = timingEstimate(timings);
+  const loads = new Array<number>(total).fill(0);
+  const minimumSecondsPerShard = Math.floor(files.length / total);
+  loads[0] = Math.min(firstShardSeconds, minimumSecondsPerShard);
+  const mine = new Set<string>();
+  for (const file of mostFirst(files, estimate)) {
+    const from = total > 1 && notFirst(file) ? 1 : 0;
+    const target = loads.indexOf(Math.min(...loads.slice(from)), from);
+    loads[target]! += Math.max(estimate(file), 1);
+    if (target === index - 1) mine.add(file);
+  }
+  return files.filter((file) => mine.has(file));
+}
+
+export function refreshRequest(argv: string[]): { runs: number; summaries: string[] } {
+  const { values, positionals } = parseArgs({ args: argv, options: { runs: { type: "string" } }, allowPositionals: true });
+  if (values.runs === undefined) return { runs: 0, summaries: positionals };
+  const runs = Number(values.runs);
+  if (!(Number.isInteger(runs) && runs >= 1)) throw new Error(`--runs must be a whole number of runs, 1 or more, not "${values.runs}"`);
+  return { runs, summaries: positionals };
+}
+
+export function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
+}
+
+export function refreshTimings(listed: readonly string[], existing: Readonly<Record<string, number>>, summaries: readonly Readonly<Record<string, number>>[]): Record<string, number> {
+  const rows = listed.flatMap((file, index) => {
+    const seen = summaries.flatMap((summary) => Number.isFinite(summary[file]) ? [summary[file]!] : []);
+    const seconds = seen.length > 0 ? Math.round(median(seen)) : existing[file];
+    return seconds !== undefined && Number.isFinite(seconds) ? [{ file, index, seconds }] : [];
+  });
+  return Object.fromEntries(rows.sort((a, b) => b.seconds - a.seconds || a.index - b.index).map(({ file, seconds }) => [file, seconds]));
+}
+
+export async function gh(args: string[]): Promise<string> {
+  const child = Bun.spawn(["gh", ...args], { cwd: repo, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+  if (code !== 0) throw new Error(stderr.trim() || stdout.trim() || `gh ${args[0]} ${args[1]} exited ${code}`);
+  return stdout;
+}
+
+/**
+ * Of a run's artifact names, the logs of each job's last attempt. A run that was run again keeps the artifacts of every
+ * attempt, and an earlier attempt would count the run twice. `kind` captures the job's name and run, then the attempt.
+ */
+export function lastAttemptArtifacts(names: readonly string[], kind: RegExp): string[] {
+  const last = new Map<string, { name: string; attempt: number }>();
+  for (const name of names) {
+    const match = kind.exec(name);
+    if (!match) continue;
+    const attempt = Number(match[2]);
+    if (attempt > (last.get(match[1]!)?.attempt ?? 0)) last.set(match[1]!, { name, attempt });
+  }
+  return [...last.values()].map(({ name }) => name).sort();
+}
+
 export function testFiles(cwd = repo): string[] {
   const roots = ["scripts", "apps/telemetry", "apps/push-relay", "apps/relay", "apps/host", "apps/cli", "packages", "next"];
   return roots.flatMap((root) => [...new Bun.Glob(`${root}/**/*.test.{ts,tsx}`).scanSync({ cwd })]).map((file) => file.replaceAll(sep, "/")).sort();
@@ -33,7 +122,7 @@ export function suiteTestFiles(files: string[], suite: "unit" | "integration", o
   // The legacy updater suite mixes Git-only cases with real bridge restart/rollback cases.
   const needsHerdr = (file: string) => file.endsWith(".contract.test.ts") || file === "apps/host/services/updates/updater.test.ts" || file.startsWith("apps/host/herdr/") || file.startsWith("apps/host/pty/");
   const selected = files.filter((file) => needsHerdr(file) === (suite === "integration"));
-  return shardScripts(selected, options.timings, options.shard, suite === "integration"
+  return shardFiles(selected, options.timings, options.shard, suite === "integration"
     ? { setting: "INTEGRATION_SHARD" }
     : { setting: "UNIT_SHARD", firstShardSeconds: BUILD_AND_RELEASE_GUARDS_WORKER_SECONDS, notFirst: (file) => WHOLE_CHECKOUT_TYPE_CHECKS.has(file) });
 }

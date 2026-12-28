@@ -11,7 +11,7 @@ import { evaluateValue, type Contexts, type Value } from "./workflow-expression.
 // (scripts/self-hosted-runner/job-started.sh).
 const FORK_GUARD = "github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04'";
 const ROUTED = `\${{ inputs.hosted_only && 'ubuntu-24.04' || ${FORK_GUARD} || fromJSON(needs.changes.outputs.linux) }}`;
-const OURS_TOO = ["rust-pty-host", "herdr-core-live", "fast", "integration", "browser-main", "browser-other"];
+const OURS_TOO = ["rust-pty-host", "herdr-core-live", "fast", "integration", "browser"];
 // the short jobs that begin and end a run, and what our runners cannot do: Windows, macOS, and the hook kill tests' Docker
 const ALWAYS_HOSTED = {
   changes: "ubuntu-24.04", "integration-browser": "ubuntu-24.04", verdict: "ubuntu-24.04",
@@ -132,10 +132,10 @@ describe("ci.yml's hosted_only input", () => {
     expect(reads.sort()).toEqual([
       ...OURS_TOO.map((id) => `jobs.${id}.runs-on: ${ROUTED}`),
       "jobs.changes.steps.route.env.HOSTED_ONLY: ${{ inputs.hosted_only }}",
-      ...["windows-install", "macos-session", "rust-pty-host", "fast", "integration", "browser-main", "browser-other"].map((id) => cache(id, "save")),
+      ...["windows-install", "macos-session", "rust-pty-host", "fast", "integration", "browser"].map((id) => cache(id, "save")),
       ...["herdr-core-live", "hook-kill-tests"].map((id) => cache(id, "restore")),
       "jobs.herdr-core-live.steps.hc-cache.if: needs.changes.outputs.draft != 'true' && runner.environment != 'self-hosted' && !inputs.hosted_only",
-      ...["browser-main", "browser-other"].map((id) => `jobs.${id}.steps.${PLAYWRIGHT}`),
+      `jobs.browser.steps.${PLAYWRIGHT}`,
     ].sort());
   });
 

@@ -37,16 +37,11 @@ export const CI_JOBS = [
   "Integration tests (3/5)",
   "Integration tests (4/5)",
   "Integration tests (5/5)",
-  "Browser regression (ui-regression)",
+  "Browser regression",
   "Integration and browser",
   "Hook kill tests (container)",
   "CI verdict",
 ];
-const SHARD = "${{ strategy.job-total > 1 && format(' {0}/{1}', matrix.shard, strategy.job-total) || '' }}";
-export const CI_MATRIX_JOB = `Browser regression (other scripts${SHARD})`;
-export const CI_BROWSER_SHARDS = 2;
-export const matrixJobs = (count: number): string[] =>
-  Array.from({ length: count }, (_, index) => CI_MATRIX_JOB.replace(SHARD, count > 1 ? ` ${index + 1}/${count}` : ""));
 
 /** Main's push run takes 15 to 30 minutes, so 40 cover one that began when the Release run did. */
 const WAIT_SECONDS = 2400;
@@ -201,8 +196,6 @@ export const NEXT_ONLY_SKIPS = [
   "Rust PTY host",
   "Hook kill tests (container)",
   "Integration tests (${{ matrix.shard }}/${{ strategy.job-total }})",
-  "Browser regression (ui-regression)",
-  "Browser regression (other scripts${{ (((strategy.job-total > 1) && format(' {0}/{1}', matrix.shard, strategy.job-total)) || '') }})",
 ];
 /** Such a run's other jobs: Fast checks has one part, of its own name, so no run that lost a part passes for one. */
 export const NEXT_ONLY_JOBS = [
@@ -211,7 +204,7 @@ export const NEXT_ONLY_JOBS = [
 ];
 
 export function namesProblem(names: string[], nextOnly = false): string | null {
-  const expected = nextOnly ? NEXT_ONLY_JOBS : [...CI_JOBS, ...matrixJobs(CI_BROWSER_SHARDS)];
+  const expected = nextOnly ? NEXT_ONLY_JOBS : CI_JOBS;
   const missing = expected.filter((name) => !names.includes(name));
   const unexpected = names.filter((name, index) => !expected.includes(name) || names.indexOf(name) !== index);
   if (missing.length + unexpected.length === 0) return null;

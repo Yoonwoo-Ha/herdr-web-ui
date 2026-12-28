@@ -1,6 +1,6 @@
 /**
  * A unit or integration test file that failed in CI is run once more, alone (scripts/ci-tests.ts), and a browser script
- * once more (scripts/ci-browser-parallel.ts); one that passes then is a flake.
+ * once more (scripts/ci-browser.sh); one that passes then is a flake.
  *
  * What a flake does to the job depends on the run. A merge queue run (`merge_group`) tests a pull request that passed
  * its own checks again, on top of main and the ones ahead of it; a flake there would take it out of the queue and

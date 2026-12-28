@@ -9,7 +9,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type FileImports, importClosure } from "./ci-browser-parallel.ts";
+import { type FileImports, importClosure } from "./import-closure.ts";
 
 /** A test, or what only tests load: a phrase in the product's own code says nothing of what the test does. */
 const TEST_SIDE = /^scripts\/|[.-](?:test|test-helpers|fixture|fake)\.tsx?$/;

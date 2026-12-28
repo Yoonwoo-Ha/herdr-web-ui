@@ -227,7 +227,6 @@
   "scripts/check.test.ts": 2,
   "scripts/check.ts": 2,
   "scripts/check/process-groups.ts": 1,
-  "scripts/ci-browser-parallel.ts": 2,
   "scripts/compressed-assets.test.ts": 3,
   "scripts/conventions.test.ts": 2,
   "scripts/devsys-metrics.ts": 2,

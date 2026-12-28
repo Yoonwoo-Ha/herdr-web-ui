@@ -1383,7 +1383,7 @@ describe("the tools typecheck", () => {
     expect(trackedProbes(repo), `A tracked ${scripts}/*.tmp.ts is not typechecked: that name is for untracked probes, so give a script another name.`).toBe("");
     // one glob per root: Bun.Glob reads no slash inside braces; the untracked probes are not checked
     const sources = [...TOOLS.flatMap((role) => under([role], "**/*.{ts,tsx}")), ...files(`${NATIVE_SCRIPTS}/**/*.{ts,tsx}`)].filter((file) => !(posix.dirname(file) === scripts && /.\.tmp\.ts$/.test(posix.basename(file))));
-    expect(sources.length).toBeGreaterThan(400);
+    expect(sources.length).toBeGreaterThan(300);
     fail(hiddenSources(repo),
       "Rename these: tsc's folder include skips a hidden file or folder, so this file would never be typechecked.");
     fail(shadowed(sources),

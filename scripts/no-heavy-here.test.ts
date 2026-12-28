@@ -82,7 +82,6 @@ describe("the refusal on a marked PC", () => {
 
   for (const [what, argv] of [
     ["bun scripts/ci-tests.ts unit", [process.execPath, "scripts/ci-tests.ts", "unit"]],
-    ["bun scripts/ci-browser-parallel.ts", [process.execPath, "scripts/ci-browser-parallel.ts"]],
     ["this Ovis test script", [process.execPath, "scripts/new-screens-regression.ts"]],
     ["scripts/ci-browser.sh", ["bash", "scripts/ci-browser.sh"]],
     ["bun run test:send", [process.execPath, "run", "test:send"]],

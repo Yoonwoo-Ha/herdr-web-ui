@@ -4,8 +4,8 @@
  *   bun scripts/devsys-metrics.ts [--daily | --weekly] [--days N] [--repo owner/name] [--max-runs 300] [--max-calls 800] [--issue <title>]
  * --daily is the throughput section over one day: merges per hour and the busiest hour, opened vs merged pull requests,
  * the time from the merge queue run's success to the merge, and dequeues by reason. --weekly is the CI section over
- * seven days: how the last full search of the formal models ended, merge queue and pull request run times, browser
- * matrices, per-job p50/p90, queue waits, failures by job and Fast checks on self-hosted vs hosted runners. With neither, both sections over seven days; --days (at most MAX_DAYS)
+ * seven days: how the last full search of the formal models ended, merge queue and pull request run times,
+ * per-job p50/p90, queue waits, failures by job and Fast checks on self-hosted vs hosted runners. With neither, both sections over seven days; --days (at most MAX_DAYS)
  * overrides the window, a half-open [since, until) aligned to the second.
  * It only reads: REST GETs and GraphQL queries through `gh api`, one page per call, and stops with an error once
  * --max-calls calls are spent. A read the server caps (a search past 1000 results, a day of runs past 1000, more than 100
@@ -17,7 +17,6 @@
  * Every computation below is a pure function over fixture-shaped data; buildReport alone does the I/O.
  */
 import { parseArgs } from "node:util";
-import { matrixJobs } from "./release-ci-reuse.ts";
 
 export interface Run {
   readonly id: number;
@@ -197,55 +196,6 @@ export function fastChecksByRunner(jobs: readonly Job[]): Record<RunnerKind, Sta
   return Object.fromEntries(RUNNER_KINDS.map((kind) => [kind, stats(times.get(kind) ?? [])])) as Record<RunnerKind, Stats>;
 }
 
-interface JobRead { readonly run: Run; readonly items: readonly Job[]; readonly total: number }
-
-const ranBrowserScripts = (job: Job) =>
-  job.steps?.some((step) => step.name === "Browser regression (parallel)" && step.conclusion === "success");
-
-function browserMatrix({ run, items, total }: JobRead) {
-  if (run.status !== "completed" || run.run_attempt !== 1 || items.length !== total || items.some((j) => j.run_attempt !== 1)) return;
-  const jobs = items.filter((j) => j.name.startsWith("Browser regression (other scripts"));
-  const names = new Set(jobs.map((j) => j.name));
-  if (!jobs.length || !matrixJobs(jobs.length).every((name) => names.has(name))) return;
-  const runners = countBy(jobs, classifyRunner);
-  if (runners.unknown) return;
-
-  let first = Infinity, last = -Infinity, runner = 0, lastWait = 0;
-  for (const job of jobs) {
-    if (job.status !== "completed" || job.conclusion !== "success" || !job.started_at || !job.completed_at) return;
-    if (!ranBrowserScripts(job)) return;
-    const created = Date.parse(job.created_at), started = Date.parse(job.started_at), completed = Date.parse(job.completed_at);
-    if (!(created <= started && started <= completed)) return;
-    runner += completed - started;
-    first = Math.min(first, created);
-    if (completed > last || (completed === last && started - created > lastWait)) {
-      last = completed;
-      lastWait = started - created;
-    }
-  }
-  return {
-    event: run.event, shards: jobs.length, hosted_shards: runners.hosted ?? 0,
-    runner: runner / MINUTE, wall: (last - first) / MINUTE, lastWait: lastWait / MINUTE,
-  };
-}
-
-export function browserMatrixStats(reads: readonly JobRead[]) {
-  const matrices = reads.map(browserMatrix).filter((m) => m !== undefined);
-  const groups = new Map<string, typeof matrices>();
-  for (const m of matrices) {
-    const key = `${m.event}/${m.shards}/${m.hosted_shards}`;
-    const group = groups.get(key);
-    if (group) group.push(m);
-    else groups.set(key, [m]);
-  }
-  return [...groups.values()].map((group) => ({
-    event: group[0]!.event, shards: group[0]!.shards, hosted_shards: group[0]!.hosted_shards,
-    runner: stats(group.map((m) => m.runner)),
-    wall: stats(group.map((m) => m.wall)),
-    last_job_wait: stats(group.map((m) => m.lastWait)),
-  })).sort((a, b) => a.event.localeCompare(b.event) || a.shards - b.shards || a.hosted_shards - b.hosted_shards);
-}
-
 /** Every k-th item so the sample covers the whole list, not just its start. */
 export function sampleEvenly<T>(items: readonly T[], max: number): { sample: T[]; truncated: boolean } {
   if (items.length <= max) return { sample: [...items], truncated: false };
@@ -369,7 +319,6 @@ export interface CiSection {
   readonly full_models: FullModelsRun | null;
   readonly merge_queue_run: Stats;
   readonly pull_request_run: Stats;
-  readonly browser_other: ReturnType<typeof browserMatrixStats>;
   readonly jobs: Record<string, Stats>;
   readonly waits: Record<RunnerKind, WaitStats>;
   readonly failures: Record<string, number>;
@@ -393,7 +342,6 @@ export interface Report {
 
 const iso = (d: Date): string => `${d.toISOString().slice(0, 19)}Z`;
 const fmt = (v: unknown): string => (v === null || v === undefined ? "n/a" : String(v));
-const pair = (s: Stats): string => `${fmt(s.p50_min)} / ${fmt(s.p90_min)}`;
 const statText = (s: Stats): string => `p50 ${fmt(s.p50_min)} / p90 ${fmt(s.p90_min)} min, n=${s.n}`;
 const cell = (text: string): string => text.replaceAll("|", "\\|");
 const listed = (counts: Record<string, number>): string =>
@@ -438,11 +386,6 @@ export function renderMarkdown(r: Report): string {
       `| Merge queue run time (success) | ${statText(c.merge_queue_run)} |`,
       `| Pull request run time (success) | ${statText(c.pull_request_run)} |`,
       ...RUNNER_KINDS.map((kind) => `| ${FAST_JOB} on ${kind} runners (success) | ${statText(c.fast_checks[kind])} |`),
-      "",
-      "### Browser regression (other scripts), complete successful first attempts", "",
-      "Minutes per matrix, p50 / p90. Runner time sums all shards. Wall time spans the first job creation to the last completion. Queue wait is for the last shard to finish.", "",
-      "| Event | Shards | GitHub-hosted shards | Runs | Runner time | Wall time | Queue wait |", "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
-      ...c.browser_other.map((m) => `| ${m.event} | ${m.shards} | ${m.hosted_shards} | ${m.runner.n} | ${pair(m.runner)} | ${pair(m.wall)} | ${pair(m.last_job_wait)} |`),
       "",
       `### Queue wait (started_at - created_at), over ${WAIT_LIMIT_MIN} min counted`, "",
       "| Runner | Jobs | Over limit | p50 min | p90 min | Max min |", "| --- | ---: | ---: | ---: | ---: | ---: |",
@@ -625,7 +568,6 @@ async function ciSection(get: Get, repo: string, w: Window, maxRuns: number): Pr
     full_models: lastFull ? { created_at: lastFull.created_at, conclusion: lastFull.conclusion, html_url: lastFull.html_url } : null,
     merge_queue_run: runDurationStats(queue.runs, "merge_group"),
     pull_request_run: runDurationStats(prRuns.runs, "pull_request"),
-    browser_other: browserMatrixStats(reads),
     jobs: jobDurations(jobs),
     waits: waitStats(jobs),
     failures: failuresByJob(jobs),
@@ -636,7 +578,7 @@ async function ciSection(get: Get, repo: string, w: Window, maxRuns: number): Pr
     jobs_read: jobs.length,
     incomplete: [
       ...[...queue.incomplete, ...prRuns.incomplete].map((entry) => `run times and the job sample: ${entry}`),
-      ...gap("browser matrices, job times, waits, failures, Fast checks: sampled runs whose job list was read whole", reads.length - shortRuns, reads.length),
+      ...gap("job times, waits, failures, Fast checks: sampled runs whose job list was read whole", reads.length - shortRuns, reads.length),
     ],
   };
 }

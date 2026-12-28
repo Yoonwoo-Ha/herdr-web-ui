@@ -123,7 +123,6 @@ export function maxRuns(env: Record<string, string | undefined>, cores = availab
 export const HOST_LIMITS = {
   CHECK_HOST_MAX_RUNS: "CHECK_MAX_RUNS",
   CHECK_HOST_TEST_SHARDS: "HERDR_TEST_SHARDS",
-  CHECK_HOST_BROWSER_WORKERS: "BROWSER_WORKERS",
   CHECK_HOST_UNIT_WORKERS: "UNIT_TEST_WORKERS",
 } as const;
 export function applyHostLimits(env: Record<string, string | undefined>): void {

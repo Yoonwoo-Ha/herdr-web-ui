@@ -2,7 +2,7 @@
  * How starved the runner was while the tests ran, read from the job's own cgroup: the CPU throttling of its quota
  * (`cpu.stat`: the share of the scheduler's periods in which the quota ran out) and the time its tasks stalled on
  * memory (`memory.pressure`, else the host's /proc/pressure/memory, which is said to be the host's). The test runners
- * (scripts/ci-tests.ts, scripts/ci-browser-parallel.ts) take a sample when they start, and the job summary carries what
+ * (scripts/ci-tests.ts) take a sample when they start, and the job summary carries what
  * changed over the whole run. A run over INFRA_SUSPECT_PERCENT throttled is `infraSuspect`: the runner, not only the
  * test, may be to blame.
  *
