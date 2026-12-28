@@ -8,6 +8,14 @@ import { fingers, middle } from "./ways.terminal.ts";
 
 const PC = { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 } };
 const menu = (page: Page): Locator => page.getByRole("menu");
+/** Its terminals begin anew, and count from the first again; undefined: nobody knows which run it is. It is over once the page shows what came with it. */
+const beginsAnew = async (page: Page, pc: ScriptedPc, run: string | undefined): Promise<void> => {
+  const name = `anew ${++begun}`;
+  pc.put({ ...pc.entities.get("pc") as Pc, run }, { ...pc.entities.get("workspace:stock") as Workspace, name });
+  await see(page.locator(".list").getByText(name, { exact: true }));
+  await page.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
+};
+let begun = 0;
 export const entry = (page: Page, name: string): Locator => menu(page).getByRole("menuitem").filter({ has: page.getByText(name, { exact: true }) });
 export const row = (page: Page, kind: string, id: string): Locator => page.locator(`[data-menu="${kind}:${id}"]`).first();
 const asks = (page: Page): Locator => page.getByRole("alertdialog");
@@ -1100,7 +1108,7 @@ export const MENU_WAYS: Ways = {
   "what is asked about a tab or a workspace, or picked in its menu, is over once the terminals of its PC have begun anew": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.change("export", { status: "working" });
-    const anew = async (run: string): Promise<void> => { pc.put({ ...pc.entities.get("pc") as Pc, run }); await Bun.sleep(500); }, left: string[] = [];
+    const anew = (run: string): Promise<void> => beginsAnew(page, pc, run), left: string[] = [];
     await open("/pane/pay/chat");
     await row(page, "tab", "export-tab").getByRole("link").click({ button: "middle" });
     await see(asks(page));
@@ -1131,6 +1139,72 @@ export const MENU_WAYS: Ways = {
     await asks(page).getByRole("button", { name: "Close tab" }).click();
     await until(() => pc.layouts.length === 1);
     deepEqual(pc.layouts, [{ do: "close_tab", tab: "export-tab" }]);
+  } },
+
+  "a tab that is being named or held as the terminals of its PC begin anew gives its name or its place to none of the new ones": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const field = page.getByRole("textbox", { name: "Rename tab" }), left: string[] = [];
+    await open("/pane/pay/chat");
+    await menuOf(page, row(page, "tab", "export-tab"));
+    await entry(page, "Rename tab").click();
+    await see(field);
+    await field.fill("for the old one");
+    await beginsAnew(page, pc, "second");
+    if (await field.count() > 0) { await field.press("Enter"); await gone(field); }
+    if (pc.layouts.length > 0) left.push(`a name: ${JSON.stringify(pc.layouts.splice(0))}`);
+    const holds = async (): Promise<void> => {
+      const [x, y] = await middle(row(page, "tab", "pay-tab")), [to] = await middle(row(page, "tab", "retry-tab"));
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 20, y, { steps: 4 });
+      await page.mouse.move(to + 40, y, { steps: 8 });
+      await see(page.locator("[data-tab][data-drawn]"));
+    };
+    await holds();
+    await beginsAnew(page, pc, "third");
+    await page.mouse.up();
+    await beginsAnew(page, pc, "third");
+    if (pc.layouts.length > 0) left.push(`a place: ${JSON.stringify(pc.layouts.splice(0))}`);
+    deepEqual(left, []);
+    // in the same run it goes where it is let go of
+    await holds();
+    await page.mouse.up();
+    await until(() => pc.layouts.length === 1);
+  } },
+
+  "a menu of the list and agents that are picked while nobody knows the run of their PC mean nothing once it is known": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const left: string[] = [], picked = page.locator(".agents [data-row]").filter({ hasText: "Picked" }), agent = page.locator(".agents [data-row]").filter({ has: page.locator(".title", { hasText: "내보내기 버튼" }) });
+    await open("/pane/pay/chat");
+    await come(page);
+    let run = 1;
+    for (const known of [true, false]) {
+      const of = known ? "known before" : "not known before", again = async (): Promise<void> => { await beginsAnew(page, pc, known ? `run ${run++}` : undefined); }, next = async (): Promise<void> => { await beginsAnew(page, pc, undefined); await beginsAnew(page, pc, `run ${run++}`); };
+      await again();
+      await menuOf(page, row(page, "workspace", "|refund"));
+      await next();
+      if (await menu(page).count() > 0) { left.push(`the menu, ${of}`); await page.keyboard.press("Escape"); await gone(menu(page)); }
+      await again();
+      await menuOf(page, row(page, "workspace", "|refund"));
+      await entry(page, "Close workspace").click();
+      await see(asks(page));
+      await next();
+      // nor does it come back with the next menu there
+      if (await asks(page).count() === 0) { await row(page, "workspace", "|refund").click({ button: "right" }); await until(async () => await menu(page).count() + await asks(page).count() > 0); if (await menu(page).count() > 0) { await page.keyboard.press("Escape"); await gone(menu(page)); } }
+      if (await asks(page).count() > 0) { left.push(`the question, ${of}`); await asks(page).getByRole("button", { name: "Cancel" }).click(); await gone(asks(page)); }
+      await again();
+      await agent.getByRole("link").click({ modifiers: ["Control"] });
+      await until(async () => await picked.count() === 1);
+      await next();
+      if (await picked.count() > 0) { left.push(`what is picked, ${of}`); await agent.getByRole("link").click({ modifiers: ["Control"] }); await until(async () => await picked.count() === 0); }
+    }
+    deepEqual([left, pc.layouts], [[], []]);
+    // herdr-core gives no id out again: there a menu stays
+    pc.put({ ...pc.entities.get("pc") as Pc, runtime: "herdr-core" });
+    await beginsAnew(page, pc, undefined);
+    await menuOf(page, row(page, "tab", "export-tab"));
+    await beginsAnew(page, pc, "known by now");
+    equal(await menu(page).count(), 1);
   } },
 
   "a new name that is being written for a tab or a pane goes to none of another PC that has the same number": { ...PC, async walk({ page, pc, pcs, open }) {

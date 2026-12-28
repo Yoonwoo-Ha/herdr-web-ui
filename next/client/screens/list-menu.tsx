@@ -13,7 +13,7 @@ import { apart, type Choice } from "../more.tsx";
 import type { PcView } from "../pc.ts";
 import { isOn, linkToNew, ownOf, paneOf, panesOf, pcOf, pinsIn, tabOf, tabsOf, todays, workspacesOf } from "../pcs.ts";
 import { Rename } from "../rename.tsx";
-import { isAnother, runOf } from "../run.ts";
+import { countOf } from "../run.ts";
 import { all } from "../settings.ts";
 import { used } from "../used.ts";
 import { isOwn, isReached, isRelayed } from "../way.ts";
@@ -43,10 +43,13 @@ export function ListMenu({ pcs, list, drafts, chosen, isOpen, fold, tree, write 
   const [asked, close] = useAsked("pc", "workspace", "agent"), [renamed, rename] = useState<Tab | Workspace | null>(null), [closes, setCloses] = useState<{ key: string; /** Its worktrees go with it. */ group: boolean } | null>(null), [deletes, setDeletes] = useState<string | null>(null);
   const [, kind, address, id = ""] = /^([a-z]+):([^|]*)\|(.*)$/s.exec(asked?.key ?? "") ?? [], key = `${address}|${id}`;
   // a worktree may have one row with an agent, and one menu: that of the agent that the row showed
-  const on = pcs.find((one) => one.address === address), asks = useRef<{ asked: typeof asked; run: string | undefined }>(undefined);
-  if (asks.current?.asked !== asked) asks.current = { asked, run: on && runOf(on) };
+  const on = pcs.find((one) => one.address === address), asks = useRef<{ asked: typeof asked; count: string | undefined }>(undefined);
+  if (asks.current?.asked !== asked) asks.current = { asked, count: on && countOf(on) };
   // one that has begun anew since counts its workspaces and panes from the first again
-  const pc = on && !isAnother(on, asks.current?.run) ? on : undefined, agent = kind === "agent" ? id : asked?.agent, pane = pc && agent !== undefined ? paneOf(pc, agent) : undefined, tab = pc && pane && tabOf(pc, pane);
+  const pc = on && countOf(on) === asks.current?.count ? on : undefined, agent = kind === "agent" ? id : asked?.agent, pane = pc && agent !== undefined ? paneOf(pc, agent) : undefined, tab = pc && pane && tabOf(pc, pane);
+  const over = asked !== null && !pc;
+  // what was asked of it is not to come back with the next menu of a row that has the same number
+  useEffect(() => { if (over) { rename(null); setCloses(null); setDeletes(null); } }, [over]);
   const workspace = pc && workspacesOf(pc).find((one) => kind === "agent" ? one.panes.includes(id) : one.id === id), folds = tree && !pane && pc && workspace && panesOf(pc, workspace).some((one) => one.agent);
   const shown = chosen?.startsWith(`${address}|`) ? chosen.slice(address!.length + 1) : undefined, layout = useLayout(ownOf(pcs), pc, workspace, pc && shown !== undefined ? paneOf(pc, shown) : undefined, drafts);
   const [ofPc, tell, asksOfPc] = usePcChoices(pcs, layout, write), picked = usePicked(pcs, list, chosen, drafts);

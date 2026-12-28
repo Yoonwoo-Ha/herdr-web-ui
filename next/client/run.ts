@@ -9,6 +9,8 @@ import { oldName, recall } from "./remember.ts";
  */
 export const RUN = "ovis:pane-lifetime:", RUNTIME = "ovis:next-runtime:";
 export const runOf = ({ entities }: PcView): string | undefined => (entities.get("pc") as Pc | undefined)?.run;
+/** In which count its ids are: in another one they may be those of others. herdr counts from the first again with each run, and where that is not known nobody can tell; herdr-core goes on from where it was, also over a new start. */
+export const countOf = (pc: PcView): string | undefined => (pc.entities.get("pc") as Pc | undefined)?.runtime === "herdr-core" ? "herdr-core" : runOf(pc);
 /** The one that what is kept of the panes at `address` is of. */
 export const keptRun = (address: string, key = RUN): string | undefined => recall(key + oldName(address)) ?? undefined;
 /** Whether that is `run`. */
