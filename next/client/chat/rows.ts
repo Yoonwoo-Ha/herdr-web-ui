@@ -320,7 +320,7 @@ export function found(sent: readonly Sent[], view: Of): Map<string, string | num
   const open = sent.flatMap((item) => {
     const { what, state, unsure, entry } = item;
     // what never left is not there, though somebody may have written the same elsewhere, nor one whose files are still on their way
-    if (what.kind !== "message" || entry !== undefined || isElsewhere(what, view) || state === "refused" || ((state === "waiting" || state === "expired") && !unsure) || (state === "sending" && what.files.some(({ path }) => path === undefined))) return [];
+    if (what.kind !== "message" || entry !== undefined || isElsewhere(what, view) || item.noEnter || state === "refused" || ((state === "waiting" || state === "expired") && !unsure) || (state === "sending" && what.files.some(({ path }) => path === undefined))) return [];
     const place = placeOf(what, view);
     return [{ item, what, rank: place === null ? 4 : place === undefined ? 3 : state === "delivered" ? 0 : state === "unclear" || state === "missing" ? 2 : 1 }];
   });

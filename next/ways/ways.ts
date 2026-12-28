@@ -2119,6 +2119,52 @@ export const WAYS: Ways = {
     equal(new Set(from).size, from.length - 1);
   } },
 
+  "a long paste stopped before Enter comes back whole, and an uncertain submit stays out of the box": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "idle" });
+    await open();
+    await see(page.getByText("원인은 재시도였습니다."));
+    const text = Array.from({ length: 700 }, (_, i) => `word${i}`).join(" ") + " as text";
+    const field = box(page), send = page.getByRole("button", { name: "Send", exact: true });
+    await pasteIntoBox(page, text);
+    await page.getByRole("button", { name: "Paste as text: pasted-text.txt", exact: true }).tap();
+    await until(async () => await field.inputValue() === text);
+    pc.next = (request) => ({ request, result: "unclear", noEnter: true });
+    await send.tap();
+    await see(page.locator(".composer").getByText(/Typed, but nothing shows/));
+    await until(async () => await field.inputValue() === text);
+    await page.reload();
+    await until(async () => await field.inputValue() === text);
+    deepEqual([...pc.asked.values()], [1]);
+    pc.next = (request) => ({ request, result: "unclear" });
+    await send.tap();
+    await see(page.locator(".mine").getByText(/Typed, but nothing shows/));
+    equal(await field.inputValue(), "");
+    deepEqual([...pc.asked.values()], [1, 1]);
+    deepEqual(pc.typed, []);
+  } },
+
+  "a paste stopped before Enter stays out of a different conversation even when its receipt is late": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "idle" });
+    await open();
+    await see(page.getByText("원인은 재시도였습니다."));
+    const release = pc.hold(/^pay\/message$/), asked = page.waitForRequest(/\/panes\/pay\/message$/);
+    pc.next = (request) => ({ request, result: "unclear", noEnter: true });
+    await write(page, "Only in the original conversation");
+    await asked;
+    pc.another("pay", talk({ type: "text", text: "A new beginning" }));
+    await see(page.getByText("A new beginning"));
+    await box(page).fill("For the new conversation");
+    release();
+    await see(page.locator(".mine").getByText(/Typed, but nothing shows/));
+    await page.reload();
+    await see(page.getByText("A new beginning"));
+    await see(page.locator(".mine").getByText(/Typed, but nothing shows/));
+    equal(await box(page).inputValue(), "For the new conversation");
+    deepEqual(pc.typed, []);
+  } },
+
   "a message written for a conversation that is over goes nowhere, until it is sent again": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     await open();
@@ -4804,17 +4850,11 @@ export const WAYS: Ways = {
     pc.gone("question:q1");
     pc.change("pay", { status: "idle", suggestion: "run the load test" });
     await open();
-    const paste = (text: string): Promise<void> => box(page).evaluate((field, text) => {
-      const { DataTransfer, ClipboardEvent } = globalThis as unknown as { DataTransfer: new () => { setData(type: string, text: string): void }; ClipboardEvent: new (type: string, init: object) => unknown };
-      const clipboardData = new DataTransfer();
-      clipboardData.setData("text/plain", text);
-      (field as unknown as { dispatchEvent(event: unknown): void }).dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
-    }, text);
     await box(page).press("Tab");
     equal(await box(page).inputValue(), "run the load test");
     const long = Array.from({ length: 30 }, (_, i) => `line ${i}`).join("\n");
-    await paste(long);
-    await paste(long);
+    await pasteIntoBox(page, long);
+    await pasteIntoBox(page, long);
     await see(page.getByText("pasted-text-2.txt"));
     equal(await box(page).inputValue(), "run the load test");
     await page.getByRole("button", { name: "Paste as text" }).first().tap();
@@ -19445,6 +19485,13 @@ async function besideIt(page: Page, pc: ScriptedPc): Promise<{ other: Page; anew
     andThen: async (text) => { await write(other, text); await until(() => pc.typed.includes(`pay gets ${text}`)); },
   };
 }
+
+const pasteIntoBox = (page: Page, text: string): Promise<void> => box(page).evaluate((field, text) => {
+  const { DataTransfer, ClipboardEvent } = globalThis as unknown as { DataTransfer: new () => { setData(type: string, text: string): void }; ClipboardEvent: new (type: string, init: object) => unknown };
+  const clipboardData = new DataTransfer();
+  clipboardData.setData("text/plain", text);
+  (field as unknown as { dispatchEvent(event: unknown): void }).dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+}, text);
 
 async function write(page: Page, text: string): Promise<void> {
   await box(page).fill(text);

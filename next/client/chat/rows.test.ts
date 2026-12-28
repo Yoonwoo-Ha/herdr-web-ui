@@ -231,6 +231,7 @@ it("keeps a message in sight until the record has it, and never brings one back 
 
 it("takes no entry for two messages, and none for one that was written elsewhere", () => {
   const twice = [one, said("two", "Go on")];
+  expect(found([sent("1", "Go on", "one", { state: "unclear", noEnter: true })], viewOf(twice)).size).toBe(0);
   expect([...found([sent("1", "Go on", "one"), sent("2", "Go on", "one")], viewOf(twice))]).toEqual([["1", "a two"]]);
   // one from further up, one that may not have arrived and one of another conversation leave it to the one that was said here
   for (const other of [sent("1", "Go on", "zero"), sent("1", "Go on", "one", { state: "unclear" }), sent("1", "Go on", "one", {}, "b")]) {
