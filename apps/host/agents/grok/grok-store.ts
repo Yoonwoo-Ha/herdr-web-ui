@@ -380,7 +380,7 @@ function unifiedSession(home: string, pid: number, started: number, id: string) 
   return held ? { path, pid, grokDatabase: `${pid}:${started}:${lock.dev}:${lock.ino}:${db.dev}:${db.ino}` } : null;
 }
 
-function herdrReportedGrokSession(pane: HerdrPane): { present: boolean; id: string | null } {
+function herdrReportedGrokSession(pane: Pick<HerdrPane, "agent_session">): { present: boolean; id: string | null } {
   const session = pane.agent_session;
   if (session?.agent !== "grok" || session.kind !== "id" || session.source !== "herdr:grok") {
     return { present: false, id: null };
@@ -419,7 +419,7 @@ export async function resolveGrokStore(pane: HerdrPane, configuredHome?: string,
  * (its birth identity) before and after the lookup. A unified database carries the process,
  * lease and file identities to verify again after the file worker reads the snapshot.
  */
-export async function resolveGrokSession(pane: HerdrPane, configuredHome?: string, platform: string = process.platform): Promise<{ path: string; pid: number; grokDatabase?: string } | null> {
+export async function resolveGrokSession(pane: Pick<HerdrPane, "agent" | "agent_session" | "pane_id">, configuredHome?: string, platform: string = process.platform): Promise<{ path: string; pid: number; grokDatabase?: string } | null> {
   if (pane.agent !== "grok" || (platform !== "linux" && platform !== "darwin")) return null;
   const reported = herdrReportedGrokSession(pane);
   if (reported.present) {

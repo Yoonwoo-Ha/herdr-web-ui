@@ -57,9 +57,9 @@ export function darwinLocks(pid: number, fresh = false, list = lsofNames, now = 
   return pending;
 }
 
-export type Owned = { session: string; root: string; path: string; exists: boolean } | undefined;
+export type Owned = { session: string; root: string; path: string; exists: boolean } | null | undefined;
 
-/** The one conversation under `home` whose presence lock this pane's agy process holds open, or undefined. */
+/** The one conversation under `home` whose presence lock this pane's agy process holds open. Several conflict (null), none leaves no evidence. */
 export async function ownedLock({ processes, past }: Pick<Running, "processes" | "past">, home: string, fresh = false): Promise<Owned> {
   if (past || processes.length === 0 || (process.platform !== "linux" && process.platform !== "darwin")) return undefined;
   const want = presenceDir(home), locks = new Set<string>();
@@ -69,7 +69,7 @@ export async function ownedLock({ processes, past }: Pick<Running, "processes" |
     if (!found) continue;
     for (const lock of found) if (dirname(lock) === want) locks.add(lock);
   }
-  if (locks.size !== 1) return undefined;
+  if (locks.size !== 1) return locks.size ? null : undefined;
   const session = basename(locks.values().next().value!, ".lock"), path = join(home, "brain", session, LOG);
   return { session, root: home, path, exists: existsSync(path) };
 }

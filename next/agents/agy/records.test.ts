@@ -212,9 +212,9 @@ it.skipIf(process.platform !== "linux" && process.platform !== "darwin")("names 
     // switching conversation inside the same process (/resume, /clear)
     await holder.switchTo(b.lock);
     expect(await own(running())).toBe(b.path);
-    // two locks -> undefined (falls back to screen)
+    // Two live locks are a conflict. A quote cannot select one.
     await holder.add(a.lock);
-    expect(await own(running())).toBeUndefined();
+    expect(await own(running())).toBeNull();
 
     // side question (BESIDE) and helpers -> never taken by own() or of()
     for (const skip of [side, helperLine, helperDb]) {

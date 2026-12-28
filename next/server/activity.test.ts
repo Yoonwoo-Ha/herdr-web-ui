@@ -263,6 +263,15 @@ it("takes the turn from the record that OmO's process holds, whatever its file i
   expect(await read()).toMatchObject({ status: "done", continued: true });
 });
 
+it("asks the screen of an OmO that holds two records at once, and does not fail over them", async () => {
+  const agent = agentOf("omo")!;
+  for (const held of [null, { among: ["/a.jsonl", "/b.jsonl"] }]) {
+    const chats = new Chats({ kind: "herdr-core", running: async () => ({ folder: "/shop", processes: [], session: null, held: () => held }) } as unknown as Runtime);
+    chats.find = async () => ({ terminal: "its screen", folder: "/shop", processes: [], agent, program: undefined, chat: null });
+    expect(await chats.activity("p", agent)).toEqual({ conversation: undefined, terminal: "its screen" });
+  }
+});
+
 it("keeps a proven finish and its read mark through a moment without proof", async () => {
   const { screen, life, user, read, seen } = follow("omo");
   user();

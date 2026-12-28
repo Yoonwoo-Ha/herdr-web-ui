@@ -23,7 +23,7 @@ function pc(host: Host | null = null, agent = "claude") {
     screen: async () => { now.looks++; return now.screen ?? ""; },
   };
   const records = { mark: async () => String(now.entries.length), read: async () => ({ entries: now.entries, shown: [], before: null, after: "end" }) } as unknown as Records;
-  const chats = { marks: async () => new Map(), writes: new Map(), find: async () => ({ chat: { conversation: now.conversation, records, record: now.conversation, sure: true, agrees: true } }) } as unknown as Chats;
+  const chats = { marks: async () => new Map(), selection: () => "", writes: new Map(), find: async () => ({ chat: { conversation: now.conversation, records, record: now.conversation, sure: true, agrees: true } }) } as unknown as Chats;
   return { now, next: createNext(runtime, null, host, chats) };
 }
 type Next = ReturnType<typeof createNext>;

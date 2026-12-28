@@ -132,6 +132,38 @@ export function ringsOf(page: Page) {
 }
 
 export const WAYS: Ways = {
+  "answers, stops and model changes name the conversation on the screen": { async walk({ page, pc, open }) {
+    const sent = (action: string): Promise<string> => page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith(`/panes/pay/${action}`))
+      .then((r) => (r.postDataJSON() as { conversation: string }).conversation);
+    pc.chats.set("pay", talk({ type: "text", text: "The first conversation" }));
+    await open();
+    await see(page.getByText("The first conversation"));
+    const answer = sent("answer");
+    await tap(option(page, 1));
+    equal(await answer, "c0");
+    await gone(card(page));
+    pc.another("pay", talk({ type: "text", text: "A new conversation" }));
+    pc.change("pay", { status: "working" });
+    await see(page.getByText("A new conversation"));
+    const stop = sent("stop");
+    await page.getByRole("button", { name: "Stop" }).tap();
+    equal(await stop, "c1");
+    pc.change("pay", { status: "idle" });
+    await page.locator(".composer").getByText("Opus 5.6").click();
+    const model = sent("model");
+    await page.getByRole("radio", { name: "Sonnet 5.6" }).click();
+    equal(await model, "c1");
+    // another one comes while somebody chooses: that is not the one they chose for
+    await page.locator(".composer").getByText("Sonnet 5.6").click();
+    await see(page.getByRole("radio", { name: "Opus 5.6" }));
+    pc.another("pay", talk({ type: "text", text: "The third conversation" }));
+    pc.change("pay", { status: "idle", since: Date.now() });
+    await see(page.getByText("The third conversation"));
+    const meant = sent("model");
+    await page.getByRole("radio", { name: "Opus 5.6" }).click();
+    equal(await meant, "c1");
+  } },
+
   "from an alert to an answer": { async walk({ page, pc, open }) {
     await open();
     await tap(option(page, 1));
@@ -11906,6 +11938,18 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     })));
     equal(await page.evaluate(() => (window as unknown as { __chatScans: number }).__chatScans), 2);
   } },
+  "a first message refused after a switch comes back to the box with the reason": { async walk({ page, pc, open }) {
+    pc.agents = [{ ...pc.agents[0]!, first: true }];
+    pc.next = (request) => ({ request, result: "refused", why: "conversation" });
+    await open("/new");
+    await picks(page, "Claude Code");
+    await page.getByRole("textbox", { name: "First message" }).fill("For the original terminal only");
+    await page.getByRole("button", { name: "Start", exact: true }).tap();
+    await until(async () => await box(page).inputValue() === "For the original terminal only");
+    await see(page.getByText("Not sent: the terminal went on to another conversation."));
+    equal(pc.typed.filter((line) => line.includes(" gets ")).length, 0);
+  } },
+
   "an agent starts with its first message, the model and the effort that somebody chose, and an old PC is not asked for them": { async walk({ page, pc, open }) {
     const [claude, ...others] = pc.agents, start = page.getByRole("button", { name: "Start", exact: true }), startOf = () => (pc.layouts.at(-1) as { start?: Start } | undefined)?.start;
     pc.agents = [{ ...claude!, efforts: ["low", "high", "max"], models: true, first: true }, ...others];

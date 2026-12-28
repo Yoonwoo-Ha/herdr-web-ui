@@ -94,14 +94,21 @@ export function toldBy(ps: string, argv: readonly string[], name: string): strin
   const command = argv.join(" "), rest = command && ps.startsWith(command) ? ps.slice(command.length) : "";
   return / (?:HOME|PATH)=/.test(rest) ? new RegExp(` ${name}=(.*?)(?= \\w+=|\\s*$)`, "s").exec(rest)?.[1] ?? "" : null;
 }
-/** What a running process was given under `name`: "" for nothing, null where nobody may see it, as on Windows and as Codex hides it, undefined where it has ended. */
-async function givenTo(pid: number | string, argv: readonly string[], name: string): Promise<string | null | undefined> {
+/** Read related settings together, from the same process. "" for nothing, null where nobody may see it, undefined where it has ended. */
+export async function settingsOf(pid: number | string, argv: readonly string[]): Promise<((name: string) => string | null) | null | undefined> {
   if (process.platform === "linux") {
-    return await readFile(`/proc/${pid}/environ`, "utf8").then((all) => all ? all.split("\0").find((one) => one.startsWith(`${name}=`))?.slice(name.length + 1) ?? "" : undefined, ({ code }) => /^(?:EACCES|EPERM)$/.test(code) ? null : undefined);
+    const all = await readFile(`/proc/${pid}/environ`, "utf8").catch(({ code }) => /^(?:EACCES|EPERM)$/.test(code) ? null : undefined);
+    if (!all) return all === null ? null : undefined;
+    const entries = all.split("\0");
+    return (name) => entries.find((one) => one.startsWith(`${name}=`))?.slice(name.length + 1) ?? "";
   }
   if (process.platform !== "darwin") return null;
   const told = await Bun.$`/bin/ps -E -ww -p ${pid} -o command=`.env({ LC_ALL: "en_US.UTF-8" }).quiet().nothrow().text().catch(() => "");
-  return told ? toldBy(told, argv, name) : undefined;
+  return told ? (name) => toldBy(told, argv, name) : undefined;
+}
+async function givenTo(pid: number | string, argv: readonly string[], name: string): Promise<string | null | undefined> {
+  const read = await settingsOf(pid, argv);
+  return read ? read(name) : read;
 }
 /** It never changes while the process runs, but its number may be another one's later; a pane is looked at every second. */
 const kept = new Map<string, { at: number; given: ReturnType<typeof givenTo> }>(), KEPT_MS = 30_000;

@@ -321,7 +321,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
         if (how !== "later") continue;
         // it goes on after this answer, for as long as its device may type
         const may = new AbortController(), ends = until?.(() => may.abort());
-        void talk.first(pane!, { ...first, files: [] }, may.signal, spoken(pane!, delivered(counts, request, ["chat_send"]))).then(({ result }) => { if (result !== "refused") expect(); }).finally(() => ends?.());
+        void talk.first(pane!, { ...first, files: [], agent: "start" in wanted.data ? wanted.data.start?.agent : undefined }, may.signal, spoken(pane!, delivered(counts, request, ["chat_send"]))).then(({ result }) => { if (result !== "refused") expect(); }).finally(() => ends?.());
       }
       if ("start" in wanted.data && wanted.data.start?.resume) counts?.used(request, ["session_resume"]);
       return Response.json({ pane } satisfies Changed);

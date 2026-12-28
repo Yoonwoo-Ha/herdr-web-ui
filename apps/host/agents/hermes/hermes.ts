@@ -144,7 +144,7 @@ export function hermesTerminalId(pid: number): string | null {
 }
 
 /** hermesTerminalId with the start of the process it names; on macOS both come from one kernel record. */
-function hermesTerminal(pid: number): { id: string; startedAt: number | null } | null {
+export function hermesTerminal(pid: number): { id: string; startedAt: number | null } | null {
   if (!Number.isSafeInteger(pid) || pid <= 0) return null;
   try {
     if (process.platform === "linux") {

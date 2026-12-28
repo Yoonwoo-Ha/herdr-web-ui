@@ -97,6 +97,11 @@ function wentOn(store: Database, id: string): boolean {
 }
 
 export const records: Records = {
+  async reported(running, { kind, value }) {
+    if (kind !== "id") return;
+    const path = `${STORE}#${value}`;
+    return (await of(running)).includes(path) ? path : { begun: path };
+  },
   of,
   read: (record, from = {}) => Promise.resolve(conversation(record, (rows) => {
     if ("after" in from) {

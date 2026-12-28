@@ -1,6 +1,6 @@
 import { realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import type { Records } from "../agent.ts";
 import type { Runs } from "../../protocol/v1.ts";
 import { type Json, jsonlRecords, endedOf, type NoteKind, patched, picturesOf, planOf, type Told } from "../jsonl.ts";
@@ -138,8 +138,8 @@ const place = (line: Json) => typeof line["id"] !== "string" || line["type"] ===
   prompt: ["user", "bashExecution"].includes(line["message"]?.role) || ["branch_summary", "model_change", "thinking_level_change", "session_info", "label"].includes(line["type"]),
 };
 
-export const piRecords = (home: string, own: (line: Json) => Told[] = tell, sessions = join(homedir(), home, "agent", "sessions")): Records =>
-  jsonlRecords({
+export const piRecords = (home: string, own: (line: Json) => Told[] = tell, sessions = join(homedir(), home, "agent", "sessions")): Records => ({
+  ...jsonlRecords({
     of: of(sessions), tell: own, place, choices: true,
     about(_, lines) {
       const first = lines.find((line) => line["type"] === "session");
@@ -147,7 +147,19 @@ export const piRecords = (home: string, own: (line: Json) => Told[] = tell, sess
       const title = lines.findLast((line) => line["type"] === "session_info")?.["name"] ?? lines.find((line) => line["type"] === "title")?.["title"];
       return first ? { resume: first["id"], folder: first["cwd"], title } : null;
     },
-  });
+  }),
+  async reported(_, { kind, value }) {
+    if (kind !== "path" || !isAbsolute(value) || !value.endsWith(".jsonl")) return;
+    const path = await realpath(value).catch(() => null), root = await realpath(sessions).catch(() => null);
+    if (!root) return null;
+    if (!path) {
+      const parent = await realpath(dirname(value)).catch(() => null);
+      return parent && (parent === root || parent.startsWith(root + sep)) ? { begun: join(parent, basename(value)) } : null;
+    }
+    if (!path.startsWith(root + sep) || !path.endsWith(".jsonl")) return null;
+    return (await stat(path)).isFile() ? path : null;
+  },
+});
 
 const { PI_CODING_AGENT_SESSION_DIR: store, PI_CODING_AGENT_DIR: home } = process.env;
 export const records = piRecords(".pi", tell, store || (home ? join(home, "sessions") : undefined));

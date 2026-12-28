@@ -15,7 +15,7 @@ export interface Sent {
   pane: string;
   made: number;
   what:
-    | { kind: "answer"; question: Question; options: string[]; text: string | null }
+    | { kind: "answer"; conversation?: string | undefined; question: Question; options: string[]; text: string | null }
     /** `after`: the newest entry of the chat when it was written, or of one that was not here yet, when it was typed, as its PC tells. Its own entry comes later than that one. */
     /** `over`: the words in the line of the terminal that this one takes the place of. */
     | { kind: "message"; text: string; files: Attached[]; conversation: string | null; after: string | null; over?: string | undefined; /** The agent was started with it: its record says whether it heard it. */ begun?: true | undefined };
@@ -471,7 +471,7 @@ async function ask({ request, address, pane, what }: Sent, open: () => boolean, 
   if (!open() || !await goes()) { never(); return null; }
   const numbers = what.kind === "message" ? pictures?.numberedPictures(what.files.map(({ name }) => name)) ?? [] : [];
   const receipt = await act(`${at}/${what.kind}`, what.kind === "answer"
-    ? { request, question: what.question.id, options: what.options, text: what.text, screen: what.question.screen?.id, over: what.question.given }
+    ? { request, conversation: what.conversation, question: what.question.id, options: what.options, text: what.text, screen: what.question.screen?.id, over: what.question.given }
     : { request, conversation: what.conversation, text: what.text, files: what.files.map(({ path }, i) => numbers[i] ? `Image ${numbers[i]}: ${path}` : path), over: what.over, stop });
   if (!receipt) never();
   return receipt;

@@ -652,7 +652,7 @@ it("opens a record of another project in its folder once, and one that is still 
 
 it("proves the one record a pane's OmO holds, and nothing where anything about it is open", () => withTempDir("omo-held-record-", async (rawFolder) => {
   const home = realpathSync(rawFolder), cwd = process.cwd(), dir = join(home, ".omo", "agent", "sessions", omoSessionFolder(cwd));
-  const omo = { pid: process.pid, argv: ["/opt/omo"] }, held = (...more: { pid: number; argv: string[] }[]) => omoHeldRecord("/elsewhere", [omo, ...more], home), leave = (id: string) => rmSync(join(dir, "session-holders", id), { recursive: true });
+  const omo = { pid: process.pid, argv: ["/opt/omo"] }, held = (...more: { pid: number; argv: string[] }[]) => omoHeldRecord(cwd, [omo, ...more], home), leave = (id: string) => rmSync(join(dir, "session-holders", id), { recursive: true });
   const mine = writeSession(dir, "mine", cwd), other = writeSession(dir, "other", cwd);
   expect(held()).toBeUndefined();
   holdSession(dir, "mine", omo.pid, cwd);
@@ -719,6 +719,13 @@ it("knows that several conversations are open in a folder, but not of one that t
   expect(crowded(process.pid)).toBe(false);
   // its own folder for them, where nobody looks
   expect(omoCrowded(cwd, [{ pid: process.pid, argv: ["omo", "--session-dir", "/other"] }], home)).toBe(true);
+  // or its settings name one: once the last one here has ended, no folder of holders is left to tell
+  mkdirSync(join(home, ".omo", "agent"), { recursive: true });
+  for (const [name, said, is] of [["settings.json", { theme: "dark" }, false], ["settings.jsonc", { sessionDir: "~/sessions" }, true]] as const) {
+    writeFileSync(join(home, ".omo", "agent", name), JSON.stringify(said));
+    expect(crowded(process.pid)).toBe(is);
+    rmSync(join(home, ".omo", "agent", name));
+  }
   holdSession(dir, "mine", process.pid, cwd);
   holdRecord(dir, "ended", 2 ** 30, { pid: 2 ** 30, processStartedAtMs: 1, cwd });
   // an OmO notes what it holds here, and omoHeldRecord could not say which file that is; a launcher notes nothing

@@ -15,5 +15,5 @@ export const pi: Agent = {
   id: "pi", name: "Pi",
   start: ({ model, resume }) => ["pi", ...model ? ["--model", model] : [], ...resume ? ["--session", resume] : []],
   first: [],
-  asks, question, press, input, unsaid, written, queued, commands, queueKey: "alt+enter", topic, records, models, runs,
+  asks, question, press, input, unsaid, namesAtOnce: true, written, queued, commands, queueKey: "alt+enter", topic, records, models, runs,
 };

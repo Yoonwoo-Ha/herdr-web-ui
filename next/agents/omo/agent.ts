@@ -19,5 +19,5 @@ export const omo: Agent = {
   start: ({ model, resume }) => ["omo", ...model ? ["--model", model] : [], ...resume ? ["--session-id", resume] : []],
   first: [],
   permissions: option("--permission-preset", "ask", "read-only", "auto", "accept-edits", "workspace", "full-access"),
-  question, press, input, unsaid, fails, written, activity, queued, commands, queueKey: "alt+enter", topic, aside, records, models, runs: ran,
+  question, press, input, unsaid, namesAtOnce: true, fails, written, activity, queued, commands, queueKey: "alt+enter", topic, aside, records, models, runs: ran,
 };

@@ -322,7 +322,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
     const of = turn.current;
     setRefused(null);
     setStopped(t.stopping);
-    const request = uuid(), answer = act(`${at}/stop`, { request }).catch(() => navigator.onLine ? { result: "unclear" as const } : null);
+    const request = uuid(), answer = act(`${at}/stop`, { request, conversation: conversation() ?? undefined }).catch(() => navigator.onLine ? { result: "unclear" as const } : null);
     stopsWith(draftKey, request, answer.then((receipt) => receipt?.result === "delivered" && Boolean(receipt.back)));
     const receipt = await answer, back = receipt?.result === "delivered" && receipt.back;
     if (back) composed(() => { turned.current = came.current = performance.now(); returned(back); });

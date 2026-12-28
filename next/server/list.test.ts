@@ -3,10 +3,11 @@ import { join } from "node:path";
 import { Event, type Pane } from "../protocol/v1.ts";
 import { arrange, stateOf } from "./core.ts";
 import { appLayout as layoutOf, ownLayout } from "./core-layout.ts";
+import { Chats } from "./chats.ts";
 import { createNext, type Host } from "./index.ts";
 import { List } from "./list.ts";
 import { Pulls } from "./pulls.ts";
-import type { Rests } from "./rests.ts";
+import { Rests } from "./rests.ts";
 import { type Found, Homes, type Reading, type Runtime, type State } from "./runtime.ts";
 
 const reading: Reading = {
@@ -39,6 +40,25 @@ it("keeps the list while the runtime does not answer, and says so", async () => 
   await list.refresh();
   expect(events[4]).toMatchObject({ put: [{ kind: "pc", problem: null }, { kind: "workspace", panes: [] }], gone: ["pane:p"] });
   end();
+});
+
+it("asks how its agents are while it still looks for the chat that is open, and not only after that", async () => {
+  const { promise: asked, resolve } = Promise.withResolvers<void>();
+  using _rests = spyOn(Rests.prototype, "of").mockImplementation(async (panes) => { resolve(); return [...panes]; });
+  // it is found only once they were asked: one after the other this would never end
+  using _marks = spyOn(Chats.prototype, "marks").mockImplementation(async () => { await asked; return new Map([["p", "chat"]]); });
+  const list = new List(fake({ reading }), "desk");
+  await list.refresh();
+  expect(list.all()).toMatchObject({ entities: expect.arrayContaining([expect.objectContaining({ kind: "pane", id: "p", chat: "chat" })]) });
+});
+
+it("takes a chat that was opened for no change of what its agent does, where its record tells its turns", async () => {
+  const seen: (string | undefined)[] = [];
+  using _rests = spyOn(Rests.prototype, "of").mockImplementation(async (panes, marks) => { seen.push(marks.get("p")); return [...panes]; });
+  using _marks = spyOn(Chats.prototype, "marks").mockResolvedValue(new Map());
+  using _selection = spyOn(Chats.prototype, "selection").mockReturnValue("c1");
+  for (const id of ["omo", "claude"]) await new List(fake({ reading: { ...reading, panes: [{ ...reading.panes[0]!, agent: { id, name: id } }] } }), "desk").refresh();
+  expect(seen).toEqual(["1", "1 c1"]);
 });
 
 it("asks for no pull requests where somebody turned them off", async () => {

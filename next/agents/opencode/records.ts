@@ -1,7 +1,8 @@
 import { Database } from "bun:sqlite";
-import { join, resolve } from "node:path";
-import type { Records, Stretch } from "../agent.ts";
-import { homedir } from "../homes.ts";
+import { realpathSync, statSync } from "node:fs";
+import { isAbsolute, join, resolve } from "node:path";
+import type { Claim, Records, Running, Stretch } from "../agent.ts";
+import { homedir, settingsOf } from "../homes.ts";
 import { endedOf, type Json, type Line, type NoteKind, PAGE, patched, rowsBefore, stretch, titled, type Told } from "../jsonl.ts";
 import { begunIn, Work } from "../work.ts";
 
@@ -14,16 +15,59 @@ export const storeOf = (): string => resolve(folderOf(), process.env["OPENCODE_D
 /** The folder of all it keeps, wherever its database is. */
 export const folderOf = (): string => join(process.env["XDG_DATA_HOME"] || join(homedir(), ".local", "share"), "opencode");
 
-const of: Records["of"] = ({ folder, processes, session }) => {
+/** A private TUI can also start a private service. An existing service may
+ * instead have started with the host's settings. Only a session id can tell. */
+async function stores({ processes }: Running): Promise<string[]> {
+  const front = processes[0], read = front && await settingsOf(front.pid, front.argv);
+  const host = process.env["OPENCODE_DB"] === ":memory:" ? [] : [storeOf()];
+  const db = read?.("OPENCODE_DB");
+  if (!read || db == null) return host;
+  const data = read("XDG_DATA_HOME") || join(read("HOME") || homedir(), ".local", "share");
+  if (db === ":memory:" || !isAbsolute(data)) return [];
+  const path = resolve(data, "opencode", db || "opencode.db");
+  return [...new Set([path, ...host])];
+}
+
+/** A missing database may appear after the first turn. Never open a pipe or a device. */
+function database(path: string): string | undefined {
   try {
-    const path = storeOf();
-    using store = new Database(path, { readonly: true });
-    const argv = processes.flatMap(({ argv }) => argv), named = [session, ...argv.filter((_, at) => /^(?:-s|--session)$/.test(argv[at - 1] ?? ""))];
-    const rows = store.query<{ id: string }, [string, string]>(
-      "SELECT id FROM session_v2 ORDER BY id IN (SELECT value FROM json_each(?)) DESC, directory = ? DESC, parent_id IS NULL DESC, time_updated DESC LIMIT 40",
-    ).all(JSON.stringify(named), folder);
-    return Promise.resolve(rows.map(({ id }) => `${path}#${id}`));
-  } catch { return Promise.resolve([]); }
+    const file = realpathSync(path);
+    return statSync(file).isFile() ? file : undefined;
+  } catch { return; }
+}
+
+/** A TUI report names a session, not a database. Never invent a readable
+ * record for a missing row, or choose between two copies of the same id. */
+export async function selected(running: Running, id: string): Promise<Claim> {
+  if (!/^ses_[A-Za-z0-9]{1,64}$/.test(id)) return null;
+  const matches = new Set<string>();
+  for (const path of await stores(running)) {
+    const file = database(path);
+    if (!file) continue;
+    try {
+      using store = new Database(file, { readonly: true });
+      if (store.query("SELECT 1 FROM session_v2 WHERE id = ?").get(id)) matches.add(file);
+    } catch { /* a stale or migrating store does not hide another valid store */ }
+  }
+  const [path] = matches;
+  return matches.size === 1 ? `${path}#${id}` : null;
+}
+
+const of: Records["of"] = async (running) => {
+  const { folder, processes, session } = running, found: string[] = [];
+  for (const candidate of await stores(running)) {
+    const path = database(candidate);
+    if (!path) continue;
+    try {
+      using store = new Database(path, { readonly: true });
+      const argv = processes.flatMap(({ argv }) => argv), named = [session, ...argv.filter((_, at) => /^(?:-s|--session)$/.test(argv[at - 1] ?? ""))];
+      const rows = store.query<{ id: string }, [string, string]>(
+        "SELECT id FROM session_v2 ORDER BY id IN (SELECT value FROM json_each(?)) DESC, directory = ? DESC, parent_id IS NULL DESC, time_updated DESC LIMIT 40",
+      ).all(JSON.stringify(named), folder);
+      found.push(...rows.map(({ id }) => `${path}#${id}`));
+    } catch { /* another store may still be readable */ }
+  }
+  return [...new Set(found)];
 };
 
 /** What a row says to a person. A call is told where it stands, its answer after all else, so that each keeps its place. */
@@ -103,6 +147,10 @@ function conversation<Result>(record: string, read: (rows: (from: number, to: nu
 const markOf = (rows: (from: number, to: number, most: number) => Line[]): string => Bun.hash(JSON.stringify(rows(0, Infinity, 3))).toString(36);
 
 export const records: Records = {
+  async reported(running, { kind, value }) {
+    if (kind !== "id") return;
+    return selected(running, value);
+  },
   of,
   read: (record, from = {}) => Promise.resolve(conversation(record, (rows) => {
     const page = (lines: readonly Line[], before: string | null, next = 0, seen = -1): Stretch => {

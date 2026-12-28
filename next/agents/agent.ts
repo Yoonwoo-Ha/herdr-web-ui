@@ -77,6 +77,8 @@ export interface Agent {
    * where nobody seems to have said anything there yet; null where somebody has, or that is not certain.
    */
   unsaid?(terminal: string): string | null;
+  /** Tried with the real program: what names its conversation is never the one before while the screen of a new one is empty. Of any other a record counts as proven only while the screen is not empty. */
+  namesAtOnce?: true;
   /** Whether the end of its terminal says that something went wrong where nothing is written down yet: only there it is to be read. */
   fails?(terminal: string): boolean;
   /** Whether somebody looks further up in it, where it scrolls by itself: its last lines without colours are not there then. */
@@ -227,15 +229,21 @@ export type Press = { at: string } & ({ key: string; last?: true } | { text: str
 /** A picture as a record keeps it: `data` in base64. */
 export interface Picture { type: string; data: string }
 
+/** One file or database row, an identified but unwritten conversation, several files of which its program has each open
+ * and the screen tells one (`among`), a conflict (null), or no evidence (undefined). */
+export type Claim = string | { path: string; as: string } | { begun: string } | { among: readonly string[] } | null | undefined;
+
 export interface Records {
   /** Records that may be the pane's, likeliest first. Which one it is, the screen decides: `read` it and compare. */
   of(running: Running): Promise<string[]>;
   /**
-   * Which of these the pane's program itself says it is in, where it tells that. With `holds` it speaks for itself even
-   * before the screen is read: a path is its record, `begun` that of a conversation nothing is written of yet, `as` by which path a record is called whose own name is of another one, and `undefined` leaves it to the
+   * Which record the pane's program itself says it is in. A live selection is asked for
+   * before the screen is read: a path is its record, `begun` names an unwritten conversation, and `undefined` leaves it to the
    * screen. With `fresh`, any cached answer is set aside (for a check before typing).
    */
-  own?(running: Running, records: readonly string[], fresh?: boolean): Promise<string | { path: string; as: string } | { begun: string } | undefined>;
+  own?(running: Running, records: readonly string[], fresh?: boolean): Promise<Claim>;
+  /** A live, pane-specific hook. A shared server's hook is never one. */
+  reported?(running: Running, report: NonNullable<Running["report"]>): Promise<Claim>;
   /** With `holds`: words make none of its records certain here, as several conversations that quote each other are open. Asked only where `own` tells nothing. */
   crowded?(running: Running): boolean;
   /** Its `own` tracks every change of conversation itself (such as a live process lock), so `Chats` asks it first. */
@@ -286,8 +294,10 @@ export interface Running {
   processes: readonly { pid: number; argv: readonly string[] }[];
   /** The conversation herdr reports for it: an id, or a file. */
   session: string | null;
-  /** The record that OmO in front is proven to hold now, asked anew each time, where the host can prove it (apps/host/agents/omo/omo.ts); as `Records.own` answers. */
-  held?(): string | { path: string; as: string } | { begun: string } | undefined;
+  /** The hook and the kind of reference it gave, where the runtime tells both. */
+  report?: { agent: string; source: string; kind: string; value: string };
+  /** The record the foreground process holds, where its host can prove it. A conflict answers null. */
+  held?(agent?: string, fresh?: boolean): Claim | Promise<Claim>;
   /** Whether several conversations of OmO are open in this folder, as far as the host sees: they quote each other, and words alone make none of them certain. */
   crowded?(): boolean;
   /** No program: somebody looks for the earlier conversations of the folder, of which there may be many. */

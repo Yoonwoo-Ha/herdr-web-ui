@@ -26,12 +26,14 @@ export type Look = z.infer<typeof Look>;
 // ── Answering and sending ────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
+ * The chat includes its conversation with answers, stops and model changes as well as messages.
+ * A notification or an older client may have only the pane and the question.
  * POST /v1/panes/:pane/answer. `options` in the order they were chosen, `text` where the question takes one. With `screen`,
  * for a dialog that cannot be read: one of the `KEYS`, or else `text`, which goes in without Enter; and only while the
  * terminal shows the screen of this `id` still. With `back` it is no answer: the question before this one is to come again.
  * `over`: what the question was `given` where this was chosen. Its text may go; any other stays, and with it the question.
  */
-export const Answer = z.object({ request, question: id, options: z.array(id), text: z.nullable(z.string()), screen: z.optional(id), back: z.optional(z.literal(true)), over: Question.shape.given });
+export const Answer = z.object({ request, conversation: z.optional(id), question: id, options: z.array(id), text: z.nullable(z.string()), screen: z.optional(id), back: z.optional(z.literal(true)), over: Question.shape.given });
 export const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "up", "down", "left", "right", "space", "tab", "esc", "enter"] as const;
 export type Answer = z.infer<typeof Answer>;
 
@@ -71,7 +73,7 @@ export const Piece = z.object({ there: z.int(), path: z.optional(z.string()), wa
 export type Piece = z.infer<typeof Piece>;
 
 /** POST /v1/panes/:pane/stop ends what the agent does now. `delivered`: its turn is over; what it started in the background goes on. */
-export const Stop = z.object({ request });
+export const Stop = z.object({ request, conversation: z.optional(id) });
 export type Stop = z.infer<typeof Stop>;
 /**
  * POST /v1/panes/:pane/now lets the agent read at once the messages that wait for it. `delivered` also where it has read
@@ -219,7 +221,7 @@ export type Models = z.infer<typeof Models>;
  * the program said on its screen that it did it. `stop` as with a message.
  */
 const Name = z.string().check(z.regex(/^[\w.:/@[\]+-]{1,200}$/));
-const change = { request, program: z.string(), stop: z.optional(request) };
+const change = { request, conversation: z.optional(id), program: z.string(), stop: z.optional(request) };
 export const ModelChange = z.union([z.object({ ...change, model: Name }), z.object({ ...change, effort: Name })]);
 export type ModelChange = z.infer<typeof ModelChange>;
 

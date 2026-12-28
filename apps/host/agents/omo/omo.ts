@@ -7,6 +7,7 @@ import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import type { PaneProcessInfo } from "../../../../packages/protocol/runtime-api.ts";
 import { paneProcessInfo, snapshotProcessInfo } from "../../herdr/client.ts";
 import { recentProcessTable } from "../common/agent-processes.ts";
+import { readConfigText } from "../../skills/walk.ts";
 import { processAlive, processStartedAt, processStartedAtAsync } from "../../platform/process-start.ts";
 import { processParent } from "../../platform/process-parent.ts";
 import { descendantProcesses, freshWindowsProcessTableEntry, tryWindowsProcessTable, windowsTableWatermark, type ProcessRow } from "../../platform/windows-processes.ts";
@@ -769,6 +770,11 @@ function holdersOf(dir: string, id: string): number[] {
   });
 }
 
+/** Whether the settings of an OmO, its own or those of its folder, name another place for its sessions. */
+const namesStore = (agentDir: string, cwd: string): boolean => [agentDir, ...[".omo", ".senpi", ".pi"].map((name) => join(cwd, name))].some((dir) => ["settings.json", "settings.jsonc"].some((name) => {
+  try { return /"sessionDir"\s*:/.test(readConfigText(join(dir, name))); } catch { return false; }
+}));
+
 /**
  * Whether words on its screen cannot tell which conversation this pane's OmO is in. Asked only where omoHeldRecord proves
  * nothing. More than one session is open in its folder, or one of a process that is not in the pane: they quote each
@@ -777,8 +783,8 @@ function holdersOf(dir: string, id: string): number[] {
  */
 export function omoCrowded(folder: string, processes: readonly { pid: number; argv: readonly string[] }[], home = userHome()): boolean {
   if (processes.some(({ pid, argv }) => argv.some((word) => /^--session-dir(?:=|$)/.test(word)) || processEnviron(pid)?.some((entry) => /^(?:OMO|SENPI|PI)_CODING_AGENT_SESSION_DIR=./.test(entry)))) return true;
-  const usual = defaultOmoAgentDir(home), own = processes.map(({ pid, argv }) => { const cwd = processCwd({ pid }, folder), agentDir = omoAgentDir(processEnviron(pid), home, cwd); return { pid, argv, agentDir, dir: sessionDir(cwd, agentDir) }; });
-  if (own.some(({ pid, argv, agentDir, dir }) => { const startedAt = processStartedAt(pid); return agentDir !== usual || (startedAt !== null && isOmoProcess(argv) && existsSync(join(dir, "session-holders"))); })) return true;
+  const usual = defaultOmoAgentDir(home), own = processes.map(({ pid, argv }) => { const cwd = processCwd({ pid }, folder), agentDir = omoAgentDir(processEnviron(pid), home, cwd); return { pid, argv, cwd, agentDir, dir: sessionDir(cwd, agentDir) }; });
+  if (own.some(({ pid, argv, cwd, agentDir, dir }) => { const startedAt = processStartedAt(pid); return agentDir !== usual || namesStore(agentDir, cwd) || (startedAt !== null && isOmoProcess(argv) && existsSync(join(dir, "session-holders"))); })) return true;
   const places = own.length > 0 ? own.map(({ dir }) => dir) : [sessionDir(folder, usual)];
   return [...new Set(places)].some((dir) => {
     let ids: string[];

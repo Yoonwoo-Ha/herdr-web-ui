@@ -42,7 +42,13 @@ const STAYS_MS = 2_000;
 export function useModel(address: string, pane: Pane, reader: ChatReader, waits: string | undefined): ModelControl {
   const view = useSyncExternalStore(reader.subscribe, reader.view), known = useSyncExternalStore(reader.subscribe, () => reader.view() !== null || reader.failed()), at = `${address}/v1/panes/${encodeURIComponent(pane.id)}/model`;
   const [now, setNow] = useState<{ of: string; part: Part; waited: string | undefined; told?: true } | null>(null), [failed, setFailed] = useState<{ of: string; why: string } | null>(null), [open, setOpen] = useState<Part | null>(null);
-  const look = useCallback((part: Part | null) => { setOpen(part); if (!part) setFailed(null); }, []);
+  /** The conversation it was opened over, from the first look until the next one from the box: what is picked is meant for that, and it closes before it is sent. */
+  const over = useRef<{ conversation: string | undefined; open: boolean } | null>(null);
+  const look = useCallback((part: Part | null) => {
+    setOpen(part);
+    if (!part) { setFailed(null); if (over.current) over.current.open = false; }
+    else if (!over.current?.open) over.current = { conversation: reader.end().conversation ?? undefined, open: true };
+  }, [reader]);
   const program = view?.program ?? null, asked = useRef(waits);
   useEffect(() => { asked.current = waits; });
   const latest = useRef(0);
@@ -50,8 +56,9 @@ export function useModel(address: string, pane: Pane, reader: ChatReader, waits:
     if (!program) return;
     const mine = ++latest.current;
     setFailed(null);
+    const conversation = over.current ? over.current.conversation : reader.end().conversation ?? undefined;
     setNow({ of: program, part: "model" in to ? "model" : "effort", waited: asked.current });
-    const receipt = await act(at, { request: uuid(), program, stop: await stopOf(`${address}|${pane.id}`), ...to }).catch(() => ({ result: "unclear" as const }));
+    const receipt = await act(at, { request: uuid(), program, conversation, stop: await stopOf(`${address}|${pane.id}`), ...to }).catch(() => ({ result: "unclear" as const }));
     setNow((now) => now?.of === program ? { ...now, told: true } : now);
     // what it runs now is told with the chat
     if (receipt?.result === "delivered") await reader.read();

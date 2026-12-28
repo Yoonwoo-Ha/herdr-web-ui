@@ -15,7 +15,7 @@ import type { Grid } from "./terminal.ts";
 
 const text = z.nullish(z.string());
 /** The conversation, where the agent has a hook that tells herdr. */
-const Session = z.nullish(z.object({ value: z.string() }));
+const Session = z.nullish(z.object({ value: z.string(), agent: text, source: text, kind: text }));
 
 /** What is read of herdr's `session.snapshot`; it says a lot more. */
 const Snapshot = z.object({
@@ -191,7 +191,9 @@ export function herdr(socket: string, command: readonly string[] = [process.env[
     },
     async running(pane) {
       const [{ foreground_cwd, cwd, agent_session }, { running }] = await Promise.all([info(pane), processes(pane)]);
-      return { folder: foreground_cwd || cwd || "", session: agent_session?.value ?? null, processes: running };
+      const report = agent_session?.agent && agent_session.source && agent_session.kind
+        ? { agent: agent_session.agent, source: agent_session.source, kind: agent_session.kind, value: agent_session.value } : undefined;
+      return { folder: foreground_cwd || cwd || "", session: agent_session?.value ?? null, processes: running, ...report && { report } };
     },
     async open(pane_id, wanted, take) {
       const [{ terminal_id: terminal }, shell] = await Promise.all([info(pane_id), windows ? null : processes(pane_id).then(({ shell }) => shell)]);

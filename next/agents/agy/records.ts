@@ -54,9 +54,9 @@ function helpersIn(home: string, id?: string): Set<string> {
 }
 
 /** The conversation this pane's process holds open: a path, `begun` for unwritten, undefined when unknown. */
-async function ownRecord(running: Running, _records?: readonly string[], fresh = false): Promise<string | { begun: string } | undefined> {
+async function ownRecord(running: Running, _records?: readonly string[], fresh = false): Promise<string | { begun: string } | null | undefined> {
   const found = await ownedLock(running, homeDir(), fresh);
-  if (!found) return undefined;
+  if (!found) return found;
   if (helpersIn(found.root, found.session).size > 0) return undefined;
   if (!found.exists) return { begun: found.path };
   return await isIgnored(found.path) ? undefined : found.path;

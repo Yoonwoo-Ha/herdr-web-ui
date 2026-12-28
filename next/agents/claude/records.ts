@@ -346,13 +346,25 @@ export const records: Records = {
     if (context !== undefined || !("after" in from)) newest.set(record, context ? { used: context.used, model: model?.id } : null);
     return newest.has(record) ? { ...stretch, runs: { ...stretch.runs, context: await contextOf(record) } } : stretch;
   },
-  async own({ processes }, records) {
+  async reported(running, { kind, value }) {
+    if (kind !== "id" || !/^[a-f\d-]{36}$/i.test(value)) return;
+    const files = [...new Set((await of(running)).filter((path) => basename(path, ".jsonl") === value))];
+    const [home] = await homesOf(running);
+    return files.length > 1 || !home ? null : files[0] ?? { begun: join(home.at, "projects", projectOf(running.folder), `${value}.jsonl`) };
+  },
+  async own(running, records) {
+    const { processes } = running;
+    if (!processes.length) return;
     const homes = await homesOf({ processes });
     for (const { pid } of processes) {
       const note = await noteOf(homes, pid);
-      if (!note) continue;
-      const own = records.find((path) => basename(path, ".jsonl") === note["sessionId"]);
-      return own && !note["parkedJobId"] && await isOf(pid, String(note["procStart"])) ? own : undefined;
+      if (!note || note["parkedJobId"] || (note["pid"] !== undefined && note["pid"] !== pid) ||
+        (note["kind"] !== undefined && note["kind"] !== "interactive") || !await isOf(pid, String(note["procStart"]))) continue;
+      const paths = records.length ? records : await of(running);
+      // The process can name its new session before its first message creates the file.
+      const matches = [...new Set(paths.filter((path) => basename(path, ".jsonl") === note["sessionId"]))];
+      if (matches.length > 1 || !homes[0]) return null;
+      return matches[0] ?? { begun: join(homes[0].at, "projects", projectOf(String(note["cwd"] ?? running.folder)), `${note["sessionId"]}.jsonl`) };
     }
   },
 };

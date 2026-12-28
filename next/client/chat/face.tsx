@@ -142,8 +142,8 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer }
     all.push(drafts.of(draftKey));
     drafts.put(draftKey, { text: all.map(({ text }) => text).filter(Boolean).join("\n"), files: all.flatMap(({ files }) => files) });
   };
-  // the program that Collie is is not there: what was said goes back into the box, to be sent again once it is, all of it together as it was said
-  const [lacks, setLacks] = useState<string | null>(null), lost = sent.some((one) => one.what.kind === "message" && isOpen(one)) ? [] : sent.flatMap(({ request, what, state, why }) => what.kind === "message" && state === "refused" && (why === "not_installed" || why === "signed_out" || why === "linked") ? [{ request, text: what.text }] : []);
+  // Keep a refused first message in the box, ahead of anything written since.
+  const [lacks, setLacks] = useState<string | null>(null), lost = sent.some((one) => one.what.kind === "message" && isOpen(one)) ? [] : sent.flatMap(({ request, what, state, why }) => what.kind === "message" && state === "refused" && (why === "not_installed" || why === "signed_out" || why === "linked" || (what.begun && (why === "conversation" || why === "no_agent"))) ? [{ request, text: what.text }] : []);
   const opened = useOpened((pane.handed ?? pane.page) !== undefined);
   const last = question && answerTo(sent, address, question), taken = last?.state === "delivered" ? last.request : undefined;
   // one that was taken before the question came up: somebody has come back to it since
@@ -154,7 +154,7 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer }
     if (!question) return;
     // of the keys pressed into one dialog only the last one is worth a word
     if (question.screen && answered) outbox.forget(answered.request);
-    void send({ kind: "answer", question, options, text });
+    void send({ kind: "answer", question, options, text, conversation: conversation ?? undefined });
   };
   return (
     <Reaches pc={pc} pane={pane}>

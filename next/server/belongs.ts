@@ -39,7 +39,15 @@ export function without(terminal: string, ...typed: readonly string[]): string {
   return rows.join("\n");
 }
 
-interface Fits { at: number; ahead: boolean; thin: boolean }
+interface Fits {
+  at: number; ahead: boolean; thin: boolean;
+  /** More than one record accounts for the screen. Ranking them cannot prove a change of conversation. */
+  conflict?: true;
+  /** The very lowest line that any of them has stands in this one alone: with a conflict, what tells it all the same where these are known to be all there are. */
+  lowest?: true;
+  /** With a conflict: all of it stands there from its first line on, as of a new conversation under the one before. Of one that is only quoted there is a part. */
+  whole?: true;
+}
 
 /**
  * Which of these records a terminal shows, as `fits` says it. Where none does, the one that herdr names is looked at again,
@@ -119,25 +127,56 @@ function fits(terminal: string, records: readonly (readonly string[])[], known =
   });
   const lowest = [...top.keys()].sort((a, b) => b - a).slice(0, LOWEST), alone = found.filter(({ places }) => places.has(lowest[0]!)).length === 1;
   /** Where the newest lines are the same, as of two agents that gave the same long answer: in how many places they stand with those before them. */
-  const older = (index: number, least = 1): number => new Set([...new Set(records[index]!.map(bare))].flatMap((line) => line.length >= least && !unsent.includes(line) ? place(line)[0] : []).filter((at) => at >= 0)).size;
+  const support = new Map<number, Set<number>>();
+  const older = (index: number, least = 1): Set<number> => {
+    const known = least === 1 ? support.get(index) : undefined;
+    if (known) return known;
+    const places = new Set([...new Set(records[index]!.map(bare))].flatMap((line) => line.length >= least && !unsent.includes(line) ? place(line)[0] : []).filter((at) => at >= 0));
+    if (least === 1) support.set(index, places);
+    return places;
+  };
+  const possible: number[] = [];
   let best = -1, most = [0, 0, 0, 0, 0], agrees = false;
   for (const [index, { all, fit, ends, last, places, more: again }] of found.entries()) {
     const more = places.has(lowest[0]!) ? again : 0;
     // a third of those that have room, or of all where that is one. Or the very last one with another, or alone where it is
     // a long one of the known record: a diagram is drawn as no record has it, and may push the rest away
     const some = places.size >= (index === known ? 1 : Math.min(all, 2));
-    if (!(some && (places.size + more) * 3 >= (fit + more > 1 ? fit : all)) && !(ends && ((index === known && last >= HEAD) || places.size > 1 || older(index, LONG) > (last < LONG ? 0 : 1)))) continue;
+    if (!(some && (places.size + more) * 3 >= (fit + more > 1 ? fit : all)) && !(ends && ((index === known && last >= HEAD) || places.size > 1 || older(index, LONG).size > (last < LONG ? 0 : 1)))) continue;
     const own = [...places].flatMap(([at, much]) => much === top.get(at) ? [at] : []);
     if (own.length === 0) continue;
+    possible.push(index);
     if (index === known) agrees = true;
     // then whether all of it is there and it alone has the lowest, as a fork in which the last words were said again. Then how many
     // there are, then whether it ends there and is known and named, then how few are missing. Of two that say the same it is the
     // known one, then the likelier, which comes first
     const here = [lowest.filter((at) => own.includes(at)).length, Number(alone && places.size === all && own.includes(lowest[0]!)), own.length, Number(ends && named && index === 0 && index === known), own.length / all];
     const differs = here.findIndex((value, at) => value !== most[at]);
-    if (differs < 0 ? older(index) + (index === known ? 0.5 : 0) > older(best) : here[differs]! > most[differs]!) { best = index; most = here; }
+    if (differs < 0 ? older(index).size + (index === known ? 0.5 : 0) > older(best).size : here[differs]! > most[differs]!) { best = index; most = here; }
   }
-  const told = (at: number, ahead = false) => ({ at, ahead, thin: at >= 0 && found[at]!.places.size * 3 < found[at]!.all });
+  // A tool can print another conversation's paths or its entire brief below the
+  // agent's own words. Only a strict subset of the winner's evidence is harmless
+  // (e.g. the common end of two replies with different prompts above it).
+  // Compare the full evidence here: a shorter fork can have older lines
+  // among its newest twelve that the longer one has a few lines further up.
+  if (possible.length > 1) for (const index of possible) {
+    // Compare a clipped first line on equal terms. The hint that triggered
+    // the original check of its tail cannot resolve identical records.
+    const places = older(index);
+    for (const line of records[index]!) {
+      const text = bare(line);
+      if (unsent.includes(text)) continue;
+      const [at] = rest(text);
+      if (at >= 0) places.add(at);
+    }
+  }
+  const conflict = possible.length > 1 && possible.some((index) => {
+    if (index === best) return false;
+    const own = older(index), chosen = older(best);
+    // one that began as the known one did, and of which nothing more is there, says nothing against that
+    return (own.size >= chosen.size && best !== known) || [...own].some((at) => !chosen.has(at));
+  });
+  const told = (at: number, ahead = false): Fits => ({ at, ahead, thin: at >= 0 && found[at]!.places.size * 3 < found[at]!.all, ...conflict && { conflict: true, ...alone && at >= 0 && found[at]!.places.has(lowest[0]!) && { lowest: true, ...place(records[at]!.map(bare).find((line) => line && !unsent.includes(line)) ?? "")[0] >= 0 && { whole: true } } } });
   // what was said just now is on the screen before it is in the pane's own record. One that began as that did, a fork say,
   // may have the same words ("go on") and be ahead by them: the pane is in that one only if its newest line is there too
   if (best === known || !just || !agrees || found[best]!.ends) return told(best);
