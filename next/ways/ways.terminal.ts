@@ -210,6 +210,25 @@ async function overKeys({ page, pc, open }: Way, under: readonly string[], walk:
   }
 }
 
+/** What stands on the page, in its fields and in the stores of the device. */
+const standsIn = (page: Page): Promise<string> => page.evaluate<string>(`(async () => {
+  const all = [JSON.stringify(localStorage), JSON.stringify(sessionStorage), document.body.innerText, document.cookie, location.href, JSON.stringify(history.state), ...[...document.querySelectorAll("input:not([type=password]), textarea")].map((field) => field.value)];
+  for (const { name } of await indexedDB.databases()) {
+    const db = await new Promise((done, fail) => { const opened = indexedDB.open(name); opened.onsuccess = () => done(opened.result); opened.onerror = () => fail(opened.error); });
+    for (const store of db.objectStoreNames) all.push(JSON.stringify(await new Promise((done, fail) => { const read = db.transaction(store).objectStore(store).getAll(); read.onsuccess = () => done(read.result); read.onerror = () => fail(read.error); })));
+    db.close();
+  }
+  return all.join("\\n");
+})()`);
+
+/** Nor does a field for a password have it: these ways type into the terminal alone. */
+const nowhereIn = async (page: Page, when: string): Promise<void> => {
+  // what is written down a moment later is there by then
+  await Bun.sleep(400);
+  const fields = await page.locator("input[type=password]").evaluateAll((all) => all.map((field) => (field as HTMLInputElement).value).join());
+  ok(!`${await standsIn(page)}${fields}`.includes("tulip"), when);
+};
+
 export const TERMINAL_WAYS: Ways = {
   "opened at a terminal, a page asks for what draws that beside its own start, and for the chat and the menus once it is here": { async walk({ page, pc, open }) {
     const asked = (file: RegExp) => new Set(pc.parts.filter((path) => file.test(path))), face = /\/face-.*\.js$/, rest = /\/(?:markdown|pane-menu|count)/;
@@ -4190,16 +4209,6 @@ export const TERMINAL_WAYS: Ways = {
   "a password that is typed as its prompt comes and the line is lost stands on no screen and in no store, neither there nor once somebody has gone on, and goes in by itself nowhere": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const mine = pc.terminal("log"), theirs = pc.terminal("count"), goes = (pane: string): Promise<unknown> => page.evaluate((pane) => { history.pushState(null, "", `/pane/${pane}/terminal`); dispatchEvent(new PopStateEvent("popstate")); }, pane);
-    /** What stands on the page, in its fields and in the stores of the device. */
-    const all = (): Promise<string> => page.evaluate<string>(`(async () => {
-      const all = [JSON.stringify(localStorage), JSON.stringify(sessionStorage), document.body.innerText, document.cookie, location.href, JSON.stringify(history.state), ...[...document.querySelectorAll("input:not([type=password]), textarea")].map((field) => field.value)];
-      for (const { name } of await indexedDB.databases()) {
-        const db = await new Promise((done, fail) => { const opened = indexedDB.open(name); opened.onsuccess = () => done(opened.result); opened.onerror = () => fail(opened.error); });
-        for (const store of db.objectStoreNames) all.push(JSON.stringify(await new Promise((done, fail) => { const read = db.transaction(store).objectStore(store).getAll(); read.onsuccess = () => done(read.result); read.onerror = () => fail(read.error); })));
-        db.close();
-      }
-      return all.join("\\n");
-    })()`);
     mine.print("$ ");
     theirs.print("$ theirs");
     await open("/pane/log/terminal");
@@ -4213,17 +4222,17 @@ export const TERMINAL_WAYS: Ways = {
     pc.cut();
     await page.keyboard.type("tulip-in-may");
     await Bun.sleep(500);
-    ok(!(await all()).includes("tulip"), "it stands somewhere while the line is gone");
+    ok(!(await standsIn(page)).includes("tulip"), "it stands somewhere while the line is gone");
     await goes("count");
     await until(() => page.url().includes("/pane/count"));
     await Bun.sleep(300);
-    ok(!(await all()).includes("tulip"), "it is kept once somebody has gone on");
+    ok(!(await standsIn(page)).includes("tulip"), "it is kept once somebody has gone on");
     pc.off = false;
     await shows(page, "theirs");
     await goes("log");
     await shows(page, "[sudo]");
     await Bun.sleep(700);
-    ok(!(await all()).includes("tulip"), "it is there again");
+    ok(!(await standsIn(page)).includes("tulip"), "it is there again");
     // nor does the field for a password bring it back
     ok(!(await page.locator("input[type=password]").evaluateAll((all) => all.map((field) => (field as HTMLInputElement).value).join())).includes("tulip"), "it stands in the field for a password again");
     deepEqual([mine.typed, theirs.typed], ["", ""]);
@@ -4734,6 +4743,148 @@ export const TERMINAL_WAYS: Ways = {
     await until(async () => (await page.getByRole("textbox", { name: "Input line" }).inputValue()).includes("echo two"));
     await tap(page.getByRole("button", { name: "Send", exact: true }));
     await once("echo one\recho two\r");
+  } },
+
+  "on a phone that lies on its side the arrow pad stands on the screen over the keys, and each of its keys is reached and typed": { size: { width: 480, height: 220 }, async walk({ page, pc, open }) {
+    await chosen(page, { settings: { keyBarItems: [{ type: "panel", panel: "arrows" }, { type: "key", key: "Escape" }] } });
+    const terminal = pc.terminal("pay"), bar = page.locator(".terminal").getByRole("group", { name: "Terminal keys", exact: true }), open_ = bar.getByRole("button", { name: "Arrow pad", exact: true }), pad = page.locator("[data-key^='pad:']");
+    terminal.print("$ ");
+    await open(TERMINAL);
+    await shows(page, "$");
+    await tap(open_);
+    await see(pad);
+    const names = await pad.evaluateAll((all) => all.map((key) => (key as HTMLElement).dataset["key"]!));
+    equal(names.length, 8);
+    const typed: string[] = [];
+    for (const name of names) {
+      const key = page.locator(`[data-key="${name}"]`);
+      await key.scrollIntoViewIfNeeded();
+      const { x, y, width, height } = (await key.boundingBox())!;
+      // all of it is on the screen, and nothing lies over it
+      ok(x >= 0 && y >= 0 && x + width <= 480 && y + height <= 220, `${name} stands at ${x}, ${y}`);
+      ok(await key.evaluate((key, [x, y]) => key.contains(document.elementFromPoint(x!, y!)), [x + width / 2, y + height / 2]), `something lies over ${name}`);
+      terminal.typed = "";
+      await key.tap();
+      await until(() => terminal.typed !== "");
+      typed.push(terminal.typed);
+    }
+    deepEqual(typed, ["\x7f", "\x1b[A", "\x15", "\x1b[D", "\r", "\x1b[C", "\x03", "\x1b[B"]);
+  } },
+
+  "a Korean syllable that is open in a terminal as a file is opened beside it is typed there once, and nowhere else": { on: "chromium", size: { width: 1400, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.files.set("/home/me/shop/notes.txt", "what stands in the file\n");
+    const terminal = pc.terminal("pay"), keys = await page.context().newCDPSession(page);
+    terminal.print("$ ");
+    await open(TERMINAL);
+    await shows(page, "$");
+    await canvas(page).click();
+    await until(() => typing(page));
+    await page.evaluate("addEventListener('compositionupdate', ({ data }) => { globalThis.composed = data; }, true)");
+    await keys.send("Input.imeSetComposition", { text: "한", selectionStart: 1, selectionEnd: 1 });
+    await until(() => page.evaluate("globalThis.composed === '한'"));
+    equal(terminal.typed, "");
+    await page.evaluate((path) => { history.pushState(null, "", path); dispatchEvent(new PopStateEvent("popstate")); }, `/pane/pay/file/${encodeURIComponent("/home/me/shop/notes.txt")}`);
+    await see(page.getByText("what stands in the file"));
+    await until(() => terminal.typed.includes("한"));
+    // what is typed next stands right behind it: nothing of the syllable comes in between, nor was it lost
+    await canvas(page).click();
+    await until(() => typing(page));
+    await page.keyboard.type("x");
+    await until(() => terminal.typed.endsWith("x"));
+    deepEqual([terminal.typed, pc.typed], ["한x", []]);
+  } },
+
+  "a password for a terminal that another app takes as it is typed stands on no screen and in no store, and is asked for again once it is opened here": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    const terminal = pc.terminal("log"), taken = page.getByText("Another app has this terminal open.");
+    terminal.print("$ ");
+    await open("/pane/log/terminal");
+    await shows(page, "$");
+    await canvas(page).click();
+    await until(() => typing(page));
+    terminal.typed = "";
+    for (const [order, who] of [["taken before the first key", "one"], ["taken behind the last one", "two"]] as const) {
+      terminal.print(`sudo ls\r\n[sudo] password for ${who}: `);
+      await shows(page, `password for ${who}:`);
+      terminal.dead = true;
+      if (order === "taken before the first key") { terminal.lose(); await see(taken); }
+      await page.keyboard.type("tulip-in-may");
+      await page.keyboard.press("Enter");
+      if (order !== "taken before the first key") terminal.lose();
+      await see(taken);
+      await nowhereIn(page, `${order}: it stands somewhere`);
+      // the line was dead: nothing of it has arrived
+      deepEqual([order, terminal.typed, pc.typed], [order, "", []]);
+      terminal.dead = false;
+      await page.getByRole("button", { name: "Open here" }).click();
+      await gone(taken);
+      await shows(page, `password for ${who}:`);
+      await Bun.sleep(700);
+      // nobody has seen since what asks there now
+      deepEqual([order, terminal.typed], [order, ""]);
+      await nowhereIn(page, `${order}: it is there again`);
+      // what was typed before it was known is asked about, in dots, and does not go by itself
+      const drop = page.getByRole("button", { name: "Drop", exact: true });
+      equal(await drop.count(), order === "taken behind the last one" ? 1 : 0);
+      if (await drop.count() > 0) { await see(page.getByText(/^•+$/)); await drop.click(); await gone(drop); }
+      equal(terminal.typed, "");
+      await canvas(page).click();
+      await until(() => typing(page));
+      await page.keyboard.type("tulip-in-may");
+      await page.keyboard.press("Enter");
+      await until(() => terminal.typed === "tulip-in-may\r");
+      await nowhereIn(page, `${order}: it stands somewhere once it went in`);
+      terminal.print(`\r\ndone ${who}\r\n$ `);
+      await shows(page, `done ${who}`);
+      terminal.typed = "";
+    }
+  } },
+
+  "a password is the first thing somebody types as they come back to a terminal they had left to others: it goes in once, with its size, and where the line is dead by then it is kept nowhere": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    await chosen(page, { settings: { releasePaneAway: true } });
+    const terminal = pc.terminal("log");
+    terminal.print("$ ");
+    await open("/pane/log/terminal");
+    await shows(page, "$");
+    await canvas(page).click();
+    await until(() => typing(page));
+    await until(() => terminal.sizes.length > 0 && terminal.sizes.at(-1) !== "alone");
+    const size = terminal.sizes.at(-1)!, left = async (): Promise<void> => { await Bun.sleep(5_000); await until(() => terminal.sizes.at(-1) === "alone"); };
+    await left();
+    // somebody else has begun something there meanwhile
+    terminal.print("sudo ls\r\n[sudo] password for one: ");
+    await shows(page, "password for one:");
+    terminal.typed = "";
+    await page.keyboard.type("tulip-in-may");
+    await page.keyboard.press("Enter");
+    await until(() => terminal.typed === "tulip-in-may\r" && terminal.sizes.at(-1) === size);
+    await nowhereIn(page, "it stands somewhere once it went in");
+    terminal.print("\r\ndone\r\n$ ");
+    await left();
+    equal(terminal.typed, "tulip-in-may\r");
+    terminal.print("sudo ls\r\n[sudo] password for two: ");
+    await shows(page, "password for two:");
+    // the line is dead as they come back, and nobody can know
+    terminal.typed = "";
+    terminal.dead = true;
+    await page.keyboard.type("tulip-in-may");
+    await page.keyboard.press("Enter");
+    await nowhereIn(page, "it stands somewhere on the dead line");
+    pc.cut();
+    await page.evaluate(() => { history.pushState(null, "", "/pane/count/terminal"); dispatchEvent(new PopStateEvent("popstate")); });
+    await until(() => page.url().includes("/pane/count"));
+    await Bun.sleep(700);
+    await nowhereIn(page, "it is kept once somebody has gone on");
+    deepEqual([terminal.typed, pc.terminal("count").typed, pc.typed], ["", "", []]);
+    // the line is well again as they come back in the same page, and still nothing of it goes in
+    terminal.dead = false;
+    const { opened } = terminal;
+    await page.evaluate(() => { history.pushState(null, "", "/pane/log/terminal"); dispatchEvent(new PopStateEvent("popstate")); });
+    await until(() => page.url().includes("/pane/log") && terminal.opened > opened);
+    await shows(page, "password for two:");
+    await Bun.sleep(1_000);
+    equal(terminal.typed, "");
+    await nowhereIn(page, "it is there again on the line that is well");
   } },
 
   "a file that arrives once somebody is at another terminal goes into none there": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {

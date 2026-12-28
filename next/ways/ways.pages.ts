@@ -523,11 +523,13 @@ export const PAGE_WAYS: Ways = {
       await field.fill("");
       await field.focus();
       await page.keyboard.press("ControlOrMeta+v");
-      await until(async () => await field.inputValue() !== "");
+      for (let looks = 20; looks > 0 && await field.inputValue() === ""; looks--) await Bun.sleep(50);
       return field.inputValue();
     };
-    equal(await copied(1, 6, 4), "line\n\n  third, set in\n\n\nlast");
-    equal(await copied(3, 3, 7), "  third");
+    // all pages share one clipboard, and another one may copy in between, or be at it: it is done again then
+    const comes = async (from: number, to: number, end: number, wanted: string): Promise<void> => { let last = ""; for (let left = 8; left > 0 && last !== wanted; left--) last = await copied(from, to, end); equal(last, wanted); };
+    await comes(1, 6, 4, "line\n\n  third, set in\n\n\nlast");
+    await comes(3, 3, 7, "  third");
   } },
 
   "what is marked in a file before its colours come stays marked, and they come once it is not": { ...DESKTOP, async walk({ page, pc, open }) {
