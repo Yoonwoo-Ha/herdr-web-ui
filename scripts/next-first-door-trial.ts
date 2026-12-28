@@ -592,6 +592,38 @@ try {
   await inNew(forgets.page, ids[1]!);
   note("a PC is forgotten by a second answer, also one that is off, and the others stay");
 
+  // the other one that is called so is told from it by the beginning of its id, and each leads to itself
+  const long = "The cloud machine that builds the shop at night", alike = [await startPc(long), await startPc(long)], both: string[] = [];
+  running.push(...alike);
+  for (const pc of alike) {
+    const offer = await pc.offer();
+    await forgets.page.goto(links(offer));
+    await read(forgets.page);
+    await button(forgets.page, "Connect").tap();
+    await inNew(forgets.page, offer.server_id);
+    both.push(offer.server_id);
+  }
+  // four signs of it, or as many as it takes
+  const signs = [4, 5, 6, 7, 8, 9, 10, 11, 12].find((many) => new Set(both.map((id) => id.slice(0, many))).size === 2)!, told = both.map((id) => `${long} · ${id.slice(0, signs)}`);
+  await forgets.page.goto(`${APP}/#pcs`);
+  for (const name of told) await button(forgets.page, `Forget ${name}`).waitFor();
+  assert.equal(await button(forgets.page, long).count(), 0, "one of them stands there as if it were the only one");
+  // a phone has no room for such a name, and what tells the two apart is seen all the same: within its button, and not under what it says at its end
+  for (const id of both) {
+    const tail = forgets.page.getByText(`· ${id.slice(0, signs)}`), seen = await tail.evaluate((tail) => { const { left, right } = tail.getBoundingClientRect(), row = tail.closest("li")!, says = row.querySelector("[role=status]")!.getBoundingClientRect(), button = tail.closest("button")!.getBoundingClientRect(); return { left, right, from: button.left, to: Math.min(button.right, says.width > 0 ? says.left : button.right), cut: tail.scrollWidth > tail.clientWidth }; });
+    assert.ok(seen.left > seen.from && seen.right <= seen.to && !seen.cut, `what tells it apart is not in sight: ${JSON.stringify(seen)}`);
+  }
+  await shot(forgets.page, "twins");
+  await button(forgets.page, `Forget ${told[0]!}`).tap();
+  const which = forgets.page.getByRole("alertdialog", { name: `Forget ${told[0]!}?` });
+  await which.waitFor();
+  await which.evaluate(() => new Promise<void>((done) => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 650))); }));
+  await which.getByRole("button", { name: "Cancel" }).tap();
+  await which.waitFor({ state: "hidden" });
+  await button(forgets.page, told[1]!).tap();
+  await inNew(forgets.page, both[1]!);
+  note("two PCs of one name are told apart on the first page");
+
   // no PC is on, and none is needed for it
   const last = await device();
   await last.page.goto(`${APP}/`);
