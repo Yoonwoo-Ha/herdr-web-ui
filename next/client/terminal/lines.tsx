@@ -93,7 +93,8 @@ export function InputLine({ line, drafts, draftKey, send, folded }: { line: Ref<
   return (
     <form className={`flex flex-none items-end gap-1 border-t border-hair bg-panel px-safe-2 pt-1.5 ${folded && !folded.open && !up ? "pb-[max(.375rem,env(safe-area-inset-bottom,0px))]" : "pb-1.5"}`} onSubmit={(event) => { event.preventDefault(); submit(false); }}>
       {folded && <button type="button" className={SEND} aria-label={t.terminalKeys} title={t.terminalKeys} aria-pressed={folded.open} onPointerDown={(event) => { event.preventDefault(); keepKeyboard(event.pointerId); }} onMouseDown={(event) => event.preventDefault()} onClick={folded.turn}><i className={`grid size-8 place-items-center rounded-full ${folded.open ? "bg-accent-soft text-strong" : "text-dim"}`}><Ellipsis size={18} /></i></button>}
-      <textarea ref={field} rows={1} inputMode={held ? "none" : undefined} className={`${FIELD} max-h-28 resize-none [field-sizing:content]`} placeholder={t.typeLine} aria-label={t.inputLine} enterKeyHint="send" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+      {/* it has the room of one line and grows over the terminal's last rows: with less room every line of it would give the program another size */}
+      <div className="relative h-11 min-w-0 flex-1"><textarea ref={field} rows={1} inputMode={held ? "none" : undefined} className={`${FIELD} absolute inset-x-0 bottom-0 z-1 max-h-28 w-full resize-none [field-sizing:content]`} placeholder={t.typeLine} aria-label={t.inputLine} enterKeyHint="send" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
         onInput={({ currentTarget }) => keep(currentTarget.value)} onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={() => {
           composing.current = false;
@@ -104,7 +105,7 @@ export function InputLine({ line, drafts, draftKey, send, folded }: { line: Ref<
           clearTimeout(waits.current);
           // a keyboard may take its word back, and an Enter alone was not meant
           waits.current = setTimeout(() => { waits.current = undefined; if (field.current!.value) now.current(); });
-        }} />
+        }} /></div>
       {/* only where something is written: with an empty line there is but Enter */}
       <button type="button" className={`${SEND} text-dim active:text-strong disabled:opacity-40 [form:has(textarea:placeholder-shown)_&]:hidden`} aria-label={t.insertLine} title={t.insertLine} disabled={!send} onMouseDown={(event) => event.preventDefault()} onClick={() => submit(true)}><TextCursorInput size={18} /></button>
       <Send off={!send} />

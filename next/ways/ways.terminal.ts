@@ -2093,6 +2093,54 @@ export const TERMINAL_WAYS: Ways = {
     ok(!await brings(field));
   } },
 
+  "a line that grows with what is typed leaves the program its size, and so does its end": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    await page.addInitScript(() => { localStorage.setItem("ovis:terminal-display-mode", '"fit"'); });
+    await chosen(page, { settings: { terminalInputMode: "line" } });
+    const terminal = pc.terminal("pay"), line = page.getByRole("textbox", { name: "Input line" });
+    terminal.print("$ ");
+    await open(TERMINAL);
+    await shows(page, "$");
+    await line.click();
+    await Bun.sleep(700);
+    const sizes = terminal.sizes.length, low = (await line.boundingBox())!.height;
+    for (const part of ["one", "two", "three"]) { await page.keyboard.type(part); await page.keyboard.press("Shift+Enter"); }
+    await until(async () => (await line.boundingBox())!.height > low + 40);
+    await Bun.sleep(700);
+    deepEqual(terminal.sizes.slice(sizes), []);
+    await page.keyboard.press("Enter");
+    await until(async () => (await line.boundingBox())!.height === low);
+    await Bun.sleep(700);
+    deepEqual(terminal.sizes.slice(sizes), []);
+  } },
+
+  "a line that grows leaves the program its size on a phone as well, with the keyboard up, and lies over the last rows": { async walk({ page, pc, open }) {
+    await page.addInitScript(() => { localStorage.setItem("ovis:terminal-display-mode", '"fit"'); });
+    await chosen(page, { settings: { terminalInputMode: "line" } });
+    const terminal = pc.terminal("pay"), line = page.getByRole("textbox", { name: "Input line" });
+    terminal.print("$ ");
+    await open(TERMINAL);
+    await shows(page, "$");
+    const opened = terminal.sizes.length;
+    await tap(page.getByRole("button", { name: "More", exact: true }));
+    await tap(page.getByRole("button", { name: /^Make the terminal/ }));
+    await until(() => terminal.sizes.length > opened);
+    await tap(line);
+    await keyboard(page, true);
+    await Bun.sleep(700);
+    const sizes = terminal.sizes.length, low = (await line.boundingBox())!, room = (await canvas(page).boundingBox())!;
+    await line.fill("one\ntwo\nthree\nfour");
+    await until(async () => (await line.boundingBox())!.height > low.height + 40);
+    await Bun.sleep(700);
+    const high = (await line.boundingBox())!;
+    deepEqual([terminal.sizes.slice(sizes), await canvas(page).boundingBox(), high.y + high.height], [[], room, low.y + low.height]);
+    // nothing of the terminal lies over it
+    ok(await line.evaluate((field) => { const { x, y, width } = field.getBoundingClientRect(); return document.elementFromPoint(x + width / 2, y + 6) === field; }));
+    await tap(page.getByRole("button", { name: "Send" }));
+    await until(async () => (await line.boundingBox())!.height === low.height);
+    await Bun.sleep(700);
+    deepEqual(terminal.sizes.slice(sizes), []);
+  } },
+
   "the line one types in stays in sight over what the key bar opens, and no size changes": { async walk({ page, pc, open }) {
     const terminal = pc.terminal("pay"), line = (text: string): Locator => face(page).locator(".ghostty-row", { hasText: text }).first();
     terminal.grid = { columns: 44, rows: 36 };
