@@ -126,6 +126,8 @@ export class Hands {
       if (open.length === 0) return;
       const { panes } = await this.runtime.read(), run = this.run(), changed = new Map<Handed, Handed>();
       for (const one of open.filter(({ gone }) => !gone)) {
+        // one that has changed since is another one than was looked at: the next look is for that
+        if (!this.own.handed().includes(one)) continue;
         if (one.pane === null) {
           if (!this.#opens.has(one.id)) changed.set(one, { ...one, gone: true, works: false, news: this.#news(`${JSON.stringify(one.name)} may have begun or not: Ovis was started again while it was being opened in ${one.folder}. Ask the person to look in Work before you hand it on once more.`) });
           continue;
@@ -153,8 +155,7 @@ export class Hands {
           if (one.run === this.run()) changed.set(one, { ...one, works: false, ran: false, news: this.#news(text) });
         }
       }
-      const news = new Map([...changed].map(([{ id }, one]) => [id, one]));
-      if (news.size > 0) this.own.note(this.own.handed().map((one) => news.get(one.id) ?? one));
+      if (changed.size > 0) this.own.note(this.own.handed().map((one) => changed.get(one) ?? one));
       await this.#tell();
     } catch (error) { console.warn("What Collie handed on could not be looked at:", error); } finally { this.#looks = false; }
   }

@@ -15,9 +15,9 @@ function there() {
   for (const folder of [home, state, shop]) mkdirSync(folder);
   const panes = new Map<string, { id: string; term: string; status: string; agent: { id: string } | null }>(), begun: { name: string; folder: string; text: string }[] = [], said: string[] = [];
   let handed: readonly Handed[] = [], isFree = true, session: string | null = "one";
-  const now = { hears: true, writes: true, reads: true, looks: true, knows: true, says: "Two drafts are there.", told: true as true | Promise<boolean>, run: undefined as string | undefined, reading: () => {} };
+  const now = { hears: true, writes: true, reads: true, looks: true, knows: true, says: "Two drafts are there.", told: true as true | Promise<boolean>, run: undefined as string | undefined, reading: () => {}, slow: undefined as Promise<void> | undefined };
   const anew = (): Hands => {
-    const hands = new Hands({ read: async () => { if (!now.looks) throw new Error("herdr is not there"); return { panes: [...panes.values()] }; } } as unknown as Runtime, { last: async () => { now.reading(); return { entries: [{ type: "text", text: now.says }] }; } } as unknown as Pick<Chats, "last">, {
+    const hands = new Hands({ read: async () => { if (!now.looks) throw new Error("herdr is not there"); const seen = [...panes.values()]; await now.slow; return { panes: seen }; } } as unknown as Runtime, { last: async () => { now.reading(); return { entries: [{ type: "text", text: now.says }] }; } } as unknown as Pick<Chats, "last">, {
       home, beside: all, closed: [state], atWork: () => handed.filter(({ works, gone }) => works && !gone).length, session: () => session, record: async () => now.knows ? record : undefined, isFree: () => isFree, handed: () => handed, keep: (next) => { if (now.writes) handed = next; return now.writes; }, note: (next) => { handed = next; },
       number: () => crypto.randomUUID().replaceAll("-", "").slice(0, 16), say: async (text) => { if (!now.hears) return false; said.push(text); if (now.reads) appendFileSync(record, `${JSON.stringify({ content: text })}\n`); return true; },
     });
@@ -124,6 +124,25 @@ it("takes an agent for its own only in the run of the runtime that it was begun 
   await next.look();
   await next.look();
   expect(said.at(-1)).toContain('"Unknown" is gone: Ovis cannot tell which terminal is its own');
+});
+
+it("tells nothing of work that was opened, or told what to do, while it was looked how all are", async () => {
+  const { hands, said, now, handed } = there(), opens = Promise.withResolvers<void>(), told = Promise.withResolvers<boolean>(), { starts } = hands;
+  hands.starts = async (work) => { await opens.promise; return starts!(work); };
+  now.told = told.promise;
+  // the list of terminals comes only once it is open
+  for (const [goes, is] of [[() => { opens.resolve(); }, { pane: "w1", untold: true }], [() => { told.resolve(true); }, { pane: "w1", untold: false }]] as const) {
+    const taken = is.untold ? hands.take(work()) : undefined, seen = Promise.withResolvers<void>();
+    now.slow = seen.promise;
+    const looks = hands.look();
+    goes();
+    await taken;
+    await Bun.sleep(0);
+    seen.resolve();
+    await looks;
+    expect([said, handed()[0]]).toEqual([[], expect.objectContaining({ ...is, works: true })]);
+    expect(handed()[0]!.gone).toBeUndefined();
+  }
 });
 
 it("takes another terminal in the same place for none of its own, and four at once for enough", async () => {
