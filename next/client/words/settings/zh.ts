@@ -156,6 +156,8 @@ export const words: SettingsWords = {
     withinState: { label: "同一状态内",
       help: "每个状态分组内的排序：等待最久的在前、最近有变化的在前，或按名称。",
       options: { wait: "按等待时长", recent: "按最近变化", name: "按名称" } },
+    peek: { label: "悬停时显示侧边栏",
+      help: "在此设备上，侧边栏隐藏时，把鼠标停在它的按钮上，侧边栏会显示在窗格上方，直到鼠标移开。点击按钮则保持打开。" },
     context: { label: "在 Agent 行显示剩余上下文",
       help: "在此设备上，每个 Agent 的行以百分比显示还剩多少上下文。剩余 20% 或更少时变为红色，且只对已知上下文大小的 Agent 显示。" },
     agentTree: { label: "在工作区下显示 Agent",

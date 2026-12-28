@@ -14,7 +14,7 @@ const ONLY_HERE = ["Agents on a web page", "Within a state", "Open next waiting 
 /** Today's have them as well, beside a PC that runs herdr-core; the list is of one that does not. */
 const OF_HERDR_CORE = ["Scrollback", "Show pictures in the terminal"];
 /** What the new screens do not do, or always do in one way: it has no row here, and stays as today's settings left it. */
-const NOT_HERE: ReadonlySet<string> = new Set(["Chat Markdown", "Sidebar rows", "Name tabs from the first message", "Sidebar filter", "Show the sidebar on hover", "Background workspaces apart", "List switch atop the sidebar", "Fold helpers under their agent", "Agent logos", "Working indicator",
+const NOT_HERE: ReadonlySet<string> = new Set(["Chat Markdown", "Sidebar rows", "Name tabs from the first message", "Sidebar filter", "Background workspaces apart", "List switch atop the sidebar", "Fold helpers under their agent", "Agent logos", "Working indicator",
   "Collapse work", "Web links", "Send queued messages automatically", "Edit text files", "Reopen files on return", "Reuse tab for external links", "Ghostty config", "Hold message in chat", "Use herdr's prefix keys", "Collie", "OMP: side conversations chip"]);
 const sheet = (page: Page) => page.getByRole("dialog", { name: "Settings", exact: true });
 const results = (page: Page) => sheet(page).getByRole("region", { name: "Search results" });

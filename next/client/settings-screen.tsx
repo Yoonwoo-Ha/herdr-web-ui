@@ -120,7 +120,7 @@ function AppearancePage({ w, own, watchOnly }: { w: SettingsWords; own: PcView; 
   const uiFontRaw = typeof saved("ovis:ui-font") === "string" ? String(saved("ovis:ui-font")) : "";
   const preset = uiFontRaw === "" ? "default" : uiFontRaw === "system-ui" ? "system" : uiFontRaw === '"Noto Sans"' ? "noto" : "custom";
   const [customFont, setCustomFont] = useState(preset === "custom"), small = smallScreen.matches;
-  const tree = kept("ovis:sidebar-agent-tree"), listless = tree && kept("ovis:sidebar-hide-agents-list"), o = w.old;
+  const phone = usePhone(), tree = kept("ovis:sidebar-agent-tree"), listless = tree && kept("ovis:sidebar-hide-agents-list"), o = w.old;
   // a language that only today's screens have stays as it was chosen; here it is English
   const here = settings.language ?? "system";
   const lh = terminalSettings.lineHeight, chatPx = chatSize() ?? uiSize(), filePx = fileSize() ?? chatPx, family = (key: string) => typeof all[key] === "string" ? all[key] : "";
@@ -152,6 +152,7 @@ function AppearancePage({ w, own, watchOnly }: { w: SettingsWords; own: PcView; 
     </Card>
     <SidebarCard w={w} order={orderNow()} />
     <Fold title={w.more}><Card group="sidebar-more" title={o.sidebar}>
+      {!phone && <SwitchRow icon={MousePointer2} {...w.rows.peek} checked={all["sidebarPeek"] === true} onChange={(v) => set("sidebarPeek", v, own)} />}
       <SwitchRow icon={Gauge} {...w.rows.context} checked={kept("ovis:sidebar-context")} onChange={(v) => set("sidebarContext", v, own)} />
       <SwitchRow icon={ListTree} {...w.rows.agentTree} checked={tree} onChange={(v) => set("sidebarAgentTree", v, own)} />
       {tree && <SwitchRow icon={ListTree} {...w.rows.hideAgents} checked={listless} onChange={(v) => set("sidebarHideAgentsList", v, own)} />}

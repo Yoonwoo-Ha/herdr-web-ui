@@ -464,6 +464,20 @@ async function unanswered(comes: "late, and well" | "late, and lost" | "lost bef
   await leaves();
 }
 
+/** The list that is folded away, and the mouse that brings it. */
+function peeking(page: Page) {
+  const button = page.getByRole("button", { name: "Show workspace list" }), list = page.locator("[data-peek]");
+  return {
+    button, list,
+    onButton: async (): Promise<void> => page.mouse.move(...await middle(button), { steps: 3 }),
+    away: (): Promise<void> => page.mouse.move(900, 400, { steps: 3 }),
+    /** Longer than it takes to come or to go. */
+    stays: async (is: number): Promise<void> => { await Bun.sleep(600); equal(await list.count(), is); },
+    /** It is fetched only for who has chosen it, and hears the mouse once it stands beside the strip. */
+    ready: async (): Promise<void> => { await page.locator("nav:has([data-unfolds]) + span[hidden]").waitFor({ state: "attached" }); await settles(page); },
+  };
+}
+
 export const MENU_WAYS: Ways = {
   "a right click on a workspace has what can be done with it, and a group closes with its worktrees first": { ...PC, async walk({ page, pc, open }) {
     await open("/pane/pay");
@@ -1130,6 +1144,166 @@ export const MENU_WAYS: Ways = {
     await rests();
     await focus("late");
     equal(at(), "made");
+  } },
+
+  "a list that is folded away comes over the pane as the mouse rests on its button, where somebody chose that, and goes with it": { size: { width: 1280, height: 700 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await page.addInitScript(() => { localStorage.setItem("ovis:next-list-folded", "1"); });
+    await open("/pane/pay/terminal");
+    const { button, list, onButton, away, stays, ready } = peeking(page), pane = page.locator("main.pane");
+    await see(button);
+    // nobody has chosen it
+    await away();
+    await onButton();
+    await stays(0);
+    await open("/settings/appearance");
+    await page.getByRole("dialog", { name: "Settings", exact: true }).locator("summary").filter({ hasText: "More" }).first().click();
+    await page.getByRole("switch", { name: "Show the sidebar on hover" }).click();
+    await until(() => page.evaluate(() => JSON.parse(localStorage.getItem("ovis:settings") ?? "{}").sidebarPeek === true));
+    await open("/pane/pay/terminal");
+    await see(page.locator(".pane-canvas").first());
+    await away();
+    await page.locator(".pane-canvas").first().click();
+    await ready();
+    const wide = (await pane.boundingBox())!.width, has = (): Promise<string> => page.evaluate(() => document.activeElement!.className), had = await has();
+    await onButton();
+    await see(list);
+    equal((await pane.boundingBox())!.width, wide);
+    equal(await has(), had);
+    await away();
+    await gone(list);
+    // nor does it come at the edge of the window
+    await page.mouse.move(2, 400);
+    await stays(0);
+    // the way from the button into it keeps it, and so does a pane that is chosen in it
+    await onButton();
+    await see(list);
+    const inList = async (): Promise<void> => { const { x, y } = (await list.boundingBox())!; await page.mouse.move(x + 120, y + 8, { steps: 6 }); };
+    await inList();
+    await stays(1);
+    await list.locator('.agents [data-menu="agent:|export"]').getByRole("link").click();
+    await until(() => new URL(page.url()).pathname.startsWith("/pane/export"));
+    await stays(1);
+    // a press on the button keeps it
+    await onButton();
+    await see(list);
+    await button.click();
+    await see(page.getByRole("button", { name: "Hide workspace list" }));
+    await away();
+    await Bun.sleep(500);
+    equal(await list.count(), 0);
+    ok((await pane.boundingBox())!.width < wide);
+  } },
+
+  "a list that came with the mouse stays while somebody has something open or begun in it, and Escape puts it away": { size: { width: 1280, height: 700 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.onChange = () => null;
+    for (const id of ["blog", "tools"]) pc.put({ kind: "workspace", id, name: id, panes: [`${id}-p`], tabs: [`${id}-tab`], folder: `/home/me/${id}` }, { ...pc.entities.get("pane:log") as Pane, id: `${id}-p`, title: id }, { kind: "tab", id: `${id}-tab`, name: null, shape: { pane: `${id}-p` }, alone: null });
+    const desk = pc.entities.get("pc") as Pc;
+    pc.put({ ...desk, workspaces: [...desk.workspaces, "blog", "tools"], pins: [] });
+    await page.addInitScript(() => { localStorage.setItem("ovis:next-list-folded", "1"); localStorage.setItem("ovis:settings", JSON.stringify({ sidebarPeek: true })); });
+    await open("/pane/pay/terminal");
+    const { button, list, onButton, away, stays, ready } = peeking(page);
+    await ready();
+    await away();
+    await onButton();
+    await see(list);
+    // its menu, and a field somebody writes in, hold it though the mouse has left
+    await menuOf(page, list.locator('[data-menu="workspace:|checkout"]').first());
+    await page.mouse.move(1200, 650, { steps: 3 });
+    await stays(1);
+    await page.keyboard.press("Escape");
+    await gone(page.getByRole("menu"));
+    await gone(list);
+    await onButton();
+    await see(list);
+    const field = list.locator("input[type=search]");
+    await field.focus();
+    await away();
+    await stays(1);
+    // Escape puts it away, and the mouse that lies there asks for nothing anew
+    await onButton();
+    await page.keyboard.press("Escape");
+    await gone(list);
+    ok(await button.evaluate((button) => button === document.activeElement));
+    await stays(0);
+    // nor as it moves on the button, from the sign in it to its edge
+    const { x: left, y: top } = (await button.boundingBox())!;
+    await page.mouse.move(left + 3, top + 3, { steps: 4 });
+    await stays(0);
+    // with the keyboard in the terminal its program hears that Escape too
+    await page.locator(".pane-canvas").first().click();
+    await onButton();
+    await see(list);
+    const before = pc.terminal("pay").typed;
+    await page.keyboard.press("Escape");
+    await gone(list);
+    await until(() => pc.terminal("pay").typed === `${before}\x1b`);
+    // whoever draws or marks something as far as the button wants no list
+    await away();
+    await page.mouse.down();
+    await onButton();
+    await stays(0);
+    await page.mouse.up();
+    // a workspace that is drawn in it holds it
+    await away();
+    await onButton();
+    await see(list);
+    const tools = list.locator('[data-menu="workspace:|tools"]').first();
+    await until(() => listens(tools));
+    await page.mouse.move(...await middle(tools), { steps: 4 });
+    await page.mouse.down();
+    await page.mouse.move(...await middle(list.locator('[data-menu="workspace:|blog"]').first()), { steps: 6 });
+    await see(page.locator("[data-lifted]"));
+    await page.mouse.move(900, 400, { steps: 4 });
+    await stays(1);
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await gone(list);
+  } },
+
+  "the Escape that puts away a list that came with the mouse stops no agent, and is first for what is open elsewhere": { size: { width: 1280, height: 700 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "working" });
+    await page.addInitScript(() => { localStorage.setItem("ovis:next-list-folded", "1"); localStorage.setItem("ovis:settings", JSON.stringify({ sidebarPeek: true })); });
+    await open("/pane/pay/chat");
+    const { list, onButton, away, ready } = peeking(page);
+    await ready();
+    await away();
+    await page.locator(".composer textarea").fill("and also");
+    const sent = pc.typed.length;
+    // also one that comes in the very moment in which the list does
+    await page.evaluate(() => { new MutationObserver((_, all) => {
+      if (!document.querySelector("[data-peek]")) return;
+      all.disconnect();
+      document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      document.body.dataset["pressed"] = "";
+    }).observe(document.body, { childList: true, subtree: true }); });
+    await onButton();
+    await page.locator("body[data-pressed]").waitFor();
+    await gone(list);
+    await away();
+    await onButton();
+    await see(list);
+    await page.keyboard.press("Escape");
+    await gone(list);
+    // where something else is open, that has the first one, and the list the next
+    const model = page.locator(".composer [aria-haspopup=dialog]").first(), choice = page.getByRole("dialog", { name: "Model and reasoning" });
+    await away();
+    await model.click();
+    await see(choice);
+    await onButton();
+    await see(list);
+    await page.keyboard.press("Escape");
+    await gone(choice);
+    equal(await list.count(), 1);
+    await page.keyboard.press("Escape");
+    await gone(list);
+    await page.locator(".composer textarea").focus();
+    await Bun.sleep(300);
+    equal(pc.typed.length, sent);
+    await page.keyboard.press("Escape");
+    await until(() => pc.typed.length === sent + 1);
   } },
 
   "the row of the tabs stays where it was brought or drawn to though the browser moves it as its buttons are made anew": { ...PC, async walk({ page, pc, open }) {

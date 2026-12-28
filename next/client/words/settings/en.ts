@@ -141,6 +141,8 @@ export const words = {
     withinState: { label: "Within a state",
       help: "The order inside each state's group: the longest wait first, the latest change first, or by name.",
       options: { wait: "Longest wait", recent: "Recent", name: "Name" } },
+    peek: { label: "Show the sidebar on hover",
+      help: "On this device, while the sidebar is hidden, resting the mouse on its button shows it over the pane until the mouse leaves. A click on the button keeps it open." },
     context: { label: "Context left on agent rows",
       help: "On this device, each agent's row shows how much of its context is left, as a percentage. It turns red at 20% or less, and shows only for agents whose context size is known." },
     agentTree: { label: "Agents under workspaces",
