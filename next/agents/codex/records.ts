@@ -252,7 +252,8 @@ function inputOf(given: unknown): Json {
     // one of its shells is given a program with all that it is to do: `bash -lc "…"`, or the patch itself
     const isPatch = Array.isArray(said) && /^apply_?patch$/.test(said[0]), command = Array.isArray(said) ? /^-\w*c$/.test(said[1]) || isPatch ? said.at(-1) : said.join(" ") : said;
     const [, folder, , , plain = isPatch ? command : ""] = SHELL_PATCH.exec(command) ?? [], patch = folder ? plain.replace(/^(\*\*\* (?:Add|Update|Delete) File: )(?!\/)/gm, `$1${folder}/`) : plain, files = patchedIn(patch);
-    return files.length > 0 ? { path: files.join(", "), patch, ...rest } : { command, ...rest };
+    // the `run` that Ovis gives a Collie asks what it is for
+    return files.length > 0 ? { path: files.join(", "), patch, ...rest } : { command, ...rest, ...typeof rest.why === "string" && { description: rest.why } };
   } catch {
     const { patches, around } = patchesIn(given), patch = patches.length > 0 ? patches.join("\n") : given, files = patchedIn(patch);
     // a script is known by the first command it runs

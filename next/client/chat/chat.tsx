@@ -17,7 +17,7 @@ import { chatSettings as settings } from "./settings.ts";
 import { t } from "./words.ts";
 import { Unfolded } from "./code.tsx";
 import { Drawing } from "./drawing.tsx";
-import { Carded, type Acts, Elapsed, type Live, RowView, Working } from "./entries.tsx";
+import { Carded, CollieHome, Elapsed, RowView, type Acts, type Live, Working } from "./entries.tsx";
 import { NoteRow } from "./notes.tsx";
 import type { ChatReader } from "./reader.ts";
 import type { Place, Revealed } from "./search.tsx";
@@ -461,7 +461,7 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
           {failed && <p className={`${note} text-blocked`} role="alert">{t.chatFailed} <button type="button" className="min-h-11 px-2 font-medium text-accent" onClick={() => void reader.read()}>{t.tryAgain}</button></p>}
           {empty && !begins && <p className={note}>{t.empty}</p>}
           {begins && <div className="py-6 text-center text-balance"><p className="text-[calc(1.375rem*var(--ui))]/tight font-semibold tracking-tight text-strong">{ofCollie ? t.asksCollie : t.begins(shortOf(begins), lastOf(pane.folder))}</p><p className="mt-2 text-sm wrap-anywhere text-dim">{ofCollie ? t.collieMay : `${pc.name} · ${pane.folder}`}</p></div>}
-          <div ref={content} onClickCapture={({ target }) => press(target as Element)} onPointerOver={point} onPointerLeave={() => { if (!touch.matches) setNear(null); }} onPointerDown={() => { selecting.current = getSelection()?.isCollapsed === false; }} onClick={tap}>
+          <CollieHome.Provider value={ofCollie ? pane.folder : null}><div ref={content} onClickCapture={({ target }) => press(target as Element)} onPointerOver={point} onPointerLeave={() => { if (!touch.matches) setNear(null); }} onPointerDown={() => { selecting.current = getSelection()?.isCollapsed === false; }} onClick={tap}>
             {lines.map(({ row, within, out }, i) => {
               // whether the oldest one here begins its part is not known while there are older ones
               if (row.kind === "gap") return i >= from && <div key="gap" data-gap className="my-4 flex items-center gap-3 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line"><button ref={gap} type="button" className="min-h-11 text-sm text-accent" disabled={reading === "between"} onClick={() => goOn(readBetween)}>{reading === "between" ? t.loading : t.between}</button></div>;
@@ -481,7 +481,7 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
             {isTold ? <div className="mt-3">{(isMine(newestRow) || isOutside(newestRow) || unnamed) && who}<p className={`${SAYS} pr-1 pl-[calc(13px+.75rem)]`}><Working since={live.since} says={live.says} /></p></div>
               : ((isKept && !inFoot) || (cut && view && !live)) && <div className="mt-3">{isKept && isAsked(newestRow) && <div className={rested ? "invisible" : ""}>{who}</div>}<p className={`${SAYS} px-1`} role="status">{cut}</p></div>}
             {view?.from === "record" && view.runs?.recap && !live && !isTold && <div className="mt-3"><NoteRow note={{ type: "note", id: "recap", at: null, of: "recap", text: view.runs.recap }} /></div>}
-          </div>
+          </div></CollieHome.Provider>
           {/* in the room below the rows: nothing moves for it. Without the PC, or where the chat could not be read, that is said already */}
           {isSeen && connected && !failed && view && <Late reader={reader} />}
         </div>

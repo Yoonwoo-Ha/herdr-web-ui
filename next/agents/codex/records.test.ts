@@ -440,3 +440,9 @@ it("closes its newest page also behind answers whose calls it is told nothing of
   }
   expect([pages.length > 2, pages.reduce((sum, entries) => sum + entries, 0)]).toEqual([true, 1 + 330]);
 }, 30_000);
+
+it("tells what a Collie runs by what that is for, and any other command as it stands", async () => {
+  const file = join(folder, "purposes.jsonl"), calls = [["run", { command: "ls build", why: "Look into the folder" }], ["exec_command", { cmd: "ls build" }]] as const;
+  writeFileSync(file, calls.map(([name, given], i) => `${JSON.stringify({ type: "response_item", payload: { type: "function_call", call_id: `c${i}`, name, arguments: JSON.stringify(given) } })}\n`).join(""));
+  expect((await records.read(file))!.entries.map((entry) => entry.type === "tool" && [entry.summary, entry.says])).toEqual([["Look into the folder", true], ["ls build", undefined]]);
+});

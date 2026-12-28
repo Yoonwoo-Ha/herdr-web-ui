@@ -66,3 +66,5 @@ export function didOf(tools: readonly Tool[]): Did {
   }
   return { edited: filesIn(files.edit), read: filesIn(files.read), searched: many.search, looked: many.web, ran: many.command || Number(waited), asked: many.ask > 0, planned: many.plan > 0, helped, others: [...others] };
 }
+/** Whether it wrote into the memory of the Collie whose home is `folder`. One that failed kept nothing. */
+export const isNoted = (tool: Tool, folder: string): boolean => tool.ok === true && kindOf(tool.name) === "edit" && pathsOf(tool).length === 1 && ["MEMORY.md", "./MEMORY.md", `${folder}/MEMORY.md`, `${folder}\\MEMORY.md`].includes(pathsOf(tool)[0]!);

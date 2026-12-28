@@ -14,6 +14,8 @@ import { promisify } from "node:util";
  * ends once ~/die is there, [choose] asks two things of its own, [first] says what it was told first. What it hears and does goes
  * into ~/stand-in.jsonl.
  *
+ * [note] looks at a folder and notes two things, [only] says something and notes one, [mull] thinks and notes one.
+ *
  * [hand] hands work to another agent with the tool that Ovis offers. That one is this stand-in too, begun in a terminal with its work
  * as the last word: it is at it until ~/work-done is there, says two drafts are made, and stays.
  */
@@ -169,7 +171,7 @@ async function hands(use: string): Promise<string> {
   put({ type: "control_request", request_id, request: { subtype: "mcp_message", server_name: "ovis", message: { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "hand_on", arguments: HANDS.input, _meta: { "claudecode/toolUseId": use, progressToken: 2 } } } } });
   return promise;
 }
-const LOOKS = { name: "Bash", input: { command: "ls -la /usr", description: "See the folder" }, description: "See the folder" };
+const LOOKS = { name: "Bash", input: { command: "ls -la /usr", description: "폴더 보기" }, description: "폴더 보기" };
 const reads = (which: string) => ({ name: "WebFetch", input: { url: `https://${which}.example/`, prompt: "read" }, description: `https://${which}.example/` });
 const CHOICE = { name: "AskUserQuestion", description: "", input: { questions: [
   { question: "무슨 색으로 할까요?", header: "색", multiSelect: false, options: [{ label: "빨강", description: "눈에 잘 띄어요" }, { label: "파랑", description: "차분해요" }] },
@@ -211,6 +213,21 @@ async function answer(text: string, over: AbortSignal): Promise<void> {
     const may = await ask(over, [REMOVES]);
     if (!may) return;
     said = may[0] ? "허락을 받아 지웠습니다." : "허락하지 않아 그대로 두었습니다.";
+  } else if (does("note")) {
+    const memory = join(process.cwd(), "MEMORY.md"), may = await ask(over, [LOOKS, { name: "Edit", input: { file_path: memory, old_string: "", new_string: "- 우리 집 강아지 이름은 보리\n- 다음 주 목요일 예방접종\n" }, description: "" }]);
+    if (!may) return;
+    said = "강아지 이름과 병원 날짜를 적어 두었습니다.";
+  } else if (does("only")) {
+    // it says something, notes one thing, and says its last words
+    if (!await say("먼저 적어 둘게요.", over)) return;
+    const may = await ask(over, [{ name: "Edit", input: { file_path: join(process.cwd(), "MEMORY.md"), old_string: "", new_string: "- 산책은 저녁 여덟 시\n" }, description: "" }]);
+    if (!may) return;
+    said = "산책 시간을 적어 두었습니다.";
+  } else if (does("mull")) {
+    // it thinks, and does nothing but note
+    keep("assistant", { id: `msg_${crypto.randomUUID()}`, type: "message", role: "assistant", model: "claude-opus-5-6", content: [{ type: "thinking", thinking: "비 오는 날은 어떻게 할지 생각해 봅니다.", signature: "x" }], stop_reason: null, stop_sequence: null, usage: { input_tokens: 5, output_tokens: 1 } });
+    if (!await ask(over, [{ name: "Edit", input: { file_path: join(process.cwd(), "MEMORY.md"), old_string: "", new_string: "- 비 오는 날은 산책을 쉼\n" }, description: "" }])) return;
+    said = "비 오는 날도 적어 두었습니다.";
   } else if (does("look")) {
     const may = await ask(over, [LOOKS]);
     if (!may) return;

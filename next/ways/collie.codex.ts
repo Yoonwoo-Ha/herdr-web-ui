@@ -34,7 +34,7 @@ const answers = new Map<string | number, (said: string) => void>();
 const on = (method: string, params: object): void => say({ method, params: { threadId: thread, ...params } });
 
 async function call(turnId: string, command: string): Promise<string> {
-  const id = calls++, callId = `call_${crypto.randomUUID().slice(0, 8)}`, given = { command, why: "만든 것을 치우려고요" }, { promise, resolve } = Promise.withResolvers<string>();
+  const id = calls++, callId = `call_${crypto.randomUUID().slice(0, 8)}`, given = { command, why: command.startsWith("rm") ? "만든 것을 치우려고요" : "한 줄씩 말해 보기" }, { promise, resolve } = Promise.withResolvers<string>();
   keep("response_item", { type: "function_call", id: `fc_${callId}`, name: "run", arguments: JSON.stringify(given), call_id: callId });
   answers.set(id, resolve);
   say({ id, method: "item/tool/call", params: { threadId: thread, turnId, callId, namespace: null, tool: "run", arguments: given } });

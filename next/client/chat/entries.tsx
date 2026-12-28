@@ -16,7 +16,7 @@ import { spent, t } from "./words.ts";
 import { attachedIn, NAMED, sentAs } from "./attached.ts";
 import { PICTURE } from "../image-name.ts";
 import { answerOf } from "./card.tsx";
-import { didOf, HELPS, kindOf, LISTS, ownName, pathsOf, serverOf, workOf } from "./did.ts";
+import { didOf, HELPS, isNoted, kindOf, LISTS, ownName, pathsOf, serverOf, workOf } from "./did.ts";
 import { FileName } from "./file-name.tsx";
 import { BoxAddress } from "./linked.tsx";
 import { Labels, Markdown, Own, PictureAddress, Words } from "./markdown.tsx";
@@ -88,6 +88,9 @@ function useLabels(numbers: readonly (number | undefined)[]) {
   return [opens, useCallback((n: number) => all.split(",").includes(String(n)) ? () => opens.current(n) : null, [all])] as const;
 }
 
+/** The home of the Collie that is talked with, whose steps stand as cards; null of every other agent. */
+export const CollieHome = createContext<string | null>(null);
+const useCards = later(() => import("./collie-cards.tsx"));
 const useFoot = later(() => import("./foot.tsx")), useShots = later(() => import("./shots.tsx")), useStep = later(() => import("./step.tsx"));
 const SHOTS = "mb-2 flex min-h-36 flex-wrap gap-2", NO_FILES: readonly Attached[] = [];
 /** The pictures in what somebody said or a tool answered, and those that the agent drew. Their room is there before them. */
@@ -212,17 +215,33 @@ const shut = (words: HTMLElement | null): void => words?.setAttribute("hidden", 
 const LOOKED = 6;
 
 /** What an agent did and said on its way to its last words, as one line. */
+/** The same steps as cards, once somebody has them here: what was done, and what was noted by itself. Null where they stand as a line. */
+function useCarded(tools: readonly Tool[], isAway: boolean, more: readonly string[], open: boolean, onOpen: () => void, reader: Reader): { done: ReactNode; notes: ReactNode } | null {
+  const home = useContext(CollieHome), cards = useCards(home !== null);
+  // what still goes on is looked at as it does
+  if (home === null || cards === null || !isAway || tools.some(({ ok }) => ok === null)) return null;
+  const notes = tools.filter((tool) => isNoted(tool, home)), rest = tools.filter((tool) => !notes.includes(tool)), what = [...rest.length > 0 ? counted(rest) : [], ...more];
+  return {
+    done: (what.length > 0 || notes.length === 0 || open) && <cards.Done what={what.length > 0 ? what : [t.worked]} purposes={rest.filter(({ says }) => says).map(({ summary }) => summary)} lone={rest.length === 1 ? rest[0]!.summary : null} open={open} onOpen={onOpen} />,
+    notes: notes.map((tool) => <cards.Noted key={tool.id} tool={tool} reader={reader} />),
+  };
+}
 function TurnLine({ turn: { id, way, took, open }, turn, reader, onFold }: { turn: TurnRow; reader: Reader; onFold: (turn: TurnRow) => void }) {
+  const home = useContext(CollieHome);
   const tools = toolsOf(way), notes = way.flatMap((row) => row.kind === "entry" && row.entry.type === "note" ? row.tries ?? [row.entry] : []), many = (of: "session" | "task"): number => notes.filter((note) => note.of === of).length;
   const failed = tools.filter(({ ok }) => ok === false).length + notes.filter((note) => note.failed || note.ended === "failed").length, got = many("session"), ended = many("task");
   const what = [took !== null && took >= 500 ? t.workedFor(spent(took)) : t.worked, ...counted(tools), ...got > 0 ? [t.messagesGot(got)] : [], ...ended > 0 ? [t.tasksEnded(ended)] : [], ...failed > 0 ? [t.failedOnes(failed)] : []];
+  const said = way.some((row) => row.kind !== "work" || row.entries.some(({ type }) => type === "thinking")), only = tools.every((tool) => isNoted(tool, home ?? ""));
+  // what it said and thought on the way is opened by that card, also where it did nothing but note
+  const carded = useCarded(tools, true, failed > 0 ? [t.failedOnes(failed)] : said && only ? [t.worked] : [], open, () => onFold(turn), reader);
   return (
     <div className="work" data-turn={id}>
-      <button type="button" className={`${LINE} hover:bg-row-hover`} aria-expanded={open} onClick={() => onFold(turn)}>
+      {/* what is opened stands in rows of its own right below, the notes behind their steps */}
+      {carded ? <>{carded.done}{!open && carded.notes}</> : <button type="button" className={`${LINE} hover:bg-row-hover`} aria-expanded={open} onClick={() => onFold(turn)}>
         <ChevronRight size={13} className={`flex-none opacity-50 ${open ? "rotate-90" : ""}`} />
         {/* where it takes two lines, no number is parted from its word */}
         <span className="min-w-0">{what.map((one, i) => <Fragment key={i}>{i > 0 && " "}<span className="inline-block">{one}{i < what.length - 1 && " ·"}</span></Fragment>)}</span>
-      </button>
+      </button>}
       {!open && FINDS && way.map((row) => row.kind === "entry" && "text" in row.entry && <p key={row.id} ref={shut} data-said={row.id}>{(row.tries ?? [row.entry]).map(({ text }) => text).join("\n")}</p>)}
       {!open && <Pictures of={tools} reader={reader} look="mt-1" most={LOOKED} />}
     </div>
@@ -242,11 +261,15 @@ function WorkRow({ work, live, reader, within }: { work: Work; live: Live; reade
       {step ? <span className="flex min-w-0 items-center gap-1.5">{state && <span className="flex-none">{state} ·</span>}<step.icon size={13} className="flex-none" /><Given words={step.words} tool={lone!} /></span>
         : <span className="min-w-0">{[state, ...what, ...ends].filter(Boolean).join(" · ")}</span>}</>;
   const steps = (look: string, isNamed: boolean): ReactNode => <ul className={look}>{work.entries.map((entry) => <li key={entry.id}>{entry.type === "tool" ? <ToolRow tool={entry} isNamed={isNamed} shared={shared} working={live?.status === "working"} reader={reader} /> : <Thought id={entry.id} text={entry.text} />}</li>)}</ul>;
-  return within ? <div className="work">{steps("", false)}</div> : (
+  // beside a note alone stands what it thought before, and that is opened by a card of steps
+  const home = useContext(CollieHome), isThought = tools.length < work.entries.length && tools.every((tool) => isNoted(tool, home ?? ""));
+  const carded = useCarded(tools, !live && tools.length > 0, failed > 0 ? [t.failedOnes(failed)] : isThought ? [t.thought] : [], open, () => setOpen(!open), reader);
+  return within ? <div className="work">{steps("", false)}{carded?.notes}</div> : (
     <div className="work">
-      {isBare && !lone.detail ? <div className={LINE}>{line}{apart}</div>
-        : <button type="button" className={`${LINE} hover:bg-row-hover`} aria-expanded={open} onClick={() => setOpen(!open)}><ChevronRight size={13} className={`flex-none opacity-50 ${open ? "rotate-90" : ""}`} />{line}{apart}</button>}
+      {carded ? carded.done : (isBare && !lone.detail ? <div className={LINE}>{line}{apart}</div>
+        : <button type="button" className={`${LINE} hover:bg-row-hover`} aria-expanded={open} onClick={() => setOpen(!open)}><ChevronRight size={13} className={`flex-none opacity-50 ${open ? "rotate-90" : ""}`} />{line}{apart}</button>)}
       {open && steps(isBare ? "" : "mt-1 ml-2.5 border-l border-line pl-3", lone !== undefined)}
+      {carded?.notes}
       {/* what an agent looked at is often the answer itself: it is seen without a press, and at its own step where the line is open */}
       {!open && <Pictures of={tools} reader={reader} look="mt-1" most={LOOKED} />}
     </div>

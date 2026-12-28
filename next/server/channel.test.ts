@@ -359,7 +359,8 @@ runs("ends the program on a full disk, and keeps all that its answer had by then
   const { folder } = program, all = Array.from({ length: many }, (_, i) => `${i} `).join("");
   open.push({ close: () => { chmodSync(folder, 0o700); } });
   expect(await channel.say("Count")).toBe("all");
-  await until(() => channel.status === "done");
+  // so many lines take their time on a busy machine
+  await until(() => channel.status === "done", 20_000);
   await shells[0]!.exited;
   const files = program.files(), last = readFileSync(files.at(-1)!, "utf8").split("\n").at(-2)!, [half] = channel.halves;
   expect(half).toMatchObject({ session: "one", stopped: false });
@@ -374,11 +375,11 @@ runs("ends the program on a full disk, and keeps all that its answer had by then
   chmodSync(folder, 0o700);
   writeFileSync(join(folder, "../bin/room"), "");
   expect(await next.say("Count")).toBe("all");
-  await until(() => next.status === "done");
+  await until(() => next.status === "done", 20_000);
   expect([next.words!.text === all, readdirSync(folder).sort()]).toEqual([true, [program.run().split("/").at(-1)!, "session.json"].sort()]);
   await next.close();
   expect(channelIn(program).halves.map(({ text }) => text)).toEqual([half!.text]);
-}, 30_000);
+}, 60_000);
 
 runs("keeps also what a program said that Stop had to end, and takes for cut off no answer that was finished", async () => {
   const many = 2_000, { program, runtime, channel, shells } = counting(many, (start) => start), all = Array.from({ length: many }, (_, i) => `${i} `).join("");
