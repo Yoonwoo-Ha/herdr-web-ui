@@ -5,6 +5,7 @@ import { notificationTargets } from "./lib/notificationTarget.ts";
 import { nobodyChanged } from "./lib/otherClient.ts";
 import { serverIdOfPath } from "./lib/shellMode.ts";
 import { Shown } from "./shown.ts";
+import { alertSwitch } from "./switch.ts";
 import { beforeAt, nextWay, todays } from "./way.ts";
 import { accountHere } from "./reaches.ts";
 
@@ -50,7 +51,8 @@ const settings: NonNullable<Way["settings"]> = (back, at, section) => {
 };
 // before they were looked after at this start, the PC may not know this device yet
 const troubled = async () => { const pc = tried ? await (await (await pcs).find(page))?.connected() : undefined; return pc && (await import("./alerts.ts")).troubled(pc); };
-Object.assign(globalThis, { ovisWay: { ...nextWay(shown, pcs), settings, troubled, ...door && { door: "/#pcs" }, account: accountHere(), ...inNativeApp() && { choosePc: () => { chooseAnotherPc().catch(warn); } }, joins: async () => (await import("./joins.ts")).joins(), signedInAs: async () => (await import("./joins.ts")).signedInAs(), ended: async () => (await import("./reaches.ts")).ended(), accountPage: async () => (await import("./account.ts")).account(async (act) => (await pcs).each(act)), shows: (now) => { latest = now; tidy().catch(warn); } } } satisfies { ovisWay: Way });
+const pcHere = async () => { const pc = await (await (await pcs).find(page))?.connected(); if (!pc) throw new Error("This PC is not reached"); return pc; };
+Object.assign(globalThis, { ovisWay: { ...nextWay(shown, pcs), settings, troubled, ...door && { door: "/#pcs" }, alerts: alertSwitch(inNativeApp(), pcHere, () => stay()), account: accountHere(), ...inNativeApp() && { choosePc: () => { chooseAnotherPc().catch(warn); } }, joins: async () => (await import("./joins.ts")).joins(), signedInAs: async () => (await import("./joins.ts")).signedInAs(), ended: async () => (await import("./reaches.ts")).ended(), accountPage: async () => (await import("./account.ts")).account(async (act) => (await pcs).each(act)), shows: (now) => { latest = now; tidy().catch(warn); } } } satisfies { ovisWay: Way });
 stillReady(page);
 
 // an alert was tapped: the worker, and in the Android app the app itself, tells the page that is open

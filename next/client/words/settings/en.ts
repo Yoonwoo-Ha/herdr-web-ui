@@ -31,7 +31,7 @@ export const words = {
   },
   alerts: {
     device: "Alerts on this device", turnOn: "Turn on alerts", turnOff: "Turn off", httpsOnly: "Push alerts need HTTPS or localhost, and on iPhone the home-screen app.",
-    denied: "Allow notifications in your browser settings, then try again.", when: "Alert me when", question: "Needs input", permission: "Needs permission",
+    denied: "Allow notifications in your browser settings, then try again.", deniedPhone: "Allow notifications for Ovis in the phone's Settings, then try again.", when: "Alert me when", question: "Needs input", permission: "Needs permission",
     longDone: "Long turn finished", anyDone: "Any turn finished", workers: "Task for another agent finished", error: "Stopped on an error", sound: "Play sounds", fromPc: (name: string) => `Alerts from ${name}`,
   },
   shortcuts: {

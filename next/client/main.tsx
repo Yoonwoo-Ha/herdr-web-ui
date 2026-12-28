@@ -514,7 +514,8 @@ async function start(): Promise<void> {
   look();
   // the bell is not to say that they come where the last one was refused
   const ask = (): void => { if (SERVED && !document.hidden) alertTrouble().catch(warn); };
-  void stayOn().catch(warn).then(ask);
+  // where the PC did not hand out this page, whoever did looks after them once somebody has seen what they came for
+  if (SERVED) void stayOn().catch(warn).then(ask);
   document.addEventListener("visibilitychange", ask);
   const app = <App all={all} useNews={useNews} outbox={outbox} drafts={drafts} read={read} workspaceLink={ws !== null} />;
   root.render(<StrictMode><Held as="page">{SERVED ? <Inside all={all}>{app}</Inside> : app}</Held></StrictMode>);

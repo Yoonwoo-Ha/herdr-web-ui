@@ -1,7 +1,7 @@
 import { X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import type { Notices } from "../protocol/v1.ts";
-import { alertTrouble, appAlerts, TURNED, turnOn, turnOnAnew } from "./alerts.ts";
+import { alertTrouble, appAlerts, TURNED, turnOn, turnOnAnew, turnsHere } from "./alerts.ts";
 import { useAsks } from "./asks.ts";
 import { useMeant } from "./card.tsx";
 import { settingsLink, TOOL } from "./parts.tsx";
@@ -182,7 +182,7 @@ export function Notice({ pc, pcs }: { pc: PcView; pcs: readonly PcView[] }) {
     return <a className={LINK} href={href} onClick={(event) => { if (line) { putDown(line); if (here) setTimeout(() => setAway((put) => [...put, line.name])); } onClick(event); }}>{words}</a>;
   };
   // where another page looks after the alerts, that is where they are turned on
-  const again = (turn: () => Promise<boolean>): ReactNode => SERVED && !appAlerts ? <button type="button" className={LINK} disabled={turning} onClick={() => {
+  const again = (turn: () => Promise<boolean>): ReactNode => turnsHere ? <button type="button" className={LINK} disabled={turning} onClick={() => {
     setTurning(true);
     turn().catch((error: unknown) => { console.warn(error); }).finally(() => { setTurning(false); ask((n) => n + 1); });
   }}>{turning ? WORDS.turning : WORDS.again}</button> : settings(WORDS.alerts, "alerts");

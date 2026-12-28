@@ -1,17 +1,17 @@
 import type { AlertPrefs } from "../../packages/protocol/notify-policy.ts";
 import type { AgentStatus } from "../../packages/protocol/protocol.ts";
-import type { Way } from "../client/way.ts";
+import type { Tried, Way } from "../client/way.ts";
 import type { Entity } from "../protocol/v1.ts";
 import { readAlertFilters, withAlertFilters } from "./lib/alertFilters.ts";
 import { indexedAccountService } from "../../packages/account/service.ts";
 import { watchAccountDoorbell } from "./lib/account/doorbell.ts";
 import { LANGUAGE_SETTINGS, resolveLanguage } from "./lib/i18n/language.ts";
 import { alertIsOver, closeAlerts, refreshNotificationState } from "./lib/notifications.ts";
-import { ensurePushSubscription, heldPushSubscription, pushSupported, registerPendingPush, removeOtherPushSubscriptions, removePushSubscription } from "./lib/push.ts";
+import { ensurePushSubscription, heldPushSubscription, pushSupported, registerPendingPush, removeOtherPushSubscriptions, removePushSubscription, testDevicePush } from "./lib/push.ts";
 import { indexedDeviceStore, indexedPendingPush } from "./lib/relay/device.ts";
-import { readPushHealth, refreshPushHealth } from "./lib/pushHealth.ts";
+import { readPushHealth, refreshPushHealth, resetPushHealth } from "./lib/pushHealth.ts";
 import { SETTINGS_STORAGE_KEY } from "./lib/settingsKey.ts";
-import { setTransport, type Transport } from "./lib/transport.ts";
+import { nativeTransport, setTransport, type Transport } from "./lib/transport.ts";
 import { fields, kept } from "./shown.ts";
 
 const settings = (): Record<string, unknown> => fields(kept(SETTINGS_STORAGE_KEY));
@@ -30,12 +30,44 @@ export async function stayRegistered(serverId: string | null, pc: Transport): Pr
   setTransport(pc);
   // an app asks its phone first whether it may
   await refreshNotificationState();
-  const on = areOn(), alerts = wishes();
-  if (serverId !== null) await registerPendingPush(serverId, indexedPendingPush, alerts, on);
-  if (on) { await ensurePushSubscription(alerts); return; }
-  // turned off on the page of another PC, which could not tell this one
-  await removePushSubscription();
-  await removeOtherPushSubscriptions(() => !areOn());
+  if (serverId !== null) await registerPendingPush(serverId, indexedPendingPush, wishes(), areOn());
+  await settle();
+}
+/** Does what is wished for, and whether this device has an address now. Read anew after each wait: somebody may have turned them on or off meanwhile, in another tab too, and that stands. */
+async function settle(): Promise<boolean> {
+  for (let on = areOn(); ; on = !on) {
+    const made = on && await ensurePushSubscription(wishes()) !== null;
+    // turned off on the page of another PC, which could not tell this one
+    if (!on) await end();
+    if (areOn() === on) return made;
+  }
+}
+/** A PC that is long in answering keeps no address of another one. */
+const end = async (): Promise<void> => { await Promise.all([removePushSubscription(), removeOtherPushSubscriptions(() => !areOn())]); };
+
+/** For the switch of the new screens (next/client/alerts.ts), as today's page does them. */
+export async function turnOn(pc: Transport, anew = false): Promise<boolean> {
+  setTransport(pc);
+  // what was found before says nothing of it any more, and stays unknown until the PC is asked again
+  resetPushHealth();
+  if (anew) await removePushSubscription();
+  return settle();
+}
+/** Without its PC a browser gives the address up all the same; an app keeps it until the PC knows, and the next look tells that. */
+export async function turnOff(pc: Transport | null): Promise<void> {
+  resetPushHealth();
+  setTransport(pc ?? { ...nativeTransport, fetch: () => Promise.reject(new TypeError("This PC is not reached")) });
+  await end().catch((error: unknown) => { console.warn("Ovis: the PC was not told that this device's alerts are off", error); });
+}
+export async function test(pc: Transport): Promise<Tried> {
+  setTransport(pc);
+  try {
+    const is = await testDevicePush();
+    return is === "sent" || is === "missing" ? is : "failed";
+  } catch (error) {
+    const known: Partial<Record<string, Tried>> = { subscription_not_found: "missing", subscription_gone: "gone", read_only: "watch" };
+    return known[String((error as { code?: unknown } | null)?.code)] ?? "failed";
+  }
 }
 
 /** What today's line tells of them, for the one of the new screens. */

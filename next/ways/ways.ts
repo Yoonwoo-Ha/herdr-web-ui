@@ -16178,6 +16178,99 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     equal(await page.getByRole("dialog").getByRole("link", { name: "Alerts", exact: true }).getAttribute("href"), "/?settings=alerts&today=%2Fsettings%2Falerts");
   } },
 
+  "on app.ovis.sh the alerts of this device are turned on and off and tried in the settings and by the bell, and what was refused is said": { size: { width: 1280, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, open }) {
+    // the shell hands the switch in, as it knows the way to the PC; the browser is asked by the press itself
+    await page.addInitScript(`{
+      globalThis.Notification = class { static get permission() { return sessionStorage.getItem("may") ?? "default"; } static requestPermission() { if (sessionStorage.getItem("waits")) return new Promise((answers) => { globalThis.answers = () => { sessionStorage.setItem("may", "granted"); answers("granted"); }; }); sessionStorage.setItem("may", sessionStorage.getItem("says") ?? "granted"); return Promise.resolve(this.permission); } };
+      const did = (what, is) => { sessionStorage.setItem("did", [sessionStorage.getItem("did"), what].filter(Boolean).join(" ")); return Promise.resolve(is); };
+      globalThis.ovisWay = (near) => ({ ...near, served: false, troubled: () => Promise.resolve(sessionStorage.getItem("fails") ? undefined : null),
+        alerts: { can: true, on: () => { const how = sessionStorage.getItem("fails"); return did("on", true).then(async () => {
+          // somebody comes back meanwhile, and all was well before: that does not turn them on
+          document.dispatchEvent(new Event("visibilitychange"));
+          await new Promise((done) => setTimeout(done, 300));
+          if (document.querySelector('button[aria-label="Alerts on this device"]')?.getAttribute("aria-pressed") === "true" || document.querySelector('button[aria-label="Alerts on this device: Turn off"]')) sessionStorage.setItem("early", "1");
+        }).then(() => { if (how === "throws") throw new Error("The line broke"); return how === null; }); }, anew: () => did("anew", true), off: () => did("off"), stay: () => did("stay"), test: () => did("test", sessionStorage.getItem("test") ?? "sent") } });
+    }`);
+    const did = (): Promise<string | null> => page.evaluate<string | null>("sessionStorage.getItem('did')"), alerts = page.getByRole("dialog"), button = (name: string): Locator => alerts.getByRole("button", { name, exact: true });
+    await open("/settings/alerts");
+    await see(button("Turn on alerts"));
+    equal(await alerts.getByText("Push alerts need HTTPS").count(), 0);
+    await button("Turn on alerts").click();
+    await see(button("Alerts on this device: Turn off"));
+    equal(await did(), "on");
+    equal(await page.evaluate("sessionStorage.getItem('early')"), null, "they are said to be on before they are");
+    await button("Send test").click();
+    await see(alerts.getByText("Test notification sent."));
+    // its push service has given the address up: another one is made
+    await page.evaluate("sessionStorage.setItem('test', 'gone')");
+    await button("Send test").click();
+    await see(button("Turn alerts on again"));
+    // another window turned them off, of which this one was not told yet, and in one go, as it reads that anew at once: who presses here wants them
+    await button("Turn alerts on again").evaluate((again) => { localStorage.setItem("ovis:settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("ovis:settings") ?? "{}"), alertsOn: false })); (again as HTMLButtonElement).click(); });
+    await until(async () => await did() === "on test test anew");
+    await until(() => page.evaluate("JSON.parse(localStorage.getItem('ovis:settings')).alertsOn === true"));
+    await button("Alerts on this device: Turn off").click();
+    await see(button("Turn on alerts"));
+    equal(await button("Send test").isDisabled(), true);
+    equal(await page.evaluate("JSON.parse(localStorage.getItem('ovis:settings')).alertsOn"), false);
+    // and by the bell over a pane
+    await open("/pane/pay");
+    const bell = page.getByRole("button", { name: "Alerts on this device" });
+    equal(await bell.getAttribute("aria-pressed"), "false");
+    // pressed twice by whoever cannot wait: that is one turn
+    await bell.evaluate((bell) => { (bell as HTMLButtonElement).click(); (bell as HTMLButtonElement).click(); });
+    await until(async () => await bell.getAttribute("aria-pressed") === "true");
+    equal(await did(), "on test test anew off on");
+    equal(await page.evaluate("sessionStorage.getItem('early')"), null, "they are said to be on before they are");
+    // turned off elsewhere while the question stands open: that holds
+    const elsewhere = (on: boolean): Promise<void> => page.evaluate((on) => { localStorage.setItem("ovis:settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("ovis:settings") ?? "{}"), alertsOn: on })); dispatchEvent(new StorageEvent("storage", { key: "ovis:settings" })); }, on);
+    await elsewhere(false);
+    await page.evaluate("sessionStorage.setItem('may', 'default'); sessionStorage.setItem('waits', '1'); sessionStorage.removeItem('did')");
+    await bell.click();
+    await until(() => page.evaluate("globalThis.answers !== undefined"));
+    equal(await bell.getAttribute("aria-pressed") === "true", false);
+    await elsewhere(false);
+    await page.evaluate("globalThis.answers()");
+    await page.waitForTimeout(500);
+    equal(await did(), null);
+    equal(await page.evaluate("JSON.parse(localStorage.getItem('ovis:settings')).alertsOn"), false);
+    // and one that nobody answers holds up no later press
+    await page.evaluate("sessionStorage.setItem('may', 'default')");
+    await page.reload();
+    await bell.click();
+    await until(() => page.evaluate("globalThis.answers !== undefined"));
+    await page.evaluate("sessionStorage.removeItem('waits')");
+    await bell.click();
+    await until(async () => await bell.getAttribute("aria-pressed") === "true");
+    equal(await did(), "on");
+    // where nothing comes of it they are not said to be on
+    for (const how of ["says no", "throws"]) {
+      await bell.click();
+      await until(async () => await bell.getAttribute("aria-pressed") === "false");
+      await page.evaluate((how) => { sessionStorage.setItem("fails", how); sessionStorage.removeItem("did"); }, how);
+      await bell.click();
+      await until(async () => await did() === "on");
+      await Bun.sleep(300);
+      ok(await bell.getAttribute("aria-pressed") !== "true", `it ${how}, and they are said to be on`);
+      // nor after a start, while the PC is away
+      await page.reload();
+      await see(bell);
+      await Bun.sleep(300);
+      ok(await bell.getAttribute("aria-pressed") !== "true", `it ${how}, and after a start they are said to be on`);
+      await page.evaluate("sessionStorage.removeItem('fails')");
+      await open("/pane/pay");
+      await until(async () => await bell.getAttribute("aria-pressed") === "true");
+    }
+    // who said no is told where that is changed
+    await page.evaluate("sessionStorage.setItem('may', 'denied'); localStorage.setItem('ovis:settings', JSON.stringify({ alertsOn: false }))");
+    await open("/settings/alerts");
+    await see(alerts.getByText("Allow notifications in your browser settings, then try again."));
+    equal(await button("Send test").isDisabled(), true);
+    // allowed there, and back: at once, and not only as something else is drawn anew
+    const says = await alerts.evaluate(async (alerts) => { sessionStorage.setItem("may", "default"); dispatchEvent(new Event("focus")); await new Promise((drawn) => { setTimeout(drawn); }); return alerts.textContent; });
+    ok(says!.includes("Turn on alerts") && !says!.includes("Allow notifications in your browser settings"), says!);
+  } },
+
   "where another page looks after the alerts, what is wrong with them is not told of this one": { async walk({ page, open }) {
     // as in the apps and on app.ovis.sh
     await page.addInitScript(`globalThis.ovisWay = (near) => ({ ...near, served: false, troubled: () => Promise.resolve("unmade") });`);

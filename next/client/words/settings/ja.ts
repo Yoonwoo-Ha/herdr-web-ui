@@ -46,7 +46,7 @@ export const words: SettingsWords = {
   },
   alerts: {
     device: "このデバイスの通知", turnOn: "通知をオンにする", turnOff: "オフにする", httpsOnly: "プッシュ通知には HTTPS または localhost が必要です。iPhone ではホーム画面に追加したアプリを使ってください。",
-    denied: "ブラウザーの設定で通知を許可してから、もう一度お試しください。", when: "通知するとき", question: "応答待ち", permission: "許可が必要",
+    denied: "ブラウザーの設定で通知を許可してから、もう一度お試しください。", deniedPhone: "スマートフォンの設定で Ovis の通知を許可してから、もう一度お試しください。", when: "通知するとき", question: "応答待ち", permission: "許可が必要",
     longDone: "長いターンの完了", anyDone: "すべてのターンの完了", workers: "ほかのエージェントのタスク完了", error: "エラーで停止", sound: "通知音を鳴らす", fromPc: (name) => `${name} からの通知`,
   },
   shortcuts: {

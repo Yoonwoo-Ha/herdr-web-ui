@@ -1,4 +1,4 @@
-import { alertsNow, appAlerts, canAlert } from "./alerts.ts";
+import { alertsNow, appAlerts, canAlert, turnsHere } from "./alerts.ts";
 import { SERVED } from "./way.ts";
 import { language, t } from "./words.ts";
 
@@ -41,7 +41,7 @@ const WHY = {
 export function whyNone(): string {
   // where another page looks after them, that one knows no more than this
   if (appAlerts) return WHY.none + WHY.push;
-  if (!SERVED || alertsNow() === "page") return (SERVED ? WHY.page : WHY.none) + ("brave" in navigator ? WHY.brave : WHY.push);
+  if (alertsNow() === "page" || (!SERVED && (canAlert() || !turnsHere))) return (SERVED ? WHY.page : WHY.none) + ("brave" in navigator ? WHY.brave : WHY.push);
   if (canAlert()) return t.alertsFailed;
   if (!isSecureContext) return WHY.https;
   const { userAgent, maxTouchPoints } = navigator;
