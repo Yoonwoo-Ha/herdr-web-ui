@@ -92,3 +92,12 @@ it("tells what was called by way of another tool, and which service failed", asy
   row("tool", JSON.stringify({ results: [{ index: 0, error: { code: "TOOL_ERROR" } }] }), "b");
   expect((await records.read(record))!.entries).toMatchObject([{ name: "terminal", summary: "make", ok: true }, { name: "terminal", summary: "pwd", ok: false }]);
 });
+
+it("shows of code that it runs the first line", async () => {
+  row("assistant", "", null, JSON.stringify([{ id: "a", function: { name: "execute_code", arguments: JSON.stringify({ code: "\n# count the files\nprint(40 + 2)" }) } }]));
+  row("tool", "42", "a");
+  // what another tool calls so may be anything, and would be taken for a file here
+  row("assistant", "", null, JSON.stringify([{ id: "b", function: { name: "mcp_calc_read_python", arguments: JSON.stringify({ code: "foo.py" }) } }]));
+  row("tool", "42", "b");
+  expect((await records.read(record))!.entries).toMatchObject([{ name: "execute_code", summary: "# count the files", ok: true }, { name: "mcp_calc_read_python", summary: "mcp_calc_read_python", ok: true }]);
+});
