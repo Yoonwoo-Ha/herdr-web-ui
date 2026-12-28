@@ -50,7 +50,12 @@ const marked = (page: Page, word: string): Promise<string | null> => face(page).
 export const typing = async (page: Page): Promise<boolean> => await page.locator("textarea.xterm-helper-textarea:focus").count() > 0;
 /** Until a menu that comes up from below stands, with its foot at that of the screen. */
 const up = (menu: Locator): Promise<void> => until(() => menu.evaluate((menu) => menu.getAnimations().length === 0 && Math.round(menu.getBoundingClientRect().bottom) === innerHeight));
-const shows = (page: Page, text: string): Promise<void> => until(async () => (await face(page).textContent())!.includes(text));
+/** Until `text` is in sight there. What a screen reader is told stays as it was for a moment after the lines have moved. */
+const shows = (page: Page, text: string): Promise<void> => until(() => face(page).evaluate((face, text) => {
+  const drawn = face.cloneNode(true) as Element;
+  for (const told of drawn.querySelectorAll(".pane-canvas .visually-hidden")) told.remove();
+  return drawn.textContent!.includes(text);
+}, text));
 
 type At = [x: number, y: number];
 /** Fingers, by their numbers: where each is at each step, until it is lifted. WebKit lets no script make a touch, so it gets an event that has all of one that is read. */
