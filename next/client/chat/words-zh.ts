@@ -22,7 +22,7 @@ export const zh: Words = {
     linked: "未发送：柯利启动时读取的文件（如 ovis-collie 文件夹中的 MEMORY.md）是链接，或属于其他用户。请换成普通文件后重新发送。",
     too_old: "未发送：这台电脑上此柯利所用的 Agent 版本太旧。请更新后重新发送。", other_rules: "未发送：此柯利所用的 Agent 未遵守 Ovis 设定的规则，因此没有启动。", other_tools: "未发送：此柯利所用的 Agent 带有 Ovis 不认识的工具，无法事先询问你，因此没有启动。更新 Ovis 后或许可以使用。",
   },
-  asksCollie: "想让柯利做什么？", allowsWhat: "柯利无需询问即可做的事", allowsAbout: "选择后立即生效，也适用于正在询问的操作。涉及密钥的位置始终会询问。除“先询问”外，记忆由它自行记录。", allowsFailed: "未能更改", allowsUnsure: "无法确认是否更改", allows: { ask: { name: "先询问", label: "除读取外都先询问" }, small: { name: "重要时才问", label: "仅在更改或联网时询问" }, all: { name: "不询问", label: "全部直接执行，不询问" } }, collieMay: "可在下方的盾牌按钮选择柯利何时询问你。你让柯利记住的事，在新对话（/clear）中仍然记得。", stopUnheard: "柯利可能仍在工作，还没有收到停止指令。",
+  asksCollie: "想让柯利做什么？", allowsWhat: "柯利无需询问即可做的事", allowsAbout: "选择后立即生效，也适用于正在询问的操作。出现密钥所在位置的名称时始终会询问，但无法阻止所运行的程序自行打开这些位置。除“先询问”外，记忆由它自行记录。", allowsFailed: "未能更改", allowsUnsure: "无法确认是否更改", allows: { ask: { name: "先询问", label: "除读取外都先询问" }, small: { name: "重要时才问", label: "仅在更改或联网时询问" }, all: { name: "不询问", label: "全部直接执行，不询问" } }, collieMay: "可在下方的盾牌按钮选择柯利何时询问你。你让柯利记住的事，在新对话（/clear）中仍然记得。", stopUnheard: "柯利可能仍在工作，还没有收到停止指令。",
   modelAndEffort: "模型和推理", changeModel: "更改模型", chooseModel: "选择模型", effort: (level) => `推理强度：${level}`,
   changing: { model: "正在更改模型…", effort: "正在更改推理强度…" }, model: "模型", reasoning: "推理", searchModels: "搜索模型", clearSearch: "清除模型搜索", allModels: "所有模型",
   favorites: "收藏", filterModels: "筛选模型", noFavorites: "点击模型旁的星号即可在这里查看。", star: (name) => `将 ${name} 加入收藏`, unstar: (name) => `从收藏中移除 ${name}`,
