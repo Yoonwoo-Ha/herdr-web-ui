@@ -43,7 +43,8 @@ function workspaceImporters(dirs: readonly string[]): Map<string, Set<string>> {
   const dirOf = new Map([...workspaces].map(([dir, manifest]) => [manifest.name, dir]));
   const owner = (path: string) => dirs.find((dir) => path === dir || path.startsWith(`${dir}/`));
   const importers = new Map<string, Set<string>>();
-  const pending = new Set(dirs.filter((dir) => dir.startsWith("packages/")));
+  // one that needs none would never leave it, and every file would be parsed for that
+  const pending = new Set(dirs.filter((dir) => dir.startsWith("packages/") && importersNeeded(dir) > 0));
   const scan = (batch: string[]) => {
     for (const { file, target } of scanWorkspaceBatch(batch, dirOf)) {
       const from = owner(file);
