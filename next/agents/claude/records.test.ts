@@ -1,6 +1,7 @@
-import { afterAll, expect, it } from "bun:test";
+import { afterAll, expect, it, spyOn } from "bun:test";
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Json } from "../jsonl.ts";
@@ -266,4 +267,29 @@ it("knows that a turn is over, and that another one began of which nothing is to
   expect(await over(says("thinking", { thinking: "" }))).toBeUndefined();
   // somebody stopped it
   expect(await over(user("[Request interrupted by user]"))).toBe(true);
+});
+
+it("reads what a conversation is called once while its record stands as it did, and anew once it has more or was written anew", async () => {
+  const file = join(folder, "called.jsonl"), asText = (...lines: Json[]): string => lines.map((one) => `${JSON.stringify(one)}\n`).join("");
+  /** What it is called, and whether anything was read to tell. */
+  const asked = async (): Promise<[string | undefined, boolean]> => {
+    await using handle = await open(file);
+    using spy = spyOn(Object.getPrototypeOf(handle) as { read(bytes: Buffer, offset: number, size: number, at: number): Promise<unknown> }, "read");
+    return [(await records.about(file))?.title, spy.mock.calls.length > 0];
+  };
+  const said = (words: string): string => asText({ ...user(words, { cwd: "/shop", sessionId: "called" }), uuid: "first", parentUuid: null }, { type: "assistant", uuid: "second", parentUuid: "first", sessionId: "called", message: { role: "assistant", content: [{ type: "text", text: "x".repeat(300_000) }] } });
+  writeFileSync(file, said("Build the till"));
+  // written long ago by its own time, and looked at three seconds after it was put there
+  utimesSync(file, 1_000, 1_000);
+  using clock = spyOn(Date, "now").mockReturnValue(Math.ceil(statSync(file).ctimeMs) + 3_000);
+  expect([await asked(), await asked()]).toEqual([["Build the till", true], ["Build the till", false]]);
+  // written anew in place, as long as it was
+  writeFileSync(file, said("Build the tilt"));
+  utimesSync(file, 2_000, 2_000);
+  clock.mockReturnValue(Math.ceil(statSync(file).ctimeMs) + 3_000);
+  expect([await asked(), await asked()]).toEqual([["Build the tilt", true], ["Build the tilt", false]]);
+  appendFileSync(file, asText({ type: "custom-title", customTitle: "The till", sessionId: "called" }));
+  // looked at a second after it changed: its times might not tell the next change, so it is read each time
+  clock.mockReturnValue(Math.ceil(statSync(file).ctimeMs) + 1_000);
+  expect([await asked(), await asked()]).toEqual([["The till", true], ["The till", true]]);
 });

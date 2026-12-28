@@ -26,6 +26,8 @@ function trial(agent: Agent, count: number) {
     own: async () => proof,
     read: async (file) => { calls++; return { runs: { model: { id: "old", name: "Old" }, effort: "high" }, shown: shown(file), entries: [{ type: "text", text: file, at: 1, id: "1" }], before: null, after: "2" }; },
     about: async (file) => ({ folder: home, resume: file, title: file, at: 1 }),
+    // a reader that tells the lines by themselves is asked for those
+    ...agent.records!.known && { known: async (file) => shown(file) },
   };
   delete files.work;
   const none = (): never => { throw new Error("Only reads and keys"); };

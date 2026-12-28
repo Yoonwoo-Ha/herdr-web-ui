@@ -573,6 +573,21 @@ describe("SessionPlans", () => {
     expect(most).toBeLessThan(1024 * 1024);
   });
 
+  it("reads lines longer than a piece once: a wider try goes on behind the one before, and does not begin the line again", () => {
+    // eight lines of 700 KiB between two tasks: each takes a try of 256 KiB, one of 512 and one of 1024
+    const big = claude(), read = fs.readSync;
+    big.create("Far");
+    for (let n = 0; n < 8; n++) big.add({ type: "user", timestamp: at(2), message: { role: "user", content: "x".repeat(700 * 1024) } });
+    big.create("Near", 3);
+    let all = 0;
+    using _reads = spyOn(fs, "readSync").mockImplementation(((...of: Parameters<typeof read>) => { const n = read(...of); all += n; return n; }) as typeof read);
+    const plans = new SessionPlans({ claudePath: () => big.path, codexPath: async () => null, onChange: () => {} });
+    void plans.refresh([pane("p1", "claude")]);
+    while (plans.poll());
+    // 5.5 MiB, of which the end of each last try (1024 KiB for a line of 700) is read again by the next piece: 8 MiB, where it was 14
+    expect([plans.planOf(pane("p1", "claude"))?.map((step) => step.label), Math.round(fs.statSync(big.path).size / 2 ** 20 * 10) / 10, Math.round(all / 2 ** 20)]).toEqual([["Far", "Near"], 5.5, 8]);
+  });
+
   it("tells what is new of the others while a long one is read, and nothing after stop()", async () => {
     const { records, plans, changes, until } = long(40, 0);
     try {

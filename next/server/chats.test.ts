@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { expect, it, setSystemTime, spyOn } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { BESIDE } from "../agents/agy/records.ts";
@@ -702,6 +703,59 @@ it("shows each of two agents its own conversation where the last message is long
     expect([await at(0), await at(10)]).toEqual(["b", "b"]);
   } finally {
     setSystemTime();
+    list.close();
+    if (before === undefined) delete process.env["CODEX_HOME"]; else process.env["CODEX_HOME"] = before;
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+it("tells with the end of a record in a long turn when a person wrote last, which stands before that end", async () => {
+  const home = mkdtempSync(join(tmpdir(), "chats-")), before = process.env["CODEX_HOME"], list = new Database(join(home, "state_5.sqlite"));
+  process.env["CODEX_HOME"] = home;
+  try {
+    list.run("CREATE TABLE threads (id TEXT, rollout_path TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at INTEGER)");
+    const id = "01a2a9bf-0000-7000-8000-00000000000a", path = join(home, `rollout-${id}.jsonl`), line = (payload: object, at = 0): string => `${JSON.stringify({ timestamp: new Date(at).toISOString(), type: "response_item", payload })}\n`;
+    const commands = Array.from({ length: 200 }, (_, n) => `ls part${n}`);
+    writeFileSync(path, line({ type: "message", role: "user", content: [{ type: "input_text", text: "Build the till" }] }, 5_000)
+      + commands.map((cmd, n) => line({ type: "function_call", call_id: `c${n}`, name: "exec_command", arguments: JSON.stringify({ cmd }) }) + line({ type: "function_call_output", call_id: `c${n}`, output: "x".repeat(9_000) })).join(""));
+    list.run("INSERT INTO threads VALUES (?, ?, '/shop', 'cli', 0, 1)", [id, path]);
+    const runtime = { kind: "herdr", state: async () => ({ agent: "codex", status: "working", background: false, mark: "1", since: 1 }), history: async () => [...commands.slice(-30), "› Ask Codex to do anything", "  gpt-6 · /shop"].join("\n"), running: async () => ({ folder: "/shop", processes: [], session: id }) } as unknown as Runtime;
+    const chats = new Chats(runtime), told = async (): Promise<unknown[]> => { const { entries, wrote } = await chats.last("p", false); return [entries.length > 0 && entries.length < 200, entries.some(({ type }) => type === "user"), wrote]; };
+    // the second time from what it kept of the first
+    expect([await told(), await told()]).toEqual([[true, false, 5_000], [true, false, 5_000]]);
+  } finally {
+    list.close();
+    if (before === undefined) delete process.env["CODEX_HOME"]; else process.env["CODEX_HOME"] = before;
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+it("looks at which record a Codex pane is in without a page of each that may be its own: of one that grew it reads what that got", async () => {
+  const home = mkdtempSync(join(tmpdir(), "chats-")), before = process.env["CODEX_HOME"], list = new Database(join(home, "state_5.sqlite"));
+  process.env["CODEX_HOME"] = home;
+  try {
+    list.run("CREATE TABLE threads (id TEXT, rollout_path TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at INTEGER)");
+    const idOf = (name: string): string => `01a2a9bf-0000-7000-8000-00000000000${name}`, at = (name: string): string => join(home, `rollout-${idOf(name)}.jsonl`), line = (payload: object): string => `${JSON.stringify({ type: "response_item", payload })}\n`;
+    const command = (name: string, n: number): string => line({ type: "function_call", call_id: `${name}${n}`, name: "exec_command", arguments: JSON.stringify({ cmd: `ls ${name}${n}` }) }) + line({ type: "function_call_output", call_id: `${name}${n}`, output: "x".repeat(9_000) });
+    // its own, and another agent's of the same folder, 3 MB each
+    for (const [n, name] of ["a", "b"].entries()) {
+      writeFileSync(at(name), line({ type: "message", role: "user", content: [{ type: "input_text", text: `Build the till of ${name}` }] }) + Array.from({ length: 300 }, (_, m) => command(name, m)).join(""));
+      list.run("INSERT INTO threads VALUES (?, ?, '/shop', 'cli', 0, ?)", [idOf(name), at(name), n]);
+    }
+    const runtime = { kind: "herdr", state: async () => ({ agent: "codex", status: "working", background: false, mark: "1", since: 1 }), history: async () => [...Array.from({ length: 30 }, (_, n) => `ls a${270 + n}`), "› Ask Codex to do anything", "  gpt-6 · /shop"].join("\n"), running: async () => ({ folder: "/shop", processes: [], session: null }) } as unknown as Runtime;
+    const chats = new Chats(runtime);
+    /** Which one it is in, and how many tenths of a megabyte were read to tell. */
+    const look = async (): Promise<unknown[]> => {
+      await using handle = await open(at("a"));
+      using spy = spyOn(Object.getPrototypeOf(handle) as { read(bytes: Buffer, offset: number, size: number, at: number): Promise<unknown> }, "read");
+      const { chat } = await chats.find("p");
+      return [chat?.record === at("a"), Math.ceil(spy.mock.calls.reduce((sum, [, , size]) => sum + size, 0) / 100_000)];
+    };
+    const first = await look();
+    // the other agent goes on: a command more in its rollout
+    appendFileSync(at("b"), command("b", 300));
+    expect([first, await look()]).toEqual([[true, 23], [true, 2]]);
+  } finally {
     list.close();
     if (before === undefined) delete process.env["CODEX_HOME"]; else process.env["CODEX_HOME"] = before;
     rmSync(home, { recursive: true, force: true });

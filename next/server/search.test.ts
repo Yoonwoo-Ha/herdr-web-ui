@@ -1,5 +1,9 @@
-import { expect, it } from "bun:test";
+import { afterAll, expect, it } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Records, Stretch } from "../agents/agent.ts";
+import { records as codex } from "../agents/codex/records.ts";
 import type { Entry } from "../protocol/v1.ts";
 import { search } from "./search.ts";
 
@@ -21,3 +25,26 @@ it("finds words in the whole of a record, newest first, as they are read and not
   entries.push({ id: "5", ...said("text", "The *first* try of `a_*b*` and _the_ snake_case_name, 2 * 3 * 4") } as typeof entries[number]);
   expect(await of("first try of a_*b* and the snake_case_name, 2 * 3 * 4")).toHaveLength(1);
 });
+
+const folder = mkdtempSync(join(tmpdir(), "search-"));
+afterAll(() => rmSync(folder, { recursive: true }));
+
+it("finds in a long Codex rollout what stands above its newest page, each with the page it stands on", async () => {
+  const file = join(folder, "rollout.jsonl"), line = (payload: object): string => `${JSON.stringify({ timestamp: "2026-12-25T00:00:00.000Z", type: "response_item", payload })}\n`;
+  const says = (role: string, text: string): string => line({ type: "message", role, content: [{ type: role === "user" ? "input_text" : "output_text", text }] });
+  const command = (n: number): string => line({ type: "function_call", call_id: `c${n}`, name: "exec_command", arguments: JSON.stringify({ cmd: `ls part${n}` }) }) + line({ type: "function_call_output", call_id: `c${n}`, output: "x".repeat(9_000) });
+  // 9 MB: a person's word, a thousand commands with a word of the agent after the three hundredth, and no word after that
+  writeFileSync(file, says("user", "Build the till of walnut") + Array.from({ length: 1_000 }, (_, n) => command(n) + (n === 300 ? says("assistant", "The walnut drawer is in.") : "")).join(""));
+  const newest = (await codex.read(file))!;
+  // as a page asks it: again from where one answer ended, until nothing is before that
+  const finds: { entry: string; end: string | null; words: string }[] = [];
+  for (let before: string | undefined | null; before !== null;) {
+    const found = await search(codex, file, "walnut", before ?? undefined);
+    finds.push(...found.finds.map(({ entry, end, lead, words, rest }) => ({ entry, end, words: `${lead}[${words}]${rest}` })));
+    before = found.before;
+  }
+  // the page that a find names holds its entry: so whoever presses it is brought there
+  const pages = await Promise.all(finds.map(async ({ entry, end }) => (await codex.read(file, end === null ? {} : { before: end }))!.entries.some(({ id }) => id === entry)));
+  expect([newest.before !== null && !newest.entries.some(({ type }) => type === "user" || type === "text"), finds.map(({ words }) => words), finds.every(({ end }) => end !== null), pages])
+    .toEqual([true, ["The [walnut] drawer is in.", "Build the till of [walnut]"], true, [true, true]]);
+}, 30_000);

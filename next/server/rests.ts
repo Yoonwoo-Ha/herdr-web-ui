@@ -164,12 +164,12 @@ export class Rests {
       return;
     }
     const { id, agent, status } = pane, resting = status !== "working", program = agentOf(agent!.id), background = resting && this.runtime.tellsBackground && program?.background?.told ? undefined : program?.background;
-    const [{ entries, background: started, wakes, over }, screen] = await Promise.all([this.chats.last(id, background !== undefined), (resting && (program?.suggestion || background?.shown)) || (!resting && program?.asides) ? this.runtime.screen(id) : null]);
+    const [{ entries, wrote, background: started, wakes, over }, screen] = await Promise.all([this.chats.last(id, background !== undefined), (resting && (program?.suggestion || background?.shown)) || (!resting && program?.asides) ? this.runtime.screen(id) : null]);
     const last = entries.findLast(({ type }) => type !== "files"), failed = resting && last?.type === "note" && last.failed === true;
     // it has said its last word, and only what it started is at work: its next turn begins under the same word of the runtime
     const goesOnWithout = !resting && over === true && started === true, begins = known.over && !goesOnWithout;
-    // for a runtime that does not know since when: an agent works since it was written to, and rests since its last line
-    const at = (resting ? last : entries.findLast(({ type }) => type === "user"))?.at;
+    // for a runtime that does not know since when: an agent works since it was written to, which in a long turn stands before what was read, and rests since its last line
+    const at = resting ? last?.at : (entries.findLast(({ type }) => type === "user") ?? { at: wrote }).at;
     if (resting) known.rested = entries.findLast(({ type }) => type !== "files" && type !== "user")?.at ?? known.rested;
     // what was said before it rested last began another turn: the record has not got the message yet, or nobody said one
     const from = !resting && known.rested !== undefined && (at ?? 0) <= known.rested ? known.began : at;

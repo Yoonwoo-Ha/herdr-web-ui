@@ -234,8 +234,10 @@ export interface Picture { type: string; data: string }
 export type Claim = string | { path: string; as: string } | { begun: string } | { among: readonly string[] } | null | undefined;
 
 export interface Records {
-  /** Records that may be the pane's, likeliest first. Which one it is, the screen decides: `read` it and compare. */
+  /** Records that may be the pane's, likeliest first. Which one it is, the screen decides: `read` it and compare, or ask what it is `known` by. */
   of(running: Running): Promise<string[]>;
+  /** The last lines of a record that its agent's screen shows too, as many as a record is known by: the end of what `read` tells as `shown`, where that can be told without reading a page. */
+  known?(record: string): Promise<string[]>;
   /**
    * Which record the pane's program itself says it is in. A live selection is asked for
    * before the screen is read: a path is its record, `begun` names an unwritten conversation, and `undefined` leaves it to the
@@ -307,8 +309,10 @@ export interface Running {
 export interface Stretch {
   /** Oldest first. One with an id that was told before replaces it: a tool call that has ended meanwhile. */
   entries: Entry[];
-  /** Lines of these entries that the agent's screen shows too, oldest first: by them a record is known as the pane's. */
+  /** Lines of these entries that the agent's screen shows too, oldest first: by them a record is known as the pane's. Before them, in the newest page of a record that tells what stands before it (`heads` in jsonl.ts), the last such lines of what does: as many as these lack to those a record is known by. */
   shown: string[];
+  /** When a person wrote last before these entries: only in such a newest page that has no word of theirs itself, and only where one did. */
+  wrote?: number | null;
   /** Where older entries end; null at the record's beginning. */
   before: string | null;
   /** Where to go on: at the oldest call that has no answer yet, else at the end. */

@@ -194,8 +194,8 @@ function tell(line: Json): Told[] {
     }
     case "function_call_output": case "custom_tool_call_output": {
       const answer = textOf(payload["output"]), call = payload["call_id"];
-      // where the patch did not go in, what stands behind it never ran
-      return [{ type: "answer", call: `${call}${IN_SCRIPT}`, ok: !UNPATCHED.test(answer), text: "" }, { type: "answer", call, ok: !failed(answer), text: printed(answer), ...picturesOf(payload["output"]) }];
+      // where the patch did not go in, what stands behind it never ran. Only a script with a patch in it has a call of that name
+      return [{ type: "answer", call: `${call}${IN_SCRIPT}`, ok: !UNPATCHED.test(answer), text: "", maybe: true }, { type: "answer", call, ok: !failed(answer), text: printed(answer), ...picturesOf(payload["output"]) }];
     }
     default: return [];
   }
@@ -285,7 +285,7 @@ function printed(answer: string): string {
 }
 
 const kept = jsonlRecords({
-  of: newest, tell,
+  of: newest, tell, heads: true,
   // a helper may be given what was said before it
   copied: (first, line) => line["ordinal"] < first["payload"]?.subagent_history_start_ordinal,
 });

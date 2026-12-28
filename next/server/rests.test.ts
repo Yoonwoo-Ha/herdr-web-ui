@@ -29,6 +29,14 @@ it("tells of an agent at work only since when: its words are not the last ones y
   expect(await told([asked, said], "working")).toEqual({ ...pane, since: 1_000 });
 });
 
+it("tells of an agent at work since when by a person's last word before the end of its record that was read, where that end has none", async () => {
+  const since = async (entries: Entry[]): Promise<number | undefined> => {
+    const rests = new Rests({ screen: async () => suggesting } as unknown as Runtime, { last: async () => ({ entries, wrote: 500 }) } as unknown as Chats);
+    return (await rests.of([{ ...pane, status: "working" }], new Map([["p", "1"]])))[0]!.since;
+  };
+  expect([await since([said]), await since([asked, said])]).toEqual([500, 1_000]);
+});
+
 it("says that an error ended the turn, and with which words", async () => {
   expect(await told([asked, said, { type: "note", id: "3", at: 4_000, text: "API Error: 529 overloaded", failed: true }], "idle")).toMatchObject({ since: 4_000, failed: true, said: "API Error: 529 overloaded" });
   expect(await told([asked, said, { type: "note", id: "3", at: 4_000, text: "Compacted" }], "idle")).not.toHaveProperty("failed");

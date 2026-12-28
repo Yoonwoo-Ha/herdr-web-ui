@@ -309,7 +309,7 @@ function toldByProgram(words: string): { text: string; ended?: "failed" } | null
 }
 const isHelper = (record: string): boolean => basename(dirname(record)) === "subagents";
 const kept = jsonlRecords({
-  of, leans, tell: (line) => {
+  of, leans, namedInLines: true, tell: (line) => {
     if (line["isSidechain"]) return [];
     const told = tell(line);
     return [...told, ...asked(line, told), ...planning(line)];
