@@ -663,6 +663,17 @@ export const AGENT_WAYS: Ways = {
     await gone(group);
   } },
 
+  "what somebody chose for all devices holds here also where the part that takes it in did not come at first": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    shares(pc, GROUPS);
+    let refused = 0;
+    await page.context().route(/\/taken[^/]*\.js/, (route) => { if (refused >= 2) return route.continue(); refused += 1; return route.abort(); });
+    await open("/");
+    // the PC says nothing more
+    await stand(page, "Tasks: 환불 단추 만들기", "No group: 결제 중복 막기, 내보내기 버튼, --retry 옵션, 재시도 테스트, 재고 세기, 첫 화면 문구");
+    ok(refused > 0, "the part has another name now, so nothing is shown");
+  } },
+
   "a phone has the groups as well, and moves an agent by a finger that rests on it": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     shares(pc, GROUPS);

@@ -38,6 +38,8 @@ import { NewScreen } from "./screens/new.tsx";
 import { PaneScreen, useBoxes, useChat, usePaneMenu, useTerminal } from "./screens/pane.tsx";
 import { usePlus, useSpaces } from "./screens/plus.tsx";
 import { SettingsScreen } from "./screens/settings.tsx";
+import { newerPage } from "./page.ts";
+import { taking } from "./taking.ts";
 import { LAST, OUT, recall, remember } from "./remember.ts";
 import { Restarted } from "./restarted.tsx";
 import { followPc, followTheme, settings, subscribeSettings } from "./settings.ts";
@@ -448,14 +450,14 @@ async function start(): Promise<void> {
   drafts.follow(all.views());
   followLocks(all.views());
 
-  let live = "", knownPcs: string | null = null, leaving = false, wasOut = recall(OUT) !== null, onIcon: number | undefined, taken: object | undefined;
+  const takes = taking(() => import("./taken.ts"), async () => await newerPage() !== undefined);
+  let live = "", knownPcs: string | null = null, leaving = false, wasOut = recall(OUT) !== null, onIcon: number | undefined;
   all.subscribe(() => {
     const pcs = all.views(), own = ownOf(pcs);
     followPc(own);
     // until it answers there is only what it said the last time
     const told = own.connection === "live" ? pcOf(own)?.settings : undefined;
-    // of several that it says while that part is on its way the last holds: Chromium has them ready in any order
-    if (told && told !== taken) { taken = told; import("./taken.ts").then(({ take }) => { if (told === taken) take(told); }, () => { taken = undefined; }).catch((error: unknown) => { console.warn(error); }); }
+    takes(told);
     read.follow(pcs);
     drafts.follow(pcs);
     followLocks(pcs);
