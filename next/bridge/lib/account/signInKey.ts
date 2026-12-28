@@ -73,6 +73,12 @@ export async function trySignInKey(store: AccountStore, service: AccountService,
   }
 }
 
+/** Registers the key of an app's own sign-in that has none yet, as where the line broke right after somebody signed in: without it nothing of the account opens here. */
+export async function keyAgain(store: AccountStore, service: AccountService, label: string): Promise<void> {
+  const session = await service.session();
+  if (session && await service.forSignIn(session).ownSignIn()) await trySignInKey(store, service, session, label);
+}
+
 /** The sign-ins whose key the service refused in this page: refused once, not asked on every read. */
 const refused = new Set<string>();
 

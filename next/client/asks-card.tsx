@@ -1,15 +1,15 @@
 import { Laptop, Smartphone, X } from "lucide-react";
 import { type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { answerDevice, type Asks, isGone, lookAgain, oneAnswer, useAsks } from "./asks.ts";
+import { answerDevice, type Asks, isGone, lookAgain, oneAnswer, useAsks, wantSignIn } from "./asks.ts";
 import { w } from "./asks-words.ts";
 import { BTN, BTN_PRIMARY } from "./buttons.ts";
 import { FRESH_MS, useMeant } from "./card.tsx";
-import { settingsLink, TOOL, useNow } from "./parts.tsx";
+import { TOOL, useNow } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { isOn, ownOf } from "./pcs.ts";
 import { remember } from "./remember.ts";
-import type { Answered } from "./way.ts";
+import { ACCOUNT, type Answered } from "./way.ts";
 import { clock, language, t } from "./words.ts";
 
 /** A key goes where the focus is, unseen; a finger is aimed. */
@@ -47,10 +47,10 @@ export function AsksCard({ pcs }: { pcs: readonly PcView[] }) {
   const asks = useAsks(), all = asksOf(asks), [held, setHeld] = useState<Ask | null>(null), waiting = mayAnswer(pcs) ? all.filter(({ name }) => !asks.gone.includes(name)) : [];
   // of what somebody else was asked nothing stays, though its answer is still on its way
   const ask = held && (held.as === undefined || asks.as === undefined || held.as === asks.as) ? held : waiting[0], others = waiting.filter(({ name }) => name !== ask?.name).length;
-  return ask ? createPortal(<One key={ask.name} ask={ask} others={others} busy={asks.answers} on={isOn(ownOf(pcs))} holds={(yes) => setHeld(yes ? ask : null)} done={() => isGone(ask.name)} />, document.body) : null;
+  return ask ? createPortal(<One key={ask.name} ask={ask} others={others} busy={asks.answers} holds={(yes) => setHeld(yes ? ask : null)} done={() => isGone(ask.name)} />, document.body) : null;
 }
 
-function One({ ask, others, busy, on, holds, done }: { ask: Ask; others: number; /** An answer is on its way, this card's or one that somebody gave before. */ busy: boolean; on: boolean; holds: (yes: boolean) => void; done: () => void }) {
+function One({ ask, others, busy, holds, done }: { ask: Ask; others: number; /** An answer is on its way, this card's or one that somebody gave before. */ busy: boolean; holds: (yes: boolean) => void; done: () => void }) {
   const [why, setWhy] = useState<keyof typeof w.why | null>(null), [ended, setEnded] = useState(false);
   useNow(5_000);
   const over = ended || (ask.until !== undefined && Date.now() > ask.until), minutes = ask.until === undefined ? 0 : Math.min(10, Math.max(1, Math.ceil((ask.until - Date.now()) / 60_000)));
@@ -100,7 +100,7 @@ function One({ ask, others, busy, on, holds, done }: { ask: Ask; others: number;
           {why && <p role="alert" className="mt-1 text-xs/normal text-blocked">{w.why[why]}</p>}
         </div>
         <footer className="flex flex-none flex-wrap items-center justify-end gap-2 border-t border-hair px-4 py-3">
-          {(why === "old_sign_in" || why === "other_sign_in") && <a className={`${BTN} mr-auto`} {...settingsLink(on, "environments", "account")}>{w.signIn}</a>}
+          {(why === "old_sign_in" || why === "other_sign_in") && <a className={`${BTN} mr-auto`} href={ACCOUNT} onClick={() => wantSignIn(true)}>{w.signIn}</a>}
           <button type="button" className={BTN} disabled={busy} onClick={(event) => press(event, () => void answer(false))}>{w.no}</button>
           {!over && <button type="button" className={BTN_PRIMARY} disabled={busy} onClick={(event) => press(event, () => void answer(true))}>{busy ? w.busy : ask.yes}</button>}
         </footer>

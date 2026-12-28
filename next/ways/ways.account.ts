@@ -1,0 +1,220 @@
+import { deepEqual, equal, ok } from "node:assert/strict";
+import type { Locator, Page } from "playwright-core";
+import { gone, see, until, type Ways } from "./ways.ts";
+import { read } from "./ways.asks.ts";
+
+const DESKTOP = { size: { width: 1300, height: 1000 }, device: { platform: "Linux x86_64", touch: 0 } } as const;
+const settings = (page: Page): Locator => page.getByRole("dialog", { name: "Settings", exact: true });
+const button = (page: Page, name: string): Locator => settings(page).getByRole("button", { name, exact: true });
+const did = (page: Page): Promise<string[]> => page.evaluate("window.did");
+/** An account as next/bridge/account.ts gives it. `window.now` has who is signed in, `window.says` what a change comes to, `window.ends` how a sign-in ends once `window.go` is called. */
+const account = async (page: Page, signedIn: boolean, ways = ["github", "google"]): Promise<void> => { await page.addInitScript(`{
+  const heard = new Set(), tell = () => { for (const one of heard) one(); };
+  const who = (account) => ({ provider: "github", account,
+    devices: async () => window.devices.map(({ fixed, ...one }) => ({ ...one, ...one.current || fixed ? {} : { remove: async () => { window.did.push("device " + one.name + " of " + account); if (window.says === null) window.devices = window.devices.filter(({ id }) => id !== one.id); return window.says; } } })),
+    pcs: async () => window.pcs.map((one) => ({ ...one, remove: async () => { window.did.push("pc " + one.name); if (window.says === null) window.pcs = window.pcs.filter(({ id }) => id !== one.id); return window.says; } })),
+    signOut: async () => { window.did.push("out of " + account); if (window.now === account) window.now = null; tell(); },
+    addThisPc: async () => { window.did.push("add"); return window.adds === "waits" ? { taken: async () => window.taken } : window.adds; } });
+  Object.assign(window, { did: [], says: null, adds: "done", taken: "waits", now: ${signedIn} ? "acct_one_of_mine" : null, tell,
+    devices: [{ id: "k1", name: "Laptop", no: 1, os: "Linux", lastUse: "2026-12-27", current: true }, { id: "k2", name: "Pixel", no: 2, os: "Android", lastUse: null, current: false }, { id: "k3", name: "", no: 3, os: null, lastUse: "2026-12-01", current: false, fixed: true }],
+    pcs: [{ id: "p1", name: "attic", seen: Date.now() - 3600000, waits: false }] });
+  globalThis.ovisWay = (near) => ({ ...near, accountPage: async () => ({ ways: ${JSON.stringify(ways)}, who: async () => window.now === null ? null : who(window.now), follow: (one) => { heard.add(one); return () => heard.delete(one); },
+    signIn: async (way, signal, shows) => { window.did.push("in by " + way); if (window.step) shows(window.step); const end = await new Promise((done) => { window.go = done; signal.addEventListener("abort", () => done(window.commits ? "done" : "cancelled")); }); if (signal.aborted) window.did.push("called off"); if (end === "done") window.now = "acct_one_of_mine"; return end; } }) });
+}`); };
+
+export const OVIS_ACCOUNT_WAYS: Ways = {
+  "somebody signs in to their account in the settings, sees its PCs and devices, and signs out": { ...DESKTOP, async walk({ page, open }) {
+    await account(page, false);
+    await open("/settings/account");
+    await see(settings(page).getByText("Sign in to use your PCs from your phone and from other PCs."));
+    equal(await settings(page).getByText("Devices of the account").count(), 0);
+    await button(page, "Sign in with GitHub").click();
+    await see(settings(page).getByText("Finish signing in on the page that opened."));
+    await page.evaluate("window.go('done')");
+    for (const words of ["Signed in with GitHub", "Account ID: acct_one_of_", "attic", "Pixel", "Device 3"]) await see(settings(page).getByText(words, { exact: true }));
+    await button(page, "Sign out").click();
+    const sure = page.getByRole("alertdialog", { name: "Sign out on this device?" });
+    await see(sure);
+    deepEqual(await did(page), ["in by github"]);
+    await sure.getByRole("button", { name: "Sign out" }).click();
+    await see(button(page, "Sign in with GitHub"));
+    equal(await settings(page).getByText("attic", { exact: true }).count(), 0);
+    deepEqual(await did(page), ["in by github", "out of acct_one_of_mine"]);
+  } },
+
+  "a sign-in with a code shows it, can be called off, and says why it did not come to an end": { async walk({ page, open }) {
+    await account(page, false, ["ovis"]);
+    await page.addInitScript("window.step = { page: 'https://account.ovis.sh/link', code: 'ABCD-1234' }");
+    await open("/settings/account");
+    await button(page, "Sign in").tap();
+    await see(settings(page).getByText("ABCD-1234", { exact: true }));
+    equal(await settings(page).getByRole("link", { name: "Open the sign-in page" }).getAttribute("href"), "https://account.ovis.sh/link");
+    await button(page, "Cancel").tap();
+    await until(async () => (await did(page)).includes("called off"));
+    await button(page, "Sign in").tap();
+    await see(settings(page).getByText("ABCD-1234", { exact: true }));
+    await page.evaluate("window.go('denied')");
+    await see(settings(page).getByRole("alert").getByText("The sign-in was cancelled or refused."));
+    // one that was done already as somebody called it off is not told as called off
+    await page.evaluate("window.commits = true");
+    await button(page, "Sign in").tap();
+    await see(settings(page).getByText("ABCD-1234", { exact: true }));
+    await button(page, "Cancel").tap();
+    await see(settings(page).getByText("Signed in with GitHub", { exact: true }));
+    // the code is nobody else's to read afterwards
+    ok(!(await page.evaluate("JSON.stringify([localStorage, sessionStorage, location.href, history.state])") as string).includes("ABCD-1234"));
+  } },
+
+  "a device and a PC leave the account only once somebody said so, and this device is not among them": { ...DESKTOP, async walk({ page, open }) {
+    await account(page, true);
+    await open("/settings/account");
+    await see(button(page, "Remove Pixel"));
+    // nor one that this sign-in may not remove
+    for (const name of ["Remove Laptop", "Remove Device 3"]) equal(await button(page, name).count(), 0);
+    await button(page, "Remove Pixel").click();
+    const sure = page.getByRole("alertdialog", { name: "Remove Pixel from your account?" });
+    await sure.getByRole("button", { name: "Cancel" }).click();
+    await gone(sure);
+    deepEqual(await did(page), []);
+    await button(page, "Remove Pixel").click();
+    // another account in another tab meanwhile: what was asked about is that of the one shown
+    await page.evaluate("window.now = 'acct_of_somebody'");
+    await sure.getByRole("button", { name: "Remove", exact: true }).click();
+    await gone(settings(page).getByText("Pixel", { exact: true }));
+    await button(page, "Remove attic").click();
+    await page.getByRole("alertdialog", { name: "Remove attic from your account?" }).getByRole("button", { name: "Remove", exact: true }).click();
+    await gone(settings(page).getByText("attic", { exact: true }));
+    deepEqual(await did(page), ["device Pixel of acct_one_of_mine", "pc attic"]);
+  } },
+
+  "a removal that wants a newer sign-in says so, leaves all as it was and offers one": { ...DESKTOP, async walk({ page, open }) {
+    await account(page, true);
+    await open("/settings/account");
+    await see(button(page, "Remove attic"));
+    await page.evaluate("window.says = 'old_sign_in'");
+    await button(page, "Remove attic").click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Remove", exact: true }).click();
+    await see(settings(page).getByRole("alert").getByText("Your sign-in is more than ten minutes old."));
+    await see(settings(page).getByText("attic", { exact: true }));
+    await button(page, "Sign in with GitHub").click();
+    await page.evaluate("window.go('done')");
+    await gone(settings(page).getByRole("alert"));
+    // nor does one for another account take the place of this one
+    await page.evaluate("window.says = 'old_sign_in'");
+    await button(page, "Remove attic").click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Remove", exact: true }).click();
+    await button(page, "Sign in with GitHub").click();
+    await page.evaluate("window.go('other')");
+    await see(settings(page).getByText("That is another account than the one you were signed in to. Nothing was changed."));
+    await see(settings(page).getByText("Signed in with GitHub", { exact: true }));
+    // the new sign-in removes nothing by itself
+    deepEqual(await did(page), ["pc attic", "in by github", "pc attic", "in by github"]);
+  } },
+
+  "a sign-in that ended on another page is gone from this one": { ...DESKTOP, async walk({ page, open }) {
+    await account(page, true);
+    await open("/settings/account");
+    await see(button(page, "Remove attic"));
+    await page.evaluate("window.now = null; window.tell()");
+    await see(button(page, "Sign in with GitHub"));
+    equal(await button(page, "Remove attic").count(), 0);
+  } },
+
+  "a PC in no account is added by one press, or waits for another device, and one in another account is not": { ...DESKTOP, async walk({ page, pc, open }) {
+    await account(page, true);
+    await open("/settings/account");
+    await see(settings(page).getByText("This PC is not in your account yet."));
+    await page.evaluate("window.adds = 'relay_off'");
+    await button(page, "Add this PC").click();
+    await see(settings(page).getByRole("alert").getByText("Turn on the relay of this PC first, then add it."));
+    await page.evaluate("window.adds = 'waits'");
+    await button(page, "Add this PC").click();
+    await see(settings(page).getByText("Say yes on another device of your account to add this PC."));
+    ok(await button(page, "Add this PC").isDisabled());
+    // however often the PC says something meanwhile
+    const says = setInterval(() => { pc.dev.accountId = null; void page.evaluate("window.tell()").catch(() => {}); }, 1_000);
+    await page.evaluate("window.taken = 'declined'");
+    await see(settings(page).getByRole("alert").getByText("Another device of your account said no."));
+    clearInterval(says);
+    await page.evaluate("window.taken = 'waits'");
+    await button(page, "Add this PC").click();
+    await see(settings(page).getByText("Say yes on another device of your account to add this PC."));
+    pc.dev.accountId = "acct_one_of_mine";
+    await page.evaluate("window.taken = 'done'");
+    await see(settings(page).getByText("This PC is in your account."));
+    equal(await button(page, "Add this PC").count(), 0);
+    pc.dev.accountId = "acct_of_somebody";
+    await page.reload();
+    await see(settings(page).getByText("This PC is in another account."));
+    equal(await button(page, "Add this PC").count(), 0);
+  } },
+
+  "a device that may only watch sees no account, and a page that cannot sign in says where one can": { ...DESKTOP, async walk({ page, pc, open }) {
+    await account(page, true);
+    pc.watch = true;
+    await open("/settings/account");
+    await see(settings(page).getByText("Account sign-in and changes require a device that can drive this PC."));
+    equal(await settings(page).getByText("Signed in with GitHub").count(), 0);
+    pc.watch = false;
+    await page.addInitScript("{ const before = globalThis.ovisWay; globalThis.ovisWay = (near) => ({ ...before(near), accountPage: async () => null }); }");
+    await page.reload();
+    await see(settings(page).getByText("This page cannot sign in."));
+  } },
+
+  "nothing of the account is offered before the PC has said whether this device may do more than watch": { ...DESKTOP, async walk({ page, pc, open }) {
+    await account(page, true);
+    await open("/settings/account");
+    await see(button(page, "Remove attic"));
+    // it could do more the last time
+    Object.assign(pc, { watch: true, silent: true });
+    await page.reload();
+    await see(settings(page).getByRole("heading", { name: "Account", exact: true }).first());
+    await Bun.sleep(1_500);
+    equal(await settings(page).getByText("Signed in with GitHub").count(), 0);
+    equal(await button(page, "Remove attic").count(), 0);
+  } },
+
+  "an answer that wants a newer sign-in leads to one, though somebody is signed in": { ...DESKTOP, async walk({ page, open }) {
+    await account(page, true);
+    await page.addInitScript(`{ const before = globalThis.ovisWay, no = async () => "old_sign_in"; globalThis.ovisWay = (near) => ({ ...before(near), signedInAs: async () => "a 1",
+      joins: async () => [{ id: "ovis:unconfirmed-pc:attic", as: "a 1", name: "attic", os: "Linux", country: null, city: null, at: Date.now() - 60000, until: Date.now() + 540000, add: no, refuse: no }] }); }`);
+    await open("/");
+    const card = page.getByRole("group", { name: "Waiting for your answer" });
+    await see(card);
+    await read(page);
+    await card.getByRole("button", { name: "No", exact: true }).click();
+    await card.getByRole("link", { name: "Sign in again" }).click();
+    await button(page, "Sign in with GitHub").click();
+    await page.evaluate("window.go('done')");
+    await gone(button(page, "Sign in with GitHub"));
+    await see(settings(page).getByText("Signed in with GitHub", { exact: true }));
+    deepEqual(await did(page), ["in by github"]);
+  } },
+
+  "a sign-in that is under way goes on while somebody searches the settings": { ...DESKTOP, async walk({ page, open }) {
+    await account(page, false);
+    await open("/settings/account");
+    await button(page, "Sign in with GitHub").click();
+    const waits = settings(page).getByText("Finish signing in on the page that opened."), search = settings(page).getByRole("searchbox");
+    await see(waits);
+    await search.fill("font");
+    await gone(waits);
+    await search.fill("");
+    await see(waits);
+    await page.evaluate("window.go('done')");
+    await see(settings(page).getByText("Signed in with GitHub", { exact: true }));
+  } },
+
+  "devices and PCs of the account that could not be read again stay in sight, and say so": { ...DESKTOP, async walk({ page, open }) {
+    await account(page, true);
+    await open("/settings/account");
+    await see(settings(page).getByText("Pixel", { exact: true }));
+    await page.evaluate("window.before = window.devices; window.devices = null; window.tell()");
+    const alert = settings(page).getByRole("alert");
+    await see(alert);
+    equal(await settings(page).getByText("Pixel", { exact: true }).count(), 1);
+    await page.evaluate("window.devices = window.before");
+    await alert.getByRole("button").click();
+    await gone(alert);
+  } },
+};

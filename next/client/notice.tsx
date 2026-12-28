@@ -11,7 +11,7 @@ import type { PcView } from "./pc.ts";
 import { pcOf, shownOf } from "./pcs.ts";
 import { recall, remember } from "./remember.ts";
 import { saved } from "./settings.ts";
-import { APP, devicesAt, fetch, HOME, PAGE, SERVED } from "./way.ts";
+import { ACCOUNT, APP, devicesAt, fetch, HOME, PAGE, SERVED } from "./way.ts";
 import { clock, language, t } from "./words.ts";
 
 const WORDS = {
@@ -177,7 +177,7 @@ export function Notice({ pc, pcs }: { pc: PcView; pcs: readonly PcView[] }) {
   // the line stays until one is back: another one in its place would take the link along before the browser follows it
   const settings = (words: string, page: string, line?: Omit<Line, "text">, section?: string): ReactNode => {
     // A PC has these pages here. The app and the account sign-in still use the earlier settings.
-    const here = SERVED && !section && !(page === "alerts" && appAlerts), { href, onClick } = here ? { href: page === "environments" ? devicesAt() : `${HOME}/settings/${page}`, onClick: () => {} } : settingsLink(live, page, section);
+    const here = section === "account" || (SERVED && !(page === "alerts" && appAlerts)), { href, onClick } = here ? { href: section ? ACCOUNT : page === "environments" ? devicesAt() : `${HOME}/settings/${page}`, onClick: () => {} } : settingsLink(live, page, section);
     // over these screens that page is only laid, and the line would stand under it still
     return <a className={LINK} href={href} onClick={(event) => { if (line) { putDown(line); if (here) setTimeout(() => setAway((put) => [...put, line.name])); } onClick(event); }}>{words}</a>;
   };

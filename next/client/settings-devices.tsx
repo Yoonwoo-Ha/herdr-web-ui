@@ -1,21 +1,22 @@
-import { Check, Copy, ExternalLink, Laptop, LoaderCircle, Pencil, Plug, Plus, RefreshCw, Shield, Smartphone, Trash2, Unplug, UserRound, X } from "lucide-react";
-import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Check, Copy, Laptop, LoaderCircle, Pencil, Plug, Plus, RefreshCw, Shield, Smartphone, Trash2, Unplug, UserRound, X } from "lucide-react";
+import { type FormEvent, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import qrcode from "qrcode-generator";
 import { stayOn, without } from "./alerts.ts";
 import { copy } from "./copy.ts";
 import { drawn, go, removed } from "./go.ts";
-import { settingsLink, SMALL, TOOL, useNow } from "./parts.tsx";
+import { SMALL, TOOL, useNow } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { isAway, isOn, ownOf, pcOf } from "./pcs.ts";
 import { phoneAsked } from "./phone-asked.ts";
 import { LAST, recall, remember } from "./remember.ts";
 import { Rename } from "./rename.tsx";
+import { AccountCard } from "./settings-account.tsx";
 import { isStep, phoneAddress, type RelayStatus, relayText, RelayWay, TailscaleStep, useAccess } from "./settings-connect.tsx";
 import { dw } from "./settings-devices-words.ts";
-import { AlertBox, Badge, BTN, BTN_DANGER, BTN_PRIMARY, Card, Fold, formatBytes, formatCountdown, INPUT, pcApi, readError, Row, Toggle, Unreached } from "./settings-parts.tsx";
+import { AlertBox, Badge, BTN, BTN_DANGER, BTN_PRIMARY, Card, Fold, formatBytes, formatCountdown, INPUT, pcApi, readError, Row, Sought, Toggle, Unreached } from "./settings-parts.tsx";
 import { hideOnly, onHidden, settings } from "./settings.ts";
 import { Sure } from "./sure.tsx";
-import { fetch, HOME, isReached, letOut } from "./way.ts";
+import { ACCOUNT, fetch, HOME, isReached, letOut } from "./way.ts";
 import { Window } from "./window.tsx";
 import { language, lasted, since, t } from "./words.ts";
 
@@ -61,11 +62,38 @@ function deviceLine(d: PairedDevice, watching: boolean, now: number): string {
 }
 
 /** Settings → PCs & devices (with Account card at top, matching today's SettingsDevicesPage order). */
-export function DevicesSettings({ pcs, watchOnly, on, load, children }: { pcs: readonly PcView[]; watchOnly: boolean; on: boolean; /** the rows of this device, which the settings keep */ load?: ReactNode; children?: ReactNode }) {
+interface AccountOf { kind: "loading" | "ok" | "error" | "watches"; data?: AccountStatus; error?: string }
+/** The account's row as it looks then. */
+function accountLook({ kind, data, error }: AccountOf, anew: () => void): ReactNode {
+  const leads = (text: string): ReactNode => <a className={BTN} href={ACCOUNT}>{text}</a>;
+  if (kind === "loading") return <Row icon={UserRound} label={dw.account.title} note={dw.devices.loading} />;
+  if (kind === "watches") return <Row icon={UserRound} label={dw.account.title} note={dw.account.watchNote} />;
+  if (kind === "error") return <AlertBox message={error ?? dw.account.loadFailed} retryLabel={dw.github.retry} onRetry={anew} />;
+  if (!data?.account) return <Row icon={UserRound} label={dw.account.title} note={dw.account.notInAccount}>{leads(dw.account.signIn)}</Row>;
+  const by = data.account_provider && (dw.account.providers[data.account_provider] ?? data.account_provider);
+  return <Row icon={UserRound} label={by ? dw.account.signedInWith(by) : dw.account.inAccount}
+    note={data.pc_add_required || data.account_gone || data.waiting_for_add ? dw.account.look : <>{dw.account.accountId}: <code className="font-mono">{data.account.slice(0, 12)}</code></>}>{leads(dw.account.manage)}</Row>;
+}
+const ANY = "0".repeat(12);
+const LOOKS: readonly AccountOf[] = [{ kind: "loading" }, { kind: "watches" }, { kind: "error" }, { kind: "ok", data: { account: null } }, { kind: "ok", data: { account: ANY } }, { kind: "ok", data: { account: ANY, account_provider: "github", account_gone: true } },
+  ...Object.keys(dw.account.providers).map((by): AccountOf => ({ kind: "ok", data: { account: ANY, account_provider: by } }))];
+/** It takes the room of its highest look from the first on, in any language and size of letters: what stands below is not to move from under a finger. A PC may give a longer reason, which is scrolled within that. */
+function AccountRow({ account, anew }: { account: AccountOf; anew: () => void }) {
+  if (useContext(Sought).length > 0) return accountLook(account, anew);
+  return <div className="relative grid grid-cols-1" data-account-row="">
+    <div className="absolute inset-0 flex flex-col overflow-y-auto"><div className="my-auto">{accountLook(account, anew)}</div></div>
+    {LOOKS.map((look, i) => <div key={i} className="pointer-events-none invisible col-start-1 row-start-1" aria-hidden="true">{accountLook(look, anew)}</div>)}
+  </div>;
+}
+
+export function DevicesSettings({ pcs, watchOnly, ofAccount, load, children }: { pcs: readonly PcView[]; watchOnly: boolean; /** The page of the account alone. */ ofAccount: boolean; /** the rows of this device, which the settings keep */ load?: ReactNode; children?: ReactNode }) {
   const own = ownOf(pcs), ownLive = own.connection === "live";
   const allPcs = pcs.filter((pc) => !pc.twin), others = allPcs.filter((pc) => pc.id !== null), now = useNow(15_000);
   const [health, setHealth] = useState<BridgeHealth | null>(null);
-  const [account, setAccount] = useState<{ kind: "loading" | "ok" | "error"; data?: AccountStatus; error?: string }>({ kind: "loading" });
+  const [account, setAccount] = useState<AccountOf>({ kind: "loading" });
+  /** Whether this device may do more than watch: as the PC has said since the page was opened, or the last time where it is off. */
+  const [heard, setHeard] = useState<string | null>(null), isKnown = heard === own.address || (!own.brief && (own.connection === "off" || own.connection === "lost") && own.seen !== null);
+  useEffect(() => { if (own.connection === "live") setHeard(own.address); }, [own.connection, own.address]);
   const [devices, setDevices] = useState<PairedDevice[] | null>(null), [revokeAllLocal, setRevokeAllLocal] = useState(false);
   const [devError, setDevError] = useState<string | null>(null), [checking, setChecking] = useState(false), [pairedNote, setPairedNote] = useState<string | null>(null), [pairingSelf, setPairingSelf] = useState(false);
   const [renamingDev, setRenamingDev] = useState<{ id: string; label: string; busy: boolean; error: string | null } | null>(null);
@@ -93,15 +121,18 @@ export function DevicesSettings({ pcs, watchOnly, on, load, children }: { pcs: r
     } catch { return untold(); }
   }, [own.address, ownLive, leave]);
 
+  const accountAsks = useRef(0);
   const loadAccount = useCallback(async () => {
-    if (!ownLive || watchOnly) { setAccount({ kind: "ok", data: { account: null } }); return; }
-    setAccount({ kind: "loading" });
+    // the settings may stand open while another PC becomes the one shown: only the last that was asked is heard
+    const which = ++accountAsks.current, tell = (now: AccountOf): void => { if (which === accountAsks.current) setAccount(now); };
+    if (!ownLive || watchOnly) { tell({ kind: "ok", data: { account: null } }); return; }
+    tell({ kind: "loading" });
     try {
       const r = await fetch(`${own.address}/api/account/status`, { cache: "no-store" });
-      if (r.ok) return setAccount({ kind: "ok", data: await r.json() as AccountStatus });
+      if (r.ok) return tell({ kind: "ok", data: await r.json() as AccountStatus });
       const err = await readError(r, dw.account.loadFailed);
-      setAccount({ kind: "error", error: err.code === "read_only" ? dw.account.watchNote : err.message });
-    } catch { setAccount({ kind: "error", error: dw.account.loadFailed }); }
+      tell({ kind: "error", error: err.code === "read_only" ? dw.account.watchNote : err.message });
+    } catch { tell({ kind: "error", error: dw.account.loadFailed }); }
   }, [own.address, ownLive, watchOnly]);
 
   /** How often the devices were asked for, and which of those answers stands here: a check may take longer than what is asked after it. */
@@ -300,7 +331,7 @@ export function DevicesSettings({ pcs, watchOnly, on, load, children }: { pcs: r
   const shownSidebarCount = allPcs.filter((p) => !hidden.includes(p.id ?? "local")).length || allPcs.length;
   const ownRuntime = [pcOf(own)?.runtime === "herdr-core" ? "herdr-core" : pcOf(own)?.runtime ? "herdr TUI" : null, pcOf(own)?.version].filter(Boolean).join(" ");
   const usageEntries = allPcs.map((pc) => [pc, relayUsages[pc.id ?? "local"]] as const).filter((e): e is readonly [PcView, RelayUsage] => e[1] !== undefined);
-  const acc = account.data, accProvider = acc?.account_provider ? (dw.account.providers[acc.account_provider] ?? acc.account_provider) : null;
+  const acc = account.data;
   const confirmDialog = confirm === null ? null : confirm.kind === "device" && confirm.blocked
     ? { title: dw.devices.cannotRemove(confirm.device.label), text: confirm.error ?? dw.devices.cannotRemoveLocal, yes: undefined, said: null }
     : confirm.kind === "device" ? { title: dw.devices.removeDeviceTitle(confirm.device.label), text: confirm.device.through_account ? dw.devices.removeAccountDeviceBody : dw.devices.removeDeviceBody, yes: dw.devices.removeDeviceConfirm, said: confirm.error }
@@ -310,19 +341,19 @@ export function DevicesSettings({ pcs, watchOnly, on, load, children }: { pcs: r
     : { title: dw.devices.relayResetTitle, text: dw.devices.relayResetBody, yes: dw.devices.relayResetBtn, said: confirm.error };
 
   if (out) return <p role="status" className="px-4 py-3 text-sm text-dim">{dw.devices.signOutDone}</p>;
+  if (ofAccount) return <>
+    <Unreached pc={own} gone={dw.devices.awayPc} itself={t.host} />
+    {watchOnly || !isKnown ? <Card title={dw.account.title}><Row icon={UserRound} label={dw.account.title} note={watchOnly ? dw.account.watchNote : dw.devices.loading} /></Card>
+      : <AccountCard inAccount={ownLive && account.kind === "ok" ? acc?.account ?? null : undefined} changed={() => void loadAccount()}>
+        {account.kind === "error" ? <AlertBox message={account.error ?? dw.account.loadFailed} retryLabel={dw.github.retry} onRetry={() => void loadAccount()} />
+          : (acc?.pc_add_required || acc?.account_gone || acc?.waiting_for_add) && <Row label={dw.devices.thisPc} note={acc.pc_add_required ? dw.account.addRequired : acc.account_gone ? dw.account.gone : dw.account.waiting} />}
+      </AccountCard>}
+  </>;
   return <>
     <Unreached pc={own} gone={dw.devices.awayPc} itself={t.host} />
 
     <Card title={dw.account.title}>
-      {watchOnly ? <Row icon={UserRound} label={dw.account.title} note={dw.account.watchNote} />
-        : account.kind === "loading" ? <Row icon={UserRound} label={dw.account.title} note={dw.devices.loading} />
-        : account.kind === "error" ? <AlertBox message={account.error ?? dw.account.loadFailed} retryLabel={dw.github.retry} onRetry={() => void loadAccount()} />
-        : acc?.account ? (
-          <Row icon={UserRound} label={accProvider ? dw.account.signedInWith(accProvider) : dw.account.inAccount}
-            note={<>{dw.account.accountId}: <code className="font-mono">{acc.account.slice(0, 12)}</code>{acc.pc_add_required ? ` · ${dw.account.addRequired}` : acc.account_gone ? ` · ${dw.account.gone}` : acc.waiting_for_add ? ` · ${dw.account.waiting}` : ""}</>}>
-            <a className={BTN} {...settingsLink(on, "environments", "account")}>{dw.account.manage}<ExternalLink size={13} aria-hidden="true" /></a>
-          </Row>
-        ) : <Row icon={UserRound} label={dw.account.title} note={dw.account.notInAccount}><a className={BTN} {...settingsLink(on, "environments", "account")}>{dw.account.signIn}<ExternalLink size={13} aria-hidden="true" /></a></Row>}
+      <AccountRow account={watchOnly ? { kind: "watches" } : account} anew={() => void loadAccount()} />
     </Card>
 
     <Card group="devices">

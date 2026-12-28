@@ -1,7 +1,7 @@
 /** What a link of the earlier client asks for by name. */
 const NAMES = ["machine", "ws", "pane", "view", "file", "sidebar", "settings", "section", "new", "read"];
 /** Whole pages of the earlier settings that have a counterpart in the new ones. */
-const PAGES = ["appearance", "chat", "terminal", "alerts", "shortcuts", "agents", "permissions", "models", "usage", "runtime", "devices", "github", "experimental", "about"];
+const PAGES = ["appearance", "chat", "terminal", "alerts", "shortcuts", "agents", "permissions", "models", "usage", "runtime", "devices", "github", "experimental", "about", "account"];
 /** The groups of the new settings that a link can lead to, by the page they stand on. */
 const GROUPS: Readonly<Record<string, readonly string[]>> = {
   appearance: ["typography", "interface", "sidebar", "sidebar-more", "typography-more"], chat: ["conversation", "composer", "quick-replies", "file-viewer"], terminal: ["terminal-more"], alerts: ["alert-pcs"],
@@ -12,9 +12,9 @@ const CALLED: Readonly<Record<string, string>> = {
   "chat-more": "conversation", "composer-more": "composer", "file-viewer-more": "file-viewer", links: "file-viewer", phone: "devices", remote: "devices", connect: "devices", "connect-others": "devices", pcs: "devices",
   "other-accounts": "accounts", "usage-accounts": "accounts", "usage-connection": "accounts", "plan-limits": "/usage", theme: "/appearance", terminal: "/terminal", alerts: "/alerts", shortcuts: "/shortcuts",
   "agents-installed": "/agents", "agent-models": "/models", "agent-claude": "/models", "agent-codex": "/models", "agent-permissions": "/permissions", runtime: "/runtime", github: "/github", experimental: "/experimental",
-  updates: "/about", "herdr-update": "/about", telemetry: "/about",
+  account: "/account", updates: "/about", "herdr-update": "/about", telemetry: "/about",
 };
-/** Where a group of the earlier settings stands now; null where only those have it, as the sign-in to an account. */
+/** Where a group of the earlier settings stands now; null where only those have it. */
 function placeOf(section: string): { page: string; group?: string } | null {
   const now = Object.hasOwn(CALLED, section) ? CALLED[section]! : section.startsWith("accounts-") ? "accounts" : section;
   if (now.startsWith("/")) return { page: now.slice(1) };

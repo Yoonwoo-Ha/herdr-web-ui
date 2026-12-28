@@ -9,7 +9,7 @@ import { exportPublicKey, generateKeyPair } from "../../../../packages/mux/relay
 import { deriveServerId } from "../../../../packages/crypto/relay-server-proof.ts";
 import { indexedAccountStore } from "../../../../packages/account/store.ts";
 import { useLinkPageSignIn } from "../lib/account/useLinkPageSignIn.ts";
-import { handOverReturn } from "../lib/account/ownWindow.ts";
+import { handOverReturn } from "../../../../next/bridge/lib/account/ownWindow.ts";
 import { fakeIndexedDB } from "../lib/indexedDB.fake.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import type { RelayState } from "../lib/useRelay.ts";

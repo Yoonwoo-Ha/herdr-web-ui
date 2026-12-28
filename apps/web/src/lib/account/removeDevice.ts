@@ -2,7 +2,7 @@
  * Removing another device of the account from the account itself, so every PC of the account lets it go: from My devices
  * (RegisteredDevices.tsx) and from a PC's own device list, where a row the account let in is the same device.
  */
-import { newRecordId, signSafetyRecord } from "../../../../../packages/crypto/account-records.ts";
+import { blockAccountDevice as signBlock } from "../../../../../next/bridge/lib/account/manage.ts";
 import { drivenHere, LOCAL_MACHINE, machinePath } from "../../../../../packages/protocol/machines.ts";
 import type { PairedDevice } from "../../../../../packages/protocol/protocol.ts";
 import { fetchMachines } from "../api.ts";
@@ -10,7 +10,6 @@ import { apiFetch } from "../../../../../next/bridge/lib/host.ts";
 import { shellAccountActions } from "./hostedSignIn.ts";
 import type { RegisteredDevice } from "../../../../../packages/account/registeredDevices.ts";
 import { indexedAccountService, type AccountService } from "../../../../../packages/account/service.ts";
-import { AccountServiceError } from "../../../../../packages/account/service-wire.ts";
 import { indexedAccountStore, type AccountSession, type AccountStore, type SignInKey } from "../../../../../packages/account/store.ts";
 
 /** The account's devices as this sign-in read them, and the place in the account's order of the key it signs with. */
@@ -65,14 +64,7 @@ export function unlistedAccountKeys(devices: readonly Pick<PairedDevice, "throug
  * read of the account and closes its sessions. A retry that finds the key already removed is done too.
  */
 export async function blockAccountDevice(service: AccountService, account: string, row: Pick<RegisteredDevice, "key" | "no">, key: SignInKey): Promise<void> {
-  if (key.no === null) throw new TypeError("This sign-in's key is not confirmed");
-  const record = await signSafetyRecord({ v: 1, kind: "block", account, target: row.key, target_no: row.no,
-    signer: key.key.public_spki, signer_no: key.no, signed_at: new Date().toISOString(), nonce: newRecordId() }, key.key.private_key);
-  try { await service.removeRegisteredDevice(record); }
-  catch (error) {
-    // A retry can find the target already gone even though its PC pairings still exist.
-    if (!(error instanceof AccountServiceError && error.status === 409 && error.code === "target_removed")) throw error;
-  }
+  await signBlock(service, account, row, key);
   // Start notifying the shell's account peers as soon as the removal stands, independent of
   // dialog lifetime, further pairing cleanup, or any old PC's answer.
   void shellAccountActions()?.refreshPcs?.(account).catch(() => undefined);

@@ -1,5 +1,6 @@
-import { holdingSessionStore, installSignInAgain } from "../lib/account/deleteAccount.ts";
-import { ownWindowSignIn, pcServiceHere, useOwnWindowRedirect } from "../lib/account/ownWindow.ts";
+import { holdingSessionStore, installSignInAgain } from "../../../../next/bridge/lib/account/heldSignIn.ts";
+import { ownWindowSignIn } from "../../../../next/bridge/lib/account/ownWindow.ts";
+import { pcServiceHere, useOwnWindowRedirect } from "../lib/account/useOwnWindow.ts";
 import type { SignInPurpose } from "../../../../packages/account/signin.ts";
 import { indexedAccountStore, type AccountSession } from "../../../../packages/account/store.ts";
 

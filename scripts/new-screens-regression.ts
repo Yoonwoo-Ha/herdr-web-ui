@@ -195,7 +195,7 @@ await withLiveBrowser({ tempPrefix: "ovis-new-screens-", ensureClient: () => Pro
     const [tried] = await Promise.all([page.waitForResponse((answer) => answer.url().endsWith("/api/devices/pair")), page.goto(`${origin}/?pair=000000&settings=alerts`)]);
     await tried.finished();
     await at(page, "/settings/alerts");
-    await page.goto(`${origin}/?pair=000000&settings=environments&section=account`);
+    await page.goto(`${origin}/?pair=000000&settings=about&section=about`);
     await page.locator(".settings-dialog").waitFor();
     assert.equal(new URL(page.url()).pathname, "/");
   });
@@ -268,7 +268,7 @@ await withLiveBrowser({ tempPrefix: "ovis-new-screens-token-", ensureClient: () 
   });
   // what only today's screens have is there once it is let in
   await phone(session, false, async (page) => {
-    await letIn(page, "/?settings=environments&section=account");
+    await letIn(page, "/?settings=about&section=about");
     await page.locator(".settings-dialog").waitFor();
     assert.equal(new URL(page.url()).pathname, "/");
   });

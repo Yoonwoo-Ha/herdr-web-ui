@@ -1,11 +1,11 @@
 import { Copy, LoaderCircle, RotateCw, Smartphone, TriangleAlert, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { copy } from "./copy.ts";
-import { settingsLink, SMALL } from "./parts.tsx";
+import { SMALL } from "./parts.tsx";
 import { recall, remember } from "./remember.ts";
 import { dw } from "./settings-devices-words.ts";
 import { BTN, BTN_PRIMARY } from "./settings-parts.tsx";
-import { fetch, SERVED } from "./way.ts";
+import { ACCOUNT, fetch, SERVED } from "./way.ts";
 import { language, t } from "./words.ts";
 
 export interface RelayStatus {
@@ -107,7 +107,7 @@ export function RelayWay({ relay, first, closesGate, only, busy, failed, turnOn,
     {isOff && relay.error !== null && <><p role="alert" className="text-xs text-blocked">{dw.devices.notOn(relay.error)}</p>{press(RotateCw, dw.github.retry)}</>}
     {isOff && failed !== null && failed !== relay.error && <p role="alert" className="text-xs text-blocked">{failed}</p>}
     {relay.phase === "online" && relay.blocked === null ? children : !isOff && <p role="status" className="flex items-center gap-2 text-xs text-dim">{relay.phase === "connecting" && <LoaderCircle size={14} className="flex-none animate-spin text-accent" aria-hidden="true" />}<span className="min-w-0 wrap-anywhere">{relayText(relay)}</span></p>}
-    {pass !== null && pass !== "ok" && pass !== "unavailable" && <a className={BTN} {...settingsLink(true, "environments", "account")}>{pass === "limit" ? dw.account.manage : dw.account.signIn}</a>}
+    {pass !== null && pass !== "ok" && pass !== "unavailable" && <a className={BTN} href={ACCOUNT}>{pass === "limit" ? dw.account.manage : dw.account.signIn}</a>}
     {only && relay.blocked === null && <OnlyRelay />}
   </>;
 }

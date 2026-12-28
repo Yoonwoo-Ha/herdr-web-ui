@@ -10,12 +10,13 @@ import { beginSignIn, redeemSignIn, SignInError, takePendingSignIn, type SignInP
 import type { SignInReturn } from "../../../../../packages/account/signin.ts";
 import type { AccountKey, AccountProvider, AccountSession, PendingPairing, SignInKey } from "../../../../../packages/account/store.ts";
 import { sendQueuedAdds } from "../account/join.ts";
-import { deleteAccount as deleteAccountOf, holdingSessionStore, installSignInAgain } from "../account/deleteAccount.ts";
+import { deleteAccount as deleteAccountOf } from "../account/deleteAccount.ts";
+import { holdingSessionStore, installSignInAgain } from "../../../../../next/bridge/lib/account/heldSignIn.ts";
 import type { LeaveOutcome, Shown } from "../account/hostedSignIn.ts";
 import { leaveAccount } from "../account/leave.ts";
 import { watchAccountDoorbell } from "../../../../../next/bridge/lib/account/doorbell.ts";
 import { serverIdOfPath, serverScopePath } from "../../../../../next/bridge/lib/shellMode.ts";
-import { nativeSignIn, nativeSignInAvailable, SignInNotWanted } from "../account/native.ts";
+import { nativeSignIn, nativeSignInAvailable, SignInNotWanted } from "../../../../../next/bridge/lib/account/native.ts";
 import { deviceOs, thisDeviceLabel } from "../../../../../next/bridge/lib/phone.ts";
 import { currentLocale, t } from "../i18n.ts";
 import { availableFrom } from "../account/methodSettling.ts";

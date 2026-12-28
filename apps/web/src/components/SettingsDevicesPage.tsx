@@ -41,7 +41,7 @@ import { StatusDot } from "./StatusDot.tsx";
 import { pcWay, usePcWayWord } from "../lib/pcWay.ts";
 import { usePressMenu } from "../lib/usePressMenu.ts";
 import { AccountPcError, pcAccountStatus, type PcAccountStatus } from "../lib/account/join.ts";
-import { pcServiceHere } from "../lib/account/ownWindow.ts";
+import { pcServiceHere } from "../lib/account/useOwnWindow.ts";
 import { ownWindowOfAccount } from "../lib/account/addThisPc.ts";
 import { apiFetch } from "../../../../next/bridge/lib/host.ts";
 import type { MyPc } from "../../../../next/bridge/lib/account/myPcs.ts";

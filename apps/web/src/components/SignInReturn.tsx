@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 /** How long the callback tab waits for the Ovis tab that started the sign-in before saying it is gone. */
 const HAND_OVER_MS = 5_000;
 
-import { carriesReturn, handOverReturn } from "../lib/account/ownWindow.ts";
+import { carriesReturn, handOverReturn } from "../../../../next/bridge/lib/account/ownWindow.ts";
 import { useT } from "../lib/i18n.ts";
 
 /** The page the provider's return lands on in this PC's own window (lib/account/ownWindow.ts): it only hands the return over. */

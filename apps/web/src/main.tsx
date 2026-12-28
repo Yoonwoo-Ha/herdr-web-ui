@@ -20,7 +20,7 @@ import { SignInReturn } from "./components/SignInReturn.tsx";
 import { browserOtherPcs } from "./lib/account/browserPcs.ts";
 import { installOtherPcs, routedTransport } from "./lib/relay/otherPcs.ts";
 import { nativeTransport, setTransport } from "../../../next/bridge/lib/transport.ts";
-import { CALLBACK_PATH, takeReturn } from "./lib/account/ownWindow.ts";
+import { CALLBACK_PATH, takeReturn } from "../../../next/bridge/lib/account/ownWindow.ts";
 import { readerFromSearch, reloadWhenReaderChanges } from "./lib/fileReader.ts";
 import { monoFaceArrived } from "./lib/fontFamily.ts";
 import { preloadGhostty } from "../../../packages/terminal/ghostty/vt.ts";

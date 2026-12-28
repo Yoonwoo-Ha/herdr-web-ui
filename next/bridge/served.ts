@@ -84,6 +84,7 @@ document.addEventListener("visibilitychange", () => { seek().catch(warn); });
   joins: async () => await (await import("./reaches.ts")).reachesAny() ? await (await import("./joins.ts")).joins() : [],
   signedInAs: async () => await (await import("./joins.ts")).signedInAs(),
   ended: async () => { const { ended, hearOthers } = await import("./reaches.ts"); hearOthers(); return ended(); },
+  accountPage: async () => await (await import("./account.ts")).account(async (act) => { await (await pcs)?.each(act); }),
   // today's Ovis keeps such a PC under a name of its own (shown.ts)
   today: (pc = "", ...pane) => near.today(isItself(`${pc}/`) ? pc.replace("/pc/", "/pc/shell-pc-") : pc, ...pane),
 });

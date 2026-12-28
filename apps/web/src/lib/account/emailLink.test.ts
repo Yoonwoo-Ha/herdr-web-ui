@@ -4,7 +4,7 @@ import { setup } from "../relay/accountController.methods.test-helpers.ts";
 import { openPage } from "../page.fixture.ts";
 import { currentLanguage, setCurrentLanguage } from "../i18n.ts";
 import { startDeviceSignIn } from "../../../../../packages/account/deviceSignIn.ts";
-import { nativeSignIn } from "./native.ts";
+import { nativeSignIn } from "../../../../../next/bridge/lib/account/native.ts";
 import { AccountService } from "../../../../../packages/account/service.ts";
 import { offeredProviders } from "../../../../../packages/account/service-wire.ts";
 import { beginSignIn, finishSignIn, signInReturn } from "../../../../../packages/account/signin.ts";

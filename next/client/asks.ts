@@ -5,7 +5,7 @@ import { ended, fetch, joins, type Joining, SERVED, signedInAs } from "./way.ts"
 
 /** A device that was removed on this PC and asks to come back over Tailscale, which has proven what it is and whose. */
 export interface Returning { readonly id: string; readonly hostname: string; readonly login: string | null; readonly asked_at: string }
-export interface Asks { /** An answer is on its way: one at a time, also where the card is gone meanwhile. */ readonly answers: boolean; /** What was answered or put away since the page was opened, by the name of each: a look from before may bring it once more. */ readonly gone: readonly string[]; readonly joining: readonly Joining[]; /** Who is signed in, once that was read. */ readonly as?: string | null; readonly returning: Returning | null; readonly over: Awaited<ReturnType<NonNullable<typeof ended>>> }
+export interface Asks { /** Somebody goes to sign in anew, as an answer wants that. */ readonly again: boolean; /** An answer is on its way: one at a time, also where the card is gone meanwhile. */ readonly answers: boolean; /** What was answered or put away since the page was opened, by the name of each: a look from before may bring it once more. */ readonly gone: readonly string[]; readonly joining: readonly Joining[]; /** Who is signed in, once that was read. */ readonly as?: string | null; readonly returning: Returning | null; readonly over: Awaited<ReturnType<NonNullable<typeof ended>>> }
 
 /** This PC's own window, which alone may let such a device in (apps/host/services/access/tailnet-nodes.ts). */
 const HERE = SERVED && /^(?:(?:.+\.)?localhost\.?|127\..+|\[::1\])$/.test(location.hostname), NODES = "/api/devices/tailnet-nodes";
@@ -24,7 +24,7 @@ const FIRST_MS = 2_000, ACCOUNT_MS = 120_000, AGAIN_MS = 5_000;
 /** A device gives up after two minutes. */
 const DEVICE_MS = 15_000;
 
-const NOTHING: Asks = { answers: false, gone: [], joining: [], returning: null, over: null };
+const NOTHING: Asks = { again: false, answers: false, gone: [], joining: [], returning: null, over: null };
 /** Nothing of it is kept while nobody hears who signs in, and what was asked for before then is not heard any more. */
 let now = NOTHING, era = 0;
 const readers = new Set<() => void>();
@@ -105,6 +105,7 @@ export async function oneAnswer<T>(act: () => Promise<T>): Promise<T | null> {
   try { return await act(); } finally { tell({ answers: false }); }
 }
 export const isGone = (name: string): void => tell({ gone: [...now.gone, name] });
+export const wantSignIn = (again: boolean): void => tell({ again });
 /** As after an answer: what waits now, and not only when its time has come. */
 export const lookAgain = (): void => { for (const each of running) each.again(); };
 

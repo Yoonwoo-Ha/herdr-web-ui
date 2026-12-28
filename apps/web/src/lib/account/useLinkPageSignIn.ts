@@ -12,9 +12,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { reserveTab } from "../../../../../next/bridge/lib/externalLink.ts";
 import { deviceOs, thisDeviceLabel } from "../../../../../next/bridge/lib/phone.ts";
-import { holdingSessionStore } from "./deleteAccount.ts";
+import { holdingSessionStore } from "../../../../../next/bridge/lib/account/heldSignIn.ts";
 import { startDeviceSignIn, startLinkPageSignIn, type DeviceSignIn } from "../../../../../packages/account/deviceSignIn.ts";
-import { ownWindowSignIn, useOwnWindowRedirect } from "./ownWindow.ts";
+import { ownWindowSignIn } from "../../../../../next/bridge/lib/account/ownWindow.ts";
+import { useOwnWindowRedirect } from "./useOwnWindow.ts";
 import { AccountService } from "../../../../../packages/account/service.ts";
 import { offeredProviders, SignedOutError, type OfferedProviders } from "../../../../../packages/account/service-wire.ts";
 import { indexedAccountStore, type AccountProvider, type AccountSession } from "../../../../../packages/account/store.ts";

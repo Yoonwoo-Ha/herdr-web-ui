@@ -5,7 +5,7 @@ import { openPage, type Page } from "../lib/page.fixture.ts";
 import { FakeAccountService } from "../../../../packages/mux/account-service-fake.ts";
 import { exportPublicKey, generateKeyPair, importPublicKey } from "../../../../packages/mux/relay-e2ee.ts";
 import { deriveServerId } from "../../../../packages/crypto/relay-server-proof.ts";
-import { handOverReturn } from "../lib/account/ownWindow.ts";
+import { handOverReturn } from "../../../../next/bridge/lib/account/ownWindow.ts";
 import { AccountService } from "../../../../packages/account/service.ts";
 import { indexedAccountStore } from "../../../../packages/account/store.ts";
 import { fakeIndexedDB } from "../lib/indexedDB.fake.ts";

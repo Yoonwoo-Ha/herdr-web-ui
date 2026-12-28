@@ -17,6 +17,30 @@ export type Answered = "done" | "changed" | "expired" | "old_sign_in" | "other_s
  */
 export interface Joining { readonly id: string; /** Whose account it waits for: the sign-in as `Way.signedInAs` names it. */ readonly as: string; readonly name: string; readonly os: string | null; readonly country: string | null; readonly city: string | null; readonly at: number; readonly until: number; readonly add: () => Promise<Answered>; readonly refuse: () => Promise<Answered> }
 
+/** Why something of the account was not done. `new_way_in`: the way somebody signed in by was only just added to it. */
+export type AccountRefusal = "signed_out" | "unreachable" | "old_sign_in" | "other_sign_in" | "new_way_in" | "too_many" | "came_back" | "failed";
+export type SignInEnd = "done" | "leaves" | "cancelled" | "denied" | "expired" | "unreachable" | "other" | "failed";
+type Removes = { readonly remove?: () => Promise<AccountRefusal | null> };
+/** One without `remove` cannot be removed from here. */
+export interface AccountDevice extends Removes { readonly id: string; readonly name: string; readonly no: number; readonly os: string | null; readonly lastUse: string | null; readonly current: boolean }
+export interface AccountPc extends Removes { readonly id: string; readonly name: string; readonly seen: number | null; /** It was signed in with a code, and nobody has added it. */ readonly waits: boolean }
+/** Whoever is signed in: what is asked and done by it is so for this sign-in alone. */
+export interface SignedIn {
+  readonly provider: string; readonly account: string;
+  /** null: the service does not tell. */
+  readonly devices: () => Promise<readonly AccountDevice[] | null>; readonly pcs: () => Promise<readonly AccountPc[]>;
+  readonly signOut: () => Promise<void>;
+  /** Brings the PC of this page into the account. Where another device has to say yes, `taken` asks whether one has, for this very request. Not where no PC has served the page. */
+  readonly addThisPc?: () => Promise<"done" | "relay_off" | "refused" | AccountRefusal | { readonly taken: () => Promise<"done" | "waits" | "expired" | "declined" | "stopped" | "refused"> }>;
+}
+export interface Account {
+  /** By whom one signs in here; `ovis` is a page of the service's own that asks. */ readonly ways: readonly string[];
+  readonly who: () => Promise<SignedIn | null>;
+  readonly follow: (changed: () => void) => () => void;
+  /** `shows` is told of the page to open where that did not open by itself, and the code that is typed there. In the press itself: a browser opens no tab later. */
+  readonly signIn: (way: string, signal: AbortSignal, shows: (step: { page: string; code: string | null }) => void) => Promise<SignInEnd>;
+}
+
 /**
  * The way from this client to its PCs, and the only one: whatever asks a PC for something goes through here. On a page
  * that a PC has served it is the browser's own. The phone apps and app.ovis.sh carry this client themselves and reach a
@@ -58,6 +82,8 @@ export interface Way {
   joins?: () => Promise<readonly Joining[]>;
   /** Who is signed in on this device, or null. */
   signedInAs?: () => Promise<string | null>;
+  /** The account of whoever uses this device, or null where this page cannot sign in. Without it these screens have none. */
+  accountPage?: () => Promise<Account | null>;
   /** The sign-in to an account that is over here though nobody signed out, or because the account `removed` this device: by the name under which this device keeps that its notice was put away. */
   ended?: () => Promise<{ readonly id: string; readonly removed: boolean } | null>;
   /** The account somebody is signed in to on this device, null for none, undefined while that is not known yet; a change comes as a `storage` event. Without it there are none here, as on the page of a PC. */
@@ -102,7 +128,7 @@ const browsers: Way = {
 };
 
 const way = typeof handed === "function" ? handed(browsers) : app ?? browsers;
-export const { home: HOME, app: APP, served: SERVED, page: PAGE, pcs: reached, openSocket, address, choosePc, download, shows, openAlone, today, troubled, joins, signedInAs, ended, account } = way;
+export const { home: HOME, app: APP, served: SERVED, page: PAGE, pcs: reached, openSocket, address, choosePc, download, shows, openAlone, today, troubled, joins, signedInAs, ended, account, accountPage } = way;
 /** Where these screens stood on the page of a PC before they came first. */
 export const FORMER = "/next";
 /** Whether `href`, as a link has it, leads to one of these screens and not to a file or to today's. */
@@ -112,6 +138,8 @@ export const settingsAt = (page = "menu", section?: string): string => {
   const at = { settings: page, ...section && { section } };
   return FIRST_HERE ? way.settings?.(backHere(), page, section) ?? `/?${new URLSearchParams({ ...at, [TODAY]: backHere() })}` : page === "menu" ? today() : `${today()}${today().includes("?") ? "&" : "?"}${new URLSearchParams(at)}`;
 };
+/** Where somebody signs in to their account, and looks after it. */
+export const ACCOUNT = `${HOME}/settings/account`;
 /** The PCs and the devices. In an app, which brings its own PCs, only today's settings have all of that. */
 export const devicesAt = (): string => SERVED ? `${HOME}/settings/devices` : settingsAt("environments");
 /** Today's Ovis for one thing that only it asks, by a card of its own, and not from then on: another window opens as before. */
