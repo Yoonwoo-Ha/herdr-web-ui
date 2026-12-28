@@ -32,3 +32,15 @@ it("looks for the ends of a hundred thousand tags at once, and not anew for each
   expect(partsOf(seen as never, 100)).toHaveLength(200_000);
   expect(looks).toBeLessThan(2_000_000);
 });
+
+it("leaves quotes and lists that stand too deep in each other as they were written, and reads what is around them", () => {
+  const depth = (tokens: readonly Token[]): number => { let most = 0; const left = tokens.map((token): [Token, number] => [token, 0]); for (let next = left.pop(); next; next = left.pop()) { const [token, at] = next, { type, tokens = [], items = [] } = token as Token & { tokens?: Token[]; items?: Token[] }, now = at + Number(type === "blockquote" || type === "list"); most = Math.max(most, now); left.push(...[...tokens, ...items].map((one): [Token, number] => [one, now])); } return most; };
+  for (const sign of [">", "- ", "1. ", "> - "]) {
+    const text = `# Deep\n\n${sign.repeat(20_000)}at the bottom\n\nafter it`, tokens = tokensOf(text);
+    expect([sign, depth(tokens), tokens.map(({ raw }) => raw).join(""), tokens.filter(({ type }) => type !== "space").map(({ type }) => type)]).toEqual([sign, 0, text, ["heading", "unread", "paragraph"]]);
+    // the next text begins at the top again
+    expect(depth(tokensOf(`${sign.repeat(20)}x`))).toBe(sign === "> - " ? 40 : 20);
+    const most = sign.repeat(sign === "> - " ? 100 : 200);
+    expect([depth(tokensOf(`${most}x`)), depth(tokensOf(`${most}> x`)), depth(tokensOf(`${most}- x`))]).toEqual([200, 0, 0]);
+  }
+});
