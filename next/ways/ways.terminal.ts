@@ -2443,6 +2443,72 @@ export const TERMINAL_WAYS: Ways = {
     equal(terminal.typed.replace(REPORTS, ""), "a");
   } },
 
+  "whoever ends the pane they type in goes on in the one that takes its place, and where it ended by itself nothing they type gets into another": { size: { width: 1400, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const both = (): void => {
+      pc.put({ ...pc.entities.get("pane:retry") as Pane, id: "beside", title: "Beside it", agent: null }, { kind: "workspace", id: "checkout", name: "checkout-api", panes: ["pay", "beside", "export", "retry"], tabs: ["pay-tab", "export-tab", "retry-tab"] },
+        { kind: "tab", id: "pay-tab", name: "Both", shape: { split: "right", share: 0.5, first: { pane: "pay" }, second: { pane: "beside" } }, alone: null });
+    };
+    const ends = (): void => {
+      pc.terminal("beside").end();
+      pc.gone("pane:beside");
+      pc.put({ kind: "workspace", id: "checkout", name: "checkout-api", panes: ["pay", "export", "retry"], tabs: ["pay-tab", "export-tab", "retry-tab"] }, { kind: "tab", id: "pay-tab", name: "Both", shape: { pane: "pay" }, alone: null });
+    };
+    both();
+    const kept = pc.terminal("pay"), other = page.getByRole("region", { name: "Beside it", exact: true });
+    kept.print("$ kept");
+    pc.terminal("beside").print("$ beside");
+    await open(TERMINAL);
+    await see(other.locator(".ghostty-row", { hasText: "beside" }));
+    await other.locator(".pane-canvas").click();
+    await until(() => page.url().includes("/pane/beside"));
+    await until(() => other.evaluate((pane) => pane.contains(document.activeElement)));
+    await page.keyboard.type("exit");
+    await page.keyboard.press("Enter");
+    await until(() => pc.terminal("beside").typed === "exit\r");
+    const entries = await page.evaluate(() => history.length);
+    ends();
+    await gone(other);
+    await until(() => page.url().includes("/pane/pay"));
+    await until(() => page.getByRole("region", { name: "결제 중복 막기", exact: true }).evaluate((pane) => pane.contains(document.activeElement)));
+    // for half a second what is pressed is still meant for the pane that ended, and ends no other one (SEEN_MS in main.tsx)
+    await Bun.sleep(700);
+    await page.keyboard.type("be");
+    await until(() => kept.typed.endsWith("e"));
+    const typed = kept.typed;
+    equal(typed, "be");
+    // Back does not lead to what is gone
+    equal(await page.evaluate(() => history.length), entries);
+    // it ended without them: what they go on typing was meant for that one
+    both();
+    pc.terminal("beside").typed = "";
+    await see(other);
+    await other.locator(".pane-canvas").click();
+    await until(() => page.url().includes("/pane/beside"));
+    await until(() => other.evaluate((pane) => pane.contains(document.activeElement)));
+    await page.keyboard.type("rm ");
+    await until(() => pc.terminal("beside").typed === "rm ");
+    ends();
+    await until(() => page.url().includes("/pane/pay"));
+    // as they type on: also once the other terminal stands and could have taken the keyboard
+    for (const letter of "old words") { await page.keyboard.press(letter === " " ? "Space" : letter); await Bun.sleep(120); }
+    deepEqual([kept.typed, pc.terminal("beside").typed], [typed, "rm "]);
+    // who writes somewhere else meanwhile is not taken out of it
+    both();
+    await see(other);
+    await other.locator(".pane-canvas").click();
+    await until(() => page.url().includes("/pane/beside"));
+    await until(() => other.evaluate((pane) => pane.contains(document.activeElement)));
+    const search = page.getByRole("searchbox").first();
+    await search.click();
+    await search.pressSequentially("ref");
+    ends();
+    await until(() => page.url().includes("/pane/pay"));
+    await search.pressSequentially("und");
+    equal(await search.inputValue(), "refund");
+    equal(kept.typed, typed);
+  } },
+
   "a tab shows its panes as they stand, and a click goes to one": { size: { width: 1200, height: 800 }, async walk({ page, pc, open }) {
     pc.gone("question:q1", "tab:export-tab");
     const shape = (share: number) => ({ split: "right" as const, share, first: { pane: "pay" }, second: { pane: "export" } });
@@ -4327,6 +4393,40 @@ export const TERMINAL_WAYS: Ways = {
     equal(await taken(1), "harbour");
     equal(await taken(2), "harbour");
   } },
+  "a file's name that is pressed in the pane beside the one that is chosen opens with that pane, and not where the press is drawn off it": { size: { width: 1400, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1", "tab:export-tab");
+    pc.put({ kind: "workspace", id: "checkout", name: "checkout-api", panes: ["pay", "export", "retry"], tabs: ["pay-tab", "retry-tab"] },
+      { kind: "tab", id: "pay-tab", name: "Both", shape: { split: "right", share: 0.5, first: { pane: "pay" }, second: { pane: "export" } }, alone: null });
+    pc.files.set("/home/me/shop/src/pay/refund.ts", "export const window = 24;\n");
+    pc.terminal("pay").print("$ pay");
+    pc.terminal("export").print("src/pay/refund.ts changed\r\n$ export");
+    await open(TERMINAL);
+    const asked: string[] = [];
+    page.on("request", (request) => { const { pathname } = new URL(request.url()); if (pathname === "/v1/files") asked.push(pathname); });
+    const right = page.getByRole("region", { name: "내보내기 버튼", exact: true }), line = right.locator(".ghostty-row", { hasText: "refund.ts" }).first(), box = page.locator("[data-box]").getByText("export const window = 24;");
+    await see(line);
+    const { x, y } = (await line.boundingBox())!, at = [x + 60, y + 8] as const;
+    await page.mouse.move(...at);
+    await see(right.locator(".xterm-cursor-pointer"));
+    await page.mouse.down();
+    await page.mouse.move(at[0] + 20, at[1] + 160, { steps: 4 });
+    await page.mouse.up();
+    await until(() => page.url().includes("/pane/export"));
+    await Bun.sleep(300);
+    deepEqual([asked, await box.count()], [[], 0]);
+    await page.getByRole("region", { name: "결제 중복 막기", exact: true }).click();
+    await until(() => page.url().includes("/pane/pay"));
+    await page.mouse.move(...at);
+    await see(right.locator(".xterm-cursor-pointer"));
+    // what the other pane or the pointer over the link asked for is not counted
+    asked.length = 0;
+    await page.mouse.click(...at);
+    await see(box);
+    ok(asked.length > 0, "the file is asked for by another way than the one that is counted here");
+    ok(page.url().includes("/pane/export"), page.url());
+    deepEqual([pc.terminal("pay").typed, pc.terminal("export").typed], ["", ""]);
+  } },
+
   "a file's name and an address in the output are links, the address without the Korean right behind it": { size: { width: 1200, height: 800 }, async walk({ page, pc, open }) {
     const terminal = pc.terminal("pay");
     pc.files.set("/home/me/shop/src/pay/refund.ts", "\n".repeat(41) + "export const window = 24;\n");

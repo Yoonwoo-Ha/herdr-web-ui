@@ -1448,6 +1448,33 @@ export const WAYS: Ways = {
     equal(await page.evaluate("askedFor.filter((key) => key === 'chat:|pay').length"), 1);
   } },
 
+  "what draws a formula comes with the first one, and where it does not come the formula stands as it was written until it does": { async walk({ page, pc, open }) {
+    const asked: string[] = [], says = page.locator(".says");
+    page.on("request", (request) => { const { pathname } = new URL(request.url()); if (/\/maths-|katex/i.test(pathname)) asked.push(pathname); });
+    pc.gone("question:q1");
+    pc.chats.set("pay", talk({ type: "text", text: "It costs $5 or $10, and **that** is all." }));
+    await open("/pane/pay/chat");
+    await see(says.getByText("It costs $5 or $10"));
+    // what comes after the first picture is here
+    await until(() => page.evaluate<boolean>("performance.getEntriesByType('resource').some(({ name }) => name.includes('/pane-menu-'))"));
+    // nor a moment later, when the page has nothing else to do
+    await Bun.sleep(500);
+    equal(asked.length, 0);
+    pc.lacks = /\/maths-/;
+    pc.another("pay", talk({ type: "text", text: "So $E = mc^2$ holds, and $a^2$ too." }));
+    await see(says.getByText("So $E = mc^2$ holds, and $a^2$ too."));
+    await until(() => asked.some((path) => path.includes("/maths-")));
+    await Bun.sleep(500);
+    equal(await page.locator(".katex").count(), 0);
+    ok(await says.getByText("So $E = mc^2$ holds, and $a^2$ too.").isVisible(), "the formula is gone while its part does not come");
+    pc.lacks = null;
+    // it is asked for again by itself
+    await page.locator(".katex").first().waitFor({ timeout: 20_000 });
+    equal(await page.locator(".katex").count(), 2);
+    // what is there for a screen reader alone is out of sight, which only its looks do
+    equal(await page.locator(".katex-mathml").first().evaluate((one) => getComputedStyle(one).position), "absolute");
+  } },
+
   "a part that an update took away is said to be missing, and comes with the new page": { async walk({ page, pc, open }) {
     pc.lacks = /\/face-/;
     await open();

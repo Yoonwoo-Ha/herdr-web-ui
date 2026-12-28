@@ -742,6 +742,54 @@ export const THUMB_WAYS: Ways = {
     }
   } },
 
+  "the screen stays lit again once somebody comes back to the page, and where the device refuses that the chat works and the choice stays": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await page.addInitScript(() => {
+      const lit = { now: 0, asked: 0, refused: false }, held = new Set<() => void>();
+      Object.assign(globalThis, { lit });
+      Object.defineProperty(navigator, "wakeLock", { value: { request: async () => {
+        lit.asked++;
+        if (lit.refused || document.hidden) throw new DOMException("The battery is low", "NotAllowedError");
+        lit.now++;
+        const release = (): void => { if (held.delete(release)) lit.now--; };
+        held.add(release);
+        return { release: async () => { release(); } };
+      } } });
+      // as a browser does by itself, before the page hears of it
+      document.addEventListener("visibilitychange", () => { if (document.hidden) for (const release of [...held]) release(); }, true);
+      if (sessionStorage.getItem("begun") === null) localStorage.setItem("ovis:settings", JSON.stringify({ keepScreenOn: true }));
+      sessionStorage.setItem("begun", "yes");
+    });
+    const failed: string[] = [];
+    page.on("pageerror", (error) => { failed.push(error.message); });
+    const lit = (): Promise<number> => page.evaluate("lit.now"), hide = (hidden: boolean): Promise<unknown> => page.evaluate(`Object.defineProperty(document, "hidden", { configurable: true, value: ${hidden} }); document.dispatchEvent(new Event("visibilitychange"))`);
+    await open("/pane/pay/chat");
+    await until(async () => await lit() === 1);
+    await hide(true);
+    equal(await lit(), 0);
+    const asked = await page.evaluate("lit.asked");
+    await hide(false);
+    await until(async () => await lit() === 1);
+    equal(await page.evaluate("lit.asked"), (asked as number) + 1);
+    await hide(true);
+    await page.evaluate("lit.refused = true");
+    await hide(false);
+    await until(async () => await page.evaluate("lit.asked") === (asked as number) + 2);
+    equal(await lit(), 0);
+    await page.getByRole("combobox").fill("Still here");
+    await page.getByRole("button", { name: "Send", exact: true }).tap();
+    await until(() => pc.typed.length === 1);
+    deepEqual(failed, []);
+    // and asked for again the next time, when the device may have more in its battery
+    await hide(true);
+    await page.evaluate("lit.refused = false");
+    await hide(false);
+    await until(async () => await lit() === 1);
+    // nor has the refusal taken the choice back
+    await page.reload();
+    await until(async () => await lit() === 1);
+  } },
+
   "the screen stays lit while somebody looks at an agent, where they asked for it": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     await page.addInitScript(() => {
