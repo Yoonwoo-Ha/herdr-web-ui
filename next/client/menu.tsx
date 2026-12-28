@@ -2,11 +2,12 @@ import { Menu } from "@base-ui/react/menu";
 import { Fragment, type MouseEvent, type ReactElement, type ReactNode, useState } from "react";
 import { handy, useBack } from "./back.ts";
 import { type Choice, partsOf, useKeeps } from "./more.tsx";
+import { useStood } from "./rows-of.ts";
 
 const POPUP = "max-h-(--available-height) max-w-96 min-w-52 overflow-y-auto rounded-lg border border-hair-strong bg-pop p-1 shadow-menu outline-none";
 
 interface Rows { choices: readonly Choice[]; row: string; inside: (choice: Choice) => ReactNode }
-const Items = ({ choices, row, inside }: Rows) => partsOf(choices).map((those, at) => {
+const Items = ({ choices, row, inside }: Rows) => partsOf(useStood(choices)).map((those, at) => {
   const name = those[0].part, Part = name ? Menu.Group : Fragment;
   return <Fragment key={at}>
     {at > 0 && <Menu.Separator className="-mx-1 my-1 h-px bg-hair" />}

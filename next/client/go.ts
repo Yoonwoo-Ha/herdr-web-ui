@@ -142,6 +142,14 @@ export function exit(href: string, replace = overlays() > 0): void {
 /** Whether the screen shown came by itself, to somebody who may type elsewhere: it takes no keyboard. */
 export const cameAlone = (): boolean => alone;
 let alone = false;
+/** What had the keyboard as this screen was asked for, and whether something was pressed since that does something: its menu may be on its way, and Safari gives a button no keyboard. */
+let asker: Element | null = null, isPressed = false;
+const asks = (): void => { asker = document.activeElement; isPressed = false; };
+const DOES = "a, button, input, textarea, select, [contenteditable], [role=dialog], [role=alertdialog], [role=menu]", pressed = ({ button, target }: MouseEvent): void => { if (button === 2 || (target instanceof Element && target.closest(DOES))) isPressed = true; };
+addEventListener("pointerdown", pressed, true);
+addEventListener("popstate", asks);
+/** Whether what comes to this screen may take the keyboard: nobody has it for something else that they opened, pressed or write in since they asked for the screen. */
+export const isFree = (): boolean => { const has = document.activeElement; return !alone && !isPressed && (has === null || has === document.body || has === asker); };
 /** When somebody was led on together with their keyboard, whose next keys may be meant for where they were. */
 export const led = { at: -Infinity };
 
@@ -164,6 +172,7 @@ export function go(href: string, replace = false, byItself = false, still = (): 
     return;
   }
   alone = byItself;
+  asks();
   if (opens && !set) { since = undefined; opener = document.activeElement; openedAt = areSettings(screen) ? SETTINGS : screen; }
   const next = { from: here, ...opens && { under: set ? under : here, deep: set ? deep + 1 : 1, is: since?.is } };
   if (screen === cameFrom()) return back(1, () => { if (screenAt(location.href) !== screen) history.pushState(next, "", href); });

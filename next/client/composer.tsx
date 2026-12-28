@@ -8,7 +8,7 @@ import { goWith, MOST, useComments, usePassage, went, withComments } from "./cha
 import { isPicture } from "./chat/rows.ts";
 import { attach as come, drop, isReading, pass, sendOnceRead, useComing } from "./coming.ts";
 import { askUnsent, type Drafts, isSame, useLeft } from "./drafts.ts";
-import { cameAlone, go } from "./go.ts";
+import { go, isFree } from "./go.ts";
 import { composes, useKey } from "./keys.ts";
 import { onceWhole } from "./once-whole.ts";
 import { Kind } from "./kind.tsx";
@@ -130,7 +130,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
   const at = `${address}/v1/panes/${encodeURIComponent(pane.id)}`;
   const many = useSyncExternalStore(drafts.subscribe, () => leftIn(draftKey)), old = useLeft(many > 0);
 
-  useEffect(() => { if (front && typing.matches && !cameAlone()) box.current!.focus(); }, [front]);
+  useEffect(() => { if (front && typing.matches && isFree()) box.current!.focus(); }, [front]);
   const [commands, setCommands] = useState<readonly Command[]>([]);
   const [caret, setCaret] = useState(0), signs = !asked && /(?:^|\s)[/$](?!\d)/.test(draft.text);
   const aside = useAside(!asked && draft.text.trimStart().startsWith("/"));

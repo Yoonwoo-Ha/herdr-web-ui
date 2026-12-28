@@ -6,6 +6,7 @@ import { pressesHastily, useMeant } from "./card.tsx";
 import { go } from "./go.ts";
 import { useListLive } from "./list-live.ts";
 import { type Choice, partsOf, usePressed, useKeeps } from "./more.tsx";
+import { keyed } from "./rows-of.ts";
 import { Rests, UNDER } from "./parts.tsx";
 import { restingAt, restingOnceGone } from "./resting.ts";
 import { clear, EDGE, GOES_BACK, underFinger } from "./swipe.ts";
@@ -126,17 +127,6 @@ export function PhoneMenu({ label, button, onClose, tapped = false, ...rows }: {
   return <Sheet label={label} {...button ? { trigger: button, tapped } : { open: true, onClose, focus: () => null }}><Rows {...rows} /></Sheet>;
 }
 
-/** Each by what it stands for. Of two that nothing tells apart both are there. */
-function keyed(choices: readonly Choice[]): Map<string, Choice> {
-  const all = new Map<string, Choice>();
-  for (const choice of choices) {
-    const own = choice.id ?? choice.label;
-    let key = own;
-    for (let n = 2; all.has(key); n += 1) key = `${own} ${n}`;
-    all.set(key, choice);
-  }
-  return all;
-}
 /**
  * The rows as they stood when the menu was opened, and `late` those that have come since, the last one first. They stand over
  * the others: the sheet grows upwards, and in their own place they would push rows from under a finger that is on its way.
@@ -154,19 +144,15 @@ function Rows({ head, choices, row, inside, onClickCapture }: MenuProps & { onCl
   // a row that comes or goes in the middle of a press would put another one under the finger, which then gets the click. A finger may rest there for long
   const [pressed, press] = usePressed(60_000), still = useRef({ head, choices });
   if (!pressed) still.current = { head, choices };
-  const { all, late, keyOf } = useLate(still.current.choices), first = still.current.choices.filter((one) => !late.includes(keyOf.get(one)!)), box = useRef<HTMLDivElement>(null), was = useRef({ late: 0, hidden: 0 });
+  const { all, late, keyOf } = useLate(still.current.choices), first = still.current.choices.filter((one) => !late.includes(keyOf.get(one)!)), box = useRef<HTMLDivElement>(null), was = useRef(0);
+  // looked at before they come in: the window may have got lower or higher since the last time, of which nobody was told yet
+  const hidden = late.length !== was.current && box.current ? box.current.scrollHeight - box.current.clientHeight : 0;
   // where the sheet has no more room to grow into, it is scrolled by as much
   useLayoutEffect(() => {
-    const hidden = box.current!.scrollHeight - box.current!.clientHeight;
-    if (late.length !== was.current.late) box.current!.scrollTop += hidden - was.current.hidden;
-    was.current = { late: late.length, hidden };
+    if (late.length === was.current) return;
+    was.current = late.length;
+    box.current!.scrollTop += box.current!.scrollHeight - box.current!.clientHeight - hidden;
   });
-  // a window that gets lower hides more of them too, and nothing came by that
-  useLayoutEffect(() => {
-    const sizes = new ResizeObserver(() => { was.current.hidden = box.current!.scrollHeight - box.current!.clientHeight; });
-    sizes.observe(box.current!);
-    return () => sizes.disconnect();
-  }, []);
   const line = (choice: Choice, key: string): ReactNode => {
     const look = { disabled: choice.off, className: `${row} min-h-12 gap-3 disabled:opacity-50`, children: inside(choice), onClick: choice.act };
     // what leads to others to choose from leaves it open

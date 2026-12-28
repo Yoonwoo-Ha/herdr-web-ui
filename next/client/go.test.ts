@@ -68,6 +68,7 @@ it("settles when traverseTo finishes without popstate and ignores a late popstat
   setGlobal("removeEventListener", target.removeEventListener.bind(target));
   setGlobal("dispatchEvent", target.dispatchEvent.bind(target));
   setGlobal("matchMedia", win.matchMedia);
+  setGlobal("document", Object.assign(new EventTarget(), { activeElement: null }));
 
   try {
     const { go, isLeaving, onNavigate, overlays, uncover } = await import("./go.ts");

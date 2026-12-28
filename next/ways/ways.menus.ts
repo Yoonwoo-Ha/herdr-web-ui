@@ -39,6 +39,14 @@ async function sendsKorean(page: Page, field: Locator): Promise<void> {
   await page.keyboard.press("Enter");
 }
 
+/** Holds back the part of the page that draws a chat, until what it gives is called, which is over once the page has asked for it. */
+async function chatHeld(page: Page): Promise<() => Promise<void>> {
+  const asked = Promise.withResolvers<void>(), given = Promise.withResolvers<void>();
+  // the worker of the page would give the part past this
+  await page.addInitScript(() => { Reflect.deleteProperty(Navigator.prototype, "serviceWorker"); });
+  await page.context().route(/\/assets\/face-[^/]+\.js$/, async (route) => { asked.resolve(); await given.promise; await route.continue(); });
+  return async () => { await asked.promise; given.resolve(); };
+}
 /** The menus come after the first picture. */
 export const come = async (page: Page): Promise<void> => {
   await until(() => page.evaluate<boolean>("['list-menu', 'pane-menu', 'menu'].every((part) => performance.getEntriesByType('resource').some(({ name, responseEnd }) => name.includes(`/${part}-`) && responseEnd > 0))"));
@@ -1191,6 +1199,41 @@ export const MENU_WAYS: Ways = {
     deepEqual([pc.layouts, mini.layouts], [[], []]);
   } },
 
+  "a menu that is open as the chat comes keeps the keyboard, and its rows stand where they stood": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const letGo = await chatHeld(page), more = page.getByRole("button", { name: "More", exact: true }), rows = (): Promise<[string | null, number][]> => menu(page).getByRole("menuitem").evaluateAll((all) => all.map((one) => [one.textContent, Math.round(one.getBoundingClientRect().top)]));
+    await open("/pane/pay/chat");
+    await more.click();
+    await see(entry(page, "Web page"));
+    await until(() => menu(page).evaluate((menu) => menu.getAnimations({ subtree: true }).length === 0 && menu.contains(document.activeElement)));
+    const before = await rows();
+    await letGo();
+    await see(page.locator(".composer textarea"));
+    // the chat brings rows of its own, which come under those
+    await see(entry(page, "Search conversation"));
+    await until(() => menu(page).evaluate((menu) => menu.getAnimations({ subtree: true }).length === 0));
+    const after = await rows();
+    deepEqual(after.slice(0, before.length), before);
+    ok(after.length > before.length);
+    ok(await menu(page).evaluate((menu) => menu.contains(document.activeElement)), "the message box has taken the keyboard");
+  } },
+
+  "the message box takes no keyboard as a button was pressed before it came, and has it at once in the next chat": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const letGo = await chatHeld(page), box = page.locator(".composer textarea"), has = (): Promise<boolean> => box.evaluate((box) => box === document.activeElement);
+    await open("/pane/pay/chat");
+    // Safari gives a button no keyboard, so nothing else tells of it
+    await page.getByRole("button", { name: "More", exact: true }).dispatchEvent("pointerdown", { button: 0, isPrimary: true, pointerId: 1 });
+    await letGo();
+    await see(box);
+    await page.waitForTimeout(300);
+    equal(await has(), false);
+    await row(page, "tab", "export-tab").getByRole("link").click();
+    // a tab is opened with its terminal
+    await page.locator("main > header").getByRole("link", { name: "Chat", exact: true }).click();
+    await until(async () => new URL(page.url()).pathname.startsWith("/pane/export") && await has());
+  } },
+
   "what is asked about a tab goes with whoever goes to another PC, and closes none there that has the same name": { ...PC, async walk({ page, pc, pcs, open }) {
     pc.gone("question:q1");
     const mini = pcs.get("mini")!;
@@ -1338,6 +1381,8 @@ export const MENU_WAYS: Ways = {
     const mini = pcs.get("mini")!;
     mini.put(...["pane:pay", "pane:export", "pane:retry", "tab:pay-tab", "tab:export-tab", "tab:retry-tab", "workspace:checkout"].map((key) => pc.entities.get(key)!), { ...mini.entities.get("pc") as Pc, workspaces: ["cli", "checkout"] });
     const field = page.getByRole("textbox", { name: "Rename tab" });
+    // a message box that comes there may take the keyboard, which closes the field too, and may not
+    await page.addInitScript(() => { HTMLTextAreaElement.prototype.focus = () => {}; });
     await open("/pane/pay/chat");
     await menuOf(page, row(page, "tab", "export-tab"));
     await entry(page, "Rename tab").click();
@@ -1412,10 +1457,15 @@ export const MENU_WAYS: Ways = {
     pc.gone("question:q1");
     await open("/pane/export/chat");
     await come(page);
-    await page.locator("main > header").getByRole("button", { name: "More", exact: true }).click();
-    await has(menu(page));
-    // each of them comes in its own time
-    for (const late of ["Changed files 3", "To my message above"]) await see(entry(page, late));
+    // some come in their own time, and what comes while it is open stands under the others
+    await until(async () => {
+      await page.locator("main > header").getByRole("button", { name: "More", exact: true }).click();
+      await has(menu(page));
+      if (await entry(page, "Changed files 3").count() > 0 && await entry(page, "To my message above").count() > 0) return true;
+      await page.keyboard.press("Escape");
+      await gone(menu(page));
+      return false;
+    });
     const rows = (await menu(page).getByRole("menuitem").locator("span:first-of-type").allInnerTexts()).filter(Boolean);
     deepEqual(rows, ["Open the next one that waits", "Search conversation", "Changed files 3", "Pull requests", "Copy link", "To my message above", "Web page", "New tab with agent…"]);
     await page.keyboard.press("Escape");
