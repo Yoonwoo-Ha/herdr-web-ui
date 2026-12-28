@@ -205,8 +205,9 @@ function Over({ box, at, quote, again, trouble, children }: { box: TerminalBox; 
       {marked && quote && <button type="button" className="pointer-events-auto flex min-h-8.5 items-center gap-2 self-center rounded-lg border border-hair-strong bg-raised px-3 text-sm font-medium text-strong shadow-card" onMouseDown={(event) => event.preventDefault()} onClick={() => quote(marked)}><Quote size={16} />{t.quote}</button>}</Notices>
     {note !== null && <p className="pointer-events-none absolute inset-x-0 bottom-3 z-10 mx-auto w-max max-w-[90%] rounded-2xl border border-hair-strong bg-raised px-3 py-1.5 text-center text-sm shadow-card [overflow-wrap:anywhere]" role="status">{note}</p>}
     {above && <button type="button" className={ROUND} aria-label={t.toEnd} title={t.toEnd} onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()}
-      // a glide that a finger stops takes the click with it in Chromium. One from a keyboard has none of the pointer's
-      onPointerUp={() => box.toEnd()} onClick={({ detail }) => { if (detail === 0) box.toEnd(); }}><ArrowDown size={18} /></button>}
+      // a glide that a finger stops takes the click with it in Chromium. One from a keyboard has none of the pointer's.
+      // The button goes at once: the click of a finger would come to what stands under it
+      onPointerUp={({ pointerType }) => { if (pointerType !== "touch") box.toEnd(); }} onTouchEnd={(event) => { event.preventDefault(); box.toEnd(); }} onClick={({ detail }) => { if (detail === 0) box.toEnd(); }}><ArrowDown size={18} /></button>}
     {!touch && line.types && !theirs && !above && (foreign || asked) && <button type="button" className={ROUND} aria-label={asked ? t.ownSize : t.fitHere} title={asked ? t.ownSize : t.fitHere} onMouseDown={(event) => event.preventDefault()} onClick={() => { if (asked) box.ownSize(); else box.fitHere(); }}>
       {asked ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>}
   </>;

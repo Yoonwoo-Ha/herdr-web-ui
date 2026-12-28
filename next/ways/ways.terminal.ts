@@ -2351,6 +2351,65 @@ export const TERMINAL_WAYS: Ways = {
     ok(terminal.opened > 1);
   } },
 
+  "a finger on the button to the newest line of a terminal presses that alone: it calls no keyboard, and the program under it hears of no press": { async walk({ page, pc, pcs, open }) {
+    const newest = page.getByRole("button", { name: "To the newest" }), kept = pcs.get("mini")!.terminal("flag"), asked = pc.terminal("pay");
+    // the page has the old lines, and then the program is asked for them, which reads the mouse
+    kept.print(`${Array.from({ length: 300 }, (_, i) => `row ${i}`).join("\r\n")}\r\n$ `);
+    asked.print(`${MOUSE}$ `);
+    for (const [path, text] of [[TERMINAL, "$"], ["/pc/mini/pane/flag/terminal", "row 299"]] as const) {
+      await open(path);
+      await shows(page, text);
+      await swipe(page, 200);
+      await tap(newest);
+      await gone(newest);
+      // the click of a finger comes behind it
+      await page.waitForTimeout(500);
+      // the wheel is all that the program has heard of the mouse
+      deepEqual([path, asked.typed.match(/\p{Cc}\[<[0-3];[^Mm]*[Mm]/gu), await typing(page)], [path, null, false]);
+    }
+    equal(kept.typed.replace(REPORTS, ""), "");
+  } },
+
+  "on a phone a finger put down on lines that still glide stops them and calls no keyboard, a second swipe goes on up, and from the chat one comes back to where one read": { async walk({ page, pcs, open }) {
+    // its PC keeps no old lines: they are here
+    const terminal = pcs.get("mini")!.terminal("flag"), newest = page.getByRole("button", { name: "To the newest" });
+    terminal.print(`${Array.from({ length: 3_000 }, (_, i) => `row ${i}`).join("\r\n")}\r\n$ `);
+    await open("/pc/mini/pane/flag/terminal");
+    await shows(page, "row 2999");
+    /** The first row that is in sight. */
+    const first = (): Promise<number> => canvas(page).evaluate((canvas) => {
+      const { top } = canvas.getBoundingClientRect();
+      return Math.min(...[...canvas.querySelectorAll(".ghostty-row")].filter((row) => row.getBoundingClientRect().bottom > top + 4).flatMap((row) => { const n = /^row (\d+)$/.exec(row.textContent!.trim())?.[1]; return n ? [Number(n)] : []; }));
+    });
+    const rests = async (): Promise<number> => { let last = -1; await until(async () => { const now = await first(), same = now === last; last = now; await Bun.sleep(120); return same; }); return last; };
+    const [x, y] = await middle(canvas(page)), up = (finger: number): Record<number, At>[] => Array.from({ length: 11 }, (_, step) => ({ [finger]: [x, y - 100 + 25 * step] as At }));
+    const began = await rests();
+    /** How far up they have led once all has come to rest, from the newest line. */
+    const leads = async (steps: Record<number, At>[]): Promise<number> => {
+      if (await newest.count() > 0) { await tap(newest); await gone(newest); }
+      equal(await rests(), began);
+      await fingers(page, steps, 8);
+      return began - await rests();
+    };
+    /** A machine that is slow for a moment draws the finger on so slowly that nothing glides: once more then. */
+    const glides = async (steps: Record<number, At>[]): Promise<number> => { let rows = 0; for (let time = 0; time < 5 && rows < 60; time++) rows = await leads(steps); ok(rows >= 60, `${rows} rows`); return rows; };
+    await glides(up(1));
+    // all of it in one go: a glide lasts half a second, and a slow machine would come too late for it
+    await glides([...up(1), {}, ...up(2)]);
+    // it glides, and a finger is put down
+    const stopped = await leads([...up(1), {}, {}, { 2: [x, y] }]);
+    ok(stopped > 0 && stopped < 35, `${stopped} rows with a finger put down`);
+    ok(!await typing(page), "the keyboard comes");
+    await see(newest);
+    await tap(page.getByRole("link", { name: "Chat" }).first());
+    await until(() => !page.url().endsWith("/terminal"));
+    await tap(page.getByRole("link", { name: "Terminal" }).first());
+    await see(canvas(page));
+    await see(newest);
+    equal(began - await rests(), stopped);
+    equal(terminal.typed.replace(REPORTS, ""), "");
+  } },
+
   "a swipe reads back, and neither types nor brings the keyboard": { async walk({ page, pc, open }) {
     const terminal = pc.terminal("pay");
     terminal.print(`${MOUSE}$ `);
