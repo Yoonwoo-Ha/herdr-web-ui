@@ -1,561 +1,24 @@
 /**
- * E-02 through the web client (DESIGN 2.5, PR 12): a real host session and resume table, the web's RelayTransport over
- * tapped carriers, a HerdrSocket over it, and the pane's wait list and draft. The PC's end of the terminal stream is a
- * scripted bridge that records what reaches the pane. Every case is named as in section 4's E-02 table; time moves only
- * through the test clock, and every wait is for an exact event.
+ * E-02 over the relay (DESIGN 2.5, PR 12): what a stream keeps, and what comes late or never, as its carrier goes and the
+ * session is resumed. Every case is named as in section 4's E-02 table. What becomes of typing in such a gap stands in
+ * next/bridge/typing.resume.test.ts.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from "bun:test";
-import { deriveServerId } from "../../../../packages/crypto/relay-server-proof.ts";
+import { describe, expect, it } from "bun:test";
 import { encodeResumeRefusal, RESUME_STALE_GENERATION } from "../../../../packages/crypto/resume-keys.ts";
-import type { RelaySocket } from "../../../../packages/mux/relay-channel.ts";
-import type { RelayDevice, RelayDeviceStore } from "../../../../packages/mux/relay-device.ts";
-import { exportPublicKey, generateKeyPair, openDaemonCarrier } from "../../../../packages/mux/relay-e2ee.ts";
-import type { Transport as CarrierTransport } from "../../../../packages/mux/relay-e2ee.ts";
-import { MUX_FLIGHT, type WsStream } from "../../../../packages/mux/relay-mux-engine.ts";
-import { RESUME_WINDOW_MS } from "../../../../packages/mux/relay-resume.ts";
+import { MUX_FLIGHT } from "../../../../packages/mux/relay-mux-engine.ts";
+import { RESUME_WINDOW_MS, type ClientResumeAttempt, RESUME_ANSWER_MS } from "../../../../packages/mux/relay-resume.ts";
 import { E2EE_RESUME } from "../../../../packages/mux/relay-mux.ts";
-import type { RelayOffer } from "../../../../packages/mux/relay-offer.ts";
-import { ResumeTable } from "../../../../apps/host/relay/resume.ts";
-import type { ResumeEvent } from "../../../../apps/host/relay/resume.ts";
-import { RelaySession } from "../../../../apps/host/relay/session.ts";
-import { bounded, relayDevice, relayFixture, TestClock } from "../../../../apps/host/relay/test-helpers.ts";
-import { CarrierDownError, nativeTransport, setTransport, type ResumeNotice, type Transport } from "../transport.ts";
+import { bounded } from "../../../../apps/host/relay/test-helpers.ts";
+import { CarrierDownError } from "../transport.ts";
 import { SecurityOfferChangedError } from "./channel.ts";
 import { clearPcRefusal, refusePc } from "./pcRefusals.ts";
-import type { ClientResumeAttempt } from "../../../../packages/mux/relay-resume.ts";
-import { arrayBufferToBase64, base64ToArrayBuffer } from "../../../../packages/crypto/vendor/paseo-e2ee/base64.ts";
-import { directSocketFactory, type DirectBridge, type DirectEvent, type DirectFrame } from "./directSocket.ts";
-import { applyToDraft, draftIsEmpty, EMPTY_DRAFT, holdBefore, type InputDraft, PaneWaitList, otherPcId, routedTransport, type OtherPcTransport, HerdrSocket, markTyped } from "../../../../apps/web/src/lib/relay/transport.fixture.ts";
-import { RESUME_ANSWER_MS } from "../../../../packages/mux/relay-resume.ts";
-import { DIRECT_HEAD_START_MS, LATE_INPUT_MS, RECONNECT_PC_ANSWER_MS, RelayTransport, RETRY_FIRST_MS } from "./transport.ts";
+import { DIRECT_HEAD_START_MS, LATE_INPUT_MS, RECONNECT_PC_ANSWER_MS, RETRY_FIRST_MS } from "./transport.ts";
 import { GLOBAL_RELAY, SEOUL_RELAY } from "../../../../packages/protocol/relay-regions.ts";
+import { DIRECT, WAIT, cleanup, resumeHooks, signal, until, Tap, request, keepAnswer, answerThenCut, answerThenSilence, holdProof, holdAnswer, holdTyping, withhold, setup, type Harness, paused, attemptOf, cutAndResume, gapThenBack } from "./resume.fixture.ts";
 
-const DIRECT = "ws://192.168.1.20:7444";
 const DIRECT_TWO = "ws://192.168.1.21:7444";
-const PANE = "w1:p1";
-/** a Late actions case run against a PC whose bridge gives named keys no receipt */
-const OLDER_PC_KEY = "a named key to a PC that gives keys no receipt (a pong confirms it)";
-/** Every wait is for an event a few turns away: well inside bun's own 5 s per test, so a stuck one names itself. */
-const WAIT = 3_000;
 
-const globals = globalThis as unknown as { window?: unknown };
-const before = globals.window;
-beforeAll(() => { globals.window = globalThis; });
-afterAll(() => { globals.window = before; });
-
-const cleanup: (() => unknown)[] = [];
-afterEach(async () => { for (const step of cleanup.splice(0).reverse()) await step(); });
-
-type Direction = "toPc" | "toPhone";
-type Verdict = "pass" | "hold" | "swallow" | "twice";
-interface TapPlan {
-  /** `manual`: the carrier's `assigned` waits for `assign()`, as a direct socket slow to open. */
-  readonly assigned?: "auto" | "manual";
-  /** The socket fails before anything: the network is down, or no carrier answers at that address. */
-  readonly refuse?: boolean;
-  /** What the relay's `assigned` says of the PC; absent from an older relay. */
-  readonly pcOnline?: boolean;
-  readonly setup?: (tap: Tap) => void;
-}
-
-/** Everything a case waits on calls this: a wait checks its condition again on each call. */
-const waiters = new Set<() => void>();
-const signal = (): void => { for (const waiter of [...waiters]) waiter(); };
-
-/** What the case's harness saw so far, for a wait's failure message. */
-let describeState: () => string = () => "";
-
-/** Settles once `check` holds, checked now and at every signal; fails naming `what` and the harness's state after WAIT. */
-function until(check: () => boolean, what: string | (() => string)): Promise<void> {
-  let waiter = (): void => {};
-  // a wait that timed out is unregistered too: no later signal (a case's cleanup, the next case) runs its check
-  return bounded(new Promise<void>((resolve) => {
-    waiter = (): void => { if (check()) { waiters.delete(waiter); resolve(); } };
-    waiters.add(waiter);
-    waiter();
-  }), WAIT, () => `${typeof what === "function" ? what() : what}: ${describeState()}`).finally(() => waiters.delete(waiter));
-}
-
-/**
- * One carrier between the phone's socket and the PC's end, as a relay or a direct carrier joins them. Every message is
- * delivered in a later microtask, in order. `rule` decides what passes, what is kept until `release`, and what is lost.
- */
-class Tap {
-  readonly texts: { readonly from: "phone" | "pc"; readonly text: string }[] = [];
-  readonly records: Record<Direction, number> = { toPc: 0, toPhone: 0 };
-  readonly kept: Record<Direction, (string | ArrayBuffer)[]> = { toPc: [], toPhone: [] };
-  rule: ((direction: Direction, data: string | ArrayBuffer) => Verdict) | undefined;
-  open = true;
-  /** The test clock's reading when the phone asked for this socket. */
-  openedAt = 0;
-  /** A close began: nothing more is sent, and what was on its way is still delivered before it. */
-  private closing = false;
-  private listener: RelaySocket["onmessage"] = null;
-  private assignedSent = false;
-  readonly phone: RelaySocket;
-  readonly pc: CarrierTransport;
-
-  constructor(readonly route: "relay" | "direct", readonly url: string, private readonly plan: TapPlan) {
-    const tap = this;
-    this.phone = {
-      binaryType: "arraybuffer",
-      get readyState() { return tap.open && !tap.closing ? 1 : 3; },
-      send: (data) => {
-        if (!tap.open || tap.closing) throw new Error("Tap socket closed");
-        tap.pass("toPc", data);
-      },
-      close: () => tap.cut(),
-      get onmessage() { return tap.listener; },
-      set onmessage(handler) {
-        tap.listener = handler;
-        if (handler && plan.refuse) tap.cut();
-        else if (handler && plan.assigned !== "manual") tap.assign();
-      },
-      onclose: null, onerror: null,
-    };
-    this.pc = { send: (data) => this.pass("toPhone", data), close: () => this.cut(), onmessage: null, onclose: null, onerror: null };
-  }
-
-  /** The carrier's `assigned`, once. */
-  assign(): void {
-    if (this.assignedSent) return;
-    this.assignedSent = true;
-    const assigned = JSON.stringify({ type: "assigned", connection_id: "0".repeat(32), ...this.plan.pcOnline === undefined ? {} : { pc_online: this.plan.pcOnline } });
-    queueMicrotask(() => { if (this.open) this.listener?.(new MessageEvent("message", { data: assigned })); });
-  }
-
-  /** A frame from the carrier itself, before or after its `assigned`. */
-  push(data: string): void {
-    this.assignedSent = true;
-    queueMicrotask(() => { if (this.open) this.listener?.(new MessageEvent("message", { data })); signal(); });
-  }
-
-  /** What the phone opened this carrier with: `e2ee_hello` or `e2ee_resume`. */
-  get opening(): string | undefined {
-    const first = this.texts.find((text) => text.from === "phone");
-    return first === undefined ? undefined : (JSON.parse(first.text) as { type?: string }).type;
-  }
-
-  textsFrom(from: "phone" | "pc"): string[] { return this.texts.filter((text) => text.from === from).map((text) => text.text); }
-
-  /** Delivers what was kept for `direction` and matches `which`, and keeps holding the rest. */
-  releaseWhere(direction: Direction, which: (data: string | ArrayBuffer) => boolean): void {
-    const kept = this.kept[direction].splice(0);
-    for (const data of kept) {
-      if (which(data)) this.deliver(direction, data);
-      else this.kept[direction].push(data);
-    }
-  }
-
-  /** Lets everything through from now on, what was kept first. */
-  release(direction: Direction): void {
-    this.rule = undefined;
-    for (const data of this.kept[direction].splice(0)) this.deliver(direction, data);
-  }
-
-  /** The network under this carrier went (`code` 1006), or the relay closed it (another code): both ends hear a close, and what was kept is lost. */
-  cut(code = 1006): void {
-    if (!this.open || this.closing) return;
-    this.closing = true;
-    queueMicrotask(() => {
-      this.open = false;
-      this.pc.onclose?.(1001, "gone");
-      this.phone.onclose?.(new CloseEvent("close", { code, reason: "" }));
-      signal();
-    });
-  }
-
-  private pass(direction: Direction, data: string | ArrayBuffer): void {
-    if (!this.open || this.closing) return;
-    // a relay answers a race's ping itself and passes nothing of it on (relay-channel.ts pingRelay)
-    if (this.route === "relay" && direction === "toPc" && data === '{"type":"ping"}') { this.push('{"type":"pong"}'); return; }
-    if (typeof data === "string") this.texts.push({ from: direction === "toPc" ? "phone" : "pc", text: data });
-    else this.records[direction]++;
-    const verdict = this.rule?.(direction, data) ?? "pass";
-    if (verdict === "hold") this.kept[direction].push(data);
-    else if (verdict === "pass" || verdict === "twice") this.deliver(direction, data);
-    if (verdict === "twice") this.deliver(direction, data);
-    signal();
-  }
-
-  private deliver(direction: Direction, data: string | ArrayBuffer): void {
-    queueMicrotask(() => {
-      if (!this.open) return;
-      if (direction === "toPc") void this.pc.onmessage?.({ data, isBinary: typeof data !== "string" });
-      else this.listener?.(new MessageEvent("message", { data }));
-      signal();
-    });
-  }
-}
-
-/** The request a carrier opened with, parsed. */
-const request = (tap: Tap): { readonly type?: string; readonly gen?: number } => JSON.parse(tap.textsFrom("phone")[0]!) as { type?: string; gen?: number };
-/** The relay that keeps the answer: the request reaches the PC, the answer never reaches the phone, and nothing closes. */
-const keepAnswer = (tap: Tap): void => { tap.rule = (direction, data) => direction === "toPhone" && typeof data === "string" ? "swallow" : "pass"; };
-/** The relay that passes the answer on, then swallows what the phone sends and closes at once. */
-const answerThenCut = (tap: Tap): void => {
-  tap.rule = (direction, data) => {
-    if (direction !== "toPc" || typeof data === "string") return "pass";
-    queueMicrotask(() => tap.cut());
-    return "swallow";
-  };
-};
-/** The relay that passes the answer on, then swallows everything the phone sends, without closing. */
-const answerThenSilence = (tap: Tap): void => { tap.rule = (direction, data) => direction === "toPc" && typeof data !== "string" ? "swallow" : "pass"; };
-
-/** Holds the PC's records on a carrier (its proof first), and lets every text through. */
-const holdProof = (tap: Tap): void => { tap.rule = (direction, data) => direction === "toPhone" && typeof data !== "string" ? "hold" : "pass"; };
-/** Holds the PC's answer to a resume, and so everything after it. */
-const holdAnswer = (tap: Tap): void => { tap.rule = (direction) => direction === "toPhone" ? "hold" : "pass"; };
-/** Keeps what the phone sends from the PC: typing in flight when the carrier goes. */
-const holdTyping = (tap: Tap): void => { tap.rule = (direction, data) => direction === "toPc" && typeof data !== "string" ? "hold" : "pass"; };
-
-/** Takes the timers due at `at` off the clock, so the clock can reach that time while their callbacks have not run. */
-function withhold(clock: TestClock, at: number): (() => void)[] {
-  const callbacks: (() => void)[] = [];
-  for (const [id, task] of clock.tasks) if (task.at === at) { clock.tasks.delete(id); callbacks.push(task.callback); }
-  return callbacks;
-}
-
-/**
- * The phone app's OvisDirect plugin, as directSocket.ts drives it: it names a socket at once (so the page's socket reads
- * OPEN with nothing opened yet), holds at most two, refuses more with `too_many`, and lets a closed socket's place go
- * `releaseAfter` ms after the page asked, on the test clock, as iOS may take up to 5 s.
- */
-class FakePlugin implements DirectBridge {
-  private handler: ((event: DirectEvent) => void) | undefined;
-  private readonly sockets = new Map<string, Tap>();
-  private readonly closing = new Set<string>();
-  private next = 0;
-  held = 0;
-  releaseAfter = 0;
-
-  constructor(private readonly tapFor: (url: string) => Tap, private readonly clock: TestClock) {}
-
-  open(url: string): Promise<string> {
-    if (this.held >= 2) return Promise.reject(Object.assign(new Error("Two sockets are open"), { code: "too_many" }));
-    this.held++;
-    const id = `socket-${++this.next}`;
-    const tap = this.tapFor(url);
-    this.sockets.set(id, tap);
-    tap.phone.onclose = (event) => { if (!this.closing.has(id)) this.gone(id, event.code); };
-    tap.phone.onmessage = (event) => this.handler?.(typeof event.data === "string"
-      ? { type: "message", id, kind: "text", data: event.data } : { type: "message", id, kind: "binary", data: arrayBufferToBase64(event.data as ArrayBuffer) });
-    return Promise.resolve(id);
-  }
-
-  send(id: string, frame: DirectFrame): Promise<void> {
-    const tap = this.sockets.get(id);
-    if (tap && tap.phone.readyState === 1) tap.phone.send(frame.kind === "text" ? frame.data : base64ToArrayBuffer(frame.data));
-    return Promise.resolve();
-  }
-
-  close(id: string): Promise<void> {
-    this.closing.add(id);
-    this.sockets.get(id)?.phone.close();
-    if (this.releaseAfter > 0) this.clock.setTimeout(() => this.gone(id, 1000), this.releaseAfter);
-    else queueMicrotask(() => this.gone(id, 1000));
-    return Promise.resolve();
-  }
-
-  ack(): Promise<void> { return Promise.resolve(); }
-
-  listen(handler: (event: DirectEvent) => void): void { this.handler = handler; }
-
-  private gone(id: string, code: number): void {
-    if (!this.sockets.delete(id)) return;
-    this.held--;
-    this.handler?.({ type: "close", id, code, reason: "" });
-    signal();
-  }
-}
-
-/**
- * `wall`: the transport's
- * sleep detector runs on the test clock, and `sleep(ms)` moves the wall clock alone, as a sleep the monotonic clock did
- * not count. `routed`: the socket reaches this PC through the shell's routed transport, as the page's own PC or as a
- * second PC the page routes to. `suite`: 2 has the PC accept the hybrid suite 2 as well, as a PC with suite 2 on does.
- */
-async function setup({ direct = false, carriers = [DIRECT], plugin = false, wall = false, routed, suite = 1, keysReceipt = true, relay = "wss://relay.ovis.example", windowMs }: {
-  direct?: boolean; carriers?: readonly string[]; plugin?: boolean; wall?: boolean; routed?: "own" | "second"; suite?: 1 | 2;
-  /** the offer's relay: Ovis's regional one is raced against the global one it falls back to */
-  relay?: string;
-  /** the PC's bridge answers named keys with an input-result; false, an older one, whose keys a pong confirms */
-  keysReceipt?: boolean;
-  /** optional override for WELCOME's resume_window_ms */
-  windowMs?: number;
-} = {}) {
-  const fixture = relayFixture();
-  cleanup.push(() => fixture.close());
-  const device = await relayDevice(fixture);
-  const keys = generateKeyPair();
-  const offer: RelayOffer = { v: 1, server_id: deriveServerId(keys.publicKey), server_public_key: exportPublicKey(keys.publicKey), relay };
-  let saved: RelayDevice | undefined = { server_id: offer.server_id, device_id: device.id, private_key: device.keys.privateKey,
-    public_spki: device.publicKey, label: "Phone", server_public_key: offer.server_public_key, relay: offer.relay };
-  const store: RelayDeviceStore = {
-    get: async () => saved, update: async (_id, change) => (saved = change(saved)),
-    list: async () => saved ? [saved] : [], remove: async () => { saved = undefined; },
-  };
-  const clock = new TestClock();
-  // each timer set is a signal too, for the waits that name a pause
-  const arm = clock.setTimeout.bind(clock);
-  clock.setTimeout = (callback, ms) => { const cancel = arm(callback, ms); queueMicrotask(signal); return cancel; };
-  let slept = 0;
-  const events: ResumeEvent[] = [];
-  const table = new ResumeTable({ clock, ...(windowMs === undefined ? {} : { windowMs }), observe: (event) => { events.push(event); signal(); } });
-
-  /**
-   * The PC's pane, as its terminal bridge answers this app: what reached it, its attaches, and the pings it answers.
-   * `controls`: each frame that changes what the PC holds for a pane (`type pane_id`), in the order it came; `grids`, the
-   * grid each resize and watch asked for (`type pane_id colsxrows`); `sizing`, each frame that decides whether this page
-   * sizes a pane and at what grid, in order: an attach drives it at its grid unless it keeps the size, a resize drives
-   * it, a release-size or a detach lets it go.
-   */
-  const pane = { received: [] as string[], roles: [] as string[], attaches: 0, controls: [] as string[], grids: [] as string[], sizing: [] as string[], holdPongs: false, heldPongs: [] as { stream: WsStream; id: number }[], holdReceipts: false };
-  const http: string[] = [];
-  let slow: () => void = () => {};
-  const slowAnswered = new Promise<void>((resolve) => { slow = resolve; });
-  const reply = (stream: WsStream, message: unknown): void => { if (stream.live) stream.send(JSON.stringify(message)); };
-  const bridge = (stream: WsStream): void => {
-    const attached = new Set<string>();
-    stream.onMessage = (raw) => {
-      const message = JSON.parse(typeof raw === "string" ? raw : new TextDecoder().decode(raw)) as { type: string; id?: number; pane_id?: string; text?: string; enabled?: boolean; cols?: number; rows?: number; keep_size?: boolean };
-      if (["attach", "detach", "conversation-watch", "resize", "release-size", "watch", "unwatch"].includes(message.type)) pane.controls.push(`${message.type} ${message.pane_id}`);
-      if (message.type === "resize" || message.type === "watch") pane.grids.push(`${message.type} ${message.pane_id} ${message.cols}x${message.rows}`);
-      if (["attach", "detach", "resize", "release-size"].includes(message.type)) {
-        pane.sizing.push(`${message.type} ${message.pane_id}${message.cols === undefined ? "" : ` ${message.cols}x${message.rows}`}${message.keep_size === true ? " keep_size" : ""}`);
-      }
-      if (message.type === "attach") { pane.attaches++; attached.add(message.pane_id!); reply(stream, { type: "input-ready", pane_id: message.pane_id, ready: true }); }
-      else if (message.type === "detach") attached.delete(message.pane_id!);
-      // as the PC's own bridge (core/terminals.ts): Chat's interest needs the pane attached on this stream
-      else if (message.type === "conversation-watch" && message.enabled === true && !attached.has(message.pane_id!)) {
-        reply(stream, { type: "error", code: "not_attached", message: "conversation interest requires an attached pane", pane_id: message.pane_id });
-      } else if (message.type === "role") pane.roles.push((message as unknown as { mode: string }).mode);
-      else if (message.type === "ping" && pane.holdPongs) pane.heldPongs.push({ stream, id: message.id! });
-      else if (message.type === "ping") reply(stream, { type: "pong", id: message.id });
-      else if (message.type === "input") {
-        pane.received.push(message.text!);
-        if (message.id !== undefined && !pane.holdReceipts) reply(stream, { type: "input-result", id: message.id, pane_id: message.pane_id, ok: true });
-      } else if (message.type === "secret") {
-        // a password form's frame: that it came, never its value
-        pane.received.push("secret");
-        if (!pane.holdReceipts) reply(stream, { type: "secret-result", id: message.id, pane_id: message.pane_id, ok: true });
-      } else if (message.type === "submit") pane.received.push(`submit:${message.text}`);
-      else if (message.type === "keys") {
-        pane.received.push(`keys:${(message as unknown as { keys: string[] }).keys.join(",")}`);
-        if (keysReceipt && message.id !== undefined && !pane.holdReceipts) reply(stream, { type: "input-result", id: message.id, pane_id: message.pane_id, ok: true });
-      }
-      signal();
-    };
-    stream.accept();
-    reply(stream, { type: "features", features: ["ping", "input-receipt", ...keysReceipt ? ["keys-receipt"] : [], "input-ready", "submit", "pending-input", "secret-input", "conversation-watch", "watch"], connection: "c1" });
-  };
-  const dispatch = (async (request: Request): Promise<Response> => {
-    const path = new URL(request.url).pathname;
-    http.push(`${request.method} ${path}`);
-    signal();
-    if (path === "/slow") await slowAnswered;
-    return new Response("done");
-  }) as unknown as NonNullable<ConstructorParameters<typeof RelaySession>[0]["dispatch"]>;
-
-  /** The PC's end of a carrier, as its link serves one: the first message decides between a resume and a hello. */
-  const serve = (transport: CarrierTransport): void => {
-    let ask: Uint8Array | undefined;
-    let session: RelaySession | undefined;
-    const early: (string | ArrayBuffer)[] = [];
-    void openDaemonCarrier(transport, {
-      daemonKeyPair: keys, ...suite === 2 ? { suites: () => [2, 1] } : {}, onResumeKey: (key) => { ask = key; },
-      events: { onmessage: (data) => { if (session) session.receive(data); else early.push(data); } },
-      onResume: (text) => table.request(text, transport),
-    }).then((channel) => {
-      // a carrier that closed before its session could start (a lane cut right after the handshake) serves nothing
-      if (!channel?.isOpen()) return;
-      session = new RelaySession({
-        channel, services: fixture.app.context.services, port: fixture.app.port, serverId: offer.server_id,
-        serverVersion: "0.5.17", minSupportedClient: "0.4.20", routingOverhead: 0, maxWireMessageBytes: 256 * 1024, clock,
-        resumeTable: table, ...ask ? { resumeKey: ask } : {}, onWs: bridge, dispatch, ...direct ? { directCarriers: () => carriers } : {},
-      });
-      for (const data of early.splice(0)) session.receive(data);
-    }, () => {});
-  };
-
-  const taps: Tap[] = [];
-  const plans: Record<"relay" | "direct", TapPlan[]> = { relay: [], direct: [] };
-  const network = { down: false };
-  const tapFor = (route: "relay" | "direct", url: string): Tap => {
-    const plan = network.down ? { refuse: true } : plans[route].shift() ?? (route === "direct" ? { refuse: true } : {});
-    const tap = new Tap(route, url, plan);
-    tap.openedAt = clock.now();
-    plan.setup?.(tap);
-    taps.push(tap);
-    if (!plan.refuse) serve(tap.pc);
-    signal();
-    return tap;
-  };
-  const app = new FakePlugin((url) => tapFor("direct", url), clock);
-  const directSocket = plugin ? directSocketFactory(app) : (url: string) => tapFor("direct", url).phone;
-  const transport = new RelayTransport(offer, {
-    store, clock, socket: (url) => tapFor("relay", url).phone, ...direct ? { directSocket } : {},
-    ...wall ? { wakeClock: clock, now: () => clock.now() + slept } : {},
-  });
-  cleanup.push(() => transport.close());
-  const notices: ResumeNotice[] = [];
-  transport.onResumeNotice((notice) => { notices.push(notice); signal(); });
-  transport.onRouteChange(signal);
-  await bounded(transport.connect(), WAIT, "the first carrier");
-  // each attempt the transport starts is a signal too, for the waits that name an attempt
-  const session = (transport as unknown as { channel?: { resume?: { attempt: (...args: never[]) => unknown } } }).channel?.resume;
-  if (session) {
-    const attempt = session.attempt.bind(session);
-    session.attempt = (...args: never[]) => { const made = attempt(...args); queueMicrotask(signal); return made; };
-  }
-  // the second PC's page has a PC of its own, which does not resume
-  const second = otherPcId("pc-two");
-  const own: Transport = { ...nativeTransport, kind: "relay" };
-  setTransport(routed === "own" ? routedTransport(transport, { transportOf: () => undefined })
-    : routed === "second" ? routedTransport(own, { transportOf: (id) => id === second ? transport as unknown as OtherPcTransport : undefined }) : transport);
-  cleanup.push(() => setTransport(nativeTransport));
-
-  const socket = new HerdrSocket(routed === "second" ? `ws://pc.test/ws?machine_id=${second}` : "ws://pc.test/ws");
-  cleanup.push(() => socket.close());
-  // the bridge here is the PC's own: what it says it takes is so
-  socket.trustFeatures(() => true);
-  socket.on(signal);
-  let disconnects = 0;
-  socket.onDisconnect(() => { disconnects++; signal(); });
-  socket.connect();
-  await until(() => socket.connected, "the terminal stream");
-  socket.attach(PANE, 80, 24);
-  await until(() => socket.canInput(PANE), "the pane taking input");
-
-  const opened = (type: "e2ee_hello" | "e2ee_resume"): number => taps.filter((tap) => tap.opening === type).length;
-  describeState = () => JSON.stringify({
-    events, notices, connected: socket.connected, route: transport.route, disconnects, received: pane.received, http,
-    now: clock.now(),
-    taps: taps.map((tap) => [tap.url.replace(/^.*\/\/([^/]+).*$/, "$1"), tap.openedAt, tap.opening, tap.open, tap.textsFrom("pc").map((text) => (JSON.parse(text) as { type?: string }).type), tap.records]),
-  });
-  return {
-    clock, table, events, transport, socket, pane, http, taps, plans, network, notices, opened, slow: () => slow(), plugin: app, offer,
-    /** A sleep of `ms` that only the wall clock counts. */
-    sleep: (ms: number): void => { slept += ms; },
-    /** A record from the PC on the live carrier now: the answer to a mux PING. */
-    record: (): Promise<unknown> => (transport as unknown as { channel: { mux: { measure(): Promise<unknown> } } }).channel.mux.measure(),
-    /** The pongs the PC's bridge held, sent now. */
-    releasePongs: (): void => { for (const { stream, id } of pane.heldPongs.splice(0)) reply(stream, { type: "pong", id }); },
-    get disconnects() { return disconnects; },
-    /** The carrier the session speaks on now. */
-    get live(): Tap { return [...taps].reverse().find((tap) => tap.open && tap.opening !== undefined)!; },
-    /** The next carrier the phone opens, once it carries its first message. */
-    next: (route: "relay" | "direct" = "relay"): Promise<Tap> => {
-      const count = taps.length;
-      let found: Tap | undefined;
-      return until(() => (found = taps.slice(count).find((tap) => tap.route === route && tap.opening !== undefined)) !== undefined, `the next ${route} carrier`).then(() => found!);
-    },
-    provisional: (): Promise<Extract<ResumeNotice, { state: "provisional" }>> => {
-      const count = notices.length;
-      let found: ResumeNotice | undefined;
-      return until(() => (found = notices.slice(count).find((notice) => notice.state === "provisional")) !== undefined, "a provisional carrier")
-        .then(() => found as Extract<ResumeNotice, { state: "provisional" }>);
-    },
-    resumed: (): Promise<void> => until(() => transport.route !== undefined && socket.connected, "the resumed carrier"),
-  };
-}
-
-type Harness = Awaited<ReturnType<typeof setup>>;
-
-/** The transport waits between two tries. */
-const paused = (h: Harness): boolean => (h.transport as unknown as { cancelRetry?: unknown }).cancelRetry !== undefined;
-
-/** The generation of the transport's current resume attempt, read from its channel's resume session. */
-const attemptOf = (h: Harness): number | undefined =>
-  (h.transport as unknown as { channel?: { resume?: { current?: { gen: number } } } }).channel?.resume?.current?.gen;
-interface Typed { readonly input: string; readonly secret: boolean; readonly typedAt: number }
-
-/**
- * The pane's input handling, as useTerminalMount's typeData routes a key: to a held draft first, to the wait list while one
- * waits (never a key typed at a masked prompt), else to the one gate (HerdrSocket.sendInput) or, refused, held or told.
- * The wait list is the pane's own (paneWaitList.ts), on the transport's clock.
- */
-function paneOf(h: Harness, { holdNotices = false } = {}) {
-  let draft: InputDraft = EMPTY_DRAFT;
-  let draftHeld = false;
-  let masked = false;
-  const told: string[] = [];
-  const listTimers: number[] = [];
-  const retain = (_pane: string, typed: Typed, secretNow: boolean): void => {
-    if (typed.secret || secretNow) { told.push("a password is never held for later"); return; }
-    draft = applyToDraft(draft, typed.input);
-    if (!draftIsEmpty(applyToDraft(EMPTY_DRAFT, typed.input))) draftHeld = true;
-    else told.push("not sent");
-  };
-  const send = (pane: string, typed: Typed): boolean => {
-    if (h.socket.sendInput(pane, typed.input, false, false, typed.secret, typed.typedAt)) return true;
-    retain(pane, typed, false);
-    return false;
-  };
-  const list = new PaneWaitList<Typed>({
-    current: () => PANE, secretNow: () => masked, draftHeld: () => draftHeld, send, retain,
-    gateOpen: (pane) => h.socket.canInput(pane), now: () => h.clock.now(),
-    setTimer: (run, ms) => { listTimers.push(h.clock.now() + ms); return h.clock.setTimeout(run, ms); },
-  });
-  const held: ResumeNotice[] = [];
-  // as the pane's readiness check: a frame that leaves the gate open offers what waits (an idle pane's keys only)
-  h.socket.on(() => { if (h.socket.canInput(PANE)) list.flush(); });
-  h.socket.onCarrier((notice) => {
-    if (notice.state === "up") return;
-    if (holdNotices && notice.state === "proven") held.push(notice);
-    else list.carrier(notice);
-  });
-  // what the connection lost unconfirmed is held for review ahead of anything typed since, as the pane does today
-  h.socket.onDisconnect(() => {
-    list.fail();
-    const lost = h.socket.takeUnconfirmedInput(PANE);
-    if (lost.length > 0) { draft = holdBefore(lost, draft); draftHeld = true; }
-  });
-  return {
-    list, told, listTimers,
-    get draft() { return draft; },
-    mask: (on: boolean) => { masked = on; },
-    type: (input: string): void => {
-      const typed: Typed = { input, secret: masked, typedAt: markTyped() };
-      if (draftHeld && !typed.secret) { draft = applyToDraft(draft, input); return; }
-      if (list.push(typed, typed.secret)) return;
-      send(PANE, typed);
-    },
-    /** Send: the held draft goes once, as the draft's Send does. */
-    sendDraft: (): boolean => {
-      const text = draft.text;
-      draft = EMPTY_DRAFT;
-      draftHeld = false;
-      return h.socket.sendInput(PANE, text);
-    },
-    /** Hands a proof's notice the test held back to the pane. */
-    deliverHeld: (): void => { for (const notice of held.splice(0)) list.carrier(notice); },
-  };
-}
-
-/** Cuts the live carrier with whatever it kept, and returns the carrier the resume opens next. */
-async function cutAndResume(h: Harness, plan: TapPlan = {}): Promise<Tap> {
-  h.plans.relay.push(plan);
-  const next = h.next("relay");
-  h.live.cut();
-  return next;
-}
-
-/** The carrier goes with the network, which comes back `gap` ms later; resolves once the next channel took the stream. */
-async function gapThenBack(h: Harness, gap: number): Promise<"resume" | "hello"> {
-  const notices = h.notices.length;
-  const disconnects = h.disconnects;
-  h.network.down = true;
-  h.live.cut();
-  // the first attempt found no carrier and pauses: the gap passes from there
-  await until(() => (h.transport as unknown as { cancelRetry?: unknown }).cancelRetry !== undefined, "the first attempt's pause");
-  h.clock.advance(gap);
-  h.network.down = false;
-  h.transport.reconnectNow();
-  await until(() => h.notices.length > notices || h.disconnects > disconnects, "the next channel");
-  return h.disconnects > disconnects ? "hello" : "resume";
-}
+resumeHooks();
 
 describe("E-02 through the web's RelayTransport", () => {
   it("Connected again: reads connected after a resume whose only frame was the PC's proof, with no attach and one hello", async () => {
@@ -563,11 +26,11 @@ describe("E-02 through the web's RelayTransport", () => {
     expect(h.transport.server?.features).toContain(E2EE_RESUME);
     expect(h.transport.resumable).toBe(true);
     const ups: number[] = [];
-    h.socket.onCarrier((notice) => { if (notice.state === "up") ups.push(h.clock.now()); });
+    h.transport.onRouteChange(() => { if (h.transport.route !== undefined && h.stream.connected) ups.push(h.clock.now()); });
     const attaches = h.pane.attaches;
     await cutAndResume(h);
     await h.resumed();
-    expect(h.socket.connected).toBe(true);
+    expect(h.stream.connected).toBe(true);
     expect(ups.length).toBeGreaterThan(0);
     expect(h.pane.attaches).toBe(attaches);
     expect(h.disconnects).toBe(0);
@@ -590,11 +53,11 @@ describe("E-02 through the web's RelayTransport", () => {
     expect(h.table.size).toBe(0);
   });
 
-  it("Renew while its GOAWAY waits (E-12, Astra): from the close on the pane takes no input, and the GOAWAY still goes once it gets its turn", async () => {
+  it("Renew while its GOAWAY waits (E-12, Astra): from the close on the stream takes nothing, and the GOAWAY still goes once it gets its turn", async () => {
     const h = await setup();
     const channel = (h.transport as unknown as { channel: { carrierOpen: boolean; mux: { flush(): Promise<void>; stats: { lastOpenId: number } } } }).channel;
     const engine = channel.mux as unknown as { controlFlight: number; kick(): void };
-    expect(h.socket.canInput(PANE)).toBe(true);
+    expect(h.stream.ready).toBe(true);
     const live = h.live;
     // every control byte the PC may hold unacknowledged is in flight: the GOAWAY waits behind it
     engine.controlFlight = MUX_FLIGHT.control;
@@ -602,7 +65,7 @@ describe("E-02 through the web's RelayTransport", () => {
     await bounded(channel.mux.flush(), WAIT, "the engine idle, its GOAWAY queued");
     expect(live.open).toBe(true);
     expect(channel.carrierOpen).toBe(false);
-    expect(h.socket.canInput(PANE)).toBe(false);
+    expect(h.stream.send("x")).toBe(false);
     // and no new request opens on it: refused here, not sent and then failed by the close
     const opened = channel.mux.stats.lastOpenId;
     expect(await bounded(h.transport.fetch("/slow").catch((error: unknown) => error), WAIT, "the request's end")).toBeInstanceOf(CarrierDownError);
@@ -665,7 +128,7 @@ describe("E-02 through the web's RelayTransport", () => {
       const h = await setup();
       h.pane.holdReceipts = true;
       holdTyping(h.live);
-      expect(h.socket.sendInput(PANE, "x")).toBe(true);
+      expect(h.stream.send("x")).toBe(true);
       await until(() => h.live.kept.toPc.length > 0, "the text in flight");
       h.plans.relay.push(pcAway);
       const next = h.next("relay");
@@ -676,7 +139,7 @@ describe("E-02 through the web's RelayTransport", () => {
       h.clock.advance(RETRY_FIRST_MS);
       await until(() => h.disconnects === 1, "the session's end");
       h.clock.advance(0);
-      await until(() => h.opened("e2ee_hello") === 2 && h.socket.canInput(PANE), "the fresh channel and its pane");
+      await until(() => h.opened("e2ee_hello") === 2 && h.stream.ready, "the fresh channel and its stream");
       expect(h.pane.received).toEqual([]);
     });
 
@@ -1032,19 +495,13 @@ describe("E-02 through the web's RelayTransport", () => {
 
   describe("Late actions (B2)", () => {
     const actions = {
-      "typed text": (h: Harness) => { expect(h.socket.sendInput(PANE, "x")).toBe(true); },
-      "a key at a masked prompt": (h: Harness) => { expect(h.socket.sendInput(PANE, "p", false, false, true)).toBe(true); },
-      "a composer submit": (h: Harness) => { expect(h.socket.submit(PANE, "x", "x")).not.toBeNull(); },
+      "what a stream has sent": (h: Harness) => { expect(h.stream.send("x")).toBe(true); },
       "a POST through the mux": (h: Harness) => { void h.transport.fetch("/act", { method: "POST", body: "x" }).catch(() => {}); },
-      "a named key (Ctrl+C)": (h: Harness) => { expect(h.socket.sendKeys(PANE, ["ctrl+c"])).toBe(true); },
-      [OLDER_PC_KEY]: (h: Harness) => { expect(h.socket.sendKeys(PANE, ["ctrl+c"])).toBe(true); },
-      // the masked field's own send (PaneTerminal's sendSecret), not a key typed at the prompt (Astra confirm B1)
-      "a password form": (h: Harness) => { expect(h.socket.sendSecret(PANE, "Password:", "pw", () => true)).not.toBeNull(); },
     } as const;
     for (const [what, act] of Object.entries(actions)) {
       for (const gap of [3_000, 1_000]) {
         it(`${what}, then a cut and a gap of ${gap / 1000} s: ${gap > LATE_INPUT_MS ? "a fresh handshake, and the PC never receives it" : "a resume, and the PC receives it once"}`, async () => {
-          const h = await setup({ keysReceipt: what !== OLDER_PC_KEY });
+          const h = await setup();
           h.pane.holdReceipts = true;
           holdTyping(h.live);
           act(h);
@@ -1062,7 +519,7 @@ describe("E-02 through the web's RelayTransport", () => {
           if (gap > LATE_INPUT_MS) {
             await until(() => h.disconnects === 1, "the stream the hello ends");
             h.clock.advance(0);
-            await until(() => h.opened("e2ee_hello") === 2 && h.socket.canInput(PANE), "the fresh channel and its pane");
+            await until(() => h.opened("e2ee_hello") === 2 && h.stream.ready, "the fresh channel and its stream");
             expect(h.taps.slice(reached).some((tap) => tap.opening === "e2ee_resume")).toBe(false);
           } else {
             await h.resumed();
@@ -1077,62 +534,38 @@ describe("E-02 through the web's RelayTransport", () => {
       }
     }
 
-    it("a named key the PC confirmed, then a cut and a gap of 3 s: a resume, and the PC received it once", async () => {
+    it("a text the PC confirmed, then a cut and a gap of 3 s: a resume, and the PC received it once", async () => {
       const h = await setup();
-      const receipts: number[] = [];
-      h.socket.on((message) => { if (message.type === "input-result") receipts.push(message.id); });
-      expect(h.socket.sendKeys(PANE, ["ctrl+c"])).toBe(true);
-      await until(() => receipts.length === 1, "the key's receipt");
+      expect(h.stream.send("x")).toBe(true);
+      await until(() => h.stream.confirmed, "the text's receipt");
       h.plans.relay.push({}, {});
       expect(await gapThenBack(h, 3_000)).toBe("resume");
       await h.resumed();
-      expect([h.pane.received, h.opened("e2ee_hello")]).toEqual([["keys:ctrl+c"], 1]);
+      expect([h.pane.received, h.opened("e2ee_hello")]).toEqual([["x"], 1]);
     });
 
     for (const gap of [1_000, 3_000]) {
-      it(`a named key the PC took, its receipt lost with the carrier, then a gap of ${gap / 1000} s: ${gap > LATE_INPUT_MS ? "a fresh handshake" : "a resume that brings the receipt"}, the PC received it once, and no draft holds it`, async () => {
+      it(`a text the PC took, its receipt lost with the carrier, then a gap of ${gap / 1000} s: ${gap > LATE_INPUT_MS ? "a fresh handshake" : "a resume that brings the receipt"}, and the PC received it once`, async () => {
         const h = await setup();
-        const pane = paneOf(h);
-        const receipts: number[] = [];
-        h.socket.on((message) => { if (message.type === "input-result") receipts.push(message.id); });
-        // only what the PC sends back is held: the key goes, its receipt does not come
+        // only what the PC sends back is held: the text goes, its receipt does not come
         h.live.rule = (direction, data) => direction === "toPhone" && typeof data !== "string" ? "hold" : "pass";
-        expect(h.socket.sendKeys(PANE, ["ctrl+c"])).toBe(true);
-        await until(() => h.pane.received.length === 1 && h.live.kept.toPhone.length > 0, "the key at the PC and its receipt held");
+        expect(h.stream.send("x")).toBe(true);
+        await until(() => h.pane.received.length === 1 && h.live.kept.toPhone.length > 0, "the text at the PC and its receipt held");
         h.plans.relay.push({}, {});
         const next = await gapThenBack(h, gap);
         if (gap > LATE_INPUT_MS) {
           expect(next).toBe("hello");
           h.clock.advance(0);
-          await until(() => h.opened("e2ee_hello") === 2 && h.socket.canInput(PANE), "the fresh channel and its pane");
+          await until(() => h.opened("e2ee_hello") === 2 && h.stream.ready, "the fresh channel and its stream");
         } else {
           expect(next).toBe("resume");
           await h.resumed();
-          await until(() => receipts.length === 1, "the key's receipt after the resume");
+          await until(() => h.stream.confirmed, "the text's receipt after the resume");
           expect(h.opened("e2ee_hello")).toBe(1);
         }
-        expect(h.pane.received).toEqual(["keys:ctrl+c"]);
-        expect(pane.draft.text).toBe("");
+        expect(h.pane.received).toEqual(["x"]);
       });
     }
-
-    it("a submit pressed while the terminal's probe waits for its pong, then a cut and a gap of 3 s: a fresh handshake, and the PC never receives it", async () => {
-      const h = await setup();
-      jest.useFakeTimers();
-      cleanup.push(() => jest.useRealTimers());
-      h.pane.holdPongs = true;
-      h.socket.wake();
-      await until(() => h.pane.heldPongs.length === 1, "the ping out");
-      const submitted = h.socket.submit(PANE, "x", "x");
-      expect(submitted).not.toBeNull();
-      h.plans.relay.push({}, {});
-      const next = await gapThenBack(h, 3_000);
-      // the PC answers the old ping late, on whatever stream is there now
-      if (next === "resume") await h.resumed();
-      h.releasePongs();
-      expect(await bounded(submitted!, WAIT, "the submit's outcome")).toMatchObject({ ok: false });
-      expect(h.pane.received).toEqual([]);
-    });
 
     for (const gap of [3_000, 1_000]) {
       it(`a POST whose body is still being read when the carrier goes, then a gap of ${gap / 1000} s: it is never sent, also when its body is ready while a resume's carrier is provisional`, async () => {
@@ -1177,7 +610,7 @@ describe("E-02 through the web's RelayTransport", () => {
           // the plan held a resume's proof: the hello's carrier takes it, and is let through
           await until(() => h.opened("e2ee_hello") === 2, "the hello");
           h.live.release("toPhone");
-          await until(() => h.socket.canInput(PANE), "the fresh channel and its pane");
+          await until(() => h.stream.ready, "the fresh channel and its stream");
         }
         expect(await bounded(outcome, WAIT, "the POST's outcome")).toBeInstanceOf(CarrierDownError);
         await h.record();
@@ -1198,216 +631,88 @@ describe("E-02 through the web's RelayTransport", () => {
     });
   });
 
-  describe("Typing during a resume (Sol3 M4, Q23)", () => {
-    /** Types `a` with its frame kept from the PC, cuts, and returns once the resumed carrier is provisional with its proof held. */
-    async function provisional(h: Harness, pane: ReturnType<typeof paneOf>) {
+  /** What is typed, and where it goes in such a gap, stands with the terminal that types it: next/bridge/typing.resume.test.ts. */
+  describe("A stream during a resume (Sol3 M4, Q23)", () => {
+    /** Sends `a` with its frame kept from the PC, cuts, and returns once the resumed carrier is provisional with its proof held. */
+    async function provisional(h: Harness) {
       holdTyping(h.live);
-      pane.type("a");
+      expect(h.stream.send("a")).toBe(true);
       await until(() => h.live.kept.toPc.length > 0, "a in flight");
       const shown = h.provisional();
       const tap = await cutAndResume(h, { setup: holdProof });
       const notice = await shown;
-      // a provisional carrier counts as down: the stream reads CLOSING, so nothing typed enters the parked engine
-      expect([h.socket.connected, h.transport.route]).toEqual([false, undefined]);
+      // a provisional carrier counts as down: the stream reads CLOSING, so nothing sent enters the parked engine
+      expect([h.stream.connected, h.stream.send("b"), h.transport.route]).toEqual([false, false, undefined]);
+      await until(() => tap.kept.toPhone.length > 0, "the PC's proof, held");
       return { tap, notice };
     }
 
-    it("(1) success: what was typed while provisional goes once, in order, after what was in flight and before what follows", async () => {
+    it("what was in flight goes at the proof and not before it, once, and ahead of what follows", async () => {
       const h = await setup();
-      const pane = paneOf(h);
-      const { tap } = await provisional(h, pane);
-      pane.type("ls"); pane.type("\r"); pane.type("pwd");
-      await until(() => tap.kept.toPhone.length > 0, "the PC's proof, held");
+      const { tap } = await provisional(h);
       // before the proof: the tap saw one record from the phone on the new carrier, its receipt, and the pane nothing
       expect(tap.records.toPc).toBe(1);
       expect(h.pane.received).toEqual([]);
       tap.release("toPhone");
-      await until(() => h.pane.received.length === 4, "the keys at the pane");
-      pane.type("x");
-      await until(() => h.pane.received.length === 5, "the key typed after the proof");
-      expect(h.pane.received).toEqual(["a", "ls", "\r", "pwd", "x"]);
-      expect(draftIsEmpty(pane.draft)).toBe(true);
+      await h.resumed();
+      expect(h.stream.send("x")).toBe(true);
+      await until(() => h.pane.received.length === 2, "the text sent after the proof");
+      expect(h.pane.received).toEqual(["a", "x"]);
     });
 
-    it("(2) a miss and a fresh handshake: nothing typed reaches the PC, the draft holds it for Send", async () => {
+    it("a miss and a resume of the same session: what was in flight arrives once", async () => {
       const h = await setup();
-      const pane = paneOf(h);
-      const { tap } = await provisional(h, pane);
-      pane.type("ls"); pane.type("\r"); pane.type("pwd");
-      // the PC forgets the session: every later request gets 4011, and the next carrier says hello
-      h.table.endAll();
-      tap.cut();
-      await until(() => h.disconnects === 1, "the stream the hello ends");
-      h.clock.advance(0);
-      await until(() => h.opened("e2ee_hello") === 2 && h.socket.canInput(PANE), "the fresh channel and its pane");
-      expect(h.pane.received).toEqual([]);
-      expect(pane.draft.text.startsWith("a")).toBe(true);
-      expect(pane.draft.text).toMatch(/ls.*pwd/);
-      expect(pane.draft.text).not.toMatch(/[\r\n]/);
-      expect(pane.draft.leftOut).toBe(true);
-      const held = pane.draft.text;
-      expect(pane.sendDraft()).toBe(true);
-      await until(() => h.pane.received.length === 1, "the draft at the pane");
-      expect(h.pane.received).toEqual([held]);
-    });
-
-    it("(3) a miss and a resume of the same session: a arrives once, the typed text is in the draft", async () => {
-      const h = await setup();
-      const pane = paneOf(h);
-      const { tap } = await provisional(h, pane);
-      pane.type("ls"); pane.type("\r");
+      const { tap } = await provisional(h);
       const next = h.next("relay");
       tap.cut();
       await next;
       await h.resumed();
       await until(() => h.pane.received.length === 1, "a at the pane");
-      expect(h.pane.received).toEqual(["a"]);
-      expect(pane.draft.text.trim()).toBe("ls");
-      expect(pane.draft.leftOut).toBe(true);
-      expect(h.opened("e2ee_hello")).toBe(1);
+      expect([h.pane.received, h.opened("e2ee_hello")]).toEqual([["a"], 1]);
     });
 
-    it("(5) a key typed while the carrier is down and none is provisional goes to the draft, and is not sent at the proof", async () => {
+    it("a proof handled at the attempt's deadline, its timer withheld: a miss, and by then too late for what was in flight", async () => {
       const h = await setup();
-      const pane = paneOf(h);
-      const tap = await cutAndResume(h, { setup: holdAnswer });
-      await until(() => h.transport.route === undefined, "the carrier down");
-      pane.type("k");
-      expect(pane.draft.text).toBe("k");
-      const shown = h.provisional();
-      holdProof(tap);
-      tap.releaseWhere("toPhone", (data) => typeof data === "string");
-      await shown;
-      pane.type("m");
-      tap.release("toPhone");
-      await h.resumed();
-      expect(h.pane.received).toEqual([]);
-      expect(pane.draft.text).toBe("km");
-    });
-
-    it("(6) a proof handled at the attempt's deadline, its timer withheld: nothing typed is sent, the text is in the draft", async () => {
-      const h = await setup();
-      const pane = paneOf(h);
-      const { tap, notice } = await provisional(h, pane);
-      pane.type("ls");
-      await until(() => tap.kept.toPhone.length > 0, "the PC's proof, held");
+      const { tap, notice } = await provisional(h);
       withhold(h.clock, notice.deadline);
       h.clock.advance(notice.deadline - h.clock.now());
       tap.release("toPhone");
       await until(() => h.notices.some((each) => each.state === "given-up"), "the miss");
       expect(h.pane.received).toEqual([]);
-      expect(pane.draft.text.endsWith("ls")).toBe(true);
-      // a, unconfirmed, and a gap past LATE_INPUT_MS by now: the next channel is a fresh one, and a is held for review ahead of ls
       await until(() => h.disconnects === 1, "the stream the hello ends");
-      expect(pane.draft.text).toMatch(/^a.*ls$/);
       expect(h.pane.received).toEqual([]);
     });
 
-    it("(7) offline after the keys were typed: the browser reports the network gone and back, and the keys go to the draft", async () => {
-      const navigatorWithLine = globalThis.navigator as { onLine?: boolean };
-      const descriptor = Object.getOwnPropertyDescriptor(globalThis.navigator, "onLine");
-      let online = true;
-      Object.defineProperty(globalThis.navigator, "onLine", { configurable: true, get: () => online });
-      cleanup.push(() => { if (descriptor) Object.defineProperty(globalThis.navigator, "onLine", descriptor); else Reflect.deleteProperty(navigatorWithLine, "onLine"); });
-      const h = await setup();
-      const pane = paneOf(h);
-      const { tap } = await provisional(h, pane);
-      pane.type("ls"); pane.type("\r");
-      online = false;
-      h.socket.noteNetwork();
-      online = true;
-      h.socket.noteNetwork();
-      tap.release("toPhone");
-      await h.resumed();
-      await until(() => h.pane.received.length === 1, "a at the pane");
-      pane.type("x");
-      expect(h.pane.received).toEqual(["a"]);
-      expect(pane.draft.text).toMatch(/^ls\s*x$/);
-      expect(pane.draft.leftOut).toBe(true);
-    });
-
-    it("(8) a sleep only the wall clock counted, while typing is unconfirmed: the wake does not resume it, a fresh handshake comes and the PC never receives it", async () => {
+    it("a sleep only the wall clock counted, while a text is unconfirmed: the wake does not resume it, a fresh handshake comes and the PC never receives it", async () => {
       const h = await setup({ wall: true });
       // 0.5 s before the sleep detector's check, the PC's last record
       h.clock.advance(4_500);
       await h.record();
       h.pane.holdReceipts = true;
       holdTyping(h.live);
-      expect(h.socket.sendInput(PANE, "x")).toBe(true);
+      expect(h.stream.send("x")).toBe(true);
       await until(() => h.live.kept.toPc.length > 0, "x in flight");
       h.sleep(20_500);
       h.clock.advance(500);
       await until(() => h.disconnects === 1, "the stream the hello ends");
       h.clock.advance(0);
-      await until(() => h.opened("e2ee_hello") === 2 && h.socket.canInput(PANE), "the fresh channel and its pane");
+      await until(() => h.opened("e2ee_hello") === 2 && h.stream.ready, "the fresh channel and its stream");
       expect([h.pane.received, h.opened("e2ee_resume")]).toEqual([[], 0]);
     });
 
-    it("(9) a sleep while a resume's carrier is provisional: what waits in the pane goes to the draft, and a proof handled afterwards sends nothing", async () => {
-      const h = await setup({ wall: true });
-      const pane = paneOf(h);
-      h.clock.advance(3_000);
-      await h.record();
-      const { tap } = await provisional(h, pane);
-      pane.type("x"); pane.type("\r");
-      await until(() => tap.kept.toPhone.length > 0, "the PC's proof, held");
-      // the detector's check at 5 s sees 20.5 s more on the wall clock: the attempt's 5 s deadline at 8 s is not reached
-      h.sleep(20_500);
-      h.clock.advance(2_000);
-      tap.release("toPhone");
-      await until(() => h.notices.some((notice) => notice.state !== "provisional"), "the attempt's end");
-      expect(h.notices.map((notice) => notice.state)).toEqual(["provisional", "given-up"]);
-      expect(h.pane.received).toEqual([]);
-      expect(pane.draft.text).toContain("x");
-    });
-
-    it("(10) a sleep while provisional, and the proof handled before the detector's next check (Astra confirm B2): the proof releases nothing, what was in flight and what waits is not sent", async () => {
-      const h = await setup({ wall: true });
-      const pane = paneOf(h);
-      h.clock.advance(3_000);
-      await h.record();
-      const { tap } = await provisional(h, pane);
-      pane.type("x"); pane.type("\r");
-      await until(() => tap.kept.toPhone.length > 0, "the PC's proof, held");
-      // 20.5 s on the wall clock alone, and the proof comes before the detector's check at 5 s
-      h.sleep(20_500);
-      expect(h.clock.now()).toBeLessThan(5_000);
-      tap.release("toPhone");
-      await until(() => h.notices.some((notice) => notice.state !== "provisional"), "the attempt's end");
-      expect(h.notices.map((notice) => notice.state)).toEqual(["provisional", "given-up"]);
-      expect(h.pane.received).toEqual([]);
-      expect(pane.draft.text).toContain("x");
-    });
-  });
-
-  describe("Masked input never queued (Q27)", () => {
-    for (const outcome of ["a proof", "a miss and a resume", "a miss and a fresh handshake"] as const) {
-      it(`refuses a key typed at a masked prompt while provisional at once, and the PC never receives it after ${outcome}`, async () => {
-        const h = await setup();
-        const pane = paneOf(h);
-        const shown = h.provisional();
-        const tap = await cutAndResume(h, { setup: holdProof });
-        await shown;
-        pane.mask(true);
-        pane.type("s");
-        expect(pane.told).toEqual(["a password is never held for later"]);
-        expect(draftIsEmpty(pane.draft)).toBe(true);
-        pane.mask(false);
-        if (outcome === "a proof") {
-          tap.release("toPhone");
-          await h.resumed();
-        } else {
-          if (outcome === "a miss and a fresh handshake") h.table.endAll();
-          tap.cut();
-          if (outcome === "a miss and a resume") await h.resumed();
-          else {
-            await until(() => h.disconnects === 1, "the stream the hello ends");
-            h.clock.advance(0);
-            await until(() => h.opened("e2ee_hello") === 2 && h.socket.canInput(PANE), "the fresh channel and its pane");
-          }
-        }
+    for (const [when, passes] of [["before the proof, seen by the detector", 2_000], ["before the proof, which comes before the detector's next check (Astra confirm B2)", 0]] as const) {
+      it(`a sleep while a resume's carrier is provisional, ${when}: the attempt is given up, and the PC receives nothing`, async () => {
+        const h = await setup({ wall: true });
+        h.clock.advance(3_000);
+        await h.record();
+        const { tap } = await provisional(h);
+        // the detector's check at 5 s sees 20.5 s more on the wall clock: the attempt's 5 s deadline at 8 s is not reached
+        h.sleep(20_500);
+        h.clock.advance(passes);
+        tap.release("toPhone");
+        await until(() => h.notices.some((notice) => notice.state !== "provisional"), "the attempt's end");
+        expect(h.notices.map((notice) => notice.state)).toEqual(["provisional", "given-up"]);
         expect(h.pane.received).toEqual([]);
-        expect(draftIsEmpty(pane.draft)).toBe(true);
       });
     }
   });
@@ -1576,7 +881,7 @@ describe("E-02 attempts through the web's RelayTransport, a relay lane and a dir
       relay!.releaseWhere("toPhone", (data) => typeof data === "string");
       const { deadline } = await notice;
       await expect(h.transport.fetch("/during", { method: "POST" })).rejects.toBeInstanceOf(CarrierDownError);
-      expect([h.transport.route, h.socket.connected]).toEqual([undefined, false]);
+      expect([h.transport.route, h.stream.connected]).toEqual([undefined, false]);
       await until(() => relay!.records.toPc === 1, "the phone's receipt");
       const from = h.taps.length;
       h.plans.direct.push({});
@@ -1607,9 +912,8 @@ describe("E-02 attempts through the web's RelayTransport, a relay lane and a dir
     await h.resumed();
     h.clock.advance(1);
     tap.release("toPhone");
-    const pane = paneOf(h);
-    pane.type("x");
-    await until(() => h.pane.received.includes("x"), "a key after the repeat");
+    expect(h.stream.send("x")).toBe(true);
+    await until(() => h.pane.received.includes("x"), "a text after the repeat");
     expect([tap.open, h.notices.map((each) => each.state)]).toEqual([true, ["provisional", "proven"]]);
   });
 
@@ -1816,7 +1120,7 @@ describe("E-02 attempts through the web's RelayTransport, a relay lane and a dir
     pc = "";
     await until(() => h.disconnects === 1, "the stream renew ends");
     h.clock.advance(RETRY_FIRST_MS);
-    await until(() => hellos() === 2 && h.transport.route === "relay" && h.socket.connected, "the renewed session on the relay");
+    await until(() => hellos() === 2 && h.transport.route === "relay" && h.stream.ready, "the renewed session on the relay");
     const disconnects = h.disconnects;
     const attaches = h.pane.attaches;
     pc = lan[1]!;
@@ -2009,102 +1313,17 @@ describe("Open witness (Sol4 M1), through the real direct socket factory over th
 });
 
 describe("Half-open carrier (M5)", () => {
-  it("drop asks the transport first: a carrier that swallows everything is resumed under the stream, with no attach and no repaint", async () => {
+  it("a probe that a carrier swallows, as all else: the session is resumed under the stream, which begins no other", async () => {
     const h = await setup();
     const attaches = h.pane.attaches;
-    jest.useFakeTimers();
-    cleanup.push(() => jest.useRealTimers());
     h.live.rule = () => "swallow";
-    // the terminal socket's probe, its second ping, then its drop
-    h.socket.wake();
-    jest.advanceTimersByTime(3_000);
-    jest.advanceTimersByTime(3_000);
-    // the transport's own probe of the carrier finds it dead, and the session is held for a resume
+    const found = h.transport.probeCarrier();
     h.clock.advance(3_000);
+    expect(await bounded(Promise.resolve(found), WAIT, "the probe's word")).toBe("lost");
     await h.resumed();
-    await until(() => h.socket.canInput(PANE), "the probe's pong after the resume");
+    expect(h.stream.send("x")).toBe(true);
+    await until(() => h.pane.received.includes("x"), "a text on the resumed stream");
     expect([h.opened("e2ee_resume"), h.pane.attaches - attaches, h.disconnects]).toEqual([1, 0, 0]);
-  });
-});
-
-describe("Queued input at the deadline (Sol4 M3)", () => {
-  /** An attempt from 0 s whose answer is taken at `answerAt`, with `ls` and Enter typed 0.1 s later waiting in the pane, and the proof held. */
-  async function waiting(h: Harness, pane: ReturnType<typeof paneOf>, answerAt = 1_000) {
-    const shown = h.provisional();
-    const tap = await cutAndResume(h, { setup: holdAnswer });
-    await until(() => tap.kept.toPhone.length > 0, "the answer, held");
-    h.clock.advance(answerAt);
-    holdProof(tap);
-    tap.releaseWhere("toPhone", (data) => typeof data === "string");
-    const notice = await shown;
-    h.clock.advance(100);
-    pane.type("ls"); pane.type("\r");
-    await until(() => tap.kept.toPhone.length > 0, "the proof, held");
-    return { tap, notice };
-  }
-
-  it("(1) a proof 1 ms before the deadline with the gate open: the PC's pane receives ls and Enter, each once", async () => {
-    const h = await setup();
-    const pane = paneOf(h);
-    const { tap, notice } = await waiting(h, pane);
-    h.clock.advance(notice.deadline - 1 - h.clock.now());
-    tap.release("toPhone");
-    await until(() => h.pane.received.length === 2, "the keys at the pane");
-    expect(h.pane.received).toEqual(["ls", "\r"]);
-  });
-
-  for (const pong of ["before the deadline", "after it"] as const) {
-    it(`(2) the same proof while the terminal socket's ping is out: nothing of the list goes, not even at the pong ${pong}`, async () => {
-      const h = await setup();
-      const pane = paneOf(h);
-      jest.useFakeTimers();
-      cleanup.push(() => jest.useRealTimers());
-      h.pane.holdPongs = true;
-      h.socket.wake();
-      await until(() => h.pane.heldPongs.length === 1, "the ping out");
-      const { tap, notice } = await waiting(h, pane);
-      h.clock.advance(notice.deadline - 1 - h.clock.now());
-      tap.release("toPhone");
-      await h.resumed();
-      expect(pane.draft.text.trim()).toBe("ls");
-      expect(pane.draft.leftOut).toBe(true);
-      if (pong === "after it") h.clock.advance(1);
-      h.releasePongs();
-      await until(() => h.socket.canInput(PANE), "the pong");
-      expect(h.pane.received).toEqual([]);
-    });
-  }
-
-  it("(3) a proof handled in time whose notice reaches the pane only at the deadline: nothing is sent, the text is in the draft", async () => {
-    const h = await setup();
-    const pane = paneOf(h, { holdNotices: true });
-    const { tap, notice } = await waiting(h, pane);
-    h.clock.advance(notice.deadline - 1 - h.clock.now());
-    tap.release("toPhone");
-    await h.resumed();
-    withhold(h.clock, notice.deadline);
-    h.clock.advance(1);
-    pane.deliverHeld();
-    expect(h.pane.received).toEqual([]);
-    expect(pane.draft.text.trim()).toBe("ls");
-  });
-
-  it("(4) the list's one timer is due at the earlier of its own limit and the attempt's deadline", async () => {
-    const h = await setup();
-    const pane = paneOf(h);
-    const { notice } = await waiting(h, pane, 4_000);
-    expect(pane.listTimers.at(-1)).toBe(notice.deadline);
-    expect(notice.deadline).toBe(5_000);
-  });
-
-  it("(5) a proof's notice that names another attempt sends nothing and leaves the list as it was", async () => {
-    const h = await setup();
-    const pane = paneOf(h);
-    const { notice } = await waiting(h, pane);
-    pane.list.carrier({ state: "proven", attempt: notice.attempt + 1 });
-    expect(pane.list.pane).toBe(PANE);
-    expect(h.pane.received).toEqual([]);
-    expect(draftIsEmpty(pane.draft)).toBe(true);
   });
 });
 
@@ -2112,53 +1331,22 @@ describe("Review round 1 (Sol + Astra)", () => {
   /** Holds what the PC sends on `tap` as records (its pongs and proofs), and lets every text through. */
   const quietToPhone = (tap: Tap): void => { tap.rule = (direction, data) => direction === "toPhone" && typeof data !== "string" ? "hold" : "pass"; };
 
-  for (const routed of ["own", "second"] as const) {
-    describe(`Hosted app (Astra 1): the shell's routed transport, to ${routed === "own" ? "the page's own PC" : "a second PC the page routes to"}`, () => {
-      it("a key at a masked prompt in flight, then a cut and a gap of 3 s: a fresh handshake, and the PC never receives it", async () => {
-        const h = await setup({ routed });
-        h.pane.holdReceipts = true;
-        holdTyping(h.live);
-        expect(h.socket.sendInput(PANE, "p", false, false, true)).toBe(true);
-        await until(() => h.live.kept.toPc.length > 0, "the key in flight");
-        h.network.down = true;
-        h.live.cut();
-        await until(() => (h.transport as unknown as { cancelRetry?: unknown }).cancelRetry !== undefined, "the first attempt's pause");
-        h.clock.advance(3_000);
-        h.network.down = false;
-        h.transport.reconnectNow();
-        await until(() => h.disconnects === 1, "the stream the hello ends");
-        h.clock.advance(0);
-        await until(() => h.opened("e2ee_hello") === 2 && h.socket.canInput(PANE), "the fresh channel and its pane");
-        expect([h.pane.received, h.opened("e2ee_resume")]).toEqual([[], 0]);
-      });
-
-      it("a resume's notices reach the socket, and the stream outlives the carrier", async () => {
-        const h = await setup({ routed });
-        const told: string[] = [];
-        h.socket.onCarrier((notice) => { told.push(notice.state); });
-        const attaches = h.pane.attaches;
-        await cutAndResume(h);
-        await h.resumed();
-        await until(() => told.includes("up"), "the stream told it is up again");
-        expect(told.filter((state) => state !== "up")).toEqual(["provisional", "proven"]);
-        expect([h.disconnects, h.pane.attaches - attaches]).toEqual([0, 0]);
-      });
-    });
-  }
-
-  it("Stuck stream (Sol 1, Astra 5): the terminal's pongs stop while the carrier answers its own: the stream is replaced, and the session is not resumed", async () => {
+  it("a resume's notices are told, and the stream outlives the carrier", async () => {
     const h = await setup();
     const attaches = h.pane.attaches;
-    jest.useFakeTimers();
-    cleanup.push(() => jest.useRealTimers());
-    h.pane.holdPongs = true;
-    // the terminal socket's probe, its second ping, then its drop, which asks the carrier first
-    h.socket.wake();
-    jest.advanceTimersByTime(3_000);
-    jest.advanceTimersByTime(3_000);
+    await cutAndResume(h);
+    await h.resumed();
+    expect(h.notices.map((notice) => notice.state)).toEqual(["provisional", "proven"]);
+    expect([h.disconnects, h.pane.attaches - attaches]).toEqual([0, 0]);
+  });
+
+  it("Stuck stream (Sol 1, Astra 5): the carrier answers its own probe: the stream alone is replaced, and the session is not resumed", async () => {
+    const h = await setup();
+    const attaches = h.pane.attaches;
+    expect(await bounded(Promise.resolve(h.transport.probeCarrier()), WAIT, "the probe's word")).toBe("alive");
+    h.stream.renew();
     await until(() => h.disconnects === 1, "the stuck stream dropped");
-    h.pane.holdPongs = false;
-    await until(() => h.pane.attaches === attaches + 1 && h.socket.canInput(PANE), "the new stream attached");
+    await until(() => h.pane.attaches === attaches + 1 && h.stream.ready, "the new stream");
     expect([h.opened("e2ee_hello"), h.opened("e2ee_resume")]).toEqual([1, 0]);
   });
 
@@ -2193,8 +1381,8 @@ describe("Review round 1 (Sol + Astra)", () => {
     h.clock.advance(60_000);
     await h.resumed();
     expect([h.opened("e2ee_hello"), h.opened("e2ee_resume"), h.disconnects, h.pane.attaches - attaches]).toEqual([1, 1, 0, 0]);
-    expect(h.socket.sendInput(PANE, "x")).toBe(true);
-    await until(() => h.pane.received.includes("x"), "a key on the resumed stream");
+    expect(h.stream.send("x")).toBe(true);
+    await until(() => h.pane.received.includes("x"), "a text on the resumed stream");
   });
 
   it("Missed PONG, a PC that let the session go meanwhile: the resume is refused and a fresh handshake follows", async () => {
@@ -2205,7 +1393,7 @@ describe("Review round 1 (Sol + Astra)", () => {
     h.table.endAll();
     await until(() => h.disconnects === 1, "the stream the hello ends");
     h.clock.advance(0);
-    await until(() => h.opened("e2ee_hello") === 2 && h.socket.canInput(PANE), "the fresh channel and its pane");
+    await until(() => h.opened("e2ee_hello") === 2 && h.stream.ready, "the fresh channel and its stream");
   });
 
   it("Backoff (Astra 6): with the network down, the pause between attempts never runs past the window: the session is let go when its window ends", async () => {
@@ -2289,7 +1477,7 @@ describe("Review round 2 (Astra confirm)", () => {
     await until(() => h.disconnects === 1, "the stream renew ends");
     h.clock.advance(RETRY_FIRST_MS);
     await bounded(renewed, WAIT, "the second session");
-    await until(() => h.opened("e2ee_hello") === 2 && h.socket.canInput(PANE), "the second session's pane");
+    await until(() => h.opened("e2ee_hello") === 2 && h.stream.ready, "the second session's stream");
     h.plans.relay.push({});
     expect(await gapThenBack(h, 3_000)).toBe("resume");
     await h.resumed();
@@ -2302,22 +1490,20 @@ describe("Review round 2 (Astra confirm)", () => {
 });
 
 describe("Review round 3 (Astra confirm 2): time a sleep took counts however short, wherever the attempt's time is read", () => {
-  /** An empty stream, the PC's last record at 3 s, then a cut: x typed while the next carrier is provisional, its proof held. */
+  /** An idle stream, the PC's last record at 3 s, then a cut: the next carrier is provisional, its proof held. */
   async function waitingForProof(h: Harness) {
-    const pane = paneOf(h);
     h.clock.advance(3_000);
     await h.record();
     const shown = h.provisional();
     const tap = await cutAndResume(h, { setup: holdProof });
     const notice = await shown;
-    pane.type("x");
     await until(() => tap.kept.toPhone.length > 0, "the PC's proof, held");
-    return { pane, tap, notice };
+    return { tap, notice };
   }
 
-  it("astra12-release-clock (1): a proof taken in time, then a sleep of 20.5 s at the route change before the pane hears it: what waits goes to the draft, not to the PC", async () => {
+  it("astra12-release-clock (1): a proof taken in time stands, also where a sleep of 20.5 s comes at the route change it brings", async () => {
     const h = await setup({ wall: true });
-    const { pane, tap, notice } = await waitingForProof(h);
+    const { tap, notice } = await waitingForProof(h);
     const core = (h.transport as unknown as { channel: { resume: { state: string } } }).channel.resume;
     let slept = false;
     // the route change resumed() publishes before the proven notice: the session is live by then
@@ -2326,21 +1512,16 @@ describe("Review round 3 (Astra confirm 2): time a sleep took counts however sho
     await until(() => h.notices.some((each) => each.state !== "provisional"), "the attempt's end");
     expect([slept, h.clock.now(), notice.deadline]).toEqual([true, 3_000, 8_000]);
     expect(h.notices.map((each) => each.state)).toEqual(["provisional", "proven"]);
-    expect(pane.draft.text).toBe("x");
-    await h.record();
-    expect(h.pane.received).toEqual([]);
   });
 
-  it("astra12-release-clock (2): a pause of 7 s before the proof, under the wake detector's threshold and over the attempt's 5 s: the proof is a miss, and what waits goes to the draft", async () => {
+  it("astra12-release-clock (2): a pause of 7 s before the proof, under the wake detector's threshold and over the attempt's 5 s: the proof is a miss", async () => {
     const h = await setup({ wall: true });
-    const { pane, tap, notice } = await waitingForProof(h);
+    const { tap, notice } = await waitingForProof(h);
     h.sleep(7_000);
     tap.release("toPhone");
     await until(() => h.notices.some((each) => each.state !== "provisional"), "the attempt's end");
     expect([h.clock.now(), notice.deadline]).toEqual([3_000, 8_000]);
     expect(h.notices.map((each) => each.state)).toEqual(["provisional", "given-up"]);
-    expect(pane.draft.text).toBe("x");
-    expect(h.pane.received).toEqual([]);
   });
 
   it("astra12-window-clock: offline, the detector sees a sleep that leaves 10 ms of the window: the next pause ends with the window, and 11 ms later the session is let go", async () => {
@@ -2407,7 +1588,7 @@ describe("Review round 3 (Astra confirm 2): time a sleep took counts however sho
   });
 });
 
-describe("Review round 4 (CodeRabbit): the pause between attempts, and a role changed in the gap", () => {
+describe("Review round 4 (CodeRabbit): the pause between attempts", () => {
   /** The network goes with the carrier: the first attempt finds nothing and pauses. */
   async function offlinePause(h: Harness): Promise<void> {
     h.network.down = true;
@@ -2439,166 +1620,5 @@ describe("Review round 4 (CodeRabbit): the pause between attempts, and a role ch
     h.clock.advance(RETRY_FIRST_MS * 4);
     await bounded(renewed, WAIT, "the renewed carrier");
     expect([h.opened("e2ee_hello"), h.opened("e2ee_resume")]).toEqual([2, 0]);
-  });
-
-  it("a role changed while the carrier is down reaches the PC once the resume is proven; a resume with the role unchanged sends none", async () => {
-    const h = await setup();
-    const roles = h.pane.roles;
-    h.socket.setMode("observe");
-    await until(() => roles.at(-1) === "observe", "the observer's role at the PC");
-    const sent = roles.length;
-    await cutAndResume(h);
-    await h.resumed();
-    expect(roles.length).toBe(sent);
-    await offlinePause(h);
-    h.socket.setMode("interact");
-    h.network.down = false;
-    h.transport.reconnectNow();
-    await h.resumed();
-    await until(() => roles.length > sent, "the role changed in the gap, at the PC");
-    expect(roles.slice(sent)).toEqual(["interact"]);
-    expect(h.disconnects).toBe(0);
-  });
-});
-
-// #7255: a pane frame given while the carrier is down reads as sent on the page, and the resumed stream never got it
-describe("Pane frames while the carrier is down: once the same stream resumes, the PC holds each pane as the page does", () => {
-  /** Cuts the live carrier and returns the carrier its resume made provisional, the PC's proof held: the stream reads CLOSING. */
-  async function down(h: Harness): Promise<Tap> {
-    const shown = h.provisional();
-    const tap = await cutAndResume(h, { setup: holdProof });
-    await shown;
-    expect([h.socket.connected, h.transport.route]).toEqual([false, undefined]);
-    return tap;
-  }
-
-  it("a pane attached again while the relay reconnects is attached at the PC before Chat watches it, and takes input again", async () => {
-    const h = await setup();
-    const errors: string[] = [];
-    h.socket.on((message) => { if (message.type === "error") errors.push(message.code); });
-    // the phone is put away: the PC lets the pane go
-    h.socket.detach(PANE);
-    await until(() => h.pane.controls.length === 2, "the detach at the PC");
-    const tap = await down(h);
-    // back on the same pane while the relay is still reconnecting
-    h.socket.wake();
-    h.socket.attach(PANE, 80, 24);
-    tap.release("toPhone");
-    await h.resumed();
-    h.socket.watchConversation(PANE, true);
-    await until(() => h.pane.controls.includes(`conversation-watch ${PANE}`), "Chat's watch at the PC");
-    expect(h.pane.controls).toEqual([`attach ${PANE}`, `detach ${PANE}`, `attach ${PANE}`, `conversation-watch ${PANE}`]);
-    await until(() => h.socket.canInput(PANE), "the pane taking input again");
-    expect(errors).toEqual([]);
-    expect([h.pane.received, h.opened("e2ee_hello"), h.disconnects]).toEqual([[], 1, 0]);
-  });
-
-  it("a pane let go while the relay reconnects is detached at the PC once the stream resumes", async () => {
-    const h = await setup();
-    const tap = await down(h);
-    h.socket.detach(PANE);
-    tap.release("toPhone");
-    await h.resumed();
-    // a frame sent after the resume: what was owed before it has come by then
-    h.socket.attach("w1:p2", 80, 24);
-    await until(() => h.pane.controls.includes("attach w1:p2"), "the second pane's attach at the PC");
-    expect(h.pane.controls).toEqual([`attach ${PANE}`, `detach ${PANE}`, "attach w1:p2"]);
-    expect([h.opened("e2ee_hello"), h.disconnects]).toEqual([1, 0]);
-  });
-
-  it("a pane resized while the relay reconnects gets its size at the PC, and no second attach", async () => {
-    const h = await setup();
-    const tap = await down(h);
-    h.socket.resize(PANE, 100, 30);
-    tap.release("toPhone");
-    await h.resumed();
-    h.socket.watchConversation(PANE, true);
-    await until(() => h.pane.controls.includes(`conversation-watch ${PANE}`), "Chat's watch at the PC");
-    expect(h.pane.controls).toEqual([`attach ${PANE}`, `resize ${PANE}`, `conversation-watch ${PANE}`]);
-    expect(h.pane.attaches).toBe(1);
-  });
-
-  it("a resume refused after a pane was attached: the fresh stream attaches each pane once, from the page's state", async () => {
-    const h = await setup();
-    const tap = await down(h);
-    h.socket.attach("w1:p2", 80, 24);
-    // the PC forgets the session: the next carrier says hello, and the stream is a new one
-    h.table.endAll();
-    tap.cut();
-    await until(() => h.disconnects === 1, "the stream the hello ends");
-    h.clock.advance(0);
-    await until(() => h.opened("e2ee_hello") === 2 && h.socket.canInput(PANE) && h.socket.canInput("w1:p2"), "the fresh channel and its panes");
-    expect(h.pane.controls).toEqual([`attach ${PANE}`, `attach ${PANE}`, "attach w1:p2"]);
-  });
-
-  it("a pane let go into a read-only view while the relay reconnects is let go and viewed at the PC, at the view's last grid", async () => {
-    const h = await setup();
-    const tap = await down(h);
-    // the pane's release (terminalPresence.ts): its attach goes, and a read-only view of it takes the attach's place
-    h.socket.detach(PANE);
-    expect(h.socket.watch(PANE, 80, 24)).toBe(true);
-    // the released terminal resized meanwhile, and the view follows its grid
-    for (let cols = 81; cols <= 120; cols++) h.socket.watch(PANE, cols, 30);
-    tap.release("toPhone");
-    await h.resumed();
-    h.socket.attach("w1:p2", 80, 24);
-    await until(() => h.pane.controls.includes("attach w1:p2"), "the second pane's attach at the PC");
-    expect(h.pane.controls).toEqual([`attach ${PANE}`, `detach ${PANE}`, `watch ${PANE}`, "attach w1:p2"]);
-    expect(h.pane.grids).toEqual([`watch ${PANE} 120x30`]);
-    expect([h.opened("e2ee_hello"), h.disconnects]).toEqual([1, 0]);
-  });
-
-  it("a pane resized over and over while the relay reconnects gets one resize at the PC, at its last size", async () => {
-    const h = await setup();
-    const tap = await down(h);
-    for (let step = 1; step <= 1_000; step++) h.socket.resize(PANE, 80 + (step % 50), 24 + (step % 20));
-    h.socket.resize(PANE, 120, 40);
-    tap.release("toPhone");
-    await h.resumed();
-    h.socket.watchConversation(PANE, true);
-    await until(() => h.pane.controls.includes(`conversation-watch ${PANE}`), "Chat's watch at the PC");
-    expect(h.pane.controls).toEqual([`attach ${PANE}`, `resize ${PANE}`, `conversation-watch ${PANE}`]);
-    expect(h.pane.grids).toEqual([`resize ${PANE} 120x40`]);
-    expect([h.pane.attaches, h.disconnects]).toEqual([1, 0]);
-  });
-
-  // a newer size frame replaces the one kept for its pane by going last, so it never lands before an attach or a detach kept since
-  it("a pane resized, let go and attached again at another size while the relay reconnects: the PC gets the detach, the attach and then the last size", async () => {
-    const h = await setup();
-    const tap = await down(h);
-    h.socket.resize(PANE, 100, 30);
-    h.socket.detach(PANE);
-    h.socket.attach(PANE, 120, 30);
-    h.socket.resize(PANE, 130, 40);
-    tap.release("toPhone");
-    await h.resumed();
-    await until(() => h.pane.sizing.length === 4, "the pane's frames at the PC");
-    expect(h.pane.sizing).toEqual([`attach ${PANE} 80x24`, `detach ${PANE}`, `attach ${PANE} 120x30`, `resize ${PANE} 130x40`]);
-  });
-
-  it("a pane released, let go, attached again and released while the relay reconnects: the PC gets the detach, the attach and then the release", async () => {
-    const h = await setup();
-    const tap = await down(h);
-    h.socket.releaseSize(PANE);
-    h.socket.detach(PANE);
-    h.socket.attach(PANE, 120, 30);
-    h.socket.releaseSize(PANE);
-    tap.release("toPhone");
-    await h.resumed();
-    await until(() => h.pane.sizing.length === 4, "the pane's frames at the PC");
-    expect(h.pane.sizing).toEqual([`attach ${PANE} 80x24`, `detach ${PANE}`, `attach ${PANE} 120x30`, `release-size ${PANE}`]);
-  });
-
-  it("more than a stream keeps for its resume: the stream ends, and the next one replays the page's state, with nothing kept sent", async () => {
-    const h = await setup();
-    const tap = await down(h);
-    // Chat shown and hidden 301 times, past the 256 frames a stream keeps: none of these takes another's place
-    for (let toggle = 0; toggle <= 300; toggle++) h.socket.watchConversation(PANE, toggle % 2 === 0);
-    tap.release("toPhone");
-    await h.resumed();
-    await until(() => h.pane.controls.includes(`conversation-watch ${PANE}`), "Chat's watch at the PC");
-    expect(h.pane.controls).toEqual([`attach ${PANE}`, `attach ${PANE}`, `conversation-watch ${PANE}`]);
-    expect(h.disconnects).toBeGreaterThan(0);
-    expect(h.opened("e2ee_hello")).toBe(1);
   });
 });

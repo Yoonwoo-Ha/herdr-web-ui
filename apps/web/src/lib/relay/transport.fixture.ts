@@ -1,7 +1,3 @@
-/** Today's consumers used by the bridge transport tests until the new terminal and resource readers cover them. */
+/** What the bridge's transport tests hold of the earlier client: its reader of a PC's files. It goes with that client. */
 export { useResourceUrlState } from "../useResourceUrl.ts";
 export type { ResourceUrlState } from "../useResourceUrl.ts";
-export { applyToDraft, draftIsEmpty, EMPTY_DRAFT, holdBefore, type InputDraft } from "../draft.ts";
-export { PaneWaitList } from "../paneWaitList.ts";
-export { otherPcId, routedTransport, type OtherPcTransport } from "./otherPcs.ts";
-export { HerdrSocket, markTyped } from "../ws.ts";

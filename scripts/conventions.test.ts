@@ -162,7 +162,7 @@ describe("what the browser loads", () => {
   /** The one folder of the browser's that hands itself to the new client (next/client/way.ts); scripts/next-boundary.test.ts holds the rest of what it imports. */
   const HANDS_IN = `${posix.dirname(within(web, "tsconfig.json"))}/`, isNew = (to: string): boolean => /^next\/(?:client|protocol)\//.test(to);
   const crossings = [...MAY_IMPORT.keys()].flatMap((own) =>
-    under([own], "**/*.{ts,tsx,mjs,js}").filter((file) => !/\.test\./.test(file)).flatMap((file) =>
+    under([own], "**/*.{ts,tsx,mjs,js}").filter((file) => !isTestCode(file)).flatMap((file) =>
       specifiers(file).filter(({ specifier }) => specifier.startsWith(".")).map(({ specifier, at }) => ({ own, to: leadsTo(file, specifier), at })))
       .filter(({ to, at }) => to !== own && !(at.startsWith(HANDS_IN) && isNew(to))));
   const refused = (own: string, to: string): boolean => !MAY_IMPORT.get(own)?.includes(to);
@@ -204,7 +204,7 @@ describe("what the browser loads", () => {
     importClosure(entries, source, (path) => path !== protocol, () => true).offenders;
 
   it(`imports only types from ${PROTOCOL}`, () => {
-    const browserEntries = under([web, site], "**/*.{mjs,js,ts,tsx}").filter((file) => !/\.test\./.test(file));
+    const browserEntries = under([web, site], "**/*.{mjs,js,ts,tsx}").filter((file) => !isTestCode(file));
     const repoSource = (path: string) => (existsSync(join(repo, path)) ? read(path) : undefined);
     fail(protocolValueLoads(browserEntries, repoSource),
       `Browser code imports only types from ${PROTOCOL}, which reads process.env at module load: write \`import type { … } from "…/${PROTOCOL}"\`, and put runtime constants the browser also needs in another ${shared}/ module (such as ${shared}/web-policy.ts).`);
