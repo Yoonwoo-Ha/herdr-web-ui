@@ -4,6 +4,7 @@ import qrcode from "qrcode-generator";
 import { stayOn, without } from "./alerts.ts";
 import { copy } from "./copy.ts";
 import { drawn, go, removed } from "./go.ts";
+import { useStands } from "./later.ts";
 import { SMALL, TOOL, useNow } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { isAway, isOn, ownOf, pcOf } from "./pcs.ts";
@@ -98,6 +99,8 @@ export function DevicesSettings({ pcs, watchOnly, ofAccount, load, children }: {
   /** Whether this device may do more than watch: as the PC has said since the page was opened, or the last time where it is off. */
   const [heard, setHeard] = useState<string | null>(null), isKnown = heard === own.address || (!own.brief && (own.connection === "off" || own.connection === "lost") && own.seen !== null);
   useEffect(() => { if (own.connection === "live") setHeard(own.address); }, [own.connection, own.address]);
+  // whoever may only watch is told nothing of the account, and where the PC is away nobody may be
+  useStands(ofAccount && (watchOnly || (own.connection !== "live" && own.connection !== "connecting")));
   const [devices, setDevices] = useState<PairedDevice[] | null>(null), [revokeAllLocal, setRevokeAllLocal] = useState(false);
   const [devError, setDevError] = useState<string | null>(null), [checking, setChecking] = useState(false), [pairedNote, setPairedNote] = useState<string | null>(null), [pairingSelf, setPairingSelf] = useState(false);
   const [renamingDev, setRenamingDev] = useState<Renaming | null>(() => typed);

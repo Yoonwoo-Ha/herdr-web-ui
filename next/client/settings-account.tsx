@@ -1,6 +1,7 @@
 import { Laptop, Smartphone, UserRound } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useAsks, wantSignIn } from "./asks.ts";
+import { useStands } from "./later.ts";
 import { PROVIDERS, w } from "./settings-account-words.ts";
 import { AlertBox, Badge, BTN, BTN_DANGER, BTN_PRIMARY, Card, Found, Row } from "./settings-parts.tsx";
 import { Sure } from "./sure.tsx";
@@ -51,6 +52,7 @@ export function AccountCard({ inAccount, changed: onChange, load = accountPage, 
   const [of, setOf] = useState<Account | null>(), [who, setWho] = useState<SignedIn | null>(), [lists, setLists] = useState<Lists | "failed" | null>(null), [isOlder, setOlder] = useState(false), [ends, setEnds] = useState<Ends | null>(null), [said, setSaid] = useState<Pick<Asks, "done" | "other"> & { /** The sign-in it was done for. */ was: string | undefined } | null>(null), by = useRef<string>(undefined);
   const [why, setWhy] = useState<Why | null>(null), [asks, setAsks] = useState<Asks | null>(null), [busy, setBusy] = useState(false), [adds, setAdds] = useState<"busy" | Waits | null>(null), wanted = useAsks().again, told = useRef(onChange), looks = useRef(0), shown = useRef<string>(undefined);
 
+  useStands(of !== undefined);
   // the same one through every news of the PC, which may come more often than somebody is asked about
   useEffect(() => { told.current = onChange; });
   const changed = useCallback((): void => told.current(), []);

@@ -45,6 +45,9 @@ const moveOf = (status: Partial<MoveStatus> = {}, revision = "one"): MovePlanRes
   { pane_id: "p3", cwd: "/home/me/shop", name: "Server", verdict: { kind: "busy", reason: "command_running", agent: null, command: "npm run dev" } }, { pane_id: "p4", cwd: null, name: null, verdict: { kind: "needs_you", agent: "pi" } },
 ] } });
 
+/** The time after which nobody waits for the settings any more (firstThat in next/client/later.ts) never comes: what comes then came for a reason. `neverLate` counts it. */
+const NEVER_LATE = `{ const had = setTimeout; globalThis.neverLate = 0; globalThis.setTimeout = (act, ms, ...given) => ms === 8000 ? (globalThis.neverLate += 1, 0) : had(act, ms, ...given); }`;
+
 export const SETTINGS_WAYS: Ways = {
   "the settings have the rows of today's that do something here, in their order and their fold": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
@@ -918,6 +921,45 @@ export const SETTINGS_WAYS: Ways = {
     await sheet(page).getByRole("button", { name: "Show dark themes" }).click();
     await choose("Tokyo Night");
     await has("tokyo-night", "charcoal");
+  } },
+
+  "who opens the settings by their address has them first, and then what lies under them": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const asked = (name: RegExp): boolean => pc.parts.some((path) => name.test(path)), devices = pc.hold(/\/settings-devices-/);
+    await page.addInitScript(NEVER_LATE);
+    await open("/settings/devices");
+    // the list of the pages is there, and the open one is asked for before anything of the terminal under it
+    await see(sheet(page).getByRole("link", { name: "PCs & devices" }));
+    await until(() => asked(/\/settings-devices-/));
+    equal(asked(/\/face-/), false);
+    devices();
+    await see(sheet(page).getByText("More settings"));
+    await until(() => asked(/\/face-/));
+    equal(await page.evaluate("globalThis.neverLate"), 1);
+    await sheet(page).getByRole("button", { name: "Close settings" }).click();
+    await see(page.locator("section.terminal .pane-canvas"));
+  } },
+
+  "a page of the settings that needs a part more has it before what lies under them": { ...DESKTOP, async walk({ pc, open }) {
+    pc.gone("question:q1");
+    const asked = (name: RegExp): number => pc.parts.findIndex((path) => name.test(path));
+    await open("/settings/usage");
+    await until(() => asked(/\/settings-accounts-/) >= 0 && asked(/\/face-/) >= 0);
+    ok(asked(/\/settings-accounts-/) < asked(/\/face-/));
+  } },
+
+  "who leaves the settings before they are here has what lies under them at once": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const devices = pc.hold(/\/settings-devices-/);
+    await page.addInitScript(NEVER_LATE);
+    await open("/settings/devices");
+    await see(sheet(page).getByRole("link", { name: "PCs & devices" }));
+    await until(() => pc.parts.some((path) => path.includes("/settings-devices-")));
+    await page.keyboard.press("Escape");
+    await gone(sheet(page));
+    await see(page.locator("section.terminal .pane-canvas"));
+    equal(await page.evaluate("globalThis.neverLate"), 1);
+    devices();
   } },
 
   "Ovis is installed as an app from the settings, only where the browser offers it": { ...DESKTOP, async walk({ page, pc, open }) {

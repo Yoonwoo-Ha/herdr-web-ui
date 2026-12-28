@@ -4,7 +4,7 @@ import { ownOf, pcOf } from "./pcs.ts";
 import { t } from "./words.ts";
 
 /** Why a PC is not reached, and what helps. It comes right after the first picture, and is here before a connection is lost. */
-export const useAway = later(() => import("./away.tsx"));
+export const useAway = later(() => import("./away.tsx"), "first");
 
 /** In place of a pane of `pc` that is not to be seen. Without one its address is of a PC that is not in the list, which is known once that is here. */
 export function None({ pcs, pc: named }: { pcs: readonly PcView[]; pc: PcView | undefined }) {

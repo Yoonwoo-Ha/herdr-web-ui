@@ -9,7 +9,7 @@ import { editThemes, themesNow } from "./settings-sync.ts";
 import { used } from "./used.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
 
-const useRules = later(() => import("./own-themes.ts"));
+const useRules = later(() => import("./own-themes.ts"), "first");
 
 /** The themes somebody brought along, as soon as their rules are here. */
 export function useBrought(): readonly OwnTheme[] {

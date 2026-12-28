@@ -73,7 +73,7 @@ async function forgetOld(place?: string): Promise<boolean> {
 }
 
 /** Says where words are that no box shows. */
-export const useLeft = later(() => import("./left.tsx"));
+export const useLeft = later(() => import("./left.tsx"), "first");
 /** Opens them, over the pane that they may go into. */
 export const ASK_UNSENT = "ovis:ask-unsent", askUnsent = (chat: string): void => { dispatchEvent(new CustomEvent(ASK_UNSENT, { detail: chat })); };
 

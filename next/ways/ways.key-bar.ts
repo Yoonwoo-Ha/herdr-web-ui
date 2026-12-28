@@ -30,6 +30,8 @@ export const KEY_BAR_WAYS: Ways = {
     await sheet(other).getByRole("link", { name: "Edit key bar" }).click();
     await see(sheet(other).getByRole("heading", { name: "Key bar", exact: true }));
     await until(() => sheet(other).getByRole("link", { name: "Back to settings" }).evaluate((one) => one === document.activeElement));
+    // the editor is a part of its own, and may come a moment after its page
+    await see(preview(other));
     deepEqual(await bar(other), LEAN);
     await chip(other, "Function keys", "Home").tap();
     deepEqual(await bar(other), [...LEAN, "Home"]);

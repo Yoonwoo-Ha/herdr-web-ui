@@ -3,7 +3,7 @@ import { later } from "./later.ts";
 import type { PcView } from "./pc.ts";
 import { shownOf, stoppedIn } from "./pcs.ts";
 
-const useStopped = later(() => import("./stopped.tsx"));
+const useStopped = later(() => import("./stopped.tsx"), "first");
 
 /** What a restart ended, to be started again: of all PCs, or of one terminal. It stays for what is to be said once nothing is offered any more. */
 export function Restarted({ pcs, pane, inList }: { pcs: readonly PcView[]; pane?: string; inList?: boolean }) {

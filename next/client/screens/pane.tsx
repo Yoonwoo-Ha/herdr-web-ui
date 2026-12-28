@@ -56,10 +56,10 @@ const PHONE = Math.min(screen.width, screen.height) < 500 && matchMedia("(pointe
 export interface FaceProps extends ScreenProps { pc: PcView; pane: Pane; front: boolean; behind: boolean; terminalStatus?: (text: string) => void; /** Where its terminal says what is wrong: null for nowhere now, and left out where that lies over the terminal. */ noticeAt?: HTMLElement | null | undefined; offer: ((choices: readonly Choice[]) => void) | undefined; ends: ((inSight: (() => boolean) | null) => void) | undefined }
 
 /** The engine that draws a terminal is as large as all the rest: it comes with the first terminal somebody opens. It is asked for with its letters as they begin to press: to read them takes about as long as a press. */
-export const useTerminal = later(() => import("../terminal/face.tsx"));
+export const useTerminal = later(() => import("../terminal/face.tsx"), "next");
 addEventListener("pointerdown", ({ target }) => { if ((target as Element).closest?.("a[href$='/terminal']:not([target])")) useTerminal.get().then(({ fontsReady }) => fontsReady(), () => {}); });
 /** What reads and draws a conversation. The list alone does without it; main.tsx fetches it at once where the page opens at a chat, and else after the list. */
-export const useChat = later(() => import("../chat/face.tsx"));
+export const useChat = later(() => import("../chat/face.tsx"), "next");
 /** A face that comes later. What stands there until then is where the chat says that it is read. */
 const arriving = <T,>(part: Later<T>, faceIn: (part: T) => ComponentType<FaceProps>, says: () => string) => function Arriving(given: FaceProps) {
   const here = part(), Face = here && faceIn(here);
