@@ -23,13 +23,13 @@ const parsed = (parse: (text: string) => unknown) => async (file: string): Promi
 };
 export const json = parsed(Bun.JSONC.parse), toml = parsed(Bun.TOML.parse), yaml = parsed(Bun.YAML.parse);
 
-/** What is in a folder, as long as there is room for more names. */
-async function inside(folder: string, room: { left: number }): Promise<{ folders: string[]; files: string[] }> {
+/** What is in a folder, as long as there is room for more names; `shows`: which of the hidden ones too. */
+async function inside(folder: string, room: { left: number }, shows?: (name: string) => boolean): Promise<{ folders: string[]; files: string[] }> {
   const found = { folders: [] as string[], files: [] as string[] };
   try {
     for await (const entry of await opendir(folder)) {
       if (room.left-- <= 0) break;
-      if (entry.name.startsWith(".")) continue;
+      if (entry.name.startsWith(".") && !shows?.(entry.name)) continue;
       if (!entry.isFile()) found.folders.push(join(folder, entry.name));
       if (!entry.isDirectory()) found.files.push(join(folder, entry.name));
     }
@@ -82,8 +82,38 @@ export async function skills(root: string, { deep = 1, named = false, told = nam
   return found;
 }
 
-/** The command files in `root`, and in its folders down to `deep`: `git/commit.md` is `git:commit`. */
-export async function files(root: string, { between = ":", deep = 4 }: { between?: string; deep?: number } = {}): Promise<Command[]> {
+/** What a pattern of whole paths means, among so many names at most: it may be one for the whole disk. */
+export async function matching(pattern: string): Promise<string[]> {
+  const parts = pattern.split(/[\\/]/), first = parts.findIndex((part) => /[*?[{]/.test(part)), glob = new Bun.Glob(pattern.replaceAll("\\", "/")), found: string[] = [], room = { left: NAMES };
+  // a hidden folder is meant only where the pattern says its dot
+  const hidden = parts.slice(first).filter((part) => part.startsWith(".")).map((part) => new Bun.Glob(part)), shows = (name: string): boolean => hidden.some((one) => one.match(name));
+  // one that goes any way down is followed until the names are used up
+  const deep = pattern.includes("**") ? Infinity : parts.length - first;
+  // a drive of Windows by its letter alone is the folder one is in there, and not its top
+  let at = [{ folder: `${parts.slice(0, first).join("/")}${first === 1 ? "/" : ""}`, above: [] as readonly string[] }];
+  for (let depth = 0; depth < deep && at.length > 0 && room.left > 0; depth++) {
+    const next: typeof at = [];
+    for (const { folder, above } of at) {
+      // a link may lead round in a circle; one beside the folder it leads to is a way of its own
+      const place = await realpath(folder).catch(() => null);
+      if (place === null || above.includes(place)) continue;
+      const { folders, files } = await inside(folder, room, shows);
+      found.push(...[...new Set([...folders, ...files])].filter((one) => glob.match(one.replaceAll("\\", "/"))));
+      next.push(...folders.map((one) => ({ folder: one, above: [...above, place] })));
+    }
+    at = next;
+  }
+  return found;
+}
+
+/** The skill that lies in this very folder, none where it is turned off or says nothing of itself; null where there is no file of one. */
+export async function skillAt(folder: string, { named, told, off }: Pick<Looks, "named" | "told"> & { off?: (folder: string) => boolean } = {}): Promise<Command[] | null> {
+  const top = await text(join(folder, "SKILL.md"));
+  return top === null ? null : off?.(folder) ? [] : read(top, basename(folder), named, told);
+}
+
+/** The command files in `root`, and in its folders down to `deep`: `git/commit.md` is `git:commit`. `named`, `told`, `off`: as with skills, of which some programs take such files too. */
+export async function files(root: string, { between = ":", deep = 4, named = false, told = named, off }: { between?: string; deep?: number } & Pick<Looks, "named" | "told" | "off"> = {}): Promise<Command[]> {
   const found: Command[] = [], seen = new Set<string>(), room = { left: NAMES };
   let folders = [{ at: root, before: "" }];
   for (let depth = 0; depth < deep; depth++) {
@@ -93,7 +123,7 @@ export async function files(root: string, { between = ":", deep = 4 }: { between
       if (place === null || seen.has(place)) continue;
       seen.add(place);
       const { folders: inner, files } = await inside(at, room);
-      for (const file of files) if (file.endsWith(".md")) { const top = await text(file); if (top !== null) found.push(...read(top, before + basename(file, ".md"))); }
+      for (const file of files) if (file.endsWith(".md") && !(typeof off === "function" ? off(file) : off?.has(file))) { const top = await text(file); if (top !== null) found.push(...read(top, before + basename(file, ".md"), named, told)); }
       next.push(...inner.map((folder) => ({ at: folder, before: `${before}${basename(folder)}${between}` })));
     }
     folders = next;
