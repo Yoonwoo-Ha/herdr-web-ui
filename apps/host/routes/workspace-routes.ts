@@ -17,7 +17,7 @@ import { agentFault, type AgentPayload } from "../panes/agent-launch.ts";
 import { chosenDirectory, createDirectory, expandedDirectory, listDirectories } from "../services/files/directories.ts";
 import { scopeToPolicy, type FileSafetyScope } from "../services/files/file-view.ts";
 import { FileSafetyError } from "../services/files/fs-safety.ts";
-import { HerdrError, paneClose, sessionSnapshot, tabCreate, tabMove, tabRename, workspaceCreate, workspaceMove, workspaceRename, worktreeCreate, worktreeList, worktreeOpen, worktreeRemove } from "../herdr/client.ts";
+import { HerdrError, paneClose, sessionSnapshot, tabCreate, tabMove, tabRename, workspaceCreate, workspaceMove, workspaceRename, wholeSnapshot, worktreeCreate, worktreeList, worktreeOpen, worktreeRemove } from "../herdr/client.ts";
 import { badRequest, conflictResponse, isJsonObject, jsonResponse, readJsonObject, setRequestRoute } from "../platform/http.ts";
 import { errorResponse, wordedHeaders } from "../herdr/worded-errors.ts";
 import { paneContext } from "../agents/common/pane-context.ts";
@@ -28,6 +28,22 @@ import { GITHUB_SIGN_IN_COMMAND, type GitHubSignInStarted } from "../../../packa
 import { inputController, ovisWriter } from "../terminal/input-ledger.ts";
 import { repoDiffResponse } from "../services/files/repo-diff.ts";
 import { repoLogResponse } from "../services/files/repo-log.ts";
+import { leavesNobody } from "../../../next/server/worktrees.ts";
+
+/**
+ * herdr deletes a worktree though somebody in another workspace is in it, as an agent that was moved there; the screens
+ * refuse that by the same function. Of all there are: Collie, whom sessionSnapshot leaves out, may be in it as well.
+ */
+async function refuseWhileInUse(workspaceId: string): Promise<void> {
+  const { workspaces, panes } = await wholeSnapshot();
+  const checkout = workspaces.find(({ workspace_id }) => workspace_id === workspaceId)?.worktree?.checkout_path;
+  // one that is no worktree herdr refuses in its own words
+  if (!checkout) return;
+  await leavesNobody(workspaceId, checkout, {
+    workspaces: workspaces.map(({ workspace_id: id, label: name, worktree }) => ({ id, name, folder: worktree?.checkout_path, panes: panes.flatMap((pane) => pane.workspace_id === id ? [pane.pane_id] : []) })),
+    panes: panes.map((pane) => ({ id: pane.pane_id, folder: pane.foreground_cwd || pane.cwd || "", shellIn: pane.cwd ?? undefined, given: pane.label || null, titled: pane.title || pane.terminal_title || null, agent: pane.agent ? { name: pane.display_agent || pane.agent } : null })),
+  }).catch((error: Error) => { throw new HerdrError("worktree_in_use", error.message, true); });
+}
 
 async function routeFolder(paneId: string | null, directory: string): Promise<string | Response> {
   if (!paneId && directory === "") return badRequest("missing_directory", "pane_id or directory query parameter is required");
@@ -476,6 +492,7 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
       }
       const confirmed = { ...(expected_checkout === undefined ? {} : { expected_checkout }), ...(expected_git_id === undefined ? {} : { expected_git_id }) };
       await sessions.mayEnd({ workspaceId: payload.workspace_id, group: false });
+      await refuseWhileInUse(payload.workspace_id);
       const removed = await worktreeRemove(payload.workspace_id, payload.force === true, undefined, Object.keys(confirmed).length === 0 ? undefined : confirmed);
       broadcastAll({ type: "session-changed" });
       return jsonResponse({ ok: true, path: removed.path, forced: removed.forced });

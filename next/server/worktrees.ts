@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { Change, Workspace, Worktree } from "../protocol/v1.ts";
 import { Refusal } from "./ask.ts";
 import { checkoutOf } from "./repos.ts";
-import { folderName, type Reading } from "./runtime.ts";
+import { folderName, type Found, type Reading } from "./runtime.ts";
 
 /** herdr-core knows no worktrees: git makes, lists and deletes them here, as herdr does it itself, at the same places and with the same names. */
 
@@ -130,8 +130,13 @@ export async function open(workspace: Workspace, path: string, workspaces: reado
   return (await shownIn(repository, workspaces)).get(path) ?? await under(repository, workspace, await opens(repository, path, found.branch === null ? folderName(path) : calledAfter(found.branch)));
 }
 
+/** What tells who is where: the screens have it from their runtime, and the route of the SDK from herdr. */
+interface Where {
+  workspaces: readonly Pick<Workspace, "id" | "name" | "panes" | "folder">[];
+  panes: readonly (Pick<Found, "id" | "folder" | "given" | "titled" | "shellIn"> & { agent: { name: string } | null })[];
+}
 /** Refuses where somebody in another workspace is in the checkout of this one, as an agent that was moved there: they would be left in a folder that is gone. */
-export async function leavesNobody(workspace: string, checkout: string, { workspaces, panes }: Pick<Reading, "workspaces" | "panes">): Promise<void> {
+export async function leavesNobody(workspace: string, checkout: string, { workspaces, panes }: Where): Promise<void> {
   const folder = await real(checkout), holds = async (at: string | undefined): Promise<boolean> => !!at && isIn(folder, await real(at));
   const inside = (await Promise.all(panes.map(async (pane) => await holds(pane.folder) || await holds(pane.shellIn) ? [pane] : []))).flat();
   const others = await Promise.all(workspaces.filter(({ id }) => id !== workspace).map(async (one) => {

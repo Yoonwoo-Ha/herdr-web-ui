@@ -548,7 +548,8 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Mach
  *         (worktree.open: an existing checkout as a workspace; already_open names the one it has)
  *  POST   /api/worktree/remove { workspace_id, force?, expected_checkout?, expected_git_id? } -> WorktreeRemoved
  *         (worktree.remove: deletes the checkout and closes its workspace, keeps the branch; a dirty checkout is
- *         refused without force: dirty_worktree_requires_force; a herdr-core server refuses a checkout other
+ *         refused without force: dirty_worktree_requires_force; one that somebody in another workspace is in, also with
+ *         force: worktree_in_use, whose message names them; a herdr-core server refuses a checkout other
  *         than the confirmed path and git identity: worktree_target_changed; 400 invalid_expected_checkout,
  *         invalid_expected_git_id when they are not an absolute path and a non-empty string)
  *  POST   /api/auth        { token }     -> 204 + Set-Cookie ovis_token (401 invalid_token on mismatch)

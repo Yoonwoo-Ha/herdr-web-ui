@@ -2194,6 +2194,35 @@ describe("workspace and discovery endpoints", () => {
     }
   }, 30_000);
 
+  it("deletes no worktree while somebody in another workspace is in it, also with force, and says who", async () => {
+    const { repo } = committedRepo("ovis-worktree-in-use-");
+    const parent = await workspaceCreate({ cwd: repo, label: "ovis-test-worktree-in-use" }), checkouts = `${repo}-checkouts`, checkout = join(checkouts, "feature"), owned = [parent.workspace.workspace_id];
+    const post = (path: string, body: unknown) => fetch(`${base()}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    try {
+      const opened = (await (await post("/api/worktree/create", { workspace_id: parent.workspace.workspace_id, branch: "ovis-test-in-use", path: checkout })).json()) as WorktreeOpened;
+      owned.push(opened.workspace_id);
+      const remove = (force: boolean) => post("/api/worktree/remove", { workspace_id: opened.workspace_id, force });
+      writeFileSync(join(checkout, "notes.md"), "kept nowhere else\n");
+      // its own shell stays there, and a second one goes to the other workspace
+      const second = await herdrRpc<{ root_pane: { pane_id: string } }>("tab.create", { workspace_id: opened.workspace_id, cwd: checkout, focus: false });
+      const moved = await herdrRpc<{ move_result: { pane: { pane_id: string } } }>("pane.move", { pane_id: second.root_pane.pane_id, destination: { type: "new_tab", workspace_id: parent.workspace.workspace_id }, focus: false });
+      for (const force of [true, false]) {
+        const refused = await remove(force);
+        expect(refused.status).toBe(404);
+        const { error } = (await refused.json()) as ApiError;
+        expect(error.code).toBe("worktree_in_use");
+        expect(error.message).toContain("ovis-test-worktree-in-use");
+        expect(existsSync(join(checkout, "notes.md"))).toBeTrue();
+      }
+      await herdrRpc("pane.close", { pane_id: moved.move_result.pane.pane_id });
+      expect((await remove(true)).status).toBe(200);
+      expect(existsSync(checkout)).toBeFalse();
+    } finally {
+      for (const id of owned.slice(1)) await herdrRpc("worktree.remove", { workspace_id: id, force: true }).catch(() => undefined);
+      try { await closeTestWorkspaces(owned); } finally { rmSync(checkouts, { recursive: true, force: true }); rmSync(repo, { recursive: true, force: true }); }
+    }
+  }, 30_000);
+
   it("hands the checkout the browser confirmed to the delete, so a core refuses one its workspace no longer names (#4211)", async () => {
     const asked: unknown[][] = [];
     const removing = spyOn(herdrClient, "worktreeRemove").mockImplementation(async (...args) => {

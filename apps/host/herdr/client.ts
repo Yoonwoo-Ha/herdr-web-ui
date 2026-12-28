@@ -161,6 +161,11 @@ export function snapshotProcessInfo(pane: PaneInfo): PaneProcessInfo | undefined
 }
 
 export async function sessionSnapshot(socketPath?: string, timeoutMs?: number): Promise<SessionSnapshot> {
+  return withoutLeftOut(await wholeSnapshot(socketPath, timeoutMs));
+}
+
+/** The same with what today's Ovis does not show, as Collie's workspace: for who has to know of everybody, as before a folder is deleted. */
+export async function wholeSnapshot(socketPath?: string, timeoutMs?: number): Promise<SessionSnapshot> {
   const result = await herdrRpc<{ snapshot: SessionSnapshot; process_infos?: Record<string, PaneProcessInfo> }>("session.snapshot", {}, socketPath, timeoutMs);
   const infos = result.process_infos;
   if (infos) {
@@ -171,7 +176,7 @@ export async function sessionSnapshot(socketPath?: string, timeoutMs?: number): 
   }
   // A legacy runtime may omit the separate agent roster entirely. Keep its
   // panes and process evidence intact without inventing an agent or status.
-  return withoutLeftOut(result.snapshot.agents == null ? { ...result.snapshot, agents: [] } : result.snapshot);
+  return result.snapshot.agents == null ? { ...result.snapshot, agents: [] } : result.snapshot;
 }
 
 /** One pane's metadata; an unknown pane rejects with herdr's `pane_not_found`. */
