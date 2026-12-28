@@ -635,6 +635,99 @@ const WAYS: Way[] = [
     same("How often it was begun and told", [heard().filter(({ hired }) => hired !== undefined).length, news().length], [1, 1]);
   } },
 
+  // nothing of Collie's: here is the one real runtime that is started anew under a page
+  { name: "19 a terminal that is open comes back by itself once its runtime was started anew, and an Enter from before asks first", env: { OVIS_COLLIE: "" }, async walk({ page, ovis, step }) {
+    const ran = (): string[] => { try { return readFileSync(join(ovis.home, "ran"), "utf8").split("\n").filter(Boolean); } catch { return []; } };
+    const type = async (what: string): Promise<void> => { await page.locator(".pane-terminal").click(); await page.keyboard.type(what); await page.keyboard.press("Enter"); };
+    step("a terminal is opened");
+    const { pane } = await (await fetch(`${ovis.url}/v1/layout`, { method: "POST", headers: { origin: ovis.url }, body: JSON.stringify({ do: "new_workspace", folder: join(ovis.home, "shop"), name: "가게" }) })).json() as { pane: string };
+    await page.goto(`${ovis.url}/pane/${encodeURIComponent(pane)}/terminal`);
+    await until(async () => /[$#]/.test(await page.locator("section.terminal").innerText()), "its prompt");
+    await type("echo before $$ >> ~/ran");
+    await until(() => ran().length === 1, "the first command has run");
+    await page.evaluate("globalThis.same = true");
+    step("the runtime is started anew");
+    await ovis.runtimeAnew(runtime === "herdr" ? async () => {
+      await see(page.getByText("herdr가 꺼져 있어요. PC에서 herdr를 시작하세요."), "that herdr is not running");
+      await type("echo away >> ~/ran");
+    } : async () => {});
+    if (runtime === "herdr") {
+      const now = page.getByRole("button", { name: "지금 입력", exact: true });
+      await until(async () => await now.isVisible() || ran().length > 1, "the question about what was typed", 30_000);
+      await Bun.sleep(3_000);
+      same("What ran before somebody said so", ran().slice(1), []);
+      await now.click();
+      await until(() => ran().length > 1, "what was typed meanwhile runs");
+    }
+    step("somebody goes on");
+    const had = ran().length;
+    // the shell of before may take a last word while it ends: only another one is the new one
+    await until(async () => { if (ran().length === had) await type("echo after $$ >> ~/ran"); await Bun.sleep(1_500); return ran().length > had; }, "a command runs in the terminal of now", 30_000);
+    const [before, ...after] = ran().filter((line) => /^(?:before|after)/.test(line)).map((line) => line.split(" ")[1]);
+    if (after.includes(before)) throw new Error("It is the shell of before: nothing was started anew");
+    same("The shells it ran in since", new Set(after).size, 1);
+    same("What ran while it was away", ran().filter((line) => line === "away").length, runtime === "herdr" ? 1 : 0);
+    same("The page is the one of before", [await page.evaluate("globalThis.same"), new URL(page.url()).pathname], [true, `/pane/${encodeURIComponent(pane)}/terminal`]);
+  } },
+
+  { name: "20 many lines of any script that are pasted into a terminal arrive in its program byte for byte, with and without a mark around them", env: { OVIS_COLLIE: "" }, async walk({ page, ovis, step }) {
+    step("a terminal is opened");
+    const { pane } = await (await fetch(`${ovis.url}/v1/layout`, { method: "POST", headers: { origin: ovis.url }, body: JSON.stringify({ do: "new_workspace", folder: join(ovis.home, "shop"), name: "가게" }) })).json() as { pane: string };
+    await page.goto(`${ovis.url}/pane/${encodeURIComponent(pane)}/terminal`);
+    await until(async () => /[$#]/.test(await page.locator("section.terminal").innerText()), "its prompt");
+    const text = Array.from({ length: 1_500 }, (_, n) => `${n} 한글과 日本語 \u{1f469}\u200d\u{1f4bb}\u{1f1f0}\u{1f1f7} e\u0301 العربية \t|${"가나다라".repeat(n % 9)}\n`).join("");
+    for (const marks of [false, true]) {
+      step(marks ? "it is pasted where the program asks for marks" : "it is pasted");
+      const file = join(ovis.home, marks ? "with" : "without"), read = (): string => existsSync(file) ? readFileSync(file, "utf8") : "", wanted = marks ? `\x1b[200~${text}\x1b[201~\n` : text;
+      await page.locator(".pane-terminal").click();
+      // the program says by its own words that it reads, and by others than the one before, which may stand there yet
+      await page.keyboard.type(`clear; stty -echo; ${marks ? "printf '\\033[?2004h'; " : ""}echo reads-$((${marks ? 50 : 40}+2)); cat > ${file}; stty echo; ${marks ? "printf '\\033[?2004l'; " : ""}echo ended-$((40+3))`);
+      await page.keyboard.press("Enter");
+      await see(page.locator("section.terminal").getByText(marks ? "reads-52" : "reads-42"), "that the program reads");
+      await page.evaluate((text) => { const data = new DataTransfer(); data.setData("text/plain", text); document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })); }, text);
+      if (marks) await page.keyboard.press("Enter");
+      await until(() => read().length >= wanted.length, "all of it", 40_000).catch(() => {});
+      const got = read();
+      if (got === wanted) {
+        await page.keyboard.press("Control+d");
+        await see(page.locator("section.terminal").getByText("ended-43"), "that the program has ended");
+        continue;
+      }
+      let at = 0;
+      while (at < got.length && got[at] === wanted[at]) at++;
+      throw new Error(`${got.length} for ${wanted.length} signs, another one from ${at} on: ${JSON.stringify(got.slice(Math.max(0, at - 20), at + 20))}`);
+    }
+  } },
+
+  { name: "21 the keys that are held with Ctrl, Alt or Shift reach a real program as it asked for them", env: { OVIS_COLLIE: "" }, async walk({ page, ovis, step }) {
+    step("a terminal is opened");
+    const { pane } = await (await fetch(`${ovis.url}/v1/layout`, { method: "POST", headers: { origin: ovis.url }, body: JSON.stringify({ do: "new_workspace", folder: join(ovis.home, "shop"), name: "가게" }) })).json() as { pane: string };
+    await page.goto(`${ovis.url}/pane/${encodeURIComponent(pane)}/terminal`);
+    await until(async () => /[$#]/.test(await page.locator("section.terminal").innerText()), "its prompt");
+    const always = [["Enter", "\r"], ["Shift+Enter", "\x1b\r"], ["Alt+Enter", "\x1b\r"], ["Control+Backspace", "\x17"], ["Shift+Tab", "\x1b[Z"]] as const;
+    const plain = [["Control+Enter", "\r"], ["Alt+k", "\x1bk"], ["Alt+Shift+K", "\x1bK"]] as const;
+    for (const [n, asks, ends, keys] of [
+      [51, "", "", plain],
+      // xterm's modifyOtherKeys, as Codex and vim ask for it
+      [52, "\\033[>4;2m", "\\033[>4m", [["Control+Enter", "\x1b[27;5;13~"], ["Alt+k", "\x1b[27;3;107~"], ["Alt+Shift+K", "\x1b[27;4;75~"]]],
+      // and the next one is not typed into as the one before asked for
+      [53, "", "", plain],
+    ] as const) {
+      step(asks ? "they are pressed where a program asks for them in full" : n === 51 ? "they are pressed where it asks for nothing" : "they are pressed in the one after it");
+      const file = join(ovis.home, `keys-${n}`), all = [...always, ...keys], wanted = all.map(([, bytes]) => `${bytes}|`).join(""), read = (): string => existsSync(file) ? readFileSync(file, "latin1") : "";
+      await page.locator(".pane-terminal").click();
+      await page.keyboard.type(`clear; stty raw -echo; printf '${asks}reads-%s' $((${n}+20)); dd bs=1 count=${wanted.length} of=${file} 2> /dev/null; printf '${ends}'; stty sane; echo; echo ended-$((${n}+20))`);
+      await page.keyboard.press("Enter");
+      await see(page.locator("section.terminal").getByText(`reads-${n + 20}`), "that the program reads");
+      for (const [key] of all) { await page.keyboard.press(key); await page.keyboard.type("|"); }
+      await until(() => read().length >= wanted.length, "all of them", 10_000).catch(() => {});
+      // what it asked for is taken back by then, or the next command would be typed with it
+      await see(page.locator("section.terminal").getByText(`ended-${n + 20}`), "that the program has ended");
+      const said = (bytes: string): Record<string, string> => Object.fromEntries(bytes.split("|").slice(0, -1).map((one, at) => [all[at]?.[0] ?? `another one ${at}`, one]));
+      same("What the program got", said(read()), said(wanted));
+    }
+  } },
+
   { name: "12 without OVIS_COLLIE there is nothing of it", env: { OVIS_COLLIE: "" }, async walk({ page, ovis, heard, step }) {
     step("a terminal of Work is there"); await ovis.terminal("가게");
     const loaded: string[] = [];

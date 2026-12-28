@@ -3677,6 +3677,53 @@ export const MENU_WAYS: Ways = {
     deepEqual([pc.lockings, pc.layouts], [[], []]);
   } },
 
+  "messages that are held for two agents each stay with their own while somebody goes from tab to tab and to another workspace, and go to it alone, once, as one of them is sent": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const box = page.locator(".composer textarea"), held = (text: string): Locator => page.locator(".mine", { hasText: text });
+    const goes = async (pane: string, press: () => Promise<void>): Promise<void> => { await press(); await until(() => new URL(page.url()).pathname.split("/")[2] === pane); await see(box); };
+    const holds = async (text: string): Promise<void> => { await box.fill(text); await box.press("Alt+Enter"); await see(held(text).getByRole("button", { name: "Send", exact: true })); equal(await box.inputValue(), ""); };
+    const tab = (id: string): Promise<void> => row(page, "tab", `${id}-tab`).click(), agent = (title: string): Promise<void> => page.locator(".agents").getByRole("link", { name: title }).first().click();
+    await page.addInitScript(() => { localStorage.setItem("ovis:settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("ovis:settings") ?? "{}") as object, defaultView: "chat" })); });
+    await open("/pane/pay/chat");
+    await see(box);
+    await holds("One for pay");
+    await holds("Two for pay");
+    // the next tab, and another workspace
+    await goes("export", () => tab("export"));
+    equal(await page.locator(".mine", { hasText: "for pay" }).count(), 0);
+    await holds("One for export");
+    await goes("refund", () => agent("환불 단추 만들기"));
+    equal(await page.locator(".mine", { hasText: /for (?:pay|export)/ }).count(), 0);
+    equal(pc.typed.length, 0);
+    // back at the first by a tab, each has its own, and one goes, once
+    await goes("export", () => agent("내보내기 버튼"));
+    await see(held("One for export"));
+    await goes("pay", () => tab("pay"));
+    await see(held("Two for pay"));
+    equal(await held("One for export").count(), 0);
+    await held("One for pay").getByRole("button", { name: "Send", exact: true }).click();
+    await until(() => pc.typed.length === 1);
+    // whoever goes on at that very moment sends nothing more
+    await goes("export", () => tab("export"));
+    await settles(page);
+    deepEqual(pc.typed, ["pay gets One for pay"]);
+    await see(held("One for export"));
+    await held("One for export").getByRole("button", { name: "Send", exact: true }).click();
+    await until(() => pc.typed.length === 2);
+    await goes("pay", () => tab("pay"));
+    await settles(page);
+    deepEqual(pc.typed, ["pay gets One for pay", "export gets One for export"]);
+    // what went is held no more, there and after a reload, so nobody sends it once more
+    for (const again of [false, true]) {
+      if (again) await page.reload();
+      await see(held("Two for pay").getByRole("button", { name: "Send", exact: true }));
+      equal(await page.getByRole("button", { name: "Send", exact: true }).and(page.locator(".mine button")).count(), 1);
+    }
+    await goes("export", () => tab("export"));
+    await settles(page);
+    equal(await page.locator(".mine").getByRole("button", { name: "Send", exact: true }).count(), 0);
+  } },
+
   "a held message that the browser's store does not give out holds up none behind it, and goes once it does": { ...PC, on: "chromium", async walk({ page, pc, open }) {
     pc.gone("question:q1");
     await open("/pane/pay/chat");
