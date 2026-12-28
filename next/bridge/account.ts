@@ -37,6 +37,7 @@ export function refusal(error: unknown): AccountRefusal {
     case "reauth_required": case "session_not_fresh": return "old_sign_in";
     case "own_sign_in_required": case "web_sign_in_required": return "other_sign_in";
     case "subscription_active": return "renews";
+    case "older_device_removal_disabled": return "newer_device";
     case "method_settling": return "new_way_in";
     case "pc_add_cap": return "too_many";
     case "identity_in_use": return "in_use";

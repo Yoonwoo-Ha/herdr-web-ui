@@ -18,7 +18,7 @@ export type Answered = "done" | "changed" | "expired" | "old_sign_in" | "other_s
 export interface Joining { readonly id: string; /** Whose account it waits for: the sign-in as `Way.signedInAs` names it. */ readonly as: string; readonly name: string; readonly os: string | null; readonly country: string | null; readonly city: string | null; readonly at: number; readonly until: number; readonly add: () => Promise<Answered>; readonly refuse: () => Promise<Answered> }
 
 /** Why something of the account was not done. `new_way_in`: the way somebody signed in by was only just added to it. */
-export type AccountRefusal = "signed_out" | "unreachable" | "old_sign_in" | "other_sign_in" | "new_way_in" | "too_many" | "came_back" | "renews" | WayRefusal | "failed";
+export type AccountRefusal = "signed_out" | "unreachable" | "old_sign_in" | "other_sign_in" | "new_way_in" | "too_many" | "came_back" | "renews" | "newer_device" | WayRefusal | "failed";
 /** Of a way to sign in. `in_use`: another account has it. */
 export type WayRefusal = "in_use" | "has_it" | "last_way" | "two_step" | "two_step_unknown" | "denied";
 export type SignInEnd = "done" | "leaves" | "cancelled" | "denied" | "expired" | "unreachable" | "other" | "failed";

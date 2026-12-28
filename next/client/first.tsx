@@ -49,10 +49,28 @@ export interface Entrance {
   /** Reads a QR code by the app's own camera. */ readonly scan?: (says: string) => Promise<string | null>;
 }
 
+/** The window itself scrolls nowhere (style.css), so each of these pages does: on a small phone, or one on its side, it is longer than that. */
+const PAGE = "h-full overflow-y-auto bg-panel text-sm text-text";
 const FIELD = "h-11 w-full min-w-0 rounded-md border border-edge bg-input px-3 text-field text-strong shadow-sunk", NOTE = "text-xs/normal text-dim wrap-anywhere", HEAD = "text-lg font-semibold text-strong wrap-anywhere";
 
 /** So long the PCs of the account may take to come after a sign-in. */
 const SHUT_MS = 8_000;
+
+/** A keyboard makes the page itself lower (the apps, Android) or lies over it (Safari): these pages end above it either way, and what somebody writes in is brought there, which no browser does in a box that scrolls by itself. No bar of a browser takes as much as the lowest keyboard, and a phone that is being turned may tell of less than a line. */
+function endsAboveKeyboard(): void {
+  const view = window.visualViewport, { documentElement: page } = document;
+  let before = view?.height ?? 0;
+  const fit = (): void => {
+    if (!view) return;
+    // to look closer makes what is seen lower too, and is no keyboard
+    const tall = view.height * view.scale, room = page.clientHeight - tall > 120 && tall >= 48 ? tall : 0;
+    if (room) { page.style.setProperty("--height", `${room}px`); window.scrollTo(0, 0); } else page.style.removeProperty("--height");
+    if (tall < before - 1 && document.activeElement?.matches("input")) document.activeElement.scrollIntoView({ block: "center" });
+    before = tall;
+  };
+  view?.addEventListener("resize", fit);
+  view?.addEventListener("scroll", fit);
+}
 
 function First({ to }: { to: Entrance }) {
   const [account, setAccount] = useState<Account | null>(), { again: renews } = useAsks(), [who, setWho] = useState<SignedIn | null>(), [pcs, setPcs] = useState(to.pcs), [asked, setAsked] = useState(to.asked);
@@ -112,7 +130,7 @@ function First({ to }: { to: Entrance }) {
   const on = useOn(pcs.map(({ id }) => id), to.isOn, asked !== null || blocked !== null || busy !== null);
   const { isMeant } = useMeant(asked && `${asked.id ?? asked.name} ${asked.wantsAccount ? who?.as : ""}`);
 
-  const frame = (inside: ReactNode) => <main className="flex min-h-full bg-panel p-4 pt-safe pb-safe text-sm text-text"><div className="m-auto flex w-full max-w-100 flex-col gap-5 rounded-xl border border-hair bg-frame p-6 shadow-edge"><img src="/icons/icon-192.png?v=sheep2" alt="" width="44" height="44" className="rounded-md" />{inside}</div><AsksCard pcs={null} /></main>;
+  const frame = (inside: ReactNode) => <main className={PAGE}><div className="flex min-h-full p-4 pt-safe pb-safe"><div className="m-auto flex w-full max-w-100 flex-col gap-5 rounded-xl border border-hair bg-frame p-6 shadow-edge"><img src="/icons/icon-192.png?v=sheep2" alt="" width="44" height="44" className="rounded-md" />{inside}</div></div><AsksCard pcs={null} /></main>;
   const said = <>{to.ended && accountWords.ends[to.ended] && <p role="alert" className="text-xs/normal text-blocked wrap-anywhere">{accountWords.ends[to.ended]}</p>}{why && <p role="alert" className="text-xs/normal text-blocked wrap-anywhere">{w.why[why]}</p>}{why === "app_older" && to.store && <a className={BTN_PRIMARY} href={to.store} target="_blank" rel="noreferrer">{w.store}</a>}</>;
   const signIn = account && <div className="-mx-4 -my-3"><SignInWays of={account} again={who != null} done={signedIn} /></div>;
 
@@ -124,10 +142,10 @@ function First({ to }: { to: Entrance }) {
       <div className="flex flex-wrap justify-end gap-2"><button type="button" className={BTN} onClick={() => { to.drop(); setAsked(null); setBlocked(null); }}>{w.others}</button><button type="button" className={BTN_PRIMARY} onClick={blocked.again}>{t.tryAgain}</button></div>
     </>);
   }
-  if (manages && account) return <main className="flex min-h-full justify-center bg-panel px-4 pt-safe pb-safe text-sm text-text"><div className="flex w-full max-w-140 flex-col gap-5 py-4">
+  if (manages && account) return <main className={PAGE}><div className="flex min-h-full justify-center px-4 pt-safe pb-safe"><div className="flex w-full max-w-140 flex-col gap-5 py-4">
     <div className="flex items-center gap-2"><button type="button" className={BTN} onClick={() => { setManages(false); setNotAdded(null); look(); }}><ArrowLeft size={16} aria-hidden="true" />{t.back}</button><h1 className={HEAD}>{accountWords.title}</h1></div>
     <AccountCard inAccount={undefined} changed={look} load={manage} told={notAdded} />
-  </div><AsksCard pcs={null} /></main>;
+  </div></div><AsksCard pcs={null} /></main>;
   if (asked) {
     const wants = asked.wantsAccount && !who, again = why === "sign_in";
     return frame(<>
@@ -177,6 +195,7 @@ function First({ to }: { to: Entrance }) {
 export async function showFirst(to: Entrance): Promise<void> {
   document.documentElement.lang = language;
   void followTheme();
+  endsAboveKeyboard();
   await learn();
   createRoot(document.getElementById("root")!).render(<StrictMode><First to={to} /></StrictMode>);
 }
