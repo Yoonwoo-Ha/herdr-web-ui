@@ -148,7 +148,7 @@ function TextFile({ opened, line, onEdit, ...given }: Given & { opened: Text; li
   const [givenUp, setGivenUp] = useState(false), scroller = useRef<HTMLDivElement>(null);
   const tokens = useReading(read && !isPage ? opened.text : null, givenUp, () => { setGivenUp(true); setRead(false); }), headings = useMemo(() => tokens ? headingsOf(tokens) : [], [tokens]), isReady = !tagged || html !== null || failed, { drawing, goTo } = useParts(isReady ? tokens : null, scroller);
   // a link in it is from where the file stands
-  const from = useCallback((named: string): string => addressOf(pc, pane.id, named, folderOf(path)), [pc.address, pane.id, path]);
+  const from = useCallback((named: string): string => addressOf(pc, pane.id, named, folderOf(path), ends.linkFor), [pc.address, pane.id, path, ends.linkFor]);
   const picture = useCallback((named: string): string | null => pictureOf(pc.address, pane.id, named, folderOf(path)), [pc.address, pane.id, path]);
   return <Frame icon={FileText} name={nameOf(path)} {...about(pane, path, opened.size)} said={said} {...ends} tools={<>
     {reads && <Switch label={nameOf(path)}>{[true, false].map((as) => <button key={String(as)} type="button" className={PART_OF_SWITCH} aria-pressed={read === as} onClick={() => setRead(as)}>{!as ? t.source : isPage ? t.page : t.reading}</button>)}</Switch>}

@@ -13,6 +13,8 @@ export interface Ends {
   leaves?: (does: (() => void) | null) => void;
   /** Shows another thing in this very box. `meant`: what its name stands for. */
   show: (at: string, meant?: boolean) => void;
+  /** The address at which a link in it shows another file, where that is not a box of the pane. */
+  linkFor?: (at: string) => string;
 }
 
 /** On a phone the page is the box, and its tools are those of a header. */

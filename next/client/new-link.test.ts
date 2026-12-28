@@ -1,8 +1,11 @@
-import { expect, it } from "bun:test";
+import { afterAll, expect, it } from "bun:test";
 
 const stood = Object.getOwnPropertyDescriptor(globalThis, "location");
 Object.assign(globalThis, { window: globalThis.window ?? globalThis, matchMedia: globalThis.matchMedia ?? (() => ({ matches: false })), localStorage: globalThis.localStorage ?? { getItem: () => null, setItem: () => {}, removeItem: () => {} } });
-if (!stood) Object.defineProperty(globalThis, "location", { configurable: true, value: new URL("http://localhost/") });
+if (!stood) {
+  Object.defineProperty(globalThis, "location", { configurable: true, writable: true, value: new URL("http://localhost/") });
+  afterAll(() => { Reflect.deleteProperty(globalThis, "location"); });
+}
 const { linkedIn, saidBy } = await import("./new-link.ts");
 
 const says = (said: Record<string, string>) => linkedIn(`https://pc.example/new?${new URLSearchParams(said)}`), folder = (cwd: string): string | undefined => says({ cwd })?.folder;

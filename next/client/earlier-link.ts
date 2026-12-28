@@ -47,10 +47,11 @@ function newWork(want: URLSearchParams): string | null {
 /** The screen that shows what a link of the earlier client does; null where only that can. With the workspace that it names beside the pane, by which the screens see whether it is still the same one (next/client/linked.ts). */
 export function arrival(search: string, { listed, drafted, inApp }: Known): string | null {
   const want = new URLSearchParams(search);
-  if (want.get("read")) return null;
   const named = want.get("machine") || "local", machine = named.startsWith(OWN) ? named.slice(OWN.length) : named, pane = want.get("pane"), file = want.get("file");
   if (machine !== named && !listed(machine)) return null;
   const pc = machine === "local" ? "" : `/pc/${encodeURIComponent(machine)}`, ws = want.get("ws"), settings = want.get("settings"), create = want.get("new");
+  const read = want.get("read");
+  if (read?.trim()) return `${pc}/file/${encodeURIComponent(read)}`;
   if (create) {
     if (settings || file || drafted(named, create === "tab" ? homeOf(want) : null)) return null;
     const work = newWork(want);
