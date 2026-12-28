@@ -229,9 +229,9 @@ export function attachTyping(term: GhosttyTerminal, host: HTMLElement, secret: (
     type, paste, press, commit,
     /** Settles once the Enter of the last line is out. */
     sent: (): Promise<void> => sent,
-    /** A whole line, and the Enter that ends it. */
-    send: (line: string): void => {
-      const from = cursorRow(term);
+    /** A whole line, and the Enter that ends it. One that was pasted may bring that end along: a second Enter could say yes to what the line asks. */
+    send: (written: string): void => {
+      const line = written.replace(/(?:\r\n?|\n)$/, ""), from = cursorRow(term);
       whole = true;
       try { if (line.includes("\n") || options.agent()) paste(line); else type(line); } finally { whole = false; }
       forgetTyped(options.pane);

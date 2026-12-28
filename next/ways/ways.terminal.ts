@@ -4504,6 +4504,78 @@ export const TERMINAL_WAYS: Ways = {
     deepEqual(steps(), [2 * page1, 2 * page1, "x"]);
   } },
 
+  "a text that is pasted into the open input line with the end of its last line is sent with one Enter, and not with two": { async walk({ page, pc, open }) {
+    await chosen(page, { settings: { terminalInputMode: "line", keyBarItems: [{ type: "control", control: "paste" }] } });
+    const shell = pc.terminal("log"), line = page.getByRole("textbox", { name: "Input line" }), send = page.getByRole("button", { name: "Send", exact: true });
+    await page.addInitScript("Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: async () => 'echo one\\necho two\\n' } })");
+    shell.print("$ ");
+    await open("/pane/log/terminal");
+    await shows(page, "$");
+    // what is typed behind it shows that nothing more came
+    const goes = async (sent: string): Promise<void> => {
+      await tap(send);
+      await until(async () => await line.inputValue() === "" && shell.typed.length >= sent.length);
+      await line.fill("next");
+      await tap(send);
+      await until(() => shell.typed.endsWith("next\r"));
+      equal(shell.typed, `${sent}next\r`);
+      shell.typed = "";
+    };
+    await tap(page.getByRole("button", { name: "Paste" }));
+    await until(async () => (await line.inputValue()).includes("echo two"));
+    await goes("echo one\recho two\r");
+    // the browser's own menu pastes it there as well
+    await line.fill("sudo apt install jq\n");
+    await goes("sudo apt install jq\r");
+    // an empty line between two stays
+    await line.fill("one\n\ntwo");
+    await goes("one\r\rtwo\r");
+    // a break alone is the Enter that an empty line sends
+    await line.fill("\n");
+    await goes("\r");
+  } },
+
+  "a line for an agent that ends in a line break is one paste without it, and one Enter behind that": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await chosen(page, { settings: { terminalInputMode: "line" } });
+    const agent = pc.terminal("pay"), line = page.getByRole("textbox", { name: "Input line" }), sent = "\x1b[200~look at it\rand mend it\x1b[201~\r";
+    agent.print("\x1b[?2004h> ");
+    await open(TERMINAL);
+    await shows(page, ">");
+    agent.typed = "";
+    await line.fill("look at it\nand mend it\n");
+    await tap(page.getByRole("button", { name: "Send", exact: true }));
+    // its Enter goes a moment after the words, and a second one would come within the next
+    await until(() => agent.typed.length >= sent.length);
+    await Bun.sleep(1_000);
+    equal(agent.typed, sent);
+  } },
+
+  "a quick reply that ends in a line break presses Enter once, and so does a line pasted while the input line is shut": { async walk({ page, pc, open }) {
+    await chosen(page, { settings: { quickReplies: ["apt install jq\n"], keyBarItems: [{ type: "panel", panel: "replies" }, { type: "control", control: "paste" }] } });
+    const shell = pc.terminal("log"), bar = page.locator(".terminal").getByRole("group", { name: "Terminal keys", exact: true });
+    await page.addInitScript("Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: async () => 'echo one\\necho two\\n' } })");
+    shell.print("$ ");
+    await open("/pane/log/terminal");
+    await shows(page, "$");
+    // an x behind each shows that nothing more came in between
+    const once = async (sent: string): Promise<void> => {
+      await until(() => shell.typed.length >= sent.length);
+      await page.locator("textarea.xterm-helper-textarea").focus();
+      await page.keyboard.type("x");
+      await until(() => shell.typed.endsWith("x"));
+      equal(shell.typed, `${sent}x`);
+      shell.typed = "";
+    };
+    await tap(bar.getByRole("button", { name: "Quick replies", exact: true }));
+    await tap(page.locator(".terminal").getByRole("group", { name: "Quick replies", exact: true }).getByRole("button", { name: /^apt install jq/ }));
+    await once("apt install jq\r");
+    await tap(bar.getByRole("button", { name: "Paste", exact: true }));
+    await until(async () => (await page.getByRole("textbox", { name: "Input line" }).inputValue()).includes("echo two"));
+    await tap(page.getByRole("button", { name: "Send", exact: true }));
+    await once("echo one\recho two\r");
+  } },
+
   "a file that arrives once somebody is at another terminal goes into none there": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const mine = pc.terminal("pay"), theirs = pc.terminal("count"), arrives = Promise.withResolvers<boolean>(), sent = Promise.withResolvers<void>();
