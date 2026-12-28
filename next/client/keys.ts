@@ -1,5 +1,6 @@
 import { useLayoutEffect } from "react";
 import { isOver } from "./go.ts";
+import { nameOf } from "./key-name.ts";
 import { onceWhole } from "./once-whole.ts";
 import { settings, subscribeSettings } from "./settings.ts";
 import { used } from "./used.ts";
@@ -62,13 +63,6 @@ export const withChord = (chord: string): Key | undefined => chords.get(chord);
 /** Somebody is choosing a key: until they have, none of them does anything. */
 export const choosing = { now: false };
 
-const SIGNS: Readonly<Record<string, string>> = { Comma: ",", Period: ".", Slash: "/", Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]", Backslash: "\\", IntlBackslash: "§", Minus: "-", Equal: "=", Backquote: "`" };
-/** A Latin letter is the one that was typed, and so is a sign that lies on the key of one, as the comma of a French keyboard. Any other key is known by its place: so are Hangul, a shifted 1 or comma, and the signs a Mac types with ⌥. */
-export function nameOf({ key, code, altKey }: KeyboardEvent): string {
-  const place = /^(?:Key|Digit)(.)$/.exec(code)?.[1]!.toLowerCase() ?? SIGNS[code], typed = key.length === 1 ? key.toLowerCase() : key, letter = code.startsWith("Key");
-  const latin = letter ? !altKey && /^(?:\p{Script=Latin}|[!-/:-@[-`{-~])$/u.test(typed) : /^[a-z]$/.test(typed);
-  return latin ? typed : place ?? (typed === "Process" ? code : typed);
-}
 const pressed = (event: KeyboardEvent): string =>
   [event.ctrlKey && "ctrl", event.altKey && "alt", event.shiftKey && "shift", event.metaKey && "meta", nameOf(event)].filter(Boolean).join("+");
 
@@ -157,6 +151,8 @@ export function useKey(key: Key, act: (() => void) | undefined): void {
     return () => { if (acts.get(key) === act) acts.delete(key); };
   });
 }
+/** Leads to that tab of the row, counted from 1. A key of one's own there is none for it. */
+export const toTab: { now?: ((number: number) => void) | undefined } = {};
 /** What was pressed before what does it was here. */
 let awaited: Key | undefined;
 /** Does what the key does; false where nothing does it now. With `waits` that does it as it comes. */

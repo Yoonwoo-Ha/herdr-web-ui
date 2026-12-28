@@ -35,6 +35,8 @@ export const words = {
     longDone: "Long turn finished", anyDone: "Any turn finished", workers: "Task for another agent finished", error: "Stopped on an error", sound: "Play sounds", fromPc: (name: string) => `Alerts from ${name}`,
   },
   shortcuts: {
+    herdr: { title: "herdr prefix keys", use: "Use herdr's prefix keys", prefix: "Prefix", tabs: "Go to tab 1-9", untold: "This PC does not report herdr's keys.", unusable: "herdr's prefix in its config.toml cannot be used here, so no key is taken.",
+      help: "herdr's prefix, then a key that herdr's config.toml on this PC binds, runs that action here; the actions are listed below. The prefix then no longer reaches the pane (press it twice to send it), while fields, dialogs and IME input keep their keys." },
     pressing: "Press keys…", press: "Press the new shortcut, or Escape to cancel.", recordFor: (name: string) => `Record shortcut for ${name}`, taken: "Already assigned", saveAnyway: "Save anyway",
     chord: "Hold Ctrl or Alt, with or without Shift, and press a key.", chordMac: "Hold ⌘, Ctrl or ⌥, with or without Shift, and press a key.", key: "That key cannot be a shortcut.", reserved: "Your browser or operating system keeps that shortcut.",
     terminal: (keys: string) => `${keys} is a terminal key: shells, editors and agents use it. Once saved, it no longer reaches the pane.`, browser: (keys: string) => `Your browser or operating system may intercept ${keys}.`,

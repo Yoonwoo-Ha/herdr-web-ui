@@ -1,5 +1,6 @@
 import type { BrowserInput } from "../../protocol/v1.ts";
-import { asksMenu, MAC, nameOf } from "../keys.ts";
+import { nameOf } from "../key-name.ts";
+import { asksMenu, MAC } from "../keys.ts";
 import type { Seen } from "./browser-line.ts";
 
 type Key = Extract<BrowserInput, { type: "key" }>;

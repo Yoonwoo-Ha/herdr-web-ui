@@ -50,6 +50,8 @@ export const words: SettingsWords = {
     longDone: "1분 이상 작업 완료", anyDone: "작업 끝날 때마다", workers: "다른 에이전트가 맡긴 작업 완료", error: "오류로 멈춤", sound: "알림 소리 재생", fromPc: (name) => `${name}의 알림 받기`,
   },
   shortcuts: {
+    herdr: { title: "herdr 접두키", use: "herdr 접두키 사용", prefix: "접두키", tabs: "1~9번 탭으로 이동", untold: "이 PC가 herdr 키를 알려 주지 않습니다.", unusable: "config.toml의 herdr 접두키를 여기서 쓸 수 없어 어떤 키도 가로채지 않습니다.",
+      help: "herdr 접두키에 이어 이 PC의 herdr config.toml이 지정한 키를 누르면 아래 동작이 여기서 실행됩니다. 접두키는 더 이상 패널로 가지 않으며(보내려면 두 번 누르세요), 입력칸·대화상자·IME 입력은 키를 그대로 받습니다." },
     pressing: "키를 누르세요…", press: "새 단축키를 누르거나 Escape로 취소하세요.", recordFor: (name) => `${name}의 단축키 기록`, taken: "이미 지정됨", saveAnyway: "그래도 저장",
     chord: "Ctrl 또는 Alt를 누른 채 키를 누르세요. Shift는 함께 눌러도 되고 안 눌러도 됩니다.", chordMac: "⌘, Ctrl 또는 ⌥를 누른 채 키를 누르세요. Shift는 함께 눌러도 되고 안 눌러도 됩니다.", key: "이 키는 단축키로 쓸 수 없습니다.", reserved: "브라우저나 운영 체제가 이 단축키를 사용합니다.",
     terminal: (keys) => `${keys} 키는 터미널 키입니다. 셸, 편집기, 에이전트가 사용하며, 저장하면 더 이상 패널로 전달되지 않습니다.`, browser: (keys) => `브라우저나 운영체제가 ${keys} 입력을 가로챌 수 있습니다.`,

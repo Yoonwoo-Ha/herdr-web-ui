@@ -1,8 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { panesIn } from "../protocol/shape.ts";
 import type { Pane, Workspace } from "../protocol/v1.ts";
 import { go } from "./go.ts";
-import { useKey } from "./keys.ts";
+import { toTab as numbered, useKey } from "./keys.ts";
 import { withListNow } from "./list-live.ts";
 import type { PcView } from "./pc.ts";
 import { isOn, linkTo, paneOf, panesOf, pinsIn, shownOf, tabsOf, workspacesOf } from "./pcs.ts";
@@ -53,6 +53,10 @@ export function Steps({ pcs, pc, workspace, pane, layout }: { pcs: readonly PcVi
     walk = { rows, at: placeOf(next) };
     go(next, true);
   };
+  useLayoutEffect(() => {
+    const lead = numbered.now = (number: number): void => { const next = tabs[number - 1]; if (next && next !== tab) to(lastOf(pc.address, panesIn(next.shape))); };
+    return () => { if (numbered.now === lead) numbered.now = undefined; };
+  });
   useKey("tabBefore", toTab(-1));
   useKey("tabAfter", toTab(1));
   useKey("paneBefore", toPane(-1));

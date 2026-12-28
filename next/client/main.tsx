@@ -79,6 +79,7 @@ const useSpoken = later(() => import("./spoken.tsx"), "first");
 const useLinks = later(() => import("./link-menu.tsx"));
 const useTip = later(() => import("./link-tip.tsx"));
 const useAsksCard = later(() => import("./asks-card.tsx"), "first");
+const useHerdrKeys = later(() => import("./herdr-keys.ts"));
 /** Neither the WebView of the Android app nor the app of an iPhone's home screen has a menu of its own for a link that a finger rests on. */
 const NO_LINK_MENU = ON_HOME || "Capacitor" in window && /Android/.test(navigator.userAgent);
 /** Loaded only where somebody wants it, and at once: the first press on the page lets it sound. */
@@ -114,6 +115,8 @@ function App({ all, useNews, outbox, drafts, read, workspaceLink }: { all: Pcs; 
   const [path, set] = useSyncExternalStore(onNavigate, () => [...new Set([drawn(), screenAt(location.href)])].map((at) => at.slice(HOME.length)).join(" ")).split(" ") as [string, string?];
   // the names of the buttons have their keys beside them
   useSyncExternalStore(subscribeSettings, keysNow);
+  const byHerdr = useSyncExternalStore(subscribeSettings, () => settings.herdrKeys), herdrKeys = useHerdrKeys(byHerdr);
+  useEffect(() => byHerdr ? herdrKeys?.begin() : undefined, [byHerdr, herdrKeys]);
   const narrow = useNarrow();
   const find = (path: string) => SCREENS.flatMap(([pattern, Screen]) => { const at = match(pattern, path); return at ? [{ Screen, at, path }] : []; })[0];
   /** The address names a PC that the list does not have, or not yet: nothing of another one comes in its place. */

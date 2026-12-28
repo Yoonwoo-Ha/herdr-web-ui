@@ -11,6 +11,11 @@ import { ANDROID, asGboard, box, gone, see, show, sleepy, tap, until, type Ways 
 
 /** The program under it wants the mouse, as herdr always does. */
 const MOUSE = "\x1b[?1000h\x1b[?1006h";
+/** What a PC tells of a config.toml with these prefixes, and with `bindings` in place of what herdr has by itself. */
+const boundTo = (prefixes: string[], bindings: Record<string, string[]>): NonNullable<ScriptedPc["herdrKeys"]> => ({ prefix: prefixes[0]!, prefixes, bindings: {
+  help: ["prefix+?"], settings: ["prefix+s"], workspace_picker: ["prefix+w"], goto: ["prefix+g"], new_workspace: ["prefix+shift+n"], previous_workspace: [], next_workspace: [], new_tab: ["prefix+c"], rename_tab: ["prefix+shift+t"], previous_tab: ["prefix+p"],
+  next_tab: ["prefix+n"], switch_tab: ["prefix+1..9"], split_vertical: ["prefix+v"], split_horizontal: ["prefix+minus"], zoom: ["prefix+z"], toggle_sidebar: ["prefix+b"], ...bindings,
+} });
 const TERMINAL = "/pane/pay/terminal";
 /** Every report of the mouse in what was typed. */
 const REPORTS = /\p{Cc}\[<\d+;\d+;\d+[Mm]/gu;
@@ -1284,6 +1289,163 @@ export const TERMINAL_WAYS: Ways = {
     deepEqual(pc.typed, []);
     await tap(page.locator(".option").first());
     await until(() => pc.typed.length === 1);
+  } },
+
+  "the prefix of herdr itself and the keys of its config.toml do here what they do there for whoever turned that on: the tabs, a split, the search and new work, and all else goes to the program": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.herdrKeys = boundTo(["ctrl+b", "ctrl+a", "ctrl+alt+j"], { new_tab: ["prefix+t"] });
+    const has = pc.entities.get("pc") as Pc;
+    pc.put({ ...has, workspaces: [...has.workspaces, "keys"] }, { kind: "workspace", id: "keys", name: "keys", panes: ["k1", "k2", "k3"], tabs: ["k1-tab", "k2-tab", "k3-tab"] }, ...["k1", "k2", "k3"].flatMap((id) => [
+      { kind: "tab", id: `${id}-tab`, name: null, shape: { pane: id }, alone: null } as Tab, { kind: "pane", id, title: id, folder: "/work", agent: null, status: "idle", since: 1, failed: false } as Pane]));
+    for (const id of ["k1", "k2", "k3"]) pc.terminal(id).print("$ ");
+    pc.onChange = () => null;
+    const waits = page.getByText("herdr prefix: press a key"), at = (id: string): Promise<void> => until(() => page.url().endsWith(`/pane/${id}/terminal`)), into = async (id: string): Promise<void> => { await at(id); await shows(page, "$"); await canvas(page).click(); await until(() => typing(page)); };
+    const press = async (...keys: string[]): Promise<void> => { for (const key of keys) await page.keyboard.press(key); };
+    // off, all of it is the program's
+    await open("/pane/k1/terminal");
+    await into("k1");
+    await press("Control+b", "2");
+    await until(() => pc.terminal("k1").typed === "\x022");
+    equal(await waits.count(), 0);
+    await page.evaluate(() => { localStorage.setItem("ovis:settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("ovis:settings") ?? "{}") as object, herdrPrefixKeys: true, shortcutOverrides: { "split-down": "ctrl+alt+j" } })); });
+    const asked = page.waitForResponse((answer) => new URL(answer.url()).pathname === "/api/herdr-ui");
+    await open("/pane/k1/terminal");
+    await asked;
+    await into("k1");
+    pc.terminal("k1").typed = "";
+    // by its number, to the next and to the one before
+    await press("Control+b");
+    await see(waits);
+    await press("3");
+    await into("k3");
+    await gone(waits);
+    await press("Control+a", "p");
+    await into("k2");
+    await press("Control+b", "n");
+    await into("k3");
+    // a key that somebody gave to Ovis itself comes first, though it is a prefix there: it does its own once, and nothing waits
+    await press("Control+Alt+j");
+    await until(() => pc.layouts.length === 1);
+    // no press on the page, which would let go of a prefix that waits
+    await until(() => typing(page));
+    await press("2");
+    await until(() => pc.terminal("k3").typed === "2");
+    equal(await waits.count(), 0);
+    deepEqual(pc.layouts, [{ do: "split", pane: "k3", to: "down" }]);
+    pc.layouts.length = 0;
+    pc.terminal("k3").typed = "";
+    // what can do nothing here just now is not typed into the program either, as in herdr: a tab that is not there, a pane that is alone
+    await press("Control+b", "9", "Control+b", "z", "Control+b", "2");
+    await into("k2");
+    await press("Control+b", "3");
+    await into("k3");
+    deepEqual([pc.terminal("k3").typed, pc.terminal("k2").typed, pc.layouts.length], ["", "", 0]);
+    // a key that is held is one press, the prefix and the one behind it, also in the terminal or the field it leads to; and
+    // held as it is pressed twice it goes on into the program
+    const hold = async (key: string): Promise<void> => { for (let n = 0; n < 4; n++) await page.keyboard.down(key); await page.keyboard.up(key); };
+    await page.keyboard.down("Control");
+    await hold("b");
+    await page.keyboard.up("Control");
+    await see(waits);
+    await hold("2");
+    await into("k2");
+    await press("Control+b");
+    await hold("n");
+    await into("k3");
+    // still held while another one is pressed, which is the program's
+    await press("Control+b");
+    await page.keyboard.down("p");
+    await into("k2");
+    await page.keyboard.down("x");
+    for (let n = 0; n < 3; n++) await page.keyboard.down("p");
+    await page.keyboard.up("x");
+    await page.keyboard.up("p");
+    await until(() => pc.terminal("k2").typed === "x");
+    await press("p");
+    await until(() => pc.terminal("k2").typed === "xp");
+    pc.terminal("k2").typed = "";
+    await press("Control+b", "n");
+    await into("k3");
+    await press("Control+b");
+    await hold("g");
+    const found = page.locator("input:focus");
+    await see(found);
+    equal(await found.inputValue(), "");
+    await press("Escape");
+    await into("k3");
+    deepEqual([pc.terminal("k3").typed, pc.terminal("k2").typed], ["", ""]);
+    await press("Control+b");
+    await page.keyboard.down("Control");
+    await hold("b");
+    await page.keyboard.up("Control");
+    await until(() => pc.terminal("k3").typed === "\x02\x02\x02\x02");
+    equal(await waits.count(), 0);
+    pc.terminal("k3").typed = "";
+    // what its config.toml put on another key is there, and no more where herdr had it
+    await press("Control+b", "t");
+    await until(() => pc.layouts.length === 1);
+    // until the PC has answered, what is typed is for the tab that was asked for; here it makes none
+    await until(() => typing(page));
+    await press("Control+b", "v");
+    await until(() => pc.layouts.length === 2);
+    await until(() => typing(page));
+    deepEqual(pc.layouts, [{ do: "new_tab", workspace: "keys" }, { do: "split", pane: "k3", to: "right" }]);
+    deepEqual(["k1", "k2", "k3"].map((id) => pc.terminal(id).typed), ["", "", ""]);
+    // twice it is the program's, and so is a key with nothing behind it, or one that herdr alone knows
+    await press("Control+b", "Control+b");
+    await until(() => pc.terminal("k3").typed === "\x02");
+    await press("Control+b", "c", "Control+b", "Shift+X");
+    await until(() => pc.terminal("k3").typed === "\x02cX");
+    // Escape lets go of it, and so does a press elsewhere
+    await press("Control+b", "Escape", "n");
+    await until(() => pc.terminal("k3").typed === "\x02cXn");
+    equal(await waits.count(), 0);
+    await press("Control+b");
+    await see(waits);
+    await canvas(page).click();
+    await gone(waits);
+    await press("p");
+    await until(() => pc.terminal("k3").typed === "\x02cXnp");
+    equal(pc.layouts.length, 2);
+    // a field keeps its keys
+    await press("Control+b", "g");
+    const search = page.getByRole("combobox", { name: /Search/ }).or(page.getByRole("searchbox")).first();
+    await until(() => page.evaluate(() => document.activeElement instanceof HTMLInputElement));
+    await press("Control+b", "2");
+    equal(await search.inputValue(), "2");
+    equal(await waits.count(), 0);
+    await press("Escape");
+    // new work, over whatever is there
+    await into("k3");
+    await press("Control+b", "Shift+N");
+    await until(() => new URL(page.url()).pathname.startsWith("/new"));
+  } },
+
+  "the settings turn the prefix keys of herdr on and list them as its config.toml has them, and say so where that PC does not tell of them": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.herdrKeys = boundTo(["ctrl+a"], { split_vertical: ["prefix+|"] });
+    const use = page.getByRole("switch", { name: "Use herdr's prefix keys" }), own = page.getByRole("dialog", { name: "Settings" });
+    await open("/settings/shortcuts");
+    // on a busy PC this page comes late
+    await see(own.getByText("Next tab", { exact: true }));
+    await own.getByText("More settings").click();
+    await see(use);
+    equal(await use.getAttribute("aria-checked"), "false");
+    equal(await own.locator("kbd", { hasText: "prefix+" }).count(), 0);
+    await use.click();
+    await see(own.locator("kbd", { hasText: /^ctrl\+a$/ }));
+    await see(own.locator("kbd", { hasText: /^prefix\+\|$/ }));
+    await see(own.locator("kbd", { hasText: /^prefix\+1\.\.9$/ }));
+    equal(await page.evaluate(() => (JSON.parse(localStorage.getItem("ovis:settings")!) as { herdrPrefixKeys?: boolean }).herdrPrefixKeys), true);
+    // an Ovis from before
+    pc.herdrKeys = null;
+    await open("/settings/shortcuts");
+    // on a busy PC this page comes late
+    await see(own.getByText("Next tab", { exact: true }));
+    await own.getByText("More settings").click();
+    await see(own.getByText("This PC does not report herdr's keys."));
+    await use.click();
+    await gone(own.getByText("This PC does not report herdr's keys."));
   } },
 
   "what is dictated while the line is lost, or as it is lost, goes in once as it was corrected last, and into no terminal that somebody goes to meanwhile": { on: "webkit", size: { width: 1200, height: 800 }, device: { platform: "MacIntel", touch: 0 }, async walk({ page, pc, open }) {

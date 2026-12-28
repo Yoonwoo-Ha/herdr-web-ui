@@ -95,6 +95,8 @@ export const settings = {
     const own = all["shortcutOverrides"];
     return Object.fromEntries(Object.entries(typeof own === "object" && own !== null ? own : {}).filter((key): key is [string, string | null] => key[1] === null || typeof key[1] === "string")) as Readonly<Record<string, string | null | undefined>>;
   },
+  /** herdr's own prefix and what its config.toml binds behind it do here what they do there. */
+  get herdrKeys() { return all["herdrPrefixKeys"] === true; },
   /** How much larger than usual the words of the app are, and those of a chat, which follow them where nothing was chosen. */
   get uiScale() { return uiSize() / 14; },
   get chatScale() { return (chatSize() ?? uiSize()) / body() * tight(); },

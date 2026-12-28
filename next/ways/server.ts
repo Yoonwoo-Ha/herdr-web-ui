@@ -120,6 +120,8 @@ export class ScriptedPc {
   /** Shared settings served at /api/preferences, and telemetry / version for the Settings screen. */
   preferences: Record<string, unknown> = {};
   preferencesRev = 0;
+  /** What herdr's config.toml there binds behind its prefix (resolveHerdrKeys of packages/protocol/herdr-keys.ts); null for an Ovis from before it told of that. */
+  herdrKeys: { prefix: string; prefixes: string[]; bindings: Record<string, string[]> } | null = null;
   preferencesFail = false;
   /** Panes that it knows to be locked, though its list has not told of it. */
   readonly guards = new Set<string>();
@@ -657,6 +659,10 @@ export class ScriptedPc {
     if (/^\/api\/(?:machines\/address$|devices(?:\/|$)|relay\/|auth$|account\/status$)/.test(pathname)) await pcs().get("")!.part(pathname);
     const devicesAnswer = await handleDevicesApi(request, pathname, searchParams, pcs());
     if (devicesAnswer) return devicesAnswer;
+    if (pathname === "/api/herdr-ui") {
+      const { herdrKeys } = pcs().get("")!;
+      return Response.json({ copy_on_select: true, ...herdrKeys && { keys: herdrKeys } });
+    }
     if (pathname.startsWith("/api/fonts")) {
       const { fonts, fontsAsked } = pcs().get("")!, family = decodeURIComponent(pathname.slice("/api/fonts/".length)).replace(/\.woff2$/, "");
       fontsAsked.push(family);

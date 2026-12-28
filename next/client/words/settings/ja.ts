@@ -50,6 +50,8 @@ export const words: SettingsWords = {
     longDone: "長いターンの完了", anyDone: "すべてのターンの完了", workers: "ほかのエージェントのタスク完了", error: "エラーで停止", sound: "通知音を鳴らす", fromPc: (name) => `${name} からの通知`,
   },
   shortcuts: {
+    herdr: { title: "herdrのプレフィックスキー", use: "herdrのプレフィックスキーを使う", prefix: "プレフィックス", tabs: "1〜9番目のタブへ移動", untold: "このPCはherdrのキーを報告していません。", unusable: "config.tomlのherdrプレフィックスはここでは使えないため、キーは取得しません。",
+      help: "herdrのプレフィックスに続けて、このPCのherdr config.tomlが割り当てたキーを押すと、下に挙げた操作がここで実行されます。プレフィックスはペインに届かなくなり（送るには2回押してください）、入力欄、ダイアログ、IME入力はキーをそのまま受け取ります。" },
     pressing: "キーを押してください…", press: "新しいショートカットを押してください。Escape でキャンセルします。", recordFor: (name) => `「${name}」のショートカットを記録`, taken: "割り当て済み", saveAnyway: "このまま保存",
     chord: "Ctrl または Alt を押したまま、キーを押してください。Shift は一緒に押しても押さなくてもかまいません。", chordMac: "⌘、Ctrl、⌥ のいずれかを押したまま、キーを押してください。Shift は一緒に押しても押さなくてもかまいません。", key: "このキーはショートカットにできません。", reserved: "このショートカットはブラウザーまたは OS が使用しています。",
     terminal: (keys) => `${keys} はターミナルで使うキーで、シェル、エディター、エージェントが使います。保存すると、ペインには届かなくなります。`, browser: (keys) => `${keys} はブラウザーまたは OS に先に使われることがあります。`,

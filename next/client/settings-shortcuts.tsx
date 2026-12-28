@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { choosing, composes, type Key, KEYS, MAC, nameOf, ownKey, usualOf, whole, withChord, written } from "./keys.ts";
-import { BTN, Card, Choice, Row } from "./settings-parts.tsx";
+import { HERDR_PREFIX_ACTIONS } from "./herdr-binding.ts";
+import { nameOf } from "./key-name.ts";
+import { choosing, composes, type Key, KEYS, MAC, ownKey, usualOf, whole, withChord, written } from "./keys.ts";
+import { BTN, Card, Choice, Fold, Row, SwitchRow } from "./settings-parts.tsx";
 import { set, settings } from "./settings.ts";
 import { keptAs, LISTED, riskOf } from "./shortcut-rules.ts";
 import { t } from "./words.ts";
@@ -72,8 +74,38 @@ export function ShortcutsPage({ w }: { w: SettingsWords }) {
   return <>
     <Card>{ORDER.map(row)}</Card>
     <div><button type="button" className={BTN} onClick={() => { setSure(null); setAsks(null); set("shortcutOverrides", {}); }}>{o.resetShortcuts}</button></div>
+    <Fold title={w.more}><HerdrKeys w={w} /></Fold>
   </>;
 }
 
+/** herdr's own keys, as the config.toml of this page's PC has them. */
+function HerdrKeys({ w }: { w: SettingsWords }) {
+  const { herdr, names } = w.shortcuts, on = settings.herdrKeys, [found, setFound] = useState<{ prefixes: readonly string[]; rows: readonly (readonly [label: string, keys: readonly string[]])[] } | string | null>(null);
+  useEffect(() => {
+    if (!on) return setFound(null);
+    let over = false;
+    const read = async (): Promise<typeof found> => {
+      const [part, { mapOf }] = await Promise.all([import("./herdr-keys.ts"), import("./herdr-chords.ts")]), keys = await part.herdrKeys();
+      if (!keys) return herdr.untold;
+      if (!mapOf(keys)) return herdr.unusable;
+      const rows = new Map<string, string[]>();
+      for (const action of HERDR_PREFIX_ACTIONS) { const key = part.keyFor(action), label = key ? names[key] : herdr.tabs; if (keys.bindings[action].length > 0) rows.set(label, [...rows.get(label) ?? [], ...keys.bindings[action]]); }
+      return { prefixes: keys.prefixes, rows: [...rows] };
+    };
+    read().catch(() => herdr.untold).then((now) => { if (!over) setFound(now); }, () => {});
+    return () => { over = true; };
+  }, [on]);
+  return <Card title={herdr.title} group="herdr-keys">
+    <SwitchRow label={herdr.use} help={herdr.help} usual={false} checked={on} onChange={(v) => set("herdrPrefixKeys", v)} />
+    {typeof found === "string" ? <p role="status" className="px-4 py-2.5 text-sm text-dim">{found}</p> : found && <>
+      <Row label={herdr.prefix}><Written keys={found.prefixes} /></Row>
+      {found.rows.map(([label, keys]) => <Row key={label} label={label}><Written keys={keys} /></Row>)}
+    </>}
+  </Card>;
+}
+/** As they are written there. */
+const Written = ({ keys }: { keys: readonly string[] }) => <span className="flex flex-wrap justify-end gap-1">{keys.map((key) => <kbd key={key} className={KBD}>{key}</kbd>)}</span>;
+
+const KBD = "grid min-h-4.5 place-items-center rounded-xs bg-key px-1 font-mono text-xs leading-none font-medium text-dim";
 /** `said`: nothing beside them tells a screen reader which they are. */
-const Caps = ({ chord, said = false }: { chord: string; said?: boolean }) => <span className="inline-flex items-center gap-1" aria-hidden={!said}>{partsOf(chord).map((key) => <kbd key={key} className="grid min-h-4.5 place-items-center rounded-xs bg-key px-1 font-mono text-xs leading-none font-medium text-dim">{SHORT[key] && key !== "Shift" ? SHORT[key] : key}</kbd>)}</span>;
+const Caps = ({ chord, said = false }: { chord: string; said?: boolean }) => <span className="inline-flex items-center gap-1" aria-hidden={!said}>{partsOf(chord).map((key) => <kbd key={key} className={KBD}>{SHORT[key] && key !== "Shift" ? SHORT[key] : key}</kbd>)}</span>;
