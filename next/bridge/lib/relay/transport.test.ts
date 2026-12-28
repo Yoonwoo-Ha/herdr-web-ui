@@ -1,5 +1,4 @@
 import { afterAll, afterEach, beforeAll, expect, it, spyOn } from "bun:test";
-import { act, createElement, StrictMode } from "react";
 import { unitHerdrOnly } from "../../../../scripts/test-herdr.ts";
 import { bounded, deferred, relayConnection, relayDevice, relayFixture, TestClock } from "../../../../apps/host/relay/test-helpers.ts";
 import type { RelaySessionOptions } from "../../../../apps/host/relay/session-options.ts";
@@ -7,7 +6,6 @@ import type { WsStream } from "../../../../packages/mux/relay-mux-engine.ts";
 import { openPage, type Page } from "../page.fixture.ts";
 import { nativeTransport, setTransport } from "../transport.ts";
 import type { WebSocketLike } from "../transport.ts";
-import { useResourceUrlState, type ResourceUrlState } from "../../../../apps/web/src/lib/relay/transport.fixture.ts";
 import { RelayPcOfflineError, RelayUnreachableError } from "./channel.ts";
 import { GLOBAL_RELAY, REGIONAL_RELAYS } from "../../../../packages/protocol/relay-regions.ts";
 import type { RelayChannelOptions, RelaySocket } from "./channel.ts";
@@ -1089,23 +1087,6 @@ it("returns a blob resource fetched over the relay and stops a closed SSE withou
   expect(errors).toBe(0);
 });
 
-it("exposes resource failures as hook state without an unhandled promise rejection", async () => {
-  const page = openBrowserPage();
-  const f = await fixture({ dispatch: async () => new Response(null, { status: 404 }) });
-  setTransport(f.transport);
-  const result = deferred<ResourceUrlState>();
-  function Probe() {
-    const state = useResourceUrlState("/api/fs/file?path=missing");
-    if (state.error) result.resolve(state);
-    return null;
-  }
-  await page.render(createElement(Probe));
-  await act(async () => { await bounded(result.promise); });
-  // Then the caller can render the failure; Bun's test runner also fails unhandled rejections.
-  expect(await result.promise).toMatchObject({ url: null, error: expect.any(TypeError) });
-  await page.render(null);
-});
-
 it("throws on send while connecting and validates close arguments synchronously", () => {
   const socket = new RelayWebSocket(() => { throw new TypeError("Offline"); });
   // When callers violate the browser socket contract.
@@ -1114,31 +1095,6 @@ it("throws on send while connecting and validates close arguments synchronously"
   expect(() => socket.close(1006)).toThrow(DOMException);
   expect(() => socket.close(1000, "x".repeat(124))).toThrow(DOMException);
   socket.close();
-});
-
-it("keeps a StrictMode resource usable and revokes each owned blob on cleanup", async () => {
-  // Given a resource hook whose effects will be replayed by React StrictMode.
-  const page = openBrowserPage();
-  const f = await fixture({ dispatch: async () => new Response("image") });
-  setTransport(f.transport);
-  const revoke = URL.revokeObjectURL;
-  const revoked: string[] = [];
-  URL.revokeObjectURL = (url) => { revoked.push(url); revoke(url); };
-  cleanups.push(() => { URL.revokeObjectURL = revoke; });
-  const loaded = deferred<string>();
-  function Probe() {
-    const state = useResourceUrlState("/api/fs/file?path=image");
-    if (state.url) loaded.resolve(state.url);
-    return null;
-  }
-  await page.render(createElement(StrictMode, null, createElement(Probe)));
-  await act(async () => { await bounded(loaded.promise); });
-  const url = await loaded.promise;
-  expect(await (await fetch(url)).text()).toBe("image");
-  expect(revoked).not.toContain(url);
-  await page.render(null);
-  expect(revoked).toContain(url);
-  await expect(fetch(url)).rejects.toBeInstanceOf(TypeError);
 });
 
 it("falls back to the global relay when a regional one cannot be reached, and reconnects through it", async () => {

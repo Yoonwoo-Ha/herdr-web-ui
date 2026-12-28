@@ -5,8 +5,7 @@
  */
 import { availableParallelism } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { QUARANTINE, QUARANTINE_MAX_DAYS, type QuarantineEntry } from "./ci-browser-quarantine.ts";
 import { passesOnRetry, workflowData } from "./queue-flakes.ts";
 import { refuseHeavyHere } from "./no-heavy-here.ts";
@@ -105,28 +104,6 @@ export function importClosure(root: string, entry: string, cache = new Map<strin
   return { files, unresolved };
 }
 
-/** What scripts/demo-build.ts builds the demo from: the client's entries and the demo transport. */
-const DEMO_APP = ["scripts/demo-build.ts", "apps/web/vite.config.ts", "apps/web/src/main.tsx", "apps/web/src/pwa.ts", "apps/web/site/demo/transport.ts"];
-/** A string with server as one of its path's names: "server", "server/…", `${root}/server/…`, "cat apps/host/x", "//server/share". */
-const NAMES_SERVER = /(["'`])(?:(?:[^"'`\n]*\/)?(?:server|apps\/(?:host|cli)|packages\/hc)|(?:[^"'`\n]*[\s/])?(?:server|apps\/(?:host|cli)|packages\/hc)\/[^"'`\n]*)\1/;
-
-/**
- * The scripts of `scripts` that check the static demo alone (named *-demo-regression.ts) and load
- * no file of server/: none of the files they import, through any chain, is under server/, none of
- * those outside the client and the demo names a server path, and every import resolves. A change to server/ alone
- * cannot reach them. None at all when the demo app itself loads a file of apps/host/.
- */
-export function demoOnlyScripts(scripts: string[], root = repo): string[] {
-  const cache = new Map<string, FileImports>();
-  const loadsServer = (entry: string): boolean => {
-    const { files, unresolved } = importClosure(root, entry, cache);
-    // the client and the demo run in the browser, where a server path names no file; anything else may read one
-    return unresolved || [...files].some((file) => /^(?:server|apps\/(?:host|cli)|packages\/hc)\//.test(file) || (!/^(apps\/web\/(?:src|site)|packages\/(?:protocol|crypto|mux|ghostty-wasm|terminal))\//.test(file) && NAMES_SERVER.test(readFileSync(join(root, file), "utf8"))));
-  };
-  if (DEMO_APP.some((entry) => !isFile(join(root, entry)) || loadsServer(entry))) return [];
-  return scripts.filter((script) => script.endsWith("-demo-regression.ts") && isFile(join(root, script)) && !loadsServer(script));
-}
-
 function mostFirst(scripts: string[], seconds: (script: string) => number): string[] {
   return scripts.map((script, index) => ({ script, index, seconds: seconds(script) }))
     .sort((a, b) => (a.seconds === b.seconds ? 0 : b.seconds - a.seconds) || a.index - b.index)
@@ -172,14 +149,14 @@ export function shardScripts(
   return scripts.filter((script) => mine.has(script));
 }
 
-/** What a script needs built before it starts: the demo alone or nothing, the client alone, or more than one of the client, the demo and the hosted shell. */
-export type BuildNeed = "demo" | "client" | "several";
-const BUILD_NEEDS: readonly BuildNeed[] = ["demo", "client", "several"];
+/** What a script needs built before it starts: nothing, the client alone, or the hosted shell too. */
+export type BuildNeed = "nothing" | "client" | "several";
+const BUILD_NEEDS: readonly BuildNeed[] = ["nothing", "client", "several"];
 
 export function buildNeed(script: string, root = repo, cache = new Map<string, FileImports>()): BuildNeed {
   const client = importClosure(root, script, cache).files.has("scripts/built-client.ts");
-  if (needsShellBuild([script], root, cache) || (client && needsDemoBuild([script], root, cache))) return "several";
-  return client ? "client" : "demo";
+  if (needsShellBuild([script], root, cache)) return "several";
+  return client ? "client" : "nothing";
 }
 
 /** How far over an even share a part may be for the scripts to be kept together by what they need built. */
@@ -317,13 +294,6 @@ export function needsShellBuild(scripts: readonly string[], root = repo, cache =
   });
 }
 
-export function needsDemoBuild(scripts: readonly string[], root = repo, cache = new Map<string, FileImports>()): boolean {
-  return scripts.some((script) => {
-    const { files } = importClosure(root, script, cache);
-    return scriptsGraphIncomplete(files, cache) || files.has("scripts/demo-build.ts") || [...files].some((file) => file.startsWith("scripts/") && readFileSync(join(root, file), "utf8").includes("HERDR_DEMO_BUILD"));
-  });
-}
-
 export async function buildShell(command = [process.execPath, "run", "build:shell"], cwd = repo): Promise<void> {
   console.log("[setup] Building hosted shell...");
   const started = Date.now();
@@ -342,15 +312,6 @@ export async function prepareClient(scripts: readonly string[], ensure: () => Pr
   const cache = new Map<string, FileImports>();
   const serves = scripts.some((script) => importClosure(root, script, cache).files.has("scripts/built-client.ts"));
   return serves ? { OVIS_TEST_CLIENT_DIR: await ensure() } : {};
-}
-
-async function buildDemo(dir: string): Promise<void> {
-  console.log("[setup] Building demo app...");
-  const started = Date.now();
-  const child = Bun.spawn(["bun", "scripts/demo-build.ts", dir], { cwd: repo, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-  const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
-  if (code !== 0) throw new Error(`Demo build failed:\n${stdout}\n${stderr}`);
-  console.log(`[setup] Demo build completed in ${((Date.now() - started) / 1000).toFixed(1)}s`);
 }
 
 async function timestampLog(stream: ReadableStream<Uint8Array>, log: string): Promise<void> {
@@ -546,7 +507,7 @@ async function runScript(script: string, env: Record<string, string>, log: strin
   const child = Bun.spawn(["bun", "--preload", "./scripts/still-page-preload.ts", script], {
     cwd: repo,
     // the scripts are about today's screens, whatever a PC opens first (next/protocol/first.ts); one that is about both says so itself
-    env: { ...process.env, OVIS_NEW_FIRST: "0", ...env, [RUN_MARK]: mark },
+    env: { ...process.env, ...env, [RUN_MARK]: mark },
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
@@ -600,21 +561,14 @@ async function main(): Promise<void> {
 
   const chromePath = installChromium();
   const shouldBuildShell = process.env.BROWSER_BUILD_SHELL === "1" && needsShellBuild(scripts);
-  const shouldBuildDemo = needsDemoBuild(scripts);
-  const demoBuild = shouldBuildDemo ? mkdtempSync(join(tmpdir(), "herdr-demo-parallel-")) : null;
   let client: Record<string, string>;
   const setupResults = await Promise.allSettled([
     shouldBuildShell ? buildShell() : Promise.resolve(),
-    shouldBuildDemo ? buildDemo(demoBuild!) : Promise.resolve(),
     prepareClient(scripts),
   ]);
   const failedSetup = setupResults.find((result): result is PromiseRejectedResult => result.status === "rejected");
-  if (failedSetup) {
-    // all setup builds have settled, so cleanup cannot race a still-running build
-    if (shouldBuildDemo && demoBuild !== null) rmSync(demoBuild, { recursive: true, force: true });
-    throw failedSetup.reason;
-  }
-  client = (setupResults[2] as PromiseFulfilledResult<Record<string, string>>).value;
+  if (failedSetup) throw failedSetup.reason;
+  client = (setupResults[1] as PromiseFulfilledResult<Record<string, string>>).value;
 
   const checkDir = process.env.CHECK_DIR;
   const baseEvidenceDir = checkDir ? join(checkDir, "browser-evidence") : process.env.CI ? ".ci/browser-evidence" : undefined;
@@ -643,25 +597,13 @@ async function main(): Promise<void> {
       const evidenceDir = baseEvidenceDir ? join(baseEvidenceDir, scriptName) : undefined;
       if (evidenceDir) mkdirSync(evidenceDir, { recursive: true });
 
-      const shouldDisableEvidence = baseEvidenceDir && (
-        script === "scripts/ui-regression.ts" ||
-        script === "scripts/ui-queue-regression.ts" ||
-        script === "scripts/ui-uploads-regression.ts" ||
-        script === "scripts/ui-terminal-regression.ts" ||
-        script === "scripts/ui-ime-regression.ts" ||
-        script === "scripts/ui-access-regression.ts" ||
-        /^scripts\/ui-contexts-[\w-]+-regression\.ts$/.test(script) ||
-        script === "scripts/key-bar-customization-demo-regression.ts"
-      );
-
       const log = join(logDir, `${scriptName}.log`);
       const env = {
         CHROME_PATH: chromePath,
-        ...(demoBuild !== null ? { HERDR_DEMO_BUILD: demoBuild } : {}),
         // the hosted shell this run built, for the scripts that serve it (scripts/relay-shell-qa-harness.ts)
         ...(shouldBuildShell ? { SHELL_DIR: join(repo, "dist-shell") } : {}),
         ...client,
-        UI_EVIDENCE_DIR: shouldDisableEvidence ? "" : (evidenceDir ?? ""),
+        UI_EVIDENCE_DIR: evidenceDir ?? "",
         CHECK_BROWSER_EVIDENCE_DIR: evidenceDir ?? "",
       };
       console.log(`[worker-${workerId}] START ${script}`);
@@ -696,8 +638,6 @@ async function main(): Promise<void> {
   }
 
   await Promise.all(Array.from({ length: workers }, (_, i) => work(i)));
-
-  if (shouldBuildDemo && demoBuild !== null) rmSync(demoBuild, { recursive: true, force: true });
 
   console.log("\n" + "=".repeat(80));
   console.log("Browser script summary");

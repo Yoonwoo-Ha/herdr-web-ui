@@ -1,18 +1,4 @@
-export const FIRST_HINTS_KEY = "ovis:first-hints";
-
-type HintsStorage = Pick<Storage, "getItem" | "setItem">;
-
-export function hintsPending(storage: HintsStorage): boolean {
-  try { return storage.getItem(FIRST_HINTS_KEY) === "pending"; } catch { return false; }
-}
-
-export function armHints(storage: HintsStorage): void {
-  try { if (storage.getItem(FIRST_HINTS_KEY) === null) storage.setItem(FIRST_HINTS_KEY, "pending"); } catch { /* private mode: no hints */ }
-}
-
-export function finishHints(storage: HintsStorage): void {
-  try { storage.setItem(FIRST_HINTS_KEY, "done"); } catch { /* private mode */ }
-}
+type RowStorage = Pick<Storage, "getItem" | "setItem">;
 
 export const SETUP_ROW_KEY = "ovis:setup-row";
 
@@ -20,11 +6,11 @@ export function setupRowState(storage: Pick<Storage, "getItem">): "on" | "hidden
   try { const value = storage.getItem(SETUP_ROW_KEY); return value === "on" || value === "hidden" ? value : null; } catch { return null; }
 }
 
-export function setupRowOn(storage: HintsStorage): void {
+export function setupRowOn(storage: RowStorage): void {
   try { if (storage.getItem(SETUP_ROW_KEY) === null) storage.setItem(SETUP_ROW_KEY, "on"); } catch { /* private mode: no row */ }
 }
 
-export function hideSetupRow(storage: HintsStorage): void {
+export function hideSetupRow(storage: RowStorage): void {
   try { storage.setItem(SETUP_ROW_KEY, "hidden"); } catch { /* private mode: hidden for this page */ }
 }
 

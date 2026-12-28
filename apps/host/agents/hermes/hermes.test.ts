@@ -26,7 +26,6 @@ import { ConversationNotStarted, ConversationUnavailable, HistoryChanged, TRANSC
 import type { ConversationPart, ConversationTurn } from "../../../../packages/protocol/protocol.ts";
 import { toolSummary } from "../common/transcript-records.ts";
 import { hermesLauncherArgv } from "../../fixtures/hermes-installed-launcher.ts";
-import { conversationFinishPresented } from "../../../web/src/lib/panePresentation.ts";
 
 describe("hermes paths", () => {
   it("computes default hermes home and db path", () => {
@@ -220,8 +219,6 @@ describe("hermes message rows parsing", () => {
     expect(phases([go, reply(2, "Failed.", { display_kind: "failed_turn" })])).toEqual([null]);
     expect(phases([go, reply(2, "…", { display_kind: "hidden" })])).toEqual([null]);
     expect(phases([go, row(2, "assistant", { content: "Partial." })])).toEqual([null]);
-    expect(conversationFinishPresented({ source: "hermes-transcript", turns: parseHermesRows(ended) })).toBe(true);
-    expect(conversationFinishPresented({ source: "hermes-transcript", turns: parseHermesRows(ended.slice(0, 3)) })).toBe(false);
   });
 
   // Hermes' deferred-tool bridge (tools/tool_search.py): a batch of local tools is split before it is stored, one

@@ -4,7 +4,7 @@ import { createOvisClient, isLoopbackHostname, isOvisError, taskNeedsAttention, 
 const USAGE = "Use bun scripts/parallel-reviews.ts [codex|claude|agy] [--live UUID]";
 const reviews = [
   { area: "host", path: "apps/host", focus: "request handling and recovery" },
-  { area: "web", path: "apps/web/src", focus: "UI state and error handling" },
+  { area: "web", path: "next/client", focus: "UI state and error handling" },
 ] as const;
 
 export function reviewPlan(args: readonly string[]) {

@@ -5,7 +5,7 @@
 # `bundled`); and takes out one an earlier build of the same folder left, so a build that loads the shell from the
 # network carries none. That folder is absent in such a build, which is why the project does not reference it.
 # In the app the shell's documents go by names no host answers as a page (index.shellpage, render.shellpage and, in a
-# shell with the new screens, next.shellpage: ShellRoute.pageFile, renderFile and nextFile): Capacitor answers the app's own host with any file its folder reaches, typed by
+# shell with the new screens or that of 0.5.19, next.shellpage and before.shellpage: ShellRoute.pageFile, renderFile, nextFile and beforeFile): Capacitor answers the app's own host with any file its folder reaches, typed by
 # its extension, and render.html under that host would be the render host with no policy.
 # check-hosted-origin.sh has already failed a build whose folder is not what OVIS_APP_SHELL says.
 # Xcode runs this phase while it indexes too (ACTION `indexbuild`), beside a build that uses the same products folder:
@@ -18,11 +18,13 @@ if [ "$1" = "bundled" ]; then
   for page in index render; do
     mv "$3/bundled-shell/shell/$page.html" "$3/bundled-shell/shell/$page.shellpage" || { echo "error: $2/shell holds no $page.html"; exit 1; }
   done
-  if [ -f "$3/bundled-shell/shell/next.html" ]; then mv "$3/bundled-shell/shell/next.html" "$3/bundled-shell/shell/next.shellpage"; fi
+  for page in next before; do
+    if [ -f "$3/bundled-shell/shell/$page.html" ]; then mv "$3/bundled-shell/shell/$page.html" "$3/bundled-shell/shell/$page.shellpage" || exit 1; fi
+  done
   # no other page of the shell's is left under a name a host would answer as one
   left=$(find "$3/bundled-shell/shell" -name '*.html' ! -path '*/assets/*' | head -1)
   if [ -n "$left" ]; then
-    echo "error: the carried shell holds a page the app does not know how to answer ($left): ShellRoute and carry-shell.sh name index.html, next.html and render.html alone"
+    echo "error: the carried shell holds a page the app does not know how to answer ($left): ShellRoute and carry-shell.sh name index.html, next.html, before.html and render.html alone"
     exit 1
   fi
 fi

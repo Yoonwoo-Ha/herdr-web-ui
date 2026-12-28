@@ -1,5 +1,0 @@
-/* Shared with RelayPanel.tsx (.phone-actions). */
-.phone-actions {
-  display: flex;
-  gap: var(--space-2);
-}

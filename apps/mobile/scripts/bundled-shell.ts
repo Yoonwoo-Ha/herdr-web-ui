@@ -165,7 +165,7 @@ export function packShell(from: string, assets: string, provenance: Provenance, 
 /** The shell built from this checkout into `out`, as `bun run build:shell` builds it, for a build given no shell. */
 export function buildShell(out: string): void {
   const repo = join(import.meta.dir, "../../..");
-  const vite = Bun.spawnSync([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "apps/web", "--mode", "shell", "--outDir", out, "--emptyOutDir", "--logLevel", "warn"], { cwd: repo, env: process.env, stderr: "pipe", stdout: "ignore" });
+  const vite = Bun.spawnSync([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "next/client", "--config", "next/bridge/shell.vite.config.ts", "--outDir", out, "--emptyOutDir", "--logLevel", "warn"], { cwd: repo, env: process.env, stderr: "pipe", stdout: "ignore" });
   if (vite.exitCode !== 0) throw new Error(`the shell did not build:\n${new TextDecoder().decode(vite.stderr)}`);
 }
 

@@ -37,6 +37,15 @@ public class BundledShellTest {
     }
 
     @Test
+    public void aPcThatStillRuns0519HasTheShellOfThatReleaseWhereOneIsCarried() {
+        Route before = get("/s/" + ID + "/before/");
+        assertEquals("text/html", before.type);
+        assertFalse(before.render);
+        assertEquals("before.html", BundledShell.plan(before, false, PAGE, RENDER, (file) -> true).asset);
+        assertEquals("index.html", BundledShell.plan(before, false, PAGE, RENDER, "index.html"::equals).asset);
+    }
+
+    @Test
     public void aPcsRenderHostIsRenderHtmlWithItsOwnPolicyNotTheShell() {
         Route render = get("/s/" + ID + "/~render");
         assertEquals(Route.Kind.FILE, render.kind);
@@ -188,7 +197,7 @@ public class BundledShellTest {
 
     @Test
     public void everyAnswerCarriesThePolicyNosniffAndNoCacheAndTheRenderHostItsOwnPolicyAlone() {
-        for (String path : new String[] { "/", "/s/" + ID + "/", "/s/" + ID + "/sw.js", "/sw.js", "/assets/a.js", "/assets/gone.js", "/no-such-page", "/_capacitor_file_/x", BundledShell.BOOT_PATH, "/%2e%2e/x", "/s/" + ID + "/~render" }) {
+        for (String path : new String[] { "/", "/s/" + ID + "/", "/s/" + ID + "/sw.js", "/sw.js", "/assets/a.js", "/assets/gone.js", "/no-such-page", "/_capacitor_file_/x", BundledShell.BOOT_PATH, "/%2e%2e/x", "/s/" + ID + "/before/", "/s/" + ID + "/~render", "/s/" + ID + "/before/~render" }) {
             BundledShell.Answer answer = BundledShell.plan(get(path), false, PAGE, RENDER, (file) -> !file.equals("assets/gone.js"));
             assertEquals(path, path.endsWith("~render") ? RENDER : PAGE, answer.headers.get("Content-Security-Policy"));
             assertEquals(path, "nosniff", answer.headers.get("X-Content-Type-Options"));

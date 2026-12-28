@@ -18,7 +18,7 @@ import { groupsNow, machineOf } from "./groups.ts";
 import { Held } from "./held.tsx";
 import { composes } from "./keys.ts";
 import { later } from "./later.ts";
-import { type Linked, linkedIn, linkTaken, saidBy } from "./new-link.ts";
+import { type Linked, linkedIn, linkTaken } from "./new-link.ts";
 import { onceWhole } from "./once-whole.ts";
 import { change as ask } from "./layout.ts";
 import type { ScreenProps } from "./main.tsx";
@@ -30,7 +30,8 @@ import { agentsFace, beginsIn, isOn, linkTo, linkToNew, ownOf, paneOf, pcOf, pan
 import { recall, remember } from "./remember.ts";
 import { saved, settingsVersion, subscribeSettings, touch } from "./settings.ts";
 import { startsWith } from "./starts.ts";
-import { fetch, HOME, isOwn, NARROW, screenAt, SERVED, today } from "./way.ts";
+import { fetch, HOME, isOwn, NARROW, screenAt, SERVED } from "./way.ts";
+import { useAway } from "./why.tsx";
 import { language, t } from "./words.ts";
 import { used } from "./used.ts";
 import { viewed } from "./workspaces.ts";
@@ -126,7 +127,7 @@ interface Around { /** It has not been left. */ open: boolean; /** Whoever opene
 function Beginning({ pcs, at, outbox, open, decided, setBusy, setTitle }: ScreenProps & Around & { setTitle: (title: string) => void }) {
   // what a link says is for the PC it names, and for no other one
   const [link] = useState(() => linkedIn(location.href));
-  const place = placeOf(at), [kept] = useState(() => at["workspace"] === undefined && !link ? chosenOf(place) : undefined), [address, setAddress] = useState(kept?.pc ?? (at["pc"] || link || at["workspace"] !== undefined ? at["pc"]! : null));
+  const away = useAway(), place = placeOf(at), [kept] = useState(() => at["workspace"] === undefined && !link ? chosenOf(place) : undefined), [address, setAddress] = useState(kept?.pc ?? (at["pc"] || link || at["workspace"] !== undefined ? at["pc"]! : null));
   // nothing starts for a device that may only watch
   const may = ownOf(pcs).watch ? [] : pcs.filter(({ watch }) => !watch), shown = shownOf(may), pc = may.find((one) => one.address === address), workspace = pc && (workspacesOf(pc).find(({ id }) => id === at["workspace"]) ?? linkedTo(pc, at["workspace"]));
   const named = at["workspace"] === undefined || workspace, [picked, pick] = useState<Making>(kept?.tree ?? null), earlier = at["for"] === "earlier";
@@ -148,7 +149,7 @@ function Beginning({ pcs, at, outbox, open, decided, setBusy, setTitle }: Screen
   if (link && ownOf(pcs).seen !== null && !pcs.some((one) => one.address === at["pc"])) return <p className="px-5 pt-2 pb-6 text-dim" role="status">{WORDS.linkNoPc}</p>;
   // An earlier bookmark may name a PC that cannot open this form yet. Leave the choice of PC in reach.
   if (SERVED && pc?.connection === "update" && pc.address && at["workspace"] === undefined) {
-    return <div className="px-5 pt-2 pb-6">{choice}<a className="inline-block py-3 text-accent" href={`${today(pc.address)}&${new URLSearchParams({ new: "workspace", ...link && pc.address === at["pc"] && saidBy(link) })}`}>{t.openInOld}</a></div>;
+    return <div className="px-5 pt-2 pb-6">{choice}{away && <div className="pt-2 text-dim"><p>{away.troubleOf(pc)}</p><away.Older pc={pc} /></div>}</div>;
   }
   // its folders are known once it has told them
   if (pc && pc.seen !== null && named) return <Form key={pc.address} place={place} pcs={pcs} pc={pc} own={ownOf(pcs)} link={pc.address === at["pc"] ? link : null} {...{ workspace, earlier, tree, setTree, outbox, open, decided, setBusy }} chose={chose.current}>{choice}</Form>;

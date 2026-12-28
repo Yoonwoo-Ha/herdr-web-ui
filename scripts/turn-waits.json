@@ -1,10 +1,6 @@
 {
   "scripts/check.test.ts": 1,
-  "scripts/keyboard-viewport-regression.ts": 1,
   "apps/cli/plugin-link.test.ts": 2,
-  "scripts/terminal-command-backspace-regression.ts": 1,
-  "scripts/terminal-ctrl-enter-regression.ts": 1,
-  "scripts/ui-regression.ts": 1,
   "apps/host/agents/claude/claude-command-history.test.ts": 4,
   "apps/host/agents/claude/claude-images.test.ts": 2,
   "apps/host/agents/claude/claude-subagents.test.ts": 1,
@@ -26,17 +22,7 @@
   "apps/host/services/machines/ssh-lookup.test.ts": 2,
   "apps/host/services/telemetry.test.ts": 48,
   "apps/host/platform/transcript-reader.test.ts": 15,
-  "apps/web/src/components/AccountSection.signInAddsPc.test.tsx": 1,
-  "apps/web/src/components/ConnectPhoneDialog.test.tsx": 1,
-  "apps/web/src/components/FileViewer.save.test.tsx": 1,
-  "apps/web/src/components/RelayShell.test.tsx": 1,
-  "apps/web/src/components/UnconfirmedPcNotices.test.tsx": 1,
-  "apps/web/src/lib/connectionTrace.test.ts": 16,
-  "apps/web/src/lib/conversationFetch.test.ts": 2,
   "next/bridge/lib/notifications.test.ts": 1,
-  "apps/web/src/lib/relay/accountController.renew.test.ts": 1,
   "next/bridge/lib/relay/directSocket.test.ts": 16,
-  "apps/web/src/lib/relay/shellFirstLink.test.tsx": 1,
-  "apps/web/src/lib/workspaceOrder.test.ts": 7,
-  "apps/web/src/pwa.test.ts": 1
+  "scripts/service-worker.test.ts": 1
 }

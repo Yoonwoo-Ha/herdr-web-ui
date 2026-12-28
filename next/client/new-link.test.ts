@@ -6,7 +6,7 @@ if (!stood) {
   Object.defineProperty(globalThis, "location", { configurable: true, writable: true, value: new URL("http://localhost/") });
   afterAll(() => { Reflect.deleteProperty(globalThis, "location"); });
 }
-const { linkedIn, saidBy } = await import("./new-link.ts");
+const { linkedIn } = await import("./new-link.ts");
 
 const says = (said: Record<string, string>) => linkedIn(`https://pc.example/new?${new URLSearchParams(said)}`), folder = (cwd: string): string | undefined => says({ cwd })?.folder;
 
@@ -16,7 +16,6 @@ it("takes from a link what a person could have typed, and says that it left some
   expect(says({ agent: "rm -rf /" })).toEqual({ left: true });
   expect(says({ name: "x".repeat(300) })).toEqual({ name: "x".repeat(80), left: true });
   expect(says({ first: "x".repeat(1_000_000) })).toEqual({ left: true });
-  for (const link of [{ cwd: "/srv", name: "Fix", agent: "shell", first: "Go" }, { agent: "codex" }]) expect(saidBy(says(link)!)).toEqual(link as Record<string, string>);
   expect([says({}), says({ settings: "usage" })]).toEqual([null, null]);
   expect(linkedIn("https://pc.example/new?name=One&name=Two")).toEqual({ name: "One", left: true });
 });

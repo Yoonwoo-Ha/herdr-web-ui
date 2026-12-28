@@ -6,8 +6,7 @@ import { join } from "node:path";
 import { SUPPORTED_AGENT_KINDS } from "../../../packages/protocol/supported-agents.ts";
 import { ACTIVE_LATE_DAYS, COUNTS_LATE_DAYS, emptyUsage, harnessOf, TELEMETRY_COUNT_MAX, TELEMETRY_HARNESSES, type TelemetryActive, type TelemetryChange, type TelemetryCounts, type TelemetryEvent, type TelemetryRuntime, type TelemetrySettings, type TelemetryUsage } from "../../../packages/protocol/telemetry.ts";
 import { NOTICE_VERSION } from "../../../packages/protocol/telemetry-notice.ts";
-import { telemetrySettingsSnapshot } from "../../web/src/lib/settings.ts";
-import { DEFAULT_SETTINGS, type Settings } from "../../web/src/lib/settings-model.ts";
+import { telemetrySettings } from "../fixtures/telemetry-settings.ts";
 import { countRuntime } from "../runtime/quality.ts";
 import { handleTelemetryRequest, Telemetry } from "./telemetry.ts";
 import { COUNTS_SETTLE_MS, installMethod, telemetryBlocked, USAGE_RESEND_MS, visitSurface, type VisitPane } from "./telemetry-records.ts";
@@ -101,10 +100,6 @@ function offNeverWritten(server: Telemetry, stateDir: string) {
   });
   try { expect(() => server.change({ enabled: false })).toThrow("the server went"); }
   finally { rename.mockRestore(); }
-}
-
-function settingsSnapshot(overrides: Partial<Settings> = {}): TelemetrySettings {
-  return telemetrySettingsSnapshot({ ...DEFAULT_SETTINGS, ...overrides });
 }
 
 describe("telemetry events", () => {
@@ -263,13 +258,7 @@ describe("telemetry events", () => {
   });
 
   test("full safe settings persist across restarts and are included in install and update events", async () => {
-    const settings = settingsSnapshot({
-      theme: "light",
-      terminalFontSize: 18,
-      terminalFontFamily: "private font name",
-      quickReplies: ["private quick reply"],
-      usageHidden: ["private-account-key"],
-    });
+    const settings = telemetrySettings({ theme: "light", terminalFontSize: 18, terminalFontCustom: true, quickRepliesCustom: true, quickReplyCount: 1, usageHiddenCount: 1 });
     const { telemetry, sent, stateDir } = setup();
     // told before the notice: not kept (the page sends its settings with the acknowledgement)
     telemetry.change({ settings });
@@ -281,10 +270,6 @@ describe("telemetry events", () => {
     await telemetry.report();
     expect(sent).toHaveLength(1);
     expect(sent[0]!.settings).toEqual(settings);
-    expect(sent[0]!.settings).toMatchObject({ theme: "light", terminalFontSize: 18, terminalFontCustom: true, quickRepliesCustom: true, quickReplyCount: 1, usageHiddenCount: 1 });
-    expect(JSON.stringify(sent[0]!.settings)).not.toContain("private font name");
-    expect(JSON.stringify(sent[0]!.settings)).not.toContain("private quick reply");
-    expect(JSON.stringify(sent[0]!.settings)).not.toContain("private-account-key");
     expect(JSON.parse(readFileSync(join(stateDir, "telemetry.json"), "utf8")).settings).toEqual(settings);
 
     const restarted = setup({ stateDir });
@@ -292,7 +277,7 @@ describe("telemetry events", () => {
     await restarted.telemetry.report();
     expect(restarted.sent).toEqual([]);
 
-    const latestSettings = settingsSnapshot({ theme: "system", terminalFontSize: 16 });
+    const latestSettings = telemetrySettings({ theme: "system", terminalFontSize: 16 });
     const latestBrowser = setup({ stateDir });
     latestBrowser.telemetry.change({ settings: latestSettings, generation: 0 });
     await latestBrowser.telemetry.report();
@@ -306,7 +291,7 @@ describe("telemetry events", () => {
   test("invalid settings cannot be persisted or sent, and changing settings after a counted version adds no event", async () => {
     // the grace holds the install event, so its preview can be read after the acknowledgement
     const { telemetry, sent, stateDir, clock } = setup({ grace: 600_000 });
-    const safe = settingsSnapshot();
+    const safe = telemetrySettings();
     const submitted = { ...safe };
     telemetry.change({ notice_seen: true, notice_version: NOTICE_VERSION, settings: submitted, generation: 0 });
     submitted.theme = "light";
@@ -326,16 +311,16 @@ describe("telemetry events", () => {
     clock.now += 600_001;
     await telemetry.report();
     expect(sent).toHaveLength(1);
-    telemetry.change({ settings: settingsSnapshot({ theme: "light" }), generation: 0 });
+    telemetry.change({ settings: telemetrySettings({ theme: "light" }), generation: 0 });
     await telemetry.report();
     expect(sent).toHaveLength(1);
     expect(telemetry.status().next).toBeNull();
-    expect(JSON.parse(readFileSync(join(stateDir, "telemetry.json"), "utf8")).settings).toEqual(settingsSnapshot({ theme: "light" }));
+    expect(JSON.parse(readFileSync(join(stateDir, "telemetry.json"), "utf8")).settings).toEqual(telemetrySettings({ theme: "light" }));
   });
 
   test("notice upgrades preserve the install ID and disabled state, and invalid or legacy settings become null", async () => {
     const stateDir = newDir();
-    const settings = settingsSnapshot();
+    const settings = telemetrySettings();
     writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({
       install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84",
       enabled: false,
@@ -479,7 +464,7 @@ describe("daily active message", () => {
     const fresh = setup({ grace: 600_000 });
     await fresh.telemetry.active(panes("claude"), { surface: "ios-app", ingress: "tailscale" });
     fresh.telemetry.tally("prompt_answers");
-    expect((await handleTelemetryRequest(telemetryPost({ settings: settingsSnapshot() }), fresh.telemetry)).status).toBe(200);
+    expect((await handleTelemetryRequest(telemetryPost({ settings: telemetrySettings() }), fresh.telemetry)).status).toBe(200);
     expect(fresh.telemetry.status()).toMatchObject({ notice_seen: false, active: { harnesses: [], usage: emptyUsage() }, next: { settings: null } });
     expect(existsSync(join(fresh.stateDir, "telemetry.json")) ? savedFile(fresh.stateDir) : { active: [], settings: null }).toMatchObject({ active: [], settings: null });
     expect((await handleTelemetryRequest(telemetryPost({ notice_seen: true, notice_version: NOTICE_VERSION }), fresh.telemetry)).status).toBe(200);
@@ -493,7 +478,7 @@ describe("daily active message", () => {
     const day = { day: "2026-10-07", harnesses: ["claude"], sent: null, visited: true, usage: { ...emptyUsage(), prompt_answers: 2 }, sent_usage: null, sent_at: null };
     for (const older of [2, 3, 4]) {
       const stateDir = newDir();
-      writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ ...reported, notice_version: older, settings: settingsSnapshot(), active: [day] }));
+      writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ ...reported, notice_version: older, settings: telemetrySettings(), active: [day] }));
       const { telemetry, actives } = setup({ stateDir });
       expect(telemetry.status().notice_seen).toBe(false);
       telemetry.change({ notice_seen: true, notice_version: NOTICE_VERSION });
@@ -527,8 +512,8 @@ describe("daily active message", () => {
     const stateDir = newDir();
     writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ ...reported, reported_version: "0.4.0", active: [], usage_after_notice: true, counts: [] }));
     const { telemetry, sent } = setup({ stateDir, status: 503 });
-    expect((await handleTelemetryRequest(telemetryPost({ settings: settingsSnapshot({ theme: "light" }), generation: 0 }), telemetry)).status).toBe(200);
-    expect(telemetry.status().next).toMatchObject({ event: "update", previous_version: "0.4.0", settings: settingsSnapshot({ theme: "light" }) });
+    expect((await handleTelemetryRequest(telemetryPost({ settings: telemetrySettings({ theme: "light" }), generation: 0 }), telemetry)).status).toBe(200);
+    expect(telemetry.status().next).toMatchObject({ event: "update", previous_version: "0.4.0", settings: telemetrySettings({ theme: "light" }) });
     expect((await handleTelemetryRequest(telemetryPost({ enabled: false }), telemetry)).status).toBe(200);
     expect((await handleTelemetryRequest(telemetryPost({ enabled: true }), telemetry)).status).toBe(200);
     const next = { event: "update", install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84", version: "0.4.1", previous_version: null, settings: null };
@@ -607,7 +592,7 @@ describe("daily active message", () => {
   test("a day kept before the environment forbade sending is not sent once it allows it again", async () => {
     for (const env of [{ OVIS_TELEMETRY: "0" }, { DO_NOT_TRACK: "1" }] as Record<string, string>[]) {
       const { telemetry, stateDir } = setupAfterNotice({ grace: 600_000 });
-      telemetry.change({ settings: settingsSnapshot({ theme: "light" }) });
+      telemetry.change({ settings: telemetrySettings({ theme: "light" }) });
       await telemetry.active(panes("claude"), { surface: "ios-app", ingress: "tailscale" });
       telemetry.tally("prompt_answers");
       setup({ stateDir, env });
@@ -621,19 +606,19 @@ describe("daily active message", () => {
 
   test("an older build's settings snapshot is not sent: it waits for a page to tell them again", async () => {
     const stateDir = newDir();
-    writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ ...reported, reported_version: "0.4.0", settings: settingsSnapshot({ theme: "dark" }), active: [], usage_after_notice: true, counts: [] }));
+    writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ ...reported, reported_version: "0.4.0", settings: telemetrySettings({ theme: "dark" }), active: [], usage_after_notice: true, counts: [] }));
     const { telemetry, sent } = setup({ stateDir });
     expect(telemetry.status().next).toMatchObject({ event: "update", previous_version: "0.4.0", settings: null });
-    telemetry.change({ settings: settingsSnapshot({ theme: "light" }), generation: 0 });
+    telemetry.change({ settings: telemetrySettings({ theme: "light" }), generation: 0 });
     await telemetry.report();
-    expect(sent.at(-1)).toMatchObject({ event: "update", settings: settingsSnapshot({ theme: "light" }) });
+    expect(sent.at(-1)).toMatchObject({ event: "update", settings: telemetrySettings({ theme: "light" }) });
   });
 
   test("a start with sending forbidden is an off: a later update names no version from before it, and settings told then are not kept", async () => {
     const stateDir = newDir();
     writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ ...reported, active: [], usage_after_notice: true, visits_after_notice: true, counts: [] }));
     const blocked = setup({ stateDir, env: { OVIS_TELEMETRY: "0" } });
-    expect((await handleTelemetryRequest(telemetryPost({ settings: settingsSnapshot({ theme: "light" }) }), blocked.telemetry)).status).toBe(200);
+    expect((await handleTelemetryRequest(telemetryPost({ settings: telemetrySettings({ theme: "light" }) }), blocked.telemetry)).status).toBe(200);
     expect(savedFile(stateDir).settings).toBeNull();
     const updated = setup({ stateDir, version: "0.4.2" });
     expect(updated.telemetry.status().next).toMatchObject({ event: "update", previous_version: null, settings: null });
@@ -710,27 +695,27 @@ describe("daily active message", () => {
     expect(telemetry.status().counts_generation).toBe(0);
     telemetry.change({ enabled: false });
     telemetry.change({ enabled: true });
-    expect((await handleTelemetryRequest(telemetryPost({ settings: settingsSnapshot({ theme: "light" }), generation: 0 }), telemetry)).status).toBe(200);
-    expect((await handleTelemetryRequest(telemetryPost({ settings: settingsSnapshot({ theme: "light" }) }), telemetry)).status).toBe(200);
+    expect((await handleTelemetryRequest(telemetryPost({ settings: telemetrySettings({ theme: "light" }), generation: 0 }), telemetry)).status).toBe(200);
+    expect((await handleTelemetryRequest(telemetryPost({ settings: telemetrySettings({ theme: "light" }) }), telemetry)).status).toBe(200);
     expect(savedFile(stateDir).settings).toBeNull();
     // told with the generation as it is now: kept
     const now = telemetry.status().counts_generation;
-    expect((await handleTelemetryRequest(telemetryPost({ settings: settingsSnapshot({ theme: "light" }), generation: now }), telemetry)).status).toBe(200);
-    expect(savedFile(stateDir).settings).toEqual(settingsSnapshot({ theme: "light" }));
-    expect((await handleTelemetryRequest(telemetryPost({ settings: settingsSnapshot(), generation: -1 }), telemetry)).status).toBe(400);
+    expect((await handleTelemetryRequest(telemetryPost({ settings: telemetrySettings({ theme: "light" }), generation: now }), telemetry)).status).toBe(200);
+    expect(savedFile(stateDir).settings).toEqual(telemetrySettings({ theme: "light" }));
+    expect((await handleTelemetryRequest(telemetryPost({ settings: telemetrySettings(), generation: -1 }), telemetry)).status).toBe(400);
   });
 
   test("a 0.5.4 file that is off with days and a snapshot holds none of them after one start", async () => {
     const stateDir = newDir();
     const day = { day: "2026-10-08", harnesses: ["claude"], sent: null, visited: true, usage: emptyUsage(), sent_usage: null, wire_usage: null, sent_at: null };
-    writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84", enabled: false, notice_seen_at: "2026-10-01T00:00:00.000Z", notice_version: NOTICE_VERSION, reported_version: "0.4.1", settings: settingsSnapshot(), usage_after_notice: true, active: [day], counts: [{ day: "2026-10-08", version: "0.4.1", narrow: null, wide: { counts: { chat_send: 2 }, shown: [] } }] }));
+    writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84", enabled: false, notice_seen_at: "2026-10-01T00:00:00.000Z", notice_version: NOTICE_VERSION, reported_version: "0.4.1", settings: telemetrySettings(), usage_after_notice: true, active: [day], counts: [{ day: "2026-10-08", version: "0.4.1", narrow: null, wide: { counts: { chat_send: 2 }, shown: [] } }] }));
     setup({ stateDir });
     expect(savedFile(stateDir)).toMatchObject({ enabled: false, active: [], counts: [], settings: null });
   });
 
   test("a marked file left off with a snapshot (a stop between the mark and the cleaned write) holds none after one start", async () => {
     const stateDir = newDir();
-    writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84", enabled: true, notice_seen_at: "2026-10-01T00:00:00.000Z", notice_version: NOTICE_VERSION, reported_version: "0.4.1", replaced_forgotten: false, forgotten: 0, visits_after_notice: true, settings: settingsSnapshot(), usage_after_notice: true, active: [], counts: [] }));
+    writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84", enabled: true, notice_seen_at: "2026-10-01T00:00:00.000Z", notice_version: NOTICE_VERSION, reported_version: "0.4.1", replaced_forgotten: false, forgotten: 0, visits_after_notice: true, settings: telemetrySettings(), usage_after_notice: true, active: [], counts: [] }));
     writeFileSync(join(stateDir, "telemetry-off"), "");
     setup({ stateDir });
     expect(savedFile(stateDir)).toMatchObject({ settings: null, active: [], counts: [] });
@@ -1052,7 +1037,7 @@ describe("daily usage", () => {
     expect(actives).toHaveLength(1);
     clock.now += USAGE_RESEND_MS;
     telemetry.tally("alerts_delivered");
-    telemetry.change({ settings: settingsSnapshot() });
+    telemetry.change({ settings: telemetrySettings() });
     await settled();
     expect(actives).toHaveLength(1);
     await telemetry.active(panes("claude"));
@@ -1250,14 +1235,14 @@ describe("another server on the same state directory", () => {
     // the other server's off has marked, and is paused before it writes telemetry.json
     writeFileSync(join(stateDir, "telemetry-off"), "paused off");
     const browser = setup({ stateDir });
-    browser.telemetry.change({ enabled: true, settings: settingsSnapshot({ theme: "light" }), generation });
+    browser.telemetry.change({ enabled: true, settings: telemetrySettings({ theme: "light" }), generation });
     expect(savedFile(stateDir).settings).toBeNull();
   });
 
   test.each(["write", "startup"])("discards pre-opt-out settings when a second server sees the mark on %s", async action => {
     const { telemetry, sent, clock, stateDir } = setup({ grace: 60_000 });
     const writer = action === "write" ? setup({ stateDir, grace: 60_000 }).telemetry : telemetry;
-    const snapshot = settingsSnapshot({ theme: "light" });
+    const snapshot = telemetrySettings({ theme: "light" });
     writer.change({ notice_seen: true, notice_version: NOTICE_VERSION, settings: snapshot, generation: 0 });
     const generation = telemetry.status().counts_generation!;
     writeFileSync(join(stateDir, "telemetry-off"), "an off never written");
@@ -1275,7 +1260,7 @@ describe("another server on the same state directory", () => {
     const generation = telemetry.change({ enabled: false }).counts_generation!;
     offNeverWritten(setup({ stateDir }).telemetry, stateDir);
     // a page that heard the first off and not the second turns the counts on
-    telemetry.change({ enabled: true, settings: settingsSnapshot({ theme: "light" }), generation });
+    telemetry.change({ enabled: true, settings: telemetrySettings({ theme: "light" }), generation });
     clock.now += 60_000;
     await telemetry.report();
     expect(sent.map((event) => event.settings)).toEqual([null]);
@@ -1286,7 +1271,7 @@ describe("another server on the same state directory", () => {
     offNeverWritten(setup({ stateDir }).telemetry, stateDir);
     const generation = telemetry.status().counts_generation!;
     offNeverWritten(setup({ stateDir }).telemetry, stateDir);
-    telemetry.change({ enabled: true, settings: settingsSnapshot({ theme: "light" }), generation });
+    telemetry.change({ enabled: true, settings: telemetrySettings({ theme: "light" }), generation });
     clock.now += 60_000;
     await telemetry.report();
     expect(sent.map((event) => event.settings)).toEqual([null]);
@@ -1299,8 +1284,8 @@ describe("another server on the same state directory", () => {
     writeFileSync(join(stateDir, "telemetry-off"), "the first off never written");
     const generation = telemetry.status().counts_generation!;
     writeFileSync(join(stateDir, "telemetry-off"), "the second off never written");
-    observer.telemetry.change({ settings: settingsSnapshot(), generation: observer.telemetry.status().counts_generation! });
-    telemetry.change({ enabled: true, settings: settingsSnapshot({ theme: "light" }), generation });
+    observer.telemetry.change({ settings: telemetrySettings(), generation: observer.telemetry.status().counts_generation! });
+    telemetry.change({ enabled: true, settings: telemetrySettings({ theme: "light" }), generation });
     clock.now += 60_000;
     await telemetry.report();
     observer.telemetry.stop();
@@ -1315,7 +1300,7 @@ describe("another server on the same state directory", () => {
     // another server's off marks and goes; then this off's mark, written again after its write, lands late
     writeFileSync(off, "another off never written");
     writeFileSync(off, `${heardMark}~late`);
-    telemetry.change({ enabled: true, settings: settingsSnapshot({ theme: "light" }), generation });
+    telemetry.change({ enabled: true, settings: telemetrySettings({ theme: "light" }), generation });
     clock.now += 60_000;
     await telemetry.report();
     expect(sent.map((event) => event.settings)).toEqual([null]);
@@ -1329,9 +1314,9 @@ describe("another server on the same state directory", () => {
     const generation = setup({ stateDir }).telemetry.change({ enabled: false }).counts_generation!;
     writeFileSync(join(stateDir, "telemetry-off"), "an off never written");
     chmodSync(join(stateDir, "telemetry.json"), 0o000);
-    observer.telemetry.change({ settings: settingsSnapshot(), generation });
+    observer.telemetry.change({ settings: telemetrySettings(), generation });
     chmodSync(join(stateDir, "telemetry.json"), 0o600);
-    telemetry.change({ enabled: true, settings: settingsSnapshot({ theme: "light" }), generation });
+    telemetry.change({ enabled: true, settings: telemetrySettings({ theme: "light" }), generation });
     clock.now += 60_000;
     await telemetry.report();
     observer.telemetry.stop();
@@ -1342,7 +1327,7 @@ describe("another server on the same state directory", () => {
     const { telemetry, sent, clock } = setupAfterNotice({ grace: 60_000 });
     const before = telemetry.status().counts_generation!;
     const generation = telemetry.change({ enabled: false }).counts_generation!;
-    const snapshot = settingsSnapshot({ theme: "light" });
+    const snapshot = telemetrySettings({ theme: "light" });
     expect(generation).toBeGreaterThan(before);
     expect(telemetry.change({ enabled: true, settings: snapshot, generation }).counts_generation).toBeGreaterThan(generation);
     clock.now += 60_000;
@@ -1353,7 +1338,7 @@ describe("another server on the same state directory", () => {
   test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("a write while telemetry.json cannot be read keeps no settings from before an off another server marked and never wrote", async () => {
     const { telemetry, sent, clock, stateDir } = setup({ grace: 60_000 });
     const observer = setup({ stateDir, grace: 60_000 });
-    const snapshot = settingsSnapshot({ theme: "light" });
+    const snapshot = telemetrySettings({ theme: "light" });
     observer.telemetry.change({ notice_seen: true, notice_version: NOTICE_VERSION, settings: snapshot, generation: 0 });
     const generation = telemetry.status().counts_generation!;
     offNeverWritten(setup({ stateDir }).telemetry, stateDir);
@@ -1383,10 +1368,10 @@ describe("another server on the same state directory", () => {
       writeFileSync(file, held);
       rmSync(from, { force: true });
     });
-    try { telemetry.change({ settings: settingsSnapshot(), generation }); }
+    try { telemetry.change({ settings: telemetrySettings(), generation }); }
     finally { rename.mockRestore(); }
     expect(stalled).toBe(true);
-    telemetry.change({ enabled: true, settings: settingsSnapshot({ theme: "light" }), generation });
+    telemetry.change({ enabled: true, settings: telemetrySettings({ theme: "light" }), generation });
     clock.now += 60_000;
     await telemetry.report();
     expect(sent.map((event) => event.settings)).toEqual([null]);
@@ -1410,7 +1395,7 @@ describe("another server on the same state directory", () => {
     offNeverWritten(setup({ stateDir }).telemetry, stateDir);
     writeFileSync(off, late);
     // a page that heard the on and not the off after it turns the counts on again
-    telemetry.change({ enabled: true, settings: settingsSnapshot({ theme: "light" }), generation });
+    telemetry.change({ enabled: true, settings: telemetrySettings({ theme: "light" }), generation });
     clock.now += 60_000;
     await telemetry.report();
     expect(sent.map((event) => event.settings)).toEqual([null]);
@@ -1433,7 +1418,7 @@ describe("another server on the same state directory", () => {
     try { late.telemetry.change({ enabled: false }); }
     finally { rename.mockRestore(); }
     // a page that heard the other off and not this one turns the counts on again
-    telemetry.change({ enabled: true, settings: settingsSnapshot({ theme: "light" }), generation: heard! });
+    telemetry.change({ enabled: true, settings: telemetrySettings({ theme: "light" }), generation: heard! });
     clock.now += 60_000;
     await telemetry.report();
     expect(sent.map((event) => event.settings)).toEqual([null]);
@@ -1816,7 +1801,7 @@ describe("/api/telemetry", () => {
 
   test("POST validates exact settings and current notice acknowledgements before changing state", async () => {
     const { telemetry, sent, stateDir } = setup();
-    const settings = settingsSnapshot({ theme: "light", terminalFontFamily: "private font name", quickReplies: ["private reply"] });
+    const settings = telemetrySettings({ theme: "light", terminalFontCustom: true, quickRepliesCustom: true, quickReplyCount: 1 });
     expect((await handleTelemetryRequest(post({ enabled: false }, {}), telemetry)).status).toBe(403);
     expect((await handleTelemetryRequest(post({ enabled: "no" }), telemetry)).status).toBe(400);
     expect((await handleTelemetryRequest(post({ notice_seen: false, notice_version: NOTICE_VERSION }), telemetry)).status).toBe(400);
@@ -1838,8 +1823,6 @@ describe("/api/telemetry", () => {
 
     const enabled = await handleTelemetryRequest(post({ enabled: true, settings, generation: telemetry.status().counts_generation }), telemetry);
     expect(await enabled.json()).toMatchObject({ enabled: true, next: { settings } });
-    expect(JSON.stringify(telemetry.status())).not.toContain("private font name");
-    expect(JSON.stringify(telemetry.status())).not.toContain("private reply");
     await telemetry.report();
     expect(sent).toHaveLength(1);
     expect(sent[0]!.settings).toEqual(settings);

@@ -24,11 +24,11 @@ export function follow(all: Pcs, opened: string, ws: string | null): void {
     // what lay over the screen goes first, and then it is opened
     if (screenAt(location.href) !== opened && isLeaving()) return addEventListener("popstate", look, { once: true });
     const pcs = all.views(), pc = pcs.find((one) => one.address === address);
-    // an alert, say, of a PC with an older Ovis: only today's screens show its panes. Where that is the page's own, `leave` has more to do first
+    // an alert, say, of a PC with an older Ovis: only the earlier screens show its panes. An app has them; on the page of a PC it is said where that one opens (Older in away.tsx). Where it is the page's own, `leave` has more to do first
     if (pc?.connection === "update") {
       if (isOver() && drawn() === opened) return addEventListener("popstate", look, { once: true });
       end();
-      if (pc !== ownOf(pcs) && screenAt(location.href) === opened) toEarlier(ws);
+      if (!SERVED && pc !== ownOf(pcs) && screenAt(location.href) === opened) toEarlier(ws);
       return;
     }
     // one whose runtime has not answered yet still tells what was there before
@@ -73,14 +73,14 @@ export function follow(all: Pcs, opened: string, ws: string | null): void {
   look();
 }
 
-/** The PC has only today's screens now: to the same one of them. */
-export function toEarlier(ws?: string, rolledBack = false): void {
+/** That PC has only the screens of before: to the same one of them. On a PC's own page nothing in the address asks for them after the next update. */
+export function toEarlier(ws?: string): void {
   const [, pc = "", pane, face, file] = /^((?:\/pc\/[^/]+)?)\/(?:pane\/([^/]+)(?:\/([^/]+)(?:\/([^/]+))?)?|$)/.exec(screenAt(location.href).slice(HOME.length)) ?? [];
   const href = today(pc, pane && decodeURIComponent(pane), face === "terminal" ? face : "chat");
   // A shell keeps these names in the fragment. Only a PC's own page uses a query string.
   if (!SERVED) return location.replace(href);
   const to = new URL(href, location.href), asked = new URLSearchParams(location.search);
-  if (rolledBack) to.searchParams.delete(TODAY);
+  to.searchParams.delete(TODAY);
   const workspace = ws ?? asked.get("ws"), page = asked.get("settings");
   if (workspace) to.searchParams.set("ws", workspace);
   if (page) to.searchParams.set("settings", page);

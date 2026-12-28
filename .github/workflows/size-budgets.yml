@@ -1,20 +1,16 @@
 name: Size budgets
-# A pull request that can change the web app's bundle builds apps/web and holds its initial module JS (the entry chunk
-# and every chunk it imports statically, from Vite's manifest; lazy chunks and the small classic theme boot script are
-# not counted) to scripts/size-budgets.json. Not a required check. Every file the page's modules import must match a path below (scripts/size-budgets.test.ts).
+# A pull request that can change the client's bundle builds it as a PC serves it and holds its initial module JS (the entry
+# chunk and every chunk it imports statically, from Vite's manifest; lazy chunks are not counted) to
+# scripts/size-budgets.json, raw as well as packed: next/ways/run.ts holds what comes over the line. Not a required check.
+# Every file the page's modules import must match a path below (scripts/size-budgets.test.ts).
 on:
   pull_request:
     paths:
-      - 'apps/web/**'
+      - 'next/**'
+      - '!next/ways/**'
       - 'packages/**'
-      # vite.config.ts builds with plugins from scripts/, and the check and its budgets live there
+      # the client is built with plugins from scripts/, and the check and its budgets live there
       - 'scripts/**'
-      # one of those takes the document from there in which the new screens draw an HTML file
-      - 'next/protocol/**'
-      # and one, the rule for the chunks of the new screens
-      - 'next/bridge/chunks.ts'
-      # and what the page of today's screens shares with them
-      - 'next/bridge/lib/**'
       - 'package.json'
       - 'bun.lock'
       - 'bunfig.toml'
@@ -43,6 +39,6 @@ jobs:
       - name: Install the packages
         run: bun install --frozen-lockfile
       - name: Build the web app with its manifest
-        run: bun --bun vite build apps/web --manifest
+        run: bun --bun vite build next/client --config next/bridge/vite.config.ts --manifest
       - name: Hold the initial JS to its budget
-        run: bun scripts/size-budgets.ts web dist
+        run: bun scripts/size-budgets.ts web dist/next

@@ -40,14 +40,15 @@ export function tellClosed(workspace: boolean): void {
 
 /** More than this its message box does not send. */
 const MOST = 20_000;
-/** Somebody went back to an Ovis of before. It does not know what still waits here: that stands in the message box of its pane there, and is never sent by itself. */
-export async function leave(outbox: Outbox, drafts: Drafts): Promise<void> {
+/** So long the page of the PC may take. */
+const PAGE_MS = 10_000;
+/** Somebody went back to an Ovis of before. It does not know what still waits here: that stands in the message box of its pane there, and is never sent by itself. False, with nothing done, where the PC still hands out these screens, or nobody can tell which, as behind a proxy that keeps /v1 back: loaded again they would lead here again, without an end. */
+export async function leave(outbox: Outbox, drafts: Drafts): Promise<boolean> {
   drafts.leaves = true;
-  // A pre-switch page would keep today=1 in the address through the next update. A PC still serving the new
-  // default (for example behind a proxy that blocked /v1) needs it to prevent a redirect loop.
-  const rolledBack = askPage("/", within(1_500)).then(async (page) =>
+  const isEarlier = await askPage("/", within(PAGE_MS)).then(async (page) =>
     page.ok && page.headers.get("content-type")?.includes("text/html") === true && !(await page.text()).includes(`name="${FIRST}"`),
   ).catch(() => false);
+  if (!isEarlier) return drafts.leaves = false;
   // what the screens have still to write down as they go
   await new Promise((resolve) => { setTimeout(resolve, 100); });
   const hand = async (): Promise<void> => {
@@ -76,5 +77,6 @@ export async function leave(outbox: Outbox, drafts: Drafts): Promise<void> {
   };
   // one window does it for all: two would write over each other in the box of one pane
   await ("locks" in navigator ? navigator.locks.request("ovis-leave", hand) : hand());
-  toEarlier(undefined, await rolledBack);
+  toEarlier();
+  return true;
 }

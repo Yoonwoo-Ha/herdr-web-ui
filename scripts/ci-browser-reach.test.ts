@@ -1,15 +1,16 @@
 import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
-import { demoOnlyScripts, importClosure, serialBrowserScripts } from "./ci-browser-parallel.ts";
+import { withTempDir } from "../packages/protocol/fs-test-helpers.ts";
+import { serialBrowserScripts } from "./ci-browser-parallel.ts";
 import { root, runScript } from "./shell-workflow-rules.ts";
+import { evaluateValue } from "./workflow-expression.ts";
 
-type Job = { if?: string; needs?: string | string[]; steps?: { name?: string; run?: string; env?: Record<string, string> }[] };
+type Job = { if?: string; needs?: string | string[]; outputs?: Record<string, string>; steps?: { id?: string; name?: string; run?: string; env?: Record<string, string>; "continue-on-error"?: boolean }[] };
 const ci = Bun.YAML.parse(readFileSync(join(root, ".github/workflows/ci.yml"), "utf8")) as { jobs: Record<string, Job> };
 const BROWSER = "needs.changes.outputs.code == 'true' && needs.changes.outputs.browser != 'false'";
-const RELATED = "needs.changes.outputs.browser_parts != '[]'";
 
 function reach(...paths: string[]): string {
   const result = spawnSync("bash", [join(root, "scripts/ci-browser-reach.sh")], { input: paths.map((path) => `${path}\n`).join(""), encoding: "utf8" });
@@ -47,12 +48,10 @@ function namedPaths(sources: string[]): Map<string, Set<string>> {
 
 describe("a pull request's reach into the browser jobs", () => {
   const KEPT: [string, string[][]][] = [
-    ["the client", [["apps/web/src/App.tsx"]]],
-    ["what the old page and the new one share", [["next/bridge/lib/transport.ts"], ["next/client/main.tsx", "next/bridge/lib/relay/channel.ts"]]],
-    ["the server, alone or beside other paths", [["apps/host/index.ts"], ["packages/hc/connection.ts"], ["apps/host/relay/test-helpers.ts"], ["apps/host/index.ts", "apps/web/src/App.tsx"], ["apps/push-relay/worker.ts", "apps/host/platform/http.ts", "changelog.d/fix.md", "apps/host/platform/http.test.ts"]]],
+    ["the client", [["next/client/main.tsx"], ["next/bridge/pcs.ts"], ["next/server/list.ts"], ["apps/web/public/sw.js"]]],
+    ["the server, alone or beside other paths", [["apps/host/index.ts"], ["packages/hc/connection.ts"], ["apps/host/relay/test-helpers.ts"], ["apps/host/index.ts", "next/client/main.tsx"], ["apps/push-relay/worker.ts", "apps/host/platform/http.ts", "changelog.d/fix.md", "apps/host/platform/http.test.ts"]]],
     ["the wire contract", [["packages/protocol/protocol.ts"]]],
-    ["a browser script", [["scripts/sidebar-filter-demo-regression.ts"]]],
-    ["the demo", [["apps/web/site/demo/transport.ts"]]],
+    ["a browser script", [["scripts/new-screens-regression.ts"]]],
     ["the relay", [["apps/relay/worker.ts"]]],
     ["the PTY host", [["crates/pty-sidecar/src/main.rs"]]],
     ["a dependency", [["bun.lock"]]],
@@ -67,11 +66,11 @@ describe("a pull request's reach into the browser jobs", () => {
     ["the worker folder a browser script copies", [["apps/telemetry/worker.ts"]]],
     ["the attributes that decide how every script is checked out", [[".gitattributes"]]],
     ["a folder the list does not name", [["plugins/new/index.ts"]]],
-    ["a test file in a folder a browser script takes in whole", [["scripts/skill-menu-cases/codex-helper.test.ts"], ["apps/web/public/render.html/example.test.ts"], ["apps/web/public/demo-transport.js/smoke.test.ts"]]],
-    ["a test file outside the folders unit tests live in", [[".env-cache.test.ts"], ["packages/protocol/copy.test.tsx"], ["apps/web/site/demo/transport.test.ts"]]],
+    ["a test file in a folder a browser script takes in whole", [["apps/web/public/render.html/example.test.ts"], ["apps/web/public/demo-transport.js/smoke.test.ts"]]],
+    ["a test file outside the folders unit tests live in", [[".env-cache.test.ts"], ["packages/protocol/copy.test.tsx"]]],
     ["a folder's own name, which is no path inside it", [["apps/push-relay"]]],
     ["a name git quotes", [["\"docs/\\303\\251.md\""]]],
-    ["one reaching path among others that do not", [["apps/push-relay/worker.ts", "changelog.d/fix.md", "apps/web/src/lib/api.ts"]]],
+    ["one reaching path among others that do not", [["apps/push-relay/worker.ts", "changelog.d/fix.md", "next/client/way.ts"]]],
     ["no path at all", [[]]],
   ];
   it.each(KEPT)("keeps them for %s", (_, lists) => {
@@ -79,8 +78,8 @@ describe("a pull request's reach into the browser jobs", () => {
   });
 
   it.each([
-    ["the new Ovis but for what the old page shares with it", ["next/client/main.tsx", "next/bridge/pcs.ts"]],
-    ["unit tests", ["next/bridge/lib/relay/channel.test.ts", "apps/host/relay/service.test.ts", "apps/web/src/components/Sidebar.test.tsx", "scripts/check.test.ts", "apps/host/integrations/pi-ask.test.ts"]],
+    ["what the client's own ways alone walk", ["next/ways/ways.ts", "next/ways/server.ts"]],
+    ["unit tests", ["next/bridge/lib/relay/channel.test.ts", "apps/host/relay/service.test.ts", "next/client/way.test.ts", "scripts/check.test.ts", "apps/host/integrations/pi-ask.test.ts"]],
     ["the push worker and the site", ["apps/push-relay/worker.ts", "ovis-site/index.html"]],
     ["the phone apps' own folders", ["apps/mobile/android/app/build.gradle", "apps/mobile/ios/App/Info.plist", "apps/mobile/store/listing.json"]],
     ["the installers", ["install.sh", "install.ps1"]],
@@ -92,18 +91,11 @@ describe("a pull request's reach into the browser jobs", () => {
   });
 
   it("reads a last line that has no newline", () => {
-    const result = spawnSync("bash", [join(root, "scripts/ci-browser-reach.sh")], { input: "apps/push-relay/worker.ts\napps/web/src/App.tsx", encoding: "utf8" });
+    const result = spawnSync("bash", [join(root, "scripts/ci-browser-reach.sh")], { input: "apps/push-relay/worker.ts\nnext/client/main.tsx", encoding: "utf8" });
     expect(result.stdout).toBe("browser=true\n");
   });
 
-  const NAMED_NOT_READ: Record<string, string[]> = {
-    "scripts/conventions.test.ts": ["scripts/demo-server.ts"],
-    // the word, not the folder; the last copies the folder with the host, whose own tests load it
-    "next/x": ["scripts/check.ts", "scripts/composer-draft-demo-regression.ts", "scripts/terminal-sync-output-regression.ts", "scripts/pwa-update-browser-qa.ts", "scripts/new-screens-regression.ts", "scripts/built-client.ts", /* it builds the shell with the new screens for scripts/relay-next-shell-qa.ts: as for the one below */ "scripts/relay-shell-qa-harness.ts"],
-    // builds the new client for scripts/new-screens-regression.ts, which opens it from today's: a change to next/ alone is walked by next/ways, and by that script once a day (full-ci.yml)
-    "next/client/x": ["scripts/built-client.ts"],
-    "next/bridge/vite.config.ts": ["scripts/built-client.ts"],
-  };
+  const NAMED_NOT_READ: Record<string, string[]> = {};
 
   it("reads a path a script names relative to its own folder, `../` included", () => {
     const named = namedPaths(["scripts/check/isolation.ts"]);
@@ -112,16 +104,10 @@ describe("a pull request's reach into the browser jobs", () => {
 
   it("leaves out no path that a browser job's script names", () => {
     const lane = serialBrowserScripts();
-    // a script that runs as parts (scripts/script-parts.ts): each part's entry file imports it
-    const whole = lane.flatMap((entry) => [...readFileSync(join(root, entry), "utf8").matchAll(/import\("\.\/([\w.-]+\.ts)"\)/g)].map((match) => `scripts/${match[1]!}`));
-    const sources = [...new Set([...lane, ...whole, "apps/web/vite.config.ts", "scripts/build-cache.ts", "scripts/built-client.ts", "scripts/ci-browser-parallel.ts", "scripts/ci-browser.sh", "scripts/demo-server.ts", "scripts/test-herdr.ts", "scripts/test-shell.ts", "scripts/ci-chromium.sh", "scripts/ci-ffmpeg.sh", "scripts/check.ts", "scripts/check/isolation.ts",
-      // the parts scripts/ui-regression.ts and scripts/file-viewer-regression.ts run from files of their own
-      "scripts/ui-composer-regression.ts", "scripts/ui-workspaces-regression.ts", "scripts/ui-parts-regression.ts",
-      "scripts/file-viewer-reader-regression.ts", "scripts/file-viewer-panel-regression.ts", "scripts/file-viewer-transitions-regression.ts"])].filter((file) => existsSync(join(root, file)));
-    expect(lane.length).toBeGreaterThan(100);
+    const sources = [...new Set([...lane, "next/bridge/vite.config.ts", "scripts/build-cache.ts", "scripts/built-client.ts", "scripts/ci-browser-parallel.ts", "scripts/ci-browser.sh", "scripts/demo-server.ts", "scripts/test-herdr.ts", "scripts/test-shell.ts", "scripts/ci-chromium.sh", "scripts/ci-ffmpeg.sh", "scripts/check.ts", "scripts/check/isolation.ts",])].filter((file) => existsSync(join(root, file)));
+    expect(lane.length).toBeGreaterThan(3);
     const named = namedPaths(sources);
     for (const script of lane) (named.get(script) ?? named.set(script, new Set()).get(script)!).add("scripts/ci-browser.sh");
-    expect(named.has("scripts/fixtures/file-preview.webm"), "a path built from parts is read too").toBe(true);
     const paths = [...named.keys()];
     const result = spawnSync("bash", ["-c", "while IFS= read -r path; do printf '%s\\n' \"$path\" | bash \"$0\" | grep -q browser=false && echo \"$path\"; done; true", join(root, "scripts/ci-browser-reach.sh")], { input: paths.map((path) => `${path}\n`).join(""), encoding: "utf8" });
     expect(result.status, result.stderr).toBe(0);
@@ -131,31 +117,19 @@ describe("a pull request's reach into the browser jobs", () => {
     const stale = Object.entries(NAMED_NOT_READ).flatMap(([path, files]) => files.filter((file) => !leftOut.includes(path) || !named.get(path)!.has(file)).map((file) => `${path}: ${file}`));
     expect(stale, "These scripts no longer name these paths, or the paths are no longer left out: remove them from NAMED_NOT_READ.").toEqual([]);
   });
-  it("leaves out, for a change to the server alone, no script that loads or names a file of the server", () => {
-    const demoOnly = demoOnlyScripts(serialBrowserScripts());
-    expect(demoOnly.length).toBeGreaterThan(50);
-    for (const live of ["scripts/pane-mute-part1-demo-regression.ts", "scripts/agent-skill-menu-part1-demo-regression.ts", "scripts/boot-loading-demo-regression.ts", "scripts/core-kept-grid-demo-regression.ts"]) {
-      expect(demoOnly).not.toContain(live);
-    }
-    const loaded = new Set(demoOnly.flatMap((script) => [...importClosure(root, script).files]));
-    const hostFile = (path: string) => /^(?:server|apps\/(?:host|cli)|packages\/hc)\//.test(path);
-    expect([...loaded].filter(hostFile), "A script left out for a server-only change loads a file of the server").toEqual([]);
-    const named = namedPaths([...loaded].filter((file) => file.startsWith("scripts/")));
-    expect([...named.keys()].filter(hostFile), "A script left out for a server-only change names a file of the server").toEqual([]);
-  });
 });
 
 describe("ci.yml and the browser jobs a change cannot reach", () => {
-  it("skips only the two browser jobs, and only by the change's reach or, for the other scripts, when none relates to it", () => {
+  it("skips only the two browser jobs, and only by the change's reach", () => {
     expect(ci.jobs["browser-main"]!.if).toBe(BROWSER);
-    expect(ci.jobs["browser-other"]!.if).toBe(`${BROWSER} && ${RELATED}`);
+    expect(ci.jobs["browser-other"]!.if).toBe(BROWSER);
     expect(Object.entries(ci.jobs).filter(([, job]) => (job.if ?? "").includes("outputs.browser")).map(([id]) => id)).toEqual(["browser-main", "browser-other"]);
     expect(ci.jobs["integration-browser"]!.needs).toEqual(["changes", "integration", "browser-main", "browser-other"]);
   });
 
   const verdict = async (env: Record<string, string>): Promise<number> => {
     const check = ci.jobs["integration-browser"]!.steps!.find((step) => step.name === "Check results")!;
-    return (await runScript(check.run!, tmpdir(), { CODE: "true", DRAFT: "false", BROWSER: "true", BROWSER_PARTS: "", INTEGRATION: "", INTEGRATION_RESULT: "success", BROWSER_MAIN_RESULT: "success", BROWSER_OTHER_RESULT: "success", ...env })).code;
+    return (await runScript(check.run!, tmpdir(), { CODE: "true", DRAFT: "false", BROWSER: "true", INTEGRATION: "", INTEGRATION_RESULT: "success", BROWSER_MAIN_RESULT: "success", BROWSER_OTHER_RESULT: "success", ...env })).code;
   };
   const SKIPPED = { BROWSER_MAIN_RESULT: "skipped", BROWSER_OTHER_RESULT: "skipped" };
 
@@ -165,15 +139,6 @@ describe("ci.yml and the browser jobs a change cannot reach", () => {
     expect(await verdict({ BROWSER: "true", ...SKIPPED })).toBe(1);
     expect(await verdict({ BROWSER: "", ...SKIPPED })).toBe(1);
     expect(await verdict({ BROWSER: "False", ...SKIPPED })).toBe(1);
-  });
-
-  it("asks the other scripts' job to pass when some relate to the change, and to be skipped when none does", async () => {
-    expect(await verdict({ BROWSER_PARTS: "[1,2]" })).toBe(0);
-    expect(await verdict({ BROWSER_PARTS: "[]", BROWSER_OTHER_RESULT: "skipped" })).toBe(0);
-    for (const result of ["success", "failure", "cancelled"]) expect(await verdict({ BROWSER_PARTS: "[]", BROWSER_OTHER_RESULT: result })).toBe(1);
-    for (const result of ["skipped", "failure", "cancelled"]) expect(await verdict({ BROWSER_PARTS: "[1,2]", BROWSER_OTHER_RESULT: result })).toBe(1);
-    // the UI suites run whatever relates to the change
-    for (const result of ["skipped", "failure", "cancelled"]) expect(await verdict({ BROWSER_PARTS: "[]", BROWSER_OTHER_RESULT: "skipped", BROWSER_MAIN_RESULT: result })).toBe(1);
   });
 
   it("asks the integration tests to be skipped when they were left to the merge queue, and to pass in any other run", async () => {
@@ -195,4 +160,64 @@ describe("ci.yml and the browser jobs a change cannot reach", () => {
     expect(await verdict({ BROWSER: "false", ...SKIPPED, INTEGRATION_RESULT: "skipped" })).toBe(1);
     expect(await verdict({ BROWSER: "false", ...SKIPPED, DRAFT: "true" })).toBe(1);
   });
+});
+
+describe("the integration tests of a pull request", () => {
+  const queue = ci.jobs["changes"]!.steps!.find(({ id }) => id === "queue")!;
+
+  it("runs the integration tests unless Detect changes left them to the merge queue", () => {
+    const { if: condition } = ci.jobs["integration"]!;
+    const runs = (outputs: Record<string, string>) => evaluateValue(condition, { needs: { changes: { outputs } } }, true);
+    for (const outputs of [{ code: "true" }, { code: "true", integration: "" }]) expect(runs(outputs)).toBe(true);
+    for (const outputs of [{ code: "true", integration: "false" }, { code: "false" }, {}]) expect(runs(outputs)).toBe(false);
+    expect(ci.jobs["changes"]!.outputs!["integration"]).toBe("${{ steps.filter.outputs.integration || steps.queue.outputs.integration }}");
+  });
+
+  it("leaves them out only in CI's own run of a pull request that the merge queue has not let go", () => withTempDir("ci-related-", async (dir) => {
+    const git = (...args: string[]): void => {
+      const result = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: dir, env: { PATH: process.env.PATH ?? "", HOME: dir } });
+      if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+    };
+    const commit = (path: string): void => {
+      mkdirSync(join(dir, dirname(path)), { recursive: true });
+      writeFileSync(join(dir, path), "");
+      git("add", path);
+      git("commit", "-q", "-m", path);
+    };
+    git("init", "-q", "-b", "main");
+    commit("base.ts");
+    git("switch", "-q", "-c", "topic");
+    commit("apps/one.ts");
+    commit("apps/two.ts");
+    git("switch", "-q", "main");
+    commit("another-pull-request.ts");
+    git("merge", "-q", "--no-ff", "-m", "the run's merge commit", "topic");
+    // a gh that counts the times the queue let a pull request go, #12 alone once,
+    mkdirSync(join(dir, "bin"));
+    writeFileSync(join(dir, "bin/gh"), `#!/bin/sh
+[ -z "$GH_DOWN" ] || exit 1
+case "$*" in
+  *"owner=o "*"name=r "*"number=1 "*REMOVED_FROM_MERGE_QUEUE_EVENT*) echo 0;;
+  *"owner=o "*"name=r "*"number=12 "*REMOVED_FROM_MERGE_QUEUE_EVENT*) echo 1;;
+esac
+`, { mode: 0o755 });
+    const output = join(dir, "output");
+    const own = { PATH: `${join(dir, "bin")}:${process.env.PATH ?? ""}`, GITHUB_OUTPUT: output, GITHUB_EVENT_NAME: "pull_request", GITHUB_WORKFLOW: "CI", NUMBER: "1", REPOSITORY: "o/r" };
+    const said = async (env: Record<string, string>): Promise<[number, string]> => {
+      writeFileSync(output, "");
+      const { code } = await runScript(queue.run!, dir, { ...own, ...env });
+      return [code, readFileSync(output, "utf8")];
+    };
+    const LEFT = "integration=false\n";
+    expect(await said({})).toEqual([0, LEFT]);
+    // the merge queue, main, a run by hand, a Release's call of this workflow
+    for (const other of [{ GITHUB_EVENT_NAME: "merge_group" }, { GITHUB_EVENT_NAME: "push" }, { GITHUB_EVENT_NAME: "workflow_dispatch" }, { GITHUB_WORKFLOW: "Release" }]) expect(await said(other)).toEqual([0, ""]);
+    // let go by the queue before, and an answer that says neither
+    for (const number of ["12", "13"]) expect(await said({ NUMBER: number })).toEqual([0, ""]);
+    // a failure leaves nothing out, and does not fail the job
+    expect(queue["continue-on-error"]).toBe(true);
+    expect(await said({ GH_DOWN: "1" })).toEqual([1, ""]);
+    git("commit", "-q", "--allow-empty", "-m", "no merge commit");
+    expect(await said({})).toEqual([0, LEFT]);
+  }));
 });

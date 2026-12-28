@@ -56,9 +56,6 @@
       "path": "./next/bridge/lib/tsconfig.json"
     },
     {
-      "path": "./apps/web/tsconfig.web.json"
-    },
-    {
       "path": "./next/bridge/tsconfig.json"
     },
     {

@@ -119,9 +119,9 @@ describe("cacheKey", () => {
 
   it("never uses the cache while the commit tracks a link where the build reads", () => {
     const root = checkout();
-    mkdirSync(join(root, "apps", "web", "src"), { recursive: true });
-    symlinkSync("/etc/hostname", join(root, "apps", "web", "src", "link"));
-    git(root, "add", "apps/web/src/link");
+    mkdirSync(join(root, "next", "client"), { recursive: true });
+    symlinkSync("/etc/hostname", join(root, "next", "client", "link"));
+    git(root, "add", "next/client/link");
     git(root, "commit", "-q", "-m", "link");
     expect(cacheKey(root, {}, [])).toEqual({ bypass: "a tracked link where the build reads" });
   });

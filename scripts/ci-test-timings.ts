@@ -24,7 +24,7 @@ const WHOLE_CHECKOUT_TYPE_CHECKS: ReadonlySet<string> = new Set(["scripts/typech
 export const CHECK_ARTIFACT = /^((?:check-fast|integration-logs)(?:-\d+)?-\d+)-(\d+)$/;
 
 export function testFiles(cwd = repo): string[] {
-  const roots = ["apps/web/src", "server", "scripts", "apps/telemetry", "apps/push-relay", "apps/relay", "apps/host", "apps/cli", "packages", "next"];
+  const roots = ["scripts", "apps/telemetry", "apps/push-relay", "apps/relay", "apps/host", "apps/cli", "packages", "next"];
   return roots.flatMap((root) => [...new Bun.Glob(`${root}/**/*.test.{ts,tsx}`).scanSync({ cwd })]).map((file) => file.replaceAll(sep, "/")).sort();
 }
 

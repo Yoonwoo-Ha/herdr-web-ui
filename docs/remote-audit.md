@@ -38,7 +38,7 @@ anywhere.
   its client, so the one it was opened under says nothing of a later frame.
 - `what`: the action.
   - `<METHOD> <route>`: an HTTP request, by its route. A path no route knows is kept as it was asked. What is done from
-    the new screens (`/next`) goes to `/v1`: `POST /v1/panes/:id/message` is a message to an agent, and
+    the app goes to `/v1`: `POST /v1/panes/:id/message` is a message to an agent, and
     `POST /v1/layout split` a change of what is open, whose last word says which one (`close`, `new_tab`,
     `new_worktree`, `delete_worktree` and the like). `POST /v1/mute on` is an agent nobody wants to hear of any more. `/pc/:id` before it: on another PC, which `target` names.
     `POST /v1/panes/:id/pieces` is a file attached or pasted there; it comes in pieces, the first of which leaves the line, once more where it was sent again.

@@ -24,9 +24,8 @@ pieces is mapped piece by piece and each frame replayed to check that none is le
 the account's own sessions, usage, MCP servers or status are not recorded.
 
 Readers:
-- The command screens and frames: `apps/web/src/lib/inputRow.test.ts`, for the terminal peek's automatic
-  return (`apps/web/src/lib/inputRow.ts`, `apps/web/src/lib/terminalPeek.ts`).
-- The `draft-*` screens: `apps/web/src/lib/inputRow.test.ts` and `apps/host/core/agent-input-send.test.ts`.
+- The command screens and frames: `packages/protocol/input-row.test.ts`.
+- The `draft-*` screens: `packages/protocol/input-row.test.ts` and `apps/host/core/agent-input-send.test.ts`.
   omp 18.14 draws its status line without the frame omp 18.8.7 drew, so the peek's omp recognizer
   reads `omp/draft-*` as `gone`; only the draft check reads them.
 
@@ -34,7 +33,7 @@ Readers:
 
 For the rule that no chat message is typed into one of Codex's own screens
 (`apps/host/dialogs/codex.ts` `codexOwnScreenOpen`), read by `apps/host/dialogs/codex-own-screen.test.ts`,
-`apps/host/core/codex-own-screen-send.test.ts` and, for the Ultra composer, `apps/web/src/lib/inputRow.test.ts`.
+`apps/host/core/codex-own-screen-send.test.ts` and, for the Ultra composer, `packages/protocol/input-row.test.ts`.
 Codex 0.167.0 ran with a scratch `CODEX_HOME` and a loopback stand-in for its provider, with no
 `[tui]` setting.
 
@@ -56,7 +55,7 @@ Codex 0.175 and later writes `esc to interrupt` in place of `? for shortcuts` wh
 `? for shortcuts` in a narrow row. Codex 0.179.0 ran in an isolated herdr 0.9.5 with a scratch `CODEX_HOME` and a
 loopback stand-in for its provider; `pane.read` with `source: "visible"`, `format: "ansi"`, carriage returns cut.
 `composer-streaming-120` (an answer half written), `composer-empty-53` (at rest), `model-list-120` (`/model` open). Read by
-`apps/web/src/lib/inputRow.test.ts`, `apps/web/src/lib/usePeekReturn.hook.test.ts` and `apps/host/core/pending-turn-gate.test.ts`.
+`packages/protocol/input-row.test.ts` and `apps/host/core/pending-turn-gate.test.ts`.
 
 ## `grok-1.0.77/`: Grok's prompt queue, as the chat's Send now reads it
 

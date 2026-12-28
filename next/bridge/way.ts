@@ -1,5 +1,5 @@
 import type { Way } from "../client/way.ts";
-import { nextHome } from "./lib/nextShell.ts";
+import { firstOf, nextHome } from "./lib/nextShell.ts";
 import type { Saved } from "./files.ts";
 import type { PhonePc, PhonePcs } from "./pcs.ts";
 import { inAndroidApp, inNativeApp } from "./lib/nativeApp.ts";
@@ -76,5 +76,6 @@ export function nextWay(shown: Shown, load: Promise<PhonePcs>): Way {
     drawsIn: `/s/${shown.page}/~render`,
     pcs: shown,
     today: (address, pane, view) => todays(shown.page, address, pane, view, "today"),
+    why: (address) => firstOf(shown.page, address),
   };
 }

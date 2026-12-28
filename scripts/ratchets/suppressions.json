@@ -1,19 +1,5 @@
 {
   "apps/host/herdr/seam.test.ts": 4,
   "apps/host/services/files/file-tasks.types.test.ts": 6,
-  "apps/web/src/components/AccessGate.tsx": 1,
-  "apps/web/src/components/AgentTile.tsx": 5,
-  "apps/web/src/components/Composer.tsx": 1,
-  "apps/web/src/components/FirstStartHints.tsx": 1,
-  "apps/web/src/components/SetupGuide.tsx": 5,
-  "apps/web/src/components/SetupGuidePhone.tsx": 6,
-  "apps/web/src/components/UsageSignInDialog.tsx": 1,
-  "apps/web/src/lib/headerSessions.ts": 1,
-  "apps/web/src/lib/relay/pcLinks.ts": 1,
-  "apps/web/src/lib/useMachineRoster.ts": 1,
-  "apps/web/src/lib/useOwnWindowPrompts.ts": 1,
-  "apps/web/src/lib/usePeekReturn.ts": 1,
-  "apps/web/src/lib/useSetupGuide.ts": 1,
-  "apps/web/src/lib/useTerminalMount.ts": 1,
   "scripts/app-shell.test.ts": 1
 }

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Whether the commits after <base> up to <head> change files of the new Ovis (next/) and nothing else: exit 0 when they
-# do. next/bridge/lib/ does not count as next/ here: the old Ovis's page is built from it too. Any other change, none at
-# all, a base that is not behind the head, or a git that fails is a no.
-# The merge queue then leaves the old Ovis's browser and integration tests out (ci.yml's Detect changes), and main's push
-# run takes that queue run for its own (scripts/ci-queue-covered.ts): both ask here, so neither skips what the other would not.
+# Whether the commits after <base> up to <head> change files of next/ and nothing else: exit 0 when they do.
+# next/bridge/lib/ does not count as next/ here: it speaks to the account and the relay, whose tests are among what is left
+# out. Any other change, none at all, a base that is not behind the head, or a git that fails is a no.
+# The merge queue then leaves the browser scripts and the integration tests to the daily run (ci.yml's Detect changes), and
+# main's push run takes that queue run for its own (scripts/ci-queue-covered.ts): both ask here, so neither skips what the
+# other would not.
 #   bash scripts/ci-next-only.sh <base> <head>     in the repository's root folder
 set -euo pipefail
 

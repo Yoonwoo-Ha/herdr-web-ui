@@ -3,7 +3,7 @@ import { useState } from "react";
 import { broken } from "./broken-words.ts";
 import { copy } from "./copy.ts";
 import { TOOL } from "./parts.tsx";
-import { HOME, today } from "./way.ts";
+import { HOME } from "./way.ts";
 import { t } from "./words.ts";
 
 export interface BrokenProps {
@@ -32,6 +32,6 @@ export function Broken({ as, again, error }: BrokenProps) {
   // on a phone the way back went with it
   if (as === "screen") return <main className="pane flex h-full flex-col bg-panel pt-safe"><p className="px-safe-3 wide:hidden"><a className={`back ${TOOL}`} href={`${HOME}/`} aria-label={t.back}><Menu size={18} /></a></p>{body}</main>;
   // `data-broke` tells the shell that it shows nothing of use (next/bridge/boot.ts)
-  if (page) return <main data-broke className="flex h-full flex-col bg-panel">{body}<a className="mx-auto mb-[calc(2rem+env(safe-area-inset-bottom,0px))] flex min-h-11 items-center px-3 text-sm text-accent" href={today()}>{t.openInOld}</a></main>;
+  if (page) return <main data-broke className="flex h-full flex-col bg-panel">{body}</main>;
   return body;
 }

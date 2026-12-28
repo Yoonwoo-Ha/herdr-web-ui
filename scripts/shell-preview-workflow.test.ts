@@ -24,7 +24,11 @@ const production = (): { run: string; branch: string } => {
 test("it runs only by hand, from main of this repository (its id, which a transfer keeps), as a build job and a deploy job after it", () => {
   const guard = "github.repository_id == '1374928133' && github.ref == 'refs/heads/main'";
   expect(Object.keys(preview().on)).toEqual(["workflow_dispatch"]);
-  expect(Object.keys(preview().jobs)).toEqual(["shell-build", "shell-deploy"]);
+  expect(Object.keys(preview().jobs)).toEqual(["before-shell", "shell-build", "shell-deploy"]);
+  // the shell of 0.5.19 is checked as for a release
+  const { needs: _, ...released } = parseWorkflow(join(root, ".github/workflows/release.yml")).jobs["before-shell"]!;
+  expect(preview().jobs["before-shell"]).toEqual(released);
+  expect(build().needs).toBe("before-shell");
   expect(build().if).toBe(guard);
   expect(deploy().if).toBe(guard);
   expect(deploy().needs).toBe("shell-build");
@@ -130,7 +134,7 @@ const withDir = async (body: (dir: string) => Promise<void>): Promise<void> => {
   try { await body(dir); } finally { rmSync(dir, { recursive: true, force: true }); }
 };
 
-test("a build without index.html or build.json fails before it is packed", async () => {
+test("a build without index.html, build.json or the page of 0.5.19 fails before it is packed", async () => {
   const required = find(build(), (step) => step.name === "Require the built shell");
   await withDir(async (dir) => {
     mkdirSync(join(dir, "dist-shell"));
@@ -139,6 +143,8 @@ test("a build without index.html or build.json fails before it is packed", async
     expect(missing.code).not.toBe(0);
     expect(missing.output).toContain("dist-shell/build.json");
     writeFileSync(join(dir, "dist-shell", "build.json"), "{}\n");
+    expect((await runScript(required.run!, dir, {})).output).toContain("dist-shell/before.html");
+    writeFileSync(join(dir, "dist-shell", "before.html"), "<!doctype html>");
     expect((await runScript(required.run!, dir, {})).code).toBe(0);
   });
 });

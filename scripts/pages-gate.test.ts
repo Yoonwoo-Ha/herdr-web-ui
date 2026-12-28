@@ -1,12 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { withTempDir } from "../packages/protocol/fs-test-helpers.ts";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { buildNeed, failureSite, partScripts, scriptOutcome, selectBrowserScripts, serialBrowserScripts, type FileImports } from "./ci-browser-parallel.ts";
-import { UI_CONTEXT_GROUPS } from "./ui-contexts-run.ts";
 import { evaluateValue } from "./workflow-expression.ts";
 
 const pages = readFileSync(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
@@ -14,7 +11,7 @@ const ci = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url),
 
 describe("Browser failure sites", () => {
   it("returns no failure for PASS lines", () => {
-    expect(failureSite("PASS scripts/ui-regression.ts\nPASS all checks")).toEqual({ site: null, message: null });
+    expect(failureSite("PASS scripts/new-screens-regression.ts\nPASS all checks")).toEqual({ site: null, message: null });
   });
   it("reads the first assertion frame after the error", () => {
     const log = `65 | assert(Date.now() < deadline, "input regression timed out");
@@ -213,18 +210,12 @@ describe("Pages deployment gate", () => {
 describe("Browser lane script lists", () => {
   const serial = serialBrowserScripts();
   const env = (job: string, name: string) => job.match(new RegExp(`^\\s+${name}: (.+)$`, "m"))?.[1];
-  /** What a setting is in a run that takes every script: any but a pull request's own (scripts/ci-browser-select.test.ts). */
-  const whole = (job: string, name: string) => evaluateValue(env(job, name), { needs: { changes: { outputs: {} } } });
+  const whole = (job: string, name: string) => evaluateValue(env(job, name), {});
 
   it("reads every script the serial lane runs, and only those", () => {
     const sh = readFileSync(new URL("./ci-browser.sh", import.meta.url), "utf8");
     const runs = [...sh.matchAll(/^run_script (\S+)/gm)].map((match) => match[1]).filter((script) => script !== "scripts/demo-build.ts");
     expect(serial).toEqual(runs);
-    expect(serial).toContain("scripts/ui-regression.ts");
-    expect(serial).toContain("scripts/ui-contexts-settings-regression.ts");
-    expect(serial).toContain("scripts/ui-contexts-terminal-regression.ts");
-    expect(serial).toContain("scripts/ui-contexts-layout-regression.ts");
-    expect(serial).toContain("scripts/sidebar-spacing-demo-regression.ts");
     expect(new Set(serial).size).toBe(serial.length);
   });
 
@@ -246,7 +237,7 @@ describe("Browser lane script lists", () => {
     const imports = new Map<string, FileImports>();
     const needs = new Map(selected.map((script) => [script, buildNeed(script, undefined, imports)]));
     const need = (script: string) => needs.get(script)!;
-    const list = whole(job, "shard") as number[];
+    const list = JSON.parse(env(job, "shard")!) as number[];
     expect(list).toEqual(list.map((_, index) => index + 1));
     const parts = list.map((part) => partScripts(selected, timings, `${part}/${list.length}`, need));
     const times = new Map<string, number>();
@@ -290,20 +281,7 @@ describe("Browser lane script lists", () => {
   it("refuses a script name the serial lane does not run", () => {
     expect(() => selectBrowserScripts(serial, "scripts/missing-regression.ts")).toThrow("scripts/missing-regression.ts");
     expect(() => selectBrowserScripts(serial, undefined, "scripts/missing-regression.ts")).toThrow("scripts/missing-regression.ts");
-    expect(selectBrowserScripts(serial, undefined, "scripts/ui-regression.ts")).toEqual(serial.filter((script) => script !== "scripts/ui-regression.ts"));
-  });
-
-  it("runs both isolated UI flows in browser-main and keeps the local UI command complete", () => {
-    const main = ciJob("browser-main");
-    expect(selectBrowserScripts(serial, env(main, "BROWSER_SCRIPTS"))).toEqual([
-      "scripts/ui-regression.ts", "scripts/ui-queue-regression.ts", "scripts/ui-uploads-regression.ts",
-    ]);
-    expect(env(main, "BROWSER_WORKERS")).toBe("2");
-    const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-    // every group of the UI context checks, the split group whole
-    for (const script of ["ui-regression.ts", "ui-queue-regression.ts", "ui-uploads-regression.ts", "ui-terminal-regression.ts", "ui-ime-regression.ts", "ui-access-regression.ts", ...UI_CONTEXT_GROUPS.map((group) => `ui-contexts-${group}-regression.ts`), "sticky-modifiers-regression.ts"]) {
-      expect(pkg.scripts["test:ui"]).toContain(`bun scripts/${script}`);
-    }
+    expect(selectBrowserScripts(serial, undefined, "scripts/new-screens-regression.ts")).toEqual(serial.filter((script) => script !== "scripts/new-screens-regression.ts"));
   });
 
   it("uses existing isolated worker controls without increasing hosted integration concurrency", () => {
@@ -315,70 +293,6 @@ describe("Browser lane script lists", () => {
       .toBe("${{ runner.environment == 'self-hosted' && '6' || '2' }}");
     expect(env(ciJob("browser-other"), "BROWSER_SHARD")).toBe("${{ matrix.shard }}/${{ strategy.job-total }}");
   });
-});
-
-describe("Extracted UI checks", () => {
-  it("refuses a direct mobile viewport run in unit mode instead of silently passing", () => {
-    const result = spawnSync(process.execPath, [fileURLToPath(new URL("./mobile-viewport-regression.ts", import.meta.url))], {
-      encoding: "utf8", timeout: 5_000,
-      env: { ...process.env, HERDR_TEST_MODE: "unit" },
-    });
-    expect(result.error).toBeUndefined();
-    expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain("HERDR_TEST_MODE=unit");
-  });
-
-  const moved = [
-    "checkSplitView", "checkBackgroundTabKeepsTerminalSize",
-    "checkPushSettings", "checkWakeLock", "checkSecretInput", "checkTerminalCopy", "checkPaneFind",
-    "checkUsageMeters", "checkNotificationStartup", "checkNotificationView", "checkMobileViewport",
-    "checkTerminalPinch", "checkMobileTabs", "checkTabMenu", "checkDefaultView",
-    "checkComposerReconnect", "checkDroplet", "checkTakeOver", "checkAlertSound",
-    "checkChatKeepsTerminalSize", "checkPaneSwitchKeepsTerminalSize", "checkFocusedWindowReclaimsTerminalSize",
-    "checkUpdateNotice", "checkTelemetrySettings",
-  ];
-  const calls = (source: string) => [...source.matchAll(/\b(check[A-Z]\w*)\(/g)].map((match) => match[1]!);
-
-  it("moves all 24 existing checks exactly once, in order, without removing core input checks", () => {
-    // ui-regression.ts and the parts it runs from files of its own
-    const core = ["./ui-regression.ts", "./ui-composer-regression.ts", "./ui-workspaces-regression.ts", "./ui-parts-regression.ts"]
-      .flatMap((file) => calls(readFileSync(new URL(file, import.meta.url), "utf8")));
-    const contexts = calls(readFileSync(new URL("./ui-contexts-checks.ts", import.meta.url), "utf8"));
-    expect(contexts.filter((name) => moved.includes(name))).toEqual(moved);
-    expect(core.filter((name) => moved.includes(name))).toEqual([]);
-    for (const name of ["checkTerminalInput", "checkSafariIme", "checkHeldDraftPaneSwitch",
-      "checkCommandBackspace", "checkCtrlEnter", "checkCommandArrows"]) {
-      expect(core.filter((call) => call === name)).toHaveLength(1);
-    }
-  });
-
-  // every group's entry file, and the split group's parts
-  const contextEntries = readdirSync(new URL(".", import.meta.url)).filter((file) => /^ui-contexts-[\w-]+-regression\.ts$/.test(file)).sort();
-  it("has an entry file for every group of UI context checks", () => {
-    expect(contextEntries.filter((file) => !/-part\d+-/.test(file))).toEqual(UI_CONTEXT_GROUPS.map((group) => `ui-contexts-${group}-regression.ts`).sort());
-  });
-
-  for (const [script, mode] of [...contextEntries, "ui-queue-regression.ts", "ui-uploads-regression.ts", "ui-terminal-regression.ts", "ui-ime-regression.ts", "ui-access-regression.ts"].flatMap((script) => (["unit", "live"] as const).map((mode) => [script, mode] as const))) {
-    it(`${script} refuses ${mode} execution before touching a herdr daemon`, () => withTempDir("ui-context-guard-", (root) => {
-      const invoked = join(root, "invoked");
-      const herdr = join(root, "herdr");
-      writeFileSync(herdr, '#!/bin/sh\nprintf called > "$HERDR_GUARD_LOG"\nexit 1\n', { mode: 0o700 });
-      const result = spawnSync(process.execPath, [fileURLToPath(new URL(`./${script}`, import.meta.url))], {
-        encoding: "utf8", timeout: 5_000,
-        env: {
-          ...process.env, TMPDIR: root, XDG_CONFIG_HOME: root,
-          OVIS_HERDR_BIN: herdr, HERDR_GUARD_LOG: invoked,
-          HERDR_SOCKET: join(root, "no-parent.sock"),
-          HERDR_TEST_MODE: mode === "unit" ? "unit" : "integration",
-          HERDR_TEST_LIVE: mode === "live" ? "1" : "",
-        },
-      });
-      expect(result.error).toBeUndefined();
-      expect(result.status).not.toBe(0);
-      expect(result.stderr.toLowerCase()).toContain(mode);
-      expect(existsSync(invoked)).toBe(false);
-    }));
-  }
 });
 
 const guardShell = (job: string): string => {

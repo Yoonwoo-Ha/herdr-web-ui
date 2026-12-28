@@ -385,6 +385,8 @@ function Inside({ all, children }: { all: Pcs; children: ReactNode }) {
     addEventListener(OUT, shuts);
     window.addEventListener("storage", told);
     window.addEventListener("hashchange", brought);
+    // one that somebody went back to before this stood here (arrival.ts)
+    brought();
     return () => { ended(); removeEventListener(OUT, shuts); window.removeEventListener("storage", told); window.removeEventListener("hashchange", brought); };
   }, [all]);
   return !shut ? children : part && !fresh ? <part.Door key={tried} open={open} asked={asked} wake={() => all.wake(true)} enters={() => setOut(false)} />
@@ -480,7 +482,7 @@ async function start(): Promise<void> {
       leaving = true;
       // nothing more can be begun here, and what was typed into a terminal goes into its line
       root.render(<p className="p-8 text-dim">{t.connection.connecting}</p>);
-      withOld().then(({ leave }) => leave(outbox, drafts)).catch(() => { location.replace("/"); });
+      withOld().then(({ leave }) => leave(outbox, drafts)).then((left) => { if (!left) throw new Error("This PC hands out these screens, and what they ask it for does not arrive (/v1)."); }).catch((error: unknown) => { console.error(error); root.render(<Broke as="page" error={error} />); });
     }
     // the icon of the installed app says the same. Other windows write it too: one that has no list yet does not
     if (waiting !== onIcon && (now || onIcon !== undefined)) {

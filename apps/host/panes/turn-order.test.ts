@@ -1,14 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import { parseClaudeTranscript } from "./conversation.ts";
 import { parseOmpTranscript } from "../agents/common/transcript-records.ts";
-import { turnSegments } from "../../web/src/lib/workBlocks.ts";
 import type { ConversationTurn } from "../../../packages/protocol/protocol.ts";
 
 const jsonl = (...records: unknown[]) => records.map((record) => JSON.stringify(record)).join("\n");
 
-const answerWordsAndWorkTools = (turn: ConversationTurn) => turnSegments(turn.parts).map((segment) => segment.kind === "answer"
-  ? segment.parts.map((part) => part.text).join(" ")
-  : `work: ${segment.parts.flatMap((part) => part.kind === "tool" ? [part.name] : []).join(", ")}`);
+/** The words and the tools of a turn in its order, what stands side by side as one. */
+const answerWordsAndWorkTools = (turn: ConversationTurn): string[] => {
+  const runs: { words: boolean; of: string[] }[] = [];
+  for (const part of turn.parts) {
+    const words = part.kind === "text" && part.phase !== "commentary", of = part.kind === "text" ? words && part.text.trim() ? [part.text] : [] : part.kind === "tool" ? [part.name] : [];
+    if (part.kind === "text" && !part.text.trim()) continue;
+    if (runs.at(-1)?.words === words) runs.at(-1)!.of.push(...of); else runs.push({ words, of });
+  }
+  return runs.map(({ words, of }) => words ? of.join(" ") : `work: ${of.join(", ")}`);
+};
 
 describe("a turn keeps the agent's order of words and tools", () => {
   test("OmO/pi: words before the tool calls of the same message stay above them", () => {

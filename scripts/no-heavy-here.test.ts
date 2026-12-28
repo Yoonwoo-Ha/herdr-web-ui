@@ -83,10 +83,8 @@ describe("the refusal on a marked PC", () => {
   for (const [what, argv] of [
     ["bun scripts/ci-tests.ts unit", [process.execPath, "scripts/ci-tests.ts", "unit"]],
     ["bun scripts/ci-browser-parallel.ts", [process.execPath, "scripts/ci-browser-parallel.ts"]],
-    ["bun scripts/browser-checks.ts --run", [process.execPath, "scripts/browser-checks.ts", "--run", "apps/web/src/lib/terminalDraft.ts"]],
-    ["this Ovis test script", [process.execPath, "scripts/ui-regression.ts"]],
+    ["this Ovis test script", [process.execPath, "scripts/new-screens-regression.ts"]],
     ["scripts/ci-browser.sh", ["bash", "scripts/ci-browser.sh"]],
-    ["bun run test:ui", [process.execPath, "run", "test:ui"]],
     ["bun run test:send", [process.execPath, "run", "test:send"]],
   ] as const) {
     it(`stops ${what} before it builds or starts anything`, () => {
@@ -95,12 +93,6 @@ describe("the refusal on a marked PC", () => {
       expect(result.err).toContain(`${what} does not run on this PC (${result.marker}): run it on a VM`);
     });
   }
-
-  it("suggests a command that refuses first, before any shell build", () => {
-    const result = run([process.execPath, "scripts/browser-checks.ts", "apps/web/src/lib/terminalDraft.ts"], {});
-    const suggested = result.out.split("(or pass --run):\n")[1]?.trim().split("\n")[0] ?? "";
-    expect(suggested).toStartWith("bun scripts/no-heavy-here.ts 'bun scripts/browser-checks.ts' && ");
-  });
 
   it("preload probe", () => {
     console.log("preload probe ran");

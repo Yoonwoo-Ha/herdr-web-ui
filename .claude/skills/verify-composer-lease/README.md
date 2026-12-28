@@ -94,5 +94,5 @@ one tab's synchronous task or a later write to arrive without its predecessor. A
 replay must reproduce the relevant tab views, not just share a map and interrupt getters.
 `view.ts` labels actions for `/statechart`. Run `bun run verify:tla composer` to check every config
 with `tla-ts` (no Java required; pass `--engine tlc` with `TLA2TOOLS_JAR` to cross-check against
-official Java TLC). When a pin drifts, `bun test scripts/verify-composer-lease.test.ts` prints the
-full verification procedure.
+official Java TLC). The code it names is the message box of 0.5.19, which this
+repository has in the tag `v0.5.19` alone: the model is kept as the fast suite of `scripts/verify-tla.ts`.

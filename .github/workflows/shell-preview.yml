@@ -15,7 +15,40 @@ concurrency:
   group: shell-preview
   cancel-in-progress: false
 jobs:
+  # The finished shell of v0.5.19, which the shell carries for PCs that still run it (scripts/before-shell.ts). Checked in a
+  # job of its own: it runs nothing of this repository, and the token to read an attestation stays out of the build.
+  before-shell:
+    if: github.repository_id == '1374928133' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - name: Fetch and verify the shell of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BEFORE_TAG: v0.5.19
+          BEFORE_SHA256: 92009ed9cda6cc787cb8c26df5330b330915a2d1d0d45ad40c01c39480a6ef26
+          BEFORE_COMMIT: 4f89e4a9521010953ed981c41ba93e6733f4ded4
+        run: |
+          dir="$RUNNER_TEMP/before-shell"
+          mkdir "$dir"
+          gh release download "$BEFORE_TAG" --repo "$GH_REPO" --pattern dist-shell.tar.gz --dir "$dir"
+          echo "$BEFORE_SHA256  $dir/dist-shell.tar.gz" | sha256sum --check --strict
+          # the attestation is of the commit that was released: that of the tag, which nobody can move on to another one unseen
+          gh attestation verify "$dir/dist-shell.tar.gz" --repo "$GH_REPO" \
+            --cert-identity "https://github.com/$GH_REPO/.github/workflows/release.yml@refs/heads/main" \
+            --source-ref refs/heads/main --source-digest "$BEFORE_COMMIT" --deny-self-hosted-runners
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: before-shell
+          path: ${{ runner.temp }}/before-shell/dist-shell.tar.gz
+          if-no-files-found: error
+          retention-days: 1
   shell-build:
+    needs: before-shell
     # this repository's id, which a rename or a transfer keeps and a fork does not have
     if: github.repository_id == '1374928133' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
@@ -39,11 +72,17 @@ jobs:
           SHA: ${{ github.sha }}
         run: bun scripts/release-guards.ts --gates-at "$SHA" --artifact site
       - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: before-shell
+          path: ${{ runner.temp }}/before-shell
       - name: Build the shell
+        env:
+          OVIS_BEFORE_SHELL: ${{ runner.temp }}/before-shell/dist-shell.tar.gz
         run: bun run build:shell
       - name: Require the built shell
         run: |
-          for file in index.html build.json; do
+          for file in index.html build.json before.html; do
             test -s "dist-shell/$file" || { echo "::error::bun run build:shell left no dist-shell/$file." >&2; exit 1; }
           done
       - name: Pack the shell

@@ -35,8 +35,7 @@ client's page to the other's, on the side of the page they came to. Neither says
 
 `setting_states` holds one row per install: which settings were changed on a phone and on a computer,
 and whether each stayed so. Every setting has a name in
-`packages/protocol/telemetry-settings.ts` or a reason in `apps/web/src/lib/settingsCounting.ts`, and a
-setting added to the app without one does not compile. The states:
+`packages/protocol/telemetry-settings.ts`. Apps up to 0.5.19 tell of them. The states:
 
 - `tried`: changed, and back at its default before the app was opened with it on 3 days
 - `gave_up`: opened with it on 3 days or more, and back at its default since

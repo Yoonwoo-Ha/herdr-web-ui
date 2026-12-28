@@ -47,7 +47,7 @@ jobs:
             echo "renderer=true" >> "$GITHUB_OUTPUT"
           else
             changed=$(git diff --no-renames --name-only "$base" HEAD)
-            if grep -qE '^(packages/(ghostty-wasm|terminal)/|(apps/web/)?src/lib/|next/bridge/lib/|(apps/web/)?src/fonts/|(apps/web/)?src/components/PaneTerminal|scripts/render-bench-panes/|scripts/(chrome-path|app-context)\.ts$|scripts/(ci-chromium|ci-drop-microsoft-apt)\.sh$|package\.json$|bun\.lock$|\.github/workflows/render-bench\.yml$)' <<< "$changed"; then
+            if grep -qE '^(packages/(ghostty-wasm|terminal)/|next/bridge/lib/|scripts/render-bench-panes/|scripts/(chrome-path|app-context)\.ts$|scripts/(ci-chromium|ci-drop-microsoft-apt)\.sh$|package\.json$|bun\.lock$|\.github/workflows/render-bench\.yml$)' <<< "$changed"; then
               echo "renderer=true" >> "$GITHUB_OUTPUT"
             else
               echo "renderer=false" >> "$GITHUB_OUTPUT"
@@ -80,8 +80,6 @@ jobs:
           # both sides are measured by this revision's harness
           rm -rf "$scratch/base/scripts/render-bench-panes"
           cp -R scripts/render-bench-panes "$scratch/base/scripts/"
-          # a base from before the engine moved has it in the old place
-          [ -d "$scratch/base/packages/terminal/ghostty" ] || sed -i 's#packages/terminal/ghostty#apps/web/src/lib/ghostty#' "$scratch/base/scripts/render-bench-panes/page.ts"
           (cd "$scratch/base" && bun install --frozen-lockfile) &
           base_install=$!
           fg_status=0

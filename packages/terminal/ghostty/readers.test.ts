@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { readScreen, readScreenLines } from "../../../apps/web/src/lib/inputRow.ts";
 import { columnAt, rowHtml } from "../terminalFold.ts";
 import type { ScreenRows } from "../terminalScreen.ts";
 
@@ -26,17 +25,5 @@ test("the folded view preserves styled text and locates its cursor and wide-cell
     if (!history) throw new Error("missing history line");
     expect([9, 10, 11].map((x) => columnAt(history, 32, x, rows.getNullCell()))).toEqual([9, 11, 13]);
     expect(rowHtml(history, 32, THEME, rows.getNullCell(), 4.5)).toContain('font-weight:bold;');
-  });
-});
-
-test("input readers see the live screen and cursor, not the older history", async () => {
-  await read((rows) => {
-    const screen = readScreen(rows, 32, 10);
-    expect(screen.rows[7]?.text).toBe("│ > fix the 테스트 please    │");
-    expect([rows.cursorX, rows.cursorY]).toEqual([24, 7]);
-    expect(readScreenLines(rows, 10)).toEqual([
-      ...Array.from({ length: 6 }, (_, n) => "● line " + (n + 8) + " 한글 bold bg"),
-      "╭────────────────────────────╮", "│ > fix the 테스트 please    │", "╰────────────────────────────╯", "  ? for shortcuts",
-    ]);
   });
 });

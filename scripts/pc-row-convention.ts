@@ -18,19 +18,15 @@ import { getTsApi } from "./ts-api.ts";
 const { web, shared } = HOME;
 const MACHINES = within(shared, "machines.ts");
 
-// The connection line formats its own LineState; the reason formatter translates an already-built PcReach.
-// Neither exception permits inspecting a PcStatus, even inside those files.
 const READERS = new Map<string, string | null>([
   [within(web, "lib/relay/pcStatus.ts"), null],
-  [`${web}/components/ConnectionLine.tsx`, `${web}/components/ConnectionLine.tsx`],
-  [`${web}/lib/relay/pcReachability.ts`, `${web}/components/relayPcState.tsx`],
 ]);
 const FIELDS = new Set(["kind", "reason", "previous"]);
 const GATES = new Set(["pcReachability", "pcOpenability", "accountOpenablePcs", "accountOtherRows"]);
 const ACCOUNT_ROW = within(web, "lib/account/myPcs.ts");
 const ACCOUNT_READERS = new Set([ACCOUNT_ROW, within(web, "lib/relay/pcOpenability.ts")]);
 // one glob per directory: Bun.Glob matches nothing for a brace set whose entries hold a "/"
-export const pcSurfaces = (): string[] => ["components", "lib/relay", "lib/account"].flatMap((dir) => under([web], `${dir}/**/*.{ts,tsx}`))
+export const pcSurfaces = (): string[] => ["lib/relay", "lib/account"].flatMap((dir) => under([web], `${dir}/**/*.{ts,tsx}`))
   .filter((file) => !file.includes(".test.")).map((file) => file.replaceAll("\\", "/"));
 
 type ReportCheck = { readonly kind: "report"; readonly file: string; readonly source: ast.SourceFile; readonly node: ast.Node };

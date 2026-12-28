@@ -8,11 +8,10 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { importPublicKey, openClientSecureChannel } from "../../../packages/mux/relay-e2ee.ts";
 import type { Transport } from "../../../packages/mux/relay-e2ee.ts";
 import { decodeOffer } from "../../../packages/mux/relay-offer.ts";
-import { fetchMachines } from "../../web/src/lib/api.ts";
 import { openRelayChannel } from "../../../next/bridge/lib/relay/channel.ts";
 import { openRelayTransport } from "../../../next/bridge/lib/relay/transport.ts";
-import { nativeTransport, setTransport } from "../../../next/bridge/lib/transport.ts";
 import type { RelayDevice, RelayDeviceStore } from "../../../packages/mux/relay-device.ts";
+import type { Machine } from "../../../packages/protocol/machines.ts";
 import type { RelayOffer } from "../../../packages/mux/relay-offer.ts";
 import { MuxEngine } from "../../../packages/mux/relay-mux-engine.ts";
 import type { HttpRequest, SessionFrame } from "../../../packages/mux/relay-mux-engine.ts";
@@ -1457,9 +1456,8 @@ it("machine profile lists itself alone, with its terminals, to the app reading i
   const offer = await f.offer();
   const transport = await openRelayTransport(offer, { store: new MemoryStore(), openChannel: (opened, options) => openRelayChannel(opened, { ...options,
     socket: (url) => { const target = new URL(url); return new WebSocket(`ws://127.0.0.1:${f.localRelay.port}${target.pathname}${target.search}`); } }) });
-  cleanup.push(() => { setTransport(nativeTransport); transport.close(); });
-  setTransport(transport);
-  const machines = await fetchMachines();
+  cleanup.push(() => { transport.close(); });
+  const { machines } = await (await transport.fetch("/api/machines")).json() as { machines: Machine[] };
   expect(machines.map(({ id, name, kind, state, error, server_id }) => ({ id, name, kind, state, error, server_id })))
     .toEqual([{ id: "local", name: hostname(), kind: "local", state: "connected", error: null, server_id: offer.server_id }]);
   expect(machines[0]!.snapshot?.workspaces.map((workspace) => workspace.workspace_id)).toContain(made.workspace.workspace_id);

@@ -6,7 +6,7 @@ export const ja: Words = {
     notInAccount: "サインインすると、スマートフォンやほかの PC からもこの PC を使えます。", signIn: "Ovis にサインイン", manage: "アカウント管理",
     watchNote: "アカウントのサインインと変更は、この PC を操作できるデバイスでのみできます。", loadFailed: "この PC のアカウントの状態を読み取れませんでした。",
     addRequired: "この PC はアカウントの一覧から外れています。ここで追加し直してください。", look: "この PC の確認が必要です。",
-    gone: "この PC のアカウントは現在有効ではありません。「その他の設定」で移動するか追加し直してください。", waiting: "この PC の追加を、アカウントの別のデバイスが承認するのを待っています。",
+    gone: "この PC のアカウントは現在有効ではありません。「アカウント管理」で移動するか追加し直してください。", waiting: "この PC の追加を、アカウントの別のデバイスが承認するのを待っています。",
     providers: { github: "GitHub", google: "Google", apple: "Apple" },
   },
   devices: {
@@ -24,7 +24,7 @@ export const ja: Words = {
     renameDevice: (name) => `${name} の名前を変更`, deviceName: "デバイス名", saveName: "名前を保存", renameFailed: "このデバイスの名前を変更できませんでした。もう一度お試しください。",
     removeDevice: (name) => `この PC から ${name} を削除`, removeDeviceTitle: (name) => `この PC から ${name} を削除しますか？`, removeDeviceConfirm: "削除",
     removeDeviceBody: "この PC へのペアリングによるアクセスを失い、再び入るには新しいコードが必要です。",
-    removeAccountDeviceBody: "アカウントとほかの PC には残ります。すべての場所から削除するには、「その他の設定」の「アカウント管理」を開いてください。",
+    removeAccountDeviceBody: "アカウントとほかの PC には残ります。すべての場所から削除するには、「アカウント管理」を開いてください。",
     cannotRemove: (name) => `${name} はこのデバイスからは削除できません`, cannotRemoveLocal: "その PC 本体で削除してください。",
     cannotRemoveOlder: "その PC で削除するか、それより前にその PC に追加したデバイスから削除してください。",
     cannotRemoveWatch: "このデバイスは閲覧のみできます。その PC で削除するか、操作できるデバイスから削除してください。", removeFailed: (name) => `${name} を削除できませんでした。もう一度お試しください。`,

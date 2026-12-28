@@ -3,7 +3,6 @@ import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
-import { contextLeftPercent } from "../../../web/src/lib/compose.ts";
 import { claudeProjectDir } from "./claude-store.ts";
 import { forgetPaneTranscriptState, forgetTranscriptState } from "../../panes/transcript-state.ts";
 import { transcriptPage } from "../../panes/transcript-pages.ts";
@@ -52,7 +51,6 @@ it("uses the matching Claude window in HTTP responses and invalidates a 304 with
     expect(changed.status).toBe(200);
     const context = (await changed.json()).metadata.context;
     expect(context).toEqual({ used: 40_702, window: 1_000_000 });
-    expect(contextLeftPercent(context)).toBe(96);
     expect((await ask(changed.headers.get("etag")!)).status).toBe(304);
     save(200_000);
     const smaller = await ask(changed.headers.get("etag")!);

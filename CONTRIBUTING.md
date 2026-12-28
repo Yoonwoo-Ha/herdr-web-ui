@@ -61,7 +61,6 @@ step of **Fast checks** alone:
 
 ```bash from-zero
 bun run generate:types --check
-bun run generate:themes --check
 bun run typecheck
 bun run lint
 bun run verify:tla --fast
@@ -73,21 +72,13 @@ bun run test:unit
 
 ```bash
 bun run test:integration
-bun run test:ui                 # then: herdr --session ovis-test server stop
-bun scripts/browser-checks.ts
-bun scripts/verify-ui.ts
+bash scripts/ci-browser.sh
 ```
 
-The browser lanes and `test:ui` run the earlier UI with `OVIS_NEW_FIRST=0`. Set it also when running
-one of those scripts directly against a full build. `scripts/new-screens-regression.ts` checks both
-that override and the installation default.
-
-In CI, a PR's own run leaves out the integration tests, and takes the UI suites and the browser scripts that
-relate to its change ([scripts/ci-browser-select.ts](scripts/ci-browser-select.ts)). The merge queue runs the
-integration tests and every script before it merges. A change to `next/` alone leaves both to the
-[daily run](.github/workflows/full-ci.yml) on `main`, and there and on its PR also the unit tests that read
-nothing of `next/` ([scripts/ci-next-tests.ts](scripts/ci-next-tests.ts)) and the jobs and models that cannot.
-To run them all on a branch first: `gh workflow run ci.yml --ref <branch>`.
+In CI, a PR's own run leaves out the integration tests, which the merge queue runs before it merges. A change to
+`next/` alone leaves them, and in the merge queue the browser scripts too, to the [daily run](.github/workflows/full-ci.yml)
+on `main`, and there and on its PR also the unit tests that read nothing of `next/`
+([scripts/ci-next-tests.ts](scripts/ci-next-tests.ts)) and the jobs and models that cannot. To run them all on a branch first: `gh workflow run ci.yml --ref <branch>`.
 
 The **herdr-core live contract** job runs once against the hc Ovis ships. To run a live test
 locally, set `OVIS_TEST_HC_BIN` to that release's `herdr-core` executable. On a version bump,
@@ -135,10 +126,9 @@ the context does not make it clear. The dialog that makes a workspace is
   `*.contract.test.ts`.
 - **Stored formats:** a change to the structure of a stored browser record or state-directory
   file follows the [stored-format rules](docs/development.md#stored-format-changes).
-- **A built-in theme herdr ships:** start from `bun scripts/herdr-theme-proposal.ts`, write its block in
-  `apps/web/src/styles.css` by hand, record each role that differs from herdr's mapping in
-  `scripts/herdr-theme-overrides.ts`, then run `bun run generate:themes`. A theme can also be a
-  [theme file](docs/themes.md) its users import.
+- **A built-in theme herdr ships:** write its colors in `next/client/palettes.css` by hand, under the names the others
+  there have; `next/client/themes.test.ts` holds each to its contrast. A theme can also be a [theme file](docs/themes.md)
+  its users import.
 - **Changelog:** a change users notice gets a small file in [changelog.d/](changelog.d/README.md)
   with its `### Added`, `### Changed` or `### Fixed` lines; do not edit CHANGELOG.md, and do not
   bump versions. The link to your PR and your name are added at release, so you can leave them out.

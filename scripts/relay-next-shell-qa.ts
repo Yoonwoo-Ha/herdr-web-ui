@@ -18,7 +18,7 @@ await runOnOwnHerdr("the new screens over a relay", async () => {
   const { pagePolicy, shellContentSecurityPolicy } = await import("../packages/protocol/web-policy.ts"), policies = { page: shellContentSecurityPolicy(), render: pagePolicy(null).replace("base-uri 'none'", "base-uri about:") };
   const { relayServerTree } = await import("./relay-browser-bridge.ts"), { bounded, deferred, relayShellHarness } = await import("./relay-shell-qa-harness.ts");
   const { startFakePushService } = await import("../apps/host/services/notify/push.fake.ts"), { decodeOffer } = await import("../packages/mux/relay-offer.ts");
-  const h = await relayShellHarness(await relayServerTree(), { next: true });
+  const h = await relayShellHarness(await relayServerTree());
   const folder = mkdtempSync(join(tmpdir(), "ovis-relay-private-folder-"));
   /** What `context` opens past the relay, and each document that comes without the very policy it has to have. A socket to the relay is the harness's own, and no page tells of it. */
   const watch = (context: BrowserContext): { beside: string[]; bare: string[] } => {
@@ -200,7 +200,7 @@ await runOnOwnHerdr("the new screens over a relay", async () => {
       const before = bridge.sockets.length;
       await page.goto("about:blank");
       await page.goto(`${at}/terminal`);
-      // it ends on the page that lets a device in, and not on its way there. Its key went while the PC was open, so that page may know of no PC
+      // it ends on the page that lets a device in, and not on its way there
       await page.getByRole("heading", { name: "Connect your PC" }).or(page.getByRole("alert").getByText("That PC has removed this device.")).first().waitFor();
       assert.ok(!(await page.locator("body").innerText()).includes("Private Plans"), "a revoked device still sees the PC");
       // the pages of the two PCs below are looked at by themselves

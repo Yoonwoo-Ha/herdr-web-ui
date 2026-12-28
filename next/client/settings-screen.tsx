@@ -1,4 +1,4 @@
-import { ALargeSmall, AppWindow, ArrowDownUp, ArrowLeft, Bell, BellRing, Bot, Brain, CheckCheck, ChevronLeft, ChevronRight, CircleDot, ClipboardCopy, ClipboardPaste, Code, CornerDownLeft, Cpu, ExternalLink, FileText, FlaskConical, FoldVertical, Forward, Gauge, GitPullRequest, Globe, Hand, History, Image as ImageIcon, Info, Keyboard, Languages, Layers, ListChecks, ListTree, LockKeyhole, type LucideIcon, MessageCircleQuestionMark, MessageSquare, MessageSquareReply, MessagesSquare, Monitor, MonitorDown, Mouse, MousePointer2, MoveHorizontal, MoveVertical, OctagonX, Palette, PanelBottom, Paperclip, Plus, Rows3, Search, Server, ShieldAlert, ShieldCheck, Sparkles, SquareTerminal, SunMoon, TextCursorInput, Timer, Type, Underline, Vibrate, Volume2, WrapText, X, Zap } from "lucide-react";
+import { ALargeSmall, AppWindow, ArrowDownUp, ArrowLeft, Bell, BellRing, Bot, Brain, CheckCheck, ChevronLeft, ChevronRight, CircleDot, ClipboardCopy, ClipboardPaste, Code, CornerDownLeft, Cpu, FileText, FlaskConical, FoldVertical, Forward, Gauge, GitPullRequest, Globe, Hand, History, Image as ImageIcon, Info, Keyboard, Languages, Layers, ListChecks, ListTree, LockKeyhole, type LucideIcon, MessageCircleQuestionMark, MessageSquare, MessageSquareReply, MessagesSquare, Monitor, MonitorDown, Mouse, MousePointer2, MoveHorizontal, MoveVertical, OctagonX, Palette, PanelBottom, Paperclip, Plus, Rows3, Search, Server, ShieldAlert, ShieldCheck, Sparkles, SquareTerminal, SunMoon, TextCursorInput, Timer, Type, Underline, Vibrate, Volume2, WrapText, X, Zap } from "lucide-react";
 import { Fragment, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { DEFAULT_KEY_BAR_LAYOUT, editKeyBar, type KeyBarEdit, keyBarEditRefusal, keyBarItemId, keyBarItemLabel, type KeyBarLayout, keyBarLayoutOf, PREDICTIVE_ECHO_CHOICES } from "../../packages/terminal/index.ts";
 import { isOrdered, keepOrder, type Order, orderNow } from "./agent-order.ts";
@@ -11,7 +11,7 @@ import { install, offerNow, onOffer } from "./install-app.ts";
 import { later } from "./later.ts";
 import type { ScreenProps } from "./main.tsx";
 import { ONE_SIDED } from "./one-sided.ts";
-import { matching, settingsLink, StatusSign, TOOL } from "./parts.tsx";
+import { matching, StatusSign, TOOL } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { ownOf, pcOf } from "./pcs.ts";
 import { recall } from "./remember.ts";
@@ -22,7 +22,7 @@ import { askAgain, discardFailed, editThemes, RENDERER_CHOICES, RENDERER_KEY, re
 import { ThemeFile, useBrought } from "./settings-theme-files.tsx";
 import { CountsRow, VersionRow } from "./settings-update.tsx";
 import { barNow, HISTORY_MB, keepBar, SIZES, smallScreen, terminalSettings } from "./terminal/settings.ts";
-import { DOOR, HOME, NARROW, reloadLanguage } from "./way.ts";
+import { HOME, NARROW, reloadLanguage } from "./way.ts";
 import { isOutdated, t } from "./words.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
 import { report } from "./timings.ts";
@@ -332,7 +332,7 @@ export function SettingsView({ pcs, at, w, close }: ScreenProps & { w: SettingsW
   useSyncExternalStore(subscribeSettings, settingsVersion);
   const narrow = useNarrow(), phone = usePhone(), own = ownOf(pcs), save = useSaveState(), watchOnly = own.watch || save.blocked;
   useEffect(() => { syncPc(own); }, [own.address, own.watch, own.connection]);
-  const on = pcs.some(({ connection }) => connection === "live"), groups = GROUPS.filter(([id]) => id !== "shortcuts" || !phone);
+  const groups = GROUPS.filter(([id]) => id !== "shortcuts" || !phone);
   const edits = at["page"] === "key-bar", raw = edits ? "terminal" : at["page"] === "environments" || at["page"] === "account" ? "devices" : at["page"] as Group | undefined, page = groups.some(([id]) => id === raw) ? raw! : narrow ? null : "appearance";
   const [query, setQuery] = useState(""), field = useRef<HTMLInputElement>(null), body = useRef<HTMLDivElement>(null), [linked] = useState(() => new URLSearchParams(location.search).get("at")), goal = useRef<Goal>(linked && page ? { page, at: linked } : null);
   const words = useMemo(() => folded(query).split(/\s+/).filter(Boolean), [query]), searching = words.length > 0 && !(narrow && page);
@@ -404,7 +404,6 @@ export function SettingsView({ pcs, at, w, close }: ScreenProps & { w: SettingsW
         {!(narrow && searching) && <div className={`flex flex-none flex-col ${narrow ? "gap-4" : "gap-2"}`} onKeyDown={walk}>
           {narrow && banners}
           {PAGES.map(([heading, pages], i) => group(i, heading && w.sections[heading], pages.filter(([id]) => groups.some(([one]) => one === id)).map(navLink)))}
-          {DOOR === undefined && group("other", null, <a {...settingsLink(on)} className={`flex items-center ${line} font-medium text-text hover:bg-row-hover`}>{inside(ExternalLink, w.otherSettings)}</a>)}
         </div>}
       </nav>}
       {/* under a search the page stays as it was, with what somebody was writing there */}

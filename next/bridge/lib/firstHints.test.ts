@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { armHints, browserStorage, finishHints, FIRST_HINTS_KEY, hideSetupRow, hintsPending, setupRowOn, setupRowState, usageReadAllowed } from "./firstHints.ts";
+import { browserStorage, hideSetupRow, setupRowOn, setupRowState, usageReadAllowed } from "./firstHints.ts";
 
 const memory = () => {
   const values = new Map<string, string>();
@@ -14,25 +14,6 @@ describe("the guide's usage read", () => {
     expect(usageReadAllowed("on", true, true)).toBe(true);
     expect(usageReadAllowed("on", true, false)).toBe(false);
     expect(usageReadAllowed("on", false, true)).toBe(false);
-  });
-});
-
-describe("first-start hints", () => {
-  it("are armed once, by the first run, and stay done once finished", () => {
-    const storage = memory();
-    expect(hintsPending(storage)).toBe(false);
-    armHints(storage);
-    expect(hintsPending(storage)).toBe(true);
-    finishHints(storage);
-    expect(hintsPending(storage)).toBe(false);
-    armHints(storage);
-    expect(storage.values.get(FIRST_HINTS_KEY)).toBe("done");
-  });
-
-  it("are none where storage refuses", () => {
-    const refusing = { getItem: (): string | null => { throw new Error("denied"); }, setItem: (): void => { throw new Error("denied"); } };
-    expect(() => armHints(refusing)).not.toThrow();
-    expect(hintsPending(refusing)).toBe(false);
   });
 });
 

@@ -96,13 +96,22 @@ export const FILE_WAYS: Ways = {
   } },
   "a file with many headings has a list of them, and a press goes there": { size: { width: 360, height: 780 }, walk: contents },
   "a file with many headings has a list of them, and a press goes there, also on a PC": { ...PC, walk: contents },
-  "a link to a file in a tab of its own leads to the old client where the PC has an Ovis from before these screens": { async walk({ page, pcs, open }) {
+  "a link to a file in a tab of its own leads to the page of its PC where that has an Ovis from before these screens, and says where it opens where there is none": { async walk({ page, pc, pcs, open }) {
     pcs.get("hatch")!.old = true;
+    pc.dev.addresses = { hatch: "https://hatch.example" };
+    const asked: string[] = [], link = page.getByRole("main").getByRole("link", { name: "Open its own page" });
+    await page.context().route("https://hatch.example/**", (route) => { asked.push(route.request().url()); return route.fulfill({ contentType: "text/html", body: "<title>Hatch itself</title>" }); });
     await open("/?read=%2Fsrv%2Fa%20b.md%23L3&machine=hatch");
-    const link = page.getByRole("main").getByRole("link", { name: "Open in the old Ovis" });
-    await see(link);
-    const { searchParams } = new URL((await link.getAttribute("href"))!, page.url());
-    deepEqual(["machine", "read", "today"].map((name) => searchParams.get(name)), ["hatch", "/srv/a b.md#L3", "1"]);
+    const [there] = await Promise.all([page.context().waitForEvent("page"), link.tap()]);
+    await until(async () => await there.title() === "Hatch itself");
+    const { origin, pathname, searchParams } = new URL(there.url());
+    deepEqual([origin, pathname, [...searchParams]], ["https://hatch.example", "/", [["read", "/srv/a b.md#L3"]]]);
+    equal(asked.length, 1);
+    await there.close();
+    pc.dev.addresses = {};
+    await page.reload();
+    await see(page.getByRole("main").getByText("Until then it opens on that PC itself, or at app.ovis.sh and in the app where you added it."));
+    equal(await link.count(), 0);
   } },
 
   "a long Markdown file is drawn part by part, all of it and in its order": { async walk({ page, pc, open }) {

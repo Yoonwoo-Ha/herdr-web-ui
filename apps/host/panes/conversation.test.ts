@@ -14,7 +14,6 @@ import type { HerdrPane, SessionSnapshot } from "../../../packages/protocol/prot
 import { MAX_TURNS, parseOmpTranscript, withHcNotes } from "../agents/common/transcript-records.ts";
 import { turnStarts } from "./transcript-turns.ts";
 import { claudeImageType } from "../agents/claude/claude-transcript.ts";
-import { toolVerb } from "../../web/src/lib/toolVerbs.ts";
 import type { ConversationTurn } from "../../../packages/protocol/protocol.ts";
 import { agyCatalogRows, agyToolOutput, parseAgyTranscript } from "../agents/agy/agy.ts";
 import * as filePool from "../platform/file-pool.ts";
@@ -798,14 +797,13 @@ describe("parseClaudeTranscript", () => {
     expect(tool && tool.kind === "tool" ? tool.output.length : 0).toBeLessThanOrEqual(4100);
   });
 
-  it("sums a NotebookEdit up by its notebook, so the row reads as an edit", () => {
+  it("sums a NotebookEdit up by its notebook", () => {
     const turns = parseClaudeTranscript(JSON.stringify({ type: "assistant", message: { role: "assistant", content: [
       { type: "tool_use", id: "n", name: "NotebookEdit", input: { notebook_path: "/repo/analysis.ipynb", cell_id: "c1", new_source: "print(1)", edit_mode: "replace" } },
     ] } }));
     const tool = turns[0]?.parts[0];
     if (tool?.kind !== "tool") throw new Error("expected a tool part");
     expect(tool.summary).toBe("/repo/analysis.ipynb");
-    expect(toolVerb(tool, tool.summary)).toBe("Edited");
   });
 
   it("caps the turn list", () => {

@@ -7,17 +7,17 @@ import { scanWorkspaceBatch } from "../workspace-imports.ts";
 /**
  * Each workspace says in one line why it is a package of its own (`purpose` in its package.json). A shared package
  * under packages/ earns that by being imported from at least two other workspaces (tests included): one with a single
- * importer belongs inside it, unless ONE_IMPORTER names it.
+ * importer belongs inside it, unless FEWER_IMPORTERS names it.
  */
 const repo = join(import.meta.dir, "../..");
 type Manifest = { name: string; purpose?: unknown };
 const MIN_IMPORTERS = 2;
 /**
- * packages with one importing workspace that stay apart from it: the terminal engine is a wasm build with a wrapper and
- * tests of its own, and the browser terminal is what the new client (next/, no workspace) shares with today's
+ * packages that stay apart with fewer: the terminal engine, a wasm build with a wrapper and tests of its own, has one
+ * importing workspace, and the browser terminal none, as the client (next/) that draws with it is no workspace
  */
-const ONE_IMPORTER: ReadonlySet<string> = new Set(["packages/ghostty-wasm", "packages/terminal"]);
-const importersNeeded = (dir: string): number => ONE_IMPORTER.has(dir) ? 1 : MIN_IMPORTERS;
+const FEWER_IMPORTERS: ReadonlyMap<string, number> = new Map([["packages/ghostty-wasm", 1], ["packages/terminal", 0]]);
+const importersNeeded = (dir: string): number => FEWER_IMPORTERS.get(dir) ?? MIN_IMPORTERS;
 const ONE_LINE = /^[^\r\n\u2028\u2029]+$/;
 
 function purposeProblems(workspaces: ReadonlyMap<string, Manifest>, importers: ReadonlyMap<string, ReadonlySet<string>>): string[] {

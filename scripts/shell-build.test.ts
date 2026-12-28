@@ -3,11 +3,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CONTENT_SECURITY_POLICY, IMMUTABLE_CACHE, REVALIDATE, shellContentSecurityPolicy } from "../apps/host/routes/static.ts";
 import { RENDER_PATH } from "../packages/protocol/render-host.ts";
-import { injectBootstrap } from "./theme-bootstrap-build.ts";
-import { ANDROID_APP_FINGERPRINTS, APP_ID, IOS_APP_ID, MISSING_ASSET_PAGE, RENDER_DOCUMENT, SHELL_FILE_NAMES, SHELL_META, shellBuild, shellFiles, shellHeaders, shellIndexHtml, shellManifest, shellPolicies, shellRedirects } from "./shell-build.ts";
+import { nextIndexHtml } from "./next-shell-build.ts";
+import { ANDROID_APP_FINGERPRINTS, APP_ID, IOS_APP_ID, MISSING_ASSET_PAGE, RENDER_DOCUMENT, SHELL_FILE_NAMES, SHELL_META, shellBuild, shellFiles, shellHeaders, shellManifest, shellPolicies, shellRedirects } from "./shell-build.ts";
 
 const root = join(import.meta.dir, "..");
-const indexHtml = readFileSync(join(root, "apps", "web", "index.html"), "utf8");
+/** The first page, and that of a PC. */
+const PAGES = ["first.html", "index.html"].map((page) => readFileSync(join(root, "next", "client", page), "utf8"));
 const manifest = readFileSync(join(root, "apps", "web", "public", "manifest.webmanifest"), "utf8");
 
 function headerBlocks(text: string): Map<string, string[]> {
@@ -91,40 +92,32 @@ describe("the shell's page", () => {
     expect(words[0]![0]).not.toBe(words[1]![0]);
   });
 
-  it("carries the shell meta, which the app's page does not", () => {
-    const html = shellIndexHtml(indexHtml);
-    expect(html).toContain(SHELL_META);
-    expect(indexHtml).not.toContain('name="ovis-shell"');
-    expect(html.indexOf(SHELL_META)).toBeLessThan(html.indexOf("</head>"));
-    // the blocking theme boot script reads the mode where it stands, whichever plugin writes first
-    const script = '<script src="/boot.js">';
-    for (const page of [injectBootstrap(html, "/boot.js"), shellIndexHtml(injectBootstrap(indexHtml, "/boot.js"))]) {
-      expect(page.indexOf(SHELL_META)).toBeGreaterThan(-1);
-      expect(page.indexOf(SHELL_META)).toBeLessThan(page.indexOf(script));
-    }
+  it.each(PAGES)("carries the shell meta at its head, which the page of a PC's own server does not", (page) => {
+    const html = nextIndexHtml(page);
+    expect(page).not.toContain('name="ovis-shell"');
+    expect(html.indexOf(SHELL_META)).toBeGreaterThan(html.indexOf("<head>"));
+    // whatever runs in the head reads the mode where it stands
+    expect(html.indexOf(SHELL_META)).toBeLessThan(html.search(/<script|<link|<style/));
   });
 
-  it("links its manifest relative to the page, so a PC's scope installs its own", () => {
-    const html = shellIndexHtml(indexHtml);
-    expect(html).toMatch(/<link rel="manifest" href="manifest\.webmanifest\?v=\d+" crossorigin="use-credentials" \/>/);
-    expect(html).not.toContain('href="/manifest.webmanifest');
-    expect(() => shellIndexHtml("<html><head></head></html>")).toThrow(/manifest/);
+  it("says in the first page alone that the page of a PC comes too, by which the worker keeps the build before until both are here", () => {
+    expect(PAGES.map((page) => nextIndexHtml(page).includes('<meta name="ovis-next" content="1" />'))).toEqual([true, false]);
+  });
+
+  it("links one manifest, relative to the page, so a PC's scope installs its own", () => {
+    expect(PAGES.map((page) => [...nextIndexHtml(page).matchAll(/<link rel="manifest" href="([^"]*)" crossorigin="use-credentials" \/>/g)].map(([, href]) => href))).toEqual([["manifest.webmanifest?v=2"], ["../manifest.webmanifest?v=2"]]);
   });
 
   it("names account.ovis.sh unless the build names another https service or none", () => {
-    expect(shellIndexHtml(indexHtml)).toContain('<meta name="ovis-account-service" content="https://account.ovis.sh" />');
-    for (const off of ["off", "", "http://account.example"]) expect(shellIndexHtml(indexHtml, { OVIS_ACCOUNT_SERVICE_URL: off })).not.toContain("ovis-account");
-    const github = shellIndexHtml(indexHtml, { OVIS_ACCOUNT_SERVICE_URL: "https://account.example/v1/" });
+    const page = PAGES[0]!;
+    expect(nextIndexHtml(page)).toContain('<meta name="ovis-account-service" content="https://account.ovis.sh" />');
+    for (const off of ["off", "", "http://account.example"]) expect(nextIndexHtml(page, { OVIS_ACCOUNT_SERVICE_URL: off })).not.toContain("ovis-account");
+    const github = nextIndexHtml(page, { OVIS_ACCOUNT_SERVICE_URL: "https://account.example/v1/" });
     expect(github).toContain('<meta name="ovis-account-service" content="https://account.example" />');
     expect(github).not.toContain("ovis-account-providers");
-    const both = shellIndexHtml(indexHtml, { OVIS_ACCOUNT_SERVICE_URL: "https://account.example", OVIS_ACCOUNT_PROVIDERS: "github, apple, \"><script>" });
+    const both = nextIndexHtml(page, { OVIS_ACCOUNT_SERVICE_URL: "https://account.example", OVIS_ACCOUNT_PROVIDERS: "github, apple, \"><script>" });
     expect(both).toContain('<meta name="ovis-account-providers" content="github,apple" />');
     expect(both.indexOf("ovis-account-providers")).toBeLessThan(both.indexOf("</head>"));
-  });
-
-  it("changes nothing else in the page", () => {
-    const html = shellIndexHtml(indexHtml, { OVIS_ACCOUNT_SERVICE_URL: "off" }).replace(`  ${SHELL_META}\n  `, "").replace('href="manifest.webmanifest', 'href="/manifest.webmanifest');
-    expect(html).toBe(indexHtml);
   });
 });
 
@@ -175,16 +168,25 @@ describe("the shell's redirects", () => {
       ["/s/:id/manifest.webmanifest", "/manifest.webmanifest", "200"],
       ["/s/:id/sw.js", "/sw.js", "200"],
       [RENDER_PATH, RENDER_DOCUMENT, "200"],
+      ["/s/:id/next", "/s/:id/next/", "301"],
+      ["/s/:id/next/", "/next", "200"],
       ["/s/*", "/index.html", "200"],
     ]);
   });
 
-  it("give the new screens their page only in a build that has it", () => {
-    expect(shellRedirects() + shellHeaders()).not.toContain("next");
+  it("have a PC's page asked for anew each time", () => {
+    expect(headerBlocks(shellHeaders()).get("/next")).toEqual([`Cache-Control: ${REVALIDATE}`]);
+  });
+
+  it("give a PC that still runs 0.5.19 the shell of that release only in a build that carries it", () => {
+    expect(shellRedirects() + shellHeaders()).not.toContain("before");
     const rules = shellRedirects(true).split("\n");
-    expect(rules.indexOf("/s/:id/next/ /next 200")).toBeGreaterThan(-1);
-    expect(rules.indexOf("/s/:id/next/ /next 200")).toBeLessThan(rules.indexOf("/s/* /index.html 200"));
-    expect(headerBlocks(shellHeaders(true)).get("/next")).toEqual([`Cache-Control: ${REVALIDATE}`]);
+    expect(rules.indexOf("/s/:id/before/ /before 200")).toBeGreaterThan(-1);
+    expect(rules.indexOf("/s/:id/before/ /before 200")).toBeLessThan(rules.indexOf("/s/* /index.html 200"));
+    // its render host stands beside its own page, with the policy of that one alone
+    expect(rules).toContain(`/s/:id/before/~render ${RENDER_DOCUMENT} 200`);
+    expect(headerBlocks(shellHeaders(true)).get("/s/:id/before/~render")).toEqual(headerBlocks(shellHeaders()).get(RENDER_PATH));
+    expect(headerBlocks(shellHeaders(true)).get("/before")).toEqual([`Cache-Control: ${REVALIDATE}`]);
   });
 });
 

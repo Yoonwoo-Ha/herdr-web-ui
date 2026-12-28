@@ -1,8 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
 import type { ConversationTurn } from "../../../../packages/protocol/conversation.ts";
-import type { PullRequestOverviewItem } from "../../../../packages/protocol/pull-request.ts";
-import { indexPrsByWorkspace } from "../../../web/src/lib/useSidebarPullRequests.ts";
 import { extractPullRequestRefsFromTurns } from "./session-prs.ts";
 
 describe("extractPullRequestRefsFromTurns", () => {
@@ -87,34 +85,5 @@ describe("extractPullRequestRefsFromTurns", () => {
       { repo: "ovis-sh/ovis", number: 9 },
       { repo: "ovis-sh/ovis", number: 8 },
     ]);
-  });
-});
-
-describe("indexPrsByWorkspace", () => {
-  it("indexes PRs under both primary workspace_id and linked_workspace_ids without duplicates", () => {
-    const pr: PullRequestOverviewItem = {
-      repo: "ovis-sh/ovis",
-      repo_name: "ovis",
-      host: "github",
-      number: 7004,
-      title: "feat(sidebar): show worktree PR list first",
-      url: "https://github.com/ovis-sh/ovis/pull/7004",
-      head_ref: "feat/worktree-pr-list-first",
-      base_ref: "main",
-      state: "open",
-      draft: false,
-      author: "devswha",
-      checks_state: "pass",
-      checks_label: "All checks passed",
-      review_decision: null,
-      workspace_id: "ws-worktree",
-      linked_workspace_ids: ["ws-main-omo", "ws-worktree"],
-      pane_id: "p1",
-      repo_workspace_id: "ws-main-omo",
-    };
-
-    const byWs = indexPrsByWorkspace({ items: [pr], repos_checked: 1, cli_warning: null });
-    expect(byWs.get("ws-worktree")).toEqual([pr]);
-    expect(byWs.get("ws-main-omo")).toEqual([pr]);
   });
 });

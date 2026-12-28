@@ -804,7 +804,6 @@ export async function main(groupSeams: GroupSeams & {
   if (todo.fast || todo.concurrent) {
     specs.push({ name: "workflow syntax", command: null });
     specs.push({ name: "generated types are fresh", command: [bun, "run", "generate:types", "--check"] });
-    specs.push({ name: "generated themes are fresh", command: [bun, "run", "generate:themes", "--check"] });
     specs.push({ name: "typecheck", command: [bun, "run", "typecheck"] });
     specs.push({ name: "lint", command: [bun, "run", "lint"] });
     specs.push({ name: "tla verification", command: tlaCommand });
@@ -1225,7 +1224,7 @@ export async function main(groupSeams: GroupSeams & {
   try {
     // Only the first Fast checks shard runs the steps that are not in parts; each runs its part of the models and unit files.
     if (part && /^([2-9]|[1-9]\d+)\/\d+$/.test(part)) {
-      for (const label of ["workflow syntax", "generated types are fresh", "generated themes are fresh", "typecheck", "lint", "build"]) {
+      for (const label of ["workflow syntax", "generated types are fresh", "typecheck", "lint", "build"]) {
         skip(label, `UNIT_SHARD ${part}: the first part runs it`);
       }
       const tla = run("tla verification", tlaCommand, plain);
@@ -1240,7 +1239,6 @@ export async function main(groupSeams: GroupSeams & {
       code = await actionlint(run, plain, (reason) => skip("workflow syntax", reason), (message) => recordIssue("workflow syntax", message, "failure"));
       for (const [label, command] of [
         ["generated types are fresh", [bun, "run", "generate:types", "--check"]],
-        ["generated themes are fresh", [bun, "run", "generate:themes", "--check"]],
       ] as const) {
         if (code !== 0 || ending) break;
         code = await run(label, [...command], plain);

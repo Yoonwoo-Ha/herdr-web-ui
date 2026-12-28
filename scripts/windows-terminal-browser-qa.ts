@@ -10,11 +10,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright-core";
 import { waitUntil, withBrowser, withBrowserPage, type BrowserPageOptions } from "./browser-page.ts";
-import { ensureNewClient } from "./built-client.ts";
+import { ensureBuiltClient } from "./built-client.ts";
 
 assert.equal(process.platform, "win32", "this regression requires native Windows");
 assert.notEqual(process.env["HERDR_TEST_LIVE"], "1", "this regression requires an isolated test session");
-const client = await ensureNewClient("windows-terminal-browser-qa");
+const client = await ensureBuiltClient("windows-terminal-browser-qa");
 await import("./test-herdr.ts");
 const { createServer } = await import("../apps/host/index.ts");
 const { workspaceCreate, workspaceClose, paneSendText, paneSendKeys, paneRead } = await import("../apps/host/herdr/client.ts");

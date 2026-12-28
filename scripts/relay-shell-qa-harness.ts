@@ -1,5 +1,5 @@
 /**
- * What every part of scripts/relay-shell-browser-qa.ts shares: the Bun relay, the PC servers on the isolated herdr test
+ * What scripts/relay-next-shell-qa.ts stands on: the Bun relay, the PC servers on the isolated herdr test
  * session, the built shell served as Pages would serve it, the bridge between the browser and the relay, and the page
  * helpers. The parts read it through `relayShellHarness`; `relay`, `synced2` and `browser`, which a part replaces, are
  * read and written through the object, so that every part sees the one in use.
@@ -69,8 +69,7 @@ export interface Seeded { server_id: string; server_public_key: string; name: st
 export interface Opened { context: BrowserContext; page: Page; bridge: Bridge }
 
 /** The shared servers, relay, built shell and page helpers, started in the order the checks rely on. */
-/** `next`: the shell has the new screens and their first page in it (OVIS_NEXT_SHELL=1, OVIS_NEXT_DOOR=1), which the one that a lane built has not. */
-export async function relayShellHarness(tree: RelayServerTree, { next = false }: { next?: boolean } = {}) {
+export async function relayShellHarness(tree: RelayServerTree) {
   const { createServer, RelayService } = tree;
   const repo = join(import.meta.dir, "..");
   const evidence = process.env["UI_EVIDENCE_DIR"] || null;
@@ -82,9 +81,9 @@ export async function relayShellHarness(tree: RelayServerTree, { next = false }:
   // the hosted shell a lane built for this run and names (SHELL_DIR) is this same build: a copy of it, which the script
   // removes with its folder. Run by itself the script builds its own: a dist-shell/ left in the checkout may be old
   const laneShell = process.env["SHELL_DIR"];
-  if (!next && laneShell && existsSync(join(laneShell, "index.html"))) cpSync(laneShell, shellDir, { recursive: true });
+  if (laneShell && existsSync(join(laneShell, "index.html"))) cpSync(laneShell, shellDir, { recursive: true });
   else {
-    const built = Bun.spawnSync([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "apps/web", "--mode", "shell", "--outDir", shellDir, "--emptyOutDir", "--bypass-lock", "--logLevel", "warn"], { cwd: repo, stdout: "inherit", stderr: "inherit", env: { ...process.env, ...next && { OVIS_NEXT_SHELL: "1", OVIS_NEXT_DOOR: "1" } } });
+    const built = Bun.spawnSync([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "next/client", "--config", "next/bridge/shell.vite.config.ts", "--outDir", shellDir, "--emptyOutDir", "--bypass-lock", "--logLevel", "warn"], { cwd: repo, stdout: "inherit", stderr: "inherit" });
     // nothing else runs yet that would have to be ended
     if (built.exitCode !== 0) {
       rmSync(shellDir, { recursive: true, force: true });
@@ -362,35 +361,17 @@ export async function relayShellHarness(tree: RelayServerTree, { next = false }:
     csp.push(await watchCsp(page));
     return { context, page, bridge };
   };
-  const state = (page: Page, name: string) => page.locator(`main[data-relay-state="${name}"]`);
-  const inApp = async (page: Page): Promise<void> => {
-    await page.locator(".app").waitFor();
-    assert.equal(await page.locator("main[data-relay-state]").count(), 0, "the shell's screen is gone once the app is up");
-  };
-  const pairedStraightIn = async (page: Page): Promise<void> => {
-    await page.locator(".app").waitFor();
-    assert.equal(await page.locator('[role=dialog][data-add-pc-phase="ready"]').count(), 0, "no Ready checkpoint stands before the app after a pairing");
-  };
   const pairFrom = async (page: Page, offer: RelayOffer): Promise<void> => {
     await page.goto(offerUrl(offer));
-    if (next) {
-      await page.getByRole("heading", { name: `Connect this device to “${offer.name ?? "this PC"}”?` }).waitFor();
-      assert.ok(!(await page.evaluate(() => location.href)).includes("#offer"), "the offer left the address before the question");
-      // a press counts only once the question could be read (useMeant)
-      await page.waitForFunction((from) => performance.now() - from > 900, await page.evaluate(() => performance.now()));
-      await page.getByRole("button", { name: "Connect", exact: true }).click();
-      return;
-    }
-    await state(page, "confirm").waitFor();
-    await page.getByRole("heading", { name: `Pair with ${offer.name ?? "this PC"}?` }).waitFor();
+    await page.getByRole("heading", { name: `Connect this device to “${offer.name ?? "this PC"}”?` }).waitFor();
     assert.ok(!(await page.evaluate(() => location.href)).includes("#offer"), "the offer left the address before the question");
-    await page.getByRole("button", { name: "Pair", exact: true }).click();
-    await state(page, "connecting").waitFor();
+    // nobody presses faster than they can read (useMeant)
+    await page.waitForFunction((from) => performance.now() - from > 900, await page.evaluate(() => performance.now()));
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
   };
 
-
   return {
-    tree, createServer, RelayService, repo, evidence, keep, shot, RELAY, OTHER_KEY, OTHER_ID, relayUrl, synced, stateDir, herdrConfigPath, service, pcConnections, app, base, devices, startPcRelay, stopPcRelay, restartRelay, shellDir, hostRequests, hostHeard, site, origin, pages, serverOffer, offerUrl, scopeOf, bridgeRelay, scriptedPc, stateDir2, service2, app2, base2, fakes, fakePushManager, csp, report, started, note, seed, saved, open, state, inApp, pairedStraightIn, pairFrom,
+    tree, createServer, RelayService, repo, evidence, keep, shot, RELAY, OTHER_KEY, OTHER_ID, relayUrl, synced, stateDir, herdrConfigPath, service, pcConnections, app, base, devices, startPcRelay, stopPcRelay, restartRelay, shellDir, hostRequests, hostHeard, site, origin, pages, serverOffer, offerUrl, scopeOf, bridgeRelay, scriptedPc, stateDir2, service2, app2, base2, fakes, fakePushManager, csp, report, started, note, seed, saved, open, pairFrom,
     get relay(): BunRelay | null { return relay; },
     set relay(value: BunRelay | null) { relay = value; },
     get synced2() { return synced2; },

@@ -1,7 +1,6 @@
 /**
- * The hosted shell: the same client, built for a static host (Cloudflare Pages, app.ovis.sh)
- * instead of a PC's own server, `vite build --mode shell` -> dist-shell/. A phone that scanned a
- * pairing code opens it and reaches its PC through the Ovis relay (apps/web/src/lib/relay/boot.ts).
+ * The hosted shell: the client, built for a static host (Cloudflare Pages, app.ovis.sh) instead of a PC's own server,
+ * `bun run build:shell` -> dist-shell/. A phone that scanned a pairing code opens it and reaches its PC through the Ovis relay.
  *
  * Each PC is its own app on that one origin, under `/s/<server_id>/`: an installed app's scope,
  * its service worker and so its push subscription are per PC (one PushSubscription per service
@@ -10,19 +9,18 @@
  * and the worker (200 rewrites, the address stays), and `_headers` carries the policy the PC's
  * server would send, derived from it (apps/host/routes/static.ts `shellContentSecurityPolicy`).
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Plugin } from "vite";
 import { PAGE_DRAWS } from "../next/protocol/page.ts";
+import { BEFORE_PAGE, BEFORE_RENDER } from "./before-shell.ts";
+import { PUBLIC } from "./site-root.ts";
 import { RENDER_HOST_HTML, RENDER_PATH } from "../packages/protocol/render-host.ts";
 import { accountServiceOrigin, DEFAULT_ACCOUNT_SERVICE, IMMUTABLE_CACHE, KEPT_PATH, KEPT_SET_COOKIE, pagePolicy, REVALIDATE, shellContentSecurityPolicy } from "../packages/protocol/web-policy.ts";
 
-export const SHELL_MODE = "shell";
 export const SHELL_OUT_DIR = "dist-shell";
 
 export const SHELL_META = '<meta name="ovis-shell" content="relay" />';
-
-const MANIFEST_LINK = /<link rel="manifest" href="\/manifest\.webmanifest(\?[^"]*)?"/;
 
 /**
  * The account metas the shell is built with: `ovis-account-service`, account.ovis.sh unless
@@ -35,21 +33,6 @@ export function accountMetas(env: Record<string, string | undefined>): string[] 
   if (origin === null) return [];
   const providers = (env["OVIS_ACCOUNT_PROVIDERS"] ?? "").split(",").map((name) => name.trim()).filter((name) => name === "github" || name === "google" || name === "apple");
   return [`<meta name="ovis-account-service" content="${origin}" />`, ...(providers.length > 0 ? [`<meta name="ovis-account-providers" content="${providers.join(",")}" />`] : [])];
-}
-
-/**
- * index.html as the shell: the meta that names the mode, and the manifest named relative to the
- * page, so a PC's page at `/s/<id>/` installs from `/s/<id>/manifest.webmanifest` (its own scope)
- * and the front page from `/manifest.webmanifest`.
- */
-export function shellIndexHtml(html: string, env: Record<string, string | undefined> = {}): string {
-  if (!MANIFEST_LINK.test(html)) throw new Error("index.html must link /manifest.webmanifest for the shell to make it relative");
-  const linked = html.replace(MANIFEST_LINK, (_, query: string | undefined) => `<link rel="manifest" href="manifest.webmanifest${query ?? ""}"`);
-  // first in <head>: the theme boot script (scripts/theme-bootstrap-build.ts) runs where it stands and reads the mode
-  const head = /<head>\n?/.exec(linked);
-  if (head === null) throw new Error("index.html must hold a <head>");
-  const at = head.index + head[0].length;
-  return `${linked.slice(0, at)}${[SHELL_META, ...accountMetas(env)].map((meta) => `    ${meta}\n`).join("")}${linked.slice(at)}`;
 }
 
 /**
@@ -114,7 +97,7 @@ export const FIRST_PAGE = "first.html";
  * Pages ignores the catch-all itself (a rewrite of a splat to /index.html would loop through its
  * html handling) and answers those paths with index.html as a single-page app.
  */
-export function shellRedirects(next = false): string {
+export function shellRedirects(before = false): string {
   return [
     "# Each PC's app lives under its own scope, /s/<server_id>/ (scripts/shell-build.ts)",
     "/s/:id /s/:id/ 301",
@@ -122,7 +105,9 @@ export function shellRedirects(next = false): string {
     "/s/:id/sw.js /sw.js 200",
     `${RENDER_PATH} ${RENDER_DOCUMENT} 200`,
     // the new screens, whose own addresses stand behind a # (scripts/next-shell-build.ts)
-    ...next ? ["/s/:id/next /s/:id/next/ 301", `/s/:id/next/ /${NEXT_PAGE.replace(".html", "")} 200`] : [],
+    "/s/:id/next /s/:id/next/ 301", `/s/:id/next/ /${NEXT_PAGE.replace(".html", "")} 200`,
+    // the finished shell of 0.5.19, for a PC that still runs it (scripts/before-shell.ts)
+    ...before ? ["/s/:id/before /s/:id/before/ 301", `${BEFORE_RENDER} ${RENDER_DOCUMENT} 200`, `/s/:id/before/ /${BEFORE_PAGE.replace(".html", "")} 200`] : [],
     "/s/* /index.html 200",
     "",
   ].join("\n");
@@ -145,7 +130,7 @@ export function shellPolicies(): { page: string; render: string } {
  * and the manifest revalidated on every load, under a PC's scope too. A hashed asset the deployment
  * lacks is a 404 (MISSING_ASSET_PAGE), never the page under the assets' year-long caching.
  */
-export function shellHeaders(next = false): string {
+export function shellHeaders(before = false): string {
   const policies = shellPolicies();
   return [
     "# Derived from the PC server's policy: apps/host/routes/static.ts shellContentSecurityPolicy() (scripts/shell-build.ts)",
@@ -154,7 +139,7 @@ export function shellHeaders(next = false): string {
     "",
     // and render.html at its own address the same, so it never runs under the shell's policy. Chrome from 152 on asks no
     // other host from there, also for what a policy says nothing about, as `<link rel=prerender>`
-    ...[RENDER_PATH, RENDER_DOCUMENT].flatMap((path) => [path, "  ! Content-Security-Policy", `  Content-Security-Policy: ${policies.render}`, "  Connection-Allowlist: (response-origin)", ""]),
+    ...[RENDER_PATH, RENDER_DOCUMENT, ...before ? [BEFORE_RENDER] : []].flatMap((path) => [path, "  ! Content-Security-Policy", `  Content-Security-Policy: ${policies.render}`, "  Connection-Allowlist: (response-origin)", ""]),
     "/assets/*",
     `  Cache-Control: ${IMMUTABLE_CACHE}`,
     "",
@@ -162,7 +147,7 @@ export function shellHeaders(next = false): string {
     "/.well-known/*",
     "  Content-Type: application/json",
     "",
-    ...["/", "/index.html", "/sw.js", "/manifest.webmanifest", "/s/*", ...next ? [`/${NEXT_PAGE.replace(".html", "")}`, `/${NEXT_PAGE}`] : []].flatMap((path) => [path, `  Cache-Control: ${REVALIDATE}`, ""]),
+    ...["/", "/index.html", "/sw.js", "/manifest.webmanifest", "/s/*", ...[NEXT_PAGE, ...before ? [BEFORE_PAGE] : []].flatMap((page) => [`/${page.replace(".html", "")}`, `/${page}`])].flatMap((path) => [path, `  Cache-Control: ${REVALIDATE}`, ""]),
     // the mark that this browser held Ovis, from the host: a browser clearing the page's storage keeps it (next/bridge/lib/relay/keptStorage.ts)
     KEPT_PATH,
     `  Set-Cookie: ${KEPT_SET_COOKIE}`,
@@ -192,39 +177,29 @@ export const SHELL_FILE_NAMES = {
   assetFileNames: "assets/[name]-[hash:10][extname]",
 } as const;
 
-export function shellFiles(manifest: string, next = false): Record<string, string> {
+export function shellFiles(manifest: string, before = false): Record<string, string> {
   return {
     // one document for both: today's screens post `ovis-render` to it, the new ones `ovis-page`
     "render.html": RENDER_HOST_HTML.replace("</body>", () => `<script>${PAGE_DRAWS}</script></body>`),
     "manifest.webmanifest": shellManifest(manifest),
     [MISSING_ASSET_PAGE]: "<!doctype html><title>Not found</title><p>Not found</p>\n",
     [KEPT_PATH.slice(1)]: "1\n",
-    _redirects: shellRedirects(next),
-    _headers: shellHeaders(next),
+    _redirects: shellRedirects(before),
+    _headers: shellHeaders(before),
     ...appLinkFiles(),
   };
 }
 
-export function shellBuild(next = false): Plugin {
-  let manifest = "";
+export function shellBuild(before = false): Plugin {
   return {
     name: "shell-build",
     apply: "build",
     config: () => ({ build: { rollupOptions: { output: SHELL_FILE_NAMES } }, worker: { rollupOptions: { output: SHELL_FILE_NAMES } } }),
-    configResolved(config) {
-      const path = join(config.root, "public", "manifest.webmanifest");
-      if (!existsSync(path)) throw new Error("apps/web/public/manifest.webmanifest is missing: the shell derives its manifest from it");
-      manifest = readFileSync(path, "utf8");
-    },
-    transformIndexHtml: {
-      order: "post",
-      handler: (html) => shellIndexHtml(html, process.env),
-    },
     // after Vite copied apps/web/public/ (the app's manifest among it), which these replace or join
     writeBundle(options) {
       if (!options.dir) throw new Error("the shell build has no output directory");
       mkdirSync(options.dir, { recursive: true });
-      for (const [name, content] of Object.entries(shellFiles(manifest, next))) {
+      for (const [name, content] of Object.entries(shellFiles(readFileSync(join(PUBLIC, "manifest.webmanifest"), "utf8"), before))) {
         mkdirSync(dirname(join(options.dir, name)), { recursive: true });
         writeFileSync(join(options.dir, name), content);
       }

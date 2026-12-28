@@ -259,6 +259,9 @@ public enum ShellRoute: Equatable {
     /// The new screens of a PC (`nextFile`, at `/s/<id>/next/`), with the shell's policy; the page in a shell without them
     /// (scripts/next-shell-build.ts).
     case next
+    /// The finished shell of 0.5.19 for a PC that still runs it (`beforeFile`, at `/s/<id>/before/`), with the shell's
+    /// policy; the page in a shell that carries none (scripts/before-shell.ts).
+    case before
     /// The render host's document (`renderFile`, at `/s/<id>/~render`), with the render host's own policy and never
     /// the shell's.
     case render
@@ -275,6 +278,7 @@ public enum ShellRoute: Equatable {
     public static let documentExtension = "shellpage"
     public static let pageFile = "index.\(documentExtension)"
     public static let nextFile = "next.\(documentExtension)"
+    public static let beforeFile = "before.\(documentExtension)"
     public static let renderFile = "render.\(documentExtension)"
 
     /// The route of a request's path as its URL carries it (percent-encoded). A path that would not load as written
@@ -290,8 +294,9 @@ public enum ShellRoute: Equatable {
             // /s alone names no PC
             guard segments.count >= 2 else { return .missing }
             let rest = Array(segments.dropFirst(2))
-            if rest == ["~render"] { return path.hasSuffix("/") ? .missing : .render }
+            if rest == ["~render"] || rest == ["before", "~render"] { return path.hasSuffix("/") ? .missing : .render }
             if rest == ["next"], path.hasSuffix("/") { return .next }
+            if rest == ["before"], path.hasSuffix("/") { return .before }
             if rest == ["manifest.webmanifest"] { return .file("manifest.webmanifest", orPage: false) }
             // no service worker in the app: its web view has none
             if rest == ["sw.js"] { return .missing }
@@ -379,6 +384,8 @@ public struct ShellAnswer {
             (name, type, policy) = (ShellRoute.pageFile, html, policies.shell)
         case .next:
             (name, type, policy) = (regular(ShellRoute.nextFile, in: root) == nil ? ShellRoute.pageFile : ShellRoute.nextFile, html, policies.shell)
+        case .before:
+            (name, type, policy) = (regular(ShellRoute.beforeFile, in: root) == nil ? ShellRoute.pageFile : ShellRoute.beforeFile, html, policies.shell)
         case .render:
             // drawn only in a frame a page of the shell made (its sandbox takes the frame's origin away): as the page
             // the web view shows itself it would take whatever opened it for its parent

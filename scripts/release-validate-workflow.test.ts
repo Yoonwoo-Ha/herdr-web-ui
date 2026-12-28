@@ -311,7 +311,7 @@ describe("release.yml", () => {
 
   test("publish and every job after it run on success alone: none carries a status function", () => {
     const later = after("publish");
-    expect(later.sort()).toEqual(["android-store", "ios-store", "shell-attach", "shell-build", "shell-deploy"]);
+    expect(later.sort()).toEqual(["android-store", "before-shell", "ios-store", "shell-attach", "shell-build", "shell-deploy"]);
     // with one, a job would run although publish was skipped or had refused
     expect(["publish", ...later].filter((id) => STATUS_FUNCTION.test(release.jobs[id]!.if ?? ""))).toEqual([]);
     expect(STATUS_FUNCTION.test("always() && x")).toBe(true);

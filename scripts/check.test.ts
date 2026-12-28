@@ -1962,7 +1962,6 @@ describe("check CLI", () => {
       name: "check-cli-fixture",
       scripts: {
         "generate:types": noOp,
-        "generate:themes": noOp,
         typecheck: noOp,
         lint: noOp,
         "verify:tla": noOp,
@@ -2005,7 +2004,6 @@ describe("check CLI", () => {
       name: "check-cli-fixture",
       scripts: {
         "generate:types": noOp,
-        "generate:themes": noOp,
         typecheck: noOp,
         lint: noOp,
         "verify:tla": noOp,
@@ -2038,7 +2036,7 @@ describe("check CLI", () => {
     rmSync(join(cwd, "dist"), { recursive: true });
     writeFileSync(join(cwd, "package.json"), JSON.stringify({
       name: "check-cli-fixture",
-      scripts: { "generate:types": noOp, "generate:themes": noOp, typecheck: noOp, lint: noOp, "verify:tla": noOp, build: noOp, "test:unit": noOp },
+      scripts: { "generate:types": noOp, typecheck: noOp, lint: noOp, "verify:tla": noOp, build: noOp, "test:unit": noOp },
     }));
     const missingBuild = runCheck();
     expect(missingBuild.status).toBe(1);
@@ -2060,7 +2058,6 @@ describe("check CLI", () => {
       name: "check-cli-fixture",
       scripts: {
         "generate:types": 'node -e "require(\'node:fs\').writeFileSync(\'ran\',\'\')" --',
-        "generate:themes": noOp,
         typecheck: noOp,
         lint: noOp,
         "verify:tla": noOp,
@@ -2099,7 +2096,6 @@ describe("check CLI", () => {
       name: "check-cli-fixture",
       scripts: {
         "generate:types": noOp,
-        "generate:themes": noOp,
         typecheck: noOp,
         lint: noOp,
         "verify:tla": noOp,
@@ -2139,7 +2135,6 @@ describe("check CLI", () => {
       name: "check-cli-fixture",
       scripts: {
         "generate:types": noOp,
-        "generate:themes": noOp,
         typecheck: 'node -e "const fs=require(\'node:fs\');fs.writeFileSync(\'node_modules/pc-row-rule\',String(process.env.OVIS_PC_ROW_RULE));fs.readFileSync(\'node_modules/handshake\');process.exit(2)"',
         lint: noOp,
         "verify:tla": 'node -e "require(\'node:fs\').writeFileSync(\'node_modules/tla-args\',process.argv.slice(1).join(\' \'))" --',
@@ -2179,7 +2174,6 @@ describe("check CLI", () => {
       name: "check-cli-fixture",
       scripts: {
         "generate:types": noOp,
-        "generate:themes": noOp,
         typecheck: noOp,
         lint: noOp,
         "verify:tla": 'node -e "require(\'node:fs\').writeFileSync(\'node_modules/tla-args\',process.argv.slice(1).join(\' \'));process.exit(3)" --',

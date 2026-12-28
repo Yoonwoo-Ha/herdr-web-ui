@@ -36,27 +36,26 @@
     "check": "apps/host/services/notify/push.test.ts > push state > refuses a malformed key file instead of rotating the key under every device"
   },
   {
-    "path": "{apps/web/src,next/bridge,packages/terminal}/**",
-    "rule": "Never queue terminal input while disconnected.",
-    "check": "apps/web/src/lib/ws.test.ts > never queues typing refused while the socket is closed: the connection that replaces it carries none of it"
-  },
-  {
-    "path": "{apps/web/src,next/bridge,packages/terminal}/**",
-    "rule": "Render the append-only PTY stream with term.write.",
-    "review-only": "It names one call; useTerminalMount.hook.test.ts feeds PTY frames through the real mount, but no test pins how output is drawn, and drawing fidelity shows only in a browser."
-  },
-  {
-    "path": "{apps/web/src,next/bridge,packages/terminal}/**",
-    "rule": "Keep observe and ended panes read-only.",
+    "path": "{next/client,next/bridge,packages/terminal}/**",
+    "rule": "What was typed without a connection goes in once and in its order, an Enter never by itself, or it is left to the person.",
     "check": [
-      "apps/web/src/lib/useTerminalMount.hook.test.ts > useTerminalMount follow-cursor typing re-engagement (#3329) > makes the terminal read-only while the server says observe and once the pane ended, and types nothing then",
-      "apps/web/src/components/PaneTerminal.parts.test.tsx > PaneTerminal parts (characterisation) > draws the composer on a chat pane, and takes it away once the pane ended",
-      "apps/web/src/lib/paneLens.test.ts > chatComposerMounted > is true only when the chat composer is mounted and false while observing, masked, ended, or hidden",
-      "apps/web/src/components/ComposerCrossTab.test.tsx > locks what writes in a watch-only view, keeps the background tasks chip, and unlocks when the view takes input again"
+      "next/client/terminal/connection.test.ts > keeps what was typed in its order, also what went past the rest and was lost with its line",
+      "next/client/terminal/connection.test.ts > types what was pressed before the first screen as it is, and leaves an Enter of a gap to the person, with all that came after it",
+      "next/client/terminal/connection.test.ts > leaves to the person what is long ago, and an answer that no screen shows"
     ]
   },
   {
-    "path": "{apps/web/src,next/bridge,packages/terminal}/**",
+    "path": "{next/client,next/bridge,packages/terminal}/**",
+    "rule": "Render the append-only PTY stream with term.write.",
+    "review-only": "It names one call, and drawing fidelity shows only in a browser: next/ways walks what a terminal draws, but no unit test pins how."
+  },
+  {
+    "path": "{next/client,next/bridge,packages/terminal}/**",
+    "rule": "Keep observe and ended panes read-only.",
+    "review-only": "next/server/terminals.contract.test.ts holds a device that may only look to typing nothing, over each runtime, so its names are made as it runs and cannot be named here; next/ways walks what the page offers there."
+  },
+  {
+    "path": "{next/client,next/bridge,packages/terminal}/**",
     "rule": "Preserve IME input and native clipboard behavior.",
     "review-only": "IME and the native clipboard differ by browser and OS; terminalInput/composition.test.ts and clipboard.test.ts hold named cases, but no check covers that matrix."
   },

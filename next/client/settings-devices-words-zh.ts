@@ -6,7 +6,7 @@ export const zh: Words = {
     notInAccount: "登录后，可以从手机和其他电脑使用此电脑。", signIn: "登录 Ovis", manage: "管理账号",
     watchNote: "账号登录和更改只能在可以操作此电脑的设备上进行。", loadFailed: "无法读取此电脑的账号状态。",
     addRequired: "此电脑已不在其账号的列表中。请在此处重新添加。", look: "需要查看此电脑。",
-    gone: "此电脑的账号已失效。请在“其他设置”中移动或重新添加。", waiting: "正在等待账号中的另一台设备批准添加此电脑。",
+    gone: "此电脑的账号已失效。请在“管理账号”中移动或重新添加。", waiting: "正在等待账号中的另一台设备批准添加此电脑。",
     providers: { github: "GitHub", google: "Google", apple: "Apple" },
   },
   devices: {
@@ -24,7 +24,7 @@ export const zh: Words = {
     renameDevice: (name) => `重命名 ${name}`, deviceName: "设备名称", saveName: "保存名称", renameFailed: "无法重命名此设备。请重试。",
     removeDevice: (name) => `从此电脑移除 ${name}`, removeDeviceTitle: (name) => `要从此电脑移除 ${name} 吗？`, removeDeviceConfirm: "移除",
     removeDeviceBody: "它将失去对此电脑的配对访问权限，需要新的配对码才能重新进入。",
-    removeAccountDeviceBody: "它仍会保留在你的账号和其他电脑上。要全部移除，请打开“其他设置”中的“管理账号”。",
+    removeAccountDeviceBody: "它仍会保留在你的账号和其他电脑上。要全部移除，请打开“管理账号”。",
     cannotRemove: (name) => `无法从此设备移除 ${name}`, cannotRemoveLocal: "请在那台电脑本机上移除。",
     cannotRemoveOlder: "请在那台电脑上移除，或在比它更早加入那台电脑的设备上移除。",
     cannotRemoveWatch: "此设备只能查看。请在那台电脑上移除，或在可以操作的设备上移除。", removeFailed: (name) => `无法移除 ${name}。请重试。`,

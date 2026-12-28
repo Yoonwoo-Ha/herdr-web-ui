@@ -24,9 +24,7 @@ import { USAGE_PROVIDERS, UsageService } from "./services/usage/usage.ts";
 import { Telemetry } from "./services/telemetry.ts";
 import { telemetryHarnesses, type TelemetryActive, type TelemetryEvent, type TelemetryStatus } from "../../packages/protocol/telemetry.ts";
 import { NOTICE_VERSION } from "../../packages/protocol/telemetry-notice.ts";
-import { telemetrySettingsSnapshot } from "../web/src/lib/settings.ts";
-import { DEFAULT_SETTINGS } from "../web/src/lib/settings-model.ts";
-import { HerdrSocket } from "../web/src/lib/ws.ts";
+import { telemetrySettings } from "./fixtures/telemetry-settings.ts";
 import { HerdrError, herdrRpc, paneRead, paneSplit, ping, sessionSnapshot, subscribeEvents, tabCreate, workspaceCreate, workspaceClose } from "./herdr/client.ts";
 import { startFakePushService, type FakePushService } from "./services/notify/push.fake.ts";
 import { openAddressPcForward, type AddressPcForward } from "./services/machines/address-pc.ts";
@@ -900,13 +898,7 @@ describe("telemetry API", () => {
     const server = createServer({ port: 0, stateDir: state, token: "", telemetry });
     const url = `http://localhost:${server.port}/api/telemetry`;
     const headers = { "content-type": "application/json", "x-herdr-update": "1", origin: new URL(url).origin };
-    const settings = telemetrySettingsSnapshot({
-      ...DEFAULT_SETTINGS,
-      theme: "light",
-      terminalFontFamily: "private font name",
-      quickReplies: ["private reply"],
-      usageHidden: ["private-account-key"],
-    });
+    const settings = telemetrySettings({ theme: "light", terminalFontCustom: true, quickRepliesCustom: true, quickReplyCount: 1, usageHiddenCount: 1 });
     try {
       const first = await fetch(url);
       expect(first.headers.get("cache-control")).toBe("no-store");
@@ -931,14 +923,8 @@ describe("telemetry API", () => {
       const preview = await seen.json() as TelemetryStatus;
       expect(seen.status).toBe(200);
       expect(preview).toMatchObject({ notice_seen: true, next: { event: "install", settings } });
-      expect(JSON.stringify(preview)).not.toContain("private font name");
-      expect(JSON.stringify(preview)).not.toContain("private reply");
-      expect(JSON.stringify(preview)).not.toContain("private-account-key");
       await telemetry.report();
       expect(sent).toEqual([expect.objectContaining({ event: "install", version: "9.9.9", settings })]);
-      expect(JSON.stringify(sent[0]!.settings)).not.toContain("private font name");
-      expect(JSON.stringify(sent[0]!.settings)).not.toContain("private reply");
-      expect(JSON.stringify(sent[0]!.settings)).not.toContain("private-account-key");
       expect(await (await fetch(url)).json() as TelemetryStatus).toMatchObject({ next: null });
       const later = { ...settings, theme: "dark" as const };
       const unnamed = await post({ settings: later });
@@ -3374,32 +3360,18 @@ describe("WebSocket roles and status push", () => {
       const paneId = created.root_pane.pane_id;
       const desktop = await ws();
       const phone = await ws();
-      const globals = globalThis as unknown as { window?: unknown };
-      const beforeWindow = globals.window;
-      globals.window = globalThis;
-      const hidden = new HerdrSocket(`ws://localhost:${server.port}/ws`);
-      const nextHidden = (matches: (message: import("../../packages/protocol/protocol.ts").ServerMessage) => boolean) =>
-        new Promise<void>((resolve, reject) => {
-          const timeout = setTimeout(() => { off(); reject(new Error("hidden client did not answer")); }, 15_000);
-          const off = hidden.on((message) => {
-            const ack = message.type === "pty-data" ? hidden.outputAcknowledgement(message) : undefined;
-            ack?.();
-            if (matches(message)) { clearTimeout(timeout); off(); resolve(); }
-          });
-        });
+      const hidden = await ws();
       try {
         await attach(desktop, paneId, 120, 40);
-        const ready = nextHidden((m) => m.type === "input-ready" && m.pane_id === paneId && m.ready !== false);
-        hidden.attach(paneId, 100, 30);
-        hidden.connect();
-        await ready;
+        await attach(hidden, paneId, 100, 30);
         await desktop.waitFor((m) => m.type === "pane-geometry" && m.cols === 100, "hidden client's initial grid", 5000);
         await attach(phone, paneId, 53, 33);
         await desktop.waitFor((m) => m.type === "pane-geometry" && m.cols === 53, "phone's grid", 5000);
         await shellSees(desktop, paneId, "33x53");
 
-        hidden.keepSize(paneId);
-        expect(await hidden.pendingAction(paneId, "nonexistent-472", "discard")).toMatchObject({ ok: false });
+        hidden.send({ type: "release-size", pane_id: paneId });
+        hidden.send({ type: "ping", id: 47220 });
+        await hidden.waitFor((m) => m.type === "pong" && m.id === 47220, "the hidden client's release", 5000);
         desktop.seen.length = 0;
         phone.send({ type: "release-size", pane_id: paneId });
         expect(await desktop.waitFor((m) => m.type === "pane-geometry" && m.pane_id === paneId, "remaining terminal's grid", 5000))
@@ -3415,7 +3387,6 @@ describe("WebSocket roles and status push", () => {
         await shellSees(desktop, paneId, "40x120");
       } finally {
         hidden.close();
-        globals.window = beforeWindow;
         desktop.close();
         phone.close();
         await workspaceClose(created.workspace.workspace_id);

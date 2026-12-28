@@ -14,7 +14,7 @@ const CALLED: Readonly<Record<string, string>> = {
   "agents-installed": "/agents", "agent-models": "/models", "agent-claude": "/models", "agent-codex": "/models", "agent-permissions": "/permissions", runtime: "/runtime", github: "/github", experimental: "/experimental",
   account: "/account", updates: "/about", "herdr-update": "/about", telemetry: "/about",
 };
-/** Where a group of the earlier settings stands now; null where only those have it. */
+/** Where a group of the earlier settings stands now; null where there is none like it. */
 function placeOf(section: string): { page: string; group?: string } | null {
   const now = Object.hasOwn(CALLED, section) ? CALLED[section]! : section.startsWith("accounts-") ? "accounts" : section;
   if (now.startsWith("/")) return { page: now.slice(1) };
@@ -27,8 +27,6 @@ const OWN = "shell-pc-";
 export interface Known {
   /** Whether the list has this PC, which the browser reaches by itself. */
   listed: (server: string) => boolean;
-  /** Whether the earlier client keeps a form for new work on this PC, half filled in: that of a `tab` in this workspace, "" for one of any, or null for that of a new workspace. */
-  drafted: (machine: string, tab: string | null) => boolean;
 }
 
 /** Whether `search` is that of a link of the earlier client. */
@@ -42,28 +40,25 @@ function newWork(want: URLSearchParams): string | null {
   return kind === "workspace" || kind === "tab" ? `/new${ws ? `/${encodeURIComponent(ws)}` : ""}${said && `?${said}`}` : null;
 }
 
-/** The screen that shows what a link of the earlier client does; null where only that can. With the workspace that it names beside the pane, by which the screens see whether it is still the same one (next/client/linked.ts). */
-export function arrival(search: string, { listed, drafted }: Known): string | null {
+/** The screen that shows what a link of the earlier client did, or the nearest one. With the workspace that it names beside the pane, by which the screens see whether it is still the same one (next/client/linked.ts). */
+export function arrival(search: string, { listed }: Known): string {
   const want = new URLSearchParams(search);
   const named = want.get("machine") || "local", machine = named.startsWith(OWN) ? named.slice(OWN.length) : named, pane = want.get("pane"), file = want.get("file");
-  if (machine !== named && !listed(machine)) return null;
+  if (machine !== named && !listed(machine)) return "/";
   const pc = machine === "local" ? "" : `/pc/${encodeURIComponent(machine)}`, ws = want.get("ws"), settings = want.get("settings"), create = want.get("new");
   const read = want.get("read");
   if (read?.trim()) return `${pc}/file/${encodeURIComponent(read)}`;
-  if (create) {
-    if (settings || file || drafted(named, create === "tab" ? homeOf(want) : null)) return null;
-    const work = newWork(want);
-    return work && pc + work;
-  }
+  const work = create && newWork(want);
+  if (work) return pc + work;
   const section = settings && want.get("section"), place = section ? placeOf(section) : null;
-  if (section && !place) return null;
-  // a group may have moved to another page since the link was made
-  const page = place?.page ?? (settings === "environments" ? "devices" : settings === "integrations" ? "agents" : settings), group = place?.group;
+  // a group may have moved to another page since the link was made, and a page that is gone leads to all of them
+  const whole = settings === "environments" ? "devices" : settings === "integrations" ? "agents" : settings;
+  const page = place?.page ?? (whole && (PAGES.includes(whole) ? whole : placeOf(whole)?.page ?? "menu")), group = place?.group;
   if (page) {
-    if (page !== "menu" && !PAGES.includes(page)) return null;
-    if (!pane && !ws && !file) return page === "menu" ? "/settings" : `/settings/${page}${group ? `?at=${group}` : ""}`;
+    if (!pane && !ws) return page === "menu" ? "/settings" : `/settings/${page}${group ? `?at=${group}` : ""}`;
   }
-  if (!pane && file) return null;
+  // by its whole path a file needs no pane
+  if (!pane && file && /^(?:\/|[A-Za-z]:[\\/])/.test(file)) return `${pc}/file/${encodeURIComponent(file)}`;
   if (!pane && !ws) return "/";
   // Resolve the workspace before laying settings over it. Even without a workspace name, a remote pane may need
   // the earlier screens if its PC is still on an older Ovis.

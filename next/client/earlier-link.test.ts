@@ -1,8 +1,8 @@
 import { expect, it } from "bun:test";
 import { arrival, type Known } from "./earlier-link.ts";
 
-const known: Known = { listed: () => false, drafted: () => false };
-const shows = (address: string, knows: Partial<Known> = {}): string | null => arrival(new URL(address, "https://pc.example").search, { ...known, ...knows });
+const known: Known = { listed: () => false };
+const shows = (address: string, knows: Partial<Known> = {}): string => arrival(new URL(address, "https://pc.example").search, { ...known, ...knows });
 
 it("knows the new screen of every link of today's that one can show", () => {
   expect([
@@ -21,7 +21,7 @@ it("knows the new screen of every link of today's that one can show", () => {
 
 it("opens a PC of the browser's own account or pairings there once their list has it", () => {
   const [nas, desk] = ["0123456789abcdef0123456789abcdef", "f".repeat(32)] as const, to = (id: string) => shows(`/?machine=shell-pc-${id}&ws=w1-shop&pane=w1%3Ap2&view=terminal`, { listed: (server) => server === nas });
-  expect([to(nas), to(desk)]).toEqual([`/pc/${nas}/pane/w1%3Ap2/terminal?ws=w1-shop`, null]);
+  expect([to(nas), to(desk)]).toEqual([`/pc/${nas}/pane/w1%3Ap2/terminal?ws=w1-shop`, "/"]);
 });
 
 it("opens the corresponding settings page, including its old names, and an empty workspace form", () => {
@@ -33,11 +33,6 @@ it("opens the corresponding settings page, including its old names, and an empty
   // what a link says goes with it, also one that the earlier form wrote while a pane stood under it
   expect(shows("/?new=workspace&cwd=%2Fsrv%2Fa+b&name=Fix&agent=codex&first=Go&machine=home")).toBe("/pc/home/new?cwd=%2Fsrv%2Fa+b&name=Fix&agent=codex&first=Go");
   expect(["/?ws=w2-shop&pane=w2%3Ap1&new=tab&agent=shell", "/?pane=w2%3Ap1&new=tab", "/?ws=&pane=w2%3Ap1&new=tab", "/?new=tab", "/?new=workspace&name=a&name=b"].map((address) => shows(address))).toEqual(["/new/w2-shop?agent=shell", "/new/w2", "/new/w2", "/new", "/new?name=a&name=b"]);
-  expect(shows("/?new=workspace", { drafted: (machine, tab) => machine === "local" && tab === null })).toBeNull();
-  // half of a tab is another form's
-  const asked: (string | null)[] = [], half = { drafted: (_: string, tab: string | null) => { asked.push(tab); return tab !== null; } };
-  expect(["/?new=tab&ws=w2-shop&name=Logs", "/?new=tab&pane=w2%3Ap1", "/?new=tab", "/?new=workspace&name=Logs"].map((address) => shows(address, half))).toEqual([null, null, null, "/new?name=Logs"]);
-  expect(asked).toEqual(["w2-shop", "w2", "", null]);
 });
 
 it("leads to the group of the settings that a link names, also where it has another name or page now, and over a pane", () => {
@@ -51,12 +46,17 @@ it("leads to the group of the settings that a link names, also where it has anot
 });
 
 it("opens a file in a page of its own, at its line and on its PC", () => {
-  expect(["/?read=%2Fsrv%2Fa%20b.md&machine=local", "/?read=~%2Fa.ts%23L12&machine=hatch", `/?read=%2Fa.md&machine=shell-pc-${"f".repeat(32)}`, "/?read=+&machine=local", /* a name may end so */ "/?read=%2Fa.md+"].map((address) => shows(address))).toEqual(["/file/%2Fsrv%2Fa%20b.md", "/pc/hatch/file/~%2Fa.ts%23L12", null, "/", "/file/%2Fa.md%20"]);
+  expect(["/?read=%2Fsrv%2Fa%20b.md&machine=local", "/?read=~%2Fa.ts%23L12&machine=hatch", `/?read=%2Fa.md&machine=shell-pc-${"f".repeat(32)}`, "/?read=+&machine=local", /* a name may end so */ "/?read=%2Fa.md+"].map((address) => shows(address))).toEqual(["/file/%2Fsrv%2Fa%20b.md", "/pc/hatch/file/~%2Fa.ts%23L12", "/", "/", "/file/%2Fa.md%20"]);
 });
 
-it("leaves to today's screens what only those have", () => {
-  for (const address of ["/?settings=remote", "/?settings=about&section=about", "/?settings=about&section=plugins", "/?settings=agents&section=guide", "/?settings=chat&section=constructor", "/?settings=unknown", "/?new=window&cwd=%2Fsrv", "/?new=workspace&settings=usage", "/?new=workspace&file=%2Fa.md", "/?file=%2Fa.md", "/?machine=shell-pc-0123456789abcdef0123456789abcdef&pane=w1%3Ap2"])
-    expect([address, shows(address)]).toEqual([address, null]);
+it("opens a file that a link names by its whole path, also without a pane", () => {
+  expect(["/?file=%2Fsrv%2Fa%20b.md", "/?machine=hatch&file=%2Fa.md&ws=w1", "/?file=C%3A%5Ca.md"].map((address) => shows(address))).toEqual(["/file/%2Fsrv%2Fa%20b.md", "/pc/hatch/file/%2Fa.md", "/file/C%3A%5Ca.md"]);
+});
+
+it("leads to the nearest screen where what a link names is gone", () => {
+  expect(["/?settings=remote", "/?settings=about&section=about", "/?settings=about&section=plugins", "/?settings=agents&section=guide", "/?settings=chat&section=constructor", "/?settings=unknown", "/?new=window&cwd=%2Fsrv", "/?new=workspace&settings=usage", "/?new=workspace&file=%2Fa.md", "/?file=a.md", "/?file=%2Fa.md&settings=chat"].map((address) => shows(address))).toEqual([
+    "/settings/devices", "/settings/about", "/settings/about", "/settings/agents", "/settings/chat", "/settings", "/", "/new", "/new", "/", "/settings/chat",
+  ]);
 });
 
 it("leads to the page of the account, also over a pane", () => {

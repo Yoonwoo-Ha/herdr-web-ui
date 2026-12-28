@@ -359,10 +359,6 @@ export function isTailnetCarrier(text: string): boolean {
   return carrierIn(text, TAILNET_IPV4);
 }
 
-export function isTailnetAddress(address: string): boolean {
-  return isTailnetCarrier(`ws://${address}:1`);
-}
-
 /**
  * Exactly `ws://<private IPv4>:<port>`: an RFC 1918, link-local or Tailscale (isTailnetCarrier) address, a
  * port written out, nothing else.

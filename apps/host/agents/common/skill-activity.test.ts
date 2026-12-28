@@ -5,11 +5,10 @@ import { codexReadCall, codexReadSkills, hermesSkillPrompt, selectedSkill, skill
 import { parseHermesRows } from "../hermes/hermes.ts";
 import { parseGrokTranscript } from "../grok/grok.ts";
 import { parseAgyTranscript } from "../agy/agy.ts";
-import { turnSkills } from "../../../web/src/lib/skillActivity.ts";
 import type { ConversationTurn, SkillActivity } from "../../../../packages/protocol/protocol.ts";
-import { splitTurn, workFailed, workSummary } from "../../../web/src/lib/workBlocks.ts";
 import { createCodexTranscriptParser, parseCodexTranscript } from "../codex/codex-transcript-parser.ts";
 
+const skillsOf = (turn: ConversationTurn | undefined): SkillActivity[] => turn!.parts.flatMap((part) => part.kind === "skill" ? [part.skill] : part.kind === "tool" && part.skill ? [part.skill] : []);
 const lines = (rows: unknown[]) => rows.map((row) => JSON.stringify(row)).join("\n") + "\n";
 const response = (payload: unknown) => ({ type: "response_item", timestamp: "2026-09-27T00:00:01Z", payload });
 const prompt = response({ type: "message", role: "user", content: [{ type: "input_text", text: "Please review" }] });
@@ -20,25 +19,23 @@ const result = (id: string, isError = false) => ({ type: "user", message: { cont
 
 test("Claude records skill request, invocation and failure without claiming task completion", () => {
   const first = parseClaudeTranscript(lines([call("one", "plugin:review")]));
-  expect(turnSkills(first[0]!.parts)).toEqual([{ name: "plugin:review", evidence: "invocation", status: "requested" }]);
+  expect(skillsOf(first[0])).toEqual([{ name: "plugin:review", evidence: "invocation", status: "requested" }]);
   const complete = parseClaudeTranscript(lines([call("one", "plugin:review"), result("one"), call("two", "deploy"), result("two", true)]));
-  expect(turnSkills(complete[0]!.parts)).toEqual([
+  expect(skillsOf(complete[0])).toEqual([
     { name: "plugin:review", evidence: "invocation", status: "loaded" },
     { name: "deploy", evidence: "invocation", status: "failed" },
   ]);
-  expect(workSummary(complete[0]!.parts)).toBe("2 skills");
-  expect(workFailed(complete[0]!.parts)).toBe(1);
   expect(complete[0]?.parts[0]).toMatchObject({ kind: "tool", summary: "plugin:review", input: expect.stringContaining("plugin:review") });
   const mention = parseClaudeTranscript(lines([{ type: "assistant", message: { content: [{ type: "text", text: "Maybe use review" }, { type: "tool_use", name: "Read", input: { file_path: "/notes/review.txt" } }] } }]));
-  expect(turnSkills(mention[0]!.parts)).toEqual([]);
+  expect(skillsOf(mention[0])).toEqual([]);
 });
 
 test("Codex selected instructions become assistant skill evidence, not a user bubble or exposed prompt", () => {
   const turns = parseCodexTranscript(lines([prompt, selected, selected, response({ type: "message", role: "assistant", phase: "final_answer", content: [{ type: "output_text", text: "Reviewed" }] })]));
   expect(turns.map((turn) => turn.role)).toEqual(["user", "assistant"]);
-  expect(turnSkills(turns[1]!.parts)).toEqual([{ name: "review", path: "/skills/review/SKILL.md", evidence: "instructions", status: "loaded" }]);
+  expect(skillsOf(turns[1])).toEqual([{ name: "review", path: "/skills/review/SKILL.md", evidence: "instructions", status: "loaded" }]);
   expect(JSON.stringify(turns)).not.toContain("PRIVATE INSTRUCTIONS");
-  expect(splitTurn(turns[1]!.parts).answer).toEqual([{ kind: "text", text: "Reviewed", phase: "final_answer" }]);
+  expect(turns[1]!.parts.filter((part) => part.kind === "text")).toEqual([{ kind: "text", text: "Reviewed", phase: "final_answer" }]);
   const mixed = parseCodexTranscript(lines([response({ type: "message", role: "user", content: [{ type: "input_text", text: "Actual prompt" }, { type: "input_text", text: envelope }] })]));
   expect(mixed.map((turn) => turn.role)).toEqual(["user", "assistant"]);
   expect(selectedSkill("Please explain " + envelope)).toBeNull();
@@ -67,10 +64,10 @@ test("Codex literal read calls update immutable snapshots on success/failure and
   const parser = createCodexTranscriptParser();
   parser.write(lines([prompt, read]));
   const pending = parser.snapshot();
-  expect(turnSkills(pending[1]!.parts)[0]?.status).toBe("requested");
+  expect(skillsOf(pending[1])[0]?.status).toBe("requested");
   parser.write(lines([done]));
-  expect(turnSkills(parser.snapshot()[1]!.parts)[0]?.status).toBe("failed");
-  expect(turnSkills(pending[1]!.parts)[0]?.status).toBe("requested");
+  expect(skillsOf(parser.snapshot()[1])[0]?.status).toBe("failed");
+  expect(skillsOf(pending[1])[0]?.status).toBe("requested");
   for (const cmd of ["echo /skills/review/SKILL.md", "rg SKILL.md /skills", "cat $ROOT/review/SKILL.md", "cat /skills/review/SKILL.md > /tmp/out", "printf 'cat /skills/review/SKILL.md'", "cat /notes/README.md", "git diff -- /skills/review/SKILL.md"]) {
     expect(codexReadCall("exec_command", { cmd })).toBeNull();
   }
@@ -81,7 +78,7 @@ test("skill evidence is scoped to each turn and clear removes previous Claude sk
   const clear = { type: "user", message: { role: "user", content: "<command-name>/clear</command-name>" } };
   expect(parseClaudeTranscript(lines([call("one", "review"), result("one"), clear]))).toEqual([]);
   const turns = parseCodexTranscript(lines([prompt, selected, response({ type: "message", role: "user", content: "Another request" }), response({ type: "message", role: "assistant", content: "No skill" })]));
-  expect(turnSkills(turns.at(-1)!.parts)).toEqual([]);
+  expect(skillsOf(turns.at(-1))).toEqual([]);
 });
 
 test("late native read events from another Codex turn do not attach to the current answer", () => {
@@ -91,7 +88,7 @@ test("late native read events from another Codex turn do not attach to the curre
     { type: "event_msg", payload: { type: "item_completed", turn_id: "old", item: { type: "CommandExecution", id: "late", status: "completed", exit_code: 0, parsed_cmd: [{ type: "read", path: "/skills/old/SKILL.md" }] } } },
     response({ type: "message", role: "assistant", content: "Current answer" }),
   ]));
-  expect(turnSkills(turns.at(-1)!.parts)).toEqual([]);
+  expect(skillsOf(turns.at(-1))).toEqual([]);
 });
 
 test("Codex tool and native read records count one skill and keep the tool output", () => {
@@ -102,8 +99,7 @@ test("Codex tool and native read records count one skill and keep the tool outpu
     response({ type: "function_call_output", call_id: "read", output: "Process exited with code 0\nInstructions" }),
   ]));
   expect(turns[1]!.parts).toHaveLength(1);
-  expect(turnSkills(turns[1]!.parts)).toHaveLength(1);
-  expect(workSummary(turns[1]!.parts)).toBe("1 skill");
+  expect(skillsOf(turns[1])).toHaveLength(1);
   expect(turns[1]!.parts[0]).toMatchObject({ output: expect.stringContaining("Instructions"), skill: { status: "loaded" } });
 });
 
@@ -119,9 +115,9 @@ test("an omo/omp skill invocation reads as the request, with the skill on it", (
   const turns = parseOmpTranscript(lines([piUser(text), piAnswer("On it.")]));
   expect(turns.map((turn) => turn.role)).toEqual(["user", "assistant"]);
   expect(turns[0]!.parts).toEqual([{ kind: "text", text: "compare the three apps" }, { kind: "skill", skill: loaded("ulw-research") }]);
-  expect(turnSkills(turns[1]!.parts)).toEqual([]);
+  expect(skillsOf(turns[1])).toEqual([]);
   expect(JSON.stringify(turns)).not.toContain("PRIVATE");
-  expect(splitTurn(turns[1]!.parts).answer).toEqual([{ kind: "text", text: "On it." }]);
+  expect(turns[1]!.parts).toEqual([{ kind: "text", text: "On it." }]);
 });
 
 test("chained skill invocations and a request-less one", () => {
@@ -145,8 +141,8 @@ test("the skill stays on its message wherever the transcript is cut: parsed apar
   const settled = parseOmpTranscript(lines([piUser(text)]));
   const live = parseOmpTranscript(lines([piUser("also check the docs"), piAnswer("On it.")]));
   expect([...settled, ...live].map((turn) => turn.role)).toEqual(["user", "user", "assistant"]);
-  expect(turnSkills(settled[0]!.parts)).toEqual([loaded("ulw-research")]);
-  expect(turnSkills(live[1]!.parts)).toEqual([]);
+  expect(skillsOf(settled[0])).toEqual([loaded("ulw-research")]);
+  expect(skillsOf(live[1])).toEqual([]);
 });
 
 test("a standalone .md skill (pi --skill review.md) is a skill too", () => {

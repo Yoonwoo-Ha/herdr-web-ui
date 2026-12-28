@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { runInThisContext } from "node:vm";
 
 import type { AlertPrefs } from "../../../../packages/protocol/notify-policy.ts";
-import { fakeIndexedDB } from "../../../web/src/lib/indexedDB.fake.ts";
+import { fakeIndexedDB } from "../../../../next/bridge/lib/indexedDB.fake.ts";
 import { startFakePushService, type FakePushService } from "./push.fake.ts";
 import type { PushService, PushSubscriptionRecord } from "./push-payload.ts";
 import { handlePushRequest } from "./push-requests.ts";

@@ -1,2 +1,0 @@
-/* Kept in @layer legacy so Composer.css's tight/wrap `.composer-pill .agent-mark { display: none }` wins. */
-.agent-mark { display: inline-flex; }

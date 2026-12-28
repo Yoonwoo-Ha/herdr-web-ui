@@ -10,7 +10,6 @@ import { renderedCodexAnswer, codexHistoryTail, forgetHistoryChains, matchCodexF
 import { verifyRenderedCodexMatch } from "./codex-rendered.ts";
 import { sameDirectory, storedCwds, withoutVerbatimPrefix } from "../../platform/directory-key.ts";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
-import { splitTurn } from "../../../web/src/lib/workBlocks.ts";
 import rolloutHeaders from "../../fixtures/codex-rollout-headers.json";
 import { codexCallFailed, codexPreviewTurn, parseCodexTranscript } from "./codex-transcript-parser.ts";
 import { codexLastTurnEnd, codexTurnEnd } from "./codex-turn-end.ts";
@@ -353,7 +352,7 @@ describe("Codex conversation records", () => {
     ]);
   });
 
-  it("folds matched function/freeform tool output and commentary, keeping only the final answer outside", () => {
+  it("puts function/freeform tool output on its call between the commentary, and only the final answer last", () => {
     const turns = parseCodexTranscript(jsonl(
       message("user", "Check"),
       message("assistant", "Checking", "commentary"),
@@ -365,11 +364,13 @@ describe("Codex conversation records", () => {
       message("assistant", "Verifying", "commentary"),
       message("assistant", "All fixed", "final_answer"),
     ));
-    const split = splitTurn(turns[1]!.parts);
-    expect(split.work.map((part) => part.kind)).toEqual(["text", "tool", "tool", "text"]);
-    expect(split.work[1]).toMatchObject({ summary: "git status", output: "clean" });
-    expect(split.work[2]).toMatchObject({ name: "apply_patch", output: "applied" });
-    expect(split.answer).toEqual([{ kind: "text", text: "All fixed", phase: "final_answer" }]);
+    expect(turns[1]!.parts).toEqual([
+      { kind: "text", text: "Checking", phase: "commentary" },
+      expect.objectContaining({ kind: "tool", summary: "git status", output: "clean" }),
+      expect.objectContaining({ kind: "tool", name: "apply_patch", output: "applied" }),
+      { kind: "text", text: "Verifying", phase: "commentary" },
+      { kind: "text", text: "All fixed", phase: "final_answer" },
+    ]);
   });
 
   it("retains reasoning summaries as thinking without decoding encrypted context", () => {

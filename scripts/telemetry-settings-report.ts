@@ -5,9 +5,8 @@
  *
  * The queries add up whole installs, so nothing here holds one install's settings.
  */
-import { DEFAULT_SETTINGS } from "../apps/web/src/lib/settings-model.ts";
 import { SHARED_SETTING_KEYS } from "../packages/protocol/preferences.ts";
-import { countedSetting, TELEMETRY_DEVICE_KINDS, TELEMETRY_SETTING_NAMES, type TelemetryDeviceKind } from "../packages/protocol/telemetry-settings.ts";
+import { countedSetting, TELEMETRY_DEVICE_KINDS, TELEMETRY_SETTING_NAMES, type TelemetryDeviceKind, type TelemetrySettingName } from "../packages/protocol/telemetry-settings.ts";
 
 type Row = Record<string, unknown>;
 
@@ -61,15 +60,36 @@ const sum = (rows: readonly Row[], column = "installs"): number => rows.reduce((
 /** the rows of installs whose app tells of a setting that is counted since `since` */
 const telling = (rows: readonly Row[], since: number): Row[] => rows.filter((row) => Number(row["list"]) >= since);
 
-/** what a setting is when nobody changes it: a change of one that is on is turning it off */
-const DEFAULTS: Readonly<Record<string, unknown>> = { ...DEFAULT_SETTINGS };
-function defaultOf(setting: string): string {
-  const value = DEFAULTS[setting];
-  if (typeof value === "boolean") return value ? "on" : "off";
-  if (typeof value === "string") return value === "" ? "(none)" : value;
-  if (typeof value === "number") return String(value);
-  return value === undefined ? "(not in this version)" : value === null ? "(by device)" : "(a list)";
-}
+/** what a setting is when nobody changes it, as v0.5.19 has it, the last to tell of its settings: a change of one that is on is turning it off */
+const DEFAULTS: Readonly<Record<TelemetrySettingName, string>> = {
+  agentGroupNames: "(a list)", agentGroupSort: "wait", agentGroups: "off", agentLocks: "off", agentMarks: "color",
+  agentModels: "(a list)", agentNamedGroups: "off", agentOrder: "waiting", agentPermissions: "(a list)",
+  agentSort: "(a list)", alertDone: "long", alertInput: "on", alertSound: "off", alertsOn: "on",
+  autoSendQueued: "on", autoTabNames: "on", chatFontFamily: "(none)", chatFontSize: "(by device)",
+  chatKeyRow: "off", chatWidth: "default", claudeLaunchEffort: "(none)", claudeLaunchMode: "default",
+  claudeLaunchModel: "(none)", codexDrag: "off", codexLaunchEffort: "(none)", codexLaunchMode: "default",
+  codexLaunchModel: "(none)", collie: "off", composerArtifacts: "off", composerAttachLongPaste: "on",
+  composerBtw: "off", composerPasteSend: "off", customThemes: "(a list)", darkTheme: "codex", defaultView: "auto",
+  density: "comfortable", diffStyle: "unified", editTextFiles: "off", enterSends: "(by device)",
+  expandThinking: "off", fileFontSize: "(by device)", fileOpen: "split", foldHelpers: "off", foldUpdates: "off",
+  foldWork: "on", followHerdrFocus: "off", herdrPrefixKeys: "off", keepScreenOn: "off", keyBarCustomStyle: "full",
+  keyBarHaptics: "off", keyBarItems: "(a list)", keyBarOwnKeys: "(a list)", language: "system", lightTheme: "codex",
+  markdownStyle: "editorial", ompHeldFiles: "off", opencodeParentEnds: "off", paneClipboard: "on",
+  pcLoad: "(by device)", phoneTabs: "row", piApprovals: "on", predictiveEcho: "off", predictiveEchoUnderline: "on",
+  quickReplies: "(a list)", releasePaneAway: "off", reopenFileOnReturn: "off", restoreLostScreen: "off",
+  reuseExternalLinkTab: "off", shortcutOverrides: "(a list)", showDelegatedTasks: "off", showPullRequests: "on",
+  showQuickReplies: "off", showThinking: "off", showUsage: "off", sidebarAgentTree: "off",
+  sidebarBackgroundWorkspaces: "off", sidebarContext: "off", sidebarFilter: "off", sidebarHideAgentsList: "off",
+  sidebarListSwitch: "off", sidebarLists: "all", sidebarPeek: "off", sidebarRows: "one",
+  statusIndicators: "classic", suggestionChip: "off", terminalAttachButton: "off", terminalDisplayMode: "fit",
+  terminalDoubleTapPaste: "off", terminalFoldKeyBar: "off", terminalFontFamily: "(none)",
+  terminalFontSize: "(by device)", terminalImages: "(by device)", terminalInputMode: "auto",
+  terminalKeyboardOnRequest: "off", terminalLineHeight: "(by device)", terminalMirrorWrap: "(by device)",
+  terminalRenderer: "auto", terminalScrollbackMb: "(by device)", terminalSecretField: "(by device)",
+  terminalWheelSpeed: "1", theme: "system", uiFontFamily: "(none)", uiFontSize: "(by device)", usageCount: "left",
+  usageGlance: "session", usageHidden: "(a list)", usageOrder: "(a list)", usageSort: "manual", usageSource: "*",
+  webLinks: "tab", workingStyle: "wool", wrapCode: "off",
+};
 
 const isTotal = (row: Row): boolean => (row["setting"] ?? row["counter"] ?? null) === null;
 
@@ -90,7 +110,7 @@ export function settingOutcomes(states: readonly Row[]): Row[] {
   const sides = states.filter(isTotal);
   const lines = TELEMETRY_SETTING_NAMES.map((setting) => {
     const { since } = countedSetting(setting);
-    const line: Row = { setting, default: defaultOf(setting), shared: SHARED.has(setting) ? "yes" : "" };
+    const line: Row = { setting, default: DEFAULTS[setting], shared: SHARED.has(setting) ? "yes" : "" };
     let kept = 0;
     let could = 0;
     for (const kind of TELEMETRY_DEVICE_KINDS) {

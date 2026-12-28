@@ -106,9 +106,11 @@ const otherUses = [
   "relay-deploy.yml/changes/Compare with the newest deploy's receipt",
   "release-validate.yml/reuse/Ask whether main's CI already passed this commit",
   "release-validate.yml/render/Find the last published Ovis release",
+  "release.yml/before-shell/Fetch and verify the shell of the release",
   "release.yml/publish/Publish the validated commit",
   "release.yml/shell-attach/Attach the shell tarball and its SHA-256 to the release",
   "release.yml/shell-deploy/Fetch the previous release's shell",
+  "shell-preview.yml/before-shell/Fetch and verify the shell of the release",
   "shell-preview.yml/shell-deploy/Fetch the previous release's shell",
 ];
 

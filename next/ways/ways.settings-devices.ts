@@ -2,7 +2,7 @@ import { deepEqual, equal, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
 import type { Pc } from "../protocol/v1.ts";
 import type { ScriptedPc } from "./server.ts";
-import { gone, see, until, type Ways } from "./ways.ts";
+import { blocks, gone, letsGo, see, until, type Ways } from "./ways.ts";
 
 const DESKTOP = { size: { width: 1280, height: 860 }, device: { platform: "Linux x86_64", touch: 0 } } as const;
 const PHONE = { size: { width: 390, height: 844 } } as const;
@@ -70,6 +70,41 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     await see(page.locator(".pane"));
     ok(page.url().endsWith("/pane/count"));
     equal(pc.dev.devices.length, 1);
+  } },
+
+  "a code or a token in a place of the history from before the update lets a browser in as somebody goes back to it, and leaves the address": { ...PHONE, async walk({ page, pc, open }) {
+    for (const [from, to] of [["/next/pane/pay?pair=123456", "/pane/pay"], [`/next/#auth=${encodeURIComponent(pc.dev.token)}`, "/"]] as const) {
+      pc.dev.signedOut = true;
+      shows(pc, "123456");
+      await open("/pane/count");
+      await see(page.getByRole("button", { name: "Open Ovis" }).or(page.getByText("Have an access token instead?")).first());
+      await page.evaluate((from) => { history.replaceState(null, "", from); history.pushState(null, "", "/pane/count"); }, from);
+      await page.goBack();
+      await until(() => !pc.dev.signedOut);
+      await until(() => { const { pathname, search, hash } = new URL(page.url()); return pathname + search + hash === to; }).catch(() => equal(page.url(), to, from));
+    }
+  } },
+
+  "a code that somebody goes back to while the page still starts lets the browser in too": { ...PHONE, async walk({ page, pc, open }) {
+    pc.dev.signedOut = true;
+    shows(pc, "123456");
+    await open("/pane/count");
+    const door = page.getByText("Have an access token instead?");
+    await see(door);
+    await page.evaluate(() => { history.replaceState(null, "", "/next/pane/pay?pair=123456"); history.pushState(null, "", "/pane/count"); });
+    // what this device keeps is slow to come, and the door waits for it
+    const other = await page.context().newPage();
+    await blocks(other);
+    await page.addInitScript("{ const add = window.addEventListener; window.addEventListener = function (kind, ...how) { if (kind === 'popstate') window.hears = true; return add.call(window, kind, ...how); }; }");
+    await page.reload({ waitUntil: "commit" });
+    await until(() => page.evaluate<boolean>("window.hears === true"));
+    equal(await door.count(), 0);
+    await page.evaluate("history.back()");
+    await until(() => new URL(page.url()).pathname === "/pane/pay");
+    equal(await door.count(), 0);
+    await letsGo(other);
+    await until(() => !pc.dev.signedOut);
+    await until(() => !page.url().includes("pair"));
   } },
 
   "the code of a QR code and the token of a bookmark let a browser in at once, and stay out of the address": { ...PHONE, async walk({ page, pc, open }) {

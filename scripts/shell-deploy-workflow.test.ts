@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { BEFORE } from "./before-shell.ts";
 import {
   actionProblems, backgroundProblems, cacheProblems, DEPLOY_ACTIONS, type Job, parseWorkflow, root, runScript,
   scriptProblems, secretProblems, type Step, stepList, unpackOutcomes, type Workflow,
@@ -9,6 +10,7 @@ import {
 
 const loadWorkflow = (): Workflow => parseWorkflow(process.env.SHELL_DEPLOY_WORKFLOW ?? join(root, ".github/workflows/release.yml"));
 const build = (): Job => loadWorkflow().jobs["shell-build"]!;
+const before = (): Job => loadWorkflow().jobs["before-shell"]!;
 const deploy = (): Job => loadWorkflow().jobs["shell-deploy"]!;
 const attach = (): Job => loadWorkflow().jobs["shell-attach"]!;
 const find = (job: Job, predicate: (step: Step) => boolean): Step => job.steps!.find(predicate)!;
@@ -23,11 +25,21 @@ const withDir = async (body: (dir: string) => Promise<void>): Promise<void> => {
 
 test("the shell builds after publish and deploys after the build, from main of this repository only (its id, which a transfer keeps), never on a tag push", () => {
   const guard = "github.repository_id == '1374928133' && github.ref == 'refs/heads/main'";
-  expect(build().needs).toBe("publish");
+  expect(build().needs).toEqual(["publish", "before-shell"] as unknown as string);
+  expect([before().needs, before().if]).toEqual(["publish", guard]);
   expect(build().if).toBe(guard);
   expect(deploy().needs).toBe("shell-build");
   expect(deploy().if).toBe(guard);
   expect("push" in loadWorkflow().on).toBe(false);
+});
+
+test("the shell of 0.5.19 is the archive the build expects, and is checked where nothing of this repository runs", () => {
+  const job = before(), [check, upload] = job.steps!;
+  expect(check!.env).toMatchObject({ BEFORE_TAG: BEFORE.tag, BEFORE_SHA256: BEFORE.sha256 });
+  expect(check!.run).toContain("gh attestation verify");
+  expect([job.steps!.length, upload!.uses?.split("@")[0]]).toEqual([2, "actions/upload-artifact"]);
+  expect(job.permissions).toEqual({ contents: "read", attestations: "read" });
+  expect(find(build(), (step) => step.name === "Build the shell").env).toEqual({ OVIS_BEFORE_SHELL: "${{ runner.temp }}/before-shell/dist-shell.tar.gz" });
 });
 
 test("no script interpolates an expression or writes $GITHUB_ENV or $GITHUB_PATH, in any job", () => {

@@ -68,9 +68,16 @@ final class ReviewTests: XCTestCase {
         try Data("<new>".utf8).write(to: folder.appendingPathComponent(ShellRoute.nextFile))
         XCTAssertEqual(ask("/s/\(id)/next/", true).file?.lastPathComponent, ShellRoute.nextFile)
         XCTAssertEqual(ask("/s/\(id)/next/", true).headers["Content-Security-Policy"], policies.shell)
+        // and the shell of 0.5.19 for a PC that still runs it
+        XCTAssertEqual(ask("/s/\(id)/before/", true).file?.lastPathComponent, ShellRoute.pageFile)
+        try Data("<old>".utf8).write(to: folder.appendingPathComponent(ShellRoute.beforeFile))
+        XCTAssertEqual(ask("/s/\(id)/before/", true).file?.lastPathComponent, ShellRoute.beforeFile)
+        XCTAssertEqual(ask("/s/\(id)/before/", true).headers["Content-Security-Policy"], policies.shell)
         XCTAssertEqual(ask("/s/\(id)/", true).file?.lastPathComponent, ShellRoute.pageFile)
 
         // the render host, in a frame: its own file under its own policy, and not one word of the shell's
+        XCTAssertEqual(ask("/s/\(id)/before/~render", false).headers["Content-Security-Policy"], policies.render)
+        XCTAssertEqual(ask("/s/\(id)/before/~render", true).status, 404)
         let render = ask("/s/\(id)/~render", false)
         XCTAssertEqual(render.status, 200)
         XCTAssertEqual(render.file?.lastPathComponent, ShellRoute.renderFile)

@@ -10,7 +10,7 @@ import { matching } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
 import { linkTo, showsPages } from "../pcs.ts";
 import { recall, remember } from "../remember.ts";
-import { today } from "../way.ts";
+import { SERVED, today } from "../way.ts";
 import { t } from "../words.ts";
 import { more } from "./more-words.ts";
 
@@ -43,8 +43,8 @@ export function Opened({ pc, pane, page: { url, at, driven } }: { pc: PcView; pa
   if (past || (driven && isThere) || !/^https?:\/\//i.test(url)) return null;
   return <Line sign={<Globe size={14} className="flex-none" aria-hidden />}>
     <span className={driven ? "min-w-0 shrink-[99] truncate" : "flex-none"}>{driven ? more.usesBrowser : more.openedPage}</span>
-    {/* what it presses and types there is shown beside the pane, and not to who only watches; on a PC with an older Ovis by today's alone. The line stays for whoever comes back while it does so */}
-    {driven && !pc.watch && (shown || beside) ? <a className="mr-auto min-w-0 truncate py-1.5 text-accent touch:py-3" title={url} href={shown ? linkTo(pc, pane, BROWSER) : today(pc.address, driven, "chat")}>{shown ? t.showIt : more.showInOld}</a>
+    {/* what it presses and types there is shown beside the pane, and not to who only watches; on a PC with an older Ovis by the earlier screens alone, which an app brings along. The line stays for whoever comes back while it does so */}
+    {driven && !pc.watch && (shown || (beside && !SERVED)) ? <a className="mr-auto min-w-0 truncate py-1.5 text-accent touch:py-3" title={url} href={shown ? linkTo(pc, pane, BROWSER) : today(pc.address, driven, "chat")}>{shown ? t.showIt : more.showInOld}</a>
       // a site goes to the browser of this device: what the agent has of it is in one of its own
       : <a className="min-w-0 flex-1 truncate py-1.5 font-mono text-xs text-accent touch:py-3" title={url} onClick={driven ? undefined : pass} {...isLocalPage(url) ? { href: addressOf(pc, pane, url) } : { href: url, target: "_blank", rel: "noreferrer" }}>{url.replace(/^https?:\/\//i, "").replace(/\/$/, "")}</a>}
     <button type="button" className="grid size-9 flex-none place-items-center rounded-md hover:bg-hover hover:text-text touch:size-11" aria-label={more.putAway} title={more.putAway} onClick={pass}><X size={14} /></button>

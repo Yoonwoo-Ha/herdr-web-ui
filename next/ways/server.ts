@@ -255,6 +255,8 @@ export class ScriptedPc {
   }
   /** Its Ovis is from before /v1. */
   old = false;
+  /** Something before it, as a proxy, lets its page through and answers all that these screens ask with a page of its own. */
+  isKeptBack = false;
   /** It hands out the page of the build before, which begins with a file of its own and is this one otherwise. */
   before = false;
   /** The connection ends in the middle of its page. */
@@ -1113,7 +1115,7 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
       if (pc) return !pc.off && server.upgrade(request, { data: { ...what === "browser" ? { browser: pc.browser(pane) } : { terminal: pc.terminal(pane) }, query: searchParams } }) ? undefined : new Response(null, { status: 502 });
       // an Ovis from before these screens answers with its page whatever it does not know
       if (pathname === "/" && pcs().get("")!.old) return new Response("<!doctype html><title>Ovis</title>The earlier screens", { headers: { "content-type": "text/html" } });
-      if (path && pcs().get("")!.old) return new Response("<!doctype html>", { headers: { "content-type": "text/html" } });
+      if (path && (pcs().get("")!.old || pcs().get("")!.isKeptBack)) return new Response("<!doctype html>", { headers: { "content-type": "text/html" } });
       const news = path === "/v1/events" && request.headers.has("upgrade") ? pcs().get(other ?? "") : undefined;
       if (news && !news.hung && !news.silent) return !news.off && !news.requests && server.upgrade(request, { data: telling(news.events(searchParams, pcs())) }) ? undefined : new Response(null, { status: 502 });
       if (path) return await pcs().get(other ?? "")?.fetch(request, path, searchParams, pcs()) ?? new Response(null, { status: 502 });

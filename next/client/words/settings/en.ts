@@ -1,5 +1,5 @@
 export const words = {
-  close: "Close settings", back: "Back to settings", otherSettings: "Other settings",
+  close: "Close settings", back: "Back to settings",
   watchOnly: "This device can only watch. Settings shared with all devices cannot be changed here.",
   saveFailed: "Not saved on the server yet; reloading or closing this page can undo the change.",
   saving: "Sending the change to the server…", retry: "Retry", discard: "Discard", reload: "Reload app",

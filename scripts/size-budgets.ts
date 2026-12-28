@@ -1,5 +1,5 @@
 // Holds the web app's initial JS under the limits in size-budgets.json.
-//   bun scripts/size-budgets.ts web [dist]          after `bun --bun vite build apps/web --manifest`
+//   bun scripts/size-budgets.ts web [dist]          after `bun --bun vite build next/client --config next/bridge/vite.config.ts --manifest`
 // Prints each measure against its limit, and exits 1 over a limit or when the build output is missing, 2 when a limit in
 // the budget file is missing or not a positive whole number.
 import { existsSync, readFileSync } from "node:fs";
@@ -64,7 +64,7 @@ function verdict(rows: Row[], keys: Record<string, string>): Result {
 
 export function checkInitialJs(dist: string, budgets: Budgets): Result {
   const manifestPath = join(dist, ".vite", "manifest.json");
-  if (!existsSync(manifestPath)) throw new Error(`${manifestPath} is missing: build the web app with \`bun --bun vite build apps/web --manifest\` first`);
+  if (!existsSync(manifestPath)) throw new Error(`${manifestPath} is missing: build the web app with \`bun --bun vite build next/client --config next/bridge/vite.config.ts --manifest\` first`);
   const files = initialChunks(JSON.parse(readFileSync(manifestPath, "utf8")) as Manifest);
   let raw = 0;
   let gzip = 0;

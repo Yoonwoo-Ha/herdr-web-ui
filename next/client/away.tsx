@@ -5,7 +5,7 @@ import type { PcView } from "./pc.ts";
 import { isOn, pcOf } from "./pcs.ts";
 import { BUTTON, SMALL } from "./screens/rows.tsx";
 import { saved } from "./settings.ts";
-import { fetch, isReached, SERVED, today } from "./way.ts";
+import { fetch, isReached, SERVED, today, whyAt } from "./way.ts";
 import { clock, language, t } from "./words.ts";
 
 // This comes after the first picture, with its words. What needs it uses useAway of why.tsx.
@@ -14,6 +14,7 @@ const en = {
   pc: "No answer. Is the PC awake and Ovis on?", network: "This device seems to have no network.", relay: "Relay not reached. Check your network.", places: "Open in too many windows.", other: "It cannot be opened from here just now.",
   refused: "That PC removed this PC's access. Add it again with a new pairing link.", shut: "This device is not let in there.",
   silent: (what: string) => `${what} does not answer. Trying again.`, cut: "Disconnected", notUpdated: "Ovis there could not be updated.", lastSeen: (when: string) => `Last seen ${when}`,
+  opensItself: "Open its own page", opensThere: "Until then it opens on that PC itself, or at app.ovis.sh and in the app where you added it.",
   why: "See why", check: "Check again", checking: "Checking…",
   unrestored: "herdr could not restore this terminal", folderGone: (folder: string) => `Its folder is not there: ${folder}. Close this terminal, or bring the folder back and restart herdr, which ends everything that runs in it.`,
 };
@@ -22,6 +23,7 @@ const ja: typeof en = {
   pc: "応答がありません。PC は起動していて、Ovis は動いていますか？", network: "このデバイスはネットワークにつながっていないようです。", relay: "リレーに接続できません。ネットワークを確認してください。", places: "ウィンドウを開きすぎています。", other: "今はここから開けません。",
   refused: "相手の PC がこの PC のアクセスを取り消しました。新しいペアリングリンクで追加し直してください。", shut: "このデバイスはその PC に入れません。",
   silent: (what) => `${what} が応答しません。もう一度試しています。`, cut: "切断されました", notUpdated: "その PC の Ovis を更新できませんでした。", lastSeen: (when) => `最終接続 ${when}`,
+  opensItself: "その PC のページを開く", opensThere: "更新するまでは、その PC で直接、またはその PC を追加した app.ovis.sh やアプリで開けます。",
   why: "理由を見る", check: "もう一度確認", checking: "確認中…",
   unrestored: "herdr はこのターミナルを復元できませんでした", folderGone: (folder) => `使っていたフォルダーがありません: ${folder}。このターミナルを閉じるか、フォルダーを元に戻して herdr を再起動してください。再起動すると、herdr で動いているものはすべて終了します。`,
 }
@@ -30,6 +32,7 @@ const zh: typeof en = {
   pc: "没有响应。电脑是否已唤醒，Ovis 是否在运行？", network: "此设备似乎没有网络连接。", relay: "无法连接中继。请检查网络。", places: "打开的窗口过多。", other: "现在无法从这里打开。",
   refused: "对方电脑已撤销此电脑的访问权限。请使用新的配对链接重新添加。", shut: "那台电脑不允许此设备进入。",
   silent: (what) => `${what} 没有响应。正在重试。`, cut: "已断开", notUpdated: "未能更新那台电脑上的 Ovis。", lastSeen: (when) => `上次在线 ${when}`,
+  opensItself: "打开它自己的页面", opensThere: "更新之前，可以在那台电脑上直接打开，或在添加过它的 app.ovis.sh 和应用中打开。",
   why: "查看原因", check: "重新检查", checking: "正在检查…",
   unrestored: "herdr 无法恢复此终端", folderGone: (folder) => `它的文件夹不存在：${folder}。请关闭此终端，或还原该文件夹并重启 herdr；重启会结束其中运行的一切。`,
 }
@@ -38,6 +41,7 @@ const ko: typeof en = {
   pc: "대답이 없어요. PC가 깨어 있고 Ovis가 켜져 있나요?", network: "이 기기에 네트워크가 없는 것 같아요.", relay: "릴레이에 닿지 못했어요. 네트워크를 확인하세요.", places: "창을 너무 많이 열었어요.", other: "지금은 여기서 열 수 없어요.",
   refused: "그 PC가 이 PC의 접근을 해제했어요. 새 페어링 링크로 다시 추가하세요.", shut: "그 PC에는 이 기기로 들어갈 수 없어요.",
   silent: (what) => `${what}가 대답하지 않아요. 다시 해 보는 중이에요.`, cut: "연결 끊김", notUpdated: "그 PC의 Ovis를 업데이트하지 못했어요.", lastSeen: (when) => `${when}에 마지막으로 봄`,
+  opensItself: "그 PC의 화면 열기", opensThere: "업데이트하기 전에는 그 PC에서 직접, 또는 그 PC를 추가해 둔 app.ovis.sh나 앱에서 열 수 있어요.",
   why: "까닭 보기", check: "다시 확인", checking: "확인 중…",
   unrestored: "herdr가 이 터미널을 되살리지 못했어요", folderGone: (folder) => `쓰던 폴더가 없어요: ${folder}. 이 터미널을 닫거나, 폴더를 되돌리고 herdr를 다시 시작하세요. 다시 시작하면 herdr에서 돌던 것이 모두 끝나요.`,
 };
@@ -80,7 +84,7 @@ export function Helps({ pc, look = "min-h-7 flex-none px-1 font-medium text-acce
   }, [checks]);
   if (pc.connection === "signed_out" || (pc.connection === "lost" && pc.cause === "other")) {
     const says = pc.connection === "signed_out" && pc.id === null ? t.openOvis : words.why;
-    return <a className={`${look} inline-flex items-center`} href={today(pc.address)} aria-label={says} title={sign ? says : undefined}>{sign ? <CircleHelp size={16} /> : says}</a>;
+    return <a className={`${look} inline-flex items-center`} href={whyAt(pc.address)} aria-label={says} title={sign ? says : undefined}>{sign ? <CircleHelp size={16} /> : says}</a>;
   }
   if (pc.connection !== "lost" || !pc.again) return null;
   const says = checks ? words.checking : words.check;
@@ -127,6 +131,24 @@ function lastOpen(id: string): string | undefined {
   return Array.isArray(kept) ? kept.find((entry): entry is [string, string] => Array.isArray(entry) && entry[0] === `pc:${id}:${id}` && typeof entry[1] === "string")?.[1] : undefined;
 }
 
+const ITSELF = /^(?:localhost$|127\.|\[::1\]$)/;
+/** The way to a PC whose Ovis is too old for these screens: its own page, at the address that somebody typed for it, or in words where it has none that opens in this browser. An app brings the earlier screens along (`earlier`). `opens`: what that page is to show, as its address has it. */
+export function Older({ pc: { id, address }, earlier = today(address), opens }: { pc: PcView; earlier?: string; opens?: URLSearchParams }) {
+  const look = "flex-none py-1 text-accent touch:py-3", [at, setAt] = useState<string | null>();
+  // asked for only where such a PC is shown: an address goes to nobody else, and stays on no disk
+  useEffect(() => {
+    if (!SERVED) return;
+    let over = false;
+    void fetch("/api/machines").then(async (answer) => answer.ok ? (await answer.json() as { machines: { id: string; kind: string; address?: string }[] }).machines.find((one) => one.id === id && one.kind === "address")?.address ?? null : null)
+      .catch((error: unknown) => { console.warn(error); return null; }).then((found) => { if (!over) setAt(found); });
+    return () => { over = true; };
+  }, [id]);
+  if (!SERVED) return <a className={look} href={earlier}>{t.openInOld}</a>;
+  // one of the PC itself leads elsewhere on any other device
+  if (at === undefined) return null;
+  return at && (!ITSELF.test(new URL(at).hostname) || ITSELF.test(location.hostname)) ? <a className={look} href={opens ? new URL(`/?${opens}`, at).href : at} target="_blank" rel="noreferrer">{words.opensItself}</a> : <span>{words.opensThere}</span>;
+}
+
 /** Below the name of another PC: why its rows may not be what it shows now, and what can be done about it from here. */
 export function Whereabouts({ pc, away: isAway, watch }: { pc: PcView; away: boolean; /** This device may only look. */ watch: boolean }) {
   const { id, connection, seen, update } = pc, away = isAway || isAlone(pc);
@@ -143,6 +165,6 @@ export function Whereabouts({ pc, away: isAway, watch }: { pc: PcView; away: boo
     {why && <p className={old ? "w-full" : "min-w-0 flex-1"}>{why}{away && (connection === "lost" || connection === "off") && seen !== null && ` · ${words.lastSeen(clock(seen))}`}</p>}
     {away && !pc.cut && <Helps pc={pc} />}
     {old && !watch && update && update !== "runs" && <button type="button" aria-disabled={asked === "asks"} className="min-h-7 flex-none rounded-md border border-line-strong px-2 font-medium text-strong hover:bg-hover aria-disabled:opacity-50 touch:min-h-11" onClick={() => { if (asked !== "asks") void ask(); }}>{t.updateOvis}</button>}
-    {/* it shows that PC still, with what somebody had open there last */ old && <a className="flex-none py-1 text-accent touch:py-3" href={today(pc.address, lastOpen(id!))}>{t.openInOld}</a>}
+    {/* it shows that PC still, with what somebody had open there last */ old && <Older pc={pc} earlier={today(pc.address, lastOpen(id!))} />}
   </div>;
 }

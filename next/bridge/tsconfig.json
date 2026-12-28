@@ -14,5 +14,5 @@
   },
   "references": [{ "path": "./lib/tsconfig.json" }, { "path": "../tsconfig.web.json" }, { "path": "../../packages/account/tsconfig.web.json" }],
   "include": ["."],
-  "exclude": ["**/*.test.ts", "vite.config.ts", "lib"]
+  "exclude": ["**/*.test.ts", "vite.config.ts", "shell.vite.config.ts", "lib"]
 }

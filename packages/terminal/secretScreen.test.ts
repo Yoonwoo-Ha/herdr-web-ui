@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { testTerminal, type TestTerminal } from "./ghostty/testTerminal.test-support.ts";
-import { FrameGate } from "../../apps/web/src/lib/inputRow.ts";
 import { createSecretScreen, throttledReads } from "./secretScreen.ts";
 
 const parse = (term: TestTerminal, data: string): Promise<void> => new Promise((resolve) => term.write(data, resolve));
@@ -74,100 +73,6 @@ describe("read off libghostty's screen", () => {
     await parse(term, frame(80, [GIT, ""], [1, 0]));
     expect(screen.read("a", false)).toBe(GIT);
     expect(screen.read("a")).toBeNull();
-  });
-
-  test("a split core history paint keeps an unanswered prompt, but unframed live output can dismiss it", async () => {
-    using term = await terminal(80);
-    const screen = createSecretScreen(term, () => true);
-    const gate = new FrameGate();
-    const output = async (bytes: string): Promise<string | null> => {
-      const stamp = gate.enqueue(bytes, true);
-      await parse(term, bytes);
-      gate.settle(stamp, true);
-      return screen.read("a", gate.canDismissPrompt(stamp, "core"));
-    };
-    expect(await output("Password:")).toBe("Password:");
-    gate.reset();
-    expect(await output("\x1b[?1049l\x1b[3J\x1b[H\x1b[2J\x18\x1b[!p\x1b[?2026lold history\r\n")).toBe("Password:");
-    expect(await output("\x1b[H\x1b[2JPassword:\x1b[?9001l")).toBe("Password:");
-    // A core program can leave synchronized output open; later live output still reaches the reader.
-    expect(await output("\x1b[?2026h\r\nDone")).toBeNull();
-  });
-
-  test("a resize reflow cannot dismiss a prompt even after the frame settles", async () => {
-    using term = await attached(80);
-    const screen = createSecretScreen(term, () => true);
-    const gate = new FrameGate();
-    const output = async (bytes: string): Promise<string | null> => {
-      const stamp = gate.enqueue(bytes, true);
-      await parse(term, bytes);
-      gate.settle(stamp, true);
-      return screen.read("a", gate.canDismissPrompt(stamp, "terminal"));
-    };
-    expect(await output(frame(80, [GIT], [0, GIT.length]))).toBe(GIT);
-    gate.resized();
-    gate.reflowed();
-    expect(await output("\x1b[H\x1b[2J")).toBe(GIT);
-    expect(await output(frame(80, ["", ""], [0, 0]))).toBe(GIT);
-    expect(await output(frame(80, ["Done", ""], [1, 0]))).toBeNull();
-  });
-
-  test("a resize reflow dismisses a prompt the program printed past, the last screen of a program that does not redraw", async () => {
-    using term = await attached(80);
-    const screen = createSecretScreen(term, () => true);
-    const gate = new FrameGate();
-    const output = async (bytes: string): Promise<string | null> => {
-      const stamp = gate.enqueue(bytes, true);
-      await parse(term, bytes);
-      gate.settle(stamp, true);
-      return screen.read("a", gate.canDismissPrompt(stamp, "terminal") || (gate.reflowing && "reflow"));
-    };
-    const reflow = (rows: string[], cursor: [number, number]): Promise<string | null> => {
-      gate.resized();
-      gate.reflowed();
-      return output(frame(80, rows, cursor));
-    };
-    expect(await output(frame(80, [GIT, ""], [0, GIT.length]))).toBe(GIT);
-    // control: a reflow that only moved the cursor off the prompt, or drew nothing, proves no answer
-    expect(await reflow([GIT, "", ""], [1, 0])).toBe(GIT);
-    expect(await reflow(["", "", ""], [0, 0])).toBe(GIT);
-    expect(await reflow([GIT, "Cancelled>", ""], [1, 10])).toBeNull();
-    // sudo's pwfeedback stars stay on the prompt's row once the program printed below it
-    const SUDO = "[sudo] password for alice:";
-    expect(await output(frame(80, [`${SUDO} ***`, ""], [0, 30]))).toBe(SUDO);
-    expect(await reflow([`${SUDO} ***`, "Cancelled>", ""], [1, 10])).toBeNull();
-  });
-
-  test("plain shell output can dismiss a prompt before the browser and shared grids agree", async () => {
-    using term = await terminal(80);
-    const screen = createSecretScreen(term, () => true);
-    const gate = new FrameGate();
-    const output = async (bytes: string): Promise<string | null> => {
-      const stamp = gate.enqueue(bytes, false);
-      await parse(term, bytes);
-      gate.settle(stamp, false);
-      return screen.read("a", gate.canDismissPrompt(stamp, "terminal"));
-    };
-    expect(await output("\r\nPassword:")).toBe("Password:");
-    expect(await output("\r\n\x1b[38;5;214mrelease\x1b[0m $ ")).toBeNull();
-  });
-
-  test("plain demo output can dismiss a prompt after a synchronized recording and a resize", async () => {
-    using term = await terminal(80);
-    const screen = createSecretScreen(term, () => true);
-    const gate = new FrameGate();
-    const output = async (bytes: string): Promise<string | null> => {
-      const stamp = gate.enqueue(bytes, true);
-      await parse(term, bytes);
-      gate.settle(stamp, true);
-      return screen.read("a", gate.canDismissPrompt(stamp, "demo"));
-    };
-    expect(await output(frame(80, [GIT], [0, GIT.length]))).toBe(GIT);
-    gate.resized();
-    expect(await output("\x1b[?2026h\x1b[H\x1b[2J")).toBe(GIT);
-    expect(await output(`${GIT}\x1b[?2026l`)).toBe(GIT);
-    gate.resized();
-    expect(await output("\r\nrelease $ ")).toBeNull();
   });
 
   test("a mirrored prompt remains until a settled screen no longer shows it", async () => {

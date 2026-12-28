@@ -1,7 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { parseClaudeTranscript } from "../../panes/conversation.ts";
-import { splitTurn } from "../../../web/src/lib/workBlocks.ts";
+import type { ConversationTurn } from "../../../../packages/protocol/protocol.ts";
 
+const said = (turn: ConversationTurn) => turn.parts.flatMap((part) => part.kind === "text" ? [part.text] : []);
+const done = (turn: ConversationTurn) => turn.parts.filter((part) => part.kind !== "text");
 const jsonl = (...records: unknown[]) => records.map((record) => JSON.stringify(record)).join("\n");
 const reply = (text: string, timestamp: string) => ({ type: "assistant", timestamp, message: { content: [{ type: "text", text }], stop_reason: "end_turn" } });
 
@@ -24,11 +26,11 @@ describe("Claude completed turns", () => {
         reply("Verified.", "2026-01-01T12:02:00Z"),
       ));
       expect(turns.map((turn) => turn.role)).toEqual(["user", "assistant", "assistant"]);
-      expect(turns.slice(1).map((turn) => splitTurn(turn.parts).answer.map((part) => part.text))).toEqual([
+      expect(turns.slice(1).map(said)).toEqual([
         ["Checking the catalog.", "The library has three books.", "Two are available."],
         ["Verifying the catalog.", "Verified."],
       ]);
-      expect(turns.slice(1).map((turn) => splitTurn(turn.parts).work.map((part) => part.kind))).toEqual([["tool"], ["tool"]]);
+      expect(turns.slice(1).map((turn) => done(turn).map((part) => part.kind))).toEqual([["tool"], ["tool"]]);
       expect(turns.slice(1).flatMap((turn) => turn.parts.filter((part) => part.kind === "tool").map((part) => part.output))).toEqual(["Three books", "Three books confirmed"]);
     });
   }
@@ -44,11 +46,10 @@ describe("Claude completed turns", () => {
       reply("The background check timed out.", "2026-01-01T12:03:00Z"),
     ));
     expect(turns.map((turn) => turn.role)).toEqual(["assistant", "assistant", "assistant"]);
-    expect(turns.map((turn) => splitTurn(turn.parts).answer.map((part) => part.text))).toEqual([
+    expect(turns.map(said)).toEqual([
       ["The catalog has three books."], ["Checking availability.", "Two books are available."], ["The background check timed out."],
     ]);
     expect(turns.map((turn) => turn.end_ts)).toEqual(["2026-01-01T12:00:00Z", "2026-01-01T12:02:00Z", "2026-01-01T12:03:00Z"]);
-    expect(splitTurn(turns[1]!.parts).work.map((part) => part.kind)).toEqual(["tool"]);
-    expect(splitTurn(turns[1]!.parts).work.find((part) => part.kind === "tool")).toMatchObject({ output: "Two available" });
+    expect(done(turns[1]!)).toEqual([expect.objectContaining({ kind: "tool", output: "Two available" })]);
   });
 });

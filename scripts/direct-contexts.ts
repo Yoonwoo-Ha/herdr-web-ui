@@ -64,7 +64,7 @@ const isDemoSetup = (file: string, specifier: string): boolean =>
 /** The harnesses that launch a browser of their own, by the module that exports them. */
 const LAUNCHERS: Readonly<Record<string, readonly string[]>> = {
   [`${scripts}/browser-page.ts`]: ["launchBrowser", "withBrowser"],
-  [`${scripts}/fixture-browser-harness.ts`]: ["withBunFixtureBrowser", "withViteFixtureBrowser"],
+  [`${scripts}/fixture-browser-harness.ts`]: ["withBunFixtureBrowser"],
   [`${scripts}/live-browser-harness.ts`]: ["withLiveBrowser"],
 };
 

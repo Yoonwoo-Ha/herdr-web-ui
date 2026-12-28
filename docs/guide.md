@@ -20,11 +20,12 @@ drafts, terminal input lines, settings and the alert subscription carry over at 
 message that was still queued in 0.5.19 stays there so it cannot be sent twice. If a built-in theme is
 unavailable, the new screens use Codex and keep your earlier choice.
 
-For a few things the earlier page still opens for a moment: **Other settings** in Settings, a prefilled
-form, a specific settings row and a file in a separate tab. Closing the settings brings you back, and so
-does loading the page again when you came from the new screens. A link or bookmark of such a page opens
-it again when you reload it; open the address without the rest of the link to get to the new screens.
-The screenshots below show the earlier screens.
+The screens of 0.5.19 are no longer part of Ovis. A saved link to one of them opens the same thing in the new
+screens: a pane, a file, a form for new work or a settings page. Another PC in your list that still runs 0.5.19
+has **Update Ovis**, and a way to its own page. At [app.ovis.sh](https://app.ovis.sh) and in the phone apps such
+a PC opens in the screens of 0.5.19 until you update it.
+
+The screenshots below show the screens of 0.5.19.
 
 ## A look around
 
@@ -832,7 +833,6 @@ The `HERDR_WEB_*` names these settings had before Ovis took its name (`HERDR_WEB
 | `OVIS_RELAY_APP_URL` | `https://app.ovis.sh` | The address the relay's QR codes open on a phone: an `https://` address with no path. Set it when you [host the app yourself](#running-your-own-relay). A value that is not such an address keeps the server from starting |
 | `OVIS_STATE_DIR` | `~/.config/ovis` | Push keys, device subscriptions, PC registrations, update builds and the relay identity |
 | `OVIS_AUTO_UPDATE` | `0` | `1` installs new releases without asking |
-| `OVIS_NEW_FIRST` | unset (new screens) | Set `0` to open the earlier page at the root of this PC. The new screens at `/next` then do not open while the PC is off. It goes together with that page. |
 | `OVIS_UPDATE_CHANNEL` | unset (`stable`) | `beta` also offers the [beta builds](#beta-builds) made from main; `stable` turns them off whatever the state dir's `update-channel` file says |
 | `OVIS_CODEX_APP_SERVER` | unset (off) | Set to `1` on the Ovis host to use a private app server for supported new Codex launches on local herdr-core on Linux and macOS. This lets Chat send turns and answer approvals directly, and finish `$skill`, `/review`, `/rename`, `/goal`, `/status`, `/usage`, `/mcp` and `/skills` without the terminal. Codex's own remote control (`/rc`) is unavailable in these panes. |
 | `OVIS_CODEX_THREAD_ID` | unset (on) | Set to `0` before the first local Codex launch to skip [automatic thread ID setup](sdk-sessions.md#identify-a-local-codex-conversation). It leaves an ID already on the status line in place. |
@@ -911,7 +911,7 @@ The same message counts Ovis's features, by the same kind of fixed names and ran
 - shown (the same list as above): the ones that show by themselves or only when there is something for them, such as an alert inside the open app, an agent's recap, a pull request's badge, the minimap, the status bar, a project's icon, pinned and locked agents, panes beside each other, or the notice about stopped agents;
 - `host`: what was done on this PC without a page, by agents, programs and the server itself, also on a day nobody opened the app: calls through `ovis sdk call`, another SDK program or an MCP tool (never the program's name or what it asked), tasks started, handed over and reported between agents, questions agents asked with a card, jobs they ran on another PC, pages agents opened and drove in the browser, connections over the home network's HTTPS and those of devices that may only watch, and the messages of yours that waited in Ovis's queue and how each ended (sent, withdrawn, stuck, or never known).
 
-While the new Ovis screens stand beside the old ones, what is used on them is counted separately, in `next_narrow` and `next_wide`, by names from the same list. There, `_by_button` and `_by_header` also cover the same action taken from a menu (only Files has a `_by_menu` of its own), and a message, a stop or a change of model is counted once it has arrived. Switching between the two is counted as well, on the screens you arrive at: `to_next` (in `next_narrow` or `next_wide`) when the new screens open in a tab that last showed the old ones, and `to_today` (in `narrow` or `wide`) the other way round, which includes opening Settings from the new screens. Neither says why, or where in the app you were.
+While the new Ovis screens stand beside the old ones, what is used on them is counted separately, in `next_narrow` and `next_wide`, by names from the same list. There, `_by_button` and `_by_header` also cover the same action taken from a menu (only Files has a `_by_menu` of its own), and a message, a stop or a change of model is counted once it has arrived. Switching between the two is counted as well, on the screens you arrive at: `to_next` (in `next_narrow` or `next_wide`) when the new screens open in a tab that last showed the old ones, and `to_today` (in `narrow` or `wide`) the other way round. Neither says why, or where in the app you were.
 
 None of these say which agent, program, pane, project, repository or address it was, nor when.
 
@@ -923,7 +923,7 @@ The settings message says which settings were changed, and whether each was only
 - `opened`: on how many days the app was opened on such a device since then: fewer than 3, 3 to 6, or 7 or more;
 - `list`: which list of settings that version of the app counts, a number.
 
-The settings counted are listed in [`packages/protocol/telemetry-settings.ts`](../packages/protocol/telemetry-settings.ts), the few that are not, each with its reason, in [`apps/web/src/lib/settingsCounting.ts`](../apps/web/src/lib/settingsCounting.ts). To tell these states apart, the Ovis server keeps a small record on this PC, beside the random ID: for each browser or phone, under a random key that device makes for it, the settings it changed and the number of days they were used. That key, the number of devices and the exact numbers of days are never sent, and neither is the day or time of a change.
+The settings counted are listed in [`packages/protocol/telemetry-settings.ts`](../packages/protocol/telemetry-settings.ts). To tell these states apart, the Ovis server keeps a small record on this PC, beside the random ID: for each browser or phone, under a random key that device makes for it, the settings it changed and the number of days they were used. That key, the number of devices and the exact numbers of days are never sent, and neither is the day or time of a change.
 
 The `settings` snapshot is the last one a browser reported to this server, not a list of devices or a complete picture of a person. Before a browser reports, `settings` is `null`. The receiver ([`apps/telemetry/`](../apps/telemetry/README.md)) keeps the event fields, the day and the country the message came from (two letters, such as `KR`, worked out by its host from the connection), and never stores your IP address or anything finer than the country. The random install ID and settings can link events from an installation; they do not guarantee anonymity.
 

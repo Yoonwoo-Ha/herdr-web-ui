@@ -11,11 +11,11 @@ import { join } from "node:path";
 import { _android } from "playwright-core";
 import { createServer } from "../apps/host/index.ts";
 import { workspaceCreate, workspaceClose, paneSendText } from "../apps/host/herdr/client.ts";
-import { ensureNewClient } from "./built-client.ts";
+import { ensureBuiltClient } from "./built-client.ts";
 
 const serial = process.env.ANDROID_IME_SERIAL;
 assert(serial && /^emulator-\d+$/.test(serial), "Set ANDROID_IME_SERIAL to an owned emulator (physical devices are deliberately refused)");
-const client = await ensureNewClient("android-ime-regression");
+const client = await ensureBuiltClient("android-ime-regression");
 await import("./test-herdr.ts");
 const adb = process.env.ANDROID_ADB ?? "adb";
 const evidence = process.env.UI_EVIDENCE_DIR;

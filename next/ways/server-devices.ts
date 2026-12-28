@@ -22,6 +22,8 @@ export interface PcDevicesState {
   /** A device that was removed here and asks to come back over Tailscale, and what was answered. */
   returning: { id: string; hostname: string; login: string | null; asked_at: string } | null;
   returningAnswers: string[];
+  /** The other PCs that were added by an address, and that. */
+  addresses: Readonly<Record<string, string>>;
   tokenConfigured: boolean;
   /** The access token that lets a browser in. */
   readonly token: string;
@@ -90,7 +92,7 @@ export interface PcDevicesState {
 
 export function createDevicesState(): PcDevicesState {
   return {
-    authVia: "local", authBearer: false, ownWindow: true, returning: null, returningAnswers: [], tokenConfigured: false, token: "a token/of the PC", signedOut: false, signOutFail: false, gateClosed: false, machineProfile: false,
+    authVia: "local", authBearer: false, ownWindow: true, addresses: {}, returning: null, returningAnswers: [], tokenConfigured: false, token: "a token/of the PC", signedOut: false, signOutFail: false, gateClosed: false, machineProfile: false,
     accountId: null, accountProvider: null, accountAddRequired: false, accountGone: false, accountWaiting: false, accountStrict: null, accountFail: false,
     devices: [], devicesFail: false, deviceMutateFail: false, revokeFail: false, revokeAllLocalOnly: false, deviceChecks: 0, deviceLists: 0, checkTakes: Promise.resolve(), checkComes: Promise.resolve(), listTakes: Promise.resolve(),
     pendingCode: null, pairCancels: [], usesAtOnce: null, pairTtlMs: 600_000, pairFail: false, pairRefused: false, pairInVain: false, pairRateLimited: false, pairCounter: 0, relayApprover: true,
@@ -211,6 +213,7 @@ export async function handleDevicesApi(request: Request, pathname: string, query
     return Response.json({ path: d.auditPath, last_error: d.auditError }, { headers: NO_STORE });
   }
 
+  if (pathname === "/api/machines" && request.method === "GET") return Response.json({ machines: Object.entries(d.addresses).map(([id, address]) => ({ id, kind: "address", address })) });
   if (pathname === "/api/machines/address" && request.method === "POST") {
     if (!hasMachine) return fail(403, "invalid_machine_request", "Use PC controls from this app");
     if (!hasUpdate) return fail(403, "forbidden", "Only the owner's own signed-in or paired devices can change this PC's PCs, from this app's own page.");

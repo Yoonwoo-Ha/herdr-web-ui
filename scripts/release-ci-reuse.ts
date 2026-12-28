@@ -44,7 +44,7 @@ export const CI_JOBS = [
 ];
 const SHARD = "${{ strategy.job-total > 1 && format(' {0}/{1}', matrix.shard, strategy.job-total) || '' }}";
 export const CI_MATRIX_JOB = `Browser regression (other scripts${SHARD})`;
-export const CI_BROWSER_SHARDS = 9;
+export const CI_BROWSER_SHARDS = 2;
 export const matrixJobs = (count: number): string[] =>
   Array.from({ length: count }, (_, index) => CI_MATRIX_JOB.replace(SHARD, count > 1 ? ` ${index + 1}/${count}` : ""));
 

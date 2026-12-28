@@ -8,11 +8,9 @@ const stub = `
 bun() {
   case "$1" in
     scripts/no-heavy-here.ts) return 0;;
-    scripts/demo-build.ts) printf 'DEMO_DIR=%s\\n' "$HERDR_DEMO_BUILD";;
     scripts/*)
       [ "\${CHROME_PATH:-}" = /stub/chrome ] || return 91
       [ "\${FFMPEG:-}" = /stub/ffmpeg ] || return 92
-      [ "\${OVIS_NEW_FIRST:-}" = 0 ] || return 93
       printf 'PASS stubbed browser step\\nFAIL stubbed browser marker\\nSERVER listening on http://127.0.0.1:3000\\nSTEP=%s EVIDENCE=%s\\n' "$1" "\${UI_EVIDENCE_DIR:-}";;
   esac
   if [ "$1" = "\${FAIL_SCRIPT:-}" ]; then return 7; fi
@@ -96,9 +94,6 @@ async function lane(fail = "", kept = false, ci = "") {
     if (hung) throw new Error(`the stubbed lane's output did not end within ${LANE_HANG_MS / 1000} s; what it printed:\n${text}`);
     const code = await child.exited;
     expect(error).toBe("");
-    const demo = text.match(/^\[[^\]]+\] DEMO_DIR=(.+)$/m)?.[1];
-    expect(demo).toBeDefined();
-    expect(existsSync(demo ?? "")).toBe(false);
     return { text, code, evidence: existsSync(join(dir, kept ? "" : ".ci", "browser-evidence")) };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -135,39 +130,14 @@ describe("browser lane", () => {
   });
 
   it("summarizes passing and failing scripts and stops at the original exit code", async () => {
-    const { text, code } = await lane("scripts/sticky-modifiers-regression.ts");
+    const scripts = serialBrowserScripts(), at = scripts.indexOf("scripts/relay-client-skew-regression.ts");
+    expect(at).toBeGreaterThan(0);
+    const { text, code } = await lane(scripts[at]);
     expect(code).toBe(7);
-    expect(rows(text)).toEqual([
-      { script: "scripts/demo-build.ts", seconds: expect.any(Number), code: 0 },
-      { script: "scripts/ui-regression.ts", seconds: expect.any(Number), code: 0 },
-      { script: "scripts/ui-queue-regression.ts", seconds: expect.any(Number), code: 0 },
-      { script: "scripts/ui-uploads-regression.ts", seconds: expect.any(Number), code: 0 },
-      { script: "scripts/ui-terminal-regression.ts", seconds: expect.any(Number), code: 0 },
-      { script: "scripts/ui-ime-regression.ts", seconds: expect.any(Number), code: 0 },
-      { script: "scripts/ui-access-regression.ts", seconds: expect.any(Number), code: 0 },
-      { script: "scripts/ui-contexts-settings-regression.ts", seconds: expect.any(Number), code: 0 },
-      { script: "scripts/ui-contexts-terminal-regression.ts", seconds: expect.any(Number), code: 0 },
-      { script: "scripts/ui-contexts-layout-regression.ts", seconds: expect.any(Number), code: 0 },
-      { script: "scripts/ui-contexts-usage-regression.ts", seconds: expect.any(Number), code: 0 },
-      { script: "scripts/ui-contexts-alerts-regression.ts", seconds: expect.any(Number), code: 0 },
-      { script: "scripts/ui-contexts-updates-regression.ts", seconds: expect.any(Number), code: 0 },
-      { script: "scripts/ui-contexts-mobile-regression.ts", seconds: expect.any(Number), code: 0 },
-      { script: "scripts/ui-contexts-typing-regression.ts", seconds: expect.any(Number), code: 0 },
-      { script: "scripts/ui-contexts-tabs-regression.ts", seconds: expect.any(Number), code: 0 },
-      { script: "scripts/ui-contexts-sizes-regression.ts", seconds: expect.any(Number), code: 0 },
-      { script: "scripts/ui-contexts-split-part1-regression.ts", seconds: expect.any(Number), code: 0 },
-      { script: "scripts/ui-contexts-split-part2-regression.ts", seconds: expect.any(Number), code: 0 },
-      { script: "scripts/ui-contexts-split-part3-regression.ts", seconds: expect.any(Number), code: 0 },
-      { script: "scripts/machine-events-browser-regression.ts", seconds: expect.any(Number), code: 0 },
-      { script: "scripts/workspace-rows-regression.ts", seconds: expect.any(Number), code: 0 },
-      { script: "scripts/pending-pane-switch-regression.ts", seconds: expect.any(Number), code: 0 },
-      { script: "scripts/lan-exposure-notice-regression.ts", seconds: expect.any(Number), code: 0 },
-      { script: "scripts/herdr-restart-regression.ts", seconds: expect.any(Number), code: 0 },
-      { script: "scripts/sticky-modifiers-regression.ts", seconds: expect.any(Number), code: 7 },
-    ]);
-    expect(text).not.toMatch(/STEP=scripts\/key-bar-customization-demo-regression\.ts/);
-    expect(text).toMatch(/^TIMING scripts\/sticky-modifiers-regression\.ts seconds=\d+ exit=7$/m);
-    expect(text).toMatch(/^scripts\/sticky-modifiers-regression\.ts\s+\d+\s+7$/m);
+    expect(rows(text)).toEqual(scripts.slice(0, at + 1).map((script, index) => ({ script, seconds: expect.any(Number), code: index === at ? 7 : 0 })));
+    expect(text).not.toContain(`STEP=${scripts[at + 1]}`);
+    expect(text).toMatch(/^TIMING scripts\/relay-client-skew-regression\.ts seconds=\d+ exit=7$/m);
+    expect(text).toMatch(/^scripts\/relay-client-skew-regression\.ts\s+\d+\s+7$/m);
     expect(text).toMatch(/^\[\d{4}-\d\d-\d\dT[^\]]+\] SERVER listening on http:\/\/127\.0\.0\.1:3000$/m);
     expect(text).toMatch(/^PASS stubbed browser step$/m);
     expect(text).toMatch(/^FAIL stubbed browser marker$/m);
@@ -177,8 +147,7 @@ describe("browser lane", () => {
   it("summarizes every script and exits zero on success without enabling local evidence", async () => {
     const { text, code, evidence } = await lane();
     expect(code).toBe(0);
-    expect(rows(text).map((row) => row.script)).toEqual(["scripts/demo-build.ts", ...serialBrowserScripts()]);
-    expect(rows(text).map((row) => row.script)).toContain("scripts/grok-chat-browser-qa.ts");
+    expect(rows(text).map((row) => row.script)).toEqual(serialBrowserScripts());
     expect(rows(text).every((row) => row.code === 0 && row.seconds >= 0)).toBe(true);
     expect(evidence).toBe(false);
     expect(text).not.toMatch(/EVIDENCE=.+/);
@@ -191,15 +160,8 @@ describe("browser lane", () => {
     const { text, code, evidence } = await lane("", true);
     expect(code).toBe(0);
     expect(evidence).toBe(true);
-    for (const script of ["sticky-modifiers-regression.ts", "workspace-rows-regression.ts"]) {
+    for (const script of ["relay-client-skew-regression.ts", "new-screens-regression.ts"]) {
       expect(text).toMatch(new RegExp(`^\\[[^\\]]+\\] STEP=scripts/${script} EVIDENCE=.+/browser-evidence$`, "m"));
-    }
-    // a script's parts write files of the same names: a folder each
-    for (const part of ["file-viewer-part1-regression", "device-security-part2-demo-regression"]) {
-      expect(text).toMatch(new RegExp(`^\\[[^\\]]+\\] STEP=scripts/${part}.ts EVIDENCE=.+/browser-evidence/${part}$`, "m"));
-    }
-    for (const script of ["ui-regression.ts", "ui-queue-regression.ts", "ui-uploads-regression.ts", "ui-terminal-regression.ts", "ui-ime-regression.ts", "ui-access-regression.ts", "ui-contexts-settings-regression.ts", "ui-contexts-terminal-regression.ts", "ui-contexts-layout-regression.ts", "ui-contexts-usage-regression.ts", "ui-contexts-split-part2-regression.ts", "key-bar-customization-demo-regression.ts"]) {
-      expect(text).toMatch(new RegExp(`^\\[[^\\]]+\\] STEP=scripts/${script} EVIDENCE=$`, "m"));
     }
   }, LANE_TEST_MS);
 
@@ -207,22 +169,13 @@ describe("browser lane", () => {
     const { text, code, evidence } = await lane("", false, "1");
     expect(code).toBe(0);
     expect(evidence).toBe(true);
-    expect(text).toMatch(/^\[[^\]]+\] STEP=scripts\/file-viewer-part1-regression\.ts EVIDENCE=.ci\/browser-evidence\/file-viewer-part1-regression$/m);
+    expect(text).toMatch(/^\[[^\]]+\] STEP=scripts\/relay-client-skew-regression\.ts EVIDENCE=.ci\/browser-evidence$/m);
     expect(text).toMatch(/^Browser lane total: seconds=\d+ exit=0$/m);
   }, LANE_TEST_MS);
 });
 
 const MANUAL_BROWSER_SCRIPTS = [
-  "scripts/pc-add-guidance-regression.ts", // requires UI_EVIDENCE_DIR; run for the localized PC-add captures
   "scripts/android-ime-regression.ts", // an Android emulator over ADB
-  "scripts/chat-browser-qa.ts",
-  "scripts/font-swap-demo-regression.ts",
-  "scripts/keyboard-viewport-demo-regression.ts",
-  "scripts/machines-browser-qa.ts",
-  "scripts/output-browser-qa.ts",
-  "scripts/predict-echo-regression.ts", // a real hc (OVIS_HC_BIN), which the browser lane does not install
-  "scripts/skill-activity-browser-qa.ts",
-  "scripts/update-browser-qa.ts", // a private Git remote and install
   "scripts/windows-terminal-browser-qa.ts", // native Windows: .github/workflows/windows-terminal-qa.yml
 ];
 

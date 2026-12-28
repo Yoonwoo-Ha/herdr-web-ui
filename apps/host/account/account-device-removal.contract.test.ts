@@ -3,7 +3,7 @@ import { accountDeviceId, exportAccountKey } from "../../../packages/crypto/acco
 import { FakeAccountService } from "../../../packages/mux/account-service-fake.ts";
 import type { PairedDevice } from "../../../packages/protocol/protocol.ts";
 import { ACCOUNT_OPENS_ALL_FEATURE } from "../../../packages/mux/relay-mux.ts";
-import { accountRowOf, blockAccountDevice, DISCONNECT_STATUS, readAccountDevices, refreshConnectedPcs, removableInAccount } from "../../web/src/lib/account/removeDevice.ts";
+import { blockAccountDevice, readAnew, signsHere } from "../../../next/bridge/lib/account/manage.ts";
 import { handleMachineRequest } from "../routes/machine-api.ts";
 import type { MachineManager } from "../services/machines/machines.ts";
 import { AccountService } from "../../../packages/account/service.ts";
@@ -11,10 +11,6 @@ import { memoryAccountStore, memoryLock } from "../../../packages/account/store.
 import { bounded, relayAccountFixture, relayConnection, relayDevice, TestClock } from "../relay/test-helpers.ts";
 import { ACCOUNT, registerSnapshotPc } from "./listed-pc.test-helpers.ts";
 import { AccountMailbox } from "./mailbox.ts";
-import { keepShellAccount } from "../../web/src/lib/account/hostedSignIn.ts";
-import { myPcs } from "../../../next/bridge/lib/account/myPcs.ts";
-import { refreshAccountPeers } from "../../web/src/lib/relay/removalRefresh.ts";
-import { pcAccountStatus } from "../../web/src/lib/account/join.ts";
 
 const SERVICE = "https://account.test";
 const closes: (() => void | Promise<void>)[] = [];
@@ -55,31 +51,11 @@ test("a removal from the account list ends both account-key sessions without a t
   await store.set("session", { service: SERVICE, account: ACCOUNT, provider: "google", access_token: token, refresh_token: "r", expires_at: Date.now() + 3_600_000, sign_in_id: "phone" });
   const client = new AccountService({ store, fetch: service.fetch, lock: memoryLock() });
   const key = { account: ACCOUNT, sign_in_id: "phone", no, key: { private_key: signer.keys.privateKey, public_spki: signer.spki } };
-  const listed = myPcs(await client.listPcs(), [], { now: Date.now(), account: ACCOUNT, registered: true });
-  const first = sessions[0]!, second = sessions[1]!;
-  const live = await first.signIn(signer);
-  let oldReads = 0;
-  const shell = {
-    signOut() {}, leave: async () => ({ left: true, message: null }), deleteAccount: async () => null, signOutEverywhere: async () => null,
-    refreshPcs: () => refreshAccountPeers([...listed, { ...listed[0]!, server_id: "old" }], { key, devices: [],
-      mayOpen: async id => id === second.serverId,
-      live: id => id === first.serverId ? { fetch: path => live.open(String(path)).response }
-        : id === "old" ? { fetch: async () => { oldReads++; return new Response(null, { status: 404 }); } } : null,
-      open: async device => {
-        if (device.server_id !== second.serverId) throw new Error("Unexpected connection");
-        const link = await relayConnection(pcs[1].fixture, { serverId: second.serverId });
-        await link.auth({ id: device.device_id!, publicKey: device.public_spki, keys: { ...signer.keys, privateKey: device.private_key } }, [ACCOUNT_OPENS_ALL_FEATURE]);
-        return { fetch: path => link.open(String(path)).response, close: () => link.stop() };
-      },
-    }),
-  };
-  keepShellAccount(shell);
-  try {
-    await blockAccountDevice(client, ACCOUNT, { key: target.spki, no: targetNo }, key);
-    const ends = await Promise.all(sessions.map(({ removed }) => bounded(removed.serverError, 3_000).catch(() => "still open")));
-    expect(ends).toEqual(["auth_revoked", "auth_revoked"]);
-    expect(oldReads).toBe(1);
-  } finally { keepShellAccount(null); }
+  const live = await Promise.all(sessions.map(({ signIn }) => signIn(signer)));
+  await blockAccountDevice(client, ACCOUNT, { key: target.spki, no: targetNo }, key);
+  await Promise.all(live.map((link) => readAnew(async (path) => link.open(path).response)));
+  const ends = await Promise.all(sessions.map(({ removed }) => bounded(removed.serverError, 3_000).catch(() => "still open")));
+  expect(ends).toEqual(["auth_revoked", "auth_revoked"]);
 });
 
 // the desktop has no hosted shell: its Disconnect reaches another PC only through its own server's PC routes, and only
@@ -111,17 +87,13 @@ test("a Disconnect on the desktop ends the device's session on a PC its own serv
   const manager = { endpoint: (pc: string) => pc === driven ? { url: `http://127.0.0.1:${other.fixture.app.port}`, token: "" } : undefined,
     trackTerminal: () => () => undefined } as unknown as MachineManager;
   const passed: string[] = [];
-  const real = globalThis.fetch;
-  const page = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const path = String(input);
-    if (!path.startsWith("/")) return real(input, init);
+  await readAnew(async (path, init) => {
     passed.push(path);
-    if (path.startsWith("/api/machines?")) return Response.json({ machines: roster });
-    if (path.startsWith("/api/machines/")) return handleMachineRequest(new Request(`http://127.0.0.1${path}`, init), manager);
+    if (path === "/api/machines") return Response.json({ machines: roster });
+    if (path.startsWith("/api/machines/")) return (await handleMachineRequest(new Request(`http://127.0.0.1${path}`, init), manager))!;
     return Response.json({ account: ACCOUNT });
-  }, { preconnect: real.preconnect }));
-  try { await refreshConnectedPcs(); } finally { page.mockRestore(); }
-  expect(passed.filter(path => path.startsWith("/api/machines/"))).toEqual([`/api/machines/${driven}/${DISCONNECT_STATUS}`]);
+  });
+  expect(passed.filter((path) => path.startsWith("/api/machines/"))).toEqual([`/api/machines/${driven}/account/status?fresh=1&reason=disconnect`]);
   expect(await bounded(removed.serverError, 3_000).catch(() => "still open")).toBe("auth_revoked");
 });
 
@@ -157,11 +129,10 @@ test("a phone removed from PC A's device list leaves the account, and PC B lets 
   const client = new AccountService({ store, fetch: service.fetch, lock: memoryLock() });
   const session = await client.session();
   if (session === undefined) throw new Error("The client is not signed in");
-  const devices = await readAccountDevices(session, client, store);
-  if (devices === "legacy") throw new Error("The account lists no devices to remove");
-  const row = accountRowOf(rowOnA!, devices.rows);
+  const listedThere = await client.registeredDevices();
+  const row = listedThere?.rows.find((one) => one.key === rowOnA!.account_device_key);
   expect(row?.key).toBe(phone.spki);
-  expect(removableInAccount(row!, devices, true)).toBe(true);
+  expect(signsHere(key, session, listedThere!.rows)).toBe(true);
   await blockAccountDevice(client.forSignIn(session), ACCOUNT, row!, key);
 
   // B never heard of A's list: the account's word reaches it at its next read, and the phone's session there ends
@@ -170,27 +141,6 @@ test("a phone removed from PC A's device list leaves the account, and PC B lets 
   expect(b.fixture.app.context.services.devices.has(onB.id)).toBe(false);
   const again = await relayConnection(b.fixture, { serverId: b.serverId });
   expect(await bounded(Promise.race([again.auth(onB, [ACCOUNT_OPENS_ALL_FEATURE]).then(() => "let in", () => "refused"), again.serverError.then(() => "refused")]))).toBe("refused");
-});
-
-test("a newer signed-in managing device can disconnect an older device", async () => {
-  const service = new FakeAccountService();
-  service.opensAll = true;
-  service.deviceRemoval = true;
-  const phone = await accountKey();
-  service.registerDevice(ACCOUNT, phone.spki, "Ovis app (Android)");
-  const token = service.issueToken(ACCOUNT, { twoStep: true });
-  const signer = await accountKey();
-  const signerNo = service.registerSessionKey(token, signer.spki, "Ovis Desktop");
-  const store = memoryAccountStore();
-  await store.set("session", { service: SERVICE, account: ACCOUNT, provider: "google", access_token: token, refresh_token: "r-desktop", expires_at: Date.now() + 3_600_000, sign_in_id: "desktop" });
-  await store.set("signin_key", { account: ACCOUNT, sign_in_id: "desktop", key: { private_key: signer.keys.privateKey, public_spki: signer.spki }, no: signerNo });
-  const client = new AccountService({ store, fetch: service.fetch, lock: memoryLock() });
-  const devices = await readAccountDevices((await client.session())!, client, store);
-  if (devices === "legacy") throw new Error("The account lists no devices to remove");
-  const row = accountRowOf({ through_account: true, account_device_key: phone.spki }, devices.rows)!;
-  expect(removableInAccount(row, devices, true)).toBe(true);
-  // a page that manages no account (a plain browser on the PC's address) removes it from that PC alone
-  expect(removableInAccount(row, devices, false)).toBe(false);
 });
 
 test("an enrollment peer check reads again after a Disconnect without waiting for the hint cooldown", async () => {
@@ -205,7 +155,7 @@ test("an enrollment peer check reads again after a Disconnect without waiting fo
   const target = await accountKey();
   service.registerDevice(ACCOUNT, target.spki, "New device");
   // Keep the hint clock frozen. Enrollment needs a read after its request, not the hint's older answer.
-  expect(await bounded(pcAccountStatus(local, { fresh: true }), 1_000).catch(() => null)).toMatchObject({ fresh: true });
+  expect(await bounded(local("/api/account/status?fresh=1").then((answer) => answer.json()), 1_000).catch(() => null)).toMatchObject({ fresh: true });
   expect(devices.has(accountDeviceId(pc.serverId, target.spki))).toBe(true);
 });
 

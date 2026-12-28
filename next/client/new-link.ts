@@ -23,8 +23,5 @@ export function linkedIn(href: string): Linked | null {
   };
 }
 
-/** The same as a link of the earlier screens has it. */
-export const saidBy = ({ folder, name, agent, first }: Linked): Record<string, string> => ({ ...folder && { cwd: folder }, ...name && { name }, ...agent !== undefined && { agent: agent || "shell" }, ...first && { first } });
-
 /** It stands in the form now: whoever loads the page again, or comes back to it, has what they made of it, and not the link once more. */
 export function linkTaken(): void { if (linkedIn(location.href)) history.replaceState(history.state, "", screenAt(location.href)); }

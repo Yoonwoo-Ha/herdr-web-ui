@@ -76,9 +76,8 @@ bounded private storage and absent-only response defaults.
 
 ## Agent of Empires IME rewrite sequences
 
-The dictation hypotheses and SwiftKey word-commit sequences in
-`scripts/terminal-safari-ime-regression.ts`, `scripts/terminal-ipad-ime-regression.ts` and `next/ways/ways.typing.ts` adapt
-the test sequences of
+The dictation hypotheses and SwiftKey word-commit sequences in `next/ways/ways.typing.ts` adapt the test
+sequences of
 [`agent-of-empires/agent-of-empires`](https://github.com/agent-of-empires/agent-of-empires),
 `web/tests/live-terminal-ime-rewrite.spec.ts` and
 `web/src/components/__tests__/MobileLiveTerminal.composition.test.tsx`, under MIT, Copyright (c)
@@ -104,8 +103,7 @@ Labs, Inc. The MIT license text below applies. Reading the screen with them is O
 
 ## Theme palettes
 
-The CSS theme colors adapt herdr's pinned palettes, with readability adjustments recorded in
-`scripts/herdr-theme-overrides.ts`. Catppuccin Latte also names the unchanged legacy light row.
+The CSS theme colors adapt herdr's pinned palettes, with readability adjustments. Catppuccin Latte also names the unchanged legacy light row.
 The MIT and Apache-2.0 license texts are already printed below; individual theme sources and
 licenses follow. Tokyo Night Day uses folke's Apache-2.0 port, not the original MIT theme.
 
@@ -200,6 +198,9 @@ copyright notice:
 ```
 Copyright (c) 2026 T3 Tools Inc.
 ```
+
+The files named here under `src/` are those of the web client of v0.5.19 (`apps/web/src` there). Its finished build is
+carried along by app.ovis.sh and the phone apps, for PCs that still run it.
 
 - `src/lib/chatTimestamp.ts` <- `apps/web/src/timestampFormat.ts`
 - `src/lib/followScroll.ts` <- `apps/web/src/components/chat/MessagesTimeline.tsx`

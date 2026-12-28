@@ -1,6 +1,6 @@
 import type { Way } from "../client/way.ts";
 import { APP_BACK_EVENT, chooseAnotherPc, inNativeApp } from "./lib/nativeApp.ts";
-import { countBack, leaveBlocked, nextHome, nextPane, nextPc, nextShows, setReady, stillReady } from "./lib/nextShell.ts";
+import { leaveBlocked, nextHome, nextPane, nextPc, setReady, stillReady } from "./lib/nextShell.ts";
 import { notificationTargets } from "./lib/notificationTarget.ts";
 import { nobodyChanged } from "./lib/otherClient.ts";
 import { serverIdOfPath } from "./lib/shellMode.ts";
@@ -13,8 +13,7 @@ import { accountHere } from "./reaches.ts";
 const page = serverIdOfPath(location.pathname)!;
 
 nobodyChanged();
-const shown = new Shown(page), root = document.getElementById("root")!;
-new MutationObserver((_, shows) => { if (root.querySelector(":scope > :not([data-broke], .boot)")) { shows.disconnect(); nextShows(); } }).observe(root, { childList: true });
+const shown = new Shown(page);
 // asked before the part is brought, which nobody else needs
 if ((navigator as { standalone?: boolean }).standalone === true) import("./safari.ts").then(({ linksToSafari }) => { linksToSafari(); }).catch((error: unknown) => { console.warn("Ovis: links open in the app's own view", error); });
 // WebKit shows a page that somebody comes back to as it was left: another may be signed in by now, and in the app nothing that it waits for comes any more
@@ -27,7 +26,6 @@ const opensToday = (serverId: string, blocked?: "relay" | "network"): void => {
   if (serverId !== page || leaving) return;
   if (blocked) leaveBlocked(page, blocked);
   leaving = true;
-  countBack(page, false);
   nobodyChanged();
   const [, pc, pane, view] = /^#((?:\/pc\/[^/]+)+)\/pane\/([^/]+)(?:\/(terminal))?/.exec(location.hash) ?? [];
   const there = pc?.startsWith(`/pc/${page}`) ? todays(page, pc, decodeURIComponent(pane!), view) : todays(page);
@@ -86,7 +84,6 @@ const stay = async (): Promise<void> => {
   stayed = false;
   const transport = await (await (await pcs).find(page))?.connected();
   if (!transport) return;
-  countBack(page, true);
   // where that fails, the line that says so has to look
   await (await import("./alerts.ts")).stayRegistered(page, transport).finally(() => { tried = true; });
   stayed = true;

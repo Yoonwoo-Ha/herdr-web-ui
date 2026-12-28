@@ -6,10 +6,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { importPublicKey } from "../../../packages/mux/relay-e2ee.ts";
-import { listThisPc } from "../../web/src/lib/account/addThisPc.ts";
 import { AccountService } from "../../../packages/account/service.ts";
 import { memoryAccountStore } from "../../../packages/account/store.ts";
-import { nativeTransport, setTransport } from "../../../next/bridge/lib/transport.ts";
+import { addPc } from "../../../next/bridge/lib/account/manage.ts";
 import { handleRequest } from "../routes/dispatch.ts";
 import { pairingPc } from "./pairing.test-helpers.ts";
 
@@ -17,12 +16,12 @@ const ACCOUNT = "acct_left";
 const closes: (() => Promise<void>)[] = [];
 
 afterEach(async () => {
-  setTransport(nativeTransport);
   for (const close of closes.splice(0)) await close();
 });
 
 async function leftPc() {
   const pc = await pairingPc();
+  pc.account.opensAll = true;
   closes.push(() => pc.close());
   const identity = pc.app.context.services.relay.currentIdentity();
   if (!identity) throw new TypeError("The relay fixture needs its identity");
@@ -39,9 +38,9 @@ async function leftPc() {
   expect(left.status).toBe(204);
   expect(await service.listPcs()).toEqual([]);
   const base = `http://127.0.0.1:${pc.app.port}`;
-  const ownWindow = (input: RequestInfo | URL, init?: RequestInit) => fetch(new URL(String(input), base), { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), origin: base } });
-  setTransport({ ...nativeTransport, fetch: Object.assign(ownWindow, { preconnect: fetch.preconnect }) });
-  return { pc, service, serverId: identity.server_id, entry };
+  const ownWindow = (path: string, body?: object) => fetch(new URL(path, base), body ? { method: "POST", headers: { origin: base, "content-type": "application/json", "x-herdr-machine": "1" }, body: JSON.stringify(body) } : { headers: { origin: base } });
+  const add = async () => addPc(service, store, (await store.get("session"))!, null, ownWindow);
+  return { pc, service, add, serverId: identity.server_id, entry };
 }
 
 test("after the PC left, a PUT without the PC's own proof is refused 409 pc_left and lists nothing", async () => {
@@ -53,9 +52,9 @@ test("after the PC left, a PUT without the PC's own proof is refused 409 pc_left
 });
 
 test("Add this PC on the PC's own window lists it again with the PC's own proof", async () => {
-  const { pc, service, serverId } = await leftPc();
+  const { pc, service, serverId, add } = await leftPc();
 
-  expect(await listThisPc(service, { relistMs: 9 * 60_000 })).toMatchObject({ serverId, account: ACCOUNT });
+  expect(await add()).toBe("done");
 
   expect((await service.listPcs()).map((entry) => entry.server_id)).toEqual([serverId]);
   expect(pc.account.requests.filter((line) => line.startsWith("PUT "))).toEqual([`PUT /v1/pcs/${serverId}`, `PUT /v1/pcs/${serverId}`]);

@@ -40,8 +40,8 @@ they are ([Ovis Mux v1](relay.md#ovis-mux-v1)).
   account in any order.
 - **Every client opens other account PCs directly.** Browsers and phone apps
   all use the same client-direct path (`OtherPcs` and `RelayTransport`,
-  [`apps/web/src/lib/account/browserPcs.ts`](../apps/web/src/lib/account/browserPcs.ts) and
-  [`apps/web/src/lib/relay/otherPcs.ts`](../apps/web/src/lib/relay/otherPcs.ts)) to open other PCs of
+  [`next/bridge/lib/account/browserPcOpen.ts`](../next/bridge/lib/account/browserPcOpen.ts) and
+  [`next/bridge/lib/relay/otherPc.ts`](../next/bridge/lib/relay/otherPc.ts)) to open other PCs of
   the account directly over the relay using the client's registered sign-in key, without proxying
   through the local host. That works even when this PC's own relay is off or not yet in the account.
 
@@ -192,11 +192,9 @@ service no longer rings when a device signs in.
 
 ## What a device remembers of its PCs
 
-The app keeps, per account, a record of the PCs it has opened: by PC relay key, with `since`, `last`
-and `how` (`paired`, `added`, `window` or `none`). It lives in the browser's storage under
-`ovis:seen-pcs:<account>` (the newest 256 PCs) and survives sign-out. The code is
-[`apps/web/src/lib/account/seenPcs.ts`](../apps/web/src/lib/account/seenPcs.ts). This history is for display: deleting it
-does not make an account key new to a PC.
+Up to 0.5.19 the app kept, per account, a record of the PCs it had opened, in the browser's storage under
+`ovis:seen-pcs:<account>`. Newer ones neither read nor write it, and leave it where it is. It was for display: deleting
+it does not make an account key new to a PC.
 
 ### What decides how a PC opens
 

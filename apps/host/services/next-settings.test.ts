@@ -3,14 +3,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NEXT_SHARED_KEYS, pickSharedSettings, preferencesConflict as nextConflict, projectNextSettings, SHARED_PREFERENCE_KEYS, UPDATE_HEADER } from "../../../next/protocol/preferences.ts";
-import { AGENT_DISPLAY_NAMES as NEXT_NAMES, AGENT_PERMISSIONS as NEXT_PERMISSIONS, ALL_USAGE_MACHINES as NEXT_ALL_USAGE, CLAUDE_EFFORTS as NEXT_CLAUDE_EFFORTS, CLAUDE_LAUNCH_MODES as NEXT_CLAUDE_MODES, CODEX_EFFORTS as NEXT_CODEX_EFFORTS, CODEX_LAUNCH_MODES as NEXT_CODEX_MODES, MIN_HC_VERSION as NEXT_MIN_HC, MODEL_CAPABILITIES as NEXT_MODEL_CAPS, MODEL_NAME as NEXT_MODEL_NAME, PERMISSION_ON as NEXT_PERMISSION_ON, SUPPORTED_AGENT_KINDS as NEXT_SUPPORTED } from "../../../next/protocol/settings-agents.ts";
+import { AGENT_DISPLAY_NAMES as NEXT_NAMES, AGENT_PERMISSIONS as NEXT_PERMISSIONS, ALL_USAGE_MACHINES as NEXT_ALL_USAGE, CLAUDE_EFFORTS as NEXT_CLAUDE_EFFORTS, CLAUDE_LAUNCH_MODES as NEXT_CLAUDE_MODES, CODEX_EFFORTS as NEXT_CODEX_EFFORTS, CODEX_LAUNCH_MODES as NEXT_CODEX_MODES, MIN_HC_VERSION as NEXT_MIN_HC, MODEL_NAME as NEXT_MODEL_NAME, PERMISSION_ON as NEXT_PERMISSION_ON, SUPPORTED_AGENT_KINDS as NEXT_SUPPORTED } from "../../../next/protocol/settings-agents.ts";
 import { AGENT_DISPLAY_NAMES } from "../../../packages/protocol/agent-names.ts";
 import { MIN_HC_VERSION } from "../../../packages/protocol/hc-version.ts";
 import { AGENT_PERMISSIONS, CLAUDE_EFFORTS, CLAUDE_LAUNCH_MODES, CODEX_EFFORTS, CODEX_LAUNCH_MODES, MODEL_NAME, PERMISSION_ON } from "../../../packages/protocol/launch-rules.ts";
 import { parsePreferencesConflict, preferencesConflict as hostConflict, SHARED_SETTING_KEYS, sharedPreferencesBody } from "../../../packages/protocol/preferences.ts";
 import { SUPPORTED_AGENT_KINDS } from "../../../packages/protocol/supported-agents.ts";
-import { ALL_USAGE_MACHINES } from "../../../packages/protocol/usage-merge.ts";
-import { launchCapabilities } from "../../web/src/lib/agentLaunchMode.ts";
 import { createAgentModelsHandler } from "../panes/agent-models.ts";
 import { handleAgentSkillsRequest } from "../routes/agent-skills-routes.ts";
 import { statuslineRefusal } from "../../../next/protocol/settings-agents.ts";
@@ -91,11 +89,8 @@ describe("next/protocol/preferences matches the real host contract", () => {
     expect(NEXT_NAMES).toEqual(AGENT_DISPLAY_NAMES);
     expect(NEXT_MODEL_NAME.source).toBe(MODEL_NAME.source);
     expect(NEXT_MIN_HC).toBe(MIN_HC_VERSION);
-    expect(NEXT_ALL_USAGE).toBe(ALL_USAGE_MACHINES);
-    for (const kind of SUPPORTED_AGENT_KINDS) {
-      const real = launchCapabilities(kind), mirrored = NEXT_MODEL_CAPS[kind] ?? { model: false, efforts: [] };
-      expect({ model: mirrored.model, efforts: [...mirrored.efforts] }).toEqual({ model: real.model, efforts: [...real.efforts] });
-    }
+    // as 0.5.19 keeps it (packages/protocol/usage-merge.ts there)
+    expect(NEXT_ALL_USAGE).toBe("*");
 
     const dir = mkdtempSync(join(tmpdir(), "next-skills-contract-"));
     dirs.push(dir);

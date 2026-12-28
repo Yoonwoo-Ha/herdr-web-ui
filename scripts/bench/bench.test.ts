@@ -153,8 +153,9 @@ describe("a run's result", () => {
   });
 
   it("takes --only as a list of dimensions and refuses a name that is none", () => {
-    expect(parseOnly(undefined)).toEqual([...DIMENSIONS]);
-    expect(parseOnly("speed, chat")).toEqual(["chat", "speed"]);
+    expect(parseOnly(undefined)).toEqual(["correctness", "chat"]);
+    expect(parseOnly("chat, correctness")).toEqual(["correctness", "chat"]);
+    expect(() => parseOnly("speed")).toThrow();
     expect(() => parseOnly("fast")).toThrow();
   });
 

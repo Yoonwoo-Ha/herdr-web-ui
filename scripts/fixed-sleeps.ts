@@ -29,7 +29,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { HOME, folders, lineOf, read, repo, stripComments, under } from "./source-scan.ts";
 
-const { web, host, shared, scripts, site, telemetry, integrations, pushRelay, relay, native, hc } = HOME;
+const { web, host, shared, scripts, telemetry, integrations, pushRelay, relay, native, hc } = HOME;
 
 const SLEEP = /\bBun\.sleep(?:Sync)?\s*\(|\b\w+(?:\.\w+)*\.waitForTimeout\s*\(|\bnew Promise(?:<[^>]*>)?\(\s*(?:async\s*)?(?:function\s*)?\(?\s*(\w+)\s*\)?\s*(?:=>)?\s*\{?\s*(?:window\.|globalThis\.)?setTimeout\(\s*(?:\1|\(\s*\)\s*=>\s*\{?\s*\1\s*\(\s*\)\s*;?\s*\}?)\s*,(?!\s*0\s*\))/g;
 const BOUND = /Date\.now\(\)|performance\.now\(\)|[Dd]eadline|\b\w+\s*<=?\s*(?:\d|[A-Z][A-Z0-9_]*\b|\w*(?:[Tt]ries|[Aa]ttempts|[Rr]etries|[Mm]ax|[Ll]imit)\w*)/;
@@ -37,7 +37,7 @@ const BOUND = /Date\.now\(\)|performance\.now\(\)|[Dd]eadline|\b\w+\s*<=?\s*(?:\
 const MARKER = /\/\/\s*fixed wait:\s*\S/;
 
 /** The homes of the roles whose folders the counts of fixed sleeps and marked waits read. */
-const SLEEP_HOMES = [host, web, shared, scripts, site, telemetry, hc];
+const SLEEP_HOMES = [host, web, shared, scripts, telemetry, hc];
 /** Those roles by their names in ratchets/roots.json, which another tree's roots.json keys its folders by. */
 const roleNamed = (home: string): string => Object.keys(HOME).find((role) => HOME[role as keyof typeof HOME] === home)!;
 const SLEEP_ROLES = SLEEP_HOMES.map(roleNamed);
@@ -198,7 +198,7 @@ export const isTurnWaitFile = (file: string, scriptFolders: readonly string[] = 
   file !== `${scripts}/conventions.test.ts` && (/\.test\.[cm]?[jt]sx?$/.test(file)
     || (scriptFolders.some((folder) => file.startsWith(`${folder}/`)) && /\/[^/]*-(?:regression|qa)\.ts$/.test(file)));
 
-export const turnWaitFiles = (): string[] => under([host, web, shared, scripts, site, telemetry, integrations, pushRelay, relay, native, hc], "**/*.{ts,tsx,mjs,js}")
+export const turnWaitFiles = (): string[] => under([host, web, shared, scripts, telemetry, integrations, pushRelay, relay, native, hc], "**/*.{ts,tsx,mjs,js}")
   .filter((file) => isTurnWaitFile(file));
 
 /** Where the bracket opened at `open` closes. */

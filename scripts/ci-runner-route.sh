@@ -19,7 +19,7 @@ set -euo pipefail
 hosted='"ubuntu-24.04"'
 ours='["self-hosted","ovis-linux"]'
 # ci.yml's jobs of a full run after Detect changes, without the two short ones that end it (scripts/ci-runner-route.test.ts)
-run_jobs=23
+run_jobs=16
 # GitHub drops a queued job after a day and ends a hosted one after six hours (the default timeout-minutes, 360)
 queued_job=86400
 hosted_job=21600

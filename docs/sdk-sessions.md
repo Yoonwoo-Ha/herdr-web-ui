@@ -532,7 +532,7 @@ tab and follow the original ID.
 ### Run two independent reviews
 
 The [parallel reviews example](../scripts/parallel-reviews.ts) plans two independent assignments
-for the same agent kind, one for `apps/host` and one for `apps/web/src`. From the root of an
+for the same agent kind, one for `apps/host` and one for `next/client`. From the root of an
 Ovis checkout, preview either plan without contacting a host or spending account usage.
 
 ```sh
@@ -607,7 +607,7 @@ Choose both machine IDs from `machines.list`, then look up each workspace on its
 The script sends instructions only. It does not copy source files or sign-in information between machines.
 
 Preview the two requests offline from an Ovis checkout. Replace the four IDs below with the
-selected destinations. The first reviewer checks `apps/host` and the second checks `apps/web/src`.
+selected destinations. The first reviewer checks `apps/host` and the second checks `next/client`.
 
 ```sh
 bun scripts/remote-reviews.ts claude HOST_PC HOST_WORKSPACE WEB_PC WEB_WORKSPACE

@@ -217,7 +217,7 @@ What keeps that in check:
   any of the traffic, which goes to the relay. What a page shows is in the fragment too: the file a
   tab of its own or a raw file opens, the workspace, pane and file the app's address names, the pane
   a tapped alert opens (`/s/<server_id>/#read=…`, `#ws=…&pane=…&file=…`; a PC's own server keeps
-  them in the query, [`apps/web/src/lib/pageQuery.ts`](../apps/web/src/lib/pageQuery.ts)). An address from an older
+  them in the address itself). An address from an older
   build with them in the query still reaches the host with that page's load (in its request, and as
   the referrer of the files the page loads before the app starts); the app then moves them into
   the fragment, for that entry and any older one Back lands on. A PC's file the app shows is
@@ -230,8 +230,7 @@ app it kept and fetches `app.ovis.sh`'s in the background for the next open
 ([`apps/web/public/sw.js`](../apps/web/public/sw.js)), so a reopen doesn't wait on the host. A new release, a fix
 included, therefore reaches a phone on the open after the one that fetched it. A copy kept more
 than a day ago is not opened first: the host is asked, the copy is used only when it doesn't
-answer. A PC newer than the app reloads the page once onto the host's copy at once (`reloadPage` in
-[`apps/web/src/lib/relay/updateFlow.ts`](../apps/web/src/lib/relay/updateFlow.ts)).
+answer. A PC newer than the app says so on the first page.
 
 To take `app.ovis.sh` out of the picture, [host the app yourself](guide.md#running-your-own-relay).
 
@@ -250,7 +249,7 @@ characters), which the phone lists the PC under, and optionally ranked `direct` 
 (Tailscale first, then private RFC 1918 LAN addresses; never `169.254.*` link-local addresses)
 ([`packages/mux/relay-offer.ts`](../packages/mux/relay-offer.ts)). It sits in the link's fragment, which
 browsers never send to a server, and the app takes it off the address bar before anything else runs
-([`apps/web/src/lib/relay/boot.ts`](../apps/web/src/lib/relay/boot.ts)). Since a PC's `server_id` is worked out from
+([`next/bridge/first.ts`](../next/bridge/first.ts)). Since a PC's `server_id` is worked out from
 its public key, a link whose key doesn't give its `server_id` can't be that PC's: the app refuses it
 every time it's opened or pasted, before any connection, and saves or removes no key
 (`forgedOffer` in [`next/bridge/lib/relay/shellState.ts`](../next/bridge/lib/relay/shellState.ts)). The code is the same kind the Devices group
@@ -849,7 +848,7 @@ scope, `/s/<server_id>/~/api/…`, which that PC's service worker answers
   alone. Until you press **Run scripts** above the page, the host draws it in a frame of its own
   that allows no script (`sandbox=""`), so nothing in the page runs; after the press it writes the
   page into its own document. A tab beside a pane remembers the press for that file in this browser
-  until **Stop scripts** (`apps/web/src/lib/pageScripts.ts`). The host's Content-Security-Policy is the PC's policy for rendered
+  until **Stop scripts** ([`next/client/box/page.tsx`](../next/client/box/page.tsx)). The host's Content-Security-Policy is the PC's policy for rendered
   pages (`pagePolicy(null)`), so the page's inline scripts run once you asked for them, while the
   sandbox's opaque origin keeps it away from the app, its device keys and the relay connection.
   The new screens have their pages drawn by a second script in that same document, always in a frame inside it and
@@ -996,7 +995,7 @@ the phone's own codes are in the table above. The relay service's own close code
 
 What the app on the phone shows when a connection doesn't come up, for the commonest cases
 ([`next/bridge/lib/relay/shellState.ts`](../next/bridge/lib/relay/shellState.ts); every screen's title and words are in
-`apps/web/src/components/relayFailureText.ts` and `apps/web/src/components/RelayShellScreens.tsx`):
+[`next/client/first.tsx`](../next/client/first.tsx) and [`next/client/away.tsx`](../next/client/away.tsx)):
 
 | Screen | When |
 | --- | --- |
@@ -1340,7 +1339,7 @@ plugin; a browser stays on the relay.
 | [`packages/crypto/resume-keys.ts`](../packages/crypto/resume-keys.ts) | resume secrets, keys and the ratchet |
 | [`packages/mux/relay-resume.ts`](../packages/mux/relay-resume.ts) | resume on both ends: the frame buffer, the counts, the parked engine and the phone's attempts |
 | [`apps/host/relay/resume-table.ts`](../apps/host/relay/resume-table.ts) | the PC's resume table: candidates, the window's deadline and the gate; [`resume.ts`](../apps/host/relay/resume.ts) gives it the real cryptography |
-| [`next/bridge/lib/relay/`](../next/bridge/lib/relay) | the browser's end: channel, device key, transport and file loading, for today's screens and the new ones |
-| [`apps/web/src/lib/relay/`](../apps/web/src/lib/relay) | the hosted app: its start, its account and its screens |
+| [`next/bridge/lib/relay/`](../next/bridge/lib/relay) | the browser's end: channel, device key, transport and file loading |
+| [`next/bridge/`](../next/bridge) | the hosted app: its first page, its account and its way to each PC |
 | [`apps/web/public/sw.js`](../apps/web/public/sw.js) | the service worker; in the hosted app it also answers file addresses through the relay |
 | [`scripts/shell-build.ts`](../scripts/shell-build.ts) | the hosted app's build (`bun run build:shell`, into `dist-shell/`) |

@@ -24,7 +24,7 @@ on:
       - 'apps/host/supervisor.ts'
       - 'package.json'
       - 'bun.lock'
-      - 'apps/web/vite.config.ts'
+      - 'next/bridge/vite.config.ts'
       - '.github/workflows/windows-install.yml'
   schedule:
     - cron: '17 3 * * 1'

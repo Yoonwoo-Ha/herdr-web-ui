@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { join, normalize, resolve, sep } from "node:path";
 import { accountServiceOrigin, CSP_DIRECTIVES, DEFAULT_ACCOUNT_SERVICE, IMMUTABLE_CACHE, parseFrameAncestors, REVALIDATE, shellContentSecurityPolicy } from "../../../packages/protocol/web-policy.ts";
 import { GLOBAL_RELAY, REGIONAL_RELAYS } from "../../../packages/protocol/relay-regions.ts";
-import { FIRST, NEW_FIRST, TODAY } from "../../../next/protocol/first.ts";
+import { FIRST } from "../../../next/protocol/first.ts";
 import { ASSETS } from "../platform/entries.ts";
 
 export { accountServiceOrigin, DEFAULT_ACCOUNT_SERVICE, IMMUTABLE_CACHE, parseFrameAncestors, REVALIDATE, shellContentSecurityPolicy };
@@ -183,25 +183,17 @@ export function accountShell(html: string): string {
   return origin === null ? html : html.replace("</head>", `<meta name="ovis-pc-account-service" content="${origin}" />\n</head>`);
 }
 
-/** Whether `/` opens the new screens (next/protocol/first.ts), as this server is told or this build has it. */
-export function newFirst(): boolean {
-  const told = process.env["OVIS_NEW_FIRST"];
-  if (told === "1" || told === "0") return told === "1";
-  return NEW_FIRST;
-}
+/**
+ * The worker of 0.5.19, which answers the first start after an update, keeps the page it gets in the place of its own, once it
+ * has every file that names itself this way, and somebody who goes back to 0.5.19 would find these screens there while the
+ * PC is off, without their files. It cannot have this one, and so keeps its own. To a browser it is a comment.
+ */
+const NOT_KEPT = '<!-- <link href="/assets/not-kept.css"> -->';
 
-/** Either page, with the word that this PC opens the new screens first. It stands before the first script, which asks for it. */
-export const firstPage = (html: string): string => newFirst() ? html.replace("</title>", `</title>\n    <meta name="${FIRST}" content="1" />`) : html;
-
-async function body(file: BunFile, kind: "manifest" | "shell" | null, nextPage: string, origin?: string): Promise<BunFile | string> {
-  if (kind === "manifest" && origin !== undefined) return manifestBody(await file.text(), origin);
-  const name = appName();
-  if (kind === "shell") {
-    const page = accountShell(name ? renameShell(await file.text(), name) : await file.text());
-    return existsSync(nextPage) ? firstPage(page) : page;
-  }
-  if (!name || !kind) return file;
-  return renameManifest(await file.text(), name);
+/** The page of all screens, as this PC names itself and where its account service is. It says that this Ovis has these screens: one that somebody went back to does not (next/client/with-old.ts). */
+async function page(file: string): Promise<string> {
+  const name = appName(), html = await Bun.file(file).text();
+  return accountShell(name ? renameShell(html, name) : html).replace("</title>", `</title>\n    <meta name="${FIRST}" content="1" />`).replace("</body>", `${NOT_KEPT}</body>`);
 }
 
 function encodings(header: string | null | undefined): Array<"br" | "gzip" | "identity"> {
@@ -224,22 +216,14 @@ async function isRegularFile(file: BunFile): Promise<boolean> {
   }
 }
 
-/**
- * The worker of 0.5.19, which answers the first start after an update, keeps the page it gets in the place of its own, once it
- * has every file that names itself this way, and somebody who goes back to 0.5.19 would find these screens there while the
- * PC is off, without their files. It cannot have this one, and so keeps its own. To a browser it is a comment.
- */
-const NOT_KEPT = '<!-- <link href="/assets/not-kept.css"> -->';
-
 /** The web client built into `dist`: this checkout's dist/ unless a server names another (ServerOptions.distDir). */
-export function staticSite(named = DIST_DIR): (pathname: string, acceptEncoding?: string | null, origin?: string, search?: string) => Promise<Response> {
+export function staticSite(named = DIST_DIR): (pathname: string, acceptEncoding?: string | null, origin?: string) => Promise<Response> {
   // absolute once, from where the server started: join() drops a leading "./", and a sibling such as dist-old is not inside
   const dist = resolve(named);
-  // the new client (next/client) is built into dist/next, and its page stands for all its screens
-  const nextPath = join(dist, "next", "index.html");
-  return async (pathname, acceptEncoding, origin, search = "") => {
-    const indexPath = join(dist, "index.html");
-    if (!existsSync(indexPath)) {
+  // the client is built into dist/next, and its page, which stands for all screens, once more beside that (scripts/site-root.ts)
+  const pagePath = join(dist, "index.html"), builtPath = join(dist, "next", "index.html");
+  return async (pathname, acceptEncoding, origin) => {
+    if (!existsSync(pagePath)) {
       return new Response(
         "Ovis server is running, but the browser client has not been built yet.\nRun: bun run build\n",
         { status: 200, headers: { "content-type": "text/plain; charset=utf-8" } },
@@ -266,9 +250,9 @@ export function staticSite(named = DIST_DIR): (pathname: string, acceptEncoding?
           }
           return new Response(null, { status: 406, headers: { vary: "Accept-Encoding", ...cspHeader() } });
         }
-      } else if (candidate !== nextPath && candidate !== indexPath && await isRegularFile(file)) {
-        const kind = pathname === "/manifest.webmanifest" ? "manifest" : null;
-        return new Response(await body(file, kind, nextPath, origin), {
+      } else if (candidate !== builtPath && candidate !== pagePath && await isRegularFile(file)) {
+        const isManifest = pathname === "/manifest.webmanifest", name = appName();
+        return new Response(!isManifest ? file : origin !== undefined ? manifestBody(await file.text(), origin) : name ? renameManifest(await file.text(), name) : file, {
           headers: { "content-type": contentTypeFor(candidate, file), "cache-control": cacheControlFor(pathname), ...cspHeader(origin) },
         });
       }
@@ -280,12 +264,7 @@ export function staticSite(named = DIST_DIR): (pathname: string, acceptEncoding?
     }
     // a sign-in's return carries its code in the address (next/bridge/returned.ts): no cache keeps that page, and nothing may frame it
     const isReturn = pathname === "/callback", headers = { "content-type": "text/html; charset=utf-8", "cache-control": isReturn ? "no-store" : REVALIDATE, ...cspHeader(origin, { allowFrameAncestors: !isReturn }) };
-    // the earlier screens open for what only they have (TODAY)
-    if (!new URLSearchParams(search).has(TODAY) && (newFirst() || !/^\/(?:index\.html)?$/.test(pathname)) && existsSync(nextPath)) {
-      const name = appName(), page = await Bun.file(nextPath).text();
-      return new Response(firstPage(accountShell(name ? renameShell(page, name) : page)).replace("</body>", `${NOT_KEPT}</body>`), { headers });
-    }
-    return new Response(await body(Bun.file(indexPath), "shell", nextPath), { headers });
+    return new Response(await page(pagePath), { headers });
   };
 }
 

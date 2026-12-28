@@ -47,8 +47,6 @@ jobs:
     outputs:
       code: ${{ steps.filter.outputs.code }}
       browser: ${{ steps.filter.outputs.browser }}
-      browser_scripts: ${{ steps.related.outputs.scripts }}
-      browser_parts: ${{ steps.related.outputs.parts }}
       integration: ${{ steps.filter.outputs.integration || steps.queue.outputs.integration }}
       next_only: ${{ steps.filter.outputs.next_only }}
       installer: ${{ steps.filter.outputs.installer }}
@@ -212,16 +210,8 @@ jobs:
           # Only a pull request may skip herdr-core live contract, Rust PTY host and Native macOS session identity, and
           # only when it changes nothing but the client (scripts/ci-server-reach.sh); unset, as in every other event, they run.
           printf '%s\n' "$CHANGED" | bash scripts/ci-server-reach.sh >> "$GITHUB_OUTPUT"
-      # Bun for the next step: a pull request alone says server, and only one that reaches the browser jobs needs it
-      - if: steps.filter.outputs.server != '' && steps.filter.outputs.browser == 'true'
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: ./.github/actions/setup-ci
-        with:
-          cache: none
-      # CI's own run of a pull request leaves the integration tests to the merge queue, and the browser scripts its change
-      # does not relate to (related, below). Where this step says nothing (any other event, a workflow that calls this
-      # one, a failure here) they all run: so the merge queue runs them for every change before it merges, but for one of
+      # CI's own run of a pull request leaves the integration tests to the merge queue. Where this step says
+      # nothing (any other event, a workflow that calls this one, a failure here) they run: so the merge queue runs them for every change before it merges, but for one of
       # next/ alone (filter, above).
       - id: queue
         name: Ask whether the merge queue has let the pull request go
@@ -241,23 +231,8 @@ jobs:
             query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) {
               timelineItems(itemTypes: REMOVED_FROM_MERGE_QUEUE_EVENT, first: 1) { nodes { __typename } }
             } } }')
-          if [ "$removals" != 0 ]; then echo "The merge queue has let #$NUMBER go before: the integration tests and every browser script run"; exit 0; fi
+          if [ "$removals" != 0 ]; then echo "The merge queue has let #$NUMBER go before: the integration tests run"; exit 0; fi
           echo "integration=false" >> "$GITHUB_OUTPUT"
-      # The browser scripts such a run takes: those its change relates to, in as many parts as their time fills
-      # (scripts/ci-browser-select.ts). Where this step says nothing every script runs.
-      - id: related
-        name: Choose the browser scripts the change relates to
-        continue-on-error: true
-        timeout-minutes: 1
-        env:
-          BROWSER: ${{ steps.filter.outputs.browser }}
-          INTEGRATION: ${{ steps.queue.outputs.integration }}
-        run: |
-          if [ "$INTEGRATION" != false ] || [ "$BROWSER" != true ]; then exit 0; fi
-          # the change is this run's merge commit against the base it was made on
-          git rev-parse -q --verify 'HEAD^2' > /dev/null
-          changed=$(git diff --no-renames --name-only 'HEAD^1' HEAD)
-          bun scripts/ci-browser-select.ts <<< "$changed" >> "$GITHUB_OUTPUT"
   windows-install:
     name: Native Windows install
     needs: changes
@@ -783,9 +758,8 @@ jobs:
       - name: Browser regression (UI suites)
         if: needs.changes.outputs.draft != 'true'
         env:
-          # the three parts of ui-regression's desktop flow, one a worker where a host runs three scripts at once; its
-          # terminal, IME and access parts run with the other scripts
-          BROWSER_SCRIPTS: scripts/ui-regression.ts,scripts/ui-queue-regression.ts,scripts/ui-uploads-regression.ts
+          # the page of a PC on a real host and herdr; the hosted shell and the relay run with the other scripts
+          BROWSER_SCRIPTS: scripts/new-screens-regression.ts
           BROWSER_WORKERS: 2
           # the lane builds the client its scripts serve, for them alone: no quality 11 on the entry chunk, half a build's
           # time (scripts/compressed-assets.ts)
@@ -807,13 +781,12 @@ jobs:
   browser-other:
     name: Browser regression (other scripts${{ strategy.job-total > 1 && format(' {0}/{1}', matrix.shard, strategy.job-total) || '' }})
     needs: changes
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.browser != 'false' && needs.changes.outputs.browser_parts != '[]'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.browser != 'false'
     runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.linux) }}
     strategy:
       fail-fast: false
       matrix:
-        # every script in nine parts, or a pull request's own in as many as they fill (Detect changes' related)
-        shard: ${{ fromJSON(needs.changes.outputs.browser_parts || '[1, 2, 3, 4, 5, 6, 7, 8, 9]') }}
+        shard: [1, 2]
     # a wait for a slot counts against it
     timeout-minutes: 50
     env:
@@ -865,14 +838,12 @@ jobs:
         if: needs.changes.outputs.draft != 'true'
         env:
           BROWSER_BUILD_SHELL: '1'
-          # empty: every one
-          BROWSER_SCRIPTS: ${{ needs.changes.outputs.browser_scripts }}
-          BROWSER_EXCLUDE: scripts/ui-regression.ts,scripts/ui-queue-regression.ts,scripts/ui-uploads-regression.ts
+          BROWSER_EXCLUDE: scripts/new-screens-regression.ts
           BROWSER_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           # a hosted runner (4 CPUs) starved at three: all workers went silent together for 14 to 29 s and every failure
           # fell inside those windows (run 48573212176); self-hosted runners keep their own count (CHECK_HOST_BROWSER_WORKERS)
           BROWSER_WORKERS: ${{ runner.environment == 'self-hosted' && '6' || '2' }}
-          # the lane builds the client, the demo and the hosted shell side by side, each only when one of its scripts
+          # the lane builds the client and the hosted shell side by side, each only when one of its scripts
           # reads it and for them alone: no quality 11 on the entry chunk (scripts/compressed-assets.ts)
           OVIS_BUILD_COMPRESSION: fast
         run: bun run check run -- bun scripts/ci-browser-parallel.ts
@@ -912,7 +883,6 @@ jobs:
         env:
           CODE: ${{ needs.changes.outputs.code }}
           BROWSER: ${{ needs.changes.outputs.browser }}
-          BROWSER_PARTS: ${{ needs.changes.outputs.browser_parts }}
           INTEGRATION: ${{ needs.changes.outputs.integration }}
           DRAFT: ${{ needs.changes.outputs.draft }}
           INTEGRATION_RESULT: ${{ needs.integration.result }}
@@ -950,9 +920,7 @@ jobs:
             echo "Browser regression (ui-regression) failed"
             exit 1
           fi
-          # none of the other scripts relates to a pull request's change (browser_parts=[]): their job was skipped, and
-          # again only a skip counts
-          if [ "$BROWSER_OTHER_RESULT" != "$([ "$BROWSER_PARTS" = "[]" ] && echo skipped || echo success)" ]; then
+          if [ "$BROWSER_OTHER_RESULT" != "success" ]; then
             echo "Browser regression (other scripts) failed: it ended as $BROWSER_OTHER_RESULT"
             exit 1
           fi

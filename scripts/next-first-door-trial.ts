@@ -7,12 +7,12 @@
  *
  * It builds that shell for itself. FIRST_DOOR_SHELL=<dir> takes one that is built already.
  *
- * OLD_SHELL=<dir>, the unpacked dist-shell of a release: what that has kept opens here, and the other way round.
+ * It fetches the shell of v0.5.19 (before-shell.ts): what that has kept opens here, and the other way round.
  * SHOTS=1 writes pictures into the output, as base64.
  */
 import "./test-herdr.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, type BrowserContext, type Page } from "playwright-core";
@@ -20,6 +20,7 @@ import { startBunRelay } from "../apps/relay/bun.ts";
 import { FakeAccountService } from "../packages/mux/account-service-fake.ts";
 import { encodeOffer, decodeOffer, type RelayOffer } from "../packages/mux/relay-offer.ts";
 import { appContext } from "./app-context.ts";
+import { BEFORE, unpackBefore } from "./before-shell.ts";
 import { chromePath } from "./chrome-path.ts";
 import { servePagesSite } from "./pages-static.ts";
 import { relayBrowserSocket, relayServerTree } from "./relay-browser-bridge.ts";
@@ -64,10 +65,25 @@ const [desk, laptop] = [await startPc("Desk"), await startPc("Laptop")], running
 let shell = process.env["FIRST_DOOR_SHELL"];
 if (!shell) {
   shell = join(root, "shell");
-  const built = Bun.spawnSync([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "apps/web", "--mode", "shell", "--outDir", shell, "--emptyOutDir", "--bypass-lock", "--logLevel", "warn"], { cwd: repo, env: { ...process.env, OVIS_NEXT_SHELL: "1", OVIS_NEXT_DOOR: "1" }, stdout: "inherit", stderr: "inherit" });
+  const built = Bun.spawnSync([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "next/client", "--config", "next/bridge/shell.vite.config.ts", "--outDir", shell, "--emptyOutDir", "--bypass-lock", "--logLevel", "warn"], { cwd: repo, stdout: "inherit", stderr: "inherit" });
   if (built.exitCode !== 0) throw new Error(`the shell did not build (exit ${built.exitCode})`);
 }
-const now = servePagesSite(shell, 0), old = process.env["OLD_SHELL"] ? servePagesSite(process.env["OLD_SHELL"], 0) : null;
+/** The shell of v0.5.19 as it was published; three tries, as the network of a runner may fail once. */
+async function oldShell(): Promise<string> {
+  const archive = join(root, "dist-shell.tar.gz"), into = join(root, "old");
+  mkdirSync(into);
+  for (let left = 2; ; left -= 1) {
+    try {
+      const answer = await fetch(`https://github.com/ovis-sh/ovis/releases/download/${BEFORE.tag}/dist-shell.tar.gz`, { signal: AbortSignal.timeout(60_000) });
+      if (!answer.ok) throw new Error(`the shell of ${BEFORE.tag}: ${answer.status}`);
+      await Bun.write(archive, await answer.arrayBuffer());
+      break;
+    } catch (error) { if (left === 0) throw error; console.warn(error); }
+  }
+  unpackBefore(archive, into);
+  return into;
+}
+const now = servePagesSite(shell, 0), old = servePagesSite(await oldShell(), 0);
 let site = now, carries = false, edits = false, changed = 0, sockets = 0;
 // what a route below does not answer finds no address: a browser asks for where it was sent on to by itself
 const browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"] });
@@ -79,8 +95,8 @@ async function device(more: Parameters<typeof browser.newContext>[0] = {}): Prom
     const { pathname, search } = new URL(route.request().url());
     sent.push(pathname + search);
     // the client of the release stands beside this one, as a build carries it
-    const isBefore = carries && old && (/^\/s\/[^/]+\/before\/$/.test(pathname) || !(await fetch(`http://127.0.0.1:${site.port}${pathname}`, { method: "HEAD" })).ok);
-    const answer = await fetch(`http://127.0.0.1:${isBefore ? old!.port : site.port}${isBefore ? pathname.replace("/before/", "/") : pathname}${search}`, { redirect: "manual" });
+    const isBefore = carries && (/^\/s\/[^/]+\/before\/$/.test(pathname) || !(await fetch(`http://127.0.0.1:${site.port}${pathname}`, { method: "HEAD" })).ok);
+    const answer = await fetch(`http://127.0.0.1:${isBefore ? old.port : site.port}${isBefore ? pathname.replace("/before/", "/") : pathname}${search}`, { redirect: "manual" });
     const bytes = Buffer.from(await answer.arrayBuffer()), isPage = answer.headers.get("content-type")?.includes("text/html");
     await route.fulfill({ status: answer.status, headers: Object.fromEntries(answer.headers), body: carries && isPage && !isBefore ? bytes.toString().replace("<head>", '<head><meta name="ovis-before" content="1">') : bytes });
   });
@@ -429,7 +445,7 @@ try {
   await later.app.stop();
   note("a page of app.ovis.sh older than a PC goes for the page of now once, and an app that the PC takes no more is told to be updated");
 
-  if (old) {
+  {
     const kept = await device({ viewport: { width: 1300, height: 900 }, isMobile: false, hasTouch: false }), offer = await desk.offer();
     site = old;
     await kept.page.goto(links(offer));
@@ -510,7 +526,7 @@ try {
   for (const pc of running) await pc.app.stop();
   await relay.stop();
   await now.stop(true);
-  await old?.stop(true);
+  await old.stop(true);
   rmSync(root, { recursive: true, force: true });
 }
 process.exit(0);

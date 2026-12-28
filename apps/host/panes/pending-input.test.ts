@@ -1,6 +1,5 @@
 import { describe, expect, it } from "bun:test";
 import { MAX_PENDING_PER_OWNER, MAX_PENDING_PER_PANE, PendingInputs, PendingInputError, samePendingIdentity, type PendingIdentity } from "./pending-input.ts";
-import { PendingMessageStore } from "../../web/src/lib/pendingMessages.ts";
 
 describe("pending target identity", () => {
   const identity: PendingIdentity = { agent: "claude", terminalId: "t1", session: null, processPid: 12, processBirth: 100_000, omoSession: null };
@@ -98,11 +97,9 @@ describe("bridge pending input", () => {
     expect(queue.next("p1")).toBe(next);
   });
 
-  it("holds a message with no reason only when its sender asked for the hold, and the page tells the two kinds apart by that for the copy's whole life", () => {
+  it("holds a message with no reason only when its sender asked for the hold", () => {
     let id = 0;
-    const data = new Map<string, string>();
-    const page = new PendingMessageStore(() => ({ getItem: (key) => data.get(key) ?? null, setItem: (key, value) => { data.set(key, value); }, removeItem: (key) => { data.delete(key); } }));
-    const queue = new PendingInputs<string, string>((owner, pane, messages, removed) => page.publish(pane, messages, removed ?? [], owner), () => 1_000, 100, () => `pending-${++id}`);
+    const queue = new PendingInputs<string, string>(() => undefined, () => 1_000, 100, () => `pending-${++id}`);
     const identity: PendingIdentity = { agent: "claude", terminalId: "t1", session: null };
     const fault = { code: "agent_blocked", message: "The agent is waiting for an answer in the terminal" };
     const asked = queue.enqueue("a", "asked", 1, "hold me", "lease", identity, true);
@@ -118,17 +115,11 @@ describe("bridge pending input", () => {
     expect(queue.claim(refused, false)).toBe(true);
     queue.settle(refused, fault);
     for (const item of [lost, one, pane, refused]) expect([item.message.text, item.message.state, typeof item.message.error?.code]).toEqual([item.message.text, "held", "string"]);
-    const panes = ["asked", "lost", "one", "pane", "refused"];
-    const shown = (read: (pane: string) => unknown) => Object.fromEntries(panes.map((each) => [each, read(each)]));
-    expect(shown((each) => page.read(each)[0]?.heldByRequest === true)).toEqual({ asked: true, lost: false, one: false, pane: false, refused: false });
     expect(queue.claim(asked, false)).toBe(true);
     queue.settle(asked, fault);
     expect(asked.message).toMatchObject({ state: "held", error: fault });
-    expect(page.read("asked")[0]).toMatchObject({ state: "held", heldByRequest: true, error: fault });
     queue.close("a");
     expect(asked.message).toMatchObject({ state: "held", error: fault });
-    page.suspendScope("a");
-    expect(shown((each) => page.read(each)[0]?.state)).toEqual({ asked: "held", lost: "uncertain", one: "uncertain", pane: "uncertain", refused: "uncertain" });
   });
   it("stamps a try with this PC's clock as it goes out, and drops the stamp once the message waits again", () => {
     const f = fixture(), item = f.enqueue(1);
@@ -252,26 +243,14 @@ describe("bridge pending input", () => {
     expect(f.queue.discard(item)).toBe(false);
     expect(f.queue.outcome("a", "p1", item.message.id)).toBe("sent");
   });
-  it("regression: shares one resend outcome across stale cross-tab reads", async () => {
+  it("regression: shares one resend outcome between two tabs that send the same copy", async () => {
     const f = fixture();
-    let finish!: (value: { ok: boolean }) => void;
-    const completion = new Promise<{ ok: boolean }>((resolve) => { finish = resolve; });
-    const submitted: string[] = [];
-    const submit = () => { submitted.push("copy-id"); return completion; };
-    let saved = JSON.stringify({ messages: [{ id: "copy-id", request_id: 1, text: "text", state: "held", created_at: "2026-10-14T00:00:00Z" }] });
-    const snapshot = saved;
-    const port = { getItem: () => snapshot, setItem: (_key: string, raw: string) => { saved = raw; }, removeItem: () => {} };
-    const a = new PendingMessageStore(() => port), b = new PendingMessageStore(() => port);
-    // A read, B read, A write, B write: localStorage cannot make this claim atomic.
-    const firstCopy = a.read("p")[0]!, secondCopy = b.read("p")[0]!;
-    a.begin("p", firstCopy.id); b.begin("p", secondCopy.id);
-    expect(a.unconfirm("p", firstCopy.id)).toBe(true);
-    expect(b.unconfirm("p", secondCopy.id)).toBe(true);
-    const first = f.queue.resend("p", firstCopy.id, firstCopy.text, submit);
-    const second = f.queue.resend("p", secondCopy.id, secondCopy.text, submit);
+    const completion = Promise.withResolvers<{ ok: boolean }>(), submitted: string[] = [];
+    const submit = () => { submitted.push("copy-id"); return completion.promise; };
+    const sends = [f.queue.resend("p", "copy-id", "text", submit), f.queue.resend("p", "copy-id", "text", submit)];
     await Promise.resolve();
-    finish({ ok: true });
-    expect(await Promise.all([first, second])).toEqual([{ ok: true }, { ok: true }]);
+    completion.resolve({ ok: true });
+    expect(await Promise.all(sends)).toEqual([{ ok: true }, { ok: true }]);
     expect(submitted).toEqual(["copy-id"]);
   });
   it("control: retains refused outcomes and rejects a different message for the same resend id", async () => {

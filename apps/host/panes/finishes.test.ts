@@ -2,18 +2,15 @@ import { expect, it, spyOn } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentStatus, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
-import machines from "../../web/site/demo/fixtures/machines.json";
 import * as coreRuntime from "../herdr-core/runtime.ts";
 import { CompletionTracker } from "./completion.ts";
 import { Finishes, finishHerdrIdentity, herdrLifetime } from "./finishes.ts";
 import { LaunchedAgents } from "./launched-agents.ts";
-import { shownStatus } from "../../web/src/lib/sidebarOrder.ts";
 import { withTempDir } from "../../../packages/protocol/fs-test-helpers.ts";
 
 function snapshot(status: AgentStatus): SessionSnapshot {
-  const fixture = machines.machines[0]!.snapshot!;
-  return { ...fixture, panes: [{ ...fixture.panes[0]!, pane_id: "p", agent: "codex", agent_status: status }],
-    agents: [{ ...fixture.agents[0]!, pane_id: "p", agent: "codex", agent_status: status, state_change_seq: 5 }] };
+  const at = { pane_id: "p", terminal_id: "term_1", workspace_id: "w1", tab_id: "w1:t1", focused: true, cwd: "/tmp/shop", foreground_cwd: "/tmp/shop", agent: "codex", agent_status: status, revision: 2 } as const;
+  return { version: "0.9.3", protocol: 22, focused_workspace_id: "w1", focused_tab_id: "w1:t1", focused_pane_id: "p", workspaces: [], tabs: [], layouts: [], panes: [at], agents: [{ ...at, state_change_seq: 5 }] };
 }
 
 it("counts the completion tracker's displayed DONE with an unchanged herdr sequence", async () => {
@@ -71,7 +68,6 @@ it("dates a resync-observed turn before a held refresh resolves over its complet
   const read = await refresh;
   expect(next.finish_id).toBe(opened.finish_id + 1);
   expect(read.panes[0]?.finish_id).toBe(next.finish_id);
-  expect(shownStatus(read.panes[0]!, { p: opened.finish_id })).toBe("done");
 });
 
 it("does not replay a stale resync WORKING over a pane in the newer exclusions", () => {

@@ -14,7 +14,7 @@ const BLOCKED: readonly (readonly [string, string])[] = [
 ];
 
 export const words: SettingsWords = {
-  close: "設定を閉じる", back: "設定に戻る", otherSettings: "その他の設定",
+  close: "設定を閉じる", back: "設定に戻る",
   watchOnly: "このデバイスは閲覧専用です。すべてのデバイスに共通の設定は、ここでは変更できません。",
   saveFailed: "まだサーバーに保存されていません。このページを再読み込みするか閉じると、変更が失われることがあります。",
   saving: "変更をサーバーに送信しています…", retry: "再試行", discard: "破棄", reload: "アプリを再読み込み",

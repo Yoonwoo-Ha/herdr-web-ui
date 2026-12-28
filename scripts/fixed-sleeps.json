@@ -1,16 +1,5 @@
 {
   "scripts/android-ime-regression.ts": 1,
-  "scripts/chat-size-regression.ts": 5,
-  "scripts/droplet-regression.ts": 4,
-  "scripts/mobile-viewport-regression.ts": 1,
-  "scripts/output-browser-qa.ts": 4,
-  "scripts/prompt-dock-demo-regression.ts": 1,
-  "scripts/terminal-command-backspace-regression.ts": 3,
-  "scripts/terminal-copy-regression.ts": 14,
-  "scripts/terminal-input-regression.ts": 8,
-  "scripts/terminal-pinch-regression.ts": 5,
-  "scripts/ui-composer-regression.ts": 11,
-  "scripts/ui-workspaces-regression.ts": 2,
   "apps/host/attach-held.contract.test.ts": 5,
   "apps/host/herdr-host/collector.ts": 1,
   "apps/host/services/updates/herdr-update.test.ts": 1,
@@ -23,6 +12,5 @@
   "apps/host/submit.contract.test.ts": 1,
   "apps/host/services/access/tailscale.test.ts": 1,
   "apps/host/services/updates/updater.test.ts": 1,
-  "apps/web/src/lib/pluginRun.ts": 1,
   "apps/host/panes/prompt-answer.ts": 1
 }

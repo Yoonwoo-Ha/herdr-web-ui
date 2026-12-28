@@ -26,7 +26,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Locator, Page } from "playwright-core";
 import { agentPrompt, layoutSetSplitRatio, paneRead, paneSendKeys, paneSendText, paneSplit, sessionSnapshot, workspaceClose, workspaceCreate } from "../apps/host/herdr/client.ts";
-import { ensureNewClient } from "./built-client.ts";
+import { ensureBuiltClient } from "./built-client.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
 import { isAgentAtRest, isAgentBusy } from "../packages/protocol/agent-status.ts";
 import { AGENT_KINDS, agentProfile, type AgentKind, type AgentProfile } from "./send-conformance/agents.ts";
@@ -393,7 +393,7 @@ const results: CaseResult[] = [];
 const versions: Record<string, string> = {};
 let outDir = "";
 
-await withLiveBrowser({ tempPrefix: "ovis-send-conformance-", ensureClient: () => ensureNewClient("send-conformance"), args: ["--no-sandbox", "--accept-lang=en-US"] }, async (live) => {
+await withLiveBrowser({ tempPrefix: "ovis-send-conformance-", ensureClient: () => ensureBuiltClient("send-conformance"), args: ["--no-sandbox", "--accept-lang=en-US"] }, async (live) => {
   const { root } = live;
   origin = live.origin;
   // never the run's own temporary folder, which the harness deletes before the path is printed

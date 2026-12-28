@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assetsFor, ensureBuiltClient, hasNewScreens, runClientDir } from "./built-client.ts";
+import { assetsFor, ensureBuiltClient, runClientDir } from "./built-client.ts";
 
 const made: string[] = [];
 afterEach(() => { for (const path of made.splice(0)) rmSync(path, { recursive: true, force: true }); });
@@ -17,7 +17,7 @@ const git = (root: string, ...args: string[]): string => {
   return result.stdout.trim();
 };
 
-const SHELL = '<!doctype html><script type="module" crossorigin src="/assets/index-1.js"></script>';
+const SHELL = '<!doctype html><script type="module" crossorigin src="/next/assets/index-1.js"></script>';
 
 /** A checkout whose `vite` writes a shell naming its entry bundle, and the bundle, into --outDir, and counts its runs. */
 function checkout(): { root: string; runs: () => number } {
@@ -44,10 +44,10 @@ if (process.env.FIXTURE_BUILD_HANGS) {
   fs.writeFileSync(process.env.FIXTURE_BUILD_HANGS, String(process.pid));
   setInterval(() => fs.writeFileSync(out + "/partial", String(Date.now())), 50);
 }
-const out = process.argv[process.argv.indexOf("--outDir") + 1];
-fs.mkdirSync(out + "/assets", { recursive: true });
-fs.writeFileSync(out + "/index.html", ${JSON.stringify(SHELL)});
-fs.writeFileSync(out + "/assets/index-1.js", "export {};\\n");
+const next = process.argv[process.argv.indexOf("--outDir") + 1], out = require("node:path").dirname(next);
+fs.mkdirSync(next + "/assets", { recursive: true });
+for (const dir of [out, next]) fs.writeFileSync(dir + "/index.html", ${JSON.stringify(SHELL)});
+fs.writeFileSync(next + "/assets/index-1.js", "export {};\\n");
 fs.writeFileSync(out + "/sw.js", "");
 fs.writeFileSync(out + "/manifest.webmanifest", "{}");
 `);
@@ -58,9 +58,9 @@ fs.writeFileSync(out + "/manifest.webmanifest", "{}");
 
 /** A complete client in `dist`, as a build leaves it: the shell, its bundle, the service worker and the manifest. */
 function client(dist: string, revision: string): void {
-  mkdirSync(join(dist, "assets"), { recursive: true });
-  writeFileSync(join(dist, "index.html"), SHELL);
-  writeFileSync(join(dist, "assets", "index-1.js"), "");
+  mkdirSync(join(dist, "next", "assets"), { recursive: true });
+  for (const dir of [dist, join(dist, "next")]) writeFileSync(join(dir, "index.html"), SHELL);
+  writeFileSync(join(dist, "next", "assets", "index-1.js"), "");
   writeFileSync(join(dist, "sw.js"), "");
   writeFileSync(join(dist, "manifest.webmanifest"), "{}");
   writeFileSync(join(dist, "build.json"), JSON.stringify({ revision, dirty: false, version: "0.0.0" }));
@@ -100,16 +100,6 @@ describe("ensureBuiltClient", () => {
     expect(await ensureBuiltClient("named", { root, env: fixtureEnv({ OVIS_ASSETS: root }), tmp: temp("ovis-built-client-tmp-") })).toBe(join(root, "dist"));
     expect(runs()).toBe(0);
   }, 60_000);
-
-  it("takes a client for one with the new screens only where every bundle their page names is there", () => {
-    const dist = temp("ovis-built-client-next-"), bundle = join(dist, "next", "assets", "index-1.js");
-    expect(hasNewScreens(dist)).toBe(false);
-    mkdirSync(join(dist, "next", "assets"), { recursive: true });
-    writeFileSync(join(dist, "next", "index.html"), SHELL.replace("/assets/", "/next/assets/"));
-    expect(hasNewScreens(dist)).toBe(false);
-    writeFileSync(bundle, "");
-    expect(hasNewScreens(dist)).toBe(true);
-  });
 
   it("refuses a named client without the service worker or the manifest a build always writes", async () => {
     for (const missing of ["sw.js", "manifest.webmanifest"]) {

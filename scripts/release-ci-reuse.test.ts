@@ -720,9 +720,9 @@ describe("ci.yml", () => {
     // next_only: a pull request's own run and a merge queue run alone say it, for a change to next/ alone
     const met = [undefined, "needs.changes.outputs.covered == ''", "needs.changes.outputs.covered == '' && needs.changes.outputs.next_only != 'true'",
       "needs.changes.outputs.code == 'true' && needs.changes.outputs.server != 'false' && needs.changes.outputs.next_only != 'true'", "needs.changes.outputs.code == 'true'", "needs.changes.outputs.code == 'true' && needs.changes.outputs.browser != 'false'", "needs.changes.outputs.code == 'true' && needs.changes.outputs.server != 'false'", "always()",
-      // only a pull request's own run has a list of parts; it and a merge queue run may leave the integration tests out
+      // a pull request's own run and a merge queue run may leave the integration tests out
       "needs.changes.outputs.code == 'true' && needs.changes.outputs.integration != 'false'",
-      "needs.changes.outputs.code == 'true' && needs.changes.outputs.browser != 'false' && needs.changes.outputs.browser_parts != '[]'"];
+      "needs.changes.outputs.code == 'true' && needs.changes.outputs.browser != 'false'"];
     const conditional = Object.entries(ci.jobs).filter(([, job]) => !met.includes(job.if)).map(([id, job]) => `${id}: ${job.if}`);
     expect(conditional, "A push run of main may skip these jobs, and a skipped job is not a passed one: a Release run would then never take main's run. Give the job a condition a push always meets, or teach scripts/release-ci-reuse.ts which jobs a push run skips").toEqual([]);
     expect(ci.jobs["changes"]!.if).toBeUndefined();
@@ -824,12 +824,11 @@ describe("ci.yml", () => {
     // only a merge_group run lets a test that passes when run again pass its job; main's push run and a Release run
     // are both strict, so one may stand for the other
     "scripts/queue-flakes.ts", "scripts/queue-flakes.test.ts", "scripts/ci-browser-parallel.test.ts",
+    // only CI's own run of a pull request leaves the integration tests out; main's push run and a Release run take them all
+    "scripts/ci-browser-reach.test.ts",
     // only CI's own push run of main looks for the merge queue run that covers it; a Release run's own ci.yml finds none
     // and validates in full, and a release never takes a covered push run (scripts/release-ci-reuse.ts)
     "scripts/ci-queue-covered.ts", "scripts/ci-queue-covered.test.ts",
-    // only CI's own run of a pull request leaves the integration tests and browser scripts out; main's push run and a
-    // Release run take them all
-    "scripts/ci-browser-select.test.ts",
     // the test of full-ci.yml, which calls ci.yml and is no run a release could take
     "scripts/full-ci-workflow.test.ts",
   ];
@@ -893,9 +892,9 @@ describe("ci.yml", () => {
       git("commit", "-q", "-m", "a unit test");
       expect(await decided({ EVENT_NAME: "pull_request", PR_DRAFT: "false", BASE_SHA: moved })).toBe("draft=false\ncode=true\nbrowser=false\nserver=true\n");
       const tested = git("rev-parse", "HEAD");
-      mkdirSync(join(dir, "apps/web/src"), { recursive: true });
-      writeFileSync(join(dir, "apps/web/src/App.tsx"), "export {};\n");
-      git("add", "apps/web/src/App.tsx");
+      mkdirSync(join(dir, "packages/terminal"), { recursive: true });
+      writeFileSync(join(dir, "packages/terminal/keys.ts"), "export {};\n");
+      git("add", "packages/terminal/keys.ts");
       git("commit", "-q", "-m", "client code");
       expect(await decided({ EVENT_NAME: "pull_request", PR_DRAFT: "false", BASE_SHA: tested })).toBe("draft=false\ncode=true\nbrowser=true\nserver=false\n");
       expect(await decided({ EVENT_NAME: "pull_request", PR_DRAFT: "false", BASE_SHA: moved })).toBe("draft=false\ncode=true\nbrowser=true\nserver=true\n");
@@ -914,11 +913,11 @@ describe("ci.yml", () => {
         git("commit", "-q", "-m", "another pull request, merged meanwhile");
         git("merge", "-q", "--no-ff", "-m", "the run's merge commit", branch);
       };
-      merged("unit-test-only", "apps/host/other.test.ts", "apps/web/src/Other.tsx");
+      merged("unit-test-only", "apps/host/other.test.ts", "packages/terminal/other.ts");
       expect(await decided({ EVENT_NAME: "pull_request", PR_DRAFT: "false", BASE_SHA: seen })).toBe("draft=false\ncode=true\nbrowser=false\nserver=true\n");
-      merged("docs-only", "docs/other.md", "apps/web/src/Another.tsx");
+      merged("docs-only", "docs/other.md", "packages/terminal/another.ts");
       expect(await decided({ EVENT_NAME: "pull_request", PR_DRAFT: "false", BASE_SHA: seen })).toBe("draft=false\ncode=false\nbrowser=true\nserver=true\n");
-      merged("client-code", "apps/web/src/Mine.tsx", "docs/theirs.md");
+      merged("client-code", "packages/terminal/mine.ts", "docs/theirs.md");
       expect(await decided({ EVENT_NAME: "pull_request", PR_DRAFT: "false", BASE_SHA: seen })).toBe("draft=false\ncode=true\nbrowser=true\nserver=false\n");
 
       // A merge queue run leaves the old Ovis's tests out for a change to next/ alone, and takes everything
@@ -937,9 +936,9 @@ describe("ci.yml", () => {
       expect(await queued(old)).toBe(LEFT_OUT);
       for (const base of ["", "a".repeat(40), git("rev-parse", "HEAD")]) expect(await queued(base)).toBe(ALL);
       for (const event of ["push", "schedule", "workflow_dispatch"]) expect(await decided({ EVENT_NAME: event, PR_DRAFT: "", BASE_SHA: "", QUEUE_BASE: old })).toBe(ALL);
-      // so does the pull request's own run, by the base it was made on
+      // so does the pull request's own run, by the base it was made on, but for the browser scripts, which open the client
       const own = (BASE_SHA: string): Promise<string> => decided({ EVENT_NAME: "pull_request", PR_DRAFT: "false", BASE_SHA });
-      expect(await own(old)).toBe("draft=false\nintegration=false\nnext_only=true\ncode=true\nbrowser=false\nserver=true\n");
+      expect(await own(old)).toBe("draft=false\nintegration=false\nnext_only=true\ncode=true\nbrowser=true\nserver=true\n");
       expect(await own(git("rev-parse", `${old}^`))).not.toContain("next_only");
       for (const beside of ["package.json", "bun.lock", ".github/workflows/ci.yml", "apps/host/next.ts", "docs/next/a.md"]) expect(await queued(put("next/server/list.ts", beside)), beside).toBe(ALL);
       // next/bridge/lib/ is built into the old Ovis's page too, so a change to it takes all of that one's tests

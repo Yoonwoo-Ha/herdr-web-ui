@@ -61,7 +61,9 @@ function actions(runs: Record<number, Job[]>, lists: List[] = ["in_progress"], u
   return dir;
 }
 
-const pull = { EVENT_NAME: "pull_request", HEAD_REPO: repo, HOSTED_LIMIT: "48", GITHUB_RUN_ID: "500" };
+/** The jobs of one run, and a limit that two runs fit under with two jobs to spare. */
+const RUN = Number(/^run_jobs=(\d+)$/m.exec(readFileSync(script, "utf8"))![1]), SPARE = 2;
+const pull = { EVENT_NAME: "pull_request", HEAD_REPO: repo, HOSTED_LIMIT: String(2 * RUN + SPARE), GITHUB_RUN_ID: "500" };
 /** What heartbeat.sh wrote when it saw one of our runners online that long ago. */
 const seen = (secondsAgo: number): string => String(Math.floor(Date.now() / 1000) - secondsAgo);
 function route(env: Record<string, string>, path = script) {
@@ -81,13 +83,13 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
   it("takes GitHub's machines while this run's jobs fit under the limit, and ours over it", () => {
     for (const event of [pull, { ...pull, EVENT_NAME: "push", HEAD_REPO: "" }]) {
       expect(linux({ ...event, FAKE_GH: actions({}) })).toBe(github);
-      expect(linux({ ...event, FAKE_GH: actions({ 1: running(20), 2: waiting(5) }) })).toBe(github);
-      expect(linux({ ...event, FAKE_GH: actions({ 1: running(20), 2: waiting(6) }) })).toEqual(ours);
+      expect(linux({ ...event, FAKE_GH: actions({ 1: running(RUN + SPARE - 5), 2: waiting(5) }) })).toBe(github);
+      expect(linux({ ...event, FAKE_GH: actions({ 1: running(RUN + SPARE - 5), 2: waiting(6) }) })).toEqual(ours);
     }
   });
 
   it("counts GitHub's Windows and macOS machines, and no job that holds none of them", () => {
-    const held = [...running(21), ...running(2, ["windows-latest"]), ...waiting(3, ["macos-15"])];
+    const held = [...running(RUN + SPARE - 4), ...running(2, ["windows-latest"]), ...waiting(3, ["macos-15"])];
     const free = [...running(12, ours), ...waiting(3, ours), ...running(4, [github], 7 * 3600), ...waiting(4, [github], 90_000), ...jobs(4, "completed"), ...jobs(4, "waiting"), ...running(4, [])];
     expect(linux({ ...pull, FAKE_GH: actions({ 1: [...held, ...free] }) })).toEqual(ours);
     expect(linux({ ...pull, FAKE_GH: actions({ 1: [...held.slice(1), ...free] }) })).toBe(github);
@@ -97,7 +99,7 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
   });
 
   it("counts a hosted job until GitHub's own six hours, in a run last updated before it began to wait", () => {
-    const full = (minutes: number, updatedAgo = 30) => actions({ 1: [...running(25), ...running(1, ["macos-15"], minutes * 60)] }, ["in_progress"], updatedAgo);
+    const full = (minutes: number, updatedAgo = 30) => actions({ 1: [...running(RUN + SPARE), ...running(1, ["macos-15"], minutes * 60)] }, ["in_progress"], updatedAgo);
     expect(linux({ ...pull, FAKE_GH: full(75) })).toEqual(ours);
     expect(linux({ ...pull, FAKE_GH: full(355) })).toEqual(ours);
     expect(linux({ ...pull, FAKE_GH: full(7 * 60) })).toBe(github);
@@ -139,10 +141,10 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
   });
 
   it("reads a run once however many of GitHub's lists name it, and one that only the newest runs show", () => {
-    const FAKE_GH = actions({ 1: running(25) }, ["in_progress", "queued", "newest"]);
+    const FAKE_GH = actions({ 1: running(RUN + SPARE) }, ["in_progress", "queued", "newest"]);
     expect(linux({ ...pull, FAKE_GH })).toBe(github);
     expect(jobReads(FAKE_GH)).toHaveLength(1);
-    expect(linux({ ...pull, FAKE_GH: actions({ 1: running(26) }, ["newest"]) })).toEqual(ours);
+    expect(linux({ ...pull, FAKE_GH: actions({ 1: running(RUN + SPARE + 1) }, ["newest"]) })).toEqual(ours);
   });
 
   it("obeys CI_HOSTED_LIMIT: 0 is always ours and 999 always GitHub, and refuses anything but a number", () => {
