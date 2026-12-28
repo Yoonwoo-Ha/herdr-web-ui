@@ -1,6 +1,6 @@
 name: Release validation
 # The verdict job names which CI validated the commit, and release.yml's publish job refuses
-# to tag without that name. The render check can veto a release, but cannot validate one.
+# to tag without that name. The render check can veto a release, by a slowdown or where it measured nothing, but cannot validate one.
 on:
   workflow_call:
     inputs:
@@ -167,12 +167,13 @@ jobs:
     name: Terminal render performance
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    # Setup and measurement trouble are diagnostic. Only an explicit slowdown can veto CI's verdict.
+    # The verdict reads its two answers: a slowdown vetoes, and so does no measurement, which is what a terminal that never draws looks like.
     continue-on-error: true
     permissions:
       contents: read
     outputs:
       regressed: ${{ steps.measure.outputs.regressed }}
+      measured: ${{ steps.measure.outputs.measured }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -220,8 +221,12 @@ jobs:
           bun install --frozen-lockfile
           bun run build
           chrome=$(bash scripts/ci-chromium.sh)
-          code=0
-          CHROME_PATH="$chrome" DEBUG=pw:browser bun scripts/render-bench.ts dist "${beside[@]}" || code=$?
+          # 0 and 3 are measurements. Anything else may be this machine's trouble for once, so it is measured once more
+          for try in 1 2; do
+            code=0
+            CHROME_PATH="$chrome" DEBUG=pw:browser bun scripts/render-bench.ts dist "${beside[@]}" || code=$?
+            case "$code" in 0|3) echo 'measured=true' >> "$GITHUB_OUTPUT"; break ;; esac
+          done
           if [ "$code" = 3 ]; then
             echo 'regressed=true' >> "$GITHUB_OUTPUT"
           fi
@@ -233,7 +238,7 @@ jobs:
             '| Scene | Metric | Baseline median | Candidate median | Ratio |' \
             '| --- | --- | ---: | ---: | ---: |' \
             '| Inconclusive | No comparison | — | — | — |' \
-            '' 'Render benchmark could not run; see the job log.' | tee -a "$GITHUB_STEP_SUMMARY"
+            '' 'Render benchmark could not run, so the commit is not validated; see the job log, and run this job again where the machine was at fault.' | tee -a "$GITHUB_STEP_SUMMARY"
   # The oldest release whose compiled server updates itself, installed and upgraded to this commit through its own
   # updater and launcher (scripts/upgrade-probe.ts): the verdict withholds validation unless the new server answers. Before
   # it, the newest release's source install does the same on the oldest Bun it runs on (scripts/source-upgrade-probe.ts).
@@ -280,10 +285,15 @@ jobs:
           REUSE_RUN: ${{ needs.reuse.outputs.run }}
           REVALIDATE: ${{ inputs.revalidate }}
           RENDER_REGRESSED: ${{ needs.render.outputs.regressed }}
+          RENDER_MEASURED: ${{ needs.render.outputs.measured }}
           UPGRADE_RESULT: ${{ needs.upgrade.result }}
         run: |
           if [ "$RENDER_REGRESSED" = true ]; then
             echo '::error::Terminal rendering is over its limit or regressed against the previous published release; see the render performance summary.' >&2
+            exit 1
+          fi
+          if [ "$RENDER_MEASURED" != true ]; then
+            echo '::error::Not validated: terminal rendering was not measured; see the render job, and run it again where the machine was at fault.' >&2
             exit 1
           fi
           if [ "$UPGRADE_RESULT" != success ]; then

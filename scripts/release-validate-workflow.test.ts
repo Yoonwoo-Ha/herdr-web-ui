@@ -68,7 +68,7 @@ describe("release-validate.yml", () => {
     expect(carrying(wrapper)).toEqual(["reuse", "fast", "render"]);
     expect(reuse["continue-on-error"]).toBe(true);
     expect(fast["continue-on-error"]).toBe(true);
-    expect(render.outputs).toEqual({ regressed: "${{ steps.measure.outputs.regressed }}" });
+    expect(render.outputs).toEqual({ regressed: "${{ steps.measure.outputs.regressed }}", measured: "${{ steps.measure.outputs.measured }}" });
     expect(JSON.stringify(verdict)).not.toContain("needs.fast.result");
     expect(carrying(release)).toEqual([]);
   });
@@ -184,7 +184,7 @@ describe("release-validate.yml", () => {
     expect(verdict.steps![0]!.env).toEqual({
       CI_RESULT: "${{ needs.ci.result }}", FAST_PASSED: "${{ needs.fast.outputs.passed_1 == 'true' && needs.fast.outputs.passed_2 == 'true' && needs.fast.outputs.passed_3 == 'true' }}", REUSE_RESULT: "${{ needs.reuse.result }}",
       REUSE_GREEN: "${{ needs.reuse.outputs.green }}", REUSE_RUN: "${{ needs.reuse.outputs.run }}", REVALIDATE: "${{ inputs.revalidate }}",
-      RENDER_REGRESSED: "${{ needs.render.outputs.regressed }}", UPGRADE_RESULT: "${{ needs.upgrade.result }}",
+      RENDER_REGRESSED: "${{ needs.render.outputs.regressed }}", RENDER_MEASURED: "${{ needs.render.outputs.measured }}", UPGRADE_RESULT: "${{ needs.upgrade.result }}",
     });
   });
 
@@ -400,8 +400,8 @@ describe.skipIf(process.platform === "win32")("the verdict", () => {
   const script = verdict.steps![0]!.run!;
   const guard = publish.steps![0]!.run!;
   const RESULTS = ["success", "failure", "cancelled", "skipped", ""];
-  interface Case { ci: string; fast: string; reuse: string; green: string; run: string; revalidate: string; renderRegressed?: string; upgrade?: string }
-  const decide = (c: Case) => runStep(script, { CI_RESULT: c.ci, FAST_PASSED: c.fast, REUSE_RESULT: c.reuse, REUSE_GREEN: c.green, REUSE_RUN: c.run, REVALIDATE: c.revalidate, RENDER_REGRESSED: c.renderRegressed ?? "", UPGRADE_RESULT: c.upgrade ?? "success" });
+  interface Case { ci: string; fast: string; reuse: string; green: string; run: string; revalidate: string; renderRegressed?: string; renderMeasured?: string; upgrade?: string }
+  const decide = (c: Case) => runStep(script, { CI_RESULT: c.ci, FAST_PASSED: c.fast, REUSE_RESULT: c.reuse, REUSE_GREEN: c.green, REUSE_RUN: c.run, REVALIDATE: c.revalidate, RENDER_REGRESSED: c.renderRegressed ?? "", RENDER_MEASURED: c.renderMeasured ?? "true", UPGRADE_RESULT: c.upgrade ?? "success" });
   const PASSED = ["true", "", "false", "TRUE", "success"];
   const publishes = async (validatedBy: string): Promise<boolean> => (await runStep(guard, { VALIDATED_BY: validatedBy })).code === 0;
   const handed = (result: { code: number; output: string }): string => (result.code === 0 ? /^validated_by=(.*)\n$/.exec(result.output)?.[1] ?? "" : "");
@@ -430,6 +430,26 @@ describe.skipIf(process.platform === "win32")("the verdict", () => {
     for (const passed of [yes, { ...no, ci: "success" }]) {
       const verdict = await decide({ ...passed, renderRegressed: "true" });
       expect([verdict.code, verdict.output]).toEqual([1, ""]);
+    }
+  });
+
+  test("withholds validation where the terminal's rendering was not measured, whichever CI path passed", async () => {
+    for (const passed of [yes, { ...no, ci: "success" }]) {
+      for (const renderMeasured of ["", "false"]) {
+        const verdict = await decide({ ...passed, renderMeasured });
+        expect([verdict.code, verdict.output]).toEqual([1, ""]);
+        expect(verdict.log).toContain("terminal rendering was not measured");
+      }
+    }
+  });
+
+  test("measures the terminal once more where the first try measured nothing, and says of a slowdown that it was measured", async () => {
+    const run = render.steps!.find(({ id }) => id === "measure")!.run!, from = run.indexOf("for try in"), body = run.slice(from);
+    // each try ends as the next of these codes says
+    const measure = (codes: string) => runStep(`codes=(${codes}); n=0; dist=dist; beside=(); chrome=none; bun() { n=$((n + 1)); echo "try $n"; return "\${codes[n - 1]}"; }\n${body}`, {});
+    for (const [codes, tries, output, code] of [["0", 1, "measured=true\n", 0], ["3", 1, "measured=true\nregressed=true\n", 3], ["1 0", 2, "measured=true\n", 0], ["1 3", 2, "measured=true\nregressed=true\n", 3], ["1 1", 2, "", 1]] as const) {
+      const result = await measure(codes);
+      expect([codes, result.log.match(/^try \d$/gm)?.length, result.output, result.code]).toEqual([codes, tries, output, code]);
     }
   });
 
