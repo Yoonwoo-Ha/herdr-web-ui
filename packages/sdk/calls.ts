@@ -23,13 +23,11 @@ export const SDK_CALLS = {
   "tasks.artifact": read,
   "workspaces.worktrees_list": read,
 
-  "asks.create": keyed("asks.list shows the question if it was asked."),
   "jobs.start": keyed("jobs.list shows the job if it was started."),
   "tasks.assign": keyed("tasks.list shows the task if it was given out."),
   "tasks.report": keyed("tasks.read shows the report if it was taken."),
   "tasks.start": keyed("tasks.list shows the task if it was started."),
 
-  "asks.withdraw": never("asks.list shows whether the question is still open."),
   "browser.answer_dialog": PAGE,
   "browser.click": PAGE,
   "browser.close": PAGE,

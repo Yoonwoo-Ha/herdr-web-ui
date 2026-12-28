@@ -46,11 +46,11 @@ describe("what runs without a page, for the anonymous counts", () => {
     telemetry.host.request(call("ovis-sdk"), "/api/native-tasks/start", 200, false);
     telemetry.host.request(call("secret-program"), "/api/agents", 200, false);
     telemetry.host.request(call("mcp:secret-client"), "/api/agents", 200, false);
-    telemetry.host.request(call("mcp:secret-client", "POST", { "x-ovis-tool": "secret_tool" }), "/api/asks/create", 200, false);
+    telemetry.host.request(call("mcp:secret-client", "POST", { "x-ovis-tool": "secret_tool" }), "/api/audit", 200, false);
     telemetry.host.request(call("ovis-sdk"), "/api/delegations/create", 403, false);
     telemetry.host.request(call(null), "/api/native-tasks/start", 200, false);
     const told = today();
-    expect(told).toEqual({ counts: { agent_ask: 1, mcp_call: 1, sdk_call: 1, sdk_program: 1, task_start: 1 }, shown: ["mcp"] });
+    expect(told).toEqual({ counts: { mcp_call: 1, sdk_call: 1, sdk_program: 1, task_start: 1 }, shown: ["mcp"] });
     expect(JSON.stringify(telemetry.status())).not.toContain("secret");
   });
 

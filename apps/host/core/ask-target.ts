@@ -6,7 +6,6 @@
 import { boundConversation } from "../../../packages/protocol/live-session.ts";
 import type { SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { readAgyStore } from "../agents/agy/agy-store.ts";
-import type { AskRoster } from "./asks.ts";
 import { agentOf, pinTarget } from "./delegation-target.ts";
 
 export interface AskTarget { readonly paneId: string; readonly binding: string; readonly conversation: string }
@@ -27,6 +26,3 @@ export async function askTarget(snapshot: SessionSnapshot, paneId: string): Prom
   const session = await beside(paneId);
   return session === undefined || session !== before ? null : { paneId, binding, conversation: JSON.stringify([terminal, agent, session]), agent, terminal };
 }
-
-export const askRoster = ({ herdr_lifetime, panes }: Pick<SessionSnapshot, "herdr_lifetime" | "panes">): AskRoster =>
-  ({ lifetime: herdr_lifetime, panes: new Map(panes.flatMap(({ terminal_id, pane_id }) => terminal_id ? [[terminal_id, pane_id] as const] : [])) });

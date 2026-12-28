@@ -26,7 +26,7 @@ Ovis restarts with every update and is away for about three seconds. `ovis sdk c
 themselves, at the same address, for up to 30 seconds. While they wait they say so in one line on stderr. Do not write a
 loop of your own around a call.
 
-- **Asked again:** every read, and the writes Ovis takes once: `tasks.start`, `tasks.assign`, `asks.create` and `jobs.start`
+- **Asked again:** every read, and the writes Ovis takes once: `tasks.start`, `tasks.assign` and `jobs.start`
   by their key, `tasks.report` by its task. If the error still comes, send exactly the same call later, with the same key.
 - **Never sent twice:** every other write, `sessions.delegate` too, since Ovis forgets its key when it restarts. The error
   comes at once and says one of two things. `… was not sent`: nothing happened, so send it again once a read answers.

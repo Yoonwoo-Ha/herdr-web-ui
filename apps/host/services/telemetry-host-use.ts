@@ -9,7 +9,6 @@
  * not keeps nothing, and one from before an off is dropped by its generation, so nothing from before the notice or an off is told.
  */
 import { BROWSER_PANELS_PATH } from "../../../packages/protocol/browser-panel.ts";
-import { ASKS_PATH } from "../../../packages/protocol/ask.ts";
 import { DELEGATE_PATH, SDK_CLIENT_HEADER } from "../../../packages/protocol/delegation.ts";
 import { JOB_PATH } from "../../../packages/protocol/machine-jobs.ts";
 import { TASK_PATH } from "../../../packages/protocol/native-task.ts";
@@ -27,7 +26,6 @@ export const HOST_USE_ROUTES: Readonly<Record<string, TelemetryCounter>> = {
   [`${TASK_PATH}/assign`]: "task_start",
   [`${TASK_PATH}/report`]: "task_report",
   [DELEGATE_PATH]: "task_delegate",
-  [`${ASKS_PATH}/create`]: "agent_ask",
   [JOB_PATH]: "pc_job",
   [BROWSER_PANELS_PATH]: "browser_agent_open",
   [`${BROWSER_PANELS_PATH}/:id/control`]: "browser_agent_start",

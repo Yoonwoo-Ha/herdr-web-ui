@@ -46,7 +46,7 @@ export function sdkHelp(subcommand?: string): string {
         "  --device-token-env <ENV> Read device token from environment variable ENV",
         "  --restart-wait <seconds> How long a call waits for an Ovis that restarts (default: 30). 0 tells the error at once.",
         "                           Reads wait, and writes whose key Ovis takes once: tasks.start, tasks.assign,",
-        "                           tasks.report, asks.create, jobs.start. No other write is ever sent twice",
+        "                           tasks.report, jobs.start. No other write is ever sent twice",
         "  --read-only              Allow only passive reads",
         "  --                       Treat all following --key flags as tool arguments",
         "  -h, --help               Show this help",

@@ -11,7 +11,6 @@ import type { TelemetryCounter } from "../../../packages/protocol/telemetry.ts";
 export const FEATURE_REQUESTS: Readonly<Record<string, TelemetryCounter>> = {
   "/api/agent-catalog/install": "agent_install",
   "/api/agent-skills": "agent_skills",
-  "/api/asks/answer": "agent_ask_answer",
   "/api/browser-panels/:id/control/input": "browser_takeover",
   "/api/machines/runtime/move-all": "runtime_move",
   "/api/pane/model": "model_change",

@@ -2,7 +2,6 @@ import { afterEach, expect, it } from "bun:test";
 import { createHttpTransport, createOvisClient, OvisError, toSafeErrorPayload, type OvisClientHttpOptions } from "./index.ts";
 import { SDK_CALLS } from "./calls.ts";
 import { OVIS_SDK_SURFACE } from "./surface-registry.ts";
-import { ASKS_PATH } from "../protocol/ask.ts";
 import { TASK_PATH } from "../protocol/native-task.ts";
 
 type Answer = (path: string, body: Record<string, unknown>) => Response | Promise<Response>;
@@ -61,10 +60,10 @@ it("asks a read again when Ovis was away, and says so once", async () => {
   ovis.up(() => Response.json({}));
   await ovis.down();
   const { client, waits, waiting } = clientOf(ovis.url());
-  const reads = Promise.all([client.tasks.list(), client.asks.list()]);
+  const reads = Promise.all([client.tasks.list(), client.jobs.list()]);
   await waiting;
-  ovis.up((path) => Response.json(path.endsWith("/asks") ? { asks: ["a"] } : { tasks: ["t"] }));
-  expect(await reads).toEqual([["t"], ["a"]] as never);
+  ovis.up((path) => Response.json(path.startsWith(TASK_PATH) ? { tasks: ["t"] } : { jobs: ["j"] }));
+  expect(await reads).toEqual([["t"], ["j"]] as never);
   expect(waits).toEqual([{ url: ovis.url(), waitMs: 30_000 }]);
 });
 
@@ -143,14 +142,14 @@ it("ends the wait, and tells a read, a keyed write that may have been taken and 
   const taken = await caught(client.tasks.start(START));
   expect(performance.now() - began).toBeGreaterThan(590);
   expect(performance.now() - began).toBeLessThan(2_000);
-  const [read, unsent] = await Promise.all([caught(client.tasks.list()), caught(client.asks.withdraw("a", { by: "w1:p1" }))]);
+  const [read, unsent] = await Promise.all([caught(client.tasks.list()), caught(client.tasks.cancel("a", { by: "w1:p1" }))]);
   expect(toSafeErrorPayload(taken)).toMatchObject({
     kind: "outcome_unknown", code: "network_error",
     message: `The outcome of tasks.start is not known: Ovis at ${ovis.url()} went away before it answered, and gave no answer within 1 s. tasks.list shows the task if it was started.`,
     hint: "Once Ovis answers, send exactly the same call again: the host takes it once.",
   });
   expect(toSafeErrorPayload(read)).toMatchObject({ kind: "unreachable", code: "upstream_error", retryable: true, message: `Ovis at ${ovis.url()} did not answer. It was asked again for 1 s.` });
-  expect(unsent.message).toStartWith("asks.withdraw was not sent: ");
+  expect(unsent.message).toStartWith("tasks.cancel was not sent: ");
 });
 
 it("tells the error at once with the wait switched off, under the same codes", async () => {
@@ -178,9 +177,9 @@ it("stops the wait with its caller", async () => {
   stop.abort();
   expect(await read).toMatchObject({ kind: "timeout", code: "aborted" });
   expect(await write).toMatchObject({ kind: "outcome_unknown", code: "aborted" });
-  ovis.up(() => Response.json({ asks: [] }));
-  await writer.client.asks.list();
-  expect(ovis.seen.map(({ path }) => path)).toEqual([TASK_PATH, ASKS_PATH]);
+  ovis.up(() => Response.json({ tasks: [] }));
+  await writer.client.tasks.list();
+  expect(ovis.seen.map(({ path }) => path)).toEqual([TASK_PATH, TASK_PATH]);
 });
 
 it.each([
@@ -234,9 +233,9 @@ it("looks once more as the wait ends, so that a wait shorter than the first paus
 
 it("waits behind a proxy that says nothing listens there, and never on a refusal Ovis wrote", async () => {
   const front = address();
-  let away = true;
-  front.up((path) => away ? new Response("", { status: 502 }) : path.endsWith("/asks")
-    ? Response.json({ error: { code: "ask_unavailable", message: "no" } }, { status: 503 }) : Response.json({ tasks: [] }),
+  let away = true, refuses = false;
+  front.up(() => away ? new Response("", { status: 502 }) : refuses
+    ? Response.json({ error: { code: "task_unavailable", message: "no" } }, { status: 503 }) : Response.json({ tasks: [] }),
   () => away ? new Response("<h1>502 Bad Gateway</h1>", { status: 502 }) : health());
   const { client, waits, waiting } = clientOf(front.url());
   const read = client.tasks.list();
@@ -244,7 +243,8 @@ it("waits behind a proxy that says nothing listens there, and never on a refusal
   away = false;
   expect(await read).toEqual([]);
   const asked = front.seen.length;
-  expect(await caught(client.asks.list())).toMatchObject({ kind: "unreachable", code: "ask_unavailable" });
+  refuses = true;
+  expect(await caught(client.tasks.list())).toMatchObject({ kind: "unreachable", code: "task_unavailable" });
   expect(front.seen.length).toBe(asked + 1);
   expect(waits.length).toBe(1);
 });
@@ -287,6 +287,6 @@ it("knows of every tool that writes whether it may be sent again", () => {
   const calls: Record<string, { repeat: string; look: string }> = SDK_CALLS;
   expect(writes.filter((name) => calls[name]!.repeat === "read")).toEqual([]);
   expect(Object.entries(calls).filter(([, call]) => call.repeat === "keyed").map(([name]) => name))
-    .toEqual(["asks.create", "jobs.start", "tasks.assign", "tasks.report", "tasks.start"]);
+    .toEqual(["jobs.start", "tasks.assign", "tasks.report", "tasks.start"]);
   expect(Object.entries(calls).filter(([, call]) => call.repeat !== "read" && call.look === "")).toEqual([]);
 });

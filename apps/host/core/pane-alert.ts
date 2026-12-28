@@ -1,7 +1,6 @@
 /**
- * What web push hears of a pane's status. A Collie whose question card waits (asks.ts) is at rest, and no status says that
- * it asks: web push hears it as any agent that waits for an answer. The pages are told nothing here: only a device that
- * shows Collies marks the pane, by the card itself (apps/web/src/lib/useWaitingAsks.ts).
+ * What web push hears of a pane's status. An agent that handed a web page over to its person (browser-control.ts) is at rest, and no status says that
+ * it asks: web push hears it as any agent that waits for an answer. The pages are told nothing here.
  */
 import { isAgentBusy } from "../../../packages/protocol/agent-status.ts";
 import type { AgentStatus } from "../../../packages/protocol/protocol.ts";

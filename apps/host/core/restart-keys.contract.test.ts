@@ -8,8 +8,6 @@ import { expect, it } from "bun:test";
 import type { TerminalRunParams } from "../../../packages/hc/hc-api.generated.ts";
 import { withTempDir } from "../../../packages/protocol/fs-test-helpers.ts";
 import { SDK_CALLS } from "../../../packages/sdk/calls.ts";
-import { askJournal } from "./ask-journal.ts";
-import { AskBook } from "./asks.ts";
 import { DelegationBook } from "./delegations.ts";
 import { MachineJobs, type JobConnection } from "./machine-jobs.ts";
 import { NativeTasks } from "./native-tasks.ts";
@@ -24,13 +22,6 @@ const report = { outcome: "completed", summary: "done", artifacts: [] } as const
 const task = (input: typeof start | typeof assign): Take => async (dir, did) =>
   new NativeTasks(dir).start("local", input, () => { did(); return new Promise(() => {}); }).id;
 
-function askBook(dir: string): AskBook {
-  return new AskBook({
-    ...askJournal(dir), send: () => { throw new Error("nothing is answered here"); }, publish: () => {}, waits: () => {}, now: () => 1_000,
-    roster: async () => ({ lifetime: "r1", panes: new Map([["term-A", "A"]]) }), gone: async () => false,
-  });
-}
-
 const taken: Record<string, Take> = {
   "tasks.start": task(start),
   "tasks.assign": task(assign),
@@ -43,14 +34,6 @@ const taken: Record<string, Take> = {
     const [open] = tasks.list();
     if (!open!.report) did();
     return tasks.report(open!.id, "B", worker, report as never).report;
-  },
-  "asks.create": async (dir, did) => {
-    const asks = askBook(dir);
-    if (asks.list().length === 0) did();
-    const ask = asks.create("local", { from: "A", key: "k1", question: "Merge it?", choices: [{ label: "Yes" }, { label: "No" }] },
-      { paneId: "A", binding: "b", conversation: "c", terminal: "term-A", lifetime: "r1", agent: "claude" });
-    expect(asks.list()).toHaveLength(1);
-    return ask.id;
   },
   "jobs.start": async (dir, did) => {
     const connection: JobConnection = { core: "desk", check: () => {}, hc: { call: async (method: string, params: TerminalRunParams) => {

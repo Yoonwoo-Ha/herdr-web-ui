@@ -29,7 +29,6 @@ import { statusForQueue } from "./queue-status.ts";
 import { StatusVerification } from "./status-verification.ts";
 import { createTurnLooks } from "./turn-looks.ts";
 import type { SessionManager } from "./session-manager.ts";
-import { type CollieBook, namingCollies } from "./collies.ts";
 import { Finishes, type FinishOwners, herdrLifetime } from "../panes/finishes.ts";
 import { LOCAL_MACHINE } from "../../../packages/protocol/machines.ts";
 import type { SeenFinish } from "../../../packages/protocol/seen.ts";
@@ -97,7 +96,7 @@ const CARD_UNWATCHED_EVERY = 3;
 /** how long after it came to rest a screen is still looked at (pane-rests.ts): two rounds of the panes nobody watches */
 const CARD_RESTED_MS = 2 * CARD_UNWATCHED_EVERY * CARD_READ_MS;
 
-export function createStatusHub<Owner, Lease>({ options, sessions, devices, preferences, clients, present, pending, drainPending, holdPendingPane, paneMoved, observed, paneGone: paneEnded, workers, usage, usageLogin, collies, asking, handedOver }: {
+export function createStatusHub<Owner, Lease>({ options, sessions, devices, preferences, clients, present, pending, drainPending, holdPendingPane, paneMoved, observed, paneGone: paneEnded, workers, usage, usageLogin, handedOver }: {
   options: {
     stateDir?: string;
     codexHome?: string;
@@ -142,9 +141,6 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
   workers?: FinishOwners;
   usage: UsageService;
   usageLogin: UsageLoginService;
-  collies?: Pick<CollieBook, "marked"> | undefined;
-  /** whether a question card of the agent in this terminal waits for the person (asks.ts) */
-  asking?: (terminal: string) => boolean;
   /** what the pane's agent asks its person to do in a web page that it handed over, for as long as it waits for that (browser-control.ts `askedBy`) */
   handedOver?: ((paneId: string) => string | undefined) | undefined;
 }) {
@@ -237,7 +233,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
   const cardsReadOn = (pane: HerdrPane): boolean => rests.reads(pane);
   const alert = lifetime.register(createPaneAlert({
     push, logPushError: (error) => { logPushError(error); }, display: (paneId, status) => failures.display(paneId, status), cards: () => cards,
-    asking: (paneId) => { const occupant = roster.finishOwner(paneId); return !!occupant?.agent && (asking?.(occupant.terminal_id) === true || handedOver?.(paneId) !== undefined); },
+    asking: (paneId) => { const occupant = roster.finishOwner(paneId); return !!occupant?.agent && handedOver?.(paneId) !== undefined; },
   }), told => told.reset());
   /** Before a pane's address goes: push must not take a question carried there to the new one, where no read would end it. */
   const uncarry = (paneId: string): void => {
@@ -567,7 +563,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
   }
   const paneStatus = (id: string, status: AgentStatus, about?: StatusDetails) =>
     views.frame(id, status, finishes.status(id, status), about);
-  const machines = lifetime.register(options.machines === false ? null : new MachineManager(options.stateDir ?? defaultStateDir(), push, completions, namingCollies(collies, clientSnapshot, () => lifetime.epoch), { bootId: options.orderSequence?.epoch, localFinishEpoch: () => finishes.epoch, serverId: options.serverId, sshCandidates: options.sshCandidates, ...(options.pcUpdateTimings ? { ownUpdate: options.pcUpdateTimings } : {}) }), manager => manager?.resetLocalPanes());
+  const machines = lifetime.register(options.machines === false ? null : new MachineManager(options.stateDir ?? defaultStateDir(), push, completions, clientSnapshot, { bootId: options.orderSequence?.epoch, localFinishEpoch: () => finishes.epoch, serverId: options.serverId, sshCandidates: options.sshCandidates, ...(options.pcUpdateTimings ? { ownUpdate: options.pcUpdateTimings } : {}) }), manager => manager?.resetLocalPanes());
   machines?.subscribe((event) => { mutes.heard(event); }, { internal: true });
   if (machines && capabilities().machines) machines.watchHcMachines(() => listHcMachines(coreConnection()), (machine, signal) => startMachineBridge(machine, options.stateDir ?? defaultStateDir(), signal));
 
@@ -748,7 +744,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     // the rows say what it waits on from the next snapshot
     broadcastAll({ type: "session-changed" });
   }
-  /** A question card began to wait in the pane, or stopped (asks.ts). A pane that ended took its question along, and its end is told. */
+  /** The pane's agent began to wait for its person, or stopped. A pane that ended took that along, and its end is told. */
   function askChanged(paneId: string, waiting: boolean): void {
     if (roster.finishOwner(paneId)) alert.askChanged(paneId, waiting, alertStatus(completions.current(paneId) ?? roster.pane(paneId)?.agent_status ?? "unknown", waitingOn(paneId)));
   }
