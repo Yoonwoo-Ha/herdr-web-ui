@@ -26,7 +26,7 @@ import { relayBrowserSocket, relayServerTree } from "./relay-browser-bridge.ts";
 
 const APP = "https://app.ovis.sh", ACCOUNT = "https://account.ovis.sh", RELAY = "wss://relay.test", repo = join(import.meta.dir, "..");
 const { createServer, RelayService } = await relayServerTree(repo);
-const relay = startBunRelay({ port: 0, limits: { perAddressPerMinute: 10_000, globalPerMinute: 10_000 } });
+let relay = startBunRelay({ port: 0, limits: { perAddressPerMinute: 10_000, globalPerMinute: 10_000 } });
 const relayAt = (url: string): string => { const { pathname, search } = new URL(url); return `ws://127.0.0.1:${relay.port}${pathname}${search}`; };
 const root = mkdtempSync(join(tmpdir(), "ovis-first-door-"));
 const fake = new FakeAccountService();
@@ -280,6 +280,27 @@ try {
   assert.equal(desk.devices.account(), "acct_mine", "the PC itself is in the account");
   note("one press then brings the PC and this device into the account, and opens the new screens");
 
+
+  // the relay goes away, and the account's service does not
+  const listed = fake.pcs("acct_mine")[0]!, fiveAgo = new Date(Date.now() - 300_000).toISOString();
+  listed.last_seen_at = fiveAgo;
+  await relay.stop();
+  await desk.app.context.services.accountMailbox.pull();
+  assert.ok(Date.parse(listed.last_seen_at) > Date.parse(fiveAgo), "a PC without its relay is no longer heard of by its account");
+  await other.page.goto(`${APP}/s/${wants.server_id}/next/#/`);
+  await other.page.reload();
+  const says = other.page.getByText("Relay not reached. Check your network.").first();
+  await says.waitFor();
+  relay = startBunRelay({ port: 0, limits: { perAddressPerMinute: 10_000, globalPerMinute: 10_000 } });
+  const isBack = Date.now() + 45_000;
+  while (desk.app.context.services.relay.status().phase !== "online") { assert.ok(Date.now() < isBack, "the PC did not come back to its relay"); await Bun.sleep(100); }
+  await button(other.page, "Check again").first().tap();
+  // nothing else is wrong with it now, and the PC has somebody there
+  await other.page.waitForFunction(() => !/Relay not reached|No answer\. Is the PC awake|Connecting…/.test(document.body.innerText));
+  await inNew(other.page, wants.server_id);
+  assert.ok(desk.app.context.services.relay.status().sessions > 0, "the PC has no page of this device");
+  assert.equal(desk.devices.account(), "acct_mine");
+  note("a PC whose relay is gone is still heard of by its account, a page says that the relay is not reached, and one press brings the PC once it is back");
 
   const waits = await other.context.newPage();
   await waits.route(`${ACCOUNT}/v1/providers`, () => { /* it never answers */ });

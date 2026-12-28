@@ -1,17 +1,15 @@
 /**
- * A page open through the regional relay when that relay goes away: the PC moves to the global one, and the terminal comes
- * back there by itself, with no reload. The hosted shell (dist-shell/) and this checkout's PC meet through two Bun relays on
+ * A page of the new screens open through the regional relay when that relay goes away: the PC moves to the global one, and the terminal comes
+ * back there by itself, with no reload. The hosted shell, built here, and this checkout's PC meet through two Bun relays on
  * this machine that stand in for Ovis's two: the page's sockets reach them through Playwright's WebSocket routing, the PC's
  * through RelayService's `connect` seam. Everything runs on real clocks, since the wait is what it checks.
- *
- * Run after `bun run build:shell`:
  *
  *   bun scripts/relay-two-relays-regression.ts
  *
  * UI_EVIDENCE_DIR=<dir> keeps the screenshots there.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { startBunRelay, type BunRelay } from "../apps/relay/bun.ts";
 import { paneRead, paneSendKeys, paneSendText } from "../apps/host/herdr/client.ts";
@@ -23,16 +21,15 @@ import { waitUntil, withBrowserPage } from "./browser-page.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
 import { servePagesSite } from "./pages-static.ts";
 import { relayBrowserSocket } from "./relay-browser-bridge.ts";
-import { shownRow } from "./shown-rows.ts";
-
-const shellDir = join(import.meta.dir, "..", "dist-shell");
-if (!existsSync(join(shellDir, "index.html"))) throw new Error("dist-shell/ is missing: run `bun run build:shell` first");
 
 /** How long the terminal may take once its PC is online on the other relay. A reload takes about a second. */
 const BACK_MS = 10_000;
 
 await withLiveBrowser({ tempPrefix: "ovis-two-relays-", server: false }, async (live) => {
   const { root, browser } = live;
+  const shellDir = join(root, "shell"), repo = join(import.meta.dir, "..");
+  const built = Bun.spawnSync([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "apps/web", "--mode", "shell", "--outDir", shellDir, "--emptyOutDir", "--bypass-lock", "--logLevel", "warn"], { cwd: repo, stdout: "inherit", stderr: "inherit", env: { ...process.env, OVIS_NEXT_SHELL: "1", OVIS_NEXT_DOOR: "1" } });
+  if (built.exitCode !== 0) throw new Error(`the shell did not build (exit ${built.exitCode})`);
   const limits = { perAddressPerMinute: 10_000, globalPerMinute: 10_000 };
   const relays = new Map<string, BunRelay>([[GLOBAL_RELAY, startBunRelay({ port: 0, limits })], [SEOUL_RELAY, startBunRelay({ port: 0, limits })]]);
   // port 1: refused at once, as a relay that is gone
@@ -73,20 +70,22 @@ await withLiveBrowser({ tempPrefix: "ovis-two-relays-", server: false }, async (
       },
     }, async ({ page }) => {
       try {
-        await page.locator('main[data-relay-state="confirm"]').waitFor();
-        await page.getByRole("button", { name: "Pair", exact: true }).click();
-        await page.locator(".app").waitFor();
+        await page.getByRole("heading", { name: "Connect this device to “Two relays PC”?" }).waitFor();
+        // a press counts only once the question could be read
+        await page.waitForFunction((from) => performance.now() - from > 900, await page.evaluate(() => performance.now()));
+        await page.getByRole("button", { name: "Connect", exact: true }).click();
+        await page.waitForURL((url) => url.pathname === `/s/${offer.server_id}/next/`);
+        const terminal = page.locator("section.terminal .pane-canvas").first(), at = `${origin}/s/${offer.server_id}/next/#/pc/${offer.server_id}/pane/${encodeURIComponent(pane)}/terminal`;
+        await page.goto(at);
         // the next open signs in: its session is one the PC holds for a resume, as almost every open page's is
         await page.reload();
-        await page.locator(".app").waitFor();
-        await page.locator(`.workspace-group[data-workspace=${JSON.stringify(workspace.workspace.workspace_id)}] .workspace-select`).first().click();
-        const stack = page.locator(`.terminal-stack[data-pane-owner=${JSON.stringify(pane)}]`);
-        await stack.locator(".xterm-screen").waitFor({ state: "attached" });
-        const text = (): Promise<string> => page.evaluate((rows) => [...document.querySelectorAll(rows)].map((row) => (row.textContent ?? "").replaceAll("\u00a0", " ")).join("\n"), shownRow(`.terminal-stack[data-pane-owner="${pane}"]`));
-        const shows = (line: string) => async (): Promise<boolean> => new RegExp(`^${line}\\s*$`, "m").test(await text());
+        await terminal.waitFor();
+        const text = async (): Promise<string> => (await terminal.textContent() ?? "").replaceAll("\u00a0", " ");
+        const shows = (line: string) => async (): Promise<boolean> => (await text()).includes(`${line}-23`);
+        // only what a shell has made of it has the sum
         const type = async (line: string): Promise<void> => {
-          await stack.locator(".xterm-screen").click();
-          await page.keyboard.type(`echo ${line}`);
+          await terminal.click();
+          await page.keyboard.type(`echo ${line}-$((20+3))`);
           await page.keyboard.press("Enter");
         };
         await waitUntil(async () => (await text()).trim() !== "", "the terminal's prompt", 30_000);
@@ -101,13 +100,13 @@ await withLiveBrowser({ tempPrefix: "ovis-two-relays-", server: false }, async (
         await waitUntil(() => onlineOn(GLOBAL_RELAY), "the PC on the global relay", 30_000);
         const pcBack = performance.now();
         // the PC prints something: it reaches the page once its terminal is live again
-        await paneSendText(pane, "echo from-the-pc");
+        await paneSendText(pane, "echo from-the-pc-$((20+3))");
         await paneSendKeys(pane, ["Enter"]);
         await waitUntil(shows("from-the-pc"), `the terminal back within ${BACK_MS / 1000} s of its PC`, BACK_MS);
         console.log(`the terminal was back ${Math.round(performance.now() - pcBack)} ms after its PC was online on the global relay`);
         await type("through-the-global-relay");
         await waitUntil(shows("through-the-global-relay"), "what was typed through the global relay", 30_000);
-        assert.match((await paneRead({ paneId: pane })).text, /^through-the-global-relay\s*$/m, "herdr's own pane printed it");
+        assert.match((await paneRead({ paneId: pane })).text, /^through-the-global-relay-23\s*$/m, "herdr's own pane printed it");
         assert.equal(await page.evaluate(() => document.documentElement.dataset["samePage"]), "yes", "the page never reloaded");
         await live.shot(page, "two-relays-back.png");
       } catch (error) {
