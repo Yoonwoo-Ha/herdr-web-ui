@@ -923,8 +923,10 @@ export const SETTINGS_WAYS: Ways = {
   "Ovis is installed as an app from the settings, only where the browser offers it": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     await open("/settings/devices");
-    const install = sheet(page).getByRole("button", { name: "Install Ovis as an app" });
-    await sheet(page).getByText("More settings").click();
+    const install = sheet(page).getByRole("button", { name: "Install Ovis as an app" }), more = sheet(page).getByText("More settings");
+    // on a busy runner the page of the settings comes late, and then little is left of one press for the press itself
+    await see(more);
+    await more.click();
     await see(sheet(page).getByText("This device", { exact: true }));
     equal(await install.count(), 0);
     const kept = await page.evaluate(() => {
