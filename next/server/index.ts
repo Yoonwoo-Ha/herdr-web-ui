@@ -159,6 +159,8 @@ const BY_GIT = [["no_commits", /invalid reference: HEAD$/m], ["bad_branch", /is 
 const HOSTS = { "content-type": "text/html; charset=utf-8", "content-security-policy": PAGE_POLICY, [NO_CONNECTION[0]]: NO_CONNECTION[1], "cache-control": "no-cache", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin" };
 /** What is read or written on this PC's own disk. */
 const DISK = /^\/v1\/(?:worktrees|files|load|limits|updates|panes\/[^/]+\/(?:files|pieces|changes|commands|model))$/;
+/** Between two looks whether what a new agent asked is answered. */
+const ASKED_MS = 1_000;
 const PANE = /^\/v1\/panes\/([^/]+)\/(?:(answer|message|allows|conversation|stop|now|later|files|pieces|seen|terminal|browser(?:\/pieces)?|find|lines|commands|changes|model|aside|writing|work|view)|chat(?:\/([^/]+)(?:\/(\d+))?)?)$/;
 
 /**
@@ -310,6 +312,43 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     changing = done.catch(() => {});
     return done;
   } };
+  let isOver = false;
+  collie?.hands(async ({ name, agent, folder: place, text }) => {
+    const never = new AbortController().signal, first = { request: crypto.randomUUID(), text };
+    const went: Parameters<Tells["went"]>[1][] = [];
+    // in the next one its pane and its terminal may be another agent's
+    const before = host?.run();
+    const pane = await begin(inOrder, { do: "new_workspace", folder: place, name, start: { agent, first } }, turns, never, asking(folder, (one) => host?.asks?.(one) ?? true), { place: firstsIn, went: (_, how) => void went.push(how) });
+    void list.news();
+    if (!pane) throw new Error("No terminal was opened for it.");
+    const run = host?.run() ?? before;
+    /** The terminal in the pane, null where that is gone and undefined where it cannot be seen now. */
+    const termNow = (): Promise<string | null | undefined> => runtime.read().then(({ panes }) => panes.find(({ id }) => id === pane)?.term ?? null, () => undefined);
+    let term = await termNow();
+    for (let look = 0; look < 5 && term === undefined && !isOver; look += 1) { await Bun.sleep(ASKED_MS); term = await termNow(); }
+    // started anew while it was being opened: nobody knows in which of the two it is
+    if (before !== undefined && run !== before) term = null;
+    const opened = { pane, ...term && { term }, ...run !== undefined && { run } };
+    if (went.includes("told")) { talk.begun(first.request, true); return { ...opened, told: true }; }
+    /** What it asks first, as whether to trust the folder, is the person's to answer: it is told once that is gone. */
+    const tell = async (request: string): Promise<boolean> => {
+      if (!term) return false;
+      const receipt = await talk.first(pane, { request, text, files: [], agent, term, run }, never);
+      if (receipt.result !== "refused") return true;
+      if (receipt.why !== "question") return false;
+      for (; !isOver; await Bun.sleep(ASKED_MS)) {
+        const now = await termNow();
+        if (now === undefined) continue;
+        // the id of a pane can be given to another one, which is not to be told this
+        if (now !== term) return false;
+        const look = await questions.look(pane).catch(() => undefined);
+        if (look === null) return false;
+        if (look && !look.question) return tell(crypto.randomUUID());
+      }
+      return false;
+    };
+    return { ...opened, told: tell(first.request) };
+  }, () => host?.run());
   async function change(request: Request, until: Until | undefined): Promise<Response> {
     const access = new AbortController(), over = until?.(() => access.abort());
     // the workspace or the tab is there, also where no agent could be started in it
@@ -525,7 +564,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
 
   return {
     alerts: { has: (endpoint) => push?.has(endpoint) ?? false, tells: (...asked) => alerts?.tells(...asked) ?? false, wish(endpoint, wishes) { push?.wish(endpoint, wishes); }, drop(endpoint) { push?.drop(endpoint); alerts?.follow(); } },
-    async stop() { talk.end(); const left = collie?.stop(); alerts?.end(); terminals.stop(); later.stop(); agentUpdates.stop(); await Promise.all([left, asides.stop()]); },
+    async stop() { isOver = true; talk.end(); const left = collie?.stop(); alerts?.end(); terminals.stop(); later.stop(); agentUpdates.stop(); await Promise.all([left, asides.stop()]); },
     giveWay: (own) => terminals.giveWay(own),
     refusesEnd: (look) => refusesEnd(look, list),
     socket({ pathname, searchParams }, types, until, owner = null) {

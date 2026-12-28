@@ -101,6 +101,9 @@ const SAYS: Readonly<Record<string, readonly string[]>> = {
   Edit: ["file_path", "old_string", "new_string", "replace_all"], Write: ["file_path", "content"],
 };
 
+/** Whether a text names a place of keys, or one of these. */
+export const shut = (closed: readonly string[]) => (text: string): boolean => readings(text).some((one) => isSecret(one) || closed.some((folder) => one.toLowerCase().split(folder.toLowerCase()).slice(1).some((rest) => !/^[\w.-]/.test(rest))));
+
 /**
  * With what Collie does this without a question, as the person has chosen; null where they are asked. That is so wherever it names
  * a place in which keys lie, and what it wants to know from them is always theirs to say. `memory`: its own notes, null while
@@ -108,9 +111,9 @@ const SAYS: Readonly<Record<string, readonly string[]>> = {
  */
 export function goesAlone(allows: Allows, { tool, input }: { tool: string; input: Record<string, unknown> }, memory: string | null, closed: readonly string[]): Record<string, unknown> | null {
   if (allows === "ask" || tool === "AskUserQuestion") return null;
-  const isClosed = (text: string): boolean => readings(text).some((one) => isSecret(one) || closed.some((folder) => one.toLowerCase().split(folder.toLowerCase()).slice(1).some((rest) => !/^[\w.-]/.test(rest))));
+  const isClosed = shut(closed);
   const told = (key: string): string => typeof input[key] === "string" ? input[key] : "", command = told("command"), path = told("file_path");
-  const names = [command, path, told("notebook_path"), told("url"), told("query")].map((text) => text.replace(/~(?=\/)|\$HOME\b|\$\{HOME\}/g, homedir()));
+  const names = [command, path, told("notebook_path"), told("url"), told("query"), told("folder"), told("work")].map((text) => text.replace(/~(?=\/)|\$HOME\b|\$\{HOME\}/g, homedir()));
   if (names.some(isClosed)) return null;
   if (allows === "all") return input;
   if (!Object.hasOwn(SAYS, tool) || !Object.keys(input).every((key) => SAYS[tool]!.includes(key))) return null;

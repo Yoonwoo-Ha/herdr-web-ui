@@ -6,6 +6,6 @@ export const zh: Words = {
   waitsForConnection: "没有连接。15 分钟内恢复连接就会发送。", answerUnclear: "已输入，但无法确认是否被接受。请查看终端。",
   answerExpired: "15 分钟没有连接，此回答已丢弃。如果问题还在，请重新回答。", answerRefused: "未能回答。没有输入任何内容。",
   messageWaits: "没有连接。恢复连接后会立即发送。", messageWaitsBriefly: "没有连接。恢复连接后会立即发送。10 分钟后停止尝试。", messageKept: "已暂存。按“发送”后才会发送。", messageKeptBefore: "这是重启前暂存的消息。这里可能已是另一个终端。请编辑确认后再发送。", messageExpired: "10 分钟没有连接，此消息没有发送。", messageHeld: "上一条消息没有完成，此消息未发送。", messageExpiredUnsure: "10 分钟没有响应。消息可能已经送达。请查看终端。", messageUnsure: "电脑没有响应。消息可能已经送达。正在再次询问。", messageUnclear: "已输入，但无法确认是否被接受。请查看终端。", messageMissing: "未记录在对话中。如果 Agent 显示了错误，可以在终端里看到。",
-  mayI: { Bash: "运行此命令？", Read: "读取此文件？", Edit: "更改此文件？", Write: "写入此文件？", NotebookEdit: "更改此笔记本？", WebFetch: "读取此网页？", WebSearch: "在网上搜索此内容？" }, mayUse: (tool) => `使用 ${tool}？`, unheard: "还不能确定柯利是否收到。", unwritten: "未记录在对话中。柯利可能在那之前就结束了。",
+  mayI: { Bash: "运行此命令？", Read: "读取此文件？", Edit: "更改此文件？", Write: "写入此文件？", NotebookEdit: "更改此笔记本？", WebFetch: "读取此网页？", WebSearch: "在网上搜索此内容？", mcp__ovis__hand_on: "把这项工作交给另一个 Agent？" }, mayUse: (tool) => `使用 ${tool}？`, unheard: "还不能确定柯利是否收到。", unwritten: "未记录在对话中。柯利可能在那之前就结束了。",
   news: "其他窗格的动态", yes: "是", no: "否", view: "查看", others: (n) => `另外 ${n} 条`,
 };

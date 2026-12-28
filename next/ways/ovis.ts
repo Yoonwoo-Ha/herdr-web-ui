@@ -12,6 +12,8 @@ export interface Ovis {
   readonly home: string;
   /** Ends Ovis without a word, as a crash does, and starts it again: the same address, state and terminals. */
   restart(): Promise<void>;
+  /** Ends the runtime with all of its terminals, as a crash does, and starts another one in its place. */
+  runtimeAnew(): Promise<void>;
   /** Opens a terminal in a workspace called `name` that is no agent, and answers what makes it an agent that waits for a person. */
   terminal(name: string): Promise<() => Promise<void>>;
   /** Whom it wanted to reach outside of this PC, and when. Nobody is reached. */
@@ -81,6 +83,12 @@ export async function startOvis(kind: RuntimeName, programs: string | null, more
     await until(async () => { if (child.exitCode !== null) return "ended"; const { runtime } = await (await fetch(`${url}/api/health?scope=bridge`)).json() as { runtime?: string }; return runtime === kind; }, "Ovis answers", 60_000);
     if (child.exitCode !== null) throw new Error(`Ovis did not start: ${readFileSync(join(home, "ovis.log"), "utf8").slice(-2_000)}`);
   };
+  let server: Bun.Subprocess | undefined;
+  const herdr = async (): Promise<void> => {
+    rmSync(join(home, "run/herdr.sock"), { force: true });
+    server = Bun.spawn([program, "server"], { env, cwd: home, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+    await until(() => existsSync(join(home, "run/herdr.sock")), "herdr");
+  };
   const end = async (): Promise<void> => {
     host?.kill("SIGKILL");
     await host?.exited;
@@ -90,15 +98,15 @@ export async function startOvis(kind: RuntimeName, programs: string | null, more
     rmSync(home, { recursive: true, force: true, maxRetries: 5 });
   };
   try {
-    if (kind === "herdr") {
-      Bun.spawn([program, "server"], { env, cwd: home, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
-      await until(() => existsSync(join(home, "run/herdr.sock")), "herdr");
-    } else await run("server", "start");
+    if (kind === "herdr") await herdr(); else await run("server", "start");
     await start();
   } catch (error) { await end(); throw error; }
   return {
     url, home, reached, end,
     async restart() { host!.kill("SIGKILL"); await host!.exited; await start(); },
+    async runtimeAnew() {
+      if (kind === "herdr") { server!.kill("SIGKILL"); await server!.exited; await herdr(); } else { await run("server", "stop"); await run("server", "start"); }
+    },
     async terminal(name) {
       const cwd = join(home, "shop");
       if (kind === "herdr") {

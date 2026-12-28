@@ -13,12 +13,15 @@ import { promisify } from "node:util";
  * minute, [deaf] too and reads nothing before ~/hears is there, [dead] says half and does nothing any more, not even for a signal, [ask] asks for one permission, [look] for one to look at a folder, [two] for two at once, [die] asks and
  * ends once ~/die is there, [choose] asks two things of its own, [first] says what it was told first. What it hears and does goes
  * into ~/stand-in.jsonl.
+ *
+ * [hand] hands work to another agent with the tool that Ovis offers. That one is this stand-in too, begun in a terminal with its work
+ * as the last word: it is at it until ~/work-done is there, says two drafts are made, and stays.
  */
 interface Given { behavior?: string; message?: string; updatedInput?: { answers?: Record<string, string> } }
 /** A line that comes in, by its `type`. */
 type Line =
   | { type: "user"; message: { content: string | { text?: string }[] } }
-  | { type: "control_response"; response: { request_id: string; response?: Given } }
+  | { type: "control_response"; response: { request_id: string; response?: Given & { mcp_response?: { result?: { isError?: boolean; content?: { text: string }[] } } } } }
   | { type: "control_request"; request_id: string; request: { subtype: string } };
 
 const HOME = homedir(), args = process.argv.slice(2), after = (name: string): string | undefined => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
@@ -31,7 +34,8 @@ if (args[0] === "auth") {
   if (args[1] === "status") console.log(JSON.stringify({ loggedIn: signedIn(), authMethod: signedIn() ? "claude.ai" : "none", apiProvider: "firstParty" }, null, 2));
   process.exit(signedIn() ? 0 : 1);
 }
-if (after("--input-format") !== "stream-json" || after("--output-format") !== "stream-json") { console.error("The stand-in speaks stream-json alone"); process.exit(2); }
+const isHired = !args.includes("-p");
+if (!isHired && (after("--input-format") !== "stream-json" || after("--output-format") !== "stream-json")) { console.error("The stand-in speaks stream-json alone"); process.exit(2); }
 
 const folder = process.cwd(), recordOf = (session: string): string => join(process.env["CLAUDE_CONFIG_DIR"] ?? join(HOME, ".claude"), "projects", folder.replace(/[^a-zA-Z0-9]/g, "-"), `${session}.jsonl`);
 let session = after("--resume") ?? after("-r") ?? after("--session-id") ?? crypto.randomUUID(), record = recordOf(session);
@@ -46,6 +50,30 @@ const keep = (type: "user" | "assistant", message: object, more: object = {}): v
   appendFileSync(record, `${JSON.stringify({ parentUuid: parent, isSidechain: false, type, message, uuid, timestamp: new Date().toISOString(), ...more, userType: "external", entrypoint: "sdk-cli", cwd: folder, sessionId: session, version: "2.1.358", gitBranch: "" })}\n`);
   parent = uuid;
 };
+if (isHired) {
+  const work = args.at(-1) ?? "", pane_id = process.env["HERDR_PANE_ID"], socket = process.env["HERDR_SOCKET_PATH"];
+  const report = async (state: "working" | "idle", more: object = {}): Promise<void> => {
+    if (socket && pane_id) {
+      const { promise, resolve, reject } = Promise.withResolvers<void>(), line = JSON.stringify({ id: "1", method: "pane.report_agent", params: { pane_id, source: "way", agent: "claude", state, ...more } });
+      const connection = await Bun.connect({ unix: socket, socket: { open: (it) => { it.write(`${line}\n`); }, data: () => resolve(), error: (_, error) => reject(error), close: () => reject(new Error("herdr closed without an answer")) } });
+      await promise;
+      connection.end();
+    }
+    else process.stdout.write(`\x1b]7501;state=${state}:app=claude-code\x1b\\`);
+  };
+  note({ hired: work, folder });
+  console.log(`❯ ${work}\n`);
+  keep("user", { role: "user", content: work });
+  await report("working");
+  // the runtime hears which conversation it is only after a while, as with the real one
+  await Bun.sleep(3_000);
+  await report("working", { agent_session_id: session });
+  while (!existsSync(join(HOME, "work-done"))) await Bun.sleep(50);
+  console.log("● 초안 두 개를 만들었습니다.\n");
+  keep("assistant", { id: "msg_hired", type: "message", role: "assistant", model: "claude-opus-5-6", content: [{ type: "text", text: "초안 두 개를 만들었습니다." }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 5, output_tokens: 9 } });
+  await report("idle", { agent_session_id: session });
+  await Bun.sleep(600_000);
+}
 const event = (event: object): void => put({ type: "stream_event", event, parent_tool_use_id: null });
 /** What it says in its record in the place of an answer that never came, once it goes on with the conversation. */
 let owes = before.length > 0 && (JSON.parse(before.at(-1)!) as Line).type === "user";
@@ -63,6 +91,7 @@ const result = (text: string | null, more: object = {}): void => {
 
 /** What waits for an answer, by the id of its request. */
 const asking = new Map<string, (answer: Given | undefined) => void>();
+const calling = new Map<string, (said: string) => void>();
 let turn: AbortController | undefined, deaf = false;
 
 const wait = async (over: AbortSignal, there: () => boolean, ms: number): Promise<void> => { for (const end = Date.now() + ms; !there() && !over.aborted && Date.now() < end;) await Bun.sleep(20); };
@@ -100,7 +129,7 @@ async function say(words: string, over: AbortSignal, then = "", every = 30): Pro
 }
 
 /** Asks whether it may use each of these, all at once, and answers what it was told where it may; null where it was stopped meanwhile. */
-async function ask(over: AbortSignal, tools: { name: string; input: object; description: string }[]): Promise<(Given | false)[] | null> {
+async function ask(over: AbortSignal, tools: { name: string; input: object; description: string }[], calls?: (use: string) => Promise<string>): Promise<(Given | false)[] | null> {
   const id = `msg_${crypto.randomUUID().slice(0, 8)}`;
   event({ type: "message_start", message: { id, type: "message", role: "assistant", content: [] } });
   const asked = tools.map(({ name, input, description }, index) => {
@@ -121,7 +150,8 @@ async function ask(over: AbortSignal, tools: { name: string; input: object; desc
     asking.delete(request_id);
     if (answer === null) put({ type: "control_cancel_request", request_id });
     const allowed = answer?.behavior === "allow";
-    user([{ type: "tool_result", tool_use_id: use, content: allowed ? "(completed with no output)" : answer?.message ?? "The tool use was rejected.", is_error: !allowed }]);
+    const did = allowed ? await calls?.(use) ?? "(completed with no output)" : "";
+    user([{ type: "tool_result", tool_use_id: use, content: allowed ? did : answer?.message ?? "The tool use was rejected.", is_error: !allowed }]);
     return allowed && answer;
   }));
   if (!over.aborted) return may;
@@ -131,6 +161,14 @@ async function ask(over: AbortSignal, tools: { name: string; input: object; desc
 }
 
 const REMOVES = { name: "Bash", input: { command: "rm -r build", description: "Delete the build folder" }, description: "Delete the build folder" };
+const HANDS = { name: "mcp__ovis__hand_on", input: { name: "홈페이지", agent: "claude", work: "가게 홈페이지 초안을 두 개 만들어 줘" }, description: "" };
+/** Calls the tool as the real one does once it may: through the pipe, with the use that was said yes to. */
+async function hands(use: string): Promise<string> {
+  const request_id = crypto.randomUUID(), { promise, resolve } = Promise.withResolvers<string>();
+  calling.set(request_id, resolve);
+  put({ type: "control_request", request_id, request: { subtype: "mcp_message", server_name: "ovis", message: { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "hand_on", arguments: HANDS.input, _meta: { "claudecode/toolUseId": use, progressToken: 2 } } } } });
+  return promise;
+}
 const LOOKS = { name: "Bash", input: { command: "ls -la /usr", description: "See the folder" }, description: "See the folder" };
 const reads = (which: string) => ({ name: "WebFetch", input: { url: `https://${which}.example/`, prompt: "read" }, description: `https://${which}.example/` });
 const CHOICE = { name: "AskUserQuestion", description: "", input: { questions: [
@@ -177,6 +215,11 @@ async function answer(text: string, over: AbortSignal): Promise<void> {
     const may = await ask(over, [LOOKS]);
     if (!may) return;
     said = may[0] ? "폴더를 봤습니다." : "폴더를 못 봤습니다.";
+  } else if (does("hand")) {
+    let told = "";
+    const may = await ask(over, [HANDS], async (use) => told = await hands(use));
+    if (!may) return;
+    said = may[0] ? `맡긴 결과는 이것입니다: ${told}` : "맡기지 않았습니다.";
   } else if (does("two")) {
     const may = await ask(over, [reads("one"), reads("two")]);
     if (!may) return;
@@ -213,13 +256,15 @@ function hear(line: string): void {
   try { said = JSON.parse(line) as Line; } catch { note({ broken: line.slice(0, 200), length: line.length }); console.error("Error parsing streaming input line"); process.exit(1); }
   if (said.type === "user") {
     const { content } = said.message, text = typeof content === "string" ? content : content.map((part) => part.text ?? "").join("\n");
-    note({ heard: text.slice(0, 200), length: text.length });
+    note({ heard: text.slice(0, 1_000), length: text.length });
     waiting.push(text);
     void work();
   } else if (said.type === "control_response") {
     const { request_id, response } = said.response;
     note({ answered: request_id, behavior: response?.behavior, input: response?.updatedInput });
     asking.get(request_id)?.(response);
+    const told = response?.mcp_response?.result;
+    if (told) calling.get(request_id)?.(`${told.isError ? "Error: " : ""}${told.content?.map(({ text }) => text).join("\n") ?? ""}`);
   } else {
     const { request_id, request: { subtype } } = said;
     if (subtype === "interrupt") { note({ stopped: "interrupt" }); turn?.abort(); }

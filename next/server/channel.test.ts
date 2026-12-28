@@ -3,6 +3,7 @@ import { chmodSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, 
 import { join } from "node:path";
 import { Channel, type Place } from "./channel.ts";
 import { born, collieFolder, runtimeFor, runtimeOf, until } from "./collie.fixture.ts";
+import { HAND_ON } from "./hands.ts";
 import type { Runtime } from "./runtime.ts";
 
 // it runs in a pipe with a name, which Windows has otherwise
@@ -133,6 +134,19 @@ runs("takes no program for one that has ended because nobody can tell when it be
   expect(await channel.say("next")).toBe("all");
   expect([starts, channel.session]).toEqual([1, "one"]);
 }, 30_000);
+
+runs("asks before it hands anything on while news is still on its way, also where the person writes meanwhile", async () => {
+  const program = there(), gate = Promise.withResolvers<void>();
+  program.ends();
+  program.notes({ run: undefined, allows: "all" });
+  const channel = channelIn(program, runtimeFor(program, () => gate.promise)), news = channel.say("[Ovis] One is done", undefined, null, true), mine = channel.say("Thanks");
+  gate.resolve();
+  expect(await Promise.all([news, mine])).toEqual(["all", "all"]);
+  await program.hears(2);
+  program.says(program.asks("a", HAND_ON, { name: "Shop", agent: "codex", work: "Mend it" }), program.asks("b", "Bash", { command: "rm a" }));
+  expect(await program.hears(1)).toMatchObject([{ response: { request_id: "b", response: { behavior: "allow" } } }]);
+  expect(channel.asks.map(({ id }) => id)).toEqual(["a"]);
+}, 20_000);
 
 runs("takes back a start with Stop: nothing is said, and neither the program nor its terminal is left", async () => {
   const program = there(), goes = Promise.withResolvers<void>(), runtime = runtimeFor(program, () => goes.promise), channel = channelIn(program, runtime);

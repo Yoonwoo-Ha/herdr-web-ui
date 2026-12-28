@@ -14886,6 +14886,33 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     equal(await box(page).inputValue(), "half a sentence");
   } },
 
+  "what work asks that Collie handed on is answered in Collie's chat alone, one after the other, and on top elsewhere": { async walk({ page, pc, open }) {
+    const card = page.getByRole("region", { name: "Question", exact: true }), hands = page.getByRole("region", { name: "Handed-on work" }), retry = pc.entities.get("pane:retry") as Pane;
+    pc.put({ ...retry, id: "collie", agent: { id: "collie", name: "Collie" }, status: "idle", title: "Collie", topic: undefined, hands: [{ id: "one", name: "Refunds", agent: "pi", pane: "refund" }, { id: "two", name: "Retries", agent: "claude", pane: "retry" }, { id: "three", name: "Prices", agent: "codex", pane: null }] });
+    await open("/pane/collie");
+    await see(hands.getByRole("link", { name: /Refunds.*Working/ }));
+    await see(hands.getByText("Starting"));
+    asks(pc, "refund");
+    await see(card.getByText("git push origin feat/idempotency"));
+    asks(pc, "retry");
+    await until(async () => await hands.getByText("Waits for your answer").count() === 2);
+    // a note would have come by now
+    await Bun.sleep(1_000);
+    deepEqual([await note(page).count(), await card.count()], [0, 1]);
+    await see(page.getByText("Refunds asks"));
+    await tap(card.getByRole("button", { name: /Yes This time only/ }));
+    await until(() => pc.typed.length === 1);
+    deepEqual(pc.typed, ["refund answers refund?: 1"]);
+    pc.gone("question:refund?");
+    pc.change("refund", { status: "working" });
+    await see(page.getByText("Retries asks"));
+    await elsewhere(page, open);
+    pc.gone("question:retry?");
+    pc.change("retry", { status: "working" });
+    asks(pc, "refund", { id: "another" });
+    await see(note(page).getByText("환불 단추 만들기"));
+  } },
+
   "the buttons for Collie's conversations stand with Collie alone, one PC knows nothing of another's, and no answer is no failure": { size: { width: 1280, height: 700 }, async walk({ page, pc, pcs, open }) {
     const anew = page.getByRole("button", { name: "New conversation", exact: true }), mini = pcs.get("mini")!;
     for (const one of [pc, mini]) one.put({ ...[...one.entities.values()].find((entity): entity is Pane => entity.kind === "pane")!, id: "collie", agent: { id: "collie", name: "Collie" }, status: "idle", title: "Collie", topic: undefined, earlier: [] });
