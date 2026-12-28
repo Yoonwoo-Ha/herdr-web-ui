@@ -25,7 +25,7 @@ import { barNow, HISTORY_MB, keepBar, SIZES, smallScreen, terminalSettings } fro
 import { HOME, NARROW, reloadLanguage } from "./way.ts";
 import { isOutdated, t } from "./words.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
-import { report } from "./timings.ts";
+import { report } from "./timings-kept.ts";
 import { alongWith } from "./twin-themes.ts";
 type Group = keyof SettingsWords["groups"];
 type ThemeKey = keyof SettingsWords["themes"];

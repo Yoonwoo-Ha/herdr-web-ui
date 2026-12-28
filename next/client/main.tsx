@@ -33,7 +33,7 @@ import { ReadMarks } from "./read.ts";
 import { useArrange } from "./screens/agents.tsx";
 import { nameOf, placed } from "./box/first.ts";
 import { BoxScreen } from "./screens/box.tsx";
-import { fileIn, FilePage } from "./screens/file-page.tsx";
+import { fileIn, FileScreen } from "./screens/file.tsx";
 import { List, useListMenu, useNotice, useUsage } from "./screens/list.tsx";
 import { NewScreen } from "./screens/new.tsx";
 import { PaneScreen, useBoxes, useChat, usePaneMenu, useTerminal } from "./screens/pane.tsx";
@@ -60,7 +60,7 @@ export interface ScreenProps { pcs: readonly PcView[]; at: Record<string, string
 /** Every screen beside the list and the path it stands at, after the address of its PC. A new one is its file and its line; any other path is the list alone. */
 const SCREENS: readonly (readonly [path: string, screen: ComponentType<ScreenProps>])[] = [
   ["/pane/:pane/file/:path", BoxScreen], ["/pane/:pane/web/:page", BoxScreen], ["/pane/:pane/helper/:task", BoxScreen], ["/pane/:pane/changes", BoxScreen], ["/pane/:pane", PaneScreen], ["/pane/:pane/:face", PaneScreen],
-  ["/file/:path", FilePage],
+  ["/file/:path", FileScreen],
 ];
 /** Where new work begins, which lies over the screen as the settings do. */
 const NEW = ["/new", "/new/:workspace", "/new/:workspace/:for"];

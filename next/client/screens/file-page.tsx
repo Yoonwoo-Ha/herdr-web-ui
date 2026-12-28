@@ -2,7 +2,6 @@ import { ChevronLeft } from "lucide-react";
 import { useCallback, useRef } from "react";
 import { Awaited } from "../awaited.tsx";
 import { isIn, placed, WHOLE } from "../box/first.ts";
-import { thingAt } from "../box/open.ts";
 import { cameFrom, go } from "../go.ts";
 import type { ScreenProps } from "../main.tsx";
 import { TOOL, useNarrow } from "../parts.tsx";
@@ -11,6 +10,7 @@ import { goneOf, lastLooked, linkTo, paneOf, panesOf, workspacesOf } from "../pc
 import { HOME, today } from "../way.ts";
 import { None, useAway } from "../why.tsx";
 import { t } from "../words.ts";
+import { fileIn } from "./file.tsx";
 import { useBoxes } from "./pane.tsx";
 import type { Pane } from "../../protocol/v1.ts";
 
@@ -24,9 +24,6 @@ function homeOf(pc: PcView, path: string): Pane {
   const near = all.filter(({ folder }) => isIn(folder, path)).sort((a, b) => b.folder.length - a.folder.length || Number(wasLast(b)) - Number(wasLast(a)));
   return WHOLE.test(path) ? near[0] ?? all.find(wasLast) ?? all[0] ?? goneOf("") : goneOf("");
 }
-
-/** The path, and the line behind it, in such an address. */
-export const fileIn = (at: string): string => decodeURIComponent(thingAt(at).slice("file/".length));
 
 /** A file in a page of its own, as a link of the earlier client names one (earlier-link.ts): by its PC and its path alone. Each has a pane of its own to go back to. */
 export const FilePage = (given: ScreenProps) => <Page key={`${given.at["pc"]}|${placed(fileIn(given.path.slice(given.at["pc"]!.length + 1))).path}`} {...given} />;
