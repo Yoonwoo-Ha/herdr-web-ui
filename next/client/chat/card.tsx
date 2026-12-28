@@ -35,8 +35,9 @@ const nameOf = (label: string): { name: string; pick: boolean } => { const name 
 export const answerOf = ({ question, options, text }: Extract<Sent["what"], { kind: "answer" }>): string =>
   question.sends ? t.submit : [...options.flatMap((id) => question.screen ? id : question.options.filter((option) => option.id === id).slice(0, 1).map((option) => nameOf(labelOf(question, option)).name)), ...text ? [text] : []].join(", ");
 
-/** What was begun on a card and is on no disk, by its question: it is there again for who has looked at another pane. */
+/** What was begun on a card and is on no disk, by its PC and question: it is there again for who has looked at another pane. */
 const begun = new Map<string, unknown>();
+/** `id`: with the PC, as two of them may ask the very same and call it alike. */
 export function useBegun<T>(id: string, first: T): [T, (change: (now: T) => T) => void] {
   const [now, set] = useState(begun.get(id) as T | undefined);
   return [now ?? first, (change) => { const next = change((begun.get(id) as T | undefined) ?? first); begun.set(id, next); set(next); }];
@@ -51,13 +52,13 @@ export const cardOf = (chat: string): string => `${chat}|card`;
 export function Card({ address, question, behind, sent, drafts, answer, watch, terminal }: {
   address: string; question: Question; /** Something covers it: nobody has read it before that is gone. */ behind: boolean; sent: Sent | undefined; drafts: Drafts; answer: (options: string[], text: string | null) => void; /** Nobody can answer from here. */ watch: boolean; terminal: ReactNode;
 }) {
-  const { text, about, command, plan, topic, place: nth, sends, options, many, write, prose, screen, ends, given: before } = question, keyed = useKeyed(screen !== undefined), place = cardOf(`${address}|${question.pane}`);
+  const { text, about, command, plan, topic, place: nth, sends, options, many, write, optional, prose, screen, ends, given: before } = question, keyed = useKeyed(screen !== undefined), place = cardOf(`${address}|${question.pane}`);
   const given = sent?.what.kind === "answer" ? sent.what : undefined;
   /** What is on its way, also from the message box or another tab: it shows instead of what was picked here. A key is that until the screen has changed. */
   const out = sent && !isTrouble(sent) && given?.question.screen?.id === screen?.id ? given : undefined;
-  const [chosen, setChosen] = useBegun<readonly string[]>(question.id, given?.options ?? before?.options ?? []);
+  const [chosen, setChosen] = useBegun<readonly string[]>(`${address}|${question.id}`, given?.options ?? before?.options ?? []);
   /** That the words were taken out here: those it was answered with before do not come again. */
-  const emptied = `${question.id} emptied`;
+  const emptied = `${address}|${question.id} emptied`;
   const [typed, setOwn] = useState(() => { const was = drafts.of(place); return screen ? undefined : was.to === question.id ? was.text : begun.has(emptied) ? "" : given ? given.text ?? "" : undefined; });
   const own = typed ?? before?.text ?? "";
   const { fresh, anew, begins, isMeant } = useRead(`${askedIn(question)}${sent && isTrouble(sent) ? sent.request : ""}${behind}${screen !== undefined && !keyed}`);
@@ -67,13 +68,15 @@ export function Card({ address, question, behind, sent, drafts, answer, watch, t
   const [turned, setTurned] = useState<"sending" | "lost" | "unclear" | null>(null);
   const still = fresh || watch || out !== undefined || turned === "sending";
   const words = own.trim() || null;
+  /** Nothing is chosen or said, and one may go on so. Who has come back to one answer keeps that: no key takes it out again. */
+  const skips = optional === true && !words && (many ? chosen.length === 0 : !before);
   const press = (id: string): void => {
     if (!isMeant() || still) return;
     if (!many) return answer([id], null);
     setChosen((now) => now.includes(id) ? now.filter((other) => other !== id) : [...now, id]);
   };
   const hand = (): void => {
-    if (!isMeant() || still || !(words || chosen.length > 0)) return;
+    if (!isMeant() || still || !(words || chosen.length > 0 || skips)) return;
     // what was sent has its own row; other words are of another window
     if (drafts.of(place).text === own) drafts.write(place, { text: "", files: [] });
     answer(many ? chosen.filter((id) => options.some((option) => option.id === id)) : [], words);
@@ -118,7 +121,7 @@ export function Card({ address, question, behind, sent, drafts, answer, watch, t
         {warned && <div className={WARNED}><p className={`${aside} ${SCROLLS}`}>{warned}</p></div>}
         {ends !== undefined && <p className={`${aside} flex-none`}>{t.endsAt(clock(ends))}</p>}
         {options.length === 0 && !write && (screen && keyed
-          ? <keyed.Keyed {...{ screen, sent, still, terminal }} question={question.id} busy={out !== undefined} press={watch ? null : (key, words, free) => { const goes = isMeant() ? !still : free && !out; if (goes) answer(key ? [key] : [], words); return goes; }} />
+          ? <keyed.Keyed {...{ screen, sent, still, terminal }} question={`${address}|${question.id}`} busy={out !== undefined} press={watch ? null : (key, words, free) => { const goes = isMeant() ? !still : free && !out; if (goes) answer(key ? [key] : [], words); return goes; }} />
           : <p className="px-2 pb-1 text-sm text-dim">{watch ? t.unreadable : t.answerInTerminal} {terminal}</p>)}
         {options.length > 0 && !sends && <div className={ANSWERS}><div className={`${panel} ${SCROLLS} divide-y divide-hair`} role={many ? "group" : undefined}>
           {options.map((option, i) => {
@@ -145,7 +148,7 @@ export function Card({ address, question, behind, sent, drafts, answer, watch, t
           <textarea className="max-h-36 min-h-8.5 w-full resize-none rounded-md border border-line-strong bg-input px-3 py-1.5 text-text [field-sizing:content] touch:min-h-11 touch:py-2.5 text-chat/normal touch:text-[length:max(16px,var(--chat-size))]" rows={1} value={out ? out.text ?? "" : own} placeholder={plan ? t.mendPlan : t.ownWords} aria-label={plan ? t.mendPlan : t.ownWords} readOnly={out !== undefined} onChange={({ target: { value } }) => { setOwn(value); if (value) begun.delete(emptied); else begun.set(emptied, true); drafts.write(place, { text: value, files: [], to: question.id }); }}
             onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.altKey && (settings.enterSends || event.metaKey || event.ctrlKey) && (!composes(event.nativeEvent) || onceWhole(event.nativeEvent))) { event.preventDefault(); if (words && !event.nativeEvent.isComposing) hand(); } }} />
         </label>}
-        {!watch && (many || words || sends) && <button type="button" className="mx-2 mb-1 min-h-8.5 flex-none self-start rounded-md bg-primary px-4 font-medium text-on-primary aria-disabled:opacity-50 touch:min-h-11" aria-disabled={still || (!sends && !words && chosen.length === 0)} onClick={sends ? () => press(options[0]!.id) : hand}>{t.submit}{many && ticked.length > 0 && ` (${ticked.length})`}</button>}
+        {!watch && (many || words || sends || skips) && <button type="button" className="mx-2 mb-1 min-h-8.5 flex-none self-start rounded-md bg-primary px-4 font-medium text-on-primary aria-disabled:opacity-50 touch:min-h-11" aria-disabled={still || (!sends && !words && chosen.length === 0 && !skips)} onClick={sends ? () => press(options[0]!.id) : hand}>{skips ? t.skip : t.submit}{many && ticked.length > 0 && ` (${ticked.length})`}</button>}
       </>}
       <p className={`px-2 text-xs/normal empty:hidden ${sent && isTrouble(sent) ? "text-blocked" : "text-dim"}`} role="status">{said}</p>
     </section>

@@ -23,6 +23,8 @@ it("lets nobody answer a question of a newer PC that is made otherwise, but says
   const asked: Question = { kind: "question", id: "q", pane: "p", asked: 1, text: "How loud?", about: null, options: [{ id: "1", label: "Loud", detail: null }], many: false, write: true };
   const unread: Question = { ...asked, options: [], write: false };
   expect(entitiesIn([asked, { ...asked, options: { from: 0, to: 10 } }, { ...asked, many: "ranked" }])).toEqual([asked, unread, unread]);
+  // whether one may go on without an answer is told or not, and no word for it takes the question along
+  expect(entitiesIn([{ ...asked, optional: true }])).toEqual([{ ...asked, optional: true }]);
   const request = crypto.randomUUID();
   expect(Receipt.parse({ request, result: "gone", now: { ...asked, options: { from: 0, to: 10 } } })).toEqual({ request, result: "gone", now: null });
   // nothing was typed, for whatever reason

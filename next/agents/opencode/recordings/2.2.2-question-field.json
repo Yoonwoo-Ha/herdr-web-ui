@@ -4,6 +4,7 @@
   "about": null,
   "many": true,
   "write": true,
+  "optional": true,
   "prose": true,
   "place": "2/3",
   "back": "left",

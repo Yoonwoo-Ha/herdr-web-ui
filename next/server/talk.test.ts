@@ -208,6 +208,34 @@ it("answers a request while its countdown runs on, and waits with Enter where th
   expect(seen[2]! - seen[1]!).toBeGreaterThan(300);
 }, 10_000);
 
+it("goes past a question of OpenCode with nothing chosen where that may be, also to one that asks the same, and nowhere else", async () => {
+  const [field, ticked, review, alone, own] = await Promise.all(["field", "ticked", "submit", "long", "back-many"].map((name) => recorded(`opencode/recordings/2.2.2-question-${name}.ansi`))) as [string, string, string, string, string];
+  const asks = (...screens: string[]) => pane("opencode", (after) => screens[after] ?? screens.at(-1)!, () => ({ status: "blocked" }));
+  const over = { options: ["1"], text: "the invoices" }, tab = { key: "tab" };
+  for (const [screens, more, result, keys] of [
+    // the next one looks the same but for its place
+    [[field, field.replace("Field 2 of 3", "Field 3 of 3")], {}, "delivered", [tab]],
+    // a key that was not taken
+    [[field, field], {}, "unclear", [tab]],
+    [[ticked, ticked.replace("✓", " "), review], {}, "delivered", [{ key: "1" }, tab]],
+    // one question alone has no key for it, nor may a form of something else be left so
+    [[alone], {}, "refused", []],
+    [[field.replace("Questions", "Deployment")], {}, "refused", []],
+    // own words of several answers go only as what they were said to be
+    [[own], {}, "refused", []],
+  ] as const) {
+    const { answer, typed } = asks(...screens);
+    expect([await answer(null, more), typed]).toEqual([result, keys as never]);
+  }
+  const given = asks(own);
+  void given.answer(null, { over });
+  while (given.typed.length === 0) await Bun.sleep(10);
+  expect(given.typed[0]).toEqual({ key: "up" });
+  // nor of another agent
+  const screen = await recorded("claude/recordings/2.1.357-ask-back-many.ansi"), other = pane("claude", () => screen, () => ({ status: "blocked" }));
+  expect([await other.answer(null), other.typed]).toEqual(["refused", []]);
+}, 60_000);
+
 it("goes back to the question before where there is one, and puts other words in the place of those it was answered with", async () => {
   const [second, first, own] = await Promise.all(["many", "option", "own"].map((name) => recorded(`claude/recordings/2.1.357-ask-back-${name}.ansi`))) as [string, string, string];
   const asks = (...screens: string[]) => pane("claude", (after) => screens[after] ?? "", (after) => ({ status: after < screens.length ? "blocked" : "working", mark: `p.${after < screens.length ? 0 : 1}` }));

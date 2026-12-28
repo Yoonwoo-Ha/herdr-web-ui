@@ -2,7 +2,7 @@ import type { Words } from "./card-words.ts";
 
 export const zh: Words = {
   recommended: "推荐", planReady: "准备开始编码了吗？", mendPlan: "说明要修改的地方", grants: { once: "仅此一次", always: "持续允许", deny: "拒绝" }, orOwnWords: "或输入你自己的回答", inPlaceOf: (words) => `代替“${words}”`,
-  wholeQuestion: "完整问题", answerInTerminal: "Ovis 无法读取这个问题。请在终端中回答。", unreadable: "Ovis 无法读取这个问题。", ownWords: "用自己的话回答", submit: "发送回答", sendsAll: "发送这些回答？", endsAt: (time) => `如果不回答，${time} 会自动拒绝。`, notBack: "未能回到上一个问题。请查看终端。",
+  wholeQuestion: "完整问题", answerInTerminal: "Ovis 无法读取这个问题。请在终端中回答。", unreadable: "Ovis 无法读取这个问题。", ownWords: "用自己的话回答", submit: "发送回答", skip: "跳过问题", sendsAll: "发送这些回答？", endsAt: (time) => `如果不回答，${time} 会自动拒绝。`, notBack: "未能回到上一个问题。请查看终端。",
   waitsForConnection: "没有连接。15 分钟内恢复连接就会发送。", answerUnclear: "已输入，但无法确认是否被接受。请查看终端。",
   answerExpired: "15 分钟没有连接，此回答已丢弃。如果问题还在，请重新回答。", answerRefused: "未能回答。没有输入任何内容。",
   messageWaits: "没有连接。恢复连接后会立即发送。", messageWaitsBriefly: "没有连接。恢复连接后会立即发送。10 分钟后停止尝试。", messageKept: "已暂存。按“发送”后才会发送。", messageKeptBefore: "这是重启前暂存的消息。这里可能已是另一个终端。请编辑确认后再发送。", messageExpired: "10 分钟没有连接，此消息没有发送。", messageHeld: "上一条消息没有完成，此消息未发送。", messageExpiredUnsure: "10 分钟没有响应。消息可能已经送达。请查看终端。", messageUnsure: "电脑没有响应。消息可能已经送达。正在再次询问。", messageUnclear: "已输入，但无法确认是否被接受。请查看终端。", messageMissing: "未记录在对话中。如果 Agent 显示了错误，可以在终端里看到。",

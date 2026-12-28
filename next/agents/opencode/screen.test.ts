@@ -31,6 +31,19 @@ it("answers a question by number, ticks before it goes on, and writes own words 
   expect(press(writing, option("1"))).toBeNull();
 });
 
+it("goes on without an answer where its tool asks several, and takes nothing out for that but what was said to be there", () => {
+  const field = recorded("2.2.2-question-field.ansi"), one = recorded("2.2.2-question-narrow.ansi"), ticked = recorded("2.2.2-question-ticked.ansi"), long = recorded("2.2.2-question-long.ansi");
+  expect([field, one, ticked, long].map((screen) => question(screen)!.optional)).toEqual([true, true, true, undefined]);
+  for (const screen of [field, one]) expect(press(screen, option())).toMatchObject({ key: "tab", last: true });
+  // the tick goes first
+  expect(press(ticked, option())).toMatchObject({ key: "1" });
+  // one question alone has no key for it, one answer of several no key that takes it out, and somebody writes there
+  for (const screen of [long, recorded("2.2.2-question-back-option.ansi"), recorded("2.2.2-question-writing.ansi")]) expect(press(screen, option())).toBeNull();
+  // a form of something else may ask for an answer, and says so only at its end
+  expect(question(field.replace("Questions", "Deployment"))?.optional).toBeUndefined();
+  expect(press(field.replace("Questions", "Deployment"), option())).toBeNull();
+});
+
 it("goes back, says what a question was answered with, and takes another answer in its place", () => {
   const words = "mongo, on the machine of the team that has it already, as nobody wants to look after another one of those";
   const first = recorded("2.2.2-question-back-option.ansi"), typed = recorded("2.2.2-question-back-own.ansi"), many = recorded("2.2.2-question-back-many.ansi");

@@ -65,7 +65,7 @@ function form(box: readonly Cell[][], parts: string[][]): Dialog | null {
     ?? /^(?:⇆ )?(?:↑↓ )?enter esc (?:tab )?(?:select )?(submit|confirm|toggle|edit|done) (?:dismiss|close)$/.exec(keys)?.[1];
   if (!does || parts.length === 0) return null;
   const several = keys.includes("⇆"), writing = keys.endsWith("close");
-  const [title] = parts[0]!, head = parts.length > 2 && title === "Questions" ? parts.slice(1) : parts, pages = several ? head.shift()! : [];
+  const [title] = parts[0]!, isTool = parts.length > 2 && title === "Questions", head = isTool ? parts.slice(1) : parts, pages = several ? head.shift()! : [];
   // one tab for each question and one to hand them in, or how far one is where those have no room
   const [, at, all] = /^(?:Field (\d+) of \d+|Review) +· \d+\/(\d+) completed$/.exec(pages.join(" ").trim()) ?? [];
   const tabs = all ? { before: Number(at ?? Number(all) + 1) - 1, all: Number(all) + 1 } : tabsIn(box.filter((row) => pages.includes(words(row).replace(/^ {1,2}/, ""))).flat()), place = tabs ? placed(tabs.before + 1, tabs.all - 1) : {};
@@ -96,7 +96,8 @@ function form(box: readonly Cell[][], parts: string[][]): Dialog | null {
   const under = write && !writing && line[0]!.color !== "" && line[0]!.color === line.at(-1)!.color;
   const given = { options: rows.flatMap((_, at) => taken[at] ? String(at + 1) : []), text: had && (had.taken || !many) ? had.words : null }, text = asProse(head, columns - 6);
   return {
-    asked: { text, about: null, many, write, prose: true, ...place, ...back, ...several && (given.options.length > 0 || given.text !== null) ? { given } : {}, options: options(labels.slice(0, rows.length), details) },
+    // its own tool takes none of its questions for required (packages/core/src/tool/plugin/question.ts), and `tab` leads on. A form of something else only says so once it is handed in
+    asked: { text, about: null, many, write, ...isTool && several && { optional: true }, prose: true, ...place, ...back, ...several && (given.options.length > 0 || given.text !== null) ? { given } : {}, options: options(labels.slice(0, rows.length), details) },
     ticks: taken.slice(0, rows.length), own: !writing ? null : empty ? [] : typed, had, lines: write && !empty && details.at(-1) !== null,
     page: [...pages, text].join("\n"), keys: rows.map((_, at) => under ? "up" : at < 9 ? String(at + 1) : null),
   };
@@ -108,8 +109,8 @@ export function press(screen: Screen, { options: ids, text, over: was }: Choice)
   const dialog = dialogOn(screen);
   if (!dialog) return null;
   const { asked, ticks, own, had, lines, page, keys } = dialog, at = JSON.stringify([page, ticks, own, had, keys]), over = was?.text;
-  const chosen = ids.map((id) => asked.options.findIndex((option) => option.id === id));
-  if (chosen.includes(-1) || (text && !asked.write) || (asked.many ? chosen.length === 0 && !text : chosen.length !== (text ? 0 : 1))) return null;
+  const chosen = ids.map((id) => asked.options.findIndex((option) => option.id === id)), isEmpty = chosen.length === 0 && !text;
+  if (chosen.includes(-1) || (text && !asked.write) || (isEmpty ? !asked.optional || (!asked.many && (ticks.includes(true) || had)) : !asked.many && chosen.length !== (text ? 0 : 1))) return null;
   const to = (key: string | null | undefined, last: boolean): Press | null => key ? { at, key, ...last ? { last: true } : {} } : null;
   // of several answers own words are one: the first press on them lets them go, the next one opens their line. Those that somebody else left there stay
   const lets = had && had.words !== text && (text || (asked.many && (had.taken || (had.words === over && !lines))));
@@ -125,7 +126,7 @@ export function press(screen: Screen, { options: ids, text, over: was }: Choice)
     return over && own.length === 0 ? to("enter", false) : over && !lines && beginsText(own, over) ? to("ctrl+u", false) : null;
   }
   if (lets || (text && !(asked.many && had?.taken))) return to(line, false);
-  return asked.many ? to(last, true) : to(keys[chosen[0]!], !/^(?:left|right|up)$/.test(keys[chosen[0]!] ?? ""));
+  return asked.many || isEmpty ? to("tab", true) : to(keys[chosen[0]!], !/^(?:left|right|up)$/.test(keys[chosen[0]!] ?? ""));
 }
 
 /** A list that is laid over it closes with Escape, and says so in its corner. */
