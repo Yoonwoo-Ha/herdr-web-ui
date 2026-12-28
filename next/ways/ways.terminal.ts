@@ -1436,6 +1436,12 @@ export const TERMINAL_WAYS: Ways = {
     await see(own.locator("kbd", { hasText: /^ctrl\+a$/ }));
     await see(own.locator("kbd", { hasText: /^prefix\+\|$/ }));
     await see(own.locator("kbd", { hasText: /^prefix\+1\.\.9$/ }));
+    // changed there while the settings stand open: they are told as somebody comes back to the page
+    pc.herdrKeys = boundTo(["ctrl+q"], { split_vertical: ["prefix+u"] });
+    await page.evaluate(() => { window.dispatchEvent(new Event("focus")); });
+    await see(own.locator("kbd", { hasText: /^ctrl\+q$/ }));
+    await see(own.locator("kbd", { hasText: /^prefix\+u$/ }));
+    equal(await own.locator("kbd", { hasText: /^ctrl\+a$/ }).count(), 0);
     equal(await page.evaluate(() => (JSON.parse(localStorage.getItem("ovis:settings")!) as { herdrPrefixKeys?: boolean }).herdrPrefixKeys), true);
     // an Ovis from before
     pc.herdrKeys = null;

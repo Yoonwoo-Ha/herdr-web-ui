@@ -92,8 +92,12 @@ function HerdrKeys({ w }: { w: SettingsWords }) {
       for (const action of HERDR_PREFIX_ACTIONS) { const key = part.keyFor(action), label = key ? names[key] : herdr.tabs; if (keys.bindings[action].length > 0) rows.set(label, [...rows.get(label) ?? [], ...keys.bindings[action]]); }
       return { prefixes: keys.prefixes, rows: [...rows] };
     };
-    read().catch(() => herdr.untold).then((now) => { if (!over) setFound(now); }, () => {});
-    return () => { over = true; };
+    let asked = 0;
+    const show = (): void => { const mine = ++asked; read().catch(() => herdr.untold).then((now) => { if (!over && mine === asked) setFound(now); }, () => {}); };
+    show();
+    // they may have changed them there meanwhile, and what they press is read again then as well
+    window.addEventListener("focus", show);
+    return () => { over = true; window.removeEventListener("focus", show); };
   }, [on]);
   return <Card title={herdr.title} group="herdr-keys">
     <SwitchRow label={herdr.use} help={herdr.help} usual={false} checked={on} onChange={(v) => set("herdrPrefixKeys", v)} />
