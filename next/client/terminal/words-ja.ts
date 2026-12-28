@@ -1,6 +1,7 @@
 import type { Words } from "./words.ts";
 
 export const ja: Words = {
+  inputHeld: "入力を保留中", confirmInput: "PCの入力確認を待っています…", checkInput: "ターミナルを確認してください",
   opensTerminal: "ターミナルを開いています…", comesBack: "接続が切れました。再接続中…", heldTyped: "接続がない間に入力した文字です。まだターミナルには入っていません:",
   unsureTyped: "これが入力されたか確認できません。ターミナルを確認してください:", typeNow: "今すぐ入力", drop: "破棄", notDrawn: "このターミナルを描画できませんでした。", openAgain: "もう一度開く",
   asksSecret: "入力していません。ターミナルがパスワードを求めています", notPut: "入れていません。その間に入力欄が変わりました", lookFirst: "複数行です。確認してから送信してください", insertLine: "Enter なしで入れる", oneLine: "入れていません。複数行だと 1 行ずつ実行されます", ended: "このターミナルは閉じられました。", exited: "このターミナルのプログラムは終了しました。",

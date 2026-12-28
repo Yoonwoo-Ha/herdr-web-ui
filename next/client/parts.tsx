@@ -1,4 +1,4 @@
-import { createContext, type MouseEvent, type ReactNode, useContext, useSyncExternalStore } from "react";
+import { createContext, type MouseEvent, type ReactNode, useCallback, useContext, useSyncExternalStore } from "react";
 import { Check, Settings, SquareTerminal, TriangleAlert, X } from "lucide-react";
 import type { Status } from "../protocol/v1.ts";
 import logoDark from "./logo-dark.png";
@@ -11,6 +11,14 @@ import { use } from "./used.ts";
 import { FIRST_HERE, HOME, SERVED, settingsAt } from "./way.ts";
 import { t } from "./words.ts";
 
+/** The room in a head (`group/head`) for what its terminal has to say: on a touch screen nothing lies over the terminal. There is none while it is empty, and of several notes the first shows. */
+export function NoticePlace({ of, tell, look = "" }: { of: string; tell: (change: (all: NoticePlaces) => NoticePlaces) => void; look?: string }) {
+  const place = useCallback((element: HTMLElement | null) => tell((all) => ({ ...all, [of]: element })), [of, tell]);
+  return <div ref={place} data-notice className={`flex min-w-0 flex-1 items-center empty:hidden [&>:not(:first-child)]:hidden ${look}`} />;
+}
+export type NoticePlaces = Readonly<Record<string, HTMLElement | null>>;
+/** What of a head gives way to a note, what only to one with something to press, and what to one with two such things: a note with one may stand there for hours, and the other face of the pane is still to be reached. */
+export const TO_NOTE = "group-has-[[data-notice]>*]/head:hidden", TO_ACTS = "group-has-[[data-notice]>:first-child_:is(a,button)]/head:hidden", TO_TWO = "group-has-[[data-notice]>:first-child_:is(a,button)~:is(a,button)]/head:hidden";
 /** A button that is only its icon: 44px under a finger, less with a mouse. */
 export const TOOL = "relative grid size-8.5 flex-none place-items-center rounded-sm hover:bg-hover touch:size-11";
 /** Empties a search, whose field keeps the keyboard: with one that is a finger wide in place of the browser's own small sign (`SEARCH`). */

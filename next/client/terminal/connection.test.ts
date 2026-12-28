@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, spyOn } from "bun:test";
+import { afterEach, beforeEach, expect, it, jest, spyOn } from "bun:test";
 import type { TerminalWord } from "../../protocol/v1.ts";
 import { TerminalConnection } from "./connection.ts";
 
@@ -402,4 +402,58 @@ it("gives what is not typed as a text to write on, in a shell only up to an Ente
   agent = false;
   press(["sudo make", "\r", "pw"]);
   expect(line.close()).toBe("sudo make");
+});
+
+
+it("dropping the whole line held for an unknown question leaves no confirmation wait", async () => {
+  question = undefined;
+  await gap(2_000, "ls", "\r");
+  for (const end = performance.now() + 2000; !line.line().confirming && performance.now() < end;) await Bun.sleep(10);
+  expect(line.line().confirming).toBe(true);
+  ahead += 6_000;
+  await is("", "ls⏎");
+  line.settle(false);
+  expect([typed, line.line().confirming, line.line().held]).toEqual(["", false, null]);
+});
+
+it("a burst with continuing receipts never says it is waiting, but a repeated count does not hide a stall", () => {
+  jest.useFakeTimers();
+  try {
+    slow = [];
+    press(["a"]);
+    for (let i = 0; i < 20; i++) {
+      jest.advanceTimersByTime(100);
+      press(["b"]);
+      slow.shift()!();
+      expect(line.line().confirming).toBe(false);
+    }
+    jest.advanceTimersByTime(300);
+    sockets.at(-1)!.says({ type: "typed", bytes: typed.length });
+    jest.advanceTimersByTime(100);
+    expect(line.line().confirming).toBe(true);
+    slow.shift()!();
+    expect(line.line().confirming).toBe(false);
+  } finally { jest.useRealTimers(); }
+});
+
+it("shows a wait for the PC list before offering an Enter after a gap", async () => {
+  question = undefined;
+  await gap(2_000, "ls", "\r");
+  for (const end = performance.now() + 2000; !line.line().confirming && performance.now() < end;) await Bun.sleep(10);
+  expect([line.line().confirming, line.line().held, typed]).toEqual([true, null, ""]);
+  question = null;
+  await is("ls", "⏎");
+  expect(line.line().confirming).toBe(false);
+});
+
+it("a terminal taken while input is unconfirmed no longer says it is waiting", () => {
+  jest.useFakeTimers();
+  try {
+    slow = [];
+    press(["x"]);
+    jest.advanceTimersByTime(400);
+    expect(line.line().confirming).toBe(true);
+    sockets.at(-1)!.says({ type: "end", why: "taken" });
+    expect([line.line().state, line.line().confirming]).toEqual(["taken", false]);
+  } finally { jest.useRealTimers(); }
 });

@@ -1,6 +1,7 @@
 import type { Words } from "./words.ts";
 
 export const zh: Words = {
+  inputHeld: "输入已暂存", confirmInput: "正在等待电脑确认输入…", checkInput: "请检查终端",
   opensTerminal: "正在打开终端…", comesBack: "连接已断开。正在恢复…", heldTyped: "没有连接时输入的内容，还没有进入终端：",
   unsureTyped: "无法确认以下内容是否已输入。请查看终端：", typeNow: "立即输入", drop: "丢弃", notDrawn: "无法绘制此终端。", openAgain: "重新打开",
   asksSecret: "未输入：终端正在询问密码", notPut: "未填入：期间已切换到其他输入框", lookFirst: "共有多行：请检查后再发送", insertLine: "填入但不按 Enter", oneLine: "未填入：多行内容会逐行执行", ended: "此终端已关闭。", exited: "此终端中的程序已结束。",

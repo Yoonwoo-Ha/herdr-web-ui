@@ -12,4 +12,8 @@
 .mark-end::before { content: ""; width: 14px; height: 14px; border: 2px solid var(--raised); border-radius: 50% 50% 50% 0; background: var(--accent); box-shadow: var(--shadow-card); transform: rotate(135deg); }
 .mark-end[data-mark="start"]::before { border-radius: 50% 0 50% 50%; transform: rotate(-45deg); }
 
+/* what has just come where other buttons were takes no press yet, which was meant for those: it begins anew with each that comes or is uncovered */
+[data-notice] :is(a, button) { animation: comes .5s; }
+@keyframes comes { from, to { pointer-events: none; } }
+
 .pane-canvas[data-finger] .xterm-helper-textarea { pointer-events: none; }

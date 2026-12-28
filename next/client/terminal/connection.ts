@@ -30,6 +30,8 @@ export interface Line {
   types: boolean;
   /** What shows is what the terminal shows now: after a lost connection what was missed comes a moment later. */
   caught: boolean;
+  /** Input still waiting for the PC to count it. Never copy its contents into a notice. */
+  confirming: boolean;
 }
 
 /** The `n`th thing that was typed. `went`: it was sent on this connection, and may have arrived. `blind`: the terminal asked for a password by the time the line was back, and this may be it. */
@@ -69,7 +71,7 @@ export class TerminalConnection {
   #socket: WebSocket | null = null;
   /** The PC has said its first word on this connection: what it is told before that would come out of turn. */
   #greeted = false;
-  #line: Line = { state: "opening", since: Date.now(), held: null, secret: false, unsure: null, types: true, caught: false };
+  #line: Line = { state: "opening", since: Date.now(), held: null, secret: false, unsure: null, types: true, caught: false, confirming: false };
   #changed = new Set<() => void>();
   #closed = false;
 
@@ -117,6 +119,7 @@ export class TerminalConnection {
 
   /** Bytes the PC has said to have typed, and what came after them. */
   #typed = 0;
+  #confirming: ReturnType<typeof setTimeout> | undefined;
   #typing: Typed[] = [];
   /** What the person is asked about, in the order in which it was typed. */
   #held: Typed[] = [];
@@ -253,8 +256,12 @@ export class TerminalConnection {
       this.#decide();
     }, next.length ? this.#apart - performance.now() : 100);
     for (const typed of goes) this.#send(typed);
-    if (isOpen) return;
+    if (isOpen) {
+      if (stays.length) this.#waitForInput();
+      return;
+    }
     this.#held = inOrder(stays, this.#held);
+    if (!this.#typing.length) this.#stopConfirming();
     this.#show(this.#waiting());
   };
 
@@ -330,7 +337,7 @@ export class TerminalConnection {
     window.removeEventListener("online", this.#back);
     document.removeEventListener("visibilitychange", this.#look);
     for (const comes of COMES) window.removeEventListener(comes, this.#front);
-    for (const timer of [this.#retry, this.#quiet, this.#telling, this.#deciding]) clearTimeout(timer);
+    for (const timer of [this.#retry, this.#quiet, this.#telling, this.#deciding, this.#confirming]) clearTimeout(timer);
     this.#socket?.close(1000);
     return asText(left.flatMap(({ bytes, secret, blind }) => secret || blind ? [] : [bytes]));
   }
@@ -364,7 +371,9 @@ export class TerminalConnection {
     if (this.#line.state !== "live") return;
     this.#meant = false;
     this.#stood = -1;
-    this.#show({ state: "lost", since: Date.now() });
+    clearTimeout(this.#confirming);
+    this.#confirming = undefined;
+    this.#show({ state: "lost", since: Date.now(), confirming: false });
   }
   #lost(socket: WebSocket): void {
     if (this.#socket !== socket) return;
@@ -429,7 +438,10 @@ export class TerminalConnection {
       // where the PC goes on, more of what was missed may come behind it
       if (this.#missed === "screen") this.#catch();
     }
-    if (word?.type === "end") this.#show({ state: word.why, since: Date.now() });
+    if (word?.type === "end") {
+      this.#stopConfirming();
+      this.#show({ state: word.why, since: Date.now() });
+    }
   }
 
   #print(bytes: Uint8Array): void {
@@ -520,17 +532,37 @@ export class TerminalConnection {
 
   #hasTyped(bytes: number): void {
     let more = bytes - this.#typed;
-    this.#typed = Math.max(this.#typed, bytes);
+    if (more <= 0) return;
+    this.#typed = bytes;
     while (more > 0 && this.#typing.length) {
       const first = this.#typing[0]!;
       if (first.bytes.length > more) { this.#typing[0] = { ...first, bytes: first.bytes.subarray(more) }; break; }
       more -= first.bytes.length;
       this.#typing.shift();
     }
+    // A receipt, not another key, starts the wait afresh. A reply that counted no new bytes did not help.
+    this.#stopConfirming();
+    if (this.#typing.some((part) => !isMouse(part.bytes))) this.#waitForInput();
+  }
+
+  #stopConfirming(): void {
+    clearTimeout(this.#confirming);
+    this.#confirming = undefined;
+    if (this.#line.confirming) this.#show({ confirming: false });
+  }
+
+  /** A receipt or the PC's list may be the missing answer. Do not show what the person typed. */
+  #waitForInput(): void {
+    if (this.#line.confirming || this.#confirming !== undefined) return;
+    this.#confirming = setTimeout(() => {
+      this.#confirming = undefined;
+      if (this.#line.state === "live" && this.#typing.some((part) => !isMouse(part.bytes))) this.#show({ confirming: true });
+    }, 400);
   }
 
   #send(typed: Typed): void {
     typed.went = true;
+    if (!isMouse(typed.bytes)) this.#waitForInput();
     this.#socket?.send(typed.bytes);
     this.#timed();
     this.#listen();

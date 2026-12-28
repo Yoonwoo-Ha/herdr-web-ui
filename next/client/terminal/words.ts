@@ -4,6 +4,7 @@ import { zh } from "./words-zh.ts";
 
 /** The words of the terminal, fetched with it. */
 const en = {
+  inputHeld: "Input held", confirmInput: "Waiting for the PC to confirm input…", checkInput: "Check the terminal",
   opensTerminal: "Opening the terminal…", comesBack: "Connection lost. Coming back…", heldTyped: "Typed while there was no connection, and not in the terminal yet:",
   unsureTyped: "This may or may not have been typed. Look at the terminal:", typeNow: "Type it now", drop: "Drop", notDrawn: "This terminal could not be drawn.", openAgain: "Open it again",
   asksSecret: "Not typed: the terminal asks for a password", notPut: "Not put in: another field is open by now", lookFirst: "Several lines: look them over, then send", insertLine: "Put in without Enter", oneLine: "Not put in: of several lines each would run", ended: "This terminal was closed.", exited: "The program in this terminal has ended.",
@@ -22,6 +23,7 @@ const en = {
 export type Words = typeof en;
 
 const ko: Words = {
+  inputHeld: "입력 보류 중", confirmInput: "PC에서 입력을 확인하는 중…", checkInput: "터미널을 확인하세요",
   opensTerminal: "터미널을 여는 중…", comesBack: "연결이 끊겼어요. 다시 잇는 중…", heldTyped: "연결이 없을 때 친 글이에요. 아직 터미널에 넣지 않았어요.", unsureTyped: "이 글이 들어갔는지 알 수 없어요. 터미널을 보세요.", typeNow: "지금 입력", drop: "버리기",
   notDrawn: "이 터미널을 화면에 그리지 못했어요.", openAgain: "다시 열기", asksSecret: "입력하지 않았어요. 터미널이 비밀번호를 묻고 있어요.", notPut: "넣지 않았어요. 그사이 입력하는 칸이 바뀌었어요.", lookFirst: "여러 줄이에요. 확인하고 보내세요.", insertLine: "Enter 없이 넣기", oneLine: "넣지 않았어요. 여러 줄이면 줄마다 실행돼요.", ended: "이 터미널이 닫혔어요.", exited: "이 터미널의 프로그램이 끝났어요.",
   taken: "다른 앱이 이 터미널을 열고 있어요.", openHere: "여기서 열기", wantsCopy: "프로그램이 이 기기에 복사하려고 해요.", notCopied: "복사하지 못했어요. 브라우저가 막았어요.", partCopied: "보이는 부분만 복사했어요.", cannotPaste: "붙여넣지 못했어요. 브라우저가 막았어요.", nothingCopied: "붙여넣을 것이 없어요. 클립보드가 비어 있어요.", noKey: "Ctrl·Alt 조합은 영문 자판으로 바꾸거나 키 바의 ^C를 쓰세요.",
