@@ -4,7 +4,7 @@ import { unitHerdrOnly } from "../../../../scripts/test-herdr.ts";
 import { bounded, deferred, relayConnection, relayDevice, relayFixture, TestClock } from "../../../../apps/host/relay/test-helpers.ts";
 import type { RelaySessionOptions } from "../../../../apps/host/relay/session-options.ts";
 import type { WsStream } from "../../../../packages/mux/relay-mux-engine.ts";
-import { openPage, type Page } from "../../../../apps/web/src/lib/page.fixture.ts";
+import { openPage, type Page } from "../page.fixture.ts";
 import { nativeTransport, setTransport } from "../transport.ts";
 import type { WebSocketLike } from "../transport.ts";
 import { useResourceUrlState, type ResourceUrlState } from "../../../../apps/web/src/lib/relay/transport.fixture.ts";

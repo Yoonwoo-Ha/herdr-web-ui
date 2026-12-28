@@ -4,7 +4,7 @@ import type { PushDeliveryFailure, PushSubscriptionStatus } from "../../../packa
 import { classifyPushHealth, dismissPushNotice, failureIsNewer, readPushHealth, refreshPushHealth, resetPushHealth, runPushAction, type PushHealthInput } from "./pushHealth.ts";
 import { refreshNotificationState } from "./notifications.ts";
 import { ensurePushSubscription, registeredPushEndpoint } from "./push.ts";
-import { stubGlobals, stubProperties, withProperties } from "../../../apps/web/src/lib/test-helpers.ts";
+import { stubGlobals, stubProperties, withProperties } from "./test-helpers.ts";
 
 const at = (seconds: number): string => new Date(1_700_000_000_000 + seconds * 1000).toISOString();
 const status = (fields: Partial<PushSubscriptionStatus> = {}): PushSubscriptionStatus =>

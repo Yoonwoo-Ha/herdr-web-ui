@@ -5,7 +5,7 @@ import { GhosttyVt, STYLE_BOLD, STYLE_INVERSE, STYLE_UNDERLINE_MASK, type Ghostt
 import { activeBuffer } from "./screenRows.ts";
 import { selectionText } from "./selection.ts";
 import { rowHtml } from "../terminalFold.ts";
-import { stubGlobals } from "../../../apps/web/src/lib/test-helpers.ts";
+import { stubGlobals } from "../../../next/bridge/lib/test-helpers.ts";
 import { testTerminal } from "./testTerminal.test-support.ts";
 
 interface FakeElement {

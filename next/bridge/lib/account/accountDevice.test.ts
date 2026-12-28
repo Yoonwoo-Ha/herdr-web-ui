@@ -1,6 +1,6 @@
 import { beforeEach, expect, it } from "bun:test";
 import { accountDeviceId } from "../../../../packages/crypto/account-records.ts";
-import { fakeIndexedDB } from "../../../../apps/web/src/lib/indexedDB.fake.ts";
+import { fakeIndexedDB } from "../indexedDB.fake.ts";
 import { indexedDeviceStore } from "../relay/device.ts";
 import { accountDevice, AccountRowImmutableError, withAccountDevice } from "./accountDevice.ts";
 

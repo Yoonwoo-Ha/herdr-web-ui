@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { openPage, type Page } from "../../../../apps/web/src/lib/page.fixture.ts";
+import { openPage, type Page } from "../page.fixture.ts";
 import { DICTIONARY_META, preloadDictionary } from "./language.ts";
 
 describe("preloadDictionary", () => {

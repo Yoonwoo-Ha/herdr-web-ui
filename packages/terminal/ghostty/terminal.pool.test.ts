@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import type { GhosttyModule } from "../../ghostty-wasm/module.ts";
-import { openPage, type Page } from "../../../apps/web/src/lib/page.fixture.ts";
+import { openPage, type Page } from "../../../next/bridge/lib/page.fixture.ts";
 import { GhosttyTerminal, TERMINAL_FAILED_EVENT, type TerminalFailure } from "./terminal.ts";
 import { enginePoolStats } from "./vt.ts";
 

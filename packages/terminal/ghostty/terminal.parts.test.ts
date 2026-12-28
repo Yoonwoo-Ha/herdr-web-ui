@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
-import { openPage, type Page } from "../../../apps/web/src/lib/page.fixture.ts";
+import { openPage, type Page } from "../../../next/bridge/lib/page.fixture.ts";
 import { GhosttyTerminal } from "./terminal.ts";
 import { GhosttyVt } from "./vt.ts";
 
