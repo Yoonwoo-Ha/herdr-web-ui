@@ -14207,6 +14207,31 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     equal(await page.getByText("1 test file hidden").count(), 0);
   } },
 
+  "what changed says of a folder in no repository and of a change that is too long why nothing stands there, and goes on once that is another": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const fetch = pc.fetch.bind(pc), refused = (status: number, code: string, message: string): Response => Response.json({ error: { code, message } }, { status }), file = (name: string): Locator => page.getByRole("button", { name, exact: true });
+    let isRepository = false;
+    pc.changes = { ...pc.changes!, files: ["src/made.ts", "src/small.ts"].map((path) => ({ path, was: null, what: "changed" as const, added: 1, removed: 0, now: path })) };
+    pc.patches.set("src/small.ts", "@@ -1,0 +1,1 @@\n+const small = 1;\n");
+    // as next/server/changes.ts refuses them
+    pc.fetch = async (request, path, query, behind) => {
+      if (!path.endsWith("/changes")) return fetch(request, path, query, behind);
+      if (!isRepository) return refused(404, "no_repository", "This folder is in no Git repository");
+      return query.get("path") === "src/made.ts" ? refused(413, "too_large", "This change is too long to show") : fetch(request, path, query, behind);
+    };
+    await open("/pane/pay/changes");
+    await see(page.getByText("This folder is in no Git repository."));
+    equal(await page.getByText("Nothing has changed").count(), 0);
+    isRepository = true;
+    await tap(page.getByRole("button", { name: "Read the list again" }));
+    await until(async () => await file("src/made.ts").getAttribute("aria-current") === "true");
+    await see(page.getByText("This text is too long to show here."));
+    await gone(page.getByText("This folder is in no Git repository."));
+    await tap(file("src/small.ts"));
+    await see(page.getByText("const small = 1;"));
+    equal(await page.getByText(/too long/).count(), 0);
+  } },
+
   "a change of very many lines draws those one sees, and its last line is there at the end": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const all = 30_000;
@@ -15784,6 +15809,64 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await see(words);
     // where its first words stand
     await field.click({ trial: true, position: { x: 20, y: 16 } });
+  } },
+
+  "a note that a finger pushes up goes away and answers nothing, also from its yes, and one of a finish goes by itself, but not under a finger": { on: "chromium", size: { width: 390, height: 844 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    // they have worked for two minutes as the page comes
+    for (const id of ["retry", "refund"]) pc.change(id, { status: "working", since: Date.now() - 120_000 });
+    await elsewhere(page, open);
+    const touch = await page.context().newCDPSession(page), at = new URL(page.url()).pathname;
+    /** Somebody can have read it by now: a press counts. */
+    const isRead = (button: Locator): Promise<void> => until(async () => await button.getAttribute("aria-disabled") !== "true");
+    const finger = (type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0): Promise<unknown> => touch.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+    const middle = async (what: Locator): Promise<[number, number]> => { const { x, y, width, height } = (await what.boundingBox())!; return [x + width / 2, y + height / 2]; };
+    // a mouse that pushes it and is let go on the very button: a browser makes a press of that
+    asks(pc, "pay", { id: "pushed by a mouse" });
+    const yes = note(page).getByRole("button", { name: "Yes" });
+    await see(yes);
+    await isRead(yes);
+    const { x: left, y: top, width, height } = (await yes.boundingBox())!;
+    ok(height > 30, `${height} px`);
+    await page.mouse.move(left + width / 2, top + height - 3);
+    await page.mouse.down();
+    await page.mouse.move(left + width / 2, top + 4, { steps: 6 });
+    await page.mouse.up();
+    await Bun.sleep(500);
+    deepEqual([pc.typed, new URL(page.url()).pathname], [[], at]);
+    await gone(note(page));
+    pc.gone("question:pushed by a mouse");
+    for (const name of ["Yes", "No"]) {
+      asks(pc, "pay", { id: `pushed from ${name}` });
+      const button = note(page).getByRole("button", { name });
+      await see(button);
+      await isRead(button);
+      const [x, y] = await middle(button);
+      await finger("touchStart", x, y);
+      for (let step = 1; step <= 6; step++) { await finger("touchMove", x, y - step * 12); await Bun.sleep(16); }
+      await finger("touchEnd");
+      await gone(note(page));
+      await Bun.sleep(500);
+      deepEqual([name, pc.typed, new URL(page.url()).pathname], [name, [], at]);
+      pc.gone(`question:pushed from ${name}`);
+    }
+    // what needs no answer goes by itself, with nobody near it
+    const line = note(page).getByRole("link").first();
+    pc.change("retry", { status: "done", since: Date.now() });
+    await see(line);
+    await gone(note(page));
+    pc.change("refund", { status: "done", since: Date.now() });
+    await see(line);
+    const [x, y] = await middle(line);
+    await finger("touchStart", x, y);
+    await Bun.sleep(5_500);
+    ok(await line.isVisible(), "it goes from under a finger");
+    // to the side, which is no press and no push
+    for (let step = 1; step <= 5; step++) { await finger("touchMove", x + step * 10, y); await Bun.sleep(16); }
+    await finger("touchEnd");
+    deepEqual([pc.typed, new URL(page.url()).pathname], [[], at]);
+    await gone(note(page));
+    equal(new URL(page.url()).pathname, at);
   } },
 
   "a press on a note counts for what stood there when it began": { size: { width: 1280, height: 800 }, async walk({ page, pc, open }) {
