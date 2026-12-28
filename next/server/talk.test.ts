@@ -788,8 +788,8 @@ it("types no message into a pane that has its id from another run than the one i
   const talk = new Talk(runtime, questions, chats, new Receipts(null), new Turns(), () => {}, () => now);
   const says = async (run?: string): Promise<unknown> => { looked.length = 0; const { result, ...more } = await talk.message("p", { request: crypto.randomUUID(), text: "Go on", files: [], conversation: null, run }); return [result, "why" in more && more.why, looked.length > 0]; };
   expect(await says("first")).toEqual(["refused", "conversation", false]);
-  // of the same run, from a page that says none, and where nobody knows which one it is, the pane is looked at as ever
-  for (const [run, is] of [["second", "second"], [undefined, "second"], ["first", undefined]]) { now = is; expect([run, is, await says(run)]).toEqual([run, is, ["refused", "no_agent", true]]); }
+  // of the same run, and from a page that says none, also where nobody knows which one it is, the pane is looked at as ever
+  for (const [run, is] of [["second", "second"], [undefined, "second"], [undefined, undefined]]) { now = is; expect([run, is, await says(run)]).toEqual([run, is, ["refused", "no_agent", true]]); }
   expect(typed).toEqual([]);
 });
 
@@ -830,3 +830,27 @@ it("gives the first message of a new agent to none that has its pane's id after 
   for (const anewAt of [1, 5]) expect([anewAt, await walk(anewAt)]).toEqual([anewAt, [["refused", "conversation"], []]]);
   expect(await walk(Infinity)).toEqual([["delivered", false], [{ text: "Go on" }, { key: "enter" }]]);
 }, 20_000);
+
+it("has a message wait while nobody knows which run of the runtime is there, and gives it to none that began anew", async () => {
+  const [idle, draft] = await Promise.all(["idle", "draft"].map((name) => recorded(`codex/recordings/0.179.0-input-${name}.ansi`)));
+  /** The runtime has ended as the message comes; `comes` is there at the third look for it, or before what is typed goes in. */
+  const walk = async (comes: string | undefined, endsAt = 0): Promise<[unknown, Input[]]> => {
+    const typed: Input[] = [];
+    let words = "", asked = 0, now: string | undefined = endsAt ? "first" : undefined, looks = 0;
+    const runtime = { kind: "herdr", screen: async () => { looks += 1; if (looks === endsAt) now = undefined; return words ? draft!.replace("leftover 글", words) : idle!; }, running: async () => { throw new Error("Nobody asks for this"); }, state: async () => ({ agent: "codex", status: typed.length > 1 ? "working" : "idle", mark: String(typed.length), since: null }), type: async (_: string, input: Input, _access: unknown, still?: () => void) => { still?.(); typed.push(input); words = "text" in input ? input.text : ""; } } as unknown as Runtime;
+    const talk = new Talk(runtime, new Questions(runtime, new Chats(runtime)), new Chats(runtime), new Receipts(null), new Turns(), () => {}, () => { if (!endsAt && ++asked === 3) now = comes; return now; });
+    const { result, ...more } = await talk.message("p", { request: crypto.randomUUID(), text: "Go on", files: [], run: "first" });
+    return [[result, "why" in more && more.why], typed];
+  };
+  // ended, a message waits, and other agents have the numbers of the panes by then
+  expect(await walk("second")).toEqual([["refused", "conversation"], []]);
+  // the same one is known again
+  expect(await walk("first")).toEqual([["delivered", false], [{ text: "Go on" }, { key: "enter" }]]);
+  // it ends after the pane was looked at, and nobody knows yet what comes
+  expect(await walk(undefined, 1)).toEqual([["refused", "failed"], []]);
+  // and one that never comes back
+  const { now } = Date, began = now();
+  let ahead = 0;
+  const time = spyOn(Date, "now").mockImplementation(() => { ahead += 6_000; return began + ahead; });
+  try { expect(await walk(undefined)).toEqual([["refused", "failed"], []]); } finally { time.mockRestore(); }
+});
