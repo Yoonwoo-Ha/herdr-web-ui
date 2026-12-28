@@ -12857,7 +12857,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
         return all;
       };
       IDBTransaction.prototype.commit = function () { going.delete(this); commit.call(this); };
-      IDBTransaction.prototype.abort = function () { abort.call(this); going.delete(this); };
+      // it throws for one that has had its last answer and ends by itself, as after a commit
+      IDBTransaction.prototype.abort = function () { try { abort.call(this); } finally { going.delete(this); } };
     }`);
     await open();
     const log = page.getByRole("log"), has = (): Promise<boolean> => page.evaluate(() => new Promise<boolean>((done) => {
