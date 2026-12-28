@@ -82,13 +82,16 @@ function* readOmoChunks(fd: number, from: number, size: number, each: (line: Omo
   let tail = Buffer.alloc(0);
   let projection = new RecordProjection();
   const keep = (piece: Buffer) => {
-    projection.add(piece);
-    if (head !== null) tail = Buffer.concat([tail, piece]).subarray(-LINE_END_BYTES);
-    else {
+    if (head !== null) {
+      projection.add(piece);
+      tail = Buffer.concat([tail, piece]).subarray(-LINE_END_BYTES);
+    } else {
       parts.push(piece);
       held += piece.length;
       if (held > LONG_LINE_BYTES) {
         const all = Buffer.concat(parts);
+        // only a long line is told by its projection: made of every line, letter by letter, it took most of the reading of a record
+        projection.add(all);
         head = all.subarray(0, LINE_END_BYTES);
         tail = all.subarray(-LINE_END_BYTES);
         parts = [];
