@@ -10,8 +10,11 @@
  *   included.
  * - `profile`: `agent`, the agent browser's own profile, one per PC in Ovis's state folder: what an agent signs in to
  *   stays signed in for the next control. `fresh`: an empty profile asked for at the start, gone with the page.
- *   Neither the viewer's cookies and sign-ins nor the PC user's own browser profile are used, and the agent never
- *   reaches another tab: one control is one page, with the windows that it opens.
+ *   Neither the viewer's cookies and sign-ins nor the PC user's own browser profile are used. `own`: the person's own
+ *   Chrome, which they have connected to Ovis, on whichever computer that is, with what they are signed in to there: only as the
+ *   start asks for it, and once they have said yes to that agent for its conversation
+ *   (apps/host/services/browser/own-chromes.ts). In each of them the agent never reaches another tab: one control is one
+ *   page, with the windows that it opens.
  * - `window`: such a window stands in front of the page, the newest of those that are open. It is what the panel shows and
  *   whoever has the page uses, as they would the page (`target_id`, `url` and `title` are its own), until it closes, or one
  *   of them closes it.
@@ -44,8 +47,8 @@
  *   that waits is not answered by what they do there. No agent ends the control, starts a new one or closes the panel
  *   then (`browser_control_paused`).
  *
- * The agent may also speak the Chrome DevTools Protocol to its page, for a tool that drives a browser by it
- * (Playwright's `connectOverCDP`): the start answers `cdp`, a WebSocket address on this PC's loopback, a listener of
+ * The agent may also speak the Chrome DevTools Protocol to its page, but for one in the person's own Chrome, for a tool that
+ * drives a browser by it (Playwright's `connectOverCDP`): the start answers `cdp`, a WebSocket address on this PC's loopback, a listener of
  * the server's own that neither the relay nor any other device reaches. It is let in as the agent's side is, from
  * this PC itself, with the key in KEY_HEADER and no Origin. The connection sees one browser holding one page, the
  * control's, and the windows of that, on sessions of its own beside the server's (apps/host/services/browser/agent-cdp.ts):
@@ -143,7 +146,7 @@ export interface BrowserControl {
   panel_id: string;
   machine_id: string;
   runs_in: "pc";
-  profile: "agent" | "fresh";
+  profile: "agent" | "fresh" | "own";
   agent: ControlAgent;
   /** the page the control drives, or the window of it in front (a CDP target) */
   target_id: string;
@@ -183,10 +186,10 @@ export interface ControlState {
 }
 
 /**
- * POST `<panel>/control` asks for the agent's pane, and `fresh` for an empty profile instead of the agent profile; the
- * key comes back once and is needed for every action.
+ * POST `<panel>/control` asks for the agent's pane, and `fresh` for an empty profile instead of the agent profile, or `own` for the
+ * person's own Chrome; the key comes back once and is needed for every action.
  */
-export interface StartControlRequest { pane_id: string; fresh?: boolean }
+export interface StartControlRequest { pane_id: string; fresh?: boolean; own?: boolean }
 export interface ControlStarted {
   control: BrowserControl;
   key: string;

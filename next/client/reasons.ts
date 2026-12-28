@@ -142,6 +142,8 @@ const SENTENCES: readonly (readonly [RegExp, string, string, string])[] = [
     "PC との接続が切れました。", "与电脑的连接已中断。"],
   [/^That PC does not let this one in any more$/, "그 PC가 이 PC의 접속을 더는 받지 않아요.",
     "その PC は、もうこの PC のアクセスを受け付けません。", "那台电脑已不再允许此电脑进入。"],
+  [/^Only a person says that, in a window of Ovis$/, "Ovis 창에서 사람이 직접 해야 해요.",
+    "Ovis のウィンドウで、本人が直接行う必要があります。", "只能由本人在 Ovis 窗口中操作。"],
   // what today's Ovis answers of a PC, and of a sign-in
   [/^Only the owner's own signed-in or paired devices can change this PC's PCs, from this app's own page\.$/, "이 PC의 PC 목록은 소유자가 로그인했거나 페어링한 기기에서만 바꿀 수 있어요.",
     "この PC の PC 一覧は、所有者がサインインしたデバイスかペアリングしたデバイスからのみ変更できます。", "只有所有者登录或配对的设备才能更改此电脑的电脑列表。"],

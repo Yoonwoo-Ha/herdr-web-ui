@@ -4,7 +4,7 @@ import {
 } from "../protocol/browser-panel.ts";
 import {
   ACT_SEGMENT, CONTROL_SEGMENT, HAND_BACK_SEGMENT, HAND_OVER_SEGMENT, INPUT_SEGMENT, KEY_HEADER,
-  type ActionResult, type AgentAction, type BrowserControl, type ControlInputRequest, type ControlStarted, type ControlState, type PersonInput,
+  type ActionResult, type AgentAction, type BrowserControl, type ControlInputRequest, type ControlStarted, type ControlState, type PersonInput, type StartControlRequest,
 } from "../protocol/browser-control.ts";
 import type { SdkCallName } from "./calls.ts";
 
@@ -54,8 +54,8 @@ export function browserRequests(ask: Ask, base: string = BROWSER_PANELS_PATH) {
       const query = [...(after === undefined ? [] : [`after=${after}`]), ...(frame ? [] : ["frame=0"])].join("&");
       return ask<ControlState>(one(id, `/${CONTROL_SEGMENT}${query === "" ? "" : `?${query}`}`), read(signal));
     },
-    startControl(id: string, paneId: string, signal?: AbortSignal, fresh = false): Promise<ControlStarted> {
-      return ask<ControlStarted>(one(id, `/${CONTROL_SEGMENT}`), post({ pane_id: paneId, ...(fresh ? { fresh } : {}) }, {}, signal), "browser.control");
+    startControl(id: string, paneId: string, signal?: AbortSignal, { fresh = false, own = false }: Pick<StartControlRequest, "fresh" | "own"> = {}): Promise<ControlStarted> {
+      return ask<ControlStarted>(one(id, `/${CONTROL_SEGMENT}`), post({ pane_id: paneId, ...(fresh ? { fresh } : {}), ...(own ? { own } : {}) } satisfies StartControlRequest, {}, signal), "browser.control");
     },
     async act(id: string, key: string, action: AgentAction, signal?: AbortSignal): Promise<ActionResult> {
       return (await ask<{ result: ActionResult }>(one(id, `/${CONTROL_SEGMENT}/${ACT_SEGMENT}`), post({ action }, { [KEY_HEADER]: key }, signal), `browser.${action.kind === "close-window" ? "close_window" : action.kind === "answer-dialog" ? "answer_dialog" : action.kind}`)).result;

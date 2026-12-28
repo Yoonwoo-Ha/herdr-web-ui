@@ -1307,9 +1307,9 @@ export const BROWSER_WAYS: Ways = {
   } },
 
   "the last press on a web page is the person's until they say otherwise in the settings, of a PC that shows such a page": { ...PC, async walk({ page, pc, open }) {
-    const row = page.getByRole("switch", { name: "I press the last button myself" }), here = page.getByRole("switch", { name: "OpenCode · Run without asking" });
+    const row = page.getByRole("switch", { name: "I press the last button myself" }), here = page.getByRole("radiogroup", { name: "Agents on a web page" });
     pc.gone("question:q1");
-    await open("/settings/permissions");
+    await open("/settings/browser");
     await see(here);
     equal(await row.count(), 0);
     browses(pc);

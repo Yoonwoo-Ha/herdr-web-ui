@@ -12,9 +12,9 @@ const pageOf = (multiple = false, appearance = "none") => {
     list, document,
     /** another field gets the keyboard */
     loses: (): void => { loses(); },
-    found: (): unknown => runInContext(openFieldScript, context),
-    notes: (): void => { runInContext(noteListsScript, context); },
-    told: (): void => { runInContext(toldFieldScript, context); },
+    found: (): unknown => runInContext(String(openFieldScript), context),
+    notes: (): void => { runInContext(String(noteListsScript), context); },
+    told: (): void => { runInContext(String(toldFieldScript), context); },
     /** what a press or a key does there, and Chrome or the page after it; a menu of the system is closed again by the time anybody asks */
     does: (types: string[], opens = false): void => { for (const type of types) { hears.get(type)?.(); list.open = opens; for (const task of tasks.splice(0)) task(); list.open = false; } },
   };
@@ -67,7 +67,7 @@ it("tells of a list that was open as a press or a key was done with and is close
 it("tells of a field that is read by itself that it is a secret one, and of any other its name", () => {
   const read = (attributes: Record<string, string>): unknown => {
     const field = { id: "field", localName: "input", type: "text", innerText: "", labels: [], isContentEditable: false, matches: (which: string) => which.includes("input"), getAttribute: (name: string) => attributes[name] ?? null, querySelectorAll: () => [], getBoundingClientRect: () => ({ left: 0, top: 0, right: 10, bottom: 10 }) };
-    return runInNewContext(readPageScript("#field", 100, 10), { document: { body: {}, title: "", querySelector: () => field, createTreeWalker: () => ({}) }, NodeFilter: {}, getComputedStyle: () => ({}), innerWidth: 100, innerHeight: 100, location: { href: "" } });
+    return runInNewContext(String(readPageScript("#field", 100, 10)), { document: { body: {}, title: "", querySelector: () => field, createTreeWalker: () => ({}) }, NodeFilter: {}, getComputedStyle: () => ({}), innerWidth: 100, innerHeight: 100, location: { href: "" } });
   };
   expect(read({ "aria-label": "Verification", autocomplete: "one-time-code" })).toMatchObject({ facts: { secret: true } });
   expect(read({ "aria-label": "City" })).toMatchObject({ facts: { name: "City", secret: undefined } });
@@ -75,7 +75,7 @@ it("tells of a field that is read by itself that it is a secret one, and of any 
 
 it("names a place where somebody writes by what the page calls it, and never by what is written there", () => {
   const place = { id: "note", localName: "div", innerText: "Dear Kim", labels: [], isContentEditable: true, matches: () => false, getAttribute: (name: string) => name === "aria-label" ? null : name === "title" ? "Letter" : null, contains: () => true, scrollIntoView: () => {}, getBoundingClientRect: () => ({ left: 0, top: 0, right: 10, bottom: 10, width: 10, height: 10 }) };
-  const found: unknown = runInNewContext(findElementScript("#note"), { document: { querySelector: () => place, elementFromPoint: () => place }, getComputedStyle: () => ({}), innerWidth: 100, innerHeight: 100 });
+  const found: unknown = runInNewContext(String(findElementScript("#note")), { document: { querySelector: () => place, elementFromPoint: () => place }, getComputedStyle: () => ({}), innerWidth: 100, innerHeight: 100 });
   expect(found).toMatchObject({ name: "Letter", facts: { name: "Letter" } });
 });
 
@@ -100,7 +100,7 @@ function fieldOf(display: string, { insists = false, style }: { insists?: boolea
 }
 
 it("closes what a field has open and nothing else that is open by then, and has the page see something of it only where that insists on how the field is shown", () => {
-  const closes = (field: ReturnType<typeof fieldOf>) => { runInContext(closeFieldScript, createContext({ ovis: { field }, getComputedStyle: (one: typeof field) => one.computed() })); return [field.open, field.computed().display, field.seen]; };
+  const closes = (field: ReturnType<typeof fieldOf>) => { runInContext(String(closeFieldScript), createContext({ ovis: { field }, getComputedStyle: (one: typeof field) => one.computed() })); return [field.open, field.computed().display, field.seen]; };
   for (const display of ["inline-block", "block", "inline-flex", "flex", "grid", "inline"]) expect([display, ...closes(fieldOf(display))]).toEqual([display, false, display, []]);
   expect(closes(fieldOf("inline-block", { insists: true }))).toEqual([false, "inline-block", [["inline-flex", "important"], ["", ""], "none"]]);
   // its own style is as it was

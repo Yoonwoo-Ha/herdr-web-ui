@@ -21,7 +21,7 @@ export const words: SettingsWords = {
   reloadLanguage: "언어 변경을 적용하려면 새로 고치세요.", reloadUsage: "사용량이 아직 보이지 않으면 새로 고쳐 불러오세요.",
   nextTerminal: "바꾼 뒤에 연 터미널부터 적용됩니다.", default: "기본값", reset: "재설정", off: "끄기",
   search: "모든 설정 검색", found: "검색 결과", noneFound: "일치하는 설정이 없습니다.", openPage: (page) => `${page} 열기`, restore: "기본값으로 되돌리기", more: "설정 더 보기", changed: (n) => `${n}개 바꿈`,
-  groups: { appearance: "모양", chat: "채팅", terminal: "터미널", alerts: "알림", shortcuts: "단축키", agents: "에이전트", permissions: "권한", models: "모델", usage: "사용량", runtime: "런타임", devices: "PC와 기기", github: "GitHub", experimental: "실험 기능", about: "정보" },
+  groups: { appearance: "모양", chat: "채팅", terminal: "터미널", alerts: "알림", shortcuts: "단축키", agents: "에이전트", permissions: "권한", models: "모델", usage: "사용량", browser: "브라우저", runtime: "런타임", devices: "PC와 기기", github: "GitHub", experimental: "실험 기능", about: "정보" },
   sections: { typography: "타이포그래피", conversation: "대화", composer: "입력창", quickReplies: "빠른 답장", files: "파일", alertsFrom: "알림을 보낼 PC", agents: "에이전트", connections: "연결", thisDevice: "이 기기" },
   themes: { amber: "앰버", charcoal: "차콜", codex: "Codex", catppuccin: "Catppuccin", "catppuccin-latte": "Catppuccin Latte", "tokyo-night": "Tokyo Night", "tokyo-night-day": "Tokyo Night Day" },
   appearance: {

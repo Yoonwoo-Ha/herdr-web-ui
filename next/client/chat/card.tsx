@@ -1,7 +1,7 @@
 import { ArrowLeft, Check, ChevronDown, ChevronUp, LoaderCircle } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { grants } from "../../protocol/plain.ts";
-import type { Question } from "../../protocol/v1.ts";
+import { OWN_CHROME, type Question } from "../../protocol/v1-first.ts";
 import { askedIn, labelOf, saidOf, useRead, wordsOf } from "../card.tsx";
 import { t } from "../card-words.ts";
 import type { Drafts } from "../drafts.ts";
@@ -56,7 +56,7 @@ export const cardOf = (chat: string): string => `${chat}|card`;
 export function Card({ address, question, behind, sent, drafts, answer: say, watch, terminal }: {
   address: string; question: Question; /** Something covers it: nobody has read it before that is gone. */ behind: boolean; sent: Sent | undefined; drafts: Drafts; answer: (options: string[], text: string | null) => void; /** Nobody can answer from here. */ watch: boolean; terminal: ReactNode;
 }) {
-  const { text, about, command, plan, topic, place: nth, sends, options, many, write, optional, prose, screen, ends, given: before } = question, keyed = useKeyed(screen !== undefined), place = cardOf(`${address}|${question.pane}`);
+  const { text, about, command, plan, topic, tool, place: nth, sends, options, many, write, optional, prose, screen, ends, given: before } = question, keyed = useKeyed(screen !== undefined), place = cardOf(`${address}|${question.pane}`);
   const given = sent?.what.kind === "answer" ? sent.what : undefined;
   /** What is on its way, also from the message box or another tab: it shows instead of what was picked here. A key is that until the screen has changed. */
   const out = sent && !isTrouble(sent) && given?.question.screen?.id === screen?.id ? given : undefined;
@@ -95,7 +95,7 @@ export function Card({ address, question, behind, sent, drafts, answer: say, wat
     setTurned(receipt === null ? "lost" : receipt?.result === "delivered" ? null : "unclear");
   };
   /** What stands over the question, while there is room for both. */
-  const head = folded ? undefined : plan ? t.planReady : topic, dot = <i className="size-1.75 flex-none rounded-full bg-accent" />, count = nth && <small className="flex-none text-xs text-dim tabular-nums">{nth}</small>;
+  const head = folded || tool === OWN_CHROME ? undefined : plan ? t.planReady : topic, dot = <i className="size-1.75 flex-none rounded-full bg-accent" />, count = nth && <small className="flex-none text-xs text-dim tabular-nums">{nth}</small>;
   const said = turned ? { sending: t.sending, lost: t.connection.lost, unclear: t.notBack }[turned] : sent && saidOf(sent);
 
   const ticked = out?.options ?? (many ? chosen : before?.options ?? []), kinds = grants(options.map(({ label }) => label));
@@ -124,6 +124,7 @@ export function Card({ address, question, behind, sent, drafts, answer: say, wat
           {told && <p className={aside}>{told}</p>}
         </div></div>}
         {warned && <div className={WARNED}><p className={`${aside} ${SCROLLS}`}>{warned}</p></div>}
+        {tool === OWN_CHROME && topic && <p className={`${aside} flex-none`}>{t.ownChrome(topic)}</p>}
         {ends !== undefined && <p className={`${aside} flex-none`}>{t.endsAt(clock(ends))}</p>}
         {options.length === 0 && !write && (screen && keyed
           ? <keyed.Keyed {...{ screen, sent, still, terminal }} question={`${address}|${question.id}`} busy={out !== undefined} press={watch ? null : (key, words, free) => { const goes = isMeant() ? !still : free && !out; if (goes) answer(key ? [key] : [], words); return goes; }} />

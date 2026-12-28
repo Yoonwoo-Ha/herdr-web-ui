@@ -1,5 +1,5 @@
 /** That the pane's agent opened a page, or uses a browser, in one line, until somebody has opened that page here too or put the line away; and what it asks somebody to do in one, until that is done. */
-import { Globe, Hand, X } from "lucide-react";
+import { AppWindow, Globe, Hand, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import type { Pane } from "../../protocol/v1.ts";
 import { addressOf } from "../box/files.ts";
@@ -35,14 +35,14 @@ export function Handed({ pc, pane }: { pc: PcView; pane: Pane }) {
   </Line>;
 }
 
-export function Opened({ pc, pane, page: { url, at, driven } }: { pc: PcView; pane: string; page: NonNullable<Pane["page"]> }) {
+export function Opened({ pc, pane, page: { url, at, driven, chrome } }: { pc: PcView; pane: string; page: NonNullable<Pane["page"]> }) {
   // what is older than one that was put away is no news either: a page that is driven was opened before
   const shown = showsPages(pc), of = `${pc.address}|${pane}|`, [past, setPast] = useState(() => seen().some((one) => one.startsWith(of) && Number(one.slice(of.length)) >= at)), beside = useBeside();
   const pass = (): void => { remember(SEEN, JSON.stringify([of + at, ...seen().filter((one) => !one.startsWith(of))].slice(0, MOST))); setPast(true); };
   const isThere = useBesideIt(pc, pane);
   if (past || (driven && isThere) || !/^https?:\/\//i.test(url)) return null;
-  return <Line sign={<Globe size={14} className="flex-none" aria-hidden />}>
-    <span className={driven ? "min-w-0 shrink-[99] truncate" : "flex-none"}>{driven ? more.usesBrowser : more.openedPage}</span>
+  return <Line sign={chrome ? <AppWindow size={14} className="flex-none text-accent" aria-hidden /> : <Globe size={14} className="flex-none" aria-hidden />}>
+    <span className={driven ? "min-w-0 shrink-[99] truncate" : "flex-none"}>{driven ? chrome ? more.usesOwn(chrome) : more.usesBrowser : more.openedPage}</span>
     {/* what it presses and types there is shown beside the pane, and not to who only watches; on a PC with an older Ovis by the earlier screens alone, which an app brings along. The line stays for whoever comes back while it does so */}
     {driven && !pc.watch && (shown || (beside && !SERVED)) ? <a className="mr-auto min-w-0 truncate py-1.5 text-accent touch:py-3" title={url} href={shown ? linkTo(pc, pane, BROWSER) : today(pc.address, driven, "chat")}>{shown ? t.showIt : more.showInOld}</a>
       // a site goes to the browser of this device: what the agent has of it is in one of its own

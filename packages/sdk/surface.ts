@@ -584,6 +584,7 @@ export async function invokeSurface(
     case "browser.control": {
       const { control, driver, lastPress } = await target.browser.control(args.panelId, args.paneId, {
         fresh: args.fresh,
+        own: args.own,
         signal,
       });
       // the key once, as controlKey: the DevTools Protocol's address names the header it goes in

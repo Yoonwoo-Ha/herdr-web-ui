@@ -22,6 +22,7 @@ import { NO_ROUTE, type RouteAnswer, type RouteRequest } from "./route-request.t
 
 const NO_STORE = { "cache-control": "no-store" };
 const fail = (code: string, message: string, status: number): Response => jsonResponse({ error: { code, message } }, status, NO_STORE);
+const OWN_SECONDS = 150;
 const OPEN_FIELDS = new Set(["machine_id", "pane_id", "url", "profile", "placement"]);
 
 /**
@@ -55,7 +56,7 @@ const agentCaller = (route: RouteRequest): boolean =>
  * one's approval: the agent names its pane on this PC, and each action carries the key the start returned.
  */
 async function control(route: RouteRequest, controls: BrowserControls, id: string, rest: readonly string[]): Promise<Response> {
-  const { request, url, permissions } = route;
+  const { request, url, permissions, ctx } = route;
   const { method } = request;
   const key = request.headers.get(KEY_HEADER) ?? "";
   // the agent's side: agents run on this PC, so only a caller here
@@ -84,11 +85,13 @@ async function control(route: RouteRequest, controls: BrowserControls, id: strin
     if (method === "POST") {
       agentHere();
       const given = await body();
-      if (given === null || Object.keys(given).some((field) => field !== "pane_id" && field !== "fresh") || typeof given["pane_id"] !== "string" || given["pane_id"] === ""
-        || (given["fresh"] !== undefined && typeof given["fresh"] !== "boolean")) {
-        return fail("invalid_body", "Expected { pane_id } and, optionally, fresh", 400);
+      const { pane_id: pane, fresh = false, own = false, ...more } = given ?? {};
+      if (Object.keys(more).length > 0 || typeof pane !== "string" || pane === "" || typeof fresh !== "boolean" || typeof own !== "boolean" || (fresh && own)) {
+        return fail("invalid_body", "Expected { pane_id } and, optionally, fresh or own", 400);
       }
-      return jsonResponse(await controls.start(id, given["pane_id"], given["fresh"] === true) satisfies ControlStarted, 200, NO_STORE);
+      // the person is asked, and their Chrome may have to be opened
+      if (own) ctx.timeout(request, OWN_SECONDS);
+      return jsonResponse(await controls.start(id, pane, { fresh, own }, request.signal) satisfies ControlStarted, 200, NO_STORE);
     }
     if (method !== "DELETE") return fail("method_not_allowed", "Use GET, POST or DELETE", 405);
     agentHere();

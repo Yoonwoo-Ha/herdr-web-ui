@@ -8,7 +8,7 @@ import type { Hub, UsageAccount, UsageReport } from "../protocol/usage.ts";
 import { panesIn } from "../protocol/shape.ts";
 import { NO_CONNECTION, PAGE_HOST, PAGE_POLICY } from "../protocol/page.ts";
 import { Find, type Found, type Lined, Lines } from "../protocol/old-lines.ts";
-import { Again, type Agents, type AgentUpdate, type AgentUpdates, type AlertKey, Answer, type AsideAnswer, type AsideQuestion, type Begun, type Branches, Change, type Cuts, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Entity, type Entry, type Event, type Failure, type Finds, type Folder, type HeldPages, isSaid, keyOf, Late, LockChange, Later, limitIn, type Load, Look, Message, type ModelChange, type Models, Mute, type NamedFiles, type Notices, type Pane, type Pc, type Pin, type Piece, PinChange, type Question, type Receipt, RunAgentUpdate, type Runs, type Shape, type Tab, TakeBack, type Task, Told, type Work, type Workspace, type Worktrees, type Writing, type Viewing as OfView } from "../protocol/v1.ts";
+import { Again, type Agents, type AgentUpdate, type AgentUpdates, type AlertKey, Answer, type AsideAnswer, type AsideQuestion, type Begun, type Branches, Change, type Cuts, type Changed, type Changes, type Chat, type ChromeBegun, ChromeChange, type ChromeComputers, type Commands, type Conversations, type Counting, type Detail, type Entity, type Entry, type Event, type Failure, type Finds, type Folder, type HeldPages, isSaid, keyOf, Late, LockChange, Later, limitIn, type Load, Look, Message, type ModelChange, type Models, Mute, type NamedFiles, type Notices, type Pane, type Pc, type Pin, type Piece, PinChange, type Question, type Receipt, RunAgentUpdate, type Runs, type Shape, type Tab, TakeBack, type Task, Told, type Work, type Workspace, type Worktrees, type Writing, type Viewing as OfView } from "../protocol/v1.ts";
 import { type Browsing, ScriptedBrowser } from "./browser.ts";
 import { ScriptedTerminal, type Viewing } from "./terminal.ts";
 import { accessOf, createDevicesState, handleDevicesApi } from "./server-devices.ts";
@@ -39,6 +39,9 @@ export class ScriptedPc {
   readonly #browsers = new Map<string, ScriptedBrowser>();
   /** What its web pages are that a person has though their panes are gone (`Pc.pages`). */
   held: HeldPages["pages"] = [];
+  /** The computers that may have a person's own Chrome, and what was asked of it. */
+  computers: ChromeComputers["computers"] = [];
+  readonly chromed: ChromeChange[] = [];
   commands: Commands["commands"] = [];
   /** By pane, what goes on beside the answer, and how often somebody asked. */
   readonly work = new Map<string, Work>();
@@ -246,7 +249,7 @@ export class ScriptedPc {
   /** The fonts somebody put on it for its devices, each by its family, and what was asked of them. */
   readonly fonts = new Map<string, Blob>();
   readonly fontsAsked: string[] = [];
-  /** Those that were asked for, and those that come late, as also what changes the layout and the changed files can: `hold` says until when. */
+  /** Those that were asked for, and those that come late, as also what changes the layout, the changed files and a Chrome of the person's own can: `hold` says until when. */
   readonly parts: string[] = [];
   readonly #late: [file: RegExp, until: Promise<void>][] = [];
   hold(file: RegExp): () => void {
@@ -535,6 +538,14 @@ export class ScriptedPc {
     }
     if (path === "/v1/page") return this.pageHost();
     if (path === "/v1/pages") return Response.json({ pages: this.held } satisfies HeldPages);
+    if (path === "/v1/chromes") {
+      if (request.method === "GET") return this.loseNext > 0 ? (this.loseNext -= 1, new Response(null, { status: 504 })) : Response.json({ computers: this.computers } satisfies ChromeComputers);
+      const change = ChromeChange.parse(await request.json());
+      this.chromed.push(change);
+      await this.part(`${path} ${change.do}`);
+      if (this.loseNext > 0) { this.loseNext -= 1; return new Response(null, { status: 504 }); }
+      return change.do === "begin" ? Response.json({ chrome: "mac" } satisfies ChromeBegun) : new Response(null, { status: 204 });
+    }
     if (path === "/v1/files") return this.#file(request, query);
     const [, id, what, entry] = /^\/v1\/panes\/([^/]+)\/(answer|message|stop|now|files|(?:browser\/)?pieces|chat|commands|aside|seen|changes|model|later|find|work|handed|lines|view)(?:\/(.+))?$/.exec(path) ?? [];
     if (!what) return new Response(null, { status: 404 });

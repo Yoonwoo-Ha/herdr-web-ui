@@ -11,6 +11,7 @@ import { type DeviceStore, streamKeys } from "../services/access/devices.ts";
 import { decoded } from "../services/access/next-audit.ts";
 import { cameBy } from "../services/next-counts.ts";
 import { sameOrigin } from "../services/access/machine-security.ts";
+import { PERSON_HEADER } from "../services/machines/address-pc.ts";
 import { passOn, passOnSocket } from "../services/machines/next-pcs.ts";
 import type { RelayStatus } from "../../../packages/protocol/protocol.ts";
 import { relayNoticeFromStatus, type RelayNoticeKind } from "../../../packages/protocol/relay-notice.ts";
@@ -40,6 +41,8 @@ export function nextRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAnsw
   if (path === null) return NO_ROUTE;
   const pc = pathname === path ? null : pathname.split("/")[2]!;
   setRequestRoute(pc === null ? "/v1" : "/pc/:id/v1");
+  // somebody at a window, here or at the other Ovis that passes this on: that says so, as an agent of its PC may ask there too
+  const person = !permissions.readOnly && personCaller(route, { device: pc === null && request.headers.has(PERSON_HEADER) });
   const until = permissions.streamLifetime(devices), owner = permissions.alertOwner === undefined ? OPEN : permissions.alertOwner, [, pane, line] = LINE.exec(path) ?? [];
   // only `upgrade` knows whether it can be one: what comes through the relay has no header that says so
   const relay = pc === null ? next.socket(url, !permissions.readOnly, until, owner)
@@ -55,14 +58,14 @@ export function nextRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAnsw
     // a device of this PC is called by this PC, about every PC of the list: another one does not know whom to stop calling, who is here, nor what it counts
     // /v1/way: one that still runs a build with keep/tailcat-line would let this PC in there by a key that whoever asks has brought
     if (path === "/v1/way" || path === "/v1/alerts" || path === "/v1/here" || path === "/v1/look" || path === "/v1/mute" || path === "/v1/pin" || path === "/v1/counts" || path === "/v1/alerts/opened" || path === "/v1/notices" || !machines) return failure(404, "not_found", "Only this PC itself has that");
-    return passOn(machines, pc, path + url.search, request, permissions.readOnly, until);
+    return passOn(machines, pc, path + url.search, request, permissions.readOnly, until, person);
   }
   if (path === "/v1/notices" && request.method === "GET") return jsonResponse(notices(route), 200, { "cache-control": "no-store" });
   if (path === "/v1/counts") {
     const way = requestIngress();
     cameBy(request, way === "direct" ? loopback ? "local" : "lan" : way);
   }
-  return next.fetch(request, until, owner, !permissions.readOnly).then((answer) => answer ?? NO_ROUTE);
+  return next.fetch(request, until, owner, !permissions.readOnly, person).then((answer) => answer ?? NO_ROUTE);
 }
 
 /** What only this host knows and whoever uses this PC ought to: how open it is, which devices are new, and which Ovis. */

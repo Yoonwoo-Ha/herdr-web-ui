@@ -13,6 +13,7 @@ import { startCoreWire } from "../herdr-core/core-wire.ts";
 import { withTestServer } from "../server-test-helpers.ts";
 import { BrowserControls } from "../services/browser/browser-control.ts";
 import type { ControlledPage } from "../services/browser/controlled-page.ts";
+import type { OwnChromes } from "../services/browser/own-chromes.ts";
 import { fakePage } from "../services/browser/page-wire.test-helpers.ts";
 import { handleRequest, type ServerContext } from "./dispatch.ts";
 
@@ -277,6 +278,27 @@ it("drives a panel's page for the agent of its tab with the key alone, gives it 
     expect(code(await call(at))).toBe("404 browser_panel_closed");
   }));
 
+it("opens no page in the person's own Chrome for a call that was given up while they were asked, and leaves its agent the page that it has", () =>
+  served(async ({ origin, token, context, sdk }) => {
+    const { browserPanels, core } = context.services, opened: string[] = [], opens = (where: string) => async (): Promise<ControlledPage> => { opened.push(where); return fakePage(PAGE, () => undefined, { navigate: async () => undefined }); };
+    const asked = Promise.withResolvers<void>(), yes = Promise.withResolvers<string>();
+    const own = { lets: () => { asked.resolve(); return yes.promise; }, openPage: () => opens("theirs"), of: () => undefined } as unknown as OwnChromes;
+    const controls = new BrowserControls({ own, panels: browserPanels!, machines: () => core.machines!.list(), localSnapshot: core.passiveSnapshot, openPage: opens("Ovis's") });
+    const { panel } = await sdk.browser.open("t1", PAGE), at = `${BROWSER_PANELS_PATH}/${panel.id}/control`, gives = new AbortController();
+    const call = async (path: string, body: object, headers: Record<string, string> = {}, signal?: AbortSignal): Promise<Answer> => {
+      const request = new Request(`${origin}${path}`, { ...post(body), headers: { host: new URL(origin).host, authorization: `Bearer ${token}`, "content-type": "application/json", "x-herdr-machine": "1", ...headers }, ...signal && { signal } });
+      const response = (await handleRequest(request, { ...context, requestIP: () => ({ address: "127.0.0.1" }), services: { ...context.services, browserControls: controls } }))!;
+      return { status: response.status, body: await response.json() as Record<string, unknown> };
+    };
+    const { body: { key } } = await call(at, { pane_id: "t1" }), late = call(at, { pane_id: "t1", own: true }, {}, gives.signal);
+    await asked.promise;
+    gives.abort();
+    yes.resolve("their Chrome");
+    expect([code(await late), opened]).toEqual(["501 browser_control_unavailable", ["Ovis's"]]);
+    expect(code(await call(`${at}/act`, { action: { kind: "click", x: 1, y: 1 } }, { [KEY_HEADER]: key as string }))).toBe("200 ok");
+    controls.stop();
+  }));
+
 it("has an agent's control routes on the server as it is made, refusing what names no control or no pane", () =>
   served(async ({ sdk, ask }) => {
     const { panel } = await sdk.browser.open("t1", PAGE);
@@ -519,9 +541,9 @@ it("shows the page beside a pane on a line of its own to a person's window alone
     await mine.heard(() => mine.words.length === 1 && watches.words.length === 1);
     expect([mine.words, watches.words]).toEqual([[{ type: "page", uses: true, page: null }], [{ type: "page", uses: false, page: null }]]);
     mine.says({ type: "open", url: PAGE });
-    const page = { wide: 700, loading: false, back: false, forward: false, taken: true, driven: false }, front = "target-1";
+    const page = { loading: false, back: false, forward: false, taken: true, driven: false }, front = "target-1";
     await mine.heard(() => frame !== null && mine.words.length > 2);
-    expect(mine.words.at(-1)).toEqual({ type: "page", uses: true, page: { ...page, url: PAGE, title: "App", front, blank: true } });
+    expect(mine.words.at(-1)).toEqual({ type: "page", uses: true, page: { ...page, url: PAGE, title: "App", wide: 700, front, blank: true } });
     frame!({ data: `data:image/jpeg;base64,${Buffer.from("a picture").toString("base64")}`, width: 700, height: 500 });
     await mine.heard(() => mine.pictures.length === 1);
     expect(mine.pictures).toEqual([9]);

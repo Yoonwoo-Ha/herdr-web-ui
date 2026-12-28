@@ -4,7 +4,7 @@
  * own screen shows it, and the page gets what they choose there.
  */
 import type { Chrome, Frames } from "./page-frames.ts";
-import { chooseScript, closeFieldScript, noteListsScript, openFieldScript, toldFieldScript, WORLD } from "./page-scripts.ts";
+import { chooseScript, closeFieldScript, foundFrameScript, noteListsScript, openFieldScript, type Script, toldFieldScript, WORLD } from "./page-scripts.ts";
 
 export interface PagePick {
   /** a list, or the type of an `input` */
@@ -43,7 +43,7 @@ export async function openField(frames: Frames, { width, height }: { width: numb
   let frameId = page, sessionId = whole, x = 0, y = 0, wide = 1, high = 1;
   for (;;) {
     const on = sessionId, { executionContextId: contextId } = await chrome.call("Page.createIsolatedWorld", { frameId, worldName: WORLD }, on);
-    const runs = async (expression: string, returnByValue = true): Promise<{ value?: unknown; objectId?: string } | null> => {
+    const runs = async (expression: Script, returnByValue = true): Promise<{ value?: unknown; objectId?: string } | null> => {
       const { result, exceptionDetails } = await chrome.call("Runtime.evaluate", { expression, contextId, returnByValue, userGesture: true }, on);
       return exceptionDetails === undefined ? result as { value?: unknown; objectId?: string } : null;
     };
@@ -61,7 +61,7 @@ export async function openField(frames: Frames, { width, height }: { width: numb
     }
     wide *= field.wide;
     high *= field.high;
-    const { node } = await chrome.call("DOM.describeNode", { objectId: (await runs("ovis.frame", false))?.objectId }, on);
+    const { node } = await chrome.call("DOM.describeNode", { objectId: (await runs(foundFrameScript, false))?.objectId }, on);
     ({ frameId } = node as { frameId: string });
     sessionId = frames.session(frameId) ?? on;
   }

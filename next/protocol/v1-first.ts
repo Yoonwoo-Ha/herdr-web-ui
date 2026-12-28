@@ -42,6 +42,9 @@ export type Pin = z.infer<typeof Pin>;
 export const Ended = z.object({ id, /** As that of the pane. */ own: z.optional(id), at: time, title: z.string(), agent: z.nullable(z.object({ id, name: z.string() })), quiet: z.optional(z.boolean()), finish: z.optional(word(["held", "told", "long"], undefined)) });
 export type Ended = z.infer<typeof Ended>;
 
+/** A `Question.tool`: whether the agent may work in that Chrome. `topic` is the name of its computer, `about` the page that it is to open there. */
+export const OWN_CHROME = "my Chrome";
+
 export const Pc = z.object({
   kind: z.literal("pc"),
   name: z.string(),
@@ -66,6 +69,8 @@ export const Pc = z.object({
   stopped: z.optional(Stopped),
   /** It looks itself whether closing something cuts anything off (`Change.resting`), which an older one does not. */
   looks: z.optional(z.literal(true)),
+  /** Their own Chromes, none while no such thing is connected; absent where this PC knows of none. What each is `chromesIn` (v1.ts) reads, as no list shows it. */
+  chromes: z.optional(z.array(z.unknown())),
   /** It keeps itself which of its agents are locked (`Pane.locked`), which an older one does not. */
   locks: z.optional(z.literal(true)),
   /** What somebody chose there for all their devices, by the names today's settings have. What nobody chose is not among it. */
@@ -208,7 +213,7 @@ export const Pane = z.object({
   /** How many of the steps of its agent's plan are done, and what it says of the one it is at. */
   plan: z.optional(z.object({ done: z.number(), total: z.number(), current: z.optional(z.string()) })),
   /** The page that its agent opened last and that is still open, and when it did that. `driven`: one that it presses and types in now, since then, in a browser of its own, as /v1/panes/:pane/browser shows it, and today's Ovis beside the pane with this id there. */
-  page: z.optional(z.object({ url: z.string(), at: time, driven: z.optional(id) })),
+  page: z.optional(z.object({ url: z.string(), at: time, driven: z.optional(id), /** In the person's own Chrome, on the computer of that name. */ chrome: z.optional(z.string()) })),
   /** Its agent handed a page beside it to a person at a computer, for this `reason` in words of its own, and hears nothing of that page until it has it back: the pane is `blocked` for so long, whether its turn goes on or has ended, and `since` then, unless its screen asks something too. */
   handed: z.optional(z.object({ at: time, reason: z.string() })),
   /** herdr 1: nothing is above what its agent shows. The wheel goes to the agent then, and does not move old lines of herdr's. */

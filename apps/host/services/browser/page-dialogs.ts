@@ -6,6 +6,7 @@
  */
 import type { PageDialog } from "../../../../packages/protocol/browser-control.ts";
 import { inTime } from "./chrome-cdp.ts";
+import { nothingScript } from "./page-scripts.ts";
 
 /** So long the next page of another site waits for one that is left to come to the end of what it runs, or to ask again. */
 const ENDS_MS = 250;
@@ -126,7 +127,7 @@ export class WindowDialogs {
   leaves(from: string, to: string): Promise<boolean> | undefined {
     if (this.dialogs.holds(this.targetId)) {
       void this.dialogs.gives(this.targetId, false);
-      const ends: Promise<unknown> = this.call("Runtime.evaluate", { expression: "0" }).catch(() => undefined).finally(() => { if (this.left === ends) this.left = undefined; });
+      const ends: Promise<unknown> = this.call("Runtime.evaluate", { expression: nothingScript }).catch(() => undefined).finally(() => { if (this.left === ends) this.left = undefined; });
       this.left = ends;
     }
     const nth = ++this.asked, over = this.left && (nearOf(from) === nearOf(to) ? this.left : inTime(this.left, ENDS_MS).catch(() => undefined));

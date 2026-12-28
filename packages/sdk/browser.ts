@@ -33,6 +33,12 @@ export interface BrowserPanelPlaced {
 export interface ControlOptions extends BrowserPanelOptions {
   /** An empty profile for a new page alone, gone with it, instead of the agent profile and its sign-ins. */
   readonly fresh?: boolean | undefined;
+  /**
+   * In the person's own Chrome, with what they are signed in to there, instead of in Ovis's browser. They connect that in Ovis's settings, and
+   * are asked once for each conversation whether its agent may work there: this waits for their answer for about 25 seconds and then
+   * fails with `browser_own_asked`; call it again to go on waiting. Such a page has no DevTools Protocol (`driver.cdp` is null).
+   */
+  readonly own?: boolean | undefined;
 }
 
 export interface ControlStateOptions extends BrowserPanelOptions {
@@ -141,7 +147,7 @@ export interface BrowserApi {
 
 const SIGNAL_KEYS = ["signal"] as const;
 const OPEN_KEYS = ["profile", "place", "signal"] as const;
-const CONTROL_KEYS = ["fresh", "signal"] as const;
+const CONTROL_KEYS = ["fresh", "own", "signal"] as const;
 const STATE_KEYS = ["after", "signal"] as const;
 const CLOSE_KEYS = ["tabId", "signal"] as const;
 const READ_KEYS = ["selector", "signal"] as const;
@@ -286,9 +292,9 @@ export function createBrowserApi(transport: OvisTransport, machineId = "local"):
     async control(panelId, paneId, options) {
       requireText(panelId, "panelId", "browser.control");
       requireText(paneId, "paneId", "browser.control");
-      const { fresh, signal } = checked(options, CONTROL_KEYS, "browser.control") ?? {};
-      if (fresh !== undefined && typeof fresh !== "boolean") throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "browser.control takes fresh as true or false." });
-      const { control, key, cdp, last_press: lastPress } = await requests.startControl(panelId, paneId, signal, fresh === true);
+      const { fresh, own, signal } = checked(options, CONTROL_KEYS, "browser.control") ?? {};
+      if ([fresh, own].some((given) => given !== undefined && typeof given !== "boolean") || (fresh && own)) throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "browser.control takes either fresh or own as true." });
+      const { control, key, cdp, last_press: lastPress } = await requests.startControl(panelId, paneId, signal, { fresh: fresh === true, own: own === true });
       return { control, driver: driver(panelId, key, cdp?.url ?? null), ...(lastPress === undefined ? {} : { lastPress }) };
     },
     driver: (panelId, key) => driver(panelId, key),

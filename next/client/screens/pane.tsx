@@ -133,8 +133,8 @@ export function PaneScreen(props: ScreenProps) {
   });
 
   const last = !pane && isOn(pc ?? ownOf(pcs)) ? lastLooked(pcs, false) : undefined;
-  const away = pc !== undefined && isAway(pcs, pc), elsewhere = waitingAfter(pcs, `${address}|${at["pane"]}`);
-  const waiting = elsewhere.length + (pane?.agent && !collie && halts(pane) && !away ? 1 : 0);
+  const away = pc !== undefined && isAway(pcs, pc), elsewhere = waitingAfter(pcs, `${address}|${at["pane"]}`, shown);
+  const waiting = elsewhere.length + (pc && pane?.agent && !collie && halts(pane) && !away && elsewhere[0] !== linkTo(pc, pane.id, "") ? 1 : 0);
   /** The PC answers, but not what runs the terminals there: with the list folded away nothing else tells that. */
   const [terminalStatus, tellTerminal] = useState(""), [places, tellPlace] = useState<NoticePlaces>({});
   const stuck = pc && isOn(pc) ? (why?.troubleOf(pc) || (shown === "terminal" && terminalStatus)) : "";

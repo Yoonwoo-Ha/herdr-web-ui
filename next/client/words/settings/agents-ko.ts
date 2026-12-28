@@ -38,6 +38,8 @@ export const agentsWords: AgentsSettingsWords = {
     piDesc: (pc) => `켜면 pi가 셸 명령을 묻지 않고 실행합니다(여기와 터미널 모두). ${pc}에서 다음 시작부터 적용됩니다.`,
     claude: { default: "에이전트 기본값", acceptEdits: "편집 자동 허용", auto: "자동", plan: "계획", dontAsk: "묻지 않기", bypassPermissions: "권한 확인 건너뛰기" },
     codex: { default: "에이전트 기본값", readOnly: "읽기 전용", auto: "자동", fullAccess: "전체 권한" },
+  },
+  browser: {
     pages: "웹 페이지", pressLast: "마지막 버튼은 내가 누르기", pressLastNote: "에이전트에게 알려 주는 규칙이며, 누르지 못하게 막는 장치는 아닙니다.",
     pressLastDesc: "결제·지원·게시·삭제의 마지막 버튼 앞에서 에이전트가 화면을 나에게 넘깁니다. 끄면 다음에 여는 페이지부터 에이전트가 직접 누를 수 있습니다. 로그인과 인증 코드는 따로 맡기지 않으면 그대로 내가 합니다.",
   },

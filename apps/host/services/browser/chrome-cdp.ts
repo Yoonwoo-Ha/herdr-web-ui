@@ -19,10 +19,16 @@ export async function inTime<T>(given: Promise<T>, ms: number): Promise<T> {
   try { return await Promise.race([given, late]); } finally { clearTimeout(timer); }
 }
 
-interface Message { id?: number; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown>; error?: { code?: number; message: string; data?: unknown }; sessionId?: string }
+/** Does what nobody waits for. A server ends of a failure that nobody hears of: one of these is said, and it goes on. */
+export function aside(does: () => unknown): void {
+  (async () => does())().catch((error: unknown) => { console.warn(`Something of a page failed that nobody waits for: ${error instanceof Error ? error.message : String(error)}`); });
+}
+
+/** What one end says to the other: a call, its answer, or an event. */
+export interface Message { id?: number; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown>; error?: { code?: number; message: string; data?: unknown }; sessionId?: string }
 type Listener = (params: Record<string, unknown>) => void;
 
-/** Each message is JSON; an event is heard by its session. */
+/** An event is heard by its session. */
 export class Cdp {
   private next = 0;
   private readonly waiting = new Map<number, { answer(message: Message): void; timer: ReturnType<typeof setTimeout> | undefined; sessionId: string | undefined }>();
@@ -31,13 +37,18 @@ export class Cdp {
   private readonly taps = new Set<(event: CdpEvent) => void>();
   private ended: Error | null = null;
 
-  constructor(/** has a message go to the browser */ private readonly sends: (message: string) => void) {}
+  constructor(/** has a message go to the browser */ private readonly sends: (message: Message) => void) {}
 
-  /** A message has come from the browser. */
+  /** A message has come from the browser, as JSON. */
   hears(text: string): void {
     let message: Message;
     // Chrome is trusted, but one bad message must not take the host down: it is left out
     try { message = JSON.parse(text) as Message; } catch { return; }
+    this.takes(message);
+  }
+
+  /** A message has come. */
+  takes(message: Message): void {
     if (message.id !== undefined) {
       const call = this.waiting.get(message.id);
       if (call === undefined) return;
@@ -67,7 +78,7 @@ export class Cdp {
       answer({ error: { message: `${method} got no answer` } });
     }, waitMs);
     this.waiting.set(id, { answer, timer, sessionId });
-    this.sends(JSON.stringify({ id, method, params, ...(sessionId === undefined ? {} : { sessionId }) }));
+    this.sends({ id, method, params, ...(sessionId === undefined ? {} : { sessionId }) });
     return id;
   }
 
@@ -135,7 +146,7 @@ export function overPipe(output: Writable, input: Readable): Cdp {
   // a write to a browser that is already gone fails. Its end, heard next, is what refuses the calls: the failed write
   // is no error of the host's own
   output.on("error", () => undefined);
-  const cdp = new Cdp((message) => { output.write(`${message}\0`); });
+  const cdp = new Cdp((message) => { output.write(`${JSON.stringify(message)}\0`); });
   let buffer = "";
   input.setEncoding("utf8");
   input.on("data", (chunk: string) => {

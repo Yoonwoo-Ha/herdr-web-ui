@@ -36,6 +36,8 @@ export const agentsWords = {
     piDesc: (pc: string) => `On: pi runs each shell command without asking, here and in its terminal. Applies on ${pc} from the next start.`,
     claude: { default: "Agent default", acceptEdits: "Accept edits", auto: "Auto", plan: "Plan", dontAsk: "Don't ask", bypassPermissions: "Bypass permissions" } as Record<string, string>,
     codex: { default: "Agent default", readOnly: "Read only", auto: "Auto", fullAccess: "Full access" } as Record<string, string>,
+  },
+  browser: {
     pages: "Web pages", pressLast: "I press the last button myself", pressLastNote: "This is a rule the agents are told, not a lock.",
     pressLastDesc: "For the last press that pays, sends an application, posts or deletes, an agent hands the page to you. Off: it may press that itself, from the next page it opens. Sign-ins and codes stay yours unless you tell it otherwise.",
   },

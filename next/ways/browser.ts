@@ -1,4 +1,4 @@
-import { BrowserInput, BrowserQuery, type BrowserWord, type PageAct } from "../protocol/v1.ts";
+import { BrowserInput, BrowserQuery, type BrowserWord, type PageAct, type PageEnded } from "../protocol/v1.ts";
 
 type Page = NonNullable<Extract<BrowserWord, { type: "page" }>["page"]>;
 /** What somebody does there, and does not only say of themselves. */
@@ -13,6 +13,8 @@ const NEW: Page = { url: "", title: "", loading: false, back: false, forward: fa
 /** The web page that stands beside one pane in the browser of a scripted PC: a test says which one is open and what it looks like, and reads what was done there. */
 export class ScriptedBrowser {
   page: Page | null = null;
+  /** Why the last one is over that was in the person's own Chrome. */
+  ended: PageEnded | undefined;
   /** All that was done there, in its order. */
   readonly did: Deed[] = [];
   /** The rooms that somebody had for it, as `<width>x<height>@<sharpness>`. */
@@ -36,6 +38,14 @@ export class ScriptedBrowser {
   /** Another page, or something else about the one that is there. */
   put(page: Partial<Page> | null): void {
     this.page = page && { ...NEW, ...this.page, ...page };
+    this.ended = undefined;
+    for (const wire of this.#wires) this.#tell(wire);
+  }
+
+  /** The page is over in the person's own Chrome, for that reason. */
+  ends(why: PageEnded): void {
+    this.page = null;
+    this.ended = why;
     for (const wire of this.#wires) this.#tell(wire);
   }
 
@@ -58,7 +68,7 @@ export class ScriptedBrowser {
   /** Every connection to it is lost. */
   cut(): void { for (const wire of [...this.#wires]) wire.terminate(); }
 
-  #tell(wire: Wire): void { wire.send(JSON.stringify({ type: "page", uses: this.uses, page: this.page } satisfies BrowserWord)); }
+  #tell(wire: Wire): void { wire.send(JSON.stringify({ type: "page", uses: this.uses, page: this.page, ended: this.ended } satisfies BrowserWord)); }
 
   open(wire: Wire): void {
     const { viewer, width, height, sharpness } = BrowserQuery.parse(Object.fromEntries(wire.data.query));

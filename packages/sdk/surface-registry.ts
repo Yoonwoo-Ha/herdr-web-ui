@@ -791,7 +791,7 @@ const SURFACE_SPECS = [
     name: "browser.open",
     category: "browser",
     access: "write",
-    description: "Open any web page (http or https) as a browser panel standing beside a pane: beside paneId (place beside, the default), beside a new pane split off it (split), in a new tab of its workspace (tab), or beside { paneId } or the focused pane of { tabId }. Returns the panel, its tabId and paneId.",
+    description: "Open any web page (http or https) as a browser panel standing beside a pane: beside paneId (place beside, the default), beside a new pane split off it (split), in a new tab of its workspace (tab), or beside { paneId } or the focused pane of { tabId }. Returns the panel, its tabId and paneId. browser.control then says in which browser you drive it: Ovis's own, or the person's own Chrome where they asked for that.",
     schema: z.strictObject({
       ...MACHINE_ID_PROP,
       paneId: NON_EMPTY,
@@ -817,11 +817,12 @@ const SURFACE_SPECS = [
     name: "browser.control",
     category: "browser",
     access: "write",
-    description: "Start driving a browser panel's page as the agent in paneId (a pane of this PC), from this PC, in the agent browser's own profile (sign-ins kept) or, with fresh, an empty one gone with the page. It opens a new page at the panel's address, or goes on in the one that the person left to you or that you left with browser.end in this conversation. Returns the control, its key, cdp: the page's DevTools Protocol address on this PC's loopback, for Playwright's connectOverCDP with the key in the header cdp.header, and handOver: what stays the person's to do on this PC.",
+    description: "Start driving a browser panel's page as the agent in paneId (a pane of this PC), from this PC, in Ovis's own browser, whose profile keeps its sign-ins (with fresh, an empty one gone with the page) and has none of the person's. With own: in the person's own Chrome, signed in as they are, only where they ask for that ('in my Chrome'). Ovis asks them once for each conversation: browser_own_asked means that they have not answered yet, so call it again, and browser_own_refused is their no. Where you do not get it, say so: never go on in Ovis's own browser in its place unless they tell you to. It opens a new page at the panel's address, or goes on in the one that the person left to you or that you left with browser.end in this conversation. Returns the control, its key, cdp: the page's DevTools Protocol address on this PC's loopback, for Playwright's connectOverCDP with the key in the header cdp.header (none with own), and handOver: what stays the person's to do on this PC.",
     schema: z.strictObject({
       panelId: PANEL_ID,
       paneId: NON_EMPTY,
       fresh: z.boolean().optional(),
+      own: z.boolean().optional().meta({ description: "In the person's own Chrome, with what they are signed in to there. Not with fresh." }),
     }),
   },
   {

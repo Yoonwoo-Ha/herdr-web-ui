@@ -141,6 +141,26 @@ it("lets nobody answer from an alert what it does not show whole, or what has no
   }
 });
 
+it("asks in their own words whether an agent may work in their Chrome, with a yes and a no where the page is told whole", async () => {
+  const languages = ["en", "ko", "ja", "zh"] as const, ovis = await start(pane("working")), phones = await Promise.all(languages.map((language) => subscribe(ovis, language, { language })));
+  const asks = (id: string, about: string): Question => question({ id, text: "", about, topic: "MacBook", tool: "my Chrome", options: [{ id: "yes", label: "Yes", detail: null }, { id: "no", label: "No", detail: null }] });
+  put(pane("blocked"), asks("one", "https://shop.test/"));
+  await pass(12);
+  expect(phones.map((heard) => { const call = heard.at(-1) as Alert & { kind: "call" }; return [call.text, call.buttons?.map(({ option, label }) => `${option}: ${label}`).join()]; })).toEqual([
+    ["Work in your own Chrome on MacBook?\nhttps://shop.test/", "yes: Yes,no: No"], ["MacBook의 내 Chrome에서 작업해도 될까요?\nhttps://shop.test/", "yes: 예,no: 아니요"],
+    ["MacBook の自分の Chrome で作業してもよいですか？\nhttps://shop.test/", "yes: はい,no: いいえ"], ["允许在 MacBook 上你自己的 Chrome 中工作吗？\nhttps://shop.test/", "yes: 是,no: 否"],
+  ]);
+  // another conversation there asks for the same page: the buttons of the first answer nothing any more
+  const [{ mark }] = phones[0]!.slice(-1) as [Alert & { kind: "call" }];
+  tell({ type: "change", put: [asks("next", "https://shop.test/")], gone: ["question:one"] });
+  await pass(12);
+  expect(phones[0]!.slice(-2)).toMatchObject([{ kind: "over", mark }, { kind: "call", question: "next", buttons: [{ option: "yes" }, { option: "no" }] }]);
+  tell({ type: "change", put: [pane("working")], gone: ["question:next"] });
+  put(pane("blocked"), asks("two", `https://shop.test/${"x".repeat(300)}`));
+  await pass(12);
+  expect(phones[0]!.at(-1)).toMatchObject({ question: "two", buttons: [] });
+});
+
 it("calls for the end of a long turn and for an error, not for what was there before, is muted, or while somebody uses Ovis", async () => {
   const ovis = await start(), phone = await subscribe(ovis, "phone"), always = await subscribe(ovis, "always", { wishes: { questions: true, finished: "always", failed: true } });
   tell({ type: "all", entities: [pane("working"), pane("working", { id: "short" }), pane("working", { id: "muted" })] });

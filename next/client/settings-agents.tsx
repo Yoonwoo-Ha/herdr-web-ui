@@ -12,6 +12,7 @@ import { within } from "./outbox.ts";
 import { Mark, matching } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { isOn, pcOf } from "./pcs.ts";
+import { OwnChromes } from "./own-chrome.tsx";
 import { pending, set, settings } from "./settings.ts";
 import { BTN, BTN_GHOST, Card, Choice, Fold, Found, INPUT, pcApi, Row, says, Segmented, Sought, SwitchRow, Toggle, Unreached } from "./settings-parts.tsx";
 import { GroupNames } from "./settings-groups.tsx";
@@ -23,7 +24,7 @@ import { language, t } from "./words.ts";
 import type { AgentsSettingsWords } from "./words/settings/agents-en.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
 
-export type AgentSettingsPageId = "agents" | "permissions" | "models" | "usage" | "runtime" | "experimental";
+export type AgentSettingsPageId = "agents" | "permissions" | "models" | "usage" | "browser" | "runtime" | "experimental";
 const useMove = later(async () => ({ ...await import("./move.tsx"), say: (await import("./move-words.ts")).say }), "first");
 const useSignIn = later(() => import("./signin.tsx"), "first"), useAccounts = later(() => import("./settings-accounts.tsx"), "first");
 const useWords = later(async () => (language === "ko" ? await import("./words/settings/agents-ko.ts") : language === "ja" ? await import("./words/settings/agents-ja.ts") : language === "zh" ? await import("./words/settings/agents-zh.ts") : await import("./words/settings/agents-en.ts")).agentsWords, "first");
@@ -233,8 +234,20 @@ function PermissionsPage({ own, watchOnly, w }: { own: PcView; watchOnly: boolea
       })}
       {failed && <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-blocked" role="alert"><span>{w.agents.catalogFailed}</span><button type="button" className={BTN} onClick={recheck}>{w.tryAgain}</button></div>}
     </Card>
-    {pcOf(own)?.browses && <Card title={w.permissions.pages}><SwitchRow icon={Hand} label={w.permissions.pressLast} note={w.permissions.pressLastNote} help={w.permissions.pressLastDesc} usual checked={sharedValue("pressLastMyself") !== false} disabled={disabled} onChange={(v) => set("pressLastMyself", v, own)} /></Card>}
     {confirming && <Sure title={w.permissions.skipAll} text={w.permissions.skipAllBody} yes={w.apply} act={() => { skipAll(); setConfirming(false); }} onClose={() => setConfirming(false)} />}
+  </>;
+}
+
+/** What belongs to web pages: a Chrome of the person's own, and what an agent does on one. */
+function BrowserPage({ own, watchOnly, said, w }: { own: PcView; watchOnly: boolean; said: SettingsWords; w: AgentsSettingsWords }) {
+  const { agentMoves } = said.rows, p = w.browser;
+  return <>
+    <Unreached pc={own} gone={w.pcOffline} itself={w.runtime.itself} />
+    <OwnChromes pc={own} watchOnly={watchOnly} />
+    <Card group="web-pages" title={p.pages}>
+      {pcOf(own)?.browses && <SwitchRow icon={Hand} label={p.pressLast} note={p.pressLastNote} help={p.pressLastDesc} usual checked={sharedValue("pressLastMyself") !== false} disabled={watchOnly || own.connection !== "live"} onChange={(v) => set("pressLastMyself", v, own)} />}
+      <Row icon={MousePointer2} label={agentMoves.label} help={agentMoves.help} wide undo={settings.agentMoves !== "full" && (() => set("agentMoves", "full", own))}><Segmented label={agentMoves.label} value={settings.agentMoves} onChange={(v) => set("agentMoves", v, own)} options={(["full", "quiet", "off"] as const).map((value) => ({ value, label: agentMoves.options[value] }))} /></Row>
+    </Card>
   </>;
 }
 
@@ -471,6 +484,7 @@ export function AgentSettingsPages({ page, pcs, own, watchOnly, said }: { page: 
   if (page === "permissions") return <PermissionsPage own={own} watchOnly={watchOnly} w={w} />;
   if (page === "models") return <ModelsPage own={own} watchOnly={watchOnly} w={w} />;
   if (page === "usage") return <UsagePage pcs={pcs} own={own} watchOnly={watchOnly} said={said} w={w} />;
+  if (page === "browser") return <BrowserPage own={own} watchOnly={watchOnly} said={said} w={w} />;
   if (page === "runtime") return <RuntimePage pcs={pcs} own={own} watchOnly={watchOnly} w={w} />;
   return <ExperimentalPage own={own} watchOnly={watchOnly} said={said} w={w} />;
 }

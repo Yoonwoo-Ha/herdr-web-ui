@@ -37,6 +37,8 @@ export const agentsWords: AgentsSettingsWords = {
     piDesc: (pc) => `开启后，pi 在这里和它的终端里都会不经询问直接运行 Shell 命令。从 ${pc} 上的下次启动开始生效。`,
     claude: { default: "Agent 默认", acceptEdits: "自动接受编辑", auto: "自动", plan: "计划", dontAsk: "不询问", bypassPermissions: "跳过权限检查" },
     codex: { default: "Agent 默认", readOnly: "只读", auto: "自动", fullAccess: "完全访问" },
+  },
+  browser: {
     pages: "网页", pressLast: "最后一个按钮由我来按", pressLastNote: "这是告诉 Agent 的规则，并不会强制阻止。",
     pressLastDesc: "在付款、提交申请、发布或删除的最后一步之前，Agent 会把页面交给你。关闭后，从它打开的下一个页面起，它可以自己按。登录和验证码仍由你来完成，除非你另有指示。",
   },

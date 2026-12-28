@@ -6,6 +6,7 @@
  */
 import type { PageFile } from "../../../../packages/protocol/browser-control.ts";
 import type { Chrome } from "./page-frames.ts";
+import { begins } from "./page-input.ts";
 import { fileFieldScript, noFileScript, WORLD } from "./page-scripts.ts";
 
 /** What a field takes is told up to so many letters: one that takes more kinds is said to take any. */
@@ -15,8 +16,6 @@ const MOST_KINDS = 500;
  * in its field still, and may send that once more.
  */
 const KEPT_MS = 10 * 60_000;
-/** What goes on with something that was begun before, and begins nothing itself. */
-const GOES_ON = /^(?:mouseMoved|mouseReleased|mouseWheel|keyUp|touchMove|touchEnd|touchCancel)$/;
 
 interface Asking {
   readonly frameId: string;
@@ -100,10 +99,10 @@ export class PageFiles {
   }
 
   /** Input goes to the page. Whether that begins something there. */
-  passes(method: string, { type }: Record<string, unknown>): boolean {
-    const begins = method.startsWith("Input.") && !GOES_ON.test(String(type));
-    if (begins && this.asking) this.cancel();
-    return begins;
+  passes(method: string, params: Record<string, unknown>): boolean {
+    const is = begins(method, params);
+    if (is && this.asking) this.cancel();
+    return is;
   }
 
   /**

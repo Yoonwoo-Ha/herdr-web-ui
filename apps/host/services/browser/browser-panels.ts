@@ -32,6 +32,8 @@ const PLAIN_VERSION = 1;
  * before that tab was made. Until a roster shows the tab, or this long has passed, its absence proves nothing.
  */
 export const ROSTER_LAG_MS = 15_000;
+/** So long nobody has used a page whose place another one may have. */
+export const PLACE_MS = 10 * 60_000;
 
 const OTHER_REFUSALS = {
   machine_not_found: { status: 404, message: "PC not found" },
@@ -59,6 +61,14 @@ export interface OpenPanel {
   agentPane?: string | undefined;
   /** the ID (`reserve`) of a page that is open already: a panel of its own, whatever others show that address */
   id?: string | undefined;
+}
+
+/** The pages of the panels, by who has them open (browser-control.ts). */
+export interface PanelPages {
+  /** the terminal of the agent that drives that one */
+  drivenFrom(id: string): string | undefined;
+  /** for how many ms nobody has used it: 0 for one that somebody has, Infinity where none is open */
+  unusedFor(id: string): number;
 }
 
 export interface BrowserPanelsOptions {
@@ -110,7 +120,9 @@ export class BrowserPanels {
   /** the owners read ahead of this PC's kept roster, by panel and tab, each with when it was read (ROSTER_LAG_MS) */
   private readonly ahead = new Map<string, number>();
   /** by the terminal of an agent's pane on this PC, which agent it was and the panel it opened last since this server started, with the tab it was put into */
-  private readonly byAgents = new Map<string, { agent: string | undefined; id: string; tab: string; at: number; hasTerminal: boolean; herdr_lifetime?: string }>();
+  private readonly byAgents = new Map<string, { agent: string | undefined; id: string; tab: string; at: number; hasTerminal: boolean; herdr_lifetime?: string; own?: boolean }>();
+  /** when each panel was asked for last, since this server started */
+  private readonly asked = new Map<string, number>();
   /** which agent pane opened a placed page for each panel owner, separate from the agent's latest-page record above */
   private readonly byPlacement = new Map<string, { terminal: string; hasTerminal: boolean; herdr_lifetime?: string }>();
   /** set while an owner is held for having been read ahead: the rosters are asked again then, whether or not one changes */
@@ -131,6 +143,8 @@ export class BrowserPanels {
    */
   private readonly listed = new Set<string>();
   private readonly listeners = new Set<() => void>();
+  /** set by who opens them */
+  pages: PanelPages | undefined;
 
   constructor(private readonly options: BrowserPanelsOptions) {
     this.path = join(options.stateDir, BROWSER_PANELS_FILE);
@@ -198,7 +212,17 @@ export class BrowserPanels {
   openedByAgent(paneId: string): { url: string; at: number } | undefined {
     const opened = this.byAgents.size === 0 ? undefined : this.agentIn(paneId), last = opened && this.byAgents.get(opened.terminal);
     const panel = last && this.panels.get(last.id);
-    return last && last.agent === opened.agent && panel?.owners.some(({ tab_id }) => tab_id === last.tab) ? { url: panel.url, at: last.at } : undefined;
+    return last && !last.own && last.agent === opened.agent && panel?.owners.some(({ tab_id }) => tab_id === last.tab) ? { url: panel.url, at: last.at } : undefined;
+  }
+  /** Whether another agent than the one in that terminal has the page of that panel, or asks to have it in the person's own Chrome. */
+  private isAnothers(id: string, terminal: string): boolean {
+    const [driven, ...asks] = [this.pages?.drivenFrom(id), ...[...this.byAgents].filter(([, last]) => last.own && last.id === id).map(([by]) => by)];
+    return (driven !== undefined && driven !== terminal) || asks.some((by) => by !== terminal);
+  }
+  /** That agent asks for the page in the person's own Chrome, or no more: there it is open only while it is driven. */
+  asksOwn(id: string, { terminal_id, pane_id }: { readonly terminal_id?: string | undefined; readonly pane_id: string }, own: boolean): void {
+    const last = this.byAgents.get(terminal_id || pane_id);
+    if (last?.id === id) last.own = own;
   }
 
   /** The agent pane that opened this panel for `paneId`, when the named pane is only its placement shell. */
@@ -299,14 +323,18 @@ export class BrowserPanels {
     this.recheck.unref();
   }
 
-  /** Whether this PC has as many pages as it keeps. */
-  private full(): boolean {
-    return this.list(LOCAL_MACHINE).length + this.reserved.size >= MAX_PANELS_PER_PC;
+  /** Finds a place for one page more. Where this PC has as many as it keeps, that is the place of the one that nobody has used for the longest time. */
+  private makesPlace(): void {
+    const all = this.list(LOCAL_MACHINE), now = this.now();
+    if (all.length + this.reserved.size < MAX_PANELS_PER_PC) return;
+    const [oldest] = all.map(({ id, opened_at }) => ({ id, unused: Math.min(this.pages?.unusedFor(id) ?? 0, now - (this.asked.get(id) ?? opened_at)) })).sort((a, b) => b.unused - a.unused);
+    if (!oldest || oldest.unused < PLACE_MS) throw new BrowserPanelRefused("browser_panels_full");
+    this.close(oldest.id);
   }
 
   /** A place for a page of this PC that no list is to name yet, by the ID its panel will have: `open` takes it, or `release` gives it up. */
   reserve(): string {
-    if (this.full()) throw new BrowserPanelRefused("browser_panels_full");
+    this.makesPlace();
     const id = this.newId();
     this.reserved.add(id);
     return id;
@@ -324,7 +352,7 @@ export class BrowserPanels {
 
   /**
    * The panel showing `url` for the pane's tab: the one already open for that page with this tab among its owners, or
-   * a new one. A localhost page is the pane's own PC's; a site opens on this PC alone, whose agent browser draws it.
+   * a new one, also where another agent has that page. A localhost page is the pane's own PC's; a site opens on this PC alone, whose agent browser draws it.
    * Every refusal leaves what is kept as it was.
    */
   async open({ machineId, paneId, url: given, profile, placement, agentPane, id }: OpenPanel): Promise<BrowserPanel> {
@@ -338,20 +366,24 @@ export class BrowserPanels {
     const found = await this.owner(machine, paneId);
     const { ahead } = found;
     const owner: KeptOwner = { ...found.owner, ...(placement === undefined ? {} : { placement }) };
-    let panel = [...this.panels.values()].find((kept) => id === undefined ? kept.machine_id === machineId && kept.url === url : kept.id === id);
-    if (panel === undefined) {
-      if (id === undefined && this.full()) throw new BrowserPanelRefused("browser_panels_full");
-      panel = { id: id ?? this.newId(), machine_id: machineId, url, ...drawn, owners: [], opened_at: this.now() };
-      this.panels.set(panel.id, panel);
-      this.release(panel.id);
-    }
-    this.listed.add(machineId);
     let by = agentPane === undefined ? undefined : this.agentIn(agentPane, found.snapshot);
     let openerSnapshot = found.snapshot;
     if (agentPane !== undefined && by === undefined && machine.id === LOCAL_MACHINE && this.options.localSnapshot) {
       openerSnapshot = await this.options.localSnapshot().catch(() => found.snapshot);
       by = this.agentIn(agentPane, openerSnapshot);
     }
+    const those = [...this.panels.values()].filter((kept) => id === undefined ? kept.machine_id === machineId && kept.url === url && !(by && this.isAnothers(kept.id, by.terminal)) : kept.id === id);
+    // of two, the one that this agent had opened
+    const its = by && this.byAgents.get(by.terminal)?.id;
+    let panel = those.find((kept) => kept.id === its) ?? those[0];
+    if (panel === undefined) {
+      if (id === undefined) this.makesPlace();
+      panel = { id: id ?? this.newId(), machine_id: machineId, url, ...drawn, owners: [], opened_at: this.now() };
+      this.panels.set(panel.id, panel);
+      this.release(panel.id);
+    }
+    this.asked.set(panel.id, this.now());
+    this.listed.add(machineId);
     if (by) {
       const lifetime = openerSnapshot?.herdr_lifetime;
       this.byAgents.set(by.terminal, { agent: by.agent, id: panel.id, tab: owner.tab_id, at: this.now(), hasTerminal: by.hasTerminal, ...(lifetime === undefined ? {} : { herdr_lifetime: lifetime }) });
@@ -393,6 +425,7 @@ export class BrowserPanels {
     panel.owners = owners;
     if (owners.length > 0) return true;
     this.panels.delete(panel.id);
+    this.asked.delete(panel.id);
     this.forgetPlacement(panel.id);
     return false;
   }

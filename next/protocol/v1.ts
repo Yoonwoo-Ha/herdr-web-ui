@@ -9,8 +9,8 @@
  * which says what it is then. A request with such a word is refused instead, as nobody guesses what is to be done.
  */
 import * as z from "zod/mini";
-import { Allows, id, known, MOST_LOOKS, pc, Pin, Question, request, time, word } from "./v1-first.ts";
-export { Allows, Changed, COLLIE, Ended, Entity, entitiesIn, Event, Failure, isCollie, keyOf, known, Limit, MOST_LOOKS, OtherPc, Pane, Pc, Pin, Question, Receipt, Shape, Status, Stopped, Tab, Workspace, Writing } from "./v1-first.ts";
+import { Allows, id, known, MOST_LOOKS, type Pc, pc, Pin, Question, request, time, word } from "./v1-first.ts";
+export { Allows, Changed, COLLIE, Ended, Entity, entitiesIn, Event, Failure, isCollie, keyOf, known, Limit, MOST_LOOKS, OtherPc, OWN_CHROME, Pane, Pc, Pin, Question, Receipt, Shape, Status, Stopped, Tab, Workspace, Writing } from "./v1-first.ts";
 
 /** Columns or rows of a terminal, also as an address says them. */
 const cells = z.coerce.number().check(z.int(), z.gte(1), z.lte(1_000));
@@ -561,10 +561,13 @@ export type BrowserQuery = z.input<typeof BrowserQuery>;
  *           there are, or one; or a whole `folder`. It goes with whatever else they do where that field is, which gets none
  *           then, and stays while a window comes in front of it or a dialog opens. Of several it is the first
  *           `note`: what it did last that no picture shows. It is `saving` the file of that `name`; has `saved` it in that `folder` of
- *           the PC, under a name beside its own where there was one; or has not: it was `unsaved`, or too `large`, or too `many`
- *           were begun at once. Or it was refused another of its `windows`. `most`: so many bytes, files or windows it may.
- *           `anew`: the browser has a new profile on the PC, and whoever was signed in to a site there signs in once more.
+ *           the PC, under a name beside its own where there was one (no `folder`: where the person's own Chrome puts its files, on its
+ *           computer); or has not: it was `unsaved`, or too `large`, or too `many` were begun at once. Or it was refused another of
+ *           its `windows`. `most`: so many bytes, files or windows it may. `anew`: the browser has a new profile on the PC, and
+ *           whoever was signed in to a site there signs in once more.
  *           It stays until somebody has `read` it, or goes on in the page some time after, and is told whoever has that
+ *           `chrome`: it is in the person's own Chrome, on the computer of that name, with what they are signed in to there; `away` while that does not answer
+ *           `ended`, beside a `page` that is null: why the last one is over that was in that Chrome, where nobody has ended it here
  *           `uses`: whether this device may use it. One that may only watch gets no picture, no dialog, no pick, no file and no note. While a
  *           person has the page it hears that and the `reason`, and nothing of where the page is, how it comes, or a
  *           `window` of it. `shape`: of the mouse where that was last in a page that a person has, as CSS names it
@@ -572,7 +575,8 @@ export type BrowserQuery = z.input<typeof BrowserQuery>;
  *   failed  what this viewer asked for last could not be done: no `browser` starts on the PC, it is `full`, as it keeps
  *           only so many pages at a time, that is no `address` of a web page, or the page or its pane is `gone`. Or it is
  *           `stuck`: the page has not answered for so long, and so much waits for it, that nothing more is taken just now. `file`: the
- *           page has none of the files that this viewer gave for the `file` of that id, which an older PC does not name
+ *           page has none of the files that this viewer gave for the `file` of that id, which an older PC does not name. `chrome`:
+ *           the person's own Chrome is not reached just now. `near`: it opens sites of the internet alone, and that is none
  *   copied  the answer to the `copy` with its number `n`: "" where nothing is marked, null where that could not be read, as it
  *           is longer than a `text` may be or stands in a frame of another site
  *   act     what the page's agent does there, told as it begins and again with the same `n` once more is known of it, before
@@ -604,9 +608,12 @@ export const PageAct = z.object({
   across: z.optional(z.number()), down: z.optional(z.number()), front: z.optional(z.string()), document: z.optional(z.string()),
 });
 export type PageAct = z.infer<typeof PageAct>;
+/** Why a page is over that was in the person's own Chrome: `there` somebody has closed it or let go of it, that Chrome was `closed`, it was `away` for too long, or the page had come to what is `near` it and no site of the internet. */
+export const PageEnded = z.object({ chrome: z.string(), why: word(["there", "closed", "away", "near"], "there") });
+export type PageEnded = z.infer<typeof PageEnded>;
 export const BrowserWord = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("page"), uses: z.boolean(), page: z.nullable(z.object({ url: z.optional(z.string()), title: z.optional(z.string()), pictured: z.optional(z.string()), wide: z.optional(z.number()), document: z.optional(z.string()), loading: z.boolean(), back: z.boolean(), forward: z.boolean(), taken: z.boolean(), driven: z.boolean(), other: z.optional(z.literal(true)), reason: z.optional(z.string()), shape: z.optional(z.string()), front: z.optional(z.string()), window: z.optional(z.literal(true)), dialog: z.optional(PageDialog), pick: z.optional(PagePick), file: z.optional(PageFile), note: z.optional(PageNote), blank: z.optional(z.literal(true)) })) }),
-  z.object({ type: z.literal("failed"), why: word(["browser", "full", "address", "gone", "stuck", "file", "failed"], "failed"), file: z.optional(z.string()) }),
+  z.object({ type: z.literal("page"), uses: z.boolean(), page: z.nullable(z.object({ url: z.optional(z.string()), title: z.optional(z.string()), pictured: z.optional(z.string()), wide: z.optional(z.number()), document: z.optional(z.string()), loading: z.boolean(), back: z.boolean(), forward: z.boolean(), taken: z.boolean(), driven: z.boolean(), other: z.optional(z.literal(true)), reason: z.optional(z.string()), shape: z.optional(z.string()), front: z.optional(z.string()), window: z.optional(z.literal(true)), dialog: z.optional(PageDialog), pick: z.optional(PagePick), file: z.optional(PageFile), note: z.optional(PageNote), blank: z.optional(z.literal(true)), chrome: z.optional(z.object({ name: z.string(), away: z.optional(z.literal(true)) })) })), ended: z.optional(PageEnded) }),
+  z.object({ type: z.literal("failed"), why: word(["browser", "full", "address", "gone", "stuck", "file", "chrome", "near", "failed"], "failed"), file: z.optional(z.string()) }),
   z.object({ type: z.literal("copied"), n: z.int(), text: z.nullable(z.string()) }),
   z.object({ type: z.literal("act"), act: PageAct }),
   z.object({ type: z.literal("acts"), acts: z.array(PageAct) }),
@@ -620,7 +627,8 @@ export type BrowserWord = z.infer<typeof BrowserWord>;
  * nowhere where another one stands in front by now. Without it, as an older client says it, whatever stands there is meant.
  *
  *   open      goes to that address, in a page of its own where the pane has none or one that nobody has, which stays behind
- *             it: that one a person has from its beginning
+ *             it: that one a person has from its beginning. `chrome`: in that one of `Pc.chromes`, or with null in Ovis's
+ *             browser; a page of theirs that is in another one closes for it. Without it the page stays in the one that it is in
  *   take      a person has the page from now on. What its agent does just then ends there
  *   give      its agent has it back. One that a person opened is offered to the agents of the PC, and goes on as it is
  *   close     the page ends, whoever has it
@@ -653,7 +661,7 @@ export type BrowserWord = z.infer<typeof BrowserWord>;
 const part = z.number().check(z.gte(0), z.lte(1)), far = z.number().check(z.gte(-10_000), z.lte(10_000)), held = z.optional(z.array(z.enum(["alt", "ctrl", "shift", "command"])).check(z.maxLength(4)));
 const named = z.string().check(z.minLength(1), z.maxLength(32)), its = z.string().check(z.maxLength(100)), front = z.optional(its);
 export const BrowserInput = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("open"), url: z.string().check(z.minLength(1), z.maxLength(2_048)) }),
+  z.object({ type: z.literal("open"), url: z.string().check(z.minLength(1), z.maxLength(2_048)), chrome: z.optional(z.nullable(its)) }),
   z.object({ type: z.enum(["take", "give", "close", "back", "forward", "reload"]) }),
   z.object({ type: z.literal("close_window"), window: its }),
   z.object({ type: z.literal("answer"), dialog: its, accept: z.boolean(), text: z.optional(z.string().check(z.maxLength(100_000))) }),
@@ -670,6 +678,32 @@ export const BrowserInput = z.discriminatedUnion("type", [
   z.object({ type: z.literal("there") }),
 ]);
 export type BrowserInput = z.input<typeof BrowserInput>;
+
+/** Why a Chrome of the person's own is not reached: its computer takes no key of this PC's (`key`), is one this PC does not know (`unknown`), does not answer (`silent`), forwards no port (`port`), or has a system Ovis cannot do this on (`system`); there is no Chrome there (`none`), nobody at its screen (`screen`), or it does not answer (`closed`); its extension was taken off (`without`), is too old (`old`) or newer than this Ovis (`newer`); the person ended it there (`refused`), or pressed nothing for long (`late`). */
+export const CHROME_WHYS = ["key", "unknown", "silent", "port", "system", "none", "screen", "closed", "without", "old", "newer", "refused", "late", "other"] as const;
+/**
+ * A Chrome of the person's own, on the computer `name`. While they connect it: Ovis is on its way to that computer (`reaching`), waits there for
+ * Microsoft's extension (`extension`) or for the press that lets it in (`allow`), or has given up (`stopped`). Once it is connected: `ready`, or
+ * `away` where it was not reached the last time. `profile`: which of its profiles it is, as it is called there, where it has more
+ * than one. `panes`: those whose agents the person has let into it.
+ */
+export const OwnChrome = z.object({ id, name: z.string(), is: word(["reaching", "extension", "allow", "stopped", "ready", "away"], "away"), why: z.optional(word(CHROME_WHYS, "other")), profile: z.optional(z.string()), panes: z.array(id) });
+export type OwnChrome = z.infer<typeof OwnChrome>;
+/** Those of a PC, undefined where it knows of none. */
+export const chromesIn = (of: Pc | undefined): OwnChrome[] | undefined => of?.chromes && known(OwnChrome, of.chromes);
+
+/** GET /v1/chromes: the computers that this PC reaches by its own SSH, and by which `at` it does. Whether there is a Chrome is not known. */
+export const ChromeComputers = z.object({ computers: z.array(z.object({ at: z.string(), name: z.string(), detail: z.nullable(z.string()) })) });
+export type ChromeComputers = z.infer<typeof ChromeComputers>;
+/**
+ * POST /v1/chromes, of whoever may use this PC: `begin` connects the Chrome of the computer `at` and answers with its `ChromeBegun`; what is
+ * waited for there `Pc.chromes` tells. `again` goes on with one that was given up. `leave` ends one, and closes every tab that Ovis opened
+ * there; `forbid` takes from the agent of a pane that it may use it.
+ */
+export const ChromeChange = z.discriminatedUnion("do", [z.object({ do: z.literal("begin"), at: z.string().check(z.minLength(1), z.maxLength(300)) }), z.object({ do: z.enum(["again", "leave"]), chrome: id }), z.object({ do: z.literal("forbid"), chrome: id, pane: id })]);
+export type ChromeChange = z.infer<typeof ChromeChange>;
+export const ChromeBegun = z.object({ chrome: id });
+export type ChromeBegun = z.infer<typeof ChromeBegun>;
 
 /**
  * POST /v1/pages: what the pages of `Pc.pages` are, for whoever may use them. A browser says of a POST which page asks, and

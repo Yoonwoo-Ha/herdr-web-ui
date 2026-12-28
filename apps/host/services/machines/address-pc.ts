@@ -50,8 +50,10 @@ export class AddressPcRefused extends Error {
   }
 }
 
-/** What the new Ovis edits files with (next/protocol/v1.ts), beside what the relay carries. */
-const FORWARDED = [...REQUEST_HEADERS, "if-match"], ANSWERED = [...RESPONSE_HEADERS, "allow"];
+/** A person asks for this, and no agent of this PC. */
+export const PERSON_HEADER = "x-ovis-person";
+/** What the new Ovis edits files with (next/protocol/v1.ts), and by which it knows a person, beside what the relay carries. */
+const FORWARDED = [...REQUEST_HEADERS, "if-match", PERSON_HEADER], ANSWERED = [...RESPONSE_HEADERS, "allow"];
 
 const PAIR_MS = 15_000;
 /** So much may wait for a PC that takes it slowly, or whose line is still opening, before one thing more is too much: as large as one message can be, so that a large paste is not. */

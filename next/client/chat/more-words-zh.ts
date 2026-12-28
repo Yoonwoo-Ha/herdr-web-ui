@@ -22,5 +22,5 @@ export const zh: Words = {
   findInChat: "搜索对话", findPlaceholder: "搜索消息和回答…", findsWhat: "在你写的消息和回答中查找词语，包括更早的消息。", atLeast: (n) => `请至少输入 ${n} 个字符。`, searching: "正在搜索更早的消息…", you: "你", tryAgain: "重试",
   searchedAll: "已搜索整个对话。", newestFinds: (n) => `显示最新的 ${n} 条匹配。`, noFinds: "没有包含此内容的消息或回答。", searchFailed: "无法搜索对话。", conversationGone: "搜索期间对话已被替换。", noRecord: "此对话没有保存在 Ovis 能读取的位置，因此无法搜索。",
   olderFind: "上一个匹配", newerFind: "下一个匹配", allFinds: "所有匹配", loadsEarlier: "正在加载更早的消息…", notThere: "此消息已不在对话中。", earlierFailed: "无法加载更早的消息。",
-  openedPage: "已打开网页", usesBrowser: "正在使用浏览器", showInOld: "在旧版 Ovis 中显示", copyPicture: "复制图片", pictureCopied: "图片已复制。", pictureNotCopied: "无法复制图片。", previousPicture: "上一张图片", nextPicture: "下一张图片", putAway: "关闭",
+  openedPage: "已打开网页", usesBrowser: "正在使用浏览器", usesOwn: (pc) => `正在使用 ${pc} 上你的 Chrome`, showInOld: "在旧版 Ovis 中显示", copyPicture: "复制图片", pictureCopied: "图片已复制。", pictureNotCopied: "无法复制图片。", previousPicture: "上一张图片", nextPicture: "下一张图片", putAway: "关闭",
 };

@@ -1,6 +1,6 @@
 ---
 name: ovis-workspace
-description: Use when the person asks what is open in Ovis, wants a tab or a split, asks to open, use or test a web page in the browser, or asks an agent to delegate work, run parallel reviews, create copies of itself or report an Ovis task ID. Claude Code, Codex, Antigravity (agy) and Pi can start workers in visible tabs, reuse a selected conversation and collect reports. Also runs and recovers jobs on named PCs. Uses the ovis CLI (ovis sdk call) to find the caller's workspace, operate panes, drive the visible browser and coordinate tasks.
+description: Use when the person asks what is open in Ovis, wants a tab or a split, asks to open, use or test a web page in the browser or in their own Chrome, or asks an agent to delegate work, run parallel reviews, create copies of itself or report an Ovis task ID. Claude Code, Codex, Antigravity (agy) and Pi can start workers in visible tabs, reuse a selected conversation and collect reports. Also runs and recovers jobs on named PCs. Uses the ovis CLI (ovis sdk call) to find the caller's workspace, operate panes, drive the visible browser and coordinate tasks.
 ---
 
 # ovis-workspace
@@ -172,6 +172,7 @@ ovis sdk call tasks.report --input '{"id":"TASK_ID","by":"YOUR_PANE","outcome":"
 | The work | Read first |
 | --- | --- |
 | A web page: open, use or test it | `ovis sdk guide browser`. Pause as soon as the person takes the page, and hand it to them for a sign-in and for the last press that pays, sends, posts or deletes. |
+| A web page "in my Chrome", where they are signed in | The same guide: `browser.control` with `"own":true` asks them for their own Chrome. Ovis's browser is no stand-in for it. |
 | Several workers | `ovis sdk guide orchestration`. Checking and merging their work stays with you. |
 | Code tasks for workers | `ovis sdk guide worktrees`: a worktree and a brief each |
 | Another PC the person named | `ovis sdk guide machines`. A build or server that outlives your command is a `jobs.start`. |

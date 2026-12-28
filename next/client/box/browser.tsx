@@ -1,13 +1,15 @@
-import { ArrowLeft, ArrowRight, Globe, Hand, Keyboard, Lock, RotateCw, X } from "lucide-react";
+import { AppWindow, ArrowLeft, ArrowRight, ChevronDown, Globe, Hand, Keyboard, Lock, Plus, RotateCw, Settings, X } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { chromesIn } from "../../protocol/v1.ts";
 import type { tell } from "../copied.ts";
 import { copy } from "../copy.ts";
 import { MAC } from "../keys.ts";
+import { More } from "../more.tsx";
 import { SMALL, StatusSign } from "../parts.tsx";
-import { paneOf } from "../pcs.ts";
+import { paneOf, pcOf } from "../pcs.ts";
 import { write } from "../terminal/place.ts";
 import { touch } from "../settings.ts";
-import { isRelayed, SERVED } from "../way.ts";
+import { HOME, isRelayed, SERVED } from "../way.ts";
 import { PageDialog } from "./browser-asks.tsx";
 import { PageFile } from "./browser-file.tsx";
 import { drives } from "./browser-input.ts";
@@ -77,7 +79,7 @@ function Address({ url, goes, wrong, changes, input, back }: { url: string; goes
 
 /** The web page beside a pane, in the browser of its PC: its agent uses it, or a person, who can take it over, use it with their mouse and keys as in any browser, and give it back. With a finger they move it and make it larger as well: the page keeps its size. `empty`: what stands there then while there is no page. */
 export function Browser({ pc, pane, ends, empty }: BoxProps & { empty?: ReactNode }) {
-  const [line] = useState(() => new BrowserLine(`${pc.address}/v1/panes/${encodeURIComponent(pane.id)}/browser`)), { page, sent, uses, drawn, lost, failed, acts } = useSyncExternalStore(line.subscribe, line.now);
+  const [line] = useState(() => new BrowserLine(`${pc.address}/v1/panes/${encodeURIComponent(pane.id)}/browser`)), { page, ended, sent, uses, drawn, lost, failed, acts } = useSyncExternalStore(line.subscribe, line.now);
   const box = useRef<HTMLDivElement>(null), picture = useRef<HTMLCanvasElement>(null), field = useRef<HTMLTextAreaElement>(null), other = useRef<HTMLTextAreaElement>(null), address = useRef<HTMLInputElement>(null), take = useRef<HTMLButtonElement>(null);
   const sharpest = isRelayed(pc.address) ? SHARPEST_RELAYED : SHARPEST, mine = uses && page?.taken === true, { dialog, pick, file, note } = page ?? {}, /** What they press and write goes to the page. */ hears = mine && !dialog && !file;
   const agent = pane.agent?.name, /** Its turn is over: it has the page still, and does nothing there. */ rests = pane.status === "idle" || pane.status === "done", /** Its pane is gone, and a person has it still. */ isLeft = !paneOf(pc, pane.id);
@@ -163,6 +165,7 @@ export function Browser({ pc, pane, ends, empty }: BoxProps & { empty?: ReactNod
     if (hears || !mine) wants.current = null;
   }, [hears, mine]);
   // whoever opens an empty one is about to write where to go, or has said so in the box before. A page that somebody has stays, and one that nobody has where it is that very one
+  const [chosen, setChosen] = useState<string | null>(null), chromes = chromesIn(pcOf(pc)), /** The one of their own that an address opens in while there is no page. */ next = page === null ? chromes?.find(({ id }) => id === chosen) : undefined;
   const place = `${pc.address}|${pane.id}`, [goes] = useState(() => wanted.get(place)), first = useRef(true);
   useEffect(() => { wanted.delete(place); }, []);
   useEffect(() => {
@@ -176,10 +179,10 @@ export function Browser({ pc, pane, ends, empty }: BoxProps & { empty?: ReactNod
     const url = siteTyped(typed);
     if (!url) line.fails("address");
     // one that this PC serves is shown in these screens as it is, where the browser allows that
-    else if (page === null && SERVED && pc.address === "" && reached(url, location)?.framed) ends.show(`web/${encodeURIComponent(url)}`);
+    else if (page === null && !next && SERVED && pc.address === "" && reached(url, location)?.framed) ends.show(`web/${encodeURIComponent(url)}`);
     else {
       toPage();
-      line.ask({ type: "open", url });
+      line.ask({ type: "open", url, ...next && { chrome: next.id } });
     }
     return url !== null;
   }
@@ -193,13 +196,24 @@ export function Browser({ pc, pane, ends, empty }: BoxProps & { empty?: ReactNod
   /** Brings the phone's keyboard for what has the cursor in the page, or puts it away. */
   const keys = touch && hears && <button type="button" className={`${TOOL} flex-none max-wide:size-11`} aria-label={t.keyboard} title={t.keyboard} onMouseDown={(event) => event.preventDefault()} onClick={() => { if (writes()) (document.activeElement as HTMLElement).blur(); else [field, other].find(({ current }) => current?.ariaHidden !== "true")!.current!.focus({ preventScroll: true }); }}><Keyboard size={18} /></button>;
   const chooses = hears && pick && <PagePick key={pick.id} pick={pick} picks={(value) => line.ask({ type: "pick", pick: pick.id, value })} back={toPage} takes={takes} />;
-  return <Frame icon={Globe} name={name} {...ends}>
+  const inOwn = page?.chrome ?? next, /* an agent has it, or waits for it, or there is no pane any more that another one could stand beside */ stays = isLeft || (page !== null && (!mine || page?.driven === true)), sign = "flex h-7 flex-none items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold";
+  /** why the last page is over */
+  const over = ended && (ended.why === "near" ? t.failed.near : t.ended[ended.why](ended.chrome));
+  const opensIn = (chrome: string | null) => (): void => { setChosen(chrome); if (url) line.ask({ type: "open", url, chrome }); };
+  /** In which browser the page is, and another one opens it anew. */
+  const which = chromes && !touch && <More label={t.whichBrowser} look={`${sign} ${inOwn ? "bg-accent-soft text-accent" : "text-text hover:bg-hover"}`} trigger={<>{inOwn ? <AppWindow size={14} aria-hidden /> : <Globe size={14} aria-hidden />}{inOwn ? t.ownChrome : t.ovisBrowser}<ChevronDown size={13} aria-hidden /></>} choices={[
+    { icon: Globe, label: t.ovisBrowser, hint: pc.name, on: !inOwn, part: t.opensIn, off: stays, act: opensIn(null) },
+    ...chromes.map((one) => ({ id: one.id, icon: AppWindow, label: t.ownChrome, hint: one.is === "ready" ? one.name : t.awayNow(one.name), on: inOwn?.name === one.name, off: stays || (one.is !== "ready" && one.is !== "away"), act: opensIn(one.id) })),
+    { icon: chromes.length ? Settings : Plus, label: chromes.length ? t.chromeSettings : t.connectChrome, part: "", href: `${HOME}/settings/browser` },
+  ]} />;
+  return <Frame icon={inOwn ? AppWindow : Globe} name={name} place={inOwn?.name} {...ends} tools={touch && inOwn && <span className={`${sign} mr-1 bg-accent-soft text-accent`} title={t.inOwnChrome(inOwn.name)}><AppWindow size={14} aria-hidden />{t.ownChrome}</span>}>
     {page === undefined && <>{!touch && <div className={BAR} />}<div className={ROW} /></>}
     {uses && (!touch || mine) && page !== undefined && !(isLeft && !page) && <div className={BAR}>
       {page && ([[ArrowLeft, t.pageBack, "back", page.back], [ArrowRight, t.pageForward, "forward", page.forward], [RotateCw, t.reload, "reload", true]] as const).map(([Icon, label, type, can]) => <button key={type} type="button" className={`${TOOL} disabled:pointer-events-none disabled:opacity-40`} aria-label={label} title={label} disabled={!mine || lost || !can} onClick={press(type, true)}>
         <Icon size={15} className={type === "reload" && page.loading ? "animate-spin" : ""} /></button>)}
       <Address url={url} goes={mine || page === null ? open : null} wrong={failed === "address"} changes={() => line.fails(null)} input={address} back={toPage} />
       {mine && page.window && <button type="button" title={t.backToPage} disabled={lost} className={`${BUTTON} ${PLAIN}`} onClick={press({ type: "close_window", window: page.front! }, true)}>{t.closeWindow}</button>}
+      {which}
     </div>}
     {uses && page && (isLeft ? <Whose says={t.terminalClosed}>{keys}{act(t.closePage, "close")}</Whose>
       : mine && page.driven ? <Whose asks sign={<Hand size={15} className="flex-none text-blocked" aria-hidden />} says={page.reason ? `“${page.reason}”` : t.youHave} more={t.cannotSee(agent ?? t.anAgent)}>{keys}{act(page.reason ? t.handDone : t.giveBack, "give", FIRST)}</Whose>
@@ -221,9 +235,9 @@ export function Browser({ pc, pane, ends, empty }: BoxProps & { empty?: ReactNod
       {mine && file && <PageFile key={`file ${file.id}`} file={file} pc={pc} pane={pane} isLeft={isLeft} lost={lost} hidden={dialog !== undefined} failed={failed === "file"} takes={takes} back={toPage} gives={(files) => { toPage(); line.ask({ type: "files", file: file.id, files }); }} />}
       {uses && dialog && <PageDialog key={`dialog ${dialog.id}`} dialog={dialog} lost={lost} takes={takes} back={toPage} answers={mine ? (accept, text) => press({ type: "answer", dialog: dialog.id, accept, text }, true)() : null} />}
       {/* over the page: with a room of its own it would give that another size each time. What became of a file stands in the card, whose head tells who asks for one, unless a dialog hides that */}
-      <p role="status" className="pointer-events-none absolute inset-x-0 top-0 border-b border-hair bg-chrome px-3 py-2 text-xs text-dim empty:hidden">{lost ? t.lost : failed && !(failed === "file" && mine && file && !dialog) && t.failed[failed]}</p>
-      <div role="status" className="absolute inset-x-0 bottom-0 flex items-center gap-2 border-t border-hair bg-chrome py-1 pr-1 pl-3 text-xs text-text empty:hidden">{uses && note && <Did note={note} pc={pc.name} lost={lost} reads={press({ type: "read", note: note.id }, hears)} />}</div>
-      {!uses ? <Note>{t.onlyWatches}</Note> : page === null && empty && !isLeft ? empty : page === null ? <Note>{isLeft ? t.pageClosed : <><b className="font-semibold text-strong">{t.noPage}</b><br />{t.opensOn(pc.name)}{agent && <><br />{t.showsToo(agent)}</>}</>}</Note> : !drawn && <Note>{t.opening}</Note>}
+      <p role="status" className="pointer-events-none absolute inset-x-0 top-0 border-b border-hair bg-chrome px-3 py-2 text-xs text-dim empty:hidden">{lost ? t.lost : page?.chrome?.away ? t.chromeAway(page.chrome.name) : failed && !(failed === "file" && mine && file && !dialog) ? t.failed[failed] : page === null && empty && over}</p>
+      <div role="status" className="absolute inset-x-0 bottom-0 flex items-center gap-2 border-t border-hair bg-chrome py-1 pr-1 pl-3 text-xs text-text empty:hidden">{uses && note && <Did note={note} pc={inOwn?.name ?? pc.name} lost={lost} reads={press({ type: "read", note: note.id }, hears)} />}</div>
+      {!uses ? <Note>{t.onlyWatches}</Note> : page === null && empty && !isLeft ? empty : page === null ? <Note>{isLeft ? t.pageClosed : <><b className="font-semibold text-strong">{over || t.noPage}</b><br />{t.opensOn(pc.name)}{agent && <><br />{t.showsToo(agent)}</>}</>}</Note> : !drawn && <Note>{t.opening}</Note>}
     </div>
   </Frame>;
 }

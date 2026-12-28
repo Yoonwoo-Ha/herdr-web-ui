@@ -219,7 +219,7 @@ function App({ all, useNews, outbox, drafts, read, workspaceLink }: { all: Pcs; 
     // what was kept from an earlier visit may know another one by that id
     else if (told && of.connection === "live" && !had.has(chosen)) go(HOME + path.replace(/\/pane\/[^/]+/, `/pane/${encodeURIComponent(told)}`), true);
   });
-  const looked = here && set === undefined ? chosen : undefined, waiting = waitingAfter(pcs, looked)[0];
+  const looked = here && set === undefined ? chosen : undefined, waiting = waitingAfter(pcs, looked, at["face"])[0];
   useFollow(looked === undefined ? undefined : of, at["pane"], drafts);
   const news = useNews();
   useEffect(() => { looks = looked; news?.look(looked); });

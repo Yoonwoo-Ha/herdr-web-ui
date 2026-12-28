@@ -5,16 +5,15 @@ import { type Browser, comes, openTab } from "./controlled-page.ts";
 /** A browser that is no process of this server's, and is reached by no pipe: it answers each call at once, with nothing. */
 function browserOf() {
   const asked: string[] = [], left: number[] = [];
-  const cdp: Cdp = new Cdp((message) => {
-    const { id, method, sessionId } = JSON.parse(message) as { id: number; method: string; sessionId?: string };
+  const cdp: Cdp = new Cdp(({ id, method, sessionId }) => {
     asked.push(`${method}${sessionId ? ` ${sessionId}` : ""}`);
-    queueMicrotask(() => cdp.hears(JSON.stringify({ id, result: {} })));
+    queueMicrotask(() => cdp.takes({ id: id!, result: {} }));
   });
   const browser: Browser = {
     cdp, mac: false, tabs: new Set(), exits: new Set(), downloads: { begins: () => undefined, saves: () => false },
     makes: async () => ({ page: { targetId: "page", sessionId: "on page" }, screen: { sharp: false, ratio: 1, shows: () => undefined }, context: undefined, leaves: (windows) => { left.push(windows.length); } }),
   };
-  return { browser, asked, left, tells: (method: string, params: Record<string, unknown>, sessionId?: string) => cdp.hears(JSON.stringify({ method, params, sessionId })) };
+  return { browser, asked, left, tells: (method: string, params: Record<string, unknown>, sessionId?: string) => cdp.takes({ method, params, ...sessionId && { sessionId } }) };
 }
 
 it("drives a page of whichever browser has it, by its protocol alone: what it shows and of what, the windows that it opens, and its end", async () => {

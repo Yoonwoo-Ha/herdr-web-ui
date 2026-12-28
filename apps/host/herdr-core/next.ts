@@ -24,7 +24,7 @@ export function nextOvis(stateDir: string, { lost, proving = (own) => own, ...gi
   const now = (pane: string): string => own.own?.(pane) ?? pane, { counts, stopped } = host;
   const collie = collieOn(own, stateDir, host.kept);
   if (collie) leaveOut(collie.runsIn);
-  return createNext(collie?.runtime ?? own, stateDir, { ...host, muted: (pane, pc) => (pc === undefined && collie?.isQuiet(pane)) || host.muted(pc === undefined ? now(pane) : pane, pc), finish: (pane) => host.finish(now(pane)), typed: (pane) => host.typed(now(pane)), seen: (pane) => host.seen(now(pane)), ...host.starter && { starter: (pane) => { const by = host.starter?.(now(pane)); return by === undefined || !own.told ? by : own.told(by); } }, ...host.tasks && { tasks: tasksAs(host.tasks, own) }, ...host.context && { context: (pane) => host.context?.(now(pane)) }, ...host.plan && { plan: (pane) => host.plan?.(now(pane)) }, ...host.page && { page: (pane) => host.page?.(now(pane)) }, ...host.handed && { handed: (pane) => host.handed?.(now(pane)) }, ...host.pages && { pages: pagesAs(host.pages, own) }, ...counts && { counts: { ...counts, answering: (pane) => counts.answering(now(pane)) } }, ...stopped && { stopped: stoppedAs(stopped, own) } }, collie?.chats, collie?.questions, undefined, collie);
+  return createNext(collie?.runtime ?? own, stateDir, { ...host, muted: (pane, pc) => (pc === undefined && collie?.isQuiet(pane)) || host.muted(pc === undefined ? now(pane) : pane, pc), finish: (pane) => host.finish(now(pane)), typed: (pane) => host.typed(now(pane)), seen: (pane) => host.seen(now(pane)), ...host.starter && { starter: (pane) => { const by = host.starter?.(now(pane)); return by === undefined || !own.told ? by : own.told(by); } }, ...host.tasks && { tasks: tasksAs(host.tasks, own) }, ...host.context && { context: (pane) => host.context?.(now(pane)) }, ...host.plan && { plan: (pane) => host.plan?.(now(pane)) }, ...host.page && { page: (pane) => host.page?.(now(pane)) }, ...host.handed && { handed: (pane) => host.handed?.(now(pane)) }, ...host.pages && { pages: pagesAs(host.pages, own) }, ...host.chromes && { chromes: chromesAs(host.chromes, own) }, ...counts && { counts: { ...counts, answering: (pane) => counts.answering(now(pane)) } }, ...stopped && { stopped: stoppedAs(stopped, own) } }, collie?.chats, collie?.questions, undefined, collie);
 }
 
 /**
@@ -51,7 +51,17 @@ export function collieOn(own: Runtime, stateDir: string, kept: readonly string[]
 /** The pages beside the panes, where these are told by other ids than the runtime has. */
 export const pagesAs = (pages: NonNullable<Host["pages"]>, runtime: Pick<Runtime, "own" | "told">): NonNullable<Host["pages"]> => {
   const own = (pane: string): string => runtime.own?.(pane) ?? pane;
-  return { ...pages, of: (pane) => pages.of(own(pane)), does: (pane, ...what) => pages.does(own(pane), ...what), gives: (pane, ...what) => pages.gives(own(pane), ...what), left: () => pages.left().map((page) => ({ ...page, pane: runtime.told?.(page.pane) ?? page.pane })) };
+  return { ...pages, of: (pane) => pages.of(own(pane)), ended: (pane) => pages.ended?.(own(pane)), does: (pane, ...what) => pages.does(own(pane), ...what), gives: (pane, ...what) => pages.gives(own(pane), ...what), left: () => pages.left().map((page) => ({ ...page, pane: runtime.told?.(page.pane) ?? page.pane })) };
+};
+
+/** The Chromes of the person's own, and whom they let into one, likewise. */
+export const chromesAs = (chromes: NonNullable<Host["chromes"]>, runtime: Pick<Runtime, "own" | "told">): NonNullable<Host["chromes"]> => {
+  const own = (pane: string): string => runtime.own?.(pane) ?? pane, told = (pane: string): string => runtime.told?.(pane) ?? pane;
+  return {
+    shown: () => chromes.shown().map((one) => ({ ...one, panes: one.panes.map(told) })), forbids: (id, pane) => chromes.forbids(id, own(pane)),
+    asked(pane) { const asked = chromes.asked(own(pane)); return asked && { ...asked, pane }; },
+    answers: (question, yes) => chromes.answers(question, yes), computers: () => chromes.computers(), begins: (at, access) => chromes.begins(at, access), again: (id) => chromes.again(id), leaves: (id) => chromes.leaves(id),
+  };
 };
 
 /** The tasks that agents hand to each other, likewise. One whose other pane is gone keeps the id it had. */

@@ -589,8 +589,11 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await page.mouse.click(...await on(page, 320, 380));
     await field.waitFor();
     assert.deepEqual(await field.evaluate((one) => { const { type, value, min } = one as unknown as Record<"type" | "value" | "min", string>; return [type, value, min]; }), ["date", "2026-12-27", "2026-12-01"]);
+    // by the days of the open calendar, which has the keyboard: it takes nothing over that is written into the field meanwhile, and closes as a picture is taken
+    for (let day = 27; day < 31; day++) await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    await says("where 인천", "where 부산", "day 2026-12-31");
     await saveEvidence(page, evidence, "live-date.png");
-    await field.fill("2026-12-31");
     await page.keyboard.press("Enter");
     await field.waitFor({ state: "detached" });
     await page.mouse.click(...await on(page, 100, 430));

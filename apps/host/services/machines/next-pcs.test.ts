@@ -1,8 +1,9 @@
 import { afterEach, expect, it, spyOn } from "bun:test";
 import { createHash } from "node:crypto";
 import { createServer, type Socket } from "node:net";
+import { OWN_CHROME } from "../../../../next/protocol/v1.ts";
 import { authenticatedWebSocket } from "../../platform/remote-websocket.ts";
-import { openAddressPcForward } from "./address-pc.ts";
+import { openAddressPcForward, PERSON_HEADER } from "./address-pc.ts";
 import { passOn, passOnSocket } from "./next-pcs.ts";
 
 const cleanup: (() => unknown)[] = [];
@@ -93,6 +94,34 @@ it("lets the answer to a side question take longer than any other answer of a PC
   expect(await cut).toBe("too long");
   aside.says();
   expect(new TextDecoder().decode((await aside.rest).value)).toBe('{"answer":"Yes"}');
+});
+
+it("tells another PC that a person asks where that is sure, and takes nobody's own word for it", async () => {
+  const heard: (string | null)[] = [], there = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: ({ headers }) => { heard.push(headers.get(PERSON_HEADER)); return new Response(); } });
+  cleanup.push(() => there.stop(true));
+  const forward = openAddressPcForward(there.url.origin, "fictional-device-token", () => undefined);
+  cleanup.push(() => forward.close());
+  for (const endpoint of [{ url: there.url.origin, token: "fictional-token" }, forward.endpoint]) {
+    const machines = { endpoint: () => endpoint, kindOf: () => "address", stateOf: () => "connected", retryNow: () => undefined } satisfies Parameters<typeof passOn>[0];
+    for (const person of [true, false]) await (await passOn(machines, "b", "/v1/panes/p/message", new Request("http://pc/", { method: "POST", headers: { [PERSON_HEADER]: "1" }, body: "{}" }), false, undefined, person)).text();
+    expect(heard.splice(0)).toEqual(["1", null]);
+  }
+});
+
+it("passes on nothing of a program that only a person says of a Chrome of theirs: a PC that the relay reaches could not tell them apart", async () => {
+  const heard: string[] = [], there = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: async (request) => { heard.push(`${request.method} ${new URL(request.url).pathname} ${await request.text()}`); return new Response(); } });
+  cleanup.push(() => there.stop(true));
+  const machines = { endpoint: () => ({ url: there.url.origin, token: "fictional-token" }), kindOf: () => "relay", stateOf: () => "connected", retryNow: () => undefined } satisfies Parameters<typeof passOn>[0];
+  const asks = async (person: boolean, method: string, path: string, body: string | null = null) => { const { status } = await passOn(machines, "b", path, new Request("http://pc/", { method, body }), false, undefined, person); return [status, heard.splice(0)]; };
+  const change = '{"do":"leave","chrome":"c"}', answer = "/v1/panes/p/answer", says = (question: string): string => JSON.stringify({ request: "r", question, options: ["yes"], text: null });
+  for (const [path, body] of [["/v1/chromes", change], ["/v1/chromes?", change], [answer, says(`${OWN_CHROME} 1`)]] as const) {
+    expect([path, await asks(false, "POST", path, body)]).toEqual([path, [403, []]]);
+    expect([path, await asks(true, "POST", path, body)]).toEqual([path, [200, [`POST ${path.replace("?", "")} ${body}`]]]);
+  }
+  // all else is said as it was
+  expect(await asks(false, "POST", answer, says("another"))).toEqual([200, [`POST ${answer} ${says("another")}`]]);
+  expect(await asks(false, "POST", "/v1/panes/p/message", "{}")).toEqual([200, ["POST /v1/panes/p/message {}"]]);
+  expect(await asks(false, "GET", "/v1/chromes")).toEqual([200, ["GET /v1/chromes "]]);
 });
 
 it("counts what keeping a message costs too, however small it is", async () => {

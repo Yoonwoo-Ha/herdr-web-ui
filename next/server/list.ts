@@ -1,7 +1,7 @@
 import { agentOf } from "../agents/index.ts";
 import { inSteps } from "../protocol/context.ts";
 import { panesIn } from "../protocol/shape.ts";
-import { type Ended, type Entity, type Event, keyOf, type Pane, type Pc, type Question, type Status, type Tab } from "../protocol/v1.ts";
+import { type Ended, type Entity, type Event, keyOf, OWN_CHROME, type Pane, type Pc, type Question, type Status, type Tab } from "../protocol/v1.ts";
 import { Refusal } from "./ask.ts";
 import { Called } from "./called.ts";
 import { Chats } from "./chats.ts";
@@ -22,8 +22,9 @@ const ENDED_MS = 60_000;
 /** So long after a pane is gone it may be heard that it ended by itself. */
 const LEFT_MS = 10_000;
 
-/** An agent that handed a page over waits for a person as one that asks on its screen does, and longer than its turn may last. */
-const waiting = (entity: Entity): Entity => entity.kind !== "pane" || !entity.handed || entity.status === "blocked" ? entity : { ...entity, status: "blocked", since: entity.handed.at, background: undefined, failed: undefined };
+/** An agent that handed a page over waits for a person as one that asks on its screen does, and longer than its turn may last. So does one for which the host asks: `since` then. */
+const waiting = (entity: Entity, since = entity.kind === "pane" ? entity.handed?.at : undefined): Entity => entity.kind !== "pane" || since === undefined || entity.status === "blocked" ? entity : { ...entity, status: "blocked", since, background: undefined, failed: undefined };
+const isOwn = (entity: Entity): entity is Question => entity.kind === "question" && entity.tool === OWN_CHROME;
 
 /**
  * What this PC shows, kept as entities and told as changes. The runtime is asked again and again while somebody listens,
@@ -56,7 +57,7 @@ export class List {
   #ended: readonly { told: Ended; term: string | undefined }[] = [];
   #left = new Map<string, { pane: Pane; at: number }>();
 
-  constructor(private readonly runtime: Runtime, name: string, private readonly everyMs = 1_000, private readonly chats = new Chats(runtime), private readonly questions = new Questions(runtime, chats), private readonly rests = new Rests(runtime, chats), private readonly limits: Limits | null = null, private readonly known: (pane: string) => Pick<Pane, "quiet" | "finish" | "parent" | "context" | "plan" | "page" | "handed"> = () => ({}), private readonly told: () => Pick<Pc, "run" | "server" | "others" | "usage" | "stopped" | "settings" | "only_marks" | "browses" | "pages" | "glances"> = () => ({}), private readonly asksPulls: () => boolean = () => true, readonly locks: Locks = new Locks(null)) {
+  constructor(private readonly runtime: Runtime, name: string, private readonly everyMs = 1_000, private readonly chats = new Chats(runtime), private readonly questions = new Questions(runtime, chats), private readonly rests = new Rests(runtime, chats), private readonly limits: Limits | null = null, private readonly known: (pane: string) => Pick<Pane, "quiet" | "finish" | "parent" | "context" | "plan" | "page" | "handed"> & { /** What the host asks a person for it. */ asks?: Question | undefined } = () => ({}), private readonly told: () => Pick<Pc, "run" | "server" | "others" | "usage" | "stopped" | "settings" | "only_marks" | "browses" | "pages" | "glances" | "chromes"> = () => ({}), private readonly asksPulls: () => boolean = () => true, readonly locks: Locks = new Locks(null)) {
     this.#pulls = new Pulls(chats);
     this.#called = new Called(chats);
     this.#pc = { kind: "pc", name, runtime: runtime.kind, version: null, problem: null, workspaces: [], looks: true, locks: true };
@@ -182,19 +183,23 @@ export class List {
       this.#pc = { ...this.#pc, version, problem: null, off: undefined, workspaces: workspaces.map(({ id }) => id), logout, lost, front, ended: this.#endings(), ...this.told() };
       this.locks.reads(found, (id) => [...tabs.filter(({ shape }) => panesIn(shape).includes(id)), ...workspaces.filter(({ panes }) => panes.includes(id))].map((one) => one.id));
       const here = new Set(found.map(({ id }) => id));
+      const heard = new Map(rested.map(({ id }) => [id, this.#hears(id)]));
       // herdr tells of a closed tab, not of its panes: the host may still name one that ended with it
       const known = (pane: Pane): Partial<Pane> => {
-        const { id, parent } = pane, { parent: opened, ...all } = this.#hears(id);
+        const { id, parent } = pane, { parent: opened, asks: _, ...all } = heard.get(id)!;
         return { ...all, ...this.locks.has(pane) && { locked: true as const }, ...!parent && opened && here.has(opened) ? { parent: opened } : {} };
       };
-      this.#take([this.#pc, ...this.runtime.elsewhere || !this.asksPulls() ? placed : this.#pulls.place(placed, new Map(found.flatMap(({ id, agent, terminal }) => agent ? [[id, `${marks.get(id)} ${terminal}`]] : []))), ...tabs, ...rested.map((pane) => ({ ...pane, ...chats.has(pane.id) ? { chat: chats.get(pane.id)! } : {}, ...known(pane) })), ...this.#asking.values(), ...this.limits?.now() ?? []], first);
+      this.#take([this.#pc, ...this.runtime.elsewhere || !this.asksPulls() ? placed : this.#pulls.place(placed, new Map(found.flatMap(({ id, agent, terminal }) => agent ? [[id, `${marks.get(id)} ${terminal}`]] : []))), ...tabs, ...rested.map((pane) => ({ ...pane, ...chats.has(pane.id) ? { chat: chats.get(pane.id)! } : {}, ...known(pane) })), ...this.#asking.values(), ...this.#own(heard), ...this.limits?.now() ?? []], first);
     } catch (error) {
       // what was known stays: a runtime that restarts must not empty anybody's list
       this.#pc = { ...this.#pc, problem: error instanceof Error ? error.message : String(error), off: this.#isOff(error) || undefined, ended: this.#endings(), ...this.told() };
       const now = (pane: Pane): Pane => { const { quiet, finish, context, plan, page, handed } = this.#hears(pane.id); return { ...pane, quiet, finish, context, plan, page, handed, locked: this.locks.has(pane) || undefined }; };
-      this.#take([this.#pc, ...[...this.#entities.values()].map(({ entity }) => entity.kind === "pane" ? now(entity) : entity).filter(({ kind }) => kind !== "pc" && kind !== "limit"), ...this.limits?.now() ?? []]);
+      const before = [...this.#entities.values()].map(({ entity }) => entity).filter((entity) => entity.kind !== "pc" && entity.kind !== "limit" && !isOwn(entity));
+      this.#take([this.#pc, ...before.map((entity) => entity.kind === "pane" ? now(entity) : entity), ...this.#own(new Map(before.flatMap(({ kind, id }) => kind === "pane" ? [[id, this.#hears(id)]] : []))), ...this.limits?.now() ?? []]);
     }
   }
+  /** What the host asks for an agent whose own screen asks nothing. */
+  #own(heard: ReadonlyMap<string, ReturnType<List["known"]>>): Question[] { return [...heard].flatMap(([id, { asks }]) => asks && !this.#asking.has(id) ? [asks] : []); }
 
   /** One that is only started anew is there at the next reading. A machine of herdr-core is asked through the core of this PC, which is not its own. */
   #isOff = (error: unknown): boolean => error instanceof Refusal && error.kind === "not_running" && this.#pc.problem !== null && !this.runtime.elsewhere;
@@ -238,7 +243,8 @@ export class List {
 
   /** `first`: the runtime has answered for the first time, so whoever kept a list from before is told all that is there, and with it what is not. */
   #take(entities: readonly Entity[], first = false): void {
-    const now = new Map(entities.map((entity) => { const told = waiting(entity); return [keyOf(entity), { entity, told, json: JSON.stringify(told) }]; }));
+    const asked = new Map(entities.filter(isOwn).map(({ pane, asked }) => [pane, asked]));
+    const now = new Map(entities.map((entity) => { const told = waiting(entity, entity.kind === "pane" ? asked.get(entity.id) : undefined); return [keyOf(entity), { entity, told, json: JSON.stringify(told) }]; }));
     const put = [...now].filter(([key, { json }]) => this.#entities.get(key)?.json !== json).map(([, { told }]) => told);
     const gone = [...this.#entities.keys()].filter((key) => !now.has(key)), at = Date.now();
     for (const [id, left] of this.#left) if (at - left.at > LEFT_MS) this.#left.delete(id);

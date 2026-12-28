@@ -10,7 +10,7 @@ import { type ControlledPage, IsFile, type PageWindow } from "./controlled-page.
 import { AgentBrowser } from "./headless-page.ts";
 import { DialogOpen } from "./page-dialogs.ts";
 import { clicked, type InputCall, wheeled } from "./page-input.ts";
-import { closeFieldScript, noteListsScript, toldFieldScript, WORLD } from "./page-scripts.ts";
+import { closeFieldScript, noteListsScript, type Script, toldFieldScript, WORLD } from "./page-scripts.ts";
 
 // of a test that fell while the clock stood still
 afterEach(() => { jest.useRealTimers(); });
@@ -1431,7 +1431,7 @@ it.skipIf(process.platform === "win32")("takes a page and its windows to wait fo
 }));
 
 /** where that script of the other world ran, by the frame */
-const ran = (asked: FakeBrowser["asked"], script: string, session?: string): unknown[] => asked("Runtime.evaluate", session).filter(({ params }) => params["expression"] === script).map(({ params }) => params["contextId"]);
+const ran = (asked: FakeBrowser["asked"], script: Script, session?: string): unknown[] => asked("Runtime.evaluate", session).filter(({ params }) => params["expression"] === String(script)).map(({ params }) => params["contextId"]);
 /** what is done to a page once somebody has pressed there right as a look asked whether anybody looks anew, and had to hear no */
 async function behind(page: ControlledPage, asked: FakeBrowser["asked"], finds: object): Promise<unknown[]> {
   await page.evaluate(`open ${JSON.stringify([finds])}`);
@@ -1493,7 +1493,7 @@ it.skipIf(process.platform === "win32")("has each frame note its lists on a Mac,
   const page = await browser.openPage(EVENTS), of = { x: 160, y: 100, width: 320, height: 50, value: "" }, closed = (): unknown[] => ran(asked, closeFieldScript);
   await page.evaluate("frame ads session-1");
   await until(() => asked("Page.addScript", "session-2").length > 0);
-  for (const session of ["session-1", "session-2"]) expect(asked("Page.addScript", session).map(({ params }) => [params["source"], params["worldName"], params["runImmediately"]])).toEqual([[noteListsScript, WORLD, true]]);
+  for (const session of ["session-1", "session-2"]) expect(asked("Page.addScript", session).map(({ params }) => [params["source"], params["worldName"], params["runImmediately"]])).toEqual([[String(noteListsScript), WORLD, true]]);
   const opened = async (kind: string, anew = false) => { await page.evaluate(`open ${JSON.stringify([{ ...of, kind }])}`); return (await page.opened(() => anew))?.pick.kind; };
   // one that was noted is told of once, by whoever looks last
   const told = () => ran(asked, toldFieldScript);

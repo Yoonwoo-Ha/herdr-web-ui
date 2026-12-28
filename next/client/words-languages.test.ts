@@ -27,8 +27,8 @@ const STAYS: Readonly<Record<typeof NEW[number], readonly string[]>> = {
   ja: [...NAMES, "browser-words.ts:ok", "names.BackTab", "new.tsx:pc", "agents.pcPicker", "git-address.tsx:git", "kind.issue"],
   zh: [...NAMES, "names.Escape", "names.BackTab", "new.tsx:agent", "new.tsx:onlyTerminal", "models.agent", "move-en.ts:Shell"],
 };
-/** Terms that were given up for another: one thing has one name. */
-const GIVEN_UP = { ja: /端末|デフォルト|ログイン(?!環境|が終わる)|ブラウザ(?!ー)|キャンセルされ/, zh: /(?<!反向)代理|智能体|特工|您|帐户|签出|(?<!方向键)面板/ };
+/** Terms that were given up for another: one thing has one name. A Mac has its own for one of its switches. */
+const GIVEN_UP = { ja: /端末|デフォルト|(?<!リモート)ログイン(?!環境|が終わる)|ブラウザ(?!ー)|キャンセルされ/, zh: /(?<!反向)代理|智能体|特工|您|帐户|签出|(?<!方向键)面板/ };
 
 const isNode = (one: unknown): one is Node => typeof one === "object" && one !== null && "type" in one;
 const inside = (node: Node): Node[] => Object.values(node).flat().filter(isNode);

@@ -6,7 +6,7 @@ import type { Order } from "../agent-order.ts";
 import { later } from "../later.ts";
 import type { Sent } from "../outbox.ts";
 import { Mark, useNow } from "../parts.tsx";
-import { linkTo, questionIn } from "../pcs.ts";
+import { linkToAsked, questionIn } from "../pcs.ts";
 import { saved, subscribeSettings } from "../settings.ts";
 import { age, t } from "../words.ts";
 import { usePicks } from "./picks.ts";
@@ -55,7 +55,7 @@ export function AgentRow({ rows, place, of = "agent", step = 0, helps = false, f
   const about = behind.filter((text) => text && text !== pane.title).join(" · "), time = pane.since !== undefined && status !== "unknown" && age(now - pane.since), context = shares ? pane.context : undefined, left = context && leftOf(context);
   // the link lies over all of the row, and under the button in it
   return <div data-menu={menu ?? own} data-agent={menu && pane.id} data-row={keyOf(place)} className={`group/row ${ROW} relative data-drawn:opacity-55 touch:min-h-11 ${picked ? "bg-accent-soft text-strong shadow-[inset_0_0_0_1px_var(--accent)]" : lit ? "bg-row font-semibold text-strong" : "hover:bg-row-hover"} ${STEPS[step]}`}>
-    <a id={id} href={linkTo(pc, pane.id)} aria-labelledby={`${id} ${id}-now`} aria-current={lit ? "page" : undefined} title={[[pane.title, about, time].filter(Boolean).join(" · "), pane.plan && [t.planOf(pane.plan.done, pane.plan.total), pane.plan.current].filter(Boolean).join(" · "), context && told?.says(context), asksOf(place)].filter(Boolean).join("\n")} className={`flex min-w-0 flex-1 items-center gap-2 rounded-md after:absolute after:inset-0 after:rounded-md [&>small]:relative [&>small]:z-1 ${lit ? "" : faint ? "text-name" : "text-text"}`}>
+    <a id={id} href={linkToAsked(pc, pane.id)} aria-labelledby={`${id} ${id}-now`} aria-current={lit ? "page" : undefined} title={[[pane.title, about, time].filter(Boolean).join(" · "), pane.plan && [t.planOf(pane.plan.done, pane.plan.total), pane.plan.current].filter(Boolean).join(" · "), context && told?.says(context), asksOf(place)].filter(Boolean).join("\n")} className={`flex min-w-0 flex-1 items-center gap-2 rounded-md after:absolute after:inset-0 after:rounded-md [&>small]:relative [&>small]:z-1 ${lit ? "" : faint ? "text-name" : "text-text"}`}>
       {picked && <span className="sr-only">{t.picked} · </span>}<Mark agent={pane.agent} size={step > 0 ? 14 : 16} tint="text-text" /><span className="title min-w-0 truncate leading-5">{pane.title}</span><Behind lit={lit} time={shares && !helps && time}>{!helps && about}</Behind>{children}
     </a>
     {rows.asks && own && <Asks name={pane.title} />}

@@ -21,7 +21,7 @@ export const words: SettingsWords = {
   reloadLanguage: "重新加载以切换页面语言。", reloadUsage: "如果还没有显示套餐用量，请重新加载以开始读取。",
   nextTerminal: "更改后新打开的终端才会生效。", default: "默认", reset: "重置", off: "关闭",
   search: "搜索设置", found: "搜索结果", noneFound: "没有匹配的设置。", openPage: (page) => `打开${page}`, restore: "恢复默认值", more: "更多设置", changed: (n) => `已更改 ${n} 项`,
-  groups: { appearance: "外观", chat: "聊天", terminal: "终端", alerts: "提醒", shortcuts: "快捷键", agents: "Agent", permissions: "权限", models: "模型", usage: "用量", runtime: "运行时", devices: "电脑和设备", github: "GitHub", experimental: "实验功能", about: "关于" },
+  groups: { appearance: "外观", chat: "聊天", terminal: "终端", alerts: "提醒", shortcuts: "快捷键", agents: "Agent", permissions: "权限", models: "模型", usage: "用量", browser: "浏览器", runtime: "运行时", devices: "电脑和设备", github: "GitHub", experimental: "实验功能", about: "关于" },
   sections: { typography: "字体排印", conversation: "对话", composer: "输入框", quickReplies: "快捷回复", files: "文件", alertsFrom: "接收提醒的电脑", agents: "Agent", connections: "连接", thisDevice: "此设备" },
   themes: { amber: "琥珀", charcoal: "炭灰", codex: "Codex", catppuccin: "Catppuccin", "catppuccin-latte": "Catppuccin Latte", "tokyo-night": "Tokyo Night", "tokyo-night-day": "Tokyo Night Day" },
   appearance: {

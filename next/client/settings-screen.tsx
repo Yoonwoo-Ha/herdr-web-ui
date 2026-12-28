@@ -33,13 +33,13 @@ type ThemeKey = keyof SettingsWords["themes"];
 /** The pages in the order and under the headings of today's settings. */
 const PAGES: readonly (readonly [heading: "agents" | "connections" | null, pages: readonly [Group, LucideIcon][]])[] = [
   [null, [["appearance", Palette], ["chat", MessageSquare], ["terminal", SquareTerminal], ["alerts", Bell], ["shortcuts", Keyboard]]],
-  ["agents", [["agents", Bot], ["permissions", ShieldCheck], ["models", Cpu], ["usage", Gauge]]],
+  ["agents", [["agents", Bot], ["permissions", ShieldCheck], ["models", Cpu], ["usage", Gauge], ["browser", Globe]]],
   ["connections", [["runtime", Layers], ["devices", Server], ["github", GitPullRequest]]],
   [null, [["experimental", FlaskConical], ["about", Info]]],
 ];
 const GROUPS = PAGES.flatMap(([, pages]) => pages);
 const useAgentsPages = later(() => import("./settings-agents.tsx"), "first");
-const AGENT_PAGES = new Set<Group>(["agents", "permissions", "models", "usage", "runtime", "experimental"]);
+const AGENT_PAGES = new Set<Group>(["agents", "permissions", "models", "usage", "browser", "runtime", "experimental"]);
 const LATER_PAGES = new Set<Group>(["shortcuts", "devices", "github"]);
 const useShortcuts = later(() => import("./settings-shortcuts.tsx"), "first");
 const Shortcuts = ({ w }: { w: SettingsWords }) => { const mod = useShortcuts(); useStands(mod !== null); return mod ? <mod.ShortcutsPage w={w} /> : <Awaited part={useShortcuts} />; };
@@ -147,7 +147,6 @@ function AppearancePage({ w, own, watchOnly }: { w: SettingsWords; own: PcView; 
     </Card>
     <Card group="interface">
       <Row icon={Rows3} label={a.density} help={w.help.density} wide undo={all["density"] === "compact" && (() => set("density", "comfortable", own))}><Segmented label={a.density} value={all["density"] === "compact" ? "compact" : "comfortable"} onChange={(v) => set("density", v, own)} options={[{ value: "comfortable", label: a.comfortable }, { value: "compact", label: a.compact }]} /></Row>
-      <Row icon={MousePointer2} label={w.rows.agentMoves.label} help={w.rows.agentMoves.help} wide undo={settings.agentMoves !== "full" && (() => set("agentMoves", "full", own))}><Segmented label={w.rows.agentMoves.label} value={settings.agentMoves} onChange={(v) => set("agentMoves", v, own)} options={(["full", "quiet", "off"] as const).map((value) => ({ value, label: w.rows.agentMoves.options[value] }))} /></Row>
       <Row icon={Languages} label={a.language} help={w.help.language} undo={!watchOnly && !!settings.language && (() => set("language", "system", own))} state={isOutdated() && <span className="inline-flex items-center gap-2 text-accent">{w.reloadLanguage}<button type="button" className="underline" onClick={() => reloadLanguage(speaks())}>{w.reload}</button></span>}><Choice label={a.language} value={here} disabled={watchOnly} onChange={(v) => set("language", v, own)} options={[{ value: "system", label: a.system }, { value: "en", label: "English" }, { value: "ko", label: "한국어" }, { value: "ja", label: "日本語" }, { value: "zh", label: "简体中文" }]} /></Row>
     </Card>
     <SidebarCard w={w} order={orderNow()} />

@@ -22,7 +22,7 @@ const en = {
   fromDevice: "From this device…", onPc: (pc: string) => `Or one on ${pc}, by name or path`,
   uploading: "Uploading…", notUploaded: "Not uploaded. Try again.", tooLarge: (files: string) => `Too large: ${files}. A file may have 32 MB.`, onlySoMany: (n: number) => `A page can be given ${n} files at a time.`,
   did: {
-    saving: ({ name }: Did) => `Saving ${name}…`, saved: ({ name, folder, pc }: Did) => `${name} is saved in ${folder} on ${pc}`, unsaved: ({ name, pc }: Did) => `${name} could not be saved on ${pc}`,
+    saving: ({ name }: Did) => `Saving ${name}…`, saved: ({ name, folder, pc }: Did) => `${name} is saved ${folder && `in ${folder} `}on ${pc}`, unsaved: ({ name, pc }: Did) => `${name} could not be saved on ${pc}`,
     large: ({ name, most }: Did) => `${name} is larger than ${most / 2 ** 30} GB and was not saved`, many: ({ most }: Did) => `A page may save ${most} files at a time. For more, press there again`,
     windows: ({ most }: Did) => `A page may have ${most} windows open. Close one before it opens another`, anew: ({ pc }: Did) => `The Ovis browser on ${pc} has a new profile. Sign in to your sites once more`,
   },
@@ -33,14 +33,20 @@ const en = {
     return ends === "failed" ? `${does}: ${why === "missing" ? "not on the page" : why === "hidden" ? "not shown" : why === "covered" ? "something covers it" : why === "unloaded" ? "did not load" : why === "dialog" ? "the page asks something first" : "did not work"}` : ends === "stopped" ? `${does}: stopped` : does;
   },
   keyboard: "Keyboard",
+  ovisBrowser: "Ovis browser", whichBrowser: "Which browser", opensIn: "Open this page in", awayNow: (pc: string) => `${pc} · does not answer`, connectChrome: "Connect my Chrome…", chromeSettings: "Settings of my Chrome…",
+  ownChrome: "My Chrome", inOwnChrome: (pc: string) => `In your own Chrome on ${pc}, as you are signed in there`, chromeAway: (pc: string) => `${pc} does not answer. It may be asleep. The page goes on once it is back.`,
   terminalClosed: "The terminal it was opened from is closed",
+  ended: {
+    there: (pc: string) => `This page ended in the Chrome on ${pc}: its tab was closed there, or “Cancel” was pressed. Tabs of Ovis that are left there are yours to close.`, closed: (pc: string) => `The Chrome on ${pc} was closed, and this page with it.`,
+    away: (pc: string) => `${pc} did not answer for a long time, so this page is not waited for any more.`,
+  },
   noPage: "No page is open here yet", opensOn: (pc: string) => `Type an address above, and it opens in the browser of ${pc}.`, showsToo: (agent: string) => `A page that ${agent} opens shows here, too.`,
   pageClosed: "This page is closed.", onlyWatches: "This device may only watch, and is not shown the page.",
   keysGoThere: (key: string) => `The page. What you type goes there, and ${key} leads to its address`,
   lost: "Connection lost. Coming back…",
   failed: {
     browser: "No browser started there. Check that Chrome, Edge or Brave is installed on that PC.", full: "That PC has as many pages open as it can. Close one first.", address: "This is no address of a web page. One is example.com.",
-    gone: "The page was closed.", stuck: "The page does not answer, so nothing more is sent to it just now.", file: "The page did not get that file. Check that it is there and that Ovis may open it.", failed: "That did not work. Try again.",
+    gone: "The page was closed.", stuck: "The page does not answer, so nothing more is sent to it just now.", file: "The page did not get that file. Check that it is there and that Ovis may open it.", chrome: "Your own Chrome does not answer just now. The settings of Ovis say why.", near: "In your own Chrome Ovis opens sites of the internet alone, and nothing on your PCs or in your networks.", failed: "That did not work. Try again.",
   },
 };
 export type Words = typeof en;
@@ -63,7 +69,7 @@ const ko: Words = {
   fromDevice: "이 기기에서…", onPc: (pc) => `또는 ${pc}에 있는 파일의 이름이나 경로`,
   uploading: "올리는 중…", notUploaded: "올리지 못했어요. 다시 해 보세요.", tooLarge: (files) => `너무 커요: ${files}. 파일 하나는 32MB까지예요.`, onlySoMany: (n) => `페이지에 한 번에 ${n}개까지 줄 수 있어요.`,
   did: {
-    saving: ({ name }) => `${name} 파일을 저장하는 중…`, saved: ({ name, folder, pc }) => `${name} 파일을 ${pc}의 ${folder}에 저장했어요`, unsaved: ({ name, pc }) => `${name} 파일을 ${pc}에 저장하지 못했어요`,
+    saving: ({ name }) => `${name} 파일을 저장하는 중…`, saved: ({ name, folder, pc }) => `${name} 파일을 ${pc}${folder && `의 ${folder}`}에 저장했어요`, unsaved: ({ name, pc }) => `${name} 파일을 ${pc}에 저장하지 못했어요`,
     large: ({ name, most }) => `${name} 파일은 ${most / 2 ** 30}GB보다 커서 저장하지 않았어요`, many: ({ most }) => `페이지는 파일을 한 번에 ${most}개까지 저장할 수 있어요. 더 받으려면 페이지에서 다시 눌러 주세요`,
     windows: ({ most }) => `페이지는 창을 ${most}개까지 열 수 있어요. 더 열려면 먼저 하나를 닫아 주세요`, anew: ({ pc }) => `${pc}의 Ovis 브라우저를 새로 만들었어요. 로그인해 둔 사이트에는 한 번 더 로그인해 주세요`,
   },
@@ -74,14 +80,20 @@ const ko: Words = {
     return ends === "failed" ? `${does}: ${why === "missing" ? "페이지에 없어요" : why === "hidden" ? "보이지 않아요" : why === "covered" ? "다른 것에 가려져 있어요" : why === "unloaded" ? "불러오지 못했어요" : why === "dialog" ? "페이지가 먼저 답을 기다려요" : "하지 못했어요"}` : ends === "stopped" ? `${does}: 멈춤` : does;
   },
   keyboard: "키보드",
+  ovisBrowser: "Ovis 브라우저", whichBrowser: "어느 브라우저에서 열지", opensIn: "이 페이지를 열 브라우저", awayNow: (pc) => `${pc} · 대답 없음`, connectChrome: "내 Chrome 연결…", chromeSettings: "내 Chrome 설정…",
+  ownChrome: "내 Chrome", inOwnChrome: (pc) => `${pc}에 있는 내 Chrome이에요. 로그인해 둔 그대로 써요`, chromeAway: (pc) => `${pc}에서 대답이 없어요. 잠자는 중일 수 있어요. 돌아오면 이어서 해요.`,
   terminalClosed: "이 페이지를 연 터미널은 닫혔어요",
+  ended: {
+    there: (pc) => `${pc}의 Chrome에서 탭을 닫거나 ‘취소’를 눌러서 이 페이지가 끝났어요. 거기 남아 있는 Ovis 탭은 닫아도 돼요.`, closed: (pc) => `${pc}의 Chrome이 닫혀서 이 페이지도 닫혔어요.`,
+    away: (pc) => `${pc}에서 오래 대답이 없어서 이 페이지는 더 기다리지 않아요.`,
+  },
   noPage: "아직 열린 페이지가 없어요", opensOn: (pc) => `위에 주소를 적으면 ${pc}의 브라우저에서 열려요.`, showsToo: (agent) => `${does(agent)} 여는 페이지도 여기에 보여요.`,
   pageClosed: "닫힌 페이지예요.", onlyWatches: "이 기기는 보기만 할 수 있어서 페이지를 보여 주지 않아요.",
   keysGoThere: (key) => `페이지. 누르는 키는 페이지로 가고, ${key}은 주소로 가요`,
   lost: "연결이 끊겼어요. 다시 잇는 중…",
   failed: {
     browser: "그 PC에서 브라우저를 시작하지 못했어요. Chrome, Edge, Brave 중 하나가 설치되어 있는지 확인해 주세요.", full: "그 PC에서 열 수 있는 페이지를 다 썼어요. 먼저 다른 페이지를 닫아 주세요.", address: "웹 페이지의 주소가 아니에요. 예: example.com",
-    gone: "페이지가 닫혔어요.", stuck: "페이지가 대답하지 않아서 지금은 더 보내지 않아요.", file: "페이지에 그 파일을 주지 못했어요. 파일이 있는지, Ovis가 열 수 있는 파일인지 확인해 주세요.", failed: "하지 못했어요. 다시 해 보세요.",
+    gone: "페이지가 닫혔어요.", stuck: "페이지가 대답하지 않아서 지금은 더 보내지 않아요.", file: "페이지에 그 파일을 주지 못했어요. 파일이 있는지, Ovis가 열 수 있는 파일인지 확인해 주세요.", chrome: "내 Chrome이 지금 대답하지 않아요. 왜 그런지는 Ovis 설정에 있어요.", near: "내 Chrome에서는 인터넷에 있는 사이트만 열 수 있어요. 내 PC나 집 네트워크의 주소는 열지 않아요.", failed: "하지 못했어요. 다시 해 보세요.",
   },
 };
 

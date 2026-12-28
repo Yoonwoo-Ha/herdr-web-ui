@@ -37,6 +37,8 @@ export const agentsWords: AgentsSettingsWords = {
     piDesc: (pc) => `オンにすると、pi はここでもターミナルでも、シェルコマンドを確認なしで実行します。${pc} で次に起動したときから適用されます。`,
     claude: { default: "エージェントの既定", acceptEdits: "編集を自動で許可", auto: "自動", plan: "計画", dontAsk: "確認しない", bypassPermissions: "権限確認をスキップ" },
     codex: { default: "エージェントの既定", readOnly: "読み取り専用", auto: "自動", fullAccess: "フルアクセス" },
+  },
+  browser: {
     pages: "ウェブページ", pressLast: "最後のボタンは自分で押す", pressLastNote: "エージェントに伝えるルールで、押せないようにするものではありません。",
     pressLastDesc: "支払い、応募、投稿、削除を確定する最後のボタンの手前で、エージェントがページをあなたに渡します。オフにすると、次に開くページから、エージェントが自分で押すことがあります。サインインと確認コードは、任せると伝えないかぎり、あなたが行います。",
   },

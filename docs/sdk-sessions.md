@@ -262,7 +262,8 @@ arguments. On a new tab, check `agent_started` and `error`. Resume leaves the or
 beside a new pane split off that pane (`"split"`), in a new tab of its workspace (`"tab"`), or beside a pane or the
 focused pane of a tab it names (`{ "paneId" }`, `{ "tabId" }`). The answer names the panel and the tab and pane it
 stands beside, in that pane's own panel. A page on a PC's `localhost` is framed by each window that shows it; any
-other site opens on this PC and is drawn by the agent browser while an agent drives it.
+other site opens on this PC and is drawn by the agent browser while an agent drives it. Where another agent drives the page at
+that address, whoever asks gets a page of its own.
 
 `browser.control` starts driving the page for an agent in a pane of this PC, from this PC itself; the panel shows
 what the agent does, and the person's input there makes the page theirs. While they hold it the agent can neither act on
@@ -272,6 +273,20 @@ that forges a window's request, on the new screens' connection to the page too, 
 browser keeps one profile in Ovis's state folder, so sign-ins last from one control to the next; `fresh` gives a control
 an empty profile of its own. It does not take over the account of the computer either, as Edge would by itself in a new
 profile. A sign-in that its site keeps only until the browser closes lasts until Ovis is started again.
+
+With `own`, `browser.control` drives the page in the person's own Chrome instead, where they are signed in: on a Mac or a Linux
+computer that this PC reaches over SSH. They connect it once in the Browser settings of the new Ovis, with Microsoft's Playwright
+Extension from Chrome's store. Ovis then asks them whether that agent may work there, once for each conversation and once more after
+Ovis was started again; no agent can connect a Chrome. The call waits for their answer for about 25 seconds and then fails with
+`browser_own_asked`: the same call waits on. Their no is `browser_own_refused`, no Chrome connected `browser_own_none`, one that
+does not answer, as its computer sleeps, `browser_own_away`, and an Ovis on Windows, which cannot do this, `browser_own_unsupported`. The agent gets the tabs that Ovis opened for it in a window of its own, and
+none of theirs, no cookies, no files of that computer and no `cdp`. Only sites of the internet open there (`browser_own_address`).
+Of a page of plain `http` Chrome says where it has really come from: one from a PC or a network of theirs, through a proxy, or of
+which that is not known, closes at once, and `browser_control_ended` says so.
+**Take back** beside the conversation in those settings ends it at once and closes its tab, unless the person has that page: then
+it stays theirs. **Disconnect** ends it for every conversation and closes all that Ovis has open there. Tabs that are left, as that
+computer did not answer, are the person's to close. What the agent does there is done as the person: whatever a site lets them do
+without asking again, it lets the agent do.
 
 `browser.end` gives up the control and closes nothing: the page stays open in its panel for the person. The agent that had it
 goes on there as it left it, with a `browser.control` in the same conversation. Where Ovis cannot tell that it is the same
@@ -284,6 +299,10 @@ panel stays, and `browser.control` opens it again at the panel's address. Sign-i
 form is gone. A page stays open for as long as a person has it or is to have it, a window of Ovis shows it, its agent works,
 asks something or waits for work of its own, or it saves a file, and hours in which the PC sleeps do not count. Each call
 begins the three hours anew.
+
+A PC keeps eight panels. One more takes the place of the one that nobody has used for the longest time, ten minutes at least: a
+panel with no page open, or a page that its agent has given up with `browser.end`. Where there is none, `browser.open` fails with
+`browser_panels_full`.
 
 A page may open windows of its own, as for a sign-in with another account. The newest stands in front of the page until it
 closes: the panel shows it, every call reads and drives it, and what the calls answer says `window: true`. Whoever has the
@@ -308,8 +327,9 @@ agent has the page again it can read what the person put into it, a file too.
 A file that a page saves goes into this PC's folder for downloads: `~/Downloads`, or on Linux the one that its desktop has
 for them. It has its own name there, or one beside it where that is taken, whoever has the page and also with `fresh`. The new
 Ovis screens say so to the person in one line, and nothing opens or runs it. A file may have 2 GB, and ten may come between
-two things that somebody does in the page. An address that leads to a file fails with `browser_leads_to_file` in
-`browser.navigate`: the file is saved, and the page stays where it was.
+two things that somebody does in the page. What a page saves in the person's own Chrome goes where that puts its files, on its
+computer. An address that leads to a file fails with `browser_leads_to_file` in `browser.navigate`: the file is saved, and the
+page stays where it was.
 
 `browser.hand_over` gives the page to the person for what is theirs to do there, with a `reason`: one line of plain text of
 up to 160 characters, without an address. The page is theirs as if they had taken it, until they give it back or close it.
@@ -321,7 +341,7 @@ there, not even that something changed.
 
 An agent is told to hand over each sign-in, code and password, and the last press that pays, sends an application, posts or
 deletes. Whoever would rather leave that last press to the agents turns off **I press the last button myself** in the
-Permissions settings of the new Ovis, for this PC: `browser.control` then answers in its `handOver` that it is the agent's.
+Browser settings of the new Ovis, for this PC: `browser.control` then answers in its `handOver` that it is the agent's.
 That is a rule the agents are told, not a lock: Ovis does not know which press pays, and stops none.
 
 ```sh

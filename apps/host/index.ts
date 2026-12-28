@@ -35,6 +35,7 @@ import { driverApprovals } from "./agents/agent-driver.ts";
 import { CodexServers, codexSession } from "./approvals/codex-servers.ts";
 import { SeenStore } from "./services/notify/seen.ts";
 import { BrowserControls } from "./services/browser/browser-control.ts";
+import { ownChromes } from "./services/browser/own-reached.ts";
 import { BrowserPanels } from "./services/browser/browser-panels.ts";
 import { AGENT_BROWSER_DIR, AgentBrowser } from "./services/browser/headless-page.ts";
 import { nextPages } from "./services/browser/next-pages.ts";
@@ -706,8 +707,9 @@ export function createServer(
   // an agent's control of a panel's page goes with its pane and the panel (BrowserControls.observe); its page is a tab
   // of the agent's browser, on the agent profile kept in this server's state folder, which the agent may also reach by
   // the DevTools Protocol on a loopback port of its own (agent-cdp-server.ts)
+  const chromes = browserPanels && machines ? ownChromes(stateDir, machines, (...ends) => { browserControls?.endsOwn(...ends); }) : undefined;
   browserControls = browserPanels && machines
-    ? new BrowserControls({ panels: browserPanels, machines: () => machines.list(), localSnapshot: core.passiveSnapshot,
+    ? new BrowserControls({ own: chromes, panels: browserPanels, machines: () => machines.list(), localSnapshot: core.passiveSnapshot,
       conversation: (roster, pane) => askTarget(roster, pane).then((target) => target?.conversation ?? null, () => null), openPage: new AgentBrowser(join(stateDir, AGENT_BROWSER_DIR)).openPage, cdp: true,
       toolConnected: () => options.telemetry?.host.count("browser_agent_tool"),
       lastPress: () => lastPressOf(preferences.get().settings),
@@ -716,6 +718,7 @@ export function createServer(
     if (event.type !== "machines") return;
     browserPanels.observe(event.machines);
     browserControls?.observe();
+    chromes?.observe();
   }, { internal: true });
   // every socket hears that its panels changed: an Ovis this PC is paired with hears it on its status socket and has
   // its own windows read this PC's panels again (packages/protocol/browser-panel.ts)
@@ -769,8 +772,8 @@ export function createServer(
         return total > 0 ? { done, total, ...current && { current } } : undefined;
       },
       page: (pane) => browserControls?.drivenBy(pane) ?? browserPanels?.openedByAgent(pane),
-      ...browserControls ? { pages: nextPages(browserControls), handed: (pane) => browserControls.askedBy(pane) } : {},
-      typed: core.personTyped,
+      ...browserControls ? { chromes, pages: nextPages(browserControls), handed: (pane) => browserControls.askedBy(pane) } : {},
+      typed(pane) { core.personTyped(pane); chromes?.typed(pane); },
       seen: (pane) => { core.workers.seen(pane); },
       asks,
       stopped: nextStopped(stoppedSessions),
@@ -901,7 +904,7 @@ export function createServer(
       // here, not in stopHost: a failed listen stops the host before the panels exist
       browserPanels?.stop();
       browserControls?.stop();
-      const stopped = stopHost(() => {
+      const left = chromes?.stop(), stopped = stopHost(() => {
         registration?.close();
         relay?.stop();
         closeCodexDaemonSources();
@@ -915,7 +918,7 @@ export function createServer(
       releaseCommandHistory();
       requestLog.close();
       auditLog.close();
-      return stopped;
+      return Promise.all([stopped, left]).then(() => undefined);
     },
   };
 }
