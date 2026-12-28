@@ -17919,6 +17919,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     const settings = page.getByRole("dialog", { name: "Settings" }), writes = (): Promise<boolean> => box(page).evaluate((field) => field === field.ownerDocument.activeElement), opens = async (): Promise<void> => { await page.keyboard.press("Control+Shift+Comma"); await see(settings); };
     await box(page).focus();
     await opens();
+    // they are on their way, and held
+    await until(() => asked > 0);
     await page.keyboard.press("Escape");
     await gone(settings);
     await until(writes);
@@ -17927,7 +17929,6 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     // who waits for them has the keyboard in them
     await opens();
     await box(page).evaluate((field) => { field.addEventListener("focus", () => { Object.assign(field, { taken: true }); }); });
-    ok(asked > 0, "the settings have another name now, so nothing is shown");
     come();
     await see(settings.getByRole("heading", { name: "Appearance", level: 1 }));
     await until(() => settings.evaluate((el) => el.contains(el.ownerDocument.activeElement)));

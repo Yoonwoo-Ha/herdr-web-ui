@@ -43,6 +43,8 @@ const marked = (page: Page, word: string): Promise<string | null> => face(page).
   return null;
 }, word);
 export const typing = async (page: Page): Promise<boolean> => await page.locator("textarea.xterm-helper-textarea:focus").count() > 0;
+/** Until a menu that comes up from below stands, with its foot at that of the screen. */
+const up = (menu: Locator): Promise<void> => until(() => menu.evaluate((menu) => menu.getAnimations().length === 0 && Math.round(menu.getBoundingClientRect().bottom) === innerHeight));
 const shows = (page: Page, text: string): Promise<void> => until(async () => (await face(page).textContent())!.includes(text));
 
 type At = [x: number, y: number];
@@ -5205,7 +5207,7 @@ export const TERMINAL_WAYS: Ways = {
       await see(menu.getByRole("button", { name: "Find in terminal" }));
       await see(menu.getByText("Copy link"));
       // it comes up from below: two looks at it may find it where it stood still for a moment
-      await until(() => menu.evaluate((menu) => menu.getAnimations().length === 0 && Math.round(menu.getBoundingClientRect().bottom) === innerHeight));
+      await up(menu);
       const before = await until(async () => { const one = await rows(); await Bun.sleep(100); return JSON.stringify(one) === JSON.stringify(await rows()); }).then(rows);
       equal(await late.count(), 0);
       let stood = before;
@@ -5243,6 +5245,8 @@ export const TERMINAL_WAYS: Ways = {
     // an iPhone would mark the words under a finger that rests, and press nothing
     await page.getByRole("button", { name: "Find in terminal" }).waitFor();
     deepEqual(await page.getByRole("dialog", { name: "More" }).getByRole("button").evaluateAll((all) => all.map((one) => getComputedStyle(one).webkitUserSelect).filter((select) => select !== "none")), []);
+    // a finger that is down while the menu still comes up from below has another row under it once that stands
+    await up(page.getByRole("dialog", { name: "More" }));
     await page.getByRole("button", { name: "Find in terminal" }).hover();
     await page.mouse.down();
     terminal.redraw();
@@ -5259,6 +5263,7 @@ export const TERMINAL_WAYS: Ways = {
     await see(page.getByRole("button", { name: "Original width" }));
     // what is held there goes with the menu
     const menu = page.getByRole("dialog", { name: "More" }), holds = async (folder: string): Promise<void> => {
+      await up(menu);
       await menu.getByRole("button", { name: "Find in terminal" }).hover();
       await page.mouse.down();
       pc.change("pay", { folder });

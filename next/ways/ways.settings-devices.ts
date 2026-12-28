@@ -160,12 +160,13 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     pc.dev.signedOut = true;
     pc.cut();
     await gone(page.locator(".pane"));
+    // the door is on its way, and held
+    await until(() => asked > 0);
     shows(pc, "123456");
     ok(await page.evaluate(() => fetch("/api/devices/pair", { method: "POST", headers: { "content-type": "application/json", "x-herdr-machine": "1" }, body: JSON.stringify({ code: "123456" }) }).then((answer) => answer.ok)));
     const enters = page.getByRole("button", { name: "Open Ovis" });
     await see(enters);
     equal(await page.locator(".pane").count(), 0);
-    ok(asked > 0, "the door has another name now, so nothing is shown");
     come();
     await enters.click();
     await see(page.locator(".pane"));
