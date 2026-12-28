@@ -232,7 +232,7 @@ extension Home {
         if first.hasPrefix("ko") {
             words = ("다시 로그인하면 PC가 돌아와요", "이번 업데이트로 이 휴대폰이 로그아웃되고, 페어링한 PC가 초기화됐어요.",
                      "계정 없이 QR 코드나 링크로 페어링한 PC는 다시 페어링해야 해요.", "주소, Tailscale, SSH로 여는 PC는 그대로 있어요.",
-                     "예전 알림이 계속 오거나 두 번 올 수 있어요. PC의 설정 → 기기와 PC에서 이 휴대폰의 예전 항목을 지우면 멈춰요.", "다시 로그인")
+                     "예전 알림이 계속 오거나 두 번 올 수 있어요. PC의 설정 → PC와 기기에서 이 휴대폰의 예전 항목을 지우면 멈춰요.", "다시 로그인")
         } else if first.hasPrefix("ja") {
             words = ("もう一度サインインすると PC が戻ります", "今回のアップデートで、このスマートフォンはサインアウトされ、ペアリングした PC がリセットされました。",
                      "アカウントなしで QR コードやリンクからペアリングした PC は、もう一度ペアリングが必要です。", "アドレス、Tailscale、SSH で開く PC はそのまま残っています。",
@@ -244,7 +244,7 @@ extension Home {
         } else {
             words = ("Sign in again to get your PCs back", "This update signed this phone out and reset the PCs paired on it.",
                      "A PC paired without an account, by a QR code or a link, needs pairing again.", "The PCs you open by an address, Tailscale or SSH are still here.",
-                     "Alerts from before the update may keep coming, or come twice. They stop once you remove this phone's old entry on the PC, in Settings → Devices and PCs.", "Sign in again")
+                     "Alerts from before the update may keep coming, or come twice. They stop once you remove this phone's old entry on the PC, in Settings → PCs & devices.", "Sign in again")
         }
         return (words.title, ([words.reset, words.pair] + (kept ? [words.kept] : []) + (alerts ? [words.alerts] : [])).joined(separator: "\n\n"), words.button)
     }

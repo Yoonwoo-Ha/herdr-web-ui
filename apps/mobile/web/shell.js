@@ -103,7 +103,7 @@ export function loopbackHost(hostname) {
 
 /**
  * Why an address did not open, in the hosted page's words for the same failures (src/lib/i18n/relay.ko.ts): where the PC
- * shows its address is Settings → Devices and PCs → Add a connection there.
+ * shows its address is Settings → PCs & devices → Add a connection there.
  */
 export function openFailure(url, code, message) {
   const failure = failureOf(url, code, message, PHONE_PAGE_ADDRESS_RULES);
@@ -124,12 +124,12 @@ function failureWords(url, { kind, status }, message) {
   switch (kind) {
     case "cancelled": return "";
     case "not-ovis": return t(
-      `${host} answered${status}, but it is not Ovis: another web server, or herdr itself, which the app cannot open. Open the address Ovis shows under Settings → Devices and PCs → Add a connection on the PC.`,
-      `이 주소(${host})가 응답했지만${status} Ovis가 아니에요. 다른 웹 서버이거나, 앱이 열 수 없는 herdr 자체예요. PC의 Ovis에서 설정 → 기기와 PC → 연결 추가에 표시된 주소를 여세요.`,
+      `${host} answered${status}, but it is not Ovis: another web server, or herdr itself, which the app cannot open. Open the address Ovis shows under Settings → PCs & devices → Add a connection on the PC.`,
+      `이 주소(${host})가 응답했지만${status} Ovis가 아니에요. 다른 웹 서버이거나, 앱이 열 수 없는 herdr 자체예요. PC의 Ovis에서 설정 → PC와 기기 → 연결 추가에 표시된 주소를 여세요.`,
     );
     case "refused": return t(
-      `${host} refused the connection: nothing listens there. Ovis has to run on the PC (herdr alone is not enough), and by default it listens only on the PC itself (127.0.0.1). Open the address Ovis shows under Settings → Devices and PCs → Add a connection on the PC.`,
-      `이 주소(${host})가 연결을 거부했어요. 그 주소에서 기다리는 것이 없어요. PC에서 Ovis가 실행 중이어야 하고(herdr만으로는 안 돼요), Ovis는 기본으로 PC 자신(127.0.0.1)에서만 기다려요. PC의 Ovis에서 설정 → 기기와 PC → 연결 추가에 표시된 주소를 여세요.`,
+      `${host} refused the connection: nothing listens there. Ovis has to run on the PC (herdr alone is not enough), and by default it listens only on the PC itself (127.0.0.1). Open the address Ovis shows under Settings → PCs & devices → Add a connection on the PC.`,
+      `이 주소(${host})가 연결을 거부했어요. 그 주소에서 기다리는 것이 없어요. PC에서 Ovis가 실행 중이어야 하고(herdr만으로는 안 돼요), Ovis는 기본으로 PC 자신(127.0.0.1)에서만 기다려요. PC의 Ovis에서 설정 → PC와 기기 → 연결 추가에 표시된 주소를 여세요.`,
     );
     case "timeout-home": return t(
       `${host} did not answer within ${ANSWER_SECONDS} seconds. The PC may be off, or out of this phone's reach: a home network address does not open over mobile data or another Wi-Fi, and a firewall on the PC can block the port.`,
@@ -140,8 +140,8 @@ function failureWords(url, { kind, status }, message) {
       `${ANSWER_SECONDS}초 동안 이 주소(${host})에서 아무 응답도 오지 않았어요. 서버가 꺼져 있거나, 이 휴대폰의 연결(또는 VPN)이 서버에 닿지 않을 수 있어요.`,
     );
     case "unknown-host": return t(
-      `${url.hostname} was not found. Check the name, or open the address Ovis shows under Settings → Devices and PCs → Add a connection on the PC.`,
-      `이 이름(${url.hostname})을 찾지 못했어요. 이름을 확인하거나, PC의 Ovis에서 설정 → 기기와 PC → 연결 추가에 표시된 주소를 여세요.`,
+      `${url.hostname} was not found. Check the name, or open the address Ovis shows under Settings → PCs & devices → Add a connection on the PC.`,
+      `이 이름(${url.hostname})을 찾지 못했어요. 이름을 확인하거나, PC의 Ovis에서 설정 → PC와 기기 → 연결 추가에 표시된 주소를 여세요.`,
     );
     default: return t(`${host} could not be reached: ${message}`, `이 주소(${host})에 연결할 수 없어요: ${message}`);
   }

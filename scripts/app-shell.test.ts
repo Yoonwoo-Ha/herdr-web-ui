@@ -153,12 +153,12 @@ describe("the app's own words", () => {
   const texts = ["web/*.html", "web/*.js", "store/*.md", "ios/App/App/Info.plist", "ios/App/App/*.lproj/*.strings", "android/app/src/main/res/values*/*.xml"]
     .flatMap((pattern) => [...new Bun.Glob(pattern).scanSync({ cwd: app })]);
 
-  it("name the PC's screen the hosted app names: Settings → Devices and PCs → Add a connection", () => {
+  it("name the PC's screen the settings have: Settings → PCs & devices → Add a connection", () => {
     expect(texts.length).toBeGreaterThan(5);
-    const stale = texts.filter((file) => /Phone (&|&amp;|and) devices|폰 및 기기/.test(readFileSync(join(app, file), "utf8")));
+    const stale = texts.filter((file) => /Phone (&|&amp;|and) devices|폰 및 기기|Devices and PCs|기기와 PC/.test(readFileSync(join(app, file), "utf8")));
     expect(stale).toEqual([]);
-    expect(readFileSync(join(app, "ios/App/App/Info.plist"), "utf8")).toContain("Settings → Devices and PCs → Add a connection");
-    expect(readFileSync(join(app, "ios/App/App/ko.lproj/InfoPlist.strings"), "utf8")).toContain("설정 → 기기와 PC → 연결 추가");
+    expect(readFileSync(join(app, "ios/App/App/Info.plist"), "utf8")).toContain("Settings → PCs &amp; devices → Add a connection");
+    expect(readFileSync(join(app, "ios/App/App/ko.lproj/InfoPlist.strings"), "utf8")).toContain("설정 → PC와 기기 → 연결 추가");
   });
 
   it("say PC, not machine, in Korean", () => {
@@ -526,7 +526,7 @@ describe("a saved PC", () => {
 describe("why an address did not open, word for word", () => {
   const TAILSCALE = " If Tailscale is off on this phone, turn it on.";
   const PHONE_ITSELF = " On a phone, localhost and 127.0.0.1 are the phone itself, not your PC.";
-  const PLACE = "Settings → Devices and PCs → Add a connection";
+  const PLACE = "Settings → PCs & devices → Add a connection";
   const phoneSays = (text: string, code: string | undefined, message: string | undefined = "x"): string => openFailure(new URL(text), code, message);
   const says = (text: string, code: string, said: string, message?: string) => { expect([text, code, phoneSays(text, code, message)]).toEqual([text, code, said.replace("PLACE", PLACE)]); };
   const LAN = "http://192.168.0.10:7317", TAILNET = "https://desk.tail1234.ts.net", LOCAL = "http://localhost:7317", PUBLIC = "https://ovis.example.com";

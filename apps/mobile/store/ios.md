@@ -153,7 +153,7 @@ testers need a short beta review.
 >
 > How it works:
 > - Install Ovis on your PC (ovis.sh) and open it there.
-> - In the app, scan the pairing QR code from Settings > Devices and PCs > Add a connection on the
+> - In the app, scan the pairing QR code from Settings > PCs & devices > Add a connection on the
 >   PC, or type its address.
 > - The app connects only to your own PC: over Tailscale or your own network, or, once you turn it
 >   on on the PC, through the Ovis relay, end-to-end encrypted.

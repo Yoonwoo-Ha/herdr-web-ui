@@ -214,7 +214,7 @@ final class ReviewTests: XCTestCase {
             XCTAssertTrue(told.body.hasPrefix(plain.body), language)
             XCTAssertEqual(Home.movedNotice(languages: [language], kept: false, alerts: true).body.components(separatedBy: "\n\n").count, 3, language)
         }
-        XCTAssertTrue(Home.movedNotice(languages: ["en"], kept: false, alerts: true).body.contains("Settings → Devices and PCs"))
-        XCTAssertTrue(Home.movedNotice(languages: ["ko"], kept: false, alerts: true).body.contains("설정 → 기기와 PC"))
+        XCTAssertTrue(Home.movedNotice(languages: ["en"], kept: false, alerts: true).body.contains("Settings → PCs & devices"))
+        XCTAssertTrue(Home.movedNotice(languages: ["ko"], kept: false, alerts: true).body.contains("설정 → PC와 기기"))
     }
 }
