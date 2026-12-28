@@ -89,10 +89,11 @@ export function Shot({ url, label, look, room = "", sign, early, among, whole = 
 }
 
 const NAME = "min-w-0 truncate rounded-sm bg-raised px-2 py-px text-xs text-dim";
-/** The pictures of a message, or those a tool answered with. Those somebody sent, by their `names`, are of one size where they are several, so their room is there before anybody knows how wide they are, and have the numbers that the agent knows them by. `paths`: where they lie on the PC. */
-export function Shots({ urls, names, paths }: { urls: readonly string[]; names?: readonly string[]; paths?: readonly string[] }) {
+/** The pictures of a message, or those a tool answered with. Those somebody sent, by their `names`, are of one size where they are several, so their room is there before anybody knows how wide they are, and have their `numbers`. `paths`: where they lie on the PC. */
+export function Shots({ urls, names, paths, numbers = [], opens }: { urls: readonly string[]; names?: readonly string[]; paths?: readonly string[]; /** Those that the words have for them. */ numbers?: readonly (number | undefined)[]; /** Takes what shows the one with that number. */ opens?: RefObject<(n: number) => void> }) {
   const several = urls.length > 1, address = useContext(BoxAddress), room = several ? "size-36" : "";
   const [drawn, setDrawn] = useState<ReadonlyMap<number, Shown>>(new Map()), [bad, setBad] = useState<readonly string[]>([]), [open, setOpen] = useState<number | null>(null), shown = open === null ? undefined : drawn.get(open);
+  useEffect(() => { if (opens) opens.current = (n) => setOpen(numbers.indexOf(n)); });
   // those that did not come are passed over
   const there = [...drawn.keys()].filter((i) => i < urls.length && !bad.includes(drawn.get(i)!.src)).sort((a, b) => a - b), at = there.indexOf(open ?? -1);
   const tell = (i: number, now: Shown | null): void => setDrawn((all) => {
@@ -105,9 +106,9 @@ export function Shots({ urls, names, paths }: { urls: readonly string[]; names?:
   /** The browser cannot draw the one that is seen large: the next one that it can takes its place. */
   const lost = (): void => { setBad((all) => [...all, shown!.src]); setOpen(there.find((i) => i > open!) ?? there.findLast((i) => i < open!) ?? null); };
   return <>{urls.map((url, i) => {
-    const label = !names ? more.pictureOf(i + 1, urls.length) : several ? `${t.image(i + 1)}: ${names[i]!}` : names[i]!, file = paths && address(paths[i]!, true);
+    const n = numbers[i], label = !names ? more.pictureOf(i + 1, urls.length) : n !== undefined ? `${t.image(n)}: ${names[i]!}` : names[i]!, file = paths && address(paths[i]!, true);
     return <Shot key={i} url={url} label={label} room={room} among={{ isOpen: open === i, open: () => setOpen(i), tell: (now) => tell(i, now) }} early={paths && [...lately].findLast(([, { path }]) => path === paths[i])?.[0]} look={several ? `size-full object-cover ${names ? "" : "object-top"}` : "h-35.5 w-auto min-w-11 max-w-full object-cover object-top"}
-      sign={several && names && <b className="absolute bottom-1 left-1 rounded-sm bg-raised px-1.5 text-xs font-medium text-strong">{t.image(i + 1)}</b>}>
+      sign={n !== undefined && <b className="absolute bottom-1 left-1 rounded-sm bg-raised px-1.5 text-xs font-medium text-strong">{t.image(n)}</b>}>
       <span className={`flex max-w-full items-end self-end ${room}`}>{file ? <a className={`${NAME} hover:text-strong hover:underline touch:py-3`} href={file} title={paths![i]}>{label}</a> : <span className={NAME}>{label}</span>}</span>
     </Shot>;
   })}{shown && <Large of={shown} lost={lost} {...there.length > 1 && { nearby: { n: at + 1, all: there.length, go: (by: number) => setOpen(there[(at + by + there.length) % there.length]!) } }} close={() => setOpen(null)} />}</>;
@@ -117,14 +118,14 @@ export function Shots({ urls, names, paths }: { urls: readonly string[]; names?:
 const lately = new Map<string, Attached>(), held = new Set<string>(), LATELY_MS = 30_000;
 const drop = (url: string): void => { URL.revokeObjectURL(url); lately.delete(url); };
 /** The pictures of a message that is on its way. */
-export function Leaving({ files }: { files: readonly Attached[] }) {
+export function Leaving({ files, opens }: { files: readonly Attached[]; opens: RefObject<(n: number) => void> }) {
   const [urls, setUrls] = useState<readonly string[]>([]);
   useEffect(() => {
     const made = files.map((one) => { const url = URL.createObjectURL(one.file); lately.set(url, one); return url; });
     setUrls(made);
     return () => { setTimeout(() => { for (const url of made) if (!held.has(url)) drop(url); }, LATELY_MS); };
   }, [files]);
-  return <Shots urls={urls} names={files.map(({ name }) => name)} />;
+  return <Shots urls={urls} names={files.map(({ name }) => name)} numbers={files.map(({ n }) => n)} opens={opens} />;
 }
 /** One that waits in the box to be sent. */
 export function Thumb({ file }: { file: Blob }) {

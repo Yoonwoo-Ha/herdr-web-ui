@@ -8,7 +8,7 @@ import { Chat, entriesIn } from "../../protocol/v1.ts";
 import { Helps, troubleAt } from "../away.tsx";
 import { addressOf } from "../box/files.ts";
 import { isLocalPage } from "../box/pages.ts";
-import { behind, isCommand, MOST } from "../chat/comments.ts";
+import { draftBehind, isCommand, MOST } from "../chat/comments.ts";
 import { GONE_MS } from "../chat/rows.ts";
 import { useShown } from "../chat/task.tsx";
 import { copyTold } from "../copy.ts";
@@ -142,14 +142,14 @@ export function TerminalFace({ pcs, pc, pane, outbox, drafts, front, behind: cov
   const live = pc.connection === "live", cut = useRef(false);
   useEffect(() => { if (!live) cut.current = true; else if (broken && cut.current) { cut.current = false; anew((before) => before + 1); } }, [broken, live]);
   const quote = pane.agent && types ? (text: string): void => {
-    const to = `${address}|${id}`, draft = drafts.of(to), words = quoted(pane.title, text), all = behind(draft.text, words);
+    const to = `${address}|${id}`, draft = drafts.of(to), words = quoted(pane.title, text), all = draftBehind(draft, words);
     if (!words) return box!.unmark();
     // after a `!` what stands in a terminal would be run
-    const why = isCommand(draft.text) ? t.noQuote : all.length > MOST ? t.tooLong : null;
+    const why = isCommand(draft.text) ? t.noQuote : all.text.length > MOST ? t.tooLong : null;
     box!.note(why ?? t.isQuoted);
     if (why) return;
     box!.unmark();
-    drafts.put(to, { ...draft, text: all });
+    drafts.put(to, all);
   } : null;
   const notices = <>{opened?.what.kind === "message" && <Said><span className="min-w-0 flex-1 truncate">{t.viewOf(opened.what.text.trim().split(/\s/)[0]!)}</span>
     <a className={`${SMALL} ${STRONG} grid place-items-center`} href={linkTo(pc, id, "")} data-replace>{t.backToChat}</a>

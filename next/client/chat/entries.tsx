@@ -1,5 +1,5 @@
 import { Brain, Check, ChevronRight, FileDiff, FilePenLine, FileText, Globe, Images, ListChecks, LoaderCircle, MessageCircleQuestion, Search, SquareTerminal, Wrench, X, type LucideIcon } from "lucide-react";
-import { createContext, Fragment, memo, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, Fragment, memo, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { asksToAllow } from "../../protocol/plain.ts";
 import type { Detail, Entry, Receipt } from "../../protocol/v1.ts";
 import { SIGNS } from "../box/files.ts";
@@ -17,7 +17,7 @@ import { answerOf } from "./card.tsx";
 import { didOf, HELPS, kindOf, LISTS, ownName, pathsOf, serverOf, workOf } from "./did.ts";
 import { FileName } from "./file-name.tsx";
 import { BoxAddress } from "./linked.tsx";
-import { Markdown, Own, PictureAddress, Words } from "./markdown.tsx";
+import { Labels, Markdown, Own, PictureAddress, Words } from "./markdown.tsx";
 import { Billowing } from "./billowing.tsx";
 import { Folded, NoteRow, Tries } from "./notes.tsx";
 import { Answer, keepLast, useOpened } from "./left-open.ts";
@@ -73,12 +73,17 @@ type Reader = Pick<ChatReader, "detail" | "picture">;
 
 /** What somebody said. The pictures they sent along stand over it as they did on their way, the other files under it. */
 function Mine({ entry, reader, unread = false }: { entry: Extract<Entry, { type: "user" }>; reader: Reader; unread?: boolean }) {
-  const address = useContext(PictureAddress), { words, own, files } = attachedIn(entry.text, (n, path) => address(path) && t.image(n)), pictures = files.filter((file) => address(file)), others = files.filter((file) => !address(file)), shots = useShots(pictures.length > 0);
-  return <>
+  const address = useContext(PictureAddress), { words, own, files, numbers } = attachedIn(entry.text, (path) => address(path) !== null), pictures = files.filter((file) => address(file)), others = files.filter((file) => !address(file)), shots = useShots(pictures.length > 0), [opens, labels] = useLabels(pictures.map((path) => numbers.get(path)));
+  return <Labels.Provider value={labels}>
     <Pictures of={entry} reader={reader} look="justify-end" />
-    {pictures.length > 0 && <div className={`${SHOTS} justify-end`}>{shots ? <shots.Shots urls={pictures.map((file) => address(file)!)} names={pictures.map(sentAs)} paths={pictures} /> : pictures.length > 1 && pictures.map((file) => <i key={file} className="size-36" />)}</div>}
+    {pictures.length > 0 && <div className={`${SHOTS} justify-end`}>{shots ? <shots.Shots urls={pictures.map((file) => address(file)!)} names={pictures.map(sentAs)} paths={pictures} numbers={pictures.map((path) => numbers.get(path))} opens={opens} /> : pictures.length > 1 && pictures.map((file) => <i key={file} className="size-36" />)}</div>}
     {((words !== "" && !(entry.pictures && NAMED.test(words))) || others.length + entry.files.length > 0 || !(entry.pictures || pictures.length > 0)) && <Bubble text={words} copied={own} files={entry.files} sent={others} at={entry.at} unread={unread} />}
-  </>;
+  </Labels.Provider>;
+}
+/** What shows a picture by its number, once that is drawn, and what the labels in the words ask for it. */
+function useLabels(numbers: readonly (number | undefined)[]) {
+  const opens = useRef<(n: number) => void>(() => {}), all = numbers.join();
+  return [opens, useCallback((n: number) => all.split(",").includes(String(n)) ? () => opens.current(n) : null, [all])] as const;
 }
 
 const useFoot = later(() => import("./foot.tsx")), useShots = later(() => import("./shots.tsx")), useStep = later(() => import("./step.tsx"));
@@ -344,13 +349,14 @@ function Unread({ row: { n, since, now }, agent, act }: { row: UnreadRow; agent:
 }
 function MessageRow({ sent, waits, unread, behind, silent, act }: Omit<Extract<Row, { kind: "sent" }>, "kind" | "id"> & { act: Acts }) {
   const late = useWhile(waits?.since ?? sent.made), slow = useWhile(sent.made), isSilent = useWhile(sent.settled ?? sent.made) && silent, look = sent.state === "waiting" || sent.waits || (slow && sent.state === "sending") ? "opacity-65" : "";
-  const files = sent.what.kind === "message" ? sent.what.files : NO_FILES, others = files.filter(({ name }) => !PICTURE.test(name)), pictures = useMemo(() => files.filter(({ name }) => PICTURE.test(name)), [files]), shots = useShots(pictures.length > 0);
+  const files = sent.what.kind === "message" ? sent.what.files : NO_FILES, others = files.filter(({ name }) => !PICTURE.test(name)), pictures = useMemo(() => files.filter(({ name }) => PICTURE.test(name)), [files]), shots = useShots(pictures.length > 0), [opens, labels] = useLabels(pictures.map(({ n }) => n));
   if (sent.what.kind !== "message") return null;
+  const words = pictures.length > 0 && NAMED.test(sent.what.text) ? "" : sent.what.text;
   return (
-    <div className="mine">
-      {pictures.length > 0 && <div className={`${SHOTS} justify-end ${look}`}>{shots && <shots.Leaving files={pictures} />}</div>}
-      {(sent.what.text !== "" || others.length > 0) && <Bubble text={sent.what.text} files={others.map(({ name }) => name)} at={sent.made} look={look} unread={unread && slow} />}
+    <Labels.Provider value={labels}><div className="mine">
+      {pictures.length > 0 && <div className={`${SHOTS} justify-end ${look}`}>{shots && <shots.Leaving files={pictures} opens={opens} />}</div>}
+      {(words !== "" || others.length > 0) && <Bubble text={words} copied={sent.what.text} files={others.map(({ name }) => name)} at={sent.made} look={look} unread={unread && slow} />}
       {!unread && <Went sent={sent} act={act} slow={slow} behind={behind} silent={isSilent} n={late ? waits?.n : 0} />}
-    </div>
+    </div></Labels.Provider>
   );
 }

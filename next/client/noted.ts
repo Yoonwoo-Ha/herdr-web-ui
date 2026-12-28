@@ -8,7 +8,7 @@ import { recall, remember } from "./remember.ts";
  */
 const AT_ONCE = "ovis:next-draft-words:";
 /** `n` grows with each change of a draft, here and in the store: the higher one is the later one. Without `is` the draft is gone. */
-export interface Note { raw: string; id: string; n: number; is?: { text?: string | undefined; to?: string | undefined } }
+export interface Note { raw: string; id: string; n: number; is?: { text?: string | undefined; to?: string | undefined; /** Of a draft with pictures: which ones they are, as in drafts.ts, and its words with their names for where the store has others. */ set?: string; named?: string | undefined } }
 
 /** The draft that a key is of, for whoever hears that it has changed. */
 export const notedIn = (key: string | null): string | undefined => key?.startsWith(AT_ONCE) ? key.slice(AT_ONCE.length) : undefined;
@@ -27,7 +27,9 @@ export function lay(all: Map<string, Own>, notes: readonly Note[]): void {
   for (const { id, n, is } of notes) {
     const was = all.get(id), files = was?.files ?? [];
     if (was?.n !== undefined && was.n >= n) continue;
-    if (is && (is.text || files.length > 0)) all.set(id, { files, to: is.to, n, ...is.text && { text: is.text } }); else all.delete(id);
+    // pictures are there with the store alone too, and a label is worth something only beside its own
+    const { pictures, set } = is?.set !== undefined && was?.pictures ? was : {}, text = set === is?.set ? is?.text : is?.named;
+    if (is && (text || files.length > 0 || pictures?.size)) all.set(id, { files, ...pictures && { pictures, set }, to: is.to, n, ...text && { text } }); else all.delete(id);
   }
 }
 

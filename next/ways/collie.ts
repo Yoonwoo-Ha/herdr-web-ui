@@ -349,8 +349,10 @@ const WAYS: Way[] = [
     const { page, heard, ovis, step } = walk;
     step("Collie is opened"); await openCollie(walk);
     step("a picture is attached"); await page.locator("input[type=file]").first().setInputFiles({ name: "빨강.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR42mP8z8CABzCOSmNIAwAgHQn3nbVfWAAAAABJRU5ErkJggg==", "base64") });
-    await Bun.sleep(1_000);
-    await write(page, "이 그림을 봐 줘");
+    await until(async () => await box(page).inputValue() === "[Image #1] ", "its label stands in the box");
+    await box(page).press("End");
+    await page.keyboard.type("이 그림을 봐 줘");
+    await page.keyboard.press("Enter");
     const got = await until(() => heard().find(({ heard }) => heard), "claude hears the message"), path = /@"?([^"\n]+\.png)/.exec(got.heard!)?.[1];
     if (!path || !existsSync(path) || !path.startsWith(join(ovis.home, "ovis-collie/"))) throw new Error(`claude was told of no picture in its folder: ${got.heard}`);
     step("the picture in the chat"); const picture = main(page).locator("img").filter({ visible: true });

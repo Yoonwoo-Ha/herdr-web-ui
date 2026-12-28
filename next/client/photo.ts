@@ -1,13 +1,5 @@
-import { PICTURE } from "./chat/attached.ts";
 import { bare } from "./bare.ts";
 import { soon } from "./soon.ts";
-
-/** By `names`, the number of each picture where there are several, else null: the box shows it and the agent is told it, so both know the second one. */
-export function numberedPictures(names: readonly string[]): (number | null)[] {
-  const pictures = names.filter((name) => PICTURE.test(name)).length;
-  let n = 0;
-  return names.map((name) => pictures > 1 && PICTURE.test(name) ? n += 1 : null);
-}
 
 /** What an iPhone takes. Safari alone can draw it. */
 export const isHeic = ({ type, name }: File): boolean => /^image\/hei[cf]$/.test(type) || /\.hei[cf]$/i.test(name);

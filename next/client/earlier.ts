@@ -1,6 +1,7 @@
 import { looksLikeKey } from "../../packages/terminal/index.ts";
 import type { Pc } from "../protocol/v1.ts";
 import { commentsIn, withComments } from "./chat/comments.ts";
+import { asDraft, type Pictures, withNames } from "./labels.ts";
 import { PASTED, type Sent, uuid } from "./outbox.ts";
 import type { PcView } from "./pc.ts";
 import { oldName, recall, remember, unsentIn } from "./remember.ts";
@@ -28,9 +29,9 @@ const TEXTS: Record<string, (raw: string, pane: string) => Text[]> = {
 /** The rest it keeps by a pane, worth nothing without it. */
 const MARKS = [...["sending", "command", "thread"].map((mark) => `ovis:composer-${mark}:ovis:composer-draft:`), AGENT_ONLY, "ovis:pane-docs:", VIEW];
 
-/** What somebody wrote as words alone: a long paste is its text again, and any other file its name. */
-export const inWords = async ({ text = "", files }: { text?: string; files: readonly File[] }): Promise<string> =>
-  [text, ...await Promise.all(files.map(async (file) => PASTED.test(file.name) ? await file.text().catch(() => `[${file.name}]`) : `[${file.name}]`))].filter(Boolean).join("\n\n");
+/** What somebody wrote as words alone: a long paste is its text again, and any other file its name, a picture where its label stood. */
+export const inWords = async ({ text = "", files, pictures }: { text?: string; files: readonly File[]; pictures?: Pictures | undefined }): Promise<string> =>
+  [text ? withNames(text, pictures) : Array.from(pictures?.values() ?? [], ({ name }) => `[${name}]`).join(" "), ...await Promise.all(files.map(async (file) => PASTED.test(file.name) ? await file.text().catch(() => `[${file.name}]`) : `[${file.name}]`))].filter(Boolean).join("\n\n");
 
 /**
  * The PC at `address` has a new run: what somebody wrote for its panes before leaves them, as in the old client, whichever
@@ -59,7 +60,7 @@ const sameText = ({ machine_id, pane_id, kind, text, message_id, agent_only }: R
 export async function recover(sent: Sent, title?: string): Promise<string | false> {
   if (sent.what.kind !== "message") return "";
   try { await known(); } catch (error) { console.warn(error); return false; }
-  const text = await inWords({ text: sent.what.text, files: sent.what.files.map(({ file }) => file) });
+  const text = await inWords(asDraft(sent.what));
   if (!text.trim()) return "";
   const flags = (sent.unsure ? "u" : "s") + (sent.what.files.some(({ name }) => !PASTED.test(name)) ? "f" : "");
   const act = (): string | false => {

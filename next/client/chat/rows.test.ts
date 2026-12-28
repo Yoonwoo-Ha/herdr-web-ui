@@ -191,6 +191,17 @@ it("marks what waits in the agent's own queue by its record, with what was sent 
   // Claude has pictures by their number, and a command for the shell without its sign. Words that only begin alike are another's
   const look = (id: string, text: string, files = [photo]): Sent => sent(id, text, "one", { what: { ...message, text, files } });
   expect(waiting(["[Image #1]", "Look [Image #2] [Image #3]", "ls", "See /up/a.png"], [look("p", ""), look("two", "Look", [photo, photo]), sent("shell", "! ls", "one"), look("path", "See")])).toEqual(["p", "two", "shell", "path"]);
+  // of pictures alone the path tells which one it is
+  expect(told([], [look("mine", "[Image #1]")], null, [one, said("two", "[Image #1]\nImage 1: /up/another.png")])).toEqual([["two", "", "[Image #1]\nImage 1: /up/another.png"], ["mine", "", "delivered", 1]]);
+  expect(told([], [look("mine", "[Image #1]")], null, [one, said("two", "[Image #1]\nImage 1: /up/a.png")])).toEqual([["two", "", "[Image #1]\nImage 1: /up/a.png"]]);
+  expect(told([], [look("mine", "[Image #1]")], null, [one, { ...said("two", "[Image #1]\nImage 1: /up/.ovis/0a1b2c3d-another.png"), pictures: 1 } as Entry]).at(-1)).toEqual(["mine", "", "delivered", 1]);
+  expect(told([], [look("mine", "Look [Image #1]")], null, [one, said("two", "Look [Image #1]\nImage 1: /up/.ovis/0a1b2c3d-another.png")]).at(-1)).toEqual(["mine", "", "delivered", 1]);
+  // without a picture they are words as any others
+  expect(told([], [look("mine", "[Image #1]", [])], null, [one, said("two", "[Image #1]")])).toEqual([["two", "", "[Image #1]"]]);
+  expect(told([], [look("mine", "[Image #1]", [])], null, [one, { ...said("two", "[Image #1]"), pictures: 1 } as Entry]).at(-1)).toEqual(["mine", "", "delivered", 1]);
+  // one's own labels stand there beside those, and are none of them
+  expect(waiting(["Look [Image #1] Image 1: [Image #3]"], [look("own", "Look [Image #1]")])).toEqual(["own"]);
+  expect(waiting(["Look [Image #1] at that"], [look("own", "Look [Image #1]")])).toEqual(["queued:Look [Image #1] at that:0"]);
   expect(told(["Look at the log"], [look("p", "Look")])).toEqual([["queued:Look at the log:0", "waits", "Look at the log"], ["p", "", "delivered"]]);
   // what waits is all here, wherever a message was written
   expect(waiting(["Fix it", "And this"], [sent("above", "Fix it", "gone"), sent("before", "And this", null, { state: "unclear" }, null)])).toEqual(["above", "before"]);

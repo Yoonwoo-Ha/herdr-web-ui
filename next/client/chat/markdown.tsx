@@ -63,10 +63,10 @@ function drawingOf(tokens: TokensList, html: AsHtml, own: boolean, grows = false
 }
 
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
-  const html = useContext(Html), own = useContext(Own), grows = useContext(Grows), base = useId();
+  const html = useContext(Html), own = useContext(Own), grows = useContext(Grows), opens = useContext(Labels), base = useId();
   // thousands of quotes in quotes are too deep for the stack; one such answer must not take the chat with it
   try {
-    const { drawn, parts } = drawingOf(tokensOf(text, grows), html, own, grows);
+    const { drawn, parts } = drawingOf(tokensOf(text, grows, opens), html, own, grows);
     return drawn(base, parts.map((part, i) => <Fragment key={i}>{part()}</Fragment>));
   } catch { return <p className="whitespace-pre-wrap">{text}</p>; }
 });
@@ -107,7 +107,15 @@ const apart = (tokens: readonly Token[], show: Show): ReactNode => tokens.map((t
 const each = (tokens: readonly Token[] | undefined, show: Show): ReactNode => tokens?.some(isHtml) ? <Tagged tokens={tokens} show={show} /> : tokens && apart(tokens, show);
 function Tagged({ tokens, show }: { tokens: readonly Token[]; show: Show }) { const shown = useContext(Html)(tokens, show, { linked, pictured }); return shown === undefined ? apart(tokens, show) : shown; }
 const blocks = (tokens: readonly Token[]): ReactNode => each(tokens, block);
-const inline = (tokens: readonly Token[] | undefined, text = "", before?: Token): ReactNode => tokens ? each(tokens, words) : pathsIn(plain(text), goesOn(before)).map((part, i) => typeof part === "string" ? part : <OfThePc key={i} path={part.path} />);
+const inline = (tokens: readonly Token[] | undefined, text = "", before?: Token): ReactNode => tokens ? each(tokens, words) : plain(text).split(/(\[Image #\d+\])/).map((part, at) => at % 2 > 0 ? <Label key={at} written={part} /> : <Fragment key={at}>{pathsIn(part, at > 0 || goesOn(before)).map((part, i) => typeof part === "string" ? part : <OfThePc key={i} path={part.path} />)}</Fragment>);
+
+/** Shows the picture that has this number in a message; null for a number that none has. */
+export const Labels = createContext<(n: number) => (() => void) | null>(() => null);
+/** The label of a picture, where it stood as the message was written. */
+function Label({ written }: { written: string }) {
+  const n = Number(/\d+/.exec(written)![0]), open = useContext(Labels)(n);
+  return open ? <button type="button" className="label" onClick={open}>{t.image(n)}</button> : written;
+}
 
 function block(token: Token): ReactNode {
   switch (token.type) {

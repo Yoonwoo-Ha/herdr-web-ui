@@ -5,7 +5,7 @@ import { soon } from "./soon.ts";
 import { fetch, isElsewhere, isReached } from "./way.ts";
 
 /** A file of a message: the bytes until the PC has it, then where the PC keeps it. */
-export interface Attached { name: string; file: File; path?: string }
+export interface Attached { name: string; file: File; path?: string | undefined; /** Of a picture: its number in the words (labels.ts). */ n?: number }
 
 /** An answer or a message on its way, and what became of it. */
 export interface Sent {
@@ -456,10 +456,9 @@ export function stopsWith(chat: string, request: string, gave: Promise<boolean>)
  */
 async function ask({ request, address, pane, what }: Sent, open: () => boolean, gone: Promise<null>, never: () => void, far: (part: number) => void, goes: () => Promise<boolean>, stopped: () => Promise<string | undefined>): Promise<Receipt | null> {
   const at = `${address}/v1/panes/${encodeURIComponent(pane)}`;
-  // both are here already where files were chosen; a page that was loaded again waits for them as for the PC
-  const later = what.kind === "message" && what.files.length > 0 ? await soon(Promise.all([import("./upload.ts"), import("./photo.ts")]), PATIENCE_MS, "parts").catch(() => undefined) : null;
-  if (later === undefined) { never(); return null; }
-  const [sends, pictures] = later ?? [];
+  // it is here already where files were chosen; a page that was loaded again waits for it as for the PC
+  const sends = what.kind === "message" && what.files.length > 0 ? await soon(import("./upload.ts"), PATIENCE_MS, "parts").catch(() => undefined) : null;
+  if (sends === undefined) { never(); return null; }
   if (what.kind === "message" && what.files.some(({ path }) => path === undefined)) {
     // what comes after one that was taken back does not wait for what a browser still does with its files
     const done = await Promise.race([sends!.uploadTo(at, what.files, request, open, far).catch(() => null), gone]);
@@ -469,10 +468,9 @@ async function ask({ request, address, pane, what }: Sent, open: () => boolean, 
   const stop = what.kind === "message" ? await stopped() : undefined;
   // somebody took it back while its files were on their way
   if (!open() || !await goes()) { never(); return null; }
-  const numbers = what.kind === "message" ? pictures?.numberedPictures(what.files.map(({ name }) => name)) ?? [] : [];
   const receipt = await act(`${at}/${what.kind}`, what.kind === "answer"
     ? { request, conversation: what.conversation, question: what.question.id, options: what.options, text: what.text, screen: what.question.screen?.id, over: what.question.given }
-    : { request, conversation: what.conversation, text: what.text, files: what.files.map(({ path }, i) => numbers[i] ? `Image ${numbers[i]}: ${path}` : path), over: what.over, stop });
+    : { request, conversation: what.conversation, text: what.text, files: what.files.map(({ path, n }) => n === undefined ? path : `Image ${n}: ${path}`), over: what.over, stop });
   if (!receipt) never();
   return receipt;
 }

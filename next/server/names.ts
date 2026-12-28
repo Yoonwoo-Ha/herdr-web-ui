@@ -9,8 +9,8 @@ import { type Found, folderName, isShells } from "./runtime.ts";
  */
 const PATH = String.raw`(?:[\\/]|~[\\/]|[A-Za-z]:[\\/])`, SENT = String.raw`[\\/]\.ovis[\\/]\S+`;
 const attached = (folder: string): RegExp => new RegExp(String.raw`(?<=^|\s)(?:(?:Image \d+: )?(?:@?${RegExp.escape(folder)}${SENT}|@${PATH}(?:(?!\s@?${PATH}).)*?${SENT}|@?${PATH}\S*${SENT}|@${PATH}\S*|@"${PATH}[^"]*(?:"|$))|Image \d+: ${PATH}\S*)(?:\s+|$)`, "g");
-/** What a message says beside its files; "" where it has only those. */
-export const besideFiles = (text: string, folder: string): string => text.replace(attached(folder), "").trim();
+/** What a message says beside its files; "" where it has only those, or the labels of its pictures. */
+export const besideFiles = (text: string, folder: string): string => text.replace(attached(folder), "").trim().replace(/^(?:\[Image #\d+\]\s*)+$/, "");
 
 /**
  * What panes are called: what a person called one, or the tab of an agent, before what the agent calls its conversation,

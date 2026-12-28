@@ -73,6 +73,8 @@
 .plan :is(.chip > [data-name], .footnote-n, .footnote-ref)::before { content: none; }
 .plan [data-to]::after { content: " (" attr(data-to) ")"; overflow-wrap: anywhere; }
 .plan pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.says .label { padding: 0 .2em; border-radius: 6px; background: var(--raised); color: var(--strong); cursor: zoom-in; }
+.says .label:hover { background: var(--hover); }
 .chip:hover { background: var(--hover); }
 .says .chip > svg { top: .3em; left: .35em; }
 .web > :is(svg, .site) { position: absolute; top: .16em; left: 0; width: .9em; height: .9em; }

@@ -1,4 +1,6 @@
 import type { Entry } from "../../protocol/v1.ts";
+import { labelsIn } from "../labels.ts";
+import { attachedIn, NAMED } from "./attached.ts";
 import { isOpen, isTrouble, openedIn, type Sent } from "../outbox.ts";
 import { kindOf } from "./did.ts";
 import type { ChatView } from "./reader.ts";
@@ -292,15 +294,19 @@ const nameIn = ({ conversation }: Of) => ({ id }: Entry): string => `${conversat
 /** Whether this entry is the message, by its words. Files follow them as paths, or as whatever the agent makes of them. */
 function isSaid(entry: Entry, { text, files }: Message): boolean {
   if (entry.type !== "user") return false;
-  const mine = words(text), said = words(entry.text), pictures = files.filter(({ file }) => isPicture(file)).length;
-  return files.length === 0 ? said === mine : mine ? said.startsWith(mine) : (pictures > 0 && entry.pictures === pictures) || files.some(({ name, path }) => said.includes(words(path ?? name)));
+  // labels alone say nothing of which message it is
+  const pictures = files.filter(({ file }) => isPicture(file)).length, mine = pictures > 0 && NAMED.test(text) ? "" : words(text), said = words(entry.text);
+  // where the record has paths they tell it from another one with the same words
+  if (files.some(({ path }) => path !== undefined) && attachedIn(entry.text, () => false).files.length > 0 && !files.some(({ path }) => path !== undefined && said.includes(words(path)))) return false;
+  // a label that somebody only wrote is none of a message with a picture
+  return files.length === 0 ? said === mine && !(NAMED.test(text) && entry.pictures) : mine ? said.startsWith(mine) : (pictures > 0 && entry.pictures === pictures) || files.some(({ name, path }) => said.includes(words(path ?? name)));
 }
 
 /** Whether this one that waits in the agent's queue is the message: Claude has one for the shell there without its sign, and pictures by their number. */
 function isQueued(said: string, { text, files }: Message): boolean {
-  const mine = words(text), pictures = files.filter(({ file }) => isPicture(file)).length;
+  const mine = words(text), pictures = files.filter(({ file }) => isPicture(file)).length, named = labelsIn(said).length - labelsIn(text).length;
   return files.length === 0 ? words(said) === mine || words(`!${said}`) === mine
-    : words(said).startsWith(mine) && ((pictures > 0 && said.match(/\[Image #\d+\]/g)?.length === pictures) || files.some(({ name, path }) => said.includes(path ?? name)));
+    : words(said).startsWith(mine) && ((pictures > 0 && named === pictures) || files.some(({ name, path }) => said.includes(path ?? name)));
 }
 
 /**
@@ -350,7 +356,7 @@ function isUnheard(item: Sent, view: ChatView): boolean {
  */
 export function isMissing({ request, what, state, entry, settled }: Sent, view: ChatView, sent: readonly Sent[], has: Places): boolean {
   if (what.kind !== "message" || state !== "delivered" || entry !== undefined || has.has(request) || UNWRITTEN.test(what.text) || view.from !== "record" || (what.begun ? view.before !== null || !isBegun(view.entries, settled!) : what.conversation !== view.conversation)) return false;
-  const place = what.begun ? 0 : placeOf(what, view) ?? null, mine = words(what.text), nameOf = nameIn(view), others = ownIn(sent, has);
+  const place = what.begun ? 0 : placeOf(what, view) ?? null, mine = what.files.some(({ file }) => isPicture(file)) && NAMED.test(what.text) ? "" : words(what.text), nameOf = nameIn(view), others = ownIn(sent, has);
   const holds = (said: string): boolean => mine ? ` ${said} `.includes(` ${mine} `) : what.files.some(({ name, path }) => said.includes(words(path ?? name)));
   return place !== null && view.entries.slice(place).every((said) => {
     const other = others.get(nameOf(said));

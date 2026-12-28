@@ -7,7 +7,7 @@ import { useNarrow } from "../parts.tsx";
 import { t } from "../words.ts";
 import { fetch } from "../way.ts";
 import { copy } from "../copy.ts";
-import { behind, isCommand, MOST, quoted } from "./comments.ts";
+import { draftBehind, isCommand, MOST, quoted } from "./comments.ts";
 import { Markdown } from "./markdown.tsx";
 import { more } from "./more-words.ts";
 
@@ -98,12 +98,12 @@ function Card({ chat, side, drafts }: { chat: string; side: Side; drafts: Drafts
     return () => watch.disconnect();
   }, [text, whole, n]);
   const add = (): void => {
-    const words = drafts.of(chat).text, said = answers.map(({ question, said }) => quoted(`/btw ${question}\n${said.answer}`)).join("\n"), text = behind(words, said);
+    const draft = drafts.of(chat), said = answers.map(({ question, said }) => quoted(`/btw ${question}\n${said.answer}`)).join("\n"), next = draftBehind(draft, said);
     // never cut, nor put behind a command, which would run it: then the box stays as it was
-    const why = isCommand(words) ? more.noQuote : text.length > MOST ? more.sideTooLong : null;
+    const why = isCommand(draft.text) ? more.noQuote : next.text.length > MOST ? more.sideTooLong : null;
     setRefused(why);
     if (why) return;
-    drafts.put(chat, { ...drafts.of(chat), text });
+    drafts.put(chat, next);
     card.current?.closest(".composer")?.querySelector("textarea")?.focus({ preventScroll: true });
   };
   const follow = (event: FormEvent): void => {

@@ -39,7 +39,7 @@ export type Answer = z.infer<typeof Answer>;
 
 /**
  * POST /v1/panes/:pane/message. `files` are the lines that tell the agent of them: each the path on the PC, as an upload
- * answered it, and before that "Image 2: " where there are several pictures, as the box called it. `conversation` is the chat's
+ * answered it, and before that "Image 2: " for a picture that stands in `text` as "[Image #2]". `conversation` is the chat's
  * that the person wrote it to: a message that was kept for hours must not land in another one. null, as of a chat that
  * is the terminal's text, asks for nothing: a new agent has no record before its first message. `over`: the words that
  * stand in the line for messages, as a receipt told them. Where they still do, and nothing else, this one takes their place.
