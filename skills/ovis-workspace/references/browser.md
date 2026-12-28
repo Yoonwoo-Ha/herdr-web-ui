@@ -10,11 +10,15 @@ Identify your own pane with the workspace skill first.
    ovis sdk call browser.open --input '{"paneId":"PANE_ID","url":"https://example.com/"}'
    ```
 
-   Any `http` or `https` address. The page stands in a panel beside your pane. `"place"` puts it elsewhere:
-   `"split"` beside a new pane split off yours, `"tab"` in a new tab of your workspace, `{"paneId":"ID"}` beside
-   another pane, `{"tabId":"ID"}` beside the focused pane of a tab. A split or tab made this way is yours (step 7
-   closes it). The answer's `panel.id`, `tabId` and `paneId` say where it stands. A page opens on this PC, never
-   on another PC.
+   Any `http` or `https` address. By default the page stands beside your own pane. Use `"split"` or `"tab"` only
+   when the person explicitly asked for that placement. `"split"` puts it beside a new pane split off yours, `"tab"`
+   puts it in a new tab of your workspace, `{"paneId":"ID"}` puts it beside another pane, and `{"tabId":"ID"}`
+   puts it beside the focused pane of a tab. A split or tab made this way is yours (step 7 closes it). The answer's
+   `panel.id`, `tabId` and `paneId` say where it stands. A page opens on this PC, never on another PC.
+
+   With `"split"` or `"tab"`, the returned `paneId` is the page's placement pane. Keep the pane ID you passed to
+   `browser.open` as the agent pane. `browser.control` can accept the returned placement pane and keeps the control
+   with the opener, but the distinction matters when you explain where the page is.
 
    A page the person opened beside your pane and left to you is there already: `browser.list` names it, with your
    tab among its `owners`. Open nothing then, and go on in it as they left it: step 2 with its `id`.

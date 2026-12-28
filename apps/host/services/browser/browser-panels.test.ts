@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { MAX_PANELS_PER_PC, type BrowserPanel } from "../../../../packages/protocol/browser-panel.ts";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
-import type { SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
+import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import { BROWSER_PANELS_FILE, BrowserPanels, ROSTER_LAG_MS, type PanelRefusal } from "./browser-panels.ts";
 import { pane, roster } from "./roster.test-helpers.ts";
 
@@ -211,6 +211,61 @@ describe("closing a panel", () => {
 });
 
 describe("a panel and its tab", () => {
+  it("inherits an agent-opened panel when the split tab that showed it goes", () => withTempDir("ovis-panels-", async (dir) => {
+    const machines = here();
+    machines[0] = pc("local", "local", roster([{ ...pane("w1:p1", "w1:t1", "term-a"), agent: "claude" }, pane("w1:p2", "w1:t2", "term-b")]));
+    const panels = registry(dir, machines);
+    const panel = await panels.open({ machineId: "local", paneId: "w1:p2", url: "https://example.com/", placement: "pane", agentPane: "w1:p1" });
+    expect(panel.owners).toEqual([{ tab_id: "w1:t2", pane_id: "w1:p2", terminal_id: "term-b", placement: "pane" }]);
+    machines[0] = pc("local", "local", roster([{ ...pane("w1:p1", "w1:t1", "term-a"), agent: "claude" }]));
+    panels.observe(machines);
+    expect(panels.get(panel.id).owners).toEqual([{ tab_id: "w1:t1", pane_id: "w1:p1", terminal_id: "term-a", placement: "pane" }]);
+    expect(panels.openedByAgent("w1:p1")?.url).toBe("https://example.com/");
+  }));
+
+  it("keeps an opener record for each placement while one agent opens another page", () => withTempDir("ovis-panels-", async (dir) => {
+    const machines = [pc("local", "local", roster([
+      { ...pane("w1:p1", "w1:t1", "term-a"), agent: "claude" },
+      pane("w1:p2", "w1:t2", "term-b"), pane("w1:p3", "w1:t3", "term-c"),
+    ]))];
+    const panels = registry(dir, machines);
+    const first = await panels.open({ machineId: "local", paneId: "w1:p2", url: "https://example.com/", placement: "pane", agentPane: "w1:p1" });
+    const second = await panels.open({ machineId: "local", paneId: "w1:p3", url: "https://example.com/", placement: "pane", agentPane: "w1:p1" });
+    expect(first.id).toBe(second.id);
+    machines[0] = pc("local", "local", roster([{ ...pane("w1:p1", "w1:t1", "term-a"), agent: "claude" }]));
+    panels.observe(machines);
+    expect(panels.get(first.id).owners).toEqual([{ tab_id: "w1:t1", pane_id: "w1:p1", terminal_id: "term-a", placement: "pane" }]);
+  }));
+
+  it("records an opener that only the current roster shows", () => withTempDir("ovis-panels-", async (dir) => {
+    const opener = { ...pane("w1:p1", "w1:t1", "term-a"), agent: "claude" };
+    const placement = pane("w1:p2", "w1:t2", "term-b");
+    const machines = [pc("local", "local", roster([placement]))];
+    const current = roster([opener, placement]);
+    const panels = new BrowserPanels({ stateDir: dir, machines: () => machines, localSnapshot: async () => current });
+    const panel = await panels.open({ machineId: "local", paneId: "w1:p2", url: "https://example.com/", placement: "pane", agentPane: "w1:p1" });
+    machines[0] = pc("local", "local", current);
+    machines[0] = pc("local", "local", roster([opener]));
+    panels.observe(machines);
+    expect(panels.get(panel.id).owners).toEqual([{ tab_id: "w1:t1", pane_id: "w1:p1", terminal_id: "term-a", placement: "pane" }]);
+  }));
+
+  it("inherits a no-terminal opener only within the same herdr lifetime", () => withTempDir("ovis-panels-", async (dir) => {
+    const bare = (id: string, tab: string, agent?: string): HerdrPane => {
+      const { terminal_id: _terminal, ...rest } = pane(id, tab, "synthetic");
+      return { ...rest, ...(agent === undefined ? {} : { agent }) } as unknown as HerdrPane;
+    };
+    const machines = [pc("local", "local", roster([bare("w1:p1", "w1:t1", "claude"), bare("w1:p2", "w1:t2")], "life-1"))];
+    const panels = registry(dir, machines);
+    const panel = await panels.open({ machineId: "local", paneId: "w1:p2", url: "https://example.com/", placement: "pane", agentPane: "w1:p1" });
+    machines[0] = pc("local", "local", roster([bare("w1:p1", "w1:t1", "claude")], "life-1"));
+    panels.observe(machines);
+    expect(panels.get(panel.id).owners[0]?.pane_id).toBe("w1:p1");
+    machines[0] = pc("local", "local", roster([bare("w1:p1", "w1:t1", "codex")], "life-2"));
+    panels.observe(machines);
+    await refused(() => panels.get(panel.id), "browser_panel_closed");
+  }));
+
   it("goes with the tab, follows a pane herdr moved, and stays while its PC proves nothing", () => withTempDir("ovis-panels-", async (dir) => {
     const machines = here();
     const panels = registry(dir, machines);

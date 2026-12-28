@@ -107,12 +107,20 @@ export const BROWSER_REFUSALS = {
   browser_control_person_only: { status: 403, message: "Only the person, in the panel of an Ovis window, can use the page or hand it back." },
   browser_control_held: { status: 409, message: "Another agent drives this page. It is free once that agent ends its control or its pane closes." },
   browser_control_paused: { status: 409, message: "The person has this page: you can neither act on it nor read it now. Wait until browser.state says that the agent holds it again, then read the page before you act." },
-  browser_control_ended: { status: 404, message: "This control has ended: browser.end gave it up, its pane or the panel is gone, or nobody used the page for three hours. Start a new one." },
+  browser_control_ended: { status: 404, message: "This control ended, or Ovis was started again. Start a new one." },
   browser_dialog_open: { status: 409, message: "A dialog of the page is open, and the page stands still until it is answered. browser.state says what it asks. Answer it, or hand the page to the person, who answers it then." },
   browser_leads_to_file: { status: 409, message: "That address leads to a file and no page. This PC saves it into its folder for downloads unless it is over 2 GB or breaks off, and the page stays where it is." },
   browser_action_failed: { status: 422, message: "The page did not do it." },
 } as const satisfies Record<string, { status: number; message: string }>;
 export type BrowserRefusal = keyof typeof BROWSER_REFUSALS;
+
+/** Fixed explanations an ended browser control may give its caller. The SDK allowlists these sentences. */
+export const BROWSER_CONTROL_END_REASONS = {
+  paneClosed: "The pane that this page was driven from is closed, and the page with it: what stood in its forms is gone. Ask the person before you open it again.",
+  pageClosed: "This page was closed, and what stood in its forms is gone. Ask the person before you open it again.",
+  unused: "Nobody used this page for three hours after your turn, so it was closed. browser.control opens it anew at its address.",
+  browserClosed: "This page closed itself, or its browser ended. browser.control opens it anew at its address.",
+} as const;
 
 export const isBrowserRefusal = (code: unknown): code is BrowserRefusal => typeof code === "string" && Object.hasOwn(BROWSER_REFUSALS, code);
 
