@@ -218,7 +218,7 @@ export const Pane = z.object({
   /** Told of Collie alone. One that only a later version knows is as if it were not told. */
   allows: z.optional(z.object({ now: word(["ask", "small", "all"], "other"), /** So often it was chosen. */ turn: z.number() })),
   /** Told of a Collie by an Ovis that has several: what somebody called it, what it is for and which face they gave it, each where they have. `unread`: there are others, which cannot be read now, so none can be made, changed or put away. */
-  collie: z.optional(z.object({ name: z.optional(z.string()), about: z.optional(z.string()), face: z.optional(z.string()), unread: z.optional(z.literal(true)), /** One of the others could not be begun. */ lost: z.optional(z.literal(true)) })),
+  collie: z.optional(z.object({ name: z.optional(z.string()), about: z.optional(z.string()), face: z.optional(z.string()), /** Which agent it is. */ agent: z.optional(z.string()), unread: z.optional(z.literal(true)), /** One of the others could not be begun. */ lost: z.optional(z.literal(true)) })),
   /** The work that Collie handed on in this conversation and that is not done, the last first. `pane`: where its agent is, null while that is being opened. */
   hands: z.optional(z.array(z.object({ id, name: z.string(), agent: id, pane: z.nullable(id) }))),
   /** Collie's conversations before this one, the last first. `title`: the first words said there, null where nobody knows them. `at`: when it was left. */

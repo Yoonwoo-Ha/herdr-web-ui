@@ -8,7 +8,7 @@ import { aside } from "./claude/aside.ts";
 import { commands } from "./claude/commands.ts";
 import { records as claude } from "./claude/records.ts";
 import { homeOf, records as codex } from "./codex/records.ts";
-import { homesFor, inHome, toldBy } from "./homes.ts";
+import { homesFor, inHome, locate, toldBy } from "./homes.ts";
 
 const root = mkdtempSync(join(tmpdir(), "homes-")), work = join(root, "a second one"), started: Bun.Subprocess[] = [], NAMES = ["HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"], before = NAMES.map((name) => process.env[name]);
 beforeAll(() => { for (const name of NAMES) delete process.env[name]; process.env["HOME"] = process.env["USERPROFILE"] = root; });
@@ -225,4 +225,10 @@ posix("finds among many of Codex's conversations the named one, those of its fol
     const steps = all.query<{ detail: string }, string[]>(`EXPLAIN QUERY PLAN ${asked.mock.calls[0]![0]}`).all(named, "", "/shop").map(({ detail }) => detail);
     expect(steps.filter((step) => / threads /.test(`${step} `) && !/ COVERING INDEX |\(id=\?\)|cwd=\?/.test(step))).toEqual([]);
   } finally { asked.mockRestore(); all.close(); }
+});
+
+posix("finds a program in the places that are named beside those of the person", async () => {
+  const place = join(root, "beside"), own = put(join(place, "only-there"), "#!/bin/sh\n");
+  chmodSync(own, 0o755);
+  expect([await locate("only-there"), (await locate("only-there", undefined, [place]))?.path]).toEqual([null, own]);
 });

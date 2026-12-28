@@ -18,9 +18,11 @@ it("knows after a restart which there are, what each is called and how far it ca
   list.turn(two.id, "away");
   list.change(one.id, { ...shop, name: "Shop two" });
   list.change(COLLIE, { ...shop, name: "Bori" });
+  // one that did not go is taken back, and with it no other
+  for (const id of [one.id, COLLIE]) list.change(id, { ...shop, name: "Taken back", agent: "codex" })();
   const next = new CollieList(path);
   expect(next.others).toMatchObject([{ id: tried[1]!, name: "Shop two", state: "there" }, { id: two.id, name: "Blog", state: "away" }]);
-  expect([tried.length, tried[0] === one.id, next.about(COLLIE)?.name]).toEqual([2, false, "Bori"]);
+  expect([tried.length, tried[0] === one.id, next.about(COLLIE)?.name, next.about(one.id)?.agent, next.about(COLLIE)?.agent]).toEqual([2, false, "Bori", undefined, undefined]);
 });
 
 it.each([["no JSON", "{"], ["another shape", JSON.stringify({ others: [{ id: "../x" }] })], ["one id twice", JSON.stringify({ others: [1, 2].map((at) => ({ ...shop, id: "collie-0a0a0a0a", at, state: "there", request: `${at}` })) })]])("writes nothing over a list that it cannot read: %s", (_, text) => {

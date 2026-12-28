@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Channel } from "./channel.ts";
 import { collieFolder, runtimeFor, until } from "./collie.fixture.ts";
@@ -72,7 +72,7 @@ const runs = it.skipIf(process.platform === "win32"), open: (() => unknown)[] = 
 afterEach(async () => { for (const ends of open.splice(0).reverse()) await ends(); });
 /** Codex, played by the test: it begins as the real one does, up to and with the step `until`, and offers its model `tools`. */
 function codex() {
-  const program = collieFolder(), now = { tools: [] as string[], until: "count" }, reached = [Promise.withResolvers<void>()];
+  const program = collieFolder(), now = { tools: [] as string[], until: "count", path: "/h/.codex/rollout-t1.jsonl" }, reached = [Promise.withResolvers<void>()];
   open.push(program.clear);
   program.ends();
   program.notes({ run: undefined, allows: "small" });
@@ -86,7 +86,7 @@ function codex() {
     let url = "";
     const steps: Record<string, () => Promise<unknown>> = {
       config: async () => { program.says({ ...CONFIG, id }); const [{ params }] = await program.hears(1); url = params.config.model_providers.ovis_looks.base_url; },
-      thread: async () => { program.says({ ...began(), id: `thread ${of}` }); await program.hears(1); },
+      thread: async () => { program.says({ ...began({ thread: { id: "t1", path: now.path } }), id: `thread ${of}` }); await program.hears(1); },
       look: async () => { program.says({ id: `look ${of}`, result: { thread: { id: "t2" } } }); await program.hears(1); },
       count: () => fetch(`${url}/responses`, { method: "POST", body: JSON.stringify({ input: [{ tools: now.tools.map((name) => ({ name })) }] }) }),
     };
@@ -259,3 +259,42 @@ runs("says at once after a restart that nobody knows of work that an Ovis was ha
   expect(await program.hears(1)).toMatchObject([{ id: 0, result: { success: false, contentItems: [{ text: expect.stringContaining("Nobody knows how it ended") }] } }]);
   expect(calls).toEqual([]);
 }, 10_000);
+
+runs("goes over to another agent with a new conversation and the same notes, and back to a conversation with whom it was", async () => {
+  const program = collieFolder(), record = join(program.folder, "one.jsonl"), notes = join(program.home, "MEMORY.md");
+  open.push(program.clear);
+  program.ends();
+  writeFileSync(record, "{}\n");
+  program.notes({ run: undefined, allows: "small", session: "one", record, title: "First" });
+  mkdirSync(program.home);
+  writeFileSync(notes, "Herbs\n");
+  const anew = (): Channel => { const channel = new Channel(runtimeFor(program), program.place); open.push(() => channel.close()); return channel; }, channel = anew();
+  expect(channel.program.id).toBe("claude");
+  // two that want another agent each are not told the same
+  expect(await Promise.all([channel.converse(null, "codex"), channel.converse(null, "claude")])).toEqual(["all", "working"]);
+  expect([channel.program.id, channel.session, channel.earlier, readFileSync(notes, "utf8")]).toMatchObject(["codex", null, [{ conversation: "one", title: "First" }], "Herbs\n"]);
+  await channel.close();
+  const next = anew();
+  expect(next.program.id).toBe("codex");
+  expect(await next.converse("one")).toBe("all");
+  expect([next.program.id, next.session]).toEqual(["claude", "one"]);
+}, 20_000);
+
+runs("knows after a restart that a conversation is with Codex, whomever the Collie is made with by now", async () => {
+  const { program, now, runtime, anew } = codex(), first = anew();
+  // one without its record is not gone back to
+  now.path = join(program.folder, "../rollout-t1.jsonl");
+  writeFileSync(now.path, "");
+  await first.say("Hello");
+  await program.hears(1);
+  program.says(on("turn/started", { turn: { id: "u1" } }), on("turn/completed", { turn: { id: "u1" } }));
+  await until(() => first.session === "t1" && first.status === "done");
+  expect(await first.converse(null, "claude")).toBe("all");
+  await first.close();
+  // the list says Claude since then
+  const next = new Channel(runtime, program.place);
+  open.push(() => next.close());
+  expect([next.program.id, next.session]).toEqual(["claude", null]);
+  expect(await next.converse("t1")).toBe("all");
+  expect([next.program.id, next.session]).toEqual(["codex", "t1"]);
+}, 20_000);

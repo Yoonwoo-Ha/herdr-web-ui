@@ -242,16 +242,20 @@ export type AllowsChange = z.infer<typeof AllowsChange>;
 export const ConversationChange = z.object({ request, to: z.nullable(z.string()) });
 export type ConversationChange = z.infer<typeof ConversationChange>;
 /** What a person says of a Collie: its name in one line, what it is for, and which of the drawn faces it has. */
-export const CollieAbout = z.object({ name: z.string().check(z.trim(), z.minLength(1), z.maxLength(40), z.regex(/^[^\p{Cc}\u2028\u2029]+$/u)), about: z.string().check(z.trim(), z.maxLength(500)), face: z.string().check(z.regex(/^[a-z]{1,20}$/)) });
+export const CollieAbout = z.object({ name: z.string().check(z.trim(), z.minLength(1), z.maxLength(40), z.regex(/^[^\p{Cc}\u2028\u2029]+$/u)), about: z.string().check(z.trim(), z.maxLength(500)), face: z.string().check(z.regex(/^[a-z]{1,20}$/)), /** Which agent it is, one of `CollieAgent`; without it that stays as it is. Another one begins a new conversation. */ agent: z.optional(z.string().check(z.regex(/^[a-z]{1,20}$/))) });
 export type CollieAbout = z.infer<typeof CollieAbout>;
-/** `POST /v1/collies` makes one and answers a `Changed`: the same `request` makes no second one. A `Failure` with `working`: another one, begun by an Ovis from before there were several, is to end its turn first. `POST /v1/collies/:id` has a `CollieAbout`, which holds from its next conversation or start. */
+/** `POST /v1/collies` makes one and answers a `Changed`: the same `request` makes no second one. A `Failure` with `working`: another one, begun by an Ovis from before there were several, is to end its turn first. `POST /v1/collies/:id` has a `CollieAbout`, which holds from its next conversation or start; with another agent a `Failure` with `working` or `question` while it is at something. */
 export const NewCollie = z.extend(CollieAbout, { request });
 export type NewCollie = z.infer<typeof NewCollie>;
 /** What `POST /v1/collies/:id/gone` answers, or a `Failure` with `working` or `question` while it is at something: nothing of them is deleted, and `folder` has their notes. */
 export const PutAway = z.object({ id, name: z.string(), folder: z.string() });
 export type PutAway = z.infer<typeof PutAway>;
 /** What `GET /v1/collies` answers: those that were put away, the last first. The others are panes. */
-export const PutAways = z.object({ away: z.array(PutAway) });
+/** An agent that a Collie can be. `why`: it cannot be taken on this PC now. */
+export const CollieAgent = z.object({ id, name: z.string(), why: z.optional(word(["not_installed", "signed_out"], "signed_out")) });
+export type CollieAgent = z.infer<typeof CollieAgent>;
+/** `agents`: missing from an Ovis with Claude alone. */
+export const PutAways = z.object({ away: z.array(PutAway), agents: z.optional(z.array(CollieAgent)) });
 export type PutAways = z.infer<typeof PutAways>;
 
 /**

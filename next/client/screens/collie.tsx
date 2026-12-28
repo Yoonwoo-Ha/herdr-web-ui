@@ -41,7 +41,7 @@ export function Collies({ pcs, collies, sent, statusOf, chosen }: { pcs: readonl
     return <li key={`${pc.address}|${pane.id}`}><a href={linkTo(pc, pane.id)} aria-current={chosen === `${pc.address}|${pane.id}` ? "page" : undefined} title={pane.collie?.about || undefined}
       className={`${ROW} min-h-9 py-1 hover:bg-row-hover aria-[current]:bg-row aria-[current]:font-semibold aria-[current]:text-strong touch:min-h-15 ${needs || narrow ? "text-strong" : "text-dim"} ${needs ? "font-semibold" : "font-medium"} ${away ? "opacity-60" : ""}`}>
       <Mark agent={pane.agent} size={narrow ? 32 : 22} />
-      <span className="min-w-0 flex-1"><span className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate">{pane.title}{many && <small className={`${SMALL} text-dim`}> {pc.name}</small>}</span>
+      <span className="min-w-0 flex-1"><span className="flex items-center gap-2"><span className="flex min-w-0 flex-1 items-center gap-1.5"><span className="truncate">{pane.title}{many && <small className={`${SMALL} text-dim`}> {pc.name}</small>}</span>{pane.collie?.agent && <><Mark agent={{ id: pane.collie.agent, name: pane.collie.agent }} size={12} tint="opacity-70" /><span className="sr-only">{pane.collie.agent}</span></>}</span>
         {sign ? <span className="flex-none">{sign}<span className="sr-only">{now}</span></span> : now && <small className={`flex flex-none items-center gap-1.5 ${SMALL} ${needs ? "text-blocked" : "text-dim"}`}>{needs && <i aria-hidden className="size-1.5 rounded-full bg-blocked" />}{now}</small>}</span>
         {under && <small className={`block truncate font-normal ${SMALL} text-dim`}>{under}</small>}</span>
     </a></li>;

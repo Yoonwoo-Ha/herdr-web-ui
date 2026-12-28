@@ -10,6 +10,7 @@ import { carried } from "./carried.ts";
 import { branches, changes, patch, type Compared } from "./changes.ts";
 import { cutsOf, mayClose, mayEnd, refusesEnd, UNREAD } from "./closing.ts";
 import { agentOf } from "../agents/index.ts";
+import { agentsHere, speaksOf } from "./speaks-all.ts";
 import { Alerts, type Source } from "./alerts.ts";
 import { Asides } from "./aside.ts";
 import { Browsers, type Pages } from "./browser.ts";
@@ -529,17 +530,18 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     return new Response(null, { status: 204 });
   }
 
+  const isAgent = (id: string | undefined): boolean => id === undefined || speaksOf(id) !== undefined;
   /** The Collies: one more, another name for one, one less, and those that were put away. */
   async function dogs(request: Request, id: string | undefined, goes: boolean, drives: boolean): Promise<Response> {
     if (!collie) return failure(404, "not_found", "There is no Collie here");
-    if (request.method === "GET" && id === undefined) return Response.json({ away: collie.away } satisfies PutAways, { headers: { "cache-control": "no-store" } });
+    if (request.method === "GET" && id === undefined) return Response.json({ away: collie.away, agents: await agentsHere() } satisfies PutAways, { headers: { "cache-control": "no-store" } });
     if (request.method !== "POST") return failure(405, "method_not_allowed", "Use POST");
     if (!drives) return failure(403, "read_only", "This device can only watch");
     const body = goes ? null : await request.json().catch(() => null);
     try {
       if (id === undefined) {
         const given = NewCollie.safeParse(body);
-        if (!given.success) return failure(400, "invalid", "A Collie needs a name of one line, up to 40 signs, and a purpose of up to 500");
+        if (!given.success || !isAgent(given.data.agent)) return failure(400, "invalid", "A Collie needs a name of one line, up to 40 signs, a purpose of up to 500, and an agent that it can be");
         const made = await collie.make(given.data);
         return made === "working" ? failure(409, "working", "Another Collie is at work") : Response.json(made satisfies Changed);
       }
@@ -551,9 +553,9 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
       }
       if (!collie.has(id)) return failure(404, "gone", "This Collie is not there any more");
       const given = CollieAbout.safeParse(body);
-      if (!given.success) return failure(400, "invalid", "A Collie needs a name of one line, up to 40 signs, and a purpose of up to 500");
-      collie.change(id, given.data);
-      return Response.json({ pane: id } satisfies Changed);
+      if (!given.success || !isAgent(given.data.agent)) return failure(400, "invalid", "A Collie needs a name of one line, up to 40 signs, a purpose of up to 500, and an agent that it can be");
+      const busy = await collie.change(id, given.data);
+      return busy ? failure(409, busy, busy === "working" ? "It is still working" : "It waits for an answer") : Response.json({ pane: id } satisfies Changed);
     } catch (error) { return failure(500, "failed", error instanceof Error ? error.message : String(error)); } finally { void list.refresh(); }
   }
 

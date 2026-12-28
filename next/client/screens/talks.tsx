@@ -10,10 +10,10 @@ import type { PcView } from "../pc.ts";
 import { language, since } from "../words.ts";
 
 const WORDS = {
-  en: { change: "Name, purpose and face", away: "Put away…", anew: "New conversation", earlier: "Earlier conversations", untitled: "Conversation", working: "Collie is still working. Wait for it, or stop it first.", question: "Collie waits for your answer first.", failed: "That did not work. Try again.", unsure: "No answer from the PC. The conversation may have changed all the same: look before you try again." },
-  ko: { change: "이름, 맡길 일, 얼굴", away: "치우기…", anew: "새 대화", earlier: "이전 대화", untitled: "대화", working: "콜리가 아직 일하고 있어요. 끝나길 기다리거나 먼저 멈추세요.", question: "콜리의 질문에 먼저 답해 주세요.", failed: "안 됐어요. 다시 해 보세요.", unsure: "PC의 답이 없어요. 대화가 이미 바뀌었을 수 있으니, 확인한 뒤 다시 해 보세요." },
-  ja: { change: "名前、任せること、顔", away: "片付ける…", anew: "新しい会話", earlier: "以前の会話", untitled: "会話", working: "コリーはまだ作業中です。終わるのを待つか、先に停止してください。", question: "先にコリーの質問に答えてください。", failed: "できませんでした。もう一度お試しください。", unsure: "PC から応答がありません。会話はすでに切り替わっている可能性があります。確認してからもう一度お試しください。" },
-  zh: { change: "名字、交给它的事和头像", away: "收起…", anew: "新对话", earlier: "以前的对话", untitled: "对话", working: "柯利仍在工作。请等待其完成，或先停止。", question: "请先回答柯利的问题。", failed: "未成功，请重试。", unsure: "电脑没有回应。对话可能已经切换，请先确认再重试。" },
+  en: { change: "Name, purpose and agent", away: "Put away…", anew: "New conversation", earlier: "Earlier conversations", untitled: "Conversation", working: "Collie is still working. Wait for it, or stop it first.", question: "Collie waits for your answer first.", failed: "That did not work. Try again.", unsure: "No answer from the PC. The conversation may have changed all the same: look before you try again." },
+  ko: { change: "이름, 맡길 일, 에이전트", away: "치우기…", anew: "새 대화", earlier: "이전 대화", untitled: "대화", working: "콜리가 아직 일하고 있어요. 끝나길 기다리거나 먼저 멈추세요.", question: "콜리의 질문에 먼저 답해 주세요.", failed: "안 됐어요. 다시 해 보세요.", unsure: "PC의 답이 없어요. 대화가 이미 바뀌었을 수 있으니, 확인한 뒤 다시 해 보세요." },
+  ja: { change: "名前、任せること、エージェント", away: "片付ける…", anew: "新しい会話", earlier: "以前の会話", untitled: "会話", working: "コリーはまだ作業中です。終わるのを待つか、先に停止してください。", question: "先にコリーの質問に答えてください。", failed: "できませんでした。もう一度お試しください。", unsure: "PC から応答がありません。会話はすでに切り替わっている可能性があります。確認してからもう一度お試しください。" },
+  zh: { change: "名字、交给它的事和 Agent", away: "收起…", anew: "新对话", earlier: "以前的对话", untitled: "对话", working: "柯利仍在工作。请等待其完成，或先停止。", question: "请先回答柯利的问题。", failed: "未成功，请重试。", unsure: "电脑没有回应。对话可能已经切换，请先确认再重试。" },
 }[language];
 
 /** In the header of Collie's chat: begins a new conversation, and goes back to one before it. */

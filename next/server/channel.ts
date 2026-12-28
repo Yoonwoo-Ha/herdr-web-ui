@@ -10,7 +10,8 @@ import { writes } from "./collie-writes.ts";
 import { HAND_ON, Handed, TOOL } from "./hands.ts";
 import { writePrivate } from "./private.ts";
 import type { Runtime } from "./runtime.ts";
-import { type Ask, Asked, type Call, type Missing, quoted, type Reply, type Speaks, type Voice } from "./speaks.ts";
+import { type Ask, Asked, type Call, type Missing, quoted, type Reply, type Speaks, USUAL_PLACES, type Voice } from "./speaks.ts";
+import { speaksOf } from "./speaks-all.ts";
 import { CLAUDE_SPEAKS } from "./speaks-claude.ts";
 import { begin } from "./work.ts";
 
@@ -48,6 +49,8 @@ const Message = z.object({ now: z.optional(z.string()), words: z.optional(z.stri
 const MARK = /^[0-9a-f]{8}$/;
 /** What an Ovis that starts anew has to know beside what was said. `cut`: a line may have gone in by half, and nobody has the rest of it. */
 const Kept = z.object({
+  /** Which agent it is, whose conversation that is: Claude, where it is from before there was a choice. */
+  agent: z.optional(z.string()),
   session: z.optional(z.string()), record: z.optional(z.string()), cut: z.optional(z.boolean()),
   /** The mark of this start of the program, which no other has, and the terminal that it runs in. */
   run: z.optional(z.string().check(z.regex(MARK))), pane: z.optional(z.string()),
@@ -63,7 +66,7 @@ const Kept = z.object({
   halves: z.optional(z.array(z.object({ run: z.string(), session: z.string(), at: z.number(), place: z.number(), text: z.string(), line: z.optional(z.number()), stopped: z.boolean() }))),
   given: z.optional(z.object({ id: z.string(), answers: z.record(z.string(), z.string()) })),
   /** The first words said in its conversation; and those it was in before, the last first. */
-  title: z.optional(z.string()), earlier: z.optional(z.array(z.object({ conversation: z.string(), record: z.optional(z.string()), title: z.nullable(z.string()), at: z.number() }))),
+  title: z.optional(z.string()), earlier: z.optional(z.array(z.object({ conversation: z.string(), record: z.optional(z.string()), title: z.nullable(z.string()), at: z.number(), agent: z.optional(z.string()) }))),
   /** What it handed to other agents; what it called for in this run, by the request, with the answer once there is one, which is empty once it went in: it is read again after a restart, and nothing is to be begun twice. */
   handed: z.optional(z.array(Handed)), called: z.catch(z.optional(z.record(z.string(), z.nullable(z.object({ text: z.string(), isError: z.optional(z.boolean()) })))), undefined),
   /** The commands that were said yes to and that Ovis runs for it, by the ask, written down before they begin: none begins twice. */
@@ -142,13 +145,13 @@ export class Channel {
   #cancel: AbortController | undefined;
   #clears: Promise<void> | undefined;
   /** On its way to another conversation. */
-  #moves: { to: string | null; over: ReturnType<Channel["converse"]> } | undefined;
+  #moves: { to: string | null; agent: string | undefined; over: ReturnType<Channel["converse"]> } | undefined;
   /** So many messages are on their way in: until then it stays in its conversation. */
   #says = 0;
   #follows = false; #over = false; #isLeft = false; #wake = (): void => {};
   readonly #readers = new Set<(what: "words" | "state") => void>();
 
-  constructor(private readonly runtime: Runtime, { folder, home, closed, born, others, about = () => undefined }: Place, readonly program: Speaks = CLAUDE_SPEAKS) {
+  constructor(private readonly runtime: Runtime, { folder, home, closed, born, others, about = () => undefined }: Place, private readonly usual: Speaks = CLAUDE_SPEAKS, private readonly picks: () => Promise<string | undefined> = async () => undefined) {
     this.#born = born;
     for (const made of [folder, home]) mkdirSync(made, { recursive: true, mode: 0o700 });
     this.#folder = realpathSync(folder);
@@ -165,7 +168,7 @@ export class Channel {
     this.#known.turn ??= Math.floor(Math.random() * 2 ** 50);
     const { cut, from, answered } = this.#known;
     this.#isBroken = cut === true;
-    this.#voice = program.voice(from?.voice);
+    this.#voice = this.program.voice(from?.voice);
     if (from) {
       this.#gone = from.file;
       ({ file: this.#file, at: this.#at, works: this.#works, message: this.#message = {}, words: this.words } = from);
@@ -184,6 +187,8 @@ export class Channel {
     }
   }
 
+  /** Who it is now. `usual`: whom it was made with, or Claude. A conversation without a word of that is from before there was a choice. */
+  get program(): Speaks { return speaksOf(this.#known.agent) ?? (this.session === null ? this.usual : CLAUDE_SPEAKS); }
   get #closed(): readonly string[] { return [...this.#own, ...this.#others?.now().flatMap(bothOf) ?? []]; }
   /** What is closed to it right now, when Ovis reads for it: every home but its own. */
   #shutNow(): readonly string[] { return this.#others ? [...this.#closed, ...bothOf(this.#others.homes)].filter((path) => path !== this.home && !this.home.startsWith(`${path}/`)) : this.#closed; }
@@ -274,14 +279,14 @@ export class Channel {
   /** What is known of the conversations once it leaves this one for `to`. */
   #left(to?: string): Pick<z.infer<typeof Kept>, "earlier"> {
     const { session, record, title = null, earlier = [] } = this.#known, others = earlier.filter(({ conversation }) => conversation !== session && conversation !== to);
-    return { earlier: [...session ? [{ conversation: session, record, title, at: Date.now() }] : [], ...others].slice(0, MOST_EARLIER) };
+    return { earlier: [...session ? [{ conversation: session, record, title, at: Date.now(), agent: this.program.id }] : [], ...others].slice(0, MOST_EARLIER) };
   }
   /** Leaves its conversation for one before it, or for a new one: the next message begins the program there. */
-  converse(to: string | null): Promise<"all" | "working" | "question" | "conversation" | "failed"> {
+  converse(to: string | null, agent?: string): Promise<"all" | "working" | "question" | "conversation" | "failed"> {
     // two that want the same get the same, and nobody is told that they are elsewhere than they asked for
-    if (this.#moves) return this.#moves.to === to ? this.#moves.over : Promise.resolve("working");
-    const over = this.#move(to).finally(() => { this.#moves = undefined; });
-    this.#moves = { to, over };
+    if (this.#moves) return this.#moves.to === to && this.#moves.agent === agent ? this.#moves.over : Promise.resolve("working");
+    const over = this.#move(to, agent).finally(() => { this.#moves = undefined; });
+    this.#moves = { to, agent, over };
     return over;
   }
   #busy(): "working" | "question" | null {
@@ -308,14 +313,15 @@ export class Channel {
     await this.close();
     return null;
   }
-  async #move(to: string | null): Promise<"all" | "working" | "question" | "conversation" | "failed"> {
+  /** `agent`: who a new conversation is with, the one of this one without it. One that was before is with whom it was. */
+  async #move(to: string | null, agent?: string): Promise<"all" | "working" | "question" | "conversation" | "failed"> {
     const busy = this.#busy();
     if (busy) return busy;
     const next = this.#known.earlier?.find(({ conversation }) => conversation === to);
     if (to !== null && !(next && this.earlier.some(({ conversation }) => conversation === to))) return "conversation";
-    if (to === null && !this.session) return "all";
+    if (to === null && !this.session && (agent === undefined || agent === this.program.id) && (this.#known.agent !== undefined || agent === undefined)) return "all";
     await this.#clear();
-    if (!this.#surely({ session: next?.conversation, record: next?.record, title: next?.title ?? undefined, back: next && true, news: undefined, ...this.#left(next?.conversation) })) return "failed";
+    if (!this.#surely({ session: next?.conversation, record: next?.record, title: next?.title ?? undefined, back: next && true, news: undefined, agent: next ? next.agent ?? CLAUDE_SPEAKS.id : agent ?? this.program.id, ...this.#left(next?.conversation) })) return "failed";
     this.words = null;
     this.#tell("state");
     return "all";
@@ -549,6 +555,12 @@ export class Channel {
     let came: Missing | "failed" | "lost" | null = "failed";
     try {
       came = await this.#come(this.session, ends);
+      // nobody has chosen, and the usual one cannot be taken: another one that can
+      if ((came === "not_installed" || came === "signed_out") && this.#known.agent === undefined && this.session === null) {
+        const agent = await this.picks();
+        ends.throwIfAborted();
+        if (agent !== undefined && agent !== this.program.id) { this.#keep({ agent }); came = await this.#come(null, ends); }
+      }
       if (came === "lost") {
         this.#keep({ session: undefined, record: undefined, title: undefined, back: undefined });
         came = await this.#come(null, ends);
@@ -586,7 +598,7 @@ export class Channel {
     const { id, places, signedIn } = this.program, { run } = this.#known;
     for (const [name, text] of Object.entries(files)) writePrivate(join(this.#run, name), text);
     writePrivate(join(this.#run, "start"), `export D=${quoted(this.#run)}
-PATH=${["$PATH", ...places].join(":")}:/usr/local/bin:/opt/homebrew/bin
+PATH=${["$PATH", ...places, ...USUAL_PLACES].join(":")}
 not() { printf '{"type":"ovis","why":"%s"}\\n' "$1" > "$D/0"; exit; }
 command -v ${id} > /dev/null || not not_installed
 ${signedIn} < /dev/null > /dev/null 2>&1 || not signed_out
@@ -828,7 +840,7 @@ sh -c 'echo $$ > "$D/pid"; unset D; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2>
         this.#works = true;
         // those of the turn before are in its record, which may be another one now
         if (this.words) this.words = { ...this.words, text: "" };
-        if (heard.session && heard.session !== this.session) this.#keep({ session: heard.session, record: heard.record, ...this.session && { ...this.#left(), title: undefined, back: undefined } });
+        if (heard.session && heard.session !== this.session) this.#keep({ session: heard.session, record: heard.record, agent: this.program.id, ...this.session && { ...this.#left(), title: undefined, back: undefined } });
         break;
       case "message": this.#message = { ...this.#message, now: heard.id }; break;
       case "words": this.words = { part: (this.words?.part ?? 0) + 1, text: "" }; this.#message = { ...this.#message, words: this.#message.now }; break;

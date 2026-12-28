@@ -47,10 +47,10 @@ async function askShell(): Promise<string> {
   } catch { return ""; }
 }
 
-/** Where a program of the person's is, and the surroundings that let it find what it needs itself; null where it is not on this PC. */
-export async function locate(program: string, ms = 5_000): Promise<{ path: string; env: Record<string, string | undefined> } | null> {
+/** Where a program of the person's is, and the surroundings that let it find what it needs itself; null where it is not on this PC. `beside`: more places to look in, after those of the person. */
+export async function locate(program: string, ms = 5_000, beside: readonly string[] = []): Promise<{ path: string; env: Record<string, string | undefined> } | null> {
   // also where it is found without: a script needs its `node`. A place like `node_modules/.bin` is another one in each folder
-  const PATH = [process.env["PATH"], join(homedir(), ".local", "bin"), await Promise.race([ofShell(), Bun.sleep(ms).then(() => "")])].flatMap((all) => all?.split(delimiter) ?? []).filter((place) => isAbsolute(place)).join(delimiter), path = Bun.which(program, { PATH });
+  const PATH = [process.env["PATH"], join(homedir(), ".local", "bin"), await Promise.race([ofShell(), Bun.sleep(ms).then(() => "")]), ...beside].flatMap((all) => all?.split(delimiter) ?? []).filter((place) => isAbsolute(place)).join(delimiter), path = Bun.which(program, { PATH });
   return path ? { path, env: { ...process.env, PATH } } : null;
 }
 

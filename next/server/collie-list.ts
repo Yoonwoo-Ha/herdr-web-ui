@@ -27,18 +27,24 @@ export class CollieList {
   about(id: string): About | undefined { return id === COLLIE ? this.#known.first : this.#known.others.find((row) => row.id === id); }
 
   /** Each throws where it cannot be written down, and then all is as it was. */
-  add({ name, about, face, request }: NewCollie, isFree: (id: string) => boolean): Row {
+  add({ name, about, face, agent, request }: NewCollie, isFree: (id: string) => boolean): Row {
     const known = this.#known.others.find((row) => row.request === request);
     if (known) return known;
     let id: string;
     do id = `${COLLIE}-${crypto.randomUUID().slice(0, 8)}`; while (this.about(id) || !isFree(id));
-    const row: Row = { name, about, face, request, id, at: Date.now(), state: "made" };
+    const row: Row = { name, about, face, ...agent !== undefined && { agent }, request, id, at: Date.now(), state: "made" };
     this.#write({ ...this.#known, others: [...this.#known.others, row] });
     return row;
   }
-  change(id: string, about: About): void {
-    if (id === COLLIE) return this.#write({ ...this.#known, first: about });
+  /** Answers what takes just this back again. */
+  change(id: string, about: About): () => void {
+    const before = this.about(id);
+    if (id === COLLIE) {
+      this.#write({ ...this.#known, first: { ...this.#known.first, ...about } });
+      return () => { this.#write({ ...this.#known, first: before }); };
+    }
     this.#put(id, about);
+    return () => { this.#put(id, { name: before!.name, about: before!.about, face: before!.face, agent: before!.agent }); };
   }
   turn(id: string, state: Row["state"]): void { this.#put(id, { state }); }
   /** One whose folders could not be made. */

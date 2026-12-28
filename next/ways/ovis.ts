@@ -128,9 +128,9 @@ export async function startOvis(kind: RuntimeName, programs: string | null, more
   };
 }
 
-/** A program of its own called `name`, made of a script: whoever looks at what runs in a terminal sees that name. */
-export function programOf(name: string, script: string): string {
-  const folder = mkdtempSync(join(tmpdir(), "way-programs-")), { exitCode, stderr } = Bun.spawnSync([process.execPath, "build", "--compile", script, "--outfile", join(folder, name)]);
+/** A program of its own called `name` in a folder, made of a script: whoever looks at what runs in a terminal sees that name. */
+export function programOf(name: string, script: string, folder = mkdtempSync(join(tmpdir(), "way-programs-"))): string {
+  const { exitCode, stderr } = Bun.spawnSync([process.execPath, "build", "--compile", script, "--outfile", join(folder, name)]);
   if (exitCode !== 0) throw new Error(`${name} was not built: ${stderr.toString()}`);
   chmodSync(join(folder, name), 0o755);
   return folder;
