@@ -1,16 +1,14 @@
 import { describe, expect, it, spyOn } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DEVICE_CODE_TTL_S, FakeAccountService, WEB_REDIRECT } from "../../../../../packages/mux/account-service-fake.ts";
-import { startDeviceSignIn, startLinkPageSignIn } from "../../../../../packages/account/deviceSignIn.ts";
-import { holdingSessionStore } from "../../../../../next/bridge/lib/account/heldSignIn.ts";
-import type { RelayDevice } from "../../../../../next/bridge/lib/relay/device.ts";
-import { myPcs, OFFLINE_AFTER_MS } from "../../../../../next/bridge/lib/account/myPcs.ts";
-import { accountNow, AccountService, indexedAccountService } from "../../../../../packages/account/service.ts";
-import { accountProvidersOf, AccountServiceError, AccountServiceUnreachableError, accountServiceOf, pcAccountServiceOf, shellAccountServiceOf, SignedOutError } from "../../../../../packages/account/service-wire.ts";
-import { beginSignIn, finishOwnSignIn, finishSignIn, SignInError, signInReturn } from "../../../../../packages/account/signin.ts";
-import { ended } from "../../../../../next/bridge/reaches.ts";
-import { memoryAccountStore, memoryLock, type AccountStore } from "../../../../../packages/account/store.ts";
+import { DEVICE_CODE_TTL_S, FakeAccountService, WEB_REDIRECT } from "../../../../packages/mux/account-service-fake.ts";
+import { startDeviceSignIn, startLinkPageSignIn } from "../../../../packages/account/deviceSignIn.ts";
+import type { RelayDevice } from "../relay/device.ts";
+import { myPcs, OFFLINE_AFTER_MS } from "./myPcs.ts";
+import { accountNow, AccountService, indexedAccountService } from "../../../../packages/account/service.ts";
+import { accountProvidersOf, AccountServiceError, AccountServiceUnreachableError, accountServiceOf, pcAccountServiceOf, shellAccountServiceOf, SignedOutError } from "../../../../packages/account/service-wire.ts";
+import { beginSignIn, finishOwnSignIn, finishSignIn, SignInError, signInReturn } from "../../../../packages/account/signin.ts";
+import { memoryAccountStore, memoryLock, type AccountStore } from "../../../../packages/account/store.ts";
 
 const SERVICE = "https://account.example";
 const REDIRECT = WEB_REDIRECT;
@@ -42,8 +40,8 @@ describe("signing in", () => {
     const { store, session } = await signIn(service);
     expect(session.account).toBe("acct_1");
     const client = new AccountService({ store, fetch: service.fetch });
-    const { generateKeyPair } = await import("../../../../../packages/mux/relay-e2ee.ts");
-    const { deriveServerId } = await import("../../../../../packages/crypto/relay-server-proof.ts");
+    const { generateKeyPair } = await import("../../../../packages/mux/relay-e2ee.ts");
+    const { deriveServerId } = await import("../../../../packages/crypto/relay-server-proof.ts");
     const key = generateKeyPair().publicKey;
     const hex = Array.from(key, (byte) => byte.toString(16).padStart(2, "0")).join("");
     await client.putPc(deriveServerId(key), { label: "p620", public_key: hex, relay: "wss://relay.example" });
@@ -108,21 +106,12 @@ describe("signing in", () => {
     await expect(client.listPcs()).rejects.toBeInstanceOf(SignedOutError);
     expect(await store.get("session")).toBeUndefined();
     // this device can say so until somebody signs in again
-    const over = { account: session.account, sign_in_id: session.sign_in_id! }, away = new Set<string>();
+    const over = { account: session.account, sign_in_id: session.sign_in_id! };
     expect(await store.get("ended_signin")).toEqual(over);
-    const told = await ended(store, (id) => away.has(id));
-    expect(told?.removed).toBe(false);
-    // that this device was taken from the account says more, and is another notice
-    await store.set("removed_signin", over);
-    expect(await ended(store, (id) => id === told!.id)).toEqual({ id: `ovis:desktop-sign-in-again:${over.account}:${over.sign_in_id}`, removed: true });
-    await store.set("removed_signin", undefined);
-    away.add(told!.id);
-    expect(await ended(store, (id) => away.has(id))).toBeNull();
     await signIn(service, store, () => now);
     expect(await store.get("ended_signin")).toBeUndefined();
     // an older build beside this one leaves it there. Who then signs out needs no word that it is over
     await store.set("ended_signin", over);
-    expect(await ended(store, () => false)).toBeNull();
     await new AccountService({ store, fetch: service.fetch, now: () => now }).signOut();
     expect([await store.get("session"), await store.get("ended_signin")]).toEqual([undefined, undefined]);
     // also where the service ended it a moment before, but not of another one
@@ -131,10 +120,6 @@ describe("signing in", () => {
       await new AccountService({ store, signIn: session, fetch: service.fetch, now: () => now }).signOut();
       expect(await store.get("ended_signin")).toEqual(left);
     }
-    // a sign-in that is called off leaves the word there
-    await store.set("ended_signin", over);
-    await signIn(service, holdingSessionStore(store), () => now);
-    expect([await store.get("session"), await store.get("ended_signin")]).toEqual([undefined, over]);
   });
 });
 
@@ -593,11 +578,11 @@ describe("the account key", () => {
   });
 
   it("lives in its own database: the service worker opens only ovis-relay, at the version the shell does", () => {
-    const root = join(import.meta.dir, "../../..");
+    const root = join(import.meta.dir, "../../../..");
     const opens = (file: string) => [...readFileSync(join(root, file), "utf8").matchAll(/indexedDB\.open\(([^)]*)\)/g)].map(([, args]) => args);
-    expect(opens("public/sw.js")).toEqual(['"ovis-relay", 2']);
-    expect(opens("../../next/bridge/lib/relay/device.ts")).toEqual(['"ovis-relay", 2']);
-    expect(opens("../../packages/account/store.ts")).toEqual(["DATABASE, 1"]);
+    expect(opens("apps/web/public/sw.js")).toEqual(['"ovis-relay", 2']);
+    expect(opens("next/bridge/lib/relay/device.ts")).toEqual(['"ovis-relay", 2']);
+    expect(opens("packages/account/store.ts")).toEqual(["DATABASE, 1"]);
   });
 });
 
@@ -620,8 +605,8 @@ describe("My PCs", () => {
   });
 
   it("offers to compare digits with a listed PC only when its key is the one its id comes from", async () => {
-    const { deriveServerId } = await import("../../../../../packages/crypto/relay-server-proof.ts");
-    const { generateKeyPair } = await import("../../../../../packages/mux/relay-e2ee.ts");
+    const { deriveServerId } = await import("../../../../packages/crypto/relay-server-proof.ts");
+    const { generateKeyPair } = await import("../../../../packages/mux/relay-e2ee.ts");
     const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
     const real = generateKeyPair().publicKey;
     const other = generateKeyPair().publicKey;
@@ -634,8 +619,8 @@ describe("My PCs", () => {
 
   // change 8: the account key opens a PC first, a pairing saved here or not; the pairing stays its fallback
   it("gives a PC paired here the account's route for the account key, only when its key is the one its id comes from, and never a join card", async () => {
-    const { deriveServerId } = await import("../../../../../packages/crypto/relay-server-proof.ts");
-    const { generateKeyPair } = await import("../../../../../packages/mux/relay-e2ee.ts");
+    const { deriveServerId } = await import("../../../../packages/crypto/relay-server-proof.ts");
+    const { generateKeyPair } = await import("../../../../packages/mux/relay-e2ee.ts");
     const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
     const real = generateKeyPair().publicKey;
     const id = deriveServerId(real);

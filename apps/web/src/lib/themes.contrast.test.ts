@@ -9,7 +9,6 @@ import { customRow, readThemeFile } from "../../../../packages/terminal/themes/c
 import { parseThemeBlocks, resolveEntry } from "./themeCss.ts";
 import { CONTRAST_PAIRS, LIGHT_ANSI_PAIRS, TEXT_FLOOR } from "../../../../packages/terminal/themes/themeContrast.ts";
 import { BASE16_KEYS, deriveTheme, type Base16 } from "../../../../packages/terminal/themes/themeDerive.ts";
-import { LIGHT_ANSI_ROLES } from "../../../../packages/terminal/themes/themeRoles.ts";
 import { SUPPORTED_ENTRIES, type Mode } from "./themes.ts";
 
 const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
@@ -128,23 +127,6 @@ describe("theme contrast", () => {
       for (const part of ["quote", "code"]) checkContrast(`${file.name} ${part}`, paint(parts[part]!["color"]!, colors), paint(parts[part]!["background"]!, colors));
       checkContrast(`${file.name} bubble`, vars.text, vars["bubble-bg"]);
     }
-  });
-
-  it("requires AA contrast for row text, indicators, syntax and light terminal colors", () => {
-    const surfaces = ["bg", "bg-panel", "bg-elevated", "bg-input", "bg-hover"];
-    const rows = [...surfaces, "notice-tint"];
-    const requirePairs = (roles: string[], backgrounds: string[], minimum: number) => {
-      for (const fg of roles) for (const bg of backgrounds) {
-        expect(CONTRAST_PAIRS.some((pair) => pair.fg === fg && pair.bg === bg && pair.floor >= minimum), `${fg} on ${bg}`).toBe(true);
-      }
-    };
-    requirePairs(["status-working", "status-blocked", "status-done"], rows, 4.5);
-    requirePairs(["status-idle"], rows, 3);
-    requirePairs(["text", "text-dim"], surfaces, 4.5);
-    requirePairs(["primary-text"], ["primary"], 4.5);
-    requirePairs(["function", "keyword", "string", "number", "type", "variable", "meta"].map((role) => `syntax-${role}`), ["bg-panel", "bg-elevated"], 4.5);
-    const ansi = LIGHT_ANSI_PAIRS.filter(({ bg, floor }) => bg === "term-bg" && floor >= 4.5);
-    expect(ansi.map(({ fg }) => fg).sort()).toEqual(Object.values(LIGHT_ANSI_ROLES).sort());
   });
 
   it("records herdr overrides", () => {

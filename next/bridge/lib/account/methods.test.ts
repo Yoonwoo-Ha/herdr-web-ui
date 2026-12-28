@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { FakeAccountService, WEB_REDIRECT } from "../../../../../packages/mux/account-service-fake.ts";
-import { startDeviceSignIn } from "../../../../../packages/account/deviceSignIn.ts";
-import { AccountService } from "../../../../../packages/account/service.ts";
-import { offeredProviders, parseAccountLimits, SignedOutError } from "../../../../../packages/account/service-wire.ts";
-import { beginSignIn, finishSignIn, signInReturn } from "../../../../../packages/account/signin.ts";
-import type { AccountProvider, AccountStore } from "../../../../../packages/account/store.ts";
-import { memoryAccountStore, memoryLock } from "../../../../../packages/account/store.ts";
+import { FakeAccountService, WEB_REDIRECT } from "../../../../packages/mux/account-service-fake.ts";
+import { startDeviceSignIn } from "../../../../packages/account/deviceSignIn.ts";
+import { AccountService } from "../../../../packages/account/service.ts";
+import { offeredProviders, parseAccountLimits, SignedOutError } from "../../../../packages/account/service-wire.ts";
+import { beginSignIn, finishSignIn, signInReturn } from "../../../../packages/account/signin.ts";
+import type { AccountProvider, AccountStore } from "../../../../packages/account/store.ts";
+import { memoryAccountStore, memoryLock } from "../../../../packages/account/store.ts";
 
 const SERVICE = "https://account.example";
 

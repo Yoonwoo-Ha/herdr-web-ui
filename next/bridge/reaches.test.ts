@@ -1,6 +1,6 @@
 import { afterAll, expect, it, spyOn } from "bun:test";
 import { ACCOUNT_SESSION_EVENT, type AccountSession, memoryAccountStore } from "../../packages/account/store.ts";
-import { accountHere } from "./reaches.ts";
+import { accountHere, ended } from "./reaches.ts";
 
 const given = globalThis as unknown as Record<string, unknown>, before = { window: given["window"], StorageEvent: given["StorageEvent"] };
 afterAll(() => { Object.assign(given, before); });
@@ -45,4 +45,22 @@ it("tells whose sign-in it is, not before that is read, and says so when it is a
   page.dispatchEvent(new Event(ACCOUNT_SESSION_EVENT));
   await heard;
   expect(account()).toBe("ben");
+});
+
+it("says that a sign-in is over until somebody has read it or signs in again, and that this device was taken from the account before that", async () => {
+  const store = memoryAccountStore(), over = { account: "ana", sign_in_id: "one" }, away = new Set<string>(), said = (): ReturnType<typeof ended> => ended(store, (id) => away.has(id));
+  expect(await said()).toBeNull();
+  await store.set("ended_signin", over);
+  const told = await said();
+  expect(told?.removed).toBe(false);
+  // that this device was taken from the account says more, and is another notice
+  await store.set("removed_signin", over);
+  expect(await ended(store, (id) => id === told!.id)).toEqual({ id: "ovis:desktop-sign-in-again:ana:one", removed: true });
+  await store.set("removed_signin", undefined);
+  away.add(told!.id);
+  expect(await said()).toBeNull();
+  // an older build beside this one leaves it there though somebody is signed in
+  away.clear();
+  await store.set("session", { account: "ana", sign_in_id: "two" } as AccountSession);
+  expect(await said()).toBeNull();
 });
