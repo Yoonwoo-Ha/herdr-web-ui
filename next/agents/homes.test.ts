@@ -21,9 +21,10 @@ afterAll(() => {
 interface Process { pid: number; argv: string[] }
 /** A program that was started with this besides, once it stands there. */
 async function program(env: Record<string, string>, argv = ["sleep", "30"]): Promise<Process> {
-  const one = Bun.spawn(argv, { env: { HOME: root, PATH: process.env["PATH"], ...env }, detached: true });
+  const own = `STARTED_AS=${started.length}`, one = Bun.spawn(argv, { env: { HOME: root, PATH: process.env["PATH"], ...env, STARTED_AS: String(started.length) }, detached: true });
   started.push(one);
-  if (process.platform === "linux") while (!readFileSync(`/proc/${one.pid}/environ`, "utf8")) await Bun.sleep(5); else await Bun.sleep(200);
+  // for a moment it still shows what this process was given, and then nothing: only its own says that it stands
+  if (process.platform === "linux") while (!readFileSync(`/proc/${one.pid}/environ`, "utf8").split("\0").includes(own)) await Bun.sleep(5); else await Bun.sleep(200);
   return { pid: one.pid, argv };
 }
 /** One nobody can ask any more. */

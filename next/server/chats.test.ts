@@ -18,7 +18,8 @@ import { Turns } from "./turns.ts";
 /** A program that was given this folder, once it stands there. */
 async function given(home: string): Promise<Bun.Subprocess> {
   const one = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 60_000)"], { env: { ...process.env, CLAUDE_CONFIG_DIR: home } });
-  while (process.platform === "linux" && !readFileSync(`/proc/${one.pid}/environ`, "utf8")) await Bun.sleep(5);
+  // for a moment it still shows what this process was given, and then nothing
+  while (process.platform === "linux" && !readFileSync(`/proc/${one.pid}/environ`, "utf8").split("\0").includes(`CLAUDE_CONFIG_DIR=${home}`)) await Bun.sleep(5);
   return one;
 }
 
